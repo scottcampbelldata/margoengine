@@ -255,6 +255,9 @@ export class ElasticStructure {
   // Per spring, the world matrices this substep: its 6x6 stiffness K (two 3x3 blocks) and h C + h^2 K / 4, and its arms.
   private readonly kt: Float64Array;
   private readonly kr: Float64Array;
+  // and its damping C (two 3x3 blocks), world axes.
+  private readonly ct: Float64Array;
+  private readonly cr: Float64Array;
   private readonly wt: Float64Array;
   private readonly wr: Float64Array;
   private readonly armA: Float64Array;
@@ -362,6 +365,8 @@ export class ElasticStructure {
     this.torques = new Float64Array(n * 3);
     this.kt = new Float64Array(m * 9);
     this.kr = new Float64Array(m * 9);
+    this.ct = new Float64Array(m * 9);
+    this.cr = new Float64Array(m * 9);
     this.wt = new Float64Array(m * 9);
     this.wr = new Float64Array(m * 9);
     this.armA = new Float64Array(m * 3);
@@ -458,7 +463,13 @@ export class ElasticStructure {
   /** Fibre k's opening now, m, from its face's pose (as its face's other fibres have theirs). */
   private fibreOpening(k: number): number {
     const bond = this.fibreOf[k]!;
-    return bond < 0 ? this.contactGap(k)[2] : this.faceOpenings(bond)[k - bond - 1]!;
+    if (bond < 0) return this.contactGap(k)[2];
+    const pose = this.facePose(bond);
+    return (
+      pose.alpha +
+      dot(pose.nb, this.anchorB.subarray(k * 3, k * 3 + 3)) -
+      dot(pose.na, this.anchorA.subarray(k * 3, k * 3 + 3))
+    );
   }
 
   /** M x for the 3x3 block of lawed bond k's moments at `offset` (or its transpose). */
@@ -1250,6 +1261,11 @@ export class ElasticStructure {
   private prepare(h: number, rest: boolean): void {
     this.preparedFor = h;
     for (let k = 0; k < this.springCount; k++) {
+      // Only the springs the solve's matrix holds: those that act (the factor's: those it is factored for), a folded face's
+      // fibres coming in through their bond.
+      if (rest ? !this.factored[k] : !this.acting[k]) continue;
+      if (!rest && this.springs[k]!.fibre && this.fibreOf[k]! >= 0 && this.folded[this.fibreOf[k]!]) continue;
+      this.springWork++;
       const { frame, armA, armB } = this.displacement(k, rest),
         st = this.stiffnessOf(k, rest),
         c = this.dampingOf(k, rest);
@@ -1263,17 +1279,23 @@ export class ElasticStructure {
         for (let j = 0; j < 3; j++) {
           let kt = 0,
             kr = 0,
+            ct = 0,
+            cr = 0,
             wt = 0,
             wr = 0;
           for (let a = 0; a < 3; a++) {
             const f = frame[a]![i]! * frame[a]![j]!;
             kt += st[a]! * f;
             kr += st[3 + a]! * f;
+            ct += c[a]! * f;
+            cr += c[3 + a]! * f;
             wt += (h * c[a]! + h * h * st[a]! * weight) * f;
             wr += (h * c[3 + a]! + h * h * st[3 + a]! * weight) * f;
           }
           this.kt[k * 9 + 3 * i + j] = kt;
           this.kr[k * 9 + 3 * i + j] = kr;
+          this.ct[k * 9 + 3 * i + j] = ct;
+          this.cr[k * 9 + 3 * i + j] = cr;
           this.wt[k * 9 + 3 * i + j] = wt;
           this.wr[k * 9 + 3 * i + j] = wr;
         }
@@ -1576,19 +1598,13 @@ export class ElasticStructure {
       if (kind !== 'all' && (kind === 'contact') !== !!this.springs[k]!.contact) continue;
       if (this.springs[k]!.fibre && this.fibreOf[k]! >= 0 && this.folded[this.fibreOf[k]!]) continue;
       if (this.folded[k]) this.faceApply(k, x, out, damping * h * this.foldRatio[k]! + stiffness);
+      // Its blocks as `prepare` made them, at the poses now (the substep's start, where every caller has them).
       const s = this.springs[k]!,
-        c = this.dampingOf(k),
-        st = this.stiffnessOf(k, false),
-        frame = this.displacement(k, false).frame;
-      wt.fill(0);
-      wr.fill(0);
-      for (let i = 0; i < 3; i++)
-        for (let j = 0; j < 3; j++)
-          for (let a = 0; a < 3; a++) {
-            const f = frame[a]![i]! * frame[a]![j]!;
-            wt[3 * i + j]! += (damping * h * c[a]! + stiffness * st[a]!) * f;
-            wr[3 * i + j]! += (damping * h * c[3 + a]! + stiffness * st[3 + a]!) * f;
-          }
+        at = k * 9;
+      for (let i = 0; i < 9; i++) {
+        wt[i] = damping * h * this.ct[at + i]! + stiffness * this.kt[at + i]!;
+        wr[i] = damping * h * this.cr[at + i]! + stiffness * this.kr[at + i]!;
+      }
       this.springApplyLocal(k, s.a, s.b, x, out, wt, wr);
     }
   }
@@ -1865,10 +1881,18 @@ export class ElasticStructure {
 
   /** Each fibre's largest opening, from where the substep leaves it. */
   private crack(): void {
+    let openings: Float64Array = new Float64Array(0),
+      face = -1;
     for (let k = 0; k < this.springCount; k++) {
       const spring = this.springs[k]!;
       if (!spring.fibre || !this.live[k]) continue;
-      const raw = this.fibreOpening(k),
+      // A face's fibres' openings, once for the face.
+      const bond = this.fibreOf[k]!;
+      if (bond >= 0 && bond !== face) {
+        openings = this.faceOpenings(bond);
+        face = bond;
+      }
+      const raw = bond >= 0 ? openings[k - bond - 1]! : this.contactGap(k)[2],
         crush = spring.fibre.crush;
       // Pushed past its crushing strength, it shortens for good to where it pushes just that.
       if (crush !== undefined && -spring.stiffness[2] * (raw - this.plastic[2 * k]!) > crush)

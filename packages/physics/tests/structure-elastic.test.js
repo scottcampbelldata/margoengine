@@ -905,8 +905,8 @@ test("a struck wall's cracking converges as its courses shrink: its sway and its
 
 test('a face whose fibres are all elastic is solved as one: the same wall at a fraction of the work', () => {
   // The 9-course strip struck by 25 Pa s, its faces folded while their fibres are elastic and each fibre on its own:
-  // its sway and its cracks agree within 1e-9 (measured 0 and 6e-13: the same sums in another order), for 2.48 times
-  // fewer spring evaluations (1,173,060 against 2,904,360); standing still, 4.97 times fewer.
+  // its sway and its cracks agree within 1e-9 (measured 0 and 6e-13: the same sums in another order), for 2.54 times
+  // fewer spring evaluations (forces, matrix blocks and products: 1,256,256 against 3,191,370); standing still, 5.33.
   const run = (fold, impulse) => {
     const n = 9,
       h = 0.3,
