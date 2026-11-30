@@ -6,7 +6,7 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-11-30: a storm sea of Beaufort 10 to 11 shows a few foam patches, not a sea streaked white (KB-WATER-STORMFOAM1, water; found by the Fitzgerald film lane, fz007 and fz008)
+### Fixed 2026-11-30: a storm sea of Beaufort 10 to 11 shows a few foam patches, not a sea streaked white (KB-WATER-STORMFOAM1, water; found by the Fitzgerald film lane, fz007 and fz008)
 
 - **Repro:** `examples/fitzgerald` shots fz007 and fz008 (night, a 24 m/s sea with `whitecaps: 1`, the Anderson's
   logged 50 to 60 knots): at any exposure the water carries scattered foam blobs and no streaks; the NWS sea-state
@@ -18,9 +18,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   regime the package does not draw, whose cover grows from near nothing at about 24 m/s toward full cover near 50 m/s
   (L. H. Holthuijsen, M. D. Powell and J. D. Pietrzak, "Wind and waves in extreme hurricanes", J. Geophys. Res. 117,
   C09003, 2012, https://doi.org/10.1029/2012JC007983).
-- **Fix (not done):** a streak-foam cover from the wind past the whitecap saturation, after Holthuijsen et al. 2012,
-  drawn as long down-wind streaks over the whole surface (lit by the sky as the whitecaps are), with a test of its
-  cover against wind speed and a real-GPU frame against the NWS force 10 and 11 pages.
+- **Fix:** `streakCoverage(U)` in `@margoengine/water/sea-state` is the white cover of Holthuijsen et al. 2012,
+  0.98 tanh(0.00255 exp(0.166 U)) (as restated by Golbraikh and Shtemler, arXiv:2404.17004, eq. 4), less the whitecaps'
+  7.6%: none below 20.6 m/s, 6% at 24, 27% at 30. `WaterOptions.streaks` (default: the wind's) draws it in the shader
+  (`streakFoam`) as fresh foam streaks 3 m across and six times as long along the wind, drifting at 3% of the wind
+  (Wu 1983), lit by the sky as every foam. Regression: `packages/water/test/sea-state.test.js` (the curve and the frame
+  uniform) and `packages/water/test/whitecap-coverage.browser.mjs` (drawn cover at 25, 30 and 36 m/s, streaks alone and
+  caps alone, within a factor 1.5: 35.9% against 32.7% at 30 m/s). On the Fitzgerald's night frames the streaks are
+  drawn but read weakly: foam lit by a dark overcast at night in snow is little brighter than the veiled water.
 
 ### Fixed 2026-11-30: the hull girder's sea load asked the sea the same heights about five times over (KB-PHYS-ADDSEACOST1, physics/hull-girder; found by the Fitzgerald film lane, J6)
 

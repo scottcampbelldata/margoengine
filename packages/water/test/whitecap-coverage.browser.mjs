@@ -1,6 +1,9 @@
 // Whitecap coverage follows the wind: a top-down 200 m view of a sea from a wind of U m/s, no `whitecaps` option, shows
 // the Callaghan et al. 2008 whitecap fraction within a factor 1.5 at U 8, 15 and 25, none through 3.7 m/s, and the
-// same at any chop. Foam is counted where a pixel is at least half foam: the sea is black, the
+// same at any chop. Past the whitecaps' saturation the wind-blown streaks join them (KB-WATER-STORMFOAM1): the sea's
+// white cover of Holthuijsen, Powell and Pietrzak 2012, 0.98 tanh(0.00255 exp(0.166 U)), less the most whitecap cover, as
+// an independent cover, held within the same factor 1.5 at 25, 30 and 36 m/s, alone with `whitecaps` 0 and absent with
+// `streaks` 0. Foam is counted where a pixel is at least half foam: the sea is black, the
 // glints are off and the foam is lit white, so foam is the only bright thing. Each speed is measured over many wave
 // clocks, because a patch of foam is a few square metres.
 import assert from 'node:assert/strict';
@@ -18,6 +21,9 @@ const SIZE = 640,
   HEIGHT = VIEW / (2 * Math.tan((FOV * Math.PI) / 360)),
   FRAMES = Number(process.env.MARGO_WHITECAP_FRAMES ?? 40);
 const W = (u) => u < 10.18 ? 3.18e-5 * Math.max(0, u - 3.7) ** 3 : 4.82e-6 * (Math.min(u, 23.09) + 1.98) ** 3;
+const S = (u) => Math.max(0, 0.98 * Math.tanh(0.00255 * Math.exp(0.166 * u)) - W(23.09));
+// Whitecaps and streaks, two independent covers.
+const ALL = (u) => W(u) + (1 - W(u)) * S(u);
 const browser = await openBrowser({ startPath: '/tests/modern-game.html' }),
   { page, hardware } = browser,
   errors = [];
@@ -104,17 +110,28 @@ try {
     [15, 1],
     [25, 0],
     [25, 1],
+    [30, 0],
+    [36, 0],
   ]) {
     const { share, brightest } = await coverage({ wind: speed, chop }, 200);
     console.log(
-      `U ${speed} chop ${chop}: foam ${(share * 100).toFixed(4)}% of the sea, W ${(W(speed) * 100).toFixed(4)}%, brightest ${brightest.toFixed(0)}`,
+      `U ${speed} chop ${chop}: foam ${(share * 100).toFixed(4)}% of the sea, W ${(ALL(speed) * 100).toFixed(4)}%, brightest ${brightest.toFixed(0)}`,
     );
-    if (W(speed) === 0) assert.equal(share, 0, `foam at ${speed} m/s`);
+    if (ALL(speed) === 0) assert.equal(share, 0, `foam at ${speed} m/s`);
     else
       assert.ok(
-        share > W(speed) / 1.5 && share < W(speed) * 1.5,
-        `U ${speed} chop ${chop}: foam covers ${share}, whitecap coverage is ${W(speed)}`,
+        share > ALL(speed) / 1.5 && share < ALL(speed) * 1.5,
+        `U ${speed} chop ${chop}: foam covers ${share}, whitecaps and streaks cover ${ALL(speed)}`,
       );
+  }
+  // The streaks alone, and the whitecaps alone, at 30 m/s.
+  for (const [extra, expected, what] of [
+    [{ wind: 30, whitecaps: 0 }, S(30), 'streaks alone'],
+    [{ wind: 30, streaks: 0 }, W(30), 'whitecaps alone'],
+  ]) {
+    const { share } = await coverage(extra, 200);
+    console.log(`U 30 ${what}: foam ${(share * 100).toFixed(4)}% of the sea, expected ${(expected * 100).toFixed(4)}%`);
+    assert.ok(share > expected / 1.5 && share < expected * 1.5, `${what}: foam covers ${share}, expected ${expected}`);
   }
   // A `whitecaps` of 0 set by hand keeps the sea free of foam at any wind: the wind only sets the default.
   assert.equal(

@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Water } from '../dist/index.js';
+import { streakCoverage } from '../dist/sea-state.js';
 import {
   WATER_LIVE_SETTINGS,
   WATER_LOOKS,
@@ -32,7 +33,7 @@ const attach = (options = {}) => {
 
 test('every row is well formed, names are unique, every row is live', () => {
   assert.equal(byName.size, WATER_SETTINGS.length);
-  assert.equal(WATER_SETTINGS.length, 13);
+  assert.equal(WATER_SETTINGS.length, 14);
   assert.deepEqual(WATER_LIVE_SETTINGS, WATER_SETTINGS);
   for (const s of WATER_SETTINGS) {
     assert.ok(typeof s.about === 'string' && s.about.length > 20, s.name);
@@ -337,4 +338,14 @@ test('null rows hand back a wind and a chop the rows set: {} after a look draws 
     assert.deepEqual(frameValues(used.h), frameValues(fresh.h), JSON.stringify(options));
     assert.deepEqual(used.water.wind.speed, fresh.water.wind.speed);
   }
+});
+
+test('the streaks row sets the wind-blown streaks and null hands them back to the wind (KB-WATER-STORMFOAM1)', () => {
+  const water = new Water({ wind: 30 });
+  const STREAK_AT = 216;
+  applyWaterSettings(water, { streaks: 0.4 });
+  assert.equal(water.values[STREAK_AT], Math.fround(0.4));
+  applyWaterSettings(water, {});
+  assert.equal(water.values[STREAK_AT], Math.fround(streakCoverage(30)), 'the default follows the wind');
+  assert.throws(() => applyWaterSettings(water, { streaks: 1.5 }), RangeError);
 });

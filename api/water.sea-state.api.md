@@ -14,6 +14,7 @@ export interface SeaState {
     peakWavelength: number;
     fullyDeveloped: boolean;
     whitecapCoverage: number;
+    streakCoverage: number;
     waves: Wave[];
 }
 
@@ -51,11 +52,15 @@ export interface WindSeaOptions {
     seed?: number;
 }
 
+export function foamCoverage(windSpeed: number): number;
+
 export function seaState(windSpeed: number, options?: SeaStateOptions): SeaState;
 
 export function seaSurface(source: SurfaceSource, options?: SeaSurfaceOptions): SeaSurface;
 
 export function seaWavelengths(trains?: number): number[];
+
+export function streakCoverage(windSpeed: number): number;
 
 export function whitecapCoverage(windSpeed: number): number;
 

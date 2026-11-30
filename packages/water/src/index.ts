@@ -26,7 +26,7 @@ import { queryStates, riverKernels, surfacePasses, waterSolvers, type WaterSolve
 import { surfaceEffects } from './surface-effects.js';
 import { unitLight } from '../../shared/unit-light.js';
 import { linearHdr } from '../../shared/hdr-format.js';
-import { seaState, whitecapCoverage, windSea, type WindSea } from './sea-state.js';
+import { seaState, streakCoverage, whitecapCoverage, windSea, type WindSea } from './sea-state.js';
 import { FOAM_NOISE, SEA_FOAM_DECAY, SEA_ROLLER_TIME, WHITECAP_MOST_COVER as MOST_COVER, thresholdScore } from './whitewater.js';
 export {
   SEA_FOAM_DECAY,
@@ -165,7 +165,9 @@ const FAR_AT = 144;
 // (kx, kz, amplitude, phase at the frame's time) per wave. 896 rows keep the whole uniform under the 16 KiB a uniform
 // block may hold on WebGL2 (GL_MAX_UNIFORM_BLOCK_SIZE is at least 16,384 bytes) and hold every bin of the wave solver's
 // default 34 x 24 spectrum.
-const SEA_AT = FAR_AT + FAR_FLOATS;
+// frame.streak: x the share of the sea under wind-blown foam streaks (streakCoverage), y the wind speed they drift with.
+const STREAK_AT = FAR_AT + FAR_FLOATS;
+const SEA_AT = STREAK_AT + 4;
 const SEA_BLEND_AT = SEA_AT + 1;
 // frame.sea.z: always 0. The surface shader adds it to loop bounds (waterLoops) so no compiler unrolls those loops
 // (KB-WATER-GL2LINK1); never write anything else here.
@@ -304,6 +306,14 @@ export interface WaterOptions {
    * Coverage starts at 3.7 m/s and holds beyond the model's 23.09 m/s range. Passing `whitecaps` sets the foam by hand.
    */
   whitecaps?: number;
+  /**
+   * Wind-blown foam streaks, the share of the sea they cover, 0-1: past the whitecaps' saturation a storm's wind lays the
+   * foam in long, dense white streaks along the wind until the whole sea turns white (WMO Beaufort 9 to 12). By default
+   * they follow `wind` through `streakCoverage` of `@margoengine/water/sea-state` (Holthuijsen, Powell and Pietrzak 2012):
+   * none below about 20.6 m/s, about 6% at 24 m/s, 18% at 28 (force 10), 27% at 30 (force 11) and 90% at 50; 0 without
+   * `wind`. They take the sky's light as the whitecaps do. Live through `setStreaks`.
+   */
+  streaks?: number;
   /**
    * Wind chop on the swell, 0-1: stronger ripples, a short wind-sea layer and the gravity-capillary waves of a 16 x chop
    * m/s wind (Elfouhaily et al. 1997) in the normals. Default 0. Live through `setChop`.
@@ -984,6 +994,41 @@ fn whitecap(xz:vec2f,footprint:f32)->vec2f {
  let share=roller.x+(1.0-roller.x)*left.x;
  return vec2f(share,(roller.x*tauA+(1.0-roller.x)*left.x*tauB)/max(share,1e-4));
 }
+// Wind-blown foam streaks (frame.streak.x, KB-WATER-STORMFOAM1). Past about 24 m/s the breaking crests' share of the sea
+// holds near its most (whitecap(): Callaghan et al. 2008, 7.6%) while the white of a storm sea keeps growing: foam and
+// spume blown off the crests lie in long streaks along the wind, a second regime whose cover rises to a white sea near
+// 50 m/s (L. H. Holthuijsen, M. D. Powell and J. D. Pietrzak, "Wind and waves in extreme hurricanes", J. Geophys. Res.
+// 117, C09003, 2012; the WMO Beaufort scale's force 9 to 12). Their cover, streakCoverage() of sea-state.ts, is drawn by
+// the same Dupuy and Bruneton threshold on a random field as the residual foam (seaFoamLayer), so the share of the sea
+// under streaks is the cover at any distance: up close dense streaks STREAK_STRETCH times as long as wide, the field's
+// coarsest octave STREAK_WIDTH m across (the streaks of the NWS force 10 photographs, a few metres apart and tens of
+// metres long), its finer octaves veining them into the marbled sea of force 10 and 11; far off an even white share.
+// Unlike the residual foam, which thins as it ages and its patches shrink, a streak is fed fresh foam all the time it
+// lies on the sea, so a sparse streak is as dense as a broad one: its layer is as thick as the patch is deep relative to
+// the field's mean depth under that cover, m(c) = probit(c) + phi(probit(c)) / c, scaled so the mean optical depth is
+// STREAK_TAU, fresh foam's (reflectance near 0.55 over dark water, Whitlock, Bartlett and Gurganus 1982; Koepke 1984).
+// White at their cores and thin lace at their edges at any cover, lit by the sky as every foam is. They drift down-wind at STREAK_DRIFT of the wind speed, the sea surface's
+// wind and wave drift together (J. Wu, "Sea-surface drift currents induced by wind and waves", J. Phys. Oceanogr. 13,
+// 1983: about 3%).
+const STREAK_WIDTH=3.0;
+const STREAK_STRETCH=6.0;
+const STREAK_WANDER=2.5;
+const STREAK_DRIFT=0.03;
+const STREAK_TAU=0.42;
+fn streakFoam(xz:vec2f,footprint:f32)->vec2f {
+ let cover=frame.streak.x;if(cover<=0.0){return vec2f(0.0);}
+ let w=frame.waves[0].wave.xy;let along=w/max(1e-6,length(w));
+ var carried=xz-along*(STREAK_DRIFT*frame.streak.y*frame.settings.x);
+ // Streaks are not ruled lines: the wind's gusts and the waves' orbital motion bend them, so they wander across the wind
+ // by about a streak's width over a few streak lengths (STREAK_WANDER m, a field six streak lengths long).
+ let across=vec2f(-along.y,along.x);
+ carried+=across*(STREAK_WANDER*noise(vec2f(dot(carried,along)/(6.0*STREAK_WIDTH*STREAK_STRETCH),dot(carried,across)/(4.0*STREAK_WIDTH))).x);
+ // seaFoamLayer's coarsest octave is 9 m: scale the plane so it is STREAK_WIDTH m, and the footprint with it.
+ let scale=9.0/STREAK_WIDTH;
+ let layer=seaFoamLayer(carried*scale+vec2f(71.3,-23.9),cover,along,STREAK_STRETCH,footprint*scale);
+ let c=clamp(cover,1e-4,1.0-1e-4);let p=seaFoamProbit(c);let meanDepth=p+0.39894228*exp(-0.5*p*p)/c;
+ return vec2f(layer.x,layer.y/meanDepth*STREAK_TAU);
+}
 // The sea's glint lobe for light arriving from unit direction l: GGX D with alpha = rough^2 widened by the waves' unresolved
 // slope variance (frame.foam.y), Schlick-Smith G and Fresnel, as radiance per unit irradiance normal to l. The sun, the
 // moon and ships' lamps (ships.ts) all reflect through this one lobe.
@@ -1135,6 +1180,13 @@ ${displayShader}
   foam=max(foam,lines*caps);
   let cap=whitecap(i.world.xz,footprint);
   if(cap.x*open>foam){foam=cap.x*open;capDepth=cap.y;}
+ }
+ // The wind's foam streaks lie over every other foam: the shares combine as independent covers, the optical depth is
+ // the cover-weighted mean of the two layers'.
+ let streak=streakFoam(i.world.xz,footprint);
+ if(streak.x>0.0&&!river){
+  let s=streak.x*open;let under=select(FOAM_DEPTH*foam,capDepth,capDepth>=0.0);let sum=foam+(1.0-foam)*s;
+  capDepth=(foam*under+(1.0-foam)*s*streak.y)/max(sum,1e-4);foam=sum;
  }
  var shown=foam;if(frame.foam.z>0.0){shown=pow(foam,1.0-0.4*frame.foam.z);}
  // The foam layer's optical depth: a whitecap's own (whitecap()), any other foam's FOAM_DEPTH times its amount.
@@ -1515,6 +1567,8 @@ export class Water implements EnginePlugin {
   private windSea?: { speed: number; fetch?: number; direction?: readonly [number, number] };
   /** True while the foam follows the wind (`wind` set, `whitecaps` omitted or not yet set by hand). */
   private foamFollowsWind = false;
+  /** True while the streaks follow the wind (`streaks` omitted or handed back with `setStreaks(null)`). */
+  private streaksFollowWind = true;
   private disposed = false;
   private readonly positions: Float32Array;
   private readonly triangles: Uint32Array;
@@ -1591,6 +1645,7 @@ export class Water implements EnginePlugin {
     this.values.set([0.6, 0.8, 0, 3, 1, 0.9, 0.75, 0], 104);
     this.setWhitecaps(options.whitecaps ?? 0).setChop(options.chop ?? 0);
     this.foamFollowsWind = options.whitecaps === undefined && !!this.windSea;
+    this.setStreaks(options.streaks ?? null);
     if (
       (options.reflection !== undefined && typeof options.reflection !== 'function') ||
       (options.reflectionEnvironment !== undefined && !validWaterSky(options.reflectionEnvironment))
@@ -1866,6 +1921,18 @@ export class Water implements EnginePlugin {
     // 1 is the heaviest storm sea, never more (KB-SEA13-SLABS1: amount 1 covered 25% of the sea, 3.3 times the most).
     this.values[132] = amount > 0 ? thresholdScore(amount * MOST_COVER) : 0;
     this.foamFollowsWind = false;
+    return this;
+  }
+  /**
+   * Sets the wind-blown foam streaks' cover, 0-1 (see `WaterOptions.streaks`); read every frame. `null` hands them back to
+   * the wind (`streakCoverage` of its speed; none without a wind). Throws MargoError `'unsupported'` outside 0-1.
+   */
+  setStreaks(cover: number | null): this {
+    this.streaksFollowWind = cover === null;
+    if (cover === null) {
+      this.values[STREAK_AT] = this.windSea ? streakCoverage(this.windSea.speed) : 0;
+    } else this.values[STREAK_AT] = unit(cover, 'streaks');
+    this.values[STREAK_AT + 1] = this.windSea?.speed ?? 0;
     return this;
   }
   /** The wind of the sea (`speed` m/s, `fetch` m, `direction` XZ), or undefined with `options.waves`. A copy. */
@@ -2163,6 +2230,8 @@ export class Water implements EnginePlugin {
     // Glitter: the sea's mean square slope is Cox and Munk's 0.003 + 0.00512 U (1954). The swell and the ripple layers
     // (about 0.003) give some of it; the sun's glint lobe takes the rest as extra width (added to GGX's alpha squared).
     this.values[133] = GLINT_LOBE * Math.max(0, 0.003 + 0.00512 * this.windSea.speed - slopes - GLINT_RIPPLES);
+    this.values[STREAK_AT + 1] = this.windSea.speed;
+    if (this.streaksFollowWind) this.values[STREAK_AT] = streakCoverage(this.windSea.speed);
     if (!this.foamFollowsWind) return;
     const cover = whitecapCoverage(this.windSea.speed);
     if (this.windSea.speed < FOAM_MIN_WIND || cover <= 0) {

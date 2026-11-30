@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Water } from '../dist/index.js';
-import { seaState, seaWavelengths, whitecapCoverage } from '../dist/sea-state.js';
+import { foamCoverage, seaState, seaWavelengths, streakCoverage, whitecapCoverage } from '../dist/sea-state.js';
 const refused = { name: 'MargoError', code: 'unsupported', message: /errors#ocean/ };
 
 // Plan bounds (private elements-real-plan.md, section 2, Water): Hs = 0.0016 sqrt(g F / U^2) U^2 / g, never above the
@@ -160,4 +160,50 @@ test('setWind with a fetch or direction left out or undefined keeps the held one
     assert.equal(water.windSea.fetch, 5000);
     assert.deepEqual(water.windSea.direction, [0, 1]);
   }
+});
+
+// KB-WATER-STORMFOAM1: a Beaufort 10 to 11 sea drew a few foam patches, the whitecaps' 7.6% at most. The white of a storm
+// sea is the wind-blown streaks past the whitecaps' saturation (Holthuijsen, Powell and Pietrzak 2012).
+test('the white cover follows Holthuijsen et al. 2012 and the streaks take what the whitecaps cannot', () => {
+  const hpp = (u) => 0.98 * Math.tanh(0.00255 * Math.exp(0.166 * u));
+  for (const u of [0, 10, 20, 24, 28, 30, 36, 40, 50, 80]) assert.equal(foamCoverage(u), hpp(u));
+  // The values the fit gives, read off its curve: about 13% at 24 m/s, 35% at 30, 94% at 40, a whiteout by 50.
+  assert.ok(Math.abs(foamCoverage(24) - 0.133) < 0.002 && Math.abs(foamCoverage(30) - 0.348) < 0.002);
+  assert.ok(foamCoverage(40) > 0.93 && foamCoverage(50) > 0.979);
+  const most = whitecapCoverage(23.09);
+  for (const u of [0, 10, 15, 20, 20.5]) assert.equal(streakCoverage(u), 0, `no streaks at ${u} m/s`);
+  // Streaks start where the white cover passes the whitecaps' most, about 20.6 m/s (Beaufort 9's dense streaks).
+  const onset = Math.log(Math.atanh(most / 0.98) / 0.00255) / 0.166;
+  assert.ok(onset > 20.5 && onset < 20.8, `onset ${onset}`);
+  assert.ok(streakCoverage(onset + 0.1) > 0);
+  for (const u of [24, 28, 30, 40, 50]) assert.ok(Math.abs(streakCoverage(u) - (hpp(u) - most)) < 1e-15);
+  // Force 10 (24.5 to 28.4 m/s) and 11 (28.5 to 32.6) are streaked: their streaks cover more than the whitecaps do.
+  assert.ok(streakCoverage(26) > most && streakCoverage(30) > 3 * most);
+  let last = 0;
+  for (let u = 0; u <= 100; u += 0.5) {
+    assert.ok(streakCoverage(u) >= last, 'never falls as the wind rises');
+    last = streakCoverage(u);
+  }
+  assert.ok(last < 0.98 - most + 1e-12, 'never more than the white cover less the whitecaps');
+  assert.equal(seaState(30).streakCoverage, streakCoverage(30));
+  assert.equal(seaState(0).streakCoverage, 0);
+  assert.throws(() => foamCoverage(-1));
+});
+
+test('Water draws the wind streaks by default, by hand with streaks, and none without a wind', () => {
+  const values = (w) => [w.values[STREAK_AT], w.values[STREAK_AT + 1]];
+  // The frame uniform's streak row follows the far field: 144 + 8 + 64.
+  const STREAK_AT = 216;
+  const water = new Water({ wind: 30 });
+  assert.deepEqual(values(water), [Math.fround(streakCoverage(30)), 30]);
+  water.setWind(36);
+  assert.deepEqual(values(water), [Math.fround(streakCoverage(36)), 36], 'they follow the wind');
+  water.setStreaks(0.5);
+  water.setWind(40);
+  assert.deepEqual(values(water), [0.5, 40], 'a hand cover stays');
+  water.setStreaks(null);
+  assert.equal(values(water)[0], Math.fround(streakCoverage(40)), 'null hands them back to the wind');
+  assert.throws(() => water.setStreaks(1.5));
+  assert.equal(values(new Water({ wind: 30, streaks: 0 }))[0], 0);
+  assert.equal(values(new Water({ waves: [{ direction: [1, 0], amplitude: 1, wavelength: 40 }] }))[0], 0, 'no wind, no streaks');
 });

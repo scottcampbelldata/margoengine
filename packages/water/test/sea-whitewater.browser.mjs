@@ -245,8 +245,8 @@ try {
     return page.evaluate(() => window.seaWw.uniform);
   };
   // Two lanes hold the frame's own delta (values[30], frame.color.z, the reactive mask's motion) and the shoreline
-  // history interval (values[219], frame.sea.w): per-frame by design, read by neither whitecap() nor open-sea foam.
-  const PER_FRAME = new Set([30, 219]);
+  // history interval (values[223], frame.sea.w): per-frame by design, read by neither whitecap() nor open-sea foam.
+  const PER_FRAME = new Set([30, 223]);
   const differ = (a, b) => a.reduce((n, v, i) => n + (v !== b[i] && !PER_FRAME.has(i) ? 1 : 0), 0);
   const u0 = await uniform([{ time: 31 }]),
     u1 = await uniform([{ time: 30 }, ...Array.from({ length: 32 }, () => ({ delta: 1 / 32 }))]),

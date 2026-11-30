@@ -6,7 +6,8 @@
 // (JONSWAP)", 1973 (spectrum shape, fetch laws Hs and fp, fully developed limit fp = 0.13 g / U); Pierson and
 // Moskowitz 1964 (fully developed Hs = 0.22 U^2 / g); Horvath, "Empirical directional wave spectra for computer
 // graphics", DigiPro 2015 (directions spread wider away from the peak); Callaghan et al. 2008 (whitecap coverage,
-// https://doi.org/10.1029/2008GL036165); Tessendorf 2001 (Gerstner fold bound used by Water).
+// https://doi.org/10.1029/2008GL036165); Holthuijsen, Powell and Pietrzak 2012 (white cover of whitecaps and wind-blown
+// streaks to hurricane winds, https://doi.org/10.1029/2012JC007983); Tessendorf 2001 (Gerstner fold bound used by Water).
 import type { Wave } from './index.js';
 import { fault } from '../../shared/errors.js';
 import { philox } from '@margoengine/math/random';
@@ -21,6 +22,12 @@ const HIGH_WIND_SCALE = 4.82e-6;
 const HIGH_WIND_OFFSET = 1.98;
 const COVERAGE_RATIO = Math.cbrt(LOW_WIND_SCALE / HIGH_WIND_SCALE);
 const COVERAGE_JOIN = (COVERAGE_RATIO * WHITECAP_ONSET + HIGH_WIND_OFFSET) / (COVERAGE_RATIO - 1);
+// The white cover of the sea, whitecaps and streaks together, fitted to photographs from aircraft in hurricanes by
+// Holthuijsen, Powell and Pietrzak (2012), W = 0.98 tanh(0.00255 exp(0.166 U10)) (as restated with its saturation wind
+// of 48 m/s, beta = 0.166 x 48 = 8, by Golbraikh and Shtemler 2016 and 2024, arXiv:2404.17004, eq. 4).
+const WHITE_MOST = 0.98;
+const WHITE_SCALE = 0.00255;
+const WHITE_RATE = 0.166;
 
 /** What `seaState` takes besides the wind speed. */
 export interface SeaStateOptions {
@@ -48,6 +55,8 @@ export interface SeaState {
   fullyDeveloped: boolean;
   /** Estimated fraction of the wind sea covered by whitecaps. */
   whitecapCoverage: number;
+  /** Estimated fraction covered by wind-blown foam streaks past the whitecaps' saturation (0 below about 20.6 m/s). */
+  streakCoverage: number;
   /** The trains for `WaterOptions.waves`, longest first; none folds the surface. */
   waves: Wave[];
 }
@@ -60,6 +69,26 @@ export function whitecapCoverage(windSpeed: number): number {
   check('windSpeed', windSpeed, 0, 100);
   if (windSpeed < COVERAGE_JOIN) return LOW_WIND_SCALE * Math.max(0, windSpeed - WHITECAP_ONSET) ** 3;
   return HIGH_WIND_SCALE * (Math.min(windSpeed, WHITECAP_FIT_LIMIT) + HIGH_WIND_OFFSET) ** 3;
+}
+
+/**
+ * The white cover of the sea at `windSpeed` m/s at 10 m, whitecaps and wind-blown streaks together, 0 to 0.98: the fit
+ * of Holthuijsen, Powell and Pietrzak (2012) to hurricane photographs, 0.98 tanh(0.00255 exp(0.166 U)). About 13% at
+ * 24 m/s, 35% at 30, 94% at 40 and 98% (a whiteout) from about 45 m/s.
+ */
+export function foamCoverage(windSpeed: number): number {
+  check('windSpeed', windSpeed, 0, 100);
+  return WHITE_MOST * Math.tanh(WHITE_SCALE * Math.exp(WHITE_RATE * windSpeed));
+}
+
+/**
+ * The share of the sea under wind-blown foam streaks at `windSpeed` m/s: the white cover of Holthuijsen et al. (2012)
+ * past the most the breaking crests cover (Callaghan et al. 2008's 7.6%, where whitecaps saturate). 0 up to about
+ * 20.6 m/s, where the WMO Beaufort scale's force 9 first names dense streaks; about 6% at 24 m/s, 18% at 28, 27% at 30
+ * and 90% at 50, so a force 10 to 11 sea is marbled white and a hurricane's is white.
+ */
+export function streakCoverage(windSpeed: number): number {
+  return Math.max(0, foamCoverage(windSpeed) - whitecapCoverage(WHITECAP_FIT_LIMIT));
 }
 
 /** The fixed wavelengths of `trains` trains, shortest first: log-spaced from 2 m to 1,500 m. */
@@ -173,6 +202,7 @@ export function seaState(windSpeed: number, options: SeaStateOptions = {}): SeaS
     peakWavelength: peakLength,
     fullyDeveloped: !flat && (fpFetch <= fpLimit || grown >= limit),
     whitecapCoverage: flat ? 0 : whitecapCoverage(windSpeed),
+    streakCoverage: flat ? 0 : streakCoverage(windSpeed),
     waves,
   };
 }

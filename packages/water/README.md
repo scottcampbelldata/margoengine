@@ -534,7 +534,34 @@ mirrors: a Water with no options under a night's low ambient is not brighter tha
 (`test/night-sea.browser.mjs`); a clear day's sky lights it as before.
 
 `seaState(U, {fetch, direction, trains, seed})` returns the significant height, peak period and wavelength, whether the sea
-is fully developed, its estimated whitecap coverage and the `waves` for `WaterOptions.waves`.
+is fully developed, its estimated whitecap and streak coverage and the `waves` for `WaterOptions.waves`.
+
+### Storm foam: wind-blown streaks
+
+Past about 24 m/s the breaking crests cover no more of the sea (Callaghan et al.'s 7.6%), yet a storm sea keeps turning
+whiter: the wind blows the foam and spume off the crests into long, dense streaks along the wind until the whole surface
+is white (WMO Beaufort force 9 to 12). Holthuijsen, Powell and Pietrzak measured that white cover from aircraft in
+hurricanes ("Wind and waves in extreme hurricanes", J. Geophys. Res. 117, C09003, 2012,
+https://doi.org/10.1029/2012JC007983): `foamCoverage(U) = 0.98 tanh(0.00255 exp(0.166 U))`. The streaks are what lies
+past the whitecaps, `streakCoverage(U)`: none below about 20.6 m/s, about 6% at 24 m/s, 18% at 28 (force 10), 27% at 30
+(force 11), 94% less the caps at 40. `streaks` (0 to 1, the share of the sea they cover) follows the wind by default, so a
+storm Water needs no option; `water.setStreaks(cover)` sets it by hand and `setStreaks(null)` hands it back to the wind.
+They are drawn by the same threshold on a random field as the residual foam, three metres across and six times as long,
+wandering a little across the wind, and drift down-wind at 3% of the wind speed (Wu 1983); each streak is fresh foam,
+white at its core however sparse the streaks are. `test/whitecap-coverage.browser.mjs` counts them in the drawn frames:
+35.9% of the sea white at 30 m/s against 32.7% for caps and streaks together, 70.8% against 69.7% at 36 m/s.
+
+```ts
+import {Water} from 'margoengine/water';
+import {streakCoverage} from 'margoengine/water/sea-state';
+import {Engine} from 'margoengine/core';
+const engine = await Engine.create(document.querySelector('canvas')!);
+// A force 10 to 11 storm: the logged 55 knots is 28.3 m/s; whitecaps and streaks both follow the wind.
+const sea = Water.attach(engine, {size: [4096, 4096], segments: 512, horizon: true, wind: {speed: 28.3, direction: [1, 0.3]}});
+console.log(streakCoverage(28.3)); // about 0.19 of the sea under streaks
+sea.setStreaks(0); // the caps alone
+sea.setStreaks(null); // back to the wind's
+```
 
 ### The open sea of the wind: `windSea`
 

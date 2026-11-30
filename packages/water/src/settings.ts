@@ -123,6 +123,19 @@ export const WATER_SETTINGS: readonly WaterSetting[] = [
   ),
   {
     ...n(
+      'streaks',
+      'surface',
+      0,
+      0,
+      1,
+      0.01,
+      '',
+      'Wind-blown foam streaks, the share of the sea they cover (a force 10 sea about 0.1 to 0.2). Null follows the wind (Holthuijsen et al. 2012).',
+    ),
+    default: null,
+  },
+  {
+    ...n(
       'waveHeight',
       'surface',
       0.3,
@@ -254,10 +267,10 @@ export type WaterLookName = keyof typeof WATER_LOOKS;
 const WIND_BEFORE = new WeakMap<Water, Readonly<WaterWind>>();
 
 /**
- * Writes `values` onto the Water (a name left out takes its default), in the order wind, foam, chop, wave height, sea
+ * Writes `values` onto the Water (a name left out takes its default), in the order wind, foam, streaks, chop, wave height, sea
  * level, colour, foam width, glitter roughness, foam softness, shallow band. A null `seaLevel` leaves the level as it is. A null `windSpeed` or `windDirection` leaves that part of the wind as it is (the weather drive's); both null hand back
  * a wind these rows set to the one the Water had before they set it. A null
- * `whitecaps` hands the foam to the wind, a null `waveHeight` gives the trains the wind's own amplitudes, and a null
+ * `whitecaps` hands the foam to the wind, a null `streaks` hands the streaks to it, a null `waveHeight` gives the trains the wind's own amplitudes, and a null
  * `chop` leaves the chop alone (a chop these rows set goes back to the options' `chop`, default 0). Every write is a number into the frame's uniform: nothing is created, so it can run every
  * frame of a shot. The values are checked before anything is written.
  * @throws TypeError for a name not in {@link WATER_SETTINGS}, or a wind value on a Water made with `waves`; RangeError
@@ -300,6 +313,7 @@ export function applyWaterSettings(water: Water, values: WaterSettingValues = {}
   }
   holdFromWeather(water, 'wind', holds);
   water.setWhitecaps(value('whitecaps'));
+  water.setStreaks(value('streaks'));
   const chop = value('chop');
   if (chop !== null) water.setChop(chop);
   // Null leaves the chop the options gave: a chop these rows set is taken back to it.

@@ -389,6 +389,7 @@ class Water implements EnginePlugin {
     get fog(): FogLike | null;
     setFog(fog: FogLike | null): this;
     setWhitecaps(amount: number | null): this;
+    setStreaks(cover: number | null): this;
     get wind(): Readonly<WaterWind> | undefined;
     setColor(color: readonly [number, number, number]): this;
     setSeaLevel(y: number): this;
@@ -481,6 +482,7 @@ interface WaterOptions {
     horizon?: boolean;
     shadows?: WaterShadowSource;
     whitecaps?: number;
+    streaks?: number;
     chop?: number;
 }
 
