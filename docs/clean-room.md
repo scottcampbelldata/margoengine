@@ -19314,6 +19314,18 @@ varying for fragment points, and cullers that leave row-indexed materials in pla
   and counts a node on the face as inside, which the strip footing measurement needed (Nc 2.8 without it, 4.75 with).
   The full text was not reachable from this session (404 and over-size fetches); title, authors, venue and DOI were
   confirmed through Crossref. Thin-shell colour fields (CPIC) are not built.
+- Hull contacts and threads (2026-11-30, Fitzgerald film lane). The hull collider is the box rule above written on a
+  convex polytope's face planes (nearest face, plus faces within one spacing on the node's side of the centre); the
+  hull comes from Margo's own Quickhull (`src/hull.ts`: Barber, Dobkin and Huhdanpaa, ACM TOMS 22(4), 1996) and each
+  face normal from Newell's method (M. E. Newell, as given in Sutherland, Sproull and Schumacker, *A
+  Characterization of Ten Hidden-Surface Algorithms*, ACM Computing Surveys 6(1), 1974,
+  https://doi.org/10.1145/356625.356626). The deterministic threaded transfer follows the owner-computes partition
+  of a particle-to-grid scatter described for GPU MPM in *GPU optimization of material
+  point methods* (Gao, Wang, Wu, Pradhana, Sifakis, Yuksel and Jiang; ACM TOG 37(6), 2018, https://doi.org/10.1145/3272127.3275044): each thread owns a block of grid
+  nodes; here the blocks are x slabs, every thread visits points in index order so a node's sum keeps the serial
+  order (no atomics, no reordered floating-point sums), and the occupied list is put in coordinate order by heapsort
+  (J. W. J. Williams, *Algorithm 232: Heapsort*, CACM 7(6), 1964, https://doi.org/10.1145/512274.3734138). Read
+  from the papers' descriptions; no code from any MPM implementation was read.
 - A. W. Skempton, [*The Bearing Capacity of Clays*](https://doi.org/10.1680/sposm.02050.0008) (Building Research
   Congress 1951; reprinted in Selected Papers on Soil Mechanics, 1984): the total-stress (phi = 0) clay and the strip
   bearing factor Nc = 2 + pi (Prandtl's value) used as the footing check.

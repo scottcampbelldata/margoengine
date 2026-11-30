@@ -5505,6 +5505,7 @@ The measured repose and snow runout cases, reciprocal water and dynamic body con
 - G6 tall heap: `tests/coupling/granular-heap.test.js`, an 8 m heap on a 40 m bed; `layer.rs` unchanged.
 - Cost: tenth-scale bow, 110,592 points, 1,440 steps, 294 s on one thread ([limits](limits.md#granular-material-points-earth-01)).
 - Still open for the film: the held-out penetrometer or anchor-drop case, a hull mesh contact shape, and water drag on the body inside the bed. Water coupling, measured repose and runout and workers stay open for full parity.
+- Second pass (2026-11-30): hull contact (`shape: 'hull'`, `convexSlices` for render meshes) gives the box collider's hash for a box's corners and conserves momentum (5.5e-5 of 95 N s); worker threads give the one-thread hash, 7.7x at 16 threads on the tenth-scale bow (paired A/B, loaded machine); the sparse page grows on demand (about 0.8 kB a point instead of 4.5 kB). Water drag inside the bed is not added: undrained pore water moves with the clay, Darcy seepage is about 1e-9 of the body speed; drag above the mudline is SEA-10's ([limits](limits.md#granular-material-points-earth-01)). Still open: the held-out penetrometer case (no dataset reachable: Southampton 403, Springer sign-in) and the footing, which does not converge under refinement (KB-EARTH01-FOOTING).
 
 #### FLUID-04 four-point pass
 

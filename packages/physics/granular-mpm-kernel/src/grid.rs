@@ -1,6 +1,9 @@
 use super::tensor::{V, ZERO, add, finite_vector, floor, sub};
 use super::{at, at_mut};
 
+/// A deposit that would fill the sparse page past half: the caller grows the page and scatters again.
+pub(crate) const GROW: i32 = -5;
+
 #[repr(C)]
 #[cfg_attr(test, derive(Clone))]
 pub(crate) struct Node {
@@ -39,6 +42,26 @@ impl Axis {
             weights: [0.5 * end * end, 0.75 - middle * middle, 0.5 * start * start],
         }
     }
+}
+
+/// The x index of a point's first stencil node.
+pub(crate) fn base(position: f64, spacing: f64) -> i32 {
+    Axis::at(position, spacing).base
+}
+
+/// The power-of-two length of each of `parts` slabs of a page of `slots`: a threaded step gives each thread one slab,
+/// holding the nodes whose x index it owns, so no two threads ever probe the same slots.
+pub(crate) fn part_len(slots: usize, parts: usize) -> usize {
+    let mut length = 1;
+    while length * 2 * parts <= slots {
+        length *= 2;
+    }
+    length
+}
+
+/// The slab owning x index `x`: the number of interior bounds at or below it.
+pub(crate) fn owner(bounds: &[i32], x: i32) -> usize {
+    bounds.iter().filter(|&&bound| bound <= x).count()
 }
 
 pub(crate) fn stencil(position: V, spacing: f64, mut run: impl FnMut([i32; 3], f64, V)) {
@@ -88,34 +111,40 @@ pub(crate) fn slot(nodes: &[Node], coord: [i32; 3]) -> usize {
 
 pub(crate) fn deposit(
     nodes: &mut [Node],
+    base: usize,
     active: &mut [u32],
     count: &mut usize,
     coord: [i32; 3],
     mass: f64,
     momentum: V,
-) -> bool {
+) -> i32 {
     if !mass.is_finite() || !finite_vector(momentum) {
-        return false;
+        return super::NONFINITE;
     }
     if mass == 0.0 {
-        return momentum == ZERO;
+        return if momentum == ZERO { 0 } else { super::NONFINITE };
     }
     let index = slot(nodes, coord);
+    let capacity = nodes.len();
     let node = at_mut(nodes, index);
     let empty = node.mass == 0.0;
+    // Probing needs a free slot, and stays short at half load, so the page grows before it passes half.
+    if empty && 2 * (*count + 1) > capacity {
+        return GROW;
+    }
     let next_mass = node.mass + mass;
     let next_momentum = add(if empty { ZERO } else { node.momentum }, momentum);
     if !next_mass.is_finite() || !finite_vector(next_momentum) {
-        return false;
+        return super::NONFINITE;
     }
     if empty {
-        *at_mut(active, *count) = index as u32;
+        *at_mut(active, *count) = (base + index) as u32;
         *count += 1;
         node.coord = coord;
     }
     node.mass = next_mass;
     node.momentum = next_momentum;
-    true
+    0
 }
 
 pub(crate) fn clear(nodes: &mut [Node], active: &[u32]) {
@@ -124,9 +153,47 @@ pub(crate) fn clear(nodes: &mut [Node], active: &[u32]) {
     }
 }
 
-pub(crate) fn gather(nodes: &[Node], coord: [i32; 3]) -> V {
-    let node = at(nodes, slot(nodes, coord));
+pub(crate) fn gather(nodes: &[Node], bounds: &[i32], coord: [i32; 3]) -> V {
+    let length = part_len(nodes.len(), bounds.len() + 1);
+    let start = owner(bounds, coord[0]) * length;
+    let part = nodes.get(start..start + length).unwrap_or_else(|| super::unreachable());
+    let node = at(part, slot(part, coord));
     if node.mass > 0.0 { node.momentum } else { ZERO }
+}
+
+/// Puts a slab's occupied nodes in coordinate order (x, then y, then z). Slabs own rising x ranges, so the slabs'
+/// lists one after another are the whole page in coordinate order, whatever the thread count.
+fn swap(items: &mut [u32], a: usize, b: usize) {
+    let first = *at(items, a);
+    *at_mut(items, a) = *at(items, b);
+    *at_mut(items, b) = first;
+}
+
+/// Heapsort (Williams 1964) by coordinate: in place, with no tables, so the module keeps an empty data section.
+pub(crate) fn sort(nodes: &[Node], start: usize, active: &mut [u32]) {
+    let key = |index: u32| at(nodes, index as usize - start).coord;
+    let sift = |active: &mut [u32], mut root: usize, end: usize| loop {
+        let mut child = 2 * root + 1;
+        if child >= end {
+            break;
+        }
+        if child + 1 < end && key(*at(active, child + 1)) > key(*at(active, child)) {
+            child += 1;
+        }
+        if key(*at(active, root)) >= key(*at(active, child)) {
+            break;
+        }
+        swap(active, root, child);
+        root = child;
+    };
+    let count = active.len();
+    for root in (0..count / 2).rev() {
+        sift(active, root, count);
+    }
+    for end in (1..count).rev() {
+        swap(active, 0, end);
+        sift(active, 0, end);
+    }
 }
 
 #[cfg(test)]
@@ -158,14 +225,10 @@ mod tests {
                     let new_home = home(coord, mask);
                     let new_slot = slot(&mixed, coord);
                     new_work += (new_slot.wrapping_sub(new_home) & mask) + 1;
-                    assert!(deposit(
-                        &mut mixed,
-                        &mut active,
-                        &mut used,
-                        coord,
-                        weight,
-                        ZERO
-                    ));
+                    assert_eq!(
+                        deposit(&mut mixed, 0, &mut active, &mut used, coord, weight, ZERO),
+                        0
+                    );
                     assert_eq!(active[used - 1] as usize, new_slot);
                 },
             );
@@ -174,5 +237,32 @@ mod tests {
         assert!(old_work >= 27 * count * (count + 1) / 2);
         assert!(new_work <= 3 * used);
         println!("{used} nodes, {old_work} legacy probes and {new_work} mixed probes");
+    }
+
+    #[test]
+    fn a_page_asks_to_grow_before_it_passes_half_load() {
+        let mut nodes = vec![Node::EMPTY; 8];
+        let mut active = [0; 8];
+        let mut used = 0;
+        for x in 0..4 {
+            assert_eq!(deposit(&mut nodes, 0, &mut active, &mut used, [x, 0, 0], 1.0, ZERO), 0);
+        }
+        // A fifth node would leave three free slots of eight; a known node still sums.
+        assert_eq!(deposit(&mut nodes, 0, &mut active, &mut used, [9, 0, 0], 1.0, ZERO), GROW);
+        assert_eq!(deposit(&mut nodes, 0, &mut active, &mut used, [2, 0, 0], 1.0, ZERO), 0);
+        assert_eq!(used, 4);
+    }
+
+    #[test]
+    fn the_sort_puts_occupied_nodes_in_coordinate_order() {
+        let mut nodes = vec![Node::EMPTY; 64];
+        let mut active = [0; 32];
+        let mut used = 0;
+        for coord in [[3, 1, 0], [-2, 5, 1], [3, 0, 9], [0, 0, 0], [-2, 5, 0], [7, -1, 2]] {
+            assert_eq!(deposit(&mut nodes, 0, &mut active, &mut used, coord, 1.0, ZERO), 0);
+        }
+        sort(&nodes, 0, &mut active[..used]);
+        let order: Vec<_> = active[..used].iter().map(|&i| nodes[i as usize].coord).collect();
+        assert_eq!(order, [[-2, 5, 0], [-2, 5, 1], [0, 0, 0], [3, 0, 9], [3, 1, 0], [7, -1, 2]]);
     }
 }

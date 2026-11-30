@@ -104,6 +104,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   1.36, masked 2.45.
 - **Cause:** not established.
 
+### Open 2026-11-30: the clay strip footing does not converge to Nc = 2 + pi under grid refinement (KB-EARTH01-FOOTING, physics/granular-mpm, EARTH-01)
+
+- **Repro:** `node packages/physics/scripts/measure-granular-footing.mjs <h> 16` with h = 0.1, 0.0667, 0.05 (B = 10,
+  15, 20 cells): Nc 4.747, 4.375, 4.546 against 5.142. A grid-limited error would shrink with h; this one does not.
+- **Cause:** not found yet. Candidates, unchecked: the footing pushes a fixed 0.08 m (0.08 B) at E = 100 su, which
+  may stop before the full mechanism forms (a load-displacement curve per grid would show it); the face-node skin of
+  one spacing narrows as h falls; the frictionless z walls at 0 and 0.3 m fall between nodes at h = 0.0667; APIC
+  reads low where PIC read 5.2 to 5.4 at B/10. The clay test keeps its 10% bar at B/10; nothing was loosened.
+- **Plan:** run the load-displacement curve per grid and PIC at B/20 first, then fix the cause in
+  `granular-mpm-kernel/src/body.rs` or `material.rs` with a convergence regression.
+
 ### Open 2026-11-30: no green water on a ship's deck (KB-WATER-GREENWATER1, water/ships, Fitzgerald film gap 3)
 
 - **Repro:** `examples/fitzgerald/index.html?shot=fz002` (the deck camera in a 6.7 m Hs following sea): the spar deck

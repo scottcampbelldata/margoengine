@@ -13620,6 +13620,65 @@ console.log(anchor.position, clay.contactImpulse(0).total.linear);
 receiving bed](tests/coupling/granular-heap.test.js) and the [tenth-scale bow impact cost
 script](scripts/measure-granular-bow-impact.mjs).
 
+#### Hull contacts and threads
+
+`shape: 'hull'` takes `points` (x, y, z after x, y, z, in the shape's frame) and contacts through their convex hull:
+the nearest face always holds a node, and every other face within one grid spacing of it holds it too when the node
+lies on that face's side of the hull centre, which is the box rule on any convex shape, so a hull of a box's corners
+gives the box's bits. A concave part is a convex set: several hull contacts on one body. `convexSlices(positions,
+indices, count, axis)` cuts a triangle mesh (a ship's collision or render mesh) into slabs along an axis whose hulls
+meet on the cuts; `hullPlanes(points)` returns a hull's face planes, centre and radius.
+
+`GranularMpmSolver.load({ threads })` steps on that many threads over a shared world memory (`worldMemory(true)`;
+a page needs cross-origin isolation). The point passes run in shares and the grid deposit in x slabs, each node
+summing its shares in point order, and the occupied nodes are kept in coordinate order, so any thread count gives the
+one-thread hash. Call `dispose()` to end the workers.
+
+```ts
+import { Physics } from '@margoengine/physics';
+import { GranularMpmSolver, convexSlices } from '@margoengine/physics/granular-mpm';
+import { PhysicsWorld, RigidSolver, worldMemory } from '@margoengine/physics/world';
+
+await Physics.load();
+const level = 5;
+const physics = new Physics(null, { fixedTimestep: 1 / (60 * 2 ** level) });
+// A wedge bow as a mesh: 6 corners, 8 triangles, 1.2 m long along x.
+const positions = [-0.6, -0.2, -0.3, -0.6, -0.2, 0.3, -0.6, 0.3, -0.3, -0.6, 0.3, 0.3, 0.6, -0.2, 0, 0.6, 0.3, 0];
+const indices = [0, 1, 4, 2, 5, 3, 0, 2, 3, 0, 3, 1, 0, 4, 5, 0, 5, 2, 1, 3, 5, 1, 5, 4];
+const bow = physics.addBody(null, {
+  position: [0, 0.5, 0],
+  linearVelocity: [0, -3, 0],
+  colliders: { shape: 'box', halfExtents: [0.6, 0.25, 0.3], mass: 200 },
+});
+const points = [];
+for (let i = 0; i < 16; i++)
+  for (let j = 0; j < 4; j++)
+    for (let k = 0; k < 10; k++)
+      points.push({
+        position: [-0.8 + (i + 0.5) * 0.1, -0.4 + (j + 0.5) * 0.1, -0.5 + (k + 0.5) * 0.1] as [number, number, number],
+        volume: 0.001,
+      });
+const clay = await GranularMpmSolver.load({ bodies: true, threads: 2 });
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, memory: worldMemory(true) });
+world.add(new RigidSolver(), { physics });
+world.add(clay, {
+  points,
+  spacing: 0.2,
+  rate: level,
+  floor: -0.4,
+  materials: [{ kind: 'clay', density: 1600, waterDensity: 1000, clay: { strength: 3000 } }],
+  contacts: convexSlices(positions, indices, 3, 0).map((slice) => ({ shape: 'hull' as const, points: slice, body: bow.row })),
+});
+world.couple([clay.describe().id, 'rigid'], 'staggered');
+world.advance(12);
+console.log(bow.position, world.hash());
+clay.dispose();
+```
+
+[Hull and thread tests](tests/coupling/granular-hull.test.js); the [paired thread A/B](scripts/measure-granular-threads.mjs),
+[slices of a real glTF hull](scripts/measure-granular-hull-slices.mjs) and the [footing refinement
+run](scripts/measure-granular-footing.mjs).
+
 ```ts
 import { GranularMpmSolver } from '@margoengine/physics/granular-mpm';
 import { PhysicsWorld } from '@margoengine/physics/world';

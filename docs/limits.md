@@ -12446,9 +12446,44 @@ built in), submerged weight through `waterDensity`, and an optional mean-tension
   (`packages/physics/scripts/measure-granular-bow-impact.mjs`). At that rate the plan's full-scale bow (about 3.8 M
   points at 0.5 m, about 6,000 steps) is about 12 hours on one thread, and about 45 minutes at 1 m spacing.
 
-Open: the held-out free-fall penetrometer or anchor case (no published dataset with mass, impact speed, strength
-profile and embedment could be fetched from this session), contact shapes other than sphere, box and capsule (the
-hull mesh), thin-shell CPIC, water drag on the body inside the bed, and worker threads.
+Hull contacts, threads and the sparse page (2026-11-30, second film pass):
+
+- Hull contact (`shape: 'hull'`): a hull of a box's eight corners gives the box collider's world hash and impulses
+  bit for bit (`tests/coupling/granular-hull.test.js`, and a 7,429-point native sweep in `body.rs`); a bow-shaped
+  hull drifts 5.5e-5 N s of soil plus body momentum against 95 N s exchanged and replays its hash from a snapshot.
+  The Edmund Fitzgerald breakup kit holds no collision hulls (its GLBs are render meshes), so `convexSlices` cuts the
+  render mesh: the bow section (94,042 vertices) gives 16 slice hulls of 32 to 303 faces (1,846 in all) in 76 ms
+  (`scripts/measure-granular-hull-slices.mjs`). A node is tested against a hull's faces only inside its bounding
+  sphere. Each slice is convex, so a concave part within one slice (a well deck, the pilothouse front) is filled in.
+- Threads (`threads`, shared memory): the stress-and-transfer pass and the gather run in point shares, the deposit
+  in x slabs of the sparse page (each thread visits points in index order, so every node sums in the one-thread
+  order) and the occupied nodes are kept in coordinate order; the grid update and contact sums stay on one thread.
+  Four threads give the one-thread hash (test). Paired A/B on the tenth-scale bow (110,592 points, 64 steps, one
+  process, per-round minimums, every round the same hash, machine 70 to 90% loaded by other work): 8 threads 5.1
+  times one thread, 16 threads 7.7 times (12.7 s to 1.6 s, 4.3 M point-steps a second;
+  `scripts/measure-granular-threads.mjs`). At 16 threads the 12-hour full-scale estimate above becomes about 1.6
+  hours; quiet-machine numbers come before release.
+- Sparse page: it starts at twice the point count and grows by four whenever a scatter would pass half load (node
+  sums and the active order do not depend on its size), instead of being sized for 27 distinct nodes per point. A
+  packed bed now needs about 0.8 kB a point instead of about 4.5 kB, so one 4 GiB world holds about 5 M points.
+- Water drag on a body inside the bed is not added, by measurement of scale: the clay is undrained total stress, so
+  its pore water already moves with it (bulk density, inertia and strength include it). The pore water's own motion
+  relative to the clay is Darcy flow, k i with k about 1e-9 m/s for soft clay and i about 5 under a 50 kPa excess
+  pressure over 1 m: about 5e-9 m/s against a body at metres a second, a drag nine orders of magnitude below the
+  soil's. Drag of the free water on the part of the hull still above the mudline is not negligible (about 0.5 x 1000
+  x 1.2 x 5^2 x 1,900 m2, near 29 MN for the bow's plan area at 5 m/s)
+  and belongs to the descent solver (SEA-10), which must keep acting on the unburied hull until rest.
+- Strip footing refinement (`scripts/measure-granular-footing.mjs`, APIC, 16 threads): h = B/10 Nc 4.747 (-7.7%,
+  the test case, same value threaded), B/15 4.375 (-14.9%), B/20 4.546 (-11.6%). Refinement does not converge on
+  2 + pi; the error is not the grid's. Open, tracked in [known bugs](known-bugs.md) (KB-EARTH01-FOOTING).
+
+Open: the held-out free-fall penetrometer or anchor case. Searched 2026-11-30: Morton et al. 2016 (free-falling
+sphere in soft clay) and Chow et al. 2017 and 2023 (free-fall cone and sphere, Swan River, Perth) are on the
+University of Southampton repository, which refused this session (HTTP 403); the 2024 Acta Geotechnica sphere-drop
+study sits behind Springer's sign-in redirect; O'Loughlin et al. 2013, Aubeny and Shi 2006 and True 1976 were
+paywalled or refused before. No dataset with mass, impact speed, strength profile and embedment was obtained, so
+the clay has no held-out impact check yet; the Southampton manuscripts are the first to fetch by hand. Also open:
+thin-shell CPIC and the footing convergence above.
 
 ### Physical strand guides (SOFT-03)
 

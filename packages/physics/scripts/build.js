@@ -35,7 +35,7 @@ const exposeOptionalUrls = {
           '',
         )
         .replace(
-          /(new Worker\s*\(\s*new URL\(\s*)\/\*\s*@vite-ignore\s*\*\/\s*(?=["']\.\/(?:solver-phase|hull-panel|hull-slamming|breakable)-thread\.js["'])/g,
+          /(new Worker\s*\(\s*new URL\(\s*)\/\*\s*@vite-ignore\s*\*\/\s*(?=["']\.\/(?:solver-phase|hull-panel|hull-slamming|breakable|granular-mpm)-thread\.js["'])/g,
           '$1',
         ),
       map: null,
@@ -65,6 +65,7 @@ await build({
         'hull-panel-thread': resolve(root, 'src/seakeeping/panel-bake-worker.ts'),
         'hull-slamming-thread': resolve(root, 'src/seakeeping/slamming-worker.ts'),
         'breakable-thread': resolve(root, 'src/breakable/thread.ts'),
+        'granular-mpm-thread': resolve(root, 'src/granular-mpm/thread.ts'),
         decomposition: resolve(root, 'src/decomposition.ts'),
         soft: resolve(root, 'src/soft.ts'),
         tissue: resolve(root, 'src/tissue.ts'),

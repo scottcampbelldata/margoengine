@@ -24,8 +24,12 @@ import { type GranularContact, GranularContacts } from './contact.js';
 export type { GranularContact } from './contact.js';
 import { GranularLayer, type LayerRaster } from './layer.js';
 import { GranularWake, type WakeKernel } from './wake.js';
+import { GranularThreads, MAX_GRANULAR_THREADS, startGranularWorker } from './threads.js';
+export { convexSlices, hullPlanes } from './contact.js';
 
 const GRID_WORDS = 6;
+/** The kernel's status for a scatter that would fill the sparse page past half (`GROW` in grid.rs). */
+const GROW = -5;
 const MODEL_WORDS = 21;
 const POINT_BYTES = 29 * 8;
 const ZERO: Vec3 = [0, 0, 0];
@@ -172,6 +176,11 @@ export interface GranularMpmLoadOptions {
   readonly bedWakes?: boolean;
   /** Read rigid `bodies` and hold the contact reaction on them through `bodyForces`. Default false. */
   readonly bodies?: boolean;
+  /**
+   * Threads to step on, this one included. Above 1 the point passes run on `threads - 1` workers over the world's
+   * shared memory (`worldMemory(true)`, cross-origin isolated in a page) and give the one-thread bits. Default 1.
+   */
+  readonly threads?: number;
   readonly signal?: AbortSignal;
 }
 
@@ -223,7 +232,25 @@ type Native = {
     shapes: number,
     shapeCount: number,
     impulses: number,
+    faces: number,
+    faceCount: number,
   ): number;
+  mpm_grid(
+    nodes: number,
+    slots: number,
+    active: number,
+    used: number,
+    planes: number,
+    control: number,
+    dt: number,
+    shapes: number,
+    shapeCount: number,
+    impulses: number,
+    faces: number,
+    faceCount: number,
+  ): number;
+  mpm_compact(active: number, slots: number, parts: number, counts: number): number;
+  mpm_part(job: number, thread: number, threads: number): void;
   mpm_clear(nodes: number, slots: number, active: number, used: number): void;
 };
 
@@ -363,6 +390,7 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
   private layer?: GranularLayer;
   private wake?: GranularWake;
   private contacts?: GranularContacts;
+  private threaded?: GranularThreads;
 
   private constructor(
     readonly id: string,
@@ -371,6 +399,7 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
     private readonly projectBed: boolean,
     private readonly bedWakes: boolean,
     private readonly bodies: boolean,
+    private readonly workers: Awaited<ReturnType<typeof startGranularWorker>>[] = [],
   ) {
     this.field = {
       name: `${id}:materialPoints`,
@@ -387,6 +416,13 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
     const id = options.id ?? 'granular-mpm';
     if (typeof id !== 'string' || !id.trim()) invalid('Give the granular solver a nonempty world ID.');
     const signal = options.signal;
+    const threads = options.threads ?? 1;
+    if (!Number.isInteger(threads) || threads < 1 || threads > MAX_GRANULAR_THREADS)
+      invalid(`Choose a whole number of granular threads from 1 to ${MAX_GRANULAR_THREADS}.`);
+    if (threads > 1 && !canShareMemory())
+      invalid(
+        'Granular threads need a SharedArrayBuffer: serve the page cross-origin isolated (COOP and COEP headers) or pass threads: 1.',
+      );
     const [plain, shared] = await Promise.all([
       compile(new URL(/* @vite-ignore */ './granular-mpm-kernel.wasm?no-inline', import.meta.url), signal),
       canShareMemory()
@@ -394,6 +430,7 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
         : undefined,
     ]);
     signal?.throwIfAborted();
+    const workers = await Promise.all(Array.from({ length: threads - 1 }, startGranularWorker));
     return new GranularMpmSolver(
       id,
       plain,
@@ -401,6 +438,7 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
       options.projectBed ?? false,
       options.bedWakes ?? false,
       options.bodies ?? false,
+      workers,
     );
   }
 
@@ -466,10 +504,13 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
       invalid('Use the receiving surface for deposition and a separate bed or floor for support.');
     this.pointCount = params.points.length;
     this.modelCount = data.length;
-    const support = this.pointCount * 27;
-    this.slots = 1;
-    while (this.slots < 2 * support) this.slots *= 2;
-    const bytes = this.slots * GRID_WORDS * 8 + support * 36 + this.pointCount * POINT_BYTES * 2;
+    // The sparse page starts at twice the points (a packed bed occupies about one node per point or fewer) and grows
+    // by four whenever a scatter would pass half load, up to twice the most nodes the points can touch. Node sums and
+    // the active order are the same at any page size, so growing never changes a result.
+    this.slots = 64;
+    while (this.slots < 2 * this.pointCount) this.slots *= 2;
+    const bytes =
+      this.slots * ((GRID_WORDS + 2) * 8 + 2) + this.pointCount * POINT_BYTES * 2;
     if (!Number.isSafeInteger(bytes) || bytes + STACK_BYTES >= MAX_MEMORY_PAGES * 65536)
       invalid('Reduce the number of points or partition the granular domain into cells.');
     const wave = data.reduce((max, value) => Math.max(max, value.speed), 0);
@@ -489,14 +530,16 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
     const shared = typeof SharedArrayBuffer !== 'undefined' && host.memory.buffer instanceof SharedArrayBuffer;
     const wasm = shared ? this.shared : this.plain;
     if (!wasm) invalid('Load the shared granular MPM module or use a plain-memory world.');
+    if (this.workers.length && !shared)
+      invalid('Step a threaded granular solver in a shared world memory: worldMemory(true).');
     const area = (name: string, count: number) => host.allocate(name, count * 8, 'f64', GRANULAR_MPM_LAYOUT);
     const stack = host.allocate('granular-mpm-stack', STACK_BYTES + 8, 'u8', GRANULAR_MPM_LAYOUT);
     this.points = area('granular-mpm-points', this.pointCount * GRANULAR_MPM_WORDS);
     this.next = area('granular-mpm-trial-points', this.pointCount * GRANULAR_MPM_WORDS);
     this.models = area('granular-mpm-materials', this.modelCount * MODEL_WORDS);
     this.nodes = area('granular-mpm-grid', this.slots * GRID_WORDS);
-    this.active = host.allocate('granular-mpm-occupied-nodes', support * 4, 'i32', GRANULAR_MPM_LAYOUT);
-    this.planes = area('granular-mpm-contact-planes', support * 4);
+    this.active = host.allocate('granular-mpm-occupied-nodes', (this.slots / 2) * 4, 'i32', GRANULAR_MPM_LAYOUT);
+    this.planes = area('granular-mpm-contact-planes', (this.slots / 2) * 4);
     this.control = area('granular-mpm-control', 6);
     this.work = area('granular-mpm-last-work', 1);
     this.native = new WebAssembly.Instance(wasm, { env: { memory: host.memory } }).exports as Native;
@@ -508,6 +551,9 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
         this.native.mpm_layer,
         this.native.mpm_wake,
         this.native.mpm_clear,
+        this.native.mpm_grid,
+        this.native.mpm_compact,
+        this.native.mpm_part,
       ].some((entry) => typeof entry !== 'function')
     )
       invalid('Rebuild both granular MPM module variants with the world stack export.');
@@ -527,6 +573,15 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
     if (params.contacts?.length || this.bodies)
       this.contacts = new GranularContacts(host, params.contacts ?? [], this.id, this.cellSize, this.bodies);
     this.native.__stack_pointer.value = (stack.byteOffset + stack.byteLength) & ~15;
+    if (this.workers.length)
+      this.threaded = new GranularThreads(
+        host,
+        this.workers,
+        wasm,
+        this.native.mpm_part,
+        this.workers.length + 1,
+        this.pointCount,
+      );
     const words = (region: Region) => regionWords(host.memory, region) as Float64Array;
     words(this.control).set([
       ...host.gravity,
@@ -615,48 +670,116 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
     }
   }
 
+  /** Grows the sparse page and its ground planes by four after a scatter that would pass half load. */
+  private grow(): boolean {
+    let most = 64;
+    while (most < 2 * 27 * this.pointCount) most *= 2;
+    if (this.slots >= most) return false;
+    this.slots = Math.min(4 * this.slots, most);
+    this.host.free(this.nodes);
+    this.host.free(this.planes);
+    this.host.free(this.active);
+    this.active = this.host.allocate('granular-mpm-occupied-nodes', (this.slots / 2) * 4, 'i32', GRANULAR_MPM_LAYOUT);
+    this.nodes = this.host.allocate('granular-mpm-grid', this.slots * GRID_WORDS * 8, 'f64', GRANULAR_MPM_LAYOUT);
+    this.planes = this.host.allocate(
+      'granular-mpm-contact-planes',
+      (this.slots / 2) * 4 * 8,
+      'f64',
+      GRANULAR_MPM_LAYOUT,
+    );
+    return true;
+  }
+
   private advance(context: StepContext, dt: number): void {
     const point = this.points.byteOffset,
-      model = this.models.byteOffset,
-      node = this.nodes.byteOffset,
-      list = this.active.byteOffset;
+      model = this.models.byteOffset;
     const delivered = this.wake?.prepare(context, this.points, this.pointCount);
-    const used = this.native.mpm_scatter(
-      point,
-      this.pointCount,
-      model,
-      this.modelCount,
-      node,
-      this.slots,
-      list,
-      this.control.byteOffset,
+    const kicks = this.wake?.kicks.byteOffset ?? this.control.byteOffset;
+    const pass = {
+      points: point,
+      next: this.next.byteOffset,
+      count: this.pointCount,
+      models: model,
+      modelCount: this.modelCount,
+      nodes: 0,
+      slots: 0,
+      control: this.control.byteOffset,
       dt,
-      this.wake?.kicks.byteOffset ?? this.control.byteOffset,
-      Number(this.wake !== undefined),
-    );
+      kicks,
+      driven: Number(this.wake !== undefined),
+    };
+    if (this.threaded) this.check(this.threaded.run(1, pass));
+    let used: number;
+    do {
+      pass.nodes = this.nodes.byteOffset;
+      pass.slots = this.slots;
+      used = this.threaded
+        ? this.threaded.deposit(pass, this.active.byteOffset, this.native.mpm_compact)
+        : this.native.mpm_scatter(
+            point,
+            this.pointCount,
+            model,
+            this.modelCount,
+            this.nodes.byteOffset,
+            this.slots,
+            this.active.byteOffset,
+            this.control.byteOffset,
+            dt,
+            kicks,
+            pass.driven,
+          );
+    } while (used === GROW && this.grow());
     this.check(used);
+    const node = this.nodes.byteOffset,
+      list = this.active.byteOffset;
     try {
       this.terrain(used, context.cell);
       this.contacts?.prepare(context, context.cell);
-      this.check(
-        this.native.mpm_move(
-          point,
-          this.next.byteOffset,
-          this.pointCount,
-          model,
-          this.modelCount,
-          node,
-          this.slots,
-          list,
-          used,
-          this.planes.byteOffset,
-          this.control.byteOffset,
-          dt,
-          this.contacts?.shapes.byteOffset ?? this.control.byteOffset,
-          this.contacts?.count ?? 0,
-          this.contacts?.impulses.byteOffset ?? this.work.byteOffset,
-        ),
-      );
+      const shapes = this.contacts?.shapes.byteOffset ?? this.control.byteOffset,
+        shapeCount = this.contacts?.count ?? 0,
+        impulses = this.contacts?.impulses.byteOffset ?? this.work.byteOffset,
+        faces = this.contacts?.faces.byteOffset ?? this.control.byteOffset,
+        faceCount = this.contacts?.faceCount ?? 0;
+      if (this.threaded) {
+        this.check(
+          this.native.mpm_grid(
+            node,
+            this.slots,
+            list,
+            used,
+            this.planes.byteOffset,
+            this.control.byteOffset,
+            dt,
+            shapes,
+            shapeCount,
+            impulses,
+            faces,
+            faceCount,
+          ),
+        );
+        this.check(this.threaded.run(3, pass));
+      } else
+        this.check(
+          this.native.mpm_move(
+            point,
+            this.next.byteOffset,
+            this.pointCount,
+            model,
+            this.modelCount,
+            node,
+            this.slots,
+            list,
+            used,
+            this.planes.byteOffset,
+            this.control.byteOffset,
+            dt,
+            shapes,
+            shapeCount,
+            impulses,
+            faces,
+            faceCount,
+          ),
+        );
       const baseline = this.layer?.prepare(this.points, this.next, this.pointCount, context.cell);
       this.words(this.points).set(this.words(this.next));
       if (baseline) this.layer!.commit(baseline);
@@ -728,6 +851,17 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
   }
 
   /** Cumulative net horizontal impulse accepted from swimming wakes, in N·s. */
+  /** Threads this solver steps on, this one included. */
+  get threads(): number {
+    return this.workers.length + 1;
+  }
+
+  /** Ends the worker threads of a threaded solver; it cannot step afterwards. */
+  dispose(): void {
+    this.threaded?.dispose();
+    for (const worker of this.workers.splice(0)) worker.end();
+  }
+
   get wakeImpulse(): Vec3 {
     return this.wake?.impulse ?? [0, 0, 0];
   }

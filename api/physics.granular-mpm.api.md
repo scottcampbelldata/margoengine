@@ -11,7 +11,8 @@ export const GRANULAR_MPM_LAYOUT = 2;
 export const GRANULAR_MPM_WORDS: number;
 
 export interface GranularContact {
-    readonly shape: 'sphere' | 'box' | 'capsule';
+    readonly shape: 'sphere' | 'box' | 'capsule' | 'hull';
+    readonly points?: ArrayLike<number>;
     readonly radius?: number;
     readonly halfExtents?: Vec3;
     readonly halfLength?: number;
@@ -50,6 +51,7 @@ export interface GranularMpmLoadOptions {
     readonly projectBed?: boolean;
     readonly bedWakes?: boolean;
     readonly bodies?: boolean;
+    readonly threads?: number;
     readonly signal?: AbortSignal;
 }
 
@@ -109,6 +111,8 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
         };
     };
     contactCentre(index: number): Vec3;
+    get threads(): number;
+    dispose(): void;
     get wakeImpulse(): Vec3;
     get activeNodes(): number;
 }
@@ -130,6 +134,14 @@ export interface UndrainedClay {
     readonly ductility?: number;
     readonly tensionCutoff?: number;
 }
+
+export function convexSlices(positions: ArrayLike<number>, indices: ArrayLike<number>, count: number, axis?: 0 | 1 | 2): number[][];
+
+export function hullPlanes(points: ArrayLike<number>): {
+    planes: number[];
+    centre: Vec3;
+    radius: number;
+};
 
 // Not exported from this entry, but used by the exports above:
 

@@ -29,7 +29,7 @@ fn used_prefix<T>(items: &[T], length: usize) -> &[T] {
 }
 
 use grid::Node;
-use body::{Shape, cross};
+use body::{Face, Shape, cross};
 use material::{ClayState, Material};
 use tensor::{
     M, Spectrum, V, ZERO, add, apply, determinant, dot, finite_tensor, finite_vector, scale, sqrt,
@@ -119,15 +119,17 @@ fn valid_position(position: V, spacing: f64) -> bool {
         .all(|&value| (value / spacing).abs() < i32::MAX as f64 / 2.0)
 }
 
-fn scatter_point(
+/// The transfer a point hands the grid: its APIC affine part with the stress term, and its momentum with the buoyant
+/// share of its weight removed. Shared by the one-thread scatter and the threaded prepare pass, so both deposit the
+/// same bits.
+fn point_transfer(
     point: &Point,
     velocity: V,
     material: &Material,
     control: &Control,
     dt: f64,
     factor: f64,
-    mut deposit: impl FnMut([i32; 3], f64, V) -> bool,
-) -> Result<(), i32> {
+) -> Result<(M, V), i32> {
     if !finite_vector(point.position)
         || !finite_vector(velocity)
         || !finite_tensor(point.affine)
@@ -165,24 +167,44 @@ fn scatter_point(
     if !finite_tensor(transfer) || !finite_vector(momentum) {
         return Err(NONFINITE);
     }
-    let mut finite = true;
-    grid::stencil(
-        point.position,
-        control.spacing,
-        |coord, weight, distance| {
-            if finite {
-                finite = deposit(
-                    coord,
-                    point.mass * weight,
-                    scale(add(momentum, apply(transfer, distance)), weight),
-                );
-            }
-        },
-    );
-    if !finite {
-        return Err(NONFINITE);
+    Ok((transfer, momentum))
+}
+
+fn deposit_point(
+    position: V,
+    mass: f64,
+    transfer: M,
+    momentum: V,
+    spacing: f64,
+    mut deposit: impl FnMut([i32; 3], f64, V) -> i32,
+) -> Result<(), i32> {
+    let mut status = 0;
+    grid::stencil(position, spacing, |coord, weight, distance| {
+        if status == 0 {
+            status = deposit(
+                coord,
+                mass * weight,
+                scale(add(momentum, apply(transfer, distance)), weight),
+            );
+        }
+    });
+    if status != 0 {
+        return Err(status);
     }
     Ok(())
+}
+
+fn scatter_point(
+    point: &Point,
+    velocity: V,
+    material: &Material,
+    control: &Control,
+    dt: f64,
+    factor: f64,
+    deposit: impl FnMut([i32; 3], f64, V) -> i32,
+) -> Result<(), i32> {
+    let (transfer, momentum) = point_transfer(point, velocity, material, control, dt, factor)?;
+    deposit_point(point.position, point.mass, transfer, momentum, control.spacing, deposit)
 }
 
 fn positive(value: f64) -> bool {
@@ -207,7 +229,7 @@ unsafe extern "C" fn mpm_scatter(
     let kicks = unsafe { core::slice::from_raw_parts(kicks, if driven == 0 { 0 } else { count }) };
     let materials = unsafe { core::slice::from_raw_parts(models, model_count) };
     let nodes = unsafe { core::slice::from_raw_parts_mut(nodes, slots) };
-    let active = unsafe { core::slice::from_raw_parts_mut(active, count * 27) };
+    let active = unsafe { core::slice::from_raw_parts_mut(active, slots / 2) };
     let control = unsafe { &*control };
     let factor = 4.0 / (control.spacing * control.spacing);
     if !positive(control.spacing) || !positive(factor) || !positive(dt) {
@@ -225,7 +247,7 @@ unsafe extern "C" fn mpm_scatter(
                 dt,
                 factor,
                 |coord, mass, momentum| {
-                    grid::deposit(nodes, active, &mut used, coord, mass, momentum)
+                    grid::deposit(nodes, 0, active, &mut used, coord, mass, momentum)
                 },
             )
         });
@@ -234,6 +256,7 @@ unsafe extern "C" fn mpm_scatter(
             return status;
         }
     }
+    grid::sort(nodes, 0, active.get_mut(..used).unwrap_or_else(|| unreachable()));
     used as i32
 }
 
@@ -266,6 +289,128 @@ fn collide(velocity: V, position: V, plane: &Plane, dt: f64, friction: f64) -> O
     finite_vector(result).then_some(result)
 }
 
+fn grid_update(
+    nodes: &mut [Node],
+    active: &[u32],
+    planes: &[Plane],
+    control: &Control,
+    dt: f64,
+    shapes: &[Shape],
+    impulses: &mut [f64],
+    faces: &[Face],
+) -> i32 {
+    impulses.fill(0.0);
+    for (index, plane) in active.iter().zip(planes) {
+        let node = at_mut(nodes, *index as usize);
+        if !positive(node.mass) {
+            return NONFINITE;
+        }
+        let velocity = add(
+            scale(node.momentum, 1.0 / node.mass),
+            scale(control.gravity, dt),
+        );
+        let position = node.coord.map(|axis| axis as f64 * control.spacing);
+        let mut velocity = velocity;
+        for (index, shape) in shapes.iter().enumerate() {
+            if let Some((next, impulse)) =
+                shape.contact(position, velocity, node.mass, control.spacing, faces)
+            {
+                velocity = next;
+                let torque = cross(sub(position, shape.pivot), impulse);
+                let slot = impulses
+                    .get_mut(6 * index..6 * index + 6)
+                    .unwrap_or_else(|| unreachable());
+                for i in 0..3 {
+                    slot[i] += impulse[i];
+                    slot[3 + i] += torque[i];
+                }
+            }
+        }
+        let Some(velocity) = collide(velocity, position, plane, dt, control.friction) else {
+            return NONFINITE;
+        };
+        node.momentum = velocity;
+    }
+    0
+}
+
+fn gather_point(
+    point: &Point,
+    nodes: &[Node],
+    bounds: &[i32],
+    materials: &[Material],
+    control: &Control,
+    dt: f64,
+    factor: f64,
+) -> Result<Point, i32> {
+    let mut velocity = ZERO;
+    let mut gradient = [ZERO; 3];
+    grid::stencil(point.position, control.spacing, |coord, weight, offset| {
+        let sample = scale(grid::gather(nodes, bounds, coord), weight);
+        velocity = add(velocity, sample);
+        for i in 0..3 {
+            gradient[i] = add(gradient[i], scale(sample, factor * offset[i]));
+        }
+    });
+    let mut advance = gradient.map(|axis| scale(axis, dt));
+    for i in 0..3 {
+        advance[i][i] += 1.0;
+    }
+    let deformation = point.elastic.map(|axis| apply(advance, axis));
+    let position = add(point.position, scale(velocity, dt));
+    if !finite_vector(position) || !finite_tensor(gradient) {
+        return Err(NONFINITE);
+    }
+    if !valid_position(position, control.spacing) {
+        return Err(-2);
+    }
+    let trial = Spectrum::of(deformation)?;
+    let material = point.material(materials)?;
+    let rate = {
+        let strain = core::array::from_fn::<V, 3, _>(|i| {
+            core::array::from_fn(|j| 0.5 * (gradient[i][j] + gradient[j][i]))
+        });
+        let mean = (strain[0][0] + strain[1][1] + strain[2][2]) / 3.0;
+        let mut sum = 0.0;
+        for i in 0..3 {
+            for j in 0..3 {
+                let d = strain[i][j] - if i == j { mean } else { 0.0 };
+                sum += d * d;
+            }
+        }
+        sqrt(2.0 * sum)
+    };
+    let state = ClayState {
+        rate,
+        height: position[1],
+        sheared: point.sheared,
+    };
+    let (elastic, plastic, sheared) = material.project(&trial, point.plastic, dt, state);
+    let updated = Point {
+        position,
+        velocity,
+        affine: gradient,
+        elastic: trial.rebuild(elastic),
+        plastic: point.plastic + plastic,
+        sheared: point.sheared + sheared,
+        ..*point
+    };
+    if !elastic.into_iter().all(positive)
+        || !updated.plastic.is_finite()
+        || !updated.sheared.is_finite()
+        || !positive(updated.volume())
+    {
+        return Err(NONFINITE);
+    }
+    Ok(updated)
+}
+
+fn valid_step(control: &Control, dt: f64) -> Option<f64> {
+    let factor = 4.0 / (control.spacing * control.spacing);
+    (positive(control.spacing) && positive(factor) && positive(dt) && control.friction.is_finite())
+        .then_some(factor)
+}
+
 // Grid momentum and the trial page are scratch. The caller commits trial points only
 // after every consumer of the step has accepted them.
 #[unsafe(no_mangle)]
@@ -285,123 +430,246 @@ unsafe extern "C" fn mpm_move(
     shapes: *const Shape,
     shape_count: usize,
     impulses: *mut f64,
+    faces: *const Face,
+    face_count: usize,
 ) -> i32 {
-    let shapes = unsafe { core::slice::from_raw_parts(shapes, shape_count) };
-    let impulses = unsafe { core::slice::from_raw_parts_mut(impulses, 6 * shape_count) };
-    impulses.fill(0.0);
+    let status = unsafe {
+        mpm_grid(
+            nodes, slots, active, used, planes, control, dt, shapes, shape_count, impulses, faces,
+            face_count,
+        )
+    };
+    if status != 0 {
+        return status;
+    }
     let points = unsafe { core::slice::from_raw_parts(points, count) };
     let next = unsafe { core::slice::from_raw_parts_mut(next, count) };
     let materials = unsafe { core::slice::from_raw_parts(models, model_count) };
+    let nodes = unsafe { core::slice::from_raw_parts(nodes, slots) };
+    let control = unsafe { &*control };
+    let Some(factor) = valid_step(control, dt) else {
+        return NONFINITE;
+    };
+    for (point, candidate) in points.iter().zip(next.iter_mut()) {
+        match gather_point(point, nodes, &[], materials, control, dt, factor) {
+            Ok(updated) => *candidate = updated,
+            Err(status) => return status,
+        }
+    }
+    0
+}
+
+/// The grid half of a step: node velocities, body contact and the ground, in active-node order, so the contact
+/// impulse sums run in one fixed order whatever the thread count.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mpm_grid(
+    nodes: *mut Node,
+    slots: usize,
+    active: *const u32,
+    used: usize,
+    planes: *const Plane,
+    control: *const Control,
+    dt: f64,
+    shapes: *const Shape,
+    shape_count: usize,
+    impulses: *mut f64,
+    faces: *const Face,
+    face_count: usize,
+) -> i32 {
+    let shapes = unsafe { core::slice::from_raw_parts(shapes, shape_count) };
+    let impulses = unsafe { core::slice::from_raw_parts_mut(impulses, 6 * shape_count) };
+    let faces = unsafe { core::slice::from_raw_parts(faces, face_count) };
     let nodes = unsafe { core::slice::from_raw_parts_mut(nodes, slots) };
     let active = unsafe { core::slice::from_raw_parts(active, used) };
     let planes = unsafe { core::slice::from_raw_parts(planes, used) };
     let control = unsafe { &*control };
-    let factor = 4.0 / (control.spacing * control.spacing);
-    if !positive(control.spacing)
-        || !positive(factor)
-        || !positive(dt)
-        || !control.friction.is_finite()
-    {
+    if valid_step(control, dt).is_none() {
         return NONFINITE;
     }
-    for (index, plane) in active.iter().zip(planes) {
-        let node = at_mut(nodes, *index as usize);
-        if !positive(node.mass) {
-            return NONFINITE;
+    grid_update(nodes, active, planes, control, dt, shapes, impulses, faces)
+}
+
+/// f64 words of a point's prepared transfer: momentum, then the affine-and-stress matrix by columns.
+const PREPARED: usize = 12;
+
+/// Joins the slabs' occupied-node lists after a threaded deposit: slab t's list starts at t times half its length.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mpm_compact(active: *mut u32, slots: usize, parts: usize, counts: *const f64) -> i32 {
+    let active = unsafe { core::slice::from_raw_parts_mut(active, slots / 2) };
+    let counts = unsafe { core::slice::from_raw_parts(counts, parts) };
+    let segment = grid::part_len(slots, parts) / 2;
+    let mut used = 0;
+    for (t, &count) in counts.iter().enumerate() {
+        let count = count as usize;
+        for k in 0..count {
+            *at_mut(active, used + k) = *at(active, t * segment + k);
         }
-        let velocity = add(
-            scale(node.momentum, 1.0 / node.mass),
-            scale(control.gravity, dt),
-        );
-        let position = node.coord.map(|axis| axis as f64 * control.spacing);
-        let mut velocity = velocity;
-        for (index, shape) in shapes.iter().enumerate() {
-            if let Some((next, impulse)) = shape.contact(position, velocity, node.mass, control.spacing) {
-                velocity = next;
-                let torque = cross(sub(position, shape.pivot), impulse);
-                let slot = impulses
-                    .get_mut(6 * index..6 * index + 6)
-                    .unwrap_or_else(|| unreachable());
-                for i in 0..3 {
-                    slot[i] += impulse[i];
-                    slot[3 + i] += torque[i];
+        used += count;
+    }
+    used as i32
+}
+
+/// One pass of a threaded step, written in shared memory by the main thread (granular-mpm/threads.ts).
+#[repr(C)]
+struct Job {
+    pass: f64,
+    points: f64,
+    next: f64,
+    count: f64,
+    models: f64,
+    model_count: f64,
+    nodes: f64,
+    slots: f64,
+    control: f64,
+    dt: f64,
+    kicks: f64,
+    driven: f64,
+    prepared: f64,
+    status: f64,
+    active: f64,
+    bounds: f64,
+    counts: f64,
+    ranges: f64,
+}
+
+/// Runs thread `thread`'s part of a pass. Pass 1 prepares the transfers of a contiguous share of points and the x range
+/// of their stencils; pass 2 deposits every point, in point order, onto the nodes of the thread's slab and sorts the
+/// slab's list; pass 3 gathers the trial points of a share. A node sums its shares in point order and every point's
+/// work reads only its own row and the grid, so any thread count gives the same bits. Writes the share's first failing
+/// point and its status, or the share's end and 0.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mpm_part(job: *const Job, thread: usize, threads: usize) {
+    let job = unsafe { &*job };
+    if threads == 0 || thread >= threads {
+        return;
+    }
+    let count = job.count as usize;
+    let begin = count * thread / threads;
+    let end = count * (thread + 1) / threads;
+    let points = unsafe { core::slice::from_raw_parts(job.points as usize as *const Point, count) };
+    let materials = unsafe {
+        core::slice::from_raw_parts(job.models as usize as *const Material, job.model_count as usize)
+    };
+    let control = unsafe { &*(job.control as usize as *const Control) };
+    let status = unsafe { core::slice::from_raw_parts_mut(job.status as usize as *mut f64, 2 * threads) };
+    let dt = job.dt;
+    let mut failed = (end, 0);
+    match valid_step(control, dt) {
+        None => failed = (begin, NONFINITE),
+        Some(factor) if job.pass == 1.0 => {
+            let driven = job.driven != 0.0;
+            let kicks = unsafe {
+                core::slice::from_raw_parts(job.kicks as usize as *const V, if driven { count } else { 0 })
+            };
+            let prepared = unsafe {
+                core::slice::from_raw_parts_mut(job.prepared as usize as *mut f64, count * PREPARED)
+            };
+            let ranges = unsafe { core::slice::from_raw_parts_mut(job.ranges as usize as *mut f64, 2 * threads) };
+            let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+            for i in begin..end {
+                let point = at(points, i);
+                if valid_position(point.position, control.spacing) {
+                    let first = grid::base(point.position[0], control.spacing) as f64;
+                    low = low.min(first);
+                    high = high.max(first + 2.0);
+                }
+                let velocity = add(point.velocity, kicks.get(i).copied().unwrap_or(ZERO));
+                let result = point.material(materials).and_then(|material| {
+                    point_transfer(point, velocity, material, control, dt, factor)
+                });
+                match result {
+                    Ok((transfer, momentum)) => {
+                        let row = prepared
+                            .get_mut(i * PREPARED..(i + 1) * PREPARED)
+                            .unwrap_or_else(|| unreachable());
+                        row[..3].copy_from_slice(&momentum);
+                        for c in 0..3 {
+                            row[3 + 3 * c..6 + 3 * c].copy_from_slice(&transfer[c]);
+                        }
+                    }
+                    Err(code) => {
+                        failed = (i, code);
+                        break;
+                    }
+                }
+            }
+            *at_mut(ranges, 2 * thread) = low;
+            *at_mut(ranges, 2 * thread + 1) = high;
+        }
+        Some(_) if job.pass == 2.0 => {
+            let slots = job.slots as usize;
+            let length = grid::part_len(slots, threads);
+            let start = thread * length;
+            let nodes = unsafe {
+                core::slice::from_raw_parts_mut((job.nodes as usize as *mut Node).add(start), length)
+            };
+            let active = unsafe {
+                core::slice::from_raw_parts_mut(
+                    (job.active as usize as *mut u32).add(thread * (length / 2)),
+                    length / 2,
+                )
+            };
+            let bounds = unsafe { core::slice::from_raw_parts(job.bounds as usize as *const i32, threads - 1) };
+            let prepared = unsafe {
+                core::slice::from_raw_parts(job.prepared as usize as *const f64, count * PREPARED)
+            };
+            let low = if thread == 0 { i32::MIN } else { *at(bounds, thread - 1) };
+            let high = if thread + 1 == threads { i32::MAX } else { *at(bounds, thread) - 1 };
+            let mut used = 0;
+            failed = (count, 0);
+            for (i, (point, row)) in points.iter().zip(prepared.chunks_exact(PREPARED)).enumerate() {
+                let first = grid::base(point.position[0], control.spacing);
+                if first > high || first.saturating_add(2) < low {
+                    continue;
+                }
+                let momentum = [row[0], row[1], row[2]];
+                let transfer = [[row[3], row[4], row[5]], [row[6], row[7], row[8]], [row[9], row[10], row[11]]];
+                let result = deposit_point(
+                    point.position,
+                    point.mass,
+                    transfer,
+                    momentum,
+                    control.spacing,
+                    |coord, mass, momentum| {
+                        if coord[0] < low || coord[0] > high {
+                            return 0;
+                        }
+                        grid::deposit(nodes, start, active, &mut used, coord, mass, momentum)
+                    },
+                );
+                if let Err(code) = result {
+                    for &index in used_prefix(active, used) {
+                        at_mut(nodes, index as usize - start).mass = 0.0;
+                    }
+                    used = 0;
+                    failed = (i, code);
+                    break;
+                }
+            }
+            grid::sort(nodes, start, active.get_mut(..used).unwrap_or_else(|| unreachable()));
+            let counts = unsafe { core::slice::from_raw_parts_mut(job.counts as usize as *mut f64, threads) };
+            *at_mut(counts, thread) = used as f64;
+        }
+        Some(factor) => {
+            let nodes = unsafe {
+                core::slice::from_raw_parts(job.nodes as usize as *const Node, job.slots as usize)
+            };
+            let bounds = unsafe { core::slice::from_raw_parts(job.bounds as usize as *const i32, threads - 1) };
+            let next = unsafe { core::slice::from_raw_parts_mut(job.next as usize as *mut Point, count) };
+            for i in begin..end {
+                match gather_point(at(points, i), nodes, bounds, materials, control, dt, factor) {
+                    Ok(updated) => *at_mut(next, i) = updated,
+                    Err(code) => {
+                        failed = (i, code);
+                        break;
+                    }
                 }
             }
         }
-        let Some(velocity) = collide(velocity, position, plane, dt, control.friction) else {
-            return NONFINITE;
-        };
-        node.momentum = velocity;
     }
-    for (point, candidate) in points.iter().zip(next.iter_mut()) {
-        let mut velocity = ZERO;
-        let mut gradient = [ZERO; 3];
-        grid::stencil(point.position, control.spacing, |coord, weight, offset| {
-            let sample = scale(grid::gather(nodes, coord), weight);
-            velocity = add(velocity, sample);
-            for i in 0..3 {
-                gradient[i] = add(gradient[i], scale(sample, factor * offset[i]));
-            }
-        });
-        let mut advance = gradient.map(|axis| scale(axis, dt));
-        for i in 0..3 {
-            advance[i][i] += 1.0;
-        }
-        let deformation = point.elastic.map(|axis| apply(advance, axis));
-        let position = add(point.position, scale(velocity, dt));
-        if !finite_vector(position) || !finite_tensor(gradient) {
-            return NONFINITE;
-        }
-        if !valid_position(position, control.spacing) {
-            return -2;
-        }
-        let trial = match Spectrum::of(deformation) {
-            Ok(trial) => trial,
-            Err(status) => return status,
-        };
-        let material = match point.material(materials) {
-            Ok(material) => material,
-            Err(status) => return status,
-        };
-        let rate = {
-            let strain = core::array::from_fn::<V, 3, _>(|i| {
-                core::array::from_fn(|j| 0.5 * (gradient[i][j] + gradient[j][i]))
-            });
-            let mean = (strain[0][0] + strain[1][1] + strain[2][2]) / 3.0;
-            let mut sum = 0.0;
-            for i in 0..3 {
-                for j in 0..3 {
-                    let d = strain[i][j] - if i == j { mean } else { 0.0 };
-                    sum += d * d;
-                }
-            }
-            sqrt(2.0 * sum)
-        };
-        let state = ClayState {
-            rate,
-            height: position[1],
-            sheared: point.sheared,
-        };
-        let (elastic, plastic, sheared) = material.project(&trial, point.plastic, dt, state);
-        let updated = Point {
-            position,
-            velocity,
-            affine: gradient,
-            elastic: trial.rebuild(elastic),
-            plastic: point.plastic + plastic,
-            sheared: point.sheared + sheared,
-            ..*point
-        };
-        if !elastic.into_iter().all(positive)
-            || !updated.plastic.is_finite()
-            || !updated.sheared.is_finite()
-            || !positive(updated.volume())
-        {
-            return NONFINITE;
-        }
-        *candidate = updated;
-    }
-    0
+    let slot = status.get_mut(2 * thread..2 * thread + 2).unwrap_or_else(|| unreachable());
+    slot[0] = failed.0 as f64;
+    slot[1] = failed.1 as f64;
 }
 
 #[unsafe(no_mangle)]
@@ -478,7 +746,7 @@ mod tests {
     #[test]
     fn scatter_refuses_overflow_and_clears_every_used_bucket() {
         let mut nodes = vec![Node::EMPTY; 512];
-        let mut active = [0; 6 * 27];
+        let mut active = [0; 256];
         let mass_overflow = Point {
             mass: 0.9 * f64::MAX,
             velocity: ZERO,
@@ -512,7 +780,7 @@ mod tests {
             let accepted = [point];
             let mut trial = [POINT];
             let mut nodes = vec![Node::EMPTY; 64];
-            let mut active = [0; 27];
+            let mut active = [0; 32];
             let used = scatter(&accepted, &mut nodes, &mut active);
             assert_eq!(used, 27);
             let planes = [Plane {
@@ -536,6 +804,8 @@ mod tests {
                     core::ptr::null(),
                     0,
                     core::ptr::null_mut(),
+                    core::ptr::null(),
+                    0,
                 )
             };
             assert_eq!(moved, expected);
