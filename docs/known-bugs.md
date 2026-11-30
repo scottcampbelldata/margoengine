@@ -1220,6 +1220,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   mix with nothing following the relief. Next: measure the weights' spread in that corner against the world's own at
   the same scale, then build weights that follow the ring's slope and height the way the world's painting does, with a
   test on that spread, and judge `credit` again.
+- **Fixed in the package, the ring's materials (2026-11-30):** `horizonWeights` (`@margoengine/biomes/view`, used by
+  `BiomeView`) gives each ring corner the edge's mean mix on the edge and, over the 500 m its relief comes in over (or
+  the mountains' ramp where further), the world's own mean weights at its height and slope (`horizonTerrainMeans`: 64
+  height bands by slope bands 0.1 wide, read at the ring's texel). On a rolling 4 km world wearing scree above slope
+  0.3, the ring's scree 600 to 1,500 m out now correlates 0.58 with its slope (0.11 before) and spreads s.d. 120 of 255
+  against the world's 105 (34 before). Regression: `packages/biomes/tests/horizon.test.js` ("the ring's ground weights
+  follow its own slope"). `credit` to re-render and judge.
 - **Fixed in the package, the foreground tile grid (2026-11-30):** `treeline` and `alpine` showed a regular lattice on
   near turf and rock. Cause: `BiomeView` draws each ground material as a 256-texel texture repeating every 4 m
   (`repeat`), and the terrain read it once a spot with nothing to break the period, so wherever tens of metres of

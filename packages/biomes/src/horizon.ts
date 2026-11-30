@@ -485,3 +485,178 @@ export function horizonAltitudeMeans(
     },
   };
 }
+
+/** The world a ring's ground weights come from: its bounds and the heights its weights are painted on. */
+export interface HorizonWorld {
+  /** The world's [x0, z0, x1, z1] in metres, as given to {@link horizonHeights}. */
+  readonly bounds: readonly [number, number, number, number];
+  /** Heights of the world's `width` x `depth` grid, `v * width + u`. */
+  readonly heights: ArrayLike<number>;
+  readonly width: number;
+  readonly depth: number;
+}
+
+// Slope bands of the world's mean weights by height and slope: 0.1 rise over run each, the last from 1.1 up.
+const SLOPE_BANDS = 12;
+// The least texels a height and slope band needs to stand for that ground; a thinner one takes its neighbours'.
+const BAND_TEXELS = 4;
+
+// Rise over run at corner (i, j) of a w x d grid, `k` corners either side (clamped at the edges), corners `step` m apart.
+function slopeAt(h: ArrayLike<number>, w: number, d: number, i: number, j: number, k: number, step: number): number {
+  const l = Math.max(0, i - k),
+    r = Math.min(w - 1, i + k),
+    u = Math.max(0, j - k),
+    b = Math.min(d - 1, j + k),
+    sx = r > l ? (h[j * w + r] - h[j * w + l]) / ((r - l) * step) : 0, // float division: rise over run
+    sz = b > u ? (h[b * w + i] - h[u * w + i]) / ((b - u) * step) : 0; // float division
+  return Math.hypot(sx, sz);
+}
+
+/**
+ * The world's mean per-texel `data` (`channels` values a texel) by height and by slope: `bins` height bands from the
+ * lowest height to the highest, each split into slope bands 0.1 rise over run wide (the last from 1.1 up), the slope
+ * read `span` metres either side of each texel (give the ring's texel, so a far corner's slope is read at the scale
+ * of its own). A band with under four texels takes the nearest slope band of its height that has them, else the
+ * height's mean over every slope (as {@link horizonAltitudeMeans}). `at(h, slope)` reads it.
+ * @example
+ * const bySlope = horizonTerrainMeans(world, painted, 4, 32);
+ * bySlope.at(3200, 0.45, out); // what the world wears on 0.45 slopes near 3,200 m
+ */
+export function horizonTerrainMeans(
+  world: HorizonWorld,
+  data: ArrayLike<number>,
+  channels: number,
+  span: number,
+  bins = 64,
+): { readonly at: (height: number, slope: number, out: Float32Array, offset?: number) => void } {
+  const { bounds, heights, width, depth } = world;
+  if (
+    !(width >= 2 && depth >= 2) ||
+    heights.length !== width * depth ||
+    !(channels >= 1) ||
+    data.length !== heights.length * channels ||
+    !(bins >= 1) ||
+    !(span > 0) ||
+    !(bounds[2] > bounds[0])
+  )
+    throw rangeError(
+      'horizonTerrainMeans needs a 2 x 2 or larger world, channels values a height, a span over 0 and 1 bin or more',
+      'biomes',
+    );
+  const texel = (bounds[2] - bounds[0]) / (width - 1), // float division: metres per world texel
+    k = Math.max(1, Math.round(span / texel)), // float division: world texels either side
+    byHeight = horizonAltitudeMeans(heights, data, channels, bins);
+  let low = Infinity,
+    high = -Infinity;
+  for (let i = 0; i < heights.length; i++) {
+    if (heights[i] < low) low = heights[i];
+    if (heights[i] > high) high = heights[i];
+  }
+  const range = Math.max(high - low, 1e-6),
+    band = (h: number) => Math.min(bins - 1, Math.max(0, Math.floor(((h - low) / range) * bins))), // float division
+    tilt = (s: number) => Math.min(SLOPE_BANDS - 1, Math.max(0, Math.floor(s * 10))),
+    cells = bins * SLOPE_BANDS,
+    sums = new Float64Array(cells * channels),
+    counts = new Uint32Array(cells);
+  for (let j = 0; j < depth; j++)
+    for (let i = 0; i < width; i++) {
+      const t = j * width + i,
+        cell = band(heights[t]) * SLOPE_BANDS + tilt(slopeAt(heights, width, depth, i, j, k, texel));
+      counts[cell]++;
+      for (let c = 0; c < channels; c++) sums[cell * channels + c] += data[t * channels + c];
+    }
+  const means = new Float32Array(cells * channels),
+    level = new Float32Array(channels);
+  for (let b = 0; b < bins; b++) {
+    byHeight.at(low + ((b + 0.5) * range) / bins, level); // float division: the band's middle
+    for (let s = 0; s < SLOPE_BANDS; s++) {
+      // The nearest slope band of this height with enough texels, the gentler one first at an equal distance.
+      let from = -1;
+      for (let d = 0; d < SLOPE_BANDS && from < 0; d++)
+        if (s - d >= 0 && counts[b * SLOPE_BANDS + s - d] >= BAND_TEXELS) from = s - d;
+        else if (s + d < SLOPE_BANDS && counts[b * SLOPE_BANDS + s + d] >= BAND_TEXELS) from = s + d;
+      const cell = b * SLOPE_BANDS + s,
+        src = b * SLOPE_BANDS + from;
+      for (let c = 0; c < channels; c++)
+        means[cell * channels + c] = from < 0 ? level[c] : sums[src * channels + c] / counts[src]; // float division
+    }
+  }
+  return {
+    at(height, slope, out, offset = 0) {
+      const cell = band(height) * SLOPE_BANDS + tilt(slope);
+      for (let c = 0; c < channels; c++) out[offset + c] = means[cell * channels + c];
+    },
+  };
+}
+
+/**
+ * The ring's ground weights (RGBA8 arrays, as `painted`, the world's on its height grid), so the far ground wears what
+ * the world wears on ground like its own. Each corner past the edge starts from the mean weights of the stretch of edge
+ * it continues ({@link horizonEdgeMean}: on the edge the ring meets the world, and no edge texel runs out as a streak,
+ * KB-BIOMES-HORIZONSTREAK1) and gives way, over the 500 m its own relief comes in over (or the mountains' ramp,
+ * whichever is further on), to the world's mean weights at its height and slope ({@link horizonTerrainMeans}, read at
+ * the ring's texel): grass on the gentle ground, scree and rock where it steepens, the world's summit cover high up. The
+ * edge's mix alone ran kilometres out over slopes of 0.4 as one flat colour (Above the Treeline `credit`,
+ * KB-FILMS-TREELINESTILLS1), and the world's mean by height alone (KB-BIOMES-HORIZONALTITUDE1) still ignored the slope.
+ * `rock`, the rock material's index (-1 for none), also takes the steep, from slope 0.7 (all of it at 1.2). Corners on
+ * and inside the edge take the world's texel they sit on. The rounded weights of a texel keep the total they sum to.
+ * @example
+ * const far = horizonHeights({ bounds, heights, width, depth, seed: 7 });
+ * const weights = horizonWeights({ bounds, heights, width, depth }, far, painted, materials.indexOf('rock'));
+ */
+export function horizonWeights(
+  world: HorizonWorld,
+  far: HorizonHeights,
+  painted: readonly ArrayLike<number>[],
+  rock: number,
+): Uint8Array[] {
+  const { bounds, width, depth } = world,
+    [x0, z0, x1, z1] = bounds,
+    arrays = painted.length,
+    n = far.width * far.depth,
+    means = painted.map((p) => horizonEdgeMean({ width, depth }, far, p, 4)),
+    bySlope = painted.map((p) => horizonTerrainMeans(world, p, 4, far.texel)),
+    target = painted.map(() => new Float32Array(4)),
+    weights = painted.map(() => new Uint8Array(n * 4));
+  for (let j = 0; j < far.depth; j++)
+    for (let i = 0; i < far.width; i++) {
+      const c = j * far.width + i,
+        x = far.origin[0] + i * far.texel,
+        z = far.origin[1] + j * far.texel,
+        out = Math.hypot(Math.max(0, x0 - x, x - x1), Math.max(0, z0 - z, z - z1)),
+        follow = Math.max(far.blend[c], smooth(out / ROUGH)), // float division: 0 on the edge, 1 at 500 m out
+        slope = slopeAt(far.heights, far.width, far.depth, i, j, 1, far.texel);
+      if (follow > 0) for (let a = 0; a < arrays; a++) bySlope[a].at(far.heights[c], slope, target[a]);
+      // The rounded means keep the total they sum to (255 for painted ground): the remainder goes to the largest.
+      let total = 0,
+        exact = 0,
+        most = 0,
+        mostAt = 0;
+      for (let a = 0; a < arrays; a++)
+        for (let k = 0; k < 4; k++) {
+          const e = means[a][c * 4 + k],
+            m = follow > 0 ? e + (target[a][k] - e) * follow : e,
+            v = Math.round(m);
+          weights[a][c * 4 + k] = v;
+          total += v;
+          exact += m;
+          if (v > most) {
+            most = v;
+            mostAt = a * 4 + k;
+          }
+        }
+      if (most > 0)
+        weights[mostAt >> 2][c * 4 + (mostAt & 3)] = Math.min(255, Math.max(0, most + Math.round(exact) - total));
+      if (rock < 0 || rock >= arrays * 4) continue;
+      const share = Math.round(255 * Math.min(1, Math.max(0, (slope - 0.7) / 0.5))); // float division: 0.7 to 1.2
+      if (!share) continue;
+      let sum = 0;
+      for (const w of weights)
+        for (let k = 0; k < 4; k++) {
+          w[c * 4 + k] = Math.floor((w[c * 4 + k] * (255 - share)) / 255); // float division: the rest scaled down
+          sum += w[c * 4 + k];
+        }
+      weights[rock >> 2][c * 4 + (rock & 3)] += 255 - sum;
+    }
+  return weights;
+}

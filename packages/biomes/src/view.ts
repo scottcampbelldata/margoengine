@@ -31,15 +31,18 @@ export type {
   BiomeWaterSettings,
   BiomeShadows,
 } from './view-options.js';
-import { horizonAltitudeMeans, horizonEdgeMean, horizonHeights } from './horizon.js';
+import { horizonHeights, horizonWeights } from './horizon.js';
 export {
   horizonAltitudeMeans,
   horizonEdgeMean,
   horizonHeights,
+  horizonTerrainMeans,
+  horizonWeights,
   HORIZON_SKIRT,
   HORIZON_SPREAD,
   type HorizonHeights,
   type HorizonSource,
+  type HorizonWorld,
 } from './horizon.js';
 import type { PlantStates, PlantStateSource } from '@margoengine/scatter/states';
 import type { PlacedTile } from './placement.js';
@@ -1990,11 +1993,9 @@ export class BiomeView implements Disposable {
     });
   }
 
-  // The far ground of option `horizon`: its own terrain over a ring around the world, the world's material layers, each
-  // corner the mean weights of the stretch of edge it continues (horizonEdgeMean, widening with distance, so no edge
-  // texel runs on as a streak: KB-BIOMES-HORIZONSTREAK1), giving way with the mountains (far.blend) to the world's mean
-  // at the corner's height (horizonAltitudeMeans), with rock taking the steep (slope 0.7 to 1.2), and a hole over
-  // the world's own ground.
+  // The far ground of option `horizon`: its own terrain over a ring around the world, the world's material layers
+  // weighted by horizonWeights (each corner from the edge's mean mix to what the world wears at its height and slope
+  // within 500 m, rock taking the steep), and a hole over the world's own ground.
   // The layers keep the world's relief and macro amounts but repeat once per ring texel (the world's repeat 4 m), so the
   // macro tone (24 repeats) spans hundreds of metres where the ring is seen, kilometres off, as the world's 96 m tone
   // does at its own distances; at 4 m it mips to one flat tone there.
@@ -2013,55 +2014,13 @@ export class BiomeView implements Disposable {
       h = this.#heights;
     if (choice === 'auto' && !edgesOverSea(h, w, d, sea)) return undefined;
     const far = horizonHeights({ bounds: world.bounds, heights: h, width: w, depth: d, seed: world.seed }),
-      rock = this.materials.indexOf('rock'),
-      arrays = this.#weights.length,
-      weights = Array.from({ length: arrays }, () => new Uint8Array(far.width * far.depth * 4)),
-      means = this.#weights.map((painted) => horizonEdgeMean({ width: w, depth: d }, far, painted, 4)),
-      // The world's mean weights at each height, which the far ground gives way to with the mountains (far.blend), so
-      // a far summit wears what the world's own ground wears that high (KB-BIOMES-HORIZONALTITUDE1).
-      byHeight = this.#weights.map((painted) => horizonAltitudeMeans(h, painted, 4)),
-      whole = this.#weights.map(() => new Float32Array(4)),
+      weights = horizonWeights(
+        { bounds: world.bounds, heights: h, width: w, depth: d },
+        far,
+        this.#weights,
+        this.materials.indexOf('rock'),
+      ),
       holes = new Uint8Array((far.width - 1) * (far.depth - 1));
-    for (let j = 0; j < far.depth; j++)
-      for (let i = 0; i < far.width; i++) {
-        const c = j * far.width + i;
-        // The rounded means keep the total they sum to (255 for painted ground): the rounding's remainder goes to the
-        // largest.
-        let total = 0,
-          exact = 0,
-          most = 0,
-          mostAt = 0;
-        for (let a = 0; a < arrays; a++) byHeight[a].at(far.heights[c], whole[a]);
-        for (let a = 0; a < arrays; a++)
-          for (let k = 0; k < 4; k++) {
-            const m = means[a][c * 4 + k] + (whole[a][k] - means[a][c * 4 + k]) * far.blend[c],
-              v = Math.round(m);
-            weights[a][c * 4 + k] = v;
-            total += v;
-            exact += m;
-            if (v > most) {
-              most = v;
-              mostAt = a * 4 + k;
-            }
-          }
-        if (most > 0)
-          weights[mostAt >> 2][c * 4 + (mostAt & 3)] = Math.min(255, Math.max(0, most + Math.round(exact) - total));
-        if (rock < 0) continue;
-        const left = far.heights[j * far.width + Math.max(0, i - 1)],
-          right = far.heights[j * far.width + Math.min(far.width - 1, i + 1)],
-          up = far.heights[Math.max(0, j - 1) * far.width + i],
-          down = far.heights[Math.min(far.depth - 1, j + 1) * far.width + i],
-          slope = Math.hypot(right - left, down - up) / (2 * far.texel), // float division: rise over run
-          share = Math.round(255 * Math.min(1, Math.max(0, (slope - 0.7) / 0.5))); // float division: 0.7 to 1.2
-        if (!share) continue;
-        let sum = 0;
-        for (const out of weights)
-          for (let k = 0; k < 4; k++) {
-            out[c * 4 + k] = Math.floor((out[c * 4 + k] * (255 - share)) / 255); // float division: the rest scaled down
-            sum += out[c * 4 + k];
-          }
-        weights[rock >> 2][c * 4 + (rock & 3)] += 255 - sum;
-      }
     for (let c = 0; c < holes.length; c++) holes[c] = far.inside[c] ? 0 : 255;
     const levels = Math.max(1, Math.min(12, Math.ceil(Math.log2(Math.max(...far.size) / (8 * 64))) + 1));
     return terrainModule.Terrain.attach(this.#engine as never, {

@@ -187,10 +187,12 @@ mean of a stretch of the world's edge round its nearest edge texel, an eighth of
 materials blur together instead of running outward as streaks. Over its first 500 m out the far ground takes relief
 of its own, as rough as its stretch of edge (the edge heights' standard deviation 500 m either side, in octaves from
 1 km to 64 m at the k^-2 spectrum of measured topography, Turcotte 1987), fading as the mountains come in, so the
-ground just past the edge is never a level plain. Over the same ramp in which the heights give way to
-mountains (`far.blend`), the far ground's materials give way to what the world's own ground wears at the far corner's
-height (`horizonAltitudeMeans`, the world's mean weights in 64 height bands; a far peak above the world's top takes its
-top band), so far summits are rock where the world's summits are rock and far valleys keep the valley floor's ground.
+ground just past the edge is never a level plain. Over that same 500 m (or the mountains' ramp, `far.blend`, where it
+is further) the far ground's materials give way from the edge's mix to what the world's own ground wears at the far
+corner's height and slope (`horizonWeights`, from `horizonTerrainMeans`: the world's mean weights in 64 height bands,
+each split into slope bands 0.1 wide and read at the ring's texel; a band the world lacks takes its height's mean over
+every slope, `horizonAltitudeMeans`), so far summits are rock where the world's summits are rock, far valleys keep the
+valley floor's ground and far slopes wear the world's scree where they steepen, not one mix for kilometres.
 The mountains are massifs carrying eroded ridges (a hybrid multifractal of gradient noise whose fine octaves are damped
 by the slope under them), on texels of up to 32 m and a 64th of the world. `horizonEdgeMean` takes the edge's
 mean of any per-texel values, such as a material map of your own:
@@ -213,6 +215,19 @@ const rockAbove3500 = Float32Array.from(heights, (h) => (h > 3500 ? 1 : 0));
 const out = new Float32Array(1);
 horizonAltitudeMeans(heights, rockAbove3500, 1).at(4200, out);
 console.log(out[0]); // 1: a far peak higher than the world takes the world's summit ground
+```
+
+```ts
+import { horizonHeights, horizonWeights } from '@margoengine/biomes/view';
+
+// A 1 km world rising 0.4 to the east, painted all grass (layer 0 of one RGBA weight map).
+const width = 65, depth = 65, bounds = [0, 0, 1024, 1024] as const;
+const heights = Float32Array.from({ length: width * depth }, (_, t) => 0.4 * 16 * (t % width));
+const painted = new Uint8Array(width * depth * 4);
+for (let t = 0; t < width * depth; t++) painted[t * 4] = 255;
+const far = horizonHeights({ bounds, heights, width, depth, seed: 1 });
+const [weights] = horizonWeights({ bounds, heights, width, depth }, far, [painted], -1);
+console.log(weights.length === far.width * far.depth * 4); // true: RGBA weights for every ring corner
 ```
 
 ## Alpine treelines

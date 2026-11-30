@@ -186,6 +186,13 @@ export interface HorizonSource {
     readonly reach?: number;
 }
 
+export interface HorizonWorld {
+    readonly bounds: readonly [number, number, number, number];
+    readonly heights: ArrayLike<number>;
+    readonly width: number;
+    readonly depth: number;
+}
+
 export const MATERIALS: Readonly<Record<string, MaterialLook>>;
 
 export const MAX_GROUND_MATERIALS = 16;
@@ -256,6 +263,12 @@ export function horizonEdgeMean(grid: {
 }, data: ArrayLike<number>, channels: number): Float32Array;
 
 export function horizonHeights(source: HorizonSource): HorizonHeights;
+
+export function horizonTerrainMeans(world: HorizonWorld, data: ArrayLike<number>, channels: number, span: number, bins?: number): {
+    readonly at: (height: number, slope: number, out: Float32Array, offset?: number) => void;
+};
+
+export function horizonWeights(world: HorizonWorld, far: HorizonHeights, painted: readonly ArrayLike<number>[], rock: number): Uint8Array[];
 
 export function layerSize(looks: readonly MaterialLook[]): number;
 
