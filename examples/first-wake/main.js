@@ -21,16 +21,19 @@ import { Water } from '@margoengine/water';
 import { ShipWakes } from '@margoengine/water/ships';
 import { Underwater } from '@margoengine/water/underwater';
 import { makeHarbor } from './harbor.js';
+import { makeTrack, shipVoyage } from './sea09.js';
 import {
+  authoredDuration,
   duration,
   ease,
   filmAt,
-  screwAngle,
-  shipPose,
+  retime,
   surveyHull,
+  useVoyage,
+  vessel,
   vesselLength,
+  vesselTimeFor,
   waterlineOffset,
-  waterlinePath,
 } from './timeline.js';
 
 const viewport = document.querySelector('#viewport');
@@ -132,6 +135,7 @@ function attachTitle(engine) {
   return { title, annotation, message };
 }
 
+// Authored on the scripted departure's film; re-timed to the physics ship's.
 const cues = [
   [0.1, 4.2, 'Watch the water climb the bow.'],
   [4.65, 9.15, 'Moments earlier · Berth 04'],
@@ -142,7 +146,30 @@ const cues = [
   [61.1, 64.7, 'The propeller drives water past the rudder.'],
   [67.2, 73.2, 'Farther astern, the foam breaks up.'],
   [83.1, 88.7, 'The wake thins as the ship pulls away.'],
-];
+].map(([from, until, text]) => [retime(from), retime(until), text]);
+const moorings = [retime(4.25), retime(11.25)];
+const lamp = [retime(56.5), retime(61.5)];
+const titleIn = [retime(90.25), retime(91.5)];
+
+/**
+ * The physics ship's voyage: the seakeeping run ./bake-voyage.mjs records into ./assets/voyage-track.bin, or, without it,
+ * the same voyage sailed here on a level sea (no heave, pitch or roll), a few seconds' work. `?voyage=scripted` keeps
+ * the scripted ship at the physics ship's pace instead.
+ */
+async function loadVoyage(signal, report) {
+  const choice = new URLSearchParams(location.search).get('voyage');
+  if (choice === 'scripted') return null;
+  if (choice !== 'live') {
+    const response = await fetch(new URL('./assets/voyage-track.bin', import.meta.url), { signal }).catch(() => null);
+    if (response?.ok) {
+      const bytes = await response.arrayBuffer(),
+        [magic, rate, end] = new Float64Array(bytes, 0, 3);
+      if (magic === 0x4d475654) return makeTrack(Float64Array.from(new Float32Array(bytes, 24)), rate, end);
+    }
+  }
+  report('Sailing the voyage on a level sea (bake-voyage.mjs records the seakeeping one)');
+  return shipVoyage({ end: Math.ceil(vesselTimeFor(authoredDuration - 4.25)) + 2, seakeeping: false, signal });
+}
 
 async function start() {
   const stage = await createStage(viewport, {
@@ -171,14 +198,19 @@ async function start() {
     { once: true },
   );
 
-  const [source, harbor, survey, screw, foamModule, wetHullModule] = await Promise.all([
+  const [source, harbor, survey, screw, foamModule, wetHullModule, voyage] = await Promise.all([
     loadEnvironmentImage(new URL('./assets/dawn.hdr', import.meta.url), { signal: abort }),
     makeHarbor(engine, gltfOptions),
     loadGLTF(engine, new URL('./assets/survey-hull.glb', import.meta.url), gltfOptions),
     loadGLTF(engine, new URL('./assets/survey-screw.glb', import.meta.url), gltfOptions),
     liveFoam ? import('./foam.js') : undefined,
     wetHullEnabled ? import('./wet-hull.js') : undefined,
+    loadVoyage(abort, (text) => {
+      status.textContent = text;
+      status.hidden = false;
+    }),
   ]);
+  useVoyage(voyage);
   textures = harbor.textures;
   const sun = calibrateSky(source);
   engine.lighting.direction.set([...sun, 2.18]);
@@ -251,7 +283,7 @@ async function start() {
   // The Tripo hull uses Water's opaque-depth contact foam. ShipWakes supplies the traveling waves and stern trail.
   const wakes = ShipWakes.attach(engine, {
     surface,
-    ships: [{ hull: surveyHull, path: waterlinePath, wake: 1.24 }],
+    ships: [{ hull: surveyHull, path: vessel.waterline, wake: 1.24 }],
     trail: 12,
     look: {
       wakeHeight: 0.39,
@@ -320,12 +352,13 @@ async function start() {
     engine.camera.position = camera.position;
     engine.camera.target = camera.target;
     engine.camera.fov = camera.fov;
-    const pose = shipPose(camera.vesselTime);
-    const [pitch, heading, roll] = pose.rotation;
-    hullRotation.setFromEuler({ x: pitch, y: heading, z: roll, order: 'YXZ' });
+    const pose = vessel.pose(camera.vesselTime);
+    const { heading } = pose;
+    if (pose.quaternion) hullRotation.set(...pose.quaternion);
+    else hullRotation.setFromEuler({ x: pose.euler[0], y: heading, z: pose.euler[2], order: 'YXZ' });
     harbor.ship.setPosition(pose.position).setQuaternion(hullRotation.toArray());
-    screw.root.setRotation([0, 0, screwAngle(camera.vesselTime)]);
-    for (const line of harbor.moorings) line.visible = t >= 4.25 && t < 11.25;
+    screw.root.setRotation([0, 0, vessel.screw(camera.vesselTime)]);
+    for (const line of harbor.moorings) line.visible = t >= moorings[0] && t < moorings[1];
     surface.setTime(camera.sceneTime);
     wakes.setTime(camera.vesselTime);
     wetHull?.update({ position: pose.position, heading, visible: wetHullVisible });
@@ -334,7 +367,7 @@ async function start() {
     if (camera.submerged) {
       const [x, y, z] = camera.position;
       inspectionLamp.position = [x - 0.68, y + 0.84, z - 0.56];
-      inspectionLamp.intensity = 140 + 350 * ease(t, 56.5, 61.5);
+      inspectionLamp.intensity = 140 + 350 * ease(t, lamp[0], lamp[1]);
       inspectionLamp.direction = camera.target.map((value, axis) => value - inspectionLamp.position[axis]);
       inspectionLights.setLights([inspectionLamp]);
     } else {
@@ -343,7 +376,7 @@ async function start() {
     const cue = cues.find(([from, until]) => t >= from && t < until);
     if (cue) message.text = cue[2];
     annotation.show(cue ? ease(t, cue[0], cue[0] + 0.22) * (1 - ease(t, cue[1] - 0.3, cue[1])) : 0);
-    title.show(ease(t, 90.25, 91.5));
+    title.show(ease(t, titleIn[0], titleIn[1]));
   };
 
   let time = 0;
@@ -360,6 +393,7 @@ async function start() {
     playing = !playing;
     updateTransport();
   });
+  seek.max = String(duration);
   seek.addEventListener('input', () => {
     playing = false;
     time = Number(seek.value);

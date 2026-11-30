@@ -1,7 +1,7 @@
 {
   "format": "margo-cutscene",
   "version": 1,
-  "duration": 97,
+  "duration": 138.75,
   "tracks": [],
   "shot": {
     "format": "margo-shot",
@@ -14,7 +14,7 @@
       2160
     ],
     "fps": 24,
-    "seconds": 97,
+    "seconds": 138.75,
     "msaa": 1,
     "tier": "high",
     "kit": null,
@@ -24,18 +24,18 @@
     "endCard": null,
     "warmup": 6,
     "probes": {
-      "hook": 2,
-      "bridge": 15,
-      "crossing": 23,
-      "stern": 31,
-      "kelvin": 39,
-      "pilings": 47,
-      "channel": 71,
-      "under-hull": 57,
-      "bow": 79,
-      "settling": 86,
-      "title": 93,
-      "screw": 63.5
+      "hook": 3.25,
+      "bridge": 32.47,
+      "crossing": 50.3,
+      "stern": 65.97,
+      "kelvin": 80.17,
+      "pilings": 92.92,
+      "channel": 118.95,
+      "under-hull": 107.86,
+      "bow": 125,
+      "settling": 130.32,
+      "title": 135.67,
+      "screw": 112.75
     },
     "page": {
       "path": "examples/first-wake/index.html",

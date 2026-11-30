@@ -1,13 +1,35 @@
 # First Wake
 
-A 97-second Margo Engine film. A survey ship leaves Berth 04 at dawn. The camera follows its wake as it spreads and thins behind the stern.
+A Margo Engine film of about 139 seconds. A survey ship leaves Berth 04 at dawn. The camera follows its wake as it spreads and thins behind the stern.
 
-Play the scene with the repository's Vite server and open `/examples/first-wake/`. Render the master with the shot runner.
+The ship is physics (`sea09.js`). `ShipSolver` sails it by the MMG standard method: propeller, race and rudder,
+squat in the berth's 9.7 m of water and the quay's bank forces. Its bow and stern thrusters push it off the quay, the
+telegraph sets its pace and an autopilot follows the departure line. `HullSolver` adds heave, pitch and roll on the
+harbour's chop. Its engines are those of a survey ship of its length, NOAA's Okeanos Explorer: two 800 hp drive
+motors, a 500 hp bow thruster and two 250 hp stern thrusters. Full ahead turns the screw as fast as that power drives
+it.
+
+The film was authored at 97 s on a scripted departure. That script is faster than these engines can drive the ship,
+so the physics ship reaches each framed spot later. Every cut, caption, sound cue and probe is re-timed to when the
+physics ship gets there (`timeline.js`'s `retime`). The departure from the berth stretches the most, from 4.5 s to
+about 10 s. The film runs about 40 s longer, 138.75 s, with every shot in real time.
+
+Bake the voyage before rendering the master:
 
 ```powershell
+node examples/first-wake/bake-voyage.mjs
 node tools/shot/cli.mjs examples/first-wake/shot.json --once --out test-results/first-wake-master
 node examples/first-wake/sound.mjs test-results/first-wake.wav
 ```
+
+`bake-voyage.mjs` runs the seakeeping voyage, several minutes' work. It records the voyage to
+`assets/voyage-track.bin`, which is git-ignored and about 300 kB. It also rewrites `voyage-timing.js`,
+`shot.json`'s length and probes, and `captions.srt` from the authored times. Without the baked track, the page
+sails the same voyage itself on a level sea, with no heave, pitch or roll, which takes a few seconds. Add
+`?voyage=scripted` to the page to see the scripted ship at the physics ship's pace instead.
+
+The sound cues keep their authored lengths and start where the physics ship is. The harbour bed still ends at the
+authored 47 s, so it leaves a gap before the underwater pass until it is cued again against the recordings.
 
 The scene uses the public Margo packages for camera, glTF PBR, materials, geometry, environment lighting, fog, screen-space reflection, filtered water, Kelvin wakes, underwater optics, tonemapping, and titles. The picture is rendered entirely in the engine. The soundtrack uses [CC0 harbor, engine, water and hydrophone recordings](../demo-audio/README.md) cued to the shot timeline.
 
@@ -24,7 +46,7 @@ Private asset inputs are kept under `assets/`:
 - The berth sign, signals, mooring lines, camera tracks, titles, and sound were made for the film.
 
 The master enables live foam, surface contact and wet paint. For the same take in the interactive page, use
-`?foam=1&contactFoam=surface&wetHull=1`. FoamSolver reads the authored course and design waterline, with the existing
+`?foam=1&contactFoam=surface&wetHull=1`. FoamSolver reads the ship's course and design waterline, with the existing
 9.5 s wake persistence. SeaFoamSurface displays the signed coverage field. ShipWakes supplies the wave
 displacement, and depth contact foam follows the imported hull. The foam world uses vessel time at 60 Hz
 and restores its saved checkpoints when film time jumps backward. Its 1.5 m grid covers the course and

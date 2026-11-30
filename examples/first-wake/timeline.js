@@ -1,7 +1,16 @@
 import { CatmullRomCurve3 } from '@margoengine/geometry';
+import { voyageTiming } from './voyage-timing.js';
 
-export const duration = 97;
-export const underwaterPass = { start: 51, end: 65 };
+// The film was authored on a scripted departure (`shipPath` and the functions after it, of script time). The ship the
+// film shows is the physics ship (./sea09.js), slower under her sourced engines, and every cut, caption, cue and probe is
+// re-timed to when the physics ship reaches the spot the authored shot frames (`retime`). `vessel` gives the ship at
+// vessel (physics) time: the recorded voyage once `useVoyage` is given it, otherwise the scripted ship at the physics
+// ship's pace.
+/** The authored film's length, s, on the scripted departure. */
+export const authoredDuration = 97;
+const authoredUnderwater = { start: 51, end: 65 };
+/** The authored cold open: film 0 to 4.25 s shows vessel 37.5 s onward; from 4.25 s film time is vessel time + 4.25. */
+const coldOpen = { length: 4.25, vessel: 37.5 };
 export const berth = [3, 0, 0];
 // The mesh's full length includes the raked stem above the waterline.
 export const vesselLength = 71.9;
@@ -46,7 +55,7 @@ export function shipPose(t) {
   const [x, z] = waterlinePath(t);
   const heading = shipHeading(t);
   const underway = ease(t, 2, 14);
-  const roll = 0.027 * Math.sin((t - 38.3) * (2 * Math.PI / 11.0)) * underway;
+  const roll = 0.027 * Math.sin((t - 38.3) * ((2 * Math.PI) / 11.0)) * underway;
   const pitch = 0.0048 * Math.sin(t * 1.04) * underway;
   return {
     position: [x, underway * (0.07 * Math.sin(t * 0.7) + 0.024 * Math.sin(t * 1.22)), z],
@@ -54,7 +63,7 @@ export function shipPose(t) {
   };
 }
 
-const cuts = [
+const authoredCuts = [
   {
     start: 0,
     end: 4.25,
@@ -151,7 +160,7 @@ const cuts = [
     fov: [47, 46],
   },
   {
-    ...underwaterPass,
+    ...authoredUnderwater,
     track: true,
     submerged: true,
     eye: new CatmullRomCurve3([
@@ -210,7 +219,7 @@ const cuts = [
   },
   {
     start: 90,
-    end: duration,
+    end: authoredDuration,
     eye: [
       [76.6, 7.8, 49.3],
       [78.4, 8.0, 49.8],
@@ -223,10 +232,78 @@ const cuts = [
   },
 ];
 
+/**
+ * Vessel (physics) time, s, at which the physics ship reaches where the scripted ship is at script time `t`: the recorded
+ * table of ./voyage-timing.js (written by ./bake-voyage.mjs), linear between its samples.
+ */
+export function vesselTimeFor(t) {
+  const { rate, times } = voyageTiming,
+    f = Math.max(0, t * rate),
+    i = Math.min(times.length - 2, Math.floor(f));
+  return times[i] + (times[i + 1] - times[i]) * (f - i);
+}
+
+/** Script time, s, at which the scripted ship is where the physics ship is at vessel time `v` (`vesselTimeFor`'s inverse). */
+export function scriptTimeFor(v) {
+  const { rate, times } = voyageTiming;
+  let lo = 0,
+    hi = times.length - 1;
+  if (v >= times[hi]) return hi / rate;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] <= v) lo = mid;
+    else hi = mid;
+  }
+  return (lo + (v - times[lo]) / Math.max(1e-9, times[hi] - times[lo])) / rate;
+}
+
+const coldLength = vesselTimeFor(coldOpen.vessel + coldOpen.length) - vesselTimeFor(coldOpen.vessel);
+
+/** The film time, s, of an authored film time: where the physics ship is at the moment the authored film showed. */
+export function retime(t) {
+  if (t < coldOpen.length) return vesselTimeFor(coldOpen.vessel + t) - vesselTimeFor(coldOpen.vessel);
+  return coldLength + vesselTimeFor(t - coldOpen.length);
+}
+
+/** The film's length, s: the authored 97 s re-timed to the physics ship. */
+export const duration = retime(authoredDuration);
+export const underwaterPass = Object.freeze({
+  start: retime(authoredUnderwater.start),
+  end: retime(authoredUnderwater.end),
+});
+const cuts = authoredCuts.map((cut) => ({
+  ...cut,
+  start: retime(cut.start),
+  end: retime(cut.end),
+  ...(cut.sceneStart === undefined ? {} : { sceneStart: vesselTimeFor(cut.sceneStart) }),
+}));
+
+let voyage = null;
+/** Sail the film's ship on a recorded voyage (./sea09.js's `makeTrack`), or the scripted ship at its pace with null. */
+export function useVoyage(track) {
+  voyage = track ?? null;
+}
+
+/** The ship at vessel time: the recorded voyage, or the scripted ship at the physics ship's pace. */
+export const vessel = Object.freeze({
+  /** The ship's centre, [x, z] m. */
+  path: (v) => (voyage ? voyage.shipPath(v) : shipPath(scriptTimeFor(v))),
+  /** The waterline centre, [x, z] m, the wake's and foam's reference. */
+  waterline: (v) => (voyage ? voyage.waterlinePath(v) : waterlinePath(scriptTimeFor(v))),
+  /** The hull's pose: its waterline centre (heave in y) and its quaternion, with its heading, rad. */
+  pose(v) {
+    if (voyage) return { ...voyage.shipPose(v), heading: voyage.shipHeading(v) };
+    const { position, rotation } = shipPose(scriptTimeFor(v));
+    return { position, euler: rotation, heading: rotation[1] };
+  },
+  /** The screw's turned angle, rad. */
+  screw: (v) => (voyage ? voyage.screwAngle(v) : screwAngle(scriptTimeFor(v))),
+});
+
 export function filmAt(seconds) {
   const t = Math.max(0, Math.min(duration, seconds));
   const shot = cuts.find(({ end }) => t < end) ?? cuts.at(-1);
-  const sceneTime = Math.max(0, shot.sceneStart === undefined ? t - 4.25 : shot.sceneStart + t);
+  const sceneTime = Math.max(0, shot.sceneStart === undefined ? t - coldLength : shot.sceneStart + t);
   const vesselTime = sceneTime;
   const u = clamp((t - shot.start) / (shot.end - shot.start));
   const progress = mix(u, ease(u, 0, 1), 0.6);
@@ -234,10 +311,16 @@ export function filmAt(seconds) {
   const position = shot.submerged ? shot.eye.getPoint(progress) : move(shot.eye);
   const target = shot.submerged ? shot.at.getPoint(progress) : move(shot.at);
   if (shot.track) {
-    const [x, z] = shipPath(vesselTime);
+    // The authored offsets are from the scripted ship's centre at the authored moment, now the physics ship's, turned
+    // by how far her heading differs from the scripted ship's there, so the camera keeps its place on the hull.
+    const [x, z] = vessel.path(vesselTime),
+      turn = vessel.pose(vesselTime).heading - shipHeading(scriptTimeFor(vesselTime)),
+      cos = Math.cos(turn),
+      sin = Math.sin(turn);
     for (const point of [position, target]) {
-      point[0] += x;
-      point[2] += z;
+      const [ox, oz] = [point[0], point[2]];
+      point[0] = x + ox * cos + oz * sin;
+      point[2] = z - ox * sin + oz * cos;
     }
     position[1] += 0.026 * Math.sin(t * 1.38);
   }

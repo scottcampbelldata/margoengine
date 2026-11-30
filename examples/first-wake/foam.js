@@ -3,7 +3,7 @@ import { FoamSolver, SEA_FOAM_FIELD, SEA_FOAM_LAYOUT } from '@margoengine/physic
 import { bandWidth } from '@margoengine/physics/waves';
 import { PhysicsWorld, regionWords } from '@margoengine/physics/world';
 import { SeaFoamSurface } from '@margoengine/water/foam-surface';
-import { surveyHull, waterlinePath } from './timeline.js';
+import { surveyHull, vessel } from './timeline.js';
 
 const rate = 60;
 const checkpoint = 6 * rate;
@@ -68,9 +68,9 @@ function track(time) {
   // Differentiate the same waterline reference as ShipWakes, including the fitted offset.
   const start = Math.max(0, time - 1 / (2 * rate));
   const end = time + 1 / (2 * rate);
-  const a = waterlinePath(start);
-  const b = waterlinePath(end);
-  return { position: waterlinePath(time), velocity: [(b[0] - a[0]) / (end - start), (b[1] - a[1]) / (end - start)] };
+  const a = vessel.waterline(start);
+  const b = vessel.waterline(end);
+  return { position: vessel.waterline(time), velocity: [(b[0] - a[0]) / (end - start), (b[1] - a[1]) / (end - start)] };
 }
 
 /** Build the film's optional signed foam world independently of the renderer. */

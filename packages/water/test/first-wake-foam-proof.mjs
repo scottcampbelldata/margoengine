@@ -4,7 +4,15 @@
 import assert from 'node:assert/strict';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { filmAt, shipPose, waterlineOffset } from '../../../examples/first-wake/timeline.js';
+import { makeTrack, shipVoyage } from '../../../examples/first-wake/sea09.js';
+import {
+  authoredDuration,
+  filmAt,
+  useVoyage,
+  vessel,
+  vesselTimeFor,
+  waterlineOffset,
+} from '../../../examples/first-wake/timeline.js';
 import { decodePNG } from '../../../tests/support/png.js';
 import {
   CLOCK_START,
@@ -17,6 +25,20 @@ import {
 import { parseShot, probeFrames, subframeOffsets } from '../../../tools/shot/shot-file.mjs';
 
 const assetBase = 'examples/first-wake/assets';
+// The page's ship: the baked voyage, or the level-sea voyage the page sails without it (main.js's loadVoyage).
+useVoyage(
+  await readFile(join(assetBase, 'voyage-track.bin')).then(
+    (bytes) => {
+      const [, rate, end] = new Float64Array(bytes.buffer, bytes.byteOffset, 3);
+      return makeTrack(
+        Float64Array.from(new Float32Array(bytes.buffer.slice(bytes.byteOffset + 24, bytes.byteOffset + bytes.length))),
+        rate,
+        end,
+      );
+    },
+    () => shipVoyage({ end: Math.ceil(vesselTimeFor(authoredDuration - 4.25)) + 2, seakeeping: false }),
+  ),
+);
 const assets = [
   'cargo-container.glb',
   'concrete-color.jpg',
@@ -142,8 +164,7 @@ async function capture(name, mode, watch) {
   const { sceneTime, vesselTime } = filmAt(last);
   assert.equal(live.wet.visible, wetHullVisible);
   if (live.wet.visible) {
-    const { position, rotation } = shipPose(vesselTime);
-    const heading = rotation[1];
+    const { position, heading } = vessel.pose(vesselTime);
     assert.equal(live.wet.heading, heading);
     assert.deepEqual(live.wet.centre, [
       Math.fround(position[0] - waterlineOffset * Math.sin(heading)),
