@@ -12,6 +12,8 @@ import {
   ExplosionSolver,
   energyBudget,
   freeAirEquivalent,
+  GROUND_LOAD_WORDS,
+  groundLoad,
   overpressureAt,
 } from '../../dist/explosive.js';
 import { Physics } from '../../dist/index.js';
@@ -124,4 +126,46 @@ test('a blast solver needs the explosions field and the Physics, and says so', (
   const source = new ExplosionSolver('c2');
   const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(source, { charges: [charge] });
   assert.throws(() => world.add(new BlastSolver(source.explosionsField, 'b2'), {}), coded);
+});
+
+test('the blast publishes its load over the ground once a charge goes off, as groundLoad gives it, and seeks it', () => {
+  const grid = { origin: [-50, -50], cell: 10, columns: 10, rows: 10 },
+    height = (x, z) => 0.01 * x - 0.02 * z;
+  const build = () => {
+    const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 60 });
+    const source = new ExplosionSolver('charge');
+    const blast = new BlastSolver(source.explosionsField, 'blast', { ground: { grid, height } });
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: zero })
+      .add(new RigidSolver(), { physics })
+      .add(source, { charges: [charge] })
+      .add(blast, { physics })
+      .couple(['blast', 'rigid'], 'staggered');
+    return { world, blast };
+  };
+  const { world, blast } = build();
+  // Before the charge: nothing over the ground.
+  world.advance(1);
+  assert.deepEqual(blast.groundLoadAt(5, 5), [0, 0, 0, -1, 0]);
+  world.advance(5);
+  // After: each cell as groundLoad gives it from the explosions row.
+  const budget = energyBudget(chargeEnergy(1), 0),
+    expected = groundLoad([{ position: charge.position, time: charge.time, air: budget.air, ground: budget.ground }], grid, height);
+  for (const [x, z] of [
+    [5, 5],
+    [-45, 35],
+    [25, -15],
+  ]) {
+    const c = Math.floor((x + 50) / 10) + 10 * Math.floor((z + 50) / 10);
+    assert.deepEqual(blast.groundLoadAt(x, z), Array.from(expected.subarray(c * GROUND_LOAD_WORDS, (c + 1) * GROUND_LOAD_WORDS)));
+  }
+  assert.ok(blast.groundLoadAt(5, 5)[1] > 0 && blast.groundLoadAt(5, 5)[3] > charge.time);
+  assert.equal(blast.groundLoadAt(60, 0), null);
+  assert.ok(blast.describe().fields.some((f) => f.field.name === 'blast:ground-load' && f.access === 'write'));
+  // A blast without a grid has none, and a bad grid is refused at once.
+  assert.throws(() => make().blast.groundLoadAt(0, 0), /ground/);
+  assert.throws(
+    () => new BlastSolver(new ExplosionSolver('c').explosionsField, 'b', { ground: { grid: { ...grid, cell: 0 } } }),
+    /grid/,
+  );
+  seekEqualsContinuous(() => build().world, { frames: 12, at: 2, cap: 100000 });
 });

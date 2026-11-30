@@ -16,7 +16,7 @@ export const DEFAULT_EDDY = 0.5;
 
 export const FLAME_LUMINANCE = 10000;
 
-export const NOON_ILLUMINANCE = 100000;
+export const NOON_ILLUMINANCE: number;
 
 export const PLUME_ENTRAINMENT = 0.093;
 

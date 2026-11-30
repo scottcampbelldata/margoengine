@@ -47,6 +47,10 @@ export interface BlastOptions {
     readonly faces?: FieldDescriptor | readonly FieldDescriptor[];
     readonly unrelieved?: readonly number[];
     readonly rooms?: boolean;
+    readonly ground?: {
+        readonly grid: GroundLoadGrid;
+        readonly height?: (x: number, z: number) => number;
+    };
 }
 
 export interface BlastParams {
@@ -83,10 +87,12 @@ export class BlastSolver implements Solver<BlastParams> {
     readonly facesFields: readonly FieldDescriptor[];
     readonly faceLoadsField: FieldDescriptor | null;
     readonly interiorField: FieldDescriptor | null;
+    readonly groundLoadField: FieldDescriptor | null;
     constructor(explosions: FieldDescriptor, id?: string, options?: BlastOptions);
     describe(): SolverDescription;
     init(host: SolverHost, params: BlastParams): void;
     step(context: StepContext, _dt: number): void;
+    groundLoadAt(x: number, z: number): readonly [overpressure: number, dynamic: number, impulse: number, arrival: number, duration: number] | null;
     interiorPressure(envelopeId: number): number;
     exportPorts(tick: number): readonly Port[];
     importPorts(_tick: number): void;

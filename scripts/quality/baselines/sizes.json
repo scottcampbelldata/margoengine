@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25568496,
+  "total": 25569746,
   "history": [
     {
       "date": "2026-10-24",
@@ -17626,6 +17626,12 @@
       "commit": "pending",
       "reason": "Two budgets main had passed, measured on the workstation per commit with the package source of each parent and child. @margoengine/ui 32,996 to 33,919 B gzip (ceiling 33,896 to 34,937 B): 32,996 to 33,917 B for UiRenderer.renderLayer and its layer option (a995acb8a3, KB-SHOT-RESOLVE3a: captions and end cards laid over the frame after the shot resolve, WebGPU and WebGL2 routes), then 33,919 B for its two coded errors (a3514ded03, KB-ERRPAGE-MAIN1). renderLayer draws with the renderer's own painters and laid-out frame, so a separate entry would have to reach into its private state. @margoengine/biomes/view 18,300 to 18,665 B (ceiling 18,463 to 19,225 B): 18,300 to 18,583 B for the horizon ring carrying the edge roughness (a0267e7477, KB-FILMS-TREELINESTILLS1), then 18,665 B for plants keeping their roots where they grew under a crater blanket (140724c475); both are WGSL and options of the view's own ring and scatter setup. Ceiling measured + max(3%, 256 B).",
       "grew": 2
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "physics/explosive 40,623 to 41,873 B gzip budget: the BlastSolver's ground-load field (BlastOptions.ground, its refill when a charge goes off, groundLoadAt; 517 B) on top of the groundLoad module landed before it, which main already measured at 41,356 B (budgets measured on the rebased tree, this Mac). The wiring belongs to the solver that owns the charges; a split would put a few hundred bytes behind an import() the blast needs at once. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18526,7 +18532,7 @@
     "@margoengine/physics/earth": 4650,
     "@margoengine/physics/entry": 14608,
     "@margoengine/physics/explosions": 37888,
-    "@margoengine/physics/explosive": 40623,
+    "@margoengine/physics/explosive": 41873,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,

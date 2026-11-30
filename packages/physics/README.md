@@ -12254,6 +12254,10 @@ const load = groundLoad([{ position: [0, 0, 0], air: 2e9, ground: 2e9 }], { orig
 console.log(load[(5 + 5 * 10) * GROUND_LOAD_WORDS + 1] > 0); // true: the dynamic pressure by the charge, Pa
 ```
 
+In a world, `new BlastSolver(explosions, id, { ground: { grid, height } })` publishes it as the `'<id>:ground-load'`
+field for the plants and props that read it, refilled each time another charge goes off and kept in the blast's state
+(a seek replays it); `blast.groundLoadAt(x, z)` reads the cell under a point (null outside the grid).
+
 Each face follows UFC 3-340-02's procedure as Karlos and Solomos (JRC 2013) restate it:
 - A face toward the charge takes its oblique reflection, relieved over the clearing time 4 S / ((1 + R) Cr) to Ps + Cd q.
   Cr is the sound speed behind the reflected shock, from Rankine-Hugoniot (within 1.5 % of UFC's chart).

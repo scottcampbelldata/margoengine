@@ -33,6 +33,13 @@ import {
   triplePointHeight,
 } from './blast.js';
 import { colliderFaces } from './body-faces.js';
+import {
+  GROUND_LOAD_WORDS,
+  type GroundLoadCharge,
+  type GroundLoadGrid,
+  groundLoad,
+  groundLoadField,
+} from './ground-load.js';
 import { freeAirEquivalent } from './charge.js';
 import { type FaceWave, faceImpulse, facePressure, faceWave } from './face-load.js';
 import {
@@ -152,6 +159,14 @@ export interface BlastOptions {
    * the blast's `'<id>:interior'` field and {@link BlastSolver.interiorPressure}.
    */
   readonly rooms?: boolean;
+  /**
+   * Gather the blast over the ground (default none): on `grid`'s cells at their centres on the bed (`height(x, z)`,
+   * default flat at 0), the peak side-on overpressure, peak dynamic pressure, dynamic-pressure impulse, first arrival and
+   * the strongest wave's duration of every charge gone off ({@link groundLoad}, open field), as the blast's
+   * `'<id>:ground-load'` field ({@link groundLoadField}, {@link GROUND_LOAD_WORDS} words a cell) and
+   * {@link BlastSolver.groundLoadAt}: what strips and fells plants. Filled when a charge goes off, then settled.
+   */
+  readonly ground?: { readonly grid: GroundLoadGrid; readonly height?: (x: number, z: number) => number };
 }
 
 /** One face to load: its centre and outward normal, area, the H, W and depth that set its clearing and span, the
@@ -253,6 +268,12 @@ export class BlastSolver implements Solver<BlastParams> {
   private ventRows = 0;
   /** The world time it has stepped to, s: its step level follows from it (`stableRate`). */
   private clock: Region | null = null;
+  /** The blast over the ground (`BlastOptions.ground`; null without): its grid and bed, the field, and its cells. */
+  private readonly ground: { readonly grid: GroundLoadGrid; readonly height: (x: number, z: number) => number } | null;
+  readonly groundLoadField: FieldDescriptor | null;
+  private groundLoads: Region | null = null;
+  /** How many charges the ground load holds (it is refilled when another goes off). */
+  private groundFired: Region | null = null;
 
   /**
    * @param explosions - the `explosionsField` of the ExplosionSolver whose charges make the blasts.
@@ -290,6 +311,17 @@ export class BlastSolver implements Solver<BlastParams> {
           centring: 'particle',
         }
       : null;
+    if (options.ground !== undefined) {
+      const { grid, height = () => 0 } = options.ground ?? ({} as NonNullable<BlastOptions['ground']>);
+      if (typeof height !== 'function')
+        throw invalidExplosive('ground.height is the bed height at (x, z), a function; leave it out for flat at 0.');
+      groundLoad([], grid);
+      this.ground = { grid, height };
+      this.groundLoadField = groundLoadField(id);
+    } else {
+      this.ground = null;
+      this.groundLoadField = null;
+    }
     this.faceLoadsField =
       faces.length > 0
         ? {
@@ -315,6 +347,7 @@ export class BlastSolver implements Solver<BlastParams> {
         ...(this.faceLoadsField ? [{ field: this.faceLoadsField, access: 'write' as const }] : []),
         ...[...this.envelopeFields, ...this.ventFields].map((field) => ({ field, access: 'read' as const })),
         ...(this.interiorField ? [{ field: this.interiorField, access: 'write' as const }] : []),
+        ...(this.groundLoadField ? [{ field: this.groundLoadField, access: 'write' as const }] : []),
       ],
     };
   }
@@ -350,6 +383,12 @@ export class BlastSolver implements Solver<BlastParams> {
     const charges = Math.floor(port.region.byteLength / 8 / EXPLOSION_WORDS);
     this.delivered = host.allocate('blast-delivered', Math.max(1, charges * this.rows * SLOTS) * 8, 'f64', 1);
     this.clock = host.allocate('blast-clock', 8, 'f64', 1);
+    if (this.ground) {
+      const { columns, rows } = this.ground.grid;
+      this.groundLoads = host.allocate('blast-ground-load', columns * rows * GROUND_LOAD_WORDS * 8, 'f64', 1);
+      this.groundFired = host.allocate('blast-ground-fired', 8, 'f64', 1);
+      groundLoad([], this.ground.grid, this.ground.height, this.air, this.groundView());
+    }
     const drag = params.dragCoefficient ?? 1;
     if (!(Number.isFinite(drag) && drag >= 0))
       throw invalidExplosive(`Drag coefficient must be a finite number of 0 or more; got ${drag}.`);
@@ -522,6 +561,7 @@ export class BlastSolver implements Solver<BlastParams> {
       bodiesPort.byteOffset,
       bodiesPort.byteLength / 4,
     );
+    if (this.ground) this.fillGround(rows, end);
     const impulses = new Float64Array(host.memory.buffer, this.impulses!.byteOffset, this.impulses!.byteLength / 8);
     impulses.fill(0);
     const delivered = new Float64Array(host.memory.buffer, this.delivered!.byteOffset, this.delivered!.byteLength / 8);
@@ -888,6 +928,48 @@ export class BlastSolver implements Solver<BlastParams> {
       }
   }
 
+  // The ground load's cells, over the solver's memory.
+  private groundView(): Float64Array {
+    return new Float64Array(this.live().memory.buffer, this.groundLoads!.byteOffset, this.groundLoads!.byteLength / 8);
+  }
+
+  // Refills the ground load from every charge gone off by `end` when one more has (the explosions field's rows).
+  private fillGround(rows: Float64Array, end: number): void {
+    const fired: GroundLoadCharge[] = [];
+    for (let o = 0; o + EXPLOSION_WORDS <= rows.length; o += EXPLOSION_WORDS)
+      if (rows[o + 3]! < end && rows[o + 5]! > 0)
+        fired.push({
+          position: [rows[o]!, rows[o + 1]!, rows[o + 2]!],
+          time: rows[o + 3]!,
+          air: rows[o + 5]!,
+          ground: rows[o + 6]!,
+        });
+    const count = new Float64Array(this.live().memory.buffer, this.groundFired!.byteOffset, 1);
+    if (fired.length === count[0]) return;
+    groundLoad(fired, this.ground!.grid, this.ground!.height, this.air, this.groundView());
+    count[0] = fired.length;
+  }
+
+  /**
+   * The blast over the ground in the cell under (x, z) (`BlastOptions.ground`): peak side-on overpressure, Pa; peak dynamic
+   * pressure, Pa; dynamic-pressure impulse, Pa s; first arrival, s (-1 before any wave); the strongest wave's
+   * positive-phase duration, s. Null outside the grid.
+   * @throws MargoError (`unsupported`) without a ground grid.
+   */
+  groundLoadAt(
+    x: number,
+    z: number,
+  ): readonly [overpressure: number, dynamic: number, impulse: number, arrival: number, duration: number] | null {
+    if (!this.ground) throw invalidExplosive('This blast gathers no ground load; give BlastOptions.ground.');
+    const { origin, cell, columns, rows } = this.ground.grid,
+      c = Math.floor((x - origin[0]) / cell),
+      r = Math.floor((z - origin[1]) / cell);
+    if (!(c >= 0 && c < columns && r >= 0 && r < rows)) return null;
+    const o = (c + r * columns) * GROUND_LOAD_WORDS,
+      v = this.groundView();
+    return [v[o]!, v[o + 1]!, v[o + 2]!, v[o + 3]!, v[o + 4]!];
+  }
+
   /** The world time the blast has stepped to, s. */
   private clockNow(): number {
     return new Float64Array(this.live().memory.buffer, this.clock!.byteOffset, 1)[0]!;
@@ -1229,6 +1311,8 @@ export class BlastSolver implements Solver<BlastParams> {
       ports.push({ field: this.faceLoadsField.name, region: this.faceLoads, tick, cell: [0, 0, 0] });
     if (this.interiorField && this.interior)
       ports.push({ field: this.interiorField.name, region: this.interior, tick, cell: [0, 0, 0] });
+    if (this.groundLoadField && this.groundLoads)
+      ports.push({ field: this.groundLoadField.name, region: this.groundLoads, tick, cell: [0, 0, 0] });
     return ports;
   }
 
@@ -1243,6 +1327,7 @@ export class BlastSolver implements Solver<BlastParams> {
       ...(this.faceLoads ? [this.faceLoads] : []),
       ...(this.faceDelivered ? [this.faceDelivered] : []),
       ...(this.interior ? [this.interior, this.ventOutside!] : []),
+      ...(this.groundLoads ? [this.groundLoads, this.groundFired!] : []),
     ];
   }
 
