@@ -25,8 +25,7 @@ You need Node.js 22.12 or newer. In an empty folder:
 npm install margoengine vite
 ```
 
-That installs the published 0.1.0 release: `margoengine` and 108 of the 109 packages. `@margoengine/optics` is not on
-npm. The source in this repository is 1.0.0, which is not published yet. To build that source, use
+That installs the published 1.0.0 release: `margoengine` and all 109 packages. To build from source instead, use
 [From a clone](#from-a-clone).
 
 Save the two files in [Quickstart](#quickstart), then start Vite:
@@ -47,8 +46,8 @@ the scientific visualization and GPU compute manual is
 You will build a floor, a crate and a ball with a texture, sun light, soft shadows, orbit controls and click-to-select.
 It takes four steps in a new folder (or skip them and edit the page from [Build something in 5 minutes](#build-something-in-5-minutes)).
 
-1. Install the packages as in Route 2 under [Install](#install) below (or use the clone from
-   [Build something in 5 minutes](#build-something-in-5-minutes) and skip to step 4).
+1. Run `npm install margoengine vite`, as in [Build something in 5 minutes](#build-something-in-5-minutes) (or use
+   local tarballs as in Route 2 under [Install](#install)). Working from a clone? Skip to step 4.
 2. Save this as `index.html`:
 
 ```html index.html
@@ -189,13 +188,12 @@ Next: [Start here](docs/start-here.md) lists a guide for each goal: [textures an
 Margo needs WebGPU (see [Browser support](#browser-support)). End users: Node 22.12 or newer (tested on 22.12 and the
 latest 22.x, 24.18 and 26). Contributors: Node 24.18 or newer.
 
-**npm.** `npm install margoengine vite` in a new folder installs the published 0.1.0 release (2026-11-27): `margoengine`
-and 108 of the 109 packages. `@margoengine/optics` is not on npm. The 1.0.0 source in this repository is not published
-yet. Then follow the [Quickstart](#quickstart). When 1.0.0 is published, the same command installs it.
+**npm.** `npm install margoengine vite` in a new folder installs the published 1.0.0 release (2026-11-30): `margoengine`
+and all 109 packages. Then follow the [Quickstart](#quickstart).
 
 ### From a clone
 
-Contributors, and anyone who wants the 1.0.0 source, start here. You need git and Node.js 24.18 or newer, nothing else:
+Contributors, and anyone who wants to build from source, start here. You need git and Node.js 24.18 or newer, nothing else:
 no Rust, C++ compiler, Python or GPU setup (the Wasm kernel is checked in). Node 22.12 or newer also builds the
 packages and runs the examples (npm prints one engine warning), but the tests need 24.18. The quickstart does not need
 the [Git LFS](https://git-lfs.com) test assets (about 270 MB), so skip them: if Git LFS is installed, set
@@ -269,7 +267,8 @@ game guides use (`examples/assets/`, both CC0, named in its `NOTICE.md`), this R
 `my-scene`, it replaces `../margoengine/test-results/` in the install lines above with
 `../margo-student-kit/margo-packages/`.
 
-When 1.0.0 is published, `npm install margoengine vite` in a new folder installs that release and Route 2 is unnecessary.
+Since 1.0.0 is on npm, `npm install margoengine vite` in a new folder installs that release, and Route 2 is only needed
+for unreleased changes on main.
 
 ## Demos
 
@@ -578,7 +577,6 @@ the `@margoengine/mcp` server ([docs/ai-tools.md](docs/ai-tools.md)).
 
 ## Roadmap
 
-- Publish 1.0.0 to npm.
 - The WebGL2 compatibility layer is an optional package that WebGPU users never load ([docs/webgl2-compat-roadmap.md](docs/webgl2-compat-roadmap.md)); the voxel path tracer refuses it. `@margoengine/webgl2-compat/preview` is the small preview; in the React Canvas, `loadFallback` loads it and `fallbackContent` replaces the plain message.
 - Automated runs in more places: Android, iPhone, macOS Safari, and more of the suites in Firefox and on Apple silicon.
 - Published benchmark comparisons with their method and raw results.

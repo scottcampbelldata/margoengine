@@ -51,8 +51,8 @@ to be written.
   is what you load before any optional package: React, models and the other packages add to it (see [limits](limits.md)).
   Shadows, glTF, physics and the rest are packages you import when you need them:
   `import { Shadows } from 'margoengine/shadows'`.
-- **npm.** `npm install margoengine` installs the published 0.1.0 release. `@margoengine/optics` is not on npm. The
-  1.0.0 source in this repository is not published yet. Clone it to run the examples here.
+- **npm.** `npm install margoengine` installs the published 1.0.0 release, all 109 packages. Clone the repository to
+  run the examples here.
 - **Units are metres, Y is up.** The same as glTF.
 
 ## When not to use Margo
