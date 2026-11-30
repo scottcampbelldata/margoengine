@@ -19399,6 +19399,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (`sideJetSpeed`, `sideImpactThreshold`; Faltinsen 1990, Wagner 1932, Zhao and Faltinsen 1993, Peregrine 2003). The
   Fitzgerald page gives it the drawn sea. Regression: `packages/water/test/ship-side-spray.test.js`.
 
+### Fixed 2026-11-30: a full Sky and one built from only its scene's features uploaded different night frames (KB-SKY-LEVELNIGHT1, sky)
+
+- **Repro (before):** `node --test packages/sky/test/split.test.js` on main from 0bedd1500d: night-fog's frame
+  uniform differs between the full Sky and the night + fog build, and the full Sky's six recorded traces fail.
+- **Cause:** 0bedd1500d (KB-SKY-LOWSUNLEVEL1) writes the Preetham level into clouds.w every frame, also at full night,
+  where a sky without the Preetham feature writes 1; it did not record the traces its WGSL and uploads moved.
+- **Fix:** at full night (sun.w 1), where every program weights the day sky by 0, the level is 1; the six traces and
+  the eight Preetham fingerprints whose dusk reaches full night recorded again. Regression:
+  `packages/sky/test/split.test.js` ("a sky built from only the features a scene uses uploads and encodes the same
+  commands").
+
 ### Fixed 2026-11-30: a low sun's Preetham sky lit the scene about five times too bright (KB-SKY-LOWSUNLEVEL1, sky)
 
 - **Repro (before):** integrate the Preetham sky's luminance over the hemisphere at turbidity 2 in the scene's lux
@@ -19574,6 +19585,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   night scale for every light (the moon, the twilight and the fires' light on the haze and the columns), with the
   night's exposure set from the light it then shows; it changes the night grade's design values, so it needs Scott's
   decision.
+- **Progress (2026-11-30, lane A):** the manager ruled it a units bug (one physical scale, the moon at its measured
+  share, night watchable only by metered exposure and NightVision). Step 1 landed: vfx's `NOON_ILLUMINANCE`, which a
+  fire's `glowPower` is a share of, was 10^5 lux against the sky's `SUN_ILLUMINANCE` of 108,437 (Janiczek and DeYoung
+  1987); it is now the sky's, so fires light 8% less against the sun. Still open: the moon in the scene's units, the
+  night dome in cd/m^2, metered night exposure and the kits (plan in lane A's handoff 23).
 
 ### Fixed 2026-11-30: the fire haze over a front took its fires' infrared watts as sunlight (KB-WEATHER-FIREHAZELUX1, weather and vfx/fire-front)
 
@@ -20082,12 +20098,24 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   161 gets past it to KB-FF-QUIVERRESTORE1.
 - **Regression:** packages/sciviz/tests/entries-browser.mjs.
 
-### Open 2026-11-30: on native Firefox the WebGL2 layer's quiver draws other pixels after a device replacement (KB-FF-QUIVERRESTORE1, sciviz or webgl2-compat; found by lane D)
+### Fixed 2026-11-30: on native Firefox the WebGL2 layer drew other pixels in the first frame after a device replacement (KB-FF-QUIVERRESTORE1, webgl2-compat; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, packages built, `node packages/sciviz/tests/entries-browser.mjs`: the
-  second (compatibility) run fails in case `replace-quiver`, "actual device replacement preserves every rendered
-  pixel". The native WebGPU run passes there, and Edge 158 passes both.
-- **Cause:** not traced. The rest of `sciviz test:browser` after this script has not run on Firefox.
+  second (compatibility) run failed in case `replace-quiver`, "actual device replacement preserves every rendered
+  pixel": 6 pixels of one arrow column differed by one level. The next frame matched the original, as did Edge 158 and
+  native WebGPU.
+- **Cause:** the layer made and filled the data texture a draw reads a storage buffer through at the draw itself, on
+  other render targets, between the clear of the pass's multisampled targets (here an earlier pass of the same frame)
+  and the draw. All GL state, uniforms and data at the draw were identical in both frames; binding another target there
+  in a later frame gave the same 6 pixels, and one more clear before the draw removed them. That happens whenever the
+  textures are made again: after a device replacement, and for every buffer that changed since the last frame.
+- **Fix:** packages/webgl2-compat/src/device: a command buffer's replay brings the storage data textures of a run of
+  render passes up to date before the run's first pass begins (tape.ts `Reads`, `CompatBindGroup.prepareStorage`).
+  A copy or compute pass between render passes starts a new run. Texture view copies and resolves for sampling are
+  still made at the draw (no difference seen from them).
+- **Regression:** packages/webgl2-compat/test/pass-storage-order.test.js (3 of its 4 cases fail without the fix) and
+  packages/sciviz/tests/entries-browser.mjs on Firefox. The rest of `sciviz test:browser` after this script is the next
+  thing to run on Firefox.
 
 ### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
 
