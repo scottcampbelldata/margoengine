@@ -418,6 +418,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   MARGO_ENGINE at margoengine cff2d5bc56: it throws `MargoError` (`failed`, `#ship-seakeeping`) from `HullSolver`
   between 120 and 180 simulated seconds. The same hull in the short-crested linear sea ran 209 s without it, and the
   short-crested `rogue` run in the same NonlinearSea is still going.
+- **Second repro (2026-11-30, J7 runs):** the same script's `ntsb` and `uscg-hi` theories, in the short-crested linear
+  `SpectralSea` (24 frequencies by 12 directions), MARGO_ENGINE at margoengine 29d2febf08, throw the same `MargoError`
+  from `HullSolver.stepHulls` between 420 and 480 simulated seconds (15:34 to 15:35 film clock). Both have a 60 s
+  checkpoint at 420 s (`<asset library>/edmund-fitzgerald/work/theory-runs/j7/<theory>/resume-*`; `--resume` restores
+  it bit for bit), so the throw is reached in under 15 minutes of wall time from there. The earlier runs on this sea
+  never got past 209 s because their proxy hull section broke there; the section does not touch the hull's motion
+  (the hull girder only reads it until a break), so the cause is in the seakeeping, not the girder.
 - **Cause:** not found yet. The check fires when a hull's force or torque does not fit the rigid solver's f32 force
   columns, so some load reached about 3.4e38 or was not finite: a blow-up, not a large but real load. Next step: rerun
   to the last good 60 s point with `--trace` and log the hull's per-part loads (pressure, radiation, slamming, deck
