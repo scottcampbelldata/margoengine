@@ -29,7 +29,9 @@ const frequencies = { min: 0.19, max: 0.55, count: 7 };
 const directions = 8;
 const threshold = 0.05;
 const cue = 14;
-const duration = 236;
+// The film ends on a trough at the buoy, and crestFrame is a crest there (both read from the sea's own heights).
+const crestFrame = 222;
+const duration = 241;
 const width = 768;
 const height = 432;
 const camera = { position: [42.7, 1.23, 4.2], target: [40.22, 0.32, 0], fov: 36, near: 0.09, far: 170 };
@@ -276,6 +278,7 @@ export async function setupSwellFilm() {
   await waitForPipelines(draw);
   return {
     cue,
+    crestFrame,
     duration,
     windUntil,
     stationDistance: stationX[1] - stationX[0],

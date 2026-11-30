@@ -2569,6 +2569,19 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   These checks still stop elsewhere, so not every changed step has run end to end: KB-FF-TOUCH1,
   KB-DEMO-STREAMCHECKS1 and KB-EXTDEMO-FACE1. Context options are a separate hole: KB-FF-MEDIA2.
 
+### Fixed 2026-11-30: the swell film check read its crest and trough at frames of the old sea (KB-WATER-SWELLFRAMES1, water test; found by KB5076)
+
+- **Repro:** main f7a76fe565, Edge 158 and native Firefox 161.0 alike, `npm run test:gpu:swell-film -w
+  @margoengine/water`: line 71, the guided buoy is above 0.08 m at the "crest" and below -0.08 m at the "trough". At the
+  film's frames 224 and 236 it stood at -0.017 m and 0.114 m, on both browsers.
+- **Cause:** b9ef4e18c7 (KB-SEA-ERGODIC1) gave each wave of a frequency bin its own frequency, so the sea's heights at
+  the buoy changed; the film's two hand-picked frames, added a day earlier (5429226e54), were no longer a crest and a
+  trough. The change to the sea is intended and measured; the check was not rerun with it.
+- **Fix:** the film's crest is frame 222 (buoy +0.133 m, sea +0.153 m) and its end, the trough, frame 241 (-0.160 m,
+  -0.137 m). Every assertion and threshold is unchanged. Both renderers, both browsers: state hash 6eba8cd2972fc7af,
+  22,021 sea pixels and 11,891 or 11,892 buoy pixels.
+- **Regression:** packages/water/test/swell-film.browser.mjs.
+
 ### Open 2026-11-29: GPU steps that fail on native Firefox 161 after the KB5076 fixes (KB-FF-RERUN1, scripts and the packages named; found by KB5076)
 
 - **Repro:** main e7f823a588, packages built, native Firefox 161.0 on the RTX A6000
@@ -2600,7 +2613,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **shader test:gpu:glsl-material:** velocity at pixel (41, 17), WGSL 0.0071754 against GLSL 0.0071869. Edge 158
   gives the same numbers. Fixed (KB-SHADER-GLSLVEL1).
 - **shadows test:gpu:virtual-filters:** lit-faces-browser.mjs:235, the sphere's shadow edge is speckled, RMS 0.083.
-- **water test:gpu:swell-film:** swell-film.browser.mjs:71, an assertion is false.
+- **water test:gpu:swell-film:** swell-film.browser.mjs:71, an assertion is false. Fails on Edge too. Fixed
+  (KB-WATER-SWELLFRAMES1).
 - **scenes test:gpu:** no result after 600 s; its last lines are aerial views that each build in 41 to 46 s.
 - **sky test:gpu:** features-check.mjs:1259, "fog.rayleigh = [...] changes the frame: {changed: 0, max: 1}". Fixed
   (KB-SKY-RAYLEIGHROW1).

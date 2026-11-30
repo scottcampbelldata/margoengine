@@ -20,11 +20,11 @@ function changed(a, b) {
 }
 
 try {
-  const { cue, duration, windUntil, stationDistance, frequencies, interval } = await page.evaluate(async () => {
+  const { cue, crestFrame, duration, windUntil, stationDistance, frequencies, interval } = await page.evaluate(async () => {
     const { setupSwellFilm } = await import('/packages/water/test/swell-film.fixture.js');
     window.swellFilm = await setupSwellFilm();
-    const { cue, duration, windUntil, stationDistance, frequencies, interval } = window.swellFilm;
-    return { cue, duration, windUntil, stationDistance, frequencies, interval };
+    const { cue, crestFrame, duration, windUntil, stationDistance, frequencies, interval } = window.swellFilm;
+    return { cue, crestFrame, duration, windUntil, stationDistance, frequencies, interval };
   });
   async function sample(editFrame, options = {}) {
     const { image, ...state } = await page.evaluate((input) => window.swellFilm.sample(input), {
@@ -57,7 +57,7 @@ try {
   assert(stillBlowing.state.sourceFriction > 1);
   assert.equal(gustStopped.state.sourceFriction, 0);
 
-  const crest = await sample(cue + 224, { query: true });
+  const crest = await sample(cue + crestFrame, { query: true });
   const trough = await sample(cue + duration, { query: true });
   for (const { state } of [crest, trough]) {
     assert.equal(state.sourceFriction, 0);
@@ -71,12 +71,12 @@ try {
   assert(crest.state.pose[1] > 0.08 && trough.state.pose[1] < -0.08);
   assert(crest.state.eta > 0.08 && trough.state.eta < -0.08);
   assert(crest.state.period >= 1 / frequencies.max && crest.state.period <= 1 / frequencies.min);
-  const still = await sample(cue + 224, { mode: 'still', query: true });
+  const still = await sample(cue + crestFrame, { mode: 'still', query: true });
   assert.deepEqual(still.state.heights, [0, 0]);
   assert.deepEqual(still.state.arrival, [null, null]);
   assert.equal(still.state.eta, 0);
   assert(Math.abs(still.state.pose[1]) < 1e-6);
-  const heldBuoy = await sample(cue + 224, { mode: 'held-buoy', query: true });
+  const heldBuoy = await sample(cue + crestFrame, { mode: 'held-buoy', query: true });
   assert.deepEqual(heldBuoy.state, crest.state);
   const seaPixels = changed(crest.pixels, still.pixels);
   const buoyPixels = changed(crest.pixels, heldBuoy.pixels);
@@ -85,7 +85,7 @@ try {
 
   same(await sample(cue + duration + 24, { query: true }), trough);
   same(await sample(cue + 72, { action: 'restore' }), arrived);
-  same(await sample(cue + 224, { query: true }), crest);
+  same(await sample(cue + crestFrame, { query: true }), crest);
   same(await sample(0), initial);
   same(await sample(cue + duration, { query: true }), trough);
   assert.deepEqual(await page.evaluate(() => window.swellFilm.dispose()), { errors: [], validation: null });
