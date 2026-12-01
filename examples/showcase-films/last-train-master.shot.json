@@ -48,6 +48,10 @@
       "apply": "showcase.apply",
       "overlay": "showcase.overlay",
       "ready": "#viewport[data-ready=\"true\"]"
+    },
+    "jitter": {
+      "filter": "box",
+      "width": 0
     }
   }
 }
