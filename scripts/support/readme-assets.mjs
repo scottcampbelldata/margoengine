@@ -25,6 +25,8 @@ const decoder = 'packages/decoders/tests/fixtures/';
 export const README_FILES = {
   '/sketches/ribbon.tilt': 'packages/loaders/tests/fixtures/tilt/ribbon.tilt',
   '/xr-pointer-box.glb': 'packages/exporters/tests/fixtures/Box.glb',
+  // Two posts of one mesh through EXT_mesh_gpu_instancing, with lightmap UVs (lightmap's per-instance example).
+  '/tram-car.glb': 'packages/lightmap/tests/fixtures/readme/instanced-posts.glb',
   '/models/robot.qb': 'packages/voxel-edit/tests/fixtures/readme/robot.qb',
   '/toy_car.usdz': 'packages/usdz/tests/fixtures/real/animated/BoxAnimated.usdz',
   '/model.usd': 'packages/usdz/tests/fixtures/readme/model.usda',
