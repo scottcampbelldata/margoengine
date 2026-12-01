@@ -4,6 +4,9 @@
 
 ```ts
 export interface PCMBus {
+    highpass?: number;
+    compressor?: PCMCompressor;
+    loudness?: number;
     gain?: number;
     duck?: PCMDuck | readonly PCMDuck[];
 }
@@ -51,6 +54,8 @@ export interface PCMMix {
     sampleRate: number;
     truePeak: number;
     reduction: number;
+    gain: number;
+    stems?: Record<string, Float32Array[]>;
 }
 
 export interface PCMMixOptions {
@@ -60,7 +65,10 @@ export interface PCMMixOptions {
     seconds?: number;
     buses?: Readonly<Record<string, PCMBus>>;
     gain?: number;
+    loudness?: number;
+    fadeOut?: number;
     limiter?: PCMLimiter | false;
+    stems?: boolean;
     signal?: AbortSignal;
 }
 

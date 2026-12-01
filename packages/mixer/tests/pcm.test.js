@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mixPCM, duckGain, limitPCM, convolvePCM, compressPCM } from '@margoengine/mixer/pcm';
 import { measureTruePeak } from '@margoengine/mixer/worklet';
+import { measureLoudness } from '@margoengine/mixer/loudness';
 
 const rate = 48000;
 const flat = (value, seconds) => new Float32Array(Math.round(seconds * rate)).fill(value);
@@ -202,4 +203,57 @@ test('convolvePCM matches direct convolution across many FFT blocks and spreads 
   for (const n of [2, 100, 4999]) assert.ok(Math.abs(wetRight[n] - 0.5 * input[n - 2]) < 1e-5);
   assert.ok(Math.abs(wetRight[0]) < 1e-6 && Math.abs(wetRight[1]) < 1e-6);
   assert.throws(() => convolvePCM([input, input, input], [left, right]), /match the counts/);
+});
+
+test('a film mix in one call: bus high-pass, compressor and loudness, ducking, stems and a master at -14 LUFS', () => {
+  let seed = 11;
+  const noise = (seconds, level) =>
+    Float32Array.from(flat(0, seconds), () => level * (((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648) * 2 - 1));
+  // A bed of low rumble (20 Hz) and noise, a voice of loud noise from 2 to 6 s.
+  const bed = Float32Array.from(noise(8, 0.05), (v, n) => v + 0.3 * Math.sin((2 * Math.PI * 20 * n) / rate)),
+    voice = new Float32Array(8 * rate);
+  voice.set(noise(4, 0.6), 2 * rate);
+  const options = {
+    buses: {
+      voice: { loudness: -20, compressor: { threshold: -14, ratio: 3 } },
+      bed: { highpass: 45, loudness: -28, duck: { key: 'voice', amount: 6 } },
+    },
+    clips: [
+      { channels: [bed], bus: 'bed' },
+      { channels: [voice], bus: 'voice' },
+    ],
+    loudness: -14,
+    limiter: { ceiling: -1.2 },
+    stems: true,
+  };
+  const mix = mixPCM(options);
+  const report = measureLoudness(mix.channels, rate);
+  near(report.integrated, -14, 0.1, 'master loudness after the limiter');
+  assert.ok(mix.truePeak <= db(-1.2) + 1e-6);
+  // Each stem is its bus at the master's gain: the voice at -20 LUFS, the bed 8 LU under it before its duck.
+  near(measureLoudness(mix.stems.voice, rate).integrated, -20 + mix.gain, 0.01, 'voice stem');
+  const undocked = mixPCM({ ...options, buses: { ...options.buses, bed: { highpass: 45, loudness: -28 } }, loudness: undefined, limiter: false });
+  near(measureLoudness(undocked.stems.bed, rate).integrated, -28, 0.01, 'bed loudness');
+  // The high-pass is a 45 Hz Butterworth: 20 Hz comes out at (f/fc)^2 / sqrt(1 + (f/fc)^4), 1 kHz untouched.
+  const level = (channel, hertz) => {
+    let re = 0, im = 0;
+    for (let n = rate; n < 2 * rate; n++) {
+      re += channel[n] * Math.cos((2 * Math.PI * hertz * n) / rate);
+      im += channel[n] * Math.sin((2 * Math.PI * hertz * n) / rate);
+    }
+    return (2 * Math.hypot(re, im)) / rate;
+  };
+  const tones = Float32Array.from(flat(0, 2), (_, n) => 0.3 * Math.sin((2 * Math.PI * 20 * n) / rate) + 0.1 * Math.sin((2 * Math.PI * 1000 * n) / rate));
+  const filtered = mixPCM({ buses: { bed: { highpass: 45 } }, clips: [{ channels: [tones], bus: 'bed' }], limiter: false, stems: true });
+  const r = (20 / 45) ** 2;
+  near(level(filtered.stems.bed[0], 20) / 0.3, r / Math.sqrt(1 + r * r), 0.002, '20 Hz through the high-pass');
+  near(level(filtered.stems.bed[0], 1000) / 0.1, 1, 0.002, '1 kHz through the high-pass');
+  // The stems add up to the master before its limiter, and the voice ducks the bed while it speaks.
+  const open = mixPCM({ ...options, limiter: false });
+  for (const n of [rate, 3 * rate, 7 * rate - 5])
+    near(open.channels[0][n], open.stems.voice[0][n] + open.stems.bed[0][n], 1e-6, `sum at ${n}`);
+  const bedAt = (from, to) => measureLoudness([open.stems.bed[0].subarray(from * rate, to * rate)], rate).integrated;
+  near(bedAt(3, 5), bedAt(0, 1.5) - 6, 0.3, 'the bed under the voice');
+  assert.equal(Math.abs(mixPCM({ ...options, fadeOut: 0.5 }).channels[0].at(-1)), 0);
+  assert.throws(() => mixPCM({ ...options, gain: -3 }), /gain or loudness/);
 });

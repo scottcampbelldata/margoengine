@@ -331,12 +331,45 @@ console.log(mix.channels.length, mix.channels[0].length, mix.truePeak, mix.reduc
 | `channels` | 2 | Output channels, 1 to 32 |
 | `seconds` | end of the last clip | Length of the result |
 | `gain` | 0 dB | Master level, before the limiter |
+| `loudness` | none | Integrated loudness of the finished master, LUFS (-14 for YouTube); sets the master gain so the result lands there after the limiter (measured, limited, measured again and corrected once). Not with `gain` |
+| `fadeOut` | 0 | Linear fade of the master over its last seconds (an excerpt's end), before the limiter |
 | `limiter` | `{ceiling: -1, lookahead: 0.005, release: 0.1}` | True-peak limiter; `false` for none |
+| `stems` | false | Also return `stems`, each bus as it reaches the master (ducked, at the master gain, before the limiter) |
 | clip `at`, `offset`, `duration` | 0, 0, the rest | Placement on the timeline and in the source, seconds |
 | clip `gain`, `pan`, `fadeIn`, `fadeOut` | 0 dB, 0, 0, 0 | Level, -1 to 1 pan, linear fades in seconds |
-| bus `gain`, `duck` | 0 dB, none | Level and ducking rules; the deepest rule wins |
+| bus `highpass` | none | Corner of a 12 dB per octave Butterworth high-pass, Hz (Audio EQ Cookbook) |
+| bus `compressor` | none | `compressPCM` settings; with `loudness` the bus is first brought to that loudness, so the threshold acts on a known level |
+| bus `loudness` | none | Integrated loudness the bus is set to after its high-pass and compressor, LUFS: a bed set some LU under the voice keeps that balance |
+| bus `gain`, `duck` | 0 dB, none | Level after `loudness`, and ducking rules; the deepest rule wins |
 | duck `amount`, `threshold` | 12 dB, -40 dBFS | How far down, and the key peak that triggers it |
 | duck `attack`, `release`, `hold`, `lookahead` | 0.05, 0.4, 0.25 s, three attacks | Time constants; the move starts before the key |
+
+A film's whole mix and master is one call: the voice levelled, each bed high-passed and set some LU under it and ducked
+while it speaks, the master to YouTube's -14 LUFS under a -1 dBTP ceiling, with the stems for the edit. `mix.gain` is
+the master gain that took, in dB.
+
+```ts
+import {mixPCM} from 'margoengine/mixer/pcm';
+
+const rate = 48000;
+const wind = new Float32Array(rate * 6).map(() => 0.05 * (Math.random() * 2 - 1));
+const voice = new Float32Array(rate * 3).map((_, n) => 0.5 * Math.sin((2 * Math.PI * 180 * n) / rate) * Math.sin(n / 3000));
+const mix = mixPCM({
+  sampleRate: rate,
+  buses: {
+    voice: {loudness: -20, compressor: {threshold: -14, ratio: 3}},
+    ambience: {highpass: 45, loudness: -33, duck: {key: 'voice', amount: 6, threshold: -45}},
+  },
+  clips: [
+    {channels: [wind], bus: 'ambience'},
+    {channels: [voice], bus: 'voice', at: 1.5},
+  ],
+  loudness: -14,
+  limiter: {ceiling: -1},
+  stems: true,
+});
+console.log(mix.gain.toFixed(1), Object.keys(mix.stems));
+```
 
 `duckGain(key, sampleRate, options)` returns the gain curve a duck applies, and `limitPCM(channels, sampleRate,
 options)` limits audio you mixed yourself, in place. A pan keeps a mono source at its level in the centre and at

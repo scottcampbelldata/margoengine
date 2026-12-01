@@ -10,9 +10,13 @@
 // covered sample needs. J. W. Cooley and J. W. Tukey, "An Algorithm for the Machine Calculation of Complex Fourier
 // Series", Mathematics of Computation 19(90), 1965 (https://doi.org/10.2307/2003354), and A. V. Oppenheim and
 // R. W. Schafer, "Discrete-Time Signal Processing" (3rd ed., 2010), section 8.7.3: convolution by overlap-add of
-// zero-padded FFT blocks, for reverberation through a long impulse response (convolvePCM).
+// zero-padded FFT blocks, for reverberation through a long impulse response (convolvePCM). R. Bristow-Johnson, "Audio EQ
+// Cookbook" (W3C Working Group Note, 2021, https://www.w3.org/TR/audio-eq-cookbook/), and S. Butterworth, "On the Theory
+// of Filter Amplifiers", Wireless Engineer 7, 1930: a bus's high-pass. ITU-R BS.1770-5 again for bus and master
+// loudness (mixer/loudness measureLoudness).
 import { compressorCurve, dbToGain, gainToDb } from './dsp.js';
 import { measureTruePeak, peakPhases } from './true-peak.js';
+import { measureLoudness } from './loudness.js';
 
 /** One piece of audio placed on the timeline. */
 export interface PCMClip {
@@ -52,9 +56,23 @@ export interface PCMDuck {
   /** Seconds the move starts before the key does; offline audio can look ahead. Default three attack times. */
   lookahead?: number;
 }
-/** A group of clips with a level and ducking. */
+/**
+ * A group of clips with its processing, level and ducking, applied in this order: `highpass`, `compressor` (with
+ * `loudness` set the bus is first brought to that loudness, so the threshold acts on a known level), `loudness`, `gain`,
+ * then `duck`.
+ */
 export interface PCMBus {
-  /** Level in dB. Default 0. */
+  /** Corner of a 12 dB per octave Butterworth high-pass, Hz, 1 to 20000; keeps rumble out of a bed. Default none. */
+  highpass?: number;
+  /** Levels the bus (a voice, say) before its loudness and gain. Default none. */
+  compressor?: PCMCompressor;
+  /**
+   * Integrated loudness (ITU-R BS.1770, LUFS, -70 to 0) the bus is set to by one constant gain, measured after its
+   * high-pass and compressor; a bed set some LU under the voice keeps that balance whatever its sources. A bus with no
+   * measurable block is left as it is. Default none (the clips' own level).
+   */
+  loudness?: number;
+  /** Level in dB, after `loudness`. Default 0. */
   gain?: number;
   /** One or more ducking rules; the deepest wins. */
   duck?: PCMDuck | readonly PCMDuck[];
@@ -97,10 +115,20 @@ export interface PCMMixOptions {
   seconds?: number;
   /** Buses by name; `master` is the sum of all of them and takes no entry here. */
   buses?: Readonly<Record<string, PCMBus>>;
-  /** Master level in dB, before the limiter. Default 0. */
+  /** Master level in dB, before the limiter. Default 0. Not with `loudness`, which sets it. */
   gain?: number;
+  /**
+   * Integrated loudness of the finished master, LUFS, -70 to 0 (-14 for YouTube, -23 for EBU R 128 broadcast): the
+   * master gain is set so the result lands there after the limiter, which takes a little loudness from the peaks it
+   * holds, so it is measured once more and corrected. Mono, stereo or 5.1 at a BS.1770 rate. Default none (`gain`).
+   */
+  loudness?: number;
+  /** Linear fade of the master to silence over its last seconds (an excerpt's end), before the limiter. Default 0. */
+  fadeOut?: number;
   /** The master limiter, or false for none. Default on at -1 dBTP. */
   limiter?: PCMLimiter | false;
+  /** Also return each bus as it reaches the master (after ducking, the master gain and fade; before the limiter). */
+  stems?: boolean;
   /** Checked between clips and buses. */
   signal?: AbortSignal;
 }
@@ -114,6 +142,10 @@ export interface PCMMix {
   truePeak: number;
   /** The most the limiter lowered the mix, dB, 0 or more. */
   reduction: number;
+  /** The master gain applied, dB: `gain`, or what `loudness` needed. */
+  gain: number;
+  /** Each bus as it reaches the master, with `stems: true`. */
+  stems?: Record<string, Float32Array[]>;
 }
 
 function number(value: number, min: number, max: number, name: string): number {
@@ -136,6 +168,36 @@ function pcm(channels: readonly Float32Array[], name: string): number {
 }
 /** One-pole coefficient of a time constant. */
 const pole = (seconds: number, rate: number) => (seconds === 0 ? 0 : Math.exp(-1 / (rate * seconds)));
+
+/** A second-order Butterworth high-pass (Q = 1/sqrt 2) in place: the cookbook biquad, transposed direct form II. */
+function highpass(channels: readonly Float32Array[], hertz: number, rate: number): void {
+  const w = (2 * Math.PI * hertz) / rate,
+    cos = Math.cos(w),
+    alpha = Math.sin(w) / Math.SQRT2,
+    a0 = 1 + alpha,
+    b0 = (1 + cos) / 2 / a0,
+    b1 = -(1 + cos) / a0,
+    a1 = (-2 * cos) / a0,
+    a2 = (1 - alpha) / a0;
+  for (const channel of channels) {
+    let z1 = 0,
+      z2 = 0;
+    for (let n = 0; n < channel.length; n++) {
+      const x = channel[n],
+        y = b0 * x + z1;
+      z1 = b1 * x - a1 * y + z2;
+      z2 = b0 * x - a2 * y;
+      channel[n] = y;
+    }
+  }
+}
+/** Scales `channels` in place to `target` LUFS; silence (no gated block) is left alone. */
+function toLoudness(channels: Float32Array[], target: number, rate: number): void {
+  const now = measureLoudness(channels, rate).integrated;
+  if (!Number.isFinite(now)) return;
+  const gain = dbToGain(target - now);
+  for (const channel of channels) for (let n = 0; n < channel.length; n++) channel[n] *= gain;
+}
 
 /**
  * The gain a duck applies at every sample of its key (linear, 1 where the key is quiet): the key's peak over the
@@ -484,8 +546,18 @@ export function mixPCM(options: PCMMixOptions): PCMMix {
     }
   }
   for (const [name, bus] of Object.entries(buses)) {
+    signal?.throwIfAborted();
+    const stem = stems.get(name)!,
+      loudness = bus.loudness === undefined ? undefined : number(bus.loudness, -70, 0, `Bus "${name}" loudness`);
+    if (bus.highpass !== undefined)
+      highpass(stem, number(bus.highpass, 1, Math.min(20000, sampleRate / 2 - 1), `Bus "${name}" highpass`), sampleRate);
+    if (bus.compressor) {
+      if (loudness !== undefined) toLoudness(stem, loudness, sampleRate);
+      compressPCM(stem, sampleRate, bus.compressor);
+    }
+    if (loudness !== undefined) toLoudness(stem, loudness, sampleRate);
     const gain = dbToGain(number(bus.gain ?? 0, -Infinity, 120, `Bus "${name}" gain`));
-    for (const channel of stems.get(name)!) for (let n = 0; n < total; n++) channel[n] *= gain;
+    for (const channel of stem) for (let n = 0; n < total; n++) channel[n] *= gain;
   }
   // Every duck reads its key before any bus is ducked, so the order of the buses does not matter.
   const gains = new Map<string, Float32Array>();
@@ -498,17 +570,38 @@ export function mixPCM(options: PCMMixOptions): PCMMix {
       else for (let n = 0; n < total; n++) current[n] = Math.min(current[n], next[n]);
     }
   }
-  const master = dbToGain(number(options.gain ?? 0, -Infinity, 120, 'gain'));
+  if (options.loudness !== undefined && options.gain !== undefined)
+    throw new RangeError('Pass gain or loudness, not both; loudness sets the master gain');
+  const fade = Math.min(total, Math.round(number(options.fadeOut ?? 0, 0, 86400, 'fadeOut') * sampleRate));
   for (const [name, stem] of stems) {
     const duck = gains.get(name);
-    for (let c = 0; c < count; c++)
-      for (let n = 0; n < total; n++) output[c][n] += duck ? stem[c][n] * duck[n] : stem[c][n];
+    if (duck) for (const channel of stem) for (let n = 0; n < total; n++) channel[n] *= duck[n];
+    for (let c = 0; c < count; c++) for (let n = 0; n < total; n++) output[c][n] += stem[c][n];
   }
-  for (const channel of output) for (let n = 0; n < total; n++) channel[n] *= master;
-  signal?.throwIfAborted();
-  const limited =
+  // The fade (an excerpt's end) is part of the programme the loudness is measured on.
+  for (const channel of [...output, ...[...stems.values()].flat()])
+    for (let k = 1; k <= fade; k++) channel[total - k] *= (k - 1) / fade;
+  const limit = (channels: Float32Array[]) =>
     options.limiter === false
-      ? { truePeak: measureTruePeak(output), reduction: 0 }
-      : limitPCM(output, sampleRate, options.limiter);
-  return { channels: output, sampleRate, ...limited };
+      ? { truePeak: measureTruePeak(channels), reduction: 0 }
+      : limitPCM(channels, sampleRate, options.limiter);
+  let masterDb = number(options.gain ?? 0, -Infinity, 120, 'gain');
+  if (options.loudness !== undefined) {
+    const target = number(options.loudness, -70, 0, 'loudness'),
+      now = measureLoudness(output, sampleRate).integrated;
+    if (!Number.isFinite(now)) throw new RangeError('loudness needs a programme with sound above -70 LUFS; add clips');
+    masterDb = target - now;
+    // Gain, limit, measure; the limiter's loss is made up once (it is close to linear at that size of change).
+    signal?.throwIfAborted();
+    const trial = output.map((channel) => channel.map((v) => v * dbToGain(masterDb)));
+    limit(trial);
+    masterDb += target - measureLoudness(trial, sampleRate).integrated;
+  }
+  signal?.throwIfAborted();
+  const master = dbToGain(masterDb);
+  for (const channel of output) for (let n = 0; n < total; n++) channel[n] *= master;
+  const limited = limit(output);
+  if (!options.stems) return { channels: output, sampleRate, ...limited, gain: masterDb };
+  for (const stem of stems.values()) for (const channel of stem) for (let n = 0; n < total; n++) channel[n] *= master;
+  return { channels: output, sampleRate, ...limited, gain: masterDb, stems: Object.fromEntries(stems) };
 }
