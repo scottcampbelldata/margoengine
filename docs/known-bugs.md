@@ -73,6 +73,46 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
      draws shoots draws them at the fronds' scale (then the median is a shoot scale either way); a hub drawn solid
      shows no shoots and has no shoot scale.
   Each fix lands as soon as its checks pass.
+- **Lane 3 state (2026-12-01, not landed; work in worktree `.claude/worktrees/agent-ad2e0a694a3b9f4f2`, branch
+  `worktree-agent-ad2e0a694a3b9f4f2`, one local WIP commit).** All six cases above pass there; three other conifer
+  checks fail, so it is not on main. What it does (`conifers.ts`, `conifer-gap.ts`):
+  - The whole-crown-key-only band fit (six bands, each to its Beer gap) was built and measured first: it fixes the
+    fir's column (-0.012) but a band the outlines cannot close (the cone's base, wider than the lowest boughs reach:
+    a mature fir's bottom band 0.29 open with every frond against Beer's 0.18; an old spruce's 0.32 against 0.05)
+    forces its needle area elsewhere, which closes the column again (-0.05), and a stone pine's fronds over-close its
+    column in every band but the top even without hubs. So the landed-to-be design is: one outer key for the whole
+    crown (as before) plus, in each band, an inner key for the fronds whose centre is within the column's half width
+    (0.1 rb) plus half their length of the axis, solved so that band's column (cells beside, not on, stem and limbs:
+    `crownGap`'s `split`, trunk rasterised) holds its own Beer gap (`fitColumn`, `columnKeys`, 5 passes, keys
+    float64: float32 keys dropped boundary fronds and left a fir sapling 0.620 against 0.614). Where the outer cannot
+    meet the whole cone with every column at Beer (saturated), the columns close by the least power mu of their gaps
+    that does (last pass, or once the outer stops growing; growth only while a doubling closes 1 percent of the crown).
+  - The solid upright hub strips (and `columnFoliage`) are gone: the inner crown between whorls is fronds on an
+    interior outline per spray (stem surface to the hub's end, half the internode below and above: `FrondJob.interior`,
+    Ishii and Ford 2001), keyed with the rest. Without them a spruce's and cedar's columns stay 0.11 to 0.12 open
+    (their fronds stand in the branches' upright planes, seen edge on along the line through the stem); with them and
+    near fronds rolled at random about their axis (uniform +-90 degrees, STAR's random shoots; boughs keep +-17) every
+    column is within -0.024 to +0.058 of Beer (fir mature -0.018, stone pine mature -0.024) and every near gap within
+    0.011 of Beer except the old spruce's 0.137 against 0.126.
+  - Hubs keep their geometry and mesh uvs; `coniferLevels` maps the near ring's hub vertices to one solid texel
+    (`hubsOf`), so they have no shoot scale (item 6 passes: larch sapling 1.146, stone pine sapling 1.113).
+    `conifer-cutout.test.js` now expects hub triangles only on whorled species (no cedar upright hubs).
+  - Krummholz: the vertical fit uses the shrub's frame (stem, limbs, hubs, leader, spray outlines before fronds), the
+    middle ring takes the near ring's frame (`FrondPlan.frame`), and fronds and boughs stand inside the frame's height
+    (a new `top` filter in `fronds`, applied to every species: nothing stands above the outlines). Mountain pine
+    middle/near scale 0.998 to 1.091 at every age.
+  **Still failing there:** (a) `conifer-shootscale` "derived per-frame cost": old Norway spruce near ring 114,466
+  triangles against the 70,000 bound (main 50,991 fronds): with columns at Beer its whole cone is out of reach and the
+  outer key keeps growing pass after pass for 0.003 a pass (a gate on the last pass's gain stopped it at 68,305 but let
+  mu oscillate: 0.151, and moved the old stone pine to 0.687 and a western larch sapling to 0.469). Next: decide mu
+  before growth from the outer's marginal gain with the inner re-solved, or cap the outer at the whole-crown fit's own
+  saturation. (b) `conifers.test.js` crown cone: a mature mountain pine's lowest frond 0.22 m above the cone base
+  (0.02): the frame's low is the outlines' sagging edge, which fronds cannot reach; the cone's base should be the
+  frame's lowest frond-reachable point, or the base taken from the near ring's built canopy. (c) `conifer-cutout`
+  imposter: a mature mountain pine's cut-out coverage 0.693 of the solid sprays' (bound 0.7), after the random roll.
+  Repro scripts: `.lane/probe.mjs` (column, scale, gaps, triangles a species and age), `.lane/split.mjs` (column by
+  band, hubs and fronds apart) in that worktree. The three `@margoengine/optics` failures there are the worktree's
+  node_modules link only.
 - **Fixed on the way (this entry's first form, 2026-12-01):** the slow mountain saplings and the krummholz crown missed
   Beer's gap (near gaps 0.43 to 0.95 against 0.37 to 0.57). Causes and fixes in `conifers.ts`: the growth curve holds
   heights from breast height up, so no whorl stood below 1.37 m and a 2.3 m sapling's lower crown was empty (the years
