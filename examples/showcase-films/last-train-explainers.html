@@ -17,11 +17,13 @@
   <script type="module">
     import { openFilm } from './film.js';
     import { CAMERA, LOOK } from './last-train-graphics.js';
-    import { DURATION, buildStudioExplainer } from './last-train-explainers.js';
+    import { DURATION, EXPLAINER, EXPLAINERS, buildStudioExplainer } from './last-train-explainers.js';
     // ?explainer=<id> picks a studio explainer (C15, C16; last-train-explainers.js EXPLAINERS): the house look's dark
     // backdrop. The landscape explainers play in the film itself: last-train.html?explainer=<id>.
     document.querySelector('#seek').max = String(DURATION);
-    await openFilm({ title: 'Last Train', build: buildStudioExplainer, duration: DURATION, subscribe: false, closingCard: false, far: 20000, camera: CAMERA, look: LOOK });
+    await openFilm({ title: 'Last Train', build: buildStudioExplainer, duration: DURATION, subscribe: false, closingCard: false, far: 20000, camera: CAMERA,
+      // An explainer may ask for more of the shadows (C15: coloured, so its ghosted shell fades the light smoothly).
+      look: { ...LOOK, shadows: { ...LOOK.shadows, ...EXPLAINERS[EXPLAINER]?.shadows } } });
   </script>
 </body>
 </html>

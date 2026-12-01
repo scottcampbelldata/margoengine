@@ -54,7 +54,7 @@ export const EXPLAINERS = {
   'c10-gallery': { seconds: 13, where: 'valley', assets: [[STONE, 'c10-avalanche-gallery']], anchor: 'root', masts: true, orbit: [1.4, 0.015, 1.3, 0.45, 40], play: 'avalanche' },
   'c12-plough': { seconds: 26, where: 'valley', assets: [[MACHINES, 'c12-rotary-plough']], anchor: { line: 230, out: 0 }, focus: [/^C12_Chute_Exit$/, /wheel/i], orbit: [0.9, 0.015, 2.5, 0.25, 40], play: 'plough' },
   'c14-hydro': { seconds: 23, where: 'valley', assets: [[MACHINES, 'c14-hydro-chain']], anchor: { station: [520, -260] }, hideAsset: [/808/], orbit: [0.2, 0.01, 1.2, 0.5, 40], play: 'hydro' },
-  'c15-machine-room': { seconds: 10, where: 'studio', assets: [[MACHINES, 'c15-loco-equipment']], train: true, orbit: [1.2, 0.03, 2.2, 0.35, 38] },
+  'c15-machine-room': { seconds: 10, where: 'studio', assets: [[MACHINES, 'c15-loco-equipment']], train: true, shadows: { colored: true }, orbit: [1.2, 0.03, 2.2, 0.35, 38] },
   'c16-articulated': { seconds: 31, where: 'studio', assets: [[MACHINES, 'c16-articulated-loco']], orbit: [0.4, 0.02, 1.6, 0.6, 38] },
   'c17-clock': { seconds: 14, where: 'valley', assets: [[STONE, 'c17-station-clock']], anchor: { station: [4, 7.5], lift: 3.4 }, orbit: [0.3, 0.008, 3, 0.05, 30], play: 'clock' },
   // C20: no asset of its own but the gallery (a shelter for the cover): our line by the gallery under deep snow, snow
@@ -68,6 +68,13 @@ export const EXPLAINERS = {
 // (Loco_Bogie_F_geo, _R_geo) carry the placeholder motor cylinders merged in, so they are hidden and the machine
 // room's own motors stand on the wheelsets, as the machines lane staged them (LOG 16).
 export const C15_SHELL = /^Loco_(Body|CabDoor_|louvre_)/;
+/**
+ * The primitives C15 ghosts: every primitive of the shell's nodes, its glass among them. The GLB has no glass node of
+ * its own: the windows, windscreens and lamp lenses are Loco_Body's `glass`, `glass_ws` and `lens` primitives and the
+ * cab doors' `glass`, which gltf/ghost fades with the paint since 380078b133. The studio page makes its shadows
+ * coloured for C15 (EXPLAINERS shadows), so the fading shell lets the light in smoothly rather than in grain.
+ */
+export const c15Shell = (primitive) => C15_SHELL.test(primitive.node?.name ?? '');
 export const C15_HIDE = [/^Loco_Bogie_[FR]_geo$/];
 
 const params = new URLSearchParams(globalThis.location?.search ?? '');
@@ -154,7 +161,7 @@ export async function mountExplainer(engine, id, film = null, { signal } = {}) {
       if (!name.startsWith('Loco_') || C15_HIDE.some((p) => p.test(name))) node.visible = false;
     }
     const [{ ghost, XRAY }, { OIT }] = await Promise.all([import('@margoengine/gltf/ghost'), import('@margoengine/oit')]);
-    shell = ghost(train, (p) => C15_SHELL.test(p.node.name ?? ''), { ...XRAY, fade: 0 });
+    shell = ghost(train, c15Shell, { ...XRAY, fade: 0 });
     OIT.attach(engine).add(train);
   }
 
