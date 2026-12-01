@@ -1335,10 +1335,12 @@ export async function loadAsset(
         bitmap = await decoding;
       images[index] = bitmap;
       decodedImages += bitmap.width * bitmap.height * 4;
-      if (bitmap.width * bitmap.height > MAX_IMAGE_PIXELS || decodedImages > limit * 4)
+      if (bitmap.width * bitmap.height > MAX_IMAGE_PIXELS)
         throw new RangeError(
           'glTF images exceed decoded size limit; load a smaller model, or reduce its textures and meshes',
         );
+      // All images together: the budget follows maxDownloadBytes, so the message names it (a film's set of 4K maps).
+      if (decodedImages > limit * 4) throw overBudget('glTF images exceed decoded size limit', limit * 4);
       signal?.throwIfAborted();
     };
     try {

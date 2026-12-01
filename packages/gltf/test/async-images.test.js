@@ -256,7 +256,11 @@ test('decoded image budget rejection closes the image before attaching it', () =
       count = engine.meshes.size;
     try {
       // The 128x128 RGBA bitmap exceeds 4x this otherwise sufficient source budget.
-      await assert.rejects(parseGLTFAsync(engine, fixture().doc, { maxDownloadBytes: 4096 }), /decoded size limit/);
+      // The images' sum over the budget names the option that raises it.
+      await assert.rejects(
+        parseGLTFAsync(engine, fixture().doc, { maxDownloadBytes: 4096 }),
+        /decoded size limit \(16384 bytes; raise the maxDownloadBytes option\)/,
+      );
       assert.deepEqual(
         images.map((image) => image.closed),
         [1],
