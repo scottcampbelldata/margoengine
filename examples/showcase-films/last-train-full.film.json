@@ -1,0 +1,119 @@
+{
+ "format": "margo-film",
+ "version": 1,
+ "id": "last-train-full",
+ "folder": "Last Train",
+ "master": "examples/showcase-films/last-train-master.shot.json",
+ "shots": [
+  {
+   "name": "full-0",
+   "seconds": 52.5,
+   "query": {
+    "cut": "full-0"
+   }
+  },
+  {
+   "name": "full-1",
+   "seconds": 60.75,
+   "query": {
+    "cut": "full-1"
+   }
+  },
+  {
+   "name": "full-2",
+   "seconds": 194,
+   "query": {
+    "cut": "full-2"
+   }
+  },
+  {
+   "name": "full-3",
+   "seconds": 47,
+   "query": {
+    "cut": "full-3"
+   }
+  },
+  {
+   "name": "full-4",
+   "seconds": 196,
+   "query": {
+    "cut": "full-4"
+   }
+  },
+  {
+   "name": "full-5",
+   "seconds": 103.5,
+   "query": {
+    "cut": "full-5"
+   }
+  },
+  {
+   "name": "full-6",
+   "seconds": 115.167,
+   "query": {
+    "cut": "full-6"
+   }
+  },
+  {
+   "name": "full-7",
+   "seconds": 92,
+   "query": {
+    "cut": "full-7"
+   }
+  },
+  {
+   "name": "full-8",
+   "seconds": 82,
+   "query": {
+    "cut": "full-8"
+   }
+  }
+ ],
+ "cut": [
+  {
+   "shot": "full-0",
+   "from": 0,
+   "to": 52.5
+  },
+  {
+   "shot": "full-1",
+   "from": 0,
+   "to": 60.75
+  },
+  {
+   "shot": "full-2",
+   "from": 0,
+   "to": 194
+  },
+  {
+   "shot": "full-3",
+   "from": 0,
+   "to": 47
+  },
+  {
+   "shot": "full-4",
+   "from": 0,
+   "to": 196
+  },
+  {
+   "shot": "full-5",
+   "from": 0,
+   "to": 103.5
+  },
+  {
+   "shot": "full-6",
+   "from": 0,
+   "to": 115.167
+  },
+  {
+   "shot": "full-7",
+   "from": 0,
+   "to": 92
+  },
+  {
+   "shot": "full-8",
+   "from": 0,
+   "to": 82
+  }
+ ]
+}

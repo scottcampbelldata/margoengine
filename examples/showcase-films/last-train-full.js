@@ -1,0 +1,424 @@
+// Last Train, the full cut: all 69 narration paragraphs (the NAS's narration/cue_sheet.json, N001 to N069) with the
+// picture script.md's Picture column gives each, cut every 4 to 8 s. Engine-free, so the edit's timing is tested in
+// Node (tests/last-train-full.test.mjs); last-train.js plays its film spans (CUTS['full-<k>']) and cards, and
+//   node examples/showcase-films/last-train-full.js --write
+// writes the two files the renders use: last-train-full.edit.json (last-train-mix.mjs: film, graphics and explainer
+// footage in order, narration at its times) and last-train-full.film.json (tools/shot/film.mjs: one cached shot per
+// chapter, assembled into last-train-full.mp4).
+//
+// A piece of a paragraph's picture is one of:
+//   'A4' or 'A4/climb'  a film camera (last-train.js CAMERAS, or the story's own camera for the STORY names) over the
+//                       next unused seconds of one of its story windows (WINDOWS; the camera's first by default), so no
+//                       story moment of a camera is ever shown twice;
+//   'c3-map@19'         a graphic's footage (last-train-graphics.js) from that second;
+//   'C8@25~A10/tunnel'  an asset explainer's footage (last-train-explainers.js) from that second ('@+': on from where
+//                       its last piece ended), with the film shot
+//                       that stands in for it until its footage is rendered (the mix uses it when the explainer's file
+//                       is missing: a placeholder, named as one in the edit).
+// A trailing '*2' weights a piece; a paragraph's pieces share its slot by weight.
+
+/**
+ * Seconds of each voiced paragraph N001 to N069, as the NAS's narration/cue_sheet.json gives them. After a re-voicing,
+ * `node examples/showcase-films/last-train-full.js --write --cues=<cue_sheet.json>` rewrites this list and the files.
+ */
+export const CUE_SECONDS = [
+  6.96, 8.24, 11.58, 8.39, 5.16, 19.69, 10.42, 19.43, 17.22, 22.73, 15.23, 30.05, 7.68, 20.64, 20.09, 16.82, 11.27, 18.81,
+  12.55, 14.11, 14.71, 16.07, 23.53, 14.98, 9.86, 13.81, 11.79, 18.26, 9.72, 15.7, 8.22, 5.99, 23.73, 14.75, 16.25, 12.58,
+  14.98, 18.45, 9.23, 14.47, 23.84, 7.71, 11.94, 5.07, 16.95, 8.99, 11.51, 23.05, 22.62, 13.11, 12.9, 21.29, 4.8, 14.53,
+  21.46, 11.67, 23.82, 26.89, 14.46, 8.9, 26.52, 13.23, 13.91, 17.11, 7.19, 21.66, 16.82, 14.35, 4.63,
+];
+/** Each paragraph's slot: its voice and a breath after it (to the half second); the voice starts LEAD into the slot. */
+export const BREATH = 1.2,
+  LEAD = 0.4;
+/** A chapter card's own moving shot before the chapter's first paragraph, seconds. */
+export const CARD_LEAD = 5;
+
+/** Story-clock windows (last-train.js: the runs and the tunnel), each inside one run and one light state. */
+export const WINDOWS = {
+  viaduct: [0, 16], // run 1: over the gorge viaduct
+  forest: [16, 28], // run 2: past the forest edge
+  climb: [28, 62], // run 3 in daylight, climbing to the tunnel
+  approach: [44, 62], // run 3, the train nearing the tunnel's lower portal (chainage 1070 at 62 s)
+  tunnel: [62.5, 90], // run 3 in the tunnel (chainage 1070 to 1555), the lamps on
+  exit: [90.5, 100], // run 3 out of the upper portal, daylight again
+  pullin: [100, 113], // the arrival: braking along the platform to the stop
+  station: [116, 180], // standing at Lärchenegg, then leaving
+  free: [20, 180], // for cameras that do not show the train: any time
+};
+/** The story's own camera (no named camera): its shots and their windows, which never overlap. */
+export const STORY = {
+  A1: [0, 16], // wide over the gorge, the train crossing the viaduct
+  A3: [16, 28], // low at the forest edge, the train passing
+  A7: [28, 38], // alongside car A, through the drop window
+  A9s: [38, 46], // seated in compartment 4, the window
+  A8: [48, 62], // the corridor walk
+  A13: [62.5, 90], // the walk in the tunnel, the lamps on
+  A14s: [90.5, 100], // the window seat in car B's saloon
+  A15: [100, 116], // braking: the cup slides, the curtains sway
+  A16: [119, 138], // down onto the platform, the station
+  A17: [138, 150], // the fountain and the village edge
+  A21: [150, 170], // the train leaves the station
+  A22: [170, 190], // the valley from above the village, the train climbing away
+};
+const OUTSIDE = ['forest', 'climb', 'exit'],
+  INSIDE = ['climb', 'tunnel', 'exit'];
+/** Each named camera's windows (last-train.js CAMERAS). */
+export const CAMERA_WINDOWS = {
+  A2: ['viaduct'], A2b: ['viaduct'], B1: ['viaduct'], B3: [[3, 16]],
+  A1b: ['free', 'viaduct'], A2c: ['free', 'viaduct'], B1b: ['free'], B2: ['free', 'viaduct'], B11: ['free'],
+  A4: OUTSIDE, A4w: OUTSIDE, A5: OUTSIDE, A6: OUTSIDE, B5: OUTSIDE, B7: ['climb'], B10: OUTSIDE,
+  A8c: INSIDE, A9: INSIDE, A10: INSIDE, A10r: INSIDE, A11: INSIDE, A12: INSIDE, A14: INSIDE, B13: INSIDE,
+  B4: ['approach'], B4x: ['exit'], B12: ['pullin'], A18: ['station'], A19: ['station'], A20: ['station'],
+};
+/** Graphic footage lengths the full cut needs (last-train-graphics-shot.mjs --seconds), seconds. */
+export const GRAPHIC_SECONDS = { 'c1-gradient': 46, 'c2-gauge': 34, 'c3-map': 81, 'c6-spiral': 50, 'c11-planting': 14, 'c13-coal': 23 };
+/** The asset explainers' footage ids (last-train-explainers.js EXPLAINERS), by script id. */
+export const EXPLAINER_IDS = {
+  C4a: 'c4a-centring', C4b: 'c4b-hat', C4c: 'c4c-curved-viaduct', C4d: 'c4d-pier', C4e: 'c4e-timber-yard', C4f: 'c4f-arch-stones',
+  C5: 'c5-arch-collapse', C7: 'c7-church', C8: 'c8-tunnelling', C9: 'c9-summit-tunnel', C10: 'c10-gallery', C12: 'c12-plough',
+  C14: 'c14-hydro', C15: 'c15-machine-room', C16: 'c16-articulated', C17: 'c17-clock', C20: 'c20-winter',
+};
+
+// The chapters: a card lead (chapter card over a moving shot), then each paragraph [cue, pieces, cards]; a card
+// [name, piece, seconds, extra] starts 0.3 s into that piece of the paragraph and may run on over the next film pieces.
+export const CHAPTERS = [
+  {
+    name: 'Cold open',
+    rows: [
+      [1, ['B3', 'A1']],
+      [2, ['B2/viaduct', 'C4a@32~A2c/viaduct']],
+      [3, ['C4b@0~A2b', 'A2']],
+      [4, ['B1', 'A1']],
+      [5, ['B1'], [['title', 0, 9.5, { at: 2.5 }]]],
+      ['tail', 5, ['A1']],
+    ],
+  },
+  {
+    name: 'Chapter one: A line like the ones they built',
+    lead: 'A4/forest',
+    rows: [
+      [6, ['A5/forest', 'A4/forest', 'A4w/forest', 'A5/forest'], [['lower-third', 0, 7, { text: 'A fictional train on a real landscape' }]]],
+      [7, ['A3', 'A3']],
+      [8, ['A6/climb', 'c1-gradient@3*3']],
+      [9, ['c3-map@0']],
+      [10, ['c3-map@18.5*2', 'A10/climb', 'A14/climb']],
+      [11, ['c3-map@30.5']],
+      [12, ['c2-gauge@0']],
+      [13, ['c1-gradient@19.5']],
+      [14, ['A14/climb', 'c1-gradient@28.5*3']],
+    ],
+  },
+  {
+    name: 'Chapter two: Stone',
+    lead: 'A2c',
+    rows: [
+      [15, ['A1b', 'A2c', 'A1b', 'A2c']],
+      [16, ['C4c@0~A1b', 'C4c@+~A2c']],
+      [17, ['C4d@0~B2', 'C4d@+~A2c']],
+      [18, ['C5@0~B2/viaduct', 'C5@+~A2', 'C5@+~B2']],
+      [19, ['C4a@0~B2', 'C4a@+~A2c']],
+      [20, ['C4e@0~B7', 'C4e@+~B11']],
+      [21, ['C4b@7~A2b', 'B2']],
+      [22, ['C4b@15~A2c', 'C4b@+~A1b']],
+      [23, ['C4f@0~B2', 'C4f@+~A2c', 'C4f@+~B2', 'C4f@+~A1b']],
+      [24, ['A11/climb', 'A9/climb']],
+      [25, ['A1b/viaduct', 'B1b']],
+    ],
+  },
+  {
+    name: 'Chapter three: Circles',
+    lead: 'A10/climb',
+    rows: [
+      [26, ['A14/climb', 'A9/climb', 'A14/exit']],
+      [27, ['c6-spiral@0']],
+      [28, ['c6-spiral@13']],
+      [29, ['c6-spiral@32.5']],
+      [30, ['C7@0~A18', 'C7@+~A19']],
+      [31, ['B4', 'B4']],
+    ],
+  },
+  {
+    name: 'Chapter four: Under the mountain',
+    lead: 'B4',
+    rows: [
+      [32, ['A13']],
+      [33, ['C8@0~A10/tunnel', 'C8@+~A9/tunnel', 'C8@+~A8c/tunnel']],
+      [34, ['C8@+~A14/tunnel', 'C8@+~A12/tunnel']],
+      [35, ['C8@+~A11/tunnel', 'C8@+~B13/tunnel', 'A13']],
+      [36, ['A10r/tunnel', 'A13']],
+      [37, ['C8@+~A9/tunnel', 'C8@+~A14/tunnel']],
+      [38, ['A13', 'A10/tunnel', 'A8c/tunnel']],
+      [39, ['A12/tunnel', 'A11/tunnel']],
+      [40, ['C9@0~A9/tunnel', 'C9@+~A10r/tunnel']],
+      [41, ['C9@+~A14/tunnel', 'C9@+~A8c/tunnel', 'C9@+~B13/tunnel']],
+      [42, ['C9@+~A12/tunnel', 'C9@+~A11/tunnel']],
+      [43, ['A10r/tunnel', 'B4x']],
+    ],
+  },
+  {
+    name: 'Chapter five: Snow',
+    lead: 'B11',
+    rows: [
+      [44, ['A4/exit']],
+      [45, ['B7', 'B7', 'B7']],
+      [46, ['C10@0~B7', 'C10@+~B11']],
+      [47, ['c11-planting@0']],
+      [48, ['C20@0~B11', 'C20@+~B10/climb', 'C20@+~B11', 'C20@+~A4w/climb']],
+      [49, ['C12@0~B11', 'C12@+~A5/climb', 'C12@+~B11']],
+      [50, ['C20@+~B11', 'B10/climb']],
+    ],
+  },
+  {
+    name: 'Chapter six: White coal',
+    lead: 'B5/climb',
+    rows: [
+      [51, ['B5/climb', 'B5/climb']],
+      [52, ['c13-coal@0']],
+      [53, ['A10/climb']],
+      [54, ['B11', 'C14@0~B1b']],
+      [55, ['c3-map@47*2', 'B5/climb']],
+      [56, ['C14@+~B1b', 'C14@+~B11']],
+      [57, ['c3-map@62.5*2', 'A20']],
+      [58, ['C16@0~A4w/climb', 'C16@+~B10/climb', 'C16@+~A4w/climb', 'C16@+~A4/climb']],
+      [59, ['C15@0~A4/climb', 'A5/climb']],
+    ],
+  },
+  {
+    name: 'Chapter seven: The golden age',
+    lead: 'A14s',
+    rows: [
+      [60, ['A10/exit', 'A12/climb']],
+      [61, ['A14/climb', 'A9/climb', 'A12/climb', 'A11/climb']],
+      [62, ['A9/climb', 'B13/climb']],
+      [63, ['A8', 'A11/climb']],
+      [64, ['B10/climb', 'B10/exit'], [['count', 0, 14, { at: 1.5 }]]],
+    ],
+  },
+  {
+    name: 'Chapter eight: Arrival',
+    lead: 'A15',
+    rows: [
+      [65, ['A15']],
+      [66, ['B12', 'B12', 'C17@0~A19', 'C17@+~A20']],
+      [67, ['A16', 'A18', 'A19']],
+      [68, ['A21', 'A22']],
+      [69, ['A22'], [['end', 0, 10]]],
+      ['tail', 5, ['A22']],
+    ],
+  },
+];
+
+const half = (x) => Math.ceil(x * 2 - 1e-9) / 2;
+/** A paragraph's slot, seconds: its voice and BREATH, to the half second. */
+export const slotOf = (cue) => half(CUE_SECONDS[cue - 1] + BREATH);
+
+/** Reads a piece: its kind (film, graphic, explainer), weight and what it shows. */
+export function parsePiece(text) {
+  const [body, w] = text.split('*');
+  const weight = w === undefined ? 1 : Number(w);
+  const film = (spec) => {
+    const [camera, window] = spec.split('/');
+    if (!(camera in STORY) && !(camera in CAMERA_WINDOWS)) throw new RangeError(`No film camera ${camera} (${text})`);
+    return { camera, window: window ?? null };
+  };
+  if (/^c\d/.test(body)) {
+    const [graphic, at] = body.split('@');
+    if (!(graphic in GRAPHIC_SECONDS)) throw new RangeError(`No graphic ${graphic} (${text})`);
+    return { kind: 'graphic', graphic, at: at === '+' ? null : Number(at), weight };
+  }
+  if (/^C\d/.test(body)) {
+    const [left, stand] = body.split('~');
+    const [explainer, at] = left.split('@');
+    if (!(explainer in EXPLAINER_IDS)) throw new RangeError(`No explainer ${explainer} (${text})`);
+    if (!stand) throw new RangeError(`Explainer ${text} needs its placeholder shot (~camera)`);
+    return { kind: 'explainer', explainer, at: at === '+' ? null : Number(at), placeholder: film(stand), weight };
+  }
+  return { kind: 'film', ...film(body), weight };
+}
+
+/** The story window a film piece runs in: the named one, else the camera's first. */
+function windowOf({ camera, window }) {
+  if (camera in STORY) {
+    if (window) throw new RangeError(`The story shot ${camera} has its own window`);
+    return { key: `story:${camera}`, range: STORY[camera] };
+  }
+  const name = window ?? CAMERA_WINDOWS[camera][0];
+  const range = typeof name === 'string' ? WINDOWS[name] : name;
+  if (window && !CAMERA_WINDOWS[camera].includes(window))
+    throw new RangeError(`Camera ${camera} has no window ${window}`);
+  return { key: `${camera}:${range.join('-')}`, range };
+}
+
+/**
+ * The whole cut, worked out: each chapter's film spans `[from, to, camera?]` of the story clock (CUTS['full-<k>']) and
+ * cards in that chapter shot's own seconds (CUT_CARDS), and the edit: every piece in order with its place in the film,
+ * in the film footage (the chapter shots end to end) or in a graphic's or explainer's footage, and the narration.
+ * @throws RangeError when a camera runs out of unused story time in its window, or a piece cannot be read.
+ */
+export function fullCut() {
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  const cursors = new Map(),
+    footageEnd = new Map();
+  const take = (spec, seconds) => {
+    const { key, range } = windowOf(spec);
+    const from = cursors.get(key) ?? range[0];
+    if (from + seconds > range[1] + 1e-6)
+      throw new RangeError(`${spec.camera} has used its window ${range.join('-')} (needs ${seconds.toFixed(2)} s more)`);
+    const to = r3(from + seconds);
+    cursors.set(key, to);
+    return spec.camera in STORY ? [from, to] : [from, to, spec.camera];
+  };
+  const chapters = [],
+    pieces = [],
+    narration = [],
+    filmCards = [];
+  let time = 0,
+    film = 0;
+  CHAPTERS.forEach((chapter, k) => {
+    const spans = [],
+      cards = [],
+      start = film;
+    const place = (piece, seconds, cue) => {
+      const entry = { cue, kind: piece.kind, from: r3(time), to: r3(time + seconds) };
+      time = entry.to;
+      // A graphic or explainer from its '@' second, or with '@+' on from where its last piece ended.
+      const id = `last-train-${piece.kind === 'graphic' ? piece.graphic : EXPLAINER_IDS[piece.explainer]}`;
+      const at = piece.kind === 'film' ? null : (piece.at ?? footageEnd.get(id) ?? 0);
+      if (piece.kind !== 'film') footageEnd.set(id, r3(at + seconds));
+      if (piece.kind === 'graphic') Object.assign(entry, { footage: id, at });
+      else {
+        const spec = piece.kind === 'film' ? piece : piece.placeholder;
+        const span = take(spec, seconds);
+        spans.push(span);
+        const filmAt = { footage: 'last-train-full', at: r3(film) };
+        film = r3(film + seconds);
+        if (piece.kind === 'film') Object.assign(entry, filmAt, { camera: spec.camera });
+        else
+          Object.assign(entry, {
+            footage: id,
+            at,
+            explainer: piece.explainer,
+            placeholder: { ...filmAt, camera: spec.camera },
+          });
+      }
+      pieces.push(entry);
+      return entry;
+    };
+    const fill = (list, seconds, cue) => {
+      const parsed = list.map(parsePiece),
+        total = parsed.reduce((s, p) => s + p.weight, 0);
+      // Whole milliseconds, the last piece taking what rounding left, so every time in the edit is exact.
+      const lengths = parsed.map((p) => r3((seconds * p.weight) / total));
+      lengths[lengths.length - 1] = r3(seconds - lengths.slice(0, -1).reduce((a, b) => a + b, 0));
+      return parsed.map((p, i) => place(p, lengths[i], cue));
+    };
+    const card = (placed, [name, index, seconds, extra = {}]) => {
+      const piece = placed[index];
+      if (piece.kind !== 'film') throw new RangeError(`The ${name} card must sit on film, not ${piece.kind}`);
+      const from = piece.at - start + (extra.at ?? 0.3);
+      const entry = { card: name, from: r3(from), to: r3(from + seconds) };
+      if (name === 'chapter') entry.number = k;
+      if (extra.text) entry.text = extra.text;
+      cards.push(entry);
+      filmCards.push({ ...entry, edit: [r3(piece.from + (extra.at ?? 0.3)), r3(piece.from + (extra.at ?? 0.3) + seconds)] });
+    };
+    if (chapter.lead) card(fill([chapter.lead], CARD_LEAD, null), ['chapter', 0, CARD_LEAD - 0.4]);
+    for (const row of chapter.rows) {
+      if (row[0] === 'tail') {
+        fill(row[2], row[1], null);
+        continue;
+      }
+      const [cue, list, rowCards = []] = row;
+      narration.push([`N${String(cue).padStart(3, '0')}.wav`, r3(time + LEAD)]);
+      const placed = fill(list, slotOf(cue), cue);
+      for (const c of rowCards) card(placed, c);
+    }
+    chapters.push({ name: chapter.name, shot: `full-${k}`, spans, cards, seconds: r3(film - start), from: r3(start) });
+  });
+  return { seconds: r3(time), filmSeconds: r3(film), chapters, pieces, narration, cards: filmCards };
+}
+
+/** The edit file (last-train-mix.mjs): consecutive film pieces joined into one span of the film footage. */
+export function fullEdit(cut = fullCut()) {
+  const picture = [];
+  for (const p of cut.pieces) {
+    const span = { footage: p.footage, from: p.at, to: Math.round((p.at + p.to - p.from) * 1000) / 1000 };
+    const last = picture.at(-1);
+    if (p.kind === 'film' && last?.footage === span.footage && Math.abs(last.to - span.from) < 1e-6 && !last.placeholder) {
+      last.to = span.to;
+      continue;
+    }
+    if (p.kind === 'explainer') {
+      span.explainer = p.explainer;
+      span.placeholder = { footage: p.placeholder.footage, from: p.placeholder.at, to: Math.round((p.placeholder.at + p.to - p.from) * 1000) / 1000 };
+    }
+    picture.push(span);
+  }
+  return { cut: 'full', seconds: cut.seconds, size: [1920, 1080], fps: 24, picture, narration: cut.narration };
+}
+
+/** The film file (tools/shot/film.mjs): one shot a chapter (`?cut=full-<k>`), the cut every chapter whole, in order. */
+export function fullFilm(cut = fullCut()) {
+  return {
+    format: 'margo-film',
+    version: 1,
+    id: 'last-train-full',
+    folder: 'Last Train',
+    master: 'examples/showcase-films/last-train-master.shot.json',
+    shots: cut.chapters.map((c) => ({ name: c.shot, seconds: c.seconds, query: { cut: c.shot } })),
+    cut: cut.chapters.map((c) => ({ shot: c.shot, from: 0, to: c.seconds })),
+  };
+}
+
+/** CUTS and CUT_CARDS entries for last-train.js. */
+export function fullCuts(cut = fullCut()) {
+  return {
+    cuts: Object.fromEntries(cut.chapters.map((c) => [c.shot, c.spans])),
+    cards: Object.fromEntries(cut.chapters.map((c) => [c.shot, c.cards])),
+  };
+}
+
+/** The voiced lengths in a cue sheet (cue_sheet.json: N001.wav to N069.wav, each with its `seconds`), in order. */
+export function cueSeconds(sheet) {
+  const seconds = CUE_SECONDS.map((_, i) => sheet.find((c) => c.file === `N${String(i + 1).padStart(3, '0')}.wav`)?.seconds);
+  const missing = seconds.findIndex((s) => !(s > 0));
+  if (missing >= 0 || sheet.length !== CUE_SECONDS.length)
+    throw new RangeError(`The cue sheet must hold N001 to N${CUE_SECONDS.length} with their seconds (N${String(missing + 1).padStart(3, '0')} is not)`);
+  return seconds;
+}
+
+// node last-train-full.js --write [--cues=<cue_sheet.json>]: re-times the cut from a new cue sheet (CUE_SECONDS above
+// is rewritten) and writes the edit and film files. --cues alone checks: exit 1 when the sheet's lengths are not the
+// ones this cut is timed to (re-voiced paragraphs not yet taken in), so a render never runs on a stale edit.
+const argv = globalThis.process?.argv ?? [];
+// (Not when imported again with a query: that is the re-timed plan the --write below loads.)
+if (/last-train-full\.js$/.test(argv[1] ?? '') && !new URL(import.meta.url).search) {
+  const fs = 'node:fs';
+  const { readFileSync, writeFileSync } = await import(/* @vite-ignore */ fs);
+  const here = new URL('.', import.meta.url),
+    self = new URL('last-train-full.js', here);
+  const cuesPath = argv.find((a) => a.startsWith('--cues='))?.slice(7);
+  const sheet = cuesPath ? cueSeconds(JSON.parse(readFileSync(cuesPath, 'utf8'))) : CUE_SECONDS;
+  const stale = sheet.flatMap((s, i) => (s === CUE_SECONDS[i] ? [] : [`N${String(i + 1).padStart(3, '0')} ${CUE_SECONDS[i]} -> ${s} s`]));
+  if (!argv.includes('--write')) {
+    console.log(stale.length ? `the cut is timed to old lengths:\n${stale.join('\n')}` : 'the cut is timed to this cue sheet');
+    globalThis.process.exitCode = stale.length ? 1 : 0;
+  } else {
+    let plan = { fullCut, fullEdit, fullFilm };
+    if (stale.length) {
+      const source = readFileSync(self, 'utf8').replace(/(export const CUE_SECONDS = \[)[^\]]*(\];)/, (_, a, b) => {
+        const rows = [];
+        for (let i = 0; i < sheet.length; i += 18) rows.push('  ' + sheet.slice(i, i + 18).join(', ') + ',');
+        return `${a}\n${rows.join('\n')}\n${b}`;
+      });
+      writeFileSync(self, source);
+      plan = await import(/* @vite-ignore */ `${self.href}?${Date.now()}`);
+      console.log(`re-timed:\n${stale.join('\n')}`);
+    }
+    const json = (value) => JSON.stringify(value, null, 1).replace(/\[\s+([^[\]{}]*?)\s+\]/g, (_, inner) => `[${inner.replace(/\s+/g, ' ')}]`) + '\n';
+    const cut = plan.fullCut();
+    writeFileSync(new URL('last-train-full.edit.json', here), json(plan.fullEdit(cut)));
+    writeFileSync(new URL('last-train-full.film.json', here), json(plan.fullFilm(cut)));
+    console.log(`full cut ${cut.seconds} s (${(cut.seconds / 60).toFixed(2)} min), film ${cut.filmSeconds} s`);
+  }
+}

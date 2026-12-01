@@ -1,0 +1,115 @@
+// The Last Train full cut's timing (last-train-full.js): every paragraph voiced in its slot, the picture whole from the
+// first second to the last, cuts 4 to 8 s, cards inside the house limit and over film, no story moment shown twice, and
+// the edit and film files on disk the ones the plan makes. Plain data: no browser, no NAS.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { parseFilm } from '../../../tools/shot/film.mjs';
+import { CAMERA_WINDOWS, CUE_SECONDS, GRAPHIC_SECONDS, cueSeconds, fullCut, fullCuts, fullEdit, fullFilm } from '../last-train-full.js';
+import { pictureSources } from '../last-train-mix.mjs';
+
+const here = (name) => new URL(`../${name}`, import.meta.url);
+const cut = fullCut();
+const eps = 1e-6;
+
+test('the edit and film files on disk are the ones last-train-full.js makes (node last-train-full.js --write)', () => {
+  assert.deepEqual(JSON.parse(readFileSync(here('last-train-full.edit.json'), 'utf8')), fullEdit(cut));
+  assert.deepEqual(JSON.parse(readFileSync(here('last-train-full.film.json'), 'utf8')), fullFilm(cut));
+  parseFilm(readFileSync(here('last-train-full.film.json'), 'utf8'));
+});
+
+test('the full cut runs 19 to 20 minutes and its picture has no gap from 0 to the end', () => {
+  assert.ok(cut.seconds >= 19 * 60 && cut.seconds <= 20 * 60, `${cut.seconds} s`);
+  let t = 0;
+  for (const p of cut.pieces) {
+    assert.ok(Math.abs(p.from - t) < eps, `a gap or overlap at ${t} s`);
+    t = p.to;
+  }
+  assert.ok(Math.abs(t - cut.seconds) < eps);
+  const edit = fullEdit(cut);
+  assert.ok(Math.abs(edit.picture.reduce((s, p) => s + p.to - p.from, 0) - edit.seconds) < eps);
+});
+
+test('every paragraph N001 to N069 is voiced once, in order, inside its own pictures, before the next begins', () => {
+  assert.equal(cut.narration.length, CUE_SECONDS.length);
+  cut.narration.forEach(([file, at], i) => {
+    assert.equal(file, `N${String(i + 1).padStart(3, '0')}.wav`);
+    const end = at + CUE_SECONDS[i];
+    const own = cut.pieces.filter((p) => p.cue === i + 1);
+    assert.ok(own.length, `${file} has pictures`);
+    assert.ok(own[0].from <= at && end <= own.at(-1).to + eps, `${file} is voiced over its own pictures`);
+    if (i + 1 < cut.narration.length) assert.ok(end < cut.narration[i + 1][1], `${file} ends before the next starts`);
+  });
+});
+
+test('no shot is shorter than 3 s; a film cut runs 4 to 8.5 s unless a card holds it', () => {
+  const carded = (p) => cut.cards.some((c) => c.edit[0] < p.to && c.edit[1] > p.from);
+  for (const p of cut.pieces) {
+    const length = p.to - p.from;
+    assert.ok(length >= 3, `${p.kind} at ${p.from} s runs ${length} s`);
+    if (p.kind === 'film' && !carded(p)) assert.ok(length >= 4 && length <= 8.5 + eps, `film at ${p.from} s runs ${length} s`);
+  }
+});
+
+test('title and chapter cards stay 10 s at most, and every card lies over film', () => {
+  for (const c of cut.cards) {
+    if (c.card !== 'count') assert.ok(c.to - c.from <= 10 + eps, `${c.card} at ${c.edit[0]} s`);
+    for (const p of cut.pieces.filter((p) => p.from < c.edit[1] && p.to > c.edit[0]))
+      assert.equal(p.kind, 'film', `the ${c.card} card at ${c.edit[0]} s lies over ${p.kind}`);
+  }
+  assert.deepEqual(
+    cut.cards.filter((c) => c.card === 'chapter').map((c) => c.number),
+    [1, 2, 3, 4, 5, 6, 7, 8],
+  );
+});
+
+test('no moment of a camera, graphic or explainer is shown twice, and each lies inside its footage', () => {
+  const overlap = (list, what) => {
+    const sorted = list.toSorted((a, b) => a[0] - b[0]);
+    for (let i = 1; i < sorted.length; i++) assert.ok(sorted[i][0] >= sorted[i - 1][1] - eps, `${what} repeats ${sorted[i][0]} s`);
+  };
+  const byCamera = new Map();
+  for (const c of cut.chapters)
+    for (const [a, b, camera = 'story'] of c.spans) byCamera.set(camera, [...(byCamera.get(camera) ?? []), [a, b]]);
+  for (const [camera, list] of byCamera) overlap(list, camera);
+  const byFootage = new Map();
+  for (const p of cut.pieces.filter((p) => p.kind !== 'film')) {
+    byFootage.set(p.footage, [...(byFootage.get(p.footage) ?? []), [p.at, p.at + p.to - p.from]]);
+    if (p.kind === 'graphic') assert.ok(p.at + p.to - p.from <= GRAPHIC_SECONDS[p.footage.slice('last-train-'.length)] + eps);
+  }
+  for (const [footage, list] of byFootage) overlap(list, footage);
+});
+
+test("each chapter's film shot is its spans end to end, and every named camera is one last-train.js has", () => {
+  const { cuts } = fullCuts(cut);
+  for (const c of cut.chapters) assert.ok(Math.abs(cuts[c.shot].reduce((s, [a, b]) => s + b - a, 0) - c.seconds) < eps, c.shot);
+  const source = readFileSync(here('last-train.js'), 'utf8');
+  for (const camera of Object.keys(CAMERA_WINDOWS)) assert.match(source, new RegExp(`\\n    ${camera}: \\(t`), camera);
+});
+
+test('a re-voiced cue sheet is read in N001 to N069 order, and one missing a paragraph is refused', () => {
+  const sheet = CUE_SECONDS.map((seconds, i) => ({ file: `N${String(i + 1).padStart(3, '0')}.wav`, seconds }));
+  sheet[55] = { ...sheet[55], seconds: 9.5 };
+  const read = cueSeconds(sheet.toReversed());
+  assert.equal(read[55], 9.5);
+  assert.deepEqual(read.toSpliced(55, 1), CUE_SECONDS.toSpliced(55, 1));
+  assert.throws(() => cueSeconds(sheet.slice(1)), /N001/);
+});
+
+test("the mix plays an explainer's placeholder while its footage is missing, and the draft footage with --draft", () => {
+  const edit = {
+    picture: [
+      { footage: 'film', from: 0, to: 4 },
+      { footage: 'c8', from: 10, to: 16, placeholder: { footage: 'film', from: 4, to: 10 } },
+    ],
+  };
+  const drafts = new Set(['film-draft']);
+  const { spans, placeholders } = pictureSources(edit, (id) => drafts.has(id), { suffix: '-draft' });
+  assert.deepEqual(spans, [{ footage: 'film-draft', from: 0, to: 4 }, { footage: 'film-draft', from: 4, to: 10 }]);
+  assert.deepEqual(placeholders, ['c8-draft 10-16 s']);
+  drafts.add('c8-draft');
+  assert.deepEqual(pictureSources(edit, (id) => drafts.has(id), { suffix: '-draft' }).spans[1], { footage: 'c8-draft', from: 10, to: 16 });
+  assert.throws(() => pictureSources({ picture: [{ footage: 'gone', from: 0, to: 1 }] }, () => false), /No footage gone/);
+  const short = { picture: [{ footage: 'c8', from: 0, to: 6, placeholder: { footage: 'film', from: 0, to: 5 } }] };
+  assert.throws(() => pictureSources(short, (id) => id === 'film'), RangeError);
+});

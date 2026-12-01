@@ -23,6 +23,7 @@ import { terrainFar } from '@margoengine/terrain/far';
 import { buildBoulder } from '@margoengine/terrain/rocks';
 import { TerrainStream } from '@margoengine/terrain/stream';
 import { clamp, ease, mix, ramp } from './film.js';
+import { fullCuts } from './last-train-full.js';
 
 /**
  * The shot library: named, independently renderable shots, each a span of the film's story clock (the train's runs and
@@ -44,9 +45,12 @@ export const SHOT_LIBRARY = [
  * story's own camera or `[from, to, camera]` through a named camera of the History cut (shots.md ids, `CAMERAS` in
  * buildTrain). preview-01 is the first rough look Scott asked for (2026-12-01): the cold open's pictures as far as the
  * scene goes, cuts every 6 to 12 s. preview-02 is the cold open and chapter one timed to narration N001 to N014
- * (last-train-preview-02.edit.json lays the voice and the cards): a cut every 4 to 8 s, every shot moving.
+ * (last-train-preview-02.edit.json lays the voice and the cards): a cut every 4 to 8 s, every shot moving. The full
+ * cut's chapters are `full-0` (the cold open) to `full-8` (last-train-full.js: all 69 paragraphs, about 19.5 minutes).
  */
+const FULL = fullCuts();
 export const CUTS = {
+  ...FULL.cuts,
   'preview-01': [
     [0, 12], // A1: the train crossing the gorge viaduct, wide
     [18, 26], // A3: low at the forest edge, the locomotive, then the wheels and bogies passing
@@ -69,6 +73,7 @@ export const CUTS = {
 };
 /** The house cards over a cut's own pictures (last-train-graphics.js houseCards), at the cut's seconds. */
 export const CUT_CARDS = {
+  ...FULL.cards,
   'preview-02': [
     { card: 'title', from: 42.5, to: 47.5 },
     { card: 'chapter', number: 1, from: 48, to: 52 },
@@ -1137,6 +1142,28 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   })();
   const onViaduct = (out, ahead, rise) =>
     addv(VIADUCT.p, addv(scale(VIADUCT.side, out), addv(scale(VIADUCT.along, ahead), [0, rise, 0])));
+  // A point `out` metres off the line at chainage `c`, on its lower (valley) side, on the ground.
+  const trackSide = (c, out) => {
+    const at = track.at(c), p = Array.from(at.position), side = norm([-at.tangent[2], 0, at.tangent[0]]);
+    const a = addv(p, scale(side, out)), b = addv(p, scale(side, -out)), q = height(a[0], a[2]) < height(b[0], b[2]) ? a : b;
+    return [q[0], height(q[0], q[2]), q[2]];
+  };
+  // A valley node's centre (its bounds, every LOD), and a camera walking up to it from the station's side.
+  const centres = new Map();
+  const centreOf = (pattern) => {
+    if (!centres.has(pattern)) {
+      const node = valleyModels.flatMap((m) => m.nodes).find((n) => pattern.test(n.name ?? ''));
+      if (!node) throw new Error(`The valley has no node ${pattern}`);
+      const b = getSceneBounds(engine, [node], { visibleOnly: false });
+      centres.set(pattern, lerp3(b.min ?? [b[0], b[1], b[2]], b.max ?? [b[3], b[4], b[5]], 0.5));
+    }
+    return centres.get(pattern);
+  };
+  const approach = (pattern, distance, u, lift) => {
+    const c = centreOf(pattern), from = norm(sub(s2w(0, 0), c)), d = Math.max(distance * 0.6, distance - 0.6 * u);
+    const p = addv(c, scale([from[0], 0, from[2]], d));
+    return { position: [p[0], height(p[0], p[2]) + 1.6, p[2]], target: addv(c, [0, lift - 2, 0]), fov: 45, reach: 200 };
+  };
   const CAMERAS = {
     // Wide over the gorge (shot 1's push in).
     A1: (t, frames) => shot(Math.min(t, 15.99), frames),
@@ -1190,6 +1217,71 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       const ride = frames[0].ride, s = valleySide(ride);
       return { position: above(Array.from(ride.toWorld([s * 260, 380, -350 + 4 * u])), 60), target: Array.from(ride.toWorld([0, 0, 60])), fov: 40, reach: 1500 };
     },
+    // ---- the full cut's cameras (last-train-full.js CAMERA_WINDOWS): each moves by `u`, so any story moment of its
+    // window serves; not yet seen on a render (the dev PC), so each needs its first look before the cut is judged.
+    // The viaduct wide from down the gorge, a slow push and drift along the deck.
+    A1b: (t, frames, u) => ({ position: above(onViaduct(200 - 2 * u, -40 + 1.5 * u, 30), 8), target: onViaduct(0, -10 + u, -18), fov: 32, reach: 800 }),
+    // Close along the arches, sliding (A2's move by the span's own seconds).
+    A2c: (t, frames, u) => ({ position: above(onViaduct(30, -55 + 3 * u, -10), 3), target: onViaduct(0, -37 + 3 * u, -12), fov: 45, reach: 300 }),
+    // The drone rising out of the gorge over the viaduct (B1's rise by the span's own seconds, no train needed).
+    B1b: (t, frames, u) => {
+      const k = clamp(u / 12);
+      return { position: above(onViaduct(150 - 30 * k, -70 + 40 * k, -40 + 90 * k), 10), target: addv(VIADUCT.p, [0, -20 + 15 * k, 0]), fov: 42, reach: 800 };
+    },
+    // Car A's corridor (x 0.9), a slow walk-pace push towards the vestibule.
+    A8c: (t, frames, u) => ({ position: carPoint(frames, [CORRIDOR, FLOOR + EYE, 0.2 - 0.45 * u]), target: carPoint(frames, [CORRIDOR - 0.1, FLOOR + 1.45, -7.4]), fov: 55, reach: 25 }),
+    // Compartment 4, seated across from the window (the braking shot's seat), the gaze drifting from the table out.
+    A9: (t, frames, u) => ({
+      position: carPoint(frames, [0.05 + 0.02 * u, FLOOR + SEATED, 0.15]),
+      target: carPoint(frames, lerp3([-1.3, FLOOR + 0.95, 0.62], [-1.3, FLOOR + 1.3, 1.4], ease(u / 8))),
+      fov: 50,
+      reach: 25,
+    }),
+    // Car B's rear saloon, looking forward to its saloon door, a slow push.
+    A10r: (t, frames, u) => ({ position: carPoint(frames, [0, FLOOR + EYE, BZ - 7.2 + 0.35 * u]), target: carPoint(frames, [-0.1, FLOOR + 1.4, BZ + 0.5]), fov: 55, reach: 25 }),
+    // Compartment 4's window curtain, close, the cloth swaying with the ride.
+    A11: (t, frames, u) => ({ position: carPoint(frames, [-0.55, FLOOR + 1.55, 0.2]), target: carPoint(frames, [-1.28, FLOOR + 1.7, 1.0 + 0.03 * u]), fov: 38, reach: 25 }),
+    // The moquette of compartment 4's window seat, a macro creeping back along it.
+    A12: (t, frames, u) => ({ position: carPoint(frames, [-0.2, FLOOR + 0.85, 1.3 - 0.03 * u]), target: carPoint(frames, [-0.62, FLOOR + 0.48, 0.62 - 0.02 * u]), fov: 35, reach: 25 }),
+    // The table under compartment 4's window: the cup, the newspaper, the window bright.
+    B13: (t, frames, u) => ({ position: carPoint(frames, [-0.45, FLOOR + 1.25, 0.3 + 0.03 * u]), target: carPoint(frames, [-1.25, FLOOR + 0.85, 0.62]), fov: 40, reach: 25 }),
+    // By the line below the tunnel's lower portal (chainage 1070), the train coming on into it.
+    B4: (t, frames, u) => {
+      const by = trackSide(1070 - 45 + 0.5 * u, 9), portal = Array.from(track.at(1070).position), loco = Array.from(frames[0].ride.origin);
+      return { position: above(addv(by, [0, 2, 0]), 2.5), target: lerp3(addv(portal, [0, 3, 0]), addv(loco, [0, 2, 0]), 0.5), fov: 40, reach: 300 };
+    },
+    // Beyond the upper portal (chainage 1555), looking back as the train bursts out into the light.
+    B4x: (t, frames, u) => {
+      const by = trackSide(1555 + 50 + 0.5 * u, 8), portal = Array.from(track.at(1555).position), loco = Array.from(frames[0].ride.origin);
+      return { position: above(addv(by, [0, 2, 0]), 2.5), target: lerp3(addv(portal, [0, 3, 0]), addv(loco, [0, 2, 0]), 0.5), fov: 40, reach: 300 };
+    },
+    // Alongside the locomotive's roof: the pantograph on the contact wire, tracking.
+    B5: (t, frames, u) => {
+      const ride = frames[0].ride, s = valleySide(ride);
+      return { position: Array.from(ride.toWorld([s * 2.6, 5.4, 3 - 0.3 * u])), target: Array.from(ride.toWorld([0, 4.7, 0.5])), fov: 38, reach: 60 };
+    },
+    // Low on the uphill side of the line, the slope and its retaining wall, the carriages running past.
+    B7: (t, frames, u) => {
+      const ride = frames[A].ride, s = -valleySide(ride);
+      return { position: above(Array.from(ride.toWorld([s * 5.5, 1.4, 14 - 1.2 * u])), 1), target: Array.from(ride.toWorld([s * 9, 4.5, -22])), fov: 40, reach: 200 };
+    },
+    // A long lens on the snow of the peaks behind the gorge, a slow pan.
+    B11: (t, frames, u) => {
+      const along = norm(sub(SHOT1.target, SHOT1.position)), a = 0.004 * u, c = Math.cos(a), s = Math.sin(a);
+      const d = [along[0] * c - along[2] * s, 0, along[0] * s + along[2] * c];
+      return { position: SHOT1.position, target: addv(SHOT1.position, addv(scale(norm(d), 4000), [0, 900, 0])), fov: 12, reach: 1500 };
+    },
+    // On the platform ahead of the stop, the train drawing in.
+    B12: (t, frames, u) => {
+      const loco = Array.from(frames[0].ride.origin);
+      return { position: s2w(30 - 0.3 * u, 3.6, 1.95), target: lerp3(s2w(-60, 0.5, 2), addv(loco, [0, 2, 0]), 0.5), fov: 40, reach: 300 };
+    },
+    // The chapel, the walk up to it.
+    A18: (t, frames, u) => approach(/^chapel$/, 30, u, 4),
+    // A chalet close.
+    A19: (t, frames, u) => approach(/^chalet_14$/, 16, u, 2.5),
+    // The platform's catenary masts and the line falling away down the valley.
+    A20: (t, frames, u) => ({ position: s2w(-15 + 0.4 * u, 3.2, 1.95), target: addv(Array.from(track.at(STOP - 400).position), [0, -30, 0]), fov: 45, reach: 600 }),
   };
   for (const [name, list] of Object.entries(CUTS))
     for (const [, , camera] of list)
