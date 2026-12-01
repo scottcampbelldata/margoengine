@@ -986,3 +986,47 @@ const slower = await timeStretch(chord, 1.25, { signal: AbortSignal.timeout(6000
 const higher = await pitchShift(chord, 3, { preserveFormants: true });
 console.log(slower.channels[0].length, higher.channels[0].length); // 60000 48000
 ```
+
+
+### Original effects and score synthesis
+
+Import `@margoengine/audio/synthesis` in Node, a browser or a Worker. Its offline renderer produces stereo PCM from
+original synthesis. It uses no sample packs, audio service, soundfont or file downloads. A project is a list of tracks,
+and every event has a start and a duration in seconds. The same input and seed reproduce the mix on the same runtime.
+Offline rendering lets the film pass accepted simulation velocities and contact times directly into the sound timeline.
+
+```ts
+import { composeSoundtrack, renderSound } from '@margoengine/audio/synthesis';
+import { encodeWav } from '@margoengine/audio/wav';
+
+const duration = 3;
+const score = composeSoundtrack({ duration, seed: 259, mood: 'warm', cues: [{ at: 1.2, kind: 'space' }] });
+const stereo = renderSound({
+  duration,
+  seed: 392,
+  tracks: [
+    ...score,
+    {
+      id: 'hammer',
+      gain: 0.65,
+      events: [{ kind: 'impact', at: 1.2, duration: 1.5, strength: 0.85, material: 'steel' }],
+    },
+  ],
+}, { stems: true });
+const wav = encodeWav(stereo, { format: 'float32' });
+```
+
+| Event | Parameters |
+| --- | --- |
+| `impact` | Steel, rubber, wood or stone. `strength` defaults to 0.8. The force pulse length `contact` defaults by material and may be set from 0.0004 to 0.05 seconds. The impulse drives a modal body and a short, band-shaped transient. |
+| `rail` | Provide a speed curve in m/s. Wheel radius defaults to 0.46 m. Joint spacing defaults to 12.5 m, and 0 selects continuous welded rail. Default axle offsets are 0, 2.5, 12.6 and 15.1 m. `squeal` defaults to 0. Axle crossings excite the track at the integrated travel distance. |
+| `wind` | Provide a speed curve in m/s. `exposure` defaults to 0.7 and `gust` to 0.44. Pass `gust: 0` to use only the input speed variation. An optional `edgeDiameter` in metres enables speed-dependent shedding tone from an exposed obstacle. |
+| `rotor` | Provide a speed curve in RPM and a blade count. `tone` defaults to 0.35. The blade-passing frequency follows RPM × blade count ÷ 60. A separate broadband component supplies air and duct texture. |
+| `pluck`, `pad` | MIDI note numbers from 24 to 96, velocity from 0 to 1 (default 0.7) and tone from 0 to 1 (default 0.45). Plucks use a fractional-delay feedback string and pads use band-limited additive voices. |
+
+Each speed curve starts at event time zero and is linear between points. Track and event gain both default to 1.
+Panning uses equal power, with 0 centered. The score generator writes editable plucks, bass, pads and percussion.
+It defaults to tension and offers warm and motion arrangements. Use a cue to accent a result, leave space for an
+effect or resolve the theme. A space cue suppresses nearby lead and percussion attacks. Stereo stems are available
+on request. The mixer receives raw gain sums, so leave headroom or master them with `@margoengine/mixer/loudness`.
+For a complete file export example see [Margo Sound](../../tools/margo-sound/README.md).

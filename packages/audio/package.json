@@ -106,6 +106,10 @@
     "./vocoder": {
       "types": "./dist/vocoder.d.ts",
       "import": "./dist/vocoder.js"
+    },
+    "./synthesis": {
+      "types": "./dist/synthesis.d.ts",
+      "import": "./dist/synthesis.js"
     }
   },
   "files": [
@@ -128,5 +132,8 @@
     "@margoengine/compute": {
       "optional": true
     }
+  },
+  "dependencies": {
+    "@margoengine/math": "^1.0.0"
   }
 }

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25588425,
+  "total": 25593496,
   "history": [
     {
       "date": "2026-10-24",
@@ -17665,6 +17665,12 @@
       "commit": "a2338b864c",
       "reason": "Optional black-hole annular emission: 27557 to 28216 B gzip, ceiling 28104 to 29063. Per-crossing interpolation and its uniform layout share the existing Kerr shader, avoiding a second pipeline or transfer pass. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-12-01",
+      "commit": "492fcd945f",
+      "reason": "New optional audio/synthesis entry, 4815 B gzip (ceiling 5071 B). Offline effects and editable scores share the sample clock and stereo mix. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17721,6 +17727,7 @@
     "@margoengine/audio/spectrogram": 5281,
     "@margoengine/audio/sprites": 1764,
     "@margoengine/audio/stretch": 1214,
+    "@margoengine/audio/synthesis": 5071,
     "@margoengine/audio/vocoder": 5061,
     "@margoengine/audio/voices": 2373,
     "@margoengine/audio/wav": 2206,

@@ -1202,6 +1202,18 @@ export const entries = [
     fix: 'Pass what decodeWav returns and a factor such as 1.05 (5 % longer) or 0.95 (5 % shorter). Keep frameMs and toleranceMs at their defaults for speech.',
   },
   {
+    id: 'audio-synthesis',
+    title: '@margoengine/audio/synthesis: offline sound programs',
+    kind: 'family',
+    messages: [
+      'Start the speed curve at zero and place each next point later; see https://margoengine.com/errors#audio-synthesis',
+      'Give each sound track a unique ID of 1 to 64 letters, digits, dashes or underscores; see https://margoengine.com/errors#audio-synthesis',
+    ],
+    cause:
+      'A sound program contained a malformed event, an out-of-range value, a duplicate track ID or exceeded its render budget.',
+    fix: 'Use the type and value limits in packages/audio/README.md. Start motion curves at event time zero. Render long programs and their stems in sections.',
+  },
+  {
     id: 'import-map',
     title: 'margoengine/importmap: the import map for a local base URL',
     kind: 'family',

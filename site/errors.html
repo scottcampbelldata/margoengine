@@ -653,6 +653,12 @@
       <p><strong>Cause.</strong> timeStretch was given audio that is not {sampleRate, channels} with at least one channel, channels that are not Float32Arrays of one length, a sampleRate that is not a whole number from 1 to 768000, a factor outside 0.25 to 4, or frameMs (10 to 200) or toleranceMs (1 to 50) out of range.</p>
       <p><strong>Fix.</strong> Pass what decodeWav returns and a factor such as 1.05 (5 % longer) or 0.95 (5 % shorter). Keep frameMs and toleranceMs at their defaults for speech.</p>
     </section>
+    <section id="audio-synthesis">
+      <h2><a href="#audio-synthesis">@margoengine/audio/synthesis: offline sound programs</a></h2>
+      <p class="messages"><code>Start the speed curve at zero and place each next point later; see https://margoengine.com/errors#audio-synthesis</code> <code>Give each sound track a unique ID of 1 to 64 letters, digits, dashes or underscores; see https://margoengine.com/errors#audio-synthesis</code></p>
+      <p><strong>Cause.</strong> A sound program contained a malformed event, an out-of-range value, a duplicate track ID or exceeded its render budget.</p>
+      <p><strong>Fix.</strong> Use the type and value limits in packages/audio/README.md. Start motion curves at event time zero. Render long programs and their stems in sections.</p>
+    </section>
     <section id="import-map">
       <h2><a href="#import-map">margoengine/importmap: the import map for a local base URL</a></h2>
       <p class="messages"><code>The import map base must be a non-empty string; see https://margoengine.com/errors#import-map</code> <code>rebaseImportMap needs an import map with an "imports" object; see https://margoengine.com/errors#import-map</code></p>

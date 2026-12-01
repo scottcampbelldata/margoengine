@@ -1,0 +1,171 @@
+{
+  "duration": 22,
+  "sampleRate": 48000,
+  "seed": 531401,
+  "music": {
+    "mood": "tension",
+    "bpm": 83,
+    "tonic": 45,
+    "cues": [
+      {
+        "at": 1.08,
+        "kind": "space"
+      },
+      {
+        "at": 3.68,
+        "kind": "space"
+      },
+      {
+        "at": 8.22,
+        "kind": "accent"
+      },
+      {
+        "at": 20.22,
+        "kind": "resolve"
+      }
+    ]
+  },
+  "tracks": [
+    {
+      "id": "hammer-and-steel",
+      "gain": 0.72,
+      "events": [
+        {
+          "kind": "impact",
+          "material": "steel",
+          "at": 1.08,
+          "duration": 1.2,
+          "strength": 0.92,
+          "pan": -0.19
+        },
+        {
+          "kind": "impact",
+          "material": "steel",
+          "at": 2.62,
+          "duration": 1.25,
+          "strength": 0.72,
+          "pan": 0.1
+        },
+        {
+          "kind": "impact",
+          "material": "steel",
+          "at": 3.68,
+          "duration": 1.05,
+          "strength": 0.87,
+          "pan": -0.12
+        }
+      ]
+    },
+    {
+      "id": "train-track",
+      "gain": 0.72,
+      "events": [
+        {
+          "kind": "rail",
+          "at": 5,
+          "duration": 8.55,
+          "motion": [
+            {
+              "at": 0,
+              "speed": 3.4
+            },
+            {
+              "at": 2.4,
+              "speed": 14
+            },
+            {
+              "at": 5.75,
+              "speed": 25.5
+            },
+            {
+              "at": 8.55,
+              "speed": 21
+            }
+          ],
+          "wheelRadius": 0.46,
+          "jointSpacing": 7.7,
+          "axles": [
+            0,
+            2.15,
+            9.2,
+            11.37
+          ],
+          "squeal": 0.14,
+          "pan": 0.11
+        }
+      ]
+    },
+    {
+      "id": "storm-wind",
+      "gain": 0.66,
+      "events": [
+        {
+          "kind": "wind",
+          "at": 12.7,
+          "duration": 8.15,
+          "motion": [
+            {
+              "at": 0,
+              "speed": 22
+            },
+            {
+              "at": 0.7,
+              "speed": 36
+            },
+            {
+              "at": 2.6,
+              "speed": 66
+            },
+            {
+              "at": 4.25,
+              "speed": 32
+            },
+            {
+              "at": 6,
+              "speed": 52
+            },
+            {
+              "at": 8.15,
+              "speed": 24
+            }
+          ],
+          "exposure": 0.87,
+          "gust": 0.69,
+          "pan": -0.23
+        },
+        {
+          "kind": "wind",
+          "at": 13,
+          "duration": 7.7,
+          "motion": [
+            {
+              "at": 0,
+              "speed": 21
+            },
+            {
+              "at": 2,
+              "speed": 53
+            },
+            {
+              "at": 4.15,
+              "speed": 39
+            },
+            {
+              "at": 6.5,
+              "speed": 49
+            },
+            {
+              "at": 7.7,
+              "speed": 26
+            }
+          ],
+          "exposure": 0.46,
+          "gust": 0.56,
+          "pan": 0.44,
+          "gain": 0.64,
+          "edgeDiameter": 0.031
+        }
+      ]
+    }
+  ]
+}

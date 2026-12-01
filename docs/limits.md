@@ -14625,3 +14625,23 @@ within budget.
 KB-VFX-FLAMELOOK1's skin temperature spread and ragged foot add WGSL to the flame shader's `zone()` (a three-octave skin
 noise and a gap noise). Every flame draws through it on the synchronous draw path, so a split behind `import()` would
 only delay the first frame drawn with it.
+
+
+## Sample-free offline sound synthesis
+
+The optional entry measures 4,815 B min+gzip with other packages external. Its budget is 5,071 B.
+
+`@margoengine/audio/synthesis` is optional and uses no renderer or Web Audio context. The master always starts at
+frame zero and has `round(duration * sampleRate)` frames. Supported rates are integer 16,000 to 96,000 Hz, with 48,000
+Hz as the default. Limits are 1,800 seconds, 50 million output frames, 48 tracks, 8,192 events per track, 4,096 ordered
+points per speed curve and 600 million active voice samples. The stereo stem allocation plus the master is capped at
+96 million stereo frames. Times round once on the output clock, events past the last output frame are cropped, and
+derived constants are independent of video frame rate. Same engine revision, runtime, seed and project reproduce PCM.
+
+Rotor speed is 0 to 120,000 RPM and blade count 2 to 128; partials fade below Nyquist. Wind is 0 to 125 m/s; optional
+obstacle diameter is 0.004 to 2 m. Rail speed is 0 to 130 m/s, wheel radius 0.08 to 1.4 m, spacing either 0 or 0.4 to
+200 m and up to 32 axle offsets 0 to 500 m. Impact pulses are 0.0004 to 0.05 s. Model gains are illustrative.
+The tests check sample timing, seed replay, MIDI-pitch tuning, ring decay, speed response, rotor frequencies and rail
+joint scheduling. These are production models with authored parameters. They have no field-calibrated SPL, measured
+impulse responses or comparative listening results. The command-line exporter accepts 32, 44.1 or 48 kHz, masters
+the PCM with the mixer, and optionally runs local FFmpeg for VBR MP3. No change to core or stage.

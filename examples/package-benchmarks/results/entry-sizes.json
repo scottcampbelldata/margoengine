@@ -242,6 +242,10 @@
       "./vocoder": {
         "raw": 11340,
         "gzip": 4805
+      },
+      "./synthesis": {
+        "raw": 10073,
+        "gzip": 4815
       }
     },
     "@margoengine/behavior": {
