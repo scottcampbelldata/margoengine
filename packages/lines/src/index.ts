@@ -1,4 +1,4 @@
-export { Lines } from './lines.js';
+export { Lines, linePixelScale } from './lines.js';
 
 export type { LinesOptions } from './lines.js';
 export { Line, LineMaterial } from './line.js';

@@ -90,6 +90,22 @@ export interface LinesOptions {
   name?: string;
   /** Frame graph order. Default 20: after the scene and particles, before post-processing resolves at 30. */
   order?: number;
+  /**
+   * Measure pixel widths (`Line.width`, dash sizes in pixels) on a frame this many pixels tall instead of in CSS pixels,
+   * so a line is the same fraction of the picture at 1080p, 4K or any render size: at 2160 pixels high and
+   * `referenceHeight` 1080 every width is drawn twice as many device pixels thick. Film and capture pipelines set it
+   * (1080 is the usual layout); interactive pages keep CSS pixels. A positive finite number. Default: CSS pixels.
+   */
+  referenceHeight?: number;
+}
+
+/**
+ * Device pixels per unit of line width: the backbuffer over the canvas' CSS size (CSS pixels, the default), or the
+ * backbuffer height over `referenceHeight` (a resolution-independent width).
+ */
+export function linePixelScale(width: number, height: number, clientWidth: number, referenceHeight?: number): number {
+  if (referenceHeight !== undefined) return height / referenceHeight;
+  return clientWidth ? width / clientWidth : 1;
 }
 
 /**
@@ -109,6 +125,7 @@ export class Lines implements EnginePlugin {
   }
   readonly name: string;
   readonly order: number;
+  private readonly referenceHeight?: number;
   /** Lines and draw calls of the latest frame. */
   readonly stats = { lines: 0, segments: 0, drawCalls: 0 };
   private readonly members = new Set<Line>();
@@ -154,6 +171,9 @@ export class Lines implements EnginePlugin {
   constructor(options: LinesOptions = {}) {
     this.name = options.name ?? 'lines';
     this.order = options.order ?? 20;
+    this.referenceHeight = options.referenceHeight;
+    if (this.referenceHeight !== undefined && !(this.referenceHeight > 0 && Number.isFinite(this.referenceHeight)))
+      throw new TypeError('Lines referenceHeight must be a positive finite number of pixels');
     if (!this.name || typeof this.name !== 'string' || !Number.isFinite(this.order))
       throw new TypeError('Invalid Lines options; pass the documented option types');
   }
@@ -576,7 +596,7 @@ export class Lines implements EnginePlugin {
       camera,
       context.width,
       context.height,
-      canvas.clientWidth ? context.width / canvas.clientWidth : 1,
+      linePixelScale(context.width, context.height, canvas.clientWidth, this.referenceHeight),
       context.height,
       context.format.endsWith('-srgb') || context.format.includes('float') ? 0 : 1,
     );

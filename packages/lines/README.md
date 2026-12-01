@@ -150,6 +150,16 @@ and normals, transformed by the current world matrix. They perform no GPU readba
 and create no core `Geometry`. Hidden ancestors and disposed models suppress the
 helper; animation deformation is not reflected in these synchronous helpers.
 
+## Resolution-independent widths: `referenceHeight`
+
+Widths are CSS pixels, so a 4K capture of a page laid out at 4K draws every line half as thick, in proportion, as a 1080p one. `new Lines({ referenceHeight: 1080 })` measures pixel widths (and dash sizes in pixels) on a frame 1080 pixels tall instead: at 2160 pixels high every width is drawn twice as many device pixels thick, so a line is the same fraction of the picture at any render size. Film and capture pipelines set it; interactive pages leave it unset. `linePixelScale(width, height, clientWidth, referenceHeight?)` is the factor. Tested at 1080p and 4K in `tests/resolution-independent.test.js`.
+
+```ts
+const lines = new Lines({ referenceHeight: 1080 });
+engine.use(lines);
+lines.add(new Line({ positions: [0, 0, 0, 1, 0, 0], width: 4 })); // 4 px at 1080p, 8 px at 4K
+```
+
 ## Per-point width and color
 
 A `Line` takes a color per point (`colors` in the options, `setColors(...)`: r, g, b or r, g, b, a, linear 0..1, same-size updates reuse the buffer) and a `Stroke` a width multiplier per point (`widths`, `setWidths(...)`, one finite non-negative number per point, live without a rebuild). `colorMode` on the material decides how the per-point color meets the material `color`: `'multiply'` (default), `'set'` replaces it (opacity still applies) and `'add'` sums them, clamped to 1. Colors and widths interpolate along each segment.
