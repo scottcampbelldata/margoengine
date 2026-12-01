@@ -33,7 +33,7 @@ A whole film through its shot cache (docs/shots.md, Films: the shot cache): what
 takes, then only those shots (and in them only the frames a fast draft shows changed), then the master encoded once:
 
 ```sh
-# MARGO_MOVIES is the Movies folder (the NAS share); the cache goes to <Movies>/<film folder>/render-cache
+# MARGO_RENDERS is the films' Renders folder on the NAS; the cache goes to <Renders>/<film folder>/cache
 node tools/shot/film.mjs plan my-film.film.json
 node tools/shot/film.mjs render my-film.film.json
 node tools/shot/film.mjs assemble my-film.film.json

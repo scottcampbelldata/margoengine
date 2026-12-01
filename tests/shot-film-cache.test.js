@@ -67,7 +67,7 @@ test('parseFilm reads a film file and names the first problem', () => {
     [{ cut: [{ shot: 'nope', from: 0, to: 1 }] }, /cut\[0\]\.shot/],
     [{ cut: [{ shot: 'forest', from: 2, to: 13 }] }, /cut\[0\]/],
     [{ cut: [{ shot: 'forest', from: 3, to: 2 }] }, /cut\[0\]/],
-    [{ folder: 'Movies/Last Train' }, /folder/],
+    [{ folder: 'Renders/Last Train' }, /folder/],
   ];
   for (const [change, pattern] of cases) assert.throws(() => parseFilm({ ...film, ...change }), pattern);
 });
@@ -141,8 +141,8 @@ test('changedFrames: the frames whose draft hash moved, every frame when the len
   assert.deepEqual(frames.at(-1), { shot: 'forest', frame: 59 });
 });
 
-test("filmCache: the film's own folder under the Movies root, never a default on the machine's drive", () => {
-  assert.equal(filmCache(film, { MARGO_MOVIES: 'M' }), join('M', 'train', 'render-cache'));
-  assert.equal(filmCache({ ...film, folder: 'Last Train' }, { MARGO_MOVIES: 'M' }), join('M', 'Last Train', 'render-cache'));
-  assert.throws(() => filmCache(film, {}), /MARGO_MOVIES/);
+test("filmCache: the film's own folder under the Renders root, never a default on the machine's drive", () => {
+  assert.equal(filmCache(film, { MARGO_RENDERS: 'R' }), join('R', 'train', 'cache'));
+  assert.equal(filmCache({ ...film, folder: 'Last Train' }, { MARGO_RENDERS: 'R' }), join('R', 'Last Train', 'cache'));
+  assert.throws(() => filmCache(film, {}), /MARGO_RENDERS/);
 });

@@ -269,7 +269,7 @@ probe frame.
 A long film is many shots. `tools/shot/film.mjs` renders each shot of a film once into a cache folder and builds the
 master from the cache, so a change renders only the shots, and inside a shot only the frames, it changed.
 
-**The film file** (`margo-film`, version 1): `id`; `folder`, the film's folder under Movies (default `id`); `master`, the shot file whose header every shot renders with (size,
+**The film file** (`margo-film`, version 1): `id`; `folder`, the film's folder under Renders (default `id`); `master`, the shot file whose header every shot renders with (size,
 `supersample`, `msaa`, `subframes`, `shutter`, `jitter`, tier, seed, page); `draft`, header fields the draft overrides
 (default `{"size": [1920, 1080], "supersample": 1, "subframes": 1}`, one sub-frame, no jitter); `shots`, each
 `{name, seconds, query}`, the page with `query` added (a film page's `?shot=<name>`) from its own 0 to `seconds`; and
@@ -308,11 +308,12 @@ averaging graded sub-frames, and SMAA would run on another picture; the master w
 not the mean of the tone curve), so the cache keeps the finished 8-bit frames and a grade change renders its shots
 again. What does not change pixels (the cut, the sound, captions laid over the encode) never renders.
 
-**Where the cache lives.** With the film: `<MARGO_MOVIES>/<folder>/render-cache`, `MARGO_MOVIES` the Movies folder
-(the NAS's Movies share) and `folder` the film file's folder name (default its `id`, for example `"Last Train"`);
-`--cache` names another. Without either the tool stops rather than fill a machine's own drive. A 3840 x 2160 master
-frame is a 10 to 14 MB PNG: about 300 GB for a 20-minute film at 24 fps, beside 4 GB for its 1080p drafts. The render
-machine reads and writes the cache over the network; a frame a second is about 14 MB/s.
+**Where the cache lives.** With the film's renders on the NAS: `<MARGO_RENDERS>/<folder>/cache`, `MARGO_RENDERS` the
+films' Renders folder (on Windows a UNC path, which an SSH session reaches as well as the desktop) and `folder` the
+film file's folder name (default its `id`, for example `"Last Train"`); `--cache` names another. Without either the
+tool stops rather than fill a machine's own drive. A 3840 x 2160 master frame is a 10 to 14 MB PNG: about 300 GB for
+a 20-minute film at 24 fps, beside 4 GB for its 1080p drafts. The render machine reads and writes the cache over the
+network; a frame a second is about 14 MB/s.
 
 **Several renders, several machines.** `--shots a,b` renders only those shots, so two or three renders on the A6000
 (48 GB holds several) or several machines take a share of the shots each, every one into its own copy of the cache;

@@ -10,8 +10,9 @@
 // - assemble: the cut (spans of shots) from the cached master frames, hard-linked into one sequence and encoded once
 //   (encode.mjs, the master's checks); `--draft` assembles the drafts instead, a 1080p review of the whole cut.
 // node tools/shot/film.mjs plan|render|assemble <film.json> [--cache <dir>] [--shots a,b] [--draft] [--out <mp4>]
-// The cache lives with the film, never on the machine's own drive by default: --cache, else
-// <MARGO_MOVIES>/<film.folder>/render-cache (filmCache), MARGO_MOVIES the Movies folder (the NAS's Movies share).
+// The cache lives with the film's renders, never on the machine's own drive by default: --cache, else
+// <MARGO_RENDERS>/<film.folder>/cache (filmCache), MARGO_RENDERS the films' Renders folder on the NAS (a UNC path on
+// Windows).
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -27,7 +28,7 @@ export const DEFAULT_RATES = Object.freeze({ master: 1.6, draft: 0.25 });
 
 /**
  * Checks and reads a film file: `{ format: 'margo-film', version: 1, id, folder?, master, draft?, shots: [{ name,
- * seconds, query? }], cut: [{ shot, from, to }] }`; `folder` is the film's folder under Movies (default `id`).
+ * seconds, query? }], cut: [{ shot, from, to }] }`; `folder` is the film's folder under Renders (default `id`).
  * `master` names the shot file whose header renders every shot (size,
  * sampling, tier, page); each shot is that page with `query` added (a film's `?shot=<name>`), from its own 0 to
  * `seconds`. The cut's spans are in each shot's own seconds; a shot rendered whole gives every cut inside it handles.
@@ -43,7 +44,7 @@ export function parseFilm(input) {
   if (typeof film.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(film.id)) fail('id', 'must be a lower-case name');
   if (typeof film.master !== 'string') fail('master', 'must name the shot file every shot renders with');
   if (film.folder !== undefined && (typeof film.folder !== 'string' || !film.folder.trim() || /[\\/:*?"<>|]/.test(film.folder)))
-    fail('folder', "must be the film's folder name under Movies, with no slashes");
+    fail('folder', "must be the film's folder name under Renders, with no slashes");
   if (film.draft !== undefined && (typeof film.draft !== 'object' || film.draft === null || Array.isArray(film.draft)))
     fail('draft', 'must be shot header fields the draft overrides');
   if (!Array.isArray(film.shots) || !film.shots.length) fail('shots', 'must list the shots');
@@ -166,15 +167,15 @@ export function cutFrames(film, fps) {
 }
 
 /**
- * A film's render cache: `<movies>/<film.folder>/render-cache`, `movies` the Movies folder every film keeps its folder
- * in (MARGO_MOVIES, the NAS's Movies share), `film.folder` the film's own folder name (default its id). Throws without
- * a Movies folder: a cache of hundreds of gigabytes is never written to a machine's own drive unasked (--cache names
- * one).
+ * A film's render cache: `<renders>/<film.folder>/cache`, `renders` the folder every film keeps its renders in
+ * (MARGO_RENDERS, on the NAS: a UNC path such as `\\nas\share\Renders` reaches it from any machine and any session),
+ * `film.folder` the film's own folder name (default its id). Throws without one: a cache of hundreds of gigabytes is
+ * never written to a machine's own drive unasked (--cache names a folder).
  */
 export function filmCache(film, env = process.env) {
-  if (!env.MARGO_MOVIES)
-    throw new Error('set MARGO_MOVIES to the Movies folder (the film keeps its render cache in <Movies>/<folder>) or pass --cache');
-  return join(env.MARGO_MOVIES, film.folder ?? film.id, 'render-cache');
+  if (!env.MARGO_RENDERS)
+    throw new Error("set MARGO_RENDERS to the films' Renders folder (the cache goes to <Renders>/<folder>/cache) or pass --cache");
+  return join(env.MARGO_RENDERS, film.folder ?? film.id, 'cache');
 }
 
 /** Seconds a render of `frames` frames takes at a shot's measured rate (or the default), the warm-up left out. */
