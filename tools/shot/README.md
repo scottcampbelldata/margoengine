@@ -49,7 +49,7 @@ node tools/shot/encode.mjs test-results/shots/2026-11-14/orrery-dolly
 The master follows YouTube's recommended upload encoding settings (YouTube Help, "Recommended upload encoding settings"):
 H.264 High, progressive, CABAC, a closed GOP of half the frame rate (30 at 60 fps, 15 at 30 fps), 2 consecutive
 B-frames, BT.709, `+faststart`. The `gop` check reads the keyframe spacing, the B-frames and the x264 settings back with
-ffprobe. The masters are silent: the final edited upload carries AAC-LC audio at 48 kHz stereo, which the editor adds.
+ffprobe. The checks never load the file: the x264 string is found by a chunked scan and the MP4 boxes by header seeks, so a master of many GB (over Node's 512 MiB string limit) checks the same as a short one. The masters are silent: the final edited upload carries AAC-LC audio at 48 kHz stereo, which the editor adds.
 
 The engine makes the master's 4:2:0 picture itself (`@margoengine/headless/yuv420`, sharp chroma, left-sited, the
 conversion the `chromaSmear` look check judges): each PNG is decoded, converted on every core but one, and piped to

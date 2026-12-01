@@ -34,6 +34,8 @@ export function findBox(bytes, path, start = 0, end = bytes.length) {
   return found;
 }
 
+import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+
 /**
  * What the checks read from an MP4: `order` (top-level box types), `faststart` (moov before mdat) and, per video
  * track, the avc1 sample entry's size and `colr` box: {type, primaries, transfer, matrix, fullRange}, or null.
@@ -77,4 +79,64 @@ export function readMp4(bytes) {
       }
     }
   return { order, faststart: order.indexOf('moov') >= 0 && order.indexOf('moov') < order.indexOf('mdat'), tracks };
+}
+
+/**
+ * readMp4 on a file by path, reading only the top-level box headers and the moov box (never the mdat), so a master of
+ * many GB (past Node's Buffer limit) reads in a few MB. Same result as readMp4(readFileSync(file)).
+ */
+export function readMp4File(file) {
+  const fd = openSync(file, 'r'),
+    head = Buffer.alloc(16),
+    order = [];
+  try {
+    const length = fstatSync(fd).size;
+    let moov = null;
+    for (let at = 0; at + 8 <= length; ) {
+      readSync(fd, head, 0, 16, at);
+      let size = head.readUInt32BE(0);
+      const type = head.toString('latin1', 4, 8);
+      if (size === 1) size = Number(head.readBigUInt64BE(8));
+      else if (size === 0) size = length - at;
+      if (size < 8 || at + size > length) throw new RangeError(`box ${type} at ${at} runs past its parent`);
+      order.push(type);
+      if (type === 'moov' && !moov) moov = Buffer.alloc(size), readSync(fd, moov, 0, size, at);
+      at += size;
+    }
+    const tracks = moov ? readMp4(moov).tracks : [];
+    return { order, faststart: order.indexOf('moov') >= 0 && order.indexOf('moov') < order.indexOf('mdat'), tracks };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * The bytes of the x264 settings string (from `x264 - core` to its NUL) in a file, read in bounded chunks so a
+ * multi-GB master never becomes one Buffer or string (Node refuses a string over about 512 MiB). The encoder writes
+ * the string in the first frame's SEI, so the scan stops there; an empty Buffer when the file has none.
+ */
+export function x264Window(file, chunk = 1 << 24) {
+  const fd = openSync(file, 'r'),
+    needle = Buffer.from('x264 - core'),
+    buffer = Buffer.alloc(chunk + needle.length);
+  try {
+    for (let at = 0, kept = 0; ; ) {
+      const n = readSync(fd, buffer, kept, chunk, at);
+      if (n <= 0) return Buffer.alloc(0);
+      const hit = buffer.subarray(0, kept + n).indexOf(needle);
+      if (hit >= 0) {
+        const tail = Buffer.alloc(4096),
+          m = readSync(fd, tail, 0, tail.length, at - kept + hit),
+          nul = tail.subarray(0, m).indexOf(0);
+        return tail.subarray(0, nul < 0 ? m : nul + 1);
+      }
+      const total = kept + n,
+        keep = Math.min(needle.length - 1, total);
+      buffer.copy(buffer, 0, total - keep, total);
+      kept = keep;
+      at += n;
+    }
+  } finally {
+    closeSync(fd);
+  }
 }

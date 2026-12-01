@@ -5,7 +5,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deltaE2000, detailKept, imageDeltaE, srgbToLab } from '../tools/shot/colour.mjs';
-import { boxes, readMp4 } from '../tools/shot/mp4.mjs';
+import { closeSync, ftruncateSync, mkdtempSync, openSync, rmSync, writeSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { boxes, readMp4, readMp4File, x264Window } from '../tools/shot/mp4.mjs';
 import { B_FRAMES, colourChart, gopFrames, gopOf, gopPasses, masterArguments, proxyArguments } from '../tools/shot/encode.mjs';
 
 test('CIEDE2000 matches the published test pairs (Sharma, Wu and Dalal 2005, table 1)', () => {
@@ -134,5 +137,50 @@ test('the colour chart covers the cube corners, mid levels and a grey ramp in fl
     assert.ok(w >= 100 && h >= 100, 'patches large enough to measure inside their edges');
     const p = ((y0 + (h >> 1)) * 1080 + x0 + (w >> 1)) * 4;
     assert.deepEqual([rgba[p], rgba[p + 1], rgba[p + 2]], colour);
+  }
+});
+
+test('the GOP and box checks read a master over 512 MiB without loading it (KB: readFileSync + toString crashed)', () => {
+  const box = (type, body) => Buffer.concat([Buffer.from([0, 0, 0, 8 + body.length]), Buffer.from(type), body]);
+  const sei = Buffer.from(' x264 - core 164 - options: cabac=1 open_gop=0 bframes=2 keyint=30 keyint_min=30 ');
+  const head = Buffer.concat([box('ftyp', Buffer.from('isom0000')), box('moov', Buffer.alloc(0))]);
+  const dir = mkdtempSync(join(tmpdir(), 'margo-big-')),
+    file = join(dir, 'big.mp4');
+  try {
+    const fd = openSync(file, 'w'),
+      size = 600 * 1024 * 1024,
+      mdat = Buffer.alloc(16);
+    mdat.writeUInt32BE(1, 0);
+    mdat.write('mdat', 4, 'latin1');
+    mdat.writeBigUInt64BE(BigInt(size - head.length), 8);
+    writeSync(fd, head, 0, head.length, 0);
+    writeSync(fd, mdat, 0, 16, head.length);
+    writeSync(fd, sei, 0, sei.length, head.length + 16);
+    ftruncateSync(fd, size);
+    closeSync(fd);
+    assert.deepEqual(readMp4File(file), { order: ['ftyp', 'moov', 'mdat'], faststart: true, tracks: [] });
+    const read = gopOf(['1,I', '0,B', '0,B', '0,P'], x264Window(file));
+    assert.deepEqual(read.x264, { bframes: 2, keyint: 30, keyintMin: 30, openGop: 0 });
+    // a string split across the scan's chunk boundary is still found
+    assert.deepEqual(gopOf([], x264Window(file, 40)).x264.keyint, 30);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('x264Window and readMp4File give the in-memory verdicts on a small file', () => {
+  const box = (type, body) => Buffer.concat([Buffer.from([0, 0, 0, 8 + body.length]), Buffer.from(type), body]);
+  const sei = Buffer.from(' x264 - core 164 - options: bframes=2 keyint=15 keyint_min=15 open_gop=0 ');
+  const bytes = Buffer.concat([box('ftyp', Buffer.from('isom0000')), box('moov', Buffer.alloc(0)), box('mdat', sei)]);
+  const dir = mkdtempSync(join(tmpdir(), 'margo-small-')),
+    file = join(dir, 'small.mp4');
+  try {
+    const fd = openSync(file, 'w');
+    writeSync(fd, bytes);
+    closeSync(fd);
+    assert.deepEqual(readMp4File(file), readMp4(bytes));
+    assert.deepEqual(gopOf(['1,I'], x264Window(file)), gopOf(['1,I'], bytes));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

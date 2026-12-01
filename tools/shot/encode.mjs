@@ -20,7 +20,7 @@
 // passes, 1 when one fails (the report says which), 2 for bad arguments.
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -28,7 +28,7 @@ import { decodePNG } from '@margoengine/headless/compare';
 import { Yuv420Pool, yuv420Frames } from '@margoengine/headless/yuv420-pool';
 import { detailKeptFloor } from '@margoengine/headless/look';
 import { detailKept, imageDeltaE } from './colour.mjs';
-import { readMp4 } from './mp4.mjs';
+import { readMp4File, x264Window } from './mp4.mjs';
 
 /** Constant quality of the master: near visually lossless (about 50 to 80 Mbps for a busy 1080 x 1920 short at 60). */
 export const MASTER_CRF = 12;
@@ -276,8 +276,9 @@ export function readGop(ffprobe, file) {
     .toString()
     .split(/\r?\n/)
     .filter(Boolean);
-  return gopOf(lines, readFileSync(file));
+  return gopOf(lines, x264Window(file));
 }
+
 
 /** readGop's arithmetic on ffprobe's `key_frame,pict_type` lines and the file's bytes. */
 export function gopOf(lines, bytes) {
@@ -450,7 +451,7 @@ export async function encodeShot(
         primaries: info.color_primaries,
       },
     );
-    const box = readMp4(readFileSync(output)),
+    const box = readMp4File(output),
       colr = box.tracks[0]?.colr;
     check(
       'colr',
