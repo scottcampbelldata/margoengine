@@ -51,6 +51,7 @@
     "test:gpu:pixel-images": "cd ../.. && node packages/gltf/scripts/test-node-images.mjs && node packages/gltf/scripts/test-pixel-images.mjs && node packages/gltf/scripts/test-pixel-images.mjs --compat",
     "test:gpu:compression": "cd ../.. && npm run modern:test:gltf-compression",
     "test:gpu:strokes": "cd ../.. && node packages/gltf/scripts/test-strokes-browser.mjs && node packages/gltf/scripts/test-strokes-browser.mjs --compat",
+    "test:gpu:ghost": "cd ../.. && node scripts/run-with-timeout.mjs --max=4 -- node packages/gltf/scripts/test-ghost-browser.mjs",
     "test:gpu:soft-mesh": "cd ../.. && node packages/gltf/scripts/test-soft-mesh-browser.mjs && node packages/gltf/scripts/test-soft-mesh-browser.mjs --compat"
   },
   "sideEffects": false,
@@ -126,6 +127,10 @@
     "./strokes": {
       "types": "./dist/strokes.d.ts",
       "import": "./dist/strokes.js"
+    },
+    "./ghost": {
+      "types": "./dist/ghost.d.ts",
+      "import": "./dist/ghost.js"
     },
     "./lights": {
       "types": "./dist/lights.d.ts",

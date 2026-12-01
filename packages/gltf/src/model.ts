@@ -1135,7 +1135,8 @@ export interface PBRMaterial extends GLTFMaterial {
   /**
    * Set when the colour pass cuts against hashed noise (`@margoengine/materials` `alphaHash()`): the caster shader edit
    * that makes shadow casters cut by the same object-space hash instead of the cutoff, so the shadow keeps a share of
-   * texels equal to the opacity. The material carries it, so a shadow package bundles no hash WGSL of its own.
+   * texels equal to the opacity. The material carries it, so a shadow package bundles no hash WGSL of its own. On a
+   * BLEND material (`@margoengine/gltf/ghost`) it makes the blended surface a hashed caster too, in place of none.
    */
   castHashed?: (code: string) => string;
   /**
@@ -1517,7 +1518,8 @@ function fillShadow(r: DrawResource, value: ShadowCasterRecord): void {
   value.alpha = m.base[3];
   // A depth pass reads the 80-byte vertex alone, so a base map on a later UV set casts uncut (docs/limits.md).
   const set = mask ? mask.texCoord : m.maps[0] ? textureCoordinates(m.maps[0]).texCoord : 0;
-  value.cutoff = m.settings[0] === 1 && set < 2 ? m.settings[1] : 0;
+  // A BLEND surface with castHashed (gltf/ghost's faded shell) casts as a hashed cut-out: its shadow keeps its opacity.
+  value.cutoff = set > 1 ? 0 : m.settings[0] === 1 ? m.settings[1] : m.settings[0] === 2 && m.castHashed ? 0.5 : 0;
   value.texCoord = set < 2 ? (set as 0 | 1) : 0;
   if (mask) value.alphaTransform = mask.transform;
   else if (m.maps[0]?.extensions?.KHR_texture_transform) value.alphaTransform = coordinates?.transform;
@@ -3944,28 +3946,38 @@ export class PBRModel implements EnginePlugin {
   /**
    * Changes authored material indices on this model's primitives and refreshes their texture bindings. All references
    * and UV requirements are validated before any primitive changes. `undefined` restores the primitive's initial
-   * material. Geometry, skinning and morph buffers are retained. Call after a progressive load completes.
-   * @throws MargoError when disposed; RangeError for a foreign primitive, repeated primitive or invalid material index.
+   * material. A `PBRMaterial` object draws as given (a copy of `primitive.material` with other settings, as
+   * `@margoengine/gltf/ghost` makes; passing the old object back restores it). Geometry, skinning and morph buffers are
+   * retained. Call after a progressive load completes.
+   * @throws MargoError when disposed; RangeError for a foreign primitive, repeated primitive, invalid material index, or
+   * a material object whose maps read a UV set the primitive was not loaded with.
    */
-  setPrimitiveMaterials(changes: readonly { primitive: PBRPrimitive; material: number | undefined }[]): void {
+  setPrimitiveMaterials(changes: readonly { primitive: PBRPrimitive; material: number | PBRMaterial | undefined }[]): void {
     if (this.disposed)
       throw margoError('disposed', 'The model is disposed; load a new model before changing materials.');
     const seen = new Set<PBRPrimitive>(),
       owned = new Set([...this.primitives, ...this.pointsAndLines]);
-    const resolved = changes.map(({ primitive: p, material: index }) => {
+    const resolved = changes.map(({ primitive: p, material }) => {
+      const given = typeof material === 'object' ? material : undefined,
+        index = given ? undefined : (material as number | undefined);
       if (
         !owned.has(p) ||
         seen.has(p) ||
-        (index !== undefined && (!Number.isInteger(index) || index < 0 || index >= this.materials.length))
+        (given
+          ? !Array.isArray(given.settings) || !Array.isArray(given.maps)
+          : index !== undefined && (!Number.isInteger(index) || index < 0 || index >= this.materials.length))
       )
         throw new RangeError(
           'Material changes need unique primitives from this model and valid material indices; check the model material count.',
         );
       seen.add(p);
       const m =
-        index === undefined
+        given ??
+        (index === undefined
           ? (this.defaults.get(p) ?? p.material)
-          : fit(this.asset, p.definition, this.materials[index], !!p.topology, index, this.warnings);
+          : fit(this.asset, p.definition, this.materials[index], !!p.topology, index, this.warnings));
+      if (given && !p.uvs && m.maps.some((map) => map && (map.texCoord ?? 0) > 1))
+        throw new RangeError('A material object may read TEXCOORD_2 or 3 only on a primitive loaded with them; pass a material index');
       const uvs =
         !p.uvs && m.maps.some((map) => map && (map.texCoord ?? 0) > 1)
           ? p.part
@@ -4063,7 +4075,7 @@ export class PBRModel implements EnginePlugin {
       const r = this.resources[i],
         p = r.primitive,
         m = p.material;
-      if (p.topology || (m.settings[0] !== 2 && !primitiveAfterOpaque(p))) continue;
+      if (p.topology || (m.settings[0] !== 2 && !primitiveAfterOpaque(p)) || (m.settings[0] === 2 && m.castHashed)) continue;
       const record = {} as ShadowCasterRecord & { tint: readonly number[] };
       fillShadow(r, record);
       record.tint = m.tint ?? [0, 1, 2].map((k) => 1 - m.base[3] * (1 - m.base[k]));
@@ -4225,7 +4237,7 @@ export class PBRModel implements EnginePlugin {
     for (let i = 0; i < this.resources.length; i++) {
       const r = this.resources[i],
         p = r.primitive;
-      if (p.material.settings[0] === 2 || p.topology || primitiveAfterOpaque(p)) continue;
+      if ((p.material.settings[0] === 2 && !p.material.castHashed) || p.topology || primitiveAfterOpaque(p)) continue;
       if (r.batch ? !shown(r.batch) : !!(r.mergedInto?.batch && shown(r.mergedInto.batch))) continue;
       fillShadow(r, (out[count] ??= {} as ShadowCasterRecord));
       count++;

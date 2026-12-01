@@ -1033,6 +1033,61 @@ const cut = model.primitives.find((p) => p.material.settings[0] === 1)!.material
 model.setAlphaMode(cut, 'BLEND'); // its coverage blends instead of cutting at the cutoff
 ```
 
+#### Ghosted parts and x-ray cutaways (`@margoengine/gltf/ghost`)
+
+`ghost(model, targets, options)` fades parts of a loaded model, at run time, from their own opaque look to a see-through
+shell, so what they enclose reads at full shading: a locomotive's body over its machine room, a housing over its gears.
+`targets` is the nodes or materials whose primitives it takes, or a test `(primitive) => boolean`. Animate `fade`, 0
+(the parts exactly as loaded) to 1 (the full shell); `set()` changes any option live. Each part draws a blending copy
+of its material, so a part sharing that material elsewhere is untouched, and `fade = 0` or `dispose()` puts the model's
+own materials and extensions back: the frame and the shadow map come back byte for byte.
+
+```ts
+import {Engine} from 'margoengine';
+import {loadGLTF} from 'margoengine/gltf/pbr';
+import {ghost, XRAY} from 'margoengine/gltf/ghost';
+import {OIT} from 'margoengine/oit';
+const engine = await Engine.create(document.querySelector('canvas')!);
+const model = await loadGLTF(engine, '/examples/assets/khronos/Lantern/Lantern.glb');
+const shell = ghost(model, [model.nodes[0]], {...XRAY, fade: 0});
+OIT.attach(engine).add(model); // overlapping shells blend the same in any order
+const start = performance.now();
+engine.onFrame(() => (shell.fade = Math.min(1, (performance.now() - start) / 2000))); // paint to x-ray in 2 s
+// Later: shell.dispose(); the parts draw as loaded again.
+```
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `fade` | 1 | How far the ghost is applied: 0 the model's own look (no override), 1 the full shell. |
+| `opacity` | 0 | The shell's opacity where it faces the camera. 0 with no `edge` is a plain fade-out. |
+| `edge` | `opacity` | The opacity at the silhouette, where the surface turns edge on. |
+| `power` | 3 | Opacity runs from `opacity` to `edge` along (1 - abs(n.v))^power. |
+| `saturation` | 1 | 1 keeps the shell's colours, 0 greys them. |
+| `color`, `tint` | `[1, 1, 1]`, 0 | Linear RGB the shell's colour moves toward, and how far. |
+| `side` | the material's | `'front'` hides the shell's far wall; `'double'` shows both walls. |
+
+`XRAY` is a technical-cutaway look to spread into the options: opacity 0.06 face on, 0.7 at the silhouette, power 2.5,
+saturation 0.15, tinted 40% toward `[0.45, 0.75, 1]`. The look follows the illustration literature: a ghosted surface
+stays opaque near its outline and clears in its middle (Diepstraten, Weiskopf and Ertl, "Transparency in Interactive
+Technical Illustrations", Computer Graphics Forum 21(3), 2002), silhouettes lie where the view and normal turn
+perpendicular (Kruger, Schneider and Westermann, "ClearView", IEEE TVCG 12(5), 2006), the falloff takes the shape of
+Schlick's Fresnel term (Computer Graphics Forum 13(3), 1994), and the context is kept, faded, instead of cut away
+(Feiner and Seligmann, "Cutaways and ghosting", The Visual Computer 8(5-6), 1992; Viola, Kanitsar and Groller,
+"Importance-Driven Feature Enhancement in Volume Visualization", IEEE TVCG 11(4), 2005; Bruckner, Grimm, Kanitsar and
+Groller, "Illustrative Context-Preserving Exploration of Volume Data", IEEE TVCG 12(6), 2006).
+
+Depth and order: the shell blends after the opaque parts and writes no depth, so everything inside shows through it.
+Without OIT, shells sort back to front per primitive (two overlapping shells composite in depth order whatever the file
+order); the two walls of one closed shell do not sort against each other, so pass `side: 'front'` or add the model to
+`@margoengine/oit`, which blends any overlap in any order. Shadows: the shell casts a hashed shadow (Wyman and McGuire,
+"Hashed Alpha Testing", I3D 2017) that keeps the share of texels its face-on opacity stops, `1 - fade x (1 - opacity)`,
+so the light reaches what it encloses as it fades; at opacity 0 and fade 1 it casts nothing. Crisp outline strokes on
+the shell or the inner parts come from `@margoengine/selection` (`XRaySelection`). `npm run test:gpu:ghost` checks
+all of this on a GPU.
+
+`model.setPrimitiveMaterials` takes a `PBRMaterial` object as well as a material index: a copy of a primitive's material
+with other settings draws in its place, and passing the old object back restores it.
+
 #### Primitives of any size (scans)
 
 A primitive with more vertices than `maxPartVertices` (default 262,144: 20 MiB of 80-byte vertices, inside every

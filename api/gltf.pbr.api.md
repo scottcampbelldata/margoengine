@@ -464,7 +464,7 @@ export class PBRModel implements EnginePlugin {
     selectVariant(variant?: string | number): void;
     setPrimitiveMaterials(changes: readonly {
         primitive: PBRPrimitive;
-        material: number | undefined;
+        material: number | PBRMaterial | undefined;
     }[]): void;
     setAlphaMode(material: PBRMaterial, mode: 'OPAQUE' | 'MASK' | 'BLEND', cutoff?: number): void;
     setAnisotropy(material: PBRMaterial, maxAnisotropy: number): void;
