@@ -260,7 +260,8 @@ export class SceneTarget {
 }
 export function sceneTarget(c) {
   const target = c[owner];
-  return target?.color === c.color && target.depth === c.depth ? target : undefined;
+  // A context with no scene target and no colour (gltf/pbr compile()) has none: undefined === undefined is no match.
+  return target && target.color === c.color && target.depth === c.depth ? target : undefined;
 }
 /**
  * The samples a per-sample pass draws one at a time on `device`, for a `count`-sample target: `[null]` where the
