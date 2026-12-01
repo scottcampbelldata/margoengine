@@ -113,6 +113,40 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Repro scripts: `.lane/probe.mjs` (column, scale, gaps, triangles a species and age), `.lane/split.mjs` (column by
   band, hubs and fronds apart) in that worktree. The three `@margoengine/optics` failures there are the worktree's
   node_modules link only.
+- **Lane 4 findings (2026-12-01, measured in the same worktree with env-toggled probes, none kept; the WIP commit is
+  unchanged and still not on main). Item (a) needs a decision before it can land:**
+  - Why the whole crown cannot reach Beer when its bands do: the crown's cone is too wide at its base. `crownLightOf`
+    takes the cone's base radius from the least-squares line through the crown profile's reach, whose intercept is 1.01
+    to 1.15 of the widest branch's reach (a concave profile, `profile()`), while an old crown's base reach is 0.70 to
+    0.82 of it (the old-crown factor 1 - 0.3 old (1 - z / 0.15)) and a branch reaches 0.85 to 1.0 of the profile. So the
+    cone's lowest band, 0.29 of an old Norway spruce's cells, stays 0.29 to 0.31 open with every frond built (Beer
+    0.046; open 0.33 to 0.87 of its cells beyond 0.6 of the cone's radius), and the one outer key makes that up in the
+    bands above, which it closes far past their own Beer (second band 0.074 against 0.296, third 0.040 against 0.172),
+    where each added frond lands behind others. A mature Douglas-fir shows the same (lowest band 0.54 against 0.15).
+  - A second cause, in the solve: a class that cannot meet its gap is judged to grow by the gap its key leaves against
+    a build of twice that key; its key is already the fewest fronds within 1 percent of the previous build's gap, so the
+    test always passes and the outer grows every pass until `PASSES` stops it (old spruce: 1.23, 1.13, 1.07, 1.04, 1.04
+    times a pass, 0.141 to 0.136). Judging growth against the previous build (the saturation it measured) stops the
+    creep, but then the mu path closes the columns until the outer meets Beer under the doubled build: 209,195
+    triangles at 0.126; holding the outer at that saturation too, 137,949.
+  - The cost is the target itself: the whole-crown fit alone (no column solve) meets Beer with 76,348 fronds (81,864
+    triangles) on this build, where main's 50,991 stopped short of Beer (its outlines saturated: fewest within 1
+    percent). The interior fronds and the random roll make fronds more effective (without either the whole-crown fit
+    needs 153,817), so the solve now reaches Beer, and Beer for the densest crown costs more than 70,000 life-size
+    fronds. With the cone's base radius held to the widest reach (min(a, 1)) every band is reachable, the outer never
+    grows and the old spruce meets its (narrower cone's) Beer 0.111 at 76,642 triangles (mature spruce 21,110 from
+    30,421; Douglas-fir mature column +0.034): still over the bound. So landing (a) needs one of: a near-ring triangle
+    budget for the densest crowns (the fronds grow as the middle ring's do), a re-derived bound, or fewer fronds at the
+    same gap; the cone fix is right on its own but changes every live crown's Beer, extinction and `crownLight`, so it
+    needs its own research (the crown shape the cone stands for, after Kuuluvainen and Pukkala 1987) and a test sweep.
+  - Item (b), measured: a mature mountain pine's frame runs from -0.719 m (the spray outlines' sagging edge and the
+    upright bands' lower half, hanging below limbs that lie at 0.03 to 0.07 m) to 3.446 m against a height of 3.065 m, so
+    the fit scales the shrub by 0.731 and lifts the ground-hugging limbs about 0.55 m; the near build keeps few fronds
+    out at that sag edge (lowest -0.45 to -0.72 m before the fit, by build), so its lowest frond ends 0.22 m above the
+    cone's base. Fix direction: a krummholz limb on the ground carries no foliage below it (prostrate stems with
+    ascending shoots), so its outlines' cupping and upright bands stop at the ground and the frame's low is the limbs';
+    then the fit scale is near 1 and the fronds reach the ground. (c) follows (b).
+  - `@margoengine/optics` is now linked in the shared node_modules (a junction to the main checkout's package, built).
 - **Fixed on the way (this entry's first form, 2026-12-01):** the slow mountain saplings and the krummholz crown missed
   Beer's gap (near gaps 0.43 to 0.95 against 0.37 to 0.57). Causes and fixes in `conifers.ts`: the growth curve holds
   heights from breast height up, so no whorl stood below 1.37 m and a 2.3 m sapling's lower crown was empty (the years
