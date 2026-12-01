@@ -262,6 +262,41 @@ colour of the lit foliage and shaded crown. The terrain height image uses the fo
 device. Placement on drawn terrain triangles follows Dimitris Papavasiliou,
 [Real-Time Grass (and Other Procedural Objects) on Terrain](https://jcgt.org/published/0004/01/02/) (2015).
 
+## Central Alps subalpine forest: `alps-subalpine`
+
+`alpsPresets['alps-subalpine']` (from `@margoengine/biomes/presets`) is the inner Alps' conifer forest up to the tree
+line, drawn with the Alps conifers of `@margoengine/procedural/conifers` at their mature age: Norway spruce, its narrow
+high form, European larch, Swiss stone pine and mountain pine krummholz, with alpenrose, scree and rock. `alpsWorld`
+holds it under the `alpine` preset in an inner-Alpine valley (latitude 46.5, 900 mm of rain, 2,000 m of relief over a
+1,000 m floor). `alpsSubalpineGraph({treeline, biome, patchSize, seed})` from `@margoengine/biomes/treeline` places its
+species; pass it as the placement graph:
+
+- by elevation, for a tree line T (default 2,250 m): spruce up to T - 300 m, the high spruce T - 700 to T - 50, larch
+  T - 900 to T + 30, stone pine T - 500 to T + 80, mountain pine T - 500 to T + 350, each with a 100 m feather;
+- by aspect, through the thermal tree line (Körner's margin, which the climate raises on sunny slopes by their heat
+  load): no upright tree past it, larch up to 1.8 times as dense on warm ground (3 K or more of margin) and stone pine
+  on cool;
+- in clumps with glades between (world-anchored noise, `patchSize` default 90 m);
+- avalanche tracks (28 to 55 degree concave gullies, curvature under -0.004 per metre) carry mountain pine and no
+  upright tree, as does the ground from T - 50 up.
+
+```js
+import { alpsPresets, alpsWorld } from '@margoengine/biomes/presets';
+import { alpsSubalpineGraph } from '@margoengine/biomes/treeline';
+
+const graph = alpsSubalpineGraph({ treeline: 2300, seed: 7 });
+console.log(Object.keys(graph.outputs).length); // 5
+console.log(alpsPresets['alps-subalpine'].plants.map((p) => p.id).join(' '));
+// norway-spruce norway-spruce-high european-larch swiss-stone-pine mountain-pine alpenrose
+console.log(alpsWorld.biomes.length); // 2
+```
+
+The bands follow E. Ott, M. Frehner, H.-U. Frey and P. Lüscher, *Gebirgsnadelwälder* (Haupt, 1997); M. Frehner, B.
+Wasser and R. Schwitter, *Nachhaltigkeit und Erfolgskontrolle im Schutzwald (NaiS)*, BAFU, 2005; F.-K. Holtmeier,
+*Mountain Timberlines* (Springer, 2009); C. Körner, *Alpine Treelines* (Springer, 2012); and the European Atlas of
+Forest Tree Species (2016) chapters for larch, Swiss stone pine and mountain pine (krummholz over the tree limit and in
+avalanche tracks). The weights inside the bands, the densities and radii are ours.
+
 ## Older or younger rockies forests: `coniferAge`
 
 The northern Rockies presets grow pole stands, about 40 years old, the regrowth after the 1910 fires.

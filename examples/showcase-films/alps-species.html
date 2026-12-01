@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Alps Conifers | Margo Engine</title>
+  <link rel="stylesheet" href="./player.css">
+</head>
+<body>
+  <div id="viewport"></div>
+  <p id="status" role="status">Growing the trees…</p>
+  <section id="controls" aria-label="Views" hidden>
+    <button id="play" type="button">Pause</button>
+    <input id="seek" type="range" aria-label="View" min="0" max="2" value="0" step="1">
+    <output id="clock" for="seek">0:00 / 0:02</output>
+  </section>
+  <script type="module">
+    import { openFilm } from './film.js';
+    import { buildAlps, alpsLook, alpsCamera } from './alps-species.js';
+    await openFilm({ title: 'Alps Conifers', build: buildAlps, look: alpsLook, camera: alpsCamera, duration: 2, closingCard: false, far: 30000 });
+  </script>
+</body>
+</html>

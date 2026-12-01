@@ -86,6 +86,9 @@ export type PresetId = ClimatePresetId | 'beach';
  */
 export type RockiesPresetId = 'rockies-moist-forest' | 'rockies-dry-forest' | 'rockies-opening';
 
+/** Ids of the Central Alps presets, which belong to `alpsWorld`. */
+export type AlpsPresetId = 'alps-subalpine';
+
 /**
  * Ids of the southern California presets (the coast ranges and foothills of the Mediterranean climate, the country of
  * the chaparral fires), which belong to `chaparralWorld` and carry surface fuel models for `fuelMap`.
@@ -322,6 +325,44 @@ export const rockiesPresets: Readonly<Record<RockiesPresetId, BiomeDefinition>> 
 });
 
 /**
+ * The Central Alps presets, each a frozen {@link BiomeDefinition}: `alps-subalpine`, the spruce, larch and stone pine
+ * forest up to the tree line with mountain pine krummholz at and above it. Its species meshes are the Alps conifers of
+ * `@margoengine/procedural/conifers` at their mature age; which species stands at which elevation and aspect, the clumps
+ * and glades and the avalanche tracks are `alpsSubalpineGraph` of `@margoengine/biomes/treeline`, which the world's
+ * placement takes as its graph. Densities and radii: ours, after the stem counts of subalpine protection forest in NaiS
+ * (Frehner, Wasser and Schwitter 2005), 300 to 600 stems a hectare in clumps.
+ */
+export const alpsPresets: Readonly<Record<AlpsPresetId, BiomeDefinition>> = Object.freeze({
+  'alps-subalpine': freeze<BiomeDefinition>({
+    id: 'alps-subalpine',
+    // Down to 2.5 K past the thermal tree line: the krummholz belt above it.
+    climate: { treeline: [-2.5, null], coldest: [-16, null] },
+    ground: [
+      { material: 'needles' },
+      { material: 'meadow', slope: [null, 30], moisture: [null, 0.7] },
+      { material: 'scree', slope: [15, 40], curvature: [null, 0] },
+      { material: 'rock', slope: [32, null] },
+    ],
+    plants: [
+      tree('norway-spruce', 'norway-spruce/mature', 380, 3, 0.7),
+      tree('norway-spruce-high', 'norway-spruce-high/mature', 320, 2, 0.7),
+      { ...tree('european-larch', 'european-larch/mature', 160, 2.9, 0.1), stands: { scale: 220, cover: 0.55 } },
+      { ...tree('swiss-stone-pine', 'swiss-stone-pine/mature', 180, 2, 0.4), stands: { scale: 160, cover: 0.6 } },
+      {
+        ...shrub('mountain-pine', 'mountain-pine/mature', 260, 3.4),
+        cluster: { kind: 'matern', parents: 1, spread: 6, offspring: 5 },
+      },
+      shrub('alpenrose', 'shrub', 500, 0.6),
+    ],
+    rocks: [rock(12)],
+    details: [
+      { id: 'alpine-grass', mesh: 'procedural:grass', density: 25, light: [0.3, 1] },
+      { id: 'moss', mesh: 'procedural:grass', density: 10, light: [0, 0.5] },
+    ],
+  }),
+});
+
+/**
  * The southern California presets, each a frozen {@link BiomeDefinition}: chaparral, coastal sage scrub and oak woodland.
  * Kept apart from `presets` as the Rockies conifers are; the world that holds them is `chaparralWorld`.
  */
@@ -440,6 +481,17 @@ export const rockiesWorld: PresetWorld & { readonly biomes: readonly BiomeDefini
     rockiesPresets['rockies-dry-forest'],
     rockiesPresets['rockies-opening'],
   ],
+});
+
+/**
+ * The world of the Central Alps presets: an inner-Alpine valley (latitude 46.5, 900 mm of rain, 2,000 m of relief over
+ * a 1,000 m floor, the country of the Engadin and Valais), its forest `alps-subalpine` up to the tree line and the
+ * `alpine` preset above it.
+ */
+export const alpsWorld: PresetWorld & { readonly biomes: readonly BiomeDefinition[] } = freeze({
+  climate: { latitude: 46.5, rainfall: 900, inland: 500 },
+  relief: { relief: 2000, base: 1000 },
+  biomes: [alpsPresets['alps-subalpine'], presets.alpine],
 });
 
 /**

@@ -13,7 +13,16 @@ export interface AlpineTreelineOptions {
     readonly seed?: number;
 }
 
+export interface AlpsSubalpineOptions {
+    readonly treeline?: number;
+    readonly biome?: string;
+    readonly patchSize?: number;
+    readonly seed?: number;
+}
+
 export function alpineTreelineGraph(options: AlpineTreelineOptions): PlacementGraph;
+
+export function alpsSubalpineGraph(options?: AlpsSubalpineOptions): PlacementGraph;
 
 // Not exported from this entry, but used by the exports above:
 
