@@ -1,10 +1,11 @@
 // KB-LOOK-TV-SPECKLE, rail-line: the speckles left on the timber-valley rail-line were single pixels of smoke sky in the
 // inner tenth of near conifer crowns, between whorls, seen from the side. A spray's upright band started 12 percent along
 // its branch, so between two whorls the column round the stem held only the stem and what the outer sprays put in front
-// of it. Each near upright band now stands from the stem, and its hub rows reach into the internodes below and above by
-// the share Beer-Lambert gives the column with the crown's own extinction (the inner crown's foliage on internodal and
-// epicormic shoots, Ishii and Ford 2001), so the column is as open as the crown it stands in: neither the old open
-// column nor a column closed solid.
+// of it. Upright hub strips drawn solid into the internodes then closed it past Beer-Lambert where the fronds already
+// stood across it (a mature Douglas-fir, a mature Swiss stone pine: KB-PROCEDURAL-ALPSCROWN1). The inner crown between
+// whorls is now fronds (internodal and epicormic shoots, Ishii and Ford 2001), and the fronds that can stand in front of
+// the column take their own key in each of six bands of the crown, the one that leaves that band's column its
+// Beer-Lambert gap, so the column is as open as the crown it stands in: neither the old open column nor a closed one.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONIFER_SPECIES_IDS, coniferLevels } from '../dist/conifers.js';
@@ -86,14 +87,14 @@ function columnGap(levels, column = 0.1) {
 }
 
 test('a near conifer`s column round the stem is as open as Beer-Lambert puts it, between whorls (KB-LOOK-TV-SPECKLE)', () => {
-  // A mature Douglas-fir: before the fix its column was 0.423 open against the 0.330 Beer-Lambert gives it (upright bands
-  // closed solid between whorls left it about a quarter of that); now 0.307, inside the 0.03 the crown-gap guard of
+  // A mature Douglas-fir: before the first fix its column was 0.423 open against the 0.330 Beer-Lambert gives it, with
+  // solid upright strips 0.231 against 0.336; solved band by band, inside the 0.03 the crown-gap guard of
   // test/conifer-cutout.test.js holds whole crowns to.
   const { gap, beer } = columnGap(coniferLevels('douglas-fir', { age: 'mature' }));
   assert.ok(Math.abs(gap - beer) < 0.03, `column gap ${gap.toFixed(3)} against Beer-Lambert ${beer.toFixed(3)}`);
-  // Every species and age: before, columns were 0.04 to 0.15 more open than Beer-Lambert (0.147 a pole white pine); now
-  // within 0.1 either side. What is left (a white pine's column 0.09 open, a mature larch's 0.08 closed) is in
-  // docs/known-bugs.md.
+  // Every species and age: before, columns were 0.04 to 0.15 more open than Beer-Lambert (0.147 a pole white pine), then
+  // up to 0.23 closed (a mature Swiss stone pine); now within 0.1 either side (-0.003 to +0.06: the bottom band's column
+  // below the lowest whorl holds no branches, where the cone does).
   for (const species of CONIFER_SPECIES_IDS)
     for (const age of ['pole', 'mature']) {
       const c = columnGap(coniferLevels(species, { age }));

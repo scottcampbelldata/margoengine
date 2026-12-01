@@ -16,16 +16,72 @@ export interface GapCone {
   readonly extinction: number;
 }
 
-/** A ring's side gap at every shoot density and the needles' own gap through the same cone. */
-export interface CrownGap {
+/** A ring's side gap at every shoot density and the needles' own gap through the same cone (or one band of it). */
+export interface BandGap {
   /** Beer-Lambert's gap through the cone: the mean of exp(-extinction x chord) over its cells. */
   readonly beer: number;
   /** The gap with every spray drawn whole. */
   readonly solid: number;
+  /** The cells it is measured over. */
+  readonly cells: number;
   /** The gap at a shoot density (`sprayThreshold`). */
   at(density: number): number;
   /** The least density whose gap is at most `gap`, Infinity when even whole sprays leave more open. */
   densityFor(gap: number): number;
+}
+
+/**
+ * A ring's {@link BandGap} over the whole cone, and over each of {@link GAP_BANDS} equal bands of its height, top first
+ * (KB-PROCEDURAL-ALPSCROWN1: the near fronds are solved band by band).
+ */
+export interface CrownGap extends BandGap {
+  readonly bands: readonly BandGap[];
+  /** With `split`, each band's cells by the class of the fronds that cover them (KB-PROCEDURAL-ALPSCROWN1). */
+  readonly split?: readonly SplitBand[];
+  /** The side views the gap is the mean of: each split band's cells run view after view, the same count each. */
+  readonly azimuths?: number;
+}
+
+/**
+ * One band's cells, each with the least key of the outer fronds that cover it and of the inner ones (Infinity for
+ * none), and whether it lies in the column round the stem: within `split.half` of the axis, outside the stem.
+ */
+export interface SplitBand {
+  readonly outer: Float64Array;
+  readonly inner: Float64Array;
+  readonly column: Uint8Array;
+  /** Beer-Lambert's gap over the band's cells and over its column's. */
+  readonly beer: number;
+  readonly columnBeer: number;
+}
+
+/** The equal height bands of the cone a {@link CrownGap} reports, top first. */
+export const GAP_BANDS = 6;
+
+// A gap from the least key (or density) of each covered cell, the cells, Beer-Lambert's sum over them and the open ones.
+function bandGap(found: readonly number[], cells: number, beer: number, open: number): BandGap {
+  const sorted = Float64Array.from(found).sort(),
+    n = Math.max(1, cells);
+  return {
+    beer: beer / n,
+    solid: open / n,
+    cells,
+    at(density: number) {
+      let lo = 0,
+        hi = sorted.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (sorted[mid] <= density) lo = mid + 1;
+        else hi = mid;
+      }
+      return 1 - lo / n;
+    },
+    densityFor(gap: number) {
+      const need = Math.ceil((1 - gap) * n);
+      if (need <= 0) return 0;
+      return need <= sorted.length ? sorted[need - 1] : Infinity;
+    },
+  };
 }
 
 /** Cells along the crown's height (at least 5 cm a cell): about 160,000 point samples a ring whatever its size. */
@@ -52,6 +108,9 @@ export function crownGap(
   keys?: ArrayLike<number>,
   density = Infinity,
   tiles?: { readonly uv: ArrayLike<number>; readonly copies: readonly [number, number] },
+  // The fronds' classes (1 inner, one a triangle), the column's half width and the tree's stem and limbs, whose cells
+  // are not the column's.
+  split?: { readonly inner: ArrayLike<number>; readonly half: number; readonly trunk: GeometryData },
 ): CrownGap {
   const P = canopy.positions,
     I = canopy.indices,
@@ -65,15 +124,49 @@ export function crownGap(
     CELL = Math.max(0.05, (y1 - y0) / CELLS),
     W = Math.ceil((2 * rb) / CELL) + 2,
     H = Math.ceil((y1 - y0) / CELL),
-    least = new Float32Array(W * H),
-    found: number[] = [];
-  let cells = 0,
-    beer = 0,
-    open = 0;
+    least = new Float64Array(W * H),
+    // With `split`, the least key of the inner fronds over each cell (`least` then the outer ones').
+    leastIn = split ? new Float64Array(W * H) : least,
+    wood = split ? new Uint8Array(W * H) : undefined,
+    parts = split
+      ? Array.from({ length: GAP_BANDS }, () => ({
+          outer: [] as number[],
+          inner: [] as number[],
+          column: [] as number[],
+          col: 0,
+          colBeer: 0,
+        }))
+      : undefined,
+    // Per band, top first: the covered cells' least keys, the cells, Beer-Lambert's sum and the open cells.
+    found: number[][] = Array.from({ length: GAP_BANDS }, () => []),
+    cells = new Array<number>(GAP_BANDS).fill(0),
+    beer = new Array<number>(GAP_BANDS).fill(0),
+    open = new Array<number>(GAP_BANDS).fill(0);
   for (let a = 0; a < AZIMUTHS; a++) {
     const c = Math.cos((a * Math.PI) / AZIMUTHS),
       s = Math.sin((a * Math.PI) / AZIMUTHS);
     least.fill(-1);
+    leastIn.fill(-1);
+    if (wood && split) {
+      wood.fill(0);
+      const Q = split.trunk.positions,
+        J = split.trunk.indices;
+      for (let t = 0; t < J.length; t += 3) {
+        const v = [J[t], J[t + 1], J[t + 2]],
+          x = v.map((i) => W / 2 + (Q[i * 3] * c + Q[i * 3 + 2] * s) / CELL),
+          z = v.map((i) => (y1 - Q[i * 3 + 1]) / CELL),
+          area = (x[1] - x[0]) * (z[2] - z[0]) - (x[2] - x[0]) * (z[1] - z[0]);
+        if (Math.abs(area) < 1e-12) continue;
+        for (let yy = Math.max(0, Math.floor(Math.min(...z))); yy <= Math.min(H - 1, Math.ceil(Math.max(...z))); yy++)
+          for (let xx = Math.max(0, Math.floor(Math.min(...x))); xx <= Math.min(W - 1, Math.ceil(Math.max(...x))); xx++) {
+            const qx = xx + 0.5,
+              qz = yy + 0.5,
+              w1 = ((qx - x[0]) * (z[2] - z[0]) - (x[2] - x[0]) * (qz - z[0])) / area,
+              w2 = ((x[1] - x[0]) * (qz - z[0]) - (qx - x[0]) * (z[1] - z[0])) / area;
+            if (w1 >= 0 && w2 >= 0 && 1 - w1 - w2 >= 0) wood[yy * W + xx] = 1;
+          }
+      }
+    }
     for (let t = 0; t < I.length; t += 3) {
       const i0 = I[t],
         i1 = I[t + 1],
@@ -92,8 +185,9 @@ export function crownGap(
         xb = Math.min(W - 1, Math.ceil(Math.max(x0, x1, x2)));
       for (let yy = ya; yy <= yb; yy++)
         for (let xx = xa; xx <= xb; xx++) {
-          const o = yy * W + xx;
-          if (least[o] === 0) continue;
+          const o = yy * W + xx,
+            into = split?.inner[t / 3] ? leastIn : least;
+          if (into[o] === 0) continue;
           const qx = xx + 0.5,
             qz = yy + 0.5,
             w1 = ((qx - x0) * (z2 - z0) - (x2 - x0) * (qz - z0)) / area,
@@ -127,40 +221,50 @@ export function crownGap(
             if (!keys) d = held;
             else if (held > density) continue;
           }
-          if (least[o] < 0 || d < least[o]) least[o] = d;
+          if (into[o] < 0 || d < into[o]) into[o] = d;
         }
     }
-    for (let yy = 0; yy < H; yy++)
+    for (let yy = 0; yy < H; yy++) {
+      const b = Math.min(GAP_BANDS - 1, Math.floor((yy * GAP_BANDS) / H));
       for (let xx = 0; xx < W; xx++) {
         const off = Math.abs((xx + 0.5 - W / 2) * CELL),
           r = rad(y1 - (yy + 0.5) * CELL);
         if (off >= r) continue;
-        cells++;
-        beer += Math.exp(-cone.extinction * 2 * Math.sqrt(r * r - off * off));
-        const d = least[yy * W + xx];
-        if (d < 0) open++;
-        else found.push(d);
+        const g = Math.exp(-cone.extinction * 2 * Math.sqrt(r * r - off * off)),
+          lo = least[yy * W + xx],
+          li = leastIn[yy * W + xx],
+          d = lo < 0 ? li : li < 0 ? lo : Math.min(lo, li);
+        cells[b]++;
+        beer[b] += g;
+        if (d < 0) open[b]++;
+        else found[b].push(d);
+        if (parts && split) {
+          const part = parts[b],
+            inColumn = off < split.half && !wood![yy * W + xx] ? 1 : 0;
+          part.outer.push(lo < 0 ? Infinity : lo);
+          part.inner.push(li < 0 ? Infinity : li);
+          part.column.push(inColumn);
+          part.col += inColumn;
+          part.colBeer += inColumn * g;
+        }
       }
+    }
   }
-  const sorted = Float64Array.from(found).sort(),
-    n = Math.max(1, cells);
+  const sum = (v: readonly number[]) => v.reduce((a, c) => a + c, 0);
   return {
-    beer: beer / n,
-    solid: open / n,
-    at(density: number) {
-      let lo = 0,
-        hi = sorted.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (sorted[mid] <= density) lo = mid + 1;
-        else hi = mid;
-      }
-      return 1 - lo / n;
-    },
-    densityFor(gap: number) {
-      const need = Math.ceil((1 - gap) * n);
-      if (need <= 0) return 0;
-      return need <= sorted.length ? sorted[need - 1] : Infinity;
-    },
+    ...bandGap(found.flat(), sum(cells), sum(beer), sum(open)),
+    azimuths: AZIMUTHS,
+    bands: found.map((f, b) => bandGap(f, cells[b], beer[b], open[b])),
+    ...(parts
+      ? {
+          split: parts.map((part, b) => ({
+            outer: Float64Array.from(part.outer),
+            inner: Float64Array.from(part.inner),
+            column: Uint8Array.from(part.column),
+            beer: beer[b] / Math.max(1, cells[b]),
+            columnBeer: part.colBeer / Math.max(1, part.col),
+          })),
+        }
+      : {}),
   };
 }

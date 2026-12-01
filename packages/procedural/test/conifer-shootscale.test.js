@@ -89,13 +89,35 @@ function frameTriangles(levels, rows = 2160, fov = 45) {
   return { tris, frame: (stems * reachOut * reachOut * wide) / 2 * tris + tris };
 }
 
+// The near ring's triangle bound, derived from its crown (KB-PROCEDURAL-ALPSCROWN1). It catches a runaway solve, never
+// caps a correct crown. Beer-Lambert's count for fronds lying at random in the crown's cone: N mean fronds of one-sided
+// area a, their cut-out 0.645 needles at its cap and seen at half their area on the mean over directions (G = 0.5),
+// give the crown's extinction k over its volume V, so N = 2 k V / (0.645 a): the fronds needed to leave the crown's
+// envelope its Beer gap. Fronds stand on their sprays, not at random, so they overlap their neighbours and a crown
+// needs more of them (1 / the clumping index, Nilson 1971): the builds need 1.3 to 4.7 times N (an old Norway spruce
+// 4.7), and a sapling whose few branch outlines stack its fronds up to 9.7 (a western larch's, KB-PROCEDURAL-SAPLINGFILL1,
+// open). The bound is FROND_MARGIN = 20, about twice the most any build needs, times N, plus the ring's other triangles
+// (hubs, stem and limbs): no correct crown is capped by it (an old Norway spruce's 61,909 near triangles against its
+// 244,296). A solve that runs away exceeds it: the frond tripling that kept 81 times N (KB-PROCEDURAL-FRONDSATURATE1).
+const FROND_MARGIN = 20;
+function nearBound(levels) {
+  const all = fronds(levels),
+    c = levels.crown,
+    area = all.reduce((s, f) => s + f.area, 0) / Math.max(1, all.length),
+    volume = ((2 * Math.PI * c.radius[1]) / 3) * c.radius[0] ** 2 * (1 + c.tip + c.tip ** 2),
+    beer = (2 * c.extinction * volume) / (0.645 * area),
+    tris = (levels.canopy[0].indices.length + levels.trunk[0].indices.length) / 3;
+  return { tris, fronds: all.length, beer, bound: FROND_MARGIN * beer + tris - all.length };
+}
+
 test('life-size near fronds meet Beer-Lambert within the derived per-frame cost at every species and age', () => {
   for (const species of Object.keys(CONIFER_SPECIES))
     for (const age of ['sapling', 'pole', 'mature', 'old']) {
       const levels = coniferLevels(species, { age }),
         { tris, frame } = frameTriangles(levels),
+        { bound } = nearBound(levels),
         { beer, gap, fronds: count } = levels.sprays;
-      assert.ok(tris < 70000, `${species} ${age}: near ${tris} triangles`);
+      assert.ok(tris <= bound, `${species} ${age}: near ${tris} triangles against the crown's bound ${Math.round(bound)}`);
       assert.ok(frame < 300000, `${species} ${age}: a 2160-row frame's near ring ${Math.round(frame)} triangles`);
       assert.ok(Math.abs(gap[0] - beer) < 0.02, `${species} ${age}: near gap ${gap[0]} against ${beer}`);
       assert.equal(count, fronds(levels).length, `${species} ${age}: fronds`);
@@ -108,4 +130,30 @@ test('an old cedar meets its gap with life-size fronds near Beer-Lambert count, 
   const levels = coniferLevels('western-red-cedar', { age: 'old' });
   assert.ok(levels.sprays.fronds < 80000, `${levels.sprays.fronds} fronds`);
   assert.ok(Math.abs(levels.sprays.gap[0] - levels.sprays.beer) < 0.02, `gap ${levels.sprays.gap[0]}`);
+});
+
+// The bound catches the bug class it is for, runaway frond counts: a broken solve that triples a correct crown's fronds
+// pass after pass as KB-PROCEDURAL-FRONDSATURATE1's did, three passes (27 times) or four (81), is over it, for the
+// densest crowns and a sapling.
+test('the near ring bound is exceeded by a broken solve that runs its fronds away', () => {
+  const stacked = (levels, depth) => {
+    const g = levels.canopy[0],
+      u = g.uvs,
+      extra = [];
+    for (let t = 0; t < g.indices.length; t += 3) {
+      const v = [g.indices[t], g.indices[t + 1], g.indices[t + 2]];
+      if (v.some((i) => u[i * 2] > 0.999)) for (let d = 1; d < depth; d++) extra.push(...v);
+    }
+    return { ...levels, canopy: [{ ...g, indices: Uint32Array.from([...g.indices, ...extra]) }, ...levels.canopy.slice(1)] };
+  };
+  for (const [species, age, depth] of [
+    ['norway-spruce', 'old', 27],
+    ['western-red-cedar', 'old', 27],
+    ['douglas-fir', 'sapling', 81],
+  ]) {
+    const levels = coniferLevels(species, { age }),
+      { bound } = nearBound(levels),
+      broken = nearBound(stacked(levels, depth));
+    assert.ok(broken.tris > bound, `${species} ${age} x${depth}: ${broken.tris} triangles inside the bound ${Math.round(bound)}`);
+  }
 });

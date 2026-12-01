@@ -51,7 +51,12 @@ import {
   sprayShootGap,
   sprayShootScale,
 } from './conifer-cutout.js';
-import { crownGap, type CrownGap } from './conifer-gap.js';
+import { crownGap, GAP_BANDS, type CrownGap, type GapCone } from './conifer-gap.js';
+import { COLUMN_PASSES, columnKeys, type ColumnSaturation } from './conifer-column.js';
+
+// The column round the stem the near fronds are solved in, its half width over the crown cone's base radius
+// (KB-LOOK-TV-SPECKLE, KB-PROCEDURAL-ALPSCROWN1).
+const COLUMN = 0.1;
 import { coniferNeedleArea } from './conifer-foliage.js';
 
 export * from './conifer-species.js';
@@ -115,8 +120,10 @@ export interface ConiferCrownLight {
  * within-crown light regime: comparison of random and grouping canopy models", Agricultural Meteorology 28(2), 1983,
  * 143-155, https://doi.org/10.1016/0002-1571(83)90004-3): per metre STAR x the total needle area density, STAR =
  * 0.25 / gamma E being the shoot's mean silhouette over its needle area (Stenberg 1996). The cone (Kuuluvainen and
- * Pukkala 1987) runs from the canopy's lowest point to the tree's top; its radius up the crown is the least-squares line
- * through the crown profile's reach, so a young crown is a pointed cone and an old blunt one a frustum. The density is
+ * Pukkala 1987, "Effect of crown shape and tree distribution on the spatial distribution of shade", Agricultural and
+ * Forest Meteorology 40(3), 215-231, https://doi.org/10.1016/0168-1923(87)90060-8) runs from the canopy's lowest point
+ * to the tree's top; its base radius is the lowest branches' real reach and its radius up the crown the least-squares
+ * line through the branches' reach from that base, so a young crown is a pointed cone and an old blunt one a frustum. The density is
  * the tree's own needle area (Brown 1978's foliage weight of its species and size, Berner and Law 2016's needle area per
  * weight; conifer-foliage.ts) over the cone's volume.
  */
@@ -135,21 +142,33 @@ function crownLightOf(
   if (!(p.length && halfWidth > 0)) return undefined;
   let bottom = low;
   for (let k = 1; k < p.length; k += 3) bottom = Math.min(bottom, p[k]);
-  // The least-squares line r(z) = a + b z through the reach at 64 even heights of the crown.
+  // The cone's base is the real reach of the branches in its lowest band (`GAP_BANDS`), which a frond in that band
+  // can stand in: each branch reaches BRANCH_REACH of the crown profile on the mean. Its taper is the least-squares line
+  // r(z) = a + b z through the branches' real reach at 64 even heights of the crown with that base held. The line's own
+  // intercept stood for the base: 1.01 to 1.15 of the widest reach for a concave profile, past every branch, so the
+  // cone's lowest band held cells no branch reached: an old Norway spruce's 0.29 to 0.31 open with every frond built
+  // against Beer's 0.046, which the whole-crown fit made up by closing the bands above past their own Beer. The lowest
+  // band reaches above an old crown's largest crown width (its shade crown below it, whose lowest branches reach 0.70 to
+  // 0.82 of it: D. D. Marshall, G. P. Johnson and D. W. Hann, "Crown profile equations for stand-grown western hemlock
+  // trees in northwestern Oregon", Canadian Journal of Forest Research 33(11), 2059-2066, 2003,
+  // https://doi.org/10.1139/x03-126, after D. W. Hann, Forest Science 45(2), 217-225, 1999), so the base takes that
+  // width's reach: a frustum based at the lowest whorl's reach left up to 0.65 of an old crown's sprays outside it
+  // with the line's own slope, or blunted its top to 0.6 to 0.9 of its base, past the top branches, with the slope
+  // fitted through that base (KB-PROCEDURAL-ALPSCROWN1).
+  const length = Math.max(1e-6, form.crownLength),
+    band = ((height - bottom) / GAP_BANDS - (form.crownBase - bottom)) / length;
+  let a = 0;
+  for (let k = 0; k <= 64; k++) a = Math.max(a, BRANCH_REACH * Math.min(1, reach((k / 64) * Math.max(0, Math.min(1, band)))));
   let sz = 0,
-    sr = 0,
     szz = 0,
     szr = 0;
   for (let k = 0; k < 64; k++) {
-    const z = (k + 0.5) / 64,
-      r = reach(z);
+    const z = (k + 0.5) / 64;
     sz += z;
-    sr += r;
     szz += z * z;
-    szr += z * r;
+    szr += z * BRANCH_REACH * reach(z);
   }
-  const b = (64 * szr - sz * sr) / (64 * szz - sz * sz),
-    a = (sr - b * sz) / 64,
+  const b = (szr - a * sz) / szz,
     half = (height - bottom) / 2;
   if (!(half > 0 && a > 0)) return undefined;
   const rb = halfWidth * a,
@@ -168,42 +187,8 @@ function crownLightOf(
 
 const BREAST = 1.37;
 
-/**
- * Seen from the side, the column round the stem that a whorl's sprays leave (half width `inner`, the sprays' first
- * row's distance from the axis) is crossed by a path of about 2 inner through the crown's foliage, so Beer-Lambert with
- * the crown's own extinction (the {@link crownLightOf} of this canopy) puts foliage over 1 - exp(-extinction 2 inner)
- * of it. Each whorl's upright band reaches half that share of the internode below and above past its own width, so
- * each internode holds the share once (the inner crown's foliage on internodal and epicormic shoots: H. Ishii and
- * E. D. Ford, "The role of epicormic shoot production in maintaining foliage in old Pseudotsuga menziesii trees",
- * Canadian Journal of Botany 79(3), 251-264, 2001); the band's hub is the cut-out's whole part, so the share drawn is
- * the share placed. Before, the upright bands began 12 percent out and the column held only the stem and what the
- * outer sprays put in front of it (KB-LOOK-TV-SPECKLE). The bands only reach up into internodes above a whorl and down
- * into those below the next one, so the canopy's lowest point, and with it the crown's cone, stays as it was.
- */
-function columnFoliage(
-  canopy: Mesh,
-  column: readonly number[],
-  form: ConiferForm,
-  height: number,
-  halfWidth: number,
-  reach: (z: number) => number,
-  clumping: number,
-  spacing: number,
-): void {
-  const light = crownLightOf(
-    form,
-    { positions: canopy.p } as unknown as GeometryData,
-    height,
-    halfWidth,
-    reach,
-    clumping,
-    spacing,
-    canopy.low,
-  );
-  if (!light) return;
-  for (let k = 0; k < column.length; k += 3)
-    canopy.p[column[k] * 3 + 1] += 0.5 * (1 - Math.exp(-light.extinction * 2 * column[k + 2])) * column[k + 1];
-}
+// A branch's horizontal reach over the crown profile's, on the mean: each reaches 0.85 to 1.0 of it, uniform.
+const BRANCH_REACH = 0.925;
 
 // Each live mesh's sprays as built, [length, widest half width] in metres: the scale its cut-out's shoots draw at.
 const spraysOf = new WeakMap<ConiferMesh, [number, number][]>();
@@ -226,12 +211,21 @@ class Mesh {
   bend: number[] = [];
   /** The lowest point of spray outlines the mesh stands fronds in instead of drawing (KB-PROCEDURAL-SHOOTSCALE1). */
   low = Infinity;
+  /** The highest point of those outlines: no frond stands above it (KB-PROCEDURAL-ALPSCROWN1). */
+  high = -Infinity;
+  /**
+   * The ground under a krummholz shrub (0; -Infinity for a tree): its limbs lie on it, so no outline row and no frond
+   * reaches below it (KB-PROCEDURAL-ALPSCROWN1).
+   */
+  floor = -Infinity;
   /**
    * The middle ring's boughs (KB-PROCEDURAL-SHOOTSCALE3): 1 for a bough's vertex, 0 for every other (the whorls' hubs);
    * and each bough's growth over the near frond on its branch, along and across.
    */
   boughs?: number[];
   grow: [number, number][] = [];
+  /** A ring that stands fronds: its whorls' hub vertices (`hubsOf`). */
+  hubs: number[] = [];
   vertex(x: number, y: number, z: number, u: number, v: number, bx = 0, by = 0, bz = 0): number {
     this.p.push(x, y, z);
     this.uv.push(u, v);
@@ -428,11 +422,10 @@ function spray(
   // (KB-PROCEDURAL-SPRAYFACING1); callers alternate it from spray to spray.
   flip = false,
   upright = 0.45,
-  // The internodes below and above the whorl (0 for none), and where to record the upright band's hub vertices: each
-  // as [vertex, the internode it reaches into (negative below), inner], raised or lowered once the crown's extinction
-  // is known (KB-LOOK-TV-SPECKLE, see `columnFoliage`).
+  // The internodes below and above the whorl (0 for none), and whether the near ring stands the inner crown's fronds
+  // in them (`FrondJob.interior`).
   gap: readonly [number, number] = [0, 0],
-  column?: number[],
+  interior = false,
   // The near ring's fronds (KB-PROCEDURAL-SHOOTSCALE1): the bands keep only their hub rows, and the rest of each band's
   // outline is a job its fronds are stood in once the crown's count is known (`fronds`).
   jobs?: FrondJob[],
@@ -440,8 +433,7 @@ function spray(
   const rows = detail === 2 ? 4 : 3,
     band = (upright: boolean, width: number) => {
       const cols = detail === 2 && !upright ? 2 : 1,
-        // An upright band with an internode beside it stands from the stem too (KB-LOOK-TV-SPECKLE).
-        hub = upright ? column !== undefined && gap[0] + gap[1] > 0 : around > 0,
+        hub = !upright && around > 0,
         inner = Math.hypot(at(0.12)[0], at(0.12)[2]);
       const first = m.p.length / 3;
       for (let i = hub ? -1 : 0; i <= rows; i++) {
@@ -457,15 +449,17 @@ function spray(
           const u = (j / cols) * 2 - 1,
             l = u * w,
             x = upright ? px : px - dz * l,
-            y = upright ? py + l * 0.8 : py - 0.3 * Math.min(w, own) * u * u,
+            // A ground-lying limb's outline stops at the ground.
+            y = Math.max(m.floor, upright ? py + l * 0.8 : py - 0.3 * Math.min(w, own) * u * u),
             z = upright ? pz : pz + dx * l;
           // The outline's rows the fronds replace: their lowest point still bounds the crown's cone.
           if (jobs && i > 0) {
             m.low = Math.min(m.low, y);
+            m.high = Math.max(m.high, y);
             continue;
           }
           const v = m.vertex(x, y, z, t, j / cols, x - cx, y - cy, z - cz);
-          if (upright && hub && i <= 0) column?.push(v, u > 0 ? gap[1] : -gap[0], inner);
+          if (jobs) m.hubs.push(v);
         }
       }
       for (let i = 0; i < (jobs ? 0 : rows) + (hub ? 1 : 0); i++)
@@ -480,6 +474,30 @@ function spray(
   band(false, half);
   if (detail >= 1) band(true, half * upright);
   jobs?.push({ at, dx, dz, length, half, upright, flip, centre: [cx, cy, cz] });
+  if (jobs && interior && gap[0] + gap[1] > 0) {
+    // The inner crown between whorls (KB-LOOK-TV-SPECKLE): an upright outline in the branch's plane from the stem's
+    // surface out to the hub's end, half the internode below the whorl and half above (see `FrondJob.interior`).
+    const [x0, h, z0] = at(0),
+      r0 = Math.hypot(x0, z0),
+      r1 = Math.max(r0, Math.hypot(at(0.12)[0], at(0.12)[2]));
+    let outer = 0;
+    for (let k = 0; k <= 16; k++) {
+      const t = 0.12 + (0.88 * k) / 16,
+        [x, , z] = at(t);
+      outer = Math.max(outer, Math.hypot(Math.hypot(x, z), half * sprayProfile(t)));
+    }
+    jobs.push({
+      at: (t) => [dx * (r0 + t * (r1 - r0)), h, dz * (r0 + t * (r1 - r0))],
+      dx,
+      dz,
+      length,
+      half,
+      upright,
+      flip,
+      centre: [cx, cy, cz],
+      interior: { span: r1 - r0, below: gap[0] / 2, above: gap[1] / 2, outer },
+    });
+  }
 }
 
 /** One near spray's outline, its fronds stood in once the crown's count is known (KB-PROCEDURAL-SHOOTSCALE1). */
@@ -492,6 +510,14 @@ interface FrondJob {
   readonly upright: number;
   readonly flip: boolean;
   readonly centre: readonly [number, number, number];
+  /**
+   * The inner crown's foliage between whorls (KB-LOOK-TV-SPECKLE, KB-PROCEDURAL-ALPSCROWN1): fronds on the internodal
+   * and epicormic shoots near the stem (H. Ishii and E. D. Ford, "The role of epicormic shoot production in maintaining
+   * foliage in old Pseudotsuga menziesii trees", Canadian Journal of Botany 79(3), 251-264, 2001) stand upright in the
+   * branch's plane over `at`'s line, `span` metres out from the stem, from `below` under it to `above` over it, inside
+   * `outer` from the axis. Their keys are solved with the rest, so the column round the stem holds Beer-Lambert's gap.
+   */
+  readonly interior?: { readonly span: number; readonly below: number; readonly above: number; readonly outer: number };
 }
 
 // A 32-bit integer hash to [0, 1) (M. Jarzynski and M. Olano, "Hash functions for GPU rendering", JCGT 9(3), 2020: PCG).
@@ -512,10 +538,12 @@ const R2 = [0.7548776662466927, 0.5698402909980532] as const;
  * fronds of key at most `key` stand `key` to a square metre of rectangle, and every smaller key is an even thinning of
  * them (the stochastic simplification of R. L. Cook, J. Halstead, M. Planck and D. Ryu, "Stochastic simplification of
  * aggregate detail", ACM TOG 26(3), 2007, https://doi.org/10.1145/1276377.1276476). A frond leaves its twig 34 to 57
- * degrees forward towards its own side, as a branch's laterals do (the cut-out's shoots leave at 52), rolled up to 17
- * degrees about its axis. Fronds reaching below `bottom`, out past the outline's reach from the stem's axis or in past
- * the stem's surface are left out, so the crown's cone and width stay the outlines' and the column round the stem keeps the
- * share its hub draws (KB-LOOK-TV-SPECKLE). Returns each frond's key.
+ * degrees forward towards its own side, as a branch's laterals do (the cut-out's shoots leave at 52), rolled
+ * up to 45 degrees about its axis (the inner crown's, `FrondJob.interior`, any way about it), as STAR's
+ * shoots at random take them (KB-PROCEDURAL-ALPSCROWN1; a middle-ring bough, which stands for many fronds in its
+ * branch's spray plane, up to 17). Fronds reaching below `bottom` or above `top`, out past the outline's reach from the
+ * stem's axis or in past the stem's surface are left out, so the crown's cone, height and width stay the outlines'.
+ * Returns each frond's key.
  */
 function fronds(
   m: Mesh,
@@ -523,9 +551,12 @@ function fronds(
   size: number,
   key: number,
   bottom: number,
+  top: number,
   seed: number,
   lengths: [number, number][],
   base = Infinity,
+  // The near ring's median frond, length and side in metres (`FrondPlan.near`).
+  near?: readonly [number, number],
 ): number[] {
   const keys: number[] = [],
     mid = (FROND_BASE + 1) / 2,
@@ -537,13 +568,14 @@ function fronds(
       [1, 0.5],
     ];
   jobs.forEach((job, n) => {
-    for (const up of [false, true]) {
+    const inside = job.interior;
+    for (const up of inside ? [true] : [false, true]) {
       const reach = up ? job.half * job.upright * 0.8 : job.half,
-        area = 0.88 * job.length * 2 * reach;
+        area = inside ? inside.span * (inside.below + inside.above) : 0.88 * job.length * 2 * reach;
       if (!(area > 0)) continue;
       // The outline's reach from the stem's axis, outermost and innermost: fronds stand inside it.
-      let outer = 0;
-      for (let k = 0; k <= 16; k++) {
+      let outer = inside?.outer ?? 0;
+      for (let k = 0; !inside && k <= 16; k++) {
         const t = 0.12 + (0.88 * k) / 16,
           [x, , z] = job.at(t);
         outer = Math.max(outer, Math.hypot(Math.hypot(x, z), job.half * sprayProfile(t)));
@@ -560,11 +592,11 @@ function fronds(
       for (let i = 0; ; i++) {
         const k = (i + offset) / area;
         if (k > key) break;
-        const t = 0.12 + 0.88 * ((h0 + i * R2[0]) % 1),
+        const t = inside ? (h0 + i * R2[0]) % 1 : 0.12 + 0.88 * ((h0 + i * R2[0]) % 1),
           s = 2 * ((h1 + i * R2[1]) % 1) - 1,
           wide = sprayProfile(t);
-        if (Math.abs(s) > wide) continue;
-        const y = s * reach,
+        if (!inside && Math.abs(s) > wide) continue;
+        const y = inside ? ((s + 1) / 2) * (inside.below + inside.above) - inside.below : s * reach,
           p = job.at(t),
           q = job.at(Math.min(1, t + 1e-3)),
           r = job.at(Math.max(0, t - 1e-3)),
@@ -578,7 +610,7 @@ function fronds(
           nrm = [ey[1] * ea[2] - ey[2] * ea[1], ey[2] * ea[0] - ey[0] * ea[2], ey[0] * ea[1] - ey[1] * ea[0]],
           salt2 = (Math.imul(salt, 7919) + i) >>> 0,
           angle = (s < 0 ? -1 : 1) * (0.6 + 0.4 * unit(salt2)),
-          roll = (unit(salt2 ^ 0x5bd1e995) - 0.5) * 0.6,
+          roll = (unit(salt2 ^ 0x5bd1e995) - 0.5) * (base < Infinity ? 0.6 : Math.PI),
           ca = Math.cos(angle),
           sa = Math.sin(angle),
           cr = Math.cos(roll),
@@ -587,18 +619,23 @@ function fronds(
           wing = [0, 1, 2].map((c) => (cr * (-sa * ea[c] + ca * ey[c]) + sr * nrm[c]) * side),
           centre = [p[0] + ey[0] * y, p[1] + ey[1] * y + sag, p[2] + ey[2] * y],
           corner = (a: number, w: number) => [0, 1, 2].map((c) => centre[c] + dir[c] * length * (a - mid) + wing[c] * w),
-          corners = [corner(FROND_BASE, 1), corner(FROND_BASE, -1), corner(1, 0)];
-        if (Math.min(corners[0][1], corners[1][1], corners[2][1]) < bottom) continue;
+          corners = [corner(FROND_BASE, 1), corner(FROND_BASE, -1), corner(1, 0)],
+          // A frond on a ground-lying limb rests on the ground rather than passing under it: a krummholz limb's foliage
+          // is ascending shoots above the prostrate stem (KB-PROCEDURAL-ALPSCROWN1).
+          lift = m.floor - Math.min(corners[0][1], corners[1][1], corners[2][1]);
+        if (lift > 0) for (const c of corners) c[1] += lift;
+        if (Math.min(corners[0][1], corners[1][1], corners[2][1]) < bottom || Math.max(corners[0][1], corners[1][1], corners[2][1]) > top) continue;
         if (corners.some(([x, , z]) => Math.hypot(x, z) > outer || Math.hypot(x, z) < inner)) continue;
         const [cx, cy, cz] = job.centre,
           first = m.p.length / 3;
         corners.forEach(([x, cy2, z], c) => m.vertex(x, cy2, z, uv[c][0], uv[c][1], x - cx, cy2 - cy, z - cz));
-        // A bough (KB-PROCEDURAL-SHOOTSCALE3): its growth over the near frond on its branch (the species' frond, or
-        // the branch's outline where that is shorter), along and across, for the ring's copy count (`boughTiles`).
+        // A bough (KB-PROCEDURAL-SHOOTSCALE3): its growth over the near ring's median frond (`near`; without it the near
+        // frond on its branch, the species' frond or the branch's outline where that is shorter), along and across, for
+        // the ring's copy count (`boughTiles`).
         if (m.boughs && base < Infinity) {
           const frond = Math.min(base, 0.88 * job.length);
           m.boughs.fill(1, m.boughs.length - 3);
-          m.grow.push([length / frond, side / (SPRAY_HALF * frond)]);
+          m.grow.push(near ? [length / near[0], side / near[1]] : [length / frond, side / (SPRAY_HALF * frond)]);
         }
         // Front up on the cupped band; the upright band's fronts alternate sides (KB-PROCEDURAL-SPRAYFACING1).
         if (up && job.flip !== ((i & 1) === 1)) m.i.push(first, first + 1, first + 2);
@@ -639,6 +676,34 @@ interface FrondPlan {
    * grown to the ring's triangles, through the needle cut-out, in place of whole sprays.
    */
   readonly boughs?: boolean;
+  /**
+   * The near ring's median frond, length and side in metres (KB-PROCEDURAL-ALPSCROWN1): the middle ring's tile copies
+   * are its boughs' growth over it, so its shoots draw at the near ring's median scale. Over each bough's own branch's
+   * frond instead, a sapling whose short branches cut its near fronds to 0.24 to 0.57 m (a European larch's) weighted
+   * the near ring's scale by fronds and the middle ring's by boughs, and its shoots drew at 1.25 of the near ring's.
+   */
+  readonly near?: readonly [number, number];
+  /**
+   * A krummholz shrub's frame, the lowest and highest point of its stem, limbs, hubs, leader and spray outlines before
+   * its fit, given the near ring's (KB-PROCEDURAL-ALPSCROWN1): the middle ring's wider sprays reach further, so fitted
+   * to its own frame its boughs took another vertical scale than the near fronds.
+   */
+  readonly frame?: readonly [number, number];
+  /**
+   * The near fronds band by band (KB-PROCEDURAL-ALPSCROWN1): the crown's cone from `bottom` to `top` in
+   * {@link GAP_BANDS} equal bands, top first, each split into its outer fronds and its inner ones (the frond's centre
+   * nearer the axis than the column's `half` width plus half the frond's length, so it can cover the column round the
+   * stem), each class with its own key, `keys[2 b]` and `keys[2 b + 1]`. A frond stands in the band of its centre's
+   * height as built (a krummholz shrub's after its fit) when its key is at most `over` times its class's, and keeps its
+   * key over its class's, so one cut at 1 is every class's own.
+   */
+  readonly bands?: {
+    readonly top: number;
+    readonly bottom: number;
+    readonly half: number;
+    readonly keys: readonly number[];
+    readonly over: number;
+  };
 }
 
 /**
@@ -652,6 +717,10 @@ export interface BoughTiles {
   readonly copies: readonly [number, number];
 }
 const tilesOf = new WeakMap<ConiferMesh, BoughTiles>();
+// A frond ring's whorl hub vertices, drawn solid (`coniferLevels`).
+const hubsOf = new WeakMap<ConiferMesh, Uint32Array>();
+// A krummholz shrub's frame before its fit (`FrondPlan.frame`).
+const frameOf = new WeakMap<ConiferMesh, readonly [number, number]>();
 
 // A bough ring's tiles (`BoughTiles`) from its canopy: the copies the median bough's growth over its near frond takes
 // (the tile at the near frond's size), at least one.
@@ -680,12 +749,17 @@ function boughTiles(canopy: GeometryData, boughs: readonly number[], grow: reado
   return { uv, copies };
 }
 
-// Each near mesh's fronds: every canopy triangle's key (0 for the hub and leader), the key they were cut at, and the
-// fronds' count.
-const frondsOf = new WeakMap<
-  ConiferMesh,
-  { keys: Float32Array; key: number; count: number; size: number; solid: number }
->();
+// Each near mesh's fronds: every canopy triangle's key (0 for the hub and leader), the key they were cut at, the
+// fronds' count, and solved band by band each triangle's class (1 for an inner frond, `FrondPlan.bands`).
+interface FrondCut {
+  keys: Float64Array;
+  key: number;
+  count: number;
+  size: number;
+  solid: number;
+  inner?: Uint8Array;
+}
+const frondsOf = new WeakMap<ConiferMesh, FrondCut>();
 
 /**
  * A frond's length in metres (KB-PROCEDURAL-SHOOTSCALE1): the measured mean spray of a scale-leaved species, else the
@@ -725,7 +799,7 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
   const form = coniferForm(species, options),
     rand = random(seed * 2654435761 + 97),
     trunk = new Mesh(),
-    canopy = Object.assign(new Mesh(), plan?.boughs ? { boughs: [] as number[] } : {}),
+    canopy = Object.assign(new Mesh(), plan?.boughs ? { boughs: [] as number[] } : {}, s.krummholz ? { floor: 0 } : {}),
     top = stem(trunk, s, form, detail, condition, rand),
     H = form.height,
     reach = profile(s, form.age),
@@ -762,7 +836,6 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
     halfWidth = form.crownWidth / 2,
     live = condition === 'live',
     built: [number, number][] = [],
-    column: number[] = [],
     jobs: FrondJob[] | undefined = live && (detail === 2 || (detail === 1 && plan?.boughs)) ? [] : undefined;
   if (detail === 0 && live) {
     // Far trees: a cone skirt per whorl tier from the next tier's height down to its own reach.
@@ -814,7 +887,8 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
           dz = Math.sin(yaw),
           // Upper branches angle up, lower ones out and down.
           angle = ((s.branchAngle - 22 * Math.max(0, z - 0.5) * 2 + 8 * Math.max(0, 0.3 - z)) * Math.PI) / 180,
-          horizontal = halfWidth * reach(z) * (0.85 + 0.15 * rand()) * (ragged > 0 ? 1 - ragged * rand() : 1),
+          horizontal =
+            halfWidth * reach(z) * (BRANCH_REACH - 0.075 + 0.15 * rand()) * (ragged > 0 ? 1 - ragged * rand() : 1),
           length = Math.max(0.15, horizontal / Math.max(0.3, Math.sin(angle))),
           r0 = coniferStemRadius(h, H, form.dbh, s.flare),
           cedar = !s.whorled,
@@ -847,7 +921,7 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
             s.upright,
             [k > 0 ? h - whorls[k - 1] : 0, (k + 1 < whorls.length ? whorls[k + 1] : H) - h],
             // The near ring only: the middle ring keeps its third of the near ring's triangles.
-            detail === 2 ? column : undefined,
+            detail === 2,
             jobs,
           );
         }
@@ -888,17 +962,41 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
       }
     }
   }
-  if (column.length) columnFoliage(canopy, column, form, H, halfWidth, reach, s.shootClumping, form.whorlSpacing);
-  let cut: { keys: Float32Array; key: number; count: number; size: number; solid: number } | undefined;
+  let cut: FrondCut | undefined;
+  const lengths: [number, number][] = [],
+    // A krummholz shrub's frame as built, before its fit: the lowest and highest of its stem, limbs, hubs, leader and
+    // spray outlines, its fronds standing between them; the middle ring takes the near ring's (`FrondPlan.frame`).
+    moves = (m: Mesh, k: number) => m === canopy || m.p[k] !== 0,
+    frame: readonly [number, number] | undefined =
+      s.krummholz && live
+        ? (plan?.frame ??
+          (() => {
+            let low = canopy.low,
+              high = canopy.high;
+            // Every vertex but the stem's ring on the ground (y exactly 0).
+            for (const m of [canopy, trunk])
+              for (let k = 1; k < m.p.length; k += 3)
+                if (moves(m, k)) {
+                  low = Math.min(low, m.p[k]);
+                  high = Math.max(high, m.p[k]);
+                }
+            return [low, high] as const;
+          })())
+        : undefined;
   if (jobs?.length) {
     const density = plan?.density ?? coniferDensityCap(),
       size = Math.max(frondSize(s, density), plan?.size ?? 0),
       solid = canopy.i.length / 3,
       shape = { positions: canopy.p } as unknown as GeometryData,
       light = crownLightOf(form, shape, H, halfWidth, reach, s.shootClumping, form.whorlSpacing, canopy.low);
-    let bottom = canopy.low;
-    for (let k = 1; k < canopy.p.length; k += 3) bottom = Math.min(bottom, canopy.p[k]);
-    let key = plan?.key;
+    let bottom = canopy.low,
+      top = canopy.high;
+    for (let k = 1; k < canopy.p.length; k += 3) {
+      bottom = Math.min(bottom, canopy.p[k]);
+      top = Math.max(top, canopy.p[k]);
+    }
+    if (frame) [bottom, top] = frame;
+    let key = plan?.bands ? plan.bands.over * Math.max(...plan.bands.keys) : plan?.key;
     if (key === undefined) {
       // Beer-Lambert's count: N fronds lying at random, each a triangle of its cut-out's outline (about 0.645 of it
       // needles at the cap, seen at half its area on the mean over directions), give the crown's extinction over its
@@ -920,37 +1018,33 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
         count = light ? (2 * light.extinction * volume) / (kite * 0.645) : 0;
       key = ((plan?.over ?? 1) * count) / Math.max(1e-9, outline * OUTLINE_SHARE);
     }
-    const lengths: [number, number][] = [],
-      keys = fronds(
+    const keys = fronds(
         canopy,
         jobs,
         size,
         key,
         bottom,
+        top,
         seed,
         lengths,
         plan?.boughs ? frondSize(s, density) : Infinity,
+        plan?.near,
       ),
-      all = new Float32Array(solid + keys.length);
+      all = new Float64Array(solid + keys.length);
     all.set(keys, solid);
     cut = { keys: all, key, count: keys.length, size, solid };
-    for (const l of lengths) built.push(l);
   }
-  // A krummholz shrub rests on the ground and stands its height: its cupped sprays and fronds hang below their limbs
-  // and its upturned tips rise past the stem, so the built shrub is fitted between 2 cm and its height by one vertical
-  // scale and shift (the stem's ground ring stays put), which keeps every triangle's winding. A clamp of the built
-  // vertices folded the cards that crossed it (KB-PROCEDURAL-ALPSCROWN1).
-  if (s.krummholz && live) {
-    // Every vertex but the stem's ring on the ground (y exactly 0).
-    const moves = (m: Mesh, k: number) => m === canopy || m.p[k] !== 0;
-    let low = Infinity,
-      high = -Infinity;
-    for (const m of [canopy, trunk])
-      for (let k = 1; k < m.p.length; k += 3)
-        if (moves(m, k)) {
-          low = Math.min(low, m.p[k]);
-          high = Math.max(high, m.p[k]);
-        }
+  // A krummholz shrub rests on the ground and stands its height: its limbs lie on the ground, their outlines and fronds
+  // stopping there (`Mesh.floor`), and its upturned tips rise past the stem, so the built shrub is fitted between 2 cm
+  // and its height by one vertical scale (the stem's ground ring stays put), which keeps every triangle's winding. With
+  // the outlines' sagging edges hanging 0.72 m under the limbs, the fit scaled a mature mountain pine by 0.73 and lifted
+  // its limbs 0.55 m off the ground, its lowest frond 0.22 m above its cone's base (KB-PROCEDURAL-ALPSCROWN1). A clamp of the built vertices
+  // folded the cards that crossed it. The fit is the shrub's frame's (stem, limbs, hubs, leader and spray outlines),
+  // whose fronds stand inside its height: fitted to its fronds too, each ring took its own scale, the middle ring's
+  // grown boughs reaching further than the near fronds, and its shoots drew at 0.77 of the near ring's metres an image
+  // unit (KB-PROCEDURAL-ALPSCROWN1).
+  if (frame) {
+    const [low, high] = frame;
     if (high > low) {
       const b = (H - 0.02) / (high - low),
         a = 0.02 - b * low;
@@ -959,6 +1053,8 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
       canopy.low = Math.max(0.02, a + b * canopy.low);
     }
   }
+  if (cut && plan?.bands) cut = bandFronds(canopy, cut, lengths, plan.bands);
+  for (const l of lengths) built.push(l);
   const needles = canopy.finish(0.5),
     crown = live
       ? crownLightOf(form, needles, H, halfWidth, reach, s.shootClumping, form.whorlSpacing, canopy.low)
@@ -973,8 +1069,64 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
   };
   if (built.length) spraysOf.set(mesh, built);
   if (cut) frondsOf.set(mesh, cut);
+  if (canopy.hubs.length) hubsOf.set(mesh, Uint32Array.from(canopy.hubs));
+  if (frame) frameOf.set(mesh, frame);
   if (canopy.boughs && canopy.grow.length) tilesOf.set(mesh, boughTiles(needles, canopy.boughs, canopy.grow));
   return mesh;
+}
+
+/**
+ * Keeps each frond whose key is at most `over` times its class's (`FrondPlan.bands`): the band of its centre's height,
+ * and inner or outer by its centre's distance from the axis; its key over its class's (KB-PROCEDURAL-ALPSCROWN1).
+ * Every frond is one triangle on three vertices of its own after the rest of the canopy (`fronds`), so the dropped
+ * fronds' vertices go with them; `lengths` keeps the fronds kept.
+ */
+function bandFronds(
+  canopy: Mesh,
+  cut: FrondCut,
+  lengths: [number, number][],
+  bands: NonNullable<FrondPlan['bands']>,
+): FrondCut {
+  const { top, bottom, half, keys: unit, over } = bands,
+    I = canopy.i,
+    P = canopy.p,
+    first = cut.count ? Math.min(I[cut.solid * 3], I[cut.solid * 3 + 1], I[cut.solid * 3 + 2]) : P.length / 3,
+    keys: number[] = [],
+    inner: number[] = [],
+    kept: [number, number][] = [];
+  let v = first,
+    t = cut.solid * 3;
+  for (let f = 0; f < cut.count; f++) {
+    const tri = I.slice((cut.solid + f) * 3, (cut.solid + f) * 3 + 3),
+      centre = [0, 1, 2].map((c) => (P[tri[0] * 3 + c] + P[tri[1] * 3 + c] + P[tri[2] * 3 + c]) / 3),
+      band = Math.min(GAP_BANDS - 1, Math.max(0, Math.floor(((top - centre[1]) / (top - bottom)) * GAP_BANDS))),
+      within = Math.hypot(centre[0], centre[2]) < half + 0.5 * lengths[f][0] ? 1 : 0,
+      own = unit[2 * band + within],
+      k = cut.keys[cut.solid + f];
+    if (!(own > 0 && k <= over * own)) continue;
+    const base = Math.min(...tri);
+    for (let c = 0; c < 3; c++) {
+      P.copyWithin((v + c) * 3, (base + c) * 3, (base + c) * 3 + 3);
+      canopy.uv.copyWithin((v + c) * 2, (base + c) * 2, (base + c) * 2 + 2);
+      canopy.bend.copyWithin((v + c) * 3, (base + c) * 3, (base + c) * 3 + 3);
+    }
+    for (let c = 0; c < 3; c++) I[t++] = v + tri[c] - base;
+    v += 3;
+    keys.push(k / own);
+    inner.push(within);
+    kept.push(lengths[f]);
+  }
+  I.length = t;
+  P.length = v * 3;
+  canopy.uv.length = v * 2;
+  canopy.bend.length = v * 3;
+  lengths.length = 0;
+  for (const l of kept) lengths.push(l);
+  const all = new Float64Array(cut.solid + keys.length),
+    classes = new Uint8Array(cut.solid + keys.length);
+  all.set(keys, cut.solid);
+  classes.set(inner, cut.solid);
+  return { ...cut, keys: all, key: over, count: keys.length, inner: classes };
 }
 
 /** An RGBA8 image, rows top to bottom. */
@@ -1510,6 +1662,16 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
         u[k2] = region ? region[0] + across * (region[2] - region[0]) : imp.solidUv[0];
         u[k2 + 1] = region ? region[1] + g.uvs[k2] * (region[3] - region[1]) : imp.solidUv[1] * k;
       }
+      // The near ring draws its whorls' hubs solid, one point in the cut-out's hub (as the middle ring's, `boughTiles`):
+      // they show no shoots, so they have no shoot scale. Mapped at their own size they drew the solid hub at up to 1.8
+      // times the fronds' metres an image unit, and in a sparse sapling, whose hub triangles outnumber its fronds, the
+      // near ring's median scale was a hub's (KB-PROCEDURAL-ALPSCROWN1).
+      const hubs = g === near.canopy && region ? hubsOf.get(near) : undefined;
+      if (hubs && region)
+        for (const v of hubs) {
+          u[v * 2] = region[0] + 0.5 * (region[2] - region[0]);
+          u[v * 2 + 1] = region[1] + (FROND_BASE / 2) * (region[3] - region[1]);
+        }
       return u;
     },
     far = grown ? imp.geometry.uvs.map((v, i) => (i & 1 ? v * k : v)) : imp.geometry.uvs,
@@ -1637,6 +1799,8 @@ function fitFronds(
   budget: number,
   density: number,
   start = 0,
+  // The near ring's cone, its fronds then solved band by band (`fitBands`).
+  cone?: GapCone,
 ): { mesh: ConiferMesh; gap: CrownGap; key: number; size: number } {
   let size = start,
     last: [number, number] | undefined,
@@ -1717,7 +1881,53 @@ function fitFronds(
   }
   // The last pass stands unless it is over budget or missed its target that a kept pass came closer to.
   if (best && (spent || (gap.at(key) > target(gap) + 0.01 && best.open < gap.at(key)))) ({ key, size, gap } = best);
+  if (cone && budget === Infinity) return fitColumn(build, gapOf, key, density, size, cone);
   return { mesh: build({ density, key, size }), gap, key, size };
+}
+
+/**
+ * The near fronds with the column round the stem solved band by band (KB-PROCEDURAL-ALPSCROWN1, KB-LOOK-TV-SPECKLE).
+ * One key for the whole crown met the crown's gap on the mean and missed the column: in a slow old tree the whorls
+ * crowd at the top, whose narrow cone the column covers whole (a mature Douglas-fir's fronds 2.0 m2 a m3 of cone at the
+ * base to 6.3 near the top), and a sparse crown's few long fronds (a mature Swiss stone pine's 1.9 m) stand across it,
+ * so those columns closed 0.10 and 0.23 past Beer-Lambert, while a spruce's and a cedar's, whose fronds stand in the
+ * upright planes of their branches (seen edge on along the line through the stem), stayed 0.11 to 0.12 open without
+ * solid strips at the stem that closed the others further. Beer-Lambert holds in every part of a crown of shoots placed
+ * at random (T. Nilson, "A theoretical analysis of the frequency of gaps in plant stands", Agricultural Meteorology 8,
+ * 25-38, 1971; by layers, M. Monsi and T. Saeki, "On the factor light in plant communities and its importance for
+ * matter production", 1953, translated in Annals of Botany 95(3), 549-567, 2005, https://doi.org/10.1093/aob/mci052),
+ * and a crown's projection through its axis is fixed by its shells from the inside out (onion peeling: C. J. Dasch,
+ * "One-dimensional tomography: a comparison of Abel, onion-peeling, and filtered backprojection methods", Applied
+ * Optics 31(8), 1146-1152, 1992, https://doi.org/10.1364/AO.31.001146). So the fronds that can stand in front of the
+ * column (`FrondPlan.bands`' inner fronds, the inner crown's between whorls among them, `FrondJob.interior`) take a key
+ * of their own in each of the cone's `GAP_BANDS` bands, the one that leaves that band's column its Beer-Lambert gap,
+ * and the rest one key that leaves the whole cone its gap; the fronds' keys are an even thinning, so each is a quantile.
+ * Fronds standing across a band's edge or the column's cover cells of the next, so the keys are solved four times over
+ * on the fronds as they then stand, starting from `key`, the whole crown's.
+ */
+function fitColumn(
+  build: (plan: FrondPlan) => ConiferMesh,
+  gapOf: (mesh: ConiferMesh) => CrownGap,
+  key: number,
+  density: number,
+  size: number,
+  cone: GapCone,
+): { mesh: ConiferMesh; gap: CrownGap; key: number; size: number } {
+  const top = cone.height + cone.radius[1],
+    bottom = cone.height - cone.radius[1],
+    half = COLUMN * cone.radius[0],
+    over = 2;
+  let keys = new Array<number>(2 * GAP_BANDS).fill(key),
+    saturation: ColumnSaturation | undefined;
+  for (let pass = 0; pass < COLUMN_PASSES; pass++) {
+    const solvedMesh = build({ density, size, bands: { top, bottom, half, keys, over } }),
+      solved = gapOf(solvedMesh),
+      fit = columnKeys(solved, over, pass === COLUMN_PASSES - 1, saturation);
+    saturation = fit.saturation;
+    keys = keys.map((k, c) => k * (c & 1 ? fit.inner[c >> 1] : fit.outer));
+  }
+  const mesh = build({ density, size, bands: { top, bottom, half, keys, over: 1 } });
+  return { mesh, gap: gapOf(mesh), key: 1, size };
 }
 
 // Solves a live tree's rings against its crown's gap (KB-PROCEDURAL-CROWNGAP1). The near ring's fronds stand at the
@@ -1741,22 +1951,36 @@ function fitSprays(
     density = coniferDensityCap(size),
     near = fitFronds(
       (plan) => conifer(species, { ...options, detail: 2 }, 1, plan),
-      (mesh) => crownGap(mesh.canopy, cone, texels, rows, frondsOf.get(mesh)?.keys, density),
+      (mesh) => {
+        const cut = frondsOf.get(mesh);
+        return crownGap(mesh.canopy, cone, texels, rows, cut?.keys, density, undefined, cut?.inner && {
+          inner: cut.inner,
+          half: COLUMN * cone.radius[0],
+          trunk: mesh.trunk,
+        });
+      },
       (gap) => gap.beer,
       NEAR_TRIANGLES,
       density,
+      0,
+      cone,
     ),
     beer = near.gap.beer,
     nearGap = near.gap.at(near.key),
     nearCut = frondsOf.get(near.mesh)!,
     nearTriangles = nearCut.keys.length + near.mesh.trunk.indices.length / 3,
+    // The near ring's median frond, length and side (`FrondPlan.near`).
+    built = spraysOf.get(near.mesh) ?? [],
+    middleOf = (k: 0 | 1) => built.map((f) => f[k]).sort((a, b) => a - b)[built.length >> 1],
+    median: readonly [number, number] | undefined = built.length ? [middleOf(0), middleOf(1)] : undefined,
     // Boughs through the cut-out, their size starting where the near fronds' needle area (0.645 of each at the cap) fits the
     // middle ring's triangles.
     room = Math.min(MIDDLE_TRIANGLES, Math.floor(nearTriangles / 3) - 1),
     // The boughs repeat the cut-out's tile at the near fronds' scale inside the cut-out's outline read once
     // (KB-PROCEDURAL-SHOOTSCALE3): a texel is drawn where both are.
     middle = fitFronds(
-      (plan) => conifer(species, { ...options, detail: 1 }, 1, { ...plan, boughs: true }),
+      (plan) =>
+        conifer(species, { ...options, detail: 1 }, 1, { ...plan, boughs: true, frame: frameOf.get(near.mesh), near: median }),
       (mesh) => crownGap(mesh.canopy, cone, texels, rows, frondsOf.get(mesh)?.keys, density, tilesOf.get(mesh)),
       () => nearGap,
       room,

@@ -398,8 +398,48 @@ test("a tree's needle area is its species' measured foliage weight at its size t
   assert.ok(coniferNeedleArea(larch) > coniferNeedleArea(fir));
 });
 
+// A live crown's cone from its species' profile (docs: conifers.ts `profile` and `crownLightOf`): the branch reach at
+// relative crown height z over the widest, (1 - z^q)^p, q blunter with age, an old crown's lowest 15 percent pulled in
+// by up to 0.3; each branch reaches 0.85 to 1.0 of it (0.925 on the mean). The base is the widest mean reach in the
+// cone's lowest sixth (from `bottom`, its height 2 V), the top the least-squares line through the mean reach at 64 even
+// heights with that base held.
+function expectedCone(id, form, bottom, V) {
+  const s = species.CONIFER_SPECIES[id],
+    old = Math.min(1, Math.max(0, (form.age - 40) / 160)),
+    q = 1 + (s.oldTop - 1) * old,
+    raw = (z) => (1 - Math.min(1, z) ** q) ** s.profile * (old > 0 ? 1 - 0.3 * old * Math.max(0, 1 - z / 0.15) : 1);
+  let max = 0;
+  for (let k = 0; k <= 64; k++) max = Math.max(max, raw(k / 64));
+  const reach = (z) => (0.925 * raw(z)) / max,
+    band = Math.max(0, Math.min(1, ((2 * V) / 6 - (form.crownBase - bottom)) / form.crownLength));
+  let a = 0;
+  for (let k = 0; k <= 64; k++) a = Math.max(a, Math.min(0.925, reach((k / 64) * band)));
+  let sz = 0,
+    szz = 0,
+    szr = 0;
+  for (let k = 0; k < 64; k++) {
+    const z = (k + 0.5) / 64;
+    sz += z;
+    szz += z * z;
+    szr += z * reach(z);
+  }
+  return { radius: (a * form.crownWidth) / 2, tip: Math.min(1, Math.max(0, (a + (szr - a * sz) / szz) / a)) };
+}
+
+// The densest crown over its form's cone (the crown width's and length's), m2 of needle surface a m3: the smallest
+// measured trees', the 5 cm trees of the crown inventory (a smaller tree holds its 5 cm tree's density,
+// test/conifer-alps.test.js), the densest of every tree species' (a Swiss stone pine's 9.1; the krummholz shrub has no
+// 5 cm tree).
+const densest = () => Math.max(
+  ...CONIFER_SPECIES_IDS.filter((id) => !species.CONIFER_SPECIES[id].krummholz).map((id) => {
+    const f = coniferForm(id, { height: species.coniferHeight(id, 0.05) });
+    return (coniferFoliageWeight({ ...f, dbh: 0.05 }) * coniferNeedleSurface(id)) / ((Math.PI / 3) * (f.crownWidth / 2) ** 2 * f.crownLength);
+  }),
+);
+
 test("a live conifer's cone holds its sprays and dims the sun by its genus's shoots and its own needle density", () => {
-  const densities = new Set();
+  const densities = new Set(),
+    densest5 = densest();
   const gamma = {
     'western-white-pine': 1.65,
     'western-larch': 0.25 / 0.16,
@@ -427,11 +467,15 @@ test("a live conifer's cone holds its sprays and dims the sun by its genus's sho
         volume = ((2 * Math.PI * V) / 3) * R * R * (1 + tip + tip * tip);
       assert.ok(Math.abs(density - coniferNeedleArea(m.form) / volume) < 1e-9 * density, `${id} ${age}: ${density}`);
       assert.ok(Math.abs(extinction - star * density) < 1e-12, `${id} ${age}: extinction ${extinction}`);
-      // Between the open old crowns and a dense sapling's (m2 of needle surface a m3). The densest crowns are the
-      // smallest measured trees' (a 5 cm Swiss stone pine 7.5, a high spruce 7.1): a smaller tree holds its 5 cm tree's
-      // density, no more (test/conifer-alps.test.js; before, a larch sapling 8.9 and a stone pine's 10.1).
-      assert.ok(density > 0.5 && density < 8, `${id} ${age}: density ${density}`);
-      densities.add(density.toFixed(3));
+      // Between the open old crowns and the densest measured sapling's (m2 of needle surface a m3): over its form's cone
+      // no tree is denser than the densest 5 cm tree (before, a larch sapling's and a stone pine's crowns extrapolated
+      // past the inventory, 8.9 and 10.1 over their mesh cones then). The mesh's cone is at least the crown long (it
+      // runs from the lowest spray outline, at or under the crown base, to the top) and a frustum of base R holds at
+      // least the pointed cone's volume, so over it a crown is at most that over (R / half width)^2: its base is the
+      // branches' mean reach, under the half width (KB-PROCEDURAL-ALPSCROWN1).
+      const bound = densest5 * (m.form.crownWidth / 2 / R) ** 2;
+      assert.ok(density > 0.5 && density < bound, `${id} ${age}: density ${density} against ${bound}`);
+      densities.add(density);
       // The frustum's radius over its base's at y (-1 the base, 1 the top) is 1 - k (1 + y), k = (1 - tip) / 2.
       const k = (1 - tip) / 2;
       let inside = 0,
@@ -450,14 +494,21 @@ test("a live conifer's cone holds its sprays and dims the sun by its genus's sho
       assert.ok(Math.abs(height + V - m.form.height) < 1e-6, `${id} ${age}: cone tip ${height + V}`);
       assert.ok(top <= m.form.height + 0.3, `${id} ${age}: sprays top ${top}`);
       assert.ok(inside / (p.length / 3) > 0.8, `${id} ${age}: ${inside} of ${p.length / 3} spray corners inside`);
-      const half = m.form.crownWidth / 2;
-      assert.ok(R > 0.95 * half && R < 1.25 * half, `${id} ${age}: radius ${R} for half width ${half}`);
-      assert.ok(tip >= 0 && tip < 0.4, `${id} ${age}: tip ${tip}`);
+      // The cone's base is the mean reach of the branches in its lowest band, never past them (KB-PROCEDURAL-ALPSCROWN1:
+      // the least-squares line's own intercept, 1.01 to 1.15 of the half width, outreached every branch), and its top
+      // the least-squares line through the branches' reach with that base held, from the species' crown profile.
+      const half = m.form.crownWidth / 2,
+        cone = expectedCone(id, m.form, height - V, V);
+      assert.ok(R <= 0.925 * half + 1e-9, `${id} ${age}: radius ${R} for half width ${half}`);
+      assert.ok(Math.abs(R - cone.radius) < 1e-9 * R, `${id} ${age}: radius ${R}, the branches' ${cone.radius}`);
+      assert.ok(Math.abs(tip - cone.tip) < 1e-9, `${id} ${age}: tip ${tip}, the line's ${cone.tip}`);
+      assert.ok(tip >= 0 && tip < 1, `${id} ${age}: tip ${tip}`);
       if (age === 'old') assert.ok(tip > generateConiferMesh(id, { age: 'pole' }).crown.tip, `${id}: an old crown is blunter`);
       assert.equal(clump, Math.max(0.05, m.form.whorlSpacing), `${id} ${age}: clump ${clump}`);
     }
   }
-  // One density for every species and size was the bug: each of the twenty crowns now has its own.
+  // One density for every species and size was the bug: each crown now has its own (compared whole: to three decimals a
+  // white pine pole, 3.56147, and a European larch pole, 3.56131, read as one).
   assert.equal(densities.size, CONIFER_SPECIES_IDS.length * 4);
   const levels = coniferLevels('douglas-fir', { age: 'pole' });
   assert.deepEqual(levels.crown, generateConiferMesh('douglas-fir', { age: 'pole' }).crown, 'the near mesh gives it');
@@ -511,8 +562,7 @@ test("a merged whorl's sprays stand at its own height, not spread over the whorl
         let n = 0,
           off = 0;
         for (let k = 0; k < uv.length; k += 2) {
-          // On the stem's axis the near ring's upright bands reach into the internodes (KB-LOOK-TV-SPECKLE): the cupped
-          // hub rows' edges, off the axis, still stand at their whorl.
+          // The cupped hub rows' edges, off the axis, stand at their whorl (the rows on the axis are their centres).
           if (uv[k] !== 0 || (p[(k / 2) * 3] === 0 && p[(k / 2) * 3 + 2] === 0)) continue;
           const y = p[(k / 2) * 3 + 1];
           n++;

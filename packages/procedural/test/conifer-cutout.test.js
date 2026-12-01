@@ -168,9 +168,10 @@ test('a near conifer spray drawn with its image is needle shoots, not a solid bl
       const hub = triangles(levels, levels.canopy[ring], ring).filter(
         (t) => t.to <= 0.13,
       );
-      // A spiralled species (the cedar) builds no cupped hub, its sprays start out along the branch, but every
-      // species' near upright band stands from the stem into the internodes (test/conifer-column.test.js).
-      assert.equal(hub.length > 0, CONIFER_SPECIES[species].whorled || ring === 0, `${species} ring ${ring}: hub triangles`);
+      // A spiralled species (the cedar) builds no cupped hub, its sprays start out along the branch. The column round
+      // the stem between whorls is the inner crown's fronds, solved to its Beer-Lambert gap (KB-PROCEDURAL-ALPSCROWN1,
+      // test/conifer-column.test.js), no longer upright hub strips drawn solid.
+      assert.equal(hub.length > 0, CONIFER_SPECIES[species].whorled, `${species} ring ${ring}: hub triangles`);
       for (const t of hub) assert.equal(t.share, 1, `${species} ring ${ring}: the hub is closed`);
     }
   }

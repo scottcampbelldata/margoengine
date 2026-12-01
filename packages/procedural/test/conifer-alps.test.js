@@ -264,9 +264,16 @@ test('a tree below the 5 cm crown inventory holds the 5 cm tree needle density',
     const above = coniferForm(sp, { height: h5 + 0.05 });
     assert.ok(Math.abs(coniferNeedleArea(above) / cone(above) / edge - 1) < 0.03, `${sp}: ${coniferNeedleArea(above) / cone(above)} vs ${edge}`);
   }
-  // The two saplings that broke the needle density bound now hold their 5 cm tree's.
-  for (const sp of ['european-larch', 'swiss-stone-pine'])
-    assert.ok(generateConiferMesh(sp, { age: 'sapling' }).crown.density < 8, sp);
+  // The two saplings that broke the needle density bound (8.9 and 10.1 a m3 of their mesh cones, then 1.01 to 1.15 of
+  // the half width at the base) now hold their 5 cm tree's over the form's cone.
+  for (const sp of ['european-larch', 'swiss-stone-pine']) {
+    const f = generateConiferMesh(sp, { age: 'sapling' }).form,
+      h5 = coniferHeight(sp, 0.05),
+      at5 = coniferForm(sp, { height: h5 }),
+      edge = (coniferFoliageWeight({ ...at5, dbh: 0.05 }) * coniferNeedleSurface(sp)) / cone(at5);
+    assert.ok(f.dbh < 0.05, `${sp}: ${f.dbh}`);
+    assert.ok(Math.abs(coniferNeedleArea(f) / cone(f) / edge - 1) < 1e-6, `${sp}: ${coniferNeedleArea(f) / cone(f)} vs ${edge}`);
+  }
 });
 
 // KB-PROCEDURAL-ALPSCROWN1: no whorl stood below breast height (the growth curve starts there), so a 2.3 m Swiss stone
