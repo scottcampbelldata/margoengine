@@ -11,7 +11,7 @@ from .animation import animated, export_animated
 from .bake import feed, bake_material, occlusion_socket, principled, render_uv, second_uv
 from .curves import KINDS, GeometryData, read_object
 from .gltfmat import emission as emission_of, texture_transform
-from .meshdata import triangulate_ngons, unit_tangents
+from .meshdata import render_colors, triangulate_ngons, unit_tangents
 from .writer import png, write
 
 
@@ -299,6 +299,12 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
                 needs[key] = False
         return needs[key]
 
+    def bakes_in_colors(material):
+        """True for a baked material that reads a colour attribute: its images hold the vertex colours already.
+        ponytail: top-level nodes only, a colour attribute inside a node group is not seen."""
+        return bool(material and material.node_tree and needs_baking(material)
+                    and any(node.type in ("VERTEX_COLOR", "ATTRIBUTE") for node in material.node_tree.nodes))
+
     def baked_material(material, bake):
         """The glTF material of a bake_material() result: its images as embedded textures, its constants as factors."""
         factors = bake["factors"]
@@ -386,6 +392,7 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
         mesh.loop_triangles.foreach_get("loops", triangle_loops)
         mesh.loop_triangles.foreach_get("material_index", triangle_materials)
         mesh.loops.foreach_get("vertex_index", loop_vertices)
+        colors = render_colors(mesh, loop_vertices)
         mesh.vertices.foreach_get("co", coordinates)
         if rest is not None:
             coordinates = rest.copy()
@@ -407,7 +414,7 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
         if stride == 80:
             values[:, 3] = 1
             values[:, 4:7] = normals
-            values[:, 16:20] = 1
+            values[:, 16:20] = 1 if colors is None else colors  # COLOR_0 multiplies the base colour (glTF 2.0)
             if uv_layer:
                 tangents = np.empty(len(mesh.loops) * 3, dtype=np.float32)
                 signs = np.empty(len(mesh.loops), dtype=np.float32)
@@ -434,13 +441,16 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
         primitives = []
         for slot in np.unique(triangle_materials):
             corners = columns[triangle_loops[triangle_materials == slot].ravel()]
+            mat = slots[slot] if slot < len(slots) else None
+            if stride == 80 and bakes_in_colors(mat):
+                corners = corners.copy()
+                corners[:, 16:20] = 1  # the bake already holds the colour: COLOR_0 would multiply it in twice
             _, first, inverse = np.unique(corners.view(f"V{width}").ravel(), return_index=True, return_inverse=True)
             order = np.argsort(first)
             remap = np.empty(len(first), dtype="<u4")
             remap[order] = np.arange(len(first), dtype=np.uint32)
             unique = corners[first[order]]
             vertices = np.ascontiguousarray(unique[:, :stride // 4])
-            mat = slots[slot] if slot < len(slots) else None
             mid = material_id(mat, obj)
             pbr = materials[mid]["pbrMetallicRoughness"]
             if pbr.get("baseColorTexture") or pbr.get("metallicRoughnessTexture") or materials[mid].get("normalTexture") or materials[mid].get("emissiveTexture"):

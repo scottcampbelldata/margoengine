@@ -38,5 +38,20 @@ class Tangents(unittest.TestCase):
         self.assertEqual(tangents.sum(), 0)
 
 
+class Colors(unittest.TestCase):
+    def test_point_colors_follow_each_corners_vertex(self):
+        values = [(1, 0, 0, 1), (0, 1, 0, 0.5), (0, 0, 1, 1)]
+        out = meshdata.vertex_colors(values, "POINT", np.array([2, 0, 1, 1]))
+        np.testing.assert_array_equal(out, [values[2], values[0], values[1], values[1]])
+
+    def test_corner_colors_are_kept_per_corner(self):
+        values = np.arange(8, dtype=np.float32).reshape(2, 4) / 8
+        np.testing.assert_array_equal(meshdata.vertex_colors(values.ravel(), "CORNER", np.array([0, 0])), values)
+
+    def test_values_are_clamped_and_made_finite(self):
+        out = meshdata.vertex_colors([(2, -1, np.nan, np.inf)], "CORNER", None)
+        self.assertEqual(out.tolist(), [[1, 0, 0, 1]])
+
+
 if __name__ == "__main__":
     unittest.main()

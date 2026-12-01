@@ -25,6 +25,28 @@ def unit_tangents(tangents, normals, signs):
     return tangents.astype(np.float32), np.where(np.asarray(signs) < 0, -1, 1).astype(np.float32)
 
 
+def vertex_colors(values, domain, loop_vertices):
+    """Per-corner linear RGBA in [0,1] from a colour attribute's `values` (n,4): per vertex when `domain` is "POINT",
+    per corner otherwise. Non-finite channels become 0."""
+    rgba = np.asarray(values, dtype=np.float32).reshape(-1, 4)
+    if domain == "POINT":
+        rgba = rgba[loop_vertices]
+    return np.clip(np.nan_to_num(rgba, nan=0.0, posinf=1.0, neginf=0.0), 0, 1)
+
+
+def render_colors(mesh, loop_vertices):
+    """The render colour attribute (the one Blender shows and bakes) as corner RGBA, or None for a mesh without one.
+    Byte colours read back scene-linear through `color`, as float colours do."""
+    attributes = mesh.color_attributes
+    if not len(attributes):
+        return None
+    index = attributes.render_color_index
+    attribute = attributes[index] if 0 <= index < len(attributes) else attributes[0]
+    values = np.empty(len(attribute.data) * 4, dtype=np.float32)
+    attribute.data.foreach_get("color", values)
+    return vertex_colors(values, attribute.domain, loop_vertices)
+
+
 def triangulate_ngons(mesh):
     """Splits every face of more than four corners into triangles in place (`mesh.calc_tangents` takes triangles and
     quads only). UV maps, colours, normals and material indices follow the corners; vertices keep their indices. Call it

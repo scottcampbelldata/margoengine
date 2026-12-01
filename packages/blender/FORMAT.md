@@ -58,7 +58,7 @@ Materials may carry the glTF material extensions `KHR_materials_emissive_strengt
 | 4..7 | Unit normal xyz, w = 0 |
 | 8..11 | Unit tangent xyz, handedness ±1; w = 0 means derivative tangent frame. The Blender add-on always writes a unit tangent orthogonal to the vertex normal and w = ±1 on a mesh with a UV map (a zero or non-finite tangent from Blender is rebuilt, any unit vector orthogonal to the normal), and w = 0 only on a mesh without one |
 | 12..15 | UV0 xy, UV1 xy |
-| 16..19 | Linear vertex color RGBA, each in [0,1] |
+| 16..19 | Linear vertex color RGBA, each in [0,1]; the Blender add-on writes the mesh's render colour attribute here, white where there is none |
 
 All values must be finite. Each primitive has 3..1,000,000 vertices and triangle indices within its vertex count. Unit-vector tolerance is 0.001. Positions/UVs use the existing glTF PBR shader layout. Blender Z-up coordinates become `(x,z,-y)` in meters; UV V is inverted for top-down images and tangent handedness follows Blender's glTF exporter. Color/emissive textures use sRGB; normal and metallic-roughness textures use linear channels.
 

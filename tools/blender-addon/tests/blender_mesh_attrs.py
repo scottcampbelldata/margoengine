@@ -113,4 +113,47 @@ tangent, normal, w = vertices[:, 8:11], vertices[:, 4:7], vertices[:, 11]
 assert np.allclose(np.linalg.norm(tangent, axis=1), 1, atol=1e-5), f"tangent lengths {np.linalg.norm(tangent, axis=1)}"
 assert np.allclose(np.einsum("ij,ij->i", tangent, normal), 0, atol=1e-5), "a tangent is not orthogonal to its normal"
 assert np.isin(w, (-1, 1)).all(), f"handedness {w}"
+# Vertex colours: the render colour attribute is COLOR_0 in linear, whatever its type and domain; an unrendered one is not.
+COLORS = [(0.9, 0.1, 0.2, 1.0), (0.2, 0.7, 0.1, 0.5), (0.05, 0.3, 0.8, 1.0), (0.6, 0.6, 0.0, 0.25)]
+
+
+def check_colors(obj, expect, name, bake_size=0):
+    export_scene(bpy.context, str(output / f"{name}.margo"), bake_size=bake_size, lights_cameras=False)
+    manifest, payload = sections(output / f"{name}.margo")
+    for row in np.concatenate(vertices_of(manifest, payload)):
+        x, y, z = row[0], -row[2], row[1]  # Margo (x, z, -y) back to Blender
+        at = int(round(x)) + 2 * int(round(y))
+        assert np.allclose(row[16:20], expect[at], atol=2e-3), f"{name}: vertex {at} colour {row[16:20]} != {expect[at]}"
+
+
+fresh()
+obj = make_mesh("Tinted", [(0, 1, 3, 2)], [(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0)])
+decoy = obj.data.color_attributes.new("Decoy", "FLOAT_COLOR", "POINT")
+for index in range(4):
+    decoy.data[index].color = (0, 0, 0, 1)
+point = obj.data.color_attributes.new("Weathering", "FLOAT_COLOR", "POINT")
+for index, color in enumerate(COLORS):
+    point.data[index].color = color
+obj.data.color_attributes.render_color_index = 1
+check_colors(obj, COLORS, "colors-point")
+
+obj.data.color_attributes.remove(decoy)
+obj.data.color_attributes.remove(point)
+corner = obj.data.color_attributes.new("Baked", "BYTE_COLOR", "CORNER")
+expect = {}
+for loop in obj.data.loops:
+    color = COLORS[loop.vertex_index]
+    corner.data[loop.index].color = color
+    expect[loop.vertex_index] = tuple(corner.data[loop.index].color)  # what Blender holds after quantising to a byte
+assert expect[0][0] != COLORS[0][0], "a byte colour is stored quantised"
+check_colors(obj, [expect[i] for i in range(4)], "colors-corner-byte")
+# A material that reads the colour attribute is baked with it: COLOR_0 stays white there, or the colour would apply twice.
+material = bpy.data.materials.new("Painted")
+if bpy.app.version < (5, 0, 0):
+    material.use_nodes = True
+node = material.node_tree.nodes.new("ShaderNodeVertexColor")
+node.layer_name = corner.name
+material.node_tree.links.new(node.outputs["Color"], next(n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"])
+obj.data.materials.append(material)
+check_colors(obj, [(1, 1, 1, 1)] * 4, "colors-baked", bake_size=16)
 print("Margo mesh attributes:", bpy.app.version_string)
