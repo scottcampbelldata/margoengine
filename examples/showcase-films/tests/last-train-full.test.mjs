@@ -148,3 +148,28 @@ test('the cold open and chapter one run on one forward story clock: no cut repla
   // restarting the viaduct's 16 s. The later chapters are listed in docs/known-bugs.md until each has its own run.
   for (const chapter of cut.chapters.slice(0, 2)) assert.deepEqual(storyClockFaults(chapter.spans), [], chapter.name);
 });
+
+test('the cut is whole frames at 24, 25, 30 and 60 fps: every shot, piece, span and card; chapters a frame from their slots', async () => {
+  // On main (41ab5796ee) full-6 ran 115.167 s, 2,764.008 frames at 24 fps, and the shot tool refused it.
+  const { frameFaults } = await import('../../../tools/shot/cut-frames.mjs');
+  const { CARD_LEAD, CHAPTERS, slotOf } = await import('../last-train-full.js');
+  for (const fps of [24, 25, 30, 60]) {
+    const c = fullCut({ fps });
+    const all = [
+      ...c.chapters.map((ch) => ch.seconds),
+      ...c.pieces.flatMap((p) => [p.from, p.to, ...(p.at === null || p.at === undefined ? [] : [p.at])]),
+      ...c.chapters.flatMap((ch) => ch.spans.map(([a, b]) => b - a)),
+      ...c.chapters.flatMap((ch) => ch.cards.flatMap((k) => [k.from, k.to])),
+    ];
+    assert.deepEqual(frameFaults(all, fps), [], `${fps} fps`);
+    let exact = 0;
+    for (const [k, ch] of c.chapters.entries()) {
+      const chapter = CHAPTERS[k];
+      exact += (chapter.lead ? CARD_LEAD : 0) + chapter.rows.reduce((s, row) => s + (row[0] === 'tail' ? row[1] : slotOf(row[0])), 0);
+      const edited = c.chapters.slice(0, k + 1).reduce((s, x) => s + x.edit, 0);
+      assert.ok(Math.abs(edited - exact) <= 0.5 / fps + 1e-9, `${fps} fps: chapters to ${ch.name} end at ${edited} s, their slots at ${exact} s`);
+    }
+    const total = CHAPTERS.reduce((s, ch) => s + (ch.lead ? CARD_LEAD : 0) + ch.rows.reduce((t, row) => t + (row[0] === 'tail' ? row[1] : slotOf(row[0])), 0), 0);
+    assert.ok(Math.abs(c.seconds - total) <= 1 / fps + 1e-9, `${fps} fps: the cut runs ${c.seconds} s, its slots ${total} s`);
+  }
+});

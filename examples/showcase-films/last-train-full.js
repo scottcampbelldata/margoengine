@@ -17,6 +17,8 @@
 //                       is missing: a placeholder, named as one in the edit).
 // A trailing '*2' weights a piece; a paragraph's pieces share its slot by weight.
 
+import { splitFrames, toFrames } from '../../tools/shot/cut-frames.mjs';
+
 /**
  * Seconds of each voiced paragraph N001 to N069, as the NAS's narration/cue_sheet.json gives them. After a re-voicing,
  * `node examples/showcase-films/last-train-full.js --write --cues=<cue_sheet.json>` rewrites this list and the files.
@@ -27,6 +29,8 @@ export const CUE_SECONDS = [
   14.98, 18.45, 9.23, 14.47, 23.84, 7.71, 11.94, 5.07, 16.95, 8.99, 11.51, 23.05, 22.62, 13.11, 12.9, 21.29, 4.8, 14.53,
   21.46, 11.67, 23.82, 26.89, 14.46, 8.9, 26.52, 13.23, 13.91, 17.11, 7.19, 21.66, 16.82, 14.35, 4.63,
 ];
+/** The film's frame rate: the edit is compiled in whole frames of it (tools/shot/cut-frames.mjs). */
+export const FPS = 24;
 /** Each paragraph's slot: its voice and a breath after it (to the half second); the voice starts LEAD into the slot. */
 export const BREATH = 1.2,
   LEAD = 0.4;
@@ -260,48 +264,51 @@ function windowOf({ camera, window }) {
  * in the film footage (the chapter shots end to end) or in a graphic's or explainer's footage, and the narration.
  * @throws RangeError when a camera runs out of unused story time in its window, or a piece cannot be read.
  */
-export function fullCut() {
-  const r3 = (x) => Math.round(x * 1000) / 1000;
+export function fullCut({ fps = FPS } = {}) {
+  // Integer frames end to end (tools/shot/cut-frames.mjs); seconds are written as frames / fps.
+  const F = (seconds) => toFrames(seconds, fps),
+    S = (frames) => frames / fps;
   const cursors = new Map(),
     footageEnd = new Map();
-  const take = (spec, seconds) => {
+  const take = (spec, frames) => {
     const { key, range } = windowOf(spec);
-    const from = cursors.get(key) ?? range[0];
-    if (from + seconds > range[1] + 1e-6)
-      throw new RangeError(`${spec.camera} has used its window ${range.join('-')} (needs ${seconds.toFixed(2)} s more)`);
-    const to = r3(from + seconds);
-    cursors.set(key, to);
-    return spec.camera in STORY ? [from, to] : [from, to, spec.camera];
+    const from = cursors.get(key) ?? F(range[0]);
+    if (from + frames > F(range[1]))
+      throw new RangeError(`${spec.camera} has used its window ${range.join('-')} (needs ${S(frames).toFixed(2)} s more)`);
+    cursors.set(key, from + frames);
+    return spec.camera in STORY ? [S(from), S(from + frames)] : [S(from), S(from + frames), spec.camera];
   };
   const chapters = [],
     pieces = [],
     narration = [],
     filmCards = [];
+  // `clock` is the slots' exact seconds; each slot ends on the frame nearest its exact end, so rounding never adds up.
   let time = 0,
-    film = 0;
+    film = 0,
+    clock = 0;
   CHAPTERS.forEach((chapter, k) => {
     const spans = [],
       cards = [],
-      start = film;
-    const place = (piece, seconds, cue) => {
-      const entry = { cue, kind: piece.kind, from: r3(time), to: r3(time + seconds) };
-      time = entry.to;
+      start = film,
+      opened = time;
+    const place = (piece, frames, cue) => {
+      const entry = { cue, kind: piece.kind, from: S(time), to: S(time + frames), frames: [time, time + frames] };
+      time += frames;
       // A graphic or explainer from its '@' second, or with '@+' on from where its last piece ended.
       const id = `last-train-${piece.kind === 'graphic' ? piece.graphic : EXPLAINER_IDS[piece.explainer]}`;
-      const at = piece.kind === 'film' ? null : (piece.at ?? footageEnd.get(id) ?? 0);
-      if (piece.kind !== 'film') footageEnd.set(id, r3(at + seconds));
-      if (piece.kind === 'graphic') Object.assign(entry, { footage: id, at });
+      const at = piece.kind === 'film' ? null : piece.at !== null ? F(piece.at) : (footageEnd.get(id) ?? 0);
+      if (piece.kind !== 'film') footageEnd.set(id, at + frames);
+      if (piece.kind === 'graphic') Object.assign(entry, { footage: id, at: S(at) });
       else {
         const spec = piece.kind === 'film' ? piece : piece.placeholder;
-        const span = take(spec, seconds);
-        spans.push(span);
-        const filmAt = { footage: 'last-train-full', at: r3(film) };
-        film = r3(film + seconds);
+        spans.push(take(spec, frames));
+        const filmAt = { footage: 'last-train-full', at: S(film), atFrame: film };
+        film += frames;
         if (piece.kind === 'film') Object.assign(entry, filmAt, { camera: spec.camera });
         else
           Object.assign(entry, {
             footage: id,
-            at,
+            at: S(at),
             explainer: piece.explainer,
             placeholder: { ...filmAt, camera: spec.camera },
           });
@@ -311,21 +318,19 @@ export function fullCut() {
     };
     const fill = (list, seconds, cue) => {
       const parsed = list.map(parsePiece),
-        total = parsed.reduce((s, p) => s + p.weight, 0);
-      // Whole milliseconds, the last piece taking what rounding left, so every time in the edit is exact.
-      const lengths = parsed.map((p) => r3((seconds * p.weight) / total));
-      lengths[lengths.length - 1] = r3(seconds - lengths.slice(0, -1).reduce((a, b) => a + b, 0));
+        lengths = splitFrames(F((clock += seconds)) - time, parsed.map((p) => p.weight));
       return parsed.map((p, i) => place(p, lengths[i], cue));
     };
     const card = (placed, [name, index, seconds, extra = {}]) => {
       const piece = placed[index];
       if (piece.kind !== 'film') throw new RangeError(`The ${name} card must sit on film, not ${piece.kind}`);
-      const from = piece.at - start + (extra.at ?? 0.3);
-      const entry = { card: name, from: r3(from), to: r3(from + seconds) };
+      const lead = F(extra.at ?? 0.3),
+        from = piece.atFrame - start + lead;
+      const entry = { card: name, from: S(from), to: S(from + F(seconds)) };
       if (name === 'chapter') entry.number = k;
       if (extra.text) entry.text = extra.text;
       cards.push(entry);
-      filmCards.push({ ...entry, edit: [r3(piece.from + (extra.at ?? 0.3)), r3(piece.from + (extra.at ?? 0.3) + seconds)] });
+      filmCards.push({ ...entry, edit: [S(piece.frames[0] + lead), S(piece.frames[0] + lead + F(seconds))] });
     };
     if (chapter.lead) card(fill([chapter.lead], CARD_LEAD, null), ['chapter', 0, CARD_LEAD - 0.4]);
     for (const row of chapter.rows) {
@@ -334,20 +339,25 @@ export function fullCut() {
         continue;
       }
       const [cue, list, rowCards = []] = row;
-      narration.push([`N${String(cue).padStart(3, '0')}.wav`, r3(time + LEAD)]);
+      narration.push([`N${String(cue).padStart(3, '0')}.wav`, S(time + F(LEAD))]);
       const placed = fill(list, slotOf(cue), cue);
       for (const c of rowCards) card(placed, c);
     }
-    chapters.push({ name: chapter.name, shot: `full-${k}`, spans, cards, seconds: r3(film - start), from: r3(start) });
+    chapters.push({ name: chapter.name, shot: `full-${k}`, spans, cards, seconds: S(film - start), from: S(start), edit: S(time - opened) });
   });
-  return { seconds: r3(time), filmSeconds: r3(film), chapters, pieces, narration, cards: filmCards };
+  for (const p of pieces) {
+    delete p.frames;
+    delete p.atFrame;
+    if (p.placeholder) delete p.placeholder.atFrame;
+  }
+  return { fps, seconds: S(time), filmSeconds: S(film), chapters, pieces, narration, cards: filmCards };
 }
 
 /** The edit file (last-train-mix.mjs): consecutive film pieces joined into one span of the film footage. */
 export function fullEdit(cut = fullCut()) {
   const picture = [];
   for (const p of cut.pieces) {
-    const span = { footage: p.footage, from: p.at, to: Math.round((p.at + p.to - p.from) * 1000) / 1000 };
+    const span = { footage: p.footage, from: p.at, to: (Math.round(p.at * cut.fps) + Math.round((p.to - p.from) * cut.fps)) / cut.fps };
     const last = picture.at(-1);
     if (p.kind === 'film' && last?.footage === span.footage && Math.abs(last.to - span.from) < 1e-6 && !last.placeholder) {
       last.to = span.to;
@@ -355,11 +365,11 @@ export function fullEdit(cut = fullCut()) {
     }
     if (p.kind === 'explainer') {
       span.explainer = p.explainer;
-      span.placeholder = { footage: p.placeholder.footage, from: p.placeholder.at, to: Math.round((p.placeholder.at + p.to - p.from) * 1000) / 1000 };
+      span.placeholder = { footage: p.placeholder.footage, from: p.placeholder.at, to: (Math.round(p.placeholder.at * cut.fps) + Math.round((p.to - p.from) * cut.fps)) / cut.fps };
     }
     picture.push(span);
   }
-  return { cut: 'full', seconds: cut.seconds, size: [1920, 1080], fps: 24, picture, narration: cut.narration };
+  return { cut: 'full', seconds: cut.seconds, size: [1920, 1080], fps: cut.fps, picture, narration: cut.narration };
 }
 
 /** The film file (tools/shot/film.mjs): one shot a chapter (`?cut=full-<k>`), the cut every chapter whole, in order. */
@@ -375,10 +385,30 @@ export function fullFilm(cut = fullCut()) {
   };
 }
 
+/**
+ * The camera check (last-train-cameras.mjs): every camera of the full cut once, at its first span there (at most
+ * CHECK_SECONDS of it), in order of first use, so one draft render shows and measures each at its start, middle and end.
+ */
+export const CHECK_SECONDS = 6;
+export function cameraCheck(cut = fullCut()) {
+  const seen = new Set(),
+    spans = [];
+  for (const c of cut.chapters)
+    for (const [from, to, camera] of c.spans) {
+      const key = camera ?? `story@${STORY_NAME(from)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const end = from + Math.floor(Math.min(to - from, CHECK_SECONDS) * 2) / 2;
+      spans.push(camera ? [from, end, camera] : [from, end]);
+    }
+  return spans;
+}
+const STORY_NAME = (t) => Object.entries(STORY).find(([, [a, b]]) => t >= a && t < b)?.[0] ?? 'story';
+
 /** CUTS and CUT_CARDS entries for last-train.js. */
 export function fullCuts(cut = fullCut()) {
   return {
-    cuts: Object.fromEntries(cut.chapters.map((c) => [c.shot, c.spans])),
+    cuts: { ...Object.fromEntries(cut.chapters.map((c) => [c.shot, c.spans])), cameras: cameraCheck(cut) },
     cards: Object.fromEntries(cut.chapters.map((c) => [c.shot, c.cards])),
   };
 }
