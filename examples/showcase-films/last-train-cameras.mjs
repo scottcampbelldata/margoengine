@@ -99,7 +99,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   writeFileSync(join(out, 'cameras.json'), `${JSON.stringify({ rows, failures: failures.map((f) => f.probe) }, null, 1)}\n`);
   // The contact sheet: each still labelled with its probe and its measures (red when it fails), three a row (start,
   // middle, end of one camera), one ffmpeg run a still and one to tile them (a single command line would be too long).
-  const font = 'C\:/Windows/Fonts/arial.ttf',
+  // ffmpeg's filter syntax takes the drive's colon escaped.
+  const font = 'C\\:/Windows/Fonts/arial.ttf',
     labelled = join(out, 'labelled');
   mkdirSync(labelled, { recursive: true });
   rows.forEach((row, i) => {
