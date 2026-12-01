@@ -175,7 +175,8 @@ function prism(outline, depth) {
   const z0 = -depth / 2, z1 = depth / 2, n = outline.length;
   for (let i = 0; i < n; i++) {
     const [x0, y0] = outline[i], [x1, y1] = outline[(i + 1) % n];
-    quad([x0, y0, z1], [x1, y1, z1], [x1, y1, z0], [x0, y0, z0], norm([y1 - y0, x0 - x1, 0]));
+    // Wound counter-clockwise seen from outside, so a double-sided material keeps the outward normal.
+    quad([x0, y0, z0], [x1, y1, z0], [x1, y1, z1], [x0, y0, z1], norm([y1 - y0, x0 - x1, 0]));
   }
   for (const [z, nz] of [[z1, 1], [z0, -1]]) {
     const base = positions.length / 3;
@@ -795,7 +796,7 @@ async function gaugeScene(engine, signal) {
   const s = await stage(engine, signal);
   // Part one: two track sections, metre gauge left and standard gauge right, 1 unit = 1 m, the track along z.
   const steel = new Material({ color: '#8e9296', roughness: 0.45, metalness: 0.9 });
-  const sleeper = plaster('#bfb3a0');
+  const sleeper = plaster('#9b8064');
   const ballast = plaster('#a39e95');
   const parts = [];
   const track = (x0, gauge, sleeperLength) => {
@@ -803,27 +804,28 @@ async function gaugeScene(engine, signal) {
     for (const side of [-1, 1]) {
       // A flat-bottom rail: the inner face of each head at half the gauge.
       const cx = x0 + side * (gauge / 2 + 0.0325);
-      rails.push(box([0.065, 0.045, 3], [cx, 0.3125, 0]), box([0.016, 0.09, 3], [cx, 0.245, 0]), box([0.125, 0.02, 3], [cx, 0.19, 0]));
+      rails.push(box([0.065, 0.045, 0.9], [cx, 0.3125, 0]), box([0.016, 0.09, 0.9], [cx, 0.245, 0]), box([0.125, 0.02, 0.9], [cx, 0.19, 0]));
     }
-    for (let k = -1.5; k <= 1.5; k += 1) ties.push(box([sleeperLength, 0.15, 0.24], [x0, 0.105, k * 0.65]));
+    // A section 0.9 m long through one sleeper, cut square like a museum model.
+    ties.push(box([sleeperLength, 0.15, 0.26], [x0, 0.105, 0]));
     parts.push(createMesh(engine, mergeGeometries(rails), steel), createMesh(engine, mergeGeometries(ties), sleeper));
-    parts.push(createMesh(engine, prism([[x0 - sleeperLength / 2 - 0.5, -0.0], [x0 + sleeperLength / 2 + 0.5, 0], [x0 + sleeperLength / 2 + 0.1, 0.18], [x0 - sleeperLength / 2 - 0.1, 0.18]], 3), ballast));
+    parts.push(createMesh(engine, prism([[x0 - sleeperLength / 2 - 0.5, -0.0], [x0 + sleeperLength / 2 + 0.5, 0], [x0 + sleeperLength / 2 + 0.1, 0.13], [x0 - sleeperLength / 2 - 0.1, 0.13]], 0.9), ballast));
   };
   track(-1.6, 1.0, 1.8);
   track(1.7, 1.435, 2.6);
   const dimension = (x0, gauge, color) => {
-    const y = 0.48, a = [x0 - gauge / 2, y, 1.55], b = [x0 + gauge / 2, y, 1.55];
+    const y = 0.48, a = [x0 - gauge / 2, y, 0.46], b = [x0 + gauge / 2, y, 0.46];
     return [
       new DrawLine(s.lines, [a, b], { width: 2.5, color }),
-      new DrawLine(s.lines, [[a[0], 0.35, 1.55], [a[0], 0.55, 1.55]], { width: 2, color }),
-      new DrawLine(s.lines, [[b[0], 0.35, 1.55], [b[0], 0.55, 1.55]], { width: 2, color }),
+      new DrawLine(s.lines, [[a[0], 0.33, 0.46], [a[0], 0.55, 0.46]], { width: 2, color }),
+      new DrawLine(s.lines, [[b[0], 0.33, 0.46], [b[0], 0.55, 0.46]], { width: 2, color }),
     ];
   };
   const dimMetre = dimension(-1.6, 1.0, HOUSE.red), dimStandard = dimension(1.7, 1.435, HOUSE.slate);
-  const pMetre = s.pin([-1.6, 0.5, 1.55], '1,000 mm', { leader: false, lift: 6, color: HOUSE.red, size: 34 });
-  const pStandard = s.pin([1.7, 0.5, 1.55], '1,435 mm', { leader: false, lift: 6, color: HOUSE.slate, size: 34 });
-  const nMetre = s.pin([-1.6, 0.0, 1.9], 'METRE GAUGE  ·  RHAETIAN RAILWAY', { leader: false, lift: -40, size: 22 });
-  const nStandard = s.pin([1.7, 0.0, 1.9], 'STANDARD GAUGE  ·  GOTTHARD', { leader: false, lift: -40, size: 22 });
+  const pMetre = s.pin([-1.6, 0.5, 0.46], '1,000 mm', { leader: false, lift: 6, color: HOUSE.red, size: 34 });
+  const pStandard = s.pin([1.7, 0.5, 0.46], '1,435 mm', { leader: false, lift: 6, color: HOUSE.slate, size: 34 });
+  const nMetre = s.pin([-1.6, 0.0, 0.6], 'METRE GAUGE  ·  RHAETIAN RAILWAY', { leader: false, lift: -40, size: 22 });
+  const nStandard = s.pin([1.7, 0.0, 0.6], 'STANDARD GAUGE  ·  GOTTHARD', { leader: false, lift: -40, size: 22 });
 
   // Part two, 200 m away: the valley floor at the film's station, 1 unit = 1 m, radii drawn on the ground.
   const info = await (await fetch(valleyAsset('terrain/terrain.json'), { signal })).json();
@@ -856,8 +858,8 @@ async function gaugeScene(engine, signal) {
   const lBernina = s.pin(P(C[0] + 45 * Math.cos(2.4), C[1] + 45 * Math.sin(2.4), 2), 'BERNINA: 45 m', { color: HOUSE.red });
   const note = s.note('Curve radii drawn to scale on the film valley floor (swisstopo swissALTI3D)  ·  radii: ICOMOS 2008, Landwasser Viaduct 100 m');
   const sections = cameraKeys([
-    [0, [-0.7, 1.25, 6.4], [0.05, 0.35, 0.3], 40],
-    [14, [0.5, 1.0, 5.8], [0.05, 0.35, 0.3], 40],
+    [0, [-0.9, 1.7, 6.0], [0.05, 0.2, 0], 40],
+    [14, [0.7, 1.45, 5.5], [0.05, 0.2, 0], 40],
   ]);
   const floor = cameraKeys([
     [14, [OFF[0] - 140, 360, 330], [OFF[0], 0, 0], 40],
@@ -975,7 +977,7 @@ async function spiralScene(engine, signal) {
     models: [...terrain, ...cars, ground(engine, (1000 - H0) * K, 400)],
     apply(t) {
       const view = camera(t), px = s.frame(view);
-      steep.reveal(ramp(t, 5, 7.5), 1 - 0.92 * ramp(t, 14, 16));
+      steep.reveal(ramp(t, 5, 7.5), 1 - ramp(t, 15, 19));
       pBerguen.update(view, px, ramp(t, 1.5, 3) * (1 - ramp(t, 30, 31)));
       pPreda.update(view, px, ramp(t, 2.5, 4) * (1 - ramp(t, 30, 31)));
       pSteep.update(view, px, ramp(t, 7.5, 9) * (1 - ramp(t, 14, 15.5)));
@@ -1140,7 +1142,10 @@ async function coalScene(engine, signal) {
     apply(t) {
       const view = camera(t), px = s.frame(view);
       const grow = [ramp(t, 1, 3), ramp(t, 3, 6), ramp(t, 9, 11), ramp(t, 11, 16)];
-      bars.forEach((b, k) => meshes[k].root.setScale([1, Math.max(0.001, b.value * H * grow[k]), 1]));
+      bars.forEach((b, k) => {
+        meshes[k].root.setScale([1, Math.max(0.001, b.value * H * grow[k]), 1]);
+        meshes[k].root.visible = grow[k] > 0.002;
+      });
       ref.reveal(ramp(t, 3, 4), 0.6);
       top.reveal(ramp(t, 5.5, 6.5));
       third.update(view, px, ramp(t, 6, 7));
