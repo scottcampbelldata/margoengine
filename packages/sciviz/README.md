@@ -1335,6 +1335,30 @@ const geometry = reliefGeometry(grid, { size: [4, 4], scale: 0.002, skirt: -0.2 
 createMesh(engine, geometry, [top, new Material({ color: '#56665b', roughness: 0.9 })]);
 ```
 
+Relief for a map seen from above (regional scale, coarse grid) takes more care than a close terrain, and the entry has
+the pieces:
+
+- `filterHeights(values, columns, rows, radius = 2)` band-limits the grid for the scale it is drawn at (a separable
+  Gaussian, masks kept), so a 160 m grid exaggerated 1.5 times does not draw every sample as a sharp peak.
+- `reliefExaggeration(spacing)` recommends the vertical exaggeration: 1 for 10 m cells or finer, about 1.5 at 160 m, at
+  most 1.8 (Imhof 1982, *Cartographic Relief Presentation*, ch. 9; Jenny 2001, "An interactive approach to analytical
+  relief shading", Cartographica 38).
+- `lights` (`CARTOGRAPHIC_LIGHTS`: four azimuths from 225 to 360 degrees weighted toward 315) blends several hillshades so
+  no ridge is dark from every side (Mark 1992, multi-directional oblique-weighted shading, USGS); `occlusion` (0 to 1) and
+  `occlusionRadius` (pixels) darken hollows the way a relief painter shades them.
+- `maxLuminance` (default 0.8) rolls snow and sunlit slopes off into a luminance cap with a soft shoulder
+  (`capLuminance(rgb, max)`), so high ground never clips to white and labels on it hold their contrast; 1 leaves the
+  shading as it is. `tests/contour2d-relief.test.js` measures the clipped fraction of a snowy peak with and without it.
+
+```ts
+import { CARTOGRAPHIC_LIGHTS, filterHeights, reliefExaggeration, reliefImage } from '@margoengine/sciviz/contour2d';
+
+const n = 64, axis = Array.from({ length: n }, (_, i) => i * 160);
+const raw = Float32Array.from({ length: n * n }, (_, k) => 2500 * Math.exp(-(((k % n) - 32) ** 2 + (Math.floor(k / n) - 32) ** 2) / 300));
+const grid = { x: axis, y: axis, values: filterHeights(raw, n, n, 2) };
+const image = reliefImage(grid, { width: 512, lights: CARTOGRAPHIC_LIGHTS, occlusion: 0.5, exaggeration: 2 * reliefExaggeration(160) });
+```
+
 [The Contour Map](../../demos/the-contour-map/) draws the USGS 3DEP Mount St. Helens grid this way.
 
 ## Stream tubes and ribbons

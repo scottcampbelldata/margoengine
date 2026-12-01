@@ -41,7 +41,86 @@ export interface ReliefImageOptions {
   readonly exaggeration?: number;
   /** How much the hillshade darkens, 0..1; 0 keeps the flat tint. Default 0.55. */
   readonly shade?: number;
+  /**
+   * The brightest luminance (linear, 0..1) a pixel may reach: snow, bright plaster and sunlit slopes roll off into it with
+   * a soft shoulder (see {@link capLuminance}) instead of clipping to white, so relief stays readable and labels on it hold
+   * their contrast. 1 leaves the picture as shaded. Default 0.8.
+   */
+  readonly maxLuminance?: number;
+  /**
+   * Several hillshade lights as [azimuth, weight] pairs, blended by weight; overrides `light`'s azimuth (its altitude
+   * stays). A broad spread keeps no ridge dark from every side (Mark 1992, multi-directional oblique-weighted shading;
+   * {@link CARTOGRAPHIC_LIGHTS} is a good default for maps). Default: the single `light`.
+   */
+  readonly lights?: readonly (readonly [number, number])[];
+  /**
+   * Ambient occlusion baked into valleys, 0..1: ground lower than its surroundings (within `occlusionRadius` pixels)
+   * darkens by up to this fraction, as a relief painter shades hollows (Imhof 1982). Default 0.
+   */
+  readonly occlusion?: number;
+  /** Radius of the occlusion search in pixels, 1..64. Default 6. */
+  readonly occlusionRadius?: number;
   readonly signal?: AbortSignal;
+}
+
+/** Four lights from the north-west quadrant round to the north, weighted toward the conventional 315 degrees: readable ridges in every direction. */
+export const CARTOGRAPHIC_LIGHTS: readonly (readonly [number, number])[] = [[225, 0.15], [270, 0.25], [315, 0.4], [360, 0.2]];
+
+/**
+ * A recommended vertical exaggeration for a relief drawn from a grid of `spacing` metres seen as a regional map: 1 for
+ * cells of 10 m or finer (the ground reads as it is), rising to 1.5 for a 160 m grid and 1.8 beyond 500 m, since
+ * relief shading and oblique views of coarse data flatten without help but sawtooth when pushed (Imhof 1982, ch. 9;
+ * Jenny 2001, "An interactive approach to analytical relief shading").
+ */
+export function reliefExaggeration(spacing: number): number {
+  if (!(spacing > 0)) throw rangeError('reliefExaggeration needs a positive spacing in metres', 'sciviz');
+  return Math.min(1.8, Math.max(1, 1 + 0.5 * Math.log(Math.max(spacing, 10) / 10) / Math.log(16)));
+}
+
+/**
+ * Band-limits a height grid for the scale it is drawn at: a separable Gaussian of `radius` samples (standard deviation
+ * `radius / 2`), so a coarse grid drawn as a surface does not show every sample as a sharp peak (the sawtooth of an
+ * exaggerated 160 m grid). Edges repeat; NaN (masked) samples are kept and skipped. Returns a new array.
+ */
+export function filterHeights(values: ArrayLike<number>, columns: number, rows: number, radius = 2): Float32Array {
+  if (!Number.isInteger(columns) || !Number.isInteger(rows) || columns < 1 || rows < 1 || values.length !== columns * rows)
+    throw rangeError('filterHeights needs values.length === columns * rows', 'sciviz');
+  if (!(radius >= 0 && radius <= 64)) throw rangeError('filterHeights radius must be 0 to 64 samples', 'sciviz');
+  const r = Math.ceil(radius), sigma = Math.max(radius / 2, 1e-6), kernel: number[] = [];
+  for (let k = -r; k <= r; k++) kernel.push(Math.exp(-(k * k) / (2 * sigma * sigma)));
+  let src = Float32Array.from(values as ArrayLike<number>);
+  if (r === 0) return src;
+  for (const horizontal of [true, false]) {
+    const out = new Float32Array(src.length);
+    for (let y = 0; y < rows; y++)
+      for (let x = 0; x < columns; x++) {
+        const centre = src[y * columns + x];
+        if (centre !== centre) {
+          out[y * columns + x] = NaN;
+          continue;
+        }
+        let sum = 0, weight = 0;
+        for (let k = -r; k <= r; k++) {
+          const xx = horizontal ? Math.min(columns - 1, Math.max(0, x + k)) : x, yy = horizontal ? y : Math.min(rows - 1, Math.max(0, y + k)),
+            v = src[yy * columns + xx];
+          if (v === v) (sum += v * kernel[k + r]), (weight += kernel[k + r]);
+        }
+        out[y * columns + x] = sum / weight;
+      }
+    src = out;
+  }
+  return src;
+}
+
+/**
+ * Rolls a linear colour's luminance off into `max` with a smooth shoulder: unchanged below 0.7 x max, then
+ * tanh-compressed so no colour passes `max`, keeping its hue (all channels scale together).
+ */
+export function capLuminance(rgb: readonly number[], max = 0.8): [number, number, number] {
+  const l = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2], knee = 0.7 * max;
+  if (!(l > knee)) return [rgb[0], rgb[1], rgb[2]];
+  const k = (knee + (max - knee) * Math.tanh((l - knee) / (max - knee))) / l;
+  return [rgb[0] * k, rgb[1] * k, rgb[2] * k];
 }
 
 /** An RGBA8 image in encoded sRGB, row 0 at the grid's first y; ready for a `{ data, width, height }` texture. */
@@ -116,10 +195,10 @@ export function reliefImage(grid: ContourGrid2D, options: ReliefImageOptions = {
   const interval = options.interval ?? 0, base = options.base ?? 0, index = options.index ?? 5,
     lineWidth = options.lineWidth ?? 1.2, lineOpacity = options.lineOpacity ?? 0.6,
     [azimuth, altitude] = options.light ?? [315, 45], exaggeration = options.exaggeration ?? 1,
-    shade = options.shade ?? 0.55, line = color(options.lineColor ?? '#25362f', 'Relief lineColor');
+    shade = options.shade ?? 0.55, maxLuminance = options.maxLuminance ?? 0.8, line = color(options.lineColor ?? '#25362f', 'Relief lineColor');
   if (!(interval >= 0 && interval < Infinity) || !Number.isFinite(base) || !Number.isInteger(index) || index < 0 ||
     !(lineWidth > 0 && lineWidth <= 32) || !(lineOpacity >= 0 && lineOpacity <= 1) || !Number.isFinite(azimuth) ||
-    !(altitude > 0 && altitude <= 90) || !(exaggeration > 0 && exaggeration < Infinity) || !(shade >= 0 && shade <= 1))
+    !(altitude > 0 && altitude <= 90) || !(exaggeration > 0 && exaggeration < Infinity) || !(shade >= 0 && shade <= 1) || !(maxLuminance > 0 && maxLuminance <= 1))
     throw rangeError('Relief options out of range: interval >= 0, whole index >= 0, lineWidth in (0, 32], lineOpacity and shade in [0, 1], altitude in (0, 90], positive exaggeration', 'sciviz');
   const stepped = options.stepped ?? false;
   // The height at every pixel centre, then the per-pixel colour from it and its neighbours.
@@ -131,10 +210,13 @@ export function reliefImage(grid: ContourGrid2D, options: ReliefImageOptions = {
   }
   options.signal?.throwIfAborted();
   const dx = spanX / width, dy = spanY / height,
-    lightX = Math.sin((azimuth * Math.PI) / 180) * Math.cos((altitude * Math.PI) / 180),
-    lightY = Math.cos((azimuth * Math.PI) / 180) * Math.cos((altitude * Math.PI) / 180),
     lightZ = Math.sin((altitude * Math.PI) / 180),
+    azimuths = (options.lights ?? [[azimuth, 1]]).map(([a, w]) => ({ x: Math.sin((a * Math.PI) / 180) * Math.cos((altitude * Math.PI) / 180), y: Math.cos((a * Math.PI) / 180) * Math.cos((altitude * Math.PI) / 180), w })),
+    weights = azimuths.reduce((t, l) => t + l.w, 0),
+    occlusion = options.occlusion ?? 0, occlusionRadius = options.occlusionRadius ?? 6,
     flipX = xs[nx - 1] < xs[0] ? -1 : 1, flipY = ys[ny - 1] < ys[0] ? -1 : 1;
+  if (!(occlusion >= 0 && occlusion <= 1) || !(occlusionRadius >= 1 && occlusionRadius <= 64) || !(weights > 0) || azimuths.some((l) => !(l.w >= 0) || !Number.isFinite(l.x)))
+    throw rangeError('Relief options out of range: occlusion in [0, 1], occlusionRadius in [1, 64], lights with finite azimuths and weights >= 0 that sum above 0', 'sciviz');
   const tint = (h: number): [number, number, number] => {
     let v = h;
     if (stepped && interval > 0) v = base + (Math.floor((h - base) / interval) + 0.5) * interval;
@@ -161,10 +243,20 @@ export function reliefImage(grid: ContourGrid2D, options: ReliefImageOptions = {
       const gx = ((z(1, -1) + 2 * z(1, 0) + z(1, 1)) - (z(-1, -1) + 2 * z(-1, 0) + z(-1, 1))) / (8 * dx) * flipX * exaggeration,
         gy = ((z(-1, 1) + 2 * z(0, 1) + z(1, 1)) - (z(-1, -1) + 2 * z(0, -1) + z(1, -1))) / (8 * dy) * flipY * exaggeration;
       // The unit normal (-gx, -gy, 1) / |.| against the light (sin A cos alt, cos A cos alt, sin alt), x east, y north.
-      const lit = Math.max(0, (-gx * lightX - gy * lightY + lightZ) / Math.sqrt(1 + gx * gx + gy * gy));
       // Flat ground keeps its tint; slopes turned away darken by up to shade, slopes facing the light brighten a little.
-      const ratio = lit / lightZ, light = 1 - shade + shade * (ratio > 1 ? 1 + 0.25 * (ratio - 1) : ratio);
-      let rgb = tint(h).map((c) => Math.max(0, c) * light);
+      let light = 0;
+      for (const l of azimuths) {
+        const ratio = Math.max(0, (-gx * l.x - gy * l.y + lightZ) / Math.sqrt(1 + gx * gx + gy * gy)) / lightZ;
+        light += (l.w / weights) * (1 - shade + shade * (ratio > 1 ? 1 + 0.25 * (ratio - 1) : ratio));
+      }
+      if (occlusion > 0) {
+        // Hollows: how far the ground sits below the mean of a ring round it, as a slope of the ring radius.
+        let ring = 0;
+        for (let k = 0; k < 8; k++) ring += at(px + Math.round(occlusionRadius * Math.cos(k * Math.PI / 4)), py + Math.round(occlusionRadius * Math.sin(k * Math.PI / 4)), h);
+        light *= 1 - occlusion * Math.min(1, Math.max(0, (ring / 8 - h) / (occlusionRadius * Math.max(dx, dy) * 1.2)));
+      }
+      let rgb: number[] = tint(h).map((c) => Math.max(0, c) * light);
+      if (maxLuminance < 1) rgb = capLuminance(rgb, maxLuminance);
       if (interval > 0) {
         const t = (h - base) / interval, k = Math.round(t), distance = Math.abs(t - k);
         // Levels per pixel: the gradient of t in pixels, as a shader's fwidth.
