@@ -53,6 +53,68 @@ export interface GaitOptions {
   variability?: number;
   /** The same seed gives the same walk. Default 0. */
   seed?: number;
+  /**
+   * What the walker's body may not pass, seen from above: wall segments `[x0, z0, x1, z1, ...]` in the path's plane (a
+   * room's walls, partitions, seat backs, closed doors; `wallsFromTriangles` slices them from a mesh). The body is a
+   * vertical capsule of `radius` about the eye's axis: it follows the path, slides along a wall it meets and stops at
+   * `radius` from one across its way, so the eye never passes through geometry. Default none.
+   */
+  walls?: ArrayLike<number>;
+  /** Radius of the walker's body, metres, above 0 and up to 1: half a shoulder width with clearance. Default 0.25. */
+  radius?: number;
+}
+
+/** Options of {@link wallsFromTriangles}. */
+export interface WallSliceOptions {
+  /** Height of the floor the walker stands on. Default 0. */
+  floor?: number;
+  /**
+   * Heights above the floor the walls are cut at: a body's knees, hips and shoulders, so a doorway whose lintel stands
+   * above the shoulders but under the head (a walker ducks) still lets the body through. Default [0.3, 1.0, 1.4].
+   */
+  heights?: readonly number[];
+}
+
+/**
+ * The walls a walker meets, from a triangle mesh (positions xyz, indices three a triangle; y up): each triangle cut by
+ * horizontal planes at `heights` above `floor` gives the segment where it crosses each, so walls, partitions, seat backs
+ * and doors that reach the body's height come out as plan segments for {@link GaitOptions.walls}, and the floor and
+ * the ceiling, which cross no plane, do not.
+ */
+export function wallsFromTriangles(
+  positions: ArrayLike<number>,
+  indices: ArrayLike<number>,
+  options: WallSliceOptions = {},
+): Float64Array {
+  const { floor = 0, heights = [0.3, 1.0, 1.4] } = options;
+  if (!Number.isFinite(floor) || !heights.length || !heights.every(Number.isFinite))
+    throw new RangeError('Invalid wall slice; pass a finite floor and finite heights above it');
+  const out: number[] = [];
+  for (let t = 0; t + 2 < indices.length; t += 3) {
+    const a = indices[t] * 3,
+      b = indices[t + 1] * 3,
+      c = indices[t + 2] * 3;
+    for (const h of heights) {
+      const y = floor + h,
+        cut: number[] = [];
+      for (const [p, q] of [
+        [a, b],
+        [b, c],
+        [c, a],
+      ]) {
+        const yp = positions[p + 1] - y,
+          yq = positions[q + 1] - y;
+        if (yp < 0 === yq < 0 || yp === yq) continue;
+        const f = yp / (yp - yq);
+        cut.push(
+          positions[p] + (positions[q] - positions[p]) * f,
+          positions[p + 2] + (positions[q + 2] - positions[p + 2]) * f,
+        );
+      }
+      if (cut.length === 4) out.push(...cut);
+    }
+  }
+  return Float64Array.from(out);
 }
 
 /** The walker at one moment. The arrays are reused: read them, do not keep them. */
@@ -105,6 +167,9 @@ interface State {
   phase: number;
   /** Period multiplier of the current step, near 1. */
   scale: number;
+  /** Where the body stands, x and z: on the path, or held off a wall by its radius. */
+  x: number;
+  z: number;
   /** Ground under the last two footfalls, and when and over how long the body moves from one to the other. */
   from: number;
   to: number;
@@ -130,6 +195,8 @@ export class GaitCamera {
   private readonly spread: number;
   private readonly seed: number;
   private readonly ground: (x: number, z: number) => number;
+  private readonly walls?: Float64Array;
+  private readonly radius: number;
   private state!: State;
   private random!: () => number;
   private clock = 0;
@@ -155,7 +222,19 @@ export class GaitCamera {
       stabilisation = 1,
       variability = 0.018,
       seed = 0,
+      walls,
+      radius = 0.25,
     } = options ?? ({} as GaitOptions);
+    if (
+      (walls !== undefined && (typeof walls?.length !== 'number' || walls.length % 4 !== 0)) ||
+      !(radius > 0 && radius <= 1)
+    )
+      throw new RangeError('Invalid gait body; pass walls as [x0, z0, x1, z1, ...] segments and a radius above 0 up to 1 m');
+    if (walls) {
+      this.walls = Float64Array.from(walls);
+      if (!this.walls.every(Number.isFinite)) throw new RangeError('Invalid gait walls; pass finite coordinates');
+    }
+    this.radius = radius;
     if (!Array.isArray(path) || path.length < 2)
       throw new RangeError('Invalid gait path; pass at least two [x, z] points');
     if (!(speed > 0 && speed <= 2.2))
@@ -233,6 +312,8 @@ export class GaitCamera {
       speed: 0,
       phase: 0,
       scale: this.stride(),
+      x: this.points[0],
+      z: this.points[1],
       from: start,
       to: start,
       landed: 0,
@@ -268,6 +349,8 @@ export class GaitCamera {
       stopping = cruise * Math.sqrt(Math.max(0, this.length - s.distance) / ((3 * cruise) / frequency));
     s.speed = Math.min(starting, stopping);
     s.distance = Math.min(this.length, s.distance + s.speed * dt);
+    // The body keeps up at the walker's cruising pace, so a body a wall slowed catches up and ends where the path does.
+    this.move(s, cruise * dt);
     if (s.distance >= this.length) s.speed = 0;
     const before = s.phase;
     s.phase += (stepFrequency(s.speed) * dt) / s.scale;
@@ -289,6 +372,51 @@ export class GaitCamera {
       s.landed = s.time;
       s.settle = f > 0 ? s.scale / f : 1;
       s.scale = this.stride();
+    }
+  }
+  /**
+   * Moves the body from where it stood toward its place on the path and out of every wall it overlaps: a step moves it
+   * at most 9 mm (2.2 m/s over 1/240 s), far under its radius, so it is pushed back to the side it came from and never
+   * through a wall; a wall across the way holds it at `radius`, one along it lets it slide. Four passes settle a corner.
+   */
+  private move(s: State, reach: number): void {
+    const p = this.at2(s.distance),
+      w = this.walls;
+    if (!w) {
+      s.x = p[0];
+      s.z = p[1];
+      return;
+    }
+    // Toward the path's point by no more than this step's walk, so a body held at a wall never jumps past it.
+    const r = this.radius,
+      gap = Math.hypot(p[0] - s.x, p[1] - s.z),
+      take = gap > reach ? reach / gap : 1,
+      dx = (p[0] - s.x) * take,
+      dz = (p[1] - s.z) * take,
+      step = Math.hypot(dx, dz) || 1;
+    s.x += dx;
+    s.z += dz;
+    for (let pass = 0; pass < 4; pass++) {
+      let moved = false;
+      for (let k = 0; k < w.length; k += 4) {
+        const ax = w[k],
+          az = w[k + 1],
+          ex = w[k + 2] - ax,
+          ez = w[k + 3] - az,
+          l2 = ex * ex + ez * ez,
+          f = l2 > 0 ? Math.min(1, Math.max(0, ((s.x - ax) * ex + (s.z - az) * ez) / l2)) : 0,
+          qx = s.x - (ax + ex * f),
+          qz = s.z - (az + ez * f),
+          d = Math.hypot(qx, qz);
+        if (d >= r) continue;
+        // Out along the line from the nearest point; on the segment itself, back the way the body came.
+        const nx = d > 1e-9 ? qx / d : -dx / step,
+          nz = d > 1e-9 ? qz / d : -dz / step;
+        s.x += nx * (r - d);
+        s.z += nz * (r - d);
+        moved = true;
+      }
+      if (!moved) break;
     }
   }
   /** Height of the body's base: the ground under the last footfall, moving to the new one over the step after it. */
@@ -331,10 +459,9 @@ export class GaitCamera {
     out.bob[0] = rx * side;
     out.bob[1] = up;
     out.bob[2] = rz * side;
-    p = this.at2(s.distance);
-    out.position[0] = p[0] + out.bob[0];
+    out.position[0] = s.x + out.bob[0];
     out.position[1] = base + up;
-    out.position[2] = p[1] + out.bob[2];
+    out.position[2] = s.z + out.bob[2];
     p = this.at2(s.distance + this.gaze);
     const loose = 1 - this.stable;
     out.target[0] = p[0] + out.bob[0] * loose;

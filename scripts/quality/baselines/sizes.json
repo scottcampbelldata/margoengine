@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25620317,
+  "total": 25621653,
   "history": [
     {
       "date": "2026-10-24",
@@ -17725,6 +17725,12 @@
       "commit": "HEAD",
       "reason": "terrain/stream 21416 to 21530 B gzip: streamed hole masks (holes: true, a tile's cut cells, a tunnel mouth, stream and scroll with its heights). It is one more plane of the window the tint and normals already stream; a separate entry would duplicate the window. The budget also takes in the entry's earlier growth to 21416 B past its 21084 B ceiling. Core plus stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-12-01",
+      "commit": "HEAD",
+      "reason": "cinematic/gait to 2710 B gzip (ceiling 2298 to 2966): the walker's body (walls, radius) held off wall segments so a first-person camera never passes through geometry, and wallsFromTriangles to cut a mesh's walls at body height. The body is part of the walk's fixed-clock state; a separate entry would duplicate the walk. Core plus stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17903,7 +17909,7 @@
     "@margoengine/cinematic/composer": 2173,
     "@margoengine/cinematic/confine": 1614,
     "@margoengine/cinematic/dolly": 1568,
-    "@margoengine/cinematic/gait": 2298,
+    "@margoengine/cinematic/gait": 2966,
     "@margoengine/cinematic/group": 2101,
     "@margoengine/cinematic/lens": 1269,
     "@margoengine/cinematic/noise": 1612,

@@ -294,6 +294,27 @@ console.log(brain.update(1 / 60).position);
 | `stabilisation` | `1` | How much of the head's bob the eyes cancel: 1 holds the point looked at still, 0 moves it with the head. |
 | `variability` | `0.018` | Stride-to-stride variation (coefficient of variation). |
 | `seed` | `0` | The same seed gives the same walk. |
+| `walls` | none | Wall segments `[x0, z0, x1, z1, ...]` seen from above that the walker's body may not pass. |
+| `radius` | `0.25` | The body's radius: it slides along a wall it meets and stops this far from one across its way. |
+
+The walker has a body: with `walls` it is a vertical capsule of `radius` about the eye, held off every wall segment as
+it follows the path, so a first-person camera never walks through a carriage wall, a partition or a closed door; a path
+into a wall stops the body at its radius, one along a wall slides on it. Each 1/240 s step moves the body at most its
+walk (9 mm at 2.2 m/s), far under its radius, so it is pushed back to the side it came from, never through. The walk
+stays a pure function of time and seed. `wallsFromTriangles(positions, indices, {floor, heights})` cuts a mesh's walls
+at body height (knees, hips and shoulders above the floor, by default 0.3, 1.0 and 1.4 m, so a doorway lower than the head but above the shoulders lets the walker through, ducking): every triangle that crosses one
+of those planes gives a segment, so walls, partitions, seat backs and doors come out, the floor and ceiling do not.
+
+```ts
+import {GaitCamera, wallsFromTriangles} from 'margoengine/cinematic/gait';
+// A 2 x 3 m room standing on a 1.05 m carriage floor (two triangles a face), and a walk sent out through its far wall.
+const p = [0, 1.05, 0, 2, 1.05, 0, 2, 1.05, 3, 0, 1.05, 3, 0, 3.45, 0, 2, 3.45, 0, 2, 3.45, 3, 0, 3.45, 3];
+const quad = (a: number, b: number, c: number, d: number) => [a, b, c, a, c, d];
+const indices = [...quad(0, 1, 5, 4), ...quad(1, 2, 6, 5), ...quad(2, 3, 7, 6), ...quad(3, 0, 4, 7)];
+const walls = wallsFromTriangles(p, indices, {floor: 1.05});
+const walk = new GaitCamera({path: [[1, 1.5], [1, 6]], ground: () => 1.05, stature: 1.72, walls, radius: 0.25});
+console.log(walk.at(walk.duration).position); // [1, 2.66, 2.75]: the eye 1.61 m over the floor, held a radius inside
+```
 
 `at(time)` returns the eye `position`, the `target`, the head's `bob`, `speed`, `distance`, `phase` (steps, with the fraction) and `finished`; its arrays are reused. The walk runs on a fixed 1/240 s clock from its start, so a moment is the same at any frame rate, and reading an earlier time replays it. `stepFrequency(speed)` and `headExcursion(speed)` give the measured curves.
 

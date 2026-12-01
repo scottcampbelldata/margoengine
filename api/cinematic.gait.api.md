@@ -30,6 +30,8 @@ export interface GaitOptions {
     stabilisation?: number;
     variability?: number;
     seed?: number;
+    walls?: ArrayLike<number>;
+    radius?: number;
 }
 
 export interface GaitSample {
@@ -42,12 +44,19 @@ export interface GaitSample {
     finished: boolean;
 }
 
+export interface WallSliceOptions {
+    floor?: number;
+    heights?: readonly number[];
+}
+
 export function headExcursion(speed: number): {
     vertical: number;
     lateral: number;
 };
 
 export const stepFrequency: (speed: number) => number;
+
+export function wallsFromTriangles(positions: ArrayLike<number>, indices: ArrayLike<number>, options?: WallSliceOptions): Float64Array;
 
 // Not exported from this entry, but used by the exports above:
 
