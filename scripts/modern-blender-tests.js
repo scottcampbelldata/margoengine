@@ -136,6 +136,21 @@ if (process.env.MARGO_BLENDER) {
     ],
     { stdio: 'inherit' },
   );
+  // Baked HDR emission (strength 8) keeps its radiance and a procedural Occlusion input bakes into the occlusion texture.
+  execFileSync(
+    process.env.MARGO_BLENDER,
+    [
+      '--background',
+      '--factory-startup',
+      '--python-exit-code',
+      '1',
+      '--python',
+      'tools/blender-addon/tests/blender_bake_emission.py',
+      '--',
+      'test-results/blender/bake-emission',
+    ],
+    { stdio: 'inherit' },
+  );
   // Lightmaps: collection instances share their source object's bake (the documented limit, KB5247c).
   execFileSync(
     process.env.MARGO_BLENDER,

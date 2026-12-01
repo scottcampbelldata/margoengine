@@ -54,11 +54,20 @@ def principled(material):
     return outputs[0], shader if shader.type == "BSDF_PRINCIPLED" else None
 
 
-def bake_material(context, obj, material, size):
+def occlusion_socket(material):
+    """The Occlusion input of the glTF Material Output group (Blender's glTF convention) when something feeds it, else None."""
+    for node in material.node_tree.nodes:
+        if node.type == "GROUP" and node.node_tree and node.node_tree.name in {"glTF Material Output", "glTF Settings"} and "Occlusion" in node.inputs and feed(node.inputs["Occlusion"]):
+            return node.inputs["Occlusion"]
+    return None
+
+
+def bake_material(context, obj, material, size, occlusion=False):
     """Bakes `material` on `obj` (an original object in the view layer with a UV map) with Cycles on the CPU, laid out
     on its render UV map (render_uv), the TEXCOORD_0 the exporter writes.
-    Returns {"base", "metal_rough", "normal", "emission"}: linear float arrays of size x size x 4 in Blender's
-    bottom-up row order, or None where a constant carries the channel, plus "factors" (the constants) and
+    Returns {"base", "metal_rough", "normal", "emission", "occlusion"}: linear float arrays of size x size x 4 in
+    Blender's bottom-up row order, or None where a constant carries the channel (emission is radiance, so it may exceed
+    1; `occlusion`, when asked for, holds what feeds the glTF Material Output group's Occlusion input in red), plus "factors" (the constants) and
     "coverage" (a boolean size x size mask of the texels the object's faces cover). The scene, selection, nodes and
     images are restored afterwards, also on failure."""
     uv = render_uv(obj.data) if obj.type == "MESH" else None
@@ -82,7 +91,9 @@ def bake_material(context, obj, material, size):
     surface = (link.from_node.name, link.from_socket.identifier)
     temporary_images, others = [], []
     previous_active = tree.nodes.active.name if tree.nodes.active else None
-    names = {"output": output.name, "shader": shader.name if shader else None, "uv": uv.name}
+    occluding = occlusion_socket(material) if occlusion else None
+    names = {"output": output.name, "shader": shader.name if shader else None, "uv": uv.name,
+             "occlusion": occluding.node.name if occluding else None}
     kinds = {n.type for n in tree.nodes}  # before the temporary nodes below
     target = tree.nodes.new("ShaderNodeTexImage")
     names["target"] = target.name
@@ -118,12 +129,12 @@ def bake_material(context, obj, material, size):
             raise ValueError(f"Material '{material.name}': the {kind} bake gave non-finite pixels")
         return values
 
-    def socket(name):
-        """Bakes what feeds a Principled input, through an Emission shader on the output. A float input takes a colour
+    def socket(name, owner="shader"):
+        """Bakes what feeds a Principled input (or, with owner="occlusion", the glTF Material Output group's input), through an Emission shader on the output. A float input takes a colour
         as its luminance and a vector as its mean, as in the material."""
         links = material.node_tree.links
-        source = feed(node("shader").inputs[name])[1]
-        if node("shader").inputs[name].type == "VALUE":
+        source = feed(node(owner).inputs[name])[1]
+        if node(owner).inputs[name].type == "VALUE":
             links.new(source, node("convert").inputs[0])
             source = node("convert").outputs[0]
         links.new(source, node("emission").inputs["Color"])
@@ -155,7 +166,7 @@ def bake_material(context, obj, material, size):
                 held.image = scratch
                 others.append((slot.material.name, held.name, nodes.active.name if nodes.active else None))
                 nodes.active = held
-        result = {"base": None, "metal_rough": None, "normal": None, "emission": None}
+        result = {"base": None, "metal_rough": None, "normal": None, "emission": None, "occlusion": None}
         factors = {"base": [1, 1, 1, 1], "metallic": 0, "roughness": 0.5, "emissive": [0, 0, 0]}
         if shader:
             linked = {name: feed(shader.inputs[name]) is not None for name in CHANNELS + ("Normal", "Emission Strength")}
@@ -196,6 +207,10 @@ def bake_material(context, obj, material, size):
                 result["normal"] = run("NORMAL", normal_space="TANGENT")
             if "EMISSION" in kinds:
                 result["emission"] = run("EMIT")
+        if occluding:
+            ao = plane(0, 0, 0, 1)
+            ao[..., 0] = socket("Occlusion", "occlusion")[..., 0]
+            result["occlusion"] = ao
         result["factors"] = factors
         result["coverage"] = coverage[0] if coverage else np.ones((size, size), bool)
         return result

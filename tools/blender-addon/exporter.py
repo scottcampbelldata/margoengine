@@ -8,7 +8,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 from .animation import animated, export_animated
-from .bake import feed, bake_material, principled, render_uv, second_uv
+from .bake import feed, bake_material, occlusion_socket, principled, render_uv, second_uv
 from .curves import KINDS, GeometryData, read_object
 from .gltfmat import emission as emission_of, texture_transform
 from .writer import png, write
@@ -148,11 +148,10 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
 
     def occlusion(material, dry):
         """The occlusionTexture of the glTF Material Output group's Occlusion input (Blender's glTF convention: the red
-        channel of an image, usually the one packed with roughness and metallic), or None."""
-        for node in material.node_tree.nodes:
-            if node.type == "GROUP" and node.node_tree and node.node_tree.name in {"glTF Material Output", "glTF Settings"} and "Occlusion" in node.inputs and feed(node.inputs["Occlusion"]):
-                return ref(channel(material, node.inputs["Occlusion"], "red", bake=False), dry)
-        return None
+        channel of an image, usually the one packed with roughness and metallic), or None; anything else raises
+        NeedsBake, and the bake writes it into an occlusion texture's red channel."""
+        socket = occlusion_socket(material)
+        return ref(channel(material, socket, "red"), dry) if socket else None
 
     def material_key(material):
         return (material.name_full, material.library.filepath if material.library else "") if material else None
@@ -312,16 +311,32 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
             pbr["metallicFactor"] = pbr["roughnessFactor"] = 1
         if bake["normal"] is not None:
             result["normalTexture"] = {"index": baked_texture(bake["normal"], False), "scale": 1}
-        if bake["emission"] is not None:
-            if bake["emission"][..., :3].max() > 1 + 1 / 255:
-                failure(material, "HDR emission is unsupported; baked emission must stay in [0,1]")
-            result["emissiveTexture"] = {"index": baked_texture(bake["emission"], True)}
-            result["emissiveFactor"] = [1, 1, 1]
         shader = principled(material)[1]
         extensions = extended(material, shader) if shader else {}
-        occluded = occlusion(material, False)
-        if occluded:
-            result["occlusionTexture"] = occluded
+        try:
+            # HDR emission: a baked texture is radiance, so its peak (or a constant's) becomes KHR_materials_emissive_strength.
+            if bake["emission"] is not None:
+                emitted = bake["emission"][..., :3]
+                scale = float(emitted.max())
+                if not math.isfinite(scale) or emitted.min() < 0:
+                    raise ValueError("emission must be finite and not negative")
+                scale = max(scale, 1)
+                normalised = np.concatenate([emitted / scale, bake["emission"][..., 3:]], axis=-1)
+                result["emissiveTexture"] = {"index": baked_texture(normalised, True)}
+                result["emissiveFactor"] = [1, 1, 1]
+                bright = {"emissiveStrength": scale} if scale > 1 else None
+            else:
+                result["emissiveFactor"], bright = emission_of(factors["emissive"], 1)
+        except ValueError as error:
+            failure(material, str(error))
+        if bright:
+            extensions["KHR_materials_emissive_strength"] = bright
+        if bake["occlusion"] is not None:
+            result["occlusionTexture"] = {"index": baked_texture(bake["occlusion"], False)}
+        else:
+            occluded = occlusion(material, False)
+            if occluded:
+                result["occlusionTexture"] = occluded
         if extensions:
             result["extensions"] = extensions
         # Texels no face covers (gaps between UV islands) are never drawn, so they do not make the material blend.
@@ -542,7 +557,12 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
                     # Bake the original material: the evaluated copy is rebuilt from it whenever the scene updates.
                     pending.setdefault((material_key(material), obj.original.data.name), (obj.original, material.original))
         for key, (owner, material) in pending.items():
-            baked[key] = bake_material(context, owner, material, bake_size)
+            try:
+                occlusion(material, True)
+                baked_occlusion = False
+            except NeedsBake:
+                baked_occlusion = True
+            baked[key] = bake_material(context, owner, material, bake_size, baked_occlusion)
         if pending:
             depsgraph = context.evaluated_depsgraph_get()
 
