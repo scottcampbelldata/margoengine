@@ -36,6 +36,7 @@ import {
   viewShader,
 } from '../src/shader.ts';
 import { lightPBR } from '../../shared/pbr-hooks.js';
+import { constantReads } from '../src/vertex-inputs.ts';
 
 const near = (a, b, tolerance, label) =>
   [a]
@@ -884,7 +885,8 @@ test('transmission: tint multiply then lit add (no blend constant); ambient hook
     passes = log.filter((e) => e[0].startsWith('pass.')).map((e) => (e[0] === 'pass.setPipeline' ? e[1] : e[0]));
   assert.equal(
     log.find((e) => e[0] === 'module')[2].code,
-    viewShader(surfaceTintPBR(transmissiveShader(sparsePhysicalShader(model.primitives[0].material.maps)))),
+    // The device compiles the shader with its constant default reads as consts (constantReads, b45f204806).
+    constantReads(viewShader(surfaceTintPBR(transmissiveShader(sparsePhysicalShader(model.primitives[0].material.maps))))),
   );
   assert.deepEqual(
     pipelines.map((e) => [e[2].fragment.entryPoint, e[2].fragment.targets[0].blend.color]),
