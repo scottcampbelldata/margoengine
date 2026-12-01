@@ -193,6 +193,28 @@ The first-person walks carry a body (`GaitCamera` `walls`, `radius` 0.22 m, 1.72
 carriages' walls cut from the train model; every door on a walk opens from the walker's own timing, and a walk that
 cannot reach its end fails the page when it builds.
 
+### Last Train sound
+
+`node examples/showcase-films/last-train-sound.mjs --edit=<edit.json> --narration=<folder> --out=<folder> [--from=0
+--to=<s>]` builds the film's stereo soundtrack from the edit and writes `mix.wav` (24-bit, -14 LUFS integrated, true
+peak at most -1.2 dBTP), float stems `stems/{narration,train,ambience,effects,music}.wav` (before the limiter; they
+sum to the mix) and `cue-log.json` (every segment's story time, camera, listener, speed, viaduct, tunnel and squeal,
+the narration and the loudness). It reads the cuts and cards from `last-train.js`, so a re-cut re-mixes; the
+timetable, walks and doors it repeats from `buildTrain` are checked against the film's source by
+`tests/last-train-sound.test.mjs`.
+
+Every sound is Margo's original synthesis, so the recording ledger has no Last Train entry: the rolling noise and the
+joints from the train's speed with each heard axle phased to the 12 m rail joints, flange squeal from the track's
+curvature (none above 300 m radius, full at 110 m, coming and going), the traction motor's gear whine and 16.7 Hz
+growl, the blowers and the pantograph, the viaduct's low rumble, the tunnel's roar through Margo's room response, the
+walker's footsteps (`GaitCamera.footsteps()`, on the floor, the gangway plates, the steps, the platform and the
+gravel), every door on the walks, the brakes, the couplings, the window and the cup rattling on the joints, creaks on
+the curves, the wind by height, the gorge stream, birds, the fountain, the station clock, the church bell and a
+cowbell. The listener for each named camera (`CAMERAS` in `last-train.js`) is a row in
+`last-train-sound-timeline.mjs`; a camera without one fails the mix. The voice is levelled (`compressPCM`), the beds
+sit 8 to 14 LU under it and duck 6 dB (music 9 dB) while it speaks, and the music is a restrained original score heard
+only under the cards and the explainers.
+
 ### Last Train graphics
 
 The explainers and cards of the history cut (shot ids from the film's `shots.md`) are Margo scenes in one house look
@@ -218,7 +240,7 @@ from: 61, to: 68 }, ...])` from `last-train-graphics.js`, then `cards.apply(view
 
 ## Sound sources
 
-The recording ledger is in `audio-sources.json`. The recordings use [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Each ambience bed uses a continuous recording. Original servo, electrical drive and impact cues follow individual motion events. The master gain is set separately for each film to keep the transient peaks below clipping.
+The recording ledger is in `audio-sources.json`. The recordings use [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Each ambience bed uses a continuous recording. Original servo, electrical drive and impact cues follow individual motion events. The master gain is set separately for each film to keep the transient peaks below clipping. Last Train uses no recordings: its sound is all Margo synthesis (see "Last Train sound").
 
 ## Showcase films 12 to 15
 
