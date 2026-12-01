@@ -9,8 +9,10 @@
   real clock, passes with timestamp queries).
 - **Fix:** a shot with `jitter` sums its sub-frames and resolves the frame on the GPU (4.45 s, frames within one 8-bit
   code of the CPU maths in 5 channels a million); the GPU queue keeps running while the next sub-frame is encoded and a
-  frame's PNG is posted to the tool while the next one draws (byte-identical frames). Jittered sub-frames at 1x were
-  measured and rejected: two to three times today's error against a 256-sub-frame truth (docs/limits.md).
+  frame's PNG is posted to the tool while the next one draws (byte-identical frames): 2.43 s against 7.44 s through
+  the CPU path in one session, 24 frames each (3.1 times), so the film takes about 18 hours, not 12. Jittered
+  sub-frames in place of the 2x canvas, one MSAA sample or fewer sub-frames were measured and rejected: each raises the
+  error against a 256-sub-frame truth (docs/limits.md).
 - **Left:** the GPU's own drawing at 2x (2.1 s, the forest scatter 1.3 s of it) and the page's draw encoding (0.6 s).
   Numbers from a dev PC loaded by other lanes; the quiet rerun is owed (reproduce: `tools/shot/README.md`, a master
   shot with `"jitter": {"filter": "box", "width": 0}`).

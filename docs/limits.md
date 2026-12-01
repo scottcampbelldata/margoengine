@@ -9278,20 +9278,30 @@ on edge pixels (the top 5 percent of the truth's luma gradient), display values:
 | 1x, 4x MSAA, 8 jittered (Blackman-Harris 3 px) | 0.0343, 8.6e-4 | 0.0153, 1.4e-4 | 0.0328, 5.0e-4 |
 | 1x, 1x MSAA, 16 jittered | 0.0566, 2.0e-3 | 0.0148, 9.7e-5 | 0.0346, 6.9e-4 |
 | 1x, 1x MSAA, 8 jittered | 0.0570, 2.1e-3 | 0.0156, 1.5e-4 | 0.0362, 8.7e-4 |
+| 2x, 4x MSAA, 8 jittered (box, one canvas pixel) | 0.0101, 3.5e-5 | 0.0087, 5.6e-5 | 0.0128, 5.0e-5 |
+| 2x, 4x MSAA, 4 jittered (box) | 0.0119, 6.0e-5 | 0.0116, 1.7e-4 | not run |
+| 2x, 1x MSAA, 8 jittered (box) | 0.0370, 9.2e-4 | 0.0088, 5.9e-5 | not run |
+| 2x, 1x MSAA, 4 jittered (box) | 0.0380, 9.7e-4 | 0.0118, 1.9e-4 | not run |
 
 Every 1x setting is two to three times today's error on the exterior shots, and doubling its sub-frames from 8 to 16
 lowers it by 2 to 5 percent only: the gap is not sampling noise that more sub-frames average away but the picture a
 3840 x 2160 canvas draws, which differs from a 7680 x 4320 one where the page's effects work in pixels (SMAA, bloom,
-the ambient occlusion's screen footprint, LOD by projected size). Still to measure (stopped when the dev PC ran out of
-drive space): jitter on the 2x canvas with one MSAA sample or four sub-frames, and the 1x ground truth that splits the
-1x error into noise and picture.
+the ambient occlusion's screen footprint, LOD by projected size). On the 2x canvas one MSAA sample draws another
+picture where the foliage covers pixels by its samples (the viaduct's trees: 0.0370 against 0.0112, whatever the
+sub-frames), four sub-frames instead of eight raise the error 6 to 38 percent, and jitter at today's samples is a wash
+(the viaduct 10 percent better, the compartment 4 percent and the forest edge 13 percent worse, one frame each). So
+the master keeps today's sampling, 2x, 4x MSAA and 8 sub-frames, and takes the GPU sum: `"jitter": {"filter":
+"box", "width": 0}`. Not run: the 1x ground truth that would split the 1x error into noise and picture (the dev PC's
+session could not reach the NAS, the only place its files may go).
 
-Seconds a 3840 x 2160 frame (viaduct, RTX A6000 loaded by other lanes, page calls timed, not a quiet-machine number):
-today's settings 12.85 s; the same settings summed on the GPU 4.45 s; 1x, 4x MSAA, 8 jittered sub-frames with the
-GPU overlap 2.43 s (the same frame byte for byte as without the overlap). The rest of a 2x frame is the GPU's own
-drawing (2.1 s, the forest's scatter pass 1.3 s of it) and the page's draw encoding (0.6 s, 7,935 draws a sub-frame);
-reusing static work across sub-frames would save at most the shadow cascades, cloud march, scatter culling and sky,
-about 3 percent of the GPU time measured (63 of 2,105 ms), as every view-dependent pass moves with the camera inside the shutter.
+Seconds a 3840 x 2160 frame (RTX A6000 loaded by other lanes, page calls timed, 24 kept frames after the warm-up; not
+a quiet-machine number): the viaduct at today's settings 12.85 s in the first measure and 7.44 s through the CPU path
+in the last session, 2.43 s summed on the GPU with the overlaps in that same session (3.1 times); the film lane's own
+figure for today's settings is 11.3 to 11.5 s. At 2.43 s the 27,000 frames of a 20-minute film take 18.2 hours on the
+A6000, against 12 asked: about 1.5 A6000s for 12 hours, two in practice. The rest of a 2x frame is the GPU's own
+drawing (2.1 s, the forest's scatter pass 1.3 s of it) and the page's draw encoding (0.25 to 0.6 s, 7,935 draws a
+sub-frame, now overlapped); reusing static work across sub-frames would save at most the shadow cascades, cloud march,
+scatter culling and sky, about 3 percent of the GPU time measured (63 of 2,105 ms), as every view-dependent pass moves with the camera inside the shutter.
 
 ## Look checks (headless/look, shorts P4, 2026-11-14)
 
