@@ -76,3 +76,55 @@ export function cameraPath(keys, { spin = 0.012, push = 0.003 } = {}) {
     return { position: out.slice(0, 3), target: out.slice(3, 6), fov: out[6] };
   };
 }
+
+// ------------------------------------------------------------------ the asset explainers (last-train-explainers.js)
+
+/**
+ * A build order played over [from, to]: each member's progress 0 to 1 at `time`, members starting one after another
+ * so the last is in place at `to`, each taking `each` seconds (the explainer drops it the last metre into place).
+ * @param {string[]} order Member names, first built first (the asset JSON's `build_order`).
+ * @returns {(time: number) => Map<string, number>}
+ */
+export function buildSchedule(order, from, to, { each = 1.2 } = {}) {
+  if (!(to > from)) throw new RangeError('a build needs from < to');
+  const n = order.length, step = n > 1 ? Math.max(0, to - from - each) / (n - 1) : 0;
+  return (time) => {
+    const out = new Map();
+    order.forEach((name, k) => {
+      const x = (time - (from + k * step)) / each;
+      out.set(name, x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+    });
+    return out;
+  };
+}
+
+/**
+ * The C17 station clock's hands at `time` seconds into the shot, in radians clockwise from twelve: the second hand
+ * sweeps the dial in 58.5 s and waits at the top until the minute impulse, which moves the minute hand on by one
+ * minute (Hilfiker's 1944 design as the script describes it, S25); the hour hand creeps with the minutes.
+ * @param {number} start The clock's time of day at the shot's 0, seconds after midnight (default 13:58:51).
+ */
+export function clockHands(time, start = 13 * 3600 + 58 * 60 + 51) {
+  const now = start + time, second = ((now % 60) + 60) % 60, minutes = Math.floor(now / 60);
+  const turn = 2 * Math.PI;
+  return {
+    second: second < 58.5 ? (turn * second) / 58.5 : 0,
+    minute: (turn * (minutes % 60)) / 60,
+    hour: (turn * (minutes % 720)) / 720,
+  };
+}
+
+/**
+ * The catenary masts the C10 gallery shot hides: those whose foot lies on the line between chainage `from` and `to`
+ * (the gallery's 100 to 160 m), with `nearest(x, z)` the line's chainage nearest a point.
+ * @param {Array<{ name: string, x: number, z: number }>} masts
+ */
+export function mastsInSpan(masts, nearest, from = 100, to = 160) {
+  return masts.filter(({ x, z }) => {
+    const c = nearest(x, z);
+    return c >= from && c <= to;
+  }).map((m) => m.name);
+}
+
+/** The names a list of patterns picks out of `names` (each pattern a RegExp), in their order: hide and ghost lists. */
+export const picked = (names, patterns) => names.filter((name) => patterns.some((p) => p.test(name)));

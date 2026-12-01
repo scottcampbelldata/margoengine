@@ -87,6 +87,16 @@ test("each chapter's film shot is its spans end to end, and every named camera i
   for (const camera of Object.keys(CAMERA_WINDOWS)) assert.match(source, new RegExp(`\\n    ${camera}: \\(t`), camera);
 });
 
+test('every asset explainer the cut splices in is one the explainer page makes, long enough for what the cut takes', async () => {
+  const { EXPLAINERS } = await import('../last-train-explainers.js');
+  for (const p of cut.pieces.filter((p) => p.kind === 'explainer')) {
+    const id = p.footage.slice('last-train-'.length);
+    if (p.explainer === 'C20') continue; // the winter variant is the film page's own weather, not an asset explainer
+    assert.ok(EXPLAINERS[id], `${p.explainer} (${id}) is wired`);
+    assert.ok(p.at + p.to - p.from <= EXPLAINERS[id].seconds + eps, `${id} runs ${EXPLAINERS[id].seconds} s, the cut takes to ${p.at + p.to - p.from}`);
+  }
+});
+
 test('a re-voiced cue sheet is read in N001 to N069 order, and one missing a paragraph is refused', () => {
   const sheet = CUE_SECONDS.map((seconds, i) => ({ file: `N${String(i + 1).padStart(3, '0')}.wav`, seconds }));
   sheet[55] = { ...sheet[55], seconds: 9.5 };

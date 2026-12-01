@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CARD_LIMIT, cameraPath, cardFade, cardSpan } from '../last-train-motion.js';
+import { CARD_LIMIT, buildSchedule, cameraPath, cardFade, cardSpan, clockHands, mastsInSpan, picked } from '../last-train-motion.js';
 
 test('a title or chapter card never stays on screen longer than 10 seconds', () => {
   assert.equal(CARD_LIMIT, 10);
@@ -42,4 +42,31 @@ test('the graphics camera never stands still, at its keys or after the last one'
   const late = path(1000);
   assert.deepEqual(late.target, [1, 0, 0]);
   assert.ok(Math.hypot(late.position[0] - 1, late.position[1], late.position[2]) >= 0.6 * Math.hypot(4, 10, 18) - 1e-9);
+});
+
+test('an explainer builds its members in order, the last in place at the end', () => {
+  const at = buildSchedule(['footing', 'post', 'cap'], 0, 10, { each: 2 });
+  assert.deepEqual([...at(0).values()], [0, 0, 0]);
+  const mid = at(5);
+  assert.equal(mid.get('footing'), 1);
+  assert.ok(mid.get('post') > 0 && mid.get('post') < 1);
+  assert.equal(mid.get('cap'), 0);
+  assert.deepEqual([...at(10).values()], [1, 1, 1]);
+  assert.throws(() => buildSchedule(['a'], 5, 5), RangeError);
+});
+
+test('the station clock sweeps in 58.5 s, waits at twelve, then the minute jumps', () => {
+  const start = 10 * 3600; // 10:00:00
+  assert.equal(clockHands(0, start).second, 0);
+  assert.ok(Math.abs(clockHands(29.25, start).second - Math.PI) < 1e-9, 'half way at 29.25 s');
+  assert.equal(clockHands(59, start).second, 0, 'waiting at the top');
+  assert.equal(clockHands(59, start).minute, 0);
+  assert.ok(Math.abs(clockHands(60, start).minute - (2 * Math.PI) / 60) < 1e-9, 'the minute moved on at the impulse');
+  assert.ok(Math.abs(clockHands(0, 13 * 3600).hour - Math.PI / 6 * 13 % (2 * Math.PI)) < 1e-9);
+});
+
+test('the gallery shot hides the masts standing on its 100 to 160 m of line, and the patterns pick names', () => {
+  const masts = [{ name: 'mast_a', x: 90, z: 0 }, { name: 'mast_b', x: 120, z: 0 }, { name: 'mast_c', x: 165, z: 0 }];
+  assert.deepEqual(mastsInSpan(masts, (x) => x), ['mast_b']);
+  assert.deepEqual(picked(['Loco_Louvre_L1', 'Loco_Body', 'Loco_Door_R'], [/Louvre/, /Door/]), ['Loco_Louvre_L1', 'Loco_Door_R']);
 });

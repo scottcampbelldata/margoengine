@@ -204,7 +204,7 @@ function spline(keys, t) {
 
 // ------------------------------------------------------------------------------------------------ the line
 /** The track centreline (top of rail every 2 m) as a C1 curve of chainage: point and unit tangent. */
-function railway(data) {
+export function railway(data) {
   const points = data.centreline, spacing = data.spacing, last = points.length - 1;
   const at = (c) => {
     const f = Math.min(Math.max(c / spacing, 0), last - 1e-9), i = Math.floor(f), s = f - i;

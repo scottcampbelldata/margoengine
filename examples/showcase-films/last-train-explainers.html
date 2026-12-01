@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Last Train explainers | Margo Engine</title>
+  <link rel="stylesheet" href="./player.css">
+</head>
+<body>
+  <div id="viewport"></div>
+  <p id="status" role="status">Preparing the explainer…</p>
+  <section id="controls" aria-label="Explainer playback" hidden>
+    <button id="play" type="button">Pause</button>
+    <input id="seek" type="range" aria-label="Explainer time" min="0" max="75" value="0" step="0.01">
+    <output id="clock" for="seek">0:00</output>
+  </section>
+  <script type="module">
+    import { openFilm } from './film.js';
+    import { DURATION, buildExplainer } from './last-train-explainers.js';
+    import { SHADOWS, cloudPrelude, sun } from './last-train.js';
+    // ?explainer=<id> picks the asset explainer (last-train-explainers.js EXPLAINERS), under the film's own sky and sun.
+    document.querySelector('#seek').max = String(DURATION);
+    await openFilm({ title: 'Last Train', build: buildExplainer, prelude: cloudPrelude, duration: DURATION, subscribe: false, closingCard: false, far: 60000,
+      camera: { near: 0.05, fov: 40 },
+      look: {
+        direction: [...sun, 3.4],
+        ambient: [0.62, 0.74, 0.95],
+        environment: 0.55,
+        sky: { zenith: [0.16, 0.3, 0.62], horizon: [0.62, 0.7, 0.82], ground: [0.32, 0.31, 0.3] },
+        exposure: 0.05,
+        contrast: 1.05,
+        bloom: 0.08,
+        shadows: SHADOWS,
+      } });
+  </script>
+</body>
+</html>
