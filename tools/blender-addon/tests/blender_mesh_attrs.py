@@ -99,4 +99,18 @@ export_scene(bpy.context, str(output / "ngon-morph.margo"), bake_size=0, lights_
 assert len(obj.data.polygons) == 1 and len(obj.data.polygons[0].vertices) == 6, "the animated export changed the user's mesh"
 manifest, payload = sections(output / "ngon-morph.margo")
 assert len(payload[manifest["meshes"][0]["primitives"][0]["indices"]]) == 4 * 3 * 2, "the hexagon is four triangles"
+# Tangents: a face whose UVs collapse to one point (a zero UV derivative) makes Blender write zero tangents; the export
+# rebuilds a unit tangent orthogonal to the normal with w of +-1 there and keeps the real ones elsewhere.
+fresh()
+obj = make_mesh("Collapsed", [(0, 1, 2, 3), (1, 4, 5, 2)], [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (2, 0, 0), (2, 1, 0)])
+layer = obj.data.uv_layers[0]
+for loop in obj.data.polygons[1].loop_indices:
+    layer.data[loop].uv = (0.3, 0.3)
+export_scene(bpy.context, str(output / "collapsed.margo"), bake_size=0, lights_cameras=False)
+manifest, payload = sections(output / "collapsed.margo")
+vertices = np.concatenate(vertices_of(manifest, payload))
+tangent, normal, w = vertices[:, 8:11], vertices[:, 4:7], vertices[:, 11]
+assert np.allclose(np.linalg.norm(tangent, axis=1), 1, atol=1e-5), f"tangent lengths {np.linalg.norm(tangent, axis=1)}"
+assert np.allclose(np.einsum("ij,ij->i", tangent, normal), 0, atol=1e-5), "a tangent is not orthogonal to its normal"
+assert np.isin(w, (-1, 1)).all(), f"handedness {w}"
 print("Margo mesh attributes:", bpy.app.version_string)

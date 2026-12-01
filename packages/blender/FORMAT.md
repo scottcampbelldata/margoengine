@@ -56,7 +56,7 @@ Materials may carry the glTF material extensions `KHR_materials_emissive_strengt
 | --- | --- |
 | 0..3 | Position xyz, w = 1 |
 | 4..7 | Unit normal xyz, w = 0 |
-| 8..11 | Unit tangent xyz, handedness ±1; w = 0 means derivative tangent frame |
+| 8..11 | Unit tangent xyz, handedness ±1; w = 0 means derivative tangent frame. The Blender add-on always writes a unit tangent orthogonal to the vertex normal and w = ±1 on a mesh with a UV map (a zero or non-finite tangent from Blender is rebuilt, any unit vector orthogonal to the normal), and w = 0 only on a mesh without one |
 | 12..15 | UV0 xy, UV1 xy |
 | 16..19 | Linear vertex color RGBA, each in [0,1] |
 

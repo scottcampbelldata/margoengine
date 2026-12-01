@@ -11,7 +11,7 @@ from .animation import animated, export_animated
 from .bake import feed, bake_material, occlusion_socket, principled, render_uv, second_uv
 from .curves import KINDS, GeometryData, read_object
 from .gltfmat import emission as emission_of, texture_transform
-from .meshdata import triangulate_ngons
+from .meshdata import triangulate_ngons, unit_tangents
 from .writer import png, write
 
 
@@ -415,9 +415,9 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
                 mesh.loops.foreach_get("tangent", tangents)
                 mesh.loops.foreach_get("bitangent_sign", signs)
                 uv_layer.data.foreach_get("uv", uv)
-                values[:, 8:11] = tangents.reshape(-1, 3)[:, (0, 2, 1)]
-                values[:, 10] *= -1
-                values[:, 11] = signs
+                tangents = tangents.reshape(-1, 3)[:, (0, 2, 1)]
+                tangents[:, 2] *= -1
+                values[:, 8:11], values[:, 11] = unit_tangents(tangents, normals, signs)
                 values[:, 12:14] = uv.reshape(-1, 2)
                 values[:, 13] = 1 - values[:, 13]
             lightmap_uv = second_uv(mesh)

@@ -3,6 +3,28 @@ The array maths needs numpy only (tests/test_meshdata.py); the functions that ta
 import numpy as np
 
 
+def unit_tangents(tangents, normals, signs):
+    """(tangents (n,3), w (n,)) with every tangent a unit vector orthogonal to its unit normal and w exactly +-1.
+
+    Blender writes zero-length tangents where the UV derivative is degenerate (and the sign 0 there): Margo's geometry
+    check refuses them. Gram-Schmidt against the normal; a tangent too short or not finite after that becomes any unit
+    vector orthogonal to the normal (the cross of the normal with its least-aligned axis)."""
+    tangents = np.array(tangents, dtype=np.float64).reshape(-1, 3)
+    normals = np.asarray(normals, dtype=np.float64).reshape(-1, 3)
+    with np.errstate(over="ignore", invalid="ignore"):
+        tangents = tangents - normals * np.einsum("ij,ij->i", tangents, normals)[:, None]
+        lengths = np.sqrt(np.einsum("ij,ij->i", tangents, tangents))
+        good = np.isfinite(tangents).all(axis=1) & np.isfinite(lengths) & (lengths > 1e-6)
+        tangents[good] /= lengths[good][:, None]
+    if not good.all():
+        n = normals[~good]
+        axis = np.zeros_like(n)
+        axis[np.arange(len(n)), np.argmin(np.abs(n), axis=1)] = 1
+        other = np.cross(n, axis)
+        tangents[~good] = other / np.linalg.norm(other, axis=1)[:, None]
+    return tangents.astype(np.float32), np.where(np.asarray(signs) < 0, -1, 1).astype(np.float32)
+
+
 def triangulate_ngons(mesh):
     """Splits every face of more than four corners into triangles in place (`mesh.calc_tangents` takes triangles and
     quads only). UV maps, colours, normals and material indices follow the corners; vertices keep their indices. Call it
