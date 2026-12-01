@@ -778,7 +778,7 @@ export class Scatter implements EnginePlugin {
       (options.heightmap !== undefined && typeof options.heightmap !== 'function')
     )
       throw new RangeError(
-        'Invalid scatter rules; check density 0-1, minHeight <= maxHeight, maxSlope 0-90, scale [min, max] up to 100, three positive normal f32 lod distances increasing after upload, an integer seed, color 0-1 and a heightmap function.',
+        'Invalid scatter rules; check count 1 to 1,000,000 (more: split into several scatters), area up to 100,000, density 0-1, minHeight <= maxHeight, maxSlope 0-90, scale [min, max] up to 100, three positive normal f32 lod distances increasing after upload, an integer seed, color 0-1 and a heightmap function.',
       );
     if (options.material !== undefined && !(options.material instanceof PbrMaterial))
       throw new TypeError('Expected a PBR scatter material');

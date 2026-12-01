@@ -60,6 +60,8 @@ test('Scatter: clumps, clearings and reach are checked with messages that say ho
   ])
     assert.throws(() => new Scatter(mesh, { clearings }), /Scatter clearings need/, JSON.stringify(clearings));
   assert.throws(() => new Scatter(mesh, { reach: -1 }), /Scatter reach must be/);
+  // A count over the limit says the limit and what to do (Last Train's far forest asked for 2,400,000).
+  assert.throws(() => new Scatter(mesh, { count: 2_400_000 }), /count 1 to 1,000,000 \(more: split into several scatters\)/);
   // The reach replaces the bounding spheres' estimate, so it must still hold every vertex (a box corner here).
   assert.throws(() => new Scatter(mesh, { reach: 0.2 }), /holds every vertex/);
   assert.ok(new Scatter(mesh, { reach: Math.hypot(0.1, 0.2, 0.1) }).values[35] > 0);
