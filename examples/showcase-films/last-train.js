@@ -3,7 +3,7 @@
 // colour); the line, the village, the station and the train are original (asset library last-tram-2/, the Train and
 // Valley lanes' Blender exports). Every picture is Margo's.
 import { Geometry, PbrMaterial } from '@margoengine/core';
-import { VehicleRide } from '@margoengine/cinematic/ride';
+import { RailConsist, RailTrack } from '@margoengine/cinematic/rail';
 import { GaitCamera, wallsFromTriangles } from '@margoengine/cinematic/gait';
 import { modelLightmapMeshes } from '@margoengine/lightmap/mesh';
 import { loadGLTF } from '@margoengine/gltf/pbr';
@@ -154,25 +154,6 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 const norm = (a) => scale(a, 1 / (Math.hypot(...a) || 1));
 const lerp3 = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
 
-/** Quaternion [x, y, z, w] of the rotation whose columns are the unit axes x, y, z. */
-function basisQuaternion(x, y, z) {
-  const m00 = x[0], m10 = x[1], m20 = x[2], m01 = y[0], m11 = y[1], m21 = y[2], m02 = z[0], m12 = z[1], m22 = z[2];
-  const trace = m00 + m11 + m22;
-  if (trace > 0) {
-    const s = 0.5 / Math.sqrt(trace + 1);
-    return [(m21 - m12) * s, (m02 - m20) * s, (m10 - m01) * s, 0.25 / s];
-  }
-  if (m00 > m11 && m00 > m22) {
-    const s = 2 * Math.sqrt(1 + m00 - m11 - m22);
-    return [0.25 * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s];
-  }
-  if (m11 > m22) {
-    const s = 2 * Math.sqrt(1 + m11 - m00 - m22);
-    return [(m01 + m10) / s, 0.25 * s, (m12 + m21) / s, (m02 - m20) / s];
-  }
-  const s = 2 * Math.sqrt(1 + m22 - m00 - m11);
-  return [(m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s];
-}
 const axisQuaternion = (axis, angle) => {
   const s = Math.sin(angle / 2);
   return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(angle / 2)];
@@ -614,11 +595,25 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
         rest.set(node.name, { q: [...(node.rotation ?? [0, 0, 0, 1])], p: [...(node.translation ?? [0, 0, 0])] });
   const nodeRest = (name) => rest.get(name) ?? { q: [0, 0, 0, 1], p: [0, 0, 0] };
 
-  const poseOf = (vehicle, front) => {
-    const c = front - FRONT_BUFFER + vehicle.offset;
-    const f = track.at(c + vehicle.half).position, r = track.at(c - vehicle.half).position;
-    return { position: lerp3(f, r, 0.5), forward: sub(f, r), up: [0, 1, 0] };
+  // The track and consist for @margoengine/cinematic/rail: wheelsets on the rail heads, bogies on the wheelsets, bodies
+  // riding on the bogies. Its distance is the curve's own length; the centreline's chainage (2 m a point) runs short
+  // where survey pieces meet, so each run's chainages are read as distances once.
+  const rails = new RailTrack({ points: trackData.centreline });
+  const distanceOf = (chainage) => {
+    const f = Math.min(Math.max(chainage / trackData.spacing, 0), rails.distances.length - 1.000001), i = Math.floor(f);
+    return rails.distances[i] + (rails.distances[i + 1] - rails.distances[i]) * (f - i);
   };
+  const railVehicles = VEHICLES.map((vehicle) => {
+    // Axles and wheel radius from the model's wheelset nodes (bogie space: y on the axle, z along the bogie).
+    const w1 = nodeRest(`${vehicle.name}_Bogie_F_Wheelset1`).p, w2 = nodeRest(`${vehicle.name}_Bogie_F_Wheelset2`).p;
+    const centre = vehicle.offset - FRONT_BUFFER;
+    return {
+      bogies: [centre + vehicle.half, centre - vehicle.half],
+      axles: w1[2] > w2[2] ? [w1[2], w2[2]] : [1.2, -1.2],
+      wheelRadius: w1[1] > 0 ? w1[1] : vehicle.wheel,
+      origin: centre,
+    };
+  });
   // The film's runs: shot 1 over the gorge viaduct, shot 2 past the forest edge, shots 3 and 4 into the train and
   // through the tunnel, shots 5 to 7 into the station and away. Built once the camera positions are known.
   const forestCamera = [-1087.39, 1311.83, 2091.69];
@@ -632,38 +627,35 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     run(300, forestChainage - 12 * 4.6 - 12 * 26, 12),
   ];
   const runAt = (t) => RUNS.findLast((r) => t >= r.start) ?? RUNS[0];
-  const rides = RUNS.map((r, i) =>
-    VEHICLES.map(
-      (vehicle, k) =>
-        new VehicleRide({ vehicle: (local) => poseOf(vehicle, r.front(local)), seed: 31 * i + k, rider: 'seated', ratedSpeed: 15 }),
-    ),
-  );
+  const consists = RUNS.map((r, i) => {
+    const start = r.front(0), from = distanceOf(start);
+    return new RailConsist({
+      track: rails,
+      vehicles: railVehicles,
+      distance: (local) => from + r.front(local) - start,
+      ride: { seed: 31 * i, rider: 'seated', ratedSpeed: 15 },
+    });
+  });
 
   const left = [0, 0, 0];
   const placeTrain = (t) => {
-    const index = RUNS.indexOf(runAt(t)), r = RUNS[index], local = t - r.start, front = r.front(local);
+    const index = RUNS.indexOf(runAt(t)), consist = consists[index].at(t - RUNS[index].start);
     const frames = VEHICLES.map((vehicle, k) => {
-      const ride = rides[index][k].at(local);
-      const x = [-ride.right[0], -ride.right[1], -ride.right[2]];
-      const q = basisQuaternion(x, Array.from(ride.up), Array.from(ride.forward));
-      const c = front - FRONT_BUFFER + vehicle.offset;
-      return { vehicle, ride, q, x, c };
+      const ride = consist.vehicles[k].ride;
+      return { vehicle, ride, x: [-ride.right[0], -ride.right[1], -ride.right[2]] };
     });
+    const set = (node, pose) => node?.setPosition(Array.from(pose.position)).setQuaternion(Array.from(pose.quaternion));
     for (const { nodes, model } of trains) {
       if (!model.root.visible) continue;
-      for (const { vehicle, ride, q, x, c } of frames) {
-        const body = nodes.get(vehicle.name);
-        body?.setPosition(Array.from(ride.origin)).setQuaternion(q);
-        for (const end of ['F', 'R']) {
-          const bogie = nodes.get(`${vehicle.name}_Bogie_${end}`);
-          if (!bogie) continue;
-          // The bogie turns under the body to the track's tangent at its pivot.
-          const tangent = track.at(c + (end === 'F' ? vehicle.half : -vehicle.half)).tangent;
-          const yaw = Math.atan2(dot(tangent, x), dot(tangent, Array.from(ride.forward)));
-          bogie.setQuaternion(axisQuaternion([0, 1, 0], yaw));
-          for (const w of ['1', '2']) nodes.get(`${vehicle.name}_Bogie_${end}_Wheelset${w}`)?.setQuaternion(axisQuaternion([1, 0, 0], c / vehicle.wheel));
-        }
-      }
+      VEHICLES.forEach((vehicle, k) => {
+        const placed = consist.vehicles[k];
+        set(nodes.get(vehicle.name), placed.body);
+        ['F', 'R'].forEach((end, i) => {
+          // Bogies are children of the body and wheelsets of their bogie in the model: posed in their parent's frame.
+          set(nodes.get(`${vehicle.name}_Bogie_${end}`), placed.bogies[i].local);
+          placed.wheelsets[i].forEach((w, j) => set(nodes.get(`${vehicle.name}_Bogie_${end}_Wheelset${j + 1}`), w.local));
+        });
+      });
     }
     left[0] = frames[A].x[0];
     return frames;
