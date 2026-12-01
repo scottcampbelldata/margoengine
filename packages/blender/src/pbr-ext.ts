@@ -14,6 +14,7 @@ import { decodeMargo, type MargoOptions } from './index.js';
 export const margoMaterialExtensions = [
   'KHR_materials_clearcoat',
   'KHR_materials_diffuse_transmission',
+  'KHR_materials_emissive_strength',
   'KHR_materials_ior',
   'KHR_materials_sheen',
   'KHR_materials_transmission',

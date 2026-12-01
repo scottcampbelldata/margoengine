@@ -12,7 +12,7 @@ const folder = fileURLToPath(new URL('../../../tools/blender-addon/tests/', impo
 const scripts = readdirSync(folder).filter((name) => /^test_.*\.py$/.test(name));
 
 test('the add-on has its pure-Python tests', () => {
-  assert.deepEqual(scripts.sort(), ['test_format.py', 'test_grade.py', 'test_live.py', 'test_package.py']);
+  assert.deepEqual(scripts.sort(), ['test_format.py', 'test_grade.py', 'test_live.py', 'test_materials.py', 'test_package.py']);
 });
 
 for (const name of scripts)

@@ -121,6 +121,21 @@ if (process.env.MARGO_BLENDER) {
     ],
     { stdio: 'inherit' },
   );
+  // Packed ORM, Mapping node and HDR emission export directly, with baking off.
+  execFileSync(
+    process.env.MARGO_BLENDER,
+    [
+      '--background',
+      '--factory-startup',
+      '--python-exit-code',
+      '1',
+      '--python',
+      'tools/blender-addon/tests/blender_orm.py',
+      '--',
+      'test-results/blender/orm',
+    ],
+    { stdio: 'inherit' },
+  );
   // Lightmaps: collection instances share their source object's bake (the documented limit, KB5247c).
   execFileSync(
     process.env.MARGO_BLENDER,

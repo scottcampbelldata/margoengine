@@ -10,6 +10,7 @@ from mathutils import Matrix, Vector
 from .animation import animated, export_animated
 from .bake import feed, bake_material, principled, render_uv, second_uv
 from .curves import KINDS, GeometryData, read_object
+from .gltfmat import emission as emission_of, texture_transform
 from .writer import png, write
 
 
@@ -111,9 +112,47 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
         if not source or node.type != "TEX_IMAGE" or not node.image or node.projection != "FLAT" or source[1].name != "Color":
             failure(material, f"{socket.name} must use a direct Image Texture Color output", bake=True)
         vector = feed(node.inputs["Vector"])
+        if vector and vector[0].type == "MAPPING":
+            mapping = vector[0]
+            # A Point mapping of the UV with constant values and only a Z rotation is a KHR_texture_transform.
+            if mapping.vector_type != "POINT" or any(feed(mapping.inputs[name]) for name in ("Location", "Rotation", "Scale")) or any(mapping.inputs["Rotation"].default_value[:2]):
+                failure(material, "a Mapping node must be Point type with constant values and only a Z rotation", bake=True)
+            vector = feed(mapping.inputs["Vector"])
         if vector and (vector[0].type != "TEX_COORD" or vector[1].name != "UV"):
             failure(material, "texture mapping must use the active UV map", bake=True)
         return node
+
+    def transform_of(node):
+        """The KHR_texture_transform of the Mapping node feeding an image node (image_node validated it), or None."""
+        vector = feed(node.inputs["Vector"])
+        if not vector or vector[0].type != "MAPPING":
+            return None
+        mapping = vector[0]
+        return texture_transform(mapping.inputs["Location"].default_value, mapping.inputs["Rotation"].default_value[2], mapping.inputs["Scale"].default_value)
+
+    def ref(node, dry, color=False, **fields):
+        """A glTF textureInfo of an image node, with its Mapping node as KHR_texture_transform."""
+        info = {"index": texture(node.image, node, color=color, dry=dry), **fields}
+        transform = transform_of(node)
+        if transform:
+            info["extensions"] = {"KHR_texture_transform": transform}
+        return info
+
+    def channel(material, socket, name, bake=True):
+        """The Image Texture node whose `name` channel (red, green or blue) feeds `socket` through a Separate Color."""
+        source = feed(socket)
+        split = source[0] if source else None
+        if not split or split.type not in {"SEPARATE_COLOR", "SEPARATE_RGB"} or split.type == "SEPARATE_COLOR" and split.mode != "RGB" or source[1].name.lower() not in {name, name[0]}:
+            failure(material, f"textured {socket.name} must come from the {name} channel of a Separate Color on an Image Texture", bake=bake)
+        return image_node(material, split.inputs["Color"])
+
+    def occlusion(material, dry):
+        """The occlusionTexture of the glTF Material Output group's Occlusion input (Blender's glTF convention: the red
+        channel of an image, usually the one packed with roughness and metallic), or None."""
+        for node in material.node_tree.nodes:
+            if node.type == "GROUP" and node.node_tree and node.node_tree.name in {"glTF Material Output", "glTF Settings"} and "Occlusion" in node.inputs and feed(node.inputs["Occlusion"]):
+                return ref(channel(material, node.inputs["Occlusion"], "red", bake=False), dry)
+        return None
 
     def material_key(material):
         return (material.name_full, material.library.filepath if material.library else "") if material else None
@@ -153,13 +192,18 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
         pbr["baseColorFactor"] = list(base.default_value)
         pbr["baseColorFactor"][3] = shader.inputs["Alpha"].default_value
         for name, factor_key in (("Metallic", "metallicFactor"), ("Roughness", "roughnessFactor")):
-            socket = shader.inputs[name]
-            if feed(socket):
-                failure(material, f"textured {name} needs a packed metallic-roughness map", bake=True)
-            pbr[factor_key] = socket.default_value
+            pbr[factor_key] = shader.inputs[name].default_value
+        if feed(shader.inputs["Metallic"]) or feed(shader.inputs["Roughness"]):
+            # glTF's metallicRoughnessTexture packs roughness in green and metallic in blue of one image.
+            rough = channel(material, shader.inputs["Roughness"], "green")
+            metal = channel(material, shader.inputs["Metallic"], "blue")
+            if (rough.image, rough.extension, rough.interpolation, transform_of(rough)) != (metal.image, metal.extension, metal.interpolation, transform_of(metal)):
+                failure(material, "textured metallic and roughness must use one packed image with one mapping", bake=True)
+            pbr["metallicRoughnessTexture"] = ref(rough, dry)
+            pbr["metallicFactor"] = pbr["roughnessFactor"] = 1
         if feed(base):
             node = image_node(material, base)
-            pbr["baseColorTexture"] = {"index": texture(node.image, node, color=True, dry=dry)}
+            pbr["baseColorTexture"] = ref(node, dry, color=True)
             pbr["baseColorFactor"][:3] = [1, 1, 1]
         alpha = shader.inputs["Alpha"]
         opacity = feed(alpha)
@@ -177,20 +221,28 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
             if normal_node.type != "NORMAL_MAP" or normal_node.space != "TANGENT" or normal_node.uv_map or feed(normal_node.inputs["Strength"]):
                 failure(material, "Normal requires tangent-space Normal Map using the active UV map", bake=True)
             image = image_node(material, normal_node.inputs["Color"])
-            result["normalTexture"] = {"index": texture(image.image, image, dry=dry), "scale": normal_node.inputs["Strength"].default_value}
+            result["normalTexture"] = ref(image, dry, scale=normal_node.inputs["Strength"].default_value)
+        occluded = occlusion(material, dry)
+        if occluded:
+            result["occlusionTexture"] = occluded
         emission = shader.inputs["Emission Color"]
         strength = shader.inputs["Emission Strength"]
         if feed(strength):
             failure(material, "Emission Strength must be constant", bake=True)
-        factor = [v * strength.default_value for v in emission.default_value[:3]]
+        color = emission.default_value
         if feed(emission):
             node = image_node(material, emission)
-            result["emissiveTexture"] = {"index": texture(node.image, node, color=True, dry=dry)}
-            factor = [strength.default_value] * 3
-        if any(v < 0 or v > 1 for v in factor):
-            failure(material, "HDR emission is unsupported; emissive factors must be in [0,1]")
+            result["emissiveTexture"] = ref(node, dry, color=True)
+            color = (1, 1, 1)
+        try:
+            # HDR emission: the factor stays in [0,1] and KHR_materials_emissive_strength carries the overshoot.
+            factor, bright = emission_of(color, strength.default_value)
+        except ValueError as error:
+            failure(material, str(error))
         result["emissiveFactor"] = factor
         extensions = extended(material, shader)
+        if bright:
+            extensions["KHR_materials_emissive_strength"] = bright
         if extensions:
             result["extensions"] = extensions
         result["name"] = material.name
@@ -267,6 +319,9 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
             result["emissiveFactor"] = [1, 1, 1]
         shader = principled(material)[1]
         extensions = extended(material, shader) if shader else {}
+        occluded = occlusion(material, False)
+        if occluded:
+            result["occlusionTexture"] = occluded
         if extensions:
             result["extensions"] = extensions
         # Texels no face covers (gaps between UV islands) are never drawn, so they do not make the material blend.
@@ -631,7 +686,10 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
         raise ValueError("Too many exported objects")
     meshes = [node_of.meshes.get(i, {}) for i in range(len(geometry))]
     document = {"nodes": nodes, "meshes": meshes, "materials": materials, "textures": textures, "samplers": samplers, "scenes": [{"nodes": roots}], "scene": 0, **fields, **shapes}
-    used = sorted({name for material in materials for name in material.get("extensions", {})})
+    used = {name for material in materials for name in material.get("extensions", {})}
+    if any("KHR_texture_transform" in info.get("extensions", {}) for material in materials for info in (*material["pbrMetallicRoughness"].values(), *material.values()) if isinstance(info, dict)):
+        used.add("KHR_texture_transform")
+    used = sorted(used)
     if used:
         document["extensionsUsed"] = used
     return write(path, document, geometry, images, animation, extra.data(), extra.vdbs)
