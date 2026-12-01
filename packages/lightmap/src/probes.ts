@@ -9,6 +9,7 @@ import { type BakeLight, bakeVertexColors } from '@margoengine/bvh/bake';
 import { MeshBVH } from '@margoengine/bvh/tree';
 import { SH3 } from '@margoengine/math/sh';
 import { createRandom } from '@margoengine/math/mathutils';
+import { AREA_FLOATS, areaSample, emittersOf, type LightmapRectLight, packAreaLights, type TubeLight } from './area.js';
 import { checkpoint, inRange } from './checks.js';
 import { indicesOf } from './texels.js';
 import type { LightmapMesh, LightmapOccluder, MeshLightmap } from './mesh.js';
@@ -29,6 +30,8 @@ export interface ProbeRoom {
   lightmap: Pick<MeshLightmap, 'width' | 'height' | 'irradiance' | 'lightmap'>;
   /** Linear diffuse albedo, RGB 0 to 1: one triple for the whole mesh or one per triangle. Default 0.8 grey. */
   albedo?: ArrayLike<number>;
+  /** Linear RGB radiance its front faces emit, one triple or one per triangle, seen by the gather rays. Default none. */
+  emissive?: ArrayLike<number>;
 }
 
 /** Options of {@link bakeLightProbes}. */
@@ -39,7 +42,13 @@ export interface LightProbeBakeOptions {
   room?: ProbeRoom;
   /** The same lights as the lightmap bake. Ambient lights shine from every direction where a gather ray escapes. */
   lights?: readonly BakeLight[];
-  /** More geometry that blocks light but reflects none. Default none. */
+  /** Rectangle lights, as `bakeMeshLightmap` takes them: each projected from `areaSamples` shadowed samples. */
+  areaLights?: readonly LightmapRectLight[];
+  /** Tube lights, as `bakeMeshLightmap` takes them. */
+  tubeLights?: readonly TubeLight[];
+  /** Samples per probe of each rectangle and tube light, 1 to 1,024, rounded up to a square. Default 64. */
+  areaSamples?: number;
+  /** More geometry that blocks light and reflects none; front faces with `emissive` glow for the gather rays. */
   occluders?: readonly LightmapOccluder[];
   /** Gather rays per probe, 16 to 16,384. Default 256. */
   rays?: number;
@@ -98,7 +107,10 @@ export async function bakeLightProbes(options: LightProbeBakeOptions): Promise<L
     maxRays = range(options.maxRays ?? 16777216, 1, 67108864, 'maxRays'),
     lights = structuredClone(options.lights ?? []).filter((l) => l.visible !== false),
     direct = lights.filter((l) => l.type !== 'ambient'),
-    rays = count * (gather + direct.length);
+    side = Math.ceil(Math.sqrt(range(options.areaSamples ?? 64, 1, 1024, 'areaSamples'))),
+    area = packAreaLights(options.areaLights, options.tubeLights, 'bakeLightProbes'),
+    areaCount = area.length / AREA_FLOATS,
+    rays = count * (gather + direct.length + areaCount * side * side);
   if (rays > maxRays)
     throw new RangeError(`bakeLightProbes needs ${rays} rays, over maxRays; lower rays or the probe counts`);
 
@@ -106,6 +118,10 @@ export async function bakeLightProbes(options: LightProbeBakeOptions): Promise<L
   const room = options.room,
     parts = (options.occluders ?? []).map((o, i) =>
       indicesOf('bakeLightProbes', `occluder ${i}`, o?.positions, o?.indices),
+    ),
+    // Emission copied now: the table is built after the first await.
+    emissions = [options.room?.emissive, ...(options.occluders ?? []).map((o) => o?.emissive)].map((e) =>
+      e === undefined || e === null ? e : Array.from(e),
     );
   let roomTriangles = 0,
     uv: Float32Array | undefined,
@@ -160,7 +176,7 @@ export async function bakeLightProbes(options: LightProbeBakeOptions): Promise<L
   options.onProgress?.(0, count);
   await checkpoint(options.signal);
 
-  let bvh: MeshBVH | undefined;
+  let bvh: MeshBVH | undefined, glow: Float32Array | undefined;
   if (parts.length) {
     const vertices = parts.reduce((s, p) => s + p.p.length / 3, 0),
       all = new Float32Array(vertices * 3),
@@ -174,6 +190,20 @@ export async function bakeLightProbes(options: LightProbeBakeOptions): Promise<L
       k += p.ix.length;
     }
     bvh = MeshBVH.build({ positions: all, indices });
+    // Emitted radiance per face (room first, then each occluder), read where a gather ray meets a front face.
+    glow = emittersOf(
+      'bakeLightProbes',
+      [
+        ...(room ? [{ emissive: emissions[0], faces: roomTriangles, label: 'room' }] : []),
+        ...(options.occluders ?? []).map((_, i) => ({
+          emissive: emissions[i + 1],
+          faces: parts[i + (room ? 1 : 0)].ix.length / 3,
+          label: `occluder ${i}`,
+        })),
+      ],
+      all,
+      indices,
+    )?.face;
   }
   const scene = bvh ?? emptyBVH(),
     coefficients = new Float32Array(count * 27),
@@ -247,6 +277,35 @@ export async function bakeLightProbes(options: LightProbeBakeOptions): Promise<L
         for (let k = 0; k < 27; k++) batch[i * 27 + k] += sh.coefficients[k];
       }
     }
+    // Rectangles and tubes: their radiance over the solid angle they fill, from jittered shadowed samples.
+    const sample = [0, 0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < length; i++) {
+      const p = points.subarray(i * 3, i * 3 + 3);
+      sh.zero();
+      for (let k = 0; k < areaCount; k++)
+        for (let s = 0; s < side * side; s++) {
+          if (
+            !areaSample(
+              area,
+              k,
+              p,
+              null,
+              ((s % side) + random()) / side,
+              (Math.floor(s / side) + random()) / side,
+              sample,
+            )
+          )
+            continue;
+          if (bvh?.intersectsSegment(p, sample)) continue;
+          const w = [sample[0] - p[0], sample[1] - p[1], sample[2] - p[2]],
+            l = Math.hypot(w[0], w[1], w[2]);
+          colour.r = sample[4];
+          colour.g = sample[5];
+          colour.b = sample[6];
+          sh.addSample({ x: w[0] / l, y: w[1] / l, z: w[2] / l }, colour, sample[3] / (side * side));
+        }
+      for (let k = 0; k < 27; k++) batch[i * 27 + k] += sh.coefficients[k];
+    }
     // Gather: equal-area Fibonacci directions, turned by a seeded angle per probe.
     for (let i = 0; i < length; i++) {
       sh.zero();
@@ -269,6 +328,7 @@ export async function bakeLightProbes(options: LightProbeBakeOptions): Promise<L
               al = albedo as Float32Array;
             rgb = [(al[t] * e[0]) / Math.PI, (al[t + 1] * e[1]) / Math.PI, (al[t + 2] * e[2]) / Math.PI];
           }
+          if (glow && hit.frontFace) rgb = rgb.map((v, c) => v + glow![hit.faceIndex * 4 + c]);
         }
         if (!(rgb[0] || rgb[1] || rgb[2])) continue;
         colour.r = rgb[0];
@@ -285,7 +345,11 @@ export async function bakeLightProbes(options: LightProbeBakeOptions): Promise<L
   for (const v of coefficients)
     if (!Number.isFinite(v)) throw new RangeError('bakeLightProbes lighting overflow; lower light intensity');
   return {
-    volume: { min: [min[0], min[1], min[2]], max: [max[0], max[1], max[2]], counts: [counts[0], counts[1], counts[2]] },
+    volume: {
+      min: [min[0], min[1], min[2]],
+      max: [max[0], max[1], max[2]],
+      counts: [counts[0], counts[1], counts[2]],
+    },
     count,
     positions,
     coefficients,
@@ -296,7 +360,9 @@ export async function bakeLightProbes(options: LightProbeBakeOptions): Promise<L
 let empty: MeshBVH | undefined;
 /** A scene with one far, tiny triangle: what the baker traces against when nothing blocks light. */
 function emptyBVH(): MeshBVH {
-  empty ??= MeshBVH.build({ positions: new Float32Array([1e6, 1e6, 1e6, 1e6, 1e6, 1e6 + 1, 1e6 + 1, 1e6, 1e6]) });
+  empty ??= MeshBVH.build({
+    positions: new Float32Array([1e6, 1e6, 1e6, 1e6, 1e6, 1e6 + 1, 1e6 + 1, 1e6, 1e6]),
+  });
   return empty;
 }
 

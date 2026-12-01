@@ -113,6 +113,73 @@ console.log(withBounce.irradiance[0], withBounce.rays);
   bytes are checked before tracing; inputs are copied before the first await; `signal` and `onProgress` run every
   256 texels.
 
+### Area, tube and emissive lights
+
+`bakeMeshLightmap`, `bakeDirectionalLightmap`, `GPULightmapBaker` and `bakeLightProbes` take three more kinds of light,
+all traced with shadows against the mesh and `occluders`, with the same estimator on the CPU and the GPU:
+
+- **`areaLights`**: rectangles, the engine's `RectAreaLight` (`position`, `direction` it faces, `width`, `height`,
+  `up`, `color`, `intensity` as radiance, `twoSided`), or `power` (radiant flux) in place of `intensity`. Panels,
+  diffusers, windows. Sampled uniformly in solid angle (Urena, Fajardo and King 2013), so a panel close to a wall stays
+  smooth; under 1e-3 sr, by area. `recess`, `sill` and `castShadow` are for live lights and are ignored here: the bake
+  traces real shadows.
+- **`tubeLights`**: `{ start, end, radius, color, intensity | power }`, a glowing Lambertian cylinder (a fluorescent or
+  LED tube, a lamp in an opal diffuser). Each texel samples the rectangle covering the tube's outline as it sees it
+  and keeps the samples whose rays meet the glowing side, so the light is the cylinder's, exactly in expectation (a
+  test holds it to a fine quadrature of the cylinder). Its ends do not glow. `power` = radiance x pi x 2 pi r length.
+- **`emissive`**: the mesh's front faces glow with this linear RGB radiance (3 values for all triangles, e.g. a glTF
+  material's `emissiveFactor` times its emissive strength, or 3 per triangle); each occluder takes its own `emissive`.
+  Glowing triangles light the rest by next-event estimation, chosen in proportion to their power; with `bounces`,
+  paths that hit them count their emission too, both weighted by the power heuristic (Veach and Guibas 1995), so
+  nothing is counted twice. A texel stores the light arriving at it, never its own glow (the material draws that).
+
+Rectangles and tubes are not geometry: rays pass through them, and geometry that encloses one (a diffuser mesh around
+a tube) shadows it, so leave such a fitting out of `occluders` or make its surface `emissive` instead. Shadow rays
+stop `bias` short of the light, so a panel flush with a ceiling is not shadowed by the ceiling. On the CPU,
+`areaSamples` (1 to 256, default 16, rounded up to a square of jittered strata) sets the shadow rays per texel for
+each rectangle and tube and for the glowing triangles; path vertices take one each. The GPU takes one of each per pass.
+
+```ts
+import { bakeMeshLightmap } from 'margoengine/lightmap/mesh';
+
+const quad = new Uint32Array([0, 1, 2, 0, 2, 3]);
+const floor = {
+  positions: new Float32Array([0, 0, 0, 4, 0, 0, 4, 0, -4, 0, 0, -4]),
+  uv1: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
+  indices: quad,
+};
+const lit = await bakeMeshLightmap(floor, {
+  width: 32,
+  radiometry: 'physical',
+  // A ceiling panel 1.2 m up, facing down, and a 1.2 m tube lamp beside it.
+  areaLights: [{ position: [2, 1.2, -2], direction: [0, -1, 0], width: 1.2, height: 0.6, intensity: 3 }],
+  tubeLights: [{ start: [0.5, 1.1, -3.5], end: [1.7, 1.1, -3.5], radius: 0.013, power: 30, color: [1, 0.95, 0.85] }],
+  // A glowing shop sign: its front faces (wound to face the floor) emit radiance 4.
+  occluders: [
+    {
+      positions: new Float32Array([2.5, 1, -1, 3.5, 1, -1, 3.5, 1, -0.5, 2.5, 1, -0.5]),
+      indices: quad,
+      emissive: [4, 2.5, 1],
+    },
+  ],
+  bounces: 1,
+  areaSamples: 64,
+});
+console.log(lit.irradiance[16 * 32 * 3 + 16 * 3], lit.rays);
+```
+
+Sources: C. Urena, M. Fajardo and A. King, "An Area-Preserving Parametrization for Spherical Rectangles", Computer
+Graphics Forum 32(4), EGSR 2013, https://doi.org/10.1111/cgf.12151; P. Shirley, C. Wang and K. Zimmerman, "Monte Carlo
+Techniques for Direct Lighting Calculations", ACM TOG 15(1), 1996, https://doi.org/10.1145/226150.226151; E. Veach and
+L. Guibas, "Optimally Combining Sampling Techniques for Monte Carlo Rendering", SIGGRAPH 1995,
+https://doi.org/10.1145/218380.218498, and E. Veach, "Robust Monte Carlo Methods for Light Transport Simulation", PhD
+thesis, Stanford, 1997; G. Turk, "Generating Random Points in Triangles", Graphics Gems, 1990; E. Heitz and S. Hill,
+"Real-Time Line- and Disk-Light Shading with Linearly Transformed Cosines", SIGGRAPH 2017 course (a line light as a
+receiver-facing rectangle); J. Arvo, "Stratified Sampling of Spherical Triangles", SIGGRAPH 1995,
+https://doi.org/10.1145/218380.218500 (weighed, not used: MIS with the paths covers the near field). The tests use
+Lambert's polygon formula (D. Baum, H. Rushmeier and J. Winget, "Improving Radiosity Solutions Through the Use of
+Analytically Determined Form-Factors", SIGGRAPH 1989, https://doi.org/10.1145/74334.74361).
+
 ## Directional lightmaps: `@margoengine/lightmap/directional`
 
 `bakeDirectionalLightmap(mesh, options)` takes the `bakeMeshLightmap` mesh and options and returns the same lightmap
@@ -185,6 +252,9 @@ through TypeScript's [contextual typing](https://www.typescriptlang.org/docs/han
   adds `albedo` times the light arriving there (next-event estimation). One pass equals the CPU direct light; more
   passes make AO and indirect light converge (Monte Carlo, error falling as one over the square root of passes).
 - **Materials.** `albedo` (default 0.8 grey) for the mesh, and per occluder. Diffuse only.
+- **Area and emissive lights.** `areaLights`, `tubeLights` and `emissive` (see the mesh section) take one sample of
+  each rectangle, each tube and the glowing triangles per path vertex per pass, the CPU's estimator in WGSL; a CPU
+  and a GPU bake of the same scene agree within their Monte Carlo error.
 - **Results.** `read()` averages, dilates and encodes like `bakeMeshLightmap`. `passes` counts the passes run.
   Dispose the baker (`using`, or `[Symbol.dispose]()`) to free its buffers, texture and tree.
 
@@ -195,6 +265,8 @@ through TypeScript's [contextual typing](https://www.typescriptlang.org/docs/han
 order-3 spherical harmonics (27 floats, `SH3` layout) of the shadowed direct lights plus gather rays that read the
 room's baked lightmap where they hit it (`albedo * irradiance / pi`) and the ambient lights where they escape.
 `probeIrradiance(grid, position, normal)` reads the irradiance trilinearly, in the same units as a physical lightmap.
+`areaLights` and `tubeLights` are projected from `areaSamples` (default 64) shadowed samples of the radiance they
+send each probe; the room's and the occluders' `emissive` faces glow for the gather rays.
 
 ```ts
 import { bakeMeshLightmap } from 'margoengine/lightmap/mesh';

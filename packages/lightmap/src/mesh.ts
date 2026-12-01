@@ -3,6 +3,7 @@
 // cell the triangle touches; Hasselgren, Akenine-Moller and Ohlsson, "Conservative Rasterization", GPU Gems 2, ch. 42,
 // 2005), then lit with shadowed direct light and ambient occlusion through @margoengine/bvh, then dilated outward.
 import type { BakeLight } from '@margoengine/bvh/bake';
+import type { LightmapRectLight, TubeLight } from './area.js';
 import { bakeMesh } from './mesh-bake.js';
 
 /** A triangle mesh to bake. Positions and UVs are per vertex; `indices` lists triangles (three per triangle). */
@@ -23,6 +24,8 @@ export interface LightmapOccluder {
   indices?: Uint32Array | Uint16Array;
   /** Linear RGB diffuse reflectance, each 0 to 1, for `bounces`. Default the mesh's `albedo`. */
   albedo?: readonly number[];
+  /** Linear RGB emitted radiance of its front faces: 3 values for all, or 3 per triangle. Default none. See `emissive`. */
+  emissive?: ArrayLike<number>;
 }
 
 /** Options of {@link bakeMeshLightmap}. Every budget is checked before any texture is allocated or ray traced. */
@@ -37,6 +40,26 @@ export interface MeshLightmapOptions {
   radiometry?: 'legacy' | 'physical';
   /** Direct lights (ambient, directional, point, spot), traced with shadows. Default none. */
   lights?: readonly BakeLight[];
+  /**
+   * Rectangle lights (the engine's `RectAreaLight`, plus `power`), sampled uniformly in solid angle and traced with
+   * shadows. They are not geometry: paths and other rays pass through them. Default none.
+   */
+  areaLights?: readonly LightmapRectLight[];
+  /** Tube lights (Lambertian cylinders), traced with shadows as `areaLights` are. Default none. */
+  tubeLights?: readonly TubeLight[];
+  /**
+   * Linear RGB emitted radiance of the mesh's front faces (counterclockwise): 3 values for every triangle (a material's
+   * `emissiveFactor` times its emissive strength) or 3 per triangle. Emitting triangles of the mesh and `occluders`
+   * light the rest by next-event estimation, chosen in proportion to power; with `bounces`, paths that hit them count
+   * their emission too, both weighted by the power heuristic so none is counted twice. The baked lightmap holds the
+   * light arriving at the emitter, not its own emission (the material draws that). Default none.
+   */
+  emissive?: ArrayLike<number>;
+  /**
+   * Shadow rays per texel for each rectangle and tube light, and for the emissive triangles, 1 to 256, rounded up to a
+   * square (jittered strata). Bounce path vertices take one each. Default 16.
+   */
+  areaSamples?: number;
   /** Ambient-occlusion rays per texel, 1 to 128. Default 32. */
   aoRays?: number;
   /** Ambient-occlusion ray length in world units. Default 4. */
@@ -87,7 +110,7 @@ export interface MeshLightmap {
   radiometry?: 'physical';
   /** Texels baked (covered by a triangle). */
   samples: number;
-  /** Rays reserved (an upper bound of those traced), bounce paths and their shadow rays included. */
+  /** Rays reserved (an upper bound of those traced), bounce paths, area samples and their shadow rays included. */
   rays: number;
   /** Texels whose centre lies strictly inside two or more triangles: overlapping UV charts, which share light. */
   overlaps: number;
@@ -108,3 +131,4 @@ export function bakeMeshLightmap(mesh: LightmapMesh, options: MeshLightmapOption
 }
 
 export type { BakeLight } from '@margoengine/bvh/bake';
+export type { LightmapRectLight, TubeLight } from './area.js';

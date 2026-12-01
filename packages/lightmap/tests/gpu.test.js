@@ -59,5 +59,8 @@ test('the bake kernel holds one walk per kind of ray (KB-COMPAT-FXCTIME1)', asyn
     { copies, size } = inlinedCopies(code, 'bake');
   assert.equal(copies.get('bvhWalk'), 2);
   for (const name of ['directLight', 'bvhAny', 'bvhClosest', 'hemisphere']) assert.equal(copies.get(name), 1, name);
-  assert.ok(size < 20000, `${size} characters inlined`);
+  // Rectangle, tube and emissive-triangle lights (2026-12-01) took the inlined kernel from 15,540 to 21,919 characters
+  // of straight-line sampling code, with the walk still at two copies (the cause of the slow links); the guard rose
+  // from 20,000 to 24,000. The corpus-wide bound is 250,000 (docs/limits.md, KB-COMPAT-FXCTIME1).
+  assert.ok(size < 24000, `${size} characters inlined`);
 });

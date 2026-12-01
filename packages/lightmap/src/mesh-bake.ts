@@ -12,6 +12,7 @@
 // for the texel itself. Hit normals are the geometric normal turned toward the arriving ray, as in ./gpu.
 import { type BakeLight, bakeVertexColors } from '@margoengine/bvh/bake';
 import { MeshBVH } from '@margoengine/bvh/tree';
+import { type AreaScene, areaIrradiance, AREA_FLOATS, emissionHit, emittersOf, packAreaLights } from './area.js';
 import { checkpoint, inRange } from './checks.js';
 import type { LightmapMesh, MeshLightmap, MeshLightmapOptions } from './mesh.js';
 import { dilate, indicesOf, rasterize } from './texels.js';
@@ -39,11 +40,16 @@ function rgbOf(value: readonly number[] | undefined, name: string): number[] {
 
 /** Extra per-texel work riding on {@link bakeMesh}: another entry's own planes, traced with the same rays. */
 export interface MeshBakeHook {
-  /** Direct light of one batch, RGBA per point as bakeVertexColors returns; `trace` bakes a light list at the points. */
+  /**
+   * Direct light of one batch, RGBA per point as bakeVertexColors returns; `trace` bakes a light list at the points.
+   * `area` holds, per point, each area light's irradiance and luminance-weighted direction (6 floats per light, `lights`
+   * lights, the emitters last), which the returned light must include.
+   */
   direct(
     points: Float32Array,
     normals: Float32Array,
     trace: (lights: readonly BakeLight[]) => Float32Array,
+    area: { parts: Float64Array; lights: number },
   ): Float32Array;
   /** Batch point `i` is texel `at`; `scale` is the factor its irradiance got (its AO, or 1 with physical radiometry). */
   texel(i: number, at: number, scale: number): void;
@@ -85,6 +91,8 @@ export async function bakeMesh(
     maxBytes = range(options.maxBytes ?? 201326592, 1, 268435456, 'maxBytes'),
     bounces = range(options.bounces ?? 0, 0, 8, 'bounces'),
     bounceRays = range(options.bounceRays ?? 16, 1, 1024, 'bounceRays'),
+    side = Math.ceil(Math.sqrt(range(options.areaSamples ?? 16, 1, 256, 'areaSamples'))),
+    packed = packAreaLights(options.areaLights, options.tubeLights, fn),
     { p: positions, ix } = indicesOf(fn, 'mesh', mesh?.positions, mesh?.indices),
     vertices = positions.length / 3;
   if (bounces > 0 && !physical)
@@ -105,7 +113,9 @@ export async function bakeMesh(
     others = (options.occluders ?? []).map((o, i) => ({
       ...indicesOf(fn, `occluder ${i}`, o?.positions, o?.indices),
       albedo: rgbOf(o?.albedo ?? albedo, `${fn} occluder ${i} albedo`),
+      emissive: o?.emissive === undefined ? undefined : Array.from(o.emissive),
     })),
+    meshEmissive = options.emissive === undefined ? undefined : Array.from(options.emissive),
     lights = structuredClone(options.lights ?? []),
     triangles = ix.length / 3;
   let occluderTriangles = triangles,
@@ -120,6 +130,7 @@ export async function bakeMesh(
       pixels * (45 + (extra?.bytesPerTexel ?? 0)) +
       occluderTriangles * (160 + (bounces ? 12 : 0)) +
       occluderVertices * 12 +
+      (meshEmissive || others.some((o) => o.emissive) ? occluderTriangles * 24 : 0) +
       262144 +
       (bounces ? 256 * bounceRays * 64 : 0);
   if (preBytes > maxBytes) throw new RangeError(`${fn} needs about ${preBytes} bytes, over maxBytes; bake less`);
@@ -129,9 +140,13 @@ export async function bakeMesh(
   const samples = covered.length;
   if (samples > maxSamples)
     throw new RangeError(`${fn} covers ${samples} texels, over maxSamples; lower the size or raise it`);
-  // A bounce path casts one ray per bounce and, at each hit, one shadow ray per light.
-  const shadowed = lights.filter((l) => l.type !== 'ambient' && l.visible !== false).length,
-    rays = samples * (aoRays + shadowed + bounceRays * bounces * (1 + shadowed));
+  // A bounce path casts one ray per bounce and, at each hit, one shadow ray per light (each area light and the
+  // emitters count one); each texel casts side^2 per area light and side^2 to the emitters.
+  const emitting = !!meshEmissive?.some((v) => v > 0) || others.some((o) => !!o.emissive?.some((v) => v > 0)),
+    areaLights = packed.length / AREA_FLOATS + (emitting ? 1 : 0),
+    shadowed = lights.filter((l) => l.type !== 'ambient' && l.visible !== false).length,
+    rays =
+      samples * (aoRays + shadowed + areaLights * side * side + bounceRays * bounces * (1 + shadowed + areaLights));
   if (rays > maxRays) throw new RangeError(`${fn} needs ${rays} rays, over maxRays; lower aoRays or the lightmap size`);
   options.onProgress?.(0, samples);
   await checkpoint(options.signal);
@@ -160,6 +175,29 @@ export async function bakeMesh(
       for (let k = 0; k < count; k++, face++) reflectance.set(rgb, face * 3);
   }
   const bvh = MeshBVH.build({ positions: all, indices: allIndices }),
+    area: AreaScene = {
+      packed,
+      emitters: emitting
+        ? emittersOf(
+            fn,
+            [
+              { emissive: meshEmissive, faces: triangles, label: 'mesh' },
+              ...others.map((o, i) => ({
+                emissive: o.emissive,
+                faces: o.ix.length / 3,
+                label: `occluder ${i}`,
+              })),
+            ],
+            all,
+            allIndices,
+          )
+        : null,
+      positions: all,
+      indices: allIndices,
+      bvh,
+      bias,
+    },
+    hasArea = areaLights > 0,
     hook = extra?.create(pixels),
     irradiance = new Float32Array(pixels * 3),
     occlusion = new Float32Array(pixels),
@@ -215,6 +253,25 @@ export async function bakeMesh(
             { includeFace: (f) => f !== from },
           );
         if (!hit) continue;
+        if (area.emitters) {
+          // Emission this path finds, against the light samples taken at the vertex it left (side^2 per bounceRays
+          // paths at the texel, one per path deeper).
+          const share = emissionHit(
+            area.emitters,
+            hit.faceIndex,
+            hit.frontFace,
+            hit.faceNormal,
+            [nx, ny, nz],
+            direction,
+            hit.distance,
+            depth ? 1 : side * side,
+            depth ? 1 : bounceRays,
+          );
+          if (share > 0)
+            for (let a = 0; a < 3; a++)
+              out[Math.floor(q / bounceRays) * 3 + a] +=
+                (weight[q * 3 + a] * area.emitters.face[hit.faceIndex * 4 + a] * share) / bounceRays;
+        }
         const g = hit.faceNormal,
           turn = g[0] * direction[0] + g[1] * direction[1] + g[2] * direction[2] > 0 ? -1 : 1,
           j = hits.length;
@@ -241,6 +298,21 @@ export async function bakeMesh(
       for (let j = 0; j < count; j++) {
         const q = hits[j],
           i = Math.floor(q / bounceRays);
+        if (hasArea) {
+          // One sample per area light; MIS against the next segment unless this is the path's last vertex.
+          const e = [0, 0, 0];
+          areaIrradiance(
+            area,
+            positions.subarray(j * 3, j * 3 + 3),
+            hitNormals.subarray(j * 3, j * 3 + 3),
+            face[q],
+            1,
+            depth + 1 < bounces ? 1 : 0,
+            random,
+            e,
+          );
+          for (let a = 0; a < 3; a++) light[j * 4 + a] += e[a];
+        }
         for (let a = 0; a < 3; a++) out[i * 3 + a] += (weight[q * 3 + a] * light[j * 4 + a]) / bounceRays;
         origin.set(positions.subarray(j * 3, j * 3 + 3), q * 3);
         normal.set(hitNormals.subarray(j * 3, j * 3 + 3), q * 3);
@@ -280,7 +352,26 @@ export async function bakeMesh(
       }
     }
     const batchSeed = (seed + done) >>> 0,
-      trace = (list: readonly BakeLight[]) =>
+      // Area and emissive light per point (RGB), and with a hook each light's share and direction.
+      areaRandom = uniform(batchSeed ^ 0x85ebca6b),
+      areaLight = new Float64Array(hasArea ? length * 3 : 0),
+      parts = new Float64Array(hasArea && hook ? length * areaLights * 6 : 0);
+    if (hasArea)
+      for (let i = 0; i < length; i++)
+        areaIrradiance(
+          area,
+          points.subarray(i * 3, i * 3 + 3),
+          shading.subarray(i * 3, i * 3 + 3),
+          owner[i],
+          side,
+          bounces ? bounceRays : 0,
+          areaRandom,
+          areaLight,
+          i * 3,
+          hook ? parts : undefined,
+          i * areaLights * 6,
+        );
+    const trace = (list: readonly BakeLight[]) =>
         bakeVertexColors({ positions: points, normals: shading }, bvh, {
           lights: list,
           segmentShadows: true,
@@ -288,7 +379,12 @@ export async function bakeMesh(
           bias,
           seed: batchSeed,
         }),
-      direct = hook ? hook.direct(points, shading, trace) : trace(lights),
+      direct = hook
+        ? hook.direct(points, shading, trace, {
+            parts,
+            lights: hasArea ? areaLights : 0,
+          })
+        : trace(lights),
       open = bakeVertexColors({ positions: points, normals: shading }, bvh, {
         ao: { strength: 1, rays: aoRays, distance: aoDistance },
         bias,
@@ -298,7 +394,9 @@ export async function bakeMesh(
       const at = covered[start + i],
         o = open[i * 4];
       occlusion[at] = o;
-      for (let a = 0; a < 3; a++) irradiance[at * 3 + a] = direct[i * 4 + a] * (physical ? 1 : o);
+      for (let a = 0; a < 3; a++)
+        irradiance[at * 3 + a] =
+          (direct[i * 4 + a] + (hook || !hasArea ? 0 : areaLight[i * 3 + a])) * (physical ? 1 : o);
       hook?.texel(i, at, physical ? 1 : o);
     }
     if (bounces) {

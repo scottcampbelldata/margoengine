@@ -42,16 +42,23 @@ function hook(lights: readonly BakeLight[], pixels: number) {
     directional = new Float32Array(pixels * 3),
     active = lights.filter((l) => l.visible !== false),
     // Per batch point: the fitted direction, directionality and colour, before the AO scale.
-    batch = { d: new Float32Array(768), k: new Float32Array(256), c: new Float32Array(768) };
+    batch = {
+      d: new Float32Array(768),
+      k: new Float32Array(256),
+      c: new Float32Array(768),
+    };
   const self: MeshBakeHook = {
     planes: [direction, directionality, directional],
     channels: [3, 1, 3],
-    direct(points, normals, trace) {
+    direct(points, normals, trace, area) {
       const n = points.length / 3,
         total = new Float32Array(n * 4),
         // Per light: its irradiance at each point (shadowed, times N.L) and its unit direction there.
         parts = active.map((light) => ({ light, e: trace([light]) }));
       for (const { e } of parts) for (let i = 0; i < total.length; i++) total[i] += e[i];
+      for (let i = 0; i < n; i++)
+        for (let k = 0; k < area.lights; k++)
+          for (let a = 0; a < 3; a++) total[i * 4 + a] += area.parts[(i * area.lights + k) * 6 + a];
       if (batch.d.length < n * 3) batch.d = new Float32Array(n * 3);
       if (batch.k.length < n) batch.k = new Float32Array(n);
       if (batch.c.length < n * 3) batch.c = new Float32Array(n * 3);
@@ -85,6 +92,27 @@ function hook(lights: readonly BakeLight[], pixels: number) {
           // E = s * cos: the light's strength on a surface facing it. Below about 1e-4 the light adds nothing here.
           if (!(cos > 1e-4)) continue;
           const s = [e[i * 4] / cos, e[i * 4 + 1] / cos, e[i * 4 + 2] / cos],
+            y = luminance(s[0], s[1], s[2]);
+          if (!(y > 0)) continue;
+          strength.push(s);
+          toward.push([dx, dy, dz]);
+          vx += y * dx;
+          vy += y * dy;
+          vz += y * dz;
+          sum += y;
+        }
+        // Each area light (and the emitters together) as one light along its luminance-weighted mean direction.
+        for (let k = 0; k < area.lights; k++) {
+          const o = (i * area.lights + k) * 6,
+            w = area.parts.subarray(o + 3, o + 6),
+            l = Math.hypot(w[0], w[1], w[2]);
+          if (!(l > 0)) continue;
+          const dx = w[0] / l,
+            dy = w[1] / l,
+            dz = w[2] / l,
+            cos = nx * dx + ny * dy + nz * dz;
+          if (!(cos > 1e-4)) continue;
+          const s = [area.parts[o] / cos, area.parts[o + 1] / cos, area.parts[o + 2] / cos],
             y = luminance(s[0], s[1], s[2]);
           if (!(y > 0)) continue;
           strength.push(s);
@@ -174,7 +202,15 @@ export async function bakeDirectionalLightmap(
     directionMap[i * 4 + 3] = byte(directionality[i]);
     directionalMap[i * 4 + 3] = 255;
   }
-  return { ...baked, direction, directionality, directional, directionMap, directionalMap, directionalScale };
+  return {
+    ...baked,
+    direction,
+    directionality,
+    directional,
+    directionMap,
+    directionalMap,
+    directionalScale,
+  };
 }
 
 /**
@@ -211,5 +247,10 @@ export function directionalIrradiance(
   return out;
 }
 
-export type { LightmapMesh, LightmapOccluder, MeshLightmap, MeshLightmapOptions } from './mesh.js';
+export type {
+  LightmapMesh,
+  LightmapOccluder,
+  MeshLightmap,
+  MeshLightmapOptions,
+} from './mesh.js';
 export type { BakeLight } from '@margoengine/bvh/bake';

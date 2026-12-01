@@ -165,6 +165,66 @@ try {
       }
     out.bounce = { worst: worstBounce, mean: meanBounce };
 
+    // 4b. Area and emissive lights (area.ts): a rectangle light and an emissive quad of radiance 3 over a black floor,
+    // with a bounce (paths that hit the quad count its emission by MIS), against Lambert's polygon formula; a tube
+    // against the CPU bake of the same scene. The GPU takes one sample of each per pass.
+    const polygon = (p, poly, L) => {
+        let sum = 0;
+        for (let k = 0; k < poly.length; k++) {
+          const a = sub(poly[k], p),
+            b = sub(poly[(k + 1) % poly.length], p),
+            c = crossed(a, b),
+            cos = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (norm(a) * norm(b));
+          sum += (Math.acos(Math.max(-1, Math.min(1, cos))) * c[1]) / norm(c);
+        }
+        return (L / 2) * Math.abs(sum);
+      },
+      rectCorners = [
+        [1.4, 1.2, -2.3],
+        [2.6, 1.2, -2.3],
+        [2.6, 1.2, -1.7],
+        [1.4, 1.2, -1.7],
+      ],
+      glowCorners = rectCorners.map(([x, y, z]) => [x, y, z - 1.2]),
+      areaScene = {
+        width: 8,
+        radiometry: 'physical',
+        bounces: 1,
+        albedo: [0, 0, 0],
+        areaLights: [{ position: [2, 1.2, -2], direction: [0, -1, 0], width: 1.2, height: 0.6, intensity: 3 }],
+        occluders: [
+          { positions: new Float32Array(glowCorners.flat()), indices: quad, albedo: [0, 0, 0], emissive: [3, 3, 3] },
+        ],
+        dilate: 0,
+      },
+      areaGPU = await bakeMeshLightmapGPU(device, floor, { ...areaScene, passes: 2048, passesPerStep: 64 });
+    let areaWorst = 0,
+      areaMean = 0;
+    for (let y = 0; y < 8; y++)
+      for (let x = 0; x < 8; x++) {
+        const p = [(x + 0.5) / 2, 0, -(y + 0.5) / 2],
+          want = polygon(p, rectCorners, 3) + polygon(p, glowCorners, 3),
+          rel = areaGPU.irradiance[(y * 8 + x) * 3] / want - 1;
+        areaWorst = Math.max(areaWorst, Math.abs(rel));
+        areaMean += rel / 64;
+      }
+    const tubeScene = {
+        width: 8,
+        radiometry: 'physical',
+        tubeLights: [{ start: [1, 1, -2], end: [3, 1, -2], radius: 0.04, intensity: 4 }],
+        dilate: 0,
+      },
+      tubeCPU = await bakeMeshLightmap(floor, { ...tubeScene, areaSamples: 256 }),
+      tubeGPU = await bakeMeshLightmapGPU(device, floor, { ...tubeScene, passes: 1024, passesPerStep: 64 });
+    let tubeMean = 0,
+      tubeWorst = 0;
+    for (let i = 0; i < 64; i++) {
+      const rel = tubeGPU.irradiance[i * 3] / tubeCPU.irradiance[i * 3] - 1;
+      tubeMean += rel / 64;
+      tubeWorst = Math.max(tubeWorst, Math.abs(rel));
+    }
+    out.area = { worst: areaWorst, mean: areaMean, tubeMean, tubeWorst };
+
     // 5. Bounces need physical radiometry; a disposed baker refuses work.
     out.refused = await GPULightmapBaker.create(device, floor, { bounces: 1 }).then(
       () => 'created',
@@ -203,6 +263,10 @@ try {
   assert.ok(r.ao.texture < 2e-3, `live texture differs from read() by ${r.ao.texture}`);
   // Bounce: each sample is 0 or 1 (albedo * E_wall), 2,048 per texel: 5 standard deviations are under 0.06.
   assert.ok(r.bounce.worst < 0.06 && Math.abs(r.bounce.mean) < 0.01, JSON.stringify(r.bounce));
+  // Area and emissive: unbiased estimators on both sides, 2,048 GPU passes (1,024 for the tube): the means agree within
+  // 1.5% and no texel is off by 6% (about three standard deviations of one-sample-per-pass emitter sampling).
+  assert.ok(Math.abs(r.area.mean) < 0.015 && r.area.worst < 0.06, JSON.stringify(r.area));
+  assert.ok(Math.abs(r.area.tubeMean) < 0.015 && r.area.tubeWorst < 0.06, JSON.stringify(r.area));
   assert.equal(r.refused, 'TypeError');
   assert.match(r.disposed, /disposed/);
   assert.deepEqual(r.uncovered, { width: 4, height: 4, samples: 0, peak: 0, progress: 4 }, 'uncovered mesh bake ends');

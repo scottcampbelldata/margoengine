@@ -5,12 +5,15 @@
 // @margoengine/bvh WGSL walker, and adds them to running sums. `texture` shows the mean after each pass, so a viewer sees
 // the bake improve live. Random numbers: the PCG hash of Jarzynski and Olano, "Hash Functions for GPU Rendering", JCGT
 // 9(3), 2020; the hemisphere basis of Duff et al., "Building an Orthonormal Basis, Revisited", JCGT 6(1), 2017.
+// Rectangle, tube and emissive-triangle lights use the estimator of area.ts (its header cites the sources), written
+// again here in WGSL: one sample of each per path vertex per pass.
 import type { BakeLight } from '@margoengine/bvh/bake';
 import { bvhWGSL, GPUMeshBVH, type GPUTarget } from '@margoengine/bvh/gpu';
 import { MeshBVH } from '@margoengine/bvh/tree';
 import { MargoError } from '@margoengine/math/errors';
+import { AREA_FLOATS, emittersOf, packAreaLights, SMALL_ANGLE } from './area.js';
 import { checkpoint, inRange } from './checks.js';
-import type { LightmapMesh, MeshLightmap, MeshLightmapOptions } from './mesh.js';
+import type { LightmapMesh, LightmapOccluder, MeshLightmap, MeshLightmapOptions } from './mesh.js';
 import { encode, type Prepared, prepare } from './texels.js';
 
 declare const GPUBufferUsage: {
@@ -21,18 +24,25 @@ declare const GPUBufferUsage: {
   MAP_READ: number;
 };
 declare const GPUMapMode: { READ: number };
-declare const GPUTextureUsage: { TEXTURE_BINDING: number; STORAGE_BINDING: number; COPY_SRC: number };
+declare const GPUTextureUsage: {
+  TEXTURE_BINDING: number;
+  STORAGE_BINDING: number;
+  COPY_SRC: number;
+};
 declare const GPUShaderStage: { COMPUTE: number };
 
 /** Options of {@link GPULightmapBaker.create}: those of `bakeMeshLightmap` (but its CPU budgets), plus the path settings. */
 export interface GPULightmapOptions
-  extends Omit<MeshLightmapOptions, 'aoRays' | 'maxRays' | 'signal' | 'onProgress' | 'occluders'> {
+  extends Omit<MeshLightmapOptions, 'aoRays' | 'areaSamples' | 'maxRays' | 'signal' | 'onProgress' | 'occluders'> {
   /** Diffuse bounces per path, 0 to 8; above 0 needs `radiometry: 'physical'`. Default 0 (direct light and AO). */
   bounces?: number;
   /** Linear RGB diffuse reflectance of the mesh, each 0 to 1, for bounces. Default [0.8, 0.8, 0.8]. */
   albedo?: readonly number[];
-  /** Geometry that blocks light and AO, and with bounces reflects it with its own `albedo` (default the mesh's). */
-  occluders?: readonly { positions: Float32Array; indices?: Uint32Array | Uint16Array; albedo?: readonly number[] }[];
+  /**
+   * Geometry that blocks light and AO, and with bounces reflects it with its own `albedo` (default the mesh's); with
+   * `emissive` its front faces emit. Area, tube and emissive lights take one sample per path vertex per pass.
+   */
+  occluders?: readonly LightmapOccluder[];
   /** Cancels creation. */
   signal?: AbortSignal;
 }
@@ -51,6 +61,7 @@ export interface GPUBakeOptions extends GPULightmapOptions {
 interface Settings {
   seed: number;
   lights: number;
+  emitters: number;
   bounces: number;
   physical: boolean;
   bias: number;
@@ -66,21 +77,34 @@ ${bvh}
 struct Params {
   count: u32, frame: u32, seed: u32, lights: u32,
   bounces: u32, physical: u32, width: u32, rowThreads: u32,
-  bias: f32, aoDistance: f32, pad0: f32, pad1: f32,
+  bias: f32, aoDistance: f32, emitters: u32, pad1: f32,
 }
 struct Light { kind: vec4f, rgb: vec4f, direction: vec4f, position: vec4f }
 @group(1) @binding(0) var<uniform> params: Params;
 @group(1) @binding(1) var<storage, read> texels: array<vec4f>;
-@group(1) @binding(2) var<storage, read> lights: array<Light>;
+// Four vec4 per light, then one per emitting triangle: (cumulative power share, face bits, 0, 0).
+@group(1) @binding(2) var<storage, read> lightData: array<vec4f>;
+// Four vec4 per face: three corners (xyz) with the albedo's r, g, b in w, then emitted radiance and the area pdf.
 @group(1) @binding(3) var<storage, read> triangles: array<vec4f>;
 // Running sums per texel: light RGB, and the open (unoccluded) count in w.
 @group(1) @binding(4) var<storage, read_write> sums: array<vec4f>;
 @group(1) @binding(5) var live: texture_storage_2d<rgba16float, write>;
 
 var<private> skipFace: u32;
+var<private> skipLight: u32;
 var<private> rng: u32;
 
-fn skipOwn(face: u32, barycoord: vec3f) -> bool { return face != skipFace; }
+const PI = 3.141592653589793;
+
+fn skipOwn(face: u32, barycoord: vec3f) -> bool { return face != skipFace && face != skipLight; }
+fn lightAt(i: u32) -> Light {
+  return Light(lightData[i * 4u], lightData[i * 4u + 1u], lightData[i * 4u + 2u], lightData[i * 4u + 3u]);
+}
+// The power heuristic, r^2 / (1 + r^2), finite for any ratio (area.ts powerWeight).
+fn powerWeight(r: f32) -> f32 {
+  if (r > 1.0) { return 1.0 / (1.0 + 1.0 / (r * r)); }
+  return r * r / (1.0 + r * r);
+}
 
 // PCG hash (Jarzynski and Olano 2020).
 fn pcg(v: u32) -> u32 {
@@ -93,52 +117,193 @@ fn random() -> f32 {
   return f32(rng >> 8u) / 16777216.0;
 }
 
-// Windowed inverse power falloff and spot cone, the terms @margoengine/bvh/bake evaluates on the CPU.
-fn directLight(p: vec3f, n: vec3f, own: u32) -> vec3f {
+// One sample of the rectangle with corner c and perpendicular edges u, v from p (normal n): the point and the weight
+// cos * solid angle, or cos cos A / d^2 under ${SMALL_ANGLE} sr; weight 0 when it adds nothing (area.ts rectSample,
+// Urena et al. 2013).
+fn rectSample(c: vec3f, u: vec3f, v: vec3f, twoSided: bool, p: vec3f, n: vec3f) -> vec4f {
+  let lu = length(u);
+  let lv = length(v);
+  let x = u / lu;
+  let y = v / lv;
+  var z = cross(x, y);
+  let d = c - p;
+  var z0 = dot(d, z);
+  if ((!twoSided && !(z0 < 0.0)) || !(abs(z0) > 1e-6 * (lu + lv))) { return vec4f(0.0); }
+  if (z0 > 0.0) { z0 = -z0; z = -z; }
+  let x0 = dot(d, x);
+  let y0 = dot(d, y);
+  let x1 = x0 + lu;
+  let y1 = y0 + lv;
+  let n0 = -y0 / sqrt(z0 * z0 + y0 * y0);
+  let n1 = x1 / sqrt(z0 * z0 + x1 * x1);
+  let n2 = y1 / sqrt(z0 * z0 + y1 * y1);
+  let n3 = -x0 / sqrt(z0 * z0 + x0 * x0);
+  let g2 = acos(clamp(-n2 * n3, -1.0, 1.0));
+  let g3 = acos(clamp(-n3 * n0, -1.0, 1.0));
+  let omega = acos(clamp(-n0 * n1, -1.0, 1.0)) + acos(clamp(-n1 * n2, -1.0, 1.0)) + g2 + g3 - 2.0 * PI;
+  let r1 = random();
+  let r2 = random();
+  var qx = x0 + r1 * lu;
+  var qy = y0 + r2 * lv;
+  if (omega > ${SMALL_ANGLE}) {
+    let au = r1 * omega + 2.0 * PI - g2 - g3;
+    let s = sin(au);
+    let fu = (cos(au) * n0 - n2) / select(min(s, -1e-7), max(s, 1e-7), s >= 0.0);
+    let cu = clamp(select(-1.0, 1.0, fu > 0.0) / sqrt(fu * fu + n0 * n0), -1.0, 1.0);
+    qx = clamp(-cu * z0 / max(sqrt(1.0 - cu * cu), 1e-7), x0, x1);
+    let dd = sqrt(qx * qx + z0 * z0);
+    let h0 = y0 / sqrt(dd * dd + y0 * y0);
+    let h1 = y1 / sqrt(dd * dd + y1 * y1);
+    let hv = h0 + r2 * (h1 - h0);
+    qy = select(y1, hv * dd / sqrt(1.0 - hv * hv), hv * hv < 1.0 - 1e-6);
+  }
+  let w = qx * x + qy * y + z0 * z;
+  let distance = length(w);
+  let cosine = dot(n, w) / distance;
+  if (!(cosine > 0.0)) { return vec4f(0.0); }
+  var weight = cosine * omega;
+  if (!(omega > ${SMALL_ANGLE})) { weight = cosine * (-z0 / distance) * lu * lv / (distance * distance); }
+  return vec4f(p + w, weight);
+}
+
+// Packed light i of kind 4 (rectangle) or 5 (tube: the rectangle covering its outline from p, kept where the ray meets
+// the glowing side) (area.ts areaSample).
+fn areaSample(l: Light, p: vec3f, n: vec3f) -> vec4f {
+  // A rectangle as packed; a tube as the rectangle covering its outline, with one rectSample call for both (one copy
+  // of it inlined, KB-COMPAT-FXCTIME1).
+  var c = l.position.xyz;
+  var u = l.direction.xyz;
+  var v = l.kind.yzw;
+  let tube = u32(l.kind.x) == ${5}u;
+  let r = l.kind.y;
+  let e = normalize(u);
+  let w = p - c;
+  let along = dot(w, e);
+  let f = w - along * e;
+  let distance = length(f);
+  let len = length(u);
+  if (tube) {
+    if (!(distance > r * (1.0 + 1e-6))) { return vec4f(0.0); }
+    let ahead = r * r / (distance * distance);
+    let h = r * sqrt(1.0 - ahead);
+    let grow = (distance - r * r / distance) / (distance - r);
+    let lo = min(0.0, along - along * grow);
+    let hi = max(len, along + (len - along) * grow);
+    let g = cross(e, f) / distance;
+    c = c + lo * e + ahead * f - h * g;
+    u = (hi - lo) * e;
+    v = 2.0 * h * g;
+  }
+  let q = rectSample(c, u, v, tube || l.rgb.w > 0.0, p, n);
+  if (!tube || !(q.w > 0.0)) { return q; }
+  let d = q.xyz - p;
+  let de = dot(d, e);
+  let dp = d - de * e;
+  let A = dot(dp, dp);
+  let B = dot(dp, f);
+  let root = B * B - A * (distance * distance - r * r);
+  if (!(root >= 0.0 && A > 0.0)) { return vec4f(0.0); }
+  let hit = (-B - sqrt(root)) / A;
+  let axial = along + hit * de;
+  if (!(axial >= 0.0 && axial <= len)) { return vec4f(0.0); }
+  return vec4f(p + hit * d, q.w);
+}
+
+// Every light at p (normal n, on face own): windowed inverse power falloff and spot cones (the terms
+// @margoengine/bvh/bake evaluates on the CPU), one sample of each rectangle and tube, and one sample of the emitting
+// triangles, chosen by power; with mis, that sample carries the power-heuristic weight against the next path segment.
+fn directLight(p: vec3f, n: vec3f, own: u32, mis: bool) -> vec3f {
   var e = vec3f(0.0);
-  for (var i = 0u; i < params.lights; i++) {
-    let l = lights[i];
-    let kind = u32(l.kind.x);
-    if (kind == 0u) { e += l.rgb.xyz; continue; }
-    var dir = l.direction.xyz;
-    var scale = 1.0;
-    var far = 3.4e38;
-    if (kind != 1u) {
-      let to = l.position.xyz - p;
-      let d = length(to);
-      if (d == 0.0) { continue; }
-      dir = to / d;
-      var reach = 0.0;
-      if (l.kind.y > 0.0) { reach = pow(d / l.kind.y, 4.0); }
-      let fade = clamp(1.0 - reach, 0.0, 1.0);
-      scale = fade * fade / max(pow(max(d, 1e-6), l.kind.z), 0.000244140625);
-      if (kind == 3u) {
-        let c = -dot(dir, l.direction.xyz);
-        let low = l.position.w;
-        let high = l.direction.w;
-        if (high > low) {
-          let t = clamp((c - low) / (high - low), 0.0, 1.0);
-          scale *= t * t * (3.0 - 2.0 * t);
-        } else {
-          scale *= select(0.0, 1.0, c >= low);
-        }
-      }
-      far = d;
-    }
-    let lambert = dot(n, dir);
-    if (!(lambert > 0.0 && scale > 0.0)) { continue; }
-    // Directional: a ray from just off the surface. Point and spot: the segment to the light from the surface itself,
-    // skipping the receiving triangle. One bvhAny call for both, so the traversal is one copy.
+  let count = params.lights + select(0u, 1u, params.emitters > 0u);
+  for (var i = 0u; i < count; i++) {
+    var dir = vec3f(0.0, 1.0, 0.0);
+    var add = vec3f(0.0);
     var start = p;
     var near = params.bias;
+    var far = 3.4e38;
     skipFace = own;
-    if (kind == 1u) {
-      start = p + n * params.bias;
-      near = 0.0;
-      skipFace = BVH_MISS;
+    skipLight = BVH_MISS;
+    if (i == params.lights) {
+      // Emitting triangle by power (binary search of the cumulative table), then a uniform point on it.
+      let base = params.lights * 4u;
+      let r0 = random();
+      var lo = 0u;
+      var hi = params.emitters - 1u;
+      while (lo < hi) {
+        let mid = (lo + hi) / 2u;
+        if (lightData[base + mid].x > r0) { hi = mid; } else { lo = mid + 1u; }
+      }
+      let t = bitcast<u32>(lightData[base + lo].y);
+      let v0 = triangles[t * 4u].xyz;
+      let e1 = triangles[t * 4u + 1u].xyz - v0;
+      let e2 = triangles[t * 4u + 2u].xyz - v0;
+      let su = sqrt(random());
+      let r2 = random();
+      let w = v0 + (1.0 - r2) * su * e1 + r2 * su * e2 - p;
+      let distance = length(w);
+      dir = w / distance;
+      let cx = dot(n, dir);
+      let cl = -dot(normalize(cross(e1, e2)), dir);
+      let em = triangles[t * 4u + 3u];
+      if (!(cx > 0.0 && cl > 0.0) || t == own) { continue; }
+      var weight = cx * cl / (distance * distance * em.w);
+      if (mis) { weight *= powerWeight(em.w * distance * distance * PI / (cl * cx)); }
+      add = em.xyz * weight;
+      far = distance - params.bias;
+      skipLight = t;
+    } else {
+      let l = lightAt(i);
+      let kind = u32(l.kind.x);
+      if (kind == 0u) { e += l.rgb.xyz; continue; }
+      if (kind >= 4u) {
+        let q = areaSample(l, p, n);
+        if (!(q.w > 0.0)) { continue; }
+        let w = q.xyz - p;
+        let distance = length(w);
+        dir = w / distance;
+        add = l.rgb.xyz * q.w;
+        far = distance - params.bias;
+      } else {
+        dir = l.direction.xyz;
+        var scale = 1.0;
+        if (kind != 1u) {
+          let to = l.position.xyz - p;
+          let d = length(to);
+          if (d == 0.0) { continue; }
+          dir = to / d;
+          var reach = 0.0;
+          if (l.kind.y > 0.0) { reach = pow(d / l.kind.y, 4.0); }
+          let fade = clamp(1.0 - reach, 0.0, 1.0);
+          scale = fade * fade / max(pow(max(d, 1e-6), l.kind.z), 0.000244140625);
+          if (kind == 3u) {
+            let c = -dot(dir, l.direction.xyz);
+            let low = l.position.w;
+            let high = l.direction.w;
+            if (high > low) {
+              let t = clamp((c - low) / (high - low), 0.0, 1.0);
+              scale *= t * t * (3.0 - 2.0 * t);
+            } else {
+              scale *= select(0.0, 1.0, c >= low);
+            }
+          }
+          far = d;
+        }
+        let lambert = dot(n, dir);
+        if (!(lambert > 0.0 && scale > 0.0)) { continue; }
+        add = l.rgb.xyz * scale * lambert;
+        // Directional: a ray from just off the surface. Point and spot: the segment to the light from the surface
+        // itself, skipping the receiving triangle.
+        if (kind == 1u) {
+          start = p + n * params.bias;
+          near = 0.0;
+          skipFace = BVH_MISS;
+        }
+      }
     }
-    let blocked = bvhAny(start, dir, near, far, 0u);
-    if (blocked.face == BVH_MISS) { e += l.rgb.xyz * scale * lambert; }
+    // One bvhAny call for every kind of light, so the traversal is one copy (KB-COMPAT-FXCTIME1).
+    var blocked = BVH_MISS;
+    if (far > near) { blocked = bvhAny(start, dir, near, far, 0u).face; }
+    if (blocked == BVH_MISS) { e += add; }
   }
   return e;
 }
@@ -180,17 +345,25 @@ fn bake(@builtin(global_invocation_id) id: vec3u) {
   for (var bounce = 0u; bounce <= params.bounces; bounce++) {
     if (bounce > 0u) {
       if (hit.face == BVH_MISS) { break; }
-      let t0 = triangles[hit.face * 3u];
-      let t1 = triangles[hit.face * 3u + 1u];
-      let t2 = triangles[hit.face * 3u + 2u];
+      let t0 = triangles[hit.face * 4u];
+      let t1 = triangles[hit.face * 4u + 1u];
+      let t2 = triangles[hit.face * 4u + 2u];
+      let em = triangles[hit.face * 4u + 3u];
       x = origin + dir * hit.distance;
-      hn = normalize(cross(t1.xyz - t0.xyz, t2.xyz - t0.xyz));
-      if (dot(hn, dir) > 0.0) { hn = -hn; }
+      let g = normalize(cross(t1.xyz - t0.xyz, t2.xyz - t0.xyz));
+      // Emission this path finds on a front face, weighted against the light sample taken at the vertex it left
+      // (area.ts emissionHit): cosine density cos_x / pi over light density pdf_A d^2 / cos_l.
+      let cl = -dot(g, dir);
+      let cx = dot(hn, dir);
+      if (params.emitters > 0u && em.x + em.y + em.z > 0.0 && cl > 0.0 && cx > 0.0) {
+        light += throughput * em.xyz * PI * powerWeight(cx * cl / (PI * em.w * hit.distance * hit.distance));
+      }
+      hn = select(g, -g, dot(g, dir) > 0.0);
       // Cosine sampling cancels cos / pi: the estimate of irradiance is pi * radiance = albedo * irradiance at the hit.
       throughput *= vec3f(t0.w, t1.w, t2.w);
       face = hit.face;
     }
-    let direct = directLight(x, hn, face);
+    let direct = directLight(x, hn, face, bounce < params.bounces);
     if (bounce == 0u) {
       light = direct;
     } else {
@@ -199,6 +372,7 @@ fn bake(@builtin(global_invocation_id) id: vec3u) {
     origin = x + hn * params.bias;
     dir = hemisphere(hn);
     skipFace = BVH_MISS;
+    skipLight = BVH_MISS;
     hit = bvhClosest(origin, dir, 0.0, 3.4e38, 0u);
     if (bounce == 0u) {
       open = select(1.0, 0.0, hit.face != BVH_MISS && hit.distance < params.aoDistance);
@@ -294,7 +468,10 @@ export class GPULightmapBaker {
     this.samples = setup.covered.length;
     if (settings.physical) this.radiometry = 'physical';
     const buffer = (data: ArrayBufferView & { byteLength: number }, usage: number) => {
-      const b = device.createBuffer({ size: Math.max(16, Math.ceil(data.byteLength / 16) * 16), usage });
+      const b = device.createBuffer({
+        size: Math.max(16, Math.ceil(data.byteLength / 16) * 16),
+        usage,
+      });
       device.queue.writeBuffer(b, 0, data.buffer, data.byteOffset, data.byteLength);
       return b;
     };
@@ -307,18 +484,32 @@ export class GPULightmapBaker {
       words[i * 8 + 3] = setup.owner[i];
       words[i * 8 + 7] = setup.covered[i];
     }
-    this.#params = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    this.#sums = device.createBuffer({ size: Math.max(16, this.samples * 16), usage: S | GPUBufferUsage.COPY_SRC });
+    this.#params = device.createBuffer({
+      size: 48,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    this.#sums = device.createBuffer({
+      size: Math.max(16, this.samples * 16),
+      usage: S | GPUBufferUsage.COPY_SRC,
+    });
     this.#buffers = [buffer(texels, S), buffer(lights, S), buffer(triangles, S)];
     this.texture = device.createTexture({
       size: [this.width, this.height],
       format: 'rgba16float',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_SRC,
     });
-    const module = device.createShaderModule({ code: shader(bvhWGSL({ group: 0, binding: 0, accept: 'skipOwn' })) });
-    this.#pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'bake' } });
+    const module = device.createShaderModule({
+      code: shader(bvhWGSL({ group: 0, binding: 0, accept: 'skipOwn' })),
+    });
+    this.#pipeline = device.createComputePipeline({
+      layout: 'auto',
+      compute: { module, entryPoint: 'bake' },
+    });
     this.#groups = [
-      device.createBindGroup({ layout: this.#pipeline.getBindGroupLayout(0), entries: bvh.bindings() }),
+      device.createBindGroup({
+        layout: this.#pipeline.getBindGroupLayout(0),
+        entries: bvh.bindings(),
+      }),
       device.createBindGroup({
         layout: this.#pipeline.getBindGroupLayout(1),
         entries: [
@@ -349,9 +540,37 @@ export class GPULightmapBaker {
     const albedo = rgbOf(options.albedo, 'albedo'),
       occluderAlbedo = (options.occluders ?? []).map((o, i) => rgbOf(o?.albedo ?? albedo, `occluder ${i} albedo`)),
       setup = prepare(mesh, { ...options, maxRays: 67108864 }, 'GPULightmapBaker', () => 0),
-      lights = packLights(setup.lights);
-    // Positions and reflectance per triangle of the tree (mesh first, then each occluder), for bounce hits.
-    const triangles = new Float32Array(setup.indices.length * 4);
+      point = packLights(setup.lights),
+      area = packAreaLights(options.areaLights, options.tubeLights, 'GPULightmapBaker'),
+      emitters = emittersOf(
+        'GPULightmapBaker',
+        [
+          {
+            emissive: options.emissive,
+            faces: setup.meshTriangles,
+            label: 'mesh',
+          },
+          ...setup.occluderTriangles.map((faces, i) => ({
+            emissive: options.occluders?.[i]?.emissive,
+            faces,
+            label: `occluder ${i}`,
+          })),
+        ],
+        setup.positions,
+        setup.indices,
+      ),
+      count = setup.lights.length + area.length / AREA_FLOATS,
+      // Each light's 16 floats (point lights, then rectangles and tubes), then 4 per emitting triangle.
+      lights = new Float32Array(Math.max(4, count * 16 + (emitters?.faces.length ?? 0) * 4)),
+      table = new Uint32Array(lights.buffer);
+    lights.set(point.subarray(0, setup.lights.length * 16));
+    lights.set(area, setup.lights.length * 16);
+    emitters?.faces.forEach((face, k) => {
+      lights[count * 16 + k * 4] = emitters.cdf[k];
+      table[count * 16 + k * 4 + 1] = face;
+    });
+    // Per face of the tree (mesh first, then each occluder): corners with reflectance, then emission, for bounce hits.
+    const triangles = new Float32Array((setup.indices.length / 3) * 16);
     let next = setup.meshTriangles,
       group = -1;
     for (let t = 0; t < setup.indices.length / 3; t++) {
@@ -359,8 +578,9 @@ export class GPULightmapBaker {
       const rgb = group < 0 ? albedo : occluderAlbedo[group];
       for (let k = 0; k < 3; k++) {
         const v = setup.indices[t * 3 + k] * 3;
-        triangles.set([setup.positions[v], setup.positions[v + 1], setup.positions[v + 2], rgb[k]], (t * 3 + k) * 4);
+        triangles.set([setup.positions[v], setup.positions[v + 1], setup.positions[v + 2], rgb[k]], (t * 4 + k) * 4);
       }
+      if (emitters) triangles.set(emitters.face.subarray(t * 4, t * 4 + 4), (t * 4 + 3) * 4);
     }
     await checkpoint(options.signal);
     const bvh = GPUMeshBVH.forShader(device, MeshBVH.build({ positions: setup.positions, indices: setup.indices }));
@@ -371,7 +591,8 @@ export class GPULightmapBaker {
       bvh,
       {
         seed: setup.seed,
-        lights: setup.lights.length,
+        lights: count,
+        emitters: emitters?.faces.length ?? 0,
         bounces,
         physical: setup.physical,
         bias: setup.bias,
@@ -424,6 +645,7 @@ export class GPULightmapBaker {
         x * WORKGROUP,
       ]);
       f.set([s.bias, s.aoDistance], 8);
+      u[10] = s.emitters;
       this.device.queue.writeBuffer(this.#params, 0, data);
       const encoder = this.device.createCommandEncoder(),
         pass = encoder.beginComputePass();

@@ -5,6 +5,8 @@
 ```ts
 import { BakeLight } from "@margoengine/bvh/bake";
 import { GPUTarget } from "@margoengine/bvh/gpu";
+import { Vec3 } from "@margoengine/core";
+import { RectAreaLight } from "@margoengine/math";
 
 export interface GPUBakeOptions extends GPULightmapOptions {
     passes?: number;
@@ -27,14 +29,10 @@ export class GPULightmapBaker {
     [Symbol.dispose](): void;
 }
 
-export interface GPULightmapOptions extends Omit<MeshLightmapOptions, 'aoRays' | 'maxRays' | 'signal' | 'onProgress' | 'occluders'> {
+export interface GPULightmapOptions extends Omit<MeshLightmapOptions, 'aoRays' | 'areaSamples' | 'maxRays' | 'signal' | 'onProgress' | 'occluders'> {
     bounces?: number;
     albedo?: readonly number[];
-    occluders?: readonly {
-        positions: Float32Array;
-        indices?: Uint32Array | Uint16Array;
-        albedo?: readonly number[];
-    }[];
+    occluders?: readonly LightmapOccluder[];
     signal?: AbortSignal;
 }
 
@@ -53,6 +51,11 @@ interface LightmapOccluder {
     positions: Float32Array;
     indices?: Uint32Array | Uint16Array;
     albedo?: readonly number[];
+    emissive?: ArrayLike<number>;
+}
+
+interface LightmapRectLight extends RectAreaLight {
+    power?: number;
 }
 
 interface MeshLightmap {
@@ -76,6 +79,10 @@ interface MeshLightmapOptions {
     dilate?: number;
     radiometry?: 'legacy' | 'physical';
     lights?: readonly BakeLight[];
+    areaLights?: readonly LightmapRectLight[];
+    tubeLights?: readonly TubeLight[];
+    emissive?: ArrayLike<number>;
+    areaSamples?: number;
     aoRays?: number;
     aoDistance?: number;
     bias?: number;
@@ -89,5 +96,14 @@ interface MeshLightmapOptions {
     maxBytes?: number;
     signal?: AbortSignal;
     onProgress?: (done: number, total: number) => void;
+}
+
+interface TubeLight {
+    start: Vec3;
+    end: Vec3;
+    radius: number;
+    color?: Vec3;
+    intensity?: number;
+    power?: number;
 }
 ```

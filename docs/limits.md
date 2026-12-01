@@ -5083,10 +5083,40 @@ removal and speed-phase timing debt remain open.
 
 `bakeMeshLightmap` (`@margoengine/lightmap/mesh`) bakes on the CPU, one mesh per call, at most 2,048 x 2,048 texels,
 4,194,304 covered texels and 67,108,864 rays. Light is direct (with shadows) and AO, plus path-traced diffuse bounces
-with physical radiometry (see "Path-traced lightmap bounces"); area and emissive lights are in `./global` for quads
-only. Overlapping UV charts are counted (`overlaps`), not separated: the later triangle's
+with physical radiometry (see "Path-traced lightmap bounces"), and rectangle, tube and emissive-triangle lights (see
+"Area, tube and emissive lights in mesh bakes"). Overlapping UV charts are counted (`overlaps`), not separated: the later triangle's
 light is kept where both centres fall. Dilation averages neighbours across a gutter narrower than twice `dilate`, so
 two charts closer than that blend in the gutter (never inside a chart). Overlaps under 1e-3 texels count as touching.
+
+## Area, tube and emissive lights in mesh bakes (2026-12-01)
+
+`bakeMeshLightmap`, `bakeDirectionalLightmap` and `GPULightmapBaker` (`@margoengine/lightmap/mesh`, `./directional`,
+`./gpu`) take `areaLights` (one- or two-sided rectangles, `RectAreaLight`), `tubeLights` (Lambertian cylinders) and
+`emissive` (per mesh or occluder: one RGB radiance for every front face, or one per triangle). The CPU takes
+`areaSamples` (1 to 256, rounded up to a square) shadow rays per texel per rectangle and tube and as many emitter
+samples; every bounce vertex takes one of each; the GPU takes one of each per path vertex per pass. Limits:
+
+- Rectangles and tubes are not geometry: paths pass through them, they never reflect light, and geometry around one
+  (a diffuser mesh around a tube) shadows it. `recess`, `sill`, `castShadow` and `shadow` of a `RectAreaLight` are
+  ignored (the bake traces real shadows). Rectangles under 1e-3 sr are sampled by area (more noise close up, none far).
+- Tube ends do not glow (a capsule's caps are not modelled: they add 2 r / length of the light, about 2% for a 26 mm
+  tube 1.2 m long). A receiver within the tube's radius of its axis line gets none of its light.
+- Emissive faces emit from their front (counterclockwise) side only, with uniform radiance per triangle (no emissive
+  textures), and are chosen by power (mean RGB times area), so a dim emitter far from bright ones is sampled rarely.
+  The lightmap of an emitting surface holds the light arriving there, never its own emission.
+- MIS (power heuristic) pairs emitter samples with the cosine paths only when `bounces` is above 0; without bounces
+  emitters are light-sampled only (noisier very close to a large emitter).
+- The GPU kernel grew from 15,540 to 21,919 characters once inlined (KB-COMPAT-FXCTIME1 counts; the BVH walk stays at
+  two copies); the WebGL2 layer's run of `tests/gpu.browser.mjs` (Intel Arc 140V, Edge) finished in 16 s in all.
+- Directional bakes give each rectangle, tube and the emitters together one direction per texel (their
+  luminance-weighted mean sample direction); probes see emissive faces only through their gather rays.
+
+Proof (`packages/lightmap/tests/area-lights.test.js`, `tests/gpu.browser.mjs`): a rectangle light within 1% of Lambert's
+polygon formula on every texel (solid-angle and area branches, by power, two-sided); a tube within 2% of a 600 x 256
+quadrature of its cylinder on every texel; an emissive quad within 8% per texel and 1% on the mean of the same polygon
+(256 samples); with two bounces over black surfaces the mean stays within 5% (16 light samples against 256 paths) and
+1.5% (256 against 64) of the direct light, where a double count gives +70% and a missing hit term -25%; the GPU (2,048
+passes) within 1.5% mean and 6% worst of the exact polygons and of the CPU tube.
 
 ## Directional lightmaps (batch 54)
 
@@ -5119,8 +5149,10 @@ textures); receivers stay opaque.
 `bakeLightProbes` (`@margoengine/lightmap/probes`) bakes on the CPU, at most 64 probes per axis (262,144) and 67,108,864
 rays, 16 to 16,384 gather rays per probe. Each probe is order-3 SH, so a strong light rings: a delta light gives about
 6% of its irradiance straight behind it and 9% at 90 degrees, and `probeIrradiance` clamps below 0. The room's light
-reaches probes only through its lightmap (one mesh), so one bounce beyond the lightmap; occluders reflect nothing;
-emissive surfaces and area lights are not sampled. Probes have no visibility weighting (light can leak through thin
+reaches probes only through its lightmap (one mesh), so one bounce beyond the lightmap; occluders reflect nothing.
+Rectangle and tube lights are projected from `areaSamples` (1 to 1,024, default 64) shadowed samples per probe; the
+room's and occluders' `emissive` faces are seen only by the gather rays (no light sampling), so a small bright emitter
+needs many `rays`. Probes have no visibility weighting (light can leak through thin
 walls between probes), and `@margoengine/environment`'s `LightProbes` cannot load the baked coefficients yet.
 
 ## Lightmap denoising (batch 54)
