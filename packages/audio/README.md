@@ -1029,7 +1029,8 @@ const wav = encodeWav(stereo, { format: 'float32' });
 | `rotor` | Provide a speed curve in RPM and a blade count. `tone` defaults to 0.35. The blade-passing frequency follows RPM × blade count ÷ 60. A separate broadband component supplies air and duct texture. |
 | `pluck`, `pad` | MIDI note numbers from 24 to 96, velocity from 0 to 1 (default 0.7) and tone from 0 to 1 (default 0.45). Plucks use a fractional-delay feedback string and pads use band-limited additive voices. |
 
-Each speed or level curve starts at event time zero and is linear between points. Track and event gain both default
+Each speed or level curve starts at event time zero and is linear between points. Points may lie past the event's end:
+an event cut short keeps its whole curve and plays it up to its own end, following the segment that crosses it. Track and event gain both default
 to 1. The new bodies follow published models: bubbles after K. van den Doel, "Physically Based Models for Liquid
 Sounds" (ACM TAP 2(4), 2005); gravel and snow after P. R. Cook, "Physically Informed Sonic Modeling" (Computer Music
 Journal 21(3), 1997) and "Modeling Bill's Gait" (AES 22nd Conference, 2002); song after N. H. Fletcher, "Bird song: a

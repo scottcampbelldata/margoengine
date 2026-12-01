@@ -159,7 +159,7 @@ function impact(event: Impact, rate: number, random: Random): Source {
 function rotor(event: Rotor, rate: number, random: Random): Source {
   const blades = integer(event.blades, 2, 128, 'rotor blade count');
   const tone = bounded(event.tone ?? 0.35, 0, 1, 'rotor tone mix');
-  const speed = speedCurve(event.motion, event.duration, 120_000);
+  const speed = speedCurve(event.motion, 120_000);
   const bass = band(rate, 28, 195);
   const duct = band(rate, 105, 1290);
   const hiss = band(rate, 530, 4300);
@@ -192,7 +192,7 @@ function rotor(event: Rotor, rate: number, random: Random): Source {
 function wind(event: Wind, rate: number, random: Random): Source {
   const exposure = bounded(event.exposure ?? 0.7, 0, 1, 'wind exposure');
   const gust = bounded(event.gust ?? 0.44, 0, 1, 'wind gust');
-  const speed = speedCurve(event.motion, event.duration, 125);
+  const speed = speedCurve(event.motion, 125);
   const shedding =
     event.edgeDiameter === undefined ? 0 : 0.19 / bounded(event.edgeDiameter, 0.004, 2, 'wind obstacle diameter');
   const rumble = band(rate, 32, 210);
@@ -233,8 +233,8 @@ function rail(event: Rail, rate: number, random: Random): Source {
   const axles = list(event.axles ?? [0, 2.5, 12.6, 15.1], 1, 32, 'rail axle offsets').map((offset, i, all) =>
     bounded(offset, i === 0 ? 0 : all[i - 1]!, 500, 'ordered axle offset'),
   );
-  const squeal = levelCurve(event.squeal ?? 0, event.duration, 'rail squeal');
-  const speed = speedCurve(event.motion, event.duration, 130);
+  const squeal = levelCurve(event.squeal ?? 0, 'rail squeal');
+  const speed = speedCurve(event.motion, 130);
   const sleeper = band(rate, 44, 248);
   const track = band(rate, 245, 1150);
   const wheels = band(rate, 860, 4100);
@@ -280,7 +280,7 @@ function motor(event: Motor, rate: number, random: Random): Source {
   const teeth = integer(event.teeth ?? 17, 6, 120, 'gear teeth');
   const load = bounded(event.load ?? 0.6, 0, 1, 'motor load');
   const supply = bounded(event.supply ?? 0, 0, 400, 'motor supply frequency');
-  const speed = speedCurve(event.motion, event.duration, 20_000);
+  const speed = speedCurve(event.motion, 20_000);
   const fan = band(rate, 260, 2800);
   const drift = lowpass(rate, 6);
   let shaft = 0;

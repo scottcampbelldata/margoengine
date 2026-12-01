@@ -31,7 +31,10 @@ interface SoundTime {
 }
 
 export interface SoundSpeed {
-  /** Seconds from the beginning of this event. First point must be at 0. */
+  /**
+   * Seconds from the beginning of this event. First point must be at 0; later points may lie past the event's end (a
+   * curve cut short with its event plays up to the end, following the segment that crosses it).
+   */
   readonly at: number;
   /** Metres per second for wind or rail, revolutions per minute for a rotor. */
   readonly speed: number;
@@ -39,7 +42,7 @@ export interface SoundSpeed {
 
 /** A level at a moment of an event, for curves that change over it (a rail's curve squeal, say). */
 export interface SoundLevel {
-  /** Seconds from the beginning of this event. First point must be at 0. */
+  /** Seconds from the beginning of this event. First point must be at 0; later points may lie past the event's end. */
   readonly at: number;
   /** Level in [0, 1]. Linear between points, held after the last. */
   readonly level: number;

@@ -109,12 +109,3 @@ test('curve squeal follows the radius, and a trackside ear meets the passing tra
   for (const s of segments.filter((s) => s.kind === 'film')) assert.ok(T.listener(ctx, s.camera, s.story, s.u).distance > 0, s.camera);
   assert.equal(T.editCards(full, film)[0].card, 'title');
 });
-
-test('an effect cut short by its segment keeps only the speed points it still covers, so it renders', async () => {
-  const { renderSound } = await import('@margoengine/audio/synthesis');
-  // The brake release hiss (2 s, a point at 1.8 s) starting 0.85 s before a segment ends.
-  const hiss = T.effectAt({ kind: 'wind', motion: [{ at: 0, speed: 52 }, { at: 1.8, speed: 10 }], exposure: 1, gust: 0 }, 0.15, 0.85);
-  assert.deepEqual(hiss.motion, [{ at: 0, speed: 52 }]);
-  const sound = renderSound({ duration: 1, sampleRate: 16000, tracks: [{ id: 'fx', events: [hiss] }] });
-  assert.ok(sound.channels[0].some(Boolean));
-});

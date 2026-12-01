@@ -1,8 +1,9 @@
 // Last Train's sound, built from the film's own timeline (last-train-sound-timeline.mjs) so a re-cut re-mixes: every
 // source is Margo's original synthesis (@margoengine/audio/synthesis) driven by the train's speed, the track's joints,
 // curves and structures, the walker's footsteps and the doors; the tunnel's reverb is Margo's room response
-// (@margoengine/mixer/reflections) through convolvePCM; the voice is laid at the edit's times and the beds duck under it
-// (duckGain); the master meets YouTube's -14 LUFS with a true peak under -1 dBTP (mixer/loudness, limitPCM).
+// (@margoengine/mixer/reflections) through convolvePCM; the voice, the beds and the music are mixed and mastered by
+// mixPCM (@margoengine/mixer/pcm): the beds set under the voice and ducked by it, the master at YouTube's -14 LUFS with a
+// true peak under -1.2 dBTP.
 // No recording is used, so nothing goes in audio-sources.json.
 //
 // Usage: node examples/showcase-films/last-train-sound.mjs --edit=<edit.json> --narration=<folder> --out=<folder>
@@ -14,7 +15,7 @@ import { resample } from '@margoengine/audio/resample';
 import { composeSoundtrack, renderSound } from '@margoengine/audio/synthesis';
 import { decodeWav, encodeWav } from '@margoengine/audio/wav';
 import { measureLoudness } from '@margoengine/mixer/loudness';
-import { compressPCM, convolvePCM, duckGain, limitPCM } from '@margoengine/mixer/pcm';
+import { convolvePCM, mixPCM } from '@margoengine/mixer/pcm';
 import { roomImpulseResponse } from '@margoengine/mixer/reflections';
 import { assetLibraryRoot } from '../../vite.config.mjs';
 import * as T from './last-train-sound-timeline.mjs';
@@ -94,16 +95,6 @@ function automate(channels, curve) {
     }
   return channels;
 }
-function addInto(target, channels, at, gain = 1, fade = PAD) {
-  const start = Math.round(at * RATE), n = channels[0].length, f = Math.round(fade * RATE);
-  for (let i = 0; i < n; i++) {
-    const j = start + i;
-    if (j < 0 || j >= target[0].length) continue;
-    const env = gain * Math.min(1, f ? i / f : 1, f ? (n - 1 - i) / f : 1);
-    target[0][j] += channels[0][i] * env;
-    target[1][j] += channels[channels.length - 1][i] * env;
-  }
-}
 // Level against distance from 7.5 m (the pass-by measuring distance): a line source (-3 dB a doubling) out to about
 // a third of the train's length, a point source (-6 dB) beyond; softened to half, as a film keeps a far train
 // audible under the narration.
@@ -157,10 +148,9 @@ function filmSegment(seg, log) {
   // Effects in this window of story time.
   const effects = [];
   const inWindow = (t) => t >= t0 && t < t0 + duration - 0.05;
-  // An effect cut short by the segment's end keeps only the speed points inside what is left of it.
+  // An effect cut short by the segment's end plays its curves up to there (renderSound follows them to the event's end).
   const fx = (t, kind, extra, length = 0.6) => {
-    if (!inWindow(t)) return;
-    effects.push(T.effectAt({ kind, ...extra }, t - t0, Math.min(length, t0 + duration - t)));
+    if (inWindow(t)) effects.push({ kind, ...extra, at: t - t0, duration: Math.min(length, t0 + duration - t) });
   };
   // The walker's steps and the doors are heard only on the walker's own camera (the story's, no named camera).
   if (seg.camera === null) {
@@ -277,13 +267,19 @@ function graphicSegment(seg, log) {
 }
 
 // ------------------------------------------------------------------------------------------------ the whole edit
-const total = Math.round((to - from) * RATE);
-const buses = { narration: stereo(total), train: stereo(total), ambience: stereo(total), effects: stereo(total), music: stereo(total) };
+// Every segment's beds, the narration and the music go into mixPCM (@margoengine/mixer/pcm), which balances, ducks and
+// masters them: the voice set to -20 LUFS and levelled; each bed high-passed at 45 Hz (the locomotive's 33 Hz growl and
+// the viaduct's rumble keep their character without spending the voice's headroom) and set a fixed number of LU under
+// it, the train's close pass-bys narrowed by a gentle compressor so the far train stays under the voice rather than
+// under the floor; every bed ducked under the voice; the master to YouTube's -14 LUFS under a -1.2 dBTP limiter.
+const clips = [];
+/** A clip at edit second `at` of the window (a start before the window is read from its source's offset). */
+const place = (channels, bus, at, fades = {}) => clips.push({ channels, bus, at: Math.max(0, at), offset: Math.max(0, -at), ...fades });
 const log = [];
 for (const seg of T.segments(edit, film)) {
   if (seg.at + seg.length <= from || seg.at >= to) continue;
   const out = seg.kind === 'film' ? filmSegment(seg, log) : graphicSegment(seg, log);
-  for (const name of ['train', 'ambience', 'effects']) addInto(buses[name], out[name], seg.at - PAD - from, 1, PAD * 2);
+  for (const name of ['train', 'ambience', 'effects']) place(out[name], name, seg.at - PAD - from, { fadeIn: 2 * PAD, fadeOut: 2 * PAD });
 }
 // The narration at the edit's times.
 const voices = [];
@@ -291,7 +287,8 @@ for (const [file, at] of edit.narration) {
   if (at >= to) continue;
   const wav = decodeWav(readFileSync(join(narrationDir, file)));
   const voice = resample({ sampleRate: wav.sampleRate, channels: [wav.channels[0]] }, RATE).channels[0];
-  addInto(buses.narration, [voice, voice], at - from, 1, 0);
+  if (at + voice.length / RATE <= from) continue;
+  place([voice], 'narration', at - from);
   voices.push({ file, at, seconds: +(voice.length / RATE).toFixed(2) });
 }
 // Music: restrained, original, only under the cards and the explainer graphics, out by the end.
@@ -308,74 +305,32 @@ for (const [k, [a, b]] of swells.entries()) {
   const length = Math.min(600, b - a);
   const accents = cards.filter((c) => c.from >= a && c.from < a + length).map((c) => ({ at: c.from - a, kind: 'accent' }));
   const score = composeSoundtrack({ duration: length, seed: 11 + seed + k, mood: 'warm', cues: accents });
-  const music = renderSound({ duration: length, seed: 23 + seed + k, tracks: score }).channels;
-  const level = Float32Array.from({ length: Math.ceil(length * CONTROL) + 2 }, (_, i) => clamp(i / CONTROL / 2.5) * clamp((length - i / CONTROL) / 3));
-  addInto(buses.music, automate(music, level), a - from, 1, 0);
+  place(renderSound({ duration: length, seed: 23 + seed + k, tracks: score }).channels, 'music', a - from, { fadeIn: 2.5, fadeOut: 3 });
   cues.push({ at: +a.toFixed(2), seconds: +length.toFixed(2) });
 }
 
-// ---- balance: each bed at a set loudness below the voice, then ducked under it; the master to -14 LUFS
-const lufs = (ch) => measureLoudness(ch, RATE).integrated;
-// Beds high-passed at 45 Hz (12 dB an octave): the locomotive's 33 Hz growl and the viaduct's rumble keep their
-// character without spending the headroom the voice needs.
-for (const name of ['train', 'ambience', 'effects']) onePole(onePole(buses[name], 45, true), 45, true);
-// The voice: to -20 LUFS, then levelled (its peaks sit about 21 dB over its loudness; YouTube's -14 LUFS under a
-// -1 dBTP ceiling leaves 13), so the limiter only catches what is left.
-const VOICE_COMPRESSOR = { threshold: -14, ratio: 3, knee: 6, attack: 0.003, release: 0.15, lookahead: 0.003 };
-{
-  const gain = db(-20 - lufs(buses.narration));
-  for (const ch of buses.narration) for (let i = 0; i < ch.length; i++) ch[i] *= gain;
-}
-const voiceReduction = compressPCM(buses.narration, RATE, VOICE_COMPRESSOR).reduction;
-const voice = lufs(buses.narration);
-const below = { train: 8, ambience: 13, effects: 13, music: 14 };
-const levels = {};
-for (const [name, lu] of Object.entries(below)) {
-  let now = lufs(buses[name]);
-  if (!Number.isFinite(now)) continue;
-  // The train's close pass-bys against its far shots: a gentle bus compressor narrows the range, so the far train
-  // stays under the voice rather than under the floor.
-  if (name === 'train') {
-    compressPCM(buses.train, RATE, { threshold: Math.min(0, now + 8), ratio: 2.5, knee: 6, attack: 0.02, release: 0.3 });
-    now = lufs(buses.train);
-  }
-  const gain = db(voice - lu - now);
-  for (const ch of buses[name]) for (let i = 0; i < ch.length; i++) ch[i] *= gain;
-  levels[name] = { before: +now.toFixed(2), gainDb: +(voice - lu - now).toFixed(2) };
-}
-const duckOptions = { amount: 6, threshold: -45, attack: 0.08, release: 0.7, hold: 0.35 };
-const duck = duckGain(buses.narration, RATE, duckOptions);
-const musicDuck = duckGain(buses.narration, RATE, { ...duckOptions, amount: 9 });
-for (const name of ['train', 'ambience', 'effects', 'music']) {
-  const g = name === 'music' ? musicDuck : duck;
-  for (const ch of buses[name]) for (let i = 0; i < ch.length; i++) ch[i] *= g[i];
-}
-const mix = stereo(total);
-for (const bus of Object.values(buses)) for (let c = 0; c < 2; c++) for (let i = 0; i < total; i++) mix[c][i] += bus[c][i];
-// A 1 s fade at the end of a test window.
-if (to < edit.seconds) for (const ch of [...mix, ...Object.values(buses).flat()]) for (let i = 0; i < RATE; i++) ch[total - 1 - i] *= i / RATE;
-// The master gain that lands -14 LUFS after the limiter: the limiter costs a little loudness, so measure and correct once.
-let masterDb = -14 - lufs(mix), limited, final;
-for (let pass = 0; pass < 2; pass++) {
-  final = mix.map((ch) => ch.map((v) => v * db(masterDb)));
-  limited = limitPCM(final, RATE, { ceiling: -1.2 });
-  if (pass === 0) masterDb += -14 - lufs(final);
-}
-for (const ch of Object.values(buses).flat()) for (let i = 0; i < ch.length; i++) ch[i] *= db(masterDb);
-mix.splice(0, 2, ...final);
-const after = measureLoudness(mix, RATE);
+const duck = { key: 'narration', amount: 6, threshold: -45, attack: 0.08, release: 0.7, hold: 0.35 };
+const buses = {
+  narration: { loudness: -20, compressor: { threshold: -14, ratio: 3, knee: 6, attack: 0.003, release: 0.15, lookahead: 0.003 } },
+  train: { highpass: 45, loudness: -28, compressor: { threshold: -20, ratio: 2.5, knee: 6, attack: 0.02, release: 0.3 }, duck },
+  ambience: { highpass: 45, loudness: -33, duck },
+  effects: { highpass: 45, loudness: -33, duck },
+  music: { loudness: -34, duck: { ...duck, amount: 9 } },
+};
+// A test window ends on a 1 s fade.
+const master = mixPCM({ sampleRate: RATE, seconds: to - from, clips, buses, loudness: -14, limiter: { ceiling: -1.2 }, fadeOut: to < edit.seconds ? 1 : 0, stems: true });
+const after = measureLoudness(master.channels, RATE);
 
 mkdirSync(join(outDir, 'stems'), { recursive: true });
-writeFileSync(join(outDir, 'mix.wav'), encodeWav({ sampleRate: RATE, channels: mix }, { format: 'pcm24' }));
-for (const [name, bus] of Object.entries(buses)) writeFileSync(join(outDir, 'stems', `${name}.wav`), encodeWav({ sampleRate: RATE, channels: bus }, { format: 'float32' }));
+writeFileSync(join(outDir, 'mix.wav'), encodeWav({ sampleRate: RATE, channels: master.channels }, { format: 'pcm24' }));
+for (const [name, bus] of Object.entries(master.stems)) writeFileSync(join(outDir, 'stems', `${name}.wav`), encodeWav({ sampleRate: RATE, channels: bus }, { format: 'float32' }));
 const report = {
   film: 'last-train',
   edit: editPath.replaceAll('\\', '/').split('/').at(-1),
   window: [from, to],
   sampleRate: RATE,
-  loudness: { integrated: +after.integrated.toFixed(2), truePeakDbtp: +(20 * Math.log10(limited.truePeak)).toFixed(2), limiterReductionDb: +limited.reduction.toFixed(2), maximumShortTerm: +after.maximumShortTerm.toFixed(2) },
-  voice: { lufsBeforeMaster: +voice.toFixed(2), compressor: VOICE_COMPRESSOR, deepestReductionDb: +voiceReduction.toFixed(2) },
-  beds: { belowVoiceLU: below, levels, duck: duckOptions, musicDuckDb: 9 },
+  loudness: { integrated: +after.integrated.toFixed(2), truePeakDbtp: +(20 * Math.log10(master.truePeak)).toFixed(2), limiterReductionDb: +master.reduction.toFixed(2), maximumShortTerm: +after.maximumShortTerm.toFixed(2), masterGainDb: +master.gain.toFixed(2) },
+  buses,
   sources: 'All original Margo synthesis (@margoengine/audio/synthesis rail, motor, rotor, wind, water, bird, step, creak, impact; mixer/reflections tunnel response). No recordings.',
   narration: voices,
   segments: log,

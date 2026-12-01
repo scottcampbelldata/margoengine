@@ -187,3 +187,20 @@ test('synthesis lets a bronze bell ring on long after a cowbell and a pane', () 
   assert.ok(amplitude(cowbell, 200, 4000, 545) > 4 * amplitude(cowbell, 200, 4000, 680));
   assert.ok(rms(glass, 0, 800) > 0.005 && rms(glass, 0.5 * rate, 0.9 * rate) < 1e-4);
 });
+
+test('an event cut short plays its speed and level curves up to its own end (points may lie past it)', () => {
+  const render = (motion, squeal) =>
+    renderSound({
+      duration: 1,
+      sampleRate: rate,
+      seed: 5,
+      tracks: [{ id: 'rail', events: [{ kind: 'rail', at: 0, duration: 1, motion, squeal, axles: [0, 2.4] }] }],
+    }).channels[0];
+  // The whole curve, made for a 3 s event, against the same curve cut at 1 s by hand: one sound.
+  const whole = render([{ at: 0, speed: 4 }, { at: 3, speed: 40 }], [{ at: 0, level: 0 }, { at: 5, level: 1 }]);
+  const cut = render([{ at: 0, speed: 4 }, { at: 1, speed: 16 }], [{ at: 0, level: 0 }, { at: 1, level: 0.2 }]);
+  let most = 0;
+  for (let i = 0; i < whole.length; i++) most = Math.max(most, Math.abs(whole[i] - cut[i]));
+  assert.ok(rms(whole, 0, whole.length) > 1e-3 && most < 1e-5, `differs by ${most}`);
+  assert.throws(() => render([{ at: 0, speed: 4 }, { at: Infinity, speed: 4 }], 0), /finite number of seconds/);
+});

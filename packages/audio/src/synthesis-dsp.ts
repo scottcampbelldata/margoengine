@@ -46,11 +46,18 @@ export function envelope(time: number, end: number, attack: number, release: num
   return value * value * (3 - 2 * value);
 }
 
-export function speedCurve(points: readonly SoundSpeed[], duration: number, max: number): (time: number) => number {
+/**
+ * A curve over an event, linear between points and held after the last. Points may lie past the event's end (a curve
+ * made for a longer event that a cut shortened): the event plays the curve up to its own end, following the segment
+ * that crosses it, and never reads further.
+ */
+export function speedCurve(points: readonly SoundSpeed[], max: number): (time: number) => number {
   let previous = -1;
   const curve = list(points, 1, 4096, 'speed points').map((point, index) => {
     object(point, 'speed point');
-    const at = bounded(point.at, 0, duration, 'speed point time');
+    const at = point.at;
+    if (!(typeof at === 'number' && at >= 0 && at < Infinity))
+      throw rangeError('Set each speed point time to a finite number of seconds, 0 or more', anchor);
     if (at <= previous || (index === 0 && at !== 0))
       throw rangeError('Start the speed curve at zero and place each next point later', anchor);
     previous = at;
@@ -66,11 +73,7 @@ export function speedCurve(points: readonly SoundSpeed[], duration: number, max:
 }
 
 /** A constant in [0, 1], or a level curve over the event (linear between points, held after the last). */
-export function levelCurve(
-  value: number | readonly SoundLevel[],
-  duration: number,
-  name: string,
-): (time: number) => number {
+export function levelCurve(value: number | readonly SoundLevel[], name: string): (time: number) => number {
   if (typeof value === 'number') {
     const level = bounded(value, 0, 1, name);
     return () => level;
@@ -80,7 +83,6 @@ export function levelCurve(
       object(point, `${name} point`);
       return { at: point.at, speed: bounded(point.level, 0, 1, name) };
     }),
-    duration,
     1,
   );
   return curve;
