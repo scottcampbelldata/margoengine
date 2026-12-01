@@ -9180,7 +9180,7 @@ height up to 128 px, as its circle of confusion does, so a 2x shot keeps the nea
 shot's pixel ratio of 1 the cap changes no size. Sub-frames are drawn on the page's own frame loop: a page whose
 effects keep history across frames (TAA) carries it from sub-frame to sub-frame, and a closed shutter (`shutter` 0)
 averages only what changes between draws. The resolve (mean, cubic filter, dither) runs on the CPU in the page,
-one pass a kept frame.
+one pass a kept frame; a shot with `jitter` sums and resolves on the GPU (KB-SHOT-GPUSUM1, below).
 
 The colour is taken down by Mitchell and Netravali's cubic at B = 5/24, C = 19/48 (`cubicWeights`, KB-SHOT-RESOLVE2,
 2026-11-29), two output pixels either side, so a frame is equally sharp at every `supersample`; the area (box) filter
@@ -9238,6 +9238,58 @@ rest of the measurement in docs/known-bugs.md.
 
 Above the Treeline's ten stills at 4x MSAA and 2x, sun penumbra (speckle, ppm; before: 1.5x box, the coverage blend
 and the pixel DOF cap; after: this cubic, alpha to coverage and the frame-share DOF cap): opening 1.5 to 7.7, shallow 362 to 247, meadow 205 to 120, climb 94 to 37, trees 48 to 22, edge 23 to 18, treeline 3.9 to 15.5, alpine 3.9 to 0.5, summit 2.4 to 1.5, credit 2.4 to 7.7 (Catmull-Rom read 14.0, 464, 283, 112, 69, 40, 26.1, 3.9, 4.4 and 2.9); the rises on opening, treeline and credit are near-black pixels inside the caption and end-card text boxes beside white letters (KB-SHOT-RESOLVE3). With the captions and end card laid over after the resolve (KB-SHOT-RESOLVE3a, `shot.page.overlay`): opening 7.7 to 1.0, trees 22.2 to 15.5, edge 18.4 to 5.8, treeline 15.5 to 2.4, credit 7.7 to 0.5, the rest unchanged.
+
+## Shot tool: the GPU sum and jittered sub-frames (KB-SHOT-GPUSUM1, 2026-12-01)
+
+Where a Last Train master frame's time went before (RTX A6000, Edge 158, 3840 x 2160 at `supersample` 2, `msaa` 4, 8
+sub-frames, the viaduct shot's second second; page calls timed with the real clock, GPU passes with timestamp queries,
+the dev PC loaded by other lanes): 12.85 s a frame, of which the GPU's passes 2.1 s, the page's own frame code 0.61 s,
+and reading each 7680 x 4320 sub-frame back and summing it in script (`readCanvas`, `addSubframe`) 5.8 s, the CPU
+resolve (`resolveFrame`) 2.4 s, the PNG 0.41 s. The interior (the compartment) was 12.7 s, its GPU 2.75 s (GTAO 1.4 s
+of it at that size). The film lane's own figure for both was 11.3 to 11.5 s.
+
+The sum and resolve now run on the GPU for a shot with `jitter` (docs/shots.md, Jittered sub-frames): the same shot and
+settings, `jitter` width 0 (no offsets), 4.45 s a frame, its frames against the CPU path's at most one 8-bit code
+apart in 124, 122 and 129 of 24,883,200 channels (frames 0 to 2), where float32 and float64 round a value to opposite
+sides of a dither step. That one-code difference is accepted: the CPU maths stays the reference for shots without
+`jitter` (byte for byte as before), and `tools/shot/test/jitter-check.mjs` bounds the GPU path at one code in under
+0.01 percent of channels.
+
+Between a jittered shot's sub-frames the tool no longer waits for the GPU's queue (`settle` with `queues: false`):
+every promise the page holds on the GPU is still settled, so the frames are byte-identical (the viaduct frame
+measured: 0 of 24,883,200 channels differ), while the GPU draws one sub-frame as the next is encoded. A written frame's
+PNG goes to the dev server from the page (`pngSend`, `frameSink`) while the next frame draws, the same bytes as before,
+written and recorded in order.
+
+Jittered sub-frames in place of the 2x canvas do not reach today's picture (measured 2026-12-01, accepted as the
+finding; the master keeps `supersample` 2). Ground truth: one frame of each of three shots at `supersample` 2, `msaa`
+4, 256 sub-frames over the 180 degree shutter, each jittered over its canvas pixel (`jitter` box, 1). Each setting's
+frame against it, FLIP mean (Andersson et al., "FLIP: A Difference Evaluator for Alternating Images", HPG 2020,
+https://doi.org/10.1145/3406183; `@margoengine/headless/look` `flip`, 67 pixels a degree) and the mean squared error
+on edge pixels (the top 5 percent of the truth's luma gradient), display values:
+
+| Setting | Viaduct (trees, piers) | Compartment (panels, brass) | Forest edge (bogies passing) |
+| --- | --- | --- | --- |
+| today: 2x, 4x MSAA, 8 sub-frames, no jitter | FLIP 0.0112, edge 3.8e-5 | 0.0084, 4.8e-5 | 0.0113, 3.4e-5 |
+| 1x, 4x MSAA, 16 jittered (Blackman-Harris 2 px) | 0.0334, 8.0e-4 | 0.0144, 7.1e-5 | 0.0298, 3.4e-4 |
+| 1x, 4x MSAA, 8 jittered (Blackman-Harris 2 px) | 0.0341, 8.8e-4 | 0.0153, 1.1e-4 | 0.0314, 4.3e-4 |
+| 1x, 4x MSAA, 8 jittered (Blackman-Harris 3 px) | 0.0343, 8.6e-4 | 0.0153, 1.4e-4 | 0.0328, 5.0e-4 |
+| 1x, 1x MSAA, 16 jittered | 0.0566, 2.0e-3 | 0.0148, 9.7e-5 | 0.0346, 6.9e-4 |
+| 1x, 1x MSAA, 8 jittered | 0.0570, 2.1e-3 | 0.0156, 1.5e-4 | 0.0362, 8.7e-4 |
+
+Every 1x setting is two to three times today's error on the exterior shots, and doubling its sub-frames from 8 to 16
+lowers it by 2 to 5 percent only: the gap is not sampling noise that more sub-frames average away but the picture a
+3840 x 2160 canvas draws, which differs from a 7680 x 4320 one where the page's effects work in pixels (SMAA, bloom,
+the ambient occlusion's screen footprint, LOD by projected size). Still to measure (stopped when the dev PC ran out of
+drive space): jitter on the 2x canvas with one MSAA sample or four sub-frames, and the 1x ground truth that splits the
+1x error into noise and picture.
+
+Seconds a 3840 x 2160 frame (viaduct, RTX A6000 loaded by other lanes, page calls timed, not a quiet-machine number):
+today's settings 12.85 s; the same settings summed on the GPU 4.45 s; 1x, 4x MSAA, 8 jittered sub-frames with the
+GPU overlap 2.43 s (the same frame byte for byte as without the overlap). The rest of a 2x frame is the GPU's own
+drawing (2.1 s, the forest's scatter pass 1.3 s of it) and the page's draw encoding (0.6 s, 7,935 draws a sub-frame);
+reusing static work across sub-frames would save at most the shadow cascades, cloud march, scatter culling and sky,
+about 3 percent of the GPU time measured (63 of 2,105 ms), as every view-dependent pass moves with the camera inside the shutter.
 
 ## Look checks (headless/look, shorts P4, 2026-11-14)
 

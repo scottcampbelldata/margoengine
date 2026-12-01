@@ -30,6 +30,23 @@ import {
 } from './shot-file.mjs';
 import { shotBrowser } from './platform.mjs';
 
+/**
+ * A jittered shot's sub-pixel offsets, one [x, y] in canvas pixels (x right, y down) for each of its sub-frames: drawn
+ * from `shot.jitter.filter` of `shot.jitter.width` canvas pixels by @margoengine/headless/accumulate's `subFrames`
+ * (filter importance sampling: Ernst, Stamminger and Greiner, "Filter Importance Sampling", IEEE RT 2006,
+ * https://doi.org/10.1109/RT.2006.280223; Owen-scrambled Sobol points shuffled against time: Burley, "Practical
+ * Hash-based Owen Scrambling", JCGT 2020, https://jcgt.org/published/0009/04/01/), seeded by the shot, the same
+ * pattern every frame so still edges do not shimmer. Width 0 gives no offsets (the GPU sum alone).
+ */
+export async function jitterOffsets(shot) {
+  const { filter, width } = shot.jitter;
+  if (!(width > 0)) return Array.from({ length: shot.subframes }, () => [0, 0]);
+  const { subFrames } = await import('@margoengine/headless/accumulate');
+  return [
+    ...subFrames({ frames: 1, fps: shot.fps, samples: shot.subframes, shutter: 0, filter, filterWidth: width, seed: shot.seed }),
+  ].map((sub) => [sub.offset[0], sub.offset[1]]);
+}
+
 /** The clock's first reading, ms: a frame at 0 would read as "no frame before" to engines that keep the last time. */
 export const CLOCK_START = 1000;
 /** What Date.now() reads at the shot's start: 2026-01-01T00:00:00Z, the same on every render. */
@@ -64,6 +81,50 @@ function sheetFrames(file) {
 }
 
 /**
+ * Where the page's PNG frames arrive (driver.js pngSend): a dev server middleware that takes `POST
+ * /__margo-shot/frame/<id>` and `take(id)`, which resolves the frame's bytes when they are in. The page posts a frame
+ * and draws the next one at once, so the encode and the copy overlap the drawing (KB-SHOT-GPUSUM1).
+ */
+export function frameSink() {
+  const arrived = new Map(),
+    waiting = new Map();
+  const put = (id, bytes) => {
+    const wake = waiting.get(id);
+    if (wake) {
+      waiting.delete(id);
+      wake(bytes);
+    } else arrived.set(id, bytes);
+  };
+  return {
+    plugin: {
+      name: 'margo-shot-frames',
+      configureServer(server) {
+        server.middlewares.use((request, response, next) => {
+          if (request.method !== 'POST' || !request.url?.startsWith('/__margo-shot/frame/')) return next();
+          const id = decodeURIComponent(request.url.slice('/__margo-shot/frame/'.length)),
+            chunks = [];
+          request.on('data', (chunk) => chunks.push(chunk));
+          request.on('end', () => {
+            put(id, Buffer.concat(chunks));
+            response.statusCode = 204;
+            response.end();
+          });
+        });
+      },
+    },
+    /** The bytes of frame `id`, once the page has sent them. */
+    take(id) {
+      if (arrived.has(id)) {
+        const bytes = arrived.get(id);
+        arrived.delete(id);
+        return Promise.resolve(bytes);
+      }
+      return new Promise((resolve) => waiting.set(id, resolve));
+    },
+  };
+}
+
+/**
  * Opens the shot's page in a browser with the shot driver installed. The caller closes it.
  */
 export async function openShotPage(file) {
@@ -72,12 +133,15 @@ export async function openShotPage(file) {
     cells = sheetFrames(file).size,
     cell = [Math.max(1, Math.round(size[0] * SHEET_SCALE)), Math.max(1, Math.round(size[1] * SHEET_SCALE))];
   // The browser opens on a blank page: renderOnce loads the shot's page once, with its query (KB-SHOT-DOUBLELOAD1).
+  const frames = frameSink();
   const browser = await openBrowser({
     startPath: `/${target.path}`,
     openPath: '/tools/shot/blank.html',
     port: 'free',
     channel: shotBrowser(),
+    plugins: [frames.plugin],
   });
+  browser.frames = frames;
   try {
     // Supersampling: the window, and so the canvas that fills it, is the shot's size times its supersampling, at a
     // pixel ratio of 1; the driver takes each frame down to the shot's size.
@@ -95,6 +159,7 @@ export async function openShotPage(file) {
       msaa,
       noise: blueNoiseTile(),
       noiseSize: NOISE_SIZE,
+      gpu: !!file.shot.jitter,
     });
     if (target.css)
       await browser.page.addInitScript((css) => {
@@ -158,6 +223,8 @@ export const shotStep = async ({
   skyCoverage,
   precise,
   overlay,
+  gpu = false,
+  sendPng,
 }) => {
   const shot = globalThis.__margoShot;
   let result = null,
@@ -245,6 +312,8 @@ export const shotStep = async ({
       viewProjection && kept !== null && sub === subs.length - 1 ? shot.get(engine)?.camera?.matrix : undefined;
     const previous = before?.length === 16 ? Array.from(before) : undefined;
     // The work this sub-frame encodes, as work-count.js counts it; the last sub-frame's goes with the kept frame.
+    // A jittered shot's sub-frame: the camera shifted by its sub-pixel offset (shot.jitter, jitterOffsets).
+    if (subs[sub].jitter) shot.jitter(engine, subs[sub].jitter);
     const counter = globalThis.__margoWork;
     counter?.take();
     const ran = shot.frame(time.ms),
@@ -255,14 +324,24 @@ export const shotStep = async ({
     }
     if (kept !== null && capture) {
       // capture() starts its copy before its first await, so the frame is read before the browser presents it.
-      const { size, via, render, done } = await shot.capture(canvas, { sub, subs: subs.length, overlay });
+      const { size, via, render, done } = await shot.capture(canvas, {
+        sub,
+        subs: subs.length,
+        overlay,
+        gpu,
+        precise: !!precise,
+      });
       // The masks follow the shutter as the frame does: every sub-frame adds into them (KB-SHOT-SHUTTERMASK1).
       if (masks && !done) await shot.masks({ ...masks, engine, png, sub, subs: subs.length });
       if (done) {
         result = { size, via, render, samples: shot.samples, sha256: await shot.hash() };
         if (work) result.work = work;
         if (thumbnail !== undefined) shot.thumbnail(thumbnail);
-        if (png || (expectHash && result.sha256 !== expectHash)) result.png = await shot.png();
+        // A written frame goes to the dev server as the next frame draws (`sendPng`, its id); a mismatch comes back here.
+        if (png && sendPng) {
+          shot.pngSend(sendPng);
+          result.pngSent = sendPng;
+        } else if (png || (expectHash && result.sha256 !== expectHash)) result.png = await shot.png();
         // The frame before its dither, for the look checks that need more than 8 bits (KB-LOOK-TV-TINTRES1).
         if (precise) result.precise = shot.precise();
         if (masks) result.aovs = await shot.masks({ ...masks, engine, png, sub, subs: subs.length });
@@ -273,7 +352,8 @@ export const shotStep = async ({
         // A probe's camera as core drew it, for the look checks' analytic horizon (P4): the column-major
         // view-projection core computed for this frame, at the canvas's aspect.
         if (viewProjection) {
-          const matrix = shot.get(engine)?.camera?.matrix;
+          // A jittered frame's camera without its last sub-frame's sub-pixel shift.
+          const matrix = gpu ? shot.unjittered(engine) : shot.get(engine)?.camera?.matrix;
           if (matrix?.length !== 16) throw new Error(`no engine camera at ${engine} for the probe's view-projection`);
           result.viewProjection = Array.from(matrix);
           if (previous) result.previousViewProjection = previous;
@@ -285,7 +365,10 @@ export const shotStep = async ({
         if (drawn) result.camera = { position: [...drawn.position], target: [...drawn.target], fov: drawn.fov };
       }
     }
-    await shot.settle();
+    // A jittered shot's sub-frames before the last leave the GPU drawing while the next is encoded; its sum stays on
+    // the GPU, and the last sub-frame's resolve reads the frame back once it is done.
+    if (gpu && sub < subs.length - 1) await shot.settle(undefined, undefined, { queues: false });
+    else await shot.settle();
   }
   return result;
 };
@@ -356,6 +439,7 @@ export const pageHooks = (shot, recordSky = false) => ({
   canvas: shot.page.canvas,
   overlay: shot.page.overlay,
   recordSky,
+  gpu: !!shot.jitter,
 });
 
 /**
@@ -435,7 +519,9 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
     sheet = write ? sheetFrames(file) : new Map(),
     shotHash = sha256(JSON.stringify(file));
   let done = [],
-    capture;
+    capture,
+    // Frames whose PNG is on its way (pngSend), written and recorded in order.
+    flushing = Promise.resolve();
   if (progress && existsSync(progress)) {
     const saved = JSON.parse(readFileSync(progress, 'utf8'));
     if (saved.shotHash === shotHash && saved.label === label) done = saved.frames;
@@ -468,6 +554,7 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
     const passed = done.length ? done.at(-1).index : -1;
     // The shot time of the last sub-frame drawn, for each sub-frame's shutter share (shot.page.shutter).
     let previous = null;
+    const jitterPattern = shot.jitter ? await jitterOffsets(shot) : null;
     for (const frame of frames) {
       const kept = frame.kept,
         skip = kept !== null && kept <= passed,
@@ -476,6 +563,8 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
         // A kept frame's sub-frames over the shutter (P2); pre-roll and skipped frames draw at the frame's own time.
         drawnOnce = kept === null || skip,
         offsets = drawnOnce ? [0] : subframeOffsets(shot),
+        // A jittered shot's sub-pixel offsets: the same pattern every kept frame, none on a frame drawn once.
+        jitter = shot.jitter ? (drawnOnce ? [[0, 0]] : jitterPattern) : null,
         subs = offsets.map((offset, k) => {
           const seconds = frame.time + offset,
             state = cutscene.evaluate(seconds);
@@ -490,6 +579,7 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
             // The exact film time for the page's film hook (shot.page.film): its FilmClock, animation and physics.
             film: shot.page.film ? filmTime(shot, frame.render, k, drawnOnce) : null,
             shutter: shot.page.shutter ? shutterShare(shot, k ? frame.time + offsets[k - 1] : previous, seconds) : null,
+            ...(jitter ? { jitter: jitter[k] } : {}),
           };
         });
       previous = frame.time + offsets.at(-1);
@@ -499,6 +589,7 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
         kept: skip ? null : kept,
         capture: !pass,
         png: write && !skip && !pass,
+        sendPng: write && !skip && !pass && kept !== null ? `${label}-${kept}` : undefined,
         expectHash: !skip && !pass && kept !== null ? expect?.[kept] : undefined,
         thumbnail: skip || pass ? undefined : sheet.get(kept),
         // A moving probe's depth mask also comes as floats: 8 bits cannot hold the distances its motion needs; so does
@@ -569,7 +660,21 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
       }
       if (write) {
         record.file = `frames/${frameName(kept)}`;
-        writeFileSync(join(out, record.file), pngBytes(result.png));
+        const file = join(out, record.file);
+        if (result.pngSent) {
+          // The frame's PNG arrives while the next frame draws; it is written, and the frame recorded, in order.
+          const arrival = browser.frames.take(result.pngSent);
+          let timer;
+          const late = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`frame ${kept}'s PNG did not arrive in ${PAGE_TIMEOUT_MS} ms`)), PAGE_TIMEOUT_MS);
+          });
+          late.catch(() => {});
+          flushing = flushing.then(async () => {
+            const bytes = await Promise.race([arrival, late, watch.failed]);
+            clearTimeout(timer);
+            writeFileSync(file, pngBytes(bytes));
+          });
+        } else writeFileSync(file, pngBytes(result.png));
         if (result.precise) {
           record.precise = record.file.replace(/png$/, 'rgb32f');
           writeFileSync(join(out, record.precise), Buffer.from(result.precise, 'base64'));
@@ -582,10 +687,17 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
           writeFileSync(join(out, record.mismatch), pngBytes(result.png));
         }
       }
-      done.push(record);
-      if (progress) writeFileSync(progress, JSON.stringify({ shotHash, label, frames: done }));
+      // A frame goes into the record (and the progress file a resumed render reads) once its PNG is on disk.
+      flushing = flushing.then(() => {
+        done.push(record);
+        if (progress) writeFileSync(progress, JSON.stringify({ shotHash, label, frames: done }));
+      });
+      // Its failure is the render's, raised where the chain is awaited; until then it is not unhandled.
+      flushing.catch(() => {});
+      if (!write) await flushing;
       if (kept % shot.fps === 0 || only) log(`${label}: frame ${kept} of ${Math.round(shot.seconds * shot.fps)}`);
     }
+    await flushing;
     if (write) {
       const contact = await page.evaluate(() => globalThis.__margoShot.sheet());
       if (contact) writeFileSync(join(out, 'contact.png'), pngBytes(contact));
@@ -806,6 +918,9 @@ export async function shoot(file, { out, output, source, runs = 2, check = 'ever
       // sky records its coverage (@margoengine/sky `coverage`); skyClip measures inside it.
       skyCoverage: Object.values(probes).some((probe) => probe.aovs?.['sky-coverage']),
       probes,
+      // The files the page loaded from its own origin (URL paths, the repository's and the asset library's): what a
+      // film's shot cache hashes to know when a shot must render again (tools/shot/film.mjs).
+      loaded: a.loaded ?? [],
       files: a.frames,
       next: 'Encode the files in order at fps (P2 accumulation and P3 masters); docs/shots.md says what each field means.',
     };

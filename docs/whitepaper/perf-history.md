@@ -1,5 +1,20 @@
 # Performance history: losses, causes and fixes
 
+## Shot tool: a 4K film master frame spent 80 % of its time in script (2026-12-01, in part, KB-SHOT-GPUSUM1)
+
+- **Loss:** a Last Train master frame (3840 x 2160, 2x supersampling, 4x MSAA, 8 sub-frames over the shutter, RTX
+  A6000) took 11.3 to 12.9 s, so the 27,000 frames of a 20-minute film needed about 85 hours.
+- **Cause:** every 7680 x 4320 sub-frame was copied back to the page and summed in script, and the kept frame was
+  filtered and dithered in script: 8.2 s of a 12.85 s frame, against 2.1 s of GPU passes (page calls timed with the
+  real clock, passes with timestamp queries).
+- **Fix:** a shot with `jitter` sums its sub-frames and resolves the frame on the GPU (4.45 s, frames within one 8-bit
+  code of the CPU maths in 5 channels a million); the GPU queue keeps running while the next sub-frame is encoded and a
+  frame's PNG is posted to the tool while the next one draws (byte-identical frames). Jittered sub-frames at 1x were
+  measured and rejected: two to three times today's error against a 256-sub-frame truth (docs/limits.md).
+- **Left:** the GPU's own drawing at 2x (2.1 s, the forest scatter 1.3 s of it) and the page's draw encoding (0.6 s).
+  Numbers from a dev PC loaded by other lanes; the quiet rerun is owed (reproduce: `tools/shot/README.md`, a master
+  shot with `"jitter": {"filter": "box", "width": 0}`).
+
 ## Physics sea: a hull's water load asked the native sea one point at a time (2026-11-30, fixed)
 
 - **Loss:** the Edmund Fitzgerald theory runs (`HullSolver` plus the hull girder's `addSea` on a 160 m laker in a

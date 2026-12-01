@@ -22,12 +22,13 @@
 // One self-contained function: Playwright serialises it into the page (page.addInitScript).
 
 /**
- * @param {{ seed: number, start: number, epoch: number, cell: [number, number], cells: number, out: [number, number], msaa: 1 | 4 | null, noise: number[], noiseSize: number }} options
+ * @param {{ seed: number, start: number, epoch: number, cell: [number, number], cells: number, out: [number, number], msaa: 1 | 4 | null, noise: number[], noiseSize: number, gpu?: boolean }} options
  * `start` is the clock's first reading in milliseconds, `epoch` what Date.now() adds to it; `cell` is one contact
  * sheet thumbnail's size and `cells` how many the sheet holds; `out` is the kept frame's size, `msaa` the forced
- * scene samples (null: the tier's own) and `noise` the blue-noise dither ranks of a `noiseSize` square.
+ * scene samples (null: the tier's own) and `noise` the blue-noise dither ranks of a `noiseSize` square. `gpu` (a
+ * jittered shot, shot.jitter) sums and resolves kept frames on the GPU (capture's `gpu`).
  */
-export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, noise, noiseSize }) {
+export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, noise, noiseSize, gpu = false }) {
   if (globalThis.__margoShot) return;
   // Core draws its scene passes with one sample when globalThis.margoLow (the light tier's pixel-ratio cap) is set and
   // four when it is not, and @margoengine/quality sets or deletes it for the tier before the engine is made. An
@@ -119,6 +120,8 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
     wrap(GPUQueue.prototype, 'onSubmittedWorkDone');
     wrap(GPUShaderModule.prototype, 'getCompilationInfo');
   };
+  // The page's own fetch, kept before it is tracked: pngSend posts a frame to the shot tool without settle waiting on it.
+  const sendFetch = globalThis.fetch?.bind(globalThis);
   wrap(globalThis, 'fetch');
   wrap(globalThis, 'createImageBitmap');
   for (const name of ['arrayBuffer', 'blob', 'json', 'text']) wrap(globalThis.Response?.prototype, name);
@@ -149,7 +152,8 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
       current = GPUCanvasContext.prototype.getCurrentTexture;
     GPUCanvasContext.prototype.configure = function (config) {
       canvases.set(this.canvas, { device: config.device, format: config.format, texture: null, serial: -1 });
-      return configure.call(this, { ...config, usage: (config.usage ?? 0x10) | 0x01 });
+      // COPY_SRC for the CPU read, and TEXTURE_BINDING for a jittered shot's GPU sum.
+      return configure.call(this, { ...config, usage: (config.usage ?? 0x10) | 0x01 | (gpu ? 0x04 : 0) });
     };
     GPUCanvasContext.prototype.getCurrentTexture = function () {
       const texture = current.call(this),
@@ -427,6 +431,281 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
     target.destroy();
     return { width, height, vector, format: texture.format };
   };
+  // A jittered shot (shot.jitter) keeps its kept frame on the GPU: every sub-frame's canvas adds in linear light into a
+  // float sum on the GPU (ping-pong rgba32float targets: float32 blending is an optional feature), and the last one is
+  // resolved there by the same maths as pixels.js resolveFrame (the cubic down to the frame's size, the mean, the sRGB
+  // encode, the overlay and the triangular blue-noise dither), in float32 where resolveFrame uses float64. One 8-bit
+  // frame comes back a kept frame, where the CPU path read every sub-frame's canvas back and summed it in script: at
+  // 7680 x 4320 that read and sum was 80 percent of a frame's time (docs/limits.md, KB-SHOT-GPUSUM1).
+  const gpuSums = new WeakMap();
+  const gpuSum = (device) => {
+    let found = gpuSums.get(device);
+    if (found) return found;
+    const triangle = `@vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{let p=vec2f(f32((i<<1u)&2u),f32(i&2u));return vec4f(p*2.0-1.0,0.0,1.0);}`;
+    const pipeline = (code, targets) => {
+      const module = device.createShaderModule({ code: `${triangle}\n${code}` });
+      return device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module, entryPoint: 'vs' },
+        fragment: { module, entryPoint: 'fs', targets: targets.map((format) => ({ format })) },
+        primitive: { topology: 'triangle-list' },
+      });
+    };
+    // The sum: the canvas's sRGB codes through the same 256-entry table as addSubframe (8-bit canvases), or a half-float
+    // canvas clamped to 0 to 1 (NaN and below 0 as 0) and decoded, added to the sum before it.
+    const add = pipeline(
+      `@group(0) @binding(0) var frame:texture_2d<f32>;
+@group(0) @binding(1) var before:texture_2d<f32>;
+@group(0) @binding(2) var<storage,read> table:array<f32,256>;
+@group(0) @binding(3) var<uniform> mode:vec4u;
+fn decode(c:f32)->f32{
+  if(mode.y==0u){return table[u32(c*255.0+0.5)];}
+  let v=min(select(0.0,c,c>0.0),1.0);
+  return select(pow((v+0.055)/1.055,2.4),v/12.92,v<=0.04045);
+}
+@fragment fn fs(@builtin(position) p:vec4f)->@location(0) vec4f{
+  let c=textureLoad(frame,vec2i(p.xy),0);
+  var v=vec3f(decode(c.r),decode(c.g),decode(c.b));
+  if(mode.x==1u){v+=textureLoad(before,vec2i(p.xy),0).rgb;}
+  return vec4f(v,1.0);
+}`,
+      ['rgba32float'],
+    );
+    // The cubic across: output column j of row y takes taps[j] = (first, count, offset) of weights.
+    const across = pipeline(
+      `@group(0) @binding(0) var sum:texture_2d<f32>;
+@group(0) @binding(1) var<storage,read> taps:array<u32>;
+@group(0) @binding(2) var<storage,read> weights:array<f32>;
+@fragment fn fs(@builtin(position) p:vec4f)->@location(0) vec4f{
+  let j=u32(p.x);let y=i32(p.y);
+  var v=vec3f(0.0);
+  for(var k=0u;k<taps[j*3u+1u];k++){v+=textureLoad(sum,vec2i(i32(taps[j*3u]+k),y),0).rgb*weights[taps[j*3u+2u]+k];}
+  return vec4f(v,1.0);
+}`,
+      ['rgba32float'],
+    );
+    // The cubic down, the mean, the encode, the overlay and the dither (resolveFrame), into the 8-bit frame and the
+    // precise frame (the encoded value before the dither).
+    const finish = pipeline(
+      `@group(0) @binding(0) var rows:texture_2d<f32>;
+@group(0) @binding(1) var<storage,read> taps:array<u32>;
+@group(0) @binding(2) var<storage,read> weights:array<f32>;
+@group(0) @binding(3) var<storage,read> noise:array<f32>;
+@group(0) @binding(4) var overlay:texture_2d<f32>;
+@group(0) @binding(5) var<uniform> o:vec4u;
+struct Out{@location(0) frame:vec4f,@location(1) exact:vec4f};
+fn srgb(v:f32)->f32{return select(1.055*pow(v,1.0/2.4)-0.055,v*12.92,v<=0.0031308);}
+@fragment fn fs(@builtin(position) p:vec4f)->Out{
+  let x=u32(p.x);let i=u32(p.y);let n=o.y;let count=f32(o.x);
+  var line=vec3f(0.0);
+  for(var k=0u;k<taps[i*3u+1u];k++){line+=textureLoad(rows,vec2i(i32(x),i32(taps[i*3u]+k)),0).rgb*(weights[taps[i*3u+2u]+k]/count);}
+  let shift=array<vec2u,3>(vec2u(0u,0u),vec2u(n/2u+3u,n/3u),vec2u(n/3u,n/2u+5u));
+  let cov=select(vec4f(0.0),textureLoad(overlay,vec2i(i32(x),i32(i)),0),o.z==1u);
+  let cover=floor(cov.a*255.0+0.5);
+  var frame=vec4f(0.0,0.0,0.0,1.0);var exact=vec4f(0.0,0.0,0.0,1.0);
+  for(var c=0u;c<3u;c++){
+    let v=line[c];
+    let scene=select(select(srgb(v),1.0,v>=1.0),0.0,v<=0.0);
+    let encoded=select(scene,floor(cov[c]*255.0+0.5)/255.0+(1.0-cover/255.0)*scene,cover>0.0);
+    let rank=noise[((i+shift[c].y)%n)*n+((x+shift[c].x)%n)];
+    let u=(rank+0.5)/f32(n*n);
+    var t=select(1.0-sqrt(2.0-2.0*u),sqrt(2.0*u)-1.0,u<0.5);
+    if(encoded<=0.0||encoded>=1.0||cover==255.0){t=0.0;}
+    frame[c]=clamp(floor(encoded*255.0+t+0.5),0.0,255.0)/255.0;
+    exact[c]=encoded;
+  }
+  return Out(frame,exact);
+}`,
+      ['rgba8unorm', 'rgba32float'],
+    );
+    const table = device.createBuffer({ size: 256 * 4, usage: 0x80 | 0x08 }),
+      values = new Float32Array(256);
+    for (let k = 0; k < 256; k++) values[k] = globalThis.__margoShotPixels.srgbToLinear(k / 255);
+    device.queue.writeBuffer(table, 0, values);
+    found = { add, across, finish, table, sized: null };
+    gpuSums.set(device, found);
+    return found;
+  };
+  // The targets of one canvas and frame size: the two sums, the rows of the cubic across, the frame and the precise
+  // frame, and the taps of both cubics; made again when a size changes.
+  const gpuTargets = (device, sums, width, height) => {
+    const key = `${width}x${height}>${out[0]}x${out[1]}`;
+    if (sums.sized?.key === key) return sums.sized;
+    for (const resource of sums.sized?.owned ?? []) resource.destroy();
+    const texture = (w, h, format, usage) => device.createTexture({ size: [w, h], format, usage }),
+      P = globalThis.__margoShotPixels,
+      tapBuffers = (from, to) => {
+        const w = P.cubicWeights(from, to),
+          taps = new Uint32Array(to * 3);
+        for (let j = 0; j < to; j++) taps.set([w.first[j], w.count[j], w.offset[j]], j * 3);
+        const tapBuffer = device.createBuffer({ size: taps.byteLength, usage: 0x80 | 0x08 }),
+          weightBuffer = device.createBuffer({ size: Math.max(4, w.weights.length * 4), usage: 0x80 | 0x08 });
+        device.queue.writeBuffer(tapBuffer, 0, taps);
+        device.queue.writeBuffer(weightBuffer, 0, Float32Array.from(w.weights));
+        return [tapBuffer, weightBuffer];
+      },
+      noiseBuffer = device.createBuffer({ size: noise.length * 4, usage: 0x80 | 0x08 }),
+      sized = {
+        key,
+        sums: [texture(width, height, 'rgba32float', 0x10 | 0x04), texture(width, height, 'rgba32float', 0x10 | 0x04)],
+        rows: texture(out[0], height, 'rgba32float', 0x10 | 0x04),
+        frame: texture(out[0], out[1], 'rgba8unorm', 0x10 | 0x01),
+        precise: texture(out[0], out[1], 'rgba32float', 0x10 | 0x01),
+        overlay: texture(out[0], out[1], 'rgba8unorm', 0x04 | 0x02),
+        across: tapBuffers(width, out[0]),
+        down: tapBuffers(height, out[1]),
+        noise: noiseBuffer,
+        mode: [0, 1].map(() => device.createBuffer({ size: 16, usage: 0x40 | 0x08 })),
+        options: device.createBuffer({ size: 16, usage: 0x40 | 0x08 }),
+        count: 0,
+      };
+    device.queue.writeBuffer(noiseBuffer, 0, Float32Array.from(noise));
+    sized.owned = [
+      ...sized.sums,
+      sized.rows,
+      sized.frame,
+      sized.precise,
+      sized.overlay,
+      ...sized.across,
+      ...sized.down,
+      noiseBuffer,
+      ...sized.mode,
+      sized.options,
+    ];
+    sums.sized = sized;
+    return sized;
+  };
+  // One full-screen triangle of `pipeline` into `targets`, its group 0 bound to `entries` in binding order.
+  const fullScreen = (device, encoder, pipeline, targets, entries) => {
+    const pass = encoder.beginRenderPass({
+      colorAttachments: targets.map((target) => ({
+        view: target.createView(),
+        loadOp: 'clear',
+        storeOp: 'store',
+        clearValue: { r: 0, g: 0, b: 0, a: 0 },
+      })),
+    });
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(
+      0,
+      device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: entries.map((resource, binding) => ({
+          binding,
+          resource: resource instanceof GPUBuffer ? { buffer: resource } : resource.createView(),
+        })),
+      }),
+    );
+    pass.draw(3);
+    pass.end();
+  };
+  /**
+   * Adds sub-frame `sub` of `subs` of a WebGPU canvas into its GPU sum, submitted in this task (before the browser
+   * presents the canvas). Resolves nothing: the frame stays on the GPU until the last sub-frame.
+   */
+  const gpuAdd = (record, sub) => {
+    const { device, format, texture } = record,
+      half = format === 'rgba16float';
+    if (!half && format !== 'bgra8unorm' && format !== 'rgba8unorm')
+      throw new Error(
+        `the canvas format ${format} is not one the shot tool reads; use bgra8unorm, rgba8unorm or rgba16float`,
+      );
+    const sums = gpuSum(device),
+      sized = gpuTargets(device, sums, texture.width, texture.height);
+    if (sub === 0) sized.count = 0;
+    if (sized.count !== sub) throw new Error(`the frame summed ${sized.count} sub-frames before sub-frame ${sub}`);
+    const into = sized.sums[sub % 2],
+      before = sized.sums[(sub + 1) % 2],
+      mode = sized.mode[sub % 2];
+    device.queue.writeBuffer(mode, 0, new Uint32Array([sub === 0 ? 0 : 1, half ? 1 : 0, 0, 0]));
+    const encoder = device.createCommandEncoder();
+    fullScreen(device, encoder, sums.add, [into], [texture, before, sums.table, mode]);
+    device.queue.submit([encoder.finish()]);
+    sized.count++;
+  };
+  /**
+   * The kept frame from the GPU sum of `subs` sub-frames: resolved on the GPU and read back as RGBA bytes (and, with
+   * `precise`, the precise frame as RGB floats).
+   */
+  const gpuResolve = async (device, subs, overlayBytes, wantPrecise) => {
+    const sums = gpuSum(device),
+      sized = sums.sized;
+    if (!sized || sized.count !== subs) throw new Error(`the frame summed ${sized?.count ?? 0} sub-frames, not ${subs}`);
+    const [w, h] = out;
+    if (overlayBytes)
+      device.queue.writeTexture({ texture: sized.overlay }, overlayBytes, { bytesPerRow: w * 4 }, [w, h]);
+    device.queue.writeBuffer(sized.options, 0, new Uint32Array([subs, noiseSize, overlayBytes ? 1 : 0, 0]));
+    device.pushErrorScope('validation');
+    const encoder = device.createCommandEncoder();
+    fullScreen(device, encoder, sums.across, [sized.rows], [sized.sums[(subs - 1) % 2], ...sized.across]);
+    fullScreen(
+      device,
+      encoder,
+      sums.finish,
+      [sized.frame, sized.precise],
+      [sized.rows, ...sized.down, sized.noise, sized.overlay, sized.options],
+    );
+    const rowBytes = Math.ceil((w * 4) / 256) * 256,
+      frameBuffer = device.createBuffer({ size: rowBytes * h, usage: 0x01 | 0x08 }),
+      preciseRow = Math.ceil((w * 16) / 256) * 256,
+      preciseBuffer = wantPrecise ? device.createBuffer({ size: preciseRow * h, usage: 0x01 | 0x08 }) : null;
+    encoder.copyTextureToBuffer({ texture: sized.frame }, { buffer: frameBuffer, bytesPerRow: rowBytes }, [w, h]);
+    if (preciseBuffer)
+      encoder.copyTextureToBuffer({ texture: sized.precise }, { buffer: preciseBuffer, bytesPerRow: preciseRow }, [w, h]);
+    device.queue.submit([encoder.finish()]);
+    const error = await device.popErrorScope();
+    if (error) throw new Error(`the GPU resolve of the frame failed: ${error.message}`);
+    await frameBuffer.mapAsync(1);
+    const bytes = new Uint8Array(frameBuffer.getMappedRange()),
+      rgba = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) rgba.set(bytes.subarray(y * rowBytes, y * rowBytes + w * 4), y * w * 4);
+    frameBuffer.unmap();
+    frameBuffer.destroy();
+    let floats = null;
+    if (preciseBuffer) {
+      await preciseBuffer.mapAsync(1);
+      const data = new Float32Array(preciseBuffer.getMappedRange()),
+        stride = preciseRow / 4;
+      floats = new Float32Array(w * h * 3);
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++)
+          for (let c = 0; c < 3; c++) floats[(y * w + x) * 3 + c] = data[y * stride + x * 4 + c];
+      preciseBuffer.unmap();
+      preciseBuffer.destroy();
+    }
+    return { rgba, precise: floats };
+  };
+  // Sub-pixel jitter of a jittered shot's sub-frames: the engine camera's projection shifted by `offset` canvas pixels
+  // (x right, y down) through core's `Camera.project` hook, a clip-space shift of the view-projection as
+  // @margoengine/headless/accumulate's renderAccumulated makes (Haeberli and Akeley 1990). The culling planes follow
+  // the shifted matrix.
+  const jitters = new WeakMap();
+  const jitterOf = (enginePath) => {
+    const engineValue = get(enginePath),
+      camera = engineValue?.camera;
+    if (!camera || !engineValue.canvas) throw new Error(`no engine camera at ${enginePath} to jitter`);
+    let state = jitters.get(camera);
+    if (!state) {
+      state = { offset: [0, 0], canvas: engineValue.canvas };
+      const prior = camera.project;
+      camera.project = function (outMatrix, aspect, webgpu) {
+        if (prior) prior.call(this, outMatrix, aspect, webgpu);
+        else {
+          const f = 1 / Math.tan((this.fov * Math.PI) / 360),
+            d = this.near - this.far;
+          outMatrix[0] = f / aspect;
+          outMatrix[5] = f;
+          outMatrix[10] = webgpu ? -this.near / d : (this.far + this.near) / d;
+          outMatrix[11] = -1;
+          outMatrix[14] = webgpu ? (-this.far * this.near) / d : (2 * this.far * this.near) / d;
+        }
+        outMatrix[8] -= (2 * state.offset[0]) / state.canvas.width;
+        outMatrix[9] += (2 * state.offset[1]) / state.canvas.height;
+      };
+      jitters.set(camera, state);
+    }
+    return { camera, state };
+  };
   /**
    * Sky and water from the geometry mask: a pixel with no geometry (below 128) is water when its view ray through the
    * pixel centre meets the plane y = `level` in front of the camera, and sky when it does not. Perspective cameras.
@@ -538,11 +817,31 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
       for (const callback of run.values()) callback(time);
       return run.size;
     },
+    /** Shifts the engine camera's next frames by `offset` canvas pixels, [x right, y down] (a jittered shot's sub-frame). */
+    jitter(enginePath, offset) {
+      const { state } = jitterOf(enginePath);
+      state.offset = [offset[0], offset[1]];
+    },
+    /** The engine camera's view-projection with the jitter of its last frame taken out, column-major, as an array. */
+    unjittered(enginePath) {
+      const { camera, state } = jitterOf(enginePath),
+        m = Array.from(camera.matrix),
+        x = (2 * state.offset[0]) / state.canvas.width,
+        y = (-2 * state.offset[1]) / state.canvas.height;
+      for (let c = 0; c < 16; c += 4) {
+        m[c] -= x * m[c + 3];
+        m[c + 1] -= y * m[c + 3];
+      }
+      return m;
+    },
     /**
      * Waits until no tracked work is in flight across two checks a task apart: the GPU queues done, every map,
      * pipeline and fetch settled, and what their handlers started settled too. Throws past `rounds` checks.
+     * `queues: false` leaves the GPU queues running: every promise the page holds on the GPU (maps, queue fences,
+     * pipelines, error scopes) is still settled, so nothing the page can see waits on timing, while the GPU draws one
+     * sub-frame as the next is encoded (a jittered shot between its sub-frames, KB-SHOT-GPUSUM1).
      */
-    async settle(rounds = 400, limitMs = 120_000) {
+    async settle(rounds = 400, limitMs = 120_000, { queues = true } = {}) {
       let timer;
       // wall-clock: a bound on a wait that normally ends in milliseconds; it fails the shot naming what hung.
       const stuck = new Promise((_, reject) => {
@@ -556,7 +855,7 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
       stuck.catch(() => {});
       try {
         for (let round = 0, calm = 0; round < rounds; round++) {
-          await waits(Promise.allSettled([...devices].map((device) => device.queue.onSubmittedWorkDone())));
+          if (queues) await waits(Promise.allSettled([...devices].map((device) => device.queue.onSubmittedWorkDone())));
           while (pending.size) await waits(Promise.allSettled([...pending]));
           await task();
           calm = pending.size ? 0 : calm + 1;
@@ -574,18 +873,42 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
      * that draws its overlay at the frame's size after it, laid over the resolved frame (pixels.js resolveFrame). Resolves the frame's size, the canvas's (`render`),
      * how it was read (`gpu` for a WebGPU canvas read from its texture, `2d` otherwise) and whether the frame is done.
      */
-    async capture(selector, { sub = 0, subs = 1, overlay = null } = {}) {
+    async capture(selector, { sub = 0, subs = 1, overlay = null, gpu: onGpu = false, precise: keep = false } = {}) {
       const source = document.querySelector(selector);
       if (!source) throw new Error(`no canvas matches ${selector}`);
-      const reading = readCanvas(source),
-        width = source.width,
-        height = source.height,
-        via = reading ? 'gpu' : '2d';
       if (frame.width !== out[0] || frame.height !== out[1]) {
         frame.width = out[0];
         frame.height = out[1];
         frameContext = frame.getContext('2d', { alpha: false, willReadFrequently: true });
       }
+      if (onGpu) {
+        // A jittered shot: the sub-frame adds into the GPU sum in this task; the last one is resolved on the GPU.
+        const record = canvases.get(source);
+        if (!gpu || !record?.texture || record.serial !== frameSerial)
+          throw new Error('a jittered shot needs a WebGPU canvas drawn this frame, configured after the shot driver');
+        gpuAdd(record, sub);
+        const render = [source.width, source.height];
+        if (sub < subs - 1) return { size: [...out], render, via: 'gpu', done: false };
+        let over = null;
+        if (overlay) {
+          const hook = get(overlay);
+          if (typeof hook !== 'function') throw new Error(`${overlay} is not a function in the page`);
+          const drawn = await hook({ width: out[0], height: out[1] });
+          if (drawn?.width !== out[0] || drawn?.height !== out[1] || drawn.rgba?.length !== out[0] * out[1] * 4)
+            throw new Error(
+              `${overlay} gave a layer of ${drawn?.width} x ${drawn?.height}, not the frame's ${out[0]} x ${out[1]} RGBA bytes`,
+            );
+          over = drawn.rgba;
+        }
+        const resolved = await gpuResolve(record.device, subs, over, keep);
+        frameContext.putImageData(new ImageData(resolved.rgba, out[0], out[1]), 0, 0);
+        precise = resolved.precise;
+        return { size: [...out], render, via: 'gpu', done: true };
+      }
+      const reading = readCanvas(source),
+        width = source.width,
+        height = source.height,
+        via = reading ? 'gpu' : '2d';
       let pixels;
       if (reading) {
         pixels = await reading;
@@ -668,6 +991,21 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
     },
     /** The last capture as PNG bytes, in base64. */
     png: () => encode(frame),
+    /**
+     * Encodes the last capture as PNG and posts it to the shot tool's dev server as frame `id` (render.mjs frameSink),
+     * without waiting: toBlob copies the canvas now, the browser encodes it off the page's thread while the next frame
+     * is drawn, and the bytes go over HTTP, not as base64 through the page (KB-SHOT-GPUSUM1). A failure is a console
+     * error, which fails the render.
+     */
+    pngSend(id) {
+      frame.toBlob((blob) => {
+        if (!blob) return console.error(`the browser could not encode frame ${id} as PNG`);
+        sendFetch(`/__margo-shot/frame/${encodeURIComponent(id)}`, { method: 'POST', body: blob }).then(
+          (response) => response.ok || console.error(`frame ${id} did not reach the shot tool: ${response.status}`),
+          (error) => console.error(`frame ${id} did not reach the shot tool: ${error.message}`),
+        );
+      }, 'image/png');
+    },
     /**
      * The last capture before its dither and 8 bits (KB-LOOK-TV-TINTRES1), in base64: little-endian float32 RGB rows,
      * sRGB coded 0 to 1, the frame's size, row 0 at the top.

@@ -66,6 +66,12 @@ export const SHOT_TIERS = Object.freeze(['high', 'low']);
 /** MSAA sample counts a shot may force on the page's scene passes; null keeps the tier's own (4 on high, 1 on low). */
 export const SHOT_MSAA = Object.freeze([1, 4]);
 
+/**
+ * Pixel filters a jittered shot (`shot.jitter`) draws its sub-frames' sub-pixel offsets from: @margoengine/headless/accumulate
+ * `subFrames` (filter importance sampling, Ernst, Stamminger and Greiner 2006; Owen-scrambled Sobol points, Burley 2020).
+ */
+export const SHOT_JITTER_FILTERS = Object.freeze(['blackman-harris', 'gaussian', 'box']);
+
 /** The largest canvas side a shot renders, supersampling included. */
 export const MAX_RENDER_SIDE = 8192;
 
@@ -149,6 +155,16 @@ export function validateShot(input) {
     add(at('subframes'), 'must be a whole number from 1 to 256');
   if ('shutter' in shot && !(finite(shot.shutter) && shot.shutter >= 0 && shot.shutter <= 360))
     add(at('shutter'), 'must be the shutter angle in degrees, from 0 to 360');
+  if ('jitter' in shot && shot.jitter !== null) {
+    const j = shot.jitter;
+    if (!isRecord(j) || !SHOT_JITTER_FILTERS.includes(j.filter) || !(finite(j.width) && j.width >= 0 && j.width <= 4))
+      add(
+        at('jitter'),
+        `must be null or {filter, width}: filter one of ${SHOT_JITTER_FILTERS.join(', ')}, width the filter's width in canvas pixels from 0 to 4 (0: no offsets)`,
+      );
+    else if (shot.moving)
+      add(at('jitter'), 'cannot go with shot.moving: its look checks read velocity and depth of one unjittered sub-frame');
+  }
   if ('grade' in shot && shot.grade !== null && typeof shot.grade !== 'string' && !isRecord(shot.grade))
     add(at('grade'), 'must be a grade name, a grade object, or null');
   if ('endCard' in shot && shot.endCard !== null && !isRecord(shot.endCard))

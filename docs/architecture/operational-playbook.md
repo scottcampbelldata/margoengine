@@ -903,6 +903,20 @@ byte at 2x and 4x except Last Tram. Missing: the seven films whose prepared inpu
 meteorite scan, studio splats, Antelope Valley imagery, missing glTF downloads) are not on this machine, and The Voxel
 Night Shop, whose path-traced still passes 15 minutes on main too.
 
+### Section 5 evidence: the offline render sums and resolves on the GPU, jittered sub-frames measured (tools/shot, KB-SHOT-GPUSUM1, 2026-12-01)
+
+A Last Train master frame (3840 x 2160, 2x supersampling, 4x MSAA, 8 sub-frames, RTX A6000) took 12.85 s, 80 percent of
+it in reading each 7680 x 4320 sub-frame back and summing and resolving it in script. A shot with `jitter` now sums its
+sub-frames in linear light on the GPU and runs the resolve's maths there (cubic, mean, encode, overlay, dither) in
+float32: the same settings take 4.45 s a frame (before the overlaps below), the frames within one 8-bit code of the CPU
+maths in 5 channels a million (`tools/shot/test/jitter-check.mjs`). Between sub-frames the tool settles every promise
+the page holds but leaves the GPU queue running, and a frame's PNG is posted to the dev server while the next frame
+draws (byte-identical frames). Jittered sub-frames (`@margoengine/headless/accumulate` subFrames offsets through core's
+`Camera.project`) were measured against a 256-sub-frame ground truth on three shots: at 1x they do not reach today's
+error (docs/limits.md, KB-SHOT-GPUSUM1), so the master keeps its 2x canvas. Evidence: `tests/shot-jitter.test.js`,
+`tests/shot-film-cache.test.js`, `tools/shot/test/jitter-check.mjs`. Missing: the GPU path on the WebGL2 layer (a
+jittered shot needs a WebGPU canvas and says so), and a quiet-machine timing.
+
 ### Section 5 evidence: captions and cards are laid over the shot after its resolve (tools/shot, ui, KB-SHOT-RESOLVE3a, 2026-11-29)
 
 A film's captions and end card were `@margoengine/ui` labels drawn into the supersampled canvas, so the resolve's cubic
