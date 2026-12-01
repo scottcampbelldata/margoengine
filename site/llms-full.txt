@@ -9907,8 +9907,9 @@ samples; every bounce vertex takes one of each; the GPU takes one of each per pa
   The lightmap of an emitting surface holds the light arriving there, never its own emission.
 - MIS (power heuristic) pairs emitter samples with the cosine paths only when `bounces` is above 0; without bounces
   emitters are light-sampled only (noisier very close to a large emitter).
-- The GPU kernel grew from 15,540 to 21,919 characters once inlined (KB-COMPAT-FXCTIME1 counts; the BVH walk stays at
-  two copies); the WebGL2 layer's run of `tests/gpu.browser.mjs` (Intel Arc 140V, Edge) finished in 16 s in all.
+- The GPU kernel is 16,373 characters once inlined (KB-COMPAT-FXCTIME1 counts): every shadow ray and the next path
+  segment go through one `bvhTrace` call, one copy of the BVH walk (it was two, and 21,919 characters with the area
+  samplers); the WebGL2 layer's run of `tests/gpu.browser.mjs` (Intel Arc 140V, Edge) took 12 s in all (16 s before).
 - Directional bakes give each rectangle, tube and the emitters together one direction per texel (their
   luminance-weighted mean sample direction); probes see emissive faces only through their gather rays.
 
@@ -9925,13 +9926,17 @@ passes) within 1.5% mean and 6% worst of the exact polygons and of the CPU tube.
 or by importance), at most 2,048 x 2,048 texels in all, so 1,024 instances of 64 x 64 texels with 2 of padding do not
 fit (about 900 do); split them over several atlases. Every instance gets a full copy of the mesh in the bake (memory and
 rays grow with the count). The bake treats the copies as fixed: an instance moved later keeps the light of where it
-was baked. `applyInstancedLightmap` (`./apply`) draws on materials `Material`s and `createInstancedMesh` meshes (and on
-a loaded glTF model through materials' `install` with `app.plugin`); the rects are per material, so meshes that share
-a material share the rects. The atlas is drawn flat (no directional bake per instance). Proof:
+was baked. `applyInstancedLightmap` (`./apply`) draws on materials `Material`s and `createInstancedMesh` meshes, whose
+rects are per material (meshes that share a material share them), and on loaded glTF models laid out by
+`modelInstanceAtlas`, where each instanced primitive draws its own copy of its material record (a material that
+already has model features from `install` is refused). `modelInstanceAtlas` reads node matrices as of the engine's
+latest frame and skips nothing: a hidden instanced node is refused. The atlas is drawn flat (no directional bake per
+instance). A record that already has a material extension (clearcoat) keeps it alongside. Proof:
 `packages/lightmap/tests/instanced.test.js` (two instances, one under a shelf, bake 2 and 0; a tile equals the instance
 baked alone within 1e-5; a mirroring matrix stays lit) and `tests/gpu.browser.mjs` "instanced" (two instances in one
 instanced draw read their own tiles, swap live, and the draw count stays 1; WebGPU and the WebGL2 layer, Intel Arc
-140V).
+140V) and "glb instanced" (a GLB with EXT_mesh_gpu_instancing: two instances, one under a plate, bake 1.414 and 0 and
+draw their own tiles in one draw).
 
 ## Directional lightmaps (batch 54)
 
