@@ -6,24 +6,40 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-12-01: the slow mountain saplings and the krummholz crown miss Beer's gap (KB-PROCEDURAL-ALPSCROWN1, procedural conifers)
+### Open 2026-12-01: seven conifer crown checks still fail after the Alps species' fixes (KB-PROCEDURAL-ALPSCROWN1, procedural conifers)
 
-- **Repro:** `coniferLevels(species, { age }).sprays` (seed 1): near gap against Beer's, high spruce sapling 0.430 /
-  0.375, European larch sapling 0.726 / 0.549, Swiss stone pine sapling 0.946 / 0.573, mountain pine sapling 0.517 /
-  0.430, mountain pine old 0.343 / 0.284; middle rings of the same and of the mature mountain pine (0.332 / 0.299); a
-  mature Swiss stone pine's column round the stem 0.417 against 0.644; the larch and stone pine saplings' needle area
-  density 8.9 and 10.0 m2 a m3 over the cone test's 8 (their crowns narrower than the inventory's 5 cm trees). The bars
-  of conifers, conifer-shootscale, conifer-cutout, conifer-column and conifer-midplates skip exactly these cases, named
-  in `packages/procedural/test/alps-known.js`. Also failing on the same run, with the Rockies species' meshes unchanged
-  by this work and not yet triaged: conifer-midplates' `alphaCoverage` check expects `[true, true, false]` where
-  `coniferLevels` returns `[true, true, true]` for every species, and conifer-column's mature Douglas-fir column is
-  0.231 open against 0.336.
-- **Cause:** fronds stand only inside spray outlines. A mountain sapling is 2 to 3 m tall at 15 years (measured Swiss
-  dominant heights), its branches shorter than its species' life-size fronds (a stone pine's 5 to 9 cm needles), so
-  the outlines hold a handful (3 in a stone pine sapling); the krummholz shrub's wide, low crown leaves its cone's rim
-  outside the outlines. A frond cap by crown size closed some saplings but changed the Rockies white pine and larch
-  saplings (763 to 1,527 fronds) and was not landed. Fix in `conifer()`/`fronds()`: fronds sized to the outline they
-  stand in where the outline is shorter than the species' frond, and the krummholz crown's light shape a dome.
+- **Repro:** `node --test packages/procedural/test/conifers.test.js conifer-column.test.js conifer-midplates.test.js`
+  (no case skipped): the cone test's needle area density, European larch sapling 8.93 and Swiss stone pine sapling 10.08
+  m2 a m3 over its 8; conifer-column, a mature Douglas-fir 0.231 open against Beer's 0.336 (failing since 842174556d,
+  2026-11-30) and a mature Swiss stone pine 0.417 against 0.644; conifer-midplates' middle-ring shoot scale, the
+  mountain pine mature (1.87 m an image unit against the near ring's 2.43) and old (1.74 against 2.41) and the stone
+  pine sapling (0.48 against 0.65).
+- **Cause, found:** the column: since the near ring keeps 48 whorls (842174556d), each whorl's solid hub (the cupped
+  ring that closes the sky between spray bases, KB-LOOK-TV-SPECKLE) and its upright hub reaching into the internodes
+  are drawn on top of fronds that already give the column Beer's share (fronds alone: 0.320 against 0.336 in the
+  mature Douglas-fir), so the column carries the hubs' foliage twice; at 24 whorls (3af3fe9f5c) it was 0.321. Removing
+  the upright hubs (0.289) or flattening the cupped ones (0.298) is not enough. The saplings' density: the crown width
+  below the inventory's 5 cm trees is the 5 cm tree's scaled by height, and their foliage comes from d.b.h.; no
+  measured needle area density bound for young conifer crowns was found to test the 8 against. The middle-ring
+  scale: not yet traced.
+- **Fixed on the way (this entry's first form, 2026-12-01):** the slow mountain saplings and the krummholz crown missed
+  Beer's gap (near gaps 0.43 to 0.95 against 0.37 to 0.57). Causes and fixes in `conifers.ts`: the growth curve holds
+  heights from breast height up, so no whorl stood below 1.37 m and a 2.3 m sapling's lower crown was empty (the years
+  before breast height now grow at the curve's mean rate of its first ten years); Beer's frond count took the species'
+  full frond size though a frond is no longer than its branch's outline (it now takes the mean kite of the fronds as
+  they stand); the fit took the least key that closes the crown, overshooting by a frond where boughs are few (it now
+  takes the key one frond short when that lands nearer); the krummholz shrub's vertices were clamped to the ground and
+  its height, folding cards (it is now fitted between them by one vertical scale and shift). The skip list
+  `test/alps-known.js` is removed; every case runs.
+
+### Fixed 2026-12-01: conifer-midplates expected the far cards cut, not drawn as coverage (KB-PROCEDURAL-COVERAGESTALE1, procedural tests)
+
+- **Repro:** `conifer-midplates.test.js` "the middle ring draws its boughs through the needle cut-out": every species
+  failed `alphaCoverage` `[true, true, false]` against `[true, true, true]` since 87ca60d3de (2026-11-30).
+- **Cause:** KB-PROCEDURAL-CONIFERDENSE1 made the far cards draw their alpha as coverage (each texel its share of
+  covered samples) and did not update this check nor the `ConiferLevels.textures.alphaCoverage` doc.
+- **Fix:** the check expects `[true, true, true]` and says why; the doc names the far ring. The check is its own
+  regression.
 
 ### Fixed 2026-12-01: a render whose browser got no GPU stopped, and one whose GPU device was lost went on drawing (KB-SHOT-RELAUNCH1, tools/shot)
 

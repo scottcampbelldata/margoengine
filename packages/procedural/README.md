@@ -1807,8 +1807,9 @@ console.log(ALPS_CONIFER_IDS.length); // 6
 
 A crown its spray outlines cannot close (an old Norway spruce) stops adding fronds once three times as many close under
 1 percent more of it, and never builds past 300,000 fronds; a middle ring whose grown boughs cover no more keeps the pass
-within its triangles that came closest (KB-PROCEDURAL-FRONDSATURATE1). Open: the slow mountain saplings and the
-krummholz crown miss Beer's gap (`docs/known-bugs.md`, KB-PROCEDURAL-ALPSCROWN1).
+within its triangles that came closest (KB-PROCEDURAL-FRONDSATURATE1). A tree's whorls start from the ground: the years
+before breast height grow at the curve's mean rate of its first ten years, so a 2.3 m mountain sapling's lower crown
+is not empty. Open: seven crown checks (`docs/known-bugs.md`, KB-PROCEDURAL-ALPSCROWN1).
 
 Sources: M. Didion, A. Herold, E. Thürig et al., "A dataset of 40'000 trees with section-wise measured stem diameter and
 branch volume from across Switzerland", *Scientific Data* 11, 476 (2024), https://doi.org/10.1038/s41597-024-03336-7,

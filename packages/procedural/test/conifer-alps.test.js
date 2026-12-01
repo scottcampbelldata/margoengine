@@ -243,3 +243,16 @@ test('needle weight is the Forrester et al. 2017 equation of its species at its 
       coniferFoliageWeight({ species: 'norway-spruce', dbh: 0.5, height: 30, age: 40 }),
   );
 });
+
+// KB-PROCEDURAL-ALPSCROWN1: no whorl stood below breast height (the growth curve starts there), so a 2.3 m Swiss stone
+// pine sapling's lower crown was empty, and Beer's frond count took the species' full frond size on branches shorter
+// than it: the near ring left 0.95 open against Beer's 0.57.
+test('a slow mountain sapling grows whorls below breast height and its fronds meet the crown gap', () => {
+  const mesh = generateConiferMesh('swiss-stone-pine', { age: 'sapling' }),
+    low = mesh.whorls.filter((h) => h > mesh.form.crownBase && h < 1.37);
+  assert.ok(low.length >= 5, `${low.length} whorls under 1.37 m`);
+  for (const species of ['swiss-stone-pine', 'european-larch', 'norway-spruce-high', 'mountain-pine']) {
+    const { beer, gap } = coniferLevels(species, { age: 'sapling' }).sprays;
+    assert.ok(Math.abs(gap[0] - beer) < 0.02, `${species}: near gap ${gap[0]} against ${beer}`);
+  }
+});

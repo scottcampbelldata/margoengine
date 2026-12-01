@@ -732,7 +732,14 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
     // Annual growth units: whorl heights on the growth curve, scaled so the last is the tree's height.
     years = Math.max(2, Math.round(form.age)),
     scale = H / coniferHeightAt(species, form.age),
-    annual: number[] = [];
+    annual: number[] = [],
+    // The growth curve holds a tree's height from breast height up (h(0) = 1.37 m), so it put no growth unit below
+    // 1.37 m: a slow mountain sapling 2.3 m tall stood its crown base at 0.18 m and every other whorl bunched from 1.37
+    // m up, its lower crown empty, and its fronds could not close a cone that reached the ground (KB-PROCEDURAL-
+    // ALPSCROWN1). The years before breast height grow at the curve's mean rate of its first ten years.
+    juvenile = Math.max(0.05, (coniferHeightAt(species, 10) - BREAST) / 10) * scale;
+  for (let h = juvenile; h < BREAST * scale - 0.5 * juvenile; h += juvenile)
+    if (h >= form.crownBase && h < H - 0.05) annual.push(h);
   for (let t = 1; t < years; t++) {
     const h = coniferHeightAt(species, (t * form.age) / years) * scale;
     if (h >= form.crownBase && h < H - 0.05) annual.push(h);
@@ -815,7 +822,8 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
             const out = r0 + length * t * Math.sin(angle),
               sag = s.droop * length * (cedar ? 2.2 * t * t - 1.6 * t * t * t : t * t),
               y = h + length * t * Math.cos(angle) - sag;
-            // Krummholz limbs lie on the ground and turn up: none goes under it.
+            // Krummholz limbs lie along the ground and turn up (the whole shrub is fitted between the ground and its
+            // height once built).
             return [dx * out, s.krummholz ? Math.max(y, 0.03 + 0.04 * t) : y, dz * out];
           };
         // An irregular old crown (Swiss stone pine) has lost some branches.
@@ -895,9 +903,19 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
       // Beer-Lambert's count: N fronds lying at random, each a triangle of its cut-out's outline (about 0.645 of it
       // needles at the cap, seen at half its area on the mean over directions), give the crown's extinction over its
       // cone's volume.
-      let outline = 0;
-      for (const j of jobs) outline += 0.88 * j.length * 2 * j.half * (1 + j.upright * 0.8);
-      const kite = 0.5 * (1 - FROND_BASE) * SPRAY_HALF * size * size,
+      // A frond is no longer than its branch's outline (`fronds`): Beer's count takes the mean kite of the fronds as
+      // they stand, by outline area. With the species' full size it asked a Swiss stone pine sapling, whose branches
+      // are shorter than its 5 to 9 cm needles' fronds, for a fraction of the fronds its crown needs, and 81 times that
+      // still left it 0.60 open against Beer's 0.57 (KB-PROCEDURAL-ALPSCROWN1).
+      let outline = 0,
+        kites = 0;
+      for (const j of jobs) {
+        const a = 0.88 * j.length * 2 * j.half * (1 + j.upright * 0.8),
+          l = Math.min(size, 0.88 * j.length);
+        outline += a;
+        kites += a * l * l;
+      }
+      const kite = 0.5 * (1 - FROND_BASE) * SPRAY_HALF * (outline > 0 ? kites / outline : size * size),
         volume = light ? ((2 * Math.PI * light.radius[1]) / 3) * light.radius[0] ** 2 * (1 + light.tip + light.tip ** 2) : 0,
         count = light ? (2 * light.extinction * volume) / (kite * 0.645) : 0;
       key = ((plan?.over ?? 1) * count) / Math.max(1e-9, outline * OUTLINE_SHARE);
@@ -918,11 +936,28 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
     cut = { keys: all, key, count: keys.length, size, solid };
     for (const l of lengths) built.push(l);
   }
-  // Krummholz lies on the ground: its sprays' cupped edges and limbs rest on it, none under it, and its upturned tips
-  // stop at the shrub's height.
-  if (s.krummholz) {
-    for (const m of [canopy, trunk]) for (let k = 1; k < m.p.length; k += 3) m.p[k] = Math.min(H, Math.max(m.p[k], 0.02));
-    canopy.low = Math.max(canopy.low, 0.02);
+  // A krummholz shrub rests on the ground and stands its height: its cupped sprays and fronds hang below their limbs
+  // and its upturned tips rise past the stem, so the built shrub is fitted between 2 cm and its height by one vertical
+  // scale and shift (the stem's ground ring stays put), which keeps every triangle's winding. A clamp of the built
+  // vertices folded the cards that crossed it (KB-PROCEDURAL-ALPSCROWN1).
+  if (s.krummholz && live) {
+    // Every vertex but the stem's ring on the ground (y exactly 0).
+    const moves = (m: Mesh, k: number) => m === canopy || m.p[k] !== 0;
+    let low = Infinity,
+      high = -Infinity;
+    for (const m of [canopy, trunk])
+      for (let k = 1; k < m.p.length; k += 3)
+        if (moves(m, k)) {
+          low = Math.min(low, m.p[k]);
+          high = Math.max(high, m.p[k]);
+        }
+    if (high > low) {
+      const b = (H - 0.02) / (high - low),
+        a = 0.02 - b * low;
+      for (const m of [canopy, trunk]) for (let k = 1; k < m.p.length; k += 3) if (moves(m, k)) m.p[k] = a + b * m.p[k];
+      // The outline rows the fronds replace bound the crown's cone too (`canopy.low`), at the ground at the lowest.
+      canopy.low = Math.max(0.02, a + b * canopy.low);
+    }
   }
   const needles = canopy.finish(0.5),
     crown = live
@@ -1376,7 +1411,9 @@ export interface ConiferLevels {
     /**
      * With the cut-out, scatter's `textures.alphaCoverage` per ring: the near and middle sprays draw the cut-out's alpha
      * as coverage (alpha to coverage, a hashed test on one sample, box-filtered mips), so the gaps between shoots fade
-     * into partial coverage with distance instead of breaking into single pixels; the imposter stays cut.
+     * into partial coverage with distance instead of breaking into single pixels; the imposter's cards draw theirs as
+     * coverage too, each texel's alpha its share of covered samples, so three wedges of a third of the optical depth
+     * pass light as the crown does (KB-PROCEDURAL-CONIFERDENSE1). [true, true, true].
      */
     readonly alphaCoverage?: readonly [boolean, boolean, boolean];
     /**
@@ -1644,6 +1681,15 @@ function fitFronds(
       want = hi;
     }
     key = Math.min(cut.key, want);
+    if (!beyond) {
+      // The least key that closes the crown to the target overshoots it by up to one frond: with few, large boughs (a
+      // mountain pine sapling's middle ring, 108 of them) one bough is half a percent of its crown. The key one frond
+      // short of it stands when that lands nearer the target (KB-PROCEDURAL-ALPSCROWN1).
+      let below = -Infinity;
+      for (let k = cut.solid; k < cut.keys.length; k++) if (cut.keys[k] < key && cut.keys[k] > below) below = cut.keys[k];
+      const aim = target(gap);
+      if (below > -Infinity && Math.abs(gap.at(below) - aim) < Math.abs(gap.at(key) - aim)) key = below;
+    }
     const room = budget - cut.solid - all.trunk.indices.length / 3;
     let count = 0;
     for (let k = cut.solid; k < cut.keys.length; k++) if (cut.keys[k] <= key) count++;

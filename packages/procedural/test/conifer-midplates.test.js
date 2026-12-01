@@ -6,7 +6,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONIFER_SPECIES, coniferLevels } from '../dist/conifers.js';
 import { sprayImage, sprayOutline } from '../src/conifer-cutout.ts';
-import { short } from './alps-known.js';
 
 const AGES = ['sapling', 'pole', 'mature', 'old'];
 
@@ -31,11 +30,8 @@ test('the middle ring meets the near ring gap with boughs under 2,000 triangles 
         { gap, boughs, breadth } = levels.sprays;
       assert.ok(tris(1) < 2000, `${species} ${age}: middle ${tris(1)} triangles`);
       assert.ok(tris(0) > 3 * tris(1), `${species} ${age}: near ${tris(0)}, middle ${tris(1)}`);
-      // KB-PROCEDURAL-ALPSCROWN1: pinned in conifer-alps.test.js.
-      if (!short('middle', species, age)) {
-        assert.ok(Math.abs(gap[1] - gap[0]) < 0.004, `${species} ${age}: middle gap ${gap[1]} against ${gap[0]}`);
-        assert.ok(boughs > 50, `${species} ${age}: ${boughs} boughs`);
-      }
+      assert.ok(Math.abs(gap[1] - gap[0]) < 0.004, `${species} ${age}: middle gap ${gap[1]} against ${gap[0]}`);
+      assert.ok(boughs > 50, `${species} ${age}: ${boughs} boughs`);
       assert.deepEqual(breadth, [1, 1]);
     }
 });
@@ -46,7 +42,7 @@ test('no middle-ring triangle is a crown-wide plate: the longest stays under hal
       const levels = coniferLevels(species, { age }),
         w = longest(levels.canopy[1]),
         p90 = w[Math.floor(w.length * 0.9)];
-      if (!short('middle', species, age)) assert.ok(p90 < 0.5 * levels.form.crownWidth, `${species} ${age}: p90 ${p90} against crown ${levels.form.crownWidth}`);
+      assert.ok(p90 < 0.5 * levels.form.crownWidth, `${species} ${age}: p90 ${p90} against crown ${levels.form.crownWidth}`);
     }
 });
 
@@ -57,7 +53,9 @@ test('the middle ring draws its boughs through the needle cut-out, alpha to cove
     const levels = coniferLevels(species, { age: 'mature' }),
       { uvs, alphaCoverage } = levels.textures,
       u = uvs[1];
-    assert.deepEqual(alphaCoverage, [true, true, false], species);
+    // Every ring draws as coverage: the far cards too since KB-PROCEDURAL-CONIFERDENSE1 (their texels hold their share of
+    // covered samples); this check still expected the far ring cut, a stale expectation since that fix.
+    assert.deepEqual(alphaCoverage, [true, true, true], species);
     let spread = 0;
     for (let k = 2; k < u.length; k += 2) spread = Math.max(spread, Math.abs(u[k] - u[0]) + Math.abs(u[k + 1] - u[1]));
     assert.ok(spread > 0.05, `${species}: middle uvs all on one texel (${spread})`);
@@ -103,7 +101,7 @@ test('SHOOTSCALE3: the middle boughs repeat a tile of the spray cut-out at the n
       // One copy count a ring: the median bough's shoots at the near ring's scale, rounded to whole tiles, so off by
       // at most half a tile in the fewest copies (0.88 at 4 x 6 on a white pine pole; 0.99 to 1.03 from 8 copies).
       const bound = 0.05 + 0.5 / Math.min(...levels.sprays.copies);
-      if (!short('middle', species, age)) assert.ok(Math.abs(middle / near - 1) < bound, `${species} ${age}: middle ${middle} m an image unit, near ${near}`);
+      assert.ok(Math.abs(middle / near - 1) < bound, `${species} ${age}: middle ${middle} m an image unit, near ${near}`);
     }
 });
 

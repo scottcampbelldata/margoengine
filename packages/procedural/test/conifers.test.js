@@ -17,7 +17,6 @@ import {
   parseConiferKey,
 } from '../dist/conifers.js';
 import * as species from '../dist/conifer-species.js';
-import { short } from './alps-known.js';
 
 const FT = 0.3048,
   IN = 0.0254;
@@ -185,8 +184,14 @@ test('levels: near, middle and far fall in triangles; the far ring is an imposte
       at = (x, y) => d[(y * 128 + x) * 4 + 3];
     assert.equal(at(Math.floor(imp.solidUv[0] * 128), Math.floor(imp.solidUv[1] * 128)), 255);
     assert.equal(at(1, 1), 0, 'the corner above the crown is cut out');
-    // A krummholz shrub's stem lies hidden under the limbs it spreads on the ground.
-    if (!species.CONIFER_SPECIES[sp].krummholz) assert.equal(at(32, 127), 255, 'the stem at the ground is drawn');
+    // The stem at the ground is drawn where it is two texels wide or more (centred on the texel edge, it then fills the
+    // texel beside the axis): the bake holds a texel whole when most of its samples are covered, so a stem under a
+    // texel (a 2.7 cm mountain pine stem in a 5.4 m wide shrub's 8 cm texels) leaves it to the sky.
+    let reach = 0;
+    for (const g of [near.trunk, near.canopy])
+      for (let k = 0; k < g.positions.length; k += 3) reach = Math.max(reach, Math.hypot(g.positions[k], g.positions[k + 2]));
+    const butt = near.form.dbh * species.CONIFER_SPECIES[sp].flare;
+    if (butt >= (2 * 2 * reach) / 64) assert.equal(at(32, 127), 255, `${sp}: the stem at the ground is drawn`);
   }
 });
 
@@ -418,8 +423,7 @@ test("a live conifer's cone holds its sprays and dims the sun by its genus's sho
       assert.ok(Math.abs(density - coniferNeedleArea(m.form) / volume) < 1e-9 * density, `${id} ${age}: ${density}`);
       assert.ok(Math.abs(extinction - star * density) < 1e-12, `${id} ${age}: extinction ${extinction}`);
       // Between the open old crowns and a dense sapling's (m2 of needle surface a m3).
-      // KB-PROCEDURAL-ALPSCROWN1: the larch and stone pine saplings, named in alps-known.js.
-      if (!short('density', id, age)) assert.ok(density > 0.5 && density < 8, `${id} ${age}: density ${density}`);
+      assert.ok(density > 0.5 && density < 8, `${id} ${age}: density ${density}`);
       densities.add(density.toFixed(3));
       // The frustum's radius over its base's at y (-1 the base, 1 the top) is 1 - k (1 + y), k = (1 - tip) / 2.
       const k = (1 - tip) / 2;
