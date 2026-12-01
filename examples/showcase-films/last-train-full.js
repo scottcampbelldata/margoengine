@@ -47,14 +47,14 @@ export const WINDOWS = {
   exit: [90.5, 100], // run 3 out of the upper portal, daylight again
   pullin: [100, 113], // the arrival: braking along the platform to the stop
   station: [116, 180], // standing at Lärchenegg, then leaving
-  free: [20, 180], // for cameras that do not show the train: any time
-  // Runs built for one continuous sequence (last-train.js RUNS): every camera in one takes the window's next unused
-  // seconds, so the sequence's story clock only moves on from cut to cut (tools/shot/story-clock.mjs).
+  // Runs built for one chapter's sequence (last-train.js RUNS).
   crossing: [200, 253], // the cold open: car A rolls onto the gorge viaduct, the tail enters the tunnel
   line: [300, 361], // chapter one: the approach to the forest edge, past it and onto the viaduct
+  mountain: [600, 680], // chapter four: into the lower portal, through the tunnel at 6.3 m/s, out of the upper one
+  golden: [700, 840], // chapters two and seven: daylight past the upper portal, over the second and third viaducts
+  // Shots with no story moment in them (the peaks, the empty viaduct): the train stands hidden (last-train.js).
+  free: [1000, 1600],
 };
-/** The windows whose cameras share one story cursor (each cut takes up where the last ended). */
-export const CONTINUOUS = new Set(['crossing', 'line']);
 /** The story's own camera (no named camera): its shots and their windows, which never overlap. */
 export const STORY = {
   A7: [28, 38], // alongside car A, through the drop window
@@ -74,9 +74,12 @@ const OUTSIDE = ['forest', 'climb', 'exit'],
 export const CAMERA_WINDOWS = {
   A1: ['crossing'], A2: ['viaduct', 'crossing'], A2b: ['viaduct', 'crossing'], B1: ['viaduct', 'crossing'], B3: ['crossing'],
   A1b: ['free', 'viaduct'], A2c: ['free', 'viaduct', 'crossing'], B1b: ['free'], B2: ['free', 'viaduct', 'crossing'], B11: ['free'],
-  A3: ['line'], A4: [...OUTSIDE, 'line'], A4w: [...OUTSIDE, 'line'], A5: [...OUTSIDE, 'line'], A6: [...OUTSIDE, 'line'], B5: OUTSIDE, B7: ['climb'], B10: OUTSIDE,
-  A8c: INSIDE, A9: INSIDE, A10: [...INSIDE, 'line'], A10r: INSIDE, A11: INSIDE, A12: INSIDE, A14: [...INSIDE, 'line'], B13: INSIDE,
-  B4: ['approach'], B4x: ['exit'], B12: ['pullin'], A18: ['station'], A19: ['station'], A20: ['station'],
+  A3: ['line'], A4: [...OUTSIDE, 'line'], A4w: [...OUTSIDE, 'line'], A5: [...OUTSIDE, 'line', 'station'], A6: [...OUTSIDE, 'line'], B5: OUTSIDE, B7: ['climb'],
+  B10: [...OUTSIDE, 'golden'],
+  A8c: [...INSIDE, 'mountain', 'golden'], A9: [...INSIDE, 'mountain', 'golden'], A10: [...INSIDE, 'line', 'mountain', 'golden'],
+  A10r: [...INSIDE, 'mountain', 'golden'], A11: [...INSIDE, 'mountain', 'golden'], A12: [...INSIDE, 'mountain', 'golden'],
+  A14: [...INSIDE, 'line', 'mountain', 'golden'], B13: [...INSIDE, 'mountain', 'golden'],
+  B4: ['approach', 'mountain'], B4x: ['exit', 'mountain'], B12: ['pullin'], A18: ['station'], A19: ['station'], A20: ['station'],
 };
 /** Graphic footage lengths the full cut needs (last-train-graphics-shot.mjs --seconds), seconds. */
 export const GRAPHIC_SECONDS = { 'c1-gradient': 46, 'c2-gauge': 34, 'c3-map': 81, 'c6-spiral': 50, 'c11-planting': 14, 'c13-coal': 23 };
@@ -129,15 +132,15 @@ export const CHAPTERS = [
       [21, ['C4b@7~A2b', 'B2']],
       [22, ['C4b@15~A2c', 'C4b@+~A1b']],
       [23, ['C4f@0~B2', 'C4f@+~A2c', 'C4f@+~B2', 'C4f@+~A1b']],
-      [24, ['A11/climb', 'A9/climb']],
-      [25, ['A1b/viaduct', 'B1b']],
+      [24, ['A11/golden', 'A9/golden']],
+      [25, ['A1b', 'B1b']],
     ],
   },
   {
     name: 'Chapter three: Circles',
     lead: 'A10/climb',
     rows: [
-      [26, ['A14/climb', 'A9/climb', 'A14/exit']],
+      [26, ['A14/climb', 'A9/climb', 'A14/climb']],
       [27, ['c6-spiral@0']],
       [28, ['c6-spiral@13']],
       [29, ['c6-spiral@32.5']],
@@ -147,33 +150,33 @@ export const CHAPTERS = [
   },
   {
     name: 'Chapter four: Under the mountain',
-    lead: 'B4',
+    lead: 'B4/mountain',
     rows: [
-      [32, ['A13']],
+      [32, ['A8c/mountain']],
       [33, ['C8@0~A10/tunnel', 'C8@+~A9/tunnel', 'C8@+~A8c/tunnel']],
       [34, ['C8@+~A14/tunnel', 'C8@+~A12/tunnel']],
-      [35, ['C8@+~A11/tunnel', 'C8@+~B13/tunnel', 'A13']],
-      [36, ['A10r/tunnel', 'A13']],
+      [35, ['C8@+~A11/tunnel', 'C8@+~B13/tunnel', 'A12/mountain']],
+      [36, ['A10r/mountain', 'A10/mountain']],
       [37, ['C8@+~A9/tunnel', 'C8@+~A14/tunnel']],
-      [38, ['A13', 'A10/tunnel', 'A8c/tunnel']],
-      [39, ['A12/tunnel', 'A11/tunnel']],
+      [38, ['A9/mountain', 'A10/mountain', 'A8c/mountain']],
+      [39, ['A12/mountain', 'A11/mountain']],
       [40, ['C9@0~A9/tunnel', 'C9@+~A10r/tunnel']],
       [41, ['C9@+~A14/tunnel', 'C9@+~A8c/tunnel', 'C9@+~B13/tunnel']],
       [42, ['C9@+~A12/tunnel', 'C9@+~A11/tunnel']],
-      [43, ['A10r/tunnel', 'B4x']],
+      [43, ['A10r/mountain', 'B4x/mountain']],
     ],
   },
   {
     name: 'Chapter five: Snow',
     lead: 'B11',
     rows: [
-      [44, ['A4/exit']],
+      [44, ['A4/climb']],
       [45, ['B7', 'B7', 'B7']],
       [46, ['C10@0~B7', 'C10@+~B11']],
       [47, ['c11-planting@0']],
       [48, ['C20@0~B11', 'C20@+~B10/climb', 'C20@+~B11', 'C20@+~A4w/climb']],
       [49, ['C12@0~B11', 'C12@+~A5/climb', 'C12@+~B11']],
-      [50, ['C20@+~B11', 'B10/climb']],
+      [50, ['C20@+~B11', 'B10/golden']],
     ],
   },
   {
@@ -188,27 +191,27 @@ export const CHAPTERS = [
       [56, ['C14@+~B1b', 'C14@+~B11']],
       [57, ['c3-map@62.5*2', 'A20']],
       [58, ['C16@0~A4w/climb', 'C16@+~B10/climb', 'C16@+~A4w/climb', 'C16@+~A4/climb']],
-      [59, ['C15@0~A4/climb', 'A5/climb']],
+      [59, ['C15@0~A4/climb', 'A5/station']],
     ],
   },
   {
     name: 'Chapter seven: The golden age',
-    lead: 'A14s',
+    lead: 'A14/golden',
     rows: [
-      [60, ['A10/exit', 'A12/climb']],
-      [61, ['A14/climb', 'A9/climb', 'A12/climb', 'A11/climb']],
-      [62, ['A9/climb', 'B13/climb']],
-      [63, ['A8', 'A11/climb']],
-      [64, ['B10/climb', 'B10/exit'], [['count', 0, 14, { at: 1.5 }]]],
+      [60, ['A10/golden', 'A12/golden']],
+      [61, ['A14/golden', 'A9/golden', 'A12/golden', 'A11/golden']],
+      [62, ['A9/golden', 'B13/golden']],
+      [63, ['A8c/golden', 'A11/golden']],
+      [64, ['B10/golden', 'B10/golden'], [['count', 0, 14, { at: 1.5 }]]],
     ],
   },
   {
     name: 'Chapter eight: Arrival',
     lead: 'A15',
     rows: [
-      [65, ['A15']],
-      [66, ['B12', 'B12', 'C17@0~A19', 'C17@+~A20']],
-      [67, ['A16', 'A18', 'A19']],
+      [65, ['B12', 'A15']],
+      [66, ['A16', 'A18', 'C17@0~A19', 'C17@+~A20']],
+      [67, ['A17', 'A19', 'A20']],
       [68, ['A21', 'A22']],
       [69, ['A22'], [['end', 0, 10]]],
       ['tail', 5, ['A22']],
@@ -248,14 +251,13 @@ export function parsePiece(text) {
 function windowOf({ camera, window }) {
   if (camera in STORY) {
     if (window) throw new RangeError(`The story shot ${camera} has its own window`);
-    return { key: `story:${camera}`, range: STORY[camera] };
+    return { name: camera, key: `story:${camera}`, range: STORY[camera] };
   }
   const name = window ?? CAMERA_WINDOWS[camera][0];
   const range = typeof name === 'string' ? WINDOWS[name] : name;
   if (window && !CAMERA_WINDOWS[camera].includes(window))
     throw new RangeError(`Camera ${camera} has no window ${window}`);
-  // A continuous window has one cursor for all its cameras; any other, one per camera.
-  return { key: CONTINUOUS.has(name) ? `window:${name}` : `${camera}:${range.join('-')}`, range };
+  return { name, key: `${camera}:${range.join('-')}`, range };
 }
 
 /**
@@ -270,13 +272,29 @@ export function fullCut({ fps = FPS } = {}) {
     S = (frames) => frames / fps;
   const cursors = new Map(),
     footageEnd = new Map();
-  const take = (spec, frames) => {
-    const { key, range } = windowOf(spec);
-    const from = cursors.get(key) ?? F(range[0]);
-    if (from + frames > F(range[1]))
-      throw new RangeError(`${spec.camera} has used its window ${range.join('-')} (needs ${S(frames).toFixed(2)} s more)`);
+  // Each chapter's story only moves on (tools/shot/story-clock.mjs): a piece starts where the chapter's story stands, or
+  // later where its window opens, and after its camera's own last use of the window, so no moment is shown twice. A
+  // shot of the free window shows no story (the train is hidden there) and is marked timeless; an explainer's
+  // placeholder outside the story's window takes its camera's next unused seconds, marked a placeholder (its footage
+  // replaces it).
+  let story = -Infinity;
+  const take = (spec, frames, placeholder) => {
+    const { name, key, range } = windowOf(spec),
+      own = cursors.get(key) ?? F(range[0]),
+      end = F(range[1]),
+      forward = Math.max(own, story),
+      timeless = name === 'free',
+      // A placeholder joins the story only where the story already stands in its window (no jump ahead for it).
+      fits = !timeless && forward + frames <= end && !(placeholder && F(range[0]) > story),
+      from = fits ? forward : own;
+    if (from + frames > end || (!fits && !timeless && !placeholder))
+      throw new RangeError(`${spec.camera} has no ${S(frames).toFixed(2)} s left in its window ${range.join('-')} after story ${S(story).toFixed(2)} s`);
     cursors.set(key, from + frames);
-    return spec.camera in STORY ? [S(from), S(from + frames)] : [S(from), S(from + frames), spec.camera];
+    if (fits) story = from + frames;
+    const span = spec.camera in STORY ? [S(from), S(from + frames)] : [S(from), S(from + frames), spec.camera];
+    if (timeless) span.push({ timeless: true });
+    else if (!fits) span.push({ placeholder: true });
+    return span;
   };
   const chapters = [],
     pieces = [],
@@ -291,6 +309,7 @@ export function fullCut({ fps = FPS } = {}) {
       cards = [],
       start = film,
       opened = time;
+    story = -Infinity;
     const place = (piece, frames, cue) => {
       const entry = { cue, kind: piece.kind, from: S(time), to: S(time + frames), frames: [time, time + frames] };
       time += frames;
@@ -301,7 +320,7 @@ export function fullCut({ fps = FPS } = {}) {
       if (piece.kind === 'graphic') Object.assign(entry, { footage: id, at: S(at) });
       else {
         const spec = piece.kind === 'film' ? piece : piece.placeholder;
-        spans.push(take(spec, frames));
+        spans.push(take(spec, frames, piece.kind === 'explainer'));
         const filmAt = { footage: 'last-train-full', at: S(film), atFrame: film };
         film += frames;
         if (piece.kind === 'film') Object.assign(entry, filmAt, { camera: spec.camera });

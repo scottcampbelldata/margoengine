@@ -95,6 +95,10 @@ export function timetable(track) {
     // The full cut's continuous sequences: the cold open's crossing and chapter one's line.
     run(200, 884, 5.4),
     run(300, forest - 7.2, 6),
+    // Chapter four through the tunnel, chapters two and seven past it, the free window's hidden train.
+    run(600, 1098, 6.3),
+    run(700, 1600, 12),
+    run(1000, 4000, 0),
   ];
   const at = (t) => runs.findLast((r) => t >= r.start) ?? runs[0];
   return { runs, forest, front: (t) => at(t).front(t - at(t).start), speed: (t) => Math.max(0, at(t).speed(t - at(t).start)), run: at };

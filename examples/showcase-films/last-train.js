@@ -265,6 +265,12 @@ const FRONT_BUFFER = 6.53;
 // Chapter one (buildTrain RUNS): from the forest edge as shot 2 sees the train pass it (its 20 s at 300 s), then at
 // 6 m/s out onto the gorge viaduct, where the broadsides stand clear of the forest; car B is still on it at 361 s.
 const CROSSING = run(200, 884, 5.4);
+// Chapter four (story 600 to 680 s): the cars just inside the lower portal (chainage 1070) at 600 s, through the
+// tunnel at 6.3 m/s, the locomotive out of the upper portal (1555) at about 670 s. Chapters two and seven (700 to
+// 840 s): daylight from beyond the upper portal over the second and third viaducts. From 1000 s (the free window) the
+// train stands hidden at the far end of the line: those shots show no story.
+const FREE = 1000;
+const CHAPTER_RUNS = [run(600, 1098, 6.3), run(700, 1600, 12), run(FREE, 4000, 0)];
 const CAR_A_OFFSET = -15.41;
 const TWO_CARRIAGES = {
   vehicles: [
@@ -642,6 +648,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     ARRIVAL,
     CROSSING,
     run(300, forestChainage - 7.2, 6),
+    ...CHAPTER_RUNS,
   ];
   const runAt = (t) => RUNS.findLast((r) => t >= r.start) ?? RUNS[0];
   const consists = RUNS.map((r, i) => {
@@ -1535,7 +1542,8 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   // An asset explainer in the valley: its assets placed on our viaduct, line or slopes, its own camera; the train only
   // when it has a story time for it (C20), else kept away.
   const explainer = VALLEY_EXPLAINER ? await mountExplainer(engine, VALLEY_EXPLAINER, { height, track, s2w, onViaduct, valleyByName }, { signal }) : null;
-  if (explainer && !explainer.story) train.root.visible = false;
+  const trainShown = (time) => !(explainer && !explainer.story) && time < FREE;
+  train.root.visible = trainShown(explainer?.story?.(0) ?? 0);
   const occlusion = new GTAO({ radius: 0.6, slices: 4, steps: QUALITY.gtaoSteps });
   for (const model of [train, ...valleyModels, ...(explainer?.models ?? [])]) occlusion.add(model);
   let aerial = null;
@@ -1600,9 +1608,10 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       turnAbout('CarA_EntranceDoor_R1', [0, 1, 0], -1.45 * door, [1.295, 0.92, 7.56]);
       for (const { name, open, angle, hinge } of doors) turnAbout(name, [0, 1, 0], angle * open(time), hinge);
       swing(time, frames[A].ride);
-      // The tunnel: chainage 1070 to 1555 on the third run (62 to 90.5 s); lamps come on as it closes over.
-      const run3 = RUNS[2].front(time - RUNS[2].start);
-      const tunnel = time >= 28 && time < 100 ? smoothstep(1060, 1085, run3) * (1 - smoothstep(1560, 1600, run3 - 47)) : 0;
+      train.root.visible = trainShown(time);
+      // The tunnel (chainage 1070 to 1555) on whichever run the train is on; the lamps come on as it closes over.
+      const on = runAt(time), front = on.front(time - on.start);
+      const tunnel = smoothstep(1060, 1085, front) * (1 - smoothstep(1560, 1600, front - 47));
       // The carriage's baked sky bounce and its live sky go dark as the tunnel closes over it.
       for (const app of carLight) app.intensity = app.ambient = 1 - tunnel;
       // Sun shadows reach as far as each shot needs: inside the car the four cascades share 25 m, so the window patches

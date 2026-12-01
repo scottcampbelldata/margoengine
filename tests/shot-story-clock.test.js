@@ -21,3 +21,9 @@ test('storyClockFaults: a flashback may step back; an overlap may repeat the las
 test('storyClockFaults: a span that does not run forward is an error', () => {
   assert.throws(() => storyClockFaults([[4, 4, 'A1']]), TypeError);
 });
+
+test('storyClockFaults: timeless and placeholder spans are passed over; the next is held to the last story span', () => {
+  const spans = [[10, 14, 'A1'], [1000, 1005, 'B11', { timeless: true }], [3, 8, 'A2c', { placeholder: true }], [14, 18, 'A2']];
+  assert.deepEqual(storyClockFaults(spans), []);
+  assert.equal(storyClockFaults([[10, 14, 'A1'], [1000, 1005, 'B11', { timeless: true }], [12, 16, 'A2']]).length, 1);
+});

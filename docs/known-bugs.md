@@ -6,7 +6,7 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-12-01: Last Train's chapters two to eight still replay story moments from cut to cut (KB-FILM-STORYLOOP1, examples)
+### Fixed 2026-12-01: Last Train's chapters replayed story moments from cut to cut (KB-FILM-STORYLOOP1, examples)
 
 - **Repro:** `storyClockFaults` (tools/shot/story-clock.mjs) over each chapter of `fullCut()` in
   examples/showcase-films/last-train-full.js: chapters two to eight report 19, 3, 20, 6, 7, 8 and 5 backward steps.
@@ -14,8 +14,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   forest 12 s, the tunnel 27.5 s), so every camera restarted the same moment. Scott on preview-02: the opening minute
   "jumps all over and seems to be on a loop". **Fixed for the cold open and chapter one:** each has its own continuous
   run on the story clock (`crossing` 200 to 253 s, `line` 300 to 361 s, `CONTINUOUS` windows sharing one cursor), and
-  examples/showcase-films/tests/last-train-full.test.mjs fails on a backward step in either. The rest need a run each,
-  timed to their chapters' pieces, the same way.
+  examples/showcase-films/tests/last-train-full.test.mjs fails on a backward step in either. **Fixed for every
+  chapter:** `fullCut` keeps one story cursor a chapter (a piece starts where the chapter's story stands and after its
+  camera's own last use of its window), chapter four runs through the tunnel on its own run (story 600 to 680 s, 6.3
+  m/s, named interior cameras in place of the walk), chapters two and seven on a daylight run past the upper portal
+  (700 to 840 s), shots with no story in them in a free window where the train stands hidden (1000 s on), and
+  explainers' placeholders outside the story's window are marked and passed over (their footage replaces them).
+  The test now checks every chapter.
 
 ### Open 2026-12-01: the alps-subalpine world's climate puts the thermal tree line near 1,550 m on real Albula terrain (KB-BIOMES-ALPSTREELINE1, biomes)
 

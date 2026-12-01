@@ -125,10 +125,16 @@ test('a re-voiced cue sheet is read in N001 to N069 order, and one missing a par
   assert.throws(() => cueSeconds(sheet.slice(1)), /N001/);
 });
 
-test('the cold open and chapter one run on one forward story clock: no cut replays a moment another showed', () => {
+test('every chapter runs on one forward story clock: no cut replays a moment another showed', () => {
   // Scott on preview-02 (2026-12-01): the opening minute "jumps all over and seems to be on a loop", every camera
-  // restarting the viaduct's 16 s. The later chapters are listed in docs/known-bugs.md until each has its own run.
-  for (const chapter of cut.chapters.slice(0, 2)) assert.deepEqual(storyClockFaults(chapter.spans), [], chapter.name);
+  // restarting the viaduct's 16 s. Only shots with no story in them (timeless, the train hidden) and explainers'
+  // placeholders outside the story's window are passed over.
+  for (const chapter of cut.chapters) assert.deepEqual(storyClockFaults(chapter.spans), [], chapter.name);
+  const marked = cut.chapters.flatMap((c) => c.spans.filter((s) => s[3]));
+  for (const [a, , camera, mark] of marked) {
+    if (mark.timeless) assert.ok(a >= 1000, `${camera} at ${a} s is timeless outside the free window`);
+    else assert.ok(mark.placeholder, `${camera} at ${a} s`);
+  }
 });
 
 test('the cut is whole frames at 24, 25, 30 and 60 fps: every shot, piece, span and card; chapters a frame from their slots', async () => {
