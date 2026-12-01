@@ -209,13 +209,20 @@ fn areaSample(l: Light, p: vec3f, n: vec3f) -> vec4f {
   return vec4f(p + hit * d, q.w);
 }
 
-// Every light at p (normal n, on face own): windowed inverse power falloff and spot cones (the terms
-// @margoengine/bvh/bake evaluates on the CPU), one sample of each rectangle and tube, and one sample of the emitting
-// triangles, chosen by power; with mis, that sample carries the power-heuristic weight against the next path segment.
-fn directLight(p: vec3f, n: vec3f, own: u32, mis: bool) -> vec3f {
+var<private> nextHit: BVHHit;
+var<private> nextOrigin: vec3f;
+var<private> nextDir: vec3f;
+
+// Every ray of one path vertex p (normal n, on face own), through one bvhTrace call (KB-COMPAT-FXCTIME1: Direct3D's
+// compiler inlines every call, so each call site of the walk is a copy of it): a shadow ray to every light (windowed
+// inverse power falloff and spot cones, the terms @margoengine/bvh/bake evaluates on the CPU), one sample of each
+// rectangle and tube and one of the emitting triangles, chosen by power (with mis, weighted by the power heuristic
+// against the next segment), and last the cosine-weighted next segment, a closest hit left in nextHit. Returns the
+// direct light.
+fn vertexRays(p: vec3f, n: vec3f, own: u32, mis: bool) -> vec3f {
   var e = vec3f(0.0);
   let count = params.lights + select(0u, 1u, params.emitters > 0u);
-  for (var i = 0u; i < count; i++) {
+  for (var i = 0u; i <= count; i++) {
     var dir = vec3f(0.0, 1.0, 0.0);
     var add = vec3f(0.0);
     var start = p;
@@ -223,7 +230,14 @@ fn directLight(p: vec3f, n: vec3f, own: u32, mis: bool) -> vec3f {
     var far = 3.4e38;
     skipFace = own;
     skipLight = BVH_MISS;
-    if (i == params.lights) {
+    if (i == count) {
+      nextOrigin = p + n * params.bias;
+      nextDir = hemisphere(n);
+      dir = nextDir;
+      start = nextOrigin;
+      near = 0.0;
+      skipFace = BVH_MISS;
+    } else if (i == params.lights) {
       // Emitting triangle by power (binary search of the cumulative table), then a uniform point on it.
       let base = params.lights * 4u;
       let r0 = random();
@@ -300,10 +314,9 @@ fn directLight(p: vec3f, n: vec3f, own: u32, mis: bool) -> vec3f {
         }
       }
     }
-    // One bvhAny call for every kind of light, so the traversal is one copy (KB-COMPAT-FXCTIME1).
-    var blocked = BVH_MISS;
-    if (far > near) { blocked = bvhAny(start, dir, near, far, 0u).face; }
-    if (blocked == BVH_MISS) { e += add; }
+    var h = BVHHit(far, BVH_MISS, vec3f(0.0), false);
+    if (far > near) { h = bvhTrace(start, dir, near, far, 0u, i < count); }
+    if (i == count) { nextHit = h; } else if (h.face == BVH_MISS) { e += add; }
   }
   return e;
 }
@@ -331,8 +344,8 @@ fn bake(@builtin(global_invocation_id) id: vec3u) {
   let own = bitcast<u32>(a.w);
   rng = pcg(i ^ pcg(params.frame ^ pcg(params.seed)));
   // One cosine-weighted path: its first segment is the AO ray; each bounce adds the light reflected at the hit. Vertex
-  // 0 is the texel, vertex k the k-th hit: one directLight and one bvhClosest call for all of them, so Direct3D's
-  // compiler, which inlines every call, keeps one copy of each traversal (KB-COMPAT-FXCTIME1).
+  // 0 is the texel, vertex k the k-th hit: one vertexRays call for all of them, so Direct3D's compiler, which inlines
+  // every call, keeps one copy of the traversal (KB-COMPAT-FXCTIME1).
   var light = vec3f(0.0);
   var open = 1.0;
   var x = p;
@@ -363,17 +376,15 @@ fn bake(@builtin(global_invocation_id) id: vec3u) {
       throughput *= vec3f(t0.w, t1.w, t2.w);
       face = hit.face;
     }
-    let direct = directLight(x, hn, face, bounce < params.bounces);
+    let direct = vertexRays(x, hn, face, bounce < params.bounces);
     if (bounce == 0u) {
       light = direct;
     } else {
       light += throughput * direct;
     }
-    origin = x + hn * params.bias;
-    dir = hemisphere(hn);
-    skipFace = BVH_MISS;
-    skipLight = BVH_MISS;
-    hit = bvhClosest(origin, dir, 0.0, 3.4e38, 0u);
+    origin = nextOrigin;
+    dir = nextDir;
+    hit = nextHit;
     if (bounce == 0u) {
       open = select(1.0, 0.0, hit.face != BVH_MISS && hit.distance < params.aoDistance);
       if (params.physical == 0u) { light *= open; }

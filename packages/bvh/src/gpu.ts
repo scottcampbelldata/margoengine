@@ -73,7 +73,8 @@ export interface GPUBVHBindingOptions {
 /**
  * WGSL for walking a tree inside your own shader: declares the five bindings {@link GPUMeshBVH.bindings} fills, and
  * `bvhClosest(origin, direction, near, far, side)` and `bvhAny(...)`, both answering a `BVHHit` (`face` is `BVH_MISS` for
- * a miss). `side` is 0 double, 1 front, 2 back. `direction` need not be unit length; distances are lengths in the
+ * a miss), and `bvhTrace(origin, direction, near, far, side, any)`, either from one call site (a kernel casting both
+ * kinds of ray through it holds one copy of the walk where a compiler inlines calls). `side` is 0 double, 1 front, 2 back. `direction` need not be unit length; distances are lengths in the
  * tree's space.
  */
 export function bvhWGSL({ group = 0, binding = 0, accept }: GPUBVHBindingOptions = {}): string {
@@ -187,6 +188,11 @@ fn bvhClosest(origin: vec3f, direction: vec3f, near: f32, far: f32, side: u32) -
 fn bvhAny(origin: vec3f, direction: vec3f, near: f32, far: f32, side: u32) -> BVHHit {
   if (dot(direction, direction) == 0.0) { return BVHHit(far, BVH_MISS, vec3f(0.0), false); }
   return bvhWalk(bvhRay(origin, direction, near, far), side, true);
+}
+// Either query from one call site: a kernel that casts both kinds of ray through it inlines the walk once.
+fn bvhTrace(origin: vec3f, direction: vec3f, near: f32, far: f32, side: u32, any: bool) -> BVHHit {
+  if (dot(direction, direction) == 0.0) { return BVHHit(far, BVH_MISS, vec3f(0.0), false); }
+  return bvhWalk(bvhRay(origin, direction, near, far), side, any);
 }
 `;
 }

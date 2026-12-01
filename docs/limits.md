@@ -5109,8 +5109,9 @@ samples; every bounce vertex takes one of each; the GPU takes one of each per pa
   The lightmap of an emitting surface holds the light arriving there, never its own emission.
 - MIS (power heuristic) pairs emitter samples with the cosine paths only when `bounces` is above 0; without bounces
   emitters are light-sampled only (noisier very close to a large emitter).
-- The GPU kernel grew from 15,540 to 21,919 characters once inlined (KB-COMPAT-FXCTIME1 counts; the BVH walk stays at
-  two copies); the WebGL2 layer's run of `tests/gpu.browser.mjs` (Intel Arc 140V, Edge) finished in 16 s in all.
+- The GPU kernel is 16,373 characters once inlined (KB-COMPAT-FXCTIME1 counts): every shadow ray and the next path
+  segment go through one `bvhTrace` call, one copy of the BVH walk (it was two, and 21,919 characters with the area
+  samplers); the WebGL2 layer's run of `tests/gpu.browser.mjs` (Intel Arc 140V, Edge) took 12 s in all (16 s before).
 - Directional bakes give each rectangle, tube and the emitters together one direction per texel (their
   luminance-weighted mean sample direction); probes see emissive faces only through their gather rays.
 

@@ -575,6 +575,10 @@ const code = `${bvhWGSL({group: 1, binding: 0})}
 console.log(code.length);
 ```
 
+`bvhTrace(origin, direction, near, far, side, any)` answers either query from one call site: a kernel that casts both
+kinds of ray through it holds one copy of the walk where the compiler inlines every call (Direct3D's, under the WebGL2
+layer; KB-COMPAT-FXCTIME1), as `@margoengine/lightmap/gpu` does.
+
 | Option | Where | Default |
 | --- | --- | --- |
 | `mode` | `raycast`, `encodeTrace` | `'closest'`; `'any'` stops at the first hit found, which need not be the nearest |
