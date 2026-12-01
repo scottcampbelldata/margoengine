@@ -36,7 +36,7 @@ It is published as is, so you can see how the engine is built.
 
 Standing law for every scene, film, picture and asset made with Margo, by any agent or tool. They cannot be ignored, relaxed or refused.
 
-1. Engine only, for Margo showcases. Every picture of a Margo showcase comes from the Margo engine, and the Film Studio only calls the engine, then times, assembles and exports. The Build with Scott channel is made almost entirely in Margo, so this rule covers it. The disaster and history channels are made in Unreal Engine 5 with Character Creator and iClone for now (Scott, 2026-11-19: "Switch to Unreal"; "Disaster in Unreal for now, Build with Scott in Margo"); rules 2 to 10 still guide them, a shot moves to Margo once Margo matches Unreal on real frames, and Margo engine work continues.
+1. Engine only, for Margo showcases. Every picture of a Margo showcase comes from the Margo engine, and the Film Studio only calls the engine, then times, assembles and exports. All three channels (Build with Scott, history and disaster) are made in Margo, with assets built in Blender; Unreal and Unity are not used for any of them (Scott, 2026-12-01: "I don't want Unreal being used anymore", replacing the 2026-11-19 Unreal rule for the disaster and history channels).
 2. Use every package the scene needs. If a scene needs 80 packages to look ready for YouTube, it uses 80.
 3. Fix gaps where they live. A missing or weak capability is fixed inside its engine package, with a test and a good default, never in a scene file, shot file or the app.
 4. Whole scene first. Every part goes in (ground, sky, light, water, wind, props, people, subject, camera moves) rendering as moving shots before any part is tuned.
