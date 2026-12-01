@@ -5,6 +5,7 @@ import { Engine, TransformStore } from '../../core/dist/extension.js';
 import { extendedMaterials } from '../dist/extended.js';
 import { parseGLTF } from '../dist/pbr.js';
 import { PBRInstances, instancing } from '../dist/pbr-instancing.js';
+import { BASE_DEVICE } from '../../shared/base-device.js';
 import { Shadows } from '../../shadows/dist/index.js';
 import { Clustered } from '../../clustered/dist/index.js';
 import { EnvironmentLighting, Fog } from '../../environment/dist/index.js';
@@ -40,6 +41,19 @@ const multiply = (a, b) =>
   );
 const near = (a, b, label) =>
   a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-5, `${label}[${i}]: ${v} != ${b[i]}`));
+
+test('PBRInstances: a device stand-in (a light probe capture) shares the device buffer instead of destroying it', () => {
+  const gpu = mockGPU(),
+    m = new PBRInstances(4),
+    // As environment/probes' capture device: a proxy that answers BASE_DEVICE with the device it wraps.
+    stand = new Proxy(gpu.device, { get: (t, p) => (p === BASE_DEVICE ? t : Reflect.get(t, p)) });
+  const first = m.upload(gpu.device);
+  let destroyed = false;
+  first.destroy = () => (destroyed = true);
+  assert.equal(m.upload(stand), first, 'the capture draws from the frame buffer');
+  assert.equal(m.upload(gpu.device), first, 'and the frame keeps it');
+  assert.equal(destroyed, false, 'never destroyed under a frame still being encoded');
+});
 
 test('PBRInstances: identity defaults, validated setters, dirty-range uploads, count and mirrored', () => {
   const gpu = mockGPU(),

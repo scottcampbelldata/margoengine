@@ -7,6 +7,7 @@ import { engineRuntime } from '@margoengine/core/extension';
 import { composeMatrix } from '@margoengine/math/mat4';
 import { meshWorldMatrix } from '@margoengine/math/mesh';
 import { instanceLayout, instanceMatrix } from '../../shared/instances.js';
+import { baseDevice } from '../../shared/base-device.js';
 import { instancedShader } from './instanced-shader.js';
 import type { TextureTransform } from './pbr.js';
 import type { GLTFAsset } from './asset.js';
@@ -208,7 +209,10 @@ export class PBRInstances {
       this.low = 0;
       this.high = this.capacity;
     }
-    if (this.device !== device || !this.gpu) {
+    // Keyed by the base device: a light probe capture draws through a stand-in of the same device, and a new buffer
+    // there destroyed the one the frame's encoded draws still use ("used in submit while destroyed").
+    const base = baseDevice(device);
+    if (this.device !== base || !this.gpu) {
       this.gpu?.destroy();
       this.gpu = device.createBuffer({
         size: this.data.byteLength,
@@ -216,7 +220,7 @@ export class PBRInstances {
         // for instance motion vectors (@margoengine/taa).
         usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST | GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
       });
-      this.device = device;
+      this.device = base;
       this.low = 0;
       this.high = this.capacity;
     }
