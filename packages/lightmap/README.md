@@ -354,15 +354,29 @@ or a live `GPULightmapBaker`, whose texture is drawn as it improves.
 ```ts
 import { Engine } from 'margoengine/core';
 import { loadGLTF } from 'margoengine/gltf/pbr';
-import { applyLightmap, decodeLightmap } from 'margoengine/lightmap/apply';
+import { applyLightmap } from 'margoengine/lightmap/apply';
+import { bakeMeshLightmap, modelLightmapMeshes } from 'margoengine/lightmap/mesh';
 
 const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
-const car = await loadGLTF(engine, '/carriage.glb');
-const bake = decodeLightmap(await (await fetch('/carriage-body.mglm')).arrayBuffer());
-const lit = applyLightmap(car, bake, { ambient: 'occlude' });
+const car = await loadGLTF(engine, '/model.glb');
+const lit = [];
+for (const { mesh, primitives, instances } of modelLightmapMeshes(car)) {
+  if (instances) continue;
+  // The sun's bounce only (its direct light is drawn live) and the sky visibility over 50 m.
+  const bake = await bakeMeshLightmap(mesh, {
+    width: 64,
+    radiometry: 'physical',
+    lights: [{ type: 'directional', direction: [-0.37, 0.47, 0.8], intensity: 3 }],
+    bounces: 1,
+    aoDistance: 50,
+  });
+  lit.push(applyLightmap(car, bake, { primitives, ambient: 'occlude' }));
+}
 // In the tunnel: no sky through the windows, no bounce of it.
-lit.intensity = 0;
-lit.ambient = 0;
+for (const app of lit) {
+  app.intensity = 0;
+  app.ambient = 0;
+}
 engine.start();
 ```
 
