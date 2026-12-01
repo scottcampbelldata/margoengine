@@ -426,7 +426,8 @@ A model loaded with `@margoengine/gltf/pbr`'s `loadGLTF` bakes node by node at i
 `TEXCOORD_1`): `modelLightmapMeshes(model, filter?)` (`./mesh`) gives one record per mesh node, its primitives'
 triangles together with normals and UV1 in the model's space (the file's node transforms, the rest pose), the indices
 of those primitives in `model.primitives`, and for an `EXT_mesh_gpu_instancing` node its instances' matrices (bake
-those through `instanceAtlas`). Primitives without `TEXCOORD_1`, points and lines are left out; `filter(name, node)`
+those through `instanceAtlas`). Primitives without `TEXCOORD_1`, points and lines, and see-through ones (alpha
+`BLEND` or `KHR_materials_transmission`: window glass lets the bake's light through) are left out; `filter(name, node)`
 picks nodes. Bake once, keep it: `encodeLightmap(bake)` (`./apply`) writes the bytes a player needs (size, RGBA8
 lightmap, its scale, the radiometry and a directional bake's maps; a 32-byte header, little-endian), and
 `decodeLightmap(bytes)` reads them back into a bake that `applyLightmap(model, bake, { primitives })` draws, with no

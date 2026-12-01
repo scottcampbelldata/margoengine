@@ -38,6 +38,10 @@ export interface LightmapModelSource {
                 readonly nodes?: readonly number[];
             }[];
             readonly scene?: number;
+            readonly materials?: readonly {
+                readonly alphaMode?: string;
+                readonly extensions?: Readonly<Record<string, unknown>>;
+            }[];
         };
     };
     readonly primitives: readonly {
@@ -46,6 +50,7 @@ export interface LightmapModelSource {
         readonly indices: Uint32Array;
         readonly definition?: {
             readonly attributes?: Readonly<Record<string, number>>;
+            readonly material?: number;
         };
         readonly topology?: string;
         readonly instances?: {

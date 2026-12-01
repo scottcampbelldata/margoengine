@@ -41,6 +41,7 @@ const model = {
         { name: 'Post', translation: [0, 0, 5] },
         { name: 'Sign' },
       ],
+      materials: [{}, { alphaMode: 'BLEND' }, { extensions: { KHR_materials_transmission: {} } }],
     },
   },
   primitives: [
@@ -57,10 +58,13 @@ const model = {
       },
     },
     { nodeIndex: 3, vertices: vertices(floorPoints, quadUV), indices: new Uint32Array([0, 1, 2]), definition: { attributes: { POSITION: 0 } } },
+    // Window glass on the floor node, blended and transmissive: light passes it, so neither bakes nor blocks.
+    { nodeIndex: 1, vertices: vertices(floorPoints, quadUV), indices: new Uint32Array([0, 1, 2]), definition: { attributes: { POSITION: 0, TEXCOORD_1: 1 }, material: 1 } },
+    { nodeIndex: 1, vertices: vertices(floorPoints, quadUV), indices: new Uint32Array([0, 1, 2]), definition: { attributes: { POSITION: 0, TEXCOORD_1: 1 }, material: 2 } },
   ],
 };
 
-test('a node’s primitives bake together at their UV1, placed by the file’s node transforms', async () => {
+test('a node’s opaque primitives bake together at their UV1, placed by the file’s node transforms', async () => {
   const meshes = modelLightmapMeshes(model);
   assert.deepEqual(
     meshes.map((m) => [m.name, m.primitives]),

@@ -205,13 +205,17 @@ export interface LightmapModelSource {
       readonly nodes?: readonly ModelNode[];
       readonly scenes?: readonly { readonly nodes?: readonly number[] }[];
       readonly scene?: number;
+      readonly materials?: readonly {
+        readonly alphaMode?: string;
+        readonly extensions?: Readonly<Record<string, unknown>>;
+      }[];
     };
   };
   readonly primitives: readonly {
     readonly nodeIndex: number;
     readonly vertices: Float32Array;
     readonly indices: Uint32Array;
-    readonly definition?: { readonly attributes?: Readonly<Record<string, number>> };
+    readonly definition?: { readonly attributes?: Readonly<Record<string, number>>; readonly material?: number };
     readonly topology?: string;
     readonly instances?: { readonly data: Float32Array; readonly count: number };
   }[];
@@ -271,8 +275,9 @@ function multiply(a: ArrayLike<number>, b: ArrayLike<number>): number[] {
  * The meshes of a loaded glTF PBR model to bake at their own lightmap UVs (glTF TEXCOORD_1), one per mesh node: its
  * primitives' triangles together, with normals and UV1, placed by the file's node transforms (the rest pose; a model
  * bakes once, in its own space, and its lightmaps hold wherever it is placed, since the lights are given in that space
- * too). Primitives without TEXCOORD_1 and point and line primitives are left out; `filter` picks nodes by name and
- * index. Bake each with `bakeMeshLightmap` or a `GPULightmapBaker` (an instanced node through `instanceAtlas`), keep
+ * too). Primitives without TEXCOORD_1, point and line primitives, and see-through ones (alpha `BLEND` or
+ * `KHR_materials_transmission`: window glass the bake's light must pass, which its opaque triangles would block and
+ * which draws no lightmap) are left out; `filter` picks nodes by name and index. Bake each with `bakeMeshLightmap` or a `GPULightmapBaker` (an instanced node through `instanceAtlas`), keep
  * the bake with `encodeLightmap`, and draw it with `applyLightmap(model, bake, { primitives })` (`./apply`).
  */
 export function modelLightmapMeshes(
@@ -299,6 +304,8 @@ export function modelLightmapMeshes(
   const groups = new Map<number, number[]>();
   primitives.forEach((p, i) => {
     if (p.topology || p.definition?.attributes?.TEXCOORD_1 === undefined) return;
+    const material = doc.materials?.[p.definition.material ?? -1];
+    if (material?.alphaMode === 'BLEND' || material?.extensions?.KHR_materials_transmission) return;
     if (!filter(nodes[p.nodeIndex]?.name ?? '', p.nodeIndex)) return;
     const list = groups.get(p.nodeIndex) ?? [];
     list.push(i);
