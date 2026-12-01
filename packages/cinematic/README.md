@@ -383,6 +383,60 @@ Where the numbers come from:
 - Vibration: EN 12299's mean comfort index N_MV = 6 sqrt(a_x95^2 + a_y95^2 + a_z95^2), 1 to 2 for good comfort (Dumitriu and Stanica 2021), split equally between side to side and up and down at the body's 1 Hz.
 - The standing rider: an inverted pendulum on the ankles under delayed stiffness and damping control (Peterka 2002), with healthy adults' measured stiffness 1.58 and damping 0.527 s (both over m g h) and a 132 ms delay (Campbell et al. 2022). Under a steady acceleration a it leans by atan(a / g) along the felt gravity; when braking begins it tips forward first, then settles leaning back. The centre of mass is taken at hip height (Drillis and Contini 1966).
 
+## A train on its track
+
+`RailTrack` and `RailConsist` put a whole train on its rails for a shot. Every wheelset rolls on the rail heads, each bogie frame sits on its wheelsets, and only the car bodies ride on their springs (`VehicleRide`), so the body leans out of a curve and dips when braking while the wheels never leave the rails. Give the track as top-of-rail points along its centreline, at any spacing (a survey's uneven samples are fine), with an optional cant at each point; the train's place is a distance along it over time.
+
+```ts
+import {RailConsist, RailTrack} from 'margoengine/cinematic/rail';
+// 400 m of line: straight, then a 200 m radius curve to the right, canted 0.06 rad, every 2 m.
+const points: number[][] = [], cant: number[] = [];
+for (let i = 0, x = 0, z = 0, heading = 0; i < 200; i++) {
+  points.push([x, 500 + 0.01 * i, z]);
+  cant.push(i > 80 ? 0.06 : 0);
+  if (i > 80) heading -= 2 / 200;
+  x += 2 * Math.sin(heading);
+  z += 2 * Math.cos(heading);
+}
+const track = new RailTrack({points, cant});
+// A locomotive and a carriage, metres along the train from its front buffer (+ forward).
+const train = new RailConsist({
+  track,
+  vehicles: [
+    {bogies: [-2.9, -10.1], axles: [1.2, -1.2], wheelRadius: 0.47, origin: -6.5},
+    {bogies: [-15.9, -27.9], axles: [0.9, -0.9], wheelRadius: 0.35},
+  ],
+  distance: (t) => 40 + 12 * t, // 12 m/s
+  ride: {rider: 'seated', seed: 3},
+});
+train.at(14);
+const carriage = train.vehicles[1];
+// The body in the world; bogies and wheelsets in their parent's frame, for glTF nodes under the body and the bogie.
+console.log(carriage.body.position, carriage.body.quaternion, carriage.ride?.roll);
+console.log(carriage.bogies[0].local.position, carriage.wheelsets[0][1].local.quaternion);
+```
+
+`RailTrack` options: `points` (required, two or more `[x, y, z]`, +y up) and `cant` (radians per point, positive raising the left rail; default 0). `at(distance)` gives the rail-top centre and the unit `forward`, `up` and `right` there, running straight on past either end; `length` is the track's length and `distances` each point's distance along it.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `track` | required | The `RailTrack`. |
+| `vehicles` | required | `{bogies, axles, wheelRadius, origin}` per vehicle, metres along the train from its reference point, + forward. |
+| `vehicles[].bogies` | required | Bogie centres, front first, two or more. A two-axle wagon gives its axles here and `axles: [0]`. |
+| `vehicles[].axles` | `[1.25, -1.25]` | Each axle's offset from its bogie centre, front first. |
+| `vehicles[].wheelRadius` | `0.46` | Wheel radius on the tread, metres. |
+| `vehicles[].origin` | midway between the end bogies | Where the body model's origin (at rail level) is along the train. |
+| `distance` | required | `(time) => metres`: the reference point's distance along the track. Keep it smooth; the ride reads its accelerations. |
+| `ride` | `{}` | `VehicleRide`'s options for the bodies (vehicle k's seed is `seed + k`), or `null` for bodies fixed on their bogies. |
+
+After `at(time)`, each of `vehicles` has `body`, `bogies` and `wheelsets` (per bogie), each with a world `position` and `quaternion` (`[x, y, z, w]`, the part's +x left, +y up, +z forward) and the same in its parent's frame as `local` (the body's is the world): a bogie's origin is at rail level under its pivot, a wheelset's on its axle, turned by the distance rolled. `ride` is the body's `VehicleRide` (`toWorld`, `gravity`, `roll`, `pitch`), or null.
+
+How it is built:
+
+- The vehicle is the chain of a railway vehicle: wheelsets on the rails, the bogie frame on the wheelsets through the primary suspension, the car body on the bogies through the secondary suspension (Iwnicki, ed., *Handbook of Railway Vehicle Dynamics*, 2006, ch. 3). The bogie frame lies on the chord of its axles; the body on the chord of its end bogies' pivots, then rides. The primary suspension's few millimetres of travel are left out.
+- The track is a cubic Hermite curve through the points with knots at their chord distances and three-point (Bessel) slopes (de Boor, *A Practical Guide to Splines*, 1978), so it has no step in height or grade and its distance is the arc length to within about 1e-5, even across uneven spacing. A curve through the points by their index instead runs faster across a long gap, and a riding body lurches there.
+- Cant turns the track's up and right about its centreline, linearly between points.
+
 ## Confiner volumes
 
 `CameraConfiner` keeps the camera inside a box or an area of the level, however it got out. The camera keeps looking at the same point. Put it last on a camera, after noise, or in `brain.stages`, where it holds blends between cameras too:

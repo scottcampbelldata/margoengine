@@ -731,6 +731,10 @@
       "types": "./dist/cinematic/ride.d.ts",
       "import": "./dist/cinematic/ride.js"
     },
+    "./cinematic/rail": {
+      "types": "./dist/cinematic/rail.d.ts",
+      "import": "./dist/cinematic/rail.js"
+    },
     "./clustered": {
       "types": "./dist/clustered.d.ts",
       "import": "./dist/clustered.js"

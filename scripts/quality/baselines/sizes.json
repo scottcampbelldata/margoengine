@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25621621,
+  "total": 25625989,
   "history": [
     {
       "date": "2026-10-24",
@@ -17737,6 +17737,12 @@
       "commit": "HEAD",
       "reason": "cinematic/gait 2710 to 3346 B gzip (ceiling 2966 to 3602): a uniform grid over the walker's walls, so a step tests the few walls near the body instead of every wall piece of a carriage (Last Train's page froze building its walks; the walk is identical). The grid is the walls' own index inside the walk; a separate entry would split one data structure. Core plus stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-12-01",
+      "commit": "HEAD",
+      "reason": "New optional entry cinematic/rail (4112 B gzip, ceiling 4368): RailTrack (a C1 track curve of distance with cant) and RailConsist (wheelsets on the rail heads, bogie frames on the wheelsets, car bodies on the bogies carrying VehicleRide), so a train in a shot keeps its wheels on the rails. It loads ride (2139 B, unchanged) and the math quaternion helpers. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17922,6 +17928,7 @@
     "@margoengine/cinematic/ortho": 3133,
     "@margoengine/cinematic/physical-lens": 842,
     "@margoengine/cinematic/ride": 2395,
+    "@margoengine/cinematic/rail": 4368,
     "@margoengine/clustered": 19505,
     "@margoengine/clustered/area": 14762,
     "@margoengine/clustered/area-shapes": 13202,

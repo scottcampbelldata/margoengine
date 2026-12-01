@@ -24357,6 +24357,17 @@ Written from the papers' measurements only; no engine's or companion code read.
 - The pitch coefficient 0.0106 is Margo's estimate: the roll coefficient times (0.72 / 3.3)^2, the secondary springs'
   half spacing over the bogie centres' half spacing (`@margoengine/physics/rail`'s defaults); not measured.
 
+## A train on its track (`@margoengine/cinematic/rail`, 2026-12-01)
+
+- S. Iwnicki (ed.), *Handbook of Railway Vehicle Dynamics*, CRC Press (2006), ch. 3 (A. Orlova and Y. Boronenko,
+  "The anatomy of railway vehicle running gear"), <https://pure.hud.ac.uk/en/publications/handbook-of-railway-vehicle-dynamics/>:
+  the wheelset, the bogie frame on it through the primary suspension and the car body on the bogies through the
+  secondary suspension. Margo keeps that chain: wheelsets on the rail heads, the bogie frame on the chord of its axles,
+  the body on its end bogies' pivots, and only the body rides (VehicleRide); primary deflection is left out.
+- C. de Boor, *A Practical Guide to Splines*, Springer (1978), ch. IV: piecewise cubic Hermite interpolation with the
+  three-point (Bessel) slope estimate on uneven knots. Margo puts the knots at the points' chord distances, so the
+  curve is C1 in distance and its speed stays near 1 across uneven spacing.
+
 ## Hanging strap handles (`@margoengine/physics/straps`, 2026-12-01)
 
 - J. B. Marion and S. T. Thornton, *Classical Dynamics of Particles and Systems* (5th ed., 2004): the plane pendulum,

@@ -69,6 +69,10 @@
     "./ride": {
       "types": "./dist/ride.d.ts",
       "import": "./dist/ride.js"
+    },
+    "./rail": {
+      "types": "./dist/rail.d.ts",
+      "import": "./dist/rail.js"
     }
   },
   "files": [
