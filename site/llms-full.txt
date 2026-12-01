@@ -6160,6 +6160,7 @@ in `packages/cad/test/cad-limits.test.js`).
 | Blender node baking (add-on, 2026-11-07) | Enforced ([bake.py](../tools/blender-addon/bake.py), [exporter.py](../tools/blender-addon/exporter.py)): `bake_size` 16 to 4096 pixels a side (default 1024, 0 off); a UV map on a real object (the bake is laid out on the render UV map, `TEXCOORD_0`; KB-P15a) in the view layer; one bake per material and mesh; Principled base colour, alpha, metallic, roughness, normal and emission only; HDR emission fails. Other surface shaders bake as a dielectric from Cycles' diffuse colour and roughness passes. Matches the node maths within the sampling and rounding bound at 32 x 32 (LIM-401). | A bake is the material seen along each surface normal: Cycles' own bake passes, resampled to the mesh's UV layout. | Effects that depend on the view or the light (Fresnel, Layer Weight, Light Path) are frozen at their value along the normal; detail finer than a texel is lost; transmission, coat, sheen and subsurface fail by name; a metal made of a non-Principled shader exports as a dielectric. | Raise `bake_size`, or use a Principled BSDF for metals and bake view-dependent parts yourself. |
 | Blender extended Principled inputs (`@margoengine/blender/pbr-ext`, 2026-11-07) | Enforced ([exporter.py](../tools/blender-addon/exporter.py)): transmission, IOR (1 to 10), coat, sheen and subsurface as constants only; a coat needs IOR 1.5, a white tint and no coat normal; sheen colour clamps to 1. By method: subsurface is diffuse transmission into a volume as thick as the longest mean free path (Subsurface Radius times Scale), with the base colour as the multiple-scattering albedo; transmission has no thickness, so it is thin-walled. Matches Blender's values within float32 rounding (LIM-408). | glTF's extensions hold one value or texture per input and a fixed coat IOR; Blender's random-walk subsurface has no glTF equal. | Textured inputs of these fail by name; subsurface looks softer or harder than Cycles by object size; glass refracts as a thin sheet. | Bake textured inputs into constants, or model thickness as geometry. |
 | `.margo` file size against glTF (`@margoengine/blender`, accepted difference, 2026-11-10) | Measured ([batch-170-blender.md](whitepaper/batch-170-blender.md)): a 256 x 128 UV sphere shared by 10 objects is 11,227,568 B as `.margo` (2,910,714 B gzip -9) and 4,959,600 B as Blender's glTF (1,160,872 B). By method: a mesh with a UV set or colours always gets the 80-byte vertex layout. | `.margo` stores the interleaved layout the GPU draws from, so loading copies no vertex data; glTF stores only the attributes a mesh has (32 B here) and a loader repacks them. | Downloads are about 2.3 times larger raw and 2.5 times gzipped for meshes without tangents, a second UV set or colours. Load time pending the quiet rerun. | `compressMargoMeshopt` (3,386,244 B, 2,373,541 B gzipped here); a compact export layout is listed in finish-later. |
+| `.margo` file size (`@margoengine/blender`, 2026-12-01) | Enforced ([large-files.test.js](../packages/blender/tests/large-files.test.js), [test_format.py](../tools/blender-addon/tests/test_format.py)): 8 GiB a file (was 256 MiB); 2 GiB of decoded geometry and 2 GiB of decoded images each; files above 256 MiB are version 2 (64-bit offsets), smaller ones stay version 1; the writer streams, the loader holds the download once. Source RGBA8 PNG and JPEG images are carried unchanged. Not yet run: the Blender export of a JPEG-textured scene (dev PC out of disk). | A browser may fail to allocate a multi-GiB buffer; the engine's own allocation error is then the limit. WebP and TIFF sources are re-encoded as PNG. |
 | Blender live link (`@margoengine/blender/live`, 2026-11-07) | Enforced ([live.py](../tools/blender-addon/live.py), [live.ts](../packages/blender/src/live.ts)): one link per Blender session, bound to 127.0.0.1; cross-origin reads only for pages on localhost, 127.0.0.1, [::1] or a .localhost name; a re-export at most every 0.25 s after a geometry, transform or shading update; each version is a whole export (no deltas), fetched with `cache: "no-store"` and capped at the 256 MiB file limit. By method: versions that arrive during a load are coalesced to the newest (LIM-410). | A whole export per edit keeps one file format and one loader. | A large scene re-exports and re-uploads whole on every edit, so the page lags Blender by the export and upload time; baking runs again on each edit (256 px while live). Background Blender runs no timers, so a script must call `tick()` itself. | Lower the live bake size or set it to 0 while editing; export once at full size for the shipped file. |
 | Blender lights and cameras (add-on and `@margoengine/blender/components`, 2026-11-07) | Enforced ([exporter.py](../tools/blender-addon/exporter.py), [components.ts](../packages/blender/src/components.ts)): point, spot and sun lights and perspective or orthographic cameras; area lights, panoramic cameras and lens shift fail by object name; the aspect ratio is the render resolution's at export. By method: 683 lm/W converts a light's power (over 4 pi sr, in candela) and a sun's strength (in lux); Spot Blend becomes the inner cone as outer times (1 - blend), at most 0.999 times outer, as glTF needs inner below outer (KB-P15b: a Spot Blend of 0 exports a 0.1% blend); a Custom Distance of 0 fails by the light's name, as glTF's range must be above 0 (KB-P15c). Directions and projections match Blender to 1e-6 (LIM-417). | glTF's punctual lights and cameras are the target; they have no area light, sensor shift or panorama. | Blender's spot blend falloff and glTF's cone falloff differ in shape; physical intensities are 683 times Blender's numbers, so pass `exposure: 1 / 683` for Blender's look. | Turn an area light into a spot or point light; render panoramas in Blender. |
 | Blender curves, points and volumes (add-on and `@margoengine/blender/curves`, 2026-11-07) | Enforced ([curves.py](../tools/blender-addon/curves.py), [curves.ts](../packages/blender/src/curves.ts)): off by default; a file with shapes (header flag 2) loads only through the curves entry, and a scene with both animation and shapes fails to export by name; custom NURBS knots fail by object name. By method: `evaluateSpline` matches Blender's Convert to Mesh polylines to 2e-5 m for Bezier, poly, Uniform and Endpoint NURBS and Catmull-Rom (LIM-420), and refuses NURBS with Bezier knot modes and cyclic NURBS with Endpoint knots by name. | Blender evaluates those two knot cases with rules not yet matched; the control data is in the file. | A beveled or extruded curve exports as its spline, not its surface. Volumes keep Blender's Z-up object space inside the OpenVDB file; the node's matrix places them. | Convert it to a mesh for the surface. |
@@ -13979,7 +13980,7 @@ height up to 128 px, as its circle of confusion does, so a 2x shot keeps the nea
 shot's pixel ratio of 1 the cap changes no size. Sub-frames are drawn on the page's own frame loop: a page whose
 effects keep history across frames (TAA) carries it from sub-frame to sub-frame, and a closed shutter (`shutter` 0)
 averages only what changes between draws. The resolve (mean, cubic filter, dither) runs on the CPU in the page,
-one pass a kept frame.
+one pass a kept frame; a shot with `jitter` sums and resolves on the GPU (KB-SHOT-GPUSUM1, below).
 
 The colour is taken down by Mitchell and Netravali's cubic at B = 5/24, C = 19/48 (`cubicWeights`, KB-SHOT-RESOLVE2,
 2026-11-29), two output pixels either side, so a frame is equally sharp at every `supersample`; the area (box) filter
@@ -14037,6 +14038,58 @@ rest of the measurement in docs/known-bugs.md.
 
 Above the Treeline's ten stills at 4x MSAA and 2x, sun penumbra (speckle, ppm; before: 1.5x box, the coverage blend
 and the pixel DOF cap; after: this cubic, alpha to coverage and the frame-share DOF cap): opening 1.5 to 7.7, shallow 362 to 247, meadow 205 to 120, climb 94 to 37, trees 48 to 22, edge 23 to 18, treeline 3.9 to 15.5, alpine 3.9 to 0.5, summit 2.4 to 1.5, credit 2.4 to 7.7 (Catmull-Rom read 14.0, 464, 283, 112, 69, 40, 26.1, 3.9, 4.4 and 2.9); the rises on opening, treeline and credit are near-black pixels inside the caption and end-card text boxes beside white letters (KB-SHOT-RESOLVE3). With the captions and end card laid over after the resolve (KB-SHOT-RESOLVE3a, `shot.page.overlay`): opening 7.7 to 1.0, trees 22.2 to 15.5, edge 18.4 to 5.8, treeline 15.5 to 2.4, credit 7.7 to 0.5, the rest unchanged.
+
+## Shot tool: the GPU sum and jittered sub-frames (KB-SHOT-GPUSUM1, 2026-12-01)
+
+Where a Last Train master frame's time went before (RTX A6000, Edge 158, 3840 x 2160 at `supersample` 2, `msaa` 4, 8
+sub-frames, the viaduct shot's second second; page calls timed with the real clock, GPU passes with timestamp queries,
+the dev PC loaded by other lanes): 12.85 s a frame, of which the GPU's passes 2.1 s, the page's own frame code 0.61 s,
+and reading each 7680 x 4320 sub-frame back and summing it in script (`readCanvas`, `addSubframe`) 5.8 s, the CPU
+resolve (`resolveFrame`) 2.4 s, the PNG 0.41 s. The interior (the compartment) was 12.7 s, its GPU 2.75 s (GTAO 1.4 s
+of it at that size). The film lane's own figure for both was 11.3 to 11.5 s.
+
+The sum and resolve now run on the GPU for a shot with `jitter` (docs/shots.md, Jittered sub-frames): the same shot and
+settings, `jitter` width 0 (no offsets), 4.45 s a frame, its frames against the CPU path's at most one 8-bit code
+apart in 124, 122 and 129 of 24,883,200 channels (frames 0 to 2), where float32 and float64 round a value to opposite
+sides of a dither step. That one-code difference is accepted: the CPU maths stays the reference for shots without
+`jitter` (byte for byte as before), and `tools/shot/test/jitter-check.mjs` bounds the GPU path at one code in under
+0.01 percent of channels.
+
+Between a jittered shot's sub-frames the tool no longer waits for the GPU's queue (`settle` with `queues: false`):
+every promise the page holds on the GPU is still settled, so the frames are byte-identical (the viaduct frame
+measured: 0 of 24,883,200 channels differ), while the GPU draws one sub-frame as the next is encoded. A written frame's
+PNG goes to the dev server from the page (`pngSend`, `frameSink`) while the next frame draws, the same bytes as before,
+written and recorded in order.
+
+Jittered sub-frames in place of the 2x canvas do not reach today's picture (measured 2026-12-01, accepted as the
+finding; the master keeps `supersample` 2). Ground truth: one frame of each of three shots at `supersample` 2, `msaa`
+4, 256 sub-frames over the 180 degree shutter, each jittered over its canvas pixel (`jitter` box, 1). Each setting's
+frame against it, FLIP mean (Andersson et al., "FLIP: A Difference Evaluator for Alternating Images", HPG 2020,
+https://doi.org/10.1145/3406183; `@margoengine/headless/look` `flip`, 67 pixels a degree) and the mean squared error
+on edge pixels (the top 5 percent of the truth's luma gradient), display values:
+
+| Setting | Viaduct (trees, piers) | Compartment (panels, brass) | Forest edge (bogies passing) |
+| --- | --- | --- | --- |
+| today: 2x, 4x MSAA, 8 sub-frames, no jitter | FLIP 0.0112, edge 3.8e-5 | 0.0084, 4.8e-5 | 0.0113, 3.4e-5 |
+| 1x, 4x MSAA, 16 jittered (Blackman-Harris 2 px) | 0.0334, 8.0e-4 | 0.0144, 7.1e-5 | 0.0298, 3.4e-4 |
+| 1x, 4x MSAA, 8 jittered (Blackman-Harris 2 px) | 0.0341, 8.8e-4 | 0.0153, 1.1e-4 | 0.0314, 4.3e-4 |
+| 1x, 4x MSAA, 8 jittered (Blackman-Harris 3 px) | 0.0343, 8.6e-4 | 0.0153, 1.4e-4 | 0.0328, 5.0e-4 |
+| 1x, 1x MSAA, 16 jittered | 0.0566, 2.0e-3 | 0.0148, 9.7e-5 | 0.0346, 6.9e-4 |
+| 1x, 1x MSAA, 8 jittered | 0.0570, 2.1e-3 | 0.0156, 1.5e-4 | 0.0362, 8.7e-4 |
+
+Every 1x setting is two to three times today's error on the exterior shots, and doubling its sub-frames from 8 to 16
+lowers it by 2 to 5 percent only: the gap is not sampling noise that more sub-frames average away but the picture a
+3840 x 2160 canvas draws, which differs from a 7680 x 4320 one where the page's effects work in pixels (SMAA, bloom,
+the ambient occlusion's screen footprint, LOD by projected size). Still to measure (stopped when the dev PC ran out of
+drive space): jitter on the 2x canvas with one MSAA sample or four sub-frames, and the 1x ground truth that splits the
+1x error into noise and picture.
+
+Seconds a 3840 x 2160 frame (viaduct, RTX A6000 loaded by other lanes, page calls timed, not a quiet-machine number):
+today's settings 12.85 s; the same settings summed on the GPU 4.45 s; 1x, 4x MSAA, 8 jittered sub-frames with the
+GPU overlap 2.43 s (the same frame byte for byte as without the overlap). The rest of a 2x frame is the GPU's own
+drawing (2.1 s, the forest's scatter pass 1.3 s of it) and the page's draw encoding (0.6 s, 7,935 draws a sub-frame);
+reusing static work across sub-frames would save at most the shadow cascades, cloud march, scatter culling and sky,
+about 3 percent of the GPU time measured (63 of 2,105 ms), as every view-dependent pass moves with the camera inside the shutter.
 
 ## Look checks (headless/look, shorts P4, 2026-11-14)
 
@@ -19537,6 +19590,37 @@ until it is fixed. Entries are newest first. A heading starts with the state (Op
 an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the regression test that keeps it fixed.
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
+
+### Open 2026-12-01: the slow mountain saplings and the krummholz crown miss Beer's gap (KB-PROCEDURAL-ALPSCROWN1, procedural conifers)
+
+- **Repro:** `coniferLevels(species, { age }).sprays` (seed 1): near gap against Beer's, high spruce sapling 0.430 /
+  0.375, European larch sapling 0.726 / 0.549, Swiss stone pine sapling 0.946 / 0.573, mountain pine sapling 0.517 /
+  0.430, mountain pine old 0.343 / 0.284; middle rings of the same and of the mature mountain pine (0.332 / 0.299); a
+  mature Swiss stone pine's column round the stem 0.417 against 0.644; the larch and stone pine saplings' needle area
+  density 8.9 and 10.0 m2 a m3 over the cone test's 8 (their crowns narrower than the inventory's 5 cm trees). The bars
+  of conifers, conifer-shootscale, conifer-cutout, conifer-column and conifer-midplates skip exactly these cases, named
+  in `packages/procedural/test/alps-known.js`. Also failing on the same run, with the Rockies species' meshes unchanged
+  by this work and not yet triaged: conifer-midplates' `alphaCoverage` check expects `[true, true, false]` where
+  `coniferLevels` returns `[true, true, true]` for every species, and conifer-column's mature Douglas-fir column is
+  0.231 open against 0.336.
+- **Cause:** fronds stand only inside spray outlines. A mountain sapling is 2 to 3 m tall at 15 years (measured Swiss
+  dominant heights), its branches shorter than its species' life-size fronds (a stone pine's 5 to 9 cm needles), so
+  the outlines hold a handful (3 in a stone pine sapling); the krummholz shrub's wide, low crown leaves its cone's rim
+  outside the outlines. A frond cap by crown size closed some saplings but changed the Rockies white pine and larch
+  saplings (763 to 1,527 fronds) and was not landed. Fix in `conifer()`/`fronds()`: fronds sized to the outline they
+  stand in where the outline is shorter than the species' frond, and the krummholz crown's light shape a dome.
+
+### Fixed 2026-12-01: a crown denser than its outlines built 81 times Beer's fronds, and a middle ring grew boughs to NaN (KB-PROCEDURAL-FRONDSATURATE1, procedural conifers)
+
+- **Repro:** `coniferLevels('norway-spruce', { age: 'old' })` before the fix: 2.4 million near fronds and a minute a tree
+  (or `RangeError: Invalid array length`); the mature spruce's middle ring grew its boughs to 41 m, kept none, and the
+  next size was NaN (gap 0.47 against the near ring's 0.15).
+- **Cause:** `fitFronds` tripled the fronds up to 81 times Beer's count while the gap was out of reach and kept them
+  all; with a zero count the size update took the log of 0; and it kept its last pass, not its closest.
+- **Fix:** it stops tripling once three times the fronds close under 1 percent more of the crown, never builds past
+  300,000, keeps the fewest fronds within 1 percent of all of them, halves a size that keeps none and returns the
+  in-budget pass (or one cut to budget) that came closest when the last missed. Regression:
+  `packages/procedural/test/conifer-alps.test.js` ("a crown its outlines cannot close stops at saturation").
 
 ### Open 2026-11-30: a brick house at Jarrett's Ca distance cracks far past "walls and roof standing" once its joints carry their real loads (KB-STRUCT-JARRETT-CA1, physics structure)
 
