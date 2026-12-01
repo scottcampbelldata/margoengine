@@ -6,22 +6,32 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-12-01: seven conifer crown checks still fail after the Alps species' fixes (KB-PROCEDURAL-ALPSCROWN1, procedural conifers)
+### Open 2026-12-01: six conifer crown checks fail on main, fixed forward by 2026-12-01 16:00 (KB-PROCEDURAL-ALPSCROWN1, procedural conifers)
 
 - **Repro:** `node --test packages/procedural/test/conifers.test.js conifer-column.test.js conifer-midplates.test.js`
-  (no case skipped): the cone test's needle area density, European larch sapling 8.93 and Swiss stone pine sapling 10.08
-  m2 a m3 over its 8; conifer-column, a mature Douglas-fir 0.231 open against Beer's 0.336 (failing since 842174556d,
-  2026-11-30) and a mature Swiss stone pine 0.417 against 0.644; conifer-midplates' middle-ring shoot scale, the
-  mountain pine mature (1.87 m an image unit against the near ring's 2.43) and old (1.74 against 2.41) and the stone
-  pine sapling (0.48 against 0.65).
-- **Cause, found:** the column: since the near ring keeps 48 whorls (842174556d), each whorl's solid hub (the cupped
-  ring that closes the sky between spray bases, KB-LOOK-TV-SPECKLE) and its upright hub reaching into the internodes
-  are drawn on top of fronds that already give the column Beer's share (fronds alone: 0.320 against 0.336 in the
-  mature Douglas-fir), so the column carries the hubs' foliage twice; at 24 whorls (3af3fe9f5c) it was 0.321. Removing
-  the upright hubs (0.289) or flattening the cupped ones (0.298) is not enough. The saplings' density: the crown width
-  below the inventory's 5 cm trees is the 5 cm tree's scaled by height, and their foliage comes from d.b.h.; no
-  measured needle area density bound for young conifer crowns was found to test the 8 against. The middle-ring
-  scale: not yet traced.
+  (no case skipped). The red checks, each with its cause and plan:
+  1. conifers, "a live conifer's cone ... needle density": European larch sapling 8.93 and Swiss stone pine sapling
+     10.08 m2 a m3 over the bound of 8. Cause: the 8 came in with 0515dd7cac as a plausibility range with no source;
+     the saplings' crowns below the inventory's 5 cm trees are the 5 cm tree's scaled by height, and the larch's
+     foliage is extrapolated below its data's smallest tree (4 cm). Plan: a measured small-tree crown or foliage source
+     (young-growth data, needle mass or leaf area density of young spruce, larch and pine) or a bound derived from a
+     cited model; the cap is not raised for one species.
+  2. conifer-column, a mature Douglas-fir 0.231 open against Beer's 0.336 (red since 842174556d, 2026-11-30).
+  3. conifer-column, a mature Swiss stone pine 0.417 against 0.644. Cause of 2 and 3: fronds stand evenly in each
+     branch's outline, but near the stem a whorl's outlines overlap and cover the whole ring, so the inner crown holds
+     more foliage a cubic metre than Beer's even crown; the whorls' solid hubs add to it (fronds alone 0.320, upright
+     hubs removed 0.289, hubs flattened 0.298 in the Douglas-fir). Plan: fronds placed by the share of the ring their
+     outlines cover, every species, so the crown's foliage is even as Beer's law takes it.
+  4. conifer-midplates, middle-ring shoot scale: the mountain pine mature (1.87 m an image unit against the near ring's
+     2.43) and
+  5. old (1.74 against 2.41). Cause: the krummholz shrub is fitted between the ground and its height by a vertical
+     scale taken from each ring's own lowest and highest points, so the rings scale apart. A lift without the scale
+     passes this check but leaves the upturned tips above the shrub's height and half the spray corners outside the
+     crown's fitted cone. Plan: a krummholz crown shape of its own (a dome, not a fitted cone) and tips that end at
+     the shrub's height.
+  6. conifer-midplates, the Swiss stone pine sapling (0.48 against 0.65). Cause: not traced yet. Plan: trace it with the
+     ring-coverage change (its middle ring has 120 boughs, its near ring 177 fronds).
+  Each fix lands as soon as its checks pass.
 - **Fixed on the way (this entry's first form, 2026-12-01):** the slow mountain saplings and the krummholz crown missed
   Beer's gap (near gaps 0.43 to 0.95 against 0.37 to 0.57). Causes and fixes in `conifers.ts`: the growth curve holds
   heights from breast height up, so no whorl stood below 1.37 m and a 2.3 m sapling's lower crown was empty (the years
