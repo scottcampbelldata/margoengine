@@ -3,6 +3,7 @@
 // work-count.js) and the texture memory the page holds, then the live player's frame time on this machine (measured and
 // printed, never asserted: AGENTS.md, build phase). Writes <out>/<probe>.png, <out>/contact.png and <out>/report.json.
 // Usage: node examples/showcase-films/last-train-frames.mjs [--out=test-results/last-tram-2/film] [--only=probe,...]
+//   [--times=name:seconds,...] [--size=WxH] [--no-timing]
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openBrowser } from '../../scripts/browser.js';
@@ -14,7 +15,10 @@ const only = arg('only', null);
 const shotFile = JSON.parse(readFileSync('examples/showcase-films/last-train.shot.json', 'utf8')).shot;
 // --size=7680x4320 renders the master's canvas (3840 x 2160 at supersample 2) for a frame time at film size.
 const [width, height] = arg('size', null)?.split('x').map(Number) ?? shotFile.size;
-const probes = Object.entries(shotFile.probes).filter(([name]) => !only || only.split(',').includes(name));
+// --times=name:seconds,... renders those story moments instead of the shot file's probes (before/after pairs).
+const times = arg('times', null)?.split(',').map((pair) => [pair.split(':')[0], Number(pair.split(':')[1])]);
+if (times?.some(([name, t]) => !name || !Number.isFinite(t))) throw new RangeError('Pass --times as name:seconds,...');
+const probes = times ?? Object.entries(shotFile.probes).filter(([name]) => !only || only.split(',').includes(name));
 mkdirSync(out, { recursive: true });
 
 /** Texture bytes held by the page, kept by wrapping createTexture and destroy (formats a film uses). */
