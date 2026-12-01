@@ -77,7 +77,7 @@ test('curve squeal follows the radius, and a trackside ear meets the passing tra
     const a = (2 * i) / 100;
     centreline.push([centreline[599][0] + 100 * Math.sin(a), 1300, centreline[599][2] + 100 * (1 - Math.cos(a))]);
   }
-  const track = T.trackInfo({ centreline, spacing: 2, length: 2 * centreline.length, structures: [{ type: 'viaduct', c0: 100, c1: 200 }] });
+  const track = T.trackInfo({ centreline, spacing: 2, length: 2 * centreline.length, structures: [{ type: 'viaduct', c0: 100, c1: 200 }, { type: 'tunnel', c0: 1070, c1: 1150 }] });
   assert.ok(Math.abs(track.curvature(1300) - 0.01) < 0.0005);
   assert.equal(track.curvature(400), 0);
   assert.equal(T.squealOf(1 / 300), 0);
@@ -101,4 +101,11 @@ test('curve squeal follows the radius, and a trackside ear meets the passing tra
   assert.ok(Math.abs(closest - Math.hypot(2.7, 0.5)) < 1e-6);
   assert.equal(T.listener(ctx, 'A10', 40, 0).inside, 'CarB');
   assert.throws(() => T.listener(ctx, 'Z9', 40, 0), /No listener for the camera Z9/);
+  // The full cut: its film is the chapters full-0 to full-8 end to end, and every camera it uses has an ear.
+  const full = JSON.parse(readFileSync(new URL('../last-train-full.edit.json', import.meta.url), 'utf8'));
+  const segments = T.segments(full, film);
+  assert.ok(Math.abs(segments.reduce((sum, s) => sum + s.length, 0) - full.seconds) < 1e-6);
+  assert.ok(segments.filter((s) => s.kind === 'film').length > 80);
+  for (const s of segments.filter((s) => s.kind === 'film')) assert.ok(T.listener(ctx, s.camera, s.story, s.u).distance > 0, s.camera);
+  assert.equal(T.editCards(full, film)[0].card, 'title');
 });

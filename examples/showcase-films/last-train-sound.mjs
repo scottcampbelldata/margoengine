@@ -6,7 +6,7 @@
 // No recording is used, so nothing goes in audio-sources.json.
 //
 // Usage: node examples/showcase-films/last-train-sound.mjs --edit=<edit.json> --narration=<folder> --out=<folder>
-//   [--from=0 --to=<s>] [--assets=<asset library>] [--seed=1]
+//   [--from=0 --to=<s>] [--assets=<asset library>, default MARGO_ASSET_LIBRARY as vite.config.mjs reads it] [--seed=1]
 // Writes <out>/mix.wav, <out>/stems/{narration,train,ambience,effects,music}.wav and <out>/cue-log.json.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,13 +16,14 @@ import { decodeWav, encodeWav } from '@margoengine/audio/wav';
 import { measureLoudness } from '@margoengine/mixer/loudness';
 import { compressPCM, convolvePCM, duckGain, limitPCM } from '@margoengine/mixer/pcm';
 import { roomImpulseResponse } from '@margoengine/mixer/reflections';
+import { assetLibraryRoot } from '../../vite.config.mjs';
 import * as T from './last-train-sound-timeline.mjs';
 
 const RATE = 48000, PAD = 0.25, CONTROL = 20;
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const editPath = arg('edit'), narrationDir = arg('narration'), outDir = arg('out');
 if (!editPath || !narrationDir || !outDir) throw new RangeError('Pass --edit, --narration and --out');
-const library = arg('assets', process.env.MARGO_ASSET_LIBRARY ?? 'C:/Development/Assets/blender-library');
+const library = arg('assets', assetLibraryRoot());
 const seed = Number(arg('seed', '1'));
 const edit = JSON.parse(readFileSync(editPath, 'utf8'));
 const from = Number(arg('from', '0')), to = Math.min(edit.seconds, Number(arg('to', String(edit.seconds))));
@@ -161,13 +162,13 @@ function filmSegment(seg, log) {
   if (seg.camera === null) {
     for (const s of story.steps) fx(s.t, 'step', { surface: s.surface, strength: s.strength, gain: 0.9 }, 0.45);
     for (const d of story.doors) {
-      fx(d.opens, 'rail', { motion: [{ at: 0, speed: 0.9 }], wheelRadius: 0.02, jointSpacing: 0, axles: [0], gain: 0.35 }, d.opened - d.opens);
+      fx(d.opens, 'rail', { motion: [{ at: 0, speed: 0.9 }], wheelRadius: 0.08, jointSpacing: 0, axles: [0], gain: 0.35 }, d.opened - d.opens);
       fx(d.opened, 'impact', { material: 'wood', strength: 0.5, gain: 0.6 }, 0.5);
       fx(d.shut, 'impact', { material: 'wood', strength: 0.8 }, 0.6);
       fx(d.shut + 0.02, 'impact', { material: 'steel', strength: 0.35, gain: 0.5 }, 0.4);
     }
     for (const t of T.COMPARTMENT_DOOR) {
-      fx(t, 'rail', { motion: [{ at: 0, speed: 0.9 }], wheelRadius: 0.02, jointSpacing: 0, axles: [0], gain: 0.35 }, 1.4);
+      fx(t, 'rail', { motion: [{ at: 0, speed: 0.9 }], wheelRadius: 0.08, jointSpacing: 0, axles: [0], gain: 0.35 }, 1.4);
       fx(t + 1.45, 'impact', { material: 'wood', strength: 0.55, gain: 0.7 }, 0.5);
     }
     fx(T.ENTRANCE.open[0], 'impact', { material: 'steel', strength: 0.5, gain: 0.7 }, 0.4);
@@ -233,7 +234,7 @@ function filmSegment(seg, log) {
   // Rolling noise and joints.
   const rail = rendered.rail;
   const railOut = onePole(copy(rail), 16000 / (1 + dMean / 50));
-  mixIn(trainBus, railOut, curve((l, k) => (l.inside ? db(-22 + 14 * l.window) : db(distanceGain(l.distance) - 4 * (l.under ?? 0))) * (1 + tunnel[k] * (l.inside ? 1.5 : 0))));
+  mixIn(trainBus, railOut, curve((l, k) => (l.inside ? db(-22 + 14 * l.window) : db(distanceGain(l.distance) - 4 * (l.under ?? 0))) * (l.inside ? 1 + 1.5 * tunnel[k] : 1 - 0.85 * tunnel[k])));
   if (L.some(inside)) mixIn(trainBus, onePole(onePole(copy(rail), 900), 700), curve((l, k) => (l.inside ? db(-6 + 5 * (l.gangway ?? 0)) * (1 + tunnel[k]) : 0)));
   // The viaduct's hollow rumble: the low end of the rolling noise carried by the arches.
   mixIn(trainBus, onePole(onePole(copy(rail), 140), 140), curve((l, k) => viaduct[k] * db((l.inside ? 2 : distanceGain(l.distance) + 10) + 8 * (l.under ?? 0))));
@@ -242,13 +243,13 @@ function filmSegment(seg, log) {
     const wet = convolvePCM(rail, TUNNEL).map((ch) => ch.subarray(0, n).slice());
     mixIn(trainBus, onePole(wet, 2500), curve((l, k) => tunnel[k] * db(l.inside ? -4 : 0)));
   }
-  const motorGain = (l) => db((l.inside ? -30 : distanceGain(l.loco) - 3) + (l.focus === 'Loco' ? 6 : 0));
-  mixIn(trainBus, onePole(rendered.motor, 12000 / (1 + mid.loco / 40)), curve(motorGain));
-  mixIn(trainBus, rendered.blower, curve((l) => motorGain(l) * db(-12)));
-  mixIn(trainBus, onePole(rendered.panto, 9000 / (1 + mid.loco / 60)), curve((l) => motorGain(l) * db(-8)));
+  const motorGain = (l, k) => (l.inside ? 1 : 1 - 0.85 * tunnel[k]) * db((l.inside ? -30 : distanceGain(l.loco) - 3) + (l.focus === 'Loco' ? 6 : 0));
+  mixIn(trainBus, onePole(rendered.motor, 12000 / (1 + mid.loco / 40)), curve((l, k) => motorGain(l, k)));
+  mixIn(trainBus, rendered.blower, curve((l, k) => motorGain(l, k) * db(-12)));
+  mixIn(trainBus, onePole(rendered.panto, 9000 / (1 + mid.loco / 60)), curve((l, k) => motorGain(l, k) * db(-8 + 10 * (l.pantograph ?? 0))));
   mixIn(trainBus, rendered.rush, curve((l, k) => (l.inside ? db(-18 + 12 * l.window) * (1 - tunnel[k] * 0.5) : db(-30))));
   // Ambience: the wind by height, the stream in the gorge, birds, the station's fountain; the tunnel shuts them out.
-  const outsideWorld = (l, k) => (1 - tunnel[k]) * (l.inside ? 0.15 + 0.5 * l.window : 1);
+  const outsideWorld = (l, k) => (l.inside ? (1 - tunnel[k]) * (0.15 + 0.5 * l.window) : 1);
   mixIn(ambience, onePole(rendered.wind, 200, true), curve((l, k) => outsideWorld(l, k) * db(-6 + 3 * Math.log10(1 + l.height))));
   mixIn(ambience, rendered.stream, curve((l, k) => outsideWorld(l, k) * db(-10) * l.stream ** 1.5));
   mixIn(ambience, rendered.birds, curve((l, k) => outsideWorld(l, k) * db(-6) * l.birds));
@@ -292,17 +293,21 @@ for (const [file, at] of edit.narration) {
 // Music: restrained, original, only under the cards and the explainer graphics, out by the end.
 const cards = T.editCards(edit, film);
 const graphics = T.segments(edit, film).filter((s) => s.kind === 'graphic');
-const swells = [...cards.map((c) => [c.from - 2, c.to + 3]), ...graphics.map((g) => [g.at - 1, g.at + g.length + 1])];
-if (swells.length) {
-  const length = to - from;
-  const score = composeSoundtrack({ duration: length, seed: 11 + seed, mood: 'warm', cues: cards.filter((c) => c.from >= from && c.from < to).map((c) => ({ at: c.from - from, kind: 'accent' })) });
-  const music = renderSound({ duration: length, seed: 23 + seed, tracks: score }).channels;
-  const level = Float32Array.from({ length: Math.ceil(length * CONTROL) + 2 }, (_, k) => {
-    const t = from + k / CONTROL;
-    return Math.max(0, ...swells.map(([a, b]) => clamp((t - a) / 2.5) * clamp((b - t) / 3)));
-  });
-  automate(music, level);
-  addInto(buses.music, music, 0, 1, 0);
+// Each run of overlapping swells is one cue, composed afresh: it comes in over 2.5 s and goes out over 3 s.
+const swells = [...cards.map((c) => [c.from - 2, c.to + 3]), ...graphics.map((g) => [g.at - 1, g.at + g.length + 1])]
+  .map(([a, b]) => [Math.max(from, a), Math.min(to, b)])
+  .filter(([a, b]) => b - a > 1)
+  .sort((x, y) => x[0] - y[0])
+  .reduce((runs, [a, b]) => (runs.length && a <= runs.at(-1)[1] ? ((runs.at(-1)[1] = Math.max(runs.at(-1)[1], b)), runs) : [...runs, [a, b]]), []);
+const cues = [];
+for (const [k, [a, b]] of swells.entries()) {
+  const length = Math.min(600, b - a);
+  const accents = cards.filter((c) => c.from >= a && c.from < a + length).map((c) => ({ at: c.from - a, kind: 'accent' }));
+  const score = composeSoundtrack({ duration: length, seed: 11 + seed + k, mood: 'warm', cues: accents });
+  const music = renderSound({ duration: length, seed: 23 + seed + k, tracks: score }).channels;
+  const level = Float32Array.from({ length: Math.ceil(length * CONTROL) + 2 }, (_, i) => clamp(i / CONTROL / 2.5) * clamp((length - i / CONTROL) / 3));
+  addInto(buses.music, automate(music, level), a - from, 1, 0);
+  cues.push({ at: +a.toFixed(2), seconds: +length.toFixed(2) });
 }
 
 // ---- balance: each bed at a set loudness below the voice, then ducked under it; the master to -14 LUFS
@@ -371,6 +376,7 @@ const report = {
   narration: voices,
   segments: log,
   cards,
+  music: cues,
 };
 writeFileSync(join(outDir, 'cue-log.json'), JSON.stringify(report, null, 1));
 console.log(JSON.stringify(report.loudness));
