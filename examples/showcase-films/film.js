@@ -196,6 +196,8 @@ class FadePanel extends Panel {
   }
 }
 
+const clock = (time) => `${Math.floor(time / 60)}:${String(Math.floor(time) % 60).padStart(2, '0')}`;
+
 export function shotAt(shots, time) {
   const shot = shots.find(([end]) => end > time) ?? shots.at(-1);
   const i = shots.indexOf(shot);
@@ -205,7 +207,7 @@ export function shotAt(shots, time) {
   return { position: blend(from, to, t), target: blend(target, targetEnd, t), fov };
 }
 
-export async function openFilm({ title, build, night = false, far = 75, camera, look = {} }) {
+export async function openFilm({ title, build, night = false, far = 75, camera, look = {}, duration = 90, prelude }) {
   const viewport = document.querySelector('#viewport');
   const status = document.querySelector('#status');
   const page = demoStatus(viewport, status);
@@ -247,14 +249,18 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
     engine.lighting.direction.set(look.direction ?? (night ? [-0.48, 0.62, 0.5, 0.97] : [-0.44, 0.83, 0.32, 2.13]));
     engine.lighting.radiance.set(look.radiance ?? (night ? [0.54, 0.67, 0.9, 0.3] : [1, 0.94, 0.84, 0.33]));
     engine.lighting.ambient.set(look.ambient ?? [0.73, 0.85, 1]);
+    // A film may attach what its shadows depend on first (a cloud deck whose shadows the sun's map carries): `prelude`
+    // returns `{ shadows }` options merged over the look's, and its result reaches `build` as the fifth argument.
+    const early = (await prelude?.(engine)) ?? {};
     const shadows = Shadows.attach(engine, {
       resolution: night ? 1536 : 2048,
       distance: night ? 55 : 9.5,
       normalBias: night ? 0.012 : 0.003,
       ...look.shadows,
+      ...early.shadows,
     });
     const clustered = Clustered.attach(engine, { maxLights: 32 });
-    const film = await build(engine, workshopScene, clustered, shadows);
+    const film = await build(engine, workshopScene, clustered, shadows, early);
     for (const model of [...workshopScene.finish(), ...(film.models ?? [])]) {
       light.add(model);
       clustered.add(model);
@@ -262,7 +268,7 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
       for (const receiver of film.receivers ?? []) receiver.add(model);
     }
     const bloom = new Bloom({ threshold: 1.4, strength: look.bloom ?? (night ? 0.25 : 0.09), radius: 0.59 });
-    PostStack.attach(engine, [
+    const stack = PostStack.attach(engine, [
       ...(film.effects ?? []),
       bloom,
       new Tonemap({
@@ -279,6 +285,8 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
       }),
       new SMAA({ quality: 'high' }),
     ]);
+    // A film whose own plugins read the scene's depth (aerial perspective, clouds) takes the stack here.
+    film.post?.(stack);
     const ui = new Ui({ scale: { reference: [1920, 1080], match: 0.5 } });
     const caption = new Label({ text: '', size: 39, outline: true, color: '#faf4e7', wrap: false });
     const subtitle = new FadePanel({
@@ -331,7 +339,7 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
       const cue = film.cues.find(([a, b]) => time >= a && time < b);
       if (cue && caption.text !== cue[2]) caption.text = cue[2];
       subtitle.fade(cue ? ramp(time, cue[0], cue[0] + 0.22) * (1 - ramp(time, cue[1] - 0.24, cue[1])) : 0);
-      closing.fade(ramp(time, 83, 84));
+      closing.fade(ramp(time, duration - 7, duration - 6));
       if (offline && capture) return film.prepareFrame?.();
     };
 
@@ -348,11 +356,11 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
       playing = !offline && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     const readout = () => {
       seek.value = String(time);
-      stamp.value = `${Math.floor(time / 60)}:${String(Math.floor(time) % 60).padStart(2, '0')} / 1:30`;
-      play.textContent = playing ? 'Pause' : time >= 90 ? 'Replay' : 'Play';
+      stamp.value = `${clock(time)} / ${clock(duration)}`;
+      play.textContent = playing ? 'Pause' : time >= duration ? 'Replay' : 'Play';
     };
     play.onclick = () => {
-      if (time >= 90) time = 0;
+      if (time >= duration) time = 0;
       playing = !playing;
       readout();
     };
@@ -364,8 +372,8 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
     };
     engine.onFrame((_, dt) => {
       if (playing) {
-        time = Math.min(90, time + dt);
-        playing = time < 90;
+        time = Math.min(duration, time + dt);
+        playing = time < duration;
         apply({ time });
         readout();
       }
