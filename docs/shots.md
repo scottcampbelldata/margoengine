@@ -30,6 +30,7 @@ evaluated state goes to the page's `apply` hook when it has one.
 | `msaa` | `null` | MSAA samples of the page's scene passes, 1 or 4, whatever the tier chooses; `null` keeps the tier's own (4 on `high`, 1 on `low`). See Capture |
 | `supersample` | 1.5 | The canvas renders at `size` times this (1 to 2; 1620 x 2880 for a vertical short) and each frame is taken down to `size` in linear light. See Capture |
 | `subframes`, `shutter` | 1, 0 | Sub-frames averaged into each kept frame, spread over a shutter of `shutter` degrees of the frame interval (P2). See Capture |
+| `jitter` | none | `{filter, width}`: each sub-frame drawn at its own sub-pixel offset, drawn from `filter` (`blackman-harris`, `gaussian` or `box`) `width` canvas pixels wide, and the kept frame summed and resolved on the GPU; width 0 keeps the GPU sum with no offsets. Not with `moving`. See Jittered sub-frames |
 | `warmup` | 60 | Frames drawn at the first instant before frame 0, the clock held still: pipelines compile, TAA and other temporal passes settle |
 | `probes` | `{}` | Named still frames, name: seconds; each is written to `probes/<name>.png`, goes on the contact sheet and gets the look checks (see Look checks) |
 | `lookBounds` | `{}` | Bounds of the look checks, check name: a number (the highest) or `[low, high]`; a check left out keeps its default (see Look checks) |
@@ -124,6 +125,25 @@ draws itself; sub-frame accumulation is for the shots that need it (fast sparks,
   composition; DLSS Frame Generation's UI inputs at the back buffer's size). Drawn into the supersampled canvas
   instead, text went through the cubic, whose negative lobes took the dark box beside a white letter below 0 and the
   encode clipped it to black (KB-SHOT-RESOLVE3). The overlay is drawn once a kept frame, at its last sub-frame's time.
+
+- **Jittered sub-frames (`jitter`).** Each sub-frame of a kept frame draws with the engine camera shifted by its own
+  sub-pixel offset (core's `Camera.project` hook, a clip-space shift of the view-projection; the culling planes follow
+  it), so the sub-frames that average the motion over the shutter also average every pixel over the filter's
+  footprint: anti-aliasing of geometry, textures and shading together, from the same draws as the motion blur (the
+  accumulation buffer, Haeberli and Akeley 1990; filter importance sampling, Ernst, Stamminger and Greiner, IEEE RT
+  2006, https://doi.org/10.1109/RT.2006.280223). The offsets are `@margoengine/headless/accumulate`'s `subFrames`:
+  Owen-scrambled Sobol points (Burley, "Practical Hash-based Owen Scrambling", JCGT 2020,
+  https://jcgt.org/published/0009/04/01/) through the filter's inverse CDF, shuffled against the shutter times, seeded
+  by `seed`, the same pattern every kept frame, so still edges do not shimmer from frame to frame (`jitterOffsets` in
+  `render.mjs`). Pre-roll frames draw unshifted. A probe records the camera without the last sub-frame's shift.
+  A jittered shot also sums and resolves on the GPU: every sub-frame's canvas adds in linear light into a float32 sum
+  on the GPU (two `rgba32float` targets in turn, as float32 blending is an optional feature), and the last one runs
+  `resolveFrame`'s maths there (the cubic, the mean, the encode, the overlay and the dither) in float32, so only the
+  8-bit frame (and a probe's precise frame) comes back. The CPU path reads every sub-frame's canvas back and sums it
+  in script, which at 7680 x 4320 was about 80 percent of a frame's time (docs/limits.md, KB-SHOT-GPUSUM1). Against
+  the CPU maths the GPU's frames differ by one 8-bit code in about 5 channels in a million, where float32 and
+  float64 round a value to opposite sides of a dither step (`tools/shot/test/jitter-check.mjs`; the Last Train master
+  frames measured 124 of 24,883,200). `jitter: {"filter": "box", "width": 0}` is the GPU sum alone, with no offsets.
 
 `manifest.render` records the canvas size, the supersampling, the samples core read, the sub-frames, the shutter, the
 filter and the dither. The maths is `tools/shot/pixels.js`, the same functions in Node (`tests/shot-capture.test.js`)
@@ -243,6 +263,80 @@ and is what tests and new shots use: a page that goes wrong only between probes 
 `npm run test:shot` (case 6) checks a production render of the test scene: probes 0 and 24 identical, the second
 render drawing the warm-up and frames 0 to 24 only, and a page reading `crypto.getRandomValues` still failing on a
 probe frame.
+
+## Films: the shot cache
+
+A long film is many shots. `tools/shot/film.mjs` renders each shot of a film once into a cache folder and builds the
+master from the cache, so a change renders only the shots, and inside a shot only the frames, it changed.
+
+**The film file** (`margo-film`, version 1): `id`; `folder`, the film's folder under Movies (default `id`); `master`, the shot file whose header every shot renders with (size,
+`supersample`, `msaa`, `subframes`, `shutter`, `jitter`, tier, seed, page); `draft`, header fields the draft overrides
+(default `{"size": [1920, 1080], "supersample": 1, "subframes": 1}`, one sub-frame, no jitter); `shots`, each
+`{name, seconds, query}`, the page with `query` added (a film page's `?shot=<name>`) from its own 0 to `seconds`; and
+`cut`, the edit, each `{shot, from, to}` in that shot's own seconds.
+
+**What a revision costs**, in plain words:
+
+1. Change anything: the film's code, a model, a texture, an engine package, the shot tool, the master's settings.
+2. `node tools/shot/film.mjs plan <film.json>` says, before anything renders, which shots the change touches, which
+   files of each changed, and the most it can take on this machine (each shot's measured seconds a frame).
+3. `node tools/shot/film.mjs render <film.json>` renders the touched shots. Each first renders a fast draft (1080p,
+   one sub-frame, about a seventh of a master frame) and hashes every frame. A frame whose draft hash is the one in the
+   cache did not change, so its master frame stays; only the frames from the first to the last that changed render
+   again at master quality, with the frames before them drawn as pre-roll so the shot's history is the same. A change
+   that moves no pixel of a shot (a comment, a package the shot does not use, a model it never shows) costs that
+   shot's draft and nothing more. A change to the master's settings or to the shot tool's pixel code renders the
+   whole shot again, as a draft cannot show it.
+4. `node tools/shot/film.mjs assemble <film.json>` lays the cut's frames end to end (hard links, no copies) and
+   encodes the master once, with every check of the master encode. `--draft` assembles the drafts: the whole cut at
+   1080p for review.
+
+**Trims, reorders, a new edit, narration, music and sound** change only `cut` (or the sound, which is mixed after the
+picture): no shot's key changes, nothing renders, and `assemble` makes the new master. A shot is rendered whole, so
+every cut inside it has handles: moving a cut point within the shot needs no render. A cut cannot reach before a
+shot's 0 or past its end; a shot that needs more room is made longer in the film's page.
+
+**The key** of a shot is a SHA-256 of its shot file, the bytes of every file its page loaded on its last render (the
+film's code, the engine packages, every model and texture of the asset library, as `manifest.loaded` lists them), the
+shot tool's pixel code (`PIXEL_TOOL_FILES`) and the browser's version. `plan` hashes those files again and names the
+ones that changed.
+
+**The grade cannot move to assembly.** Margo's tone map and grade (`@margoengine/tonemap` AgX and `Grade`) run inside
+each sub-frame, before SMAA and before the sub-frames are averaged: a sub-frame's edges are smoothed and its motion
+averaged in display values. Keeping scene-linear frames and grading at assembly would grade the average instead of
+averaging graded sub-frames, and SMAA would run on another picture; the master would change (a tone curve of a mean is
+not the mean of the tone curve), so the cache keeps the finished 8-bit frames and a grade change renders its shots
+again. What does not change pixels (the cut, the sound, captions laid over the encode) never renders.
+
+**Where the cache lives.** With the film: `<MARGO_MOVIES>/<folder>/render-cache`, `MARGO_MOVIES` the Movies folder
+(the NAS's Movies share) and `folder` the film file's folder name (default its `id`, for example `"Last Train"`);
+`--cache` names another. Without either the tool stops rather than fill a machine's own drive. A 3840 x 2160 master
+frame is a 10 to 14 MB PNG: about 300 GB for a 20-minute film at 24 fps, beside 4 GB for its 1080p drafts. The render
+machine reads and writes the cache over the network; a frame a second is about 14 MB/s.
+
+**Several renders, several machines.** `--shots a,b` renders only those shots, so two or three renders on the A6000
+(48 GB holds several) or several machines take a share of the shots each, every one into its own copy of the cache;
+copy the finished shot folders into one cache and `assemble` there. A shot folder is whole on its own (its frames,
+manifest and `state.json`), and shots never share frames, so nothing needs merging.
+
+**A rented Linux GPU (the fallback for one final master, never for revisions).** Untested here: no Linux NVIDIA machine
+was at hand. What it needs, from Chrome's own guide to headless WebGPU on Linux
+(https://developer.chrome.com/blog/supercharge-web-ai-testing, https://developer.chrome.com/docs/web-platform/webgpu/colab-headless)
+and Chromium's server-side guide
+(https://chromium.googlesource.com/chromium/src/+/main/docs/gpu/server-side-headless-linux-chrome-with-gpus.md): an
+NVIDIA driver whose Vulkan ICD is installed (`vulkaninfo --summary` lists the GPU; Google's Colab note had to install
+the matching driver packages before Chrome saw a T4); Chrome or Chromium with `--headless=new --use-angle=vulkan
+--enable-features=Vulkan --enable-unsafe-webgpu --disable-vulkan-surface` (passed through `BROWSER_ARGS`, JSON, to
+`scripts/browser.js`); in Docker, the NVIDIA container runtime with `NVIDIA_DRIVER_CAPABILITIES` including `graphics`
+(compute alone exposes no Vulkan; one report on the ANGLE list still saw Vulkan off this way, so check `chrome://gpu`
+first); Node, `npm ci`, `npm run build:packages`, the asset library at `MARGO_ASSET_LIBRARY` and ffmpeg. Before
+paying for hours, render one shot's first second there and compare its frame hashes with the A6000's: another GPU,
+driver or Chrome version can change pixels, which every frame's key (the browser) would then show. How many GPUs a
+12-hour master needs is frames x seconds a frame / 43,200 s, the seconds a frame measured on that GPU (on the A6000,
+docs/limits.md).
+
+`tests/shot-film-cache.test.js` checks the film file, each shot's master and draft shot files, the key, which frames a
+draft says changed and the cut's frames.
 
 ## Stills and cameras
 

@@ -1,0 +1,356 @@
+#!/usr/bin/env node
+// A film's shot cache (docs/shots.md, "Films: the shot cache"): every shot of a film renders on its own into a cache
+// folder, keyed by everything that can change its pixels, and the master is assembled from the cached shots and encoded
+// once. A revision renders only what it changed:
+// - plan: which shots a change touches (their key changed), with the files that changed and the time a render takes.
+// - render: for each touched shot, a fast draft (`film.draft`, by default 1920 x 1080, one sub-frame) hashes every
+//   frame; frames whose draft hash is the one cached are kept, and only the span from the first to the last changed
+//   frame renders again at master quality. A key that changed with no pixel changing (a comment, a shared package
+//   whose change this shot does not use) costs the draft only.
+// - assemble: the cut (spans of shots) from the cached master frames, hard-linked into one sequence and encoded once
+//   (encode.mjs, the master's checks); `--draft` assembles the drafts instead, a 1080p review of the whole cut.
+// node tools/shot/film.mjs plan|render|assemble <film.json> [--cache <dir>] [--shots a,b] [--draft] [--out <mp4>]
+// The cache lives with the film, never on the machine's own drive by default: --cache, else
+// <MARGO_MOVIES>/<film.folder>/render-cache (filmCache), MARGO_MOVIES the Movies folder (the NAS's Movies share).
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { frameName, parseShot } from './shot-file.mjs';
+
+const repo = resolve(import.meta.dirname, '../..');
+/** What a film file's `draft` leaves out: a 1080p frame of one sub-frame, the tier's own anti-aliasing. */
+export const FILM_DRAFT = Object.freeze({ size: Object.freeze([1920, 1080]), supersample: 1, subframes: 1, jitter: null });
+/** Seconds a master frame and a draft frame take when a shot has no measured rate yet (RTX A6000, docs/limits.md). */
+export const DEFAULT_RATES = Object.freeze({ master: 1.6, draft: 0.25 });
+
+/**
+ * Checks and reads a film file: `{ format: 'margo-film', version: 1, id, folder?, master, draft?, shots: [{ name,
+ * seconds, query? }], cut: [{ shot, from, to }] }`; `folder` is the film's folder under Movies (default `id`).
+ * `master` names the shot file whose header renders every shot (size,
+ * sampling, tier, page); each shot is that page with `query` added (a film's `?shot=<name>`), from its own 0 to
+ * `seconds`. The cut's spans are in each shot's own seconds; a shot rendered whole gives every cut inside it handles.
+ * @throws TypeError naming the first problem.
+ */
+export function parseFilm(input) {
+  const film = typeof input === 'string' ? JSON.parse(input) : structuredClone(input);
+  const fail = (path, message) => {
+    throw new TypeError(`Invalid film file; fix ${path}: ${message}`);
+  };
+  if (film?.format !== 'margo-film') fail('format', "must be 'margo-film'");
+  if (film.version !== 1) fail('version', 'must be 1');
+  if (typeof film.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(film.id)) fail('id', 'must be a lower-case name');
+  if (typeof film.master !== 'string') fail('master', 'must name the shot file every shot renders with');
+  if (film.folder !== undefined && (typeof film.folder !== 'string' || !film.folder.trim() || /[\\/:*?"<>|]/.test(film.folder)))
+    fail('folder', "must be the film's folder name under Movies, with no slashes");
+  if (film.draft !== undefined && (typeof film.draft !== 'object' || film.draft === null || Array.isArray(film.draft)))
+    fail('draft', 'must be shot header fields the draft overrides');
+  if (!Array.isArray(film.shots) || !film.shots.length) fail('shots', 'must list the shots');
+  const names = new Set();
+  film.shots.forEach((shot, i) => {
+    if (typeof shot?.name !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(shot.name) || names.has(shot.name))
+      fail(`shots[${i}].name`, 'must be a lower-case name, once');
+    names.add(shot.name);
+    if (!(Number.isFinite(shot.seconds) && shot.seconds > 0)) fail(`shots[${i}].seconds`, 'must be above 0');
+    if (shot.query !== undefined && (typeof shot.query !== 'object' || shot.query === null))
+      fail(`shots[${i}].query`, 'must be page query values');
+  });
+  if (!Array.isArray(film.cut)) fail('cut', 'must list the spans of the edit');
+  film.cut.forEach((span, i) => {
+    const shot = film.shots.find((s) => s.name === span?.shot);
+    if (!shot) fail(`cut[${i}].shot`, 'must name a shot of the film');
+    if (!(span.from >= 0 && span.to > span.from && span.to <= shot.seconds + 1e-9))
+      fail(`cut[${i}]`, `from and to must lie inside the shot's 0 to ${shot.seconds} s, from before to`);
+  });
+  return film;
+}
+
+/**
+ * The shot file (JSON) of one of a film's shots: the master's header with the shot's page query, its own length from
+ * 0, no probes (a film's look checks run on its cut, not here), and with `kind` 'draft' the film's draft fields.
+ * `from` and `seconds` (a span of the shot, seconds) render part of it; the frames before `from` are drawn as pre-roll.
+ */
+export function filmShotFile(film, master, shot, kind, { from = 0, seconds = shot.seconds - from } = {}) {
+  const json = structuredClone(master),
+    header = json.shot;
+  json.duration = Math.max(json.duration ?? 0, shot.seconds);
+  json.tracks = json.tracks ?? [];
+  Object.assign(header, {
+    id: `${film.id}-${shot.name}-${kind}`,
+    from,
+    seconds,
+    probes: {},
+    ...(kind === 'draft' ? { ...FILM_DRAFT, ...(film.draft ?? {}) } : {}),
+  });
+  for (const key of ['probePool', 'probeLookBounds', 'moving']) delete header[key];
+  if (header.jitter === null) delete header.jitter;
+  header.page = { ...header.page, query: { ...header.page.query, ...(shot.query ?? {}) } };
+  return json;
+}
+
+/**
+ * The file on disk a URL path the page loaded names: the asset library's (`/asset-library/`), an absolute one
+ * (`/@fs/`), or the repository's; null for the dev server's own modules (`/@vite/`, `/@id/`), which no file holds.
+ */
+export function loadedFile(path, { root = repo, library } = {}) {
+  if (path.startsWith('/@vite/') || path.startsWith('/@id/') || path.startsWith('/@react-refresh')) return null;
+  if (path.startsWith('/asset-library/')) return library ? join(library, path.slice('/asset-library/'.length)) : null;
+  if (path.startsWith('/@fs/')) return path.slice('/@fs/'.length).replace(/^\/?([A-Za-z]:)/, '$1');
+  return join(root, path);
+}
+
+const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+/** Each loaded file's SHA-256 now: `missing` for one that is gone, `server` for a dev server module. */
+export function hashInputs(loaded, options) {
+  return Object.fromEntries(
+    [...loaded].sort().map((path) => {
+      const file = loadedFile(path, options);
+      if (!file) return [path, 'server'];
+      return [path, existsSync(file) ? sha(readFileSync(file)) : 'missing'];
+    }),
+  );
+}
+
+/** The shot tool's files that draw, sum and resolve a frame: a change to one may change any frame. */
+export const PIXEL_TOOL_FILES = Object.freeze([
+  'driver.js',
+  'pixel-script.mjs',
+  'pixels.js',
+  'platform.mjs',
+  'render.mjs',
+  'scene-settings.mjs',
+  'shot-file.mjs',
+  'work-count.js',
+]);
+
+/** A SHA-256 of the shot tool's pixel code (PIXEL_TOOL_FILES). */
+export function toolStamp(dir = import.meta.dirname) {
+  const hash = createHash('sha256');
+  for (const name of PIXEL_TOOL_FILES) hash.update(`${name}\0`).update(readFileSync(join(dir, name))).update('\0');
+  return hash.digest('hex');
+}
+
+/** A shot's key: its shot file, the bytes of every file its page loads, the shot tool and the browser. */
+export const shotKey = ({ shotFile, inputs, tool, browser }) =>
+  sha(JSON.stringify({ shotFile, inputs, tool, browser }));
+
+/**
+ * Where a shot stands against the cache: `new` (never rendered), `cached` (its key is the cached one) or `changed`,
+ * with the loaded files whose bytes changed and whether the shot file or the shot tool did.
+ */
+export function shotStatus(state, { shotFile, inputs, tool }) {
+  if (!state?.master) return { status: 'new', changed: [] };
+  const changed = Object.keys({ ...state.inputs, ...inputs }).filter((path) => state.inputs[path] !== inputs[path]);
+  if (JSON.stringify(state.shotFile) !== JSON.stringify(shotFile)) changed.unshift('(the shot file)');
+  if (state.tool !== tool) changed.unshift('(the shot tool)');
+  if (state.key === shotKey({ shotFile, inputs, tool, browser: state.browser }) && !changed.length)
+    return { status: 'cached', changed };
+  return { status: 'changed', changed };
+}
+
+/** Frames of a span of the film's shots that a draft hash says changed: their indices, in order. */
+export function changedFrames(before, after) {
+  if (!before || before.length !== after.length) return after.map((_, i) => i);
+  return after.flatMap((hash, i) => (hash === before[i] ? [] : [i]));
+}
+
+/** The frames the cut takes, in order: `{ shot, frame }`, frame `round(from * fps)` up to before `round(to * fps)`. */
+export function cutFrames(film, fps) {
+  return film.cut.flatMap((span) => {
+    const first = Math.round(span.from * fps),
+      end = Math.round(span.to * fps);
+    return Array.from({ length: end - first }, (_, k) => ({ shot: span.shot, frame: first + k }));
+  });
+}
+
+/**
+ * A film's render cache: `<movies>/<film.folder>/render-cache`, `movies` the Movies folder every film keeps its folder
+ * in (MARGO_MOVIES, the NAS's Movies share), `film.folder` the film's own folder name (default its id). Throws without
+ * a Movies folder: a cache of hundreds of gigabytes is never written to a machine's own drive unasked (--cache names
+ * one).
+ */
+export function filmCache(film, env = process.env) {
+  if (!env.MARGO_MOVIES)
+    throw new Error('set MARGO_MOVIES to the Movies folder (the film keeps its render cache in <Movies>/<folder>) or pass --cache');
+  return join(env.MARGO_MOVIES, film.folder ?? film.id, 'render-cache');
+}
+
+/** Seconds a render of `frames` frames takes at a shot's measured rate (or the default), the warm-up left out. */
+export const estimate = (frames, rate) => frames * rate;
+
+const fmt = (seconds) =>
+  seconds >= 3600
+    ? `${(seconds / 3600).toFixed(1)} h`
+    : seconds >= 60
+      ? `${(seconds / 60).toFixed(0)} min`
+      : `${seconds.toFixed(0)} s`;
+
+async function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      cache: { type: 'string' },
+      shots: { type: 'string' },
+      draft: { type: 'boolean', default: false },
+      out: { type: 'string' },
+    },
+  });
+  const [command, source] = positionals;
+  if (!['plan', 'render', 'assemble'].includes(command) || !source) {
+    console.error('usage: node tools/shot/film.mjs plan|render|assemble <film.json> [--cache <dir>] [--shots a,b] [--draft] [--out <mp4>]');
+    return 2;
+  }
+  process.chdir(repo);
+  const film = parseFilm(readFileSync(resolve(source), 'utf8')),
+    master = JSON.parse(readFileSync(resolve(repo, film.master), 'utf8')),
+    fps = parseShot(master).shot.fps,
+    cache = resolve(values.cache ?? filmCache(film)),
+    only = values.shots ? new Set(values.shots.split(',')) : null,
+    shots = film.shots.filter((shot) => !only || only.has(shot.name)),
+    { assetLibraryRoot } = await import(pathToRepoModule('vite.config.mjs')),
+    library = assetLibraryRoot(),
+    tool = toolStamp();
+  const stateFile = (shot) => join(cache, shot.name, 'state.json'),
+    readState = (shot) => (existsSync(stateFile(shot)) ? JSON.parse(readFileSync(stateFile(shot), 'utf8')) : null),
+    current = (shot, state) => {
+      const shotFile = filmShotFile(film, master, shot, 'master');
+      return { shotFile, inputs: hashInputs(state ? Object.keys(state.inputs) : [], { library }), tool };
+    };
+
+  if (command === 'plan') {
+    let total = 0;
+    for (const shot of shots) {
+      const state = readState(shot),
+        now = current(shot, state),
+        { status, changed } = shotStatus(state, now),
+        frames = Math.round(shot.seconds * fps),
+        rates = state?.rates ?? DEFAULT_RATES,
+        // A changed shot costs its draft for sure, and its master frames only where pixels changed: the most it can take.
+        seconds = status === 'cached' ? 0 : estimate(frames, rates.draft) + estimate(frames, rates.master);
+      total += seconds;
+      console.log(
+        `${shot.name.padEnd(28)} ${status.padEnd(8)} ${String(frames).padStart(6)} frames  ${status === 'cached' ? '' : `up to ${fmt(seconds)}`}`,
+      );
+      for (const path of changed.slice(0, 5)) console.log(`    changed: ${path}`);
+      if (changed.length > 5) console.log(`    and ${changed.length - 5} more`);
+    }
+    console.log(`at most ${fmt(total)} on this machine; a shot whose draft shows no changed pixel costs its draft only`);
+    return 0;
+  }
+
+  const { shoot } = await import('./render.mjs');
+  if (command === 'render') {
+    for (const shot of shots) {
+      const state = readState(shot),
+        now = current(shot, state);
+      if (shotStatus(state, now).status === 'cached') {
+        console.log(`${shot.name}: cached`);
+        continue;
+      }
+      const dir = join(cache, shot.name),
+        draftDir = join(dir, 'draft'),
+        masterDir = join(dir, 'master');
+      mkdirSync(dir, { recursive: true });
+      // The draft: every frame hashed, the review copy of the shot.
+      let begin = Date.now();
+      const draft = await shoot(parseShot(filmShotFile(film, master, shot, 'draft')), { out: draftDir, runs: 1 }),
+        draftRate = (Date.now() - begin) / 1000 / draft.frames,
+        fingerprint = draft.files.map((file) => file.sha256),
+        inputs = hashInputs(draft.loaded, { library }),
+        browser = draft.browser?.version ?? null,
+        // A new master header or shot tool changes master frames a draft need not show: the whole shot renders again.
+        whole =
+          !state?.master || state.tool !== tool || JSON.stringify(state.shotFile) !== JSON.stringify(now.shotFile),
+        changed = whole ? fingerprint.map((_, i) => i) : changedFrames(state.fingerprint, fingerprint);
+      let masterRate = state?.rates?.master ?? DEFAULT_RATES.master;
+      if (changed.length) {
+        const first = changed[0],
+          last = changed.at(-1),
+          all = whole || (first === 0 && last === fingerprint.length - 1),
+          span = { from: first / fps, seconds: (last - first + 1) / fps },
+          out = all ? masterDir : join(dir, 'span');
+        console.log(`${shot.name}: ${changed.length} of ${fingerprint.length} frames changed; master frames ${first} to ${last}`);
+        rmSync(join(dir, 'span'), { recursive: true, force: true });
+        begin = Date.now();
+        const rendered = await shoot(parseShot(filmShotFile(film, master, shot, 'master', all ? {} : span)), { out, runs: 1 });
+        masterRate = (Date.now() - begin) / 1000 / rendered.frames;
+        if (!all) {
+          // The span's frames replace the cached ones, the master's manifest records their hashes.
+          const manifest = JSON.parse(readFileSync(join(masterDir, 'manifest.json'), 'utf8'));
+          for (const record of rendered.files) {
+            const index = first + record.index;
+            copyFileSync(join(out, record.file), join(masterDir, 'frames', frameName(index)));
+            manifest.files[index] = { ...manifest.files[index], sha256: record.sha256 };
+          }
+          writeFileSync(join(masterDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+          rmSync(out, { recursive: true, force: true });
+        }
+      } else console.log(`${shot.name}: no pixel changed in the draft; the cached master stands`);
+      const shotFile = now.shotFile;
+      writeFileSync(
+        stateFile(shot),
+        JSON.stringify(
+          {
+            key: shotKey({ shotFile, inputs, tool, browser }),
+            shotFile,
+            inputs,
+            tool,
+            browser,
+            master: true,
+            fingerprint,
+            rates: { master: masterRate, draft: draftRate },
+          },
+          null,
+          1,
+        ) + '\n',
+      );
+    }
+    return 0;
+  }
+
+  // assemble: the cut's frames hard-linked into one sequence, then one encode.
+  const kind = values.draft ? 'draft' : 'master',
+    frames = cutFrames(film, fps),
+    out = join(cache, `assembly-${kind}`);
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(join(out, 'frames'), { recursive: true });
+  const manifests = new Map(),
+    files = frames.map(({ shot, frame }, index) => {
+      const dir = join(cache, shot, kind);
+      if (!manifests.has(shot)) {
+        if (!existsSync(join(dir, 'manifest.json'))) throw new Error(`shot ${shot} has no ${kind} render; run render first`);
+        manifests.set(shot, JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')));
+      }
+      const record = manifests.get(shot).files[frame];
+      if (!record) throw new Error(`shot ${shot} has no ${kind} frame ${frame}`);
+      const file = `frames/${frameName(index)}`;
+      linkSync(join(dir, record.file), join(out, file));
+      return { index, time: index / fps, file, sha256: record.sha256, shot, frame };
+    }),
+    first = manifests.values().next().value;
+  writeFileSync(
+    join(out, 'manifest.json'),
+    JSON.stringify(
+      { ...first, id: `${film.id}-${kind}`, frames: files.length, seconds: files.length / fps, probes: {}, files, output: { master: `${film.id}-${kind}.mp4`, audio: false } },
+      null,
+      2,
+    ) + '\n',
+  );
+  const { encodeShot } = await import('./encode.mjs');
+  const report = await encodeShot(out, { out: values.out, proxy: false });
+  console.log(`${report.master}: ${report.pass ? 'every check passed' : 'a check failed, see encode.json'}`);
+  return report.pass ? 0 : 1;
+}
+
+const pathToRepoModule = (name) => new URL(name, `file:///${repo.replace(/\\/g, '/')}/`).href;
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+  main().then(
+    (code) => process.exit(code),
+    (error) => {
+      console.error(error.stack ?? String(error));
+      process.exit(1);
+    },
+  );
