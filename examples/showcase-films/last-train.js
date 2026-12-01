@@ -4,7 +4,8 @@
 // Valley lanes' Blender exports). Every picture is Margo's.
 import { Geometry, PbrMaterial } from '@margoengine/core';
 import { VehicleRide } from '@margoengine/cinematic/ride';
-import { GaitCamera } from '@margoengine/cinematic/gait';
+import { GaitCamera, wallsFromTriangles } from '@margoengine/cinematic/gait';
+import { modelLightmapMeshes } from '@margoengine/lightmap/mesh';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { instancing } from '@margoengine/gltf/pbr-instancing';
 import { getSceneBounds } from '@margoengine/gltf/scene';
@@ -827,7 +828,8 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   };
 
   // ---- cameras
-  const EYE = 1.64; // standing eye above the floor (stature 1.75)
+  const EYE = 1.61; // standing eye above the floor (stature 1.72)
+  const CORRIDOR = 0.9; // the corridor's middle, car A's x
   const SEATED = 1.2; // seated eye above the floor
   const FLOOR = 1.05;
   const carPoint = (frames, local) => {
@@ -846,10 +848,46 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   ];
   // Shot 4: the walk, in car A's model space (car B past z -8.6): compartment 4, its door, the corridor (x 0.9), the
   // vestibule, the gangway, car B's saloon to a window seat on the left.
+  // The walker's body: the carriages' walls, partitions, seat backs and fittings cut at body height (the doors, which
+  // open before the walker reaches them, the curtains and the loose things left out), so the first-person camera
+  // never passes through the carriage.
+  const MOVING = /Door|Curtain|Cup|Newspaper|Glove|Suitcase|Rucksack|DropWindow|Bogie|Wheelset|Pantograph/;
+  // Plan walls of a model's meshes (instanced copies expanded), cut at body height over `floor`; `move` maps each
+  // model-space point first.
+  const wallsOf = (model, filter, floor, move = (q) => q) => {
+    const out = [];
+    for (const { mesh, instances } of modelLightmapMeshes(model, filter)) {
+      const { positions, indices } = mesh, copies = instances ? instances.length / 16 : 1;
+      const points = new Float64Array(positions.length * copies), all = new Uint32Array(indices.length * copies);
+      for (let k = 0; k < copies; k++) {
+        const m = instances?.subarray(k * 16, k * 16 + 16);
+        for (let v = 0; v < positions.length; v += 3) {
+          const [x, y, z] = [positions[v], positions[v + 1], positions[v + 2]];
+          const q = m ? [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]] : [x, y, z];
+          points.set(move(q), k * positions.length + v);
+        }
+        for (let t = 0; t < indices.length; t++) all[k * indices.length + t] = indices[t] + (k * positions.length) / 3;
+      }
+      for (const v of wallsFromTriangles(points, all, { floor })) out.push(v);
+    }
+    return out;
+  };
+  // Car A stands 15.41 m behind the model's origin (the locomotive's); car B follows in the same frame.
+  const carWalls = wallsOf(train, (n) => /^Car[AB]/.test(n) && !MOVING.test(n), FLOOR, ([x, y, z]) => [x, y, z + 15.41]);
+  // Every walk must reach its end: a path planned into a wall, or through a gap narrower than the body, fails here.
+  const reaches = (walk, end, what) => {
+    const s = walk.at(walk.duration + 5), x = s.position[0] - s.bob[0], z = s.position[2] - s.bob[2];
+    if (Math.hypot(x - end[0], z - end[1]) > 0.05) throw new RangeError(`The ${what} walk stops at ${x.toFixed(2)}, ${z.toFixed(2)}, short of ${end}`);
+  };
+  // A walker 1.72 m tall (eye 1.61 m over the floor) with 0.22 m of body round the eye, down the middle of the
+  // corridor and the saloon's aisle.
+  const WALKER = { stature: 1.72, radius: 0.22, walls: carWalls };
   const walks = [
-    new GaitCamera({ path: [[-0.62, 0.62], [0.2, 0.5], [0.82, 0.45], [0.82, -6.8], [0.3, -8.0], [0.0, -9.2]], ground: () => FLOOR, speed: 1.05, seed: 3 }),
-    new GaitCamera({ path: [[0.0, -9.2], [0.0, -15.0], [0.0, -20.5], [0.55, -21.6]], ground: () => FLOOR, speed: 1.0, seed: 5 }),
+    new GaitCamera({ path: [[-0.62, 0.62], [0.2, 0.5], [CORRIDOR, 0.45], [CORRIDOR, -6.8], [0.3, -8.0], [0.0, -9.2]], ground: () => FLOOR, speed: 1.05, seed: 3, ...WALKER }),
+    new GaitCamera({ path: [[0.0, -9.2], [0.0, -15.0], [0.0, -20.5], [0.4, -21.6]], ground: () => FLOOR, speed: 1.0, seed: 5, ...WALKER }),
   ];
+  reaches(walks[0], [0.0, -9.2], 'corridor');
+  reaches(walks[1], [0.4, -21.6], 'saloon');
   const WALK_STARTS = [48, 63];
   // In car B's saloon, on the aisle end of a bench, the window and the valley below it the subject.
   const seatB = [0.05, FLOOR + SEATED, -21.6];
@@ -857,12 +895,12 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     if (t < 46) {
       // Seated by the open window of compartment 4, looking out and forward.
       const look = ramp(t, 38, 45);
-      return { position: carPoint(frames, [-0.62, FLOOR + SEATED, 0.62]), target: carPoint(frames, lerp3([0.4, FLOOR + 1.0, 2.2], [-3, FLOOR + 0.9, 3.5], look)), fov: 50 };
+      return { position: carPoint(frames, [-0.62, FLOOR + SEATED, 0.62]), target: carPoint(frames, lerp3([0.4, FLOOR + 1.0, 2.2], [-3, FLOOR + 0.9, 3.5], look)), fov: 55 };
     }
     if (t < 48) {
       // Standing up.
       const up = ease((t - 46) / 2);
-      return { position: carPoint(frames, [-0.62 + 0.3 * up, FLOOR + mix(SEATED, EYE, up), 0.62]), target: carPoint(frames, [0.9, FLOOR + 1.5, 0.4]), fov: 50 };
+      return { position: carPoint(frames, [-0.62 + 0.3 * up, FLOOR + mix(SEATED, EYE, up), 0.62]), target: carPoint(frames, [0.9, FLOOR + 1.5, 0.4]), fov: 55 };
     }
     const k = t < WALK_STARTS[1] ? 0 : 1, walk = walks[k], local = t - WALK_STARTS[k];
     if (k === 1 && local > walk.duration + 0.2) {
@@ -872,11 +910,11 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       return {
         position: carPoint(frames, lerp3(from, seatB, down)),
         target: carPoint(frames, lerp3([0.55, FLOOR + 1.4, -24], [8, FLOOR - 0.6, -23], out)),
-        fov: 50,
+        fov: 55,
       };
     }
     const sample = walk.at(Math.max(0, local));
-    return { position: carPoint(frames, Array.from(sample.position)), target: carPoint(frames, Array.from(sample.target)), fov: 50 };
+    return { position: carPoint(frames, Array.from(sample.position)), target: carPoint(frames, Array.from(sample.target)), fov: 55 };
   };
   // Shot 5: in compartment 4 again, by the window, the cup on the table as the train brakes into the station.
   // Shot 6: up, out of the compartment, along the corridor to the front vestibule, down the steps onto the platform,
@@ -887,7 +925,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     if (stationWalk) return;
     const a = frames[1].ride;
     const toWorld = (p) => Array.from(a.toWorld(p));
-    const inCar = [[-0.62, 0.62], [0.2, 0.5], [0.82, 0.45], [0.82, 7.2], [1.05, 7.9], [1.9, 7.9]].map(([x, z]) => {
+    const inCar = [[-0.62, 0.62], [0.2, 0.5], [CORRIDOR, 0.45], [CORRIDOR, 7.2], [1.05, 7.9], [1.9, 7.9]].map(([x, z]) => {
       const w = toWorld([x, FLOOR, z]);
       return [w[0], w[2]];
     });
@@ -919,7 +957,16 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       return null;
     };
     const ground = (x, z) => carFloorTest(x, z) ?? Math.max(height(x, z), platformY);
-    stationWalk = new GaitCamera({ path: [...inCar, ...outside], ground, speed: 1.15, seed: 11 });
+    // On the platform the body meets car A where it stands (car B lies behind the walk) and the station.
+    const world = [];
+    for (let k = 0; k < carWalls.length; k += 4) {
+      if (carWalls[k + 1] < -8.6 && carWalls[k + 3] < -8.6) continue;
+      const w0 = toWorld([carWalls[k], FLOOR, carWalls[k + 1]]), w1 = toWorld([carWalls[k + 2], FLOOR, carWalls[k + 3]]);
+      world.push(w0[0], w0[2], w1[0], w1[2]);
+    }
+    for (const v of wallsOf(valleyByName.station, () => true, platformY)) world.push(v);
+    stationWalk = new GaitCamera({ path: [...inCar, ...outside], ground, speed: 1.15, seed: 11, stature: 1.72, radius: 0.22, walls: world });
+    reaches(stationWalk, outside.at(-1), 'platform');
   };
   const SHOT6_START = 119;
   const station = (t, frames) => {
@@ -927,7 +974,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     if (t < SHOT6_START) {
       const up = ease((t - 116) / 2.5);
       const seat = carPoint(frames, [-0.62 + 0.3 * up, FLOOR + mix(SEATED, EYE, up), 0.62]);
-      return { position: seat, target: carPoint(frames, [0.9, FLOOR + 1.5, 0.4]), fov: 52 };
+      return { position: seat, target: carPoint(frames, [0.9, FLOOR + 1.5, 0.4]), fov: 55 };
     }
     const sample = stationWalk.at(t - SHOT6_START);
     const position = Array.from(sample.position);
@@ -936,7 +983,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     // The rear carriage: in clear view past the station building's end as the train pulls out.
     const train = frames[2].ride.origin;
     const target = lerp3(Array.from(sample.target), [train[0], train[1] + 2.4, train[2]], turn);
-    return { position, target, fov: 52 };
+    return { position, target, fov: 55 };
   };
   const SHOT1 = { position: [-1306.68, 1309.88, 2118.65], target: [-1146.07, 1304.39, 1889.28] };
   const shot = (t, frames) => {
