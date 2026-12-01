@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25616426,
+  "total": 25618748,
   "history": [
     {
       "date": "2026-10-24",
@@ -17707,6 +17707,12 @@
       "commit": "HEAD",
       "reason": "lightmap/gpu 11760 to 12182 B gzip: the sky dome with its visibility (escaping path segments add pi times the sky radiance) and direct: false (baked indirect, the live sun not counted twice), so a carriage interior bakes the sky it sees through its windows. Both are terms of the existing path kernel; a separate entry would duplicate the baker. Core plus stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-12-01",
+      "commit": "HEAD",
+      "reason": "lightmap/apply 6261 to 6405 B gzip: the glTF lightmap extension filters its bake in the shader (textureLoad, bilinear, clamped) and binds no sampler, so a PBR material under image lighting, clustered lights and shadows, at the 16 samplers a stage most devices allow, draws its lightmap. The budget also takes in modelInstanceAtlas (35e47461fe), which took the entry from 4083 to 6261 B without raising it (4339). Core plus stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18309,7 +18315,7 @@
     "@margoengine/lighting2d/sdf": 3755,
     "@margoengine/lighting2d/soft": 7128,
     "@margoengine/lightmap": 4053,
-    "@margoengine/lightmap/apply": 4339,
+    "@margoengine/lightmap/apply": 6661,
     "@margoengine/lightmap/denoise": 3520,
     "@margoengine/lightmap/directional": 8930,
     "@margoengine/lightmap/global": 8007,

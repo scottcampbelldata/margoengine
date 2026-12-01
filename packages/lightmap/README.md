@@ -337,7 +337,9 @@ or a live `GPULightmapBaker`, whose texture is drawn as it improves.
 - **Materials and `createMesh` meshes.** Sets `lightMap`, `lightMapIntensity` and `lightMapResponse` on each material.
   `dispose()` puts back the values it found, unless something has set another `lightMap` since.
 - **glTF PBR models.** Each primitive (or those in `primitives`) draws a copy of its material record with a material
-  extension that adds the light; colours, factors and maps stay shared, so live edits show. A record that already has a
+  extension that adds the light (read with `textureLoad` and filtered bilinearly in the shader, clamped at the atlas
+  edge, so it binds no sampler: a PBR material under image lighting, clustered lights and shadows already uses the 16
+  samplers a stage most devices allow); colours, factors and maps stay shared, so live edits show. A record that already has a
   material extension (clearcoat from `@margoengine/materials` `install`, or your own) is refused. The extension binds
   the lightmap on the device that draws it, so after a device restore a CPU bake draws the same light again from its
   own pixels. A live `GPULightmapBaker` lives on the device it was made on and goes with it: after a restore the model

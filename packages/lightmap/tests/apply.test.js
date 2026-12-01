@@ -159,15 +159,17 @@ test('a lit glTF PBR model binds its lightmap on the device drawing it, also aft
   assert.notEqual(primitive.material, own);
   let [{ view, sampler }] = extension.textures;
   assert.equal(view.device, first);
-  assert.equal(sampler.device, first);
-  assert.equal(sampler.addressModeU, 'clamp-to-edge');
-  assert.equal(sampler.magFilter, 'linear');
+  // No sampler: the bake is filtered in the shader, bilinear and clamped at the atlas edge, so a PBR material that
+  // already binds the 16 samplers a stage most devices allow still draws its lightmap (Last Train: a 17th failed).
+  assert.equal(sampler, undefined);
+  assert.doesNotMatch(extension.wgsl, /materialSampler/);
+  assert.match(extension.declarations, /textureLoad\(t,clamp\(b,vec2i\(0\),h\),0\)/);
+  assert.match(extension.declarations, /mix\(mix\(a,c,f\.x\),mix\(d,e,f\.x\),f\.y\)/);
   // The restore: the engine draws with a new device and the model derives its draws again.
   engine.gpu = second;
   [{ view, sampler }] = extension.textures;
   assert.equal(view.device, second, 'the view is made on the restored device');
-  assert.equal(sampler.device, second, 'the sampler is made on the restored device');
-  assert.equal(sampler.addressModeV, 'clamp-to-edge');
+  assert.equal(sampler, undefined);
   app.dispose();
   assert.equal(primitive.material, own);
 });
@@ -183,7 +185,7 @@ test("a live bake's texture went with its device: a restored model binds a black
   assert.equal(extension.textures[0].view.device, first);
   engine.gpu = second;
   assert.equal(extension.textures[0].view.device, second);
-  assert.equal(extension.textures[0].sampler.device, second);
+  assert.equal(extension.textures[0].sampler, undefined, 'filtered in the shader, no sampler to remake');
   app.dispose();
 });
 
@@ -208,7 +210,7 @@ test('a directional bake on a glTF PBR model draws its direction and colour maps
   assert.equal(extension.textures.length, 3, 'lightmap, direction and directional colour');
   for (const { view, sampler } of extension.textures) {
     assert.equal(view.device, engine.gpu);
-    assert.equal(sampler.addressModeU, 'clamp-to-edge');
+    assert.equal(sampler, undefined, 'three maps, no sampler: the shader filters and clamps them');
   }
   assert.match(extension.wgsl, /materialTexture1/);
   assert.match(extension.wgsl, /dot\(lmN,lmD\)/, 'the mapped normal reads the main direction');

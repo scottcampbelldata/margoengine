@@ -294,17 +294,25 @@ function onMaterials(
 
 // The light Material.lightMap adds (features.ts), here from the extension's texture 0 on UV1 (i.uv.zw in both glTF PBR
 // shaders) and its factor row 0 (x: the scale).
-const lightWGSL =
-  's.emissive+=s.base.rgb*(1-s.metal)*s.occlusion*textureSample(materialTexture0,materialSampler0,i.uv.zw).rgb*materialFactors[0].x;';
+// The bake is read with textureLoad and filtered here, bilinear and clamped at the atlas edge, so it binds no sampler:
+// a glTF PBR material under image lighting, clustered lights and shadows already uses all 16 samplers a stage a
+// device may offer (WebGPU's guaranteed and most adapters' only limit), and a 17th failed the draw (Last Train).
+const fetchWGSL =
+  'fn lmFetch(t:texture_2d<f32>,uv:vec2f)->vec4f{let n=vec2i(textureDimensions(t));let p=uv*vec2f(n)-0.5;' +
+  'let b=vec2i(floor(p));let f=p-floor(p);let h=n-1;' +
+  'let a=textureLoad(t,clamp(b,vec2i(0),h),0);let c=textureLoad(t,clamp(b+vec2i(1,0),vec2i(0),h),0);' +
+  'let d=textureLoad(t,clamp(b+vec2i(0,1),vec2i(0),h),0);let e=textureLoad(t,clamp(b+vec2i(1,1),vec2i(0),h),0);' +
+  'return mix(mix(a,c,f.x),mix(d,e,f.x),f.y);}';
+const lightWGSL = 's.emissive+=s.base.rgb*(1-s.metal)*s.occlusion*lmFetch(materialTexture0,i.uv.zw).rgb*materialFactors[0].x;';
 // A directional bake (bakeDirectionalLightmap): directionalIrradiance on the GPU. Texture 1 is the main light direction
 // (xyz * 0.5 + 0.5), texture 2 the directional colour (times factor y). `n` is the mapped normal and `n0` the vertex
 // normal, both on the vertex normal's side (surface() turns them to face the viewer on a back face; the bake lit the
 // front). A filtered direction is renormalised; under 1e-3 long (no direct light there) it adds nothing.
 const directionalWGSL =
-  '{let lmUV=i.uv.zw; let lmE=textureSample(materialTexture0,materialSampler0,lmUV).rgb*materialFactors[0].x;' +
-  'let lmD0=textureSample(materialTexture1,materialSampler1,lmUV).xyz*2.0-1.0; let lmL=length(lmD0);' +
+  '{let lmUV=i.uv.zw; let lmE=lmFetch(materialTexture0,lmUV).rgb*materialFactors[0].x;' +
+  'let lmD0=lmFetch(materialTexture1,lmUV).xyz*2.0-1.0; let lmL=length(lmD0);' +
   'let lmD=select(vec3f(0),lmD0/max(lmL,0.001),lmL>0.001);' +
-  'let lmC=textureSample(materialTexture2,materialSampler2,lmUV).rgb*materialFactors[0].y;' +
+  'let lmC=lmFetch(materialTexture2,lmUV).rgb*materialFactors[0].y;' +
   'let lmN0=normalize(i.normal); let lmN=s.n*select(-1.0,1.0,dot(s.n,lmN0)>=0.0);' +
   'let lmLight=max(vec3f(0),lmE+lmC*(max(0.0,dot(lmN,lmD))-max(0.0,dot(lmN0,lmD))));' +
   's.emissive+=s.base.rgb*(1-s.metal)*s.occlusion*lmLight;}';
@@ -361,13 +369,13 @@ function onModel(
         ? (dark ??= new Texture({ width: 1, height: 1, data: new Uint8Array([0, 0, 0, 255]) }, black))
         : texture;
     return [source, ...maps].map((t) => {
-      const [view, sampler] =
-        t.bind(gpu, false) ?? bad('applyLightmap could not bind its lightmap; apply it on a live engine');
-      return { view, sampler };
+      const [view] = t.bind(gpu, false) ?? bad('applyLightmap could not bind its lightmap; apply it on a live engine');
+      return { view };
     });
   };
   const extension: MaterialExtension = {
     wgsl: directional ? directionalWGSL : lightWGSL,
+    declarations: fetchWGSL,
     factors: new Float32Array([scale, directional ? cpu.directionalScale! * toLight : 0, 0, 0]),
     get textures() {
       const gpu = engine.gpu ?? device;
