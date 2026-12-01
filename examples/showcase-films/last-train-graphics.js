@@ -1,7 +1,7 @@
 // Last Train's explainer graphics, made in Margo (AGENTS.md rule 1): the C1 gradient section, C2 gauge and curve radii,
 // C3 map of Switzerland, C6 spiral line, C11 protective planting, C13 coal chart, and the house cards (title, chapter
-// cards, lower third, the C21 count card, the end card). Shot ids follow "G:/My Drive/Margo Engine Demos/Last Train/
-// shots.md". Each graphic is a shot of its own: last-train-graphics.html?shot=<name> renders it from 0 to its length;
+// cards, lower third, the C21 count card, the end card). Shot ids follow the film's shots.md (its
+// working files, beside the script). Each graphic is a shot of its own: last-train-graphics.html?shot=<name> renders it from 0 to its length;
 // the cards are also an overlay any film page lays over its own picture (houseCards).
 //
 // The house look: every explainer is a museum model under a low sun. Real survey terrain cast in warm plaster on an ink
