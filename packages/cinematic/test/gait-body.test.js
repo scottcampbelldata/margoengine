@@ -74,6 +74,34 @@ test('a body slowed by a door jamb catches up with its path and ends where the p
   near(end[1], 1.2, 1e-6, 'z at the end');
 });
 
+test('a step tests only the walls near the body, and walks the same as with the far walls away', () => {
+  // Last Train cut three carriages' walls (thousands of pieces) for the walker, and every 1/240 s step tested every
+  // one: the film page froze building the walk. The same corridor with 40,000 wall pieces 50 m off must walk exactly
+  // as without them and test a few walls a step, not all of them.
+  const corridor = [-0.35, -1, -0.35, 12, 0.35, -1, 0.35, 12];
+  const far = [];
+  for (let i = 0; i < 40000; i++) far.push(50 + (i % 200), (i / 200) | 0, 50.3 + (i % 200), ((i / 200) | 0) + 0.3);
+  const path = [[0, 0], [0.5, 2], [-0.5, 4], [0.5, 6], [-0.5, 8], [0, 10]];
+  const alone = new GaitCamera({ path, walls: corridor, radius: 0.25, seed: 3 });
+  const crowded = new GaitCamera({ path, walls: [...corridor, ...far], radius: 0.25, seed: 3 });
+  for (let t = 0; t <= alone.duration; t += 0.5) assert.deepEqual(Array.from(crowded.at(t).position), Array.from(alone.at(t).position), `at ${t} s`);
+  const steps = Math.ceil(alone.duration * 240);
+  assert.ok(crowded.wallTests < steps * 4 * 2 * 4, `${crowded.wallTests} wall tests over ${steps} steps`);
+});
+
+test('reading the duration in a loop over the walk walks it about once, not once a moment', () => {
+  // Last Train timed its doors with `for (u = 0; u <= walk.duration; u += 0.05) walk.at(u)`: the duration ran the walk
+  // to its end each time round, so every `at` replayed it from the start (the page froze for minutes).
+  const walls = [-0.35, -1, -0.35, 12, 0.35, -1, 0.35, 12];
+  const path = [[0, 0], [0.5, 2], [-0.5, 4], [0.5, 6], [-0.5, 8], [0, 10]];
+  const once = new GaitCamera({ path, walls, radius: 0.25, seed: 3 });
+  once.at(once.duration + 1);
+  const looped = new GaitCamera({ path, walls, radius: 0.25, seed: 3 });
+  for (let u = 0; u <= looped.duration; u += 0.05) looped.at(u);
+  // One walk to find the duration, one replay from the start, and each read's part step: about two walks, not 200.
+  assert.ok(looped.wallTests <= 3 * once.wallTests, `${looped.wallTests} wall tests looping, ${once.wallTests} once`);
+});
+
 test('walls cut from a mesh at body height: a box room gives its four walls, its floor and ceiling none', () => {
   // A 2 x 3 m room, 2.4 m high, standing on y = 1: two triangles a face, six faces.
   const p = [0, 1, 0, 2, 1, 0, 2, 1, 3, 0, 1, 3, 0, 3.4, 0, 2, 3.4, 0, 2, 3.4, 3, 0, 3.4, 3];

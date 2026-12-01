@@ -19,6 +19,7 @@ export class GaitCamera {
     at(time: number): GaitSample;
     update(pose: CameraPose, delta: number): void;
     advanceTime(delta: number): void;
+    get wallTests(): number;
 }
 
 export interface GaitOptions {

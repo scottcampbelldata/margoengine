@@ -196,6 +196,19 @@ export class GaitCamera {
   private readonly seed: number;
   private readonly ground: (x: number, z: number) => number;
   private readonly walls?: Float64Array;
+  /** The walls by grid cell (`cell` metres square from `gridX`, `gridZ`): `cellStart[c]` to `cellStart[c + 1]` in `cellWalls`. */
+  private gridX = 0;
+  private gridZ = 0;
+  private gridW = 0;
+  private gridH = 0;
+  private cell = 1;
+  private cellStart = new Int32Array(1);
+  private cellWalls = new Int32Array(0);
+  private seen = new Int32Array(0);
+  private readonly nearWalls: number[] = [];
+  private ended?: number;
+  private query = 0;
+  private tests = 0;
   private readonly radius: number;
   private state!: State;
   private random!: () => number;
@@ -235,6 +248,7 @@ export class GaitCamera {
       if (!this.walls.every(Number.isFinite)) throw new RangeError('Invalid gait walls; pass finite coordinates');
     }
     this.radius = radius;
+    if (this.walls) this.index(this.walls);
     if (!Array.isArray(path) || path.length < 2)
       throw new RangeError('Invalid gait path; pass at least two [x, z] points');
     if (!(speed > 0 && speed <= 2.2))
@@ -270,10 +284,17 @@ export class GaitCamera {
     this.seed = seed;
     this.restart();
   }
-  /** Seconds the walk takes, start to stop. */
+  /**
+   * Seconds the walk takes, start to stop. Worked out once and kept: reading it in a loop over the walk
+   * (`for (t = 0; t <= walk.duration; ...) walk.at(t)`) must not run the walk to its end every time, which made each
+   * following `at` replay from the start.
+   */
   get duration(): number {
-    while (!this.done(this.state)) this.advance();
-    return this.state.time;
+    if (this.ended === undefined) {
+      while (!this.done(this.state)) this.advance();
+      this.ended = this.state.time;
+    }
+    return this.ended;
   }
   /** Every footstep up to `until` seconds (default: the whole walk). */
   footsteps(until = Infinity): Footstep[] {
@@ -396,9 +417,33 @@ export class GaitCamera {
       step = Math.hypot(dx, dz) || 1;
     s.x += dx;
     s.z += dz;
+    // Each pass tests the walls in file order, as if it tested them all: only walls within `r + slack` of where they
+    // were fetched can reach the body until pushes carry it further than `slack`, and then the rest are fetched again.
+    const slack = r / 2,
+      near = this.nearWalls;
+    let fromX = s.x,
+      fromZ = s.z;
+    this.near(s.x, s.z, r + slack, near);
     for (let pass = 0; pass < 4; pass++) {
       let moved = false;
-      for (let k = 0; k < w.length; k += 4) {
+      if (Math.hypot(s.x - fromX, s.z - fromZ) > slack) {
+        fromX = s.x;
+        fromZ = s.z;
+        this.near(s.x, s.z, r + slack, near);
+      }
+      for (let n = 0; n < near.length; n++) {
+        const k = near[n];
+        if (Math.hypot(s.x - fromX, s.z - fromZ) > slack) {
+          // Pushed past the fetched square: fetch again about here and go on with the walls after this one.
+          fromX = s.x;
+          fromZ = s.z;
+          this.near(s.x, s.z, r + slack, near);
+          let next = 0;
+          while (next < near.length && near[next] < k) next++;
+          n = next - 1;
+          continue;
+        }
+        this.tests++;
         const ax = w[k],
           az = w[k + 1],
           ex = w[k + 2] - ax,
@@ -418,6 +463,75 @@ export class GaitCamera {
       }
       if (!moved) break;
     }
+  }
+  /**
+   * Wall segments tested against the body so far: a work count. A step tests only the walls in the grid cells near the
+   * body, so a carriage's thousands of wall pieces cost a step a handful of tests, not all of them.
+   */
+  get wallTests(): number {
+    return this.tests;
+  }
+  /** Files each wall segment under every grid cell its bounding box touches (cells half the body's radius). */
+  private index(w: Float64Array): void {
+    let x0 = Infinity,
+      z0 = Infinity,
+      x1 = -Infinity,
+      z1 = -Infinity;
+    for (let k = 0; k < w.length; k += 2) {
+      x0 = Math.min(x0, w[k]);
+      x1 = Math.max(x1, w[k]);
+      z0 = Math.min(z0, w[k + 1]);
+      z1 = Math.max(z1, w[k + 1]);
+    }
+    const count = w.length / 4;
+    // Cells of half the radius, at most about a million of them (a wide plan then has coarser cells).
+    this.cell = Math.max(this.radius / 2, Math.sqrt(((x1 - x0) * (z1 - z0)) / 2 ** 20), (x1 - x0) / 4096, (z1 - z0) / 4096, 1e-6);
+    this.gridX = x0;
+    this.gridZ = z0;
+    this.gridW = count ? Math.floor((x1 - x0) / this.cell) + 1 : 1;
+    this.gridH = count ? Math.floor((z1 - z0) / this.cell) + 1 : 1;
+    const start = new Int32Array(this.gridW * this.gridH + 1);
+    const cells = (k: number, visit: (c: number) => void) => {
+      const i0 = this.cellX(Math.min(w[k], w[k + 2])),
+        i1 = this.cellX(Math.max(w[k], w[k + 2])),
+        j0 = this.cellZ(Math.min(w[k + 1], w[k + 3])),
+        j1 = this.cellZ(Math.max(w[k + 1], w[k + 3]));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) visit(j * this.gridW + i);
+    };
+    for (let k = 0; k < w.length; k += 4) cells(k, (c) => start[c + 1]++);
+    for (let c = 0; c < this.gridW * this.gridH; c++) start[c + 1] += start[c];
+    const fill = start.slice(0, -1),
+      list = new Int32Array(start[start.length - 1]);
+    for (let k = 0; k < w.length; k += 4) cells(k, (c) => (list[fill[c]++] = k));
+    this.cellStart = start;
+    this.cellWalls = list;
+    this.seen = new Int32Array(count);
+  }
+  private cellX(x: number): number {
+    return Math.min(this.gridW - 1, Math.max(0, Math.floor((x - this.gridX) / this.cell)));
+  }
+  private cellZ(z: number): number {
+    return Math.min(this.gridH - 1, Math.max(0, Math.floor((z - this.gridZ) / this.cell)));
+  }
+  /** The walls (offsets into `walls`) whose cells meet the square of half-width `reach` about x, z, in file order. */
+  private near(x: number, z: number, reach: number, out: number[]): void {
+    out.length = 0;
+    const mark = ++this.query,
+      i0 = this.cellX(x - reach),
+      i1 = this.cellX(x + reach),
+      j0 = this.cellZ(z - reach),
+      j1 = this.cellZ(z + reach);
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        const c = j * this.gridW + i;
+        for (let n = this.cellStart[c]; n < this.cellStart[c + 1]; n++) {
+          const k = this.cellWalls[n];
+          if (this.seen[k / 4] === mark) continue;
+          this.seen[k / 4] = mark;
+          out.push(k);
+        }
+      }
+    out.sort((a, b) => a - b);
   }
   /** Height of the body's base: the ground under the last footfall, moving to the new one over the step after it. */
   private base(s: State): number {

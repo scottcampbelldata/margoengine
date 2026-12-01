@@ -304,6 +304,8 @@ walk (9 mm at 2.2 m/s), far under its radius, so it is pushed back to the side i
 stays a pure function of time and seed. `wallsFromTriangles(positions, indices, {floor, heights})` cuts a mesh's walls
 at body height (knees, hips and shoulders above the floor, by default 0.3, 1.0 and 1.4 m, so a doorway lower than the head but above the shoulders lets the walker through, ducking): every triangle that crosses one
 of those planes gives a segment, so walls, partitions, seat backs and doors come out, the floor and ceiling do not.
+The walls are filed in a grid of cells half the radius across, so a step tests only the few near the body (a carriage's
+thousands of wall pieces cost a step a handful of tests); `wallTests` counts the tests so far.
 
 ```ts
 import {GaitCamera, wallsFromTriangles} from 'margoengine/cinematic/gait';
