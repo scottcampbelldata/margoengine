@@ -1,0 +1,116 @@
+// Last Train's camera check: every camera of the full cut drawn once in a 640 x 360 draft (CUTS.cameras, its first
+// span in the cut), at its start, middle and end, with what @margoengine/cameras' sightClearance measures of each view
+// against the trees that frame drew and the measured ground (the page's ?qa=1): the share of the subject seen, the
+// share on screen, the foreground cover, the nearest trunk to the lens, the lens's height over the ground and the
+// horizon's tilt. Writes the stills, a labelled contact sheet and the report, and the record the film's test reads:
+//   node examples/showcase-films/last-train-cameras.mjs --out=<folder> [--record]
+// Exit 1 when an outside view fails (a camera inside the train is measured only for its tilt).
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openShotPage, renderOnce } from '../../tools/shot/render.mjs';
+import { parseShot, probeFrames } from '../../tools/shot/shot-file.mjs';
+import { cameraCheck } from './last-train-full.js';
+
+const FPS = 2;
+/** Each span's samples, seconds into it: just after its start, its middle, just before its end. */
+const samples = (length) => [0.5, length / 2, Math.max(0.5, length - 0.5)].map((u) => Math.round(u * FPS) / FPS);
+
+/** The shot file of the check: the camera cut at 640 x 360, two frames a second, a probe at every sample. */
+export function checkShot(spans = cameraCheck()) {
+  const probes = {};
+  let at = 0;
+  spans.forEach(([from, to, camera = 'story'], i) => {
+    for (const [k, u] of samples(to - from).entries()) probes[`${String(i).padStart(2, '0')}-${camera.toLowerCase()}-${'sme'[k]}`] = at + u;
+    at += to - from;
+  });
+  // One frame more: a frame's measures are taken as the next one is applied.
+  probes['zz-end'] = at + 0.5;
+  return {
+    format: 'margo-cutscene',
+    version: 1,
+    duration: at + 1,
+    tracks: [],
+    shot: {
+      format: 'margo-shot',
+      version: 1,
+      id: 'last-train-cameras',
+      kind: 'long',
+      seed: 71180,
+      size: [640, 360],
+      fps: FPS,
+      seconds: at + 1,
+      msaa: 1,
+      supersample: 1,
+      tier: 'high',
+      kit: null,
+      subframes: 1,
+      shutter: 180,
+      grade: null,
+      endCard: null,
+      warmup: 240,
+      probes,
+      page: {
+        path: 'examples/showcase-films/last-train.html',
+        query: { capture: 1, cut: 'cameras', qa: Object.entries(probes).filter(([n]) => n !== 'zz-end').map(([, t]) => Math.ceil(t * FPS - 1e-9) / FPS).join(',') },
+        css: '#controls,#status{display:none!important}',
+        engine: 'showcase.engine',
+        apply: 'showcase.apply',
+        overlay: 'showcase.overlay',
+        ready: '#viewport[data-ready="true"]',
+      },
+    },
+  };
+}
+
+/** The report's lines and the failing outside views, from the page's measures at the probes. */
+export function judge(file, measures) {
+  const probes = file.shot.probes,
+    rows = [],
+    failures = [];
+  for (const [name, at] of Object.entries(probes)) {
+    if (name === 'zz-end') continue;
+    const m = measures.find((x) => Math.abs(x.local - Math.ceil(at * FPS - 1e-9) / FPS) < 1e-6);
+    if (!m) throw new Error(`no measure for ${name} at ${at} s`);
+    const row = { probe: name, ...m };
+    rows.push(row);
+    if (!m.clear && !m.inside) failures.push(row);
+  }
+  return { rows, failures };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const out = process.argv.find((a) => a.startsWith('--out='))?.slice(6);
+  if (!out) throw new TypeError('name the folder: --out=<folder>');
+  mkdirSync(out, { recursive: true });
+  const file = parseShot(JSON.stringify(checkShot())),
+    probes = probeFrames(file),
+    only = new Set(Object.values(probes));
+  const browser = await openShotPage(file);
+  let measures, frames;
+  try {
+    ({ frames } = await renderOnce(browser, file, { out: join(out, 'frames'), label: 'cameras', write: true, only, log: console.error }));
+    measures = await browser.page.evaluate(() => window.showcase.qaReport());
+  } finally {
+    await browser.close();
+  }
+  const { rows, failures } = judge(file, measures);
+  writeFileSync(join(out, 'cameras.json'), `${JSON.stringify({ rows, failures: failures.map((f) => f.probe) }, null, 1)}\n`);
+  // The contact sheet: each still labelled with its probe and its measures (red when it fails), three a row (start,
+  // middle, end of one camera), one ffmpeg run a still and one to tile them (a single command line would be too long).
+  const font = 'C\:/Windows/Fonts/arial.ttf',
+    labelled = join(out, 'labelled');
+  mkdirSync(labelled, { recursive: true });
+  rows.forEach((row, i) => {
+    const kept = frames.find((f) => f.index === probes[row.probe]);
+    const text = `${row.probe}  seen ${row.subject} on ${row.onScreen} fg ${row.foreground} lens ${row.lens ?? '-'} h ${row.height ?? '-'}${row.clear || row.inside ? '' : '  FAIL'}`.replace(/[:']/g, ' ');
+    const colour = row.clear || row.inside ? 'white' : 'red';
+    execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', join(out, 'frames', kept.file), '-vf', `scale=640:360,drawbox=y=0:w=640:h=22:color=black@0.6:t=fill,drawtext=fontfile='${font}':text='${text}':x=6:y=4:fontsize=13:fontcolor=${colour}`, join(labelled, `${String(i).padStart(3, '0')}.png`)], { timeout: 60000 });
+  });
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', join(labelled, '%03d.png'), '-vf', `tile=3x${Math.ceil(rows.length / 3)}`, '-frames:v', '1', join(out, 'check-sheet.png')], { timeout: 300000 });
+  if (process.argv.includes('--record'))
+    writeFileSync(new URL('last-train-camera-qa.json', import.meta.url), `${JSON.stringify({ rows: rows.map(({ probe, camera, aim, subject, inside, clear, onScreen, foreground, centre, lens, height, tilt }) => ({ probe, camera, aim, subject, inside, clear, onScreen, foreground, centre, lens, height, tilt })) }, null, 1)}\n`);
+  console.log(`${rows.length} views, ${failures.length} failing:\n${failures.map((f) => `  ${f.probe}: seen ${f.subject} on ${f.onScreen} fg ${f.foreground} centre ${f.centre} lens ${f.lens} height ${f.height}`).join('\n')}`);
+  process.exitCode = failures.length ? 1 : 0;
+}

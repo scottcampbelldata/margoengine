@@ -17,6 +17,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   examples/showcase-films/tests/last-train-full.test.mjs fails on a backward step in either. The rest need a run each,
   timed to their chapters' pieces, the same way.
 
+### Open 2026-12-01: the alps-subalpine world's climate puts the thermal tree line near 1,550 m on real Albula terrain (KB-BIOMES-ALPSTREELINE1, biomes)
+
+- **Repro:** `BiomeWorld.create({ height: { field }, climate: alpsWorld.climate, biomes: alpsWorld.biomes, resolution: 4,
+  tileSize: 512 })` over the Last Train valley's swissALTI3D grid (alpine-railway/valley/valley-film/terrain, near
+  grid), then each tile's `treeline` layer: +0.5 K at 1,331 m, +0.16 K at 1,595 m, -0.68 K at 1,817 m (cold-air pooling
+  off changes it by under 0.03 K), so the margin crosses 0 near 1,550 to 1,650 m. `alpsSubalpineGraph`'s `thermal` node
+  then keeps 0.6 of the stand on the valley floor and none above about 1,700 m, while its elevation bands (tree line
+  2,250 m) and the survey's own forest mask carry forest to about 2,100 m.
+- **Cause:** not found yet; the climate (latitude 46.5, 900 mm, inland 500 km) and the graph's default tree line
+  disagree by about 600 m on measured ground. Until it is calibrated, Last Train takes the species shares from the
+  graph's elevation bands and aspect weights and the density from the survey mask, leaving the thermal gate out.
+
 ### Open 2026-12-01: the Last Train carriages' doors, doorways and racks stand 0.3 to 0.4 m too low for their floor (KB-TRAIN-DOORHEIGHT1, asset: build_train.py)
 
 - **Repro:** read train-film/train-lod0.glb's nodes (alpine-railway/train): the floor of car A and car B is at 1.05 m
