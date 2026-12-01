@@ -185,3 +185,173 @@ export function instanceAtlas(
   } = layoutInstances('instanceAtlas', [{ mesh, matrices, label: 'mesh' }], options);
   return { mesh: all, width, height, rects, count, triangles: triangles[0] };
 }
+
+/** A glTF node as a loaded model's document holds it (Khronos glTF 2.0, 5.25): its children and local transform. */
+interface ModelNode {
+  readonly name?: string;
+  readonly children?: readonly number[];
+  readonly matrix?: readonly number[];
+  readonly translation?: readonly number[];
+  readonly rotation?: readonly number[];
+  readonly scale?: readonly number[];
+}
+/**
+ * What {@link modelLightmapMeshes} reads of a model loaded by `@margoengine/gltf/pbr`'s `loadGLTF`: the glTF document
+ * and the primitives with their 80-byte vertices (position, normal, tangent, then both UV sets, then colour: 20 floats).
+ */
+export interface LightmapModelSource {
+  readonly asset: {
+    readonly doc: {
+      readonly nodes?: readonly ModelNode[];
+      readonly scenes?: readonly { readonly nodes?: readonly number[] }[];
+      readonly scene?: number;
+    };
+  };
+  readonly primitives: readonly {
+    readonly nodeIndex: number;
+    readonly vertices: Float32Array;
+    readonly indices: Uint32Array;
+    readonly definition?: { readonly attributes?: Readonly<Record<string, number>> };
+    readonly topology?: string;
+    readonly instances?: { readonly data: Float32Array; readonly count: number };
+  }[];
+}
+/** One glTF mesh node of a model, ready to bake: its triangles at its own UV1, in the model's space. */
+export interface ModelLightmapMesh {
+  /** The glTF node index. */
+  node: number;
+  /** The node's name, or `''`. */
+  name: string;
+  /** Indices into `model.primitives` of the node's primitives: pass them to `applyLightmap`'s `primitives`. */
+  primitives: number[];
+  /**
+   * The node's triangles with their normals and UV1, all its primitives together (they share one UV1 layout). In the
+   * model's space for a plain node; in the node's own space for an instanced one (bake `instanceAtlas(mesh, instances)`).
+   */
+  mesh: LightmapMesh;
+  /** An `EXT_mesh_gpu_instancing` node's instances: 16 floats each, column-major, node space to model space. */
+  instances?: Float32Array;
+}
+
+const VERTEX = 20;
+function localMatrix(n: ModelNode): number[] {
+  if (n.matrix?.length === 16) return [...n.matrix];
+  const [tx, ty, tz] = n.translation ?? [0, 0, 0],
+    [x, y, z, w] = n.rotation ?? [0, 0, 0, 1],
+    [sx, sy, sz] = n.scale ?? [1, 1, 1];
+  // Column-major T * R * S (glTF 2.0, 3.5.3).
+  return [
+    (1 - 2 * (y * y + z * z)) * sx,
+    2 * (x * y + z * w) * sx,
+    2 * (x * z - y * w) * sx,
+    0,
+    2 * (x * y - z * w) * sy,
+    (1 - 2 * (x * x + z * z)) * sy,
+    2 * (y * z + x * w) * sy,
+    0,
+    2 * (x * z + y * w) * sz,
+    2 * (y * z - x * w) * sz,
+    (1 - 2 * (x * x + y * y)) * sz,
+    0,
+    tx,
+    ty,
+    tz,
+    1,
+  ];
+}
+function multiply(a: ArrayLike<number>, b: ArrayLike<number>): number[] {
+  const out = new Array<number>(16);
+  for (let c = 0; c < 4; c++)
+    for (let r = 0; r < 4; r++)
+      out[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+  return out;
+}
+
+/**
+ * The meshes of a loaded glTF PBR model to bake at their own lightmap UVs (glTF TEXCOORD_1), one per mesh node: its
+ * primitives' triangles together, with normals and UV1, placed by the file's node transforms (the rest pose; a model
+ * bakes once, in its own space, and its lightmaps hold wherever it is placed, since the lights are given in that space
+ * too). Primitives without TEXCOORD_1 and point and line primitives are left out; `filter` picks nodes by name and
+ * index. Bake each with `bakeMeshLightmap` or a `GPULightmapBaker` (an instanced node through `instanceAtlas`), keep
+ * the bake with `encodeLightmap`, and draw it with `applyLightmap(model, bake, { primitives })` (`./apply`).
+ */
+export function modelLightmapMeshes(
+  model: LightmapModelSource,
+  filter: (name: string, node: number) => boolean = () => true,
+): ModelLightmapMesh[] {
+  const fn = 'modelLightmapMeshes',
+    nodes = model?.asset?.doc?.nodes,
+    primitives = model?.primitives;
+  if (!Array.isArray(nodes) || !Array.isArray(primitives))
+    throw new TypeError(`${fn} needs a model loaded by @margoengine/gltf/pbr loadGLTF; pass the model it returned`);
+  if (typeof filter !== 'function') throw new TypeError(`${fn} filter must be a function of a node's name and index`);
+  // Each node's matrix in the model's space, down the scene's tree (a node outside every scene keeps its own).
+  const world: (number[] | undefined)[] = [];
+  const visit = (i: number, parent: number[] | null) => {
+    if (world[i]) return;
+    const local = localMatrix(nodes[i] ?? {});
+    world[i] = parent ? multiply(parent, local) : local;
+    for (const child of nodes[i]?.children ?? []) visit(child, world[i]!);
+  };
+  const doc = model.asset.doc,
+    roots = doc.scenes?.[doc.scene ?? 0]?.nodes ?? [];
+  for (const root of roots) visit(root, null);
+  const groups = new Map<number, number[]>();
+  primitives.forEach((p, i) => {
+    if (p.topology || p.definition?.attributes?.TEXCOORD_1 === undefined) return;
+    if (!filter(nodes[p.nodeIndex]?.name ?? '', p.nodeIndex)) return;
+    const list = groups.get(p.nodeIndex) ?? [];
+    list.push(i);
+    groups.set(p.nodeIndex, list);
+  });
+  const out: ModelLightmapMesh[] = [];
+  for (const [node, list] of groups) {
+    const m = world[node] ?? localMatrix(nodes[node] ?? {}),
+      instanced = list.find((i) => primitives[i].instances),
+      vertexCount = list.reduce((n, i) => n + primitives[i].vertices.length / VERTEX, 0),
+      indexCount = list.reduce((n, i) => n + primitives[i].indices.length, 0),
+      positions = new Float32Array(vertexCount * 3),
+      normals = new Float32Array(vertexCount * 3),
+      uv1 = new Float32Array(vertexCount * 2),
+      indices = new Uint32Array(indexCount),
+      // An instanced node's triangles stay in node space; its instances carry the node's matrix.
+      place = instanced === undefined ? m : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    let base = 0,
+      at = 0;
+    for (const i of list) {
+      const { vertices, indices: ix } = primitives[i],
+        count = vertices.length / VERTEX;
+      for (let v = 0; v < count; v++) {
+        const s = v * VERTEX,
+          o = (base + v) * 3;
+        for (let r = 0; r < 3; r++) {
+          positions[o + r] =
+            place[r] * vertices[s] + place[4 + r] * vertices[s + 1] + place[8 + r] * vertices[s + 2] + place[12 + r];
+          // Normals by the matrix: exact for the rotations and uniform scales a bake's models carry.
+          normals[o + r] = place[r] * vertices[s + 4] + place[4 + r] * vertices[s + 5] + place[8 + r] * vertices[s + 6];
+        }
+        const length = Math.hypot(normals[o], normals[o + 1], normals[o + 2]) || 1;
+        for (let r = 0; r < 3; r++) normals[o + r] /= length;
+        uv1[(base + v) * 2] = vertices[s + 14];
+        uv1[(base + v) * 2 + 1] = vertices[s + 15];
+      }
+      for (let k = 0; k < ix.length; k++) indices[at + k] = ix[k] + base;
+      at += ix.length;
+      base += count;
+    }
+    const entry: ModelLightmapMesh = {
+      node,
+      name: nodes[node]?.name ?? '',
+      primitives: list,
+      mesh: { positions, normals, uv1, indices },
+    };
+    if (instanced !== undefined) {
+      const { data, count } = primitives[instanced].instances!,
+        instances = new Float32Array(count * 16);
+      for (let k = 0; k < count; k++) instances.set(multiply(m, data.subarray(k * 24, k * 24 + 16)), k * 16);
+      entry.instances = instances;
+    }
+    out.push(entry);
+  }
+  return out;
+}

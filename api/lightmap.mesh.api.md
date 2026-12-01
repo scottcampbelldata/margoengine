@@ -30,6 +30,31 @@ export interface LightmapMesh {
     indices?: Uint32Array | Uint16Array;
 }
 
+export interface LightmapModelSource {
+    readonly asset: {
+        readonly doc: {
+            readonly nodes?: readonly ModelNode[];
+            readonly scenes?: readonly {
+                readonly nodes?: readonly number[];
+            }[];
+            readonly scene?: number;
+        };
+    };
+    readonly primitives: readonly {
+        readonly nodeIndex: number;
+        readonly vertices: Float32Array;
+        readonly indices: Uint32Array;
+        readonly definition?: {
+            readonly attributes?: Readonly<Record<string, number>>;
+        };
+        readonly topology?: string;
+        readonly instances?: {
+            readonly data: Float32Array;
+            readonly count: number;
+        };
+    }[];
+}
+
 export interface LightmapOccluder {
     positions: Float32Array;
     indices?: Uint32Array | Uint16Array;
@@ -81,6 +106,14 @@ export interface MeshLightmapOptions {
     onProgress?: (done: number, total: number) => void;
 }
 
+export interface ModelLightmapMesh {
+    node: number;
+    name: string;
+    primitives: number[];
+    mesh: LightmapMesh;
+    instances?: Float32Array;
+}
+
 export interface TubeLight {
     start: Vec3;
     end: Vec3;
@@ -93,4 +126,17 @@ export interface TubeLight {
 export function bakeMeshLightmap(mesh: LightmapMesh, options?: MeshLightmapOptions): Promise<MeshLightmap>;
 
 export function instanceAtlas(mesh: LightmapMesh, matrices: ArrayLike<number>, options?: InstanceAtlasOptions): InstanceAtlas;
+
+export function modelLightmapMeshes(model: LightmapModelSource, filter?: (name: string, node: number) => boolean): ModelLightmapMesh[];
+
+// Not exported from this entry, but used by the exports above:
+
+interface ModelNode {
+    readonly name?: string;
+    readonly children?: readonly number[];
+    readonly matrix?: readonly number[];
+    readonly translation?: readonly number[];
+    readonly rotation?: readonly number[];
+    readonly scale?: readonly number[];
+}
 ```

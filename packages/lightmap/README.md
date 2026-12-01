@@ -387,6 +387,38 @@ engine.start();
 // On teardown: app.dispose(); model.dispose(); engine.dispose();
 ```
 
+### Baking a glTF model once: `modelLightmapMeshes`, `encodeLightmap` and `decodeLightmap`
+
+A model loaded with `@margoengine/gltf/pbr`'s `loadGLTF` bakes node by node at its own lightmap UVs (glTF
+`TEXCOORD_1`): `modelLightmapMeshes(model, filter?)` (`./mesh`) gives one record per mesh node, its primitives'
+triangles together with normals and UV1 in the model's space (the file's node transforms, the rest pose), the indices
+of those primitives in `model.primitives`, and for an `EXT_mesh_gpu_instancing` node its instances' matrices (bake
+those through `instanceAtlas`). Primitives without `TEXCOORD_1`, points and lines are left out; `filter(name, node)`
+picks nodes. Bake once, keep it: `encodeLightmap(bake)` (`./apply`) writes the bytes a player needs (size, RGBA8
+lightmap, its scale, the radiometry and a directional bake's maps; a 32-byte header, little-endian), and
+`decodeLightmap(bytes)` reads them back into a bake that `applyLightmap(model, bake, { primitives })` draws, with no
+baker, ray tracer or GPU bake at load. The HDR irradiance, AO and texel records stay out of the file.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { applyLightmap, decodeLightmap, encodeLightmap } from 'margoengine/lightmap/apply';
+import { bakeMeshLightmap, modelLightmapMeshes } from 'margoengine/lightmap/mesh';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
+const model = await loadGLTF(engine, '/station.glb');
+const lights = [{ type: 'directional' as const, direction: [-0.37, 0.47, 0.8] as [number, number, number], intensity: 3 }];
+const files: Record<string, Uint8Array> = {};
+for (const { name, mesh, instances } of modelLightmapMeshes(model)) {
+  if (instances) continue; // an instanced node bakes through instanceAtlas and applyInstancedLightmap
+  files[name] = encodeLightmap(await bakeMeshLightmap(mesh, { width: 128, radiometry: 'physical', lights }));
+}
+// Later, in the player: no bake, the file's light on the same primitives.
+for (const { name, primitives } of modelLightmapMeshes(model))
+  if (files[name]) applyLightmap(model, decodeLightmap(files[name]), { primitives });
+engine.start();
+```
+
 ### Per-instance lightmaps: `instanceAtlas` and `applyInstancedLightmap`
 
 Eighty copies of one seat drawn as one instanced mesh each need their own light: the one by the window is lit, the one

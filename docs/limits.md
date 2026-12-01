@@ -5091,6 +5091,16 @@ with physical radiometry (see "Path-traced lightmap bounces"), and rectangle, tu
 light is kept where both centres fall. Dilation averages neighbours across a gutter narrower than twice `dilate`, so
 two charts closer than that blend in the gutter (never inside a chart). Overlaps under 1e-3 texels count as touching.
 
+## Baking a glTF model and keeping the bake (2026-12-01)
+
+`modelLightmapMeshes` (`@margoengine/lightmap/mesh`) reads a loaded glTF PBR model in its rest pose (the file's node
+transforms; a node animated or moved after loading bakes where the file put it) and transforms normals by the node
+matrix, exact for rotations and uniform scales; a non-uniformly scaled node's baked shading normals lean. One record per
+mesh node: its primitives must share one UV1 layout, as an exporter packs a mesh. Primitives without TEXCOORD_1 are left
+out. `encodeLightmap` keeps the RGBA8 lightmap (and a directional bake's maps) at up to 16,384 texels a side, the scale
+as a 64-bit float and the directional scale as a 32-bit float; the HDR irradiance and AO are not kept, so a kept bake is
+drawn, not denoised or re-encoded at a new scale. A file is 4 bytes a texel (12 directional), uncompressed.
+
 ## Area, tube and emissive lights in mesh bakes (2026-12-01)
 
 `bakeMeshLightmap`, `bakeDirectionalLightmap` and `GPULightmapBaker` (`@margoengine/lightmap/mesh`, `./directional`,

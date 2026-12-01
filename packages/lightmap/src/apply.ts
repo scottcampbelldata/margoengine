@@ -729,3 +729,79 @@ export function applyInstancedLightmap(
     [Symbol.dispose]: dispose,
   };
 }
+
+// A bake file: a 32-byte little-endian header, then the RGBA8 lightmap and, for a directional bake, its direction and
+// directional colour maps (Khronos, "glTF 2.0", the byte order of GLB; the layout is Margo's own).
+const FILE_MAGIC = 0x4d4c474d; // "MGLM" read as bytes M G L M
+const FILE_VERSION = 1;
+const FILE_HEADER = 32;
+
+/**
+ * Writes a CPU bake (`bakeMeshLightmap`, `GPULightmapBaker.read`, `bakeDirectionalLightmap`, `denoiseMeshLightmap`, or
+ * a quad atlas) as bytes to keep in a file next to the model, so a player draws it with {@link decodeLightmap} and
+ * {@link applyLightmap} instead of baking at load. It keeps what drawing needs: the size, the RGBA8 lightmap and its
+ * scale, the radiometry and a directional bake's two maps and scale. The HDR irradiance, AO and texel records are left
+ * out (bake again to change the light).
+ */
+export function encodeLightmap(baked: BakedLightmap): Uint8Array {
+  const { width, height, data, scale } = cpuBake(baked),
+    directional = directionalBake(baked),
+    texels = width * height * 4,
+    bytes = new Uint8Array(FILE_HEADER + texels * (directional ? 3 : 1)),
+    view = new DataView(bytes.buffer);
+  view.setUint32(0, FILE_MAGIC, true);
+  view.setUint32(4, FILE_VERSION, true);
+  view.setUint32(8, width, true);
+  view.setUint32(12, height, true);
+  view.setUint32(16, (baked.radiometry === 'physical' ? 1 : 0) | (directional ? 2 : 0), true);
+  view.setFloat64(20, scale, true);
+  if (directional) view.setFloat32(28, baked.directionalScale!, true);
+  bytes.set(data, FILE_HEADER);
+  if (directional) {
+    bytes.set(baked.directionMap!, FILE_HEADER + texels);
+    bytes.set(baked.directionalMap!, FILE_HEADER + 2 * texels);
+  }
+  return bytes;
+}
+
+/**
+ * Reads bytes {@link encodeLightmap} wrote back into a bake that {@link applyLightmap} and {@link lightmapTexture} draw.
+ * @throws RangeError for bytes that are not a whole bake file of this version.
+ */
+export function decodeLightmap(bytes: ArrayBuffer | ArrayBufferView): BakedLightmap {
+  const u8 =
+    bytes instanceof ArrayBuffer
+      ? new Uint8Array(bytes)
+      : ArrayBuffer.isView(bytes)
+        ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+        : bad('decodeLightmap needs the bytes encodeLightmap wrote; pass an ArrayBuffer or a Uint8Array');
+  const refuse = (why: string): never => {
+    throw new RangeError(`decodeLightmap: ${why}; pass the bytes encodeLightmap wrote, whole`);
+  };
+  if (u8.length < FILE_HEADER) refuse('the file is shorter than its header');
+  const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  if (view.getUint32(0, true) !== FILE_MAGIC) refuse('this is not a Margo lightmap file');
+  if (view.getUint32(4, true) !== FILE_VERSION) refuse(`version ${view.getUint32(4, true)} is not ${FILE_VERSION}`);
+  const width = view.getUint32(8, true),
+    height = view.getUint32(12, true),
+    flags = view.getUint32(16, true),
+    lightmapScale = view.getFloat64(20, true),
+    directional = (flags & 2) !== 0,
+    texels = width * height * 4;
+  if (!(width >= 1 && height >= 1 && width <= 16384 && height <= 16384)) refuse(`its size ${width} x ${height} is out of range`);
+  if (!(lightmapScale > 0 && Number.isFinite(lightmapScale))) refuse('its scale is not a positive number');
+  if (u8.length !== FILE_HEADER + texels * (directional ? 3 : 1)) refuse('its length does not match its size');
+  const baked: BakedLightmap = {
+    width,
+    height,
+    lightmap: u8.slice(FILE_HEADER, FILE_HEADER + texels),
+    lightmapScale,
+    ...(flags & 1 ? { radiometry: 'physical' as const } : {}),
+  };
+  if (directional) {
+    baked.directionMap = u8.slice(FILE_HEADER + texels, FILE_HEADER + 2 * texels);
+    baked.directionalMap = u8.slice(FILE_HEADER + 2 * texels, FILE_HEADER + 3 * texels);
+    baked.directionalScale = view.getFloat32(28, true);
+  }
+  return baked;
+}

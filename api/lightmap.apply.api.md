@@ -95,6 +95,10 @@ export function applyInstancedLightmap(target: Material | MaterialMesh<Material 
 
 export function applyLightmap(target: Target, baked: BakedLightmap | LiveLightmap, options?: ApplyLightmapOptions): LightmapApplication;
 
+export function decodeLightmap(bytes: ArrayBuffer | ArrayBufferView): BakedLightmap;
+
+export function encodeLightmap(baked: BakedLightmap): Uint8Array;
+
 export function lightmapTexture(baked: BakedLightmap | LiveLightmap): {
     texture: Texture;
     intensity: number;

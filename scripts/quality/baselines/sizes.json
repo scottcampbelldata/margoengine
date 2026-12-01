@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25616601,
+  "total": 25615892,
   "history": [
     {
       "date": "2026-10-24",
@@ -17695,6 +17695,12 @@
       "commit": "HEAD",
       "reason": "lightmap/apply 3483 to 5663 B gzip (ceiling 3739 to 5919): modelInstanceAtlas and applyInstancedLightmap on loaded glTF models (per-instance lightmaps for EXT_mesh_gpu_instancing nodes with no wiring: the shared atlas layout, a material record copy per instanced primitive and its per-instance plugin). They read the model's primitives, node matrices and materials hooks that only this entry already holds; a separate entry would re-export the plugin and texture code it shares with the materials path. lightmap/mesh 8260 to 8450 B and materials root 70455 B stay within their ceilings. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-12-01",
+      "commit": "HEAD",
+      "reason": "lightmap/apply 3483 to 4083 B gzip (encodeLightmap, decodeLightmap: a bake kept in a file a player draws without baking) and lightmap/mesh 8249 to 9113 B (modelLightmapMeshes: a loaded glTF model's nodes as bake meshes). A separate entry would cost an extra request and module for every player that loads a bake, and the decode is what applyLightmap's users need beside it. Core plus stage unchanged.",
+      "grew": 2
     }
   ],
   "items": {
@@ -18297,13 +18303,13 @@
     "@margoengine/lighting2d/sdf": 3755,
     "@margoengine/lighting2d/soft": 7128,
     "@margoengine/lightmap": 4053,
-    "@margoengine/lightmap/apply": 5919,
+    "@margoengine/lightmap/apply": 4339,
     "@margoengine/lightmap/denoise": 3520,
     "@margoengine/lightmap/directional": 8930,
     "@margoengine/lightmap/global": 8007,
     "@margoengine/lightmap/gpu": 12014,
     "@margoengine/lightmap/imported": 1535,
-    "@margoengine/lightmap/mesh": 8516,
+    "@margoengine/lightmap/mesh": 9387,
     "@margoengine/lightmap/probes": 5878,
     "@margoengine/lightmap/refracted": 9736,
     "@margoengine/lines": 21694,
