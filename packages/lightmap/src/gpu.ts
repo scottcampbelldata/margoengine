@@ -43,6 +43,23 @@ export interface GPULightmapOptions
    * `emissive` its front faces emit. Area, tube and emissive lights take one sample per path vertex per pass.
    */
   occluders?: readonly LightmapOccluder[];
+  /**
+   * Light from the sky dome, with its visibility: every cosine-weighted path segment that leaves the scene (at the
+   * texel and at each bounce) adds pi times the sky's radiance in its direction (the estimator of the irradiance it
+   * gives, Pharr, Jakob and Humphreys, "Physically Based Rendering", 4th ed., 13.2 and 13.10), so a room lit through
+   * its windows, a car interior or an overhang gets the sky it sees, not the whole dome as an `ambient` light gives.
+   * Radiance is linear RGB in the lights' units (an unoccluded dome of radiance L gives pi L on a level surface),
+   * `zenith` straight up blending to `horizon` at level with the sine of the elevation, and `ground` below the horizon
+   * (default black: the scene's own ground, if baked as an occluder, reflects instead). Default none.
+   */
+  sky?: { readonly zenith: readonly number[]; readonly horizon: readonly number[]; readonly ground?: readonly number[] };
+  /**
+   * Whether the texel's own direct light from `lights`, area, tube and emissive lights is baked. false bakes only the
+   * light that arrives after bouncing (and the sky, which is the scene's ambient), for a scene that draws the same
+   * lights live with their shadows, as a sun is drawn: its bounce light stays in the bake and its direct light is not
+   * counted twice (the "baked indirect" mixed lighting mode of Unity's and Unreal's lightmappers). Default true.
+   */
+  direct?: boolean;
   /** Cancels creation. */
   signal?: AbortSignal;
 }
@@ -66,6 +83,9 @@ interface Settings {
   physical: boolean;
   bias: number;
   aoDistance: number;
+  direct: boolean;
+  /** zenith, horizon and ground radiance, 4 floats each (w of the zenith 1 when the sky is on). */
+  sky: Float32Array;
 }
 
 const WORKGROUP = 64;
@@ -77,7 +97,8 @@ ${bvh}
 struct Params {
   count: u32, frame: u32, seed: u32, lights: u32,
   bounces: u32, physical: u32, width: u32, rowThreads: u32,
-  bias: f32, aoDistance: f32, emitters: u32, pad1: f32,
+  bias: f32, aoDistance: f32, emitters: u32, direct: u32,
+  skyZenith: vec4f, skyHorizon: vec4f, skyGround: vec4f,
 }
 struct Light { kind: vec4f, rgb: vec4f, direction: vec4f, position: vec4f }
 @group(1) @binding(0) var<uniform> params: Params;
@@ -378,9 +399,15 @@ fn bake(@builtin(global_invocation_id) id: vec3u) {
     }
     let direct = vertexRays(x, hn, face, bounce < params.bounces);
     if (bounce == 0u) {
-      light = direct;
+      light = select(vec3f(0.0), direct, params.direct == 1u);
     } else {
       light += throughput * direct;
+    }
+    // The sky this vertex's cosine-weighted segment escapes to: pi times its radiance estimates the sky's irradiance.
+    if (params.skyZenith.w > 0.0 && nextHit.face == BVH_MISS) {
+      let up = nextDir.y;
+      let sky = select(params.skyGround.xyz, mix(params.skyHorizon.xyz, params.skyZenith.xyz, up), up >= 0.0);
+      light += throughput * PI * sky;
     }
     origin = nextOrigin;
     dir = nextDir;
@@ -409,6 +436,23 @@ function rgbOf(value: readonly number[] | undefined, name: string): number[] {
   if (!Array.isArray(rgb) || rgb.length !== 3 || !rgb.every((v) => v >= 0 && v <= 1))
     throw new RangeError(`GPULightmapBaker ${name} must be 3 values from 0 to 1; pass linear RGB reflectance`);
   return [...rgb];
+}
+
+function skyOf(sky: GPULightmapOptions['sky']): Float32Array {
+  const out = new Float32Array(12);
+  if (sky === undefined) return out;
+  const check = (rgb: readonly number[] | undefined, name: string, fallback?: number[]) => {
+    const v = rgb ?? fallback;
+    if (!Array.isArray(v) || v.length !== 3 || !v.every((c) => c >= 0 && c < Infinity))
+      throw new RangeError(`GPULightmapBaker sky ${name} must be 3 finite values 0 or more; pass linear RGB radiance`);
+    return v;
+  };
+  if (!sky || typeof sky !== 'object')
+    throw new TypeError('GPULightmapBaker sky must be { zenith, horizon, ground? }; pass linear RGB radiances');
+  out.set([...check(sky.zenith, 'zenith'), 1], 0);
+  out.set(check(sky.horizon, 'horizon'), 4);
+  out.set(check(sky.ground, 'ground', [0, 0, 0]), 8);
+  return out;
 }
 
 function packLights(lights: readonly BakeLight[]): Float32Array {
@@ -496,7 +540,7 @@ export class GPULightmapBaker {
       words[i * 8 + 7] = setup.covered[i];
     }
     this.#params = device.createBuffer({
-      size: 48,
+      size: 96,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     this.#sums = device.createBuffer({
@@ -548,6 +592,12 @@ export class GPULightmapBaker {
       bounces = inRange(options.bounces ?? 0, 0, 8, 'GPULightmapBaker bounces');
     if (bounces > 0 && options.radiometry !== 'physical')
       throw new TypeError("GPULightmapBaker bounces need radiometry 'physical'; set it or bake without bounces");
+    const direct = options.direct;
+    if (direct !== undefined && typeof direct !== 'boolean')
+      throw new TypeError('GPULightmapBaker direct must be true or false; pass a boolean or leave it out');
+    if ((options.sky !== undefined || direct === false) && options.radiometry !== 'physical')
+      throw new TypeError("GPULightmapBaker sky and direct: false need radiometry 'physical'; set it");
+    skyOf(options.sky);
     const albedo = rgbOf(options.albedo, 'albedo'),
       occluderAlbedo = (options.occluders ?? []).map((o, i) => rgbOf(o?.albedo ?? albedo, `occluder ${i} albedo`)),
       setup = prepare(mesh, { ...options, maxRays: 67108864 }, 'GPULightmapBaker', () => 0),
@@ -608,6 +658,8 @@ export class GPULightmapBaker {
         physical: setup.physical,
         bias: setup.bias,
         aoDistance: setup.aoDistance,
+        direct: direct !== false,
+        sky: skyOf(options.sky),
       },
       triangles,
       lights,
@@ -642,7 +694,7 @@ export class GPULightmapBaker {
       x = Math.min(groups, 32768),
       y = Math.ceil(groups / x);
     for (let n = 0; n < passes; n++) {
-      const data = new ArrayBuffer(48),
+      const data = new ArrayBuffer(96),
         u = new Uint32Array(data),
         f = new Float32Array(data);
       u.set([
@@ -657,6 +709,8 @@ export class GPULightmapBaker {
       ]);
       f.set([s.bias, s.aoDistance], 8);
       u[10] = s.emitters;
+      u[11] = s.direct ? 1 : 0;
+      f.set(s.sky, 12);
       this.device.queue.writeBuffer(this.#params, 0, data);
       const encoder = this.device.createCommandEncoder(),
         pass = encoder.beginComputePass();

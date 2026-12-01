@@ -225,6 +225,63 @@ try {
     }
     out.area = { worst: areaWorst, mean: areaMean, tubeMean, tubeWorst };
 
+    // 4c. The sky with its visibility: a uniform dome of radiance 0.5 over the floor, a black plate overhead. Each
+    // texel gets pi L less the sky the plate hides (Lambert's polygon formula for the plate at the same radiance); an
+    // `ambient` light gave the whole dome everywhere. Then direct: false keeps the bounce light and drops the texel's
+    // own direct light: the wall scene of case 4 with the light tilted onto the floor too gives case 4's floor.
+    const skyScene = {
+        width: 8,
+        radiometry: 'physical',
+        sky: { zenith: [0.5, 0.5, 0.5], horizon: [0.5, 0.5, 0.5] },
+        occluders: [{ positions: new Float32Array(rectCorners.flat()), indices: quad, albedo: [0, 0, 0] }],
+        dilate: 0,
+      },
+      skyGPU = await bakeMeshLightmapGPU(device, floor, { ...skyScene, passes: 2048, passesPerStep: 64 });
+    let skyWorst = 0,
+      skyMean = 0,
+      skyLow = Infinity;
+    for (let y = 0; y < 8; y++)
+      for (let x = 0; x < 8; x++) {
+        const p = [(x + 0.5) / 2, 0, -(y + 0.5) / 2],
+          want = Math.PI * 0.5 - polygon(p, rectCorners, 0.5),
+          rel = skyGPU.irradiance[(y * 8 + x) * 3] / want - 1;
+        skyWorst = Math.max(skyWorst, Math.abs(rel));
+        skyMean += rel / 64;
+        skyLow = Math.min(skyLow, skyGPU.irradiance[(y * 8 + x) * 3]);
+      }
+    const indirect = await bakeMeshLightmapGPU(device, floor, {
+        width: 8,
+        radiometry: 'physical',
+        bounces: 1,
+        direct: false,
+        lights: [{ type: 'directional', direction: [0, 1, 1], intensity: 2 * Math.SQRT2 }],
+        occluders: [{ ...wall, albedo: [0.5, 0.5, 0.5] }],
+        passes: 2048,
+        passesPerStep: 64,
+        dilate: 0,
+      }),
+      litOnly = await bakeMeshLightmapGPU(device, floor, {
+        width: 8,
+        radiometry: 'physical',
+        direct: false,
+        lights: [{ type: 'directional', direction: [0, 1, 0], intensity: 2 }],
+        passes: 4,
+        dilate: 0,
+      });
+    let indirectMean = 0;
+    for (let i = 0; i < 64; i++) indirectMean += (indirect.irradiance[i * 3] - bounce.irradiance[i * 3]) / 64;
+    out.sky = {
+      worst: skyWorst,
+      mean: skyMean,
+      shaded: skyLow / (Math.PI * 0.5),
+      indirectMean,
+      litOnly: Math.max(...litOnly.irradiance),
+      refused: await GPULightmapBaker.create(device, floor, { sky: { zenith: [1, 1, 1], horizon: [1, 1, 1] } }).then(
+        () => 'created',
+        (e) => e.name,
+      ),
+    };
+
     // 5. Bounces need physical radiometry; a disposed baker refuses work.
     out.refused = await GPULightmapBaker.create(device, floor, { bounces: 1 }).then(
       () => 'created',
@@ -267,6 +324,11 @@ try {
   // 1.5% and no texel is off by 6% (about three standard deviations of one-sample-per-pass emitter sampling).
   assert.ok(Math.abs(r.area.mean) < 0.015 && r.area.worst < 0.06, JSON.stringify(r.area));
   assert.ok(Math.abs(r.area.tubeMean) < 0.015 && r.area.tubeWorst < 0.06, JSON.stringify(r.area));
+  // The sky the plate hides is missing under it (a dome-wide ambient left every texel at pi L), within Monte Carlo error.
+  assert.ok(Math.abs(r.sky.mean) < 0.01 && r.sky.worst < 0.04 && r.sky.shaded < 0.9, JSON.stringify(r.sky));
+  // direct: false keeps the wall's bounce on the floor (case 4's) and leaves out the light falling on it directly.
+  assert.ok(Math.abs(r.sky.indirectMean) < 0.01 && r.sky.litOnly === 0, JSON.stringify(r.sky));
+  assert.equal(r.sky.refused, 'TypeError');
   assert.equal(r.refused, 'TypeError');
   assert.match(r.disposed, /disposed/);
   assert.deepEqual(r.uncovered, { width: 4, height: 4, samples: 0, peak: 0, progress: 4 }, 'uncovered mesh bake ends');

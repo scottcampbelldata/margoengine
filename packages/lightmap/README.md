@@ -255,6 +255,39 @@ through TypeScript's [contextual typing](https://www.typescriptlang.org/docs/han
 - **Area and emissive lights.** `areaLights`, `tubeLights` and `emissive` (see the mesh section) take one sample of
   each rectangle, each tube and the glowing triangles per path vertex per pass, the CPU's estimator in WGSL; a CPU
   and a GPU bake of the same scene agree within their Monte Carlo error.
+- **Sky with its visibility.** `sky: { zenith, horizon, ground? }` (linear RGB radiance) lights the bake from the
+  dome: every path segment that leaves the scene adds pi times the sky's radiance in its direction, so a room, a
+  railway carriage or an overhang gets only the sky it sees through its openings (an `ambient` light gives the whole
+  dome to every texel). Zenith blends to horizon with the sine of the elevation; `ground` (default black) lies below.
+- **Baked indirect.** `direct: false` leaves the texel's own direct light out of the bake and keeps what bounces (and
+  the sky): draw the same sun live with its shadows and bake its bounce light, with nothing counted twice. Both need
+  `radiometry: 'physical'`.
+
+```ts
+import { bakeMeshLightmapGPU } from 'margoengine/lightmap/gpu';
+
+const adapter = await navigator.gpu.requestAdapter();
+const device = await adapter!.requestDevice();
+const quad = new Uint32Array([0, 1, 2, 0, 2, 3]);
+const floor = {
+  positions: new Float32Array([0, 0, 0, 4, 0, 0, 4, 0, -4, 0, 0, -4]),
+  uv1: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
+  indices: quad,
+};
+// A roof 1.2 m over part of the floor: the floor under it sees less sky; the sun is drawn live, only its bounce is baked.
+const roof = { positions: new Float32Array([1, 1.2, -1, 3, 1.2, -1, 3, 1.2, -3, 1, 1.2, -3]), indices: quad, albedo: [0.6, 0.6, 0.6] };
+const baked = await bakeMeshLightmapGPU(device, floor, {
+  width: 16,
+  radiometry: 'physical',
+  bounces: 2,
+  direct: false,
+  lights: [{ type: 'directional', direction: [-0.37, 0.47, 0.8], intensity: 3 }],
+  sky: { zenith: [0.12, 0.2, 0.36], horizon: [0.3, 0.32, 0.35], ground: [0.05, 0.05, 0.05] },
+  occluders: [roof],
+  passes: 256,
+});
+console.log(baked.irradiance[0], baked.lightmapScale);
+```
 - **Results.** `read()` averages, dilates and encodes like `bakeMeshLightmap`. `passes` counts the passes run.
   Dispose the baker (`using`, or `[Symbol.dispose]()`) to free its buffers, texture and tree.
 

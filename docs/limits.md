@@ -5101,6 +5101,16 @@ out. `encodeLightmap` keeps the RGBA8 lightmap (and a directional bake's maps) a
 as a 64-bit float and the directional scale as a 32-bit float; the HDR irradiance and AO are not kept, so a kept bake is
 drawn, not denoised or re-encoded at a new scale. A file is 4 bytes a texel (12 directional), uncompressed.
 
+## Sky dome and baked indirect light in GPU bakes (2026-12-01)
+
+`GPULightmapBaker` and `bakeMeshLightmapGPU` (`@margoengine/lightmap/gpu`) take `sky` (a zenith-to-horizon gradient
+over a flat ground colour, linear radiance, with visibility through each escaping path segment) and `direct: false`
+(bounce light and sky only). The CPU bakers (`./mesh`, `./directional`) do not take them yet, so a CPU and a GPU bake of
+a scene with a `sky` differ by the sky's light. The sky has no sun disc and no measured sky model (bake the sun as a
+directional light); it is one sample per path vertex per pass, so a texel seeing sky through a small opening converges
+slowly (its noise falls as one over the square root of passes). Checked on an Intel Arc 140V against Lambert's polygon
+formula for a plate hiding part of a uniform dome: mean error 0.06 percent, worst texel 1.7 percent at 2,048 passes.
+
 ## Area, tube and emissive lights in mesh bakes (2026-12-01)
 
 `bakeMeshLightmap`, `bakeDirectionalLightmap` and `GPULightmapBaker` (`@margoengine/lightmap/mesh`, `./directional`,

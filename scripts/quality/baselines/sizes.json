@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25615892,
+  "total": 25616426,
   "history": [
     {
       "date": "2026-10-24",
@@ -17701,6 +17701,12 @@
       "commit": "HEAD",
       "reason": "lightmap/apply 3483 to 4083 B gzip (encodeLightmap, decodeLightmap: a bake kept in a file a player draws without baking) and lightmap/mesh 8249 to 9113 B (modelLightmapMeshes: a loaded glTF model's nodes as bake meshes). A separate entry would cost an extra request and module for every player that loads a bake, and the decode is what applyLightmap's users need beside it. Core plus stage unchanged.",
       "grew": 2
+    },
+    {
+      "date": "2026-12-01",
+      "commit": "HEAD",
+      "reason": "lightmap/gpu 11760 to 12182 B gzip: the sky dome with its visibility (escaping path segments add pi times the sky radiance) and direct: false (baked indirect, the live sun not counted twice), so a carriage interior bakes the sky it sees through its windows. Both are terms of the existing path kernel; a separate entry would duplicate the baker. Core plus stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18307,7 +18313,7 @@
     "@margoengine/lightmap/denoise": 3520,
     "@margoengine/lightmap/directional": 8930,
     "@margoengine/lightmap/global": 8007,
-    "@margoengine/lightmap/gpu": 12014,
+    "@margoengine/lightmap/gpu": 12548,
     "@margoengine/lightmap/imported": 1535,
     "@margoengine/lightmap/mesh": 9387,
     "@margoengine/lightmap/probes": 5878,

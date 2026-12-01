@@ -33,6 +33,12 @@ export interface GPULightmapOptions extends Omit<MeshLightmapOptions, 'aoRays' |
     bounces?: number;
     albedo?: readonly number[];
     occluders?: readonly LightmapOccluder[];
+    sky?: {
+        readonly zenith: readonly number[];
+        readonly horizon: readonly number[];
+        readonly ground?: readonly number[];
+    };
+    direct?: boolean;
     signal?: AbortSignal;
 }
 
