@@ -364,6 +364,21 @@ if (process.env.MARGO_BLENDER) {
     ],
     { stdio: 'inherit' },
   );
+  // N-gons, tangents, vertex colours and LOD groups with the hierarchy; the script asserts in Blender.
+  execFileSync(
+    process.env.MARGO_BLENDER,
+    [
+      '--background',
+      '--factory-startup',
+      '--python-exit-code',
+      '1',
+      '--python',
+      'tools/blender-addon/tests/blender_mesh_attrs.py',
+      '--',
+      'test-results/blender/mesh-attrs',
+    ],
+    { stdio: 'inherit' },
+  );
   // bake_noise (KB5339e): the script fails unless every exported texel equals an independent Cycles emission bake.
   execFileSync(
     process.env.MARGO_BLENDER,

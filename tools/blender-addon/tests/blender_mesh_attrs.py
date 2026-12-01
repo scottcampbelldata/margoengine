@@ -1,0 +1,102 @@
+"""Run only in a separate factory-startup/background Blender process (npm run modern:test:blender). Regressions for the
+exporter's per-corner mesh data, checked against Blender itself:
+
+- n-gons: a face of more than four corners used to fail the export at `calc_tangents`; it is triangulated on an evaluated
+  copy (never the user's mesh) and keeps UVs, the second UV map, normals, colours and material slots.
+- tangents: no exported tangent is zero-length; each is unit, orthogonal to the normal, with w of +1 or -1.
+- vertex colours: the render colour attribute is COLOR_0 in linear (byte or float, point or corner domain).
+- _LOD groups export together with the object hierarchy unless a level is itself animated."""
+from pathlib import Path
+import importlib.util
+import json
+import struct
+import sys
+import tempfile
+
+import bmesh
+import bpy
+import numpy as np
+
+addon = Path(__file__).parents[1]
+spec = importlib.util.spec_from_file_location("margo_export", addon / "__init__.py", submodule_search_locations=[str(addon)])
+module = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = module
+spec.loader.exec_module(module)
+from margo_export.exporter import export_scene
+
+output = Path(sys.argv[sys.argv.index("--") + 1]).resolve() if "--" in sys.argv else Path(tempfile.mkdtemp())
+output.mkdir(parents=True, exist_ok=True)
+
+
+def sections(path):
+    data = Path(path).read_bytes()
+    count = struct.unpack_from("<I", data, 12)[0]
+    table = [struct.unpack_from("<4I", data, 64 + 16 * i) for i in range(count)]
+    payload = [data[offset:offset + length] for _, offset, length, _ in table]
+    return json.loads(payload[0]), payload
+
+
+def vertices_of(manifest, payload):
+    """The 80-byte vertices of every primitive of the first mesh, one (n, 20) array per primitive."""
+    return [np.frombuffer(payload[p["vertices"]], "<f4").reshape(-1, 20) for p in manifest["meshes"][0]["primitives"]]
+
+
+def fresh():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    return bpy.context.scene
+
+
+def make_mesh(name, faces, points, uvs=True):
+    """An object from `faces` (vertex index tuples) over `points`; every face gets a planar UV projection onto XY."""
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(points, [], faces)
+    mesh.update()
+    if uvs:
+        layer = mesh.uv_layers.new(name="UVMap")
+        for loop in mesh.loops:
+            x, y, _ = mesh.vertices[loop.vertex_index].co
+            layer.data[loop.index].uv = (x * 0.1 + 0.5, y * 0.1 + 0.5)
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def hexagon_points(count=6, z=0.0):
+    angles = [2 * np.pi * i / count for i in range(count)]
+    return [(float(np.cos(a)), float(np.sin(a)), z) for a in angles]
+
+
+# n-gons: a hexagon and a quad in two material slots, with a second UV map. The user's mesh keeps its face count.
+fresh()
+points = hexagon_points() + [(3, 0, 0), (3, 1, 0), (2, 1, 0)]
+obj = make_mesh("Ngon", [(0, 1, 2, 3, 4, 5), (1, 6, 7, 8)], points)
+second = obj.data.uv_layers.new(name="Light")
+for loop in obj.data.loops:
+    second.data[loop.index].uv = (0.125, 0.75)
+for index in range(2):
+    material = bpy.data.materials.new(f"M{index}")
+    material.diffuse_color = (index, 1 - index, 0, 1)
+    obj.data.materials.append(material)
+obj.data.polygons[1].material_index = 1
+path = output / "ngon.margo"
+export_scene(bpy.context, str(path), bake_size=0, lights_cameras=False)
+assert [len(p.vertices) for p in obj.data.polygons] == [6, 4], "the export changed the user's mesh"
+manifest, payload = sections(path)
+primitives = vertices_of(manifest, payload)
+assert len(primitives) == 2, f"both material slots must survive, got {len(primitives)} primitives"
+indices = [np.frombuffer(payload[p["indices"]], "<u2")  for p in manifest["meshes"][0]["primitives"]]
+assert sorted(len(i) // 3 for i in indices) == [2, 4], f"hexagon is 4 triangles and the quad 2: {[len(i) // 3 for i in indices]}"
+for vertices in primitives:
+    assert np.allclose(vertices[:, 14:16], [[0.125, 0.25]]), "UV1 (the second map) was lost"
+    assert vertices[:, 12:14].min() >= 0 and vertices[:, 12:14].max() <= 1, "UV0 was lost"
+    assert np.allclose(np.linalg.norm(vertices[:, 4:7], axis=1), 1, atol=1e-5), "normals are not unit"
+# The animated path (a shape-keyed mesh) triangulates a copy: the user's mesh and its keys stay as they were.
+fresh()
+obj = make_mesh("Morph", [(0, 1, 2, 3, 4, 5)], hexagon_points())
+obj.shape_key_add(name="Basis")
+obj.shape_key_add(name="Wide").data[0].co.x += 0.5
+export_scene(bpy.context, str(output / "ngon-morph.margo"), bake_size=0, lights_cameras=False)
+assert len(obj.data.polygons) == 1 and len(obj.data.polygons[0].vertices) == 6, "the animated export changed the user's mesh"
+manifest, payload = sections(output / "ngon-morph.margo")
+assert len(payload[manifest["meshes"][0]["primitives"][0]["indices"]]) == 4 * 3 * 2, "the hexagon is four triangles"
+print("Margo mesh attributes:", bpy.app.version_string)

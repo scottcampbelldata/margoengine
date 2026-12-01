@@ -11,6 +11,7 @@ from .animation import animated, export_animated
 from .bake import feed, bake_material, occlusion_socket, principled, render_uv, second_uv
 from .curves import KINDS, GeometryData, read_object
 from .gltfmat import emission as emission_of, texture_transform
+from .meshdata import triangulate_ngons
 from .writer import png, write
 
 
@@ -643,6 +644,7 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
         if mesh_index is None:
             mesh = obj.to_mesh(preserve_all_data_layers=True, depsgraph=depsgraph)
             try:
+                triangulate_ngons(mesh)
                 primitives = pack(obj, mesh, slots)
                 if primitives is None:
                     continue

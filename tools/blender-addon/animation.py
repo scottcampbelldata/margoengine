@@ -2,6 +2,7 @@
 import bpy
 import numpy as np
 from mathutils import Matrix
+from .meshdata import triangulate_ngons
 
 MAX_INFLUENCES = 8
 
@@ -141,11 +142,17 @@ def export_animated(context, objects, pack, convert, node_of, geometry, object_a
                     joints[vertex.index, slot] = joint
                     weights[vertex.index, slot] = weight / total
             columns = [joints, weights] + columns
-        loops = np.empty(len(mesh.loops), dtype=np.int32)
-        mesh.loops.foreach_get("vertex_index", loops)
-        extra = np.concatenate(columns, axis=1)[loops].astype("<f4")
-        slots = tuple(slot.material for slot in obj.material_slots)
-        primitives = pack(obj, mesh, slots, extra, rest)
+        # Triangulate and take tangents on a copy: the user's mesh is never changed, and vertex indices (the columns) survive.
+        packed = mesh.copy()
+        try:
+            triangulate_ngons(packed)
+            loops = np.empty(len(packed.loops), dtype=np.int32)
+            packed.loops.foreach_get("vertex_index", loops)
+            extra = np.concatenate(columns, axis=1)[loops].astype("<f4")
+            slots = tuple(slot.material for slot in obj.material_slots)
+            primitives = pack(obj, packed, slots, extra, rest)
+        finally:
+            bpy.data.meshes.remove(packed)
         if primitives is None:
             continue
         for primitive in primitives:
