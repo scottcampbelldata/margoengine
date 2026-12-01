@@ -203,6 +203,7 @@ class Lines implements EnginePlugin {
 interface LinesOptions {
     name?: string;
     order?: number;
+    referenceHeight?: number;
 }
 
 interface MaskStyle {

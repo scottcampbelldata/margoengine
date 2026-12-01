@@ -5,6 +5,8 @@
 ```ts
 import { GeometryData } from "@margoengine/geometry";
 
+export const CARTOGRAPHIC_LIGHTS: readonly (readonly [number, number])[];
+
 export interface ContourBand2D {
     readonly lower: number;
     readonly upper: number;
@@ -75,6 +77,10 @@ export interface ReliefImageOptions {
     readonly light?: readonly [number, number];
     readonly exaggeration?: number;
     readonly shade?: number;
+    readonly maxLuminance?: number;
+    readonly lights?: readonly (readonly [number, number])[];
+    readonly occlusion?: number;
+    readonly occlusionRadius?: number;
     readonly signal?: AbortSignal;
 }
 
@@ -83,9 +89,15 @@ export interface ReliefStop {
     readonly color: string | readonly [number, number, number];
 }
 
+export function capLuminance(rgb: readonly number[], max?: number): [number, number, number];
+
 export function contour2D(grid: ContourGrid2D, options: ContourOptions2D): Promise<Contours2D>;
 
 export function contourSVG(data: Contours2D, options?: ContourSVGOptions): string;
+
+export function filterHeights(values: ArrayLike<number>, columns: number, rows: number, radius?: number): Float32Array;
+
+export function reliefExaggeration(spacing: number): number;
 
 export function reliefGeometry(grid: ContourGrid2D, options?: ReliefGeometryOptions): GeometryData;
 

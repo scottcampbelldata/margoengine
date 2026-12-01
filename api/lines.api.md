@@ -289,6 +289,7 @@ export class Lines implements EnginePlugin {
 export interface LinesOptions {
     name?: string;
     order?: number;
+    referenceHeight?: number;
 }
 
 export interface MaskStyle {
@@ -406,6 +407,8 @@ export function expandLine(points: ArrayLike<number>, options?: ExpandLineOption
 export function geometryBounds(geometry: Geometry): Float32Array;
 
 export function lightKind(light: unknown): Kind | null;
+
+export function linePixelScale(width: number, height: number, clientWidth: number, referenceHeight?: number): number;
 
 export { parseColor } from "@margoengine/math";
 
