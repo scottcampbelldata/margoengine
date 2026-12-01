@@ -1435,13 +1435,53 @@ console.log(shoal.missing, bed(0, 0).toFixed(1), bed.surveyed[1].toFixed(1), bed
 Accuracy: the frame matches the ellipsoid's meridian and prime-vertical radii of curvature and inverts to below a
 millimetre 30 km out (Bowring's iteration). A 3 arc-second grid holds no relief finer than about 90 m north to south;
 contour-derived lake grids also round shoal tops off, so a charted least depth can be several metres shallower than the
-grid's. Only `'geographic'` rasters are read; a projected (UTM) raster is refused, and a rotated raster too.
+grid's. `readElevation` reads `'geographic'` rasters; a projected raster goes through `readProjectedElevation` below, and a rotated raster is refused.
 
 Sources: OGC GeoTIFF Standard 1.1, OGC 19-008r4 (2019), section 7; H. Moritz, "Geodetic Reference System 1980",
 Bulletin Geodesique 54(3), 1980; NIMA TR8350.2, "Department of Defense World Geodetic System 1984", 3rd ed., 2000,
 sections 3 and 4; B. R. Bowring, "Transformation from spatial to geographical coordinates", Survey Review 23(181), 1976;
 B. Hofmann-Wellenhof, H. Lichtenegger and E. Wasle, GNSS, Springer 2008, section 8.2.2 (the local east, north, up
 frame); W. Press and others, Numerical Recipes, 3rd ed., 2007, section 3.6. Our own code from those descriptions.
+
+### Projected national grids (Swiss LV95, UTM, State Plane)
+
+Most high-resolution national DEMs are projected (metres on a map plane), not latitude and longitude. The swisstopo
+swissALTI3D GeoTIFFs are EPSG:2056 (CH1903+ / LV95), 0.5 m or 2 m cells, one 1 km tile per file. Three calls read them:
+
+- `readProjectedElevation(page, georeference, options)` reads a projected, north-up band. The sample spacing is the
+  GeoTIFF's pixel scale in its ProjLinearUnits (`georeference.linearUnits`: metre, foot or US survey foot), converted to
+  metres, and so are the eastings and northings of the result and of the `window` (`west`/`east` are eastings,
+  `south`/`north` northings). `at(easting, northing)` reads it bilinearly. Rotated rasters and a geographic raster are
+  refused (use `readElevation` for those).
+- `mosaicElevation(tiles)` joins tiles that share one sample lattice (the same step, whole-step offsets) into one grid;
+  a tile that is not there leaves NaN, and later tiles win in an overlap. Tiles must share a datum and EPSG code.
+- `projectedElevationField(elevation, {site, spacing})` resamples onto a local metric frame: **the world origin is the
+  `site` easting and northing** (default the grid centre), x is east, z is south (north is -z), y the height above the
+  datum. The frame is the grid plane, so there is no earth curvature (LV95's scale factor is within 100 ppm of 1 over
+  Switzerland). It is a `gridHeightField` plus `site`, `datum`, `surveyed`, `spacing`, and `toWorld(e, n)` /
+  `toProjected(x, z)`.
+
+```ts
+import {mosaicElevation, projectedElevationField, readProjectedElevation} from 'margoengine/terrain/elevation';
+// Two 1 km tiles, as openTIFF(bytes).read(0) and readGeoTIFF(page) give them (here 4 by 6 cells of 0.5 m each).
+const lv95 = (west: number) => ({
+  transform: [0.5, 0, west, 0, -0.5, 1200003] as const,
+  raster: 'area' as const,
+  noData: -9999,
+  crs: {model: 'projected', epsg: 2056, citation: 'CH1903+ / LV95'},
+  verticalUnits: null,
+  linearUnits: 'metre' as const,
+});
+const page = (base: number) => ({width: 4, height: 6, samples: Float32Array.from({length: 24}, (_, k) => base + k)});
+const tiles = [2600000, 2600002].map((west, k) =>
+  readProjectedElevation(page(k * 4), lv95(west), {datum: 'LN02 (Swiss levelling, orthometric)'}));
+const valley = mosaicElevation(tiles); // swissALTI3D tiles abut, so the mosaic has no seam
+const ground = projectedElevationField(valley, {site: {easting: 2600002, northing: 1200001.5}, spacing: 0.5});
+console.log(valley.width, valley.step[0], ground.toWorld(2600003, 1200001.5)); // 8 0.5 [ 1, 0 ]
+```
+
+Sources: OGC GeoTIFF Standard 1.1, OGC 19-008r4 (2019), section 7 and annex B (ProjLinearUnitsGeoKey 3076); EPSG:2056,
+"CH1903+ / LV95", https://epsg.io/2056. Our own code from those descriptions.
 
 ## Footprints, tracks and trails: `@margoengine/terrain/deform`
 

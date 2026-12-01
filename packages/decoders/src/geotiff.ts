@@ -28,6 +28,8 @@ export interface GeoTIFFInfo {
   };
   /** Unit of the heights, from VerticalUnits (4099): metre 9001, foot 9002, US survey foot 9003; null when unset. */
   readonly verticalUnits: 'metre' | 'foot' | 'us-foot' | null;
+  /** Unit of a projected raster's easting and northing, from ProjLinearUnits (3076, same codes as VerticalUnits); null when unset. */
+  readonly linearUnits: 'metre' | 'foot' | 'us-foot' | null;
   /**
    * Model coordinates of raster point (i, j) as x = a i + b j + c, y = d i + e j + f, in raster space (the top-left
    * corner of the top-left pixel is (0, 0) for `'area'`, its centre for `'point'`). Null without a georeference.
@@ -103,7 +105,8 @@ export function readGeoTIFF(page: TIFFPage): GeoTIFFInfo {
     epsg = typeof code === 'number' && code > 0 && code < 32767 ? code : null,
     named = [3073, 2049, 1026].map((id) => keys.get(id)).find((v) => typeof v === 'string'),
     raster = keys.get(1025) === 2 ? 'point' : 'area',
-    vertical = VERTICAL.get(keys.get(4099) as number) ?? null;
+    vertical = VERTICAL.get(keys.get(4099) as number) ?? null,
+    linear = VERTICAL.get(keys.get(3076) as number) ?? null;
   const scale = page.tags.get(33550),
     ties = page.tags.get(33922),
     matrix = page.tags.get(34264);
@@ -156,6 +159,7 @@ export function readGeoTIFF(page: TIFFPage): GeoTIFFInfo {
     raster,
     crs: { model, epsg, citation: typeof named === 'string' ? named : null },
     verticalUnits: vertical,
+    linearUnits: linear,
     transform,
     pixel,
     rotated,

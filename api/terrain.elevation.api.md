@@ -53,6 +53,7 @@ export interface ElevationGeoreference {
         readonly citation: string | null;
     };
     readonly verticalUnits: 'metre' | 'foot' | 'us-foot' | null;
+    readonly linearUnits?: 'metre' | 'foot' | 'us-foot' | null;
 }
 
 export interface ElevationOptions {
@@ -90,6 +91,49 @@ export interface LocalFrame {
     toGeographic(x: number, z: number, y?: number): [number, number, number];
 }
 
+export interface ProjectedElevation {
+    readonly width: number;
+    readonly height: number;
+    readonly heights: Float32Array;
+    readonly west: number;
+    readonly north: number;
+    readonly east: number;
+    readonly south: number;
+    readonly step: readonly [number, number];
+    readonly datum: string;
+    readonly crs: {
+        readonly epsg: number | null;
+        readonly citation: string | null;
+    };
+    readonly missing: number;
+    readonly min: number;
+    readonly max: number;
+    at(easting: number, northing: number): number;
+}
+
+export interface ProjectedElevationField extends GridHeightField {
+    readonly site: {
+        readonly easting: number;
+        readonly northing: number;
+    };
+    readonly datum: string;
+    readonly surveyed: readonly [number, number];
+    readonly spacing: number;
+    toWorld(easting: number, northing: number): [number, number];
+    toProjected(x: number, z: number): [number, number];
+}
+
+export interface ProjectedFieldOptions {
+    readonly site?: {
+        readonly easting: number;
+        readonly northing: number;
+    };
+    readonly size?: readonly [number, number];
+    readonly origin?: readonly [number, number];
+    readonly spacing?: number;
+    readonly fill?: GridFill;
+}
+
 export interface Site {
     readonly lat: number;
     readonly lon: number;
@@ -102,7 +146,13 @@ export function elevationField(elevation: Elevation, options: ElevationFieldOpti
 
 export function localFrame(site: Site, ellipsoid?: Ellipsoid): LocalFrame;
 
+export function mosaicElevation(tiles: readonly ProjectedElevation[]): ProjectedElevation;
+
+export function projectedElevationField(elevation: ProjectedElevation, options?: ProjectedFieldOptions): ProjectedElevationField;
+
 export function readElevation(raster: ElevationRaster, georeference: ElevationGeoreference, options?: ElevationOptions): Elevation;
+
+export function readProjectedElevation(raster: ElevationRaster, georeference: ElevationGeoreference, options?: ElevationOptions): ProjectedElevation;
 
 // Not exported from this entry, but used by the exports above:
 

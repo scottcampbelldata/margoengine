@@ -236,3 +236,22 @@ test('malformed GeoTIFF tags throw a coded failure', () => {
     { code: 'failed' },
   );
 });
+
+test('ProjLinearUnits (3076) gives the unit of a projected raster, null when unset', () => {
+  const info = (extra) =>
+    readGeoTIFF(
+      openTIFF(
+        build({
+          extra: [
+            [33550, TYPE.double, [0.5, 0.5, 0]],
+            [33922, TYPE.double, [0, 0, 0, 2600000, 1200000, 0]],
+            [34735, TYPE.short, keys(1, 1, 2056, extra)],
+          ],
+        }),
+      ).read(0),
+    );
+  assert.equal(info([3076, 0, 1, 9001]).linearUnits, 'metre');
+  assert.equal(info([3076, 0, 1, 9003]).linearUnits, 'us-foot');
+  assert.equal(info([3076, 0, 1, 9002]).linearUnits, 'foot');
+  assert.equal(info([]).linearUnits, null);
+});

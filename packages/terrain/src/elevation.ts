@@ -16,6 +16,9 @@
 //   (Earth-centred to geodetic latitude through the parametric latitude). https://doi.org/10.1179/sre.1976.23.181.323
 // - B. Hofmann-Wellenhof, H. Lichtenegger, E. Wasle, GNSS, Springer 2008, section 8.2.2 (the local level east, north,
 //   up frame and its rotation from Earth-centred coordinates). https://doi.org/10.1007/978-3-211-73017-1
+// - Projected grids (readProjectedElevation, projectedElevationField, mosaicElevation): OGC GeoTIFF 1.1 (above), annex B,
+//   ProjLinearUnitsGeoKey 3076 (metre 9001, foot 9002, US survey foot 9003); EPSG:2056, "CH1903+ / LV95" (swisstopo;
+//   metres, easting 2,600,000 and northing 1,200,000 at the old Bern observatory), https://epsg.io/2056.
 // - Bilinear interpolation: W. Press et al., Numerical Recipes, 3rd ed., Cambridge University Press 2007, section 3.6.
 import { gridHeightField, type GridFill, type GridHeightField } from './height-grid.js';
 
@@ -39,10 +42,12 @@ export interface ElevationGeoreference {
   readonly raster: 'area' | 'point';
   /** A sample value that means no data, or null. */
   readonly noData: number | null;
-  /** The coordinate system; only `'geographic'` (degrees) is read. */
+  /** The coordinate system: `'geographic'` (degrees) for {@link readElevation}, `'projected'` for {@link readProjectedElevation}. */
   readonly crs: { readonly model: string; readonly epsg: number | null; readonly citation: string | null };
   /** Unit of the samples, null when the file does not say (then metres are assumed). */
   readonly verticalUnits: 'metre' | 'foot' | 'us-foot' | null;
+  /** Unit of a projected raster's easting and northing (ProjLinearUnits); null or absent when the file does not say (then metres). */
+  readonly linearUnits?: 'metre' | 'foot' | 'us-foot' | null;
 }
 
 /** A latitude and longitude box, degrees (north positive, east positive). */
@@ -123,14 +128,24 @@ export function readElevation(
   georeference: ElevationGeoreference,
   options: ElevationOptions = {},
 ): Elevation {
+  if (georeference.transform && georeference.crs.model !== 'geographic')
+    throw bad(`the raster is ${georeference.crs.model}; pass a geographic (latitude and longitude) raster, or use readProjectedElevation`);
+  return readGrid(raster, georeference, options, 1);
+}
+
+/** Crops and decodes a band; `unit` multiplies the transform into the units of the window and result (1 for degrees). */
+function readGrid(
+  raster: ElevationRaster,
+  georeference: ElevationGeoreference,
+  options: ElevationOptions,
+  unit: number,
+): Elevation {
   const { width, height, samples } = raster,
     bands = raster.samplesPerPixel ?? 1,
     band = options.band ?? 0,
     t = georeference.transform;
   if (!t) throw bad('the raster has no georeference (ModelPixelScale and ModelTiepoint, or ModelTransformation)');
-  if (georeference.crs.model !== 'geographic')
-    throw bad(`the raster is ${georeference.crs.model}; pass a geographic (latitude and longitude) raster`);
-  const [a, b, c, d, e, f] = t;
+  const [a, b, c, d, e, f] = t.map((v) => v * unit) as [number, number, number, number, number, number];
   if (b !== 0 || d !== 0 || !(a > 0) || !(e < 0)) throw bad('the raster must be north-up and not rotated');
   if (!Number.isInteger(band) || band < 0 || band >= bands) throw bad(`band ${band} is not in 0 to ${bands - 1}`);
   if (samples.length !== width * height * bands) throw bad(`${width * height * bands} samples are needed`);
@@ -207,6 +222,125 @@ export function readElevation(
     max,
     at,
   };
+}
+
+/** A cropped elevation grid in a projected coordinate system, its easting and northing converted to metres. */
+export interface ProjectedElevation {
+  /** Samples across (west to east). */
+  readonly width: number;
+  /** Samples down (north to south). */
+  readonly height: number;
+  /** Heights in metres up from {@link ProjectedElevation.datum}, row 0 the north row; NaN where the data has none. */
+  readonly heights: Float32Array;
+  /** Easting of the first column's samples and northing of the first row's, metres. */
+  readonly west: number;
+  readonly north: number;
+  /** Easting of the last column's samples and northing of the last row's, metres. */
+  readonly east: number;
+  readonly south: number;
+  /** Metres between neighbouring samples, along a row (east) and down a column (south), both positive. */
+  readonly step: readonly [number, number];
+  /** The vertical datum, as given. */
+  readonly datum: string;
+  /** The horizontal coordinate system: the file's EPSG code (2056 for Swiss LV95) and name. */
+  readonly crs: { readonly epsg: number | null; readonly citation: string | null };
+  /** Samples with no data. */
+  readonly missing: number;
+  /** Lowest and highest valid height, metres. */
+  readonly min: number;
+  readonly max: number;
+  /** Bilinear height at an easting and northing, metres; NaN outside the samples or next to a missing one. */
+  at(easting: number, northing: number): number;
+}
+
+const LINEAR = { metre: 1, foot: 0.3048, 'us-foot': 1200 / 3937 } as const;
+
+/**
+ * Crops a projected, north-up raster band (a national grid such as Swiss LV95, EPSG:2056, from swisstopo swissALTI3D) to
+ * an easting and northing window. Sample spacing is the pixel scale in the file's linear unit (metre, foot or US survey
+ * foot, from ProjLinearUnits), converted to metres, and so are the eastings and northings of the window and the result.
+ * `GeoWindow`'s `south`, `west`, `north` and `east` are northings and eastings here.
+ * @example
+ * const page = openTIFF(bytes).read(0); // one 1 km swissALTI3D tile, 0.5 m cells
+ * const tile = readProjectedElevation(page, readGeoTIFF(page), { datum: 'LN02 (Swiss levelling, orthometric)' });
+ * tile.at(2_600_100, 1_200_100); // metres above the datum at LV95 (E 2,600,100, N 1,200,100)
+ * @throws RangeError for a raster that is not projected, is rotated, is not georeferenced, has the wrong number of
+ * samples, or a window that misses it.
+ */
+export function readProjectedElevation(
+  raster: ElevationRaster,
+  georeference: ElevationGeoreference,
+  options: ElevationOptions = {},
+): ProjectedElevation {
+  if (georeference.transform && georeference.crs.model !== 'projected')
+    throw bad(`the raster is ${georeference.crs.model}; pass a projected raster, or use readElevation`);
+  const units = georeference.linearUnits,
+    g = readGrid(raster, georeference, options, units ? LINEAR[units] : 1),
+    { at: inner, ...rest } = g;
+  return { ...rest, at: (easting, northing) => inner(northing, easting) };
+}
+
+/**
+ * Joins projected tiles that share one sample lattice (the same step, offsets a whole number of steps apart, as the 1 km
+ * tiles of swissALTI3D) into one grid; where tiles overlap the later tile's valid sample wins, and where none reaches
+ * the sample is missing.
+ * @example
+ * const valley = mosaicElevation(pages.map((p) => readProjectedElevation(p, readGeoTIFF(p), { datum: 'LN02' })));
+ * @throws RangeError for no tiles, tiles with different steps, datums or coordinate systems, or a lattice that does not line up.
+ */
+export function mosaicElevation(tiles: readonly ProjectedElevation[]): ProjectedElevation {
+  if (!tiles.length) throw bad('mosaicElevation needs at least one tile');
+  const [first] = tiles,
+    [sx, sy] = first.step;
+  for (const t of tiles) {
+    if (Math.abs(t.step[0] - sx) > 1e-6 * sx || Math.abs(t.step[1] - sy) > 1e-6 * sy)
+      throw bad('tiles must share one step');
+    if (t.datum !== first.datum || t.crs.epsg !== first.crs.epsg)
+      throw bad('tiles must share one datum and coordinate system');
+  }
+  const west = Math.min(...tiles.map((t) => t.west)),
+    north = Math.max(...tiles.map((t) => t.north)),
+    east = Math.max(...tiles.map((t) => t.east)),
+    south = Math.min(...tiles.map((t) => t.south)),
+    width = Math.round((east - west) / sx) + 1,
+    height = Math.round((north - south) / sy) + 1;
+  if (width * height > MAX_TEXELS) throw bad(`${width} by ${height} samples is over ${MAX_TEXELS}`);
+  const heights = new Float32Array(width * height).fill(NaN);
+  for (const t of tiles) {
+    const i0 = (t.west - west) / sx,
+      j0 = (north - t.north) / sy;
+    if (Math.abs(i0 - Math.round(i0)) > 1e-3 || Math.abs(j0 - Math.round(j0)) > 1e-3)
+      throw bad('tiles do not lie on one sample lattice');
+    for (let j = 0; j < t.height; j++)
+      for (let i = 0; i < t.width; i++) {
+        const v = t.heights[j * t.width + i];
+        if (!Number.isNaN(v)) heights[(j + Math.round(j0)) * width + i + Math.round(i0)] = v;
+      }
+  }
+  let missing = 0,
+    min = Infinity,
+    max = -Infinity;
+  for (const v of heights)
+    if (Number.isNaN(v)) missing++;
+    else {
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+  const at = (easting: number, northing: number): number => {
+    const u = (easting - west) / sx,
+      v = (north - northing) / sy;
+    if (!(u >= 0 && v >= 0 && u <= width - 1 && v <= height - 1)) return NaN;
+    const i = Math.min(Math.floor(u), width - 2),
+      j = Math.min(Math.floor(v), height - 2),
+      fx = u - i,
+      fz = v - j,
+      k = j * width + i;
+    return (
+      (heights[k] + (heights[k + 1] - heights[k]) * fx) * (1 - fz) +
+      (heights[k + width] + (heights[k + width + 1] - heights[k + width]) * fx) * fz
+    );
+  };
+  return { width, height, heights, west, north, east, south, step: first.step, datum: first.datum, crs: first.crs, missing, min, max, at };
 }
 
 /** An ellipsoid: semi-major axis `a`, metres, and flattening `f`. */
@@ -411,5 +545,91 @@ export function elevationField(elevation: Elevation, options: ElevationFieldOpti
     surveyed,
     spacing,
     detailed: !!detail,
+  });
+}
+
+/** Options of {@link projectedElevationField}. */
+export interface ProjectedFieldOptions {
+  /**
+   * The easting and northing, metres, that become the world origin (x = 0, z = 0): the documented origin of the local
+   * metric frame. Default the centre of the grid, snapped to a sample.
+   */
+  readonly site?: { readonly easting: number; readonly northing: number };
+  /** World [x, z] extent, metres. Default the largest box centred on the site inside the grid, a whole number of `spacing` each side. */
+  readonly size?: readonly [number, number];
+  /** World x and z of the grid's minimum corner. Default `-size / 2`. */
+  readonly origin?: readonly [number, number];
+  /** Metres between resampled texels. Default the source's own north-south step. */
+  readonly spacing?: number;
+  /** How a missing sample is filled, as `gridHeightField`'s `fill`. Default `'nearest'`. */
+  readonly fill?: GridFill;
+}
+
+/** A height function in local metres resampled from a {@link ProjectedElevation}. */
+export interface ProjectedElevationField extends GridHeightField {
+  /** The easting and northing, metres, at the world origin. */
+  readonly site: { readonly easting: number; readonly northing: number };
+  /** The vertical datum heights are measured from. */
+  readonly datum: string;
+  /** Metres between the source samples (east, south). */
+  readonly surveyed: readonly [number, number];
+  /** Metres between the resampled texels. */
+  readonly spacing: number;
+  /** World [x, z] of an easting and northing: x = easting - site.easting, z = site.northing - northing (north is -z). */
+  toWorld(easting: number, northing: number): [number, number];
+  /** Easting and northing of world (x, z). */
+  toProjected(x: number, z: number): [number, number];
+}
+
+/**
+ * Resamples a projected elevation onto a local metric frame: x east and z south of `site` (north is -z, as in
+ * `@margoengine/sky`), y the height above the datum. The frame is the grid plane itself, so distances are grid distances
+ * (LV95's scale factor differs from 1 by under 100 ppm over Switzerland); there is no earth curvature.
+ * @example
+ * const ground = projectedElevationField(valley, { site: { easting: 2_600_500, northing: 1_200_500 }, spacing: 2 });
+ * ground(0, 0); // metres above the datum at the site
+ * @throws RangeError for a spacing that is not positive, a site outside the grid, or more than 67,108,864 texels.
+ */
+export function projectedElevationField(
+  elevation: ProjectedElevation,
+  options: ProjectedFieldOptions = {},
+): ProjectedElevationField {
+  const [sx, sy] = elevation.step,
+    spacing = options.spacing ?? sy;
+  if (!(spacing > 0) || !Number.isFinite(spacing)) throw bad('spacing must be a positive number of metres');
+  const site = options.site ?? {
+    easting: elevation.west + Math.floor((elevation.width - 1) / 2) * sx,
+    northing: elevation.north - Math.floor((elevation.height - 1) / 2) * sy,
+  };
+  if (!Number.isFinite(site.easting) || !Number.isFinite(site.northing))
+    throw bad('the site needs a finite easting and northing');
+  let size = options.size;
+  if (!size) {
+    const nx = Math.floor(Math.min(site.easting - elevation.west, elevation.east - site.easting) / spacing),
+      nz = Math.floor(Math.min(site.northing - elevation.south, elevation.north - site.northing) / spacing);
+    if (!(nx >= 1 && nz >= 1))
+      throw bad('the site is outside the elevation (or within a spacing of its edge); pass size and origin');
+    size = [2 * nx * spacing, 2 * nz * spacing];
+  }
+  const origin = options.origin ?? ([-size[0] / 2, -size[1] / 2] as const),
+    width = Math.max(2, Math.round(size[0] / spacing) + 1),
+    height = Math.max(2, Math.round(size[1] / spacing) + 1);
+  if (width * height > MAX_TEXELS) throw bad(`${width} by ${height} texels is over ${MAX_TEXELS}; raise spacing`);
+  const heights = new Float32Array(width * height);
+  for (let r = 0; r < height; r++) {
+    const z = origin[1] + (size[1] * r) / (height - 1);
+    for (let c = 0; c < width; c++) {
+      const x = origin[0] + (size[0] * c) / (width - 1);
+      heights[r * width + c] = elevation.at(site.easting + x, site.northing - z);
+    }
+  }
+  const field = gridHeightField({ width, height, heights, size, origin, fill: options.fill ?? 'nearest' });
+  return Object.assign(field, {
+    site: { easting: site.easting, northing: site.northing },
+    datum: elevation.datum,
+    surveyed: elevation.step,
+    spacing,
+    toWorld: (easting: number, northing: number): [number, number] => [easting - site.easting, site.northing - northing],
+    toProjected: (x: number, z: number): [number, number] => [site.easting + x, site.northing - z],
   });
 }

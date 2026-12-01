@@ -13,6 +13,7 @@ export interface GeoTIFFInfo {
         readonly citation: string | null;
     };
     readonly verticalUnits: 'metre' | 'foot' | 'us-foot' | null;
+    readonly linearUnits: 'metre' | 'foot' | 'us-foot' | null;
     readonly transform: readonly [number, number, number, number, number, number] | null;
     readonly pixel: readonly [number, number] | null;
     readonly rotated: boolean;
