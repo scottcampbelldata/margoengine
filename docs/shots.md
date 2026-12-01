@@ -289,7 +289,9 @@ master from the cache, so a change renders only the shots, and inside a shot onl
    whole shot again, as a draft cannot show it.
 4. `node tools/shot/film.mjs assemble <film.json>` lays the cut's frames end to end (hard links, no copies) and
    encodes the master once, with every check of the master encode. `--draft` assembles the drafts: the whole cut at
-   1080p for review.
+   1080p for review. `render --draft` renders the drafts alone, no master frame (a first review of a whole cut); a
+   shot's draft is kept while its draft shot file, the shot tool and its files are unchanged, and the master's state
+   is left as it was.
 
 **Trims, reorders, a new edit, narration, music and sound** change only `cut` (or the sound, which is mixed after the
 picture): no shot's key changes, nothing renders, and `assemble` makes the new master. A shot is rendered whole, so

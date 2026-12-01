@@ -10,6 +10,7 @@ import {
   FILM_DRAFT,
   changedFrames,
   cutFrames,
+  draftStatus,
   filmCache,
   filmShotFile,
   hashInputs,
@@ -127,6 +128,20 @@ test('shotStatus: new, cached on the same key, changed naming the files, the sho
   moved.shot.subframes = 16;
   assert.deepEqual(shotStatus(state, { shotFile: moved, inputs, tool }).changed, ['(the shot file)']);
   assert.deepEqual(shotStatus(state, { shotFile, inputs, tool: 'u' }).changed, ['(the shot tool)']);
+});
+
+test('draftStatus (render --draft): new, cached on the same draft file, tool and files, changed by any of them', () => {
+  const shotFile = filmShotFile(film, master, film.shots[0], 'draft'),
+    inputs = { '/a.js': 'x' },
+    tool = 't',
+    state = { draft: { shotFile, inputs, tool, browser: '158' } };
+  assert.equal(draftStatus(null, { shotFile, inputs, tool }), 'new');
+  assert.equal(draftStatus({ master: true }, { shotFile, inputs, tool }), 'new', 'a master state with no draft record');
+  assert.equal(draftStatus(state, { shotFile, inputs, tool }), 'cached');
+  assert.equal(draftStatus(state, { shotFile, inputs: { '/a.js': 'y' }, tool }), 'changed');
+  assert.equal(draftStatus(state, { shotFile, inputs: { ...inputs, '/b.glb': 'z' }, tool }), 'changed');
+  assert.equal(draftStatus(state, { shotFile, inputs, tool: 'u' }), 'changed');
+  assert.equal(draftStatus(state, { shotFile: filmShotFile(film, master, film.shots[1], 'draft'), inputs, tool }), 'changed');
 });
 
 test('changedFrames: the frames whose draft hash moved, every frame when the length changed; cutFrames: the edit in order', () => {

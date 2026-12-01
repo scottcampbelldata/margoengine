@@ -8,7 +8,8 @@
 //   frame renders again at master quality. A key that changed with no pixel changing (a comment, a shared package
 //   whose change this shot does not use) costs the draft only.
 // - assemble: the cut (spans of shots) from the cached master frames, hard-linked into one sequence and encoded once
-//   (encode.mjs, the master's checks); `--draft` assembles the drafts instead, a 1080p review of the whole cut.
+//   (encode.mjs, the master's checks); `--draft` assembles the drafts instead, a 1080p review of the whole cut, and
+//   `render --draft` renders only the drafts (no master frame), each kept while its draft key stands (draftStatus).
 // node tools/shot/film.mjs plan|render|assemble <film.json> [--cache <dir>] [--shots a,b] [--draft] [--out <mp4>]
 // The cache lives with the film's renders, never on the machine's own drive by default: --cache, else
 // <MARGO_RENDERS>/<film.folder>/cache (filmCache), MARGO_RENDERS the films' Renders folder on the NAS (a UNC path on
@@ -151,6 +152,20 @@ export function shotStatus(state, { shotFile, inputs, tool }) {
   return { status: 'changed', changed };
 }
 
+/**
+ * Where a shot's draft stands against the cache, for `render --draft` (the 1080p review renders, no master): `new`,
+ * `cached` (the same draft shot file, shot tool and loaded files' bytes as the draft cached) or `changed`.
+ */
+export function draftStatus(state, { shotFile, inputs, tool }) {
+  const draft = state?.draft;
+  if (!draft) return 'new';
+  const same =
+    draft.tool === tool &&
+    JSON.stringify(draft.shotFile) === JSON.stringify(shotFile) &&
+    Object.keys({ ...draft.inputs, ...inputs }).every((path) => draft.inputs[path] === inputs[path]);
+  return same ? 'cached' : 'changed';
+}
+
 /** Frames of a span of the film's shots that a draft hash says changed: their indices, in order. */
 export function changedFrames(before, after) {
   if (!before || before.length !== after.length) return after.map((_, i) => i);
@@ -217,7 +232,7 @@ async function main() {
     readState = (shot) => (existsSync(stateFile(shot)) ? JSON.parse(readFileSync(stateFile(shot), 'utf8')) : null),
     current = (shot, state) => {
       const shotFile = filmShotFile(film, master, shot, 'master');
-      return { shotFile, inputs: hashInputs(state ? Object.keys(state.inputs) : [], { library }), tool };
+      return { shotFile, inputs: hashInputs(state?.inputs ? Object.keys(state.inputs) : [], { library }), tool };
     };
 
   if (command === 'plan') {
@@ -242,6 +257,27 @@ async function main() {
   }
 
   const { shoot } = await import('./render.mjs');
+  if (command === 'render' && values.draft) {
+    // Drafts only: the whole cut at 1080p for review (`assemble --draft`), no master frame; a draft already cached for
+    // the same draft shot file, shot tool and files is kept. The master's state is left as it was.
+    for (const shot of shots) {
+      const state = readState(shot),
+        shotFile = filmShotFile(film, master, shot, 'draft'),
+        inputs = hashInputs(state?.draft ? Object.keys(state.draft.inputs) : [], { library });
+      if (draftStatus(state, { shotFile, inputs, tool }) === 'cached') {
+        console.log(`${shot.name}: draft cached`);
+        continue;
+      }
+      mkdirSync(join(cache, shot.name), { recursive: true });
+      const begin = Date.now(),
+        draft = await shoot(parseShot(shotFile), { out: join(cache, shot.name, 'draft'), runs: 1 });
+      const record = { shotFile, inputs: hashInputs(draft.loaded, { library }), tool, browser: draft.browser?.version ?? null };
+      const rates = { ...(state?.rates ?? DEFAULT_RATES), draft: (Date.now() - begin) / 1000 / draft.frames };
+      writeFileSync(stateFile(shot), JSON.stringify({ ...(state ?? {}), draft: record, rates }, null, 1) + '\n');
+      console.log(`${shot.name}: draft rendered, ${draft.frames} frames`);
+    }
+    return 0;
+  }
   if (command === 'render') {
     for (const shot of shots) {
       const state = readState(shot),
@@ -302,6 +338,7 @@ async function main() {
             master: true,
             fingerprint,
             rates: { master: masterRate, draft: draftRate },
+            draft: { shotFile: filmShotFile(film, master, shot, 'draft'), inputs, tool, browser },
           },
           null,
           1,
