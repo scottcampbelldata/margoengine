@@ -342,6 +342,21 @@ console.log(mix.channels.length, mix.channels[0].length, mix.truePeak, mix.reduc
 options)` limits audio you mixed yourself, in place. A pan keeps a mono source at its level in the centre and at
 constant power elsewhere, so hard left is 3 dB louder in that one channel.
 
+`compressPCM(channels, sampleRate, options)` levels a voice or a bus in place before the mix: one gain for all
+channels from each sample's peak through the soft-knee curve of Giannoulis, Massberg and Reiss, smoothed in decibels
+with separate attack and release, moved a little ahead of the signal. Defaults: `threshold` -24 dBFS, `ratio` 3,
+`knee` 6 dB, `attack` 0.005 s, `release` 0.12 s, `lookahead` 0.002 s, `makeup` 0 dB. It returns the deepest reduction
+in dB. Narration with a high peak-to-loudness ratio needs it to reach -14 LUFS under a -1 dBTP ceiling without
+leaning on the limiter.
+
+```ts
+import {compressPCM} from 'margoengine/mixer/pcm';
+
+const voice = [new Float32Array(48000).map((_, n) => 0.5 * Math.sin(n / 7))];
+const {reduction} = compressPCM(voice, 48000, {threshold: -18, ratio: 4});
+console.log(reduction.toFixed(1)); // about 8
+```
+
 `convolvePCM(channels, impulse)` puts audio through an impulse response offline, for example a tunnel or a hall from
 `roomImpulseResponse` (`@margoengine/mixer/reflections`). It uses FFT overlap-add (Cooley and Tukey 1965; Oppenheim and
 Schafer, "Discrete-Time Signal Processing", 3rd ed., 2010, section 8.7.3), so a response of seconds costs little. The

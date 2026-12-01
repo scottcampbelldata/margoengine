@@ -20,6 +20,16 @@ export interface PCMClip {
     bus?: string;
 }
 
+export interface PCMCompressor {
+    threshold?: number;
+    ratio?: number;
+    knee?: number;
+    attack?: number;
+    release?: number;
+    lookahead?: number;
+    makeup?: number;
+}
+
 export interface PCMDuck {
     key: string;
     amount?: number;
@@ -53,6 +63,10 @@ export interface PCMMixOptions {
     limiter?: PCMLimiter | false;
     signal?: AbortSignal;
 }
+
+export function compressPCM(channels: readonly Float32Array[], sampleRate: number, options?: PCMCompressor): {
+    reduction: number;
+};
 
 export function convolvePCM(channels: readonly Float32Array[], impulse: readonly Float32Array[]): Float32Array[];
 

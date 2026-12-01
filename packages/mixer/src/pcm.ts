@@ -11,7 +11,7 @@
 // Series", Mathematics of Computation 19(90), 1965 (https://doi.org/10.2307/2003354), and A. V. Oppenheim and
 // R. W. Schafer, "Discrete-Time Signal Processing" (3rd ed., 2010), section 8.7.3: convolution by overlap-add of
 // zero-padded FFT blocks, for reverberation through a long impulse response (convolvePCM).
-import { dbToGain, gainToDb } from './dsp.js';
+import { compressorCurve, dbToGain, gainToDb } from './dsp.js';
 import { measureTruePeak, peakPhases } from './true-peak.js';
 
 /** One piece of audio placed on the timeline. */
@@ -67,6 +67,23 @@ export interface PCMLimiter {
   lookahead?: number;
   /** Time constant of the way back, seconds. Default 0.1. */
   release?: number;
+}
+/** Settings of {@link compressPCM}: a feed-forward compressor with a soft knee. */
+export interface PCMCompressor {
+  /** Level, dBFS, above which the gain comes down. -60 to 0. Default -24. */
+  threshold?: number;
+  /** Input decibels per output decibel above the threshold, 1 to 100. Default 3. */
+  ratio?: number;
+  /** Width of the soft knee, dB, 0 to 24. Default 6. */
+  knee?: number;
+  /** Time constant of the way down, seconds, 0 to 1. Default 0.005. */
+  attack?: number;
+  /** Time constant of the way back, seconds, 0 to 5. Default 0.12. */
+  release?: number;
+  /** Seconds the gain moves ahead of the signal, 0 to 0.05; offline audio can look ahead. Default 0.002. */
+  lookahead?: number;
+  /** Gain added after compression, dB, -24 to 48. Default 0. */
+  makeup?: number;
 }
 /** Settings of {@link mixPCM}. */
 export interface PCMMixOptions {
@@ -244,6 +261,51 @@ export function limitPCM(
     truePeak = measureTruePeak(channels as Float32Array[]);
   }
   return { truePeak, reduction: Math.max(0, -gainToDb(lowest)) };
+}
+
+/**
+ * Compresses `channels` in place with one gain for all channels, the way a voice is levelled before a mix: the static
+ * soft-knee curve of Giannoulis, Massberg and Reiss (JAES 60(6), 2012) read from each sample's peak across channels,
+ * the gain reduction smoothed in decibels with separate attack and release ("smooth branching") and moved `lookahead`
+ * ahead of the signal. Returns the deepest reduction in dB (before make-up).
+ * @example
+ * const voice = [new Float32Array(48000).map((_, n) => 0.5 * Math.sin(n / 7))];
+ * const {reduction} = compressPCM(voice, 48000, {threshold: -18, ratio: 4}); // about 8 dB
+ */
+export function compressPCM(
+  channels: readonly Float32Array[],
+  sampleRate: number,
+  options: PCMCompressor = {},
+): { reduction: number } {
+  const length = pcm(channels, 'Compressor'),
+    rate = number(sampleRate, 1, 768000, 'sampleRate'),
+    curve = {
+      threshold: number(options.threshold ?? -24, -60, 0, 'Compressor threshold'),
+      ratio: number(options.ratio ?? 3, 1, 100, 'Compressor ratio'),
+      knee: number(options.knee ?? 6, 0, 24, 'Compressor knee'),
+    },
+    down = pole(number(options.attack ?? 0.005, 0, 1, 'Compressor attack'), rate),
+    up = pole(number(options.release ?? 0.12, 0, 5, 'Compressor release'), rate),
+    ahead = Math.round(number(options.lookahead ?? 0.002, 0, 0.05, 'Compressor lookahead') * rate),
+    makeup = number(options.makeup ?? 0, -24, 48, 'Compressor makeup');
+  const reduction = new Float32Array(length);
+  let smoothed = 0,
+    deepest = 0;
+  for (let n = 0; n < length; n++) {
+    let peak = 0;
+    for (const channel of channels) peak = Math.max(peak, Math.abs(channel[n]));
+    const level = peak > 0 ? gainToDb(peak) : -200,
+      target = compressorCurve(level, curve) - level;
+    smoothed = target < smoothed ? target + down * (smoothed - target) : target + up * (smoothed - target);
+    reduction[n] = smoothed;
+    deepest = Math.min(deepest, smoothed);
+  }
+  for (let n = 0; n < length; n++) {
+    // The gain a sample gets is the one worked out `ahead` samples later, at least as deep as its own.
+    const gain = dbToGain(Math.min(reduction[n], reduction[Math.min(length - 1, n + ahead)]) + makeup);
+    for (const channel of channels) channel[n] *= gain;
+  }
+  return { reduction: -deepest };
 }
 
 /** In-place radix-2 FFT of `re` + i `im` (length a power of two); `inverse` scales by 1 / length. */

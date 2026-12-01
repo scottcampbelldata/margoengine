@@ -2,7 +2,7 @@
 // expected number is worked out from the test's own signals.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mixPCM, duckGain, limitPCM, convolvePCM } from '@margoengine/mixer/pcm';
+import { mixPCM, duckGain, limitPCM, convolvePCM, compressPCM } from '@margoengine/mixer/pcm';
 import { measureTruePeak } from '@margoengine/mixer/worklet';
 
 const rate = 48000;
@@ -164,6 +164,22 @@ test('bad input is refused with what to change, and an abort is observed', () =>
   assert.throws(() => mixPCM({ clips, channels: 1, buses: {}, limiter: { ceiling: 3 } }), /ceiling/);
   assert.throws(() => mixPCM({ clips: [{ channels: [flat(0, 0.01)], pan: 1 }], channels: 1 }), /pan/);
   assert.throws(() => mixPCM({ clips, signal: AbortSignal.abort() }), { name: 'AbortError' });
+});
+
+test('compressPCM holds a loud tone at the curve level and leaves a quiet one alone', () => {
+  const tone = (level) => Float32Array.from({ length: rate }, (_, n) => level * Math.sin((2 * Math.PI * 1000 * n) / rate));
+  const loud = [tone(0.5)],
+    quiet = [tone(0.05)];
+  const { reduction } = compressPCM(loud, rate, { threshold: -20, ratio: 4, knee: 0, attack: 0.001, release: 0.2 });
+  // -6 dBFS peaks, 14 dB over: out at -20 + 14 / 4 = -16.5 dBFS once the attack has settled.
+  let peak = 0;
+  for (let n = rate / 2; n < rate; n++) peak = Math.max(peak, Math.abs(loud[0][n]));
+  assert.ok(Math.abs(20 * Math.log10(peak) + 16.5) < 0.5, `settled peak ${20 * Math.log10(peak)} dBFS`);
+  assert.ok(Math.abs(reduction - 10.5) < 0.3, `reduction ${reduction}`);
+  const before = quiet[0].slice();
+  compressPCM(quiet, rate, { threshold: -20, ratio: 4, knee: 0 });
+  assert.deepEqual(quiet[0], before);
+  assert.throws(() => compressPCM(loud, rate, { ratio: 0.5 }), /ratio/);
 });
 
 test('convolvePCM matches direct convolution across many FFT blocks and spreads mono through a stereo response', () => {
