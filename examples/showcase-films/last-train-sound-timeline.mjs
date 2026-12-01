@@ -92,6 +92,9 @@ export function timetable(track) {
       [102, 10, -12],
       [158, 22, 11],
     ]),
+    // The full cut's continuous sequences: the cold open's crossing and chapter one's line.
+    run(200, 884, 5.4),
+    run(300, forest - 12 * 4.6 - 12 * 26, 12),
   ];
   const at = (t) => runs.findLast((r) => t >= r.start) ?? runs[0];
   return { runs, forest, front: (t) => at(t).front(t - at(t).start), speed: (t) => Math.max(0, at(t).speed(t - at(t).start)), run: at };
@@ -274,7 +277,7 @@ export function listener({ track, times, train, w }, camera, t, u) {
     case 'A2b':
       return out(fromTrack(viaductC, 30, 10), fromLoco(viaductC, 30, 10), 45, { stream: 0.55, birds: 0.1 });
     case 'B1': {
-      const k = clamp(t / 16);
+      const k = clamp(t >= 200 ? (t - 200) / 53 : t / 16);
       return out(fromTrack(viaductC - 90 + 60 * k, 170 - 40 * k, -35 + 110 * k), fromLoco(viaductC, 150, 40), 30 + 80 * k, { stream: 0.7 - 0.6 * k, birds: 0.05 });
     }
     case 'B2':
@@ -346,9 +349,10 @@ export function listener({ track, times, train, w }, camera, t, u) {
     default:
       throw new RangeError(`No listener for the camera ${camera}; add it to last-train-sound-timeline.mjs`);
   }
-  // The story's own camera (and A1, A3, which are shots 1 and 2).
-  if (t < 16) {
-    const k = Math.min(t, 15.99), dir = SHOT1.target.map((v, i) => v - SHOT1.position[i]), len = Math.hypot(...dir);
+  // The story's own camera (and A1, A3, which are shots 1 and 2, also in the crossing and the line runs).
+  if (camera === 'A3' && t >= 300) return out(fromTrack(times.forest, 2.7, 0.5), fromLoco(times.forest, 2.7, 0.5), 0.5, { birds: 0.7, forest: 1 });
+  if (t < 16 || (camera === 'A1' && t >= 200)) {
+    const k = Math.min(t >= 200 ? ((t - 200) * 16) / 53 : t, 15.99), dir = SHOT1.target.map((v, i) => v - SHOT1.position[i]), len = Math.hypot(...dir);
     const ear = SHOT1.position.map((v, i) => v + (dir[i] / len) * 3.2 * k + (i === 1 ? 0.4 * k : 0));
     const far = (c) => {
       const p = track.at(c);

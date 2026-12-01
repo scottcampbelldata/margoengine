@@ -261,6 +261,12 @@ const ARRIVAL = run(100, STOP - 84, 12, [
 // station stop are keyed to car A (the compartment carriage with compartment 4), so it keeps that place in any
 // consist and the other vehicles stand where the Train lane's consist.json puts them around it.
 const FRONT_BUFFER = 6.53;
+// The full cut's continuous sequences (last-train-full.js WINDOWS crossing and line), on their own stretch of the story
+// clock so every cut of one takes up where the last ended. The cold open: car A's centre (21.94 m behind the run's
+// reference) rolls onto the gorge viaduct (chainage 849) at 200 s and the last carriage's tail (101.86 m behind it)
+// reaches the tunnel's lower portal (1070) at 253 s, 5.4 m/s (about 19 km/h, a curved viaduct's walking pace).
+// Chapter one (buildTrain RUNS): past the forest edge as run 2 passes it (shot 2's 16 s at 326 s), onto the viaduct.
+const CROSSING = run(200, 884, 5.4);
 const CAR_A_OFFSET = -15.41;
 const TWO_CARRIAGES = {
   vehicles: [
@@ -622,6 +628,8 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     run(16, forestChainage - 12 * 4.6 + FRONT_BUFFER * 0, 12),
     run(28, 1070 - 17 * 34, 17),
     ARRIVAL,
+    CROSSING,
+    run(300, forestChainage - 12 * 4.6 - 12 * 26, 12),
   ];
   const runAt = (t) => RUNS.findLast((r) => t >= r.start) ?? RUNS[0];
   const rides = RUNS.map((r, i) =>
@@ -1169,12 +1177,13 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   };
   const CAMERAS = {
     // Wide over the gorge (shot 1's push in).
-    A1: (t, frames) => shot(Math.min(t, 15.99), frames),
-    // Close along the arches: beside the viaduct below the deck, sliding with the train.
-    A2: (t) => ({ position: above(onViaduct(30, -40 + 3 * t, -10), 3), target: onViaduct(0, -22 + 3 * t, -12), fov: 45, reach: 300 }),
-    A2b: (t) => ({ position: above(onViaduct(-30, 40 - 3 * t, -8), 3), target: onViaduct(0, 22 - 3 * t, -12), fov: 45, reach: 300 }),
-    // Low at the forest edge (shot 2).
-    A3: (t, frames) => shot(clamp(t, 16, 27.99), frames),
+    // In the cold open's crossing (story 200 to 253 s) the same push in, spread over the whole crossing.
+    A1: (t, frames) => shot(Math.min(t >= 200 ? ((t - 200) * 16) / 53 : t, 15.99), frames),
+    // Close along the arches: beside the viaduct below the deck, sliding by the span's own seconds.
+    A2: (t, frames, u) => ({ position: above(onViaduct(30, -40 + 3 * u, -10), 3), target: onViaduct(0, -22 + 3 * u, -12), fov: 45, reach: 300 }),
+    A2b: (t, frames, u) => ({ position: above(onViaduct(-30, 40 - 3 * u, -8), 3), target: onViaduct(0, 22 - 3 * u, -12), fov: 45, reach: 300 }),
+    // Low at the forest edge (shot 2); in chapter one's run (story 300 s on) the train passes it at the same moment.
+    A3: (t, frames) => shot(clamp(t >= 300 ? t - 310 : t, 16, 27.99), frames),
     // Broadside of car A from the valley side, tracking with it and drifting along the train.
     A4: (t, frames, u) => {
       const ride = frames[A].ride, s = valleySide(ride);
@@ -1205,7 +1214,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     A22: (t, frames) => shot(Math.max(t, 170), frames),
     // Drone: rises out of the gorge as the whole train crosses the viaduct, on to the far hillside.
     B1: (t, frames) => {
-      const k = clamp(t / 16), loco = Array.from(frames[0].ride.origin);
+      const k = clamp(t >= 200 ? (t - 200) / 53 : t / 16), loco = Array.from(frames[0].ride.origin);
       return { position: above(onViaduct(170 - 40 * k, -90 + 60 * k, -35 + 110 * k), 10), target: lerp3(addv(VIADUCT.p, [0, 5, 0]), loco, 0.6), fov: 42, reach: 800 };
     },
     // Low under an arch, looking up the pier to the deck, a slow tilt.
@@ -1213,8 +1222,14 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       const q = onViaduct(16, 6, 0), base = [VIADUCT.p[0], height(VIADUCT.p[0], VIADUCT.p[2]) + 8, VIADUCT.p[2]];
       return { position: [q[0], height(q[0], q[2]) + 1.6, q[2]], target: lerp3(base, addv(VIADUCT.p, [0, 2, 0]), ease(u / 6)), fov: 55, reach: 300 };
     },
-    // From compartment 4's lowered window, straight down over the parapet to the river.
-    B3: (t, frames, u) => ({ position: carPoint(frames, [-1.0, FLOOR + 1.3, 0.5]), target: carPoint(frames, [-4.5, FLOOR - 4 - 0.4 * u, 0.8 + 0.3 * u]), fov: 55, reach: 25 }),
+    // At compartment 4's lowered window, looking out and down over the parapet to the river 70 m below: the opening
+    // frame, so it reads at once (the sky-lit gorge fills it; the sill stays just under the frame's bottom edge).
+    B3: (t, frames, u) => ({
+      position: carPoint(frames, [-1.2, FLOOR + 1.28, 0.55]),
+      target: carPoint(frames, [-4.2, FLOOR + 1.28 - 3.1 - 0.05 * u, 1.5 + 0.12 * u]),
+      fov: 55,
+      reach: 300,
+    }),
     // High over the valley, the whole line, the train small.
     B10: (t, frames, u) => {
       const ride = frames[0].ride, s = valleySide(ride);

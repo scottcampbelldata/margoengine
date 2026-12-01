@@ -44,11 +44,15 @@ export const WINDOWS = {
   pullin: [100, 113], // the arrival: braking along the platform to the stop
   station: [116, 180], // standing at Lärchenegg, then leaving
   free: [20, 180], // for cameras that do not show the train: any time
+  // Runs built for one continuous sequence (last-train.js RUNS): every camera in one takes the window's next unused
+  // seconds, so the sequence's story clock only moves on from cut to cut (tools/shot/story-clock.mjs).
+  crossing: [200, 253], // the cold open: car A rolls onto the gorge viaduct, the tail enters the tunnel
+  line: [300, 361], // chapter one: the approach to the forest edge, past it and onto the viaduct
 };
+/** The windows whose cameras share one story cursor (each cut takes up where the last ended). */
+export const CONTINUOUS = new Set(['crossing', 'line']);
 /** The story's own camera (no named camera): its shots and their windows, which never overlap. */
 export const STORY = {
-  A1: [0, 16], // wide over the gorge, the train crossing the viaduct
-  A3: [16, 28], // low at the forest edge, the train passing
   A7: [28, 38], // alongside car A, through the drop window
   A9s: [38, 46], // seated in compartment 4, the window
   A8: [48, 62], // the corridor walk
@@ -64,10 +68,10 @@ const OUTSIDE = ['forest', 'climb', 'exit'],
   INSIDE = ['climb', 'tunnel', 'exit'];
 /** Each named camera's windows (last-train.js CAMERAS). */
 export const CAMERA_WINDOWS = {
-  A2: ['viaduct'], A2b: ['viaduct'], B1: ['viaduct'], B3: [[3, 16]],
-  A1b: ['free', 'viaduct'], A2c: ['free', 'viaduct'], B1b: ['free'], B2: ['free', 'viaduct'], B11: ['free'],
-  A4: OUTSIDE, A4w: OUTSIDE, A5: OUTSIDE, A6: OUTSIDE, B5: OUTSIDE, B7: ['climb'], B10: OUTSIDE,
-  A8c: INSIDE, A9: INSIDE, A10: INSIDE, A10r: INSIDE, A11: INSIDE, A12: INSIDE, A14: INSIDE, B13: INSIDE,
+  A1: ['crossing'], A2: ['viaduct', 'crossing'], A2b: ['viaduct', 'crossing'], B1: ['viaduct', 'crossing'], B3: ['crossing'],
+  A1b: ['free', 'viaduct'], A2c: ['free', 'viaduct', 'crossing'], B1b: ['free'], B2: ['free', 'viaduct', 'crossing'], B11: ['free'],
+  A3: ['line'], A4: [...OUTSIDE, 'line'], A4w: [...OUTSIDE, 'line'], A5: [...OUTSIDE, 'line'], A6: [...OUTSIDE, 'line'], B5: OUTSIDE, B7: ['climb'], B10: OUTSIDE,
+  A8c: INSIDE, A9: INSIDE, A10: [...INSIDE, 'line'], A10r: INSIDE, A11: INSIDE, A12: INSIDE, A14: [...INSIDE, 'line'], B13: INSIDE,
   B4: ['approach'], B4x: ['exit'], B12: ['pullin'], A18: ['station'], A19: ['station'], A20: ['station'],
 };
 /** Graphic footage lengths the full cut needs (last-train-graphics-shot.mjs --seconds), seconds. */
@@ -86,26 +90,26 @@ export const CHAPTERS = [
     name: 'Cold open',
     rows: [
       [1, ['B3', 'A1']],
-      [2, ['B2/viaduct', 'C4a@32~A2c/viaduct']],
-      [3, ['C4b@0~A2b', 'A2']],
-      [4, ['B1', 'A1']],
-      [5, ['B1'], [['title', 0, 9.5, { at: 2.5 }]]],
+      [2, ['B2/crossing', 'C4a@32~A2c/crossing']],
+      [3, ['C4b@0~A2b/crossing', 'A2/crossing']],
+      [4, ['B1/crossing', 'A1']],
+      [5, ['B1/crossing'], [['title', 0, 9.5, { at: 2.5 }]]],
       ['tail', 5, ['A1']],
     ],
   },
   {
     name: 'Chapter one: A line like the ones they built',
-    lead: 'A4/forest',
+    lead: 'A4/line',
     rows: [
-      [6, ['A5/forest', 'A4/forest', 'A4w/forest', 'A5/forest'], [['lower-third', 0, 7, { text: 'A fictional train on a real landscape' }]]],
+      [6, ['A5/line', 'A4/line', 'A4w/line', 'A5/line'], [['lower-third', 0, 7, { text: 'A fictional train on a real landscape' }]]],
       [7, ['A3', 'A3']],
-      [8, ['A6/climb', 'c1-gradient@3*3']],
+      [8, ['A6/line', 'c1-gradient@3*3']],
       [9, ['c3-map@0']],
-      [10, ['c3-map@18.5*2', 'A10/climb', 'A14/climb']],
+      [10, ['c3-map@18.5*2', 'A10/line', 'A14/line']],
       [11, ['c3-map@30.5']],
       [12, ['c2-gauge@0']],
       [13, ['c1-gradient@19.5']],
-      [14, ['A14/climb', 'c1-gradient@28.5*3']],
+      [14, ['A14/line', 'c1-gradient@28.5*3']],
     ],
   },
   {
@@ -246,7 +250,8 @@ function windowOf({ camera, window }) {
   const range = typeof name === 'string' ? WINDOWS[name] : name;
   if (window && !CAMERA_WINDOWS[camera].includes(window))
     throw new RangeError(`Camera ${camera} has no window ${window}`);
-  return { key: `${camera}:${range.join('-')}`, range };
+  // A continuous window has one cursor for all its cameras; any other, one per camera.
+  return { key: CONTINUOUS.has(name) ? `window:${name}` : `${camera}:${range.join('-')}`, range };
 }
 
 /**

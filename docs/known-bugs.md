@@ -6,6 +6,31 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-01: Last Train's chapters two to eight still replay story moments from cut to cut (KB-FILM-STORYLOOP1, examples)
+
+- **Repro:** `storyClockFaults` (tools/shot/story-clock.mjs) over each chapter of `fullCut()` in
+  examples/showcase-films/last-train-full.js: chapters two to eight report 19, 3, 20, 6, 7, 8 and 5 backward steps.
+- **Cause:** each named camera took its own cursor through a story window of a few seconds (the viaduct 16 s, the
+  forest 12 s, the tunnel 27.5 s), so every camera restarted the same moment. Scott on preview-02: the opening minute
+  "jumps all over and seems to be on a loop". **Fixed for the cold open and chapter one:** each has its own continuous
+  run on the story clock (`crossing` 200 to 253 s, `line` 300 to 361 s, `CONTINUOUS` windows sharing one cursor), and
+  examples/showcase-films/tests/last-train-full.test.mjs fails on a backward step in either. The rest need a run each,
+  timed to their chapters' pieces, the same way.
+
+### Open 2026-12-01: the Last Train carriages' doors, doorways and racks stand 0.3 to 0.4 m too low for their floor (KB-TRAIN-DOORHEIGHT1, asset: build_train.py)
+
+- **Repro:** read train-film/train-lod0.glb's nodes (alpine-railway/train): the floor of car A and car B is at 1.05 m
+  over the rail (their Body meshes' upward faces), and the door leaves stand on it 1.66 m (compartment), 1.55 m
+  (vestibule), 1.48 m (saloon) and 1.88 m (end) tall; build_train.py cuts the saloon's middle doorway to y 2.55 (1.50 m
+  over the floor) and hangs the luggage racks at y 2.62 (1.57 m), with the window head (HEAD 2.62) and cant (2.98).
+  The film's walker (`GaitCamera`, stature 1.72 m) has its eye 1.61 m over that floor (0.936 of stature, measured in
+  Node: 2.660 m in the car's frame), so it sees over every door but the end doors. Scott on preview-02: "the person's
+  eye line is still like 3 ft above the top of the doors".
+- **Cause:** the carriage interior's heights in build_train.py (door_src heights, the partitions' door holes, racks,
+  hooks, mirrors and signs at fixed y) were laid out for a floor about 0.4 m lower than its FLOOR = 1.05. Not the eye:
+  lowering the camera would make every interior shot a child's. The fix is the Train lane's: raise the interior doors to
+  1.90 to 2.00 m clear with their holes, and the racks, hooks and mirrors by the same, then re-export.
+
 ### Fixed 2026-12-01: six conifer crown cases failed on main, and three more once they passed (KB-PROCEDURAL-ALPSCROWN1, procedural conifers)
 
 - **Repro:** before the fix, `node --test packages/procedural/test/conifers.test.js conifer-column.test.js

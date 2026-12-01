@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { parseFilm } from '../../../tools/shot/film.mjs';
 import { CAMERA_WINDOWS, CUE_SECONDS, GRAPHIC_SECONDS, cueSeconds, fullCut, fullCuts, fullEdit, fullFilm } from '../last-train-full.js';
 import { pictureSources } from '../last-train-mix.mjs';
+import { storyClockFaults } from '../../../tools/shot/story-clock.mjs';
 
 const here = (name) => new URL(`../${name}`, import.meta.url);
 const cut = fullCut();
@@ -140,4 +141,10 @@ test("the mix plays an explainer's placeholder while its footage is missing, and
   assert.throws(() => pictureSources({ picture: [{ footage: 'gone', from: 0, to: 1 }] }, () => false), /No footage gone/);
   const short = { picture: [{ footage: 'c8', from: 0, to: 6, placeholder: { footage: 'film', from: 0, to: 5 } }] };
   assert.throws(() => pictureSources(short, (id) => id === 'film'), RangeError);
+});
+
+test('the cold open and chapter one run on one forward story clock: no cut replays a moment another showed', () => {
+  // Scott on preview-02 (2026-12-01): the opening minute "jumps all over and seems to be on a loop", every camera
+  // restarting the viaduct's 16 s. The later chapters are listed in docs/known-bugs.md until each has its own run.
+  for (const chapter of cut.chapters.slice(0, 2)) assert.deepEqual(storyClockFaults(chapter.spans), [], chapter.name);
 });
