@@ -2131,6 +2131,10 @@
       "types": "./dist/text/outline.d.ts",
       "import": "./dist/text/outline.js"
     },
+    "./text/legible": {
+      "types": "./dist/text/legible.d.ts",
+      "import": "./dist/text/legible.js"
+    },
     "./text/captions": {
       "types": "./dist/text/captions.d.ts",
       "import": "./dist/text/captions.js"

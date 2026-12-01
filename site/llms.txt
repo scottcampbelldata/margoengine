@@ -219,7 +219,7 @@ One page per package: every exported name with its declaration, generated from t
 - [@margoengine/points API](https://margoengine.com/llms/api/points.md): 14 entry points
 - [@margoengine/sprites API](https://margoengine.com/llms/api/sprites.md): 12 entry points
 - [@margoengine/lines API](https://margoengine.com/llms/api/lines.md): 15 entry points
-- [@margoengine/text API](https://margoengine.com/llms/api/text.md): 11 entry points
+- [@margoengine/text API](https://margoengine.com/llms/api/text.md): 12 entry points
 - [@margoengine/pixel API](https://margoengine.com/llms/api/pixel.md): 6 entry points
 - [@margoengine/lighting2d API](https://margoengine.com/llms/api/lighting2d.md): 7 entry points
 - [@margoengine/labels API](https://margoengine.com/llms/api/labels.md): 7 entry points
@@ -257,7 +257,7 @@ One page per package: every exported name with its declaration, generated from t
 - [@margoengine/horses API](https://margoengine.com/llms/api/horses.md): 8 entry points
 - [@margoengine/armies API](https://margoengine.com/llms/api/armies.md): 5 entry points
 - [@margoengine/tween API](https://margoengine.com/llms/api/tween.md): 11 entry points
-- [@margoengine/cinematic API](https://margoengine.com/llms/api/cinematic.md): 12 entry points
+- [@margoengine/cinematic API](https://margoengine.com/llms/api/cinematic.md): 13 entry points
 - [@margoengine/cutscene API](https://margoengine.com/llms/api/cutscene.md): 13 entry points
 - [@margoengine/controls API](https://margoengine.com/llms/api/controls.md): 20 entry points
 - [@margoengine/cameras API](https://margoengine.com/llms/api/cameras.md): 12 entry points
