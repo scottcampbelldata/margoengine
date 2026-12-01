@@ -1277,9 +1277,10 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
           box[3] = Math.max(box[3], target.mesh.positions[i + 2]);
         }
         const cx = (box[0] + box[2]) / 2, cz = (box[1] + box[3]) / 2, half = Math.max(box[2] - box[0], box[3] - box[1]) / 2 + 60;
-        // Everything else of the model shades the target, the instanced fittings too (seats, racks, tables), each
-        // copy where it stands, so the floor darkens under the benches and the walls round the racks.
-        const everything = modelLightmapMeshes(model, (name) => name !== target.name && (key === 'train' ? name.startsWith(target.name.slice(0, 4)) : true));
+        // Everything else of the model shades the target (of the train: the target's own vehicle, its fittings
+        // instanced too: seats, racks, tables), each copy where it stands, so the floor darkens under the benches and
+        // the walls round the racks. The other six vehicles of the consist would only shade it through its end doors.
+        const everything = modelLightmapMeshes(model, (name) => name !== target.name && (key === 'train' ? name.startsWith(target.name.split('_')[0] + '_') : true));
         // Near the target only (300 m round it): the rest of the valley is too far to shade or bounce onto it.
         const near = (o) => {
           const p = o.instances ?? o.mesh.positions, step = o.instances ? 16 : 3, at = o.instances ? 12 : 0;
