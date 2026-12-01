@@ -5101,6 +5101,14 @@ out. `encodeLightmap` keeps the RGBA8 lightmap (and a directional bake's maps) a
 as a 64-bit float and the directional scale as a 32-bit float; the HDR irradiance and AO are not kept, so a kept bake is
 drawn, not denoised or re-encoded at a new scale. A file is 4 bytes a texel (12 directional), uncompressed.
 
+## Occluded live ambient on a bake (2026-12-01)
+
+`applyLightmap(model, bake, { ambient: 'occlude' })` multiplies a glTF PBR material's whole live ambient term (image
+lighting's diffuse and specular, or the hemisphere ambient) by the bake's sky visibility at the texel, the share of
+cosine-weighted rays that leave within the bake's `aoDistance`: a cosine-weighted visibility, not a per-direction
+one, so a surface that sees sky only to one side keeps the dome's average colour there, and its reflections are
+occluded by the same diffuse visibility. Its live `ambient` scales that term on the application's primitives only.
+
 ## Sky dome and baked indirect light in GPU bakes (2026-12-01)
 
 `GPULightmapBaker` and `bakeMeshLightmapGPU` (`@margoengine/lightmap/gpu`) take `sky` (a zenith-to-horizon gradient

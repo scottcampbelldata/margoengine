@@ -54,10 +54,11 @@ export interface GPULightmapOptions
    */
   sky?: { readonly zenith: readonly number[]; readonly horizon: readonly number[]; readonly ground?: readonly number[] };
   /**
-   * Whether the texel's own direct light from `lights`, area, tube and emissive lights is baked. false bakes only the
-   * light that arrives after bouncing (and the sky, which is the scene's ambient), for a scene that draws the same
-   * lights live with their shadows, as a sun is drawn: its bounce light stays in the bake and its direct light is not
-   * counted twice (the "baked indirect" mixed lighting mode of Unity's and Unreal's lightmappers). Default true.
+   * Whether the texel's own direct light (from `lights`, area, tube and emissive lights and the `sky`) is baked. false
+   * bakes only the light that arrives after a bounce, for a scene that draws the sun live with its shadows and the sky
+   * as live ambient occluded by the bake's `ao` (`applyLightmap`'s `ambient: 'occlude'`): their bounce light stays in
+   * the bake and nothing is counted twice (the "baked indirect" mixed lighting mode of Unity's and Unreal's
+   * lightmappers). Default true.
    */
   direct?: boolean;
   /** Cancels creation. */
@@ -404,7 +405,7 @@ fn bake(@builtin(global_invocation_id) id: vec3u) {
       light += throughput * direct;
     }
     // The sky this vertex's cosine-weighted segment escapes to: pi times its radiance estimates the sky's irradiance.
-    if (params.skyZenith.w > 0.0 && nextHit.face == BVH_MISS) {
+    if (params.skyZenith.w > 0.0 && nextHit.face == BVH_MISS && (bounce > 0u || params.direct == 1u)) {
       let up = nextDir.y;
       let sky = select(params.skyGround.xyz, mix(params.skyHorizon.xyz, params.skyZenith.xyz, up), up >= 0.0);
       light += throughput * PI * sky;

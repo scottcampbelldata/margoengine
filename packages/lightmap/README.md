@@ -344,6 +344,28 @@ or a live `GPULightmapBaker`, whose texture is drawn as it improves.
   the lightmap on the device that draws it, so after a device restore a CPU bake draws the same light again from its
   own pixels. A live `GPULightmapBaker` lives on the device it was made on and goes with it: after a restore the model
   draws no baked light until you apply a new baker made on `engine.gpu`.
+- **Live sky and a bake's ambient.** `ambient: 'occlude'` (glTF PBR models) multiplies the live ambient light (image
+  lighting or the hemisphere ambient) by the bake's sky visibility (its `ao`, kept by `encodeLightmap`) instead of
+  adding the bake's sky on top: bake the bounce light only (`GPULightmapBaker`'s `direct: false`, with an `aoDistance`
+  long enough to mean the open sky) and the sky reaches each texel once, through what it sees, its reflections kept.
+  The application's `intensity` and (glTF PBR models) `ambient` are live: a railway carriage's bake and its ambient go
+  to 0 in a tunnel.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { applyLightmap, decodeLightmap } from 'margoengine/lightmap/apply';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
+const car = await loadGLTF(engine, '/carriage.glb');
+const bake = decodeLightmap(await (await fetch('/carriage-body.mglm')).arrayBuffer());
+const lit = applyLightmap(car, bake, { ambient: 'occlude' });
+// In the tunnel: no sky through the windows, no bounce of it.
+lit.intensity = 0;
+lit.ambient = 0;
+engine.start();
+```
+
 - **Core meshes.** Core's shader has no UV1 or lightmap, so pass the lightmap UVs as `uv1`: a materials mesh with the
   core mesh's geometry and colour, roughness, metalness and sidedness draws in its place, parented to it (it follows
   the core mesh's transform). The core mesh draws nothing until `dispose()` gives its geometry back.

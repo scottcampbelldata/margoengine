@@ -113,6 +113,7 @@ test('a bake keeps in a file and comes back drawing the same texture, directiona
     assert.deepEqual(back.lightmap, bake.lightmap);
     assert.deepEqual(back.directionMap, bake.directionMap);
     assert.deepEqual(back.directionalMap, bake.directionalMap);
+    assert.deepEqual(back.ao, bake.ao, 'the sky visibility ambient: occlude reads');
     if (bake.directionalScale !== undefined) assert.equal(back.directionalScale, Math.fround(bake.directionalScale));
     assert.equal(lightmapTexture(back).intensity, bake.lightmapScale);
   }

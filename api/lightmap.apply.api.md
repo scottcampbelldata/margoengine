@@ -20,6 +20,7 @@ export interface ApplyLightmapOptions {
     uv1?: ArrayLike<number>;
     primitives?: readonly (number | PBRPrimitive)[];
     directional?: boolean;
+    ambient?: 'add' | 'occlude';
 }
 
 export interface BakedLightmap {
@@ -34,6 +35,7 @@ export interface BakedLightmap {
     directionMap?: Uint8Array;
     directionalMap?: Uint8Array;
     directionalScale?: number;
+    ao?: Uint8Array;
 }
 
 export interface InstancedLightmapApplication {
@@ -63,6 +65,8 @@ export interface LightmapApplication {
     readonly scale: number;
     readonly directional: boolean;
     readonly mesh?: MaterialMesh;
+    intensity: number;
+    ambient: number;
     dispose(): void;
     [Symbol.dispose](): void;
 }

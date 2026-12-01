@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25618748,
+  "total": 25619225,
   "history": [
     {
       "date": "2026-10-24",
@@ -17713,6 +17713,12 @@
       "commit": "HEAD",
       "reason": "lightmap/apply 6261 to 6405 B gzip: the glTF lightmap extension filters its bake in the shader (textureLoad, bilinear, clamped) and binds no sampler, so a PBR material under image lighting, clustered lights and shadows, at the 16 samplers a stage most devices allow, draws its lightmap. The budget also takes in modelInstanceAtlas (35e47461fe), which took the entry from 4083 to 6261 B without raising it (4339). Core plus stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-12-01",
+      "commit": "HEAD",
+      "reason": "lightmap/apply 6405 to 6882 B gzip: ambient 'occlude' (the live ambient times the bake's sky visibility, so a bake's sky is not counted twice), live intensity and ambient on an application (a carriage's bake and ambient go dark in a tunnel), and the sky visibility kept in bake files. All of it lives on the application it controls; a separate entry would wrap applyLightmap. Core plus stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18315,7 +18321,7 @@
     "@margoengine/lighting2d/sdf": 3755,
     "@margoengine/lighting2d/soft": 7128,
     "@margoengine/lightmap": 4053,
-    "@margoengine/lightmap/apply": 6661,
+    "@margoengine/lightmap/apply": 7138,
     "@margoengine/lightmap/denoise": 3520,
     "@margoengine/lightmap/directional": 8930,
     "@margoengine/lightmap/global": 8007,

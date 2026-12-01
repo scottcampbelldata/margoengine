@@ -243,3 +243,39 @@ test('directional: false draws a directional bake flat, and other targets refuse
   );
   assert.equal(material.lightMap, null);
 });
+
+// Last Train: a carriage's baked sky stayed lit in a tunnel, and a bake's sky added to the live image lighting, so baked
+// surfaces had their sky twice. 'occlude' multiplies the live ambient by the bake's sky visibility instead, and
+// `intensity` and `ambient` are live, so a film darkens a car's bake and ambient where a tunnel closes over it.
+test("ambient 'occlude' multiplies the live ambient by the bake's sky visibility; intensity and ambient are live", () => {
+  const engine = { gpu: fakeDevice() },
+    { primitive, model } = fakeModel(engine),
+    own = primitive.material;
+  assert.throws(() => applyLightmap(model, { ...meshBake, ao: undefined }, { ambient: 'occlude' }), /sky visibility/);
+  assert.throws(() => applyLightmap(model, meshBake, { ambient: 'replace' }), /'add' or 'occlude'/);
+  const app = applyLightmap(model, meshBake, { ambient: 'occlude' }),
+    extension = primitive.material.extension;
+  assert.equal(extension.textures.length, 2, 'the lightmap and its sky visibility');
+  assert.match(extension.ambient, /materialAmbient\*=lmFetch\(materialTexture1,i\.uv\.zw\)\.r\*materialFactors\[0\]\.z;/);
+  const lit = extension.factors[0];
+  assert.equal(extension.factors[2], 1);
+  app.intensity = 0.25;
+  app.ambient = 0;
+  assert.ok(Math.abs(extension.factors[0] - lit * 0.25) < 1e-6, 'the bake dims live');
+  assert.equal(extension.factors[2], 0, 'and the ambient on these primitives goes dark');
+  assert.deepEqual([app.intensity, app.ambient], [0.25, 0]);
+  assert.throws(() => (app.intensity = -1), RangeError);
+  app.dispose();
+  assert.equal(primitive.material, own);
+  // 'add' keeps the ambient as it is, scaled by the live factor (1 unless set).
+  const added = applyLightmap(model, meshBake);
+  assert.equal(primitive.material.extension.ambient, 'materialAmbient*=materialFactors[0].z;');
+  added.dispose();
+  // A material target: intensity is live too; ambient belongs to glTF PBR models.
+  const material = new PbrMaterial(),
+    onMaterial = applyLightmap(material, meshBake);
+  onMaterial.intensity = 2;
+  assert.equal(material.lightMapIntensity, meshBake.lightmapScale * 2);
+  assert.throws(() => (onMaterial.ambient = 0), /glTF PBR model only/);
+  onMaterial.dispose();
+});

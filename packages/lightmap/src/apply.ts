@@ -47,6 +47,12 @@ export interface BakedLightmap {
   directionalMap?: Uint8Array;
   /** Multiply the directional map's RGB by this to get the directional colour. */
   directionalScale?: number;
+  /**
+   * RGBA8 grey sky visibility per texel (a `bakeMeshLightmap` or `GPULightmapBaker.read` result's `ao`: the share of
+   * cosine-weighted rays that leave within the bake's `aoDistance`), which `ambient: 'occlude'` multiplies the live
+   * ambient light by.
+   */
+  ao?: Uint8Array;
 }
 
 /** A live GPU bake: a `GPULightmapBaker` (`@margoengine/lightmap/gpu`), drawn as it improves. */
@@ -77,6 +83,14 @@ export interface ApplyLightmapOptions {
    * model, else false (the flat lightmap: the same light at the vertex normal).
    */
   directional?: boolean;
+  /**
+   * glTF PBR models: how the bake meets the live ambient light (image-based lighting, or the hemisphere ambient). 'add'
+   * (default) adds the bake to it. 'occlude' multiplies the live ambient by the bake's sky visibility (`ao`) and adds
+   * the bake: bake the bounce light only (`GPULightmapBaker`'s `direct: false`) with a long `aoDistance`, and the sky
+   * reaches each texel once, through the openings it sees, with its view-dependent reflection kept (the classic
+   * pairing of baked indirect light and occluded image lighting; Unity's and Unreal's baked-indirect modes).
+   */
+  ambient?: 'add' | 'occlude';
 }
 
 /** What {@link applyLightmap} returns: the lightmap as it is drawn, live until `dispose()` takes it off again. */
@@ -89,6 +103,16 @@ export interface LightmapApplication {
   readonly directional: boolean;
   /** A core mesh's stand-in: the materials mesh that draws it with the lightmap (core meshes only). */
   readonly mesh?: MaterialMesh;
+  /**
+   * Live: multiplies the bake's light, 0 or more (the `intensity` it was applied with). Lower it where what the bake
+   * saw is gone, as a railway carriage's baked sky inside a tunnel.
+   */
+  intensity: number;
+  /**
+   * Live, glTF PBR models: multiplies the live ambient light on the lit primitives, 0 or more (default 1). A carriage
+   * in a tunnel sees no sky: 0 there. Other targets refuse values other than 1.
+   */
+  ambient: number;
   /** Takes the lightmap off: materials get their previous lightMap back, a core mesh its own geometry. Repeatable. */
   dispose(): void;
   [Symbol.dispose](): void;
@@ -168,6 +192,7 @@ export function applyLightmap(
       response,
       options.primitives,
       directional ?? (!isLive(baked) && directionalBake(baked)),
+      options.ambient ?? 'add',
     );
   if (isCore(target)) return onCore(target, baked, intensity, response, options.uv1);
   return bad('applyLightmap needs a Material, a materials or glTF PBR mesh or a core Mesh; pass one of those');
@@ -224,8 +249,14 @@ function application(
   off: () => void,
   mesh?: MaterialMesh,
   directional = false,
+  live: { intensity: number; set(intensity: number): void; ambient?(value: number): void } = {
+    intensity: 1,
+    set() {},
+  },
 ): LightmapApplication {
-  let done = false;
+  let done = false,
+    intensity = live.intensity,
+    ambient = 1;
   const dispose = () => {
     if (done) return;
     done = true;
@@ -233,7 +264,34 @@ function application(
     // The texture is this application's own: free its GPU copy (a GPU baker's borrowed texture stays the baker's).
     texture.dispose();
   };
-  return { texture, scale, directional, ...(mesh ? { mesh } : {}), dispose, [Symbol.dispose]: dispose };
+  const level = (value: number, name: string) => {
+    if (typeof value !== 'number' || !(value >= 0) || !Number.isFinite(value))
+      throw new RangeError(`applyLightmap ${name} must be a finite number 0 or more; pass a nonnegative scale`);
+    return value;
+  };
+  return {
+    texture,
+    scale,
+    directional,
+    ...(mesh ? { mesh } : {}),
+    get intensity() {
+      return intensity;
+    },
+    set intensity(value: number) {
+      live.set((intensity = level(value, 'intensity')));
+    },
+    get ambient() {
+      return ambient;
+    },
+    set ambient(value: number) {
+      level(value, 'ambient');
+      if (!live.ambient && value !== 1)
+        bad('applyLightmap ambient scales a glTF PBR model only; leave it at 1 for this target');
+      live.ambient?.((ambient = value));
+    },
+    dispose,
+    [Symbol.dispose]: dispose,
+  };
 }
 
 /** One application's lightmap on one material, and what the material held before it. */
@@ -270,6 +328,12 @@ function onMaterials(
     if (!stack) layers.set(m, (stack = []));
     stack.push(mine[i]);
   });
+  const live = {
+    intensity,
+    set(next: number) {
+      for (const m of materials) if (m.lightMap === texture) m.lightMapIntensity = own * next;
+    },
+  };
   return application(texture, response === 'lambertian' ? value / Math.PI : value, () =>
     materials.forEach((m, i) => {
       const stack = layers.get(m)!,
@@ -289,6 +353,9 @@ function onMaterials(
       m.lightMapIntensity = previous;
       m.lightMapResponse = kind;
     }),
+    undefined,
+    false,
+    live,
   );
 }
 
@@ -324,7 +391,16 @@ function onModel(
   response: 'multiply' | 'lambertian',
   which?: readonly (number | PBRPrimitive)[],
   directional = false,
+  ambient: 'add' | 'occlude' = 'add',
 ): LightmapApplication {
+  if (ambient !== 'add' && ambient !== 'occlude')
+    bad("applyLightmap ambient must be 'add' or 'occlude'; pass one of those or leave it out");
+  const occlude = ambient === 'occlude';
+  if (occlude) {
+    const ao = (baked as BakedLightmap).ao;
+    if (isLive(baked) || !(ao instanceof Uint8Array) || ao.length !== baked.width * baked.height * 4)
+      bad("applyLightmap ambient 'occlude' needs the bake's sky visibility: a CPU or read GPU bake with its ao");
+  }
   if (model.disposed) throw new MargoError('disposed', 'applyLightmap got a disposed model; pass a live PBRModel');
   const device = model.root.engine.gpu;
   if (!device)
@@ -348,11 +424,9 @@ function onModel(
     engine = model.root.engine,
     cpu = baked as BakedLightmap,
     // The direction and directional colour maps of a directional bake, linear RGBA8 like the lightmap.
-    maps = directional
-      ? [cpu.directionMap!, cpu.directionalMap!].map(
-          (data) => new Texture({ width: cpu.width, height: cpu.height, data }, black),
-        )
-      : [];
+    maps = [...(directional ? [cpu.directionMap!, cpu.directionalMap!] : []), ...(occlude ? [cpu.ao!] : [])].map(
+      (data) => new Texture({ width: cpu.width, height: cpu.height, data }, black),
+    );
   // A chart's light ends at the atlas edge: clamp there, as for the imported bake.
   for (const t of [texture, ...maps]) t.wrapS = t.wrapT = 'clamp';
   // WebGPU objects are valid only with the device that made them, and a lost device makes all of them unusable (W3C
@@ -373,10 +447,15 @@ function onModel(
       return { view };
     });
   };
+  const factors = new Float32Array([scale, directional ? cpu.directionalScale! * toLight : 0, 1, 0]);
   const extension: MaterialExtension = {
     wgsl: directional ? directionalWGSL : lightWGSL,
     declarations: fetchWGSL,
-    factors: new Float32Array([scale, directional ? cpu.directionalScale! * toLight : 0, 0, 0]),
+    // The live ambient on these primitives: times the bake's sky visibility for 'occlude', times factor z (live).
+    ambient: occlude
+      ? `materialAmbient*=lmFetch(materialTexture${directional ? 3 : 1},i.uv.zw).r*materialFactors[0].z;`
+      : 'materialAmbient*=materialFactors[0].z;',
+    factors,
     get textures() {
       const gpu = engine.gpu ?? device;
       if (bound?.device !== gpu) bound = { device: gpu, textures: bind(gpu) };
@@ -401,7 +480,16 @@ function onModel(
     dark?.dispose();
     for (const t of maps) t.dispose();
   };
-  const app = application(texture, scale, off, undefined, directional);
+  const app = application(texture, scale, off, undefined, directional, {
+    intensity,
+    set(next) {
+      factors[0] = own * (next / (response === 'lambertian' ? Math.PI : 1));
+      if (directional) factors[1] = cpu.directionalScale! * (next / (response === 'lambertian' ? Math.PI : 1));
+    },
+    ambient(value) {
+      factors[2] = value;
+    },
+  });
   unsubscribe = model.onDispose(() => app.dispose());
   return app;
 }
@@ -467,6 +555,13 @@ function onCore(
       if (alive(mesh) && mesh.geometry === null) mesh.setGeometry(geometry);
     },
     stand,
+    false,
+    {
+      intensity,
+      set(next) {
+        lit.intensity = next;
+      },
+    },
   );
 }
 
@@ -748,20 +843,22 @@ const FILE_HEADER = 32;
  * Writes a CPU bake (`bakeMeshLightmap`, `GPULightmapBaker.read`, `bakeDirectionalLightmap`, `denoiseMeshLightmap`, or
  * a quad atlas) as bytes to keep in a file next to the model, so a player draws it with {@link decodeLightmap} and
  * {@link applyLightmap} instead of baking at load. It keeps what drawing needs: the size, the RGBA8 lightmap and its
- * scale, the radiometry and a directional bake's two maps and scale. The HDR irradiance, AO and texel records are left
- * out (bake again to change the light).
+ * scale, the radiometry, a directional bake's two maps and scale, and the sky visibility (`ao`) that
+ * `ambient: 'occlude'` reads. The HDR irradiance and texel records are left out (bake again to change the light).
  */
 export function encodeLightmap(baked: BakedLightmap): Uint8Array {
   const { width, height, data, scale } = cpuBake(baked),
     directional = directionalBake(baked),
     texels = width * height * 4,
-    bytes = new Uint8Array(FILE_HEADER + texels * (directional ? 3 : 1)),
+    withAO = baked.ao instanceof Uint8Array && baked.ao.length === texels,
+    bytes = new Uint8Array(FILE_HEADER + texels * ((directional ? 3 : 1) + (withAO ? 1 : 0))),
     view = new DataView(bytes.buffer);
   view.setUint32(0, FILE_MAGIC, true);
   view.setUint32(4, FILE_VERSION, true);
   view.setUint32(8, width, true);
   view.setUint32(12, height, true);
-  view.setUint32(16, (baked.radiometry === 'physical' ? 1 : 0) | (directional ? 2 : 0), true);
+  const ao = baked.ao instanceof Uint8Array && baked.ao.length === texels ? baked.ao : undefined;
+  view.setUint32(16, (baked.radiometry === 'physical' ? 1 : 0) | (directional ? 2 : 0) | (ao ? 4 : 0), true);
   view.setFloat64(20, scale, true);
   if (directional) view.setFloat32(28, baked.directionalScale!, true);
   bytes.set(data, FILE_HEADER);
@@ -769,6 +866,7 @@ export function encodeLightmap(baked: BakedLightmap): Uint8Array {
     bytes.set(baked.directionMap!, FILE_HEADER + texels);
     bytes.set(baked.directionalMap!, FILE_HEADER + 2 * texels);
   }
+  if (ao) bytes.set(ao, FILE_HEADER + texels * (directional ? 3 : 1));
   return bytes;
 }
 
@@ -798,7 +896,9 @@ export function decodeLightmap(bytes: ArrayBuffer | ArrayBufferView): BakedLight
     texels = width * height * 4;
   if (!(width >= 1 && height >= 1 && width <= 16384 && height <= 16384)) refuse(`its size ${width} x ${height} is out of range`);
   if (!(lightmapScale > 0 && Number.isFinite(lightmapScale))) refuse('its scale is not a positive number');
-  if (u8.length !== FILE_HEADER + texels * (directional ? 3 : 1)) refuse('its length does not match its size');
+  const withAO = (flags & 4) !== 0;
+  if (u8.length !== FILE_HEADER + texels * ((directional ? 3 : 1) + (withAO ? 1 : 0)))
+    refuse('its length does not match its size');
   const baked: BakedLightmap = {
     width,
     height,
@@ -810,6 +910,10 @@ export function decodeLightmap(bytes: ArrayBuffer | ArrayBufferView): BakedLight
     baked.directionMap = u8.slice(FILE_HEADER + texels, FILE_HEADER + 2 * texels);
     baked.directionalMap = u8.slice(FILE_HEADER + 2 * texels, FILE_HEADER + 3 * texels);
     baked.directionalScale = view.getFloat32(28, true);
+  }
+  if (withAO) {
+    const at = FILE_HEADER + texels * (directional ? 3 : 1);
+    baked.ao = u8.slice(at, at + texels);
   }
   return baked;
 }

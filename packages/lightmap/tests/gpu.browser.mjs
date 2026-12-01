@@ -268,6 +268,8 @@ try {
         passes: 4,
         dilate: 0,
       });
+    // direct: false drops the sky at the texel too: an open floor with nothing to bounce from bakes no light.
+    const skyIndirect = await bakeMeshLightmapGPU(device, floor, { ...skyScene, occluders: [], direct: false, passes: 8 });
     let indirectMean = 0;
     for (let i = 0; i < 64; i++) indirectMean += (indirect.irradiance[i * 3] - bounce.irradiance[i * 3]) / 64;
     out.sky = {
@@ -276,6 +278,7 @@ try {
       shaded: skyLow / (Math.PI * 0.5),
       indirectMean,
       litOnly: Math.max(...litOnly.irradiance),
+      skyIndirect: Math.max(...skyIndirect.irradiance),
       refused: await GPULightmapBaker.create(device, floor, { sky: { zenith: [1, 1, 1], horizon: [1, 1, 1] } }).then(
         () => 'created',
         (e) => e.name,
@@ -327,7 +330,7 @@ try {
   // The sky the plate hides is missing under it (a dome-wide ambient left every texel at pi L), within Monte Carlo error.
   assert.ok(Math.abs(r.sky.mean) < 0.01 && r.sky.worst < 0.04 && r.sky.shaded < 0.9, JSON.stringify(r.sky));
   // direct: false keeps the wall's bounce on the floor (case 4's) and leaves out the light falling on it directly.
-  assert.ok(Math.abs(r.sky.indirectMean) < 0.01 && r.sky.litOnly === 0, JSON.stringify(r.sky));
+  assert.ok(Math.abs(r.sky.indirectMean) < 0.01 && r.sky.litOnly === 0 && r.sky.skyIndirect === 0, JSON.stringify(r.sky));
   assert.equal(r.sky.refused, 'TypeError');
   assert.equal(r.refused, 'TypeError');
   assert.match(r.disposed, /disposed/);
@@ -440,6 +443,20 @@ try {
     app.dispose();
     out.modelRestored = model.primitives[0].material === own;
     out.modelBack = await halves();
+    // ambient 'occlude': the live ambient (here the hemisphere ambient, the only light) times the bake's sky
+    // visibility, which is 0 on the left half and 1 on the right; the bake adds no light. ambient = 0 darkens both.
+    engine.lighting.radiance[3] = 1;
+    engine.lighting.ambient.set([1, 1, 1]);
+    const shaded = { width: 4, height: 1, lightmap: new Uint8Array(16), lightmapScale: 1, ao: new Uint8Array(16) };
+    for (const i of [0, 1, 2, 3]) shaded.lightmap[i * 4 + 3] = shaded.ao[i * 4 + 3] = 255;
+    for (const i of [2, 3]) shaded.ao.set([255, 255, 255, 255], i * 4);
+    out.ambientOff = await halves();
+    app = applyLightmap(model, shaded, { ambient: 'occlude' });
+    out.ambientOccluded = await halves();
+    app.ambient = 0;
+    out.ambientDark = await halves();
+    app.dispose();
+    engine.lighting.radiance[3] = 0;
     // KB-OWN-LIGHTMAP1: a device restore (engine.rebootDevice) gives the engine a new GPUDevice. The lit model draws the
     // same pixels on it with no validation error; a live bake's texture went with the old device, so the model draws
     // no baked light there.
@@ -604,6 +621,10 @@ try {
   ])
     assert.ok(drawn[k][0] < 1 && drawn[k][1] < 1, `${k} is dark: ${drawn[k]}`);
   // The lit left half shows, the dark right half adds nothing.
+  // The sky visibility occludes the live ambient where the bake saw none, and the live ambient scale takes it all.
+  assert.ok(drawn.ambientOff[0] > 20 && Math.abs(drawn.ambientOff[0] - drawn.ambientOff[1]) <= 1, `${drawn.ambientOff}`);
+  assert.ok(drawn.ambientOccluded[0] < 2 && Math.abs(drawn.ambientOccluded[1] - drawn.ambientOff[1]) <= 2, `${drawn.ambientOccluded}`);
+  assert.ok(drawn.ambientDark[0] < 2 && drawn.ambientDark[1] < 2, `${drawn.ambientDark}`);
   for (const k of ['meshOn', 'modelOn', 'coreOn']) {
     assert.ok(drawn[k][0] > 40, `${k} shows the lightmap: ${drawn[k]}`);
     assert.ok(drawn[k][1] < 1, `${k} adds nothing where the lightmap is dark: ${drawn[k]}`);
