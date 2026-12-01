@@ -427,7 +427,9 @@ test("a live conifer's cone holds its sprays and dims the sun by its genus's sho
         volume = ((2 * Math.PI * V) / 3) * R * R * (1 + tip + tip * tip);
       assert.ok(Math.abs(density - coniferNeedleArea(m.form) / volume) < 1e-9 * density, `${id} ${age}: ${density}`);
       assert.ok(Math.abs(extinction - star * density) < 1e-12, `${id} ${age}: extinction ${extinction}`);
-      // Between the open old crowns and a dense sapling's (m2 of needle surface a m3).
+      // Between the open old crowns and a dense sapling's (m2 of needle surface a m3). The densest crowns are the
+      // smallest measured trees' (a 5 cm Swiss stone pine 7.5, a high spruce 7.1): a smaller tree holds its 5 cm tree's
+      // density, no more (test/conifer-alps.test.js; before, a larch sapling 8.9 and a stone pine's 10.1).
       assert.ok(density > 0.5 && density < 8, `${id} ${age}: density ${density}`);
       densities.add(density.toFixed(3));
       // The frustum's radius over its base's at y (-1 the base, 1 the top) is 1 - k (1 + y), k = (1 - tip) / 2.

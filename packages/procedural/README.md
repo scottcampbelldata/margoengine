@@ -1627,7 +1627,7 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   Forests Manual Part XVII Annex II): Douglas-fir 1.65 (Chen et al. 2006), the true firs' mean 2.07 (Abies alba,
   amabilis, balsamea), Pinus strobus' 1.65 for the white pine, larch 1.56 from the 0.16 STAR of Therezien et al. 2007
   (no larch measured) and 1 for the cedar's flat sprays (`CONIFER_SPECIES[id].shootClumping`). `density` is the tree's
-  own total needle area over the cone's volume, 0.7 (old white pine) to 6.0 (larch sapling) m2 a m3. `clump` is the
+  own total needle area over the cone's volume, 0.7 (old white pine) to 7.5 (Swiss stone pine sapling) m2 a m3. `clump` is the
   whorl spacing, the size of the crown's sunflecks.
 - `coniferNeedleArea(form)`: a live dominant tree's total (all-sided) needle area in m2, its foliage weight
   (`coniferFoliageWeight(form)`, kg dry) times its needles' area a kilogram (`coniferNeedleSurface(species)`). The
@@ -1786,9 +1786,12 @@ broken and flat), `'mountain-pine'` (Pinus mugo, krummholz: a shrub whose limbs 
   from diameter, height over diameter, crown ratio and elevation, so a crown narrows as it stands higher.
   `coniferForm(species, {elevation})` takes metres above sea level (0 to 3,000); each species has its own default
   (`CONIFER_SPECIES[id].elevation`: spruce 1,300 m, high spruce 1,850, larch 1,800, stone pine 1,950, mountain pine
-  2,000, fir 1,100). A mountain pine is 2.2 times as wide as it is tall.
+  2,000, fir 1,100). A mountain pine is 2.2 times as wide as it is tall. Below the inventory's 5 cm a crown is the 5 cm
+  tree's scaled by height.
 - Needles: foliage weight from diameter and age (Forrester et al. 2017, equation 5; the larch's equation 3), area per
-  weight from the same data set, light through them from the Hovi and Rautiainen genus means (spruce 0.810, 0.741,
+  weight from the same data set; below 5 cm the needles scale with the crown, at the 5 cm tree's needle area density
+  (constant scaling, Pretzsch and Dieler 2012, Oecologia 169, 637-649), so no sapling's crown is denser than the
+  smallest measured tree's (a stone pine 7.5 m2 a m3, a larch 4.1). Light through them from the Hovi and Rautiainen genus means (spruce 0.810, 0.741,
   0.537), shoot clumping from the ICP Forests manual (spruce 1.41, pines 1.71, silver fir 2.3).
 - Season: `{season: 'spring' | 'summer' | 'autumn' | 'winter'}` (default `'summer'`) on `coniferForm`,
   `generateConiferMesh` and `coniferLevels`: the larch greens light in spring, darkens in summer, turns gold in autumn

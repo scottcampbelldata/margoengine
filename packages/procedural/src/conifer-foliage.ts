@@ -27,7 +27,8 @@
 // none of its own (3,135, 1 to 86.3 cm, 7.6 to 262 years): at a given diameter an older tree carries fewer needles,
 // and equation 3 (d.b.h. alone) gave an old spruce twice the foliage of equation 5. Larix decidua takes equation 3 (132
 // trees, 4 to 90 cm): its equation 5 sample is 20 to 28 years old. Past a sample's largest tree or oldest age the tree
-// takes its end; below the smallest the power law in d runs on. Needle area per weight from the same data set's Table A.1 (projected): Picea abies 4.9 m2 a kilogram (the
+// takes its end; below the smallest the power law in d runs on, and below the crown inventory's 5 cm a tree's needles
+// fill its crown at the 5 cm tree's needle area density (constant scaling, `coniferNeedleArea`). Needle area per weight from the same data set's Table A.1 (projected): Picea abies 4.9 m2 a kilogram (the
 // median of its 17 trees of 20 years and more), Larix decidua 11.65 (the median of its 46 trees of 20 years and more),
 // Pinus cembra 4.6 (M.-H. Li, N. Krauchi and others, the mean of its four), Pinus sylvestris 4.21 for mountain pine
 // (the median of its 28 trees of 20 years and more), Abies alba 5.85 (Withington et al. 2006); projected to all sides as
@@ -35,7 +36,14 @@
 // A krummholz shrub (mountain pine) is many limbs on one short stem, so its stem's diameter says little of its needles:
 // it holds the needle area density of a mature Swiss stone pine's crown cone (ours: the nearest upright pine of the tree
 // line), over the half ellipsoid its crown fills, its width across and its height up.
-import { CONIFER_SPECIES, coniferForm, type ConiferForm, type ConiferSpecies } from './conifer-species.js';
+import {
+  CONIFER_SPECIES,
+  coniferCrownWidth,
+  coniferForm,
+  coniferHeight,
+  type ConiferForm,
+  type ConiferSpecies,
+} from './conifer-species.js';
 
 const LB = 0.45359237,
   IN = 0.0254,
@@ -164,12 +172,45 @@ export function coniferNeedleSurface(species: ConiferSpecies): number {
 export function coniferNeedleArea(
   form: Pick<ConiferForm, 'species' | 'dbh' | 'height' | 'foliage'> & {
     readonly crownWidth?: number;
+    readonly crownLength?: number;
+    readonly elevation?: number;
     readonly age?: number;
   },
 ): number {
   if (CONIFER_SPECIES[form.species]?.krummholz && form.crownWidth !== undefined)
     return krummholzDensity() * ((Math.PI * form.crownWidth * form.crownWidth * form.height) / 6) * (form.foliage ?? 1);
+  // Below the crown inventory's 5 cm the crown is the 5 cm tree's scaled by height (`coniferCrownWidth`); its needles
+  // scale with it, filling its cone at the 5 cm tree's needle area density (KB-PROCEDURAL-ALPSCROWN1).
+  if (ALPS[form.species] && form.dbh < SMALLEST && form.crownWidth !== undefined && form.crownLength !== undefined)
+    return smallDensity(form.species, form.elevation) * cone(form.crownWidth, form.crownLength) * (form.foliage ?? 1);
   return coniferFoliageWeight(form) * coniferNeedleSurface(form.species) * (form.foliage ?? 1);
+}
+
+/**
+ * The smallest tree of the Alps' crown width inventory (Buchacher and Ledermann 2020: d.b.h. 5 cm and over). Below it
+ * neither crown width nor, for the larch (Forrester et al. 2017: 4 cm and over), needle weight is measured, and the
+ * two extrapolations met badly: the crown scaled with height while the needles followed the power law in d.b.h., so a
+ * 2 to 4 cm sapling's cone held up to 1.5 times the 5 cm tree's needle density (a larch sapling 8.9 m2 a m3, a Swiss
+ * stone pine's 10.1, against 4.5 and 7.4 at 5 cm). A tree below the smallest measured one is that tree under constant
+ * morphological scaling, the first assumption of allometric scaling (H. Pretzsch and J. Dieler, "Evidence of variant
+ * intra- and interspecific scaling of tree crown structure and relevance for allometric theory", Oecologia 169(3),
+ * 2012, 637-649, https://doi.org/10.1007/s00442-011-2240-5; G. B. West, J. H. Brown and B. J. Enquist, Science 276,
+ * 1997, 122-126): crown and foliage scale together, so the needle area a cubic metre of crown is the 5 cm tree's.
+ */
+const SMALLEST = 0.05;
+const cone = (width: number, length: number) => (Math.PI / 3) * (width / 2) ** 2 * length;
+const small = new Map<string, number>();
+function smallDensity(species: ConiferSpecies, elevation?: number): number {
+  const id = `${species} ${elevation ?? ''}`;
+  let d = small.get(id);
+  if (d === undefined) {
+    // The 5 cm tree: its form at the height the Wykoff curve gives 5 cm, its d.b.h. exactly 5 cm.
+    const at = coniferForm(species, { height: coniferHeight(species, SMALLEST), ...(elevation === undefined ? {} : { elevation }) }),
+      tree = { ...at, dbh: SMALLEST };
+    d = (coniferFoliageWeight(tree) * coniferNeedleSurface(species)) / cone(coniferCrownWidth(species, SMALLEST, at.height, at.crownLength, 34.4, elevation), at.crownLength);
+    small.set(id, d);
+  }
+  return d;
 }
 
 let pineDensity = 0;

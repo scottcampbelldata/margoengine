@@ -65,7 +65,7 @@
 //   tree's crown narrows as it stands higher. Region, slope and mixture dummies are 0, but Norway spruce stands in a
 //   pure spruce stand (sqrt PS_1 = 1, folded into its intercept and elevation term). Swiss stone pine takes the model's
 //   'other conifers', which holds it. Fixed effects only: the median crown, no plot effect. Below the inventory's 5 cm
-//   threshold a crown scales with height from the 5 cm tree's.
+//   threshold a crown scales with height from the 5 cm tree's, its needles with it (conifer-foliage.ts).
 // - Foliage: D. I. Forrester, I. H. H. Tachauer, P. Annighoefer et al., "Generalized biomass and leaf area allometric
 //   equations for European tree species incorporating stand structure, tree age and climate", Forest Ecology and
 //   Management 396 (2017), 160-175, https://doi.org/10.1016/j.foreco.2017.04.011, with its data set "Specific leaf

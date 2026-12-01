@@ -13,9 +13,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   1. conifers, "a live conifer's cone ... needle density": European larch sapling 8.93 and Swiss stone pine sapling
      10.08 m2 a m3 over the bound of 8. Cause: the 8 came in with 0515dd7cac as a plausibility range with no source;
      the saplings' crowns below the inventory's 5 cm trees are the 5 cm tree's scaled by height, and the larch's
-     foliage is extrapolated below its data's smallest tree (4 cm). Plan: a measured small-tree crown or foliage source
-     (young-growth data, needle mass or leaf area density of young spruce, larch and pine) or a bound derived from a
-     cited model; the cap is not raised for one species.
+     foliage is extrapolated below its data's smallest tree (4 cm). **Fixed:** below the crown inventory's 5 cm the
+     tree is the 5 cm tree under constant scaling (Pretzsch and Dieler 2012, Oecologia 169, 637-649), crown and needles
+     together, so its needle area density is the 5 cm tree's (`coniferNeedleArea`); the densest crowns are now the
+     smallest measured trees' (stone pine 7.5, high spruce 7.1, larch 4.1), the bound unchanged. Regression:
+     conifer-alps "a tree below the 5 cm crown inventory holds the 5 cm tree needle density".
   2. conifer-column, a mature Douglas-fir 0.231 open against Beer's 0.336 (red since 842174556d, 2026-11-30).
   3. conifer-column, a mature Swiss stone pine 0.417 against 0.644. Cause of 2 and 3: fronds stand evenly in each
      branch's outline, but near the stem a whorl's outlines overlap and cover the whole ring, so the inner crown holds
