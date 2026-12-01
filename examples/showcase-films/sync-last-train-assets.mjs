@@ -8,13 +8,15 @@ import { assetLibraryRoot } from '../../vite.config.mjs';
 
 const host = process.argv.find((a) => a.startsWith('--host='))?.slice(7) ?? 'dev';
 // The dev PC keeps its asset library where this machine does (MARGO_DEV_ASSET_LIBRARY names another place).
-const remote = `${(process.env.MARGO_DEV_ASSET_LIBRARY ?? assetLibraryRoot()).replaceAll('\\', '/')}/showcase-films/last-tram-2`;
-const local = join(assetLibraryRoot(), 'showcase-films', 'last-tram-2');
+const remote = (process.env.MARGO_DEV_ASSET_LIBRARY ?? assetLibraryRoot()).replaceAll('\\', '/');
+const local = assetLibraryRoot();
 // What the film loads: the lanes' YouTube sets (train/train-film, valley/valley-film: the full Blender outputs), with
 // each lane's label, stats and previews; never the .blend files, the source tiles or work files.
+// The film's FOLDERS (last-train.js), inside the asset library.
 const files = {
-  'train/train-film': ['train-lod0.glb', 'stats.json', 'LABEL.md'],
-  'valley/valley-film': ['gltf', 'terrain', 'track-centreline.json', 'lights.json', 'valley-manifest.json'],
+  'showcase-films/last-tram-2/train/train-film': ['train-lod0.glb', 'stats.json', 'LABEL.md', 'consist.json'],
+  'alpine-railway/valley/valley-film': ['gltf', 'terrain', 'track-centreline.json', 'lights.json', 'valley-manifest.json'],
+  'alpine-railway/valley/textures': ['withered_grass', 'gravel_floor', 'models'],
 };
 const exists = (path) => {
   try {

@@ -22,7 +22,6 @@ import { terrainFar } from '@margoengine/terrain/far';
 import { buildBoulder } from '@margoengine/terrain/rocks';
 import { TerrainStream } from '@margoengine/terrain/stream';
 import { clamp, ease, mix, ramp } from './film.js';
-import { asset as libraryAsset } from './assets.js';
 
 /**
  * The shot library: named, independently renderable shots, each a span of the film's story clock (the train's runs and
@@ -77,12 +76,19 @@ export const TIER = 'film';
 const QUALITY = { trees: 900000, treeRings: [90, 420, 4500], gtaoSteps: 10, cloudSteps: 96, cloudLight: 8 };
 /** Sun shadows: four cascades of 4096 texels; each shot sets how far they reach. */
 export const SHADOWS = { resolution: 4096, distance: 600, cascades: 4, normalBias: 0.02 };
-// Every asset path of the film starts here: the move to the reusable alpine-railway library is this block.
-const ROOT = 'last-tram-2';
-const FOLDERS = { train: 'train/train-film', valley: 'valley/valley-film', layers: 'valley/textures', bakes: 'bakes/film' };
+// Every asset path of the film starts here, as folders of the asset library (served at /asset-library/): the valley
+// lives in the reusable alpine-railway library; the train moves there when its lane has finished the consist.
+const FOLDERS = {
+  train: 'showcase-films/last-tram-2/train/train-film',
+  valley: 'alpine-railway/valley/valley-film',
+  layers: 'alpine-railway/valley/textures',
+  bakes: 'showcase-films/last-tram-2/bakes/film',
+};
+const LIBRARY = new URL('/asset-library/', globalThis.location?.href ?? 'http://localhost/');
 const asset = (path) => {
   const [lane, ...rest] = path.split('/');
-  return libraryAsset(`${ROOT}/${FOLDERS[lane] ?? lane}/${rest.join('/')}`);
+  if (!FOLDERS[lane] || rest.some((part) => part === '..')) throw new RangeError(`not a Last Train asset path: ${path}`);
+  return new URL(`${FOLDERS[lane]}/${rest.join('/')}`, LIBRARY).href;
 };
 /** The valley lane's glTF files: the line, its structures, the station, the village and the rocks. */
 const VALLEY_FILES = ['line', 'structures', 'station', 'village', 'rocks'];
