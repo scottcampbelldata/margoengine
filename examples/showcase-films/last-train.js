@@ -39,12 +39,38 @@ export const SHOT_LIBRARY = [
   { name: 'platform-walk', from: 116, to: 170 },
   { name: 'valley-departure', from: 170, to: 180 },
 ];
-const chosen = SHOT_LIBRARY.find((shot) => shot.name === new URLSearchParams(globalThis.location?.search ?? '').get('shot'));
+/**
+ * Cuts: an edit as spans of the story clock, played back to back (`?cut=<name>`). preview-01 is the first rough look
+ * Scott asked for (2026-12-01): the cold open's pictures as far as the scene goes, cuts every 6 to 12 s.
+ */
+export const CUTS = {
+  'preview-01': [
+    [0, 12], // A1: the train crossing the gorge viaduct, wide
+    [18, 26], // A3: low at the forest edge, the locomotive, then the wheels and bogies passing
+    [49, 57], // A8: the corridor walk
+    [64, 71], // A13: the tunnel, the lamps on
+    [92, 100], // A14 / B3: the window seat over the valley
+    [131, 139], // A16: the platform, the train standing
+  ],
+};
+const query = new URLSearchParams(globalThis.location?.search ?? '');
+const chosen = SHOT_LIBRARY.find((shot) => shot.name === query.get('shot'));
+const cut = CUTS[query.get('cut')] ?? (chosen ? [[chosen.from, chosen.to]] : null);
 /** Seconds of story clock before the picked shot (0 for the whole sequence). */
-export const SHOT_START = chosen?.from ?? 0;
-/** Whether the page renders one shot of the library (no end card). */
-export const SINGLE_SHOT = !!chosen;
-export const DURATION = chosen ? chosen.to - chosen.from : SHOT_LIBRARY.at(-1).to;
+export const SHOT_START = cut?.[0][0] ?? 0;
+/** Whether the page renders one shot or a cut (no end card). */
+export const SINGLE_SHOT = !!cut;
+export const DURATION = cut ? cut.reduce((sum, [a, b]) => sum + b - a, 0) : SHOT_LIBRARY.at(-1).to;
+/** The story clock at `local` seconds of the page: through the cut's spans, else straight. */
+export function storyTime(local) {
+  if (!cut) return local;
+  let t = local;
+  for (const [a, b] of cut) {
+    if (t < b - a) return a + t;
+    t -= b - a;
+  }
+  return cut.at(-1)[1];
+}
 // One target (Scott, 2026-12-01): the YouTube master, rendered offline by Margo from the lanes' full Blender outputs
 // (the YouTube sets train/train-film and valley/valley-film), at Margo's highest settings; frame time is no object.
 export const TIER = 'film';
@@ -1087,7 +1113,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     },
     ready: stream.ready(),
     apply(local) {
-      const time = SHOT_START + local;
+      const time = storyTime(local);
       const frames = placeTrain(time);
       // Doors and windows: compartment 4's drop window lowered from the start; its door slides open as the rider
       // leaves (47 to 48.5 s and again at 117); the platform-side entrance door folds in at the stop.

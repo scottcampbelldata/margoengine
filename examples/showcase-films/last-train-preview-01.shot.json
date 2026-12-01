@@ -1,0 +1,48 @@
+{
+  "format": "margo-cutscene",
+  "version": 1,
+  "duration": 51,
+  "tracks": [],
+  "shot": {
+    "format": "margo-shot",
+    "version": 1,
+    "id": "last-train-preview-01",
+    "kind": "long",
+    "seed": 71180,
+    "size": [
+      1920,
+      1080
+    ],
+    "fps": 24,
+    "seconds": 51,
+    "msaa": 4,
+    "supersample": 1,
+    "tier": "high",
+    "kit": null,
+    "subframes": 1,
+    "shutter": 180,
+    "grade": null,
+    "endCard": null,
+    "warmup": 8,
+    "probes": {
+      "viaduct": 6,
+      "forest": 16,
+      "corridor": 24,
+      "tunnel": 32,
+      "window": 40,
+      "platform": 47
+    },
+    "page": {
+      "path": "examples/showcase-films/last-train.html",
+      "query": {
+        "capture": 1,
+        "cut": "preview-01"
+      },
+      "css": "#controls,#status{display:none!important}",
+      "engine": "showcase.engine",
+      "apply": "showcase.apply",
+      "overlay": "showcase.overlay",
+      "ready": "#viewport[data-ready=\"true\"]"
+    }
+  }
+}
