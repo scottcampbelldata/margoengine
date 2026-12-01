@@ -164,6 +164,28 @@ engine.start();
 
 `view: false` keeps the engine's camera; `viewGLTFCamera(scene.model, scene.model.cameras[i])` from `margoengine/gltf/pbr` switches to another. Point and spot lights light the scene through `@margoengine/clustered` (pass `clustered`); without it only the first sun lights it. A real Blender 5.2.3 LTS export points every light and camera where Blender does (to 1e-6) and projects as Blender's `calc_matrix_camera` does, and on the GPU the page opens on Blender's framing with the sun at Blender's strength (LIM-417; `tests/scene.test.js`). Area lights, panoramic cameras and lens shift fail by object name, as does a custom property the exporter writes itself.
 
+## Levels of detail (`_LOD0`, `_LOD1`, ...)
+
+Name a mesh's levels `<name>_LOD0` (finest), `<name>_LOD1`, `<name>_LOD2` and so on, all at the same place, and the exporter writes one object with `MSFT_lod` on the `_LOD0` node (`ids` the coarser levels, in order) and the coverage hints as `extras.MSFT_screencoverage`, per the Microsoft `MSFT_lod` extension (KhronosGroup glTF, `extensions/2.0/Vendor/MSFT_lod`). The coarser levels are kept out of the scene roots; the loader puts them under the finest level's parent, hidden, as `model.lods`, which `LOD.fromModel` from `margoengine/lod` drives. The numbers must run 0, 1, 2 with no gap (a gap is refused with the names it found); an object whose only level is `_LOD0` is a plain object.
+
+Give every level the custom property `margo:lod_coverage` (a number above 0, at most 1, decreasing from `_LOD0` down), the screen coverage below which that level hands over to the next coarser one; the last level's value is where the object stops drawing. Set it on all levels or none: with none, the loader's default thresholds (0.25, 0.125, ...) apply. The `.margo` file is the only output the add-on writes; LODs cannot be exported together with skins, shape keys or actions yet.
+
+```python
+# In Blender: three levels of one pine, then File > Export > Margo (or export_scene).
+import bpy
+for name, coverage in (("Pine_LOD0", 0.5), ("Pine_LOD1", 0.2), ("Pine_LOD2", 0.01)):
+    bpy.data.objects[name]["margo:lod_coverage"] = coverage
+```
+
+```ts
+import {createStage} from 'margoengine';
+import {loadMargo} from 'margoengine/blender';
+import {LOD, LODSystem} from 'margoengine/lod';
+const stage = await createStage('#viewport', {backend: 'webgpu'});
+const model = await loadMargo(stage.engine, '/pine.margo');
+LOD.fromModel(LODSystem.attach(stage.engine), model); // model.lods[0].levels: Pine_LOD0, Pine_LOD1, Pine_LOD2
+```
+
 ## Curves, points and volumes (`margoengine/blender/curves`)
 
 With the dialog's **Curves, points and volumes** option on (`export_scene(..., curves=True)`, off by default), the exporter writes each visible curves object as splines (legacy Bezier, poly and NURBS curves, hair curves and curves made by geometry nodes, read from the evaluated geometry with their radius, tilt, handles and weights), each point cloud as points with its radii and first colour attribute, and each volume as the OpenVDB file of its grids, with no conversion to meshes. Such a file needs this entry; `loadMargo` refuses it by name. The meshes in it draw as `loadMargo` draws them, and the shapes come back as data for the line, point and volume packages. `evaluateSpline` gives the polyline Blender draws at the spline's resolution:

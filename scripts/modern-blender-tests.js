@@ -80,6 +80,20 @@ if (process.env.MARGO_BLENDER) {
     ],
     { stdio: 'inherit' },
   );
+  // Level-of-detail groups: a fresh export writes MSFT_lod on the finest level and keeps the others out of the scene.
+  execFileSync(
+    process.env.MARGO_BLENDER,
+    ['--background', '--factory-startup', '--python-exit-code', '1', '--python', 'tools/blender-addon/tests/blender_lod.py', '--', 'test-results/blender/lod'],
+    { stdio: 'inherit' },
+  );
+  {
+    const { document } = decodeMargo(await readFile('test-results/blender/lod/lod.margo')),
+      fine = document.nodes.findIndex((n) => n.name === 'Pine_LOD0');
+    const ids = document.nodes[fine].extensions.MSFT_lod.ids;
+    assert.deepEqual(ids.map((i) => document.nodes[i].name), ['Pine_LOD1', 'Pine_LOD2']);
+    assert.deepEqual(document.nodes[fine].extras.MSFT_screencoverage, [0.5, 0.2, 0.01]);
+    assert.ok(ids.every((i) => !document.scenes[0].nodes.includes(i)));
+  }
   execFileSync(
     process.env.MARGO_BLENDER,
     [

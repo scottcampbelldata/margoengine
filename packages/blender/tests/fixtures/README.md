@@ -41,3 +41,7 @@
   `tools/blender-addon/tests/blender_node_probes.py` (KB-P3d): a Cycles bake and a Geometry Nodes read of a colour wired
   into a float socket, and socket F-curves with LINEAR extrapolation from every end-key kind with Blender's own values
   before and after their keys (Apache-2.0, as this repository). Regenerate the same way and copy the file here.
+- `lod.margo`: exported for this project by Blender 5.3.0 Beta (hash ecaf39c37b28, Windows) from
+  `tools/blender-addon/tests/blender_lod.py`: `Pine_LOD0`, `_LOD1` and `_LOD2` (a 16 x 8 sphere, an 8 x 4 sphere and a box
+  at one place, `margo:lod_coverage` 0.5, 0.2 and 0.01) beside a plain `Rock`; the file carries MSFT_lod on `Pine_LOD0`
+  (Apache-2.0, as this repository). Regenerate the same way and copy the file here.

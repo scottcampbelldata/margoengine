@@ -692,7 +692,15 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
     if (extra.curves or extra.points or extra.volumes) and (moving or object_animation):
         raise ValueError("Curves, point clouds and volumes cannot be exported with skins, shape keys or actions yet; "
                          "export them from a scene without animation, or turn off Curves, Points and Volumes")
-    roots = [node["id"] for node in nodes]
+    from .lod import lod_groups
+    groups, level_nodes = lod_groups([(obj.name, node["id"], obj.get("margo:lod_coverage")) for obj, node in node_of.objects.values() if "mesh" in node])
+    if groups and (moving or object_animation):
+        raise ValueError("_LOD groups cannot be exported with skins, shape keys or actions yet; export the levels from a scene without animation")
+    for first, (ids, coverage) in groups.items():
+        nodes[first]["extensions"] = {"MSFT_lod": {"ids": ids}}
+        if coverage:
+            nodes[first]["extras"]["MSFT_screencoverage"] = coverage
+    roots = [node["id"] for node in nodes if node["id"] not in level_nodes]
     fields, animation = {}, b""
     if moving or object_animation:
         animated_roots, fields, animation = export_animated(context, moving, pack, convert, node_of, geometry, object_animation)
@@ -709,6 +717,8 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
     used = {name for material in materials for name in material.get("extensions", {})}
     if any("KHR_texture_transform" in info.get("extensions", {}) for material in materials for info in (*material["pbrMetallicRoughness"].values(), *material.values()) if isinstance(info, dict)):
         used.add("KHR_texture_transform")
+    if groups:
+        used.add("MSFT_lod")
     used = sorted(used)
     if used:
         document["extensionsUsed"] = used
