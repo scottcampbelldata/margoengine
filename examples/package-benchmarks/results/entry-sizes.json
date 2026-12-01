@@ -734,8 +734,8 @@
         "gzip": 1845
       },
       "./noise": {
-        "raw": 3064,
-        "gzip": 1376
+        "raw": 3085,
+        "gzip": 1403
       },
       "./confine": {
         "raw": 2959,
@@ -752,6 +752,14 @@
       "./ortho": {
         "raw": 8132,
         "gzip": 2877
+      },
+      "./gait": {
+        "raw": 4836,
+        "gzip": 2042
+      },
+      "./ride": {
+        "raw": 5129,
+        "gzip": 2139
       }
     },
     "@margoengine/clustered": {
@@ -16348,6 +16356,10 @@
       "./explosions": {
         "raw": 98464,
         "gzip": 37976
+      },
+      "./straps": {
+        "raw": 1592,
+        "gzip": 835
       }
     },
     "@margoengine/physics2d": {

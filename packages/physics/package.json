@@ -215,6 +215,10 @@
       "types": "./dist/rail/index.d.ts",
       "import": "./dist/rail.js"
     },
+    "./straps": {
+      "types": "./dist/straps.d.ts",
+      "import": "./dist/straps.js"
+    },
     "./seismic": {
       "types": "./dist/seismic/index.d.ts",
       "import": "./dist/seismic.js"

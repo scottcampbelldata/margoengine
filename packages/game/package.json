@@ -239,6 +239,10 @@
       "types": "./dist/audio/vocoder.d.ts",
       "import": "./dist/audio/vocoder.js"
     },
+    "./audio/synthesis": {
+      "types": "./dist/audio/synthesis.d.ts",
+      "import": "./dist/audio/synthesis.js"
+    },
     "./behavior": {
       "types": "./dist/behavior.d.ts",
       "import": "./dist/behavior.js"
@@ -626,6 +630,14 @@
     "./cinematic/ortho": {
       "types": "./dist/cinematic/ortho.d.ts",
       "import": "./dist/cinematic/ortho.js"
+    },
+    "./cinematic/gait": {
+      "types": "./dist/cinematic/gait.d.ts",
+      "import": "./dist/cinematic/gait.js"
+    },
+    "./cinematic/ride": {
+      "types": "./dist/cinematic/ride.d.ts",
+      "import": "./dist/cinematic/ride.js"
     },
     "./clustered": {
       "types": "./dist/clustered.d.ts",
@@ -2390,6 +2402,10 @@
     "./physics/rail": {
       "types": "./dist/physics/rail.d.ts",
       "import": "./dist/physics/rail.js"
+    },
+    "./physics/straps": {
+      "types": "./dist/physics/straps.d.ts",
+      "import": "./dist/physics/straps.js"
     },
     "./physics/seismic": {
       "types": "./dist/physics/seismic.d.ts",

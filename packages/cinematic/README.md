@@ -249,7 +249,7 @@ console.log(brain.update(1 / 60).position);
 | Export | What it is |
 | --- | --- |
 | `handheld` | Slow sway of the arms and a little hand tremor near 8 Hz. |
-| `walking` | The step up and down near 2 Hz, the sway of each leg at half that. |
+| `walking` | A walk at 1.3 m/s from measured gait: the step at 1.98 Hz up and down 4.1 cm, side to side 4.9 cm at half that, and the small turns that keep a point 4 m ahead in view. |
 | `vehicle` | Body bounce near 1 to 2 Hz and the buzz of the wheels near 12 Hz. |
 
 | Option | Default | Meaning |
@@ -258,7 +258,107 @@ console.log(brain.update(1 / 60).position);
 | `speed` | `1` | Scales every frequency. Tie it to a vehicle's speed. |
 | `seed` | `0` | The same seed gives the same motion. |
 
-`position` moves along the camera's own axes in world units; `rotation` is `pitch`, `yaw` and `roll` in radians. The motion is a function of time, so it does not change with the frame rate; set `noise.time` to replay a moment. The amplitudes of the presets were chosen by eye and their frequencies follow published ranges, so treat them as starting points. Keep a band below half the frame rate. For one short hit, use `Cinematic.shake`.
+`position` moves along the camera's own axes in world units; `rotation` is `pitch`, `yaw` and `roll` in radians. The motion is a function of time, so it does not change with the frame rate; set `noise.time` to replay a moment. `walking` carries measured gait values (the sources are under [First-person walk](#first-person-walk)); the amplitudes of `handheld` and `vehicle` were chosen by eye and their frequencies follow published ranges, so treat them as starting points. Keep a band below half the frame rate. For one short hit, use `Cinematic.shake`. For a walk that starts, stops, steps down and makes footsteps, use `GaitCamera`; for a ride in a rail vehicle, `VehicleRide`.
+
+## First-person walk
+
+`GaitCamera` is the eye of someone walking a path: it starts from standing, walks at `speed` and stops at the end, the eye bobbing by measured human gait, and it gives the time and place of every footstep for sounds. An edge in `ground` is a step: the eye drops or rises by its height over the step after the foot lands. The gaze holds a point `gazeDistance` ahead along the path, as the vestibulo-ocular reflex does, so the image bobs less than the head.
+
+```ts
+import {CameraBrain} from 'margoengine/cinematic/brain';
+import {GaitCamera} from 'margoengine/cinematic/gait';
+// Down the tram aisle, out of the door and onto the platform 0.3 m below.
+const walk = new GaitCamera({
+  path: [[0, 0], [6, 0], [7.2, 1.5], [9, 4]],
+  ground: (x, z) => (z < 0.9 ? 0.3 : 0),
+  speed: 1.2,
+  seed: 4,
+});
+for (const step of walk.footsteps()) console.log(step.time.toFixed(2), step.foot, step.position[1]);
+const eye = walk.at(2.5);
+console.log(eye.position, eye.target, eye.speed, walk.duration);
+
+// Or as the first stage of a camera: it sets the position and target, later stages (noise, a confiner) follow.
+const brain = new CameraBrain();
+brain.add({name: 'pov', position: [0, 1.9, 0], target: [0, 1.9, 4], stages: [new GaitCamera({path: [[0, 0], [0, 12]]})]});
+console.log(brain.update(1 / 60).position);
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `path` | required | Points on the ground seen from above, `[x, z]`, at least two. The walk follows the line; past the end the gaze runs on along the last leg. |
+| `speed` | `1.3` | Walking speed once under way, up to 2.2 m/s (the measured range). |
+| `ground` | `() => 0` | Ground height at `(x, z)`. |
+| `stature` | `1.75` | The walker's height in metres; the eye is at 0.936 of it. |
+| `gazeDistance` | `4` | How far ahead along the path the eyes look, metres. |
+| `stabilisation` | `1` | How much of the head's bob the eyes cancel: 1 holds the point looked at still, 0 moves it with the head. |
+| `variability` | `0.018` | Stride-to-stride variation (coefficient of variation). |
+| `seed` | `0` | The same seed gives the same walk. |
+
+`at(time)` returns the eye `position`, the `target`, the head's `bob`, `speed`, `distance`, `phase` (steps, with the fraction) and `finished`; its arrays are reused. The walk runs on a fixed 1/240 s clock from its start, so a moment is the same at any frame rate, and reading an earlier time replays it. `stepFrequency(speed)` and `headExcursion(speed)` give the measured curves.
+
+The motion is measured, not chosen:
+
+- Steps a second: 1.4 Hz at 0.6 m/s and 2.5 Hz at 2.2 m/s, near 2.0 Hz from 0.8 to 1.8 m/s (Hirasaki et al. 1999); the power law through the end points gives 1.98 Hz at 1.3 m/s, and step length grows as speed^0.55, the power-law form Grieve and Gear (1966) and Kuo (2001) report.
+- Up and down 2.74 cm and side to side 6.99 cm peak to peak at 0.7 m/s, 4.83 and 3.85 cm at 1.6 m/s, the body's centre of mass (Orendurff et al. 2004), which the head rides on. Linear between them; the vertical rises on past 1.6 m/s, the side-to-side holds; both fade to 0 when standing.
+- Lowest at each heel strike, two a stride; to the side of the foot in stance, one a stride.
+- Steady speed by the end of the third step, starting and stopping (Miller and Verstraete 1996).
+- Stride time varies by 1.8 percent (Beauchet et al. 2005).
+- Walking does not blur a target 4 m ahead (Peters et al. 2008): the reflexes hold gaze on it.
+- Eye height 0.936 of stature (Drillis and Contini 1966).
+
+Head roll and the small pitch of the head itself are left out: the gaze holds still, so they do not show. The left foot takes the first step.
+
+## Riding a vehicle
+
+`VehicleRide` carries a camera, a prop or a rider in a rail vehicle. Give it the vehicle's pose over time, from a spline or a physics car; it reads the accelerations from it and gives the car body's frame in the world: the body rolls out of curves and pitches when braking on its springs, floats on the track, and a standing rider sways with starts and stops. Points of the car are in its model space as glTF has it: +z forward, +y up, +x to its left.
+
+```ts
+import {GaitCamera} from 'margoengine/cinematic/gait';
+import {VehicleRide} from 'margoengine/cinematic/ride';
+// A tram on a 60 m curve at 8 m/s.
+const tram = (t: number) => {
+  const a = (8 * t) / 60;
+  return {position: [60 * Math.cos(a), 0, 60 * Math.sin(a)], forward: [-Math.sin(a), 0, Math.cos(a)], up: [0, 1, 0]};
+};
+const ride = new VehicleRide({vehicle: tram, seed: 2});
+// Walk the aisle in the car's own space: along +z on its 0.9 m floor.
+const aisle = new GaitCamera({path: [[0, -8], [0, 8]], ground: () => 0.9, speed: 1.1});
+const eye = new Float64Array(3), target = new Float64Array(3);
+for (let t = 0; t < 3; t += 1 / 30) {
+  ride.at(t);
+  const walker = aisle.at(t);
+  ride.toWorld(walker.position, eye);
+  ride.toWorld(walker.target, target);
+}
+console.log(eye, target, ride.roll, ride.gravity);
+
+// A standing passenger by the door: the eye leans with the starts and stops.
+ride.at(4);
+console.log(ride.eye([0.6, 0.9, 3]), ride.lean);
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `vehicle` | required | `(time) => {position, forward, up}`: the track centre at rail level and its directions. Smooth paths only: the second differences are its accelerations. |
+| `rollCoefficient` | `0.225` | Body roll out of a curve per unit of lateral acceleration over g. |
+| `pitchCoefficient` | `0.0106` | Body pitch forward per unit of braking over g. |
+| `bodyFrequency` | `1` | The body's roll and pitch frequency on its springs, hertz. |
+| `bodyDamping` | `0.2` | Their damping ratio. |
+| `comfort` | `1.5` | EN 12299 mean comfort index of the track's vibration at `ratedSpeed`; 0 turns it off. |
+| `ratedSpeed` | `15` | The speed in m/s at which the vibration reaches `comfort`; it scales with speed. |
+| `rider` | `'standing'` | `'standing'` sways with starts and stops; `'seated'` is held by the seat. |
+| `stature` | `1.75` | The rider's height in metres. |
+| `seed` | `0` | The same seed gives the same vibration. |
+
+After `at(time)`: `origin`, `right`, `up` and `forward` are the car body's frame in the world; `gravity` is the gravity felt in the car on its model axes (swing `HangingStraps` from `@margoengine/physics/straps` on it); `roll`, `pitch`, `lean` and `speed`. `toWorld(local)` places a point of the car; `eye(feet)` places the rider's eye above where they stand, leaning. Like the walk, the ride runs on a fixed 1/240 s clock from its start.
+
+Where the numbers come from:
+
+- Roll: in a conventional car body the lateral acceleration felt is 15 to 30 percent above the track-plane value, from the outward sway of its suspension (Persson 2008), the flexibility coefficient of UIC 505-1; 0.225 is the middle. The pitch coefficient is the same springs at the bogie centres' lever, an estimate: no measurement was found.
+- Body frequency: car-body bounce, pitch and yaw near 0.9 to 1.0 Hz (Isacchi et al. 2023). The damping ratio 0.2 is an assumption: no source read gives one.
+- Vibration: EN 12299's mean comfort index N_MV = 6 sqrt(a_x95^2 + a_y95^2 + a_z95^2), 1 to 2 for good comfort (Dumitriu and Stanica 2021), split equally between side to side and up and down at the body's 1 Hz.
+- The standing rider: an inverted pendulum on the ankles under delayed stiffness and damping control (Peterka 2002), with healthy adults' measured stiffness 1.58 and damping 0.527 s (both over m g h) and a 132 ms delay (Campbell et al. 2022). Under a steady acceleration a it leans by atan(a / g) along the felt gravity; when braking begins it tips forward first, then settles leaning back. The centre of mass is taken at hip height (Drillis and Contini 1966).
 
 ## Confiner volumes
 

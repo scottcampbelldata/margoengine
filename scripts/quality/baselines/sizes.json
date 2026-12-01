@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25607356,
+  "total": 25613140,
   "history": [
     {
       "date": "2026-10-24",
@@ -17677,6 +17677,12 @@
       "commit": "HEAD",
       "reason": "lightmap area, tube and emissive lights (mesh, directional, gpu and probes entries), measured min+gzip at the parent and here: mesh 4095 to 7490 B (ceiling 4345 to 7746), directional 5147 to 8669 B (5396 to 8930), gpu 7488 to 11664 B (7694 to 12014: the WGSL samplers and the same packing), probes 3017 to 5622 B (3273 to 5878). The bytes are the shared area.ts estimator (spherical-rectangle sampling, the tube outline and its ray test, the power-ordered emitter table, MIS) that every bake of the film needs; a separate entry would have to reach into each bake loop through a new hook surface and still ship the same code to each. Core and stage unchanged.",
       "grew": 4
+    },
+    {
+      "date": "2026-12-01",
+      "commit": "97fc6b845d",
+      "reason": "New optional entries cinematic/gait (2042 B gzip, ceiling 2298), cinematic/ride (2139 B, ceiling 2395) and physics/straps (835 B, ceiling 1091): a first-person walk, a rail vehicle's ride and hanging strap handles from measured data. Core and stage unchanged.",
+      "grew": 3
     }
   ],
   "items": {
@@ -17855,11 +17861,13 @@
     "@margoengine/cinematic/composer": 2173,
     "@margoengine/cinematic/confine": 1614,
     "@margoengine/cinematic/dolly": 1568,
+    "@margoengine/cinematic/gait": 2298,
     "@margoengine/cinematic/group": 2101,
     "@margoengine/cinematic/lens": 1269,
     "@margoengine/cinematic/noise": 1612,
     "@margoengine/cinematic/ortho": 3133,
     "@margoengine/cinematic/physical-lens": 842,
+    "@margoengine/cinematic/ride": 2395,
     "@margoengine/clustered": 19505,
     "@margoengine/clustered/area": 14762,
     "@margoengine/clustered/area-shapes": 13202,
@@ -18642,6 +18650,7 @@
     "@margoengine/physics/soft-bodies": 354192,
     "@margoengine/physics/solid-exposure": 2760,
     "@margoengine/physics/strands": 10361,
+    "@margoengine/physics/straps": 1091,
     "@margoengine/physics/structure": 20096,
     "@margoengine/physics/structure-elastic": 13737,
     "@margoengine/physics/surf": 12869,

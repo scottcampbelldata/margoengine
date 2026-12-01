@@ -24289,3 +24289,73 @@ d'Alembert inertia and keeps an impulse and energy ledger against the rigid body
 ## TexturedScatter distance LOD (`@margoengine/scatter/textured`, KB-SCATTER-TEXTUREDLOD1)
 
 Written from the papers only, no engine or companion code read: screen-size selection of a level by projected size, T. A. Funkhouser and C. H. Sequin, "Adaptive display algorithm for interactive frame rates during visualization of complex virtual environments", SIGGRAPH 1993, https://doi.org/10.1145/166117.166149, and D. Luebke, M. Reddy, J. Cohen, A. Varshney, B. Watson and R. Huebner, *Level of Detail for 3D Graphics*, Morgan Kaufmann 2002; the cross-fade between a level and its stand-in with complementary masks, M. Giegl and M. Wimmer, "Unpopping: solving the image-space blend problem for smooth discrete LOD transitions", Computer Graphics Forum 26(1), 2007, https://doi.org/10.1111/j.1467-8659.2007.00943.x, with B. E. Bayer's ordered dither matrix ("An optimum method for two-level rendition of continuous-tone pictures", IEEE ICC 1973); selection by a spatial grid as a flat form of J. H. Clark, "Hierarchical geometric models for visible surface algorithms", CACM 19(10), 1976, https://doi.org/10.1145/360349.360354; the stand-in is lod's octahedral imposter (E. Praun and H. Hoppe, "Spherical parametrization and remeshing", SIGGRAPH 2003, https://doi.org/10.1145/882262.882274; Z. H. Cigolle et al., "A survey of efficient representations for independent unit vectors", JCGT 3(2), 2014). Stable instance slots that keep last frame's rows for motion vectors are Margo's own.
+
+## First-person gait camera (`@margoengine/cinematic/gait`, 2026-12-01)
+
+Written from the papers' measurements only; no engine's or companion code read.
+
+- T. Hirasaki, S. T. Moore, T. Raphan and B. Cohen, "Effects of walking velocity on vertical head and body movements
+  during locomotion", Experimental Brain Research 127, 117-130 (1999), <https://doi.org/10.1007/s002210050781>: the
+  head's dominant frequency, the step frequency, 1.4 Hz at 0.6 m/s, 2.5 Hz at 2.2 m/s, near 2.0 Hz from 0.8 to
+  1.8 m/s; compensatory head pitch pointing the head at a fixed point ahead. Margo fits f = a v^b through the two end
+  points (b = ln(2.5 / 1.4) / ln(2.2 / 0.6) = 0.447), which gives 1.98 Hz at 1.3 m/s, on the plateau.
+- M. S. Orendurff, A. D. Segal, G. K. Klute, J. S. Berge, E. S. Rohr and N. J. Kadel, "The effect of walking speed on
+  center of mass displacement", Journal of Rehabilitation Research and Development 41(6A), 829-834 (2004),
+  <https://doi.org/10.1682/JRRD.2003.10.0150>: vertical 2.74 and 4.83 cm, mediolateral 6.99 and 3.85 cm peak to peak at
+  0.7 and 1.6 m/s. Margo interpolates linearly between the two speeds; the paper's middle speeds (excursions equal at
+  1.2 m/s) were not obtained, so the curve between them is not checked against them.
+- L. Tesio et al., "The 3D path of body centre of mass during adult human walking on force treadmill", Journal of
+  Biomechanics (2010), <https://www.sciencedirect.com/science/article/abs/pii/S0021929009006423>: the
+  vertical excursion rises monotonically with speed, the lateral is U-shaped (why Margo extends the one and holds the
+  other past 1.6 m/s).
+- G. M. Grieve and R. J. Gear, "The relationships between length of stride, step frequency, time of swing and speed of
+  walking for children and adults", Ergonomics 9(5), 379-399 (1966); A. D. Kuo, "A simple model of bipedal walking
+  predicts the preferred speed-step length relationship", Journal of Biomechanical Engineering 123, 264 (2001): step
+  length as a power of speed (exponent near 0.42 for adults); the
+  fit above gives 0.55, on the same form.
+- B. T. Peters, R. E. A. van Emmerik and J. J. Bloomberg, "'Far' and 'near' visual acuity while walking and the
+  collective contributions of non-ocular mechanisms to gaze stabilization" (NASA JSC, 2008),
+  <https://ntrs.nasa.gov/citations/20080026154>: acuity at a target 4 m ahead is not affected while walking at 1.8 m/s;
+  reported head translation 2 to 9 cm and pitch 1.5 to 8.5 degrees. Margo's default gaze distance and full stabilisation.
+- J. R. Miller and M. C. Verstraete, "Determination of the step duration of gait initiation using a mechanical energy
+  analysis", Journal of Biomechanics (1996): steady
+  state by the end of three full steps. Margo ramps to speed over three steps and down over the last three (the stop
+  taken as the mirror of the start).
+- O. Beauchet et al., "Stride-to-stride variability while backward counting among healthy young adults", Journal of NeuroEngineering and Rehabilitation 2, 26 (2005), <https://doi.org/10.1186/1743-0003-2-26>:
+  stride time coefficient of variation 1.8 percent at a self-selected speed.
+- R. Drillis and R. Contini, *Body Segment Parameters*, Technical Report 1166-03, New York University (1966), as
+  tabulated in D. A. Winter, *Biomechanics and Motor Control of Human Movement*, 4th ed., Wiley (2009), ch. 4: eye 0.936,
+  hip 0.530 and ankle 0.039 of stature.
+
+## Riding camera (`@margoengine/cinematic/ride`, 2026-12-01)
+
+- R. Persson, *Tilting trains: technology, benefits and motion sickness*, licentiate thesis, KTH, TRITA AVE 2008:27
+  (2008), Table 2-1 note 3: lateral acceleration in a conventional car body is 15 to 30 percent above the track-plane
+  value, from the outward sway of the primary and secondary suspensions. Margo's roll coefficient 0.225 is the middle;
+  UIC Code 505-1 names the ratio the flexibility coefficient s.
+- G. Isacchi, M. Corsi and F. Ripamonti, "Ride comfort assessment of high-speed rail vehicles: influence of yaw dampers
+  installation angle", Vibroengineering Procedia 50 (2023), <https://doi.org/10.21595/vp.2023.23531>, Table 2:
+  car-body bounce 0.87, yaw 0.96 and pitch 1.01 Hz. Margo's body frequency 1 Hz; its damping ratio 0.2 is an
+  assumption (no source read gives one).
+- M. Dumitriu and D. I. Stanica, "Study on the evaluation methods of the vertical ride comfort of railway vehicle: mean
+  comfort method and Sperling's method", Applied Sciences 11(9), 3953 (2021), <https://doi.org/10.3390/app11093953>,
+  Eq. 20 and Table 2: EN 12299's N_MV = 6 sqrt(a_x95^2 + a_y95^2 + a_z95^2), under 1 very good, 1 to 2 good comfort.
+  Margo splits a default 1.5 equally between lateral and vertical at 1 Hz, scaled linearly with speed (an assumption).
+- R. J. Peterka, "Sensorimotor integration in human postural control", Journal of Neurophysiology 88, 1097-1118
+  (2002), <https://pubmed.ncbi.nlm.nih.gov/12205132/>: stance as an inverted pendulum under delayed stiffness and
+  damping feedback, stiffness about a third above m g h.
+- K. R. Campbell et al., "Central sensorimotor integration assessment reveals deficits in standing balance control in
+  people with chronic mild traumatic brain injury" (2022), <https://pmc.ncbi.nlm.nih.gov/articles/PMC9634071/>, results table: healthy
+  controls on a tilting surface with eyes open, normalised stiffness 1.578, damping 0.527 s, delay 132 ms.
+- S. Krasna et al., "Human response to longitudinal perturbations of standing passengers on public transport during
+  regular operation", Frontiers in Bioengineering and Biotechnology 9, 680883 (2021),
+  <https://doi.org/10.3389/fbioe.2021.680883>: passenger pulse shapes (1.0 m/s^2 braking recovered without a step);
+  context for the braking test, no constant taken.
+- The pitch coefficient 0.0106 is Margo's estimate: the roll coefficient times (0.72 / 3.3)^2, the secondary springs'
+  half spacing over the bogie centres' half spacing (`@margoengine/physics/rail`'s defaults); not measured.
+
+## Hanging strap handles (`@margoengine/physics/straps`, 2026-12-01)
+
+- J. B. Marion and S. T. Thornton, *Classical Dynamics of Particles and Systems* (5th ed., 2004): the plane pendulum,
+  the physical pendulum's equivalent length I / (m r), and motion in a non-inertial frame (the pivot's acceleration
+  enters as a fictitious force). The damping ratio 0.03 is an assumption: no measured strap decay was found.

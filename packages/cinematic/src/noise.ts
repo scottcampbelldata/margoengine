@@ -56,16 +56,20 @@ export const handheld: NoiseProfile = {
     roll: [{ frequency: 0.3, amplitude: 0.3 * deg }],
   },
 };
-/** A camera carried at a walk: the step near 2 Hz up and down, the sway of each leg at half that. Amplitudes by eye. */
+/**
+ * A camera carried at a walk of 1.3 m/s: the step at 1.98 Hz (Hirasaki et al. 1999's fit), up and down 4.1 cm peak to
+ * peak and side to side 4.9 cm at half that (Orendurff et al. 2004, between their measured speeds), and the turns that
+ * keep a point 4 m ahead in view (Peters et al. 2008). Noise is not locked to the steps; for that, starts and stops,
+ * footsteps and steps up or down, use `GaitCamera` from `@margoengine/cinematic/gait`.
+ */
 export const walking: NoiseProfile = {
   position: {
-    x: [{ frequency: 1, amplitude: 0.02 }],
-    y: [{ frequency: 2, amplitude: 0.025 }],
+    x: [{ frequency: 0.99, amplitude: 0.0245 }],
+    y: [{ frequency: 1.98, amplitude: 0.0207 }],
   },
   rotation: {
-    pitch: [{ frequency: 2, amplitude: 0.25 * deg }],
-    yaw: [{ frequency: 0.4, amplitude: 0.3 * deg }],
-    roll: [{ frequency: 1, amplitude: 0.35 * deg }],
+    pitch: [{ frequency: 1.98, amplitude: Math.atan(0.0207 / 4) }],
+    yaw: [{ frequency: 0.99, amplitude: Math.atan(0.0245 / 4) }],
   },
 };
 /**
@@ -95,10 +99,11 @@ const hash = (index: number, seed: number): number => {
   return ((h ^ (h >>> 16)) >>> 0) / 2147483648 - 1;
 };
 /**
- * One dimensional gradient noise with Perlin's quintic fade, doubled. A gradient of at most 1 gives at most 0.5 half way
- * between lattice points, so the value stays within -1..1.
+ * One dimensional gradient noise with Perlin's quintic fade, doubled: 0 at every integer `x`, within -1..1 (a gradient
+ * of at most 1 gives at most 0.5 half way between lattice points), root mean square about 0.28. A pure function of `x`
+ * and the 32 bit integer `seed`.
  */
-const gradient = (x: number, seed: number): number => {
+export const gradientNoise = (x: number, seed: number): number => {
   const cell = Math.floor(x),
     f = x - cell,
     fade = f * f * f * (f * (f * 6 - 15) + 10),
@@ -190,7 +195,7 @@ export class CameraNoise {
     for (let axis = 0; axis < 6; axis++) {
       const bands = this.bands[axis];
       let sum = 0;
-      for (let i = 0; i < bands.length; i += 3) sum += bands[i + 1] * gradient(this.time * bands[i], bands[i + 2]);
+      for (let i = 0; i < bands.length; i += 3) sum += bands[i + 1] * gradientNoise(this.time * bands[i], bands[i + 2]);
       values[axis] = sum * gain;
     }
     const { position, target, up } = pose;

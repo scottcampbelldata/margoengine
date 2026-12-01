@@ -1591,3 +1591,22 @@ markers cannot be counted as separate observations. No image, author code or fit
 - **Licence:** US Government work, not copyrighted in the United States.
 - **Taken:** nothing is committed. The grid is read at run time from the asset library (never git) through
   `@margoengine/terrain/elevation`; the depths quoted in the film's notes were read from it. Data only; no code.
+
+## Human gait, posture and rail ride measurements (cinematic gait and ride, physics straps, 2026-12-01)
+
+- **Sources:** T. Hirasaki et al., Experimental Brain Research 127, 117-130 (1999), https://doi.org/10.1007/s002210050781
+  (step frequency against walking speed, abstract); M. S. Orendurff et al., Journal of Rehabilitation Research and
+  Development 41(6A), 829-834 (2004), https://doi.org/10.1682/JRRD.2003.10.0150 (centre of mass excursions, abstract);
+  O. Beauchet et al., Journal of NeuroEngineering and Rehabilitation 2, 26 (2005),
+  https://doi.org/10.1186/1743-0003-2-26 (stride time variability); K. R. Campbell et al. (2022),
+  https://pmc.ncbi.nlm.nih.gov/articles/PMC9634071/ (healthy controls' postural stiffness, damping and delay);
+  R. Persson, KTH licentiate thesis TRITA AVE 2008:27 (car-body lateral acceleration above the track plane);
+  G. Isacchi et al., Vibroengineering Procedia 50 (2023), https://doi.org/10.21595/vp.2023.23531 (car-body mode
+  frequencies); R. Drillis and R. Contini (1966) as tabulated by D. A. Winter (2009) (body landmarks by stature).
+  Retrieved 2026-12-01 from the publishers and PubMed Central.
+- **Licence:** each as published (Beauchet et al., Campbell et al. and Isacchi et al. are Creative Commons Attribution;
+  Orendurff et al. is a US Department of Veterans Affairs journal); the values are measurements, copied as numbers
+  with this credit.
+- **Taken:** the constants in `packages/cinematic/src/gait.ts` (1.4 Hz at 0.6 m/s, 2.5 Hz at 2.2 m/s; 2.74, 4.83,
+  6.99 and 3.85 cm; 1.8 percent; 0.936, 0.530 and 0.039 of stature) and `packages/cinematic/src/ride.ts` (15 to 30
+  percent; 1 Hz; 1.578, 0.527 s and 132 ms). Data only; no text, figure or code.

@@ -13628,6 +13628,41 @@ followed by seven head words each. Both ports publish in the solver's current si
 World snapshots preserve the commands, spring and axle state, wire motion and arc pulse.
 Coded numeric errors leave the previous car and wire state available.
 
+### Hanging strap handles
+
+Import `@margoengine/physics/straps` for the strap handles that hang from the rails of a tram, bus or train.
+Each strap is a damped pendulum on the gravity felt in the car body, swinging fore and aft and side to side:
+it leans back as the car pulls away, forward when it brakes, and out on a curve, settling at atan(a / g).
+Give each strap its equivalent pendulum length (`equivalentLength` turns webbing and a handle into it); straps of
+different lengths swing out of step, as real ones do.
+
+```ts
+import {HangingStraps, equivalentLength} from 'margoengine/physics/straps';
+const g = 9.80665;
+// 80 straps: 25 cm of webbing (30 g) and a handle (80 g) whose centre hangs 30 cm down, in four lengths.
+const base = equivalentLength(0.25, 0.03, 0.3, 0.08);
+const straps = new HangingStraps({lengths: Array.from({length: 80}, (_, i) => base + (i % 4) * 0.02)});
+straps.settle([0, -g, 0]);
+// The tram brakes at 1.2 m/s^2 for two seconds: the felt gravity leans forward (+z in the car's glTF model space).
+for (let frame = 0; frame < 120; frame++) straps.step(1 / 60, [0, -g, 1.2]);
+console.log(straps.angles[0], straps.angles[1]); // strap 0 towards +z (forward) and +x (left), radians
+```
+
+`step(delta, gravity)` takes the frame time and the felt gravity `[x, y, z]` in the car body (y up; with
+`VehicleRide` from `@margoengine/cinematic/ride`, pass `ride.gravity`), held over the frame. It steps at
+1/240 s with semi-implicit Euler and pinned sines, so the same input gives the same angles on every engine and
+at every frame rate that divides the step; 80 straps cost 640 pendulum updates a 60 Hz frame. `angles` and
+`rates` hold two values per strap, `[towards +z, towards +x]`. `settle(gravity)` hangs them at rest.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `lengths` | required | Equivalent pendulum length in metres: one for all, or one per strap. |
+| `count` | `1` | How many straps when `lengths` is one number. |
+| `damping` | `0.03` | Damping ratio of the swing. An assumption: no measured value for a strap handle was found. |
+
+The two planes of swing are not coupled, and the car body's angular acceleration is left out (under 1
+percent of g in a tram); straps do not touch their neighbours.
+
 ## Soil tracks, footprints and airborne fines
 
 Use `@margoengine/physics/terramechanics` to apply a measured wheel, belt, shoe or hoof load to a live

@@ -38,6 +38,8 @@ export interface NoiseProfile {
     };
 }
 
+export const gradientNoise: (x: number, seed: number) => number;
+
 export const handheld: NoiseProfile;
 
 export const vehicle: NoiseProfile;

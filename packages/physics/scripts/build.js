@@ -75,6 +75,7 @@ await build({
         earth: resolve(root, 'src/earth/index.ts'),
         terramechanics: resolve(root, 'src/terramechanics/index.ts'),
         rail: resolve(root, 'src/rail/index.ts'),
+        straps: resolve(root, 'src/straps.ts'),
         seismic: resolve(root, 'src/seismic/index.ts'),
         lightning: resolve(root, 'src/lightning/index.ts'),
         explosive: resolve(root, 'src/explosive/index.ts'),

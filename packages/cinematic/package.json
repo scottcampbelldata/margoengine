@@ -61,6 +61,14 @@
     "./ortho": {
       "types": "./dist/ortho.d.ts",
       "import": "./dist/ortho.js"
+    },
+    "./gait": {
+      "types": "./dist/gait.d.ts",
+      "import": "./dist/gait.js"
+    },
+    "./ride": {
+      "types": "./dist/ride.d.ts",
+      "import": "./dist/ride.js"
     }
   },
   "files": [
