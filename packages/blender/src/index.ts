@@ -76,8 +76,14 @@ export async function loadMargo(
   {
     signal,
     maxNodes,
+    onProgress,
     fetch: get = globalThis.fetch,
-  }: MargoOptions & { signal?: AbortSignal; fetch?: typeof fetch } = {},
+  }: MargoOptions & {
+    signal?: AbortSignal;
+    fetch?: typeof fetch;
+    /** Called after each chunk with the bytes received and the declared total, when the server sends one. */
+    onProgress?: (loaded: number, total?: number) => void;
+  } = {},
 ): Promise<PBRModel> {
   signal?.throwIfAborted();
   const scope = captureScene(engine),
@@ -89,6 +95,7 @@ export async function loadMargo(
   const bytes = await readResponse(await get(target, { signal }), {
     maxBytes,
     signal,
+    onProgress,
     label: '.margo download',
   });
   // Parsed in the scene this call started in, not the one active once the download is done.

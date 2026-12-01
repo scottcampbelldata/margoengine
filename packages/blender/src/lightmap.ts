@@ -58,7 +58,7 @@ export async function parseMargoLightmap(
     throw error;
   }
 }
-/** Fetch a .margo with abort and the existing 256 MiB bound, then apply its lightmaps. */
+/** Fetch a .margo with abort and the existing 8 GiB bound, then apply its lightmaps. */
 export async function loadMargoLightmap(
   engine: EngineKernel,
   url: string | URL,

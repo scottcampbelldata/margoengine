@@ -10,7 +10,9 @@ import {
   decodeImages,
   expandCompact,
   maxBytes,
-  pngSize,
+  imageMimeTypes,
+  imageSize,
+  maxDecodedBytes,
   readContainer,
   animatedFlag,
   type MargoSection,
@@ -133,7 +135,7 @@ export function margoToGLTF(
             ? new Uint32Array(buffer, base + indices.offset, indices.bytes.byteLength / 4)
             : Uint32Array.from(new Uint16Array(buffer, base + indices.offset, indices.bytes.byteLength / 2));
         geometryBytes += count * 80 + raw.length * 4;
-        if (count < 3 || count > 1_000_000 || geometryBytes > maxBytes)
+        if (count < 3 || count > 1_000_000 || geometryBytes > maxDecodedBytes)
           throw new RangeError(
             '.margo geometry exceeds decoded size limit; split the scene into smaller files (3 to 1,000,000 vertices per mesh)',
           );
@@ -216,15 +218,15 @@ export function margoToGLTF(
   let decoded = 0;
   const pngs: Uint8Array<ArrayBuffer>[] = [];
   const images = ((doc.images ?? []) as unknown[]).map((image) => {
-    if (!record(image) || image.mimeType !== 'image/png' || image.uri !== undefined)
-      throw new TypeError('.margo images must be embedded PNG; export textures as embedded PNG sections, not URIs');
+    if (!record(image) || !imageMimeTypes.includes(image.mimeType as 'image/png') || image.uri !== undefined)
+      throw new TypeError('.margo images must be embedded PNG or JPEG; export textures as embedded sections, not URIs');
     const png = section(image.section, 4, 'image section'),
-      [width, height] = pngSize(png.bytes);
+      [width, height] = imageSize(png.bytes, image.mimeType as string);
     decoded += width * height * 4;
-    if (decoded > maxBytes)
-      throw new RangeError('.margo images exceed decoded size limit; use textures of at most 4096 x 4096 pixels');
+    if (decoded > maxDecodedBytes)
+      throw new RangeError('.margo images exceed the 2 GiB decoded size limit; use fewer or smaller textures');
     pngs.push(png.bytes);
-    return { bufferView: view(png), mimeType: 'image/png' };
+    return { bufferView: view(png), mimeType: image.mimeType };
   });
   const document: Json = {
     ...doc,

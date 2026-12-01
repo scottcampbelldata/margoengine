@@ -12,7 +12,7 @@ from .bake import feed, bake_material, occlusion_socket, principled, render_uv, 
 from .curves import KINDS, GeometryData, read_object
 from .gltfmat import emission as emission_of, texture_transform
 from .meshdata import render_colors, triangulate_ngons, unit_tangents
-from .writer import png, write
+from .writer import png, source_size, write
 
 
 class NeedsBake(ValueError):
@@ -64,6 +64,22 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
             raise ValueError(f"Image '{image.name}': non-finite pixels")
         return width, height, values
 
+    def source_bytes(image):
+        """The image's own file bytes when the loader decodes them as is (RGBA8 PNG, JPEG), else None to re-encode.
+
+        Only an unedited 8-bit file image qualifies; a generated, edited, float or other-format image is re-encoded."""
+        if image.source != "FILE" or image.is_dirty or image.is_float or image.alpha_mode == "PREMUL":
+            return None
+        try:
+            if image.packed_file:
+                data = bytes(image.packed_file.data)
+            else:
+                with open(bpy.path.abspath(image.filepath_raw, library=image.library), "rb") as handle:
+                    data = handle.read(64 * 1024 * 1024 + 1)
+        except (OSError, RuntimeError):
+            return None
+        return data if len(data) <= 64 * 1024 * 1024 and source_size(data) == tuple(image.size) else None
+
     def texture(image, node, color=False, dry=False):
         """The texture index of an image node's image; `dry` only validates (for the bake pre-pass)."""
         color_space = image.colorspace_settings.name
@@ -76,6 +92,11 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
             raise ValueError(f"Image '{image.name}': unsupported wrapping/filtering")
         if dry:
             return -1
+        carried = source_bytes(image)
+        if carried is not None:
+            image_id = len(images)
+            images.append(carried)
+            return finish_texture(node, image_id, key)
         width, height, values = pixels(image)
         rgba = bytearray(width * height * 4)
         for y in range(height):
@@ -87,6 +108,9 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
                     rgba[(y * width + x) * 4 + c] = round(min(1, max(0, value)) * 255)
         image_id = len(images)
         images.append(png(width, height, rgba))
+        return finish_texture(node, image_id, key)
+
+    def finish_texture(node, image_id, key):
         wrap = 10497 if node.extension == "REPEAT" else 33071
         filtering = 9728 if node.interpolation == "Closest" else 9729
         sampler = len(samplers)

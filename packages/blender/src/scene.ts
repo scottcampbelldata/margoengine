@@ -1,4 +1,4 @@
-import { expandCompact, maxBytes, pngSize, type MargoSection } from './container.js';
+import { expandCompact, imageMimeTypes, imageSize, maxDecodedBytes, type MargoSection } from './container.js';
 import { checkCount } from '../../shared/limits.js';
 import type { GLTFDocument, PreparedGeometry } from '@margoengine/gltf/pbr-model';
 import { validatePreparedGeometry } from '../../shared/prepared-geometry.js';
@@ -106,7 +106,7 @@ export function decodeScene(
       if (!geometry) {
         const count = vertices.byteLength / stride;
         geometryBytes += count * 80 + (indices.byteLength / indexStride) * 4;
-        if (count < 3 || count > 1_000_000 || geometryBytes > maxBytes)
+        if (count < 3 || count > 1_000_000 || geometryBytes > maxDecodedBytes)
           throw new RangeError(
             '.margo geometry exceeds decoded size limit; split the scene into smaller files (3 to 1,000,000 vertices per mesh)',
           );
@@ -133,17 +133,17 @@ export function decodeScene(
       const { bytes } = section(image.section, 8),
         [width, height] = ktx2Size(bytes);
       decoded += width * height * 4;
-      if (decoded > maxBytes)
-        throw new RangeError('.margo images exceed decoded size limit; use textures of at most 4096 x 4096 pixels');
+      if (decoded > maxDecodedBytes)
+        throw new RangeError('.margo images exceed the 2 GiB decoded size limit; use fewer or smaller textures');
       return bytes;
     }
-    if (!image || image.mimeType !== 'image/png' || image.uri !== undefined)
-      throw new TypeError('.margo images must be embedded PNG; export textures as embedded PNG sections, not URIs');
+    if (!image || !imageMimeTypes.includes(image.mimeType as 'image/png') || image.uri !== undefined)
+      throw new TypeError('.margo images must be embedded PNG or JPEG; export textures as embedded sections, not URIs');
     const { bytes } = section(image.section, 4),
-      [width, height] = pngSize(bytes);
+      [width, height] = imageSize(bytes, image.mimeType as string);
     decoded += width * height * 4;
-    if (decoded > maxBytes)
-      throw new RangeError('.margo images exceed decoded size limit; use textures of at most 4096 x 4096 pixels');
+    if (decoded > maxDecodedBytes)
+      throw new RangeError('.margo images exceed the 2 GiB decoded size limit; use fewer or smaller textures');
     return bytes;
   });
   // The untrusted metadata has passed the .margo scene and resource checks above.

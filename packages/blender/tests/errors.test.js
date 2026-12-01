@@ -15,7 +15,7 @@ test('decodeMargo errors name their fix', () => {
     [
       () => {
         const data = bytes();
-        new DataView(data.buffer).setUint32(4, 2, true);
+        new DataView(data.buffer).setUint32(4, 3, true);
         return decodeMargo(data);
       },
       TypeError,

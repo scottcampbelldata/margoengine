@@ -1,7 +1,7 @@
 import type { EngineKernel } from '@margoengine/core';
 import type { PBRModel } from '@margoengine/gltf/pbr-model';
 import { meshoptDecodeVertexBuffer } from '@margoengine/decoders/meshopt';
-import { readContainer, maxBytes, meshoptFlag, type MargoSection } from './container.js';
+import { readContainer, maxBytes, padded, meshoptFlag, type MargoSection } from './container.js';
 import { writeMargo } from './write-container.js';
 import { decodeMargo, parseMargo, type MargoAsset, type MargoOptions } from './index.js';
 import { readResponse } from '../../shared/loading.js';
@@ -58,9 +58,9 @@ export function expandMargoMeshopt(
     return { section: s, size, type, flags, stride: type === 2 ? stride : 4 };
   });
   // Validate aggregate output before any decompression allocation, including alignment and manifest/table overhead.
-  const overhead = 64 + container.sections.length * 16 + ((container.sections[0].bytes.length + 3) & ~3);
-  if (plans.reduce((n, p) => n + ((p.size + 3) & ~3), overhead) > maxBytes)
-    throw new RangeError('Expanded .margo exceeds 256 MiB; split the source scene');
+  const overhead = 64 + container.sections.length * 16 + padded(container.sections[0].bytes.length);
+  if (plans.reduce((n, p) => n + padded(p.size), overhead) > maxBytes)
+    throw new RangeError('Expanded .margo exceeds 8 GiB; split the source scene');
   const sections = plans.map((p) => {
     signal?.throwIfAborted();
     if (p.type === undefined) return plain(p.section);
@@ -136,7 +136,7 @@ export async function parseMargoMeshopt(
 ): Promise<PBRModel> {
   return (options.parse ?? parseMargo)(engine, expandMargoMeshopt(input, options), options);
 }
-/** Fetch a compressed .margo with AbortSignal and the existing 256 MiB bound. */
+/** Fetch a compressed .margo with AbortSignal and the existing 8 GiB bound. */
 export async function loadMargoMeshopt(
   engine: EngineKernel,
   url: string | URL,

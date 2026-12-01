@@ -182,6 +182,41 @@ class FormatTests(unittest.TestCase):
             offset += size + 12
         self.assertEqual(zlib.decompress(compressed), b"\0" + rgba[:8] + b"\0" + rgba[8:])
 
+    def test_file_above_256_mib_is_version_2_with_64_bit_table(self):
+        document, geometry, images = fixture()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "big.margo"
+            format.write(path, document, geometry, images)
+            self.assertEqual(struct.unpack_from("<2I", path.read_bytes(), 0)[1], 1, "small files stay version 1")
+            # A point-cloud file carries one large payload section cheaply.
+            document["pointClouds"] = [{"count": 1, "attributes": {"POSITION": {"byteOffset": 0, "components": 3}}}]
+            size = format.write(path, document, geometry, images, data=bytes(257 * 1024 * 1024))
+            with open(path, "rb") as handle:
+                head = handle.read(64 + 24 * 8)
+            self.assertEqual(size, path.stat().st_size)
+            self.assertGreater(size, 256 * 1024 * 1024)
+            magic, version, low, count, table, flags, stride, high = struct.unpack_from("<8I", head)
+            self.assertEqual((version, table, low + (high << 32)), (2, 64, size))
+            offset = 64 + 24 * count
+            for i in range(count):
+                kind, section_flags, start, length = struct.unpack_from("<2I2Q", head, 64 + 24 * i)
+                self.assertEqual(start, offset)
+                offset += -(-length // 4) * 4
+            self.assertEqual(offset, size)
+
+    def test_source_jpeg_and_rgba_png_pass_through_unchanged(self):
+        jpeg = b"\xff\xd8\xff\xe0\x00\x04\x00\x00" + b"\xff\xc0\x00\x11\x08\x00\x10\x00\x20" + bytes(10) + b"\xff\xd9"
+        self.assertEqual(format.source_size(jpeg), (32, 16))
+        document, geometry, images = fixture()
+        data = format.encode(document, geometry, [jpeg, images[0]])
+        self.assertIn(jpeg, data)
+        manifest_offset, manifest_size = struct.unpack_from("<2I", data, 68)
+        manifest = json.loads(data[manifest_offset:manifest_offset + manifest_size])
+        self.assertEqual([i["mimeType"] for i in manifest["images"]], ["image/jpeg", "image/png"])
+        self.assertEqual(format.source_size(images[0]), (2, 2))
+        self.assertIsNone(format.source_size(format.PNG_SIGNATURE + bytes(30)), "other PNG kinds are re-encoded")
+        self.assertIsNone(format.source_size(b"RIFF....WEBP"))
+
 
 if __name__ == "__main__":
     fixtures = {"--fixture": fixture, "--fixture-compact": compact_fixture, "--fixture-mixed": mixed_fixture}

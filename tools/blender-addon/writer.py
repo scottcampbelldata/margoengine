@@ -1,4 +1,4 @@
-"""Dependency-free .margo v1 writer; see packages/blender/FORMAT.md."""
+"""Dependency-free .margo writer (version 1, or version 2 above 256 MiB); see packages/blender/FORMAT.md."""
 from array import array
 import json
 import os
@@ -7,7 +7,50 @@ import sys
 import tempfile
 import zlib
 
-MAX_BYTES = 256 * 1024 * 1024
+V1_MAX_BYTES = 256 * 1024 * 1024  # version 1 (32-bit offsets) keeps older readers working up to here
+MAX_BYTES = 8 * 1024 ** 3  # version 2 (64-bit offsets) up to here; the loader's own bound is the same
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def image_mime(data):
+    """The MIME type of image bytes the loader decodes (PNG or JPEG), or None."""
+    if data[:8] == PNG_SIGNATURE:
+        return "image/png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    return None
+
+
+def jpeg_size(data):
+    """(width, height) of a JPEG from its first frame header, or None when it has none."""
+    at = 2
+    while at + 9 < len(data) and data[at] == 0xFF:
+        marker = data[at + 1]
+        if marker == 0xFF:
+            at += 1
+        elif 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            height, width = struct.unpack_from(">HH", data, at + 5)
+            return width, height
+        elif marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            at += 2
+        else:
+            at += 2 + struct.unpack_from(">H", data, at + 2)[0]
+    return None
+
+
+def png_rgba8(data):
+    """(width, height) when `data` is the non-interlaced 8-bit RGBA PNG the loader reads, else None."""
+    if len(data) < 33 or data[:8] != PNG_SIGNATURE or data[12:16] != b"IHDR":
+        return None
+    width, height, depth, kind, _, _, interlace = struct.unpack_from(">IIBBBBB", data, 16)
+    return (width, height) if (depth, kind, interlace) == (8, 6, 0) else None
+
+
+def source_size(data):
+    """(width, height) of an image the loader decodes as is (RGBA8 PNG or JPEG, at most 4096 a side), else None."""
+    kind = image_mime(data)
+    size = png_rgba8(data) if kind == "image/png" else jpeg_size(data) if kind else None
+    return size if size and 0 < size[0] <= 4096 and 0 < size[1] <= 4096 else None
 
 
 def png(width, height, rgba):
@@ -22,7 +65,7 @@ def png(width, height, rgba):
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
-def encode(document, geometry, images=(), animation=b"", data=b"", vdbs=()):
+def plan(document, geometry, images=(), animation=b"", data=b"", vdbs=()):
     """`animation` holds the animated scene's skins, morph targets and keyframes; bufferViews name it as `section: "data"`.
     `data` holds the Float32 curve and point attributes the manifest's `curves` and `pointClouds` view, and `vdbs` the
     OpenVDB file of each of its `volumes`, by the index each volume's `section` gives."""
@@ -70,7 +113,7 @@ def encode(document, geometry, images=(), animation=b"", data=b"", vdbs=()):
         if not primitives:
             raise ValueError("Mesh has no triangles")
         doc["meshes"].append(dict(field, primitives=primitives))
-    doc["images"] = [{"section": add(4, image), "mimeType": "image/png"} for image in images]
+    doc["images"] = [{"section": add(4, image), "mimeType": image_mime(image) or "image/png"} for image in images]
     if animation:
         data_section = len(sections)
         sections.append((5, bytes(animation), 0))
@@ -114,29 +157,46 @@ def encode(document, geometry, images=(), animation=b"", data=b"", vdbs=()):
     if len(manifest) > 1024 * 1024 or not 3 <= len(sections) <= 4096:
         raise ValueError(".margo manifest/section budget exceeded")
     sections[0] = (1, manifest, 0)
-    offset = 64 + 16 * len(sections)
-    table, payload = [], []
-    for kind, data, flags in sections:
-        table.append(struct.pack("<4I", kind, offset, len(data), flags))
-        padded = data + b"\0" * (-len(data) % 4)
-        payload.append(padded)
-        offset += len(padded)
-    if offset > MAX_BYTES:
-        raise ValueError(".margo exceeds 256 MiB")
-    header = struct.pack("<16I", 0x4F47524D, 1, offset, len(sections), 64, 1 if animation else 2 if shapes else 0, 80, *([0] * 9))
-    return header + b"".join(table) + b"".join(payload)
+    # Version 1 while the file fits 256 MiB; version 2 widens each table row to 24 bytes with 64-bit offset and size.
+    padded = [-(-len(data) // 4) * 4 for _, data, _ in sections]
+    version = 1 if 64 + 16 * len(sections) + sum(padded) <= V1_MAX_BYTES else 2
+    row = 16 if version == 1 else 24
+    total = 64 + row * len(sections) + sum(padded)
+    if total > MAX_BYTES:
+        raise ValueError(".margo exceeds 8 GiB; split the scene")
+    offset = 64 + row * len(sections)
+    table = []
+    for (kind, data, flags), size in zip(sections, padded):
+        table.append(struct.pack("<4I", kind, offset, len(data), flags) if version == 1
+                     else struct.pack("<2I2Q", kind, flags, offset, len(data)))
+        offset += size
+    flag = 1 if animation else 2 if shapes else 0
+    header = struct.pack("<16I", 0x4F47524D, version, total & 0xFFFFFFFF, len(sections), 64, flag, 80, total >> 32, *([0] * 8))
+    return [header, *table], [data for _, data, _ in sections]
+
+
+def encode(document, geometry, images=(), animation=b"", data=b"", vdbs=()):
+    """The whole file as bytes (tests and small scenes); `write` streams it instead."""
+    head, payload = plan(document, geometry, images, animation, data, vdbs)
+    return b"".join(head) + b"".join(p + b"\0" * (-len(p) % 4) for p in payload)
 
 
 def write(path, document, geometry, images=(), animation=b"", data=b"", vdbs=()):
-    data = encode(document, geometry, images, animation, data, vdbs)
+    """Writes atomically, section by section, so a multi-GiB file never exists twice in memory."""
+    head, payload = plan(document, geometry, images, animation, data, vdbs)
     destination = os.path.abspath(path)
     temporary = None
+    size = 0
     try:
         with tempfile.NamedTemporaryFile(dir=os.path.dirname(destination), delete=False) as output:
             temporary = output.name
-            output.write(data)
+            for part in head:
+                size += output.write(part)
+            for part in payload:
+                size += output.write(part)
+                size += output.write(b"\0" * (-len(part) % 4))
         os.replace(temporary, destination)
     finally:
         if temporary and os.path.exists(temporary):
             os.unlink(temporary)
-    return len(data)
+    return size

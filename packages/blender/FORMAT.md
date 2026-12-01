@@ -1,6 +1,6 @@
-# .margo v1
+# .margo v1 and v2
 
-All numeric binary fields are little-endian. Maximum file length is 256 MiB. Offsets below are byte offsets from the start of the file, independent of any enclosing ArrayBuffer view. Files and all sections are padded to four-byte boundaries. Padding is not included in section lengths.
+All numeric binary fields are little-endian. Maximum file length is 8 GiB. A file of at most 256 MiB is version 1; a larger one is version 2, which differs only in the header length and the section table (see "Version 2" below). Readers accept both; the writers emit version 1 whenever the file fits, so older readers keep opening ordinary files. Decoded geometry and decoded images are each bounded at 2 GiB per file. Offsets below are byte offsets from the start of the file, independent of any enclosing ArrayBuffer view. Files and all sections are padded to four-byte boundaries. Padding is not included in section lengths.
 
 ## Header: 64 bytes
 
@@ -15,6 +15,10 @@ All numeric binary fields are little-endian. Maximum file length is 256 MiB. Off
 | 24 | Default vertex stride, `80`; a type-2 section's compact layout flag overrides it to `24` |
 | 28..60 | Reserved, always `0` |
 
+## Version 2 (files above 256 MiB)
+
+Header word 1 is `2`, word 2 holds the low 32 bits of the file length and word 7 (reserved in version 1) the high 32 bits. Each section table row is 24 bytes: `type` (uint32), `flags` (uint32), `offset` (uint64), `byteLength` (uint64); every other rule (payload order, padding, offsets equal to the padded end of the previous payload) is unchanged. The Python writer streams the sections to disk one at a time, and `loadMargo` reads a download into one buffer of the declared length (`Content-Length`) with `AbortSignal` and an `onProgress(loaded, total)` callback, so a 1-2 GB file is held once. A file over 8 GiB is refused by name.
+
 ## Section table
 
 Immediately after the header, each section has four uint32 fields: `type`, `offset`, `byteLength`, `flags`. These section headers describe the mesh buffers referenced by each primitive. Type-2 flags select the vertex layout; type-3 flags select the index format. Other section types require zero flags. Unknown values and combined index flags are rejected. Payloads follow the table in table order. Each offset must equal the padded end of the previous payload (or table for the first). Overlapping sections, unknown types, gaps and trailing data are rejected. Shared resources reference the same section ID rather than overlapping table entries. Compact/PBR vertices and uint16/uint32 indices may coexist in one file. Existing v1 files use zero flags and retain their original layouts; older readers reject the new flags explicitly.
@@ -24,7 +28,7 @@ Immediately after the header, each section has four uint32 fields: `type`, `offs
 | 1 | UTF-8 JSON manifest; only section 0; maximum 1 MiB |
 | 2 | Packed vertices; nonzero multiple of 80 bytes (flags `0`) or 24 bytes (flags `1`) |
 | 3 | Triangle indices; nonzero multiple of 6 bytes (UINT16) or 12 bytes (UINT32) |
-| 4 | Embedded RGBA8, non-interlaced PNG |
+| 4 | Embedded image: RGBA8 non-interlaced PNG, or a JPEG (`images[i].mimeType` says which) |
 | 5 | Animation data (animated files only): skin influences, inverse bind matrices, morph deltas and keyframes |
 | 8 | Embedded KTX 2.0 texture (Basis Universal), static files only; see "KTX2 textures" |
 
@@ -44,7 +48,7 @@ The manifest uses glTF 2.0 conventions for `asset`, `nodes`, `scenes`, `scene`, 
 
 `meshes[i].primitives[j]` contains `vertices` and `indices` as zero-based section IDs of types 2 and 3, plus an optional material index. `mode` may be omitted or equal 4. The exporter also records local `bounds` as `[minX,minY,minZ,maxX,maxY,maxZ]`; the renderer computes world bounds from geometry. Primitive accessors, morph targets and extensions are prohibited.
 
-`images[i]` contains a type-4 `section` ID and `mimeType: "image/png"`. External image URIs are prohibited. PNG header dimensions are checked before decoding; decoded dimensions must match. Dimensions are 1..4096 and aggregate decoded RGBA storage is bounded at 256 MiB.
+`images[i]` contains a type-4 `section` ID and `mimeType: "image/png"` or `"image/jpeg"`. The exporter carries an unedited 8-bit file image (RGBA8 PNG or JPEG, 4096 pixels or less a side, size matching Blender's) as its own bytes, without re-encoding; generated, edited, float, premultiplied or other-format images (WebP, TIFF, 16-bit PNG) are re-encoded as PNG. KTX2 sources use the type-8 section below. External image URIs are prohibited. PNG header dimensions are checked before decoding; decoded dimensions must match. Dimensions are 1..4096 and aggregate decoded RGBA storage is bounded at 2 GiB.
 
 Nodes use TRS (quaternion xyzw) or an affine, non-sheared column-major matrix. They may reference meshes and use children with the existing PBR hierarchy rules. The exporter flattens evaluated world transforms to root-level TRS. Object metadata is `extras.margo: {id: string, properties: {...}}`; runtime handles are allocated independently.
 
@@ -71,7 +75,7 @@ All values must be finite. Each primitive has 3..1,000,000 vertices and triangle
 
 Meshes without UVs, tangents or vertex colors use this layout. Positions and normals have the same finite-value, unit-vector and vertex/index limits as PBR vertices. The writer accepts `stride: 24` on a primitive and encodes it as a vertex-section flag, omitting it from the manifest. Omitted stride defaults to `80`.
 
-The reader expands each shared compact geometry once into the existing PBR renderer layout: position w = 1, normal w = 0, zero tangents/UVs and white vertex color. PBR vertices and uint32 indices remain typed-array views of the input. Aggregate decoded geometry, including expanded vertices and indices, is bounded at 256 MiB before allocation. GPU uploads copy bytes. Unknown versions, default strides and layout flags fail explicitly; this file is not a dump of the engine's Wasm memory or device-specific uniforms.
+The reader expands each shared compact geometry once into the existing PBR renderer layout: position w = 1, normal w = 0, zero tangents/UVs and white vertex color. PBR vertices and uint32 indices remain typed-array views of the input. Aggregate decoded geometry, including expanded vertices and indices, is bounded at 2 GiB before allocation. GPU uploads copy bytes. Unknown versions, default strides and layout flags fail explicitly; this file is not a dump of the engine's Wasm memory or device-specific uniforms.
 
 ## Components (`margo:` tags)
 
