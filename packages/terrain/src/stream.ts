@@ -81,6 +81,13 @@ export interface TerrainStreamOptions extends Omit<TerrainOptions, 'textures' | 
    */
   readonly tint?: boolean;
   /**
+   * Stream a hole mask with the heights (`TerrainTextures.holes`, see `@margoengine/terrain/holes`): a tile may give
+   * `holes`, RGBA bytes whose R is under 128 where the ground is not drawn (a tunnel mouth, a mine shaft, a cellar), so
+   * a cut follows its tile as the window moves. Texels not loaded yet, and tiles without `holes`, are ground. The near
+   * window only: the far ring's coarse ground shows no holes. Default false.
+   */
+  readonly holes?: boolean;
+  /**
    * Draw coarser ground past the window: `terrainFar({ scale, load })` from `@margoengine/terrain/far`, a second window
    * of bigger tiles the heights blend into with distance. With it, `levels` defaults to enough rings to reach the far
    * ring's edge. Default: none (nothing past the window is drawn).
@@ -162,6 +169,8 @@ export class TerrainStream implements EnginePlugin {
   readonly normals?: Uint8Array;
   /** CPU copy of the tint with `tint`, RGBA bytes as `heights`; else undefined. */
   readonly tint?: Uint8Array;
+  /** CPU copy of the hole mask with `holes`, RGBA bytes as `heights` (R 0 a hole); else undefined. */
+  readonly holes?: Uint8Array;
   /** With `far`: the far ring's own window of tiles. */
   readonly far?: TerrainTiles;
   disposed = false;
@@ -205,7 +214,7 @@ export class TerrainStream implements EnginePlugin {
     const local = engine.camera.position,
       shift = o.floatingOrigin?.origin,
       at = shift ? [local[0] + shift[0], local[1] + shift[1], local[2] + shift[2]] : local;
-    const open = (size: typeof near, load: TerrainStreamLoad, weightArray: boolean): TileWindow =>
+    const open = (size: typeof near, load: TerrainStreamLoad, weightArray: boolean, holes = false): TileWindow =>
       new TileWindow(
         {
           ...size,
@@ -214,6 +223,7 @@ export class TerrainStream implements EnginePlugin {
           weights: o.weights ?? 0,
           normals: !!o.normals,
           tint: !!o.tint,
+          holes,
           weightArray,
           fill: o.fill ?? 0,
           retries: o.retries ?? 2,
@@ -225,12 +235,13 @@ export class TerrainStream implements EnginePlugin {
         () => this.terrain.invalidate(),
         () => this.#settle(),
       );
-    this.#near = open(near, o.load, false);
+    this.#near = open(near, o.load, false, !!o.holes);
     this.columns = this.#near.columns;
     this.heights = this.#near.heights;
     this.weights = this.#near.weights;
     this.normals = this.#near.normals;
     this.tint = this.#near.tint;
+    this.holes = this.#near.holes;
     if (far) this.far = this.#far = open(far, o.far!.load, true);
     const spacing = o.tileSize / o.tileTexels,
       side = (this.columns - 1) * spacing;
@@ -402,6 +413,7 @@ export class TerrainStream implements EnginePlugin {
       ...(w.length ? { weights: w.length === 1 ? [w[0], w[0]] : w } : {}),
       ...(t.normals ? { normalmap: t.normals } : {}),
       ...(t.tint ? { tint: t.tint } : {}),
+      ...(t.holes ? { holes: t.holes } : {}),
       ...(source ? { source } : {}),
     };
   };

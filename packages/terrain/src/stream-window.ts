@@ -22,6 +22,11 @@ export interface TerrainStreamTile {
    * layers move toward it), the `TerrainTextures.tint` texels for this tile. Optional: a tile without it is untinted.
    */
   readonly tint?: Uint8Array;
+  /**
+   * With `TerrainStreamOptions.holes`: RGBA bytes (4 per texel), R under 128 where the ground is cut (a tunnel mouth, a
+   * shaft), 255 elsewhere: the `TerrainTextures.holes` texels for this tile. Optional: a tile without it has no hole.
+   */
+  readonly holes?: Uint8Array;
 }
 
 /** What changed in the heightmap: a band of rows uploaded, or the whole window moved (`shifted`). Texel rectangle. */
@@ -52,6 +57,8 @@ export interface TerrainTiles {
   readonly normals?: Uint8Array;
   /** CPU copy of the tint with `tint`, RGBA bytes as `heights`; else undefined. */
   readonly tint?: Uint8Array;
+  /** CPU copy of the hole mask with `holes`, RGBA bytes as `heights` (R 0 a hole); else undefined. */
+  readonly holes?: Uint8Array;
   /** World XZ of the window's first texel; moves by whole tiles. */
   readonly origin: readonly [number, number];
   /** Tile index of the window's minimum corner. */
@@ -75,6 +82,8 @@ export interface TileWindowConfig {
   readonly weights: number;
   readonly normals: boolean;
   readonly tint: boolean;
+  /** Stream a hole mask (`TerrainTextures.holes`). */
+  readonly holes?: boolean;
   /** The weight textures as the layers of one array texture. */
   readonly weightArray: boolean;
   readonly fill: number;
@@ -154,6 +163,7 @@ export class TileWindow implements TerrainTiles {
   readonly weights: readonly Uint8Array[];
   readonly normals?: Uint8Array;
   readonly tint?: Uint8Array;
+  readonly holes?: Uint8Array;
   /** The arrays `tile` and `origin` return, moved in place with the window (the terrain reads `origin` every frame). */
   readonly tile: [number, number] = [0, 0];
   readonly origin: [number, number] = [0, 0];
@@ -201,6 +211,12 @@ export class TileWindow implements TerrainTiles {
       this.tint = new Uint8Array(texels * 4);
       this.#planes.push({ data: this.tint, fill: none, format: 'rgba8unorm-srgb', layer: 0, pick: (t) => t.tint });
     }
+    if (c.holes) {
+      // Ground everywhere until a tile says otherwise.
+      const ground: [number, number, number, number] = [255, 255, 255, 255];
+      this.holes = filled(texels, ground);
+      this.#planes.push({ data: this.holes, fill: ground, format: 'rgba8unorm', layer: 0, pick: (t) => t.holes });
+    }
     this.#place(
       Math.round((x - c.lattice[0]) / c.tileSize - c.window / 2),
       Math.round((z - c.lattice[1]) / c.tileSize - c.window / 2),
@@ -213,14 +229,17 @@ export class TileWindow implements TerrainTiles {
     weights: GPUTexture[];
     normals?: GPUTexture;
     tint?: GPUTexture;
+    holes?: GPUTexture;
   } {
     const w = this.weights.length,
-      planes = this.#planes;
+      planes = this.#planes,
+      of = (data?: Uint8Array) => (data ? planes.find((plane) => plane.data === data)!.texture : undefined);
     return {
       height: this.#height!,
       weights: planes.slice(0, w).map((plane) => plane.texture!),
-      normals: this.normals ? planes[w].texture : undefined,
-      tint: this.tint ? planes[planes.length - 1].texture : undefined,
+      normals: of(this.normals),
+      tint: of(this.tint),
+      holes: of(this.holes),
     };
   }
 
@@ -442,14 +461,16 @@ export class TileWindow implements TerrainTiles {
       (weights > 0 &&
         (!Array.isArray(tile.weights) || tile.weights.length !== weights || tile.weights.some((w) => !bytes(w)))) ||
       (this.normals && !bytes(tile.normals)) ||
-      (tile.tint !== undefined && (!this.tint || !bytes(tile.tint)))
+      (tile.tint !== undefined && (!this.tint || !bytes(tile.tint))) ||
+      (tile.holes !== undefined && (!this.holes || !bytes(tile.holes)))
     )
       throw new RangeError(
         `Invalid terrain stream tile; give ${texels} finite float32 heights, ${weights} weight arrays of ${texels * 4} bytes` +
           (this.normals ? `, normals of ${texels * 4} bytes` : '') +
           (this.tint
-            ? ` and, if any, a tint of ${texels * 4} bytes.`
-            : ' and no tint (the stream has no tint option).'),
+            ? ` and, if any, a tint of ${texels * 4} bytes`
+            : ' and no tint (the stream has no tint option)') +
+          (this.holes ? `, and if any, holes of ${texels * 4} bytes.` : ', and no holes (the stream has no holes option).'),
       );
     return tile;
   }

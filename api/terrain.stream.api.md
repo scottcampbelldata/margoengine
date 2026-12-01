@@ -14,6 +14,7 @@ export class TerrainStream implements EnginePlugin {
     readonly weights: readonly Uint8Array[];
     readonly normals?: Uint8Array;
     readonly tint?: Uint8Array;
+    readonly holes?: Uint8Array;
     readonly far?: TerrainTiles;
     disposed: boolean;
     private constructor();
@@ -76,6 +77,7 @@ export interface TerrainStreamOptions extends Omit<TerrainOptions, 'textures' | 
     readonly retryDelay?: number;
     readonly normals?: boolean;
     readonly tint?: boolean;
+    readonly holes?: boolean;
     readonly far?: TerrainStreamFar;
 }
 
@@ -84,6 +86,7 @@ export interface TerrainStreamTile {
     readonly weights?: readonly Uint8Array[];
     readonly normals?: Uint8Array;
     readonly tint?: Uint8Array;
+    readonly holes?: Uint8Array;
 }
 
 export interface TerrainStreamWindow extends TerrainTiles {
@@ -102,6 +105,7 @@ export interface TerrainTiles {
     readonly weights: readonly Uint8Array[];
     readonly normals?: Uint8Array;
     readonly tint?: Uint8Array;
+    readonly holes?: Uint8Array;
     readonly origin: readonly [number, number];
     readonly tile: readonly [number, number];
     readonly version: number;

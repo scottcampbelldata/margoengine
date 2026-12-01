@@ -62,7 +62,15 @@ await runSuite(
             normals.set([nx / l, 1 / l, nz / l].map((c) => Math.round((c * 0.5 + 0.5) * 255)).concat(255), k * 4);
           }
           const tint = (i + j) % 2 ? undefined : new Uint8Array(T * T * 4).map((_, k) => [200, 40, 40, 180][k % 4]);
-          tiles.set(`${i},${j}`, { heights, weights: [weights], normals, ...(tint ? { tint } : {}) });
+          // A tunnel mouth cut in the middle tile: a disc of a third of the tile where the ground is not drawn.
+          const holes =
+            i === 1 && j === 1
+              ? new Uint8Array(T * T * 4).map((_, k) => {
+                  const t = k >> 2, u = (t % T) / T - 0.5, v = Math.floor(t / T) / T - 0.5;
+                  return u * u + v * v < 1 / 36 ? 0 : 255;
+                })
+              : undefined;
+          tiles.set(`${i},${j}`, { heights, weights: [weights], normals, ...(tint ? { tint } : {}), ...(holes ? { holes } : {}) });
         }
       // The window the stream should hold for minimum tile (x, z): the mosaic, empty tiles at fill 0 and no weight.
       const expected = (x, z) => {
@@ -70,7 +78,9 @@ await runSuite(
           weights = new Uint8Array(N * N * 4),
           // Unloaded or empty: normals straight up, no tint.
           normals = new Uint8Array(N * N * 4).map((_, k) => [128, 255, 128, 255][k % 4]),
-          tint = new Uint8Array(N * N * 4);
+          tint = new Uint8Array(N * N * 4),
+          // Unloaded or without holes: ground.
+          holes = new Uint8Array(N * N * 4).fill(255);
         for (let j = 0; j < W; j++)
           for (let i = 0; i < W; i++) {
             const tile = tiles.get(`${x + i},${z + j}`);
@@ -80,9 +90,10 @@ await runSuite(
               weights.set(tile.weights[0].subarray(r * T * 4, (r + 1) * T * 4), ((j * T + r) * N + i * T) * 4);
               normals.set(tile.normals.subarray(r * T * 4, (r + 1) * T * 4), ((j * T + r) * N + i * T) * 4);
               if (tile.tint) tint.set(tile.tint.subarray(r * T * 4, (r + 1) * T * 4), ((j * T + r) * N + i * T) * 4);
+              if (tile.holes) holes.set(tile.holes.subarray(r * T * 4, (r + 1) * T * 4), ((j * T + r) * N + i * T) * 4);
             }
           }
-        return { heights, weights, normals, tint };
+        return { heights, weights, normals, tint, holes };
       };
       const layers = [0, 1, 2, 3].map((i) => ({ height: [-1e5, 1e5], slope: [0, 1], scale: 0.002, tint: i < 2 })),
         colors = (device) => {
@@ -131,6 +142,7 @@ await runSuite(
         weights: 1,
         normals: true,
         tint: true,
+        holes: true,
         budget,
         colors,
         async load(x, z, signal) {
@@ -199,7 +211,9 @@ await runSuite(
             Math.abs(stream.weights[0][k] - want.weights[k]),
             Math.abs(stream.normals[k] - want.normals[k]),
             Math.abs(stream.tint[k] - want.tint[k]),
+            Math.abs(stream.holes[k] - want.holes[k]),
           );
+        const cut = want.holes.filter((v, k) => k % 4 === 0 && v === 0).length;
         // The same window drawn by a plain terrain from the whole arrays.
         look(reference.engine, x, z);
         const plain = Terrain.attach(reference.engine, {
@@ -215,7 +229,9 @@ await runSuite(
               tint = gpu.createTexture({ size: [N, N], format: 'rgba8unorm-srgb', usage: 6 });
             gpu.queue.writeTexture({ texture: normalmap }, want.normals, { bytesPerRow: N * 4 }, [N, N]);
             gpu.queue.writeTexture({ texture: tint }, want.tint, { bytesPerRow: N * 4 }, [N, N]);
-            return { heightmap, layers: colors(gpu), weights: [weight, weight], normalmap, tint };
+            const holes = gpu.createTexture({ size: [N, N], format: 'rgba8unorm', usage: 6 });
+            gpu.queue.writeTexture({ texture: holes }, want.holes, { bytesPerRow: N * 4 }, [N, N]);
+            return { heightmap, layers: colors(gpu), weights: [weight, weight], normalmap, tint, holes };
           },
         });
         streamed.engine.render({ delta: 1 / 60 });
@@ -244,6 +260,7 @@ await runSuite(
           cpuWorst,
           gpuWorst,
           weightWorst,
+          cut,
           pictureWorst,
           ground,
           resident: [0, 1].flatMap((j) => [0, 1].map((i) => stream.resident(tx + i, tz + j))),
@@ -386,6 +403,8 @@ await runSuite(
       assert.equal(stop.weightWorst, 0, `${at}: weights`);
       assert.equal(stop.pictureWorst, 0, `${at}: streamed picture equals the whole terrain's`);
     }
+    // A window over the middle tile holds its tunnel mouth: the cut cells stream with the heights and draw as holes.
+    assert.ok(result.out.some((stop) => stop.cut > 0), 'a window holds the cut tile');
     // Real relief in view at the stops over the data (the teleport stop is flat empty ground).
     assert.ok(result.out[0].ground > 1000, `ground drawn: ${result.out[0].ground} pixels`);
     assert.ok(result.worstFrame <= result.budget, `frame uploads within the budget: ${result.worstFrame}`);

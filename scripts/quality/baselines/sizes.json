@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25619225,
+  "total": 25620317,
   "history": [
     {
       "date": "2026-10-24",
@@ -17719,6 +17719,12 @@
       "commit": "HEAD",
       "reason": "lightmap/apply 6405 to 6882 B gzip: ambient 'occlude' (the live ambient times the bake's sky visibility, so a bake's sky is not counted twice), live intensity and ambient on an application (a carriage's bake and ambient go dark in a tunnel), and the sky visibility kept in bake files. All of it lives on the application it controls; a separate entry would wrap applyLightmap. Core plus stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-12-01",
+      "commit": "HEAD",
+      "reason": "terrain/stream 21416 to 21530 B gzip: streamed hole masks (holes: true, a tile's cut cells, a tunnel mouth, stream and scroll with its heights). It is one more plane of the window the tint and normals already stream; a separate entry would duplicate the window. The budget also takes in the entry's earlier growth to 21416 B past its 21084 B ceiling. Core plus stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -19248,7 +19254,7 @@
     "@margoengine/terrain/scour": 3012,
     "@margoengine/terrain/sculpt": 4873,
     "@margoengine/terrain/settings": 2711,
-    "@margoengine/terrain/stream": 21084,
+    "@margoengine/terrain/stream": 22176,
     "@margoengine/terrain/wet-ground": 3443,
     "@margoengine/text": 16729,
     "@margoengine/text/animate": 11627,

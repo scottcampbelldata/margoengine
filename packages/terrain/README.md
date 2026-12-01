@@ -754,6 +754,9 @@ With `normals: true` each tile with data also gives `normals` (RGBA bytes, XYZ e
 terrain shades with in place of normals from its heights, so lighting keeps detail finer than the height samples; with
 `tint: true` (and weights) a tile may give `tint` (sRGB RGBA bytes), which layers marked `tint: true` move toward by
 its A, a draped photograph or a season map. Both stream, scroll and restore with the heights.
+With `holes: true` a tile may give `holes` (RGBA bytes, R under 128 where the ground is cut: a tunnel mouth, a shaft),
+the `TerrainTextures.holes` of `@margoengine/terrain/holes` streamed with the tile, so a cut follows its ground as the
+window moves (tiles without it, and tiles not loaded yet, are ground); the far ring shows no holes.
 
 ```ts
 import {Engine} from 'margoengine/core';

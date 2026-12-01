@@ -133,6 +133,7 @@ interface TerrainStreamTile {
     readonly weights?: readonly Uint8Array[];
     readonly normals?: Uint8Array;
     readonly tint?: Uint8Array;
+    readonly holes?: Uint8Array;
 }
 
 interface TerrainStreamWindow extends TerrainTiles {
@@ -162,6 +163,7 @@ interface TerrainTiles {
     readonly weights: readonly Uint8Array[];
     readonly normals?: Uint8Array;
     readonly tint?: Uint8Array;
+    readonly holes?: Uint8Array;
     readonly origin: readonly [number, number];
     readonly tile: readonly [number, number];
     readonly version: number;
