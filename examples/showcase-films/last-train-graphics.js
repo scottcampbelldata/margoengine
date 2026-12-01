@@ -15,6 +15,8 @@ import { Line, Lines } from '@margoengine/lines';
 import { Material, Texture, createMesh } from '@margoengine/materials';
 import { Text, TextRenderer } from '@margoengine/text';
 import { GlyphFieldFont } from '@margoengine/text/outline';
+import { legibleStyle, scrimOpacity } from '@margoengine/text/legible';
+import { CARTOGRAPHIC_LIGHTS, filterHeights, reliefExaggeration, reliefImage } from '@margoengine/sciviz/contour2d';
 import { asset as libraryAsset } from './assets.js';
 import { clamp, ease, mix, ramp, rng } from './film.js';
 import { CARD_IN, CARD_OUT, cameraPath, cardFade, cardSpan } from './last-train-motion.js';
@@ -76,7 +78,7 @@ export const LOOK = {
   ambient: [0.55, 0.62, 0.72],
   environment: 0.62,
   sky: { zenith: [0.13, 0.16, 0.2], horizon: [0.34, 0.33, 0.31], ground: [0.1, 0.11, 0.12] },
-  exposure: 0.42,
+  exposure: { 'c1-gradient': 0.7, 'c2-gauge': 0.62 }[GRAPHIC.name] ?? 0.42,
   contrast: 1.04,
   bloom: 0.14,
   grain: 0.06,
@@ -206,15 +208,28 @@ export async function houseFonts(signal) {
  * so a 4K frame would draw them half as thick. `stage` sets the scale from the canvas height, and no line is thinner
  * than MIN_LINE CSS pixels, so a phone-sized frame keeps every line legible.
  */
-let lineScale = 1;
+/** Lines are measured on a 1080-pixel frame (`Lines` referenceHeight), so a 4K master draws them in the same proportion. */
+const REFERENCE_HEIGHT = 1080;
 const MIN_LINE = 2;
 /** The smallest label size (layout pixels of 1080): a 22 px label is 7 px high on a phone watching 360p, so none is set smaller than 26. */
-const MIN_LABEL = 26;
+const MIN_LABEL = 34;
+
+/**
+ * Text options that keep a label legible on any picture: the dark halo `@margoengine/text/legible` computes so the fill holds 4.5:1
+ * (WCAG AA) against the halo over the worst background, `size` the text's font size.
+ */
+function halo(color, size = 1) {
+  const l = legibleStyle(linear(color).map((v) => Math.min(1, v)));
+  return { outlineColor: l.outlineColor, outlineWidth: l.outlineWidthEm * size, outlineOpacity: l.outlineOpacity, shadowColor: l.shadowColor, shadowOpacity: l.shadowOpacity, shadowBlur: l.shadowBlurEm * size, shadowOffset: [0, -0.02 * size] };
+}
 
 /** A line that draws itself on: `reveal(s)` shows its first s of length (world units), `glow` lights a moving head. */
 class DrawLine {
-  constructor(lines, points, { width = 4, color = HOUSE.paper, opacity = 1, onTop = false, dashed = false, dash = 1, bias = 0, glow = 1 } = {}) {
-    width = Math.max(width * lineScale, MIN_LINE);
+  constructor(lines, points, { width = 4, color = HOUSE.paper, opacity = 1, onTop = false, dashed = false, dash = 1, bias = 0, glow = 1, casing = 1.5 } = {}) {
+    width = Math.max(width, MIN_LINE);
+    // A dark casing wider than the line by `casing` px each side, drawn first, so the line reads on any ground.
+    this.under = casing && !dashed ? lines.add(new Line({ positions: points.flat(), width: width + 2 * casing, opacity: 0.8 * opacity, onTop, depthBias: bias * 0.5, cap: 'round', join: 'round' })) : null;
+    this.under?.material.color.set(linear(HOUSE.ink, 0.6));
     this.points = points;
     this.cum = lengths(points);
     this.length = this.cum.at(-1);
@@ -228,12 +243,17 @@ class DrawLine {
   /** Show the first `fraction` of the line (0 hides it). */
   reveal(fraction, opacity = 1) {
     this.line.visible = fraction > 0 && opacity > 0;
+    if (this.under) {
+      this.under.visible = this.line.visible;
+      this.under.material.opacity = 0.8 * clamp(opacity);
+    }
     this.line.material.opacity = clamp(opacity);
     const s = clamp(fraction) * this.length;
     if (fraction > 0 && s !== this.shown) {
       const pts = upTo(this.points, this.cum, s);
       if (pts.length < 2) pts.push(pts[0]);
       this.line.setPositions(pts.flat());
+      this.under?.setPositions(pts.flat());
       this.shown = s;
     }
   }
@@ -244,6 +264,7 @@ class DrawLine {
     this.line.material.color.set([1, 1, 1]);
     this.line.material.colorMode = 'set';
     this.line.setPositions(this.points.flat(), colors);
+    this.under?.setPositions(this.points.flat());
     this.shown = this.length;
   }
   set color(rgb) {
@@ -269,14 +290,14 @@ class Pin {
         anchorX: 'center',
         anchorY: 'bottom',
         color: linear(color, 1.25),
-        shadowOpacity: 0.55,
-        shadowBlur: 0.08,
-        shadowOffset: [0.03, -0.05],
+        ...halo(color),
         billboard: true,
         onTop: true,
       }),
     );
-    this.leader = leader ? new DrawLine(lines, [point, point], { width: 1.6, color, onTop: true, glow: 1.2 }) : null;
+    // A leader of at least 2 px with a dot at its anchor, both cased in dark.
+    this.leader = leader ? new DrawLine(lines, [point, point], { width: 2.4, color, onTop: true, glow: 1.2, casing: 1.2 }) : null;
+    this.dot = leader ? new DrawLine(lines, [point, point], { width: 9, color, onTop: true, glow: 1.2, casing: 2 }) : null;
     this.opacity = 0;
   }
   /** Place for a view: `pixel` is world units per screen pixel at distance 1 (2 tan(fov / 2) / 1080). */
@@ -291,7 +312,12 @@ class Pin {
       this.leader.cum = lengths(this.leader.points);
       this.leader.length = this.leader.cum.at(-1);
       this.leader.shown = -1;
-      this.leader.reveal(clamp(opacity * 1.5), clamp(opacity) * 0.8);
+      this.leader.reveal(clamp(opacity * 1.5), clamp(opacity) * 0.95);
+      this.dot.points = [this.point, add(this.point, [0, 0.3 * k, 0])];
+      this.dot.cum = lengths(this.dot.points);
+      this.dot.length = this.dot.cum.at(-1);
+      this.dot.shown = -1;
+      this.dot.reveal(clamp(opacity * 1.5), clamp(opacity));
     }
   }
 }
@@ -330,9 +356,7 @@ function screenText(text, font, words, { size, color = HOUSE.paper, align = 'cen
       anchorX: align,
       anchorY: 'middle',
       color: linear(color, 1.3),
-      shadowOpacity: shadow,
-      shadowBlur: size * 0.09,
-      shadowOffset: [size * 0.02, -size * 0.05],
+      ...halo(color, size),
       billboard: true,
       onTop: true,
     }),
@@ -356,17 +380,18 @@ function screenText(text, font, words, { size, color = HOUSE.paper, align = 'cen
 export async function houseCards(engine, timeline, { signal } = {}) {
   const type = await houseFonts(signal);
   const text = TextRenderer.attach(engine, { name: 'text:cards' });
-  lineScale = (engine.canvas.clientHeight || 1080) / 1080;
-  const lines = new Lines({ name: 'lines:cards', order: 24 });
+  const lines = new Lines({ name: 'lines:cards', order: 24, referenceHeight: REFERENCE_HEIGHT });
   engine.use(lines);
   const screen = new Screen(engine);
   // Each card's span is cut to the house limit (last-train-motion.js cardSpan: 10 s for all but the count card).
-  const cards = timeline.map((entry) => ({ ...entry, ...cardSpan(entry), parts: CARDS[entry.card](text, lines, type, entry) }));
+  const cards = timeline.map((entry) => ({ ...entry, ...cardSpan(entry), panel: scrim(lines), parts: CARDS[entry.card](text, lines, type, entry) }));
   return {
     apply(view, time) {
       screen.frame(view);
       for (const c of cards) {
-        c.parts(screen, time - c.from, cardFade(c, time));
+        const fade = cardFade(c, time);
+        c.panel(screen, SCRIM[c.card](screen), fade);
+        c.parts(screen, time - c.from, fade);
       }
     },
   };
@@ -391,8 +416,7 @@ export const LABELS = Object.freeze({
 export async function houseLabels(engine, timeline, { signal } = {}) {
   const type = await houseFonts(signal);
   const text = TextRenderer.attach(engine, { name: 'text:labels' });
-  lineScale = (engine.canvas.clientHeight || 1080) / 1080;
-  const lines = new Lines({ name: 'lines:labels', order: 24 });
+  const lines = new Lines({ name: 'lines:labels', order: 24, referenceHeight: REFERENCE_HEIGHT });
   engine.use(lines);
   const labels = timeline.map((entry) => {
     const preset = entry.label ? LABELS[entry.label] : null;
@@ -424,7 +448,7 @@ const ORDINAL = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight']
 
 /** A horizontal rule on the screen plane that draws out from its centre. */
 function rule(lines, color = HOUSE.gold, width = 2.2) {
-  const line = lines.add(new Line({ positions: [0, 0, 0, 0, 0, 0], width: Math.max(width * lineScale, MIN_LINE), onTop: true, cap: 'butt' }));
+  const line = lines.add(new Line({ positions: [0, 0, 0, 0, 0, 0], width: Math.max(width, MIN_LINE), onTop: true, cap: 'butt' }));
   line.material.color.set(linear(color, 1.4));
   return (screen, [x, y], half, opacity) => {
     line.visible = opacity > 0 && half > 0;
@@ -432,6 +456,37 @@ function rule(lines, color = HOUSE.gold, width = 2.2) {
     line.setPositions([...screen.place([x - half, y]), ...screen.place([x + half, y])]);
   };
 }
+/**
+ * A soft dark panel behind a card's words, so they hold 4.5:1 over busy footage: nested translucent bands that thin out
+ * toward the edges (a scrim, no hard edge). Its strength is the least that lifts paper text over the brightest plausible
+ * picture (`scrimOpacity` of @margoengine/text/legible), at most `cap`.
+ */
+function scrim(lines) {
+  const K = 14, bands = [];
+  const need = Math.min(0.78, scrimOpacity(linear(HOUSE.paper).map((v) => Math.min(1, v)), [0.62, 0.62, 0.62]) + 0.12), each = 1 - (1 - need) ** (1 / K);
+  for (let k = 0; k < K; k++) {
+    const line = lines.add(new Line({ positions: [0, 0, 0, 0, 0, 0], width: 8, opacity: each, onTop: true, cap: 'butt' }));
+    line.material.color.set(linear(HOUSE.ink, 0.5));
+    bands.push(line);
+  }
+  return (screen, [x, y, halfW, halfH], opacity) => {
+    bands.forEach((line, k) => {
+      const f = k / K, hw = halfW * (1 - 0.55 * f);
+      line.visible = opacity > 0.001;
+      line.material.opacity = clamp(opacity) * each * 1.0;
+      line.material.width = Math.max(2, 2 * halfH * (1 - 0.8 * f));
+      line.setPositions([...screen.place([x - hw, y]), ...screen.place([x + hw, y])]);
+    });
+  };
+}
+/** Where each card's words sit on the 1920 x 1080 layout, as [x, y, half width, half height] of its scrim. */
+const SCRIM = {
+  title: () => [0, -30, 640, 230],
+  chapter: () => [0, 20, 780, 170],
+  'lower-third': (screen) => [-screen.width / 2 + 120 + 380, -378, 520, 110],
+  count: () => [0, 60, 780, 340],
+  end: () => [0, -120, 700, 360],
+};
 const put = (item, screen, xy, opacity) => {
   item.setTransform(screen.place(xy), [0, 0, 0], screen.px);
   item.opacity = clamp(opacity);
@@ -516,10 +571,9 @@ const CARDS = {
 /** Common set-up of a graphic scene: the ink ground, type, lines and labels. */
 async function stage(engine, signal) {
   engine.scene.background = HOUSE.ink;
-  lineScale = (engine.canvas.clientHeight || 1080) / 1080;
   const type = await houseFonts(signal);
   const text = TextRenderer.attach(engine);
-  const lines = new Lines();
+  const lines = new Lines({ referenceHeight: REFERENCE_HEIGHT });
   engine.use(lines);
   const screen = new Screen(engine);
   const pins = [];
@@ -550,9 +604,10 @@ async function stage(engine, signal) {
   };
 }
 /** A flat ink ground under a model, so it casts and catches soft shadows. */
-function ground(engine, y, size, color = '#0b0f12') {
+function ground(engine, y, size, color = '#161c21') {
   const thick = 0.001 * size;
-  return createMesh(engine, box([size, thick, size], [0, y - thick / 2, 0]), new Material({ color, roughness: 1 }));
+  // Unlit, so the bench is the colour it is given whatever the sun does (a lit ink ground crushed to black).
+  return createMesh(engine, box([size, thick, size], [0, y - thick / 2, 0]), new Material({ color, shading: 'basic' }));
 }
 
 // ---------------------------------------------------------------- C3: the map of Switzerland
@@ -560,27 +615,43 @@ async function mapScene(engine, signal) {
   const s = await stage(engine, signal);
   const data = await (await fetch(asset('map.json'), { signal })).json();
   const grid = await loadGrid(data.grid, signal);
-  const E0 = 2660000, N0 = 1185000, EX = 2.5; // 1 unit = 1 km; heights x2.5
+  // Band-limit the 160 m samples for the map's scale, so no single sample draws as a sharp peak (the sawtooth of an exaggerated coarse grid).
+  grid.heights = filterHeights(grid.heights, grid.width, grid.rows, 2);
+  const E0 = 2660000, N0 = 1185000, EX = reliefExaggeration(grid.spacing); // 1 unit = 1 km; heights x1.5 at 160 m
   const world = ([e, n], lift = 0) => [(e - E0) / 1000, (heightAt(grid, e, n) / 1000) * EX + lift, -(n - N0) / 1000];
-  // The map's colour: plaster by height inside Switzerland, lakes, the border, the land outside in stone, drawn once.
+  // The map's colour: a hypsometric tint in the house palette (green-grey valleys, warm slopes, snow toned, never white) under a soft
+  // multi-directional hillshade with occlusion in the hollows, baked once; then lakes, the border, and the land outside in stone.
   const W = grid.width * 2, H = grid.rows * 2;
   const canvas = new OffscreenCanvas(W, H), g = canvas.getContext('2d');
-  const image = g.createImageData(W, H);
-  const low = linear('#d8cdb8'), mid = linear(HOUSE.plaster), high = linear('#f7f4ee');
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const h = heightAt(grid, grid.west + (x / 2) * grid.spacing, grid.north - (y / 2) * grid.spacing);
-      const c = h < 1500 ? lerp3(low, mid, clamp((h - 300) / 1200)) : lerp3(mid, high, clamp((h - 1500) / 2000));
-      image.data.set([...c.map((v) => 255 * v ** (1 / 2.2)), 255], (y * W + x) * 4);
-    }
-  g.putImageData(image, 0, 0);
+  const shaded = reliefImage(
+    { x: Array.from({ length: grid.width }, (_, i) => grid.west + i * grid.spacing), y: Array.from({ length: grid.rows }, (_, j) => grid.north - j * grid.spacing), values: grid.heights },
+    {
+      width: W,
+      height: H,
+      stops: [
+        { at: 300, color: '#8e9a80' },
+        { at: 900, color: '#a9a78c' },
+        { at: 1700, color: '#bfae92' },
+        { at: 2600, color: '#c7bcab' },
+        { at: 3600, color: '#d3cdc2' },
+        { at: 4600, color: '#dedad2' },
+      ],
+      shade: 0.62,
+      exaggeration: 2.2,
+      lights: CARTOGRAPHIC_LIGHTS,
+      occlusion: 0.5,
+      occlusionRadius: 5,
+      maxLuminance: 0.62,
+    },
+  );
+  g.putImageData(new ImageData(new Uint8ClampedArray(shaded.data), W, H), 0, 0);
   const px = ([e, n]) => [((e - grid.west) / grid.spacing) * 2, ((grid.north - n) / grid.spacing) * 2];
   const path = (ring) => {
     g.moveTo(...px(ring[0]));
     for (const p of ring.slice(1)) g.lineTo(...px(p));
     g.closePath();
   };
-  g.fillStyle = HOUSE.lake;
+  g.fillStyle = '#6f8da0';
   for (const lake of data.lakes) {
     g.beginPath();
     path(lake.ring);
@@ -592,7 +663,7 @@ async function mapScene(engine, signal) {
   g.beginPath();
   g.rect(-50, -50, W + 100, H + 100);
   path(data.border);
-  g.fillStyle = 'rgba(70, 78, 84, 0.72)';
+  g.fillStyle = 'rgba(52, 58, 63, 0.8)';
   g.fill('evenodd');
   g.restore();
   g.lineJoin = 'round';
@@ -609,7 +680,8 @@ async function mapScene(engine, signal) {
       rows: grid.rows,
       point: (i, j) => [(grid.west + i * grid.spacing - E0) / 1000, (grid.heights[j * grid.width + i] / 1000) * EX, -(grid.north - j * grid.spacing - N0) / 1000],
     },
-    plaster('#ffffff', { map }),
+    // The shading is baked into the map (cartographic relief shading), so the surface is unlit and reads the same from any angle.
+    new Material({ color: '#ffffff', map, shading: 'basic', side: 'double' }),
   );
   meshes.push(ground(engine, -0.05, 2000));
 
@@ -623,12 +695,12 @@ async function mapScene(engine, signal) {
     return out;
   };
   const route = Object.fromEntries(data.routes.map((r) => [r.id, r]));
-  const line = (id, color, width = 5) => new DrawLine(s.lines, drape(route[id].line), { width, color, bias: 0.01 });
-  const rigi = line('rigi', HOUSE.gold, 6);
+  const line = (id, color, width = 8) => new DrawLine(s.lines, drape(route[id].line), { width, color, bias: 0.01, casing: 2.5 });
+  const rigi = line('rigi', HOUSE.gold, 9);
   const rhb = ['landquart-davos', 'chur-thusis', 'albula', 'davos-filisur', 'bernina', 'engadine'].map((id) => [id, line(id, HOUSE.red)]);
   const RHB = Object.fromEntries(rhb);
-  const gotthard = line('gotthard', HOUSE.slate, 6);
-  const canton = new DrawLine(s.lines, drape(data.graubuenden, 0.15), { width: 2.2, color: HOUSE.gold, opacity: 0.9 });
+  const gotthard = line('gotthard', HOUSE.slate, 9);
+  const canton = new DrawLine(s.lines, drape(data.graubuenden, 0.15), { width: 3, color: HOUSE.gold, opacity: 0.95, casing: 1.5 });
   const place = Object.fromEntries(data.places.map((p) => [p.label, world(p.at, 0.2)]));
   const pin = (name, words = name, o = {}) => s.pin(place[name], words, o);
   const pins = {
@@ -636,7 +708,7 @@ async function mapScene(engine, signal) {
     rack: pin('Rigi', "Europe's first rack railway", { leader: false, lift: 60 - 34, size: 22, font: s.type.regular }),
     landquart: pin('Landquart', 'LANDQUART'),
     davos: pin('Davos', 'DAVOS'),
-    years: pin('Klosters', '1889–1890', { color: HOUSE.red, size: 22, lift: 28 }),
+    years: pin('Klosters', '1889–1890', { color: HOUSE.paper, size: 22, lift: 28 }),
     thusis: pin('Thusis', 'THUSIS'),
     filisur: pin('Filisur', 'FILISUR', { lift: 40, size: 22 }),
     moritz: pin('St. Moritz', 'ST. MORITZ'),
@@ -652,7 +724,7 @@ async function mapScene(engine, signal) {
   const gr = s.caption('GRAUBÜNDEN', 34);
   const electric = s.caption('ELECTRIC', 34);
   const yearNote = s.caption('', 30, s.type.regular);
-  const source = s.note('Relief: swisstopo swissALTIRegio, heights x2.5  ·  Lines: Federal Office of Transport rail network');
+  const source = s.note(`Relief: swisstopo swissALTIRegio, heights x${EX.toFixed(1)}, 160 m grid smoothed  ·  Lines: Federal Office of Transport rail network`);
   const camera = cameraKeys([
     [0, [0, 330, 160], [0, 0, -12], 38],
     [6, [-12, 250, 150], [-6, 0, -10], 38],
@@ -844,7 +916,7 @@ async function gradientScene(engine, signal) {
   };
   slabGeometry.uvs = [];
   for (let i = 0; i < slabGeometry.positions.length; i += 3) slabGeometry.uvs.push((slabGeometry.positions[i] - xa) / (xb - xa), slabGeometry.positions[i + 1] / top);
-  const slab = createMesh(engine, slabGeometry, plaster('#ffffff', { map: strataTexture(surface, xa, xb, top) }));
+  const slab = createMesh(engine, slabGeometry, new Material({ color: '#ffffff', map: strataTexture(surface, xa, xb, top), shading: 'basic', side: 'double' }));
   // Behind it, the valley itself in relief, ghosted, so the section reads as a cut through real ground.
   const behind = fieldMeshes(
     engine,
@@ -856,7 +928,7 @@ async function gradientScene(engine, signal) {
         return [X(st), Y(mid(A[0] + d[0] * st + n[0] * v, A[1] + d[1] * st + n[1] * v)) * 0.999, -3.2 - j * 0.5];
       },
     },
-    plaster('#a9a294'),
+    plaster('#d8d0bf'),
   );
   const floorAt = (st) => {
     const f = (st - S0) / STEP, i = Math.min(smooth.length - 2, Math.max(0, Math.floor(f)));
@@ -867,17 +939,17 @@ async function gradientScene(engine, signal) {
   const z = 0.06;
   const wedge = (grade, color, run = 4000) => {
     const a = [X(start), Y(h0), z], b = [X(start + run), Y(h0), z], top = [X(start + run), Y(h0 + grade * run), z];
-    return { base: new DrawLine(s.lines, [a, b], { width: 2, color, opacity: 0.8 }), slope: new DrawLine(s.lines, [a, top], { width: 5, color }), rise: new DrawLine(s.lines, [b, top], { width: 2, color, dashed: true, dash: 0.15 }), top };
+    return { base: new DrawLine(s.lines, [a, b], { width: 4, color, opacity: 0.9, casing: 2.5 }), slope: new DrawLine(s.lines, [a, top], { width: 8, color, casing: 3 }), rise: new DrawLine(s.lines, [b, top], { width: 3, color, dashed: true, dash: 0.15 }), top };
   };
   const albula = wedge(0.035, HOUSE.gold), gotthard = wedge(0.027, HOUSE.slate);
   const valleyEnd = 7600, valleyTop = floorAt(valleyEnd);
   const shortfall = Math.round((valleyTop - (h0 + 0.035 * (valleyEnd - start))) / 10) * 10;
-  const ahead = new DrawLine(s.lines, profile.filter(([x]) => x >= X(start) && x <= X(valleyEnd)).map(([x, y]) => [x, y + 0.04, z]), { width: 6, color: HOUSE.red, glow: 1.6 });
+  const ahead = new DrawLine(s.lines, profile.filter(([x]) => x >= X(start) && x <= X(valleyEnd)).map(([x, y]) => [x, y + 0.04, z]), { width: 9, color: HOUSE.red, glow: 1.6, casing: 3 });
   const dotted = new DrawLine(s.lines, [[X(start), Y(h0), z], [X(valleyEnd), Y(h0 + 0.035 * (valleyEnd - start)), z]], { width: 3, color: HOUSE.gold, dashed: true, dash: 0.12 });
   const gap = new DrawLine(s.lines, [[X(valleyEnd) + 0.4, Y(h0 + 0.035 * (valleyEnd - start)), z], [X(valleyEnd) + 0.4, Y(valleyTop), z]], { width: 3, color: HOUSE.red });
   const label = (point, words, o) => s.pin(point, words, { leader: false, lift: 18, ...o });
   const l35 = label([X(start + 2000), Y(h0 + 70), z], '35 m UP FOR EVERY 1,000 m', { color: HOUSE.gold });
-  const lAlbula = label([X(start + 2000), Y(h0 + 70), z], 'Albula line: steepest 35 per mille', { lift: 62, size: 26, font: s.type.regular });
+  const lAlbula = label([X(start + 2000), Y(h0 + 70), z], 'Albula line: steepest 35 per mille', { lift: 92, size: 26, font: s.type.regular });
   const l27 = label([X(start + 3200), Y(h0 + 0.027 * 3200), z], 'Gotthard: about 27 per mille', { color: HOUSE.slate, lift: -64, size: 28 });
   const lValley = label([X(6600), Y(floorAt(6600)), z], 'THE VALLEY AHEAD', { color: HOUSE.red, lift: 30 });
   const lShort = label([X(valleyEnd) + 0.4, Y((h0 + 0.035 * (valleyEnd - start) + valleyTop) / 2), z], `about ${shortfall} m short`, { color: HOUSE.red, lift: 0, size: 28 });
@@ -891,7 +963,7 @@ async function gradientScene(engine, signal) {
     [40, [28, 27, 64], [26, 17, 0], 40],
   ]);
   return {
-    models: [slab, ...behind, ground(engine, -0.02, 400)],
+    models: [slab, ...behind, ground(engine, -0.02, 400, '#262e34')],
     apply(t) {
       const view = camera(t), px = s.frame(view);
       for (const [w, a] of [[albula, 4], [gotthard, 20]]) {
@@ -982,8 +1054,8 @@ async function gaugeScene(engine, signal) {
   const lBernina = s.pin(P(C[0] + 45 * Math.cos(2.4), C[1] + 45 * Math.sin(2.4), 2), 'BERNINA: 45 m', { color: HOUSE.red });
   const note = s.note('Curve radii drawn to scale on the film valley floor (swisstopo swissALTI3D)  ·  radii: ICOMOS 2008, Landwasser Viaduct 100 m');
   const sections = cameraKeys([
-    [0, [-0.9, 1.7, 6.0], [0.05, 0.2, 0], 40],
-    [14, [0.7, 1.45, 5.5], [0.05, 0.2, 0], 40],
+    [0, [-0.5, 2.0, 4.7], [0.05, 0.2, 0], 40],
+    [14, [0.5, 1.8, 4.4], [0.05, 0.2, 0], 40],
   ]);
   const floor = cameraKeys([
     [14, [OFF[0] - 140, 360, 330], [OFF[0], 0, 0], 40],
@@ -992,7 +1064,8 @@ async function gaugeScene(engine, signal) {
   // A cut at 14 s from the sections to the valley floor; each part keeps moving on its own path.
   const camera = (t) => (t < 14 ? sections(t) : floor(t));
   return {
-    models: [...parts, ...valley, ground(engine, -0.002, 30)],
+    // A lit bench under the sections and a soft backdrop behind them, so the frame is filled and the steel reads against it.
+    models: [...parts, ...valley, ground(engine, -0.002, 30, '#566068'), createMesh(engine, box([30, 8, 0.02], [0, 3.5, -1.1]), new Material({ color: '#3d474f', shading: 'basic' }))],
     apply(t) {
       const view = camera(t), px = s.frame(view);
       dimMetre.forEach((l) => l.reveal(ramp(t, 2, 3.5)));
@@ -1026,7 +1099,7 @@ async function spiralScene(engine, signal) {
   // The ghosted step: 6 km x 7 km of 10 m survey round the line.
   const W0 = E0 - 3000, N1 = N0 + 3500;
   const cols = 601, rows = 701;
-  const terrainMaterial = plaster(HOUSE.plaster, { transparent: true, opacity: 1, depthWrite: true });
+  const terrainMaterial = plaster('#c7bfae', { transparent: true, opacity: 1, depthWrite: true });
   const terrain = fieldMeshes(engine, { columns: cols, rows, point: (i, j) => world(W0 + i * 10, N1 - j * 10, heightAt(grid, W0 + i * 10, N1 - j * 10)) }, terrainMaterial);
   // The track in 3D: on the ground in the open and on bridges, straight between the portals inside each tunnel.
   const pieces = data.alignment;
@@ -1299,7 +1372,7 @@ async function cardScene(engine, signal, card) {
   for (const iso of contours.lines) {
     const major = iso.level % 250 === 0;
     if (iso.level % 100) continue;
-    const line = s.lines.add(new Line({ positions: iso.points.flatMap(([a, b]) => [a - N / 2, 0, b - N / 2]), width: (major ? 1.4 : 0.8) * lineScale, opacity: major ? 0.1 : 0.045 }));
+    const line = s.lines.add(new Line({ positions: iso.points.flatMap(([a, b]) => [a - N / 2, 0, b - N / 2]), width: major ? 1.4 : 0.8, opacity: major ? 0.1 : 0.045 }));
     line.material.color.set(linear(HOUSE.paper));
   }
   const cards = await houseCards(engine, [{ card, from: 0.3, to: DURATION - 0.2, number: Number(params.get('chapter') ?? 1) }], { signal });
