@@ -23,6 +23,7 @@ import { terrainFar } from '@margoengine/terrain/far';
 import { buildBoulder } from '@margoengine/terrain/rocks';
 import { TerrainStream } from '@margoengine/terrain/stream';
 import { clamp, ease, mix, ramp } from './film.js';
+import { EXPLAINER, EXPLAINERS, mountExplainer } from './last-train-explainers.js';
 import { fullCuts } from './last-train-full.js';
 
 /**
@@ -98,8 +99,10 @@ export function spanAt(local) {
 /** Seconds of story clock before the picked shot (0 for the whole sequence). */
 export const SHOT_START = cut?.[0][0] ?? 0;
 /** Whether the page renders one shot or a cut (no end card). */
-export const SINGLE_SHOT = !!cut;
-export const DURATION = cut ? cut.reduce((sum, [a, b]) => sum + b - a, 0) : SHOT_LIBRARY.at(-1).to;
+/** An asset explainer that plays in the valley (?explainer=<id>, last-train-explainers.js), or null. */
+const VALLEY_EXPLAINER = EXPLAINERS[EXPLAINER]?.where === 'valley' ? EXPLAINER : null;
+export const SINGLE_SHOT = !!cut || !!VALLEY_EXPLAINER;
+export const DURATION = VALLEY_EXPLAINER ? EXPLAINERS[VALLEY_EXPLAINER].seconds : cut ? cut.reduce((sum, [a, b]) => sum + b - a, 0) : SHOT_LIBRARY.at(-1).to;
 /** The story clock at `local` seconds of the page: through the cut's spans, else straight. */
 export function storyTime(local) {
   return spanAt(local).time;
@@ -1418,13 +1421,17 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     return { files, manifest: { tier: TIER, made: 'last-train.js bake (GPULightmapBaker: bounce light of the sun and sky, 3 bounces, sky visibility over 60 m, denoised)', entries } };
   };
 
+  // An asset explainer in the valley: its assets placed on our viaduct, line or slopes, its own camera; the train only
+  // when it has a story time for it (C20), else kept away.
+  const explainer = VALLEY_EXPLAINER ? await mountExplainer(engine, VALLEY_EXPLAINER, { height, track, s2w, onViaduct, valleyByName }, { signal }) : null;
+  if (explainer && !explainer.story) train.root.visible = false;
   const occlusion = new GTAO({ radius: 0.6, slices: 4, steps: QUALITY.gtaoSteps });
-  for (const model of [train, ...valleyModels]) occlusion.add(model);
+  for (const model of [train, ...valleyModels, ...(explainer?.models ?? [])]) occlusion.add(model);
   let aerial = null;
 
   const cues = [];
   return {
-    models: [...valleyModels, train],
+    models: [...valleyModels, train, ...(explainer?.models ?? [])],
     effects: [occlusion],
     cues,
     post(stack) {
@@ -1433,7 +1440,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     },
     ready: stream.ready(),
     apply(local) {
-      const { time, camera, u } = spanAt(local);
+      const { time, camera, u } = explainer ? { time: explainer.story?.(local) ?? 8, camera: null, u: local } : spanAt(local);
       const frames = placeTrain(time);
       // Doors and windows: compartment 4's drop window lowered from the start; its door slides open as the rider
       // leaves (47 to 48.5 s and again at 117); the platform-side entrance door folds in at the stop.
@@ -1451,7 +1458,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       for (const app of carLight) app.intensity = app.ambient = 1 - tunnel;
       // Sun shadows reach as far as each shot needs: inside the car the four cascades share 25 m, so the window patches
       // on the seats and the runner are sharp; on the platform 120 m; the wide shots 800 m.
-      const view = camera ? CAMERAS[camera](time, frames, u) : shot(time, frames);
+      const view = explainer ? explainer.apply(local, frames) : camera ? CAMERAS[camera](time, frames, u) : shot(time, frames);
       shadows.options.distance = view.reach ?? (time >= 28 && time < 131 ? 25 : time >= 131 && time < 170 ? 120 : 800);
       for (const material of lampMaterials) {
         if (material.emissiveStrength !== undefined) material.emissiveStrength = 6 * tunnel;

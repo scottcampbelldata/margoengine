@@ -2,7 +2,9 @@
 // sub-frames, the master's settings) to test-results/last-train-graphics/<name>.shot.json and runs tools/shot/cli.mjs
 // on it, passing any arguments after `--` through.
 // Usage: node examples/showcase-films/last-train-graphics-shot.mjs --shot=c3-map [--chapter=3] [--seconds=75] [--draft] -- --production --encode
-// --shot=<explainer> renders an asset explainer of last-train-explainers.html instead (last-train-explainers.js EXPLAINERS).
+// --shot=<explainer> renders an asset explainer instead (last-train-explainers.js EXPLAINERS): a landscape one in the film
+// page itself (last-train.html?explainer=, the film tier, the film's warm-up for its streamed ground), a studio one on
+// last-train-explainers.html.
 // --draft renders a preview's footage instead: 1920 x 1080, one sub-frame, no supersampling (the film's preview cuts).
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -13,7 +15,7 @@ const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}
 const LENGTHS = { 'c3-map': 75, 'c1-gradient': 40, 'c2-gauge': 34, 'c6-spiral': 50, 'c11-planting': 14, 'c13-coal': 23, title: 6, chapter: 5, 'lower-third': 5, count: 10, end: 10 };
 const name = arg('shot', null);
 const { EXPLAINERS } = await import('./last-train-explainers.js');
-const explainer = name in EXPLAINERS;
+const explainer = name in EXPLAINERS, valley = EXPLAINERS[name]?.where === 'valley';
 if (explainer) LENGTHS[name] = EXPLAINERS[name].seconds;
 if (!(name in LENGTHS)) throw new RangeError(`--shot must be one of ${Object.keys(LENGTHS).join(', ')}`);
 const chapter = arg('chapter', null);
@@ -42,11 +44,11 @@ const shot = {
     shutter: 180,
     grade: null,
     endCard: null,
-    warmup: 8,
+    warmup: valley ? 240 : 8,
     probes: { middle: Math.round(seconds / 2), end: Math.max(0, seconds - 1) },
     page: {
-      path: `examples/showcase-films/last-train-${explainer ? 'explainers' : 'graphics'}.html`,
-      query: { capture: 1, ...(explainer ? { explainer: name } : { shot: name }), ...(chapter ? { chapter: Number(chapter) } : {}) },
+      path: `examples/showcase-films/last-train${valley ? '' : explainer ? '-explainers' : '-graphics'}.html`,
+      query: { capture: 1, ...(valley ? { tier: 'film' } : {}), ...(explainer ? { explainer: name } : { shot: name }), ...(chapter ? { chapter: Number(chapter) } : {}) },
       css: '#controls,#status{display:none!important}',
       engine: 'showcase.engine',
       apply: 'showcase.apply',

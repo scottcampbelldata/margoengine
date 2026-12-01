@@ -89,9 +89,11 @@ test("each chapter's film shot is its spans end to end, and every named camera i
 
 test('every asset explainer the cut splices in is one the explainer page makes, long enough for what the cut takes', async () => {
   const { EXPLAINERS } = await import('../last-train-explainers.js');
+  // Landscape explainers play in the film's valley; only the machine room and the silhouette in the studio.
+  assert.deepEqual(Object.keys(EXPLAINERS).filter((id) => EXPLAINERS[id].where === 'studio'), ['c15-machine-room', 'c16-articulated']);
+  assert.ok(Object.values(EXPLAINERS).every((x) => x.where === 'studio' || x.where === 'valley'));
   for (const p of cut.pieces.filter((p) => p.kind === 'explainer')) {
     const id = p.footage.slice('last-train-'.length);
-    if (p.explainer === 'C20') continue; // the winter variant is the film page's own weather, not an asset explainer
     assert.ok(EXPLAINERS[id], `${p.explainer} (${id}) is wired`);
     assert.ok(p.at + p.to - p.from <= EXPLAINERS[id].seconds + eps, `${id} runs ${EXPLAINERS[id].seconds} s, the cut takes to ${p.at + p.to - p.from}`);
   }

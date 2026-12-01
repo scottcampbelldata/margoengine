@@ -128,3 +128,45 @@ export function mastsInSpan(masts, nearest, from = 100, to = 160) {
 
 /** The names a list of patterns picks out of `names` (each pattern a RegExp), in their order: hide and ghost lists. */
 export const picked = (names, patterns) => names.filter((name) => patterns.some((p) => p.test(name)));
+
+/**
+ * C9's inrush at the fault, m³/s at `time` seconds of the simulation: 0.8 easing to 0.3 over the first minute (the
+ * simulation lane's try 2, LOG 12), then, once the front has laid its sand over the rails (`front`, 60 s), easing over
+ * 15 s to a trickle, so the steady current does not carry the sand on out of the heading.
+ */
+export function inrushDischarge(time, { front = 60, trickle = 0.02 } = {}) {
+  if (time < 0) return 0;
+  const s = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+  const main = 0.8 - 0.5 * s(time / 60);
+  return main + (trickle - main) * s((time - front) / 15);
+}
+
+/**
+ * C10's avalanche ground: the terrain grid (`ground`, N x N samples `cell` metres apart from `origin` [x, z], row j at
+ * z = origin z + j cell) with the gallery's roof where it stands (`roof(x, z)`, its top height or null) and a gully cut
+ * into the slope above it (`gully`: from [x, z] running `length` metres along the unit `dir`, `depth` deep at its axis
+ * and `width` its Gaussian half width), which gathers the slide onto the roof (LOG 11: on a plain face the flow spreads
+ * past both ends; a 10 m gully keeps the track clear).
+ * @returns {Float32Array} A new grid; the input is left as it was.
+ */
+export function galleryGround({ ground, N, cell, origin }, { roof, gully }) {
+  const out = Float32Array.from(ground);
+  for (let j = 0; j < N; j++)
+    for (let i = 0; i < N; i++) {
+      const x = origin[0] + i * cell, z = origin[1] + j * cell, k = j * N + i;
+      if (gully) {
+        const dx = x - gully.from[0], dz = z - gully.from[1];
+        const along = dx * gully.dir[0] + dz * gully.dir[1], across = -dx * gully.dir[1] + dz * gully.dir[0];
+        if (along >= 0 && along <= gully.length) {
+          const fade = Math.min(1, along / 20, (gully.length - along) / 40);
+          out[k] -= gully.depth * fade * Math.exp(-((across / gully.width) ** 2));
+        }
+      }
+      const top = roof?.(x, z);
+      if (top != null) out[k] = Math.max(out[k], top);
+    }
+  return out;
+}
+
+/** An asset's root pose from its JSON's `root_gltf` ({translation, rotation}), identity when it has none. */
+export const rootPose = (json) => ({ p: [...(json?.root_gltf?.translation ?? [0, 0, 0])], q: [...(json?.root_gltf?.rotation ?? [0, 0, 0, 1])] });

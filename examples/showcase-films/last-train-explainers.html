@@ -16,22 +16,12 @@
   </section>
   <script type="module">
     import { openFilm } from './film.js';
-    import { DURATION, buildExplainer } from './last-train-explainers.js';
-    import { SHADOWS, cloudPrelude, sun } from './last-train.js';
-    // ?explainer=<id> picks the asset explainer (last-train-explainers.js EXPLAINERS), under the film's own sky and sun.
+    import { CAMERA, LOOK } from './last-train-graphics.js';
+    import { DURATION, buildStudioExplainer } from './last-train-explainers.js';
+    // ?explainer=<id> picks a studio explainer (C15, C16; last-train-explainers.js EXPLAINERS): the house look's dark
+    // backdrop. The landscape explainers play in the film itself: last-train.html?explainer=<id>.
     document.querySelector('#seek').max = String(DURATION);
-    await openFilm({ title: 'Last Train', build: buildExplainer, prelude: cloudPrelude, duration: DURATION, subscribe: false, closingCard: false, far: 60000,
-      camera: { near: 0.05, fov: 40 },
-      look: {
-        direction: [...sun, 3.4],
-        ambient: [0.62, 0.74, 0.95],
-        environment: 0.55,
-        sky: { zenith: [0.16, 0.3, 0.62], horizon: [0.62, 0.7, 0.82], ground: [0.32, 0.31, 0.3] },
-        exposure: 0.05,
-        contrast: 1.05,
-        bloom: 0.08,
-        shadows: SHADOWS,
-      } });
+    await openFilm({ title: 'Last Train', build: buildStudioExplainer, duration: DURATION, subscribe: false, closingCard: false, far: 20000, camera: CAMERA, look: LOOK });
   </script>
 </body>
 </html>

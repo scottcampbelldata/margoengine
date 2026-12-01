@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CARD_LIMIT, buildSchedule, cameraPath, cardFade, cardSpan, clockHands, mastsInSpan, picked } from '../last-train-motion.js';
+import { CARD_LIMIT, buildSchedule, cameraPath, cardFade, cardSpan, clockHands, galleryGround, inrushDischarge, mastsInSpan, picked, rootPose } from '../last-train-motion.js';
 
 test('a title or chapter card never stays on screen longer than 10 seconds', () => {
   assert.equal(CARD_LIMIT, 10);
@@ -69,4 +69,28 @@ test('the gallery shot hides the masts standing on its 100 to 160 m of line, and
   const masts = [{ name: 'mast_a', x: 90, z: 0 }, { name: 'mast_b', x: 120, z: 0 }, { name: 'mast_c', x: 165, z: 0 }];
   assert.deepEqual(mastsInSpan(masts, (x) => x), ['mast_b']);
   assert.deepEqual(picked(['Loco_Louvre_L1', 'Loco_Body', 'Loco_Door_R'], [/Louvre/, /Door/]), ['Loco_Louvre_L1', 'Loco_Door_R']);
+});
+
+test("C9's inrush eases from 0.8 to 0.3 m3/s over a minute, then to a trickle once the front has passed", () => {
+  assert.equal(inrushDischarge(-1), 0);
+  assert.ok(Math.abs(inrushDischarge(0) - 0.8) < 1e-12);
+  assert.ok(Math.abs(inrushDischarge(60) - 0.3) < 1e-12);
+  assert.ok(Math.abs(inrushDischarge(75) - 0.02) < 1e-12);
+  assert.ok(Math.abs(inrushDischarge(500) - 0.02) < 1e-12);
+  for (let t = 0; t < 100; t += 0.5) assert.ok(inrushDischarge(t + 0.5) <= inrushDischarge(t) + 1e-12, `never rises (${t} s)`);
+});
+
+test("C10's ground: the gallery roof where it stands, a gully above it, the input untouched", () => {
+  const N = 5, cell = 10, origin = [0, 0], ground = new Float32Array(N * N).fill(100);
+  const out = galleryGround({ ground, N, cell, origin }, {
+    roof: (x, z) => (z === 0 && x >= 10 && x <= 30 ? 106 : null),
+    gully: { from: [20, 10], dir: [0, 1], length: 100, depth: 10, width: 5 },
+  });
+  assert.equal(ground[0], 100);
+  assert.equal(out[1], 106, 'the roof lifts the ground it stands on');
+  assert.equal(out[0], 100, 'beside it the slope is as it was');
+  assert.ok(out[2 * N + 2] < 100 - 4, 'the gully is cut along its axis');
+  assert.ok(out[2 * N + 4] > out[2 * N + 2] + 3, 'and shallow off it');
+  assert.deepEqual(rootPose({ root_gltf: { translation: [1, 2, 3], rotation: [0, 1, 0, 0] } }), { p: [1, 2, 3], q: [0, 1, 0, 0] });
+  assert.deepEqual(rootPose({}), { p: [0, 0, 0], q: [0, 0, 0, 1] });
 });
