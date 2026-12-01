@@ -7189,6 +7189,63 @@ built-in one at 16 M_p / L^2, each within 3 percent, the built-in ends first; th
 its own weight while a clamped one holds past 20 times it; a broken cover opens the hold through the hull opening on
 its row; the covers replay bit for bit. The Yao (2003) comparison is open (`docs/limits.md`).
 
+### Masonry arches of loose voussoirs (`masonryArch`, `sandBox`, `@margoengine/physics/structure`)
+
+An arch of dry-jointed stone as Heyman's limit analysis sees it (Heyman 1966, "The stone skeleton"; Heyman 1995, *The
+Stone Skeleton*): no mortar, no tension, friction at the joints. `masonryArch(physics, options)` lays a semicircle of
+`voussoirs` (default 15, a keystone at the crown) as dynamic convex hulls on two fixed piers, optionally on a timber
+centring that the shot lowers. It stands while a line of thrust fits inside it and fails as a mechanism of hinges
+opening at its joints when none does: the springings turn on the extrados, the haunches on the intrados near 54.5
+degrees from the crown and the crown on the extrados (Milankovitch 1907). `sandBox(options)` is the sand box that strikes
+the centring: its plunger drops as its sand runs out of a hole at Beverloo's rate, and its `drop` is the centring's
+`lowering`.
+
+```js
+import { Physics } from '@margoengine/physics';
+import { masonryArch, sandBox } from '@margoengine/physics/structure';
+
+await Physics.load();
+const physics = new Physics(null, { fidelity: 'high' }); // the high tier stands from 1.02 times the limit thickness
+const box = sandBox({ open: 2 }); // a 0.3 m box of sand; the hole opens 2 s in
+const arch = masonryArch(physics, {
+  radius: 2, thickness: 0.3, width: 0.6, // the ring's centre-line radius and depth, the barrel's width (m)
+  centring: { lowering: box.drop },
+});
+for (let frame = 0; frame <= 60 * 40; frame++) physics.advance(frame, 60);
+console.log(arch.centring.position[1].toFixed(3), arch.hinges().length); // -0.120 0: struck, and the arch stands
+console.log(box.rate.toFixed(3), box.grains(10).length); // 0.425 kg/s of sand, the drawn grains 10 s in
+```
+
+The same arch without its keystone and with no centring falls into the gap: `masonryArch(physics, { radius: 2,
+thickness: 0.3, omit: [7], centring: false })`.
+
+- **Arch options**: `radius` and `thickness` (required, m), `width` (1 m), `voussoirs` (15), `omit` (indices left out,
+  0 at the left, -X, springing), `position` (the centre of the springing line) and `rotation` (the arch stands in its
+  local XY plane, its barrel along local Z), `density` (2600 kg/m³, limestone), `friction` (0.7: Lourenço, Ramos and
+  Vasconcelos 2004 fit 0.75 for dry stone joints, Byerlee 1978 gives 0.85 for rock), `restitution` (0.2, low as
+  rockfall drop tests find, Asteriou et al. 2012), `piers` (`{height: 2, overhang: thickness / 2}`, or `false` for the
+  scene's own), `centring` (`{lowering(time)}`, metres down at world time `time`, the step count times the fixed
+  step; default none), `jitter` (0.002 m: each voussoir sits up to that far out along its radius) and `seed` (1).
+- **Reading**: `voussoirs` (left to right, `null` where omitted), `outlines` (each voussoir's hull points in its body's
+  frame, for its mesh), `keystone`, `piers`, `centring`, `hinges(threshold = 0.02)` (each opened joint, 0 the left
+  springing, with the edge it turns on and how far it has turned) and `dispose()` (stops lowering the centring).
+- **Sand box options**: `bore` (0.3 m), `fill` (0.15 m of sand under the plunger), `orifice` (0.03 m), `grain`
+  (0.0005 m), `bulkDensity` (1600 kg/m³), `discharge` C (0.58) and `annulus` k (1.5) of W = C rho_b sqrt(g) (D - k
+  d)^(5/2) (Beverloo, Leniger and van de Velde 1961; Nedderman et al. 1982), `repose` (34 degrees), `open` (0 s),
+  `height` (0.3 m from the hole to the floor), `gravity`, `grainsPerSecond` (400) and `seed`. It reads `rate` (kg/s),
+  `exitSpeed`, `duration`, `drop(time)`, `discharged(time)`, `heap(time)` and `grains(time, landed = 2000)`: the
+  grains falling from the hole and the last that have landed on the heap, places relative to the hole's centre with x
+  out of the hole, a pure function of time, so any frame can be read in any order.
+
+Validated (`tests/masonry-arch.test.js`, `tests/sand-box.test.js`): the least thickness of the solver's own 15 blocks,
+from a thrust line computed exactly over their joints (t / R = 0.1063; the same computation reaches Milankovitch's
+0.1075 as the joints grow many), is the bar. Above it by 5 percent the arch stands once its centring is struck and moves
+under 0.2 mm in the next 25 s; below it by 5 percent it fails with the springing, haunch and crown hinges of Heyman's
+mechanism; without its keystone both halves fall; one seed replays bit for bit. The sand box discharges at Beverloo's
+rate, its plunger drops by the volume run out, its first grains fall freely and its heap stands at the angle of repose.
+Struck slowly, an arch stands from 1.02 times the exact least thickness at `fidelity: 'high'` and 1.03 at the standard
+tier (the joints' contact compliance; `docs/limits.md`).
+
 ### A structure's elements and face springs, solved implicitly (`ElasticStructure`, `@margoengine/physics/structure-elastic`)
 
 `ElasticStructure` steps rigid elements joined across their faces by springs of the face's own stiffness: `G A / L`

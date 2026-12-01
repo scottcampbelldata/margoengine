@@ -7,6 +7,12 @@ import { EngineKernel, EnginePlugin, Geometry, Mesh } from "@margoengine/core";
 import { Mesh } from "@margoengine/core/extension";
 import { MargoError } from "@margoengine/math";
 
+export interface ArchHinge {
+    joint: number;
+    side: 'intrados' | 'extrados';
+    rotation: number;
+}
+
 export interface BrickHouseOptions {
     readonly centre: Vec3;
     readonly width?: number;
@@ -145,6 +151,38 @@ export interface HatchCoverStiffener {
 
 export type LateralPressure = (x: number, z: number, t: number) => number;
 
+export interface MasonryArch {
+    readonly voussoirs: readonly (PhysicsBody | null)[];
+    readonly outlines: readonly Float32Array[];
+    readonly keystone: number;
+    readonly piers: readonly PhysicsBody[];
+    readonly centring: PhysicsBody | null;
+    hinges(threshold?: number): ArchHinge[];
+    dispose(): void;
+}
+
+export interface MasonryArchOptions {
+    radius: number;
+    thickness: number;
+    width?: number;
+    voussoirs?: number;
+    omit?: readonly number[];
+    position?: Vec3;
+    rotation?: Quat;
+    density?: number | MaterialName;
+    friction?: number;
+    restitution?: number;
+    piers?: false | {
+        height?: number;
+        overhang?: number;
+    };
+    centring?: false | {
+        lowering?: (time: number) => number;
+    };
+    jitter?: number;
+    seed?: number;
+}
+
 export interface MasonryWallOptions {
     readonly start: Vec3;
     readonly along: 'x' | 'z';
@@ -173,6 +211,40 @@ export const STRUCTURE_ENVELOPE_WORDS = 3;
 export const STRUCTURE_FACE_WORDS = 12;
 
 export const STRUCTURE_VENT_WORDS = 9;
+
+export interface SandBox {
+    readonly rate: number;
+    readonly exitSpeed: number;
+    readonly duration: number;
+    drop(time: number): number;
+    discharged(time: number): number;
+    heap(time: number): {
+        height: number;
+        radius: number;
+    };
+    grains(time: number, landed?: number): SandGrain[];
+}
+
+export interface SandBoxOptions {
+    bore?: number;
+    fill?: number;
+    orifice?: number;
+    grain?: number;
+    bulkDensity?: number;
+    discharge?: number;
+    annulus?: number;
+    repose?: number;
+    open?: number;
+    height?: number;
+    gravity?: number;
+    grainsPerSecond?: number;
+    seed?: number;
+}
+
+export interface SandGrain {
+    position: [number, number, number];
+    landed: boolean;
+}
 
 export interface StructuralConnection {
     readonly a: number;
@@ -349,6 +421,8 @@ export function headPressure(head: number, density?: number, gravity?: number): 
 
 export function invalidStructure(message: string): MargoError;
 
+export function masonryArch(physics: Physics, options: MasonryArchOptions): MasonryArch;
+
 export function masonryWall(options: MasonryWallOptions): StructuralElement[];
 
 export function nailedJoint(n: number, lever: number): {
@@ -360,6 +434,8 @@ export function rampPressure(rate: number, options?: {
     readonly start?: number;
     readonly from?: number;
 }): LateralPressure;
+
+export function sandBox(options?: SandBoxOptions): SandBox;
 
 export function stiffenedSection(b: number, t: number, bars: {
     readonly height: number;

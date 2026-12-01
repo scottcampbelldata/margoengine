@@ -36,6 +36,8 @@ import { invalidStructure } from './errors.js';
 import { envelopesField, ventsField } from '../explosive/room.js';
 
 export { invalidStructure } from './errors.js';
+export { type ArchHinge, type MasonryArch, type MasonryArchOptions, masonryArch } from './arch.js';
+export { type SandBox, type SandBoxOptions, type SandGrain, sandBox } from './sand-box.js';
 export {
   type BrickHouseOptions,
   brickHouse,
