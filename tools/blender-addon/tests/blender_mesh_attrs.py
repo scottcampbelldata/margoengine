@@ -156,4 +156,34 @@ node.layer_name = corner.name
 material.node_tree.links.new(node.outputs["Color"], next(n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"])
 obj.data.materials.append(material)
 check_colors(obj, [(1, 1, 1, 1)] * 4, "colors-baked", bake_size=16)
+# _LOD groups with the object hierarchy: an animated parent moves the whole group, the coarser levels stay out of the tree.
+fresh()
+rig = bpy.data.objects.new("Rig", None)
+bpy.context.scene.collection.objects.link(rig)
+rig.keyframe_insert("location", frame=1)
+rig.location.x = 4
+rig.keyframe_insert("location", frame=10)
+for level, coverage in enumerate((0.5, 0.1)):
+    part = make_mesh(f"Tree_LOD{level}", [(0, 1, 2)], [(0, 0, 0), (1, 0, 0), (0, 1, 0)], uvs=False)
+    part["margo:lod_coverage"] = coverage
+    part.parent = rig
+export_scene(bpy.context, str(output / "lod-hierarchy.margo"), bake_size=0, lights_cameras=False, object_animation=True)
+manifest, payload = sections(output / "lod-hierarchy.margo")
+named = {n["name"]: (i, n) for i, n in enumerate(manifest["nodes"])}
+fine, coarse = named["Tree_LOD0"], named["Tree_LOD1"]
+assert fine[1]["extensions"]["MSFT_lod"]["ids"] == [coarse[0]], fine[1].get("extensions")
+assert fine[1]["extras"]["MSFT_screencoverage"] == [0.5, 0.1]
+assert manifest["scenes"][0]["nodes"] == [named["Rig"][0]], manifest["scenes"][0]
+assert named["Rig"][1]["children"] == [fine[0]], "the coarser level must hang off MSFT_lod, not the scene tree"
+assert manifest.get("animations"), "the parent's action must still export"
+
+# A level that is itself animated is refused, by name.
+levels = [o for o in bpy.data.objects if o.name.startswith("Tree_LOD")]
+levels[1].keyframe_insert("location", frame=1)
+try:
+    export_scene(bpy.context, str(output / "lod-animated.margo"), bake_size=0, lights_cameras=False, object_animation=True)
+except ValueError as error:
+    assert levels[1].name in str(error) and "_LOD" in str(error), error
+else:
+    raise AssertionError("an animated _LOD level must be refused")
 print("Margo mesh attributes:", bpy.app.version_string)

@@ -706,8 +706,17 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
                          "export them from a scene without animation, or turn off Curves, Points and Volumes")
     from .lod import lod_groups
     groups, level_nodes = lod_groups([(obj.name, node["id"], obj.get("margo:lod_coverage")) for obj, node in node_of.objects.values() if "mesh" in node])
-    if groups and (moving or object_animation):
-        raise ValueError("_LOD groups cannot be exported with skins, shape keys or actions yet; export the levels from a scene without animation")
+    if groups:
+        from .animation import _actions
+        from .lod import PATTERN
+        members = {i for first, (ids, _) in groups.items() for i in (first, *ids)}
+        bases = {PATTERN.match(nodes[i]["name"]).group(1) for i in members}
+        # Only a level that is itself animated is refused; the hierarchy and skinned objects elsewhere are fine.
+        bad = sorted({o.name_full for o in moving if (m := PATTERN.match(o.name_full)) and m.group(1) in bases}
+                     | {o.name_full for o, node in node_of.objects.values() if object_animation and node["id"] in members and _actions(o)})
+        if bad:
+            raise ValueError(f"_LOD levels cannot be skinned, have shape keys or carry actions yet: {', '.join(bad)}; "
+                             "animate a parent of the group instead, or remove the animation from the levels")
     for first, (ids, coverage) in groups.items():
         nodes[first]["extensions"] = {"MSFT_lod": {"ids": ids}}
         if coverage:
@@ -717,6 +726,14 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
     if moving or object_animation:
         animated_roots, fields, animation = export_animated(context, moving, pack, convert, node_of, geometry, object_animation)
         roots = animated_roots if object_animation else roots + animated_roots
+        if level_nodes:
+            # The hierarchy parents every object, but a coarser level hangs off MSFT_lod, not the scene tree.
+            roots = [i for i in roots if i not in level_nodes]
+            for node in nodes:
+                if "children" in node:
+                    node["children"] = [i for i in node["children"] if i not in level_nodes]
+                    if not node["children"]:
+                        del node["children"]
     for node in nodes:
         del node["id"]
     shapes = {key: value for key, value in (("curves", extra.curves), ("pointClouds", extra.points), ("volumes", extra.volumes)) if value}
