@@ -9764,6 +9764,12 @@ The orbit entry is 6,820 B gzip under a 6,947 B ceiling. The optional plain and 
 assets are 14,124/14,212 B raw and 6,091/6,146 B gzip. Core and Stage gain zero bytes. The black-hole entry grows from 25,293 B to 25,814 B within its 26,010 B
 budget. Core and stage together measure 24,820 B.
 
+The later external black-hole profile takes 2–32 ascending f32 annular samples. It interpolates fixed-reference
+relative flux and orbital phase. The profile represents a thin emitting surface and does not propagate gas or
+transport radiation between rings. The optional entry now measures 28,216 B gzip (80,959 B minified), up from
+27,557 B (78,925 B minified). Its entry ceiling is 29,063 B. The profile lookup lives with the renderer's
+uniform layout because its interpolation runs at each Kerr disk crossing. There is no change to Core or Stage.
+
 The independent October 2020 Apache Point normal points give geometric range residuals of
 −9.86, +71.97, +218.18 and +60.78 m with a Newtonian eleven-body run initialized once from DE440.
 Additional reductions for the atmosphere, relativity and geophysics are needed for precision

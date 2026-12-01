@@ -32,6 +32,19 @@ export type BlackHoleView = 'beauty' | 'redshift' | 'beaming' | 'temperature' | 
 
 const VIEWS: readonly BlackHoleView[] = ['beauty', 'redshift', 'beaming', 'temperature', 'orders'];
 
+const MAX_DISK_RINGS = 32;
+const TURN = 2 * Math.PI;
+
+/** One radius of an external thin disk emission profile. */
+export interface BlackHoleEmissionRing {
+  /** Radius in Schwarzschild radii (r_s), the same unit as diskOuter. */
+  readonly radius: number;
+  /** One-face flux relative to the flux at peakTemperature, 0 through 100. */
+  readonly relativeFlux: number;
+  /** Forward rotation of the brightness pattern in radians. Default 0. */
+  readonly phase?: number;
+}
+
 /** Options of {@link BlackHole}: the hole, its disk, jet and sky, and how they are drawn; every one can change later. */
 export interface BlackHoleOptions {
   /** Spin a = J / M^2, 0 to 0.998 (Thorne's limit). Default 0.9. */
@@ -590,10 +603,31 @@ fn bhDiskAlpha(r:f32)->f32 {
 
 // The two crossfaded phases of the advected texture (Neyret 2003): x = phase age in seconds, y = weight.
 fn bhPhase(k:f32)->vec2f {
+  if (uniforms.emissionCount != 0u) { return vec2f(0.0, 1.0 - k); }
   let period = 24.0;
   let clock = select(camera.time, uniforms.diskTime, uniforms.diskClock > 0.5);
   let u = fract(clock / period + 0.5 * k);
   return vec2f(u * period, 1.0 - abs(2.0 * u - 1.0));
+}
+
+// Binary search across strictly ascending radii. Return flux and the interpolated angle along the short arc.
+fn bhEmission(radius:f32)->vec2f {
+  var lo = 0u;
+  var hi = uniforms.emissionCount - 1u;
+  let first = uniforms.emissionRings[lo];
+  let last = uniforms.emissionRings[hi];
+  if (radius < first.x || radius > last.x) { return vec2f(0.0); }
+  while (hi - lo > 1u) {
+    let mid = (lo + hi) / 2u;
+    if (uniforms.emissionRings[mid].x <= radius) { lo = mid; }
+    else { hi = mid; }
+  }
+  let a = uniforms.emissionRings[lo];
+  let b = uniforms.emissionRings[hi];
+  let t = (radius - a.x) / (b.x - a.x);
+  let delta = b.z - a.z;
+  let phase = a.z + atan2(sin(delta), cos(delta)) * t;
+  return vec2f(mix(a.y, b.y, t), phase);
 }
 
 // Backtrace the emitter through the circular Kerr angular velocity and a steady inward radial drift.
@@ -614,6 +648,11 @@ fn bhDiskAdvection(r:f32, age:f32)->vec2f {
 
 fn bhDiskCoord(p:vec3f, age:f32, k:f32)->vec3f {
   let rM = sqrt(max(4.0 * dot(p.xz, p.xz) - uniforms.spin * uniforms.spin, 1e-4));
+  if (uniforms.emissionCount != 0u) {
+    let phase = bhEmission(rM * 0.5).y;
+    let phi = atan2(p.z, p.x) - phase;
+    return vec3f(cos(phi) * 3.0, sin(phi) * 3.0, log(rM) * 6.0);
+  }
   let previous = bhDiskAdvection(rM, age * uniforms.timeScale);
   let phi = atan2(p.z, p.x) + previous.y;
   return vec3f(cos(phi) * 3.0, sin(phi) * 3.0, log(previous.x) * 6.0 + k * 31.7);
@@ -624,7 +663,9 @@ fn bhDiskCoord(p:vec3f, age:f32, k:f32)->vec3f {
 fn bhDisk(p:vec3f, bk:f32, turb:f32, order:f32)->vec3f {
   let rM = sqrt(max(4.0 * dot(p.xz, p.xz) - uniforms.spin * uniforms.spin, 1e-4));
   let rS = rM * 0.5;
-  var f = bhFlux(rM) * uniforms.fluxNorm;
+  var f = 0.0;
+  if (uniforms.emissionCount != 0u) { f = bhEmission(rS).x; }
+  else { f = bhFlux(rM) * uniforms.fluxNorm; }
   // An orbiting hot spot that spirals in after flare(start).
   let age = camera.time - uniforms.flareStart;
   if (age >= 0.0 && age < 14.0) {
@@ -992,6 +1033,8 @@ export class BlackHole {
   private paths: RawMesh | null = null;
   private pathMaterial: RawShaderMaterial | null = null;
   private disposed = false;
+  private readonly emissionUpload = new Float32Array(4 * MAX_DISK_RINGS);
+  private readonly emissionScratch = new Float32Array(4 * MAX_DISK_RINGS);
   private diskSeconds: number | null = null;
 
   /** Adds a RawShaders to `engine` and a BlackHole to it. */
@@ -1004,35 +1047,39 @@ export class BlackHole {
     this.owned = ownsRaw;
     this.material = new RawShaderMaterial({
       vertexShader: shader,
-      uniforms: Object.fromEntries(
-        [
-          'spin',
-          'accretion',
-          'jet',
-          'jetGamma',
-          'turbulence',
-          'view',
-          'prefilter',
-          'horizon',
-          'isco',
-          'outer',
-          'tPeak',
-          'fluxNorm',
-          'x0',
-          'x1',
-          'x2',
-          'x3',
-          'flareStart',
-          'timeScale',
-          'diskTime',
-          'diskClock',
-          'diskInflow',
-          'exposure',
-          'steps',
-          'stars',
-          'galaxy',
-        ].map((n) => [n, { value: 0 }]),
-      ),
+      uniforms: {
+        ...Object.fromEntries(
+          [
+            'spin',
+            'accretion',
+            'jet',
+            'jetGamma',
+            'turbulence',
+            'view',
+            'prefilter',
+            'horizon',
+            'isco',
+            'outer',
+            'tPeak',
+            'fluxNorm',
+            'x0',
+            'x1',
+            'x2',
+            'x3',
+            'flareStart',
+            'timeScale',
+            'diskTime',
+            'diskClock',
+            'diskInflow',
+            'exposure',
+            'steps',
+            'stars',
+            'galaxy',
+          ].map((n) => [n, { value: 0 }]),
+        ),
+        emissionCount: { type: 'u32', value: 0 },
+        emissionRings: { type: 'vec4f', count: MAX_DISK_RINGS, value: new Float32Array(4 * MAX_DISK_RINGS) },
+      },
       depthTest: false,
       depthWrite: false,
       cull: 'none',
@@ -1064,6 +1111,40 @@ export class BlackHole {
   }
   private g(name: string): number {
     return this.material.uniforms[name].value as number;
+  }
+
+  /**
+   * Uses accepted radiated flux and orbital phase from 2–32 ordered radii, or restores the analytic disk with null.
+   * Interpolates flux and phase between rings. Emission outside those radii is zero. Geometry, ray paths,
+   * relativistic frequency shifts and the existing exposure controls are independent of this profile.
+   * Use the same reference flux on every frame to preserve physical brightening and dimming.
+   */
+  setDiskEmission(rings: readonly BlackHoleEmissionRing[] | null): void {
+    if (rings === null) {
+      this.u('emissionCount', 0);
+      return;
+    }
+    if (!Array.isArray(rings) || rings.length < 2 || rings.length > MAX_DISK_RINGS)
+      throw new RangeError('Black hole emission needs 2 to 32 rings; see https://margoengine.com/errors#arguments');
+    let previous = 0;
+    for (let i = 0; i < rings.length; i++) {
+      const ring: BlackHoleEmissionRing | undefined = rings[i];
+      const radius = Math.fround(ring?.radius ?? 0);
+      const flux = ring?.relativeFlux ?? NaN;
+      const phase = ring?.phase ?? 0;
+      if (!Number.isFinite(radius) || radius <= previous || !Number.isFinite(flux) || flux < 0 || flux > 100 || !Number.isFinite(phase))
+        throw new RangeError(
+          'Black hole emission needs ascending positive float32 radii, flux from 0 to 100 and finite phase; see https://margoengine.com/errors#arguments',
+        );
+      previous = radius;
+      const offset = 4 * i;
+      this.emissionScratch[offset] = radius;
+      this.emissionScratch[offset + 1] = flux;
+      this.emissionScratch[offset + 2] = phase % TURN;
+    }
+    this.emissionUpload.set(this.emissionScratch);
+    this.material.uniforms.emissionRings.value = this.emissionUpload;
+    this.u('emissionCount', rings.length);
   }
 
   get spin(): number {

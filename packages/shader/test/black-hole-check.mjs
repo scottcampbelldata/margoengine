@@ -166,6 +166,24 @@ for (const [name, prefilter] of [
   };
 }
 
+// The external profile affects the rendered disk, and a fixed profile is independent of the shader clock.
+{
+  const setup = { position: [-0.55, 0.95, 11.8], turbulence: 0.65, view: 'beaming' };
+  const emission = [1.1, 1.6, 4, 6].map((radius) => ({ radius, relativeFlux: 0.4 }));
+  const dark = await frame({ ...setup, emission: emission.map((ring) => ({ ...ring, relativeFlux: 0 })) });
+  const bright = await frame({ ...setup, emission });
+  const repeat = await frame({ ...setup, emission, time: 8 });
+  const rotated = await frame({ ...setup, emission: emission.map((ring) => ({ ...ring, phase: 1.5 })) });
+  const analytic = await frame(setup);
+  const changed = (a, b, delta) => a.lum.reduce((sum, x, i) => sum + Number(Math.abs(x - b.lum[i]) > delta), 0);
+  results.emission = {
+    flux: changed(bright, dark, 2),
+    rotation: changed(bright, rotated, 2),
+    replay: changed(bright, repeat, 0),
+    restored: changed(dark, analytic, 2),
+  };
+}
+
 console.log(JSON.stringify(results));
 await context.close();
 assert.deepEqual(pageErrors, []);
@@ -194,5 +212,9 @@ if (!report) {
   assert.equal(results.orbit.replay, 0, 'disk replay uses the provided clock');
   assert.equal(results.orbit.following, 0, 'default playback follows the engine shader clock');
   assert.ok(results.orbit.drift >= 16, `disk radial flow had no visible effect (${results.orbit.drift} moved pixels)`);
+  assert.ok(results.emission.flux > 64, 'external annular flux lights the disk');
+  assert.ok(results.emission.rotation > 64, 'external orbital phase rotates the disk texture');
+  assert.equal(results.emission.replay, 0, 'external disk state replays on a different shader clock');
+  assert.ok(results.emission.restored > 64, 'clearing the profile restores the analytic disk');
   console.log('ok black hole: camera frame, round stars, jet side on, disk detail over time');
 }

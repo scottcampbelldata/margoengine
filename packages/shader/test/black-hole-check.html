@@ -14,9 +14,10 @@ const clock = ShaderClock.attach(engine);
 const defaults = {spin: 0.9, accretion: 1, turbulence: 0.6, jet: 0, stars: 0, galaxy: 0, exposure: 1, view: 'beauty', prefilter: true, diskTime: null, diskInflow: 0.002};
 const settle = async () => { await device.queue.onSubmittedWorkDone(); };
 window.check = {
-  async scene({position, target = [0, 0, 0], time = 1, ...props}) {
+  async scene({position, target = [0, 0, 0], time = 1, emission = null, ...props}) {
     errors.length = 0;
     Object.assign(hole, defaults, props);
+    hole.setDiskEmission(emission);
     engine.camera.position = position;
     engine.camera.target = target;
     // A first frame starts the hole's pipeline; raw.ready() resolves once it has compiled (the Kerr march has taken over

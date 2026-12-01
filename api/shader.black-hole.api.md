@@ -12,6 +12,7 @@ export class BlackHole {
     readonly raw: RawShaders;
     static attach(engine: EngineKernel, options?: BlackHoleOptions): BlackHole;
     constructor(raw: RawShaders, options?: BlackHoleOptions, ownsRaw?: boolean);
+    setDiskEmission(rings: readonly BlackHoleEmissionRing[] | null): void;
     get spin(): number;
     set spin(a: number);
     get horizon(): number;
@@ -50,6 +51,12 @@ export class BlackHole {
     showGeodesics(rays: readonly Geodesic[]): void;
     dispose(): void;
     [Symbol.dispose](): void;
+}
+
+export interface BlackHoleEmissionRing {
+    readonly radius: number;
+    readonly relativeFlux: number;
+    readonly phase?: number;
 }
 
 export interface BlackHoleOptions {

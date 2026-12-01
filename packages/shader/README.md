@@ -1759,6 +1759,33 @@ before sampling its texture. The beaming map keeps the approaching side's Dopple
 the moving emission. `hole.diskTime` can receive elapsed seconds from `PhysicsWorld`, and `kerrDiskAdvection`
 gives the corresponding radius and angular phase on the CPU.
 
+To visualize accepted solver output, pass 2–32 samples to `hole.setDiskEmission(rings)`.
+Use ascending radii in Schwarzschild radii and one-face flux divided by a fixed reference flux for
+`peakTemperature`. Keep that reference constant across frames. The permitted relative flux is 0–100.
+An optional phase in radians rotates the brightness texture at that radius. The shader interpolates
+flux and the shortest arc between phases. Outside the sampled radial interval the disk emits zero.
+Kerr transfer, the disk's geometry, and the observer remain independent. Call `setDiskEmission(null)`
+to restore the default analytic flux and prescribed advection. While a profile is active, its phase
+controls disk texture motion in place of `diskTime` and `diskInflow`.
+
+```ts
+import {BlackHole} from 'margoengine/shader/black-hole';
+import {createStage} from 'margoengine';
+const stage = await createStage('#viewport', {backend: 'webgpu'});
+const hole = BlackHole.attach(stage.engine, {spin: 0.9});
+hole.setDiskEmission([
+  {radius: 1.2, relativeFlux: 0},
+  {radius: 2.5, relativeFlux: 0.7, phase: 0.12},
+  {radius: 6, relativeFlux: 0.09, phase: 0.03},
+]);
+```
+
+The separation of radial flow, local emission and Kerr transfer follows
+[Lynden-Bell and Pringle (1974)](https://doi.org/10.1093/mnras/168.3.603),
+[Page and Thorne (1974)](https://ui.adsabs.harvard.edu/abs/1974ApJ...191..499P),
+and [Li, Zimmerman, Narayan and McClintock (2005)](https://doi.org/10.1086/428089).
+A Newtonian viscous profile drawn with this view still has the assumptions of its input model.
+
 The output is linear HDR: the disk's flux peak is about 0.8 before `exposure`, its Doppler-boosted side several times
 that. For a glowing picture, raise `exposure` and end with threshold-free bloom and a filmic curve, as
 `examples/event-horizon` does: `exposure: 4.9` on the hole, `new Bloom({strength: 0.05, threshold: 0, radius: 0.6})`

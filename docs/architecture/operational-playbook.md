@@ -2200,6 +2200,12 @@ pixel for both on both backends.
 
 ### Section 5 evidence: Kerr ray integrator in the black hole, and a D3D12 division fault on the 680M (2026-11-14)
 
+The optional black-hole entry also accepts a bounded radial emission profile for solver-driven renders.
+The CPU test verifies sorted f32 radii, bounded flux, accepted phase, and preserving the last accepted profile on
+invalid input. The GPU test compares the rendered analytic disk, zero flux and positive flux, plus a fixed profile
+on two shader clocks. The same Kerr ray and frequency-shift path consumes either profile. This is a local
+emission input for the thin disk, with no change to the relativistic transfer model or the scope of the flow solver.
+
 `@margoengine/shader/black-hole` traces each pixel's ray back through Kerr spacetime in the fragment shader: Boyer-
 Lindquist null geodesics (James et al. 2015, eq. A.15) by fourth-order Runge-Kutta with a step that shrinks near the
 horizon (times clamp(4 Delta / r^2, 0.1, 1)) and at the poles, theta reflected over the spin axis, at most `steps` (260)

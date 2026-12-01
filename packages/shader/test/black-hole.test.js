@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { shaderCommentsLeft } from '../../../scripts/shader-comments.mjs';
 import {
+  BlackHole,
   ESCAPE_RADIUS,
   POLE_BAND,
   blackHoleShader,
@@ -21,6 +22,8 @@ import {
   novikovThorneFlux,
   traceGeodesic,
 } from '../dist/black-hole.js';
+
+import { RawShaders } from '../dist/raw.js';
 
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} vs ${b}`);
 
@@ -248,4 +251,36 @@ test('a step ending exactly on the disk plane still crosses it once (regression:
   assert.equal(crossesEquator(h, h - 0.01), true);
   assert.equal(crossesEquator(h - 0.01, h + 0.01), true);
   assert.equal(crossesEquator(h - 0.02, h - 0.01), false);
+});
+
+
+test('external disk emission packs ordered flux and phase and rejects incomplete frames', () => {
+  const hole = new BlackHole(new RawShaders());
+  try {
+    assert.equal(hole.material.uniforms.emissionCount.value, 0);
+    hole.setDiskEmission([
+      { radius: 1.25, relativeFlux: 0.25, phase: 4 * Math.PI + 0.5 },
+      { radius: 2.5, relativeFlux: 1 },
+      { radius: 5, relativeFlux: 0 },
+    ]);
+    const uniforms = hole.material.uniforms;
+    const committed = Array.from(uniforms.emissionRings.value);
+    assert.equal(uniforms.emissionCount.value, 3);
+    assert.deepEqual(committed.slice(0, 12), [1.25, 0.25, 0.5, 0, 2.5, 1, 0, 0, 5, 0, 0, 0]);
+    for (const invalid of [
+      [{ radius: 1, relativeFlux: 0 }],
+      [{ radius: 1, relativeFlux: 0 }, { radius: 1 + Number.EPSILON, relativeFlux: 0 }],
+      [{ radius: 2, relativeFlux: 0 }, { radius: Infinity, relativeFlux: 1 }],
+      [{ radius: 2, relativeFlux: 0 }, { radius: 3, relativeFlux: 101 }],
+      [{ radius: 2, relativeFlux: 0 }, { radius: 3, relativeFlux: 1, phase: NaN }],
+    ]) {
+      assert.throws(() => hole.setDiskEmission(invalid), RangeError);
+      assert.equal(uniforms.emissionCount.value, 3);
+      assert.deepEqual(Array.from(uniforms.emissionRings.value), committed);
+    }
+    hole.setDiskEmission(null);
+    assert.equal(uniforms.emissionCount.value, 0);
+  } finally {
+    hole.dispose();
+  }
 });
