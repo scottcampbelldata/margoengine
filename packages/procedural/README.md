@@ -1582,7 +1582,7 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   `sprayLength`): a Douglas-fir's 0.62 m, a grand fir's or larch's 0.96 m, a white pine's 1.93 m (cut to a short
   branch's outline), a cedar's 0.33 m. They stand at an even density over each spray's outline, cupped and upright
   band alike, and their count (`fronds`) is the least whose side gap (level, inside the crown's cone) meets `beer`, the
-  gap Beer-Lambert gives through the cone with the crown's `extinction`. The fronds stay life size at every age: a live near ring keeps up to 48 whorls, so its branch outlines cover the crown and the count stays near Beer's, 2,927 to 68,482 near triangles a tree (a Douglas-fir sapling to an old cedar; the per-tree and per-frame cost is derived in docs/limits.md, KB-PROCEDURAL-SHOOTSCALE1, KB-PROCEDURAL-SHOOTSCALE2). The middle ring stands the same fronds on its 24 whorls, grown until they fit under 2,000 triangles and a third of the near ring's (0.62 to 2.40 m, 852 to 1,980 triangles a tree), drawn through the same needle cut-out (alpha to coverage, never solid), as many as draw the near
+  gap Beer-Lambert gives through the cone with the crown's `extinction`. The fronds stay life size at every age: a live near ring keeps up to 48 whorls, so its branch outlines cover the crown and the count stays near Beer's, 2,633 to 61,909 near triangles a tree (a Douglas-fir sapling to an old Norway spruce, no budget caps them; the per-tree and per-frame cost is derived in docs/limits.md, KB-PROCEDURAL-SHOOTSCALE1, KB-PROCEDURAL-SHOOTSCALE2). The middle ring stands the same fronds on its 24 whorls, grown until they fit under 2,000 triangles and a third of the near ring's (0.62 to 2.40 m, 852 to 1,980 triangles a tree), drawn through the same needle cut-out (alpha to coverage, never solid), as many as draw the near
   ring's gap (`sprays.boughs`, KB-PROCEDURAL-MIDPLATES1). A bough repeats a tile of the cut-out at the near frond's
   size inside the cut-out's outline read once (scatter `textures.repeat` and `textures.outline`, set on the middle ring
   as `textures.repeat[1]` and `textures.outline[1]`, KB-PROCEDURAL-SHOOTSCALE3), so a bough grown 6.8 times a near
@@ -1621,13 +1621,15 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   stills 36.3 / 24.2 ppm speckle early / mid against 29.0 / 10.2).
 - A live mesh's `crown` is `{height, radius, tip, extinction, density, shape: 'cone', clump}`, so the sun reaches a
   spray through its own crown (KB-SCATTER-CONIFERBACKLIT1): a cone about the stem from the lowest spray to the top, its
-  radius up the crown the least-squares line through the crown profile (pointed young, a frustum when old: `tip` 0.02
-  to 0.28), and the beam's extinction per metre, STAR x the needle area `density`. STAR is 0.25 over the genus's
+  base the mean reach of the branches in its lowest sixth (a branch reaches 0.85 to 1.0 of the crown profile, so the
+  base never stands past the branches, KB-PROCEDURAL-ALPSCROWN1) and its radius up the crown the least-squares line
+  through the branches' reach with that base held (pointed young, a frustum when old: `tip` 0 to 0.49, an old Swiss
+  stone pine the bluntest), and the beam's extinction per metre, STAR x the needle area `density`. STAR is 0.25 over the genus's
   needle-to-shoot area ratio gamma E (Stenberg 1996, Agricultural and Forest Meteorology 79, 1-8; values from the ICP
   Forests Manual Part XVII Annex II): Douglas-fir 1.65 (Chen et al. 2006), the true firs' mean 2.07 (Abies alba,
   amabilis, balsamea), Pinus strobus' 1.65 for the white pine, larch 1.56 from the 0.16 STAR of Therezien et al. 2007
   (no larch measured) and 1 for the cedar's flat sprays (`CONIFER_SPECIES[id].shootClumping`). `density` is the tree's
-  own total needle area over the cone's volume, 0.7 (old white pine) to 7.5 (Swiss stone pine sapling) m2 a m3. `clump` is the
+  own total needle area over the cone's volume, 0.9 (old white pine) to 9.3 (Swiss stone pine sapling) m2 a m3. `clump` is the
   whorl spacing, the size of the crown's sunflecks.
 - `coniferNeedleArea(form)`: a live dominant tree's total (all-sided) needle area in m2, its foliage weight
   (`coniferFoliageWeight(form)`, kg dry) times its needles' area a kilogram (`coniferNeedleSurface(species)`). The
@@ -1812,7 +1814,11 @@ A crown its spray outlines cannot close (an old Norway spruce) stops adding fron
 1 percent more of it, and never builds past 300,000 fronds; a middle ring whose grown boughs cover no more keeps the pass
 within its triangles that came closest (KB-PROCEDURAL-FRONDSATURATE1). A tree's whorls start from the ground: the years
 before breast height grow at the curve's mean rate of its first ten years, so a 2.3 m mountain sapling's lower crown
-is not empty. Open: seven crown checks (`docs/known-bugs.md`, KB-PROCEDURAL-ALPSCROWN1).
+is not empty. The near fronds are solved band by band (six bands of the crown's cone, an outer key for the whole
+crown and an inner key for each band's column round the stem, each to its Beer-Lambert gap), the inner crown between
+whorls stands fronds on internodal and epicormic shoots (Ishii and Ford 2001), and a mountain pine's limbs lie on the
+ground with their outlines and fronds stopping there (KB-PROCEDURAL-ALPSCROWN1): every crown meets its gap with an old
+Norway spruce's 61,909 near triangles the most.
 
 Sources: M. Didion, A. Herold, E. Thürig et al., "A dataset of 40'000 trees with section-wise measured stem diameter and
 branch volume from across Switzerland", *Scientific Data* 11, 476 (2024), https://doi.org/10.1038/s41597-024-03336-7,
