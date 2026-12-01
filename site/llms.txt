@@ -257,7 +257,7 @@ One page per package: every exported name with its declaration, generated from t
 - [@margoengine/horses API](https://margoengine.com/llms/api/horses.md): 8 entry points
 - [@margoengine/armies API](https://margoengine.com/llms/api/armies.md): 5 entry points
 - [@margoengine/tween API](https://margoengine.com/llms/api/tween.md): 11 entry points
-- [@margoengine/cinematic API](https://margoengine.com/llms/api/cinematic.md): 10 entry points
+- [@margoengine/cinematic API](https://margoengine.com/llms/api/cinematic.md): 12 entry points
 - [@margoengine/cutscene API](https://margoengine.com/llms/api/cutscene.md): 13 entry points
 - [@margoengine/controls API](https://margoengine.com/llms/api/controls.md): 20 entry points
 - [@margoengine/cameras API](https://margoengine.com/llms/api/cameras.md): 12 entry points
@@ -265,9 +265,9 @@ One page per package: every exported name with its declaration, generated from t
 - [@margoengine/ui API](https://margoengine.com/llms/api/ui.md): 13 entry points
 - [@margoengine/viewcube API](https://margoengine.com/llms/api/viewcube.md): 5 entry points
 - [@margoengine/selection API](https://margoengine.com/llms/api/selection.md): 7 entry points
-- [@margoengine/audio API](https://margoengine.com/llms/api/audio.md): 18 entry points
+- [@margoengine/audio API](https://margoengine.com/llms/api/audio.md): 19 entry points
 - [@margoengine/mixer API](https://margoengine.com/llms/api/mixer.md): 12 entry points
-- [@margoengine/physics API](https://margoengine.com/llms/api/physics.md): 113 entry points
+- [@margoengine/physics API](https://margoengine.com/llms/api/physics.md): 114 entry points
 - [@margoengine/physics2d API](https://margoengine.com/llms/api/physics2d.md): 4 entry points
 - [@margoengine/ragdoll API](https://margoengine.com/llms/api/ragdoll.md): 7 entry points
 - [@margoengine/navmesh API](https://margoengine.com/llms/api/navmesh.md): 17 entry points
