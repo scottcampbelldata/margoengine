@@ -234,6 +234,12 @@ export interface ShadowPrepareContext {
 export interface ShadowPrimitive {
   /** Linear RGB of the light it lets through; `transmission` from `@margoengine/shadows/transmission` reads it. */
   transmits?: readonly number[];
+  /**
+   * True when the source also lists this caster in `tintPrimitives` (gltf/ghost's fading shell): a `Shadows` with
+   * `colored` draws it there alone, as a smooth share of the light, and leaves it out of the depth map; without
+   * `colored` it casts here (hashed). Default false.
+   */
+  tinted?: boolean;
   /** Identity of the primitive's cached draw (default: its index buffer). */
   primitive?: object;
   /** The mesh whose world matrix, visibility and engine the caster follows. */
@@ -339,6 +345,8 @@ interface Source {
   grouped?: boolean;
   meshPrimitive?: ShadowPrimitive[];
   primitiveBuffers?: ShadowPrimitive[][];
+  /** Per level: the casters a coloured map draws in its depth pass, those without `tinted`. */
+  untinted?: ShadowPrimitive[][];
 }
 /** One caster primitive in one depth pass: whether every copy of it is still, and whether it was drawn. */
 interface CasterState {
@@ -1845,6 +1853,15 @@ export class Shadows implements EnginePlugin {
     return Math.imul(hash, 16777619) ^ hidden;
   }
   private casters(record: Source, level: number): readonly ShadowPrimitive[] {
+    const all = this.allCasters(record, level);
+    if (!this.colored || !all.some((p) => p.tinted)) return all;
+    // A coloured map draws a caster that also tints in the tint pass alone: blocking it here too would darken twice.
+    const out = ((record.untinted ??= [])[level] ??= []);
+    out.length = 0;
+    for (let i = 0; i < all.length; i++) if (!all[i].tinted) out.push(all[i]);
+    return out;
+  }
+  private allCasters(record: Source, level: number): readonly ShadowPrimitive[] {
     const source = record.source;
     if ((!record.cast && !record.tint) || ('drawShadow' in source && source.drawShadow)) return emptyPrimitives;
     if ('id' in source) {

@@ -100,6 +100,7 @@ export interface ShadowPrepareContext {
 
 export interface ShadowPrimitive {
     transmits?: readonly number[];
+    tinted?: boolean;
     primitive?: object;
     node: Mesh;
     vertex: GPUBuffer;

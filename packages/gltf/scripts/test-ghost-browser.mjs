@@ -10,7 +10,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { openBrowser } from '../../../scripts/browser.js';
 import { runSuite } from '../../../scripts/support/shutdown.mjs';
 
-/** A glTF of unit quads facing +z: [name, material, translation, scale, rotation?] each; materials as glTF. */
+/** A glTF of unit quads facing +z: [name, material, translation, scale, rotation?] each; a material is a base colour or a glTF material. */
 function quads(parts, materials) {
   const pos = new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]),
     nor = new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
@@ -26,10 +26,10 @@ function quads(parts, materials) {
       { bufferView: 2, componentType: 5125, count: 6, type: 'SCALAR' },
     ],
     meshes: materials.map((_, material) => ({ primitives: [{ attributes: { POSITION: 0, NORMAL: 1 }, indices: 2, material }] })),
-    materials: materials.map((m) => ({
-      pbrMetallicRoughness: { baseColorFactor: m, metallicFactor: 0, roughnessFactor: 1 },
-      doubleSided: true,
-    })),
+    materials: materials.map((m) =>
+      Array.isArray(m) ? { pbrMetallicRoughness: { baseColorFactor: m, metallicFactor: 0, roughnessFactor: 1 }, doubleSided: true } : m,
+    ),
+    extensionsUsed: [...new Set(materials.flatMap((m) => Object.keys(m.extensions ?? {})))],
     nodes: parts.map(([name, mesh, translation, scale, rotation]) => ({
       name,
       mesh,
@@ -46,6 +46,20 @@ const RED = [1, 0, 0, 1],
   BLUE = [0.1, 0.2, 1, 1],
   GREEN = [0.1, 1, 0.2, 1];
 const tilt = [0, Math.sin(Math.PI / 6), 0, Math.cos(Math.PI / 6)]; // 60 degrees about y: n.v = 0.5 at the centre
+const yaw = (radians) => [0, Math.sin(radians / 2), 0, Math.cos(radians / 2)];
+// Frosted glass as the Khronos CommercialRefrigerator's door: transmission, clearcoat, and a volume here too.
+const GLASS = {
+  name: 'Glass',
+  doubleSided: true,
+  pbrMetallicRoughness: { baseColorFactor: [0.9, 0.95, 1, 1], metallicFactor: 0, roughnessFactor: 0.75 },
+  extensions: {
+    KHR_materials_transmission: { transmissionFactor: 1 },
+    KHR_materials_volume: { thicknessFactor: 0.1, attenuationColor: [0.6, 0.9, 0.7], attenuationDistance: 0.5 },
+    KHR_materials_clearcoat: { clearcoatFactor: 1, clearcoatRoughnessFactor: 0 },
+  },
+};
+// Light along [0.6, 0, 0.8]: a shell out of view, facing the light, shadows the middle of the red part.
+const SUN = [0.6, 0, 0.8];
 const payload = {
   fade: quads(
     [
@@ -70,6 +84,21 @@ const payload = {
     ],
     [RED, BLUE, GREEN],
   ),
+  glass: quads(
+    [
+      ['Inner', 0, [0, 0, -0.5], 1.6],
+      ['Shell', 1, [0, 0, 0.5], 1],
+    ],
+    [RED, GLASS],
+  ),
+  black: quads([['Shell', 0, [0, 0, 0.5], 1, yaw((80 * Math.PI) / 180)]], [[0, 0, 0, 1]]),
+  sun: quads(
+    [
+      ['Inner', 0, [0, 0, -0.5], 1.6],
+      ['Shell', 1, [0, 0, -0.5].map((v, i) => v + 4 * SUN[i]), 1, yaw(Math.atan2(SUN[0], SUN[2]))],
+    ],
+    [RED, GREY],
+  ),
   far: quads(
     [
       ['ShellB', 0, [0, 0, 0.7], 1.2],
@@ -86,7 +115,7 @@ await runSuite(
     const result = await browser.page.evaluate(async (payload) => {
       const { EngineKernel } = await import('/packages/core/dist/index.js'),
         { engineRuntime } = await import('/packages/core/dist/extension.js'),
-        { parseGLTF } = await import('/packages/gltf/dist/pbr.js'),
+        { parseGLTF, parseGLTFAsync } = await import('/packages/gltf/dist/pbr.js'),
         { ghost, XRAY } = await import('/packages/gltf/dist/ghost.js'),
         { Shadows } = await import('/packages/shadows/dist/index.js'),
         { OIT } = await import('/packages/oit/dist/index.js');
@@ -160,7 +189,11 @@ await runSuite(
       const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
       const load = async (name) => {
         const fixture = payload[name],
-          model = await parseGLTF(instance, fixture.doc, fixture.buffers.map((b) => new Uint8Array(b)), []);
+          bytes = fixture.buffers.map((b) => new Uint8Array(b)),
+          // The default decoders: glass gets the extended materials and the screen-space transmission pass.
+          model = fixture.doc.extensionsUsed.length
+            ? await parseGLTFAsync(instance, fixture.doc, bytes, [])
+            : await parseGLTF(instance, fixture.doc, bytes, []);
         await model.compile();
         return model;
       };
@@ -303,6 +336,88 @@ await runSuite(
         }
         out.overlap = lit;
       }
+      // 5. Glass (transmission, volume, clearcoat) ghosts as any material: at opacity 0 it shows exactly what is behind.
+      {
+        const model = await load('glass'),
+          shell = node(model, 'Shell');
+        const before = await settled();
+        shell.visible = false;
+        const hidden = await settled();
+        shell.visible = true;
+        const g = ghost(model, [shell], { opacity: 0 });
+        const gone = await settled();
+        g.set({ ...XRAY });
+        const xray = await settled();
+        g.dispose();
+        const restored = await settled();
+        out.glass = {
+          before: at(before, 64, 64),
+          hidden: at(hidden, 64, 64),
+          gone: at(gone, 64, 64),
+          xray: at(xray, 64, 64),
+          transmissive: !!model.primitives.find((p) => p.node === shell).material.tint,
+          restores: same(restored, before),
+        };
+        model.dispose();
+      }
+
+      // 6. A black shell nearly edge on (n.v = 0.17): the rim shows its outline whatever the paint.
+      {
+        const model = await load('black'),
+          shell = node(model, 'Shell');
+        const g = ghost(model, [shell], { opacity: 1, edge: 1, power: 1, color: [1, 1, 1], rim: 0 });
+        const plain = at(await settled(), 64, 64);
+        g.set({ rim: 1 });
+        const rim = at(await settled(), 64, 64);
+        g.set({ ...XRAY, rim: 0 });
+        const xrayNoRim = at(await settled(), 64, 64);
+        g.set({ ...XRAY });
+        const xray = at(await settled(), 64, 64);
+        g.dispose();
+        out.black = { plain, rim, xrayNoRim, xray };
+        model.dispose();
+      }
+
+      // 7. The shadow of a fading shell: smooth in a coloured map, hashed grain in a plain one.
+      {
+        engine.lighting.direction.set([0.6, 0, 0.8, 1]);
+        const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        const patch = (pixels) => {
+          let sum = 0,
+            square = 0,
+            n = 0;
+          for (let y = 58; y < 70; y++)
+            for (let x = 58; x < 70; x++) {
+              const v = lin(at(pixels, x, y)[0]);
+              sum += v;
+              square += v * v;
+              n++;
+            }
+          const mean = sum / n;
+          return { mean, std: Math.sqrt(Math.max(0, square / n - mean * mean)) };
+        };
+        const run = async (colored) => {
+          const shadows = Shadows.attach(instance, { resolution: 512, distance: 12, colored }),
+            model = await load('sun'),
+            shell = node(model, 'Shell'),
+            remove = shadows.add(model);
+          shell.visible = false;
+          const lit = patch(await settled());
+          shell.visible = true;
+          const full = patch(await settled());
+          const g = ghost(model, [shell], { opacity: 0.3 });
+          const ghosted = patch(await settled());
+          g.set({ opacity: 1 });
+          const opaque = patch(await settled());
+          g.dispose();
+          remove();
+          model.dispose();
+          shadows.dispose();
+          return { lit, full, ghosted, opaque };
+        };
+        out.sun = { colored: await run(true), plain: await run(false) };
+        engine.lighting.direction.set([0.2, 0.3, 1, 1]);
+      }
       return { validation, ...out };
     }, payload);
     console.log(JSON.stringify(result));
@@ -336,6 +451,26 @@ await runSuite(
       near(overlap[name + 'Sorted'], g.map((v, i) => 0.5 * v + 0.25 * b[i] + 0.25 * r[i]), 3, `sorted (${name} file order)`);
     }
     near(overlap.nearOit, overlap.farOit, 1, 'OIT draws the overlapping shells the same in either order');
+    // Glass: loaded on the transmission path, ghosted to a plain blended surface that shows exactly what is behind.
+    const { glass, black, sun } = result;
+    assert.ok(glass.transmissive, 'the fixture is transmissive glass');
+    assert.notDeepEqual(glass.before, glass.hidden, 'the frosted glass changes what is behind it');
+    near(glass.gone, glass.hidden, 1, 'ghosted glass at opacity 0 shows what is behind exactly');
+    assert.notDeepEqual(glass.xray, glass.hidden, 'XRAY draws the glass as a shell');
+    assert.ok(glass.restores, 'glass comes back exactly');
+    // Black paint: no rim, black; rim 1 at (1 - |n.v|) = 0.83 adds that much white light; XRAY's rim reads on black.
+    assert.ok(black.plain.every((v) => v < 20), `black without rim: ${black.plain}`);
+    assert.ok(black.rim.every((v, i) => v - black.plain[i] > 150), `the rim lights a black edge: ${black.rim}`);
+    assert.ok(black.xray[2] - black.xrayNoRim[2] > 40, `XRAY outlines black paint: ${black.xray} against ${black.xrayNoRim}`);
+    // Shadow: a ghost at opacity 0.3 lets 70% of the direct light through; in a coloured map with no grain.
+    const { colored, plain } = sun;
+    assert.ok(colored.lit.mean - colored.full.mean > 0.05, `the shell shadows the patch: ${JSON.stringify(colored)}`);
+    const expected = colored.full.mean + 0.7 * (colored.lit.mean - colored.full.mean);
+    assert.ok(Math.abs(colored.ghosted.mean - expected) < 0.02, `smooth share: ${colored.ghosted.mean} against ${expected}`);
+    assert.ok(colored.ghosted.std <= colored.full.std + 0.004, `no grain in a coloured map: ${JSON.stringify(colored)}`);
+    assert.ok(Math.abs(colored.opaque.mean - colored.full.mean) < 0.01, 'opacity 1 shadows as the opaque shell');
+    assert.ok(plain.ghosted.std > colored.ghosted.std, `a plain map hashes: ${JSON.stringify(plain)}`);
+    assert.ok(plain.ghosted.mean > plain.full.mean && plain.ghosted.mean < plain.lit.mean, 'a plain map still fades');
     assert.notDeepEqual(overlap.nearOit, overlap.nearRed, 'OIT draws the shells');
     mkdirSync('test-results', { recursive: true });
     writeFileSync('test-results/gltf-ghost.json', JSON.stringify({ hardware: browser.hardware, ...result }, null, 2));

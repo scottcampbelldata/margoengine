@@ -1142,7 +1142,8 @@ export interface PBRMaterial extends GLTFMaterial {
   /**
    * With `castHashed`, the share of the light reaching the surface that it stops, above 0 and at most 1: the hashed
    * caster keeps this share of the texels its opacity keeps (`@margoengine/materials` `hair()`, whose fibres pass part
-   * of the light on). Default 1: an opaque surface stops all of it.
+   * of the light on). Default 1: an opaque surface stops all of it. On a BLEND material (`@margoengine/gltf/ghost`,
+   * 0 to 1) it is also the coverage `tintPrimitives` stops, so a coloured shadow map darkens smoothly by it.
    */
   castShare?: number;
   /** False when the material's colour pass reads white for vertex colours (`@margoengine/materials` `vertexColors`). */
@@ -1425,6 +1426,8 @@ interface ShadowCasterRecord {
   animation?: PBRMaterial['castAnimation'];
   /** The caster edit that compares alpha with hashed noise (`PBRMaterial.castHashed`). Set only on a primitive that cuts. */
   hashed?: (code: string) => string;
+  /** A BLEND caster that `tintPrimitives` also lists (gltf/ghost): a coloured shadow map draws it there instead. */
+  tinted?: boolean;
   /** False keeps vertex alpha out of the cut-out, as the colour pass does. Set only on a primitive that cuts. */
   vertexAlpha?: boolean;
   clip?: GPUBufferBinding;
@@ -1530,6 +1533,9 @@ function fillShadow(r: DrawResource, value: ShadowCasterRecord): void {
   const animation = value.cutoff > 0 ? m.castAnimation : undefined;
   if (animation) value.animation = animation;
   else delete value.animation;
+  // gltf/ghost's shell is in tintPrimitives too: a coloured map draws it there, smoothly, in place of this hash.
+  if (m.settings[0] === 2 && value.cutoff > 0) value.tinted = true;
+  else delete value.tinted;
   if (value.cutoff > 0 && m.castHashed) {
     value.hashed = m.castHashed;
     // The hash keeps a texel with probability alpha, so the stopped share scales it (KB-HUMANS-HAIRSHADOW1).
@@ -4075,10 +4081,22 @@ export class PBRModel implements EnginePlugin {
       const r = this.resources[i],
         p = r.primitive,
         m = p.material;
-      if (p.topology || (m.settings[0] !== 2 && !primitiveAfterOpaque(p)) || (m.settings[0] === 2 && m.castHashed)) continue;
+      if (p.topology || (m.settings[0] !== 2 && !primitiveAfterOpaque(p))) continue;
+      // gltf/ghost's shell (a BLEND copy with castShare): its opacity is coverage, which lets the rest of the light
+      // through unfiltered (Enderton, Sintorn, Shirley and Luebke, "Stochastic Transparency", I3D 2010), so it stops
+      // the share base alpha x castShare of every colour: a smooth fractional shadow in place of the depth map's hash.
+      const ghost = m.settings[0] === 2 && m.castShare !== undefined ? m.base[3] * m.castShare : -1;
+      if (ghost === 0) continue;
       const record = {} as ShadowCasterRecord & { tint: readonly number[] };
       fillShadow(r, record);
-      record.tint = m.tint ?? [0, 1, 2].map((k) => 1 - m.base[3] * (1 - m.base[k]));
+      if (ghost > 0) {
+        record.cutoff = 0;
+        delete record.hashed;
+        delete record.tinted;
+        record.alpha = m.base[3];
+      }
+      record.tint =
+        ghost > 0 ? [1 - ghost, 1 - ghost, 1 - ghost] : (m.tint ?? [0, 1, 2].map((k) => 1 - m.base[3] * (1 - m.base[k])));
       out.push(record);
     }
     return out;

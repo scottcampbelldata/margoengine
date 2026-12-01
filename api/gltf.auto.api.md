@@ -1330,6 +1330,7 @@ interface ShadowCasterRecord {
     opacity?: NonNullable<PBRMaterial['castMask']>['opacity'];
     animation?: PBRMaterial['castAnimation'];
     hashed?: (code: string) => string;
+    tinted?: boolean;
     vertexAlpha?: boolean;
     clip?: GPUBufferBinding;
     clipHardware?: boolean;

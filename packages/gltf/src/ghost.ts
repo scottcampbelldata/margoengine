@@ -10,9 +10,14 @@
 // Rendering", Computer Graphics Forum 13(3), 1994). The context is kept, faded and desaturated, rather than cut away
 // (Feiner and Seligmann, "Cutaways and ghosting", The Visual Computer 8(5-6), 1992; Viola, Kanitsar and Groller,
 // "Importance-Driven Feature Enhancement in Volume Visualization", IEEE TVCG 11(4), 2005; Bruckner, Grimm, Kanitsar and
-// Groller, "Illustrative Context-Preserving Exploration of Volume Data", IEEE TVCG 12(6), 2006). The shell's shadow
-// keeps the share of light its face-on opacity stops, by hashed casting (Wyman and McGuire, "Hashed Alpha Testing",
-// I3D 2017; shared/alpha-hash.js), so a faded shell lets the light into what it encloses.
+// Groller, "Illustrative Context-Preserving Exploration of Volume Data", IEEE TVCG 12(6), 2006). The outline is also
+// drawn as light, `rim`, by the same silhouette weight, so it does not depend on the paint: technical illustration
+// draws edges in a tone of their own whatever the surface's shade (Gooch, Gooch, Shirley and Cohen, "A Non-Photorealistic
+// Lighting Model for Automatic Technical Illustration", SIGGRAPH 1998). Every material kind becomes one plain blended
+// surface, transmission and volume included. The shell's shadow stops the share of light its face-on opacity does:
+// smoothly, as fractional visibility (Lokovic and Veach, "Deep Shadow Maps", SIGGRAPH 2000; coverage passes the rest
+// unfiltered, Enderton, Sintorn, Shirley and Luebke, "Stochastic Transparency", I3D 2010) in a coloured shadow map's tint
+// pass, and as hashed coverage in a plain depth map (Wyman and McGuire, "Hashed Alpha Testing", I3D 2017).
 import { hashedDepth } from '../../shared/alpha-hash.js';
 import type { Mesh } from '@margoengine/core';
 import type { MaterialExtension, MaterialSide, PBRMaterial, PBRModel, PBRPrimitive } from './model.js';
@@ -31,6 +36,11 @@ export interface GhostLook {
   color?: readonly number[];
   /** How far the shell's colour moves to `color`. Default 0. */
   tint?: number;
+  /**
+   * Light the silhouette gives off in `color`, linear and 0 or more, weighted by (1 - |n.v|)^power: a rim that does not
+   * depend on the paint, so a near-black shell still shows its outline. Default 0.
+   */
+  rim?: number;
 }
 /** `ghost()` options: the look, how far it is applied, and the shell's faces. */
 export interface GhostOptions extends GhostLook {
@@ -47,6 +57,7 @@ export const XRAY: Readonly<Required<GhostLook>> = Object.freeze({
   saturation: 0.15,
   color: Object.freeze([0.45, 0.75, 1]),
   tint: 0.4,
+  rim: 0.6,
 });
 
 /** Which primitives a ghost takes: these nodes' or these materials' primitives, or those a test picks. */
@@ -62,7 +73,8 @@ const shellCode = (k: number) => `{let margoGa=materialFactors[${k}];let margoGb
 if(margoGc.y>0.0){if(s.base.a<margoGc.y){discard;}s.base.a=1.0;}
 let margoGv=pow(1.0-clamp(abs(dot(s.n,normalize(f.eye.xyz-i.position))),0.0,1.0),margoGa.w);
 let margoGs=mix(vec3f(dot(s.base.rgb,vec3f(0.2126,0.7152,0.0722))),s.base.rgb,margoGc.x);
-s.base=vec4f(mix(s.base.rgb,mix(margoGs,margoGb.xyz,margoGb.w),margoGa.x),s.base.a*mix(1.0,mix(margoGa.y,margoGa.z,margoGv),margoGa.x));}
+s.base=vec4f(mix(s.base.rgb,mix(margoGs,margoGb.xyz,margoGb.w),margoGa.x),s.base.a*mix(1.0,mix(margoGa.y,margoGa.z,margoGv),margoGa.x));
+s.emissive+=margoGb.xyz*(margoGc.z*margoGv*margoGa.x);}
 `;
 
 /**
@@ -81,6 +93,7 @@ export class Ghost {
     saturation: 1,
     color: [1, 1, 1],
     tint: 0,
+    rim: 0,
     fade: 1,
   };
   private edgeSet = false;
@@ -121,6 +134,11 @@ export class Ghost {
       if (typeof options.power !== 'number' || !(options.power > 0) || !Number.isFinite(options.power))
         throw new RangeError('ghost power must be a finite number above 0; pass for example 3');
       next.power = options.power;
+    }
+    if (options.rim !== undefined) {
+      if (typeof options.rim !== 'number' || !(options.rim >= 0) || !Number.isFinite(options.rim))
+        throw new RangeError('ghost rim must be a finite number of 0 or more; pass for example 0.6');
+      next.rim = options.rim;
     }
     if (options.color !== undefined) {
       const c = options.color;
@@ -178,6 +196,21 @@ export class Ghost {
           const cutoff = m.settings[0] === 1 ? Math.max(m.settings[1], 1e-6) : 0;
           shell = { ...m, settings: [...m.settings], extension: compose(m.extension, cutoff) };
           shell.settings[0] = 2;
+          // Every loaded kind becomes one plain blended surface. Transmission (KHR_materials_transmission, with its
+          // volume and dispersion) would show what is behind through its own pass, whatever the shell's opacity; a
+          // render state's blend or depth write would override the shell's. Clearcoat, sheen, specular and the rest
+          // keep shading the shell.
+          if (m.physical) (shell.physical = [...m.physical])[3] = 0;
+          delete shell.tint;
+          delete shell.attenuation;
+          delete shell.opticalDepth;
+          delete shell.volume;
+          if (shell.dispersion) shell.dispersion = 0;
+          if (m.renderState) {
+            const { blend: _blend, depthWrite: _depthWrite, ...state } = m.renderState;
+            if (Object.values(state).some((v) => v !== undefined)) shell.renderState = state;
+            else delete shell.renderState;
+          }
           if (look.side) shell.side = look.side;
           shells.set(m, shell);
         }
@@ -191,17 +224,15 @@ export class Ghost {
     const { shells, blocks } = this.applied;
     for (const { factors, k } of blocks) {
       factors.set([look.fade, look.opacity, look.edge, look.power, ...look.color, look.tint, look.saturation], 4 * k);
+      factors[4 * k + 10] = look.rim;
     }
-    // The shadow stops the share of light the face-on shell does.
+    // The shadow stops the share of light the face-on shell does: smoothly through a coloured shadow map's tint pass
+    // (gltf/pbr tintPrimitives), else hashed in the depth map.
     const share = 1 - look.fade * (1 - look.opacity);
     for (const shell of shells.values()) {
-      if (share > 0) {
-        shell.castHashed = hashedDepth as (code: string) => string;
-        shell.castShare = share;
-      } else {
-        delete shell.castHashed;
-        delete shell.castShare;
-      }
+      shell.castShare = share;
+      if (share > 0) shell.castHashed = hashedDepth as (code: string) => string;
+      else delete shell.castHashed;
     }
   }
 

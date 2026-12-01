@@ -158,6 +158,7 @@ interface ShadowPrepareContext {
 
 interface ShadowPrimitive {
     transmits?: readonly number[];
+    tinted?: boolean;
     primitive?: object;
     node: Mesh;
     vertex: GPUBuffer;

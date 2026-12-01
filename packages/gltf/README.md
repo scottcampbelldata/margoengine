@@ -1040,7 +1040,10 @@ shell, so what they enclose reads at full shading: a locomotive's body over its 
 `targets` is the nodes or materials whose primitives it takes, or a test `(primitive) => boolean`. Animate `fade`, 0
 (the parts exactly as loaded) to 1 (the full shell); `set()` changes any option live. Each part draws a blending copy
 of its material, so a part sharing that material elsewhere is untouched, and `fade = 0` or `dispose()` puts the model's
-own materials and extensions back: the frame and the shadow map come back byte for byte.
+own materials and extensions back: the frame and the shadow map come back byte for byte. Every kind of material the
+loader makes ghosts the same way: a copy of glass (`KHR_materials_transmission`, with its volume and dispersion) draws
+as a plain blended surface, since transmission would show what is behind through its own pass whatever the shell's
+opacity; clearcoat, sheen, specular, MASK cut-outs and the rest keep shading the shell.
 
 ```ts
 import {Engine} from 'margoengine';
@@ -1064,24 +1067,32 @@ engine.onFrame(() => (shell.fade = Math.min(1, (performance.now() - start) / 200
 | `power` | 3 | Opacity runs from `opacity` to `edge` along (1 - abs(n.v))^power. |
 | `saturation` | 1 | 1 keeps the shell's colours, 0 greys them. |
 | `color`, `tint` | `[1, 1, 1]`, 0 | Linear RGB the shell's colour moves toward, and how far. |
+| `rim` | 0 | Light in `color` the silhouette gives off, weighted like `edge`: an outline that reads on black paint too. |
 | `side` | the material's | `'front'` hides the shell's far wall; `'double'` shows both walls. |
 
 `XRAY` is a technical-cutaway look to spread into the options: opacity 0.06 face on, 0.7 at the silhouette, power 2.5,
-saturation 0.15, tinted 40% toward `[0.45, 0.75, 1]`. The look follows the illustration literature: a ghosted surface
+saturation 0.15, tinted 40% toward `[0.45, 0.75, 1]`, with a rim of 0.6 in that colour. The look follows the illustration literature: a ghosted surface
 stays opaque near its outline and clears in its middle (Diepstraten, Weiskopf and Ertl, "Transparency in Interactive
 Technical Illustrations", Computer Graphics Forum 21(3), 2002), silhouettes lie where the view and normal turn
 perpendicular (Kruger, Schneider and Westermann, "ClearView", IEEE TVCG 12(5), 2006), the falloff takes the shape of
 Schlick's Fresnel term (Computer Graphics Forum 13(3), 1994), and the context is kept, faded, instead of cut away
 (Feiner and Seligmann, "Cutaways and ghosting", The Visual Computer 8(5-6), 1992; Viola, Kanitsar and Groller,
 "Importance-Driven Feature Enhancement in Volume Visualization", IEEE TVCG 11(4), 2005; Bruckner, Grimm, Kanitsar and
-Groller, "Illustrative Context-Preserving Exploration of Volume Data", IEEE TVCG 12(6), 2006).
+Groller, "Illustrative Context-Preserving Exploration of Volume Data", IEEE TVCG 12(6), 2006). The rim draws the
+outline as light of its own, as technical illustration gives edges a tone of their own whatever the surface's shade
+(Gooch, Gooch, Shirley and Cohen, "A Non-Photorealistic Lighting Model for Automatic Technical Illustration", SIGGRAPH
+1998): on a near-black shell the edge colour alone would stay black.
 
 Depth and order: the shell blends after the opaque parts and writes no depth, so everything inside shows through it.
 Without OIT, shells sort back to front per primitive (two overlapping shells composite in depth order whatever the file
 order); the two walls of one closed shell do not sort against each other, so pass `side: 'front'` or add the model to
-`@margoengine/oit`, which blends any overlap in any order. Shadows: the shell casts a hashed shadow (Wyman and McGuire,
-"Hashed Alpha Testing", I3D 2017) that keeps the share of texels its face-on opacity stops, `1 - fade x (1 - opacity)`,
-so the light reaches what it encloses as it fades; at opacity 0 and fade 1 it casts nothing. Crisp outline strokes on
+`@margoengine/oit`, which blends any overlap in any order. Shadows: the shell stops the share of light its face-on
+opacity does, `1 - fade x (1 - opacity)`, so the light reaches what it encloses as it fades; at opacity 0 and fade 1 it
+casts nothing. Under `Shadows.attach(engine, {colored: true})` that share is a smooth fraction of the light, drawn in the
+coloured map's tint pass as fractional visibility (Lokovic and Veach, "Deep Shadow Maps", SIGGRAPH 2000; coverage lets
+the rest through unfiltered, Enderton, Sintorn, Shirley and Luebke, "Stochastic Transparency", I3D 2010), and the shell
+leaves the depth map; a plain map keeps it as hashed coverage (Wyman and McGuire, "Hashed Alpha Testing", I3D 2017),
+which shows grain where the penumbra is narrow. Use `colored: true` for a clean fade. Crisp outline strokes on
 the shell or the inner parts come from `@margoengine/selection` (`XRaySelection`). `npm run test:gpu:ghost` checks
 all of this on a GPU.
 

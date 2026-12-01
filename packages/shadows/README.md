@@ -175,7 +175,7 @@ shadows.add(pane, {tint: [1, 0.1, 0.1]});
 engine.start();
 ```
 
-A gltf/pbr model added to such a `Shadows` casts this way by itself: its transmissive and blended primitives (`model.tintPrimitives`) tint with their transmission colour or their base colour weighed by alpha. Any other source can give `tintPrimitives`.
+A gltf/pbr model added to such a `Shadows` casts this way by itself: its transmissive and blended primitives (`model.tintPrimitives`) tint with their transmission colour or their base colour weighed by alpha. Any other source can give `tintPrimitives`. A `gltf/ghost` shell stops a neutral share of the light (its coverage) there, smoothly as it fades; it is also in `shadowPrimitives` with `tinted: true` for plain maps, which cast it hashed, and a coloured map leaves such casters out of its depth pass so the shell does not darken twice.
 
 Off by default, and off the receivers' shaders and the frame are unchanged. On, it costs an `rgba8unorm` and a `depth32float` array of the map's size, three more bindings (27 to 29, two textures) on every receiver, and two draws per cascade for each tinting caster, every frame.
 
