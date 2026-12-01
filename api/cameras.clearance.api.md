@@ -15,6 +15,9 @@ export interface Clearance {
     readonly foreground: number;
     readonly centre: number;
     readonly lens: number;
+    readonly onScreen: number;
+    readonly height: number;
+    readonly tilt: number;
     readonly clear: boolean;
     readonly penalty: number;
 }
@@ -25,6 +28,9 @@ export interface ClearanceLimits {
     readonly foreground?: number;
     readonly centre?: number;
     readonly lens?: number;
+    readonly onScreen?: number;
+    readonly height?: number;
+    readonly tilt?: number;
 }
 
 export interface Occluder {
@@ -34,6 +40,18 @@ export interface Occluder {
     readonly top: number;
     readonly radius: number;
     readonly opacity?: number;
+}
+
+export interface ShotClearance {
+    readonly views: readonly Clearance[];
+    readonly worst: Clearance;
+    readonly worstAt: number;
+    readonly clear: boolean;
+}
+
+export interface SightCorridor {
+    readonly points: readonly (readonly [number, number])[];
+    readonly width: number;
 }
 
 export interface SightScene {
@@ -51,9 +69,14 @@ export interface SightView {
         readonly width: number;
         readonly height: number;
     };
+    readonly up?: Vec3;
 }
 
 export function clearestShot<T>(choices: Iterable<T>, views: (choice: T) => readonly SightView[], scene?: SightScene, limits?: ClearanceLimits): ClearShot<T>;
 
+export function shotClearance(views: readonly SightView[], scene?: SightScene, limits?: ClearanceLimits): ShotClearance;
+
 export function sightClearance(view: SightView, scene?: SightScene, limits?: ClearanceLimits): Clearance;
+
+export function sightCorridor(view: SightView, width?: number): SightCorridor;
 ```

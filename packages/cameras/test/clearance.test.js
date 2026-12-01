@@ -2,7 +2,7 @@
 // low lens and its subject, leaves across the lens) each fail it, and the choice that clears them is picked.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clearestShot, sightClearance } from '../dist/clearance.js';
+import { clearestShot, shotClearance, sightClearance, sightCorridor } from '../dist/clearance.js';
 
 const view = (position = [0, 1.7, 200], fov = 20) => ({
   position,
@@ -78,4 +78,37 @@ test('bad input throws a RangeError with a help link', () => {
   assert.throws(() => sightClearance(view([0, 2, 100], 180)), coded);
   assert.throws(() => sightClearance(view(), { occluders: [{ x: 0, z: 0, bottom: 1, top: 0, radius: 1 }] }), coded);
   assert.throws(() => clearestShot([], () => [view()]), coded);
+});
+
+test('a subject that slides out of frame part way through fails the moving shot (Last Train, 2026-12-01)', () => {
+  // A pan that leaves its subject: the train 40 m off, the camera turning 30 degrees away over the shot.
+  const views = [0, 15, 30].map((deg) => {
+    const a = (deg * Math.PI) / 180;
+    return { position: [0, 2, 40], target: [40 * Math.sin(a), 2, 40 - 40 * Math.cos(a)], fov: 30, subject: { centre: [0, 0, 0], width: 6, height: 4 } };
+  });
+  const shot = shotClearance(views, { ground: () => 0 }, { onScreen: 0.6 });
+  assert.equal(shot.views[0].onScreen, 1);
+  assert.equal(shot.worst.onScreen, 0);
+  assert.equal(shot.worstAt, 2);
+  assert.equal(shot.clear, false);
+  assert.equal(shotClearance(views.slice(0, 1), { ground: () => 0 }, { onScreen: 0.6 }).clear, true);
+  assert.equal(shotClearance(views, { ground: () => 0 }).clear, true, 'not checked by default');
+});
+
+test('a lens under the ground or barely over it, and a tilted horizon, fail the view', () => {
+  const ground = { ground: () => 0 };
+  const low = sightClearance({ position: [0, 0.1, 50], target: [0, 1, 0], fov: 30 }, ground);
+  assert.ok(Math.abs(low.height - 0.1) < 1e-9);
+  assert.equal(low.clear, false);
+  assert.equal(sightClearance({ position: [0, 1.6, 50], target: [0, 1, 0], fov: 30 }, ground).clear, true);
+  const rolled = sightClearance({ position: [0, 1.6, 50], target: [0, 1, 0], fov: 30, up: [Math.sin(0.1), Math.cos(0.1), 0] }, ground);
+  assert.ok(Math.abs(rolled.tilt - (0.1 * 180) / Math.PI) < 0.05, `${rolled.tilt}`);
+  assert.equal(rolled.clear, false);
+  assert.equal(sightClearance({ position: [0, 1.6, 50], target: [0, 1, 0], fov: 30, up: [0, 1, 0] }, ground).tilt, 0);
+});
+
+test('sightCorridor runs from the lens to the near side of the subject, as wide as it', () => {
+  const corridor = sightCorridor({ position: [0, 2, 80], target: [0, 2, 0], fov: 30, subject: { centre: [0, 0, 0], width: 10, height: 4 } });
+  assert.deepEqual(corridor, { points: [[0, 80], [0, 5]], width: 10 });
+  assert.equal(sightCorridor({ position: [3, 2, 0], target: [0, 1, 0], fov: 30 }).width, 2);
 });

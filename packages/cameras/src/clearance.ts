@@ -40,6 +40,8 @@ export interface SightView {
   readonly aspect?: number;
   /** The subject: its foot `centre`, `width` across and `height`, metres. Default a 1 m box centred on `target`. */
   readonly subject?: { readonly centre: Vec3; readonly width: number; readonly height: number };
+  /** The camera's up, for its roll. Default level (world +y), a horizon with no tilt. */
+  readonly up?: Vec3;
 }
 
 /** What {@link sightClearance} accepts as clear. */
@@ -54,6 +56,15 @@ export interface ClearanceLimits {
   readonly centre?: number;
   /** No occluder in frame nearer the lens than this, metres. Default 4. */
   readonly lens?: number;
+  /**
+   * Least share of the subject's points inside the frame, 0 to 1. Default 0 (not checked: a subject wider than the
+   * frame, a crater under a long lens, leaves some outside); a moving shot of a train wants 0.6 or more.
+   */
+  readonly onScreen?: number;
+  /** Least height of the lens over the ground, metres. Default 0.3. */
+  readonly height?: number;
+  /** Most horizon tilt (roll), degrees. Default 1. */
+  readonly tilt?: number;
 }
 
 /** The measures of one view. */
@@ -66,6 +77,12 @@ export interface Clearance {
   readonly centre: number;
   /** Distance to the nearest occluder in frame within the foreground or the lens limit, metres (`Infinity` for none). */
   readonly lens: number;
+  /** Share of the subject's points inside the frame, seen or not, 0 to 1. */
+  readonly onScreen: number;
+  /** Height of the lens over the ground, metres (negative under it, `Infinity` with no ground). */
+  readonly height: number;
+  /** Horizon tilt: the camera's roll off level, degrees, 0 to 90. */
+  readonly tilt: number;
   /** Whether every measure is within the limits. */
   readonly clear: boolean;
   /** How far outside the limits the view is: 0 when clear, larger when worse. */
@@ -142,6 +159,9 @@ export function sightClearance(view: SightView, scene: SightScene = {}, limits: 
     foreground: limits.foreground ?? 0.15,
     centre: limits.centre ?? 0.05,
     lens: limits.lens ?? 4,
+    onScreen: limits.onScreen ?? 0,
+    height: limits.height ?? 0.3,
+    tilt: limits.tilt ?? 1,
   };
   const f: V3 = [target[0] - o[0], target[1] - o[1], target[2] - o[2]],
     reach = Math.hypot(f[0], f[1], f[2]),
@@ -212,7 +232,8 @@ export function sightClearance(view: SightView, scene: SightScene = {}, limits: 
   // The subject: 5 points across by 3 up, the lowest at its foot (a bank that hides the foot shows).
   const across: V3 = [r[0], 0, r[2]];
   let visible = 0,
-    points = 0;
+    points = 0,
+    framed = 0;
   for (const h of [0.05, 0.5, 0.95])
     for (const w of [-0.4, -0.2, 0, 0.2, 0.4]) {
       const x = subject.centre[0] + across[0] * w * subject.width,
@@ -226,6 +247,14 @@ export function sightClearance(view: SightView, scene: SightScene = {}, limits: 
       d[0] /= l;
       d[1] /= l;
       d[2] /= l;
+      // In frame: ahead of the lens and inside the field both ways.
+      const ahead = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
+      if (
+        ahead > 1e-6 &&
+        Math.abs(d[0] * r[0] + d[1] * r[1] + d[2] * r[2]) <= tw * ahead &&
+        Math.abs(d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) <= th * ahead
+      )
+        framed++;
       // The ground counts all the way to the point; occluders only up to the subject's footprint.
       if (scene.ground && underground(o, d, l - Math.max(1, l * 0.01), scene.ground)) continue;
       const end = (l * stop) / Math.max(away, 1e-6);
@@ -233,15 +262,32 @@ export function sightClearance(view: SightView, scene: SightScene = {}, limits: 
       for (const c of seen) if (enter(o, d, c) < end) pass *= 1 - (c.opacity ?? 1);
       visible += pass;
     }
+  // The roll: how far the camera's right leaves the level plane (its up given; a look-at camera is level).
+  let tilt = 0;
+  if (view.up) {
+    check(finite3(view.up), 'up must be three finite numbers');
+    const up = view.up,
+      rx = f[1] * up[2] - f[2] * up[1],
+      ry = f[2] * up[0] - f[0] * up[2],
+      rz = f[0] * up[1] - f[1] * up[0],
+      rl = Math.hypot(rx, ry, rz);
+    check(rl > 1e-9, 'up must not lie along the view');
+    tilt = (Math.asin(Math.min(1, Math.abs(ry) / rl)) * 180) / Math.PI;
+  }
   const share = visible / points,
+    onScreen = framed / points,
+    height = scene.ground ? o[1] - scene.ground(o[0], o[2]) : Infinity,
     foreground = covered / (COLUMNS * ROWS),
     centre = middle / middleRays,
     penalty =
       Math.max(0, want.subject - share) * 4 +
+      Math.max(0, want.onScreen - onScreen) * 4 +
       Math.max(0, foreground - want.foreground) * 2 +
       Math.max(0, centre - want.centre) * 4 +
-      (lens < want.lens ? 1 + (want.lens - lens) / want.lens : 0);
-  return { subject: share, foreground, centre, lens, clear: penalty === 0, penalty };
+      (lens < want.lens ? 1 + (want.lens - lens) / want.lens : 0) +
+      (height < want.height ? 1 + (want.height - height) / Math.max(want.height, 0.1) : 0) +
+      Math.max(0, tilt - want.tilt) / 10;
+  return { subject: share, foreground, centre, lens, onScreen, height, tilt, clear: penalty === 0, penalty };
 }
 
 /** The pick of {@link clearestShot}. */
@@ -284,4 +330,65 @@ export function clearestShot<T>(
   }
   check(best !== undefined, 'give at least one choice');
   return best as ClearShot<T>;
+}
+
+/** A moving shot's measures: each view's, in order, and the worst. */
+export interface ShotClearance {
+  readonly views: readonly Clearance[];
+  /** The view with the largest penalty. */
+  readonly worst: Clearance;
+  /** Its index in `views`. */
+  readonly worstAt: number;
+  /** Whether every view is clear. */
+  readonly clear: boolean;
+}
+
+/**
+ * Measures every view of a moving shot (its start, middle and end, or finer), so a subject that slides out of frame or
+ * behind a trunk part way through fails the shot as a whole.
+ * @throws RangeError for no views, or a view {@link sightClearance} refuses.
+ * @example
+ * const shot = shotClearance(
+ *   [0, 3, 6].map((u) => ({ position: [u, 2, 60], target: [0, 2, 0], fov: 30 })),
+ *   { ground: () => 0 },
+ * );
+ * console.log(shot.clear, shot.worst.onScreen);
+ */
+export function shotClearance(views: readonly SightView[], scene: SightScene = {}, limits: ClearanceLimits = {}): ShotClearance {
+  check(views.length > 0, 'a shot needs at least one view');
+  const measured = views.map((view) => sightClearance(view, scene, limits));
+  let worstAt = 0;
+  measured.forEach((c, i) => {
+    if (c.penalty > (measured[worstAt] as Clearance).penalty) worstAt = i;
+  });
+  return { views: measured, worst: measured[worstAt] as Clearance, worstAt, clear: measured.every((c) => c.clear) };
+}
+
+/** A strip of ground kept clear of planting, as the `paths` of `@margoengine/scatter` take it. */
+export interface SightCorridor {
+  readonly points: readonly (readonly [number, number])[];
+  readonly width: number;
+}
+
+/**
+ * The ground under a view's sight line, from the lens to the near side of its subject, as a strip `width` wide
+ * (default the subject's width, at least 2 m): give it to a scatter's `paths` to thin a stand that genuinely stands in
+ * a planned sight line, once moving or re-timing the camera has failed. Planting round the subject is kept.
+ * @throws RangeError for a view with no direction or a width that is not positive.
+ * @example
+ * const corridor = sightCorridor({ position: [0, 2, 80], target: [0, 2, 0], fov: 30, subject: { centre: [0, 0, 0], width: 10, height: 4 } });
+ * console.log(corridor.points, corridor.width); // [[0, 80], [0, 5]] 10
+ */
+export function sightCorridor(view: SightView, width?: number): SightCorridor {
+  const { position: o } = view;
+  check(finite3(o) && finite3(view.target), 'position and target must be three finite numbers');
+  const subject = view.subject ?? { centre: view.target, width: 1, height: 1 },
+    wide = width ?? Math.max(2, subject.width);
+  check(wide > 0, 'a corridor needs a width above 0');
+  const dx = subject.centre[0] - o[0],
+    dz = subject.centre[2] - o[2],
+    away = Math.hypot(dx, dz);
+  check(away > 1e-6, 'the view must not be empty or straight up or down');
+  const stop = Math.max(0, away - subject.width / 2) / away;
+  return { points: [[o[0], o[2]], [o[0] + dx * stop, o[2] + dz * stop]], width: wide };
 }

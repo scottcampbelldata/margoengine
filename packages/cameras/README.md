@@ -603,6 +603,29 @@ scene, limits)` takes camera choices best first (turns before lifts) and answers
 or the least blocked one. CPU only: 32 x 18 frame rays and 15 subject rays a view, each marched over the ground. It
 knows only the ground and the cylinders you give it: buildings, overhangs and leaf shapes are not seen.
 
+Each view also reports `onScreen` (the share of the subject's points inside the frame, checked when you set the
+`onScreen` limit, default 0, off), `height` (the lens over the ground, default at least 0.3 m) and `tilt` (the horizon's
+roll in degrees when the view gives its `up`, default at most 1). `shotClearance(views, scene, limits)` measures a
+moving shot at its start, middle and end (or finer) and names the worst view, so a train that slides out of frame or
+behind a trunk part way through fails the shot. Where a stand genuinely sits in a planned sight line and the camera
+cannot move, `sightCorridor(view, width?)` gives the strip of ground from the lens to the subject's near side, for a
+scatter's `paths` to keep clear.
+
+```js
+import { shotClearance, sightCorridor } from '@margoengine/cameras/clearance';
+
+const views = [0, 3, 6].map((u) => ({
+  position: [-40 + 3 * u, 2, 60] as [number, number, number],
+  target: [0, 2, 0] as [number, number, number],
+  fov: 30,
+  subject: { centre: [0, 0, 0] as [number, number, number], width: 30, height: 4 },
+}));
+const shot = shotClearance(views, { ground: () => 0 }, { onScreen: 0.6 });
+console.log(shot.clear, shot.worstAt, shot.worst.onScreen);
+const corridor = sightCorridor(views[0]); // { points: [lens, near side], width: 30 } for Scatter's `paths`
+console.log(corridor.width);
+```
+
 ```js
 import { clearestShot, type SightView } from '@margoengine/cameras/clearance';
 
