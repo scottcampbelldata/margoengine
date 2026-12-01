@@ -70,6 +70,12 @@ export class GTAO extends SSAO {
     static attach(engine: EngineKernel, options?: GTAOOptions): GTAO;
     protected validate(): void;
     protected occlusionShader(): string;
+    protected occluderSource(depthOnly: GPUTextureView, c: Extract<PassContext, {
+        backend: 'webgpu';
+    }>): GPUTextureView;
+    protected beforeOcclusion(c: Extract<PassContext, {
+        backend: 'webgpu';
+    }>): void;
     protected kernel(): Float32Array;
     protected pack(v: Float32Array): void;
     setup(engine: Engine): void;
@@ -83,6 +89,7 @@ export interface GTAOOptions {
     enabled?: boolean;
     skyRadius?: number;
     skySteps?: number;
+    depthMips?: boolean;
 }
 
 export class Glitch implements EnginePlugin {
@@ -254,6 +261,12 @@ export class SSAO implements EnginePlugin {
     set enabled(value: boolean);
     add(source: SSAOSource): () => void;
     protected validate(): void;
+    protected occluderSource(depthOnly: GPUTextureView, _c: Extract<PassContext, {
+        backend: 'webgpu';
+    }>): GPUTextureView;
+    protected beforeOcclusion(_c: Extract<PassContext, {
+        backend: 'webgpu';
+    }>): void;
     protected occlusionShader(): string;
     protected kernel(): Float32Array;
     protected pack(v: Float32Array): void;

@@ -9303,6 +9303,15 @@ drawing (2.1 s, the forest's scatter pass 1.3 s of it) and the page's draw encod
 sub-frame, now overlapped); reusing static work across sub-frames would save at most the shadow cascades, cloud march,
 scatter culling and sky, about 3 percent of the GPU time measured (63 of 2,105 ms), as every view-dependent pass moves with the camera inside the shutter.
 
+GTAO's `depthMips` (KB-GTAO-DEPTHMIPS1, 2026-12-01, `@margoengine/post/gtao`, default off): on Last Train's new
+forest the master frame's GTAO compute pass took 0.65 s (viaduct), 2.81 s (forest edge) and 3.94 s (compartment) of
+4.8 to 6.8 s, its 0.6 m radius spanning thousands of 7680 x 4320 pixels on near surfaces, every one of its 80 samples
+a pixel a cache miss. With the depth mip chain each sample far out reads a smaller level. Measured so far on a laptop
+GPU only (`packages/post/test/gtao-mips-browser.mjs`): a room corner's mean occlusion 0.1090 to 0.1106, each pixel's
+visibility 0.0023 apart on average (99th percentile 0.012). Not yet measured: its time and its error against the
+256-sub-frame reference on the A6000 (the dev PC unreachable while it copies to the NAS); the film keeps it off until
+then.
+
 ## Look checks (headless/look, shorts P4, 2026-11-14)
 
 The optional `@margoengine/headless/look` entry is 10,650 B min+gzip (new, previously absent; ceiling 10,970 B). Core

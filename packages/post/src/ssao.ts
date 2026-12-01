@@ -134,6 +134,7 @@ export class SSAO implements EnginePlugin {
   private raw?: GPUTextureView;
   private viewDepth?: GPUTextureView;
   private depthOnly?: GPUTextureView;
+  private occluderDepth?: GPUTextureView;
   private depthFormat?: GPUTextureFormat;
   private input?: GPUTextureView;
   private key = new OutputKey();
@@ -281,6 +282,15 @@ export class SSAO implements EnginePlugin {
    * centre and occluder depths are the same textures except where covered blades' depth lies over another surface
    * (KB-SCATTER-AOFRINGE1): there the centre is that surface and the occluders are the scene, blades included.
    */
+  /**
+   * The texture the occlusion pass searches for occluders (binding 7), made with the frame's other targets: the scene's
+   * depth by default. GTAO's `depthMips` gives a depth mip chain of it here (Scalable Ambient Obscurance).
+   */
+  protected occluderSource(depthOnly: GPUTextureView, _c: Extract<PassContext, { backend: 'webgpu' }>): GPUTextureView {
+    return depthOnly;
+  }
+  /** Work the occlusion pass needs first, encoded in its frame before it (GTAO's depth mip chain). */
+  protected beforeOcclusion(_c: Extract<PassContext, { backend: 'webgpu' }>): void {}
   protected occlusionShader(): string {
     return ssaoShader;
   }
@@ -436,8 +446,9 @@ export class SSAO implements EnginePlugin {
       name: 'ssao:occlusion',
       order: 11,
       execute: (c) => {
-        if (c.backend === 'webgpu')
-          this.dispatch(c, this.occlusion!, (this.centred ? this.under!.groups : this.viewGroups!).get(this.slice)[1]);
+        if (c.backend !== 'webgpu') return;
+        this.beforeOcclusion(c);
+        this.dispatch(c, this.occlusion!, (this.centred ? this.under!.groups : this.viewGroups!).get(this.slice)[1]);
       },
     });
     graph.add({
@@ -539,7 +550,8 @@ export class SSAO implements EnginePlugin {
     }
     this.depth = depth.createView();
     this.depthFormat = depth.format;
-    const depthOnly = depth.createView({ aspect: 'depth-only' });
+    const depthOnly = depth.createView({ aspect: 'depth-only' }),
+      occluderDepth = (this.occluderDepth = this.occluderSource(depthOnly, c));
     // Normals plus a half-float view depth (what sources write); the kernels read view depth at full precision from
     // viewDepth, so orthographic eye moves and scenes past 65,504 units keep their occlusion (KB1900).
     this.gbuffer = texture('rgba16float', storage | GPUTextureUsage.RENDER_ATTACHMENT).createView();
@@ -604,7 +616,7 @@ export class SSAO implements EnginePlugin {
         { buffer: this.samples! },
         raw,
         viewDepth,
-        depthOnly,
+        occluderDepth,
         viewDepth,
       ]),
     ]);
@@ -891,7 +903,7 @@ export class SSAO implements EnginePlugin {
           { buffer: this.samples! },
           this.raw!,
           this.viewDepth!,
-          this.depthOnly!,
+          this.occluderDepth!,
           occluders,
         ]),
       ]),
@@ -941,7 +953,7 @@ export class SSAO implements EnginePlugin {
     this.noise = undefined;
     this.extract = this.extractUnder = this.occlusion = this.blur = undefined;
     this.leaveUnder?.();
-    this.leaveUnder = this.under = this.raw = this.viewDepth = this.depthOnly = undefined;
+    this.leaveUnder = this.under = this.raw = this.viewDepth = this.depthOnly = this.occluderDepth = undefined;
     this.underFrame.encoder = this.underFrame.view = undefined;
     this.centred = false;
     this.veiledUnder.clear();

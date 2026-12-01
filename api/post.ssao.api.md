@@ -20,6 +20,12 @@ export class SSAO implements EnginePlugin {
     set enabled(value: boolean);
     add(source: SSAOSource): () => void;
     protected validate(): void;
+    protected occluderSource(depthOnly: GPUTextureView, _c: Extract<PassContext, {
+        backend: 'webgpu';
+    }>): GPUTextureView;
+    protected beforeOcclusion(_c: Extract<PassContext, {
+        backend: 'webgpu';
+    }>): void;
     protected occlusionShader(): string;
     protected kernel(): Float32Array;
     protected pack(v: Float32Array): void;

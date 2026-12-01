@@ -74,6 +74,33 @@ test('GTAO runs only in a PostStack; GTAO.attach gives it one of its own', async
   assert.deepEqual(h.live(), []);
 });
 
+// KB-GTAO-DEPTHMIPS1: a near surface of a supersampled film frame spans thousands of pixels of GTAO's radius, so each of
+// its 80 depth samples missed the cache (3.9 s of a 6.8 s Last Train frame). depthMips searches a mip chain instead.
+test('GTAO depthMips builds a depth mip chain before the occlusion pass and searches it by sample distance', async () => {
+  const run = (depthMips) => {
+    const h = harness({ samples: 4 }),
+      gtao = new GTAO({ radius: 1, slices: 2, steps: 6, depthMips });
+    const log = h.gpu.record(() => {
+      h.engine.use(new PostStack([gtao]));
+      h.frame();
+    });
+    return { log, code: kernel(log) };
+  };
+  const off = run(false),
+    on = run(true);
+  assert.ok(!off.code.includes('occluderMips'), 'off: the full depth, as before');
+  assert.match(on.code, /var occluderMips:texture_2d<f32>/);
+  assert.match(on.code, /fn occluderAt\(q:vec2i,h:f32\)->f32/);
+  assert.ok(!on.code.includes('textureLoad(occluderDepth,q,0)'), 'every horizon sample reads the chain');
+  const chains = on.log.filter((e) => e[0] === 'texture' && e[2]?.format === 'r32float' && e[2]?.mipLevelCount > 1);
+  assert.equal(chains.length, 1, 'one r32float mip chain');
+  const levels = chains[0][2].mipLevelCount,
+    dispatches = (log) => log.filter((e) => e[0] === 'pass.dispatchWorkgroups').length;
+  assert.equal(levels, 6, 'the full size and 5 smaller levels');
+  assert.equal(dispatches(on.log) - dispatches(off.log), levels, 'one dispatch a level, each frame');
+  assert.throws(() => new GTAO({ depthMips: 1 }), RangeError);
+});
+
 test('GTAO rejects invalid options and ignores the SSAO tier preset', () => {
   for (const options of [{ radius: 0 }, { radius: 101 }, { slices: 0 }, { slices: 5 }, { steps: 2.5 }, { steps: 17 }])
     assert.throws(() => new GTAO(options), RangeError);

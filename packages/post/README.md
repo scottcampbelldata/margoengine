@@ -472,6 +472,18 @@ gtao.options.slices = 1;        // options and `enabled` are read every frame
   rising to 0.85-0.96 at 0.64 m with `radius: 2`; the open floor measures 0.996-1.009. The same at 1x MSAA and with
   an orthographic camera (0.532, 0.264, 0.777; open floor 1.000). Alone, the open floor is unchanged (0/255) and the crease darker; in
   a stack with SSR and Bloom and under TAA, no errors and no NaN.
+- **Depth mip chain** (`depthMips`, default false, set at construction). The horizons are searched in a mip chain of
+  the depth, a sample `h` pixels out reading level floor(log2 h) - 3, each level one real depth of every 2 x 2 of the
+  level before on a rotated grid (McGuire, Mara and Luebke, "Scalable Ambient Obscurance", HPG 2012,
+  https://doi.org/10.2312/EGGH/HPG12/097-103). A radius that spans thousands of pixels, a near surface in a large or
+  supersampled frame, then reads nearby texels instead of missing the cache on every sample. Checked on a laptop GPU
+  (`test/gtao-mips-browser.mjs`): in a room corner where a 1 m radius spans most of the frame, the mean occlusion moves
+  from 0.1090 to 0.1106 and each pixel's visibility by 0.0023 on average (99th percentile 0.012).
+
+  ```js
+  import { GTAO } from '@margoengine/post/gtao';
+  const ao = new GTAO({ radius: 0.6, slices: 4, steps: 10, depthMips: true });
+  ```
 - **Sky occlusion** (`skyRadius`, default 0: off). Above 0, the slices search their horizons a second time out to
   `skyRadius` scene units (`skySteps` samples a side, default 16, spaced by the square of their index from 1 pixel
   out, slid into the slice like the GTAO term's) and keep only the sky half of each slice, the directions above the world horizon. The visible share of that sky

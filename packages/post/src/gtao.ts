@@ -1,6 +1,7 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 import type { EngineKernel } from '@margoengine/core';
-import type { Engine } from '@margoengine/core/extension';
+import type { Engine, PassContext } from '@margoengine/core/extension';
+import { retire } from '../../shared/frame-resources.js';
 import { margoError } from '../../shared/errors.js';
 import { frame } from './shaders.js';
 import { SSAO } from './ssao.js';
@@ -25,7 +26,50 @@ export interface GTAOOptions {
   skyRadius?: number;
   /** Depth samples per side of each slice for the sky search, 1-32, spaced more densely near the pixel. Default 16. */
   skySteps?: number;
+  /**
+   * Search the horizons in a mip chain of the depth, a sample `h` pixels from the pixel reading level floor(log2 h) - 3
+   * (Scalable Ambient Obscurance): samples far out read a texel of a smaller level, so a radius that spans thousands of
+   * pixels (a near surface in a supersampled frame) stops missing the cache on every sample. The picture moves a little
+   * (docs/limits.md, KB-GTAO-DEPTHMIPS1). Set at construction. Default false.
+   */
+  depthMips?: boolean;
 }
+
+/** Levels of the depth mip chain past the full size (`depthMips`). */
+const DEPTH_MIP_LEVELS = 5;
+/** log2 of the pixel distance a sample reads the full-size depth within (SAO's q', 8 pixels). */
+const DEPTH_MIP_NEAR = 3;
+// The chain: level 0 the scene's depth copied to r32float, each next level one texel of every 2 x 2 of the level
+// before, on a rotated grid ((2x + (y&1 ^ 1), 2y + (x&1 ^ 1))), so a level is real depths of the scene, never an
+// average across an edge (McGuire, Mara and Luebke, "Scalable Ambient Obscurance", HPG 2012, section 3.2,
+// https://doi.org/10.2312/EGGH/HPG12/097-103).
+const depthCopyShader = `
+@group(0) @binding(0) var depth:texture_depth_2d;
+@group(0) @binding(1) var out:texture_storage_2d<r32float,write>;
+@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id:vec3u){
+  if(any(id.xy>=textureDimensions(out))){return;}
+  textureStore(out,vec2i(id.xy),vec4f(textureLoad(depth,vec2i(id.xy),0),0,0,0));
+}`;
+const depthDownShader = `
+@group(0) @binding(0) var above:texture_2d<f32>;
+@group(0) @binding(1) var out:texture_storage_2d<r32float,write>;
+@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id:vec3u){
+  if(any(id.xy>=textureDimensions(out))){return;}
+  let p=vec2i(id.xy);let q=min(2*p+vec2i((p.y&1)^1,(p.x&1)^1),vec2i(textureDimensions(above))-1);
+  textureStore(out,p,textureLoad(above,q,0));
+}`;
+/** GTAO's shader reading its occluders from the depth mip chain (`depthMips`). */
+const withDepthMips = (code: string) =>
+  code
+    .replace(
+      '@group(0) @binding(7) var occluderDepth:texture_depth_2d;',
+      `@group(0) @binding(7) var occluderMips:texture_2d<f32>;
+fn occluderAt(q:vec2i,h:f32)->f32{
+  let m=u32(clamp(floor(log2(max(h,1.0)))-${DEPTH_MIP_NEAR}.0,0.0,${DEPTH_MIP_LEVELS}.0));
+  return textureLoad(occluderMips,min(q>>vec2u(m),vec2i(textureDimensions(occluderMips,m))-1),m).r;
+}`,
+    )
+    .replaceAll('textureLoad(occluderDepth,q,0)', 'occluderAt(q,length(offset))');
 
 // Ground-truth ambient occlusion (Jimenez, Wu, Pesce and Jarabo 2016, "Practical Real-Time Strategies for Accurate
 // Indirect Occlusion"): each slice is the plane through the view vector v and a screen direction. Its two horizons
@@ -196,14 +240,64 @@ export class GTAO extends SSAO {
       !Number.isInteger(steps) ||
       steps < 1 ||
       steps > 16 ||
-      (o.enabled !== undefined && typeof o.enabled !== 'boolean')
+      (o.enabled !== undefined && typeof o.enabled !== 'boolean') ||
+      (o.depthMips !== undefined && typeof o.depthMips !== 'boolean')
     )
       throw new RangeError(
-        'Invalid GTAO options; radius must be in (0, 100], slices an integer 1-4, steps an integer 1-16, skyRadius 0 to 1000, skySteps an integer 1-32.',
+        'Invalid GTAO options; radius must be in (0, 100], slices an integer 1-4, steps an integer 1-16, skyRadius 0 to 1000, skySteps an integer 1-32, depthMips a boolean.',
       );
   }
   protected override occlusionShader(): string {
-    return gtaoShader;
+    this.mipsOn = !!this.options.depthMips;
+    return this.mipsOn ? withDepthMips(gtaoShader) : gtaoShader;
+  }
+  private mipsOn = false;
+  private mips?: { device: GPUDevice; texture: GPUTexture; passes: [GPUComputePipeline, GPUBindGroup, number, number][] };
+  protected override occluderSource(depthOnly: GPUTextureView, c: Extract<PassContext, { backend: 'webgpu' }>): GPUTextureView {
+    if (this.mips) retire(c.device, this.mips.texture);
+    this.mips = undefined;
+    if (!this.mipsOn) return depthOnly;
+    const d = c.device,
+      levels = Math.min(DEPTH_MIP_LEVELS + 1, Math.floor(Math.log2(Math.max(c.width, c.height))) + 1),
+      texture = d.createTexture({
+        size: [c.width, c.height],
+        format: 'r32float',
+        mipLevelCount: levels,
+        usage: 0x04 | 0x08, // TEXTURE_BINDING | STORAGE_BINDING
+      }),
+      pipeline = (code: string) =>
+        d.createComputePipeline({ layout: 'auto', compute: { module: d.createShaderModule({ code }), entryPoint: 'main' } }),
+      copy = pipeline(depthCopyShader),
+      down = pipeline(depthDownShader),
+      level = (k: number) => texture.createView({ baseMipLevel: k, mipLevelCount: 1 }),
+      passes: [GPUComputePipeline, GPUBindGroup, number, number][] = [];
+    for (let k = 0; k < levels; k++) {
+      const p = k ? down : copy;
+      passes.push([
+        p,
+        d.createBindGroup({
+          layout: p.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: k ? level(k - 1) : depthOnly },
+            { binding: 1, resource: level(k) },
+          ],
+        }),
+        Math.max(1, c.width >> k),
+        Math.max(1, c.height >> k),
+      ]);
+    }
+    this.mips = { device: d, texture, passes };
+    return texture.createView();
+  }
+  protected override beforeOcclusion(c: Extract<PassContext, { backend: 'webgpu' }>): void {
+    if (!this.mips) return;
+    const pass = c.encoder.beginComputePass();
+    for (const [pipeline, group, width, height] of this.mips.passes) {
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, group);
+      pass.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8));
+    }
+    pass.end();
   }
   protected override kernel(): Float32Array {
     return tile();
@@ -226,6 +320,8 @@ export class GTAO extends SSAO {
     super.setup(engine);
   }
   override dispose(): void {
+    if (this.mips) retire(this.mips.device, this.mips.texture);
+    this.mips = undefined;
     const stack = this.stack;
     this.stack = undefined;
     super.dispose();
