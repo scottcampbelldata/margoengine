@@ -1610,3 +1610,25 @@ markers cannot be counted as separate observations. No image, author code or fit
 - **Taken:** the constants in `packages/cinematic/src/gait.ts` (1.4 Hz at 0.6 m/s, 2.5 Hz at 2.2 m/s; 2.74, 4.83,
   6.99 and 3.85 cm; 1.8 percent; 0.936, 0.530 and 0.039 of stature) and `packages/cinematic/src/ride.ts` (15 to 30
   percent; 1 Hz; 1.578, 0.527 s and 132 ms). Data only; no text, figure or code.
+
+## Last Train graphics data (examples/showcase-films/last-train-graphics.js)
+
+Survey and map data the film's explainer graphics draw, downloaded on 2026-12-01 into the asset library
+(`last-tram-2/graphics/raw/`, never in git) and cut down by `examples/showcase-films/prepare-last-train-graphics.mjs`.
+Data only; no code from any of these sources. Each is credited on the film's end card.
+
+- **swissALTIRegio** (Federal Office of Topography swisstopo, 10 m terrain model, one cloud-optimised GeoTIFF,
+  https://data.geo.admin.ch/ch.swisstopo.swissaltiregio/swissaltiregio/swissaltiregio_2056_5728.tif): its 160 m
+  overview over Switzerland and its 10 m grid between Bergün and Preda, read by range requests. Free geodata of the
+  Swiss Confederation (OGD), free use with the source named ("© swisstopo"):
+  https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices .
+- **swissBOUNDARIES3D** 2026-01 (swisstopo, same terms): the outer rings of Switzerland and the canton of Graubünden.
+- **swiss map vector 1000** (swisstopo, same terms): the lakes larger than 4 km².
+- **Schienennetz** (Federal Office of Transport FOT/BAV, https://data.geo.admin.ch/browser/#/collections/ch.bav.schienennetz,
+  open data, free use with the source named): track segments and operating points, from which the historical lines
+  are traced as shortest paths through their stations.
+- **OpenStreetMap** railway ways between Bergün and Preda (Overpass API, bounding box 46.57 N 9.70 E to 46.64 N
+  9.81 E), with their tunnel and bridge tags. Copyright OpenStreetMap contributors, Open Database License 1.0:
+  https://opendatacommons.org/licenses/odbl/1-0/ and https://www.openstreetmap.org/copyright .
+- **Coordinates:** swisstopo, "Approximate formulas for the transformation between Swiss projection coordinates and
+  WGS84" (2016), for the OpenStreetMap points (about 1 m).

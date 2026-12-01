@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { CARD_LIMIT, cameraPath, cardFade, cardSpan } from '../last-train-motion.js';
+
+test('a title or chapter card never stays on screen longer than 10 seconds', () => {
+  assert.equal(CARD_LIMIT, 10);
+  for (const card of ['title', 'chapter', 'lower-third', 'end']) {
+    assert.deepEqual(cardSpan({ card, from: 40, to: 70 }), { from: 40, to: 50 });
+    assert.deepEqual(cardSpan({ card, from: 40, to: 45 }), { from: 40, to: 45 });
+    assert.equal(cardFade({ card, from: 40, to: 70 }, 55), 0, `${card} is gone after 10 s`);
+    assert.ok(cardFade({ card, from: 40, to: 70 }, 45) > 0.99, `${card} holds inside its 10 s`);
+  }
+  // The count card carries a chart and may run as long as its narration.
+  assert.deepEqual(cardSpan({ card: 'count', from: 0, to: 20 }), { from: 0, to: 20 });
+  assert.throws(() => cardSpan({ card: 'title', from: 5, to: 5 }), RangeError);
+});
+
+test('a card comes in, holds and goes out inside its span', () => {
+  const entry = { card: 'chapter', from: 10, to: 15 };
+  assert.equal(cardFade(entry, 10), 0);
+  assert.ok(cardFade(entry, 10.4) > 0 && cardFade(entry, 10.4) < 1);
+  assert.equal(cardFade(entry, 12.5), 1);
+  assert.ok(cardFade(entry, 14.6) < 1);
+  assert.equal(cardFade(entry, 15), 0);
+});
+
+test('the graphics camera never stands still, at its keys or after the last one', () => {
+  const path = cameraPath([
+    [0, [0, 10, 20], [0, 0, 0], 40],
+    [5, [5, 10, 18], [1, 0, 0], 40],
+    [10, [5, 10, 18], [1, 0, 0], 40], // a repeated key would stop an eased path; this one keeps moving
+  ]);
+  const speed = (t) => {
+    const a = path(t - 0.01).position, b = path(t + 0.01).position;
+    return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.02;
+  };
+  for (let t = 0.05; t < 300; t += 0.25) assert.ok(speed(t) > 1e-3, `moving at ${t} s`);
+  // Continuous through the last key into the drift.
+  const before = path(9.999).position, after = path(10.001).position;
+  assert.ok(Math.hypot(after[0] - before[0], after[2] - before[2]) < 0.01);
+  // The drift keeps its distance above 60 percent and looks at the last target.
+  const late = path(1000);
+  assert.deepEqual(late.target, [1, 0, 0]);
+  assert.ok(Math.hypot(late.position[0] - 1, late.position[1], late.position[2]) >= 0.6 * Math.hypot(4, 10, 18) - 1e-9);
+});

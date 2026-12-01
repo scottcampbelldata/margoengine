@@ -177,6 +177,29 @@ eight sub-frames for a 180-degree shutter) from the Train and Valley lanes' full
 `node examples/showcase-films/last-train-frames.mjs` (frames, `contact.png` and `report.json` with each frame's GPU
 work in `test-results/last-tram-2/film`).
 
+### Last Train graphics
+
+The explainers and cards of the history cut (shot ids from the film's `shots.md`) are Margo scenes in one house look
+(`last-train-graphics.js` `HOUSE`): survey terrain cast in plaster on an ink ground under a low north-west sun, lines
+that draw themselves on, labels in Source Sans 3 that stand in the scene and face the camera.
+
+| Graphic | `?shot=` | Length | What happens when (seconds) |
+| --- | --- | --- | --- |
+| C3 map of Switzerland | `c3-map` | 75 | 0 relief; 6 Rigi 1871; 12 Graubünden; 19 Landquart–Davos; 30 the network grows (Thusis, Albula, Davos–Filisur, Bernina, Engadine); 45 the Gotthard; 55 Gotthard electric 1920; 63 RhB electric: Bernina 1910, Engadine 1913, Albula 1919, all by 1922 |
+| C1 gradient section | `c1-gradient` | 40 | 4 the 35 per mille wedge; 20 the Gotthard's 27; 28 the valley ahead and the shortfall |
+| C2 gauge and radii | `c2-gauge` | 34 | 0 metre and standard gauge; 15 radii 120, 100 and 45 m on the valley floor |
+| C6 spiral line | `c6-spiral` | 50 | 5 the straight climb glows red; 14 the real alignment draws on; 30 the ground turns to glass, a train circles a spiral tunnel |
+| C11 protective planting | `c11-planting` | 14 | a bare slope fills with young conifers over 25 years |
+| C13 coal chart | `c13-coal` | 23 | 1 imports 1915 to 1918; 9 price 1914 to 1920; sources on screen |
+| Title, chapter (`&chapter=1..8`), lower third, C21 count, end card | `title`, `chapter`, `lower-third`, `count`, `end` | 7 to 12 | the cards alone over contours of the Bergün step |
+
+Prepare the data once (swisstopo, Federal Office of Transport and OpenStreetMap; THIRD-PARTY-NOTICES.md) with
+`node examples/showcase-films/prepare-last-train-graphics.mjs`, check stills with
+`node examples/showcase-films/last-train-graphics-frames.mjs --out=<folder> [--only=c3-map]`, and render footage with
+`node examples/showcase-films/last-train-graphics-shot.mjs --shot=c3-map -- --production --encode` (4K, 24 fps, the
+master's settings). Over the film's own shots the cards are an overlay: `houseCards(engine, [{ card: 'lower-third',
+from: 61, to: 68 }, ...])` from `last-train-graphics.js`, then `cards.apply(view, time)` in the film's `apply`.
+
 ## Sound sources
 
 The recording ledger is in `audio-sources.json`. The recordings use [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Each ambience bed uses a continuous recording. Original servo, electrical drive and impact cues follow individual motion events. The master gain is set separately for each film to keep the transient peaks below clipping.

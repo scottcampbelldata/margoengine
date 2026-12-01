@@ -1,0 +1,78 @@
+// Last Train graphics timing, kept free of engine imports so it is tested in Node (tests/last-train-motion.test.mjs).
+// Scott, 2026-12-01: the whole film moves (no still picture at any moment), and a title or chapter card is never on
+// screen longer than 10 seconds (4 to 6 aimed for), over moving footage.
+
+/** The longest any house card may stay on screen, seconds (the count card, a chart, is exempt). */
+export const CARD_LIMIT = 10;
+/** Cards a film may hold longer than CARD_LIMIT: none but the C21 count card, which carries a chart. */
+const UNLIMITED = new Set(['count']);
+/** How long a card takes to come in and to go out, seconds; the hold is what is left of its span. */
+export const CARD_IN = 0.8,
+  CARD_OUT = 0.9;
+
+/**
+ * A card's time on screen as the film asked for it, cut to CARD_LIMIT seconds for every card but the count card, so
+ * no timeline can keep a title or chapter card up longer.
+ * @param {{ card: string, from: number, to: number }} entry
+ * @returns {{ from: number, to: number }}
+ * @throws RangeError for a span that is not finite or ends before it starts.
+ */
+export function cardSpan({ card, from, to }) {
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from)
+    throw new RangeError(`card ${card} needs finite from < to, got ${from} to ${to}`);
+  return { from, to: UNLIMITED.has(card) ? to : Math.min(to, from + CARD_LIMIT) };
+}
+
+/** A card's opacity at `time`: in over CARD_IN, hold, out over CARD_OUT, 0 outside its (limited) span. */
+export function cardFade(entry, time) {
+  const { from, to } = cardSpan(entry);
+  if (time < from || time > to) return 0;
+  const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+  return smooth((time - from) / CARD_IN) * smooth((to - time) / CARD_OUT);
+}
+
+/**
+ * A camera that never stops: a cubic Hermite path through keys [time, position, target, fov] whose velocity is
+ * continuous through every key, and after the last key a slow orbit about the target that eases in (`spin` radians a
+ * second) with a gentle push in (`push` of the distance a second, no closer than 60 percent), so a graphic held under
+ * a longer narration paragraph keeps moving for as long as the film plays it.
+ * @param {Array<[number, number[], number[], number]>} keys Increasing times.
+ * @returns {(t: number) => { position: number[], target: number[], fov: number }}
+ */
+export function cameraPath(keys, { spin = 0.012, push = 0.003 } = {}) {
+  if (!keys.length || keys.some((k, i) => i && !(k[0] > keys[i - 1][0]))) throw new RangeError('camera keys need increasing times');
+  const T = keys.map((k) => k[0]);
+  const V = keys.map((k) => [...k[1], ...k[2], k[3]]);
+  const last = keys.length - 1, end = V[last];
+  // The drift after the last key: rotate (position - target) about the vertical through the target and draw in.
+  const drift = (t) => {
+    const u = Math.max(0, t - T[last]);
+    const angle = spin * u, k = Math.max(0.6, 1 - push * u);
+    const rx = end[0] - end[3], ry = end[1] - end[4], rz = end[2] - end[5];
+    const c = Math.cos(angle), s = Math.sin(angle);
+    return [end[3] + (rx * c + rz * s) * k, end[4] + ry * k, end[5] + (-rx * s + rz * c) * k, end[3], end[4], end[5], end[6]];
+  };
+  // Tangents: central differences inside, the first segment's slope at the start, the drift's velocity at the end.
+  const tangent = (i) => {
+    if (i === last) {
+      const rx = end[0] - end[3], ry = end[1] - end[4], rz = end[2] - end[5];
+      return [spin * rz - push * rx, -push * ry, -spin * rx - push * rz, 0, 0, 0, 0];
+    }
+    const a = Math.max(0, i - 1), b = i + 1;
+    return V[b].map((x, c) => (x - V[a][c]) / (T[b] - T[a]));
+  };
+  const M = keys.map((_, i) => tangent(i));
+  return (t) => {
+    let out;
+    if (t >= T[last]) out = drift(t);
+    else if (t <= T[0]) out = V[0].map((x, c) => x + M[0][c] * (t - T[0]));
+    else {
+      let i = 0;
+      while (T[i + 1] <= t) i++;
+      const h = T[i + 1] - T[i], s = (t - T[i]) / h, s2 = s * s, s3 = s2 * s;
+      const h00 = 2 * s3 - 3 * s2 + 1, h10 = s3 - 2 * s2 + s, h01 = -2 * s3 + 3 * s2, h11 = s3 - s2;
+      out = V[i].map((x, c) => h00 * x + h10 * h * M[i][c] + h01 * V[i + 1][c] + h11 * h * M[i + 1][c]);
+    }
+    return { position: out.slice(0, 3), target: out.slice(3, 6), fov: out[6] };
+  };
+}
