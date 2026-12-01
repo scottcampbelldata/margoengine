@@ -23,7 +23,7 @@
     "shutter": 180,
     "grade": null,
     "endCard": null,
-    "warmup": 8,
+    "warmup": 240,
     "probes": {
       "viaduct": 6,
       "forest": 16,
