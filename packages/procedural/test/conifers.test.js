@@ -184,14 +184,19 @@ test('levels: near, middle and far fall in triangles; the far ring is an imposte
       at = (x, y) => d[(y * 128 + x) * 4 + 3];
     assert.equal(at(Math.floor(imp.solidUv[0] * 128), Math.floor(imp.solidUv[1] * 128)), 255);
     assert.equal(at(1, 1), 0, 'the corner above the crown is cut out');
-    // The stem at the ground is drawn where it is two texels wide or more (centred on the texel edge, it then fills the
-    // texel beside the axis): the bake holds a texel whole when most of its samples are covered, so a stem under a
-    // texel (a 2.7 cm mountain pine stem in a 5.4 m wide shrub's 8 cm texels) leaves it to the sky.
+    // The stem reaches the ground in the bake, every species: baked where the stem spans at least two of the image's
+    // texels (a texel is held when most of its samples are covered, so a 2.7 cm mountain pine stem leaves a 128 image's
+    // 8 cm texels to the sky), the left half's bottom row is covered on the axis.
     let reach = 0;
     for (const g of [near.trunk, near.canopy])
       for (let k = 0; k < g.positions.length; k += 3) reach = Math.max(reach, Math.hypot(g.positions[k], g.positions[k + 2]));
-    const butt = near.form.dbh * species.CONIFER_SPECIES[sp].flare;
-    if (butt >= (2 * 2 * reach) / 64) assert.equal(at(32, 127), 255, `${sp}: the stem at the ground is drawn`);
+    const butt = near.form.dbh * species.CONIFER_SPECIES[sp].flare,
+      // A texel of the left half is 2 reach / (size / 2) wide.
+      fine = 2 ** Math.ceil(Math.log2(Math.max(128, (2 * 4 * reach) / butt)));
+    assert.ok(fine <= 1024, `${sp}: a ${butt} m stem needs a ${fine} image`);
+    const ground = fine === 128 ? imp : generateConiferImposter(near, { size: fine }),
+      g = ground.image;
+    assert.equal(g.data[((g.height - 1) * g.width + g.width / 4) * 4 + 3], 255, `${sp}: the stem at the ground is drawn`);
   }
 });
 
