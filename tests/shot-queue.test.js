@@ -455,3 +455,21 @@ test('runQueue keeps runner.status: its pid, the job it runs, the last outcome, 
     s.done();
   }
 });
+
+test('runner.mjs watches the folder it is given, and stops with code 3 when another runner serves it', () => {
+  const queue = mkdtempSync(join(tmpdir(), 'margo-runner-'));
+  try {
+    writeFileSync(join(queue, 'runner.pid'), String(process.pid));
+    const runner = fileURLToPath(new URL('../tools/shot/runner.mjs', import.meta.url));
+    const run = spawnSync(process.execPath, [runner, '--queue', queue], {
+      encoding: 'utf8',
+      timeout: 30_000,
+      env: { ...process.env, MARGO_RENDERS: 'R', MARGO_SHOT_OUT: 'S' },
+    });
+    assert.equal(run.status, 3, run.stderr);
+    assert.match(run.stdout, /the render runner watches/);
+    assert.match(run.stdout, /another runner already serves/);
+  } finally {
+    rmSync(queue, { recursive: true, force: true });
+  }
+});

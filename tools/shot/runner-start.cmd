@@ -12,7 +12,7 @@ title Margo render runner
 cd /d "%~dp0..\.."
 if exist "%USERPROFILE%\margo-runner-env.cmd" call "%USERPROFILE%\margo-runner-env.cmd"
 :again
-node tools\shot\queue.mjs run --watch
+node tools\shot\runner.mjs
 if %errorlevel% neq 0 (
   echo The runner stopped with code %errorlevel%. Press a key to start it again, or close this window.
   pause >nul
