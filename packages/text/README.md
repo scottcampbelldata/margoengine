@@ -410,6 +410,22 @@ console.log(toVtt(cues)); // WEBVTT, then 1, 00:00:01.000 --> 00:00:02.500, <i>H
 
 Sources: W3C, "WebVTT: The Web Video Text Tracks Format", Candidate Recommendation, 4 April 2019, https://www.w3.org/TR/webvtt1/ (sections 4.1, 4.2.2, 4.4, 4.5, 6.1 and 6.4); Library of Congress, "SubRip Subtitle (SRT)", https://www.loc.gov/preservation/digital/formats/fdd/fdd000569.shtml .
 
+## Legible labels: `@margoengine/text/legible`
+
+Labels over a picture you do not control (snow, plaster, footage) need a halo, and the halo needs a number. `contrastRatio(a, b)` is the WCAG 2.1 ratio of two linear colours; `legibleStyle(fill, { min = 4.5, background, halo, width = 0.1 })` returns the outline and shadow fields that hold `min` for a label of colour `fill` (a dark outline under light text, a light one under dark text, as opaque as the ratio needs; the worst-case background when none is given, so the default is safe anywhere); `scrimOpacity(fill, background, { min })` is the least opacity of a dark panel or gradient behind a card's words that lifts them to `min`. Pure maths, no GPU.
+
+```ts
+import { Text } from 'margoengine/text';
+import { legibleStyle } from 'margoengine/text/legible';
+
+const s = legibleStyle([0.9, 0.85, 0.7]); // gold-ish paper, linear
+const label = new Text({ text: 'DAVOS', fontSize: 40, outlineColor: s.outlineColor, outlineWidth: s.outlineWidthEm * 40, outlineOpacity: s.outlineOpacity,
+  shadowColor: s.shadowColor, shadowOpacity: s.shadowOpacity, shadowBlur: s.shadowBlurEm * 40 });
+console.log(s.contrast >= 4.5); // true on snow or black
+```
+
+Source: W3C, "Web Content Accessibility Guidelines (WCAG) 2.1", success criterion 1.4.3 Contrast (Minimum), https://www.w3.org/TR/WCAG21/#contrast-minimum . Test: `packages/text/tests/legible.test.js` measures the ratio on white, snow, plaster, rock, ink and black backgrounds.
+
 ## Core compatibility at engine boundaries
 
 Each engine-bound entry (`.`, `/vector`) carries the core version its build was made for, stamped into its plugins, `attach` methods and `engineRuntime` calls, and checks the engine's core when it attaches or its plugin is set up, before it reads or changes the engine. A mismatched core version, or a second core module in the page (two installs, or one bundled twice), throws MargoError `'version'` naming both cores and the package, with the help link https://margoengine.com/errors#version. The cure is one core: dedupe or rebuild the packages against the same core build (`npm ls @margoengine/core` lists the copies); do not catch the error and go on. The check keeps no global state, and importing an entry registers nothing and attaches nothing. Details: [One core per engine](../core/README.md#one-core-per-engine-version-checks-extension) in the core README. The other entries (`/rich`, `/msdf`, `/animate`, `/extrude`, `/fit`, `/selection`, `/curve`, `/outline`, `/captions`) carry no check of their own: the build found no plugin, `attach` or `engineRuntime` call in them, and anything they hand to an engine is checked by the entry that attaches it.

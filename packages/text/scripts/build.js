@@ -36,6 +36,7 @@ await build({
         vector: resolve(root, 'src/vector.ts'),
         outline: resolve(root, 'src/outline.ts'),
         captions: resolve(root, 'src/captions.ts'),
+        legible: resolve(root, 'src/legible.ts'),
       },
       formats: ['es'],
     },

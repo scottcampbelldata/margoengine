@@ -72,6 +72,10 @@
       "types": "./dist/outline.d.ts",
       "import": "./dist/outline.js"
     },
+    "./legible": {
+      "types": "./dist/legible.d.ts",
+      "import": "./dist/legible.js"
+    },
     "./captions": {
       "types": "./dist/captions.d.ts",
       "import": "./dist/captions.js"
