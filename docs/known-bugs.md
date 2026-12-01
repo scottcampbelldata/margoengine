@@ -190,6 +190,42 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   rack under 1.80 m, `examples/showcase-films/sync-last-train-assets.mjs` runs it on every sync, and
   tests/film-interior-heights.test.js checks it.
 
+### Open: Last Train's interiors against Cycles, what probes do not fix yet (KB-LOOKMATCH-SALOON1, environment probes, shadows, lightmap)
+
+- **Repro:** `test-results/look-match` harness of the look-match lane (car B's saloon from the Cycles preview camera,
+  the same panorama and sun) and the film at `?cut=preview-02` 95 s; Cycles reference
+  `making-of/2026-12-01_02_train-realism-pass_blender/preview-saloon-day.png`.
+- **Fixed by the light probes riding with car B** (environment/probes `follow`): the light-blue ribs and beams, the
+  flat even light, the white blobs of the lamp globes and the plastic wood and brass, all one cause: every surface of
+  the carriage was lit by the whole open sky (EnvironmentLighting has no visibility term), the ribs and the varnish
+  reflecting its blue.
+- **Still open:** (1) one irradiance volume per `LightProbes`: car A's corridor and compartments are still lit by the
+  open panorama (needs several volumes, each with its own frame); (2) in the tunnel the probes keep the daylight they
+  were baked in (a moving body's sky visibility from its surroundings, the engine audit's tunnel item); (3) the sun's
+  cascades are set per shot by `reach` (no depth-bounds fit); (4) the film still assembles its valley lightmap bake
+  itself; (5) the saloon reads about one stop brighter than Cycles' AgX Medium High Contrast frame, interior to window
+  0.22 against 0.11 (sRGB luminance), the window view matching; the glossy plaster (roughness 0.36) shows the box
+  probes' window reflections sharper than Cycles' blurred ones.
+- **Not in the film yet:** the look-match lane wired the probes into the film but stopped before checking it on
+  real frames, so only the engine parts are on main. Its wiring, to land with a frame check: film.js `openFilm`
+  takes `look.probes` and builds `Environment.create` over the panorama, then `LightProbes.attach(engine, { environment,
+  volume, reflections, follow })` from the film's returned `probes`, adds each model with `{ capture }` and bakes
+  (`bounces: 3`) once the engine runs, the page ready only after; last-train.html sets `probes: true`; last-train.js
+  returns `probes: { follow: car B's node, volume: { min: [-1.35, FLOOR, -7.3], max: [1.35, 3.75, 7.3], counts: [4, 4,
+  24], visibility: true, resolution: 32 }, reflections: three boxes at z -5, 0, 5 (position [0, FLOOR + 1.6, z], 2.6 m
+  half-length), capture: [train] }` and leaves the carriages' own lightmap bake out while probes light them.
+- **Cause:** capability gaps in `@margoengine/environment` (one volume), `@margoengine/shadows` (no SDSM fit) and
+  `@margoengine/lightmap` (no scene-level bake).
+
+### Fixed 2026-12-01: a light probe bake of a model with GPU instancing failed, "Buffer used in submit while destroyed" (KB-GLTF-PROBEINST1, gltf/pbr-instancing)
+
+- **Repro:** `LightProbes.attach(engine, {environment, volume})`, `probes.add(model)` for a glTF with
+  `EXT_mesh_gpu_instancing` (the Last Train carriage), `await probes.bake()`: rejects with that validation error.
+- **Cause:** the capture draws through a shader-rewriting stand-in of the device; `PBRInstances.upload` keyed its GPU
+  buffer by the device it was handed, so each face destroyed the buffer the frame's encoded draws still used.
+- **Fix:** ba0001700d: the stand-in answers `BASE_DEVICE` (`packages/shared/base-device.js`) with its device and the
+  instance buffer is keyed by that. Regression: `packages/gltf/test/pbr-instancing.test.js` ("a device stand-in").
+
 ### Fixed 2026-12-01: six conifer crown cases failed on main, and three more once they passed (KB-PROCEDURAL-ALPSCROWN1, procedural conifers)
 
 - **Repro:** before the fix, `node --test packages/procedural/test/conifers.test.js conifer-column.test.js

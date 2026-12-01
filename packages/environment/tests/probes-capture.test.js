@@ -31,7 +31,7 @@ function harness(options, { volume = false } = {}) {
     if (descriptor.usage & GPUBufferUsage.MAP_READ)
       Object.assign(value, {
         mapAsync: async () => undefined,
-        getMappedRange: () => new ArrayBuffer(probes.byteLength - 1088),
+        getMappedRange: () => new ArrayBuffer(probes.byteLength - 1152),
         unmap() {},
       });
     return value;

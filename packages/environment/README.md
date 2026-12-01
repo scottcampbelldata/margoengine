@@ -648,11 +648,56 @@ visibility of `visibility`; P. Moon, D. E. Spencer, "Illumination from a non-uni
 ambient occlusion computation", VMV 2004, weighed and not used: shadow maps from many sky directions give the visibility
 but not the light the walls bounce in, which the probes' captures carry.
 
+### Probes that ride along: `follow`
+
+A carriage, a lift or a ship's cabin moves as one rigid body, and its inside should keep its own light while it goes:
+the open sky must not light a saloon's ceiling, and its varnish and brass should reflect the saloon. Give the node the
+interior belongs to as `follow`: the volume's box and the reflection probes' points and boxes are then in that node's
+frame, the bake captures where the node stands at that moment (the capture cameras turn with it), and every frame the
+shaders read the probes through the node's current world matrix, so the baked light moves and turns with it. The node
+is read through its world `matrix` (a core mesh or a glTF node); it must be rigid (no scale or shear). The light seen
+through the windows is the light of the place where it was baked; bake again (or use `liveVolume`) where that matters.
+With probes, a physical material's clearcoat reflects the reflection probes and its sheen takes the volume's light,
+as its base layer does, not the open environment's.
+
+```ts
+import { Engine, PbrMaterial, box } from 'margoengine/core';
+import { LightProbes } from 'margoengine/environment/probes';
+import { Sky } from 'margoengine/sky';
+import { dayPreset } from 'margoengine/sky/day-presets';
+const engine = await Engine.create(document.querySelector('canvas')!, { backend: 'webgpu' });
+const wood = new PbrMaterial({ color: '#7a5636', roughness: 0.5 });
+const car = engine.createMesh(); // the carriage's node; its walls ride on it
+engine.createMesh(car).setGeometry(box(2.8, 0.1, 12)).setMaterial(wood).setPosition([0, 3, 0]); // roof
+engine.createMesh(car).setGeometry(box(0.1, 3, 12)).setMaterial(wood).setPosition([-1.45, 1.5, 0]); // sides
+engine.createMesh(car).setGeometry(box(0.1, 3, 12)).setMaterial(wood).setPosition([1.45, 1.5, 0]);
+const sky = Sky.attach(engine, dayPreset('noon'));
+const probes = LightProbes.attach(engine, {
+  sky,
+  follow: car,
+  volume: { min: [-1.4, 0, -6], max: [1.4, 3, 6], counts: [3, 3, 12], visibility: true }, // in the car's frame
+  reflections: [{ position: [0, 1.6, 0], min: [-1.4, 0, -6], max: [1.4, 3, 6] }],
+});
+await probes.bake({ bounces: 2 });
+let x = 0;
+engine.onFrame((_, dt) => car.setPosition([(x += 20 * dt), 0, 0])); // the light inside goes with it
+engine.start();
+```
+
+Checked on this laptop's GPU against Cycles (Last Train, car B's saloon from the Cycles preview's camera, the same
+panorama and sun; `test-results/look-match` harness, frames in the film's making-of folder 2026-12-01_46_look-match-saloon-probes): with
+`EnvironmentLighting` alone the saloon's walnut panelling read sRGB luminance 153 against Cycles' 21 and the curtains
+138 against 10 (every surface lit by the whole open sky); with probes following the car, 46 and 46, the window view
+unchanged (208 against Cycles' 195). Unit check: `tests/probes-follow.test.js`. Sources: Greger et al. 1998 and McGuire
+et al. 2017 above; S. Lagarde, A. Zanuttini, "Local Image-based Lighting With Parallax-corrected Cubemap", SIGGRAPH
+2012 Talks (https://doi.org/10.1145/2343045.2343094), the box projection, here in the node's frame.
+
 Not yet replayable: `Water` (its surface reads the frame's viewport-sized scene depth and throws in a probe face) and
 `VFX` particle systems (their draw reads the camera their simulation pass uploaded, so they would draw the frame's view
 into every face, and their visible list is culled for the main camera). Both need a change in their own package.
 
-Limits: the irradiance volume is static: a moving object or light needs a re-bake (CPU encode plus GPU, see above);
+Limits: the irradiance volume is static: a moving object or light needs a re-bake (CPU encode plus GPU, see above),
+except an interior that moves as one rigid body, which takes `follow`;
 reflection probes can follow the scene with live capture, a few frames behind (see Live capture); without `visibility`, light leaks through walls
 thinner than the probe spacing (place volume boxes per room); one volume per LightProbes;
 reflection probes are box- or sphere-projected (no other shapes); the receiver's normal map and occlusion shade the probe

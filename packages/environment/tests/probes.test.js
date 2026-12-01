@@ -89,7 +89,7 @@ test('LightProbes validates its layout and sizes one storage buffer for it', () 
     /near\/far/,
   );
   assert.throws(() => new LightProbes({ volume: { ...room, counts: [1, 1, 1] }, environment: {} }), /Environment/);
-  // 2 x 2 x 2 L2 probes (64 B = 8 texel units each) + two 16-px reflection probes (16^2 + 8^2 + 4^2 = 336 texels each), after a 1,088-byte header.
+  // 2 x 2 x 2 L2 probes (64 B = 8 texel units each) + two 16-px reflection probes (16^2 + 8^2 + 4^2 = 336 texels each), after a 1,152-byte header.
   const probes = new LightProbes({
     volume: { ...room, counts: [2, 2, 2] },
     reflections: [
@@ -98,14 +98,14 @@ test('LightProbes validates its layout and sizes one storage buffer for it', () 
     ],
     resolution: 16,
   });
-  assert.equal(probes.byteLength, 1088 + (64 + 2 * 336) * 8);
+  assert.equal(probes.byteLength, 1152 + (64 + 2 * 336) * 8);
   assert.deepEqual([probes.reflectionOffset(0), probes.reflectionOffset(1)], [64, 400]);
   assert.equal(probes.reflections[0].blend, 0.1 * 3, 'default blend: 10% of the smallest side');
   assert.equal(probes.baked, false);
   assert.equal(probes.irradianceAt([0, 1, 0], [0, 1, 0]), null);
   assert.equal(
     new LightProbes({ volume: { ...room, counts: [3, 1, 1], sh: 1 } }).byteLength,
-    1088 + 3 * 32,
+    1152 + 3 * 32,
     'L1: 12 float16 values in 2 vec4u per probe',
   );
 });
@@ -645,7 +645,7 @@ function pooledProbes(options = {}) {
       if (name === 'createBuffer' && descriptor.usage & GPUBufferUsage.MAP_READ)
         Object.assign(value, {
           mapAsync: async () => undefined,
-          getMappedRange: () => new ArrayBuffer(probes.byteLength - 1088),
+          getMappedRange: () => new ArrayBuffer(probes.byteLength - 1152),
           unmap() {},
         });
       return value;

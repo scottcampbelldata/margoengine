@@ -77,7 +77,7 @@ window.runTests = async () => {
   // 3. The stored distances: the probe 1 m from the wall's lit face sees it at about 1 m along +x.
   await on.probes.readback();
   const floats = new Float32Array(on.probes.texels.buffer, on.probes.texels.byteOffset, on.probes.texels.length),
-    offset = (on.probes.byteLength - 1088) / 8 - 16 * 24, // the bins follow every SH texel (16 probes x 24 bins)
+    offset = (on.probes.byteLength - 1152) / 8 - 16 * 24, // the bins follow every SH texel (16 probes x 24 bins)
     probe = 1, // corner (1, 0, 0): x = -1, y = 0.75, z = -1
     plusX = (probe * 24 + 0 * 4) * 2; // face +x, the quadrant y < 0, z < 0
   const mean = floats[(offset * 2 + plusX) | 0];

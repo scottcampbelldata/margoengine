@@ -33,7 +33,7 @@ function harness(options, { volume = false } = {}) {
     if (descriptor.usage & GPUBufferUsage.MAP_READ)
       Object.assign(value, {
         mapAsync: async () => undefined,
-        getMappedRange: () => new ArrayBuffer(probes.byteLength - 1088),
+        getMappedRange: () => new ArrayBuffer(probes.byteLength - 1152),
         unmap() {},
       });
     return value;
@@ -440,7 +440,7 @@ test('readback copies the GPU probe data to the CPU, one copy at a time, and nee
     await Promise.all([h.probes.readback(), h.probes.readback()]);
   });
   assert.equal(log.filter((e) => e[0] === 'copyBufferToBuffer').length, 1, 'concurrent calls share one copy');
-  assert.equal(h.probes.texels.length, (h.probes.byteLength - 1088) / 4);
+  assert.equal(h.probes.texels.length, (h.probes.byteLength - 1152) / 4);
   assert.ok(h.probes.irradianceAt([0, 1, 0], [0, 1, 0]), 'irradianceAt reads the copy');
   h.probes.dispose();
   await assert.rejects(h.probes.readback(), /disposed/);
@@ -525,7 +525,7 @@ test('a device restore after readback lights again only the probes the copy held
   const restore = fresh.record(() => h.probes.onDeviceRestored(h.engine));
   const header = Buffer.from(restore.find((e) => e[0] === 'writeBuffer' && e[2] === 0)[3], 'hex');
   assert.ok(
-    restore.some((e) => e[0] === 'writeBuffer' && e[2] === 1088),
+    restore.some((e) => e[0] === 'writeBuffer' && e[2] === 1152),
     'the copy is uploaded again',
   );
   assert.equal(header.readUInt32LE(64 + 60), 1, 'the probe captured live lights again from the copy');

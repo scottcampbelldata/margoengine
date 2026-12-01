@@ -14,7 +14,7 @@ const reflections = [
   { position: [3, 1, 0.5], min: [1, 0, -2], max: [5, 3, 2], blend: 0.5 },
   { shape: 'sphere', position: [2.5, 1, -0.5], radius: 1.2, blend: 0.4 },
 ];
-const HEADER = 1088;
+const HEADER = 1152;
 const clamp = (x, a, b) => Math.min(Math.max(x, a), b);
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 function oct(d) {

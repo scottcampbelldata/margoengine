@@ -204,6 +204,17 @@ export interface LightProbeOptions {
   live?: LiveReflectionOptions;
   /** Starts the live irradiance volume ({@link LightProbes.setLiveVolume}); default off (bake only). */
   liveVolume?: LiveVolumeOptions;
+  /**
+   * A scene node the probes ride on (a mesh or glTF node, read through its world `matrix`, rigid: no scale or shear):
+   * the volume's box and the reflection probes' points and boxes are in its frame, the bake captures where it stands
+   * then, and shading follows it every frame, so a vehicle's or a lift's interior keeps its own baked light while it
+   * moves. Without it they are in world space. Default none.
+   */
+  follow?: ProbeFrame;
+}
+/** A node {@link LightProbeOptions.follow} reads: its world matrix, 16 numbers, column-major. */
+export interface ProbeFrame {
+  readonly matrix: ArrayLike<number>;
 }
 /** Options of {@link LightProbes.bake}. */
 export interface ProbeBakeOptions {
@@ -239,7 +250,9 @@ export const MAX_REFLECTION_PROBES = 16;
 /** Binding of the probe storage buffer, in core's group 0 and gltf/pbr's group 2 (the IBL fallback keeps 20-24). */
 export const PROBE_BINDING = 26;
 const CAPTURE_BINDING = 27,
-  HEADER_BYTES = 64 + MAX_REFLECTION_PROBES * 64,
+  // Header: volume box and counts, reflection count, the probe boxes, then the world-to-probe-frame matrix (FRAME_OFFSET).
+  FRAME_OFFSET = 64 + MAX_REFLECTION_PROBES * 64,
+  HEADER_BYTES = FRAME_OFFSET + 64,
   MAX_VOLUME_PROBES = 4096,
   LIVE_SAMPLES = 256,
   // The exact prefilter's chunks (prefilterExact): at most 2^14 source texels per output texel, what a 128 px probe's
@@ -279,10 +292,14 @@ const FACES: readonly (readonly [Vec3, Vec3])[] = [
 // workgroups, and Apple GPUs write a part of a vec4u as the whole vector: one of the two was lost, leaving black texels.
 const dataWgsl = (access: string, group: number, binding: number, texel = access === 'read_write') => /* wgsl */ `
 struct ProbeBox {position:vec4f,min:vec4f,max:vec4f,data:vec4u}
-struct ProbeData {volumeMin:vec4f,volumeMax:vec4f,volumeCounts:vec4u,reflections:vec4u,boxes:array<ProbeBox,${MAX_REFLECTION_PROBES}>,texels:array<${texel ? 'vec2u' : 'vec4u'}>}
+struct ProbeData {volumeMin:vec4f,volumeMax:vec4f,volumeCounts:vec4u,reflections:vec4u,boxes:array<ProbeBox,${MAX_REFLECTION_PROBES}>,frame:mat4x4f,texels:array<${texel ? 'vec2u' : 'vec4u'}>}
 @group(${group}) @binding(${binding}) var<storage,${access}> probeData:ProbeData;
 // Texel i: float16 r, g, b in the 8-byte half i & 1 of vec4u i / 2 (octahedral radiance). Volume probes pack their SH in whole vec4u.
 fn probeTexel(i:u32)->vec3f {${texel ? 'let u=probeData.texels[i];' : 'let t=probeData.texels[i>>1u];let u=select(t.xy,t.zw,(i&1u)==1u);'}return vec3f(unpack2x16float(u.x),unpack2x16float(u.y).x);}
+// The probes' own frame (LightProbeOptions.follow): world point or direction to it, and a frame direction back to world.
+fn probeLocal(p:vec3f)->vec3f {return (probeData.frame*vec4f(p,1.0)).xyz;}
+fn probeLocalDir(d:vec3f)->vec3f {return normalize((probeData.frame*vec4f(d,0.0)).xyz);}
+fn probeWorldDir(d:vec3f)->vec3f {return normalize(d*mat3x3f(probeData.frame[0].xyz,probeData.frame[1].xyz,probeData.frame[2].xyz));}
 fn probeOct(d:vec3f)->vec2f {
   let a=d/max(abs(d.x)+abs(d.y)+abs(d.z),1e-20);var q=a.xz;
   if(a.y<0.0){q=(1.0-abs(a.zx))*select(vec2f(-1.0),vec2f(1.0),a.xz>=vec2f(0.0));}
@@ -326,7 +343,7 @@ fn depthRay(x:f32,y:f32,z:f32)->vec3f {
   for(var k=32u;k>0u;k>>=1u){if(t<k){sums[t]+=sums[t+k];}workgroupBarrier();}
   if(t==0u){
     let m=sums[0]/f32(half*half);let c=f32(half)*0.5;
-    let bin=probeBin(depthRay(f32(ox)+c,f32(oy)+c,0.5));
+    let bin=probeBin(probeLocalDir(depthRay(f32(ox)+c,f32(oy)+c,0.5)));
     probeData.texels[depthInfo.info.y+depthInfo.info.x*${VISIBILITY_BINS}u+bin]=vec2u(bitcast<u32>(m.x),bitcast<u32>(m.y));
   }
 }
@@ -356,7 +373,8 @@ const reflectionWgsl = (sphere: boolean, weighted: boolean): string => {
     : `    let w=probeFade(p,b.min.xyz,b.max.xyz,b.position.w)${fade};if(w<=0.0){continue;}
     let t3=(select(b.min.xyz,b.max.xyz,q>vec3f(0))-p)/q;let d=p+r*max(min(t3.x,min(t3.y,t3.z)),0.0)-b.position.xyz;
 `;
-  return `fn probeReflection(p:vec3f,r:vec3f,rough:f32)->vec4f {
+  return `fn probeReflection(p:vec3f,r:vec3f,rough:f32)->vec4f {return probeReflectionLocal(probeLocal(p),probeLocalDir(r),rough);}
+fn probeReflectionLocal(p:vec3f,r:vec3f,rough:f32)->vec4f {
   var sum=vec3f(0);var ${weighted ? 'total=0.0' : 'left=1.0'};let q=r+select(vec3f(0),vec3f(1e-6),abs(r)<vec3f(1e-6));
   for(var j=0u;j<probeData.reflections.x;j++){
     let b=probeData.boxes[j];if(b.data.w==0u){continue;}
@@ -387,7 +405,8 @@ const shadingWgsl = (
   /* wgsl */ `
 // 1 inside the box and on its faces (surfaces lying on a room box are lit by it), fading to 0 over blend outside it.
 fn probeFade(p:vec3f,lo:vec3f,hi:vec3f,blend:f32)->f32 {let o=max(lo-p,p-hi);return clamp(1.0-max(o.x,max(o.y,o.z))/max(blend,1e-3),0.0,1.0);}
-fn probeIrradiance(p:vec3f,n:vec3f)->vec4f {
+fn probeIrradiance(p:vec3f,n:vec3f)->vec4f {return probeIrradianceLocal(probeLocal(p),probeLocalDir(n));}
+fn probeIrradianceLocal(p:vec3f,n:vec3f)->vec4f {
   let k=probeData.volumeCounts.w;if(k==0u){return vec4f(0);}
   let lo=probeData.volumeMin.xyz;let hi=probeData.volumeMax.xyz;let w=probeFade(p,lo,hi,probeData.volumeMin.w);if(w<=0.0){return vec4f(0);}
   let counts=probeData.volumeCounts.xyz;let last=vec3f(counts-1u);let g=clamp((p-lo)/(hi-lo)*vec3f(counts)-0.5,vec3f(0),last);
@@ -452,10 +471,18 @@ fn probeSpecular(p:vec3f,n:vec3f,v:vec3f,rough:f32)->vec3f {
   let r=reflect(-v,n);let s=probeReflection(p,r,rough);
   return s.rgb+(1.0-s.a)*${environment ? 'iblPrefiltered(iblSpecular,iblSampler,iblParams,r,rough)*iblParams.w' : sky ? 'skyRadiance(r,rough)' : 'vec3f(0)'};
 }
+// Irradiance / pi at p toward n: the volume's, the rest from the environment (else the sky, else none); a sheen layer's light.
+fn probeDiffuse(p:vec3f,n:vec3f)->vec3f {
+  let e=probeIrradiance(p,n);
+  return mix(${environment ? 'iblIrradiance(iblSh,iblRotate(n,iblParams))*iblParams.w' : sky ? 'skyIrradiance(n)' : 'vec3f(0)'},e.rgb,e.a);
+}
 // The receiver's ambient term with the probes: diffuse from the volume, specular from the reflection probes, the rest from
 // the environment (or \`ambient\`, the receiver's own ambient, without one). Split-sum weights as EnvironmentLighting.
+// The shaded point, kept for a physical material's clearcoat and sheen (their hooks see the surface, not the fragment);
+// the ambient term, which sets it, comes first.
+var<private> probePoint:vec3f=vec3f(0);
 fn probeShade(p:vec3f,n:vec3f,v:vec3f,base:vec3f,metal:f32,rough:f32,ambient:vec3f,dielectricF0:vec3f,dielectricF90:f32)->vec3f {
-  let nv=clamp(dot(n,v),1e-4,1.0);let f0=mix(dielectricF0,base,metal);let f90=mix(dielectricF90,1.0,metal);
+  probePoint=p;let nv=clamp(dot(n,v),1e-4,1.0);let f0=mix(dielectricF0,base,metal);let f90=mix(dielectricF90,1.0,metal);
   ${
     environment
       ? 'let ab=iblBrdfTerms(nv,rough);let sw=f0*ab.x+f90*ab.y;'
@@ -487,7 +514,7 @@ ${
   environment
     ? `@group(0) @binding(4) var sky:texture_cube<f32>;
 @group(0) @binding(5) var<uniform> skyParams:vec4f;
-fn envRadiance(d:vec3f)->vec3f {return textureSampleLevel(sky,linear,vec3f(skyParams.x*d.x-skyParams.y*d.z,d.y,skyParams.y*d.x+skyParams.x*d.z),0.0).rgb*skyParams.w;}`
+fn envRadiance(l:vec3f)->vec3f {let d=probeWorldDir(l);return textureSampleLevel(sky,linear,vec3f(skyParams.x*d.x-skyParams.y*d.z,d.y,skyParams.y*d.x+skyParams.x*d.z),0.0).rgb*skyParams.w;}`
     : 'fn envRadiance(d:vec3f)->vec3f {return vec3f(0);}'
 }
 // Columns: right, up, forward (FACES in probes.ts).
@@ -670,6 +697,11 @@ export class LightProbes extends ShaderEffect {
   private readonly bakeCache = new Map<boolean, BakePipelines>();
   private captureResources?: CaptureResources;
   private readonly volumePosition: [number, number, number] = [0.1, 0.1, 0.1];
+  // `follow`: the node, its world matrix last read (probe frame to world) and the inverse the shaders take (world to it).
+  private readonly follow?: ProbeFrame;
+  private readonly toWorld = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  private readonly toLocal = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  private readonly captureEye: [number, number, number] = [0, 0, 0];
   // Live and on-demand reflection capture: the probe being refreshed (-1: none), its next face and capture point, the
   // probes refreshed this round, the probes whose radiance is on the GPU, requested refreshes and their promises.
   private liveOptions: Readonly<Required<LiveReflectionOptions>> | null = null;
@@ -716,6 +748,12 @@ export class LightProbes extends ShaderEffect {
       throw new TypeError('LightProbes sky must be a Sky from @margoengine/sky (with lighting.ambient)');
     if (sky && environment)
       throw new TypeError('LightProbes takes environment or sky as the light outside the probes, not both; pass one');
+    if (options.follow !== undefined) {
+      const m = options.follow?.matrix;
+      if (!m || typeof m.length !== 'number' || m.length < 16)
+        throw new TypeError('LightProbes follow must be a scene node with a world matrix (16 numbers); pass a mesh or glTF node');
+      this.follow = options.follow;
+    }
     this.near = options.near ?? 0.05;
     this.far = options.far ?? 1000;
     if (!finite(this.near) || !finite(this.far) || this.near <= 0 || this.far <= this.near)
@@ -830,6 +868,7 @@ export class LightProbes extends ShaderEffect {
       this.visibilityOffset = texels;
       texels += v.counts[0] * v.counts[1] * v.counts[2] * VISIBILITY_BINS;
     }
+    for (let i = 0; i < 16; i++) view.setFloat32(FRAME_OFFSET + i * 4, i % 5 === 0 ? 1 : 0, true);
     this.environment = environment;
     if (sky) {
       this.sky = sky;
@@ -843,7 +882,7 @@ export class LightProbes extends ShaderEffect {
     if (options.liveVolume !== undefined) this.setLiveVolume(options.liveVolume);
   }
 
-  /** GPU bytes of the probe buffer: a 1,088-byte header, 64 B per L2 volume probe (32 B per L1), 8 B per reflection texel. */
+  /** GPU bytes of the probe buffer: a 1,152-byte header, 64 B per L2 volume probe (32 B per L1), 8 B per reflection texel. */
   get byteLength(): number {
     return HEADER_BYTES + this.texelCount * 8;
   }
@@ -1034,6 +1073,10 @@ export class LightProbes extends ShaderEffect {
         this.skyDeclarations(group),
       ),
       ambient: `probeShade(i.position,s.n,v,s.base.rgb,s.metal,s.roughness,${ambient},s.f0,s.sw)*s.occlusion`,
+      // A clearcoat reflects and a sheen takes the probes' light too, not the open sky's: a varnished seat back or a
+      // velvet curtain inside a room stays lit by the room.
+      coat: 'probeSpecular(probePoint,s.cn,v,s.cr)*s.occlusion',
+      sheen: 'margoSheenAlbedo(clamp(dot(s.n,v),0.0001,1.0),s.sh.w)*probeDiffuse(probePoint,s.n)*s.occlusion',
     };
   }
   // The sky's WGSL for bind group `group` (its skyIrradiance and skyRadiance), or undefined without a sky.
@@ -1047,11 +1090,18 @@ export class LightProbes extends ShaderEffect {
       );
     return declarations;
   }
-  /** Adds the probe lighting to a model (gltf\/pbr, materials, terrain); models with a `draw` method are also captured by `bake`. */
-  override add(model: LightingTarget): () => void {
+  /**
+   * Adds the probe lighting to a model (gltf\/pbr, materials, terrain); models with a `draw` method are also captured by
+   * `bake`, unless `capture` is false.
+   */
+  override add(model: LightingTarget, options: { capture?: boolean } = {}): () => void {
+    const capture = options.capture ?? true;
+    if (typeof capture !== 'boolean') throw new TypeError('LightProbes add capture must be a boolean; pass true, false or omit it');
     const release = super.add(model),
       drawable = model as unknown as Partial<CaptureModel>;
-    if (typeof drawable.draw !== 'function') return release;
+    // `capture: false`: lit by the probes (or their fallback) but never drawn into a capture, so a bake of one vehicle's
+    // probes does not draw a whole valley into every face.
+    if (!capture || typeof drawable.draw !== 'function') return release;
     this.captured.add(drawable as CaptureModel);
     return () => {
       this.captured.delete(drawable as CaptureModel);
@@ -1149,6 +1199,21 @@ export class LightProbes extends ShaderEffect {
     }
     this.writeHeader(!!lit?.baked);
   }
+  // Reads the followed node's world matrix; on a change keeps it and its inverse and uploads the inverse (the shaders' frame).
+  private track(): void {
+    const m = this.follow?.matrix;
+    if (!m || !this.gpu || !this.buffer) return;
+    let same = true;
+    for (let i = 0; i < 16; i++) if (this.toWorld[i] !== m[i]) same = false;
+    if (same) return;
+    if (!invertMatrix(m, this.toLocal))
+      throw new MargoError('state', `${this.name} follows a node whose world matrix cannot be inverted (a zero scale); give it a rigid transform`);
+    for (let i = 0; i < 16; i++) {
+      this.toWorld[i] = m[i];
+      this.headerView.setFloat32(FRAME_OFFSET + i * 4, this.toLocal[i], true);
+    }
+    this.gpu.queue.writeBuffer(this.buffer, FRAME_OFFSET, this.header, FRAME_OFFSET, 64);
+  }
   private writeHeader(baked: boolean): void {
     this.headerBaked = baked;
     const view = this.headerView;
@@ -1192,6 +1257,7 @@ export class LightProbes extends ShaderEffect {
       order: CAPTURE_ORDER,
       execute: (c) => {
         if (c.backend !== 'webgpu' || c.device !== this.gpu) return;
+        this.track();
         try {
           if (this.pending) {
             this.pending = false;
@@ -1285,9 +1351,16 @@ export class LightProbes extends ShaderEffect {
    * last bake: trilinear between the eight nearest probes, float16 values. Null outside the volume or before a bake.
    */
   irradianceAt(position: Vec3, normal: Vec3): [number, number, number] | null {
+    if (!vector(position) || !vector(normal)) return null;
+    // Into the probes' frame (`follow`; the identity without it), as the shaders do.
+    const n = this.local(normal, 0),
+      length = Math.hypot(...n);
+    return this.irradianceLocal(this.local(position, 1), [n[0] / length, n[1] / length, n[2] / length]);
+  }
+  private irradianceLocal(position: Vec3, normal: Vec3): [number, number, number] | null {
     const v = this.volume,
       data = this.snapshot;
-    if (!v || !data || !vector(position) || !vector(normal)) return null;
+    if (!v || !data) return null;
     if (position.some((p, i) => p < v.min[i] || p > v.max[i])) return null;
     const k = v.sh === 2 ? 9 : 4,
       n = v.counts,
@@ -1670,11 +1743,16 @@ export class LightProbes extends ShaderEffect {
   }
   // Picks the next probe to refresh: a requested one first, then (live) the eligible probe nearest the camera that this
   // round has not refreshed yet, starting a new round when all have been. False when there is nothing to capture.
+  // A world point (w 1) or direction (w 0) in the probes' frame.
+  private local(p: ArrayLike<number>, w: number): [number, number, number] {
+    const m = this.toLocal;
+    return [0, 1, 2].map((a) => m[a] * p[0] + m[4 + a] * p[1] + m[8 + a] * p[2] + m[12 + a] * w) as [number, number, number];
+  }
   private nextJob(camera: Camera): boolean {
     let next = this.refreshQueue.length ? this.refreshQueue.shift()! : -1;
     const live = this.liveOptions;
     if (next === -1 && live) {
-      const eye = camera.position,
+      const eye = this.local(camera.position, 1),
         dynamicOnly = live.priority === 'dynamic';
       for (let round = 0; round < 2 && next === -1; round++) {
         if (round) this.roundDone.fill(0);
@@ -1770,10 +1848,22 @@ export class LightProbes extends ShaderEffect {
     const camera = resources.cameras[face],
       eye = resources.positions[face],
       aim = resources.aims[face],
-      forward = FACES[face][0];
+      // The probe frame's point and face axes in world space (the identity without `follow`).
+      m = this.toWorld,
+      world = this.captureEye,
+      turn = (d: Vec3): Vec3 => {
+        const x = m[0] * d[0] + m[4] * d[1] + m[8] * d[2],
+          y = m[1] * d[0] + m[5] * d[1] + m[9] * d[2],
+          z = m[2] * d[0] + m[6] * d[1] + m[10] * d[2],
+          l = Math.hypot(x, y, z);
+        return [x / l, y / l, z / l];
+      },
+      forward = turn(FACES[face][0]);
+    for (let axis = 0; axis < 3; axis++)
+      world[axis] = m[axis] * position[0] + m[4 + axis] * position[1] + m[8 + axis] * position[2] + m[12 + axis];
     for (let axis = 0; axis < 3; axis++) {
-      eye[axis] = position[axis];
-      aim[axis] = position[axis] + forward[axis];
+      eye[axis] = world[axis];
+      aim[axis] = world[axis] + forward[axis];
     }
     // Draw receivers borrow this camera; restore its capture settings before reusing it.
     camera.fov = 90;
@@ -1781,12 +1871,12 @@ export class LightProbes extends ShaderEffect {
     camera.far = this.far;
     camera.position = eye;
     camera.target = aim;
-    camera.up = FACES[face][1];
+    camera.up = turn(FACES[face][1]);
     camera.project = undefined;
     camera.cancelFit();
     camera.update(1, true);
     values.set(camera.matrix);
-    values.set(position, 16);
+    values.set(world, 16);
     values[19] = 0;
     unitLight(values, 20, lighting.direction);
     values.set(lighting.radiance, 24);
@@ -1858,7 +1948,7 @@ export class LightProbes extends ShaderEffect {
         }
       }
       if (this.visibilityOffset && reflectionIndex === -1 && volumeIndex >= 0)
-        this.measureDepth(resources, target, encoder, camera, position, volumeIndex, face, size);
+        this.measureDepth(resources, target, encoder, camera, world, volumeIndex, face, size);
       if (face === 5) this.filterProbe(resources, target, bake, encoder, volumeIndex, reflectionIndex, samples);
       resources.commands[0] = encoder.finish();
       device.queue.submit(resources.commands);
