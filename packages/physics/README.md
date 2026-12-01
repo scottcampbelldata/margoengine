@@ -7062,6 +7062,11 @@ A building of masonry, timber or steel members as rigid elements joined across e
 - **Mud** (EARTH-02): `new StructureSolver(id, { flow })`, given a `GranularFlowSolver` loaded with `obstacles: true` and its `grid` and `density` in the params' `flow` (`drag` default 1), loads each sideways envelope face standing in the mud by the flow's weight above the wetted part's middle, rho g (surface - y), and its speed into the face, ½ rho C u², over the wetted area, and hands the reaction back to the flow's cell, so the flow loses the momentum the walls gain (`structure.flowImpulse`, `{total, last}` N s). The mud's mass is not blocked: it passes through the walls (`docs/limits.md`).
 - **Reading**: `bodies`, `interfaces` (each face's state, normal and shear stress and edge stress), `damage` (the share failed), `onFailure(listener)`, `faces()`, `work`.
 
+Face orientations and combined timber stresses use ordered, pinned floating-point operations in the recorded solve.
+The host [ECMAScript 2026 Math.hypot specification](https://tc39.es/ecma262/2026/multipage/numbers-and-dates.html#sec-math.hypot)
+allows an implementation approximation. The solver uses the fixed-order norm and an explicit product for the square
+in the EN 1995-1-1 compression and bending interaction.
+
 ```js
 import { Physics } from '@margoengine/physics';
 import { masonryWall, StructureSolver } from '@margoengine/physics/structure';

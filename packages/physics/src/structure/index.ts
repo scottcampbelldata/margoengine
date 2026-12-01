@@ -486,7 +486,8 @@ function basisQuat(x: readonly number[], y: readonly number[]): Quat {
     const s = 2 * Math.sqrt(1 + m22 - m00 - m11);
     q = [(m02 + m20) / s, (m12 + m21) / s, s / 4, (m10 - m01) / s];
   }
-  const n = Math.hypot(q[0], q[1], q[2], q[3]);
+  // These quaternion components are bounded by the orthonormal basis, so the ordered squares stay finite.
+  const n = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
   return [q[0] / n, q[1] / n, q[2] / n, q[3] / n];
 }
 const IDENTITY: Quat = [0, 0, 0, 1];
@@ -1567,14 +1568,15 @@ export class StructureSolver implements Solver<StructureParams> {
         worst = (k: number) => Math.max(Math.abs(peaks.low[k]!), Math.abs(peaks.high[k]!)),
         pulled = peaks.low[0]! / it.area,
         pressed = peaks.high[0]! / it.area,
-        sheared = Math.hypot(worst(1), worst(2)) / it.shearArea + worst(3) / it.torsion,
+        sheared = hypot(worst(1), worst(2)) / it.shearArea + worst(3) / it.torsion,
         bent = worst(4) / it.elastic[0] + worst(5) / it.elastic[1];
       if (m.bending !== undefined) {
         // A member that bends (timber): tension with bending (EN 1995-1-1 6.2.3) cracks it; compression with bending
         // (6.2.4, (sigma_c / f_c)^2 + sigma_m / f_m) breaks it, cracked where the bending's share is the larger, crushed
         // where the push's is. Its edges alone say nothing: its pressed side yields, so it holds f_m, past f_t and f_c.
         const tension = pulled < 0 ? -pulled / m.tensile : 0,
-          push = (Math.max(0, pressed) / m.compressive) ** 2,
+          compression = Math.max(0, pressed) / m.compressive,
+          push = compression * compression,
           bending = bent / m.bending,
           cracks = tension > 0 || bending >= push;
         if (Math.max(tension, push) + bending >= 1)

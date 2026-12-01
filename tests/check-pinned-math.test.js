@@ -20,6 +20,12 @@ test('exact Math, comments, doc comments and strings pass', () => {
   );
 });
 
+test('structure face orientation and timber failure use pinned maths', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = new URL('../packages/physics/src/structure/index.ts', import.meta.url);
+  assert.deepEqual(hostMath(readFileSync(source, 'utf8')), []);
+});
+
 // The audit found the vehicle code feeding the world hash through host maths (KB-PHYS-AUDIT1, DYN-04): Math.atan, Math.sin
 // and Math.exp in the tyres, the suspension and the tracks, and an alias `const atan = Math.atan` that no name check sees.
 test('the vehicle code that feeds a world is held to pinned maths, and passes', async () => {
