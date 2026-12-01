@@ -9557,9 +9557,10 @@ stage stays 24,859 B gzip (61,056 B raw before and after).
 
 ### Core plus the glTF root below 30 KiB gzip (2026-11-27)
 
-A full build stops when core plus the `@margoengine/gltf` root reaches 30,736 B gzip. The gate was 30 KiB (30,720 B)
+A full build stops when core plus the `@margoengine/gltf` root reaches 30,776 B gzip. The gate was 30 KiB (30,720 B)
 until 2026-11-30, when Scott raised it ("Yes, raise it") for the core bug fix KB-FF-DEVICEKEEP1: core 22,569 to
 22,577 B, the pair 30,717 to 30,725 B. Without that fix a Firefox page's 65th `Engine.create` fails.
+2026-12-01: the gate became 30,747 B for core fix KB-LASTTRAIN-TEXTURES16 (pair 30,725 to 30,746 B), then 30,776 B for the glTF root fix 74ecc3803b (a material extension, such as a baked lightmap, composes onto the sparse physical shader instead of the full one, which had pushed it past 16 sampled textures): root 8,148 to 8,177 B, pair 30,746 to 30,775 B. The same code is needed in the root, so no optional entry can hold it.
 Core's snapshot rendering and multi-draw (+156 B, 22,369 to 22,525 B) took the pair to 30,848 B. The glTF root now
 takes the shared error helpers from `@margoengine/core/extension` (it is on `SHARED_HELPERS`) and throws coded errors
 with `margoError` instead of bundling math's `MargoError` class: 8,323 to 8,191 B, so the pair is 30,716 B. Errors keep

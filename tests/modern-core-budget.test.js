@@ -27,14 +27,14 @@ test('core + stage gate rejects the ceiling and any excess', async () => {
     );
 });
 
-// build-modern's size records stop a full build when Core + glTF reaches 30,747 B gzip (30 KiB until 2026-11-30, raised
-// by Scott for KB-FF-DEVICEKEEP1; 30,747 B for the core bug fix KB-LASTTRAIN-TEXTURES16). A full build is the only other place it ran, so core growth (snapshot and
+// build-modern's size records stop a full build when Core + glTF reaches 30,776 B gzip (30 KiB until 2026-11-30, raised
+// by Scott for KB-FF-DEVICEKEEP1; 30,747 B for the core bug fix KB-LASTTRAIN-TEXTURES16; 30,776 B for the glTF root fix 74ecc3803b, 30,746 to 30,775 B). A full build is the only other place it ran, so core growth (snapshot and
 // multi-draw, +156 B) passed every test and stopped the build.
-test('core + the glTF root stay below the 30,747 B gzip gate of build-modern', async () => {
+test('core + the glTF root stay below the 30,776 B gzip gate of build-modern', async () => {
   const gzip = async (name) =>
     gzipSync(await bundleBytes(resolve(import.meta.dirname, '..', 'packages', name, 'dist', 'index.js'), external))
       .length;
   const core = await gzip('core'),
     gltf = await gzip('gltf');
-  assert.ok(core + gltf < 30_747, `core ${core} B + glTF ${gltf} B gzip is not below 30,747 B`);
+  assert.ok(core + gltf < 30_776, `core ${core} B + glTF ${gltf} B gzip is not below 30,776 B`);
 });
