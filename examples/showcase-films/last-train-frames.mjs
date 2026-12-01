@@ -2,18 +2,18 @@
 // triangles of direct draws, indirect draws, compute dispatches; counted as the page encodes them, tools/shot/
 // work-count.js) and the texture memory the page holds, then the live player's frame time on this machine (measured and
 // printed, never asserted: AGENTS.md, build phase). Writes <out>/<probe>.png, <out>/contact.png and <out>/report.json.
-// Usage: node examples/showcase-films/last-train-frames.mjs [--tier=film] [--out=test-results/last-tram-2/film]
+// Usage: node examples/showcase-films/last-train-frames.mjs [--out=test-results/last-tram-2/film] [--only=probe,...]
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openBrowser } from '../../scripts/browser.js';
 import { installWorkCount } from '../../tools/shot/work-count.js';
 
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
-const tier = arg('tier', 'web');
-const out = arg('out', 'test-results/last-tram-2/film' + (tier === 'film' ? '-tier' : ''));
+const out = arg('out', 'test-results/last-tram-2/film');
 const only = arg('only', null);
 const shotFile = JSON.parse(readFileSync('examples/showcase-films/last-train.shot.json', 'utf8')).shot;
-const [width, height] = shotFile.size;
+// --size=7680x4320 renders the master's canvas (3840 x 2160 at supersample 2) for a frame time at film size.
+const [width, height] = arg('size', null)?.split('x').map(Number) ?? shotFile.size;
 const probes = Object.entries(shotFile.probes).filter(([name]) => !only || only.split(',').includes(name));
 mkdirSync(out, { recursive: true });
 
@@ -52,14 +52,14 @@ function installTextureCount() {
 }
 
 const browser = await openBrowser({ startPath: '/examples/showcase-films/last-train.html', openPath: '/tools/shot/blank.html', port: 'free' });
-const report = { tier, size: [width, height], adapter: browser.hardware?.webgpu ?? null, shots: {} };
+const report = { size: [width, height], adapter: browser.hardware?.webgpu ?? null, shots: {} };
 try {
   const { page } = browser;
   await page.setViewportSize({ width, height });
   await page.addInitScript(installWorkCount);
   await page.addInitScript(installTextureCount);
   await page.addInitScript({ content: 'document.addEventListener("DOMContentLoaded",()=>{const s=document.createElement("style");s.textContent="#controls,#status{display:none!important}";document.head.append(s)})' });
-  const query = `capture=1${tier === 'film' ? '&tier=film' : ''}`;
+  const query = 'capture=1';
   page.on('console', (m) => m.type() === 'error' && console.error('page:', m.text()));
   const origin = `http://127.0.0.1:${browser.server.config.server.port}`;
   await page.goto(`${origin}/examples/showcase-films/last-train.html?${query}`, { waitUntil: 'load', timeout: 300000 });
@@ -99,13 +99,14 @@ try {
       await page.evaluate((time) => window.showcase.apply({ time }), time);
       await frames(20);
       const ms = await page.evaluate(
-        () =>
+        (frameCount) =>
           new Promise((r) => {
             const t0 = performance.now();
             let k = 0;
-            const f = () => (++k >= 120 ? r((performance.now() - t0) / 120) : requestAnimationFrame(f));
+            const f = () => (++k >= frameCount ? r((performance.now() - t0) / frameCount) : requestAnimationFrame(f));
             requestAnimationFrame(f);
           }),
+        Number(arg('timing-frames', 120)),
       );
       report.shots[name].frameMs = Math.round(ms * 10) / 10;
       console.log(name, 'frame', report.shots[name].frameMs, 'ms');

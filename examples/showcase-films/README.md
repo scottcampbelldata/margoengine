@@ -166,6 +166,17 @@ For `inside-turbofan` and `inside-concert-hall`, use `python examples/showcase-f
 
 For `the-solar-field`, `the-scanned-workshop`, `city-to-street` and `the-observatory-dome`, use `python examples/showcase-films/author-environment-audio.py $film "test-results/showcase-$film.wav"`. These mixes follow the camera and mechanical motion.
 
+## Last Train
+
+`last-train` (180 s) is rendered for YouTube only, offline at 3840 x 2160 and 24 fps (`last-train-master.shot.json`,
+eight sub-frames for a 180-degree shutter) from the Train and Valley lanes' full Blender exports in the asset library
+(`last-tram-2/train/train-film`, `last-tram-2/valley/valley-film`). Copy them from the dev PC with
+`node examples/showcase-films/sync-last-train-assets.mjs`, bake the light once with Margo's GPU solver
+(`node examples/showcase-films/last-train-bake.mjs`: bounce light and sky visibility per mesh, written to
+`last-tram-2/bakes/film/`, which the film decodes at load), and check one frame a shot with
+`node examples/showcase-films/last-train-frames.mjs` (frames, `contact.png` and `report.json` with each frame's GPU
+work in `test-results/last-tram-2/film`).
+
 ## Sound sources
 
 The recording ledger is in `audio-sources.json`. The recordings use [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Each ambience bed uses a continuous recording. Original servo, electrical drive and impact cues follow individual motion events. The master gain is set separately for each film to keep the transient peaks below clipping.

@@ -16,9 +16,9 @@
   </section>
   <script type="module">
     import { openFilm } from './film.js';
-    import { DURATION, SHADOWS, buildTrain, cloudPrelude, sun } from './last-train.js';
-    // ?tier=film is the YouTube master's full-detail tier; the default is the 60 fps web player.
-    await openFilm({ title: 'Last Train', build: buildTrain, prelude: cloudPrelude, duration: DURATION, subscribe: false, far: 60000,
+    import { DURATION, SHADOWS, SINGLE_SHOT, buildTrain, cloudPrelude, sun } from './last-train.js';
+    // ?shot=<name> renders one shot of the library (last-train.js SHOT_LIBRARY); without it the shots in order.
+    await openFilm({ title: 'Last Train', build: buildTrain, prelude: cloudPrelude, duration: DURATION, subscribe: false, closingCard: !SINGLE_SHOT, far: 60000,
       camera: { near: 0.05, fov: 40 },
       look: {
         direction: [...sun, 3.4],

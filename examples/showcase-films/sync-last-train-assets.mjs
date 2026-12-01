@@ -10,13 +10,12 @@ const host = process.argv.find((a) => a.startsWith('--host='))?.slice(7) ?? 'dev
 // The dev PC keeps its asset library where this machine does (MARGO_DEV_ASSET_LIBRARY names another place).
 const remote = `${(process.env.MARGO_DEV_ASSET_LIBRARY ?? assetLibraryRoot()).replaceAll('\\', '/')}/showcase-films/last-tram-2`;
 const local = join(assetLibraryRoot(), 'showcase-films', 'last-tram-2');
-// What the film loads, plus each lane's label and build script; never the sources, previews or work files.
+// What the film loads: the lanes' YouTube sets (train/train-film, valley/valley-film: the full Blender outputs), with
+// each lane's label, stats and previews; never the .blend files, the source tiles or work files.
 const files = {
-  train: ['train-lod0.glb', 'train-lod1.glb', 'LABEL.md', 'build_train.py', 'stats.json'],
-  valley: ['glb', 'terrain', 'textures', 'track-centreline.json', 'lights.json', 'valley-manifest.json', 'LABEL.md', 'build_valley.py'],
+  'train/train-film': ['train-lod0.glb', 'stats.json', 'LABEL.md'],
+  'valley/valley-film': ['gltf', 'terrain', 'track-centreline.json', 'lights.json', 'valley-manifest.json'],
 };
-// Each lane also writes a tier pair (Scott, 2026-12-01): <lane>-film/ for the YouTube master and <lane>-web/ for the
-// 60 fps player, with the same file names. Copy whichever exist.
 const exists = (path) => {
   try {
     execFileSync('ssh', [host, `if (Test-Path '${path}') { exit 0 } else { exit 1 }`], { stdio: 'ignore', timeout: 60000 });
@@ -25,13 +24,10 @@ const exists = (path) => {
     return false;
   }
 };
-for (const lane of ['train', 'valley'])
-  for (const tier of ['film', 'web'])
-    if (exists(`${remote}/${lane}-${tier}`)) files[`${lane}-${tier}`] = files[lane];
 for (const [folder, names] of Object.entries(files)) {
   mkdirSync(join(local, folder), { recursive: true });
   for (const name of names) {
-    if (folder.includes('-') && !exists(`${remote}/${folder}/${name}`)) continue;
+    if (!exists(`${remote}/${folder}/${name}`)) continue;
     execFileSync('scp', ['-q', '-r', `${host}:${remote}/${folder}/${name}`, join(local, folder) + '/'], {
       stdio: 'inherit',
       timeout: 15 * 60 * 1000,

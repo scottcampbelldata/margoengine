@@ -11,8 +11,6 @@ import { getSceneBounds } from '@margoengine/gltf/scene';
 import { applyLightmap, decodeLightmap } from '@margoengine/lightmap/apply';
 import { HangingStraps } from '@margoengine/physics/straps';
 import { GTAO } from '@margoengine/post/gtao';
-import { generateTreeMesh } from '@margoengine/procedural';
-import { generateTreeStandIn } from '@margoengine/procedural/standin';
 import { Scatter } from '@margoengine/scatter';
 import { GrassScatter } from '@margoengine/scatter/grass';
 import { Sky, sunlight } from '@margoengine/sky';
@@ -26,44 +24,48 @@ import { TerrainStream } from '@margoengine/terrain/stream';
 import { clamp, ease, mix, ramp } from './film.js';
 import { asset as libraryAsset } from './assets.js';
 
-export const DURATION = 180;
-// Two tiers from one film (Scott, 2026-12-01): `?tier=film` loads the lanes' full-detail assets (train-film/,
-// valley-film/) at the engine's highest settings for the YouTube master; the default `web` tier (train-web/,
-// valley-web/: budgets, KTX2, LODs) is the 60 fps live player. Until a lane writes its tier folders, both read the
-// lane's first export (train/, valley/).
-export const TIER = new URLSearchParams(globalThis.location?.search ?? '').get('tier') === 'film' ? 'film' : 'web';
-const QUALITY =
-  TIER === 'film'
-    ? { trees: 900000, treeRings: [90, 420, 4500], grass: 420000, stones: 3000, gtaoSteps: 10, cloudSteps: 96, cloudLight: 8 }
-    : { trees: 420000, treeRings: [55, 260, 3200], grass: 160000, stones: 1400, gtaoSteps: 6, cloudSteps: 48, cloudLight: 5 };
-/** The shadows of each tier: more cascades' resolution and reach for the master. */
-export const SHADOWS =
-  TIER === 'film'
-    ? { resolution: 4096, distance: 600, cascades: 4, normalBias: 0.02 }
-    : { resolution: 2048, distance: 320, cascades: 4, normalBias: 0.03 };
-const folders = new Map();
-/** The lane folder for this tier (`train-film`), or the lane's first export (`train`) while that is missing. */
-async function laneFolder(lane, signal) {
-  if (!folders.has(lane))
-    folders.set(
-      lane,
-      fetch(libraryAsset(`last-tram-2/${lane}-${TIER}/LABEL.md`), { method: 'HEAD', signal })
-        .then((response) => (response.ok ? `${lane}-${TIER}` : lane))
-        .catch(() => lane),
-    );
-  return folders.get(lane);
-}
-let laneFolders = { train: 'train', valley: 'valley' };
+/**
+ * The shot library: named, independently renderable shots, each a span of the film's story clock (the train's runs and
+ * the walk), its own camera inside `shot()`. `?shot=<name>` renders that shot alone, from 0 to its length; without it
+ * the page plays them in this order. The History-channel cut (its shot list from the script lane) picks and orders
+ * these and adds its own.
+ */
+export const SHOT_LIBRARY = [
+  { name: 'viaduct-wide', from: 0, to: 16 },
+  { name: 'forest-edge-pass', from: 16, to: 28 },
+  { name: 'into-the-window', from: 28, to: 38 },
+  { name: 'compartment-to-saloon', from: 38, to: 100 },
+  { name: 'braking-cup', from: 100, to: 116 },
+  { name: 'platform-walk', from: 116, to: 170 },
+  { name: 'valley-departure', from: 170, to: 180 },
+];
+const chosen = SHOT_LIBRARY.find((shot) => shot.name === new URLSearchParams(globalThis.location?.search ?? '').get('shot'));
+/** Seconds of story clock before the picked shot (0 for the whole sequence). */
+export const SHOT_START = chosen?.from ?? 0;
+/** Whether the page renders one shot of the library (no end card). */
+export const SINGLE_SHOT = !!chosen;
+export const DURATION = chosen ? chosen.to - chosen.from : SHOT_LIBRARY.at(-1).to;
+// One target (Scott, 2026-12-01): the YouTube master, rendered offline by Margo from the lanes' full Blender outputs
+// (the YouTube sets train/train-film and valley/valley-film), at Margo's highest settings; frame time is no object.
+export const TIER = 'film';
+const QUALITY = { trees: 900000, treeRings: [90, 420, 4500], gtaoSteps: 10, cloudSteps: 96, cloudLight: 8 };
+/** Sun shadows: four cascades of 4096 texels; each shot sets how far they reach. */
+export const SHADOWS = { resolution: 4096, distance: 600, cascades: 4, normalBias: 0.02 };
+// Every asset path of the film starts here: the move to the reusable alpine-railway library is this block.
+const ROOT = 'last-tram-2';
+const FOLDERS = { train: 'train/train-film', valley: 'valley/valley-film', layers: 'valley/textures', bakes: 'bakes/film' };
 const asset = (path) => {
   const [lane, ...rest] = path.split('/');
-  return libraryAsset(`last-tram-2/${laneFolders[lane] ?? lane}/${rest.join('/')}`);
+  return libraryAsset(`${ROOT}/${FOLDERS[lane] ?? lane}/${rest.join('/')}`);
 };
+/** The valley lane's glTF files: the line, its structures, the station, the village and the rocks. */
+const VALLEY_FILES = ['line', 'structures', 'station', 'village', 'rocks'];
 
 // ------------------------------------------------------------------------------------------------ sun and air
-// 46.4 N, about 14:30 on 1 March: the sun 28 degrees up at azimuth 205 (south-south-west). Azimuth from north towards
+// 46.4 N, about 15:30 on 1 March: the sun 20 degrees up at azimuth 225 (south-west), a low afternoon light. Azimuth from north towards
 // east; glTF x east, z south.
-const SUN_ELEVATION = (28 * Math.PI) / 180,
-  SUN_AZIMUTH = (205 * Math.PI) / 180;
+const SUN_ELEVATION = (20 * Math.PI) / 180,
+  SUN_AZIMUTH = (225 * Math.PI) / 180;
 export const sun = [
   Math.sin(SUN_AZIMUTH) * Math.cos(SUN_ELEVATION),
   Math.sin(SUN_ELEVATION),
@@ -327,7 +329,8 @@ function groundWeights(heights, n, spacing) {
 }
 
 async function buildTerrain(engine, info, signal) {
-  const [near, mid, far, orthoNear, orthoMid, textures] = await Promise.all([
+  const [corridor, near, mid, far, orthoNear, orthoMid, textures] = await Promise.all([
+    info.grids.corridor ? grid(info, 'corridor', signal) : null,
     grid(info, 'near', signal),
     grid(info, 'mid', signal),
     grid(info, 'far', signal),
@@ -339,43 +342,73 @@ async function buildTerrain(engine, info, signal) {
         'gravel_floor/gravel_floor_diff_1k.jpg',
         'models/boulder_01/textures/boulder_01_diff_1k.jpg',
       ].map(async (file) => {
-        const response = await fetch(asset('valley/textures/' + file), { signal });
+        const response = await fetch(asset('layers/' + file), { signal });
         if (!response.ok) throw new Error('Cannot load ' + file);
         return createImageBitmap(await response.blob());
       }),
     ),
   ]);
-  const height = (x, z) => (near.inside(x, z) ? near.sample(x, z) : mid.inside(x, z) ? mid.sample(x, z) : far.sample(x, z));
+  // The finest survey that covers a point: the 0.5 m corridor along the line, the 2 m square, then 8 m and 30 m.
+  const height = (x, z) =>
+    corridor?.inside(x, z)
+      ? corridor.sample(x, z)
+      : near.inside(x, z)
+        ? near.sample(x, z)
+        : mid.inside(x, z)
+          ? mid.sample(x, z)
+          : far.sample(x, z);
+  // The tunnel's mouths, cut out of the ground so the bore opens (terrain.json holes, even-odd by cell centre).
+  const holePolygons = info.holes?.polygons ?? [];
+  const inPolygon = (poly, x, z) => {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, zi] = poly[i], [xj, zj] = poly[j];
+      if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+    }
+    return inside;
+  };
   const photoNear = draped(orthoNear, info.orthophoto.near), photoMid = draped(orthoMid, info.orthophoto.mid);
-  const tile = (size, texels, origin, x, z) => {
+  const tile = (size, texels, origin, x, z, cut = false) => {
     const spacing = size / texels, heights = new Float32Array(texels * texels), tint = new Uint8Array(texels * texels * 4);
+    const x0 = origin[0] + x * size, z0 = origin[1] + z * size;
+    const cuts = cut
+      ? holePolygons.filter((poly) => poly.some(([px, pz]) => px >= x0 - 20 && px <= x0 + size + 20 && pz >= z0 - 20 && pz <= z0 + size + 20))
+      : [];
+    const holes = cuts.length ? new Uint8Array(texels * texels * 4).fill(255) : undefined;
     const colour = [0, 0, 0];
     for (let j = 0; j < texels; j++)
       for (let i = 0; i < texels; i++) {
         const wx = origin[0] + x * size + i * spacing, wz = origin[1] + z * size + j * spacing, k = j * texels + i;
         heights[k] = height(wx, wz);
-        // The summer orthophoto gives the ground its colour from afar; its real buildings and roads are not the
-        // film's village, so it is laid at most 60 percent over the layers (terrain.json's note).
-        if (photoNear(wx, wz, colour) || photoMid(wx, wz, colour)) tint.set([colour[0], colour[1], colour[2], 150], k * 4);
+        // The summer orthophoto gives the far ground its colour; near the camera its 2 m pixels smear, and its real
+        // buildings and roads are not the film's village, so the 2 m square takes 35 percent of it and the layers'
+        // own detail shows; the coarser ground beyond takes 70 percent.
+        if (photoNear(wx, wz, colour)) tint.set([colour[0], colour[1], colour[2], 90], k * 4);
+        else if (photoMid(wx, wz, colour)) tint.set([colour[0], colour[1], colour[2], 180], k * 4);
+        if (holes && cuts.some((poly) => inPolygon(poly, wx + spacing / 2, wz + spacing / 2))) holes[k * 4] = 0;
       }
-    return { heights, weights: [groundWeights(heights, texels, spacing)], tint };
+    return { heights, weights: [groundWeights(heights, texels, spacing)], tint, ...(holes ? { holes } : {}) };
   };
   const origin = info.grids.near.origin;
   const farRing = terrainFar({
     scale: 8,
+    tileTexels: 256,
     window: 12,
     load: async (x, z) => tile(512 * 8, 256, origin, x, z),
   });
+  // Near tiles of 512 m at 0.5 m, the corridor survey's spacing (the 2 m square upsampled where it is the finest).
+  const NEAR_TEXELS = 1024;
   const stream = TerrainStream.attach(engine, {
     tileSize: 512,
-    tileTexels: 256,
+    tileTexels: NEAR_TEXELS,
+    holes: true,
     window: 4,
     origin,
     heightScale: 1,
     weights: 1,
     tint: true,
     far: farRing,
-    budget: 4 * 65536,
+    budget: 4 * 1024 * 1024,
     layers: LAYERS,
     patches: { size: 9, contrast: 0.55, warp: 0.6 },
     rock: { strata: 9, facets: 14, ledges: 0.5, relief: 0.45, slope: [32, 48] },
@@ -385,7 +418,7 @@ async function buildTerrain(engine, info, signal) {
       // Inside the near survey square the 2 m grid; elsewhere the far ring's coarser ground shows.
       const x0 = origin[0] + x * 512, z0 = origin[1] + z * 512;
       if (!near.inside(x0, z0) || !near.inside(x0 + 510, z0 + 510)) return null;
-      return tile(512, 256, origin, x, z);
+      return tile(512, NEAR_TEXELS, origin, x, z, true);
     },
   });
   return { stream, height, near, info };
@@ -401,12 +434,12 @@ export async function cloudPrelude(engine) {
     turbidity,
     exposure: -0.62,
     // Clear alpine air: about 120 km visual range (extinction 3.912 / 120 km), hazing each range back a step bluer.
-    fog: { density: 0.000033, start: 400, falloff: 'exp' },
+    fog: { density: 0.00002, start: 600, falloff: 'exp' },
   });
   // Fair-weather cumulus over the peaks, about 1,600 to 2,800 m above the valley floor, drifting from the west.
   const clouds = VolumetricClouds.attach(engine, {
     sky,
-    coverage: 0.36,
+    coverage: 0.45,
     bottom: 3000,
     top: 4300,
     scale: 9000,
@@ -419,12 +452,11 @@ export async function cloudPrelude(engine) {
     dimLight: false,
     temporal: false,
   });
-  return { sky, clouds, shadows: { effects: [volumetricCloudShadows(clouds, { strength: 0.85 })] } };
+  return { sky, clouds, shadows: { effects: [volumetricCloudShadows(clouds, { strength: 1 })] } };
 }
 
 export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds }) {
   const signal = AbortSignal.timeout(180000);
-  laneFolders = { train: await laneFolder('train', signal), valley: await laneFolder('valley', signal) };
   const json = async (path) => {
     const response = await fetch(asset(path), { signal });
     if (!response.ok) throw new Error('Cannot load ' + path);
@@ -438,17 +470,21 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   for (let i = 0; i < 3; i++) engine.lighting.radiance[i] = sunColor[i];
   engine.lighting.direction.set([...sun, 3.4]);
 
-  const [terrain, valley, trainNear, trainFar] = await Promise.all([
+  const [terrain, train, ...valleyModels] = await Promise.all([
     buildTerrain(engine, terrainInfo, signal),
-    loadGLTF(engine, asset('valley/glb/valley.glb'), { decoders: { instancing }, signal }),
-    loadGLTF(engine, asset('train/train-lod0.glb'), { decoders: { instancing }, signal }),
-    loadGLTF(engine, asset('train/train-lod1.glb'), { decoders: { instancing }, signal }),
+    // The full Blender outputs: a 507 MB train with 71 maps up to 4K, so the download budget (and the decoded-images
+    // budget, four times it) is raised for them.
+    loadGLTF(engine, asset('train/train-lod0.glb'), { decoders: { instancing }, signal, maxDownloadBytes: 2 ** 31 }),
+    ...VALLEY_FILES.map((name) =>
+      loadGLTF(engine, asset(`valley/gltf/${name}.gltf`), { decoders: { instancing }, signal, maxDownloadBytes: 2 ** 31 }),
+    ),
   ]);
+  const valleyByName = Object.fromEntries(VALLEY_FILES.map((name, i) => [name, valleyModels[i]]));
   const { stream, height } = terrain;
 
   // ---- valley models: each `_lod0` / `_lod1` pair switches at 60 m (valley-manifest.json)
   const lods = [];
-  for (const node of valley.nodes) {
+  for (const valley of valleyModels) for (const node of valley.nodes) {
     if (!node.name?.endsWith('_lod0')) continue;
     const base = node.name.slice(0, -5);
     const far = valley.nodes.find((n) => n.name === base + '_lod1');
@@ -468,7 +504,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
 
   // ---- the train: three vehicles on their bogies, riding on their springs
   const named = (model) => new Map(model.nodes.filter((n) => n.name).map((n) => [n.name, n]));
-  const trains = [trainNear, trainFar].map((model) => ({ model, nodes: named(model) }));
+  const trains = [train].map((model) => ({ model, nodes: named(model) }));
   const rest = new Map();
   // Each node's rest pose from the file (glTF translation and rotation), which the moving parts turn and slide from.
   for (const { model } of trains)
@@ -582,78 +618,128 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
 
   // ---- interior lamps: dark by day, on in the tunnel; one warm light every 2.4 m along each car's ceiling
   const lampMaterials = [];
-  for (const model of [trainNear, trainFar])
+  for (const model of [train])
     for (const primitive of model.primitives ?? [])
       if (/lamp_(glass|bulb)/.test(primitive.material?.name ?? '')) lampMaterials.push(primitive.material);
   const lampPoints = [];
   for (const car of [1, 2]) for (let z = -6; z <= 6.01; z += 2.4) lampPoints.push([car, [0.45, 2.75, z]]);
 
-  // ---- forest from the survey's mask: Margo's procedural spruces, three rings and a 14-triangle stand-in beyond
-  const forestInfo = terrainInfo.forest.near;
-  const forestBounds = [
-    forestInfo.origin[0],
-    forestInfo.origin[1],
-    forestInfo.origin[0] + forestInfo.size[0],
-    forestInfo.origin[1] + forestInfo.size[1],
-  ];
-  const mask = await pixels(asset('valley/terrain/' + forestInfo.file), signal);
-  const forestDensity = new Uint8Array(mask.width * mask.height);
-  for (let i = 0; i < forestDensity.length; i++) forestDensity[i] = mask.data[i * 4];
+  // ---- forest from the survey's masks: Margo's measured conifers (procedural/conifers: whorled limbs, needle-shoot
+  // cut-outs solved against Beer-Lambert crown gaps, billboard-cloud imposters far off), two species standing in for
+  // the Alps' spruce and silver fir at four ages, each its own clumped stand pattern, so the hillsides show groups,
+  // glades and young growth at the edges instead of one stamped cone at an even spacing.
   const gpu = engine.gpu;
-  const densityTexture = gpu.createTexture({
-    size: [mask.width, mask.height],
-    format: 'r8unorm',
-    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-  });
-  gpu.queue.writeTexture({ texture: densityTexture }, forestDensity, { bytesPerRow: mask.width }, [mask.width, mask.height]);
-  const forestGround = TerrainHeightmap.attach(engine, (x, z) => height(x, z), {
-    size: [forestBounds[2] - forestBounds[0], forestBounds[3] - forestBounds[1]],
-    origin: [forestBounds[0], forestBounds[1]],
-    resolution: 1024,
-  });
-  const levels = [1, 0].map((detail) => generateTreeMesh('conifer', { detail }));
-  const standIn = generateTreeStandIn('conifer');
-  const geometryOf = (g) => new Geometry(g.positions, g.normals, g.indices);
-  const trunks = [geometryOf(levels[0].trunk), geometryOf(levels[1].trunk), geometryOf(standIn)];
-  const crowns = [geometryOf(levels[0].canopy), geometryOf(levels[1].canopy), geometryOf(standIn)];
-  const forestOptions = {
-    // Candidates over the whole mask (area around centre); bounds is what the heightmap and density map cover.
-    center: [(forestBounds[0] + forestBounds[2]) / 2, 0, (forestBounds[1] + forestBounds[3]) / 2],
-    area: [forestBounds[2] - forestBounds[0], forestBounds[3] - forestBounds[1]],
-    bounds: forestBounds,
-    heightmap: () => forestGround.texture,
-    densityMap: () => densityTexture,
-    // No tree where a camera stands: shot 1's hillside, the forest-edge camera's footing and shot 7's lookout.
-    clearings: [
-      { center: [-1302, 2116], radius: 14, falloff: 10 },
-      { center: [forestCamera[0], forestCamera[2]], radius: 4, falloff: 6 },
-    ],
-    count: QUALITY.trees,
-    seed: 4471,
-    lod: QUALITY.treeRings,
-    lodFade: 4,
-    scale: [0.75, 1.7],
-    maxSlope: 48,
-    sink: 0.15,
-    wind: [0.6, 0.2, 0.25, 6.5],
-    variation: { hue: 0.03, value: 0.22 },
+  const densityMap = async (info) => {
+    const mask = await pixels(asset('valley/terrain/' + info.file), signal);
+    const density = new Uint8Array(mask.width * mask.height);
+    for (let i = 0; i < density.length; i++) density[i] = mask.data[i * 4];
+    const texture = gpu.createTexture({
+      size: [mask.width, mask.height],
+      format: 'r8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    gpu.queue.writeTexture({ texture }, density, { bytesPerRow: mask.width }, [mask.width, mask.height]);
+    const bounds = [info.origin[0], info.origin[1], info.origin[0] + info.size[0], info.origin[1] + info.size[1]];
+    return { texture, bounds };
   };
-  Scatter.attach(engine, trunks, { ...forestOptions, material: new PbrMaterial({ color: [0.2, 0.14, 0.1], roughness: 0.9 }) });
-  Scatter.attach(engine, crowns, {
-    ...forestOptions,
-    material: new PbrMaterial({ color: [0.06, 0.09, 0.045], roughness: 0.8 }),
+  const [nearForest, farForest] = await Promise.all([densityMap(terrainInfo.forest.near), densityMap(terrainInfo.forest.mid)]);
+  const groundOver = (bounds, resolution) =>
+    TerrainHeightmap.attach(engine, (x, z) => height(x, z), {
+      size: [bounds[2] - bounds[0], bounds[3] - bounds[1]],
+      origin: [bounds[0], bounds[1]],
+      resolution,
+    });
+  const forestGround = groundOver(nearForest.bounds, 1024), farGround = groundOver(farForest.bounds, 1024);
+  const { coniferLevels, CONIFER_SPECIES } = await import('@margoengine/procedural/conifers');
+  const geometryOf = (g) => new Geometry(g.positions, g.normals, g.indices);
+  const treeParts = (species, age, seed) => {
+    const levels = coniferLevels(species, { age, seed });
+    const trunk = levels.trunk.map(geometryOf), canopy = levels.canopy.map(geometryOf);
+    let reach = 0;
+    for (const g of [...levels.trunk, ...levels.canopy])
+      for (let i = 0; i < g.positions.length; i += 3) reach = Math.max(reach, Math.hypot(g.positions[i], g.positions[i + 1], g.positions[i + 2]));
+    return { levels, trunk, canopy, reach, bark: CONIFER_SPECIES[species].bark, through: CONIFER_SPECIES[species].transmittance };
+  };
+  const plant = (parts, options) => {
+    const { levels, trunk, canopy, reach, bark, through } = parts;
+    Scatter.attach(engine, trunk, { ...options, reach, material: new PbrMaterial({ color: [...bark], roughness: 0.92 }) });
+    if (levels.textures)
+      Scatter.attach(engine, canopy, {
+        ...options,
+        reach,
+        material: new PbrMaterial({ color: [1, 1, 1], roughness: 0.8, doubleSided: true }),
+        textures: levels.textures,
+        ...(through ? { leafTransmission: through } : {}),
+        ...(levels.crown ? { crownLight: levels.crown } : {}),
+      });
+  };
+  // Share of the stems, ages and stand patterns: mature spruce in big groups, old ones scattered, poles and saplings
+  // in the gaps and along the edges, silver fir mixed in on the shadier slopes.
+  const STANDS = [
+    ['douglas-fir', 'mature', 0.34, { size: 38, cover: 0.72 }, [0.85, 1.2]],
+    ['douglas-fir', 'old', 0.1, { size: 70, cover: 0.45 }, [0.9, 1.15]],
+    ['douglas-fir', 'pole', 0.2, { size: 22, cover: 0.55 }, [0.8, 1.25]],
+    ['grand-fir', 'mature', 0.18, { size: 30, cover: 0.5 }, [0.85, 1.2]],
+    ['grand-fir', 'sapling', 0.18, { size: 14, cover: 0.4 }, [0.6, 1.4]],
+  ];
+  const nearCenter = [(nearForest.bounds[0] + nearForest.bounds[2]) / 2, 0, (nearForest.bounds[1] + nearForest.bounds[3]) / 2];
+  const nearArea = [nearForest.bounds[2] - nearForest.bounds[0], nearForest.bounds[3] - nearForest.bounds[1]];
+  STANDS.forEach(([species, age, share, clumps, scale], k) =>
+    plant(treeParts(species, age, 300 + k), {
+      center: nearCenter,
+      area: nearArea,
+      bounds: nearForest.bounds,
+      heightmap: () => forestGround.texture,
+      densityMap: () => nearForest.texture,
+      // No tree where a camera stands: shot 1's hillside and the forest-edge camera's footing.
+      clearings: [
+        { center: [-1302, 2116], radius: 14, falloff: 10 },
+        { center: [forestCamera[0], forestCamera[2]], radius: 4, falloff: 6 },
+      ],
+      count: Math.round(QUALITY.trees * share),
+      seed: 4471 + k * 131,
+      clumps,
+      lod: QUALITY.treeRings,
+      lodFade: 4,
+      scale,
+      maxSlope: 44,
+      sink: 0.12,
+      wind: [0.6, 0.2, 0.2, 6.5],
+      variation: { hue: 0.04, value: 0.25 },
+    }),
+  );
+  // Past the 4 km survey square the forests of the 8 m mask, as the imposters a far ring draws, out to 9 km.
+  const farParts = treeParts('douglas-fir', 'mature', 977);
+  plant(farParts, {
+    center: [(farForest.bounds[0] + farForest.bounds[2]) / 2, 0, (farForest.bounds[1] + farForest.bounds[3]) / 2],
+    area: [farForest.bounds[2] - farForest.bounds[0], farForest.bounds[3] - farForest.bounds[1]],
+    bounds: farForest.bounds,
+    heightmap: () => farGround.texture,
+    densityMap: () => farForest.texture,
+    exclusions: [nearForest.bounds],
+    count: 1000000,
+    seed: 9001,
+    clumps: { size: 60, cover: 0.7 },
+    lod: [1, 2, 9000],
+    lodFade: 0,
+    scale: [0.8, 1.3],
+    maxSlope: 44,
+    variation: { hue: 0.04, value: 0.25 },
   });
 
   // ---- near ground: grass and stones where the camera stands (the forest edge, the station walk)
+  // Every place a camera looks at the ground from near: shot 1's hillside foreground, the forest edge, the station,
+  // its forecourt and the village path, and the platform end over the valley.
   const grassSpots = [
-    { center: [forestCamera[0], 0, forestCamera[2]], area: [70, 70] },
-    { center: [-20, 0, -30], area: [90, 90] },
+    { center: [-1290, 0, 2095], area: [120, 120] },
+    { center: [forestCamera[0], 0, forestCamera[2]], area: [90, 90] },
+    { center: [-30, 0, -30], area: [180, 180] },
   ];
   const nearGround = grassSpots.map(({ center, area }) =>
     TerrainHeightmap.attach(engine, (x, z) => height(x, z), {
       size: area,
       origin: [center[0] - area[0] / 2, center[2] - area[1] / 2],
-      resolution: 256,
+      resolution: 512,
     }),
   );
   grassSpots.forEach(({ center, area }, i) => {
@@ -661,12 +747,13 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     GrassScatter.attach(engine, {
       center,
       area,
-      count: QUALITY.grass,
+      // About 25 tussocks a square metre, last year's straw flattened by the snow.
+      count: Math.min(1500000, Math.round(area[0] * area[1] * 25)),
       seed: 61 + i,
       heightmap: () => nearGround[i].texture,
-      lod: [9, 22, 45],
+      lod: [12, 30, 70],
       lodFade: 2,
-      edgeShrink: 5,
+      edgeShrink: 8,
       sink: 0.03,
       scale: [0.5, 1.0],
       wind: [0.6, 0.2, 0.4, 7],
@@ -682,7 +769,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       {
         center,
         area,
-        count: QUALITY.stones,
+        count: Math.round(area[0] * area[1] * 0.4),
         seed: 905 + i,
         heightmap: () => nearGround[i].texture,
         lod: [12, 30, 60],
@@ -728,11 +815,12 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   // Shot 4: the walk, in car A's model space (car B past z -8.6): compartment 4, its door, the corridor (x 0.9), the
   // vestibule, the gangway, car B's saloon to a window seat on the left.
   const walks = [
-    new GaitCamera({ path: [[-0.62, 0.62], [0.2, 0.5], [0.9, 0.45], [0.9, -6.8], [0.3, -8.0], [0.0, -9.2]], ground: () => FLOOR, speed: 1.05, seed: 3 }),
+    new GaitCamera({ path: [[-0.62, 0.62], [0.2, 0.5], [0.82, 0.45], [0.82, -6.8], [0.3, -8.0], [0.0, -9.2]], ground: () => FLOOR, speed: 1.05, seed: 3 }),
     new GaitCamera({ path: [[0.0, -9.2], [0.0, -15.0], [0.0, -20.5], [0.55, -21.6]], ground: () => FLOOR, speed: 1.0, seed: 5 }),
   ];
   const WALK_STARTS = [48, 63];
-  const seatB = [0.72, FLOOR + SEATED, -21.6];
+  // In car B's saloon, on the aisle end of a bench, the window and the valley below it the subject.
+  const seatB = [0.05, FLOOR + SEATED, -21.6];
   const firstPerson = (t, frames) => {
     if (t < 46) {
       // Seated by the open window of compartment 4, looking out and forward.
@@ -751,7 +839,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       const from = Array.from(walk.at(walk.duration).position);
       return {
         position: carPoint(frames, lerp3(from, seatB, down)),
-        target: carPoint(frames, lerp3([0.55, FLOOR + 1.4, -24], [6, FLOOR + 0.2, -19.5], out)),
+        target: carPoint(frames, lerp3([0.55, FLOOR + 1.4, -24], [8, FLOOR - 0.6, -23], out)),
         fov: 50,
       };
     }
@@ -767,7 +855,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     if (stationWalk) return;
     const a = frames[1].ride;
     const toWorld = (p) => Array.from(a.toWorld(p));
-    const inCar = [[-0.62, 0.62], [0.2, 0.5], [0.9, 0.45], [0.9, 7.2], [1.05, 7.9], [1.9, 7.9]].map(([x, z]) => {
+    const inCar = [[-0.62, 0.62], [0.2, 0.5], [0.82, 0.45], [0.82, 7.2], [1.05, 7.9], [1.9, 7.9]].map(([x, z]) => {
       const w = toWorld([x, FLOOR, z]);
       return [w[0], w[2]];
     });
@@ -813,7 +901,8 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     const position = Array.from(sample.position);
     // Near the end: turn to watch the train standing, then leaving.
     const turn = ease((t - 148) / 3);
-    const train = frames[1].ride.origin;
+    // The rear carriage: in clear view past the station building's end as the train pulls out.
+    const train = frames[2].ride.origin;
     const target = lerp3(Array.from(sample.target), [train[0], train[1] + 2.4, train[2]], turn);
     return { position, target, fov: 52 };
   };
@@ -843,9 +932,10 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     if (t < 100) return firstPerson(t, frames);
     if (t < 116) {
       // 5: seated in compartment 4, the cup and the window, braking into the station.
-      const look = ramp(t, 100, 104), toCup = ramp(t, 104, 107) * (1 - ramp(t, 111, 113));
-      const target = lerp3(lerp3([-3, FLOOR + 0.9, 3.5], [-1.07, FLOOR + 0.6, 0.6], toCup), [1.4, FLOOR + 1.2, 1.0], ramp(t, 112.5, 115));
-      return { position: carPoint(frames, [-0.62, FLOOR + SEATED, 0.0 + 0.62 * look * 0 + 0.62 * 0]), target: carPoint(frames, target), fov: 52 };
+      // Seated across the compartment: the cup on the folding table, the window behind it, the platform sliding in;
+      // the eye level, looking a little down. At the stop the gaze turns to the corridor and the door.
+      const target = lerp3([-1.3, FLOOR + 0.95, 0.62], [1.4, FLOOR + 1.2, 1.0], ramp(t, 112.5, 115));
+      return { position: carPoint(frames, [0.05, FLOOR + SEATED, 0.15]), target: carPoint(frames, target), fov: 48 };
     }
     if (t < 170) return station(t, frames);
     // 7: the valley from above the village, the train climbing away.
@@ -857,27 +947,29 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   // ---- light: baked with Margo's solver (sky with its visibility and bounce light; the sun stays live with its
   // shadows), kept in files beside the assets (bakes/<tier>/) so the player decodes them and bakes nothing.
   const baking = new URLSearchParams(globalThis.location?.search ?? '').has('bake');
-  const bakeModels = { valley, train: trainNear };
-  const bakeFolder = `bakes/${TIER}/`;
-  const bakeManifest = baking ? null : await fetch(libraryAsset(`last-tram-2/${bakeFolder}manifest.json`), { signal }).then((r) => (r.ok ? r.json() : null), () => null);
-  const lit = [];
+  const bakeModels = { ...valleyByName, train };
+  const bakeManifest = baking ? null : await fetch(asset('bakes/manifest.json'), { signal }).then((r) => (r.ok ? r.json() : null), () => null);
+  const lit = [], carLight = [];
   if (bakeManifest)
     await Promise.all(
       bakeManifest.entries.map(async ({ model, file, primitives }) => {
-        const response = await fetch(libraryAsset(`last-tram-2/${bakeFolder}${file}`), { signal });
+        const response = await fetch(asset(`bakes/${file}`), { signal });
         if (!response.ok) throw new Error('Cannot load the bake ' + file);
-        lit.push(applyLightmap(bakeModels[model], decodeLightmap(await response.arrayBuffer()), { primitives }));
+        // The bake holds the bounce light; the live sky reaches each texel through what it sees (its sky visibility).
+        const app = applyLightmap(bakeModels[model], decodeLightmap(await response.arrayBuffer()), { primitives, ambient: 'occlude' });
+        lit.push(app);
+        if (model === 'train') carLight.push(app);
       }),
     );
   /** Bakes the station, village, viaduct and tunnel structures and the carriage bodies; returns the files to keep. */
-  const bake = async ({ passes = TIER === 'film' ? 1024 : 256, only } = {}) => {
+  const bake = async ({ passes = 1024, only } = {}) => {
     const [{ modelLightmapMeshes }, { GPULightmapBaker }, { denoiseMeshLightmap }, { encodeLightmap }] = await Promise.all([
       import('@margoengine/lightmap/mesh'),
       import('@margoengine/lightmap/gpu'),
       import('@margoengine/lightmap/denoise'),
       import('@margoengine/lightmap/apply'),
     ]);
-    const density = TIER === 'film' ? 2 : 1;
+    const density = 2;
     // The lane's hint (margo:lightmapSize), else about 2 texels a metre (4 on the film tier) over the mesh's area.
     const sizeOf = (model, node, mesh) => {
       const hint = model.asset.doc.nodes[node]?.extras?.['margo:lightmapSize'];
@@ -911,13 +1003,14 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       return { positions, indices, albedo: [0.32, 0.3, 0.26] };
     };
     const jobs = [
-      ['valley', /^(station_(building|platform)|chalet_\d+_body|chapel_body|viaduct_\d_piers|tunnel_0_(lining|portals))$/, { lights: [sunLight], direct: false }],
+      // The valley keeps the sun's bounce (the sun itself is drawn live with its shadows); a moving carriage turns under
+      // the sun, so its bake holds the sky's bounce alone, in the car's own frame.
+      ...['structures', 'station', 'village'].map((name) => [name, /./, { lights: [sunLight] }]),
       ['train', /^Car[AB]_Body$/, {}],
     ];
     const files = {}, entries = [];
     for (const [key, pattern, extra] of jobs) {
       const model = bakeModels[key], meshes = modelLightmapMeshes(model, (name) => pattern.test(name) && (!only || only.test(name)));
-      const all = modelLightmapMeshes(model, (name) => pattern.test(name));
       for (const target of meshes) {
         if (target.instances) continue;
         const box = [Infinity, Infinity, -Infinity, -Infinity];
@@ -928,17 +1021,41 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
           box[3] = Math.max(box[3], target.mesh.positions[i + 2]);
         }
         const cx = (box[0] + box[2]) / 2, cz = (box[1] + box[3]) / 2, half = Math.max(box[2] - box[0], box[3] - box[1]) / 2 + 60;
-        const occluders = all
-          .filter((o) => o !== target && !o.instances)
-          .map((o) => ({ positions: o.mesh.positions, indices: o.mesh.indices, albedo: [0.45, 0.42, 0.38] }));
+        // Everything else of the model shades the target, the instanced fittings too (seats, racks, tables), each
+        // copy where it stands, so the floor darkens under the benches and the walls round the racks.
+        const everything = modelLightmapMeshes(model, (name) => name !== target.name && (key === 'train' ? name.startsWith(target.name.slice(0, 4)) : true));
+        // Near the target only (300 m round it): the rest of the valley is too far to shade or bounce onto it.
+        const near = (o) => {
+          const p = o.instances ?? o.mesh.positions, step = o.instances ? 16 : 3, at = o.instances ? 12 : 0;
+          for (let i = at; i < p.length; i += step) if (Math.abs(p[i] - cx) < half + 300 && Math.abs(p[i + 2] - cz) < half + 300) return true;
+          return false;
+        };
+        const occluders = [];
+        for (const o of everything.filter((o) => key === 'train' || near(o))) {
+          if (!o.instances) {
+            occluders.push({ positions: o.mesh.positions, indices: o.mesh.indices, albedo: [0.45, 0.42, 0.38] });
+            continue;
+          }
+          const p = o.mesh.positions, count = o.instances.length / 16, out = new Float32Array(p.length * count);
+          for (let k = 0; k < count; k++) {
+            const m = o.instances.subarray(k * 16, k * 16 + 16);
+            for (let v = 0; v < p.length; v += 3)
+              for (let r = 0; r < 3; r++) out[k * p.length + v + r] = m[r] * p[v] + m[4 + r] * p[v + 1] + m[8 + r] * p[v + 2] + m[12 + r];
+          }
+          const ix = o.mesh.indices, indices = new Uint32Array(ix.length * count), n = p.length / 3;
+          for (let k = 0; k < count; k++) for (let t = 0; t < ix.length; t++) indices[k * ix.length + t] = ix[t] + k * n;
+          occluders.push({ positions: out, indices, albedo: [0.4, 0.36, 0.32] });
+        }
         // The valley's structures stand on the measured ground; a carriage stands on ballast 1 m under its floor.
-        if (key === 'valley') occluders.push(ground(cx, cz, Math.min(half, 260), half > 120 ? 8 : 4));
+        if (key !== 'train') occluders.push(ground(cx, cz, Math.min(half, 260), half > 120 ? 8 : 4));
         else occluders.push({ positions: new Float32Array([-3, -0.1, -60, 3, -0.1, -60, 3, -0.1, 30, -3, -0.1, 30]), indices: new Uint32Array([0, 2, 1, 0, 3, 2]), albedo: [0.25, 0.24, 0.22] });
         const width = sizeOf(model, target.node, target.mesh);
         const baker = await GPULightmapBaker.create(engine, target.mesh, {
           width,
           radiometry: 'physical',
-          bounces: 2,
+          bounces: 3,
+          direct: false,
+          aoDistance: 60,
           sky,
           albedo: [0.5, 0.46, 0.4],
           occluders,
@@ -952,17 +1069,16 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
         entries.push({ model: key, name: target.name, primitives: target.primitives, file, width, passes });
       }
     }
-    return { files, manifest: { tier: TIER, made: 'last-train.js bake (GPULightmapBaker, sky, 2 bounces, denoised)', entries } };
+    return { files, manifest: { tier: TIER, made: 'last-train.js bake (GPULightmapBaker: bounce light of the sun and sky, 3 bounces, sky visibility over 60 m, denoised)', entries } };
   };
 
-  const occlusion = new GTAO({ radius: 0.6, slices: TIER === 'film' ? 4 : 2, steps: QUALITY.gtaoSteps });
-  for (const model of [trainNear, trainFar, valley]) occlusion.add(model);
+  const occlusion = new GTAO({ radius: 0.6, slices: 4, steps: QUALITY.gtaoSteps });
+  for (const model of [train, ...valleyModels]) occlusion.add(model);
   let aerial = null;
 
-  const interior = (t) => t >= 28 && t < 170;
   const cues = [];
   return {
-    models: [valley, trainNear, trainFar],
+    models: [...valleyModels, train],
     effects: [occlusion],
     cues,
     post(stack) {
@@ -970,10 +1086,8 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       clouds.options.depth = () => stack.depthTexture;
     },
     ready: stream.ready(),
-    apply(time) {
-      const near = interior(time);
-      trainNear.root.visible = near;
-      trainFar.root.visible = !near;
+    apply(local) {
+      const time = SHOT_START + local;
       const frames = placeTrain(time);
       // Doors and windows: compartment 4's drop window lowered from the start; its door slides open as the rider
       // leaves (47 to 48.5 s and again at 117); the platform-side entrance door folds in at the stop.
@@ -990,6 +1104,11 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       // The tunnel: chainage 1070 to 1555 on the third run (62 to 90.5 s); lamps come on as it closes over.
       const run3 = RUNS[2].front(time - RUNS[2].start);
       const tunnel = time >= 28 && time < 100 ? smoothstep(1060, 1085, run3) * (1 - smoothstep(1560, 1600, run3 - 47)) : 0;
+      // The carriage's baked sky bounce and its live sky go dark as the tunnel closes over it.
+      for (const app of carLight) app.intensity = app.ambient = 1 - tunnel;
+      // Sun shadows reach as far as each shot needs: inside the car the four cascades share 25 m, so the window patches
+      // on the seats and the runner are sharp; on the platform 120 m; the wide shots 800 m.
+      shadows.options.distance = time >= 28 && time < 131 ? 25 : time >= 131 && time < 170 ? 120 : 800;
       for (const material of lampMaterials) {
         if (material.emissiveStrength !== undefined) material.emissiveStrength = 6 * tunnel;
         else if (material.emissive) material.emissive = [4 * tunnel, 3.1 * tunnel, 1.9 * tunnel];
@@ -1012,7 +1131,8 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     inspection: { track, runs: RUNS, frontAt: (t) => runAt(t).front(t - runAt(t).start), s2w, height, bake, baked: lit.length },
     dispose() {
       for (const app of lit) app.dispose();
-      densityTexture.destroy();
+      nearForest.texture.destroy();
+      farForest.texture.destroy();
     },
   };
 }

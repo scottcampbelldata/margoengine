@@ -207,7 +207,7 @@ export function shotAt(shots, time) {
   return { position: blend(from, to, t), target: blend(target, targetEnd, t), fov };
 }
 
-export async function openFilm({ title, build, night = false, far = 75, camera, look = {}, duration = 90, prelude, subscribe = true }) {
+export async function openFilm({ title, build, night = false, far = 75, camera, look = {}, duration = 90, prelude, subscribe = true, closingCard = true }) {
   const viewport = document.querySelector('#viewport');
   const status = document.querySelector('#status');
   const page = demoStatus(viewport, status);
@@ -340,7 +340,7 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
       const cue = film.cues.find(([a, b]) => time >= a && time < b);
       if (cue && caption.text !== cue[2]) caption.text = cue[2];
       subtitle.fade(cue ? ramp(time, cue[0], cue[0] + 0.22) * (1 - ramp(time, cue[1] - 0.24, cue[1])) : 0);
-      closing.fade(ramp(time, duration - 7, duration - 6));
+      closing.fade(closingCard ? ramp(time, duration - 7, duration - 6) : 0);
       if (offline && capture) return film.prepareFrame?.();
     };
 
