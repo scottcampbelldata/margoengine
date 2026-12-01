@@ -577,6 +577,11 @@ failed. The grade is not the encoder's: AgX and the kit's `Grade` run in the pag
   (`--audio`, `output.audio`): one AAC-LC track at 48 kHz stereo, 384 kbps, cut or padded to the picture and read back by the `audio` check; `film.mjs edit` joins an edit file's footage with the mix the same way. The RGB frames go to Y'CbCr by the BT.709 matrix at limited range, and the frames
   themselves are tagged BT.709 primaries, transfer and matrix (`setparams`): ffmpeg 9 writes the frames' own tags over
   `-color_primaries` and `-color_trc`, which left both unspecified (2) before.
+- **All or nothing.** The master (and `film.mjs edit`'s) is written to `.<name>.partial.mp4` beside `--out` and renamed
+  over it only once ffmpeg succeeded and the file has its moov (`writeAtomically`, `requireComplete` in
+  `tools/shot/mp4.mjs`); an older file at `--out` is removed first, so a failed, killed or timed-out encode leaves nothing
+  there for a later step to read as current, and `film.mjs edit` refuses footage with no moov by name. An encode may run
+  2 s a frame, at least an hour (`encodeTimeout`), so a whole film's master is not stopped at a fixed hour.
 - **Checks** (each `pass` in `encode.json`; any failure exits 1): `stream` (codec, profile, size, 4:2:0, one stream);
   `tags` (ffprobe: tv range, BT.709 matrix, transfer and primaries); `colr` (the MP4's own `colr` nclx box read by
   `tools/shot/mp4.mjs`: 1, 1, 1, limited range); `faststart` (moov before mdat); `gop` (read back with ffprobe: a keyframe exactly every fps / 2 frames, no more than 2

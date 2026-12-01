@@ -29,7 +29,7 @@ import { decodePNG } from '@margoengine/headless/compare';
 import { Yuv420Pool, yuv420Frames } from '@margoengine/headless/yuv420-pool';
 import { detailKeptFloor } from '@margoengine/headless/look';
 import { detailKept, imageDeltaE } from './colour.mjs';
-import { readMp4File, x264Window } from './mp4.mjs';
+import { readMp4File, requireComplete, writeAtomically, x264Window } from './mp4.mjs';
 
 /** Constant quality of the master: near visually lossless (about 50 to 80 Mbps for a busy 1080 x 1920 short at 60). */
 export const MASTER_CRF = 12;
@@ -204,6 +204,13 @@ export function proxyArguments({ input, mbps, output }) {
     output,
   ];
 }
+
+/**
+ * Milliseconds an encode of `frames` frames may take before it is stopped: an hour, or 2 s a frame when that is longer.
+ * A whole film's master (tens of thousands of frames, about 3 to 10 a second on a loaded machine at 1080p, fewer at 4K)
+ * runs past a fixed hour; 2 s a frame leaves room for a 4K master on a busy machine while still ending a hung ffmpeg.
+ */
+export const encodeTimeout = (frames) => Math.max(3_600_000, frames * 2000);
 
 /** Runs ffmpeg with `args`, writing `chunks` (async iterable of bytes) to its standard input as it reads them. */
 async function runPiped(program, args, chunks, { timeout = 3_600_000 } = {}) {
@@ -511,7 +518,13 @@ export async function encodeEdit({ spans, size, fps, out, audio, ffmpeg = proces
     report.checks[name] = { pass, ...detail };
     if (!pass) report.pass = false;
   };
-  run(ffmpeg, editArguments({ inputs, spans: spans.map((s) => ({ ...s, input: inputs.indexOf(s.file) })), size, fps, output, crf, audio }));
+  // Footage cut off mid-encode (no moov) is refused by name, not handed to ffmpeg as unreadable input.
+  inputs.forEach(requireComplete);
+  await writeAtomically(output, (partial) =>
+    run(ffmpeg, editArguments({ inputs, spans: spans.map((s) => ({ ...s, input: inputs.indexOf(s.file) })), size, fps, output: partial, crf, audio }), {
+      timeout: encodeTimeout(count),
+    }),
+  );
   masterChecks({ output, probeCommand, width: size[0], height: size[1], fps, count, audio }, check, report);
   writeFileSync(`${output}.encode.json`, JSON.stringify(report, null, 2) + '\n');
   return report;
@@ -557,10 +570,14 @@ export async function encodeShot(
         for (const file of manifest.files)
           yield rgbaFrame(await decodePNG(new Uint8Array(readFileSync(join(frames, file.file)))));
       };
-      await runPiped(
-        ffmpeg,
-        masterArguments({ size: [width, height], fps, frames: count, output, crf, audio: sound }),
-        yuv420Frames(decoded(), pool),
+      // All or nothing: a failed or killed encode leaves no file at `output` (writeAtomically).
+      await writeAtomically(output, (partial) =>
+        runPiped(
+          ffmpeg,
+          masterArguments({ size: [width, height], fps, frames: count, output: partial, crf, audio: sound }),
+          yuv420Frames(decoded(), pool),
+          { timeout: encodeTimeout(count) },
+        ),
       );
     } finally {
       await pool.close();

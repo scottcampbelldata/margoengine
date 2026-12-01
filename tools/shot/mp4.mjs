@@ -34,7 +34,8 @@ export function findBox(bytes, path, start = 0, end = bytes.length) {
   return found;
 }
 
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync, renameSync, rmSync } from 'node:fs';
+import { basename, dirname, extname, join } from 'node:path';
 
 /**
  * What the checks read from an MP4: `order` (top-level box types), `faststart` (moov before mdat) and, per video
@@ -138,5 +139,41 @@ export function x264Window(file, chunk = 1 << 24) {
     }
   } finally {
     closeSync(fd);
+  }
+}
+
+/**
+ * Throws unless `file` is a finished MP4: its top-level boxes run to the end and one is a moov. An encode that was
+ * killed or failed leaves an mdat with no moov (or one whose size runs past the end), which no player or tool can open.
+ */
+export function requireComplete(file) {
+  let order;
+  try {
+    ({ order } = readMp4File(file));
+  } catch (error) {
+    throw new Error(`${file} is not a finished MP4 (${error.message}); encode it again`, { cause: error });
+  }
+  if (!order.includes('moov')) throw new Error(`${file} is not a finished MP4 (no moov box: its encode was cut off); encode it again`);
+}
+
+/**
+ * Writes `output` all or nothing: `write(partial)` writes a file beside it (`.<name>.partial<ext>`, the same folder
+ * and extension, so ffmpeg picks the same muxer and the rename stays on one drive), which replaces `output` only once
+ * `write` resolves and, for an .mp4, the file is finished (requireComplete). An older `output` is removed first, so
+ * after a failed, killed or cut-off write nothing stands at `output` for a later step to pick up as current.
+ * @param {string} output
+ * @param {(partial: string) => unknown} write
+ */
+export async function writeAtomically(output, write) {
+  const partial = join(dirname(output), `.${basename(output, extname(output))}.partial${extname(output)}`);
+  rmSync(output, { force: true });
+  rmSync(partial, { force: true });
+  try {
+    await write(partial);
+    if (extname(output).toLowerCase() === '.mp4') requireComplete(partial);
+    renameSync(partial, output);
+  } catch (error) {
+    rmSync(partial, { force: true });
+    throw error;
   }
 }

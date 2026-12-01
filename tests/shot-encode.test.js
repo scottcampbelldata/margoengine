@@ -5,11 +5,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deltaE2000, detailKept, imageDeltaE, srgbToLab } from '../tools/shot/colour.mjs';
-import { closeSync, ftruncateSync, mkdtempSync, openSync, rmSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, ftruncateSync, mkdtempSync, openSync, readdirSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { boxes, readMp4, readMp4File, x264Window } from '../tools/shot/mp4.mjs';
-import { B_FRAMES, MASTER_AUDIO, colourChart, editArguments, gopFrames, gopOf, gopPasses, masterArguments, proxyArguments } from '../tools/shot/encode.mjs';
+import { boxes, readMp4, readMp4File, requireComplete, writeAtomically, x264Window } from '../tools/shot/mp4.mjs';
+import { B_FRAMES, MASTER_AUDIO, colourChart, editArguments, encodeTimeout, gopFrames, gopOf, gopPasses, masterArguments, proxyArguments } from '../tools/shot/encode.mjs';
 
 test('CIEDE2000 matches the published test pairs (Sharma, Wu and Dalal 2005, table 1)', () => {
   const pairs = [
@@ -215,4 +215,55 @@ test('x264Window and readMp4File give the in-memory verdicts on a small file', (
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a failed or cut-off encode leaves no file at its output (KB: a killed assembly left an mp4 with no moov that the mix opened)', async () => {
+  const box = (type, body) => Buffer.concat([Buffer.from([0, 0, 0, 8 + body.length]), Buffer.from(type), body]);
+  const finished = Buffer.concat([box('ftyp', Buffer.from('isom0000')), box('moov', Buffer.alloc(0)), box('mdat', Buffer.alloc(8))]);
+  // What ffmpeg leaves when stopped mid-film: ftyp, then an mdat whose 64-bit size still points past the end, no moov.
+  const mdat = Buffer.alloc(24);
+  mdat.writeUInt32BE(1, 0);
+  mdat.write('mdat', 4, 'latin1');
+  mdat.writeBigUInt64BE(1n << 32n, 8);
+  const cutOff = Buffer.concat([box('ftyp', Buffer.from('isom0000')), mdat]);
+  const dir = mkdtempSync(join(tmpdir(), 'margo-atomic-')),
+    out = join(dir, 'film.mp4');
+  try {
+    // An older master stands at --out; the new encode fails after writing part of its file.
+    writeFileSync(out, finished);
+    await assert.rejects(
+      writeAtomically(out, (partial) => {
+        writeFileSync(partial, cutOff);
+        throw new Error('ffmpeg exited 255');
+      }),
+      /exited 255/,
+    );
+    assert.deepEqual(readdirSync(dir), [], 'neither the stale master nor the partial file is left');
+    // ffmpeg reported success but the file has no moov: refused, nothing left.
+    await assert.rejects(
+      writeAtomically(out, (partial) => writeFileSync(partial, cutOff)),
+      /not a finished MP4/,
+    );
+    assert.deepEqual(readdirSync(dir), []);
+    // A finished file replaces --out whole.
+    await writeAtomically(out, (partial) => {
+      assert.ok(!existsSync(out), 'nothing stands at --out while the encode runs');
+      writeFileSync(partial, finished);
+    });
+    assert.deepEqual(readdirSync(dir), ['film.mp4']);
+    assert.deepEqual(readMp4File(out).order, ['ftyp', 'moov', 'mdat']);
+    requireComplete(out);
+    writeFileSync(join(dir, 'cut.mp4'), cutOff);
+    assert.throws(() => requireComplete(join(dir, 'cut.mp4')), /cut\.mp4 is not a finished MP4 \(box mdat at \d+ runs past its parent/);
+    writeFileSync(join(dir, 'nomoov.mp4'), Buffer.concat([box('ftyp', Buffer.from('isom0000')), box('mdat', Buffer.alloc(8))]));
+    assert.throws(() => requireComplete(join(dir, 'nomoov.mp4')), /no moov box/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an encode may run past an hour when the film is long (KB: a whole-film assembly hit the fixed hour)', () => {
+  assert.equal(encodeTimeout(240), 3_600_000);
+  // Last Train's full cut: 22,630 frames at 24 fps.
+  assert.equal(encodeTimeout(22_630), 45_260_000);
 });
