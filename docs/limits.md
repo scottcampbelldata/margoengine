@@ -9308,7 +9308,9 @@ forest the master frame's GTAO compute pass took 0.65 s (viaduct), 2.81 s (fores
 4.8 to 6.8 s, its 0.6 m radius spanning thousands of 7680 x 4320 pixels on near surfaces, every one of its 80 samples
 a pixel a cache miss. With the depth mip chain each sample far out reads a smaller level. Measured so far on a laptop
 GPU only (`packages/post/test/gtao-mips-browser.mjs`): a room corner's mean occlusion 0.1090 to 0.1106, each pixel's
-visibility 0.0023 apart on average (99th percentile 0.012). Not yet measured: its time and its error against the
+visibility 0.0023 apart on average (99th percentile 0.012); timed there (timestamp queries, best of 5) at 7680 x 4320
+with the film's settings (radius 0.6, 4 slices, 10 steps), the corner's occlusion pass 971 ms to 467 ms, the chain
+6.7 ms more. Not yet measured: its time and its error against the
 256-sub-frame reference on the A6000 (the dev PC unreachable while it copies to the NAS); the film keeps it off until
 then.
 
