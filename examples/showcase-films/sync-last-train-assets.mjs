@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { assetLibraryRoot } from '../../vite.config.mjs';
 
 const host = process.argv.find((a) => a.startsWith('--host='))?.slice(7) ?? 'dev';
-const remote = 'C:/Development/Assets/blender-library/showcase-films/last-tram-2';
+// The dev PC keeps its asset library where this machine does (MARGO_DEV_ASSET_LIBRARY names another place).
+const remote = `${(process.env.MARGO_DEV_ASSET_LIBRARY ?? assetLibraryRoot()).replaceAll('\\', '/')}/showcase-films/last-tram-2`;
 const local = join(assetLibraryRoot(), 'showcase-films', 'last-tram-2');
 // What the film loads, plus each lane's label and build script; never the sources, previews or work files.
 const files = {
