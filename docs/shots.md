@@ -573,8 +573,8 @@ failed. The grade is not the encoder's: AgX and the kit's `Grade` run in the pag
   short comes out at tens of Mbps), the rest of YouTube's recommended upload settings (YouTube Help, "Recommended upload encoding settings":
   support.google.com/youtube/answer/1722171): progressive, CABAC, a closed GOP of half the frame rate (30 frames for the
   60 fps shorts, 15 for 30 fps long footage; `gopFrames(fps)`) with no extra keyframes at scene cuts, 2 consecutive
-  B-frames (`-bf 2`), 4:2:0, no audio track in the master, moov before mdat (`+faststart`). The final edited upload
-  carries AAC-LC audio at 48 kHz stereo, which the editor adds: the masters are silent. The RGB frames go to Y'CbCr by the BT.709 matrix at limited range, and the frames
+  B-frames (`-bf 2`), 4:2:0, moov before mdat (`+faststart`). A master is silent unless it is given the film's mix
+  (`--audio`, `output.audio`): one AAC-LC track at 48 kHz stereo, 384 kbps, cut or padded to the picture and read back by the `audio` check; `film.mjs edit` joins an edit file's footage with the mix the same way. The RGB frames go to Y'CbCr by the BT.709 matrix at limited range, and the frames
   themselves are tagged BT.709 primaries, transfer and matrix (`setparams`): ffmpeg 9 writes the frames' own tags over
   `-color_primaries` and `-color_trc`, which left both unspecified (2) before.
 - **Checks** (each `pass` in `encode.json`; any failure exits 1): `stream` (codec, profile, size, 4:2:0, one stream);

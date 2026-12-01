@@ -101,3 +101,31 @@ assert.equal(report.checks.detailKept, undefined, 'a natural shot only flags: no
     `ok: animatedFeature holds the floor of ${family.checks.detailKept.floor}: worst ${family.checks.detailKept.worst}, master fails`,
   );
 }
+
+// The film's mix under the picture: a stereo WAV 0.4 s short of the picture is padded to its length, and an edit of two
+// spans of the master just made (the second scaled from 1080 x 1920 to 540 x 960 as an edit does) carries it too.
+{
+  const { encodeWav } = await import('@margoengine/audio/wav');
+  const { encodeEdit } = await import('../encode.mjs');
+  const rate = 48000,
+    length = Math.round((count / 60 - 0.4) * rate),
+    tone = (hertz) => Float32Array.from({ length }, (_, n) => 0.25 * Math.sin((2 * Math.PI * hertz * n) / rate));
+  const mix = join(day, 'mix.wav');
+  writeFileSync(mix, encodeWav({ sampleRate: rate, channels: [tone(440), tone(660)] }, { format: 'pcm24' }));
+  const withSound = await encodeShot(frames, { out: join(day, 'encode-test-sound.mp4'), proxy: false, audio: mix });
+  for (const name of ['stream', 'frames', 'gop', 'audio']) assert.ok(withSound.checks[name].pass, `${name}: ${JSON.stringify(withSound.checks[name])}`);
+  assert.equal(withSound.checks.stream.streams, 2);
+  const edit = await encodeEdit({
+    spans: [
+      { file: join(day, 'encode-test.mp4'), from: 0, to: 0.5 },
+      { file: join(day, 'encode-test.mp4'), from: 0.75, to: 1 },
+    ],
+    size: [540, 960],
+    fps: 60,
+    out: join(day, 'edit-test.mp4'),
+    audio: mix,
+  });
+  for (const [name, check] of Object.entries(edit.checks)) assert.ok(check.pass, `edit ${name}: ${JSON.stringify(check)}`);
+  assert.equal(edit.checks.frames.frames, 45);
+  console.log(`ok: the mix under the master (${withSound.checks.audio.seconds} s) and under a two-span edit (${edit.checks.audio.seconds} s)`);
+}

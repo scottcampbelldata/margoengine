@@ -185,9 +185,11 @@ film's runs, cameras and light are keyed to car A, so a longer consist keeps eve
   house title, chapter and lower-third cards in the cut's own frames).
 - The explainers as preview footage: `node examples/showcase-films/last-train-graphics-shot.mjs --shot=c3-map --draft
   -- --once --encode --out <folder>` (1080p, one sub-frame).
-- Assemble: `node examples/showcase-films/last-train-mix.mjs --edit=examples/showcase-films/last-train-preview-02.edit.json
-  --footage=<folder> --narration=<folder> --out=<cut.mp4>` splices the film's cut and the explainers in the edit's
-  order and lays the narration (N001.wav ...) at its times; every picture comes from Margo, this only joins and times.
+- Assemble: `node tools/shot/film.mjs edit examples/showcase-films/last-train-preview-02.edit.json --footage=<folder>
+  --audio=<sound folder>/mix.wav --out=<cut.mp4> [--draft]` splices the film's cut and the explainers in the edit's
+  order (an explainer not yet rendered plays its placeholder) and lays the film's whole mix under it (the narration and
+  every stem, from `last-train-sound.mjs` below), with the master's settings and checks, its sound track read back;
+  every picture and sound comes from Margo, the shot tool only joins and times.
 
 The first-person walks carry a body (`GaitCamera` `walls`, `radius` 0.22 m, 1.72 m tall) resolved against the
 carriages' walls cut from the train model; every door on a walk opens from the walker's own timing, and a walk that
@@ -211,9 +213,10 @@ walker's footsteps (`GaitCamera.footsteps()`, on the floor, the gangway plates, 
 gravel), every door on the walks, the brakes, the couplings, the window and the cup rattling on the joints, creaks on
 the curves, the wind by height, the gorge stream, birds, the fountain, the station clock, the church bell and a
 cowbell. The listener for each named camera (`CAMERAS` in `last-train.js`) is a row in
-`last-train-sound-timeline.mjs`; a camera without one fails the mix. The voice is levelled (`compressPCM`), the beds
-sit 8 to 14 LU under it and duck 6 dB (music 9 dB) while it speaks, and the music is a restrained original score heard
-only under the cards and the explainers.
+`last-train-sound-timeline.mjs`; a camera without one fails the mix. One `mixPCM` call (`@margoengine/mixer/pcm`)
+mixes and masters it: the voice set to -20 LUFS and levelled, the beds high-passed at 45 Hz and set 8 to 14 LU under
+it and ducked 6 dB (music 9 dB) while it speaks, the master to -14 LUFS through the limiter. The music is a restrained
+original score heard only under the cards and the explainers.
 
 ### Last Train graphics
 

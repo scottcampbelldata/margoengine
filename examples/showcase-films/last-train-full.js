@@ -2,7 +2,7 @@
 // picture script.md's Picture column gives each, cut every 4 to 8 s. Engine-free, so the edit's timing is tested in
 // Node (tests/last-train-full.test.mjs); last-train.js plays its film spans (CUTS['full-<k>']) and cards, and
 //   node examples/showcase-films/last-train-full.js --write
-// writes the two files the renders use: last-train-full.edit.json (last-train-mix.mjs: film, graphics and explainer
+// writes the two files the renders use: last-train-full.edit.json (tools/shot/film.mjs edit: film, graphics and explainer
 // footage in order, narration at its times) and last-train-full.film.json (tools/shot/film.mjs: one cached shot per
 // chapter, assembled into last-train-full.mp4).
 //
@@ -353,7 +353,7 @@ export function fullCut({ fps = FPS } = {}) {
   return { fps, seconds: S(time), filmSeconds: S(film), chapters, pieces, narration, cards: filmCards };
 }
 
-/** The edit file (last-train-mix.mjs): consecutive film pieces joined into one span of the film footage. */
+/** The edit file (tools/shot/film.mjs edit): consecutive film pieces joined into one span of the film footage. */
 export function fullEdit(cut = fullCut()) {
   const picture = [];
   for (const p of cut.pieces) {

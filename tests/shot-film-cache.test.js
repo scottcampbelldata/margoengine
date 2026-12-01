@@ -3,13 +3,16 @@
 // no browser. The renders themselves go through render.mjs's shoot, which tools/shot/test/determinism-check.mjs covers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
   FILM_DRAFT,
   changedFrames,
   cutFrames,
+  editSources,
+  footageFiles,
+  parseEdit,
   draftStatus,
   filmCache,
   filmShotFile,
@@ -160,4 +163,41 @@ test("filmCache: the film's own folder under the Renders root, never a default o
   assert.equal(filmCache(film, { MARGO_RENDERS: 'R' }), join('R', 'train', 'cache'));
   assert.equal(filmCache({ ...film, folder: 'Last Train' }, { MARGO_RENDERS: 'R' }), join('R', 'Last Train', 'cache'));
   assert.throws(() => filmCache(film, {}), /MARGO_RENDERS/);
+});
+
+test('an edit: parseEdit names the first problem; a span plays its placeholder while its footage is missing, drafts with -draft', () => {
+  const edit = {
+    seconds: 10,
+    size: [1920, 1080],
+    fps: 24,
+    picture: [
+      { footage: 'film', from: 0, to: 4 },
+      { footage: 'c8', from: 10, to: 16, placeholder: { footage: 'film', from: 4, to: 10 } },
+    ],
+  };
+  assert.deepEqual(parseEdit(JSON.stringify(edit)), edit);
+  assert.throws(() => parseEdit({ ...edit, seconds: 11 }), /fix seconds: must be the picture's 10 s/);
+  assert.throws(() => parseEdit({ ...edit, fps: 23.976 }), /fix fps/);
+  const drafts = new Set(['film-draft']);
+  const { spans, placeholders } = editSources(edit, (id) => drafts.has(id), { suffix: '-draft' });
+  assert.deepEqual(spans, [{ footage: 'film-draft', from: 0, to: 4 }, { footage: 'film-draft', from: 4, to: 10 }]);
+  assert.deepEqual(placeholders, ['c8-draft 10-16 s']);
+  drafts.add('c8-draft');
+  assert.deepEqual(editSources(edit, (id) => drafts.has(id), { suffix: '-draft' }).spans[1], { footage: 'c8-draft', from: 10, to: 16 });
+  assert.throws(() => editSources({ picture: [{ footage: 'gone', from: 0, to: 1 }] }, () => false), /No footage gone/);
+  const short = { picture: [{ footage: 'c8', from: 0, to: 6, placeholder: { footage: 'film', from: 0, to: 5 } }] };
+  assert.throws(() => editSources(short, (id) => id === 'film'), RangeError);
+  // The footage folder: every <id>.mp4 under it, subfolders included.
+  const dir = mkdtempSync(join(tmpdir(), 'margo-footage-'));
+  try {
+    mkdirSync(join(dir, 'graphics'));
+    writeFileSync(join(dir, 'film.mp4'), '');
+    writeFileSync(join(dir, 'graphics', 'c8.mp4'), '');
+    writeFileSync(join(dir, 'notes.txt'), '');
+    const files = footageFiles(dir);
+    assert.deepEqual([...files.keys()].sort(), ['c8', 'film']);
+    assert.equal(files.get('c8'), join(dir, 'graphics', 'c8.mp4'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

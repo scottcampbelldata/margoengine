@@ -9,7 +9,7 @@ import { closeSync, ftruncateSync, mkdtempSync, openSync, rmSync, writeSync } fr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { boxes, readMp4, readMp4File, x264Window } from '../tools/shot/mp4.mjs';
-import { B_FRAMES, colourChart, gopFrames, gopOf, gopPasses, masterArguments, proxyArguments } from '../tools/shot/encode.mjs';
+import { B_FRAMES, MASTER_AUDIO, colourChart, editArguments, gopFrames, gopOf, gopPasses, masterArguments, proxyArguments } from '../tools/shot/encode.mjs';
 
 test('CIEDE2000 matches the published test pairs (Sharma, Wu and Dalal 2005, table 1)', () => {
   const pairs = [
@@ -105,6 +105,38 @@ test('the master: H.264 High, the YouTube closed GOP of fps/2 and 2 B-frames, BT
   const proxy = proxyArguments({ input: 'a.mp4', mbps: 8, output: 'p.mp4' });
   assert.equal(proxy[proxy.indexOf('-b:v') + 1], '8M');
   assert.equal(proxy[proxy.indexOf('-maxrate') + 1], '8M');
+});
+
+test("the film's mix under the master and under an edit: AAC-LC 48 kHz stereo at YouTube's 384 kbps, cut to the picture", () => {
+  const args = masterArguments({ size: [1920, 1080], fps: 24, frames: 240, output: 'a.mp4', audio: 'mix.wav' });
+  const after = (list, flag) => list[list.indexOf(flag) + 1];
+  assert.ok(!args.includes('-an'));
+  // The frames on standard input are input 0, the mix input 1; one picture and one sound track out.
+  assert.deepEqual(args.slice(args.indexOf('pipe:0') + 1, args.indexOf('pipe:0') + 7), ['-i', 'mix.wav', '-map', '0:v:0', '-map', '1:a:0']);
+  assert.deepEqual(MASTER_AUDIO, { codec: 'aac', profile: 'LC', sampleRate: 48000, channels: 2, kbps: 384 });
+  for (const [flag, value] of [['-c:a', 'aac'], ['-profile:a', 'aac_low'], ['-b:a', '384k'], ['-ar', '48000'], ['-ac', '2'], ['-af', 'apad'], ['-t', '10']])
+    assert.equal(after(args, flag), value, flag);
+  // An edit: spans of encoded footage by frame, scaled to the edit's size, joined, with the master's own settings.
+  const edit = editArguments({
+    inputs: ['film.mp4', 'c8.mp4'],
+    spans: [{ input: 0, from: 0, to: 4 }, { input: 1, from: 10, to: 16 }, { input: 0, from: 4.5, to: 5 }],
+    size: [1920, 1080],
+    fps: 24,
+    output: 'cut.mp4',
+    audio: 'mix.wav',
+  });
+  assert.deepEqual(edit.filter((_, i) => edit[i - 1] === '-i'), ['film.mp4', 'c8.mp4', 'mix.wav']);
+  const graph = after(edit, '-filter_complex');
+  assert.match(graph, /^\[0:v\]trim=start_frame=0:end_frame=96,setpts=PTS-STARTPTS,scale=1920:1080:/);
+  assert.match(graph, /\[1:v\]trim=start_frame=240:end_frame=384,/);
+  assert.match(graph, /\[p0\]\[p1\]\[p2\]concat=n=3:v=1:a=0,setparams=color_primaries=bt709/);
+  assert.equal(after(edit, '-frames:v'), String(96 + 144 + 12));
+  assert.equal(after(edit, '-t'), String(252 / 24));
+  assert.deepEqual(edit.slice(edit.indexOf('[video]') - 1, edit.indexOf('[video]') + 3), ['-map', '[video]', '-map', '2:a:0']);
+  for (const flag of ['-g', '-bf', '-flags', '-crf', '-colorspace', '-movflags'])
+    assert.equal(after(edit, flag), after(masterArguments({ size: [1920, 1080], fps: 24, frames: 1, output: 'a.mp4' }), flag), flag);
+  assert.ok(editArguments({ inputs: ['a.mp4'], spans: [{ input: 0, from: 0, to: 1 }], size: [2, 2], fps: 24, output: 'b.mp4' }).includes('-an'));
+  assert.throws(() => editArguments({ inputs: ['a.mp4'], spans: [{ input: 1, from: 0, to: 1 }], size: [2, 2], fps: 24, output: 'b.mp4' }), /input 1/);
 });
 
 test("the GOP is half the frame rate and its read-back check fails the old settings (YouTube Help, 'Recommended upload encoding settings')", () => {

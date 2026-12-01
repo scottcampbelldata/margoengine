@@ -10,12 +10,16 @@
 // - assemble: the cut (spans of shots) from the cached master frames, hard-linked into one sequence and encoded once
 //   (encode.mjs, the master's checks); `--draft` assembles the drafts instead, a 1080p review of the whole cut, and
 //   `render --draft` renders only the drafts (no master frame), each kept while its draft key stands (draftStatus).
-// node tools/shot/film.mjs plan|render|assemble <film.json> [--cache <dir>] [--shots a,b] [--draft] [--out <mp4>]
+// - edit: the finished cut (an edit file: spans of encoded footage, the film's master and its graphics) joined and
+//   encoded with the master's settings and checks (encode.mjs encodeEdit).
+// `--audio <mix.wav>` lays the film's mix (the narration and every stem) under the picture of `assemble` or `edit`.
+// node tools/shot/film.mjs plan|render|assemble <film.json> [--cache <dir>] [--shots a,b] [--draft] [--out <mp4>] [--audio <wav>]
+// node tools/shot/film.mjs edit <edit.json> --footage <folder> --out <mp4> [--audio <wav>] [--draft]
 // The cache lives with the film's renders, never on the machine's own drive by default: --cache, else
 // <MARGO_RENDERS>/<film.folder>/cache (filmCache), MARGO_RENDERS the films' Renders folder on the NAS (a UNC path on
 // Windows).
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -172,6 +176,69 @@ export function changedFrames(before, after) {
   return after.flatMap((hash, i) => (hash === before[i] ? [] : [i]));
 }
 
+/**
+ * Checks and reads an edit file: `{ seconds, size: [w, h], fps, picture: [{ footage, from, to, placeholder? }] }`, the
+ * finished cut as spans of encoded footage (a film's master, its explainer graphics), each `from` to `to` in that
+ * footage's own seconds, played back to back. A span's `placeholder` (`{ footage, from, to }` of the same length)
+ * plays while its own footage is not rendered yet.
+ * @throws TypeError naming the first problem.
+ */
+export function parseEdit(input) {
+  const edit = typeof input === 'string' ? JSON.parse(input) : structuredClone(input);
+  const fail = (path, message) => {
+    throw new TypeError(`Invalid edit file; fix ${path}: ${message}`);
+  };
+  if (!Array.isArray(edit?.size) || edit.size.length !== 2 || !edit.size.every((v) => Number.isInteger(v) && v > 0))
+    fail('size', 'must be [width, height] in pixels');
+  if (!Number.isInteger(edit.fps) || edit.fps < 2) fail('fps', 'must be a whole frame rate');
+  if (!Array.isArray(edit.picture) || !edit.picture.length) fail('picture', 'must list the spans of the cut');
+  edit.picture.forEach((span, i) => {
+    if (typeof span?.footage !== 'string' || !(span.from >= 0 && span.to > span.from))
+      fail(`picture[${i}]`, 'must name its footage and run from before to');
+  });
+  const seconds = edit.picture.reduce((sum, { from, to }) => sum + to - from, 0);
+  if (Math.abs(seconds - edit.seconds) > 1e-6) fail('seconds', `must be the picture's ${seconds} s`);
+  return edit;
+}
+
+/**
+ * The edit's spans with the footage each plays: its own, else its placeholder's when its own is not rendered.
+ * @param {{ picture: Array<{ footage: string, from: number, to: number, placeholder?: object }> }} edit
+ * @param {(id: string) => boolean} has Whether footage `id` was rendered.
+ * @param {{ suffix?: string }} [options] Appended to every footage id (`-draft` for the drafts).
+ * @returns {{ spans: Array<{ footage: string, from: number, to: number }>, placeholders: string[] }}
+ * @throws Error naming footage that is missing with no placeholder; RangeError for a placeholder of another length.
+ */
+export function editSources(edit, has, { suffix = '' } = {}) {
+  const placeholders = [];
+  const spans = edit.picture.map((span) => {
+    const id = span.footage + suffix;
+    if (has(id)) return { footage: id, from: span.from, to: span.to };
+    const stand = span.placeholder;
+    if (!stand) throw new Error(`No footage ${id}.mp4`);
+    if (Math.abs(stand.to - stand.from - (span.to - span.from)) > 1e-6)
+      throw new RangeError(`The placeholder for ${id} at ${span.from} s runs ${stand.to - stand.from} s, not ${span.to - span.from} s`);
+    if (!has(stand.footage + suffix)) throw new Error(`No footage ${id}.mp4, nor its placeholder ${stand.footage + suffix}.mp4`);
+    placeholders.push(`${id} ${span.from}-${span.to} s`);
+    return { footage: stand.footage + suffix, from: stand.from, to: stand.to };
+  });
+  return { spans, placeholders };
+}
+
+/** Every `<id>.mp4` under `folder` and its subfolders, by id. */
+export function footageFiles(folder) {
+  const files = new Map();
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.name.endsWith('.mp4')) files.set(entry.name.slice(0, -4), path);
+    }
+  };
+  walk(folder);
+  return files;
+}
+
 /** The frames the cut takes, in order: `{ shot, frame }`, frame `round(from * fps)` up to before `round(to * fps)`. */
 export function cutFrames(film, fps) {
   return film.cut.flatMap((span) => {
@@ -211,12 +278,30 @@ async function main() {
       shots: { type: 'string' },
       draft: { type: 'boolean', default: false },
       out: { type: 'string' },
+      audio: { type: 'string' },
+      footage: { type: 'string' },
     },
   });
   const [command, source] = positionals;
-  if (!['plan', 'render', 'assemble'].includes(command) || !source) {
-    console.error('usage: node tools/shot/film.mjs plan|render|assemble <film.json> [--cache <dir>] [--shots a,b] [--draft] [--out <mp4>]');
+  if (!['plan', 'render', 'assemble', 'edit'].includes(command) || !source || (command === 'edit' && (!values.footage || !values.out))) {
+    console.error(
+      'usage: node tools/shot/film.mjs plan|render|assemble <film.json> [--cache <dir>] [--shots a,b] [--draft] [--out <mp4>] [--audio <mix.wav>]\n' +
+        '       node tools/shot/film.mjs edit <edit.json> --footage <folder> --out <mp4> [--audio <mix.wav>] [--draft]',
+    );
     return 2;
+  }
+  const audio = values.audio ? resolve(values.audio) : undefined;
+  if (audio && !existsSync(audio)) throw new Error(`no mix at ${audio}`);
+  if (command === 'edit') {
+    // The finished cut: spans of encoded footage (the film's master, its graphics) joined with the mix under them.
+    const edit = parseEdit(readFileSync(resolve(source), 'utf8')),
+      files = footageFiles(resolve(values.footage)),
+      { spans, placeholders } = editSources(edit, (id) => files.has(id), { suffix: values.draft ? '-draft' : '' });
+    for (const p of placeholders) console.log(`placeholder for ${p}`);
+    const { encodeEdit } = await import('./encode.mjs');
+    const report = await encodeEdit({ spans: spans.map((s) => ({ ...s, file: files.get(s.footage) })), size: edit.size, fps: edit.fps, out: values.out, audio });
+    console.log(`${report.master}: ${report.pass ? 'every check passed' : 'a check failed, see its .encode.json'}`);
+    return report.pass ? 0 : 1;
   }
   process.chdir(repo);
   const film = parseFilm(readFileSync(resolve(source), 'utf8')),
@@ -371,7 +456,7 @@ async function main() {
   writeFileSync(
     join(out, 'manifest.json'),
     JSON.stringify(
-      { ...first, id: `${film.id}-${kind}`, frames: files.length, seconds: files.length / fps, probes: {}, files, output: { master: `${film.id}-${kind}.mp4`, audio: false } },
+      { ...first, id: `${film.id}-${kind}`, frames: files.length, seconds: files.length / fps, probes: {}, files, output: { master: `${film.id}-${kind}.mp4`, audio: audio ?? false } },
       null,
       2,
     ) + '\n',

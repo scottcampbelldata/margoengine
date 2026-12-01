@@ -4,7 +4,8 @@
 // - the master: YouTube's recommended upload settings (YouTube Help, "Recommended upload encoding settings"): H.264
 //   High, progressive, CABAC, a closed GOP of half the frame rate, 2 consecutive B-frames, VBR;
 //   moov before mdat, 4:2:0, BT.709 primaries, transfer and matrix in the bitstream and in the MP4's colr box,
-//   limited range, constant quality near visually lossless, no audio track;
+//   limited range, constant quality near visually lossless, silent unless the film's mix is laid under it (--audio, AAC-LC
+//   48 kHz stereo, its length read back);
 // - the decode-back colour check: a colour chart clip encoded with the same settings and decoded again must come back
 //   within a mean CIEDE2000 of 1 (no washed-out or range-shifted encode); sampled frames of the master are measured too;
 // - exact frame count and duration (frames / fps), read back with ffprobe;
@@ -14,7 +15,7 @@
 //   detail left in sampled frames; a frame keeping under half of its detail at either rate is flagged before upload.
 // The grade is not the encoder's: AgX and the kit's Grade run in the page (@margoengine/tonemap).
 //
-//   node tools/shot/encode.mjs <frames folder> [--out <file.mp4>] [--ffmpeg <ffmpeg>] [--crf <n>] [--no-proxy]
+//   node tools/shot/encode.mjs <frames folder> [--out <file.mp4>] [--ffmpeg <ffmpeg>] [--crf <n>] [--no-proxy] [--audio <mix.wav>]
 //
 // MARGO_FFMPEG names ffmpeg (default `ffmpeg` on the PATH); ffprobe is the one beside it. Exit 0 when every check
 // passes, 1 when one fails (the report says which), 2 for bad arguments.
@@ -77,9 +78,11 @@ const COLOUR = [
 /**
  * ffmpeg arguments of the master at `fps`. `chroma: 'sharp'` (default): I420 frames of `size` on standard input, made
  * by the engine (`@margoengine/headless/yuv420`, the conversion the chromaSmear check judges). `chroma: 'scaler'`: a
- * PNG sequence (`pattern`, e.g. frames/frame_%04d.png) through ffmpeg's scaler.
+ * PNG sequence (`pattern`, e.g. frames/frame_%04d.png) through ffmpeg's scaler. `audio` (a WAV file, the film's
+ * mix) lays a sound track under the picture: AAC-LC, 48 kHz stereo at 384 kbps (YouTube's recommended upload audio),
+ * padded with silence or cut to the picture's length; without it the master is silent.
  */
-export function masterArguments({ pattern, size, fps, frames, output, crf = MASTER_CRF, chroma = 'sharp' }) {
+export function masterArguments({ pattern, size, fps, frames, output, crf = MASTER_CRF, chroma = 'sharp', audio }) {
   if (chroma !== 'sharp' && chroma !== 'scaler') throw new RangeError(`chroma must be 'sharp' or 'scaler', not ${chroma}`);
   const input =
     chroma === 'sharp'
@@ -91,36 +94,84 @@ export function masterArguments({ pattern, size, fps, frames, output, crf = MAST
     '-loglevel',
     'error',
     ...input,
+    ...(audio ? ['-i', audio, '-map', '0:v:0', '-map', '1:a:0'] : []),
     '-frames:v',
     String(frames),
-    '-an',
+    ...soundTrack(audio, frames / fps),
     '-vf',
     chroma === 'sharp' ? TAGS : TO_YUV,
-    ...COLOUR,
-    '-c:v',
-    'libx264',
-    '-profile:v',
-    'high',
-    '-preset',
-    'slow',
-    '-crf',
-    String(crf),
-    '-g',
-    String(gopFrames(fps)),
-    '-keyint_min',
-    String(gopFrames(fps)),
-    '-bf',
-    String(B_FRAMES),
-    '-sc_threshold',
-    '0',
-    '-flags',
-    '+cgop',
-    '-x264-params',
-    'open-gop=0',
-    '-r',
-    String(fps),
-    '-movflags',
-    '+faststart+write_colr',
+    ...masterVideo(fps, crf),
+    output,
+  ];
+}
+
+/** The master's picture settings after its filter: BT.709 tags, x264 High at `crf`, the closed GOP, moov first. */
+const masterVideo = (fps, crf) => [
+  ...COLOUR,
+  '-c:v',
+  'libx264',
+  '-profile:v',
+  'high',
+  '-preset',
+  'slow',
+  '-crf',
+  String(crf),
+  '-g',
+  String(gopFrames(fps)),
+  '-keyint_min',
+  String(gopFrames(fps)),
+  '-bf',
+  String(B_FRAMES),
+  '-sc_threshold',
+  '0',
+  '-flags',
+  '+cgop',
+  '-x264-params',
+  'open-gop=0',
+  '-r',
+  String(fps),
+  '-movflags',
+  '+faststart+write_colr',
+];
+
+/** YouTube's recommended upload audio (YouTube Help, "Recommended upload encoding settings"): AAC-LC, 48 kHz stereo. */
+export const MASTER_AUDIO = Object.freeze({ codec: 'aac', profile: 'LC', sampleRate: 48000, channels: 2, kbps: 384 });
+
+/** The sound track's output settings: `-an` with no audio, else AAC padded with silence and cut to `seconds`. */
+const soundTrack = (audio, seconds) =>
+  audio
+    ? ['-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', `${MASTER_AUDIO.kbps}k`, '-ar', String(MASTER_AUDIO.sampleRate), '-ac', String(MASTER_AUDIO.channels), '-af', 'apad', '-t', String(seconds)]
+    : ['-an'];
+
+/**
+ * ffmpeg arguments of an edit's master: spans of encoded footage (`inputs`, file paths; each span `{ input, from, to }`
+ * in that file's seconds) cut, scaled to `size` at `fps` and joined in order, the BT.709 limited-range picture by the
+ * scaler, then the master's own settings (masterVideo) and `audio` under it as masterArguments lays it.
+ */
+export function editArguments({ inputs, spans, size, fps, output, crf = MASTER_CRF, audio }) {
+  if (!spans.length) throw new RangeError('an edit needs at least one span');
+  const frames = spans.reduce((sum, { from, to }) => sum + Math.round(to * fps) - Math.round(from * fps), 0);
+  const pieces = spans.map(({ input, from, to }, i) => {
+    if (!(input >= 0 && input < inputs.length)) throw new RangeError(`span ${i} reads input ${input}, which is not given`);
+    return `[${input}:v]trim=start_frame=${Math.round(from * fps)}:end_frame=${Math.round(to * fps)},setpts=PTS-STARTPTS,scale=${size[0]}:${size[1]}:in_color_matrix=bt709:in_range=tv:out_color_matrix=bt709:out_range=tv,setsar=1,format=yuv420p[p${i}]`;
+  });
+  const graph = [...pieces, `${pieces.map((_, i) => `[p${i}]`).join('')}concat=n=${pieces.length}:v=1:a=0,${TAGS}[video]`].join(';');
+  return [
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    ...inputs.flatMap((file) => ['-i', file]),
+    ...(audio ? ['-i', audio] : []),
+    '-filter_complex',
+    graph,
+    '-map',
+    '[video]',
+    ...(audio ? ['-map', `${inputs.length}:a:0`] : []),
+    '-frames:v',
+    String(frames),
+    ...soundTrack(audio, frames / fps),
+    ...masterVideo(fps, crf),
     output,
   ];
 }
@@ -370,13 +421,110 @@ export function colourChart(width, height) {
   return { rgba, patches };
 }
 
+/** ffprobe's view of the first audio stream, or null when there is none. */
+function probeAudio(ffprobe, file) {
+  const out = JSON.parse(
+    run(ffprobe, ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name,profile,sample_rate,channels,duration', '-of', 'json', file]).toString(),
+  );
+  return out.streams[0] ?? null;
+}
+
+/**
+ * The checks every master gets, read back from the file: the stream (H.264 High, its size, 4:2:0, and one sound track
+ * when `audio` was laid, else none), BT.709 limited-range tags in the bitstream and the colr box, moov first, the exact
+ * frame count and length, the GOP, and the sound track (AAC-LC, 48 kHz stereo, as long as the picture to within one
+ * frame or one AAC frame).
+ */
+function masterChecks({ output, probeCommand, width, height, fps, count, audio }, check, report) {
+  const info = probe(probeCommand, output),
+    [num, den] = info.time_base.split('/').map(Number),
+    seconds = (Number(info.duration_ts) * num) / den;
+  report.bitrateMbps = Math.round(info.bit_rate / 1e4) / 100;
+  report.bytes = statSync(output).size;
+  check(
+    'stream',
+    info.codec_name === 'h264' &&
+      info.profile === 'High' &&
+      info.width === width &&
+      info.height === height &&
+      info.pix_fmt === 'yuv420p' &&
+      info.nb_streams === (audio ? 2 : 1),
+    { codec: info.codec_name, profile: info.profile, size: [info.width, info.height], pix_fmt: info.pix_fmt, streams: info.nb_streams },
+  );
+  check(
+    'tags',
+    info.color_range === 'tv' && info.color_space === 'bt709' && info.color_transfer === 'bt709' && info.color_primaries === 'bt709',
+    { range: info.color_range, matrix: info.color_space, transfer: info.color_transfer, primaries: info.color_primaries },
+  );
+  const box = readMp4File(output),
+    colr = box.tracks[0]?.colr;
+  check(
+    'colr',
+    !!colr && colr.type === 'nclx' && colr.primaries === 1 && colr.transfer === 1 && colr.matrix === 1 && colr.fullRange === false,
+    { colr: colr ?? null },
+  );
+  check('faststart', box.faststart, { order: box.order });
+  check(
+    'frames',
+    Number(info.nb_read_frames) === count && info.r_frame_rate === `${fps}/1` && Math.abs(seconds - count / fps) < 1e-9,
+    { frames: Number(info.nb_read_frames), want: count, rate: info.r_frame_rate, seconds, wantSeconds: count / fps },
+  );
+  const gop = gopFrames(fps),
+    read = readGop(probeCommand, output);
+  check('gop', gopPasses(read, gop), {
+    gop,
+    keyframes: read.keyframes.length,
+    firstKeyframes: read.keyframes.slice(0, 4),
+    longestBRun: read.bRun,
+    bFrames: read.bFrames,
+    x264: read.x264,
+  });
+  if (audio) {
+    const sound = probeAudio(probeCommand, output),
+      length = Number(sound?.duration),
+      slack = Math.max(1 / fps, 1024 / MASTER_AUDIO.sampleRate);
+    check(
+      'audio',
+      sound?.codec_name === MASTER_AUDIO.codec &&
+        sound.profile === MASTER_AUDIO.profile &&
+        Number(sound.sample_rate) === MASTER_AUDIO.sampleRate &&
+        sound.channels === MASTER_AUDIO.channels &&
+        Math.abs(length - count / fps) <= slack,
+      { audio, codec: sound?.codec_name ?? null, profile: sound?.profile ?? null, rate: Number(sound?.sample_rate), channels: sound?.channels ?? null, seconds: length, wantSeconds: count / fps },
+    );
+  }
+}
+
+/**
+ * Encodes and checks an edit's master: `spans` of encoded footage (`{ file, from, to }`, seconds of that file, every
+ * file at `fps`) joined in order at `size`, with `audio` (the film's mix, a WAV file) under it, through the master's
+ * settings and its checks (masterChecks). Writes the MP4 and `<out>.encode.json`; resolves the report.
+ */
+export async function encodeEdit({ spans, size, fps, out, audio, ffmpeg = process.env.MARGO_FFMPEG || 'ffmpeg', crf = MASTER_CRF }) {
+  const output = resolve(out),
+    inputs = [...new Set(spans.map((span) => span.file))],
+    ffprobe = join(dirname(ffmpeg), basename(ffmpeg).replace(/ffmpeg/i, 'ffprobe')),
+    probeCommand = existsSync(ffprobe) ? ffprobe : 'ffprobe',
+    count = spans.reduce((sum, { from, to }) => sum + Math.round(to * fps) - Math.round(from * fps), 0),
+    report = { format: 'margo-edit-encode', version: 1, master: output, audio: audio ?? null, checks: {}, pass: true };
+  const check = (name, pass, detail) => {
+    report.checks[name] = { pass, ...detail };
+    if (!pass) report.pass = false;
+  };
+  run(ffmpeg, editArguments({ inputs, spans: spans.map((s) => ({ ...s, input: inputs.indexOf(s.file) })), size, fps, output, crf, audio }));
+  masterChecks({ output, probeCommand, width: size[0], height: size[1], fps, count, audio }, check, report);
+  writeFileSync(`${output}.encode.json`, JSON.stringify(report, null, 2) + '\n');
+  return report;
+}
+
 /**
  * Encodes and checks a shot's master. Writes the MP4 and `<frames>/encode.json` (the report); resolves the report.
+ * `audio` (a WAV file, else the manifest's `output.audio`) lays the film's mix under the picture (masterArguments).
  * @param {string} frames The shot's frames folder (with manifest.json).
  */
 export async function encodeShot(
   frames,
-  { out, ffmpeg = process.env.MARGO_FFMPEG || 'ffmpeg', crf = MASTER_CRF, proxy = true, samples = 8 } = {},
+  { out, ffmpeg = process.env.MARGO_FFMPEG || 'ffmpeg', crf = MASTER_CRF, proxy = true, samples = 8, audio } = {},
 ) {
   const manifest = JSON.parse(readFileSync(join(frames, 'manifest.json'), 'utf8'));
   if (manifest.format !== 'margo-shot-frames')
@@ -388,7 +536,8 @@ export async function encodeShot(
     count = manifest.frames,
     ffprobe = join(dirname(ffmpeg), basename(ffmpeg).replace(/ffmpeg/i, 'ffprobe')),
     probeCommand = existsSync(ffprobe) ? ffprobe : 'ffprobe',
-    output = resolve(out ?? join(dirname(frames), manifest.output?.master ?? `${manifest.id}.mp4`));
+    output = resolve(out ?? join(dirname(frames), manifest.output?.master ?? `${manifest.id}.mp4`)),
+    sound = audio ?? (manifest.output?.audio ? resolve(frames, manifest.output.audio) : undefined);
   manifest.files.forEach((file, i) => {
     if (file.file !== `frames/frame_${String(i).padStart(4, '0')}.png`)
       throw new Error(`frame ${i} is ${file.file}, not in sequence`);
@@ -410,83 +559,13 @@ export async function encodeShot(
       };
       await runPiped(
         ffmpeg,
-        masterArguments({ size: [width, height], fps, frames: count, output, crf }),
+        masterArguments({ size: [width, height], fps, frames: count, output, crf, audio: sound }),
         yuv420Frames(decoded(), pool),
       );
     } finally {
       await pool.close();
     }
-    // The master's stream, tags and length.
-    const info = probe(probeCommand, output),
-      [num, den] = info.time_base.split('/').map(Number),
-      seconds = (Number(info.duration_ts) * num) / den;
-    report.bitrateMbps = Math.round(info.bit_rate / 1e4) / 100;
-    report.bytes = statSync(output).size;
-    check(
-      'stream',
-      info.codec_name === 'h264' &&
-        info.profile === 'High' &&
-        info.width === width &&
-        info.height === height &&
-        info.pix_fmt === 'yuv420p' &&
-        info.nb_streams === 1,
-      {
-        codec: info.codec_name,
-        profile: info.profile,
-        size: [info.width, info.height],
-        pix_fmt: info.pix_fmt,
-        streams: info.nb_streams,
-      },
-    );
-    check(
-      'tags',
-      info.color_range === 'tv' &&
-        info.color_space === 'bt709' &&
-        info.color_transfer === 'bt709' &&
-        info.color_primaries === 'bt709',
-      {
-        range: info.color_range,
-        matrix: info.color_space,
-        transfer: info.color_transfer,
-        primaries: info.color_primaries,
-      },
-    );
-    const box = readMp4File(output),
-      colr = box.tracks[0]?.colr;
-    check(
-      'colr',
-      !!colr &&
-        colr.type === 'nclx' &&
-        colr.primaries === 1 &&
-        colr.transfer === 1 &&
-        colr.matrix === 1 &&
-        colr.fullRange === false,
-      { colr: colr ?? null },
-    );
-    check('faststart', box.faststart, { order: box.order });
-    check(
-      'frames',
-      Number(info.nb_read_frames) === count &&
-        info.r_frame_rate === `${fps}/1` &&
-        Math.abs(seconds - count / fps) < 1e-9,
-      {
-        frames: Number(info.nb_read_frames),
-        want: count,
-        rate: info.r_frame_rate,
-        seconds,
-        wantSeconds: count / fps,
-      },
-    );
-    const gop = gopFrames(fps),
-      read = readGop(probeCommand, output);
-    check('gop', gopPasses(read, gop), {
-      gop,
-      keyframes: read.keyframes.length,
-      firstKeyframes: read.keyframes.slice(0, 4),
-      longestBRun: read.bRun,
-      bFrames: read.bFrames,
-      x264: read.x264,
-    });
+    masterChecks({ output, probeCommand, width, height, fps, count, audio: sound }, check, report);
     // Decode-back colour: the chart through the same encode.
     const chart = colourChart(width, height),
       chartFrames = gopFrames(fps);
@@ -599,12 +678,13 @@ async function main() {
         ffmpeg: { type: 'string' },
         crf: { type: 'string' },
         'no-proxy': { type: 'boolean' },
+        audio: { type: 'string' },
       },
     }));
     if (positionals.length !== 1) throw new TypeError('name one frames folder (with manifest.json)');
   } catch (error) {
     console.error(
-      `${error.message}\nusage: node tools/shot/encode.mjs <frames folder> [--out <file.mp4>] [--ffmpeg <ffmpeg>] [--crf <n>] [--no-proxy]`,
+      `${error.message}\nusage: node tools/shot/encode.mjs <frames folder> [--out <file.mp4>] [--ffmpeg <ffmpeg>] [--crf <n>] [--no-proxy] [--audio <mix.wav>]`,
     );
     return 2;
   }
@@ -614,6 +694,7 @@ async function main() {
       ...(values.ffmpeg ? { ffmpeg: values.ffmpeg } : {}),
       ...(values.crf ? { crf: Number(values.crf) } : {}),
       proxy: !values['no-proxy'],
+      ...(values.audio ? { audio: resolve(values.audio) } : {}),
     });
     for (const [name, result] of Object.entries(report.checks))
       console.log(`${result.pass ? 'ok  ' : 'FAIL'} ${name} ${JSON.stringify(result)}`);

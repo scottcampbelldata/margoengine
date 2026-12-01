@@ -36,8 +36,18 @@ takes, then only those shots (and in them only the frames a fast draft shows cha
 # MARGO_RENDERS is the films' Renders folder on the NAS; the cache goes to <Renders>/<film folder>/cache
 node tools/shot/film.mjs plan my-film.film.json
 node tools/shot/film.mjs render my-film.film.json
-node tools/shot/film.mjs assemble my-film.film.json
-# --draft assembles the 1080p drafts instead: the whole cut for review
+node tools/shot/film.mjs assemble my-film.film.json --audio mix.wav
+# --draft assembles the 1080p drafts instead: the whole cut for review; --audio lays the film's mix under the picture
+```
+
+The finished cut of a film with graphics: an edit file (`{ seconds, size, fps, picture: [{ footage, from, to,
+placeholder? }] }`) names spans of encoded footage (`<id>.mp4` anywhere under `--footage`: the film's master, its
+explainers), joined in order at the edit's size, with the film's mix under it; a span whose footage is not rendered
+yet plays its `placeholder`. The master's settings and checks apply (encode.mjs `encodeEdit`), the sound track's
+included:
+
+```sh
+node tools/shot/film.mjs edit my-film.edit.json --footage <folder> --audio mix.wav --out my-film.mp4 [--draft]
 ```
 
 Encode frames already rendered (ffmpeg from `MARGO_FFMPEG` or the PATH; checks in `<frames>/encode.json`):
@@ -49,7 +59,10 @@ node tools/shot/encode.mjs test-results/shots/2026-11-14/orrery-dolly
 The master follows YouTube's recommended upload encoding settings (YouTube Help, "Recommended upload encoding settings"):
 H.264 High, progressive, CABAC, a closed GOP of half the frame rate (30 at 60 fps, 15 at 30 fps), 2 consecutive
 B-frames, BT.709, `+faststart`. The `gop` check reads the keyframe spacing, the B-frames and the x264 settings back with
-ffprobe. The checks never load the file: the x264 string is found by a chunked scan and the MP4 boxes by header seeks, so a master of many GB (over Node's 512 MiB string limit) checks the same as a short one. The masters are silent: the final edited upload carries AAC-LC audio at 48 kHz stereo, which the editor adds.
+ffprobe. The checks never load the file: the x264 string is found by a chunked scan and the MP4 boxes by header seeks, so a master of many GB (over Node's 512 MiB string limit) checks the same as a short one. A master is silent unless it is given the film's mix (`--audio <mix.wav>` on `encode.mjs`, `film.mjs assemble` or
+`film.mjs edit`): then it carries one AAC-LC track at 48 kHz stereo and 384 kbps (YouTube's recommended upload
+audio), padded with silence or cut to the picture's length, and the `audio` check reads its codec, rate, channels and
+length back.
 
 The engine makes the master's 4:2:0 picture itself (`@margoengine/headless/yuv420`, sharp chroma, left-sited, the
 conversion the `chromaSmear` look check judges): each PNG is decoded, converted on every core but one, and piped to

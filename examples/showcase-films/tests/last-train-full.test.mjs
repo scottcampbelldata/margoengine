@@ -4,9 +4,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { parseFilm } from '../../../tools/shot/film.mjs';
+import { parseEdit, parseFilm } from '../../../tools/shot/film.mjs';
 import { CAMERA_WINDOWS, CUE_SECONDS, GRAPHIC_SECONDS, cueSeconds, fullCut, fullCuts, fullEdit, fullFilm } from '../last-train-full.js';
-import { pictureSources } from '../last-train-mix.mjs';
 import { storyClockFaults } from '../../../tools/shot/story-clock.mjs';
 
 const here = (name) => new URL(`../${name}`, import.meta.url);
@@ -17,6 +16,7 @@ test('the edit and film files on disk are the ones last-train-full.js makes (nod
   assert.deepEqual(JSON.parse(readFileSync(here('last-train-full.edit.json'), 'utf8')), fullEdit(cut));
   assert.deepEqual(JSON.parse(readFileSync(here('last-train-full.film.json'), 'utf8')), fullFilm(cut));
   parseFilm(readFileSync(here('last-train-full.film.json'), 'utf8'));
+  parseEdit(readFileSync(here('last-train-full.edit.json'), 'utf8'));
 });
 
 test('the full cut runs 19 to 20 minutes and its picture has no gap from 0 to the end', () => {
@@ -123,24 +123,6 @@ test('a re-voiced cue sheet is read in N001 to N069 order, and one missing a par
   assert.equal(read[55], 9.5);
   assert.deepEqual(read.toSpliced(55, 1), CUE_SECONDS.toSpliced(55, 1));
   assert.throws(() => cueSeconds(sheet.slice(1)), /N001/);
-});
-
-test("the mix plays an explainer's placeholder while its footage is missing, and the draft footage with --draft", () => {
-  const edit = {
-    picture: [
-      { footage: 'film', from: 0, to: 4 },
-      { footage: 'c8', from: 10, to: 16, placeholder: { footage: 'film', from: 4, to: 10 } },
-    ],
-  };
-  const drafts = new Set(['film-draft']);
-  const { spans, placeholders } = pictureSources(edit, (id) => drafts.has(id), { suffix: '-draft' });
-  assert.deepEqual(spans, [{ footage: 'film-draft', from: 0, to: 4 }, { footage: 'film-draft', from: 4, to: 10 }]);
-  assert.deepEqual(placeholders, ['c8-draft 10-16 s']);
-  drafts.add('c8-draft');
-  assert.deepEqual(pictureSources(edit, (id) => drafts.has(id), { suffix: '-draft' }).spans[1], { footage: 'c8-draft', from: 10, to: 16 });
-  assert.throws(() => pictureSources({ picture: [{ footage: 'gone', from: 0, to: 1 }] }, () => false), /No footage gone/);
-  const short = { picture: [{ footage: 'c8', from: 0, to: 6, placeholder: { footage: 'film', from: 0, to: 5 } }] };
-  assert.throws(() => pictureSources(short, (id) => id === 'film'), RangeError);
 });
 
 test('the cold open and chapter one run on one forward story clock: no cut replays a moment another showed', () => {
