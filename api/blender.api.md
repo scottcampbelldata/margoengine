@@ -18,9 +18,10 @@ export interface MargoOptions {
 
 export function decodeMargo(input: ArrayBuffer | ArrayBufferView, { maxNodes }?: MargoOptions): MargoAsset;
 
-export function loadMargo(engine: EngineKernel, url: string | URL, { signal, maxNodes, fetch: get }?: MargoOptions & {
+export function loadMargo(engine: EngineKernel, url: string | URL, { signal, maxNodes, onProgress, fetch: get }?: MargoOptions & {
     signal?: AbortSignal;
     fetch?: typeof fetch;
+    onProgress?: (loaded: number, total?: number) => void;
 }): Promise<PBRModel>;
 
 export function parseMargo(engine: EngineKernel, input: ArrayBuffer | ArrayBufferView, { signal, maxNodes }?: MargoOptions & {
