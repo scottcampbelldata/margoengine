@@ -646,22 +646,33 @@ frame is kept), closes the browser, waits 30 s and goes on in a new one from its
   stores no password. Naming another account than your own needs an administrator. `-Remove` removes it.
 - **The render runner** (`tools/shot/runner.mjs`, started by `tools/shot/runner-start.cmd`) is the queue runner for a
   machine where someone stays signed in, without a scheduled task. In the signed-in session its browsers get the
-  desktop's GPU every time and it reaches the NAS with that user's sign-in. **The one-time steps on the dev PC:**
-  1. Make `%USERPROFILE%\margo-runner-env.cmd` (Notepad, save as that name) with three lines:
-     `set MARGO_RENDERS=\\<nas>\<share>\Channel-Films\Renders` (the films' Renders folder on the NAS),
-     `set MARGO_SHOT_OUT=%MARGO_RENDERS%\shots` and `set MARGO_FFMPEG=<path to ffmpeg.exe>`.
-  2. Start it at every sign-in: press Win+R, type `shell:startup`, Enter, and in that folder make a shortcut to
-     `tools\shot\runner-start.cmd` of the render checkout (right-drag the file there, "Create shortcuts here"). Or,
-     in Task Scheduler, Create Task: General "Run only when user is logged on"; Triggers "At log on" of your account;
-     Actions "Start a program" `cmd.exe` with arguments `/c "<render checkout>\tools\shot\runner-start.cmd"`.
-  3. Double-click the shortcut once now (or sign out and in).
+  desktop's GPU every time and it writes to the NAS through the drive mapped at sign-in. `runner-start.cmd` sets
+  `MARGO_RENDERS` to `Y:\Channel-Films\Renders` and `MARGO_SHOT_OUT` to its `shots` folder unless already set (in the
+  environment or `%USERPROFILE%\margo-runner-env.cmd`, a file of `set` lines such as `MARGO_FFMPEG`), makes the job
+  folder `C:\MargoJobs` (`MARGO_JOBS`) and gives the SSH account (`MARGO_JOBS_SUBMITTER`, default `scott`) modify
+  rights on it, so jobs written over SSH by that account reach a runner that runs as the desktop user. It renders from
+  a checkout of its own, `margoengine-runner` beside the one it starts from (`MARGO_RUNNER_CHECKOUT`), cloned the first
+  time; before every start it brings that checkout to main (`git pull --ff-only`), runs `npm ci` and builds the
+  packages, and the runner (`--follow-origin`) exits between jobs once main has moved, so every job renders on main
+  as it stands and no lane's checkout is touched.
+  **The one step on the dev PC, once, signed in to the desktop account:**
+  1. Press Win+R, type `shell:startup` and press Enter: the Startup folder opens.
+  2. In it, right-click an empty spot, New, Shortcut. For the location type
+     `<checkout>\tools\shot\runner-start.cmd`, `<checkout>` being the desktop account's own checkout, Next, name
+     it `Margo render runner`, Finish.
+  3. Double-click the new shortcut once (from now on it starts at every sign-in).
+  (The same with Task Scheduler instead: Create Task; General: "Run only when user is logged on"; Triggers: New, "At
+  log on", Specific user, the desktop account; Actions: New, Start a program, `cmd.exe`, arguments
+  `/c "<checkout>\tools\shot\runner-start.cmd"`; Settings: untick "Stop the task if it runs
+  longer than".)
   - **Is it running?** A window titled "Margo render runner" is open, its first line "the render runner watches
-    <queue>"; `<queue>\runner.status` shows `state` and a `heartbeat` under a minute old (from another machine:
-    `ssh dev "type <queue>\runner.status"`).
-  - **To stop it:** close that window. A job it was running is ended and filed in `failed/` as stopped.
+    C:\MargoJobs"; `C:\MargoJobs\runner.status` shows `state` (idle or running) and a `heartbeat` under a minute old;
+    over SSH, `type C:\MargoJobs\runner.status`.
+  - **To stop it:** close that window. A job it was running is ended and filed in `failed\` as stopped.
   When the checkout moves to new code the runner exits and the window starts it on the new code. A second runner on the
   same folder (the old "Margo Shot Runner" task, say) stops at once with code 3 and the window waits for a key.
-- Lanes submit over SSH and never start a browser there: `queue.mjs submit <shot.json>` for a shot, or
+- Lanes submit over SSH and never start a browser there, with `--remote C:/MargoJobs` (or `MARGO_SHOT_REMOTE_QUEUE`):
+  `queue.mjs submit <shot.json>` for a shot, or
   `queue.mjs submit <film.json> --film [--command plan|render|assemble] [--shots a,b] [--draft]` for a film job
   (`film.mjs` on that film, docs/shots.md, Films). The runner keeps `runner.status` in the queue folder (JSON: its pid,
   `state` idle, running or stopped, the job it runs, the last job's outcome and a heartbeat), so `ssh dev "type
