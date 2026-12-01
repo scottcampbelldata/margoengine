@@ -207,7 +207,7 @@ export function shotAt(shots, time) {
   return { position: blend(from, to, t), target: blend(target, targetEnd, t), fov };
 }
 
-export async function openFilm({ title, build, night = false, far = 75, camera, look = {}, duration = 90, prelude }) {
+export async function openFilm({ title, build, night = false, far = 75, camera, look = {}, duration = 90, prelude, subscribe = true }) {
   const viewport = document.querySelector('#viewport');
   const status = document.querySelector('#status');
   const page = demoStatus(viewport, status);
@@ -309,7 +309,8 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
       children: [
         new Label({ text: 'Made with Margo Engine', size: 36, color: '#edbd84', wrap: false }),
         new Label({ text: title, size: 74, color: '#fff5e8', wrap: false }),
-        new Label({ text: 'Please subscribe', size: 41, color: '#e4edf1', wrap: false }),
+        // A film may leave the ask out of the picture (Scott, 2026-12-01, Last Train: the end screen carries it).
+        ...(subscribe ? [new Label({ text: 'Please subscribe', size: 41, color: '#e4edf1', wrap: false })] : []),
         ...(film.musicCredit ? [new Label({ text: film.musicCredit, size: 25, color: '#c6cfda', wrap: false })] : []),
       ],
     });
