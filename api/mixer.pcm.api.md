@@ -54,6 +54,8 @@ export interface PCMMixOptions {
     signal?: AbortSignal;
 }
 
+export function convolvePCM(channels: readonly Float32Array[], impulse: readonly Float32Array[]): Float32Array[];
+
 export function duckGain(key: readonly Float32Array[], sampleRate: number, options?: Omit<PCMDuck, 'key'>): Float32Array;
 
 export function limitPCM(channels: readonly Float32Array[], sampleRate: number, options?: PCMLimiter): {

@@ -1018,13 +1018,24 @@ const wav = encodeWav(stereo, { format: 'float32' });
 
 | Event | Parameters |
 | --- | --- |
-| `impact` | Steel, rubber, wood or stone. `strength` defaults to 0.8. The force pulse length `contact` defaults by material and may be set from 0.0004 to 0.05 seconds. The impulse drives a modal body and a short, band-shaped transient. |
-| `rail` | Provide a speed curve in m/s. Wheel radius defaults to 0.46 m. Joint spacing defaults to 12.5 m, and 0 selects continuous welded rail. Default axle offsets are 0, 2.5, 12.6 and 15.1 m. `squeal` defaults to 0. Axle crossings excite the track at the integrated travel distance. |
+| `impact` | Steel, rubber, wood, stone, glass (a pane or a cup), bell (a cast bronze bell's hum, prime, tierce, quint and nominal, ringing for seconds) or cowbell (riveted sheet iron). `strength` defaults to 0.8. The force pulse length `contact` defaults by material and may be set from 0.0004 to 0.05 seconds. The impulse drives a modal body and a short, band-shaped transient. |
+| `rail` | Provide a speed curve in m/s. Wheel radius defaults to 0.46 m. Joint spacing defaults to 12.5 m, and 0 selects continuous welded rail. Default axle offsets are 0, 2.5, 12.6 and 15.1 m. `squeal` defaults to 0; pass a number from 0 to 1, or a level curve `[{at, level}]` that follows the track's curvature or a brake application. Axle crossings excite the track at the integrated travel distance. |
+| `motor` | A traction motor and its gear. Provide a shaft speed curve in RPM. The gear-mesh whine sits at RPM × `teeth` ÷ 60 (`teeth` defaults to 17) with sidebands at the shaft rate; `load` from 0 to 1 (default 0.6) sets the whine and hum; `supply` (default 0, direct current) adds an AC commutator motor's hum at twice that frequency, 16.7 Hz on Swiss lines. The cooling fan's air rises with speed. |
+| `water` | Running water as entrained bubbles ringing at about 3 ÷ radius Hz. `rate` bubbles a second defaults to 80 (a few for a fountain's drips, hundreds for a stream), `radius` bounds to [0.0015, 0.008] m and the surface wash `flow` to 0.5. |
+| `bird` | Song phrases of tonal syllables sweeping round `pitch` (800 to 9,000 Hz, default 4,200), `rate` syllables a second (default 7), `notes` per phrase (default 6), with pauses of 1.5 to 5 s between phrases. |
+| `step` | One footfall, heel then toe, on `surface` gravel, snow, wood, stone or metal; `strength` defaults to 0.7. Gravel and snow crunch with grain contacts; the others ring a short body. Give it about 0.4 s. |
+| `creak` | Stick-slip friction ringing a timber body, swelling and fading over the event. `rate` pulses a second defaults to 45 and `strength` to 0.6. |
 | `wind` | Provide a speed curve in m/s. `exposure` defaults to 0.7 and `gust` to 0.44. Pass `gust: 0` to use only the input speed variation. An optional `edgeDiameter` in metres enables speed-dependent shedding tone from an exposed obstacle. |
 | `rotor` | Provide a speed curve in RPM and a blade count. `tone` defaults to 0.35. The blade-passing frequency follows RPM × blade count ÷ 60. A separate broadband component supplies air and duct texture. |
 | `pluck`, `pad` | MIDI note numbers from 24 to 96, velocity from 0 to 1 (default 0.7) and tone from 0 to 1 (default 0.45). Plucks use a fractional-delay feedback string and pads use band-limited additive voices. |
 
-Each speed curve starts at event time zero and is linear between points. Track and event gain both default to 1.
+Each speed or level curve starts at event time zero and is linear between points. Track and event gain both default
+to 1. The new bodies follow published models: bubbles after K. van den Doel, "Physically Based Models for Liquid
+Sounds" (ACM TAP 2(4), 2005); gravel and snow after P. R. Cook, "Physically Informed Sonic Modeling" (Computer Music
+Journal 21(3), 1997) and "Modeling Bill's Gait" (AES 22nd Conference, 2002); song after N. H. Fletcher, "Bird song: a
+quantitative acoustic model" (J. Theor. Biol. 135, 1988); creaks after A. Akay, "Acoustics of friction" (JASA 111(4),
+2002); the gear whine after J. D. Smith, "Gear Noise and Vibration" (2003) and D. J. Thompson, "Railway Noise and
+Vibration" (2009).
 Panning uses equal power, with 0 centered. The score generator writes editable plucks, bass, pads and percussion.
 It defaults to tension and offers warm and motion arrangements. Use a cue to accent a result, leave space for an
 effect or resolve the theme. A space cue suppresses nearby lead and percussion attacks. Stereo stems are available

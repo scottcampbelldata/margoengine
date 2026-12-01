@@ -31,7 +31,31 @@ export type SoundEvent = SoundTime & ({
     readonly wheelRadius?: number;
     readonly jointSpacing?: number;
     readonly axles?: readonly number[];
-    readonly squeal?: number;
+    readonly squeal?: number | readonly SoundLevel[];
+} | {
+    readonly kind: 'motor';
+    readonly motion: readonly SoundSpeed[];
+    readonly teeth?: number;
+    readonly load?: number;
+    readonly supply?: number;
+} | {
+    readonly kind: 'water';
+    readonly rate?: number;
+    readonly radius?: readonly [number, number];
+    readonly flow?: number;
+} | {
+    readonly kind: 'bird';
+    readonly pitch?: number;
+    readonly rate?: number;
+    readonly notes?: number;
+} | {
+    readonly kind: 'step';
+    readonly surface: SoundSurface;
+    readonly strength?: number;
+} | {
+    readonly kind: 'creak';
+    readonly rate?: number;
+    readonly strength?: number;
 } | {
     readonly kind: 'pluck' | 'pad';
     readonly note: number;
@@ -39,7 +63,12 @@ export type SoundEvent = SoundTime & ({
     readonly tone?: number;
 });
 
-export type SoundMaterial = 'steel' | 'rubber' | 'wood' | 'stone';
+export interface SoundLevel {
+    readonly at: number;
+    readonly level: number;
+}
+
+export type SoundMaterial = 'steel' | 'rubber' | 'wood' | 'stone' | 'glass' | 'bell' | 'cowbell';
 
 export interface SoundProgram {
     readonly duration: number;
@@ -57,6 +86,8 @@ export interface SoundSpeed {
     readonly at: number;
     readonly speed: number;
 }
+
+export type SoundSurface = 'gravel' | 'snow' | 'wood' | 'stone' | 'metal';
 
 export interface SoundTrack {
     readonly id: string;

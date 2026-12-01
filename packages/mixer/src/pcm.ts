@@ -7,7 +7,10 @@
 // (https://www.itu.int/rec/R-REC-BS.1770): the four-phase interpolator for true peak. D. Lemire, "Streaming
 // maximum-minimum filter using no more than three comparisons per element", 2006 (https://arxiv.org/abs/cs/0610046):
 // the sliding minimum. A minimum over the look-ahead followed by a mean of the same length never exceeds the gain any
-// covered sample needs.
+// covered sample needs. J. W. Cooley and J. W. Tukey, "An Algorithm for the Machine Calculation of Complex Fourier
+// Series", Mathematics of Computation 19(90), 1965 (https://doi.org/10.2307/2003354), and A. V. Oppenheim and
+// R. W. Schafer, "Discrete-Time Signal Processing" (3rd ed., 2010), section 8.7.3: convolution by overlap-add of
+// zero-padded FFT blocks, for reverberation through a long impulse response (convolvePCM).
 import { dbToGain, gainToDb } from './dsp.js';
 import { measureTruePeak, peakPhases } from './true-peak.js';
 
@@ -241,6 +244,98 @@ export function limitPCM(
     truePeak = measureTruePeak(channels as Float32Array[]);
   }
   return { truePeak, reduction: Math.max(0, -gainToDb(lowest)) };
+}
+
+/** In-place radix-2 FFT of `re` + i `im` (length a power of two); `inverse` scales by 1 / length. */
+function fft(re: Float64Array, im: Float64Array, inverse: boolean): void {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      [re[i], re[j]] = [re[j], re[i]];
+      [im[i], im[j]] = [im[j], im[i]];
+    }
+  }
+  for (let size = 2; size <= n; size <<= 1) {
+    const angle = ((inverse ? 2 : -2) * Math.PI) / size,
+      wr = Math.cos(angle),
+      wi = Math.sin(angle);
+    for (let start = 0; start < n; start += size) {
+      let cr = 1,
+        ci = 0;
+      for (let k = 0; k < size / 2; k++) {
+        const a = start + k,
+          b = a + size / 2,
+          tr = re[b] * cr - im[b] * ci,
+          ti = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - tr;
+        im[b] = im[a] - ti;
+        re[a] += tr;
+        im[a] += ti;
+        const next = cr * wr - ci * wi;
+        ci = cr * wi + ci * wr;
+        cr = next;
+      }
+    }
+  }
+  if (inverse) for (let i = 0; i < n; i++) (re[i] /= n), (im[i] /= n);
+}
+
+/**
+ * Convolves `channels` with an impulse response (a room, a tunnel, a cabinet), in plain code by FFT overlap-add, so it
+ * runs in Node. The result is `input + impulse - 1` samples long and has as many channels as the wider of the two: a
+ * mono input through a stereo response gives stereo; otherwise channel counts must match. Linear, with no
+ * normalisation: scale the response or the result for level.
+ * @example
+ * const dry = [new Float32Array(48000).fill(0.1, 0, 480)];
+ * const room = [new Float32Array([1, 0, 0, 0.5]), new Float32Array([1, 0, 0.4, 0])];
+ * const wet = convolvePCM(dry, room); // two channels, 48003 samples
+ */
+export function convolvePCM(channels: readonly Float32Array[], impulse: readonly Float32Array[]): Float32Array[] {
+  const length = pcm(channels, 'Convolution input'),
+    taps = pcm(impulse, 'Impulse response');
+  if (channels.length !== impulse.length && channels.length !== 1 && impulse.length !== 1)
+    throw new RangeError(
+      `Convolution input has ${channels.length} channels and the response ${impulse.length}; give one of them 1 channel or match the counts`,
+    );
+  if (length === 0 || taps === 0) throw new RangeError('Convolution needs at least one input and one response sample');
+  const count = Math.max(channels.length, impulse.length),
+    total = length + taps - 1;
+  let size = 1;
+  while (size < 2 * taps) size <<= 1;
+  const hop = size - taps + 1;
+  // The response's spectrum per channel, once.
+  const spectra = impulse.map((channel) => {
+    const re = new Float64Array(size),
+      im = new Float64Array(size);
+    re.set(channel);
+    fft(re, im, false);
+    return [re, im] as const;
+  });
+  const out = Array.from({ length: count }, () => new Float32Array(total)),
+    re = new Float64Array(size),
+    im = new Float64Array(size);
+  for (let c = 0; c < count; c++) {
+    const source = channels[channels.length === 1 ? 0 : c],
+      [hr, hi] = spectra[impulse.length === 1 ? 0 : c],
+      target = out[c];
+    for (let start = 0; start < length; start += hop) {
+      re.fill(0);
+      im.fill(0);
+      re.set(source.subarray(start, Math.min(length, start + hop)));
+      fft(re, im, false);
+      for (let k = 0; k < size; k++) {
+        const r = re[k] * hr[k] - im[k] * hi[k];
+        im[k] = re[k] * hi[k] + im[k] * hr[k];
+        re[k] = r;
+      }
+      fft(re, im, true);
+      for (let k = 0, end = Math.min(size, total - start); k < end; k++) target[start + k] += re[k];
+    }
+  }
+  return out;
 }
 
 /**

@@ -37,7 +37,19 @@ export interface SoundSpeed {
   readonly speed: number;
 }
 
-export type SoundMaterial = 'steel' | 'rubber' | 'wood' | 'stone';
+/** A level at a moment of an event, for curves that change over it (a rail's curve squeal, say). */
+export interface SoundLevel {
+  /** Seconds from the beginning of this event. First point must be at 0. */
+  readonly at: number;
+  /** Level in [0, 1]. Linear between points, held after the last. */
+  readonly level: number;
+}
+
+/** Struck bodies: `glass` a pane or a cup, `bell` a cast bronze clock bell, `cowbell` a riveted sheet-iron bell. */
+export type SoundMaterial = 'steel' | 'rubber' | 'wood' | 'stone' | 'glass' | 'bell' | 'cowbell';
+
+/** What a footstep lands on. `gravel` and `snow` crunch with many grain contacts; the rest ring a short modal body. */
+export type SoundSurface = 'gravel' | 'snow' | 'wood' | 'stone' | 'metal';
 
 export type SoundEvent = SoundTime &
   (
@@ -75,8 +87,50 @@ export type SoundEvent = SoundTime &
         readonly jointSpacing?: number;
         /** Axle offsets in metres measured behind the first axle. Default [0, 2.5, 12.6, 15.1]. */
         readonly axles?: readonly number[];
-        /** Curve squeal level in [0, 1]. Default 0. */
-        readonly squeal?: number;
+        /** Curve squeal level in [0, 1], or a level curve over the event (by the track's curvature). Default 0. */
+        readonly squeal?: number | readonly SoundLevel[];
+      }
+    | {
+        readonly kind: 'motor';
+        /** Motor shaft speed in revolutions per minute. */
+        readonly motion: readonly SoundSpeed[];
+        /** Teeth on the pinion: the gear-mesh whine sits at shaft revolutions a second times this. Default 17. */
+        readonly teeth?: number;
+        /** Torque the motor gives, in [0, 1]: the whine and the magnetic hum grow with it. Default 0.6. */
+        readonly load?: number;
+        /** Supply frequency in Hz for an AC commutator motor (16.7 on Swiss lines); 0 for direct current. Default 0. */
+        readonly supply?: number;
+      }
+    | {
+        readonly kind: 'water';
+        /** Bubbles entrained a second: a few for a fountain's drips, hundreds for a mountain stream. Default 80. */
+        readonly rate?: number;
+        /** Smallest and largest bubble radius in metres; each rings at about 3 / radius Hz. Default [0.0015, 0.008]. */
+        readonly radius?: readonly [number, number];
+        /** Broadband wash of the moving surface, in [0, 1]. Default 0.5. */
+        readonly flow?: number;
+      }
+    | {
+        readonly kind: 'bird';
+        /** Middle pitch of the song in Hz, from 800 to 9,000. Default 4,200. */
+        readonly pitch?: number;
+        /** Syllables a second within a phrase, from 1 to 30. Default 7. */
+        readonly rate?: number;
+        /** Syllables in a phrase, from 1 to 40; phrases repeat with pauses over the event. Default 6. */
+        readonly notes?: number;
+      }
+    | {
+        readonly kind: 'step';
+        readonly surface: SoundSurface;
+        /** Normalized footfall strength in [0, 1]. Default 0.7. */
+        readonly strength?: number;
+      }
+    | {
+        readonly kind: 'creak';
+        /** Stick-slip pulses a second, from 5 to 400. Default 45. */
+        readonly rate?: number;
+        /** Normalized strength in [0, 1]. Default 0.6. */
+        readonly strength?: number;
       }
     | {
         readonly kind: 'pluck' | 'pad';

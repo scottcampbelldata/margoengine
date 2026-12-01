@@ -9,10 +9,12 @@ export type { SoundtrackCue, SoundtrackOptions } from './synthesis-compose.js';
 export type {
   RenderedSound,
   SoundEvent,
+  SoundLevel,
   SoundMaterial,
   SoundProgram,
   SoundRenderOptions,
   SoundSpeed,
+  SoundSurface,
   SoundTrack,
 } from './synthesis-types.js';
 

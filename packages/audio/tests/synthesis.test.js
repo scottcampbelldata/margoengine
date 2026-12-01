@@ -111,3 +111,79 @@ test('synthesis tunes a plucked A4 and limits invalid input before filling the t
     name: 'AbortError',
   });
 });
+
+test('synthesis puts a traction motor whine at shaft rate times teeth and its AC hum at twice the supply', () => {
+  const motion = [{ at: 0, speed: 1200 }];
+  const loaded = take({ kind: 'motor', motion, teeth: 17, load: 0.9 });
+  const idle = take({ kind: 'motor', motion, teeth: 17, load: 0 });
+  assert.ok(amplitude(loaded, 4000, 12000, 340) > 8 * amplitude(loaded, 4000, 12000, 380));
+  assert.ok(amplitude(loaded, 4000, 12000, 340) > 10 * amplitude(idle, 4000, 12000, 340));
+  const ac = take({ kind: 'motor', motion, supply: 16.7, load: 0.9 });
+  const dc = take({ kind: 'motor', motion, supply: 0, load: 0.9 });
+  assert.ok(amplitude(ac, 4000, 16000, 33.4) > 10 * amplitude(dc, 4000, 16000, 33.4));
+  assert.throws(() => take({ kind: 'motor', motion, teeth: 2 }), /gear teeth/);
+});
+
+test('synthesis follows a rail squeal level curve over the event', () => {
+  const base = { kind: 'rail', motion: [{ at: 0, speed: 8 }], jointSpacing: 0 };
+  const quiet = take({ ...base, squeal: 0 });
+  const rising = take({
+    ...base,
+    squeal: [
+      { at: 0, level: 0 },
+      { at: 0.5, level: 0 },
+      { at: 1.2, level: 1 },
+    ],
+  });
+  const tone = rising.map((sample, i) => sample - quiet[i]);
+  assert.ok(rms(tone, 0, 0.45 * rate) < 1e-9);
+  assert.ok(rms(tone, 1.4 * rate, 1.8 * rate) > 0.01);
+  assert.throws(() => take({ ...base, squeal: [{ at: 0, level: 2 }] }), /rail squeal/);
+});
+
+test('synthesis rings water bubbles at the Minnaert frequency of their radius', () => {
+  const bubbles = take({ kind: 'water', rate: 300, radius: [0.005, 0.005], flow: 0 }, { seed: 9 });
+  assert.ok(rms(bubbles, 4000, 28000) > 0.005);
+  assert.ok(amplitude(bubbles, 4000, 16000, 640) > 6 * amplitude(bubbles, 4000, 16000, 2000));
+  const none = take({ kind: 'water', rate: 0, flow: 0 });
+  assert.equal(none.some(Boolean), false);
+  assert.throws(() => take({ kind: 'water', radius: [0.01, 0.001] }), /largest bubble radius/);
+});
+
+test('synthesis sings bird phrases near their pitch with pauses between them', () => {
+  const song = take({ kind: 'bird', pitch: 4000, rate: 8, notes: 5 }, { seed: 3 });
+  const energy = (from, to) => {
+    let sum = 0;
+    for (let hertz = from; hertz <= to; hertz += 100) sum += amplitude(song, 0, 8000, hertz);
+    return sum;
+  };
+  assert.ok(energy(3000, 5000) > 8 * energy(500, 2500));
+  // One phrase of five syllables at eight a second ends by 0.7 s; the next waits at least 1.5 s more.
+  assert.ok(rms(song, 0, 0.6 * rate) > 0.01);
+  assert.equal(song.subarray(0.8 * rate, 2 * rate).some(Boolean), false);
+});
+
+test('synthesis crunches a gravel footstep and rings a short wooden one', () => {
+  const highs = (samples) => {
+    let sum = 0;
+    for (let i = 1; i < 0.2 * rate; i++) sum += (samples[i] - samples[i - 1]) ** 2;
+    return Math.sqrt(sum);
+  };
+  const gravel = take({ kind: 'step', surface: 'gravel' });
+  const wood = take({ kind: 'step', surface: 'wood' });
+  assert.ok(rms(gravel, 0, 0.15 * rate) > 0.01 && rms(wood, 0, 0.15 * rate) > 0.01);
+  assert.ok(highs(gravel) / rms(gravel, 0, 0.2 * rate) > 3 * (highs(wood) / rms(wood, 0, 0.2 * rate)));
+  assert.ok(rms(gravel, 0.6 * rate, 1.0 * rate) < 0.01 * rms(gravel, 0, 0.15 * rate));
+  assert.throws(() => take({ kind: 'step', surface: 'ice' }), /step surface/);
+  const creak = take({ kind: 'creak', rate: 40 });
+  assert.ok(rms(creak, 0.8 * rate, 1.2 * rate) > 0.001);
+});
+
+test('synthesis lets a bronze bell ring on long after a cowbell and a pane', () => {
+  const bell = take({ kind: 'impact', material: 'bell' });
+  const cowbell = take({ kind: 'impact', material: 'cowbell' });
+  const glass = take({ kind: 'impact', material: 'glass' });
+  assert.ok(rms(bell, 1.5 * rate, 1.9 * rate) > 20 * rms(cowbell, 1.5 * rate, 1.9 * rate));
+  assert.ok(amplitude(cowbell, 200, 4000, 545) > 4 * amplitude(cowbell, 200, 4000, 680));
+  assert.ok(rms(glass, 0, 800) > 0.005 && rms(glass, 0.5 * rate, 0.9 * rate) < 1e-4);
+});

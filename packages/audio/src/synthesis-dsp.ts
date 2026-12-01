@@ -1,5 +1,5 @@
 import { rangeError, typeError } from '../../shared/errors.js';
-import type { SoundSpeed } from './synthesis-types.js';
+import type { SoundLevel, SoundSpeed } from './synthesis-types.js';
 
 export const TAU = 2 * Math.PI;
 export const FRAME_LIMIT = 50_000_000;
@@ -63,6 +63,27 @@ export function speedCurve(points: readonly SoundSpeed[], duration: number, max:
     const end = curve[index + 1];
     return end ? mix(start.speed, end.speed, (time - start.at) / (end.at - start.at)) : start.speed;
   };
+}
+
+/** A constant in [0, 1], or a level curve over the event (linear between points, held after the last). */
+export function levelCurve(
+  value: number | readonly SoundLevel[],
+  duration: number,
+  name: string,
+): (time: number) => number {
+  if (typeof value === 'number') {
+    const level = bounded(value, 0, 1, name);
+    return () => level;
+  }
+  const curve = speedCurve(
+    list(value, 1, 4096, `${name} points`).map((point) => {
+      object(point, `${name} point`);
+      return { at: point.at, speed: bounded(point.level, 0, 1, name) };
+    }),
+    duration,
+    1,
+  );
+  return curve;
 }
 
 /** Efficient decaying sinusoid with instantaneous excitation. */

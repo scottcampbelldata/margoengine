@@ -342,6 +342,23 @@ console.log(mix.channels.length, mix.channels[0].length, mix.truePeak, mix.reduc
 options)` limits audio you mixed yourself, in place. A pan keeps a mono source at its level in the centre and at
 constant power elsewhere, so hard left is 3 dB louder in that one channel.
 
+`convolvePCM(channels, impulse)` puts audio through an impulse response offline, for example a tunnel or a hall from
+`roomImpulseResponse` (`@margoengine/mixer/reflections`). It uses FFT overlap-add (Cooley and Tukey 1965; Oppenheim and
+Schafer, "Discrete-Time Signal Processing", 3rd ed., 2010, section 8.7.3), so a response of seconds costs little. The
+result is input + response - 1 samples long. A mono input through a stereo response gives stereo; otherwise the channel
+counts must match. It is linear with no normalisation, so set the wet level yourself.
+
+```ts
+import {convolvePCM} from 'margoengine/mixer/pcm';
+import {roomImpulseResponse} from 'margoengine/mixer/reflections';
+
+const rate = 48000;
+const clap = new Float32Array(rate).fill(0.2, 0, 240);
+const tunnel = roomImpulseResponse(rate, {room: [5, 6, 100], reflection: 0.9, seconds: 2.5});
+const wet = convolvePCM([clap], tunnel);
+console.log(wet.length, wet[0].length);
+```
+
 The limiter takes the gain each sample needs from its own value and from the ITU-R BS.1770 four-phase interpolator,
 holds the minimum over the look-ahead (Lemire 2006) and averages it over the same length, so the gain is a ramp that is
 fully down when the peak arrives; the return follows the release time constant. Ducking follows Giannoulis, Massberg and

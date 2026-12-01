@@ -2,7 +2,7 @@
 // expected number is worked out from the test's own signals.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mixPCM, duckGain, limitPCM } from '@margoengine/mixer/pcm';
+import { mixPCM, duckGain, limitPCM, convolvePCM } from '@margoengine/mixer/pcm';
 import { measureTruePeak } from '@margoengine/mixer/worklet';
 
 const rate = 48000;
@@ -164,4 +164,26 @@ test('bad input is refused with what to change, and an abort is observed', () =>
   assert.throws(() => mixPCM({ clips, channels: 1, buses: {}, limiter: { ceiling: 3 } }), /ceiling/);
   assert.throws(() => mixPCM({ clips: [{ channels: [flat(0, 0.01)], pan: 1 }], channels: 1 }), /pan/);
   assert.throws(() => mixPCM({ clips, signal: AbortSignal.abort() }), { name: 'AbortError' });
+});
+
+test('convolvePCM matches direct convolution across many FFT blocks and spreads mono through a stereo response', () => {
+  let seed = 7;
+  const noise = (n) =>
+    Float32Array.from({ length: n }, () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648) * 2 - 1);
+  const input = noise(5000),
+    left = noise(700),
+    right = new Float32Array(700);
+  right[2] = 0.5;
+  const [wetLeft, wetRight] = convolvePCM([input], [left, right]);
+  assert.equal(wetLeft.length, 5000 + 700 - 1);
+  assert.equal(wetRight.length, wetLeft.length);
+  for (const n of [0, 1, 699, 1500, 3001, 5698]) {
+    let sum = 0;
+    for (let k = 0; k < left.length; k++) if (n - k >= 0 && n - k < input.length) sum += left[k] * input[n - k];
+    assert.ok(Math.abs(wetLeft[n] - sum) < 1e-4, `sample ${n}: ${wetLeft[n]} against ${sum}`);
+  }
+  // A delayed half-level tap is the input two samples late at half level.
+  for (const n of [2, 100, 4999]) assert.ok(Math.abs(wetRight[n] - 0.5 * input[n - 2]) < 1e-5);
+  assert.ok(Math.abs(wetRight[0]) < 1e-6 && Math.abs(wetRight[1]) < 1e-6);
+  assert.throws(() => convolvePCM([input, input, input], [left, right]), /match the counts/);
 });
