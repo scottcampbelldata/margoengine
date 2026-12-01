@@ -25,7 +25,7 @@ export class GaitCamera {
 export interface GaitOptions {
     path: readonly (readonly [number, number])[];
     speed?: number;
-    ground?: (x: number, z: number) => number;
+    ground?: (x: number, z: number, from?: number) => number;
     stature?: number;
     gazeDistance?: number;
     stabilisation?: number;
@@ -45,6 +45,14 @@ export interface GaitSample {
     finished: boolean;
 }
 
+export interface WalkableOptions {
+    maxStep?: number;
+    maxSlope?: number;
+    start?: number;
+    fallback?: (x: number, z: number) => number;
+    cell?: number;
+}
+
 export interface WallSliceOptions {
     floor?: number;
     heights?: readonly number[];
@@ -56,6 +64,11 @@ export function headExcursion(speed: number): {
 };
 
 export const stepFrequency: (speed: number) => number;
+
+export function walkableGround(meshes: readonly {
+    readonly positions: ArrayLike<number>;
+    readonly indices: ArrayLike<number>;
+}[], options?: WalkableOptions): (x: number, z: number, from?: number) => number;
 
 export function wallsFromTriangles(positions: ArrayLike<number>, indices: ArrayLike<number>, options?: WallSliceOptions): Float64Array;
 

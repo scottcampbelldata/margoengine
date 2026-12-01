@@ -38,8 +38,12 @@ export interface GaitOptions {
   path: readonly (readonly [number, number])[];
   /** Walking speed once under way, above 0 and up to 2.2 m/s, the measured range. Default 1.3. */
   speed?: number;
-  /** Height of the ground at `(x, z)`. A step is an edge in it: the eye drops or rises over the next step. Default 0. */
-  ground?: (x: number, z: number) => number;
+  /**
+   * Height of the ground at `(x, z)`. A step is an edge in it: the eye drops or rises over the next step. `from` is the
+   * height of the last footfall (undefined at the start), so a ground of several storeys ({@link walkableGround}) can
+   * answer the surface the walker steps onto, not a roof over it. Default 0.
+   */
+  ground?: (x: number, z: number, from?: number) => number;
   /** Stature of the walker; the eye is at 0.936 of it. Default 1.75. */
   stature?: number;
   /** Distance ahead along the walk the eyes look at. Above 0. Default 4, the far target of Peters et al. */
@@ -115,6 +119,107 @@ export function wallsFromTriangles(
     }
   }
   return Float64Array.from(out);
+}
+
+/** Options of {@link walkableGround}. */
+export interface WalkableOptions {
+  /** Highest step up a foot takes from the last footfall, metres. Default 0.45 (a carriage's entrance step). */
+  maxStep?: number;
+  /** Steepest surface walked on, degrees from level. Default 40. */
+  maxSlope?: number;
+  /** Height the walk starts from, when its first point has more than one surface over it. Default the highest. */
+  start?: number;
+  /** Height where no surface lies under a point (open ground). Default: such a point is an error. */
+  fallback?: (x: number, z: number) => number;
+  /** Side of the grid cells the triangles are filed in, metres. Default 1. */
+  cell?: number;
+}
+
+/**
+ * The ground a walker stands on, from the loaded meshes' own triangles (positions xyz, indices three a triangle; y up,
+ * world or the walk's frame): at `(x, z)` the highest surface no steeper than `maxSlope` that lies no more than
+ * `maxStep` above the last footfall, so a carriage's floor, its entrance steps, a platform and a station's floors are
+ * walked as modelled, and the roof over a floor is never stepped onto. Give it as {@link GaitOptions.ground}.
+ * Each point is a vertical ray down through the triangles filed in its grid cell (barycentric test, Moller and
+ * Trumbore, "Fast, minimum storage ray-triangle intersection", JGT 2(1), 1997).
+ * @throws RangeError for no meshes, a mesh whose indices or positions do not hold whole triangles, or settings out of
+ *   range; the ground it returns throws RangeError for a point with no surface and no `fallback`.
+ */
+export function walkableGround(
+  meshes: readonly { readonly positions: ArrayLike<number>; readonly indices: ArrayLike<number> }[],
+  options: WalkableOptions = {},
+): (x: number, z: number, from?: number) => number {
+  const { maxStep = 0.45, maxSlope = 40, start, fallback, cell = 1 } = options;
+  if (
+    !meshes.length ||
+    !(maxStep >= 0 && maxStep < 10) ||
+    !(maxSlope >= 0 && maxSlope < 90) ||
+    !(cell > 0 && cell <= 100) ||
+    (start !== undefined && !Number.isFinite(start)) ||
+    meshes.some((m) => m.indices.length % 3 !== 0 || m.positions.length % 3 !== 0)
+  )
+    throw new RangeError(
+      'Invalid walkable ground; pass meshes of whole triangles, a maxStep from 0 to 10 m, a maxSlope under 90 degrees and a cell above 0',
+    );
+  const level = Math.cos((maxSlope * Math.PI) / 180),
+    tris: number[] = [],
+    grid = new Map<string, number[]>();
+  for (const { positions: p, indices } of meshes)
+    for (let t = 0; t < indices.length; t += 3) {
+      const a = indices[t] * 3,
+        b = indices[t + 1] * 3,
+        c = indices[t + 2] * 3,
+        ux = p[b] - p[a],
+        uy = p[b + 1] - p[a + 1],
+        uz = p[b + 2] - p[a + 2],
+        vx = p[c] - p[a],
+        vy = p[c + 1] - p[a + 1],
+        vz = p[c + 2] - p[a + 2],
+        nx = uy * vz - uz * vy,
+        ny = uz * vx - ux * vz,
+        nz = ux * vy - uy * vx,
+        l = Math.hypot(nx, ny, nz);
+      // A walked surface faces up (either winding: a floor is walked whichever way its triangles turn).
+      if (!(l > 0) || Math.abs(ny) / l < level) continue;
+      const k = tris.length / 9;
+      tris.push(p[a], p[a + 1], p[a + 2], p[b], p[b + 1], p[b + 2], p[c], p[c + 1], p[c + 2]);
+      const x0 = Math.floor(Math.min(p[a], p[b], p[c]) / cell),
+        x1 = Math.floor(Math.max(p[a], p[b], p[c]) / cell),
+        z0 = Math.floor(Math.min(p[a + 2], p[b + 2], p[c + 2]) / cell),
+        z1 = Math.floor(Math.max(p[a + 2], p[b + 2], p[c + 2]) / cell);
+      for (let i = x0; i <= x1; i++)
+        for (let j = z0; j <= z1; j++) {
+          const key = `${i},${j}`;
+          const list = grid.get(key);
+          if (list) list.push(k);
+          else grid.set(key, [k]);
+        }
+    }
+  return (x, z, from) => {
+    const cap = from !== undefined ? from + maxStep : (start ?? Infinity) + (start !== undefined ? maxStep : 0);
+    let best = -Infinity;
+    for (const k of grid.get(`${Math.floor(x / cell)},${Math.floor(z / cell)}`) ?? []) {
+      const o = k * 9,
+        ax = tris[o],
+        az = tris[o + 2],
+        e1x = tris[o + 3] - ax,
+        e1z = tris[o + 5] - az,
+        e2x = tris[o + 6] - ax,
+        e2z = tris[o + 8] - az,
+        det = e1x * e2z - e2x * e1z;
+      if (Math.abs(det) < 1e-12) continue;
+      const px = x - ax,
+        pz = z - az,
+        u = (px * e2z - e2x * pz) / det,
+        v = (e1x * pz - px * e1z) / det;
+      if (u < -1e-9 || v < -1e-9 || u + v > 1 + 1e-9) continue;
+      const y = tris[o + 1] + u * (tris[o + 4] - tris[o + 1]) + v * (tris[o + 7] - tris[o + 1]);
+      if (y <= cap + 1e-9 && y > best) best = y;
+    }
+    if (best > -Infinity) return fallback ? Math.max(best, Math.min(fallback(x, z), cap)) : best;
+    if (fallback) return fallback(x, z);
+    throw new RangeError(`No walkable surface under (${x.toFixed(2)}, ${z.toFixed(2)}); give walkableGround a fallback`);
+  };
 }
 
 /** The walker at one moment. The arrays are reused: read them, do not keep them. */
@@ -194,7 +299,7 @@ export class GaitCamera {
   private readonly stable: number;
   private readonly spread: number;
   private readonly seed: number;
-  private readonly ground: (x: number, z: number) => number;
+  private readonly ground: (x: number, z: number, from?: number) => number;
   private readonly walls?: Float64Array;
   /** The walls by grid cell (`cell` metres square from `gridX`, `gridZ`): `cellStart[c]` to `cellStart[c + 1]` in `cellWalls`. */
   private gridX = 0;
@@ -355,8 +460,8 @@ export class GaitCamera {
   private advance(): void {
     this.step(this.state, STEP, true);
   }
-  private height(x: number, z: number): number {
-    const y = this.ground(x, z);
+  private height(x: number, z: number, from?: number): number {
+    const y = this.ground(x, z, from);
     if (!Number.isFinite(y))
       throw new RangeError('Invalid ground height; return a finite number for every point of the walk');
     return y;
@@ -380,7 +485,7 @@ export class GaitCamera {
       const index = Math.floor(s.phase) - 1,
         f = stepFrequency(s.speed),
         p = this.at2(s.distance + (f > 0 ? s.speed / f / 2 : 0)),
-        y = this.height(p[0], p[1]);
+        y = this.height(p[0], p[1], s.to);
       this.steps.push({
         time: s.time - ((s.phase - Math.floor(s.phase)) * s.scale) / Math.max(f, 1e-9),
         index,

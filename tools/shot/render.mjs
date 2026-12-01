@@ -377,7 +377,8 @@ export const shotStep = async ({
 };
 
 /** How long the tool waits for the page to load or to ask for a frame, ms; an error on the page ends a wait at once. */
-export const PAGE_TIMEOUT_MS = 180_000;
+// A heavy scene over a slow link (a film read from the NAS on a laptop) may take longer: MARGO_SHOT_PAGE_TIMEOUT_MS.
+export const PAGE_TIMEOUT_MS = Number(process.env.MARGO_SHOT_PAGE_TIMEOUT_MS) || 180_000;
 
 /**
  * Watches an open page: its errors as they come (uncaught exceptions and console errors), the files it loads from its

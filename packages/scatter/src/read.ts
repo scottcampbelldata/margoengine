@@ -79,6 +79,11 @@ export interface ScatterReadOptions {
    * resolves thin blades with its own samples). Costs one compute pass and a read of 36 bytes a vertex.
    */
   readonly pose?: boolean;
+  /**
+   * The LOD rings to read, by index (0 the nearest). Default all. A camera check that needs only the trees near the lens
+   * reads rings 0 and 1 and skips copying the far ring's instances, by far the most; the rings left out come back empty.
+   */
+  readonly rings?: readonly number[];
 }
 
 /**
@@ -99,10 +104,12 @@ export interface ScatterReadOptions {
 export async function readScatter(
   engine: EngineKernel,
   scatter: Scatter,
-  { signal, pose = false }: ScatterReadOptions = {},
+  { signal, pose = false, rings: only }: ScatterReadOptions = {},
 ): Promise<ScatterReadout> {
   signal?.throwIfAborted();
   if (typeof pose !== 'boolean') throw new TypeError('readScatter pose must be true or false');
+  if (only !== undefined && !(Array.isArray(only) && only.every((r) => Number.isInteger(r) && r >= 0)))
+    throw new TypeError('readScatter rings must be an array of ring indices from 0');
   const device = (engine as { gpu?: GPUDevice })?.gpu,
     parts = typeof scatter?.velocityParts === 'function' ? scatter.velocityParts() : undefined;
   if (!device || !parts)
@@ -115,7 +122,7 @@ export async function readScatter(
     windBefore = parts.windBefore.slice(),
     swayBefore = parts.swayBefore.slice(),
     { instances, commands } = parts.cull,
-    sizes = instances.map((b) => b.size),
+    sizes = instances.map((b, i) => (only && !only.includes(i) ? 0 : b.size)),
     total = 64 + sizes.reduce((a, b) => a + b, 0),
     buffer = device.createBuffer({ size: total, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   let words: Uint32Array;
@@ -124,7 +131,7 @@ export async function readScatter(
     encoder.copyBufferToBuffer(commands, 0, buffer, 0, 60);
     let at = 64;
     instances.forEach((b, i) => {
-      encoder.copyBufferToBuffer(b, 0, buffer, at, sizes[i]);
+      if (sizes[i]) encoder.copyBufferToBuffer(b, 0, buffer, at, sizes[i]);
       at += sizes[i];
     });
     device.queue.submit([encoder.finish()]);

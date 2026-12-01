@@ -16,6 +16,7 @@ export interface ScatterPosedRing {
 export interface ScatterReadOptions {
     readonly signal?: AbortSignal;
     readonly pose?: boolean;
+    readonly rings?: readonly number[];
 }
 
 export interface ScatterReadRing {
@@ -37,7 +38,7 @@ export function poseFrame(values: ArrayLike<number>, windBefore: ArrayLike<numbe
 
 export const poseKernel: (source: string, pose: (code: string, binding: number) => string) => string;
 
-export function readScatter(engine: EngineKernel, scatter: Scatter, { signal, pose }?: ScatterReadOptions): Promise<ScatterReadout>;
+export function readScatter(engine: EngineKernel, scatter: Scatter, { signal, pose, rings: only }?: ScatterReadOptions): Promise<ScatterReadout>;
 
 // Not exported from this entry, but used by the exports above:
 

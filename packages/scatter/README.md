@@ -1331,6 +1331,8 @@ CPU, one list per LOD ring (near, middle, far), as column-major 4 x 4 world tran
 ground tilt of `alignToGround`, the same placement the vertex stage applies. It also gives the scatter's colour,
 roughness and metalness. `@margoengine/voxel-pathtracer/from-engine` takes the result as a `scatter` source, so a
 path-traced frame holds the field the camera sees; `InstancePicker` takes a ring's `transforms` as they are.
+`rings: [0, 1]` reads only those rings and copies nothing of the others (they come back empty): a camera check that
+needs the trees near the lens skips the far ring, which holds most of a forest's instances.
 
 ```ts
 import { Engine, box } from '@margoengine/core';

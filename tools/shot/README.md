@@ -85,7 +85,7 @@ Exit codes: 0 rendered and identical (and every look check passed and, with `--e
 checks), 1 failed (the determinism check names the first differing frame; a master check names itself), 2 a bad
 option or shot file, 3 rendered but a look check failed (`look.md` says which; frames and master are kept).
 
-Environment: `MARGO_SHOT_OUT` (the folder that holds the day folders), `MARGO_BROWSER`.
+Environment: `MARGO_SHOT_OUT` (the folder that holds the day folders), `MARGO_BROWSER`, `MARGO_SHOT_PAGE_TIMEOUT_MS` (how long a page may take to load or ask for a frame, default 180000; a heavy film read over the network takes longer).
 
 ## Files
 

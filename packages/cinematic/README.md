@@ -318,6 +318,23 @@ const walk = new GaitCamera({path: [[1, 1.5], [1, 6]], ground: () => 1.05, statu
 console.log(walk.at(walk.duration).position); // [1, 2.66, 2.75]: the eye 1.61 m over the floor, held a radius inside
 ```
 
+`walkableGround(meshes, {maxStep, maxSlope, start, fallback, cell})` is the ground of a walk through modelled floors: the
+meshes' own triangles (a carriage's floor and entrance steps, a platform, a station's floors), each point the highest
+surface no steeper than `maxSlope` (default 40 degrees) that lies at most `maxStep` (default 0.45 m) over the last
+footfall, which `GaitCamera` passes its `ground` as a third argument, so the roof over a floor is never stood on and a
+step down is walked as modelled. `start` is the height the walk sets out from; `fallback` answers open ground with no
+mesh under it (the measured terrain). The triangles are filed in a grid of `cell` metres (default 1) and each point is
+a vertical ray through the few in its cell.
+
+```ts
+import {GaitCamera, walkableGround} from 'margoengine/cinematic/gait';
+// A carriage floor at 1.05 m under a roof at 3.6 m, its step at 0.62 m and a platform at 0.35 m, two triangles each.
+const quad = (x0: number, x1: number, y: number) => ({positions: [x0, y, -8, x1, y, -8, x1, y, 8, x0, y, 8], indices: [0, 1, 2, 0, 2, 3]});
+const ground = walkableGround([quad(0, 2.6, 1.05), quad(0, 2.6, 3.6), quad(2.6, 2.9, 0.62), quad(2.9, 8, 0.35)], {start: 1.05, fallback: () => 0});
+const walk = new GaitCamera({path: [[1, 0], [6, 0]], ground, stature: 1.72});
+console.log(walk.at(0).position[1], walk.at(walk.duration).position[1]); // 2.66 over the floor, 1.96 over the platform
+```
+
 `at(time)` returns the eye `position`, the `target`, the head's `bob`, `speed`, `distance`, `phase` (steps, with the fraction) and `finished`; its arrays are reused. The walk runs on a fixed 1/240 s clock from its start, so a moment is the same at any frame rate, and reading an earlier time replays it. `stepFrequency(speed)` and `headExcursion(speed)` give the measured curves.
 
 The motion is measured, not chosen:

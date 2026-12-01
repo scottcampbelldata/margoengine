@@ -334,3 +334,40 @@ export const instancing = {
   },
 };
 export { instancedShader };
+
+/**
+ * A mesh with each of its instances' copies as one triangle list in the instances' space: positions xyz through each
+ * column-major 4 x 4 of `instances` (16 floats an instance, as EXT_mesh_gpu_instancing reads them and modelLightmapMeshes
+ * gives them), indices offset by a copy's vertices. Without instances, the mesh's own arrays copied. For what needs a
+ * model's triangles on the CPU: a walker's floors and walls, a light bake's occluders, a camera check.
+ * @throws RangeError when the positions, indices or instances are not whole vectors, triangles and matrices.
+ * @example
+ * const { positions, indices } = expandInstances([0, 0, 0, 1, 0, 0, 0, 1, 0], [0, 1, 2], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 0, 0, 1]);
+ * console.log(positions[0], indices.length); // 5 3
+ */
+export function expandInstances(
+  positions: ArrayLike<number>,
+  indices: ArrayLike<number>,
+  instances?: ArrayLike<number> | null,
+): { positions: Float32Array; indices: Uint32Array } {
+  if (positions.length % 3 || indices.length % 3 || (instances && instances.length % 16))
+    throw new RangeError('expandInstances needs xyz positions, whole triangles and 16 floats an instance');
+  if (!instances || !instances.length) return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) };
+  const count = instances.length / 16,
+    n = positions.length / 3,
+    out = new Float32Array(positions.length * count),
+    tris = new Uint32Array(indices.length * count);
+  for (let k = 0; k < count; k++) {
+    const m = k * 16;
+    for (let v = 0; v < positions.length; v += 3) {
+      const x = positions[v],
+        y = positions[v + 1],
+        z = positions[v + 2],
+        o = k * positions.length + v;
+      for (let r = 0; r < 3; r++)
+        out[o + r] = instances[m + r] * x + instances[m + 4 + r] * y + instances[m + 8 + r] * z + instances[m + 12 + r];
+    }
+    for (let t = 0; t < indices.length; t++) tris[k * indices.length + t] = indices[t] + k * n;
+  }
+  return { positions: out, indices: tris };
+}

@@ -149,6 +149,20 @@ engine.start();
 An instance costs one core mesh plus one per primitive, shows up in `model.nodes` and `model.meshes`, can be moved like
 any node, and counts toward `maxNodes` (default 100,000).
 
+`expandInstances(positions, indices, instances?)` from `@margoengine/gltf/pbr-instancing` gives a mesh with every
+instanced copy as one triangle list: each copy's positions through its column-major 4 x 4 (16 floats an instance, as
+`@margoengine/lightmap/mesh` `modelLightmapMeshes` returns them) and its indices offset by the copies before it. For
+what needs a model's triangles on the CPU: a walker's floors and walls, a light bake's occluders, a camera check.
+
+```ts
+import { expandInstances } from 'margoengine/gltf/pbr-instancing';
+
+const triangle = [0, 0, 0, 1, 0, 0, 0, 1, 0];
+const moved = (x: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1];
+const { positions, indices } = expandInstances(triangle, [0, 1, 2], [...moved(5), ...moved(-2)]);
+console.log(positions.length, indices); // 18 Uint32Array(6) [0, 1, 2, 3, 4, 5]
+```
+
 ### Any file, without choosing a loader
 
 `loadAuto` from `@margoengine/gltf/auto` reads the file, runs the light loader with only the entries that file calls for,

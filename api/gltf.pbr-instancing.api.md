@@ -33,6 +33,11 @@ export class PBRInstances {
     bounds(node: ArrayLike<number>, vertices: Float32Array, out: Float32Array): void;
 }
 
+export function expandInstances(positions: ArrayLike<number>, indices: ArrayLike<number>, instances?: ArrayLike<number> | null): {
+    positions: Float32Array;
+    indices: Uint32Array;
+};
+
 export function instancedShader(code: string): string;
 
 export const instancing: {

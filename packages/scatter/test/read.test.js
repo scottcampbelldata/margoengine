@@ -121,3 +121,55 @@ test('readScatter without a drawn scatter on a WebGPU engine is a state error', 
   const signal = AbortSignal.abort(new Error('stop'));
   await assert.rejects(readScatter({}, {}, { signal }), /stop/);
 });
+
+test('readScatter rings: only the rings asked for are copied from the GPU, the others come back empty', async () => {
+  // A fake device: buffers hold bytes, a copy moves them, a map reads them.
+  globalThis.GPUBufferUsage ??= { COPY_DST: 8, COPY_SRC: 4, MAP_READ: 1, STORAGE: 128, UNIFORM: 64 };
+  globalThis.GPUMapMode ??= { READ: 1 };
+  const copied = [];
+  const buffer = (bytes) => ({ size: bytes.byteLength, bytes, mapAsync: async () => {}, getMappedRange: () => bytes.buffer, unmap() {}, destroy() {} });
+  const device = {
+    createBuffer: ({ size }) => buffer(new Uint8Array(size)),
+    createCommandEncoder: () => ({
+      copyBufferToBuffer(from, at, to, into, size) {
+        copied.push(size);
+        to.bytes.set(from.bytes.subarray(at, at + size), into);
+      },
+      finish: () => ({}),
+    }),
+    queue: { submit() {} },
+  };
+  // Three rings of 4 instance slots (8 floats each); ring 0 holds one instance at (1, 2, 3), ring 2 two.
+  const ring = (list) => {
+    const f = new Float32Array(32);
+    list.forEach(([x, y, z], k) => f.set([x, y, z, 1, 0, 2048 * 4096 + 2048, 0, 0], k * 8));
+    return buffer(new Uint8Array(f.buffer));
+  };
+  const words = new Uint32Array(16);
+  words[1] = 1;
+  words[6] = 0;
+  words[11] = 2;
+  const values = new Float32Array(80);
+  values[72] = 0;
+  const geometry = { positions: new Float32Array(9), indices: new Uint32Array(0) };
+  const scatter = {
+    velocityParts: () => ({
+      values,
+      windBefore: new Float32Array(4),
+      swayBefore: new Float32Array(4),
+      cull: { instances: [ring([[1, 2, 3]]), ring([]), ring([[5, 0, 0], [6, 0, 0]])], commands: buffer(new Uint8Array(words.buffer)) },
+      geometries: [geometry, geometry, geometry],
+    }),
+    options: {},
+  };
+  const near = await readScatter({ gpu: device }, scatter, { rings: [0] });
+  assert.deepEqual(copied, [60, 128]);
+  assert.equal(near.rings[0].transforms.length, 16);
+  assert.deepEqual(Array.from(near.rings[0].transforms.slice(12, 15)), [1, 2, 3]);
+  assert.equal(near.rings[2].transforms.length, 0);
+  copied.length = 0;
+  const all = await readScatter({ gpu: device }, scatter);
+  assert.deepEqual(copied, [60, 128, 128, 128]);
+  assert.equal(all.rings[2].transforms.length, 32);
+  await assert.rejects(readScatter({ gpu: device }, scatter, { rings: [-1] }), TypeError);
+});
