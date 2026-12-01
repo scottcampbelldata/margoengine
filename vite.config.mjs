@@ -179,12 +179,23 @@ export function assetLibraryRoot(env = process.env, repo) {
   return resolve(env.MARGO_ASSET_LIBRARY || resolve(mainCheckout(repo), '../../Assets/blender-library'));
 }
 
-export function assetLibrary({ root = assetLibraryRoot() } = {}) {
+/**
+ * A film's own bakes, caches and renders live outside the checkout too, in one folder a film (Scott, 2026-12-01:
+ * Movies/<Film>): `MARGO_FILM_CACHE`, or else the checkout's `test-results/film-cache`. Served read-only at
+ * `/film-cache/` like the library, so a page reads its bakes where the film's bake tool wrote them.
+ */
+export const FILM_CACHE_PREFIX = '/film-cache/';
+
+export function filmCacheRoot(env = process.env, repo = fileURLToPath(new URL('.', import.meta.url))) {
+  return resolve(env.MARGO_FILM_CACHE || resolve(repo, 'test-results', 'film-cache'));
+}
+
+export function assetLibrary({ root = assetLibraryRoot(), prefix = ASSET_LIBRARY_PREFIX, name = 'margo-asset-library' } = {}) {
   return {
-    name: 'margo-asset-library',
+    name,
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
-        if (!request.url?.startsWith(ASSET_LIBRARY_PREFIX)) return next();
+        if (!request.url?.startsWith(prefix)) return next();
         const send = (status, text) => {
           response.statusCode = status;
           response.setHeader('Content-Type', 'text/plain; charset=utf-8');
@@ -193,7 +204,7 @@ export function assetLibrary({ root = assetLibraryRoot() } = {}) {
         if (request.method !== 'GET' && request.method !== 'HEAD') return send(405, 'read only');
         let name;
         try {
-          name = decodeURIComponent(request.url.slice(ASSET_LIBRARY_PREFIX.length).split(/[?#]/)[0]);
+          name = decodeURIComponent(request.url.slice(prefix.length).split(/[?#]/)[0]);
         } catch {
           return send(400, 'bad path');
         }
@@ -201,7 +212,7 @@ export function assetLibrary({ root = assetLibraryRoot() } = {}) {
         try {
           base = realpathSync.native(root);
         } catch {
-          return send(404, `no asset library at ${root} (set MARGO_ASSET_LIBRARY)`);
+          return send(404, `no folder at ${root} for ${prefix} (set MARGO_ASSET_LIBRARY or MARGO_FILM_CACHE)`);
         }
         const file = resolve(base, name),
           rel = relative(base, file);
@@ -227,7 +238,12 @@ export function assetLibrary({ root = assetLibraryRoot() } = {}) {
 const servedOnly = servedFilesWatch();
 
 export default defineConfig({
-  plugins: [servedOnly.plugin, rootToQuickstart, assetLibrary()],
+  plugins: [
+    servedOnly.plugin,
+    rootToQuickstart,
+    assetLibrary(),
+    assetLibrary({ root: filmCacheRoot(), prefix: FILM_CACHE_PREFIX, name: 'margo-film-cache' }),
+  ],
   optimizeDeps: {
     entries: [
       '**/*.html',

@@ -4,13 +4,14 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openBrowser } from '../../scripts/browser.js';
-import { assetLibraryRoot } from '../../vite.config.mjs';
+import { filmCacheRoot } from '../../vite.config.mjs';
 
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const passes = arg('passes', null);
 const only = arg('only', null);
 // The film's FOLDERS.bakes (last-train.js), where the film reads its bakes.
-const out = join(assetLibraryRoot(), 'showcase-films', 'last-tram-2', 'bakes', 'film');
+// Into the film's cache (MARGO_FILM_CACHE: the film's own folder), where the page reads them at /film-cache/.
+const out = join(filmCacheRoot(), 'bakes', 'film');
 mkdirSync(out, { recursive: true });
 
 const browser = await openBrowser({ startPath: '/examples/showcase-films/last-train.html', openPath: '/tools/shot/blank.html', port: 'free' });
