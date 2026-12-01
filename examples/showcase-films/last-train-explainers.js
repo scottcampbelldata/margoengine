@@ -6,7 +6,8 @@
 // name the assets document (alpine-railway/explainers/stone-timber/LABEL.md, source/viaduct-fit.json and gallery-fit.json,
 // the machines lane's notes); the simulations are the physics and weather packages' own: C4f and C5 on masonryArch and
 // sandBox, C9's inrush on the shallow-water solver with sediment, C10's avalanche over the gallery, C12's plume on the
-// GPU particles, C20's snow cover and snowfall. The timing is engine-free and tested (last-train-motion.js); the scenes
+// GPU particles, C20's snow cover and snowfall; C15's shell an x-ray (gltf/ghost). The timing is engine-free and
+// tested (last-train-motion.js); the scenes
 // are not yet seen on a render (the dev PC), so each needs its first look.
 import { boxGeometry, applyMatrix4 } from '@margoengine/geometry';
 import { loadMargo } from '@margoengine/blender';
@@ -53,18 +54,21 @@ export const EXPLAINERS = {
   'c10-gallery': { seconds: 13, where: 'valley', assets: [[STONE, 'c10-avalanche-gallery']], anchor: 'root', masts: true, orbit: [1.4, 0.015, 1.3, 0.45, 40], play: 'avalanche' },
   'c12-plough': { seconds: 26, where: 'valley', assets: [[MACHINES, 'c12-rotary-plough']], anchor: { line: 230, out: 0 }, focus: [/^C12_Chute_Exit$/, /wheel/i], orbit: [0.9, 0.015, 2.5, 0.25, 40], play: 'plough' },
   'c14-hydro': { seconds: 23, where: 'valley', assets: [[MACHINES, 'c14-hydro-chain']], anchor: { station: [520, -260] }, hideAsset: [/808/], orbit: [0.2, 0.01, 1.2, 0.5, 40], play: 'hydro' },
-  'c15-machine-room': { seconds: 10, where: 'studio', assets: [[MACHINES, 'c15-loco-equipment']], train: true, orbit: [1.2, 0.03, 2.2, 0.35, 38], play: 'xray' },
+  'c15-machine-room': { seconds: 10, where: 'studio', assets: [[MACHINES, 'c15-loco-equipment']], train: true, orbit: [1.2, 0.03, 2.2, 0.35, 38] },
   'c16-articulated': { seconds: 31, where: 'studio', assets: [[MACHINES, 'c16-articulated-loco']], orbit: [0.4, 0.02, 1.6, 0.6, 38] },
   'c17-clock': { seconds: 14, where: 'valley', assets: [[STONE, 'c17-station-clock']], anchor: { station: [4, 7.5], lift: 3.4 }, orbit: [0.3, 0.008, 3, 0.05, 30], play: 'clock' },
   // C20: no asset of its own but the gallery (a shelter for the cover): our line by the gallery under deep snow, snow
   // falling, the train coming through.
   'c20-winter': { seconds: 34, where: 'valley', assets: [[STONE, 'c10-avalanche-gallery']], anchor: 'root', masts: true, train: (t) => -66 + t, play: 'winter' },
 };
-// C15's cut-away (LOG 22: the train's louvres and doors are separate objects the x-ray must also ghost; the bogies still
-// carry placeholder motor cylinders and the cab a simple desk, which the machine room replaces). Margo's glTF
-// materials take no opacity at run time yet (the x-ray material lane is building it): until then the body's near side
-// is cut away, and the machine room is outlined through what is left.
-export const C15_HIDE = [/^Loco_.*(Louvre|Louver)/i, /^Loco_.*Door/i, /^Loco_Bogie.*(Motor|Cylinder)/i, /^Loco_.*(CabDesk|Desk)/i];
+// C15's x-ray (@margoengine/gltf/ghost): the locomotive's shell fades to the XRAY look over 1.5 to 3.5 s, showing the
+// machine room inside. The shell is what train-lod0.glb names Loco_Body (the body, roof and cab, the simple cab desk
+// merged in it, so it fades with the body), Loco_CabDoor_LF/LR/RF/RR_geo and Loco_louvre_black and _livL (LOG 22:
+// separate objects the x-ray must ghost too); the pantographs and insulator stay solid. The bogie frames
+// (Loco_Bogie_F_geo, _R_geo) carry the placeholder motor cylinders merged in, so they are hidden and the machine
+// room's own motors stand on the wheelsets, as the machines lane staged them (LOG 16).
+export const C15_SHELL = /^Loco_(Body|CabDoor_|louvre_)/;
+export const C15_HIDE = [/^Loco_Bogie_[FR]_geo$/];
 
 const params = new URLSearchParams(globalThis.location?.search ?? '');
 /** The explainer the page plays (?explainer=), or null. */
@@ -140,18 +144,18 @@ export async function mountExplainer(engine, id, film = null, { signal } = {}) {
     }
   }
 
-  // C15: the locomotive round its machine room (studio).
-  let xray = null;
+  // C15: the locomotive round its machine room (studio), its shell ghosted; the rest of the consist left out.
+  let shell = null;
   if (spec.train === true) {
     const train = await loadGLTF(engine, file(TRAIN), { decoders: { instancing }, signal, maxDownloadBytes: 2 ** 31 });
     models.push(train);
-    for (const node of train.nodes) {
+    for (const node of new Set(train.primitives.map((p) => p.node))) {
       const name = node.name ?? '';
-      if (/^(Car|Van)/.test(name) || C15_HIDE.some((p) => p.test(name))) node.visible = false;
+      if (!name.startsWith('Loco_') || C15_HIDE.some((p) => p.test(name))) node.visible = false;
     }
-    const { XRaySelection } = await import('@margoengine/selection/xray');
-    xray = XRaySelection.attach(engine, { color: [1, 0.72, 0.3], xray: { color: [0.55, 0.8, 1], dash: 4, opacity: 0.8 } });
-    xray.set(models[0].nodes.filter((n) => n.name));
+    const [{ ghost, XRAY }, { OIT }] = await Promise.all([import('@margoengine/gltf/ghost'), import('@margoengine/oit')]);
+    shell = ghost(train, (p) => C15_SHELL.test(p.node.name ?? ''), { ...XRAY, fade: 0 });
+    OIT.attach(engine).add(train);
   }
 
   // The camera: an orbit about the focus that never stops, kept above the ground in the valley.
@@ -182,6 +186,7 @@ export async function mountExplainer(engine, id, film = null, { signal } = {}) {
     apply(time, frames) {
       const t = Math.max(0, time);
       motion?.(t, frames);
+      if (shell) shell.fade = Math.min(1, Math.max(0, (t - 1.5) / 2));
       const view = winter
         ? winter.camera(t, frames)
         : portal && t < spec.portal
@@ -190,7 +195,7 @@ export async function mountExplainer(engine, id, film = null, { signal } = {}) {
       labels?.apply(view, t);
       return view;
     },
-    dispose: () => xray?.dispose(),
+    dispose: () => shell?.dispose(),
   };
 }
 

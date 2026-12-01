@@ -99,6 +99,17 @@ test('every asset explainer the cut splices in is one the explainer page makes, 
   }
 });
 
+test("C15 ghosts the locomotive's shell and hides only its bogie frames, by train-lod0.glb's own node names", async () => {
+  const { C15_HIDE, C15_SHELL } = await import('../last-train-explainers.js');
+  // The locomotive's mesh nodes in alpine-railway/train/train-film/train-lod0.glb (2026-12-01).
+  const loco = ['Loco_Body', 'Loco_Bogie_F_geo', 'Loco_Bogie_F_Wheelset1_geo', 'Loco_Bogie_F_Wheelset2_geo', 'Loco_Bogie_R_geo',
+    'Loco_Bogie_R_Wheelset1_geo', 'Loco_Bogie_R_Wheelset2_geo', 'Loco_CabDoor_LF_geo', 'Loco_CabDoor_LR_geo', 'Loco_CabDoor_RF_geo',
+    'Loco_CabDoor_RR_geo', 'Loco_insulator_insulator', 'Loco_louvre_black', 'Loco_louvre_livL', 'Loco_Pantograph_F_Arms_geo',
+    'Loco_Pantograph_F_geo', 'Loco_Pantograph_F_Head_geo', 'Loco_Pantograph_R_Arms_geo', 'Loco_Pantograph_R_geo', 'Loco_Pantograph_R_Head_geo'];
+  assert.deepEqual(loco.filter((n) => C15_SHELL.test(n)), ['Loco_Body', 'Loco_CabDoor_LF_geo', 'Loco_CabDoor_LR_geo', 'Loco_CabDoor_RF_geo', 'Loco_CabDoor_RR_geo', 'Loco_louvre_black', 'Loco_louvre_livL']);
+  assert.deepEqual(loco.filter((n) => C15_HIDE.some((p) => p.test(n))), ['Loco_Bogie_F_geo', 'Loco_Bogie_R_geo']);
+});
+
 test('a re-voiced cue sheet is read in N001 to N069 order, and one missing a paragraph is refused', () => {
   const sheet = CUE_SECONDS.map((seconds, i) => ({ file: `N${String(i + 1).padStart(3, '0')}.wav`, seconds }));
   sheet[55] = { ...sheet[55], seconds: 9.5 };
