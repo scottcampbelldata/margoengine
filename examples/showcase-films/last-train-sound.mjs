@@ -157,7 +157,11 @@ function filmSegment(seg, log) {
   // Effects in this window of story time.
   const effects = [];
   const inWindow = (t) => t >= t0 && t < t0 + duration - 0.05;
-  const fx = (t, kind, extra, length = 0.6) => inWindow(t) && effects.push({ kind, at: t - t0, duration: Math.min(length, t0 + duration - t), ...extra });
+  // An effect cut short by the segment's end keeps only the speed points inside what is left of it.
+  const fx = (t, kind, extra, length = 0.6) => {
+    if (!inWindow(t)) return;
+    effects.push(T.effectAt({ kind, ...extra }, t - t0, Math.min(length, t0 + duration - t)));
+  };
   // The walker's steps and the doors are heard only on the walker's own camera (the story's, no named camera).
   if (seg.camera === null) {
     for (const s of story.steps) fx(s.t, 'step', { surface: s.surface, strength: s.strength, gain: 0.9 }, 0.45);

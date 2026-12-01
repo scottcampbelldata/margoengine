@@ -379,3 +379,9 @@ export function listener({ track, times, train, w }, camera, t, u) {
 
 /** Squeal level 0 to 1 for a curve of curvature `k` (1/m): none above 300 m radius, full at 110 m and tighter. */
 export const squealOf = (k) => clamp((k - 1 / 300) / (1 / 110 - 1 / 300));
+
+/** A synthesis event at `at` seconds lasting `seconds`: a speed curve keeps only its points inside that (a cut-short effect). */
+export function effectAt(event, at, seconds) {
+  const motion = event.motion?.filter((p) => p.at < seconds);
+  return { ...event, at, duration: seconds, ...(motion ? { motion } : {}) };
+}
