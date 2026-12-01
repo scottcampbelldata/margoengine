@@ -754,11 +754,11 @@ async function gradientScene(engine, signal) {
   const label = (point, words, o) => s.pin(point, words, { leader: false, lift: 18, ...o });
   const l35 = label([X(start + 2000), Y(h0 + 70), z], '35 m UP FOR EVERY 1,000 m', { color: HOUSE.gold });
   const lAlbula = label([X(start + 2000), Y(h0 + 70), z], 'Albula line: steepest 35 per mille', { lift: -8, size: 22, font: s.type.regular });
-  const l27 = label([X(start + 3200), Y(h0 + 0.027 * 3200), z], 'GOTTHARD: 27 per mille', { color: HOUSE.slate, lift: -64, size: 28 });
+  const l27 = label([X(start + 3200), Y(h0 + 0.027 * 3200), z], 'Gotthard: about 27 per mille', { color: HOUSE.slate, lift: -64, size: 28 });
   const lValley = label([X(6600), Y(floorAt(6600)), z], 'THE VALLEY AHEAD', { color: HOUSE.red, lift: 30 });
   const lShort = label([X(valleyEnd) + 0.4, Y((h0 + 0.035 * (valleyEnd - start) + valleyTop) / 2), z], `about ${shortfall} m short`, { color: HOUSE.red, lift: 0, size: 28 });
   const lFloor = label([X(1500), Y(floorAt(1500)), z], 'Valley floor along the line', { lift: 26, size: 22, font: s.type.regular, color: HOUSE.muted });
-  const note = s.note('Valley floor: swisstopo swissALTI3D and swissALTIRegio, lowest ground 400 m either side  ·  heights x3  ·  Gotthard maximum 27 per mille (Gotthard railway)');
+  const note = s.note('Valley floor: swisstopo swissALTI3D and swissALTIRegio, lowest ground 400 m either side  ·  heights x3  ·  Gotthard about 27 per mille at its steepest (Gotthard railway)');
   const camera = cameraKeys([
     [0, [-4, 30, 70], [8, 12, 0], 40],
     [8, [14, 16, 44], [20, 9, 0], 40],

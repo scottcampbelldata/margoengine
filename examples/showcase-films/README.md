@@ -168,14 +168,30 @@ For `the-solar-field`, `the-scanned-workshop`, `city-to-street` and `the-observa
 
 ## Last Train
 
-`last-train` (180 s) is rendered for YouTube only, offline at 3840 x 2160 and 24 fps (`last-train-master.shot.json`,
-eight sub-frames for a 180-degree shutter) from the Train and Valley lanes' full Blender exports in the asset library
-(`last-tram-2/train/train-film`, `last-tram-2/valley/valley-film`). Copy them from the dev PC with
-`node examples/showcase-films/sync-last-train-assets.mjs`, bake the light once with Margo's GPU solver
-(`node examples/showcase-films/last-train-bake.mjs`: bounce light and sky visibility per mesh, written to
-`last-tram-2/bakes/film/`, which the film decodes at load), and check one frame a shot with
-`node examples/showcase-films/last-train-frames.mjs` (frames, `contact.png` and `report.json` with each frame's GPU
-work in `test-results/last-tram-2/film`).
+`last-train` is rendered for YouTube only, offline at 3840 x 2160 and 24 fps (`last-train-master.shot.json`, eight
+sub-frames for a 180-degree shutter) from the Train and Valley lanes' full Blender exports. Two folders, one setting
+each: the asset library (`MARGO_ASSET_LIBRARY`: the train, the valley, the explainers) and the film's cache
+(`MARGO_FILM_CACHE`, served at `/film-cache/`, default `test-results/film-cache`: the light bakes). The train is read
+from its `consist.json` (every vehicle's centre and bogies; a copy without one is the first two-carriage train); the
+film's runs, cameras and light are keyed to car A, so a longer consist keeps every car A shot as it was.
+
+- Bake the light once with Margo's GPU solver: `node examples/showcase-films/last-train-bake.mjs` (bounce light and
+  sky visibility per mesh, written to `<film cache>/bakes/film/`, which the film decodes at load).
+- Check frames: `node examples/showcase-films/last-train-frames.mjs [--times=name:seconds,...]` (the shot file's
+  probes, or chosen story moments for before/after pairs; frames, `contact.png` and `report.json`).
+- Render a cut: `node tools/shot/cli.mjs examples/showcase-films/last-train-preview-02.shot.json --once --encode
+  --out <folder>` (`?cut=<name>` in `CUTS`: spans of the story clock, each `[from, to]` through the story's camera or
+  `[from, to, camera]` through a named camera of the shot list, `CAMERAS`: A1 to A22, B1 to B10; `CUT_CARDS` draws the
+  house title, chapter and lower-third cards in the cut's own frames).
+- The explainers as preview footage: `node examples/showcase-films/last-train-graphics-shot.mjs --shot=c3-map --draft
+  -- --once --encode --out <folder>` (1080p, one sub-frame).
+- Assemble: `node examples/showcase-films/last-train-mix.mjs --edit=examples/showcase-films/last-train-preview-02.edit.json
+  --footage=<folder> --narration=<folder> --out=<cut.mp4>` splices the film's cut and the explainers in the edit's
+  order and lays the narration (N001.wav ...) at its times; every picture comes from Margo, this only joins and times.
+
+The first-person walks carry a body (`GaitCamera` `walls`, `radius` 0.22 m, 1.72 m tall) resolved against the
+carriages' walls cut from the train model; every door on a walk opens from the walker's own timing, and a walk that
+cannot reach its end fails the page when it builds.
 
 ### Last Train graphics
 

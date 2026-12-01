@@ -1,0 +1,23 @@
+{
+  "cut": "preview-02",
+  "seconds": 225,
+  "size": [1920, 1080],
+  "fps": 24,
+  "picture": [
+    { "footage": "last-train-preview-02", "from": 0, "to": 88.5 },
+    { "footage": "last-train-c1-gradient-draft", "from": 3, "to": 15 },
+    { "footage": "last-train-preview-02", "from": 88.5, "to": 91.5 },
+    { "footage": "last-train-c3-map-draft", "from": 2.5, "to": 30 },
+    { "footage": "last-train-preview-02", "from": 91.5, "to": 104.5 },
+    { "footage": "last-train-c3-map-draft", "from": 30, "to": 46 },
+    { "footage": "last-train-c2-gauge-draft", "from": 0, "to": 30.5 },
+    { "footage": "last-train-c1-gradient-draft", "from": 19.5, "to": 27.5 },
+    { "footage": "last-train-preview-02", "from": 104.5, "to": 121 },
+    { "footage": "last-train-c1-gradient-draft", "from": 28, "to": 38 }
+  ],
+  "narration": [
+    ["N001.wav", 0.5], ["N002.wav", 8.0], ["N003.wav", 16.8], ["N004.wav", 28.9], ["N005.wav", 37.8],
+    ["N006.wav", 52.5], ["N007.wav", 72.7], ["N008.wav", 83.6], ["N009.wav", 103.5], ["N010.wav", 121.2],
+    ["N011.wav", 144.4], ["N012.wav", 160.1], ["N013.wav", 190.6], ["N014.wav", 198.8]
+  ]
+}

@@ -1,7 +1,8 @@
 // Render one Last Train graphic as footage with the shot tool (tools/shot): writes its shot file (4K, 24 fps, 8
 // sub-frames, the master's settings) to test-results/last-train-graphics/<name>.shot.json and runs tools/shot/cli.mjs
 // on it, passing any arguments after `--` through.
-// Usage: node examples/showcase-films/last-train-graphics-shot.mjs --shot=c3-map [--chapter=3] [--seconds=75] -- --production --encode
+// Usage: node examples/showcase-films/last-train-graphics-shot.mjs --shot=c3-map [--chapter=3] [--seconds=75] [--draft] -- --production --encode
+// --draft renders a preview's footage instead: 1920 x 1080, one sub-frame, no supersampling (the film's preview cuts).
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,7 +14,8 @@ const name = arg('shot', null);
 if (!(name in LENGTHS)) throw new RangeError(`--shot must be one of ${Object.keys(LENGTHS).join(', ')}`);
 const chapter = arg('chapter', null);
 const seconds = Number(arg('seconds', LENGTHS[name]));
-const id = `last-train-${name}${chapter ? '-' + chapter : ''}`;
+const draft = process.argv.includes('--draft');
+const id = `last-train-${name}${chapter ? '-' + chapter : ''}${draft ? '-draft' : ''}`;
 const shot = {
   format: 'margo-cutscene',
   version: 1,
@@ -25,14 +27,14 @@ const shot = {
     id,
     kind: 'long',
     seed: 71180,
-    size: [3840, 2160],
+    size: draft ? [1920, 1080] : [3840, 2160],
     fps: 24,
     seconds,
     msaa: 4,
-    supersample: 2,
+    supersample: draft ? 1 : 2,
     tier: 'high',
     kit: null,
-    subframes: 8,
+    subframes: draft ? 1 : 8,
     shutter: 180,
     grade: null,
     endCard: null,
