@@ -737,15 +737,17 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       resolution,
     });
   const forestGround = groundOver(nearForest.bounds, 1024), farGround = groundOver(farForest.bounds, 1024);
-  const { coniferLevels, CONIFER_SPECIES } = await import('@margoengine/procedural/conifers');
+  const { coniferLevels, coniferSeasonLeaf, CONIFER_SPECIES } = await import('@margoengine/procedural/conifers');
+  // The Central Alps' own trees at the valley's height (about 1,300 m), on a late-winter afternoon: the larches bare.
+  const FOREST = { elevation: 1300, season: 'winter' };
   const geometryOf = (g) => new Geometry(g.positions, g.normals, g.indices);
   const treeParts = (species, age, seed) => {
-    const levels = coniferLevels(species, { age, seed });
+    const levels = coniferLevels(species, { age, seed, ...FOREST });
     const trunk = levels.trunk.map(geometryOf), canopy = levels.canopy.map(geometryOf);
     let reach = 0;
     for (const g of [...levels.trunk, ...levels.canopy])
       for (let i = 0; i < g.positions.length; i += 3) reach = Math.max(reach, Math.hypot(g.positions[i], g.positions[i + 1], g.positions[i + 2]));
-    return { levels, trunk, canopy, reach, bark: CONIFER_SPECIES[species].bark, through: CONIFER_SPECIES[species].transmittance };
+    return { levels, trunk, canopy, reach, bark: CONIFER_SPECIES[species].bark, through: coniferSeasonLeaf(species, FOREST.season).transmittance };
   };
   const plant = (parts, options) => {
     const { levels, trunk, canopy, reach, bark, through } = parts;
@@ -760,14 +762,15 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
         ...(levels.crown ? { crownLight: levels.crown } : {}),
       });
   };
-  // Share of the stems, ages and stand patterns: mature spruce in big groups, old ones scattered, poles and saplings
-  // in the gaps and along the edges, silver fir mixed in on the shadier slopes.
+  // Share of the stems, ages and stand patterns: mature Norway spruce in big groups, old ones scattered, poles in the
+  // gaps, silver fir and its saplings mixed in, European larch in looser groups (bare in late winter).
   const STANDS = [
-    ['douglas-fir', 'mature', 0.34, { size: 38, cover: 0.72 }, [0.85, 1.2]],
-    ['douglas-fir', 'old', 0.1, { size: 70, cover: 0.45 }, [0.9, 1.15]],
-    ['douglas-fir', 'pole', 0.2, { size: 22, cover: 0.55 }, [0.8, 1.25]],
-    ['grand-fir', 'mature', 0.18, { size: 30, cover: 0.5 }, [0.85, 1.2]],
-    ['grand-fir', 'sapling', 0.18, { size: 14, cover: 0.4 }, [0.6, 1.4]],
+    ['norway-spruce', 'mature', 0.32, { size: 38, cover: 0.72 }, [0.85, 1.2]],
+    ['norway-spruce', 'old', 0.1, { size: 70, cover: 0.45 }, [0.9, 1.15]],
+    ['norway-spruce', 'pole', 0.16, { size: 22, cover: 0.55 }, [0.8, 1.25]],
+    ['silver-fir', 'mature', 0.14, { size: 30, cover: 0.5 }, [0.85, 1.2]],
+    ['silver-fir', 'sapling', 0.12, { size: 14, cover: 0.4 }, [0.6, 1.4]],
+    ['european-larch', 'mature', 0.16, { size: 26, cover: 0.45 }, [0.85, 1.2]],
   ];
   const nearCenter = [(nearForest.bounds[0] + nearForest.bounds[2]) / 2, 0, (nearForest.bounds[1] + nearForest.bounds[3]) / 2];
   const nearArea = [nearForest.bounds[2] - nearForest.bounds[0], nearForest.bounds[3] - nearForest.bounds[1]];
@@ -796,7 +799,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     }),
   );
   // Past the 4 km survey square the forests of the 8 m mask, as the imposters a far ring draws, out to 9 km.
-  const farParts = treeParts('douglas-fir', 'mature', 977);
+  const farParts = treeParts('norway-spruce', 'mature', 977);
   plant(farParts, {
     center: [(farForest.bounds[0] + farForest.bounds[2]) / 2, 0, (farForest.bounds[1] + farForest.bounds[3]) / 2],
     area: [farForest.bounds[2] - farForest.bounds[0], farForest.bounds[3] - farForest.bounds[1]],
