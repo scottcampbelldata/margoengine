@@ -11,7 +11,7 @@ import { loadGLTF } from '@margoengine/gltf/pbr';
 import { instancing } from '@margoengine/gltf/pbr-instancing';
 import { getSceneBounds } from '@margoengine/gltf/scene';
 import { Material, createMesh } from '@margoengine/materials';
-import { houseCards } from './last-train-graphics.js';
+import { houseLabels } from './last-train-graphics.js';
 import { buildSchedule, clockHands, mastsInSpan, picked } from './last-train-motion.js';
 import { railway } from './last-train.js';
 
@@ -148,8 +148,10 @@ export async function buildExplainer(engine) {
   };
 
   const motion = await play(spec.play, { engine, loaded, nodes, names, restOf, bounds, centre, radius, signal });
-  const cards = spec.hide?.some((p) => p.test('808'))
-    ? await houseCards(engine, [{ card: 'lower-third', text: 'Penstock drop: about 800 m', note: 'Illustration: a high-head hydroelectric chain', from: 2, to: 11 }], { signal })
+  // C14: the house label 'about 800 m' at the penstock's middle (last-train-graphics.js LABELS c14-head).
+  const penstock = spec.hide?.some((p) => p.test('808')) ? picked(names, [/penstock/i]).map((n) => nodes.get(n)) : [];
+  const cards = penstock.length
+    ? await houseLabels(engine, [{ label: 'c14-head', at: (({ min, max }) => min.map((x, i) => (x + max[i]) / 2))(bounds(penstock)), from: 2, to: DURATION }], { signal })
     : null;
   return {
     models,
