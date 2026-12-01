@@ -644,6 +644,19 @@ frame is kept), closes the browser, waits 30 s and goes on in a new one from its
   Runner": at that user's logon, and every 5 minutes while they stay signed in, it starts the runner in their session
   (a second start while one runs is ignored). Logon type Interactive: it runs only while the user is signed in and
   stores no password. Naming another account than your own needs an administrator. `-Remove` removes it.
+- Without the task, the runner starts by hand: **what Scott does once after signing in to the dev PC** is double-click
+  `tools\shot\runner-start.cmd` in the render checkout (or a desktop shortcut to it). A window titled "Margo render
+  runner" opens and stays open; closing it stops the runner. It reads its settings from
+  `%USERPROFILE%\margo-runner-env.cmd` if he has made one, a file of `set` lines: `MARGO_RENDERS` (the films' Renders
+  folder on the NAS, a UNC path), `MARGO_SHOT_OUT` (where single shots go, on the NAS too) and `MARGO_FFMPEG`. Running
+  in his own desktop session, its browsers get the RTX A6000 every time and it reaches the NAS with his sign-in; when
+  the checkout moves to new code the runner exits and the window starts it again on the new code.
+- Lanes submit over SSH and never start a browser there: `queue.mjs submit <shot.json>` for a shot, or
+  `queue.mjs submit <film.json> --film [--command plan|render|assemble] [--shots a,b] [--draft]` for a film job
+  (`film.mjs` on that film, docs/shots.md, Films). The runner keeps `runner.status` in the queue folder (JSON: its pid,
+  `state` idle, running or stopped, the job it runs, the last job's outcome and a heartbeat), so `ssh dev "type
+  <queue>\runner.status"` says what it does; outcomes and logs are in `done/`, `failed/` and `logs/` as before.
+  The relaunch guard above stays as a safety net for a render started anywhere else.
 
 `tests/shot-queue.test.js` runs the queue with a stand-in shot tool: done, failed, malformed and timed-out
 jobs, name order, the single runner, and a runner whose code changed under it (while a job ran, or while idle in

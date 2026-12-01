@@ -118,6 +118,22 @@ export function validateJob(job) {
   if (typeof job !== 'object' || job === null || Array.isArray(job)) return ['a job is {format, version, shot, ...}'];
   if (job.format !== JOB_FORMAT) issues.push(`format must be '${JOB_FORMAT}'`);
   if (job.version !== 1) issues.push('version must be 1');
+  if ('film' in job) {
+    // A film job: tools/shot/film.mjs on a film file (docs/shots.md, Films: the shot cache).
+    if (typeof job.film !== 'string' || !/^[\w][\w./ -]*\.json$/.test(job.film) || job.film.includes('..'))
+      issues.push('film must be the path of a film file in the repository');
+    if ('shot' in job) issues.push('a job names a shot or a film, not both');
+    if (!FILM_COMMANDS.includes(job.command)) issues.push(`command must be one of ${FILM_COMMANDS.join(', ')}`);
+    if (
+      'shots' in job &&
+      !(Array.isArray(job.shots) && job.shots.length && job.shots.every((n) => /^[a-z0-9][a-z0-9-]*$/.test(n)))
+    )
+      issues.push("shots must list the film's shot names");
+    if ('draft' in job && typeof job.draft !== 'boolean') issues.push('draft must be true or false');
+    const known = new Set(['format', 'version', 'film', 'command', 'shots', 'draft', 'submitted']);
+    for (const key of Object.keys(job)) if (!known.has(key)) issues.push(`${key} is not a film job field`);
+    return issues;
+  }
   if (typeof job.shot !== 'string' || !/^[\w][\w./-]*\.json$/.test(job.shot) || job.shot.includes('..'))
     issues.push(
       'shot must be the path of a shot file in the repository, for example tools/shot/shots/orrery-dolly.json',
@@ -136,8 +152,19 @@ export function validateJob(job) {
   return issues;
 }
 
-/** The shot tool's arguments for a valid job. */
+/** What a film job runs: film.mjs's commands. */
+export const FILM_COMMANDS = Object.freeze(['plan', 'render', 'assemble']);
+
+/** The shot tool's (or, for a film job, film.mjs's) arguments for a valid job. */
 export function jobArguments(job) {
+  if (job.film)
+    return [
+      'tools/shot/film.mjs',
+      job.command,
+      job.film,
+      ...(job.shots ? ['--shots', job.shots.join(',')] : []),
+      ...(job.draft ? ['--draft'] : []),
+    ];
   return [
     'tools/shot/cli.mjs',
     job.shot,
@@ -288,6 +315,14 @@ export async function runQueue({
     }
   }
   writeFileSync(pidFile, String(process.pid));
+  // runner.status (JSON beside runner.pid; a .json name would read as a job): what the runner does now, for a lane over
+  // SSH to read (`Get-Content <queue>\runner.status`).
+  let status = { pid: process.pid, started: new Date().toISOString(), state: 'idle', job: null, last: null };
+  const report = (change) => {
+    status = { ...status, ...change, heartbeat: new Date().toISOString() };
+    writeFileSync(join(queue, 'runner.status'), JSON.stringify(status, null, 2) + '\n');
+  };
+  report({});
   const ended = new AbortController();
   const watcher = setInterval(() => {
     if (!parentAlive()) ended.abort();
@@ -312,7 +347,14 @@ export async function runQueue({
         if (gone()) return PARENT_GONE;
         if (moved()) return CODE_CHANGED;
         log(`${new Date().toISOString()} start ${name}`);
+        report({ state: 'running', job: name, since: new Date().toISOString() });
         const record = await runJob(queue, name, { repo, env, signal: ended.signal });
+        report({
+          state: 'idle',
+          job: null,
+          since: new Date().toISOString(),
+          last: record ? { name, code: record.code ?? null, minutes: record.minutes ?? null, ended: record.ended ?? null } : status.last,
+        });
         if (record)
           log(
             `${record.ended ?? ''} ${name}: code ${record.code ?? '-'}${record.timedOut ? ' (timed out)' : ''}${record.stopped ? ' (stopped: the runner was ended)' : ''} ${record.minutes ?? ''} min`,
@@ -320,6 +362,7 @@ export async function runQueue({
       }
       if (gone()) return PARENT_GONE;
       if (!watch) return;
+      report({});
       await new Promise((r) => {
         const wake = () => {
           clearTimeout(timer);
@@ -335,6 +378,7 @@ export async function runQueue({
   } finally {
     clearInterval(watcher);
     rmSync(pidFile, { force: true });
+    report({ state: 'stopped', job: null, since: new Date().toISOString() });
   }
 }
 
@@ -342,23 +386,37 @@ export async function runQueue({
  * Writes a job for `shot` and copies it into the render machine's queue over SSH (scp). Resolves the job's name.
  * `remote` is that queue's folder there, default `MARGO_SHOT_REMOTE_QUEUE` from `env`.
  */
-export function submit(shot, { seconds, day, once, production, encode, host = 'dev', remote, env = process.env } = {}) {
+export function submit(
+  shot,
+  { seconds, day, once, production, encode, film, command, shots, draft, host = 'dev', remote, env = process.env } = {},
+) {
   remote ??= env[REMOTE_QUEUE_VARIABLE];
   if (typeof remote !== 'string' || !remote)
     throw new TypeError(
       `No queue folder on ${host}: pass --remote <dir> or set ${REMOTE_QUEUE_VARIABLE} (the render checkout's .lane/queue)`,
     );
-  const job = {
-    format: JOB_FORMAT,
-    version: 1,
-    shot: shot.replace(/\\/g, '/'),
-    ...(seconds !== undefined ? { seconds } : {}),
-    ...(day ? { day } : {}),
-    ...(once ? { once } : {}),
-    ...(production ? { production } : {}),
-    ...(encode ? { encode } : {}),
-    submitted: new Date().toISOString(),
-  };
+  // `film`: a film job (film.mjs `command` on the film file `shot`), else a shot job.
+  const job = film
+    ? {
+        format: JOB_FORMAT,
+        version: 1,
+        film: shot.replace(/\\/g, '/'),
+        command: command ?? 'render',
+        ...(shots ? { shots } : {}),
+        ...(draft ? { draft } : {}),
+        submitted: new Date().toISOString(),
+      }
+    : {
+        format: JOB_FORMAT,
+        version: 1,
+        shot: shot.replace(/\\/g, '/'),
+        ...(seconds !== undefined ? { seconds } : {}),
+        ...(day ? { day } : {}),
+        ...(once ? { once } : {}),
+        ...(production ? { production } : {}),
+        ...(encode ? { encode } : {}),
+        submitted: new Date().toISOString(),
+      };
   const issues = validateJob(job);
   if (issues.length) throw new TypeError(`Invalid job: ${issues.join('; ')}`);
   const stamp = job.submitted.replace(/[-:.]/g, '').replace('T', '-').slice(0, 15),
@@ -402,6 +460,10 @@ async function main() {
       encode: { type: 'boolean' },
       host: { type: 'string' },
       remote: { type: 'string' },
+      film: { type: 'boolean' },
+      command: { type: 'string' },
+      shots: { type: 'string' },
+      draft: { type: 'boolean' },
       queue: { type: 'string' },
       // Ignored: a runner task registered before 2026-11-16 still passes it. Re-registering the task drops it.
       lock: { type: 'string' },
@@ -417,6 +479,10 @@ async function main() {
         once: values.once,
         production: values.production,
         encode: values.encode,
+        film: values.film,
+        command: values.command,
+        shots: values.shots ? values.shots.split(',') : undefined,
+        draft: values.draft,
         host: values.host,
         remote: values.remote,
       });
@@ -430,7 +496,7 @@ async function main() {
       await runQueue({ queue: resolve(values.queue ?? join(repo, '.lane', 'queue')), repo, watch: values.watch });
     } else {
       console.error(
-        'usage: node tools/shot/queue.mjs submit <shot.json> [--seconds s] [--day YYYY-MM-DD] [--once | --production] [--encode] [--host dev] [--remote <dir>]\n       node tools/shot/queue.mjs run [--queue <dir>] [--watch]',
+        'usage: node tools/shot/queue.mjs submit <shot.json> [--seconds s] [--day YYYY-MM-DD] [--once | --production] [--encode] [--host dev] [--remote <dir>]\n       node tools/shot/queue.mjs submit <film.json> --film [--command plan|render|assemble] [--shots a,b] [--draft] [--host dev] [--remote <dir>]\n       node tools/shot/queue.mjs run [--queue <dir>] [--watch]',
       );
       return 2;
     }

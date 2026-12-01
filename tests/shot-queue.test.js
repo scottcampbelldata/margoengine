@@ -414,3 +414,44 @@ c.stdout.resume(); c.stderr.resume(); setInterval(() => {}, 1000);`,
     rmSync(queue, { recursive: true, force: true });
   }
 });
+
+// The runner in Scott's desktop session (tools/shot/runner-start.cmd) is where lanes' renders run now (session 0 over
+// SSH gets no WebGPU adapter now and then, and cannot reach the NAS): a lane submits a film job and reads runner.status.
+test('film jobs: film.mjs on a film file with its command, shots and draft; a job names a shot or a film', () => {
+  const film = { format: JOB_FORMAT, version: 1, film: 'examples/showcase-films/last-train.film.json', command: 'render' };
+  assert.deepEqual(validateJob(film), []);
+  assert.deepEqual(jobArguments(film), ['tools/shot/film.mjs', 'render', film.film]);
+  assert.deepEqual(jobArguments({ ...film, command: 'assemble', shots: ['viaduct', 'forest'], draft: true }), [
+    'tools/shot/film.mjs',
+    'assemble',
+    film.film,
+    '--shots',
+    'viaduct,forest',
+    '--draft',
+  ]);
+  for (const [bad, pattern] of [
+    [{ ...film, command: 'encode' }, /command/],
+    [{ ...film, shot: 'a.json' }, /not both/],
+    [{ ...film, shots: [] }, /shots/],
+    [{ ...film, film: '../x.json' }, /film must/],
+    [{ ...film, once: true }, /once is not a film job field/],
+  ])
+    assert.match(validateJob(bad).join('; '), pattern, JSON.stringify(bad));
+});
+
+test('runQueue keeps runner.status: its pid, the job it runs, the last outcome, and stopped when it exits', async () => {
+  const s = scratch();
+  try {
+    s.add('1-first.json', job({ shot: 'shots/a-0.json' }));
+    await runQueue({ queue: s.queue, repo: s.repo, log: () => {} });
+    const status = JSON.parse(readFileSync(join(s.queue, 'runner.status'), 'utf8'));
+    assert.equal(status.pid, process.pid);
+    assert.equal(status.state, 'stopped');
+    assert.equal(status.job, null);
+    assert.equal(status.last.name, '1-first.json');
+    assert.equal(status.last.code, 0);
+    assert.ok(Date.parse(status.heartbeat) >= Date.parse(status.started));
+  } finally {
+    s.done();
+  }
+});
