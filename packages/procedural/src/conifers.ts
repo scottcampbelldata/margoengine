@@ -1,8 +1,10 @@
-// Northern Rockies conifer meshes (`@margoengine/procedural/conifers`): western white pine, western larch, western red
-// cedar, Douglas-fir and grand fir at any age, standing live, as snags or fire-killed and burnt, each at three detail
-// levels plus an imposter (crossed cards with a baked cut-out image) for the far ring. Sizes and crowns come from
-// `@margoengine/procedural/conifer-species` (Wykoff 1982 height-diameter, Crookston 2003 crown width, crown ratio by
-// shade tolerance); the sources are listed there and in docs/clean-room.md.
+// Conifer meshes (`@margoengine/procedural/conifers`): the northern Rockies' western white pine, western larch, western
+// red cedar, Douglas-fir and grand fir, and the Central Alps' Norway spruce (and its narrow high-elevation form),
+// European larch (by season), Swiss stone pine, mountain pine (krummholz) and silver fir, at any age, standing live, as
+// snags or fire-killed and burnt, each at three detail levels plus an imposter (crossed cards with a baked cut-out
+// image) for the far ring. Sizes and crowns come from `@margoengine/procedural/conifer-species` (Wykoff 1982
+// height-diameter, Crookston 2003 or Buchacher and Ledermann 2020 crown width, crown ratio by shade tolerance); the
+// sources are listed there and in docs/clean-room.md.
 //
 // How the tree is built (our own construction, from the growth descriptions only):
 // - Stem: a tapered column, radius (dbh / 2) ((H - z) / (H - 1.37))^0.75 above breast height (between the paraboloid
@@ -30,6 +32,7 @@ import {
   coniferBranchesPerUnit,
   coniferForm,
   coniferHeightAt,
+  coniferSeasonLeaf,
   type ConiferForm,
   type ConiferFormOptions,
   type ConiferSpecies,
@@ -79,6 +82,8 @@ export interface ConiferMesh {
   readonly whorls: readonly number[];
   /** The crown's cone envelope and the sun's extinction in it (see {@link ConiferCrownLight}); undefined unless live. */
   readonly crown?: ConiferCrownLight;
+  /** The needles' albedo in its season, linear RGB, on a deciduous species (`coniferSeasonLeaf`); the imposter takes it. */
+  readonly needles?: readonly [number, number, number];
 }
 
 /**
@@ -787,6 +792,8 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
         widen = (merged * unit(nearMerged)) / (nearMerged * count),
         phase = s.whorled ? k * golden + rand() * 0.6 : 0;
       for (let b = 0; b < count; b++) {
+        // How ragged the crown is here: an irregular species' old crown, most in its upper half.
+        const ragged = (s.irregular ?? 0) * Math.min(1, Math.max(0, (form.age - 60) / 140)) * (0.5 + 0.5 * Math.min(1, ((whorls[k] - form.crownBase) / form.crownLength) * 2));
         // Interwhorl branches stand evenly up the internode, on the golden angle from the whorl's.
         const between = b >= ring,
           h = between ? whorls[k] + ((b - ring + 1) / (count - ring + 1)) * internode : whorls[k],
@@ -800,17 +807,21 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
           dz = Math.sin(yaw),
           // Upper branches angle up, lower ones out and down.
           angle = ((s.branchAngle - 22 * Math.max(0, z - 0.5) * 2 + 8 * Math.max(0, 0.3 - z)) * Math.PI) / 180,
-          horizontal = halfWidth * reach(z) * (0.85 + 0.15 * rand()),
+          horizontal = halfWidth * reach(z) * (0.85 + 0.15 * rand()) * (ragged > 0 ? 1 - ragged * rand() : 1),
           length = Math.max(0.15, horizontal / Math.max(0.3, Math.sin(angle))),
           r0 = coniferStemRadius(h, H, form.dbh, s.flare),
           cedar = !s.whorled,
           at = (t: number): [number, number, number] => {
             const out = r0 + length * t * Math.sin(angle),
-              sag = s.droop * length * (cedar ? 2.2 * t * t - 1.6 * t * t * t : t * t);
-            return [dx * out, h + length * t * Math.cos(angle) - sag, dz * out];
+              sag = s.droop * length * (cedar ? 2.2 * t * t - 1.6 * t * t * t : t * t),
+              y = h + length * t * Math.cos(angle) - sag;
+            // Krummholz limbs lie on the ground and turn up: none goes under it.
+            return [dx * out, s.krummholz ? Math.max(y, 0.03 + 0.04 * t) : y, dz * out];
           };
+        // An irregular old crown (Swiss stone pine) has lost some branches.
+        if (ragged > 0 && rand() < 0.6 * ragged) continue;
         if (live) {
-          const half = length * 0.34 * s.fill * Math.min(2.2, Math.sqrt(nearMerged)) * widen * breadth;
+          const half = length * 0.34 * s.fill * Math.sqrt(form.foliage ?? 1) * Math.min(2.2, Math.sqrt(nearMerged)) * widen * breadth;
           if (!jobs) built.push([length, half]);
           spray(
             canopy,
@@ -907,6 +918,12 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
     cut = { keys: all, key, count: keys.length, size, solid };
     for (const l of lengths) built.push(l);
   }
+  // Krummholz lies on the ground: its sprays' cupped edges and limbs rest on it, none under it, and its upturned tips
+  // stop at the shrub's height.
+  if (s.krummholz) {
+    for (const m of [canopy, trunk]) for (let k = 1; k < m.p.length; k += 3) m.p[k] = Math.min(H, Math.max(m.p[k], 0.02));
+    canopy.low = Math.max(canopy.low, 0.02);
+  }
   const needles = canopy.finish(0.5),
     crown = live
       ? crownLightOf(form, needles, H, halfWidth, reach, s.shootClumping, form.whorlSpacing, canopy.low)
@@ -917,6 +934,7 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
     form,
     whorls: Object.freeze([...whorls]),
     ...(crown ? { crown } : {}),
+    ...(s.deciduous ? { needles: coniferSeasonLeaf(species, form.season).albedo } : {}),
   };
   if (built.length) spraysOf.set(mesh, built);
   if (cut) frondsOf.set(mesh, cut);
@@ -1006,7 +1024,12 @@ const toSrgb = (c: number) => {
  * @throws RangeError for a bad size or card count, or a mesh with no triangles.
  */
 export function generateConiferImposter(
-  mesh: { readonly trunk: GeometryData; readonly canopy: GeometryData; readonly form?: ConiferForm },
+  mesh: {
+    readonly trunk: GeometryData;
+    readonly canopy: GeometryData;
+    readonly form?: ConiferForm;
+    readonly needles?: readonly [number, number, number];
+  },
   options: ConiferImposterOptions = {},
 ): ConiferImposter {
   const size = options.size ?? 256,
@@ -1020,7 +1043,7 @@ export function generateConiferImposter(
   if (!(options.density === undefined || options.density > 0))
     throw new RangeError('density must be above 0.');
   const species = mesh.form ? CONIFER_SPECIES[mesh.form.species] : undefined,
-    needles = options.needles ?? species?.needles ?? [0.04, 0.13, 0.06],
+    needles = options.needles ?? mesh.needles ?? species?.needles ?? [0.04, 0.13, 0.06],
     bark = options.bark ?? species?.bark ?? [0.2, 0.15, 0.1];
   let R = 0,
     top = 0;
@@ -1560,6 +1583,9 @@ export function coniferDensityCap(size = 256): number {
 // docs/limits.md: life-size fronds cost 2,620 to 68,482 triangles a tree, and the ring ends where its shoots' sky
 // falls under a pixel, so a frame's near ring is at most about 288,000 triangles on a 2160-row 45 degree frame.
 const NEAR_TRIANGLES = Infinity,
+  // The most fronds a near ring builds while it looks for its gap: a crown its outlines cannot close stops there
+  // (KB-PROCEDURAL-FRONDSATURATE1; docs/limits.md).
+  MOST_FRONDS = 300_000,
   // The middle ring's, stem and boughs (docs/limits.md: about 1,000 to 2,000).
   MIDDLE_TRIANGLES = 2000;
 
@@ -1579,27 +1605,72 @@ function fitFronds(
     last: [number, number] | undefined,
     all: ConiferMesh,
     gap: CrownGap,
-    key: number;
+    key: number,
+    // The pass within budget, or cut to it, whose gap came closest: the passes need not close in on the target when
+    // grown boughs no longer cover more (a mature Norway spruce's middle ring grew them to 41 m and ended on a pass
+    // that left 0.47 open against a target of 0.15; KB-PROCEDURAL-FRONDSATURATE1).
+    best: { key: number; size: number; gap: CrownGap; open: number } | undefined,
+    spent = false;
   for (let pass = 0; ; pass++) {
-    let over = 3;
+    let over = 3,
+      reached = Infinity;
     all = build({ density, over, size });
     gap = gapOf(all);
     while (gap.densityFor(target(gap)) === Infinity && over < 81) {
+      // A crown denser than its spray outlines can close (an old Norway spruce: Beer's gap 0.08, the outlines' 0.12)
+      // stops once three times the fronds close under 1 percent more of it: it tripled to 81 times Beer's count
+      // and kept them all, 2.4 million fronds and a minute a tree (KB-PROCEDURAL-FRONDSATURATE1). Nor does it triple past
+      // MOST_FRONDS.
+      const now = gap.at(frondsOf.get(all)!.key);
+      if (reached - now < 0.01 || frondsOf.get(all)!.count * 3 > MOST_FRONDS) break;
+      reached = now;
       over *= 3;
       all = build({ density, over, size });
       gap = gapOf(all);
     }
     const cut = frondsOf.get(all)!;
-    key = Math.min(cut.key, gap.densityFor(target(gap)));
+    let want = gap.densityFor(target(gap));
+    const beyond = want === Infinity;
+    if (beyond) {
+      // Out of reach: the fewest fronds whose gap is within 1 percent of all of them.
+      const floor = gap.at(cut.key) + 0.01;
+      let lo = 0,
+        hi = cut.key;
+      for (let i = 0; i < 40; i++) {
+        const mid = (lo + hi) / 2;
+        if (gap.at(mid) <= floor) hi = mid;
+        else lo = mid;
+      }
+      want = hi;
+    }
+    key = Math.min(cut.key, want);
+    const room = budget - cut.solid - all.trunk.indices.length / 3;
     let count = 0;
     for (let k = cut.solid; k < cut.keys.length; k++) if (cut.keys[k] <= key) count++;
-    const room = budget - cut.solid - all.trunk.indices.length / 3;
+    const open = gap.at(key);
+    spent = count > room;
+    if (!spent && count > 0 && (!best || open < best.open)) best = { key, size, gap, open };
+    else if (spent && room >= 1) {
+      // Over budget, the pass's lowest keys (Beer's order) up to the budget, should no pass fit.
+      const capped = Array.from(cut.keys.subarray(cut.solid)).sort((p, q) => p - q)[Math.floor(room) - 1],
+        shut = gap.at(capped);
+      if (!best || shut < best.open) best = { key: capped, size, gap, open: shut };
+    }
     if ((count <= room && (pass === 0 || count > 0.9 * room)) || pass === 5) break;
     // The count falls about as the fronds' area grows; the slope measured between passes once there are two.
-    const slope = last ? Math.log(count / last[1]) / Math.log(cut.size / last[0]) : -2;
+    // Fronds grown so big that none is kept (a mature Norway spruce's middle ring at 41 m, whose gap it cannot reach) halve
+    // back: the log of a zero count made the next size NaN and the build overflowed its arrays
+    // (KB-PROCEDURAL-FRONDSATURATE1).
+    if (count === 0) {
+      size = cut.size / 2;
+      continue;
+    }
+    const slope = last && last[1] > 0 ? Math.log(count / last[1]) / Math.log(cut.size / last[0]) : -2;
     last = [cut.size, count];
-    size = cut.size * (count / (0.95 * room)) ** (1 / -Math.min(-0.5, slope));
+    size = cut.size * (count / (0.95 * room)) ** (1 / -Math.min(-0.5, Number.isFinite(slope) ? slope : -2));
   }
+  // The last pass stands unless it is over budget or missed its target that a kept pass came closer to.
+  if (best && (spent || (gap.at(key) > target(gap) + 0.01 && best.open < gap.at(key)))) ({ key, size, gap } = best);
   return { mesh: build({ density, key, size }), gap, key, size };
 }
 

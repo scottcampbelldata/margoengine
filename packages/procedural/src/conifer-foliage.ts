@@ -19,11 +19,48 @@
 //   https://doi.org/10.1038/sdata.2016.2, Table 2 (CC BY 4.0): hemi-surface area per gram of carbon times the leaf
 //   carbon share, doubled. Cross-check: Berner and Law's own Douglas-fir (Oregon and northern California) gives 12.2 m2 a
 //   kilogram, 1.5 times the inland 8.2, and their white pine 10.4 against 9.8.
-import type { ConiferForm, ConiferSpecies } from './conifer-species.js';
+//
+// The Central Alps species: foliage mass from d.b.h. and age, Forrester et al. 2017 equation 5 (Mendeley Data
+// 10.17632/4jytx9s44j.1, CC BY 4.0, Table A.5): kg = CF exp(ln b0 + b ln d + c ln age), d in cm, for Picea abies (892
+// trees, d 1 to 76.4 cm, 17 to 131 years), Pinus sylvestris standing in for the Swiss stone and mountain pines, which
+// the table does not hold (716, 1 to 61.7 cm, 12 to 165 years), and its 'Conifers' equation for Abies alba, which has
+// none of its own (3,135, 1 to 86.3 cm, 7.6 to 262 years): at a given diameter an older tree carries fewer needles,
+// and equation 3 (d.b.h. alone) gave an old spruce twice the foliage of equation 5. Larix decidua takes equation 3 (132
+// trees, 4 to 90 cm): its equation 5 sample is 20 to 28 years old. Past a sample's largest tree or oldest age the tree
+// takes its end; below the smallest the power law in d runs on. Needle area per weight from the same data set's Table A.1 (projected): Picea abies 4.9 m2 a kilogram (the
+// median of its 17 trees of 20 years and more), Larix decidua 11.65 (the median of its 46 trees of 20 years and more),
+// Pinus cembra 4.6 (M.-H. Li, N. Krauchi and others, the mean of its four), Pinus sylvestris 4.21 for mountain pine
+// (the median of its 28 trees of 20 years and more), Abies alba 5.85 (Withington et al. 2006); projected to all sides as
+// above, Berner and Law's 1.18 for pines and 1.19 for the others, doubled.
+// A krummholz shrub (mountain pine) is many limbs on one short stem, so its stem's diameter says little of its needles:
+// it holds the needle area density of a mature Swiss stone pine's crown cone (ours: the nearest upright pine of the tree
+// line), over the half ellipsoid its crown fills, its width across and its height up.
+import { CONIFER_SPECIES, coniferForm, type ConiferForm, type ConiferSpecies } from './conifer-species.js';
 
 const LB = 0.45359237,
   IN = 0.0254,
   FT = 0.3048;
+
+/**
+ * Forrester et al. 2017 equation 5 (3 without age): ln b0, b (ln d), CF, the sample's least and largest d.b.h. in cm,
+ * and c (ln age) with the sample's youngest and oldest ages.
+ */
+interface Forrester {
+  readonly forrester: readonly [number, number, number, number, number, number?, number?, number?];
+  readonly surface: number;
+}
+
+const SPRUCE = [-1.3741, 2.0258, 1.03874922140454, 1, 76.4, -0.4916, 17, 131] as const,
+  PINE = [-3.063, 1.849, 1.0310593500733, 1, 61.7, -0.2065, 12, 165] as const;
+
+const ALPS: Readonly<Record<string, Forrester>> = {
+  'norway-spruce': { forrester: SPRUCE, surface: 4.9 * 1.19 * 2 },
+  'norway-spruce-high': { forrester: SPRUCE, surface: 4.9 * 1.19 * 2 },
+  'european-larch': { forrester: [-3.8849, 1.7502, 0.956852217638524, 4, 90], surface: 11.65 * 1.19 * 2 },
+  'swiss-stone-pine': { forrester: PINE, surface: 4.6 * 1.18 * 2 },
+  'mountain-pine': { forrester: PINE, surface: 4.21 * 1.18 * 2 },
+  'silver-fir': { forrester: [-2.1641, 2.1126, 1.02657376369801, 1, 86.3, -0.504, 7.6, 262], surface: 5.85 * 1.19 * 2 },
+};
 
 interface Foliage {
   /** Brown Table 1: live crown weight (lb) from d.b.h. (in), and its sample's d.b.h. range top. */
@@ -40,7 +77,7 @@ interface Foliage {
   readonly surface: number;
 }
 
-const FOLIAGE: Readonly<Record<ConiferSpecies, Foliage>> = {
+const FOLIAGE: Readonly<Record<string, Foliage>> = {
   'western-white-pine': {
     crown: (d) => Math.exp(0.7276 + 1.5497 * Math.log(d)),
     top: 43,
@@ -94,8 +131,20 @@ const FOLIAGE: Readonly<Record<ConiferSpecies, Foliage>> = {
   },
 };
 
-/** Dry needle weight of a live dominant tree of this size, kilograms (Brown 1978). */
-export function coniferFoliageWeight(form: Pick<ConiferForm, 'species' | 'dbh' | 'height'>): number {
+/** Dry needle weight of a live dominant tree of this size, kilograms (Brown 1978; Forrester et al. 2017 for the Alps). */
+export function coniferFoliageWeight(
+  form: Pick<ConiferForm, 'species' | 'dbh' | 'height'> & { readonly age?: number },
+): number {
+  const alps = ALPS[form.species];
+  if (alps) {
+    const [b0, b, cf, lo, hi, c = 0, young = 1, old = 1] = alps.forrester,
+      d = Math.min(hi, form.dbh * 100),
+      aged = c * Math.log(Math.min(old, Math.max(young, form.age ?? (young + old) / 2)));
+    // Below the sample's smallest tree the power law runs on (a seedling's needles fall with its stem).
+    return d >= lo
+      ? cf * Math.exp(b0 + b * Math.log(d) + aged)
+      : cf * Math.exp(b0 + b * Math.log(lo) + aged) * (d / lo) ** b;
+  }
   const f = FOLIAGE[form.species],
     d = form.dbh / IN;
   if (!(d >= 1)) return f.small(Math.min(f.smallTop, Math.max(0, form.height / FT))) * f.smallShare * LB;
@@ -105,10 +154,31 @@ export function coniferFoliageWeight(form: Pick<ConiferForm, 'species' | 'dbh' |
 
 /** Total (all-sided) needle surface area per kilogram of dry needles, m2. */
 export function coniferNeedleSurface(species: ConiferSpecies): number {
-  return FOLIAGE[species].surface;
+  return (ALPS[species] ?? FOLIAGE[species]).surface;
 }
 
-/** A live dominant tree's total needle surface area, square metres: its foliage weight times its needles' area. */
-export function coniferNeedleArea(form: Pick<ConiferForm, 'species' | 'dbh' | 'height'>): number {
-  return coniferFoliageWeight(form) * coniferNeedleSurface(form.species);
+/**
+ * A live dominant tree's total needle surface area, square metres: its foliage weight times its needles' area, times
+ * the share of its summer foliage it carries (`form.foliage`, a deciduous larch's season).
+ */
+export function coniferNeedleArea(
+  form: Pick<ConiferForm, 'species' | 'dbh' | 'height' | 'foliage'> & {
+    readonly crownWidth?: number;
+    readonly age?: number;
+  },
+): number {
+  if (CONIFER_SPECIES[form.species]?.krummholz && form.crownWidth !== undefined)
+    return krummholzDensity() * ((Math.PI * form.crownWidth * form.crownWidth * form.height) / 6) * (form.foliage ?? 1);
+  return coniferFoliageWeight(form) * coniferNeedleSurface(form.species) * (form.foliage ?? 1);
+}
+
+let pineDensity = 0;
+// Needle area a cubic metre of a mature Swiss stone pine's crown cone.
+function krummholzDensity(): number {
+  if (!pineDensity) {
+    const pine = coniferForm('swiss-stone-pine', { age: 'mature' }),
+      r = pine.crownWidth / 2;
+    pineDensity = coniferNeedleArea(pine) / ((Math.PI / 3) * r * r * pine.crownLength);
+  }
+  return pineDensity;
 }

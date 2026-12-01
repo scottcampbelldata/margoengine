@@ -46,9 +46,59 @@
 //   ("Estimation of light interception properties of conifer shoots by an improved photographic method and a 3D model
 //   of shoot structure", Tree Physiology 27(10), 2007, 1375-1387, https://doi.org/10.1093/treephys/27.10.1375); the
 //   cedar's flat scale-leaf sprays as leaves, 1.
+//
+// The Central Alps conifers (Norway spruce and its narrow high-elevation form, European larch, Swiss stone pine,
+// mountain pine and silver fir) take the same forms, their numbers from European measurements (no code read):
+// - Height from diameter and height with age: fitted here to the measured Swiss trees of M. Didion, A. Herold,
+//   E. Thurig et al., "A dataset of 40'000 trees with section-wise measured stem diameter and branch volume from across
+//   Switzerland", Scientific Data 11, 476 (2024), https://doi.org/10.1038/s41597-024-03336-7, data
+//   https://doi.org/10.16904/envidat.486 (CC0; the felled sample trees of the Swiss yield and tariff studies, 310 to
+//   2,000 m). Wykoff's form by least squares on ln(HT - 4.5) over 1 / (DBH + 1) for every tree of the species (Picea
+//   abies 15,684 trees, 746 of them at 1,500 m and above for the high form; Larix decidua 1,629; Pinus cembra 224;
+//   Pinus mugo 103; Abies alba 7,344). Chapman-Richards through the 75th percentile height of each 10-year age class
+//   of 6 trees or more, the dominant height the Rockies curves follow (spruce, the high spruce, larch from 1,300 m and
+//   fir); Pinus cembra, whose sample has three such classes, takes the least-squares curve of its 89 aged trees. The
+//   binned medians are in test/fixtures/swiss-trees.json, which the tests hold the curves to.
+// - Crown width: the Austrian National Forest Inventory models of R. Buchacher and T. Ledermann, "Interregional crown
+//   width models for individual trees growing in pure and mixed stands in Austria", Forests 11(1), 114 (2020),
+//   https://doi.org/10.3390/f11010114 (CC BY 4.0), Table 3: ln CW from ln DBH, H/D, crown ratio and elevation, so a
+//   tree's crown narrows as it stands higher. Region, slope and mixture dummies are 0, but Norway spruce stands in a
+//   pure spruce stand (sqrt PS_1 = 1, folded into its intercept and elevation term). Swiss stone pine takes the model's
+//   'other conifers', which holds it. Fixed effects only: the median crown, no plot effect. Below the inventory's 5 cm
+//   threshold a crown scales with height from the 5 cm tree's.
+// - Foliage: D. I. Forrester, I. H. H. Tachauer, P. Annighoefer et al., "Generalized biomass and leaf area allometric
+//   equations for European tree species incorporating stand structure, tree age and climate", Forest Ecology and
+//   Management 396 (2017), 160-175, https://doi.org/10.1016/j.foreco.2017.04.011, with its data set "Specific leaf
+//   area, biomass equations and leaf area equations for European tree species", Mendeley Data V1,
+//   https://doi.org/10.17632/4jytx9s44j.1 (CC BY 4.0): see conifer-foliage.ts.
+// - Form: C. J. Earle, The Gymnosperm Database (https://www.conifers.org: Picea abies, Larix decidua, Pinus cembra,
+//   Pinus mugo, Abies alba) for needle lengths, crowns and bark; the European Atlas of Forest Tree Species (J.
+//   San-Miguel-Ayanz, D. de Rigo, G. Caudullo, T. Houston Durrant and A. Mauri, eds., Publications Office of the EU,
+//   2016, CC BY) species chapters; T. Geburek, K. Robitschek and N. Milasowszky, "A tree of many faces: why are there
+//   different crown types in Norway spruce (Picea abies [L.] Karst.)?", Flora 203 (2008), 126-133,
+//   https://doi.org/10.1016/j.flora.2007.01.003 (the narrow, drooping-branched spruce of high elevations that sheds
+//   snow); F.-K. Holtmeier, Mountain Timberlines (Springer, 2nd ed. 2009) for the tree line's open stands, crowns
+//   kept to the ground and krummholz. Crown ratios, branch angles, droop, profiles, fills and bark albedos are ours,
+//   inside the ranges those texts give.
+// - Needles: the spruce, pine, fir and larch genus means of Hovi and Rautiainen 2022 as above; shoot clumping, ICP
+//   Forests Manual Part XVII Annex II: Picea abies 1.6, 1.3 and 1.33 (untreated stands), Pinus sylvestris 1.8, 1.7,
+//   1.6, 1.75 and 1.7, Abies alba 2.3; no larch, as for western larch.
 
-/** The five northern Rockies timber conifers. */
-export type ConiferSpecies = 'western-white-pine' | 'western-larch' | 'western-red-cedar' | 'douglas-fir' | 'grand-fir';
+/** The northern Rockies timber conifers and the Central Alps conifers. */
+export type ConiferSpecies =
+  | 'western-white-pine'
+  | 'western-larch'
+  | 'western-red-cedar'
+  | 'douglas-fir'
+  | 'grand-fir'
+  | 'norway-spruce'
+  | 'norway-spruce-high'
+  | 'european-larch'
+  | 'swiss-stone-pine'
+  | 'mountain-pine'
+  | 'silver-fir';
+/** A season: a deciduous conifer (larch) greens in spring, darkens in summer, turns gold in autumn and stands bare. */
+export type ConiferSeason = 'spring' | 'summer' | 'autumn' | 'winter';
 /** Named ages: sapling 15, pole 40, mature 100 and old 250 years. */
 export type ConiferAge = 'sapling' | 'pole' | 'mature' | 'old';
 
@@ -58,8 +108,36 @@ export interface ConiferSpeciesData {
   readonly latin: string;
   /** Wykoff height-diameter coefficients B1 and B2 (feet and inches), IE Table 4.1.1. */
   readonly wykoff: readonly [number, number];
-  /** Crookston 2003 crown width coefficients a1 to a6, IE Table 4.4.1. */
-  readonly crownWidth: readonly [number, number, number, number, number, number];
+  /** Crookston 2003 crown width coefficients a1 to a6, IE Table 4.4.1 (the Rockies species). */
+  readonly crownWidth?: readonly [number, number, number, number, number, number];
+  /**
+   * Buchacher and Ledermann 2020 crown width coefficients (the Alps species): ln CW (m) = b0 + b1 ln DBH + b2 H/D +
+   * b3 (H/D)^2 + b4 ln(H/D) + b5 CR + b6 CR^2 + b7 ln CR + b8 E + b9 E^2 + b10 E DBH + b11 E^2 DBH, DBH in cm, H/D
+   * height over diameter both in cm, CR the crown ratio, E the elevation in hectometres.
+   */
+  readonly crownWidthAustria?: readonly number[];
+  /** Elevation the species stands at by default, metres above sea level (the crown width's `elevation`). */
+  readonly elevation?: number;
+  /**
+   * Krummholz: a shrub of one short stem whose limbs lie on the ground and turn up at their tips (mountain pine), its
+   * crown `spread` times as wide as it is tall. Unset for an upright tree.
+   */
+  readonly krummholz?: { readonly spread: number };
+  /**
+   * A deciduous conifer's needle albedo by season, linear RGB (summer is `needles`), and the share of its summer
+   * foliage the crown carries then. Winter is its bare twigs and spur shoots.
+   */
+  readonly deciduous?: {
+    readonly spring: readonly [number, number, number];
+    readonly autumn: readonly [number, number, number];
+    readonly winter: readonly [number, number, number];
+    readonly foliage: Readonly<Record<ConiferSeason, number>>;
+  };
+  /**
+   * How irregular an old crown grows, 0 to 1: the share by which its branches' reach varies and some go missing
+   * (Swiss stone pine's broken, flat-topped old crowns). Default 0.
+   */
+  readonly irregular?: number;
   /** Inside-bark over outside-bark diameter, IE Table 4.1.2: 1 minus it is the bark's share of the diameter. */
   readonly barkRatio: number;
   /** Chapman-Richards height growth: asymptote (m), rate (per year) and shape. */
@@ -274,7 +352,219 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     bark: [0.24, 0.23, 0.21] as const,
     noddingLeader: false,
   }),
+  // The Central Alps. Wykoff and growth coefficients fitted to Didion et al. 2024 (see the header); crown widths from
+  // Buchacher and Ledermann 2020 Table 3.
+  'norway-spruce': Object.freeze({
+    latin: 'Picea abies',
+    wykoff: [5.03768, -7.77576] as const,
+    // Pure spruce stand: intercept 0.052386 - 0.1657646 (sqrt PS_1), elevation 0.0112108 (sqrt PS_1 x ELEV).
+    crownWidthAustria: [-0.1133786, 0.486831, -0.0031566, 0, 0, 0.6153011, -0.2123078, 0, 0.0112108, -0.0014439, 0.0003257, -0.0000151],
+    elevation: 1300,
+    // The Alps species' bark ratios are ours: thin scaly spruce, fir and pines, thick fissured larch.
+    barkRatio: 0.92,
+    growth: [37.0294, 0.029, 2.0256] as const,
+    crownRatio: [0.9, 0.5] as const,
+    tolerance: 4,
+    whorled: true,
+    branchesPerWhorl: 5,
+    branchAngle: 80,
+    // Upper branches point up, lower ones droop (Earle).
+    droop: 0.26,
+    profile: 0.92,
+    // The crown stays conic (Earle).
+    oldTop: 1,
+    // Dense brush of shoots: at 0.85 the outlines of a mature spruce left its crown open past Beer's gap.
+    fill: 1,
+    needleLength: [0.01, 0.025] as const,
+    // Needles stand all round the shoot (Earle), a brush, not two ranks.
+    upright: 1,
+    flare: 1.35,
+    ridges: 12,
+    twist: 0,
+    needles: [0.0825, 0.1158, 0.0699] as const,
+    // Measured spruces (Picea abies, glauca, mariana).
+    transmittance: [0.8099, 0.7405, 0.5365] as const,
+    // Shoot clumping: Picea abies 1.6, 1.3 and 1.33.
+    shootClumping: 1.41,
+    // Orange-brown flaking bark turning grey-brown and scaly (Earle).
+    bark: [0.2, 0.13, 0.09] as const,
+    noddingLeader: false,
+  }),
+  'norway-spruce-high': Object.freeze({
+    latin: 'Picea abies (subalpine narrow-crowned form)',
+    // The 746 trees at 1,500 to 1,880 m.
+    wykoff: [4.65044, -7.72054] as const,
+    crownWidthAustria: [-0.1133786, 0.486831, -0.0031566, 0, 0, 0.6153011, -0.2123078, 0, 0.0112108, -0.0014439, 0.0003257, -0.0000151],
+    elevation: 1850,
+    barkRatio: 0.92,
+    growth: [19.0354, 0.0312, 2.2331] as const,
+    // Open stands near the tree line keep live branches nearly to the ground (Holtmeier 2009).
+    crownRatio: [0.96, 0.75] as const,
+    tolerance: 4,
+    whorled: true,
+    branchesPerWhorl: 5,
+    // Narrow, its branches hanging close along the stem to shed snow (Geburek et al. 2008).
+    branchAngle: 84,
+    droop: 0.42,
+    profile: 1.15,
+    oldTop: 1.15,
+    fill: 1,
+    needleLength: [0.01, 0.022] as const,
+    upright: 1,
+    flare: 1.4,
+    ridges: 12,
+    twist: 0,
+    needles: [0.0825, 0.1158, 0.0699] as const,
+    transmittance: [0.8099, 0.7405, 0.5365] as const,
+    shootClumping: 1.41,
+    bark: [0.19, 0.13, 0.095] as const,
+    noddingLeader: false,
+  }),
+  'european-larch': Object.freeze({
+    latin: 'Larix decidua',
+    wykoff: [5.01907, -7.76361] as const,
+    crownWidthAustria: [-0.4307885, 0.6384635, 0, -0.0000207, 0, 0, 0, 0.0987259, 0.046124, -0.0023145, 0, 0],
+    elevation: 1800,
+    // Thick fissured bark (Earle).
+    barkRatio: 0.86,
+    // From 1,300 m (1,078 trees).
+    growth: [31.7552, 0.0389, 3.9895] as const,
+    crownRatio: [0.8, 0.4] as const,
+    tolerance: 1,
+    whorled: true,
+    branchesPerWhorl: 4,
+    // Thick downswept branches, ascending near their ends (Earle).
+    branchAngle: 84,
+    droop: 0.16,
+    profile: 1,
+    oldTop: 1.5,
+    fill: 0.45,
+    // 1.5 to 4 cm, in bunches of 20 to 40 on short shoots (European Atlas; Earle 2.5 to 3.5 cm).
+    needleLength: [0.015, 0.04] as const,
+    upright: 1,
+    flare: 1.3,
+    ridges: 10,
+    twist: 0,
+    needles: [0.0646, 0.0986, 0.0446] as const,
+    transmittance: [1.1331, 1.0301, 0.7953] as const,
+    shootClumping: 1.5625,
+    // Fissured, reddish brown to grey (European Atlas, Earle).
+    bark: [0.24, 0.13, 0.085] as const,
+    // Light green in spring, darkening through summer, yellow before falling (Earle; European Atlas). The spring, autumn
+    // and twig colours and the foliage shares are ours: no measured spectrum of spring or senescent larch needles found.
+    deciduous: {
+      spring: [0.09, 0.17, 0.045] as const,
+      autumn: [0.42, 0.25, 0.03] as const,
+      winter: [0.15, 0.115, 0.09] as const,
+      foliage: { spring: 0.8, summer: 1, autumn: 0.9, winter: 0.25 },
+    },
+    noddingLeader: false,
+  }),
+  'swiss-stone-pine': Object.freeze({
+    latin: 'Pinus cembra',
+    wykoff: [4.64136, -8.84239] as const,
+    // 'Other conifers' of Buchacher and Ledermann, which holds Pinus cembra.
+    crownWidthAustria: [-0.8317729, 0.8211466, 0, 0, 0, 0, 0, 0.1951676, -0.0275227, 0, 0, 0],
+    elevation: 1950,
+    barkRatio: 0.93,
+    growth: [20.0713, 0.0286, 2.83] as const,
+    // Densely conical young, cylindrical, then very irregular (European Atlas); crowns to the ground at the tree line.
+    crownRatio: [0.95, 0.68] as const,
+    tolerance: 3,
+    whorled: true,
+    branchesPerWhorl: 5,
+    branchAngle: 72,
+    droop: 0.04,
+    profile: 0.75,
+    oldTop: 2.8,
+    fill: 0.88,
+    irregular: 0.45,
+    // Fives, 5 to 9 cm (Earle).
+    needleLength: [0.05, 0.09] as const,
+    upright: 0.8,
+    flare: 1.45,
+    ridges: 14,
+    twist: 0,
+    needles: [0.0899, 0.1238, 0.0676] as const,
+    transmittance: [0.4538, 0.4972, 0.2584] as const,
+    // Shoot clumping: Pinus sylvestris, 1.8, 1.7, 1.6, 1.75 and 1.7.
+    shootClumping: 1.71,
+    // Grey-brown, darkening, scaly and fissured (Earle).
+    bark: [0.18, 0.16, 0.14] as const,
+    noddingLeader: false,
+  }),
+  'mountain-pine': Object.freeze({
+    latin: 'Pinus mugo subsp. mugo',
+    // The 103 trees of Pinus mugo in Didion et al. (1,860 to 1,910 m): its stem's length against its diameter.
+    wykoff: [4.61618, -6.88043] as const,
+    elevation: 2000,
+    barkRatio: 0.94,
+    // A shrub 1 to 3 (5) m tall (Earle): ours, 1.8 m at 15 years and 2.8 m at 60.
+    growth: [3.2, 0.03, 1.5] as const,
+    crownRatio: [1, 0.97] as const,
+    tolerance: 1,
+    whorled: true,
+    branchesPerWhorl: 5,
+    // Curved trunks and long limbs whose bases lie on the ground, up to 10 m out, tips turned up (Earle).
+    branchAngle: 90,
+    droop: -0.32,
+    profile: 0.6,
+    oldTop: 1.6,
+    fill: 0.9,
+    krummholz: { spread: 2.2 },
+    // Pairs, 23 to 75 mm (Earle).
+    needleLength: [0.023, 0.075] as const,
+    upright: 0.8,
+    flare: 1.2,
+    ridges: 12,
+    twist: 0,
+    needles: [0.0899, 0.1238, 0.0676] as const,
+    transmittance: [0.4538, 0.4972, 0.2584] as const,
+    shootClumping: 1.71,
+    // Thin, ash grey-brown to blackish grey (Earle).
+    bark: [0.13, 0.12, 0.11] as const,
+    noddingLeader: false,
+  }),
+  'silver-fir': Object.freeze({
+    latin: 'Abies alba',
+    wykoff: [4.94825, -7.57659] as const,
+    crownWidthAustria: [1.4180761, 0.4629727, 0, 0, -0.2695577, 0, 0, 0, 0, -0.0012659, 0, 0],
+    elevation: 1100,
+    barkRatio: 0.93,
+    growth: [33.6973, 0.0314, 2.4101] as const,
+    crownRatio: [0.9, 0.5] as const,
+    tolerance: 5,
+    whorled: true,
+    branchesPerWhorl: 5,
+    branchAngle: 87,
+    droop: 0.12,
+    profile: 0.85,
+    // Pyramidal young, flat-topped with age (Earle).
+    oldTop: 3,
+    fill: 0.9,
+    needleLength: [0.015, 0.03] as const,
+    flare: 1.3,
+    ridges: 8,
+    twist: 0,
+    needles: [0.0589, 0.086, 0.0424] as const,
+    transmittance: [0.5589, 0.6134, 0.2624] as const,
+    // Shoot clumping: Abies alba, 2.3.
+    shootClumping: 2.3,
+    // Smooth grey, becoming scaly (Earle): the 'white' fir.
+    bark: [0.3, 0.3, 0.29] as const,
+    noddingLeader: false,
+  }),
 });
+
+/** The Central Alps conifers, in a fixed order. */
+export const ALPS_CONIFER_IDS: readonly ConiferSpecies[] = Object.freeze([
+  'norway-spruce',
+  'norway-spruce-high',
+  'european-larch',
+  'swiss-stone-pine',
+  'mountain-pine',
+  'silver-fir',
+] as ConiferSpecies[]);
 
 /** The species, in a fixed order. */
 export const CONIFER_SPECIES_IDS: readonly ConiferSpecies[] = Object.freeze(
@@ -296,6 +586,14 @@ export interface ConiferFormOptions {
   readonly height?: number;
   /** Stand basal area for the crown width equation, square metres per hectare, 1 to 120. Default 34.4 (150 ft2/ac). */
   readonly basalArea?: number;
+  /**
+   * Elevation the tree stands at, metres above sea level, 0 to 3,000: an Alps species' crown narrows higher up
+   * (Buchacher and Ledermann 2020). Default the species' own (`CONIFER_SPECIES[species].elevation`); the Rockies
+   * species ignore it.
+   */
+  readonly elevation?: number;
+  /** Season: what a deciduous conifer's crown carries (`deciduous`). Default 'summer'; evergreens ignore it. */
+  readonly season?: ConiferSeason;
 }
 
 /** A tree's size and crown, from {@link coniferForm}. Lengths in metres. */
@@ -319,6 +617,39 @@ export interface ConiferForm {
   readonly whorlSpacing: number;
   /** Bark thickness at breast height (one side). */
   readonly barkThickness: number;
+  /** Elevation the crown width was taken at, metres (the species' default when not given). */
+  readonly elevation?: number;
+  /** The season, on a deciduous species. */
+  readonly season?: ConiferSeason;
+  /** Share of its summer needles the crown carries: 1, less on a deciduous species out of summer. */
+  readonly foliage?: number;
+}
+
+/** A conifer's needles in a season: albedo (linear RGB), light through them, and the share of summer's it carries. */
+export interface ConiferSeasonLeaf {
+  readonly albedo: readonly [number, number, number];
+  /** As `ConiferSpeciesData.transmittance`; undefined for bare twigs or a species with none measured. */
+  readonly transmittance?: readonly [number, number, number];
+  readonly foliage: number;
+}
+
+/**
+ * A conifer's needles in a season: an evergreen's are its own all year; a larch greens light in spring, darkens in
+ * summer, turns gold in autumn and stands as bare twigs and spur shoots in winter.
+ * @example coniferSeasonLeaf('european-larch', 'autumn').albedo; // [0.42, 0.25, 0.03]
+ */
+export function coniferSeasonLeaf(species: ConiferSpecies, season: ConiferSeason = 'summer'): ConiferSeasonLeaf {
+  const s = speciesData(species),
+    d = s.deciduous;
+  if (season !== 'spring' && season !== 'summer' && season !== 'autumn' && season !== 'winter')
+    throw new RangeError("season must be 'spring', 'summer', 'autumn' or 'winter'.");
+  if (!d || season === 'summer')
+    return { albedo: s.needles, ...(s.transmittance ? { transmittance: s.transmittance } : {}), foliage: 1 };
+  return {
+    albedo: d[season],
+    ...(season !== 'winter' && s.transmittance ? { transmittance: s.transmittance } : {}),
+    foliage: d.foliage[season],
+  };
 }
 
 const FT = 0.3048,
@@ -386,8 +717,10 @@ export function coniferHeight(species: ConiferSpecies, dbh: number): number {
 }
 
 /**
- * Crown width in metres (Crookston 2003): `dbh`, `height` and `crownLength` in metres, `basalArea` in square metres
- * per hectare. Below 1 inch the width at 1 inch scales with the diameter, as the IE variant does.
+ * Crown width in metres: `dbh`, `height` and `crownLength` in metres, `basalArea` in square metres per hectare,
+ * `elevation` in metres above sea level. The Rockies species take Crookston 2003 (below 1 inch the width at 1 inch
+ * scales with the diameter, as the IE variant does); the Alps species Buchacher and Ledermann 2020 at `elevation`
+ * (default the species'), below 5 cm the 5 cm tree's width scaled by height; krummholz `spread` times its height.
  */
 export function coniferCrownWidth(
   species: ConiferSpecies,
@@ -395,8 +728,36 @@ export function coniferCrownWidth(
   height: number,
   crownLength: number,
   basalArea = 34.4,
+  elevation?: number,
 ): number {
-  const [a1, a2, a3, a4, a5, a6] = speciesData(species).crownWidth,
+  const s = speciesData(species);
+  if (s.krummholz) return s.krummholz.spread * height;
+  if (s.crownWidthAustria) {
+    const b = s.crownWidthAustria,
+      e = (elevation ?? s.elevation ?? 1000) / 100,
+      cr = Math.min(1, Math.max(0.05, crownLength / height)),
+      at = (dcm: number, h: number) => {
+        const hd = (h * 100) / dcm;
+        return Math.exp(
+          b[0] +
+            b[1] * Math.log(dcm) +
+            b[2] * hd +
+            b[3] * hd * hd +
+            b[4] * Math.log(hd) +
+            b[5] * cr +
+            b[6] * cr * cr +
+            b[7] * Math.log(cr) +
+            b[8] * e +
+            b[9] * e * e +
+            b[10] * e * dcm +
+            b[11] * e * e * dcm,
+        );
+      };
+    if (dbh >= 0.05) return at(dbh * 100, height);
+    const h5 = coniferHeight(species, 0.05);
+    return (at(5, h5) * Math.max(1.37, height)) / h5;
+  }
+  const [a1, a2, a3, a4, a5, a6] = s.crownWidth!,
     d = dbh / IN,
     ba = Math.max(1, basalArea / 0.229568),
     at = (di: number) =>
@@ -420,7 +781,8 @@ export function coniferCrownRatio(species: ConiferSpecies, age: number): number 
 
 /**
  * A tree's size and crown at an age or a height: height from the growth curve, diameter from the Wykoff equation,
- * crown ratio by age, crown width from Crookston's equation and the top whorl spacing from the growth curve.
+ * crown ratio by age, crown width from Crookston's equation (Rockies) or Buchacher and Ledermann's at its elevation
+ * (Alps) and the top whorl spacing from the growth curve; on a deciduous species the season's share of its foliage.
  * @throws RangeError for an unknown species, age or height out of range.
  */
 export function coniferForm(species: ConiferSpecies, options: ConiferFormOptions = {}): ConiferForm {
@@ -440,10 +802,17 @@ export function coniferForm(species: ConiferSpecies, options: ConiferFormOptions
       throw new RangeError("age must be 1 to 600 years or 'sapling', 'pole', 'mature' or 'old'.");
     height = Math.max(1.5, coniferHeightAt(species, age));
   }
+  const elevation = options.elevation ?? s.elevation,
+    season = options.season ?? 'summer';
+  if (elevation !== undefined && !(typeof elevation === 'number' && elevation >= 0 && elevation <= 3000))
+    throw new RangeError('elevation must be 0 to 3,000 m.');
+  const leaf = coniferSeasonLeaf(species, season);
   const dbh = coniferDiameter(species, height),
     crownRatio = coniferCrownRatio(species, age),
     crownLength = crownRatio * height;
   return Object.freeze({
+    ...(s.crownWidthAustria ? { elevation } : {}),
+    ...(s.deciduous ? { season, foliage: leaf.foliage } : {}),
     species,
     age,
     height,
@@ -451,7 +820,7 @@ export function coniferForm(species: ConiferSpecies, options: ConiferFormOptions
     crownRatio,
     crownLength,
     crownBase: height - crownLength,
-    crownWidth: coniferCrownWidth(species, dbh, height, crownLength, ba),
+    crownWidth: coniferCrownWidth(species, dbh, height, crownLength, ba, elevation),
     whorlSpacing: coniferHeightGrowth(species, age),
     barkThickness: (dbh * (1 - s.barkRatio)) / 2,
   });

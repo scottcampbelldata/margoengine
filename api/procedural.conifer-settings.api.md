@@ -30,6 +30,8 @@ interface ConiferFormOptions {
     readonly age?: number | ConiferAge;
     readonly height?: number;
     readonly basalArea?: number;
+    readonly elevation?: number;
+    readonly season?: ConiferSeason;
 }
 
 interface ConiferLevelsOptions extends Omit<ConiferMeshOptions, 'detail'> {
@@ -43,7 +45,9 @@ interface ConiferMeshOptions extends ConiferFormOptions {
     readonly seed?: number;
 }
 
-type ConiferSpecies = 'western-white-pine' | 'western-larch' | 'western-red-cedar' | 'douglas-fir' | 'grand-fir';
+type ConiferSeason = 'spring' | 'summer' | 'autumn' | 'winter';
+
+type ConiferSpecies = 'western-white-pine' | 'western-larch' | 'western-red-cedar' | 'douglas-fir' | 'grand-fir' | 'norway-spruce' | 'norway-spruce-high' | 'european-larch' | 'swiss-stone-pine' | 'mountain-pine' | 'silver-fir';
 
 type SettingColor = readonly [number, number, number];
 

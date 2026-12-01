@@ -5,6 +5,8 @@
 ```ts
 import { GeometryData } from "@margoengine/geometry";
 
+export const ALPS_CONIFER_IDS: readonly ConiferSpecies[];
+
 export interface BoughTiles {
     readonly uv: Float32Array;
     readonly copies: readonly [number, number];
@@ -41,12 +43,17 @@ export interface ConiferForm {
     readonly crownWidth: number;
     readonly whorlSpacing: number;
     readonly barkThickness: number;
+    readonly elevation?: number;
+    readonly season?: ConiferSeason;
+    readonly foliage?: number;
 }
 
 export interface ConiferFormOptions {
     readonly age?: number | ConiferAge;
     readonly height?: number;
     readonly basalArea?: number;
+    readonly elevation?: number;
+    readonly season?: ConiferSeason;
 }
 
 export interface ConiferImage {
@@ -119,6 +126,7 @@ export interface ConiferMesh {
     readonly form: ConiferForm;
     readonly whorls: readonly number[];
     readonly crown?: ConiferCrownLight;
+    readonly needles?: readonly [number, number, number];
 }
 
 export interface ConiferMeshOptions extends ConiferFormOptions {
@@ -127,12 +135,32 @@ export interface ConiferMeshOptions extends ConiferFormOptions {
     readonly seed?: number;
 }
 
-export type ConiferSpecies = 'western-white-pine' | 'western-larch' | 'western-red-cedar' | 'douglas-fir' | 'grand-fir';
+export type ConiferSeason = 'spring' | 'summer' | 'autumn' | 'winter';
+
+export interface ConiferSeasonLeaf {
+    readonly albedo: readonly [number, number, number];
+    readonly transmittance?: readonly [number, number, number];
+    readonly foliage: number;
+}
+
+export type ConiferSpecies = 'western-white-pine' | 'western-larch' | 'western-red-cedar' | 'douglas-fir' | 'grand-fir' | 'norway-spruce' | 'norway-spruce-high' | 'european-larch' | 'swiss-stone-pine' | 'mountain-pine' | 'silver-fir';
 
 export interface ConiferSpeciesData {
     readonly latin: string;
     readonly wykoff: readonly [number, number];
-    readonly crownWidth: readonly [number, number, number, number, number, number];
+    readonly crownWidth?: readonly [number, number, number, number, number, number];
+    readonly crownWidthAustria?: readonly number[];
+    readonly elevation?: number;
+    readonly krummholz?: {
+        readonly spread: number;
+    };
+    readonly deciduous?: {
+        readonly spring: readonly [number, number, number];
+        readonly autumn: readonly [number, number, number];
+        readonly winter: readonly [number, number, number];
+        readonly foliage: Readonly<Record<ConiferSeason, number>>;
+    };
+    readonly irregular?: number;
     readonly barkRatio: number;
     readonly growth: readonly [number, number, number];
     readonly crownRatio: readonly [number, number];
@@ -177,13 +205,15 @@ export function coniferBranchesPerUnit(species: ConiferSpecies, age: number, int
 
 export function coniferCrownRatio(species: ConiferSpecies, age: number): number;
 
-export function coniferCrownWidth(species: ConiferSpecies, dbh: number, height: number, crownLength: number, basalArea?: number): number;
+export function coniferCrownWidth(species: ConiferSpecies, dbh: number, height: number, crownLength: number, basalArea?: number, elevation?: number): number;
 
 export function coniferDensityCap(size?: number): number;
 
 export function coniferDiameter(species: ConiferSpecies, height: number): number;
 
-export function coniferFoliageWeight(form: Pick<ConiferForm, 'species' | 'dbh' | 'height'>): number;
+export function coniferFoliageWeight(form: Pick<ConiferForm, 'species' | 'dbh' | 'height'> & {
+    readonly age?: number;
+}): number;
 
 export function coniferForm(species: ConiferSpecies, options?: ConiferFormOptions): ConiferForm;
 
@@ -195,9 +225,14 @@ export function coniferHeightGrowth(species: ConiferSpecies, age: number): numbe
 
 export function coniferLevels(species: ConiferSpecies, options?: ConiferLevelsOptions): ConiferLevels;
 
-export function coniferNeedleArea(form: Pick<ConiferForm, 'species' | 'dbh' | 'height'>): number;
+export function coniferNeedleArea(form: Pick<ConiferForm, 'species' | 'dbh' | 'height' | 'foliage'> & {
+    readonly crownWidth?: number;
+    readonly age?: number;
+}): number;
 
 export function coniferNeedleSurface(species: ConiferSpecies): number;
+
+export function coniferSeasonLeaf(species: ConiferSpecies, season?: ConiferSeason): ConiferSeasonLeaf;
 
 export function coniferStemRadius(z: number, height: number, dbh: number, flare: number): number;
 
@@ -205,6 +240,7 @@ export function generateConiferImposter(mesh: {
     readonly trunk: GeometryData;
     readonly canopy: GeometryData;
     readonly form?: ConiferForm;
+    readonly needles?: readonly [number, number, number];
 }, options?: ConiferImposterOptions): ConiferImposter;
 
 export function generateConiferMesh(species: ConiferSpecies, options?: ConiferMeshOptions): ConiferMesh;

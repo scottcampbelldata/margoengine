@@ -534,6 +534,21 @@ the files again.
   the values derived from them ship as `@margoengine/procedural` `CONIFER_SPECIES[...].transmittance` and
   `CONIFER_SPECIES[...].needles`. Retrieved
   2026-11-29.
+- `packages/procedural/test/fixtures/swiss-trees.json`: median total height by diameter class and 75th percentile
+  height by 10-year age class of measured Swiss trees (Picea abies, Larix decidua, Pinus cembra, Pinus mugo, Abies
+  alba), binned from M. Didion, A. Herold, E. Thürig, S. Topuz, Z. Vulovic, M. Abegg, J. Nitzsche, J. Stillhard and J.
+  Glatthorn, "A dataset of 40'000 trees with section-wise measured stem diameter and branch volume from across
+  Switzerland", EnviDat (2024), https://doi.org/10.16904/envidat.486, file Stem&Branchchwood_2024-04-25.txt (its SHA-256
+  is in the fixture), CC0 1.0; described in Scientific Data 11, 476 (2024), https://doi.org/10.1038/s41597-024-03336-7.
+  The Wykoff and Chapman-Richards coefficients fitted to the same trees ship as `@margoengine/procedural`
+  `CONIFER_SPECIES[...].wykoff` and `.growth` for the Alps species. Retrieved 2026-12-01.
+- `packages/procedural/src/conifer-foliage.ts` and `conifer-species.ts` (Alps species): the foliage mass equations 3 and
+  5 (Picea abies, Larix decidua, Pinus sylvestris, conifers) and specific leaf areas of D. I. Forrester et al.,
+  "Specific leaf area, biomass equations and leaf area equations for European tree species", Mendeley Data V1 (2017),
+  https://doi.org/10.17632/4jytx9s44j.1, Tables A.1 and A.5, CC BY 4.0 (described in Forest Ecology and Management 396,
+  160-175, 2017); and the crown width coefficients of R. Buchacher and T. Ledermann, "Interregional crown width models
+  for individual trees growing in pure and mixed stands in Austria", Forests 11(1), 114 (2020),
+  https://doi.org/10.3390/f11010114, Table 3, CC BY 4.0. Coefficients only, unchanged. Retrieved 2026-12-01.
 - `packages/procedural/src/conifer-foliage.ts` (shipped as `coniferFoliageWeight`, `coniferNeedleArea` and
   `coniferNeedleSurface`): the live crown weight, foliage share and small-tree crown weight equations of western white
   pine, western larch, western redcedar, Douglas-fir and grand fir dominants, Tables 1, 3, 15 and 16 of J. K. Brown,

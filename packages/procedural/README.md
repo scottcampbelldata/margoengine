@@ -1767,6 +1767,64 @@ species*, PNW-GTR-87; Kozak 1988, "A variable-exponent taper equation", Can. J. 
 flexible growth function for empirical use", J. Exp. Bot. 10(2); Hallé, Oldeman and Tomlinson 1978, *Tropical Trees and
 Forests*; Décoret, Durand, Sillion and Dorsey 2003, "Billboard clouds for extreme model simplification", ACM TOG 22(3).
 
+## Central Alps conifers (`@margoengine/procedural/conifers`)
+
+The same builder grows the trees of the Central Alps: `'norway-spruce'` (Picea abies, the montane forest's tree),
+`'norway-spruce-high'` (its narrow subalpine form, branches hanging close to shed snow, crown to the ground),
+`'european-larch'` (Larix decidua, by season), `'swiss-stone-pine'` (Pinus cembra, the tree-line pine, its old crown
+broken and flat), `'mountain-pine'` (Pinus mugo, krummholz: a shrub whose limbs lie on the ground and turn up) and
+`'silver-fir'` (Abies alba, flat-topped when old). `ALPS_CONIFER_IDS` lists them; every function, key
+(`procedural:european-larch/old`), level and imposter above takes them.
+
+- Height and diameter: fitted to 40,000 measured Swiss trees (Didion et al. 2024, CC0): Wykoff's height-diameter form
+  over every tree of the species (Picea abies 15,684, the high form's 746 above 1,500 m, Larix decidua 1,629, Pinus
+  cembra 224, Pinus mugo 103, Abies alba 7,344), Chapman-Richards through the dominant height (75th percentile) of each
+  10-year age class. The tests hold both to the measured class medians (`test/fixtures/swiss-trees.json`). The high
+  spruce reaches 17 m at 100 years, the montane one 33 m. The mountain pine's height is ours, inside Earle's 1 to 3 (5)
+  m: the measured Pinus mugo are upright trees.
+- Crown width: the Austrian forest inventory's models (Buchacher and Ledermann 2020, *Forests* 11(1), 114, Table 3)
+  from diameter, height over diameter, crown ratio and elevation, so a crown narrows as it stands higher.
+  `coniferForm(species, {elevation})` takes metres above sea level (0 to 3,000); each species has its own default
+  (`CONIFER_SPECIES[id].elevation`: spruce 1,300 m, high spruce 1,850, larch 1,800, stone pine 1,950, mountain pine
+  2,000, fir 1,100). A mountain pine is 2.2 times as wide as it is tall.
+- Needles: foliage weight from diameter and age (Forrester et al. 2017, equation 5; the larch's equation 3), area per
+  weight from the same data set, light through them from the Hovi and Rautiainen genus means (spruce 0.810, 0.741,
+  0.537), shoot clumping from the ICP Forests manual (spruce 1.41, pines 1.71, silver fir 2.3).
+- Season: `{season: 'spring' | 'summer' | 'autumn' | 'winter'}` (default `'summer'`) on `coniferForm`,
+  `generateConiferMesh` and `coniferLevels`: the larch greens light in spring, darkens in summer, turns gold in autumn
+  and stands as bare twigs in winter (a quarter of its summer foliage, no light through it). `coniferSeasonLeaf(species,
+  season)` gives `{albedo, transmittance, foliage}` for scatter's `leafTransmission`; evergreens ignore the season.
+
+```ts
+import {ALPS_CONIFER_IDS, coniferForm, coniferLevels, coniferSeasonLeaf} from 'margoengine/procedural/conifers';
+const high = coniferForm('norway-spruce', {age: 'mature', elevation: 1900});
+const low = coniferForm('norway-spruce', {age: 'mature', elevation: 900});
+console.log(high.crownWidth < low.crownWidth); // true: narrower near the tree line
+const larch = coniferLevels('european-larch', {age: 'pole', season: 'autumn', seed: 3});
+console.log(larch.form.season, coniferSeasonLeaf('european-larch', 'autumn').albedo.join(' ')); // autumn 0.42 0.25 0.03
+console.log(ALPS_CONIFER_IDS.length); // 6
+```
+
+A crown its spray outlines cannot close (an old Norway spruce) stops adding fronds once three times as many close under
+1 percent more of it, and never builds past 300,000 fronds; a middle ring whose grown boughs cover no more keeps the pass
+within its triangles that came closest (KB-PROCEDURAL-FRONDSATURATE1). Open: the slow mountain saplings and the
+krummholz crown miss Beer's gap (`docs/known-bugs.md`, KB-PROCEDURAL-ALPSCROWN1).
+
+Sources: M. Didion, A. Herold, E. Thürig et al., "A dataset of 40'000 trees with section-wise measured stem diameter and
+branch volume from across Switzerland", *Scientific Data* 11, 476 (2024), https://doi.org/10.1038/s41597-024-03336-7,
+data https://doi.org/10.16904/envidat.486 (CC0); R. Buchacher and T. Ledermann, "Interregional crown width models for
+individual trees growing in pure and mixed stands in Austria", *Forests* 11(1), 114 (2020),
+https://doi.org/10.3390/f11010114 (CC BY 4.0); D. I. Forrester et al., "Generalized biomass and leaf area allometric
+equations for European tree species incorporating stand structure, tree age and climate", *Forest Ecology and
+Management* 396 (2017), 160-175, https://doi.org/10.1016/j.foreco.2017.04.011, data
+https://doi.org/10.17632/4jytx9s44j.1 (CC BY 4.0); J. San-Miguel-Ayanz, D. de Rigo, G. Caudullo, T. Houston Durrant and
+A. Mauri (eds.), *European Atlas of Forest Tree Species*, Publications Office of the EU, 2016 (CC BY), the chapters
+*Larix decidua and other larches in Europe*, *Pinus cembra in Europe* (G. Caudullo and D. de Rigo) and *Pinus mugo in
+Europe* (D. Ballian, C. Ravazzi, D. de Rigo and G. Caudullo); C. J. Earle, *The Gymnosperm Database*
+(https://www.conifers.org); T. Geburek, K. Robitschek and N. Milasowszky, "A tree of many faces: why are there different
+crown types in Norway spruce?", *Flora* 203 (2008), 126-133; F.-K. Holtmeier, *Mountain Timberlines*, Springer 2009;
+ICP Forests Manual Part XVII, *Leaf Area Measurements*, version 2020-2, Annex II.
+
 ## Temperate broadleaves (`@margoengine/procedural/broadleaves`)
 
 English oak, European beech and black alder at any age, leafed or bare. An oak is not a lobed blob: the trunk forks into

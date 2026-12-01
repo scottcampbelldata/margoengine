@@ -6,6 +6,37 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-01: the slow mountain saplings and the krummholz crown miss Beer's gap (KB-PROCEDURAL-ALPSCROWN1, procedural conifers)
+
+- **Repro:** `coniferLevels(species, { age }).sprays` (seed 1): near gap against Beer's, high spruce sapling 0.430 /
+  0.375, European larch sapling 0.726 / 0.549, Swiss stone pine sapling 0.946 / 0.573, mountain pine sapling 0.517 /
+  0.430, mountain pine old 0.343 / 0.284; middle rings of the same and of the mature mountain pine (0.332 / 0.299); a
+  mature Swiss stone pine's column round the stem 0.417 against 0.644; the larch and stone pine saplings' needle area
+  density 8.9 and 10.0 m2 a m3 over the cone test's 8 (their crowns narrower than the inventory's 5 cm trees). The bars
+  of conifers, conifer-shootscale, conifer-cutout, conifer-column and conifer-midplates skip exactly these cases, named
+  in `packages/procedural/test/alps-known.js`. Also failing on the same run, with the Rockies species' meshes unchanged
+  by this work and not yet triaged: conifer-midplates' `alphaCoverage` check expects `[true, true, false]` where
+  `coniferLevels` returns `[true, true, true]` for every species, and conifer-column's mature Douglas-fir column is
+  0.231 open against 0.336.
+- **Cause:** fronds stand only inside spray outlines. A mountain sapling is 2 to 3 m tall at 15 years (measured Swiss
+  dominant heights), its branches shorter than its species' life-size fronds (a stone pine's 5 to 9 cm needles), so
+  the outlines hold a handful (3 in a stone pine sapling); the krummholz shrub's wide, low crown leaves its cone's rim
+  outside the outlines. A frond cap by crown size closed some saplings but changed the Rockies white pine and larch
+  saplings (763 to 1,527 fronds) and was not landed. Fix in `conifer()`/`fronds()`: fronds sized to the outline they
+  stand in where the outline is shorter than the species' frond, and the krummholz crown's light shape a dome.
+
+### Fixed 2026-12-01: a crown denser than its outlines built 81 times Beer's fronds, and a middle ring grew boughs to NaN (KB-PROCEDURAL-FRONDSATURATE1, procedural conifers)
+
+- **Repro:** `coniferLevels('norway-spruce', { age: 'old' })` before the fix: 2.4 million near fronds and a minute a tree
+  (or `RangeError: Invalid array length`); the mature spruce's middle ring grew its boughs to 41 m, kept none, and the
+  next size was NaN (gap 0.47 against the near ring's 0.15).
+- **Cause:** `fitFronds` tripled the fronds up to 81 times Beer's count while the gap was out of reach and kept them
+  all; with a zero count the size update took the log of 0; and it kept its last pass, not its closest.
+- **Fix:** it stops tripling once three times the fronds close under 1 percent more of the crown, never builds past
+  300,000, keeps the fewest fronds within 1 percent of all of them, halves a size that keeps none and returns the
+  in-budget pass (or one cut to budget) that came closest when the last missed. Regression:
+  `packages/procedural/test/conifer-alps.test.js` ("a crown its outlines cannot close stops at saturation").
+
 ### Open 2026-11-30: a brick house at Jarrett's Ca distance cracks far past "walls and roof standing" once its joints carry their real loads (KB-STRUCT-JARRETT-CA1, physics structure)
 
 - **Repro:** the house of `tests/coupling/structure-jarrett.test.js` at K 28 (75.5 m from 250 kg), with `rooms: true`
