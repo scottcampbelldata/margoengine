@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25613140,
+  "total": 25614421,
   "history": [
     {
       "date": "2026-10-24",
@@ -17683,6 +17683,12 @@
       "commit": "97fc6b845d",
       "reason": "New optional entries cinematic/gait (2042 B gzip, ceiling 2298), cinematic/ride (2139 B, ceiling 2395) and physics/straps (835 B, ceiling 1091): a first-person walk, a rail vehicle's ride and hanging strap handles from measured data. Core and stage unchanged.",
       "grew": 3
+    },
+    {
+      "date": "2026-12-01",
+      "commit": "HEAD",
+      "reason": "lightmap per-instance lightmaps: instanceAtlas in ./mesh 7490 to 8260 B gzip (ceiling 7746 to 8516) lays out one tile per instance and copies the mesh under each instance's matrix; applyInstancedLightmap in ./apply 2973 to 3483 B (ceiling 3228 to 3739) draws them through a material plugin and per-instance attributes, so the instanced mesh keeps its one draw. Both sit beside the single-mesh code they reuse (the bake loop, lightmapTexture and the material wiring); separate entries would duplicate that or re-export it. Core and stage unchanged.",
+      "grew": 2
     }
   ],
   "items": {
@@ -18285,13 +18291,13 @@
     "@margoengine/lighting2d/sdf": 3755,
     "@margoengine/lighting2d/soft": 7128,
     "@margoengine/lightmap": 4053,
-    "@margoengine/lightmap/apply": 3228,
+    "@margoengine/lightmap/apply": 3739,
     "@margoengine/lightmap/denoise": 3520,
     "@margoengine/lightmap/directional": 8930,
     "@margoengine/lightmap/global": 8007,
     "@margoengine/lightmap/gpu": 12014,
     "@margoengine/lightmap/imported": 1535,
-    "@margoengine/lightmap/mesh": 7746,
+    "@margoengine/lightmap/mesh": 8516,
     "@margoengine/lightmap/probes": 5878,
     "@margoengine/lightmap/refracted": 9736,
     "@margoengine/lines": 21694,

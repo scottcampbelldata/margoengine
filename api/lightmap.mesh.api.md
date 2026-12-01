@@ -8,6 +8,21 @@ import { RectAreaLight } from "@margoengine/math";
 
 export { BakeLight } from "@margoengine/bvh";
 
+export interface InstanceAtlas {
+    mesh: LightmapMesh;
+    width: number;
+    height: number;
+    rects: Float32Array;
+    count: number;
+    triangles: number;
+}
+
+export interface InstanceAtlasOptions {
+    tileWidth?: number;
+    tileHeight?: number;
+    padding?: number;
+}
+
 export interface LightmapMesh {
     positions: Float32Array;
     uv1: Float32Array;
@@ -76,4 +91,6 @@ export interface TubeLight {
 }
 
 export function bakeMeshLightmap(mesh: LightmapMesh, options?: MeshLightmapOptions): Promise<MeshLightmap>;
+
+export function instanceAtlas(mesh: LightmapMesh, matrices: ArrayLike<number>, options?: InstanceAtlasOptions): InstanceAtlas;
 ```

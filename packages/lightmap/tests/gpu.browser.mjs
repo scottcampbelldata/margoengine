@@ -568,6 +568,87 @@ try {
   );
   // A light from the left (direction toward it is -x, +z) lights the floor facing +z evenly.
   assert.ok(drawn.live[0] > 5 && drawn.live[1] > 5, `the live baker's texture is drawn: ${drawn.live}`);
+  // Per-instance lightmaps (applyInstancedLightmap): two instances of one quad in one instanced draw, each reading its
+  // own tile of a 2-tile atlas (instanceAtlas rects). The draw count stays the plain instanced mesh's.
+  const instanced = await page.evaluate(async () => {
+    const { Engine } = await import('/packages/core/dist/index.js');
+    const { PbrMaterial, createInstancedMesh } = await import('/packages/materials/dist/index.js');
+    const { applyInstancedLightmap } = await import('/packages/lightmap/dist/apply.js');
+    const size = 64,
+      canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    document.body.append(canvas);
+    const engine = await Engine.create(canvas, {
+        backend: 'webgpu',
+        camera: { position: [0, 0, 3], target: [0, 0, 0], fov: 60 },
+      }),
+      errors = [];
+    engine.stop();
+    engine.gpu.addEventListener('uncapturederror', (e) => errors.push(e.error.message));
+    engine.lighting.direction[3] = 0;
+    engine.lighting.radiance.set([0, 0, 0, 0]);
+    // The red channel's mean over the left instance and the right one, 0 to 255, and the frame's draw calls.
+    const halves = async () => {
+      for (let i = 0; i < 2; i++) {
+        engine.render({ delta: 1 / 60 });
+        await engine.gpu.queue.onSubmittedWorkDone();
+      }
+      const c = new OffscreenCanvas(size, size),
+        x = c.getContext('2d', { willReadFrequently: true });
+      engine.render({ delta: 1 / 60 });
+      const draws = engine.stats.drawCalls;
+      x.drawImage(canvas, 0, 0);
+      const data = x.getImageData(0, 0, size, size).data,
+        mean = (from, to) => {
+          let sum = 0,
+            n = 0;
+          for (let y = 24; y < 40; y++)
+            for (let px = from; px < to; px++) {
+              sum += data[(y * size + px) * 4];
+              n++;
+            }
+          return sum / n;
+        };
+      return [mean(18, 28), mean(36, 46), draws];
+    };
+    const material = new PbrMaterial({ color: [0.5, 0.5, 0.5], roughness: 1, metalness: 0 }),
+      mesh = createInstancedMesh(
+        engine,
+        {
+          positions: [-0.45, -1, 0, 0.45, -1, 0, 0.45, 1, 0, -0.45, 1, 0],
+          normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+          uvs1: [0, 1, 1, 1, 1, 0, 0, 0],
+          indices: [0, 1, 2, 0, 2, 3],
+        },
+        material,
+        2,
+      );
+    mesh.instances.setMatrixAt(0, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -0.5, 0, 0, 1]);
+    mesh.instances.setMatrixAt(1, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5, 0, 0, 1]);
+    // An 8 x 2 atlas as instanceAtlas lays it out (2 x 2 tiles, 1 texel of padding, dilated into it): the left tile
+    // lit (255 decodes to 0.75), the right tile dark.
+    const baked = { width: 8, height: 2, lightmap: new Uint8Array(64), lightmapScale: 0.75 };
+    for (let t = 0; t < 16; t++) baked.lightmap.set(t % 8 < 4 ? [255, 255, 255, 255] : [0, 0, 0, 255], t * 4);
+    const out = { off: await halves() },
+      app = applyInstancedLightmap(mesh, baked, [0.25, 1, 0.125, 0, 0.25, 1, 0.625, 0]);
+    out.on = await halves();
+    // Live: swap the tiles.
+    app.rects.setBuffer('rect', [0.25, 1, 0.625, 0, 0.25, 1, 0.125, 0]);
+    out.swapped = await halves();
+    app.dispose();
+    out.back = await halves();
+    out.errors = errors;
+    mesh.destroy();
+    engine.dispose?.();
+    return out;
+  });
+  console.log('instanced', JSON.stringify(instanced));
+  assert.deepEqual(instanced.errors, []);
+  // Instance 0 is lit by its tile and instance 1 is not; swapping the rects swaps them; one draw count throughout.
+  assert.ok(instanced.on[0] > 40 && instanced.on[1] < 1, `per-instance light: ${instanced.on}`);
+  assert.ok(instanced.swapped[0] < 1 && instanced.swapped[1] > 40, `swapped rects: ${instanced.swapped}`);
+  assert.ok(instanced.off[0] < 1 && instanced.back[0] < 1, `off and disposed: ${instanced.off} ${instanced.back}`);
+  assert.equal(instanced.on[2], instanced.off[2], `draw calls ${instanced.on[2]} vs ${instanced.off[2]}`);
 } finally {
   await closeAll({ browser, servers: [server] });
 }

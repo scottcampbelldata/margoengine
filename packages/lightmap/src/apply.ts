@@ -13,6 +13,8 @@ import type {
   PBRPrimitive,
 } from '@margoengine/gltf/pbr-model';
 import { type MaterialMesh, Material, PbrMaterial, Texture, createMesh } from '@margoengine/materials';
+import { type InstanceAttributes, instanceAttributes } from '@margoengine/materials/instance-attributes';
+import { type MaterialPlugin, materialPlugin } from '@margoengine/materials/plugins';
 import { MargoError } from '@margoengine/math/errors';
 
 const black = { colorSpace: 'linear', mipmaps: false } as const;
@@ -458,4 +460,94 @@ function alive(mesh: CoreMesh): boolean {
   } catch {
     return false;
   }
+}
+
+/** Options of {@link applyInstancedLightmap}: those of `applyLightmap` that apply to instanced materials meshes. */
+export interface ApplyInstancedLightmapOptions {
+  /** Multiplies the bake's own scale, 0 or more. Live through `uniforms.scale`. Default 1. */
+  intensity?: number;
+  /** As `applyLightmap`'s: 'lambertian' divides by pi. Default 'lambertian' for a physical bake, else 'multiply'. */
+  response?: 'multiply' | 'lambertian';
+}
+
+/** What {@link applyInstancedLightmap} returns: the per-instance lightmap as it is drawn, until `dispose()`. */
+export interface InstancedLightmapApplication {
+  /** The atlas texture drawn (linear, clamped, no mipmaps). */
+  readonly texture: Texture;
+  /** The scale applied to the atlas RGB, response included. */
+  readonly scale: number;
+  /**
+   * The material feature that draws it: added to each target material's `features`; add it to a loaded glTF model
+   * with materials' `install(model, { features: { <material name>: [plugin] } })`.
+   */
+  readonly plugin: MaterialPlugin<{ scale: number }>;
+  /** The per-instance rects (`rect`, vec4f: scale u, scale v, offset u, offset v), live: edit and `update()`. */
+  readonly rects: InstanceAttributes<{ rect: 'vec4f' }>;
+  /** Takes it off the materials and frees the atlas texture and the rects' buffers. Repeatable. */
+  dispose(): void;
+  [Symbol.dispose](): void;
+}
+
+let pluginCount = 0;
+
+/**
+ * Draws a per-instance lightmap atlas (`instanceAtlas` from `./mesh`, baked by `bakeMeshLightmap` or a
+ * `GPULightmapBaker`) on instanced materials meshes (`createInstancedMesh`): instance `i` reads the atlas at its own
+ * `uv1 * scale + offset` from `rects` (4 floats per instance), so each copy shows the light where it stands. The rects
+ * are per-instance values read by instance index (materials' `instanceAttributes`), so the mesh still draws all its
+ * instances in one instanced draw. The light added is `applyLightmap`'s: diffuse reflectance times occlusion times the
+ * bake. Instances past the rects draw no baked light. The material's own `lightMap` is left alone.
+ */
+export function applyInstancedLightmap(
+  target: Material | MaterialMesh<Material | readonly Material[]>,
+  baked: BakedLightmap | LiveLightmap,
+  rects: ArrayLike<number>,
+  options: ApplyInstancedLightmapOptions = {},
+): InstancedLightmapApplication {
+  const { intensity = 1, response = baked?.radiometry === 'physical' ? 'lambertian' : 'multiply' } = options ?? {};
+  if (typeof intensity !== 'number' || !(intensity >= 0) || !Number.isFinite(intensity))
+    throw new RangeError(
+      'applyInstancedLightmap intensity must be a finite number 0 or more; pass a nonnegative scale',
+    );
+  if (response !== 'multiply' && response !== 'lambertian')
+    throw new TypeError("applyInstancedLightmap response must be 'multiply' or 'lambertian'; pass one of those");
+  const count = (rects?.length ?? 0) / 4;
+  if (!Number.isInteger(count) || count < 1 || !Array.from(rects).every((v) => Number.isFinite(v)))
+    throw new RangeError(
+      'applyInstancedLightmap rects must hold 4 finite floats per instance; pass instanceAtlas rects',
+    );
+  const materials =
+    target instanceof Material
+      ? [target]
+      : target && typeof target === 'object' && isMaterialMesh(target)
+        ? [...new Set(Array.isArray(target.material) ? target.material : [target.material as Material])]
+        : bad('applyInstancedLightmap needs a materials Material or a createInstancedMesh mesh; pass one of those');
+  const { texture, intensity: own } = lightmapTexture(baked),
+    scale = (own * intensity) / (response === 'lambertian' ? Math.PI : 1),
+    name = `lightmapInstanced${++pluginCount}`,
+    data = instanceAttributes(count, { rect: 'vec4f' });
+  texture.wrapS = texture.wrapT = 'clamp';
+  data.setBuffer('rect', rects);
+  // The light Material.lightMap adds, read at the instance's own place in the atlas. textureSample stays in uniform
+  // control flow (an instance without a rect, scale 0, is masked after the sample).
+  const plugin = materialPlugin({
+    name,
+    uniforms: { scale },
+    textures: { atlas: texture },
+    instanceAttributes: data,
+    surface:
+      `let ${name}R=${name}_rect; let ${name}E=textureSample(${name}_atlas,${name}_atlasSampler,i.uv.zw*${name}R.xy+${name}R.zw).rgb;` +
+      `s.emissive+=s.base.rgb*(1.0-s.metal)*s.occlusion*${name}E*${name}.scale*select(0.0,1.0,${name}R.x>0.0);`,
+  });
+  for (const m of materials) m.features = [...m.features, plugin];
+  let done = false;
+  const dispose = () => {
+    if (done) return;
+    done = true;
+    for (const m of materials)
+      if (m.features.includes(plugin)) m.features = m.features.filter((f: unknown) => f !== plugin);
+    data.dispose();
+    texture.dispose();
+  };
+  return { texture, scale, plugin, rects: data, dispose, [Symbol.dispose]: dispose };
 }

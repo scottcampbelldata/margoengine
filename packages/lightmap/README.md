@@ -387,6 +387,68 @@ engine.start();
 // On teardown: app.dispose(); model.dispose(); engine.dispose();
 ```
 
+### Per-instance lightmaps: `instanceAtlas` and `applyInstancedLightmap`
+
+Eighty copies of one seat drawn as one instanced mesh each need their own light: the one by the window is lit, the one
+under the luggage rack is not. `instanceAtlas(mesh, matrices, { tileWidth, tileHeight, padding })` (`./mesh`) gives
+every instance its own tile of one atlas (a grid, `tileWidth` x `tileHeight` texels plus `padding`, default 64 and 2)
+and its own copy of the mesh under its own matrix (column-major, mesh to world, as `createInstancedMesh` and
+`PBRInstances` take them), with its UV1 moved into its tile. Bake `atlas.mesh` once at `atlas.width` x
+`atlas.height` with `bakeMeshLightmap` or a `GPULightmapBaker`: each instance is lit, shadowed and bounced where it
+stands, the others included. `atlas.rects` holds 4 floats per instance in the layout of Unity's
+`Renderer.lightmapScaleOffset` (scale u, scale v, offset u, offset v; the atlas is read at `uv1 * scale + offset`), the
+per-instance lightmap placement engines use for instanced meshes (Unreal's per-instance `LightmapUVBias` likewise).
+
+`applyInstancedLightmap(mesh, baked, atlas.rects, { intensity, response })` (`./apply`) draws it on a
+`createInstancedMesh` mesh (or a materials `Material`): a material plugin reads each instance's rect from per-instance
+attributes (`@margoengine/materials/instance-attributes`, fetched by instance index), so the mesh still draws every
+instance in one instanced draw. The light added is `applyLightmap`'s. `app.rects` stays live (`setBuffer('rect', ...)`
+re-points instances), `app.plugin` lights a loaded glTF model through materials' `install(model, { features: {
+<material name>: [app.plugin] } })`, and `dispose()` takes it off.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { PbrMaterial, createInstancedMesh } from 'margoengine/materials';
+import { applyInstancedLightmap } from 'margoengine/lightmap/apply';
+import { bakeMeshLightmap, instanceAtlas } from 'margoengine/lightmap/mesh';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
+// A 0.5 m seat pan, its lightmap UVs over the whole tile, and 8 seats in a row.
+const seat = {
+  positions: new Float32Array([-0.25, 0.45, 0.25, 0.25, 0.45, 0.25, 0.25, 0.45, -0.25, -0.25, 0.45, -0.25]),
+  normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
+  uv1: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
+  indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+};
+const count = 8,
+  matrices = new Float32Array(count * 16);
+for (let i = 0; i < count; i++) matrices.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, i * 0.8, 0, 0, 1], i * 16);
+const atlas = instanceAtlas(seat, matrices, { tileWidth: 16 });
+const baked = await bakeMeshLightmap(atlas.mesh, {
+  width: atlas.width,
+  height: atlas.height,
+  radiometry: 'physical',
+  // A ceiling panel over the first seats only.
+  areaLights: [{ position: [0.8, 2.2, 0], direction: [0, -1, 0], width: 1.2, height: 0.6, intensity: 4 }],
+});
+const seats = createInstancedMesh(
+  engine,
+  { positions: seat.positions, normals: seat.normals, uvs1: seat.uv1, indices: seat.indices },
+  new PbrMaterial({ color: [0.6, 0.2, 0.15], roughness: 0.8 }),
+  count,
+);
+seats.instances.setMatrices(0, matrices);
+const lit = applyInstancedLightmap(seats, baked, atlas.rects);
+console.log(atlas.width, atlas.height, lit.scale);
+```
+
+A per-triangle option such as `emissive` lists `atlas.count` x `atlas.triangles` triangles, instance by instance.
+Sources: Unity Technologies, "Renderer.lightmapScaleOffset", Unity Scripting API,
+https://docs.unity3d.com/ScriptReference/Renderer-lightmapScaleOffset.html ; Epic Games, "FPerInstanceLightmapData"
+(LightmapUVBias, ShadowmapUVBias), Unreal Engine API,
+https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/FPerInstanceLightmapData ; per-instance
+data fetched by instance index: F. Carucci, "Inside Geometry Instancing", GPU Gems 2, ch. 3, 2005.
+
 ## More light: `@margoengine/lightmap/global`
 
 `bakeGlobalLightmap(quads, options)` takes every `bakeLightmap` option and adds:

@@ -6,6 +6,13 @@
 import { Mesh } from "@margoengine/core";
 import { PBRModel, PBRPrimitive } from "@margoengine/gltf/pbr";
 import { Material, MaterialMesh, Texture } from "@margoengine/materials";
+import { InstanceAttributes } from "@margoengine/materials/instance-attributes";
+import { MaterialPlugin } from "@margoengine/materials/plugins";
+
+export interface ApplyInstancedLightmapOptions {
+    intensity?: number;
+    response?: 'multiply' | 'lambertian';
+}
 
 export interface ApplyLightmapOptions {
     intensity?: number;
@@ -29,6 +36,19 @@ export interface BakedLightmap {
     directionalScale?: number;
 }
 
+export interface InstancedLightmapApplication {
+    readonly texture: Texture;
+    readonly scale: number;
+    readonly plugin: MaterialPlugin<{
+        scale: number;
+    }>;
+    readonly rects: InstanceAttributes<{
+        rect: 'vec4f';
+    }>;
+    dispose(): void;
+    [Symbol.dispose](): void;
+}
+
 export interface LightmapApplication {
     readonly texture: Texture;
     readonly scale: number;
@@ -43,6 +63,8 @@ export interface LiveLightmap {
     readonly texture: GPUTexture;
     readonly radiometry?: 'physical';
 }
+
+export function applyInstancedLightmap(target: Material | MaterialMesh<Material | readonly Material[]>, baked: BakedLightmap | LiveLightmap, rects: ArrayLike<number>, options?: ApplyInstancedLightmapOptions): InstancedLightmapApplication;
 
 export function applyLightmap(target: Target, baked: BakedLightmap | LiveLightmap, options?: ApplyLightmapOptions): LightmapApplication;
 
