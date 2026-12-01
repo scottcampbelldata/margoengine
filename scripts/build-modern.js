@@ -400,11 +400,14 @@ async function sizeRecords() {
   // 2026-11-30, core bug fix KB-FF-DEVICEKEEP1: the renderer removes its uncapturederror listener when its device is
   // destroyed, or Firefox keeps every disposed engine's device and the 65th Engine.create of a page fails: core 22,569
   // -> 22,577 B (+8 B). Strict ceiling one byte above it.
-  const CORE_ONLY_CEILING = 22_578;
+  // 2026-12-01, core bug fix KB-LASTTRAIN-TEXTURES16: the device asks for the adapter's sampled textures per shader
+  // stage, not WebGPU's default 16, so a lightmapped PBR material with image lighting, clustered lights and shadows
+  // (18) draws where the adapter offers more: core 22,577 -> 22,598 B (+21 B). Strict ceiling one byte above it.
+  const CORE_ONLY_CEILING = 22_599;
   assert.ok(sizes.core.gzip < CORE_ONLY_CEILING, `Core exceeds ${CORE_ONLY_CEILING} B gzip: ${sizes.core.gzip}`);
   // 30 KiB (30,720 B) until 2026-11-30, when Scott raised it to 30,736 B for that fix ("Yes, raise it"): core + the
-  // glTF root 30,717 -> 30,725 B.
-  assert.ok(sizes.core.gzip + sizes.gltf.gzip < 30_736, 'Core + glTF reach 30,736 B gzip');
+  // glTF root 30,717 -> 30,725 B; 30,747 B on 2026-12-01 for the core bug fix KB-LASTTRAIN-TEXTURES16 (30,725 -> 30,746 B).
+  assert.ok(sizes.core.gzip + sizes.gltf.gzip < 30_747, 'Core + glTF reach 30,747 B gzip');
   const { modules, ...baseSize } = await measureCoreStage();
   sizes.base = baseSize;
   assert.ok(

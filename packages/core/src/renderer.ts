@@ -361,7 +361,10 @@ export class GPURenderer implements Renderer {
       device = await settle(
         adapter.requestDevice({
           // The adapter's own buffer limits, not WebGPU's 256 MiB / 128 MiB defaults: large meshes and instance counts.
+          // Its sampled textures too, not the default 16: a PBR material with image lighting, clustered lights, shadows
+          // and a lightmap needs 18 (an Arc 140V offers 48).
           requiredLimits: {
+            maxSampledTexturesPerShaderStage: limits?.maxSampledTexturesPerShaderStage,
             maxTextureArrayLayers: limits?.maxTextureArrayLayers,
             maxBufferSize: limits?.maxBufferSize,
             maxStorageBufferBindingSize: limits?.maxStorageBufferBindingSize,

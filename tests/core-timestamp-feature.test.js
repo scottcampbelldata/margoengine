@@ -187,11 +187,23 @@ test('Engine.renderTarget names what a pipeline must match, after a device resto
   }
 });
 
-test("renderer asks for the adapter's texture-array and buffer limits, at creation and on device restore", async (t) => {
+test("renderer asks for the adapter's sampled-texture, texture-array and buffer limits, at creation and on device restore", async (t) => {
   // WebGPU's defaults (an adapter that offers no more) and a desktop adapter with larger buffers: before, core asked
-  // only for maxTextureArrayLayers, so every device kept 256 MiB buffers and 128 MiB storage bindings.
-  const defaults = { maxTextureArrayLayers: 256, maxBufferSize: 268435456, maxStorageBufferBindingSize: 134217728 },
-    large = { maxTextureArrayLayers: 2048, maxBufferSize: 4294967296, maxStorageBufferBindingSize: 4294967292 };
+  // only for maxTextureArrayLayers, so every device kept 256 MiB buffers and 128 MiB storage bindings; and it kept 16
+  // sampled textures a stage, so a lightmapped PBR model under image lighting, clustered lights and shadows (18) could
+  // not draw on an Arc 140V that offers 48 (Last Train, KB-LASTTRAIN-TEXTURES16).
+  const defaults = {
+      maxSampledTexturesPerShaderStage: 16,
+      maxTextureArrayLayers: 256,
+      maxBufferSize: 268435456,
+      maxStorageBufferBindingSize: 134217728,
+    },
+    large = {
+      maxSampledTexturesPerShaderStage: 48,
+      maxTextureArrayLayers: 2048,
+      maxBufferSize: 4294967296,
+      maxStorageBufferBindingSize: 4294967292,
+    };
   for (const limits of [defaults, large]) {
     const h = harness(t, []);
     Object.assign(h.adapter.limits, limits);
