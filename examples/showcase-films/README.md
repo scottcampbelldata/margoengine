@@ -207,14 +207,14 @@ that draw themselves on, labels in Source Sans 3 that stand in the scene and fac
 | C6 spiral line | `c6-spiral` | 50 | 5 the straight climb glows red; 14 the real alignment draws on; 30 the ground turns to glass, a train circles a spiral tunnel |
 | C11 protective planting | `c11-planting` | 14 | a bare slope fills with young conifers over 25 years |
 | C13 coal chart | `c13-coal` | 23 | 1 imports 1915 to 1918; 9 price 1914 to 1920; sources on screen |
-| Title, chapter (`&chapter=1..8`), lower third, C21 count, end card | `title`, `chapter`, `lower-third`, `count`, `end` | 7 to 12 | the cards alone over contours of the Bergün step |
+| Title, chapter (`&chapter=1..8`), lower third, C21 count, end card | `title`, `chapter`, `lower-third`, `count`, `end` | 5 to 10 | the cards alone over contours of the Bergün step |
 
 Prepare the data once (swisstopo, Federal Office of Transport and OpenStreetMap; THIRD-PARTY-NOTICES.md) with
 `node examples/showcase-films/prepare-last-train-graphics.mjs`, check stills with
 `node examples/showcase-films/last-train-graphics-frames.mjs --out=<folder> [--only=c3-map]`, and render footage with
 `node examples/showcase-films/last-train-graphics-shot.mjs --shot=c3-map -- --production --encode` (4K, 24 fps, the
 master's settings). Over the film's own shots the cards are an overlay: `houseCards(engine, [{ card: 'lower-third',
-from: 61, to: 68 }, ...])` from `last-train-graphics.js`, then `cards.apply(view, time)` in the film's `apply`.
+from: 61, to: 68 }, ...])` from `last-train-graphics.js`, then `cards.apply(view, time)` in the film's `apply`. 3D labels over a film's own shot use `houseLabels(engine, [{ label: 'c14-head', at: [x, y, z], from, to }])` ("about 800 m" of fall, C14) and `labels.apply(view, time)` the same way; line widths and label sizes are set for 1080 lines and scale with the frame (no line under 2 px, no label under 26 px)
 
 ## Sound sources
 

@@ -282,6 +282,9 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
           ...(look.grade ? [new Grade(look.grade)] : []),
         ],
         ...(look.vignette ? { vignette: look.vignette } : {}),
+        // look.grain (0-1) is Tonemap's film grain and look.dither its output dither: per-pixel variation in flat ink or sky.
+        ...(look.grain ? { grain: look.grain } : {}),
+        ...(look.dither ? { dither: look.dither } : {}),
       }),
       new SMAA({ quality: 'high' }),
     ]);

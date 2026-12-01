@@ -9,7 +9,7 @@ import { join } from 'node:path';
 
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 // Lengths and stills as in last-train-graphics.js GRAPHICS.
-const LENGTHS = { 'c3-map': 75, 'c1-gradient': 40, 'c2-gauge': 34, 'c6-spiral': 50, 'c11-planting': 14, 'c13-coal': 23, title: 8, chapter: 7, 'lower-third': 7, count: 10, end: 12 };
+const LENGTHS = { 'c3-map': 75, 'c1-gradient': 40, 'c2-gauge': 34, 'c6-spiral': 50, 'c11-planting': 14, 'c13-coal': 23, title: 6, chapter: 5, 'lower-third': 5, count: 10, end: 10 };
 const name = arg('shot', null);
 if (!(name in LENGTHS)) throw new RangeError(`--shot must be one of ${Object.keys(LENGTHS).join(', ')}`);
 const chapter = arg('chapter', null);

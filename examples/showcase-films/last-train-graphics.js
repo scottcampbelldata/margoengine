@@ -17,7 +17,7 @@ import { Text, TextRenderer } from '@margoengine/text';
 import { GlyphFieldFont } from '@margoengine/text/outline';
 import { asset as libraryAsset } from './assets.js';
 import { clamp, ease, mix, ramp, rng } from './film.js';
-import { cameraPath, cardFade, cardSpan } from './last-train-motion.js';
+import { CARD_IN, CARD_OUT, cameraPath, cardFade, cardSpan } from './last-train-motion.js';
 
 // ------------------------------------------------------------------------------------------------ the house style
 /** The palette (sRGB hex) and type of every Last Train graphic. */
@@ -56,11 +56,11 @@ export const GRAPHICS = [
   { name: 'c6-spiral', seconds: 50, probes: [3, 10, 22, 30, 42] },
   { name: 'c11-planting', seconds: 14, probes: [1, 6, 13] },
   { name: 'c13-coal', seconds: 23, probes: [6, 20] },
-  { name: 'title', seconds: 8, probes: [5] },
-  { name: 'chapter', seconds: 7, probes: [4] },
-  { name: 'lower-third', seconds: 7, probes: [4] },
-  { name: 'count', seconds: 10, probes: [8] },
-  { name: 'end', seconds: 12, probes: [8] },
+  { name: 'title', seconds: 6, probes: [4] },
+  { name: 'chapter', seconds: 5, probes: [3] },
+  { name: 'lower-third', seconds: 5, probes: [3] },
+  { name: 'count', seconds: 10, probes: [7] },
+  { name: 'end', seconds: 10, probes: [7] },
 ];
 const params = new URLSearchParams(globalThis.location?.search ?? '');
 export const GRAPHIC = GRAPHICS.find((g) => g.name === params.get('shot')) ?? GRAPHICS[0];
@@ -79,6 +79,8 @@ export const LOOK = {
   exposure: 0.42,
   contrast: 1.04,
   bloom: 0.14,
+  grain: 0.06,
+  dither: true,
   shadows: { resolution: 4096, distance: reach, cascades: 4, normalBias: reach * 0.0004 },
 };
 export const CAMERA = { near, fov: 40 };
@@ -199,9 +201,20 @@ export async function houseFonts(signal) {
   return fonts;
 }
 
+/**
+ * Line widths are set for the 1920 x 1080 layout, like the type; the lines package measures them in CSS pixels of the canvas,
+ * so a 4K frame would draw them half as thick. `stage` sets the scale from the canvas height, and no line is thinner
+ * than MIN_LINE CSS pixels, so a phone-sized frame keeps every line legible.
+ */
+let lineScale = 1;
+const MIN_LINE = 2;
+/** The smallest label size (layout pixels of 1080): a 22 px label is 7 px high on a phone watching 360p, so none is set smaller than 26. */
+const MIN_LABEL = 26;
+
 /** A line that draws itself on: `reveal(s)` shows its first s of length (world units), `glow` lights a moving head. */
 class DrawLine {
   constructor(lines, points, { width = 4, color = HOUSE.paper, opacity = 1, onTop = false, dashed = false, dash = 1, bias = 0, glow = 1 } = {}) {
+    width = Math.max(width * lineScale, MIN_LINE);
     this.points = points;
     this.cum = lengths(points);
     this.length = this.cum.at(-1);
@@ -245,7 +258,7 @@ class DrawLine {
 class Pin {
   constructor(text, lines, point, words, { size = 32, color = HOUSE.paper, font, lift = 60, leader = true, weight } = {}) {
     this.point = point;
-    this.size = size;
+    this.size = Math.max(size, MIN_LABEL);
     this.lift = lift;
     this.text = text.add(
       new Text({
@@ -343,6 +356,7 @@ function screenText(text, font, words, { size, color = HOUSE.paper, align = 'cen
 export async function houseCards(engine, timeline, { signal } = {}) {
   const type = await houseFonts(signal);
   const text = TextRenderer.attach(engine, { name: 'text:cards' });
+  lineScale = (engine.canvas.clientHeight || 1080) / 1080;
   const lines = new Lines({ name: 'lines:cards', order: 24 });
   engine.use(lines);
   const screen = new Screen(engine);
@@ -358,6 +372,51 @@ export async function houseCards(engine, timeline, { signal } = {}) {
   };
 }
 
+/** House labels the film's lines use over their own shots, by name: the words, colour and size each one carries. */
+export const LABELS = Object.freeze({
+  // C14, the hydro chain: the head the water falls from the lake to the turbines, "about 800 m" (the film's own figure).
+  'c14-head': { text: 'about 800 m', note: 'of fall to the turbines', color: HOUSE.slate, size: 40 },
+});
+
+/**
+ * 3D labels as an overlay for any film page, in the house style of the C1 and C3 labels: words that stand at a point in
+ * the scene, turn to the camera at a steady size on screen, fade in and out, and hang from a leader line that draws on.
+ * Each entry is `{ label: 'c14-head', at: [x, y, z], from, to }` with a LABELS name, or its own `text` (and optional
+ * `note`, `color`, `size`, `lift`, `leader`); `at` is in the film's world units. Unlike a card a label has no time limit.
+ * Call `apply(view, time)` each frame with the camera the frame will use ({position, target, fov}).
+ * @example
+ * const labels = await houseLabels(engine, [{ label: 'c14-head', at: [120, 340, -85], from: 52, to: 60 }]);
+ * // in the film's apply(time): const view = camera(time); labels.apply(view, time); return view;
+ */
+export async function houseLabels(engine, timeline, { signal } = {}) {
+  const type = await houseFonts(signal);
+  const text = TextRenderer.attach(engine, { name: 'text:labels' });
+  lineScale = (engine.canvas.clientHeight || 1080) / 1080;
+  const lines = new Lines({ name: 'lines:labels', order: 24 });
+  engine.use(lines);
+  const labels = timeline.map((entry) => {
+    const preset = entry.label ? LABELS[entry.label] : null;
+    if (entry.label && !preset) throw new RangeError(`unknown house label ${entry.label}; use one of ${Object.keys(LABELS).join(', ')}`);
+    if (!(entry.to > entry.from)) throw new RangeError(`label needs from < to, got ${entry.from} to ${entry.to}`);
+    const o = { ...preset, ...entry };
+    // With a note, the leader runs to the note and the words stand on it; alone, the leader runs to the words.
+    const lift = o.lift ?? 70, leader = o.leader ?? true;
+    const main = new Pin(text, lines, o.at, o.text, { font: type.bold, size: o.size ?? 36, color: o.color, lift: o.note ? lift + 36 : lift, leader: leader && !o.note });
+    const note = o.note ? new Pin(text, lines, o.at, o.note, { font: type.regular, size: 26, color: HOUSE.paper, lift, leader }) : null;
+    return { from: o.from, to: o.to, main, note };
+  });
+  return {
+    apply(view, time) {
+      const pixel = (2 * Math.tan(((view.fov ?? 45) * Math.PI) / 360)) / 1080;
+      for (const l of labels) {
+        const fade = time < l.from || time > l.to ? 0 : ease((time - l.from) / CARD_IN) * ease((l.to - time) / CARD_OUT);
+        l.main.update(view, pixel, fade);
+        l.note?.update(view, pixel, fade * ramp(time - l.from, 0.6, 1.4));
+      }
+    },
+  };
+}
+
 const CHAPTERS = [
   'A line like the ones they built', 'Stone', 'Circles', 'Under the mountain', 'Snow', 'White coal', 'The golden age', 'Arrival',
 ];
@@ -365,7 +424,7 @@ const ORDINAL = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight']
 
 /** A horizontal rule on the screen plane that draws out from its centre. */
 function rule(lines, color = HOUSE.gold, width = 2.2) {
-  const line = lines.add(new Line({ positions: [0, 0, 0, 0, 0, 0], width, onTop: true, cap: 'butt' }));
+  const line = lines.add(new Line({ positions: [0, 0, 0, 0, 0, 0], width: Math.max(width * lineScale, MIN_LINE), onTop: true, cap: 'butt' }));
   line.material.color.set(linear(color, 1.4));
   return (screen, [x, y], half, opacity) => {
     line.visible = opacity > 0 && half > 0;
@@ -457,6 +516,7 @@ const CARDS = {
 /** Common set-up of a graphic scene: the ink ground, type, lines and labels. */
 async function stage(engine, signal) {
   engine.scene.background = HOUSE.ink;
+  lineScale = (engine.canvas.clientHeight || 1080) / 1080;
   const type = await houseFonts(signal);
   const text = TextRenderer.attach(engine);
   const lines = new Lines();
@@ -659,6 +719,63 @@ function setText(caption, words) {
   if (caption.t && caption.t.text !== words) caption.t.set({ text: words });
 }
 
+// ---------------------------------------------------------------- the cut face of a section
+/**
+ * The geology painted on a section's cut face, as a texture over [x0, x1] x [0, top] (scene units): turf, soil, glacial
+ * till, weathered rock, then tilted bedrock beds with joints, all measured down from `surface(x)`, so the layers follow the
+ * valley's profile like a road cut. Value noise gives every layer grain, which also keeps the face from being a flat
+ * area (the look checks' `flat`). Layer depths are exaggerated for the eye (the section's heights are x3 already).
+ */
+function strataTexture(surface, x0, x1, top, seed = 4107) {
+  const W = 4096, H = 1024;
+  const hash = (i, j) => {
+    let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) + seed;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  const noise = (x, y) => {
+    const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, u = a * a * (3 - 2 * a), v = b * b * (3 - 2 * b);
+    return mix(mix(hash(i, j), hash(i + 1, j), u), mix(hash(i, j + 1), hash(i + 1, j + 1), u), v);
+  };
+  const fbm = (x, y) => 0.5 * noise(x, y) + 0.3 * noise(x * 2.1, y * 2.1) + 0.2 * noise(x * 4.3, y * 4.3);
+  const rgb = (hex) => [16, 8, 0].map((sh) => (parseInt(hex.slice(1), 16) >> sh) & 255);
+  const turf = rgb('#7d8752'), soil = rgb('#8c7459'), till = rgb('#d0bb97'), weathered = rgb('#b8ac92'), deep = rgb('#5d6165');
+  const beds = ['#c9c2b1', '#b4afa1', '#d1cab7', '#bab4a4', '#c3bba8', '#aca79a'].map(rgb);
+  const tilt = Math.tan((14 * Math.PI) / 180);
+  const canvas = new OffscreenCanvas(W, H), g = canvas.getContext('2d'), image = g.createImageData(W, H);
+  for (let py = 0; py < H; py++) {
+    const y = top * (1 - (py + 0.5) / H);
+    for (let px = 0; px < W; px++) {
+      const x = x0 + ((px + 0.5) / W) * (x1 - x0), d = surface(x) - y;
+      // The layer boundaries wander with the noise, so they read as ground, not as stripes.
+      const depth = d * (1 + (fbm(x * 3, 7) - 0.5) * 0.4);
+      let c;
+      if (d < 0) c = deep;
+      else if (depth < 0.12) c = turf;
+      else if (depth < 0.7) c = soil;
+      else if (depth < 2) c = till;
+      else if (depth < 3.2) c = weathered;
+      else {
+        // Bedrock: beds dip 14 degrees across the valley, about 0.9 thick, a darker joint between beds.
+        const q = (y + x * tilt) / 0.9 + (fbm(x * 1.4, y * 4) - 0.5) * 0.8, f = q - Math.floor(q), bed = Math.floor(q);
+        c = beds[((bed % beds.length) + beds.length) % beds.length];
+        if (f < 0.07 || f > 0.96) c = c.map((v) => v * 0.86);
+      }
+      // Grain: coarse mottling plus fine speckle; till carries pebbles. The face darkens toward the ink floor.
+      let k = 0.92 + 0.3 * fbm(x * 60, y * 90) + (hash(px, py) - 0.5) * 0.12;
+      if (depth > 0.7 && depth < 2 && hash(px >> 1, py >> 1) > 0.93) k *= 1.18;
+      k *= 1 - 0.3 * (1 - clamp(y / top)) ** 2;
+      const o = (py * W + px) * 4;
+      image.data[o] = Math.min(255, c[0] * k);
+      image.data[o + 1] = Math.min(255, c[1] * k);
+      image.data[o + 2] = Math.min(255, c[2] * k);
+      image.data[o + 3] = 255;
+    }
+  }
+  g.putImageData(image, 0, 0);
+  return new Texture(canvas, { colorSpace: 'srgb', anisotropy: 16 });
+}
+
 // ---------------------------------------------------------------- C1: the gradient section
 async function gradientScene(engine, signal) {
   const s = await stage(engine, signal);
@@ -717,10 +834,17 @@ async function gradientScene(engine, signal) {
     const [xa, ya] = profile[0], [xb, yb] = profile.at(-1);
     quad([xa, 0, -depth], [xa, 0, 0], [xa, ya, 0], [xa, ya, -depth], [-1, 0, 0]);
     quad([xb, 0, 0], [xb, 0, -depth], [xb, yb, -depth], [xb, yb, 0], [1, 0, 0]);
-    slabGeometry.uvs = new Array((P.length / 3) * 2).fill(0);
   }
   void outline;
-  const slab = createMesh(engine, slabGeometry, plaster());
+  // The cut face carries the valley's geology (strataTexture), laid down from the profile.
+  const top = Math.max(...profile.map(([, y]) => y)) + 0.5, xa = profile[0][0], xb = profile.at(-1)[0];
+  const surface = (x) => {
+    const f = Math.min(Math.max(((x - xa) / (xb - xa)) * (profile.length - 1), 0), profile.length - 1.001), i = Math.floor(f);
+    return mix(profile[i][1], profile[i + 1][1], f - i);
+  };
+  slabGeometry.uvs = [];
+  for (let i = 0; i < slabGeometry.positions.length; i += 3) slabGeometry.uvs.push((slabGeometry.positions[i] - xa) / (xb - xa), slabGeometry.positions[i + 1] / top);
+  const slab = createMesh(engine, slabGeometry, plaster('#ffffff', { map: strataTexture(surface, xa, xb, top) }));
   // Behind it, the valley itself in relief, ghosted, so the section reads as a cut through real ground.
   const behind = fieldMeshes(
     engine,
@@ -753,7 +877,7 @@ async function gradientScene(engine, signal) {
   const gap = new DrawLine(s.lines, [[X(valleyEnd) + 0.4, Y(h0 + 0.035 * (valleyEnd - start)), z], [X(valleyEnd) + 0.4, Y(valleyTop), z]], { width: 3, color: HOUSE.red });
   const label = (point, words, o) => s.pin(point, words, { leader: false, lift: 18, ...o });
   const l35 = label([X(start + 2000), Y(h0 + 70), z], '35 m UP FOR EVERY 1,000 m', { color: HOUSE.gold });
-  const lAlbula = label([X(start + 2000), Y(h0 + 70), z], 'Albula line: steepest 35 per mille', { lift: -8, size: 22, font: s.type.regular });
+  const lAlbula = label([X(start + 2000), Y(h0 + 70), z], 'Albula line: steepest 35 per mille', { lift: 62, size: 26, font: s.type.regular });
   const l27 = label([X(start + 3200), Y(h0 + 0.027 * 3200), z], 'Gotthard: about 27 per mille', { color: HOUSE.slate, lift: -64, size: 28 });
   const lValley = label([X(6600), Y(floorAt(6600)), z], 'THE VALLEY AHEAD', { color: HOUSE.red, lift: 30 });
   const lShort = label([X(valleyEnd) + 0.4, Y((h0 + 0.035 * (valleyEnd - start) + valleyTop) / 2), z], `about ${shortfall} m short`, { color: HOUSE.red, lift: 0, size: 28 });
@@ -1175,7 +1299,7 @@ async function cardScene(engine, signal, card) {
   for (const iso of contours.lines) {
     const major = iso.level % 250 === 0;
     if (iso.level % 100) continue;
-    const line = s.lines.add(new Line({ positions: iso.points.flatMap(([a, b]) => [a - N / 2, 0, b - N / 2]), width: major ? 1.4 : 0.8, opacity: major ? 0.1 : 0.045 }));
+    const line = s.lines.add(new Line({ positions: iso.points.flatMap(([a, b]) => [a - N / 2, 0, b - N / 2]), width: (major ? 1.4 : 0.8) * lineScale, opacity: major ? 0.1 : 0.045 }));
     line.material.color.set(linear(HOUSE.paper));
   }
   const cards = await houseCards(engine, [{ card, from: 0.3, to: DURATION - 0.2, number: Number(params.get('chapter') ?? 1) }], { signal });
