@@ -5427,13 +5427,17 @@ export class PBRModel implements EnginePlugin {
       packable =
         !compact &&
         !m.shading?.replacesTextures &&
-        (m.extended ? !!x : !!m.physical && m.maps.length > 5 && !shading && !source),
+        (m.extended ? !!x : !!m.physical && m.maps.length > 5 && !shading && (!source || !m.attenuation)),
       pack = packable && !!packedMaterials.get(c.device)?.has(m),
       physical = compact
         ? pbrShader
         : m.physical
           ? m.maps.length > 5
-            ? !shading && !source
+            ? // A material extension (a baked lightmap) composes onto the sparse shader too (a transmissive material's
+              // tint draw keeps the full one): its own textures count against the same per-stage limit, and the full
+              // physical shader's unused maps had pushed a lightmapped material under image lighting, clustered
+              // lights and shadows past 16 (Last Train).
+              !shading && (!source || !m.attenuation)
               ? sparsePhysicalShader(m.maps, pack)
               : physicalShader()
             : factorPhysicalShader()

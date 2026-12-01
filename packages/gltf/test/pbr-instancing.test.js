@@ -359,6 +359,86 @@ test('texture binding limit: over the device limit, the draw throws naming the m
   engine.dispose();
 });
 
+test('texture binding limit: a material extension (a baked lightmap) packs with the material at the WebGPU default of 16', async () => {
+  // Last Train: a lightmapped physical material under image lighting, clustered lights and shadows asked for 18 sampled
+  // textures and threw on a device that allows 16 (the WebGPU default): a material extension forced the full physical
+  // shader, every extension map declared, and kept the base maps from packing.
+  const { gpu, engine, store, view } = await scene(),
+    fixture = animatedTriangle();
+  const map = (index) => ({ index });
+  const uv = new Float32Array([0, 0, 1, 0, 0.5, 1]);
+  const uvView = fixture.doc.bufferViews.length;
+  fixture.doc.bufferViews.push({ buffer: fixture.buffers.length, byteLength: uv.byteLength });
+  fixture.doc.buffers.push({ byteLength: uv.byteLength });
+  fixture.buffers.push(uv);
+  fixture.doc.meshes[0].primitives[0].attributes.TEXCOORD_0 = fixture.doc.accessors.length;
+  fixture.doc.accessors.push({ bufferView: uvView, componentType: 5126, count: 3, type: 'VEC2' });
+  fixture.doc.textures = Array.from({ length: 4 }, () => ({ source: 0 }));
+  fixture.doc.materials = [
+    {
+      extensions: {
+        KHR_materials_clearcoat: { clearcoatFactor: 1, clearcoatTexture: map(0), clearcoatNormalTexture: map(1) },
+        KHR_materials_sheen: { sheenColorTexture: map(2), sheenRoughnessTexture: map(3) },
+      },
+    },
+  ];
+  fixture.doc.extensionsUsed = ['KHR_materials_clearcoat'];
+  delete fixture.doc.skins;
+  delete fixture.doc.animations;
+  delete fixture.doc.nodes[0].skin;
+  const model = parseGLTF(engine, fixture.doc, fixture.buffers, [{ width: 1, height: 1 }], {
+    materials: extendedMaterials,
+  });
+  store.tick(false);
+  const shadows = new Shadows({ resolution: 64 }),
+    clustered = new Clustered({ grid: [4, 3, 2] });
+  const ibl = new EnvironmentLighting({
+    device: gpu.device,
+    disposed: false,
+    version: 0,
+    specularView: {},
+    sampler: {},
+    brdfLut: {},
+    shBuffer: {},
+    paramsBuffer: {},
+    restore: () => Promise.resolve(),
+  });
+  shadows.setup(engine);
+  clustered.setup(engine);
+  shadows.add(model);
+  clustered.add(model);
+  ibl.applyTo(model);
+  // A lightmap and its sky visibility, as @margoengine/lightmap's applyLightmap binds them, and four more effect
+  // textures standing in for shadow effects (a cloud deck's noise volumes).
+  model.primitives[0].material.extension = {
+    wgsl: 's.emissive+=textureLoad(materialTexture0,vec2i(0),0).rgb*textureLoad(materialTexture1,vec2i(0),0).r;',
+    textures: [{ view: {} }, { view: {} }],
+  };
+  model.addLighting({
+    shader: (source) =>
+      Array.from({ length: 4 }, (_, i) => `@group(2) @binding(${80 + i}) var effectProbe${i}:texture_2d<f32>;`).join(
+        '\n',
+      ) +
+      '\n' +
+      source,
+    bindings: () => [],
+  });
+  delete gpu.device.limits.maxSampledTexturesPerShaderStage; // WebGPU's default, 16
+  const draw = () =>
+    gpu.record(() => {
+      view.begin(0);
+      model.draw(view.c, 'beauty', view.c.color, view.c.depth);
+    });
+  const code = draw().find((e) => e[0] === 'module')[2].code;
+  assert.ok(code.match(/var\s*\w+\s*:\s*texture_(?!storage)/g).length <= 16, 'within the 16 a stage');
+  assert.match(code, /materialTexture1/, 'the extension is drawn');
+  model.dispose();
+  shadows.dispose();
+  clustered.dispose();
+  ibl.dispose();
+  engine.dispose();
+});
+
 test('instance rows reject non-finite, out-of-float32 and non-number values with one check per row', () => {
   const inst = new PBRInstances(2),
     m = (k, v) => Object.assign([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], { [k]: v });
