@@ -9919,6 +9919,20 @@ quadrature of its cylinder on every texel; an emissive quad within 8% per texel 
 1.5% (256 against 64) of the direct light, where a double count gives +70% and a missing hit term -25%; the GPU (2,048
 passes) within 1.5% mean and 6% worst of the exact polygons and of the CPU tube.
 
+## Per-instance lightmaps (2026-12-01)
+
+`instanceAtlas` (`@margoengine/lightmap/mesh`) lays instances out on a uniform grid of equal tiles (no packing by size
+or by importance), at most 2,048 x 2,048 texels in all, so 1,024 instances of 64 x 64 texels with 2 of padding do not
+fit (about 900 do); split them over several atlases. Every instance gets a full copy of the mesh in the bake (memory and
+rays grow with the count). The bake treats the copies as fixed: an instance moved later keeps the light of where it
+was baked. `applyInstancedLightmap` (`./apply`) draws on materials `Material`s and `createInstancedMesh` meshes (and on
+a loaded glTF model through materials' `install` with `app.plugin`); the rects are per material, so meshes that share
+a material share the rects. The atlas is drawn flat (no directional bake per instance). Proof:
+`packages/lightmap/tests/instanced.test.js` (two instances, one under a shelf, bake 2 and 0; a tile equals the instance
+baked alone within 1e-5; a mirroring matrix stays lit) and `tests/gpu.browser.mjs` "instanced" (two instances in one
+instanced draw read their own tiles, swap live, and the draw count stays 1; WebGPU and the WebGL2 layer, Intel Arc
+140V).
+
 ## Directional lightmaps (batch 54)
 
 `bakeDirectionalLightmap` (`@margoengine/lightmap/directional`) stores one main light direction and one directional
