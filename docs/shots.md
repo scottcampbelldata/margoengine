@@ -601,7 +601,10 @@ GOP read-back fails the old settings (a GOP of 30 at 30 fps, x264's 3 B-frames, 
 
 Over SSH on Windows the browser starts in session 0, the Services session with no desktop, where Edge now and then gets
 no WebGPU adapter (docs/known-bugs.md). Such a launch fails with code `no-webgpu-adapter` and reason
-`windows-session-0`, which names the session. The queue runs renders in the signed-in desktop session instead:
+`windows-session-0`, which names the session. A render (`shoot`: the CLI and `film.mjs`) that gets no adapter, or
+whose page loses its GPU device mid-render (`gpu-device-lost`: the frame step stops before a black or half-drawn
+frame is kept), closes the browser, waits 30 s and goes on in a new one from its progress file, at most 3 times
+(`withRelaunch`, KB-SHOT-RELAUNCH1). The queue runs renders in the signed-in desktop session instead:
 
 - `node tools/shot/queue.mjs submit tools/shot/shots/orrery-dolly.json --encode` (on the Beelink) writes a job and
   copies it into the dev PC's queue, the render checkout's `.lane/queue` there, over `scp` to the SSH host `dev`

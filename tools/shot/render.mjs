@@ -369,6 +369,9 @@ export const shotStep = async ({
     // the GPU, and the last sub-frame's resolve reads the frame back once it is done.
     if (gpu && sub < subs.length - 1) await shot.settle(undefined, undefined, { queues: false });
     else await shot.settle();
+    // A lost device draws nothing true from here: stop before the frame is kept (withRelaunch starts a new browser).
+    if (shot.lost?.length)
+      throw new Error(`gpu-device-lost: the page's GPU device was lost (${shot.lost[0]}); its frames would be black or wrong`);
   }
   return result;
 };
@@ -729,6 +732,40 @@ function copyPrecise(out, record, copy) {
   return copy;
 }
 
+/** How many times a render opens a new browser after one got no GPU or lost it, and how long it waits first. */
+export const RELAUNCHES = 3;
+export const RELAUNCH_WAIT_MS = 30_000;
+
+/**
+ * The code of a failure a new browser recovers from, or null: `no-webgpu-adapter` (scripts/browser.js: the browser's
+ * GPU process gave no adapter, as a launch in Windows session 0 now and then does, docs/known-bugs.md) or
+ * `gpu-device-lost` (the page's device was lost mid-render; shotStep stops before a black or half-drawn frame is kept).
+ */
+export function relaunchCode(error) {
+  if (error?.code === 'no-webgpu-adapter') return 'no-webgpu-adapter';
+  if (error?.code === 'gpu-device-lost' || /gpu-device-lost/.test(error?.message ?? '')) return 'gpu-device-lost';
+  return null;
+}
+
+/**
+ * Runs `run`; when it fails with a relaunch code (relaunchCode) it closes the browser, waits `wait` ms and runs again,
+ * at most `limit` times, saying so through `log`. A render's progress file lets the next run go on where this one
+ * stopped. Any other failure, and the last of the coded ones, is thrown as it came, the code on it.
+ */
+export async function withRelaunch({ run, close, log = () => {}, limit = RELAUNCHES, wait = RELAUNCH_WAIT_MS }) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await run();
+    } catch (error) {
+      const code = relaunchCode(error);
+      if (!code || attempt >= limit) throw code && !error.code ? Object.assign(error, { code }) : error;
+      log(`${code}: ${error.message.split(/\r?\n/)[0]}; a new browser in ${wait / 1000} s (${attempt + 1} of ${limit})`);
+      await close();
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+}
+
 /**
  * Renders a shot twice and checks the two renders match frame for frame. Writes `out/frames`,
  * `out/probes`, `out/contact.png` and `out/manifest.json`. Resolves the manifest; rejects naming the first differing
@@ -748,31 +785,40 @@ export async function shoot(file, { out, output, source, runs = 2, check = 'ever
     );
   mkdirSync(out, { recursive: true });
   let browser;
+  // A render whose browser got no GPU or lost it goes on in a new browser from its saved progress (withRelaunch).
+  const relaunching = (run) =>
+    withRelaunch({
+      run: async () => run((browser ??= await openShotPage(file))),
+      close: async () => {
+        const closing = browser;
+        browser = undefined;
+        await closing?.close();
+      },
+      log,
+    });
   try {
-    browser = await openShotPage(file);
+    await relaunching(async () => {});
     log(
       `shot ${file.shot.id}: ${file.shot.size.join(' x ')} at ${file.shot.fps} fps, ${file.shot.seconds} s, on ${describeAdapter(browser.hardware)}`,
     );
-    const a = await renderOnce(browser, file, {
-      out,
-      label: 'a',
-      write: true,
-      progress: join(out, 'progress-a.json'),
-      log,
-    });
+    const a = await relaunching((open) =>
+      renderOnce(open, file, { out, label: 'a', write: true, progress: join(out, 'progress-a.json'), log }),
+    );
     let verdict = { runs: 1, identical: null };
     if (runs === 2) {
       const only = check === 'probes' ? probeSet : null,
         expect = a.frames.map((frame) => frame.sha256),
-        b = await renderOnce(browser, file, {
-          out,
-          label: 'b',
-          write: false,
-          expect,
-          only,
-          progress: join(out, 'progress-b.json'),
-          log,
-        });
+        b = await relaunching((open) =>
+          renderOnce(open, file, {
+            out,
+            label: 'b',
+            write: false,
+            expect,
+            only,
+            progress: join(out, 'progress-b.json'),
+            log,
+          }),
+        );
       // A production render compares the probe frames of render a with render b's copies of them.
       const difference = compareRenders(
         only ? { ...a, frames: a.frames.filter((frame) => only.has(frame.index)) } : a,

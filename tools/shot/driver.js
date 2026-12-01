@@ -95,7 +95,8 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
       return track(original.apply(this, args));
     };
   };
-  const devices = new Set();
+  const devices = new Set(),
+    lostDevices = [];
   // The GPU interfaces are patched where the page's devices live. In a forced-compatibility run
   // (scripts/support/compat-shim.js, MARGO_COMPAT=1) the WebGL2 layer's classes replace the browser's own on the first
   // requestAdapter(), so a patch of the browser's classes now would track nothing the page does: no device, no map, no
@@ -108,7 +109,12 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
       return track(
         request.apply(this, args).then((device) => {
           devices.add(device);
-          device.lost.then(() => devices.delete(device));
+          // A device lost for any reason but its own destruction leaves the page drawing nothing true: shotStep stops
+          // the render (gpu-device-lost) and the tool goes on in a new browser.
+          device.lost.then((info) => {
+            devices.delete(device);
+            if (info?.reason !== 'destroyed') lostDevices.push(info?.message || 'no message');
+          });
           return device;
         }),
       );
@@ -806,6 +812,10 @@ fn srgb(v:f32)->f32{return select(1.055*pow(v,1.0/2.4)-0.055,v*12.92,v<=0.003130
     },
     get queued() {
       return queue.size;
+    },
+    /** The messages of the page's GPU devices lost since it loaded (not those it destroyed itself). */
+    get lost() {
+      return [...lostDevices];
     },
     get,
     /** Runs the queued frame callbacks at `time` milliseconds; returns how many ran. */

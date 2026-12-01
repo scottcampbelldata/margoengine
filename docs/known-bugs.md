@@ -25,6 +25,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   saplings (763 to 1,527 fronds) and was not landed. Fix in `conifer()`/`fronds()`: fronds sized to the outline they
   stand in where the outline is shorter than the species' frond, and the krummholz crown's light shape a dome.
 
+### Fixed 2026-12-01: a render whose browser got no GPU stopped, and one whose GPU device was lost went on drawing (KB-SHOT-RELAUNCH1, tools/shot)
+
+- **Repro:** over SSH on the dev PC (Windows session 0), the Last Train quality and timing runs of 2026-12-01: about
+  one browser launch in four answered `no-webgpu-adapter` (`windows-session-0`) and the render exited, nine of twelve
+  timing runs in one session; the same launch a minute later got the RTX A6000. A page whose device is lost mid-render
+  (a GPU process crash, a driver reset, the machine out of memory or disk) had core rebuild a device while the page's
+  own textures were gone, and the shot tool kept capturing what it drew.
+- **Cause:** the launch failure is outside Margo (Edge's GPU process in session 0, the 2026-11-15 entry below);
+  the shot tool had no answer to it but stopping, and never looked at `device.lost`.
+- **Fix:** the driver records every device lost for any reason but its own destruction (`__margoShot.lost`); the frame
+  step throws `gpu-device-lost` after the sub-frame that sees it, before the frame is kept. `shoot` (and so the CLI
+  and `film.mjs`) runs each render through `withRelaunch`: on `no-webgpu-adapter` or `gpu-device-lost` it closes the
+  browser, waits 30 s and opens a new one, at most 3 times, and the render goes on from its progress file; any other
+  failure, and the fourth coded one, is thrown with its code. Regression: `tests/shot-relaunch.test.js`.
+- **Still open:** renders over SSH still run in session 0, where launches fail now and then; the render queue in the
+  desktop session needs the "Margo Shot Runner" task registered by an administrator.
+
 ### Fixed 2026-12-01: a crown denser than its outlines built 81 times Beer's fronds, and a middle ring grew boughs to NaN (KB-PROCEDURAL-FRONDSATURATE1, procedural conifers)
 
 - **Repro:** `coniferLevels('norway-spruce', { age: 'old' })` before the fix: 2.4 million near fronds and a minute a tree
