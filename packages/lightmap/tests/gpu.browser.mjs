@@ -649,6 +649,153 @@ try {
   assert.ok(instanced.swapped[0] < 1 && instanced.swapped[1] > 40, `swapped rects: ${instanced.swapped}`);
   assert.ok(instanced.off[0] < 1 && instanced.back[0] < 1, `off and disposed: ${instanced.off} ${instanced.back}`);
   assert.equal(instanced.on[2], instanced.off[2], `draw calls ${instanced.on[2]} vs ${instanced.off[2]}`);
+  // A GLB whose node draws one quad twice through EXT_mesh_gpu_instancing: modelInstanceAtlas lays both instances out,
+  // a bake with a plate over the right one gives them different light, and applyInstancedLightmap draws each instance
+  // its own tile with no wiring, still one instanced draw.
+  const glb = await page.evaluate(async () => {
+    const { Engine } = await import('/packages/core/dist/index.js');
+    const { parseGLTF } = await import('/packages/gltf/dist/pbr.js');
+    const { instancing } = await import('/packages/gltf/dist/pbr-instancing.js');
+    const { applyInstancedLightmap, modelInstanceAtlas } = await import('/packages/lightmap/dist/apply.js');
+    const { bakeMeshLightmap } = await import('/packages/lightmap/dist/mesh.js');
+    const size = 64,
+      canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    document.body.append(canvas);
+    const engine = await Engine.create(canvas, {
+        backend: 'webgpu',
+        camera: { position: [0, 0, 3], target: [0, 0, 0], fov: 60 },
+      }),
+      errors = [];
+    engine.stop();
+    engine.gpu.addEventListener('uncapturederror', (e) => errors.push(e.error.message));
+    engine.lighting.direction[3] = 0;
+    engine.lighting.radiance.set([0, 0, 0, 0]);
+    const halves = async () => {
+      for (let i = 0; i < 2; i++) {
+        engine.render({ delta: 1 / 60 });
+        await engine.gpu.queue.onSubmittedWorkDone();
+      }
+      const c = new OffscreenCanvas(size, size),
+        x = c.getContext('2d', { willReadFrequently: true });
+      engine.render({ delta: 1 / 60 });
+      const draws = engine.stats.drawCalls;
+      x.drawImage(canvas, 0, 0);
+      const data = x.getImageData(0, 0, size, size).data,
+        mean = (from, to) => {
+          let sum = 0,
+            n = 0;
+          for (let y = 24; y < 40; y++)
+            for (let px = from; px < to; px++) {
+              sum += data[(y * size + px) * 4];
+              n++;
+            }
+          return sum / n;
+        };
+      return [mean(18, 28), mean(36, 46), draws];
+    };
+    // The GLB: a 0.9 x 2 quad facing +z with TEXCOORD_1 over it, instanced at x = -0.5 and x = 0.5.
+    const floats = new Float32Array([
+        ...[-0.45, -1, 0, 0.45, -1, 0, 0.45, 1, 0, -0.45, 1, 0],
+        ...[0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+        ...[0, 1, 1, 1, 1, 0, 0, 0],
+        ...[-0.5, 0, 0, 0.5, 0, 0],
+      ]),
+      index = new Uint16Array([0, 1, 2, 0, 2, 3]),
+      bin = new Uint8Array(floats.byteLength + 12);
+    bin.set(new Uint8Array(floats.buffer), 0);
+    bin.set(new Uint8Array(index.buffer), floats.byteLength);
+    const json = new TextEncoder().encode(
+        JSON.stringify({
+          asset: { version: '2.0' },
+          extensionsUsed: ['EXT_mesh_gpu_instancing'],
+          scene: 0,
+          scenes: [{ nodes: [0] }],
+          nodes: [{ mesh: 0, extensions: { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: 4 } } } }],
+          meshes: [
+            { primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_1: 2 }, indices: 3, material: 0 }] },
+          ],
+          materials: [
+            { pbrMetallicRoughness: { baseColorFactor: [0.5, 0.5, 0.5, 1], metallicFactor: 0, roughnessFactor: 1 } },
+          ],
+          buffers: [{ byteLength: bin.byteLength }],
+          bufferViews: [
+            { buffer: 0, byteOffset: 0, byteLength: 48 },
+            { buffer: 0, byteOffset: 48, byteLength: 48 },
+            { buffer: 0, byteOffset: 96, byteLength: 32 },
+            { buffer: 0, byteOffset: 152, byteLength: 12 },
+            { buffer: 0, byteOffset: 128, byteLength: 24 },
+          ],
+          accessors: [
+            { bufferView: 0, componentType: 5126, count: 4, type: 'VEC3', min: [-0.45, -1, 0], max: [0.45, 1, 0] },
+            { bufferView: 1, componentType: 5126, count: 4, type: 'VEC3' },
+            { bufferView: 2, componentType: 5126, count: 4, type: 'VEC2' },
+            { bufferView: 3, componentType: 5123, count: 6, type: 'SCALAR' },
+            { bufferView: 4, componentType: 5126, count: 2, type: 'VEC3' },
+          ],
+        }),
+      ),
+      jsonLength = Math.ceil(json.length / 4) * 4,
+      file = new Uint8Array(12 + 8 + jsonLength + 8 + bin.byteLength),
+      view = new DataView(file.buffer);
+    // GLB container (glTF 2.0 section 4.4): header, then a JSON chunk padded with spaces and a BIN chunk.
+    view.setUint32(0, 0x46546c67, true);
+    view.setUint32(4, 2, true);
+    view.setUint32(8, file.length, true);
+    view.setUint32(12, jsonLength, true);
+    view.setUint32(16, 0x4e4f534a, true);
+    file.fill(0x20, 20, 20 + jsonLength);
+    file.set(json, 20);
+    view.setUint32(20 + jsonLength, bin.byteLength, true);
+    view.setUint32(24 + jsonLength, 0x004e4942, true);
+    file.set(bin, 28 + jsonLength);
+    const model = parseGLTF(engine, file.buffer, [], [], { instancing }),
+      out = { instanced: model.primitives.filter((p) => p.instances).length };
+    out.off = await halves();
+    // The bake: light from above and in front; a plate above the right instance shades it.
+    const atlas = modelInstanceAtlas(model, { tileWidth: 8 }),
+      baked = await bakeMeshLightmap(atlas.mesh, {
+        width: atlas.width,
+        height: atlas.height,
+        radiometry: 'physical',
+        lights: [{ type: 'directional', direction: [0, 1, 1], intensity: 2 }],
+        occluders: [
+          {
+            positions: new Float32Array([0.02, 2.5, -1, 1.2, 2.5, -1, 1.2, 2.5, 4, 0.02, 2.5, 4]),
+            indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+          },
+        ],
+      }),
+      tile = (k) => {
+        const x0 = Math.round(atlas.rects[k * 4 + 2] * atlas.width),
+          y0 = Math.round(atlas.rects[k * 4 + 3] * atlas.height);
+        let sum = 0;
+        for (let y = 0; y < 8; y++)
+          for (let x = 0; x < 8; x++) sum += baked.irradiance[((y0 + y) * atlas.width + x0 + x) * 3];
+        return sum / 64;
+      };
+    out.count = atlas.count;
+    out.tiles = [tile(0), tile(1)];
+    const app = applyInstancedLightmap(model, baked, atlas);
+    out.parts = app.parts.length;
+    out.on = await halves();
+    app.dispose();
+    out.back = await halves();
+    out.restored = model.primitives.every((p) => !p.material.shading);
+    out.errors = errors;
+    model.dispose();
+    return out;
+  });
+  console.log('glb instanced', JSON.stringify(glb));
+  assert.deepEqual(glb.errors, []);
+  assert.equal(glb.instanced, 1, 'the GLB loads as one instanced primitive');
+  assert.equal(glb.count, 2);
+  // Lit: 2 * cos 45 = 1.414 W/m^2; shaded by the plate: 0.
+  assert.ok(Math.abs(glb.tiles[0] - 2 * Math.SQRT1_2) < 1e-3 && glb.tiles[1] === 0, `tiles ${glb.tiles}`);
+  assert.ok(glb.on[0] > 20 && glb.on[1] < 1, `each instance draws its own tile: ${glb.on}`);
+  assert.equal(glb.on[2], glb.off[2], `draw calls ${glb.on[2]} vs ${glb.off[2]}`);
+  assert.equal(glb.off[2], 1, 'the two instances are one draw');
+  assert.ok(glb.back[0] < 1 && glb.restored, `disposed: ${glb.back}`);
 } finally {
   await closeAll({ browser, servers: [server] });
 }

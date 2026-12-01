@@ -18,6 +18,7 @@ import { acquireOpaqueColor } from './opaque-color.js';
 export { acquireOpaqueColor };
 import { applyModelFeatures, restoreModelFeatures, type FeaturePlan, type ModelFeatures } from './model-features.js';
 export type { ModelFeatures, ModelFeatureMaterial } from './model-features.js';
+export { installModelFeatures } from './model-features.js';
 
 /** Options of `install(model, options)`. */
 export interface InstallOptions {

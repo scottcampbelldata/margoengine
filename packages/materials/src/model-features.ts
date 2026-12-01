@@ -125,31 +125,85 @@ export function applyModelFeatures(model: PBRModel, features: ModelFeatures | un
     names = records.map((r) => r.name).filter((n): n is string => typeof n === 'string');
   const chosen: [PBRMaterial, readonly MaterialFeature[]][] = [];
   for (const [name, list] of Object.entries(features)) {
-    if (!Array.isArray(list) || list.some((v) => !v || typeof v.name !== 'string' || typeof v.shader !== 'function'))
-      throw new TypeError(
-        `Model features for material "${name}" must be an array of features; pass [skin()] or other MaterialFeature objects.`,
-      );
-    const kinds = list.map((v) => v.name);
-    if (new Set(kinds).size !== kinds.length)
-      throw new TypeError(`Model features for material "${name}" hold two of one kind; list each feature once.`);
     const matching = records.filter((r) => r.name === name);
     if (!matching.length)
       throw new RangeError(
         `The model has no material named "${name}"; its materials are ${names.length ? names.map((n) => `"${n}"`).join(', ') : 'unnamed'}.`,
       );
-    for (const record of matching) {
-      if (Object.hasOwn(record, 'extendedFrame'))
-        throw new TypeError(
-          "Model features are for loaded glTF models; list a materials mesh's features in its Material.features.",
-        );
-      if (record.shading && owned.has(record.shading))
-        throw margoError(
-          'state',
-          `Material "${name}" already has model features; dispose the installation that added them first.`,
-        );
-      if (list.length) chosen.push([record, list]);
-    }
+    for (const record of matching) if (checkFeatures(record, list, `"${name}"`).length) chosen.push([record, list]);
   }
+  return applyRecordFeatures(model, chosen);
+}
+
+/** Checks one record's feature list (a list, one of each kind, a loaded model's record with no model features yet). */
+function checkFeatures(
+  record: PBRMaterial,
+  list: readonly MaterialFeature[],
+  label: string,
+): readonly MaterialFeature[] {
+  if (!Array.isArray(list) || list.some((v) => !v || typeof v.name !== 'string' || typeof v.shader !== 'function'))
+    throw new TypeError(
+      `Model features for material ${label} must be an array of features; pass [skin()] or other MaterialFeature objects.`,
+    );
+  const kinds = list.map((v) => v.name);
+  if (new Set(kinds).size !== kinds.length)
+    throw new TypeError(`Model features for material ${label} hold two of one kind; list each feature once.`);
+  if (Object.hasOwn(record, 'extendedFrame'))
+    throw new TypeError(
+      "Model features are for loaded glTF models; list a materials mesh's features in its Material.features.",
+    );
+  if (record.shading && owned.has(record.shading))
+    throw margoError(
+      'state',
+      `Material ${label} already has model features; dispose the installation that added them first.`,
+    );
+  return list;
+}
+
+/**
+ * Runs features over chosen material records of a loaded model, as `install(model, { features })` does by name,
+ * without installing the model's glTF material extensions: for records no name picks out (unnamed materials, or a
+ * copy that one primitive draws alone, as `@margoengine/lightmap/apply` gives each instanced primitive). Every record
+ * must be one a primitive of `model` draws. Checks everything first and changes nothing on a bad input; `dispose()`
+ * gives the records their own hooks back.
+ */
+export function installModelFeatures(
+  model: PBRModel,
+  entries: readonly (readonly [PBRMaterial, readonly MaterialFeature[]])[],
+): { dispose(): void; [Symbol.dispose](): void } {
+  if (!model || !Array.isArray(model.primitives) || !model.root)
+    throw new TypeError('installModelFeatures needs a loaded glTF PBR model; pass the model gltf/pbr loaded');
+  if (model.disposed) throw margoError('disposed', 'installModelFeatures got a disposed model; pass a live one');
+  if (!Array.isArray(entries))
+    throw new TypeError('installModelFeatures needs [record, features] pairs; pass an array');
+  const records = new Set(model.primitives.map((p) => p.material)),
+    seen = new Set<PBRMaterial>(),
+    chosen = entries.map(([record, list], i): [PBRMaterial, readonly MaterialFeature[]] => {
+      if (!records.has(record) || seen.has(record))
+        throw new RangeError(
+          `installModelFeatures entry ${i} is not a material a primitive of the model draws, or comes twice; pass each primitive.material once`,
+        );
+      seen.add(record);
+      return [record, checkFeatures(record, list, record.name === undefined ? `#${i}` : `"${record.name}"`)];
+    }),
+    plans = applyRecordFeatures(
+      model,
+      chosen.filter(([, list]) => list.length),
+    );
+  let done = false;
+  const dispose = () => {
+    if (done) return;
+    done = true;
+    restoreModelFeatures(plans);
+  };
+  return { dispose, [Symbol.dispose]: dispose };
+}
+
+/** Gives each checked record its hook. */
+function applyRecordFeatures(
+  model: PBRModel,
+  chosen: readonly (readonly [PBRMaterial, readonly MaterialFeature[]])[],
+): FeaturePlan[] {
   const engine = model.root.engine;
   return chosen.map(([record, list]) => {
     const shading = new FeatureShading(Object.freeze(list.slice()), record.shading, record, engine),

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25614421,
+  "total": 25616601,
   "history": [
     {
       "date": "2026-10-24",
@@ -17689,6 +17689,12 @@
       "commit": "HEAD",
       "reason": "lightmap per-instance lightmaps: instanceAtlas in ./mesh 7490 to 8260 B gzip (ceiling 7746 to 8516) lays out one tile per instance and copies the mesh under each instance's matrix; applyInstancedLightmap in ./apply 2973 to 3483 B (ceiling 3228 to 3739) draws them through a material plugin and per-instance attributes, so the instanced mesh keeps its one draw. Both sit beside the single-mesh code they reuse (the bake loop, lightmapTexture and the material wiring); separate entries would duplicate that or re-export it. Core and stage unchanged.",
       "grew": 2
+    },
+    {
+      "date": "2026-12-01",
+      "commit": "HEAD",
+      "reason": "lightmap/apply 3483 to 5663 B gzip (ceiling 3739 to 5919): modelInstanceAtlas and applyInstancedLightmap on loaded glTF models (per-instance lightmaps for EXT_mesh_gpu_instancing nodes with no wiring: the shared atlas layout, a material record copy per instanced primitive and its per-instance plugin). They read the model's primitives, node matrices and materials hooks that only this entry already holds; a separate entry would re-export the plugin and texture code it shares with the materials path. lightmap/mesh 8260 to 8450 B and materials root 70455 B stay within their ceilings. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18291,7 +18297,7 @@
     "@margoengine/lighting2d/sdf": 3755,
     "@margoengine/lighting2d/soft": 7128,
     "@margoengine/lightmap": 4053,
-    "@margoengine/lightmap/apply": 3739,
+    "@margoengine/lightmap/apply": 5919,
     "@margoengine/lightmap/denoise": 3520,
     "@margoengine/lightmap/directional": 8930,
     "@margoengine/lightmap/global": 8007,

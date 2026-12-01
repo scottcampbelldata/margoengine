@@ -45,6 +45,15 @@ export interface InstancedLightmapApplication {
     readonly rects: InstanceAttributes<{
         rect: 'vec4f';
     }>;
+    readonly parts: readonly {
+        readonly primitive?: PBRPrimitive;
+        readonly plugin: MaterialPlugin<{
+            scale: number;
+        }>;
+        readonly rects: InstanceAttributes<{
+            rect: 'vec4f';
+        }>;
+    }[];
     dispose(): void;
     [Symbol.dispose](): void;
 }
@@ -64,7 +73,25 @@ export interface LiveLightmap {
     readonly radiometry?: 'physical';
 }
 
-export function applyInstancedLightmap(target: Material | MaterialMesh<Material | readonly Material[]>, baked: BakedLightmap | LiveLightmap, rects: ArrayLike<number>, options?: ApplyInstancedLightmapOptions): InstancedLightmapApplication;
+export interface ModelInstanceAtlas {
+    mesh: LightmapMesh;
+    width: number;
+    height: number;
+    rects: Float32Array;
+    count: number;
+    primitives: readonly {
+        primitive: PBRPrimitive;
+        first: number;
+        count: number;
+        triangles: number;
+    }[];
+}
+
+export interface ModelInstanceAtlasOptions extends InstanceAtlasOptions {
+    primitives?: readonly (number | PBRPrimitive)[];
+}
+
+export function applyInstancedLightmap(target: Material | MaterialMesh<Material | readonly Material[]> | PBRModel, baked: BakedLightmap | LiveLightmap, layout: ArrayLike<number> | ModelInstanceAtlas, options?: ApplyInstancedLightmapOptions): InstancedLightmapApplication;
 
 export function applyLightmap(target: Target, baked: BakedLightmap | LiveLightmap, options?: ApplyLightmapOptions): LightmapApplication;
 
@@ -73,7 +100,22 @@ export function lightmapTexture(baked: BakedLightmap | LiveLightmap): {
     intensity: number;
 };
 
+export function modelInstanceAtlas(model: PBRModel, options?: ModelInstanceAtlasOptions): ModelInstanceAtlas;
+
 // Not exported from this entry, but used by the exports above:
+
+interface InstanceAtlasOptions {
+    tileWidth?: number;
+    tileHeight?: number;
+    padding?: number;
+}
+
+interface LightmapMesh {
+    positions: Float32Array;
+    uv1: Float32Array;
+    normals?: Float32Array;
+    indices?: Uint32Array | Uint16Array;
+}
 
 type Target = Material | MaterialMesh<Material | readonly Material[]> | PBRModel | CoreMesh;
 ```

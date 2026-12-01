@@ -403,8 +403,7 @@ per-instance lightmap placement engines use for instanced meshes (Unreal's per-i
 `createInstancedMesh` mesh (or a materials `Material`): a material plugin reads each instance's rect from per-instance
 attributes (`@margoengine/materials/instance-attributes`, fetched by instance index), so the mesh still draws every
 instance in one instanced draw. The light added is `applyLightmap`'s. `app.rects` stays live (`setBuffer('rect', ...)`
-re-points instances), `app.plugin` lights a loaded glTF model through materials' `install(model, { features: {
-<material name>: [app.plugin] } })`, and `dispose()` takes it off.
+re-points instances) and `dispose()` takes it off.
 
 ```ts
 import { Engine } from 'margoengine/core';
@@ -443,6 +442,37 @@ console.log(atlas.width, atlas.height, lit.scale);
 ```
 
 A per-triangle option such as `emissive` lists `atlas.count` x `atlas.triangles` triangles, instance by instance.
+
+A loaded glTF model's instanced nodes (`EXT_mesh_gpu_instancing`, read with gltf/pbr's `instancing`) take the same
+path with no wiring: `modelInstanceAtlas(model, { tileWidth })` (`./apply`) lays out every instance of every instanced
+primitive (node world matrix times instance matrix, the primitive's TEXCOORD_1), and `applyInstancedLightmap(model,
+baked, atlas)` gives each of those primitives its own copy of its material record (colours, factors and maps shared)
+with the per-instance plugin installed on it (materials' `installModelFeatures`), so primitives that shared a material
+keep their own tiles and each still draws in one instanced draw. Node matrices are the engine's after its latest
+frame: draw the model once after loading, and lay out again after moving it. `app.parts` lists each primitive's plugin
+and rects; disposing the model disposes the application.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { instancing } from 'margoengine/gltf/pbr-instancing';
+import { applyInstancedLightmap, modelInstanceAtlas } from 'margoengine/lightmap/apply';
+import { bakeMeshLightmap } from 'margoengine/lightmap/mesh';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
+const car = await loadGLTF(engine, '/tram-car.glb', { decoders: { instancing } });
+engine.render({ delta: 1 / 60 }); // node world matrices
+const atlas = modelInstanceAtlas(car, { tileWidth: 32 });
+const baked = await bakeMeshLightmap(atlas.mesh, {
+  width: atlas.width,
+  height: atlas.height,
+  radiometry: 'physical',
+  tubeLights: [{ start: [-6, 2.3, 0], end: [6, 2.3, 0], radius: 0.025, power: 400 }],
+});
+const lit = applyInstancedLightmap(car, baked, atlas);
+console.log(atlas.count, lit.parts.length);
+```
+
 Sources: Unity Technologies, "Renderer.lightmapScaleOffset", Unity Scripting API,
 https://docs.unity3d.com/ScriptReference/Renderer-lightmapScaleOffset.html ; Epic Games, "FPerInstanceLightmapData"
 (LightmapUVBias, ShadowmapUVBias), Unreal Engine API,

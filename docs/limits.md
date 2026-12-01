@@ -5128,13 +5128,17 @@ passes) within 1.5% mean and 6% worst of the exact polygons and of the CPU tube.
 or by importance), at most 2,048 x 2,048 texels in all, so 1,024 instances of 64 x 64 texels with 2 of padding do not
 fit (about 900 do); split them over several atlases. Every instance gets a full copy of the mesh in the bake (memory and
 rays grow with the count). The bake treats the copies as fixed: an instance moved later keeps the light of where it
-was baked. `applyInstancedLightmap` (`./apply`) draws on materials `Material`s and `createInstancedMesh` meshes (and on
-a loaded glTF model through materials' `install` with `app.plugin`); the rects are per material, so meshes that share
-a material share the rects. The atlas is drawn flat (no directional bake per instance). Proof:
+was baked. `applyInstancedLightmap` (`./apply`) draws on materials `Material`s and `createInstancedMesh` meshes, whose
+rects are per material (meshes that share a material share them), and on loaded glTF models laid out by
+`modelInstanceAtlas`, where each instanced primitive draws its own copy of its material record (a material that
+already has model features from `install` is refused). `modelInstanceAtlas` reads node matrices as of the engine's
+latest frame and skips nothing: a hidden instanced node is refused. The atlas is drawn flat (no directional bake per
+instance). A record that already has a material extension (clearcoat) keeps it alongside. Proof:
 `packages/lightmap/tests/instanced.test.js` (two instances, one under a shelf, bake 2 and 0; a tile equals the instance
 baked alone within 1e-5; a mirroring matrix stays lit) and `tests/gpu.browser.mjs` "instanced" (two instances in one
 instanced draw read their own tiles, swap live, and the draw count stays 1; WebGPU and the WebGL2 layer, Intel Arc
-140V).
+140V) and "glb instanced" (a GLB with EXT_mesh_gpu_instancing: two instances, one under a plate, bake 1.414 and 0 and
+draw their own tiles in one draw).
 
 ## Directional lightmaps (batch 54)
 

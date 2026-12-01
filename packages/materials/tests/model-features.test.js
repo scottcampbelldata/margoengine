@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Engine, TransformStore } from '../../core/dist/extension.js';
 import { parseGLTF } from '../../gltf/dist/pbr.js';
-import { install, PbrMaterial, createMesh, Texture } from '../dist/index.js';
+import { install, installModelFeatures, PbrMaterial, createMesh, Texture } from '../dist/index.js';
 import { skin } from '../dist/skin.js';
 import { colorAbsorption, hair, melaninAbsorption } from '../dist/hair.js';
 import { eye } from '../dist/eye.js';
@@ -100,9 +100,9 @@ test('install features: skin(), hair() and eye() reach a loaded model by materia
   }
 });
 
-test('install features bind what the feature binds: skin its table at 130 and 131, eye its uniform at 132', async () => {
+test('install features bind what the feature binds: skin its table at 130 and 131 and its bands at 132, eye its uniform at 132', async () => {
   for (const [feature, bindings] of [
-    [skin(), [130, 131]],
+    [skin(), [130, 131, 132]],
     [eye(), [132]],
   ]) {
     const s = await scene('Skin');
@@ -231,7 +231,7 @@ test('install features run after a hook the record already had, and give it back
     assert.ok(calls.includes('shader') && calls.includes('lit'));
     assert.deepEqual(
       record.shading.bindings().map((e) => e.binding),
-      [120, 130, 131],
+      [120, 130, 131, 132],
     );
     installation.dispose();
     assert.equal(record.shading, own);
@@ -286,3 +286,38 @@ function materialQuadGeometry() {
     indices: [0, 1, 2, 0, 2, 3],
   };
 }
+
+test('installModelFeatures runs features on chosen records, unnamed copies included, and checks them first', async () => {
+  const s = await scene('Seat');
+  try {
+    const primitive = s.model.primitives[0],
+      original = primitive.material,
+      // A copy one primitive draws alone, as lightmap/apply gives each instanced primitive: no name picks it out.
+      copy = { ...original, name: undefined },
+      glow = materialPlugin({ name: 'glow', uniforms: { gain: 0.5 }, surface: 's.emissive += vec3f(glow.gain);' });
+    assert.throws(
+      () => installModelFeatures(s.model, [[copy, [glow]]]),
+      /not a material a primitive of the model draws/,
+    );
+    primitive.material = copy;
+    assert.throws(() => installModelFeatures(s.model, [[copy, [glow, glow]]]), /two of one kind/);
+    assert.throws(
+      () =>
+        installModelFeatures(s.model, [
+          [copy, [glow]],
+          [copy, [glow]],
+        ]),
+      /comes twice/,
+    );
+    assert.equal(copy.shading, undefined, 'a refused call changes nothing');
+    const installed = installModelFeatures(s.model, [[copy, [glow]]]);
+    assert.ok(s.draw().includes('s.emissive += vec3f(glow.gain)'), 'the plugin runs over the copy');
+    assert.ok(copy.shading && original.shading === undefined, 'the original record is left alone');
+    assert.throws(() => installModelFeatures(s.model, [[copy, [glow]]]), /already has model features/);
+    installed.dispose();
+    installed.dispose();
+    assert.ok(!Object.hasOwn(copy, 'shading'), 'dispose gives the copy its own (no) hook back');
+  } finally {
+    s.engine.dispose();
+  }
+});

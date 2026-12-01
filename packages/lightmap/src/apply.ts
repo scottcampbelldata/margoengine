@@ -12,10 +12,20 @@ import type {
   PBRModel,
   PBRPrimitive,
 } from '@margoengine/gltf/pbr-model';
-import { type MaterialMesh, Material, PbrMaterial, Texture, createMesh } from '@margoengine/materials';
+import {
+  type MaterialMesh,
+  Material,
+  PbrMaterial,
+  Texture,
+  createMesh,
+  installModelFeatures,
+} from '@margoengine/materials';
 import { type InstanceAttributes, instanceAttributes } from '@margoengine/materials/instance-attributes';
 import { type MaterialPlugin, materialPlugin } from '@margoengine/materials/plugins';
 import { MargoError } from '@margoengine/math/errors';
+import { meshWorldMatrix } from '@margoengine/math/mesh';
+import { layoutInstances } from './atlas.js';
+import type { InstanceAtlasOptions, LightmapMesh } from './mesh.js';
 
 const black = { colorSpace: 'linear', mipmaps: false } as const;
 
@@ -476,13 +486,19 @@ export interface InstancedLightmapApplication {
   readonly texture: Texture;
   /** The scale applied to the atlas RGB, response included. */
   readonly scale: number;
-  /**
-   * The material feature that draws it: added to each target material's `features`; add it to a loaded glTF model
-   * with materials' `install(model, { features: { <material name>: [plugin] } })`.
-   */
+  /** The material feature that draws it, added to each target material's `features` (on a model: the first part's). */
   readonly plugin: MaterialPlugin<{ scale: number }>;
   /** The per-instance rects (`rect`, vec4f: scale u, scale v, offset u, offset v), live: edit and `update()`. */
   readonly rects: InstanceAttributes<{ rect: 'vec4f' }>;
+  /**
+   * Each primitive's plugin and rects on a glTF model (one entry, with no `primitive`, on materials targets); `plugin`
+   * and `rects` above are the first.
+   */
+  readonly parts: readonly {
+    readonly primitive?: PBRPrimitive;
+    readonly plugin: MaterialPlugin<{ scale: number }>;
+    readonly rects: InstanceAttributes<{ rect: 'vec4f' }>;
+  }[];
   /** Takes it off the materials and frees the atlas texture and the rects' buffers. Repeatable. */
   dispose(): void;
   [Symbol.dispose](): void;
@@ -490,43 +506,95 @@ export interface InstancedLightmapApplication {
 
 let pluginCount = 0;
 
+/** Options of {@link modelInstanceAtlas}: the tile layout, and which instanced primitives. */
+export interface ModelInstanceAtlasOptions extends InstanceAtlasOptions {
+  /** Primitives to lay out, as indices into `model.primitives` or the primitives. Default every instanced one. */
+  primitives?: readonly (number | PBRPrimitive)[];
+}
+
+/** What {@link modelInstanceAtlas} returns: an `instanceAtlas` for every instanced primitive of a model at once. */
+export interface ModelInstanceAtlas {
+  /** Every instance of every chosen primitive, in world space, UV1 in its own tile: bake this. */
+  mesh: LightmapMesh;
+  width: number;
+  height: number;
+  /** 4 floats per instance (scale u, scale v, offset u, offset v), the primitives' instances in order. */
+  rects: Float32Array;
+  /** Instances in all. */
+  count: number;
+  /** Each primitive, its first instance in `rects`, its instances and its triangles. */
+  primitives: readonly { primitive: PBRPrimitive; first: number; count: number; triangles: number }[];
+}
+
 /**
- * Draws a per-instance lightmap atlas (`instanceAtlas` from `./mesh`, baked by `bakeMeshLightmap` or a
- * `GPULightmapBaker`) on instanced materials meshes (`createInstancedMesh`): instance `i` reads the atlas at its own
- * `uv1 * scale + offset` from `rects` (4 floats per instance), so each copy shows the light where it stands. The rects
- * are per-instance values read by instance index (materials' `instanceAttributes`), so the mesh still draws all its
- * instances in one instanced draw. The light added is `applyLightmap`'s: diffuse reflectance times occlusion times the
- * bake. Instances past the rects draw no baked light. The material's own `lightMap` is left alone.
+ * Lays out a per-instance lightmap atlas for a loaded glTF model's instanced primitives (`EXT_mesh_gpu_instancing`
+ * read with gltf/pbr's `instancing`, or any `primitive.instances`): each drawn instance gets its own tile, and its copy
+ * of the primitive's triangles (positions, normals and TEXCOORD_1) sits where it draws, node world matrix times
+ * instance matrix. Node matrices are the engine's after its latest frame: draw the model once after loading it, and
+ * lay out again after moving it. Bake `atlas.mesh`, then draw it with `applyInstancedLightmap(model, baked, atlas)`.
  */
-export function applyInstancedLightmap(
-  target: Material | MaterialMesh<Material | readonly Material[]>,
-  baked: BakedLightmap | LiveLightmap,
-  rects: ArrayLike<number>,
-  options: ApplyInstancedLightmapOptions = {},
-): InstancedLightmapApplication {
-  const { intensity = 1, response = baked?.radiometry === 'physical' ? 'lambertian' : 'multiply' } = options ?? {};
-  if (typeof intensity !== 'number' || !(intensity >= 0) || !Number.isFinite(intensity))
-    throw new RangeError(
-      'applyInstancedLightmap intensity must be a finite number 0 or more; pass a nonnegative scale',
-    );
-  if (response !== 'multiply' && response !== 'lambertian')
-    throw new TypeError("applyInstancedLightmap response must be 'multiply' or 'lambertian'; pass one of those");
-  const count = (rects?.length ?? 0) / 4;
-  if (!Number.isInteger(count) || count < 1 || !Array.from(rects).every((v) => Number.isFinite(v)))
-    throw new RangeError(
-      'applyInstancedLightmap rects must hold 4 finite floats per instance; pass instanceAtlas rects',
-    );
-  const materials =
-    target instanceof Material
-      ? [target]
-      : target && typeof target === 'object' && isMaterialMesh(target)
-        ? [...new Set(Array.isArray(target.material) ? target.material : [target.material as Material])]
-        : bad('applyInstancedLightmap needs a materials Material or a createInstancedMesh mesh; pass one of those');
-  const { texture, intensity: own } = lightmapTexture(baked),
-    scale = (own * intensity) / (response === 'lambertian' ? Math.PI : 1),
-    name = `lightmapInstanced${++pluginCount}`,
-    data = instanceAttributes(count, { rect: 'vec4f' });
-  texture.wrapS = texture.wrapT = 'clamp';
+export function modelInstanceAtlas(model: PBRModel, options: ModelInstanceAtlasOptions = {}): ModelInstanceAtlas {
+  if (!model || !isModel(model)) bad('modelInstanceAtlas needs a loaded glTF PBR model; pass what gltf/pbr loaded');
+  if (model.disposed) throw new MargoError('disposed', 'modelInstanceAtlas got a disposed model; pass a live one');
+  const engine = model.root.engine,
+    chosen = (options.primitives ?? model.primitives.filter((p) => p.instances)).map((p) => {
+      const primitive = typeof p === 'number' ? model.primitives[p] : p;
+      if (!primitive || !model.primitives.includes(primitive) || !primitive.instances || primitive.topology)
+        throw new RangeError(
+          `modelInstanceAtlas primitive ${String(p)} is not an instanced triangle primitive of the model; pass one`,
+        );
+      return primitive;
+    });
+  if (!chosen.length) bad('modelInstanceAtlas found no instanced primitive; load the file with gltf/pbr instancing');
+  const parts = chosen.map((primitive, k) => {
+    const node = meshWorldMatrix(engine, primitive.node);
+    if (!node) bad(`modelInstanceAtlas primitive ${k}'s node is hidden or removed; show it, or leave it out`);
+    // gltf/pbr's vertex: position (0 to 2), normal (4 to 6), UV0 (12, 13) and UV1 (14, 15) of 20 floats.
+    const v = primitive.vertices,
+      n = v.length / 20,
+      positions = new Float32Array(n * 3),
+      normals = new Float32Array(n * 3),
+      uv1 = new Float32Array(n * 2),
+      instances = primitive.instances!,
+      matrices = new Float32Array(instances.count * 16),
+      own = new Float32Array(16);
+    for (let i = 0; i < n; i++) {
+      positions.set(v.subarray(i * 20, i * 20 + 3), i * 3);
+      normals.set(v.subarray(i * 20 + 4, i * 20 + 7), i * 3);
+      uv1.set(v.subarray(i * 20 + 14, i * 20 + 16), i * 2);
+    }
+    for (let i = 0; i < instances.count; i++) {
+      instances.getMatrixAt(i, own);
+      // World = node x instance, column-major.
+      for (let c = 0; c < 4; c++)
+        for (let r = 0; r < 4; r++) {
+          let sum = 0;
+          for (let k2 = 0; k2 < 4; k2++) sum += node![k2 * 4 + r] * own[c * 4 + k2];
+          matrices[i * 16 + c * 4 + r] = sum;
+        }
+    }
+    return { mesh: { positions, normals, uv1, indices: primitive.indices }, matrices, label: `primitive ${k}` };
+  });
+  const atlas = layoutInstances('modelInstanceAtlas', parts, options);
+  return {
+    mesh: atlas.mesh,
+    width: atlas.width,
+    height: atlas.height,
+    rects: atlas.rects,
+    count: atlas.count,
+    primitives: chosen.map((primitive, k) => ({
+      primitive,
+      first: atlas.first[k],
+      count: primitive.instances!.count,
+      triangles: atlas.triangles[k],
+    })),
+  };
+}
+
+/** One material plugin and its per-instance rects, drawing `texture` at `scale`. */
+function instancedPlugin(texture: Texture, scale: number, rects: ArrayLike<number>) {
+  const name = `lightmapInstanced${++pluginCount}`,
+    data = instanceAttributes(rects.length / 4, { rect: 'vec4f' });
   data.setBuffer('rect', rects);
   // The light Material.lightMap adds, read at the instance's own place in the atlas. textureSample stays in uniform
   // control flow (an instance without a rect, scale 0, is masked after the sample).
@@ -539,15 +607,125 @@ export function applyInstancedLightmap(
       `let ${name}R=${name}_rect; let ${name}E=textureSample(${name}_atlas,${name}_atlasSampler,i.uv.zw*${name}R.xy+${name}R.zw).rgb;` +
       `s.emissive+=s.base.rgb*(1.0-s.metal)*s.occlusion*${name}E*${name}.scale*select(0.0,1.0,${name}R.x>0.0);`,
   });
-  for (const m of materials) m.features = [...m.features, plugin];
+  return { plugin, rects: data };
+}
+
+/**
+ * Draws a per-instance lightmap atlas, still one instanced draw per mesh: instance `i` reads the atlas at its own
+ * `uv1 * scale + offset`, fetched by instance index (materials' `instanceAttributes`) by a material plugin. Targets:
+ *
+ * - a `createInstancedMesh` mesh or a materials `Material`, with `instanceAtlas` rects (4 floats per instance): the
+ *   plugin joins each material's `features`;
+ * - a loaded glTF PBR model, with its `modelInstanceAtlas`: each laid-out primitive draws its own copy of its
+ *   material record (colours, factors and maps shared, so live edits show) with the plugin installed on it, so
+ *   primitives that shared a material keep their own rects. No other wiring.
+ *
+ * The light added is `applyLightmap`'s. Instances past the rects draw no baked light. `dispose()` restores all.
+ */
+export function applyInstancedLightmap(
+  target: Material | MaterialMesh<Material | readonly Material[]> | PBRModel,
+  baked: BakedLightmap | LiveLightmap,
+  layout: ArrayLike<number> | ModelInstanceAtlas,
+  options: ApplyInstancedLightmapOptions = {},
+): InstancedLightmapApplication {
+  const { intensity = 1, response = baked?.radiometry === 'physical' ? 'lambertian' : 'multiply' } = options ?? {};
+  if (typeof intensity !== 'number' || !(intensity >= 0) || !Number.isFinite(intensity))
+    throw new RangeError(
+      'applyInstancedLightmap intensity must be a finite number 0 or more; pass a nonnegative scale',
+    );
+  if (response !== 'multiply' && response !== 'lambertian')
+    throw new TypeError("applyInstancedLightmap response must be 'multiply' or 'lambertian'; pass one of those");
+  const model =
+      !!target &&
+      typeof target === 'object' &&
+      !(target instanceof Material) &&
+      !isMaterialMesh(target) &&
+      isModel(target),
+    atlas = layout as ModelInstanceAtlas,
+    rects = model ? atlas?.rects : (layout as ArrayLike<number>),
+    count = (rects?.length ?? 0) / 4;
+  if (!Number.isInteger(count) || count < 1 || !Array.from(rects).every((v) => Number.isFinite(v)))
+    throw new RangeError(
+      'applyInstancedLightmap rects must hold 4 finite floats per instance; pass instanceAtlas rects or a modelInstanceAtlas',
+    );
+  if (model) {
+    const m = target as PBRModel;
+    if (m.disposed) throw new MargoError('disposed', 'applyInstancedLightmap got a disposed model; pass a live one');
+    if (
+      !Array.isArray(atlas.primitives) ||
+      atlas.primitives.some((e) => !m.primitives.includes(e?.primitive) || e.first + e.count > count || !(e.count >= 1))
+    )
+      bad(
+        'applyInstancedLightmap on a model needs its own modelInstanceAtlas; lay it out with modelInstanceAtlas(model)',
+      );
+  }
+  const mesh = target as MaterialMesh<Material | readonly Material[]>,
+    materials: Material[] = model
+      ? []
+      : target instanceof Material
+        ? [target]
+        : target && typeof target === 'object' && isMaterialMesh(target)
+          ? [...new Set(Array.isArray(mesh.material) ? (mesh.material as Material[]) : [mesh.material as Material])]
+          : bad(
+              'applyInstancedLightmap needs a materials Material, a createInstancedMesh mesh or a glTF PBR model; pass one of those',
+            );
+  const { texture, intensity: own } = lightmapTexture(baked),
+    scale = (own * intensity) / (response === 'lambertian' ? Math.PI : 1);
+  texture.wrapS = texture.wrapT = 'clamp';
+  const all = Float32Array.from(rects),
+    parts: {
+      primitive?: PBRPrimitive;
+      plugin: MaterialPlugin<{ scale: number }>;
+      rects: InstanceAttributes<{ rect: 'vec4f' }>;
+    }[] = model
+      ? atlas.primitives.map((e) => ({
+          primitive: e.primitive,
+          ...instancedPlugin(texture, scale, all.subarray(e.first * 4, (e.first + e.count) * 4)),
+        }))
+      : [instancedPlugin(texture, scale, all)],
+    restore: [PBRPrimitive, PBRMaterial, PBRMaterial][] = [];
+  let installed: { dispose(): void } | undefined, unsubscribe: (() => void) | undefined;
+  if (model) {
+    // A copy of each primitive's record, so its rects are its own (a material's instance values are shared by all that
+    // draw it), with the plugin installed on the copy only.
+    for (const { primitive } of parts as { primitive: PBRPrimitive }[]) {
+      const original = primitive.material,
+        copy = { ...original };
+      restore.push([primitive, original, copy]);
+      primitive.material = copy;
+    }
+    try {
+      installed = installModelFeatures(
+        target as PBRModel,
+        parts.map(({ plugin }, k) => [restore[k][2], [plugin]] as const),
+      );
+    } catch (error) {
+      for (const [primitive, original] of restore) primitive.material = original;
+      for (const p of parts) p.rects.dispose();
+      texture.dispose();
+      throw error;
+    }
+  } else for (const m of materials) m.features = [...m.features, parts[0].plugin];
   let done = false;
   const dispose = () => {
     if (done) return;
     done = true;
+    unsubscribe?.();
+    installed?.dispose();
+    for (const [primitive, original, copy] of restore) if (primitive.material === copy) primitive.material = original;
     for (const m of materials)
-      if (m.features.includes(plugin)) m.features = m.features.filter((f: unknown) => f !== plugin);
-    data.dispose();
+      if (m.features.includes(parts[0].plugin)) m.features = m.features.filter((f: unknown) => f !== parts[0].plugin);
+    for (const p of parts) p.rects.dispose();
     texture.dispose();
   };
-  return { texture, scale, plugin, rects: data, dispose, [Symbol.dispose]: dispose };
+  if (model) unsubscribe = (target as PBRModel).onDispose(dispose);
+  return {
+    texture,
+    scale,
+    plugin: parts[0].plugin,
+    rects: parts[0].rects,
+    parts: parts.map(({ primitive, plugin, rects }) => ({ primitive, plugin, rects })),
+    dispose,
+    [Symbol.dispose]: dispose,
+  };
 }

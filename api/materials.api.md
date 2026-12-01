@@ -1027,6 +1027,11 @@ export function createMesh<M extends Material | readonly Material[]>(engine: Eng
 
 export function install(model: PBRModel, options?: InstallOptions): MaterialInstallation;
 
+export function installModelFeatures(model: PBRModel, entries: readonly (readonly [PBRMaterial, readonly MaterialFeature[]])[]): {
+    dispose(): void;
+    [Symbol.dispose](): void;
+};
+
 export function installNodeMaterial(model: PBRModel, graph: MaterialGraph): NodeMaterialInstallation;
 
 export function iridescence(options?: IridescenceOptions, base?: MaterialExtension): MaterialExtension;

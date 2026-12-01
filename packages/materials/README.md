@@ -1721,6 +1721,28 @@ On a skinned primitive `eye()` and a mesh-axis `hair()` direction move with a jo
 joint's skin matrix, read on every draw); without it they stay where the bind pose put them while the joint turns.
 `@margoengine/humans` `addPerson` passes the joint that carries most of the primitive's weight.
 
+`installModelFeatures(model, [[record, features], ...])` does the same for chosen material records instead of names,
+and installs none of the model's glTF material extensions: for unnamed materials, or a copy of a record that one
+primitive draws alone (so per-instance attributes are that primitive's own, as `@margoengine/lightmap/apply` does for
+instanced glTF nodes). Each record must be one a primitive of the model draws, once; everything is checked before any
+record changes, and `dispose()` gives the records their own hooks back.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { installModelFeatures } from 'margoengine/materials';
+import { materialPlugin } from 'margoengine/materials/plugins';
+
+const engine = await Engine.create(document.querySelector('canvas')!);
+const sign = await loadGLTF(engine, '/sign.glb');
+const glow = materialPlugin({ name: 'glow', uniforms: { gain: 0.2 }, surface: 's.emissive += s.base.rgb * glow.gain;' });
+// The first primitive alone: a copy of its record takes the plugin; others drawing the same material do not.
+const primitive = sign.primitives[0];
+primitive.material = { ...primitive.material };
+const lit = installModelFeatures(sign, [[primitive.material, [glow]]]);
+lit.dispose();
+```
+
 On an RTX A6000, on WebGPU and the WebGL2 layer, a sphere skinned to one joint with a morph target and deformed by
 `Animation` draws the same picture, to the 8-bit level, with each of `skin()`, `hair()` and `eye()` installed by name as
 the same sphere and values drawn as a `PbrMaterial` with the feature, with the joint moved for `skin()` and `eye()` and
