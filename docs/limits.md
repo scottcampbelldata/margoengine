@@ -5106,6 +5106,14 @@ out. `encodeLightmap` keeps the RGBA8 lightmap (and a directional bake's maps) a
 as a 64-bit float and the directional scale as a 32-bit float; the HDR irradiance and AO are not kept, so a kept bake is
 drawn, not denoised or re-encoded at a new scale. A file is 4 bytes a texel (12 directional), uncompressed.
 
+A kept bake (file version 2, a 40-byte header) carries a 64-bit fingerprint of the geometry it was baked on
+(`lightmapFingerprint`: each primitive's vertex count, positions, UV1 and indices, in the primitives' own space).
+`applyLightmap` checks it on a glTF PBR model's chosen primitives and refuses a bake from other geometry with a
+`MargoError` `state` naming the mesh; a Material, materials mesh or core mesh target has no CPU geometry to check, so a
+bake drawn there is not checked. Node transforms are not in the fingerprint: a moved node keeps its bake. Version 1
+files (no fingerprint, before 2026-12-01) are refused by `decodeLightmap`: bake them again. The fingerprint is two
+32-bit FNV-1a lanes, a guard against a changed mesh, not a cryptographic hash (KB-LIGHTMAP-STALEBAKE1).
+
 ## Occluded live ambient on a bake (2026-12-01)
 
 `applyLightmap(model, bake, { ambient: 'occlude' })` multiplies a glTF PBR material's whole live ambient term (image

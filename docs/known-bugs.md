@@ -6,6 +6,21 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-01: a kept lightmap bake lit a changed mesh wrongly, with no error (KB-LIGHTMAP-STALEBAKE1, lightmap)
+
+- **Repro:** before the fix, bake a glTF model's mesh, `encodeLightmap` it, change the mesh (move a vertex, re-pack its
+  UV1, or re-export it), then `applyLightmap(model, decodeLightmap(file), { primitives })`: it drew, the old texels on
+  the new triangles. Last Train's carriage bakes (bakes/film/train-*_Body.mglm) were made from the carriages before
+  KB-TRAIN-DOORHEIGHT1 rebuilt them, and would have lit the new interiors wrongly.
+- **Cause:** a bake file held only the light (size, texels, scale), nothing of the geometry it was laid on, so nothing
+  could tell a stale file from a good one.
+- **Fix:** `lightmapFingerprint` (`@margoengine/lightmap/apply`) hashes each covered primitive's positions, UV1 and
+  indices; `encodeLightmap` needs it on the bake and keeps it (file version 2, a 40-byte header); `applyLightmap` on a
+  glTF PBR model hashes the chosen primitives again and throws a `MargoError` `state` naming the mesh when they differ;
+  `decodeLightmap` refuses a version 1 file (no fingerprint): bake it again. Last Train's bake writes the fingerprint.
+  packages/lightmap/tests/bake-fingerprint.test.js: an unchanged mesh draws, a moved vertex, changed UV1 or re-wound
+  triangle is refused, an old file is refused. Every bake made before this has to be made again.
+
 ### Fixed 2026-12-01: car A's corridor route map hung over the end fixed light (KB-TRAIN-ROUTEMAP1, asset: build_train.py)
 
 - **Repro:** build_train.py `interior_A`: the route map `picture(sx, T(PX + 0.055, 2.30, 7.0) ...)` (0.62 m wide, z 6.69

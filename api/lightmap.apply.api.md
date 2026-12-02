@@ -36,6 +36,14 @@ export interface BakedLightmap {
     directionalMap?: Uint8Array;
     directionalScale?: number;
     ao?: Uint8Array;
+    fingerprint?: string;
+}
+
+export interface FingerprintModel {
+    readonly primitives: readonly {
+        readonly vertices: Float32Array;
+        readonly indices: Uint32Array;
+    }[];
 }
 
 export interface InstancedLightmapApplication {
@@ -102,6 +110,8 @@ export function applyLightmap(target: Target, baked: BakedLightmap | LiveLightma
 export function decodeLightmap(bytes: ArrayBuffer | ArrayBufferView): BakedLightmap;
 
 export function encodeLightmap(baked: BakedLightmap): Uint8Array;
+
+export function lightmapFingerprint(source: FingerprintModel | LightmapMesh, primitives?: readonly number[]): string;
 
 export function lightmapTexture(baked: BakedLightmap | LiveLightmap): {
     texture: Texture;

@@ -3,7 +3,7 @@
 // could neither hand a glTF model to the baker nor keep its bake, so every load baked for minutes (Last Train, gap 4).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decodeLightmap, encodeLightmap, lightmapTexture } from '../dist/apply.js';
+import { decodeLightmap, encodeLightmap, lightmapFingerprint, lightmapTexture } from '../dist/apply.js';
 import { bakeDirectionalLightmap } from '../dist/directional.js';
 import { bakeMeshLightmap, instanceAtlas, modelLightmapMeshes } from '../dist/mesh.js';
 
@@ -108,7 +108,7 @@ test('a bake keeps in a file and comes back drawing the same texture, directiona
     await bakeMeshLightmap(floor, { width: 8, height: 4, lights, radiometry: 'physical', aoRays: 4 }),
     await bakeDirectionalLightmap(floor, { width: 8, lights, radiometry: 'physical', aoRays: 4 }),
   ]) {
-    const back = decodeLightmap(encodeLightmap(bake));
+    const back = decodeLightmap(encodeLightmap({ ...bake, fingerprint: lightmapFingerprint(floor) }));
     assert.deepEqual([back.width, back.height, back.lightmapScale, back.radiometry], [bake.width, bake.height, bake.lightmapScale, 'physical']);
     assert.deepEqual(back.lightmap, bake.lightmap);
     assert.deepEqual(back.directionMap, bake.directionMap);
@@ -116,12 +116,14 @@ test('a bake keeps in a file and comes back drawing the same texture, directiona
     assert.deepEqual(back.ao, bake.ao, 'the sky visibility ambient: occlude reads');
     if (bake.directionalScale !== undefined) assert.equal(back.directionalScale, Math.fround(bake.directionalScale));
     assert.equal(lightmapTexture(back).intensity, bake.lightmapScale);
+    assert.equal(back.fingerprint, lightmapFingerprint(floor), 'the geometry it was baked on comes back');
   }
 });
 
 test('bytes that are not a whole bake file are refused', async () => {
   const floor = modelLightmapMeshes(model, (name) => name === 'Floor')[0].mesh;
-  const file = encodeLightmap(await bakeMeshLightmap(floor, { width: 4, aoRays: 1 }));
+  const bake = await bakeMeshLightmap(floor, { width: 4, aoRays: 1 });
+  const file = encodeLightmap({ ...bake, fingerprint: lightmapFingerprint(floor) });
   assert.throws(() => decodeLightmap(file.subarray(0, file.length - 1)), /length/);
   assert.throws(() => decodeLightmap(new Uint8Array(10)), /header/);
   const wrong = file.slice();

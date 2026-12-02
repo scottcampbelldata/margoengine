@@ -1440,7 +1440,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     );
   /** Bakes the station, village, viaduct and tunnel structures and the carriage bodies; returns the files to keep. */
   const bake = async ({ passes = 1024, only } = {}) => {
-    const [{ modelLightmapMeshes }, { GPULightmapBaker }, { denoiseMeshLightmap }, { encodeLightmap }] = await Promise.all([
+    const [{ modelLightmapMeshes }, { GPULightmapBaker }, { denoiseMeshLightmap }, { encodeLightmap, lightmapFingerprint }] = await Promise.all([
       import('@margoengine/lightmap/mesh'),
       import('@margoengine/lightmap/gpu'),
       import('@margoengine/lightmap/denoise'),
@@ -1535,7 +1535,8 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
         const baked = await denoiseMeshLightmap(await baker.read(), target.mesh);
         baker[Symbol.dispose]();
         const file = `${key}-${target.name}.mglm`;
-        files[file] = encodeLightmap(baked);
+        // The geometry it was laid on: the player refuses the file once the model is re-exported (KB-LIGHTMAP-STALEBAKE1).
+        files[file] = encodeLightmap({ ...baked, fingerprint: lightmapFingerprint(model, target.primitives) });
         entries.push({ model: key, name: target.name, primitives: target.primitives, file, width, passes });
       }
     }

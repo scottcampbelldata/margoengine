@@ -53,6 +53,12 @@ export interface BakedLightmap {
    * ambient light by.
    */
   ao?: Uint8Array;
+  /**
+   * The geometry the bake was laid on: {@link lightmapFingerprint} of the model's primitives (or of the baked mesh).
+   * {@link encodeLightmap} needs it and keeps it; {@link applyLightmap} checks a glTF PBR model's chosen primitives
+   * against it and refuses a bake made from other geometry, so a stale file never lights a changed mesh wrongly.
+   */
+  fingerprint?: string;
 }
 
 /** A live GPU bake: a `GPULightmapBaker` (`@margoengine/lightmap/gpu`), drawn as it improves. */
@@ -417,6 +423,21 @@ function onModel(
       );
     return primitive;
   });
+  const recorded = isLive(baked) ? undefined : baked.fingerprint;
+  if (recorded !== undefined) {
+    const now = lightmapFingerprint(
+      model,
+      chosen.map((p) => model.primitives.indexOf(p)),
+    );
+    if (now !== recorded) {
+      const nodes = (model as { asset?: { doc?: { nodes?: readonly { name?: string }[] } } }).asset?.doc?.nodes;
+      const names = [...new Set(chosen.map((p) => nodes?.[p.nodeIndex]?.name || `node ${p.nodeIndex}`))].join(', ');
+      throw new MargoError(
+        'state',
+        `applyLightmap: the bake was made from other geometry than ${names} has now (bake ${recorded}, model ${now}); bake it again from the model as it is`,
+      );
+    }
+  }
   if (isLive(baked)) sameDevice(baked, device);
   const { texture, intensity: own } = lightmapTexture(baked),
     toLight = intensity / (response === 'lambertian' ? Math.PI : 1),
@@ -833,20 +854,89 @@ export function applyInstancedLightmap(
   };
 }
 
-// A bake file: a 32-byte little-endian header, then the RGBA8 lightmap and, for a directional bake, its direction and
-// directional colour maps (Khronos, "glTF 2.0", the byte order of GLB; the layout is Margo's own).
+// A bake file: a 40-byte little-endian header (the last 8 bytes the geometry's fingerprint, since version 2), then the
+// RGBA8 lightmap and, for a directional bake, its direction and directional colour maps (Khronos, "glTF 2.0", the byte
+// order of GLB; the layout is Margo's own).
 const FILE_MAGIC = 0x4d4c474d; // "MGLM" read as bytes M G L M
-const FILE_VERSION = 1;
-const FILE_HEADER = 32;
+const FILE_VERSION = 2;
+const FILE_HEADER = 40;
+const FINGERPRINT = /^[0-9a-f]{16}$/;
+
+/** A source of geometry: a loaded glTF model's primitives (80-byte vertices: position at float 0, UV1 at float 14). */
+export interface FingerprintModel {
+  readonly primitives: readonly { readonly vertices: Float32Array; readonly indices: Uint32Array }[];
+}
+
+/**
+ * A fingerprint of the geometry a bake is laid on: 16 hex digits hashing, in order, each mesh's vertex count, positions,
+ * lightmap UVs (UV1) and indices, as their exact 32-bit values. For a glTF PBR model pass the model and the indices of
+ * the primitives the bake covers (`modelLightmapMeshes`'s `primitives`, in that order; default all), hashed in the
+ * primitives' own space so the model may stand anywhere; for a `LightmapMesh` pass the mesh. Two 32-bit FNV-1a lanes
+ * with different seeds and multipliers (Fowler, Noll and Vo, "The FNV Non-Cryptographic Hash Algorithm", IETF
+ * draft-eastlake-fnv, 2019): a guard against a changed mesh, not a cryptographic hash.
+ * @throws RangeError for a primitive index the model does not have, TypeError for anything else.
+ */
+export function lightmapFingerprint(source: FingerprintModel | LightmapMesh, primitives?: readonly number[]): string {
+  let a = 0x811c9dc5,
+    b = 0x9747b28c;
+  const word = (w: number) => {
+    a = Math.imul(a ^ w, 0x01000193);
+    b = Math.imul(b ^ w, 0x5bd1e995);
+    b ^= b >>> 15;
+  };
+  const bits = new Uint32Array(1),
+    float = new Float32Array(bits.buffer);
+  const value = (x: number) => {
+    float[0] = x;
+    word(bits[0]);
+  };
+  if (source && 'primitives' in source && Array.isArray(source.primitives)) {
+    const list = primitives ?? source.primitives.map((_, i) => i);
+    for (const i of list) {
+      const p = source.primitives[i];
+      if (!Number.isInteger(i) || !p) throw new RangeError(`lightmapFingerprint primitive ${i} is not one of the model's`);
+      const count = p.vertices.length / 20;
+      word(count);
+      for (let v = 0; v < count; v++) for (const k of [0, 1, 2, 14, 15]) value(p.vertices[v * 20 + k]);
+      word(p.indices.length);
+      for (const x of p.indices) word(x);
+    }
+  } else if (
+    source &&
+    'positions' in source &&
+    source.positions instanceof Float32Array &&
+    source.uv1 instanceof Float32Array
+  ) {
+    const count = source.positions.length / 3;
+    word(count);
+    for (let v = 0; v < count; v++) {
+      for (let k = 0; k < 3; k++) value(source.positions[v * 3 + k]);
+      value(source.uv1[v * 2]);
+      value(source.uv1[v * 2 + 1]);
+    }
+    const ix = source.indices ?? Uint32Array.from({ length: count }, (_, i) => i);
+    word(ix.length);
+    for (const x of ix) word(x);
+  } else bad('lightmapFingerprint needs a loaded glTF PBR model (and primitive indices) or a LightmapMesh');
+  const hex = (h: number) => (h >>> 0).toString(16).padStart(8, '0');
+  return hex(a) + hex(b);
+}
 
 /**
  * Writes a CPU bake (`bakeMeshLightmap`, `GPULightmapBaker.read`, `bakeDirectionalLightmap`, `denoiseMeshLightmap`, or
  * a quad atlas) as bytes to keep in a file next to the model, so a player draws it with {@link decodeLightmap} and
  * {@link applyLightmap} instead of baking at load. It keeps what drawing needs: the size, the RGBA8 lightmap and its
  * scale, the radiometry, a directional bake's two maps and scale, and the sky visibility (`ao`) that
- * `ambient: 'occlude'` reads. The HDR irradiance and texel records are left out (bake again to change the light).
+ * `ambient: 'occlude'` reads, and the fingerprint of the geometry it was baked on (`baked.fingerprint`, which it
+ * needs: set it to {@link lightmapFingerprint} of what was baked). The HDR irradiance and texel records are left out
+ * (bake again to change the light).
+ * @throws TypeError for a bake without a fingerprint.
  */
 export function encodeLightmap(baked: BakedLightmap): Uint8Array {
+  if (typeof baked?.fingerprint !== 'string' || !FINGERPRINT.test(baked.fingerprint))
+    bad(
+      'encodeLightmap needs the geometry the bake was laid on: set bake.fingerprint = lightmapFingerprint(model, primitives) (or of the baked mesh)',
+    );
   const { width, height, data, scale } = cpuBake(baked),
     directional = directionalBake(baked),
     texels = width * height * 4,
@@ -861,6 +951,8 @@ export function encodeLightmap(baked: BakedLightmap): Uint8Array {
   view.setUint32(16, (baked.radiometry === 'physical' ? 1 : 0) | (directional ? 2 : 0) | (ao ? 4 : 0), true);
   view.setFloat64(20, scale, true);
   if (directional) view.setFloat32(28, baked.directionalScale!, true);
+  view.setUint32(32, Number.parseInt(baked.fingerprint!.slice(0, 8), 16), true);
+  view.setUint32(36, Number.parseInt(baked.fingerprint!.slice(8), 16), true);
   bytes.set(data, FILE_HEADER);
   if (directional) {
     bytes.set(baked.directionMap!, FILE_HEADER + texels);
@@ -871,8 +963,10 @@ export function encodeLightmap(baked: BakedLightmap): Uint8Array {
 }
 
 /**
- * Reads bytes {@link encodeLightmap} wrote back into a bake that {@link applyLightmap} and {@link lightmapTexture} draw.
- * @throws RangeError for bytes that are not a whole bake file of this version.
+ * Reads bytes {@link encodeLightmap} wrote back into a bake that {@link applyLightmap} and {@link lightmapTexture} draw,
+ * with the fingerprint of the geometry it was baked on (`applyLightmap` checks it on a glTF PBR model).
+ * @throws RangeError for bytes that are not a whole bake file.
+ * @throws MargoError `state` for a file written before bakes kept their geometry's fingerprint (version 1): bake again.
  */
 export function decodeLightmap(bytes: ArrayBuffer | ArrayBufferView): BakedLightmap {
   const u8 =
@@ -884,10 +978,16 @@ export function decodeLightmap(bytes: ArrayBuffer | ArrayBufferView): BakedLight
   const refuse = (why: string): never => {
     throw new RangeError(`decodeLightmap: ${why}; pass the bytes encodeLightmap wrote, whole`);
   };
-  if (u8.length < FILE_HEADER) refuse('the file is shorter than its header');
+  if (u8.length < 32) refuse('the file is shorter than its header');
   const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   if (view.getUint32(0, true) !== FILE_MAGIC) refuse('this is not a Margo lightmap file');
+  if (view.getUint32(4, true) === 1)
+    throw new MargoError(
+      'state',
+      'decodeLightmap: this bake was written before bakes kept the fingerprint of the geometry they were baked on (version 1), so it cannot be checked against the model; bake it again',
+    );
   if (view.getUint32(4, true) !== FILE_VERSION) refuse(`version ${view.getUint32(4, true)} is not ${FILE_VERSION}`);
+  if (u8.length < FILE_HEADER) refuse('the file is shorter than its header');
   const width = view.getUint32(8, true),
     height = view.getUint32(12, true),
     flags = view.getUint32(16, true),
@@ -905,6 +1005,7 @@ export function decodeLightmap(bytes: ArrayBuffer | ArrayBufferView): BakedLight
     lightmap: u8.slice(FILE_HEADER, FILE_HEADER + texels),
     lightmapScale,
     ...(flags & 1 ? { radiometry: 'physical' as const } : {}),
+    fingerprint: [32, 36].map((at) => view.getUint32(at, true).toString(16).padStart(8, '0')).join(''),
   };
   if (directional) {
     baked.directionMap = u8.slice(FILE_HEADER + texels, FILE_HEADER + 2 * texels);
