@@ -3,6 +3,7 @@
 // and a failing outside view fails it. The check itself renders (WebGPU), so it runs on the dev PC:
 // `node examples/showcase-films/last-train-cameras.mjs --out=<folder> --record` writes last-train-camera-qa.json.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { parseShot } from '../../../tools/shot/shot-file.mjs';
 import { checkShot, judge } from '../last-train-cameras.mjs';
@@ -24,4 +25,15 @@ test('a view that fails outside the train fails the check; inside the train only
   all[1] = at(2, false, false);
   all[4] = at(6, false, true);
   assert.deepEqual(judge(file, all).failures.map((f) => f.probe), ['00-a1-m']);
+});
+
+test('the last camera check (the dev PC) found every outside view clear', () => {
+  // last-train-camera-qa.json is written by `node examples/showcase-films/last-train-cameras.mjs --out=<folder>
+  // --record`; a camera moved or re-timed since needs a new check before this passes again.
+  const record = JSON.parse(readFileSync(new URL('../last-train-camera-qa.json', import.meta.url), 'utf8'));
+  assert.equal(record.rows.length, cameraCheck().length * 3, 'the record is of the current camera check');
+  const failing = record.rows
+    .filter((r) => !r.clear && !r.inside)
+    .map((r) => `${r.probe}: seen ${r.subject}, on screen ${r.onScreen}, foreground ${r.foreground}, lens ${r.lens}, height ${r.height}`);
+  assert.deepEqual(failing, []);
 });

@@ -1284,7 +1284,8 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   const approach = (pattern, distance, u, lift) => {
     const c = centreOf(pattern), from = norm(sub(s2w(0, 0), c)), d = Math.max(distance * 0.6, distance - 0.6 * u);
     const p = addv(c, scale([from[0], 0, from[2]], d));
-    return { position: [p[0], height(p[0], p[2]) + 1.6, p[2]], target: addv(c, [0, lift - 2, 0]), fov: 45, reach: 200 };
+    // Aimed `lift` over the ground at the building, not at its bounds' centre, which a foundation can sink underground.
+    return { position: [p[0], height(p[0], p[2]) + 1.6, p[2]], target: [c[0], Math.max(c[1] + lift - 2, height(c[0], c[2]) + lift), c[2]], fov: 45, reach: 200 };
   };
   const CAMERAS = {
     // Wide over the gorge (shot 1's push in).
@@ -1351,11 +1352,11 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     // The viaduct wide from down the gorge, a slow push and drift along the deck.
     A1b: (t, frames, u) => ({ position: above(onViaduct(200 - 2 * u, -40 + 1.5 * u, 30), 8), target: onViaduct(0, -10 + u, -18), fov: 32, reach: 800 }),
     // Close along the arches, sliding (A2's move by the span's own seconds).
-    A2c: (t, frames, u) => ({ position: above(onViaduct(45, -55 + 3 * u, -4), 3), target: onViaduct(0, -37 + 3 * u, -12), fov: 45, reach: 300 }),
+    A2c: (t, frames, u) => ({ position: above(onViaduct(52, -55 + 3 * u, 2), 3), target: onViaduct(0, -37 + 3 * u, -12), fov: 45, reach: 300 }),
     // The drone rising out of the gorge over the viaduct (B1's rise by the span's own seconds, no train needed).
     B1b: (t, frames, u) => {
       const k = clamp(u / 12);
-      return { position: above(onViaduct(150 - 30 * k, -70 + 40 * k, -15 + 65 * k), 40), target: addv(VIADUCT.p, [0, -20 + 15 * k, 0]), fov: 42, reach: 800 };
+      return { position: above(onViaduct(150 - 30 * k, -70 + 40 * k, 15 + 35 * k), 70), target: addv(VIADUCT.p, [0, -20 + 15 * k, 0]), fov: 42, reach: 800 };
     },
     // Car A's corridor (x 0.9), a slow walk-pace push towards the vestibule.
     A8c: (t, frames, u) => ({ position: carPoint(frames, [CORRIDOR, FLOOR + EYE, 0.2 - 0.45 * u]), target: carPoint(frames, [CORRIDOR - 0.1, FLOOR + 1.45, -7.4]), fov: 55, reach: 25 }),
@@ -1392,7 +1393,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     // Low on the uphill side of the line, the slope and its retaining wall, the carriages running past.
     B7: (t, frames, u) => {
       const ride = frames[A].ride, s = -valleySide(ride);
-      return { position: above(Array.from(ride.toWorld([s * 5.5, 1.4, 14 - 1.2 * u])), 1), target: Array.from(ride.toWorld([s * 9, 4.5, -22])), fov: 40, reach: 200 };
+      return { position: above(Array.from(ride.toWorld([s * 5.5, 2.2, 14 - 1.2 * u])), 1.6), target: Array.from(ride.toWorld([s * 9, 4.5, -22])), fov: 40, reach: 200 };
     },
     // A long lens on the snow of the peaks behind the gorge, a slow pan.
     B11: (t, frames, u) => {
@@ -1563,7 +1564,10 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       const o = Array.from(f.ride.origin), d = Math.hypot(o[0] - target[0], o[1] + 2 - target[1], o[2] - target[2]);
       if (d < best && Math.hypot(o[0] - eye[0], o[2] - eye[2]) > 20) (best = d), (subject = { centre: o, width: 14, height: 4.2, what: f.vehicle.name });
     }
-    subject ??= { centre: [target[0], target[1] - 2, target[2]], width: Math.min(10, 0.3 * Math.hypot(target[0] - eye[0], target[2] - eye[2])), height: 4, what: 'aim' };
+    // What it aims at: a box about the aim itself, as big as a third of the distance (at most 10 m by 4 m), so a close
+    // detail is a small box the frame holds.
+    const reach = 0.3 * Math.hypot(target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]), tall = Math.min(4, reach);
+    subject ??= { centre: [target[0], target[1] - tall / 2, target[2]], width: Math.min(10, reach), height: tall, what: 'aim' };
     const occluders = [];
     for (const [i, { shape }] of scatters.entries()) {
       const { rings } = await reads[i];
@@ -1598,6 +1602,9 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     ready: stream.ready(),
     apply(local) {
       const { time, camera, u } = explainer ? { time: explainer.story?.(local) ?? 8, camera: null, u: local } : spanAt(local);
+      // Shown or hidden before it is placed: placeTrain poses only a shown train, so a train shown after a free-window
+      // shot would otherwise draw where it stood hidden.
+      train.root.visible = trainShown(time);
       const frames = placeTrain(time);
       // Doors and windows: compartment 4's drop window lowered from the start; its door slides open as the rider
       // leaves (47 to 48.5 s and again at 117); the platform-side entrance door folds in at the stop.
@@ -1608,7 +1615,6 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       turnAbout('CarA_EntranceDoor_R1', [0, 1, 0], -1.45 * door, [1.295, 0.92, 7.56]);
       for (const { name, open, angle, hinge } of doors) turnAbout(name, [0, 1, 0], angle * open(time), hinge);
       swing(time, frames[A].ride);
-      train.root.visible = trainShown(time);
       // The tunnel (chainage 1070 to 1555) on whichever run the train is on; the lamps come on as it closes over.
       const on = runAt(time), front = on.front(time - on.start);
       const tunnel = smoothstep(1060, 1085, front) * (1 - smoothstep(1560, 1600, front - 47));

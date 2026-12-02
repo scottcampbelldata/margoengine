@@ -76,9 +76,9 @@ export const CAMERA_WINDOWS = {
   A1b: ['free', 'viaduct'], A2c: ['free', 'viaduct', 'crossing'], B1b: ['free'], B2: ['free', 'viaduct', 'crossing'], B11: ['free'],
   A3: ['line'], A4: [...OUTSIDE, 'line'], A4w: [...OUTSIDE, 'line'], A5: [...OUTSIDE, 'line', 'station'], A6: [...OUTSIDE, 'line'], B5: OUTSIDE, B7: ['climb'],
   B10: [...OUTSIDE, 'golden'],
-  A8c: [...INSIDE, 'mountain', 'golden'], A9: [...INSIDE, 'mountain', 'golden'], A10: [...INSIDE, 'line', 'mountain', 'golden'],
-  A10r: [...INSIDE, 'mountain', 'golden'], A11: [...INSIDE, 'mountain', 'golden'], A12: [...INSIDE, 'mountain', 'golden'],
-  A14: [...INSIDE, 'line', 'mountain', 'golden'], B13: [...INSIDE, 'mountain', 'golden'],
+  A8c: [...INSIDE, 'mountain', 'golden'], A9: [...INSIDE, 'line', 'mountain', 'golden'], A10: [...INSIDE, 'line', 'mountain', 'golden'],
+  A10r: [...INSIDE, 'mountain', 'golden'], A11: [...INSIDE, 'mountain', 'golden'], A12: [...INSIDE, 'line', 'mountain', 'golden'],
+  A14: [...INSIDE, 'line', 'mountain', 'golden'], B13: [...INSIDE, 'line', 'mountain', 'golden'],
   B4: ['approach', 'mountain'], B4x: ['exit', 'mountain'], B12: ['pullin'], A18: ['station'], A19: ['station'], A20: ['station'],
 };
 /** Graphic footage lengths the full cut needs (last-train-graphics-shot.mjs --seconds), seconds. */
@@ -108,11 +108,11 @@ export const CHAPTERS = [
     name: 'Chapter one: A line like the ones they built',
     lead: 'B11',
     rows: [
-      [6, ['A3', 'A5/line', 'A4/line', 'A4w/line'], [['lower-third', 1, 7, { text: 'A fictional train on a real landscape' }]]],
-      [7, ['A4w/line', 'A4/line']],
-      [8, ['A6/line', 'c1-gradient@3*3']],
+      [6, ['A5/line', 'A10/line', 'A6/line', 'A14/line'], [['lower-third', 0, 7, { text: 'A fictional train on a real landscape' }]]],
+      [7, ['A9/line', 'A12/line']],
+      [8, ['B13/line', 'c1-gradient@3*3']],
       [9, ['c3-map@0']],
-      [10, ['c3-map@18.5*2', 'A10/line', 'A14/line']],
+      [10, ['c3-map@18.5*2', 'A4w/line', 'A4/line']],
       [11, ['c3-map@30.5']],
       [12, ['c2-gauge@0']],
       [13, ['c1-gradient@19.5']],
