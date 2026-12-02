@@ -539,6 +539,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   const cover = (f) => ({ data: f.density, width: f.width, height: f.height, bounds: f.bounds });
   // Ages inside each species: mature groups, old trees scattered, poles and saplings in the gaps and along the edges.
   const age = (age, share, clumps, scale) => ({ age, share, clumps, scale });
+  const forestStarted = performance.now();
   const forest = await plantConiferStands(engine, {
     cover: cover(nearForest),
     height,
@@ -581,6 +582,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     stands: [{ species: 'norway-spruce', ages: [age('mature', 1, { size: 60, cover: 0.7 }, [0.8, 1.3])] }],
     scatter: { exclusions: [nearForest.bounds], lodFade: 0, sink: 0, variation: { hue: 0.04, value: 0.25 } },
   });
+  console.info(`load: forest planted (${forest.stands.length} near and ${farStands.stands.length} far stands) in ${((performance.now() - forestStarted) / 1000).toFixed(1)} s`);
   // What the camera check reads: every stand's stems with its tree's shape (read after forest.heroes).
   const scatters = [];
   const listStands = () => scatters.splice(0, scatters.length, ...[...forest.stands, ...farStands.stands].map(({ stems, shape }) => ({ scatter: stems, shape })));
@@ -1180,9 +1182,9 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       const eye = (camera ? CAMERAS[camera](time, frames, u) : shot(time, frames)).position;
       if (eye[0] >= nearForest.bounds[0] && eye[0] <= nearForest.bounds[2] && eye[2] >= nearForest.bounds[1] && eye[2] <= nearForest.bounds[3]) lens.push([...eye]);
     }
-    const heroes = forest.heroes(lens, { radius: 2.5 });
+    const heroesStarted = performance.now(), heroes = forest.heroes(lens, { radius: 2.5 });
     listStands();
-    console.info(`hero trees: ${heroes} near ${lens.length} lens positions`);
+    console.info(`hero trees: ${heroes} near ${lens.length} lens positions, in ${((performance.now() - heroesStarted) / 1000).toFixed(1)} s`);
   }
   const INSIDE_CAMERAS = new Set(['A7', 'A8', 'A8c', 'A9', 'A9s', 'A10', 'A10r', 'A11', 'A12', 'A13', 'A14', 'A14s', 'A15', 'B13']);
   const qaResults = [];

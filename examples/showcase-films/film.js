@@ -243,6 +243,16 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
       onError: report,
     });
     const { engine } = stage;
+    // The load's measurements in the page's log (docs/limits.md, KB-LOOK-HEROBUDGET1): each step's time since the page
+    // started, the JS heap and the GPU memory made since the engine started (@margoengine/inspector/frame).
+    const { FrameDebugger } = await import('@margoengine/inspector/frame');
+    const gpuMemory = FrameDebugger.attach(engine, { parent: null });
+    const mb = (bytes) => `${Math.round(bytes / 1048576)} MB`;
+    const mark = (step) =>
+      console.info(
+        `load: ${step} at ${(performance.now() / 1000).toFixed(1)} s (JS heap ${performance.memory ? mb(performance.memory.usedJSHeapSize) : 'unknown'}, GPU ${mb(gpuMemory.memory().bytes)})`,
+      );
+    mark('engine created');
     const workshopScene = workshop(engine);
     const light = await EnvironmentLighting.load(engine, panorama(night, look.sky), {
       size: 128,
@@ -263,7 +273,9 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
       ...early.shadows,
     });
     const clustered = Clustered.attach(engine, { maxLights: 32 });
+    mark('prelude attached');
     const film = await build(engine, workshopScene, clustered, shadows, early);
+    mark('scene built (scene initialisation)');
     for (const model of [...workshopScene.finish(), ...(film.models ?? [])]) {
       light.add(model);
       clustered.add(model);
@@ -355,7 +367,7 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
     let settled = !film.ready,
       shown = false;
     film.ready?.then(
-      () => (settled = true),
+      () => ((settled = true), mark('scene settled')),
       (error) => report(error),
     );
     let time = 0,
@@ -377,7 +389,9 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
       apply({ time });
       readout();
     };
+    mark('post and overlays attached, first frame asked');
     engine.onFrame((_, dt) => {
+      if (frames < 5) mark(`frame ${frames + 1} encoded`);
       if (playing) {
         time = Math.min(duration, time + dt);
         playing = time < duration;

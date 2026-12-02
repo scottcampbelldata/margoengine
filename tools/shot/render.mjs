@@ -318,8 +318,12 @@ export const shotStep = async ({
     if (subs[sub].jitter) shot.jitter(engine, subs[sub].jitter);
     const counter = globalThis.__margoWork;
     counter?.take();
-    const ran = shot.frame(time.ms),
+    const began = performance.now(),
+      ran = shot.frame(time.ms),
       work = counter?.take();
+    // The warm-up's frames in the job log: a page that stalls in its first frames shows whether the frame's own code or
+    // the GPU's work on it held it (draft-02's chapter 4, 2026-12-02).
+    if (warmup && ran) console.info(`warm-up: frame encoded in ${Math.round(performance.now() - began)} ms, waiting for the GPU`);
     if (!ran) {
       if (warmup) return { idle: true };
       throw new Error('the page stopped asking for frames (its loop ended; see the page errors)');
@@ -371,6 +375,7 @@ export const shotStep = async ({
     // the GPU, and the last sub-frame's resolve reads the frame back once it is done.
     if (gpu && sub < subs.length - 1) await shot.settle(undefined, undefined, { queues: false });
     else await shot.settle();
+    if (warmup) console.info(`warm-up: GPU done ${Math.round(performance.now() - began)} ms after the frame began`);
     // A lost device draws nothing true from here: stop before the frame is kept (withRelaunch starts a new browser).
     if (shot.lost?.length)
       throw new Error(`gpu-device-lost: the page's GPU device was lost (${shot.lost[0]}); its frames would be black or wrong`);
