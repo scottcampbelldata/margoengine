@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { decodePNG } from '@margoengine/headless/compare';
 import { openNativeBrowser } from '../tools/shot/native-browser.mjs';
@@ -352,4 +353,21 @@ test("a film's overlay UI lays out with the host's text and attaches its mirror 
     await browser.close();
     delete process.env.MARGO_NATIVE_BINDING;
   }
+});
+
+test('images decode on worker threads, and an idle pool never keeps the process alive', async () => {
+  // Last Train's 71 train maps decoded one by one on the page's own thread took 2 min 50 s (runner job
+  // 20261202-110000-016d-native-lt-full3); a browser decodes off the page's thread.
+  const { DECODE_THREADS } = await import('../tools/shot/native-dom.mjs');
+  assert.ok(DECODE_THREADS >= 1 && DECODE_THREADS <= 8);
+  // Single quotes only: Windows splits a command-line argument at a double quote.
+  const probe = [
+    `const { createImageBitmap } = await import('${new URL('../tools/shot/native-dom.mjs', import.meta.url).href}');`,
+    `const png = (await import('node:fs')).readFileSync(new URL('${new URL('../packages/headless/tests/fixtures/pngsuite/basn6a08.png', import.meta.url).href}'));`,
+    'const bitmaps = await Promise.all([1, 2, 3].map(() => createImageBitmap(new Blob([png]))));',
+    "console.log(bitmaps.map((b) => b.width + 'x' + b.height).join(' '));",
+  ].join(' ');
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', probe], { encoding: 'utf8', timeout: 30_000 });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout.trim(), '32x32 32x32 32x32');
 });

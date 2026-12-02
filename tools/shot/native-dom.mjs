@@ -11,6 +11,8 @@ import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflate } from 'node:zlib';
 import { promisify } from 'node:util';
+import { availableParallelism } from 'node:os';
+import { Worker } from 'node:worker_threads';
 
 const unsupported = (what) => {
   throw Object.assign(new Error(`native page: ${what} is not supported by the native render host (tools/shot/native-dom.mjs)`), {
@@ -898,6 +900,42 @@ export class Document extends EventTarget {
 }
 
 // ------------------------------------------------------------------------------------------------ images
+/** How many worker threads decode a page's images at once: the machine's cores less two, at most 8. */
+export const DECODE_THREADS = Math.max(1, Math.min(8, availableParallelism() - 2));
+let pool = null;
+/**
+ * Decodes image file bytes on a pool of DECODE_THREADS worker threads (tools/shot/native-decode.mjs), each job to the
+ * least busy thread: a browser decodes off the page's thread, and Last Train's 71 train maps of up to 4K took the
+ * native page 2 min 50 s decoded one by one on its own thread (runner job 20261202-110000-016d-native-lt-full3).
+ * Resolves { width, height, data } (RGBA bytes); rejects with the decoder's error.
+ */
+export function decodePool(bytes) {
+  pool ??= Array.from({ length: DECODE_THREADS }, () => {
+    const worker = new Worker(new URL('./native-decode.mjs', import.meta.url), { execArgv: [] }),
+      jobs = new Map();
+    worker.on('message', ({ id, error, ...image }) => {
+      const job = jobs.get(id);
+      jobs.delete(id);
+      if (!jobs.size) worker.unref();
+      error ? job.reject(new Error(error)) : job.resolve(image);
+    });
+    worker.on('error', (error) => {
+      for (const job of jobs.values()) job.reject(error);
+      jobs.clear();
+    });
+    // After the listeners, which hold the thread's port open: an idle pool never keeps the page process alive.
+    worker.unref();
+    return { worker, jobs };
+  });
+  const thread = pool.reduce((least, t) => (t.jobs.size < least.jobs.size ? t : least)),
+    id = (decodePool.next = (decodePool.next ?? 0) + 1);
+  return new Promise((resolve, reject) => {
+    thread.jobs.set(id, { resolve, reject });
+    thread.worker.ref();
+    thread.worker.postMessage({ id, bytes }, [bytes.buffer]);
+  });
+}
+
 /** createImageBitmap (HTML 8.10): a Blob's image decoded by @margoengine/decoders, or a canvas, ImageData or bitmap copied. */
 export async function createImageBitmap(source, a, b, c, d, options) {
   options = typeof a === 'object' ? a : options;
@@ -905,8 +943,7 @@ export async function createImageBitmap(source, a, b, c, d, options) {
   if (options?.resizeWidth || options?.resizeHeight) unsupported('createImageBitmap with resizeWidth or resizeHeight');
   let image;
   if (source instanceof Blob) {
-    const { decodeImage } = await import('@margoengine/decoders/image');
-    const decoded = await decodeImage(new Uint8Array(await source.arrayBuffer()));
+    const decoded = await decodePool(new Uint8Array(await source.arrayBuffer()));
     image = { width: decoded.width, height: decoded.height, data: new Uint8ClampedArray(decoded.data.buffer, decoded.data.byteOffset, decoded.data.byteLength) };
   } else {
     const p = pixelsOf(source);
