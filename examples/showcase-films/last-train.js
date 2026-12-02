@@ -1581,37 +1581,15 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   const INSIDE_CAMERAS = new Set(['A7', 'A8', 'A8c', 'A9', 'A9s', 'A10', 'A10r', 'A11', 'A12', 'A13', 'A14', 'A14s', 'A15', 'B13']);
   const qaResults = [];
   let qaLast = null;
-  const { sightClearance, thinFromMesh } = QA ? await import('@margoengine/cameras/clearance') : {};
+  const { sightClearance, thinFromMesh, treeOccluders } = QA ? await import('@margoengine/cameras/clearance') : {};
   const { readScatter } = QA ? await import('@margoengine/scatter/read') : {};
-  // The line's catenary masts and poles as thin occluders: each instance's post from its foot to its top, and its boom
-  // from the top out to its farthest point.
+  // The whole catenary (masts, their booms, poles, contact and messenger wires, droppers, span wires) as thin
+  // occluders from the line's own meshes (thinFromMesh: a mast's post is a long triangle 0.3 m across).
   const thinAll = [];
   if (QA)
-    for (const { mesh, instances } of modelLightmapMeshes(valleyByName.line, (n) => /_(masts|poles)$/.test(n))) {
-      const { positions } = expandInstances(mesh.positions, mesh.indices, instances), size = mesh.positions.length;
-      for (let at = 0; at < positions.length; at += size) {
-        const p = positions.subarray(at, at + size);
-        let low = Infinity, high = -Infinity;
-        for (let v = 1; v < p.length; v += 3) (low = Math.min(low, p[v])), (high = Math.max(high, p[v]));
-        let bx = 0, bz = 0, n = 0;
-        for (let v = 0; v < p.length; v += 3) if (p[v + 1] < low + 0.5) (bx += p[v]), (bz += p[v + 2]), n++;
-        if (!n || high - low < 1) continue;
-        (bx /= n), (bz /= n);
-        thinAll.push({ a: [bx, low, bz], b: [bx, high, bz], radius: 0.15 });
-        let far = null, reachOut = 0.5;
-        for (let v = 0; v < p.length; v += 3)
-          if (p[v + 1] > high - 1.5) {
-            const out = Math.hypot(p[v] - bx, p[v + 2] - bz);
-            if (out > reachOut) (reachOut = out), (far = [p[v], p[v + 1], p[v + 2]]);
-          }
-        if (far) thinAll.push({ a: [bx, high - 0.3, bz], b: far, radius: 0.08 });
-      }
-    }
-  // And the whole catenary's wires (contact and messenger wires, droppers, span wires) from their own meshes.
-  if (QA)
-    for (const { mesh, instances } of modelLightmapMeshes(valleyByName.line, (n) => /_wires$/.test(n))) {
+    for (const { mesh, instances } of modelLightmapMeshes(valleyByName.line, (n) => /_(masts|poles|wires)$/.test(n))) {
       const { positions, indices } = expandInstances(mesh.positions, mesh.indices, instances);
-      for (const c of thinFromMesh(positions, indices, { maxRadius: 0.1 })) thinAll.push(c);
+      for (const c of thinFromMesh(positions, indices, { maxRadius: 0.2 })) thinAll.push(c);
     }
   const measure = async ({ local, time, camera, tunnel, view, frames, live }, reads) => {
     const target = view.target, eye = view.position;
@@ -1627,13 +1605,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     const occluders = [];
     for (const [i, { shape }] of scatters.entries()) {
       const { rings } = await reads[i];
-      for (const ring of rings.slice(0, 2))
-        for (let k = 0; k < ring.transforms.length; k += 16) {
-          const m = ring.transforms, x = m[k + 12], y = m[k + 13], z = m[k + 14], sc = Math.hypot(m[k], m[k + 1], m[k + 2]);
-          if (Math.hypot(x - eye[0], z - eye[2]) > 700) continue;
-          occluders.push({ x, z, bottom: y - 0.5, top: y + shape.top * sc, radius: Math.max(0.12, 0.012 * shape.top * sc) });
-          occluders.push({ x, z, bottom: y + shape.crown * sc, top: y + shape.top * sc, radius: Math.max(0.3, 0.75 * shape.spread * sc), opacity: shape.opacity });
-        }
+      for (const ring of rings.slice(0, 2)) for (const o of treeOccluders(ring.transforms, shape, { centre: [eye[0], eye[2]], radius: 700 })) occluders.push(o);
     }
     const inside = (camera ?? STORY_INSIDE(time)) && INSIDE_CAMERAS.has(camera ?? STORY_INSIDE(time));
     const c = sightClearance(

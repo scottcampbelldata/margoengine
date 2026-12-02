@@ -169,3 +169,19 @@ frames (a 64-bit difference hash of each frame grey at 9 x 8, ffmpeg on the CPU)
 or more that shows again later, after the cut has been elsewhere: `11:05.6 repeats 10:10.8 for 8.2 s`. A run must move
 (a held frame, a static locked-off shot or two still shots of the same empty platform are not repeats); a deliberate
 callback is excused only by its `--allow` window. Exit 1 on any repeat. Tests: tests/shot-repeats.test.js.
+
+## Compiling an edit, checking its cameras
+
+`tools/shot/edit-compiler.mjs` `compileCut(plan)` compiles a narrated cut from a production's chapters (paragraph slots
+and the pieces that share each by weight: film spans of a story clock, graphics, explainers), in whole frames end to
+end (`cut-frames.mjs`), each chapter's story clock only moving on (`story-clock.mjs`: a piece starts where the
+chapter's story stands and after its camera's own last use of its window), shots with no story in them marked
+`timeless` and explainer placeholders outside the story marked `placeholder`. `editFile(cut, {name, size})` writes the
+edit `film.mjs edit` assembles. Last Train's `last-train-full.js` holds only its chapters, windows and footage names.
+Tests: tests/shot-edit-compiler.test.js, tests/shot-story-clock.test.js, tests/shot-cut-frames.test.js.
+
+`tools/shot/camera-check.mjs` checks every camera of a cut on real frames: `checkShot(spans, {id, path, cut})` makes a
+640 x 360 draft shot file with a probe at each span's start, middle and end; `runCameraCheck(file, {out, record})`
+renders it, reads the page's `sightClearance` measures (`window.showcase.qaReport()`), judges each still's tone
+against its intended lighting (`frameTone`), and writes a labelled `check-sheet.png`, `cameras.json` and, with
+`record`, the rows a test reads. Tests: tests/shot-camera-check.test.js.
