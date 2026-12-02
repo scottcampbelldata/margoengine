@@ -179,6 +179,8 @@ export class TerrainStream implements EnginePlugin {
   readonly #far?: TileWindow;
   readonly #ring?: ReturnType<TerrainStreamFar['bind']>;
   readonly #waiters = new Set<Waiter>();
+  /** `settle` calls waiting for the next load to finish. */
+  readonly #ticks = new Set<() => void>();
   #engine?: Engine;
   #attached = false;
 
@@ -266,12 +268,18 @@ export class TerrainStream implements EnginePlugin {
         TerrainOptions,
         'textures' | 'origin' | 'size'
       >;
+    // The finest ring samples every height texel: a 0.5 m survey drawn on the terrain's default 1 m cells skipped every
+    // other sample, and the clipmap's coarser rings cut convex ground lower still, so a viaduct pier on a steep gorge
+    // side stood up to 1.5 m clear of the drawn ground in Last Train draft 01 (KB-TERRAIN-STREAMCELL1). Default
+    // `cellSize` is the tile spacing, at most the terrain's own default of 1.
+    const cellSize = o.cellSize ?? Math.min(1, spacing);
     // Rings enough to reach the far ring's edge: level L spans (resolution / 2) * cellSize * 2^(L - 1) from the eye,
     // less up to one of its cells of snapping.
-    const rings = far && Math.ceil(Math.log2(far.reach / ((o.cellSize ?? 1) * ((o.resolution ?? 64) / 2 - 1)))) + 1;
+    const rings = far && Math.ceil(Math.log2(far.reach / (cellSize * ((o.resolution ?? 64) / 2 - 1)))) + 1;
     // The terrain reads `origin` every frame; the near window moves this array's values.
     this.terrain = new Terrain({
       ...rest,
+      cellSize,
       ...(rings && o.levels === undefined ? { levels: Math.min(12, Math.max(6, rings)) } : {}),
       clipmapAnchor: o.clipmapAnchor ?? 'camera',
       origin: this.#near.origin,
@@ -358,8 +366,45 @@ export class TerrainStream implements EnginePlugin {
     this.#engine = engine;
   }
 
+  /**
+   * For an offline frame (a film, a still): follows the camera where it stands now, loads and uploads every tile of
+   * the window and of the far ring around it, and finishes every far-ring fade, then resolves; the frame drawn next shows
+   * the ground for this camera exactly, whatever the frames before it showed. Without it a render ran ahead of the
+   * loads: a tile arrived some frames after the camera reached it and its ground replaced the coarse far ring's in one
+   * frame, so a slope or a whole hill appeared mid-shot and the near ground jumped (KB-TERRAIN-STREAMPOP1, Last Train
+   * draft 01). Rejects as `ready` does. Call it after placing the camera, before drawing the frame.
+   * @example await stream.settle(); // then draw and capture the frame
+   */
+  async settle(signal?: AbortSignal): Promise<void> {
+    for (;;) {
+      if (signal?.aborted) throw signal.reason;
+      if (this.disposed) throw new MargoError('disposed', 'The terrain stream was disposed; attach a new one');
+      // Not drawn yet (no textures to upload into): the first frames attach it; wait as `ready` does.
+      if (!this.#engine || !this.#attached) return this.ready(signal);
+      this.#step(Infinity, Infinity);
+      let missing = false;
+      for (const window of this.#far ? [this.#near, this.#far] : [this.#near]) {
+        const state = window.state();
+        if (state.failed) throw state.failed.error;
+        missing ||= state.missing;
+      }
+      if (!missing) return;
+      // Wait for the next load to finish (or a retry to come due), then follow and upload again.
+      await new Promise<void>((resolve, reject) => {
+        const abort = () => (this.#ticks.delete(tick), reject(signal!.reason)),
+          tick = () => (signal?.removeEventListener('abort', abort), resolve());
+        signal?.addEventListener('abort', abort, { once: true });
+        this.#ticks.add(tick);
+      });
+    }
+  }
+
   /** Follows the camera, loads and uploads; `delta`, the frame's seconds, drives the far ring's fades. */
   onPreUpdate(delta = 0): void {
+    this.#step(delta, this.#o.budget ?? 65536);
+  }
+
+  #step(delta: number, budget: number): void {
     if (this.disposed || !this.#engine || !this.#attached) return;
     const p = this.#engine.camera.position,
       shift = this.#o.floatingOrigin ? this.terrain.shift : NO_SHIFT,
@@ -369,8 +414,7 @@ export class TerrainStream implements EnginePlugin {
       far = this.#far,
       at = near.follow(x, z),
       farAt = far?.follow(x, z),
-      limit = this.#o.concurrency ?? 4,
-      budget = this.#o.budget ?? 65536;
+      limit = this.#o.concurrency ?? 4;
     // The far ring first: its tiles cover the most ground.
     far?.schedule(farAt![0], farAt![1], limit - far.loading - near.loading);
     near.schedule(at[0], at[1], limit - near.loading - (far?.loading ?? 0));
@@ -380,6 +424,9 @@ export class TerrainStream implements EnginePlugin {
 
   /** Settles `ready` waiters: rejected by a failed window tile or an aborted stream, resolved when all are resident. */
   #settle(): void {
+    const ticks = [...this.#ticks];
+    this.#ticks.clear();
+    for (const tick of ticks) tick();
     if (!this.#waiters.size) return;
     let reason: unknown,
       failed = false,

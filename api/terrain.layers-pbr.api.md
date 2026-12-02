@@ -102,6 +102,7 @@ interface TerrainLayer {
     bump?: number;
     macro?: number;
     tint?: boolean;
+    tintDetail?: boolean;
     tiling?: 'hex' | 'grid';
 }
 

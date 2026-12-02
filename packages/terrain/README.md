@@ -289,7 +289,16 @@ group layout and draw calls are exactly as before (`examples/package-benchmarks/
 whole call sequence). Update the textures with `queue.writeTexture` and call `terrain.invalidate()`.
 
 Optional tint, with `weights` only: return `tint` from the factory, one `rgba8unorm` or `rgba8unorm-srgb` 2D texture of
-any size over the heightmap's bounds, and set `tint: true` on the layers it should colour (plant cover, not rock). Each
+any size over the heightmap's bounds, and set `tint: true` on the layers it should colour (plant cover, not rock); with
+`tintDetail: true` as well a layer keeps its own texture detail and takes the tint as its mean colour (layer times
+tint over the layer's mean, its top mip, by A), the colour map over detail textures of terrain splatting (Andersson
+2007, "Terrain Rendering in Frostbite Using Procedural Shader Splatting", SIGGRAPH course; the mean transfer of
+Reinhard, Ashikhmin, Gooch and Shirley 2001, "Color Transfer between Images", IEEE CG&A 21(5)): drape an orthophoto of
+1 to 2 m a pixel at full strength and the ground has its real colour at every distance and the layer's detail close up,
+with no blur from the photo's pixels, and the photo's luma does not drive the layer's `bump`. The tint is a top-down
+projection, stretched 1 / n.y times down a slope's fall line, so on every layer it fades out between slopes of 37 and
+60 degrees (n.y 0.8 to 0.5), where the triplanar layers alone colour the face: before, a photo's tree crowns and
+shadows drew metre-long smears down cutting walls (KB-TERRAIN-TINTSTRETCH1, Last Train draft 01). Each
 such layer is mixed toward the texel's RGB by its A, in linear light, before relief and macro tone; other layers are
 drawn as they are. `@margoengine/biomes/view` draws seasons this way. Without `tint` the shader, bindings and rules
 are unchanged, whatever the layers say.
@@ -781,6 +790,8 @@ const stream = TerrainStream.attach(engine, {
 engine.start();
 addEventListener('online', () => stream.retry());     // failed tiles start over when the network comes back
 await stream.ready();                                  // every tile of the first window is in
+engine.camera.position = [600, 400, 300];             // an offline frame elsewhere: place the camera,
+await stream.settle();                                 // wait for its ground, then draw and capture
 stream.onChange((change) => console.log(change));      // bands uploaded, or the window moved (`shifted`)
 ```
 
@@ -799,6 +810,20 @@ stream.onChange((change) => console.log(change));      // bands uploaded, or the
 - `heights` and `weights` are the window's CPU copies, kept in place; `origin`, `tile` (the window's minimum tile) and
   `version` follow it. For queries, build `new TerrainQuery(stream.heights, stream.columns, stream.columns,
   stream.terrain.options)` and on each `onChange` refresh it over the band, or rebuild it when `shifted`.
+- Cells: the terrain's finest ring defaults to the tiles' own spacing (`tileSize / tileTexels`, at most 1 m), so a
+  0.5 m survey is drawn at every sample near the camera; set `cellSize` to override. Before, a stream of 0.5 m tiles
+  drew on the terrain's default 1 m cells, and with the coarser rings beyond it a viaduct pier on a steep gorge side
+  stood up to 1.5 m clear of the drawn ground (KB-TERRAIN-STREAMCELL1, Last Train draft 01). Raise `resolution` (up
+  to 256) to keep the finest rings out to where structures stand: 256 cells of 0.5 m draw every sample within 64 m.
+- `settle(signal?)`, for offline frames (a film, a still): call it after placing the camera and before drawing. It
+  follows the camera where it stands now, loads and uploads every tile of the window and of the far ring, and finishes
+  every far-ring fade, so the frame shows exactly the ground for that camera whatever the frames before it showed.
+  A render that only drew frames ran ahead of the loads: a tile arrived frames after the camera reached it and its
+  ground replaced the coarse far ring's at once, so a hill appeared mid-shot and near ground jumped
+  (KB-TERRAIN-STREAMPOP1, Last Train draft 01; `test/stream-settle.test.js` runs a camera along a slope 40 m a frame
+  and requires every frame to hold the whole window). A film page returns it as its `prepareFrame`.
+
+
 - `ready(signal?)` resolves once the current window is all in (uploads go in as frames are drawn) and rejects with a
   tile's load error once its retries are spent; a failed tile keeps `fill` until it leaves the window or `retry()`
   starts it over. `options.signal` aborts every load. `dispose()` aborts the loads and disposes the terrain.

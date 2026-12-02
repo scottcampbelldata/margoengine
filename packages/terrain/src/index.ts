@@ -158,6 +158,14 @@ export interface TerrainLayer {
   /** Whether the layer takes `TerrainTextures.tint` (plant cover, not rock). Ignored without a tint. Default false. */
   tint?: boolean;
   /**
+   * With `tint`: the layer keeps its own detail and takes the tint's colour as its mean, `layer * tint / mean` by the
+   * tint's A, in place of mixing toward the tint's flat colour. A photograph draped over the ground (an orthophoto of a
+   * metre or two a texel) then gives the real colour at every distance and the layer's texture the close-up detail,
+   * without the photo's blur, and the photo's luma does not drive `bump`. Either way the tint fades out on slopes of 37
+   * to 60 degrees, where a top-down image stretches down the fall line. Default false.
+   */
+  tintDetail?: boolean;
+  /**
    * How the texture covers the ground. `'hex'`: each spot reads the texture at a random offset that changes every half
    * repeat on a hexagonal lattice, blended over narrow bands, so the repeat draws no grid however much ground is in
    * view (hex tiling: Heitz and Neyret 2018, HPG; Mikkelsen 2022, JCGT 11(2)); three texture reads where one was, and
@@ -507,6 +515,8 @@ export class Terrain implements EnginePlugin {
         );
       if (![layer.bump ?? 0, layer.macro ?? 0].every((v) => typeof v === 'number' && v >= 0 && v <= 1))
         throw new RangeError('Invalid terrain layer bump or macro; give each a number from 0 to 1 (default 0).');
+      if (![layer.tint, layer.tintDetail].every((v) => v === undefined || typeof v === 'boolean'))
+        throw new RangeError('Invalid terrain layer tint or tintDetail; give true or false (default false).');
       if (layer.tiling !== undefined && layer.tiling !== 'hex' && layer.tiling !== 'grid')
         throw new RangeError("Invalid terrain layer tiling; give 'hex' or 'grid' (default 'hex').");
     }
@@ -740,8 +750,8 @@ export class Terrain implements EnginePlugin {
           layer.scale,
           Math.max(0.01, (layer.height[1] - layer.height[0]) * 0.05),
           0.05,
-          // params.w: 1 for a layer that takes the tint (0 without a tint, as before).
-          +(!!tint && !!layer.tint),
+          // params.w: 1 for a layer mixed toward the tint, 2 for one taking it as its mean colour (tintDetail), else 0.
+          !tint || !layer.tint ? 0 : layer.tintDetail ? 2 : 1,
           ...(surface === 12 ? [((layer.bump ?? 0) * 0.5) / layer.scale, layer.macro ?? 0, layer.scale / 24, 0] : []),
         ],
         i * stride,

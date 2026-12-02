@@ -592,7 +592,16 @@ fn terrainPatchBlend(packed:ptr<function,array<vec4f,4>>,position:vec2f,height:f
  * slope rules (which still set each layer's texture scale). A layer whose weight is 0 skips its three triplanar
  * samples, so 16 layers cost what the ones that show do; the colour is the same as sampling every layer. With `tint`
  * (`TerrainTextures.tint`, bound after the weights), each layer whose rule has params.w 1 is mixed toward the tint
- * texel's RGB by its A before relief and macro tone. A function, so importing anything else from this package keeps no
+ * texel's RGB by its A before relief and macro tone; params.w 2 (`tintDetail`) keeps the layer's own detail and
+ * moves only its mean colour to the tint's: the layer times tint / layer mean (its top mip), per channel, by A. That is
+ * the colour map over detail textures of terrain splatting (Andersson 2007, "Terrain Rendering in Frostbite Using
+ * Procedural Shader Splatting", SIGGRAPH course; the mean transfer of Reinhard, Ashikhmin, Gooch and Shirley 2001,
+ * "Color Transfer between Images", IEEE CG&A 21(5), applied as a per-channel scale), so a 2 m orthophoto gives the
+ * ground its real colour without blurring the layer's millimetre detail, and its luma does not drive the bump.
+ * The tint is a top-down projection: on a face of normal n its texels stretch 1 / n.y times down the fall line, so a
+ * photograph's tree crowns and shadows drew metre-long smears on steep slopes and cutting walls (KB-TERRAIN-TINTSTRETCH1,
+ * Last Train draft 01). Its A therefore fades out between n.y 0.8 and 0.5 (37 to 60 degrees, stretch 1.25 to 2), where
+ * the triplanar layers alone colour the face. A function, so importing anything else from this package keeps no
  * shader text.
  */
 export const weightedFragment = (
@@ -625,17 +634,21 @@ ${rules.replace(ruleColor, '')}`;
   if (!tint) return code;
   // The tint is sampled once per fragment over the heightmap's bounds, clamped to its texel centres like the weights.
   return /* wgsl */ `@group(0) @binding(${6 + n}) var terrainTint:texture_2d<f32>;
-var<private> terrainTintTexel:vec4f;
-fn terrainTinted(c:vec3f,layer:u32)->vec3f {return mix(c,terrainTintTexel.rgb,terrainTintTexel.a*layerRules[layer].params.w);}
+var<private> terrainTintTexel:vec4f;var<private> terrainTintFlat:f32;
+fn terrainTinted(c:vec3f,layer:u32)->vec3f {
+  let mode=layerRules[layer].params.w;let a=terrainTintTexel.a*terrainTintFlat;
+  if(mode>1.5){let mean=textureSampleLevel(terrainLayers,terrainSampler,vec2f(0.5),i32(layer),f32(textureNumLevels(terrainLayers)-1u)).rgb;return c*mix(vec3f(1.0),terrainTintTexel.rgb/max(mean,vec3f(0.004)),a);}
+  return mix(c,terrainTintTexel.rgb,a*mode);
+}
 ${code
   .replace(
     'var packed=',
-    'let td=vec2f(textureDimensions(terrainTint));terrainTintTexel=textureSampleLevel(terrainTint,terrainSampler,clamp((position.xz-frame.map.xy)/frame.map.zw,vec2f(0.5)/td,vec2f(1)-vec2f(0.5)/td),0);var packed=',
+    'let td=vec2f(textureDimensions(terrainTint));terrainTintTexel=textureSampleLevel(terrainTint,terrainSampler,clamp((position.xz-frame.map.xy)/frame.map.zw,vec2f(0.5)/td,vec2f(1)-vec2f(0.5)/td),0);terrainTintFlat=smoothstep(0.5,0.8,normal.y);var packed=',
   )
   .replace(/terrainLayerSample\(position,projection,dx,dy,(layer|0u)\)/g, 'terrainTinted($&,$1)')
   .replace(
     'fn terrainReliefTint(h:f32,layer:u32)->f32 {return h;}',
-    'fn terrainReliefTint(h:f32,layer:u32)->f32 {return mix(h,dot(terrainTintTexel.rgb,vec3f(0.2126,0.7152,0.0722)),terrainTintTexel.a*layerRules[layer].params.w);}',
+    'fn terrainReliefTint(h:f32,layer:u32)->f32 {let mode=layerRules[layer].params.w;return mix(h,dot(terrainTintTexel.rgb,vec3f(0.2126,0.7152,0.0722)),terrainTintTexel.a*terrainTintFlat*select(mode,0.0,mode>1.5));}',
   )}`;
 };
 

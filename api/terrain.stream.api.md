@@ -27,6 +27,7 @@ export class TerrainStream implements EnginePlugin {
     onChange(callback: (change: TerrainStreamChange) => void): () => void;
     ready(signal?: AbortSignal): Promise<void>;
     setup(engine: Engine): void;
+    settle(signal?: AbortSignal): Promise<void>;
     onPreUpdate(delta?: number): void;
     dispose(): void;
     [Symbol.dispose]: () => void;
@@ -176,6 +177,7 @@ interface TerrainLayer {
     bump?: number;
     macro?: number;
     tint?: boolean;
+    tintDetail?: boolean;
     tiling?: 'hex' | 'grid';
 }
 
