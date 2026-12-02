@@ -610,10 +610,28 @@ share. For example `sightClearance(view, { ground, thin: [{ a: [2, 0, -3], b: [2
 
 `thinFromMesh(positions, indices, {maxRadius, opacity})` turns a wire mesh (contact and messenger wires, droppers,
 span wires, rods) into those capsules: each triangle no wider than `2 * maxRadius` (default 0.1 m) across its longest
-edge gives one along that edge. `frameTone(image, {threshold, dark, lowerDark})` reads a rendered frame (RGBA bytes):
-the share of its pixels, and of its lower third, darker than `threshold` in display luma (Rec. 709 on the coded
-values, default 0.1), and fails a frame more than `dark` (default 0.4) dark or whose lower third is more than
-`lowerDark` (default 0.5) dark, a dark mass under the subject.
+edge gives one along that edge.
+
+`frameTone(image, {intent, subject, lights, ...})` judges a rendered frame's tone (RGBA bytes) against the shot's
+intended lighting, and never changes it: it reports and fails. A daytime railway may be little dark; a night storm or a
+wreck under water mostly so. Under any intent it still catches accidental darkness: an exposure outside the intent's
+range, more crushed blacks or clipped whites than it allows, a light that should be on (`lights`, regions of the frame)
+rendering dark, and above all a subject (`subject`, default the frame's middle) that cannot be read: its luma's spread
+under `subjectContrast` (default 0.025) and its mean within `subjectSeparation` (default 0.04) of its surroundings. Any
+profile value can be overridden per shot. With no intent the profile is `day`.
+
+| Intent (`TONE_INTENTS`) | Dark share | Lower third | Crushed blacks | Clipped whites | Mean luma |
+| --- | --- | --- | --- | --- | --- |
+| `day` (default) | 0.40 | 0.50 | 0.05 | 0.10 | 0.15 to 0.85 |
+| `overcast` | 0.45 | 0.55 | 0.05 | 0.08 | 0.12 to 0.75 |
+| `dusk` | 0.65 | 0.80 | 0.10 | 0.06 | 0.06 to 0.55 |
+| `night` | 0.92 | 1.00 | 0.35 | 0.05 | 0.015 to 0.30 |
+| `storm-night` | 0.95 | 1.00 | 0.45 | 0.08 | 0.01 to 0.30 |
+| `underwater` | 0.85 | 0.95 | 0.25 | 0.03 | 0.02 to 0.40 |
+| `interior-lit` | 0.60 | 0.75 | 0.08 | 0.10 | 0.08 to 0.65 |
+| `low-light` | 0.80 | 0.92 | 0.20 | 0.05 | 0.03 to 0.35 |
+
+Dark is display luma (Rec. 709 on the coded values) under 0.1; crushed is under 2/255, clipped over 253/255.
 
 ```js
 import { frameTone, thinFromMesh } from '@margoengine/cameras/clearance';
@@ -621,6 +639,7 @@ import { frameTone, thinFromMesh } from '@margoengine/cameras/clearance';
 const wire = thinFromMesh([0, 6, 0, 20, 6, 0, 20, 6.02, 0, 0, 6.02, 0], [0, 1, 2, 0, 2, 3]);
 const frame = { width: 1, height: 3, data: new Uint8Array([200, 210, 220, 255, 120, 110, 100, 255, 10, 10, 12, 255]) };
 console.log(wire.length, frameTone(frame).lowerDark); // 2 1
+console.log(frameTone(frame, { intent: 'night' }).faults); // what a night shot may not do, judged for this frame
 ```
 
 Each view also reports `onScreen` (the share of the subject's points inside the frame, checked when you set the

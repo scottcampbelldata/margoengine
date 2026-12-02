@@ -33,12 +33,24 @@ export interface ClearanceLimits {
     readonly tilt?: number;
 }
 
+export type FrameRegion = readonly [number, number, number, number];
+
 export interface FrameTone {
     readonly dark: number;
     readonly lowerDark: number;
+    readonly blackClip: number;
+    readonly whiteClip: number;
     readonly luma: number;
+    readonly subject: {
+        readonly luma: number;
+        readonly contrast: number;
+        readonly around: number;
+    };
+    readonly faults: readonly string[];
     readonly clear: boolean;
 }
+
+export type LightingIntent = 'day' | 'overcast' | 'dusk' | 'night' | 'storm-night' | 'underwater' | 'interior-lit' | 'low-light';
 
 export interface Occluder {
     readonly x: number;
@@ -80,6 +92,8 @@ export interface SightView {
     readonly up?: Vec3;
 }
 
+export const TONE_INTENTS: Readonly<Record<LightingIntent, ToneProfile>>;
+
 export interface ThinMeshOptions {
     readonly maxRadius?: number;
     readonly opacity?: number;
@@ -92,10 +106,21 @@ export interface ThinOccluder {
     readonly opacity?: number;
 }
 
-export interface ToneLimits {
-    readonly threshold?: number;
-    readonly dark?: number;
-    readonly lowerDark?: number;
+export interface ToneLimits extends Partial<ToneProfile> {
+    readonly intent?: LightingIntent;
+    readonly subject?: FrameRegion;
+    readonly subjectContrast?: number;
+    readonly subjectSeparation?: number;
+    readonly lights?: readonly FrameRegion[];
+}
+
+export interface ToneProfile {
+    readonly threshold: number;
+    readonly dark: number;
+    readonly lowerDark: number;
+    readonly blackClip: number;
+    readonly whiteClip: number;
+    readonly luma: readonly [number, number];
 }
 
 export function clearestShot<T>(choices: Iterable<T>, views: (choice: T) => readonly SightView[], scene?: SightScene, limits?: ClearanceLimits): ClearShot<T>;

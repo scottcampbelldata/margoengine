@@ -164,3 +164,35 @@ test('a wire passing 3 m from the lens is seen past, not counted as covering it;
   assert.equal(sightClearance(view, { thin: [wire] }).lens, Infinity);
   assert.ok(sightClearance(view, { thin: [{ a: [0.2, 0, -3], b: [0.2, 6, -3], radius: 0.15 }] }).lens < 3);
 });
+
+test('frameTone judges by the shot\'s lighting intent: a night storm reads under night and fails under day', () => {
+  const W = 60, H = 40;
+  const frame = (fill) => {
+    const data = new Uint8Array(W * H * 4);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) data.set([...fill(x, y), 255], (y * W + x) * 4);
+    return { width: W, height: H, data };
+  };
+  // A night storm: sea and sky near black, the ship in the middle picked out by its deck lights and spray.
+  const storm = frame((x, y) => {
+    const ship = x > 18 && x < 42 && y > 14 && y < 26;
+    if (ship) return (x + y) % 5 === 0 ? [230, 220, 180] : [40, 42, 48];
+    return [6, 7, 9];
+  });
+  const atNight = frameTone(storm, { intent: 'storm-night' });
+  assert.deepEqual(atNight.faults, []);
+  assert.equal(frameTone(storm, { intent: 'night' }).clear, true);
+  const byDay = frameTone(storm);
+  assert.equal(byDay.clear, false);
+  assert.ok(byDay.faults.some((f) => f.startsWith('exposure')));
+  // The same night with the ship gone into the black: it fails under night as well.
+  const lost = frame(() => [5, 6, 8]);
+  const gone = frameTone(lost, { intent: 'night' });
+  assert.ok(gone.faults.some((f) => f.startsWith('subject')), gone.faults.join('; '));
+  // A deck light that should be on but renders dark.
+  assert.ok(frameTone(storm, { intent: 'storm-night', lights: [[0, 0, 0.2, 0.2]] }).faults.some((f) => f.startsWith('light 0')));
+  // An underexposed day: the railway at a fifth of its light fails its exposure.
+  const day = (k) => frame((x, y) => (y < 15 ? [170, 180, 190] : [((x * 7) % 90) + 60, 100, 80]).map((v) => Math.round(v * k)));
+  assert.equal(frameTone(day(1)).clear, true, frameTone(day(1)).faults.join('; '));
+  assert.ok(frameTone(day(0.2)).faults.some((f) => f.startsWith('exposure')));
+  assert.throws(() => frameTone(storm, { intent: 'moonlight' }), RangeError);
+});

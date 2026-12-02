@@ -447,69 +447,178 @@ export function sightCorridor(view: SightView, width?: number): SightCorridor {
   return { points: [[o[0], o[2]], [o[0] + dx * stop, o[2] + dz * stop]], width: wide };
 }
 
-/** What {@link frameTone} accepts. */
-export interface ToneLimits {
-  /** A pixel darker than this display luma (Rec. 709 of the coded sRGB values, 0 to 1) is dark. Default 0.1. */
-  readonly threshold?: number;
-  /** Most of the frame that may be dark, 0 to 1. Default 0.4. */
-  readonly dark?: number;
-  /** Most of the frame's lower third that may be dark (a dark mass under the subject), 0 to 1. Default 0.5. */
-  readonly lowerDark?: number;
+/** A shot's intended lighting, which sets what tone its frames may have. */
+export type LightingIntent = 'day' | 'overcast' | 'dusk' | 'night' | 'storm-night' | 'underwater' | 'interior-lit' | 'low-light';
+
+/** What a frame's tone may be under one lighting intent. Shares and lumas are 0 to 1 (display luma, Rec. 709). */
+export interface ToneProfile {
+  /** A pixel darker than this luma is dark. */
+  readonly threshold: number;
+  /** Most of the frame that may be dark. */
+  readonly dark: number;
+  /** Most of the frame's lower third that may be dark (a dark mass under the subject). */
+  readonly lowerDark: number;
+  /** Most of the frame that may be crushed to black (luma under 2/255). */
+  readonly blackClip: number;
+  /** Most of the frame that may be clipped to white (luma over 253/255). */
+  readonly whiteClip: number;
+  /** The frame's mean luma must lie in this range: outside it the exposure is wrong for the intent. */
+  readonly luma: readonly [number, number];
 }
 
-/** The dark share of a rendered frame. */
+/**
+ * Each lighting intent's tone: a daytime railway may be little dark, a night storm or a wreck under water mostly so.
+ * The ranges are ours, set from the display luma a colourist's waveform reads in each kind of scene; any can be
+ * overridden per shot.
+ */
+export const TONE_INTENTS: Readonly<Record<LightingIntent, ToneProfile>> = Object.freeze({
+  day: { threshold: 0.1, dark: 0.4, lowerDark: 0.5, blackClip: 0.05, whiteClip: 0.1, luma: [0.15, 0.85] },
+  overcast: { threshold: 0.1, dark: 0.45, lowerDark: 0.55, blackClip: 0.05, whiteClip: 0.08, luma: [0.12, 0.75] },
+  dusk: { threshold: 0.1, dark: 0.65, lowerDark: 0.8, blackClip: 0.1, whiteClip: 0.06, luma: [0.06, 0.55] },
+  night: { threshold: 0.1, dark: 0.92, lowerDark: 1, blackClip: 0.35, whiteClip: 0.05, luma: [0.015, 0.3] },
+  'storm-night': { threshold: 0.1, dark: 0.95, lowerDark: 1, blackClip: 0.45, whiteClip: 0.08, luma: [0.01, 0.3] },
+  underwater: { threshold: 0.1, dark: 0.85, lowerDark: 0.95, blackClip: 0.25, whiteClip: 0.03, luma: [0.02, 0.4] },
+  'interior-lit': { threshold: 0.1, dark: 0.6, lowerDark: 0.75, blackClip: 0.08, whiteClip: 0.1, luma: [0.08, 0.65] },
+  'low-light': { threshold: 0.1, dark: 0.8, lowerDark: 0.92, blackClip: 0.2, whiteClip: 0.05, luma: [0.03, 0.35] },
+});
+
+/** A region of the frame, as shares of its width and height from the top left: [x0, y0, x1, y1]. */
+export type FrameRegion = readonly [number, number, number, number];
+
+/** What {@link frameTone} judges a frame by. */
+export interface ToneLimits extends Partial<ToneProfile> {
+  /** The shot's intended lighting, whose profile the other limits override. Default 'day'. */
+  readonly intent?: LightingIntent;
+  /**
+   * Where the subject is. It must read under any intent: lit or textured enough (its luma's spread at least
+   * `subjectContrast`) or set apart from what surrounds it (by at least `subjectSeparation` in mean luma), and not
+   * crushed. Default the frame's middle, [0.25, 0.25, 0.75, 0.75].
+   */
+  readonly subject?: FrameRegion;
+  /** Least spread (standard deviation) of luma inside the subject. Default 0.025. */
+  readonly subjectContrast?: number;
+  /** Least difference of mean luma between the subject and its surroundings. Default 0.04. */
+  readonly subjectSeparation?: number;
+  /** Lights that should be on (a lamp, a headlight, a window at night): the brightest pixel in each region must pass 0.5. */
+  readonly lights?: readonly FrameRegion[];
+}
+
+/** A rendered frame's tone, measured and judged. */
 export interface FrameTone {
-  /** Share of the frame's pixels darker than the threshold, 0 to 1. */
+  /** Share of pixels darker than the threshold, and of the lower third's. */
   readonly dark: number;
-  /** The same for the lower third. */
   readonly lowerDark: number;
-  /** Mean display luma, 0 to 1. */
+  /** Shares crushed to black and clipped to white. */
+  readonly blackClip: number;
+  readonly whiteClip: number;
+  /** Mean display luma. */
   readonly luma: number;
+  /** The subject region's mean luma, its spread and the mean of the band around it. */
+  readonly subject: { readonly luma: number; readonly contrast: number; readonly around: number };
+  /** One line for each limit the frame breaks, empty when clear. */
+  readonly faults: readonly string[];
   readonly clear: boolean;
 }
 
 /**
- * How much of a rendered frame is dark: the share of its pixels, and of its lower third, whose display luma (ITU-R
- * BT.709 weights on the coded sRGB values, as a waveform reads them) is under `threshold`. A frame that is mostly dark,
- * or whose lower third is a dark mass, fails: the eye finds no subject in it (Mercado, "The Filmmaker's Eye", 2011, on
- * tonal weight and the frame's lower third).
- * @throws RangeError for an image that is not `{width, height, data}` RGBA bytes, or limits out of 0..1.
+ * Judges a rendered frame's tone against its shot's intended lighting (`intent`, default day). It never changes the
+ * frame: it reports and fails. Under any intent it catches accidental darkness: an exposure outside the intent's range,
+ * more crushed blacks or clipped whites than it allows, a light that should be on rendering dark, and above all a
+ * subject that cannot be read, judged by its local contrast and its luma against its surroundings rather than by the
+ * frame's overall brightness (a night storm's ship that its lights and spray pick out passes; one gone into black does
+ * not). Display luma is ITU-R BT.709 on the coded values, as a waveform reads them; tonal weight in the lower third
+ * after G. Mercado, "The Filmmaker's Eye", 2011.
+ * @throws RangeError for an image that is not `{width, height, data}` RGBA bytes, an unknown intent, or a region or
+ *   limit out of 0..1.
  * @example
- * const image = { width: 2, height: 3, data: new Uint8Array(24).fill(255) };
- * console.log(frameTone(image).clear); // true
+ * const frame = { width: 2, height: 3, data: new Uint8Array(24).fill(120) };
+ * console.log(frameTone(frame, { intent: 'day' }).faults); // the middle has no contrast: the subject does not read
  */
 export function frameTone(
   image: { readonly width: number; readonly height: number; readonly data: ArrayLike<number> },
   limits: ToneLimits = {},
 ): FrameTone {
-  const { width, height, data } = image ?? ({} as never),
-    threshold = limits.threshold ?? 0.1,
-    darkMost = limits.dark ?? 0.4,
-    lowerMost = limits.lowerDark ?? 0.5;
+  const { width, height, data } = image ?? ({} as never);
   check(
     Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0 && data?.length >= width * height * 4,
     'frameTone needs {width, height, data} with 4 bytes a pixel',
   );
-  check([threshold, darkMost, lowerMost].every((v) => v >= 0 && v <= 1), 'tone limits must lie in 0..1');
-  const cut = threshold * 255,
-    lowerFrom = Math.floor((height * 2) / 3);
+  const intent = limits.intent ?? 'day';
+  check(Object.hasOwn(TONE_INTENTS, intent), `frameTone knows the intents ${Object.keys(TONE_INTENTS).join(', ')}`);
+  const p = { ...TONE_INTENTS[intent], ...Object.fromEntries(Object.entries(limits).filter(([, v]) => v !== undefined)) } as ToneProfile &
+      ToneLimits,
+    subjectRegion = limits.subject ?? ([0.25, 0.25, 0.75, 0.75] as const),
+    minContrast = limits.subjectContrast ?? 0.025,
+    minSeparation = limits.subjectSeparation ?? 0.04,
+    region = (r: FrameRegion) => {
+      check(r.length === 4 && r.every((v) => v >= 0 && v <= 1) && r[2] > r[0] && r[3] > r[1], 'a frame region is [x0, y0, x1, y1] in 0..1');
+      return [Math.floor(r[0] * width), Math.floor(r[1] * height), Math.max(Math.floor(r[0] * width) + 1, Math.ceil(r[2] * width)), Math.max(Math.floor(r[1] * height) + 1, Math.ceil(r[3] * height))];
+    };
+  check(
+    [p.threshold, p.dark, p.lowerDark, p.blackClip, p.whiteClip, p.luma[0], p.luma[1]].every((v) => v >= 0 && v <= 1) && p.luma[1] > p.luma[0],
+    'tone limits must lie in 0..1, the luma range low to high',
+  );
+  const L = new Float32Array(width * height);
+  for (let k = 0; k < width * height; k++) L[k] = (0.2126 * data[k * 4] + 0.7152 * data[k * 4 + 1] + 0.0722 * data[k * 4 + 2]) / 255;
+  const lowerFrom = Math.floor((height * 2) / 3);
   let dark = 0,
     lower = 0,
+    black = 0,
+    white = 0,
     sum = 0;
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
-      const i = (y * width + x) * 4,
-        l = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      const l = L[y * width + x];
       sum += l;
-      if (l < cut) {
+      if (l < p.threshold) {
         dark++;
         if (y >= lowerFrom) lower++;
       }
+      if (l < 2 / 255) black++;
+      if (l > 253 / 255) white++;
     }
   const n = width * height,
-    share = dark / n,
-    lowerDark = lower / ((height - lowerFrom) * width);
-  return { dark: share, lowerDark, luma: sum / n / 255, clear: share <= darkMost && lowerDark <= lowerMost };
+    stats = (r: number[], hole?: number[]) => {
+      let s = 0,
+        s2 = 0,
+        c = 0,
+        top = 0;
+      for (let y = r[1]; y < r[3]; y++)
+        for (let x = r[0]; x < r[2]; x++) {
+          if (hole && x >= hole[0] && x < hole[2] && y >= hole[1] && y < hole[3]) continue;
+          const l = L[y * width + x];
+          (s += l), (s2 += l * l), c++, (top = Math.max(top, l));
+        }
+      const mean = c ? s / c : 0;
+      return { mean, spread: c ? Math.sqrt(Math.max(0, s2 / c - mean * mean)) : 0, top, count: c };
+    };
+  const sr = region(subjectRegion),
+    pad = [Math.max(0, sr[0] - (sr[2] - sr[0]) / 2), Math.max(0, sr[1] - (sr[3] - sr[1]) / 2), Math.min(width, sr[2] + (sr[2] - sr[0]) / 2), Math.min(height, sr[3] + (sr[3] - sr[1]) / 2)].map(Math.round),
+    inside = stats(sr),
+    around = stats(pad, sr);
+  const result = {
+    dark: dark / n,
+    lowerDark: lower / ((height - lowerFrom) * width),
+    blackClip: black / n,
+    whiteClip: white / n,
+    luma: sum / n,
+    subject: { luma: inside.mean, contrast: inside.spread, around: around.count ? around.mean : inside.mean },
+  };
+  const faults: string[] = [],
+    pct = (v: number) => `${(v * 100).toFixed(1)}%`;
+  if (result.luma < p.luma[0] || result.luma > p.luma[1])
+    faults.push(`exposure: mean luma ${result.luma.toFixed(3)} outside ${intent}'s ${p.luma[0]} to ${p.luma[1]}`);
+  if (result.dark > p.dark) faults.push(`dark: ${pct(result.dark)} of the frame, ${intent} allows ${pct(p.dark)}`);
+  if (result.lowerDark > p.lowerDark) faults.push(`lower third: ${pct(result.lowerDark)} dark, ${intent} allows ${pct(p.lowerDark)}`);
+  if (result.blackClip > p.blackClip) faults.push(`crushed blacks: ${pct(result.blackClip)}, ${intent} allows ${pct(p.blackClip)}`);
+  if (result.whiteClip > p.whiteClip) faults.push(`clipped whites: ${pct(result.whiteClip)}, ${intent} allows ${pct(p.whiteClip)}`);
+  if (inside.spread < minContrast && Math.abs(result.subject.luma - result.subject.around) < minSeparation)
+    faults.push(`subject: no contrast (${inside.spread.toFixed(3)}) and no separation from its surroundings, it cannot be read`);
+  for (const [i, light] of (limits.lights ?? []).entries()) {
+    const s = stats(region(light));
+    if (s.top < 0.5) faults.push(`light ${i}: brightest luma ${s.top.toFixed(3)}, a light that should be on renders dark`);
+  }
+  return { ...result, faults, clear: faults.length === 0 };
 }
 
 /** Options of {@link thinFromMesh}. */
