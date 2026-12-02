@@ -603,6 +603,11 @@ scene, limits)` takes camera choices best first (turns before lifts) and answers
 or the least blocked one. CPU only: 32 x 18 frame rays and 15 subject rays a view, each marched over the ground. It
 knows only the ground and the cylinders you give it: buildings, overhangs and leaf shapes are not seen.
 
+Thin things at any slope (catenary masts and their booms, wires, signal posts, fence rails) go in the scene's `thin`
+as capsules, `{ a, b, radius, opacity? }`, tested by the ray's closest approach to each segment (Ericson, "Real-Time
+Collision Detection", 2005, 5.1.9): a mast by the lens fails the `lens` limit, a wire across the subject hides its
+share. For example `sightClearance(view, { ground, thin: [{ a: [2, 0, -3], b: [2, 7, -3], radius: 0.15 }] })`.
+
 Each view also reports `onScreen` (the share of the subject's points inside the frame, checked when you set the
 `onScreen` limit, default 0, off), `height` (the lens over the ground, default at least 0.3 m) and `tilt` (the horizon's
 roll in degrees when the view gives its `up`, default at most 1). `shotClearance(views, scene, limits)` measures a

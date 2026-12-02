@@ -57,6 +57,7 @@ export interface SightCorridor {
 export interface SightScene {
     readonly ground?: (x: number, z: number) => number;
     readonly occluders?: readonly Occluder[];
+    readonly thin?: readonly ThinOccluder[];
 }
 
 export interface SightView {
@@ -70,6 +71,13 @@ export interface SightView {
         readonly height: number;
     };
     readonly up?: Vec3;
+}
+
+export interface ThinOccluder {
+    readonly a: Vec3;
+    readonly b: Vec3;
+    readonly radius: number;
+    readonly opacity?: number;
 }
 
 export function clearestShot<T>(choices: Iterable<T>, views: (choice: T) => readonly SightView[], scene?: SightScene, limits?: ClearanceLimits): ClearShot<T>;

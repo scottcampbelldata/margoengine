@@ -23,11 +23,25 @@ export interface Occluder {
   readonly opacity?: number;
 }
 
+/**
+ * A thin thing in the way of a view at any slope: a wire, a cross-arm, a signal's post or a mast's boom, as a capsule
+ * (every point within `radius` of the segment from `a` to `b`). Metres, y up.
+ */
+export interface ThinOccluder {
+  readonly a: Vec3;
+  readonly b: Vec3;
+  readonly radius: number;
+  /** The share of a crossing ray it stops, 0 to 1. Default 1 (solid). */
+  readonly opacity?: number;
+}
+
 /** What can stand between a camera and its subject. */
 export interface SightScene {
   /** Ground height at `(x, z)`. Default none (nothing is below ground). */
   readonly ground?: (x: number, z: number) => number;
   readonly occluders?: readonly Occluder[];
+  /** Wires, arms, posts and booms (catenary, signals, fences), as capsules. Default none. */
+  readonly thin?: readonly ThinOccluder[];
 }
 
 /** A camera and what it films, world coordinates. */
@@ -130,6 +144,38 @@ function enter(o: Vec3, d: Vec3, c: Occluder): number {
   return from < to ? from : Infinity;
 }
 
+/**
+ * Where a ray `o + t d` (unit `d`) first comes within a capsule's radius, or `Infinity`: the closest approach of the ray
+ * and the segment (C. Ericson, "Real-Time Collision Detection", 2005, 5.1.9, closest points of two segments), then back
+ * along the ray to the radius.
+ */
+function enterThin(o: Vec3, d: Vec3, c: ThinOccluder): number {
+  const ex = c.b[0] - c.a[0],
+    ey = c.b[1] - c.a[1],
+    ez = c.b[2] - c.a[2],
+    rx = o[0] - c.a[0],
+    ry = o[1] - c.a[1],
+    rz = o[2] - c.a[2],
+    ee = ex * ex + ey * ey + ez * ez,
+    de = d[0] * ex + d[1] * ey + d[2] * ez,
+    dr = d[0] * rx + d[1] * ry + d[2] * rz,
+    er = ex * rx + ey * ry + ez * rz,
+    denom = ee - de * de;
+  // The ray's parameter t and the segment's u at closest approach (a ray parallel to the segment takes u = 0).
+  let u = denom > 1e-12 ? (er - de * dr) / denom : 0;
+  u = Math.min(1, Math.max(0, ee > 1e-12 ? u : 0));
+  let t = Math.max(0, de * u - dr);
+  // With t clamped to the ray's start, the segment's nearest point moves too.
+  if (ee > 1e-12) u = Math.min(1, Math.max(0, (er + t * de) / ee));
+  const px = rx + d[0] * t - ex * u,
+    py = ry + d[1] * t - ey * u,
+    pz = rz + d[2] * t - ez * u,
+    gap = px * px + py * py + pz * pz,
+    r2 = c.radius * c.radius;
+  if (gap > r2) return Infinity;
+  return Math.max(0, t - Math.sqrt(r2 - gap));
+}
+
 /** Whether the ground rises over the ray before `end`: steps grow with distance (0.5 m near, 1% of the way far out). */
 function underground(o: Vec3, d: Vec3, end: number, ground: (x: number, z: number) => number): boolean {
   for (let t = 0.5; t < end; t += Math.max(0.5, t * 0.01))
@@ -184,6 +230,9 @@ export function sightClearance(view: SightView, scene: SightScene = {}, limits: 
     hx = f[0] * (reach / flat),
     hz = f[2] * (reach / flat),
     seen: Occluder[] = [];
+  const thin = scene.thin ?? [];
+  for (const c of thin)
+    check(finite3(c.a) && finite3(c.b) && c.radius > 0, 'a thin occluder needs two finite end points and a radius above 0');
   for (const c of scene.occluders ?? []) {
     check(c.radius > 0 && c.top > c.bottom, 'an occluder needs a radius above 0 and top above bottom');
     const dx = c.x - o[0],
@@ -215,8 +264,8 @@ export function sightClearance(view: SightView, scene: SightScene = {}, limits: 
       d[1] /= l;
       d[2] /= l;
       let pass = 1;
-      for (const c of front) {
-        const t = enter(o, d, c);
+      for (const c of [...front, ...thin]) {
+        const t = 'a' in c ? enterThin(o, d, c) : enter(o, d, c);
         if (t >= close) continue;
         // What is under the ground hides nothing.
         if (scene.ground && t < lens && underground(o, d, t, scene.ground)) continue;
@@ -260,6 +309,7 @@ export function sightClearance(view: SightView, scene: SightScene = {}, limits: 
       const end = (l * stop) / Math.max(away, 1e-6);
       let pass = 1;
       for (const c of seen) if (enter(o, d, c) < end) pass *= 1 - (c.opacity ?? 1);
+      for (const c of thin) if (enterThin(o, d, c) < end) pass *= 1 - (c.opacity ?? 1);
       visible += pass;
     }
   // The roll: how far the camera's right leaves the level plane (its up given; a look-at camera is level).

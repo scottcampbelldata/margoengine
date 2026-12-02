@@ -112,3 +112,20 @@ test('sightCorridor runs from the lens to the near side of the subject, as wide 
   assert.deepEqual(corridor, { points: [[0, 80], [0, 5]], width: 10 });
   assert.equal(sightCorridor({ position: [3, 2, 0], target: [0, 1, 0], fov: 30 }).width, 2);
 });
+
+test('a catenary mast by the lens and a wire across the frame are seen as thin occluders (Last Train B3, 2026-12-01)', () => {
+  const view = { position: [0, 2, 0], target: [0, 1, -30], fov: 50 };
+  // A mast 0.15 m thick standing 2 m in front of the lens, from the ground to 7 m.
+  const mast = { a: [0.3, 0, -2], b: [0.3, 7, -2], radius: 0.15 };
+  const masted = sightClearance(view, { ground: () => 0, thin: [mast] });
+  assert.ok(Math.abs(masted.lens - 1.85) < 0.1, `lens ${masted.lens}`);
+  assert.equal(masted.clear, false);
+  // A level wire across the view 20 m off hides a sliver of the subject, and nothing near the lens.
+  const wired = sightClearance({ ...view, subject: { centre: [0, 0, -30], width: 10, height: 4 } }, {
+    ground: () => 0,
+    thin: [{ a: [-20, 1.2, -20], b: [20, 1.2, -20], radius: 0.05 }],
+  });
+  assert.equal(wired.lens, Infinity);
+  assert.equal(sightClearance(view, { ground: () => 0 }).clear, true);
+  assert.throws(() => sightClearance(view, { thin: [{ a: [0, 0, 0], b: [0, 1, 0], radius: 0 }] }), RangeError);
+});
