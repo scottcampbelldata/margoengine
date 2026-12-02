@@ -21,6 +21,7 @@ export class TerrainHoles implements TerrainHoleMask {
     circle(x: number, z: number, radius: number, hole?: boolean): this;
     rect(x0: number, z0: number, x1: number, z1: number, hole?: boolean): this;
     polygon(points: readonly (readonly [number, number])[], hole?: boolean): this;
+    rgba(): Uint8Array;
     texture(device: GPUDevice): GPUTexture;
     upload(terrain: Terrain): boolean;
 }

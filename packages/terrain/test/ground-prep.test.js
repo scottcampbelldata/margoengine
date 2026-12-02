@@ -59,3 +59,57 @@ test('footingClearance finds a pier standing clear of a gorge side (KB-VALLEY-PI
   assert.ok(fine < 0.15 && coarse > 1, `fine ${fine}, coarse ${coarse}`);
   assert.throws(() => footingClearance([0, 1], undefined, ground), RangeError);
 });
+
+test('nestedHeightField reads the finest survey that covers a point, as the ground a structure was placed on', async () => {
+  const { gridHeightField, nestedHeightField } = await import('../dist/height-grid.js');
+  const fine = gridHeightField({ width: 3, height: 3, heights: [5, 5, 5, 5, 6, 5, 5, 5, 5], size: [2, 2], origin: [0, 0] });
+  const coarse = gridHeightField({ width: 2, height: 2, heights: [0, 0, 0, 0], size: [100, 100], origin: [-50, -50] });
+  const ground = nestedHeightField([fine, coarse]);
+  assert.equal(ground(1, 1), 6);
+  assert.equal(ground(20, 20), 0);
+  assert.equal(ground(500, 500), 0, 'outside every box: the last (coarsest) survey');
+  assert.throws(() => nestedHeightField([]), RangeError);
+  assert.throws(() => nestedHeightField([() => 0]), RangeError);
+});
+
+test('groundImage reads an image laid over the ground, bilinear, false outside', async () => {
+  const { groundImage } = await import('../dist/height-grid.js');
+  const read = groundImage({ width: 2, height: 2, data: [0, 0, 0, 255, 200, 100, 0, 255, 0, 0, 0, 255, 200, 100, 0, 255], origin: [10, 20], spacing: 2 });
+  const out = [0, 0, 0, 0];
+  assert.equal(read(11, 21, out), true);
+  assert.deepEqual(out, [100, 50, 0, 255]);
+  assert.equal(read(9.9, 21, out), false);
+  assert.equal(read(12.1, 21, out), false);
+  assert.throws(() => groundImage({ width: 2, height: 2, data: [0], origin: [0, 0], spacing: 1 }), RangeError);
+});
+
+test('layerTextures draws every layer with a full mip chain', async () => {
+  const { layerTextures } = await import('../dist/height-grid.js');
+  const { mockGPU } = await import('../../../examples/package-benchmarks/proofs/gpu-recorder.js');
+  const drawn = [];
+  globalThis.OffscreenCanvas ??= class {
+    constructor(w, h) {
+      (this.width = w), (this.height = h);
+    }
+    getContext() {
+      return { drawImage: (source, x, y, w, h) => drawn.push([source.id, w, h]) };
+    }
+  };
+  const gpu = mockGPU(), copies = [];
+  gpu.device.queue.copyExternalImageToTexture = (source, target, size) => copies.push([target.mipLevel, target.origin[2], size[0]]);
+  const texture = layerTextures(gpu.device, [{ id: 'a', width: 64, height: 64 }, { id: 'b', width: 64, height: 64 }], { size: 16 });
+  assert.equal(texture.mipLevelCount, 5);
+  assert.equal(texture.format, 'rgba8unorm-srgb');
+  assert.deepEqual(copies.filter(([, layer]) => layer === 1).map(([level, , side]) => [level, side]), [[0, 16], [1, 8], [2, 4], [3, 2], [4, 1]]);
+  assert.throws(() => layerTextures(gpu.device, [], {}), RangeError);
+  assert.throws(() => layerTextures(gpu.device, [{ width: 1, height: 1 }], { size: 12 }), RangeError);
+});
+
+test('TerrainHoles.rgba is a stream tile hole mask: R the mask, the rest 255', async () => {
+  const { TerrainHoles } = await import('../dist/holes.js');
+  const holes = new TerrainHoles({ origin: [0, 0], size: [4, 4] }, 4).polygon([[0, 0], [2, 0], [2, 2], [0, 2]]);
+  const rgba = holes.rgba();
+  assert.equal(rgba.length, 64);
+  assert.deepEqual([...rgba.subarray(0, 4)], [0, 255, 255, 255]);
+  assert.deepEqual([...rgba.subarray(12, 16)], [255, 255, 255, 255]);
+});

@@ -14,10 +14,16 @@ export {
   GROUND_ALBEDO,
   alpineGroundWeights,
   footingClearance,
+  groundImage,
+  layerTextures,
   matchAlbedo,
+  nestedHeightField,
   type Albedo,
   type AlpineGroundOptions,
+  type CoveringField,
   type Footing,
+  type GroundImage,
+  type LayerSource,
 } from './ground-prep.js';
 
 /** How a missing sample (NaN, or equal to `noData`) is filled before the grid is read. */

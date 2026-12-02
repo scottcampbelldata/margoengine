@@ -1424,6 +1424,11 @@ Ground for a surveyed alpine terrain, from the same entry:
   soil from the ECOSTRESS Spectral Library 1.0, Meerdink et al. 2019; late-season snow 0.8, Brock, Willis and Sharp
   2000), and `matchAlbedo(rgba, albedo)`, which brings a layer photograph's linear mean to one, so a CC0 scan of any
   exposure is lit as the material it shows.
+- `nestedHeightField(fields)`: nested surveys as one height field, the first (finest) `gridHeightField` whose box
+  covers a point, else the last; `groundImage({width, height, data, origin, spacing})`: an RGBA image laid over the
+  ground (an orthophoto, a forest mask) read bilinearly, false outside; `layerTextures(device, sources, {size})`: the
+  `rgba8unorm-srgb` layer array with a full mip chain that `Terrain` and `TerrainStream` take (browser: OffscreenCanvas).
+  With `TerrainHoles.rgba()` (`@margoengine/terrain/holes`) a streamed tile's tunnel mouths are one polygon call.
 - `footingClearance(positions, indices, ground, {cell})`: how far each footing of a structure (pieces whose plan boxes
   overlap: a pier's shaft and plinth) stands clear of the ground, highest first; with `cell` the ground is read as a
   terrain's finest clipmap ring draws it. A check for structures hanging in mid air (KB-VALLEY-PIERFOOT1).

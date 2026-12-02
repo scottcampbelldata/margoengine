@@ -138,6 +138,16 @@ export class TerrainHoles implements TerrainHoleMask {
     return this;
   }
 
+  /**
+   * The mask as RGBA bytes (R the mask, G, B and A 255), the `holes` a `TerrainStream` tile gives: cut a tile's tunnel
+   * mouths with a `TerrainHoles` over the tile's box (one cell per texel) and pass `holes.rgba()`.
+   */
+  rgba(): Uint8Array {
+    const out = new Uint8Array(this.mask.length * 4).fill(255);
+    for (let i = 0; i < this.mask.length; i++) out[i * 4] = this.mask[i];
+    return out;
+  }
+
   /** Makes an `r8unorm` texture of the mask for `TerrainTextures.holes` (call it in the terrain's `textures` factory). */
   texture(device: GPUDevice): GPUTexture {
     const texture = device.createTexture({ size: [this.columns, this.rows], format: 'r8unorm', usage: 6 });

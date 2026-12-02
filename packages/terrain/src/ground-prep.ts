@@ -274,3 +274,119 @@ export function footingClearance(
   }
   return out.sort((p, q) => q.clearance - p.clearance);
 }
+
+/** A height field with the ground box it covers, as `gridHeightField` returns. */
+export interface CoveringField {
+  (x: number, z: number): number;
+  readonly origin: readonly [number, number];
+  readonly size: readonly [number, number];
+}
+
+/**
+ * Nested surveys as one height field: at each point the first of `fields` whose box covers it (list the finest
+ * first: a 0.5 m corridor, a 2 m square, an 8 m region, a 30 m country), else the last. A surveyed valley built on its
+ * finest grid near the line keeps that grid wherever it exists, so the ground under a structure is the survey the
+ * structure was placed on.
+ * @example
+ * import { gridHeightField, nestedHeightField } from '@margoengine/terrain/height-grid';
+ * const fine = gridHeightField({ width: 3, height: 3, heights: [5, 5, 5, 5, 6, 5, 5, 5, 5], size: [2, 2], origin: [0, 0] });
+ * const coarse = gridHeightField({ width: 2, height: 2, heights: [0, 0, 0, 0], size: [100, 100], origin: [-50, -50] });
+ * const ground = nestedHeightField([fine, coarse]);
+ * ground(1, 1); // 6 (the fine grid); ground(20, 20) is 0
+ * @throws RangeError for an empty list or a field without its box.
+ */
+export function nestedHeightField(fields: readonly CoveringField[]): (x: number, z: number) => number {
+  if (!fields?.length || !fields.every((f) => typeof f === 'function' && f.origin?.length === 2 && f.size?.length === 2))
+    throw new RangeError('Invalid nested height fields; give gridHeightField results, finest first.');
+  const last = fields[fields.length - 1];
+  return (x, z) => {
+    for (const f of fields)
+      if (x >= f.origin[0] && z >= f.origin[1] && x <= f.origin[0] + f.size[0] && z <= f.origin[1] + f.size[1]) return f(x, z);
+    return last(x, z);
+  };
+}
+
+/** An image laid over the ground: RGBA8 pixels, row 0 at the minimum z, pixel (0, 0) centred at `origin`. */
+export interface GroundImage {
+  readonly width: number;
+  readonly height: number;
+  readonly data: ArrayLike<number>;
+  /** World x and z of pixel (0, 0)'s centre. */
+  readonly origin: readonly [number, number];
+  /** Metres between pixel centres, above 0. */
+  readonly spacing: number;
+}
+
+/**
+ * Reads an image laid over the ground (an orthophoto, a forest or land-cover mask): `read(x, z, out)` writes the
+ * bilinear RGBA at world (x, z) into `out` (4 numbers, 0 to 255) and returns true, or returns false outside the image.
+ * @example
+ * import { groundImage } from '@margoengine/terrain/height-grid';
+ * const read = groundImage({ width: 2, height: 1, data: [0, 0, 0, 255, 200, 100, 0, 255], origin: [0, 0], spacing: 2 });
+ * const out = [0, 0, 0, 0];
+ * read(1, 0, out); // true; out is [100, 50, 0, 255]
+ * @throws RangeError for a size, a data length or a spacing out of range.
+ */
+export function groundImage(image: GroundImage): (x: number, z: number, out: number[] | Float32Array) => boolean {
+  const { width, height, data, origin, spacing } = image;
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || data?.length !== width * height * 4)
+    throw new RangeError('Invalid ground image; give whole width and height and RGBA data of width * height * 4.');
+  if (!(spacing > 0 && Number.isFinite(spacing)) || origin?.length !== 2)
+    throw new RangeError('Invalid ground image; give an origin [x, z] and a spacing above 0.');
+  return (x, z, out) => {
+    const fx = (x - origin[0]) / spacing, // float division
+      fz = (z - origin[1]) / spacing; // float division
+    if (!(fx >= 0 && fz >= 0 && fx <= width - 1 && fz <= height - 1)) return false;
+    const i = Math.min(Math.max(0, width - 2), Math.floor(fx)),
+      j = Math.min(Math.max(0, height - 2), Math.floor(fz)),
+      s = width > 1 ? fx - i : 0,
+      t = height > 1 ? fz - j : 0,
+      i1 = Math.min(width - 1, i + 1),
+      j1 = Math.min(height - 1, j + 1);
+    for (let c = 0; c < 4; c++) {
+      const a = data[(j * width + i) * 4 + c],
+        b = data[(j * width + i1) * 4 + c],
+        d = data[(j1 * width + i) * 4 + c],
+        e = data[(j1 * width + i1) * 4 + c];
+      out[c] = (a * (1 - s) + b * s) * (1 - t) + (d * (1 - s) + e * s) * t;
+    }
+    return true;
+  };
+}
+
+/** What {@link layerTextures} draws from: any 2D image source a canvas can draw. */
+export type LayerSource = CanvasImageSource & { readonly width: number; readonly height: number };
+
+/**
+ * The layer colour array a `Terrain` or `TerrainStream` takes (`TerrainTextures.layers`, `colors`): one
+ * `rgba8unorm-srgb` array layer per source, each resampled to `size` texels square with a full mip chain drawn level by
+ * level, so far ground reads each layer's mean (the macro tone, `terrainFar` and the hex tiling read the top mip).
+ * Bring photographs to their albedos first (`matchAlbedo`). Needs `OffscreenCanvas` (a browser or worker).
+ * @example
+ * // in a TerrainStream's options: colors: (device) => layerTextures(device, [grass, scree, rock, snow])
+ * @throws RangeError for no sources, more than 16, or a size that is not a power of two from 4 to 4,096.
+ */
+export function layerTextures(device: GPUDevice, sources: readonly LayerSource[], options: { size?: number } = {}): GPUTexture {
+  const size = options.size ?? 1024;
+  if (!sources?.length || sources.length > 16) throw new RangeError('Invalid layer textures; give 1 to 16 sources.');
+  if (!(Number.isInteger(Math.log2(size)) && size >= 4 && size <= 4096))
+    throw new RangeError('Invalid layer texture size; give a power of two from 4 to 4096.');
+  const levels = Math.log2(size) + 1,
+    texture = device.createTexture({
+      size: [size, size, sources.length],
+      format: 'rgba8unorm-srgb',
+      mipLevelCount: levels,
+      usage: 4 | 2 | 16, // TEXTURE_BINDING | COPY_DST | RENDER_ATTACHMENT (copyExternalImageToTexture needs it)
+    });
+  sources.forEach((source, layer) => {
+    for (let level = 0; level < levels; level++) {
+      const side = size >> level,
+        canvas = new OffscreenCanvas(side, side),
+        context = canvas.getContext('2d')!;
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(source, 0, 0, side, side);
+      device.queue.copyExternalImageToTexture({ source: canvas }, { texture, mipLevel: level, origin: [0, 0, layer] }, [side, side]);
+    }
+  });
+  return texture;
+}

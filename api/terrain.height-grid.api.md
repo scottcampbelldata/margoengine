@@ -20,6 +20,12 @@ export interface AlpineGroundOptions {
     scree?: number;
 }
 
+export interface CoveringField {
+    (x: number, z: number): number;
+    readonly origin: readonly [number, number];
+    readonly size: readonly [number, number];
+}
+
 export interface Footing {
     x: number;
     z: number;
@@ -73,6 +79,19 @@ export interface GridWeightOptions {
     layers: readonly GridLayerRule[];
 }
 
+export interface GroundImage {
+    readonly width: number;
+    readonly height: number;
+    readonly data: ArrayLike<number>;
+    readonly origin: readonly [number, number];
+    readonly spacing: number;
+}
+
+export type LayerSource = CanvasImageSource & {
+    readonly width: number;
+    readonly height: number;
+};
+
 export function alpineGroundWeights(o: AlpineGroundOptions): Uint8Array[];
 
 export function footingClearance(positions: ArrayLike<number>, indices: ArrayLike<number> | undefined, ground: (x: number, z: number) => number, options?: {
@@ -83,5 +102,13 @@ export function gridHeightField(options: GridHeightOptions): GridHeightField;
 
 export function gridLayerWeights(options: GridWeightOptions): Uint8Array[];
 
+export function groundImage(image: GroundImage): (x: number, z: number, out: number[] | Float32Array) => boolean;
+
+export function layerTextures(device: GPUDevice, sources: readonly LayerSource[], options?: {
+    size?: number;
+}): GPUTexture;
+
 export function matchAlbedo(rgba: ArrayLike<number>, albedo: Albedo): Uint8ClampedArray;
+
+export function nestedHeightField(fields: readonly CoveringField[]): (x: number, z: number) => number;
 ```
