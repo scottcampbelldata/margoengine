@@ -1336,9 +1336,11 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     },
     // At compartment 4's lowered window, looking out and down over the parapet to the river 70 m below: the opening
     // frame, so it reads at once (the sky-lit gorge fills it; the sill stays just under the frame's bottom edge).
+    // Out of the lowered drop window on the car's left (+x), the side with no catenary masts: the masts stand 2.9 m off
+    // the track on its right, one every 15 m over the viaduct, and crossed the frame from the right-hand window.
     B3: (t, frames, u) => ({
-      position: carPoint(frames, [-1.2, FLOOR + 1.28, 0.55]),
-      target: carPoint(frames, [-4.2, FLOOR + 1.28 - 3.1 - 0.05 * u, 1.5 + 0.12 * u]),
+      position: carPoint(frames, [1.2, FLOOR + 1.28, 0.55]),
+      target: carPoint(frames, [4.2, FLOOR + 1.28 - 3.1 - 0.05 * u, 1.5 + 0.12 * u]),
       fov: 55,
       reach: 300,
     }),
@@ -1557,7 +1559,31 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   let qaLast = null;
   const { sightClearance } = QA ? await import('@margoengine/cameras/clearance') : {};
   const { readScatter } = QA ? await import('@margoengine/scatter/read') : {};
-  const measure = async ({ local, time, camera, view, frames }, reads) => {
+  // The line's catenary masts and poles as thin occluders: each instance's post from its foot to its top, and its boom
+  // from the top out to its farthest point.
+  const thinAll = [];
+  if (QA)
+    for (const { mesh, instances } of modelLightmapMeshes(valleyByName.line, (n) => /_(masts|poles)$/.test(n))) {
+      const { positions } = expandInstances(mesh.positions, mesh.indices, instances), size = mesh.positions.length;
+      for (let at = 0; at < positions.length; at += size) {
+        const p = positions.subarray(at, at + size);
+        let low = Infinity, high = -Infinity;
+        for (let v = 1; v < p.length; v += 3) (low = Math.min(low, p[v])), (high = Math.max(high, p[v]));
+        let bx = 0, bz = 0, n = 0;
+        for (let v = 0; v < p.length; v += 3) if (p[v + 1] < low + 0.5) (bx += p[v]), (bz += p[v + 2]), n++;
+        if (!n || high - low < 1) continue;
+        (bx /= n), (bz /= n);
+        thinAll.push({ a: [bx, low, bz], b: [bx, high, bz], radius: 0.15 });
+        let far = null, reachOut = 0.5;
+        for (let v = 0; v < p.length; v += 3)
+          if (p[v + 1] > high - 1.5) {
+            const out = Math.hypot(p[v] - bx, p[v + 2] - bz);
+            if (out > reachOut) (reachOut = out), (far = [p[v], p[v + 1], p[v + 2]]);
+          }
+        if (far) thinAll.push({ a: [bx, high - 0.3, bz], b: far, radius: 0.08 });
+      }
+    }
+  const measure = async ({ local, time, camera, view, frames, live }, reads) => {
     const target = view.target, eye = view.position;
     let subject = null, best = 8;
     for (const f of frames) {
@@ -1582,11 +1608,11 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     const inside = (camera ?? STORY_INSIDE(time)) && INSIDE_CAMERAS.has(camera ?? STORY_INSIDE(time));
     const c = sightClearance(
       { position: eye, target, fov: view.fov, aspect: 16 / 9, subject: { centre: subject.centre, width: subject.width, height: subject.height } },
-      inside ? {} : { ground: height, occluders },
+      inside ? {} : { ground: height, occluders, thin: thinAll.filter((c) => Math.hypot(c.a[0] - eye[0], c.a[2] - eye[2]) < 80) },
       inside ? { onScreen: 0, height: -Infinity } : { onScreen: 0.6 },
     );
     const r = (v) => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : v === Infinity ? null : v);
-    return { local: r(local), time: r(time), camera: camera ?? 'story', aim: subject.what, inside: !!inside, trees: occluders.length / 2, ...Object.fromEntries(Object.entries(c).map(([k, v]) => [k, typeof v === 'number' ? r(v) : v])) };
+    return { local: r(local), time: r(time), camera: camera ?? 'story', aim: subject.what, eye: eye.map(r), target: target.map(r), drawnEye: Array.from(live.position, r), inside: !!inside, trees: occluders.length / 2, ...Object.fromEntries(Object.entries(c).map(([k, v]) => [k, typeof v === 'number' ? r(v) : v])) };
   };
   // The story's own camera inside the train: compartment, corridor, saloon and the braking seat.
   const STORY_INSIDE = (t) => (t >= 28 && t < 38 ? 'A7' : t >= 38 && t < 116 ? 'A8' : null);
@@ -1647,7 +1673,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
         if (qaLast && qaLast.local !== local)
           qaResults.push(measure(qaLast, scatters.map(({ scatter }) => readScatter(engine, scatter, { rings: [0, 1] }))));
         qaLast = QA.has(Math.round(local * 1000) / 1000)
-          ? { local, time, camera, view, frames: frames.map((f) => ({ vehicle: f.vehicle, ride: { origin: Float64Array.from(f.ride.origin) } })) }
+          ? { local, time, camera, view: { ...view, position: [...view.position], target: [...view.target] }, live: view, frames: frames.map((f) => ({ vehicle: f.vehicle, ride: { origin: Float64Array.from(f.ride.origin) } })) }
           : null;
       }
       return view;

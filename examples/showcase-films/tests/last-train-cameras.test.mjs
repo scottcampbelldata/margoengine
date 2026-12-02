@@ -37,3 +37,11 @@ test('the last camera check (the dev PC) found every outside view clear', () => 
     .map((r) => `${r.probe}: seen ${r.subject}, on screen ${r.onScreen}, foreground ${r.foreground}, lens ${r.lens}, height ${r.height}`);
   assert.deepEqual(failing, []);
 });
+
+test('the film clamp keeps its bounds: A3 handed shot 2 its seconds through it and drew shot 1 (KB-FILM-SHOT2AIM1)', async () => {
+  const { clamp } = await import('../film.js');
+  assert.equal(clamp(20.5, 16, 27.99), 20.5);
+  assert.equal(clamp(30, 16, 27.99), 27.99);
+  assert.equal(clamp(2), 1);
+  assert.equal(clamp(-1), 0);
+});

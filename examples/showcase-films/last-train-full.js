@@ -108,8 +108,8 @@ export const CHAPTERS = [
     name: 'Chapter one: A line like the ones they built',
     lead: 'B11',
     rows: [
-      [6, ['A5/line', 'A10/line', 'A6/line', 'A14/line'], [['lower-third', 0, 7, { text: 'A fictional train on a real landscape' }]]],
-      [7, ['A9/line', 'A12/line']],
+      [6, ['A3', 'A5/line', 'A10/line', 'A14/line'], [['lower-third', 1, 7, { text: 'A fictional train on a real landscape' }]]],
+      [7, ['A6/line', 'A12/line']],
       [8, ['B13/line', 'c1-gradient@3*3']],
       [9, ['c3-map@0']],
       [10, ['c3-map@18.5*2', 'A4w/line', 'A4/line']],

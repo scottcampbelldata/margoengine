@@ -33,15 +33,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   explainers' placeholders outside the story's window are marked and passed over (their footage replaces them).
   The test now checks every chapter.
 
-### Open 2026-12-01: Last Train's shot 2 (A3, the forest-edge camera) does not see the train it was built for (KB-FILM-SHOT2AIM1, examples)
+### Fixed 2026-12-01: Last Train's A3 (shot 2, the forest edge) drew shot 1's wide instead (KB-FILM-SHOT2AIM1, examples)
 
-- **Repro:** the camera check on the dev PC (`node examples/showcase-films/last-train-cameras.mjs --out=<folder>`, 2026-12-01
-  19:47) drew A3 at story 300.5 to 304.5 s (shot 2's 20.5 to 24.5 s): every frame looks across the gorge at the first
-  viaduct from a slope, the train nowhere in it (seen 0.003 to 0.05 of the aim), the lens 3.4 m over the ground.
-- **Cause:** not found. The forest camera stands 2.7 m from chainage 710 on the current track (checked on the dev
-  asset library) and aims 45 m south along the line at `down`, where the train approaches; the frames look north-west
-  instead. Until it is found the full cut does not use A3 (chapter one opens on the nameplate, A5); the preview cuts and
-  the story's own shot 2 still do.
+- **Repro:** the camera check on the dev PC drew A3 at story 300.5 to 304.5 s from [-1304.8, 1310.2, 2116.0], shot 1's
+  hillside, looking at the viaduct, the train nowhere in frame (its rows now record the eye and the aim).
+- **Cause:** CAMERAS.A3 passed shot 2's seconds through `clamp(x, 16, 27.99)`, but film.js's `clamp` took one argument
+  and held everything to 0..1, so `shot(1)`, shot 1, was drawn. **Fixed:** `clamp(x, lo = 0, hi = 1)`; regression in
+  examples/showcase-films/tests/last-train-cameras.test.mjs, and A3 is back in the full cut.
 
 ### Open 2026-12-01: the alps-subalpine world's climate puts the thermal tree line near 1,550 m on real Albula terrain (KB-BIOMES-ALPSTREELINE1, biomes)
 

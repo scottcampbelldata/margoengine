@@ -15,7 +15,9 @@ import { LocalExposure } from '@margoengine/tonemap/local';
 import { Label, Panel, Ui, UiRenderer } from '@margoengine/ui';
 import { demoStatus } from '../demo-status.ts';
 
-export const clamp = (x) => Math.max(0, Math.min(1, x));
+/** `x` held to [lo, hi] (default 0 to 1). Last Train's A3 passed shot 2's bounds to a clamp that took one argument and
+ * drew shot 1 instead (KB-FILM-SHOT2AIM1). */
+export const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
 export const mix = (a, b, t) => a + (b - a) * t;
 export const blend = (a, b, t) => a.map((x, i) => mix(x, b[i], t));
 export const ease = (t) => {
