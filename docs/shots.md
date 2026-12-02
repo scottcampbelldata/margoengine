@@ -742,6 +742,28 @@ none a job names; a changed lockfile, wasm, tool version or asset refuses; a pro
 package never reached; a mixed-baseline cut is refused); tests/shot-queue-recovery.test.js (a runner killed mid-job is restarted and the job runs
 again once; a failed job is not retried and its dependents are NOT RUN; verified reuse never overwrites).
 
+## Native renders (Node on Dawn)
+
+Scott's exception of 2026-12-02 (AGENTS.md, Clean room): the render tool may run Margo natively in Node on Dawn, the
+`webgpu` binding (0.6.2, a root devDependency of the render tool, never of an `@margoengine` package), so a film is not
+bound by a browser page's memory ceiling. Dawn is only the WebGPU layer; every shader, pass and scene decision stays
+Margo's. Native renders run as render-runner jobs on the dev PC, never on a laptop.
+
+- `tools/shot/native.mjs` opens the GPU (`openNativeGPU`: the binding, `create` with `MARGO_NATIVE_ADAPTER` or
+  `--adapter` naming the adapter, and a probe of `requestAdapter`) and watches every device made through it. It fails
+  closed with a coded `NativeFailure`: `native-no-binding` (the binding did not load), `native-no-adapter` (no adapter,
+  or none named like the one asked for), `gpu-device-lost` (a loss that is not the device's own destruction) and
+  `gpu-error` (any uncaptured error: validation, out of memory, internal, a shader that does not compile). A render's
+  entry (`runNative`) exits 1 on any failure.
+- `tools/shot/native-smoke.mjs --out <dir> [--frames 48] [--size 640x360]` renders a test scene, reads each frame back
+  (`createFrameReader` of `@margoengine/headless/frames`), refuses a blank or uniform frame (`blank-frame`: an 8-bit
+  luma spread under 16) and pipes the frames to ffmpeg (`encodeWithFFmpeg`) into `native-smoke.mp4`, with
+  `native-smoke.json` (adapter, frames, time to the first frame, memory). `--plant shader|validation` plants a known
+  defect for the jobs that prove each failure is caught.
+
+Tests: tests/shot-native.test.js (no binding, no adapter, a lost device, an uncaptured error and an unwatchable device
+each fail with their code; a uniform frame is refused; a failed render exits 1).
+
 ## Platforms
 
 The tool runs on Windows and macOS with the repository's Playwright: Edge on Windows (Chrome with

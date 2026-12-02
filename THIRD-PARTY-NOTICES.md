@@ -314,7 +314,7 @@ than registry.npmjs.org with an integrity hash. Peers are installed by the app, 
 
 `package-lock.json` holds 188 third-party entries (build tools, test tools, the examples' and apps' own
 dependencies, platform-optional binaries). Licences: MIT 95, Apache-2.0 45, MPL-2.0 13, LGPL-3.0-or-later 10, MIT OR Apache-2.0 9, ISC 4, Apache-2.0 AND LGPL-3.0-or-later 3, BSD-3-Clause 3, BSD-2-Clause 2, 0BSD 1, Apache-2.0 AND LGPL-3.0-or-later AND MIT 1, CC-BY-4.0 1, MIT-0 1.
-Install scripts anywhere in the lock: fsevents@2.3.3, webgpu@0.6.2. Deprecated: whatwg-encoding@3.1.1. `webgpu` is a development dependency only, for the Node proof of `@margoengine/headless`, and is never shipped; its
+Install scripts anywhere in the lock: fsevents@2.3.3, webgpu@0.6.2. Deprecated: whatwg-encoding@3.1.1. `webgpu` (Google's Dawn WebGPU bindings for Node, https://github.com/dawn-gpu/node-webgpu, MIT; the Dawn and Tint binaries it carries are BSD-3-Clause, Copyright The Dawn & Tint Authors) is a development dependency only, for the Node proof of `@margoengine/headless` and the render tool's native renders (`tools/shot/native.mjs`, Scott's Dawn exception in AGENTS.md), and is never shipped nor a dependency of any `@margoengine` package; its
 install script only clears the macOS quarantine flag on its binary. `rhino3dm` and `laz-perf` are not in the lock: the opt-in
 `test:real-files:runtimes` tool of `@margoengine/loaders` fetches them at pinned versions into an ignored folder, for real-file tests only. CI and releases install with `npm ci`, which refuses a lockfile that does not match `package.json` and checks
 every tarball against its integrity hash.

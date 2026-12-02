@@ -818,7 +818,7 @@ dependencies, platform-optional binaries). Licences: ${Object.entries(tally)
     .join(', ')}.
 Install scripts anywhere in the lock: ${scripts.length ? scripts.join(', ') : 'none'}. Deprecated: ${
     deprecated.length ? deprecated.join(', ') : 'none'
-  }. \`webgpu\` is a development dependency only, for the Node proof of \`@margoengine/headless\`, and is never shipped; its
+  }. \`webgpu\` (Google's Dawn WebGPU bindings for Node, https://github.com/dawn-gpu/node-webgpu, MIT; the Dawn and Tint binaries it carries are BSD-3-Clause, Copyright The Dawn & Tint Authors) is a development dependency only, for the Node proof of \`@margoengine/headless\` and the render tool's native renders (\`tools/shot/native.mjs\`, Scott's Dawn exception in AGENTS.md), and is never shipped nor a dependency of any \`@margoengine\` package; its
 install script only clears the macOS quarantine flag on its binary. \`rhino3dm\` and \`laz-perf\` are not in the lock: the opt-in
 \`test:real-files:runtimes\` tool of \`@margoengine/loaders\` fetches them at pinned versions into an ignored folder, for real-file tests only. CI and releases install with \`npm ci\`, which refuses a lockfile that does not match \`package.json\` and checks
 every tarball against its integrity hash.
