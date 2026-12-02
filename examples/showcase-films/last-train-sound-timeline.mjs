@@ -1,16 +1,16 @@
-// Last Train sound: the film's own timeline turned into sound cues, free of engine imports so it is tested in Node
+// Last Train sound: the film's own timeline turned into sound cues, free of GPU imports so it is tested in Node
 // (tests/last-train-sound.test.mjs). last-train-sound.mjs renders what this describes.
 //
-// Where the film keeps a value inside buildTrain (the timetable, the walks, the doors), it is repeated here and the test
-// reads last-train.js to fail on any drift. The cuts are read from last-train.js itself, so a re-cut re-mixes.
+// The line, the timetable and the consist are last-train-line.js's, the same copy the picture uses. Where the film keeps
+// a value inside buildTrain (the walks, the doors), it is repeated here and the test reads last-train.js to fail on any
+// drift. The cuts are read from last-train.js itself, so a re-cut re-mixes.
 import { GaitCamera } from '@margoengine/cinematic/gait';
 import { fullCuts } from './last-train-full.js';
+import { CAR_A_OFFSET, FRONT_BUFFER, STOP } from './last-train-line.js';
+
+export { CAR_A_OFFSET, FOREST_CAMERA, FRONT_BUFFER, STOP, WHEELBASE, line, timetable, vehicles } from './last-train-line.js';
 
 // ------------------------------------------------------------------------------------------------ the film's values
-export const STOP = 3462;
-export const FRONT_BUFFER = 6.53;
-export const CAR_A_OFFSET = -15.41;
-export const FOREST_CAMERA = [-1087.39, 1311.83, 2091.69];
 export const SHOT1 = { position: [-1306.68, 1309.88, 2118.65], target: [-1146.07, 1304.39, 1889.28] };
 export const WALK_STARTS = [48, 63];
 export const SHOT6_START = 119;
@@ -19,105 +19,10 @@ export const ENTRANCE = { open: [113.5, 115.5], shut: [155, 157] };
 /** Compartment 4's door slides open as the rider leaves: 47 to 48.5 s and again at 117. */
 export const COMPARTMENT_DOOR = [47, 117];
 const CORRIDOR = 0.9;
-/** Wheelbase of a bogie in metres (not in consist.json): a metre-gauge Bo'Bo' locomotive and a carriage bogie. */
-export const WHEELBASE = { Loco: 2.4, other: 1.8 };
 /** Rail length between joints, metres: jointed rail of the line's period. */
 export const RAIL_LENGTH = 12;
 
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
-const ease = (t) => ((t = clamp(t)), t * t * (3 - 2 * t));
-const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? x - 0.5 : x * x * x - (x * x * x * x) / 2);
-
-/** One run of the train, as last-train.js `run`: the locomotive's front buffer chainage and speed at local time. */
-export function run(start, c0, v0, ramps = []) {
-  return {
-    start,
-    front: (local) => {
-      let c = c0 + v0 * local;
-      for (const [at, seconds, dv] of ramps) c += dv * seconds * smooth((local - (at - start)) / seconds);
-      return c;
-    },
-    speed: (local) => {
-      let v = v0;
-      for (const [at, seconds, dv] of ramps) v += dv * ease((local - (at - start)) / seconds);
-      return v;
-    },
-  };
-}
-
-// ------------------------------------------------------------------------------------------------ the line
-/** The track: chainage of a world point, curvature (1/m) and the structure under a chainage. */
-export function trackInfo(data) {
-  const points = data.centreline, spacing = data.spacing;
-  const heading = (i) => {
-    const a = points[Math.max(0, i - 1)], b = points[Math.min(points.length - 1, i + 1)];
-    return Math.atan2(b[2] - a[2], b[0] - a[0]);
-  };
-  // Curvature from the heading change over 10 m either side, smoothed by the span itself.
-  const curvature = new Float64Array(points.length);
-  for (let i = 0; i < points.length; i++) {
-    const a = Math.max(0, i - 5), b = Math.min(points.length - 1, i + 5);
-    let turn = heading(b) - heading(a);
-    turn -= 2 * Math.PI * Math.round(turn / (2 * Math.PI));
-    curvature[i] = b > a ? Math.abs(turn) / ((b - a) * spacing) : 0;
-  }
-  return {
-    length: data.length,
-    nearest(x, z) {
-      let best = 0, d = Infinity;
-      for (let i = 0; i < points.length; i++) {
-        const e = (points[i][0] - x) ** 2 + (points[i][2] - z) ** 2;
-        if (e < d) (d = e), (best = i);
-      }
-      return best * spacing;
-    },
-    at(c) {
-      const f = clamp(c / spacing, 0, points.length - 1), i = Math.floor(f), s = f - i, j = Math.min(points.length - 1, i + 1);
-      return points[i].map((v, k) => v + (points[j][k] - v) * s);
-    },
-    curvature: (c) => curvature[Math.round(clamp(c / spacing, 0, points.length - 1))],
-    structure: (c) => data.structures.find((s) => c >= s.c0 && c <= s.c1)?.type ?? null,
-    structures: data.structures,
-  };
-}
-
-/** The film's timetable, as buildTrain's RUNS. */
-export function timetable(track) {
-  const forest = track.nearest(FOREST_CAMERA[0], FOREST_CAMERA[2]);
-  const runs = [
-    run(0, 830, 12),
-    run(16, forest - 12 * 4.6, 12),
-    run(28, 1070 - 17 * 34, 17),
-    run(100, STOP - 84, 12, [
-      [102, 10, -12],
-      [158, 22, 11],
-    ]),
-    // The full cut's continuous sequences: the cold open's crossing and chapter one's line.
-    run(200, 884, 5.4),
-    run(300, forest - 7.2, 6),
-    // Chapter four through the tunnel, chapters two and seven past it, the free window's hidden train.
-    run(600, 1098, 6.3),
-    run(700, 1600, 12),
-    run(1000, 4000, 0),
-  ];
-  const at = (t) => runs.findLast((r) => t >= r.start) ?? runs[0];
-  return { runs, forest, front: (t) => at(t).front(t - at(t).start), speed: (t) => Math.max(0, at(t).speed(t - at(t).start)), run: at };
-}
-
-/** The consist's vehicles: offset of each centre behind the front buffer's reference, half bogie spacing, axles. */
-export function vehicles(consist) {
-  const centreA = consist.vehicles.find((v) => v.node === 'CarA')?.centre_z;
-  if (centreA === undefined) throw new Error('The train consist names no CarA');
-  return consist.vehicles.map((v) => {
-    const offset = v.centre_z - centreA + CAR_A_OFFSET, base = WHEELBASE[v.node] ?? WHEELBASE.other;
-    // Axle positions along the vehicle from its centre, front first.
-    const axles = v.bogie_centres_z.flatMap((b) => [b - v.centre_z + base / 2, b - v.centre_z - base / 2]);
-    return { name: v.node, offset, half: v.bogie_centres_z[0] - v.centre_z, length: v.length_over_buffers, axles };
-  });
-}
-
-/** Chainage of a vehicle's centre when the front buffer is at `front`. */
-export const centreOf = (vehicle, front) => front - FRONT_BUFFER + vehicle.offset;
 
 // ------------------------------------------------------------------------------------------------ the walks
 // Walk 1 (car A's corridor to its rear gangway) and walk 2 (through car AB to car B's saloon), in car A's model space
@@ -266,8 +171,8 @@ export function editCards(edit, film) {
  */
 export function listener({ track, times, train, w }, camera, t, u) {
   // The run's reference is car A's place (buildTrain): the train's head and tail and the locomotive follow from it.
-  const ref = times.front(t), loco = centreOf(train[0], ref);
-  const head = loco + train[0].length / 2, tail = centreOf(train.at(-1), ref) - train.at(-1).length / 2;
+  const loco = times.centre(train[0], t);
+  const head = loco + train[0].length / 2, tail = times.centre(train.at(-1), t) - train.at(-1).length / 2;
   const fromTrack = (c, lateral, up = 0) => Math.hypot(lateral, up, Math.max(0, c - head, tail - c));
   const fromLoco = (c, lateral, up = 0) => Math.hypot(lateral, up, c - loco);
   const out = (distance, loco, height, extra = {}) => ({ inside: null, window: 1, distance, loco, height, stream: 0, birds: 0.3, focus: 'train', ...extra });
@@ -330,17 +235,17 @@ export function listener({ track, times, train, w }, camera, t, u) {
       // Beside the line at a portal: only the part of the train out in the open is heard directly; the rest rumbles
       // in the bore behind the portal.
       const tunnel = track.structures.find((s) => s.type === 'tunnel');
-      const lower = camera === 'B4', c = lower ? tunnel.c0 - 45 + 0.5 * u : tunnel.c1 + 50 + 0.5 * u;
-      const openHead = lower ? Math.min(head, tunnel.c0) : head, openTail = lower ? tail : Math.max(tail, tunnel.c1);
+      const lower = camera === 'B4', c = lower ? tunnel.from - 45 + 0.5 * u : tunnel.to + 50 + 0.5 * u;
+      const openHead = lower ? Math.min(head, tunnel.from) : head, openTail = lower ? tail : Math.max(tail, tunnel.to);
       const buried = openHead <= openTail;
-      const portal = Math.hypot(lower ? 9 : 8, 2, (lower ? tunnel.c0 : tunnel.c1) - c);
+      const portal = Math.hypot(lower ? 9 : 8, 2, (lower ? tunnel.from : tunnel.to) - c);
       const d = buried ? Math.max(60, portal * 1.5) : Math.hypot(lower ? 9 : 8, 2, Math.max(0, c - openHead, openTail - c));
       return out(d, buried ? Math.max(60, portal * 1.5) : fromLoco(c, 9, 2), 2.5, { birds: 0.3 });
     }
     case 'B5':
       return out(2.6, 2.6, 5.4, { focus: 'Loco', birds: 0.1, pantograph: 1 });
     case 'B7':
-      return out(5.5, fromLoco(centreOf(train[2], ref) + 14, 5.5, 1.4), 1.4, { birds: 0.4 });
+      return out(5.5, fromLoco(times.centre(train[2], t) + 14, 5.5, 1.4), 1.4, { birds: 0.4 });
     case 'B11':
       return out(400, 420, 25, { stream: 0.3, birds: 0.1 });
     case 'B12':
@@ -359,7 +264,7 @@ export function listener({ track, times, train, w }, camera, t, u) {
     const k = Math.min(t >= 200 ? ((t - 200) * 16) / 53 : t, 15.99), dir = SHOT1.target.map((v, i) => v - SHOT1.position[i]), len = Math.hypot(...dir);
     const ear = SHOT1.position.map((v, i) => v + (dir[i] / len) * 3.2 * k + (i === 1 ? 0.4 * k : 0));
     const far = (c) => {
-      const p = track.at(c);
+      const p = track.at(track.distanceAt(c)).position;
       return Math.hypot(p[0] - ear[0], p[1] - ear[1], p[2] - ear[2]);
     };
     let near = Infinity;
@@ -386,4 +291,4 @@ export function listener({ track, times, train, w }, camera, t, u) {
 }
 
 /** Squeal level 0 to 1 for a curve of curvature `k` (1/m): none above 300 m radius, full at 110 m and tighter. */
-export const squealOf = (k) => clamp((k - 1 / 300) / (1 / 110 - 1 / 300));
+export const squealOf = (k) => clamp((Math.abs(k) - 1 / 300) / (1 / 110 - 1 / 300));

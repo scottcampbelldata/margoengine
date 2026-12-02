@@ -153,7 +153,7 @@ export async function mountExplainer(engine, id, film = null, { signal } = {}) {
       // instanced group of many): its roof stands there.
       hideInstances(engine, film.valleyByName.line, ({ node, position: [x, , z] }) => {
         if (!/mast/i.test(node)) return false;
-        const chainage = film.track.nearest(x, z);
+        const chainage = film.track.chainageAt(film.track.nearest([x, 0, z]));
         return chainage >= GALLERY.from && chainage <= GALLERY.to;
       });
     }
@@ -219,7 +219,7 @@ function anchorPose(anchor, loaded, film) {
   if (anchor === 'root') return rootPose(loaded.find((l) => l.json?.root_gltf)?.json);
   const onGround = (p) => [p[0], film.height(p[0], p[2]), p[2]];
   if (anchor.line !== undefined) {
-    const at = film.track.at(anchor.line), t = norm([at.tangent[0], 0, at.tangent[2]]), side = [-t[2], 0, t[0]];
+    const at = film.track.at(film.track.distanceAt(anchor.line)), t = norm([at.forward[0], 0, at.forward[2]]), side = [-t[2], 0, t[0]];
     const p = add(Array.from(at.position), scale(side, anchor.out ?? 0));
     return { p: anchor.out ? onGround(p) : p, q: yaw(Math.atan2(t[0], t[2])) };
   }
@@ -248,7 +248,7 @@ function studio(engine, all, centre) {
 
 /** Our tunnel's lower portal, a slow walk up to it. */
 const portalCamera = (film) => {
-  const at = film.track.at(1070), back = film.track.at(1030);
+  const at = film.track.at(film.track.distanceAt(1070)), back = film.track.at(film.track.distanceAt(1030));
   return (t) => {
     const p = add(Array.from(back.position), scale(sub(Array.from(at.position), Array.from(back.position)), 0.15 * t));
     return { position: [p[0], film.height(p[0], p[2]) + 3, p[2]], target: add(Array.from(at.position), [0, 3, 0]), fov: 45, reach: 200 };
@@ -484,14 +484,14 @@ async function avalanche({ engine, film }) {
     import('@margoengine/vfx/clouds'),
   ]);
   const { track, height } = film;
-  const middle = (GALLERY.from + GALLERY.to) / 2, at = track.at(middle), rail = Array.from(at.position);
-  const t = norm([at.tangent[0], 0, at.tangent[2]]), up = [-t[2], 0, t[0]];
+  const middle = (GALLERY.from + GALLERY.to) / 2, at = track.at(track.distanceAt(middle)), rail = Array.from(at.position);
+  const t = norm([at.forward[0], 0, at.forward[2]]), up = [-t[2], 0, t[0]];
   const uphill = height(rail[0] + up[0] * 30, rail[2] + up[2] * 30) > rail[1] ? up : scale(up, -1);
   const N = 129, cell = 4, origin = [rail[0] - 256, rail[2] - 256];
   const raw = new Float32Array(N * N);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) raw[j * N + i] = height(origin[0] + i * cell, origin[1] + j * cell);
   const roof = (x, z) => {
-    const c = track.nearest(x, z), p = track.at(c), d = [x - p.position[0], 0, z - p.position[2]];
+    const s = track.nearest([x, 0, z]), c = track.chainageAt(s), p = track.at(s), d = [x - p.position[0], 0, z - p.position[2]];
     const across = d[0] * uphill[0] + d[2] * uphill[2];
     if (c < GALLERY.from || c > GALLERY.to || across < GALLERY.inner || across > GALLERY.outer) return null;
     return p.position[1] + GALLERY.roof - (GALLERY.outer - across) * GALLERY.fall;
@@ -546,13 +546,13 @@ async function winter({ engine, film, models }) {
   PrecipitationCover.attach(engine, new WeatherFX({ weather, occluders: models, splashes: 0, lensDrops: 0 }));
   Snow.attach(engine, { cover: 1, depth: 0.6, variation: 0.6 });
   const { track, height } = film;
-  const at = track.at(170), t = norm([at.tangent[0], 0, at.tangent[2]]), side = [-t[2], 0, t[0]];
+  const at = track.at(track.distanceAt(170)), t = norm([at.forward[0], 0, at.forward[2]]), side = [-t[2], 0, t[0]];
   const p0 = Array.from(at.position);
   const downhill = height(p0[0] + side[0] * 30, p0[2] + side[2] * 30) < p0[1] ? side : scale(side, -1);
   const motion = () => {};
   motion.camera = (time, frames) => {
     const p = add(add(p0, scale(downhill, 26)), scale(t, -0.4 * time));
-    const loco = frames ? Array.from(frames[0].ride.origin) : Array.from(track.at(130).position);
+    const loco = frames ? Array.from(frames[0].ride.origin) : Array.from(track.at(track.distanceAt(130)).position);
     return { position: [p[0], height(p[0], p[2]) + 2.2, p[2]], target: add(loco, [0, 2, 0]), fov: 42, reach: 300 };
   };
   return motion;

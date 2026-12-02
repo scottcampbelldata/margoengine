@@ -3,7 +3,7 @@
 // colour); the line, the village, the station and the train are original (asset library last-tram-2/, the Train and
 // Valley lanes' Blender exports). Every picture is Margo's.
 import { Geometry, PbrMaterial } from '@margoengine/core';
-import { RailConsist, RailTrack } from '@margoengine/cinematic/rail';
+import { RailConsist } from '@margoengine/cinematic/rail';
 import { GaitCamera, postureEye, walkableGround, wallsFromTriangles } from '@margoengine/cinematic/gait';
 import { modelLightmapMeshes } from '@margoengine/lightmap/mesh';
 import { loadGLTF } from '@margoengine/gltf/pbr';
@@ -25,6 +25,7 @@ import { TerrainStream } from '@margoengine/terrain/stream';
 import { clamp, ease, mix, ramp } from './film.js';
 import { EXPLAINER, EXPLAINERS, mountExplainer } from './last-train-explainers.js';
 import { fullCuts } from './last-train-full.js';
+import { CAR_A_OFFSET, FOREST_CAMERA, STOP, line, timetable, vehicles } from './last-train-line.js';
 
 /**
  * The shot library: named, independently renderable shots, each a span of the film's story clock (the train's runs and
@@ -202,76 +203,10 @@ function spline(keys, t) {
   });
 }
 
-// ------------------------------------------------------------------------------------------------ the line
-/** The track centreline (top of rail every 2 m) as a C1 curve of chainage: point and unit tangent. */
-export function railway(data) {
-  const points = data.centreline, spacing = data.spacing, last = points.length - 1;
-  const at = (c) => {
-    const f = Math.min(Math.max(c / spacing, 0), last - 1e-9), i = Math.floor(f), s = f - i;
-    const p0 = points[Math.max(0, i - 1)], p1 = points[i], p2 = points[i + 1], p3 = points[Math.min(last, i + 2)];
-    const s2 = s * s, s3 = s2 * s, out = [0, 0, 0], tangent = [0, 0, 0];
-    for (let k = 0; k < 3; k++) {
-      const m1 = (p2[k] - p0[k]) / 2, m2 = (p3[k] - p1[k]) / 2;
-      out[k] = (2 * s3 - 3 * s2 + 1) * p1[k] + (s3 - 2 * s2 + s) * m1 + (-2 * s3 + 3 * s2) * p2[k] + (s3 - s2) * m2;
-      tangent[k] = (6 * s2 - 6 * s) * p1[k] + (3 * s2 - 4 * s + 1) * m1 + (-6 * s2 + 6 * s) * p2[k] + (3 * s2 - 2 * s) * m2;
-    }
-    return { position: out, tangent: norm(tangent) };
-  };
-  /** The chainage nearest a world point (x, z). */
-  const nearest = (x, z) => {
-    let best = 0, d = Infinity;
-    for (let i = 0; i <= last; i++) {
-      const e = (points[i][0] - x) ** 2 + (points[i][2] - z) ** 2;
-      if (e < d) (d = e), (best = i);
-    }
-    return best * spacing;
-  };
-  return { at, nearest, length: data.length };
-}
-
 // ------------------------------------------------------------------------------------------------ the timetable
-// The film cuts between four runs of the train; inside a run it moves smoothly (velocity ramps by smoothstep, so the
-// riding car's springs feel a jerk-limited brake). Each run gives the locomotive's front buffer chainage at local time.
-const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? x - 0.5 : x * x * x - (x * x * x * x) / 2);
-function run(start, c0, v0, ramps = []) {
-  return {
-    start,
-    front(local) {
-      let c = c0 + v0 * local;
-      for (const [at, seconds, dv] of ramps) c += dv * seconds * smooth((local - (at - start)) / seconds);
-      return c;
-    },
-    speed(local) {
-      let v = v0;
-      for (const [at, seconds, dv] of ramps) v += dv * ease((local - (at - start)) / seconds);
-      return v;
-    },
-  };
-}
-const STOP = 3462;
-// Shot 5 to 7: 12 m/s, braking from 102 s over 10 s (60 m) to the stop at 112 s, standing, away from 158 s.
-const ARRIVAL = run(100, STOP - 84, 12, [
-  [102, 10, -12],
-  [158, 22, 11],
-]);
-// The runs' reference point: car A's centre stands 6.53 + 15.41 m behind it. The film's runs, cameras, light and the
-// station stop are keyed to car A (the compartment carriage with compartment 4), so it keeps that place in any
-// consist and the other vehicles stand where the Train lane's consist.json puts them around it.
-const FRONT_BUFFER = 6.53;
-// The full cut's continuous sequences (last-train-full.js WINDOWS crossing and line), on their own stretch of the story
-// clock so every cut of one takes up where the last ended. The cold open: car A's centre (21.94 m behind the run's
-// reference) rolls onto the gorge viaduct (chainage 849) at 200 s and the last carriage's tail (101.86 m behind it)
-// reaches the tunnel's lower portal (1070) at 253 s, 5.4 m/s (about 19 km/h, a curved viaduct's walking pace).
-// Chapter one (buildTrain RUNS): from the forest edge as shot 2 sees the train pass it (its 20 s at 300 s), then at
-// 6 m/s out onto the gorge viaduct, where the broadsides stand clear of the forest; car B is still on it at 361 s.
-const CROSSING = run(200, 884, 5.4);
-// Chapter four (story 600 to 680 s): the cars just inside the lower portal (chainage 1070) at 600 s, through the
-// tunnel at 6.3 m/s, the locomotive out of the upper portal (1555) at about 670 s. Chapters two and seven (700 to
-// 840 s): daylight from beyond the upper portal over the second and third viaducts. From 1000 s (the free window) the
-// train stands hidden at the far end of the line: those shots show no story.
+// The runs, the stop and the consist's reference are last-train-line.js's (the same copy the sound uses).
+// From 1000 s (the free window) the train stands hidden at the far end of the line: those shots show no story.
 const FREE = 1000;
-const CHAPTER_RUNS = [run(600, 1098, 6.3), run(700, 1600, 12), run(FREE, 4000, 0)];
-const CAR_A_OFFSET = -15.41;
 const TWO_CARRIAGES = {
   vehicles: [
     { node: 'Loco', centre_z: 0, bogie_centres_z: [3.6, -3.6] },
@@ -555,14 +490,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     // train, whose layout this is.
     fetch(asset('train/consist.json'), { method: 'HEAD', signal }).then((r) => (r.ok ? json('train/consist.json') : TWO_CARRIAGES)),
   ]);
-  const centreA = consist.vehicles?.find((v) => v.node === 'CarA')?.centre_z;
-  if (centreA === undefined) throw new Error('The train consist names no CarA');
-  const VEHICLES = consist.vehicles.map((v) => ({
-    name: v.node,
-    offset: v.centre_z - centreA + CAR_A_OFFSET,
-    half: v.bogie_centres_z[0] - v.centre_z,
-    wheel: v.node === 'Loco' ? 0.47 : 0.35,
-  }));
+  const VEHICLES = vehicles(consist);
   const role = (name) => {
     const k = VEHICLES.findIndex((v) => v.name === name);
     if (k < 0) throw new Error(`The train consist names no ${name}`);
@@ -571,7 +499,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   // Car A, the carriages behind it to car B's saloon (car A's model space carries on through each gangway), car B.
   const A = role('CarA'), B = role('CarB');
   const walkCars = VEHICLES.slice(A, B + 1).map((v, i) => ({ k: A + i, name: v.name, z: v.offset - CAR_A_OFFSET }));
-  const track = railway(trackData);
+  const track = line(trackData);
   for (let i = 0; i < 3; i++) engine.lighting.radiance[i] = sunColor[i];
   engine.lighting.direction.set([...sun, 3.4]);
 
@@ -618,45 +546,17 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
         rest.set(node.name, { q: [...(node.rotation ?? [0, 0, 0, 1])], p: [...(node.translation ?? [0, 0, 0])] });
   const nodeRest = (name) => rest.get(name) ?? { q: [0, 0, 0, 1], p: [0, 0, 0] };
 
-  // The track and consist for @margoengine/cinematic/rail: wheelsets on the rail heads, bogies on the wheelsets, bodies
-  // riding on the bogies. Its distance is the curve's own length; the centreline's chainage (2 m a point) runs short
-  // where survey pieces meet, so each run's chainages are read as distances once.
-  const rails = new RailTrack({ points: trackData.centreline });
-  const distanceOf = (chainage) => {
-    const f = Math.min(Math.max(chainage / trackData.spacing, 0), rails.distances.length - 1.000001), i = Math.floor(f);
-    return rails.distances[i] + (rails.distances[i + 1] - rails.distances[i]) * (f - i);
-  };
-  const railVehicles = VEHICLES.map((vehicle) => {
-    // Axles and wheel radius from the model's wheelset nodes (bogie space: y on the axle, z along the bogie).
-    const w1 = nodeRest(`${vehicle.name}_Bogie_F_Wheelset1`).p, w2 = nodeRest(`${vehicle.name}_Bogie_F_Wheelset2`).p;
-    const centre = vehicle.offset - FRONT_BUFFER;
-    return {
-      bogies: [centre + vehicle.half, centre - vehicle.half],
-      axles: w1[2] > w2[2] ? [w1[2], w2[2]] : [1.2, -1.2],
-      wheelRadius: w1[1] > 0 ? w1[1] : vehicle.wheel,
-      origin: centre,
-    };
-  });
-  // The film's runs: shot 1 over the gorge viaduct, shot 2 past the forest edge, shots 3 and 4 into the train and
-  // through the tunnel, shots 5 to 7 into the station and away. Built once the camera positions are known.
-  const forestCamera = [-1087.39, 1311.83, 2091.69];
-  const forestChainage = track.nearest(forestCamera[0], forestCamera[2]);
-  const RUNS = [
-    run(0, 830, 12),
-    run(16, forestChainage - 12 * 4.6 + FRONT_BUFFER * 0, 12),
-    run(28, 1070 - 17 * 34, 17),
-    ARRIVAL,
-    CROSSING,
-    run(300, forestChainage - 7.2, 6),
-    ...CHAPTER_RUNS,
-  ];
-  const runAt = (t) => RUNS.findLast((r) => t >= r.start) ?? RUNS[0];
+  // The film's runs (last-train-line.js): shot 1 over the gorge viaduct, shot 2 past the forest edge, shots 3 and 4
+  // into the train and through the tunnel, shots 5 to 7 into the station and away, then the full cut's sequences.
+  // RailConsist puts the wheelsets on the rail heads, the bogies on the wheelsets and the bodies riding on the bogies.
+  const forestCamera = FOREST_CAMERA;
+  const times = timetable(track), RUNS = times.runs;
+  const runAt = (t) => times.run(t);
   const consists = RUNS.map((r, i) => {
-    const start = r.front(0), from = distanceOf(start);
     return new RailConsist({
-      track: rails,
-      vehicles: railVehicles,
-      distance: (local) => from + r.front(local) - start,
+      track,
+      vehicles: VEHICLES.map((v) => v.rail),
+      distance: (local) => r.distance(r.start + local),
       ride: { seed: 31 * i, rider: 'seated', ratedSpeed: 15 },
     });
   });
@@ -1022,10 +922,10 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   });
 
   // ---- the station frame (build_valley.py s2w): u along the track at chainage 3450, v to its left
-  const stationAt = track.at(3450);
-  const stationLeft = [stationAt.tangent[2], 0, -stationAt.tangent[0]];
+  const stationAt = track.at(track.distanceAt(3450));
+  const stationLeft = [stationAt.forward[2], 0, -stationAt.forward[0]];
   const s2w = (u, v, h) => {
-    const p = addv(stationAt.position, addv(scale(norm([stationAt.tangent[0], 0, stationAt.tangent[2]]), u), scale(norm(stationLeft), v)));
+    const p = addv(stationAt.position, addv(scale(norm([stationAt.forward[0], 0, stationAt.forward[2]]), u), scale(norm(stationLeft), v)));
     p[1] = h === undefined ? height(p[0], p[2]) : stationAt.position[1] + h;
     return p;
   };
@@ -1165,7 +1065,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   // Shot 5: in compartment 4 again, by the window, the cup on the table as the train brakes into the station.
   // Shot 6: up, out of the compartment, along the corridor to the front vestibule, down the steps onto the platform,
   // then the station, the fountain, the village path; the train leaves behind.
-  const platformY = track.at(STOP - 22).position[1] + 0.35;
+  const platformY = track.at(track.distanceAt(STOP - 22)).position[1] + 0.35;
   let stationWalk = null;
   const prepareStation = (frames) => {
     if (stationWalk) return;
@@ -1276,8 +1176,8 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   };
   // Mid-viaduct: where the locomotive is at story 8 s, the track's level direction and the gorge's lower side.
   const VIADUCT = (() => {
-    const run = runAt(8), at = track.at(run.front(8 - run.start));
-    const p = Array.from(at.position), along = norm([at.tangent[0], 0, at.tangent[2]]), side = [-along[2], 0, along[0]];
+    const at = track.at(times.distance(8));
+    const p = Array.from(at.position), along = norm([at.forward[0], 0, at.forward[2]]), side = [-along[2], 0, along[0]];
     const low = (k) => height(p[0] + side[0] * 150 * k, p[2] + side[2] * 150 * k);
     return { p, along, side: low(1) < low(-1) ? side : scale(side, -1) };
   })();
@@ -1285,7 +1185,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     addv(VIADUCT.p, addv(scale(VIADUCT.side, out), addv(scale(VIADUCT.along, ahead), [0, rise, 0])));
   // A point `out` metres off the line at chainage `c`, on its lower (valley) side, on the ground.
   const trackSide = (c, out) => {
-    const at = track.at(c), p = Array.from(at.position), side = norm([-at.tangent[2], 0, at.tangent[0]]);
+    const at = track.at(track.distanceAt(c)), p = Array.from(at.position), side = norm([-at.forward[2], 0, at.forward[0]]);
     const a = addv(p, scale(side, out)), b = addv(p, scale(side, -out)), q = height(a[0], a[2]) < height(b[0], b[2]) ? a : b;
     return [q[0], height(q[0], q[2]), q[2]];
   };
@@ -1402,12 +1302,12 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     B13: (t, frames, u) => ({ position: carPoint(frames, [-0.45, FLOOR + 1.25, 0.3 + 0.03 * u]), target: carPoint(frames, [-1.25, FLOOR + 0.85, 0.62]), fov: 40, reach: 25 }),
     // By the line below the tunnel's lower portal (chainage 1070), the train coming on into it.
     B4: (t, frames, u) => {
-      const by = trackSide(1070 - 45 + 0.5 * u, 9), portal = Array.from(track.at(1070).position), loco = Array.from(frames[0].ride.origin);
+      const by = trackSide(1070 - 45 + 0.5 * u, 9), portal = Array.from(track.at(track.distanceAt(1070)).position), loco = Array.from(frames[0].ride.origin);
       return { position: above(addv(by, [0, 2, 0]), 2.5), target: lerp3(addv(portal, [0, 3, 0]), addv(loco, [0, 2, 0]), 0.5), fov: 40, reach: 300 };
     },
     // Beyond the upper portal (chainage 1555), looking back as the train bursts out into the light.
     B4x: (t, frames, u) => {
-      const by = trackSide(1555 + 50 + 0.5 * u, 8), portal = Array.from(track.at(1555).position), loco = Array.from(frames[0].ride.origin);
+      const by = trackSide(1555 + 50 + 0.5 * u, 8), portal = Array.from(track.at(track.distanceAt(1555)).position), loco = Array.from(frames[0].ride.origin);
       return { position: above(addv(by, [0, 2, 0]), 2.5), target: lerp3(addv(portal, [0, 3, 0]), addv(loco, [0, 2, 0]), 0.5), fov: 40, reach: 300 };
     },
     // Alongside the locomotive's roof: the pantograph on the contact wire, tracking.
@@ -1436,7 +1336,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     // A chalet close.
     A19: (t, frames, u) => approach(/^chalet_14$/, 16, u, 2.5),
     // The platform's catenary masts and the line falling away down the valley.
-    A20: (t, frames, u) => ({ position: s2w(-15 + 0.4 * u, 3.2, 1.95), target: addv(Array.from(track.at(STOP - 400).position), [0, -30, 0]), fov: 45, reach: 600 }),
+    A20: (t, frames, u) => ({ position: s2w(-15 + 0.4 * u, 3.2, 1.95), target: addv(Array.from(track.at(track.distanceAt(STOP - 400)).position), [0, -30, 0]), fov: 45, reach: 600 }),
   };
   for (const [name, list] of Object.entries(CUTS))
     for (const [, , camera] of list)
@@ -1645,9 +1545,10 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       turnAbout('CarA_EntranceDoor_R1', [0, 1, 0], -1.45 * door, [1.295, 0.92, 7.56]);
       for (const { name, open, angle, hinge } of doors) turnAbout(name, [0, 1, 0], angle * open(time), hinge);
       swing(time, frames[A].ride);
-      // The tunnel (chainage 1070 to 1555) on whichever run the train is on; the lamps come on as it closes over.
-      const on = runAt(time), front = on.front(time - on.start);
-      const tunnel = smoothstep(1060, 1085, front) * (1 - smoothstep(1560, 1600, front - 47));
+      // The tunnel, from the track's structures: each carriage's lamps come on as the bore closes over it (the
+      // track's cover of that car's centre, faded over 12 m either side of a portal).
+      const covered = VEHICLES.map((v) => track.cover(times.distance(time) + v.rail.origin, 'tunnel', 12));
+      const tunnel = Math.max(...walkCars.map(({ k }) => covered[k]));
       // The carriage's baked sky bounce and its live sky go dark as the tunnel closes over it.
       for (const app of carLight) app.intensity = app.ambient = 1 - tunnel;
       // Sun shadows reach as far as each shot needs: inside the car the four cascades share 25 m, so the window patches
@@ -1664,7 +1565,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
               position: Array.from(frames[car].ride.toWorld(p)),
               range: 4.5,
               color: [1, 0.78, 0.52],
-              intensity: 2.2 * tunnel,
+              intensity: 2.2 * covered[car],
               radius: 0.08,
             }))
           : [],
@@ -1682,7 +1583,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       }
       return view;
     },
-    inspection: { qaReport: () => Promise.all(qaResults), track, runs: RUNS, frontAt: (t) => runAt(t).front(t - runAt(t).start), s2w, height, bake, baked: lit.length },
+    inspection: { qaReport: () => Promise.all(qaResults), track, runs: RUNS, frontAt: (t) => times.front(t), s2w, height, bake, baked: lit.length },
     dispose() {
       for (const app of lit) app.dispose();
       nearForest.texture.destroy();

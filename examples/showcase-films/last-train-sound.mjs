@@ -32,7 +32,7 @@ const from = Number(arg('from', '0')), to = Math.min(edit.seconds, Number(arg('t
 const source = readFileSync(new URL('./last-train.js', import.meta.url), 'utf8');
 const film = { cuts: T.filmLiteral(source, 'CUTS'), library: T.filmLiteral(source, 'SHOT_LIBRARY'), cards: T.filmLiteral(source, 'CUT_CARDS') };
 const json = (path) => JSON.parse(readFileSync(join(library, path), 'utf8'));
-const track = T.trackInfo(json('alpine-railway/valley/valley-film/track-centreline.json'));
+const track = T.line(json('alpine-railway/valley/valley-film/track-centreline.json'));
 const train = T.vehicles(json('showcase-films/last-tram-2/train/train-film/consist.json'));
 const times = T.timetable(track);
 const walks = T.walks(train);
@@ -60,9 +60,9 @@ function footsteps() {
 }
 /** When `vehicle`'s centre crosses chainage `c` between `after` and `before` (story seconds), or null. */
 function passes(vehicle, c, after, before) {
-  let was = T.centreOf(vehicle, times.front(after)) >= c;
+  let was = times.centre(vehicle, after) >= c;
   for (let t = after + 0.05; t < before; t += 0.05) {
-    const is = T.centreOf(vehicle, times.front(t)) >= c;
+    const is = times.centre(vehicle, t) >= c;
     if (is && !was) return t;
     was = is;
   }
@@ -119,7 +119,7 @@ function filmSegment(seg, log) {
   const mid = L[Math.floor(frames / 2)];
   const riding = mid.inside ? byName(mid.inside) : null;
   const focus = riding ?? (mid.focus === 'train' ? train[3] : byName(mid.focus));
-  const chainOf = (k) => T.centreOf(focus, times.front(Math.max(0, at(k))));
+  const chainOf = (k) => times.centre(focus, Math.max(0, at(k)));
   // Rail: the axles heard (the riding car's, the focus bogie's, or the whole train), phased to the real joints.
   const axleOffsets = riding || mid.focus === 'Loco' ? focus.axles : mid.focus === 'train' ? train.flatMap((v) => v.axles.map((a) => a + v.offset - focus.offset)) : focus.axles.slice(0, 2);
   const c0 = chainOf(0);
@@ -128,7 +128,7 @@ function filmSegment(seg, log) {
   const braking = (t) => (t > 102 && t < 112.3 ? clamp((t - 103) / 7) * clamp((112.3 - t) / 0.3) : 0);
   const squeal = motion.map(({ at: a }) => {
     const t = t0 + a, v = times.speed(Math.max(0, t));
-    return { at: a, level: clamp(0.55 * T.squealOf(track.curvature(T.centreOf(focus, times.front(Math.max(0, t))))) * clamp(v / 4) * squealGate(t) + 0.6 * braking(t)) };
+    return { at: a, level: clamp(0.55 * T.squealOf(track.curvature(times.distance(Math.max(0, t)) + focus.rail.origin)) * clamp(v / 4) * squealGate(t) + 0.6 * braking(t)) };
   });
   const motor = motion.map(({ at: a, speed: v }) => ({ at: a, speed: Math.min(20000, v * RPM_PER_MS) }));
   const load = clamp(at(frames >> 1) > 102 && at(frames >> 1) < 158 ? 0.05 : at(frames >> 1) >= 158 ? 0.95 : 0.65);
@@ -197,14 +197,14 @@ function filmSegment(seg, log) {
       c = c1;
     }
     for (let t = Math.ceil(t0 / 2.7) * 2.7; t < t0 + duration; t += 2.7) {
-      const k = T.squealOf(track.curvature(T.centreOf(riding, times.front(Math.max(0, t)))));
+      const k = T.squealOf(track.curvature(times.distance(Math.max(0, t)) + riding.rail.origin));
       const r = Math.sin(t * 12.9898) * 43758.5453;
       if (r - Math.floor(r) < 0.3 + 0.6 * k && times.speed(Math.max(0, t)) > 1) fx(t, 'creak', { rate: 30 + 60 * (r - Math.floor(r)), strength: 0.5 + 0.4 * k, pan: r - Math.floor(r) - 0.5 }, 0.6 + 0.8 * (r - Math.floor(r)));
     }
   }
   // The tunnel's portals: a pressure thump as the riding car (or the train) goes in and out.
   const portal = track.structures.find((s) => s.type === 'tunnel');
-  for (const c of [portal.c0, portal.c1]) {
+  for (const c of [portal.from, portal.to]) {
     const t = passes(focus, c, Math.max(28, t0 - 1), t0 + duration);
     if (t !== null) fx(t, 'impact', { material: 'rubber', strength: 1, contact: 0.03, gain: 1.4 }, 0.9);
   }
@@ -214,8 +214,8 @@ function filmSegment(seg, log) {
   // ---- levels over the segment, from the listener
   const curve = (f) => Float32Array.from(L.map((l, k) => f(l, k)));
   const inside = (l) => (l.inside ? 1 : 0);
-  const tunnelOf = (k) => (track.structure(chainOf(k)) === 'tunnel' ? 1 : 0);
-  const viaductOf = (k) => (track.structure(chainOf(k)) === 'viaduct' ? 1 : 0);
+  const tunnelOf = (k) => (track.structureAt(track.distanceAt(chainOf(k)), 'tunnel') ? 1 : 0);
+  const viaductOf = (k) => (track.structureAt(track.distanceAt(chainOf(k)), 'viaduct') ? 1 : 0);
   const smoothCurve = (c, w = 10) => c.map((_, i) => { let s = 0, m = 0; for (let j = Math.max(0, i - w); j <= Math.min(c.length - 1, i + w); j++) (s += c[j]), m++; return s / m; });
   const tunnel = smoothCurve(Array.from({ length: frames }, (_, k) => tunnelOf(k)), 12);
   const viaduct = smoothCurve(Array.from({ length: frames }, (_, k) => viaductOf(k)), 10);
