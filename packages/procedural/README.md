@@ -1829,6 +1829,31 @@ console.log(larch.form.season, coniferSeasonLeaf('european-larch', 'autumn').alb
 console.log(ALPS_CONIFER_IDS.length); // 6
 ```
 
+### Hero level: twigs and needles near a lens (`@margoengine/procedural/conifer-hero`)
+
+Within a metre or two of a lens the near ring's needle cards read as flat leaves. `coniferHero(levels, {focus, radius,
+seed})` takes a conifer's `coniferLevels` and turns every near card whose centre lies within `radius` (default 2.5 m)
+of a `focus` point into what its cut-out draws: the twig axis and its laterals as thin tubes (`twigs`, draw in the
+bark colour) set with needles (`needles`, parts of at most 1,000,000 needles, draw double sided in the needle colour
+with the species' `leafTransmission`). Draw the near canopy with `canopyIndices` in place of its own indices. The
+needles keep each card's coverage, so the crown's gap is the same as the near ring's. Their count follows from the
+species' needle length and width (Earle); a spruce comes to about 10 needles a centimetre of shoot. Needles stand on a
+golden-angle spiral, 40 to 70 degrees forward, all round the shoot for spruce and larch and flatter for fir and
+Douglas-fir, rounder higher in the crown (Stenberg et al. 1998). Pines bear them in fascicles of 2 or 5 and larches in
+tufts of 30; a larch out of leaf keeps spur-shoot knobs. The cedar's scale-leaf sprays stay cards. `heroFocus(points,
+transforms, offset)` takes world points (a camera path) into one scatter instance's frame from its column-major
+`readScatter` transform. Cost at a 2.5 m radius on a CPU: a pole Norway spruce with the lens at its crown's side
+replaces 1,845 cards with 3.8 million needles (7.8 million triangles, 7 s), a mature one 242 cards (1 million
+triangles); give it to the few trees a lens passes, not a stand.
+
+```ts
+import {coniferLevels} from 'margoengine/procedural/conifers';
+import {coniferHero} from 'margoengine/procedural/conifer-hero';
+const levels = coniferLevels('norway-spruce', {age: 'mature'});
+const hero = coniferHero(levels, {focus: [[levels.form.crownWidth / 3, levels.form.height * 0.6, 0]], radius: 1});
+console.log(hero.cards > 0, hero.canopyIndices.length < levels.canopy[0].indices.length); // true true
+```
+
 A crown its spray outlines cannot close (an old Norway spruce) stops adding fronds once three times as many close under
 1 percent more of it, and never builds past 300,000 fronds; a middle ring whose grown boughs cover no more keeps the pass
 within its triangles that came closest (KB-PROCEDURAL-FRONDSATURATE1). A tree's whorls start from the ground: the years

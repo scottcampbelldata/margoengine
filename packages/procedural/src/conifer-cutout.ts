@@ -142,6 +142,30 @@ function shootTaper(density: number): number {
 }
 
 /**
+ * The cut-out's shoots at shoot `density` as straight segments in branch lengths, `[t0, y0, t1, y1]` (t along, y across
+ * from the twig axis, + the side the cut-out draws at across 1): the twig axis first, then every lateral from the axis
+ * to where it ends, as `sprayThreshold` draws them. A hero twig (`conifer-hero`) stands its needles on the same shoots.
+ */
+export function sprayShoots(density = 1): [number, number, number, number][] {
+  const out: [number, number, number, number][] = [[0, 0, 1, 0]];
+  for (let side = 0; side < 2; side++)
+    for (let k = 0; ; k++) {
+      const start = 0.06 + (k + side / 2) * SPACING;
+      if (start > 1) break;
+      const reachOut = 0.7 + 0.27 * hash(2 * k + side);
+      let end = 0;
+      for (let s = 0.5 / 400; ; s += 1 / 400) {
+        const t = start + s * COS,
+          ay = s * SIN;
+        if (t > 1 || ay > Math.min(1, density * reachOut) * sprayEdge(t) * HALF) break;
+        end = s;
+      }
+      if (end > 0) out.push([start, 0, start + end * COS, (side ? 1 : -1) * end * SIN]);
+    }
+  return out;
+}
+
+/**
  * The sky between neighbouring shoots of one rank at shoot `density`, across them, in branch lengths of the cut-out: the
  * shoots' spacing across their own direction less a shoot's width (2 x its needles' reach x density x its mean taper).
  * Below 0 the shoots overlap. A conifer's shoots show as shoots while this gap holds a pixel (KB-PROCEDURAL-CROWNGAP1).

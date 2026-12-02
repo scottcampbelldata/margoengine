@@ -142,6 +142,10 @@
       "types": "./dist/conifers.d.ts",
       "import": "./dist/conifers.js"
     },
+    "./conifer-hero": {
+      "types": "./dist/conifer-hero.d.ts",
+      "import": "./dist/conifer-hero.js"
+    },
     "./fir-sprays": {
       "types": "./dist/fir-sprays.d.ts",
       "import": "./dist/fir-sprays.js"
