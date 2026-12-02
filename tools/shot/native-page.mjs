@@ -47,6 +47,9 @@ Object.assign(console, { log: forward('log'), info: forward('info'), debug: forw
 const pageError = (error) => send({ event: 'pageerror', message: error?.stack ?? error?.message ?? String(error) });
 process.on('uncaughtException', pageError);
 process.on('unhandledRejection', pageError);
+// Node's own process warnings are the host's, not the page's errors (a browser has none): logged as warnings
+// (the page process runs with --no-warnings, so Node prints none through the console).
+process.on('warning', (warning) => send({ event: 'console', type: 'warning', text: `node: ${warning.name}: ${warning.message}` }));
 
 let viewport = { width: 1280, height: 720 };
 const ops = {

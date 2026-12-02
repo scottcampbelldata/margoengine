@@ -34,7 +34,7 @@ const bindingVersion = () => {
 export async function openNativeBrowser({ plugins = [], adapter = process.env.MARGO_NATIVE_ADAPTER, heapMb = NATIVE_HEAP_MB, log = () => {} } = {}) {
   const child = fork(join(import.meta.dirname, 'native-page.mjs'), [], {
       cwd: repo,
-      execArgv: [`--max-old-space-size=${heapMb}`],
+      execArgv: [`--max-old-space-size=${heapMb}`, '--no-warnings'],
       serialization: 'advanced',
       stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
     }),

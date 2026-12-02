@@ -239,3 +239,25 @@ test('copyExternalImageToTexture writes the source as WebGPU says: flipY, BGRA o
   assert.throws(() => copyExternalImage(queue, { source }, { texture: { format: 'rgb9e5ufloat' } }, [1, 1]), /not supported/);
   assert.throws(() => copyExternalImage(queue, { source }, { texture: { format: 'rgba8unorm' } }, [2, 2]), RangeError);
 });
+
+test("a page reads localStorage as a browser's, and Node's own warnings are warnings, not page errors", async () => {
+  process.env.MARGO_NATIVE_BINDING = 'tests/support/fake-webgpu.mjs';
+  const browser = await openNativeBrowser(),
+    errors = [],
+    lines = [];
+  try {
+    browser.page.on('pageerror', (error) => errors.push(error.message));
+    browser.page.on('console', (message) => (message.type() === 'error' ? errors : lines).push(message.text()));
+    await browser.page.goto(`http://127.0.0.1:${browser.server.config.server.port}/tools/shot/test/native-page.html?image=/packages/headless/tests/fixtures/pngsuite/basn6a08.png`);
+    // The determinism check's page read localStorage (@margoengine/quality) and Node's experimental warning failed the
+    // render as a page error (runner job 20261202-110000-011a-native-determinism).
+    assert.equal(await browser.page.evaluate(() => (localStorage.setItem('a', 1), localStorage.getItem('a'))), '1');
+    await browser.page.evaluate(() => process.emitWarning('planted', 'ExperimentalWarning'));
+    await new Promise((done) => setTimeout(done, 200));
+    assert.deepEqual(errors, []);
+    assert.ok(lines.includes('node: ExperimentalWarning: planted'), lines.join('\n'));
+  } finally {
+    await browser.close();
+    delete process.env.MARGO_NATIVE_BINDING;
+  }
+});

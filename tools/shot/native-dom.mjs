@@ -1022,6 +1022,28 @@ export class FileReader extends EventTarget {
     this.#read(blob, (buffer) => new TextDecoder().decode(buffer));
   }
 }
+/** Storage (HTML 12.2): the page's localStorage and sessionStorage, empty at each load, as a fresh browser profile's. */
+export class Storage {
+  #items = new Map();
+  get length() {
+    return this.#items.size;
+  }
+  key(i) {
+    return [...this.#items.keys()][i] ?? null;
+  }
+  getItem(key) {
+    return this.#items.get(String(key)) ?? null;
+  }
+  setItem(key, value) {
+    this.#items.set(String(key), String(value));
+  }
+  removeItem(key) {
+    this.#items.delete(String(key));
+  }
+  clear() {
+    this.#items.clear();
+  }
+}
 class Observer {
   observe() {}
   unobserve() {}
@@ -1059,6 +1081,9 @@ export function installPage({ url, viewport, html = '', fetch: fetchOptions, use
   define('getComputedStyle', () => ({ getPropertyValue: () => '' }));
   define('requestIdleCallback', (callback) => setTimeout(() => callback({ didTimeout: false, timeRemaining: () => 50 }), 1));
   define('cancelIdleCallback', clearTimeout);
+  // A display's frames at 60 Hz until the shot driver puts the page on the shot's clock.
+  define('requestAnimationFrame', (callback) => setTimeout(() => callback(performance.now()), 16));
+  define('cancelAnimationFrame', clearTimeout);
   for (const [name, value] of Object.entries({ ResizeObserver: Observer, IntersectionObserver: Observer, MutationObserver: Observer, PerformanceObserver: Observer }))
     define(name, value);
   for (const [name, value] of Object.entries({ HTMLElement, Element: HTMLElement, Node: HTMLElement, HTMLCanvasElement, OffscreenCanvas, ImageData, ImageBitmap, FileReader, Document, CanvasRenderingContext2D: Context2D, OffscreenCanvasRenderingContext2D: Context2D }))
@@ -1066,6 +1091,10 @@ export function installPage({ url, viewport, html = '', fetch: fetchOptions, use
   define('HTMLImageElement', class HTMLImageElement extends HTMLElement {});
   define('HTMLVideoElement', class HTMLVideoElement extends HTMLElement {});
   define('createImageBitmap', createImageBitmap);
+  // Node's own localStorage is experimental and warns on first read; a page gets the browser's.
+  define('localStorage', new Storage());
+  define('sessionStorage', new Storage());
+  define('Storage', Storage);
   // The JS heap the page's load log reads (Chrome's performance.memory): the process's own figures here.
   Object.defineProperty(performance, 'memory', {
     configurable: true,
