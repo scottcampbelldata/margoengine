@@ -166,6 +166,24 @@ node tools/shot/bake.mjs examples/showcase-films/last-train.html --out <cache>/b
 
 Tests: tests/shot-bake.test.js.
 
+## Page shots, check frames, stills' brightness and asset sync
+
+For any page that follows the shot contract (`showcase.engine`, `showcase.apply({ time }, hold)`, a ready selector):
+
+- `page-shot.mjs`: `pageShotFile({ id, path, query, seconds, draft, warmup, seed })` writes the shot file of that page
+  at the master's settings (4K, 24 fps, 8 sub-frames, supersampled twice) or a preview's (`draft`: 1080p, one sub-frame),
+  probes in the middle and at the end; `renderPageShot(shot, { folder, args })` writes it and runs `cli.mjs`.
+- `page-frames.mjs`: `openPageFrames({ path, size })` opens the page headless and gives `load(query)`,
+  `capture(name, time, { out, preRoll, settle, work })` (the moment played up to at 24 fps, held, settled, screenshot,
+  with its draws, triangles, indirect draws, dispatches, texture memory and camera), `numbers(path)`, `frameMs(time)`
+  (measured, never asserted), `sheet(cells, file)` (a labelled contact sheet) and `close()`.
+- `luma.mjs <folder>`: each PNG's mean and 5th, 50th and 95th percentile luma and its crushed and clipped shares, decoded
+  in Node, into `<folder>/luma.json`.
+- `sync-assets.mjs`: `syncAssets({ host, remote, local, files })` copies the named files and folders a scene loads from
+  another machine's asset library over SSH, leaving out what the host lacks and stopping on a failed connection.
+
+Tests: tests/shot-page-frames.test.js, tests/shot-luma.test.js, tests/shot-sync-assets.test.js.
+
 ## Review copies
 
 `tools/shot/review.mjs` makes what a reviewer looks at, from a finished cut or render (ffmpeg on the CPU, no GPU):
