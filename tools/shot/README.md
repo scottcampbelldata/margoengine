@@ -112,6 +112,12 @@ Environment: `MARGO_SHOT_OUT` (the folder that holds the day folders), `MARGO_BR
   and one whose task was ended exits too);
   `runner-task.ps1` registers its "Margo Shot Runner" task.
 - `platform.mjs`: the browser per platform and the output folders.
+- `interior-heights.mjs`: how high a vehicle model's door leaves and luggage racks stand over each vehicle's floor (in
+  the vehicle's own frame), failing a door under 1.85 m or a rack under 1.80 m, so a walker's eye never looks over a
+  door (KB-TRAIN-DOORHEIGHT1). `node tools/shot/interior-heights.mjs <model.glb> <consist.json>`, the consist giving
+  each vehicle's `node` and `floor_y`; it reads the GLB's JSON and only the instance accessors it needs, so a model of
+  hundreds of megabytes is not loaded whole. `examples/showcase-films/sync-last-train-assets.mjs` runs it on the
+  train it copies; `tests/film-interior-heights.test.js` checks it with no GPU.
 - `shots/`: shot files. `storm-light-tour.json` is the Storm Light tour as a camera track; `orrery-dolly.json` an 8 s
   dolly in to the Orrery at one MSAA sample (its glass dome is not byte-repeatable at 4x on NVIDIA);
   `orrery-orbit.json` a 60 s orbit round it as long-video footage (`kind: "long"`, 1920 x 1080 at 30 fps);

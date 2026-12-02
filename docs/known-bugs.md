@@ -34,19 +34,25 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   disagree by about 600 m on measured ground. Until it is calibrated, Last Train takes the species shares from the
   graph's elevation bands and aspect weights and the density from the survey mask, leaving the thermal gate out.
 
-### Open 2026-12-01: the Last Train carriages' doors, doorways and racks stand 0.3 to 0.4 m too low for their floor (KB-TRAIN-DOORHEIGHT1, asset: build_train.py)
+### Fixed 2026-12-01: the Last Train carriages' doors, doorways and racks stood 0.3 to 0.4 m too low for their floor (KB-TRAIN-DOORHEIGHT1, asset: build_train.py)
 
-- **Repro:** read train-film/train-lod0.glb's nodes (alpine-railway/train): the floor of car A and car B is at 1.05 m
-  over the rail (their Body meshes' upward faces), and the door leaves stand on it 1.66 m (compartment), 1.55 m
-  (vestibule), 1.48 m (saloon) and 1.88 m (end) tall; build_train.py cuts the saloon's middle doorway to y 2.55 (1.50 m
-  over the floor) and hangs the luggage racks at y 2.62 (1.57 m), with the window head (HEAD 2.62) and cant (2.98).
-  The film's walker (`GaitCamera`, stature 1.72 m) has its eye 1.61 m over that floor (0.936 of stature, measured in
-  Node: 2.660 m in the car's frame), so it sees over every door but the end doors. Scott on preview-02: "the person's
-  eye line is still like 3 ft above the top of the doors".
-- **Cause:** the carriage interior's heights in build_train.py (door_src heights, the partitions' door holes, racks,
-  hooks, mirrors and signs at fixed y) were laid out for a floor about 0.4 m lower than its FLOOR = 1.05. Not the eye:
-  lowering the camera would make every interior shot a child's. The fix is the Train lane's: raise the interior doors to
-  1.90 to 2.00 m clear with their holes, and the racks, hooks and mirrors by the same, then re-export.
+- **Repro:** before the fix, `node tools/shot/interior-heights.mjs train-film/train-lod0.glb train-film/consist.json`
+  (alpine-railway/train, each carriage's floor 1.05 m over the rail): door leaves 1.48 m (saloon, kitchen), 1.55 m
+  (vestibule, WC, guard, galley), 1.66 m (compartment), 1.80 m (entrance), 1.88 m (end) over the floor, racks 1.57 m
+  (compartments) and 1.75 m (saloon), 69 faults of 81. The film's walker (`GaitCamera`, stature 1.72 m) has its eye
+  1.61 m over that floor, so it saw over the doors. Scott on preview-02: "the person's eye line is still like 3 ft above
+  the top of the doors".
+- **Cause:** the carriage interior's heights in build_train.py (door leaves, the partitions' door holes, racks, hooks,
+  mirrors and signs at fixed y, the inner cant at 1.93 m and the window head at 1.57 m) were laid out for a floor about
+  0.4 m lower than its FLOOR = 1.05. Not the eye: lowering the camera would make every interior shot a child's.
+- **Fix:** build_train.py sets every interior height from the floor (`DOOR_TOP`, `DOOR_H`, `LUG_TOP`, `RACK_Y`):
+  doorways 2.00 m clear with leaves 1.98 m, the van's luggage doorways 1.90 m, racks 1.92 m, inner cant 2.07 m, ceiling
+  2.47 m (arched) and 2.61 m (clerestory) at the centre, windows 0.76 to 1.71 m, with the hooks, pictures, signs, lamps
+  and luggage that hang off them; the roof, cant and width are unchanged (the asset's LABEL.md, "Interior heights",
+  gives the sources). After: every door 1.98 to 2.0 m and every rack 1.90 to 1.92 m over the floor, no faults.
+  consist.json now gives each carriage's `floor_y`. `tools/shot/interior-heights.mjs` fails a door under 1.85 m or a
+  rack under 1.80 m, `examples/showcase-films/sync-last-train-assets.mjs` runs it on every sync, and
+  tests/film-interior-heights.test.js checks it.
 
 ### Fixed 2026-12-01: six conifer crown cases failed on main, and three more once they passed (KB-PROCEDURAL-ALPSCROWN1, procedural conifers)
 
