@@ -111,3 +111,18 @@ test('heroStand picks the trees a camera path passes and clears them from their 
   assert.throws(() => heroStand(new Float32Array(5), path, { reach: 2, height: 20 }), RangeError);
   assert.throws(() => heroStand(transforms, path, { reach: 0, height: 20 }), RangeError);
 });
+
+// An unbounded hero set stalled Last Train's page load (2026-12-02): `max` keeps the trees the lens passes nearest.
+test('heroStand max keeps the trees the lens passes nearest, and no more', () => {
+  const at = (x) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1],
+    transforms = Float32Array.from([...at(0), ...at(10)]),
+    // 4 m from the tree at 0, 1 m from the tree at 10.
+    path = [[0, 1.6, 4], [10, 1.6, 1]];
+  assert.equal(heroStand(transforms, path, { reach: 2, height: 20 }).heroes.length, 2);
+  const one = heroStand(transforms, path, { reach: 2, height: 20, max: 1 });
+  assert.equal(one.heroes.length, 1);
+  assert.equal(one.heroes[0].matrix[12], 10, 'the nearer tree');
+  assert.deepEqual(one.clearings.map((c) => c.center), [[10, 0]], 'its clearing, and only its');
+  assert.equal(heroStand(transforms, path, { reach: 2, height: 20, max: 0 }).heroes.length, 0);
+  assert.throws(() => heroStand(transforms, path, { reach: 2, height: 20, max: 1.5 }), RangeError);
+});

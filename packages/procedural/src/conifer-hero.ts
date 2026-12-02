@@ -142,6 +142,11 @@ export interface HeroStandOptions {
   readonly radius?: number;
   /** The bare radius of the clearing each hero leaves in its scatter, metres. Default 0.25. */
   readonly clearing?: number;
+  /**
+   * At most this many heroes, the trees the lens passes nearest first (a hero is 1 to 8 million triangles and seconds
+   * of CPU to build, so an unbounded set can stall a page's load). Default: no limit.
+   */
+  readonly max?: number;
 }
 
 /** One tree a lens passes, from {@link heroStand}. */
@@ -175,8 +180,11 @@ export function heroStand(
   if (!(transforms && transforms.length % 16 === 0)) throw new RangeError('heroStand: transforms are 16 floats each.');
   for (const [name, v] of [['reach', reach], ['height', height], ['radius', radius], ['clearing', bare]] as const)
     if (!(typeof v === 'number' && v > 0 && Number.isFinite(v))) throw new RangeError(`heroStand: ${name} must be positive.`);
+  const max = options?.max;
+  if (max !== undefined && !(Number.isInteger(max) && max >= 0)) throw new RangeError('heroStand: max must be a whole number, 0 or more.');
   const heroes: HeroTree[] = [],
     clearings: { center: [number, number]; radius: number; falloff: number }[] = [],
+    picked: { nearest: number; hero: HeroTree; clearing: { center: [number, number]; radius: number; falloff: number } }[] = [],
     seen = new Set<string>(),
     // The path's points in a 16 m grid: an instance reads only the cells its reach covers.
     CELL = 16,
@@ -203,8 +211,17 @@ export function heroStand(
           if (Math.hypot(p[0] - x, p[2] - z) <= r && p[1] >= y - radius && p[1] <= y + height * scale + radius) near.push(p);
     if (!near.length) continue;
     const matrix = Float32Array.from({ length: 16 }, (_, k) => transforms[o + k]);
-    heroes.push({ matrix, focus: heroFocus(near, matrix) });
-    clearings.push({ center: [x, z], radius: bare, falloff: 0 });
+    let nearest = Infinity;
+    for (const p of near) nearest = Math.min(nearest, Math.hypot(p[0] - x, p[2] - z));
+    picked.push({ nearest, hero: { matrix, focus: heroFocus(near, matrix) }, clearing: { center: [x, z], radius: bare, falloff: 0 } });
+  }
+  if (max !== undefined && picked.length > max) {
+    picked.sort((a, b) => a.nearest - b.nearest);
+    picked.length = max;
+  }
+  for (const p of picked) {
+    heroes.push(p.hero);
+    clearings.push(p.clearing);
   }
   return { heroes, clearings };
 }

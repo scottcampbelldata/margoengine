@@ -158,9 +158,11 @@ export interface ConiferStands {
   /**
    * Gives the trees a camera `path` (world points) passes within `radius` metres (default 2.5) their hero level: each
    * leaves its stand through a clearing and stands again with twigs and needles near the lens. Call once, before the
-   * first frame. Returns how many trees became heroes.
+   * first frame. At most `max` trees (default 12) become heroes, those the lens passes nearest first: each is 1 to 8
+   * million triangles and seconds of CPU, and an unbounded set stalled a film's page load (2026-12-02). Returns how
+   * many trees became heroes.
    */
-  heroes(path: readonly (readonly [number, number, number])[], options?: { readonly radius?: number }): number;
+  heroes(path: readonly (readonly [number, number, number])[], options?: { readonly radius?: number; readonly max?: number }): number;
   /** Frees the textures and scatters it made. */
   dispose(): void;
 }
@@ -380,11 +382,13 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
     stands: out,
     heroes(path, heroOptions = {}) {
       const radius = heroOptions.radius ?? 2.5,
+        max = heroOptions.max ?? 12,
         CELL = 16,
         grid = new Set<string>();
       for (const q of path) grid.add(`${Math.floor(q[0] / CELL)},${Math.floor(q[2] / CELL)}`);
       let made = 0;
       for (const entry of planted) {
+        if (made >= max) break;
         const { stand, options: o, band, parts: p } = entry,
           form = p.levels.form,
           scaleMax = (o.scale ?? [1, 1])[1],
@@ -397,7 +401,7 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
             return false;
           },
           { transforms } = scatterPlacements(standPlacementOptions(o, p.reach) as never, { height, densityMap: { data: band, width: cover.width, height: cover.height }, within }),
-          { heroes, clearings } = heroStand(transforms, path, { reach: form.crownWidth / 2, height: form.height, radius });
+          { heroes, clearings } = heroStand(transforms, path, { reach: form.crownWidth / 2, height: form.height, radius, max: max - made });
         if (!heroes.length) continue;
         // The stand again, without its heroes.
         stand.stems.dispose();
