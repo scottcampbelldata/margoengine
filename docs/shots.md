@@ -292,6 +292,14 @@ master from the cache, so a change renders only the shots, and inside a shot onl
    1080p for review. `render --draft` renders the drafts alone, no master frame (a first review of a whole cut); a
    shot's draft is kept while its draft shot file, the shot tool and its files are unchanged, and the master's state
    is left as it was.
+5. **Only current shots go out** (Scott, 2026-12-02: never assemble or send a cut whose shots were rendered before a
+   fix that touches them). `assemble` refuses, naming each shot and its changed files, when a shot of the cut is not
+   current: its key (the bytes of every file its page loaded, engine package modules and assets alike, its shot file
+   and the shot tool) differs from the files now (`staleShots`). A change to a package or asset the shot never loaded
+   does not touch it. Every encoded footage file gets `<file>.inputs.json` beside it (what it was rendered from: an
+   assembly's shots' recorded inputs, or the files a shot render's page loaded, hashed by its `--encode`), and
+   `film.mjs edit` refuses footage whose record is missing or no longer matches (`staleFootage`), so a graphic or
+   asset explainer rendered before a fix renders again before the cut is joined.
 
 **Trims, reorders, a new edit, narration, music and sound** change only `cut` (or the sound, which is mixed after the
 picture): no shot's key changes, nothing renders, and `assemble` makes the new master. A shot is rendered whole, so

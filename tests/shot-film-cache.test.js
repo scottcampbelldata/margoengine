@@ -21,6 +21,9 @@ import {
   parseFilm,
   shotKey,
   shotStatus,
+  staleFootage,
+  staleMessage,
+  staleShots,
 } from '../tools/shot/film.mjs';
 import { parseShot } from '../tools/shot/shot-file.mjs';
 
@@ -199,5 +202,71 @@ test('an edit: parseEdit names the first problem; a span plays its placeholder w
     assert.equal(files.get('c8'), join(dir, 'graphics', 'c8.mp4'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Scott, 2026-12-02: no cut is assembled or sent with shots rendered before a fix that touches them. A shot is stale
+// only when something it loaded changed: an engine package module it imported, an asset (by content), its shot file
+// (camera, spans, settings) or the shot tool; a change to a package it never loaded leaves it current.
+test('staleShots follows what each shot loaded: an imported package or asset changing makes it stale, an unimported one does not', () => {
+  const root = mkdtempSync(join(tmpdir(), 'margo-stale-')),
+    library = join(root, 'library');
+  try {
+    mkdirSync(join(root, 'packages', 'gltf', 'dist'), { recursive: true });
+    mkdirSync(join(root, 'packages', 'cad', 'dist'), { recursive: true });
+    mkdirSync(join(library, 'train'), { recursive: true });
+    writeFileSync(join(root, 'packages', 'gltf', 'dist', 'index.js'), 'export const gltf = 1;');
+    writeFileSync(join(root, 'packages', 'cad', 'dist', 'index.js'), 'export const cad = 1;');
+    writeFileSync(join(library, 'train', 'train.glb'), 'glb v1');
+    const options = { root, library },
+      loaded = ['/packages/gltf/dist/index.js', '/asset-library/train/train.glb'],
+      shotFile = { shot: { id: 'a-draft', seconds: 2 } },
+      tool = 'tool-1',
+      states = { a: { draft: { shotFile, inputs: hashInputs(loaded, options), tool } }, b: null },
+      cut = { cut: [{ shot: 'a', from: 0, to: 2 }], shots: [{ name: 'a', seconds: 2 }, { name: 'b', seconds: 1 }] },
+      now = (shot, state) => ({ shotFile, inputs: hashInputs(Object.keys(state?.draft?.inputs ?? {}), options), tool });
+    const stale = (film = cut, t = tool) => staleShots(film, 'draft', (shot) => states[shot.name], (shot, state) => ({ ...now(shot, state), tool: t }));
+    assert.deepEqual(stale(), []);
+    // The CAD kernel changes: shot a never loaded it.
+    writeFileSync(join(root, 'packages', 'cad', 'dist', 'index.js'), 'export const cad = 2;');
+    assert.deepEqual(stale(), []);
+    // The train is re-exported: same name, new bytes.
+    writeFileSync(join(library, 'train', 'train.glb'), 'glb v2');
+    assert.deepEqual(stale(), [{ shot: 'a', status: 'changed', changed: ['/asset-library/train/train.glb'] }]);
+    writeFileSync(join(library, 'train', 'train.glb'), 'glb v1');
+    // A fix in the glTF package it imported.
+    writeFileSync(join(root, 'packages', 'gltf', 'dist', 'index.js'), 'export const gltf = 2;');
+    assert.deepEqual(stale(), [{ shot: 'a', status: 'changed', changed: ['/packages/gltf/dist/index.js'] }]);
+    writeFileSync(join(root, 'packages', 'gltf', 'dist', 'index.js'), 'export const gltf = 1;');
+    // A new shot tool; a shot of the cut never rendered.
+    assert.deepEqual(stale(cut, 'tool-2'), [{ shot: 'a', status: 'changed', changed: ['(the shot tool)'] }]);
+    const both = { ...cut, cut: [...cut.cut, { shot: 'b', from: 0, to: 1 }] };
+    assert.deepEqual(stale(both), [{ shot: 'b', status: 'new', changed: [] }]);
+    assert.match(staleMessage("Shots of train's cut", stale(both)), /Shots of train's cut were rendered from inputs that changed since[\s\S]*\n {2}b: new$/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('staleFootage refuses footage with no record of its inputs, or whose inputs or shot tool changed since', () => {
+  const root = mkdtempSync(join(tmpdir(), 'margo-footage-'));
+  try {
+    const asset = join(root, 'pier.glb'),
+      hash = (paths) => hashInputs(paths, { root });
+    writeFileSync(asset, 'pier v1');
+    const recorded = join(root, 'c4d.mp4'),
+      bare = join(root, 'c8.mp4');
+    writeFileSync(recorded, 'mp4');
+    writeFileSync(bare, 'mp4');
+    writeFileSync(`${recorded}.inputs.json`, JSON.stringify({ id: 'c4d', inputs: hash(['/pier.glb']), tool: 'tool-1' }));
+    const files = new Map([['c4d', recorded], ['c8', bare]]);
+    assert.deepEqual(staleFootage(files, hash, 'tool-1'), [{ footage: 'c8', status: 'unrecorded', changed: [] }]);
+    writeFileSync(asset, 'pier v2');
+    assert.deepEqual(staleFootage(new Map([['c4d', recorded]]), hash, 'tool-1'), [{ footage: 'c4d', status: 'changed', changed: ['/pier.glb'] }]);
+    writeFileSync(asset, 'pier v1');
+    assert.deepEqual(staleFootage(new Map([['c4d', recorded]]), hash, 'tool-2'), [{ footage: 'c4d', status: 'changed', changed: ['(the shot tool)'] }]);
+    assert.deepEqual(staleFootage(new Map([['c4d', recorded]]), hash, 'tool-1'), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

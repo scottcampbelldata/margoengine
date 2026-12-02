@@ -170,6 +170,71 @@ export function draftStatus(state, { shotFile, inputs, tool }) {
   return same ? 'cached' : 'changed';
 }
 
+/**
+ * Which of the cut's shots were rendered from inputs that have changed since (Scott, 2026-12-02: never assemble or
+ * send a cut whose shots were rendered before a fix that touches them): each shot of `film.cut` whose `kind`
+ * ('draft' or 'master') is not `cached` against the files, shot file and shot tool as they are now, with its status
+ * and the changed paths. `readState(shot)` reads a shot's state.json (null when never rendered); `now(shot, state,
+ * kind)` gives `{ shotFile, inputs, tool }` now (the inputs hashed over the paths the state recorded).
+ * @returns {Array<{ shot: string, status: string, changed: string[] }>} empty when every shot is current.
+ */
+export function staleShots(film, kind, readState, now) {
+  const stale = [];
+  for (const name of new Set(film.cut.map((span) => span.shot))) {
+    const shot = film.shots.find((s) => s.name === name),
+      state = readState(shot),
+      current = now(shot, state, kind);
+    if (kind === 'draft') {
+      const status = draftStatus(state, current);
+      if (status !== 'cached') {
+        const recorded = state?.draft?.inputs ?? {};
+        const changed = Object.keys({ ...recorded, ...current.inputs }).filter((path) => recorded[path] !== current.inputs[path]);
+        if (state?.draft && JSON.stringify(state.draft.shotFile) !== JSON.stringify(current.shotFile)) changed.unshift('(the shot file)');
+        if (state?.draft && state.draft.tool !== current.tool) changed.unshift('(the shot tool)');
+        stale.push({ shot: name, status, changed });
+      }
+    } else {
+      const { status, changed } = shotStatus(state, current);
+      if (status !== 'cached') stale.push({ shot: name, status, changed });
+    }
+  }
+  return stale;
+}
+
+/**
+ * Which footage files an edit would join were rendered from inputs that have changed since: each file's record,
+ * `<file>.inputs.json` (`{ inputs: { path: sha256 }, tool }`, written by its encode from the render's manifest), against
+ * the same paths hashed now and the shot tool now. Footage with no record (rendered before records were kept) is stale.
+ * @param {Map<string, string>} files Footage id to its .mp4 path (only the ones the edit plays).
+ * @param {(paths: string[]) => Record<string, string>} hash The paths' SHA-256 now (hashInputs).
+ * @param {string} tool The shot tool's stamp now (toolStamp).
+ * @returns {Array<{ footage: string, status: 'unrecorded' | 'changed', changed: string[] }>}
+ */
+export function staleFootage(files, hash, tool) {
+  const stale = [];
+  for (const [footage, file] of files) {
+    const record = existsSync(`${file}.inputs.json`) ? JSON.parse(readFileSync(`${file}.inputs.json`, 'utf8')) : null;
+    if (!record?.inputs) {
+      stale.push({ footage, status: 'unrecorded', changed: [] });
+      continue;
+    }
+    const now = hash(Object.keys(record.inputs)),
+      changed = Object.keys(record.inputs).filter((path) => record.inputs[path] !== now[path]);
+    if (record.tool !== tool) changed.unshift('(the shot tool)');
+    if (changed.length) stale.push({ footage, status: 'changed', changed });
+  }
+  return stale;
+}
+
+/** The refusal: each stale shot or footage with its status and up to three of its changed files. */
+export function staleMessage(what, stale) {
+  const lines = stale.map(({ shot, footage, status, changed }) => {
+    const more = changed.length > 3 ? ` and ${changed.length - 3} more` : '';
+    return `  ${shot ?? footage}: ${status}${changed.length ? `, ${changed.slice(0, 3).join(', ')}${more}` : ''}`;
+  });
+  return `${what} were rendered from inputs that changed since (or never recorded them); render them again first:\n${lines.join('\n')}`;
+}
+
 /** Frames of a span of the film's shots that a draft hash says changed: their indices, in order. */
 export function changedFrames(before, after) {
   if (!before || before.length !== after.length) return after.map((_, i) => i);
@@ -298,6 +363,12 @@ async function main() {
       files = footageFiles(resolve(values.footage)),
       { spans, placeholders } = editSources(edit, (id) => files.has(id), { suffix: values.draft ? '-draft' : '' });
     for (const p of placeholders) console.log(`placeholder for ${p}`);
+    // Only footage rendered from the files as they are now (staleFootage); anything older renders again first.
+    const { assetLibraryRoot } = await import(pathToRepoModule('vite.config.mjs')),
+      library = assetLibraryRoot(),
+      used = new Map(spans.map((s) => [s.footage, files.get(s.footage)])),
+      stale = staleFootage(used, (paths) => hashInputs(paths, { library }), toolStamp());
+    if (stale.length) throw new Error(staleMessage(`Footage of ${source}`, stale));
     const { encodeEdit } = await import('./encode.mjs');
     const report = await encodeEdit({ spans: spans.map((s) => ({ ...s, file: files.get(s.footage) })), size: edit.size, fps: edit.fps, out: values.out, audio });
     console.log(`${report.master}: ${report.pass ? 'every check passed' : 'a check failed, see its .encode.json'}`);
@@ -433,10 +504,21 @@ async function main() {
     return 0;
   }
 
-  // assemble: the cut's frames hard-linked into one sequence, then one encode.
+  // assemble: the cut's frames hard-linked into one sequence, then one encode, only from shots that are current.
   const kind = values.draft ? 'draft' : 'master',
     frames = cutFrames(film, fps),
     out = join(cache, `assembly-${kind}`);
+  const stale = staleShots(film, kind, readState, (shot, state, k) => {
+    const recorded = k === 'draft' ? state?.draft?.inputs : state?.inputs;
+    return { shotFile: filmShotFile(film, master, shot, k), inputs: hashInputs(recorded ? Object.keys(recorded) : [], { library }), tool };
+  });
+  if (stale.length) throw new Error(staleMessage(`Shots of ${film.id}'s cut`, stale));
+  // What the assembly was rendered from: every shot's recorded inputs, for the edit's check (staleFootage).
+  const inputs = {};
+  for (const name of new Set(film.cut.map((span) => span.shot))) {
+    const state = readState(film.shots.find((s) => s.name === name));
+    Object.assign(inputs, kind === 'draft' ? state.draft.inputs : state.inputs);
+  }
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, 'frames'), { recursive: true });
   const manifests = new Map(),
@@ -456,7 +538,7 @@ async function main() {
   writeFileSync(
     join(out, 'manifest.json'),
     JSON.stringify(
-      { ...first, id: `${film.id}-${kind}`, frames: files.length, seconds: files.length / fps, probes: {}, files, output: { master: `${film.id}-${kind}.mp4`, audio: audio ?? false } },
+      { ...first, id: `${film.id}-${kind}`, frames: files.length, seconds: files.length / fps, probes: {}, files, inputs, tool, output: { master: `${film.id}-${kind}.mp4`, audio: audio ?? false } },
       null,
       2,
     ) + '\n',

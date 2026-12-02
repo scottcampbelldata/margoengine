@@ -571,6 +571,7 @@ export async function encodeShot(
           yield rgbaFrame(await decodePNG(new Uint8Array(readFileSync(join(frames, file.file)))));
       };
       // All or nothing: a failed or killed encode leaves no file at `output` (writeAtomically).
+      rmSync(`${output}.inputs.json`, { force: true });
       await writeAtomically(output, (partial) =>
         runPiped(
           ffmpeg,
@@ -579,6 +580,15 @@ export async function encodeShot(
           { timeout: encodeTimeout(count) },
         ),
       );
+      // What the footage was rendered from, beside it, for an edit's check that it is current (film.mjs staleFootage):
+      // an assembly's manifest carries its shots' recorded inputs; a shot render's names the files its page loaded,
+      // hashed here, right after the render that `--encode` follows (render.mjs itself is in the shot tool's stamp).
+      if (manifest.inputs || manifest.loaded) {
+        const { hashInputs, toolStamp } = await import('./film.mjs'),
+          { assetLibraryRoot } = await import('../../vite.config.mjs'),
+          inputs = manifest.inputs ?? hashInputs(manifest.loaded, { library: assetLibraryRoot() });
+        writeFileSync(`${output}.inputs.json`, JSON.stringify({ id: manifest.id, inputs, tool: manifest.tool ?? toolStamp() }, null, 1) + '\n');
+      }
     } finally {
       await pool.close();
     }
