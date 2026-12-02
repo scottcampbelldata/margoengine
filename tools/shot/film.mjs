@@ -251,9 +251,9 @@ export function runOn(env = process.env) {
 /**
  * The refusal of a cut whose shots were rendered on different baselines, or null: a film is assembled from one approved
  * baseline (AGENTS.md, Production and development run side by side). A shot rendered before baselines were recorded
- * counts as its own, unknown, baseline.
+ * counts as its own, unknown, baseline. With `expected` (the job's own baseline) the shots must have been rendered on it.
  */
-export function mixedBaselines(film, kind, readState) {
+export function mixedBaselines(film, kind, readState, expected = process.env.MARGO_BASELINE) {
   const by = new Map();
   for (const name of new Set(film.cut.map((span) => span.shot))) {
     const state = readState(film.shots.find((s) => s.name === name)),
@@ -261,6 +261,12 @@ export function mixedBaselines(film, kind, readState) {
       baseline = record?.baseline ?? '(unrecorded)';
     by.set(baseline, [...(by.get(baseline) ?? []), name]);
   }
+  // The job's own baseline (the runner's MARGO_BASELINE), not the film's baseline file: a cut rendered on another
+  // commit than the one assembling it is refused, so the record, the reuse checks and the assembly agree.
+  const [only] = by.keys(),
+    same = (a, b) => a.startsWith(b) || b.startsWith(a);
+  if (by.size === 1 && expected && !same(only, expected))
+    return `Shots of ${film.id}'s cut were rendered on ${only.slice(0, 10)}, but this job runs on ${expected.slice(0, 10)}; render them on its baseline or run it on theirs`;
   if (by.size < 2) return null;
   return `Shots of ${film.id}'s cut were rendered on ${by.size} baselines; render them on one first: ${[...by].map(([b, names]) => `${b.slice(0, 10)}: ${names.join(', ')}`).join('; ')}`;
 }

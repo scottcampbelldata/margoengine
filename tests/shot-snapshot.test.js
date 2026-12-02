@@ -179,3 +179,14 @@ test('a snapshot whose build fails fails the job, never marked ready; empty rend
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// Draft 02's baseline file once named another commit than its jobs (45a88c07b0 against 5be7322ac4): an assembly checks
+// its cut against its own job's baseline, not the file, and refuses a cut rendered on another commit.
+test("an assembly refuses a cut rendered on another commit than its own job's baseline", () => {
+  const film = { id: 'harbour', shots: [{ name: 'a' }, { name: 'b' }], cut: [{ shot: 'a' }, { shot: 'b' }] },
+    states = { a: { draft: { baseline: '5be7322ac4f0ede0' } }, b: { draft: { baseline: '5be7322ac4f0ede0' } } },
+    read = (s) => states[s.name];
+  assert.equal(mixedBaselines(film, 'draft', read, '5be7322ac4'), null);
+  assert.match(mixedBaselines(film, 'draft', read, '45a88c07b03e14e8'), /rendered on 5be7322ac4, but this job runs on 45a88c07b0/);
+  assert.equal(mixedBaselines(film, 'draft', read, undefined), null);
+});
