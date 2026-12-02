@@ -229,6 +229,18 @@ async function listOwnedPids(browser, listMs) {
 }
 
 /**
+ * Every process of a Chromium this module launched: the browser (its host's pid) and the processes CDP lists for it
+ * (SystemInfo.getProcessInfo: the GPU, network and renderer processes), read before it is closed, so a caller can wait
+ * until the kernel has finished with all of them before it opens the next browser (tools/shot/relaunch.mjs
+ * closeAndReap, KB-SHOT-RELAUNCH2). [] for another engine, a closed browser or a listing that does not answer in time.
+ */
+export async function browserProcessIds(browser, listMs = LIST_PROCESSES_MS) {
+  if (!browser) return [];
+  const listed = await listOwnedPids(browser, listMs);
+  return [...new Set([ownedHosts.get(browser)?.pid, ...(listed ?? [])])].filter((pid) => Number.isInteger(pid) && pid > 0);
+}
+
+/**
  * How long a close waits for the host's word that the ended processes are gone before it moves on without it. Not a
  * budget: nothing fails when it runs out. The host keeps waiting (`REAP_MS`) and records any survivor in `HOST_LOG`.
  * Measured exits after `TerminateProcess` on the workstation: 65 ms to 1.2 s beside the batches, 8.7 s beside `verify`.

@@ -171,20 +171,24 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** the check expects `[true, true, true]` and says why; the doc names the far ring. The check is its own
   regression.
 
-### Open 2026-12-01: after a long shot, every in-process relaunch gets no GPU; a new process a minute later gets one (KB-SHOT-RELAUNCH2, tools/shot)
+### Fixed 2026-12-02: after a long shot, every in-process relaunch got no GPU; a new process a minute later got one (KB-SHOT-RELAUNCH2, tools/shot)
 
 - **Repro:** dev PC over SSH (session 0), `node tools/shot/film.mjs render last-train-full.film.json --draft` for
   several chapters in one process (2026-12-01, RENDER lane): full-2 (4,656 frames) and full-3 (1,128) rendered, then the
   next chapter's launch answered `no-webgpu-adapter` on all three of `withRelaunch`'s tries, 30 s apart, twice in a row.
-  The same chapter in a new node process, started 90 s later, got the RTX A6000 every time (nine chapters, one process
-  each). Launches in a fresh process fail about one in four; these failed three in three.
-- **Cause (not proven):** session 0's desktop heap. Each Chromium GPU process takes desktop heap in the non-interactive
-  window station, and the one that drew the long shot seems not to give it back until its parent node process exits;
-  the SSH lockups of the same evening came from the same session's leftover processes, and Scott raised the session-0
-  desktop heap (SharedSection) for the next reboot. To be confirmed after that reboot.
-- **Workaround:** one node process per chapter, with a pause between (the RENDER lane's job scripts).
-- **Fix to make:** `withRelaunch` should end the browser's whole process tree (GPU and utility processes) before its
-  wait, and say so when an adapter is refused three times in a row in one process; then a test that the tree is gone.
+  The same chapter in a new node process, started 90 s later, got the RTX A6000 every time.
+- **Cause:** a browser's close ends its processes at once, but Windows frees a process (handles, address space, the
+  GPU driver's share) only when the kernel has torn it down, 65 ms to over 30 s on this machine
+  (scripts/support/browser-host.mjs); the close waited 10 s (`TEARDOWN_GRACE_MS`) and moved on. The GPU process that drew a
+  long shot was still being torn down when the next shot's browser opened, and in session 0, whose desktop heap was
+  also small (raised by Scott on 2026-12-01, SharedSection 1024,20480,4096), that browser got no adapter; the three
+  relaunches all fell inside the same teardown.
+- **Fix:** tools/shot/relaunch.mjs `closeAndReap`: every close of a shot's browser (a relaunch, and the end of each
+  shot) first lists the browser's whole process tree (scripts/lib/browser.mjs `browserProcessIds`: its pid and CDP's
+  process list), closes it, and waits until each process is gone (`reapTree`: the process object signalled on Windows,
+  up to 120 s), naming any still there. The relaunch logic moved out of render.mjs (whose bytes are the shot tool's
+  stamp). Regression: `tests/shot-relaunch.test.js` (the close returns only after the tree is reaped; a real process is
+  waited for). To confirm on dev: chapters rendered in one process after the reboot.
 
 ### Fixed 2026-12-01: a render whose browser got no GPU stopped, and one whose GPU device was lost went on drawing (KB-SHOT-RELAUNCH1, tools/shot)
 

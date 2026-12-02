@@ -29,6 +29,7 @@ import {
   shutterShare,
 } from './shot-file.mjs';
 import { shotBrowser } from './platform.mjs';
+import { closeAndReap, withRelaunch } from './relaunch.mjs';
 
 /**
  * A jittered shot's sub-pixel offsets, one [x, y] in canvas pixels (x right, y down) for each of its sub-frames: drawn
@@ -733,39 +734,8 @@ function copyPrecise(out, record, copy) {
   return copy;
 }
 
-/** How many times a render opens a new browser after one got no GPU or lost it, and how long it waits first. */
-export const RELAUNCHES = 3;
-export const RELAUNCH_WAIT_MS = 30_000;
-
-/**
- * The code of a failure a new browser recovers from, or null: `no-webgpu-adapter` (scripts/browser.js: the browser's
- * GPU process gave no adapter, as a launch in Windows session 0 now and then does, docs/known-bugs.md) or
- * `gpu-device-lost` (the page's device was lost mid-render; shotStep stops before a black or half-drawn frame is kept).
- */
-export function relaunchCode(error) {
-  if (error?.code === 'no-webgpu-adapter') return 'no-webgpu-adapter';
-  if (error?.code === 'gpu-device-lost' || /gpu-device-lost/.test(error?.message ?? '')) return 'gpu-device-lost';
-  return null;
-}
-
-/**
- * Runs `run`; when it fails with a relaunch code (relaunchCode) it closes the browser, waits `wait` ms and runs again,
- * at most `limit` times, saying so through `log`. A render's progress file lets the next run go on where this one
- * stopped. Any other failure, and the last of the coded ones, is thrown as it came, the code on it.
- */
-export async function withRelaunch({ run, close, log = () => {}, limit = RELAUNCHES, wait = RELAUNCH_WAIT_MS }) {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await run();
-    } catch (error) {
-      const code = relaunchCode(error);
-      if (!code || attempt >= limit) throw code && !error.code ? Object.assign(error, { code }) : error;
-      log(`${code}: ${error.message.split(/\r?\n/)[0]}; a new browser in ${wait / 1000} s (${attempt + 1} of ${limit})`);
-      await close();
-      await new Promise((resolve) => setTimeout(resolve, wait));
-    }
-  }
-}
+// The relaunch logic lives in relaunch.mjs (out of this file, whose bytes are in the shot tool's stamp); kept here too.
+export { RELAUNCHES, RELAUNCH_WAIT_MS, relaunchCode, withRelaunch } from './relaunch.mjs';
 
 /**
  * Renders a shot twice and checks the two renders match frame for frame. Writes `out/frames`,
@@ -790,10 +760,11 @@ export async function shoot(file, { out, output, source, runs = 2, check = 'ever
   const relaunching = (run) =>
     withRelaunch({
       run: async () => run((browser ??= await openShotPage(file))),
+      // The old browser's processes are torn down before the next opens (KB-SHOT-RELAUNCH2).
       close: async () => {
         const closing = browser;
         browser = undefined;
-        await closing?.close();
+        await closeAndReap(closing, { log });
       },
       log,
     });
@@ -977,7 +948,8 @@ export async function shoot(file, { out, output, source, runs = 2, check = 'ever
     for (const name of ['progress-a.json', 'progress-b.json']) rmSync(join(out, name), { force: true });
     return manifest;
   } finally {
-    await browser?.close();
+    // Torn down before the caller opens the next browser (the next shot of a film, KB-SHOT-RELAUNCH2).
+    await closeAndReap(browser, { log });
   }
 }
 

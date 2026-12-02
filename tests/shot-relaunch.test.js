@@ -4,7 +4,9 @@
 // (withRelaunch), for that and for no-webgpu-adapter, a bounded number of times; any other failure stands.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { relaunchCode, shotStep, withRelaunch } from '../tools/shot/render.mjs';
+import { closeAndReap, reapTree } from '../tools/shot/relaunch.mjs';
 
 const adapterless = () => Object.assign(new Error('no-webgpu-adapter (windows-session-0): no adapter'), { code: 'no-webgpu-adapter' });
 
@@ -83,4 +85,45 @@ test('shotStep stops with gpu-device-lost once the page has lost a GPU device, b
   } finally {
     delete globalThis.__margoShot;
   }
+});
+
+// KB-SHOT-RELAUNCH2: after a long shot, every in-process relaunch in session 0 got no adapter while a new process got
+// one: the closed browser's GPU process was still being torn down by the kernel when the next browser opened. A close
+// now lists the browser's processes first and waits until each is gone (closeAndReap, reapTree).
+
+test('closeAndReap lists the browser tree, closes it, and returns only once the tree is torn down', async () => {
+  const calls = [];
+  let reaped = false;
+  const left = await closeAndReap(
+    { close: async () => calls.push('close') },
+    {
+      list: async () => (calls.push('list'), [101, 202]),
+      reap: async (pids, waitMs, { sinceMs }) => {
+        calls.push(`reap ${pids.join(',')}`);
+        assert.ok(sinceMs <= Date.now());
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        reaped = true;
+        return [202];
+      },
+      log: (line) => calls.push(line),
+      waitMs: 1000,
+    },
+  );
+  assert.ok(reaped, 'the close waits for the teardown');
+  assert.deepEqual(left, [202]);
+  assert.deepEqual(calls, ['list', 'close', 'reap 101,202', 'browser processes 202 were still being torn down 1 s after the close']);
+  assert.deepEqual(await closeAndReap(undefined), []);
+});
+
+test('reapTree waits for a process to be gone, and names one still running when its time is up', async () => {
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+  await new Promise((resolve) => child.once('spawn', resolve));
+  const since = Date.now() + 1000;
+  try {
+    assert.deepEqual(await reapTree([child.pid], 300, { sinceMs: since }), [child.pid]);
+  } finally {
+    child.kill();
+  }
+  assert.deepEqual(await reapTree([child.pid], 20_000, { sinceMs: since }), []);
+  assert.deepEqual(await reapTree([], 20_000), []);
 });
