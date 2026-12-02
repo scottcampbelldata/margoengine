@@ -64,6 +64,11 @@ Scott's rule (2026-11-16), a hard rule that cannot be ignored or refused: no twe
   settings. A change it does not depend on (the CAD kernel, a doc) never makes a shot stale. Re-render first; spend GPU
   time on fixed shots, never on packaging old ones. The shot tool checks this before assembly.
 - Every fix to something Scott saw is checked on real frames of the next render before it counts as done.
+- Measure before changing anything to fix a failure (Scott, 2026-12-02, after seven speculative attempts at one
+  stall): find where it fails with logged stages or a bisect against the last good run, then fix that cause. Never cut
+  visual quality (a lower count, a smaller budget, a feature switched off) to work around an unrelated defect, and
+  make no speculative optimisation without a measurement that shows it is needed. A limit added on a guess the
+  measurements disprove is removed.
 - Repeats: an assembled cut fails when a run of one second or more of moving footage appears again elsewhere in the
   cut. Holds, still frames, title cards and repeats marked as intentional in the edit pass.
 - Lighting intent: tone and darkness checks follow each scene's declared lighting (day, overcast, dusk, night, storm,
