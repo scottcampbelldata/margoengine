@@ -500,6 +500,44 @@ for (const { name, primitives } of modelLightmapMeshes(model))
 engine.start();
 ```
 
+### Sizing a model's bake and gathering its scene: `lightmapSize` and `bakeOccluders`
+
+`lightmapSize(model, record, { texelsPerMetre = 2, scale = 1, min = 128, max = 2048 })` (`./mesh`) gives the texels a
+side of one record's square lightmap. The asset's own size comes first: a node's `extras["margo:lightmapSize"]`, the
+width its modeller unwrapped the UV1 charts for (padding made for that size bleeds at a smaller one), times `scale`,
+at most `max`. Without it, the texel density sets the size: the square root of the record's surface area times
+`texelsPerMetre` times `scale`, rounded up to a power of two and held to [`min`, `max`], so a station and a shed show the
+same light detail a metre. `scale: 2` bakes a higher tier at twice the texels a side.
+
+`bakeOccluders(records, target, { near = 300, margin = 60, albedo, instancedAlbedo })` gives a baker the scene round
+one target: every other record with a vertex or an instance within `near` metres of the target's footprint (its x and z
+extent plus `margin`), an instanced record's copies expanded each where it stands, with their reflectance, and the
+footprint (`centre`, `half`) for a ground the caller lays under it. `near: Infinity` keeps everything (a vehicle's own
+fittings, say). Pass the occluders to `GPULightmapBaker.create(engine, target.mesh, { occluders })`.
+
+```js
+import { bakeOccluders, lightmapSize } from 'margoengine/lightmap/mesh';
+
+// Two records as modelLightmapMeshes gives them: a 40 m x 20 m platform the modeller sized, and a shed beside it.
+const quad = (node, x, w, d) => ({
+  node,
+  name: `node${node}`,
+  primitives: [node],
+  mesh: {
+    positions: new Float32Array([x, 0, 0, x + w, 0, 0, x + w, 0, d, x, 0, d]),
+    uv1: new Float32Array(8),
+    indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+  },
+});
+const model = { asset: { doc: { nodes: [{ name: 'platform', extras: { 'margo:lightmapSize': 256 } }, { name: 'shed' }] } }, primitives: [] };
+const platform = quad(0, 0, 40, 20), shed = quad(1, 45, 6, 4);
+
+console.log(lightmapSize(model, platform, { scale: 2 })); // 512: the modeller's 256, twice for the film tier
+console.log(lightmapSize(model, shed)); // 128: 24 m^2 at 2 texels a metre, held to the floor
+const { occluders, centre, half } = bakeOccluders([platform, shed], platform);
+console.log(occluders.length, centre, half); // 1 [ 20, 10 ] 80
+```
+
 ### Per-instance lightmaps: `instanceAtlas` and `applyInstancedLightmap`
 
 Eighty copies of one seat drawn as one instanced mesh each need their own light: the one by the window is lit, the one

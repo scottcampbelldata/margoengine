@@ -148,6 +148,21 @@ returns `{device, textures: {name: GPUTexture}}`, for example `SceneTargets` out
 `water` itself from `geometry` and `shot.horizon`. A page must draw from its frame loop and the clock it is given: anything
 timed by `setTimeout`, workers or other sources the tool does not control fails the determinism check.
 
+## Baking a scene's light
+
+`tools/shot/bake.mjs` keeps a scene's lightmaps beside it so its player draws them and bakes nothing at load. The scene's
+page owns the bake (its lights, sky, ground and which meshes, through `@margoengine/lightmap`: `GPULightmapBaker`, sized by
+`lightmapSize`, its scene from `bakeOccluders`) and exposes it as `showcase.bake({ passes, only })` resolving to
+`{ files: { name: bytes }, manifest: { entries: [{ file, ... }] } }` when opened with `?capture=1&bake=1`. The tool opens
+the page headless, calls it, checks the result (`checkBake`: every manifest entry's file given, plain file names) and
+writes the files and `manifest.json` into `--out`. A browser that got no GPU is relaunched as a shot's is.
+
+```sh
+node tools/shot/bake.mjs examples/showcase-films/last-train.html --out <cache>/bakes/film --passes 512
+```
+
+Tests: tests/shot-bake.test.js.
+
 ## Review copies
 
 `tools/shot/review.mjs` makes what a reviewer looks at, from a finished cut or render (ffmpeg on the CPU, no GPU):

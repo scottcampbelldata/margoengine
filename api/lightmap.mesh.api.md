@@ -8,6 +8,19 @@ import { RectAreaLight } from "@margoengine/math";
 
 export { BakeLight } from "@margoengine/bvh";
 
+export interface BakeOccluder {
+    positions: Float32Array;
+    indices: Uint32Array;
+    albedo: [number, number, number];
+}
+
+export interface BakeOccluderOptions {
+    near?: number;
+    margin?: number;
+    albedo?: [number, number, number];
+    instancedAlbedo?: [number, number, number];
+}
+
 export interface InstanceAtlas {
     mesh: LightmapMesh;
     width: number;
@@ -71,6 +84,13 @@ export interface LightmapRectLight extends RectAreaLight {
     power?: number;
 }
 
+export interface LightmapSizeOptions {
+    texelsPerMetre?: number;
+    scale?: number;
+    min?: number;
+    max?: number;
+}
+
 export interface MeshLightmap {
     width: number;
     height: number;
@@ -130,7 +150,15 @@ export interface TubeLight {
 
 export function bakeMeshLightmap(mesh: LightmapMesh, options?: MeshLightmapOptions): Promise<MeshLightmap>;
 
+export function bakeOccluders(records: readonly ModelLightmapMesh[], target: ModelLightmapMesh, options?: BakeOccluderOptions): {
+    occluders: BakeOccluder[];
+    centre: [number, number];
+    half: number;
+};
+
 export function instanceAtlas(mesh: LightmapMesh, matrices: ArrayLike<number>, options?: InstanceAtlasOptions): InstanceAtlas;
+
+export function lightmapSize(model: LightmapModelSource, record: ModelLightmapMesh, options?: LightmapSizeOptions): number;
 
 export function modelLightmapMeshes(model: LightmapModelSource, filter?: (name: string, node: number) => boolean): ModelLightmapMesh[];
 
@@ -143,5 +171,6 @@ interface ModelNode {
     readonly translation?: readonly number[];
     readonly rotation?: readonly number[];
     readonly scale?: readonly number[];
+    readonly extras?: Readonly<Record<string, unknown>>;
 }
 ```

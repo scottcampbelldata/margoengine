@@ -194,6 +194,7 @@ interface ModelNode {
   readonly translation?: readonly number[];
   readonly rotation?: readonly number[];
   readonly scale?: readonly number[];
+  readonly extras?: Readonly<Record<string, unknown>>;
 }
 /**
  * What {@link modelLightmapMeshes} reads of a model loaded by `@margoengine/gltf/pbr`'s `loadGLTF`: the glTF document
@@ -361,4 +362,133 @@ export function modelLightmapMeshes(
     out.push(entry);
   }
   return out;
+}
+
+/** Options of {@link lightmapSize}. */
+export interface LightmapSizeOptions {
+  /** Texels a metre along a side of the mesh's surface when the asset gives no size. Default 2. */
+  texelsPerMetre?: number;
+  /** Multiplies both the density and the asset's own size: 2 bakes a film tier at twice the texels a side. Default 1. */
+  scale?: number;
+  /** Smallest side for a size worked out from the area. Default 128. */
+  min?: number;
+  /** Largest side. Default 2048. */
+  max?: number;
+}
+
+/**
+ * Texels a side of a model mesh's square lightmap. The asset's own size comes first: the node's
+ * `extras["margo:lightmapSize"]`, the width its modeller unwrapped the UV1 charts for (chart padding made for that
+ * size bleeds at a smaller one), times `scale`, at most `max`. Otherwise texel density sets it: the square root of the
+ * mesh's surface area times `texelsPerMetre` times `scale`, rounded up to a power of two and clamped to [`min`, `max`],
+ * so every mesh of a scene shows about the same light detail a metre (the texels-per-unit density of Unity's
+ * "Lightmap Resolution" setting and of Unreal Engine's "Lightmap Density" view, measured here over the true area).
+ * @param model The model `modelLightmapMeshes` read the record from (for its node's extras).
+ */
+export function lightmapSize(model: LightmapModelSource, record: ModelLightmapMesh, options: LightmapSizeOptions = {}): number {
+  const { texelsPerMetre = 2, scale = 1, min = 128, max = 2048 } = options;
+  for (const [name, value] of Object.entries({ texelsPerMetre, scale, min, max }))
+    if (!(Number.isFinite(value) && value > 0)) throw new RangeError(`lightmapSize ${name} must be above 0, not ${value}`);
+  if (min > max) throw new RangeError(`lightmapSize min (${min}) must be at most max (${max})`);
+  const hint = model.asset.doc.nodes?.[record.node]?.extras?.['margo:lightmapSize'];
+  if (typeof hint === 'number' && hint > 0) return Math.min(max, hint * scale);
+  const p = record.mesh.positions,
+    ix = record.mesh.indices ?? Uint32Array.from({ length: p.length / 3 }, (_, i) => i);
+  let area = 0;
+  for (let t = 0; t + 2 < ix.length; t += 3) {
+    const a = ix[t] * 3,
+      b = ix[t + 1] * 3,
+      c = ix[t + 2] * 3,
+      u = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]],
+      v = [p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]];
+    area += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2;
+  }
+  const side = Math.sqrt(area) * texelsPerMetre * scale;
+  return Math.min(max, Math.max(min, side > 1 ? 2 ** Math.ceil(Math.log2(side)) : 1));
+}
+
+/** An occluder of a bake: triangles in the model's space and their reflectance. */
+export interface BakeOccluder {
+  positions: Float32Array;
+  indices: Uint32Array;
+  albedo: [number, number, number];
+}
+
+/** Options of {@link bakeOccluders}. */
+export interface BakeOccluderOptions {
+  /** Metres round the target's footprint (x and z) within which a mesh shades it. Default 300; Infinity keeps all. */
+  near?: number;
+  /** Margin added to the target's half extent before `near`. Default 60. */
+  margin?: number;
+  /** Reflectance of a plain mesh. Default [0.45, 0.42, 0.38]. */
+  albedo?: [number, number, number];
+  /** Reflectance of an instanced mesh's copies. Default [0.4, 0.36, 0.32]. */
+  instancedAlbedo?: [number, number, number];
+}
+
+/**
+ * The scene round one bake target as a baker's occluders: every other record (from `modelLightmapMeshes`) with a
+ * vertex or an instance within `near` metres of the target's footprint, an instanced record's copies expanded each
+ * where it stands, so a floor darkens under its benches and a wall round its racks. Far meshes are left out: a slope
+ * 300 m off neither shades nor bounces measurably onto a building and only slows the bake. Also gives the footprint
+ * (`centre` x and z, `half` extent with the margin) for a ground the caller lays under it.
+ */
+export function bakeOccluders(
+  records: readonly ModelLightmapMesh[],
+  target: ModelLightmapMesh,
+  options: BakeOccluderOptions = {},
+): { occluders: BakeOccluder[]; centre: [number, number]; half: number } {
+  const { near = 300, margin = 60, albedo = [0.45, 0.42, 0.38], instancedAlbedo = [0.4, 0.36, 0.32] } = options;
+  if (!(near >= 0) || !(margin >= 0)) throw new RangeError('bakeOccluders near and margin must be 0 or more');
+  const p = target.mesh.positions;
+  let x0 = Infinity,
+    z0 = Infinity,
+    x1 = -Infinity,
+    z1 = -Infinity;
+  for (let i = 0; i < p.length; i += 3) {
+    x0 = Math.min(x0, p[i]);
+    z0 = Math.min(z0, p[i + 2]);
+    x1 = Math.max(x1, p[i]);
+    z1 = Math.max(z1, p[i + 2]);
+  }
+  const cx = (x0 + x1) / 2,
+    cz = (z0 + z1) / 2,
+    half = Math.max(x1 - x0, z1 - z0) / 2 + margin,
+    reach = half + near;
+  const within = (o: ModelLightmapMesh) => {
+    const q = o.instances ?? o.mesh.positions,
+      step = o.instances ? 16 : 3,
+      at = o.instances ? 12 : 0;
+    for (let i = at; i < q.length; i += step) if (Math.abs(q[i] - cx) < reach && Math.abs(q[i + 2] - cz) < reach) return true;
+    return false;
+  };
+  const occluders: BakeOccluder[] = [];
+  for (const o of records) {
+    if (o === target || o.node === target.node || !within(o)) continue;
+    const count = o.mesh.positions.length / 3,
+      ix = o.mesh.indices ? Uint32Array.from(o.mesh.indices) : Uint32Array.from({ length: count }, (_, i) => i);
+    if (!o.instances) {
+      occluders.push({ positions: o.mesh.positions, indices: ix, albedo: [albedo[0], albedo[1], albedo[2]] });
+      continue;
+    }
+    const v = o.mesh.positions,
+      copies = o.instances.length / 16,
+      positions = new Float32Array(count * 3 * copies),
+      indices = new Uint32Array(ix.length * copies);
+    for (let c = 0; c < copies; c++) {
+      const m = o.instances.subarray(c * 16, c * 16 + 16);
+      for (let i = 0; i < count; i++) {
+        const x = v[i * 3],
+          y = v[i * 3 + 1],
+          z = v[i * 3 + 2],
+          to = (c * count + i) * 3;
+        positions[to] = m[0] * x + m[4] * y + m[8] * z + m[12];
+        positions[to + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+        positions[to + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+      }
+      for (let k = 0; k < ix.length; k++) indices[c * ix.length + k] = ix[k] + c * count;
+    }
+    occluders.push({ positions, indices, albedo: [instancedAlbedo[0], instancedAlbedo[1], instancedAlbedo[2]] });
+  }
+  return { occluders, centre: [cx, cz], half };
 }

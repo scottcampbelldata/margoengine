@@ -1363,25 +1363,14 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     );
   /** Bakes the station, village, viaduct and tunnel structures and the carriage bodies; returns the files to keep. */
   const bake = async ({ passes = 1024, only } = {}) => {
-    const [{ modelLightmapMeshes }, { GPULightmapBaker }, { denoiseMeshLightmap }, { encodeLightmap, lightmapFingerprint }] = await Promise.all([
+    const [{ bakeOccluders, lightmapSize, modelLightmapMeshes }, { GPULightmapBaker }, { denoiseMeshLightmap }, { encodeLightmap, lightmapFingerprint }] = await Promise.all([
       import('@margoengine/lightmap/mesh'),
       import('@margoengine/lightmap/gpu'),
       import('@margoengine/lightmap/denoise'),
       import('@margoengine/lightmap/apply'),
     ]);
+    // The film tier bakes at twice the package's texel density (4 texels a metre) and twice an asset's own size.
     const density = 2;
-    // The lane's hint (margo:lightmapSize), else about 2 texels a metre (4 on the film tier) over the mesh's area.
-    const sizeOf = (model, node, mesh) => {
-      const hint = model.asset.doc.nodes[node]?.extras?.['margo:lightmapSize'];
-      if (hint) return Math.min(2048, hint * density);
-      const p = mesh.positions, ix = mesh.indices;
-      let area = 0;
-      for (let t = 0; t < ix.length; t += 3) {
-        const a = ix[t] * 3, b = ix[t + 1] * 3, c = ix[t + 2] * 3;
-        area += Math.hypot(...cross([p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]], [p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]])) / 2;
-      }
-      return Math.min(2048, Math.max(128, 2 ** Math.ceil(Math.log2(Math.sqrt(area) * 2 * density))));
-    };
     // The sky of a clear late-winter afternoon at 1.4 km as radiance in the engine light's units (zenith deep blue,
     // a paler horizon, snow and meadow below), and the sun whose bounce the bake keeps.
     const sky = { zenith: [0.1, 0.17, 0.32], horizon: [0.28, 0.31, 0.36], ground: [0.12, 0.12, 0.11] };
@@ -1413,36 +1402,16 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       const model = bakeModels[key], meshes = modelLightmapMeshes(model, (name) => pattern.test(name) && (!only || only.test(name)));
       for (const target of meshes) {
         if (target.instances) continue;
-        const box = [Infinity, Infinity, -Infinity, -Infinity];
-        for (let i = 0; i < target.mesh.positions.length; i += 3) {
-          box[0] = Math.min(box[0], target.mesh.positions[i]);
-          box[1] = Math.min(box[1], target.mesh.positions[i + 2]);
-          box[2] = Math.max(box[2], target.mesh.positions[i]);
-          box[3] = Math.max(box[3], target.mesh.positions[i + 2]);
-        }
-        const cx = (box[0] + box[2]) / 2, cz = (box[1] + box[3]) / 2, half = Math.max(box[2] - box[0], box[3] - box[1]) / 2 + 60;
         // Everything else of the model shades the target (of the train: the target's own vehicle, its fittings
         // instanced too: seats, racks, tables), each copy where it stands, so the floor darkens under the benches and
         // the walls round the racks. The other six vehicles of the consist would only shade it through its end doors.
+        // In the valley only what stands within 300 m of the target's footprint (@margoengine/lightmap bakeOccluders).
         const everything = modelLightmapMeshes(model, (name) => name !== target.name && (key === 'train' ? name.startsWith(target.name.split('_')[0] + '_') : true));
-        // Near the target only (300 m round it): the rest of the valley is too far to shade or bounce onto it.
-        const near = (o) => {
-          const p = o.instances ?? o.mesh.positions, step = o.instances ? 16 : 3, at = o.instances ? 12 : 0;
-          for (let i = at; i < p.length; i += step) if (Math.abs(p[i] - cx) < half + 300 && Math.abs(p[i + 2] - cz) < half + 300) return true;
-          return false;
-        };
-        const occluders = [];
-        for (const o of everything.filter((o) => key === 'train' || near(o))) {
-          if (!o.instances) {
-            occluders.push({ positions: o.mesh.positions, indices: o.mesh.indices, albedo: [0.45, 0.42, 0.38] });
-            continue;
-          }
-          occluders.push({ ...expandInstances(o.mesh.positions, o.mesh.indices, o.instances), albedo: [0.4, 0.36, 0.32] });
-        }
+        const { occluders, centre: [cx, cz], half } = bakeOccluders(everything, target, { near: key === 'train' ? Infinity : 300 });
         // The valley's structures stand on the measured ground; a carriage stands on ballast 1 m under its floor.
         if (key !== 'train') occluders.push(ground(cx, cz, Math.min(half, 260), half > 120 ? 8 : 4));
         else occluders.push({ positions: new Float32Array([-3, -0.1, -60, 3, -0.1, -60, 3, -0.1, 30, -3, -0.1, 30]), indices: new Uint32Array([0, 2, 1, 0, 3, 2]), albedo: [0.25, 0.24, 0.22] });
-        const width = sizeOf(model, target.node, target.mesh);
+        const width = lightmapSize(model, target, { scale: density });
         const baker = await GPULightmapBaker.create(engine, target.mesh, {
           width,
           radiometry: 'physical',
