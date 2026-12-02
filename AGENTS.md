@@ -167,6 +167,23 @@ Scott's rule (2026-10-24): Margo never uses files from other repositories, whate
   included, each credited in `THIRD-PARTY-NOTICES.md` with source, licence and what was taken. This covers data, never
   code: Margo never wraps or ships another library (Scott, 2026-11-28: "Just don't rap anything").
 
+## Every mandatory gate fails closed (Scott, 2026-12-02)
+
+A check that cannot do its job fails; it never reports success. This holds for every package, solver, film and
+production tool. Found when `tests/film-undeclared-names.test.js` returned no findings because its checker could not
+start, so its real checks passed while checking nothing.
+
+- A missing dependency, binary or tool fails.
+- Missing test assets or fixtures fail.
+- A checker that cannot initialise (spawn error, import failure, non-zero or unknown exit, killed by a signal) fails.
+- Zero executed tests, or zero files or items checked, is not a pass.
+- Missing GPU results (no adapter, blank or uniform frames, empty readback, a skipped GPU suite) are not a pass.
+- A timeout or an interrupted check is never reported as a pass.
+
+Gates use the shared fail-closed helpers in the production tooling rather than their own spawn and catch code, and each
+failure condition has a regression test. A tool exit code that means "nothing found" (for example `git grep` exit 1) is
+distinguished from every other failure.
+
 ## Bugs: fix the cause, properly
 
 Scott's rule (2026-10-24): as few bugs as possible at release, and every fix is a proper one.
