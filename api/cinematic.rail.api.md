@@ -5,6 +5,12 @@
 ```ts
 export class RailConsist {
     readonly vehicles: readonly RailVehiclePose[];
+    time: number;
+    distance: number;
+    speed: number;
+    acceleration: number;
+    braking: boolean;
+    deceleration: number;
     constructor(options: RailConsistOptions);
     at(time: number): this;
 }
@@ -12,7 +18,7 @@ export class RailConsist {
 export interface RailConsistOptions {
     track: RailTrack;
     vehicles: readonly RailVehicle[];
-    distance: (time: number) => number;
+    run: RailMotion;
     ride?: Omit<RideOptions, 'vehicle'> | null;
 }
 
@@ -23,6 +29,13 @@ export interface RailFrame {
     readonly right: Float64Array;
 }
 
+export interface RailMotion {
+    readonly start?: number;
+    distance(time: number): number;
+    speed(time: number): number;
+    acceleration(time: number): number;
+}
+
 export interface RailPart {
     readonly position: Float64Array;
     readonly quaternion: Float64Array;
@@ -30,6 +43,8 @@ export interface RailPart {
         readonly position: Float64Array;
         readonly quaternion: Float64Array;
     };
+    readonly velocity: Float64Array;
+    readonly acceleration: Float64Array;
 }
 
 export class RailRun {
@@ -40,6 +55,11 @@ export class RailRun {
     constructor(options: RailRunOptions);
     distance(time: number): number;
     speed(time: number): number;
+    acceleration(time: number): number;
+    stands(): {
+        from: number;
+        to: number;
+    }[];
 }
 
 export interface RailRunOptions {
@@ -69,6 +89,12 @@ export class RailTimetable {
     run(time: number): RailRun;
     distance(time: number): number;
     speed(time: number): number;
+    acceleration(time: number): number;
+    get start(): number;
+    stands(): {
+        from: number;
+        to: number;
+    }[];
 }
 
 export class RailTrack {
@@ -95,6 +121,11 @@ export interface RailTrackOptions {
         readonly from: number;
         readonly to: number;
     }[];
+    designCant?: {
+        readonly speed: number;
+        readonly max?: number;
+        readonly window?: number;
+    };
 }
 
 export interface RailVehicle {
@@ -107,8 +138,18 @@ export interface RailVehicle {
 export interface RailVehiclePose {
     readonly body: RailPart;
     readonly bogies: readonly RailPart[];
-    readonly wheelsets: readonly (readonly RailPart[])[];
+    readonly wheelsets: readonly (readonly RailWheelsetPart[])[];
     readonly ride: VehicleRide | null;
+    readonly distance: number;
+    readonly cant: number;
+    readonly roll: number;
+    readonly felt: Float64Array;
+    readonly lateral: number;
+}
+
+export interface RailWheelsetPart extends RailPart {
+    readonly spin: number;
+    readonly spinRate: number;
 }
 
 // Not exported from this entry, but used by the exports above:
@@ -130,6 +171,8 @@ interface VehiclePose {
     readonly position: ArrayLike<number>;
     readonly forward: ArrayLike<number>;
     readonly up: ArrayLike<number>;
+    readonly velocity?: ArrayLike<number>;
+    readonly acceleration?: ArrayLike<number>;
 }
 
 class VehicleRide {

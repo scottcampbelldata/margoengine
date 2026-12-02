@@ -20,6 +20,8 @@ export interface VehiclePose {
     readonly position: ArrayLike<number>;
     readonly forward: ArrayLike<number>;
     readonly up: ArrayLike<number>;
+    readonly velocity?: ArrayLike<number>;
+    readonly acceleration?: ArrayLike<number>;
 }
 
 export class VehicleRide {

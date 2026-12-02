@@ -26,6 +26,12 @@ export interface VehiclePose {
   readonly position: ArrayLike<number>;
   readonly forward: ArrayLike<number>;
   readonly up: ArrayLike<number>;
+  /**
+   * The vehicle's own velocity (m/s) and acceleration (m/s^2) in the world, from the simulation that moves it (a
+   * RailConsist's run). Given both, the ride reads them instead of differencing positions 1/60 s apart.
+   */
+  readonly velocity?: ArrayLike<number>;
+  readonly acceleration?: ArrayLike<number>;
 }
 
 /** Settings of a {@link VehicleRide}. */
@@ -207,11 +213,13 @@ export class VehicleRide {
   /** Reads the vehicle around `time`: its unit frame into `basis`, its specific force into `force`, felt lateral and
    * forward over g and speed into `felt`, and its origin at `time` into `p[1]`. */
   private kinematics(time: number): void {
-    const t = Math.max(time, DIFF),
-      [a, b, c] = this.p,
-      m = this.basis;
-    for (let k = 0; k < 3; k++) {
-      const pose = this.vehicle(t + (k - 1) * DIFF);
+    const [a, b, c] = this.p,
+      m = this.basis,
+      own = this.vehicle(time),
+      given = own?.velocity && own?.acceleration,
+      t = given ? time : Math.max(time, DIFF);
+    for (let k = given ? 1 : 0; k < (given ? 2 : 3); k++) {
+      const pose = k === 1 && t === time ? own : this.vehicle(t + (k - 1) * DIFF);
       for (let i = 0; i < 3; i++) this.p[k][i] = Number(pose?.position?.[i]);
       if (k === 1)
         for (let i = 0; i < 3; i++) {
@@ -233,17 +241,14 @@ export class VehicleRide {
       forward = 0,
       speed = 0;
     for (let i = 0; i < 3; i++) {
-      // Specific force: acceleration less gravity (world y up).
-      const f = (a[i] - 2 * b[i] + c[i]) / (DIFF * DIFF) + (i === 1 ? G : 0);
+      // Specific force: acceleration less gravity (world y up), the vehicle's own or by central differences.
+      const f = (given ? Number(own.acceleration![i]) : (a[i] - 2 * b[i] + c[i]) / (DIFF * DIFF)) + (i === 1 ? G : 0);
       this.force[i] = f;
       lateral += f * m[i];
       forward += f * m[6 + i];
-      speed += ((c[i] - a[i]) / (2 * DIFF)) ** 2;
+      speed += (given ? Number(own.velocity![i]) : (c[i] - a[i]) / (2 * DIFF)) ** 2;
     }
-    if (time !== t) {
-      const pose = this.vehicle(time);
-      for (let i = 0; i < 3; i++) b[i] = Number(pose?.position?.[i]);
-    }
+    if (time !== t) for (let i = 0; i < 3; i++) b[i] = Number(own?.position?.[i]);
     if (!(fl > 0 && ul > 0) || ![...m, ...b, lateral, forward, speed].every(Number.isFinite))
       throw new RangeError('Invalid vehicle pose; return a finite position and non-parallel forward and up');
     this.felt[0] = lateral / G;

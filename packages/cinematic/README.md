@@ -415,7 +415,7 @@ Where the numbers come from:
 `RailTrack` and `RailConsist` put a whole train on its rails for a shot. Every wheelset rolls on the rail heads, each bogie frame sits on its wheelsets, and only the car bodies ride on their springs (`VehicleRide`), so the body leans out of a curve and dips when braking while the wheels never leave the rails. Give the track as top-of-rail points along its centreline, at any spacing (a survey's uneven samples are fine), with an optional cant at each point; the train's place is a distance along it over time.
 
 ```ts
-import {RailConsist, RailTrack} from 'margoengine/cinematic/rail';
+import {RailConsist, RailRun, RailTrack} from 'margoengine/cinematic/rail';
 // 400 m of line: straight, then a 200 m radius curve to the right, canted 0.06 rad, every 2 m.
 const points: number[][] = [], cant: number[] = [];
 for (let i = 0, x = 0, z = 0, heading = 0; i < 200; i++) {
@@ -433,7 +433,7 @@ const train = new RailConsist({
     {bogies: [-2.9, -10.1], axles: [1.2, -1.2], wheelRadius: 0.47, origin: -6.5},
     {bogies: [-15.9, -27.9], axles: [0.9, -0.9], wheelRadius: 0.35},
   ],
-  distance: (t) => 40 + 12 * t, // 12 m/s
+  run: new RailRun({start: 0, from: 40, speed: 12}), // 12 m/s
   ride: {rider: 'seated', seed: 3},
 });
 train.at(14);
@@ -449,6 +449,7 @@ console.log(carriage.bogies[0].local.position, carriage.wheelsets[0][1].local.qu
 | `cant` | `0` | Radians per point, positive raising the left rail. |
 | `chainage` | the distance | Each point's chainage, the survey's own running metre, increasing. A survey's chainage is not always the curve's length: its pieces can meet with a gap. |
 | `structures` | none | `{type, from, to}` by chainage: tunnels, viaducts, stations. |
+| `designCant` | none | `{speed, max = 0.107, window = 20}`: with no `cant`, the equilibrium cant for `speed` m/s (tan = v^2 / gR, outer rail raised), at most `max` radians (EN 13803: 160 mm over 1500 mm), read over the curvature window so it ramps over the transitions. |
 
 `at(distance)` gives the rail-top centre and the unit `forward`, `up` and `right` there, running straight on past either end; `length` is the track's length, `distances` and `chainages` each point's. `distanceAt(chainage)` and `chainageAt(distance)` convert, linear between points. `nearest(point)` is the distance of the track under a point, in plan. `curvature(distance, window = 20)` is the plan curvature per metre, positive to the left, over a window of metres. `structures` lists the structures with their `start` and `end` distances; `structureAt(distance, type?)` finds one; `cover(distance, type, fade = 10)` says how far a point is inside one, 0 to 1, faded over `fade` metres either side of its ends (a carriage's lamps in a tunnel).
 
@@ -480,10 +481,10 @@ console.log(track.chainageAt(timetable.distance(40))); // 380, standing
 | `vehicles[].axles` | `[1.25, -1.25]` | Each axle's offset from its bogie centre, front first. |
 | `vehicles[].wheelRadius` | `0.46` | Wheel radius on the tread, metres. |
 | `vehicles[].origin` | midway between the end bogies | Where the body model's origin (at rail level) is along the train. |
-| `distance` | required | `(time) => metres`: the reference point's distance along the track. Keep it smooth; the ride reads its accelerations. |
+| `run` | required | A `RailRun` or `RailTimetable` (or any `{distance, speed, acceleration}` of time): how the reference point moves. The ride starts at its `start` and reads its velocity and acceleration. |
 | `ride` | `{}` | `VehicleRide`'s options for the bodies (vehicle k's seed is `seed + k`), or `null` for bodies fixed on their bogies. |
 
-After `at(time)`, each of `vehicles` has `body`, `bogies` and `wheelsets` (per bogie), each with a world `position` and `quaternion` (`[x, y, z, w]`, the part's +x left, +y up, +z forward) and the same in its parent's frame as `local` (the body's is the world): a bogie's origin is at rail level under its pivot, a wheelset's on its axle, turned by the distance rolled. `ride` is the body's `VehicleRide` (`toWorld`, `gravity`, `roll`, `pitch`), or null.
+After `at(time)`, each of `vehicles` has `body`, `bogies` and `wheelsets` (per bogie), each with a world `position` and `quaternion` (`[x, y, z, w]`, the part's +x left, +y up, +z forward) and the same in its parent's frame as `local` (the body's is the world): a bogie's origin is at rail level under its pivot, a wheelset's on its axle, turned by the distance rolled. Every part also has its world `velocity` and `acceleration` from the run; a wheelset its `spin` and `spinRate`. Each vehicle has its `distance`, the track's `cant` under it, its `roll` from level (cant plus its ride), `felt` (gravity felt in the body on its axes: what straps, curtains and a cup hang or slide along) and `lateral`, the uncompensated lateral acceleration (`felt[0]`). The consist has the train's `time`, `distance`, `speed`, `acceleration`, `braking` and `deceleration`, for sound and particles. `ride` is the body's `VehicleRide` (`toWorld`, `roll`, `pitch`), or null.
 
 How it is built:
 

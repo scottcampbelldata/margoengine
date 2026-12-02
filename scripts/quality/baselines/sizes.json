@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25642186,
+  "total": 25643176,
   "history": [
     {
       "date": "2026-10-24",
@@ -17755,6 +17755,12 @@
       "commit": "HEAD",
       "reason": "terrain/height-grid 2076 to 4523 B gzip measured (ceiling 1641 to 4088): alpineGroundWeights (meadow, scree, rock, snow and forest floor by slope, height, aspect and canopy), GROUND_ALBEDO and matchAlbedo (layer photographs brought to measured albedos), footingClearance (structures standing clear of the drawn ground), nestedHeightField, groundImage and layerTextures (nested surveys, images over the ground and the layer array), the CPU ground preparation of a surveyed terrain that sits with gridLayerWeights; a separate entry would split one workflow and duplicate the grid validation. Terrain, stream, core and stage unchanged by it.",
       "grew": 1
+    },
+    {
+      "date": "2026-12-02",
+      "commit": "HEAD",
+      "reason": "cinematic/rail 5262 to 6197 B gzip (ceiling 5518 to 6453): RailConsist becomes the train's one state (run option, every part's velocity and acceleration, wheelset spin, braking and deceleration, each car's cant, roll, felt gravity and lateral acceleration) and RailTrack designs cant from its curves; cinematic/ride 2139 to 2194 B (ceiling 2395 to 2450): VehicleRide reads a pose's own velocity and acceleration. A split would put the state a consumer needs in a second entry beside the consist that computes it. Core and stage unchanged.",
+      "grew": 2
     }
   ],
   "items": {
@@ -17940,8 +17946,8 @@
     "@margoengine/cinematic/noise": 1612,
     "@margoengine/cinematic/ortho": 3133,
     "@margoengine/cinematic/physical-lens": 842,
-    "@margoengine/cinematic/rail": 5518,
-    "@margoengine/cinematic/ride": 2395,
+    "@margoengine/cinematic/rail": 6453,
+    "@margoengine/cinematic/ride": 2450,
     "@margoengine/clustered": 19505,
     "@margoengine/clustered/area": 14762,
     "@margoengine/clustered/area-shapes": 13202,

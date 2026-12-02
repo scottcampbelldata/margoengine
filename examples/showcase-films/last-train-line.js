@@ -2,7 +2,7 @@
 // both use. The film's own values live here (where the train stops, how fast each run goes, the consist's wheels);
 // the track, its structures, the runs and the timetable are @margoengine/cinematic/rail's. Engine-only, no GPU, so the
 // sound and its tests run it in Node.
-import { RailRun, RailTimetable, RailTrack } from '@margoengine/cinematic/rail';
+import { RailConsist, RailRun, RailTimetable, RailTrack } from '@margoengine/cinematic/rail';
 
 /** The locomotive's front buffer stops at this chainage, by the station platform. */
 export const STOP = 3462;
@@ -16,16 +16,27 @@ export const FOREST_CAMERA = [-1087.39, 1311.83, 2091.69];
 export const WHEELBASE = { Loco: 2.4, other: 1.8 };
 /** Wheel radius on the tread, metres, as the train model's wheelset nodes stand. */
 export const WHEEL_RADIUS = { Loco: 0.47, other: 0.35 };
+/**
+ * The line's cant, designed from its curves (the survey gives none): balanced for 12 m/s (43 km/h, the line speed of the
+ * film's runs), at most 0.095 rad, 100 mm over the metre gauge's 1055 mm rail-centre base (the metre-gauge limit
+ * found, 90 to 100 mm; no Rhaetian Railway figure was found).
+ */
+export const CANT = { speed: 12, max: 0.095 };
 
 /**
  * The valley lane's track-centreline.json as a RailTrack: top of rail every `spacing` m of chainage, its tunnel and
- * viaducts, and the station's platform, all by chainage.
+ * viaducts, and the station's platform, all by chainage; its cant from the data, or designed from the curves (CANT).
  */
 export function line(data) {
   const structures = data.structures.map((s) => ({ type: s.type, from: s.c0, to: s.c1 }));
   const platform = data.station?.platform_chainage;
   if (platform) structures.push({ type: 'station', from: platform[0], to: platform[1] });
-  return new RailTrack({ points: data.centreline, chainage: data.centreline.map((_, i) => i * data.spacing), structures });
+  return new RailTrack({
+    points: data.centreline,
+    chainage: data.centreline.map((_, i) => i * data.spacing),
+    structures,
+    ...(data.cant ? { cant: data.cant } : { designCant: CANT }),
+  });
 }
 
 /**
@@ -95,7 +106,27 @@ export function timetable(track) {
     distance: (t) => table.distance(t),
     front: (t) => track.chainageAt(table.distance(t)),
     speed: (t) => table.speed(t),
+    acceleration: (t) => table.acceleration(t),
     run: (t) => table.run(t),
     centre: (vehicle, t) => track.chainageAt(table.distance(t) + vehicle.rail.origin),
+  };
+}
+
+/**
+ * The train's state, the one source for the picture and the sound: a RailConsist per run (each run's bodies ride
+ * from its start; vehicle k of run i rides with seed 31 i + k), and `at(t)` the consist of the run at story time t,
+ * placed: speed, acceleration, braking and deceleration, and every car's, bogie's and wheelset's pose and motion.
+ * `ride` null for the sound, which needs no body sway.
+ */
+export function trainState(track, train, times, ride = { rider: 'seated', ratedSpeed: 15 }) {
+  const consists = times.runs.map(
+    (run, i) => new RailConsist({ track, vehicles: train.map((v) => v.rail), run, ride: ride && { ...ride, seed: (ride.seed ?? 0) + 31 * i } }),
+  );
+  return {
+    consists,
+    at(t) {
+      const run = times.run(t);
+      return consists[times.runs.indexOf(run)].at(Math.max(t, run.start));
+    },
   };
 }

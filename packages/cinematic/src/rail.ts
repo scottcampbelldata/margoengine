@@ -25,6 +25,13 @@ export interface RailTrackOptions {
   chainage?: ArrayLike<number>;
   /** Tunnels, viaducts, stations and the like by chainage, `from` before `to`. Default none. */
   structures?: readonly { readonly type: string; readonly from: number; readonly to: number }[];
+  /**
+   * For a track whose data has no `cant`: cant designed from its curves, the equilibrium cant for the line speed
+   * `speed` (m/s; tan(cant) = v^2 / (g R), the outer rail raised), limited to `max` radians (default 0.107: EN 13803's
+   * 160 mm over the 1500 mm rail-centre base; metre gauge practice is about 90 to 100 mm over 1055 mm, 0.085 to 0.095),
+   * read over the plan-curvature `window` (default 20 m) so it ramps over the transitions. Ignored when `cant` is given.
+   */
+  designCant?: { readonly speed: number; readonly max?: number; readonly window?: number };
 }
 
 /** A structure on the track: its chainage `from` and `to` and its distance `start` and `end` along the curve. */
@@ -124,6 +131,18 @@ export class RailTrack {
         m[i * 3 + k] =
           i === 0 ? b : i === n - 1 ? a : ((d[i + 1] - d[i]) * a + (d[i] - d[i - 1]) * b) / (d[i + 1] - d[i - 1]);
       }
+    const design = options.designCant;
+    if (design && !options.cant) {
+      const { speed, max = 0.107, window = 20 } = design;
+      if (!(speed >= 0 && speed < Infinity && max >= 0 && max < 0.7 && window > 0 && window < Infinity))
+        throw new RangeError('Invalid designCant; pass a speed of 0 or more m/s, a max below 0.7 rad and a window above 0 m');
+      // Equilibrium cant tan(c) = v^2 k / g, the outer rail raised (a right-hand curve, k < 0, raises the left rail),
+      // limited to max; read over the curvature window, so it ramps in and out over the transitions.
+      for (let i = 0; i < n; i++) {
+        const c = Math.atan((-speed * speed * this.curvature(d[i], window)) / 9.80665);
+        cant[i] = Math.max(-max, Math.min(max, c));
+      }
+    }
   }
   /**
    * The track at `distance` metres: rail-top centre, forward along increasing distance, and up and right banked by the
@@ -315,6 +334,31 @@ export class RailRun {
     for (const { at, over, by } of this.changes) v += by * smoothstep((time - at) / over);
     return v;
   }
+  /** The train's acceleration along the track at `time` seconds, m/s^2 (negative when it slows going forward). */
+  acceleration(time: number): number {
+    if (!Number.isFinite(time)) throw new RangeError('Invalid run time; pass finite seconds');
+    let a = 0;
+    // The smoothstep's slope, 6x(1 - x), over the change's seconds.
+    for (const { at, over, by } of this.changes) {
+      const x = (time - at) / over;
+      if (x > 0 && x < 1) a += (by * 6 * x * (1 - x)) / over;
+    }
+    return a;
+  }
+  /** Where the train stands still: `{from, to}` in seconds from the run's start on (`to` Infinity if it stays). */
+  stands(): { from: number; to: number }[] {
+    const out: { from: number; to: number }[] = [],
+      changes = [...this.changes].sort((a, b) => a.at - b.at);
+    let v = this.initialSpeed,
+      since = this.start;
+    for (const { at, over, by } of changes) {
+      if (Math.abs(v) < 1e-9 && at > since) out.push({ from: since, to: at });
+      v += by;
+      since = Math.max(since, at + over);
+    }
+    if (Math.abs(v) < 1e-9) out.push({ from: since, to: Infinity });
+    return out;
+  }
 }
 
 /** A timetable of runs: at any time the train is on the last run started (the first before any). */
@@ -342,6 +386,30 @@ export class RailTimetable {
   speed(time: number): number {
     return this.run(time).speed(time);
   }
+  /** The train's acceleration along the track at `time`, m/s^2. */
+  acceleration(time: number): number {
+    return this.run(time).acceleration(time);
+  }
+  /** The first run's start, seconds. */
+  get start(): number {
+    return this.runs[0].start;
+  }
+  /** Where the train stands still: each run's stands within its own span of the timetable. */
+  stands(): { from: number; to: number }[] {
+    return this.runs.flatMap((r, i) => {
+      const end = this.runs[i + 1]?.start ?? Infinity;
+      return r.stands().filter((w) => w.from < end).map((w) => ({ from: w.from, to: Math.min(w.to, end) }));
+    });
+  }
+}
+
+/** What a {@link RailConsist} runs on: a {@link RailRun}, a {@link RailTimetable} or anything with the same queries. */
+export interface RailMotion {
+  /** The time the motion starts, seconds; the bodies' ride starts there. Default 0. */
+  readonly start?: number;
+  distance(time: number): number;
+  speed(time: number): number;
+  acceleration(time: number): number;
 }
 
 /** One vehicle of a {@link RailConsist}, in metres along the train from its reference point (+ forward). */
@@ -361,18 +429,27 @@ export interface RailConsistOptions {
   track: RailTrack;
   /** The vehicles, any order; positions are along the train from its reference point. */
   vehicles: readonly RailVehicle[];
-  /** The reference point's distance along the track at `time` seconds. Give a smooth function: the ride reads its accelerations. */
-  distance: (time: number) => number;
+  /** How the reference point moves: a RailRun, a RailTimetable or anything with its distance, speed and acceleration. */
+  run: RailMotion;
   /** The car bodies' ride ({@link VehicleRide}'s options; vehicle k's seed is `seed + k`), or null for none. Default `{}`. */
   ride?: Omit<RideOptions, 'vehicle'> | null;
 }
 
-/** A part's pose: in the world, and in its parent's frame (`local`; the body's is the world). */
+/** A part's pose and motion: in the world, and in its parent's frame (`local`; the body's is the world). */
 export interface RailPart {
   readonly position: Float64Array;
   /** `[x, y, z, w]`, the part's model axes (+x left, +y up, +z forward) in the world. */
   readonly quaternion: Float64Array;
   readonly local: { readonly position: Float64Array; readonly quaternion: Float64Array };
+  /** Its origin's velocity in the world, m/s, and acceleration, m/s^2, from the run along the track. */
+  readonly velocity: Float64Array;
+  readonly acceleration: Float64Array;
+}
+
+/** A wheelset: a part that also turns, `spin` radians rolled and `spinRate` rad/s. */
+export interface RailWheelsetPart extends RailPart {
+  readonly spin: number;
+  readonly spinRate: number;
 }
 
 /** A placed vehicle after {@link RailConsist.at}. */
@@ -382,16 +459,32 @@ export interface RailVehiclePose {
   /** The bogie frames (origin at rail level under the pivot), local to the body. */
   readonly bogies: readonly RailPart[];
   /** Each bogie's wheelsets (origin on the axle, turned by the distance rolled), local to their bogie. */
-  readonly wheelsets: readonly (readonly RailPart[])[];
-  /** The body's ride, or null without one: its `toWorld`, `gravity`, `roll` and `pitch` after `at`. */
+  readonly wheelsets: readonly (readonly RailWheelsetPart[])[];
+  /** The body's ride, or null without one: its `toWorld`, `roll` and `pitch` after `at`. */
   readonly ride: VehicleRide | null;
+  /** The body origin's distance along the track, metres. */
+  readonly distance: number;
+  /** The track's cant under the body, radians, + raising the left rail. */
+  readonly cant: number;
+  /** The body's roll from level, radians, + leaning to the right: the cant plus the ride's roll on its springs. */
+  readonly roll: number;
+  /**
+   * Gravity as felt in the body on its model axes `[x, y, z]` (left, up, forward), m/s^2: g less the body's
+   * acceleration. What straps, curtains, a loose cup and a standing rider hang or slide along.
+   */
+  readonly felt: Float64Array;
+  /** The uncompensated lateral acceleration felt in the body, m/s^2, + towards its left: `felt[0]`. 0 at a curve's balancing speed. */
+  readonly lateral: number;
 }
 
-const part = (): RailPart => {
-  const position = new Float64Array(3),
-    quaternion = new Float64Array(4);
-  return { position, quaternion, local: { position: new Float64Array(3), quaternion: new Float64Array(4) } };
-};
+const part = (): RailPart => ({
+  position: new Float64Array(3),
+  quaternion: new Float64Array(4),
+  local: { position: new Float64Array(3), quaternion: new Float64Array(4) },
+  velocity: new Float64Array(3),
+  acceleration: new Float64Array(3),
+});
+const wheelset = (): RailWheelsetPart => ({ ...part(), spin: 0, spinRate: 0 });
 /** Writes the world pose from origin and unit axes (left, up, forward), then the pose local to `parent`. */
 function pose(out: RailPart, o: ArrayLike<number>, x: ArrayLike<number>, y: ArrayLike<number>, z: ArrayLike<number>, parent?: RailPart) {
   out.position.set(o);
@@ -410,6 +503,7 @@ const cross = (a: ArrayLike<number>, b: ArrayLike<number>) => [
   a[2] * b[0] - a[0] * b[2],
   a[0] * b[1] - a[1] * b[0],
 ];
+const dot = (a: ArrayLike<number>, b: ArrayLike<number>) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = (v: number[]) => {
   const l = Math.hypot(v[0], v[1], v[2]);
   return [v[0] / l, v[1] / l, v[2] / l];
@@ -419,6 +513,7 @@ const square = (up: number[], f: number[]) => {
   const d = up[0] * f[0] + up[1] * f[1] + up[2] * f[2];
   return unit([up[0] - d * f[0], up[1] - d * f[1], up[2] - d * f[2]]);
 };
+const G = 9.80665;
 
 interface Placed {
   /** Rail-top origin, forward and up of each bogie frame. */
@@ -427,22 +522,40 @@ interface Placed {
 }
 
 /**
- * A train on its track: every vehicle's wheelsets on the rail heads, bogie frames on the wheelsets and car bodies on
- * the bogies with their ride. Call {@link RailConsist.at} with the time, then pose the model's nodes from `vehicles`:
- * bodies by `position` and `quaternion`, bogies and wheelsets by `local` when they are children of the body and bogie.
+ * A train on its track, the one source of its motion: every vehicle's wheelsets on the rail heads, bogie frames on
+ * the wheelsets and car bodies on the bogies with their ride, each part with its velocity and acceleration, and the
+ * train's speed, acceleration and braking. Call {@link RailConsist.at} with the time, then pose the model's nodes from
+ * `vehicles` (bodies by `position` and `quaternion`, bogies and wheelsets by `local` when they are children of the body
+ * and bogie) and drive sound, particles, riders and lamps from the same state.
  */
 export class RailConsist {
   readonly vehicles: readonly RailVehiclePose[];
+  /** The time of the last `at`, seconds. */
+  time = 0;
+  /** The train's reference point: distance along the track (m), speed (m/s) and acceleration (m/s^2) along it. */
+  distance = 0;
+  speed = 0;
+  acceleration = 0;
+  /** True while the train slows (its acceleration opposes its speed), and how hard, m/s^2 (0 when not braking). */
+  braking = false;
+  deceleration = 0;
   private readonly track: RailTrack;
   private readonly specs: { bogies: number[]; axles: number[]; radius: number; origin: number }[];
-  private readonly distance: (time: number) => number;
-  /** @throws RangeError for a missing track, distance function or vehicle, or a vehicle out of range. */
+  private readonly run: RailMotion;
+  private readonly start: number;
+  /** @throws RangeError for a missing track, run or vehicle, or a vehicle out of range. */
   constructor(options: RailConsistOptions) {
-    const { track, vehicles, distance, ride = {} } = options ?? ({} as RailConsistOptions);
-    if (!(track instanceof RailTrack) || typeof distance !== 'function' || !Array.isArray(vehicles) || !vehicles.length)
-      throw new RangeError('Invalid rail consist; pass a RailTrack, a distance function of time and one or more vehicles');
+    const { track, vehicles, run, ride = {} } = options ?? ({} as RailConsistOptions);
+    if (
+      !(track instanceof RailTrack) ||
+      !['distance', 'speed', 'acceleration'].every((q) => typeof (run as unknown as Record<string, unknown>)?.[q] === 'function') ||
+      !Array.isArray(vehicles) ||
+      !vehicles.length
+    )
+      throw new RangeError('Invalid rail consist; pass a RailTrack, a run (a RailRun or RailTimetable) and one or more vehicles');
     this.track = track;
-    this.distance = distance;
+    this.run = run;
+    this.start = Number.isFinite(run.start) ? (run.start as number) : 0;
     this.specs = vehicles.map((v) => {
       const bogies = Array.from(v?.bogies ?? [], Number),
         axles = Array.from(v?.axles ?? [1.25, -1.25], Number),
@@ -462,45 +575,116 @@ export class RailConsist {
     this.vehicles = this.specs.map((spec, k) => ({
       body: part(),
       bogies: spec.bogies.map(part),
-      wheelsets: spec.bogies.map(() => spec.axles.map(part)),
+      wheelsets: spec.bogies.map(() => spec.axles.map(wheelset)),
+      // The ride starts with the run and reads the run's own velocity and acceleration at the body.
       ride:
         ride === null
           ? null
-          : new VehicleRide({ ...ride, seed: (ride.seed ?? 0) + k, vehicle: (t) => this.base(k, this.place(k, this.distance(t))) }),
+          : new VehicleRide({
+              ...ride,
+              seed: (ride.seed ?? 0) + k,
+              vehicle: (local) => {
+                const t = this.start + local,
+                  s = this.run.distance(t),
+                  base = this.base(k, this.place(k, s)),
+                  m = this.motion(s + spec.origin, this.run.speed(t), this.run.acceleration(t));
+                return { ...base, velocity: m.velocity, acceleration: m.acceleration };
+              },
+            }),
+      distance: 0,
+      cant: 0,
+      roll: 0,
+      felt: new Float64Array(3),
+      lateral: 0,
     }));
   }
-  /** Places every vehicle at `time` seconds, 0 or more. @throws RangeError for a bad time or distance. */
+  /**
+   * Places every vehicle at `time` seconds, at or after the run's start, and updates the train's state.
+   * @throws RangeError for a time before the run's start or a distance, speed or acceleration that is not finite.
+   */
   at(time: number): this {
-    if (!(time >= 0 && time < Infinity)) throw new RangeError('Invalid consist time; pass 0 or more seconds');
-    const s = this.distance(time);
+    if (!(time >= this.start && time < Infinity)) throw new RangeError('Invalid consist time; pass seconds from the run start on');
+    const s = this.run.distance(time),
+      v = this.run.speed(time),
+      a = this.run.acceleration(time);
+    if (![s, v, a].every(Number.isFinite)) throw new RangeError('Invalid run; return a finite distance, speed and acceleration');
+    this.time = time;
+    this.distance = s;
+    this.speed = v;
+    this.acceleration = a;
+    this.braking = v * a < 0;
+    this.deceleration = this.braking ? Math.abs(a) : 0;
     this.specs.forEach((spec, k) => {
-      const out = this.vehicles[k],
+      const out = this.vehicles[k] as { -readonly [K in keyof RailVehiclePose]: RailVehiclePose[K] },
         placed = this.place(k, s),
-        body = out.body;
+        body = out.body,
+        here = s + spec.origin,
+        m = this.motion(here, v, a);
+      let x: ArrayLike<number>, y: ArrayLike<number>, z: ArrayLike<number>;
       if (out.ride) {
-        const r = out.ride.at(time);
-        pose(body, r.origin, [-r.right[0], -r.right[1], -r.right[2]], r.up, r.forward);
+        const r = out.ride.at(time - this.start);
+        (x = [-r.right[0], -r.right[1], -r.right[2]]), (y = r.up), (z = r.forward);
+        pose(body, r.origin, x, y, z);
+        out.felt.set(r.gravity);
       } else {
-        const b = this.base(k, placed),
-          x = cross(b.up, b.forward);
-        pose(body, b.position, x, b.up, b.forward);
+        const b = this.base(k, placed);
+        (x = cross(b.up, b.forward)), (y = b.up), (z = b.forward);
+        pose(body, b.position, x, y, z);
+        const g = [-m.acceleration[0], -G - m.acceleration[1], -m.acceleration[2]];
+        out.felt.set([dot(g, x), dot(g, y), dot(g, z)]);
       }
+      body.velocity.set(m.velocity);
+      body.acceleration.set(m.acceleration);
+      const level = Math.hypot(z[0], z[2]) > 0 ? [z[2], 0, -z[0]] : [1, 0, 0];
+      out.distance = here;
+      out.cant = Math.asin(Math.max(-1, Math.min(1, -this.track.at(here).right[1])));
+      // Roll from level: the body leaning right lifts its left axis.
+      out.roll = Math.atan2(x[1], dot(x, unit(level)) || 1e-12);
+      out.lateral = out.felt[0];
       placed.bogies.forEach((g, i) => {
-        pose(out.bogies[i], g.o, cross(g.u, g.f), g.u, g.f, body);
-        placed.axles[i].forEach((a, j) => {
+        const bogie = out.bogies[i],
+          mb = this.motion(s + spec.bogies[i], v, a);
+        pose(bogie, g.o, cross(g.u, g.f), g.u, g.f, body);
+        bogie.velocity.set(mb.velocity);
+        bogie.acceleration.set(mb.acceleration);
+        placed.axles[i].forEach((f, j) => {
           // The wheelset on the axle above the rail-top centre, turned by the distance its wheels have rolled.
-          const o = [0, 1, 2].map((n) => a.position[n] + a.up[n] * spec.radius),
-            turn = (s + spec.bogies[i] + spec.axles[j]) / spec.radius,
+          const w = out.wheelsets[i][j] as { -readonly [K in keyof RailWheelsetPart]: RailWheelsetPart[K] },
+            along = s + spec.bogies[i] + spec.axles[j],
+            o = [0, 1, 2].map((n) => f.position[n] + f.up[n] * spec.radius),
+            turn = along / spec.radius,
             c = cos(turn),
             sn = sin(turn),
-            x = [-a.right[0], -a.right[1], -a.right[2]],
-            y = [0, 1, 2].map((n) => a.up[n] * c + a.forward[n] * sn),
-            z = [0, 1, 2].map((n) => a.forward[n] * c - a.up[n] * sn);
-          pose(out.wheelsets[i][j], o, x, y, z, out.bogies[i]);
+            mw = this.motion(along, v, a);
+          pose(
+            w,
+            o,
+            [-f.right[0], -f.right[1], -f.right[2]],
+            [0, 1, 2].map((n) => f.up[n] * c + f.forward[n] * sn),
+            [0, 1, 2].map((n) => f.forward[n] * c - f.up[n] * sn),
+            bogie,
+          );
+          w.velocity.set(mw.velocity);
+          w.acceleration.set(mw.acceleration);
+          w.spin = turn;
+          w.spinRate = v / spec.radius;
         });
       });
     });
     return this;
+  }
+  /**
+   * The velocity and acceleration of a point running along the track at `distance` with speed `v` and acceleration `a`:
+   * v T and a T + v^2 dT/ds, the track's turning dT/ds read over 1 m either side.
+   */
+  private motion(distance: number, v: number, a: number) {
+    const t = this.track.at(distance).forward,
+      ahead = this.track.at(distance + 1).forward,
+      back = this.track.at(distance - 1).forward;
+    return {
+      velocity: [0, 1, 2].map((n) => v * t[n]),
+      acceleration: [0, 1, 2].map((n) => a * t[n] + v * v * ((ahead[n] - back[n]) / 2)),
+    };
   }
   /** Vehicle k's axles on the track and its bogie frames over them, with the train's reference at distance `s`. */
   private place(k: number, s: number): Placed {

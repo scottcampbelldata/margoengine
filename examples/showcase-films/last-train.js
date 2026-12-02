@@ -3,7 +3,6 @@
 // colour); the line, the village, the station and the train are original (asset library last-tram-2/, the Train and
 // Valley lanes' Blender exports). Every picture is Margo's.
 import { Geometry, PbrMaterial } from '@margoengine/core';
-import { RailConsist } from '@margoengine/cinematic/rail';
 import { GaitCamera, postureEye, walkableGround, wallsFromTriangles } from '@margoengine/cinematic/gait';
 import { modelLightmapMeshes } from '@margoengine/lightmap/mesh';
 import { loadGLTF } from '@margoengine/gltf/pbr';
@@ -36,7 +35,7 @@ import { TerrainStream } from '@margoengine/terrain/stream';
 import { clamp, ease, mix, ramp } from './film.js';
 import { EXPLAINER, EXPLAINERS, mountExplainer } from './last-train-explainers.js';
 import { CUTS, CUT_CARDS, SHOT_LIBRARY } from './last-train-cuts.js';
-import { CAR_A_OFFSET, FOREST_CAMERA, STOP, line, timetable, vehicles } from './last-train-line.js';
+import { CAR_A_OFFSET, FOREST_CAMERA, STOP, line, timetable, trainState, vehicles } from './last-train-line.js';
 import { cutSeconds, spanAt as cutSpanAt } from '../../tools/shot/story-clock.mjs';
 
 export { CUTS, CUT_CARDS, SHOT_LIBRARY };
@@ -422,18 +421,11 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   const forestCamera = FOREST_CAMERA;
   const times = timetable(track), RUNS = times.runs;
   const runAt = (t) => times.run(t);
-  const consists = RUNS.map((r, i) => {
-    return new RailConsist({
-      track,
-      vehicles: VEHICLES.map((v) => v.rail),
-      distance: (local) => r.distance(r.start + local),
-      ride: { seed: 31 * i, rider: 'seated', ratedSpeed: 15 },
-    });
-  });
+  const trainNow = trainState(track, VEHICLES, times);
 
   const left = [0, 0, 0];
   const placeTrain = (t) => {
-    const index = RUNS.indexOf(runAt(t)), consist = consists[index].at(t - RUNS[index].start);
+    const consist = trainNow.at(t);
     const frames = VEHICLES.map((vehicle, k) => {
       const ride = consist.vehicles[k].ride;
       return { vehicle, ride, x: [-ride.right[0], -ride.right[1], -ride.right[2]] };
