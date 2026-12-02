@@ -6,6 +6,14 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-01: car A's corridor route map hangs over the end fixed light (KB-TRAIN-ROUTEMAP1, asset: build_train.py)
+
+- **Repro:** build_train.py `interior_A`: the route map `picture(sx, T(PX + 0.055, 2.30, 7.0) ...)` (0.62 m wide, z 6.69
+  to 7.31) sits on the corridor face of the partition where compartment 1's fixed light is cut (z 6.745 to 7.205, y 1.95
+  to 2.95), so the map covers the glass; found while fixing KB-TRAIN-DOORHEIGHT1.
+- **Cause:** the map was placed by z alone, with no room left on that panel between the light, the compartment sign
+  row and the vestibule partition. Needs a new place (the vestibule side or a narrower map) and a re-export.
+
 ### Fixed 2026-12-01: Last Train's chapters replayed story moments from cut to cut (KB-FILM-STORYLOOP1, examples)
 
 - **Repro:** `storyClockFaults` (tools/shot/story-clock.mjs) over each chapter of `fullCut()` in
