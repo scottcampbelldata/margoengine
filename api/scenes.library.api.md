@@ -85,6 +85,12 @@ export interface LibraryTexturedPart {
     readonly name: string;
 }
 
+export interface LoadedLibraryAsset<M> {
+    readonly id: string;
+    readonly models: readonly M[];
+    readonly data: unknown;
+}
+
 export function assetUrl(library: Library, id: string): string;
 
 export function fetchAssetManifest(folder: string, options?: {
@@ -106,6 +112,13 @@ export function findAssets(library: Library, match?: {
 export function libraryMesh(url: string, options?: LibraryMeshOptions): Promise<LibraryMeshPart>;
 
 export function libraryParts(url: string | readonly [near: string, middle: string, far: string], options?: LibraryPartsOptions): Promise<LibraryTexturedPart[]>;
+
+export function loadLibraryAsset<M>(folder: string, load: (url: string, options: {
+    signal?: AbortSignal;
+}) => Promise<M>, options?: {
+    signal?: AbortSignal;
+    fetch?: typeof fetch;
+}): Promise<LoadedLibraryAsset<M>>;
 
 export function parseAssetManifest(data: unknown, folder?: string): AssetManifest;
 

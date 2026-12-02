@@ -6,6 +6,29 @@
 import { EngineKernel, Geometry, Mesh } from "@margoengine/core";
 import { GeometryBuffers } from "@margoengine/core/extension";
 
+export interface BoundsDocument {
+    readonly nodes?: readonly {
+        readonly name?: string;
+        readonly mesh?: number;
+        readonly children?: readonly number[];
+        readonly matrix?: readonly number[];
+        readonly translation?: readonly number[];
+        readonly rotation?: readonly number[];
+        readonly scale?: readonly number[];
+    }[];
+    readonly meshes?: readonly {
+        readonly primitives: readonly {
+            readonly attributes: {
+                readonly POSITION?: number;
+            };
+        }[];
+    }[];
+    readonly accessors?: readonly {
+        readonly min?: readonly number[];
+        readonly max?: readonly number[];
+    }[];
+}
+
 export interface CoreSceneBuffers extends SceneBufferBase {
     readonly kind: 'core';
     readonly stride: 24;
@@ -44,6 +67,11 @@ export function fitScene(instance: EngineKernel, roots: Iterable<Mesh>, options?
 export function gatherSceneBuffers(instance: EngineKernel, roots: Iterable<Mesh>, options?: SceneQueryOptions): SceneBuffers[] | null;
 
 export function getSceneBounds(instance: EngineKernel, roots: Iterable<Mesh>, options?: SceneQueryOptions): Float32Array;
+
+export function nodeBounds(doc: BoundsDocument, name: string): {
+    min: [number, number, number];
+    max: [number, number, number];
+};
 
 // Not exported from this entry, but used by the exports above:
 

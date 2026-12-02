@@ -5,8 +5,14 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASSET_MANIFEST, fetchAssetManifest, parseAssetManifest, parseLibrary } from '@margoengine/scenes/library';
-import { indexLibrary } from '../../../tools/library-index.mjs';
+import {
+  ASSET_MANIFEST,
+  fetchAssetManifest,
+  loadLibraryAsset,
+  parseAssetManifest,
+  parseLibrary,
+} from '@margoengine/scenes/library';
+import { indexLibrary, unresolvedAssetFolders } from '../../../tools/library-index.mjs';
 
 const hydro = {
   format: 'margo-asset',
@@ -78,4 +84,79 @@ test('the index tool lists a manifest folder at any depth as one model of its pa
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+const manifest = (id, parts, data) =>
+  JSON.stringify({ format: 'margo-asset', version: 1, id, parts, ...(data ? { data } : {}) });
+
+test('an asset resolves from its folder and manifest, parts and data; the old layouts and missing files do not', () => {
+  const root = mkdtempSync(join(tmpdir(), 'asset-library-'));
+  try {
+    const put = (path, text = '') => {
+      mkdirSync(join(root, path, '..'), { recursive: true });
+      writeFileSync(join(root, path), text);
+    };
+    // A machines asset in three parts and a stone-timber asset with its data: both in the one layout.
+    const hydro = 'lane/machines/c14-hydro-chain/';
+    for (const part of ['c14-dam-penstock.margo', 'c14-powerhouse.margo', 'c14-yard-line.margo']) put(hydro + part);
+    put(
+      hydro + 'asset.json',
+      manifest('c14-hydro-chain', ['c14-dam-penstock.margo', 'c14-powerhouse.margo', 'c14-yard-line.margo']),
+    );
+    const gallery = 'lane/stone/c10-avalanche-gallery/';
+    put(gallery + 'c10-avalanche-gallery.margo');
+    put(gallery + 'c10-avalanche-gallery.json', '{}');
+    put(
+      gallery + 'asset.json',
+      manifest('c10-avalanche-gallery', ['c10-avalanche-gallery.margo'], 'c10-avalanche-gallery.json'),
+    );
+    // The stone-timber lane's old layout (margo/<id>.margo, no folder of its own), a part that is not there, a bad manifest.
+    put('lane/old/margo/c4a-centring.margo');
+    const broken = 'lane/machines/c8-tunnelling-rig/';
+    put(broken + 'c8-rig.margo');
+    put(broken + 'asset.json', manifest('c8-tunnelling-rig', ['c8-rig.margo', 'c8-spoil-train.margo']));
+    put('lane/machines/c12-rotary-plough/asset.json', '{"id":"c12"}');
+
+    assert.deepEqual(unresolvedAssetFolders(root, [hydro, gallery]), []);
+    const bad = unresolvedAssetFolders(root, ['lane/old/c4a-centring/', broken, 'lane/machines/c12-rotary-plough/']);
+    assert.deepEqual(
+      bad.map((b) => b.folder),
+      ['lane/old/c4a-centring/', broken, 'lane/machines/c12-rotary-plough/'],
+    );
+    assert.match(bad[0].why, /no asset\.json/);
+    assert.match(bad[1].why, /c8-spoil-train\.margo/);
+    assert.match(bad[2].why, /margo-asset/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('loadLibraryAsset loads every part through the given loader, together, and the data JSON', async () => {
+  const fetch = async (url) =>
+    url === '/lib/c14-hydro-chain/asset.json'
+      ? { ok: true, json: async () => hydro }
+      : url.endsWith('c14.json')
+        ? { ok: true, json: async () => ({ root_gltf: [1, 2, 3] }) }
+        : { ok: false, status: 404 };
+  const loaded = [];
+  const asset = await loadLibraryAsset('/lib/c14-hydro-chain/', async (url) => (loaded.push(url), `model of ${url}`), {
+    fetch,
+  });
+  assert.equal(asset.id, 'c14-hydro-chain');
+  assert.deepEqual(
+    asset.models,
+    hydro.parts.map((p) => `model of /lib/c14-hydro-chain/${p}`),
+  );
+  assert.deepEqual(asset.data, { root_gltf: [1, 2, 3] });
+  await assert.rejects(
+    loadLibraryAsset('/lib/other/', async () => 1, { fetch }),
+    /\/lib\/other\/asset\.json/,
+  );
+  const noData = async (url) =>
+    url.endsWith('asset.json') ? { ok: true, json: async () => hydro } : { ok: false, status: 404 };
+  await assert.rejects(
+    loadLibraryAsset('/lib/c14-hydro-chain/', async () => 1, { fetch: noData }),
+    /c14\.json answered 404/,
+  );
+  await assert.rejects(loadLibraryAsset('/lib/c14-hydro-chain/', null, { fetch }), TypeError);
 });

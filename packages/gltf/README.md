@@ -185,6 +185,26 @@ engine.start();
 // Later: masts.restore(); box.restore();
 ```
 
+### A node's size from the file: `nodeBounds`
+
+`nodeBounds(doc, name)` from `@margoengine/gltf/scene` gives the box of a glTF node's geometry in the node's own space,
+read from the document alone (its mesh's and descendants' POSITION bounds, each under its transform below the node), so
+code reads a size the model already holds (a curtain's drop, a door's height) instead of keeping a copy that goes stale
+when the asset is exported again. A missing node, a subtree with no mesh or a POSITION without bounds throws
+`RangeError`.
+
+```ts
+import { nodeBounds } from 'margoengine/gltf/scene';
+
+const doc = {
+  nodes: [{ name: 'Curtain', children: [1] }, { name: 'Curtain_geo', mesh: 0 }],
+  meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+  accessors: [{ min: [-0.15, -1.04, -0.05], max: [0.15, 0, 0.05] }],
+};
+const { min, max } = nodeBounds(doc, 'Curtain');
+console.log(max[1] - min[1]); // 1.04, the drop
+```
+
 ### Any file, without choosing a loader
 
 `loadAuto` from `@margoengine/gltf/auto` reads the file, runs the light loader with only the entries that file calls for,

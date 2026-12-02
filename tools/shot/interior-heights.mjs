@@ -1,14 +1,17 @@
-// Interior heights of a vehicle model a walker moves through: how high each door leaf and each luggage rack stands
-// over its vehicle's floor. A doorway under a standing adult's head or a rack at head height reads wrong in every
+// Interior heights of any model a walker moves through (a train's cars, a house's storeys, a ship's decks): how high
+// each door leaf and each overhead fitting (a luggage rack, a shelf) stands over the floor of the part it is in, given
+// by node name. A doorway under a standing adult's head or a rack at head height reads wrong in every
 // interior shot (Scott on Last Train's preview-02, KB-TRAIN-DOORHEIGHT1: "the person's eye line is like 3 ft above the
 // top of the doors"); the carriage's doors were 1.48 to 1.66 m over a 1.05 m floor and its racks 1.57 m.
 // Limits: a doorway at least 1.85 m clear (an adult of 1.80 m in shoes passes upright; the film's walker is 1.72 m),
 // a rack at least 1.80 m (above the 1,680 mm clear headroom the PRM TSI asks over a seat, Regulation (EU)
 // 1300/2014, 4.2.2.1.2.1(10)). Period coaches had doorways of about 1.95 to 2.0 m and racks at 1.9 to 2.0 m.
 //
-//   node tools/shot/interior-heights.mjs <model.glb> <consist.json>
-// consist.json lists `vehicles: [{ node, floor_y }]` (the vehicle node's name and its floor height in its own frame).
-// Prints each vehicle's lowest door and rack over its floor; exits 1 when one is under its limit.
+//   node tools/shot/interior-heights.mjs <model.glb> <floors.json> [--doorway=1.85] [--rack=1.8] [--doors=<regexp>]
+//     [--racks=<regexp>]
+// floors.json is `{ "floors": { "<node>": <floor height in that node's own frame>, ... } }`, or a railway consist
+// (`vehicles: [{ node, floor_y }]`). Prints each part's lowest door and rack over its floor; exits 1 when one is under
+// its limit.
 import { closeSync, openSync, readFileSync, readSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -102,17 +105,18 @@ const topOf = (m, min, max) => {
 };
 
 /**
- * The height over its vehicle's floor of every door leaf's top and every rack's top, in the vehicle's own frame (its
- * node's transform and those above it do not count, so a train standing on a gradient measures the same).
+ * The height over its part's floor of every door leaf's top and every overhead fitting's top, in the part's own frame
+ * (the part's node transform and those above it do not count, so a train on a gradient or a tilted ship measures the
+ * same). A part is any node with a floor: a vehicle, a storey, a deck.
  * @param {any} gltf the glTF JSON.
  * @param {(accessor: number) => Float32Array} floats reads a float accessor (instance translations, rotations, scales).
- * @param {{ floors: Record<string, number>, door?: RegExp, rack?: RegExp }} options `floors` maps a vehicle node's
- *   name to its floor height; `door` picks door leaf nodes by name (default /Door/; a node ending `_geo` is a leaf's
- *   mesh, measured with its leaf); `rack` picks rack nodes, instanced or not (default /bracket/i, the rack brackets,
- *   whose top is the rack's).
+ * @param {{ floors: Record<string, number>, door?: RegExp, rack?: RegExp }} options `floors` maps a part node's name
+ *   to its floor height; `door` picks door leaf nodes by name (default /door/i; a node ending `_geo` is a leaf's mesh,
+ *   measured with its leaf); `rack` picks overhead fittings, instanced or not (default /rack|bracket|shelf/i: a rack's
+ *   brackets, whose top is the rack's).
  * @returns {{ vehicle: string, kind: 'door' | 'rack', node: string, height: number }[]}
  */
-export function interiorHeights(gltf, floats, { floors, door = /Door/, rack = /bracket/i }) {
+export function interiorHeights(gltf, floats, { floors, door = /door/i, rack = /rack|bracket|shelf/i }) {
   const out = [];
   const meshTop = (m, mesh) => {
     let top = -Infinity;
@@ -187,25 +191,42 @@ export function interiorHeightFaults(heights, { doorway = MIN_DOORWAY, rack = MI
     );
 }
 
-/** The floors consist.json gives: each vehicle node with a `floor_y`. */
-export function consistFloors(consist) {
-  return Object.fromEntries(consist.vehicles.filter((v) => Number.isFinite(v.floor_y)).map((v) => [v.node, v.floor_y]));
+/**
+ * The floors a floors file gives, node name to floor height: `{ floors: { node: height } }`, or a railway consist's
+ * vehicles with a `floor_y` (`vehicles: [{ node, floor_y }]`).
+ */
+export function floorsOf(file) {
+  if (file?.floors && typeof file.floors === 'object')
+    return Object.fromEntries(Object.entries(file.floors).filter(([, y]) => Number.isFinite(y)));
+  return Object.fromEntries(
+    (file?.vehicles ?? []).filter((v) => Number.isFinite(v.floor_y)).map((v) => [v.node, v.floor_y]),
+  );
 }
 
-/** Measures a model against its consist; the faults, and each vehicle's lowest door and rack. */
-export function checkModel(glbPath, consistPath) {
-  const floors = consistFloors(JSON.parse(readFileSync(consistPath, 'utf8')));
-  if (!Object.keys(floors).length) throw new TypeError(`${consistPath}: no vehicle has a floor_y`);
+/**
+ * Measures a model against its floors file; the faults, and each part's lowest door and rack. `options`: the limits
+ * (`doorway`, `rack`, metres) and the node patterns (`door`, `rack` RegExps of {@link interiorHeights}).
+ */
+export function checkModel(glbPath, floorsPath, options = {}) {
+  const floors = floorsOf(JSON.parse(readFileSync(floorsPath, 'utf8')));
+  if (!Object.keys(floors).length) throw new TypeError(`${floorsPath}: names no floor; write { "floors": { "<node>": <height> } }`);
   const glb = openGlb(glbPath);
   try {
-    const heights = interiorHeights(glb.json, glb.floats, { floors });
+    const heights = interiorHeights(glb.json, glb.floats, {
+      floors,
+      ...(options.door ? { door: options.door } : {}),
+      ...(options.racks ? { rack: options.racks } : {}),
+    });
     const lowest = {};
     for (const h of heights) {
       const key = `${h.vehicle} ${h.kind}`;
       if (!(key in lowest) || h.height < lowest[key].height) lowest[key] = h;
     }
     return {
-      faults: interiorHeightFaults(heights),
+      faults: interiorHeightFaults(heights, {
+        ...(options.doorway !== undefined ? { doorway: options.doorway } : {}),
+        ...(options.rack !== undefined ? { rack: options.rack } : {}),
+      }),
       lowest: Object.values(lowest),
       heights,
     };
@@ -215,12 +236,22 @@ export function checkModel(glbPath, consistPath) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const [glbPath, consistPath] = process.argv.slice(2);
-  if (!glbPath || !consistPath) {
-    console.error('usage: node tools/shot/interior-heights.mjs <model.glb> <consist.json>');
+  const args = process.argv.slice(2),
+    [glbPath, floorsPath] = args.filter((a) => !a.startsWith('--')),
+    option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+  if (!glbPath || !floorsPath) {
+    console.error(
+      'usage: node tools/shot/interior-heights.mjs <model.glb> <floors.json> [--doorway=1.85] [--rack=1.8] [--doors=<regexp>] [--racks=<regexp>]',
+    );
     process.exit(2);
   }
-  const { faults, lowest } = checkModel(glbPath, consistPath);
+  const number = (v) => (v === undefined ? undefined : Number(v));
+  const { faults, lowest } = checkModel(glbPath, floorsPath, {
+    doorway: number(option('doorway')),
+    rack: number(option('rack')),
+    ...(option('doors') ? { door: new RegExp(option('doors')) } : {}),
+    ...(option('racks') ? { racks: new RegExp(option('racks'), 'i') } : {}),
+  });
   for (const h of lowest) console.log(`${h.vehicle} lowest ${h.kind}: ${h.node} ${h.height.toFixed(3)} m`);
   for (const fault of faults) console.error(fault);
   process.exit(faults.length ? 1 : 0);

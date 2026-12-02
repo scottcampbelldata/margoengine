@@ -5,6 +5,35 @@
 // Textures sit beside their model and are not listed. The library folder is never in the repository; only this tool is.
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { ASSET_MANIFEST, parseAssetManifest } from '@margoengine/scenes/library';
+
+/**
+ * The asset folders of `folders` (paths under `root`, the library, each `<lane>/<id>/`) a loader cannot load, each with
+ * `why`: no asset.json manifest (an asset kept in another layout), a manifest the engine refuses, or a part or data
+ * file it names that is not there. Empty when every one resolves: run it on what a film references before rendering.
+ * @param {string} root
+ * @param {readonly string[]} folders
+ * @returns {{ folder: string, why: string }[]}
+ */
+export function unresolvedAssetFolders(root, folders) {
+  const out = [];
+  for (const folder of folders) {
+    const at = join(root, folder),
+      file = join(at, ASSET_MANIFEST);
+    if (!existsSync(file)) {
+      out.push({ folder, why: `no ${ASSET_MANIFEST}: export the asset to its own folder with a manifest` });
+      continue;
+    }
+    try {
+      const manifest = parseAssetManifest(JSON.parse(readFileSync(file, 'utf8')), at);
+      const missing = [...manifest.parts, ...(manifest.data ? [manifest.data] : [])].filter((p) => !existsSync(p));
+      if (missing.length) out.push({ folder, why: `the manifest names files that are not there: ${missing.join(', ')}` });
+    } catch (error) {
+      out.push({ folder, why: error.message });
+    }
+  }
+  return out;
+}
 
 /** The index of the library at `root`: every glTF model and HDR sky, ids unique (a repeat keeps the first and is reported). */
 export function indexLibrary(root) {

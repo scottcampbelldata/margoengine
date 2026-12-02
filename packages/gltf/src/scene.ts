@@ -175,3 +175,72 @@ export function gatherSceneBuffers(
   }
   return records;
 }
+
+/** The parts of a glTF document {@link nodeBounds} reads (the file's JSON, before or after loading). */
+export interface BoundsDocument {
+  readonly nodes?: readonly {
+    readonly name?: string;
+    readonly mesh?: number;
+    readonly children?: readonly number[];
+    readonly matrix?: readonly number[];
+    readonly translation?: readonly number[];
+    readonly rotation?: readonly number[];
+    readonly scale?: readonly number[];
+  }[];
+  readonly meshes?: readonly { readonly primitives: readonly { readonly attributes: { readonly POSITION?: number } }[] }[];
+  readonly accessors?: readonly { readonly min?: readonly number[]; readonly max?: readonly number[] }[];
+}
+
+/**
+ * The box of a glTF node's geometry in the node's own space, read from the document alone: its mesh's and its
+ * descendants' POSITION bounds (glTF 2.0 requires them), each under its transform below the node. So a size the model
+ * already holds (a curtain's drop, a door's height) is read from the file instead of copied into code, and follows the
+ * asset when it is exported again. Instanced descendants count once, at their node.
+ * @throws RangeError when no node has that name, its subtree has no mesh, or a POSITION has no bounds.
+ * @example
+ * const { min, max } = nodeBounds(model.asset.doc, 'CarA_Curtain_L1a');
+ * console.log(max[1] - min[1]); // the curtain's drop
+ */
+export function nodeBounds(doc: BoundsDocument, name: string): { min: [number, number, number]; max: [number, number, number] } {
+  const nodes = doc?.nodes ?? [];
+  const start = nodes.findIndex((n) => n?.name === name);
+  if (start < 0) throw new RangeError(`nodeBounds: the document has no node named ${name}`);
+  const min: [number, number, number] = [Infinity, Infinity, Infinity],
+    max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  const local = (n: NonNullable<BoundsDocument['nodes']>[number]): number[] => {
+    if (n.matrix?.length === 16) return [...n.matrix];
+    const [tx, ty, tz] = n.translation ?? [0, 0, 0],
+      [x, y, z, w] = n.rotation ?? [0, 0, 0, 1],
+      [sx, sy, sz] = n.scale ?? [1, 1, 1];
+    return [
+      (1 - 2 * (y * y + z * z)) * sx, 2 * (x * y + z * w) * sx, 2 * (x * z - y * w) * sx, 0,
+      2 * (x * y - z * w) * sy, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z + x * w) * sy, 0,
+      2 * (x * z + y * w) * sz, 2 * (y * z - x * w) * sz, (1 - 2 * (x * x + y * y)) * sz, 0,
+      tx, ty, tz, 1,
+    ];
+  };
+  const mul = (a: number[], b: number[]) =>
+    Array.from({ length: 16 }, (_, i) => [0, 1, 2, 3].reduce((s, k) => s + a[k * 4 + (i % 4)] * b[Math.floor(i / 4) * 4 + k], 0));
+  const visit = (i: number, m: number[], depth: number) => {
+    if (depth > 64) throw new RangeError('nodeBounds: the node tree is deeper than 64; flatten it');
+    const n = nodes[i];
+    if (!n) return;
+    if (n.mesh !== undefined)
+      for (const p of doc.meshes?.[n.mesh]?.primitives ?? []) {
+        const a = p.attributes.POSITION === undefined ? undefined : doc.accessors?.[p.attributes.POSITION];
+        if (!a?.min || !a.max) throw new RangeError(`nodeBounds: a POSITION under ${name} has no min and max`);
+        for (let c = 0; c < 8; c++) {
+          const v = [c & 1 ? a.max[0] : a.min[0], c & 2 ? a.max[1] : a.min[1], c & 4 ? a.max[2] : a.min[2]];
+          for (let r = 0; r < 3; r++) {
+            const value = m[r] * v[0] + m[4 + r] * v[1] + m[8 + r] * v[2] + m[12 + r];
+            min[r] = Math.min(min[r], value);
+            max[r] = Math.max(max[r], value);
+          }
+        }
+      }
+    for (const child of n.children ?? []) visit(child, mul(m, local(nodes[child] ?? {})), depth + 1);
+  };
+  visit(start, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], 0);
+  if (!(min[0] <= max[0])) throw new RangeError(`nodeBounds: node ${name} and its descendants hold no mesh`);
+  return { min, max };
+}

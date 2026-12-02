@@ -6,7 +6,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ASSET_MANIFEST, parseAssetManifest } from '@margoengine/scenes/library';
+import { unresolvedAssetFolders } from '../../tools/library-index.mjs';
 import { libraryRoot } from './library.mjs';
 
 const call = /\blibraryAsset\(\s*(['`])([^'`]*)\1?/g;
@@ -49,34 +49,6 @@ export function missingInputs(root, paths) {
     .map((p) => ({ ...p, elsewhere: subfolders.find((name) => holds(join(root, name), p)) ?? null }));
 }
 
-/**
- * The asset folders of `folders` (paths under `root`, the asset library, each `<lane>/<id>/`) a film cannot load, each
- * with `why`: no asset.json manifest (an asset kept in another layout), a manifest the engine refuses, or a part or data
- * file it names that is not there. Empty when every one resolves.
- * @param {string} root
- * @param {string[]} folders
- * @returns {{ folder: string, why: string }[]}
- */
-export function unresolvedAssets(root, folders) {
-  const out = [];
-  for (const folder of folders) {
-    const at = join(root, folder),
-      file = join(at, ASSET_MANIFEST);
-    if (!existsSync(file)) {
-      out.push({ folder, why: `no ${ASSET_MANIFEST}: export the asset to its own folder with a manifest` });
-      continue;
-    }
-    try {
-      const manifest = parseAssetManifest(JSON.parse(readFileSync(file, 'utf8')), at);
-      const missing = [...manifest.parts, ...(manifest.data ? [manifest.data] : [])].filter((p) => !existsSync(p));
-      if (missing.length) out.push({ folder, why: `the manifest names files that are not there: ${missing.join(', ')}` });
-    } catch (error) {
-      out.push({ folder, why: error.message });
-    }
-  }
-  return out;
-}
-
 /** Every film source's library paths, keyed by path, with the films that name each. */
 export function filmInputs(folder = dirname(fileURLToPath(import.meta.url))) {
   const all = new Map();
@@ -103,7 +75,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const { explainerAssetFolders } = await import('./last-train-explainers.js');
   const library = dirname(root),
     folders = explainerAssetFolders(),
-    unresolved = unresolvedAssets(library, folders);
+    unresolved = unresolvedAssetFolders(library, folders);
   for (const u of unresolved) console.error(`cannot load ${u.folder}: ${u.why}`);
   console.log(`${folders.length - unresolved.length} of ${folders.length} explainer assets resolve in ${library}`);
   process.exitCode = missing.length || unresolved.length ? 1 : 0;

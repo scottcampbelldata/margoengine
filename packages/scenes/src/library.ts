@@ -181,6 +181,45 @@ export async function fetchAssetManifest(
   return parseAssetManifest(await response.json(), folder);
 }
 
+/** An asset {@link loadLibraryAsset} loaded: its parts' models in the manifest's order and its data JSON. */
+export interface LoadedLibraryAsset<M> {
+  readonly id: string;
+  readonly models: readonly M[];
+  /** The lane's data JSON, or undefined when the manifest names none. */
+  readonly data: unknown;
+}
+
+/**
+ * Loads the asset in `folder` (a URL) by its manifest: every part through `load` (the format's own loader, picked by the
+ * caller: a `.margo` through `@margoengine/blender` `loadMargo`, a glTF through `@margoengine/gltf/pbr` `loadGLTF`), all
+ * together, and the data JSON the manifest names. The requests abort with `signal`.
+ * @throws RangeError for a folder without a manifest or a data file that does not answer (naming the URL); a bad
+ * manifest throws as {@link parseAssetManifest}; a part fails as its loader does.
+ * @example
+ * const hydro = await loadLibraryAsset('/asset-library/rail/machines/c14-hydro-chain/', (url, o) => loadMargo(engine, url, o));
+ * console.log(hydro.models.length); // its three parts
+ */
+export async function loadLibraryAsset<M>(
+  folder: string,
+  load: (url: string, options: { signal?: AbortSignal }) => Promise<M>,
+  options: { signal?: AbortSignal; fetch?: typeof fetch } = {},
+): Promise<LoadedLibraryAsset<M>> {
+  if (typeof load !== 'function') throw new TypeError('loadLibraryAsset needs a loader of one part: (url, { signal }) => model');
+  const get = options.fetch ?? fetch;
+  const manifest = await fetchAssetManifest(folder, options);
+  const [models, data] = await Promise.all([
+    Promise.all(manifest.parts.map((url) => load(url, { signal: options.signal }))),
+    manifest.data === undefined
+      ? undefined
+      : get(manifest.data, { signal: options.signal }).then((r) => {
+          if (!r.ok)
+            throw new RangeError(`Asset ${manifest.id}: its data ${manifest.data} answered ${r.status}; export it again.`);
+          return r.json() as Promise<unknown>;
+        }),
+  ]);
+  return Object.freeze({ id: manifest.id, models, data });
+}
+
 /** The assets of a subject and/or kind and/or type, in index order. */
 export function findAssets(
   library: Library,

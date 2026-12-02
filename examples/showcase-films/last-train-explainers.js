@@ -15,7 +15,7 @@ import { loadGLTF } from '@margoengine/gltf/pbr';
 import { hideInstances, instancing } from '@margoengine/gltf/pbr-instancing';
 import { getSceneBounds } from '@margoengine/gltf/scene';
 import { Material, createMesh } from '@margoengine/materials';
-import { fetchAssetManifest } from '@margoengine/scenes/library';
+import { loadLibraryAsset } from '@margoengine/scenes/library';
 import { HOUSE, houseLabels } from './last-train-graphics.js';
 import { buildSchedule, clockHands, galleryGround, inrushDischarge, picked, rootPose } from './last-train-motion.js';
 
@@ -106,28 +106,14 @@ export function explainerAssetFolders(explainers = EXPLAINERS) {
   return [...new Set(Object.values(explainers).flatMap((e) => e.assets.map(([lane, id]) => `${lane}${id}/`)))].sort();
 }
 
-/**
- * Loads one asset from its folder by its manifest (asset.json): every part (.margo, or glTF), together, and the lane's
- * JSON when it wrote one (placement, build order, motion). A folder without a manifest fails here, naming its URL.
- */
+/** Loads one asset from its folder by its manifest (@margoengine/scenes/library): every part, and the lane's JSON. */
 async function loadAsset(engine, [lane, id], signal) {
-  const manifest = await fetchAssetManifest(file(`${lane}${id}/`), { signal });
-  const [models, json] = await Promise.all([
-    Promise.all(
-      manifest.parts.map((url) =>
-        url.endsWith('.margo')
-          ? loadMargo(engine, url, { signal })
-          : loadGLTF(engine, url, { decoders: { instancing }, signal, maxDownloadBytes: 2 ** 31 }),
-      ),
-    ),
-    manifest.data
-      ? fetch(manifest.data, { signal }).then((r) => {
-          if (!r.ok) throw new RangeError(`Asset ${id}: its data ${manifest.data} answered ${r.status}`);
-          return r.json();
-        })
-      : {},
-  ]);
-  return { id, models, json };
+  const part = (url, options) =>
+    url.endsWith('.margo')
+      ? loadMargo(engine, url, options)
+      : loadGLTF(engine, url, { decoders: { instancing }, maxDownloadBytes: 2 ** 31, ...options });
+  const asset = await loadLibraryAsset(file(`${lane}${id}/`), part, { signal });
+  return { id, models: asset.models, json: asset.data ?? {} };
 }
 
 /**

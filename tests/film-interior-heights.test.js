@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import {
   checkModel,
+  floorsOf,
   interiorHeightFaults,
   interiorHeights,
   MIN_DOORWAY,
@@ -184,6 +185,34 @@ test('a GLB file is read in place: JSON chunk, strided accessors in the BIN chun
     );
     assert.equal(faults.length, 1);
     assert.match(faults[0], /door CarA_CompartmentDoor1 stands 1\.700 m/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('any model with floors: a storey of a house, its own limits and patterns, from a { floors } file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'interior-heights-house-'));
+  try {
+    const { json, bin } = carriage({ door: 1.9, racks: [2.6, 2.6] });
+    json.nodes[1].name = 'House_Storey1';
+    json.nodes[2].name = 'House_Storey1_DoorHall';
+    json.nodes[3].name = 'House_Storey1_DoorHall_geo';
+    json.nodes[4].name = 'House_Storey1_Shelf';
+    const heights = interiorHeights(json, floats(bin, json), { floors: { House_Storey1: 1.05 } });
+    assert.deepEqual(
+      heights.map((h) => [h.kind, h.node, +h.height.toFixed(3)]),
+      [
+        ['door', 'House_Storey1_DoorHall', 1.9],
+        ['rack', 'House_Storey1_Shelf', 1.55],
+      ],
+    );
+    assert.equal(
+      interiorHeightFaults(heights, { doorway: 2.0, rack: 1.5 }).length,
+      1,
+      'a 2.0 m doorway rule fails the door',
+    );
+    assert.deepEqual(floorsOf({ floors: { House_Storey1: 1.05, Bad: 'x' } }), { House_Storey1: 1.05 });
+    assert.deepEqual(floorsOf({ vehicles: [{ node: 'CarA', floor_y: 1.05 }, { node: 'Loco' }] }), { CarA: 1.05 });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
