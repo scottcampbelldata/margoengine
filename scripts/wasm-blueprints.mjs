@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync, inflateRawSync } from 'node:zlib';
 import { margoError } from '../packages/shared/errors.js';
 import { hostSourcePath } from './rust-wasm-env.mjs';
+import { notRun } from './support/not-run.mjs';
 
 const repository = resolve(import.meta.dirname, '..');
 
@@ -1518,6 +1519,19 @@ function rebuild(entries, compare) {
     );
 }
 
+/**
+ * `--where-toolchain` (check:wasm-repro, in verify): rebuilds and compares the blueprints when the pinned Rust toolchain
+ * is installed; without it the check did not run, and says so with the NOT RUN exit (77), never a pass (fail-open audit
+ * row 2: it printed "not rebuilt here" and exited 0).
+ * @returns {number} 0 after a rebuild that matched, or NOT_RUN.
+ */
+export function whereToolchain(entries, { pinned = pinnedToolchain, build = rebuild, log } = {}) {
+  const { channel, reason } = pinned();
+  if (!channel) return notRun(`wasm blueprints not rebuilt: ${reason}; install the pinned Rust toolchain to prove them here`, log ? { log } : {});
+  build(entries, true);
+  return 0;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const only = process.argv
     .find((arg) => arg.startsWith('--only='))
@@ -1526,11 +1540,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const entries = only ? BLUEPRINTS.filter((entry) => only.includes(entry.name)) : BLUEPRINTS;
   if (only && entries.length !== only.length)
     throw margoError('WASM_BLUEPRINT_UNKNOWN', `Unknown blueprint in --only=${only.join(',')}`);
-  if (process.argv.includes('--where-toolchain')) {
-    const { channel, reason } = pinnedToolchain();
-    if (!channel) console.log(`wasm blueprints: not rebuilt here, ${reason}; a machine with it installed proves them`);
-    else rebuild(entries, true);
-  } else if (process.argv.includes('--rebuild')) rebuild(entries, process.argv.includes('--compare'));
+  if (process.argv.includes('--where-toolchain')) whereToolchain(entries);
+  else if (process.argv.includes('--rebuild')) rebuild(entries, process.argv.includes('--compare'));
   else {
     assertWasmBlueprintsCurrent();
     console.log(
