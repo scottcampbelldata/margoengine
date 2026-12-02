@@ -77,6 +77,36 @@ Scott's rule (2026-11-16), a hard rule that cannot be ignored or refused: no twe
 - Shared machines: delete only your own exact folder, after checking it for junctions and symlinks
   (`cmd /c dir /AL /S <folder>`); never run Windows PowerShell 5.1 `Remove-Item -Recurse` on a folder that holds
   links, since it follows them into other folders.
+- SSH to the dev PC: everything a lane runs over SSH lives in Windows session 0, whose desktop heap is small; leftover
+  processes filled it twice on 2026-12-01 and every SSH login was then reset. Use one short session per check, poll
+  no more often than every 2-3 minutes, and end every headless Chrome, node, PowerShell or ffmpeg a run leaves behind
+  before reporting. When logins are reset, stop retrying and have Scott run `tools/render-pc/Fix dev SSH.cmd` at the
+  machine (it keeps render jobs running).
+
+## Engine first: every production fix lands in the engine (Scott, 2026-12-01, mandatory for all lanes)
+
+Every defect found while making a film is fixed at its root cause. If another film, application, simulation or
+developer could benefit from the correction, it goes into the right Margo package, solver, shared kernel or reusable
+production tool, never only into a film. Owners, for example:
+
+- Terrain grounding, floating structures, terrain pop-in, texture shimmer and LOD transitions: the terrain packages.
+- Tree geometry, crown density, vegetation distribution and forest-floor interaction: the vegetation and biome packages.
+- Seated and standing eye heights, lens behaviour and camera obstruction: the camera and cinematography packages.
+- Lighting intent, exposure checks and stale lighting-bake detection: the lighting and cinematic packages.
+- Wheel contact, bogies, suspension and railway dynamics: the railway physics and cinematic packages.
+- Duplicate footage, timeline checks, render dependencies and footage freshness: the production tools (`tools/shot`).
+- Water interaction, wakes, spray, foam, buoyancy and environmental coupling: the physics and environment solvers.
+
+A fix is accepted only when it: (1) names and documents the actual root cause; (2) lives in the reusable package or
+solver; (3) has a regression test that fails without it; (4) works independently of the current film; (5) does not
+regress existing behaviour; (6) updates the public API report, docs, research citations and known limits where they
+apply; (7) is consumed by the film through the package's public API; (8) is checked on real rendered frames or footage
+where it shows on screen. A fix is never complete just because the current film looks right.
+
+Film files hold only what is genuinely that production's: historical data, assets, narration, artistic direction,
+shot selection and scene configuration. Never hardcode a film's values into a package or solver; expose a parameter
+with a good default instead. Every lane reports each fix with: root cause, package or solver, implementation file,
+regression test, commit, verification status (tests, frames) and what future productions gain.
 
 ## Clean room: no files from other repos
 
