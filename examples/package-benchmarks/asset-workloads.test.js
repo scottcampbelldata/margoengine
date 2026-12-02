@@ -31,8 +31,21 @@ const verify = (workload) => {
   assert.equal(workload.details().jobError, null);
 };
 
-test('Draco fixture demo rejects Node without workers instead of publishing fake decoded geometry', async () => {
-  await assert.rejects(decoders(1, options), /SSR/);
+// The Draco decoder now runs in Node too (its worker pool on worker_threads), so the demo decodes here instead of
+// refusing: it must decode the real Avocado (Khronos sample, 406 vertices and 682 triangles in its Draco primitive),
+// never publish made-up geometry. This test expected the old refusal and failed, unrun by any gate (fail-open audit
+// row 4).
+test('Draco fixture demo decodes the real Avocado in Node, never fake geometry', async () => {
+  const w = await decoders(1, options);
+  try {
+    const d = w.details();
+    assert.equal(d.jobError, null);
+    assert.equal(d.completedJobs, 1);
+    assert.equal(d.verticesPerModel, 406);
+    assert.equal(d.trianglesPerModel, 682);
+  } finally {
+    w.dispose();
+  }
 });
 
 test('Loaders demo renders actual torus fixture topology and repeats real bounded parses', async () => {

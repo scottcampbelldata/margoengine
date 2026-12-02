@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { openShotPage } from '../../../tools/shot/render.mjs';
-import { parseShot } from '../../../tools/shot/shot-file.mjs';
+import { openShotPage } from '../../../../tools/shot/render.mjs';
+import { parseShot } from '../../../../tools/shot/shot-file.mjs';
 
 test('the captioned row shot shows solar trackers tilt through noon', { timeout: 30_000 }, async () => {
-  const config = JSON.parse(await readFile(new URL('../the-solar-field.shot.json', import.meta.url), 'utf8'));
+  const config = JSON.parse(await readFile(new URL('../../the-solar-field.shot.json', import.meta.url), 'utf8'));
   config.shot.size = [480, 270];
   const file = parseShot(config);
   const { path, query, apply } = file.shot.page;

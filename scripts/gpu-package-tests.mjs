@@ -52,6 +52,7 @@ const json = (file) => JSON.parse(readFileSync(join(root, file), 'utf8'));
 export const ROOT = {
   'test:integration:browser': 'README everything scenes, both backends, device loss and disposal',
   'test:pages:browser': 'test pages driven like a user: every button, no errors, open bugs named',
+  'test:films:browser': 'film pages whose shots are checked on real frames (observatory slew, solar tracking)',
   'test:composition:browser': 'C2 pairwise render-pass composition, native and WebGL2 compatibility, 1x and 4x MSAA',
   'modern:test:browser': 'WebGL2 and WebGPU modern pages, starters and wrappers',
   'modern:test:browser:slow-compile': 'the same with every pipeline 300 ms slower (a slow driver compiler)',
