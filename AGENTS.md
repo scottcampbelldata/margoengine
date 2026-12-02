@@ -101,7 +101,15 @@ A fix is accepted only when it: (1) names and documents the actual root cause; (
 solver; (3) has a regression test that fails without it; (4) works independently of the current film; (5) does not
 regress existing behaviour; (6) updates the public API report, docs, research citations and known limits where they
 apply; (7) is consumed by the film through the package's public API; (8) is checked on real rendered frames or footage
-where it shows on screen. A fix is never complete just because the current film looks right.
+where it shows on screen; (9) when it moves existing code out of a film, preserves that code's behaviour: the old and
+new versions give the same numbers on the film's real inputs (or differences documented with their cause) and the same
+frames before and after; and (10) is usable by a completely unrelated project without importing anything from a film,
+shown by a test or README example that uses none of a film's files or data (`tests/no-film-imports.test.js` fails any
+package or tool that imports from `examples/`). A fix is never complete just because the current film looks right.
+
+One source of truth: when picture and sound (or any two consumers) depend on the same simulation, such as a train's
+run along its track, both read one authoritative state from the package, never two implementations kept in step by a
+drift test. Two copies can each look right and still diverge.
 
 Film files hold only what is genuinely that production's: historical data, assets, narration, artistic direction,
 shot selection and scene configuration. Never hardcode a film's values into a package or solver; expose a parameter
