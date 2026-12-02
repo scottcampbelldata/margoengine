@@ -109,7 +109,11 @@ package or tool that imports from `examples/`). A fix is never complete just bec
 
 One source of truth: when picture and sound (or any two consumers) depend on the same simulation, such as a train's
 run along its track, both read one authoritative state from the package, never two implementations kept in step by a
-drift test. Two copies can each look right and still diverge.
+drift test. Two copies can each look right and still diverge. A vehicle's simulation (for a train,
+`@margoengine/cinematic/rail`) is the authoritative source of its position, velocity, acceleration and orientation, for
+the vehicle, each car, bogie and wheelset, for every dependent system: picture, sound (rolling, braking, squeal),
+particle effects (smoke, steam, sparks, dust), passengers and first-person walkers inside it, suspension and body
+motion, lamps and cameras. No system computes its own competing version of that state; it reads the shared one.
 
 Film files hold only what is genuinely that production's: historical data, assets, narration, artistic direction,
 shot selection and scene configuration. Never hardcode a film's values into a package or solver; expose a parameter
