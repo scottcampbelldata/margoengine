@@ -13629,4 +13629,3 @@ The optional creative/planet package uses the platform's bitmap decoder when pre
 
 - W3C GPU for the Web Working Group, *WebGPU*, 2026, [Texel copies and writeTexture](https://www.w3.org/TR/2026/CRD-webgpu-20260521/#dom-gpuqueue-writetexture).
 - J. Zern, *WebP Image Format*, 2024, [RFC 9649](https://www.rfc-editor.org/rfc/rfc9649.html).
-
