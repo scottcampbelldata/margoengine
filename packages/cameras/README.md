@@ -608,6 +608,21 @@ as capsules, `{ a, b, radius, opacity? }`, tested by the ray's closest approach 
 Collision Detection", 2005, 5.1.9): a mast by the lens fails the `lens` limit, a wire across the subject hides its
 share. For example `sightClearance(view, { ground, thin: [{ a: [2, 0, -3], b: [2, 7, -3], radius: 0.15 }] })`.
 
+`thinFromMesh(positions, indices, {maxRadius, opacity})` turns a wire mesh (contact and messenger wires, droppers,
+span wires, rods) into those capsules: each triangle no wider than `2 * maxRadius` (default 0.1 m) across its longest
+edge gives one along that edge. `frameTone(image, {threshold, dark, lowerDark})` reads a rendered frame (RGBA bytes):
+the share of its pixels, and of its lower third, darker than `threshold` in display luma (Rec. 709 on the coded
+values, default 0.1), and fails a frame more than `dark` (default 0.4) dark or whose lower third is more than
+`lowerDark` (default 0.5) dark, a dark mass under the subject.
+
+```js
+import { frameTone, thinFromMesh } from '@margoengine/cameras/clearance';
+
+const wire = thinFromMesh([0, 6, 0, 20, 6, 0, 20, 6.02, 0, 0, 6.02, 0], [0, 1, 2, 0, 2, 3]);
+const frame = { width: 1, height: 3, data: new Uint8Array([200, 210, 220, 255, 120, 110, 100, 255, 10, 10, 12, 255]) };
+console.log(wire.length, frameTone(frame).lowerDark); // 2 1
+```
+
 Each view also reports `onScreen` (the share of the subject's points inside the frame, checked when you set the
 `onScreen` limit, default 0, off), `height` (the lens over the ground, default at least 0.3 m) and `tilt` (the horizon's
 roll in degrees when the view gives its `up`, default at most 1). `shotClearance(views, scene, limits)` measures a

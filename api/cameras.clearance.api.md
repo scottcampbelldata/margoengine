@@ -33,6 +33,13 @@ export interface ClearanceLimits {
     readonly tilt?: number;
 }
 
+export interface FrameTone {
+    readonly dark: number;
+    readonly lowerDark: number;
+    readonly luma: number;
+    readonly clear: boolean;
+}
+
 export interface Occluder {
     readonly x: number;
     readonly z: number;
@@ -73,6 +80,11 @@ export interface SightView {
     readonly up?: Vec3;
 }
 
+export interface ThinMeshOptions {
+    readonly maxRadius?: number;
+    readonly opacity?: number;
+}
+
 export interface ThinOccluder {
     readonly a: Vec3;
     readonly b: Vec3;
@@ -80,11 +92,25 @@ export interface ThinOccluder {
     readonly opacity?: number;
 }
 
+export interface ToneLimits {
+    readonly threshold?: number;
+    readonly dark?: number;
+    readonly lowerDark?: number;
+}
+
 export function clearestShot<T>(choices: Iterable<T>, views: (choice: T) => readonly SightView[], scene?: SightScene, limits?: ClearanceLimits): ClearShot<T>;
+
+export function frameTone(image: {
+    readonly width: number;
+    readonly height: number;
+    readonly data: ArrayLike<number>;
+}, limits?: ToneLimits): FrameTone;
 
 export function shotClearance(views: readonly SightView[], scene?: SightScene, limits?: ClearanceLimits): ShotClearance;
 
 export function sightClearance(view: SightView, scene?: SightScene, limits?: ClearanceLimits): Clearance;
 
 export function sightCorridor(view: SightView, width?: number): SightCorridor;
+
+export function thinFromMesh(positions: ArrayLike<number>, indices: ArrayLike<number>, options?: ThinMeshOptions): ThinOccluder[];
 ```

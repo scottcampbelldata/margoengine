@@ -103,6 +103,8 @@ export interface Clearance {
   readonly penalty: number;
 }
 
+/** A thin occluder counts against the lens limit when its radius over its distance passes this: a degree across. */
+const THIN_LENS = Math.tan(Math.PI / 360);
 const COLUMNS = 32,
   ROWS = 18;
 
@@ -269,7 +271,9 @@ export function sightClearance(view: SightView, scene: SightScene = {}, limits: 
         if (t >= close) continue;
         // What is under the ground hides nothing.
         if (scene.ground && t < lens && underground(o, d, t, scene.ground)) continue;
-        lens = Math.min(lens, t);
+        // A thin thing blocks the lens only when it looks thick there: wider than a degree across (a mast a few
+        // metres off), not a wire the subject is seen past.
+        if (!('a' in c) || c.radius / Math.max(t, 1e-3) > THIN_LENS) lens = Math.min(lens, t);
         if (t < nearEnd) pass *= 1 - (c.opacity ?? 1);
       }
       covered += 1 - pass;
@@ -441,4 +445,125 @@ export function sightCorridor(view: SightView, width?: number): SightCorridor {
   check(away > 1e-6, 'the view must not be empty or straight up or down');
   const stop = Math.max(0, away - subject.width / 2) / away;
   return { points: [[o[0], o[2]], [o[0] + dx * stop, o[2] + dz * stop]], width: wide };
+}
+
+/** What {@link frameTone} accepts. */
+export interface ToneLimits {
+  /** A pixel darker than this display luma (Rec. 709 of the coded sRGB values, 0 to 1) is dark. Default 0.1. */
+  readonly threshold?: number;
+  /** Most of the frame that may be dark, 0 to 1. Default 0.4. */
+  readonly dark?: number;
+  /** Most of the frame's lower third that may be dark (a dark mass under the subject), 0 to 1. Default 0.5. */
+  readonly lowerDark?: number;
+}
+
+/** The dark share of a rendered frame. */
+export interface FrameTone {
+  /** Share of the frame's pixels darker than the threshold, 0 to 1. */
+  readonly dark: number;
+  /** The same for the lower third. */
+  readonly lowerDark: number;
+  /** Mean display luma, 0 to 1. */
+  readonly luma: number;
+  readonly clear: boolean;
+}
+
+/**
+ * How much of a rendered frame is dark: the share of its pixels, and of its lower third, whose display luma (ITU-R
+ * BT.709 weights on the coded sRGB values, as a waveform reads them) is under `threshold`. A frame that is mostly dark,
+ * or whose lower third is a dark mass, fails: the eye finds no subject in it (Mercado, "The Filmmaker's Eye", 2011, on
+ * tonal weight and the frame's lower third).
+ * @throws RangeError for an image that is not `{width, height, data}` RGBA bytes, or limits out of 0..1.
+ * @example
+ * const image = { width: 2, height: 3, data: new Uint8Array(24).fill(255) };
+ * console.log(frameTone(image).clear); // true
+ */
+export function frameTone(
+  image: { readonly width: number; readonly height: number; readonly data: ArrayLike<number> },
+  limits: ToneLimits = {},
+): FrameTone {
+  const { width, height, data } = image ?? ({} as never),
+    threshold = limits.threshold ?? 0.1,
+    darkMost = limits.dark ?? 0.4,
+    lowerMost = limits.lowerDark ?? 0.5;
+  check(
+    Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0 && data?.length >= width * height * 4,
+    'frameTone needs {width, height, data} with 4 bytes a pixel',
+  );
+  check([threshold, darkMost, lowerMost].every((v) => v >= 0 && v <= 1), 'tone limits must lie in 0..1');
+  const cut = threshold * 255,
+    lowerFrom = Math.floor((height * 2) / 3);
+  let dark = 0,
+    lower = 0,
+    sum = 0;
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4,
+        l = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      sum += l;
+      if (l < cut) {
+        dark++;
+        if (y >= lowerFrom) lower++;
+      }
+    }
+  const n = width * height,
+    share = dark / n,
+    lowerDark = lower / ((height - lowerFrom) * width);
+  return { dark: share, lowerDark, luma: sum / n / 255, clear: share <= darkMost && lowerDark <= lowerMost };
+}
+
+/** Options of {@link thinFromMesh}. */
+export interface ThinMeshOptions {
+  /** A triangle no wider than twice this across its longest edge is part of a thin thing, metres. Default 0.1. */
+  readonly maxRadius?: number;
+  /** Its opacity as an occluder. Default 1. */
+  readonly opacity?: number;
+}
+
+/**
+ * The thin things of a triangle mesh as {@link ThinOccluder} capsules: each triangle whose height over its longest edge
+ * is at most twice `maxRadius` (a wire's ribbon or tube, a dropper, a rod) gives a capsule along that edge, as wide as
+ * the triangle. Broad triangles are left out: they are not thin. For catenary and other wire meshes.
+ * @throws RangeError for positions or indices that are not whole vectors and triangles, or a maxRadius not above 0.
+ * @example
+ * // A wire 20 m long as a 2 cm ribbon: two long thin triangles.
+ * const wire = thinFromMesh([0, 6, 0, 20, 6, 0, 20, 6.02, 0, 0, 6.02, 0], [0, 1, 2, 0, 2, 3]);
+ * console.log(wire.length); // 2
+ */
+export function thinFromMesh(
+  positions: ArrayLike<number>,
+  indices: ArrayLike<number>,
+  options: ThinMeshOptions = {},
+): ThinOccluder[] {
+  const { maxRadius = 0.1, opacity = 1 } = options;
+  check(positions.length % 3 === 0 && indices.length % 3 === 0 && maxRadius > 0, 'thinFromMesh needs xyz positions, whole triangles and a maxRadius above 0');
+  const out: ThinOccluder[] = [],
+    at = (k: number): Vec3 => [positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]] as unknown as Vec3;
+  for (let t = 0; t < indices.length; t += 3) {
+    const p = [at(indices[t]), at(indices[t + 1]), at(indices[t + 2])];
+    let best = -1,
+      e = 0;
+    for (let k = 0; k < 3; k++) {
+      const a = p[k],
+        b = p[(k + 1) % 3],
+        l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      if (l > best) (best = l), (e = k);
+    }
+    const a = p[e],
+      b = p[(e + 1) % 3],
+      c = p[(e + 2) % 3];
+    if (!(best > 0)) continue;
+    // The triangle's height over its longest edge: twice its area over that edge.
+    const ux = b[0] - a[0],
+      uy = b[1] - a[1],
+      uz = b[2] - a[2],
+      vx = c[0] - a[0],
+      vy = c[1] - a[1],
+      vz = c[2] - a[2],
+      area2 = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx),
+      across = area2 / best;
+    if (across > 2 * maxRadius) continue;
+    out.push({ a, b, radius: Math.max(across / 2, 0.005), ...(opacity < 1 ? { opacity } : {}) });
+  }
+  return out;
 }

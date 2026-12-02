@@ -2,7 +2,7 @@
 // low lens and its subject, leaves across the lens) each fail it, and the choice that clears them is picked.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clearestShot, shotClearance, sightClearance, sightCorridor } from '../dist/clearance.js';
+import { clearestShot, frameTone, shotClearance, sightClearance, sightCorridor, thinFromMesh } from '../dist/clearance.js';
 
 const view = (position = [0, 1.7, 200], fov = 20) => ({
   position,
@@ -128,4 +128,39 @@ test('a catenary mast by the lens and a wire across the frame are seen as thin o
   assert.equal(wired.lens, Infinity);
   assert.equal(sightClearance(view, { ground: () => 0 }).clear, true);
   assert.throws(() => sightClearance(view, { thin: [{ a: [0, 0, 0], b: [0, 1, 0], radius: 0 }] }), RangeError);
+});
+
+test('frameTone: a frame whose lower third is a dark mass fails; a lit one passes (Last Train B3, 2026-12-01)', () => {
+  const frame = (fill) => {
+    const width = 30, height = 30, data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) data.set([...fill(x, y), 255], (y * width + x) * 4);
+    return { width, height, data };
+  };
+  // Sky over a gorge, the lower third a near-black wall.
+  const heavy = frameTone(frame((x, y) => (y >= 20 ? [12, 12, 14] : [170, 180, 190])));
+  assert.ok(Math.abs(heavy.lowerDark - 1) < 1e-9 && Math.abs(heavy.dark - 1 / 3) < 1e-9);
+  assert.equal(heavy.clear, false);
+  const lit = frameTone(frame((x, y) => (y >= 20 ? [110, 100, 90] : [170, 180, 190])));
+  assert.equal(lit.lowerDark, 0);
+  assert.equal(lit.clear, true);
+  assert.throws(() => frameTone({ width: 2, height: 2, data: new Uint8Array(3) }), RangeError);
+});
+
+test('thinFromMesh: a wire ribbon becomes capsules along it; a broad panel gives none', () => {
+  const wire = thinFromMesh([0, 6, 0, 20, 6, 0, 20, 6.02, 0, 0, 6.02, 0], [0, 1, 2, 0, 2, 3]);
+  assert.equal(wire.length, 2);
+  assert.ok(wire.every((c) => c.radius > 0 && c.radius <= 0.02));
+  const panel = thinFromMesh([0, 0, 0, 2, 0, 0, 2, 2, 0, 0, 2, 0], [0, 1, 2, 0, 2, 3]);
+  assert.equal(panel.length, 0);
+  // The wire hides a sightline across it.
+  const seen = sightClearance({ position: [10, 6.01, 5], target: [10, 6.01, -5], fov: 20, subject: { centre: [10, 5.5, -5], width: 0.2, height: 1 } }, { thin: wire });
+  assert.ok(seen.subject < 1);
+});
+
+test('a wire passing 3 m from the lens is seen past, not counted as covering it; a mast at the same distance is', () => {
+  const view = { position: [0, 2, 0], target: [0, 2, -30], fov: 50 };
+  const wire = { a: [-10, 2.5, -3], b: [10, 2.5, -3], radius: 0.01 };
+  assert.equal(sightClearance(view, { thin: [wire] }).lens, Infinity);
+  assert.ok(sightClearance(view, { thin: [{ a: [0.2, 0, -3], b: [0.2, 6, -3], radius: 0.15 }] }).lens < 3);
 });
