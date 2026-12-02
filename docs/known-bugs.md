@@ -6,6 +6,17 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-02: hero trees are capped by count, not by a measured geometry and memory budget (KB-LOOK-HEROBUDGET1, procedural/biomes)
+
+- **Repro:** draft-02's chapter-4 page loaded for over half an hour without a frame on the dev PC while `forest.heroes`
+  built a hero (1 to 8 million triangles, seconds of CPU each) for every tree any lens passed within 2.5 m, unbounded.
+- **Stopgap, fcc269c5c5:** `heroStand` takes `max` (nearest the lens first) and `ConiferStands.heroes` spends a budget of
+  12. Twelve is not measured: it is not yet shown that it fixes the stall.
+- **Owed (Scott, 2026-12-02):** measure on the render PC, through the runner, and log per page: hero generation time,
+  triangles per hero and in total, CPU and GPU memory, scene initialisation time and time to the first frame. Then
+  replace the count with a geometry and memory budget in the vegetation package (triangles and bytes, spent nearest
+  the lens first), with the measurements in docs/limits.md and a test that a budget is never exceeded.
+
 ### Open 2026-12-02: Last Train's sound keeps its own copies of the walks and doors (KB-SOUND-ONESOURCE1, films, AGENTS.md "One source of truth")
 
 - **Repro:** compare `examples/showcase-films/last-train-sound-timeline.mjs` (`WALK_STARTS`, `COMPARTMENT_DOOR`, the walks)

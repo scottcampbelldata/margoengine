@@ -33,6 +33,12 @@ regression test that plants the failing condition, and strike it from this list 
 | 22 | `tools/shot/film.mjs:116-117` (freshness) | missing assets | `'server'` and `'missing'` hash alike on both sides, so a shot with an unresolvable input never goes stale. | low |
 | 23 | `git grep` callers: `tests/engine-bench.test.js:60-70`, `tests/no-gpu-lock.test.js:29-36`, `tests/no-film-imports.test.js:15-19`, `scripts/push-main.mjs:65-73`, `scripts/support/conflict-markers.mjs:12-16`, `scripts/api-report-scope.mjs:261`, `packages/webgl2-compat/test/corpus/store.mjs:101-103` | zero matched | errors are handled (only exit 1 is clean), but there is no positive control, so a pathspec or pattern matching nothing passes (`tests/process-kill.test.js:154` shows the right pattern). | low |
 
+Added 2026-12-02 (Scott): an agent must never build or test against compiled packages borrowed from an outdated
+checkout. A worktree that linked `node_modules` from a checkout 120 commits behind `main` compiled against stale
+`dist` output (`@margoengine/animator/ccd` "not found"). The build and the test runners must detect compiled packages
+that do not match their sources (the way `MEASURE_SIZE_STALE_DIST` already does for the size gate) and either rebuild
+them or refuse with a clear error: never compile or pass against them.
+
 ## Shared fixes (P2), which close most rows at once
 
 1. `runChecked(cmd, args, { okCodes })`: throws on a spawn error, ENOENT, `status === null`, a signal, a timeout, and
