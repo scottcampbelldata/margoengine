@@ -163,6 +163,28 @@ const { positions, indices } = expandInstances(triangle, [0, 1, 2], [...moved(5)
 console.log(positions.length, indices); // 18 Uint32Array(6) [0, 1, 2, 3, 4, 5]
 ```
 
+`hideInstances(engine, model, hide)` from `@margoengine/gltf/pbr-instancing` hides single instances of a `loadGLTF`
+model's instanced nodes (read with `decoders: { instancing }`): those `hide` picks, a predicate of `{ node, index,
+position }` (the node's name, the instance's row and its origin in world space) or a world box `{ min, max }`. A hidden
+instance keeps its row and index and draws, shadows and bounds as a point at its origin (its matrix scaled to zero); the
+other instances and the model's draws are untouched. `restore()` (or `using`) puts their matrices back. Read at the
+call, so place the model first. For a line whose masts are a few instanced groups of many: hide only those under a
+gallery's roof.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { hideInstances, instancing } from 'margoengine/gltf/pbr-instancing';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
+const line = await loadGLTF(engine, '/line.gltf', { decoders: { instancing } });
+const masts = hideInstances(engine, line, ({ node, position }) => /mast/.test(node) && position[2] > 100 && position[2] < 160);
+console.log(masts.count); // the masts under the roof, hidden
+const box = hideInstances(engine, line, { min: [-5, -10, 300], max: [5, 50, 320] }); // or by a world box
+engine.start();
+// Later: masts.restore(); box.restore();
+```
+
 ### Any file, without choosing a loader
 
 `loadAuto` from `@margoengine/gltf/auto` reads the file, runs the light loader with only the entries that file calls for,

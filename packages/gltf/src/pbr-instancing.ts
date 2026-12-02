@@ -2,7 +2,10 @@ import type { GLTFInstancing } from '../../shared/gltf.js';
 /// <reference lib="esnext.disposable" preserve="true" />
 // @margoengine/gltf/pbr-instancing: PBRInstances, its vertex-stage patch and the EXT_mesh_gpu_instancing reader. The root
 // entry only draws what a primitive's `instances` hands it, so apps that never instance do not load this module.
+import type { EngineKernel, Mesh } from '@margoengine/core';
+import { engineRuntime } from '@margoengine/core/extension';
 import { composeMatrix } from '@margoengine/math/mat4';
+import { meshWorldMatrix } from '@margoengine/math/mesh';
 import { instanceLayout, instanceMatrix } from '../../shared/instances.js';
 import { instancedShader } from './instanced-shader.js';
 import type { TextureTransform } from './pbr.js';
@@ -370,4 +373,87 @@ export function expandInstances(
     for (let t = 0; t < indices.length; t++) tris[k * indices.length + t] = indices[t] + k * n;
   }
   return { positions: out, indices: tris };
+}
+
+/** One instance of an instanced glTF node, as {@link hideInstances} asks about it. */
+export interface InstanceSite {
+  /** The node's name, `''` when it has none. */
+  readonly node: string;
+  /** The instance's row in its node's `PBRInstances`. */
+  readonly index: number;
+  /** Where the instance's origin stands in world space: the node's world matrix times the instance's translation. */
+  readonly position: readonly [number, number, number];
+}
+/** A world-space box: instances whose origin lies inside it (bounds included). */
+export interface InstanceRegion {
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+}
+/** What {@link hideInstances} hid; `restore()` shows them again. */
+export interface HiddenInstances {
+  /** Instances hidden. */
+  readonly count: number;
+  /** Puts every hidden instance's own matrix back. Repeatable. */
+  restore(): void;
+  [Symbol.dispose](): void;
+}
+
+/**
+ * Hides single instances of a loaded model's instanced nodes (EXT_mesh_gpu_instancing, read with `instancing`): every
+ * instance `hide` picks, a predicate of its node, row and world position or a world-space box round its origin, keeps its
+ * row and index but draws, shadows and bounds as a point at its origin (its matrix scaled to zero), so a gallery's roof can
+ * stand where some of a line's masts were. The other instances, and the model's draw calls, are untouched. Read at the
+ * call: move the model first. `restore()` writes the instances' matrices back.
+ * @throws TypeError when `hide` is neither a function nor a box.
+ * @example
+ * const masts = hideInstances(engine, line, ({ node, position }) => /mast/.test(node) && position[2] > 100 && position[2] < 160);
+ * console.log(masts.count); // instances hidden
+ * masts.restore();
+ */
+export function hideInstances(
+  engine: EngineKernel,
+  model: { readonly primitives: readonly { readonly node: Mesh; readonly instances?: PBRInstances }[] },
+  hide: ((site: InstanceSite) => boolean) | InstanceRegion,
+): HiddenInstances {
+  const test =
+    typeof hide === 'function'
+      ? hide
+      : hide && Array.isArray(hide.min) && Array.isArray(hide.max) && hide.min.length === 3 && hide.max.length === 3
+        ? ({ position: p }: InstanceSite) => p.every((v, k) => v >= hide.min[k] && v <= hide.max[k])
+        : null;
+  if (!test) throw new TypeError('hideInstances needs a predicate of an instance or a box { min, max } in world space');
+  if (!model || !Array.isArray(model.primitives))
+    throw new TypeError('hideInstances needs a model loaded by loadGLTF with decoders: { instancing }');
+  // The transforms as they stand now (a model moved since the last frame).
+  engineRuntime(engine).store.tick(false);
+  const kept = new Map<PBRInstances, Map<number, Float32Array>>(),
+    rows = new Set<Float32Array>(),
+    world = new Float32Array(16);
+  for (const primitive of model.primitives) {
+    const instances = primitive.instances;
+    // Primitives of one node, and projections, share their rows: each row is decided once.
+    if (!(instances instanceof PBRInstances) || rows.has(instances.data)) continue;
+    rows.add(instances.data);
+    const node = meshWorldMatrix(engine, primitive.node);
+    if (!node) continue; // a hidden node draws none of its instances anyway
+    const name = (primitive.node as { name?: string }).name ?? '';
+    for (let i = 0; i < instances.capacity; i++) {
+      instanceMatrix(node, instances.data, i, world);
+      if (!test({ node: name, index: i, position: [world[12], world[13], world[14]] })) continue;
+      const own = instances.getMatrixAt(i);
+      const point = new Float32Array(16);
+      point.set(own.subarray(12, 16), 12);
+      instances.setMatrixAt(i, point);
+      let saved = kept.get(instances);
+      if (!saved) kept.set(instances, (saved = new Map()));
+      saved.set(i, own);
+    }
+  }
+  let count = 0;
+  for (const saved of kept.values()) count += saved.size;
+  const restore = () => {
+    for (const [instances, saved] of kept) for (const [i, own] of saved) instances.setMatrixAt(i, own);
+    kept.clear();
+  };
+  return { count, restore, [Symbol.dispose]: restore };
 }
