@@ -247,6 +247,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** the check expects `[true, true, true]` and says why; the doc names the far ring. The check is its own
   regression.
 
+### Fixed 2026-12-02: a render resumed frames another commit drew (KB-SHOT-STALERESUME1, tools/shot)
+
+- **Repro:** Last Train's chapter 4 draft was stopped at frame 2,403 on 2026-12-01 (old cameras); draft-02 rendered it
+  again on a newer baseline, and the shot tool logged "resuming at kept frame 2403": the first 2,403 frames came from the
+  old code, the rest from the new.
+- **Cause:** `renderOnce` resumed from `progress-a.json` whenever the shot file matched; the code drawing the frames
+  (the film page, packages, the tool) was not in the key, and the film cache then recorded the shot as current.
+- **Fix:** the progress key holds `codeIdentity()`: the runner's `MARGO_BASELINE`, else the clean checkout's commit; a
+  dirty tree or no git gives a key of its own process, so a relaunch in the same process still resumes and a later one
+  never does. Regression: `tests/shot-relaunch.test.js`.
+
 ### Fixed 2026-12-02: after a long shot, every in-process relaunch got no GPU; a new process a minute later got one (KB-SHOT-RELAUNCH2, tools/shot)
 
 - **Repro:** dev PC over SSH (session 0), `node tools/shot/film.mjs render last-train-full.film.json --draft` for

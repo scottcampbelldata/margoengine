@@ -30,6 +30,7 @@ import {
 } from './shot-file.mjs';
 import { shotBrowser } from './platform.mjs';
 import { closeAndReap, withRelaunch } from './relaunch.mjs';
+import { spawnSync } from 'node:child_process';
 
 /**
  * A jittered shot's sub-pixel offsets, one [x, y] in canvas pixels (x right, y down) for each of its sub-frames: drawn
@@ -517,6 +518,21 @@ export async function loadShotPage(browser, file, watch, common) {
  * render is run again; nothing else stops a render.
  * @returns {Promise<{ size: number[], warmup: number, frames: { index: number, time: number, file?: string, sha256: string }[], adapter: unknown }>}
  */
+const PROCESS_KEY = `${process.pid}-${Date.now()}`;
+
+/**
+ * What code draws a render's frames, for its progress key: the runner's baseline (MARGO_BASELINE) when it set one, else
+ * the checkout's commit and whether its tree is clean (a dirty tree never resumes: its code is not a commit).
+ */
+export function codeIdentity({ env = process.env, cwd = process.cwd(), run = spawnSync } = {}) {
+  if (env.MARGO_BASELINE) return `baseline ${env.MARGO_BASELINE}`;
+  const head = run('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8', windowsHide: true }),
+    dirty = run('git', ['status', '--porcelain', '--untracked-files=no'], { cwd, encoding: 'utf8', windowsHide: true });
+  // No git, or a dirty tree: this process's own key, so a relaunch in it resumes and a later process never does.
+  if (head.status !== 0 || dirty.status !== 0) return `unknown ${PROCESS_KEY}`;
+  return dirty.stdout.trim() ? `dirty ${PROCESS_KEY}` : `commit ${head.stdout.trim()}`;
+}
+
 export async function renderOnce(browser, file, { out, label, write, expect, only = null, progress, log = () => {} }) {
   const { page, hardware } = browser,
     { shot } = file,
@@ -530,7 +546,9 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
     // The frames each probe's ground checks pool with it (shot.probePool) also get their precise frame.
     pooled = new Set(Object.values(poolFrames(file)).flat()),
     sheet = write ? sheetFrames(file) : new Map(),
-    shotHash = sha256(JSON.stringify(file));
+    // The code the frames are drawn with is part of what a resume must match (KB-SHOT-STALERESUME1): a render resumed
+    // from frames another commit drew mixes two versions of the film in one shot.
+    shotHash = sha256(JSON.stringify({ file, code: codeIdentity() }));
   let done = [],
     capture,
     // Frames whose PNG is on its way (pngSend), written and recorded in order.

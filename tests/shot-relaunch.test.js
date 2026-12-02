@@ -127,3 +127,18 @@ test('reapTree waits for a process to be gone, and names one still running when 
   assert.deepEqual(await reapTree([child.pid], 20_000, { sinceMs: since }), []);
   assert.deepEqual(await reapTree([], 20_000), []);
 });
+
+// KB-SHOT-STALERESUME1: a render resumed from saved progress whenever its shot file matched, so Last Train's chapter 4,
+// stopped mid-render on 2026-12-01 and rendered again on a newer commit, kept 2,403 frames the old code drew. The
+// progress key now holds the code: the runner's baseline, or the commit of a clean checkout.
+import { codeIdentity } from '../tools/shot/render.mjs';
+
+test('a render resumes only on the code that drew its frames', () => {
+  assert.equal(codeIdentity({ env: { MARGO_BASELINE: 'abc1234' } }), 'baseline abc1234');
+  const git = (head, dirty) => (cmd, args) => (args[0] === 'rev-parse' ? { status: 0, stdout: `${head}\n` } : { status: 0, stdout: dirty });
+  assert.equal(codeIdentity({ env: {}, run: git('1111', '') }), 'commit 1111');
+  assert.notEqual(codeIdentity({ env: {}, run: git('1111', '') }), codeIdentity({ env: {}, run: git('2222', '') }));
+  const dirty = codeIdentity({ env: {}, run: git('1111', ' M a.js\n') });
+  assert.match(dirty, /^dirty /);
+  assert.equal(codeIdentity({ env: {}, run: git('1111', ' M a.js\n') }), dirty, 'the same process keeps its key, so a relaunch resumes');
+});
