@@ -70,9 +70,11 @@ Scott's rule (2026-11-16), a hard rule that cannot be ignored or refused: no twe
   underwater, low-light...), never one universal brightness limit. Intended darkness (a night storm, a wreck) passes;
   accidental darkness (wrong exposure, a dead light, a blocked lens, a subject that should be seen but cannot be)
   fails. A check reports and fails; it never brightens a picture. No declared intent means daylight.
-- Renders run on the dev PC. After two laptop blue screens from GPU driver hangs under WebGPU and browser work, the
-  laptop runs code, CPU tests, git and SSH only; every render, WebGPU or browser test, GPU check and Blender job runs
-  on the dev PC. Files go from the dev PC to the NAS through `tools/nas` (the "Margo copy to NAS" task, size and
+- All heavy work runs on the dev PC (RTX A6000). The laptop is a consumer CPU with integrated graphics: after two
+  blue screens from GPU driver hangs, it edits code, runs small unit tests and git only. Every render, WebGPU or
+  browser test, GPU check, Blender job, full build, scene or forest computation (placing a forest's trees, building
+  hero trees, terrain grids), page-load timing and any long CPU run goes to the dev PC as a render-runner job (Scott,
+  2026-12-02: "EVERYTHING must be done on dev"). Files go from the dev PC to the NAS through `tools/nas` (the "Margo copy to NAS" task, size and
   SHA-256 checked), never relayed through the laptop.
 - Shared machines: delete only your own exact folder, after checking it for junctions and symlinks
   (`cmd /c dir /AL /S <folder>`); never run Windows PowerShell 5.1 `Remove-Item -Recurse` on a folder that holds
