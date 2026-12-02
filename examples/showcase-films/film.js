@@ -412,6 +412,8 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
     mark('post and overlays attached, first frame asked');
     engine.onFrame((_, dt) => {
       if (frames < 5) mark(`frame ${frames + 1} encoded`);
+      // Memory through the render, every 480 frames (20 s of a 24 fps film): a heap that grows is a leak.
+      else if (frames % 480 === 0) mark(`frame ${frames} encoded`);
       if (frames === 4) clearInterval(heartbeat);
       if (playing) {
         time = Math.min(duration, time + dt);
