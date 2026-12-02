@@ -6,7 +6,9 @@
 //   node examples/showcase-films/last-train-cameras.mjs --out=<folder> [--record]
 // Exit 1 when an outside view fails (a camera inside the train is measured only for its tilt).
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { frameTone } from '@margoengine/cameras/clearance';
+import { decodePNG } from '@margoengine/headless/compare';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openShotPage, renderOnce } from '../../tools/shot/render.mjs';
@@ -65,7 +67,7 @@ export function checkShot(spans = cameraCheck()) {
 }
 
 /** The report's lines and the failing outside views, from the page's measures at the probes. */
-export function judge(file, measures) {
+export function judge(file, measures, tones = {}) {
   const probes = file.shot.probes,
     rows = [],
     failures = [];
@@ -73,9 +75,11 @@ export function judge(file, measures) {
     if (name === 'zz-end') continue;
     const m = measures.find((x) => Math.abs(x.local - Math.ceil(at * FPS - 1e-9) / FPS) < 1e-6);
     if (!m) throw new Error(`no measure for ${name} at ${at} s`);
-    const row = { probe: name, ...m };
+    // Outside, the rendered still's tone too (frameTone): no frame mostly dark, no dark mass across its lower third.
+    const tone = !m.inside && tones[name] ? tones[name] : null;
+    const row = { probe: name, ...m, ...(tone ? { dark: tone.dark, lowerDark: tone.lowerDark, clear: m.clear && tone.clear } : {}) };
     rows.push(row);
-    if (!m.clear && !m.inside) failures.push(row);
+    if (!row.clear && !row.inside) failures.push(row);
   }
   return { rows, failures };
 }
@@ -95,7 +99,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   } finally {
     await browser.close();
   }
-  const { rows, failures } = judge(file, measures);
+  const tones = {};
+  for (const [name, index] of Object.entries(probes)) {
+    const kept = frames.find((f) => f.index === index);
+    if (!kept?.file) continue;
+    const t = frameTone(await decodePNG(readFileSync(join(out, 'frames', kept.file))));
+    tones[name] = { dark: +t.dark.toFixed(3), lowerDark: +t.lowerDark.toFixed(3), clear: t.clear };
+  }
+  const { rows, failures } = judge(file, measures, tones);
   writeFileSync(join(out, 'cameras.json'), `${JSON.stringify({ rows, failures: failures.map((f) => f.probe) }, null, 1)}\n`);
   // The contact sheet: each still labelled with its probe and its measures (red when it fails), three a row (start,
   // middle, end of one camera), one ffmpeg run a still and one to tile them (a single command line would be too long).
@@ -105,13 +116,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   mkdirSync(labelled, { recursive: true });
   rows.forEach((row, i) => {
     const kept = frames.find((f) => f.index === probes[row.probe]);
-    const text = `${row.probe}  seen ${row.subject} on ${row.onScreen} fg ${row.foreground} lens ${row.lens ?? '-'} h ${row.height ?? '-'}${row.clear || row.inside ? '' : '  FAIL'}`.replace(/[:']/g, ' ');
+    const text = `${row.probe}  seen ${row.subject} on ${row.onScreen} fg ${row.foreground} lens ${row.lens ?? '-'} dark ${row.lowerDark ?? '-'}${row.clear || row.inside ? '' : '  FAIL'}`.replace(/[:']/g, ' ');
     const colour = row.clear || row.inside ? 'white' : 'red';
     execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', join(out, 'frames', kept.file), '-vf', `scale=640:360,drawbox=y=0:w=640:h=22:color=black@0.6:t=fill,drawtext=fontfile='${font}':text='${text}':x=6:y=4:fontsize=13:fontcolor=${colour}`, join(labelled, `${String(i).padStart(3, '0')}.png`)], { timeout: 60000 });
   });
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', join(labelled, '%03d.png'), '-vf', `tile=3x${Math.ceil(rows.length / 3)}`, '-frames:v', '1', join(out, 'check-sheet.png')], { timeout: 300000 });
   if (process.argv.includes('--record'))
-    writeFileSync(new URL('last-train-camera-qa.json', import.meta.url), `${JSON.stringify({ rows: rows.map(({ probe, camera, aim, subject, inside, clear, onScreen, foreground, centre, lens, height, tilt }) => ({ probe, camera, aim, subject, inside, clear, onScreen, foreground, centre, lens, height, tilt })) }, null, 1)}\n`);
+    writeFileSync(new URL('last-train-camera-qa.json', import.meta.url), `${JSON.stringify({ rows: rows.map(({ probe, camera, aim, subject, inside, clear, onScreen, foreground, centre, lens, height, tilt, dark, lowerDark }) => ({ probe, camera, aim, subject, inside, clear, onScreen, foreground, centre, lens, height, tilt, dark, lowerDark })) }, null, 1)}\n`);
   console.log(`${rows.length} views, ${failures.length} failing:\n${failures.map((f) => `  ${f.probe}: seen ${f.subject} on ${f.onScreen} fg ${f.foreground} centre ${f.centre} lens ${f.lens} height ${f.height}`).join('\n')}`);
   process.exitCode = failures.length ? 1 : 0;
 }

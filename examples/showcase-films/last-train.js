@@ -1338,14 +1338,18 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     },
     // At compartment 4's lowered window, looking out and down over the parapet to the river 70 m below: the opening
     // frame, so it reads at once (the sky-lit gorge fills it; the sill stays just under the frame's bottom edge).
-    // Out of the lowered drop window on the car's left (+x), the side with no catenary masts: the masts stand 2.9 m off
-    // the track on its right, one every 15 m over the viaduct, and crossed the frame from the right-hand window.
-    B3: (t, frames, u) => ({
-      position: carPoint(frames, [1.2, FLOOR + 1.28, 0.55]),
-      target: carPoint(frames, [4.2, FLOOR + 1.28 - 3.1 - 0.05 * u, 1.5 + 0.12 * u]),
-      fov: 55,
-      reach: 300,
-    }),
+    // Out of the lowered drop window on the car's left (+x), the side with no catenary masts (they stand 2.9 m off the
+    // track on its right, one every 15 m over the viaduct) and the inside of the viaduct's left-hand curve: the head
+    // out of the window, looking forward along the train as it curves onto the arches and down past the parapet to the
+    // gorge floor, the far valley wall behind (the window-seat shot of a train high over a gorge).
+    B3: (t, frames, u) => {
+      // Leaning 0.4 m out, so the car's own side keeps to the frame's right edge; aimed at the locomotive ahead and a
+      // little down, so the parapet leads in from the lower left, the gorge floor fills the middle and the far valley
+      // wall stands at the top.
+      const position = carPoint(frames, [1.72, FLOOR + 1.35, 1.2]);
+      const ahead = Array.from(frames[0].ride.origin);
+      return { position, target: lerp3(addv(ahead, [0, -5 - 0.2 * u, 0]), carPoint(frames, [16, FLOOR - 9, 45]), 0.4), fov: 52, reach: 300 };
+    },
     // High over the valley, the whole line, the train small.
     B10: (t, frames, u) => {
       const ride = frames[0].ride, s = valleySide(ride);
@@ -1560,7 +1564,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   const INSIDE_CAMERAS = new Set(['A7', 'A8', 'A8c', 'A9', 'A9s', 'A10', 'A10r', 'A11', 'A12', 'A13', 'A14', 'A14s', 'A15', 'B13']);
   const qaResults = [];
   let qaLast = null;
-  const { sightClearance } = QA ? await import('@margoengine/cameras/clearance') : {};
+  const { sightClearance, thinFromMesh } = QA ? await import('@margoengine/cameras/clearance') : {};
   const { readScatter } = QA ? await import('@margoengine/scatter/read') : {};
   // The line's catenary masts and poles as thin occluders: each instance's post from its foot to its top, and its boom
   // from the top out to its farthest point.
@@ -1585,6 +1589,12 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
           }
         if (far) thinAll.push({ a: [bx, high - 0.3, bz], b: far, radius: 0.08 });
       }
+    }
+  // And the whole catenary's wires (contact and messenger wires, droppers, span wires) from their own meshes.
+  if (QA)
+    for (const { mesh, instances } of modelLightmapMeshes(valleyByName.line, (n) => /_wires$/.test(n))) {
+      const { positions, indices } = expandInstances(mesh.positions, mesh.indices, instances);
+      for (const c of thinFromMesh(positions, indices, { maxRadius: 0.1 })) thinAll.push(c);
     }
   const measure = async ({ local, time, camera, view, frames, live }, reads) => {
     const target = view.target, eye = view.position;
@@ -1611,7 +1621,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     const inside = (camera ?? STORY_INSIDE(time)) && INSIDE_CAMERAS.has(camera ?? STORY_INSIDE(time));
     const c = sightClearance(
       { position: eye, target, fov: view.fov, aspect: 16 / 9, subject: { centre: subject.centre, width: subject.width, height: subject.height } },
-      inside ? {} : { ground: height, occluders, thin: thinAll.filter((c) => Math.hypot(c.a[0] - eye[0], c.a[2] - eye[2]) < 80) },
+      inside ? {} : { ground: height, occluders, thin: thinAll.filter((c) => Math.min(Math.hypot(c.a[0] - eye[0], c.a[2] - eye[2]), Math.hypot(c.b[0] - eye[0], c.b[2] - eye[2])) < 80) },
       inside ? { onScreen: 0, height: -Infinity } : { onScreen: 0.6 },
     );
     const r = (v) => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : v === Infinity ? null : v);
