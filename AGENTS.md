@@ -183,6 +183,12 @@ Scott's rule (2026-10-24): Margo never uses files from other repositories, whate
   constants, spectra, gait data) may be downloaded and copied in under any licence that allows it, share-alike
   included, each credited in `THIRD-PARTY-NOTICES.md` with source, licence and what was taken. This covers data, never
   code: Margo never wraps or ships another library (Scott, 2026-11-28: "Just don't rap anything").
+- Exception (Scott, 2026-12-02, "ok use that"): the production render tool (`tools/shot`) may run Margo's renderer
+  natively in Node on Dawn, Google's official WebGPU bindings for Node (the same WebGPU implementation Chrome uses), so
+  film renders are not bound by a browser page's memory ceiling. Dawn is only the WebGPU layer: every shader, material,
+  light, pass and scene decision stays Margo's own. It is a dependency of the render tool only, never of any
+  `@margoengine/*` package, and it is credited in `THIRD-PARTY-NOTICES.md`. Films switch to it only after a frame-by-frame
+  parity test against the browser render of the same shot.
 
 ## Every mandatory gate fails closed (Scott, 2026-12-02)
 
