@@ -54,7 +54,8 @@ test('hygiene rejects fix commits with no test change and no real Regression pat
       /AGENTS\.md[\s\S]*packages\/post\/tests\/heat-haze/,
     );
     assert.doesNotThrow(() => assertFixCommitsHaveRegression(root, `${changesTestDir}..HEAD`));
-    assert.deepEqual(fixCommitsWithoutRegression(root, 'nonexistent..HEAD'), []);
+    // Fail-open audit row 3: a range git cannot list fails, never passes unchecked.
+    assert.throws(() => fixCommitsWithoutRegression(root, 'nonexistent..HEAD'), /could not list the commits of nonexistent\.\.HEAD/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

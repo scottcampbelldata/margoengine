@@ -17,11 +17,16 @@ export function fixCommitsWithoutRegression(root, range = process.env.HYGIENE_CO
       timeout: 30_000,
       maxBuffer: 32 << 20,
     });
+  // Fails closed (fail-open audit row 3): a range git cannot list (no origin/main here, a git error, the 30 s timeout)
+  // is an error naming why, never an empty list that passes the rule unchecked.
   let shas;
   try {
     shas = git('rev-list', '--no-merges', range).split('\n').filter(Boolean);
-  } catch {
-    return []; // no such range (no origin/main in this checkout): nothing to check
+  } catch (error) {
+    throw new Error(
+      `fix-regression could not list the commits of ${range} (${error.signal ?? error.status ?? error.code ?? error.message}); fetch origin or set HYGIENE_COMMIT_RANGE to a range this checkout has`,
+      { cause: error },
+    );
   }
   const problems = [];
   for (const sha of shas) {
