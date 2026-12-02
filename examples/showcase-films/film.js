@@ -252,7 +252,8 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
     const mark = (next) => {
       step = next;
       console.info(
-        `load: ${step} at ${(performance.now() / 1000).toFixed(1)} s (JS heap ${performance.memory ? mb(performance.memory.usedJSHeapSize) : 'unknown'}, GPU ${mb(gpuMemory.memory().bytes)})`,
+        // No page time: the shot tool stands the page's clock still; the job log stamps each line with the real time.
+        `load: ${step} (JS heap ${performance.memory ? mb(performance.memory.usedJSHeapSize) : 'unknown'}, GPU ${mb(gpuMemory.memory().bytes)})`,
       );
     };
     mark(step);
@@ -260,7 +261,7 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
     // quiet-log watchdog still ends a hung page). GPU validation errors and a lost device go to the log as they happen.
     const heartbeat = setInterval(() => {
       if (performance.now() > 20 * 60_000) clearInterval(heartbeat);
-      console.info(`load: still after "${step}" at ${(performance.now() / 1000).toFixed(0)} s`);
+      console.info(`load: still after "${step}"`);
     }, 30_000);
     engine.gpu.addEventListener?.('uncapturederror', (event) => console.warn(`load: GPU error after "${step}": ${event.error?.message}`));
     engine.gpu.lost?.then((info) => console.warn(`load: GPU device lost after "${step}": ${info.reason} ${info.message}`));
@@ -412,6 +413,12 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
     mark('post and overlays attached, first frame asked');
     engine.onFrame((_, dt) => {
       if (frames < 5) mark(`frame ${frames + 1} encoded`);
+      // One frame's work, once (a warm-up frame under the shot tool): triangles, draws and instances drawn.
+      if (frames === 1)
+        gpuMemory.capture().then(
+          ({ totals }) => console.info(`load: one frame draws ${totals.triangles} triangles in ${totals.draws} draws (${totals.instances} instances)`),
+          (error) => console.warn(`load: frame capture failed: ${error.message}`),
+        );
       // Memory through the render, every 480 frames (20 s of a 24 fps film): a heap that grows is a leak.
       else if (frames % 480 === 0) mark(`frame ${frames} encoded`);
       if (frames === 4) clearInterval(heartbeat);
