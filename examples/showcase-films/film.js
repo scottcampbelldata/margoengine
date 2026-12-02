@@ -248,11 +248,22 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
     const { FrameDebugger } = await import('@margoengine/inspector/frame');
     const gpuMemory = FrameDebugger.attach(engine, { parent: null });
     const mb = (bytes) => `${Math.round(bytes / 1048576)} MB`;
-    const mark = (step) =>
+    let step = 'engine created';
+    const mark = (next) => {
+      step = next;
       console.info(
         `load: ${step} at ${(performance.now() / 1000).toFixed(1)} s (JS heap ${performance.memory ? mb(performance.memory.usedJSHeapSize) : 'unknown'}, GPU ${mb(gpuMemory.memory().bytes)})`,
       );
-    mark('engine created');
+    };
+    mark(step);
+    // A load that stops says where, every 30 s, for 20 minutes (then the log falls quiet, so the render runner's
+    // quiet-log watchdog still ends a hung page). GPU validation errors and a lost device go to the log as they happen.
+    const heartbeat = setInterval(() => {
+      if (performance.now() > 20 * 60_000) clearInterval(heartbeat);
+      console.info(`load: still after "${step}" at ${(performance.now() / 1000).toFixed(0)} s`);
+    }, 30_000);
+    engine.gpu.addEventListener?.('uncapturederror', (event) => console.warn(`load: GPU error after "${step}": ${event.error?.message}`));
+    engine.gpu.lost?.then((info) => console.warn(`load: GPU device lost after "${step}": ${info.reason} ${info.message}`));
     const workshopScene = workshop(engine);
     const light = await EnvironmentLighting.load(engine, panorama(night, look.sky), {
       size: 128,
@@ -276,12 +287,15 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
     mark('prelude attached');
     const film = await build(engine, workshopScene, clustered, shadows, early);
     mark('scene built (scene initialisation)');
+    await engine.gpu.queue.onSubmittedWorkDone();
+    mark("GPU finished the scene's load work");
     for (const model of [...workshopScene.finish(), ...(film.models ?? [])]) {
       light.add(model);
       clustered.add(model);
       shadows.add(model);
       for (const receiver of film.receivers ?? []) receiver.add(model);
     }
+    mark('models added to the light, clusters and shadows');
     const bloom = new Bloom({ threshold: 1.4, strength: look.bloom ?? (night ? 0.25 : 0.09), radius: 0.59 });
     const stack = PostStack.attach(engine, [
       ...(film.effects ?? []),
@@ -392,6 +406,7 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
     mark('post and overlays attached, first frame asked');
     engine.onFrame((_, dt) => {
       if (frames < 5) mark(`frame ${frames + 1} encoded`);
+      if (frames === 4) clearInterval(heartbeat);
       if (playing) {
         time = Math.min(duration, time + dt);
         playing = time < duration;
@@ -415,6 +430,7 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
       { once: true },
     );
     apply({ time });
+    mark('first film state applied');
     readout();
     window.showcase = {
       engine,
@@ -423,6 +439,7 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
       ...film.inspection,
     };
     engine.start();
+    mark('engine started: frames from here');
   } catch (error) {
     report(error);
     throw error;
