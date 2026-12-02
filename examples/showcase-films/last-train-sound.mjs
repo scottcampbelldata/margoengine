@@ -18,6 +18,7 @@ import { measureLoudness } from '@margoengine/mixer/loudness';
 import { convolvePCM, mixPCM } from '@margoengine/mixer/pcm';
 import { roomImpulseResponse } from '@margoengine/mixer/reflections';
 import { assetLibraryRoot } from '../../vite.config.mjs';
+import { editCards, editSegments } from '../../tools/shot/story-clock.mjs';
 import * as T from './last-train-sound-timeline.mjs';
 
 const RATE = 48000, PAD = 0.25, CONTROL = 20;
@@ -29,8 +30,6 @@ const seed = Number(arg('seed', '1'));
 const edit = JSON.parse(readFileSync(editPath, 'utf8'));
 const from = Number(arg('from', '0')), to = Math.min(edit.seconds, Number(arg('to', String(edit.seconds))));
 
-const source = readFileSync(new URL('./last-train.js', import.meta.url), 'utf8');
-const film = { cuts: T.filmLiteral(source, 'CUTS'), library: T.filmLiteral(source, 'SHOT_LIBRARY'), cards: T.filmLiteral(source, 'CUT_CARDS') };
 const json = (path) => JSON.parse(readFileSync(join(library, path), 'utf8'));
 const track = T.line(json('alpine-railway/valley/valley-film/track-centreline.json'));
 const train = T.vehicles(json('showcase-films/last-tram-2/train/train-film/consist.json'));
@@ -276,7 +275,7 @@ const clips = [];
 /** A clip at edit second `at` of the window (a start before the window is read from its source's offset). */
 const place = (channels, bus, at, fades = {}) => clips.push({ channels, bus, at: Math.max(0, at), offset: Math.max(0, -at), ...fades });
 const log = [];
-for (const seg of T.segments(edit, film)) {
+for (const seg of editSegments(edit, T.FILM)) {
   if (seg.at + seg.length <= from || seg.at >= to) continue;
   const out = seg.kind === 'film' ? filmSegment(seg, log) : graphicSegment(seg, log);
   for (const name of ['train', 'ambience', 'effects']) place(out[name], name, seg.at - PAD - from, { fadeIn: 2 * PAD, fadeOut: 2 * PAD });
@@ -292,8 +291,8 @@ for (const [file, at] of edit.narration) {
   voices.push({ file, at, seconds: +(voice.length / RATE).toFixed(2) });
 }
 // Music: restrained, original, only under the cards and the explainer graphics, out by the end.
-const cards = T.editCards(edit, film);
-const graphics = T.segments(edit, film).filter((s) => s.kind === 'graphic');
+const cards = editCards(edit, T.FILM);
+const graphics = editSegments(edit, T.FILM).filter((s) => s.kind === 'graphic');
 // Each run of overlapping swells is one cue, composed afresh: it comes in over 2.5 s and goes out over 3 s.
 const swells = [...cards.map((c) => [c.from - 2, c.to + 3]), ...graphics.map((g) => [g.at - 1, g.at + g.length + 1])]
   .map(([a, b]) => [Math.max(from, a), Math.min(to, b)])

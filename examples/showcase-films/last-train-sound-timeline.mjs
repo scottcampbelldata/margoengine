@@ -3,9 +3,9 @@
 //
 // The line, the timetable and the consist are last-train-line.js's, the same copy the picture uses. Where the film keeps
 // a value inside buildTrain (the walks, the doors), it is repeated here and the test reads last-train.js to fail on any
-// drift. The cuts are read from last-train.js itself, so a re-cut re-mixes.
+// drift. The cuts are last-train-cuts.js, the picture's own, so a re-cut re-mixes.
 import { GaitCamera } from '@margoengine/cinematic/gait';
-import { fullCuts } from './last-train-full.js';
+import { CUTS, CUT_CARDS, SHOT_LIBRARY } from './last-train-cuts.js';
 import { CAR_A_OFFSET, FRONT_BUFFER, STOP } from './last-train-line.js';
 
 export { CAR_A_OFFSET, FOREST_CAMERA, FRONT_BUFFER, STOP, WHEELBASE, line, timetable, vehicles } from './last-train-line.js';
@@ -73,94 +73,11 @@ export function walkDoors(w) {
 }
 
 // ------------------------------------------------------------------------------------------------ the edit
-/** A literal (`export const NAME = ...;`) of last-train.js, evaluated: the cuts, the shot library and the cut cards. */
-export function filmLiteral(source, name) {
-  const start = source.indexOf(`export const ${name} = `);
-  if (start < 0) throw new Error(`last-train.js has no ${name}`);
-  const open = start + `export const ${name} = `.length;
-  let depth = 0, i = open, line = false;
-  for (; i < source.length; i++) {
-    const c = source[i];
-    if (line) {
-      if (c === '\n') line = false;
-      continue;
-    }
-    if (c === '/' && source[i + 1] === '/') line = true;
-    else if (c === '{' || c === '[') depth++;
-    else if (c === '}' || c === ']') if (--depth === 0) break;
-  }
-  // The text is a plain data literal (numbers, strings, arrays, objects) from the film's own tracked source file; the
-  // full cut's chapters come in as `...FULL.cuts` and `...FULL.cards` from last-train-full.js, which is engine-free.
-  return new Function('FULL', `return ${source.slice(open, i + 1)};`)(fullCuts());
-}
-
 /**
- * The edit as sound segments: each piece of film footage split into its cut's spans of the story clock (with the named
- * camera), each graphic piece a `graphic` segment. `at` and `length` are edit seconds.
+ * The film's footage for tools/shot/story-clock.mjs (footageSpans, editSegments, editCards): its cuts, cards and shot
+ * library, from last-train-cuts.js, the same data the picture plays.
  */
-/**
- * A footage file of the film: its story spans and its cards in footage seconds, or null for a graphic. A cut by name;
- * a film made of a cut's numbered chapters played in order (`last-train-full` is `full-0` to `full-8`, as
- * last-train-full.film.json assembles them); a shot of the library; or the whole story (`last-train`).
- */
-export function footage(name, film) {
-  const id = name.replace(/^last-train-?/, '');
-  if (film.cuts[id]) return { spans: film.cuts[id], cards: film.cards[id] ?? [] };
-  const chapters = Object.keys(film.cuts)
-    .filter((key) => key.startsWith(`${id}-`) && /^\d+$/.test(key.slice(id.length + 1)))
-    .sort((a, b) => a.slice(id.length + 1) - b.slice(id.length + 1));
-  if (chapters.length) {
-    let offset = 0;
-    const cards = [];
-    for (const key of chapters) {
-      for (const card of film.cards[key] ?? []) cards.push({ ...card, from: card.from + offset, to: card.to + offset });
-      offset += film.cuts[key].reduce((sum, [a, b]) => sum + b - a, 0);
-    }
-    return { spans: chapters.flatMap((key) => film.cuts[key]), cards };
-  }
-  const shot = film.library.find((s) => s.name === id);
-  if (shot) return { spans: [[shot.from, shot.to]], cards: [] };
-  return id === '' ? { spans: [[0, film.library.at(-1).to]], cards: [] } : null;
-}
-
-export function segments(edit, film) {
-  const out = [];
-  let at = 0;
-  for (const piece of edit.picture) {
-    const spans = footage(piece.footage, film)?.spans;
-    if (!spans) {
-      out.push({ at, length: piece.to - piece.from, kind: 'graphic', footage: piece.footage, from: piece.from });
-      at += piece.to - piece.from;
-      continue;
-    }
-    // Walk the cut's spans in footage time, keeping the parts inside [from, to].
-    let local = 0;
-    for (const [a, b, camera = null] of spans) {
-      const from = Math.max(piece.from, local), to = Math.min(piece.to, local + b - a);
-      if (to > from) {
-        out.push({ at: at + from - piece.from, length: to - from, kind: 'film', footage: piece.footage, story: a + from - local, camera, u: from - local });
-      }
-      local += b - a;
-    }
-    at += piece.to - piece.from;
-  }
-  if (Math.abs(at - edit.seconds) > 1e-6) throw new RangeError(`The edit's pieces run ${at} s, it says ${edit.seconds} s`);
-  return out;
-}
-
-/** The house cards in edit seconds: the edit's own `cards`, else each film piece's cut cards moved to the edit. */
-export function editCards(edit, film) {
-  if (edit.cards) return edit.cards;
-  const cards = [];
-  let at = 0;
-  for (const piece of edit.picture) {
-    for (const card of footage(piece.footage, film)?.cards ?? [])
-      if (card.to > piece.from && card.from < piece.to)
-        cards.push({ ...card, from: at + Math.max(card.from, piece.from) - piece.from, to: at + Math.min(card.to, piece.to) - piece.from });
-    at += piece.to - piece.from;
-  }
-  return cards;
-}
+export const FILM = Object.freeze({ prefix: 'last-train', cuts: CUTS, cards: CUT_CARDS, library: SHOT_LIBRARY });
 
 // ------------------------------------------------------------------------------------------------ the listener
 /**

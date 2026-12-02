@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { parseEdit, parseFilm } from '../../../tools/shot/film.mjs';
-import { CAMERA_WINDOWS, CUE_SECONDS, GRAPHIC_SECONDS, cueSeconds, fullCut, fullCuts, fullEdit, fullFilm } from '../last-train-full.js';
+import { CAMERA_WINDOWS, CUE_SECONDS, GRAPHIC_SECONDS, fullCut, fullCuts, fullEdit, fullFilm } from '../last-train-full.js';
 import { storyClockFaults } from '../../../tools/shot/story-clock.mjs';
+import { cueSeconds } from '../../../tools/shot/cue-sheet.mjs';
 
 const here = (name) => new URL(`../${name}`, import.meta.url);
 const cut = fullCut();
@@ -119,10 +120,12 @@ test("C15 ghosts the locomotive's shell and hides only its bogie frames, by trai
 test('a re-voiced cue sheet is read in N001 to N069 order, and one missing a paragraph is refused', () => {
   const sheet = CUE_SECONDS.map((seconds, i) => ({ file: `N${String(i + 1).padStart(3, '0')}.wav`, seconds }));
   sheet[55] = { ...sheet[55], seconds: 9.5 };
-  const read = cueSeconds(sheet.toReversed());
+  const read = cueSeconds(sheet.toReversed(), CUE_SECONDS.length);
   assert.equal(read[55], 9.5);
   assert.deepEqual(read.toSpliced(55, 1), CUE_SECONDS.toSpliced(55, 1));
-  assert.throws(() => cueSeconds(sheet.slice(1)), /N001/);
+  assert.throws(() => cueSeconds(sheet.slice(1), CUE_SECONDS.length), /N001/);
+  // A re-timed cut is compiled from the lengths it is given, not the stored ones.
+  assert.notDeepEqual(fullCut({ cues: read }).narration, cut.narration);
 });
 
 test('every chapter runs on one forward story clock: no cut replays a moment another showed', () => {

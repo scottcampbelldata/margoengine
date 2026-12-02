@@ -121,8 +121,8 @@ Environment: `MARGO_SHOT_OUT` (the folder that holds the day folders), `MARGO_BR
   `node tools/shot/interior-heights.mjs <model.glb> <floors.json> [--doorway=1.85] [--rack=1.8] [--doors=<regexp>]
   [--racks=<regexp>]`: the floors file is `{ "floors": { "<node>": <height> } }` or a railway consist
   (`vehicles: [{ node, floor_y }]`). It reads the GLB's JSON and only the instance accessors it needs, so a model of
-  hundreds of megabytes is not loaded whole. `examples/showcase-films/sync-last-train-assets.mjs` runs it on the train
-  it copies; `tests/film-interior-heights.test.js` checks it with no GPU.
+  hundreds of megabytes is not loaded whole. Run it on every model an asset sync copies into a production;
+  `tests/film-interior-heights.test.js` checks it with no GPU.
 - `shots/`: shot files. `storm-light-tour.json` is the Storm Light tour as a camera track; `orrery-dolly.json` an 8 s
   dolly in to the Orrery at one MSAA sample (its glass dome is not byte-repeatable at 4x on NVIDIA);
   `orrery-orbit.json` a 60 s orbit round it as long-video footage (`kind: "long"`, 1920 x 1080 at 30 fps);
@@ -192,8 +192,31 @@ and the pieces that share each by weight: film spans of a story clock, graphics,
 end (`cut-frames.mjs`), each chapter's story clock only moving on (`story-clock.mjs`: a piece starts where the
 chapter's story stands and after its camera's own last use of its window), shots with no story in them marked
 `timeless` and explainer placeholders outside the story marked `placeholder`. `editFile(cut, {name, size})` writes the
-edit `film.mjs edit` assembles. Last Train's `last-train-full.js` holds only its chapters, windows and footage names.
-Tests: tests/shot-edit-compiler.test.js, tests/shot-story-clock.test.js, tests/shot-cut-frames.test.js.
+edit `film.mjs edit` assembles. A production keeps only its chapters, windows and footage names.
+
+Playing a cut (`story-clock.mjs`): a cut is plain data, spans `[from, to, camera?, mark?]` of a story clock played back
+to back. `spanAt(spans, local)` gives the story time, camera and seconds into the span at a second of playback (with
+no cut, the story itself), `cutSeconds(spans)` its length. `footageSpans(name, { prefix, cuts, cards, library })`
+names a footage file's spans and cards: a cut, numbered cuts (`<name>-0`, `<name>-1`, ...) played as one film, a
+library shot or the whole story. `editSegments(edit, film)` splits an edit's footage at those spans (the story time and
+camera under every edit second, what a sound mix follows) and `editCards(edit, film)` moves the cards into the edit,
+so picture and sound read one copy of the cuts.
+
+```js
+import { editSegments, spanAt } from './tools/shot/story-clock.mjs';
+
+const film = { prefix: 'show', cuts: { teaser: [[0, 4, 'wide'], [10, 12]] }, cards: {}, library: [] };
+spanAt(film.cuts.teaser, 5); // { time: 11, camera: null, u: 1 }
+editSegments({ seconds: 6, picture: [{ footage: 'show-teaser', from: 0, to: 6 }] }, film).length; // 2
+```
+
+Re-timing to a new voice (`cue-sheet.mjs`): a production keeps its paragraphs' voiced lengths as a JSON array and
+compiles its edit from them. `cueSeconds(sheet, count)` reads a cue sheet (`[{ file: 'N001.wav', seconds }]`, any
+order), `cueChanges(old, new)` lists the re-voiced paragraphs, and `retime({ argv, cues, cuesFile, write })` is the
+command: `--cues=<sheet>` alone checks (exit 1 when the edit is timed to old lengths), `--write` stores the new lengths
+and writes the files `write(lengths)` compiles from them (`compactJson`).
+Tests: tests/shot-edit-compiler.test.js, tests/shot-story-clock.test.js, tests/shot-cue-sheet.test.js,
+tests/shot-cut-frames.test.js.
 
 `tools/shot/camera-check.mjs` checks every camera of a cut on real frames: `checkShot(spans, {id, path, cut})` makes a
 640 x 360 draft shot file with a probe at each span's start, middle and end; `runCameraCheck(file, {out, record})`

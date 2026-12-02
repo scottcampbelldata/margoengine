@@ -17,18 +17,16 @@
 //                       is missing: a placeholder, named as one in the edit).
 // A trailing '*2' weights a piece; a paragraph's pieces share its slot by weight.
 
+import { retime } from '../../tools/shot/cue-sheet.mjs';
 import { compileCut, editFile } from '../../tools/shot/edit-compiler.mjs';
+import cueLengths from './last-train-full.cues.json' with { type: 'json' };
 
 /**
- * Seconds of each voiced paragraph N001 to N069, as the NAS's narration/cue_sheet.json gives them. After a re-voicing,
- * `node examples/showcase-films/last-train-full.js --write --cues=<cue_sheet.json>` rewrites this list and the files.
+ * Seconds of each voiced paragraph N001 to N069, as the NAS's narration/cue_sheet.json gives them (plain data in
+ * last-train-full.cues.json). After a re-voicing, `node examples/showcase-films/last-train-full.js --write
+ * --cues=<cue_sheet.json>` (tools/shot/cue-sheet.mjs retime) stores the new lengths and rewrites the edit files.
  */
-export const CUE_SECONDS = [
-  6.96, 8.24, 11.58, 8.39, 5.16, 19.69, 10.42, 19.43, 17.22, 22.73, 15.23, 30.05, 7.68, 20.64, 20.09, 16.82, 11.27, 18.81,
-  12.55, 14.11, 14.71, 16.07, 23.53, 14.98, 9.86, 13.81, 11.79, 18.26, 9.72, 15.7, 8.22, 5.99, 23.73, 14.75, 16.25, 12.58,
-  14.98, 18.45, 9.23, 14.47, 23.84, 7.71, 11.94, 5.07, 16.95, 8.99, 11.51, 23.05, 22.62, 13.11, 12.9, 21.29, 4.8, 14.53,
-  21.46, 11.67, 23.82, 26.89, 14.46, 8.9, 26.52, 13.23, 13.91, 17.11, 7.19, 21.66, 16.82, 14.35, 4.63,
-];
+export const CUE_SECONDS = Object.freeze(cueLengths);
 /** The film's frame rate: the edit is compiled in whole frames of it (tools/shot/cut-frames.mjs). */
 export const FPS = 24;
 /** Each paragraph's slot: its voice and a breath after it (to the half second); the voice starts LEAD into the slot. */
@@ -220,8 +218,8 @@ export const CHAPTERS = [
 ];
 
 const half = (x) => Math.ceil(x * 2 - 1e-9) / 2;
-/** A paragraph's slot, seconds: its voice and BREATH, to the half second. */
-export const slotOf = (cue) => half(CUE_SECONDS[cue - 1] + BREATH);
+/** A paragraph's slot, seconds: its voice and BREATH, to the half second (`cues`: the voiced lengths, N001 first). */
+export const slotOf = (cue, cues = CUE_SECONDS) => half(cues[cue - 1] + BREATH);
 
 /** Reads a piece: its kind (film, graphic, explainer), weight and what it shows. */
 export function parsePiece(text) {
@@ -267,11 +265,11 @@ function windowOf({ camera, window }) {
  * @throws RangeError when a camera runs out of unused story time in its window, or a piece cannot be read.
  */
 /** The cut, compiled by tools/shot/edit-compiler.mjs from this film's chapters, windows and footage names. */
-export function fullCut({ fps = FPS } = {}) {
+export function fullCut({ fps = FPS, cues = CUE_SECONDS } = {}) {
   return compileCut({
     chapters: CHAPTERS,
     fps,
-    slotOf,
+    slotOf: (cue) => slotOf(cue, cues),
     lead: LEAD,
     cardLead: CARD_LEAD,
     parse: parsePiece,
@@ -328,47 +326,22 @@ export function fullCuts(cut = fullCut()) {
   };
 }
 
-/** The voiced lengths in a cue sheet (cue_sheet.json: N001.wav to N069.wav, each with its `seconds`), in order. */
-export function cueSeconds(sheet) {
-  const seconds = CUE_SECONDS.map((_, i) => sheet.find((c) => c.file === `N${String(i + 1).padStart(3, '0')}.wav`)?.seconds);
-  const missing = seconds.findIndex((s) => !(s > 0));
-  if (missing >= 0 || sheet.length !== CUE_SECONDS.length)
-    throw new RangeError(`The cue sheet must hold N001 to N${CUE_SECONDS.length} with their seconds (N${String(missing + 1).padStart(3, '0')} is not)`);
-  return seconds;
-}
-
-// node last-train-full.js --write [--cues=<cue_sheet.json>]: re-times the cut from a new cue sheet (CUE_SECONDS above
-// is rewritten) and writes the edit and film files. --cues alone checks: exit 1 when the sheet's lengths are not the
+// node last-train-full.js --write [--cues=<cue_sheet.json>]: re-times the cut from a new cue sheet and writes the edit
+// and film files (tools/shot/cue-sheet.mjs retime). --cues alone checks: exit 1 when the sheet's lengths are not the
 // ones this cut is timed to (re-voiced paragraphs not yet taken in), so a render never runs on a stale edit.
-const argv = globalThis.process?.argv ?? [];
-// (Not when imported again with a query: that is the re-timed plan the --write below loads.)
-if (/last-train-full\.js$/.test(argv[1] ?? '') && !new URL(import.meta.url).search) {
-  const fs = 'node:fs';
-  const { readFileSync, writeFileSync } = await import(/* @vite-ignore */ fs);
-  const here = new URL('.', import.meta.url),
-    self = new URL('last-train-full.js', here);
-  const cuesPath = argv.find((a) => a.startsWith('--cues='))?.slice(7);
-  const sheet = cuesPath ? cueSeconds(JSON.parse(readFileSync(cuesPath, 'utf8'))) : CUE_SECONDS;
-  const stale = sheet.flatMap((s, i) => (s === CUE_SECONDS[i] ? [] : [`N${String(i + 1).padStart(3, '0')} ${CUE_SECONDS[i]} -> ${s} s`]));
-  if (!argv.includes('--write')) {
-    console.log(stale.length ? `the cut is timed to old lengths:\n${stale.join('\n')}` : 'the cut is timed to this cue sheet');
-    globalThis.process.exitCode = stale.length ? 1 : 0;
-  } else {
-    let plan = { fullCut, fullEdit, fullFilm };
-    if (stale.length) {
-      const source = readFileSync(self, 'utf8').replace(/(export const CUE_SECONDS = \[)[^\]]*(\];)/, (_, a, b) => {
-        const rows = [];
-        for (let i = 0; i < sheet.length; i += 18) rows.push('  ' + sheet.slice(i, i + 18).join(', ') + ',');
-        return `${a}\n${rows.join('\n')}\n${b}`;
-      });
-      writeFileSync(self, source);
-      plan = await import(/* @vite-ignore */ `${self.href}?${Date.now()}`);
-      console.log(`re-timed:\n${stale.join('\n')}`);
-    }
-    const json = (value) => JSON.stringify(value, null, 1).replace(/\[\s+([^[\]{}]*?)\s+\]/g, (_, inner) => `[${inner.replace(/\s+/g, ' ')}]`) + '\n';
-    const cut = plan.fullCut();
-    writeFileSync(new URL('last-train-full.edit.json', here), json(plan.fullEdit(cut)));
-    writeFileSync(new URL('last-train-full.film.json', here), json(plan.fullFilm(cut)));
-    console.log(`full cut ${cut.seconds} s (${(cut.seconds / 60).toFixed(2)} min), film ${cut.filmSeconds} s`);
-  }
-}
+if (import.meta.main)
+  await retime({
+    argv: process.argv,
+    cues: CUE_SECONDS,
+    cuesFile: new URL('last-train-full.cues.json', import.meta.url),
+    write: (cues) => {
+      const cut = fullCut({ cues });
+      return {
+        files: [
+          [new URL('last-train-full.edit.json', import.meta.url), fullEdit(cut)],
+          [new URL('last-train-full.film.json', import.meta.url), fullFilm(cut)],
+        ],
+        summary: `full cut ${cut.seconds} s (${(cut.seconds / 60).toFixed(2)} min), film ${cut.filmSeconds} s`,
+      };
+    },
+  });

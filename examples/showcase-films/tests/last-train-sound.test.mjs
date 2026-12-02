@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { createHash } from 'node:crypto';
+import { editCards, editSegments } from '../../../tools/shot/story-clock.mjs';
 import * as T from '../last-train-sound-timeline.mjs';
 import * as LINE from '../last-train-line.js';
 
 const source = readFileSync(new URL('../last-train.js', import.meta.url), 'utf8');
-const film = { cuts: T.filmLiteral(source, 'CUTS'), library: T.filmLiteral(source, 'SHOT_LIBRARY'), cards: T.filmLiteral(source, 'CUT_CARDS') };
+const film = T.FILM;
 
 test('the sound timeline repeats the walks and doors of last-train.js exactly, and shares its line and timetable', () => {
   // The line, timetable and consist are last-train-line.js's, imported by both; buildTrain keeps the walks and doors
@@ -27,7 +29,7 @@ test('the sound timeline repeats the walks and doors of last-train.js exactly, a
 
 test('the sound follows the edit: film pieces become story spans with their cameras, the rest graphics', () => {
   const edit = JSON.parse(readFileSync(new URL('../last-train-preview-02.edit.json', import.meta.url), 'utf8'));
-  const segments = T.segments(edit, film);
+  const segments = editSegments(edit, film);
   const total = segments.reduce((sum, s) => sum + s.length, 0);
   assert.ok(Math.abs(total - edit.seconds) < 1e-6);
   // The first piece (0 to 88.5 s of the film's preview-02 cut) opens on B3 at story 3 s, then A1 at 6 s.
@@ -44,7 +46,7 @@ test('the sound follows the edit: film pieces become story spans with their came
   // A re-cut: the same edit cut short re-times every segment from the film's own cut.
   const short = { ...edit, seconds: 20, picture: [{ footage: 'last-train-preview-02', from: 10, to: 30 }] };
   assert.deepEqual(
-    T.segments(short, film).map(({ at, story, camera }) => [at, story, camera]),
+    editSegments(short, film).map(({ at, story, camera }) => [at, story, camera]),
     [
       [0, 10.5, 'A1'],
       [0.5, 8, 'B2'],
@@ -54,7 +56,7 @@ test('the sound follows the edit: film pieces become story spans with their came
     ],
   );
   assert.deepEqual(
-    T.editCards(edit, film).map((c) => [c.card, c.from]),
+    editCards(edit, film).map((c) => [c.card, c.from]),
     [
       ['title', 42.5],
       ['chapter', 48],
@@ -98,11 +100,27 @@ test('curve squeal follows the radius, and a trackside ear meets the passing tra
   assert.throws(() => T.listener(ctx, 'Z9', 40, 0), /No listener for the camera Z9/);
   // The full cut: its film is the chapters full-0 to full-8 end to end, and every camera it uses has an ear.
   const full = JSON.parse(readFileSync(new URL('../last-train-full.edit.json', import.meta.url), 'utf8'));
-  const segments = T.segments(full, film);
+  const segments = editSegments(full, film);
   assert.ok(Math.abs(segments.reduce((sum, s) => sum + s.length, 0) - full.seconds) < 1e-6);
   assert.ok(segments.filter((s) => s.kind === 'film').length > 80);
   for (const s of segments.filter((s) => s.kind === 'film')) assert.ok(T.listener(ctx, s.camera, s.story, s.u).distance > 0, s.camera);
-  assert.equal(T.editCards(full, film)[0].card, 'title');
+  assert.equal(editCards(full, film)[0].card, 'title');
+});
+
+test('the sound reads the cuts the picture plays (last-train-cuts.js), with the numbers it had before the move', () => {
+  // Recorded at 80dad254ba, when the sound evaluated last-train.js's source text (filmLiteral) and split the edits
+  // itself; tools/shot/story-clock.mjs editSegments and editCards must give the same segments and cards.
+  const digest = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const recorded = {
+    'last-train-full.edit.json': ['93ecdb4ecd7735994abd674c7387f39b07ddc152560e86a7d453681083f60d79', '082dc604acd11552c96bfaaeb85177f5f9d93902df840722ed5230f87787659c'],
+    'last-train-preview-02.edit.json': ['078cffd28e84f7e6c683d0c79f9bcb02f9eb598c8be14cecac3862d2fc0ebc54', '1d7300dfe697052f73e6c69d7d4985dba59eb266b7f68bb0cb1bccd131f6eab8'],
+  };
+  for (const [name, [segments, cards]] of Object.entries(recorded)) {
+    const edit = JSON.parse(readFileSync(new URL(`../${name}`, import.meta.url), 'utf8'));
+    assert.equal(digest(editSegments(edit, film)), segments, name);
+    assert.equal(digest(editCards(edit, film)), cards, name);
+  }
+  assert.ok(!source.includes('export const CUTS = {'), 'the cuts live in last-train-cuts.js, not in the page');
 });
 
 test('picture and sound read one run state: the same line and timetable, the same answers every frame', () => {
