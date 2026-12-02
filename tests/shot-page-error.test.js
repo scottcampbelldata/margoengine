@@ -162,3 +162,18 @@ test('a render names every file the page loaded from its own origin, and nothing
   });
   assert.deepEqual(got.loaded, ['/asset-library/fauld/a b.glb', '/tools/shot/test/scene.html']);
 });
+
+// KB-SHOT-404URL1: a page that did not get a resource it needed failed as "Failed to load resource: the server
+// responded with a status of 404 (Not Found)", with no URL; Last Train's draft-02 chapter 4 failed so on 2026-12-02 and
+// nothing said which file was missing. The URL Chromium gives with the message now goes into the error.
+import { consoleErrorText } from '../tools/shot/render.mjs';
+
+test('a missing resource fails with its URL', () => {
+  const message = (text, url) => ({ text: () => text, location: () => ({ url }) });
+  assert.equal(
+    consoleErrorText(message('Failed to load resource: the server responded with a status of 404 (Not Found)', 'http://127.0.0.1:5173/film-cache/bakes/film/manifest.json')),
+    'Failed to load resource: the server responded with a status of 404 (Not Found): http://127.0.0.1:5173/film-cache/bakes/film/manifest.json',
+  );
+  assert.equal(consoleErrorText(message('TypeError: x is undefined', 'http://127.0.0.1/a.js')), 'TypeError: x is undefined');
+  assert.equal(consoleErrorText({ text: () => 'Failed to load resource' }), 'Failed to load resource');
+});

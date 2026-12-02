@@ -389,6 +389,12 @@ export const PAGE_TIMEOUT_MS = Number(process.env.MARGO_SHOT_PAGE_TIMEOUT_MS) ||
  * 180 s timeout before saying why). `stop()` removes the listeners.
  * @param {import('@playwright/test').Page} page
  */
+export function consoleErrorText(message) {
+  const text = message.text(),
+    url = message.location?.()?.url;
+  return /Failed to load resource/.test(text) && url && !text.includes(url) ? `${text}: ${url}` : text;
+}
+
 export function watchPage(page) {
   const errors = [],
     loaded = new Set();
@@ -400,7 +406,9 @@ export function watchPage(page) {
     reject(new Error(`the page reported an error: ${text}`));
   };
   const onError = (error) => add(error.message ?? String(error));
-  const onConsole = (message) => message.type() === 'error' && add(message.text());
+  // A resource the page needed and did not get names its URL (Chromium's console text "Failed to load resource" does
+  // not), so a missing bake or asset says which one (KB-SHOT-404URL1).
+  const onConsole = (message) => message.type() === 'error' && add(consoleErrorText(message));
   const onLoaded = (request) => {
     const url = new URL(request.url()),
       origin = page.url().startsWith('http') ? new URL(page.url()).origin : null;
