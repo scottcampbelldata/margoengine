@@ -76,10 +76,10 @@ export function judge(file, measures, tones = {}) {
     const m = measures.find((x) => Math.abs(x.local - Math.ceil(at * FPS - 1e-9) / FPS) < 1e-6);
     if (!m) throw new Error(`no measure for ${name} at ${at} s`);
     // Outside, the rendered still's tone too (frameTone): no frame mostly dark, no dark mass across its lower third.
-    const tone = !m.inside && tones[name] ? tones[name] : null;
-    const row = { probe: name, ...m, ...(tone ? { dark: tone.dark, lowerDark: tone.lowerDark, clear: m.clear && tone.clear } : {}) };
+    const tone = tones[name] ?? null;
+    const row = { probe: name, ...m, ...(tone ? { dark: tone.dark, lowerDark: tone.lowerDark, toneFaults: tone.faults, clear: (m.inside || m.clear) && tone.clear } : {}) };
     rows.push(row);
-    if (!row.clear && !row.inside) failures.push(row);
+    if (!row.clear && (!row.inside || tone)) failures.push(row);
   }
   return { rows, failures };
 }
@@ -99,12 +99,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   } finally {
     await browser.close();
   }
+  // Each still's tone against its shot's intended lighting (frameTone): outside the afternoon ('day'), in the tunnel
+  // the lamp-lit carriage ('interior-lit'); the daylit interiors are judged by their framing only.
   const tones = {};
   for (const [name, index] of Object.entries(probes)) {
-    const kept = frames.find((f) => f.index === index);
-    if (!kept?.file) continue;
-    const t = frameTone(await decodePNG(readFileSync(join(out, 'frames', kept.file))));
-    tones[name] = { dark: +t.dark.toFixed(3), lowerDark: +t.lowerDark.toFixed(3), clear: t.clear };
+    const kept = frames.find((f) => f.index === index),
+      m = measures.find((x) => Math.abs(x.local - index / FPS) < 1e-6);
+    if (!kept?.file || !m?.intent) continue;
+    const t = frameTone(await decodePNG(readFileSync(join(out, 'frames', kept.file))), { intent: m.intent });
+    tones[name] = { dark: +t.dark.toFixed(3), lowerDark: +t.lowerDark.toFixed(3), clear: t.clear, faults: t.faults };
   }
   const { rows, failures } = judge(file, measures, tones);
   writeFileSync(join(out, 'cameras.json'), `${JSON.stringify({ rows, failures: failures.map((f) => f.probe) }, null, 1)}\n`);
@@ -122,7 +125,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   });
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', join(labelled, '%03d.png'), '-vf', `tile=3x${Math.ceil(rows.length / 3)}`, '-frames:v', '1', join(out, 'check-sheet.png')], { timeout: 300000 });
   if (process.argv.includes('--record'))
-    writeFileSync(new URL('last-train-camera-qa.json', import.meta.url), `${JSON.stringify({ rows: rows.map(({ probe, camera, aim, subject, inside, clear, onScreen, foreground, centre, lens, height, tilt, dark, lowerDark }) => ({ probe, camera, aim, subject, inside, clear, onScreen, foreground, centre, lens, height, tilt, dark, lowerDark })) }, null, 1)}\n`);
+    writeFileSync(new URL('last-train-camera-qa.json', import.meta.url), `${JSON.stringify({ rows: rows.map(({ probe, camera, aim, subject, inside, clear, onScreen, foreground, centre, lens, height, tilt, intent, dark, lowerDark, toneFaults }) => ({ probe, camera, aim, subject, inside, clear, onScreen, foreground, centre, lens, height, tilt, intent, dark, lowerDark, toneFaults })) }, null, 1)}\n`);
   console.log(`${rows.length} views, ${failures.length} failing:\n${failures.map((f) => `  ${f.probe}: seen ${f.subject} on ${f.onScreen} fg ${f.foreground} centre ${f.centre} lens ${f.lens} height ${f.height}`).join('\n')}`);
   process.exitCode = failures.length ? 1 : 0;
 }

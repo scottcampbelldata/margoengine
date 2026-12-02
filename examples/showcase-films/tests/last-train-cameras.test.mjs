@@ -33,7 +33,7 @@ test('the last camera check (the dev PC) found every outside view clear', () => 
   const record = JSON.parse(readFileSync(new URL('../last-train-camera-qa.json', import.meta.url), 'utf8'));
   assert.equal(record.rows.length, cameraCheck().length * 3, 'the record is of the current camera check');
   const failing = record.rows
-    .filter((r) => !r.clear && !r.inside)
+    .filter((r) => !r.clear && (!r.inside || r.toneFaults?.length))
     .map((r) => `${r.probe}: seen ${r.subject}, on screen ${r.onScreen}, foreground ${r.foreground}, lens ${r.lens}, height ${r.height}`);
   assert.deepEqual(failing, []);
 });

@@ -1613,7 +1613,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       const { positions, indices } = expandInstances(mesh.positions, mesh.indices, instances);
       for (const c of thinFromMesh(positions, indices, { maxRadius: 0.1 })) thinAll.push(c);
     }
-  const measure = async ({ local, time, camera, view, frames, live }, reads) => {
+  const measure = async ({ local, time, camera, tunnel, view, frames, live }, reads) => {
     const target = view.target, eye = view.position;
     let subject = null, best = 8;
     for (const f of frames) {
@@ -1642,7 +1642,9 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       inside ? { onScreen: 0, height: -Infinity } : { onScreen: 0.6 },
     );
     const r = (v) => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : v === Infinity ? null : v);
-    return { local: r(local), time: r(time), camera: camera ?? 'story', aim: subject.what, eye: eye.map(r), target: target.map(r), drawnEye: Array.from(live.position, r), inside: !!inside, trees: occluders.length / 2, ...Object.fromEntries(Object.entries(c).map(([k, v]) => [k, typeof v === 'number' ? r(v) : v])) };
+    return { local: r(local), time: r(time), camera: camera ?? 'story', aim: subject.what, eye: eye.map(r), target: target.map(r), drawnEye: Array.from(live.position, r),
+      // The lighting the shot means (frameTone's intent): the tunnel lit by the carriage lamps, else the afternoon.
+      intent: tunnel > 0.5 ? 'interior-lit' : inside ? null : 'day', inside: !!inside, trees: occluders.length / 2, ...Object.fromEntries(Object.entries(c).map(([k, v]) => [k, typeof v === 'number' ? r(v) : v])) };
   };
   // The story's own camera inside the train: compartment, corridor, saloon and the braking seat.
   const STORY_INSIDE = (t) => (t >= 28 && t < 38 ? 'A7' : t >= 38 && t < 116 ? 'A8' : null);
@@ -1703,7 +1705,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
         if (qaLast && qaLast.local !== local)
           qaResults.push(measure(qaLast, scatters.map(({ scatter }) => readScatter(engine, scatter, { rings: [0, 1] }))));
         qaLast = QA.has(Math.round(local * 1000) / 1000)
-          ? { local, time, camera, view: { ...view, position: [...view.position], target: [...view.target] }, live: view, frames: frames.map((f) => ({ vehicle: f.vehicle, ride: { origin: Float64Array.from(f.ride.origin) } })) }
+          ? { local, time, camera, tunnel, view: { ...view, position: [...view.position], target: [...view.target] }, live: view, frames: frames.map((f) => ({ vehicle: f.vehicle, ride: { origin: Float64Array.from(f.ride.origin) } })) }
           : null;
       }
       return view;
