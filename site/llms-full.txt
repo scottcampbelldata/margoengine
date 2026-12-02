@@ -9904,6 +9904,14 @@ out. `encodeLightmap` keeps the RGBA8 lightmap (and a directional bake's maps) a
 as a 64-bit float and the directional scale as a 32-bit float; the HDR irradiance and AO are not kept, so a kept bake is
 drawn, not denoised or re-encoded at a new scale. A file is 4 bytes a texel (12 directional), uncompressed.
 
+A kept bake (file version 2, a 40-byte header) carries a 64-bit fingerprint of the geometry it was baked on
+(`lightmapFingerprint`: each primitive's vertex count, positions, UV1 and indices, in the primitives' own space).
+`applyLightmap` checks it on a glTF PBR model's chosen primitives and refuses a bake from other geometry with a
+`MargoError` `state` naming the mesh; a Material, materials mesh or core mesh target has no CPU geometry to check, so a
+bake drawn there is not checked. Node transforms are not in the fingerprint: a moved node keeps its bake. Version 1
+files (no fingerprint, before 2026-12-01) are refused by `decodeLightmap`: bake them again. The fingerprint is two
+32-bit FNV-1a lanes, a guard against a changed mesh, not a cryptographic hash (KB-LIGHTMAP-STALEBAKE1).
+
 ## Occluded live ambient on a bake (2026-12-01)
 
 `applyLightmap(model, bake, { ambient: 'occlude' })` multiplies a glTF PBR material's whole live ambient term (image
@@ -19615,7 +19623,33 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-12-01: Last Train's chapters two to eight still replay story moments from cut to cut (KB-FILM-STORYLOOP1, examples)
+### Fixed 2026-12-01: a kept lightmap bake lit a changed mesh wrongly, with no error (KB-LIGHTMAP-STALEBAKE1, lightmap)
+
+- **Repro:** before the fix, bake a glTF model's mesh, `encodeLightmap` it, change the mesh (move a vertex, re-pack its
+  UV1, or re-export it), then `applyLightmap(model, decodeLightmap(file), { primitives })`: it drew, the old texels on
+  the new triangles. Last Train's carriage bakes (bakes/film/train-*_Body.mglm) were made from the carriages before
+  KB-TRAIN-DOORHEIGHT1 rebuilt them, and would have lit the new interiors wrongly.
+- **Cause:** a bake file held only the light (size, texels, scale), nothing of the geometry it was laid on, so nothing
+  could tell a stale file from a good one.
+- **Fix:** `lightmapFingerprint` (`@margoengine/lightmap/apply`) hashes each covered primitive's positions, UV1 and
+  indices; `encodeLightmap` needs it on the bake and keeps it (file version 2, a 40-byte header); `applyLightmap` on a
+  glTF PBR model hashes the chosen primitives again and throws a `MargoError` `state` naming the mesh when they differ;
+  `decodeLightmap` refuses a version 1 file (no fingerprint): bake it again. Last Train's bake writes the fingerprint.
+  packages/lightmap/tests/bake-fingerprint.test.js: an unchanged mesh draws, a moved vertex, changed UV1 or re-wound
+  triangle is refused, an old file is refused. Every bake made before this has to be made again.
+
+### Fixed 2026-12-01: car A's corridor route map hung over the end fixed light (KB-TRAIN-ROUTEMAP1, asset: build_train.py)
+
+- **Repro:** build_train.py `interior_A`: the route map `picture(sx, T(PX + 0.055, 2.30, 7.0) ...)` (0.62 m wide, z 6.69
+  to 7.31) sat on the corridor face of the partition where compartment 1's fixed light is cut (z 6.745 to 7.205, y 1.95
+  to 2.95), so the map covered the glass; found while fixing KB-TRAIN-DOORHEIGHT1.
+- **Cause:** the map was placed by z alone, with no room left on that panel between the light, the compartment sign
+  row and the vestibule partition.
+- **Fix:** the map hangs over compartment 1's rear fixed light instead (y 3.10, z 5.365 to 5.985: above the light's
+  frame at 3.0, below the ceiling, clear of the door signs at 3.15 over the doorways), and the train is re-exported.
+  An asset placement with no engine code behind it; tools/shot/interior-heights.mjs still passes the re-export.
+
+### Fixed 2026-12-01: Last Train's chapters replayed story moments from cut to cut (KB-FILM-STORYLOOP1, examples)
 
 - **Repro:** `storyClockFaults` (tools/shot/story-clock.mjs) over each chapter of `fullCut()` in
   examples/showcase-films/last-train-full.js: chapters two to eight report 19, 3, 20, 6, 7, 8 and 5 backward steps.
@@ -19623,8 +19657,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   forest 12 s, the tunnel 27.5 s), so every camera restarted the same moment. Scott on preview-02: the opening minute
   "jumps all over and seems to be on a loop". **Fixed for the cold open and chapter one:** each has its own continuous
   run on the story clock (`crossing` 200 to 253 s, `line` 300 to 361 s, `CONTINUOUS` windows sharing one cursor), and
-  examples/showcase-films/tests/last-train-full.test.mjs fails on a backward step in either. The rest need a run each,
-  timed to their chapters' pieces, the same way.
+  examples/showcase-films/tests/last-train-full.test.mjs fails on a backward step in either. **Fixed for every
+  chapter:** `fullCut` keeps one story cursor a chapter (a piece starts where the chapter's story stands and after its
+  camera's own last use of its window), chapter four runs through the tunnel on its own run (story 600 to 680 s, 6.3
+  m/s, named interior cameras in place of the walk), chapters two and seven on a daylight run past the upper portal
+  (700 to 840 s), shots with no story in them in a free window where the train stands hidden (1000 s on), and
+  explainers' placeholders outside the story's window are marked and passed over (their footage replaces them).
+  The test now checks every chapter.
+
+### Fixed 2026-12-01: Last Train's A3 (shot 2, the forest edge) drew shot 1's wide instead (KB-FILM-SHOT2AIM1, examples)
+
+- **Repro:** the camera check on the dev PC drew A3 at story 300.5 to 304.5 s from [-1304.8, 1310.2, 2116.0], shot 1's
+  hillside, looking at the viaduct, the train nowhere in frame (its rows now record the eye and the aim).
+- **Cause:** CAMERAS.A3 passed shot 2's seconds through `clamp(x, 16, 27.99)`, but film.js's `clamp` took one argument
+  and held everything to 0..1, so `shot(1)`, shot 1, was drawn. **Fixed:** `clamp(x, lo = 0, hi = 1)`; regression in
+  examples/showcase-films/tests/last-train-cameras.test.mjs, and A3 is back in the full cut.
 
 ### Open 2026-12-01: the alps-subalpine world's climate puts the thermal tree line near 1,550 m on real Albula terrain (KB-BIOMES-ALPSTREELINE1, biomes)
 
@@ -19638,19 +19685,25 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   disagree by about 600 m on measured ground. Until it is calibrated, Last Train takes the species shares from the
   graph's elevation bands and aspect weights and the density from the survey mask, leaving the thermal gate out.
 
-### Open 2026-12-01: the Last Train carriages' doors, doorways and racks stand 0.3 to 0.4 m too low for their floor (KB-TRAIN-DOORHEIGHT1, asset: build_train.py)
+### Fixed 2026-12-01: the Last Train carriages' doors, doorways and racks stood 0.3 to 0.4 m too low for their floor (KB-TRAIN-DOORHEIGHT1, asset: build_train.py)
 
-- **Repro:** read train-film/train-lod0.glb's nodes (alpine-railway/train): the floor of car A and car B is at 1.05 m
-  over the rail (their Body meshes' upward faces), and the door leaves stand on it 1.66 m (compartment), 1.55 m
-  (vestibule), 1.48 m (saloon) and 1.88 m (end) tall; build_train.py cuts the saloon's middle doorway to y 2.55 (1.50 m
-  over the floor) and hangs the luggage racks at y 2.62 (1.57 m), with the window head (HEAD 2.62) and cant (2.98).
-  The film's walker (`GaitCamera`, stature 1.72 m) has its eye 1.61 m over that floor (0.936 of stature, measured in
-  Node: 2.660 m in the car's frame), so it sees over every door but the end doors. Scott on preview-02: "the person's
-  eye line is still like 3 ft above the top of the doors".
-- **Cause:** the carriage interior's heights in build_train.py (door_src heights, the partitions' door holes, racks,
-  hooks, mirrors and signs at fixed y) were laid out for a floor about 0.4 m lower than its FLOOR = 1.05. Not the eye:
-  lowering the camera would make every interior shot a child's. The fix is the Train lane's: raise the interior doors to
-  1.90 to 2.00 m clear with their holes, and the racks, hooks and mirrors by the same, then re-export.
+- **Repro:** before the fix, `node tools/shot/interior-heights.mjs train-film/train-lod0.glb train-film/consist.json`
+  (alpine-railway/train, each carriage's floor 1.05 m over the rail): door leaves 1.48 m (saloon, kitchen), 1.55 m
+  (vestibule, WC, guard, galley), 1.66 m (compartment), 1.80 m (entrance), 1.88 m (end) over the floor, racks 1.57 m
+  (compartments) and 1.75 m (saloon), 69 faults of 81. The film's walker (`GaitCamera`, stature 1.72 m) has its eye
+  1.61 m over that floor, so it saw over the doors. Scott on preview-02: "the person's eye line is still like 3 ft above
+  the top of the doors".
+- **Cause:** the carriage interior's heights in build_train.py (door leaves, the partitions' door holes, racks, hooks,
+  mirrors and signs at fixed y, the inner cant at 1.93 m and the window head at 1.57 m) were laid out for a floor about
+  0.4 m lower than its FLOOR = 1.05. Not the eye: lowering the camera would make every interior shot a child's.
+- **Fix:** build_train.py sets every interior height from the floor (`DOOR_TOP`, `DOOR_H`, `LUG_TOP`, `RACK_Y`):
+  doorways 2.00 m clear with leaves 1.98 m, the van's luggage doorways 1.90 m, racks 1.92 m, inner cant 2.07 m, ceiling
+  2.47 m (arched) and 2.61 m (clerestory) at the centre, windows 0.76 to 1.71 m, with the hooks, pictures, signs, lamps
+  and luggage that hang off them; the roof, cant and width are unchanged (the asset's LABEL.md, "Interior heights",
+  gives the sources). After: every door 1.98 to 2.0 m and every rack 1.90 to 1.92 m over the floor, no faults.
+  consist.json now gives each carriage's `floor_y`. `tools/shot/interior-heights.mjs` fails a door under 1.85 m or a
+  rack under 1.80 m, `examples/showcase-films/sync-last-train-assets.mjs` runs it on every sync, and
+  tests/film-interior-heights.test.js checks it.
 
 ### Fixed 2026-12-01: six conifer crown cases failed on main, and three more once they passed (KB-PROCEDURAL-ALPSCROWN1, procedural conifers)
 
