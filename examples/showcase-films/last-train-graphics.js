@@ -17,6 +17,7 @@ import { Text, TextRenderer } from '@margoengine/text';
 import { GlyphFieldFont } from '@margoengine/text/outline';
 import { legibleStyle, scrimOpacity } from '@margoengine/text/legible';
 import { CARTOGRAPHIC_LIGHTS, filterHeights, reliefExaggeration, reliefImage } from '@margoengine/sciviz/contour2d';
+import { gridHeightField } from '@margoengine/terrain/height-grid';
 import { asset as libraryAsset } from './assets.js';
 import { clamp, ease, mix, ramp, rng } from './film.js';
 import { CARD_IN, CARD_OUT, cameraPath, cardFade, cardSpan } from './last-train-motion.js';
@@ -124,13 +125,20 @@ async function loadGrid(info, signal) {
   for (let i = 0; i < raw.length; i++) heights[i] = raw[i] / 4;
   return { ...info, heights, height: info.height, rows: info.height };
 }
-/** Bilinear height at LV95 (E, N); clamped to the grid. */
+/**
+ * Bilinear height at LV95 (E, N), held at the edge outside the grid: the grid as a terrain/height-grid field, made on
+ * first use (after any filtering of `grid.heights`), x east and z north with row 0 at the north edge.
+ */
 function heightAt(grid, e, n) {
-  const fx = Math.min(Math.max((e - grid.west) / grid.spacing, 0), grid.width - 1.0001);
-  const fy = Math.min(Math.max((grid.north - n) / grid.spacing, 0), grid.rows - 1.0001);
-  const i = Math.floor(fx), j = Math.floor(fy), s = fx - i, t = fy - j, w = grid.width, h = grid.heights;
-  const k = j * w + i;
-  return (h[k] * (1 - s) + h[k + 1] * s) * (1 - t) + (h[k + w] * (1 - s) + h[k + w + 1] * s) * t;
+  grid.field ??= gridHeightField({
+    width: grid.width,
+    height: grid.rows,
+    heights: grid.heights,
+    size: [(grid.width - 1) * grid.spacing, (grid.rows - 1) * grid.spacing],
+    origin: [grid.west, grid.north - (grid.rows - 1) * grid.spacing],
+    flipRows: true,
+  });
+  return grid.field(e, n);
 }
 
 /**
