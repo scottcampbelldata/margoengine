@@ -4,19 +4,21 @@
 // near the camera: the finest survey that covers a point (0.5 m corridor, 2 m, 8 m, 30 m, as last-train.js `height`),
 // read on the 0.5 m lattice of the stream's finest rings (TerrainStream's cells are its tile spacing), and reports how
 // far each footing's lowest corner stands above that ground. Fails (exit 1) when any stands more than `--tolerance`
-// metres (default 0.05) clear of it: a pier "sitting in mid air" (Scott, draft 01). Sinking into the ground is how a
+// metres (default 0.05) clear of it. The grouping and the clipmap read are the engine's `footingClearance`
+// (@margoengine/terrain/height-grid); this file holds only the valley's assets and survey: a pier "sitting in mid air" (Scott, draft 01). Sinking into the ground is how a
 // footing is built and passes.
 //   node examples/showcase-films/last-train-footings.mjs [--library=<asset library>] [--tolerance=0.05]
 // The library defaults to MARGO_ASSET_LIBRARY, else C:\Development\Assets\blender-library.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { footingClearance } from '@margoengine/terrain/height-grid';
 
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? fallback;
 const library = arg('library', process.env.MARGO_ASSET_LIBRARY ?? 'C:\\Development\\Assets\\blender-library');
 const tolerance = Number(arg('tolerance', '0.05'));
 const root = join(library, 'alpine-railway/valley/valley-film');
 
-/** The film's ground height: the finest survey covering (x, z), bilinear, read at the stream's 0.5 m lattice. */
+/** The film's ground height: the finest survey covering (x, z), bilinear (as last-train.js `height`). */
 export function filmHeight(terrainFolder) {
   const info = JSON.parse(readFileSync(join(terrainFolder, 'terrain.json'), 'utf8'));
   const grid = (name) => {
@@ -34,13 +36,7 @@ export function filmHeight(terrainFolder) {
     };
   };
   const grids = ['corridor', 'near', 'mid', 'far'].filter((n) => info.grids[n]).map(grid);
-  const exact = (x, z) => (grids.find((g) => g.inside(x, z)) ?? grids[grids.length - 1]).sample(x, z);
-  // The stream's finest ring: vertices every 0.5 m on the world lattice, linear between them.
-  const step = 0.5;
-  return (x, z) => {
-    const x0 = Math.floor(x / step) * step, z0 = Math.floor(z / step) * step, u = (x - x0) / step, v = (z - z0) / step;
-    return (exact(x0, z0) * (1 - u) + exact(x0 + step, z0) * u) * (1 - v) + (exact(x0, z0 + step) * (1 - u) + exact(x0 + step, z0 + step) * u) * v;
-  };
+  return (x, z) => (grids.find((g) => g.inside(x, z)) ?? grids[grids.length - 1]).sample(x, z);
 }
 
 const multiply = (a, b) => {
@@ -59,7 +55,7 @@ const trs = (n) => {
   ];
 };
 
-/** The footings of the nodes of `file` whose names match `pattern`: groups of overlapping pieces, their lowest corners. */
+/** The world positions and indices of the nodes of `file` whose names match `pattern`. */
 export function footings(file, pattern) {
   const gl = JSON.parse(readFileSync(join(root, 'gltf', file + '.gltf'), 'utf8')),
     bin = readFileSync(join(root, 'gltf', gl.buffers[0].uri));
@@ -78,40 +74,16 @@ export function footings(file, pattern) {
   const out = [];
   gl.nodes.forEach((node, index) => {
     if (node.mesh === undefined || !pattern.test(node.name ?? '') || !world[index]) return;
-    const m = world[index], pieces = [];
+    const m = world[index], positions = [], indices = [];
     for (const p of gl.meshes[node.mesh].primitives) {
-      const P = read(p.attributes.POSITION), I = p.indices !== undefined ? read(p.indices) : null, pos = [];
+      const P = read(p.attributes.POSITION), I = p.indices !== undefined ? read(p.indices) : null, first = positions.length / 3;
       for (let i = 0; i < P.length; i += 3) {
         const [x, y, z] = [P[i], P[i + 1], P[i + 2]];
-        pos.push([m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]]);
+        positions.push(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
       }
-      // Connected pieces by shared indices, then by shared positions (rounded to a centimetre).
-      const parent = pos.map((_, i) => i), find = (a) => { while (parent[a] !== a) a = parent[a] = parent[parent[a]]; return a; }, seen = new Map();
-      pos.forEach((q, i) => { const k = q.map((v) => Math.round(v * 100)).join(); if (seen.has(k)) parent[find(i)] = find(seen.get(k)); else seen.set(k, i); });
-      if (I) for (let i = 0; i < I.length; i += 3) { const a = find(I[i]); parent[find(I[i + 1])] = a; parent[find(I[i + 2])] = a; }
-      const groups = new Map();
-      pos.forEach((q, i) => { const r = find(i); (groups.get(r) ?? groups.set(r, []).get(r)).push(q); });
-      pieces.push(...groups.values());
+      if (I) for (const i of I) indices.push(first + i);
     }
-    // Pieces whose plan boxes overlap are one footing (a pier's shaft, plinth and cornices).
-    let groups = pieces.map((ps) => ({ ps, b: [Math.min(...ps.map((p) => p[0])), Math.min(...ps.map((p) => p[2])), Math.max(...ps.map((p) => p[0])), Math.max(...ps.map((p) => p[2]))] }));
-    for (let merged = true; merged; ) {
-      merged = false;
-      for (let i = 0; i < groups.length && !merged; i++)
-        for (let j = i + 1; j < groups.length; j++) {
-          const a = groups[i].b, b = groups[j].b;
-          if (a[0] <= b[2] + 0.1 && b[0] <= a[2] + 0.1 && a[1] <= b[3] + 0.1 && b[1] <= a[3] + 0.1) {
-            groups[i] = { ps: groups[i].ps.concat(groups[j].ps), b: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] };
-            groups.splice(j, 1);
-            merged = true;
-            break;
-          }
-        }
-    }
-    for (const { ps } of groups) {
-      const low = Math.min(...ps.map((p) => p[1]));
-      out.push({ node: node.name, corners: ps.filter((p) => p[1] < low + 0.05) });
-    }
+    out.push({ node: node.name, positions, indices });
   });
   return out;
 }
@@ -125,11 +97,9 @@ if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}` || proc
   ];
   const rows = [];
   for (const [file, pattern] of checks)
-    for (const { node, corners } of footings(file, pattern)) {
-      let worst = -Infinity, at = corners[0];
-      for (const p of corners) { const clear = p[1] - ground(p[0], p[2]); if (clear > worst) (worst = clear), (at = p); }
-      rows.push({ node, x: +at[0].toFixed(1), z: +at[2].toFixed(1), clear: +worst.toFixed(3) });
-    }
+    for (const { node, positions, indices } of footings(file, pattern))
+      for (const f of footingClearance(positions, indices, ground, { cell: 0.5 }))
+        rows.push({ node, x: +f.x.toFixed(1), z: +f.z.toFixed(1), clear: +f.clearance.toFixed(3) });
   rows.sort((a, b) => b.clear - a.clear);
   const bad = rows.filter((r) => r.clear > tolerance);
   console.log(`${rows.length} footings; ${bad.length} stand more than ${tolerance} m clear of the drawn ground`);
