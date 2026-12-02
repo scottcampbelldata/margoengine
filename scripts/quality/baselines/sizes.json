@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25639739,
+  "total": 25642186,
   "history": [
     {
       "date": "2026-10-24",
@@ -17749,6 +17749,12 @@
       "commit": "HEAD",
       "reason": "cinematic/rail 4112 to 5262 B gzip (ceiling 4368 to 5518): RailTrack gains survey chainage to distance and back, nearest in plan, plan curvature, structures by chainage with structureAt and cover, and RailRun and RailTimetable (jerk-limited speed changes), moved out of the Last Train film and its sound so both read one run state. A separate entry for the timetable would make every rail shot import two entries for one train and re-export RailTrack; ride unchanged at 2139 B. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-12-01",
+      "commit": "HEAD",
+      "reason": "terrain/height-grid 2076 to 4523 B gzip measured (ceiling 1641 to 4088): alpineGroundWeights (meadow, scree, rock, snow and forest floor by slope, height, aspect and canopy), GROUND_ALBEDO and matchAlbedo (layer photographs brought to measured albedos), footingClearance (structures standing clear of the drawn ground), nestedHeightField, groundImage and layerTextures (nested surveys, images over the ground and the layer array), the CPU ground preparation of a surveyed terrain that sits with gridLayerWeights; a separate entry would split one workflow and duplicate the grid validation. Terrain, stream, core and stage unchanged by it.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17833,6 +17839,7 @@
     "@margoengine/biomes dist/workers/biomes-zones.js": 2056,
     "@margoengine/biomes dist/workers/biomes.js": 41860,
     "@margoengine/biomes dist/workers/growth-shadow.js": 841,
+    "@margoengine/biomes/conifer-stands": 4800,
     "@margoengine/biomes/cover": 3795,
     "@margoengine/biomes/digest": 894,
     "@margoengine/biomes/disturbance": 6548,
@@ -17933,8 +17940,8 @@
     "@margoengine/cinematic/noise": 1612,
     "@margoengine/cinematic/ortho": 3133,
     "@margoengine/cinematic/physical-lens": 842,
-    "@margoengine/cinematic/ride": 2395,
     "@margoengine/cinematic/rail": 5518,
+    "@margoengine/cinematic/ride": 2395,
     "@margoengine/clustered": 19505,
     "@margoengine/clustered/area": 14762,
     "@margoengine/clustered/area-shapes": 13202,
@@ -18826,11 +18833,9 @@
     "@margoengine/procedural/buildings": 1758,
     "@margoengine/procedural/caves": 1677,
     "@margoengine/procedural/city": 42230,
+    "@margoengine/procedural/conifer-hero": 4200,
     "@margoengine/procedural/conifer-settings": 2447,
     "@margoengine/procedural/conifer-species": 2249,
-    "@margoengine/procedural/conifer-hero": 4200,
-    "@margoengine/scatter/place": 3600,
-    "@margoengine/biomes/conifer-stands": 4800,
     "@margoengine/procedural/conifers": 13388,
     "@margoengine/procedural/coral": 4810,
     "@margoengine/procedural/dungeon": 1479,
@@ -18981,6 +18986,7 @@
     "@margoengine/scatter/occlusion": 1433,
     "@margoengine/scatter/paint": 1507,
     "@margoengine/scatter/pick": 3793,
+    "@margoengine/scatter/place": 3600,
     "@margoengine/scatter/plant-motion": 2454,
     "@margoengine/scatter/read": 3155,
     "@margoengine/scatter/settings": 2704,
@@ -19266,7 +19272,7 @@
     "@margoengine/terrain/ground-change-settings": 2159,
     "@margoengine/terrain/ground-contact": 3564,
     "@margoengine/terrain/ground-contact-settings": 1438,
-    "@margoengine/terrain/height-grid": 1641,
+    "@margoengine/terrain/height-grid": 4088,
     "@margoengine/terrain/holes": 1539,
     "@margoengine/terrain/imagery": 6506,
     "@margoengine/terrain/layers-pbr": 2819,
