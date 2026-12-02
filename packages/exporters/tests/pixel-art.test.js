@@ -10,6 +10,7 @@ import { exportModel } from '../dist/model.js';
 import { headlessModels } from '../../../tests/support/pbr-snapshot.js';
 import { findPython } from '../../../scripts/support/find-python.mjs';
 import { materialEngine as headless, readGLB } from './helpers.js';
+import { requireTool } from '../../../scripts/support/require-tool.mjs';
 
 const quad = {
   positions: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0],
@@ -107,8 +108,7 @@ test('Unreal pixel-art script sets the texture group, filter, mip policy and sto
   assert.throws(() => createUnrealPixelArtScript({ mipmaps: 'linear' }), RangeError);
   // Run the script against a fake unreal module: a setting that does not read back raises, an empty path raises.
   const { spawnSync } = await import('node:child_process');
-  const python = findPython();
-  if (!python) return; // no Python on this machine; the text assertions above still hold
+  const python = requireTool(findPython(), 'Python 3', 'install Python 3 (python.org)');
   const fake = `
 import sys, types
 class Enum:

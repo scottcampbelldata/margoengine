@@ -8,6 +8,7 @@ import { godotImportedNodeName, GODOT_SUFFIX_IMPORT_SETTINGS } from '../dist/imp
 import { createRobloxRuntimeRestore } from '../dist/roblox-runtime-restore.js';
 import { createUnityPrecisionImporter, UNITY_PRECISION_JSON_PRESENCE } from '../dist/unity-precision-importer.js';
 import { createUnrealPrecisionImporter } from '../dist/unreal-precision-importer.js';
+import { requireTool } from '../../../scripts/support/require-tool.mjs';
 
 const hooks = {
   materialName: 'Material_0',
@@ -125,8 +126,7 @@ try:
 except ValueError:
     print("OK")
 `;
-  const python = findPython();
-  if (!python) return; // no Python on this machine; the text assertion above still holds
+  const python = requireTool(findPython(), 'Python 3', 'install Python 3 (python.org)');
   const run = spawnSync(python, ['-c', script], { encoding: 'utf8' });
   // A process that never started has no stderr; report the spawn error itself (it once surfaced as an invalid
   // assert message instead).
@@ -155,8 +155,7 @@ test('the Unreal helper compiles with a checkMasterAtlas hook that has no final 
     checkMasterAtlas: '    need(True, "atlas")',
   });
   assert.match(text, /\n {4}need\(True, "atlas"\)\n {4}need\(re\.fullmatch/);
-  const python = findPython();
-  if (!python) return; // no Python on this machine; the text assertion above still holds
+  const python = requireTool(findPython(), 'Python 3', 'install Python 3 (python.org)');
   const { spawnSync } = await import('node:child_process');
   const run = spawnSync(python, ['-c', 'import ast, sys; ast.parse(sys.stdin.read())'], {
     input: text,
@@ -168,8 +167,7 @@ test('the Unreal helper compiles with a checkMasterAtlas hook that has no final 
 
 test('the Unreal helper refuses a restart index and a byteStride glTF does not allow', async () => {
   const text = unrealText();
-  const python = findPython();
-  if (!python) return;
+  const python = requireTool(findPython(), 'Python 3', 'install Python 3 (python.org)');
   const { spawnSync } = await import('node:child_process');
   const script = `
 import math, struct

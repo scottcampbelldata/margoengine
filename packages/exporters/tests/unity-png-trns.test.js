@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { createUnityPrecisionImporter } from '../dist/unity-precision-importer.js';
+import { requireTool } from '../../../scripts/support/require-tool.mjs';
 
 const lines = createUnityPrecisionImporter({ appName: 'Acme', extension: 'acmeunity' }).split('\n');
 /** One static member of the importer: a one-line member, or a block up to its closing brace. */
@@ -85,8 +86,7 @@ function findCSharp() {
 
 test('the C# PNG reader applies an RGB tRNS key and refuses a misplaced or disallowed tRNS', () => {
   assert.match(reader, /kind=="tRNS"/);
-  const sharp = findCSharp();
-  if (!sharp) return; // no C# compiler on this machine; the text assertion above still holds
+  const sharp = requireTool(findCSharp(), 'the C# compiler (csc)', 'install the .NET SDK or the .NET Framework developer pack, which provide csc');
   const dir = mkdtempSync(join(tmpdir(), 'margo-unity-png-'));
   try {
     const files = {
