@@ -5,6 +5,37 @@
 ```ts
 import { HeightField } from "@margoengine/math";
 
+export type Albedo = readonly [number, number, number];
+
+export interface AlpineGroundOptions {
+    width: number;
+    height: number;
+    heights: ArrayLike<number>;
+    spacing: number;
+    forest?: ArrayLike<number>;
+    rockSlope?: readonly [number, number];
+    snowline?: readonly [number, number];
+    aspect?: number;
+    snowSlope?: readonly [number, number];
+    scree?: number;
+}
+
+export interface Footing {
+    x: number;
+    z: number;
+    base: number;
+    clearance: number;
+}
+
+export const GROUND_ALBEDO: Readonly<{
+    grass: Albedo;
+    dryGrass: Albedo;
+    needleLitter: Albedo;
+    granite: Albedo;
+    darkSoil: Albedo;
+    snow: Albedo;
+}>;
+
 export type GridFill = number | 'nearest' | 'min' | 'mean';
 
 export interface GridHeightField extends HeightField {
@@ -42,7 +73,15 @@ export interface GridWeightOptions {
     layers: readonly GridLayerRule[];
 }
 
+export function alpineGroundWeights(o: AlpineGroundOptions): Uint8Array[];
+
+export function footingClearance(positions: ArrayLike<number>, indices: ArrayLike<number> | undefined, ground: (x: number, z: number) => number, options?: {
+    cell?: number;
+}): Footing[];
+
 export function gridHeightField(options: GridHeightOptions): GridHeightField;
 
 export function gridLayerWeights(options: GridWeightOptions): Uint8Array[];
+
+export function matchAlbedo(rgba: ArrayLike<number>, albedo: Albedo): Uint8ClampedArray;
 ```

@@ -10,6 +10,15 @@
 // and J. Pfaltz, "Sequential operations in digital picture processing", Journal of the ACM 13(4), 1966). Our own code
 // from those descriptions.
 import type { HeightField } from '@margoengine/math';
+export {
+  GROUND_ALBEDO,
+  alpineGroundWeights,
+  footingClearance,
+  matchAlbedo,
+  type Albedo,
+  type AlpineGroundOptions,
+  type Footing,
+} from './ground-prep.js';
 
 /** How a missing sample (NaN, or equal to `noData`) is filled before the grid is read. */
 export type GridFill = number | 'nearest' | 'min' | 'mean';
