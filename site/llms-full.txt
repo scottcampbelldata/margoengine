@@ -19624,6 +19624,23 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-01: Last Train's six machines explainers answered 404 and the two gallery explainers threw "No geometry" (KB-FILM-EXPLAINERS1, scenes/library, gltf, examples)
+
+- **Repro:** before the fix, last-train.html?explainer=c8-tunnelling (or C9, C12, C14, C15, C16): the page fetched
+  alpine-railway/explainers/machines/margo/c8-tunnelling-rig.margo, 404. ?explainer=c10-gallery or c20-winter: "No
+  geometry" from `getSceneBounds`.
+- **Cause:** (1) the explainers loaded every asset as `<lane>margo/<id>.margo` and `<lane>json/<id>.json`, the
+  stone-timber lane's layout, while the machines lane keeps one folder per asset, several in parts (C8 in four, C9 and
+  C14 in three); nothing named an asset's files, so each loader guessed. (2) C10 and C20 hid the line's masts node by
+  node, taking each /mast/ node for one mast: line.gltf's masts are 33 instanced groups of many masts each (and three
+  nodes with no mesh, whose bounds threw), and only those under the gallery's roof may go.
+- **Fix:** one layout for every lane: an asset's own folder with an `asset.json` manifest of its parts and data
+  (`parseAssetManifest`, `fetchAssetManifest` in `@margoengine/scenes/library`; tools/library-index.mjs lists them);
+  both lanes' exporters write it and the library on the NAS was moved to it; the explainers load through it, and
+  check-inputs.mjs names any explainer folder that does not resolve (tests/film-explainer-assets.test.js,
+  packages/scenes/test/asset-manifest.test.js). The masts are hidden one instance at a time by `hideInstances`
+  (`@margoengine/gltf/pbr-instancing`, packages/gltf/test/hide-instances.test.js), by each instance's chainage.
+
 ### Open 2026-12-01: the ray-march box clips the sides of some flame volumes (KB-VFX-FLAMEBOX1, vfx)
 
 - **Repro.** Import `surfaceFlame` and `zone` from `packages/vfx/test/flame-zone-twin.js`. For
@@ -58752,6 +58769,16 @@ console.log(scenes.map((s) => s.name), sceneInfo('dune-coast').settings.hour.def
 
 A scene asks for a model or a sky by id; the library says where its file is. `node tools/library-index.mjs <folder>` writes `library.json` in an asset folder (`<subject>/<kind>/<id>/<id>_2k.gltf` for models, `<subject>/hdri/<id>_2k.hdr` for skies; textures sit beside their model; the folder is never in git). `fetchLibrary(root, {signal})` reads and checks it, `parseLibrary(data, root)` checks an index you already have (a repeated id, an unknown type, or a path that is absolute or climbs out of the root throws `RangeError` naming the asset), `assetUrl(library, id)` gives the file URL and `findAssets(library, {subject, kind, type})` lists. With no library a scene draws its procedural pieces and fetches nothing.
 
+One layout for every asset a lane exports: each asset in a folder of its own, `<lane>/<id>/`, holding its parts (one or several `.margo` or glTF files that load together as one asset), an optional JSON of the lane's data (placement, build order, motion) and an `asset.json` manifest naming them: `{"format": "margo-asset", "version": 1, "id": "c14-hydro-chain", "parts": ["c14-dam-penstock.margo", "c14-powerhouse.margo", "c14-yard-line.margo"], "data": "c14.json"}`. `fetchAssetManifest(folder, {signal})` reads `<folder>/asset.json` and gives the parts' and data's URLs (a folder without one fails at once naming the URL), `parseAssetManifest(data, folder)` checks one you already have (a missing id or parts, or a path outside the folder, throws `RangeError` naming the asset), and `tools/library-index.mjs` lists each manifest folder, at any depth, as one model with `parts` and `data` in `library.json`.
+
+```ts
+import {fetchAssetManifest} from 'margoengine/scenes/library';
+
+const fetch = async (url: string) => new Response(JSON.stringify({format: 'margo-asset', version: 1, id: 'c14-hydro-chain', parts: ['c14-dam-penstock.margo', 'c14-powerhouse.margo']}));
+const asset = await fetchAssetManifest('/asset-library/alpine-railway/explainers/machines/c14-hydro-chain/', {fetch});
+console.log(asset.parts); // the two .margo URLs, to load together
+```
+
 `checkShotSettings(block, tables, seconds)` and `shotSettingsAt(block, tables, seconds)` give each shot its own settings. A block is `{target: {row: value | {keys: [{time, value, ease}]}}}`; `tables` maps each target to a package settings table (`WEATHER_SETTINGS`, `SKY_SETTINGS`, `TONEMAP_SETTINGS`, ...), so the packages stay the only source of rows. A plain value holds for the whole shot; keys move a number through each key's ease (`linear`, `in`, `out`, `inOut`), a colour per channel in linear RGB, a gradient stop by stop when both keys have the same stops; a choice, a null and a gradient with other stops step at each key; before the first key and after the last the nearest holds. Only `live` rows can be keyed; a held row that is not live (`shotHeldRebuilds`) is written once before the warm-up. The check names the target and row for an unknown name, a value out of range (the package's own rule), a null on a row that is not nullable, a keyed row that is not live, or key times that do not rise or leave `[0, seconds]`. `SceneInfo` gains optional `looks`, `shots` (each with `settings`) and `targets` (target name to package entry).
 
 ```ts
@@ -58772,17 +58799,6 @@ morning of the first powered flight: a bare sand flat around the launch rail, lo
 around it, the big dune 430 m to the south (30 m, windward side toward the camp), two smaller dunes, the camp's two
 board sheds, the 60 ft launch rail, the foredune and the winter Atlantic surf 900 m to the east, under a grey sky
 with a north wind. x is east, z south, y up, metres, sea level at y = 0; the rail's south end is at the origin.
-
-```ts
-import {Engine} from 'margoengine';
-import {attach} from 'margoengine/scenes/dune-coast';
-const canvas = document.querySelector('canvas')!;
-const engine = await Engine.create(canvas, {camera: {near: 0.3, far: 30000}});
-const scene = attach(engine, {weather: 'overcast', wind: 11, blownSand: 0.5});
-await scene.ready; // the blown sand loads on demand; await before the first frame you keep
-scene.view('first-flight');
-console.log(scene.height(0, 0).toFixed(1), Object.keys(scene.anchors).length); // ground at the rail, anchors
-```
 
 [README continues: https://margoengine.com/llms/packages/scenes.md]
 
