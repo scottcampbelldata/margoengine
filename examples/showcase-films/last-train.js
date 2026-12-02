@@ -197,6 +197,27 @@ function draped(image, info) {
   };
 }
 
+// Measured albedos (linear RGB) the layer photographs are brought to, so their exposure is not a guess: conifer needle
+// litter, ECOSTRESS Spectral Library 1.0 (Meerdink et al. 2019) samples VH325 to VH327 as @margoengine/biomes MATERIALS
+// `needles` derives them; granite, the same library's JHU Granite_H2, H3 and H5 (@margoengine/materials SURFACE_DATA
+// `granite`); late-season alpine snow 0.8 in the visible (Brock, Willis and Sharp 2000, J. Glaciology 46(155): fresh
+// snow about 0.9, firn 0.5 to 0.7). Meadow and gravel take the summer orthophoto's own colour (tintDetail).
+const ALBEDO = { needles: [0.2025, 0.1356, 0.0805], granite: [0.2709, 0.224, 0.1869], snow: [0.79, 0.8, 0.82] };
+const toLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const toSRGB = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
+/** `source` redrawn with its mean colour, in linear light, brought to `albedo` channel by channel. */
+function calibrated(source, albedo) {
+  const canvas = new OffscreenCanvas(source.width, source.height), context = canvas.getContext('2d', { willReadFrequently: true });
+  context.drawImage(source, 0, 0);
+  const image = context.getImageData(0, 0, canvas.width, canvas.height), d = image.data, sum = [0, 0, 0], lut = new Float32Array(256);
+  for (let i = 0; i < 256; i++) lut[i] = toLinear(i / 255);
+  for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) sum[c] += lut[d[i + c]];
+  const k = sum.map((v, c) => (albedo[c] * (d.length / 4)) / Math.max(v, 1e-6));
+  for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) d[i + c] = Math.round(255 * toSRGB(Math.min(1, lut[d[i + c]] * k[c])));
+  context.putImageData(image, 0, 0);
+  return canvas;
+}
+
 /** Layer colours for the terrain: a texture array with a full mip chain, drawn from photographs and a snow pack. */
 function layerArray(device, images) {
   const size = 1024, levels = Math.log2(size) + 1;
@@ -229,29 +250,35 @@ function snowCanvas() {
   for (let i = 0; i < 512 * 512; i++) {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
     const x = i % 512, y = (i / 512) | 0;
-    // Wind-packed late-winter snow: about 0.8 albedo, faint drift ripples and grain.
+    // Wind-packed snow: faint drift ripples and grain about a mean brought to its measured albedo (ALBEDO.snow).
     const v = 214 + 9 * Math.sin(x * 0.045 + Math.sin(y * 0.03) * 2.1) + (seed / 4294967296 - 0.5) * 10;
-    image.data.set([v - 3, v, v + 6, 255], i * 4);
+    image.data.set([v, v, v, 255], i * 4);
   }
   context.putImageData(image, 0, 0);
-  return canvas;
+  return calibrated(canvas, ALBEDO.snow);
 }
 
-// Layer order: 0 thawing meadow, 1 gravel and bare soil, 2 rock, 3 snow.
+// Layer order: 0 meadow, 1 gravel and bare soil, 2 rock, 3 snow, 4 forest floor. Meadow and gravel keep their
+// photographs' detail and take the summer orthophoto's colour (tintDetail); rock, snow and the floor under the
+// trees keep their measured albedos (the photo there shows rock faces stretched, or the canopy, not the ground).
 const LAYERS = [
-  { height: [-1e4, 1e4], slope: [0, 1], scale: 0.25, bump: 0.35, macro: 0.4, tint: true },
-  { height: [-1e4, 1e4], slope: [0, 1], scale: 0.4, bump: 0.4, macro: 0.3, tint: true },
+  { height: [-1e4, 1e4], slope: [0, 1], scale: 0.25, bump: 0.35, macro: 0.4, tint: true, tintDetail: true },
+  { height: [-1e4, 1e4], slope: [0, 1], scale: 0.4, bump: 0.4, macro: 0.3, tint: true, tintDetail: true },
   { height: [-1e4, 1e4], slope: [0, 1], scale: 0.12, bump: 0.5, macro: 0.55 },
   { height: [-1e4, 1e4], slope: [0, 1], scale: 0.2, bump: 0.15, macro: 0.3 },
+  { height: [-1e4, 1e4], slope: [0, 1], scale: 0.3, bump: 0.35, macro: 0.3 },
 ];
 const smoothstep = (a, b, x) => {
   const t = clamp((x - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
 
-/** Ground weights for a tile of heights: snow by height and aspect, rock on the steep, meadow and gravel below. */
-function groundWeights(heights, n, spacing) {
-  const out = new Uint8Array(n * n * 4);
+/**
+ * Ground weights for a tile of heights: snow by height and aspect, rock on the steep, needle litter where the survey's
+ * forest stands (`forest`, 0 to 1 a texel), meadow and gravel below. Two RGBA planes: layers 0 to 3, then layer 4.
+ */
+function groundWeights(heights, n, spacing, forest) {
+  const out = new Uint8Array(n * n * 4), out2 = new Uint8Array(n * n * 4);
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const k = j * n + i;
@@ -264,24 +291,28 @@ function groundWeights(heights, n, spacing) {
       const rock = smoothstep(0.32, 0.5, slope);
       const snow = (1 - smoothstep(0.42, 0.62, slope)) * smoothstep(1520, 1780, h);
       const gravel = 0.12 * (1 - rock);
-      const meadow = Math.max(0, 1 - rock - snow - gravel);
-      const sum = meadow + gravel + rock + snow || 1;
+      const floor = Math.max(0, Math.min(1 - rock - snow, forest[k]));
+      const meadow = Math.max(0, 1 - rock - snow - gravel - floor);
+      const sum = meadow + gravel + rock + snow + floor || 1;
       out[k * 4] = Math.round((255 * meadow) / sum);
       out[k * 4 + 1] = Math.round((255 * gravel) / sum);
       out[k * 4 + 2] = Math.round((255 * rock) / sum);
-      out[k * 4 + 3] = 255 - out[k * 4] - out[k * 4 + 1] - out[k * 4 + 2];
+      out[k * 4 + 3] = Math.round((255 * snow) / sum);
+      out2[k * 4] = Math.max(0, 255 - out[k * 4] - out[k * 4 + 1] - out[k * 4 + 2] - out[k * 4 + 3]);
     }
-  return out;
+  return [out, out2];
 }
 
 async function buildTerrain(engine, info, signal) {
-  const [corridor, near, mid, far, orthoNear, orthoMid, textures] = await Promise.all([
+  const [corridor, near, mid, far, orthoNear, orthoMid, forestNear, forestMid, textures] = await Promise.all([
     info.grids.corridor ? grid(info, 'corridor', signal) : null,
     grid(info, 'near', signal),
     grid(info, 'mid', signal),
     grid(info, 'far', signal),
     pixels(asset('valley/terrain/' + info.orthophoto.near.file), signal),
     pixels(asset('valley/terrain/' + info.orthophoto.mid.file), signal),
+    pixels(asset('valley/terrain/' + info.forest.near.file), signal),
+    pixels(asset('valley/terrain/' + info.forest.mid.file), signal),
     Promise.all(
       [
         'withered_grass/withered_grass_diff_1k.jpg',
@@ -314,6 +345,7 @@ async function buildTerrain(engine, info, signal) {
     return inside;
   };
   const photoNear = draped(orthoNear, info.orthophoto.near), photoMid = draped(orthoMid, info.orthophoto.mid);
+  const woodNear = draped(forestNear, info.forest.near), woodMid = draped(forestMid, info.forest.mid);
   const tile = (size, texels, origin, x, z, cut = false) => {
     const spacing = size / texels, heights = new Float32Array(texels * texels), tint = new Uint8Array(texels * texels * 4);
     const x0 = origin[0] + x * size, z0 = origin[1] + z * size;
@@ -321,7 +353,7 @@ async function buildTerrain(engine, info, signal) {
       ? holePolygons.filter((poly) => poly.some(([px, pz]) => px >= x0 - 20 && px <= x0 + size + 20 && pz >= z0 - 20 && pz <= z0 + size + 20))
       : [];
     const holes = cuts.length ? new Uint8Array(texels * texels * 4).fill(255) : undefined;
-    const colour = [0, 0, 0];
+    const colour = [0, 0, 0], forest = new Float32Array(texels * texels);
     for (let j = 0; j < texels; j++)
       for (let i = 0; i < texels; i++) {
         const wx = origin[0] + x * size + i * spacing, wz = origin[1] + z * size + j * spacing, k = j * texels + i;
@@ -329,11 +361,14 @@ async function buildTerrain(engine, info, signal) {
         // The summer orthophoto gives the far ground its colour; near the camera its 2 m pixels smear, and its real
         // buildings and roads are not the film's village, so the 2 m square takes 35 percent of it and the layers'
         // own detail shows; the coarser ground beyond takes 70 percent.
-        if (photoNear(wx, wz, colour)) tint.set([colour[0], colour[1], colour[2], 90], k * 4);
-        else if (photoMid(wx, wz, colour)) tint.set([colour[0], colour[1], colour[2], 180], k * 4);
+        // The summer orthophoto is the meadow's and the gravel's colour at every distance (tintDetail: the layer
+        // photographs keep the close-up detail, the 2 m photo sets only their mean, so its pixels no longer smear).
+        if (photoNear(wx, wz, colour)) tint.set([colour[0], colour[1], colour[2], 235], k * 4);
+        else if (photoMid(wx, wz, colour)) tint.set([colour[0], colour[1], colour[2], 235], k * 4);
+        if (woodNear(wx, wz, colour) || woodMid(wx, wz, colour)) forest[k] = colour[0] / 255;
         if (holes && cuts.some((poly) => inPolygon(poly, wx + spacing / 2, wz + spacing / 2))) holes[k * 4] = 0;
       }
-    return { heights, weights: [groundWeights(heights, texels, spacing)], tint, ...(holes ? { holes } : {}) };
+    return { heights, weights: groundWeights(heights, texels, spacing, forest), tint, ...(holes ? { holes } : {}) };
   };
   const origin = info.grids.near.origin;
   const farRing = terrainFar({
@@ -351,15 +386,19 @@ async function buildTerrain(engine, info, signal) {
     window: 4,
     origin,
     heightScale: 1,
-    weights: 1,
+    weights: 2,
     tint: true,
+    // 0.5 m cells (the stream's default, its tile spacing) on 256-cell rings: the ground within 64 m is every corridor
+    // height and within 256 m every 2 m, so piers and cuttings meet the ground the valley was built on.
+    resolution: 256,
     far: farRing,
     budget: 4 * 1024 * 1024,
     layers: LAYERS,
     patches: { size: 9, contrast: 0.55, warp: 0.6 },
     rock: { strata: 9, facets: 14, ledges: 0.5, relief: 0.45, slope: [32, 48] },
     roughness: 0.92,
-    colors: (device) => layerArray(device, [...textures, snowCanvas()]),
+    colors: (device) =>
+      layerArray(device, [textures[0], textures[1], calibrated(textures[2], ALBEDO.granite), snowCanvas(), calibrated(textures[0], ALBEDO.needles)]),
     load: async (x, z) => {
       // Inside the near survey square the 2 m grid; elsewhere the far ring's coarser ground shows.
       const x0 = origin[0] + x * 512, z0 = origin[1] + z * 512;
@@ -1297,6 +1336,8 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       clouds.options.depth = () => stack.depthTexture;
     },
     ready: stream.ready(),
+    // Each offline frame waits for the ground around its camera, so no tile arrives mid-shot (KB-TERRAIN-STREAMPOP1).
+    prepareFrame: () => stream.settle(),
     apply(local) {
       const { time, camera, u } = explainer ? { time: explainer.story?.(local) ?? 8, camera: null, u: local } : spanAt(local);
       // Shown or hidden before it is placed: placeTrain poses only a shown train, so a train shown after a free-window
