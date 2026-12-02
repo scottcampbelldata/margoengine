@@ -33,6 +33,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { SHOT_KINDS } from './shot-file.mjs';
+import { isCommit, readBaseline } from './snapshot.mjs';
 import { killChildTreeSync } from '../../scripts/support/shutdown.mjs';
 
 /** The format name of a job file. */
@@ -117,6 +118,8 @@ export function runnerCodeStamp({ dir = import.meta.dirname, repo = resolve(impo
 export function validateJob(job) {
   const issues = [];
   if (typeof job !== 'object' || job === null || Array.isArray(job)) return ['a job is {format, version, shot, ...}'];
+  // The commit the job renders on (snapshot.mjs): a runner with snapshots runs it from a worktree of exactly that commit.
+  if ('baseline' in job && !isCommit(job.baseline)) issues.push('baseline must be a commit (7 to 40 hex digits)');
   if (job.format !== JOB_FORMAT) issues.push(`format must be '${JOB_FORMAT}'`);
   if (job.version !== 1) issues.push('version must be 1');
   if ('script' in job) {
@@ -126,7 +129,7 @@ export function validateJob(job) {
       issues.push('script must be the path of a .mjs file under tools/ or examples/ in the repository');
     if ('args' in job && !(Array.isArray(job.args) && job.args.every((a) => typeof a === 'string' && a.length < 4096)))
       issues.push('args must be a list of strings');
-    for (const key of Object.keys(job)) if (!['format', 'version', 'script', 'args', 'submitted'].includes(key)) issues.push(`${key} is not a script job field`);
+    for (const key of Object.keys(job)) if (!['format', 'version', 'script', 'args', 'baseline', 'submitted'].includes(key)) issues.push(`${key} is not a script job field`);
     return issues;
   }
   if ('film' in job) {
@@ -141,7 +144,7 @@ export function validateJob(job) {
     )
       issues.push("shots must list the film's shot names");
     if ('draft' in job && typeof job.draft !== 'boolean') issues.push('draft must be true or false');
-    const known = new Set(['format', 'version', 'film', 'command', 'shots', 'draft', 'submitted']);
+    const known = new Set(['format', 'version', 'film', 'command', 'shots', 'draft', 'baseline', 'submitted']);
     for (const key of Object.keys(job)) if (!known.has(key)) issues.push(`${key} is not a film job field`);
     return issues;
   }
@@ -158,7 +161,7 @@ export function validateJob(job) {
   if (job.once === true && job.production === true)
     issues.push('once and production: pick one (production renders once and checks its probes)');
   if ('encode' in job && typeof job.encode !== 'boolean') issues.push('encode must be true or false');
-  const known = new Set(['format', 'version', 'shot', 'seconds', 'day', 'once', 'production', 'encode', 'submitted']);
+  const known = new Set(['format', 'version', 'shot', 'seconds', 'day', 'once', 'production', 'encode', 'baseline', 'submitted']);
   for (const key of Object.keys(job)) if (!known.has(key)) issues.push(`${key} is not a job field`);
   return issues;
 }
@@ -218,7 +221,7 @@ function killTree(child) {
 export async function runJob(
   queue,
   name,
-  { repo, env = process.env, now = () => new Date(), limitMs = jobLimitMs, signal } = {},
+  { repo, env = process.env, now = () => new Date(), limitMs = jobLimitMs, signal, snapshot } = {},
 ) {
   if (signal?.aborted) return null;
   const dirs = Object.fromEntries(['running', 'done', 'failed', 'logs'].map((dir) => [dir, join(queue, dir)]));
@@ -244,11 +247,25 @@ export async function runJob(
   }
   const issues = validateJob(job);
   if (issues.length) return finish('failed', { name, job, error: issues.join('; '), started: started.toISOString() });
+  // A runner with snapshots never runs a job on its own checkout (main): the job's code is its baseline's snapshot.
+  let cwd = repo,
+    environment = null;
+  if (snapshot) {
+    if (!job.baseline)
+      return finish('failed', { name, job, error: 'a job must name its baseline commit (submit --baseline <sha>, or <jobs>/baselines/<film>.json)', started: started.toISOString() });
+    try {
+      const made = await snapshot(job.baseline);
+      ({ dir: cwd, environment = null } = typeof made === 'string' ? { dir: made } : made);
+    } catch (error) {
+      return finish('failed', { name, job, error: `no snapshot of ${job.baseline}: ${error.message}`, started: started.toISOString() });
+    }
+  }
   const log = join(dirs.logs, `${base}.log`),
     fd = openSync(log, 'a');
   const child = spawn(process.execPath, jobArguments(job), {
-    cwd: repo,
-    env,
+    cwd,
+    // The commit and environment the job runs on, for its records (film.mjs runOn): a cut refuses mixed baselines.
+    env: job.baseline ? { ...env, MARGO_BASELINE: job.baseline, ...(environment ? { MARGO_ENVIRONMENT: JSON.stringify(environment) } : {}) } : env,
     stdio: ['ignore', fd, fd],
     detached: process.platform !== 'win32',
     windowsHide: true,
@@ -283,6 +300,7 @@ export async function runJob(
       ended: ended.toISOString(),
       minutes: Math.round(((ended - started) / 60_000) * 100) / 100,
       log: `logs/${base}.log`,
+      ...(job.baseline ? { baseline: job.baseline, code_from: cwd } : {}),
       ...(stopped
         ? { stopped: true, error: 'the runner was ended (its scheduled task stopped) while the job ran' }
         : {}),
@@ -308,6 +326,7 @@ export async function runQueue({
   codeStamp = () => runnerCodeStamp({ repo }),
   parentAlive = parentWatch(),
   parentMs = PARENT_CHECK_MS,
+  snapshot,
 } = {}) {
   const loaded = codeStamp();
   mkdirSync(queue, { recursive: true });
@@ -360,7 +379,7 @@ export async function runQueue({
         if (moved()) return CODE_CHANGED;
         log(`${new Date().toISOString()} start ${name}`);
         report({ state: 'running', job: name, since: new Date().toISOString() });
-        const record = await runJob(queue, name, { repo, env, signal: ended.signal });
+        const record = await runJob(queue, name, { repo, env, signal: ended.signal, snapshot });
         report({
           state: 'idle',
           job: null,
@@ -399,8 +418,9 @@ export async function runQueue({
  * hidden name first and then renamed, so the runner never reads half a job. Resolves the job's name.
  * @throws TypeError for an invalid job.
  */
-export function writeJob(folder, job, { name } = {}) {
-  const stamped = { ...job, submitted: job.submitted ?? new Date().toISOString() };
+export function writeJob(folder, job, { name, baseline, film } = {}) {
+  const pinned = job.baseline ?? baseline ?? (film ? readBaseline(folder, film)?.commit : undefined);
+  const stamped = { ...job, ...(pinned ? { baseline: pinned } : {}), submitted: job.submitted ?? new Date().toISOString() };
   const issues = validateJob(stamped);
   if (issues.length) throw new TypeError(`Invalid job: ${issues.join('; ')}`);
   const what = (stamped.shot ?? stamped.film ?? stamped.script).replace(/^.*[\\/]/, '').replace(/\.(json|mjs)$/, '');
@@ -490,6 +510,8 @@ async function main() {
       host: { type: 'string' },
       remote: { type: 'string' },
       to: { type: 'string' },
+      baseline: { type: 'string' },
+      'film-name': { type: 'string' },
       film: { type: 'boolean' },
       command: { type: 'string' },
       shots: { type: 'string' },
@@ -508,7 +530,8 @@ async function main() {
       const job = values.film
         ? { format: JOB_FORMAT, version: 1, film: path, command: values.command ?? 'render', ...(values.shots ? { shots: values.shots.split(',') } : {}), ...(values.draft ? { draft: true } : {}) }
         : { format: JOB_FORMAT, version: 1, shot: path, ...(values.seconds !== undefined ? { seconds: Number(values.seconds) } : {}), ...(values.day ? { day: values.day } : {}), ...(values.once ? { once: true } : {}), ...(values.production ? { production: true } : {}), ...(values.encode ? { encode: true } : {}) };
-      console.log(`queued ${writeJob(resolve(values.to), job)} in ${values.to}; outcome in done/ or failed/, log in logs/`);
+      const file = writeJob(resolve(values.to), job, { baseline: values.baseline, film: values['film-name'] });
+      console.log(`queued ${file} in ${values.to}; outcome in done/ or failed/, log in logs/`);
     } else if (command === 'submit' && positionals.length === 1) {
       const name = submit(positionals[0], {
         seconds: values.seconds !== undefined ? Number(values.seconds) : undefined,

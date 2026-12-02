@@ -235,6 +235,31 @@ export function staleMessage(what, stale) {
   return `${what} were rendered from inputs that changed since (or never recorded them); render them again first:\n${lines.join('\n')}`;
 }
 
+/** The baseline commit and environment a render job ran on, as the runner sets them (MARGO_BASELINE, MARGO_ENVIRONMENT). */
+export function runOn(env = process.env) {
+  return {
+    ...(env.MARGO_BASELINE ? { baseline: env.MARGO_BASELINE } : {}),
+    ...(env.MARGO_ENVIRONMENT ? { environment: JSON.parse(env.MARGO_ENVIRONMENT) } : {}),
+  };
+}
+
+/**
+ * The refusal of a cut whose shots were rendered on different baselines, or null: a film is assembled from one approved
+ * baseline (AGENTS.md, Production and development run side by side). A shot rendered before baselines were recorded
+ * counts as its own, unknown, baseline.
+ */
+export function mixedBaselines(film, kind, readState) {
+  const by = new Map();
+  for (const name of new Set(film.cut.map((span) => span.shot))) {
+    const state = readState(film.shots.find((s) => s.name === name)),
+      record = kind === 'draft' ? state?.draft : state,
+      baseline = record?.baseline ?? '(unrecorded)';
+    by.set(baseline, [...(by.get(baseline) ?? []), name]);
+  }
+  if (by.size < 2) return null;
+  return `Shots of ${film.id}'s cut were rendered on ${by.size} baselines; render them on one first: ${[...by].map(([b, names]) => `${b.slice(0, 10)}: ${names.join(', ')}`).join('; ')}`;
+}
+
 /** Frames of a span of the film's shots that a draft hash says changed: their indices, in order. */
 export function changedFrames(before, after) {
   if (!before || before.length !== after.length) return after.map((_, i) => i);
@@ -368,10 +393,11 @@ async function main() {
       audio: { type: 'string' },
       footage: { type: 'string' },
       to: { type: 'string' },
+      snapshot: { type: 'string' },
     },
   });
   const [command, source] = positionals;
-  if (!['plan', 'render', 'assemble', 'edit'].includes(command) || !source || (command === 'edit' && (!values.footage || !values.out))) {
+  if (!['plan', 'render', 'assemble', 'edit', 'affected'].includes(command) || !source || (command === 'edit' && (!values.footage || !values.out)) || (command === 'affected' && !values.snapshot)) {
     console.error(
       'usage: node tools/shot/film.mjs plan|render|assemble <film.json> [--cache <dir>] [--shots a,b] [--draft] [--out <mp4>] [--audio <mix.wav>]\n' +
         '       node tools/shot/film.mjs edit <edit.json> --footage <folder> --out <mp4> [--audio <mix.wav>] [--draft] [--to <seconds>]',
@@ -415,6 +441,24 @@ async function main() {
       return { shotFile, inputs: hashInputs(state?.inputs ? Object.keys(state.inputs) : [], { library }), tool };
     };
 
+  if (command === 'affected') {
+    // Which finished shots a newer baseline changes: each shot's recorded inputs hashed again in that baseline's
+    // snapshot (`--snapshot <folder>`, built) and its recorded environment against the snapshot's; the rest are reused.
+    const { reusableShots, snapshotEnvironmentRecord } = await import('./snapshot.mjs');
+    const kind = values.draft ? 'draft' : 'master',
+      root = resolve(values.snapshot),
+      records = shots.flatMap((shot) => {
+        const state = readState(shot),
+          record = kind === 'draft' ? state?.draft : state?.master ? state : null;
+        return record?.inputs ? [{ shot: shot.name, inputs: record.inputs, environment: record.environment ?? null }] : [];
+      });
+    const { reuse, rerender } = reusableShots(records, (paths) => hashInputs(paths, { root, library }), snapshotEnvironmentRecord(root));
+    for (const name of reuse) console.log(`${name.padEnd(28)} reused: every file it loaded is the same`);
+    for (const { shot, changed } of rerender) console.log(`${shot.padEnd(28)} re-render: ${changed.slice(0, 4).join(', ')}${changed.length > 4 ? ` and ${changed.length - 4} more` : ''}`);
+    const never = shots.filter((s) => !records.some((r) => r.shot === s.name)).map((s) => s.name);
+    if (never.length) console.log(`never rendered (${kind}): ${never.join(', ')}`);
+    return 0;
+  }
   if (command === 'plan') {
     let total = 0;
     for (const shot of shots) {
@@ -451,7 +495,7 @@ async function main() {
       mkdirSync(join(cache, shot.name), { recursive: true });
       const begin = Date.now(),
         draft = await shoot(parseShot(shotFile), { out: join(cache, shot.name, 'draft'), runs: 1 });
-      const record = { shotFile, inputs: hashInputs(draft.loaded, { library }), tool, browser: draft.browser?.version ?? null };
+      const record = { shotFile, inputs: hashInputs(draft.loaded, { library }), tool, browser: draft.browser?.version ?? null, ...runOn() };
       const rates = { ...(state?.rates ?? DEFAULT_RATES), draft: (Date.now() - begin) / 1000 / draft.frames };
       writeFileSync(stateFile(shot), JSON.stringify({ ...(state ?? {}), draft: record, rates }, null, 1) + '\n');
       console.log(`${shot.name}: draft rendered, ${draft.frames} frames`);
@@ -516,9 +560,10 @@ async function main() {
             tool,
             browser,
             master: true,
+            ...runOn(),
             fingerprint,
             rates: { master: masterRate, draft: draftRate },
-            draft: { shotFile: filmShotFile(film, master, shot, 'draft'), inputs, tool, browser },
+            draft: { shotFile: filmShotFile(film, master, shot, 'draft'), inputs, tool, browser, ...runOn() },
           },
           null,
           1,
@@ -537,6 +582,8 @@ async function main() {
     return { shotFile: filmShotFile(film, master, shot, k), inputs: hashInputs(recorded ? Object.keys(recorded) : [], { library }), tool };
   });
   if (stale.length) throw new Error(staleMessage(`Shots of ${film.id}'s cut`, stale));
+  const mixed = mixedBaselines(film, kind, readState);
+  if (mixed) throw new Error(mixed);
   // What the assembly was rendered from: every shot's recorded inputs, for the edit's check (staleFootage).
   const inputs = {};
   for (const name of new Set(film.cut.map((span) => span.shot))) {

@@ -1,0 +1,154 @@
+// Frozen engine snapshots for the render runner (tools/shot/snapshot.mjs, Scott 2026-12-02): a job pinned to a baseline
+// runs that commit's code, never main's; at most three snapshots, least recently used removed first, never one a queued
+// or running job names; a snapshot whose environment drifted refuses to run; a newer baseline reuses every finished
+// shot whose files are unchanged; a cut from mixed baselines is refused. Real git in a temporary repository, no film.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  READY,
+  activeBaselines,
+  ensureSnapshot,
+  environmentDiff,
+  listSnapshots,
+  reusableShots,
+  snapshotDrift,
+  snapshotEnvironment,
+} from '../tools/shot/snapshot.mjs';
+import { runJob } from '../tools/shot/queue.mjs';
+import { mixedBaselines } from '../tools/shot/film.mjs';
+
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+
+/** A repository with `n` commits, each writing tools/version.mjs that prints its number; resolves the commits. */
+function repoWithCommits(root, n) {
+  const repo = join(root, 'repo');
+  mkdirSync(join(repo, 'tools'), { recursive: true });
+  git(repo, 'init', '-q');
+  git(repo, 'config', 'user.email', 'test@example.invalid');
+  git(repo, 'config', 'user.name', 'test');
+  const commits = [];
+  for (let i = 1; i <= n; i++) {
+    writeFileSync(join(repo, 'tools', 'version.mjs'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(process.argv[2], 'v${i} ' + process.cwd());\n`);
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', `v${i}`);
+    commits.push(git(repo, 'rev-parse', 'HEAD'));
+  }
+  return { repo, commits };
+}
+
+const noPrepare = () => {};
+
+test('a job pinned to a baseline runs that commit\'s code from its snapshot, made once and reused', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'margo-snap-'));
+  try {
+    const { repo, commits } = repoWithCommits(root, 3);
+    let prepared = 0;
+    const snapshots = join(root, 'snapshots');
+    const snapshot = (sha) => ensureSnapshot(sha, { root: snapshots, repo, prepare: () => prepared++ });
+    const queue = join(root, 'queue'),
+      out = join(root, 'out.txt');
+    mkdirSync(queue);
+    writeFileSync(join(queue, 'a.json'), JSON.stringify({ format: 'margo-shot-job', version: 1, script: 'tools/version.mjs', args: [out], baseline: commits[0] }));
+    const record = await runJob(queue, 'a.json', { repo, snapshot });
+    assert.equal(record.code, 0);
+    assert.match(readFileSync(out, 'utf8'), new RegExp(`^v1 .*${commits[0]}$`), 'the first commit\'s code ran, in its snapshot, while main is at v3');
+    writeFileSync(join(queue, 'b.json'), JSON.stringify({ format: 'margo-shot-job', version: 1, script: 'tools/version.mjs', args: [out], baseline: commits[0].slice(0, 10) }));
+    assert.equal((await runJob(queue, 'b.json', { repo, snapshot })).code, 0);
+    assert.equal(prepared, 1, 'the snapshot is installed and built once, then reused');
+    writeFileSync(join(queue, 'c.json'), JSON.stringify({ format: 'margo-shot-job', version: 1, script: 'tools/version.mjs', args: [out] }));
+    assert.match((await runJob(queue, 'c.json', { repo, snapshot })).error, /must name its baseline/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('at most three snapshots stay, the least recently used removed first, never one a queued or running job names', () => {
+  const root = mkdtempSync(join(tmpdir(), 'margo-snap-'));
+  try {
+    const { repo, commits } = repoWithCommits(root, 5);
+    const snapshots = join(root, 'snapshots');
+    const use = (sha, at, protect = new Set()) => {
+      const dir = ensureSnapshot(sha, { root: snapshots, repo, prepare: noPrepare, protect });
+      utimesSync(join(dir, READY), at, at);
+    };
+    use(commits[0], new Date(1000));
+    use(commits[1], new Date(2000));
+    use(commits[2], new Date(3000));
+    use(commits[3], new Date(4000));
+    assert.deepEqual(listSnapshots(snapshots).map((s) => s.sha).sort(), [commits[1], commits[2], commits[3]].sort(), 'the oldest went');
+    // Every one of the three named by a waiting job: a fourth baseline removes none of them, and is kept too.
+    const queue = join(root, 'queue');
+    mkdirSync(join(queue, 'running'), { recursive: true });
+    for (const [i, sha] of [commits[1], commits[2]].entries()) writeFileSync(join(queue, `${i}.json`), JSON.stringify({ baseline: sha.slice(0, 12) }));
+    writeFileSync(join(queue, 'running', 'r.json'), JSON.stringify({ baseline: commits[3] }));
+    const protect = activeBaselines(queue);
+    ensureSnapshot(commits[4], { root: snapshots, repo, prepare: noPrepare, protect });
+    assert.deepEqual(listSnapshots(snapshots).map((s) => s.sha).sort(), [commits[1], commits[2], commits[3], commits[4]].sort());
+    assert.ok(!readdirSync(snapshots).some((n) => n === commits[0]));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a changed lockfile, wasm binary, tool version or asset makes the environment differ, and the job refuses', () => {
+  const root = mkdtempSync(join(tmpdir(), 'margo-env-'));
+  try {
+    const dir = join(root, 'snap'),
+      assets = join(root, 'assets');
+    mkdirSync(join(dir, 'packages', 'physics', 'dist'), { recursive: true });
+    mkdirSync(assets);
+    writeFileSync(join(dir, 'package-lock.json'), '{"v":1}');
+    writeFileSync(join(dir, 'packages', 'physics', 'dist', 'kernel.wasm'), 'wasm1');
+    writeFileSync(join(assets, 'train.glb'), 'glb1');
+    const tools = { node: 'v26.12.0', ffmpeg: 'ffmpeg version n9.0', gpu: 'RTX A6000, 581.42' };
+    const env = () => snapshotEnvironment(dir, { tools, assets: { 'train.glb': 'x' }, assetRoot: assets });
+    const approved = env();
+    writeFileSync(join(dir, READY), JSON.stringify({ sha: 'a'.repeat(40), environment: approved }));
+    assert.deepEqual(snapshotDrift(dir, env(), approved), []);
+    const change = (fn, pattern) => {
+      fn();
+      const drift = snapshotDrift(dir, env(), approved);
+      assert.ok(drift.some((line) => pattern.test(line)), `${pattern} in ${drift.join('; ')}`);
+    };
+    change(() => writeFileSync(join(dir, 'package-lock.json'), '{"v":2}'), /^lockfile /);
+    change(() => writeFileSync(join(dir, 'packages', 'physics', 'dist', 'kernel.wasm'), 'wasm2'), /^wasm physics\/dist\/kernel\.wasm/);
+    change(() => (tools.ffmpeg = 'ffmpeg version n9.1'), /^tool ffmpeg: ffmpeg version n9\.0 -> ffmpeg version n9\.1/);
+    change(() => writeFileSync(join(assets, 'train.glb'), 'glb2'), /^asset train\.glb/);
+    assert.deepEqual(environmentDiff({ tools: { node: 'v1' } }, { tools: { node: 'v1' }, lockfile: 'z' }), [], 'a part the baseline does not record is not compared');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('promoting a baseline that changes one package reuses a shot that never loaded it and re-renders one that did', () => {
+  const recorded = { '/packages/gltf/dist/index.js': 'g1', '/examples/film/scene.js': 's1' };
+  const records = [
+    { shot: 'full-4', inputs: { '/examples/film/scene.js': 's1' } },
+    { shot: 'full-5', inputs: recorded },
+  ];
+  // The new baseline changes the glTF package only.
+  const now = { '/packages/gltf/dist/index.js': 'g2', '/examples/film/scene.js': 's1' };
+  const hashNow = (paths) => Object.fromEntries(paths.map((p) => [p, now[p]]));
+  assert.deepEqual(reusableShots(records, hashNow, {}), {
+    reuse: ['full-4'],
+    rerender: [{ shot: 'full-5', changed: ['/packages/gltf/dist/index.js'] }],
+  });
+  // An environment part a shot used (its ffmpeg) changed: it re-renders too.
+  const withEnv = [{ shot: 'full-6', inputs: { '/examples/film/scene.js': 's1' }, environment: { tools: { ffmpeg: 'n9.0' } } }];
+  assert.match(reusableShots(withEnv, hashNow, { tools: { ffmpeg: 'n9.1' } }).rerender[0].changed[0], /^tool ffmpeg/);
+});
+
+test('a cut whose shots were rendered on different baselines is refused', () => {
+  const film = { id: 'harbour', shots: [{ name: 'a' }, { name: 'b' }, { name: 'c' }], cut: [{ shot: 'a' }, { shot: 'b' }, { shot: 'c' }] };
+  const states = { a: { draft: { baseline: 'aaaaaaaaaa1' } }, b: { draft: { baseline: 'aaaaaaaaaa1' } }, c: { draft: { baseline: 'bbbbbbbbbb2' } } };
+  assert.match(mixedBaselines(film, 'draft', (s) => states[s.name]), /rendered on 2 baselines.*aaaaaaaaaa: a, b; bbbbbbbbbb: c/);
+  states.c.draft.baseline = 'aaaaaaaaaa1';
+  assert.equal(mixedBaselines(film, 'draft', (s) => states[s.name]), null);
+  delete states.c.draft.baseline;
+  assert.match(mixedBaselines(film, 'draft', (s) => states[s.name]), /\(unrecorde: c/);
+  assert.ok(existsSync('tools/shot/snapshot.mjs'));
+});

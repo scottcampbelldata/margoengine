@@ -9,8 +9,10 @@
 // is closed.
 import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
+import { existsSync, readdirSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { runQueue, runnerCodeStamp } from './queue.mjs';
+import { activeBaselines, ensureSnapshot, machineTools, readBaseline, snapshotDrift, snapshotEnvironment } from './snapshot.mjs';
 
 const { values } = parseArgs({ options: { queue: { type: 'string' }, 'follow-origin': { type: 'boolean' } } });
 const repo = resolve(import.meta.dirname, '../..');
@@ -34,7 +36,32 @@ const originMain = () => {
   return lastOrigin;
 };
 const codeStamp = () => `${runnerCodeStamp({ repo })}${values['follow-origin'] ? ` ${originMain()}` : ''}`;
-if ((await runQueue({ queue, repo, watch: true, codeStamp })) === undefined) {
+// Every job runs from a snapshot of the commit it names (snapshot.mjs), never this checkout: a frozen engine per
+// baseline, made once, reused; the snapshots the queue's jobs name are kept. A snapshot whose environment has drifted
+// from the one it was made in, or from its baseline's approved one, runs nothing.
+const baselineFor = (sha) => {
+  const dir = join(queue, 'baselines');
+  if (!existsSync(dir)) return null;
+  for (const name of readdirSync(dir).filter((n) => n.endsWith('.json'))) {
+    const b = readBaseline(queue, name.slice(0, -5));
+    if (b && (b.commit.startsWith(sha) || sha.startsWith(b.commit))) return b;
+  }
+  return null;
+};
+const snapshot = (sha) => {
+  const baseline = baselineFor(sha),
+    assets = baseline?.environment?.assets ?? {},
+    assetRoot = process.env.MARGO_ASSET_LIBRARY ?? null,
+    environment = (dir) => snapshotEnvironment(dir, { tools: machineTools(), assets, assetRoot });
+  const dir = ensureSnapshot(sha, { repo, protect: activeBaselines(queue), environment, log: console.log });
+  const now = environment(dir),
+    drift = snapshotDrift(dir, now, baseline?.environment ?? null);
+  if (drift.length) throw new Error(`the environment differs from its baseline's: ${drift.join('; ')}`);
+  return { dir, environment: now };
+};
+// The film cache (bakes the page reads at /film-cache/) stays in this checkout's folder unless set: the same for every snapshot.
+const env = { ...process.env, MARGO_FILM_CACHE: process.env.MARGO_FILM_CACHE ?? join(repo, 'test-results', 'film-cache') };
+if ((await runQueue({ queue, repo, watch: true, codeStamp, snapshot, env })) === undefined) {
   console.log(`another runner already serves ${queue}; this one stops`);
   process.exitCode = 3;
 }

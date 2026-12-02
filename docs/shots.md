@@ -699,6 +699,39 @@ jobs, name order, the single runner, and a runner whose code changed under it (w
 `--watch`) claiming nothing more and exiting, and a runner whose wrapper was ended alone (as `schtasks /End` does)
 stopping its job and exiting.
 
+### Baselines and snapshots: production renders on a frozen engine
+
+Production renders against a frozen, versioned engine (AGENTS.md, Production and development run side by side): main
+moves on while a film renders, and no chapter of a film renders on other code than the rest.
+
+- **Baselines.** A film's approved baseline is `<jobs>/baselines/<film>.json`: `{ commit, environment? }`, the engine
+  commit and, once approved, its environment (below). Every job names a `baseline` commit: `queue.mjs submit ... --to
+  <jobs> --baseline <sha>`, or `--film-name <film>` for that film's current baseline (`writeJob`).
+- **Snapshots.** The runner (`runner.mjs`) runs each job from a snapshot of exactly its baseline, never from its own
+  checkout: a git worktree under `C:\MargoRenders\snapshots\<commit>` (`MARGO_SNAPSHOTS`), installed and built once
+  (`npm ci`, `build-modern.js --precompiled`) and reused (`snapshot.mjs ensureSnapshot`). The runner's own code still
+  follows main between jobs, so runner fixes deploy themselves; job code always comes from the snapshot. A job without
+  a baseline is refused. At most three snapshots stay; the least recently used is removed first with `git worktree
+  remove` (a link inside is removed, never followed), and a snapshot any waiting or running job names is never removed,
+  whatever the limit: past it one more is kept and the runner says so (`pruneSnapshots`, `activeBaselines`).
+- **Environment.** A snapshot records the environment it was made in (`snapshotEnvironment`): the lockfile's hash, the
+  compiled `.wasm` binaries' hashes, the external tools and their versions (`machineTools`: node, ffmpeg, the browser
+  build with `MARGO_BROWSER_EXE`, Blender with `MARGO_BLENDER`, the GPU and its driver) and the approved assets'
+  checksums. The shader set the page compiles follows from the code, the browser build and the driver, all recorded.
+  Before each job the runner measures it again; a job whose environment differs from its snapshot's or its baseline's
+  approved one refuses to run and names each difference (`snapshotDrift`). The job gets `MARGO_BASELINE` and
+  `MARGO_ENVIRONMENT`, and film.mjs keeps both in each shot's record (`runOn`).
+- **One baseline a cut.** `film.mjs assemble` refuses a cut whose shots were rendered on different baselines
+  (`mixedBaselines`), as it refuses stale ones.
+- **Promoting a baseline.** `film.mjs affected <film.json> --snapshot <new snapshot folder> [--draft]` lists which
+  finished shots the newer baseline changes: each shot's recorded inputs hashed again in the new snapshot, and its
+  recorded environment against the snapshot's (`reusableShots`). A shot whose fingerprint is the same stays eligible
+  for assembly as it is; only the others re-render.
+
+Tests: tests/shot-snapshot.test.js (a pinned job runs its snapshot's code; three snapshots, least recently used first,
+none a job names; a changed lockfile, wasm, tool version or asset refuses; a promotion reuses the shots a changed
+package never reached; a mixed-baseline cut is refused).
+
 ## Platforms
 
 The tool runs on Windows and macOS with the repository's Playwright: Edge on Windows (Chrome with
