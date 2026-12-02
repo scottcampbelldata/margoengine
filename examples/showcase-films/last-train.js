@@ -10,6 +10,7 @@ import { loadGLTF } from '@margoengine/gltf/pbr';
 import { expandInstances, instancing } from '@margoengine/gltf/pbr-instancing';
 import { getSceneBounds } from '@margoengine/gltf/scene';
 import { applyLightmap, decodeLightmap } from '@margoengine/lightmap/apply';
+import { meshHeight } from './model-bounds.mjs';
 import { HangingStraps } from '@margoengine/physics/straps';
 import { GTAO } from '@margoengine/post/gtao';
 import { Scatter } from '@margoengine/scatter';
@@ -702,8 +703,9 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     }
   };
   const curtainNames = [...rest.keys()].filter((n) => walkCars.some((c) => n.startsWith(c.name + '_Curtain_')) && /_Curtain_[LR]\d[ab]$/.test(n));
-  // A curtain is a uniform 0.93 m drop swinging from its rod: a physical pendulum of equivalent length 2L/3.
-  const curtainLength = (2 * 0.93) / 3;
+  // A curtain is a uniform drop swinging from its rod: a physical pendulum of equivalent length 2L/3. The drop is the
+  // curtain mesh's height in the file (rod to hem), so a re-exported carriage cannot leave a stale number here.
+  const curtainLength = curtainNames.length ? (2 * meshHeight(train.asset.doc, curtainNames[0])) / 3 : 1;
   const curtains = new HangingStraps({ lengths: curtainLength, count: curtainNames.length, damping: 0.08 });
   curtains.settle([0, -9.80665, 0]);
   let lastStep = -1, cupSlide = 0, cupSpeed = 0;
