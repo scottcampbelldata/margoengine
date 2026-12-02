@@ -786,6 +786,7 @@ const stream = TerrainStream.attach(engine, {
     return {heights: new Float32Array(await response.arrayBuffer())};
   },
   retries: 3,                                          // default 2; waits up to 250, 500, 1,000 ms (retryDelay)
+  settleTimeout: 60_000,                               // default 120000; settle() then rejects naming its tiles
 });
 engine.start();
 addEventListener('online', () => stream.retry());     // failed tiles start over when the network comes back
@@ -821,7 +822,12 @@ stream.onChange((change) => console.log(change));      // bands uploaded, or the
   A render that only drew frames ran ahead of the loads: a tile arrived frames after the camera reached it and its
   ground replaced the coarse far ring's at once, so a hill appeared mid-shot and near ground jumped
   (KB-TERRAIN-STREAMPOP1, Last Train draft 01; `test/stream-settle.test.js` runs a camera along a slope 40 m a frame
-  and requires every frame to hold the whole window). A film page returns it as its `prepareFrame`.
+  and requires every frame to hold the whole window). A film page returns it as its `prepareFrame`. While a tile is
+  missing it schedules again on every finished load, every retry that comes due and at least every 200 ms, and it
+  fails closed: after the stream's `settleTimeout` ms (default 120000) it rejects with MargoError `'timeout'` naming
+  each tile it still waits on, its state and its last load error. A tile that
+  failed one load once left it waiting forever, so a film page stalled before its first frame with nothing logged
+  (KB-TERRAIN-SETTLEWAKE1, Last Train draft 02; `test/stream-settle-retry.test.js`).
 
 
 - `ready(signal?)` resolves once the current window is all in (uploads go in as frames are drawn) and rejects with a

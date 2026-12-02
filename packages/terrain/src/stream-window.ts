@@ -122,7 +122,7 @@ type Slot =
   | { state: 'queued'; tile: TerrainStreamTile; row: number }
   | { state: 'resident'; data: boolean }
   | { state: 'failed'; error: unknown }
-  | { state: 'waiting'; timer: ReturnType<typeof setTimeout> };
+  | { state: 'waiting'; timer: ReturnType<typeof setTimeout>; error: unknown };
 
 /**
  * Moves rows and columns of an `n` x `n` image of `c` values per texel so texel (u, v) takes old (u + sx, v + sz);
@@ -279,6 +279,21 @@ export class TileWindow implements TerrainTiles {
       if (slot.state === 'failed') failed ??= { error: slot.error };
       else if (slot.state === 'resident') resident++;
     return { missing: resident < this.#c.window ** 2, failed };
+  }
+
+  /** The window's tiles that are not resident: each tile, its state and the error of its last failed load, if any. */
+  pending(): { tile: [number, number]; state: string; error?: unknown }[] {
+    const out: { tile: [number, number]; state: string; error?: unknown }[] = [],
+      n = this.#c.window;
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const x = this.tile[0] + i,
+          z = this.tile[1] + j,
+          slot = this.#slots.get(x + ',' + z);
+        if (slot?.state === 'resident') continue;
+        out.push({ tile: [x, z], state: slot?.state ?? 'not started', ...(slot && 'error' in slot ? { error: slot.error } : {}) });
+      }
+    return out;
   }
 
   /**
@@ -443,8 +458,14 @@ export class TileWindow implements TerrainTiles {
       slot: Slot = {
         state: 'waiting',
         timer: setTimeout(() => {
-          if (this.#slots.get(key) === slot) this.#slots.delete(key);
+          if (this.#slots.get(key) !== slot) return;
+          this.#slots.delete(key);
+          // The retry is due: wake whoever waits on the window (an offline frame's settle), so it schedules the load
+          // again. Nothing woke it once, and a page whose tile failed one load waited forever before its first frame
+          // (Last Train draft 02, 2026-12-02).
+          this.#settle();
         }, wait),
+        error,
       };
     this.#slots.set(key, slot);
   }

@@ -69,6 +69,11 @@ export interface TerrainStreamOptions extends Omit<TerrainOptions, 'textures' | 
    */
   readonly retryDelay?: number;
   /**
+   * The longest an offline frame's `settle` waits for its tiles, in milliseconds, above 0. Default 120000. Past it,
+   * `settle` rejects with MargoError `'timeout'` naming each tile it still waits on, its state and its last load error.
+   */
+  readonly settleTimeout?: number;
+  /**
    * Stream a normal map with the heights: each tile with data gives `normals`, and the terrain shades with them in place
    * of normals from neighbouring heights (`TerrainTextures.normalmap`), so lighting keeps detail finer than the height
    * samples. Texels not loaded yet face straight up. Default false.
@@ -148,6 +153,9 @@ let nextId = 0;
 const integer = (v: unknown, lo: number, hi: number): boolean =>
   Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
 
+/** How often an offline frame's `settle` follows and schedules again while a tile is missing, ms. */
+const SETTLE_POLL_MS = 200;
+
 /**
  * A {@link Terrain} whose heightmap (and painted weights) stream in tiles around the camera, so the world can be far
  * bigger than one heightmap. Attach with {@link TerrainStream.attach}; it makes and owns the terrain (`terrain`).
@@ -201,11 +209,12 @@ export class TerrainStream implements EnginePlugin {
       !Number.isFinite(Math.fround(o.fill ?? 0)) ||
       !integer(o.retries ?? 2, 0, 16) ||
       !((o.retryDelay ?? 250) >= 0 && Number.isFinite(o.retryDelay ?? 250)) ||
+      !((o.settleTimeout ?? 120_000) > 0) ||
       !Array.isArray(origin) ||
       !origin.every((v) => Number.isFinite(v))
     )
       throw new RangeError(
-        'Invalid terrain stream options; give tileSize above 0, tileTexels 2..1024, an even window 2..16, weights 0..4 (4 layers each), budget and concurrency (1..64) whole numbers, retries 0..16, a retryDelay of 0 ms or more, and a finite fill and origin.',
+        'Invalid terrain stream options; give tileSize above 0, tileTexels 2..1024, an even window 2..16, weights 0..4 (4 layers each), budget and concurrency (1..64) whole numbers, retries 0..16, a retryDelay of 0 ms or more, a settleTimeout above 0 ms, and a finite fill and origin.',
       );
     if (o.far !== undefined && (typeof o.far?.plan !== 'function' || typeof o.far.bind !== 'function'))
       throw new TypeError('Invalid terrain stream far ring; pass terrainFar(...) from @margoengine/terrain/far.');
@@ -260,6 +269,7 @@ export class TerrainStream implements EnginePlugin {
         'signal',
         'retries',
         'retryDelay',
+        'settleTimeout',
         'normals',
         'tint',
         'far',
@@ -372,10 +382,37 @@ export class TerrainStream implements EnginePlugin {
    * the ground for this camera exactly, whatever the frames before it showed. Without it a render ran ahead of the
    * loads: a tile arrived some frames after the camera reached it and its ground replaced the coarse far ring's in one
    * frame, so a slope or a whole hill appeared mid-shot and the near ground jumped (KB-TERRAIN-STREAMPOP1, Last Train
-   * draft 01). Rejects as `ready` does. Call it after placing the camera, before drawing the frame.
+   * draft 01). While a tile is missing it follows and schedules again on every finished load and at least every
+   * 200 ms, so a tile left with no load in flight is started again rather than waited on. Rejects as `ready` does, and
+   * fails closed with MargoError `'timeout'` naming every tile it still waits on (its state and its last load error)
+   * once `settleTimeout` ms pass without the window filling (default 120000; a settle that missed its wake-up once held a
+   * film page before its first frame with nothing logged, Last Train draft 02). Call it after placing the camera,
+   * before drawing the frame.
    * @example await stream.settle(); // then draw and capture the frame
    */
   async settle(signal?: AbortSignal): Promise<void> {
+    const timeout = this.#o.settleTimeout ?? 120_000,
+      limit = new AbortController(),
+      timer = setTimeout(() => {
+        const waiting = (this.#far ? [['near', this.#near], ['far', this.#far]] as const : [['near', this.#near]] as const)
+          .flatMap(([ring, window]) =>
+            window.pending().map(({ tile, state, error }) => `${ring} tile ${tile.join(',')} ${state}${error ? ` (last load: ${error instanceof Error ? error.message : String(error)})` : ''}`),
+          );
+        limit.abort(
+          new MargoError(
+            'timeout',
+            `TerrainStream.settle waited ${timeout} ms for its tiles; still waiting on ${waiting.length ? waiting.join('; ') : 'nothing (no tick came)'}`,
+          ),
+        );
+      }, timeout);
+    try {
+      return await this.#settleUntil(signal ? AbortSignal.any([signal, limit.signal]) : limit.signal);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async #settleUntil(signal: AbortSignal): Promise<void> {
     for (;;) {
       if (signal?.aborted) throw signal.reason;
       if (this.disposed) throw new MargoError('disposed', 'The terrain stream was disposed; attach a new one');
@@ -389,10 +426,11 @@ export class TerrainStream implements EnginePlugin {
         missing ||= state.missing;
       }
       if (!missing) return;
-      // Wait for the next load to finish (or a retry to come due), then follow and upload again.
+      // Wait for the next load to finish, a retry to come due or 200 ms, then follow, schedule and upload again.
       await new Promise<void>((resolve, reject) => {
-        const abort = () => (this.#ticks.delete(tick), reject(signal!.reason)),
-          tick = () => (signal?.removeEventListener('abort', abort), resolve());
+        const abort = () => (clearTimeout(poll), this.#ticks.delete(tick), reject(signal!.reason)),
+          tick = () => (clearTimeout(poll), this.#ticks.delete(tick), signal?.removeEventListener('abort', abort), resolve()),
+          poll = setTimeout(tick, SETTLE_POLL_MS);
         signal?.addEventListener('abort', abort, { once: true });
         this.#ticks.add(tick);
       });

@@ -76,6 +76,7 @@ export interface TerrainStreamOptions extends Omit<TerrainOptions, 'textures' | 
     readonly signal?: AbortSignal;
     readonly retries?: number;
     readonly retryDelay?: number;
+    readonly settleTimeout?: number;
     readonly normals?: boolean;
     readonly tint?: boolean;
     readonly holes?: boolean;
