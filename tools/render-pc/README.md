@@ -15,5 +15,16 @@ its owner. It asks to run as administrator, then asks before each step:
    `C:\MargoRenders\desktop-heap-backup.txt`. This takes effect only after the next reboot; reboot when no render is
    running.
 
+Other one-click tools here (copy them to the NAS tools folder and double-click on the render PC; each copies its script
+to the PC before it asks for administrator rights, because an administrator window does not get the NAS sign-in):
+
+- `SSH diagnose.cmd` (read-only): the SSH service log, the lanes' account, `sshd_config`, key permissions, the desktop
+  heap and a local test login, written to `C:\MargoRenders\ssh-diagnose-result.txt` and queued for the NAS.
+- `Clean dev drive.cmd`: lists the lanes' leftover engine copies, scratch render folders and stale footage with sizes,
+  and deletes each group only on a yes (links unlinked first; the runner's copy, the NAS tools, the outbox and the
+  film's bake cache are kept).
+- `Set up Margo render runner.cmd`: clones the runner's own checkout (or resets it to main), points renders at
+  `C:\MargoRenders` and jobs at `<NAS root>\Margo Engine\jobs`, adds the Startup shortcut and starts the runner.
+
 Lanes keep it from happening: one short SSH session per check, polls no more often than every 2-3 minutes, and every
 process a run started ended before it reports (AGENTS.md, "Film renders and their checks").

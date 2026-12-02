@@ -82,6 +82,16 @@ Scott's rule (2026-11-16), a hard rule that cannot be ignored or refused: no twe
   no more often than every 2-3 minutes, and end every headless Chrome, node, PowerShell or ffmpeg a run leaves behind
   before reporting. When logins are reset, stop retrying and have Scott run `tools/render-pc/Fix dev SSH.cmd` at the
   machine (it keeps render jobs running).
+- One building lane (Scott, 2026-12-01: "I want 1 lane to build and everything gets pushed, I don't want 2000
+  folders"). One agent builds at a time, from one laptop worktree, and pushes each piece to `main` as soon as its tests
+  pass; nothing waits on a branch. Other agents only do short read-only lookups. Parallel lanes each cloned the engine
+  on the dev PC and filled its drive.
+- No clones on the dev PC: renders run only in the render runner's own checkout and its pinned snapshots under
+  `C:\MargoRenders\snapshots`, submitted as jobs to the NAS job folder (`<NAS root>\Margo Engine\jobs`,
+  `tools/shot/queue.mjs submit --to`), never as long processes over SSH. A job's scratch output goes only under
+  `C:\MargoRenders\<Film>`, and every folder a job makes is deleted before it reports done.
+- The render PC's one-click repair and setup tools live in `tools/render-pc` (SSH repair and diagnosis, drive cleanup,
+  runner setup) and `tools/nas` (the NAS copy task); fix them there, never only on a NAS copy.
 
 ## Engine first: every production fix lands in the engine (Scott, 2026-12-01, mandatory for all lanes)
 

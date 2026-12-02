@@ -7,10 +7,12 @@ $ErrorActionPreference = 'Continue'
 function Ask($q) { (Read-Host "$q [y/n]") -match '^[yY]' }
 
 Write-Host "1. What is running" -ForegroundColor Cyan
+Write-Host "   (reading every process and its owner, a few seconds)"
 $all = Get-CimInstance Win32_Process
 $owner = @{}
-foreach ($p in $all) { try { $o = Invoke-CimMethod -InputObject $p -MethodName GetOwner -EA Stop; $owner[$p.ProcessId] = $o.User } catch {} }
-$mine = $all | Where-Object { $owner[$_.ProcessId] -eq 'scott' }
+# One call for all owners (needs administrator, which this window has): far faster than asking each process.
+foreach ($p in Get-Process -IncludeUserName -EA SilentlyContinue) { if ($p.UserName) { $owner[[int]$p.Id] = ($p.UserName -split '\\')[-1] } }
+$mine = $all | Where-Object { $owner[[int]$_.ProcessId] -eq 'scott' }
 Write-Host ("   SSH account processes: {0}" -f @($mine).Count)
 $mine | Group-Object Name | Sort-Object Count -Descending | Select-Object -First 12 | ForEach-Object { "     {0,-22} {1}" -f $_.Name, $_.Count }
 
