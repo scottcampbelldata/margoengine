@@ -123,6 +123,14 @@ export interface ToneProfile {
     readonly luma: readonly [number, number];
 }
 
+export interface TreeShape {
+    readonly top: number;
+    readonly crown: number;
+    readonly spread: number;
+    readonly opacity?: number;
+    readonly stem?: number;
+}
+
 export function clearestShot<T>(choices: Iterable<T>, views: (choice: T) => readonly SightView[], scene?: SightScene, limits?: ClearanceLimits): ClearShot<T>;
 
 export function frameTone(image: {
@@ -138,4 +146,9 @@ export function sightClearance(view: SightView, scene?: SightScene, limits?: Cle
 export function sightCorridor(view: SightView, width?: number): SightCorridor;
 
 export function thinFromMesh(positions: ArrayLike<number>, indices: ArrayLike<number>, options?: ThinMeshOptions): ThinOccluder[];
+
+export function treeOccluders(transforms: ArrayLike<number>, shape: TreeShape, within?: {
+    readonly centre: readonly [number, number];
+    readonly radius: number;
+}): Occluder[];
 ```

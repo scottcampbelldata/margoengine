@@ -642,6 +642,9 @@ console.log(wire.length, frameTone(frame).lowerDark); // 2 1
 console.log(frameTone(frame, { intent: 'night' }).faults); // what a night shot may not do, judged for this frame
 ```
 
+`treeOccluders(transforms, shape, within?)` turns a planted forest's instances (a scatter's readout, 16 floats each)
+into occluders, a solid stem and a see-through crown each, from the tree's `{top, crown, spread, opacity}`.
+
 Each view also reports `onScreen` (the share of the subject's points inside the frame, checked when you set the
 `onScreen` limit, default 0, off), `height` (the lens over the ground, default at least 0.3 m) and `tilt` (the horizon's
 roll in degrees when the view gives its `up`, default at most 1). `shotClearance(views, scene, limits)` measures a

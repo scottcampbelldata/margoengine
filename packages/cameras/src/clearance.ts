@@ -676,3 +676,48 @@ export function thinFromMesh(
   }
   return out;
 }
+
+/** A planted tree's form in its own units, for {@link treeOccluders}. */
+export interface TreeShape {
+  /** Height of the crown's top over the root. */
+  readonly top: number;
+  /** Height of the crown's lowest point. */
+  readonly crown: number;
+  /** The crown's widest reach from the stem. */
+  readonly spread: number;
+  /** Share of light the crown stops, 0 to 1 (a bare larch much less than a spruce). Default 0.85. */
+  readonly opacity?: number;
+  /** Stem radius over tree height. Default 0.012 (a stem about a fiftieth of the height across). */
+  readonly stem?: number;
+}
+
+/**
+ * Each instance of a planted tree (column-major 4 x 4 world transforms, 16 floats each, as a scatter's readout gives
+ * them) as two {@link Occluder}s: its stem, solid, and its crown, partly see-through. Instances whose root lies farther
+ * than `within.radius` from `within.centre` ([x, z]) are left out.
+ * @throws RangeError for transforms that are not whole matrices or a shape that is not positive.
+ * @example
+ * const one = treeOccluders([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 0, -3, 1], { top: 20, crown: 6, spread: 3 });
+ * console.log(one.length); // 2
+ */
+export function treeOccluders(
+  transforms: ArrayLike<number>,
+  shape: TreeShape,
+  within?: { readonly centre: readonly [number, number]; readonly radius: number },
+): Occluder[] {
+  check(transforms.length % 16 === 0, 'treeOccluders needs 16 floats a transform');
+  check(shape?.top > 0 && shape.crown >= 0 && shape.crown < shape.top && shape.spread > 0, 'a tree shape needs a top over its crown and a spread above 0');
+  const out: Occluder[] = [],
+    opacity = shape.opacity ?? 0.85,
+    stem = shape.stem ?? 0.012;
+  for (let k = 0; k < transforms.length; k += 16) {
+    const x = transforms[k + 12],
+      y = transforms[k + 13],
+      z = transforms[k + 14],
+      scale = Math.hypot(transforms[k], transforms[k + 1], transforms[k + 2]);
+    if (within && Math.hypot(x - within.centre[0], z - within.centre[1]) > within.radius) continue;
+    out.push({ x, z, bottom: y - 0.5, top: y + shape.top * scale, radius: Math.max(0.12, stem * shape.top * scale) });
+    out.push({ x, z, bottom: y + shape.crown * scale, top: y + shape.top * scale, radius: Math.max(0.3, 0.75 * shape.spread * scale), opacity });
+  }
+  return out;
+}

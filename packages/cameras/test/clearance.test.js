@@ -196,3 +196,14 @@ test('frameTone judges by the shot\'s lighting intent: a night storm reads under
   assert.ok(frameTone(day(0.2)).faults.some((f) => f.startsWith('exposure')));
   assert.throws(() => frameTone(storm, { intent: 'moonlight' }), RangeError);
 });
+
+test('treeOccluders: each planted tree a solid stem and a see-through crown, near ones only', async () => {
+  const { treeOccluders } = await import('../dist/clearance.js');
+  const at = (x, z, s = 1) => [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, x, 0, z, 1];
+  const trees = treeOccluders([...at(5, -3), ...at(500, 0, 2)], { top: 20, crown: 6, spread: 3 }, { centre: [0, 0], radius: 100 });
+  assert.equal(trees.length, 2);
+  assert.equal(trees[0].opacity, undefined);
+  assert.equal(trees[1].opacity, 0.85);
+  assert.ok(Math.abs(trees[1].bottom - 6) < 1e-9 && Math.abs(trees[1].top - 20) < 1e-9);
+  assert.throws(() => treeOccluders([1, 2, 3], { top: 20, crown: 6, spread: 3 }), RangeError);
+});
