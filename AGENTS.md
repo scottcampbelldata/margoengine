@@ -56,6 +56,28 @@ Scott's rule (2026-11-16), a hard rule that cannot be ignored or refused: no twe
 - Never tune one part alone. Scott: "There is no point in rendering a dune and then tweaking it 85 times only to find out that it still looks bad or does not work when the sand and the wind and the cameras are added to it."
 - Scott 2026-11-17: "Build everything out fully not rough or partial": every part is built complete (features, options, bounds, checks, docs); whole scene first only decides when look tuning starts.
 
+## Film renders and their checks (Scott, 2026-12-01)
+
+- No cuts from stale footage (Scott: "why are you rendering a whole film with OLD rejected footage"). No cut is
+  assembled or sent while any shot in it was rendered before a change to something it depends on: its camera and edit
+  spans, the film code it runs, the engine packages it imports, the assets it loads (by content hash) and the render
+  settings. A change it does not depend on (the CAD kernel, a doc) never makes a shot stale. Re-render first; spend GPU
+  time on fixed shots, never on packaging old ones. The shot tool checks this before assembly.
+- Every fix to something Scott saw is checked on real frames of the next render before it counts as done.
+- Repeats: an assembled cut fails when a run of one second or more of moving footage appears again elsewhere in the
+  cut. Holds, still frames, title cards and repeats marked as intentional in the edit pass.
+- Lighting intent: tone and darkness checks follow each scene's declared lighting (day, overcast, dusk, night, storm,
+  underwater, low-light...), never one universal brightness limit. Intended darkness (a night storm, a wreck) passes;
+  accidental darkness (wrong exposure, a dead light, a blocked lens, a subject that should be seen but cannot be)
+  fails. A check reports and fails; it never brightens a picture. No declared intent means daylight.
+- Renders run on the dev PC. After two laptop blue screens from GPU driver hangs under WebGPU and browser work, the
+  laptop runs code, CPU tests, git and SSH only; every render, WebGPU or browser test, GPU check and Blender job runs
+  on the dev PC. Files go from the dev PC to the NAS through `tools/nas` (the "Margo copy to NAS" task, size and
+  SHA-256 checked), never relayed through the laptop.
+- Shared machines: delete only your own exact folder, after checking it for junctions and symlinks
+  (`cmd /c dir /AL /S <folder>`); never run Windows PowerShell 5.1 `Remove-Item -Recurse` on a folder that holds
+  links, since it follows them into other folders.
+
 ## Clean room: no files from other repos
 
 Scott's rule (2026-10-24): Margo never uses files from other repositories, whatever their licence (MIT included).
