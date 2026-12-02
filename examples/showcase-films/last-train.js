@@ -566,197 +566,86 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       resolution,
     });
   const forestGround = groundOver(nearForest.bounds, 1024), farGround = groundOver(farForest.bounds, 1024);
-  const { coniferLevels, coniferSeasonLeaf, CONIFER_SPECIES, opennessBands, standOpenness } = await import('@margoengine/procedural/conifers');
-  const geometryOf = (g) => new Geometry(g.positions, g.normals, g.indices);
-  // The season: 1 March, so the larches stand bare (procedural/conifers coniferSeasonLeaf).
-  const SEASON = 'winter';
-  const treeParts = (species, age, seed, open = 0) => {
-    const levels = coniferLevels(species, { age, seed, season: SEASON, open });
-    const trunk = levels.trunk.map(geometryOf), canopy = levels.canopy.map(geometryOf);
-    let reach = 0, top = 0, crown = Infinity, spread = 0;
-    for (const g of [...levels.trunk, ...levels.canopy])
-      for (let i = 0; i < g.positions.length; i += 3) reach = Math.max(reach, Math.hypot(g.positions[i], g.positions[i + 1], g.positions[i + 2]));
-    for (const g of levels.canopy.slice(0, 1))
-      for (let i = 0; i < g.positions.length; i += 3) {
-        top = Math.max(top, g.positions[i + 1]);
-        crown = Math.min(crown, g.positions[i + 1]);
-        spread = Math.max(spread, Math.hypot(g.positions[i], g.positions[i + 2]));
-      }
-    const leaf = coniferSeasonLeaf(species, SEASON);
-    // What the camera checks see of it: the stem, and the crown as a cylinder that stops most of the light through it
-    // (a bare larch's twigs much less).
-    const shape = { top, crown: Number.isFinite(crown) ? crown : top * 0.3, spread, opacity: leaf.foliage > 0.5 ? 0.85 : 0.35 };
-    return { levels, trunk, canopy, reach, bark: CONIFER_SPECIES[species].bark, through: leaf.transmittance, shape };
-  };
-  const scatters = [];
-  const plant = (parts, options) => {
-    const { levels, trunk, canopy, reach, bark, through, shape } = parts;
-    const stems = Scatter.attach(engine, trunk, { ...options, reach, material: new PbrMaterial({ color: [...bark], roughness: 0.92 }) });
-    scatters.push({ scatter: stems, shape });
-    if (levels.textures)
-      Scatter.attach(engine, canopy, {
-        ...options,
-        reach,
-        material: new PbrMaterial({ color: [1, 1, 1], roughness: 0.8, doubleSided: true }),
-        textures: levels.textures,
-        ...(through ? { leafTransmission: through } : {}),
-        ...(levels.crown ? { crownLight: levels.crown } : {}),
-      });
-  };
-  // The Central Alps' subalpine forest (@margoengine/biomes: the alps-subalpine preset's world and its placement graph,
-  // alpsSubalpineGraph): montane Norway spruce on the valley sides, its narrow high form higher up, silver fir with it
-  // on the shady slopes, European larch on the warm ones, Swiss stone pine towards the tree line and mountain pine in
-  // the avalanche gullies. The survey's forest mask says where forest stands and how dense (measured, it holds the
-  // clearings and the real tree line); the graph's elevation bands and aspect weights say which species make it up.
-  // (The graph's own thermal gate is left out: the preset world's climate puts the tree line near 1,550 m on this
-  // terrain, KB-BIOMES-ALPSTREELINE1, which would strip the measured forest above it.)
-  const [{ BiomeWorld }, { alpsWorld }, { alpsSubalpineGraph }, { evaluateGraph }] = await Promise.all([
+  // The Central Alps' subalpine forest (@margoengine/biomes/conifer-stands): montane Norway spruce on the valley sides,
+  // its narrow high form higher up, silver fir with it on the shady slopes, European larch on the warm ones, Swiss stone
+  // pine towards the tree line and mountain pine in the avalanche gullies. The survey's forest mask says where forest
+  // stands and how dense (measured, it holds the clearings and the real tree line); the alps-subalpine graph's elevation
+  // bands and aspect weights say which species make it up (alpsStandShares; the graph's own thermal gate is left out:
+  // the preset world's climate puts the tree line near 1,550 m on this terrain, KB-BIOMES-ALPSTREELINE1). Each stand is
+  // split by openness, so the edge and clearing trees keep their crowns down the stem (KB-LOOK-FLAGPOLE1), and the trees
+  // a lens passes get their twigs and needles below (forest.heroes, KB-LOOK-HEROTREE1).
+  const [{ BiomeWorld }, { alpsWorld }, { alpsSubalpineGraph }, { alpsStandShares, plantConiferStands }] = await Promise.all([
     import('@margoengine/biomes'),
     import('@margoengine/biomes/presets'),
     import('@margoengine/biomes/treeline'),
-    import('@margoengine/biomes/graph'),
+    import('@margoengine/biomes/conifer-stands'),
   ]);
-  const TILE = 512, CELL = 4, SIDE = TILE / CELL;
   const forestWorld = await BiomeWorld.create({
     height: { field: (x, z) => height(x, z) },
     origin: nearForest.bounds.slice(0, 2),
     size: [4096, 4096],
     climate: alpsWorld.climate,
     biomes: alpsWorld.biomes,
-    tileSize: TILE,
-    resolution: CELL,
+    tileSize: 512,
+    resolution: 4,
     regionResolution: 64,
     backend: 'cpu',
     workers: false,
     signal,
   });
-  const graph = alpsSubalpineGraph({ seed: 46 });
-  const OUTPUTS = ['spruce-band', 'high-band', 'larch-band', 'pine-band', 'warm-weight', 'cool-weight', 'mountain-pine'];
-  const weights = Object.fromEntries(OUTPUTS.map((n) => [n, new Uint8Array(nearForest.width * nearForest.height)]));
-  for (let tz = 0; tz < 4096 / TILE; tz++)
-    for (let tx = 0; tx < 4096 / TILE; tx++) {
-      const tile = await forestWorld.tile(tx, tz, { layers: ['height', 'slope', 'curvature', 'treeline'], signal });
-      for (const name of OUTPUTS) {
-        const mask = evaluateGraph(graph, name, tile), out = weights[name];
-        // The survey mask's 4 m cells line up with the world's.
-        for (let j = 0; j < SIDE; j++)
-          for (let i = 0; i < SIDE; i++) {
-            const x = tx * SIDE + i, z = tz * SIDE + j;
-            if (x < nearForest.width && z < nearForest.height) out[z * nearForest.width + x] = mask[j * SIDE + i];
-          }
-      }
-    }
+  const shares = await alpsStandShares(forestWorld, alpsSubalpineGraph({ seed: 46 }), nearForest, { signal });
   forestWorld[Symbol.dispose]?.();
-  // Each species' share of a cell: its band, larch more on warm ground and stone pine on cool, mountain pine in the
-  // gullies and over the tree line; silver fir takes up to 45 percent of the montane spruce's place on cool slopes.
-  const w = (name, k) => weights[name][k] / 255;
-  const cool = (k) => Math.max(0, (w('cool-weight', k) - 0.55) / 0.45);
-  const RAW = {
-    'norway-spruce': (k) => w('spruce-band', k) * (1 - 0.45 * cool(k)),
-    'silver-fir': (k) => w('spruce-band', k) * 0.45 * cool(k),
-    'norway-spruce-high': (k) => w('high-band', k),
-    'european-larch': (k) => w('larch-band', k) * w('warm-weight', k),
-    'swiss-stone-pine': (k) => w('pine-band', k) * w('cool-weight', k),
-    'mountain-pine': (k) => w('mountain-pine', k),
-  };
-  const SPECIES = Object.fromEntries(
-    Object.keys(RAW).map((name) => [
-      name,
-      (k) => {
-        let sum = 0;
-        for (const f of Object.values(RAW)) sum += f(k);
-        return sum > 0 ? (255 * RAW[name](k)) / sum : 0;
-      },
-    ]),
-  );
-  // Each species' density map (the survey mask times its share), scaled so its densest cell is full.
-  const speciesMap = (species) => {
-    const weigh = SPECIES[species], data = new Uint8Array(nearForest.density.length);
-    let sum = 0, peak = 1;
-    const raw = new Float32Array(data.length);
-    for (let k = 0; k < data.length; k++) {
-      raw[k] = (nearForest.density[k] * weigh(k)) / 255;
-      sum += raw[k];
-      peak = Math.max(peak, raw[k]);
-    }
-    for (let k = 0; k < data.length; k++) data[k] = Math.round((raw[k] * 255) / peak);
-    // Split by how open each tree grew (procedural/conifers standOpenness over the survey's whole forest cover): the
-    // trees at the stand edges, the clearings and along the line keep their crowns down the stem, the interior's are
-    // stand-grown; each band is planted with the tree built at its `open` (KB-LOOK-FLAGPOLE1).
-    const textures = opennessBands(data, openness, OPEN_LEVELS).maps.map((band) => {
-      const texture = gpu.createTexture({ size: [nearForest.width, nearForest.height], format: 'r8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-      gpu.queue.writeTexture({ texture }, band, { bytesPerRow: nearForest.width }, [nearForest.width, nearForest.height]);
-      speciesTextures.push(texture);
-      return texture;
-    });
-    // Its stems: the candidates over the square times the map's mean, so all species together stand as the survey's.
-    return { textures, candidates: (QUALITY.trees * peak) / 255, stems: sum };
-  };
-  const OPEN_LEVELS = [0, 0.5, 1];
-  const openness = standOpenness(nearForest.density, nearForest.width, nearForest.height, {
-    cell: (nearForest.bounds[2] - nearForest.bounds[0]) / nearForest.width,
-  });
-  const speciesTextures = [];
+  // The season: 1 March, so the larches stand bare (procedural/conifers coniferSeasonLeaf).
+  const SEASON = 'winter';
+  const cover = (f) => ({ data: f.density, width: f.width, height: f.height, bounds: f.bounds });
   // Ages inside each species: mature groups, old trees scattered, poles and saplings in the gaps and along the edges.
-  const STANDS = [
-    ['norway-spruce', [['mature', 0.55, { size: 38, cover: 0.72 }, [0.85, 1.2]], ['old', 0.15, { size: 70, cover: 0.45 }, [0.9, 1.15]], ['pole', 0.3, { size: 22, cover: 0.55 }, [0.8, 1.25]]]],
-    ['silver-fir', [['mature', 0.7, { size: 30, cover: 0.5 }, [0.85, 1.2]], ['pole', 0.3, { size: 18, cover: 0.45 }, [0.7, 1.3]]]],
-    ['norway-spruce-high', [['mature', 1, { size: 30, cover: 0.6 }, [0.85, 1.2]]]],
-    ['european-larch', [['mature', 0.7, { size: 40, cover: 0.55 }, [0.85, 1.2]], ['sapling', 0.3, { size: 14, cover: 0.4 }, [0.6, 1.4]]]],
-    ['swiss-stone-pine', [['mature', 1, { size: 26, cover: 0.5 }, [0.8, 1.2]]]],
-    ['mountain-pine', [['mature', 1, { size: 12, cover: 0.6 }, [0.7, 1.3]]]],
-  ];
-  const nearCenter = [(nearForest.bounds[0] + nearForest.bounds[2]) / 2, 0, (nearForest.bounds[1] + nearForest.bounds[3]) / 2];
-  const nearArea = [nearForest.bounds[2] - nearForest.bounds[0], nearForest.bounds[3] - nearForest.bounds[1]];
-  STANDS.forEach(([species, ages], k) => {
-    const { textures, candidates } = speciesMap(species);
-    ages.forEach(([age, share, clumps, scale], a) => textures.forEach((texture, b) => {
-      const count = Math.round(candidates * share);
-      if (count < 1) return;
-      plant(treeParts(species, age, 300 + k * 7 + a, OPEN_LEVELS[b]), {
-        center: nearCenter,
-        area: nearArea,
-        bounds: nearForest.bounds,
-        heightmap: () => forestGround.texture,
-        densityMap: () => texture,
-        // No tree where a camera stands: shot 1's hillside and the forest-edge camera's footing.
-        clearings: [
-          { center: [-1302, 2116], radius: 14, falloff: 10 },
-          { center: [forestCamera[0], forestCamera[2]], radius: 4, falloff: 6 },
-        ],
-        ...(SIGHT_CORRIDORS.length ? { paths: SIGHT_CORRIDORS } : {}),
-        count,
-        seed: 4471 + k * 131 + a * 17 + b * 7919,
-        clumps,
-        lod: QUALITY.treeRings,
-        lodFade: 4,
-        scale,
-        maxSlope: 44,
-        sink: 0.12,
-        wind: [0.6, 0.2, 0.2, 6.5],
-        variation: { hue: 0.04, value: 0.25 },
-      });
-    }));
+  const age = (age, share, clumps, scale) => ({ age, share, clumps, scale });
+  const forest = await plantConiferStands(engine, {
+    cover: cover(nearForest),
+    height,
+    heightmap: () => forestGround.texture,
+    shares,
+    season: SEASON,
+    candidates: QUALITY.trees,
+    lod: QUALITY.treeRings,
+    stands: [
+      { species: 'norway-spruce', ages: [age('mature', 0.55, { size: 38, cover: 0.72 }, [0.85, 1.2]), age('old', 0.15, { size: 70, cover: 0.45 }, [0.9, 1.15]), age('pole', 0.3, { size: 22, cover: 0.55 }, [0.8, 1.25])] },
+      { species: 'silver-fir', ages: [age('mature', 0.7, { size: 30, cover: 0.5 }, [0.85, 1.2]), age('pole', 0.3, { size: 18, cover: 0.45 }, [0.7, 1.3])] },
+      { species: 'norway-spruce-high', ages: [age('mature', 1, { size: 30, cover: 0.6 }, [0.85, 1.2])] },
+      { species: 'european-larch', ages: [age('mature', 0.7, { size: 40, cover: 0.55 }, [0.85, 1.2]), age('sapling', 0.3, { size: 14, cover: 0.4 }, [0.6, 1.4])] },
+      { species: 'swiss-stone-pine', ages: [age('mature', 1, { size: 26, cover: 0.5 }, [0.8, 1.2])] },
+      { species: 'mountain-pine', ages: [age('mature', 1, { size: 12, cover: 0.6 }, [0.7, 1.3])] },
+    ],
+    scatter: {
+      // No tree where a camera stands: shot 1's hillside and the forest-edge camera's footing.
+      clearings: [
+        { center: [-1302, 2116], radius: 14, falloff: 10 },
+        { center: [forestCamera[0], forestCamera[2]], radius: 4, falloff: 6 },
+      ],
+      ...(SIGHT_CORRIDORS.length ? { paths: SIGHT_CORRIDORS } : {}),
+      wind: [0.6, 0.2, 0.2, 6.5],
+      variation: { hue: 0.04, value: 0.25 },
+    },
   });
   // Past the 4 km survey square the forests of the 8 m mask, as the imposters a far ring draws, out to 9 km: montane
   // spruce, the forest that holds those slopes.
-  const farParts = treeParts('norway-spruce', 'mature', 977);
-  plant(farParts, {
-    center: [(farForest.bounds[0] + farForest.bounds[2]) / 2, 0, (farForest.bounds[1] + farForest.bounds[3]) / 2],
-    area: [farForest.bounds[2] - farForest.bounds[0], farForest.bounds[3] - farForest.bounds[1]],
-    bounds: farForest.bounds,
+  const farStands = await plantConiferStands(engine, {
+    cover: cover(farForest),
+    height,
     heightmap: () => farGround.texture,
-    densityMap: () => farForest.texture,
-    exclusions: [nearForest.bounds],
-    count: 1000000,
-    seed: 9001,
-    clumps: { size: 60, cover: 0.7 },
+    shares: { 'norway-spruce': new Float64Array(farForest.density.length).fill(255) },
+    season: SEASON,
+    candidates: 1000000,
     lod: [1, 2, 9000],
-    lodFade: 0,
-    scale: [0.8, 1.3],
-    maxSlope: 44,
-    variation: { hue: 0.04, value: 0.25 },
+    open: [0],
+    seed: { mesh: 977, scatter: 9001 },
+    stands: [{ species: 'norway-spruce', ages: [age('mature', 1, { size: 60, cover: 0.7 }, [0.8, 1.3])] }],
+    scatter: { exclusions: [nearForest.bounds], lodFade: 0, sink: 0, variation: { hue: 0.04, value: 0.25 } },
   });
+  // What the camera check reads: every stand's stems with its tree's shape (read after forest.heroes).
+  const scatters = [];
+  const listStands = () => scatters.splice(0, scatters.length, ...[...forest.stands, ...farStands.stands].map(({ stems, shape }) => ({ scatter: stems, shape })));
+  listStands();
 
   // ---- near ground: grass and stones where the camera stands (the forest edge, the station walk)
   // Every place a camera looks at the ground from near: shot 1's hillside foreground, the forest edge, the station,
@@ -1342,6 +1231,20 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   // ---- the camera QA (?qa=1): each frame, the view of the frame before it against the trees that frame culled (the
   // stems' instances read back, each a trunk and a crown cylinder) and the measured ground, by sightClearance of
   // @margoengine/cameras. The subject: the vehicle the camera looks at (within 15 m of its aim), else what it aims at.
+  // ---- hero trees (@margoengine/biomes/conifer-stands, KB-LOOK-HEROTREE1): the trees this cut's lenses pass within
+  // 2.5 m stand as twigs and needles there, found from the stands' own placement on the CPU (scatter/place), not from
+  // drawn frames. The lens positions every quarter second of the cut, where they stand over the near forest.
+  if (!explainer) {
+    const lens = [];
+    for (let local = 0; local < DURATION; local += 0.25) {
+      const { time, camera, u } = spanAt(local), frames = placeTrain(time);
+      const eye = (camera ? CAMERAS[camera](time, frames, u) : shot(time, frames)).position;
+      if (eye[0] >= nearForest.bounds[0] && eye[0] <= nearForest.bounds[2] && eye[2] >= nearForest.bounds[1] && eye[2] <= nearForest.bounds[3]) lens.push([...eye]);
+    }
+    const heroes = forest.heroes(lens, { radius: 2.5 });
+    listStands();
+    console.info(`hero trees: ${heroes} near ${lens.length} lens positions`);
+  }
   const INSIDE_CAMERAS = new Set(['A7', 'A8', 'A8c', 'A9', 'A9s', 'A10', 'A10r', 'A11', 'A12', 'A13', 'A14', 'A14s', 'A15', 'B13']);
   const qaResults = [];
   let qaLast = null;
@@ -1452,7 +1355,8 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       for (const app of lit) app.dispose();
       nearForest.texture.destroy();
       farForest.texture.destroy();
-      for (const texture of speciesTextures) texture.destroy();
+      forest.dispose();
+      farStands.dispose();
     },
   };
 }
