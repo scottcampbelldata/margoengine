@@ -1,0 +1,44 @@
+<!doctype html><html><head><meta charset="utf-8"/><title>Scatter CPU placement check</title><style>body{margin:0}canvas{display:block;width:320px;height:240px}</style></head><body><canvas></canvas>
+<script type="module">
+// Real-GPU proof for place.browser.mjs: the distribute pass's instances (readScatter, every ring) against
+// scatterPlacements' on the CPU, for the same options, seen from straight above so no view plane or LOD drops one.
+import {Engine,Geometry} from '/packages/core/dist/index.js';
+import {waitForPipelines} from '/scripts/support/gpu-ready.js';
+import {Scatter} from '/packages/scatter/dist/index.js';
+import {readScatter} from '/packages/scatter/dist/read.js';
+import {scatterPlacements} from '/packages/scatter/dist/place.js';
+const engine=await Engine.create(document.querySelector('canvas'),{backend:'webgpu',camera:{position:[0,3000,0.01],target:[0,0,0],near:1,far:20000}}),device=engine.gpu,errors=[];
+device.addEventListener('uncapturederror',e=>errors.push(e.error.message));
+const box=new Geometry([-1,0,0,1,0,0,0,1,0],[0,0,1,0,0,1,0,0,1],[0,1,2]);
+// A density map: a ramp across x, empty in its first eighth.
+const W=64,data=new Uint8Array(W*W);for(let z=0;z<W;z++)for(let x=0;x<W;x++)data[z*W+x]=x<8?0:Math.round(255*x/(W-1));
+const texture=device.createTexture({size:[W,W],format:'r8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
+device.queue.writeTexture({texture},data,{bytesPerRow:W},[W,W]);
+const base={count:40000,area:[400,400],center:[10,0,-20],lodFade:0,lod:[6000,7000,8000],seed:4471,scale:[0.8,1.25],reach:2};
+async function compare(name,options,ground){
+ const scatter=Scatter.attach(engine,box,{...base,...options});
+ device.pushErrorScope('validation');
+ await waitForPipelines(async()=>{engine.render({delta:0});await device.queue.onSubmittedWorkDone();});
+ const e=await device.popErrorScope();if(e)errors.push(name+': '+e.message);
+ const {rings}=await readScatter(engine,scatter);scatter.dispose();
+ const key=(m,k)=>[m[k+12],m[k+14]].map(v=>v.toFixed(2)).join(),gpu=new Map();
+ for(const r of rings)for(let k=0;k<r.transforms.length;k+=16)gpu.set(key(r.transforms,k),r.transforms.slice(k,k+16));
+ const cpu=scatterPlacements({...base,...options},ground).transforms;
+ let both=0,worst=0;
+ for(let k=0;k<cpu.length;k+=16){const g=gpu.get(key(cpu,k));if(!g)continue;both++;for(let c=0;c<16;c++)worst=Math.max(worst,Math.abs(g[c]-cpu[k+c]));}
+ return {gpu:gpu.size,cpu:cpu.length/16,both,worst};
+}
+window.check={
+ async run(){
+  const cases={
+   plain:await compare('plain',{density:0.8},{}),
+   clumps:await compare('clumps',{clumps:{size:30,cover:0.55}},{}),
+   clearings:await compare('clearings',{clearings:[{center:[0,0],radius:40,falloff:30},{center:[100,-80],radius:10,falloff:0}]},{}),
+   paths:await compare('paths',{paths:[{points:[[-200,-50],[0,20],[200,60]],width:12}],exclusions:[[50,50,120,90]]},{}),
+   density:await compare('density',{bounds:[-190,-220,210,180],densityMap:()=>texture},{densityMap:{data,width:W,height:W}}),
+  };
+  return {cases,errors:errors.splice(0)};
+ }
+};
+window.ready=true;
+</script></body></html>

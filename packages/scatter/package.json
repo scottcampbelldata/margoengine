@@ -97,6 +97,10 @@
     "./read": {
       "types": "./dist/read.d.ts",
       "import": "./dist/read.js"
+    },
+    "./place": {
+      "types": "./dist/place.d.ts",
+      "import": "./dist/place.js"
     }
   },
   "files": [
@@ -153,6 +157,7 @@
     "test:browser:grass-shadow": "cd ../.. && node scripts/run-with-timeout.mjs --max=10 -- node packages/scatter/test/grass-shadow.browser.mjs && node scripts/run-with-timeout.mjs --max=10 -- node packages/scatter/test/grass-shadow.browser.mjs --compat",
     "test:browser:grass-tiles": "cd ../.. && node packages/scatter/test/grass-tiles.browser.mjs",
     "test:browser:inner": "cd ../.. && node packages/scatter/test/inner.browser.mjs && node packages/scatter/test/inner.browser.mjs --compat",
+    "test:gpu:place": "cd ../.. && node packages/scatter/test/place.browser.mjs",
     "test:browser:shadow": "cd ../.. && node packages/scatter/test/shadow.browser.mjs",
     "test:browser:shadow-cull": "cd ../.. && node packages/scatter/test/shadow-cull.browser.mjs",
     "test:browser:variation": "cd ../.. && node packages/scatter/test/variation.browser.mjs && node packages/scatter/test/contact.browser.mjs && node packages/scatter/test/clearing-map.browser.mjs && node packages/scatter/test/clearing-map.browser.mjs --compat",

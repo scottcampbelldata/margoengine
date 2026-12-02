@@ -297,6 +297,38 @@ Wasser and R. Schwitter, *Nachhaltigkeit und Erfolgskontrolle im Schutzwald (Nai
 Forest Tree Species (2016) chapters for larch, Swiss stone pine and mountain pine (krummholz over the tree limit and in
 avalanche tracks). The weights inside the bands, the densities and radii are ours.
 
+## Conifer stands from a forest cover map: `@margoengine/biomes/conifer-stands`
+
+`plantConiferStands(engine, { cover, height, heightmap, shares, stands, candidates, lod, season, open, seed, scatter })`
+plants a forest's conifers from a measured cover map (0 to 255 a cell over `cover.bounds`): per species its density map
+is the cover times its `shares` map (0 to 255 a cell), scaled so its densest cell is full; it is split by openness
+(`standOpenness` and `opennessBands` of `@margoengine/procedural/conifers`) so the trees at the forest edge and round
+its clearings keep their crowns down the stem; and each band is planted per age (`stands`: `{ species, ages: [{ age,
+share, clumps, scale }] }`) as a pair of GPU Scatters, stems and needles, with the meshes of `coniferLevels`. It gives
+`stands` (each one's `stems`, `canopy` and the `shape` a camera check reads) and `heroes(path, { radius })`: the trees a
+camera path passes within `radius` metres (default 2.5) leave their stand and stand again with twigs and needles near
+the lens (`coniferHero`), found from the stands' own CPU placement (`scatterPlacements` of `@margoengine/scatter/place`),
+with no frame drawn. `alpsStandShares(world, graph, grid)` gives the Central Alps species' shares from
+`alpsSubalpineGraph` over a `BiomeWorld`, silver fir taking up to 45 percent of the montane spruce's place on cool
+slopes. `coniferStandPlans(cover, shares, stands, { candidates })` is the CPU half on its own: each scatter's species,
+age, openness, density band, candidates and seeds. Last Train's forest is this, its stands moved here unchanged: on the
+film's real 4 m mask the plans and all 158,621 trees' transforms are the same as before the move.
+
+```js
+import { coniferStandPlans } from '@margoengine/biomes/conifer-stands';
+import { scatterPlacements } from '@margoengine/scatter/place';
+
+// A made-up forest: open ground on the west, a closed stand to the east.
+const W = 64, data = new Uint8Array(W * W).map((_, k) => (k % W < 16 ? 0 : 230));
+const cover = { data, width: W, height: W, bounds: [0, 0, 256, 256] };
+const plans = await coniferStandPlans(cover, { 'norway-spruce': new Float64Array(W * W).fill(255) },
+  [{ species: 'norway-spruce', ages: [{ age: 'mature', share: 1 }] }], { candidates: 20000 });
+const edge = plans.find((p) => p.open === 1);
+const trees = scatterPlacements({ count: edge.count, area: [256, 256], center: [128, 0, 128], bounds: cover.bounds,
+  seed: edge.scatterSeed, scale: edge.scale }, { densityMap: { data: edge.density, width: W, height: W } });
+console.log(plans.map((p) => p.open).join(' '), trees.transforms.length > 0); // 0 0.5 1 true
+```
+
 ## Older or younger rockies forests: `coniferAge`
 
 The northern Rockies presets grow pole stands, about 40 years old, the regrowth after the 1910 fires.

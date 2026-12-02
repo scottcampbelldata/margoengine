@@ -106,6 +106,10 @@
       "types": "./dist/far.d.ts",
       "import": "./dist/far.js"
     },
+    "./conifer-stands": {
+      "types": "./dist/conifer-stands.d.ts",
+      "import": "./dist/conifer-stands.js"
+    },
     "./objects": {
       "types": "./dist/objects.d.ts",
       "import": "./dist/objects.js"

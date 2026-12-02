@@ -18829,6 +18829,8 @@
     "@margoengine/procedural/conifer-settings": 2447,
     "@margoengine/procedural/conifer-species": 2249,
     "@margoengine/procedural/conifer-hero": 4200,
+    "@margoengine/scatter/place": 3600,
+    "@margoengine/biomes/conifer-stands": 4800,
     "@margoengine/procedural/conifers": 13388,
     "@margoengine/procedural/coral": 4810,
     "@margoengine/procedural/dungeon": 1479,

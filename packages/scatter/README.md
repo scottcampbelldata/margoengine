@@ -1393,6 +1393,30 @@ engine.dispose();
   pose equal bit for bit to the frame before's pose, grass blades and a trampled scatter posed through their own
   patches; WebGPU and the WebGL2 layer).
 
+## Where instances stand, on the CPU: `@margoengine/scatter/place`
+
+`scatterPlacements(options, { height, densityMap, within })` runs a Scatter's placement rules on the CPU and returns
+every instance they place as `readScatter`'s column-major 4 x 4 `transforms` (16 floats an instance) and each one's
+candidate `indices`. The same options and seed give the same instances, with no frame drawn and no GPU read: a film's
+camera check, its hero trees (`heroStand` of `@margoengine/procedural/conifer-hero`) or a Node test knows where every
+tree stands before anything draws. It covers the stratified candidate grid, `density`, the height and slope rules,
+`scale`, `sink`, `alignToGround`, `bounds` with a `densityMap` (give its red channel as `{ data, width, height }`,
+0 to 255), `exclusions` and `paths` (they need `reach`), `clearings` and `clumps`. Give the ground as the `height`
+function the Scatter's heightmap was made from. `within(x, z)` keeps only the candidates it accepts, so a query over
+part of a large scatter skips the rest before reading the ground. Camera rules (view planes, LOD rings, `inner`,
+`edgeThin`, `edgeShrink`) are left out; `follow` and `thinning` are refused, since they place from the camera or the
+GPU. Proved against the GPU's distribute pass by `test/place.browser.mjs` (`npm run test:gpu:place`).
+
+```ts
+import { scatterPlacements } from '@margoengine/scatter/place';
+
+const { transforms } = scatterPlacements(
+  { count: 2000, area: [100, 100], seed: 4, scale: [0.8, 1.2], clumps: { size: 20, cover: 0.5 } },
+  { height: (x, z) => 0.05 * x },
+);
+console.log(transforms.length % 16 === 0, transforms.length / 16 > 400); // true true
+```
+
 ## Interaction and trampling: `@margoengine/scatter/interact`
 
 `TrampledScatter` is a `Scatter` whose grass bends away from players, animals and vehicles and springs back. A square

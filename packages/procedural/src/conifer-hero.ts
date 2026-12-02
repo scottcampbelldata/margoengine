@@ -177,18 +177,30 @@ export function heroStand(
     if (!(typeof v === 'number' && v > 0 && Number.isFinite(v))) throw new RangeError(`heroStand: ${name} must be positive.`);
   const heroes: HeroTree[] = [],
     clearings: { center: [number, number]; radius: number; falloff: number }[] = [],
-    seen: [number, number, number][] = [];
+    seen = new Set<string>(),
+    // The path's points in a 16 m grid: an instance reads only the cells its reach covers.
+    CELL = 16,
+    grid = new Map<string, (readonly [number, number, number])[]>();
+  for (const p of path) {
+    const key = `${Math.floor(p[0] / CELL)},${Math.floor(p[2] / CELL)}`;
+    let list = grid.get(key);
+    if (!list) grid.set(key, (list = []));
+    list.push(p);
+  }
   for (let o = 0; o < transforms.length; o += 16) {
     const x = transforms[o + 12],
       y = transforms[o + 13],
       z = transforms[o + 14],
       scale = Math.hypot(transforms[o + 4], transforms[o + 5], transforms[o + 6]);
-    if (seen.some((s) => Math.abs(s[0] - x) < 0.01 && Math.abs(s[1] - y) < 0.01 && Math.abs(s[2] - z) < 0.01)) continue;
-    seen.push([x, y, z]);
-    const near = path.filter(
-      (p) =>
-        Math.hypot(p[0] - x, p[2] - z) <= reach * scale + radius && p[1] >= y - radius && p[1] <= y + height * scale + radius,
-    );
+    const id = `${Math.round(x * 100)},${Math.round(y * 100)},${Math.round(z * 100)}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const r = reach * scale + radius,
+      near: (readonly [number, number, number])[] = [];
+    for (let gx = Math.floor((x - r) / CELL); gx <= Math.floor((x + r) / CELL); gx++)
+      for (let gz = Math.floor((z - r) / CELL); gz <= Math.floor((z + r) / CELL); gz++)
+        for (const p of grid.get(`${gx},${gz}`) ?? [])
+          if (Math.hypot(p[0] - x, p[2] - z) <= r && p[1] >= y - radius && p[1] <= y + height * scale + radius) near.push(p);
     if (!near.length) continue;
     const matrix = Float32Array.from({ length: 16 }, (_, k) => transforms[o + k]);
     heroes.push({ matrix, focus: heroFocus(near, matrix) });
