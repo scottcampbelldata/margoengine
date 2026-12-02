@@ -55,3 +55,22 @@ test('settle fails closed after its time limit, naming the tiles it still waits 
   assert.throws(() => rig(async () => null, { settleTimeout: 0 }), /settleTimeout above 0 ms/);
   stream.dispose();
 });
+
+// The shot tool stands the page's clock still (performance.now and Date stay put between frames): settle's time limit
+// and its re-checks run on real timers, so they still fire.
+test('the time limit fires while the page clock stands still', async () => {
+  const now = performance.now,
+    date = Date.now;
+  performance.now = () => 1000;
+  Date.now = () => 1_000_000;
+  try {
+    let never;
+    const stream = rig(async (x, z) => (x === never[0] && z === never[1] ? new Promise(() => {}) : { heights: new Float32Array(256).fill(1) }), { settleTimeout: 150 });
+    never = [...stream.tile];
+    await assert.rejects(within(stream.settle(), 2000), (error) => error.code === 'timeout');
+    stream.dispose();
+  } finally {
+    performance.now = now;
+    Date.now = date;
+  }
+});
