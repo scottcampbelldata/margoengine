@@ -119,6 +119,16 @@ export function validateJob(job) {
   if (typeof job !== 'object' || job === null || Array.isArray(job)) return ['a job is {format, version, shot, ...}'];
   if (job.format !== JOB_FORMAT) issues.push(`format must be '${JOB_FORMAT}'`);
   if (job.version !== 1) issues.push('version must be 1');
+  if ('script' in job) {
+    // A script job: a production tool of the repository (tools/shot/bake.mjs, review.mjs, ...) or a film's own script
+    // under examples/, with its arguments: the steps of a film that are not one shot (a bake, an edit, review copies).
+    if (typeof job.script !== 'string' || !/^(tools|examples)\/[\w./-]+\.mjs$/.test(job.script) || job.script.includes('..'))
+      issues.push('script must be the path of a .mjs file under tools/ or examples/ in the repository');
+    if ('args' in job && !(Array.isArray(job.args) && job.args.every((a) => typeof a === 'string' && a.length < 4096)))
+      issues.push('args must be a list of strings');
+    for (const key of Object.keys(job)) if (!['format', 'version', 'script', 'args', 'submitted'].includes(key)) issues.push(`${key} is not a script job field`);
+    return issues;
+  }
   if ('film' in job) {
     // A film job: tools/shot/film.mjs on a film file (docs/shots.md, Films: the shot cache).
     if (typeof job.film !== 'string' || !/^[\w][\w./ -]*\.json$/.test(job.film) || job.film.includes('..'))
@@ -158,6 +168,7 @@ export const FILM_COMMANDS = Object.freeze(['plan', 'render', 'assemble']);
 
 /** The shot tool's (or, for a film job, film.mjs's) arguments for a valid job. */
 export function jobArguments(job) {
+  if (job.script) return [job.script, ...(job.args ?? [])];
   if (job.film)
     return [
       'tools/shot/film.mjs',
@@ -384,6 +395,23 @@ export async function runQueue({
 }
 
 /**
+ * Writes `job` into a queue folder this machine reaches as a file system (the NAS job folder the runner watches), under a
+ * hidden name first and then renamed, so the runner never reads half a job. Resolves the job's name.
+ * @throws TypeError for an invalid job.
+ */
+export function writeJob(folder, job, { name } = {}) {
+  const stamped = { ...job, submitted: job.submitted ?? new Date().toISOString() };
+  const issues = validateJob(stamped);
+  if (issues.length) throw new TypeError(`Invalid job: ${issues.join('; ')}`);
+  const what = (stamped.shot ?? stamped.film ?? stamped.script).replace(/^.*[\\/]/, '').replace(/\.(json|mjs)$/, '');
+  const file = name ?? `${stamped.submitted.replace(/[-:.]/g, '').replace('T', '-').slice(0, 15)}-${what}.json`;
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, `.${file}`), JSON.stringify(stamped, null, 2) + '\n');
+  renameSync(join(folder, `.${file}`), join(folder, file));
+  return file;
+}
+
+/**
  * Writes a job for `shot` and copies it into the render machine's queue over SSH (scp). Resolves the job's name.
  * `remote` is that queue's folder there, default `MARGO_SHOT_REMOTE_QUEUE` from `env`.
  */
@@ -461,6 +489,7 @@ async function main() {
       encode: { type: 'boolean' },
       host: { type: 'string' },
       remote: { type: 'string' },
+      to: { type: 'string' },
       film: { type: 'boolean' },
       command: { type: 'string' },
       shots: { type: 'string' },
@@ -473,7 +502,14 @@ async function main() {
   });
   const repo = resolve(import.meta.dirname, '../..');
   try {
-    if (command === 'submit' && positionals.length === 1) {
+    if (command === 'submit' && positionals.length === 1 && values.to) {
+      // A queue folder this machine reaches (the NAS job folder): no SSH.
+      const path = positionals[0].replace(/\\/g, '/');
+      const job = values.film
+        ? { format: JOB_FORMAT, version: 1, film: path, command: values.command ?? 'render', ...(values.shots ? { shots: values.shots.split(',') } : {}), ...(values.draft ? { draft: true } : {}) }
+        : { format: JOB_FORMAT, version: 1, shot: path, ...(values.seconds !== undefined ? { seconds: Number(values.seconds) } : {}), ...(values.day ? { day: values.day } : {}), ...(values.once ? { once: true } : {}), ...(values.production ? { production: true } : {}), ...(values.encode ? { encode: true } : {}) };
+      console.log(`queued ${writeJob(resolve(values.to), job)} in ${values.to}; outcome in done/ or failed/, log in logs/`);
+    } else if (command === 'submit' && positionals.length === 1) {
       const name = submit(positionals[0], {
         seconds: values.seconds !== undefined ? Number(values.seconds) : undefined,
         day: values.day,
@@ -497,7 +533,7 @@ async function main() {
       await runQueue({ queue: resolve(values.queue ?? join(repo, '.lane', 'queue')), repo, watch: values.watch });
     } else {
       console.error(
-        'usage: node tools/shot/queue.mjs submit <shot.json> [--seconds s] [--day YYYY-MM-DD] [--once | --production] [--encode] [--host dev] [--remote <dir>]\n       node tools/shot/queue.mjs submit <film.json> --film [--command plan|render|assemble] [--shots a,b] [--draft] [--host dev] [--remote <dir>]\n       node tools/shot/queue.mjs run [--queue <dir>] [--watch]',
+        'usage: node tools/shot/queue.mjs submit <shot.json> [--seconds s] [--day YYYY-MM-DD] [--once | --production] [--encode] [--host dev] [--remote <dir> | --to <folder>]\n       node tools/shot/queue.mjs submit <film.json> --film [--command plan|render|assemble] [--shots a,b] [--draft] [--host dev] [--remote <dir>]\n       node tools/shot/queue.mjs run [--queue <dir>] [--watch]',
       );
       return 2;
     }

@@ -481,3 +481,50 @@ test('runner-start.cmd resets its own checkout to main instead of pulling (a bui
   assert.ok(commands.some((line) => /git fetch -q origin main/.test(line)));
   assert.ok(commands.some((line) => /git reset -q --hard FETCH_HEAD/.test(line)));
 });
+
+// Script jobs and jobs written straight into a reachable queue folder (the NAS job folder), so a film's whole draft
+// (bake, chapters, footage, edit, review copies, the NAS copy) runs through the runner with no SSH (2026-12-02).
+import { mkdtempSync as mkdtempScript, readdirSync as readdirScript, readFileSync as readScript, rmSync as rmScript, writeFileSync as writeScript, statSync as statScript } from 'node:fs';
+import { tmpdir as tmpdirScript } from 'node:os';
+import { join as joinScript } from 'node:path';
+import { jobArguments as scriptArguments, validateJob as validateScript, writeJob } from '../tools/shot/queue.mjs';
+import { sendToNas } from '../tools/shot/outbox.mjs';
+
+test('a script job runs a repository tool with its arguments, and nothing outside tools/ or examples/', () => {
+  const job = { format: 'margo-shot-job', version: 1, script: 'tools/shot/review.mjs', args: ['phone', 'C:/r/cut.mp4', '--out', 'C:/r/p.mp4'] };
+  assert.deepEqual(validateScript(job), []);
+  assert.deepEqual(scriptArguments(job), ['tools/shot/review.mjs', 'phone', 'C:/r/cut.mp4', '--out', 'C:/r/p.mp4']);
+  assert.match(validateScript({ ...job, script: 'scripts/x.mjs' }).join(), /under tools\/ or examples\//);
+  assert.match(validateScript({ ...job, script: 'tools/../x.mjs' }).join(), /under tools\/ or examples\//);
+  assert.match(validateScript({ ...job, args: [1] }).join(), /list of strings/);
+  assert.match(validateScript({ ...job, shot: 'a.json' }).join(), /shot is not a script job field/);
+});
+
+test('writeJob puts a valid job in a folder under a hidden name, then its own', () => {
+  const dir = mkdtempScript(joinScript(tmpdirScript(), 'margo-jobs-'));
+  try {
+    const name = writeJob(dir, { format: 'margo-shot-job', version: 1, script: 'tools/shot/bake.mjs', args: ['p.html', '--out', 'C:/b'] }, { name: '01-bake.json' });
+    assert.equal(name, '01-bake.json');
+    assert.deepEqual(readdirScript(dir), ['01-bake.json']);
+    assert.equal(JSON.parse(readScript(joinScript(dir, name), 'utf8')).script, 'tools/shot/bake.mjs');
+    assert.throws(() => writeJob(dir, { format: 'margo-shot-job', version: 1, script: '/etc/x.mjs' }), /Invalid job/);
+    assert.deepEqual(readdirScript(dir), ['01-bake.json']);
+  } finally {
+    rmScript(dir, { recursive: true, force: true });
+  }
+});
+
+test('sendToNas links a finished file into the outbox under its NAS folder, and refuses a folder outside the NAS', () => {
+  const dir = mkdtempScript(joinScript(tmpdirScript(), 'margo-outbox-'));
+  try {
+    const file = joinScript(dir, 'cut.mp4');
+    writeScript(file, 'mp4');
+    const link = sendToNas(file, 'Channel-Films/Content/Film/previews', { outbox: joinScript(dir, 'outbox') });
+    assert.equal(readScript(link, 'utf8'), 'mp4');
+    assert.equal(statScript(link).nlink, 2);
+    assert.throws(() => sendToNas(file, '../elsewhere', { outbox: joinScript(dir, 'outbox') }), /relative to the NAS root/);
+    assert.throws(() => sendToNas(file, 'Y:/x', { outbox: joinScript(dir, 'outbox') }), /relative to the NAS root/);
+  } finally {
+    rmScript(dir, { recursive: true, force: true });
+  }
+});
