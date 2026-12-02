@@ -52,6 +52,29 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   on them. `nodeOrigin` (`@margoengine/gltf/scene`) gives a node's world origin; the explainers place markers with it
   (packages/gltf/test/hide-instances.test.js).
 
+### Open 2026-12-01: two Last Train viaduct piers stop short of the ground (KB-VALLEY-PIERFOOT1, asset: valley export)
+
+- **Repro.** `node examples/showcase-films/last-train-footings.mjs` with the asset library: viaduct_0's pier at
+  x -1166.6, z 1870.1 stands 0.82 m clear of the survey ground at its downhill corner, viaduct_1's at x -619.8,
+  z 423.0 by 0.41 m (and chalets 17 and 12 by 9 and 5 cm). Exit 1.
+- **Cause.** The valley export's pier bases are flat at one height while the 0.5 m corridor survey falls away under
+  their downhill corners on the gorge sides; the footing does not reach the lowest ground under it. The engine's part,
+  a stream drawing 0.5 m tiles on 1 m cells and coarser rings that cut convex ground (up to 3.4 m at 4 m cells), is
+  fixed (KB-TERRAIN-STREAMCELL1, below). Fix in the valley lane: carry each pier's footing at least 0.3 m below the
+  lowest corridor height under it, and rerun the check.
+
+### Fixed 2026-12-01: streamed ground arrived mid-shot, a pier stood clear of it and a draped photo smeared steep faces (KB-TERRAIN-STREAMPOP1, KB-TERRAIN-STREAMCELL1, KB-TERRAIN-TINTSTRETCH1, terrain)
+
+- **Repro.** Last Train draft 01: a hill appearing beside the line, ground that jumps in motion, a pier hanging above
+  the gorge side at 8 s, cutting walls streaked by the orthophoto's tree crowns.
+- **Cause.** (1) `TerrainStream` loads tiles as frames are drawn, and an offline render drew on before they arrived,
+  so a tile's ground replaced the far ring's mid-shot. (2) Its terrain kept the default 1 m cells over 0.5 m tiles,
+  and the 64-cell rings drew a pier 50 m off on 2 to 4 m cells. (3) `TerrainTextures.tint` is a top-down projection,
+  stretched 1 / n.y down a slope, and applied on every slope.
+- **Fixed** in the terrain commit of this date: `TerrainStream.settle()` (a film's `prepareFrame`), the stream's cells
+  default to its tile spacing, and the tint fades out between 37 and 60 degrees; `TerrainLayer.tintDetail` added.
+  Regression: `packages/terrain/test/stream-settle.test.js`, `packages/terrain/test/tint-detail.test.js`.
+
 ### Open 2026-12-01: the ray-march box clips the sides of some flame volumes (KB-VFX-FLAMEBOX1, vfx)
 
 - **Repro.** Import `surfaceFlame` and `zone` from `packages/vfx/test/flame-zone-twin.js`. For
