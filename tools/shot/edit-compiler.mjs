@@ -143,4 +143,3 @@ export function editFile(cut, { name = 'full', size = [1920, 1080] } = {}) {
   }
   return { cut: name, seconds: cut.seconds, size: [...size], fps: cut.fps, picture, narration: cut.narration };
 }
-
