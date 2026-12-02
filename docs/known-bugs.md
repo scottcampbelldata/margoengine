@@ -47,6 +47,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   whether a Chrome flag, a Worker or a SharedArrayBuffer route lifts it; then set `HERO_BYTES` from that measured
   headroom so the final film gets every hero the lens passes. Not changed during draft 02 (it would re-render every
   chapter).
+- **Measured natively (2026-12-02, docs/limits.md "Native renders"):** in the render tool's native host (Node on Dawn,
+  no browser page) hero geometry grew to 64 GiB (460 crown-through mountain pines) with no ArrayBuffer failure, GPU
+  error or device loss; each hero byte costs about 1.03 bytes of resident memory and 1.00 byte of GPU memory, and past
+  the A6000's 48 GB Windows pages GPU allocations into system memory, so the GPU's memory is the limit that matters.
+  Proposed: `HERO_BYTES` 8 GiB for native renders (chapter 6 at about 25.5 GB of GPU memory, every one of its 81
+  heroes within 6.5 GiB even at the costliest hero each); a browser render keeps 1 GiB. To land once draft 02 is done
+  and the films render natively.
 - **Open:** chapter 4's lenses pass no tree (0 heroes, its cameras ride inside the carriage on the cleared line); the
   hero level is still to be seen on rendered frames (chapter 6's contact sheet).
 

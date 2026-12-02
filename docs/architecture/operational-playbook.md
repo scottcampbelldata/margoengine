@@ -1,3 +1,21 @@
+### Section 5 evidence: Margo's film pages rendered natively on Dawn (render tool, 2026-12-02)
+
+Scott's Dawn exception (AGENTS.md, Clean room): the shot tool renders a film page in a Node process of its own on the
+`webgpu` binding (Dawn), no browser page and no page memory ceiling, with every shader and pass Margo's
+(`tools/shot/native*.mjs`, docs/shots.md Native renders). The page process stands in for a browser tab: the shot tool's
+own init scripts (driver.js, pixels.js, work-count.js) run in it, so capture, overlay, dither, hashes and the
+determinism check are the browser render's code; `film.mjs --native` renders a film's shots with the same records.
+Evidence on the render PC (RTX A6000, D3D12 driver 32.0.16.1742), all render-runner jobs: a test scene to MP4 (96
+frames at 1280 x 720 in 0.9 s, job 001a); a planted WGSL error and a planted validation error each fail with exit 1
+(001b, 001c) and a missing adapter fails `native-no-adapter` (001d); `tools/shot/test/determinism-check.mjs
+--browser=native` passes all 8 cases (two renders identical, the shot clock, masks, MSAA, 2x supersampling and
+sub-frames, production probes, sky coverage, stills; 016f); Last Train chapter 3 (1,128 draft frames) native against
+the browser on the same baseline 4a44d69235 passes `tools/shot/native-parity.mjs` (016i): 204 frames bit-identical,
+worst 8-bit PSNR 45.16 dB, worst mean absolute difference 0.627 levels, mean 0.110 levels (2.38e-4 in linear light),
+largest single difference 98 levels; its chapter card (frames 7 to 117, Margo's own glyph fields) was on screen.
+Missing: parity on a chapter with hero trees, with the UI overlay's text on screen (the 2D canvas text the host
+rasterises; Last Train draws no captions), and on a master (3840 x 2160, 2x supersampled, 8 sub-frames).
+
 ### Section 5 evidence: whitecap edges, stacked foam layers and night vision's edges (2026-11-30)
 
 Water's `whitecap()` reads the breaking test at a point moved by `foamWarp`, a fractional Brownian displacement (Hurst

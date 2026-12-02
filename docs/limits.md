@@ -14855,3 +14855,53 @@ Built bytes are positions, normals and indices; core keeps an interleaved copy o
 chapter 6 page ran out of memory ("Array buffer allocation failed") making every hero unbudgeted, each also copied to
 world space; heroes now stand by their mesh's transform, with no world-space copy. The page logs the heroes found, made
 and their bytes. Owed: one frame's triangles and draws, logged by the page since ce01f31e65.
+
+## Native renders: Last Train on Dawn, memory and parity (2026-12-02)
+
+The render tool's native host (docs/shots.md, Native renders; Scott's Dawn exception in AGENTS.md) measured on the
+render PC (RTX A6000 48 GB, 94 GB RAM, D3D12 driver 32.0.16.1742, Node 26.12, `webgpu` 0.6.2) through the render
+runner. Times come from the job logs' real-time stamps.
+
+Last Train chapter 3, draft (1,128 frames at 1920 x 1080), the same baseline 4a44d69235 both ways (jobs
+20261202-110000-016g native, 016h browser, 016i parity):
+
+| Measure | Browser (Edge) | Native (Node on Dawn) |
+| --- | --- | --- |
+| Scene initialisation (engine created to scene built) | 67 s | 206 s (images decoded one by one on the page's thread; a8a73a43e9 decodes them on worker threads) |
+| Time to first frame (engine created to frame 1 encoded) | 71 s | 210 s |
+| Render rate, frames 480 to 960 | 3.43 frames/s | 3.45 frames/s |
+| Whole job | 7.6 min | 10.8 min |
+| JS heap at scene built, then rendering | 2,630 MB, then about 2,610 MB | 76 MB, then 101 to 147 MB |
+| ArrayBuffers and resident memory while rendering | not reported by the browser | 11.2 to 11.4 GB; resident 12.8 to 13.2 GB |
+| GPU memory made after the engine started | 15.1 GB at load, 16.8 GB from frame 2 | the same |
+| One frame's draws | (chapter 3 not logged in the browser run) | 35,725,676 triangles in 6,525 draws |
+
+Parity (`tools/shot/native-parity.mjs`, thresholds and why in docs/shots.md): 1,128 frames compared, 204 bit-identical;
+worst 8-bit PSNR 45.16 dB (frame 492, the limit 40), worst mean absolute difference 0.627 levels (frame 1127, the limit
+1), mean 0.110 levels, 2.38e-4 in linear light; largest single difference 98 levels. Passed. The chapter card (frames 7
+to 117) was on screen.
+
+The browser page holds the film's arrays in its renderer's JS heap (2.6 GB here, 5.1 GB for chapter 6 with 1 GiB of
+hero trees, where an unbudgeted run failed with "Array buffer allocation failed", KB-LOOK-HEROBUDGET1). Natively the
+same arrays are ArrayBuffers outside V8's heap, bounded by the machine's memory; the page process's own heap limit is
+`MARGO_NATIVE_HEAP_MB` (default 65,536 MB).
+
+How large hero-tree geometry grows natively (`tools/shot/native-memory.mjs`: Last Train's costliest hero, a mature
+mountain pine whose crown the lens walks through, 2,096,048 triangles, drawn again and again as core meshes as
+`ConiferStands.heroes` makes them; jobs 016e on de2f7d0cb5 and 016j on 4a44d69235):
+
+| Hero geometry (as the budget counts it) | Heroes | ArrayBuffers | Resident | GPU memory made | V8 heap |
+| --- | --- | --- | --- | --- | --- |
+| 24.07 GiB | 173 | 24,836 MB | 26,092 MB | 24,686 MB | under 50 MB |
+| 64.01 GiB | 460 | 65,730 MB | 69,020 MB | 65,580 MB | under 50 MB |
+
+No limit was met up to 64 GiB: no ArrayBuffer failed, no GPU error, no device loss (8.8 min for 460 heroes). Each byte of
+hero geometry costs about 1.03 bytes of resident memory (core's interleaved copy) and 1.00 byte of GPU memory. Past the
+A6000's 48 GB, Windows places the GPU allocations that do not fit in shared system memory, so the binding limit for a
+film's speed is the GPU's own memory, not the page.
+
+Proposed `HERO_BYTES` for native renders (not changed on main while draft 02 renders, KB-LOOK-HEROBUDGET1): 8 GiB.
+Chapter 6 used 17.9 GB of GPU memory with 1 GiB of heroes, about 16.9 GB without; 8 GiB more is about 25.5 GB, leaving
+about 22 GB of the 48 for a master's 2x-supersampled 4K targets and Dawn's own, and about 21 GB of the 94 GB of RAM.
+Chapter 6's 81 heroes fit: its nearest 42 took 1,022 MB, and even if the other 39 were all the costliest hero measured
+(a crown-through mountain pine, 142.5 MB) they would add 5.4 GB, 6.5 GiB in all. A browser render keeps 1 GiB.
