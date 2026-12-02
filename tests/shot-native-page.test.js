@@ -241,7 +241,7 @@ test('copyExternalImageToTexture writes the source as WebGPU says: flipY, BGRA o
   assert.throws(() => copyExternalImage(queue, { source }, { texture: { format: 'rgba8unorm' } }, [2, 2]), RangeError);
 });
 
-test("a page reads localStorage as a browser's, and Node's own warnings are warnings, not page errors", async () => {
+test("a page reads localStorage as a browser's, and Node's own warnings are warnings, not page errors", { skip: !windows && 'the page text uses the Windows UI face' }, async () => {
   process.env.MARGO_NATIVE_BINDING = 'tests/support/fake-webgpu.mjs';
   const browser = await openNativeBrowser(),
     errors = [],

@@ -14,6 +14,8 @@ const repo = resolve(import.meta.dirname, '../..');
 export const NATIVE_HEAP_MB = Number(process.env.MARGO_NATIVE_HEAP_MB) || 65536;
 /** The origin the page's URLs carry; nothing listens there, its paths are served from disk in the page process. */
 export const NATIVE_ORIGIN_PORT = 5199;
+/** V8's CPU profiler for the page process when MARGO_NATIVE_CPU_PROFILE names a folder (tools/shot/native-profile.mjs). */
+export const profileFlags = (env = process.env) => (env.MARGO_NATIVE_CPU_PROFILE ? ['--cpu-prof', `--cpu-prof-dir=${env.MARGO_NATIVE_CPU_PROFILE}`] : []);
 /** How long a close waits for the page process to end before it is killed, ms. */
 export const CLOSE_WAIT_MS = 30_000;
 
@@ -60,7 +62,7 @@ export async function openNativeBrowser({ plugins = [], adapter = process.env.MA
   const start = async () => {
     const child = fork(join(import.meta.dirname, 'native-page.mjs'), [], {
         cwd: repo,
-        execArgv: [`--max-old-space-size=${heapMb}`, '--no-warnings'],
+        execArgv: [`--max-old-space-size=${heapMb}`, '--no-warnings', ...profileFlags()],
         serialization: 'advanced',
         stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
       }),

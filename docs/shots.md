@@ -790,6 +790,9 @@ Margo's. Native renders run as render-runner jobs on the dev PC, never on a lapt
   can hide a small region (Z. Wang, A. C. Bovik, H. R. Sheikh and E. P. Simoncelli, "Image quality assessment: from
   error visibility to structural similarity", IEEE TIP 13(4), 2004, https://doi.org/10.1109/TIP.2003.819861), so the
   largest difference and the difference images are kept for a look by eye.
+- `tools/shot/native-profile.mjs <film.json> --shot <name> --from <s> --seconds <s> --out <dir>` renders a span of a
+  film's shot natively at draft quality with V8's CPU profiler on in the page process (`MARGO_NATIVE_CPU_PROFILE`, the
+  folder the `.cpuprofile` files go to), to read where a native render's time goes function by function.
 - `film.mjs render|assemble|plan --native` renders a film's shots this way, with the same cache, records and checks.
   Every shot's state records its `renderer` (`browser`, the default for a record without one, or `native`); a shot or
   draft from the other renderer is not current (`shotStatus`, `draftStatus`, the assembly's stale check), so a cut is

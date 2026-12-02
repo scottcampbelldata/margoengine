@@ -162,3 +162,9 @@ test('parity: identical frames pass; a planted defect, a missing frame or no fra
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('MARGO_NATIVE_CPU_PROFILE turns on the page process\'s CPU profiler, into that folder; unset, none', async () => {
+  const { profileFlags } = await import('../tools/shot/native-browser.mjs');
+  assert.deepEqual(profileFlags({}), []);
+  assert.deepEqual(profileFlags({ MARGO_NATIVE_CPU_PROFILE: 'C:/out/profiles' }), ['--cpu-prof', '--cpu-prof-dir=C:/out/profiles']);
+});
