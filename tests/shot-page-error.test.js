@@ -4,7 +4,7 @@
 // pipeline the camera's clip planes and the ground under every kept frame's camera. Playwright is a stand-in here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { renderOnce, shotStep } from '../tools/shot/render.mjs';
+import { renderOnce, shotStep, watchPage } from '../tools/shot/render.mjs';
 import { measureOpen } from '../tools/shot/measure.mjs';
 import { parseShot } from '../tools/shot/shot-file.mjs';
 
@@ -176,4 +176,22 @@ test('a missing resource fails with its URL', () => {
   );
   assert.equal(consoleErrorText(message('TypeError: x is undefined', 'http://127.0.0.1/a.js')), 'TypeError: x is undefined');
   assert.equal(consoleErrorText({ text: () => 'Failed to load resource' }), 'Failed to load resource');
+});
+
+// A page that stalled while loading left only its first line in the job log (2026-12-02): its own progress lines
+// reach the log, and its errors still fail the shot.
+test("watchPage writes the page's progress lines to the log and still fails on its errors", async () => {
+  const on = {},
+    page = { on: (e, f) => (on[e] = f), off: () => {}, url: () => 'http://127.0.0.1:1/x.html' },
+    lines = [],
+    watch = watchPage(page, { log: (line) => lines.push(line) }),
+    message = (type, text) => ({ type: () => type, text: () => text, location: () => ({}) });
+  on.console(message('info', 'hero trees: 12 near 300 lens positions'));
+  on.console(message('warning', 'slow tile'));
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /page info: hero trees: 12 near 300 lens positions$/);
+  assert.match(lines[1], /page warning: slow tile$/);
+  on.console(message('error', 'boom'));
+  await assert.rejects(watch.failed, /the page reported an error: boom/);
+  watch.stop();
 });

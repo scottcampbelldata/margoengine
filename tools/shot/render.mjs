@@ -396,7 +396,9 @@ export function consoleErrorText(message) {
   return /Failed to load resource/.test(text) && url && !text.includes(url) ? `${text}: ${url}` : text;
 }
 
-export function watchPage(page) {
+/** Writes the page's own progress (console info, log and warnings) to the job's log: a page that never draws a frame
+ * then shows where its load stopped (draft-02's chapter-4 page stalled with nothing logged, 2026-12-02). */
+export function watchPage(page, { log = (line) => console.log(line) } = {}) {
   const errors = [],
     loaded = new Set();
   let reject;
@@ -409,7 +411,8 @@ export function watchPage(page) {
   const onError = (error) => add(error.message ?? String(error));
   // A resource the page needed and did not get names its URL (Chromium's console text "Failed to load resource" does
   // not), so a missing bake or asset says which one (KB-SHOT-404URL1).
-  const onConsole = (message) => message.type() === 'error' && add(consoleErrorText(message));
+  const onConsole = (message) =>
+    message.type() === 'error' ? add(consoleErrorText(message)) : log(`${new Date().toISOString().slice(11, 19)} page ${message.type()}: ${message.text()}`);
   const onLoaded = (request) => {
     const url = new URL(request.url()),
       origin = page.url().startsWith('http') ? new URL(page.url()).origin : null;
