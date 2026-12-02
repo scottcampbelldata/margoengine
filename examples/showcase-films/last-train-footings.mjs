@@ -11,32 +11,27 @@
 // The library defaults to MARGO_ASSET_LIBRARY, else C:\Development\Assets\blender-library.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { footingClearance } from '@margoengine/terrain/height-grid';
+import { footingClearance, gridHeightField, nestedHeightField } from '@margoengine/terrain/height-grid';
 
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? fallback;
 const library = arg('library', process.env.MARGO_ASSET_LIBRARY ?? 'C:\\Development\\Assets\\blender-library');
 const tolerance = Number(arg('tolerance', '0.05'));
 const root = join(library, 'alpine-railway/valley/valley-film');
 
-/** The film's ground height: the finest survey covering (x, z), bilinear (as last-train.js `height`). */
+/** The film's ground height: the finest survey covering (x, z) (as last-train.js `height`). */
 export function filmHeight(terrainFolder) {
   const info = JSON.parse(readFileSync(join(terrainFolder, 'terrain.json'), 'utf8'));
-  const grid = (name) => {
-    const g = info.grids[name],
-      raw = new Uint16Array(readFileSync(join(terrainFolder, g.file)).buffer.slice(0)),
-      { width, height, spacing, origin } = g;
-    return {
-      inside: (x, z) => x >= origin[0] && z >= origin[1] && x <= origin[0] + (width - 1) * spacing && z <= origin[1] + (height - 1) * spacing,
-      sample(x, z) {
-        const fx = Math.min(Math.max((x - origin[0]) / spacing, 0), width - 1.000001),
-          fz = Math.min(Math.max((z - origin[1]) / spacing, 0), height - 1.000001);
-        const i = Math.floor(fx), j = Math.floor(fz), s = fx - i, t = fz - j, k = j * width + i, h = (q) => 500 + raw[q] / 16;
-        return (h(k) * (1 - s) + h(k + 1) * s) * (1 - t) + (h(k + width) * (1 - s) + h(k + width + 1) * s) * t;
-      },
-    };
-  };
-  const grids = ['corridor', 'near', 'mid', 'far'].filter((n) => info.grids[n]).map(grid);
-  return (x, z) => (grids.find((g) => g.inside(x, z)) ?? grids[grids.length - 1]).sample(x, z);
+  const grid = (g) =>
+    gridHeightField({
+      width: g.width,
+      height: g.height,
+      heights: new Uint16Array(readFileSync(join(terrainFolder, g.file)).buffer.slice(0)),
+      exaggeration: 1 / 16,
+      base: 500,
+      size: [(g.width - 1) * g.spacing, (g.height - 1) * g.spacing],
+      origin: g.origin,
+    });
+  return nestedHeightField(['corridor', 'near', 'mid', 'far'].filter((n) => info.grids[n]).map((n) => grid(info.grids[n])));
 }
 
 const multiply = (a, b) => {

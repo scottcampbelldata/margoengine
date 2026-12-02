@@ -20,7 +20,16 @@ import { volumetricCloudShadows } from '@margoengine/sky/cloud-shadows';
 import { VolumetricClouds } from '@margoengine/sky/volumetric-clouds';
 import { TerrainHeightmap } from '@margoengine/terrain';
 import { terrainFar } from '@margoengine/terrain/far';
-import { GROUND_ALBEDO, alpineGroundWeights, matchAlbedo } from '@margoengine/terrain/height-grid';
+import { TerrainHoles } from '@margoengine/terrain/holes';
+import {
+  GROUND_ALBEDO,
+  alpineGroundWeights,
+  gridHeightField,
+  groundImage,
+  layerTextures,
+  matchAlbedo,
+  nestedHeightField,
+} from '@margoengine/terrain/height-grid';
 import { buildBoulder } from '@margoengine/terrain/rocks';
 import { TerrainStream } from '@margoengine/terrain/stream';
 import { clamp, ease, mix, ramp } from './film.js';
@@ -143,32 +152,15 @@ const TWO_CARRIAGES = {
 };
 
 // ------------------------------------------------------------------------------------------------ terrain
+/** One of the valley's surveys (terrain.json `grids`: little-endian u16, metres = 500 + sample / 16) as a height field. */
 async function grid(info, name, signal) {
   const g = info.grids[name];
   const response = await fetch(asset('valley/terrain/' + g.file), { signal });
   if (!response.ok) throw new Error('Cannot load terrain grid ' + g.file);
   const raw = new Uint16Array(await response.arrayBuffer());
   if (raw.length !== g.width * g.height) throw new Error(`${g.file} is not ${g.width} x ${g.height}`);
-  const heights = new Float32Array(raw.length);
-  for (let i = 0; i < raw.length; i++) heights[i] = 500 + raw[i] / 16;
-  const { width, height, spacing, origin } = g;
-  return {
-    width,
-    height,
-    spacing,
-    origin,
-    heights,
-    inside: (x, z) =>
-      x >= origin[0] && z >= origin[1] && x <= origin[0] + (width - 1) * spacing && z <= origin[1] + (height - 1) * spacing,
-    sample(x, z) {
-      const fx = Math.min(Math.max((x - origin[0]) / spacing, 0), width - 1.000001);
-      const fz = Math.min(Math.max((z - origin[1]) / spacing, 0), height - 1.000001);
-      const i = Math.floor(fx), j = Math.floor(fz), s = fx - i, t = fz - j, k = j * width + i;
-      return (
-        (heights[k] * (1 - s) + heights[k + 1] * s) * (1 - t) + (heights[k + width] * (1 - s) + heights[k + width + 1] * s) * t
-      );
-    },
-  };
+  const size = [(g.width - 1) * g.spacing, (g.height - 1) * g.spacing];
+  return gridHeightField({ width: g.width, height: g.height, heights: raw, exaggeration: 1 / 16, base: 500, size, origin: g.origin });
 }
 
 async function pixels(url, signal) {
@@ -183,20 +175,8 @@ async function pixels(url, signal) {
   return { width: canvas.width, height: canvas.height, data };
 }
 
-/** A photograph over the ground: `sample(x, z, out)` writes its sRGB bytes at a world point; false outside. */
-function draped(image, info) {
-  const { width, height, data } = image, { origin, spacing } = info;
-  return (x, z, out) => {
-    const fx = (x - origin[0]) / spacing, fz = (z - origin[1]) / spacing;
-    if (fx < 0 || fz < 0 || fx > width - 1 || fz > height - 1) return false;
-    const i = Math.min(width - 2, Math.floor(fx)), j = Math.min(height - 2, Math.floor(fz)), s = fx - i, t = fz - j;
-    for (let c = 0; c < 3; c++) {
-      const k = (j * width + i) * 4 + c;
-      out[c] = (data[k] * (1 - s) + data[k + 4] * s) * (1 - t) + (data[k + width * 4] * (1 - s) + data[k + width * 4 + 4] * s) * t;
-    }
-    return true;
-  };
-}
+/** An image over the ground (terrain.json `orthophoto` and `forest`: pixel (0, 0) centred at `origin`). */
+const draped = (image, info) => groundImage({ ...image, origin: info.origin, spacing: info.spacing });
 
 /** `source` redrawn with its mean colour brought to a measured albedo (`matchAlbedo`, terrain/height-grid). */
 function calibrated(source, albedo) {
@@ -206,31 +186,6 @@ function calibrated(source, albedo) {
   image.data.set(matchAlbedo(image.data, albedo));
   context.putImageData(image, 0, 0);
   return canvas;
-}
-
-/** Layer colours for the terrain: a texture array with a full mip chain, drawn from photographs and a snow pack. */
-function layerArray(device, images) {
-  const size = 1024, levels = Math.log2(size) + 1;
-  const texture = device.createTexture({
-    size: [size, size, images.length],
-    format: 'rgba8unorm-srgb',
-    mipLevelCount: levels,
-    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
-  });
-  images.forEach((source, layer) => {
-    for (let level = 0; level < levels; level++) {
-      const side = size >> level;
-      const canvas = new OffscreenCanvas(side, side);
-      const context = canvas.getContext('2d');
-      context.imageSmoothingQuality = 'high';
-      context.drawImage(source, 0, 0, side, side);
-      device.queue.copyExternalImageToTexture({ source: canvas }, { texture, mipLevel: level, origin: [0, 0, layer] }, [
-        side,
-        side,
-      ]);
-    }
-  });
-  return texture;
 }
 
 function snowCanvas() {
@@ -290,24 +245,9 @@ async function buildTerrain(engine, info, signal) {
     ),
   ]);
   // The finest survey that covers a point: the 0.5 m corridor along the line, the 2 m square, then 8 m and 30 m.
-  const height = (x, z) =>
-    corridor?.inside(x, z)
-      ? corridor.sample(x, z)
-      : near.inside(x, z)
-        ? near.sample(x, z)
-        : mid.inside(x, z)
-          ? mid.sample(x, z)
-          : far.sample(x, z);
+  const height = nestedHeightField([corridor, near, mid, far].filter(Boolean));
   // The tunnel's mouths, cut out of the ground so the bore opens (terrain.json holes, even-odd by cell centre).
   const holePolygons = info.holes?.polygons ?? [];
-  const inPolygon = (poly, x, z) => {
-    let inside = false;
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-      const [xi, zi] = poly[i], [xj, zj] = poly[j];
-      if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
-    }
-    return inside;
-  };
   const photoNear = draped(orthoNear, info.orthophoto.near), photoMid = draped(orthoMid, info.orthophoto.mid);
   const woodNear = draped(forestNear, info.forest.near), woodMid = draped(forestMid, info.forest.mid);
   const tile = (size, texels, origin, x, z, cut = false) => {
@@ -316,24 +256,21 @@ async function buildTerrain(engine, info, signal) {
     const cuts = cut
       ? holePolygons.filter((poly) => poly.some(([px, pz]) => px >= x0 - 20 && px <= x0 + size + 20 && pz >= z0 - 20 && pz <= z0 + size + 20))
       : [];
-    const holes = cuts.length ? new Uint8Array(texels * texels * 4).fill(255) : undefined;
-    const colour = [0, 0, 0], forest = new Float32Array(texels * texels);
+    const holes = cuts.length ? new TerrainHoles({ origin: [x0, z0], size: [size, size] }, texels) : undefined;
+    for (const poly of cuts) holes.polygon(poly);
+    const colour = [0, 0, 0, 0], forest = new Float32Array(texels * texels);
     for (let j = 0; j < texels; j++)
       for (let i = 0; i < texels; i++) {
         const wx = origin[0] + x * size + i * spacing, wz = origin[1] + z * size + j * spacing, k = j * texels + i;
         heights[k] = height(wx, wz);
-        // The summer orthophoto gives the far ground its colour; near the camera its 2 m pixels smear, and its real
-        // buildings and roads are not the film's village, so the 2 m square takes 35 percent of it and the layers'
-        // own detail shows; the coarser ground beyond takes 70 percent.
         // The summer orthophoto is the meadow's and the gravel's colour at every distance (tintDetail: the layer
         // photographs keep the close-up detail, the 2 m photo sets only their mean, so its pixels no longer smear).
         if (photoNear(wx, wz, colour)) tint.set([colour[0], colour[1], colour[2], 235], k * 4);
         else if (photoMid(wx, wz, colour)) tint.set([colour[0], colour[1], colour[2], 235], k * 4);
         if (woodNear(wx, wz, colour) || woodMid(wx, wz, colour)) forest[k] = colour[0] / 255;
-        if (holes && cuts.some((poly) => inPolygon(poly, wx + spacing / 2, wz + spacing / 2))) holes[k * 4] = 0;
       }
     const weights = alpineGroundWeights({ width: texels, height: texels, heights, spacing, forest, ...GROUND });
-    return { heights, weights, tint, ...(holes ? { holes } : {}) };
+    return { heights, weights, tint, ...(holes ? { holes: holes.rgba() } : {}) };
   };
   const origin = info.grids.near.origin;
   const farRing = terrainFar({
@@ -363,7 +300,7 @@ async function buildTerrain(engine, info, signal) {
     rock: { strata: 9, facets: 14, ledges: 0.5, relief: 0.45, slope: [32, 48] },
     roughness: 0.92,
     colors: (device) =>
-      layerArray(device, [
+      layerTextures(device, [
         textures[0],
         textures[1],
         calibrated(textures[2], GROUND_ALBEDO.granite),
@@ -373,7 +310,8 @@ async function buildTerrain(engine, info, signal) {
     load: async (x, z) => {
       // Inside the near survey square the 2 m grid; elsewhere the far ring's coarser ground shows.
       const x0 = origin[0] + x * 512, z0 = origin[1] + z * 512;
-      if (!near.inside(x0, z0) || !near.inside(x0 + 510, z0 + 510)) return null;
+      const inside = (x, z) => x >= near.origin[0] && z >= near.origin[1] && x <= near.origin[0] + near.size[0] && z <= near.origin[1] + near.size[1];
+      if (!inside(x0, z0) || !inside(x0 + 510, z0 + 510)) return null;
       return tile(512, NEAR_TEXELS, origin, x, z, true);
     },
   });
