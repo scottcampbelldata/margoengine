@@ -58,3 +58,9 @@ test('a measuring pass writes to the platform null device, never `-` (ffmpeg 9 o
   assert.equal(nullOutput('win32'), 'NUL');
   assert.equal(nullOutput('linux'), '/dev/null');
 });
+
+test('a review step whose input is missing stops at once and names it', async () => {
+  const { writeDarkest, writePhone } = await import('../tools/shot/review.mjs');
+  assert.throws(() => writeDarkest('C:/no/such/render', 'C:/no/out.png'), (e) => e.code === 'INPUT_MISSING' && /no render \(its manifest\.json\) at/.test(e.message));
+  assert.throws(() => writePhone('C:/no/such/cut.mp4', 'C:/no/p.mp4'), /input missing: no cut at/);
+});

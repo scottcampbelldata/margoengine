@@ -35,7 +35,7 @@ import { TerrainStream } from '@margoengine/terrain/stream';
 import { clamp, ease, mix, ramp } from './film.js';
 import { EXPLAINER, EXPLAINERS, mountExplainer } from './last-train-explainers.js';
 import { CUTS, CUT_CARDS, SHOT_LIBRARY } from './last-train-cuts.js';
-import { CAR_A_OFFSET, FOREST_CAMERA, STOP, line, timetable, trainState, vehicles } from './last-train-line.js';
+import { CAR_A_OFFSET, FOREST_CAMERA, STOP, carACentre, line, timetable, trainState, vehicles } from './last-train-line.js';
 import { cutSeconds, spanAt as cutSpanAt } from '../../tools/shot/story-clock.mjs';
 
 export { CUTS, CUT_CARDS, SHOT_LIBRARY };
@@ -361,6 +361,8 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     fetch(asset('train/consist.json'), { method: 'HEAD', signal }).then((r) => (r.ok ? json('train/consist.json') : TWO_CARRIAGES)),
   ]);
   const VEHICLES = vehicles(consist);
+  // Car A's centre: the walk's carriages and car A's own body stand from it (last-train-line.js, one source).
+  const centreA = carACentre(consist);
   const role = (name) => {
     const k = VEHICLES.findIndex((v) => v.name === name);
     if (k < 0) throw new Error(`The train consist names no ${name}`);

@@ -39,14 +39,20 @@ export function line(data) {
   });
 }
 
+/** Car A's centre along the model (consist.json centre_z), the reference every vehicle and the walk stand from. */
+export function carACentre(consist) {
+  const centreA = consist.vehicles?.find((v) => v.node === 'CarA')?.centre_z;
+  if (centreA === undefined) throw new Error('The train consist names no CarA');
+  return centreA;
+}
+
 /**
  * The Train lane's consist.json as the film's vehicles: each centre's chainage offset from the runs' reference
  * (`timetable(track).centre` places it by distance), half its bogie spacing, its length, its axles from its centre (front first), and its RailVehicle for
  * RailConsist (positions from the front buffer).
  */
 export function vehicles(consist) {
-  const centreA = consist.vehicles.find((v) => v.node === 'CarA')?.centre_z;
-  if (centreA === undefined) throw new Error('The train consist names no CarA');
+  const centreA = carACentre(consist);
   return consist.vehicles.map((v) => {
     const offset = v.centre_z - centreA + CAR_A_OFFSET,
       half = v.bogie_centres_z[0] - v.centre_z,

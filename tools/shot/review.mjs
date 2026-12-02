@@ -10,7 +10,7 @@
 // node tools/shot/review.mjs phone <cut.mp4> --out <mp4> [--max-mb 30]
 // ffmpeg from MARGO_FFMPEG, else `ffmpeg` on the PATH (ffprobe beside it).
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -75,8 +75,17 @@ const probeSeconds = (file) => {
   );
 };
 
+/**
+ * Stops a review step at once, naming what is missing, when its input is not there (a render that failed upstream):
+ * clearer than ffmpeg's "No such file or directory" from inside a filter graph.
+ */
+export function requireInput(path, what) {
+  if (!existsSync(path)) throw Object.assign(new Error(`input missing: no ${what} at ${path} (did the step that makes it fail?)`), { code: 'INPUT_MISSING' });
+}
+
 /** Writes the edit's span sheet of `cut` to `out`. */
 export function writeSheet(edit, cut, out, { columns = 10, width = 320 } = {}) {
+  requireInput(cut, 'cut');
   const frames = spanMiddles(edit),
     rows = Math.ceil(frames.length / columns),
     select = frames.map((f) => `eq(n\\,${f})`).join('+');
@@ -86,6 +95,7 @@ export function writeSheet(edit, cut, out, { columns = 10, width = 320 } = {}) {
 
 /** Writes a render's darkest frames side by side to `out` and their timecodes to `<out>.txt`. */
 export function writeDarkest(frames, out, { count = 5, gap = 2, fps = 24 } = {}) {
+  requireInput(join(frames, 'manifest.json'), 'render (its manifest.json)');
   const work = mkdtempSync(join(tmpdir(), 'margo-darkest-'));
   try {
     // The measures go to yavg.txt in the work folder, named relative to it: a drive letter's colon would need two levels
@@ -108,6 +118,7 @@ export function writeDarkest(frames, out, { count = 5, gap = 2, fps = 24 } = {})
 
 /** Writes a phone copy of `cut` that fits `maxBytes` to `out` (two passes); resolves its settings and size. */
 export function writePhone(cut, out, { maxBytes = 30e6 } = {}) {
+  requireInput(cut, 'cut');
   const settings = phoneSettings(probeSeconds(cut), maxBytes),
     work = mkdtempSync(join(tmpdir(), 'margo-phone-')),
     log = join(work, 'pass');
