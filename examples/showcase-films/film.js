@@ -364,6 +364,7 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
     // laid over the frame after its supersampled resolve, so text never passes through the resolve's filter
     // (KB-SHOT-RESOLVE3); in a browser they draw over the frame as usual.
     const uiRenderer = UiRenderer.attach(engine, ui, { layer: params.has('overlay') });
+    let prepared = 0;
     const apply = ({ time }, capture) => {
       const view = film.apply(time);
       engine.camera.position = view.position;
@@ -373,7 +374,12 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
       if (cue && caption.text !== cue[2]) caption.text = cue[2];
       subtitle.fade(cue ? ramp(time, cue[0], cue[0] + 0.22) * (1 - ramp(time, cue[1] - 0.24, cue[1])) : 0);
       closing.fade(closingCard ? ramp(time, duration - 7, duration - 6) : 0);
-      if (offline && capture) return film.prepareFrame?.();
+      if (offline && capture && film.prepareFrame) {
+        // The first frames' wait on the film's own preparation (its terrain's settle) in the log, start and end.
+        const first = prepared++ < 3;
+        if (first) mark('frame preparation (prepareFrame) waiting');
+        return Promise.resolve(film.prepareFrame()).then(() => first && mark('frame preparation done'));
+      }
     };
 
     // A film whose parts settle over frames (a scatter's distance LOD bakes its imposter on first need) hands back
