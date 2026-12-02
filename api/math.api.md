@@ -246,7 +246,7 @@ export namespace MathUtils {
 
     export const ceilPowerOfTwo: (value: number) => number;
 
-    export const clamp: (value: number, min: number, max: number) => number;
+    export const clamp: (value: number, min?: number, max?: number) => number;
 
     export const createLcgRandom: (seed: number) => (() => number);
 

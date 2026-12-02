@@ -3,8 +3,11 @@ export const DEG2RAD = Math.PI / 180;
 /** Multiply radians by this to get degrees (180 / π). */
 export const RAD2DEG = 180 / Math.PI;
 
-/** `value` limited to [min, max] (expects min <= max; NaN `value` returns NaN). */
-export const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
+/**
+ * `value` limited to [min, max] (expects min <= max; NaN `value` returns NaN). With no bounds, 0 to 1: a one-argument
+ * clamp that dropped bounds it was given drew the wrong shot in a film (KB-FILM-SHOT2AIM1), so one helper does both.
+ */
+export const clamp = (value: number, min = 0, max = 1): number => Math.max(min, Math.min(max, value));
 /** Linear interpolation: `a` at t = 0, `b` at t = 1; `t` outside 0..1 extrapolates. */
 export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 /** Where `value` sits between `a` and `b` (0 at a, 1 at b). Returns 0 when a === b. */
