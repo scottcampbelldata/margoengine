@@ -245,6 +245,41 @@ const STEP = 1 / 240;
 const B = ln(2.5 / 1.4) / ln(2.2 / 0.6);
 const A = 1.4 / pow(0.6, B);
 /** Step frequency in hertz at `speed` metres a second, from the measured fit (Hirasaki et al. 1999). */
+/** A body's posture, for {@link postureEye}. */
+export type Posture = 'standing' | 'seated';
+/** Options of {@link postureEye}. */
+export interface PostureOptions {
+  /** Standing or seated. Default 'standing'. */
+  posture?: Posture;
+  /** Stature, metres, 1 to 2.3. Default 1.75. */
+  stature?: number;
+  /** Seated: height of the seat's top over the floor, metres, 0.2 to 1. Default 0.45. */
+  seat?: number;
+}
+/** Standing eye height over stature (Drillis and Contini 1966, as Winter 2009 tabulates them). */
+export const STANDING_EYE = 0.936;
+/**
+ * Sitting eye height (seat to the outer corner of the eye) over stature: ANSUR II, the US Army's 2012 anthropometric
+ * survey (Gordon et al. 2014, public data, tools.openlab.psu.edu/publicData): men 804.5 mm over 1,756.2 mm (n 4,082),
+ * women 747.7 mm over 1,628.5 mm (n 1,986), 0.458 and 0.459.
+ */
+export const SEATED_EYE = 0.458;
+
+/**
+ * The eye's height over the floor a body stands or sits on, from measured anthropometry: standing, 0.936 of stature;
+ * seated, the seat's height plus 0.458 of stature. A first-person camera takes its height from this, not a raw number:
+ * a 1.72 m passenger on a 0.38 m bench sees from 1.17 m, standing from 1.61 m.
+ * @throws RangeError for a posture other than 'standing' or 'seated', or a stature or seat out of range.
+ * @example
+ * postureEye({ posture: 'seated', stature: 1.72, seat: 0.38 }); // 1.168
+ */
+export function postureEye(options: PostureOptions = {}): number {
+  const { posture = 'standing', stature = 1.75, seat = 0.45 } = options;
+  if ((posture !== 'standing' && posture !== 'seated') || !(stature >= 1 && stature <= 2.3) || !(seat >= 0.2 && seat <= 1))
+    throw new RangeError("Invalid posture; pass 'standing' or 'seated', a stature from 1 to 2.3 m and a seat from 0.2 to 1 m");
+  return posture === 'seated' ? seat + SEATED_EYE * stature : STANDING_EYE * stature;
+}
+
 export const stepFrequency = (speed: number): number => (speed > 0 ? A * pow(speed, B) : 0);
 /**
  * Peak-to-peak excursion of the head in metres at `speed`: `vertical` and `lateral`. Linear between the measured speeds
@@ -382,7 +417,7 @@ export class GaitCamera {
     if (!(this.length > 0)) throw new RangeError('Invalid gait path; pass points that are not all the same');
     this.cruise = speed;
     this.ground = ground;
-    this.eye = 0.936 * stature;
+    this.eye = STANDING_EYE * stature;
     this.gaze = gazeDistance;
     this.stable = stabilisation;
     this.spread = variability;

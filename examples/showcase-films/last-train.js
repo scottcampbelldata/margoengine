@@ -4,7 +4,7 @@
 // Valley lanes' Blender exports). Every picture is Margo's.
 import { Geometry, PbrMaterial } from '@margoengine/core';
 import { RailConsist, RailTrack } from '@margoengine/cinematic/rail';
-import { GaitCamera, walkableGround, wallsFromTriangles } from '@margoengine/cinematic/gait';
+import { GaitCamera, postureEye, walkableGround, wallsFromTriangles } from '@margoengine/cinematic/gait';
 import { modelLightmapMeshes } from '@margoengine/lightmap/mesh';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { expandInstances, instancing } from '@margoengine/gltf/pbr-instancing';
@@ -1021,9 +1021,16 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   };
 
   // ---- cameras
-  const EYE = 1.61; // standing eye above the floor (stature 1.72)
+  // The passenger's eye from measured anthropometry (@margoengine/cinematic postureEye): a 1.72 m adult standing, 0.936
+  // of stature (Drillis and Contini); seated on the carriages' benches, whose cushions are 0.38 m over the floor
+  // (train-lod0.glb benchC and benchS), the seat plus 0.458 of stature (ANSUR II sitting eye height).
+  const STATURE = 1.72, BENCH = 0.38;
+  const EYE = postureEye({ stature: STATURE }); // standing eye above the floor, 1.61
   const CORRIDOR = 0.9; // the corridor's middle, car A's x
-  const SEATED = 1.2; // seated eye above the floor
+  const SEATED = postureEye({ posture: 'seated', stature: STATURE, seat: BENCH }); // seated eye above the floor, 1.17
+  // A first-person lens: about a 32 mm on full frame (40 degrees high); the wider 55 degrees made the compartments look
+  // small and the eye look down on them from high. A walk keeps a little more (45) for the corridor's sides.
+  const SEEN = 40, WALKING = 45;
   const FLOOR = 1.05;
   const carPoint = (frames, local) => {
     // Car A's model space, carried on into each carriage behind it to car B: the point is in the nearest one's.
@@ -1124,12 +1131,12 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     if (t < 46) {
       // Seated by the open window of compartment 4, looking out and forward.
       const look = ramp(t, 38, 45);
-      return { position: carPoint(frames, [-0.62, FLOOR + SEATED, 0.62]), target: carPoint(frames, lerp3([0.4, FLOOR + 1.0, 2.2], [-3, FLOOR + 0.9, 3.5], look)), fov: 55 };
+      return { position: carPoint(frames, [-0.62, FLOOR + SEATED, 0.62]), target: carPoint(frames, lerp3([0.4, FLOOR + 1.0, 2.2], [-3, FLOOR + 0.9, 3.5], look)), fov: SEEN };
     }
     if (t < 48) {
       // Standing up.
       const up = ease((t - 46) / 2);
-      return { position: carPoint(frames, [-0.62 + 0.3 * up, FLOOR + mix(SEATED, EYE, up), 0.62]), target: carPoint(frames, [0.9, FLOOR + 1.5, 0.4]), fov: 55 };
+      return { position: carPoint(frames, [-0.62 + 0.3 * up, FLOOR + mix(SEATED, EYE, up), 0.62]), target: carPoint(frames, [0.9, FLOOR + 1.5, 0.4]), fov: SEEN };
     }
     const k = t < WALK_STARTS[1] ? 0 : 1, walk = walks[k], local = t - WALK_STARTS[k];
     if (k === 1 && local > walk.duration + 0.2) {
@@ -1139,11 +1146,11 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       return {
         position: carPoint(frames, lerp3(from, seatB, down)),
         target: carPoint(frames, lerp3([0.55, FLOOR + 1.4, BZ - 6.24], [8, FLOOR - 0.6, BZ - 5.24], out)),
-        fov: 55,
+        fov: SEEN,
       };
     }
     const sample = walk.at(Math.max(0, local));
-    return { position: carPoint(frames, Array.from(sample.position)), target: carPoint(frames, Array.from(sample.target)), fov: 55 };
+    return { position: carPoint(frames, Array.from(sample.position)), target: carPoint(frames, Array.from(sample.target)), fov: WALKING };
   };
   // Shot 5: in compartment 4 again, by the window, the cup on the table as the train brakes into the station.
   // Shot 6: up, out of the compartment, along the corridor to the front vestibule, down the steps onto the platform,
@@ -1199,7 +1206,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     if (t < SHOT6_START) {
       const up = ease((t - 116) / 2.5);
       const seat = carPoint(frames, [-0.62 + 0.3 * up, FLOOR + mix(SEATED, EYE, up), 0.62]);
-      return { position: seat, target: carPoint(frames, [0.9, FLOOR + 1.5, 0.4]), fov: 55 };
+      return { position: seat, target: carPoint(frames, [0.9, FLOOR + 1.5, 0.4]), fov: SEEN };
     }
     const sample = stationWalk.at(t - SHOT6_START);
     const position = Array.from(sample.position);
@@ -1208,7 +1215,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     // The rear carriage: in clear view past the station building's end as the train pulls out.
     const train = frames[B].ride.origin;
     const target = lerp3(Array.from(sample.target), [train[0], train[1] + 2.4, train[2]], turn);
-    return { position, target, fov: 55 };
+    return { position, target, fov: WALKING };
   };
   const SHOT1 = { position: [-1306.68, 1309.88, 2118.65], target: [-1146.07, 1304.39, 1889.28] };
   const shot = (t, frames) => {
@@ -1240,7 +1247,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       // Seated across the compartment: the cup on the folding table, the window behind it, the platform sliding in;
       // the eye level, looking a little down. At the stop the gaze turns to the corridor and the door.
       const target = lerp3([-1.3, FLOOR + 0.95, 0.62], [1.4, FLOOR + 1.2, 1.0], ramp(t, 112.5, 115));
-      return { position: carPoint(frames, [0.05, FLOOR + SEATED, 0.15]), target: carPoint(frames, target), fov: 48 };
+      return { position: carPoint(frames, [0.05, FLOOR + SEATED, 0.15]), target: carPoint(frames, target), fov: SEEN };
     }
     if (t < 170) return station(t, frames);
     // 7: the valley from above the village, the train climbing away.
@@ -1318,11 +1325,11 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       return { position: above(Array.from(ride.toWorld([s * 1.9, 0.6, 8.6 - 0.12 * u])), 0.25), target: Array.from(ride.toWorld([s * 0.75, 0.38, 6.9])), fov: 40, reach: 40 };
     },
     // A slow push down car B's front saloon (stopping short of its closed saloon door).
-    A10: (t, frames, u) => ({ position: carPoint(frames, [0, FLOOR + EYE, BZ + 6.56 - 0.4 * u]), target: carPoint(frames, [0.1, FLOOR + 1.45, BZ - 8.24]), fov: 55, reach: 25 }),
+    A10: (t, frames, u) => ({ position: carPoint(frames, [0, FLOOR + EYE, BZ + 6.56 - 0.4 * u]), target: carPoint(frames, [0.1, FLOOR + 1.45, BZ - 8.24]), fov: SEEN, reach: 25 }),
     // Car B's rear saloon, a window seat on the valley side, looking out and ahead.
     A14: (t, frames, u) => {
       const s = valleySide(frames[B].ride);
-      return { position: carPoint(frames, [s * 0.9, FLOOR + SEATED, BZ - 3.84]), target: carPoint(frames, [s * 6, FLOOR - 0.8, BZ + 1.16 + 0.15 * u]), fov: 55, reach: 25 };
+      return { position: carPoint(frames, [s * 0.9, FLOOR + SEATED, BZ - 3.84]), target: carPoint(frames, [s * 6, FLOOR - 0.8, BZ + 1.16 + 0.15 * u]), fov: WALKING, reach: 25 };
     },
     // The valley from above the village, the train climbing away (shot 7).
     A22: (t, frames) => shot(Math.max(t, 170), frames),
@@ -1367,16 +1374,16 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       return { position: above(onViaduct(150 - 30 * k, -70 + 40 * k, 15 + 35 * k), 70), target: addv(VIADUCT.p, [0, -20 + 15 * k, 0]), fov: 42, reach: 800 };
     },
     // Car A's corridor (x 0.9), a slow walk-pace push towards the vestibule.
-    A8c: (t, frames, u) => ({ position: carPoint(frames, [CORRIDOR, FLOOR + EYE, 0.2 - 0.45 * u]), target: carPoint(frames, [CORRIDOR - 0.1, FLOOR + 1.45, -7.4]), fov: 55, reach: 25 }),
+    A8c: (t, frames, u) => ({ position: carPoint(frames, [CORRIDOR, FLOOR + EYE, 0.2 - 0.45 * u]), target: carPoint(frames, [CORRIDOR - 0.1, FLOOR + 1.45, -7.4]), fov: SEEN, reach: 25 }),
     // Compartment 4, seated across from the window (the braking shot's seat), the gaze drifting from the table out.
     A9: (t, frames, u) => ({
       position: carPoint(frames, [0.05 + 0.02 * u, FLOOR + SEATED, 0.15]),
       target: carPoint(frames, lerp3([-1.3, FLOOR + 0.95, 0.62], [-1.3, FLOOR + 1.3, 1.4], ease(u / 8))),
-      fov: 50,
+      fov: SEEN,
       reach: 25,
     }),
     // Car B's rear saloon, looking forward to its saloon door, a slow push.
-    A10r: (t, frames, u) => ({ position: carPoint(frames, [0, FLOOR + EYE, BZ - 7.2 + 0.35 * u]), target: carPoint(frames, [-0.1, FLOOR + 1.4, BZ + 0.5]), fov: 55, reach: 25 }),
+    A10r: (t, frames, u) => ({ position: carPoint(frames, [0, FLOOR + EYE, BZ - 7.2 + 0.35 * u]), target: carPoint(frames, [-0.1, FLOOR + 1.4, BZ + 0.5]), fov: SEEN, reach: 25 }),
     // Compartment 4's window curtain, close, the cloth swaying with the ride.
     A11: (t, frames, u) => ({ position: carPoint(frames, [-0.55, FLOOR + 1.55, 0.2]), target: carPoint(frames, [-1.28, FLOOR + 1.7, 1.0 + 0.03 * u]), fov: 38, reach: 25 }),
     // The moquette of compartment 4's window seat, a macro creeping back along it.

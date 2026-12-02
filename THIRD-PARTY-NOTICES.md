@@ -1626,6 +1626,12 @@ markers cannot be counted as separate observations. No image, author code or fit
   6.99 and 3.85 cm; 1.8 percent; 0.936, 0.530 and 0.039 of stature) and `packages/cinematic/src/ride.ts` (15 to 30
   percent; 1 Hz; 1.578, 0.527 s and 132 ms). Data only; no text, figure or code.
 
+- ANSUR II sitting eye height over stature (cinematic `postureEye`, 2026-12-02): from the public ANSUR II files
+  (tools.openlab.psu.edu/publicData/ANSUR_II_MALE_Public.csv and _FEMALE_Public.csv; C. C. Gordon et al., "2012
+  Anthropometric Survey of U.S. Army Personnel", NATICK/TR-15/007, 2014; distribution: approved for public release,
+  unlimited). Taken: the means of `eyeheightsitting` and `stature` (men 804.5 and 1,756.2 mm, n 4,082; women 747.7 and
+  1,628.5 mm, n 1,986), as the ratio 0.458.
+
 ## Last Train graphics data (examples/showcase-films/last-train-graphics.js)
 
 Survey and map data the film's explainer graphics draw, downloaded on 2026-12-01 into the asset library

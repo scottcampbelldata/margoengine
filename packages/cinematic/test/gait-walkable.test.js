@@ -45,3 +45,16 @@ test('walkableGround: a wall is not walked on', () => {
   const wall = { positions: [1, 0, -1, 1, 0, 1, 1, 2, 1, 1, 2, -1], indices: [0, 1, 2, 0, 2, 3] };
   assert.equal(walkableGround([quad(-2, -2, 2, 2, 0), wall])(1, 0, 0), 0);
 });
+
+test('postureEye: a seated passenger sees from the seat plus 0.458 of stature (ANSUR II), standing from 0.936', async () => {
+  const { postureEye } = await import('../dist/gait.js');
+  assert.ok(Math.abs(postureEye({ posture: 'seated', stature: 1.72, seat: 0.38 }) - 1.168) < 1e-3);
+  assert.ok(Math.abs(postureEye({ stature: 1.72 }) - 1.61) < 1e-2);
+  // A seated eye lies in 1.15 to 1.25 m on a train bench of 0.38 to 0.45 m for 1.65 to 1.80 m adults.
+  for (const stature of [1.65, 1.72, 1.8]) for (const seat of [0.38, 0.45]) {
+    const eye = postureEye({ posture: 'seated', stature, seat });
+    assert.ok(eye > 1.1 && eye < 1.28, `${stature} on ${seat}: ${eye}`);
+  }
+  assert.throws(() => postureEye({ posture: 'lying' }), RangeError);
+  assert.throws(() => postureEye({ stature: 3 }), RangeError);
+});

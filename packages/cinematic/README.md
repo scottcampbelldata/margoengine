@@ -318,6 +318,16 @@ const walk = new GaitCamera({path: [[1, 1.5], [1, 6]], ground: () => 1.05, statu
 console.log(walk.at(walk.duration).position); // [1, 2.66, 2.75]: the eye 1.61 m over the floor, held a radius inside
 ```
 
+`postureEye({posture, stature, seat})` gives a first-person camera its height from measured anthropometry instead of a
+raw number: standing, 0.936 of stature (Drillis and Contini 1966, as Winter 2009 tabulates them); seated, the seat's top
+plus 0.458 of stature, the sitting eye height of ANSUR II (US Army 2012 survey, public data: men 804.5 mm over 1,756.2
+mm, women 747.7 mm over 1,628.5 mm). A 1.72 m passenger on a 0.38 m bench sees from 1.17 m, standing from 1.61 m.
+
+```ts
+import {postureEye} from 'margoengine/cinematic/gait';
+console.log(postureEye({posture: 'seated', stature: 1.72, seat: 0.38}).toFixed(3)); // 1.168
+```
+
 `walkableGround(meshes, {maxStep, maxSlope, start, fallback, cell})` is the ground of a walk through modelled floors: the
 meshes' own triangles (a carriage's floor and entrance steps, a platform, a station's floors), each point the highest
 surface no steeper than `maxSlope` (default 40 degrees) that lies at most `maxStep` (default 0.45 m) over the last

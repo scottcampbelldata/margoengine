@@ -45,6 +45,18 @@ export interface GaitSample {
     finished: boolean;
 }
 
+export type Posture = 'standing' | 'seated';
+
+export interface PostureOptions {
+    posture?: Posture;
+    stature?: number;
+    seat?: number;
+}
+
+export const SEATED_EYE = 0.458;
+
+export const STANDING_EYE = 0.936;
+
 export interface WalkableOptions {
     maxStep?: number;
     maxSlope?: number;
@@ -62,6 +74,8 @@ export function headExcursion(speed: number): {
     vertical: number;
     lateral: number;
 };
+
+export function postureEye(options?: PostureOptions): number;
 
 export const stepFrequency: (speed: number) => number;
 
