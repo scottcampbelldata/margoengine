@@ -122,7 +122,10 @@ Environment: `MARGO_SHOT_OUT` (the folder that holds the day folders), `MARGO_BR
   [--racks=<regexp>]`: the floors file is `{ "floors": { "<node>": <height> } }` or a railway consist
   (`vehicles: [{ node, floor_y }]`). It reads the GLB's JSON and only the instance accessors it needs, so a model of
   hundreds of megabytes is not loaded whole. Run it on every model an asset sync copies into a production;
-  `tests/film-interior-heights.test.js` checks it with no GPU.
+  `tests/film-interior-heights.test.js` checks it with no GPU. The same run checks fittings: a print, map, mirror or
+  sign that covers glazing (`glazingCovered`: a fitting triangle within 6 cm of a glass triangle and inside it along
+  its normal; lamp globes and glassware are not glazing) and a hook that runs into a bracket (`fittingClashes`: placed
+  copies' boxes, instances included); `tests/model-check-overlaps.test.js` checks them.
 - `shots/`: shot files. `storm-light-tour.json` is the Storm Light tour as a camera track; `orrery-dolly.json` an 8 s
   dolly in to the Orrery at one MSAA sample (its glass dome is not byte-repeatable at 4x on NVIDIA);
   `orrery-orbit.json` a 60 s orbit round it as long-video footage (`kind: "long"`, 1920 x 1080 at 30 fps);

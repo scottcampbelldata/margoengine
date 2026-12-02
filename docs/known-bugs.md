@@ -6,6 +6,17 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-01: three of Last Train's fittings hang over glass (KB-TRAIN-FITTINGS2, asset: build_train.py)
+
+- **Repro:** `node tools/shot/interior-heights.mjs train-film/train-lod0.glb train-film/consist.json`: compartment 1's
+  mirror and a print in cars A and AB hang on the vestibule partition over its glazed light (z 7.26), and the van's
+  and the dining car's vestibule timetable hangs across the doorway, over the vestibule door's glass (z -7.34, 7.34).
+- **Cause:** placed by coordinates alone, with nothing to say they met glass; found by the model check's new
+  `glazingCovered` (tools/shot/interior-heights.mjs, tests/model-check-overlaps.test.js).
+- **Fix waiting for the re-export:** build_train.py (on the NAS) leaves the glazed light out of the compartment side of
+  the vestibule partition and hangs the timetable beside a doorway in the middle of the partition. Re-export the train
+  once on the dev PC, run the check (no faults expected), then the train's re-bake.
+
 ### Open 2026-12-01: Last Train's corridor curtains hang 14 to 18 degrees across the corridor on its curves (KB-FILM-CURTAINLEAN1, cinematic/rail, examples)
 
 - **Repro:** the cinematography stills A8c and A10r (story 52 to 56 s), or `HangingStraps.settle(ride.gravity)` for car A
