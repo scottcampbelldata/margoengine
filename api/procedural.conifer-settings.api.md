@@ -32,6 +32,7 @@ interface ConiferFormOptions {
     readonly basalArea?: number;
     readonly elevation?: number;
     readonly season?: ConiferSeason;
+    readonly open?: number;
 }
 
 interface ConiferLevelsOptions extends Omit<ConiferMeshOptions, 'detail'> {

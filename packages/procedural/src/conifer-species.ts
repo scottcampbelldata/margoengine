@@ -142,8 +142,18 @@ export interface ConiferSpeciesData {
   readonly barkRatio: number;
   /** Chapman-Richards height growth: asymptote (m), rate (per year) and shape. */
   readonly growth: readonly [number, number, number];
-  /** Live crown ratio young (sapling) and old: it falls from one to the other with age (time constant 45 years). */
+  /**
+   * Live crown ratio young (sapling) and old of a tree grown in a closed stand: it falls from one to the other with age
+   * (time constant 45 years).
+   */
   readonly crownRatio: readonly [number, number];
+  /**
+   * Live crown ratio young and old of a tree grown in the open, its sides in the sun all its life (`ConiferFormOptions
+   * .open` 1): an open-grown tree keeps its lower branches far longer than a stand-grown one, a shade-tolerant spruce,
+   * fir or stone pine to the ground (Holtmeier 2009; the photographs of open subalpine stands in
+   * docs/clean-room.md). Each at least `crownRatio`'s; ours, inside those descriptions.
+   */
+  readonly openCrownRatio: readonly [number, number];
   /** Shade tolerance rank, 1 very intolerant to 5 very tolerant (Minore 1979). */
   readonly tolerance: number;
   /** True when branches come in annual whorls; false for spiralled, irregular branching (cedar). */
@@ -222,6 +232,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     barkRatio: 0.964,
     growth: [50.5, 0.016, 1.35] as const,
     crownRatio: [0.85, 0.42] as const,
+    openCrownRatio: [0.95, 0.65] as const,
     tolerance: 3,
     whorled: true,
     branchesPerWhorl: 5,
@@ -249,6 +260,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     barkRatio: 0.851,
     growth: [40.5, 0.024, 1.4] as const,
     crownRatio: [0.78, 0.3] as const,
+    openCrownRatio: [0.9, 0.55] as const,
     tolerance: 1,
     whorled: true,
     branchesPerWhorl: 4,
@@ -277,6 +289,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     barkRatio: 0.95,
     growth: [37.5, 0.012, 1.25] as const,
     crownRatio: [0.92, 0.62] as const,
+    openCrownRatio: [1, 0.9] as const,
     tolerance: 5,
     whorled: false,
     branchesPerWhorl: 2,
@@ -302,6 +315,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     barkRatio: 0.867,
     growth: [34.5, 0.02, 1.35] as const,
     crownRatio: [0.86, 0.38] as const,
+    openCrownRatio: [0.95, 0.7] as const,
     tolerance: 3,
     whorled: true,
     branchesPerWhorl: 4,
@@ -332,6 +346,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     barkRatio: 0.915,
     growth: [41.5, 0.018, 1.35] as const,
     crownRatio: [0.9, 0.55] as const,
+    openCrownRatio: [1, 0.85] as const,
     tolerance: 4,
     whorled: true,
     branchesPerWhorl: 5,
@@ -364,6 +379,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     barkRatio: 0.92,
     growth: [37.0294, 0.029, 2.0256] as const,
     crownRatio: [0.9, 0.5] as const,
+    openCrownRatio: [1, 0.9] as const,
     tolerance: 4,
     whorled: true,
     branchesPerWhorl: 5,
@@ -400,6 +416,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     growth: [19.0354, 0.0312, 2.2331] as const,
     // Open stands near the tree line keep live branches nearly to the ground (Holtmeier 2009).
     crownRatio: [0.96, 0.75] as const,
+    openCrownRatio: [1, 0.95] as const,
     tolerance: 4,
     whorled: true,
     branchesPerWhorl: 5,
@@ -430,6 +447,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     // From 1,300 m (1,078 trees).
     growth: [31.7552, 0.0389, 3.9895] as const,
     crownRatio: [0.8, 0.4] as const,
+    openCrownRatio: [0.95, 0.7] as const,
     tolerance: 1,
     whorled: true,
     branchesPerWhorl: 4,
@@ -470,6 +488,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     growth: [20.0713, 0.0286, 2.83] as const,
     // Densely conical young, cylindrical, then very irregular (European Atlas); crowns to the ground at the tree line.
     crownRatio: [0.95, 0.68] as const,
+    openCrownRatio: [1, 0.92] as const,
     tolerance: 3,
     whorled: true,
     branchesPerWhorl: 5,
@@ -502,6 +521,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     // A shrub 1 to 3 (5) m tall (Earle): ours, 1.8 m at 15 years and 2.8 m at 60.
     growth: [3.2, 0.03, 1.5] as const,
     crownRatio: [1, 0.97] as const,
+    openCrownRatio: [1, 1] as const,
     tolerance: 1,
     whorled: true,
     branchesPerWhorl: 5,
@@ -533,6 +553,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     barkRatio: 0.93,
     growth: [33.6973, 0.0314, 2.4101] as const,
     crownRatio: [0.9, 0.5] as const,
+    openCrownRatio: [1, 0.92] as const,
     tolerance: 5,
     whorled: true,
     branchesPerWhorl: 5,
@@ -594,6 +615,14 @@ export interface ConiferFormOptions {
   readonly elevation?: number;
   /** Season: what a deciduous conifer's crown carries (`deciduous`). Default 'summer'; evergreens ignore it. */
   readonly season?: ConiferSeason;
+  /**
+   * How open the tree grew, 0 to 1: 0 in a closed stand, its lower branches shed in the shade of its neighbours (the
+   * species' `crownRatio`); 1 alone in the open, its crown kept far down the stem (`openCrownRatio`); between, its
+   * crown base in between, as at a stand's edge, in the open clumps of a subalpine forest or a wooded pasture. The
+   * crown width follows the longer crown (Buchacher and Ledermann's and Crookston's equations take its length).
+   * Default 0.
+   */
+  readonly open?: number;
 }
 
 /** A tree's size and crown, from {@link coniferForm}. Lengths in metres. */
@@ -773,10 +802,15 @@ export function coniferCrownWidth(
   return d >= 1 ? at(d) : at(1) * Math.max(d, 0.2);
 }
 
-/** Live crown ratio at `age` years. */
-export function coniferCrownRatio(species: ConiferSpecies, age: number): number {
-  const [young, old] = speciesData(species).crownRatio;
-  return old + (young - old) * Math.exp(-Math.max(0, age - 10) / 45);
+/**
+ * Live crown ratio at `age` years, grown `open` (0 in a closed stand, the default, to 1 alone in the open; see
+ * {@link ConiferFormOptions.open}).
+ */
+export function coniferCrownRatio(species: ConiferSpecies, age: number, open = 0): number {
+  const s = speciesData(species),
+    at = ([young, old]: readonly [number, number]) => old + (young - old) * Math.exp(-Math.max(0, age - 10) / 45),
+    stand = at(s.crownRatio);
+  return stand + (at(s.openCrownRatio) - stand) * Math.min(1, Math.max(0, open));
 }
 
 /**
@@ -806,9 +840,11 @@ export function coniferForm(species: ConiferSpecies, options: ConiferFormOptions
     season = options.season ?? 'summer';
   if (elevation !== undefined && !(typeof elevation === 'number' && elevation >= 0 && elevation <= 3000))
     throw new RangeError('elevation must be 0 to 3,000 m.');
+  const open = options.open ?? 0;
+  if (!(typeof open === 'number' && open >= 0 && open <= 1)) throw new RangeError('open must be 0 to 1.');
   const leaf = coniferSeasonLeaf(species, season);
   const dbh = coniferDiameter(species, height),
-    crownRatio = coniferCrownRatio(species, age),
+    crownRatio = coniferCrownRatio(species, age, open),
     crownLength = crownRatio * height;
   return Object.freeze({
     ...(s.crownWidthAustria ? { elevation } : {}),

@@ -1799,9 +1799,20 @@ broken and flat), `'mountain-pine'` (Pinus mugo, krummholz: a shrub whose limbs 
   `generateConiferMesh` and `coniferLevels`: the larch greens light in spring, darkens in summer, turns gold in autumn
   and stands as bare twigs in winter (a quarter of its summer foliage, no light through it). `coniferSeasonLeaf(species,
   season)` gives `{albedo, transmittance, foliage}` for scatter's `leafTransmission`; evergreens ignore the season.
+- Open-grown: `{open}` 0 to 1 (default 0) on `coniferForm`, `generateConiferMesh` and `coniferLevels`: 0 a tree of a
+  closed stand (the species' `crownRatio`), 1 one grown alone in the open, its crown kept far down the stem
+  (`openCrownRatio`, to the ground for spruce, fir and stone pine), between for a stand's edge or an open subalpine
+  clump. The crown width follows the longer crown.
+- Dead branches: a live tree's near and middle rings carry its dead branches between its species' self-pruning height
+  and the crown base (the self-pruning ratio of Makinen et al. 2003, Forestry 76(5), 525-546, by shade tolerance:
+  0.1 of the crown base for a very tolerant fir, 0.7 for a light-demanding pine), shorter further down, the lowest
+  most broken to stubs, so a stand-grown stem is never a bare pole (KB-LOOK-FLAGPOLE1). They are in `trunk`, drawn
+  in its bark; the far ring leaves them out.
 
 ```ts
 import {ALPS_CONIFER_IDS, coniferForm, coniferLevels, coniferSeasonLeaf} from 'margoengine/procedural/conifers';
+const edge = coniferForm('norway-spruce', {age: 'old', open: 1});
+console.log(edge.crownBase < coniferForm('norway-spruce', {age: 'old'}).crownBase); // true
 const high = coniferForm('norway-spruce', {age: 'mature', elevation: 1900});
 const low = coniferForm('norway-spruce', {age: 'mature', elevation: 900});
 console.log(high.crownWidth < low.crownWidth); // true: narrower near the tree line

@@ -387,6 +387,78 @@ function stem(
   return top;
 }
 
+/**
+ * The self-pruning ratio by shade tolerance rank (1 very intolerant to 5 very tolerant): the height of the lowest dead
+ * whorl over the crown base's, H. Makinen, R. Ojansuu, P. Sairanen and H. Yli-Kojola's measure ("Predicting branch
+ * characteristics of Norway spruce (Picea abies (L.) Karst.) from simple stand and tree measurements", Forestry 76(5),
+ * 525-546, 2003, https://doi.org/10.1093/forestry/76.5.525). A light-demanding pine or larch sheds its dead branches
+ * within a few years and its bole stands clear (H. Makinen and F. Colin, "Predicting the number, death, and
+ * self-pruning of branches in Scots pine", Canadian Journal of Forest Research 29(8), 1225-1236, 1999); a
+ * shade-tolerant spruce or fir keeps them for decades, dry and twiggy far down the stem. Ours, inside those
+ * descriptions.
+ */
+const SELF_PRUNING = [0.7, 0.55, 0.35, 0.2, 0.1] as const;
+
+/**
+ * A live tree's dead branches between the self-pruning height and the crown base (KB-LOOK-FLAGPOLE1): a stand-grown
+ * stem's bare lower bole read as a flagpole with no branch on it (Last Train full draft 01, 2026-12-02). Each shaded
+ * whorl's branches died at the length they had then, shorter further down, lowest the most broken off to stubs; they
+ * stand out and a little down, thin and tapering, and at the near ring each long one keeps a dry side twig. Their own
+ * random stream, so the live crown is unchanged. The near ring takes up to 24 of the whorls, the middle ring 8, by an
+ * even pick by index.
+ */
+function deadLimbs(
+  m: Mesh,
+  s: (typeof CONIFER_SPECIES)[ConiferSpecies],
+  form: ConiferForm,
+  detail: 1 | 2,
+  shed: readonly number[],
+  lowest: number,
+  seed: number,
+): void {
+  const ratio = SELF_PRUNING[Math.min(5, Math.max(1, Math.round(s.tolerance))) - 1],
+    from = Math.max(0.4, form.crownBase * ratio),
+    whorls = shed.filter((h) => h >= from),
+    most = detail === 2 ? 24 : 8,
+    picks =
+      whorls.length <= most
+        ? whorls
+        : Array.from({ length: most }, (_, k) => whorls[Math.round((k * (whorls.length - 1)) / (most - 1))]),
+    rand = random(seed * 2654435761 + 7919),
+    per = s.whorled ? s.branchesPerWhorl : 3,
+    span = Math.max(1e-6, form.crownBase - from);
+  for (const h of picks) {
+    const u = (h - from) / span,
+      phase = rand() * Math.PI * 2,
+      r0 = coniferStemRadius(h, form.height, form.dbh, s.flare);
+    for (let b = 0; b < per; b++) {
+      const yaw = phase + (b / per) * Math.PI * 2 + (rand() - 0.5) * 0.5,
+        dx = Math.cos(yaw),
+        dz = Math.sin(yaw),
+        // Out and 5 to 25 degrees down; broken off to a stub more often low on the stem.
+        down = ((5 + 20 * rand()) * Math.PI) / 180,
+        stub = rand() < 0.55 * (1 - u),
+        reach = lowest * (0.3 + 0.5 * u) * (0.7 + 0.3 * rand()) * (stub ? 0.15 + 0.25 * rand() : 1),
+        length = Math.max(0.08, reach / Math.cos(down)),
+        at = (t: number): [number, number, number] => [
+          dx * (r0 + length * t * Math.cos(down)),
+          h - length * t * Math.sin(down) - 0.08 * length * t * t,
+          dz * (r0 + length * t * Math.cos(down)),
+        ],
+        rb = Math.max(0.005, Math.min(r0 * 0.3, 0.008 + length * 0.008)),
+        steps = detail === 2 ? 2 : 1;
+      tube(m, Array.from({ length: steps + 1 }, (_, i) => at(i / steps)), rb, stub ? rb * 0.7 : rb * 0.2, 3);
+      if (detail === 2 && !stub && length > 0.6) {
+        // A dry side twig from the branch's middle, forward and to one side.
+        const [x, y, z] = at(0.5),
+          side = rand() < 0.5 ? 1 : -1,
+          l = length * (0.2 + 0.15 * rand());
+        tube(m, [[x, y, z], [x + (dx * 0.6 - dz * side * 0.8) * l, y - 0.1 * l, z + (dz * 0.6 + dx * side * 0.8) * l]], rb * 0.45, rb * 0.1, 3);
+      }
+    }
+  }
+}
+
 // The crown profile: the branch reach at relative crown height z (0 the crown base, 1 the top) over the widest reach.
 function profile(s: (typeof CONIFER_SPECIES)[ConiferSpecies], age: number): (z: number) => number {
   const old = Math.min(1, Math.max(0, (age - 40) / 160)),
@@ -811,12 +883,16 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
     // 1.37 m: a slow mountain sapling 2.3 m tall stood its crown base at 0.18 m and every other whorl bunched from 1.37
     // m up, its lower crown empty, and its fronds could not close a cone that reached the ground (KB-PROCEDURAL-
     // ALPSCROWN1). The years before breast height grow at the curve's mean rate of its first ten years.
-    juvenile = Math.max(0.05, (coniferHeightAt(species, 10) - BREAST) / 10) * scale;
+    juvenile = Math.max(0.05, (coniferHeightAt(species, 10) - BREAST) / 10) * scale,
+    // The whorls below the live crown, whose branches died in the shade (`deadLimbs`).
+    shed: number[] = [];
   for (let h = juvenile; h < BREAST * scale - 0.5 * juvenile; h += juvenile)
     if (h >= form.crownBase && h < H - 0.05) annual.push(h);
+    else if (h < form.crownBase) shed.push(h);
   for (let t = 1; t < years; t++) {
     const h = coniferHeightAt(species, (t * form.age) / years) * scale;
     if (h >= form.crownBase && h < H - 0.05) annual.push(h);
+    else if (h < form.crownBase) shed.push(h);
   }
   // The crown base is the lowest live branch: a whorl stands there (the shaded whorls below it have been shed).
   if (!annual.length || annual[0] - form.crownBase > 0.02) annual.unshift(form.crownBase);
@@ -962,6 +1038,7 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
       }
     }
   }
+  if (live && detail !== 0) deadLimbs(trunk, s, form, detail, shed, halfWidth * reach(0), seed);
   let cut: FrondCut | undefined;
   const lengths: [number, number][] = [],
     // A krummholz shrub's frame as built, before its fit: the lowest and highest of its stem, limbs, hubs, leader and

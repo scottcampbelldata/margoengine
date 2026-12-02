@@ -35,6 +35,7 @@ export interface ConiferFormOptions {
     readonly basalArea?: number;
     readonly elevation?: number;
     readonly season?: ConiferSeason;
+    readonly open?: number;
 }
 
 export interface ConiferKey {
@@ -72,6 +73,7 @@ export interface ConiferSpeciesData {
     readonly barkRatio: number;
     readonly growth: readonly [number, number, number];
     readonly crownRatio: readonly [number, number];
+    readonly openCrownRatio: readonly [number, number];
     readonly tolerance: number;
     readonly whorled: boolean;
     readonly branchesPerWhorl: number;
@@ -101,7 +103,7 @@ export function coniferAgeAt(species: ConiferSpecies, height: number): number;
 
 export function coniferBranchesPerUnit(species: ConiferSpecies, age: number, internode: number): number;
 
-export function coniferCrownRatio(species: ConiferSpecies, age: number): number;
+export function coniferCrownRatio(species: ConiferSpecies, age: number, open?: number): number;
 
 export function coniferCrownWidth(species: ConiferSpecies, dbh: number, height: number, crownLength: number, basalArea?: number, elevation?: number): number;
 
