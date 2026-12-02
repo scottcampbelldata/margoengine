@@ -9,24 +9,35 @@ import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 
 /**
  * `file:line message` for every identifier in `files` that resolves to no declaration (TS2304 and TS2552), from the
  * TypeScript checker on the plain JavaScript (TypeScript 7's command line; its JS API is gone).
  */
-export function undeclaredNames(files) {
+export function undeclaredNames(files, { tsc = 'node_modules/typescript/bin/tsc' } = {}) {
+  // The check must never pass without having run: no checker, or one that did not finish, is an error.
+  if (!existsSync(tsc)) throw new Error(`the TypeScript checker is missing at ${tsc}: run npm ci, then this check again`);
   const run = spawnSync(
     process.execPath,
-    ['node_modules/typescript/bin/tsc', 'node_modules/@webgpu/types/dist/index.d.ts', 'tests/fixtures/node-globals.d.ts', '--noEmit', '--allowJs', '--checkJs', '--noResolve', '--target', 'es2023', '--module', 'esnext', '--lib', 'es2023,dom,dom.iterable', '--types', '', '--pretty', 'false', ...files],
+    [tsc, 'node_modules/@webgpu/types/dist/index.d.ts', 'tests/fixtures/node-globals.d.ts', '--noEmit', '--allowJs', '--checkJs', '--noResolve', '--target', 'es2023', '--module', 'esnext', '--lib', 'es2023,dom,dom.iterable', '--types', '', '--pretty', 'false', ...files],
     { encoding: 'utf8', timeout: 240_000 },
   );
   if (run.error) throw run.error;
+  // tsc exits 0 with no errors, or 1 or 2 with the errors it found listed; a signal, another exit or a failing exit
+  // with no error listed means it did not check.
+  if (run.signal || ![0, 1, 2].includes(run.status) || (run.status !== 0 && !/error TS\d+:/.test(run.stdout)))
+    throw new Error(`the TypeScript checker did not finish (${run.signal ?? `exit ${run.status}`}): ${(run.stderr || run.stdout).slice(-400)}`);
   return run.stdout
     .split('\n')
     .map((line) => line.trimEnd())
     .filter((line) => /error TS(2304|2552):/.test(line))
     .map((line) => line.replace(/\((\d+),\d+\): error TS\d+: /, ':$1 '));
 }
+
+test('undeclaredNames throws when the checker is missing, so it never passes unchecked', () => {
+  assert.throws(() => undeclaredNames(['tests/fixtures/undeclared-name.fixture.js'], { tsc: 'node_modules/typescript/bin/no-such-tsc' }), /checker is missing/);
+});
 
 test('undeclaredNames finds a name a module uses but never declares', () => {
   const dir = 'tests/fixtures';
