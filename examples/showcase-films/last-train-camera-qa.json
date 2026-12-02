@@ -13,8 +13,10 @@
    "lens": null,
    "height": 24.796,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.046,
-   "lowerDark": 0.109
+   "lowerDark": 0.109,
+   "toneFaults": []
   },
   {
    "probe": "00-b3-m",
@@ -29,8 +31,10 @@
    "lens": 9.236,
    "height": 29.056,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.054,
-   "lowerDark": 0.125
+   "lowerDark": 0.125,
+   "toneFaults": []
   },
   {
    "probe": "00-b3-e",
@@ -45,8 +49,10 @@
    "lens": null,
    "height": 33.589,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.051,
-   "lowerDark": 0.118
+   "lowerDark": 0.118,
+   "toneFaults": []
   },
   {
    "probe": "01-a1-s",
@@ -61,8 +67,10 @@
    "lens": null,
    "height": 3.918,
    "tilt": 0,
+   "intent": "day",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "01-a1-m",
@@ -77,8 +85,10 @@
    "lens": null,
    "height": 4.473,
    "tilt": 0,
+   "intent": "day",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "01-a1-e",
@@ -93,8 +103,10 @@
    "lens": null,
    "height": 5.121,
    "tilt": 0,
+   "intent": "day",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "02-b2-s",
@@ -109,8 +121,10 @@
    "lens": null,
    "height": 1.6,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.008,
-   "lowerDark": 0.002
+   "lowerDark": 0.002,
+   "toneFaults": []
   },
   {
    "probe": "02-b2-m",
@@ -125,8 +139,10 @@
    "lens": null,
    "height": 1.6,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.011,
-   "lowerDark": 0.019
+   "lowerDark": 0.019,
+   "toneFaults": []
   },
   {
    "probe": "02-b2-e",
@@ -141,8 +157,10 @@
    "lens": null,
    "height": 1.6,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.007,
-   "lowerDark": 0.005
+   "lowerDark": 0.005,
+   "toneFaults": []
   },
   {
    "probe": "03-a2c-s",
@@ -157,8 +175,10 @@
    "lens": 12.112,
    "height": 40.763,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.005,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "03-a2c-m",
@@ -173,8 +193,10 @@
    "lens": null,
    "height": 45.986,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.005,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "03-a2c-e",
@@ -189,8 +211,10 @@
    "lens": null,
    "height": 49.844,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.005,
-   "lowerDark": 0.001
+   "lowerDark": 0.001,
+   "toneFaults": []
   },
   {
    "probe": "04-a2b-s",
@@ -205,8 +229,10 @@
    "lens": null,
    "height": 56.348,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.049,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "04-a2b-m",
@@ -221,8 +247,10 @@
    "lens": null,
    "height": 61.91,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.048,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "04-a2b-e",
@@ -237,8 +265,10 @@
    "lens": null,
    "height": 59.753,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.047,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "05-a2-s",
@@ -253,8 +283,10 @@
    "lens": null,
    "height": 45.212,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.007,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "05-a2-m",
@@ -269,8 +301,10 @@
    "lens": null,
    "height": 52.286,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.008,
-   "lowerDark": 0.005
+   "lowerDark": 0.005,
+   "toneFaults": []
   },
   {
    "probe": "05-a2-e",
@@ -285,8 +319,10 @@
    "lens": null,
    "height": 57.182,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.009,
-   "lowerDark": 0.007
+   "lowerDark": 0.007,
+   "toneFaults": []
   },
   {
    "probe": "06-b1-s",
@@ -301,8 +337,10 @@
    "lens": null,
    "height": 91.528,
    "tilt": 0,
+   "intent": "day",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "06-b1-m",
@@ -317,8 +355,10 @@
    "lens": null,
    "height": 95.914,
    "tilt": 0,
-   "dark": 0.001,
-   "lowerDark": 0
+   "intent": "day",
+   "dark": 0,
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "06-b1-e",
@@ -333,8 +373,10 @@
    "lens": null,
    "height": 100.667,
    "tilt": 0,
+   "intent": "interior-lit",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "07-b11-s",
@@ -344,13 +386,15 @@
    "inside": false,
    "clear": true,
    "onScreen": 1,
-   "foreground": 0.03,
+   "foreground": 0.022,
    "centre": 0,
-   "lens": 370.279,
+   "lens": 354.259,
    "height": 1.963,
    "tilt": 0,
+   "intent": "day",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "07-b11-m",
@@ -360,13 +404,15 @@
    "inside": false,
    "clear": true,
    "onScreen": 1,
-   "foreground": 0.036,
+   "foreground": 0.027,
    "centre": 0,
-   "lens": 363.726,
+   "lens": 354.808,
    "height": 1.963,
    "tilt": 0,
+   "intent": "day",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "07-b11-e",
@@ -376,13 +422,15 @@
    "inside": false,
    "clear": true,
    "onScreen": 1,
-   "foreground": 0.039,
+   "foreground": 0.035,
    "centre": 0,
-   "lens": 351.334,
+   "lens": 354.422,
    "height": 1.963,
    "tilt": 0,
+   "intent": "day",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "08-a3-s",
@@ -392,13 +440,15 @@
    "inside": false,
    "clear": true,
    "onScreen": 1,
-   "foreground": 0,
+   "foreground": 0.041,
    "centre": 0,
-   "lens": null,
+   "lens": 16.933,
    "height": 0.498,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.008,
-   "lowerDark": 0.001
+   "lowerDark": 0.001,
+   "toneFaults": []
   },
   {
    "probe": "08-a3-m",
@@ -413,8 +463,10 @@
    "lens": null,
    "height": 0.498,
    "tilt": 0,
-   "dark": 0.097,
-   "lowerDark": 0.096
+   "intent": "day",
+   "dark": 0.085,
+   "lowerDark": 0.096,
+   "toneFaults": []
   },
   {
    "probe": "08-a3-e",
@@ -429,8 +481,10 @@
    "lens": null,
    "height": 0.498,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.007,
-   "lowerDark": 0.001
+   "lowerDark": 0.001,
+   "toneFaults": []
   },
   {
    "probe": "09-a5-s",
@@ -445,8 +499,10 @@
    "lens": null,
    "height": 2.645,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.049,
-   "lowerDark": 0.076
+   "lowerDark": 0.076,
+   "toneFaults": []
   },
   {
    "probe": "09-a5-m",
@@ -461,8 +517,10 @@
    "lens": null,
    "height": 2.695,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.031,
-   "lowerDark": 0.042
+   "lowerDark": 0.042,
+   "toneFaults": []
   },
   {
    "probe": "09-a5-e",
@@ -477,8 +535,10 @@
    "lens": null,
    "height": 2.684,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.029,
-   "lowerDark": 0.033
+   "lowerDark": 0.033,
+   "toneFaults": []
   },
   {
    "probe": "10-a10-s",
@@ -492,7 +552,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "10-a10-m",
@@ -506,7 +567,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "10-a10-e",
@@ -520,7 +582,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "11-a14-s",
@@ -534,7 +597,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "11-a14-m",
@@ -548,7 +612,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "11-a14-e",
@@ -562,7 +627,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "12-a6-s",
@@ -577,8 +643,10 @@
    "lens": null,
    "height": 1.196,
    "tilt": 0,
-   "dark": 0.041,
-   "lowerDark": 0.069
+   "intent": "day",
+   "dark": 0.038,
+   "lowerDark": 0.064,
+   "toneFaults": []
   },
   {
    "probe": "12-a6-m",
@@ -593,8 +661,10 @@
    "lens": null,
    "height": 1.197,
    "tilt": 0,
-   "dark": 0.074,
-   "lowerDark": 0.154
+   "intent": "day",
+   "dark": 0.067,
+   "lowerDark": 0.141,
+   "toneFaults": []
   },
   {
    "probe": "12-a6-e",
@@ -609,8 +679,10 @@
    "lens": null,
    "height": 1.173,
    "tilt": 0,
-   "dark": 0.144,
-   "lowerDark": 0.338
+   "intent": "day",
+   "dark": 0.143,
+   "lowerDark": 0.336,
+   "toneFaults": []
   },
   {
    "probe": "13-a12-s",
@@ -624,7 +696,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "13-a12-m",
@@ -638,7 +711,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "13-a12-e",
@@ -652,7 +726,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "14-b13-s",
@@ -666,7 +741,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "14-b13-m",
@@ -680,7 +756,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "14-b13-e",
@@ -694,7 +771,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "15-a4w-s",
@@ -709,8 +787,10 @@
    "lens": null,
    "height": 87.61,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.001,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "15-a4w-m",
@@ -725,8 +805,10 @@
    "lens": null,
    "height": 88.715,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.001,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "15-a4w-e",
@@ -741,8 +823,10 @@
    "lens": null,
    "height": 78.966,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.001,
-   "lowerDark": 0.001
+   "lowerDark": 0.001,
+   "toneFaults": []
   },
   {
    "probe": "16-a4-s",
@@ -757,8 +841,10 @@
    "lens": null,
    "height": 70.999,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.08,
-   "lowerDark": 0.15
+   "lowerDark": 0.15,
+   "toneFaults": []
   },
   {
    "probe": "16-a4-m",
@@ -773,8 +859,10 @@
    "lens": null,
    "height": 69.995,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.08,
-   "lowerDark": 0.146
+   "lowerDark": 0.146,
+   "toneFaults": []
   },
   {
    "probe": "16-a4-e",
@@ -789,8 +877,10 @@
    "lens": null,
    "height": 41.445,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.081,
-   "lowerDark": 0.149
+   "lowerDark": 0.149,
+   "toneFaults": []
   },
   {
    "probe": "17-a1b-s",
@@ -805,8 +895,10 @@
    "lens": null,
    "height": 105.551,
    "tilt": 0,
+   "intent": "day",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "17-a1b-m",
@@ -821,8 +913,10 @@
    "lens": null,
    "height": 105.636,
    "tilt": 0,
+   "intent": "day",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "17-a1b-e",
@@ -837,14 +931,16 @@
    "lens": null,
    "height": 105.605,
    "tilt": 0,
+   "intent": "day",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "18-b7-s",
    "camera": "B7",
    "aim": "aim",
-   "subject": 0.867,
+   "subject": 0.687,
    "inside": false,
    "clear": true,
    "onScreen": 1,
@@ -853,8 +949,10 @@
    "lens": null,
    "height": 1.6,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.01,
-   "lowerDark": 0.018
+   "lowerDark": 0.018,
+   "toneFaults": []
   },
   {
    "probe": "18-b7-m",
@@ -869,24 +967,28 @@
    "lens": null,
    "height": 1.6,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.006,
-   "lowerDark": 0.012
+   "lowerDark": 0.012,
+   "toneFaults": []
   },
   {
    "probe": "18-b7-e",
    "camera": "B7",
    "aim": "aim",
-   "subject": 1,
+   "subject": 0.643,
    "inside": false,
    "clear": true,
    "onScreen": 1,
-   "foreground": 0.002,
+   "foreground": 0.083,
    "centre": 0,
-   "lens": null,
+   "lens": 9.244,
    "height": 1.6,
    "tilt": 0,
-   "dark": 0.017,
-   "lowerDark": 0.023
+   "intent": "day",
+   "dark": 0.016,
+   "lowerDark": 0.023,
+   "toneFaults": []
   },
   {
    "probe": "19-a11-s",
@@ -900,7 +1002,11 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": "interior-lit",
+   "dark": 0.065,
+   "lowerDark": 0.094,
+   "toneFaults": []
   },
   {
    "probe": "19-a11-m",
@@ -914,7 +1020,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "19-a11-e",
@@ -928,7 +1035,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "20-a9-s",
@@ -942,7 +1050,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "20-a9-m",
@@ -956,7 +1065,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "20-a9-e",
@@ -970,7 +1080,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "21-b1b-s",
@@ -980,13 +1091,15 @@
    "inside": false,
    "clear": true,
    "onScreen": 1,
-   "foreground": 0.108,
+   "foreground": 0.086,
    "centre": 0,
-   "lens": 45.9,
+   "lens": 41.882,
    "height": 70,
    "tilt": 0,
+   "intent": "day",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "21-b1b-m",
@@ -996,13 +1109,15 @@
    "inside": false,
    "clear": true,
    "onScreen": 1,
-   "foreground": 0.026,
+   "foreground": 0.027,
    "centre": 0,
    "lens": 51.705,
    "height": 80.899,
    "tilt": 0,
+   "intent": "day",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "21-b1b-e",
@@ -1017,8 +1132,10 @@
    "lens": 58.68,
    "height": 88.069,
    "tilt": 0,
-   "dark": 0,
-   "lowerDark": 0
+   "intent": "day",
+   "dark": 0.001,
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "22-a18-s",
@@ -1033,8 +1150,10 @@
    "lens": null,
    "height": 1.6,
    "tilt": 0,
-   "dark": 0.004,
-   "lowerDark": 0
+   "intent": "day",
+   "dark": 0.003,
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "22-a18-m",
@@ -1049,8 +1168,10 @@
    "lens": null,
    "height": 1.6,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.004,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "22-a18-e",
@@ -1065,8 +1186,10 @@
    "lens": null,
    "height": 1.6,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.006,
-   "lowerDark": 0.004
+   "lowerDark": 0.004,
+   "toneFaults": []
   },
   {
    "probe": "23-a19-s",
@@ -1081,8 +1204,10 @@
    "lens": null,
    "height": 1.6,
    "tilt": 0,
+   "intent": "day",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "23-a19-m",
@@ -1097,8 +1222,10 @@
    "lens": null,
    "height": 1.6,
    "tilt": 0,
+   "intent": "day",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "23-a19-e",
@@ -1113,8 +1240,10 @@
    "lens": null,
    "height": 1.6,
    "tilt": 0,
+   "intent": "day",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "24-b4-s",
@@ -1129,8 +1258,10 @@
    "lens": null,
    "height": 2.5,
    "tilt": 0,
-   "dark": 0.05,
-   "lowerDark": 0.007
+   "intent": "day",
+   "dark": 0.051,
+   "lowerDark": 0.007,
+   "toneFaults": []
   },
   {
    "probe": "24-b4-m",
@@ -1145,8 +1276,10 @@
    "lens": null,
    "height": 2.5,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.077,
-   "lowerDark": 0.011
+   "lowerDark": 0.011,
+   "toneFaults": []
   },
   {
    "probe": "24-b4-e",
@@ -1161,8 +1294,10 @@
    "lens": null,
    "height": 2.5,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.083,
-   "lowerDark": 0.023
+   "lowerDark": 0.023,
+   "toneFaults": []
   },
   {
    "probe": "25-a8c-s",
@@ -1176,7 +1311,11 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": "interior-lit",
+   "dark": 0.031,
+   "lowerDark": 0.07,
+   "toneFaults": []
   },
   {
    "probe": "25-a8c-m",
@@ -1190,7 +1329,11 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": "interior-lit",
+   "dark": 0.012,
+   "lowerDark": 0.033,
+   "toneFaults": []
   },
   {
    "probe": "25-a8c-e",
@@ -1204,7 +1347,11 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": "interior-lit",
+   "dark": 0.026,
+   "lowerDark": 0.069,
+   "toneFaults": []
   },
   {
    "probe": "26-a10r-s",
@@ -1218,7 +1365,11 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": "interior-lit",
+   "dark": 0.035,
+   "lowerDark": 0.067,
+   "toneFaults": []
   },
   {
    "probe": "26-a10r-m",
@@ -1232,7 +1383,11 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": "interior-lit",
+   "dark": 0.051,
+   "lowerDark": 0.106,
+   "toneFaults": []
   },
   {
    "probe": "26-a10r-e",
@@ -1246,7 +1401,11 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": "interior-lit",
+   "dark": 0.029,
+   "lowerDark": 0.059,
+   "toneFaults": []
   },
   {
    "probe": "27-b4x-s",
@@ -1261,8 +1420,10 @@
    "lens": null,
    "height": 2.5,
    "tilt": 0,
+   "intent": "interior-lit",
    "dark": 0.029,
-   "lowerDark": 0.036
+   "lowerDark": 0.036,
+   "toneFaults": []
   },
   {
    "probe": "27-b4x-m",
@@ -1277,8 +1438,10 @@
    "lens": null,
    "height": 2.5,
    "tilt": 0,
+   "intent": "interior-lit",
    "dark": 0.028,
-   "lowerDark": 0.032
+   "lowerDark": 0.032,
+   "toneFaults": []
   },
   {
    "probe": "27-b4x-e",
@@ -1293,8 +1456,10 @@
    "lens": null,
    "height": 2.5,
    "tilt": 0,
+   "intent": "interior-lit",
    "dark": 0.028,
-   "lowerDark": 0.031
+   "lowerDark": 0.031,
+   "toneFaults": []
   },
   {
    "probe": "28-b10-s",
@@ -1309,8 +1474,10 @@
    "lens": null,
    "height": 316.583,
    "tilt": 0,
+   "intent": "day",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "28-b10-m",
@@ -1325,8 +1492,10 @@
    "lens": null,
    "height": 273.609,
    "tilt": 0,
+   "intent": "day",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "28-b10-e",
@@ -1341,8 +1510,10 @@
    "lens": null,
    "height": 283.968,
    "tilt": 0,
+   "intent": "day",
    "dark": 0,
-   "lowerDark": 0
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "29-b5-s",
@@ -1357,8 +1528,10 @@
    "lens": null,
    "height": 5.977,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.024,
-   "lowerDark": 0.032
+   "lowerDark": 0.032,
+   "toneFaults": []
   },
   {
    "probe": "29-b5-m",
@@ -1373,8 +1546,10 @@
    "lens": null,
    "height": 9.648,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.037,
-   "lowerDark": 0.035
+   "lowerDark": 0.035,
+   "toneFaults": []
   },
   {
    "probe": "29-b5-e",
@@ -1389,8 +1564,10 @@
    "lens": null,
    "height": 5.954,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.026,
-   "lowerDark": 0.036
+   "lowerDark": 0.036,
+   "toneFaults": []
   },
   {
    "probe": "30-a20-s",
@@ -1405,8 +1582,10 @@
    "lens": null,
    "height": 2.583,
    "tilt": 0,
-   "dark": 0.033,
-   "lowerDark": 0.062
+   "intent": "day",
+   "dark": 0.034,
+   "lowerDark": 0.064,
+   "toneFaults": []
   },
   {
    "probe": "30-a20-m",
@@ -1421,8 +1600,10 @@
    "lens": 10.265,
    "height": 2.583,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.04,
-   "lowerDark": 0.086
+   "lowerDark": 0.087,
+   "toneFaults": []
   },
   {
    "probe": "30-a20-e",
@@ -1437,8 +1618,10 @@
    "lens": 11.055,
    "height": 2.583,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.033,
-   "lowerDark": 0.061
+   "lowerDark": 0.061,
+   "toneFaults": []
   },
   {
    "probe": "31-story-s",
@@ -1452,7 +1635,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "31-story-m",
@@ -1466,7 +1650,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "31-story-e",
@@ -1480,7 +1665,8 @@
    "centre": 0,
    "lens": null,
    "height": null,
-   "tilt": 0
+   "tilt": 0,
+   "intent": null
   },
   {
    "probe": "32-b12-s",
@@ -1495,8 +1681,10 @@
    "lens": 11.886,
    "height": 2.396,
    "tilt": 0,
-   "dark": 0.08,
-   "lowerDark": 0.053
+   "intent": "day",
+   "dark": 0.079,
+   "lowerDark": 0.053,
+   "toneFaults": []
   },
   {
    "probe": "32-b12-m",
@@ -1511,8 +1699,10 @@
    "lens": 11.43,
    "height": 2.396,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.085,
-   "lowerDark": 0.053
+   "lowerDark": 0.053,
+   "toneFaults": []
   },
   {
    "probe": "32-b12-e",
@@ -1527,8 +1717,10 @@
    "lens": 11.088,
    "height": 2.396,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.088,
-   "lowerDark": 0.08
+   "lowerDark": 0.08,
+   "toneFaults": []
   },
   {
    "probe": "33-story-s",
@@ -1543,8 +1735,10 @@
    "lens": null,
    "height": 3.258,
    "tilt": 0,
-   "dark": 0.076,
-   "lowerDark": 0.125
+   "intent": "day",
+   "dark": 0.069,
+   "lowerDark": 0.119,
+   "toneFaults": []
   },
   {
    "probe": "33-story-m",
@@ -1559,8 +1753,10 @@
    "lens": null,
    "height": 3.253,
    "tilt": 0,
-   "dark": 0.273,
-   "lowerDark": 0.399
+   "intent": "day",
+   "dark": 0.311,
+   "lowerDark": 0.418,
+   "toneFaults": []
   },
   {
    "probe": "33-story-e",
@@ -1575,8 +1771,10 @@
    "lens": null,
    "height": 3.487,
    "tilt": 0,
-   "dark": 0.099,
-   "lowerDark": 0.193
+   "intent": "day",
+   "dark": 0.103,
+   "lowerDark": 0.207,
+   "toneFaults": []
   },
   {
    "probe": "34-story-s",
@@ -1591,8 +1789,10 @@
    "lens": null,
    "height": 1.678,
    "tilt": 0,
-   "dark": 0.023,
-   "lowerDark": 0
+   "intent": "day",
+   "dark": 0.024,
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "34-story-m",
@@ -1607,8 +1807,10 @@
    "lens": null,
    "height": 1.649,
    "tilt": 0,
-   "dark": 0.017,
-   "lowerDark": 0
+   "intent": "day",
+   "dark": 0.027,
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "34-story-e",
@@ -1623,8 +1825,10 @@
    "lens": null,
    "height": 1.728,
    "tilt": 0,
-   "dark": 0.021,
-   "lowerDark": 0.003
+   "intent": "day",
+   "dark": 0.025,
+   "lowerDark": 0.007,
+   "toneFaults": []
   },
   {
    "probe": "35-story-s",
@@ -1639,8 +1843,10 @@
    "lens": null,
    "height": 1.715,
    "tilt": 0,
-   "dark": 0.004,
-   "lowerDark": 0
+   "intent": "day",
+   "dark": 0.005,
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "35-story-m",
@@ -1655,8 +1861,10 @@
    "lens": null,
    "height": 1.798,
    "tilt": 0,
-   "dark": 0.004,
-   "lowerDark": 0
+   "intent": "day",
+   "dark": 0.007,
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "35-story-e",
@@ -1671,8 +1879,10 @@
    "lens": null,
    "height": 1.77,
    "tilt": 0,
-   "dark": 0.006,
-   "lowerDark": 0
+   "intent": "day",
+   "dark": 0.007,
+   "lowerDark": 0,
+   "toneFaults": []
   },
   {
    "probe": "36-story-s",
@@ -1687,8 +1897,10 @@
    "lens": null,
    "height": 23.272,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.02,
-   "lowerDark": 0.041
+   "lowerDark": 0.041,
+   "toneFaults": []
   },
   {
    "probe": "36-story-m",
@@ -1703,8 +1915,10 @@
    "lens": null,
    "height": 23.272,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.021,
-   "lowerDark": 0.042
+   "lowerDark": 0.042,
+   "toneFaults": []
   },
   {
    "probe": "36-story-e",
@@ -1719,8 +1933,10 @@
    "lens": null,
    "height": 23.272,
    "tilt": 0,
+   "intent": "day",
    "dark": 0.023,
-   "lowerDark": 0.044
+   "lowerDark": 0.044,
+   "toneFaults": []
   }
  ]
 }
