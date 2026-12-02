@@ -6,6 +6,15 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-01: the ray-march box clips the sides of some flame volumes (KB-VFX-FLAMEBOX1, vfx)
+
+- **Repro.** Import `surfaceFlame` and `zone` from `packages/vfx/test/flame-zone-twin.js`. For
+  `surfaceFlame({ L: 2, fp: [1, 1], time: 2, seed: 3 })`, `zone([1.2, 1.28, 0.08], flame).density` is 1.
+  The 1.2 m x coordinate is on the box face, where density should already be zero.
+- **Cause.** The ray-march box adds a margin of `0.2 * L + 0.3 * min(footprint)` beyond each footprint edge.
+  The flame density can extend farther as its width varies with height and time. The ray march ends at the box
+  and cuts off the remaining density.
+
 ### Fixed 2026-12-01: a kept lightmap bake lit a changed mesh wrongly, with no error (KB-LIGHTMAP-STALEBAKE1, lightmap)
 
 - **Repro:** before the fix, bake a glTF model's mesh, `encodeLightmap` it, change the mesh (move a vertex, re-pack its
