@@ -14817,3 +14817,27 @@ The tests check sample timing, seed replay, MIDI-pitch tuning, ring decay, speed
 joint scheduling. These are production models with authored parameters. They have no field-calibrated SPL, measured
 impulse responses or comparative listening results. The command-line exporter accepts 32, 44.1 or 48 kHz, masters
 the PCM with the mixer, and optionally runs local FFmpeg for VBR MP3. No change to core or stage.
+
+## Film page load: Last Train draft 02, chapter 4 (2026-12-02)
+
+Measured on the render PC (RTX A6000, 48 GB), through the render runner, at 1920 x 1080 draft quality, on 45a88c07b0
+(job 001e, `logs/20261202-054308-001e-d2a-chapter-full-4.log` in the jobs folder) and, for the forest's CPU steps, in
+Node on the same machine (job 0010, `examples/showcase-films/last-train-load-timing.mjs`). Page times come from the job
+log's real-time stamps: the shot tool stands the page's own clock still. KB-LOOK-HEROBUDGET1, KB-TERRAIN-SETTLEWAKE1.
+
+| Measure | Value |
+| --- | --- |
+| Scene initialisation (engine created to scene built) | 68 s |
+| First terrain settle (`TerrainStream.settle`, every near and far tile loaded and uploaded) | 3 s |
+| Time to first frame (engine created to frame 1 encoded; its GPU work done about 25 s later) | 72 s |
+| Render rate after the first frame | about 2.6 frames/s (4,704 frames in 24.5 min) |
+| Forest, CPU (Node): species shares (BiomeWorld, 4 km at 4 m) | 2.7 s |
+| Forest, CPU (Node): stand plans and openness bands, 30 plans, 6,536,196 candidates | 0.12 s |
+| Forest, CPU (Node): the 30 stands' tree meshes (`coniferLevels`, 4,000 to 70,000 triangles a tree's rings) | 33.0 s |
+| Hero search (CPU placement of every stand near a 784-point path, `heroStand`) | 3.0 s |
+| Hero builds | 0.07 s for the trees found (chapter 4's lenses pass no tree: 0 heroes) |
+| JS heap | 2.6 GB at load, 2,595 MB at frame 480, 2,601 MB from frame 1,920 to the end: no growth |
+| GPU memory made after the engine started (`@margoengine/inspector/frame`) | 15.1 GB at load, 16.8 GB after frame 1, flat to the end |
+
+Owed: one frame's triangles and draws and the hero search's nearest tree, logged by the page since ce01f31e65 (job
+077 re-runs chapter 4 for them).
