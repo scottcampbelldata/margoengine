@@ -15,8 +15,10 @@ import { LocalExposure } from '@margoengine/tonemap/local';
 import { Label, Panel, Ui, UiRenderer } from '@margoengine/ui';
 import { demoStatus } from '../demo-status.ts';
 
-// The engine's clamp (@margoengine/math): bounds when given, else 0 to 1.
-export { clamp } from '@margoengine/math/mathutils';
+// The engine's clamp (@margoengine/math): bounds when given, else 0 to 1. Imported, not only re-exported: ease below
+// calls it, and `export ... from` makes no binding in this module (KB-FILM-CLAMPREF1).
+import { clamp } from '@margoengine/math/mathutils';
+export { clamp };
 export const mix = (a, b, t) => a + (b - a) * t;
 export const blend = (a, b, t) => a.map((x, i) => mix(x, b[i], t));
 export const ease = (t) => {
