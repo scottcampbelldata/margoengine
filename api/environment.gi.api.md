@@ -133,6 +133,7 @@ interface LightProbeOptions {
     name?: string;
     live?: LiveReflectionOptions;
     liveVolume?: LiveVolumeOptions;
+    follow?: ProbeFrame;
 }
 
 class LightProbes extends ShaderEffect {
@@ -163,7 +164,9 @@ class LightProbes extends ShaderEffect {
     protected entries(): GPUBindGroupEntry[];
     protected patch(source: string, group: number): string;
     protected hooks(group: number): PBRHooks;
-    add(model: LightingTarget): () => void;
+    add(model: LightingTarget, options?: {
+        capture?: boolean;
+    }): () => void;
     addCapture(plugin: ProbeCapturePlugin, options?: ProbeCaptureOptions): () => void;
     setup(engine: EngineKernel): void;
     onDeviceRestored(engine: EngineKernel): void;
@@ -214,6 +217,10 @@ interface ProbeCaptureOptions {
 interface ProbeCapturePlugin {
     readonly name: string;
     registerPasses?(graph: FrameGraph): void;
+}
+
+interface ProbeFrame {
+    readonly matrix: ArrayLike<number>;
 }
 
 interface ProbeSkyLight extends ProbeCapturePlugin {
