@@ -63,7 +63,9 @@ export function phoneSettings(seconds, maxBytes = 30e6) {
 }
 
 const ffmpegPath = () => process.env.MARGO_FFMPEG || 'ffmpeg';
-const ff = (args) => execFileSync(ffmpegPath(), ['-v', 'error', '-y', ...args], { maxBuffer: 1 << 26, timeout: 4 * 3600_000 });
+/** The null device a measuring pass writes to: ffmpeg 9 on Windows refused `-` there ("Error opening output file -"). */
+export const nullOutput = (platform = process.platform) => (platform === 'win32' ? 'NUL' : '/dev/null');
+const ff = (args, cwd) => execFileSync(ffmpegPath(), ['-v', 'error', '-y', ...args], { cwd, maxBuffer: 1 << 26, timeout: 4 * 3600_000 });
 const probeSeconds = (file) => {
   const ffprobe = join(dirname(ffmpegPath()), basename(ffmpegPath()).replace(/ffmpeg/i, 'ffprobe'));
   return Number(
@@ -86,9 +88,11 @@ export function writeSheet(edit, cut, out, { columns = 10, width = 320 } = {}) {
 export function writeDarkest(frames, out, { count = 5, gap = 2, fps = 24 } = {}) {
   const work = mkdtempSync(join(tmpdir(), 'margo-darkest-'));
   try {
-    const stats = join(work, 'yavg.txt').replace(/\\/g, '/');
-    ff(['-framerate', String(fps), '-i', join(frames, 'frames', 'frame_%04d.png'), '-vf',
-      `scale=192:-2,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=${stats.replace(/^([A-Za-z]):/, '$1\\:')}`, '-f', 'null', '-']);
+    // The measures go to yavg.txt in the work folder, named relative to it: a drive letter's colon would need two levels
+    // of filtergraph escaping (ffmpeg read `C\:/...` as an option name).
+    ff(['-framerate', String(fps), '-i', resolve(frames, 'frames', 'frame_%04d.png'), '-vf',
+      'scale=192:-2,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=yavg.txt', '-f', 'null', nullOutput()], work);
+    const stats = join(work, 'yavg.txt');
     const lumas = [...readFileSync(stats, 'utf8').matchAll(/YAVG=([\d.]+)/g)].map((m) => Number(m[1]));
     const picked = darkestFrames(lumas, { count, gap: Math.round(gap * fps) });
     const inputs = picked.flatMap((p) => ['-i', join(frames, 'frames', frameName(p.frame))]);
@@ -109,7 +113,7 @@ export function writePhone(cut, out, { maxBytes = 30e6 } = {}) {
     log = join(work, 'pass');
   const video = ['-i', cut, '-vf', `scale=${settings.width}:${settings.height}`, '-c:v', 'libx264', '-preset', 'slow', '-b:v', `${settings.videoKbps}k`, '-passlogfile', log];
   try {
-    ff([...video, '-pass', '1', '-an', '-f', 'mp4', process.platform === 'win32' ? 'NUL' : '/dev/null']);
+    ff([...video, '-pass', '1', '-an', '-f', 'mp4', nullOutput()]);
     ff([...video, '-pass', '2', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', `${settings.audioKbps}k`, '-movflags', '+faststart', out]);
   } finally {
     rmSync(work, { recursive: true, force: true });

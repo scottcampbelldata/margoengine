@@ -3,7 +3,7 @@
 // a sheet per edit span, the five darkest frames of a chapter, a phone copy under 30 MB, a preview of the first 233 s).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { darkestFrames, phoneSettings, spanMiddles, timecode } from '../tools/shot/review.mjs';
+import { darkestFrames, nullOutput, phoneSettings, spanMiddles, timecode } from '../tools/shot/review.mjs';
 import { editUntil } from '../tools/shot/film.mjs';
 
 const edit = {
@@ -52,4 +52,9 @@ test('editUntil takes an edit up to a span boundary, with the narration that sta
   assert.throws(() => editUntil(edit, 12), /falls inside a span; take 10 s or 14 s/);
   assert.throws(() => editUntil(edit, 0), /above 0/);
   assert.equal(editUntil(edit, 20).picture.length, 3);
+});
+
+test('a measuring pass writes to the platform null device, never `-` (ffmpeg 9 on Windows refused it)', () => {
+  assert.equal(nullOutput('win32'), 'NUL');
+  assert.equal(nullOutput('linux'), '/dev/null');
 });
