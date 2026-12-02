@@ -87,6 +87,12 @@ const ops = {
         },
       });
     send({ event: 'request', path: servedPath(file) });
+    // The page's memory through the render, every minute, for the job log (docs/limits.md, Native render memory).
+    const mb = (bytes) => Math.round(bytes / 1048576);
+    setInterval(() => {
+      const m = process.memoryUsage();
+      console.info(`native memory: heap ${mb(m.heapUsed)} MB, array buffers ${mb(m.arrayBuffers)} MB, external ${mb(m.external)} MB, resident ${mb(m.rss)} MB`);
+    }, 60_000).unref();
     for (const script of scripts) (0, eval)(script.content ?? `(${script.source})(${JSON.stringify(script.arg)})`);
     recording = true;
     const pageURL = pathToFileURL(file).href;

@@ -768,6 +768,12 @@ Margo's. Native renders run as render-runner jobs on the dev PC, never on a lapt
   CSS) run in it as their source, as Playwright runs them, so the shot clock, capture, overlay, dither, hashes and
   determinism check are the browser render's own code. The page's files load from disk as the dev server serves them
   (the checkout, `/asset-library/`, `/film-cache/`, `/@fs/`), each recorded as a loaded input for the film cache.
+- `tools/shot/native-memory.mjs --out <dir> [--target-gib 24]` measures how large hero-tree geometry grows in the
+  native renderer (KB-LOOK-HEROBUDGET1): Last Train's costliest hero, drawn again and again as core meshes as
+  `ConiferStands.heroes` makes them, with the hero bytes as the budget counts them, the V8 heap, the ArrayBuffer total,
+  resident memory and GPU memory after each, up to the target or the first limit met (an ArrayBuffer, GPU memory,
+  another GPU error, a lost device), into `native-memory.json`. The page process also logs its heap, ArrayBuffer and
+  resident memory every minute (`native memory:` lines in the job log).
 - `film.mjs render|assemble|plan --native` renders a film's shots this way, with the same cache, records and checks.
   Every shot's state records its `renderer` (`browser`, the default for a record without one, or `native`); a shot or
   draft from the other renderer is not current (`shotStatus`, `draftStatus`, the assembly's stale check), so a cut is

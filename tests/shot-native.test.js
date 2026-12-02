@@ -114,3 +114,11 @@ test('a failed native render exits non-zero, a finished one with 0', () => {
   assert.match(failed.stderr, /native render failed: .*gpu-error: planted/);
   assert.equal(run('').status, 0);
 });
+
+test('the memory measure names the limit it met: an ArrayBuffer, GPU memory, another GPU error, a lost device', async () => {
+  const { ceilingOf } = await import('../tools/shot/native-memory.mjs');
+  assert.equal(ceilingOf(new RangeError('Array buffer allocation failed')), 'array-buffer');
+  assert.equal(ceilingOf(new NativeFailure('gpu-error', 'GPUOutOfMemoryError: Out of memory')), 'gpu-out-of-memory');
+  assert.equal(ceilingOf(new NativeFailure('gpu-error', 'GPUValidationError: bad')), 'gpu-error');
+  assert.equal(ceilingOf(new NativeFailure('gpu-device-lost', 'unknown: reset')), 'gpu-device-lost');
+});
