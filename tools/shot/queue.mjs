@@ -12,8 +12,9 @@
 // done/<name>.json or failed/<name>.json.
 //
 // The runner never runs a job on stale code. It takes a stamp of its own code when it starts (the files of this folder
-// and the checkout's commit) and compares it again before it claims each job and at every poll; once the checkout has
-// moved it claims nothing more and exits, and the scheduled task starts it again on the new code (docs/shots.md,
+// and the checkout's commit) and compares it again before it claims each job (never while idle, so a busy main does not
+// keep restarting it); once the checkout has moved it claims nothing more and exits, and its starter brings it to the new
+// code (docs/shots.md,
 // Render queue). Each job's shot tool already starts as a new process from the checkout.
 import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
@@ -281,7 +282,7 @@ export async function runJob(
 /**
  * Runs every queued job, one at a time, then returns (or, with `watch`, looks again every `pollMs`). One runner per
  * queue: a runner.pid file names the live runner, and a second one exits at once. It takes `codeStamp()` at its start
- * and compares it again before it claims each job and at every poll: once they differ (the checkout moved) it claims
+ * and compares it again before it claims each job (not while idle): once they differ (the checkout moved) it claims
  * nothing more and resolves CODE_CHANGED, so the job is checked and run by a runner on the new code. Every
  * `parentMs` it checks `parentAlive()`: once the process that started it is gone it ends the running job's shot and
  * browser (the job fails as stopped), claims nothing more and resolves PARENT_GONE.
@@ -342,7 +343,7 @@ export async function runQueue({
   try {
     for (;;) {
       if (gone()) return PARENT_GONE;
-      if (moved()) return CODE_CHANGED;
+      // The code is compared only when a job waits: an idle runner never restarts, however often main moves.
       for (const name of queuedJobs(queue)) {
         if (gone()) return PARENT_GONE;
         if (moved()) return CODE_CHANGED;

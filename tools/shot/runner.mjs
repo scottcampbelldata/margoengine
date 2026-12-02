@@ -23,11 +23,15 @@ const queue = resolve(values.queue ?? join(repo, '.lane', 'queue'));
 console.log(`${new Date().toISOString()} the render runner watches ${queue}`);
 // CODE_CHANGED or PARENT_GONE end with 0 (runner-start.cmd starts a runner on the new code); another runner already
 // serving the folder ends with 3, so the starter waits for Scott instead of starting this one again every 5 seconds.
-// --follow-origin (runner-start.cmd): the code stamp also holds main's commit on origin, so once main moves the runner
-// claims nothing more and exits, and runner-start.cmd pulls, builds and starts it again before the next job.
+// --follow-origin (runner-start.cmd): the code stamp also holds main's commit on origin, so when a job waits and main has
+// moved, the runner leaves the job, exits, and runner-start.cmd brings its checkout to main, builds and starts it again.
+// An idle runner never restarts (queue.mjs). A failed look at origin keeps the last commit seen: a network blip is not
+// a move.
+let lastOrigin = 'origin not reached';
 const originMain = () => {
   const head = spawnSync('git', ['ls-remote', 'origin', 'refs/heads/main'], { cwd: repo, encoding: 'utf8', timeout: 30_000, windowsHide: true });
-  return head.status === 0 ? head.stdout.split(/\s/)[0] : 'origin not reached';
+  if (head.status === 0 && head.stdout.trim()) lastOrigin = head.stdout.split(/\s/)[0];
+  return lastOrigin;
 };
 const codeStamp = () => `${runnerCodeStamp({ repo })}${values['follow-origin'] ? ` ${originMain()}` : ''}`;
 if ((await runQueue({ queue, repo, watch: true, codeStamp })) === undefined) {

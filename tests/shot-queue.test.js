@@ -292,17 +292,14 @@ test('runQueue: a checkout that moves while a job runs leaves the next job for a
   }
 });
 
-test('runQueue --watch: an idle runner exits at its next poll once its code changes', { timeout: 20_000 }, async () => {
+// main moves many times a day; a runner that restarted (reinstall and rebuild) on every move while idle never settled
+// (2026-12-01, 32 pushes in 40 minutes). An idle runner keeps watching however often its code moves, and goes to the
+// new code only when a job is waiting, without claiming it.
+test('runQueue --watch: an idle runner keeps watching while its code moves, and exits for new code only when a job waits', { timeout: 20_000 }, async () => {
   const s = scratch();
   try {
-    // The runner stamps its code at its start and at each poll: wait for two polls that saw it unchanged.
-    let calls = 0,
-      polledTwice;
-    const twoPolls = new Promise((r) => (polledTwice = r));
-    const codeStamp = () => {
-      if (++calls === 3) polledTwice();
-      return runnerCodeStamp({ dir: join(s.repo, 'tools', 'shot'), repo: s.repo });
-    };
+    let stamp = 'a';
+    const codeStamp = () => stamp;
     const lines = [];
     const watching = runQueue({
       queue: s.queue,
@@ -312,10 +309,12 @@ test('runQueue --watch: an idle runner exits at its next poll once its code chan
       log: (line) => lines.push(line),
       codeStamp,
     });
-    await twoPolls;
-    assert.ok(existsSync(join(s.queue, 'runner.pid')), 'still watching while the code stays');
-    appendFileSync(join(s.repo, 'tools', 'shot', 'queue.mjs'), '// the next commit\n');
+    stamp = 'b'; // main moved while nothing was queued
+    await new Promise((r) => setTimeout(r, 300)); // about 15 polls at 20 ms
+    assert.ok(existsSync(join(s.queue, 'runner.pid')), 'still watching after its code moved with nothing to do');
+    s.add('1-waiting.json', job({ shot: 'shots/touch-0.json' }));
     assert.equal(await watching, CODE_CHANGED);
+    assert.deepEqual(queuedJobs(s.queue), ['1-waiting.json'], 'the job is left for the runner on the new code');
     assert.ok(!existsSync(join(s.queue, 'runner.pid')));
   } finally {
     s.done();
