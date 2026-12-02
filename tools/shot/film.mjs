@@ -235,6 +235,11 @@ export function staleMessage(what, stale) {
   return `${what} were rendered from inputs that changed since (or never recorded them); render them again first:\n${lines.join('\n')}`;
 }
 
+/** Fails closed: a render that kept no frame is no render, whatever its exit (AGENTS.md, gates fail closed). */
+export function requireFrames(render, name) {
+  if (!(render?.frames > 0)) throw Object.assign(new Error(`${name}: the render kept no frame`), { code: 'NO_FRAMES' });
+}
+
 /** The baseline commit and environment a render job ran on, as the runner sets them (MARGO_BASELINE, MARGO_ENVIRONMENT). */
 export function runOn(env = process.env) {
   return {
@@ -495,6 +500,7 @@ async function main() {
       mkdirSync(join(cache, shot.name), { recursive: true });
       const begin = Date.now(),
         draft = await shoot(parseShot(shotFile), { out: join(cache, shot.name, 'draft'), runs: 1 });
+      requireFrames(draft, shot.name);
       const record = { shotFile, inputs: hashInputs(draft.loaded, { library }), tool, browser: draft.browser?.version ?? null, ...runOn() };
       const rates = { ...(state?.rates ?? DEFAULT_RATES), draft: (Date.now() - begin) / 1000 / draft.frames };
       writeFileSync(stateFile(shot), JSON.stringify({ ...(state ?? {}), draft: record, rates }, null, 1) + '\n');

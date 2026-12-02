@@ -25,6 +25,8 @@ export function checkBake(result) {
   for (const name of Object.keys(result.files))
     if (!/^[\w.-]+$/.test(name) || name.startsWith('.') || name === 'manifest.json')
       throw new TypeError(`bake file name ${JSON.stringify(name)} must be a plain file name`);
+  // Fails closed: a bake that baked nothing is no bake.
+  if (!result.manifest.entries.length) throw new TypeError('the page baked no lightmap: its manifest lists no entries');
   for (const entry of result.manifest.entries)
     if (!(entry?.file in result.files)) throw new TypeError(`the manifest names ${entry?.file}, which the bake did not give`);
   return result.manifest.entries;
@@ -40,9 +42,14 @@ export async function bakePage(path, { out, passes = null, only = null, log = co
       const { page } = browser;
       await page.setViewportSize({ width: 640, height: 360 });
       page.on('console', (m) => m.type() === 'error' && log(`page: ${m.text()}`));
+      // Fails closed and fast: a page that throws while loading never offers its bake; stop at its error, not a timeout.
+      let failed;
+      const failure = new Promise((_, reject) => (failed = reject));
+      failure.catch(() => {});
+      page.on('pageerror', (e) => failed(Object.assign(new Error(`the page threw while loading: ${e.message}`), { code: 'PAGE_ERROR' })));
       const origin = `http://127.0.0.1:${browser.server.config.server.port}`;
       await page.goto(`${origin}/${path}?capture=1&bake=1`, { waitUntil: 'load', timeout: 300000 });
-      await page.waitForFunction(() => globalThis.showcase?.bake, null, { timeout: 300000 });
+      await Promise.race([page.waitForFunction(() => globalThis.showcase?.bake, null, { timeout: 300000 }), failure]);
       return page.evaluate(
         async ({ passes, only }) => {
           const { files, manifest } = await globalThis.showcase.bake({

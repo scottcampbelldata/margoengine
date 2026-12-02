@@ -24,10 +24,13 @@ function runCommand(program, args, { cwd, allowFail = false } = {}) {
   return (result.stdout ?? '').trim();
 }
 
-/** Installs and builds a new snapshot: `npm ci`, then every package's build (its size records may fail; the code stands). */
+/**
+ * Installs and builds a new snapshot: `npm ci`, then every package's build. Fails closed (AGENTS.md, every mandatory gate
+ * fails closed): an install or build that fails fails the job, and the half-made snapshot is never marked ready.
+ */
 export function prepareSnapshot(dir, { run = runCommand } = {}) {
   run('npm', ['ci', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: dir });
-  run(process.execPath, ['scripts/build-modern.js', '--precompiled'], { cwd: dir, allowFail: true });
+  run(process.execPath, ['scripts/build-modern.js', '--precompiled'], { cwd: dir });
 }
 
 /** A commit name a job may give: 7 to 40 hex digits. */

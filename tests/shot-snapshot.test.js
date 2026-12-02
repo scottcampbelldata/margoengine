@@ -152,3 +152,30 @@ test('a cut whose shots were rendered on different baselines is refused', () => 
   assert.match(mixedBaselines(film, 'draft', (s) => states[s.name]), /\(unrecorde: c/);
   assert.ok(existsSync('tools/shot/snapshot.mjs'));
 });
+
+// Every mandatory gate fails closed (AGENTS.md, Scott 2026-12-02): a snapshot that fails to install or build fails the
+// job and is never marked ready; a render that kept no frame fails; a bake that baked nothing fails.
+import { requireFrames } from '../tools/shot/film.mjs';
+import { checkBake } from '../tools/shot/bake.mjs';
+import { prepareSnapshot } from '../tools/shot/snapshot.mjs';
+
+test('a snapshot whose build fails fails the job, never marked ready; empty renders and bakes fail', () => {
+  const root = mkdtempSync(join(tmpdir(), 'margo-snap-'));
+  try {
+    const { repo, commits } = repoWithCommits(root, 1);
+    const snapshots = join(root, 'snapshots');
+    const failingBuild = (dir) =>
+      prepareSnapshot(dir, {
+        run: (program, args) => {
+          if (args.includes('scripts/build-modern.js')) throw new Error('build-modern.js failed (1)');
+        },
+      });
+    assert.throws(() => ensureSnapshot(commits[0], { root: snapshots, repo, prepare: failingBuild }), /build-modern\.js failed/);
+    assert.ok(!existsSync(join(snapshots, commits[0], READY)), 'a failed build is not marked ready');
+    assert.throws(() => requireFrames({ frames: 0 }, 'full-4'), (e) => e.code === 'NO_FRAMES');
+    requireFrames({ frames: 4704 }, 'full-4');
+    assert.throws(() => checkBake({ files: {}, manifest: { entries: [] } }), /baked no lightmap/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
