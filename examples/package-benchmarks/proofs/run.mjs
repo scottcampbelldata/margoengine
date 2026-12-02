@@ -10,6 +10,7 @@
 // that a fresh install lacks.
 // Run after `npm run build:packages` (proofs import @margoengine/core and some package builds from dist).
 import { spawn } from 'node:child_process';
+import { proofOutcome } from './proof-outcome.mjs';
 import { readdirSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { resolve } from 'node:path';
@@ -47,7 +48,10 @@ function run(name) {
       err = '';
     child.stdout.on('data', (chunk) => (out += chunk));
     child.stderr.on('data', (chunk) => (err += chunk));
-    child.on('close', (code) => {
+    let settled = false;
+    const finish = (code, signal, spawnError = null) => {
+      if (settled) return;
+      settled = true;
       const short = (ref) => (ref === 'working tree' ? 'tree' : ref.replace(/^([0-9a-f]{7})[0-9a-f]{33}$/, '$1'));
       const pairs = [
         ...new Set(
@@ -55,19 +59,25 @@ function run(name) {
         ),
       ];
       const historical = out.match(/^HISTORICAL: (.*)$/m)?.[1];
-      const failure = code
-        ? (err.match(/^(AssertionError|\w*Error)\b.*$/m)?.[0] ?? err.trim().split('\n').at(-1) ?? `exit ${code}`)
-        : '';
+      // Only a proof that exits 0 by itself passes: killed (code null), unstarted or historical under --current fails.
+      const { result, failure: why } = proofOutcome({ code, signal, spawnError, historical, current });
+      const failure =
+        why ??
+        (result === 'FAIL'
+          ? (err.match(/^(AssertionError|\w*Error)\b.*$/m)?.[0] ?? err.trim().split('\n').at(-1) ?? `exit ${code}`)
+          : '');
       done({
         name,
         refs: pairs.join(', ') || '-',
         // An ongoing guarantee always runs (from baselines/), so HISTORICAL in --current is a failure.
-        result: code || (current && historical) ? 'FAIL' : historical ? 'HISTORICAL' : 'PASS',
+        result,
         seconds: ((performance.now() - start) / 1000).toFixed(0),
-        note: historical ?? failure.slice(0, 160),
-        log: code ? err.slice(-4000) : '',
+        note: (result === 'HISTORICAL' ? historical : failure).slice(0, 160),
+        log: result === 'FAIL' ? err.slice(-4000) : '',
       });
-    });
+    };
+    child.on('error', (error) => finish(null, null, error));
+    child.on('close', (code, signal) => finish(code, signal));
   });
 }
 

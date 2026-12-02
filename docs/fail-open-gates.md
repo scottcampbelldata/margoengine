@@ -9,7 +9,7 @@ regression test that plants the failing condition, and strike it from this list 
 
 | # | Where | Condition | How it fails open | Severity |
 |---|---|---|---|---|
-| 1 | `examples/package-benchmarks/proofs/run.mjs:50,65` | killed / interrupted | `close(code)` uses `code \|\| ...`; a proof killed by a signal has `code === null` and reports PASS; no `error` handler. Runs in verify (`proofs --current`). | high |
+| ~~1~~ | ~~`examples/package-benchmarks/proofs/run.mjs:50,65`~~ | ~~killed / interrupted~~ | ~~`close(code)` uses `code \|\| ...`; a proof killed by a signal has `code === null` and reports PASS; no `error` handler. Runs in verify (`proofs --current`).~~ | ~~high~~ (fixed: proof-outcome.mjs, tests/proof-outcome.test.js) |
 | 2 | `scripts/verify.mjs:40` -> `scripts/wasm-blueprints.mjs:1529-1531` | tool not installed | `check:wasm-repro --where-toolchain` prints "not rebuilt here" and exits 0 with no or the wrong rustc. | high |
 | 3 | `scripts/support/fix-regression.mjs:22-24` | checker cannot start | any `git rev-list` error or 30 s timeout returns `[]`, so "a fix commit needs a regression test" passes. | high |
 | 4 | `scripts/verify.mjs:68` (test glob) | zero matched | 13 `examples/showcase-films/tests/*.test.mjs` and 11 `examples/package-benchmarks/*.test.js` match no gate glob and never run, yet fix-regression accepts them and known-bugs.md cites some. | high |
