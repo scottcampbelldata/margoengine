@@ -8,6 +8,7 @@ import { Engine, TransformStore } from '../../core/dist/extension.js';
 import { parseGLTF } from '../dist/pbr.js';
 import { hideInstances, instancing } from '../dist/pbr-instancing.js';
 import { Raycaster } from '../../bvh/dist/index.js';
+import { getSceneBounds, nodeOrigin } from '../dist/scene.js';
 import { instancedGLTF } from '../../../tests/support/instanced-gltf.js';
 
 const transforms = [{ t: [-2, 0, 0] }, { t: [0, 0, 0] }, { t: [3, 0, 0], s: [0.5, 0.5, 0.5] }];
@@ -77,6 +78,23 @@ test('a world box hides the instances whose origin lies in it; a bad hide is ref
     0,
     'a model with no instanced node hides none',
   );
+  model.dispose();
+  engine.dispose();
+});
+
+// nodeOrigin: a marker an exporter placed as an empty (Last Train C12's chute exit, C9's inrush source) has no geometry,
+// so the explainers' getSceneBounds threw "No geometry"; its origin is the point wanted.
+test('nodeOrigin gives an empty marker its world position after the model moved', async () => {
+  const { engine } = await scene();
+  const { doc, buffers } = instancedGLTF(transforms, { instanced: false });
+  doc.nodes.push({ name: 'Chute_Exit', translation: [1, 2, 3] });
+  doc.nodes[0].children = [doc.nodes.length - 1];
+  doc.scenes = [{ nodes: [0, 1, 2] }];
+  const model = parseGLTF(engine, doc, buffers);
+  const marker = model.nodes.find((n) => n.name === 'Chute_Exit');
+  model.root.setPosition([10, 0, 0]);
+  assert.deepEqual(nodeOrigin(engine, marker), [10 - 2 + 1, 2, 3], 'root, parent and own translation, ticked now');
+  assert.throws(() => getSceneBounds(engine, [marker]), /No geometry/, 'why bounds could not place it');
   model.dispose();
   engine.dispose();
 });

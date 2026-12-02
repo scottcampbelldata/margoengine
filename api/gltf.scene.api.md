@@ -73,6 +73,8 @@ export function nodeBounds(doc: BoundsDocument, name: string): {
     max: [number, number, number];
 };
 
+export function nodeOrigin(instance: EngineKernel, node: Mesh): [number, number, number];
+
 // Not exported from this entry, but used by the exports above:
 
 interface SceneBufferBase extends Pick<GeometryBuffers, 'vertex' | 'index'> {

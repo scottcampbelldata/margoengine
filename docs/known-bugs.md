@@ -6,6 +6,18 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-01: a fading scatter on a snow- or puddle-covered scene failed to compile (KB-SCATTER-WEATHERFADE1, scatter)
+
+- **Repro:** before the fix, `Snow.attach(engine)` (`@margoengine/weather/snow`) with any `Scatter` that fades between
+  its levels (`lodFade` above 0): "WGSL compile errors: unresolved value 'i'" in the scatter's colour pipelines; Last
+  Train's C10 avalanche gallery failed on its first render.
+- **Cause:** weather's surface entries rename core's fragment input to `weatherIn` and copy it to a mutable `var i`
+  (scene-patch.ts `patchFragment`); scatter added its dither line, and blades their colour clamp, straight after the
+  fragment's opening brace, ahead of that copy, where no `i` exists. (Blades' clamp silently did nothing there.)
+- **Fix:** `atFragmentStart` (packages/scatter/src/instances.ts) adds a line after the opening brace and after a
+  leading `var i=` copy where one is; the dither line and `positiveColor` use it. packages/scatter/test/weather-fade.test.js
+  builds a fading scatter on a snow-patched core shader and fails when anything reads `i` before the copy.
+
 ### Fixed 2026-12-01: Last Train's six machines explainers answered 404 and the two gallery explainers threw "No geometry" (KB-FILM-EXPLAINERS1, scenes/library, gltf, examples)
 
 - **Repro:** before the fix, last-train.html?explainer=c8-tunnelling (or C9, C12, C14, C15, C16): the page fetched
@@ -22,6 +34,9 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   check-inputs.mjs names any explainer folder that does not resolve (tests/film-explainer-assets.test.js,
   packages/scenes/test/asset-manifest.test.js). The masts are hidden one instance at a time by `hideInstances`
   (`@margoengine/gltf/pbr-instancing`, packages/gltf/test/hide-instances.test.js), by each instance's chainage.
+  C9's inrush source and C12's chute exit are markers (empties) with no geometry; `getSceneBounds` threw "No geometry"
+  on them. `nodeOrigin` (`@margoengine/gltf/scene`) gives a node's world origin; the explainers place markers with it
+  (packages/gltf/test/hide-instances.test.js).
 
 ### Open 2026-12-01: the ray-march box clips the sides of some flame volumes (KB-VFX-FLAMEBOX1, vfx)
 

@@ -244,3 +244,22 @@ export function nodeBounds(doc: BoundsDocument, name: string): { min: [number, n
   if (!(min[0] <= max[0])) throw new RangeError(`nodeBounds: node ${name} and its descendants hold no mesh`);
   return { min, max };
 }
+
+/**
+ * Where a node's origin stands in world space, its transforms brought up to date first: for a marker an exporter
+ * placed as an empty (a chute's exit, a spring in a tunnel face), which has no geometry for {@link getSceneBounds} to
+ * measure. Hidden nodes have a place too.
+ * @throws MargoError `disposed` for a disposed engine; TypeError for a node of another engine.
+ * @example
+ * const [x, y, z] = nodeOrigin(engine, model.nodes.find((n) => n.name === 'C12_Chute_Exit')!);
+ */
+export function nodeOrigin(instance: EngineKernel, node: Mesh): [number, number, number] {
+  if (instance.disposed) throw margoError('disposed', 'Engine disposed; create a new engine');
+  const engine = engineRuntime(instance);
+  node.check();
+  const mesh = meshRuntime(node);
+  if (mesh.engine !== engine) throw new TypeError('Foreign node; pass a node of a model loaded on this engine');
+  engine.store.tick(false);
+  const m = mesh.matrix ?? engine.store.matrices.subarray(mesh.id * 16, mesh.id * 16 + 16);
+  return [m[12], m[13], m[14]];
+}

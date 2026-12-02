@@ -1,7 +1,7 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 import { Geometry, PbrMaterial, type EngineKernel } from '@margoengine/core';
 export { ScatterInstances, type ScatterBatch } from './instances.js';
-import { centroid, freeLocation, positiveColor } from './instances.js';
+import { atFragmentStart, centroid, freeLocation, positiveColor } from './instances.js';
 export { randomPlacements, radialPlacements } from './candidates.js';
 export {
   PlacementLayout,
@@ -1691,7 +1691,7 @@ export class Scatter implements EnginePlugin {
           );
         if (fade)
           code =
-            code.replace(/(@fragment fn fragment[^{]+\{)/, '$1\n if(!lodVisible(i.clip.xy,i.lodFade)){discard;}') +
+            atFragmentStart(code, 'if(!lodVisible(i.clip.xy,i.lodFade)){discard;}') +
             fadeCode;
         if (this.uvs) code = texturedVertex(code, at + 3);
         if (this.uvs && cards > 0)

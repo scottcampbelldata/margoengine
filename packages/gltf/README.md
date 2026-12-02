@@ -205,6 +205,21 @@ const { min, max } = nodeBounds(doc, 'Curtain');
 console.log(max[1] - min[1]); // 1.04, the drop
 ```
 
+`nodeOrigin(engine, node)` from the same entry gives where a loaded node's origin stands in world space, its transforms
+brought up to date first: the point of a marker an exporter placed as an empty (a chute's exit, a spring in a tunnel
+face), which has no geometry for `getSceneBounds` to measure.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { nodeOrigin } from 'margoengine/gltf/scene';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
+const plough = await loadGLTF(engine, '/plough.glb');
+const exit = plough.nodes.find((n) => n.name === 'Chute_Exit');
+if (exit) console.log(nodeOrigin(engine, exit)); // [x, y, z], where the snow leaves the chute
+```
+
 ### Any file, without choosing a loader
 
 `loadAuto` from `@margoengine/gltf/auto` reads the file, runs the light loader with only the entries that file calls for,

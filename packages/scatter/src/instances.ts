@@ -102,9 +102,23 @@ export const centroid = '@interpolate(perspective,centroid)';
  * negative radiance). The vertex colours are never negative, so neither is a colour read inside the triangle.
  */
 export const positiveColor = (code: string): string =>
+  /@fragment fn fragment\(i:Output,/.test(code)
+    ? code.replace(
+        /@fragment fn fragment\(i:Output,([^{]+)\{/,
+        '@fragment fn fragment(varyings:Output,$1{\n var i=varyings;i.color=max(i.color,vec3f(0.0));',
+      )
+    : atFragmentStart(code, 'i.color=max(i.color,vec3f(0.0));');
+/**
+ * `code` with `line` (which reads the fragment input as `i`) at the top of its fragment function: after the opening
+ * brace, and after a leading copy of the input to a mutable `var i` where an earlier patch made one (weather's surface
+ * entries and {@link positiveColor} rename the parameter and copy it, so `i` exists only from that copy on). Before
+ * this, a fading scatter's dither line went in ahead of weather's copy and named an `i` that did not exist yet: every
+ * snow-covered fading scatter failed to compile (Last Train C10 and C20, KB-SCATTER-WEATHERFADE1).
+ */
+export const atFragmentStart = (code: string, line: string): string =>
   code.replace(
-    /@fragment fn fragment\(i:Output,([^{]+)\{/,
-    '@fragment fn fragment(varyings:Output,$1{\n var i=varyings;i.color=max(i.color,vec3f(0.0));',
+    /(@fragment fn fragment\([^{]*\{)(\s*var i=\w+;)?/,
+    (_, head: string, copy = '') => `${head}${copy}\n ${line}`,
   );
 /** The first @location a struct does not use: patches that add varyings to a shared struct must not collide. */
 export const freeLocation = (struct: string): number =>

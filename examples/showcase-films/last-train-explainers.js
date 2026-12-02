@@ -13,7 +13,7 @@ import { boxGeometry, applyMatrix4 } from '@margoengine/geometry';
 import { loadMargo } from '@margoengine/blender';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { hideInstances, instancing } from '@margoengine/gltf/pbr-instancing';
-import { getSceneBounds } from '@margoengine/gltf/scene';
+import { getSceneBounds, nodeOrigin } from '@margoengine/gltf/scene';
 import { Material, createMesh } from '@margoengine/materials';
 import { loadLibraryAsset } from '@margoengine/scenes/library';
 import { HOUSE, houseLabels } from './last-train-graphics.js';
@@ -281,10 +281,11 @@ async function play(kind, ctx) {
   };
   // Every loaded asset's build order, in load order (C4f: the centring's, then the arch stones').
   const order = loaded.flatMap((l) => l.json?.build_order ?? []);
+  // Where a marker the lane placed stands (an empty: C9's inrush source, C12's chute exit), in the world.
   const worldOf = (pattern) => {
     const list = picked(names, [pattern]).map((n) => nodes.get(n));
     if (!list.length) throw new Error(`The explainer's assets have no node ${pattern}`);
-    return mid(bounds(list));
+    return scale(list.map((n) => nodeOrigin(engine, n)).reduce(add), 1 / list.length);
   };
   switch (kind) {
     case 'build':
