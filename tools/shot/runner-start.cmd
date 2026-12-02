@@ -26,7 +26,10 @@ if not exist "%MARGO_RUNNER_CHECKOUT%\.git" (
 cd /d "%MARGO_RUNNER_CHECKOUT%"
 :again
 echo %date% %time% bringing the runner's checkout to main
-git pull -q --ff-only origin main
+rem The checkout is the runner's own: the build rewrites generated files in it, so a pull would stop with "Aborting"
+rem and the runner would loop on old code. Reset it to main instead.
+git fetch -q origin main
+git reset -q --hard FETCH_HEAD
 call npm ci --no-audit --no-fund --loglevel=error
 rem The build prints its failures here; a failing size gate still leaves the packages built, so the runner goes on.
 node scripts\build-modern.js --precompiled

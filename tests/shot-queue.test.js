@@ -473,3 +473,12 @@ test('runner.mjs watches the folder it is given, and stops with code 3 when anot
     rmSync(queue, { recursive: true, force: true });
   }
 });
+
+test('runner-start.cmd resets its own checkout to main instead of pulling (a build-dirtied checkout made pull abort in a loop)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const text = await readFile(new URL('../tools/shot/runner-start.cmd', import.meta.url), 'utf8');
+  const commands = text.split(/\r?\n/).filter((line) => !/^\s*rem\b/i.test(line));
+  assert.ok(!commands.some((line) => /\bgit\b.*\bpull\b/.test(line)), 'no git pull: the build rewrites generated files in the checkout');
+  assert.ok(commands.some((line) => /git fetch -q origin main/.test(line)));
+  assert.ok(commands.some((line) => /git reset -q --hard FETCH_HEAD/.test(line)));
+});
