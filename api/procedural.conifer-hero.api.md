@@ -28,9 +28,30 @@ export interface ConiferHeroSource {
     };
 }
 
+export interface HeroStandOptions {
+    readonly reach: number;
+    readonly height: number;
+    readonly radius?: number;
+    readonly clearing?: number;
+}
+
+export interface HeroTree {
+    readonly matrix: Float32Array;
+    readonly focus: [number, number, number][];
+}
+
 export function coniferHero(levels: ConiferHeroSource, options: ConiferHeroOptions): ConiferHero;
 
 export function heroFocus(points: readonly (readonly [number, number, number])[], matrix: ArrayLike<number>, offset?: number): [number, number, number][];
+
+export function heroStand(transforms: ArrayLike<number>, path: readonly (readonly [number, number, number])[], options: HeroStandOptions): {
+    heroes: HeroTree[];
+    clearings: {
+        center: [number, number];
+        radius: number;
+        falloff: number;
+    }[];
+};
 
 // Not exported from this entry, but used by the exports above:
 

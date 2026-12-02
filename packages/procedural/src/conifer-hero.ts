@@ -132,6 +132,71 @@ export function heroFocus(
   });
 }
 
+/** Options of {@link heroStand}. */
+export interface HeroStandOptions {
+  /** The tree's crown radius at scale 1, metres (half its `form.crownWidth`). Required. */
+  readonly reach: number;
+  /** The tree's height at scale 1, metres (`form.height`). Required. */
+  readonly height: number;
+  /** As {@link ConiferHeroOptions.radius}: how near a lens a card must come to become twigs and needles. Default 2.5. */
+  readonly radius?: number;
+  /** The bare radius of the clearing each hero leaves in its scatter, metres. Default 0.25. */
+  readonly clearing?: number;
+}
+
+/** One tree a lens passes, from {@link heroStand}. */
+export interface HeroTree {
+  /** Its column-major 4 x 4 world transform, as read. */
+  readonly matrix: Float32Array;
+  /** The path points that pass it, in its own frame: the `focus` of {@link coniferHero}. */
+  readonly focus: [number, number, number][];
+}
+
+/**
+ * The trees of a stand a lens passes close enough to need their hero level (KB-LOOK-HEROTREE1): every instance whose
+ * crown (a cylinder `reach` times its scale round its axis, from its foot to `height` times its scale) comes within
+ * `radius` of a point of a camera path. `transforms` are instance transforms as `readScatter` of
+ * `@margoengine/scatter/read` gives them, 16 floats each, from one read or several put together (an instance read
+ * twice, within a centimetre, counts once). Returns each such tree with the path points near it in its own frame, and
+ * one clearing per tree for the stand's scatter (`ScatterOptions.clearings`), so the scatter draws every tree but these
+ * and the heroes stand in their place.
+ * @throws RangeError for transforms not a multiple of 16 floats or a reach or height that is not positive.
+ * @example
+ * const { heroes, clearings } = heroStand(ring.transforms, cameraPath, { reach: form.crownWidth / 2, height: form.height });
+ */
+export function heroStand(
+  transforms: ArrayLike<number>,
+  path: readonly (readonly [number, number, number])[],
+  options: HeroStandOptions,
+): { heroes: HeroTree[]; clearings: { center: [number, number]; radius: number; falloff: number }[] } {
+  const { reach, height } = options ?? ({} as HeroStandOptions),
+    radius = options?.radius ?? 2.5,
+    bare = options?.clearing ?? 0.25;
+  if (!(transforms && transforms.length % 16 === 0)) throw new RangeError('heroStand: transforms are 16 floats each.');
+  for (const [name, v] of [['reach', reach], ['height', height], ['radius', radius], ['clearing', bare]] as const)
+    if (!(typeof v === 'number' && v > 0 && Number.isFinite(v))) throw new RangeError(`heroStand: ${name} must be positive.`);
+  const heroes: HeroTree[] = [],
+    clearings: { center: [number, number]; radius: number; falloff: number }[] = [],
+    seen: [number, number, number][] = [];
+  for (let o = 0; o < transforms.length; o += 16) {
+    const x = transforms[o + 12],
+      y = transforms[o + 13],
+      z = transforms[o + 14],
+      scale = Math.hypot(transforms[o + 4], transforms[o + 5], transforms[o + 6]);
+    if (seen.some((s) => Math.abs(s[0] - x) < 0.01 && Math.abs(s[1] - y) < 0.01 && Math.abs(s[2] - z) < 0.01)) continue;
+    seen.push([x, y, z]);
+    const near = path.filter(
+      (p) =>
+        Math.hypot(p[0] - x, p[2] - z) <= reach * scale + radius && p[1] >= y - radius && p[1] <= y + height * scale + radius,
+    );
+    if (!near.length) continue;
+    const matrix = Float32Array.from({ length: 16 }, (_, k) => transforms[o + k]);
+    heroes.push({ matrix, focus: heroFocus(near, matrix) });
+    clearings.push({ center: [x, z], radius: bare, falloff: 0 });
+  }
+  return { heroes, clearings };
+}
+
 /**
  * The hero level of a conifer built by `coniferLevels`: every near-ring card within `radius` of a focus point becomes
  * its twigs and needles (see the module header). Draw it in place of the near ring for the few trees a lens passes.

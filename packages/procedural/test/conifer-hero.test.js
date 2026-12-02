@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { coniferLevels } from '../dist/conifers.js';
-import { coniferHero, heroFocus } from '../dist/conifer-hero.js';
+import { coniferHero, heroFocus, heroStand } from '../dist/conifer-hero.js';
 
 const spruce = coniferLevels('norway-spruce', { age: 'pole', seed: 3 });
 
@@ -91,4 +91,23 @@ test('heroFocus takes world points into the instance frame', () => {
     [p] = heroFocus([[12, 3, -4]], m);
   assert.ok(Math.abs(p[0]) < 1e-9 && Math.abs(p[1] - 1) < 1e-9 && Math.abs(p[2] - 1) < 1e-9, `${p}`);
   assert.throws(() => heroFocus([[0, 0, 0]], new Array(16).fill(0)), RangeError);
+});
+
+test('heroStand picks the trees a camera path passes and clears them from their scatter', () => {
+  // Three trees at x 0, 10 and 40 on z 0, scale 1 (the middle one 1.5), yaw 0; read twice, as two reads put together.
+  const at = (x, s = 1) => [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, x, 0, 0, 1],
+    one = [...at(0), ...at(10, 1.5), ...at(40)],
+    transforms = Float32Array.from([...one, ...one]),
+    // A lens path at 1.6 m height passing 4 m from the first tree's axis and 3 m from the middle one's.
+    path = [[0, 1.6, 4], [5, 1.6, 4], [10, 1.6, 3]],
+    { heroes, clearings } = heroStand(transforms, path, { reach: 2, height: 20, radius: 2.5 });
+  assert.equal(heroes.length, 2, 'the trees at 0 and 10, each once; not the one at 40');
+  assert.deepEqual(clearings.map((c) => c.center), [[0, 0], [10, 0]]);
+  // The middle tree (scale 1.5) sees its path points in its own frame: 3 m off is 2 in its units.
+  const mid = heroes[1].focus.find((p) => Math.abs(p[0]) < 1e-6);
+  assert.ok(mid && Math.abs(mid[2] - 2) < 1e-6 && Math.abs(mid[1] - 1.6 / 1.5) < 1e-6, `${heroes[1].focus}`);
+  // A path above the crowns passes none.
+  assert.equal(heroStand(transforms, [[0, 40, 0]], { reach: 2, height: 20 }).heroes.length, 0);
+  assert.throws(() => heroStand(new Float32Array(5), path, { reach: 2, height: 20 }), RangeError);
+  assert.throws(() => heroStand(transforms, path, { reach: 0, height: 20 }), RangeError);
 });

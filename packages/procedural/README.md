@@ -1842,7 +1842,10 @@ golden-angle spiral, 40 to 70 degrees forward, all round the shoot for spruce an
 Douglas-fir, rounder higher in the crown (Stenberg et al. 1998). Pines bear them in fascicles of 2 or 5 and larches in
 tufts of 30; a larch out of leaf keeps spur-shoot knobs. The cedar's scale-leaf sprays stay cards. `heroFocus(points,
 transforms, offset)` takes world points (a camera path) into one scatter instance's frame from its column-major
-`readScatter` transform. Cost at a 2.5 m radius on a CPU: a pole Norway spruce with the lens at its crown's side
+`readScatter` transform. `heroStand(transforms, path, {reach, height, radius, clearing})` picks the instances of a stand
+(`readScatter` transforms, one read or several together) whose crown a camera path comes within `radius` of, each with
+its `focus`, and a clearing per tree for the stand's `ScatterOptions.clearings`, so the scatter draws the rest and the
+heroes stand in their place. Cost at a 2.5 m radius on a CPU: a pole Norway spruce with the lens at its crown's side
 replaces 1,845 cards with 3.8 million needles (7.8 million triangles, 7 s), a mature one 242 cards (1 million
 triangles); give it to the few trees a lens passes, not a stand.
 
