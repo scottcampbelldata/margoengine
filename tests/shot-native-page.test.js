@@ -296,3 +296,38 @@ test('a scaled-down drawImage is the area mean of what each pixel covers, so a m
   assert.deepEqual(draw(2).filter((_, i) => i % 4 === 0), [40, 72, 168, 200]);
   assert.deepEqual(draw(1), [120, 135, 7, 255]);
 });
+
+test('a second goto loads a new page, as a navigation does: a fresh clock, modules and globals', { skip: !windows && 'the page text uses the Windows UI face' }, async () => {
+  // A render's second pass reloads the shot's page in the same browser (render.mjs renderOnce); the native host kept
+  // the first page's process, so the driver kept its clock at the first pass's last frame and the engine's frame delta
+  // went negative (runner job 20261202-110000-016c-native-determinism).
+  process.env.MARGO_NATIVE_BINDING = 'tests/support/fake-webgpu.mjs';
+  const browser = await openNativeBrowser(),
+    errors = [];
+  try {
+    const { page } = browser,
+      url = `http://127.0.0.1:${browser.server.config.server.port}/tools/shot/test/native-page.html?image=/packages/headless/tests/fixtures/pngsuite/basn6a08.png`;
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.addInitScript(installShotDriver, { seed: 7, start: 1000, epoch: Date.UTC(2026, 0, 1), cell: [80, 45], cells: 1, out: [320, 180], msaa: 4, noise: [0], noiseSize: 1 });
+    const load = async () => {
+      await page.goto(url);
+      await page.waitForFunction(() => globalThis.__margoShot.queued > 0, null, { timeout: 60_000, polling: 50 });
+      return page.evaluate(() => ({ time: globalThis.__margoShot.time, random: globalThis.fixture.random }));
+    };
+    const first = await load(),
+      pid = browser.pid;
+    await page.evaluate(() => {
+      globalThis.__margoShot.frame(1483);
+      globalThis.leftOver = true;
+    });
+    const second = await load();
+    assert.deepEqual(second, first);
+    assert.equal(first.time, 1000);
+    assert.notEqual(browser.pid, pid);
+    assert.equal(await page.evaluate(() => globalThis.leftOver ?? null), null);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    delete process.env.MARGO_NATIVE_BINDING;
+  }
+});

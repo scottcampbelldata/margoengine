@@ -29,56 +29,16 @@ const bindingVersion = () => {
  * Starts a page process and opens its GPU. Resolves `{ page, hardware, server, close }` as openBrowser does; rejects with
  * code `no-webgpu-adapter` when Dawn finds no adapter (withRelaunch then tries a new process) and with the page's own
  * error otherwise. `plugins` are dev server plugins: their middleware takes the requests the page sends to the host's
- * routes (render.mjs frameSink's frame posts).
+ * routes (render.mjs frameSink's frame posts). Each `goto` after the first starts a new page process, as a browser's
+ * navigation starts a new document: nothing of the last page (its modules, its clock, its engine) carries over.
  */
 export async function openNativeBrowser({ plugins = [], adapter = process.env.MARGO_NATIVE_ADAPTER, heapMb = NATIVE_HEAP_MB, log = () => {} } = {}) {
-  const child = fork(join(import.meta.dirname, 'native-page.mjs'), [], {
-      cwd: repo,
-      execArgv: [`--max-old-space-size=${heapMb}`, '--no-warnings'],
-      serialization: 'advanced',
-      stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
-    }),
-    events = new EventEmitter(),
-    waiting = new Map(),
-    handlers = [];
+  const events = new EventEmitter(),
+    handlers = [],
+    origin = `http://127.0.0.1:${NATIVE_ORIGIN_PORT}`;
   for (const plugin of plugins) plugin.configureServer?.({ middlewares: { use: (handler) => handlers.push(handler) } });
-  let next = 1,
-    exited = null,
-    url = 'about:blank';
-  const ready = new Promise((resolveReady, rejectReady) => {
-    child.once('error', rejectReady);
-    child.on('message', (message) => {
-      if (message.event === 'ready') return resolveReady();
-      if (message.event) return dispatch(message);
-      const pending = waiting.get(message.id);
-      if (!pending) return;
-      waiting.delete(message.id);
-      if (message.ok) pending.resolve(message.value);
-      else pending.reject(Object.assign(new Error(message.message), { stack: message.stack, ...(message.code ? { code: message.code } : {}) }));
-    });
-  });
-  child.once('exit', (code, signal) => {
-    exited = { code, signal };
-    const error = new Error(`the native page process ended (${signal ?? `code ${code}`})`);
-    for (const pending of waiting.values()) pending.reject(error);
-    waiting.clear();
-    events.emit('pageerror', error);
-  });
-  const call = (op, args = {}) =>
-    exited
-      ? Promise.reject(new Error(`the native page process has ended (${exited.signal ?? `code ${exited.code}`})`))
-      : new Promise((resolveCall, rejectCall) => {
-          const id = next++;
-          waiting.set(id, { resolve: resolveCall, reject: rejectCall });
-          child.send({ id, op, ...args });
-        });
-  const dispatch = (message) => {
-    if (message.event === 'console')
-      events.emit('console', { type: () => message.type, text: () => message.text, location: () => ({ url }) });
-    else if (message.event === 'pageerror') events.emit('pageerror', new Error(message.message));
-    else if (message.event === 'request') events.emit('requestfinished', { url: () => new URL(message.path, origin).href });
-    else if (message.event === 'frame') deliver(`/__margo-shot/frame/${message.id}`, message.bytes);
-  };
+  let url = 'about:blank',
+    process_ = null;
   // A frame the page posted, through the dev server middleware that takes it (render.mjs frameSink).
   const deliver = (path, bytes) => {
     const request = Object.assign(new EventEmitter(), { method: 'POST', url: path }),
@@ -89,25 +49,76 @@ export async function openNativeBrowser({ plugins = [], adapter = process.env.MA
     request.emit('data', Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
     request.emit('end');
   };
-  const origin = `http://127.0.0.1:${NATIVE_ORIGIN_PORT}`,
+  const dispatch = (message) => {
+    if (message.event === 'console')
+      events.emit('console', { type: () => message.type, text: () => message.text, location: () => ({ url }) });
+    else if (message.event === 'pageerror') events.emit('pageerror', new Error(message.message));
+    else if (message.event === 'request') events.emit('requestfinished', { url: () => new URL(message.path, origin).href });
+    else if (message.event === 'frame') deliver(`/__margo-shot/frame/${message.id}`, message.bytes);
+  };
+  /** One page process: forked, its GPU opened; resolves its `call`, `close` and adapter `info`. */
+  const start = async () => {
+    const child = fork(join(import.meta.dirname, 'native-page.mjs'), [], {
+        cwd: repo,
+        execArgv: [`--max-old-space-size=${heapMb}`, '--no-warnings'],
+        serialization: 'advanced',
+        stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+      }),
+      waiting = new Map();
+    let next = 1,
+      exited = null,
+      closing = false;
+    const ready = new Promise((resolveReady, rejectReady) => {
+      child.once('error', rejectReady);
+      child.on('message', (message) => {
+        if (message.event === 'ready') return resolveReady();
+        if (message.event) return dispatch(message);
+        const pending = waiting.get(message.id);
+        if (!pending) return;
+        waiting.delete(message.id);
+        if (message.ok) pending.resolve(message.value);
+        else pending.reject(Object.assign(new Error(message.message), { stack: message.stack, ...(message.code ? { code: message.code } : {}) }));
+      });
+    });
+    child.once('exit', (code, signal) => {
+      exited = { code, signal };
+      const error = new Error(`the native page process ended (${signal ?? `code ${code}`})`);
+      for (const pending of waiting.values()) pending.reject(error);
+      waiting.clear();
+      // A process the host closed ended as asked; any other end is the page's failure.
+      if (!closing) events.emit('pageerror', error);
+    });
+    const call = (op, args = {}) =>
+      exited
+        ? Promise.reject(new Error(`the native page process has ended (${exited.signal ?? `code ${exited.code}`})`))
+        : new Promise((resolveCall, rejectCall) => {
+            const id = next++;
+            waiting.set(id, { resolve: resolveCall, reject: rejectCall });
+            child.send({ id, op, ...args });
+          });
+    const close = async () => {
+      if (exited) return;
+      closing = true;
+      const ended = new Promise((done) => child.once('exit', done)),
+        timer = setTimeout(() => child.kill(), CLOSE_WAIT_MS);
+      call('close').catch(() => {});
+      await ended;
+      clearTimeout(timer);
+    };
+    try {
+      await ready;
+      return { call, close, pid: child.pid, info: await call('open', { adapter }), loaded: false };
+    } catch (error) {
+      await close();
+      throw /native-no-adapter/.test(error.message) ? Object.assign(error, { code: 'no-webgpu-adapter' }) : error;
+    }
+  };
+  process_ = await start();
+  const info = process_.info,
+    call = (op, args) => process_.call(op, args),
+    close = () => process_.close(),
     scripts = [];
   let size = { width: 1280, height: 720 };
-  const close = async () => {
-    if (exited) return;
-    const ended = new Promise((done) => child.once('exit', done)),
-      timer = setTimeout(() => child.kill(), CLOSE_WAIT_MS);
-    call('close').catch(() => {});
-    await ended;
-    clearTimeout(timer);
-  };
-  let info;
-  try {
-    await ready;
-    info = await call('open', { adapter });
-  } catch (error) {
-    await close();
-    throw /native-no-adapter/.test(error.message) ? Object.assign(error, { code: 'no-webgpu-adapter' }) : error;
-  }
   const { assetLibraryRoot, filmCacheRoot } = await import('../../vite.config.mjs');
   const page = {
     setViewportSize: async (viewport) => {
@@ -117,6 +128,11 @@ export async function openNativeBrowser({ plugins = [], adapter = process.env.MA
       scripts.push(typeof script === 'function' ? { source: String(script), arg } : { content: script.content ?? String(script) });
     },
     goto: async (target) => {
+      if (process_.loaded) {
+        await process_.close();
+        process_ = await start();
+      }
+      process_.loaded = true;
       url = target;
       await call('goto', { url: target, scripts, size, library: assetLibraryRoot(), cache: filmCacheRoot() });
     },
@@ -132,7 +148,9 @@ export async function openNativeBrowser({ plugins = [], adapter = process.env.MA
   };
   return {
     page,
-    pid: child.pid,
+    get pid() {
+      return process_.pid;
+    },
     server: { config: { server: { port: NATIVE_ORIGIN_PORT } } },
     hardware: {
       webgpu: info,
