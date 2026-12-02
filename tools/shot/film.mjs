@@ -14,7 +14,7 @@
 //   encoded with the master's settings and checks (encode.mjs encodeEdit).
 // `--audio <mix.wav>` lays the film's mix (the narration and every stem) under the picture of `assemble` or `edit`.
 // node tools/shot/film.mjs plan|render|assemble <film.json> [--cache <dir>] [--shots a,b] [--draft] [--out <mp4>] [--audio <wav>]
-// node tools/shot/film.mjs edit <edit.json> --footage <folder> --out <mp4> [--audio <wav>] [--draft]
+// node tools/shot/film.mjs edit <edit.json> --footage <folder> --out <mp4> [--audio <wav>] [--draft] [--to <seconds>]
 // The cache lives with the film's renders, never on the machine's own drive by default: --cache, else
 // <MARGO_RENDERS>/<film.folder>/cache (filmCache), MARGO_RENDERS the films' Renders folder on the NAS (a UNC path on
 // Windows).
@@ -267,6 +267,28 @@ export function parseEdit(input) {
 }
 
 /**
+ * The opening `to` seconds of an edit (a preview of its first chapters): its picture spans up to `to`, which must fall
+ * on a span boundary so no shot is cut short, and the narration that starts before it. The mix laid under it is cut
+ * to the picture (encode.mjs masterArguments).
+ * @throws RangeError naming the nearest boundaries when `to` falls inside a span.
+ */
+export function editUntil(edit, to) {
+  if (!(to > 0 && to <= edit.seconds + 1e-6)) throw new RangeError(`--to must be above 0 and at most the edit's ${edit.seconds} s, not ${to}`);
+  let at = 0;
+  const picture = [];
+  for (const span of edit.picture) {
+    if (at >= to - 1e-6) break;
+    picture.push(span);
+    at += span.to - span.from;
+  }
+  if (Math.abs(at - to) > 1e-6) {
+    const before = at - (picture.at(-1).to - picture.at(-1).from);
+    throw new RangeError(`--to ${to} s falls inside a span; take ${before} s or ${at} s`);
+  }
+  return { ...edit, seconds: at, picture, narration: (edit.narration ?? []).filter(([, start]) => start < to) };
+}
+
+/**
  * The edit's spans with the footage each plays: its own, else its placeholder's when its own is not rendered.
  * @param {{ picture: Array<{ footage: string, from: number, to: number, placeholder?: object }> }} edit
  * @param {(id: string) => boolean} has Whether footage `id` was rendered.
@@ -345,13 +367,14 @@ async function main() {
       out: { type: 'string' },
       audio: { type: 'string' },
       footage: { type: 'string' },
+      to: { type: 'string' },
     },
   });
   const [command, source] = positionals;
   if (!['plan', 'render', 'assemble', 'edit'].includes(command) || !source || (command === 'edit' && (!values.footage || !values.out))) {
     console.error(
       'usage: node tools/shot/film.mjs plan|render|assemble <film.json> [--cache <dir>] [--shots a,b] [--draft] [--out <mp4>] [--audio <mix.wav>]\n' +
-        '       node tools/shot/film.mjs edit <edit.json> --footage <folder> --out <mp4> [--audio <mix.wav>] [--draft]',
+        '       node tools/shot/film.mjs edit <edit.json> --footage <folder> --out <mp4> [--audio <mix.wav>] [--draft] [--to <seconds>]',
     );
     return 2;
   }
@@ -359,7 +382,8 @@ async function main() {
   if (audio && !existsSync(audio)) throw new Error(`no mix at ${audio}`);
   if (command === 'edit') {
     // The finished cut: spans of encoded footage (the film's master, its graphics) joined with the mix under them.
-    const edit = parseEdit(readFileSync(resolve(source), 'utf8')),
+    const whole = parseEdit(readFileSync(resolve(source), 'utf8')),
+      edit = values.to ? editUntil(whole, Number(values.to)) : whole,
       files = footageFiles(resolve(values.footage)),
       { spans, placeholders } = editSources(edit, (id) => files.has(id), { suffix: values.draft ? '-draft' : '' });
     for (const p of placeholders) console.log(`placeholder for ${p}`);

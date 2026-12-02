@@ -171,6 +171,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** the check expects `[true, true, true]` and says why; the doc names the far ring. The check is its own
   regression.
 
+### Open 2026-12-01: after a long shot, every in-process relaunch gets no GPU; a new process a minute later gets one (KB-SHOT-RELAUNCH2, tools/shot)
+
+- **Repro:** dev PC over SSH (session 0), `node tools/shot/film.mjs render last-train-full.film.json --draft` for
+  several chapters in one process (2026-12-01, RENDER lane): full-2 (4,656 frames) and full-3 (1,128) rendered, then the
+  next chapter's launch answered `no-webgpu-adapter` on all three of `withRelaunch`'s tries, 30 s apart, twice in a row.
+  The same chapter in a new node process, started 90 s later, got the RTX A6000 every time (nine chapters, one process
+  each). Launches in a fresh process fail about one in four; these failed three in three.
+- **Cause (not proven):** session 0's desktop heap. Each Chromium GPU process takes desktop heap in the non-interactive
+  window station, and the one that drew the long shot seems not to give it back until its parent node process exits;
+  the SSH lockups of the same evening came from the same session's leftover processes, and Scott raised the session-0
+  desktop heap (SharedSection) for the next reboot. To be confirmed after that reboot.
+- **Workaround:** one node process per chapter, with a pause between (the RENDER lane's job scripts).
+- **Fix to make:** `withRelaunch` should end the browser's whole process tree (GPU and utility processes) before its
+  wait, and say so when an adapter is refused three times in a row in one process; then a test that the tree is gone.
+
 ### Fixed 2026-12-01: a render whose browser got no GPU stopped, and one whose GPU device was lost went on drawing (KB-SHOT-RELAUNCH1, tools/shot)
 
 - **Repro:** over SSH on the dev PC (Windows session 0), the Last Train quality and timing runs of 2026-12-01: about

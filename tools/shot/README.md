@@ -50,6 +50,9 @@ included:
 node tools/shot/film.mjs edit my-film.edit.json --footage <folder> --audio mix.wav --out my-film.mp4 [--draft]
 ```
 
+`--to <seconds>` joins only the edit's opening up to a span boundary (a preview of the first chapters, the mix cut to
+the picture). Only footage rendered from the files as they are now is joined: see "Review copies" and docs/shots.md.
+
 Encode frames already rendered (ffmpeg from `MARGO_FFMPEG` or the PATH; checks in `<frames>/encode.json`):
 
 ```sh
@@ -142,6 +145,20 @@ shutter's mean, area filtered to the frame's size, and written as floats on prob
 returns `{device, textures: {name: GPUTexture}}`, for example `SceneTargets` outputs; the tool works out `sky` and
 `water` itself from `geometry` and `shot.horizon`. A page must draw from its frame loop and the clock it is given: anything
 timed by `setTimeout`, workers or other sources the tool does not control fails the determinism check.
+
+## Review copies
+
+`tools/shot/review.mjs` makes what a reviewer looks at, from a finished cut or render (ffmpeg on the CPU, no GPU):
+
+```sh
+node tools/shot/review.mjs sheet my-film.edit.json my-film.mp4 --out sheet.png   # every span of the cut once, 10 a row
+node tools/shot/review.mjs darkest <frames folder> --out dark.png                # the 5 darkest frames, 2 s apart, + dark.txt
+node tools/shot/review.mjs phone my-film.mp4 --out my-film_phone.mp4             # two-pass copy under 30 MB (--max-mb)
+```
+
+The phone copy takes the bitrate the size allows (less 5 % for the container): 1280 x 720 while the picture keeps
+800 kb/s, else 854 x 480 (a 20-minute film), and fails if the file still comes out over the limit. Tests:
+tests/shot-review.test.js.
 
 ## Repeats in an assembled cut
 
