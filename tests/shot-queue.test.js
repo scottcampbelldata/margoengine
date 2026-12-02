@@ -527,3 +527,18 @@ test('sendToNas links a finished file into the outbox under its NAS folder, and 
     rmScript(dir, { recursive: true, force: true });
   }
 });
+
+// A frozen page kept the whole draft-02 queue waiting for its 12-hour hard limit (2026-12-02): its log stopped growing.
+test('runJob: a job whose log stops growing is ended as hung and fails, long before its hard limit', async () => {
+  const s = scratch();
+  try {
+    s.add('g.json', job({ shot: 'shots/hang.json' }));
+    const record = await runJob(s.queue, 'g.json', { repo: s.repo, quietMs: () => 800 });
+    assert.equal(record.hung, true);
+    assert.equal(record.timedOut, false, 'the quiet watchdog ended it, not the hard limit');
+    assert.match(record.error, /hung: its log gained nothing/);
+    assert.ok(existsSync(join(s.queue, 'failed', 'g.json')));
+  } finally {
+    s.done();
+  }
+});

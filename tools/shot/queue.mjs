@@ -26,6 +26,7 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
+  statSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -45,6 +46,9 @@ export const REMOTE_QUEUE_VARIABLE = 'MARGO_SHOT_REMOTE_QUEUE';
 /** The longest a job may run before it counts as hung and is ended with its child processes, in minutes. A shot renders
  * from its first frame to its last in one run; nothing else stops it. */
 export const HANG_MINUTES = 720;
+/** A job whose log gains nothing for this long is hung: it is ended and fails (a render prints every frame, a bake
+ * every pass). A frozen page once held the whole queue for its 12-hour hard limit (2026-12-02). */
+export const QUIET_MINUTES = 30;
 /** The longest `seconds` a job may ask for: the longest shot of any kind (a long video's, SHOT_KINDS). */
 export const MAX_JOB_SECONDS = Math.max(...Object.values(SHOT_KINDS).map((kind) => kind.maxSeconds));
 /** How often the runner looks at the queue in --watch, ms. */
@@ -198,6 +202,8 @@ export function jobArguments(job) {
   ];
 }
 
+/** How long a job's log may stay unchanged before the job counts as hung, ms. */
+export const jobQuietMs = () => QUIET_MINUTES * 60_000;
 /** The hard limit of a job's process, ms: the hang limit. */
 export const jobLimitMs = () => HANG_MINUTES * 60_000;
 
@@ -228,7 +234,7 @@ function killTree(child) {
 export async function runJob(
   queue,
   name,
-  { repo, env = process.env, now = () => new Date(), limitMs = jobLimitMs, signal, snapshot } = {},
+  { repo, env = process.env, now = () => new Date(), limitMs = jobLimitMs, quietMs = jobQuietMs, signal, snapshot } = {},
 ) {
   if (signal?.aborted) return null;
   const dirs = Object.fromEntries(['running', 'done', 'failed', 'logs'].map((dir) => [dir, join(queue, dir)]));
@@ -294,6 +300,24 @@ export async function runJob(
     timedOut = true;
     killTree(child);
   }, limitMs(job));
+  // Quiet watchdog: a job whose log has not grown for quietMs is hung, ended, and fails (never waits out the hard limit).
+  let hung = false,
+    seen = -1,
+    lastGrowth = Date.now();
+  const quiet = quietMs(job);
+  const watchdog = setInterval(() => {
+    let size = seen;
+    try {
+      size = statSync(log).size;
+    } catch {}
+    if (size !== seen) {
+      seen = size;
+      lastGrowth = Date.now();
+    } else if (Date.now() - lastGrowth >= quiet) {
+      hung = true;
+      killTree(child);
+    }
+  }, Math.max(50, Math.min(60_000, Math.floor(quiet / 4))));
   let stopped = false;
   const stop = () => {
     stopped = true;
@@ -306,6 +330,7 @@ export async function runJob(
     child.on('error', () => done(1));
   });
   clearTimeout(timer);
+  clearInterval(watchdog);
   signal?.removeEventListener('abort', stop);
   closeSync(fd);
   const ended = now(),
@@ -314,6 +339,7 @@ export async function runJob(
       job,
       code,
       timedOut,
+      ...(hung ? { hung: true, error: `hung: its log gained nothing for ${Math.round(quiet / 60_000)} min, so it was ended` } : {}),
       started: started.toISOString(),
       ended: ended.toISOString(),
       minutes: Math.round(((ended - started) / 60_000) * 100) / 100,
@@ -326,7 +352,7 @@ export async function runJob(
   // Ended with its runner (the task stopped, the machine went down): left in running/, where the next runner finds it
   // interrupted and runs it again (recoverInterrupted). Its own failure is not an interruption: it fails, once.
   if (stopped) return record;
-  return finish(code === 0 && !timedOut ? 'done' : 'failed', record);
+  return finish(code === 0 && !timedOut && !hung ? 'done' : 'failed', record);
 }
 
 /** Most interruptions a job is resumed after before it fails as interrupted (a job that kills its runner each time). */
