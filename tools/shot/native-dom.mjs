@@ -645,6 +645,20 @@ export class HTMLElement extends EventTarget {
   remove() {
     this.parentNode?.removeChild?.(this);
   }
+  after(...nodes) {
+    const parent = this.parentNode;
+    if (!parent) return;
+    let at = parent.children[parent.children.indexOf(this) + 1] ?? null;
+    for (const node of nodes) parent.insertBefore(node, at);
+  }
+  before(...nodes) {
+    const parent = this.parentNode;
+    if (parent) for (const node of nodes) parent.insertBefore(node, this);
+  }
+  replaceWith(...nodes) {
+    this.before(...nodes);
+    this.remove();
+  }
   contains(node) {
     for (let n = node; n; n = n.parentNode) if (n === this) return true;
     return false;
@@ -848,6 +862,7 @@ export class Document extends EventTarget {
     this.visibilityState = 'visible';
     this.hidden = false;
     this.currentScript = null;
+    this.activeElement = this.body;
     this.fonts = { ready: Promise.resolve(), load: async () => [], add() {}, has: () => false, check: () => true, addEventListener() {}, removeEventListener() {} };
   }
   get ownerDocument() {

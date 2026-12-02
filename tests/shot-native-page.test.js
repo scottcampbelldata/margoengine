@@ -331,3 +331,25 @@ test('a second goto loads a new page, as a navigation does: a fresh clock, modul
     delete process.env.MARGO_NATIVE_BINDING;
   }
 });
+
+test("a film's overlay UI lays out with the host's text and attaches its mirror and input to the canvas", { skip: !windows && 'the page text uses the Windows UI face' }, async () => {
+  // film.js attaches UiRenderer, whose accessibility mirror put its root after the canvas with Element.after, which the
+  // host lacked (runner job 20261202-110000-016d-native-lt-full3).
+  process.env.MARGO_NATIVE_BINDING = 'tests/support/fake-webgpu.mjs';
+  const browser = await openNativeBrowser(),
+    errors = [];
+  try {
+    const { page } = browser;
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+    await page.goto(`http://127.0.0.1:${browser.server.config.server.port}/tools/shot/test/native-ui.html`);
+    await page.waitForFunction(() => globalThis.fixture, null, { timeout: 60_000, polling: 50 });
+    const fixture = await page.evaluate(() => globalThis.fixture);
+    assert.deepEqual(errors, []);
+    assert.ok(fixture.measured.width > 200 && fixture.measured.width < 600, `the caption measures ${fixture.measured.width}`);
+    assert.ok(fixture.mirrored > 0);
+  } finally {
+    await browser.close();
+    delete process.env.MARGO_NATIVE_BINDING;
+  }
+});

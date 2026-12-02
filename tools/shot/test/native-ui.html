@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Native UI fixture</title></head>
+<body>
+  <!-- The native render host's test page for a film's overlay UI (tests/shot-native-page.test.js): Margo's UI laid out
+    with the host's text, its accessibility mirror and its input attached to the canvas, as film.js does, with no GPU. -->
+  <div id="viewport"></div>
+  <script type="module">
+    import { Label, Panel, Ui, attachInput, attachMirror } from '@margoengine/ui';
+    const viewport = document.querySelector('#viewport'),
+      canvas = document.createElement('canvas');
+    viewport.appendChild(canvas);
+    const ui = new Ui({ scale: { reference: [1920, 1080], match: 0.5 } }),
+      caption = new Label({ text: 'Made with Margo Engine', size: 39, outline: true, color: '#faf4e7', wrap: false });
+    ui.add(new Panel({ anchor: 'bottom-left', margin: [0, 0, 74, 97], padding: [11, 18, 11, 18], children: [caption] }));
+    const detachInput = attachInput(ui, canvas),
+      detachMirror = attachMirror(ui, canvas);
+    ui.update?.(0.016);
+    globalThis.fixture = { measured: ui.measureText('Made with Margo Engine', 39), mirrored: document.querySelectorAll('[role]').length };
+    detachMirror();
+    detachInput();
+    viewport.dataset.ready = 'true';
+  </script>
+</body>
+</html>
