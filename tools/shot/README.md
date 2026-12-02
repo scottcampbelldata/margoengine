@@ -142,3 +142,11 @@ shutter's mean, area filtered to the frame's size, and written as floats on prob
 returns `{device, textures: {name: GPUTexture}}`, for example `SceneTargets` outputs; the tool works out `sky` and
 `water` itself from `geometry` and `shot.horizon`. A page must draw from its frame loop and the clock it is given: anything
 timed by `setTimeout`, workers or other sources the tool does not control fails the determinism check.
+
+## Repeats in an assembled cut
+
+`node tools/shot/repeats.mjs <film.mp4> [--fps=5] [--min=1] [--bits=6] [--allow=at:seconds,...]` hashes the cut's
+frames (a 64-bit difference hash of each frame grey at 9 x 8, ffmpeg on the CPU) and lists every run of `min` seconds
+or more that shows again later, after the cut has been elsewhere: `11:05.6 repeats 10:10.8 for 8.2 s`. A run must move
+(a held frame, a static locked-off shot or two still shots of the same empty platform are not repeats); a deliberate
+callback is excused only by its `--allow` window. Exit 1 on any repeat. Tests: tests/shot-repeats.test.js.
