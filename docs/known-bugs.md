@@ -52,6 +52,19 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   on them. `nodeOrigin` (`@margoengine/gltf/scene`) gives a node's world origin; the explainers place markers with it
   (packages/gltf/test/hide-instances.test.js).
 
+### Fixed 2026-12-01: ground weights wrapped a rounding overflow into full snow, white specks in grass (KB-TERRAIN-WEIGHTWRAP1, terrain; found in Last Train's former weights)
+
+- **Repro.** Last Train's former `groundWeights` on the valley's real surveys: 20,084 of 4,194,304 texels (0.48
+  percent) of four 512 m tiles held a full snow weight in meadow and rock far below the snowline
+  (`node examples/showcase-films/last-train-ground-parity.mjs`).
+- **Cause.** Meadow, scree and rock were rounded to bytes separately and the snow byte took 255 less their sum; when
+  that sum rounded to 256, the snow byte, a Uint8Array element, wrapped from -1 to 255: a white speck that shimmers as
+  the camera moves.
+- **Fixed** in `alpineGroundWeights` (`@margoengine/terrain/height-grid`), which the film now calls: an overflow comes
+  off the largest weight. The parity check shows identical heights (0 m) and identical interior weights apart from
+  those texels and tile-edge texels, where the former code also halved the one-sided gradient.
+  Regression: `packages/terrain/test/ground-prep.test.js`.
+
 ### Open 2026-12-01: two Last Train viaduct piers stop short of the ground (KB-VALLEY-PIERFOOT1, asset: valley export)
 
 - **Repro.** `node examples/showcase-films/last-train-footings.mjs` with the asset library: viaduct_0's pier at

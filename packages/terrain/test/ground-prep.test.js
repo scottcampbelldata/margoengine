@@ -28,10 +28,10 @@ test('alpineGroundWeights: meadow and scree low, rock on the steep, snow high, n
   const low = at(grid(n, () => 1200)), k = 8 * n + 8;
   assert.equal(sum(low, k), 255);
   assert.ok(layer(low, k, 0) > 200 && layer(low, k, 1) > 20, 'meadow with some scree');
-  assert.equal(layer(at(grid(n, () => 3100)), k, 3), 255, 'snow above the snowline');
+  assert.ok(layer(at(grid(n, () => 3100)), k, 3) > 220, 'snow above the snowline (with its share of scree showing through)');
   assert.equal(layer(at(grid(n, (i) => 1200 + i * 3)), k, 2), 255, 'bare rock on a 72 degree face');
   const forest = at(grid(n, () => 1200), { forest: new Float32Array(n * n).fill(1) });
-  assert.equal(layer(forest, k, 4), 255, 'needle litter under a closed canopy');
+  assert.ok(layer(forest, k, 4) > 220 && layer(forest, k, 0) === 0, 'needle litter under a closed canopy, no meadow');
   // The same 2,850 m on a 20 degree slope: a north face (falling toward -z) holds more snow than a south one.
   const slope = Math.tan((20 * Math.PI) / 180);
   const north = at(grid(n, (i, j) => 2850 + (j - 8) * slope)), south = at(grid(n, (i, j) => 2850 - (j - 8) * slope));
@@ -112,4 +112,20 @@ test('TerrainHoles.rgba is a stream tile hole mask: R the mask, the rest 255', a
   assert.equal(rgba.length, 64);
   assert.deepEqual([...rgba.subarray(0, 4)], [0, 255, 255, 255]);
   assert.deepEqual([...rgba.subarray(12, 16)], [255, 255, 255, 255]);
+});
+
+test('alpineGroundWeights never wraps a rounding overflow into a full snow weight (KB-TERRAIN-WEIGHTWRAP1)', async () => {
+  const { alpineGroundWeights } = await import('../dist/height-grid.js');
+  // Ground far below the snowline on every slope from flat to sheer: rounding meadow, scree and rock separately can
+  // reach 256, and 255 less that written into the snow byte wrapped to 255, a white speck in the grass.
+  const n = 256, heights = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) heights[j * n + i] = 500 + (i * i * 0.01 + j * 0.37) * (1 + (j % 7) * 0.31);
+  const [a, b] = alpineGroundWeights({ width: n, height: n, heights, spacing: 1 });
+  let snow = 0, bad = 0;
+  for (let k = 0; k < n * n; k++) {
+    snow = Math.max(snow, a[k * 4 + 3]);
+    if (a[k * 4] + a[k * 4 + 1] + a[k * 4 + 2] + a[k * 4 + 3] + b[k * 4] !== 255) bad++;
+  }
+  assert.ok(snow <= 1, `no snow 2 km below the snowline beyond a rounding byte (${snow})`);
+  assert.equal(bad, 0, 'every texel sums to 255');
 });

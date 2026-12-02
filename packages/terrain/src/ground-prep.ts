@@ -76,7 +76,7 @@ export interface AlpineGroundOptions {
   spacing: number;
   /** Canopy cover 0 to 1 a texel (a forest mask), the same layout; where it stands the ground is needle litter. Default none. */
   forest?: ArrayLike<number>;
-  /** Slope in degrees over which meadow gives way to bare rock, [start, full]. Default [47, 60]. */
+  /** Slope in degrees over which meadow gives way to bare rock, [start, full] (blended on 1 - normal.y). Default [47, 60]. */
   rockSlope?: readonly [number, number];
   /** Heights in metres over which snow comes in on level ground facing neither way, [start, full]. Default [2700, 3000], the Alps' summer snowline. */
   snowline?: readonly [number, number];
@@ -84,7 +84,7 @@ export interface AlpineGroundOptions {
   aspect?: number;
   /** Slope in degrees over which snow sloughs off steep rock, [start, gone]. Default [54, 68]. */
   snowSlope?: readonly [number, number];
-  /** Share of open ground that is scree and bare soil, 0 to 1. Default 0.12. */
+  /** Share of the ground off the rock that is scree and bare soil, 0 to 1. Default 0.12. */
   scree?: number;
 }
 
@@ -127,9 +127,14 @@ export function alpineGroundWeights(o: AlpineGroundOptions): Uint8Array[] {
     scree = o.scree ?? 0.12;
   if (!Number.isFinite(aspect) || !(scree >= 0 && scree <= 1))
     throw new RangeError('Invalid alpine ground; aspect is finite metres and scree 0 to 1.');
-  const a = new Uint8Array(w * h * 4),
-    b = new Uint8Array(w * h * 4),
-    deg = 180 / Math.PI; // float division
+  // Thresholds on 1 - normal.y, the slope measure of the terrain's own layer rules and gridLayerWeights.
+  const lean = (d: number) => 1 - Math.cos((d * Math.PI) / 180), // float division: degrees to radians
+    r0 = lean(rock[0]),
+    r1 = lean(rock[1]),
+    s0 = lean(shed[0]),
+    s1 = lean(shed[1]),
+    a = new Uint8Array(w * h * 4),
+    b = new Uint8Array(w * h * 4);
   for (let j = 0; j < h; j++)
     for (let i = 0; i < w; i++) {
       const k = j * w + i,
@@ -140,24 +145,31 @@ export function alpineGroundWeights(o: AlpineGroundOptions): Uint8Array[] {
         gx = (heights[j * w + i1] - heights[j * w + i0]) / ((i1 - i0) * spacing), // float division: gradient
         gz = (heights[j1 * w + i] - heights[j0 * w + i]) / ((j1 - j0) * spacing), // float division
         g = Math.hypot(gx, gz),
-        tilt = Math.atan(g) * deg,
+        ny = 1 / Math.hypot(gx, 1, gz), // float division: the normal's y
+        slope = 1 - ny,
         // Northness: the fall line toward -z (north) holds snow lower down; south faces thaw first.
-        north = g > 1e-9 ? gz / g : 0, // float division
+        north = (gz * ny) / Math.max(1e-6, g * ny + 1e-6), // float division
         y = heights[k] + aspect * north * Math.min(1, g * 3),
-        r = smooth(rock[0], rock[1], tilt),
-        s = (1 - smooth(shed[0], shed[1], tilt)) * smooth(line[0], line[1], y) * (1 - r * 0.5),
-        open = Math.max(0, 1 - r - s),
-        f = forest ? Math.min(open, Math.max(0, Math.min(1, forest[k]))) : 0,
-        sc = scree * (open - f),
-        m = open - f - sc,
+        r = smooth(r0, r1, slope),
+        s = (1 - smooth(s0, s1, slope)) * smooth(line[0], line[1], y),
+        f = forest ? Math.max(0, Math.min(1 - r - s, forest[k])) : 0,
+        sc = scree * (1 - r),
+        m = Math.max(0, 1 - r - s - sc - f),
         total = m + sc + r + s + f || 1;
       a[k * 4] = Math.round((255 * m) / total); // float division
       a[k * 4 + 1] = Math.round((255 * sc) / total); // float division
       a[k * 4 + 2] = Math.round((255 * r) / total); // float division
-      a[k * 4 + 3] = Math.round((255 * s) / total); // float division
-      const rest = 255 - a[k * 4] - a[k * 4 + 1] - a[k * 4 + 2] - a[k * 4 + 3];
-      if (rest >= 0) b[k * 4] = rest;
-      else a[k * 4] += rest; // rounding past 255 comes off the meadow
+      b[k * 4] = f > 0 ? Math.round((255 * f) / total) : 0; // float division
+      // Snow takes the rounding, so the five weights sum to 255. When the other four already round past 255 the
+      // excess comes off the largest of them: written into a byte, 255 less more than 255 wrapped to a full snow
+      // weight, a white speck in grass (KB-TERRAIN-WEIGHTWRAP1, Last Train's former weights).
+      const rest = 255 - a[k * 4] - a[k * 4 + 1] - a[k * 4 + 2] - b[k * 4];
+      if (rest >= 0) a[k * 4 + 3] = rest;
+      else {
+        const top = [k * 4, k * 4 + 1, k * 4 + 2].reduce((p, q) => (a[q] > a[p] ? q : p));
+        if (a[top] >= b[k * 4]) a[top] += rest;
+        else b[k * 4] += rest;
+      }
     }
   return [a, b];
 }
