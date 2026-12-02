@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RailConsist, RailTrack } from '../dist/rail.js';
+import { RailConsist, RailRun, RailTimetable, RailTrack } from '../dist/rail.js';
 
 const near = (a, b, limit, what = '') => assert.ok(Math.abs(a - b) <= limit, `${what} ${a} is not ${b} within ${limit}`);
 const rotate = (v, q) => {
@@ -206,4 +206,96 @@ test('bad input is refused', () => {
   assert.throws(() => new RailConsist({ track, vehicles: [], distance: () => 0 }), RangeError);
   assert.throws(() => new RailConsist({ track, vehicles, distance: () => NaN }).at(0), RangeError);
   assert.throws(() => track.at(Infinity), RangeError);
+});
+
+// A survey's chainage runs 2 m a point, but where two survey pieces meet the points stand 2.9 m apart.
+const chainage = points.map((_, i) => 2 * i);
+const surveyed = () =>
+  new RailTrack({
+    points,
+    chainage,
+    structures: [
+      { type: 'tunnel', from: 400, to: 500 },
+      { type: 'viaduct', from: 60, to: 120 },
+      { type: 'station', from: 700, to: 760 },
+    ],
+  });
+
+test('chainage maps to distance along the curve and back, across a survey gap and past either end', () => {
+  const track = surveyed();
+  for (const i of [0, 40, 41, 150, 152, 399]) near(track.distanceAt(chainage[i]), track.distances[i], 1e-9, `point ${i}`);
+  // Point 40 to 41 is a 2.9 m gap in 2 m of chainage: half its chainage is half its length.
+  near(track.distanceAt(81), (track.distances[40] + track.distances[41]) / 2, 1e-9, 'inside the gap');
+  for (const c of [-5, 0, 81, 333.3, 798, 805]) near(track.chainageAt(track.distanceAt(c)), c, 1e-9, `round trip ${c}`);
+  near(track.distanceAt(-5), -5, 1e-12, 'before the start');
+  near(track.distanceAt(808) - track.length, 10, 1e-9, 'past the end');
+  assert.ok(track.length > 798 + 4 * 0.85, 'the gaps make the curve longer than its chainage');
+});
+
+test('structures are looked up by distance from their chainage, and cover fades in and out over its metres', () => {
+  const track = surveyed(),
+    tunnel = track.structureAt(track.distanceAt(450));
+  assert.deepEqual([tunnel.type, tunnel.from, tunnel.to], ['tunnel', 400, 500]);
+  near(tunnel.start, track.distanceAt(400), 1e-12, 'start');
+  assert.deepEqual(track.structures.map((s) => s.type), ['viaduct', 'tunnel', 'station']);
+  assert.equal(track.structureAt(track.distanceAt(730)).type, 'station');
+  assert.equal(track.structureAt(track.distanceAt(300)), null);
+  assert.equal(track.structureAt(track.distanceAt(450), 'viaduct'), null);
+  const at = (c, fade) => track.cover(track.distanceAt(c), 'tunnel', fade);
+  near(at(400 - 10.01), 0, 0, 'before');
+  near(at(400), 0.5, 1e-9, 'at the portal');
+  near(at(450), 1, 0, 'inside');
+  near(at(500 + 10.01), 0, 0, 'after');
+  near(at(400, 0), 1, 0, 'no fade: in at the portal');
+  near(at(399.99, 0), 0, 0, 'no fade: out before it');
+  near(track.cover(track.distanceAt(450), 'viaduct'), 0, 0, 'another type');
+  assert.throws(() => new RailTrack({ points, structures: [{ type: 'tunnel', from: 5, to: 1 }] }), RangeError);
+  assert.throws(() => new RailTrack({ points, chainage: chainage.map((c, i) => (i === 9 ? 0 : c)) }), RangeError);
+});
+
+test('nearest finds the track under a point in plan, and curvature reads the curve with its sign', () => {
+  const track = surveyed();
+  for (const s of [12.3, 333.33, 470.5, 640]) {
+    const f = track.at(s),
+      off = [f.position[0] + 3 * f.right[0], f.position[1] + 5, f.position[2] + 3 * f.right[2]];
+    near(track.nearest(off), s, 1e-4, `nearest ${s}`);
+  }
+  // Points 150 to 260 turn right at 150 m radius; before and after, straight.
+  near(track.curvature(track.distances[200]), -1 / 150, 1 / 150 / 100, 'right-hand curve');
+  near(track.curvature(track.distances[100]), 0, 1e-9, 'straight');
+  near(track.curvature(track.distances[330]), 0, 1e-9, 'straight after');
+  assert.throws(() => track.nearest([NaN, 0, 0]), RangeError);
+  assert.throws(() => track.curvature(10, 0), RangeError);
+});
+
+test('a run brakes with no step in acceleration and its distance is the integral of its speed', () => {
+  const run = new RailRun({ start: 100, from: 3378, speed: 12, changes: [{ at: 102, over: 10, by: -12 }] });
+  near(run.distance(100), 3378, 0, 'from');
+  near(run.speed(101), 12, 1e-12, 'before');
+  near(run.speed(112), 0, 1e-12, 'stopped');
+  // Stopping distance: 12 m/s for 2 s, then the brake's mean speed (6 m/s) for its 10 s.
+  near(run.distance(130), 3378 + 24 + 60, 1e-9, 'stands');
+  const h = 1e-4,
+    accel = (t) => (run.speed(t + 1e-6) - run.speed(t - 1e-6)) / 2e-6;
+  for (const t of [100.5, 102, 107, 112, 115]) near((run.distance(t + h) - run.distance(t - h)) / (2 * h), run.speed(t), 1e-6, `v at ${t}`);
+  near(accel(102), 0, 1e-6, 'eases in');
+  near(accel(112), 0, 1e-6, 'eases out');
+  near(accel(107), (-1.5 * 12) / 10, 1e-6, 'peak deceleration 1.5 by / over');
+  assert.throws(() => new RailRun({ start: 0, from: 0, speed: 1, changes: [{ at: 0, over: 0, by: 1 }] }), RangeError);
+  assert.throws(() => new RailRun({ start: 0, from: NaN, speed: 1 }), RangeError);
+});
+
+test('a timetable is on the last run started, the first before any', () => {
+  const late = new RailRun({ start: 50, from: 900, speed: 6 }),
+    early = new RailRun({ start: 0, from: 830, speed: 12 }),
+    table = new RailTimetable([late, early]);
+  assert.deepEqual(table.runs, [early, late]);
+  assert.equal(table.run(-3), early);
+  assert.equal(table.run(49.9), early);
+  assert.equal(table.run(50), late);
+  near(table.distance(10), 950, 1e-12, 'early run');
+  near(table.distance(60), 960, 1e-12, 'late run');
+  near(table.speed(60), 6, 0, 'late speed');
+  assert.throws(() => new RailTimetable([]), RangeError);
+  assert.throws(() => new RailTimetable([{ start: 0 }]), RangeError);
 });

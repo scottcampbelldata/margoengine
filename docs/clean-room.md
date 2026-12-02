@@ -24367,6 +24367,13 @@ Written from the papers' measurements only; no engine's or companion code read.
 - C. de Boor, *A Practical Guide to Splines*, Springer (1978), ch. IV: piecewise cubic Hermite interpolation with the
   three-point (Bessel) slope estimate on uneven knots. Margo puts the knots at the points' chord distances, so the
   curve is C1 in distance and its speed stays near 1 across uneven spacing.
+- J. P. Powell and R. Palacín, "Passenger stability within moving railway vehicles: limits on maximum longitudinal
+  acceleration", Urban Rail Transit 1(2), 95-103 (2015), <https://doi.org/10.1007/s40864-015-0012-y>: the comfort and
+  stability limits a run's acceleration and jerk should respect; no constant taken. RailRun eases each speed change by
+  a smoothstep (peak acceleration 1.5 |by| / over, jerk at most 6 |by| / over^2) and integrates it exactly.
+- J. Kiefer, "Sequential minimax search for a maximum", Proceedings of the American Mathematical Society 4(3), 502-506
+  (1953), <https://doi.org/10.1090/S0002-9939-1953-0055639-3>: golden-section search, which RailTrack.nearest runs over
+  the curve either side of the nearest point.
 
 ## Hanging strap handles (`@margoengine/physics/straps`, 2026-12-01)
 

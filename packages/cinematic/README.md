@@ -443,9 +443,36 @@ console.log(carriage.body.position, carriage.body.quaternion, carriage.ride?.rol
 console.log(carriage.bogies[0].local.position, carriage.wheelsets[0][1].local.quaternion);
 ```
 
-`RailTrack` options: `points` (required, two or more `[x, y, z]`, +y up) and `cant` (radians per point, positive raising the left rail; default 0). `at(distance)` gives the rail-top centre and the unit `forward`, `up` and `right` there, running straight on past either end; `length` is the track's length and `distances` each point's distance along it.
+| `RailTrack` option | Default | Meaning |
+| --- | --- | --- |
+| `points` | required | Top of rail on the centreline, two or more `[x, y, z]` (+y up), any spacing. |
+| `cant` | `0` | Radians per point, positive raising the left rail. |
+| `chainage` | the distance | Each point's chainage, the survey's own running metre, increasing. A survey's chainage is not always the curve's length: its pieces can meet with a gap. |
+| `structures` | none | `{type, from, to}` by chainage: tunnels, viaducts, stations. |
 
-| Option | Default | Meaning |
+`at(distance)` gives the rail-top centre and the unit `forward`, `up` and `right` there, running straight on past either end; `length` is the track's length, `distances` and `chainages` each point's. `distanceAt(chainage)` and `chainageAt(distance)` convert, linear between points. `nearest(point)` is the distance of the track under a point, in plan. `curvature(distance, window = 20)` is the plan curvature per metre, positive to the left, over a window of metres. `structures` lists the structures with their `start` and `end` distances; `structureAt(distance, type?)` finds one; `cover(distance, type, fade = 10)` says how far a point is inside one, 0 to 1, faded over `fade` metres either side of its ends (a carriage's lamps in a tunnel).
+
+A train's place over time is a `RailRun` (a start time, a distance and a speed, and speed changes `{at, over, by}` that ease in and out) or a `RailTimetable` of runs (at any time, the last run started). Give `(t) => timetable.distance(t)` as a consist's `distance`:
+
+```ts
+import {RailRun, RailTimetable, RailTrack} from 'margoengine/cinematic/rail';
+// A surveyed line: a point every 2 m of chainage, but two survey pieces meet 3 m apart at chainage 100.
+const points: number[][] = [];
+for (let i = 0, x = 0; i < 200; i++, x += i === 50 ? 3 : 2) points.push([x, 600 + 0.02 * x, 0]);
+const track = new RailTrack({
+  points,
+  chainage: points.map((_, i) => 2 * i),
+  structures: [{type: 'tunnel', from: 250, to: 330}],
+});
+// Into the station at 15 m/s, braking over 15 s (about 1 m/s^2) from 10 s, to stand at chainage 380.
+const from = track.distanceAt(380) - 15 * 10 - (15 * 15) / 2;
+const timetable = new RailTimetable([new RailRun({start: 0, from, speed: 15, changes: [{at: 10, over: 15, by: -15}]})]);
+const d = timetable.distance(12);
+console.log(track.chainageAt(d), timetable.speed(12), track.cover(d, 'tunnel'), track.structureAt(d)?.type);
+console.log(track.chainageAt(timetable.distance(40))); // 380, standing
+```
+
+| `RailConsist` option | Default | Meaning |
 | --- | --- | --- |
 | `track` | required | The `RailTrack`. |
 | `vehicles` | required | `{bogies, axles, wheelRadius, origin}` per vehicle, metres along the train from its reference point, + forward. |
@@ -463,6 +490,8 @@ How it is built:
 - The vehicle is the chain of a railway vehicle: wheelsets on the rails, the bogie frame on the wheelsets through the primary suspension, the car body on the bogies through the secondary suspension (Iwnicki, ed., *Handbook of Railway Vehicle Dynamics*, 2006, ch. 3). The bogie frame lies on the chord of its axles; the body on the chord of its end bogies' pivots, then rides. The primary suspension's few millimetres of travel are left out.
 - The track is a cubic Hermite curve through the points with knots at their chord distances and three-point (Bessel) slopes (de Boor, *A Practical Guide to Splines*, 1978), so it has no step in height or grade and its distance is the arc length to within about 1e-5, even across uneven spacing. A curve through the points by their index instead runs faster across a long gap, and a riding body lurches there.
 - Cant turns the track's up and right about its centreline, linearly between points.
+- A run's speed change blends by a smoothstep over its seconds, so the acceleration has no step: it peaks at 1.5 |by| / over and the jerk stays at or under 6 |by| / over^2; its distance is the exact integral. Keep them inside passenger comfort limits (Powell and Palacín 2015).
+- `nearest` takes the nearest point, then a golden-section search (Kiefer 1953) over the curve either side of it.
 
 ## Confiner volumes
 

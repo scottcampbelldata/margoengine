@@ -17,6 +17,44 @@ export interface RailTrackOptions {
   points: ArrayLike<ArrayLike<number>>;
   /** Cant (superelevation) at each point, radians, positive raising the left rail (left of travel). Default 0. */
   cant?: ArrayLike<number>;
+  /**
+   * Each point's chainage, the survey's own running metre, increasing. A survey's chainage is not always the length
+   * of the curve (its pieces can meet with a gap); {@link RailTrack.distanceAt} and {@link RailTrack.chainageAt}
+   * convert. Default: the distance along the curve.
+   */
+  chainage?: ArrayLike<number>;
+  /** Tunnels, viaducts, stations and the like by chainage, `from` before `to`. Default none. */
+  structures?: readonly { readonly type: string; readonly from: number; readonly to: number }[];
+}
+
+/** A structure on the track: its chainage `from` and `to` and its distance `start` and `end` along the curve. */
+export interface RailStructure {
+  readonly type: string;
+  readonly from: number;
+  readonly to: number;
+  readonly start: number;
+  readonly end: number;
+}
+
+const smoothstep = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+/** Index of the last knot at or before `s` in increasing `knots` (0 below the first). */
+function knot(knots: Float64Array, s: number): number {
+  let lo = 0,
+    hi = knots.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >>> 1;
+    if (s < knots[mid]) hi = mid;
+    else lo = mid;
+  }
+  return lo;
+}
+/** `s` from increasing `from` to `to`, linear between knots and straight on past either end (slope 1). */
+function remap(from: Float64Array, to: Float64Array, s: number): number {
+  const last = from.length - 1;
+  if (s <= from[0]) return to[0] + s - from[0];
+  if (s >= from[last]) return to[last] + s - from[last];
+  const i = knot(from, s);
+  return to[i] + ((to[i + 1] - to[i]) * (s - from[i])) / (from[i + 1] - from[i]);
 }
 
 /** A frame on the track: the rail-top centre and unit axes; `right` is `forward` x `up`. */
@@ -40,10 +78,17 @@ export class RailTrack {
   readonly length: number;
   /** Each point's distance along the track, metres (the first is 0). */
   readonly distances: Float64Array;
+  /** Each point's chainage (the `chainage` option, else the distances). */
+  readonly chainages: Float64Array;
+  /** The structures, in chainage order, with their distances. */
+  readonly structures: readonly RailStructure[];
   private readonly p: Float64Array;
   private readonly m: Float64Array;
   private readonly cant: Float64Array;
-  /** @throws RangeError for fewer than two points, a point that is not finite, a repeated point or a bad cant. */
+  /**
+   * @throws RangeError for fewer than two points, a point that is not finite, a repeated point, a bad cant, a chainage
+   * that does not increase or a structure that is not finite or ends before it starts.
+   */
   constructor(options: RailTrackOptions) {
     const points = options?.points,
       n = points?.length ?? 0;
@@ -60,6 +105,16 @@ export class RailTrack {
       if (!(Math.abs(cant[i]) < 0.7)) throw new RangeError('Invalid rail cant; pass radians below 0.7 in size');
     }
     this.length = d[n - 1];
+    const ch = (this.chainages = options.chainage ? Float64Array.from(options.chainage, Number) : d.slice());
+    if (ch.length !== n || !ch.every((c, i) => Number.isFinite(c) && (i === 0 || c > ch[i - 1])))
+      throw new RangeError('Invalid rail chainage; pass one increasing finite chainage per point');
+    this.structures = (options.structures ?? [])
+      .map(({ type, from, to }) => {
+        if (typeof type !== 'string' || !(Number.isFinite(from) && Number.isFinite(to) && to >= from))
+          throw new RangeError('Invalid rail structure; pass a type and a finite chainage from and to, from first');
+        return { type, from, to, start: this.distanceAt(from), end: this.distanceAt(to) };
+      })
+      .sort((a, b) => a.from - b.from);
     // Slopes per metre at the knots: one-sided at the ends, Bessel inside (de Boor 1978).
     const m = (this.m = new Float64Array(n * 3));
     for (let i = 0; i < n; i++)
@@ -118,6 +173,174 @@ export class RailTrack {
     right[2] = rz * cc - level[2] * sc;
     for (let k = 0; k < 3; k++) up[k] = level[k] * cc + (k === 1 ? 0 : k === 0 ? rx : rz) * sc;
     return out;
+  }
+  /** The distance along the track at a chainage, linear between points, metre for metre past either end. */
+  distanceAt(chainage: number): number {
+    if (!Number.isFinite(chainage)) throw new RangeError('Invalid rail chainage; pass finite metres');
+    return remap(this.chainages, this.distances, chainage);
+  }
+  /** The chainage at a distance along the track: the inverse of {@link RailTrack.distanceAt}. */
+  chainageAt(distance: number): number {
+    if (!Number.isFinite(distance)) throw new RangeError('Invalid rail distance; pass finite metres');
+    return remap(this.distances, this.chainages, distance);
+  }
+  /**
+   * The distance along the track of its point nearest `point` `[x, y, z]` in plan (x and z; height is ignored, so a
+   * camera above the line finds the line under it): the nearest point, then a golden-section search over the curve
+   * either side of it. @throws RangeError for a point that is not finite.
+   */
+  nearest(point: ArrayLike<number>): number {
+    const x = Number(point?.[0]),
+      z = Number(point?.[2]);
+    if (!(Number.isFinite(x) && Number.isFinite(z))) throw new RangeError('Invalid point; pass finite [x, y, z]');
+    const { p, distances: d } = this,
+      n = d.length;
+    let best = 0,
+      near = Infinity;
+    for (let i = 0; i < n; i++) {
+      const e = (p[i * 3] - x) ** 2 + (p[i * 3 + 2] - z) ** 2;
+      if (e < near) (near = e), (best = i);
+    }
+    const f = frame(),
+      gap = (s: number) => {
+        const q = this.at(s, f).position;
+        return (q[0] - x) ** 2 + (q[2] - z) ** 2;
+      },
+      r = (Math.sqrt(5) - 1) / 2;
+    let a = d[Math.max(0, best - 1)],
+      b = d[Math.min(n - 1, best + 1)];
+    for (let k = 0; k < 60 && b - a > 1e-7; k++) {
+      const c = b - r * (b - a),
+        e = a + r * (b - a);
+      if (gap(c) < gap(e)) b = e;
+      else a = c;
+    }
+    return (a + b) / 2;
+  }
+  /**
+   * Plan curvature at `distance`, per metre, positive turning left: the change of the track's heading between
+   * `window / 2` metres either side, over `window`. Default window 20 m, about a coach length, so survey noise in
+   * the points does not show. @throws RangeError for a distance that is not finite or a window not above 0.
+   */
+  curvature(distance: number, window = 20): number {
+    if (!(window > 0 && window < Infinity)) throw new RangeError('Invalid curvature window; pass metres above 0');
+    const a = this.at(distance - window / 2).forward,
+      b = this.at(distance + window / 2).forward;
+    // Heading change in plan: the angle from a to b about +y, + to the left (+x is left of +z forward).
+    return Math.atan2(b[0] * a[2] - b[2] * a[0], a[0] * b[0] + a[2] * b[2]) / window;
+  }
+  /** The structure at `distance` along the track (of `type`, when given), the first by chainage; null for none. */
+  structureAt(distance: number, type?: string): RailStructure | null {
+    if (!Number.isFinite(distance)) throw new RangeError('Invalid rail distance; pass finite metres');
+    return this.structures.find((s) => distance >= s.start && distance <= s.end && (type === undefined || s.type === type)) ?? null;
+  }
+  /**
+   * How far a point at `distance` is inside a structure of `type`, 0 to 1: 0 more than `fade` metres outside, 1 more
+   * than `fade` metres in, a smoothstep between (lamps on in a tunnel, a viaduct's open air). Default fade 10 m.
+   * @throws RangeError for a distance that is not finite or a fade below 0.
+   */
+  cover(distance: number, type: string, fade = 10): number {
+    if (!Number.isFinite(distance)) throw new RangeError('Invalid rail distance; pass finite metres');
+    if (!(fade >= 0 && fade < Infinity)) throw new RangeError('Invalid fade; pass 0 or more metres');
+    let most = 0;
+    for (const s of this.structures) {
+      if (s.type !== type) continue;
+      const inside =
+        fade === 0
+          ? +(distance >= s.start && distance <= s.end)
+          : smoothstep((distance - s.start + fade) / (2 * fade)) * (1 - smoothstep((distance - s.end + fade) / (2 * fade)));
+      most = Math.max(most, inside);
+    }
+    return most;
+  }
+}
+
+/** A change of speed in a {@link RailRun}: `by` m/s over `over` seconds from time `at`. */
+export interface RailSpeedChange {
+  readonly at: number;
+  readonly over: number;
+  readonly by: number;
+}
+
+/** Settings of a {@link RailRun}. */
+export interface RailRunOptions {
+  /** The time the run starts, seconds. */
+  start: number;
+  /** The train's distance along the track at `start`, metres. */
+  from: number;
+  /** Its speed at `start`, m/s (negative runs backwards). */
+  speed: number;
+  /** Speed changes, any order; each eases in and out so the acceleration has no step. Default none. */
+  changes?: readonly RailSpeedChange[];
+}
+
+/**
+ * One run of a train along its track: a start, a speed and speed changes. Each change blends the speed by a
+ * smoothstep over its seconds, so the acceleration rises and falls smoothly (peak 1.5 |by| / over, jerk at most
+ * 6 |by| / over^2) and a riding body (VehicleRide) feels a real brake, not a jolt. Distance is its exact integral.
+ */
+export class RailRun {
+  readonly start: number;
+  readonly from: number;
+  readonly initialSpeed: number;
+  readonly changes: readonly RailSpeedChange[];
+  /** @throws RangeError for a value that is not finite or a change over 0 seconds or less. */
+  constructor(options: RailRunOptions) {
+    const { start, from, speed, changes = [] } = options ?? ({} as RailRunOptions);
+    if (![start, from, speed].every(Number.isFinite) || !Array.isArray(changes))
+      throw new RangeError('Invalid rail run; pass a finite start, from and speed');
+    for (const c of changes)
+      if (!(Number.isFinite(c?.at) && c.over > 0 && c.over < Infinity && Number.isFinite(c.by)))
+        throw new RangeError('Invalid speed change; pass a finite at and by and an over above 0 seconds');
+    this.start = start;
+    this.from = from;
+    this.initialSpeed = speed;
+    this.changes = changes.map(({ at, over, by }) => ({ at, over, by }));
+  }
+  /** The train's distance along the track at `time` seconds (before `start`, at its starting speed). */
+  distance(time: number): number {
+    if (!Number.isFinite(time)) throw new RangeError('Invalid run time; pass finite seconds');
+    let s = this.from + this.initialSpeed * (time - this.start);
+    // Integral of the smoothstep 3x^2 - 2x^3: x^3 - x^4 / 2, then x - 1/2 once it is done.
+    for (const { at, over, by } of this.changes) {
+      const x = (time - at) / over;
+      s += by * over * (x <= 0 ? 0 : x >= 1 ? x - 0.5 : x * x * x - (x * x * x * x) / 2);
+    }
+    return s;
+  }
+  /** The train's speed at `time` seconds, m/s. */
+  speed(time: number): number {
+    if (!Number.isFinite(time)) throw new RangeError('Invalid run time; pass finite seconds');
+    let v = this.initialSpeed;
+    for (const { at, over, by } of this.changes) v += by * smoothstep((time - at) / over);
+    return v;
+  }
+}
+
+/** A timetable of runs: at any time the train is on the last run started (the first before any). */
+export class RailTimetable {
+  /** The runs, by start time. */
+  readonly runs: readonly RailRun[];
+  /** @throws RangeError for no runs or something that is not a RailRun. */
+  constructor(runs: readonly RailRun[]) {
+    if (!Array.isArray(runs) || !runs.length || !runs.every((r) => r instanceof RailRun))
+      throw new RangeError('Invalid timetable; pass one or more RailRuns');
+    this.runs = [...runs].sort((a, b) => a.start - b.start);
+  }
+  /** The run the train is on at `time`. */
+  run(time: number): RailRun {
+    if (!Number.isFinite(time)) throw new RangeError('Invalid timetable time; pass finite seconds');
+    let on = this.runs[0];
+    for (const r of this.runs) if (time >= r.start) on = r;
+    return on;
+  }
+  /** The train's distance along the track at `time`. */
+  distance(time: number): number {
+    return this.run(time).distance(time);
+  }
+  /** The train's speed at `time`, m/s. */
+  speed(time: number): number {
+    return this.run(time).speed(time);
   }
 }
 
