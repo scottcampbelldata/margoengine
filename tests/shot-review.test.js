@@ -64,3 +64,19 @@ test('a review step whose input is missing stops at once and names it', async ()
   assert.throws(() => writeDarkest('C:/no/such/render', 'C:/no/out.png'), (e) => e.code === 'INPUT_MISSING' && /no render \(its manifest\.json\) at/.test(e.message));
   assert.throws(() => writePhone('C:/no/such/cut.mp4', 'C:/no/p.mp4'), /input missing: no cut at/);
 });
+
+// Draft 02's darkest strip failed: its review folder (draft-02/) did not exist yet and ffmpeg could not open the file.
+test('the folder of a review file is made before it is written', async () => {
+  const { mkdtempSync, existsSync, rmSync } = await import('node:fs'),
+    { tmpdir } = await import('node:os'),
+    { join } = await import('node:path'),
+    { reviewOutput } = await import('../tools/shot/review.mjs'),
+    root = mkdtempSync(join(tmpdir(), 'margo-review-')),
+    out = join(root, 'draft-02', 'full-4_darkest.png');
+  try {
+    assert.equal(reviewOutput(out), out);
+    assert.ok(existsSync(join(root, 'draft-02')));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
