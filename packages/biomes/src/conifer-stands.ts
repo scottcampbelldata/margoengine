@@ -259,6 +259,17 @@ export async function coniferStandPlans(
  *   stands: [{ species: 'norway-spruce', ages: [{ age: 'mature', share: 1 }] }] });
  * forest.heroes(cameraPath);
  */
+/**
+ * The placement options of one stand, the same for the GPU scatter that draws it and the CPU placement that finds its
+ * heroes: the stand's scatter options with its meshes' `reach` (the farthest vertex from a root), which a scatter with
+ * exclusions or paths needs to keep every tree's crown off them. The CPU placement once took the options without the
+ * reach and threw "exclusions and paths need the Scatter reach" on every stand near the line (KB-BIOMES-HEROREACH1).
+ */
+export function standPlacementOptions<T extends object>(options: T, reach: number): T & { reach: number } {
+  if (!(Number.isFinite(reach) && reach > 0)) throw new RangeError(`standPlacementOptions: reach must be above 0, not ${reach}`);
+  return { ...options, reach };
+}
+
 export async function plantConiferStands(engine: EngineKernel, options: ConiferStandsOptions): Promise<ConiferStands> {
   const [{ Geometry, PbrMaterial }, { Scatter }, { scatterPlacements }, conifers, hero] = await Promise.all([
       import('@margoengine/core'),
@@ -319,14 +330,12 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
     const { levels, reach, leaf } = p,
       s = CONIFER_SPECIES[levels.form.species],
       stems = Scatter.attach(engine, levels.trunk.map(geometryOf) as unknown as [Geometry, Geometry, Geometry], {
-        ...o,
-        reach,
+        ...standPlacementOptions(o, reach),
         material: new PbrMaterial({ color: [...s.bark], roughness: 0.92 }),
       }),
       canopy = levels.textures
         ? Scatter.attach(engine, (canopyRings ?? levels.canopy.map(geometryOf)) as unknown as [Geometry, Geometry, Geometry], {
-            ...o,
-            reach,
+            ...standPlacementOptions(o, reach),
             material: new PbrMaterial({ color: [1, 1, 1], roughness: 0.8, doubleSided: true }),
             textures: levels.textures,
             ...(leaf.transmittance ? { leafTransmission: leaf.transmittance } : {}),
@@ -387,7 +396,7 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
             for (let i = -span; i <= span; i++) for (let j = -span; j <= span; j++) if (grid.has(`${gx + i},${gz + j}`)) return true;
             return false;
           },
-          { transforms } = scatterPlacements(o as never, { height, densityMap: { data: band, width: cover.width, height: cover.height }, within }),
+          { transforms } = scatterPlacements(standPlacementOptions(o, p.reach) as never, { height, densityMap: { data: band, width: cover.width, height: cover.height }, within }),
           { heroes, clearings } = heroStand(transforms, path, { reach: form.crownWidth / 2, height: form.height, radius });
         if (!heroes.length) continue;
         // The stand again, without its heroes.

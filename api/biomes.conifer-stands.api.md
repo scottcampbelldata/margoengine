@@ -88,6 +88,10 @@ export function coniferStandPlans(cover: ConiferStandsOptions['cover'], shares: 
 
 export function plantConiferStands(engine: EngineKernel, options: ConiferStandsOptions): Promise<ConiferStands>;
 
+export function standPlacementOptions<T extends object>(options: T, reach: number): T & {
+    reach: number;
+};
+
 // Not exported from this entry, but used by the exports above:
 
 interface BiomeDefinition {

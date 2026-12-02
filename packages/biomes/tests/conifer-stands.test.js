@@ -130,3 +130,21 @@ test('a made-up forest with nothing of a film: trees where the cover is, the edg
   assert.ok(meanEdge(trees[2]) < meanEdge(trees[0]), `open trees nearer the edges: ${meanEdge(trees[2])} against ${meanEdge(trees[0])}`);
   await assert.rejects(coniferStandPlans({ ...cover, width: 3 }, shares, [], { candidates: 1 }), RangeError);
 });
+
+// KB-BIOMES-HEROREACH1: the CPU placement that finds a stand's heroes took the stand's options without its meshes'
+// reach, so every stand with exclusions or paths (the line, the station) threw "exclusions and paths need the Scatter
+// reach" and the Last Train page never finished loading (draft-02's bake, 2026-12-02). Both placements now take their
+// options from standPlacementOptions.
+import { standPlacementOptions } from '../dist/conifer-stands.js';
+
+test('a stand near the line places on the CPU with the same options and reach as its GPU scatter', () => {
+  const o = { count: 40, area: [100, 100], seed: 3, maxSlope: 90, exclusions: [[-5, -5, 5, 5]] };
+  assert.throws(() => scatterPlacements(o, { height: () => 0 }), /need the Scatter reach/);
+  const placed = standPlacementOptions(o, 4.5);
+  assert.equal(placed.reach, 4.5);
+  assert.equal(placed.exclusions, o.exclusions);
+  const { transforms } = scatterPlacements(placed, { height: () => 0 });
+  assert.ok(transforms.length > 0 && transforms.length % 16 === 0);
+  for (let i = 0; i < transforms.length; i += 16) assert.ok(Math.abs(transforms[i + 12]) >= 5 || Math.abs(transforms[i + 14]) >= 5, 'no tree inside the exclusion');
+  assert.throws(() => standPlacementOptions(o, 0), /reach must be above 0/);
+});
