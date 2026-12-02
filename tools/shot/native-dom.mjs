@@ -350,19 +350,22 @@ export class Context2D {
           ? [0, 0, image.width, image.height, ...args]
           : args;
     const { width, height } = this.#canvas,
-      same = sw === dw && sh === dh && Number.isInteger(dx) && Number.isInteger(dy) && Number.isInteger(sx) && Number.isInteger(sy);
+      same = sw === dw && sh === dh && Number.isInteger(dx) && Number.isInteger(dy) && Number.isInteger(sx) && Number.isInteger(sy),
+      // Scaled down, each destination pixel is the area mean of the source it covers (a box filter: at a whole ratio
+      // the mip level a browser's smoothed drawImage reads, so a mip chain's top keeps the image's mean); scaled up,
+      // bilinear at the pixel centre.
+      area = !same && dw <= sw && dh <= sh,
+      columns = area ? areaWeights(sx, sw, dx, dw, image.width) : null,
+      rows = area ? areaWeights(sy, sh, dy, dh, image.height) : null;
     for (let y = Math.max(0, Math.floor(dy)); y < Math.min(height, Math.ceil(dy + dh)); y++)
       for (let x = Math.max(0, Math.floor(dx)); x < Math.min(width, Math.ceil(dx + dw)); x++) {
         let rgba;
         if (same) {
           const at = ((y - dy + sy) * image.width + (x - dx + sx)) * 4;
           rgba = image.data.subarray(at, at + 4);
-        } else {
-          // Scaled: the source pixel under the destination pixel's centre, bilinear (thumbnails only; frames never scale here).
-          const u = sx + ((x + 0.5 - dx) / dw) * sw - 0.5,
-            v = sy + ((y + 0.5 - dy) / dh) * sh - 0.5;
-          rgba = bilinear(image, u, v);
-        }
+        } else if (area) rgba = areaMean(image, columns[x - Math.floor(dx)], rows[y - Math.floor(dy)]);
+        else
+          rgba = bilinear(image, sx + ((x + 0.5 - dx) / dw) * sw - 0.5, sy + ((y + 0.5 - dy) / dh) * sh - 0.5);
         this.#blend((y * width + x) * 4, rgba, this.globalAlpha);
       }
   }
@@ -416,6 +419,36 @@ export class Context2D {
   strokeRect() {
     unsupported('strokeRect');
   }
+}
+/**
+ * For each destination pixel of a span from `d` of `dw` (whole pixels from floor(d)), the source pixels of the span
+ * from `s` of `sw` it covers and how much of each: [index, weight, ...], weights summing to 1.
+ */
+function areaWeights(s, sw, d, dw, limit) {
+  const out = [],
+    scale = sw / dw;
+  for (let p = Math.floor(d); p < Math.ceil(d + dw); p++) {
+    const a = s + (Math.max(p, d) - d) * scale,
+      b = s + (Math.min(p + 1, d + dw) - d) * scale,
+      list = [];
+    for (let i = Math.floor(a); i < Math.ceil(b); i++) {
+      const w = Math.min(b, i + 1) - Math.max(a, i);
+      if (w > 0) list.push(Math.max(0, Math.min(limit - 1, i)), w / (b - a));
+    }
+    out.push(list);
+  }
+  return out;
+}
+function areaMean(image, columns, rows) {
+  const out = [0, 0, 0, 0],
+    d = image.data;
+  for (let r = 0; r < rows.length; r += 2)
+    for (let c = 0; c < columns.length; c += 2) {
+      const w = rows[r + 1] * columns[c + 1],
+        at = (rows[r] * image.width + columns[c]) * 4;
+      for (let k = 0; k < 4; k++) out[k] += d[at + k] * w;
+    }
+  return out;
 }
 function bilinear(image, u, v) {
   const x0 = Math.max(0, Math.min(image.width - 1, Math.floor(u))),

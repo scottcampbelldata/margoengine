@@ -276,3 +276,23 @@ test('an ImageBitmap holds its pixels out of sight, as a browser\'s does, and up
   copyExternalImage({ writeTexture: (d, data) => writes.push(data) }, { source: bitmap }, { texture: { format: 'rgba8unorm' } }, [32, 32]);
   assert.deepEqual([...writes[0]], [...decoded.data]);
 });
+
+test('a scaled-down drawImage is the area mean of what each pixel covers, so a mip chain keeps the image mean', () => {
+  // @margoengine/terrain layerTextures draws each layer's mip levels this way (imageSmoothingQuality high): its top mip,
+  // the far ground's tone, must be the source's mean, as a browser's mip-mapped smoothing gives.
+  const source = new HTMLCanvasElement(null, 'canvas');
+  source.width = source.height = 4;
+  const values = Array.from({ length: 16 }, (_, i) => i * 16);
+  source.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(values.flatMap((v) => [v, 255 - v, 7, 255])), 4, 4), 0, 0);
+  const draw = (side) => {
+    const canvas = new HTMLCanvasElement(null, 'canvas');
+    canvas.width = canvas.height = side;
+    const context = canvas.getContext('2d');
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(source, 0, 0, side, side);
+    return [...context.getImageData(0, 0, side, side).data];
+  };
+  // 2 x 2 blocks: (0, 16, 64, 80) and so on, means 40, 72, 168, 200.
+  assert.deepEqual(draw(2).filter((_, i) => i % 4 === 0), [40, 72, 168, 200]);
+  assert.deepEqual(draw(1), [120, 135, 7, 255]);
+});

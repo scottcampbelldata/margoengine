@@ -774,6 +774,22 @@ Margo's. Native renders run as render-runner jobs on the dev PC, never on a lapt
   resident memory and GPU memory after each, up to the target or the first limit met (an ArrayBuffer, GPU memory,
   another GPU error, a lost device), into `native-memory.json`. The page process also logs its heap, ArrayBuffer and
   resident memory every minute (`native memory:` lines in the job log).
+- `tools/shot/native-parity.mjs --browser <frames> --native <frames> --out <dir>` is the parity test a film passes
+  before it renders natively: the same shot on the same baseline rendered by both, compared frame by frame over every
+  pixel's RGB. It reports the 8-bit mean absolute difference (MAD, levels), PSNR (peak 255) and largest difference, and
+  the same in linear light after the sRGB decoding (IEC 61966-2-1:1999), writes `parity.json` and the three worst
+  frames' differences amplified 8 times, and fails (exit 1) on any failing frame, differing frame lists or no frame.
+  A frame passes at an 8-bit PSNR of at least 40 dB and a MAD of at most 1 level. Why these, set before any native
+  frame was seen: the two renders run the same Margo shaders through the same Dawn and driver, so what may differ is
+  what the host does instead of the browser, chiefly image decoding. Two decoders that both conform to the JPEG
+  standard may differ by a level per sample (ITU-T T.83 | ISO/IEC 10918-2 compliance; the 8x8 inverse DCT accuracy of
+  IEEE Std 1180-1990), so a mean of one level is the scale of a conformant decoder's difference, and 40 dB (an RMS
+  difference of 2.55 levels) keeps every frame within it with room for its few largest pixels. PSNR suits this
+  comparison because both frames hold the same content (Q. Huynh-Thu and M. Ghanbari, "Scope of validity of PSNR in
+  image/video quality assessment", Electronics Letters 44(13), 2008, https://doi.org/10.1049/el:20080522); as a mean it
+  can hide a small region (Z. Wang, A. C. Bovik, H. R. Sheikh and E. P. Simoncelli, "Image quality assessment: from
+  error visibility to structural similarity", IEEE TIP 13(4), 2004, https://doi.org/10.1109/TIP.2003.819861), so the
+  largest difference and the difference images are kept for a look by eye.
 - `film.mjs render|assemble|plan --native` renders a film's shots this way, with the same cache, records and checks.
   Every shot's state records its `renderer` (`browser`, the default for a record without one, or `native`); a shot or
   draft from the other renderer is not current (`shotStatus`, `draftStatus`, the assembly's stale check), so a cut is
