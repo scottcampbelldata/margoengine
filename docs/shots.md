@@ -768,6 +768,10 @@ Margo's. Native renders run as render-runner jobs on the dev PC, never on a lapt
   CSS) run in it as their source, as Playwright runs them, so the shot clock, capture, overlay, dither, hashes and
   determinism check are the browser render's own code. The page's files load from disk as the dev server serves them
   (the checkout, `/asset-library/`, `/film-cache/`, `/@fs/`), each recorded as a loaded input for the film cache.
+- `film.mjs render|assemble|plan --native` renders a film's shots this way, with the same cache, records and checks.
+  Every shot's state records its `renderer` (`browser`, the default for a record without one, or `native`); a shot or
+  draft from the other renderer is not current (`shotStatus`, `draftStatus`, the assembly's stale check), so a cut is
+  never assembled from a mix of the two.
 - `tools/shot/native-dom.mjs` is the browser a film page expects, and only that: elements and simple selectors, the
   window's size (every element reports the window's size; page CSS does not lay anything out), a 2D canvas
   (fillRect, clearRect, get/putImageData, drawImage, text), `createImageBitmap` decoded by `@margoengine/decoders`,

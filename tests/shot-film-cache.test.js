@@ -134,6 +134,12 @@ test('shotStatus: new, cached on the same key, changed naming the files, the sho
   moved.shot.subframes = 16;
   assert.deepEqual(shotStatus(state, { shotFile: moved, inputs, tool }).changed, ['(the shot file)']);
   assert.deepEqual(shotStatus(state, { shotFile, inputs, tool: 'u' }).changed, ['(the shot tool)']);
+  // The renderer: a record with none was rendered in a browser; a native render is another shot (film.mjs --native).
+  assert.deepEqual(shotStatus(state, { shotFile, inputs, tool, renderer: 'browser' }).status, 'cached');
+  assert.deepEqual(shotStatus(state, { shotFile, inputs, tool, renderer: 'native' }).changed, ['(the renderer: browser, not native)']);
+  const native = { ...state, renderer: 'native' };
+  assert.equal(shotStatus(native, { shotFile, inputs, tool, renderer: 'native' }).status, 'cached');
+  assert.equal(shotStatus(native, { shotFile, inputs, tool }).status, 'changed');
 });
 
 test('draftStatus (render --draft): new, cached on the same draft file, tool and files, changed by any of them', () => {
@@ -148,6 +154,11 @@ test('draftStatus (render --draft): new, cached on the same draft file, tool and
   assert.equal(draftStatus(state, { shotFile, inputs: { ...inputs, '/b.glb': 'z' }, tool }), 'changed');
   assert.equal(draftStatus(state, { shotFile, inputs, tool: 'u' }), 'changed');
   assert.equal(draftStatus(state, { shotFile: filmShotFile(film, master, film.shots[1], 'draft'), inputs, tool }), 'changed');
+  // A browser draft is not a native one, nor the other way round: a film's drafts come from one renderer.
+  assert.equal(draftStatus(state, { shotFile, inputs, tool, renderer: 'native' }), 'changed');
+  const native = { draft: { ...state.draft, renderer: 'native' } };
+  assert.equal(draftStatus(native, { shotFile, inputs, tool, renderer: 'native' }), 'cached');
+  assert.equal(draftStatus(native, { shotFile, inputs, tool }), 'changed');
 });
 
 test('changedFrames: the frames whose draft hash moved, every frame when the length changed; cutFrames: the edit in order', () => {

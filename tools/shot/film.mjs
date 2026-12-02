@@ -13,7 +13,9 @@
 // - edit: the finished cut (an edit file: spans of encoded footage, the film's master and its graphics) joined and
 //   encoded with the master's settings and checks (encode.mjs encodeEdit).
 // `--audio <mix.wav>` lays the film's mix (the narration and every stem) under the picture of `assemble` or `edit`.
-// node tools/shot/film.mjs plan|render|assemble <film.json> [--cache <dir>] [--shots a,b] [--draft] [--out <mp4>] [--audio <wav>]
+// node tools/shot/film.mjs plan|render|assemble <film.json> [--cache <dir>] [--shots a,b] [--draft] [--out <mp4>] [--audio <wav>] [--native]
+// `--native` renders with Margo's native renderer (Node on Dawn, docs/shots.md Native renders) instead of a browser page,
+// with the same records, cache and checks; each shot records its renderer, and a shot from the other one is not current.
 // node tools/shot/film.mjs edit <edit.json> --footage <folder> --out <mp4> [--audio <wav>] [--draft] [--to <seconds>]
 // The cache lives with the film's renders, never on the machine's own drive by default: --cache, else
 // <MARGO_RENDERS>/<film.folder>/cache (filmCache), MARGO_RENDERS the films' Renders folder on the NAS (a UNC path on
@@ -144,13 +146,16 @@ export const shotKey = ({ shotFile, inputs, tool, browser }) =>
 
 /**
  * Where a shot stands against the cache: `new` (never rendered), `cached` (its key is the cached one) or `changed`,
- * with the loaded files whose bytes changed and whether the shot file or the shot tool did.
+ * with the loaded files whose bytes changed and whether the shot file, the shot tool or the renderer did. `renderer`
+ * is `browser` (default; a record without one was rendered in a browser) or `native` (docs/shots.md, Native renders):
+ * a film's shots come from one renderer, never a mix.
  */
-export function shotStatus(state, { shotFile, inputs, tool }) {
+export function shotStatus(state, { shotFile, inputs, tool, renderer = 'browser' }) {
   if (!state?.master) return { status: 'new', changed: [] };
   const changed = Object.keys({ ...state.inputs, ...inputs }).filter((path) => state.inputs[path] !== inputs[path]);
   if (JSON.stringify(state.shotFile) !== JSON.stringify(shotFile)) changed.unshift('(the shot file)');
   if (state.tool !== tool) changed.unshift('(the shot tool)');
+  if ((state.renderer ?? 'browser') !== renderer) changed.unshift(`(the renderer: ${state.renderer ?? 'browser'}, not ${renderer})`);
   if (state.key === shotKey({ shotFile, inputs, tool, browser: state.browser }) && !changed.length)
     return { status: 'cached', changed };
   return { status: 'changed', changed };
@@ -158,13 +163,14 @@ export function shotStatus(state, { shotFile, inputs, tool }) {
 
 /**
  * Where a shot's draft stands against the cache, for `render --draft` (the 1080p review renders, no master): `new`,
- * `cached` (the same draft shot file, shot tool and loaded files' bytes as the draft cached) or `changed`.
+ * `cached` (the same draft shot file, shot tool, renderer and loaded files' bytes as the draft cached) or `changed`.
  */
-export function draftStatus(state, { shotFile, inputs, tool }) {
+export function draftStatus(state, { shotFile, inputs, tool, renderer = 'browser' }) {
   const draft = state?.draft;
   if (!draft) return 'new';
   const same =
     draft.tool === tool &&
+    (draft.renderer ?? 'browser') === renderer &&
     JSON.stringify(draft.shotFile) === JSON.stringify(shotFile) &&
     Object.keys({ ...draft.inputs, ...inputs }).every((path) => draft.inputs[path] === inputs[path]);
   return same ? 'cached' : 'changed';
@@ -191,6 +197,8 @@ export function staleShots(film, kind, readState, now) {
         const changed = Object.keys({ ...recorded, ...current.inputs }).filter((path) => recorded[path] !== current.inputs[path]);
         if (state?.draft && JSON.stringify(state.draft.shotFile) !== JSON.stringify(current.shotFile)) changed.unshift('(the shot file)');
         if (state?.draft && state.draft.tool !== current.tool) changed.unshift('(the shot tool)');
+        if (state?.draft && (state.draft.renderer ?? 'browser') !== (current.renderer ?? 'browser'))
+          changed.unshift(`(the renderer: ${state.draft.renderer ?? 'browser'}, not ${current.renderer ?? 'browser'})`);
         stale.push({ shot: name, status, changed });
       }
     } else {
@@ -405,13 +413,15 @@ async function main() {
       footage: { type: 'string' },
       to: { type: 'string' },
       snapshot: { type: 'string' },
+      native: { type: 'boolean', default: false },
     },
   });
   const [command, source] = positionals;
   if (!['plan', 'render', 'assemble', 'edit', 'affected'].includes(command) || !source || (command === 'edit' && (!values.footage || !values.out)) || (command === 'affected' && !values.snapshot)) {
     console.error(
       'usage: node tools/shot/film.mjs plan|render|assemble <film.json> [--cache <dir>] [--shots a,b] [--draft] [--out <mp4>] [--audio <mix.wav>]\n' +
-        '       node tools/shot/film.mjs edit <edit.json> --footage <folder> --out <mp4> [--audio <mix.wav>] [--draft] [--to <seconds>]',
+        '       node tools/shot/film.mjs edit <edit.json> --footage <folder> --out <mp4> [--audio <mix.wav>] [--draft] [--to <seconds>]\n' +
+        '       --native renders (and assembles) with the native renderer, Node on Dawn (docs/shots.md, Native renders)',
     );
     return 2;
   }
@@ -436,6 +446,10 @@ async function main() {
     return report.pass ? 0 : 1;
   }
   process.chdir(repo);
+  // The renderer: a browser page, or the native host (scripts/browser.js opens it for MARGO_BROWSER=native). Recorded
+  // with every shot; a shot from the other renderer is not current (shotStatus, draftStatus).
+  const renderer = values.native ? 'native' : 'browser';
+  if (values.native) process.env.MARGO_BROWSER = 'native';
   const film = parseFilm(readFileSync(resolve(source), 'utf8')),
     master = JSON.parse(readFileSync(resolve(repo, film.master), 'utf8')),
     fps = parseShot(master).shot.fps,
@@ -449,7 +463,7 @@ async function main() {
     readState = (shot) => (existsSync(stateFile(shot)) ? JSON.parse(readFileSync(stateFile(shot), 'utf8')) : null),
     current = (shot, state) => {
       const shotFile = filmShotFile(film, master, shot, 'master');
-      return { shotFile, inputs: hashInputs(state?.inputs ? Object.keys(state.inputs) : [], { library }), tool };
+      return { shotFile, inputs: hashInputs(state?.inputs ? Object.keys(state.inputs) : [], { library }), tool, renderer };
     };
 
   if (command === 'affected') {
@@ -499,7 +513,7 @@ async function main() {
       const state = readState(shot),
         shotFile = filmShotFile(film, master, shot, 'draft'),
         inputs = hashInputs(state?.draft ? Object.keys(state.draft.inputs) : [], { library });
-      if (draftStatus(state, { shotFile, inputs, tool }) === 'cached') {
+      if (draftStatus(state, { shotFile, inputs, tool, renderer }) === 'cached') {
         console.log(`${shot.name}: draft cached`);
         continue;
       }
@@ -507,7 +521,7 @@ async function main() {
       const begin = Date.now(),
         draft = await shoot(parseShot(shotFile), { out: join(cache, shot.name, 'draft'), runs: 1 });
       requireFrames(draft, shot.name);
-      const record = { shotFile, inputs: hashInputs(draft.loaded, { library }), tool, browser: draft.browser?.version ?? null, ...runOn() };
+      const record = { shotFile, inputs: hashInputs(draft.loaded, { library }), tool, browser: draft.browser?.version ?? null, renderer, ...runOn() };
       const rates = { ...(state?.rates ?? DEFAULT_RATES), draft: (Date.now() - begin) / 1000 / draft.frames };
       writeFileSync(stateFile(shot), JSON.stringify({ ...(state ?? {}), draft: record, rates }, null, 1) + '\n');
       console.log(`${shot.name}: draft rendered, ${draft.frames} frames`);
@@ -535,7 +549,7 @@ async function main() {
         browser = draft.browser?.version ?? null,
         // A new master header or shot tool changes master frames a draft need not show: the whole shot renders again.
         whole =
-          !state?.master || state.tool !== tool || JSON.stringify(state.shotFile) !== JSON.stringify(now.shotFile),
+          !state?.master || state.tool !== tool || (state.renderer ?? 'browser') !== renderer || JSON.stringify(state.shotFile) !== JSON.stringify(now.shotFile),
         changed = whole ? fingerprint.map((_, i) => i) : changedFrames(state.fingerprint, fingerprint);
       let masterRate = state?.rates?.master ?? DEFAULT_RATES.master;
       if (changed.length) {
@@ -571,11 +585,12 @@ async function main() {
             inputs,
             tool,
             browser,
+            renderer,
             master: true,
             ...runOn(),
             fingerprint,
             rates: { master: masterRate, draft: draftRate },
-            draft: { shotFile: filmShotFile(film, master, shot, 'draft'), inputs, tool, browser, ...runOn() },
+            draft: { shotFile: filmShotFile(film, master, shot, 'draft'), inputs, tool, browser, renderer, ...runOn() },
           },
           null,
           1,
@@ -591,7 +606,7 @@ async function main() {
     out = join(cache, `assembly-${kind}`);
   const stale = staleShots(film, kind, readState, (shot, state, k) => {
     const recorded = k === 'draft' ? state?.draft?.inputs : state?.inputs;
-    return { shotFile: filmShotFile(film, master, shot, k), inputs: hashInputs(recorded ? Object.keys(recorded) : [], { library }), tool };
+    return { shotFile: filmShotFile(film, master, shot, k), inputs: hashInputs(recorded ? Object.keys(recorded) : [], { library }), tool, renderer };
   });
   if (stale.length) throw new Error(staleMessage(`Shots of ${film.id}'s cut`, stale));
   const mixed = mixedBaselines(film, kind, readState);

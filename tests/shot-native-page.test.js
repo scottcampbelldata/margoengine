@@ -118,7 +118,7 @@ test('a page error and a page process that ends are reported, never waited out',
     await new Promise((done) => setTimeout(done, 200));
     assert.ok(errors.some((e) => /planted uncaught error/.test(e)), errors.join('\n'));
     await browser.page.evaluate(() => {
-      setTimeout(() => process.exit(3));
+      setTimeout(() => process.exit(3)); // process.exit: the test ends the page process to see its end reported.
     });
     await new Promise((done) => setTimeout(done, 500));
     assert.ok(errors.some((e) => /ended \(code 3\)/.test(e)), errors.join('\n'));
