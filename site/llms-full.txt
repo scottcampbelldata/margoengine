@@ -19789,6 +19789,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** the check expects `[true, true, true]` and says why; the doc names the far ring. The check is its own
   regression.
 
+### Open 2026-12-01: after a long shot, every in-process relaunch gets no GPU; a new process a minute later gets one (KB-SHOT-RELAUNCH2, tools/shot)
+
+- **Repro:** dev PC over SSH (session 0), `node tools/shot/film.mjs render last-train-full.film.json --draft` for
+  several chapters in one process (2026-12-01, RENDER lane): full-2 (4,656 frames) and full-3 (1,128) rendered, then the
+  next chapter's launch answered `no-webgpu-adapter` on all three of `withRelaunch`'s tries, 30 s apart, twice in a row.
+  The same chapter in a new node process, started 90 s later, got the RTX A6000 every time (nine chapters, one process
+  each). Launches in a fresh process fail about one in four; these failed three in three.
+- **Cause (not proven):** session 0's desktop heap. Each Chromium GPU process takes desktop heap in the non-interactive
+  window station, and the one that drew the long shot seems not to give it back until its parent node process exits;
+  the SSH lockups of the same evening came from the same session's leftover processes, and Scott raised the session-0
+  desktop heap (SharedSection) for the next reboot. To be confirmed after that reboot.
+- **Workaround:** one node process per chapter, with a pause between (the RENDER lane's job scripts).
+- **Fix to make:** `withRelaunch` should end the browser's whole process tree (GPU and utility processes) before its
+  wait, and say so when an adapter is refused three times in a row in one process; then a test that the tree is gone.
+
 ### Fixed 2026-12-01: a render whose browser got no GPU stopped, and one whose GPU device was lost went on drawing (KB-SHOT-RELAUNCH1, tools/shot)
 
 - **Repro:** over SSH on the dev PC (Windows session 0), the Last Train quality and timing runs of 2026-12-01: about
@@ -58779,6 +58794,8 @@ const asset = await fetchAssetManifest('/asset-library/alpine-railway/explainers
 console.log(asset.parts); // the two .margo URLs, to load together
 ```
 
+`loadLibraryAsset(folder, load, {signal})` loads such an asset whole: every part through `load(url, {signal})` (the format's own loader, which the caller picks: `loadMargo` for a `.margo`, `loadGLTF` for a glTF), all together, and the data JSON; it gives `{id, models, data}`. `node tools/library-index.mjs`'s `unresolvedAssetFolders(root, folders)` names each referenced folder a loader cannot load (no manifest, a refused one, a part or data file missing), for a check before a render.
+
 `checkShotSettings(block, tables, seconds)` and `shotSettingsAt(block, tables, seconds)` give each shot its own settings. A block is `{target: {row: value | {keys: [{time, value, ease}]}}}`; `tables` maps each target to a package settings table (`WEATHER_SETTINGS`, `SKY_SETTINGS`, `TONEMAP_SETTINGS`, ...), so the packages stay the only source of rows. A plain value holds for the whole shot; keys move a number through each key's ease (`linear`, `in`, `out`, `inOut`), a colour per channel in linear RGB, a gradient stop by stop when both keys have the same stops; a choice, a null and a gradient with other stops step at each key; before the first key and after the last the nearest holds. Only `live` rows can be keyed; a held row that is not live (`shotHeldRebuilds`) is written once before the warm-up. The check names the target and row for an unknown name, a value out of range (the package's own rule), a null on a row that is not nullable, a keyed row that is not live, or key times that do not rise or leave `[0, seconds]`. `SceneInfo` gains optional `looks`, `shots` (each with `settings`) and `targets` (target name to package entry).
 
 ```ts
@@ -58793,12 +58810,6 @@ console.log(shotSettingsAt(shot, tables, 4).tonemap['tonemap.exposure']);
 ```
 
 ## Dune coast: `@margoengine/scenes/dune-coast`
-
-A winter barrier-island coast. The defaults are Kill Devil Hills, North Carolina, on 17 December 1903 at 10:35, the
-morning of the first powered flight: a bare sand flat around the launch rail, low hummocks with sparse winter grass
-around it, the big dune 430 m to the south (30 m, windward side toward the camp), two smaller dunes, the camp's two
-board sheds, the 60 ft launch rail, the foredune and the winter Atlantic surf 900 m to the east, under a grey sky
-with a north wind. x is east, z south, y up, metres, sea level at y = 0; the rail's south end is at the origin.
 
 [README continues: https://margoengine.com/llms/packages/scenes.md]
 
