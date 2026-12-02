@@ -4,8 +4,13 @@ import type { Engine, EnginePlugin, FrameGraph, Mesh, PassContext } from '@margo
 import { readResponse } from '../../shared/loading.js';
 import { sceneSamples } from '../../shared/quality.js';
 import { finiteVector } from '@margoengine/math/validate';
-import { PlanetPass, type PlanetImages, type PlanetPassConfig } from './planet-pass.js';
+import { PlanetPass, type PlanetImage, type PlanetImages, type PlanetPassConfig } from './planet-pass.js';
 import { MargoError } from '@margoengine/math/errors';
+
+async function decodePlanetMap(bytes: Uint8Array, signal: AbortSignal, maxPixels: number): Promise<PlanetImage> {
+  const { decodeImage } = await import('@margoengine/decoders/image');
+  return decodeImage(bytes, { signal, maxPixels });
+}
 
 /**
  * `Planet.attach` / `Planet.create` settings. Maps are equirectangular URLs (north at the top), at most 32 MiB each
@@ -193,7 +198,7 @@ export class Planet implements EnginePlugin {
       ...(options.signal ? [options.signal] : []),
     ]);
     const next: PlanetImages = { day: undefined! },
-      previousImages = new Set<ImageBitmap>(Object.values(this.images));
+      previousImages = new Set<PlanetImage>(Object.values(this.images));
     let pass: PlanetPass | undefined,
       committed = false;
     try {
@@ -248,13 +253,13 @@ export class Planet implements EnginePlugin {
         committed = true;
         previousPass?.dispose();
         const retained = new Set(Object.values(next));
-        for (const image of previousImages) if (!retained.has(image)) image.close();
+        for (const image of previousImages) if (!retained.has(image) && 'close' in image) image.close();
         return;
       }
     } finally {
       if (!committed) {
         pass?.dispose();
-        for (const image of new Set(Object.values(next))) if (image && !previousImages.has(image)) image.close();
+        for (const image of new Set(Object.values(next))) if (image && !previousImages.has(image) && 'close' in image) image.close();
       }
       this.upgrading = undefined;
     }
@@ -362,20 +367,21 @@ export class Planet implements EnginePlugin {
     retained?: PlanetImages,
     get: typeof fetch = this.fetcher,
   ): Promise<void> {
-    const decoded = new Set<ImageBitmap>(Object.values(retained ?? {}).filter(Boolean));
+    const decoded = new Set<PlanetImage>(Object.values(retained ?? {}).filter(Boolean));
     let decodedBytes = [...decoded].reduce((bytes, image) => bytes + image.width * image.height * 4, 0);
     const loading = sources.map(async ([name, url]) => {
       signal.throwIfAborted();
       const response = await get(url, { signal });
       const bytes = await readResponse(response, { maxBytes: 32 * 1024 * 1024, signal, label: `Planet ${name} map` });
-      const image = await createImageBitmap(new Blob([bytes]), {
-        colorSpaceConversion: 'none',
-        premultiplyAlpha: 'none',
-      });
+      signal.throwIfAborted();
+      this.check();
+      const limit = this.engine!.gpu!.limits.maxTextureDimension2D;
+      const image = typeof createImageBitmap === 'function'
+        ? await createImageBitmap(new Blob([bytes]), {colorSpaceConversion: 'none', premultiplyAlpha: 'none'})
+        : await decodePlanetMap(bytes, signal, Math.min(limit ** 2, 256 * 1024 * 1024 / 4));
       try {
         signal.throwIfAborted();
         this.check();
-        const limit = this.engine!.gpu!.limits.maxTextureDimension2D;
         if (!decoded.has(image)) decodedBytes += image.width * image.height * 4;
         if (
           !Number.isSafeInteger(image.width) ||
@@ -390,7 +396,7 @@ export class Planet implements EnginePlugin {
         decoded.add(image);
         images[name] = image;
       } catch (error) {
-        if (!decoded.has(image)) image.close();
+        if (!decoded.has(image) && 'close' in image) image.close();
         throw error;
       }
     });
@@ -451,7 +457,7 @@ export class Planet implements EnginePlugin {
     engine?.sceneOf(this)?.removePlugin(this.name);
     this.pass?.dispose();
     this.pass = undefined;
-    for (const image of new Set(Object.values(this.images))) image?.close();
+    for (const image of new Set(Object.values(this.images))) if (image && 'close' in image) image.close();
     for (const name of Object.keys(this.images) as Array<keyof PlanetImages>) delete this.images[name];
     this.spin?.dispose();
     this.parent?.dispose();

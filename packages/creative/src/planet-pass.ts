@@ -12,12 +12,14 @@ import { generateMipmaps } from '../../shared/mipmaps.js';
 declare const GPUBufferUsage: { UNIFORM: number; COPY_DST: number; VERTEX: number; INDEX: number };
 declare const GPUTextureUsage: { TEXTURE_BINDING: number; COPY_DST: number; RENDER_ATTACHMENT: number };
 
+export type PlanetImage = ImageBitmap | { width: number; height: number; data: Uint8Array };
+
 export interface PlanetImages {
-  day: ImageBitmap;
-  night?: ImageBitmap;
-  specular?: ImageBitmap;
-  normal?: ImageBitmap;
-  clouds?: ImageBitmap;
+  day: PlanetImage;
+  night?: PlanetImage;
+  specular?: PlanetImage;
+  normal?: PlanetImage;
+  clouds?: PlanetImage;
 }
 export interface PlanetPassConfig {
   radius: number;
@@ -150,7 +152,7 @@ export class PlanetPass {
       this.indexCount = indices.length;
       // Full mip chains: a whole globe on screen minifies a 2k map several times, and one level shimmers as it turns.
       const mipPipelines = new Map<unknown, unknown>();
-      const texture = (image: ImageBitmap | undefined, srgb: boolean, fallback: readonly number[]): GPUTextureView => {
+      const texture = (image: PlanetImage | undefined, srgb: boolean, fallback: readonly number[]): GPUTextureView => {
         const width = image?.width ?? 1,
           height = image?.height ?? 1,
           levels = Math.floor(Math.log2(Math.max(width, height))) + 1;
@@ -162,7 +164,11 @@ export class PlanetPass {
         });
         this.textures.push(resource);
         if (image) {
-          device.queue.copyExternalImageToTexture({ source: image }, { texture: resource }, [width, height]);
+          if ('data' in image) {
+            device.queue.writeTexture({ texture: resource }, image.data as Uint8Array<ArrayBuffer>, { bytesPerRow: width * 4 }, [width, height]);
+          } else {
+            device.queue.copyExternalImageToTexture({ source: image }, { texture: resource }, [width, height]);
+          }
           generateMipmaps(device, resource, levels, mipPipelines);
         } else device.queue.writeTexture({ texture: resource }, new Uint8Array(fallback), { bytesPerRow: 4 }, [1, 1]);
         return resource.createView();

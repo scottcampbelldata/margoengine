@@ -24,6 +24,7 @@ function fixture(t) {
     bitmaps: [],
     resources: [],
     writes: [],
+    textureWrites: [],
     draws: [],
     descriptors: [],
     uploads: 0,
@@ -58,7 +59,9 @@ function fixture(t) {
       writeBuffer(buffer, offset, data) {
         state.writes.push({ buffer, data });
       },
-      writeTexture() {},
+      writeTexture(target, data, layout, size) {
+        state.textureWrites.push({ target, data, layout, size });
+      },
       copyExternalImageToTexture() {
         state.uploads++;
       },
@@ -702,4 +705,27 @@ test('planet shaders light night clouds by the moon and sample maps seam-free', 
     assert.match(code, /seam = fwidth\(wrapped\) < fwidth\(u\)/);
   }
   assert.match(surface, /\* \(1\.0 - sunCloud\)/, 'Clouds must shadow the sunlit ground');
+});
+
+test('Planet uploads decoded RGBA maps without a browser image decoder', async (t) => {
+  const { engine, state } = fixture(t);
+  globalThis.createImageBitmap = undefined;
+  // An opaque 2×1 RGBA8 PNG, red in the first texel and blue in the second.
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8AAQv8BD/kD/YURmXYAAAAASUVORK5CYII=', 'base64');
+  const planet = await Planet.attach(engine, {
+    dayMap: 'https://planet.test/day.png',
+    clouds: 'https://planet.test/clouds.png',
+    fetch: async () => new Response(png, { headers: { 'content-type': 'image/png' } }),
+  });
+  const maps = state.textureWrites.filter(({ size }) => size[0] === 2);
+  assert.equal(maps.length, 2);
+  assert.equal(state.uploads, 0);
+  assert.equal(state.mipPasses, 2);
+  for (const { data, layout, size } of maps) {
+    assert.deepEqual([...data], [255, 0, 0, 255, 0, 0, 255, 255]);
+    assert.deepEqual(layout, { bytesPerRow: 8 });
+    assert.deepEqual(size, [2, 1]);
+  }
+  assert.deepEqual(maps.map(({ target }) => target.texture.descriptor.format), ['rgba8unorm-srgb', 'rgba8unorm']);
+  planet.dispose();
 });

@@ -120,6 +120,7 @@
     }
   },
   "dependencies": {
+    "@margoengine/decoders": "^1.0.0",
     "@margoengine/vfx": "^1.0.0",
     "@margoengine/math": "^1.0.0"
   }

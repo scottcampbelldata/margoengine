@@ -13622,3 +13622,11 @@ sun keeps level 1, so every noon calibration and check holds; a 2 degree sun's s
 `packages/sky/test/preetham-level.test.js` (the lit sky's fall within 1 percent of the measured one at 2, 5, 10, 30 and
 60 degrees; the frame and the WGSL carry the level). Missing: a browser check of the sky map's illuminance at a low sun,
 and a photograph of overcast dusk measured against the Fitzgerald frames.
+
+## Headless planet texture upload
+
+The optional creative/planet package uses the platform's bitmap decoder when present. Otherwise it decodes unpremultiplied RGBA8 through the Margo image codecs and uploads it using the WebGPU queue's tightly packed writeTexture layout. Both routes retain decoded maps for device restoration and generate the same mip chain. The headless fixture checks row layout, colors, and texture formats without installing browser globals. A Node and Dawn readback also exercises WebP Earth and cloud maps.
+
+- W3C GPU for the Web Working Group, *WebGPU*, 2026, [Texel copies and writeTexture](https://www.w3.org/TR/2026/CRD-webgpu-20260521/#dom-gpuqueue-writetexture).
+- J. Zern, *WebP Image Format*, 2024, [RFC 9649](https://www.rfc-editor.org/rfc/rfc9649.html).
+
