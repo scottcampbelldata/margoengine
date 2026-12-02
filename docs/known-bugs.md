@@ -6,6 +6,18 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-02: Last Train's sound keeps its own copies of the walks and doors (KB-SOUND-ONESOURCE1, films, AGENTS.md "One source of truth")
+
+- **Repro:** compare `examples/showcase-films/last-train-sound-timeline.mjs` (`WALK_STARTS`, `COMPARTMENT_DOOR`, the walks)
+  with the picture's walks and doors in `last-train.js` `buildTrain`: the sound times the compartment door at 47 s, the
+  picture opens it over 46.5-48 s.
+- **Cause:** the cuts (`last-train-cuts.js`) and the rail line and timetable (`last-train-line.js`) are already shared, but
+  the walks, the doors and their schedule are not: the sound keeps copies, which have drifted.
+- **Fix in progress, not on main:** commit 57d113d062 in the laptop worktree `.claude/worktrees/agent-a5ccbc98759389236`
+  (one story module the picture and sound both read, and a cutscene-event timeline the sound reads through
+  `parseCutscene`). It predates the rail, cuts and conifer moves, so it must be ported onto current `main`, the walks and
+  doors read from `@margoengine/cinematic/gait` where they belong, and the sound A/B (loudness and correlation) re-run.
+
 ### Open 2026-12-01: three of Last Train's fittings hang over glass (KB-TRAIN-FITTINGS2, asset: build_train.py)
 
 - **Repro:** `node tools/shot/interior-heights.mjs train-film/train-lod0.glb train-film/consist.json`: compartment 1's
@@ -3776,6 +3788,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `packages/physics/tests/soft-cells-locking.test.js`, the four "rings as Hertz says" tests.
 
 ### Open 2026-11-30: a nearly incompressible body of vertex-block cells needs more passes the stiffer its bulk is against a step's inertia (KB-SOFT-HERTZPASSES1, physics soft)
+
+- **Fix in progress, not on main (2026-12-02):** uncommitted changes in the laptop worktree
+  `.claude/worktrees/agent-a7809316724101241`: adaptive vertex-block sweeps per piece, a `maxBlockSweeps` cap, an
+  `onWarning` 'limit' report, the Rust kernel change and rebuilt soft Wasm. It still needs a regression test, a README and
+  parity row, and a verified kernel rebuild before it can land.
 
 - **Repro:** the Hertz ball above at the world's passes: the 0.4998 ball's contact time (force's second moment) at 4 passes
   is 0.29% long at 8 cells across and 1.3% long at 14, at 8 passes 0.05% and 0.4%; the pass error grows with
