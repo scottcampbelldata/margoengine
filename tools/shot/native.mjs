@@ -9,6 +9,9 @@
 // WebGPU specification (GPU.requestAdapter returns null when no adapter fits, 4.3; GPUDevice.lost, 22.1.1; the
 // uncapturederror event of GPUDevice, 22.2.4: https://www.w3.org/TR/webgpu/).
 
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
 /** A failure of the native host, with its code: native-no-binding, native-no-adapter, gpu-device-lost, gpu-error. */
 export class NativeFailure extends Error {
   constructor(code, message) {
@@ -29,14 +32,16 @@ const bound = (target, key) => {
 
 /**
  * Watches every device made through the returned `gpu`: a loss that is not its own destruction and every uncaptured
- * error are recorded, and `check()` throws the first as a NativeFailure. A device whose binding gives no
+ * error are recorded (and passed to `onFailure` as they happen), and `check()` throws the first as a NativeFailure. A device whose binding gives no
  * `addEventListener` cannot be watched, so its creation fails (a watch that cannot see errors would pass broken frames).
  */
-export function watchedGPU(binding) {
+export function watchedGPU(binding, { onFailure = () => {} } = {}) {
   const failures = [],
     devices = new Set();
   const fail = (code, message) => {
-    failures.push(new NativeFailure(code, message));
+    const failure = new NativeFailure(code, message);
+    failures.push(failure);
+    onFailure(failure);
   };
   const watch = (device) => {
     if (typeof device?.addEventListener !== 'function' || !device.lost?.then)
@@ -80,13 +85,20 @@ export function watchedGPU(binding) {
 }
 
 /**
+ * The WebGPU binding: `webgpu`, or the module at MARGO_NATIVE_BINDING, a stand-in binding with no GPU for the host's own
+ * tests (tests/support/fake-webgpu.mjs), which never renders a frame anyone keeps.
+ */
+export const loadBinding = (env = process.env) =>
+  env.MARGO_NATIVE_BINDING ? import(pathToFileURL(resolve(env.MARGO_NATIVE_BINDING)).href) : import('webgpu');
+
+/**
  * Opens the native GPU: the `webgpu` binding (`load`, default its import), `create` with the adapter named by
  * `adapter` (`adapter=<text>`, the first adapter whose name contains it; MARGO_NATIVE_ADAPTER) and a probe of
  * `requestAdapter`. Resolves `{ gpu, globals, info, check, failures }`: `gpu` and `globals` go to installGPU of
  * @margoengine/headless, `info` is the adapter's vendor, architecture and description, `check()` throws the first GPU
- * failure since. Rejects with NativeFailure native-no-binding or native-no-adapter.
+ * failure since (`onFailure` hears each as it happens). Rejects with NativeFailure native-no-binding or native-no-adapter.
  */
-export async function openNativeGPU({ adapter = process.env.MARGO_NATIVE_ADAPTER, load = () => import('webgpu') } = {}) {
+export async function openNativeGPU({ adapter = process.env.MARGO_NATIVE_ADAPTER, load = loadBinding, onFailure } = {}) {
   let binding;
   try {
     binding = await load();
@@ -101,8 +113,14 @@ export async function openNativeGPU({ adapter = process.env.MARGO_NATIVE_ADAPTER
     // Dawn throws "no suitable backends found" with the adapters it has when the named one is not there.
     throw new NativeFailure('native-no-adapter', `Dawn found no adapter${adapter ? ` named like ${adapter}` : ''}: ${error.message}`);
   }
-  const watched = watchedGPU(made),
+  const watched = watchedGPU(made, { onFailure });
+  let probe;
+  try {
     probe = await watched.gpu.requestAdapter({ powerPreference: 'high-performance' });
+  } catch (error) {
+    // Dawn throws "no suitable backends found" here, listing the adapters it has, when the named one is not there.
+    throw new NativeFailure('native-no-adapter', `Dawn found no adapter${adapter ? ` named like ${adapter}` : ''}: ${error.message}`);
+  }
   if (!probe) throw new NativeFailure('native-no-adapter', 'requestAdapter gave no adapter: this machine has no WebGPU adapter Dawn can use');
   const info = probe.info ?? {};
   return {
@@ -133,7 +151,6 @@ export function runNative(main, { log = console.error } = {}) {
       process.exitCode = NATIVE_FAILED;
     },
   ).finally(() => {
-    // process.exit: the Dawn binding keeps Node's loop alive after its devices are destroyed; the result is already set.
-    setTimeout(() => process.exit(), 10_000).unref();
+    setTimeout(() => process.exit(), 10_000).unref(); // process.exit: Dawn can hold the loop open; the code is already set.
   });
 }

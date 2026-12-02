@@ -574,6 +574,9 @@ export async function openBrowser({
   deviceScaleFactor = 1,
 } = {}) {
   clearTimeout(linger);
+  // The render tool's native host (Scott's Dawn exception, docs/shots.md Native renders): no browser and no dev server,
+  // the page runs in a Node process of its own on Dawn and serves its files from disk.
+  if (channel === 'native') return (await import('../tools/shot/native-browser.mjs')).openNativeBrowser({ plugins });
   // A compatibility run never passes as one in silence on a page the script pins to native WebGPU.
   const ignored = compatIgnoredLine(startPath, compat);
   if (ignored) console.warn(ignored);

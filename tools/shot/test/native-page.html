@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Native page fixture</title>
+</head>
+<body>
+  <!-- The native render host's test page (tests/shot-native-page.test.js): an inline module that imports a file beside
+    it, as the film pages do. -->
+  <div id="viewport"><p id="status" role="status">Loading</p></div>
+  <script type="module">
+    import { run } from './native-page-fixture.js';
+    await run();
+  </script>
+</body>
+</html>

@@ -761,8 +761,27 @@ Margo's. Native renders run as render-runner jobs on the dev PC, never on a lapt
   `native-smoke.json` (adapter, frames, time to the first frame, memory). `--plant shader|validation` plants a known
   defect for the jobs that prove each failure is caught.
 
+- `MARGO_BROWSER=native` (or `--browser=native`) renders any shot natively through the same shot tool: `openBrowser`
+  (scripts/browser.js) gives `tools/shot/native-browser.mjs`, which forks the page into a Node process of its own
+  (`tools/shot/native-page.mjs`, V8 heap limit `MARGO_NATIVE_HEAP_MB`, default 65,536) and drives it through the part
+  of Playwright's Page the shot tool uses. The shot tool's init scripts (driver.js, pixels.js, work-count.js, the page
+  CSS) run in it as their source, as Playwright runs them, so the shot clock, capture, overlay, dither, hashes and
+  determinism check are the browser render's own code. The page's files load from disk as the dev server serves them
+  (the checkout, `/asset-library/`, `/film-cache/`, `/@fs/`), each recorded as a loaded input for the film cache.
+- `tools/shot/native-dom.mjs` is the browser a film page expects, and only that: elements and simple selectors, the
+  window's size (every element reports the window's size; page CSS does not lay anything out), a 2D canvas
+  (fillRect, clearRect, get/putImageData, drawImage, text), `createImageBitmap` decoded by `@margoengine/decoders`,
+  `copyExternalImageToTexture` through `writeTexture` (WebGPU 22.4: flipY, premultipliedAlpha, the 8-bit, half and
+  float formats it allows), fetch and FileReader. The 2D context's text is Margo's own rasteriser over the system UI
+  face's outlines (`@margoengine/text/outline`; Segoe UI from the Windows fonts folder, or `MARGO_NATIVE_FONTS`):
+  16 sub-scanlines a row, exact spans across. Anything else a page asks for throws `native-unsupported`, naming it.
+
 Tests: tests/shot-native.test.js (no binding, no adapter, a lost device, an uncaptured error and an unwatchable device
-each fail with their code; a uniform frame is refused; a failed render exits 1).
+each fail with their code; a uniform frame is refused; a failed render exits 1); tests/shot-native-page.test.js (with a
+stand-in binding, no GPU: the page process loads a film-style page with the driver's init scripts, answers evaluate,
+waitForFunction and $ as a page does, records its loaded files, posts frames to the frame sink, reports a page error
+and its own end, and fails no-webgpu-adapter without an adapter; the DOM, 2D canvas, coverage, PNG and
+copyExternalImageToTexture pieces against their standards).
 
 ## Platforms
 

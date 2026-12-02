@@ -35,6 +35,21 @@ test('no adapter fails native-no-adapter: none given, or the named one missing',
     }),
     code('native-no-adapter'),
   );
+  // Dawn 0.6.2 throws from requestAdapter, not create, when no adapter is named like the one asked for (runner job
+  // 20261202-110000-001d-native-no-adapter).
+  await assert.rejects(
+    openNativeGPU({
+      adapter: 'NoSuchGPU',
+      load: async () => ({
+        create: () => ({
+          requestAdapter: async () => {
+            throw new Error("no suitable backends found\nAvailable adapters:\n * backend: 'd3d12', name: 'NVIDIA RTX A6000'");
+          },
+        }),
+      }),
+    }),
+    (error) => code('native-no-adapter')(error) && /RTX A6000/.test(error.message),
+  );
 });
 
 test('an adapter opens, with its name for the log', async () => {
