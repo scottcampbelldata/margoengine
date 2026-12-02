@@ -158,18 +158,29 @@ export interface ConiferStands {
   /**
    * Gives the trees a camera `path` (world points) passes within `radius` metres (default 2.5) their hero level: each
    * leaves its stand through a clearing and stands again with twigs and needles near the lens. Call once, before the
-   * first frame. Every tree the path passes becomes a hero by default; `max` limits them to that many, those the lens
-   * passes nearest first, for a geometry and memory budget (KB-LOOK-HEROBUDGET1). A default of 12 was set when a film's
-   * page stalled at load (2026-12-02); the stall was measured to be the terrain's settle (KB-TERRAIN-SETTLEWAKE1), the
-   * hero search and builds under a second, so the default is no limit again. Returns how many trees became heroes.
+   * first frame. The trees the lens passes nearest become heroes first, across every stand, while their geometry stays
+   * within `bytes` (default {@link HERO_BYTES}, 1 GiB as core keeps it) and their count within `max` (default no limit);
+   * a hero that would pass the budget is left in its stand as it was (KB-LOOK-HEROBUDGET1). `heroSearch` says how many
+   * the path passed and how many were made. Returns how many trees became heroes.
    */
-  heroes(path: readonly (readonly [number, number, number])[], options?: { readonly radius?: number; readonly max?: number }): number;
+  heroes(
+    path: readonly (readonly [number, number, number])[],
+    options?: { readonly radius?: number; readonly max?: number; readonly bytes?: number },
+  ): number;
   /**
    * What the last `heroes` call found: the trees standing within 16 m cells of the path, and the nearest a path point
    * came to one of their trunks across the ground, metres (Infinity with none); null before `heroes`. A path that makes
    * no hero says here whether it passes no tree or passes them farther than their crowns and `radius`.
    */
-  readonly heroSearch: { readonly trees: number; readonly nearest: number } | null;
+  readonly heroSearch: {
+    readonly trees: number;
+    readonly nearest: number;
+    /** Trees the path passes within their crowns and `radius`: the heroes before the budget. */
+    readonly found: number;
+    /** Heroes made, and their geometry's bytes as core keeps it (24 a vertex, 4 an index). */
+    readonly heroes: number;
+    readonly bytes: number;
+  } | null;
   /** Frees the textures and scatters it made. */
   dispose(): void;
 }
@@ -277,6 +288,70 @@ export async function coniferStandPlans(
 export function standPlacementOptions<T extends object>(options: T, reach: number): T & { reach: number } {
   if (!(Number.isFinite(reach) && reach > 0)) throw new RangeError(`standPlacementOptions: reach must be above 0, not ${reach}`);
   return { ...options, reach };
+}
+
+/**
+ * The default geometry budget of `ConiferStands.heroes`: 1 GiB of hero geometry as core keeps it. Measured on the render
+ * PC (examples/showcase-films/last-train-hero-cost.mjs, 2026-12-02): a hero whose crown a lens walks through at eye
+ * height is up to 2.1 million triangles and 150 MB kept (a mountain pine; a high-montane spruce 1.5 million and 104 MB),
+ * one whose crown edge it passes 0.5 to 0.6 million and 35 to 43 MB; a film page already holds 2.6 GB of JS heap at
+ * load, and draft 02's chapter 6 page ran out of memory making every hero its lenses passed, unbudgeted. So about 7
+ * crown-through heroes or 25 edge passes, nearest the lens first.
+ */
+export const HERO_BYTES = 1024 ** 3;
+
+/** The bytes core keeps for a geometry: its interleaved vertices (24 a vertex) and its indices (4 each). */
+export const heroGeometryBytes = (g: { readonly positions: ArrayLike<number>; readonly indices: ArrayLike<number> }): number =>
+  (g.positions.length / 3) * 24 + g.indices.length * 4;
+
+/** The rotation of a column-major 4 x 4 transform with uniform scale `scale`, as a quaternion [x, y, z, w]. */
+export function matrixQuaternion(m: ArrayLike<number>, scale: number): [number, number, number, number] {
+  const r = (row: number, column: number) => m[column * 4 + row] / scale,
+    trace = r(0, 0) + r(1, 1) + r(2, 2);
+  if (trace > 0) {
+    const t = Math.sqrt(trace + 1) * 2;
+    return [(r(2, 1) - r(1, 2)) / t, (r(0, 2) - r(2, 0)) / t, (r(1, 0) - r(0, 1)) / t, t / 4];
+  }
+  if (r(0, 0) > r(1, 1) && r(0, 0) > r(2, 2)) {
+    const t = Math.sqrt(1 + r(0, 0) - r(1, 1) - r(2, 2)) * 2;
+    return [t / 4, (r(0, 1) + r(1, 0)) / t, (r(0, 2) + r(2, 0)) / t, (r(2, 1) - r(1, 2)) / t];
+  }
+  if (r(1, 1) > r(2, 2)) {
+    const t = Math.sqrt(1 + r(1, 1) - r(0, 0) - r(2, 2)) * 2;
+    return [(r(0, 1) + r(1, 0)) / t, t / 4, (r(1, 2) + r(2, 1)) / t, (r(0, 2) - r(2, 0)) / t];
+  }
+  const t = Math.sqrt(1 + r(2, 2) - r(0, 0) - r(1, 1)) * 2;
+  return [(r(0, 2) + r(2, 0)) / t, (r(1, 2) + r(2, 1)) / t, t / 4, (r(1, 0) - r(0, 1)) / t];
+}
+
+/**
+ * Spends a budget on candidates nearest first: each is costed (built) in order of `nearest` and kept while the kept
+ * costs stay within `budget` and their count within `max`; one that would pass the budget is dropped and the next,
+ * smaller one may still fit. Returns the
+ * kept candidates with their costs, nearest first. The kept costs never sum past `budget` (KB-LOOK-HEROBUDGET1).
+ * @throws RangeError for a budget that is negative or not a number.
+ * @example
+ * const kept = spendNearestFirst([{ nearest: 3, id: 'a' }, { nearest: 1, id: 'b' }], 10, (c) => (c.id === 'a' ? 4 : 8));
+ * // [{ item: b, cost: 8 }]: b is nearest and costs 8; a would make 12
+ */
+export function spendNearestFirst<T extends { readonly nearest: number }, R extends { readonly cost: number }>(
+  candidates: readonly T[],
+  budget: number,
+  cost: (candidate: T) => R,
+  max = Infinity,
+): (R & { readonly item: T })[] {
+  if (!(budget >= 0)) throw new RangeError(`spendNearestFirst: budget must be 0 or more, not ${budget}`);
+  const kept: (R & { readonly item: T })[] = [];
+  let spent = 0;
+  for (const item of [...candidates].sort((a, b) => a.nearest - b.nearest)) {
+    if (kept.length >= max) break;
+    const built = cost(item);
+    if (!(built.cost >= 0)) throw new RangeError(`spendNearestFirst: a cost must be 0 or more, not ${built.cost}`);
+    if (spent + built.cost > budget) continue;
+    spent += built.cost;
+    kept.push({ ...built, item });
+  }
+  return kept;
 }
 
 export async function plantConiferStands(engine: EngineKernel, options: ConiferStandsOptions): Promise<ConiferStands> {
@@ -391,15 +466,17 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
     heroes(path, heroOptions = {}) {
       const radius = heroOptions.radius ?? 2.5,
         max = heroOptions.max ?? Infinity,
+        budget = heroOptions.bytes ?? HERO_BYTES,
         CELL = 16,
         grid = new Set<string>();
+      if (!(budget >= 0)) throw new RangeError(`ConiferStands.heroes: bytes must be 0 or more, not ${budget}`);
       for (const q of path) grid.add(`${Math.floor(q[0] / CELL)},${Math.floor(q[2] / CELL)}`);
-      let made = 0,
-        trees = 0,
+      let trees = 0,
         nearest = Infinity;
+      // Every stand's trees the path passes, from the stands' own CPU placement, each with how near the lens comes.
+      const found: { entry: (typeof planted)[number]; hero: { matrix: Float32Array }; clearing: { center: [number, number]; radius: number; falloff: number }; nearest: number; index: number }[] = [];
       for (const entry of planted) {
-        if (made >= max) break;
-        const { stand, options: o, band, parts: p } = entry,
+        const { options: o, band, parts: p } = entry,
           form = p.levels.form,
           scaleMax = (o.scale ?? [1, 1])[1],
           r = (form.crownWidth / 2) * scaleMax + radius,
@@ -411,79 +488,79 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
             return false;
           },
           { transforms } = scatterPlacements(standPlacementOptions(o, p.reach) as never, { height, densityMap: { data: band, width: cover.width, height: cover.height }, within }),
-          { heroes, clearings } = heroStand(transforms, path, {
-            reach: form.crownWidth / 2,
-            height: form.height,
-            radius,
-            ...(Number.isFinite(max) ? { max: max - made } : {}),
-          });
+          { heroes, clearings } = heroStand(transforms, path, { reach: form.crownWidth / 2, height: form.height, radius });
         for (let k = 0; k < transforms.length; k += 16) {
           trees++;
           for (const q of path) nearest = Math.min(nearest, Math.hypot(q[0] - transforms[k + 12], q[2] - transforms[k + 14]));
         }
-        if (!heroes.length) continue;
-        // The stand again, without its heroes.
+        heroes.forEach((hero, i) => {
+          let near = Infinity;
+          for (const q of path) near = Math.min(near, Math.hypot(q[0] - hero.matrix[12], q[2] - hero.matrix[14]));
+          found.push({ entry, hero, clearing: clearings[i], nearest: near, index: found.length });
+        });
+      }
+      // Built nearest the lens first while the heroes' geometry stays within `bytes` (and their count within `max`).
+      const kept = spendNearestFirst(found, budget, ({ entry, hero, index }) => {
+        const { options: o, parts: p } = entry,
+          form = p.levels.form,
+          x = hero.matrix[12],
+          z = hero.matrix[14],
+          sc = Math.hypot(hero.matrix[4], hero.matrix[5], hero.matrix[6]),
+          one = {
+            ...o,
+            clearings: undefined,
+            paths: undefined,
+            exclusions: undefined,
+            densityMap: undefined,
+            clumps: undefined,
+            center: [x, 0, z],
+            area: [0.01, 0.01],
+            count: 1,
+            // The order the stands found it in, as before the budget: the same hero where every one fits.
+            seed: (o.seed ?? 1) + 1 + index,
+            scale: [sc, sc],
+            maxSlope: 90,
+          } as ScatterOptions,
+          placed = scatterPlacements(one as never, { height }).transforms;
+        if (placed.length !== 16) return { cost: Infinity, h: null, placed: null, one };
+        const near = path.filter((q) => Math.hypot(q[0] - x, q[2] - z) <= (form.crownWidth / 2) * sc + radius),
+          h = coniferHero(p.levels, { focus: heroFocus(near, placed), radius }),
+          cost = [h.twigs, ...h.needles].reduce((sum, g) => sum + heroGeometryBytes(g), 0);
+        return { cost, h, placed, one };
+      }, max);
+      (this as { heroSearch: ConiferStands['heroSearch'] }).heroSearch = {
+        trees,
+        nearest,
+        found: found.length,
+        heroes: kept.length,
+        bytes: kept.reduce((sum, k) => sum + k.cost, 0),
+      };
+      // Each stand again, without its heroes; then each hero, a stand of one with its hero level.
+      for (const entry of new Set(kept.map((k) => k.item.entry))) {
+        const { stand, options: o, parts: p } = entry;
         stand.stems.dispose();
         stand.canopy?.dispose();
-        entry.options = { ...o, clearings: [...(o.clearings ?? []), ...clearings] } as ScatterOptions;
+        entry.options = { ...o, clearings: [...(o.clearings ?? []), ...kept.filter((k) => k.item.entry === entry).map((k) => k.item.clearing)] } as ScatterOptions;
         Object.assign(stand, attach(p, entry.options));
-        for (const hero of heroes) {
-          // A stand of one at the hero's root: its matrix from the same CPU placement, the lens's points in its frame.
-          const x = hero.matrix[12],
-            z = hero.matrix[14],
-            sc = Math.hypot(hero.matrix[4], hero.matrix[5], hero.matrix[6]),
-            one = {
-              ...o,
-              clearings: undefined,
-              paths: undefined,
-              exclusions: undefined,
-              densityMap: undefined,
-              clumps: undefined,
-              center: [x, 0, z],
-              area: [0.01, 0.01],
-              count: 1,
-              seed: (o.seed ?? 1) + 1 + made,
-              scale: [sc, sc],
-              maxSlope: 90,
-            } as ScatterOptions,
-            placed = scatterPlacements(one as never, { height }).transforms;
-          if (placed.length !== 16) continue;
-          const near = path.filter((q) => Math.hypot(q[0] - x, q[2] - z) <= (form.crownWidth / 2) * sc + radius),
-            h = coniferHero(p.levels, { focus: heroFocus(near, placed), radius }),
-            canopy0 = new Geometry(p.levels.canopy[0].positions, p.levels.canopy[0].normals, h.canopyIndices),
-            rings = [canopy0, ...p.levels.canopy.slice(1).map(geometryOf)],
-            { stems, canopy } = attach(p, one, rings),
-            world = (g: { positions: Float32Array; normals: Float32Array; indices: Uint32Array }) => {
-              const P = new Float32Array(g.positions.length),
-                N = new Float32Array(g.normals.length),
-                m = placed;
-              for (let v = 0; v < P.length; v += 3) {
-                const [a, b, c] = [g.positions[v], g.positions[v + 1], g.positions[v + 2]],
-                  [u, w, t] = [g.normals[v], g.normals[v + 1], g.normals[v + 2]];
-                for (let i = 0; i < 3; i++) {
-                  P[v + i] = m[i] * a + m[4 + i] * b + m[8 + i] * c + m[12 + i];
-                  N[v + i] = m[i] * u + m[4 + i] * w + m[8 + i] * t;
-                }
-                const l = Math.hypot(N[v], N[v + 1], N[v + 2]) || 1;
-                N[v] /= l;
-                N[v + 1] /= l;
-                N[v + 2] /= l;
-              }
-              return new Geometry(P, N, g.indices);
-            },
-            s = CONIFER_SPECIES[form.species];
-          engine.createMesh().setGeometry(world(h.twigs)).setMaterial(new PbrMaterial({ color: [...s.bark], roughness: 0.9 }));
-          for (const g of h.needles)
-            engine
-              .createMesh()
-              .setGeometry(world(g))
-              .setMaterial(new PbrMaterial({ color: [...p.leaf.albedo], roughness: 0.6, doubleSided: true }));
-          out.push({ species: form.species, age: stand.age, open: stand.open, levels: p.levels, stems, ...(canopy ? { canopy } : {}), shape: p.shape });
-          made++;
-        }
       }
-      (this as { heroSearch: ConiferStands['heroSearch'] }).heroSearch = { trees, nearest };
-      return made;
+      for (const { item, h, placed, one } of kept) {
+        const { stand, parts: p } = item.entry,
+          form = p.levels.form,
+          canopy0 = new Geometry(p.levels.canopy[0].positions, p.levels.canopy[0].normals, h!.canopyIndices),
+          rings = [canopy0, ...p.levels.canopy.slice(1).map(geometryOf)],
+          { stems, canopy } = attach(p, one!, rings),
+          s = CONIFER_SPECIES[form.species],
+          // The hero's parts stand where its instance does, by the mesh's own transform: no world-space copy.
+          m = placed!,
+          sc = Math.hypot(m[0], m[1], m[2]),
+          place = (mesh: ReturnType<EngineKernel['createMesh']>) =>
+            mesh.setPosition([m[12], m[13], m[14]]).setScale([sc, sc, sc]).setQuaternion(matrixQuaternion(m, sc));
+        place(engine.createMesh().setGeometry(geometryOf(h!.twigs)).setMaterial(new PbrMaterial({ color: [...s.bark], roughness: 0.9 })));
+        for (const g of h!.needles)
+          place(engine.createMesh().setGeometry(geometryOf(g)).setMaterial(new PbrMaterial({ color: [...p.leaf.albedo], roughness: 0.6, doubleSided: true })));
+        out.push({ species: form.species, age: stand.age, open: stand.open, levels: p.levels, stems, ...(canopy ? { canopy } : {}), shape: p.shape });
+      }
+      return kept.length;
     },
     dispose() {
       for (const t of textures) t.destroy();

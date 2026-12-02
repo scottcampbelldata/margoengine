@@ -14839,5 +14839,19 @@ log's real-time stamps: the shot tool stands the page's own clock still. KB-LOOK
 | JS heap | 2.6 GB at load, 2,595 MB at frame 480, 2,601 MB from frame 1,920 to the end: no growth |
 | GPU memory made after the engine started (`@margoengine/inspector/frame`) | 15.1 GB at load, 16.8 GB after frame 1, flat to the end |
 
-Owed: one frame's triangles and draws and the hero search's nearest tree, logged by the page since ce01f31e65 (job
-077 re-runs chapter 4 for them).
+Hero trees (`ConiferStands.heroes` of `@margoengine/biomes/conifer-stands`, KB-LOOK-HEROBUDGET1): one budget of
+geometry bytes for the whole forest, spent nearest the lens first, default 1 GiB as core keeps it (24 bytes a vertex,
+4 an index). Measured per hero in Node on the render PC (`examples/showcase-films/last-train-hero-cost.mjs`, job 0405),
+for a lens at eye height walking through the crown or past its edge:
+
+| Tree | Through the crown | Past the crown's edge |
+| --- | --- | --- |
+| Mountain pine, mature (3.1 m) | 2,096,048 triangles, 142.5 MB built, 0.57 s | 596,142 triangles, 40.5 MB, 0.22 s |
+| Norway spruce, high montane (17.3 m) | 1,456,500 triangles, 98.4 MB, 0.56 s | 512,688 triangles, 34.6 MB, 0.22 s |
+| European larch, sapling (2.5 m) | 7,772 triangles, 0.5 MB, 0.01 s | the same |
+| The tall spruces, firs, larches and stone pines | none at eye height (their crowns start above it) | none |
+
+Built bytes are positions, normals and indices; core keeps an interleaved copy of about the same size. Draft 02's
+chapter 6 page ran out of memory ("Array buffer allocation failed") making every hero unbudgeted, each also copied to
+world space; heroes now stand by their mesh's transform, with no world-space copy. The page logs the heroes found, made
+and their bytes. Owed: one frame's triangles and draws, logged by the page since ce01f31e65.

@@ -49,10 +49,14 @@ export interface ConiferStands {
     heroes(path: readonly (readonly [number, number, number])[], options?: {
         readonly radius?: number;
         readonly max?: number;
+        readonly bytes?: number;
     }): number;
     readonly heroSearch: {
         readonly trees: number;
         readonly nearest: number;
+        readonly found: number;
+        readonly heroes: number;
+        readonly bytes: number;
     } | null;
     dispose(): void;
 }
@@ -82,6 +86,8 @@ export interface ConiferStandsOptions {
     readonly scatter?: Partial<ScatterOptions>;
 }
 
+export const HERO_BYTES: number;
+
 export function alpsStandShares(world: BiomeWorld, graph: PlacementGraph, grid: {
     readonly width: number;
     readonly height: number;
@@ -91,7 +97,22 @@ export function alpsStandShares(world: BiomeWorld, graph: PlacementGraph, grid: 
 
 export function coniferStandPlans(cover: ConiferStandsOptions['cover'], shares: ConiferStandsOptions['shares'], stands: ConiferStandsOptions['stands'], options: Pick<ConiferStandsOptions, 'candidates' | 'open' | 'seed'>): Promise<ConiferStandPlan[]>;
 
+export const heroGeometryBytes: (g: {
+    readonly positions: ArrayLike<number>;
+    readonly indices: ArrayLike<number>;
+}) => number;
+
+export function matrixQuaternion(m: ArrayLike<number>, scale: number): [number, number, number, number];
+
 export function plantConiferStands(engine: EngineKernel, options: ConiferStandsOptions): Promise<ConiferStands>;
+
+export function spendNearestFirst<T extends {
+    readonly nearest: number;
+}, R extends {
+    readonly cost: number;
+}>(candidates: readonly T[], budget: number, cost: (candidate: T) => R, max?: number): (R & {
+    readonly item: T;
+})[];
 
 export function standPlacementOptions<T extends object>(options: T, reach: number): T & {
     reach: number;

@@ -148,3 +148,57 @@ test('a stand near the line places on the CPU with the same options and reach as
   for (let i = 0; i < transforms.length; i += 16) assert.ok(Math.abs(transforms[i + 12]) >= 5 || Math.abs(transforms[i + 14]) >= 5, 'no tree inside the exclusion');
   assert.throws(() => standPlacementOptions(o, 0), /reach must be above 0/);
 });
+
+// KB-LOOK-HEROBUDGET1: draft 02's chapter 6 page ran out of memory ("Array buffer allocation failed") making every tree
+// its lenses passed a hero. Heroes are spent nearest the lens first within a geometry budget, never past it.
+import { heroGeometryBytes, matrixQuaternion, spendNearestFirst } from '../dist/conifer-stands.js';
+test('a hero budget is spent nearest first and never exceeded', () => {
+  let seed = 7;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  for (let round = 0; round < 50; round++) {
+    const items = Array.from({ length: 40 }, (_, i) => ({ nearest: random() * 30, size: Math.floor(random() * 1000), i })),
+      budget = Math.floor(random() * 8000),
+      costed = [],
+      kept = spendNearestFirst(items, budget, (item) => (costed.push(item.nearest), { cost: item.size }));
+    assert.ok(kept.reduce((s, k) => s + k.cost, 0) <= budget);
+    assert.deepEqual(costed, [...costed].sort((a, b) => a - b), 'costed nearest first');
+    // Nothing dropped would have fitted in what was left when it came.
+    let spent = 0;
+    for (const item of [...items].sort((a, b) => a.nearest - b.nearest)) {
+      const was = kept.find((k) => k.item === item);
+      if (was) spent += item.size;
+      else assert.ok(spent + item.size > budget);
+    }
+  }
+  assert.equal(spendNearestFirst([{ nearest: 1 }, { nearest: 2 }], Infinity, () => ({ cost: 5 }), 1).length, 1);
+  assert.throws(() => spendNearestFirst([], -1, () => ({ cost: 0 })), /budget must be 0 or more/);
+  assert.equal(heroGeometryBytes({ positions: new Float32Array(9), indices: new Uint32Array(3) }), 3 * 24 + 12);
+});
+
+test('a hero is placed by its instance transform: the quaternion of a scaled rotation', () => {
+  const a = 1.1, sc = 1.3, c = Math.cos(a), s = Math.sin(a);
+  // Column-major: a rotation by `a` about y, scaled by `sc`.
+  const m = [c * sc, 0, -s * sc, 0, 0, sc, 0, 0, s * sc, 0, c * sc, 0, 4, 5, 6, 1];
+  const q = matrixQuaternion(m, sc);
+  assert.ok(Math.abs(q[1] - Math.sin(a / 2)) < 1e-6 && Math.abs(q[3] - Math.cos(a / 2)) < 1e-6 && Math.abs(q[0]) < 1e-9 && Math.abs(q[2]) < 1e-9, `${q}`);
+  const flip = matrixQuaternion([-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1], 1);
+  assert.ok(Math.abs(Math.abs(flip[1]) - 1) < 1e-9, `${flip}`);
+});
+
+// Criterion 9: a hero placed by its mesh's position, rotation and scale stands where the old world-space copy of its
+// geometry did (the scatter's instance transform applied to every vertex), for the CPU placement's own transforms.
+test('a hero placed by position, quaternion and scale matches its instance transform', () => {
+  const { transforms } = scatterPlacements({ count: 200, area: [100, 100], seed: 5, scale: [0.7, 1.3], alignToGround: 0.6 }, { height: (x, z) => 0.3 * x + 0.1 * z });
+  const rotate = ([x, y, z, w], [a, b, c]) => {
+    const tx = 2 * (y * c - z * b), ty = 2 * (z * a - x * c), tz = 2 * (x * b - y * a);
+    return [a + w * tx + y * tz - z * ty, b + w * ty + z * tx - x * tz, c + w * tz + x * ty - y * tx];
+  };
+  for (let k = 0; k < transforms.length; k += 16 * 20) {
+    const m = transforms.subarray(k, k + 16), sc = Math.hypot(m[0], m[1], m[2]), q = matrixQuaternion(m, sc);
+    for (const v of [[1, 0, 0], [0, 2, 0], [0.3, -0.4, 1.5]]) {
+      const byMatrix = [0, 1, 2].map((i) => m[i] * v[0] + m[4 + i] * v[1] + m[8 + i] * v[2] + m[12 + i]),
+        byMesh = rotate(q, v.map((c) => c * sc)).map((c, i) => c + m[12 + i]);
+      for (let i = 0; i < 3; i++) assert.ok(Math.abs(byMatrix[i] - byMesh[i]) < 1e-4, `${byMatrix} vs ${byMesh}`);
+    }
+  }
+});

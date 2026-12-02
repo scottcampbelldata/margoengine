@@ -1185,8 +1185,10 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     console.info('load: hero trees');
     const heroes = forest.heroes(lens, { radius: 2.5 });
     listStands();
-    const { trees, nearest } = forest.heroSearch;
-    console.info(`hero trees: ${heroes} near ${lens.length} lens positions (${trees} trees within 16 m cells of the lens path, the nearest ${nearest.toFixed(1)} m from it)`);
+    const { trees, nearest, found, bytes } = forest.heroSearch;
+    console.info(
+      `hero trees: ${heroes} of the ${found} the lens passes, ${Math.round(bytes / 1048576)} MB of geometry, over ${lens.length} lens positions (${trees} trees within 16 m cells of the path, the nearest ${nearest.toFixed(1)} m from it)`,
+    );
   }
   const INSIDE_CAMERAS = new Set(['A7', 'A8', 'A8c', 'A9', 'A9s', 'A10', 'A10r', 'A11', 'A12', 'A13', 'A14', 'A14s', 'A15', 'B13']);
   const qaResults = [];

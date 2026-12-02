@@ -26,20 +26,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
     window looks onto a blurred embankment; a blind is fully down. Recheck with the camera check.
   - Assets: the newspaper prop prints placeholder lines, not period type.
 
-### Open 2026-12-02: hero trees have no measured geometry and memory budget (KB-LOOK-HEROBUDGET1, procedural/biomes)
+### Fixed 2026-12-02: hero trees had no geometry and memory budget (KB-LOOK-HEROBUDGET1, biomes)
 
-- **History:** draft-02's chapter pages loaded for half an hour without a frame (2026-12-02), and `ConiferStands.heroes`
-  was capped at 12 trees (fcc269c5c5) on a guess. Measured since then, the stall was the terrain's settle
-  (KB-TERRAIN-SETTLEWAKE1, fixed): the page's whole forest load timed in Node on the render PC
-  (`examples/showcase-films/last-train-load-timing.mjs`, job 0010) took about 40 s, 33 s of it the 30 stands' tree
-  meshes, 2.7 s the species shares, 3.0 s the hero search over 6.5 million candidates and 0.07 s the hero builds. The
-  default is no limit again: every tree a lens passes within `radius` becomes a hero. `heroStand`'s `max` stays for a
-  budget.
-- **Open:** chapter 4's page finds 0 heroes over its 784 lens positions inside the near-forest square
-  (`hero trees: 0 near 784 lens positions`): not yet shown whether its lenses pass no tree within 2.5 m or a filter
-  drops them. Open until the hero level is seen on rendered frames.
-- **Owed (Scott, 2026-12-02):** a geometry and memory budget in the vegetation package (triangles and bytes, spent
-  nearest the lens first) with its measurements in docs/limits.md and a test that it is never exceeded.
+- **Repro:** with every tree a lens passed made a hero (45a88c07b0), draft 02's chapter 6 page failed at load with
+  "RangeError: Array buffer allocation failed" (job 036). Before that a count cap of 12 (fcc269c5c5) was a guess.
+- **Cause:** a hero whose crown the lens walks through at eye height is up to 2.1 million triangles and 150 MB
+  (`examples/showcase-films/last-train-hero-cost.mjs`, job 0405), built, copied to world space and copied again into
+  core's geometry, on top of a page already holding 2.6 GB of JS heap.
+- **Fix:** `ConiferStands.heroes` spends one budget of geometry bytes for the whole forest (`bytes`, default
+  `HERO_BYTES`, 1 GiB as core keeps it), nearest the lens first across every stand; a hero that would pass it stays
+  in its stand as before. Heroes stand by their mesh's transform, with no world-space copy. `heroSearch` reports the
+  heroes found, made and their bytes. Tests: `packages/biomes/tests/conifer-stands.test.js` (the budget is never
+  exceeded and is spent nearest first; the transform route places a hero where the world-space copy did).
+- **Open:** chapter 4's lenses pass no tree (0 heroes, its cameras ride inside the carriage on the cleared line); the
+  hero level is still to be seen on rendered frames (chapter 6).
 
 ### Fixed 2026-12-02: an offline frame's terrain settle never returned (KB-TERRAIN-SETTLEWAKE1, terrain)
 
