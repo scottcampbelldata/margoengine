@@ -122,3 +122,43 @@ test('the memory measure names the limit it met: an ArrayBuffer, GPU memory, ano
   assert.equal(ceilingOf(new NativeFailure('gpu-error', 'GPUValidationError: bad')), 'gpu-error');
   assert.equal(ceilingOf(new NativeFailure('gpu-device-lost', 'unknown: reset')), 'gpu-device-lost');
 });
+
+test('parity: identical frames pass; a planted defect, a missing frame or no frame fails', async () => {
+  const { compareRenders, frameParity, PARITY_MAD, PARITY_PSNR_DB } = await import('../tools/shot/native-parity.mjs');
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs'),
+    { join } = await import('node:path'),
+    { tmpdir } = await import('node:os');
+  const frame = (fill) => ({ width: 8, height: 8, data: new Uint8Array(8 * 8 * 4).map((_, i) => (i % 4 === 3 ? 255 : (i * 7 + fill) % 256)) });
+  const same = frameParity(frame(0), frame(0));
+  assert.equal(same.bits8.psnr, Infinity);
+  assert.equal(same.bits8.mad, 0);
+  // One level everywhere: MAD 1 (the limit), PSNR 48.13 dB.
+  const one = frame(0),
+    plus = { ...one, data: one.data.map((v, i) => (i % 4 === 3 ? v : Math.min(255, v + 1))) },
+    off = frameParity(one, plus);
+  assert.ok(off.bits8.psnr > PARITY_PSNR_DB && off.bits8.mad <= PARITY_MAD);
+  const root = mkdtempSync(join(tmpdir(), 'margo-parity-')),
+    render = (name, files) => {
+      const dir = join(root, name);
+      mkdirSync(dir);
+      writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ files }));
+      return dir;
+    };
+  try {
+    const files = [0, 1, 2].map((index) => ({ index, file: `frames/${index}`, sha256: String(index) })),
+      a = render('a', files),
+      b = render('b', files),
+      c = render('c', files.slice(0, 2)),
+      e = render('e', []);
+    const pixels = { [a]: [frame(0), frame(1), frame(2)], [b]: [frame(0), frame(1), frame(90)], [c]: [frame(0), frame(1)] },
+      read = async (dir, file) => pixels[dir][Number(file.split('/')[1])];
+    const planted = await compareRenders({ browser: a, native: b, read });
+    assert.equal(planted.pass, false);
+    assert.deepEqual(planted.frames.map((f) => f.pass), [true, true, false]);
+    assert.equal((await compareRenders({ browser: a, native: a, read })).pass, true);
+    assert.match((await compareRenders({ browser: a, native: c, read })).problems[0], /kept 3 frames, the native 2/);
+    assert.deepEqual((await compareRenders({ browser: e, native: e, read })).problems, ['no frame was compared']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
