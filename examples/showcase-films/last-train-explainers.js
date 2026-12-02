@@ -12,11 +12,12 @@
 import { boxGeometry, applyMatrix4 } from '@margoengine/geometry';
 import { loadMargo } from '@margoengine/blender';
 import { loadGLTF } from '@margoengine/gltf/pbr';
-import { instancing } from '@margoengine/gltf/pbr-instancing';
+import { hideInstances, instancing } from '@margoengine/gltf/pbr-instancing';
 import { getSceneBounds } from '@margoengine/gltf/scene';
 import { Material, createMesh } from '@margoengine/materials';
+import { fetchAssetManifest } from '@margoengine/scenes/library';
 import { HOUSE, houseLabels } from './last-train-graphics.js';
-import { buildSchedule, clockHands, galleryGround, inrushDischarge, mastsInSpan, picked, rootPose } from './last-train-motion.js';
+import { buildSchedule, clockHands, galleryGround, inrushDischarge, picked, rootPose } from './last-train-motion.js';
 
 const LIBRARY = new URL('/asset-library/', globalThis.location?.href ?? 'http://localhost/');
 const STONE = 'alpine-railway/explainers/stone-timber/',
@@ -35,7 +36,8 @@ export const GALLERY = Object.freeze({ from: 100, to: 160, inner: -2.5, outer: 6
 
 /**
  * Each explainer: its footage length (seconds, at least what the full cut takes of it); `where` it plays ('valley' in
- * the film, 'studio' on its own page); the assets it loads (`stem` under its lane's margo/ and json/ folders); where it
+ * the film, 'studio' on its own page); the assets it loads (`[lane, id]`: the asset's own folder `<lane><id>/`, whose
+ * asset.json manifest lists its parts and data, @margoengine/scenes/library); where it
  * stands (`anchor`: 'root' its JSON's root_gltf, or a place on our line or in the valley); valley structures it hides;
  * the camera's orbit about the members `focus` picks (start angle, turn a second, distance and height in focus radii,
  * fov); and `play`, its motion. Names in RegExps are the assets' node names.
@@ -99,13 +101,33 @@ const scale = (a, s) => a.map((x) => x * s);
 const norm = (a) => scale(a, 1 / (Math.hypot(...a) || 1));
 const mid = ({ min, max }) => min.map((x, i) => (x + max[i]) / 2);
 
-/** Loads one asset: its .margo and, when the lane wrote one, its JSON (placement, build order, motion). */
-async function loadAsset(engine, [lane, stem], signal) {
-  const [model, json] = await Promise.all([
-    loadMargo(engine, file(`${lane}margo/${stem}.margo`), { signal }),
-    fetch(file(`${lane}json/${stem}.json`), { signal }).then((r) => (r.ok ? r.json() : {})),
+/** The library folder of each asset the explainers load, `<lane><id>/` under the asset library, sorted. */
+export function explainerAssetFolders(explainers = EXPLAINERS) {
+  return [...new Set(Object.values(explainers).flatMap((e) => e.assets.map(([lane, id]) => `${lane}${id}/`)))].sort();
+}
+
+/**
+ * Loads one asset from its folder by its manifest (asset.json): every part (.margo, or glTF), together, and the lane's
+ * JSON when it wrote one (placement, build order, motion). A folder without a manifest fails here, naming its URL.
+ */
+async function loadAsset(engine, [lane, id], signal) {
+  const manifest = await fetchAssetManifest(file(`${lane}${id}/`), { signal });
+  const [models, json] = await Promise.all([
+    Promise.all(
+      manifest.parts.map((url) =>
+        url.endsWith('.margo')
+          ? loadMargo(engine, url, { signal })
+          : loadGLTF(engine, url, { decoders: { instancing }, signal, maxDownloadBytes: 2 ** 31 }),
+      ),
+    ),
+    manifest.data
+      ? fetch(manifest.data, { signal }).then((r) => {
+          if (!r.ok) throw new RangeError(`Asset ${id}: its data ${manifest.data} answered ${r.status}`);
+          return r.json();
+        })
+      : {},
   ]);
-  return { model, json };
+  return { id, models, json };
 }
 
 /**
@@ -117,7 +139,7 @@ export async function mountExplainer(engine, id, film = null, { signal } = {}) {
   const spec = EXPLAINERS[id];
   if (!spec) throw new RangeError(`?explainer= must be one of ${Object.keys(EXPLAINERS).join(', ')}`);
   const loaded = await Promise.all(spec.assets.map((a) => loadAsset(engine, a, signal)));
-  const models = loaded.map((l) => l.model);
+  const models = loaded.flatMap((l) => l.models);
   const nodes = new Map(),
     rest = new Map();
   for (const model of models) {
@@ -141,13 +163,13 @@ export async function mountExplainer(engine, id, film = null, { signal } = {}) {
     const valleyNodes = Object.values(film.valleyByName).flatMap((m) => m.nodes);
     for (const node of valleyNodes) if (spec.hide?.some((p) => p.test(node.name ?? ''))) node.visible = false;
     if (spec.masts) {
-      // The masts on the gallery's 100 to 160 m of line are taken away: its roof stands there.
-      const masts = film.valleyByName.line.nodes.filter((n) => /mast/i.test(n.name ?? '')).map((n) => {
-        const [x, , z] = mid(bounds([n]));
-        return { name: n.name, x, z };
+      // The masts on the gallery's 100 to 160 m of line are taken away, one instance at a time (each masts node is an
+      // instanced group of many): its roof stands there.
+      hideInstances(engine, film.valleyByName.line, ({ node, position: [x, , z] }) => {
+        if (!/mast/i.test(node)) return false;
+        const chainage = film.track.nearest(x, z);
+        return chainage >= GALLERY.from && chainage <= GALLERY.to;
       });
-      const gone = new Set(mastsInSpan(masts, film.track.nearest, GALLERY.from, GALLERY.to));
-      for (const n of film.valleyByName.line.nodes) if (gone.has(n.name)) n.visible = false;
     }
   }
 

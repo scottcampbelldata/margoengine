@@ -114,18 +114,6 @@ export function clockHands(time, start = 13 * 3600 + 58 * 60 + 51) {
   };
 }
 
-/**
- * The catenary masts the C10 gallery shot hides: those whose foot lies on the line between chainage `from` and `to`
- * (the gallery's 100 to 160 m), with `nearest(x, z)` the line's chainage nearest a point.
- * @param {Array<{ name: string, x: number, z: number }>} masts
- */
-export function mastsInSpan(masts, nearest, from = 100, to = 160) {
-  return masts.filter(({ x, z }) => {
-    const c = nearest(x, z);
-    return c >= from && c <= to;
-  }).map((m) => m.name);
-}
-
 /** The names a list of patterns picks out of `names` (each pattern a RegExp), in their order: hide and ghost lists. */
 export const picked = (names, patterns) => names.filter((name) => patterns.some((p) => p.test(name)));
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CARD_LIMIT, buildSchedule, cameraPath, cardFade, cardSpan, clockHands, galleryGround, inrushDischarge, mastsInSpan, picked, rootPose } from '../last-train-motion.js';
+import { CARD_LIMIT, buildSchedule, cameraPath, cardFade, cardSpan, clockHands, galleryGround, inrushDischarge, picked, rootPose } from '../last-train-motion.js';
 
 test('a title or chapter card never stays on screen longer than 10 seconds', () => {
   assert.equal(CARD_LIMIT, 10);
@@ -65,9 +65,7 @@ test('the station clock sweeps in 58.5 s, waits at twelve, then the minute jumps
   assert.ok(Math.abs(clockHands(0, 13 * 3600).hour - Math.PI / 6 * 13 % (2 * Math.PI)) < 1e-9);
 });
 
-test('the gallery shot hides the masts standing on its 100 to 160 m of line, and the patterns pick names', () => {
-  const masts = [{ name: 'mast_a', x: 90, z: 0 }, { name: 'mast_b', x: 120, z: 0 }, { name: 'mast_c', x: 165, z: 0 }];
-  assert.deepEqual(mastsInSpan(masts, (x) => x), ['mast_b']);
+test('the patterns pick names', () => {
   assert.deepEqual(picked(['Loco_Louvre_L1', 'Loco_Body', 'Loco_Door_R'], [/Louvre/, /Door/]), ['Loco_Louvre_L1', 'Loco_Door_R']);
 });
 

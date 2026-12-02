@@ -13,6 +13,16 @@ console.log(scenes.map((s) => s.name), sceneInfo('dune-coast').settings.hour.def
 
 A scene asks for a model or a sky by id; the library says where its file is. `node tools/library-index.mjs <folder>` writes `library.json` in an asset folder (`<subject>/<kind>/<id>/<id>_2k.gltf` for models, `<subject>/hdri/<id>_2k.hdr` for skies; textures sit beside their model; the folder is never in git). `fetchLibrary(root, {signal})` reads and checks it, `parseLibrary(data, root)` checks an index you already have (a repeated id, an unknown type, or a path that is absolute or climbs out of the root throws `RangeError` naming the asset), `assetUrl(library, id)` gives the file URL and `findAssets(library, {subject, kind, type})` lists. With no library a scene draws its procedural pieces and fetches nothing.
 
+One layout for every asset a lane exports: each asset in a folder of its own, `<lane>/<id>/`, holding its parts (one or several `.margo` or glTF files that load together as one asset), an optional JSON of the lane's data (placement, build order, motion) and an `asset.json` manifest naming them: `{"format": "margo-asset", "version": 1, "id": "c14-hydro-chain", "parts": ["c14-dam-penstock.margo", "c14-powerhouse.margo", "c14-yard-line.margo"], "data": "c14.json"}`. `fetchAssetManifest(folder, {signal})` reads `<folder>/asset.json` and gives the parts' and data's URLs (a folder without one fails at once naming the URL), `parseAssetManifest(data, folder)` checks one you already have (a missing id or parts, or a path outside the folder, throws `RangeError` naming the asset), and `tools/library-index.mjs` lists each manifest folder, at any depth, as one model with `parts` and `data` in `library.json`.
+
+```ts
+import {fetchAssetManifest} from 'margoengine/scenes/library';
+
+const fetch = async (url: string) => new Response(JSON.stringify({format: 'margo-asset', version: 1, id: 'c14-hydro-chain', parts: ['c14-dam-penstock.margo', 'c14-powerhouse.margo']}));
+const asset = await fetchAssetManifest('/asset-library/alpine-railway/explainers/machines/c14-hydro-chain/', {fetch});
+console.log(asset.parts); // the two .margo URLs, to load together
+```
+
 `checkShotSettings(block, tables, seconds)` and `shotSettingsAt(block, tables, seconds)` give each shot its own settings. A block is `{target: {row: value | {keys: [{time, value, ease}]}}}`; `tables` maps each target to a package settings table (`WEATHER_SETTINGS`, `SKY_SETTINGS`, `TONEMAP_SETTINGS`, ...), so the packages stay the only source of rows. A plain value holds for the whole shot; keys move a number through each key's ease (`linear`, `in`, `out`, `inOut`), a colour per channel in linear RGB, a gradient stop by stop when both keys have the same stops; a choice, a null and a gradient with other stops step at each key; before the first key and after the last the nearest holds. Only `live` rows can be keyed; a held row that is not live (`shotHeldRebuilds`) is written once before the warm-up. The check names the target and row for an unknown name, a value out of range (the package's own rule), a null on a row that is not nullable, a keyed row that is not live, or key times that do not rise or leave `[0, seconds]`. `SceneInfo` gains optional `looks`, `shots` (each with `settings`) and `targets` (target name to package entry).
 
 ```ts

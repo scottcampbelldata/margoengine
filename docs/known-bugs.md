@@ -6,6 +6,23 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-01: Last Train's six machines explainers answered 404 and the two gallery explainers threw "No geometry" (KB-FILM-EXPLAINERS1, scenes/library, gltf, examples)
+
+- **Repro:** before the fix, last-train.html?explainer=c8-tunnelling (or C9, C12, C14, C15, C16): the page fetched
+  alpine-railway/explainers/machines/margo/c8-tunnelling-rig.margo, 404. ?explainer=c10-gallery or c20-winter: "No
+  geometry" from `getSceneBounds`.
+- **Cause:** (1) the explainers loaded every asset as `<lane>margo/<id>.margo` and `<lane>json/<id>.json`, the
+  stone-timber lane's layout, while the machines lane keeps one folder per asset, several in parts (C8 in four, C9 and
+  C14 in three); nothing named an asset's files, so each loader guessed. (2) C10 and C20 hid the line's masts node by
+  node, taking each /mast/ node for one mast: line.gltf's masts are 33 instanced groups of many masts each (and three
+  nodes with no mesh, whose bounds threw), and only those under the gallery's roof may go.
+- **Fix:** one layout for every lane: an asset's own folder with an `asset.json` manifest of its parts and data
+  (`parseAssetManifest`, `fetchAssetManifest` in `@margoengine/scenes/library`; tools/library-index.mjs lists them);
+  both lanes' exporters write it and the library on the NAS was moved to it; the explainers load through it, and
+  check-inputs.mjs names any explainer folder that does not resolve (tests/film-explainer-assets.test.js,
+  packages/scenes/test/asset-manifest.test.js). The masts are hidden one instance at a time by `hideInstances`
+  (`@margoengine/gltf/pbr-instancing`, packages/gltf/test/hide-instances.test.js), by each instance's chainage.
+
 ### Open 2026-12-01: the ray-march box clips the sides of some flame volumes (KB-VFX-FLAMEBOX1, vfx)
 
 - **Repro.** Import `surfaceFlame` and `zone` from `packages/vfx/test/flame-zone-twin.js`. For

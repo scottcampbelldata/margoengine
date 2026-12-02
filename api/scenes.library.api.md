@@ -5,7 +5,15 @@
 ```ts
 import { ScatterImage, ScatterTextures } from "@margoengine/scatter";
 
+export const ASSET_MANIFEST = "asset.json";
+
 export const ASSET_TYPES: readonly AssetType[];
+
+export interface AssetManifest {
+    readonly id: string;
+    readonly parts: readonly string[];
+    readonly data?: string;
+}
 
 export type AssetType = 'model' | 'sky' | 'texture';
 
@@ -22,6 +30,8 @@ export interface LibraryAsset {
     readonly type: AssetType;
     readonly file: string;
     readonly bytes: number;
+    readonly parts?: readonly string[];
+    readonly data?: string;
 }
 
 export interface LibraryGeometry {
@@ -77,6 +87,11 @@ export interface LibraryTexturedPart {
 
 export function assetUrl(library: Library, id: string): string;
 
+export function fetchAssetManifest(folder: string, options?: {
+    signal?: AbortSignal;
+    fetch?: typeof fetch;
+}): Promise<AssetManifest>;
+
 export function fetchLibrary(root: string, options?: {
     signal?: AbortSignal;
     fetch?: typeof fetch;
@@ -91,6 +106,8 @@ export function findAssets(library: Library, match?: {
 export function libraryMesh(url: string, options?: LibraryMeshOptions): Promise<LibraryMeshPart>;
 
 export function libraryParts(url: string | readonly [near: string, middle: string, far: string], options?: LibraryPartsOptions): Promise<LibraryTexturedPart[]>;
+
+export function parseAssetManifest(data: unknown, folder?: string): AssetManifest;
 
 export function parseLibrary(data: unknown, root?: string): Library;
 ```

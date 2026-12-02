@@ -1,7 +1,9 @@
 // The asset library as data: an index of the models, textures and skies a film loads by id from a folder or a URL the
 // app serves (the files themselves are never in the repository; each library folder has a LABEL.md saying where every
 // item came from). The index is `library.json` at the library root, written by `tools/library-index.mjs` from the
-// folders (`<subject>/<kind>/<id>/<id>_2k.gltf`, `<subject>/hdri/<id>_2k.hdr`). This module reads and checks it, so a
+// folders (`<subject>/<kind>/<id>/<id>_2k.gltf`, `<subject>/hdri/<id>_2k.hdr`, and any asset folder holding an
+// `asset.json` manifest: the one layout every lane exports to, an asset's parts and data in its own folder). This
+// module reads and checks both, so a
 // scene asks for an asset by id and the page loads the file with the package that owns the format (`@margoengine/gltf`
 // for models, `@margoengine/environment` for skies). With no library a scene draws its procedural pieces and fetches nothing.
 
@@ -20,6 +22,13 @@ export interface LibraryAsset {
   readonly file: string;
   /** Bytes of the file (0 when unknown). */
   readonly bytes: number;
+  /**
+   * Every file of an asset exported in parts (an `asset.json` manifest's `parts`, relative to the library root, `file`
+   * first); absent for a one-file asset.
+   */
+  readonly parts?: readonly string[];
+  /** A JSON the lane wrote beside the parts (placement, build order, motion), relative to the library root. */
+  readonly data?: string;
 }
 /** The checked index. */
 export interface Library {
@@ -55,6 +64,15 @@ export function parseLibrary(data: unknown, root = ''): Library {
       throw new RangeError(
         `Library asset ${id} has file ${String(file)}; use a relative path of letters, digits, dot, dash and underscore inside the root.`,
       );
+    const safe = (path: unknown, what: string) => {
+      if (typeof path !== 'string' || !SAFE.test(path) || path.split('/').some((p) => p === '..' || p === '.'))
+        throw new RangeError(
+          `Library asset ${id} has ${what} ${String(path)}; use a relative path of letters, digits, dot, dash and underscore inside the root.`,
+        );
+      return path;
+    };
+    if (a.parts !== undefined && (!Array.isArray(a.parts) || !a.parts.length || a.parts[0] !== file))
+      throw new RangeError(`Library asset ${id} has parts that do not start with its file; list every part, file first.`);
     byId.set(id, {
       id,
       subject: String(a.subject ?? ''),
@@ -62,6 +80,8 @@ export function parseLibrary(data: unknown, root = ''): Library {
       type: a.type as AssetType,
       file,
       bytes: typeof a.bytes === 'number' && a.bytes >= 0 ? a.bytes : 0,
+      ...(a.parts === undefined ? {} : { parts: Object.freeze((a.parts as unknown[]).map((p) => safe(p, 'part'))) }),
+      ...(a.data === undefined ? {} : { data: safe(a.data, 'data') }),
     });
   }
   return Object.freeze({ root, assets: Object.freeze([...byId.values()]), byId });
@@ -94,6 +114,71 @@ export function assetUrl(library: Library, id: string): string {
   const a = library.byId.get(id);
   if (!a) throw new RangeError(`Unknown library asset ${id}; use an id from library.assets.`);
   return joinRoot(library.root, a.file);
+}
+
+/** The manifest's file name in an asset folder. */
+export const ASSET_MANIFEST = 'asset.json';
+
+/**
+ * An asset's manifest (`asset.json` in its folder): the one layout every lane exports to. Each asset has a folder of its
+ * own, `<lane>/<id>/`, holding its parts (one or several `.margo` or glTF files, loaded together as one asset), an
+ * optional JSON of the lane's data (placement, build order, motion) and this file:
+ * `{ "format": "margo-asset", "version": 1, "id": "c14-hydro-chain", "parts": ["c14-dam-penstock.margo", ...], "data": "c14.json" }`.
+ */
+export interface AssetManifest {
+  readonly id: string;
+  /** The parts' paths, each joined to the folder given to {@link parseAssetManifest}, in load order. */
+  readonly parts: readonly string[];
+  /** The data JSON's path joined to the folder, when the manifest names one. */
+  readonly data?: string;
+}
+
+/**
+ * Checks an asset manifest and joins its paths to `folder` (a URL or path of the asset's folder, with or without the
+ * closing slash).
+ * @throws TypeError when `data` is not a manifest; RangeError for a missing id or parts, or a part or data path that is
+ * not a plain file name or relative path inside the folder. The message names the asset.
+ */
+export function parseAssetManifest(data: unknown, folder = ''): AssetManifest {
+  const d = data as { format?: unknown; version?: unknown; id?: unknown; parts?: unknown; data?: unknown };
+  if (typeof d !== 'object' || d === null || d.format !== 'margo-asset' || d.version !== 1)
+    throw new TypeError(
+      `An asset manifest is { format: 'margo-asset', version: 1, id, parts, data? }; write ${ASSET_MANIFEST} in the asset's folder.`,
+    );
+  const id = d.id;
+  if (typeof id !== 'string' || !id) throw new RangeError(`The asset manifest in ${folder || 'its folder'} has no id.`);
+  if (!Array.isArray(d.parts) || !d.parts.length)
+    throw new RangeError(`Asset ${id} lists no parts; name each file to load in parts.`);
+  const inside = (path: unknown, what: string) => {
+    if (typeof path !== 'string' || !SAFE.test(path) || path.split('/').some((p) => p === '..' || p === '.'))
+      throw new RangeError(`Asset ${id} has ${what} ${String(path)}; use a path inside the asset's folder.`);
+    return joinRoot(folder, path);
+  };
+  return Object.freeze({
+    id,
+    parts: Object.freeze(d.parts.map((p) => inside(p, 'part'))),
+    ...(d.data === undefined ? {} : { data: inside(d.data, 'data') }),
+  });
+}
+
+/**
+ * Fetches and checks the manifest of the asset in `folder` (a URL): `<folder>/asset.json`. The request aborts with
+ * `signal`.
+ * @throws RangeError when the request fails (the message names the URL and status, so a film that names an asset the
+ * library does not hold fails at once); a bad manifest throws as {@link parseAssetManifest}.
+ */
+export async function fetchAssetManifest(
+  folder: string,
+  options: { signal?: AbortSignal; fetch?: typeof fetch } = {},
+): Promise<AssetManifest> {
+  const get = options.fetch ?? fetch;
+  const url = joinRoot(folder, ASSET_MANIFEST);
+  const response = await get(url, { signal: options.signal });
+  if (!response.ok)
+    throw new RangeError(
+      `Could not load the asset manifest ${url} (status ${response.status}); export the asset to its own folder with an ${ASSET_MANIFEST}.`,
+    );
+  return parseAssetManifest(await response.json(), folder);
 }
 
 /** The assets of a subject and/or kind and/or type, in index order. */

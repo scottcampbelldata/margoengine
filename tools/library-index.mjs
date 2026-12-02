@@ -1,8 +1,9 @@
 // Writes library.json at the root of an asset library folder, the index @margoengine/scenes/library reads:
 //   node tools/library-index.mjs ../../Assets/blender-library   (the folder that holds the library, relative or absolute)
-// Layout it reads: <subject>/<kind>/<id>/<id>_2k.gltf (a model), <subject>/hdri/<id>_2k.hdr (a sky). Textures sit beside
-// their model and are not listed. The library folder is never in the repository; only this tool is.
-import { readdirSync, statSync, writeFileSync } from 'node:fs';
+// Layout it reads: <subject>/<kind>/<id>/<id>_2k.gltf (a model), <subject>/hdri/<id>_2k.hdr (a sky), and any folder at
+// any depth holding an asset.json manifest (an asset exported in parts: @margoengine/scenes/library parseAssetManifest).
+// Textures sit beside their model and are not listed. The library folder is never in the repository; only this tool is.
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 /** The index of the library at `root`: every glTF model and HDR sky, ids unique (a repeat keeps the first and is reported). */
@@ -22,6 +23,31 @@ export function indexLibrary(root) {
       .filter((e) => e.isDirectory())
       .map((e) => e.name)
       .sort();
+  // Asset folders with a manifest, anywhere: each one asset of its parts.
+  const manifests = (folder, rel) => {
+    if (existsSync(join(folder, 'asset.json'))) {
+      const m = JSON.parse(readFileSync(join(folder, 'asset.json'), 'utf8'));
+      if (m?.format !== 'margo-asset' || m.version !== 1 || typeof m.id !== 'string' || !Array.isArray(m.parts) || !m.parts.length)
+        throw new RangeError(`${rel}/asset.json is not an asset manifest; write { format: 'margo-asset', version: 1, id, parts }`);
+      const [subject = '', kind = ''] = rel.split('/');
+      const parts = m.parts.map((p) => `${rel}/${p}`);
+      add({
+        id: m.id,
+        subject,
+        kind,
+        type: 'model',
+        file: parts[0],
+        bytes: m.parts.reduce((n, p) => n + (existsSync(join(folder, p)) ? statSync(join(folder, p)).size : 0), 0),
+        parts,
+        ...(m.data ? { data: `${rel}/${m.data}` } : {}),
+      });
+      return true;
+    }
+    let found = false;
+    for (const d of dirs(folder)) found = manifests(join(folder, d), rel ? `${rel}/${d}` : d) || found;
+    return found;
+  };
+  manifests(root, '');
   for (const subject of dirs(root))
     for (const kind of dirs(join(root, subject))) {
       const base = join(root, subject, kind);
@@ -41,6 +67,7 @@ export function indexLibrary(root) {
         continue;
       }
       for (const id of dirs(base)) {
+        if (existsSync(join(base, id, 'asset.json'))) continue; // indexed from its manifest
         const file = readdirSync(join(base, id))
           .filter((f) => f.endsWith('.gltf'))
           .sort()[0];
