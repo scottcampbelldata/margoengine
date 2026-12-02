@@ -184,6 +184,11 @@ Gates use the shared fail-closed helpers in the production tooling rather than t
 failure condition has a regression test. A tool exit code that means "nothing found" (for example `git grep` exit 1) is
 distinguished from every other failure.
 
+- PASS, FAIL and NOT RUN are three separate results. NOT RUN can be legitimate (a GPU test on a CPU-only machine), but
+  it never satisfies a mandatory gate: a release or GPU gate needs PASS from a run that actually happened.
+- The validators are tested too: each mandatory gate has a test that feeds it a known defect (a planted undeclared
+  name, a blank frame, a missing asset, a zero-test run, a timed-out check) and confirms the gate rejects it.
+
 ## Bugs: fix the cause, properly
 
 Scott's rule (2026-10-24): as few bugs as possible at release, and every fix is a proper one.
