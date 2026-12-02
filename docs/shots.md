@@ -728,9 +728,19 @@ moves on while a film renders, and no chapter of a film renders on other code th
   recorded environment against the snapshot's (`reusableShots`). A shot whose fingerprint is the same stays eligible
   for assembly as it is; only the others re-render.
 
+- **Unattended recovery.** A runner that starts finds any job a dead runner left in `running/` (the runner or the PC
+  went down mid-job) and queues it to run again, once per interruption, at most three times (`recoverInterrupted`); its
+  partial output was never written (all-or-nothing encodes). A job that failed by its own error is never retried. A job
+  names the jobs it needs (`after`); while one waits it waits, and when one failed or did not run it is NOT RUN, filed in
+  `notrun/` with what blocked it, never run on missing inputs and never counted as passed (`dependencyState`). A job
+  submitted again under a done job's name is dropped, the done record kept; a job naming its `output` whose file is
+  there and current under its baseline (`<output>.inputs.json`, `currentOutput`) is done by verified reuse, never
+  overwritten. Progress lives in the job folder: `runner.status` (what runs now), `done/`, `failed/`, `notrun/`, `logs/`.
+
 Tests: tests/shot-snapshot.test.js (a pinned job runs its snapshot's code; three snapshots, least recently used first,
 none a job names; a changed lockfile, wasm, tool version or asset refuses; a promotion reuses the shots a changed
-package never reached; a mixed-baseline cut is refused).
+package never reached; a mixed-baseline cut is refused); tests/shot-queue-recovery.test.js (a runner killed mid-job is restarted and the job runs
+again once; a failed job is not retried and its dependents are NOT RUN; verified reuse never overwrites).
 
 ## Platforms
 

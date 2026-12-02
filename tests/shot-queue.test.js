@@ -324,7 +324,7 @@ test('runQueue --watch: an idle runner keeps watching while its code moves, and 
 // "schtasks /End" on the dev PC ended the task's PowerShell wrapper and left its node runner running on its own (pid
 // 47156, 2026-11-14): Windows ends only the process a task started, not the processes under it. The runner watches
 // the process that started it and exits once that is gone, ending a running job's shot first.
-test('runQueue: once the process that started it is gone, the running job is stopped and nothing more is claimed', {
+test('runQueue: once the process that started it is gone, the running job is stopped, left to resume, and nothing more is claimed', {
   timeout: 20_000,
 }, async () => {
   const s = scratch();
@@ -343,11 +343,10 @@ test('runQueue: once the process that started it is gone, the running job is sto
       parentMs: 20,
     });
     assert.equal(outcome, PARENT_GONE);
-    const record = JSON.parse(readFileSync(join(s.queue, 'failed', '1-first.json'), 'utf8'));
-    assert.equal(record.stopped, true);
-    assert.match(record.error, /the runner was ended/);
+    // An interruption, not the job's own failure: it stays in running/ for the next runner to resume (recoverInterrupted).
+    assert.ok(!existsSync(join(s.queue, 'failed', '1-first.json')));
+    assert.deepEqual(readdirSync(join(s.queue, 'running')), ['1-first.json']);
     assert.deepEqual(queuedJobs(s.queue), ['2-second.json'], 'the next job waits for the next runner');
-    assert.deepEqual(readdirSync(join(s.queue, 'running')), []);
     assert.ok(!existsSync(join(s.queue, 'runner.pid')));
     assert.match(lines.at(-1), /the process that started the runner is gone/);
     assert.equal(parentRuns(process.pid), true);

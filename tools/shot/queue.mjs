@@ -120,6 +120,13 @@ export function validateJob(job) {
   if (typeof job !== 'object' || job === null || Array.isArray(job)) return ['a job is {format, version, shot, ...}'];
   // The commit the job renders on (snapshot.mjs): a runner with snapshots runs it from a worktree of exactly that commit.
   if ('baseline' in job && !isCommit(job.baseline)) issues.push('baseline must be a commit (7 to 40 hex digits)');
+  // The jobs it needs done first (their file names); one that failed or did not run blocks it (NOT RUN, never run).
+  if ('after' in job && !(Array.isArray(job.after) && job.after.every((n) => typeof n === 'string' && /^[\w.-]+$/.test(n))))
+    issues.push('after must list the names of the jobs this one needs done first');
+  // How often a dead runner or machine interrupted it (recoverInterrupted); the runner keeps the count.
+  if ('interrupted' in job && !(Number.isInteger(job.interrupted) && job.interrupted >= 0)) issues.push('interrupted must be a count');
+  // The file it makes: when that is there and current under the job's baseline (verified reuse), the job is done.
+  if ('output' in job && !(typeof job.output === 'string' && job.output.length > 0)) issues.push('output must name the file the job makes');
   if (job.format !== JOB_FORMAT) issues.push(`format must be '${JOB_FORMAT}'`);
   if (job.version !== 1) issues.push('version must be 1');
   if ('script' in job) {
@@ -129,7 +136,7 @@ export function validateJob(job) {
       issues.push('script must be the path of a .mjs file under tools/ or examples/ in the repository');
     if ('args' in job && !(Array.isArray(job.args) && job.args.every((a) => typeof a === 'string' && a.length < 4096)))
       issues.push('args must be a list of strings');
-    for (const key of Object.keys(job)) if (!['format', 'version', 'script', 'args', 'baseline', 'submitted'].includes(key)) issues.push(`${key} is not a script job field`);
+    for (const key of Object.keys(job)) if (!['after', 'interrupted', 'output', 'format', 'version', 'script', 'args', 'baseline', 'submitted'].includes(key)) issues.push(`${key} is not a script job field`);
     return issues;
   }
   if ('film' in job) {
@@ -144,7 +151,7 @@ export function validateJob(job) {
     )
       issues.push("shots must list the film's shot names");
     if ('draft' in job && typeof job.draft !== 'boolean') issues.push('draft must be true or false');
-    const known = new Set(['format', 'version', 'film', 'command', 'shots', 'draft', 'baseline', 'submitted']);
+    const known = new Set(['after', 'interrupted', 'output', 'format', 'version', 'film', 'command', 'shots', 'draft', 'baseline', 'submitted']);
     for (const key of Object.keys(job)) if (!known.has(key)) issues.push(`${key} is not a film job field`);
     return issues;
   }
@@ -161,7 +168,7 @@ export function validateJob(job) {
   if (job.once === true && job.production === true)
     issues.push('once and production: pick one (production renders once and checks its probes)');
   if ('encode' in job && typeof job.encode !== 'boolean') issues.push('encode must be true or false');
-  const known = new Set(['format', 'version', 'shot', 'seconds', 'day', 'once', 'production', 'encode', 'baseline', 'submitted']);
+  const known = new Set(['after', 'interrupted', 'output', 'format', 'version', 'shot', 'seconds', 'day', 'once', 'production', 'encode', 'baseline', 'submitted']);
   for (const key of Object.keys(job)) if (!known.has(key)) issues.push(`${key} is not a job field`);
   return issues;
 }
@@ -226,6 +233,11 @@ export async function runJob(
   if (signal?.aborted) return null;
   const dirs = Object.fromEntries(['running', 'done', 'failed', 'logs'].map((dir) => [dir, join(queue, dir)]));
   for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true });
+  // Completed work is never redone: a job submitted again under a done job's name is dropped, the done record kept.
+  if (existsSync(join(dirs.done, name))) {
+    rmSync(join(queue, name), { force: true });
+    return { name, already: 'done' };
+  }
   const claimed = join(dirs.running, name);
   try {
     renameSync(join(queue, name), claimed);
@@ -259,6 +271,12 @@ export async function runJob(
     } catch (error) {
       return finish('failed', { name, job, error: `no snapshot of ${job.baseline}: ${error.message}`, started: started.toISOString() });
     }
+  }
+  // Verified reuse: the file this job makes is there and current under its baseline (its inputs and the shot tool
+  // unchanged in the job's code): done, never overwritten.
+  if (job.output) {
+    const reuse = await currentOutput(job.output, cwd);
+    if (reuse) return finish('done', { name, job, code: 0, skipped: `verified reuse: ${job.output} is current`, started: started.toISOString(), ended: now().toISOString() });
   }
   const log = join(dirs.logs, `${base}.log`),
     fd = openSync(log, 'a');
@@ -305,7 +323,65 @@ export async function runJob(
         ? { stopped: true, error: 'the runner was ended (its scheduled task stopped) while the job ran' }
         : {}),
     };
-  return finish(code === 0 && !timedOut && !stopped ? 'done' : 'failed', record);
+  // Ended with its runner (the task stopped, the machine went down): left in running/, where the next runner finds it
+  // interrupted and runs it again (recoverInterrupted). Its own failure is not an interruption: it fails, once.
+  if (stopped) return record;
+  return finish(code === 0 && !timedOut ? 'done' : 'failed', record);
+}
+
+/** Most interruptions a job is resumed after before it fails as interrupted (a job that kills its runner each time). */
+export const MAX_INTERRUPTIONS = 3;
+
+/**
+ * Jobs a dead runner left in running/ (it held the queue, so nothing running now is still alive): each back in the
+ * queue once more interrupted, to run again; past MAX_INTERRUPTIONS, failed as interrupted. Resolves the names.
+ */
+export function recoverInterrupted(queue, { log = () => {} } = {}) {
+  const running = join(queue, 'running'),
+    recovered = [];
+  if (!existsSync(running)) return recovered;
+  for (const name of readdirSync(running).filter((n) => n.endsWith('.json'))) {
+    const from = join(running, name),
+      job = JSON.parse(readFileSync(from, 'utf8')),
+      interrupted = (job.interrupted ?? 0) + 1;
+    if (interrupted > MAX_INTERRUPTIONS) {
+      mkdirSync(join(queue, 'failed'), { recursive: true });
+      writeFileSync(join(queue, 'failed', name), JSON.stringify({ name, job, error: `interrupted ${interrupted - 1} times; not resumed again` }, null, 2) + '\n');
+    } else {
+      writeFileSync(join(queue, `.${name}`), JSON.stringify({ ...job, interrupted }, null, 2) + '\n');
+      renameSync(join(queue, `.${name}`), join(queue, name));
+      recovered.push(name);
+      log(`${new Date().toISOString()} ${name} was interrupted (its runner ended mid-job): queued to run again (${interrupted} of ${MAX_INTERRUPTIONS})`);
+    }
+    rmSync(from, { force: true });
+  }
+  return recovered;
+}
+
+/**
+ * Where a queued job stands against the jobs it needs (`after`): 'ready', 'wait' (one is not done yet) or 'blocked'
+ * (one failed, did not run, or is nowhere: never submitted), with those it names.
+ */
+export function dependencyState(queue, job) {
+  const blocked = [],
+    waiting = [];
+  for (const dep of job.after ?? []) {
+    const file = dep.endsWith('.json') ? dep : `${dep}.json`;
+    if (existsSync(join(queue, 'done', file))) continue;
+    if (existsSync(join(queue, 'failed', file)) || existsSync(join(queue, 'notrun', file))) blocked.push(dep);
+    else if (existsSync(join(queue, file)) || existsSync(join(queue, 'running', file))) waiting.push(dep);
+    else blocked.push(`${dep} (never submitted)`);
+  }
+  return blocked.length ? { state: 'blocked', on: blocked } : waiting.length ? { state: 'wait', on: waiting } : { state: 'ready', on: [] };
+}
+
+/** Whether `output` is there and current under the code in `cwd`: its `<output>.inputs.json` matches (film.mjs staleFootage). */
+export async function currentOutput(output, cwd) {
+  if (!existsSync(output) || !existsSync(`${output}.inputs.json`)) return false;
+  const { hashInputs, staleFootage, toolStamp } = await import('./film.mjs');
+  const library = process.env.MARGO_ASSET_LIBRARY;
+  const stale = staleFootage(new Map([['output', output]]), (paths) => hashInputs(paths, { root: cwd, library }), toolStamp(join(cwd, 'tools', 'shot')));
+  return stale.length === 0;
 }
 
 /**
@@ -346,6 +422,8 @@ export async function runQueue({
     }
   }
   writeFileSync(pidFile, String(process.pid));
+  // This runner holds the queue: a job in running/ is a dead runner's, interrupted mid-run.
+  recoverInterrupted(queue, { log });
   // runner.status (JSON beside runner.pid; a .json name would read as a job): what the runner does now, for a lane over
   // SSH to read (`Get-Content <queue>\runner.status`).
   let status = { pid: process.pid, started: new Date().toISOString(), state: 'idle', job: null, last: null };
@@ -376,6 +454,22 @@ export async function runQueue({
       // The code is compared only when a job waits: an idle runner never restarts, however often main moves.
       for (const name of queuedJobs(queue)) {
         if (gone()) return PARENT_GONE;
+        // Its dependencies: wait for them, or, when one failed or did not run, NOT RUN (never run on missing inputs).
+        let queued;
+        try {
+          queued = JSON.parse(readFileSync(join(queue, name), 'utf8'));
+        } catch {
+          queued = null; // half written or withdrawn: runJob reports a bad file, and a withdrawn one is gone
+        }
+        const deps = queued ? dependencyState(queue, queued) : { state: 'ready' };
+        if (deps.state === 'wait') continue;
+        if (deps.state === 'blocked') {
+          mkdirSync(join(queue, 'notrun'), { recursive: true });
+          writeFileSync(join(queue, 'notrun', name), JSON.stringify({ name, job: queued, notRun: true, blockedBy: deps.on }, null, 2) + '\n');
+          rmSync(join(queue, name), { force: true });
+          log(`${new Date().toISOString()} ${name}: NOT RUN, blocked by ${deps.on.join(', ')}`);
+          continue;
+        }
         if (moved()) return CODE_CHANGED;
         log(`${new Date().toISOString()} start ${name}`);
         report({ state: 'running', job: name, since: new Date().toISOString() });
