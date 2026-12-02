@@ -48,7 +48,12 @@ export interface ConiferStands {
     readonly stands: ConiferStand[];
     heroes(path: readonly (readonly [number, number, number])[], options?: {
         readonly radius?: number;
+        readonly max?: number;
     }): number;
+    readonly heroSearch: {
+        readonly trees: number;
+        readonly nearest: number;
+    } | null;
     dispose(): void;
 }
 

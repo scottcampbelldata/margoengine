@@ -164,6 +164,12 @@ export interface ConiferStands {
    * hero search and builds under a second, so the default is no limit again. Returns how many trees became heroes.
    */
   heroes(path: readonly (readonly [number, number, number])[], options?: { readonly radius?: number; readonly max?: number }): number;
+  /**
+   * What the last `heroes` call found: the trees standing within 16 m cells of the path, and the nearest a path point
+   * came to one of their trunks across the ground, metres (Infinity with none); null before `heroes`. A path that makes
+   * no hero says here whether it passes no tree or passes them farther than their crowns and `radius`.
+   */
+  readonly heroSearch: { readonly trees: number; readonly nearest: number } | null;
   /** Frees the textures and scatters it made. */
   dispose(): void;
 }
@@ -381,13 +387,16 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
   }
   return {
     stands: out,
+    heroSearch: null,
     heroes(path, heroOptions = {}) {
       const radius = heroOptions.radius ?? 2.5,
         max = heroOptions.max ?? Infinity,
         CELL = 16,
         grid = new Set<string>();
       for (const q of path) grid.add(`${Math.floor(q[0] / CELL)},${Math.floor(q[2] / CELL)}`);
-      let made = 0;
+      let made = 0,
+        trees = 0,
+        nearest = Infinity;
       for (const entry of planted) {
         if (made >= max) break;
         const { stand, options: o, band, parts: p } = entry,
@@ -408,6 +417,10 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
             radius,
             ...(Number.isFinite(max) ? { max: max - made } : {}),
           });
+        for (let k = 0; k < transforms.length; k += 16) {
+          trees++;
+          for (const q of path) nearest = Math.min(nearest, Math.hypot(q[0] - transforms[k + 12], q[2] - transforms[k + 14]));
+        }
         if (!heroes.length) continue;
         // The stand again, without its heroes.
         stand.stems.dispose();
@@ -469,6 +482,7 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
           made++;
         }
       }
+      (this as { heroSearch: ConiferStands['heroSearch'] }).heroSearch = { trees, nearest };
       return made;
     },
     dispose() {
