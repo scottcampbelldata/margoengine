@@ -133,6 +133,11 @@ Rendering a film never stops engine work, and engine work never corrupts a rende
 - Final assembly uses one approved baseline for the whole film, re-renders the affected shots against it, and refuses
   footage from mixed baselines or stale against it. Known defective footage never enters a final film.
 - A draft (for example Last Train draft 02) is a review milestone, not a release.
+- Snapshot safeguards (Scott, 2026-12-02), each in `tools/shot` with a regression test: a snapshot that any running or
+  queued job names is never deleted, whatever the snapshot limit; a baseline records the whole production environment
+  (dependency lockfile, compiled Wasm, shader set, external tools and their versions, GPU driver, asset checksums), not
+  only the commit, and a job whose environment does not match refuses to run; and promoting a newer baseline keeps
+  every finished shot whose dependency fingerprint is unchanged eligible for assembly, so only changed shots re-render.
 - Outstanding work stays in its owning package, never in the film: shared train state in the railway simulation
   (`@margoengine/cinematic/rail`); crown lighting and needle geometry in vegetation (`@margoengine/procedural`,
   `@margoengine/biomes`); the track-relative camera rig in cinematography (`@margoengine/cinematic`); terrain LOD
