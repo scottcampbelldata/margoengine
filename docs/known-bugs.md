@@ -6,16 +6,32 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-12-02: hero trees are capped by count, not by a measured geometry and memory budget (KB-LOOK-HEROBUDGET1, procedural/biomes)
+### Open 2026-12-02: hero trees have no measured geometry and memory budget (KB-LOOK-HEROBUDGET1, procedural/biomes)
 
-- **Repro:** draft-02's chapter-4 page loaded for over half an hour without a frame on the dev PC while `forest.heroes`
-  built a hero (1 to 8 million triangles, seconds of CPU each) for every tree any lens passed within 2.5 m, unbounded.
-- **Stopgap, fcc269c5c5:** `heroStand` takes `max` (nearest the lens first) and `ConiferStands.heroes` spends a budget of
-  12. Twelve is not measured: it is not yet shown that it fixes the stall.
-- **Owed (Scott, 2026-12-02):** measure on the render PC, through the runner, and log per page: hero generation time,
-  triangles per hero and in total, CPU and GPU memory, scene initialisation time and time to the first frame. Then
-  replace the count with a geometry and memory budget in the vegetation package (triangles and bytes, spent nearest
-  the lens first), with the measurements in docs/limits.md and a test that a budget is never exceeded.
+- **History:** draft-02's chapter pages loaded for half an hour without a frame (2026-12-02), and `ConiferStands.heroes`
+  was capped at 12 trees (fcc269c5c5) on a guess. Measured since then, the stall was the terrain's settle
+  (KB-TERRAIN-SETTLEWAKE1, fixed): the page's whole forest load timed in Node on the render PC
+  (`examples/showcase-films/last-train-load-timing.mjs`, job 0010) took about 40 s, 33 s of it the 30 stands' tree
+  meshes, 2.7 s the species shares, 3.0 s the hero search over 6.5 million candidates and 0.07 s the hero builds. The
+  default is no limit again: every tree a lens passes within `radius` becomes a hero. `heroStand`'s `max` stays for a
+  budget.
+- **Open:** chapter 4's page finds 0 heroes over its 784 lens positions inside the near-forest square
+  (`hero trees: 0 near 784 lens positions`): not yet shown whether its lenses pass no tree within 2.5 m or a filter
+  drops them. Open until the hero level is seen on rendered frames.
+- **Owed (Scott, 2026-12-02):** a geometry and memory budget in the vegetation package (triangles and bytes, spent
+  nearest the lens first) with its measurements in docs/limits.md and a test that it is never exceeded.
+
+### Fixed 2026-12-02: an offline frame's terrain settle never returned (KB-TERRAIN-SETTLEWAKE1, terrain)
+
+- **Repro:** every draft-02 chapter page of Last Train logged its load up to the engine's start and never encoded a
+  frame (jobs 001 to 001c, 0000-diag). The first frame waits in the film's `prepareFrame`, `TerrainStream.settle`.
+- **Cause:** settle uploads with an unlimited budget; the far ring's upload returned `budget - left`, Infinity -
+  Infinity, NaN, so the near window's budget was NaN and it uploaded nothing: all 16 near tiles stayed loaded and
+  queued (named by settle's new time limit, job 001d). Also, a tile whose load failed once waited for a retry whose
+  timer woke nothing.
+- **Fix:** the window counts the texels it uploads; a retry that comes due wakes settle; settle re-checks every 200 ms
+  and fails closed after `settleTimeout` (default 120 s) naming every tile it waits on
+  (`packages/terrain/test/stream-settle-retry.test.js`).
 
 ### Open 2026-12-02: Last Train's sound keeps its own copies of the walks and doors (KB-SOUND-ONESOURCE1, films, AGENTS.md "One source of truth")
 

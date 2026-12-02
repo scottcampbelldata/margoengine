@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TerrainStream } from '../dist/stream.js';
+import { terrainFar } from '../dist/far.js';
 import { mockGPU } from '../../../examples/package-benchmarks/proofs/gpu-recorder.js';
 
 // A tile whose load fails once and is retried: an offline frame's settle() waited for "the next load to finish (or a
@@ -73,4 +74,16 @@ test('the time limit fires while the page clock stands still', async () => {
     performance.now = now;
     Date.now = date;
   }
+});
+
+// A stream with a far ring: settle uploads with an unlimited budget, and the far ring's upload returned that budget less
+// what was left, Infinity - Infinity, NaN, so the near window got a NaN budget and uploaded nothing. Every near tile stayed
+// loaded and queued, and Last Train's chapter pages waited before their first frame (draft 02, 2026-12-02: "near tile
+// 1,3 queued; ... 4,6 queued" once settle failed closed).
+test('settle uploads the near window of a stream with a far ring', async () => {
+  const heights = (n) => ({ heights: new Float32Array(n).fill(1) }),
+    stream = rig(async () => heights(256), { far: terrainFar({ load: async () => heights(256), scale: 4, tileTexels: 16, window: 4 }), settleTimeout: 1000 });
+  await within(stream.settle(), 2000);
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) assert.ok(stream.resident(stream.tile[0] + i, stream.tile[1] + j));
+  stream.dispose();
 });

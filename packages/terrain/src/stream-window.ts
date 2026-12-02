@@ -501,7 +501,10 @@ export class TileWindow implements TerrainTiles {
     const t = this.#c.tileTexels,
       n = this.columns,
       queue = this.#device!.queue;
+    // The texels uploaded are counted, never taken as `budget - left`: an unlimited budget (settle's) left Infinity -
+    // Infinity, NaN, and a stream's near window, given the budget less the far ring's, uploaded nothing.
     let left = budget,
+      uploaded = 0,
       done = false;
     while (left > 0) {
       let best: { key: string; slot: Extract<Slot, { state: 'queued' }>; x: number; z: number } | undefined,
@@ -542,6 +545,7 @@ export class TileWindow implements TerrainTiles {
           [t, j1 - j0],
         );
       left -= (j1 - j0) * t;
+      uploaded += (j1 - j0) * t;
       slot.row = j1;
       if (j1 === t) {
         this.#slots.set(best.key, { state: 'resident', data: true });
@@ -550,7 +554,7 @@ export class TileWindow implements TerrainTiles {
       this.#changed({ shifted: false, u, v, width: t, depth: j1 - j0 });
     }
     if (done) this.#settle();
-    return budget - left;
+    return uploaded;
   }
 
   #changed(change: TerrainStreamChange): void {
