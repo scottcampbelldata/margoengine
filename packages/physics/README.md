@@ -13720,6 +13720,30 @@ at every frame rate that divides the step; 80 straps cost 640 pendulum updates a
 The two planes of swing are not coupled, and the car body's angular acceleration is left out (under 1
 percent of g in a tram); straps do not touch their neighbours.
 
+For anything hung from a pivot in a moving vehicle (a handle, a curtain on its rod), `seek(time, gravity, maxGap = 0.25)`
+follows the vehicle's clock: it swings from the last call's time to `time`, and on the first call, a seek back or a jump
+on of more than `maxGap` seconds it hangs at rest along that moment's gravity, so a render that seeks never shows a
+swing from another moment. `rotationAt(i)` gives strap `i`'s swing as a rotation `[x, y, z, w]` in the car body's axes
+(the identity at rest under plain gravity: a curtain hangs plumb), to turn the hung part in its parent's space, for
+example with `@margoengine/gltf/scene` `NodeRig.rotate`. `LooseObject` is a loose thing on the vehicle's surface (a cup on
+a table, a case on a rack) sliding along one axis under the felt pull with Coulomb friction (`staticFriction`, default
+0.15, `kineticFriction`, default 0.12) between two `stops`; `step(delta, along)` or `seek(time, along)` moves it and
+`position` says where it is.
+
+```ts
+import {HangingStraps, LooseObject} from 'margoengine/physics/straps';
+
+const g = 9.80665;
+const curtains = new HangingStraps({lengths: 0.69, count: 2, damping: 0.08});
+const cup = new LooseObject({stops: [-0.02, 0.09]});
+for (let frame = 0; frame <= 96; frame++) {
+  const t = frame / 24, felt = [0.8, -g, t > 1 && t < 2.5 ? 2.2 : 0]; // a curve's pull, then a brake
+  curtains.seek(t, felt);
+  cup.seek(t, felt[2]);
+}
+console.log(curtains.rotationAt(0), cup.position); // the curtain's turn on its rod, the cup's slide in metres
+```
+
 ## Soil tracks, footprints and airborne fines
 
 Use `@margoengine/physics/terramechanics` to apply a measured wheel, belt, shoe or hoof load to a live

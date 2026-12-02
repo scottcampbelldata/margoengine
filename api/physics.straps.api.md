@@ -9,7 +9,23 @@ export class HangingStraps {
     readonly rates: Float64Array;
     constructor(options: StrapOptions);
     settle(gravity: ArrayLike<number>): void;
+    seek(time: number, gravity: ArrayLike<number>, maxGap?: number): void;
+    rotationAt(i: number, out?: number[]): number[];
     step(delta: number, gravity: ArrayLike<number>): void;
+}
+
+export class LooseObject {
+    position: number;
+    speed: number;
+    constructor(options?: LooseObjectOptions);
+    step(delta: number, along: number, g?: number): void;
+    seek(time: number, along: number, maxGap?: number, g?: number): void;
+}
+
+export interface LooseObjectOptions {
+    staticFriction?: number;
+    kineticFriction?: number;
+    stops?: readonly [number, number];
 }
 
 export interface StrapOptions {

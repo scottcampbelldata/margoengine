@@ -13,7 +13,8 @@ import { boxGeometry, applyMatrix4 } from '@margoengine/geometry';
 import { loadMargo } from '@margoengine/blender';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { hideInstances, instancing } from '@margoengine/gltf/pbr-instancing';
-import { getSceneBounds, nodeOrigin } from '@margoengine/gltf/scene';
+import { NodeRig, getSceneBounds, nodeOrigin } from '@margoengine/gltf/scene';
+import { axisAngleToQuaternion, conjugateQuaternion, multiplyQuaternions, rotateByQuaternion } from '@margoengine/math/quat';
 import { Material, createMesh } from '@margoengine/materials';
 import { loadLibraryAsset } from '@margoengine/scenes/library';
 import { HOUSE, houseLabels } from './last-train-graphics.js';
@@ -84,16 +85,11 @@ const params = new URLSearchParams(globalThis.location?.search ?? '');
 export const EXPLAINER = params.get('explainer');
 export const DURATION = Number(params.get('seconds')) || EXPLAINERS[EXPLAINER]?.seconds || 10;
 
-// ---- small quaternion and vector helpers ([x, y, z, w])
-const qmul = (a, b) => [
-  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
-];
-const qinv = (q) => [-q[0], -q[1], -q[2], q[3]];
-const qrot = (q, v) => qmul(qmul(q, [...v, 0]), qinv(q)).slice(0, 3);
-const axisAngle = (axis, a) => [axis[0] * Math.sin(a / 2), axis[1] * Math.sin(a / 2), axis[2] * Math.sin(a / 2), Math.cos(a / 2)];
+// ---- quaternions ([x, y, z, w], @margoengine/math/quat) and small vector helpers
+const qmul = multiplyQuaternions;
+const qinv = (q) => conjugateQuaternion(q);
+const qrot = (q, v) => rotateByQuaternion(v, q);
+const axisAngle = (axis, a) => axisAngleToQuaternion(axis, a);
 const yaw = (a) => axisAngle([0, 1, 0], a);
 const add = (a, b) => a.map((x, i) => x + b[i]);
 const sub = (a, b) => a.map((x, i) => x - b[i]);
@@ -126,15 +122,15 @@ export async function mountExplainer(engine, id, film = null, { signal } = {}) {
   if (!spec) throw new RangeError(`?explainer= must be one of ${Object.keys(EXPLAINERS).join(', ')}`);
   const loaded = await Promise.all(spec.assets.map((a) => loadAsset(engine, a, signal)));
   const models = loaded.flatMap((l) => l.models);
-  const nodes = new Map(),
-    rest = new Map();
-  for (const model of models) {
-    for (const node of model.nodes) if (node.name && !nodes.has(node.name)) nodes.set(node.name, node);
-    for (const node of model.asset?.doc?.nodes ?? [])
-      if (node.name && !rest.has(node.name)) rest.set(node.name, { p: [...(node.translation ?? [0, 0, 0])], q: [...(node.rotation ?? [0, 0, 0, 1])] });
-  }
+  const nodes = new Map();
+  for (const model of models) for (const node of model.nodes) if (node.name && !nodes.has(node.name)) nodes.set(node.name, node);
   const names = [...nodes.keys()];
-  const restOf = (name) => rest.get(name) ?? { p: [0, 0, 0], q: [0, 0, 0, 1] };
+  // Each member's rest pose in its file (@margoengine/gltf/scene NodeRig).
+  const rig = new NodeRig(models);
+  const restOf = (name) => {
+    const { position, rotation } = rig.rest(name);
+    return { p: position, q: rotation };
+  };
   const bounds = (list) => {
     const b = getSceneBounds(engine, list, { visibleOnly: false });
     return { min: b.min ?? [b[0], b[1], b[2]], max: b.max ?? [b[3], b[4], b[5]] };

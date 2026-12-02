@@ -220,6 +220,29 @@ const exit = plough.nodes.find((n) => n.name === 'Chute_Exit');
 if (exit) console.log(nodeOrigin(engine, exit)); // [x, y, z], where the snow leaves the chute
 ```
 
+### Moving a model's parts from their rest poses: `NodeRig`
+
+`new NodeRig(models)` from `@margoengine/gltf/scene` moves the named nodes of loaded models (`loadGLTF`, `loadMargo`) from the
+rest poses their files give: `turn(name, axis, angle, { hinge, space })` turns one about a unit axis, in its parent's
+space (default; with a `hinge` point there, as a door on its frame) or its own (`space: 'local'`, a wheel on its axle);
+`rotate(name, q, options)` does the same with a quaternion (a curtain on its rod, from `@margoengine/physics/straps`
+`rotationAt`); `slide(name, offset)` moves one from its rest place; `rest(name)` gives the file's pose. Every call
+starts from rest, so a pose is a function of the moment and seeking back is exact. A name held by several models
+moves in each.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { NodeRig } from 'margoengine/gltf/scene';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
+const house = await loadGLTF(engine, '/house.glb');
+const rig = new NodeRig([house]);
+rig.turn('FrontDoor', [0, 1, 0], 1.2, { hinge: [0.45, 0, 3.1] }); // open on its hinge
+rig.slide('Window_Sash', [0, 0.3, 0]); // a sash raised 30 cm
+engine.start();
+```
+
 ### Any file, without choosing a loader
 
 `loadAuto` from `@margoengine/gltf/auto` reads the file, runs the light loader with only the entries that file calls for,

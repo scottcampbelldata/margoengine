@@ -6,6 +6,20 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-01: Last Train's corridor curtains hang 14 to 18 degrees across the corridor on its curves (KB-FILM-CURTAINLEAN1, cinematic/rail, examples)
+
+- **Repro:** the cinematography stills A8c and A10r (story 52 to 56 s), or `HangingStraps.settle(ride.gravity)` for car A
+  at chainage 850 to 900: the felt gravity has 2.5 to 2.9 m/s^2 across the car.
+- **Cause:** (1) the curtains swing on the felt gravity correctly; the felt pull is that large because the film runs its
+  train at 17 m/s (61 km/h) through 100 to 116 m curves (chainage 850 to 900 and 1,070; the radius over 20 m chords of
+  track-centreline.json) on a track with no cant: `new RailTrack({ points })` is given none and the survey has none, so
+  the whole v^2/r is felt sideways (a canted metre-gauge track takes most of it: EN 13803 cant deficiency about 0.65
+  m/s^2). (2) Fixed here: on a seek forward of more than a quarter second (stills, a cut's next span) the film kept the
+  swing of the moment before; `HangingStraps.seek` (`@margoengine/physics/straps`) now hangs them at rest along the
+  new moment's gravity (packages/physics/tests/straps-seek.test.js).
+- **Owner:** design cant from curvature and line speed belongs to `@margoengine/cinematic/rail` (the wheels lane is
+  extending it); the run speeds through those curves are the film's direction.
+
 ### Fixed 2026-12-01: a fading scatter on a snow- or puddle-covered scene failed to compile (KB-SCATTER-WEATHERFADE1, scatter)
 
 - **Repro:** before the fix, `Snow.attach(engine)` (`@margoengine/weather/snow`) with any `Scatter` that fades between

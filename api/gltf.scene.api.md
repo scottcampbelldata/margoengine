@@ -36,6 +36,18 @@ export interface CoreSceneBuffers extends SceneBufferBase {
     readonly instance: GeometryBuffers['instance'];
 }
 
+export class NodeRig {
+    constructor(models: readonly RigModel[]);
+    names(): string[];
+    rest(name: string): {
+        position: [number, number, number];
+        rotation: [number, number, number, number];
+    };
+    turn(name: string, axis: ArrayLike<number>, angle: number, options?: RigTurnOptions): this;
+    rotate(name: string, q: ArrayLike<number>, options?: RigTurnOptions): this;
+    slide(name: string, offset: ArrayLike<number>): this;
+}
+
 export interface PBRSceneBuffers extends SceneBufferBase {
     readonly kind: 'pbr';
     readonly stride: 80;
@@ -48,6 +60,24 @@ export interface PBRSceneBuffers extends SceneBufferBase {
     readonly texCoord?: 0 | 1;
     readonly alphaTransform?: Float32Array;
     readonly doubleSided?: boolean;
+}
+
+export interface RigModel {
+    readonly nodes: readonly Mesh[];
+    readonly asset?: {
+        readonly doc?: {
+            readonly nodes?: readonly {
+                readonly name?: string;
+                readonly translation?: readonly number[];
+                readonly rotation?: readonly number[];
+            }[];
+        };
+    };
+}
+
+export interface RigTurnOptions {
+    readonly space?: 'parent' | 'local';
+    readonly hinge?: ArrayLike<number>;
 }
 
 export type SceneBuffers = CoreSceneBuffers | PBRSceneBuffers;

@@ -8,9 +8,9 @@ import { GaitCamera, postureEye, walkableGround, wallsFromTriangles } from '@mar
 import { modelLightmapMeshes } from '@margoengine/lightmap/mesh';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { expandInstances, instancing } from '@margoengine/gltf/pbr-instancing';
-import { getSceneBounds, nodeBounds } from '@margoengine/gltf/scene';
+import { NodeRig, getSceneBounds, nodeBounds } from '@margoengine/gltf/scene';
 import { applyLightmap, decodeLightmap } from '@margoengine/lightmap/apply';
-import { HangingStraps } from '@margoengine/physics/straps';
+import { HangingStraps, LooseObject } from '@margoengine/physics/straps';
 import { GTAO } from '@margoengine/post/gtao';
 import { Scatter } from '@margoengine/scatter';
 import { GrassScatter } from '@margoengine/scatter/grass';
@@ -171,21 +171,6 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 const norm = (a) => scale(a, 1 / (Math.hypot(...a) || 1));
 const lerp3 = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
 
-const axisQuaternion = (axis, angle) => {
-  const s = Math.sin(angle / 2);
-  return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(angle / 2)];
-};
-const qmul = (a, b) => [
-  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
-];
-const qrotate = (q, v) => {
-  const u = [q[0], q[1], q[2]], w = q[3];
-  const t = scale(cross(u, v), 2);
-  return addv(addv(v, scale(t, w)), cross(u, t));
-};
 
 /** Catmull-Rom keys `[time, value[]]` at `t`, held at the ends. */
 function spline(keys, t) {
@@ -538,13 +523,12 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   // ---- the train: three vehicles on their bogies, riding on their springs
   const named = (model) => new Map(model.nodes.filter((n) => n.name).map((n) => [n.name, n]));
   const trains = [train].map((model) => ({ model, nodes: named(model) }));
-  const rest = new Map();
-  // Each node's rest pose from the file (glTF translation and rotation), which the moving parts turn and slide from.
-  for (const { model } of trains)
-    for (const node of model.asset.doc.nodes ?? [])
-      if (node.name && !rest.has(node.name))
-        rest.set(node.name, { q: [...(node.rotation ?? [0, 0, 0, 1])], p: [...(node.translation ?? [0, 0, 0])] });
-  const nodeRest = (name) => rest.get(name) ?? { q: [0, 0, 0, 1], p: [0, 0, 0] };
+  // The moving parts turn and slide from their rest poses in the file (@margoengine/gltf/scene NodeRig).
+  const rig = new NodeRig(trains.map((t) => t.model));
+  const nodeRest = (name) => {
+    const { position, rotation } = rig.rest(name);
+    return { p: position, q: rotation };
+  };
 
   // The film's runs (last-train-line.js): shot 1 over the gorge viaduct, shot 2 past the forest edge, shots 3 and 4
   // into the train and through the tunnel, shots 5 to 7 into the station and away, then the full cut's sequences.
@@ -586,55 +570,25 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   };
 
   // ---- moving parts: doors, a lowered drop window, curtains on the felt gravity, the sliding cup
-  const turnAbout = (name, axis, angle, hinge) => {
-    for (const { nodes } of trains) {
-      const node = nodes.get(name);
-      if (!node) continue;
-      const { q, p } = nodeRest(name), r = axisQuaternion(axis, angle);
-      node.setQuaternion(qmul(r, q));
-      if (hinge) node.setPosition(addv(hinge, qrotate(r, sub(p, hinge))));
-    }
-  };
-  const slide = (name, offset) => {
-    for (const { nodes } of trains) {
-      const node = nodes.get(name);
-      if (node) node.setPosition(addv(nodeRest(name).p, offset));
-    }
-  };
-  const curtainNames = [...rest.keys()].filter((n) => walkCars.some((c) => n.startsWith(c.name + '_Curtain_')) && /_Curtain_[LR]\d[ab]$/.test(n));
+  const turnAbout = (name, axis, angle, hinge) => rig.turn(name, axis, angle, hinge ? { hinge } : {});
+  const slide = (name, offset) => rig.slide(name, offset);
+  const curtainNames = rig.names().filter((n) => walkCars.some((c) => n.startsWith(c.name + '_Curtain_')) && /_Curtain_[LR]\d[ab]$/.test(n));
   // A curtain is a uniform drop swinging from its rod: a physical pendulum of equivalent length 2L/3. The drop is the
   // curtain mesh's height in the file (rod to hem), so a re-exported carriage cannot leave a stale number here.
   const curtainBox = curtainNames.length ? nodeBounds(train.asset.doc, curtainNames[0]) : null;
   const curtainLength = curtainBox ? (2 * (curtainBox.max[1] - curtainBox.min[1])) / 3 : 1;
   const curtains = new HangingStraps({ lengths: curtainLength, count: curtainNames.length, damping: 0.08 });
-  curtains.settle([0, -9.80665, 0]);
-  let lastStep = -1, cupSlide = 0, cupSpeed = 0;
+  // The cup on the folding table: it slides once the felt pull along the car beats porcelain on varnish (static
+  // friction about 0.15, kinetic 0.12), and stops against the table's raised edge 9 cm on (@margoengine/physics/straps).
+  const cup = new LooseObject({ staticFriction: 0.15, kineticFriction: 0.12, stops: [-0.02, 0.09] });
   const swing = (t, ride) => {
-    const dt = lastStep < 0 || t < lastStep || t - lastStep > 0.25 ? 0 : t - lastStep;
-    if (dt > 0) {
-      curtains.step(dt, Array.from(ride.gravity));
-      // The cup on the folding table: it slides once the felt pull along the car beats porcelain on varnish
-      // (static friction about 0.15, kinetic 0.12), and stops against the table's raised edge 9 cm on.
-      const along = ride.gravity[2];
-      if (cupSpeed !== 0 || Math.abs(along) > 0.15 * 9.80665) {
-        const friction = -Math.sign(cupSpeed || along) * 0.12 * 9.80665;
-        cupSpeed += (along + friction) * dt;
-        if (Math.sign(cupSpeed) !== Math.sign(along) && Math.abs(along) < 0.15 * 9.80665) cupSpeed = 0;
-        cupSlide = Math.min(0.09, Math.max(-0.02, cupSlide + cupSpeed * dt));
-        if (cupSlide === 0.09 || cupSlide === -0.02) cupSpeed = 0;
-      }
-    } else if (t < lastStep || lastStep < 0) {
-      curtains.settle(Array.from(ride.gravity));
-      cupSlide = 0;
-      cupSpeed = 0;
-    }
-    lastStep = t;
-    curtainNames.forEach((name, i) => {
-      const toward = curtains.angles[i * 2], side = curtains.angles[i * 2 + 1];
-      const r = qmul(axisQuaternion([0, 0, 1], side), axisQuaternion([1, 0, 0], -toward));
-      for (const { nodes } of trains) nodes.get(name)?.setQuaternion(qmul(r, nodeRest(name).q));
-    });
-    slide('CarA_TeaCup', [0, 0, cupSlide]);
+    const gravity = Array.from(ride.gravity);
+    // From one frame to the next they swing and slide; a seek (back, or on by more than a quarter second) hangs the
+    // curtains at rest along the felt gravity of that moment and puts the cup back in its place.
+    curtains.seek(t, gravity);
+    cup.seek(t, gravity[2]);
+    curtainNames.forEach((name, i) => rig.rotate(name, curtains.rotationAt(i)));
+    slide('CarA_TeaCup', [0, 0, cup.position]);
   };
 
   // ---- interior lamps: dark by day, on in the tunnel; one warm light every 2.4 m along each car's ceiling

@@ -7,6 +7,7 @@ import {
   type GeometryBuffers,
   type Mesh as RuntimeMesh,
 } from '@margoengine/core/extension';
+import { axisAngleToQuaternion, multiplyQuaternions, rotateByQuaternion } from '@margoengine/math/quat';
 import { meshTriangles } from '../../shared/mesh-source.js';
 import { hiddenInTree } from '../../shared/visibility.js';
 
@@ -262,4 +263,105 @@ export function nodeOrigin(instance: EngineKernel, node: Mesh): [number, number,
   engine.store.tick(false);
   const m = mesh.matrix ?? engine.store.matrices.subarray(mesh.id * 16, mesh.id * 16 + 16);
   return [m[12], m[13], m[14]];
+}
+
+/** A model {@link NodeRig} drives: its node handles and, for their rest poses, the file's glTF JSON. */
+export interface RigModel {
+  readonly nodes: readonly Mesh[];
+  readonly asset?: {
+    readonly doc?: {
+      readonly nodes?: readonly {
+        readonly name?: string;
+        readonly translation?: readonly number[];
+        readonly rotation?: readonly number[];
+      }[];
+    };
+  };
+}
+/** Where a {@link NodeRig} turn or rotation acts. */
+export interface RigTurnOptions {
+  /**
+   * 'parent' (default): about axes of the node's parent, `q * rest` (a door about its frame, a curtain about its rod
+   * as the car tilts); 'local': about the node's own axes, `rest * q` (a wheel about its axle).
+   */
+  readonly space?: 'parent' | 'local';
+  /** A point in the parent's space the node turns about (a door's hinge), 'parent' space only. Default: in place. */
+  readonly hinge?: ArrayLike<number>;
+}
+
+/**
+ * Moves the named parts of loaded models from their rest poses, the translation and rotation the file gives them: a
+ * door turned on its hinge, a window slid down, a curtain swung by a strap's angles, a wheel spun. Every call starts from
+ * the rest pose, so a moment's pose is a function of the moment and a seek backwards is exact. A name held by several
+ * models (one consist drawn twice) moves in each.
+ * @example
+ * const rig = new NodeRig([train]);
+ * rig.turn('CarA_EndDoor_R', [0, 1, 0], 1.4, { hinge: [0.3, 1.05, -8.43] });
+ * rig.slide('CarA_DropWindow_L4', [0, -0.42, 0]);
+ */
+export class NodeRig {
+  private readonly handles = new Map<string, Mesh[]>();
+  private readonly poses = new Map<string, { position: [number, number, number]; rotation: [number, number, number, number] }>();
+  /** @throws TypeError when a model has no `nodes` list. */
+  constructor(models: readonly RigModel[]) {
+    for (const model of models) {
+      if (!model || !Array.isArray(model.nodes))
+        throw new TypeError('NodeRig needs loaded models, each with its nodes; pass what loadGLTF or loadMargo returned');
+      for (const node of model.nodes) {
+        const name = (node as { name?: string }).name;
+        if (!name) continue;
+        const list = this.handles.get(name) ?? [];
+        list.push(node);
+        this.handles.set(name, list);
+      }
+      for (const n of model.asset?.doc?.nodes ?? [])
+        if (n?.name && !this.poses.has(n.name))
+          this.poses.set(n.name, {
+            position: [n.translation?.[0] ?? 0, n.translation?.[1] ?? 0, n.translation?.[2] ?? 0],
+            rotation: [n.rotation?.[0] ?? 0, n.rotation?.[1] ?? 0, n.rotation?.[2] ?? 0, n.rotation?.[3] ?? 1],
+          });
+    }
+  }
+  /** The names of the nodes the rig can move. */
+  names(): string[] {
+    return [...this.handles.keys()];
+  }
+  /** A node's rest pose from the file (identity for a name the file does not give). */
+  rest(name: string): { position: [number, number, number]; rotation: [number, number, number, number] } {
+    const p = this.poses.get(name);
+    return p
+      ? { position: [...p.position], rotation: [...p.rotation] }
+      : { position: [0, 0, 0], rotation: [0, 0, 0, 1] };
+  }
+  /** Turns a node `angle` radians about unit `axis` from its rest rotation; see {@link RigTurnOptions}. */
+  turn(name: string, axis: ArrayLike<number>, angle: number, options: RigTurnOptions = {}): this {
+    return this.rotate(name, axisAngleToQuaternion(axis, angle), options);
+  }
+  /** Rotates a node by unit quaternion `q` `[x, y, z, w]` from its rest rotation; see {@link RigTurnOptions}. */
+  rotate(name: string, q: ArrayLike<number>, options: RigTurnOptions = {}): this {
+    const { space = 'parent', hinge } = options;
+    if (space !== 'parent' && space !== 'local') throw new TypeError("NodeRig space is 'parent' or 'local'");
+    if (hinge && space !== 'parent') throw new TypeError('NodeRig hinge turns in parent space; leave space out');
+    const list = this.handles.get(name);
+    if (!list) return this;
+    const rest = this.rest(name),
+      rotation = space === 'parent' ? multiplyQuaternions(q, rest.rotation) : multiplyQuaternions(rest.rotation, q);
+    let position: [number, number, number] | null = null;
+    if (hinge) {
+      const arm = rotateByQuaternion([rest.position[0] - hinge[0], rest.position[1] - hinge[1], rest.position[2] - hinge[2]], q);
+      position = [hinge[0] + arm[0], hinge[1] + arm[1], hinge[2] + arm[2]];
+    }
+    for (const node of list) {
+      node.setQuaternion(rotation);
+      if (position) node.setPosition(position);
+    }
+    return this;
+  }
+  /** Moves a node by `offset` `[x, y, z]` (parent space) from its rest position. */
+  slide(name: string, offset: ArrayLike<number>): this {
+    const rest = this.rest(name).position;
+    const to: [number, number, number] = [rest[0] + offset[0], rest[1] + offset[1], rest[2] + offset[2]];
+    for (const node of this.handles.get(name) ?? []) node.setPosition(to);
+    return this;
+  }
 }
