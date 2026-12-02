@@ -1802,7 +1802,11 @@ broken and flat), `'mountain-pine'` (Pinus mugo, krummholz: a shrub whose limbs 
 - Open-grown: `{open}` 0 to 1 (default 0) on `coniferForm`, `generateConiferMesh` and `coniferLevels`: 0 a tree of a
   closed stand (the species' `crownRatio`), 1 one grown alone in the open, its crown kept far down the stem
   (`openCrownRatio`, to the ground for spruce, fir and stone pine), between for a stand's edge or an open subalpine
-  clump. The crown width follows the longer crown.
+  clump. The crown width follows the longer crown. `standOpenness(cover, width, height, {cell, radius, edge, gap})`
+  gives each cell of a forest's cover map (0 to 255) its openness, the larger of one minus the mean cover within
+  `radius` (default 12 m) and the nearness to a gap (cover under `gap`, default 0.2), 1 at the gap's rim falling to 0
+  `edge` metres in (default 15); `opennessBands(cover, openness, levels = [0, 0.5, 1])` splits a cover map into one map
+  per level so a scatter plants each band with the tree built at that `open`, the bands summing to the cover.
 - Dead branches: a live tree's near and middle rings carry its dead branches between its species' self-pruning height
   and the crown base (the self-pruning ratio of Makinen et al. 2003, Forestry 76(5), 525-546, by shade tolerance:
   0.1 of the crown base for a very tolerant fir, 0.7 for a light-demanding pine), shorter further down, the lowest
@@ -1810,9 +1814,13 @@ broken and flat), `'mountain-pine'` (Pinus mugo, krummholz: a shrub whose limbs 
   in its bark; the far ring leaves them out.
 
 ```ts
-import {ALPS_CONIFER_IDS, coniferForm, coniferLevels, coniferSeasonLeaf} from 'margoengine/procedural/conifers';
+import {ALPS_CONIFER_IDS, coniferForm, coniferLevels, coniferSeasonLeaf, opennessBands, standOpenness} from 'margoengine/procedural/conifers';
 const edge = coniferForm('norway-spruce', {age: 'old', open: 1});
 console.log(edge.crownBase < coniferForm('norway-spruce', {age: 'old'}).crownBase); // true
+const cover = new Uint8Array(64 * 64).map((_, k) => (k % 64 < 8 ? 0 : 230)); // open ground on the left
+const open = standOpenness(cover, 64, 64, {cell: 4});
+console.log(open[32 * 64 + 8] > open[32 * 64 + 40]); // true: the edge tree grew more open
+console.log(opennessBands(cover, open).maps.length); // 3
 const high = coniferForm('norway-spruce', {age: 'mature', elevation: 1900});
 const low = coniferForm('norway-spruce', {age: 'mature', elevation: 900});
 console.log(high.crownWidth < low.crownWidth); // true: narrower near the tree line

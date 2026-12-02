@@ -61,6 +61,7 @@ import { coniferNeedleArea } from './conifer-foliage.js';
 
 export * from './conifer-species.js';
 export { coniferFoliageWeight, coniferNeedleArea, coniferNeedleSurface } from './conifer-foliage.js';
+export * from './stand-openness.js';
 
 /** What stands: a live tree, a snag (dead, bark sloughing, top broken, branch stubs) or a fire-killed burnt tree. */
 export type ConiferCondition = 'live' | 'snag' | 'burnt';

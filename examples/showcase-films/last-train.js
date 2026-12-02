@@ -771,12 +771,12 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       resolution,
     });
   const forestGround = groundOver(nearForest.bounds, 1024), farGround = groundOver(farForest.bounds, 1024);
-  const { coniferLevels, coniferSeasonLeaf, CONIFER_SPECIES } = await import('@margoengine/procedural/conifers');
+  const { coniferLevels, coniferSeasonLeaf, CONIFER_SPECIES, opennessBands, standOpenness } = await import('@margoengine/procedural/conifers');
   const geometryOf = (g) => new Geometry(g.positions, g.normals, g.indices);
   // The season: 1 March, so the larches stand bare (procedural/conifers coniferSeasonLeaf).
   const SEASON = 'winter';
-  const treeParts = (species, age, seed) => {
-    const levels = coniferLevels(species, { age, seed, season: SEASON });
+  const treeParts = (species, age, seed, open = 0) => {
+    const levels = coniferLevels(species, { age, seed, season: SEASON, open });
     const trunk = levels.trunk.map(geometryOf), canopy = levels.canopy.map(geometryOf);
     let reach = 0, top = 0, crown = Infinity, spread = 0;
     for (const g of [...levels.trunk, ...levels.canopy])
@@ -885,12 +885,22 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       peak = Math.max(peak, raw[k]);
     }
     for (let k = 0; k < data.length; k++) data[k] = Math.round((raw[k] * 255) / peak);
-    const texture = gpu.createTexture({ size: [nearForest.width, nearForest.height], format: 'r8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-    gpu.queue.writeTexture({ texture }, data, { bytesPerRow: nearForest.width }, [nearForest.width, nearForest.height]);
-    speciesTextures.push(texture);
+    // Split by how open each tree grew (procedural/conifers standOpenness over the survey's whole forest cover): the
+    // trees at the stand edges, the clearings and along the line keep their crowns down the stem, the interior's are
+    // stand-grown; each band is planted with the tree built at its `open` (KB-LOOK-FLAGPOLE1).
+    const textures = opennessBands(data, openness, OPEN_LEVELS).maps.map((band) => {
+      const texture = gpu.createTexture({ size: [nearForest.width, nearForest.height], format: 'r8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+      gpu.queue.writeTexture({ texture }, band, { bytesPerRow: nearForest.width }, [nearForest.width, nearForest.height]);
+      speciesTextures.push(texture);
+      return texture;
+    });
     // Its stems: the candidates over the square times the map's mean, so all species together stand as the survey's.
-    return { texture, candidates: (QUALITY.trees * peak) / 255, stems: sum };
+    return { textures, candidates: (QUALITY.trees * peak) / 255, stems: sum };
   };
+  const OPEN_LEVELS = [0, 0.5, 1];
+  const openness = standOpenness(nearForest.density, nearForest.width, nearForest.height, {
+    cell: (nearForest.bounds[2] - nearForest.bounds[0]) / nearForest.width,
+  });
   const speciesTextures = [];
   // Ages inside each species: mature groups, old trees scattered, poles and saplings in the gaps and along the edges.
   const STANDS = [
@@ -904,11 +914,11 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   const nearCenter = [(nearForest.bounds[0] + nearForest.bounds[2]) / 2, 0, (nearForest.bounds[1] + nearForest.bounds[3]) / 2];
   const nearArea = [nearForest.bounds[2] - nearForest.bounds[0], nearForest.bounds[3] - nearForest.bounds[1]];
   STANDS.forEach(([species, ages], k) => {
-    const { texture, candidates } = speciesMap(species);
-    ages.forEach(([age, share, clumps, scale], a) => {
+    const { textures, candidates } = speciesMap(species);
+    ages.forEach(([age, share, clumps, scale], a) => textures.forEach((texture, b) => {
       const count = Math.round(candidates * share);
       if (count < 1) return;
-      plant(treeParts(species, age, 300 + k * 7 + a), {
+      plant(treeParts(species, age, 300 + k * 7 + a, OPEN_LEVELS[b]), {
         center: nearCenter,
         area: nearArea,
         bounds: nearForest.bounds,
@@ -921,7 +931,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
         ],
         ...(SIGHT_CORRIDORS.length ? { paths: SIGHT_CORRIDORS } : {}),
         count,
-        seed: 4471 + k * 131 + a * 17,
+        seed: 4471 + k * 131 + a * 17 + b * 7919,
         clumps,
         lod: QUALITY.treeRings,
         lodFade: 4,
@@ -931,7 +941,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
         wind: [0.6, 0.2, 0.2, 6.5],
         variation: { hue: 0.04, value: 0.25 },
       });
-    });
+    }));
   });
   // Past the 4 km survey square the forests of the 8 m mask, as the imposters a far ring draws, out to 9 km: montane
   // spruce, the forest that holds those slopes.

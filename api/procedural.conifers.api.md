@@ -201,6 +201,18 @@ export interface ConiferSprays {
     readonly fronds: number;
 }
 
+export interface OpennessBands {
+    readonly levels: readonly number[];
+    readonly maps: readonly Uint8Array[];
+}
+
+export interface StandOpennessOptions {
+    readonly cell: number;
+    readonly radius?: number;
+    readonly edge?: number;
+    readonly gap?: number;
+}
+
 export function coniferAgeAt(species: ConiferSpecies, height: number): number;
 
 export function coniferBranchesPerUnit(species: ConiferSpecies, age: number, internode: number): number;
@@ -249,5 +261,9 @@ export function generateConiferImposter(mesh: {
 
 export function generateConiferMesh(species: ConiferSpecies, options?: ConiferMeshOptions): ConiferMesh;
 
+export function opennessBands(cover: ArrayLike<number>, openness: ArrayLike<number>, levels?: readonly number[]): OpennessBands;
+
 export function parseConiferKey(key: string): ConiferKey | undefined;
+
+export function standOpenness(cover: ArrayLike<number>, width: number, height: number, options: StandOpennessOptions): Float32Array;
 ```
