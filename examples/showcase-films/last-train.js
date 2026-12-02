@@ -21,6 +21,7 @@ import { VolumetricClouds } from '@margoengine/sky/volumetric-clouds';
 import { TerrainHeightmap } from '@margoengine/terrain';
 import { terrainFar } from '@margoengine/terrain/far';
 import { TerrainHoles } from '@margoengine/terrain/holes';
+import { GROUND } from './last-train-ground.js';
 import {
   GROUND_ALBEDO,
   alpineGroundWeights,
@@ -217,10 +218,6 @@ const smoothstep = (a, b, x) => {
   const t = clamp((x - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
-
-// This valley's ground rules for alpineGroundWeights: snow from 1,520 to 1,780 m on level ground (the film's season),
-// rock from 47 to 60 degrees, snow shed from 54 to 68, 12 percent scree.
-const GROUND = { rockSlope: [47, 60], snowline: [1520, 1780], aspect: 260, snowSlope: [54, 68], scree: 0.12 };
 
 async function buildTerrain(engine, info, signal) {
   const [corridor, near, mid, far, orthoNear, orthoMid, forestNear, forestMid, textures] = await Promise.all([

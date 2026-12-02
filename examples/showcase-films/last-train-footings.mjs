@@ -8,13 +8,14 @@
 // (@margoengine/terrain/height-grid); this file holds only the valley's assets and survey: a pier "sitting in mid air" (Scott, draft 01). Sinking into the ground is how a
 // footing is built and passes.
 //   node examples/showcase-films/last-train-footings.mjs [--library=<asset library>] [--tolerance=0.05]
-// The library defaults to MARGO_ASSET_LIBRARY, else C:\Development\Assets\blender-library.
+// The library defaults to the one library.mjs reads (MARGO_ASSET_LIBRARY, else the Assets folder beside the checkout).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { libraryRoot } from './library.mjs';
 import { footingClearance, gridHeightField, nestedHeightField } from '@margoengine/terrain/height-grid';
 
 const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? fallback;
-const library = arg('library', process.env.MARGO_ASSET_LIBRARY ?? 'C:\\Development\\Assets\\blender-library');
+const library = arg('library', join(libraryRoot(), '..'));
 const tolerance = Number(arg('tolerance', '0.05'));
 const root = join(library, 'alpine-railway/valley/valley-film');
 
