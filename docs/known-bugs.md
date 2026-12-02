@@ -26,7 +26,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
     window looks onto a blurred embankment; a blind is fully down. Recheck with the camera check.
   - Assets: the newspaper prop prints placeholder lines, not period type.
 
-### Fixed 2026-12-02: hero trees had no geometry and memory budget (KB-LOOK-HEROBUDGET1, biomes)
+### Open 2026-12-02: hero trees fit a 1 GiB geometry budget, not yet the renderer's measured ceiling (KB-LOOK-HEROBUDGET1, biomes)
 
 - **Repro:** with every tree a lens passed made a hero (45a88c07b0), draft 02's chapter 6 page failed at load with
   "RangeError: Array buffer allocation failed" (job 036). Before that a count cap of 12 (fcc269c5c5) was a guess.
@@ -38,8 +38,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   in its stand as before. Heroes stand by their mesh's transform, with no world-space copy. `heroSearch` reports the
   heroes found, made and their bytes. Tests: `packages/biomes/tests/conifer-stands.test.js` (the budget is never
   exceeded and is spent nearest first; the transform route places a hero where the world-space copy did).
+- **Measured on the fix (chapter 6, job 20261202-110000-000):** 42 of the 81 trees its lenses pass became heroes,
+  1,022 MB of geometry, in 57 s; JS heap 5,058 MB at scene built, 3.7 GB from the first frames; GPU 17.9 GB; one frame
+  draws 34.6 million triangles in 6,870 draws.
+- **Owed (Scott, 2026-12-02), before the final film:** 39 of chapter 6's 81 heroes do not fit the 1 GiB default. The
+  dev PC has 94 GB of RAM with 50 GB free, so the limit is the browser's renderer process, not the machine. Measure
+  that renderer's real ceiling (the heap and ArrayBuffer total at which "Array buffer allocation failed" happens), and
+  whether a Chrome flag, a Worker or a SharedArrayBuffer route lifts it; then set `HERO_BYTES` from that measured
+  headroom so the final film gets every hero the lens passes. Not changed during draft 02 (it would re-render every
+  chapter).
 - **Open:** chapter 4's lenses pass no tree (0 heroes, its cameras ride inside the carriage on the cleared line); the
-  hero level is still to be seen on rendered frames (chapter 6).
+  hero level is still to be seen on rendered frames (chapter 6's contact sheet).
 
 ### Fixed 2026-12-02: an offline frame's terrain settle never returned (KB-TERRAIN-SETTLEWAKE1, terrain)
 
