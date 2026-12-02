@@ -105,7 +105,12 @@ where it shows on screen; (9) when it moves existing code out of a film, preserv
 new versions give the same numbers on the film's real inputs (or differences documented with their cause) and the same
 frames before and after; and (10) is usable by a completely unrelated project without importing anything from a film,
 shown by a test or README example that uses none of a film's files or data (`tests/no-film-imports.test.js` fails any
-package or tool that imports from `examples/`). A fix is never complete just because the current film looks right.
+package or tool that imports from `examples/`); and (11) when reusable code moves from film code into a package, every
+affected consumer (each film, example and tool that used the moved code or the code around it) passes an integration
+test before the move lands, not only the package's own tests: its modules load and its pages run their setup and a
+first frame (in node where possible, through the render runner on a snapshot otherwise). The `clamp` and `centreA` moves
+of 2026-12-01 passed their package tests and broke every film page at load. A fix is never complete just because the
+current film looks right.
 
 One source of truth: when picture and sound (or any two consumers) depend on the same simulation, such as a train's
 run along its track, both read one authoritative state from the package, never two implementations kept in step by a
