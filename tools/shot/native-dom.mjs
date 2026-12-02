@@ -213,26 +213,34 @@ export class ImageData {
     this.colorSpace = 'srgb';
   }
 }
-/** ImageBitmap: decoded RGBA, straight alpha, top row first. */
+const PIXELS = Symbol('pixels');
+/**
+ * ImageBitmap (HTML 8.10): decoded RGBA, straight alpha, top row first. Its pixels are not a member, as a browser's are
+ * not, so a package that tells raw pixels (`'data' in image`) from an ImageBitmap takes the browser's route
+ * (copyExternalImageToTexture) for it.
+ */
 export class ImageBitmap {
+  #data;
   constructor(width, height, data) {
     this.width = width;
     this.height = height;
-    this.data = data;
+    this.#data = data;
+  }
+  [PIXELS]() {
+    return { width: this.width, height: this.height, data: this.#data };
   }
   close() {
     this.width = this.height = 0;
-    this.data = new Uint8ClampedArray(0);
+    this.#data = new Uint8ClampedArray(0);
   }
 }
 /** The RGBA bytes, width and height of anything a page draws or uploads: a canvas, an ImageBitmap, ImageData. */
 export function pixelsOf(source) {
-  if (source instanceof ImageBitmap || source instanceof ImageData) return source;
+  if (source instanceof ImageData) return source;
   if (source?.[PIXELS]) return source[PIXELS]();
   if (source?.width !== undefined && source?.data) return source;
   return unsupported(`drawing or uploading ${source?.constructor?.name ?? typeof source}`);
 }
-const PIXELS = Symbol('pixels');
 
 /** CanvasRenderingContext2D, the part film pages use. Pixels are kept straight (not premultiplied), source-over. */
 export class Context2D {

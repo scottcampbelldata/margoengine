@@ -261,3 +261,18 @@ test("a page reads localStorage as a browser's, and Node's own warnings are warn
     delete process.env.MARGO_NATIVE_BINDING;
   }
 });
+
+test('an ImageBitmap holds its pixels out of sight, as a browser\'s does, and uploads through copyExternalImageToTexture', async () => {
+  // The glTF loader takes an image with `data` for raw pixels; the bitmap's public `data` sent Last Train's valley
+  // textures down that route and failed its check (runner job 20261202-110000-016a-native-lt-full3).
+  const { createImageBitmap, ImageBitmap } = await import('../tools/shot/native-dom.mjs'),
+    png = readFileSync(join(repo, 'packages/headless/tests/fixtures/pngsuite/basn6a08.png')),
+    bitmap = await createImageBitmap(new Blob([png])),
+    decoded = await decodePNG(new Uint8Array(png));
+  assert.ok(bitmap instanceof ImageBitmap);
+  assert.equal('data' in bitmap, false);
+  assert.deepEqual([bitmap.width, bitmap.height], [32, 32]);
+  const writes = [];
+  copyExternalImage({ writeTexture: (d, data) => writes.push(data) }, { source: bitmap }, { texture: { format: 'rgba8unorm' } }, [32, 32]);
+  assert.deepEqual([...writes[0]], [...decoded.data]);
+});
