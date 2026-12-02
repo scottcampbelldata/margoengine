@@ -120,6 +120,26 @@ shot selection and scene configuration. Never hardcode a film's values into a pa
 with a good default instead. Every lane reports each fix with: root cause, package or solver, implementation file,
 regression test, commit, verification status (tests, frames) and what future productions gain.
 
+## Production and development run side by side (Scott, 2026-12-02)
+
+Rendering a film never stops engine work, and engine work never corrupts a render.
+
+- Production renders against a frozen, versioned snapshot: each film has an approved baseline (an engine commit, asset
+  checksums and the film configuration), every render job names its baseline, and the render runner renders from a
+  snapshot of exactly that commit, never from whatever main is at the time.
+- Development carries on on `main` while films render.
+- Validation: the per-shot dependency records show which completed shots a later commit changes; only those are
+  re-rendered.
+- Final assembly uses one approved baseline for the whole film, re-renders the affected shots against it, and refuses
+  footage from mixed baselines or stale against it. Known defective footage never enters a final film.
+- A draft (for example Last Train draft 02) is a review milestone, not a release.
+- Outstanding work stays in its owning package, never in the film: shared train state in the railway simulation
+  (`@margoengine/cinematic/rail`); crown lighting and needle geometry in vegetation (`@margoengine/procedural`,
+  `@margoengine/biomes`); the track-relative camera rig in cinematography (`@margoengine/cinematic`); terrain LOD
+  transitions in `@margoengine/terrain`; GeoTIFF and coordinate conversion in a reusable geospatial package; wrong pier
+  and fitting geometry in the historical assets, caught by reusable validation checks; lighting-bake comparison in a
+  lighting regression suite.
+
 ## Clean room: no files from other repos
 
 Scott's rule (2026-10-24): Margo never uses files from other repositories, whatever their licence (MIT included).
