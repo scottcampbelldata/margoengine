@@ -6,6 +6,26 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-02: look defects on Last Train draft 02, each owned by an engine package (KB-LOOK-DRAFT02, several packages)
+
+- **Repro:** the draft-02 contact sheets (NAS, Last Train making-of `2026-12-02_56_render-draft-02`, chapters 4 and 7;
+  review notes beside them). A reviewer scored the stills: lighting 7/10, terrain 7/10, overall 7.8/10.
+- **Rule:** each is fixed in its package with a good default, so the next film gets it right with no film change;
+  none is fixed in a film file (AGENTS.md "Engine first").
+- **Owners and defects:**
+  - `@margoengine/lightmap`, `@margoengine/environment` (probes), post (AO): flat interior light, little convincing
+    indirect light or contact shadow; the earlier dining-car render is the bar (KB-LOOKMATCH-SALOON1).
+  - Colour pipeline (lighting, materials or post): a blue tint and a bright blue patch on interior surfaces (newspaper,
+    seat); find its source (a light colour, a probe, a reflection or a material) before changing anything.
+  - `@margoengine/terrain`: grass reads as a repeating carpet; rock-to-grass changes too abruptly; some steep rock
+    textures stretch vertically (check the steep-face tint blend from the terrain look work).
+  - `@margoengine/physics/straps` with `@margoengine/cinematic/rail`: curtains lean on curves (the rail cant exists
+    but is not wired into the curtain swing); cloth shading and folds are stiff, with bright edges (materials).
+  - `@margoengine/text`: small text on the aerial cards is hard to read at phone size (legible sizes).
+  - Cinematography framing (a scene setting, not a package): one window-seat shot frames an armrest and pillow; a
+    window looks onto a blurred embankment; a blind is fully down. Recheck with the camera check.
+  - Assets: the newspaper prop prints placeholder lines, not period type.
+
 ### Open 2026-12-02: hero trees have no measured geometry and memory budget (KB-LOOK-HEROBUDGET1, procedural/biomes)
 
 - **History:** draft-02's chapter pages loaded for half an hour without a frame (2026-12-02), and `ConiferStands.heroes`
