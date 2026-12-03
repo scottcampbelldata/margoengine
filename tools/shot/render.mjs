@@ -120,13 +120,24 @@ export function frameSink() {
       },
     },
     /** The bytes of frame `id`, once the page has sent them. */
-    take(id) {
+    take(id, { signal } = {}) {
+      if (signal?.aborted) return Promise.reject(signal.reason);
       if (arrived.has(id)) {
         const bytes = arrived.get(id);
         arrived.delete(id);
         return Promise.resolve(bytes);
       }
-      return new Promise((resolve) => waiting.set(id, resolve));
+      return new Promise((resolve, reject) => {
+        const cancel = () => {
+          waiting.delete(id);
+          reject(signal.reason);
+        };
+        waiting.set(id, (bytes) => {
+          signal?.removeEventListener('abort', cancel);
+          resolve(bytes);
+        });
+        signal?.addEventListener('abort', cancel, { once:true });
+      });
     },
   };
 }
@@ -587,7 +598,9 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
   }
   if (done.length) log(`${label}: resuming at kept frame ${done.length}`);
   const watch = watchPage(page),
-    { errors } = watch;
+    { errors } = watch,
+    transfers = new AbortController(),
+    transferTimers = new Set();
   try {
     // One frame of the render: each of `subs` (one, or a kept frame's sub-frames over the shutter) drawn on its own
     // clock time and camera, the GPU settled between them, and a kept frame captured from all of them.
@@ -719,16 +732,23 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
         const file = join(out, record.file);
         if (result.pngSent) {
           // The frame's PNG arrives while the next frame draws; it is written, and the frame recorded, in order.
-          const arrival = browser.frames.take(result.pngSent);
+          const arrival = browser.frames.take(result.pngSent, { signal:transfers.signal });
+          arrival.catch(() => {});
           let timer;
           const late = new Promise((_, reject) => {
             timer = setTimeout(() => reject(new Error(`frame ${kept}'s PNG did not arrive in ${PAGE_TIMEOUT_MS} ms`)), PAGE_TIMEOUT_MS);
+            transferTimers.add(timer);
           });
           late.catch(() => {});
           flushing = flushing.then(async () => {
-            const bytes = await Promise.race([arrival, late, watch.failed]);
-            clearTimeout(timer);
-            writeFileSync(file, pngBytes(bytes));
+            try {
+              const bytes = await Promise.race([arrival, late, watch.failed]);
+              transfers.signal.throwIfAborted();
+              writeFileSync(file, pngBytes(bytes));
+            } finally {
+              clearTimeout(timer);
+              transferTimers.delete(timer);
+            }
           });
         } else writeFileSync(file, pngBytes(result.png));
         if (result.precise) {
@@ -770,6 +790,8 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
       loaded: [...watch.loaded].sort(),
     };
   } finally {
+    transfers.abort();
+    for (const timer of transferTimers) clearTimeout(timer);
     watch.stop();
   }
 }

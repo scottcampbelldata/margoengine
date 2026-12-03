@@ -4,7 +4,10 @@
 // pipeline the camera's clip planes and the ground under every kept frame's camera. Playwright is a stand-in here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { renderOnce, shotStep, untilQueued, watchPage } from '../tools/shot/render.mjs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { frameSink, PAGE_TIMEOUT_MS, renderOnce, shotStep, untilQueued, watchPage } from '../tools/shot/render.mjs';
 import { measureOpen } from '../tools/shot/measure.mjs';
 import { parseShot } from '../tools/shot/shot-file.mjs';
 
@@ -101,6 +104,40 @@ test('a render fails at once with the page error when the page throws and never 
       /the page reported an error: GLTFLoader refused tp_baulk\.glb: no POSITION/,
     ),
   );
+});
+
+test('a failed physical frame aborts pending PNG work and clears its deadline', async (t) => {
+  const browser = standIn();
+  browser.frames = frameSink();
+  let signal;
+  const take = browser.frames.take.bind(browser.frames);
+  browser.frames.take = (id, options) => {
+    signal = options?.signal;
+    return take(id, options);
+  };
+  const evaluate = browser.page.evaluate;
+  browser.page.evaluate = async (fn, args) => {
+    if (typeof args === 'string') return [64,36];
+    if (fn !== shotStep) return evaluate(fn, args);
+    if (args.warmup) return {};
+    if (args.kept > 0) throw Error('Missing swept solver contact');
+    return { size:[64,36], pngSent:args.sendPng, sha256:'a'.repeat(64), physicalSurfaces:1, samples:1 };
+  };
+  const file = shotFile({ path:'tools/shot/test/physical-stage.html' }, { supersample:1 });
+  const realTimer = globalThis.setTimeout;
+  const realClear = globalThis.clearTimeout;
+  const deadline = {};
+  const set = t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) =>
+    ms === PAGE_TIMEOUT_MS ? deadline : realTimer(fn, ms, ...args));
+  const clear = t.mock.method(globalThis, 'clearTimeout', (id) => {
+    if (id !== deadline) realClear(id);
+  });
+  const out = mkdtempSync(join(tmpdir(),'margo-aborted-frame-'));
+  t.after(() => rmSync(out, { recursive:true, force:true }));
+  await assert.rejects(renderOnce(browser, file, { out, label:'a', write:true }), /Missing swept solver contact/);
+  assert.ok(set.mock.calls.some(call => call.result === deadline));
+  assert.ok(signal?.aborted);
+  assert.ok(clear.mock.calls.some(call => call.arguments[0] === deadline));
 });
 
 test('a measure fails at once with the page error, the same way', { timeout: 5000 }, async () => {
