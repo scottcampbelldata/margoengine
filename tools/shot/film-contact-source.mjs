@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {checkPackagePicture} from './package-picture.mjs';
+import { checkPictureHold } from './picture-hold.mjs';
 import { parseSync } from 'rolldown/utils';
 import { parse as parseHTML } from 'parse5';
 
@@ -19,6 +20,8 @@ const scripts = /\.(?:[cm]?[jt]sx?|html?)$/i;
 const inside = (root,path) => { const r=relative(root,path); return r==='' || (!isAbsolute(r) && r!=='..' && !r.startsWith('..'+sep)); };
 
 function inspect(entry, hashes) {
+  checkPictureHold(entry);
+  if (existsSync(entry)) checkPictureHold(realpathSync(entry), { source: true });
   const checked = new Set();
   const assets = new Set();
   const noteBytes=(file,bytes)=>hashes?.set(inside(engineRoot,file)?relative(engineRoot,file).split(sep).join('/'):file,createHash('sha256').update(bytes).digest('hex'));
