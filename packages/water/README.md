@@ -78,6 +78,7 @@ const bloom = Bloom.attach(engine), sky = Sky.attach(engine);
 Water.attach(engine, {
   depth: () => bloom.depthTexture,
   sceneColor: () => bloom.sceneTexture,
+  refractionEdgeFade: 0.04,
   reflection: () => sky.reflectionTexture,
   lights: sky.lights,
 });
@@ -115,10 +116,17 @@ console.log(water.surfaceTexture?.format); // 'r8unorm' after the first frame
 
 With `sceneColor`, Water traces the Snell-bent ray against opaque depth in the
 current view. The sampled color and attenuation use the same intersection.
-A ray that leaves the frame takes the last scene texel it crosses on screen;
-one that misses the capture uses the fallback seabed and water-body color.
+By default, a ray that leaves the viewport can continue the last scene texel,
+which keeps a shallow, visually uniform bed continuous. Use a positive
+`refractionEdgeFade` for patterned or high-contrast scenes to avoid stretching
+the edge texel into the image. It sets the fade width as a fraction of each
+viewport dimension (0 to 0.5, default 0). In fade mode, rays exiting without a
+depth hit use the fallback bed and water colour. Confirmed hits near the edge
+blend into that same fallback. The viewport-bounded search follows
+[McGuire and Mara, 2014, §2](https://jcgt.org/published/0003/04/04/).
 See [screen-space water refraction](../../docs/limits.md#above-water-screen-space-refraction)
 for the capture limits.
+
 
 Without `sceneColor`, open water over a surface drawn under it (a hull, a pier
 leg, the seabed mesh) shows that surface straight through, unbent, dimmed by

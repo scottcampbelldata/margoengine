@@ -151,6 +151,7 @@ interface WaterOptions {
     reflection?: () => GPUTexture | undefined;
     reflectionEnvironment?: WaterSkyEnvironment;
     sceneColor?: () => GPUTexture | undefined;
+    refractionEdgeFade?: number;
     lights?: readonly WaterLight[];
     spray?: boolean;
     sprayCount?: number;

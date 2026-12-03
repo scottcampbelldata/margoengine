@@ -31,7 +31,7 @@ export interface SeaBubbleLightOptions {
 
 const wordsPerParcel = 7;
 const attached = new WeakSet<Water>();
-const reflection = 'var color=mix(body,skyColor(reflect(-v,n),rough),reflection)+glint*shade;';
+const reflection = 'var color=mix(volume,skyColor(reflect(-v,n),rough),reflection)+glint*shade;';
 
 function bubbleShader(code: string, binding: number): string {
   if (!code.includes(reflection))

@@ -14590,6 +14590,12 @@ diverges. Margo now accepts the bisected crossing with a thickness of 5 cm or
 2% of the distance, and takes the last on-screen texel for a ray that leaves
 the frame in front of the scene. Written from these descriptions.
 
+The optional Water refraction edge fade retains the thickness test, uses a miss
+when the ray exits in front of the scene, and blends attenuated radiance near
+the boundary into the modeled water-body fallback. The fade width is an
+artist-controlled approximation for unavailable screen data. The default
+still supports a shallow uniform bed using the last texel.
+
 ### Short-crested surf and dry-sand ripples (2026-11-26, KB-WATER-SURFBANDS1, KB-TERRAIN-SANDWET1)
 - C. Baker, M. Moulton, M. L. Palmsten, K. Brodie, E. Nuss and C. C. Chickadel, [Remotely sensed short-crested breaking waves in a laboratory directional wave basin](https://doi.org/10.1016/j.coastaleng.2023.104327), Coastal Engineering 183, 2023. Breaking crests get shorter and their ends more numerous as directional spread grows; refracting-wave theory overestimates their length.
 - O. M. Phillips, [Spectral and statistical properties of the equilibrium range in wind-generated gravity waves](https://doi.org/10.1017/S0022112085002221), JFM 156, 1985; J. M. Kleiss and W. K. Melville, [Observations of wave breaking kinematics in fetch-limited seas](https://doi.org/10.1175/2010JPO4383.1), JPO 40(12), 2010. Breaking is a length of crest per area, not whole crests.

@@ -312,6 +312,11 @@ export interface WaterOptions {
    * water over nothing drawn take an approximate seabed.
    */
   sceneColor?: () => GPUTexture | undefined;
+  /**
+   * Fraction of each viewport axis for fading refraction to its fallback, 0..0.5. With a positive value, an
+   * off-screen ray with no depth hit is a miss. Default 0 preserves border-texel extension for shallow beds.
+   */
+  refractionEdgeFade?: number;
   /** Up to two directional lights for glints, e.g. `sky.lights`; read every frame. Default: the engine light. */
   lights?: readonly WaterLight[];
   /** A GPU spray pool of `sprayCount` droplets; needs `terrain`. Default false. */
@@ -441,6 +446,7 @@ const BLEND_UNDER=true;
 const COAST_SURF=true;
 // The most the shoreline term alone makes foam, before the grain.
 const SHORE_FOAM=0.35;
+const REFRACTION_EDGE_FADE=0.0;
 // Foam (foamLight): the reflectance of a deep layer, its optical depth at full foam and the sky its hollows still see
 // on average.
 const FOAM_ALBEDO=vec3f(0.84,0.86,0.87);
@@ -736,18 +742,15 @@ fn refractionCrossing(a:vec4f,b:vec4f)->vec4f {
   // where it first passes behind the scene.
   var bisect=false;var last=false;var span=vec2f(0);var behind=false;
   if(p.x<0){
-   // The bent ray leaves the frame. Find where (bisected to the edge): if it crossed the scene before, that crossing
-   // is the hit; if it is still in front, the frame holds nothing past its edge, so take the last texel it crosses on
-   // screen, the bed nearest the one it would reach, as screen-space tracers clamp to the border (McGuire and Mara
-   // 2014). The flat fallback bottom drew a hard band along the foot of the frame where the near seabed's rays left
-   // it (KB-WATER-SEABEDMAZE1).
+   // Clip the search to the viewport (McGuire and Mara 2014, section 2). In fade mode, an unoccluded exit
+   // is a miss. The legacy mode continues the last pixel for a shallow, visually uniform bed.
    if(wasBehind){break;}
    var lo=lower;var hi=upper;
    for(var j=0;j<10;j++){let t=(lo+hi)*0.5;if(refractionPixel(a+b*t).x<0){hi=t;}else{lo=t;}}
    let at=a+b*lo;let q=refractionPixel(at);
    if(q.x<0){break;}
    if(!refractionBehind(at,q)){
-    if(textureLoad(depth,q,0)>0.0){return vec4f(textureLoad(opaque,q,0).rgb,lo);}
+    if(REFRACTION_EDGE_FADE==0.0&&textureLoad(depth,q,0)>0.0){return vec4f(textureLoad(opaque,q,0).rgb,lo);}
     break;
    }
    // Bisected to the frame's edge, its crossing is the hit or nothing (the bisection below returns either way).
@@ -1381,7 +1384,9 @@ ${displayShader}
  else{ambient*=skyAmbient();}
  // HDR water body and seabed use the sky's RGB irradiance relative to an 18% grey reference exposure.
  let diffuse=select(vec3f(ambient),irradiance*(frame.eye.w/0.18),hdr);
- var bottom=vec3f(0.28,0.25,0.17)*(diffuse+frame.radiance.rgb*frame.sun.w*0.12);
+ let approximateBed=vec3f(0.28,0.25,0.17)*(diffuse+frame.radiance.rgb*frame.sun.w*0.12);
+ var bottom=approximateBed;
+ var openRefractionWeight=1.0;
  // Without a scene colour (KB-WATER-UNDERGREY1) open water over a drawn surface lets the frame already drawn under it
  // show through by its Beer-Lambert transmittance (blended, "through" below) in place of the approximate seabed, which
  // painted a floating hull's submerged part and the water round it one flat sand grey. Straight through: refraction
@@ -1394,6 +1399,13 @@ ${displayShader}
   var hit=refractedScene(a,b,min(50.0,gap/max(0.05,-bent.y)));
   if(hit.w<0.0){hit=refractionCrossing(a,b);}
   if(hit.w>0.0){
+   // Fade valid hits only near the boundary so the miss colour does not form a hard band at the edge.
+   if(REFRACTION_EDGE_FADE>0.0){
+    let at=a+b*hit.w;
+    let ndc=abs(at.xy/at.w);
+    let confidence=smoothstep(0.0,2.0*REFRACTION_EDGE_FADE,1.0-max(ndc.x,ndc.y));
+    if(frame.flow.w<0.5){openRefractionWeight=confidence;}else{refraction*=confidence;}
+   }
    bottom=mix(bottom,hit.rgb,refraction);
    optical=mix(optical,hit.w,refraction);opticalGap=mix(gap,max(0.0,-bent.y*hit.w),refraction);
   }else if(frame.flow.w<0.5){
@@ -1401,7 +1413,8 @@ ${displayShader}
    optical=50.0;opticalGap=50.0;
   }
  }
- let transmission=exp(-(vec3f(0.38,0.10,0.045)+vec3f(1.4,1.3,1.5)*murk)*optical);
+ let extinction=vec3f(0.38,0.10,0.045)+vec3f(1.4,1.3,1.5)*murk;
+ let transmission=exp(-extinction*optical);
  let nl=clamp(dot(n,frame.sun.xyz),0.0,1.0);
  let baseRough=clamp(max(frame.foam.w,0.12+normalWidth*0.6+footprint*0.025),frame.foam.w,max(0.4,frame.foam.w));
  let alpha=baseRough*baseRough;
@@ -1417,6 +1430,13 @@ ${displayShader}
  let shallowBand=select(0.0,1.0-smoothstep(0.0,frame.shallow.w,opticalGap),frame.shallow.w>0.0);
  let bodyLight=diffuse+frame.radiance.rgb*nl*frame.sun.w*0.12;
  let body=bottom*transmission+frame.color.rgb*(vec3f(1)-transmission)*bodyLight+(frame.shallow.rgb-frame.color.rgb)*shallowBand*(vec3f(1)-transmission)*bodyLight;
+ var volume=body;
+ if(REFRACTION_EDGE_FADE>0.0&&openRefractionWeight<1.0){
+  let deep=exp(-extinction*50.0);
+  let deepBand=select(0.0,1.0-smoothstep(0.0,frame.shallow.w,50.0),frame.shallow.w>0.0);
+  let fallback=approximateBed*deep+mix(frame.color.rgb,frame.shallow.rgb,deepBand)*(vec3f(1)-deep)*bodyLight;
+  volume=mix(fallback,body,openRefractionWeight);
+ }
  // Foam (KB-WATER-WHITEWATERLIGHT1): a layer of bubbles that scatters light many times, lit from above by the sky and
  // the sun (foamLight, under the shader head's notes), with the lumps and hollows of a broken bore.
  // Surface effects tint the deep layer's reflectance here (flood-silt.ts mud, ships.ts wake tint).
@@ -1426,7 +1446,7 @@ ${displayShader}
   var skyLight=vec3f(ambient);if(hdr){skyLight=max(irradiance,skyLight);}else{skyLight=max(foamSky(),skyLight);}
   foamColor=foamLight(foamAlbedo,n,i.world.xz,shown,foamDepth,footprint,grainDetail,skyLight,frame.radiance.rgb*frame.sun.w*shade,frame.sun.xyz);
  }
- var color=mix(body,skyColor(reflect(-v,n),rough),reflection)+glint*shade;
+ var color=mix(volume,skyColor(reflect(-v,n),rough),reflection)+glint*shade;
  // The water under the layer still shows through it by the layer's two-way transmittance T^2 (Kubelka-Munk over a
  // substrate, the water's own reflectance too small for the interreflection term): thin lace is grey-green, not grey.
  let foamThrough=foamTransmit(foamAlbedo,foamDepth);
@@ -1799,6 +1819,9 @@ export class Water implements EnginePlugin {
         'Invalid water optics or spray options; sceneColor takes a function and horizon takes a boolean, spray needs options.terrain, and sprayCount is a multiple of 64 from 64 to 65536',
         'ocean',
       );
+    const edgeFade = options.refractionEdgeFade;
+    if (edgeFade !== undefined && (!Number.isFinite(edgeFade) || edgeFade < 0 || edgeFade > 0.5))
+      throw fault('unsupported', 'Water refractionEdgeFade must be a viewport fraction from 0 to 0.5', 'ocean');
     if (
       options.shadows !== undefined &&
       (typeof options.shadows?.pbr !== 'function' || typeof options.shadows?.bindings !== 'function')
@@ -2780,6 +2803,7 @@ export class Water implements EnginePlugin {
           .replace('const FAR_INNER=vec2f(0);', `const FAR_INNER=vec2f(${this.farInner[0]},${this.farInner[1]});`)
           .replace('const STILL=false;', `const STILL=${!!this.options.still};`)
           .replace('const BLEND_UNDER=true;', `const BLEND_UNDER=${blends};`)
+          .replace('const REFRACTION_EDGE_FADE=0.0;', `const REFRACTION_EDGE_FADE=f32(${this.options.refractionEdgeFade ?? 0});`)
           .replace('const COAST_SURF=true;', `const COAST_SURF=${showSurf};`) +
         (shadows ? '\n' + shadows.pbr(1).declarations + shadowed : unshadowed);
       if (this.contactFromSurface)

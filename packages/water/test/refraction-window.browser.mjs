@@ -46,6 +46,7 @@ try {
       height: 0,
       depth: () => post.depthTexture,
       sceneColor: () => post.sceneTexture,
+      refractionEdgeFade: 0.04,
       lights: [],
       waves: [{ direction: [1, 0.3], amplitude: 0.0001, wavelength: 9, steepness: 0.01 }],
     });
@@ -62,7 +63,22 @@ try {
         w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
       return [Math.round(((x / w) * 0.5 + 0.5) * 512), Math.round((0.5 - (y / w) * 0.5) * 320)];
     };
-    window.windowTest = { engine, water, frame };
+    const prepareEdge = async (color) => {
+      engine.camera.position = [0, 1.2, 12];
+      engine.camera.target = [0, 1.8, -9];
+      const bed = mesh(box(200, 0.2, 200), color, [0, -2, 0]);
+      await frame();
+      return bed;
+    };
+    let edgeBed;
+    window.windowTest = {
+      engine, water, frame,
+      async edge(color) {
+        edgeBed?.dispose();
+        water.options.sceneColor = () => post.sceneTexture;
+        edgeBed = await prepareEdge(color);
+      },
+    };
     return { slab: project([0, -1, -25]), beside: project([10, -1, -25]) };
   });
   const vendor = hardware.webgpu.vendor,
@@ -75,6 +91,10 @@ try {
     await t.frame();
   });
   const approximate = await shot('approximate');
+  await page.evaluate(() => window.windowTest.edge('#ff40ff'));
+  const purpleBed = await shot('edge-purple-bed');
+  await page.evaluate(() => window.windowTest.edge('#40ff40'));
+  const greenBed = await shot('edge-green-bed');
   const validation = await page.evaluate(async () => {
     const { engine } = window.windowTest,
       error = await engine.gpu.popErrorScope();
@@ -92,8 +112,22 @@ try {
       }
     return sum / n / 3;
   };
+  const colorDifference = (first, second, cy) => {
+    let sum = 0;
+    for (let y = cy - 2; y <= cy + 2; y++) {
+      for (let x = 253; x <= 259; x++) {
+        const i = (y * first.width + x) * 4;
+        for (let c = 0; c < 3; c++) sum += Math.abs(first.data[i + c] - second.data[i + c]);
+      }
+    }
+    return sum / 105;
+  };
+  const offscreenDifference = colorDifference(purpleBed, greenBed, 314);
+  const onscreenDifference = colorDifference(purpleBed, greenBed, 229);
   const result = {
     hardware,
+    offscreenDifference,
+    onscreenDifference,
     setup,
     refracted: { slab: mean(refracted, setup.slab), beside: mean(refracted, setup.beside) },
     approximate: { slab: mean(approximate, setup.slab), beside: mean(approximate, setup.beside) },
@@ -110,6 +144,8 @@ try {
     result.refracted.slab <= result.approximate.slab + 2,
     `Ground outside Snell's window stays hidden: refracted ${result.refracted.slab}, approximate ${result.approximate.slab}`,
   );
+  assert.ok(onscreenDifference > 12, 'The on-screen submerged bed contributes its color');
+  assert.ok(offscreenDifference < 2, 'A ray that exits the viewport cannot repeat the last visible texel');
   console.log('water refraction window', JSON.stringify(result));
 } finally {
   await browser.close();

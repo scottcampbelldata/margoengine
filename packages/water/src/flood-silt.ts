@@ -8,7 +8,7 @@
 // (breaking.ts), so a breaking face and the flood behind it read as one water. Foam on muddy water goes a dirty beige.
 import { fault } from '../../shared/errors.js';
 
-const TRANSMISSION = 'let transmission=exp(-(vec3f(0.38,0.10,0.045)+vec3f(1.4,1.3,1.5)*murk)*optical);';
+const EXTINCTION = 'let extinction=vec3f(0.38,0.10,0.045)+vec3f(1.4,1.3,1.5)*murk;';
 const BODY = 'let body=bottom*transmission+frame.color.rgb*(vec3f(1)-transmission)';
 const FOAM = 'let foamAlbedo=FOAM_ALBEDO;';
 
@@ -31,13 +31,13 @@ fn floodSiltAt(q:vec2f)->f32{
 
 /** Patches the Water surface's fragment: the load's absorption, its brown back-scatter and beige foam. */
 export function siltShader(code: string, binding: number, channel: 'x' | 'w' = 'w'): string {
-  if (!code.includes(TRANSMISSION) || !code.includes(BODY) || !code.includes(FOAM))
+  if (!code.includes(EXTINCTION) || !code.includes(BODY) || !code.includes(FOAM))
     throw fault('failed', 'Flood sediment cannot find the Water surface shader; use matching water package versions');
   return code
     .replace('struct Result', declarations(binding, channel) + '\nstruct Result')
     .replace(
-      TRANSMISSION,
-      'let silt=floodSiltAt(i.world.xz);let transmission=exp(-(vec3f(0.38,0.10,0.045)+vec3f(1.4,1.3,1.5)*murk+silt*41.0*vec3f(0.07839,0.26818,0.91750))*optical);',
+      EXTINCTION,
+      'let silt=floodSiltAt(i.world.xz);let extinction=vec3f(0.38,0.10,0.045)+vec3f(1.4,1.3,1.5)*murk+silt*41.0*vec3f(0.07839,0.26818,0.91750);',
     )
     .replace(
       BODY,

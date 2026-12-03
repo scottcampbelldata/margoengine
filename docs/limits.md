@@ -8226,11 +8226,14 @@ refracted ray inside the active viewport. It refines the intersection in at
 most five depth-plane steps. If needed, it checks up to eight increasingly
 spaced intervals for depth crossings, bisecting each candidate up to ten
 times before validation. A bisected crossing whose texel lies within 5 cm or
-2% of the ray's depth is the hit (KB-WATER-SEABEDMAZE1). A ray that leaves the
-viewport in front of the scene takes the last texel it crosses on screen, so
-the bed there is the one at the frame's edge, not the one the ray would reach.
-This bounded first-layer depth approximation cannot see hidden or offscreen
-geometry or resolve every narrow crossing. On an
+2% of the ray's depth is the hit (KB-WATER-SEABEDMAZE1). The search ends at the
+viewport boundary ([McGuire and Mara, 2014, §2](https://jcgt.org/published/0003/04/04/)).
+By default, a ray still clear of the scene when it exits takes the last on-screen
+texel. With a positive `refractionEdgeFade`, an unoccluded exit is a miss, and
+confirmed hits in the given fraction of the viewport blend into the fallback.
+This avoids repeating high-contrast border texels across the frame. This bounded first-layer
+depth approximation cannot see hidden or offscreen geometry or resolve every
+narrow crossing. On an
 open-water miss the body uses the 50 m deep-water fallback. A terrain-coupled
 Water can use its modeled gap. The Water frame uniform is 576 B.
 

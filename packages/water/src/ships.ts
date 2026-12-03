@@ -1026,11 +1026,10 @@ let sequence = 0;
 function shipShader(code: string, binding: number): string {
   const surfaceReturn = 'return Surface(p,normalize(cross(binormal,tangent)),crest);';
   const foamLine = 'var foam=max(fresh,surfFoam);';
-  const colorLine = 'var color=mix(body,skyColor(reflect(-v,n),rough),reflection)+glint*shade;';
-  const bodyStart = 'let body=bottom*transmission+';
+  const colorLine = 'var color=mix(volume,skyColor(reflect(-v,n),rough),reflection)+glint*shade;';
   const foamAlbedo = 'let foamAlbedo=FOAM_ALBEDO;';
   const glintStart = 'fn directionalGlint(';
-  for (const needle of [surfaceReturn, foamLine, bodyStart, colorLine, foamAlbedo, glintStart])
+  for (const needle of [surfaceReturn, foamLine, colorLine, foamAlbedo, glintStart])
     if (!code.includes(needle))
       throw fault('state', 'ShipWakes found no place in the Water shader for the wake; update @margoengine/water');
   const head = `
@@ -1064,10 +1063,9 @@ ${WAKE_WGSL}`;
  }`,
       )
       .replace(glintStart, LAMP_WGSL + glintStart)
-      .replace(bodyStart, 'var body=bottom*transmission+')
       .replace(
         colorLine,
-        `body=mix(body,shipSurface.tint.rgb*bodyLight,shipSurface.tint.w);
+        `volume=mix(volume,shipSurface.tint.rgb*bodyLight,shipSurface.tint.w);
  ${colorLine}color+=shipLamps(i.world,n,v,rough);`,
       )
       .replace(foamAlbedo, 'let foamAlbedo=mix(FOAM_ALBEDO,shipSurface.tint.rgb,0.75*shipSurface.tint.w);')

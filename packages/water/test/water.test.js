@@ -413,6 +413,12 @@ for (const [samples, kind] of [
     }
   });
 
+test('refraction edge fade validates the fraction of the viewport', () => {
+  for (const value of [NaN, Infinity, -0.01, 0.51, '0.04'])
+    assert.throws(() => new Water({ refractionEdgeFade: value }), /refractionEdgeFade/);
+  for (const value of [0, 0.04, 0.5]) assert.doesNotThrow(() => new Water({ refractionEdgeFade: value }));
+});
+
 test('4x refraction switches borrowed sources and survives restoration without destroying caller textures', () => {
   const h = optionalGPU(),
     c = h.context,
