@@ -418,8 +418,9 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
     const role = text('margo:contact', contactRoles);
     const target = props['margo:contactTarget'], points = props['margo:contactPoints'];
     if (role) {
-      if (trigger || node.mesh === undefined || !margo || shape !== (role === 'dynamic' ? 'hull' : 'mesh'))
-        bad('margo:contact', role === 'dynamic' ? 'on an object with its own hull collider' : 'on an object with its own mesh collider');
+      const ownBoundary = role === 'dynamic' ? shape === 'hull' || shape === 'decomposition' : shape === 'mesh';
+      if (trigger || node.mesh === undefined || !margo || !ownBoundary)
+        bad('margo:contact', role === 'dynamic' ? 'on an object with its own hull or decomposition collider' : 'on an object with its own mesh collider');
       if (role === 'dynamic') {
         if (body !== 'dynamic' || ccdEveryStep !== true)
           bad('margo:contact', 'dynamic on a dynamic body with CCD on every step');

@@ -314,6 +314,22 @@ test('sizes, capsules and cylinders follow the tags, and an untagged scene is un
   assert.equal(plain.hasPhysics || plain.hasLights, false);
 });
 
+test('a decomposed Blender mesh keeps its dynamic contact and continuous collision metadata', () => {
+  const tags = { 'margo:body': 'dynamic', 'margo:collider': 'decomposition', 'margo:contact': 'dynamic',
+    'margo:ccd': true, 'margo:ccdEveryStep': true };
+  const { document } = margoComponents(tagged('Crate', tags));
+  const crate = document.nodes[byName(document, 'Crate')];
+  const { collider, motion } = crate.extensions.KHR_physics_rigid_bodies;
+  assert.deepEqual(crate.extras.margo.contact, { mode: 'dynamic' });
+  assert.deepEqual(collider.geometry, { mesh: crate.mesh });
+  assert.equal(collider.extras.margo.decomposition, true);
+  assert.equal(motion.extras.margo.ccdEveryStep, true);
+  rejects('Crate', { ...tags, 'margo:ccdEveryStep': false }, 'with CCD on every step');
+  rejects('Crate', { ...tags, 'margo:collider': 'box' }, 'with its own hull');
+  rejects('Crate', { 'margo:body': 'static', 'margo:collider': 'decomposition', 'margo:contact': 'fixed' },
+    'with its own mesh collider');
+});
+
 test('a script the scene names but the caller did not register fails before any GPU work', async () => {
   await assert.rejects(
     parseMargoComponents(null, bytes, { scripts: { door() {} } }),
