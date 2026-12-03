@@ -25,6 +25,11 @@ export interface ProductionWaterOptions extends Pick<WaterOptions, 'size' | 'hei
 
 export interface ProductionWaterSky {
     readonly reflectionTexture: GPUTexture | undefined;
+    readonly options?: {
+        fog?: {
+            depth?: () => GPUTexture | undefined;
+        };
+    };
 }
 
 export function addProductionWater(engine: EngineKernel, bed: ProductionWaterBed, options?: ProductionWaterOptions, sky?: ProductionWaterSky): Water;

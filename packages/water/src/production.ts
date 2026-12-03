@@ -21,6 +21,8 @@ export interface ProductionWaterOptions extends Pick<WaterOptions,
 /** Borrowed reflection texture from an attached Sky. */
 export interface ProductionWaterSky {
   readonly reflectionTexture: GPUTexture | undefined;
+  /** A horizon surface lends its live depth to Sky fog when the caller has not supplied a depth source. */
+  readonly options?: { fog?: { depth?: () => GPUTexture | undefined } };
 }
 
 /** A loaded glTF model whose metadata names the immersed faces of its bed. */
@@ -104,6 +106,16 @@ export function addProductionWater(
     throw error;
   }
   let drawn = false;
+  const skyOptions = options.horizon ? sky?.options : undefined;
+  const fog = skyOptions?.fog;
+  if (skyOptions && fog && !fog.depth) {
+    const surface = water;
+    const joinedFog = { ...fog, depth: () => surface.depthTexture ?? stack?.depthTexture };
+    skyOptions.fog = joinedFog;
+    surface.onDispose(() => {
+      if (skyOptions.fog === joinedFog) skyOptions.fog = fog;
+    });
+  }
   const removeStart = engineRuntime(engine).frameGraph.add({
     name: `production-water:${nextPass++}`, order: -1e6, execute: () => { drawn = false; },
   });

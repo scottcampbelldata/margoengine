@@ -1284,6 +1284,11 @@ between live 24, 30 and 60 fps playback, a cold cut, a held frame and a rewind.
 
 Load the glTF bed and bind its solid boundaries as shown in the [production picture guide](../../tools/shot/README.md). Tag submerged, upward-facing triangles in the glTF document's `extras.margo.waterBed`. With an attached `engine` and that loaded `bed`, attach the registered Water package.
 
+Pass the attached Sky as the fourth argument. For `horizon: true`, the
+production attachment supplies the Water draw's depth to the Sky's configured
+fog, so the air fades to the visible surface rather than the seabed behind it.
+An explicitly configured fog depth source takes precedence.
+
 ```ts
 import { addProductionWater } from '@margoengine/water/production';
 
