@@ -80,7 +80,7 @@ interface Motion {
   angularVelocity?: number[];
   gravityFactor?: number;
   /** Margo's opt-in continuous collision setting for authored dynamic bodies. */
-  extras?: { margo?: { ccd?: boolean } };
+  extras?: { margo?: { ccd?: boolean; ccdEveryStep?: boolean } };
 }
 interface NodePhysics {
   motion?: Motion;
@@ -700,7 +700,7 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
       colliders = present.map((entry) => entry.collider!),
       { position, rotation } = split(world(i)),
       awake = driven.has(i) ? { canSleep: false } : {},
-      ccd = data(i)?.motion?.extras?.margo?.ccd;
+      { ccd, ccdEveryStep } = data(i)?.motion?.extras?.margo ?? {};
     if (
       ccd !== undefined &&
       (typeof ccd !== 'boolean' || type !== 'dynamic' || follows || !colliders.some((collider) => !collider.sensor))
@@ -708,15 +708,18 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
       throw invalid(
         'KHR_physics_rigid_bodies motion extras.margo.ccd (expected a boolean on a simulated dynamic body with a solid collider)',
       );
+    if (ccdEveryStep !== undefined && (typeof ccdEveryStep !== 'boolean' || ccd !== true))
+      throw invalid('KHR_physics_rigid_bodies motion extras.margo.ccdEveryStep (expected a boolean with CCD enabled)');
     const made =
       mesh && type !== 'fixed' && !follows
-        ? physics.addBody(mesh, { type, colliders, ccd, ...awake })
+        ? physics.addBody(mesh, { type, colliders, ccd, ccdEveryStep, ...awake })
         : physics.addBody(null, {
             type: follows ? 'kinematicPosition' : type,
             position,
             rotation,
             colliders,
             ccd,
+            ccdEveryStep,
             ...awake,
           });
     present.forEach(({ part }, k) => {

@@ -174,6 +174,7 @@ interface BodyOptions {
     angularDamping?: number;
     gravityScale?: number;
     ccd?: boolean;
+    ccdEveryStep?: boolean;
     softCcdPrediction?: number;
     maxLinearSpeed?: number;
     maxAngularSpeed?: number;
@@ -1030,6 +1031,7 @@ class KernelWorld {
     wake(body: number): this;
     sleep(body: number): this;
     setCcd(body: number, enabled: boolean): this;
+    setCcdEveryStep(body: number, enabled: boolean): this;
     isCcdActive(body: number): boolean;
     setCanSleep(body: number, canSleep: boolean): this;
     get timing(): {
@@ -1540,6 +1542,8 @@ class PhysicsBody {
     set additionalSubsteps(substeps: number);
     get ccd(): boolean;
     set ccd(enabled: boolean);
+    get ccdEveryStep(): boolean;
+    set ccdEveryStep(enabled: boolean);
     get softCcdPrediction(): number;
     set softCcdPrediction(distance: number);
     get ccdActive(): boolean;

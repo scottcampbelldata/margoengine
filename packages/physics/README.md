@@ -3106,6 +3106,23 @@ console.log(bullet.position[0].toFixed(2)); // '9.97': stopped on the wall, not 
 physics.dispose();
 ```
 
+Use `ccdEveryStep: true` together with `ccd: true` when production verification needs a sweep even below the thickness threshold. It defaults to false. The committed trajectory of each awake step is checked by the same conservative advancement. This option leaves the adaptive impact subdivision policy as it was. A world with CCD disabled or a body without CCD still does not sweep. Running extra sweeps can change the committed pose near surfaces and carries an additional query cost. [Mirtich, 1996](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1996/7978.html) and [Catto, 2013](https://box2d.org/files/ErinCatto_ContinuousCollision_GDC2013.pdf) describe the underlying method.
+
+```ts
+import { Physics } from '@margoengine/physics';
+
+await Physics.load();
+using physics = new Physics(null, { gravity: [0, 0, 0] });
+const body = physics.addBody(null, {
+  colliders: { shape: 'box', halfExtents: [0.5, 0.5, 0.5] },
+  angularVelocity: [0, 0, 1],
+  ccd: true,
+  ccdEveryStep: true,
+});
+physics.step();
+console.log(body.ccdActive);
+```
+
 Mesh writes on the own solver follow the kernel's awake list, so a sleeping or fixed body costs `sync()` nothing. A body
 is written while it is awake and moves, once more when it comes to rest (its exact pose at rest), once after you place it
 or change its type (`setPosition`, `setRotation`, `setType`, even with `wakeUp: false` or on a fixed body), and every sync

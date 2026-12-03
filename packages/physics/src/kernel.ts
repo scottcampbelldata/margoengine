@@ -399,7 +399,8 @@ export const COLLIDER_TYPES = 63 << COLLIDER_TYPES_SHIFT;
 export const BODY_DISABLED = 1 << 11;
 /** Bits of the `flags` column: continuous collision on, and whether the last step's CCD pass checked the body. */
 export const BODY_CCD = 1 << 13,
-  BODY_CCD_ACTIVE = 1 << 14;
+  BODY_CCD_ACTIVE = 1 << 14,
+  BODY_CCD_EVERY_STEP = 1 << 19;
 /** Bit of the `flags` column: the body's gyroscopic term is off. */
 export const BODY_NO_GYROSCOPIC = 1 << 16;
 /** Bit of the `flags` column: a kinematicPosition body on a smooth path to its target (`setNextVelocity`). */
@@ -1661,7 +1662,13 @@ export class KernelWorld {
     flags[body] = enabled ? flags[body] | BODY_CCD : flags[body] & ~BODY_CCD;
     return this;
   }
-  /** True when the last step's CCD pass checked the body: CCD is on and it moved further than it is thick. */
+  /** Require the CCD pass to check all awake steps of this body, including short and stationary intervals. */
+  setCcdEveryStep(body: number, enabled: boolean): this {
+    const { flags } = this.columns;
+    flags[body] = enabled ? flags[body] | BODY_CCD_EVERY_STEP : flags[body] & ~BODY_CCD_EVERY_STEP;
+    return this;
+  }
+  /** True when the last step's CCD pass checked the body. */
   isCcdActive(body: number): boolean {
     return ((this.columns.flags[body] ?? 0) & BODY_CCD_ACTIVE) !== 0;
   }

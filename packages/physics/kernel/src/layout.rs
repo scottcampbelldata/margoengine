@@ -1060,7 +1060,7 @@ pub const DISABLED: u32 = 1 << 11;
 pub const RESTING: u32 = 1 << 12;
 /// Continuous collision on (Rapier's `ccd_enabled`), see ccd.rs.
 pub const CCD: u32 = 1 << 13;
-/// Set by the last step's CCD pass on the bodies it checked: CCD on and moved further than thick (`is_ccd_active`).
+/// Set by the last step's CCD pass on the bodies it checked (`is_ccd_active`).
 pub const CCD_ACTIVE: u32 = 1 << 14;
 /// Asked to sleep (`sleep`): ready at once, whatever the pose was pushed through, until it sleeps or wakes.
 pub const ASKED_TO_SLEEP: u32 = 1 << 15;
@@ -1071,6 +1071,8 @@ pub const QUARANTINED: u32 = 1 << 17;
 /// A kinematicPosition body that reaches its target at a velocity (TARGET_LINEAR_X, TARGET_ANGULAR_X), moving through the
 /// step along the cubic of its pose, its target and its speeds at both ends (`World::smooth_velocity`), not at one speed.
 pub const SMOOTH_PATH: u32 = 1 << 18;
+/// Run the CCD sweep on every awake step, including motion below the usual thickness threshold.
+pub const CCD_EVERY_STEP: u32 = 1 << 19;
 
 // Bits of the COLLIDER_FLAGS column.
 /// Sees overlaps and pushes nothing.

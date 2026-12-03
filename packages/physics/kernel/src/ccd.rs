@@ -163,8 +163,8 @@ impl World {
         Pose { p: body.apply(self.v(COLLIDER_X, c)), q: body.q.mul(self.q(COLLIDER_ROTATION_X, c)) }
     }
 
-    /// After the step's substeps: puts each awake CCD body that moved further than it is thick back to its first touch,
-    /// and marks which ones were checked (CCD_ACTIVE, Rapier's `is_ccd_active`).
+    /// After the step's substeps: puts each checked CCD body back to its first touch. The audit mode checks every awake
+    /// step. Otherwise the body's thinnest piece decides whether it moved far enough to need a sweep.
     pub fn ccd_pass(&mut self) {
         let mut inner = crate::integrate::now();
         for slot in 0..self.header().awake as usize {
@@ -186,7 +186,7 @@ impl World {
                 c = self.uu(COLLIDER_NEXT, c as usize);
             }
             let moved = sqrt(motion.c1.sub(motion.c0).dot(motion.c1.sub(motion.c0))) + motion.angle() * reach;
-            let active = flags & KIND == DYNAMIC && thin.is_finite() && moved > thin;
+            let active = flags & KIND == DYNAMIC && thin.is_finite() && (flags & CCD_EVERY_STEP != 0 || moved > thin);
             self.set_u(FLAGS, at, if active { flags | CCD_ACTIVE } else { flags & !CCD_ACTIVE });
             if !active {
                 continue;

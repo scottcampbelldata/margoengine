@@ -14912,3 +14912,5 @@ Chapter 6's 81 heroes fit: its nearest 42 took 1,022 MB, and even if the other 3
 ## Live rigid hulls in picture verification
 
 The surface binder accepts an imported dynamic body when one closed rigid primitive supplies the body's own convex hull. It borrows the collider and observes its solver steps. Production uses committed poses and checks each visible pose and support witness against the bound geometry. An awake solver step that did not run continuous collision is ineligible for capture. Kinematic, skinned, morphed and compound motion need their own proof. The binder does not establish support during free flight, reaction loads in a foundation or interaction with a soil or water solver.
+
+Every-step CCD is an optional rigid-body sweep for production. It bypasses the ordinary minimum-travel threshold for an awake body with CCD enabled. The solver retains the same impact subdivision, pair filtering and contact tolerance. The default replay hashes are unchanged. This option does not establish skinned or flexible motion, constrained worker contacts or load transfer through a material domain.

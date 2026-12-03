@@ -2,7 +2,7 @@
 // these from `beforestep`: no `Math`, only + - * / on values the kernel then rounds, and the same in every browser.
 import { MargoError } from '@margoengine/math/errors';
 import type { Mesh } from '@margoengine/core';
-import { BODY_CCD, BODY_DISABLED, BODY_NO_GYROSCOPIC, BODY_SMOOTH_PATH, type KernelWorld } from './kernel.js';
+import { BODY_CCD, BODY_CCD_EVERY_STEP, BODY_DISABLED, BODY_NO_GYROSCOPIC, BODY_SMOOTH_PATH, type KernelWorld } from './kernel.js';
 import { checkVec, matrixOf, multiplyQuat, quatFromTurn, rotateVec, type Quat, type Vec3 } from './math.js';
 import type { ColliderOptions } from './shapes.js';
 import type { PhysicsCollider } from './collider.js';
@@ -32,6 +32,8 @@ export interface BodyOptions {
   gravityScale?: number;
   /** Continuous collision detection for fast bodies. */
   ccd?: boolean;
+  /** With CCD enabled, sweep each awake step even if the motion is shorter than the body is thick. Default false. */
+  ccdEveryStep?: boolean;
   /**
    * How far past where it is a body's contacts reach, in metres (default 0), Rapier's soft CCD: shapes this near each other
    * in the direction of travel get speculative contacts, so a fast body does not tunnel. The own solver already reaches as
@@ -753,6 +755,14 @@ export class PhysicsBody {
   set ccd(enabled: boolean) {
     this.world().setCcd(this.row, enabled);
   }
+  /** With CCD enabled, sweep every awake step even below the usual thickness threshold. Default false. */
+  get ccdEveryStep(): boolean {
+    this.world();
+    return (this.columns.flags[this.row] & BODY_CCD_EVERY_STEP) !== 0;
+  }
+  set ccdEveryStep(enabled: boolean) {
+    this.world().setCcdEveryStep(this.row, enabled);
+  }
   /** How far past what a step moves it this body's contacts reach, in metres (default 0): soft CCD, as Rapier's `softCcdPrediction`. */
   get softCcdPrediction(): number {
     return this.columns.softCcd[this.row];
@@ -762,7 +772,7 @@ export class PhysicsBody {
       throw bodyInput(`softCcdPrediction must be 0 or more and finite (got ${distance}).`);
     this.columns.softCcd[this.row] = distance;
   }
-  /** True when the last step's CCD pass checked this body: CCD is on and it moved further than it is thick. */
+  /** True when the last step's CCD pass checked this body. */
   get ccdActive(): boolean {
     return this.world().isCcdActive(this.row);
   }

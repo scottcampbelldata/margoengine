@@ -139,6 +139,7 @@ test('continuous-collision metadata rejects invalid and nonsimulated bodies', as
     { 'margo:body': 'dynamic', 'margo:trigger': true, 'margo:ccd': true },
     { 'margo:ccd': true },
   ]) rejects('Crate', properties, "'margo:ccd' must be");
+  rejects('Crate', { 'margo:body': 'dynamic', 'margo:ccdEveryStep': true }, "'margo:ccdEveryStep' must be");
   for (const [ccd, isKinematic] of [['yes', false], [true, true]]) {
     const { document } = margoComponents(tagged('Crate', { 'margo:body': 'dynamic' }));
     document.nodes[byName(document, 'Crate')].extensions.KHR_physics_rigid_bodies.motion = {
@@ -149,6 +150,26 @@ test('continuous-collision metadata rejects invalid and nonsimulated bodies', as
       applyGLTFPhysics({ asset: new GLTFAsset(document, []), nodes: [] }, { physics }),
       /Invalid KHR_physics_rigid_bodies motion extras\.margo\.ccd/,
     );
+  }
+});
+
+test('Blender every-step CCD metadata reaches the solver for a slow body', async () => {
+  const { document } = margoComponents(tagged('Crate', {
+    'margo:body': 'dynamic', 'margo:ccd': true, 'margo:ccdEveryStep': true,
+  }));
+  const node = byName(document, 'Crate');
+  const { motion } = document.nodes[node].extensions.KHR_physics_rigid_bodies;
+  assert.deepEqual(motion.extras.margo, { ccd: true, ccdEveryStep: true });
+  using physics = new Physics(null, { gravity: [0, 0, 0] });
+  const gltf = await applyGLTFPhysics({ asset: new GLTFAsset(document, []), nodes: [] }, { physics });
+  try {
+    const body = gltf.bodies.get(node);
+    body.setLinearVelocity([0.3, 0, 0]);
+    physics.step();
+    assert.equal(body.ccdEveryStep, true);
+    assert.equal(body.ccdActive, true);
+  } finally {
+    gltf.dispose();
   }
 });
 

@@ -1979,6 +1979,8 @@ const dynamics = await applyGLTFPhysics(tool, { physics: world });
 const surfaces = bindGLTFCollisionSurfaces(tool, world);
 ```
 
+For short movements, author `motion.extras.margo.ccdEveryStep: true` or the Blender custom property `margo:ccdEveryStep`. With CCD enabled, the solver then sweeps each awake step regardless of travel distance.
+
 Frame verification checks the actual rendered triangles at contact witnesses and compares the visible body transform to the committed solver pose. It observes every elapsed solver step. An awake step requires the solver's continuous collision activation. A body asleep for a step must have held its pose. A gap in that evidence, a detached pose or a replaced collider stops capture. This uses the existing conservative advancement, following [Mirtich, 1996](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1996/7978.html), [Catto, 2013](https://box2d.org/files/ErinCatto_ContinuousCollision_GDC2013.pdf) and the motion-bound formulation in [Tang, Kim and Manocha, 2009](https://pure.ewha.ac.kr/en/publications/csup2supa-controlled-conservative-advancement-for-continuous-coll-2/). The binding covers rigid hulls and keeps the authored support requirements. Articulated deformation, unsupported phases and coupled fluid or soil loads require separate verification.
 After binding the scene's surfaces, a film runner can verify declared support and attachment contacts on the posed geometry before accepting each frame.
 

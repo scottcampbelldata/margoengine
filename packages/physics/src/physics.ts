@@ -1471,6 +1471,7 @@ export class Physics implements EnginePlugin, BodyOwner {
     if (options.dominance !== undefined) columns.dominance[row] = options.dominance;
     if (options.canSleep !== undefined) kernel.setCanSleep(row, options.canSleep);
     if (options.ccd) kernel.setCcd(row, true);
+    if (options.ccdEveryStep) kernel.setCcdEveryStep(row, true);
     if (options.softCcdPrediction !== undefined) body.softCcdPrediction = options.softCcdPrediction;
     if (options.additionalMass !== undefined) columns.additionalMass[row] = options.additionalMass;
     const angular = options.lockRotations ? 7 : options.enabledRotations ? bits(options.enabledRotations) : 0,

@@ -91,6 +91,7 @@ const bodies = new Set(['static', 'dynamic', 'kinematic']),
     'margo:mass',
     'margo:density',
     'margo:ccd',
+    'margo:ccdEveryStep',
     'margo:friction',
     'margo:restitution',
     'margo:size',
@@ -201,10 +202,13 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
     // Physics: a body without a collider gets a box; a trigger is a collider that only reports.
     const body = text('margo:body', bodies),
       trigger = props['margo:trigger'],
-      ccd = props['margo:ccd'];
+      ccd = props['margo:ccd'],
+      ccdEveryStep = props['margo:ccdEveryStep'];
     if (trigger !== undefined && typeof trigger !== 'boolean') bad('margo:trigger', 'true or false');
     if (ccd !== undefined && (typeof ccd !== 'boolean' || body !== 'dynamic' || trigger === true))
       bad('margo:ccd', 'true or false on a dynamic body with a solid collider');
+    if (ccdEveryStep !== undefined && (typeof ccdEveryStep !== 'boolean' || ccd !== true))
+      bad('margo:ccdEveryStep', 'true or false on a body with margo:ccd enabled');
     let shape = text('margo:collider', shapes);
     if (!shape && (body || trigger)) shape = 'box';
     if (shape) {
@@ -283,7 +287,12 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
         const mass = number('margo:mass', Number.MIN_VALUE);
         physicsData.motion = body === 'kinematic'
           ? { isKinematic: true }
-          : { ...(mass === undefined ? {} : { mass }), ...(ccd === undefined ? {} : { extras: { margo: { ccd } } }) };
+          : {
+              ...(mass === undefined ? {} : { mass }),
+              ...(ccd === undefined ? {} : {
+                extras: { margo: { ccd, ...(ccdEveryStep === undefined ? {} : { ccdEveryStep }) } },
+              }),
+            };
       } else if (props['margo:mass'] !== undefined) bad('margo:mass', 'on a dynamic body (margo:body = dynamic)');
       if (Object.keys(physicsData).length) extensions.KHR_physics_rigid_bodies = physicsData;
     } else
