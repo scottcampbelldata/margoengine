@@ -62,6 +62,12 @@ test("jitterOffsets: the subFrames pattern of the shot's filter, seed and sub-fr
 test("shotStep jitters each sub-frame before it is drawn, sums it on the GPU and records the probe's camera unshifted", async () => {
   const calls = [];
   const page = { engine: { camera: { matrix: new Float32Array(16).fill(1), position: [0, 1, 2] } } };
+  globalThis.__margoCheckPhysicalFrame = (engine, canvas) => {
+    assert.equal(engine, page.engine);
+    assert.equal(canvas, 'canvas');
+    calls.push(['contacts']);
+    return 2;
+  };
   globalThis.__margoShot = {
     queued: 1,
     samples: 4,
@@ -97,15 +103,17 @@ test("shotStep jitters each sub-frame before it is drawn, sums it on the GPU and
     });
     assert.deepEqual(
       calls.map((c) => c[0]),
-      ['jitter', 'frame', 'capture', 'jitter', 'frame', 'capture'],
+      ['jitter', 'frame', 'contacts', 'capture', 'jitter', 'frame', 'contacts', 'capture'],
     );
     assert.deepEqual(calls[0][2], [0.25, -0.5]);
-    assert.deepEqual(calls[3][2], [-0.125, 0.375]);
-    assert.deepEqual(calls[2][1], { sub: 0, subs: 2, overlay: undefined, gpu: true, precise: true });
+    assert.deepEqual(calls[4][2], [-0.125, 0.375]);
+    assert.deepEqual(calls[3][1], { sub: 0, subs: 2, overlay: undefined, gpu: true, precise: true });
+    assert.equal(result.physicalSurfaces, 2);
     assert.equal(result.precise, 'floats');
     assert.deepEqual(result.viewProjection, Array.from({ length: 16 }, (_, i) => i), 'the unjittered matrix');
   } finally {
     delete globalThis.__margoShot;
+    delete globalThis.__margoCheckPhysicalFrame;
   }
 });
 

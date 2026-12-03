@@ -15,18 +15,26 @@ const page = {
   async goto(url) {
     visits.push(new URL(url).pathname);
   },
+  async reload() { throw new Error('Opening the shot must not reload the page'); },
   async waitForLoadState() {},
   async waitForFunction() {},
   async evaluate() {
     return { webglRenderer: 'test', webgpu: { vendor: 'test', fallback: false }, userAgent: 'test agent' };
   },
 };
-const browser = { newPage: async () => page, version: () => 'test', close: async () => {} };
+const browser = {
+  newPage: async () => page,
+  browserType: () => ({ name: () => 'chromium' }),
+  isConnected: () => false,
+  version: () => 'test',
+  close: async () => {},
+};
 mock.module('vite', {
   namedExports: {
     createServer: async (config) => {
       const server = {
         config: { server: { port: 5193 } },
+        middlewares: { use() {} },
         async listen() {},
         async close() {},
         async waitForRequestsIdle() {},
@@ -51,6 +59,7 @@ const { openShotPage } = await import('../tools/shot/render.mjs');
 const { parseShot } = await import('../tools/shot/shot-file.mjs');
 
 test('openShotPage loads no copy of the shot page: renderOnce navigates to it once, its imports still pre-bundled', async () => {
+  const picture = 'tools/shot/test/physical-stage.html';
   const file = parseShot({
     format: 'margo-cutscene',
     version: 1,
@@ -61,13 +70,13 @@ test('openShotPage loads no copy of the shot page: renderOnce navigates to it on
       version: 1,
       id: 'one-load',
       seconds: 1,
-      page: { path: 'tools/shot/test/scene.html', engine: 'shotScene.engine' },
+      page: { path: picture, engine: 'showcase.engine' },
     },
   });
   const opened = await openShotPage(file);
   try {
     assert.deepEqual(visits, ['/tools/shot/blank.html'], 'the browser opens on the blank page, not the shot page');
-    assert.deepEqual(servers, [['tools/shot/test/scene.html']], "the dev server pre-bundles the shot page's imports");
+    assert.deepEqual(servers, [[picture]], "the dev server pre-bundles the shot page's imports");
   } finally {
     await opened.close();
   }

@@ -5,13 +5,16 @@
 // a page whose film hook sets a kinematic body's target from an animation and advances the physics to the frame; the
 // frame then reads the drawn pose, which is the animation's pose at that frame. The old order, physics then animation,
 // is the control: it trails by one frame.
-import test from 'node:test';
+import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { shotStep } from '../tools/shot/render.mjs';
 import { Physics } from '../packages/physics/dist/index.js';
 import { FilmClock } from '../packages/math/dist/clock.js';
 
 await Physics.load();
+// This driver fixture draws through a stand-in page. Actual collision coverage has its own tests.
+beforeEach(() => { globalThis.__margoCheckPhysicalFrame = () => 1; });
+afterEach(() => { delete globalThis.__margoCheckPhysicalFrame; });
 const SPEED = 10;
 /** The animation: the body slides along x at 10 m/s. */
 const animation = (t) => [SPEED * t, 1, 0];

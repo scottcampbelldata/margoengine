@@ -5736,6 +5736,8 @@ is one a fake device can raise.
 
 Production picture source checks accept registered calls for sky, lights, Bloom, FXAA and built-in Tonemap settings. The CPU regression in `tests/film-contact-source.test.js` checks those calls alongside a glTF physics setup and rejects invalid handles, external Tonemap sources, shader extensions and an unregistered water renderer. No GPU or finished-film verification came from this check. See [the production shot contract](../../tools/shot/README.md) for the physical coverage that still applies.
 
+The shot driver’s CPU fixtures supply the same verification hook the real browser installs. The jitter fixture checks its engine and canvas arguments and that it runs after each subframe draw and before capture. The browser-startup mock opens an authored glTF collision fixture, while the film-clock and overlay fixtures still test their respective driver paths. Real solver coverage is tested separately in `tests/film-physical-frame.test.js`.
+
 The optional SEA-08 panel bake uses one standalone Rust Wasm asset. Its
 six-axis radiation coefficients and heading-dependent diffraction pass the
 Hulme and Haskind hemisphere checks. The finite-depth kernel satisfies the

@@ -133,6 +133,8 @@ test('overlayBytes lays premultiplied coded bytes over a frame at its own size',
 
 test('every kept frame passes the page overlay to the capture (shot.page.overlay)', async () => {
   const asked = [];
+  let physicalChecks = 0;
+  globalThis.__margoCheckPhysicalFrame = () => ++physicalChecks;
   globalThis.__margoShot = {
     queued: 1,
     get: () => undefined,
@@ -154,10 +156,12 @@ test('every kept frame passes the page overlay to the capture (shot.page.overlay
     });
   } finally {
     delete globalThis.__margoShot;
+    delete globalThis.__margoCheckPhysicalFrame;
   }
+  assert.equal(physicalChecks, 2);
   assert.deepEqual(asked, [
-    { sub: 0, subs: 2, overlay: 'showcase.overlay' },
-    { sub: 1, subs: 2, overlay: 'showcase.overlay' },
+    { sub: 0, subs: 2, overlay: 'showcase.overlay', gpu: false, precise: false },
+    { sub: 1, subs: 2, overlay: 'showcase.overlay', gpu: false, precise: false },
   ]);
 });
 
