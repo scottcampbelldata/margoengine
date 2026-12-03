@@ -64,6 +64,12 @@ function surfacesCross(a,b) {
   });
   return penetrating;
 }
+function pointInside(physics, collider, p) {
+  const q = physics.projectPointOnCollider(collider, p, { solid: false });
+  if (!q) throw Error('Missing Margo collider projection');
+  return q.inside && Math.hypot(p[0] - q.point[0], p[1] - q.point[1], p[2] - q.point[2]) > tolerance;
+}
+
 function insideSurface(from, into) {
   if (!into.closed) return false;
   const collider = into.body.colliders[0];
@@ -71,9 +77,27 @@ function insideSurface(from, into) {
   for (let i = 0; i < from.positions.length; i += 3) {
     const p = from.positions.subarray(i,i+3);
     if (p.some((v,k)=>v<box.min[k] || v>box.max[k])) continue;
-    const q = from.physics.projectPointOnCollider(collider,p,{solid:false});
-    if (!q) throw Error('Missing Margo collider projection');
-    if (q.inside && Math.hypot(p[0]-q.point[0],p[1]-q.point[1],p[2]-q.point[2]) > tolerance) return true;
+    if (pointInside(from.physics, collider, p)) return true;
+  }
+  return false;
+}
+
+// Aligned shells can share wall planes while their solid interiors overlap. A face's inward
+// probe must be inside both colliders with clearance, which also distinguishes a shared seat.
+function commonInterior(from, into) {
+  const source = from.body.colliders[0], target = into.body.colliders[0];
+  const a = source.aabb(), b = target.aabb();
+  const min = a.min.map((x, i) => Math.max(x, b.min[i]));
+  const max = a.max.map((x, i) => Math.min(x, b.max[i]));
+  if (min.some((x, i) => max[i] - x <= 2 * tolerance)) return false;
+  for (let i = 0; i < from.indices.length; i += 3) {
+    const [p, q, r] = triangle(from, i);
+    const normal = cross(diff(q, p), diff(r, p));
+    const length = Math.hypot(...normal);
+    if (!length) continue;
+    const inset = normal.map((component, axis) => (p[axis] + q[axis] + r[axis]) / 3 - (2 * tolerance * component) / length);
+    if (inset.some((x, j) => x <= min[j] || x >= max[j])) continue;
+    if (pointInside(from.physics, target, inset) && pointInside(from.physics, source, inset)) return true;
   }
   return false;
 }
@@ -97,7 +121,8 @@ export function verifyPosedOverlap(bodies, subject) {
         a = record.version(),
         b = target.version();
       if (saved && saved[0] === a && saved[1] === b) continue;
-      if (insideSurface(record, target) || insideSurface(target, record) || surfacesCross(record, target))
+      if (insideSurface(record, target) || insideSurface(target, record) || surfacesCross(record, target) ||
+          (record.closed && target.closed && (commonInterior(record, target) || commonInterior(target, record))))
         throw Error('Posed surfaces interpenetrate: ' + name + ' and ' + second.name);
       cache.set(target, [a, b]);
     }

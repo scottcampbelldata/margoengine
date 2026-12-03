@@ -5738,6 +5738,8 @@ Production picture source checks accept registered calls for sky, lights, Bloom,
 
 The shot driver’s CPU fixtures supply the same verification hook the real browser installs. The jitter fixture checks its engine and canvas arguments and that it runs after each subframe draw and before capture. The browser-startup mock opens an authored glTF collision fixture, while the film-clock and overlay fixtures still test their respective driver paths. Real solver coverage is tested separately in `tests/film-physical-frame.test.js`.
 
+The production surface verifier now checks inward face probes on closed shells that share wall planes. Vertex projections and transverse triangle tests can both miss aligned or coincident shells. A probe requires clearance inside both colliders, preserving contact when two surfaces meet at a seat. The GLB contact-authoring regression uses Margo Physics to infer a three-mesh support path, then verifies the baked metadata through the frame gate. It rejects a gap, a 20 mm aligned overlap and coincident shells. [Tomas Möller, A Fast Triangle-Triangle Intersection Test (1997)](https://doi.org/10.1080/10867651.1997.10487472) · [Alec Jacobson, Ladislav Kavan and Olga Sorkine-Hornung, Robust Inside-Outside Segmentation using Generalized Winding Numbers (2013)](https://igl.ethz.ch/projects/winding-number/)
+
 The optional SEA-08 panel bake uses one standalone Rust Wasm asset. Its
 six-axis radiation coefficients and heading-dependent diffraction pass the
 Hulme and Haskind hemisphere checks. The finite-depth kernel satisfies the

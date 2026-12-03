@@ -1,4 +1,5 @@
 import { hitsPosedSurface, verifyPosedOverlap } from './posed-overlap.js';
+import { contactWitnessDistance, contactWitnessFacesSource, contactWitnessOrigin } from './contact-witness.js';
 
 /** Verify model-authored contacts on the actual currently posed surfaces in this engine's active scene. */
 export function verifyGLTFSceneContacts(engine) {
@@ -82,13 +83,12 @@ export function verifyGLTFSceneContacts(engine) {
         receivers.some((r) => r.physics !== record.physics || records.includes(r))
       )
         throw Error('Unresolved physical contact for ' + name);
-      // The witness is a vertex of the current rendered surface. Cast from 2 mm behind it to 3 mm beyond it.
-      const origin = direction.map((d, i) => record.positions[3 * vertex + i] - 0.002 * d);
+      const origin = contactWitnessOrigin(record.positions, vertex, direction);
       const touching = receivers.some((r) =>
         r.body.colliders.some((c) => {
-          const hit = record.physics.raycastCollider(c, origin, direction, { maxDistance: 0.005, solid: false });
-          return hit && hit.normal.reduce((dot, x, i) => dot + x * direction[i], 0) < -0.5 &&
-            (!r.simulated || hitsPosedSurface(r, origin, direction, 0.005));
+          const hit = record.physics.raycastCollider(c, origin, direction, { maxDistance: contactWitnessDistance, solid: false });
+          return hit && contactWitnessFacesSource(hit.normal, direction) &&
+            (!r.simulated || hitsPosedSurface(r, origin, direction, contactWitnessDistance));
         }),
       );
       if (!touching) throw Error('Missing ' + intent.mode + ' contact at ' + name + ' vertex ' + vertex);

@@ -310,6 +310,14 @@ Render receipts also bind the model file, the external buffers and textures it n
 
 When exporting a GLB with Blender’s stock exporter, enable **Custom Properties** to carry the `margo:contact`, `margo:contactTarget` and `margo:contactPoints` tags through `bake-model-boundaries.mjs`. The baker converts the tags into the same vertex references and world anchor it produces from a Margo add-on export. [Blender 5.2 Manual, glTF 2.0 Custom Properties](https://docs.blender.org/manual/en/5.2/addons/scene_gltf2.html)
 
+For a static set of indexed GLB meshes already resting on their supports, use Margo Physics to author the contact witnesses directly.
+
+```sh
+node tools/shot/contact-tag.mjs room.glb room-with-contacts.glb
+```
+
+The tool defaults to casting down along world −Y. It chooses the only mesh without a support as the world anchor. Set `--anchor Floor` to identify the intended base, or `--direction=0,-1,0` to supply a different world direction. The tool uses the same contact distances and surface-facing check as capture. It preserves existing verified local contacts, writes at most four witnesses per newly tagged mesh, and requires each mesh in the active scene to connect to the anchor. A gap, overlap or unresolved support path fails. The output is a new GLB with the same geometry bytes and added boundary metadata. Animated, skinned, morphed, instanced and LOD meshes are outside this authoring path. Capture still verifies the current pose and contacts on each subframe. [Khronos Group, glTF 2.0 node transforms](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#transformations) · [Tomas Möller and Ben Trumbore, Fast, Minimum Storage Ray-Triangle Intersection (1997)](https://doi.org/10.1080/10867651.1997.10487468)
+
 ### Compile a shot list from CSV
 
 Save the shot list as UTF-8. Put dialogue with commas, quotes or line breaks in double quotes and double any quote inside the field. An empty narration line leaves that shot silent. [Yakov Shafranovich, RFC 4180 (2005)](https://www.rfc-editor.org/rfc/rfc4180) · [W3C, Model for Tabular Data and Metadata on the Web (2015)](https://www.w3.org/TR/tabular-data-model/)

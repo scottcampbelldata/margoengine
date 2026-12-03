@@ -15,6 +15,7 @@ function contactPolicy() {
       'physical-frame.mjs',
       'capture-record.mjs',
       '../../packages/shared/scene-contacts.js',
+      '../../packages/shared/contact-witness.js',
       '../../packages/shared/posed-overlap.js',
       '../../packages/gltf/src/collision-surfaces.ts',
       '../../packages/physics/src/kernel.ts',
