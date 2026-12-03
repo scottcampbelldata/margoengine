@@ -741,7 +741,8 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
     const part = present[0]?.part;
     if (
       type === 'dynamic' && mesh && !follows && present.length === 1 && part?.node === i &&
-      part.geometry.mesh === nodes[i].mesh && part.geometry.convexHull && data(i)?.collider?.collisionFilter === undefined
+      part.geometry.mesh === nodes[i].mesh && (part.geometry.convexHull || part.decompose) &&
+      data(i)?.collider?.collisionFilter === undefined
     ) {
       const { scale } = split(world(i));
       if (scale.every((x) => x > 0)) {

@@ -218,6 +218,61 @@ test('dynamic contact verification requires sweep evidence and rejects an unanch
   }
 });
 
+test('an imported concave bracket keeps its open slot and verifies at every landing step', async () => {
+  await Physics.load();
+  using world = new Physics(null, { interpolate: false, fixedTimestep: 1 / 240 });
+  const { engine, bed, tool } = fixture(.35);
+  const ring = [[-.1,-.1],[.1,-.1],[.1,0],[0,0],[0,.1],[-.1,.1]];
+  const caps = [[0,1,3],[1,2,3],[0,3,5],[3,4,5]];
+  const out = [];
+  for (const triangle of caps) out.push(...triangle, ...triangle.map(i=>i+6).reverse());
+  for (let i=0;i<6;i++) {
+    const j=(i+1)%6;
+    out.push(i,i+6,j+6,i,j+6,j);
+  }
+  const part = tool.primitives[0];
+  part.vertices = new Float32Array(12*20);
+  part.indices = Uint32Array.from(out);
+  for (let i=0;i<12;i++) {
+    const [x,z] = ring[i%6];
+    part.vertices.set([x,i<6?-.1:.1,z],20*i);
+  }
+  const authored = tool.asset.doc.nodes[0];
+  authored.extras.margo.contact = {mode:'dynamic'};
+  const rigid = authored.extensions.KHR_physics_rigid_bodies;
+  delete rigid.collider.geometry.convexHull;
+  rigid.collider.extras = {margo:{decomposition:true}};
+  rigid.motion.extras.margo.ccdEveryStep = true;
+  rigid.motion.angularVelocity = [0,.65,0];
+  const dynamics = await applyGLTFPhysics(tool,{physics:world});
+  const support = bindGLTFCollisionSurfaces(bed,world);
+  const binding = bindGLTFCollisionSurfaces(tool,world);
+  try {
+    const body = dynamics.bodies.get(0);
+    const collider = body.colliders[0];
+    assert.equal(body.colliders.length, 1);
+    assert.equal(collider.shape, 'convexDecomposition');
+    assert.equal(world.raycastCollider(collider,[.075,.8,.075],[0,-1,0],{maxDistance:.7,solid:false}), null,
+      'the collider should not seal the empty slot');
+    assert.ok(world.raycastCollider(collider,[-.075,.8,.075],[0,-1,0],{maxDistance:.7,solid:false}));
+    assert.equal(verifyGLTFSceneContacts(engine,0),2);
+    let landed = false;
+    for (let i=0;i<180;i++) {
+      world.step();
+      composeMatrix(body.position,body.rotation,[1,1,1],tool.nodes[0].matrix);
+      assert.ok(Math.abs(body.rotation[1])>0,'the rigid bracket rotates between verified frames');
+      assert.equal(verifyGLTFSceneContacts(engine,(i+1)*world.fixedTimestep),2);
+      landed ||= world.contactPairsWith(collider).includes(support.bodies[0].colliders[0]);
+      if (landed) break;
+    }
+    assert.ok(landed,'the partly hollow moving body must bear on the real floor');
+  } finally {
+    binding.dispose();
+    support.dispose();
+    dynamics.dispose();
+  }
+});
+
 test('dynamic contact verification rejects a solver collision with an undrawn collider', async () => {
   await Physics.load();
   using world = new Physics(null, { interpolate: false, fixedTimestep: 1 / 240 });

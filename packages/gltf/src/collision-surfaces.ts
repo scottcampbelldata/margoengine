@@ -157,12 +157,12 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
               geometry?: { mesh?: number; convexHull?: boolean };
               physicsMaterial?: number;
               collisionFilter?: number;
-              extras?: unknown;
+              extras?: { margo?: { decomposition?: boolean } };
             };
           }
         | undefined;
       const geometry = author?.collider?.geometry;
-      const simulated = !!author?.motion && geometry?.convexHull === true;
+      const simulated = !!author?.motion && (geometry?.convexHull === true || author.collider?.extras?.margo?.decomposition === true);
       if (
         !geometry ||
         geometry.mesh !== node.mesh ||
