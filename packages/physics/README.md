@@ -766,6 +766,11 @@ under it, and each pull on a node is matched on the drum at that point, so the r
 (`bodyForces`) with momentum and angular momentum kept. Couple it before the rigid solver. `tension(i)`, `holding(i)` and
 `read(k)` (a free node's position and velocity) read it.
 
+A velocity-driven rope end can exhaust its available length within the next fixed step.
+The solver includes that end's motion when deciding whether the guide holds or the line slides.
+It uses the shared length of both sides once sliding starts. This keeps a steady drive from
+alternately jerking a suspended load and dropping the line's tension.
+
 `spanPath(i)` reads the taut path from the current rigid publication. It includes
 the actual wrap tangent points and samples the same circular contact arc used
 by the solver, so a renderer can follow the line as the drum and load move.

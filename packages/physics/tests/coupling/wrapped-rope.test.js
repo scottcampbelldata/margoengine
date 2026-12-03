@@ -181,6 +181,36 @@ test('a wrapped span path follows the committed drum and the actual tangent poin
   assert.throws(() => rope.spanPath(1), /span by its index/);
 });
 
+test('a powered end draws a hanging load smoothly over a fixed guide', () => {
+  const frequency = 240;
+  const speed = 0.3;
+  const mass = 25;
+  using physics = new Physics(null, { gravity: [0, -g, 0], fixedTimestep: 1 / frequency });
+  const drive = physics.addBody(null, {
+    type: 'kinematicVelocity', position: [-R, -1, 0], linearVelocity: [0, -speed, 0], colliders: [],
+  });
+  const load = physics.addBody(null, {
+    position: [R, -1, 0], colliders: { shape: 'sphere', radius: 0.1, mass }, canSleep: false,
+  });
+  const rope = new WrappedRopeSolver();
+  const world = new PhysicsWorld({ rate: { num: frequency, den: 1 }, gravity: [0, -g, 0] })
+    .add(new RigidSolver(), { physics })
+    .add(rope, { rate: 2, nodes: [{ body: drive.row }, { body: load.row }],
+      wraps: [{ center: [0, 0, 0], axis: [0, 0, 1], radius: R, friction: mu, turn: -1 }] })
+    .couple(['wrappedRope', 'rigid'], 'staggered');
+
+  for (let tick = 1; tick <= frequency; tick++) {
+    world.advance(tick);
+    if (tick < frequency / 2) continue;
+    const [driveTension, loadTension] = rope.tension(0);
+    assert.ok(Math.abs(load.linearVelocity[1] - speed) < 4e-4, `unsteady load at tick ${tick}: ${load.linearVelocity[1]}`);
+    assert.ok(Math.abs(loadTension - mass * g) < 1, `load tension at tick ${tick}: ${loadTension}`);
+    assert.ok(Math.abs(driveTension / loadTension - Math.exp(mu * Math.PI)) < 1e-6,
+      'the driven side is the capstan high side throughout slip');
+  }
+  assert.ok(Math.abs(load.position[1] + 1 - speed) < 1e-4, 'the load takes up the same length as the drive');
+});
+
 test('a coupled wrapped rope gives the same state at 24, 30 and 60 frames a second, and a seek replays it to the bit', () => {
   frameRateIndependent((rate) => winch(rate).world);
   seekEqualsContinuous(() => winch({ num: 24, den: 1 }).world);

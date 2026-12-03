@@ -422,16 +422,23 @@ export class WrappedRopeSolver implements Solver<WrappedRopeSolverParams> {
           dB = drum(wrap, geo.pB, geo.uB);
         const wa = nA.w + dA.w,
           wb = nB.w + dB.w,
-          rateA = nA.v - dA.v + (geo.a > ra ? beta * (geo.a - ra) : 0),
-          rateB = nB.v - dB.v + (geo.b > rb ? beta * (geo.b - rb) : 0);
+          speedA = nA.v - dA.v,
+          speedB = nB.v - dB.v,
+          gapA = geo.a - ra,
+          gapB = geo.b - rb,
+          rateA = speedA + Math.max(0, beta * gapA),
+          rateB = speedB + Math.max(0, beta * gapB),
+          slidingRate = speedA + speedB + Math.max(0, beta * (gapA + gapB));
         let tA: number, tB: number, holds: boolean;
         if (wa === 0 || wb === 0) {
           const fixedA = wa === 0,
-            stretched = fixedA ? geo.a > ra : geo.b > rb,
+            // A powered end can run out of rope during this step even though it starts exactly at its rest length.
+            // Once it slides, the two sides share one rest length, so do not correct the individual gaps.
+            stretched = fixedA ? gapA + dt * speedA > 0 : gapB + dt * speedB > 0,
             [w0, t0, rate0] = fixedA ? [wb, tb0, rateB] : [wa, ta0, rateA];
           let tMoving: number;
           if (stretched && w0 > 0) {
-            tMoving = Math.max(0, t0 + (rateA + rateB) / w0);
+            tMoving = Math.max(0, t0 + slidingRate / w0);
             holds = false;
           } else {
             tMoving = w0 > 0 ? Math.max(0, t0 + rate0 / w0) : 0;
@@ -444,9 +451,8 @@ export class WrappedRopeSolver implements Solver<WrappedRopeSolverParams> {
           tB = Math.max(0, tb0 + rateB / wb);
           holds = tB <= k * tA * (1 + 1e-12) && tA <= k * tB * (1 + 1e-12);
           if (!holds) {
-            const ratio = tB > tA ? k : 1 / k,
-              rate = nA.v - dA.v + nB.v - dB.v + Math.max(0, beta * (geo.a + geo.b - ra - rb));
-            tA = Math.max(0, (rate + ta0 * wa + tb0 * wb) / (wa + ratio * wb));
+            const ratio = tB > tA ? k : 1 / k;
+            tA = Math.max(0, (slidingRate + ta0 * wa + tb0 * wb) / (wa + ratio * wb));
             tB = ratio * tA;
           }
         }
