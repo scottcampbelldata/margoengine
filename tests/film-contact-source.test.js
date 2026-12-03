@@ -174,6 +174,35 @@ test('instanced picture assets require the registered decoder on every load', (t
   assert.throws(() => check(`${open}, { decoders: { instancing: 'arbitrary' } });`), /package-only/);
   assert.throws(() => check(`${open}, { decoders: { instancing: decodeInstances }, baseURL: 'elsewhere' });`), /package-only/);
 });
+test('production Water requires a loaded bed model and permits built-in SSR without callbacks', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'film-water-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'picture.mjs');
+  writeFileSync(join(dir, 'bed.gltf'), JSON.stringify({ asset: { version: '2.0' } }));
+  const check = (lines) => {
+    writeFileSync(path, `
+      import { createStage } from '@margoengine/stage';
+      import { loadGLTF } from '@margoengine/gltf/pbr';
+      import { addProductionWater } from '@margoengine/water/production';
+      import { Sky } from '@margoengine/sky';
+      const stage = await createStage('#view');
+      const bed = await loadGLTF(stage.engine, './bed.gltf');
+      ${lines}
+    `);
+    return checkFilmContactSource(path);
+  };
+  assert.equal(check(`
+    const sky = Sky.attach(stage.engine, { hours: 16 });
+    addProductionWater(stage.engine, bed, { size: [20, 40], refractionEdgeFade: 0.04, screenSpaceReflection: { maxDistance: 60 } }, sky);
+  `), 1);
+  for (const line of [
+    `addProductionWater(stage.engine, { nodes: [] });`,
+    `addProductionWater(stage.engine, bed, { terrain: {} });`,
+    `addProductionWater(stage.engine, bed, { sceneColor: () => null });`,
+    `addProductionWater(stage.engine, bed, { screenSpaceReflection: { source: () => bed } });`,
+    `addProductionWater(stage.engine, bed, {}, stage);`,
+  ]) assert.throws(() => check(line), /package-only/);
+});
 test('NAS refuses an unsigned movie at submission and when staged directly',async t=>{
   if(process.platform!=='win32')return t.skip('Windows NAS scheduled task integration');
   const {spawnSync}=await import('node:child_process');

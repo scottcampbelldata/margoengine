@@ -12,6 +12,8 @@ export interface QueryState {
   shader: string;
   segments: number;
   positions?: Float32Array;
+  /** When the curved far grid is drawn, the half extents of the regular grid it leaves visible. */
+  regularHalfSize?: readonly [number, number];
   resources?: GPUBindingResource[];
   extraBindings?: GPUBindGroupEntry[];
   extraVelocity?: string[];

@@ -1,0 +1,138 @@
+import type { EngineKernel } from '@margoengine/core';
+import { engineRuntime } from '@margoengine/core/extension';
+import { SSR, type SSROptions } from '@margoengine/post/ssr';
+import { PostStack } from '@margoengine/post/stack';
+import { contactWitnessDistance, contactWitnessFacesSource } from '../../shared/contact-witness.js';
+import { fault } from '../../shared/errors.js';
+import { Water, type WaterOptions } from './index.js';
+import { WaveQuery, type WaveSample } from './query.js';
+import { surfacePass } from './surface-pass.js';
+
+/** Open Water uses built-in waves and optics in production. Defaults are Water's. */
+export interface ProductionWaterOptions extends Pick<WaterOptions,
+  'size' | 'height' | 'segments' | 'waves' | 'wind' | 'color' | 'foamDistance' | 'contactFoam' |
+  'refractionEdgeFade' | 'whitecaps' | 'streaks' | 'chop' | 'horizon' | 'far'
+> {
+  /** Built-in screen-space reflection and opaque HDR refraction. Omit for sky reflections and blended transmission. */
+  screenSpaceReflection?: SSROptions;
+}
+
+/** Borrowed reflection texture from an attached Sky. */
+export interface ProductionWaterSky {
+  readonly reflectionTexture: GPUTexture | undefined;
+}
+
+/** A loaded glTF model whose metadata names the immersed faces of its bed. */
+export interface ProductionWaterBed {
+  readonly asset: { readonly doc: { readonly extras?: unknown } };
+  readonly primitives: readonly { readonly nodeIndex: number }[];
+}
+
+type Vec3 = [number, number, number];
+interface BedBoundary {
+  positions: Float32Array;
+  indices: Uint32Array;
+  body: { enabled: boolean; colliders: readonly { isEnabled(): boolean }[] };
+  physics: {
+    raycastCollider(
+      collider: object, origin: Vec3, direction: Vec3, options: { maxDistance: number; solid: boolean },
+    ): { point: Vec3; normal: Vec3 } | null;
+  };
+}
+
+const bedBindings = Symbol.for('margoengine.model-collision-surfaces.v2');
+const verifierKey = Symbol.for('margoengine.verify-production-water.v1');
+const global = globalThis as unknown as Record<symbol, unknown>;
+const checks = new WeakMap<EngineKernel, Set<(signal?: AbortSignal) => Promise<void>>>();
+const downward: Vec3 = [0, -1, 0];
+const fail = (detail: string) => fault('state', detail, 'ocean');
+let nextPass = 0;
+
+function bedFaces(model: ProductionWaterBed) {
+  const extras = model.asset.doc.extras as { margo?: { waterBed?: unknown } } | undefined;
+  const samples = extras?.margo?.waterBed;
+  if (!Array.isArray(samples) || samples.length === 0)
+    throw fail('Production Water needs authored extras.margo.waterBed faces on its glTF bed model.');
+  return samples.map((sample: { node?: number; primitive?: number; triangle?: number } | null) => {
+    if (!sample || ![sample.node, sample.primitive, sample.triangle].every((value) => Number.isSafeInteger(value) && value! >= 0))
+      throw fail('A production Water bed witness needs nonnegative integer node, primitive and triangle indices.');
+    const part = model.primitives.filter((entry) => entry.nodeIndex === sample.node)[sample.primitive!];
+    if (!part) throw fail('A production Water witness names a bed primitive the model did not draw.');
+    return { part, triangle: sample.triangle! };
+  });
+}
+
+/** Check a submitted finite Water draw against the current rigid colliders of its authored bed. */
+export async function verifyProductionWater(engine: EngineKernel, options: { signal?: AbortSignal } = {}): Promise<number> {
+  const attached = checks.get(engine);
+  if (!attached) return 0;
+  for (const check of attached) await check(options.signal);
+  return attached.size;
+}
+
+/** Attach Water and require current surface and bed solver evidence at each production subframe. */
+export function addProductionWater(
+  engine: EngineKernel, bed: ProductionWaterBed, options: ProductionWaterOptions = {}, sky?: ProductionWaterSky,
+): Water {
+  const faces = bedFaces(bed);
+  const ssr = options.screenSpaceReflection ? new SSR(options.screenSpaceReflection) : undefined;
+  const stack = ssr ? PostStack.attach(engine, [ssr]) : undefined;
+  const water = Water.attach(engine, {
+    size: options.size, height: options.height, segments: options.segments, waves: options.waves, wind: options.wind,
+    color: options.color, foamDistance: options.foamDistance, contactFoam: options.contactFoam,
+    refractionEdgeFade: options.refractionEdgeFade, whitecaps: options.whitecaps, streaks: options.streaks, chop: options.chop,
+    horizon: options.horizon, far: options.far, reflection: sky && (() => sky.reflectionTexture),
+    depth: stack && (() => stack.depthTexture), sceneColor: stack && (() => stack.sceneTexture),
+  });
+  ssr?.add(water);
+  let drawn = false;
+  const removeStart = engineRuntime(engine).frameGraph.add({
+    name: `production-water:${nextPass++}`, order: -1e6, execute: () => { drawn = false; },
+  });
+  const removeDraw = surfacePass(water, 0, (context) => { drawn = !context.view || context.view.count === 1; });
+  const check = async (signal?: AbortSignal) => {
+    if (!drawn) throw fail('Missing a current single-view production Water draw.');
+    drawn = false;
+    const bindings = global[bedBindings] as WeakMap<object, readonly BedBoundary[]> | undefined;
+    const query = await WaveQuery.capture(water, { signal });
+    if (!Number.isFinite(query.time)) throw fail('Missing the submitted production Water time.');
+    for (const { part, triangle } of faces) {
+      const records = bindings?.get(part);
+      const record = records?.[0];
+      if (records?.length !== 1 || !record?.body.enabled || !record.body.colliders.length ||
+          !record.body.colliders.every((collider) => collider.isEnabled()))
+        throw fail('Missing the active solver boundary of a production Water bed face.');
+      const offset = 3 * triangle;
+      if (offset + 2 >= record.indices.length) throw fail('A production Water witness names a missing bed triangle.');
+      const point: Vec3 = [0, 0, 0];
+      for (const vertex of record.indices.subarray(offset, offset + 3))
+        for (let axis = 0; axis < 3; axis++) point[axis] += record.positions[vertex * 3 + axis]! / 3;
+      const wave = query.sample(point[0], point[2]);
+      if (!wet(wave, point[1])) throw fail('Authored bed face is outside or above the drawn production Water.');
+      const origin: Vec3 = [point[0], wave.height, point[2]];
+      const reached = record.body.colliders.some((collider) => {
+        const hit = record.physics.raycastCollider(collider, origin, downward, {
+          maxDistance: wave.height - point[1] + contactWitnessDistance, solid: false,
+        });
+        return hit && Math.abs(hit.point[1] - point[1]) <= contactWitnessDistance && contactWitnessFacesSource(hit.normal, downward);
+      });
+      if (!reached) throw fail('The rigid solver did not reach the authored bed face from the drawn Water.');
+    }
+  };
+  const attached = checks.get(engine) ?? new Set();
+  attached.add(check);
+  checks.set(engine, attached);
+  if (!(verifierKey in global)) Object.defineProperty(global, verifierKey, { value: verifyProductionWater });
+  water.onDispose(() => {
+    removeDraw();
+    removeStart();
+    // Retain the requirement. Disposing Water midway through a shot must fail its next capture.
+    drawn = false;
+  });
+  return water;
+}
+
+function wet(sample: WaveSample | undefined, bed: number): sample is WaveSample {
+  return !!sample && Number.isFinite(sample.height) && sample.height > bed &&
+    sample.normal.every(Number.isFinite) && sample.normal[1] > 0 && sample.velocity.every(Number.isFinite);
+}

@@ -5,7 +5,8 @@
   "scene": 0,
   "extras": {
     "margo": {
-      "worldAnchor": 0
+      "worldAnchor": 0,
+      "waterBed": [{ "node": 0, "primitive": 0, "triangle": 0 }]
     }
   },
   "scenes": [

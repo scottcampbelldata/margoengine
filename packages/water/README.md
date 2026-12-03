@@ -1275,6 +1275,22 @@ between live 24, 30 and 60 fps playback, a cold cut, a held frame and a rewind.
 
 ## CPU wave queries
 
+### Production capture
+
+Load the glTF bed and bind its solid boundaries as shown in the [production picture guide](../../tools/shot/README.md). Tag submerged, upward-facing triangles in the glTF document's `extras.margo.waterBed`. With an attached `engine` and that loaded `bed`, attach the registered Water package.
+
+```ts
+import { addProductionWater } from '@margoengine/water/production';
+
+addProductionWater(engine, bed, {
+  height: 0, size: [80, 120], screenSpaceReflection: {}, refractionEdgeFade: 0.04,
+});
+```
+
+The shot tool checks the current wave draw and the solver's bed contact in every subframe. `screenSpaceReflection` installs the built-in SSR and HDR refraction stack. For a horizon view, the regular grid covers the authored contact witnesses and the curved far grid continues the view beyond it.
+
+### Wave queries
+
 Import `WaveQuery` from `@margoengine/water/query`. Capture a rendered `Water`
 or `FFTOcean` once, then query any number of world XZ positions synchronously
 on the CPU. The snapshot uses the actual displaced draw triangles, including

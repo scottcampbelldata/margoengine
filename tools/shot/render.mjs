@@ -336,16 +336,13 @@ export const shotStep = async ({
       if (warmup) return { idle: true };
       throw new Error('the page stopped asking for frames (its loop ended; see the page errors)');
     }
-    const physicalSurfaces=warmup?null:globalThis.__margoCheckPhysicalFrame(shot.get(engine),canvas);
+    const physicalProof = warmup ? null : globalThis.__margoCheckPhysicalFrame(shot.get(engine), canvas);
     if (kept !== null && capture) {
       // capture() starts its copy before its first await, so the frame is read before the browser presents it.
-      const { size, via, render, done } = await shot.capture(canvas, {
-        sub,
-        subs: subs.length,
-        overlay,
-        gpu,
-        precise: !!precise,
-      });
+      const [physicalSurfaces, { size, via, render, done }] = await Promise.all([
+        physicalProof,
+        shot.capture(canvas, { sub, subs: subs.length, overlay, gpu, precise: !!precise }),
+      ]);
       // The masks follow the shutter as the frame does: every sub-frame adds into them (KB-SHOT-SHUTTERMASK1).
       if (masks && !done) await shot.masks({ ...masks, engine, png, sub, subs: subs.length });
       if (done) {
@@ -379,7 +376,7 @@ export const shotStep = async ({
         // The camera as drawn (heights above sea level, the ground added), for the stills' record.
         if (drawn) result.camera = { position: [...drawn.position], target: [...drawn.target], fov: drawn.fov };
       }
-    }
+    } else await physicalProof;
     // A jittered shot's sub-frames before the last leave the GPU drawing while the next is encoded; its sum stays on
     // the GPU, and the last sub-frame's resolve reads the frame back once it is done.
     if (gpu && sub < subs.length - 1) await shot.settle(undefined, undefined, { queues: false });

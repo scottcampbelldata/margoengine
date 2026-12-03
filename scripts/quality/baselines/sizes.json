@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25645018,
+  "total": 25733567,
   "history": [
     {
       "date": "2026-10-24",
@@ -17773,6 +17773,12 @@
       "commit": "b1a446b2a4",
       "reason": "@margoengine/physics/rockfall-terrain adds a 622 B gzip entry assembling the existing rigid kernel heightfield and convex hull shapes.",
       "grew": 1
+    },
+    {
+      "date": "2026-12-03",
+      "commit": "d9504d6f36",
+      "reason": "Water production capture adds the optional solver-checked open-water and SSR entry at 66669 B gzip. The Water root moves from 62096 B gzip on d9504d6f36 to 62119 B on the same workstation. The renderer shares its curvature and active near-grid bounds with the query, which must follow the drawn surface. The previous 44104 B root budget predates the current workstation measurement.",
+      "grew": 2
     }
   ],
   "items": {
@@ -19536,7 +19542,7 @@
     "@margoengine/voxel/ticks": 2801,
     "@margoengine/voxel/vox": 13460,
     "@margoengine/voxel/wind": 3422,
-    "@margoengine/water": 44104,
+    "@margoengine/water": 63983,
     "@margoengine/water/banks": 2725,
     "@margoengine/water/bodies": 4379,
     "@margoengine/water/breaking": 3538,
@@ -19551,6 +19557,7 @@
     "@margoengine/water/gyre-current": 964,
     "@margoengine/water/ice": 13364,
     "@margoengine/water/liquid": 55695,
+    "@margoengine/water/production": 68670,
     "@margoengine/water/query": 4677,
     "@margoengine/water/rain": 2757,
     "@margoengine/water/reflector": 3988,

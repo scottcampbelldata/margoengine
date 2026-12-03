@@ -662,10 +662,10 @@ fn seaDetail(xz:vec2f,meshWidth:f32,pixelX:vec2f,pixelY:vec2f)->vec2f {
  }
  return g;
 }
-struct Output {@builtin(position) clip:vec4f,@location(0) normal:vec3f,@location(1) world:vec3f,@location(2) crest:f32,@location(3) xz:vec2f,@location(4) width:f32}
 // A horizon grid follows the camera in whole cells (frame.grid.xy), so every term still reads fixed world positions.
 // The earth's curve (frame.farShape.z = 1 / (2 R), 0 without a far grid): the sea d metres from the eye drops d^2 / (2 R).
 fn bend(p:vec3f)->vec3f {let d=p.xz-frame.eye.xz;return vec3f(p.x,p.y-dot(d,d)*frame.farShape.z,p.z);}
+struct Output {@builtin(position) clip:vec4f,@location(0) normal:vec3f,@location(1) world:vec3f,@location(2) crest:f32,@location(3) xz:vec2f,@location(4) width:f32}
 // The far grid's vertex (far-grid.ts): column fraction g.x across the view's wedge, ring fraction g.y; geometric rings
 // to the knee, then even ones. Its sample width (the larger of its ring spacing and its column's width there) filters
 // the waves it cannot carry, as the regular grid's; it goes out as -2 - width so the fragment knows the far grid.
@@ -2022,6 +2022,7 @@ export class Water implements EnginePlugin {
             shader: this.shaderCode.slice(0, this.shaderCode.indexOf('struct Output')),
             segments,
             positions: this.positions,
+            regularHalfSize: this.values[FAR_GRID_AT + 3] > 0 ? this.farInner : undefined,
             resources: this.drawnView.resources[this.drawnView.drawn],
             coast: this.coastal,
             extraBindings: this.vertexBindings,

@@ -14,6 +14,7 @@ const entries = new Map(
     '@margoengine/post/bloom': { Bloom: 'Bloom' },
     '@margoengine/post/fxaa': { FXAA: 'FXAA' },
     '@margoengine/tonemap': { Tonemap: 'Tonemap' },
+    '@margoengine/water/production': { addProductionWater: 'addProductionWater' },
   }),
 );
 // These calls add lighting or render passes. Their returns do not grant access to any additional methods.
@@ -29,6 +30,10 @@ const tonemapSettings = new Set([
   'curve', 'exposure', 'contrast', 'whitePoint', 'toe', 'shoulder', 'temperature', 'tint',
   'vignette', 'vignetteRadius', 'vignetteSoftness', 'vignetteColor', 'vignetteCenter',
   'vignetteRoundness', 'vignetteBlend', 'grain', 'dither', 'chromaticAberration', 'autoExposure',
+]);
+const waterSettings = new Set([
+  'size', 'height', 'segments', 'waves', 'wind', 'color', 'foamDistance', 'contactFoam',
+  'refractionEdgeFade', 'whitecaps', 'streaks', 'chop', 'horizon', 'far', 'screenSpaceReflection',
 ]);
 const methodOwners = new Set(['Animation', 'Physics', 'Sky', 'Bloom', 'FXAA', 'Tonemap', 'instancing decoder']);
 const calls = new Map(
@@ -61,6 +66,11 @@ export function checkPackagePicture(program, reject, asset) {
     if (property?.type !== 'Property' || property.computed || property.method || property.kind !== 'init' ||
         (property.key.name ?? property.key.value) !== name) fail(node ?? program);
     return property.value;
+  }
+  function checkSettings(node, keys) {
+    if (node && (expression(node) !== 'data' || node.type !== 'ObjectExpression' ||
+        node.properties.some((property) => !keys.has(property.key.name ?? property.key.value))))
+      fail(node);
   }
   function expression(n) {
     if (!n) return fail(program);
@@ -108,6 +118,13 @@ export function checkPackagePicture(program, reject, asset) {
           if (typeof ref !== 'object') fail(n);
           type = ref.result;
           renderCall = renderCalls.get(type);
+          if (type === 'addProductionWater') {
+            if (args.length < 2 || args.length > 4 || expression(args[0]) !== 'engine' || expression(args[1]) !== 'model' ||
+                (args.length === 4 && expression(args[3]) !== 'sky'))
+              fail(n);
+            checkSettings(args[2], waterSettings);
+            return 'result';
+          }
           if (type === 'model') {
             const url = n.arguments[1];
             if (url?.type !== 'Literal' || typeof url.value !== 'string' || n.arguments.length > 3) fail(n);
@@ -135,12 +152,9 @@ export function checkPackagePicture(program, reject, asset) {
           if (types.length > required.length) {
             const options = n.arguments[required.length];
             if (types[required.length] !== 'data') fail(options);
-            if (optional === 'tonemap settings' &&
-                (options.type !== 'ObjectExpression' ||
-                  options.properties.some((p) => !tonemapSettings.has(p.key.name ?? p.key.value))))
-              fail(options);
+            if (optional === 'tonemap settings') checkSettings(options, tonemapSettings);
           }
-          return 'result';
+          return renderCall === renderCalls.get('Sky.attach') ? 'sky' : 'result';
         }
         if (!type) fail(n);
         for (const arg of args) {

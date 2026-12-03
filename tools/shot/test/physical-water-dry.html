@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><title>Dry water witness</title></head>
+<body><div id="viewport"></div>
+<script type="module">
+import {createStage} from '@margoengine/stage';
+import {loadGLTF} from '@margoengine/gltf/pbr';
+import {instancing} from '@margoengine/gltf/pbr-instancing';
+import {Physics} from '@margoengine/physics';
+import {bindGLTFCollisionSurfaces} from '@margoengine/gltf/physics';
+import {addProductionWater} from '@margoengine/water/production';
+const stage = await createStage('#viewport', { controls: false });
+const model = await loadGLTF(stage.engine, '/tools/shot/test/physical-stage.gltf', { decoders: { instancing } });
+await Physics.load();
+const world = Physics.attach(stage.engine);
+bindGLTFCollisionSurfaces(model, world);
+addProductionWater(stage.engine, model, { size: [6, 6], height: -1, segments: 8, wind: 0 });
+globalThis.showcase = stage;
+</script></body></html>

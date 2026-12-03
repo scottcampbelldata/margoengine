@@ -34,6 +34,10 @@
       "types": "./dist/query.d.ts",
       "import": "./dist/query.js"
     },
+    "./production": {
+      "types": "./dist/production.d.ts",
+      "import": "./dist/production.js"
+    },
     "./caustics": {
       "types": "./dist/caustics.d.ts",
       "import": "./dist/caustics.js"

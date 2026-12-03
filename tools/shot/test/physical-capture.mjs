@@ -54,7 +54,7 @@ const result = await shoot(shot, { out, runs: 1 });
 assert.equal(result.files.length, 12);
 const sources = new Set([frameSourceDigest(result.pictureSources)]);
 for (const frame of result.files) {
-  assert.equal(frame.physicalSurfaces, 3);
+  assert.equal(frame.physicalSurfaces, 4);
   verifyFrameEvidence(captureAuthority(), sources, frame);
   const image = await decodePNG(new Uint8Array(readFileSync(join(out, frame.file))));
   const tones = new Set();
@@ -72,7 +72,12 @@ try {
 } finally {
   writeFileSync(path, original);
 }
-console.log('PASS 12 real frames, 24 subframes, three posed solver boundaries including two drawn instances; altered frame 4 refused by encoder');
+const dry = {
+  ...shot,
+  shot: { ...shot.shot, page: { ...shot.shot.page, path: 'tools/shot/test/physical-water-dry.html' } },
+};
+await assert.rejects(shoot(dry, { out: join(out, 'dry'), runs: 1 }), /Authored bed face is outside or above the drawn production Water/);
+console.log('PASS 12 frames, 24 subframes, three solid solver boundaries, a solver-checked Water bed and SSR; dry bed and altered evidence refused');
 const master = join(out, 'capture.mp4'),
   edit = join(out, 'edit.mp4'),
   mix = join(out, 'test.wav');

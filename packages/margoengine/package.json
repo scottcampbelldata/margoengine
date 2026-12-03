@@ -6955,6 +6955,10 @@
       "types": "./dist/water/query.d.ts",
       "import": "./dist/water/query.js"
     },
+    "./water/production": {
+      "types": "./dist/water/production.d.ts",
+      "import": "./dist/water/production.js"
+    },
     "./water/caustics": {
       "types": "./dist/water/caustics.d.ts",
       "import": "./dist/water/caustics.js"
