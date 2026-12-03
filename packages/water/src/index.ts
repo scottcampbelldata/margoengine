@@ -1403,7 +1403,9 @@ ${displayShader}
    if(REFRACTION_EDGE_FADE>0.0){
     let at=a+b*hit.w;
     let ndc=abs(at.xy/at.w);
-    let confidence=smoothstep(0.0,2.0*REFRACTION_EDGE_FADE,1.0-max(ndc.x,ndc.y));
+    // Shader validation checks constant intervals even in the disabled branch.
+    let width=max(2.0*REFRACTION_EDGE_FADE,1e-7);
+    let confidence=smoothstep(0.0,width,1.0-max(ndc.x,ndc.y));
     if(frame.flow.w<0.5){openRefractionWeight=confidence;}else{refraction*=confidence;}
    }
    bottom=mix(bottom,hit.rgb,refraction);
