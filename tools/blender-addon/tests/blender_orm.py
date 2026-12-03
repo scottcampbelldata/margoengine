@@ -77,4 +77,29 @@ check(abs(transform["offset"][0] - (0.25 - math.sin(0.5) * 2)) < 1e-6, "texture 
 check(max(m["emissiveFactor"]) == 1, "emissive factor normalised")
 check(abs(m["extensions"]["KHR_materials_emissive_strength"]["emissiveStrength"] - 40) < 1e-4, "emissive strength")
 check({"KHR_texture_transform", "KHR_materials_emissive_strength"} <= set(document["extensionsUsed"]), "extensionsUsed")
+
+# Common dielectric: the artist connects only green. Out-of-tile UVs must
+# continue to sample the original repeating map, so export must never bake it.
+tree.links.remove(shader.inputs["Metallic"].links[0])
+shader.inputs["Metallic"].default_value = 0
+for loop in obj.data.uv_layers.active.data:
+    loop.uv.x += 5
+path = output / "roughness-only-dielectric.margo"
+export_scene(bpy.context, path, bake_size=0)
+data = path.read_bytes()
+offset, size = struct.unpack_from("<2I", data, 68)
+dielectric = json.loads(data[offset:offset + size])
+(m,) = dielectric["materials"]
+dielectric_pbr = m["pbrMetallicRoughness"]
+check(dielectric_pbr["metallicFactor"] == 0 and dielectric_pbr["roughnessFactor"] == 1, "roughness-only factors")
+check(dielectric_pbr["metallicRoughnessTexture"]["extensions"]["KHR_texture_transform"] == transform,
+      "dielectric keeps the original repeating texture mapping")
+check(dielectric["images"] == document["images"], "same packed map with unchanged image references")
+shader.inputs["Metallic"].default_value = .46
+try:
+    export_scene(bpy.context, output / "refused-roughness-only.margo", bake_size=0)
+except ValueError as error:
+    check("nonzero constant" in str(error), "a nonzero unlinked metallic factor still needs baking")
+else:
+    raise AssertionError("The source blue channel cannot stand for an unlinked nonzero constant")
 print("Margo ORM export OK;", bpy.app.version_string)

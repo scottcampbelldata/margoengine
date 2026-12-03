@@ -217,14 +217,22 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
         pbr["baseColorFactor"][3] = shader.inputs["Alpha"].default_value
         for name, factor_key in (("Metallic", "metallicFactor"), ("Roughness", "roughnessFactor")):
             pbr[factor_key] = shader.inputs[name].default_value
-        if feed(shader.inputs["Metallic"]) or feed(shader.inputs["Roughness"]):
+        rough_input = shader.inputs["Roughness"]
+        metal_input = shader.inputs["Metallic"]
+        has_roughness = feed(rough_input) is not None
+        has_metallic = feed(metal_input) is not None
+        if has_roughness or has_metallic:
             # glTF's metallicRoughnessTexture packs roughness in green and metallic in blue of one image.
-            rough = channel(material, shader.inputs["Roughness"], "green")
-            metal = channel(material, shader.inputs["Metallic"], "blue")
-            if (rough.image, rough.extension, rough.interpolation, transform_of(rough)) != (metal.image, metal.extension, metal.interpolation, transform_of(metal)):
+            # A constant zero multiplies out the corresponding channel, even if the authored map has data in it.
+            if (not has_roughness and pbr["roughnessFactor"] != 0) or (not has_metallic and pbr["metallicFactor"] != 0):
+                failure(material, "a nonzero constant beside a textured metallic or roughness channel needs baking", bake=True)
+            rough = channel(material, rough_input, "green") if has_roughness else None
+            metal = channel(material, metal_input, "blue") if has_metallic else None
+            if rough and metal and (rough.image, rough.extension, rough.interpolation, transform_of(rough)) != (metal.image, metal.extension, metal.interpolation, transform_of(metal)):
                 failure(material, "textured metallic and roughness must use one packed image with one mapping", bake=True)
-            pbr["metallicRoughnessTexture"] = ref(rough, dry)
-            pbr["metallicFactor"] = pbr["roughnessFactor"] = 1
+            pbr["metallicRoughnessTexture"] = ref(rough if rough is not None else metal, dry)
+            pbr["metallicFactor"] = int(has_metallic)
+            pbr["roughnessFactor"] = int(has_roughness)
         if feed(base):
             node = image_node(material, base)
             pbr["baseColorTexture"] = ref(node, dry, color=True)

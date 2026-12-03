@@ -67,6 +67,12 @@ Supported materials: direct Principled BSDF; constant metallic/roughness; consta
 
 Any other surface material is baked at export (next section). Transmission, IOR, coat, sheen and subsurface export as glTF material extensions (see Extended Principled inputs). Unsupported inputs fail by material/object name: linked (textured) transmission, IOR, coat, sheen or subsurface, a coat with an IOR other than 1.5, a tint or a normal map, specular and anisotropy other than the defaults, volume and displacement outputs, HDR image textures, and any material that needs baking when baking is off. Geometry Nodes mesh outputs/mesh instances are evaluated; curves, points and volumes must be converted to meshes first. Visible lights and cameras export too (Lights and cameras, below). Edits reach a running page through the live link (Live link, below). Emission stays separate from optional tone mapping.
 
+When only one packed channel is connected and the other Principled input is
+zero, the exporter also keeps the original map and its UV wrapping. For
+example, a dielectric may connect only Green to Roughness. The zero
+`metallicFactor` multiplies out any values in Blue, following the
+[glTF metallic-roughness material equations](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#metallic-roughness-material).
+
 A lamp with HDR emission and a packed ORM map, exported directly (`bake_size=0` proves nothing is baked; `tools/blender-addon/tests/blender_orm.py` runs this in Blender):
 
 ```python
