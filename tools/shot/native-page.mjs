@@ -10,6 +10,7 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { format } from 'node:util';
 import { installPage, prepareText } from './native-dom.mjs';
+import { nativePictureFile } from './production-page.mjs';
 import { describeNative, openNativeGPU } from './native.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
@@ -36,6 +37,11 @@ export function inlineModule(code, pageURL, resolveBare = (specifier) => import.
 let recording = false;
 // Every module file the page loads is a file it depends on, as the dev server's requests are in a browser.
 registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (process.env.MARGO_PRODUCTION_ROOT && specifier.startsWith('@margoengine/'))
+      return nextResolve(specifier,{...context,parentURL:import.meta.url});
+    return nextResolve(specifier,context);
+  },
   load(url, context, nextLoad) {
     if (recording && url.startsWith('file:')) send({ event: 'request', path: servedPath(fileURLToPath(url)) });
     return nextLoad(url, context);
@@ -68,7 +74,7 @@ const ops = {
   async goto({ url, scripts, size, library, cache }) {
     viewport = size ?? viewport;
     const page = new URL(url),
-      file = resolve(repo, decodeURIComponent(page.pathname).slice(1)),
+      file = nativePictureFile(decodeURIComponent(page.pathname)),
       html = readFileSync(file, 'utf8'),
       document = installPage({
         url,

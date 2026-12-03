@@ -822,3 +822,5 @@ Over SSH on Windows (the dev PC's render runs) the browser starts in a session w
 WebGPU adapter unless its GPU process runs outside the sandbox: set `BROWSER_ARGS=["--disable-gpu-sandbox"]` for the
 run (`scripts/browser.js` reads it). The GPU then draws normally, but the composited canvas reads back black, which
 is why WebGPU frames are read from the canvas texture.
+
+For a private native film, the job sets `MARGO_PRODUCTION_ROOT` to the absolute directory containing its persistent picture pages and assets. A shot still names a relative HTML path. The source check, render host and capture receipt use the same canonical page. Private modules import public Margo packages from the pinned engine snapshot. Keep that production directory at its recorded path through assembly so the source and asset fingerprints can be checked again. The snapshot stays read-only with respect to production content.

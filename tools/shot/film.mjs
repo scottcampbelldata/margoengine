@@ -27,6 +27,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { frameName, parseShot } from './shot-file.mjs';
 import { checkFilmContactSource, recordFilmSources, verifyFilmSources } from './film-contact-source.mjs';
+import { pictureFile } from './production-page.mjs';
 import { checkPackagePage } from './package-picture.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
@@ -467,7 +468,7 @@ async function main() {
     library = assetLibraryRoot(),
     tool = toolStamp();
   if (command === 'render' || command === 'assemble') {
-    checkFilmContactSource(resolve(repo, master.shot.page.path));
+    checkFilmContactSource(pictureFile(master.shot.page.path));
     checkPackagePage(master.shot.page);
   }
   const stateFile = (shot) => join(cache, shot.name, 'state.json'),

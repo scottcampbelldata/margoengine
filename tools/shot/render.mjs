@@ -11,6 +11,7 @@ import { checkFilmContactSource, recordFilmSources, verifyFilmSources } from './
 import { openBrowser } from '../../scripts/browser.js';
 import { installShotDriver } from './driver.js';
 import { checkPhysicalFrame } from './physical-frame.mjs';
+import { pictureFile, pictureRoute } from './production-page.mjs';
 import { checkPackagePage } from './package-picture.mjs';
 import { captureAuthority, frameEvidence, frameSourceDigest, verifyFrameEvidence } from './capture-record.mjs';
 import { installWorkCount } from './work-count.js';
@@ -134,7 +135,7 @@ export function frameSink() {
  * Opens the shot's page in a browser with the shot driver installed. The caller closes it.
  */
 export async function openShotPage(file) {
-  checkFilmContactSource(join(import.meta.dirname, '../..', file.shot.page.path));
+  checkFilmContactSource(pictureFile(file.shot.page.path));
   checkPackagePage(file.shot.page);
   const { size, seed, msaa, page: target } = file.shot,
     render = renderSize(file.shot),
@@ -143,7 +144,7 @@ export async function openShotPage(file) {
   // The browser opens on a blank page: renderOnce loads the shot's page once, with its query (KB-SHOT-DOUBLELOAD1).
   const frames = frameSink();
   const browser = await openBrowser({
-    startPath: `/${target.path}`,
+    startPath: pictureRoute(target.path),
     openPath: '/tools/shot/blank.html',
     port: 'free',
     channel: shotBrowser(),
@@ -199,7 +200,7 @@ function pageUrl(origin, file) {
   query.set('quality', tier);
   // A page with an overlay hook draws its overlay only through it (docs/shots.md, shot.page.overlay).
   if (page.overlay) query.set('overlay', '1');
-  return `${origin}/${page.path}?${query}`;
+  return `${origin}${pictureRoute(page.path)}?${query}`;
 }
 
 /**
@@ -551,7 +552,7 @@ export function codeIdentity({ env = process.env, cwd = process.cwd(), run = spa
 
 export async function renderOnce(browser, file, { out, label, write, expect, only = null, progress, log = () => {} }) {
   const authority = captureAuthority();
-  const source = write ? frameSourceDigest(recordFilmSources([file.shot.page.path])) : null;
+  const source = write ? frameSourceDigest(recordFilmSources([pictureFile(file.shot.page.path)])) : null;
   const { page, hardware } = browser,
     { shot } = file,
     cutscene = new Cutscene(file),
@@ -798,7 +799,7 @@ export { RELAUNCHES, RELAUNCH_WAIT_MS, relaunchCode, withRelaunch } from './rela
  */
 export async function shoot(file, { out, output, source, runs = 2, check = 'every', log = console.error, env } = {}) {
   if (check !== 'every' && check !== 'probes') throw new TypeError(`check is 'every' or 'probes', not ${check}`);
-  const pictureSources = recordFilmSources([file.shot.page.path]);
+  const pictureSources = recordFilmSources([pictureFile(file.shot.page.path)]);
   const probeSet = new Set(Object.values(probeFrames(file)));
   if (runs === 2 && check === 'probes' && !probeSet.size)
     throw new TypeError(
