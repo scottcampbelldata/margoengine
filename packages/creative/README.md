@@ -317,3 +317,5 @@ Each engine-bound entry (`.`, `/paint`, `/paint-aniso`, `/particles`, `/toon`, `
 ## Preview tier contract
 
 GPU-only attachments refuse the small WebGL2 preview during setup with `MargoError` code `unsupported` and a help link. Native WebGPU and the full WebGL2 compatibility layer expose the WebGPU-shaped device these passes need. Use [automatic escalation](../webgl2-compat/README.md#automatic-escalation) with awaited setup to load the full layer when required. Existing real preview routes remain available.
+
+The native planet-map loader resolves the declared image decoder on demand. The creative build externalizes that entry so a particle-only consumer does not emit the planet's image-codec chunks. The package build previously embedded the decoder despite the declared dependency. The built-dist regression in `tests/no-inlined-packages.test.js` checks the lazy import, and the particle-consumer build checks the emitted chunks. [Rollup contributors, external module IDs](https://rollupjs.org/configuration-options/#external)

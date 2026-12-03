@@ -38,6 +38,7 @@ await build({
       external: withMathExternal(manifest, [
         '@margoengine/post/stack',
         '@margoengine/sky/planet',
+        '@margoengine/decoders/image',
         '@margoengine/scatter/interact',
         '@margoengine/core',
         '@margoengine/core/extension',
