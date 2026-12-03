@@ -1,4 +1,4 @@
-import { hitsPosedSurface, verifyPosedOverlap } from './posed-overlap.js';
+import { hitsDrawnSolverContact, hitsPosedSurface, verifyPosedOverlap } from './posed-overlap.js';
 import { contactWitnessDistance, contactWitnessFacesSource, contactWitnessOrigin } from './contact-witness.js';
 
 /** Verify currently posed model contacts and, with elapsed shot time, the full expected solver history. */
@@ -143,10 +143,8 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
       for (const { normal, points } of record.physics.contactPair(collider, contact, contactWitnessDistance)) {
         const reverse = normal.map(v => -v);
         for (const { pointA, pointB } of points) {
-          const fromA = pointA.map((v, i) => v + normal[i] * 0.002);
-          const fromB = pointB.map((v, i) => v - normal[i] * 0.002);
-          if (!hitsPosedSurface(record, fromA, reverse, contactWitnessDistance) ||
-            !hitsPosedSurface(receiver, fromB, normal, contactWitnessDistance)) continue;
+          if (!hitsDrawnSolverContact(record, records, pointA, reverse, contactWitnessDistance) ||
+            !hitsDrawnSolverContact(receiver, receivers, pointB, normal, contactWitnessDistance)) continue;
           onSurface = true;
           bears ||= contactWitnessFacesSource(reverse, down);
         }

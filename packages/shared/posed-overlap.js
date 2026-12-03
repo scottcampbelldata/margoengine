@@ -57,6 +57,21 @@ export function hitsPosedSurface(record, origin, direction, far) {
   const hit = hierarchy(record).raycastFirst({ origin, direction }, { far, side: 'front' });
   return !!hit && dot(hit.faceNormal, direction) < -0.5;
 }
+
+/** Find a solver point on its authored mesh, including a seam between the mesh's material primitives. */
+export function hitsDrawnSolverContact(record, surfaces, point, direction, far) {
+  const origin = point.map((value, axis) => value - 0.002 * direction[axis]);
+  if (hitsPosedSurface(record, origin, direction, far)) return true;
+  if (surfaces.length < 2 || !hierarchy(record).closestPointToPoint(point, { maxDistance: tolerance })) return false;
+  // A triangle edge can report the contact for one material even when the facing surface is the adjoining material.
+  // Keep the proof at the solver's point. Another surface elsewhere on the same model cannot certify it.
+  return surfaces.some(surface => {
+    if (surface === record) return false;
+    const hit = hierarchy(surface).raycastFirst({ origin, direction }, { far, side: 'front' });
+    if (!hit || dot(hit.faceNormal, direction) >= -0.5) return false;
+    return Math.hypot(...diff(hit.point, point)) <= tolerance;
+  });
+}
 function surfacesCross(a,b) {
   let penetrating = false;
   hierarchy(a).intersectsBVH(hierarchy(b), undefined, (faceA,faceB) => {

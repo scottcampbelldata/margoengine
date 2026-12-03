@@ -3,6 +3,24 @@ import test from 'node:test';
 import {Physics} from '@margoengine/physics';
 import {bindGLTFCollisionSurfaces} from '../dist/physics.js';
 import {setPoseSource,clearPoseSource} from '../../shared/pose-source.js';
+import { hitsDrawnSolverContact } from '../../shared/posed-overlap.js';
+
+test('an exact solver point can bear at the seam between two material primitives', () => {
+  const surface = (positions, order = [0, 1, 2]) => ({
+    positions: Float32Array.from(positions), indices: Uint32Array.from(order), version: () => 0,
+  });
+  const side = surface([0, 0, 0, 0, -1, 0, 0, 0, 1]);
+  const cap = surface([0, 0, 0, 0, 0, 1, 1, 0, 0]);
+  const liftedCap = surface([0, .0004, 0, 0, .0004, 1, 1, .0004, 0]);
+  const flippedCap = surface(cap.positions, [0, 2, 1]);
+  const point = [0, 0, .35];
+  const down = [0, -1, 0];
+  assert.equal(hitsDrawnSolverContact(side, [side, cap], point, down, .005), true);
+  assert.equal(hitsDrawnSolverContact(side, [side], point, down, .005), false);
+  assert.equal(hitsDrawnSolverContact(side, [side, liftedCap], point, down, .005), false);
+  assert.equal(hitsDrawnSolverContact(side, [side, flippedCap], point, down, .005), false);
+  assert.equal(hitsDrawnSolverContact(side, [side, cap], [.001, 0, .35], down, .005), false);
+});
 
 test('model-authored surface collisions follow the rendered pose, ancestors and openings and reject missing evidence',async()=>{
   await Physics.load();
