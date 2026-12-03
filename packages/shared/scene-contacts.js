@@ -1,9 +1,10 @@
 import { hitsPosedSurface, verifyPosedOverlap } from './posed-overlap.js';
 import { contactWitnessDistance, contactWitnessFacesSource, contactWitnessOrigin } from './contact-witness.js';
 
-/** Verify model-authored contacts on the actual currently posed surfaces in this engine's active scene. */
-export function verifyGLTFSceneContacts(engine) {
+/** Verify currently posed model contacts and, with elapsed shot time, the full expected solver history. */
+export function verifyGLTFSceneContacts(engine, elapsed) {
   if (!engine?.scene?.meshes || !engine.store?.hidden) throw Error('No Margo scene for frame collision verification');
+  if (elapsed !== undefined && (!Number.isFinite(elapsed) || elapsed < 0)) throw Error('Invalid physical frame time');
   const sources = globalThis[Symbol.for('margoengine.mesh-sources.v1')];
   const bindings = globalThis[Symbol.for('margoengine.model-collision-surfaces.v2')];
   const synced = new Set(),
@@ -68,8 +69,14 @@ export function verifyGLTFSceneContacts(engine) {
     } else if (intent?.mode === 'dynamic') {
       const [records] = groups;
       if (instanced || records.length !== 1 || intent.samples !== undefined || !records[0].simulated ||
-        !records[0].body.ccdEveryStep || records[0].physics.stepCount === 0)
+        !records[0].body.ccdEveryStep)
         throw Error('Expected a committed swept dynamic body for ' + mesh.name);
+      const { fixedTimestep, stepCount } = records[0].physics;
+      // The time-zero pose has no elapsed interval. The binding still checks the authored collider and rendered pose.
+      // Later frames must prove every expected step, including steps between capture times and during pre-roll.
+      const expected = elapsed === undefined ? null : Math.floor(elapsed / fixedTimestep + 1e-6);
+      if (expected === null ? stepCount === 0 : stepCount !== expected)
+        throw Error(`Missing committed sweep coverage at ${mesh.name}: got ${stepCount} steps, expected ${expected ?? 'at least 1'}`);
       dynamic.push({ records, name: mesh.name });
     } else if (
       ['supported', 'attached'].includes(intent?.mode) &&

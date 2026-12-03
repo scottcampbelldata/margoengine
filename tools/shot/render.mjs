@@ -336,7 +336,7 @@ export const shotStep = async ({
       if (warmup) return { idle: true };
       throw new Error('the page stopped asking for frames (its loop ended; see the page errors)');
     }
-    const physicalProof = warmup ? null : globalThis.__margoCheckPhysicalFrame(shot.get(engine), canvas);
+    const physicalProof = warmup ? null : globalThis.__margoCheckPhysicalFrame(shot.get(engine), canvas, time.seconds);
     if (kept !== null && capture) {
       // capture() starts its copy before its first await, so the frame is read before the browser presents it.
       const [physicalSurfaces, { size, via, render, done }] = await Promise.all([

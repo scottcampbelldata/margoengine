@@ -73,7 +73,7 @@ export function shapeCollider(shape: ImplicitShape, scale: Vec3): {
     note?: string;
 };
 
-export function verifyGLTFSceneContacts(engine: Engine): number;
+export function verifyGLTFSceneContacts(engine: Engine, elapsed?: number): number;
 
 export function verifyGLTFSupport(model: PBRModel, receiver: PhysicsCollider, options: GLTFSupportOptions): ShapeCastHit;
 

@@ -4,6 +4,7 @@ import { GLTFAsset } from '../dist/pbr.js';
 import { applyGLTFPhysics, bindGLTFCollisionSurfaces, verifyGLTFSceneContacts } from '../dist/physics.js';
 import { Physics } from '@margoengine/physics';
 import { composeMatrix } from '@margoengine/math/mat4';
+import { checkPhysicalFrame } from '../../../tools/shot/physical-frame.mjs';
 import { setMeshSource } from '../../shared/mesh-source.js';
 
 const faces = Uint32Array.of(0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4,
@@ -167,16 +168,20 @@ test('dynamic contact verification tracks an airborne hull and its solver landin
   const binding = bindGLTFCollisionSurfaces(tool, world);
   const body = dynamics.bodies.get(0);
   try {
-    assert.throws(() => verifyGLTFSceneContacts(engine), /Expected a committed swept dynamic body/);
+    assert.throws(() => verifyGLTFSceneContacts(engine), /Missing committed sweep coverage/);
+    assert.equal(checkPhysicalFrame(engine, undefined, 0), 2);
+    assert.throws(() => checkPhysicalFrame(engine, undefined, world.fixedTimestep), /got 0 steps, expected 1/);
+    assert.throws(() => verifyGLTFSceneContacts(engine, NaN), /Invalid physical frame time/);
     let landed = false;
     for (let i = 0; i < 360 && !body.sleeping; i++) {
       world.step();
       composeMatrix(body.position, body.rotation, [1, 1, 1], tool.nodes[0].matrix);
-      assert.equal(verifyGLTFSceneContacts(engine), 2);
+      assert.equal(verifyGLTFSceneContacts(engine, (i + 1) * world.fixedTimestep), 2);
       landed ||= world.contactPairsWith(body.colliders[0]).includes(support.bodies[0].colliders[0]);
     }
     assert.ok(landed, 'the observed drop must reach the actual solver floor');
     assert.ok(body.sleeping, 'the landed body must rest on solver-verified support');
+    assert.throws(() => verifyGLTFSceneContacts(engine, 0), /Missing committed sweep coverage/);
     body.colliders[0].setContactSkin(0.03);
     assert.throws(() => verifyGLTFSceneContacts(engine), /Missing live authored rigid boundary/);
   } finally {
