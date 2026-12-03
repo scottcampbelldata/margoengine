@@ -135,6 +135,7 @@ export const PIXEL_TOOL_FILES = Object.freeze([
   'pixel-script.mjs',
   'pixels.js',
   'platform.mjs',
+  'production-page.mjs',
   'render.mjs',
   'scene-settings.mjs',
   'shot-file.mjs',
