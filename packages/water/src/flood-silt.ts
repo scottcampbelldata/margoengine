@@ -31,13 +31,22 @@ fn floodSiltAt(q:vec2f)->f32{
 
 /** Patches the Water surface's fragment: the load's absorption, its brown back-scatter and beige foam. */
 export function siltShader(code: string, binding: number, channel: 'x' | 'w' = 'w'): string {
+  return sedimentOptics(code, 'floodSiltAt(i.world.xz)', declarations(binding, channel));
+}
+
+/** The same optical coefficients for a measured uniform background concentration, kg/m³. */
+export function uniformSiltShader(code: string, concentration: number): string {
+  return sedimentOptics(code, concentration.toExponential(9), '');
+}
+
+function sedimentOptics(code: string, massConcentration: string, bindings: string): string {
   if (!code.includes(EXTINCTION) || !code.includes(BODY) || !code.includes(FOAM))
     throw fault('failed', 'Flood sediment cannot find the Water surface shader; use matching water package versions');
   return code
-    .replace('struct Result', declarations(binding, channel) + '\nstruct Result')
+    .replace('struct Result', bindings + '\nstruct Result')
     .replace(
       EXTINCTION,
-      'let silt=floodSiltAt(i.world.xz);let extinction=vec3f(0.38,0.10,0.045)+vec3f(1.4,1.3,1.5)*murk+silt*41.0*vec3f(0.07839,0.26818,0.91750);',
+      `let silt=${massConcentration};let extinction=vec3f(0.38,0.10,0.045)+vec3f(1.4,1.3,1.5)*murk+silt*41.0*vec3f(0.07839,0.26818,0.91750);`,
     )
     .replace(
       BODY,

@@ -1316,6 +1316,13 @@ directly with a custom loop still needs a frame callback or an explicit
 [Reflector capture](../environment/README.md). The mode uses render-to-texture
 projection. [Segal et al., 1992](https://doi.org/10.1145/142920.134071)
 
+The same bed metadata can supply `"waterSedimentKgM3": 0.007` for a
+uniform background suspension. Supply a measured or scenario concentration
+in kilograms per cubic metre. The default is zero. This uses the same
+particle absorption and backscatter as the Flood sediment effect, on the
+actual refracted path. It leaves the reflected sky, clouds, and sun unchanged.
+[Babin et al., 2003](https://doi.org/10.1029/2001JC000882)
+
 ### Wave queries
 
 Import `WaveQuery` from `@margoengine/water/query`. Capture a rendered `Water`

@@ -4,9 +4,13 @@ import { Engine, TransformStore } from '@margoengine/core/extension';
 import { mockGPU } from '../../../examples/package-benchmarks/proofs/gpu-recorder.js';
 import { addProductionWater } from '../dist/production.js';
 import { Reflector } from '../../environment/dist/reflector.js';
+import { surfaceEffects } from '../dist/surface-effects.js';
+import { siltShader } from '../dist/flood-silt.js';
 
-const bed = (waterExclusions,waterReflection) => ({
-  asset:{ doc:{ extras:{ margo:{ waterBed:[{ node:0, primitive:0, triangle:0 }], waterExclusions,waterReflection } } } },
+const bed = (waterExclusions,waterReflection,waterSedimentKgM3) => ({
+  asset:{ doc:{ extras:{ margo:{
+    waterBed:[{ node:0, primitive:0, triangle:0 }], waterExclusions,waterReflection,waterSedimentKgM3,
+  } } } },
   primitives:[{nodeIndex:0}],
 });
 
@@ -83,6 +87,34 @@ test('production planar water owns one capture aligned with its wave datum', asy
     assert.equal(engine.plugins.has(capture.name),false);
     assert.throws(() => addProductionWater(engine,bed(undefined,1)), /waterReflection must be 'planar'/);
     assert.throws(() => addProductionWater(engine,bed(undefined,'planar'), {horizon:true}), /finite surface/);
+  } finally {
+    engine.dispose();
+  }
+});
+
+test('production background sediment reuses flood absorption and scattering', async () => {
+  const { device } = mockGPU();
+  const engine = new Engine(
+    { width:64,height:36,clientWidth:64,clientHeight:36 },await TransformStore.create(8),
+    { backend:'webgpu',gpu:device,add(){},remove(){},render(){},dispose(){} },
+    { position:[0,3,4],target:[0,0,0] },null,
+  );
+  try {
+    const water = addProductionWater(engine,bed(undefined,undefined,.007),{horizon:true,segments:4});
+    const [effect] = surfaceEffects.get(water);
+    assert.equal(effect.count,0);
+    const fragment = `struct Result
+let extinction=vec3f(0.38,0.10,0.045)+vec3f(1.4,1.3,1.5)*murk;
+let body=bottom*transmission+frame.color.rgb*(vec3f(1)-transmission);
+let foamAlbedo=FOAM_ALBEDO;`;
+    const line = code => code.substring(code.indexOf('let extinction='));
+    assert.match(effect.shader(fragment,0),/let silt=7\.\d+e-3;/);
+    assert.equal(line(effect.shader(fragment,0)),line(siltShader(fragment,0)));
+    water.dispose();
+    assert.equal(surfaceEffects.has(water),false);
+    for (const invalid of [-.1,Infinity,NaN,null]) {
+      assert.throws(() => addProductionWater(engine,bed(undefined,undefined,invalid)),/nonnegative suspended concentration/);
+    }
   } finally {
     engine.dispose();
   }

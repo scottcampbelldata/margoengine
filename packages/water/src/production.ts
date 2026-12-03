@@ -7,9 +7,11 @@ import { contactWitnessDistance, contactWitnessFacesSource } from '../../shared/
 import { fault } from '../../shared/errors.js';
 import { Water, type WaterOptions } from './index.js';
 import { WaterExclusions, type WaterExclusionVolume } from './exclusions.js';
+import { uniformSiltShader } from './flood-silt.js';
 import { WaveQuery, type WaveSample } from './query.js';
 import { WaterReflection } from './reflector.js';
 import { surfacePass } from './surface-pass.js';
+import { addSurfaceEffect } from './surface-effects.js';
 
 /** Open Water uses built-in waves and optics in production. Defaults are Water's. */
 export interface ProductionWaterOptions extends Pick<WaterOptions,
@@ -84,6 +86,15 @@ function planarReflection(model: ProductionWaterBed): boolean {
   return mode === 'planar';
 }
 
+function waterSediment(model: ProductionWaterBed): number {
+  const extras = model.asset.doc.extras as { margo?: { waterSedimentKgM3?: unknown } } | undefined;
+  const concentration = extras?.margo?.waterSedimentKgM3;
+  if (concentration === undefined) return 0;
+  if (typeof concentration !== 'number' || concentration < 0 || !Number.isFinite(Math.fround(concentration)))
+    throw fail('waterSedimentKgM3 must be a nonnegative suspended concentration in kg/m³.');
+  return Math.fround(concentration);
+}
+
 /** Check a submitted finite Water draw against the current rigid colliders of its authored bed. */
 export async function verifyProductionWater(engine: EngineKernel, options: { signal?: AbortSignal } = {}): Promise<number> {
   const attached = checks.get(engine);
@@ -98,6 +109,7 @@ export function addProductionWater(
 ): Water {
   const faces = bedFaces(bed), exclusions = bedExclusions(bed);
   const planar = planarReflection(bed);
+  const sediment = waterSediment(bed);
   if (planar && options.horizon) throw fail('Water planar reflection requires a finite surface.');
   const planeSize = planar ? options.size ?? [100, 100] as const : undefined;
   const reflection = options.screenSpaceReflection;
@@ -114,6 +126,14 @@ export function addProductionWater(
       depth: stack && (() => stack.depthTexture), sceneColor: stack && (() => stack.sceneTexture),
     });
     if (exclusions) WaterExclusions.attach(engine, { surface:water, volumes:exclusions });
+    if (sediment) {
+      const resources: readonly GPUBindingResource[] = [];
+      const detach = addSurfaceEffect(water, {
+        key: 'production-sediment', vertex: false, count: 0,
+        shader: code => uniformSiltShader(code, sediment), prepare: () => resources,
+      });
+      water.onDispose(detach);
+    }
     if (planeSize) {
       reflector = Reflector.attach(engine, { width: planeSize[0], height: planeSize[1], captureOnly: true, roughness: 1 });
       reflector.node.setPosition([0, options.height ?? 0, 0]);
