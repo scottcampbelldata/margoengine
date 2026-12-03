@@ -130,6 +130,7 @@ export const PIXEL_TOOL_FILES = Object.freeze([
   'package-picture.mjs',
   'physical-frame.mjs',
   'capture-record.mjs',
+  'verify-delivery.mjs',
   'pixel-script.mjs',
   'pixels.js',
   'platform.mjs',

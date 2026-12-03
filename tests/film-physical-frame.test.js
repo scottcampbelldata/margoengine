@@ -91,3 +91,22 @@ test('solver detects a component entirely enclosed by a closed shell', async () 
   }
   assert.throws(() => verifyPosedOverlap(bodies), /Posed surfaces interpenetrate/);
 });
+test('a floor tessellation edge grazing a resting closed component is valid contact', async () => {
+  const { verifyPosedOverlap } = await import('../packages/shared/posed-overlap.js');
+  await Physics.load();
+  using physics = new Physics(null);
+  const bodies = new Map();
+  for (const [name, xyz, faces, closed] of [
+    ['floor', [-3, 0, -3, -3, 0, 3, 3, 0, -3, 3, 0, 3], [0, 1, 2, 1, 3, 2], false],
+    ['component', [-0.5, 0, -0.4, -0.5, 0, 0.5, 0.5, 0, -0.4, 0, 1, 0], [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3], true],
+  ]) {
+    const indices = Uint32Array.from(faces),
+      positions = Float32Array.from(xyz);
+    const body = physics.addBody(null, {
+      type: 'fixed',
+      colliders: { shape: 'trimesh', vertices: positions, indices, oriented: closed, fixInternalEdges: true },
+    });
+    bodies.set(body, { name, record: { body, physics, positions, indices, closed, version: () => 0 } });
+  }
+  assert.doesNotThrow(() => verifyPosedOverlap(bodies));
+});

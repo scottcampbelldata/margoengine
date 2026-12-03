@@ -20,9 +20,9 @@
 // MARGO_FFMPEG names ffmpeg (default `ffmpeg` on the PATH); ffprobe is the one beside it. Exit 0 when every check
 // passes, 1 when one fails (the report says which), 2 for bad arguments.
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import {footageDigest, verifiedDelivery} from './verify-delivery.mjs';
 import { recordFilmSources, verifyFilmSources } from './film-contact-source.mjs';
-import {captureAuthority,frameSourceDigest,verifyFrameEvidence,sealFootage,verifyFootageRecord} from './capture-record.mjs';
+import {captureAuthority,frameSourceDigest,verifyFrameEvidence,sealFootage} from './capture-record.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -511,20 +511,9 @@ function masterChecks({ output, probeCommand, width, height, fps, count, audio }
  * file at `fps`) joined in order at `size`, with `audio` (the film's mix, a WAV file) under it, through the master's
  * settings and its checks (masterChecks). Writes the MP4 and `<out>.encode.json`; resolves the report.
  */
-async function footageDigest(file) {
-  const hash=createHash('sha256');
-  for await(const chunk of createReadStream(file))hash.update(chunk);
-  return hash.digest('hex');
-}
-
 export async function verifyFootageSources(file) {
-  const record=JSON.parse(readFileSync(file+'.inputs.json','utf8'));
-  if (record.solverCoverageVersion !== 1) throw Error('Missing current solver coverage in footage record: '+file);
-  verifyFootageRecord(record);
-  const sources=verifyFilmSources(record.pictureSources);
-  if (sources.entries.includes('tools/shot/colour.mjs')) throw Error('Codec calibration cannot be used as film footage');
-  if(record.footageSha256!==await footageDigest(file))throw Error('Footage does not match its render source record: '+file);
-  return sources;
+  const record = await verifiedDelivery(file);
+  return verifyFilmSources(record.pictureSources);
 }
 
 export async function encodeEdit({ spans, size, fps, out, audio, ffmpeg = process.env.MARGO_FFMPEG || 'ffmpeg', crf = MASTER_CRF }) {

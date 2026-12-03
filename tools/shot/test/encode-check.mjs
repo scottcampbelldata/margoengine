@@ -97,7 +97,7 @@ assert.equal(report.checks.detailKept, undefined, 'a natural shot only flags: no
   const withSound = await encodeShot(frames, { out: join(day, 'encode-test-sound.mp4'), proxy: false, audio: mix });
   for (const name of ['stream', 'frames', 'gop', 'audio']) assert.ok(withSound.checks[name].pass, `${name}: ${JSON.stringify(withSound.checks[name])}`);
   assert.equal(withSound.checks.stream.streams, 2);
-  const edit = await encodeEdit({
+  await assert.rejects(encodeEdit({
     spans: [
       { file: join(day, 'encode-test.mp4'), from: 0, to: 0.5 },
       { file: join(day, 'encode-test.mp4'), from: 0.75, to: 1 },
@@ -106,8 +106,6 @@ assert.equal(report.checks.detailKept, undefined, 'a natural shot only flags: no
     fps: 60,
     out: join(day, 'edit-test.mp4'),
     audio: mix,
-  });
-  for (const [name, check] of Object.entries(edit.checks)) assert.ok(check.pass, `edit ${name}: ${JSON.stringify(check)}`);
-  assert.equal(edit.checks.frames.frames, 45);
-  console.log(`ok: the mix under the master (${withSound.checks.audio.seconds} s) and under a two-span edit (${edit.checks.audio.seconds} s)`);
+  }),/calibration.*film footage/);
+  console.log('ok: the mix is present and codec calibration is ineligible as film footage');
 }

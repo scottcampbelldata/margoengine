@@ -1,10 +1,13 @@
 // Dev GPU regression. Writes only into the fresh, caller-provided output directory.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { parseShot } from '../shot-file.mjs';
 import { shoot } from '../render.mjs';
-import { encodeShot } from '../encode.mjs';
+import { encodeShot, encodeEdit } from '../encode.mjs';
+import { verifiedDelivery } from '../verify-delivery.mjs';
+import { encodeWav } from '@margoengine/audio/wav';
 import { decodePNG } from '@margoengine/headless/compare';
 import { captureAuthority, frameSourceDigest, verifyFrameEvidence } from '../capture-record.mjs';
 
@@ -62,3 +65,46 @@ try {
   writeFileSync(path, original);
 }
 console.log('PASS 12 real frames, 24 subframes, two posed solver boundaries; altered frame 4 refused by encoder');
+const master = join(out, 'capture.mp4'),
+  edit = join(out, 'edit.mp4'),
+  mix = join(out, 'test.wav');
+const tone = Float32Array.from({ length: 24000 }, (_, i) => 0.1 * Math.sin((i * 2 * Math.PI * 440) / 48000));
+writeFileSync(mix, encodeWav({ sampleRate: 48000, channels: [tone, tone] }, { format: 'pcm24' }));
+const encoded = await encodeShot(out, { out: master, proxy: false, samples: 2, audio: mix });
+assert.equal(encoded.pass, true, JSON.stringify(encoded.checks));
+await verifiedDelivery(master);
+const edited = await encodeEdit({
+  spans: [
+    { file: master, from: 0, to: 0.25 },
+    { file: master, from: 0.25, to: 0.5 },
+  ],
+  size: [320, 180],
+  fps: 24,
+  out: edit,
+  audio: mix,
+});
+assert.equal(edited.pass, true, JSON.stringify(edited.checks));
+await verifiedDelivery(edit);
+assert.equal(edited.checks.frames.frames, 12);
+console.log('PASS capture, encode, two-span edit with audio, and delivery authentication on the actual pixels');
+if (process.platform === 'win32') {
+  const outbox = join(out, 'outbox'),
+    nas = join(out, 'nas');
+  mkdirSync(nas);
+  for (const [script, args] of [
+    ['send-to-nas.ps1', [edit, 'Film', '-Outbox', outbox]],
+    [
+      'copy-to-nas.ps1',
+      ['-Outbox', outbox, '-DestRoot', nas, '-Log', join(out, 'nas.log'), '-MutexName', 'MargoCertified' + process.pid],
+    ],
+  ]) {
+    const job = spawnSync(
+      'powershell.exe',
+      ['-NoProfile', '-File', join(import.meta.dirname, '../../nas', script), ...args],
+      { windowsHide: true, encoding: 'utf8' },
+    );
+    assert.equal(job.status, 0, job.stderr + ' ' + job.stdout);
+  }
+  await verifiedDelivery(join(nas, 'Film', 'edit.mp4'));
+  console.log('PASS Windows sender and scheduled copier delivered the authenticated movie and receipt');
+}

@@ -41,3 +41,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\nas\selftest.ps1
 
 It queues a file, copies it to a local stand-in for the NAS, and checks the copy matches, the original is kept and the
 outbox is empty again. A non-zero exit means a step failed.
+Production movie transfers require the authenticated `.inputs.json` written by the Margo encoder. Sending checks the movie and stages its receipt. The scheduled copier independently verifies both under read locks before delivering either one. Directly staging an unsigned movie leaves it in the outbox and the copy task fails. For a standalone installation, set the absolute path to the trusted local public-engine checkout in the `engine` field of `nas.json`. The scheduled account needs access to the render account's verifier key. Ordinary model and source file transfers use the normal size and SHA-256 checks.

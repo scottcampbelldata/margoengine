@@ -103,3 +103,21 @@ test('changing model boundary metadata or external geometry invalidates the capt
   writeFileSync(model,JSON.stringify({asset:{version:'2.0'},extras:{margo:{worldAnchor:1}},buffers:[{uri:'shape.bin'}]}));
   assert.throws(()=>verifyFilmSources(record),/changed since capture/);
 });
+test('NAS refuses an unsigned movie at submission and when staged directly',async t=>{
+  if(process.platform!=='win32')return t.skip('Windows NAS scheduled task integration');
+  const {spawnSync}=await import('node:child_process');
+  const {mkdirSync,existsSync,copyFileSync,readFileSync}=await import('node:fs');
+  const root=mkdtempSync(join(tmpdir(),'nas-film-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const out=join(root,'out'),dest=join(root,'dest'),file=join(root,'unsigned.mp4'),log=join(root,'copy.log');
+  mkdirSync(out);mkdirSync(dest);writeFileSync(file,'unsigned fixture');
+  const call=(name,args)=>spawnSync('powershell.exe',['-NoProfile','-File',join(import.meta.dirname,'../tools/nas',name),...args],{encoding:'utf8',windowsHide:true});
+  assert.equal(call('send-to-nas.ps1',[file,'Film','-Outbox',out]).status,1);
+  assert.equal(existsSync(join(out,'Film','unsigned.mp4')),false);
+  copyFileSync(file,join(out,'unsigned.mp4'));
+  const res=call('copy-to-nas.ps1',['-Outbox',out,'-DestRoot',dest,'-Log',log,'-MutexName','MargoProof'+process.pid]);
+  assert.equal(res.status,1,res.stderr);
+  assert.ok(existsSync(join(out,'unsigned.mp4')));
+  assert.equal(existsSync(join(dest,'unsigned.mp4')),false);
+  assert.match(readFileSync(log,'utf8'),/ERROR/);
+});

@@ -2,6 +2,35 @@
 const tolerance = 0.0001; // 0.1 mm in the model's metre coordinate system.
 const clearPairs = new WeakMap();
 
+// A shared edge of a triangulated floor can hit the side of a resting solid without entering it.
+function faceStraddles(from, first, into, face) {
+  if (!Number.isInteger(face) || face < 0 || face * 3 + 2 >= into.indices.length)
+    throw Error('Unresolved solver contact face');
+  const p = from.positions,
+    a = 3 * from.indices[first],
+    b = 3 * from.indices[first + 1],
+    c = 3 * from.indices[first + 2];
+  const ax = p[b] - p[a],
+    ay = p[b + 1] - p[a + 1],
+    az = p[b + 2] - p[a + 2],
+    bx = p[c] - p[a],
+    by = p[c + 1] - p[a + 1],
+    bz = p[c + 2] - p[a + 2];
+  const nx = ay * bz - az * by,
+    ny = az * bx - ax * bz,
+    nz = ax * by - ay * bx;
+  const limit = tolerance * Math.hypot(nx, ny, nz);
+  let lo = Infinity,
+    hi = -Infinity;
+  for (let k = 0; k < 3; k++) {
+    const j = 3 * into.indices[3 * face + k],
+      q = into.positions;
+    const d = nx * (q[j] - p[a]) + ny * (q[j + 1] - p[a + 1]) + nz * (q[j + 2] - p[a + 2]);
+    lo = Math.min(lo, d);
+    hi = Math.max(hi, d);
+  }
+  return lo < -limit && hi > limit;
+}
 function penetrates(from, into) {
   const xyz = from.positions,
     ix = from.indices,
@@ -25,12 +54,21 @@ function penetrates(from, into) {
       const length = Math.hypot(...d);
       if (length <= 2 * tolerance) continue;
       const direction = d.map((v) => v / length);
-      const origin = direction.map((v, k) => a[k] + tolerance * v);
-      const hit = from.physics.raycastCollider(collider, origin, direction, {
-        maxDistance: length - 2 * tolerance,
-        solid: false,
-      });
-      if (hit && Math.abs(hit.normal.reduce((sum, v, k) => sum + v * direction[k], 0)) > 1e-5) return true;
+      let distance = tolerance;
+      while (distance < length - tolerance) {
+        const origin = direction.map((v, k) => a[k] + distance * v);
+        const hit = from.physics.raycastCollider(collider, origin, direction, {
+          maxDistance: length - distance - tolerance,
+          solid: false,
+        });
+        if (!hit) break;
+        if (
+          Math.abs(hit.normal.reduce((sum, v, k) => sum + v * direction[k], 0)) > 1e-5 &&
+          faceStraddles(from, i, into, hit.featureId)
+        )
+          return true;
+        distance += hit.distance + tolerance;
+      }
     }
   return false;
 }
