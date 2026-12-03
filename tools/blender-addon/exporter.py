@@ -12,6 +12,7 @@ from .bake import feed, bake_material, occlusion_socket, principled, render_uv, 
 from .curves import KINDS, GeometryData, read_object
 from .gltfmat import emission as emission_of, texture_transform
 from .meshdata import render_colors, triangulate_ngons, unit_tangents
+from .scalar_maps import metallic_roughness_pixels
 from .writer import png, source_size, write
 
 
@@ -29,7 +30,7 @@ def export_scene(context, path, bake_size=1024, lights_cameras=True, curves=Fals
 
 def _export_scene(context, path, bake_size, lights_cameras, curves, object_animation, lightmap_records=None, live_nodes=False, bake_noise=False):
     """Writes the visible scene to `path` and returns the file size. Materials outside the direct Principled subset
-    (procedural node graphs, textured metallic or roughness, other shaders) are baked with Cycles to bake_size x
+    (procedural node graphs, incompatible scalar textures, other shaders) are baked with Cycles to bake_size x
     bake_size images on each object's active UV map; bake_size=0 turns baking off, so they fail by name instead.
     lights_cameras writes visible point, spot and sun lights and cameras as nodes with `margo:` light and camera tags,
     which @margoengine/blender/components builds; False leaves them out as before. curves writes visible curves
@@ -46,6 +47,7 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
     nodes, geometry, materials, textures, images, samplers = [], [], [], [], [], []
     material_ids, texture_ids, mesh_ids, mesh_cache = {}, {}, {}, {}
     baked = {}  # (material key, original mesh name) -> bake_material() result
+    scalar_images = {}
     live_materials = {}
 
     def failure(material, detail, bake=False):
@@ -172,6 +174,38 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
             failure(material, f"textured {socket.name} must come from the {name} channel of a Separate Color on an Image Texture", bake=bake)
         return image_node(material, split.inputs["Color"])
 
+    def scalar_ref(material, roughness, metallic, dry):
+        """Pack independently authored grayscale images without resampling or baking their UVs."""
+        sources = (roughness, metallic)
+        nodes = [node for node in sources if node is not None]
+        first = nodes[0]
+        transform = transform_of(first)
+        sampling = (first.extension, first.interpolation, transform)
+        if any((node.extension, node.interpolation, transform_of(node)) != sampling for node in nodes):
+            failure(material, "scalar textures need the same UV mapping and sampling", bake=True)
+        size = tuple(first.image.size)
+        if any(tuple(node.image.size) != size for node in nodes):
+            failure(material, "scalar textures need the same image dimensions", bake=True)
+        key = ("scalar", tuple(node.image.as_pointer() if node else None for node in sources), *sampling[:2])
+        if key not in scalar_images and key not in texture_ids:
+            try:
+                for node in nodes:
+                    texture(node.image, node, dry=True)
+                values = [pixels(node.image)[2] if node else None for node in sources]
+                scalar_images[key] = metallic_roughness_pixels(*size, *values)
+            except ValueError as error:
+                failure(material, str(error), bake=True)
+        index = -1
+        if not dry:
+            index = texture_ids.get(key)
+            if index is None:
+                images.append(png(*size, scalar_images.pop(key)))
+                index = finish_texture(first, len(images)-1, key)
+        info = {"index": index}
+        if transform:
+            info["extensions"] = {"KHR_texture_transform": transform}
+        return info
+
     def occlusion(material, dry):
         """The occlusionTexture of the glTF Material Output group's Occlusion input (Blender's glTF convention: the red
         channel of an image, usually the one packed with roughness and metallic), or None; anything else raises
@@ -224,16 +258,24 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
         has_metallic = feed(metal_input) is not None
         if has_roughness or has_metallic:
             # glTF's metallicRoughnessTexture packs roughness in green and metallic in blue of one image.
-            # A constant zero multiplies out the corresponding channel, even if the authored map has data in it.
-            if (not has_roughness and pbr["roughnessFactor"] != 0) or (not has_metallic and pbr["metallicFactor"] != 0):
-                failure(material, "a nonzero constant beside a textured metallic or roughness channel needs baking", bake=True)
-            rough = channel(material, rough_input, "green") if has_roughness else None
-            metal = channel(material, metal_input, "blue") if has_metallic else None
-            if rough and metal and (rough.image, rough.extension, rough.interpolation, transform_of(rough)) != (metal.image, metal.extension, metal.interpolation, transform_of(metal)):
-                failure(material, "textured metallic and roughness must use one packed image with one mapping", bake=True)
-            pbr["metallicRoughnessTexture"] = ref(rough if rough is not None else metal, dry)
-            pbr["metallicFactor"] = int(has_metallic)
-            pbr["roughnessFactor"] = int(has_roughness)
+            links = [feed(socket) for socket in (rough_input, metal_input)]
+            if all(link is None or link[0].type == "TEX_IMAGE" for link in links):
+                rough = image_node(material, rough_input) if has_roughness else None
+                metal = image_node(material, metal_input) if has_metallic else None
+                pbr["metallicRoughnessTexture"] = scalar_ref(material, rough, metal, dry)
+            else:
+                # A constant zero multiplies out the corresponding channel of an existing packed image.
+                if (not has_roughness and pbr["roughnessFactor"] != 0) or (not has_metallic and pbr["metallicFactor"] != 0):
+                    failure(material, "a nonzero constant beside a textured metallic or roughness channel needs baking", bake=True)
+                rough = channel(material, rough_input, "green") if has_roughness else None
+                metal = channel(material, metal_input, "blue") if has_metallic else None
+                if rough and metal and (rough.image, rough.extension, rough.interpolation, transform_of(rough)) != (metal.image, metal.extension, metal.interpolation, transform_of(metal)):
+                    failure(material, "textured metallic and roughness must use one packed image with one mapping", bake=True)
+                pbr["metallicRoughnessTexture"] = ref(rough if rough is not None else metal, dry)
+            if has_metallic:
+                pbr["metallicFactor"] = 1
+            if has_roughness:
+                pbr["roughnessFactor"] = 1
         if feed(base):
             node = image_node(material, base)
             pbr["baseColorTexture"] = ref(node, dry, color=True)
