@@ -123,6 +123,31 @@ function distance(a: string, b: string): number {
 }
 const record = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 
+function componentMetadata(node: Json, bad: (key: string, need: string) => never): Json | undefined {
+  if (!record(node.extras)) return undefined;
+  const extras = node.extras;
+  const flat = Object.entries(extras).filter(([key]) => key.startsWith('margo:'));
+  const metadata = record(extras.margo) ? extras.margo : undefined;
+  if (!flat.length) return metadata;
+  if (extras.margo !== undefined && !metadata) bad('extras.margo', 'an object');
+  const nested = metadata?.properties;
+  if (nested !== undefined && !record(nested)) bad('extras.margo.properties', 'an object');
+  const properties = { ...nested };
+  for (const [key, value] of flat) {
+    if (Object.hasOwn(properties, key)) {
+      const other = properties[key];
+      const identical = value === other || (
+        Array.isArray(value) && Array.isArray(other) && value.length === other.length &&
+        value.every((item, i) => item === other[i])
+      );
+      if (!identical) bad(key, 'in agreement with the copy in extras.margo.properties');
+    }
+    properties[key] = value;
+    delete extras[key];
+  }
+  return extras.margo = { ...metadata, properties };
+}
+
 /** The local box of a mesh's decoded vertices (80-byte layout: position at float 0). */
 function meshBounds(geometry: MargoAsset['geometry'][number]): [Vec3, Vec3] {
   const min: Vec3 = [Infinity, Infinity, Infinity],
@@ -167,14 +192,14 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
   let activeCamera: number | undefined, firstCamera: number | undefined;
   for (let i = 0; i < count; i++) {
     const node = nodes[i],
-      margo = record(node.extras) && record(node.extras.margo) ? node.extras.margo : undefined,
-      props = (record(margo?.properties) ? margo.properties : {}) as Properties,
       name = typeof node.name === 'string' ? node.name : `node ${i}`,
       bad = (key: string, need: string): never => {
         throw new TypeError(
           `Object '${name}': '${key}' must be ${need}; fix the custom property in Blender and re-export`,
         );
       },
+      margo = componentMetadata(node, bad),
+      props = (record(margo?.properties) ? margo.properties : {}) as Properties,
       text = (key: string, allowed: Set<string>) => {
         const v = props[key];
         if (v === undefined) return undefined;

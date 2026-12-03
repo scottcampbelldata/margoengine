@@ -60,7 +60,8 @@ export function bakeModelBoundaries(bytes) {
     node.extras ??= {};
     node.extras.margo ??= {};
     node.extras.margo.surface = policy;
-    node.extras.margo.properties = { ...node.extras.margo.properties, 'margo:collider': 'mesh' };
+    if (!Object.hasOwn(node.extras, 'margo:collider'))
+      node.extras.margo.properties = { ...node.extras.margo.properties, 'margo:collider': 'mesh' };
     skinNodes += Number(!!skin);
     morphNodes += Number(morph);
   }

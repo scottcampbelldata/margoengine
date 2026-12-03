@@ -42,6 +42,10 @@ test('a boundary bake keeps real contact vertices and the encoded geometry', () 
   assert.equal(foot.extras.margo.contact.samples[0].vertex, 2);
   assert.equal(foot.extensions.KHR_physics_rigid_bodies.collider.geometry.mesh, 0);
   assert.deepEqual(foot.extras.margo.surface.surfaces[0].positions, 0);
+
+  for (const node of document.nodes) node.extras = { ...node.extras.margo.properties };
+  const stock = bakeModelBoundaries(joinGLB({ json: document, bin, chunks: [] }));
+  assert.deepEqual(splitGLB(stock.bytes), parts);
 });
 
 test('contact inspection rejects a plan with zero physical probes', async () => {
