@@ -123,7 +123,7 @@ the edge texel into the image. It sets the fade width as a fraction of each
 viewport dimension (0 to 0.5, default 0). In fade mode, rays exiting without a
 depth hit use the fallback bed and water colour. Confirmed hits near the edge
 blend into that same fallback. The viewport-bounded search follows
-[McGuire and Mara, 2014, §2](https://jcgt.org/published/0003/04/04/).
+[McGuire and Mara, 2014, §3](https://jcgt.org/published/0003/04/04/).
 See [screen-space water refraction](../../docs/limits.md#above-water-screen-space-refraction)
 for the capture limits.
 

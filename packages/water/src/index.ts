@@ -742,7 +742,7 @@ fn refractionCrossing(a:vec4f,b:vec4f)->vec4f {
   // where it first passes behind the scene.
   var bisect=false;var last=false;var span=vec2f(0);var behind=false;
   if(p.x<0){
-   // Clip the search to the viewport (McGuire and Mara 2014, section 2). In fade mode, an unoccluded exit
+   // Clip the search to the viewport (McGuire and Mara 2014, section 3). In fade mode, an unoccluded exit
    // is a miss. The legacy mode continues the last pixel for a shallow, visually uniform bed.
    if(wasBehind){break;}
    var lo=lower;var hi=upper;

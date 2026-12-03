@@ -8227,7 +8227,7 @@ most five depth-plane steps. If needed, it checks up to eight increasingly
 spaced intervals for depth crossings, bisecting each candidate up to ten
 times before validation. A bisected crossing whose texel lies within 5 cm or
 2% of the ray's depth is the hit (KB-WATER-SEABEDMAZE1). The search ends at the
-viewport boundary ([McGuire and Mara, 2014, §2](https://jcgt.org/published/0003/04/04/)).
+viewport boundary ([McGuire and Mara, 2014, §3](https://jcgt.org/published/0003/04/04/)).
 By default, a ray still clear of the scene when it exits takes the last on-screen
 texel. With a positive `refractionEdgeFade`, an unoccluded exit is a miss, and
 confirmed hits in the given fraction of the viewport blend into the fallback.
