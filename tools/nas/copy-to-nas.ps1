@@ -21,6 +21,18 @@ function Write-Log([string]$msg) {
   Add-Content -Path $Log -Value $line
 }
 
+function Get-MargoFileSha256([string]$Path) {
+  # Scheduled and render-runner processes can inherit another PowerShell edition's module path.
+  $hash = [Security.Cryptography.SHA256]::Create()
+  try {
+    $stream = [IO.File]::OpenRead($Path)
+    try { return [BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-', '') }
+    finally { $stream.Dispose() }
+  } finally {
+    $hash.Dispose()
+  }
+}
+
 # One run at a time.
 $mutex = New-Object System.Threading.Mutex($false, $MutexName)
 if (-not $mutex.WaitOne(0)) { exit 0 }
@@ -59,12 +71,12 @@ try {
       if ($LASTEXITCODE -ge 8) { throw "robocopy exit $LASTEXITCODE" }
       $d = Get-Item -LiteralPath $dest
       if ($d.Length -ne $f.Length) { throw "size differs: $($f.Length) here, $($d.Length) on the NAS" }
-      $a = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
-      $b = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash
+      $a = Get-MargoFileSha256 $f.FullName
+      $b = Get-MargoFileSha256 $dest
       if ($a -ne $b) { throw "SHA-256 differs: $a here, $b on the NAS" }
       if ($movie) {
         Copy-Item -LiteralPath ($f.FullName+'.inputs.json') -Destination ($dest+'.inputs.json') -Force
-        if ((Get-FileHash -LiteralPath ($dest+'.inputs.json')).Hash -ne (Get-FileHash -LiteralPath ($f.FullName+'.inputs.json')).Hash) { throw 'NAS movie receipt differs' }
+        if ((Get-MargoFileSha256 ($dest+'.inputs.json')) -ne (Get-MargoFileSha256 ($f.FullName+'.inputs.json'))) { throw 'NAS movie receipt differs' }
         $receiptLock.Dispose()
         $locked.Dispose()
         Remove-Item -LiteralPath ($f.FullName+'.inputs.json') -Force

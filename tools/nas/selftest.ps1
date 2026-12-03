@@ -10,11 +10,16 @@ try {
   [IO.File]::WriteAllBytes("$t\src\big.bin", (New-Object byte[] (2MB)))
   & "$PSScriptRoot\send-to-nas.ps1" "$t\src\big.bin" 'Films\Test' -Outbox "$t\outbox" | Out-Null
   & "$PSScriptRoot\send-to-nas.ps1" "$t\src\small.txt" 'Films\Test' -Outbox "$t\outbox" | Out-Null
-  & "$PSScriptRoot\copy-to-nas.ps1" -Outbox "$t\outbox" -DestRoot "$t\nas" -Log "$t\log.txt" -MutexName $mx
+  & {
+    function Get-FileHash { throw 'The launcher did not load the Get-FileHash command' }
+    & "$PSScriptRoot\copy-to-nas.ps1" -Outbox "$t\outbox" -DestRoot "$t\nas" -Log "$t\log.txt" -MutexName $mx
+  }
 
   foreach ($n in 'small.txt', 'big.bin') {
     if (-not (Test-Path "$t\nas\Films\Test\$n")) { $fail += "$n did not reach the NAS stand-in" ; continue }
-    if ((Get-FileHash "$t\src\$n").Hash -ne (Get-FileHash "$t\nas\Films\Test\$n").Hash) { $fail += "$n differs on the NAS stand-in" }
+    $expected = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$t\src\$n"))
+    $actual = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$t\nas\Films\Test\$n"))
+    if ($expected -cne $actual) { $fail += "$n differs on the NAS stand-in" }
     if (-not (Test-Path "$t\src\$n")) { $fail += "$n original was removed" }
   }
   if (Get-ChildItem "$t\outbox" -Recurse -Force) { $fail += 'outbox is not empty after the copy' }
@@ -28,7 +33,14 @@ try {
   if (-not (Test-Path "$t\outbox\Films\Test\small.txt")) { $fail += 'a file that could not be copied left the outbox' }
   if (-not ((Get-Content "$t\log.txt" -Tail 1) -match 'ERROR')) { $fail += 'an unreachable NAS was not logged as an error' }
 } finally {
-  Remove-Item -LiteralPath $t -Recurse -Force   # plain files only, no links that point outside it
+  $testRoot = (Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName.TrimEnd('\')
+  $fixture = (Get-Item -LiteralPath $t)
+  if ($fixture.Parent.FullName.TrimEnd('\') -ne $testRoot -or
+      ($fixture.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+      (Get-ChildItem -LiteralPath $fixture.FullName -Recurse -Force -Attributes ReparsePoint)) {
+    throw "Refusing to remove an unsafe NAS fixture path: $t"
+  }
+  Remove-Item -LiteralPath $fixture.FullName -Recurse -Force
 }
 if ($fail) { $fail | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }
 Write-Host 'selftest: all checks passed' -ForegroundColor Green
