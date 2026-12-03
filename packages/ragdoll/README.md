@@ -343,6 +343,8 @@ const again = Ragdoll.attach(physics, ragdollOptions(JSON.parse(saved), otherMod
 
 `addRagdollBalance(ragdoll, motors, {feet})` keeps a powered character on its feet, on its own legs. It watches the capture point of the centre of mass, the spot a step must reach to stop the fall, and swings a foot there; two-bone maths sets each leg from where the hips should be to where its foot is. The weight goes down the stance legs as torque pairs at knee and ankle, held to what the sole can answer as it lies now, through a step too, so no outside force holds it up and a stance foot is not turned onto its heel.
 
+The [balance regression](tests/balance.test.js) checks that a powered 30 kg ragdoll steps after a 1 m/s forward disturbance and that both feet transmit its weight to the floor after recovery with `carry: 0`. Balance here applies to the powered ragdoll and its configured foot colliders. A seated glTF support pose has separate geometry checks and does not run this controller.
+
 ```ts
 import { Ragdoll } from 'margoengine/ragdoll';
 import { addRagdollBalance } from 'margoengine/ragdoll/balance';

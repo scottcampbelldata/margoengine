@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { axisAngleToQuaternion, rotateByQuaternion } from '@margoengine/math/quat';
 import { Physics } from '@margoengine/physics';
 import { bindGLTFCollisionSurfaces, placeGLTFOnSupport, verifyGLTFSupport } from '@margoengine/gltf/physics';
 import { setMeshSource } from '../../shared/mesh-source.js';
@@ -125,4 +126,49 @@ test('a thin obstacle before support cannot be crossed within the resting contac
   assert.throws(() => placeGLTFOnSupport(subject.model, chair.colliders[0], { loadBearing: [subject.colliders[0]] }),
     /blocked by shim/);
   assert.equal(subject.model.root.position.y, 0.93);
+});
+
+test('a turning physics cast finds the wall between two clear support poses', async (t) => {
+  await Physics.load();
+  using physics = new Physics(null);
+  const { model } = room(physics);
+  const chair = model('chair', [['seat', [-0.3, 0.45, -0.3], [0.3, 0.55, 0.3]]]);
+  const wall = model('room', [['thin wall', [0.485, 0.75, -0.12], [0.49, 0.95, 0.12]]]);
+  const person = model('person', [
+    ['pelvis', [-0.13, 0, -0.15], [0.13, 0.2, 0.15]],
+    ['arm', [0.13, 0.28, -0.025], [0.5, 0.32, 0.025]],
+  ], [0, 0.55, 0]);
+  const options = { loadBearing: [person.colliders[0]] };
+  const arm = person.model.primitives[1];
+  arm.deformed = {};
+  const up = [0, 1, 0];
+  const setArm = (angle, revision) => {
+    const rotation = axisAngleToQuaternion(up, angle);
+    const posed = arm.vertices.slice();
+    for (let i = 0; i < posed.length; i += 20)
+      posed.set(rotateByQuaternion([posed[i], posed[i + 1], posed[i + 2]], rotation), i);
+    setPoseSource(arm, () => ({ revision, vertices: posed }));
+  };
+  const angle = Math.PI / 3;
+  const duration = 1 / 24;
+  setArm(-angle, 1);
+  assert.doesNotThrow(() => verifyGLTFSupport(person.model, chair.colliders[0], options));
+  setArm(angle, 2);
+  assert.doesNotThrow(() => verifyGLTFSupport(person.model, chair.colliders[0], options));
+  setArm(0, 3);
+  assert.throws(() => verifyGLTFSupport(person.model, chair.colliders[0], options), /Posed surfaces interpenetrate/);
+
+  const rotation = axisAngleToQuaternion(up, -angle);
+  const [x, y, z] = rotateByQuaternion([0.315, 0, 0], rotation);
+  const hit = physics.shapeCastNonlinear(
+    { shape: 'box', halfExtents: [0.185, 0.02, 0.025] },
+    [x, y + 0.85, z],
+    rotation,
+    { centerOfMass: [-0.315, 0, 0], linearVelocity: [0, 0, 0], angularVelocity: [0, 2 * angle / duration, 0] },
+    duration,
+    { excludeSensors: true, excludeCollider: person.colliders[1] },
+  );
+  assert.equal(hit?.collider, wall.colliders[0]);
+  assert.ok(hit.distance > 0 && hit.distance < duration / 2);
+  t.diagnostic('Wall contact ' + (hit.distance * 1000).toFixed(2) + ' ms into a 24 fps frame');
 });

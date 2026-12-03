@@ -67,6 +67,43 @@ rtest(
   },
 );
 
+rtest('the floor supports the full ragdoll weight through its feet after push recovery', async (t) => {
+  const { rig, ragdoll, keeper, push, feet } = await standing({ carry: 0 });
+  const { physics } = rig;
+  try {
+    const floor = physics.getColliders().find((collider) => collider.body.type === 'fixed');
+    assert.ok(floor, 'the world has a floor collider');
+    const footBodies = new Set(feet.map((node) => ragdoll.part(node).body));
+    const footImpulses = new Map(Array.from(footBodies, (foot) => [foot, 0]));
+    const weight = ragdoll.bones.reduce((sum, { body }) => sum + body.mass, 0) * -physics.gravity[1];
+    const sampleSteps = 60;
+    const timestep = physics.fixedTimestep;
+    rig.frames(180);
+    const stepsBefore = keeper.steps;
+    push(0, 1);
+    rig.frames(240);
+    assert.ok(keeper.steps > stepsBefore, 'the ragdoll steps to recover');
+    assert.equal(keeper.state, 'standing');
+    assert.equal(keeper.carried, 0, 'no external balance assist');
+    const off = physics.on('contactforce', ({ colliderA, colliderB, bodyA, bodyB, impulse }) => {
+      const other = colliderA === floor ? bodyB : colliderB === floor ? bodyA : null;
+      if (footBodies.has(other)) footImpulses.set(other, footImpulses.get(other) + impulse);
+    });
+    try {
+      rig.frames(sampleSteps, timestep);
+    } finally {
+      off();
+    }
+    const loads = [...footImpulses.values()];
+    const reaction = loads.reduce((sum, load) => sum + load, 0) / (sampleSteps * timestep);
+    assert.ok(loads.every((load) => load > 0), 'both feet carry weight');
+    assert.ok(Math.abs(reaction - weight) < 0.02 * weight, reaction + ' N reaction for ' + weight + ' N weight');
+    t.diagnostic('Floor reaction ' + reaction.toFixed(2) + ' N for ' + weight.toFixed(2) + ' N body weight');
+  } finally {
+    rig.dispose();
+  }
+});
+
 // A motor holds a limb against its weight from where the limb's mass lies. As a rod along each bone, Knight's neck reckoned
 // 0.0028 kg m2 against 0.96, its cap lost to the weight of the head, and the head fell to its cone limit.
 for (const name of ['Knight', 'Barbarian', 'Ranger', 'Rogue', 'Mage'])
