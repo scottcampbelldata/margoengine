@@ -7,10 +7,18 @@ import {createStage} from '@margoengine/stage';
 import {loadGLTF} from '@margoengine/gltf/pbr';
 import {Physics} from '@margoengine/physics';
 import {bindGLTFCollisionSurfaces} from '@margoengine/gltf/physics';
+import {Sky} from '@margoengine/sky';
+import {addLights} from '@margoengine/stage/lights';
+import {Tonemap} from '@margoengine/tonemap';
+import {FXAA} from '@margoengine/post/fxaa';
 const stage = await createStage('#viewport',{controls:false});
 const model = await loadGLTF(stage.engine,'/tools/shot/test/physical-stage.gltf');
 await Physics.load();
 const world = Physics.attach(stage.engine);
 bindGLTFCollisionSurfaces(model,world);
+Sky.attach(stage.engine, { hours: 16, timeScale: 0 });
+await addLights(stage, [{ type: 'point', position: [0, 2, 1], intensity: 12 }]);
+Tonemap.attach(stage.engine, { curve: 'neutral', exposure: -0.5 });
+FXAA.attach(stage.engine);
 globalThis.showcase = stage;
 </script></body></html>

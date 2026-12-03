@@ -1,8 +1,8 @@
 // Dev GPU regression. Writes only into the fresh, caller-provided output directory.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { parseShot } from '../shot-file.mjs';
 import { shoot } from '../render.mjs';
 import { encodeShot, encodeEdit } from '../encode.mjs';
@@ -11,8 +11,16 @@ import { encodeWav } from '@margoengine/audio/wav';
 import { decodePNG } from '@margoengine/headless/compare';
 import { captureAuthority, frameSourceDigest, verifyFrameEvidence } from '../capture-record.mjs';
 
-if (process.argv.length !== 3) throw Error('Expected a fresh output directory');
-const out = resolve(process.argv[2]);
+if (process.argv.length !== 3) throw Error('Expected a fresh output directory or --runner');
+const runnerRoot = process.argv[2] === '--runner' ? realpathSync(process.env.MARGO_RENDERS ?? 'C:\\MargoRenders') : null;
+const scratch = runnerRoot ? realpathSync(mkdtempSync(join(runnerRoot, 'Physical Capture Verification '))) : null;
+if (scratch && dirname(scratch) !== runnerRoot) throw Error('Physical capture scratch path escaped the render root');
+using cleanup = {
+  [Symbol.dispose]() {
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
+  },
+};
+const out = scratch ? join(scratch, 'capture') : resolve(process.argv[2]);
 if (existsSync(out)) throw Error('Expected a new output directory');
 const shot = parseShot({
   format: 'margo-cutscene',
