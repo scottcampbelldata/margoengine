@@ -1,5 +1,6 @@
 import type { EngineKernel } from '@margoengine/core';
 import { engineRuntime } from '@margoengine/core/extension';
+import { Reflector } from '@margoengine/environment/reflector';
 import { SSR, type SSROptions } from '@margoengine/post/ssr';
 import { PostStack } from '@margoengine/post/stack';
 import { contactWitnessDistance, contactWitnessFacesSource } from '../../shared/contact-witness.js';
@@ -7,6 +8,7 @@ import { fault } from '../../shared/errors.js';
 import { Water, type WaterOptions } from './index.js';
 import { WaterExclusions, type WaterExclusionVolume } from './exclusions.js';
 import { WaveQuery, type WaveSample } from './query.js';
+import { WaterReflection } from './reflector.js';
 import { surfacePass } from './surface-pass.js';
 
 /** Open Water uses built-in waves and optics in production. Defaults are Water's. */
@@ -74,6 +76,14 @@ function bedExclusions(model: ProductionWaterBed): readonly WaterExclusionVolume
   return volumes as WaterExclusionVolume[];
 }
 
+function planarReflection(model: ProductionWaterBed): boolean {
+  const extras = model.asset.doc.extras as { margo?: { waterReflection?: unknown } } | undefined;
+  const mode = extras?.margo?.waterReflection;
+  if (mode !== undefined && mode !== 'planar')
+    throw fail("An authored waterReflection must be 'planar', or omitted.");
+  return mode === 'planar';
+}
+
 /** Check a submitted finite Water draw against the current rigid colliders of its authored bed. */
 export async function verifyProductionWater(engine: EngineKernel, options: { signal?: AbortSignal } = {}): Promise<number> {
   const attached = checks.get(engine);
@@ -87,21 +97,34 @@ export function addProductionWater(
   engine: EngineKernel, bed: ProductionWaterBed, options: ProductionWaterOptions = {}, sky?: ProductionWaterSky,
 ): Water {
   const faces = bedFaces(bed), exclusions = bedExclusions(bed);
-  const ssr = options.screenSpaceReflection ? new SSR(options.screenSpaceReflection) : undefined;
+  const planar = planarReflection(bed);
+  if (planar && options.horizon) throw fail('Water planar reflection requires a finite surface.');
+  const planeSize = planar ? options.size ?? [100, 100] as const : undefined;
+  const reflection = options.screenSpaceReflection;
+  const ssr = planar ? new SSR({ ...reflection, enabled: false }) : reflection ? new SSR(reflection) : undefined;
   const stack = ssr ? PostStack.attach(engine, [ssr]) : undefined;
   let water: Water | undefined;
+  let reflector: Reflector | undefined;
   try {
     water = Water.attach(engine, {
-      size: options.size, height: options.height, segments: options.segments, waves: options.waves, wind: options.wind,
+      size: planeSize ?? options.size, height: options.height, segments: options.segments, waves: options.waves, wind: options.wind,
       color: options.color, foamDistance: options.foamDistance, contactFoam: options.contactFoam,
       refractionEdgeFade: options.refractionEdgeFade, whitecaps: options.whitecaps, streaks: options.streaks, chop: options.chop,
       horizon: options.horizon, far: options.far, reflection: sky && (() => sky.reflectionTexture),
       depth: stack && (() => stack.depthTexture), sceneColor: stack && (() => stack.sceneTexture),
     });
     if (exclusions) WaterExclusions.attach(engine, { surface:water, volumes:exclusions });
-    ssr?.add(water);
+    if (planeSize) {
+      reflector = Reflector.attach(engine, { width: planeSize[0], height: planeSize[1], captureOnly: true, roughness: 1 });
+      reflector.node.setPosition([0, options.height ?? 0, 0]);
+      reflector.node.setRotation([-Math.PI / 2, 0, 0]);
+      WaterReflection.attach(engine, { surface: water, reflector, contactHardening: true, distortion: .03 });
+      const capture = reflector;
+      water.onDispose(() => capture.dispose());
+    } else ssr?.add(water);
   } catch (error) {
     water?.dispose();
+    reflector?.dispose();
     stack?.dispose();
     throw error;
   }

@@ -1303,6 +1303,19 @@ addProductionWater(engine, bed, {
 
 The shot tool checks the current wave draw and the solver's bed contact in every subframe. `screenSpaceReflection` installs the built-in SSR and HDR refraction stack. For a horizon view, the regular grid covers the authored contact witnesses and the curved far grid continues the view beyond it.
 
+For calm, finite water with static reflecting geometry and a moving camera,
+put `"waterReflection": "planar"` in the glTF bed's `extras.margo`. The attachment keeps HDR
+refraction and replaces the screen-space trace with an owning
+`@margoengine/environment/reflector` capture of the same scene and sky.
+Offscreen structures can appear, and the live wave normals distort the
+capture. The projected cone uses capture depth to keep nearby contacts
+sharper. The capture updates before each paired scene render. It has the
+normal planar capture limits, including a previous-pose reflection if a
+reflecting object changes during the render's physics step. Rendering
+directly with a custom loop still needs a frame callback or an explicit
+[Reflector capture](../environment/README.md). The mode uses render-to-texture
+projection. [Segal et al., 1992](https://doi.org/10.1145/142920.134071)
+
 ### Wave queries
 
 Import `WaveQuery` from `@margoengine/water/query`. Capture a rendered `Water`
