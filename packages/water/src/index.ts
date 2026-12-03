@@ -50,7 +50,7 @@ import { surfaceContact } from './contact-foam.js';
 import { publishSurfaceDepth } from '../../shared/surface-depth.js';
 import { publishReactiveMask } from '../../shared/reactive-mask.js';
 import { unjitteredCamera } from '../../shared/temporal-camera.js';
-import { ssrOpenWater } from '../../shared/ssr-surface.js';
+import { ssrWater } from '../../shared/ssr-surface.js';
 import {
   skyCoordinates,
   skyTexture,
@@ -1522,7 +1522,7 @@ function captureShader(code: string, declarations: string): string {
   // Any other effect (SceneTargets, MeshBlend, LightBounce) declares its own MargoSSR and `margoSSR(n, v, base, metal,
   // rough)`: the water hands it its surface (normal, body colour with the foam it shows, roughness, not metal).
   const tail = ssrOutputs.test(declarations)
-    ? `let keep=reflection*(1.0-shown);_=body;_=glint*shade;return MargoSSR(vec4f(skyColor(reflect(-v,n),rough)*keep,rough),vec4f(vec3f(keep),1),vec4f(n*0.5+0.5,select(1.0,${ssrOpenWater},HORIZON)));`
+    ? `let keep=reflection*(1.0-shown);_=body;_=glint*shade;return MargoSSR(vec4f(skyColor(reflect(-v,n),rough)*keep,rough),vec4f(vec3f(keep),1),vec4f(n*0.5+0.5,${ssrWater}));`
     : `_=body;_=glint*shade;_=reflection;${declarations.includes('var<private> margoPosition') ? 'margoPosition=i.world;' : ''}return margoSSR(n,v,mix(frame.color.rgb,foamColor,shown),0.0,rough);`;
   // The surface emits these boundaries. The material pass shares the normal and volume above them while
   // refraction, foam, fog and colour mapping remain free to change the beauty output.

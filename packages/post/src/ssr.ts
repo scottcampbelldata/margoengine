@@ -10,7 +10,7 @@ import type { StackHost, StackStage, StageOutput } from '../../shared/stack.js';
 import { PostStack } from './stack.js';
 import { displayFor, displayShader, premultipliedCanvas } from '../../shared/display.js';
 import { reflectionConeLevelShader } from '../../shared/reflection-cone.js';
-import { ssrOpenWater } from '../../shared/ssr-surface.js';
+import { ssrWater } from '../../shared/ssr-surface.js';
 import {
   vertex,
   reduceShader,
@@ -159,14 +159,14 @@ let below=dot(r,g);if(below<0.0){return r-2.0*below*g;}
 return r;
 }
 `;
-// The open sea already includes the return from unresolved water facets in its own reflection. Treating those
+// Water already includes the return from unresolved water facets in its own reflection. Treating those
 // same facets as opaque screen-space hits subtracts that sky and feeds the water its own, already resolved colour.
-// The ray can continue across the sheet to opaque geometry. Diffuse tracing and finite reflectors keep their hits.
-const reflectionFacing = `fn margoOpenWater(q:vec2i)->bool {
-  return abs(textureLoad(normals,q,0).a-(${ssrOpenWater}))<0.1;
+// The ray can continue across the sheet to opaque geometry. Other reflectors and diffuse tracing keep their hits.
+const reflectionFacing = `fn margoWater(q:vec2i)->bool {
+  return abs(textureLoad(normals,q,0).a-(${ssrWater}))<0.1;
 }
-fn reflectionFacing(q:vec2i,r:vec3f,openWater:bool)->bool {
-  return !(openWater&&margoOpenWater(q))&&facing(q,r);
+fn reflectionFacing(q:vec2i,r:vec3f,water:bool)->bool {
+  return !(water&&margoWater(q))&&facing(q,r);
 }
 `;
 const compositeShader =
@@ -190,7 +190,7 @@ if(u.b.w>0.5&&m.a>0.5&&rough<=u.a.z&&d>0.0){
 let px=vec2f(q)+0.5;let p=world(px,d);let v=normalize(world(px,1.0)-p);
 let n=normalize(textureLoad(normals,q,0).xyz*2.0-1.0);let r=margoBounce(q,p,v,reflect(-v,n));let toward=dot(r,v);
 if(toward<0.5){
-let openWater=margoOpenWater(q);
+let water=margoWater(q);
 ${reflectionMarch}if(hit){
 let h=o+dir*t;let hq=vec2i(h.xy);let hp=world(vec2f(hq)+0.5,textureLoad(depth,hq,0));let hn=textureLoad(normals,hq,0).xyz*2.0-1.0;
 let f=(1.0-smoothstep(0.0,0.5,toward))*(1.0-smoothstep(0.0,0.3,dot(hn,r)))*(1.0-smoothstep(u.a.z*0.5,u.a.z,rough))
@@ -252,7 +252,7 @@ let p1=radius*cos(phi);let p2=mix(sqrt(max(0.0,1.0-p1*p1)),radius*sin(phi),blend
 let nh=p1*ta+p2*tb+sqrt(max(0.0,1.0-p1*p1-p2*p2))*vh;let ne=normalize(vec3f(a*nh.x,a*nh.y,max(nh.z,0.0)));
 let r=margoBounce(q,p,v,reflect(-v,t1*ne.x+b1*ne.y+n*ne.z));let toward=dot(r,v);
 if(dot(r,n)>0.0&&toward<0.5){
-let openWater=margoOpenWater(q);
+let water=margoWater(q);
 ${reflectionMarch}if(hit){
 let h=o+dir*t;let hq=vec2i(h.xy);let hp=world(vec2f(hq)+0.5,textureLoad(depth,hq,0));let hn=textureLoad(normals,hq,0).xyz*2.0-1.0;
 let f=(1.0-smoothstep(0.0,0.5,toward))*(1.0-smoothstep(0.0,0.3,dot(hn,r)))

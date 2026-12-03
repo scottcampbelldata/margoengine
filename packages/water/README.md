@@ -127,7 +127,11 @@ depth for its attenuation. If no bed is visible, Water uses the approximate
 deep-water fallback. Confirmed hits near the edge blend into that same
 fallback. The viewport-bounded search follows
 [McGuire and Mara, 2014, §3](https://jcgt.org/published/0003/04/04/).
-When `horizon: true` and Water is registered with SSR, the screen-space march can reflect solid objects across the open surface but cannot hit the same open-water surface again. At a low viewing angle the rippled shading normal can otherwise turn neighbouring pixels into false opaque hits, replacing sky with already shaded water and leaving thin dark bands. The analytic sky term already includes the return from unresolved wave facets. The finite-water path retains its ordinary reflection targets. See [Heitz, 2014](https://jcgt.org/published/0003/02/03/) for the distinction between masking and the light returned by other microfacets.
+When Water is registered with SSR, the screen-space march can reflect solid objects across finite and open surfaces.
+Water-to-water hits are omitted because the analytic sky term already includes the return from unresolved wave facets.
+At a low viewing angle the rippled normal can otherwise turn neighbouring pixels into false opaque hits, replacing
+sky with already shaded water and leaving thin bands. Reflections of a water surface in a solid mirror still work.
+See [Heitz, 2014](https://jcgt.org/published/0003/02/03/) for microfacet masking.
 
 See [screen-space water refraction](../../docs/limits.md#above-water-screen-space-refraction)
 for the capture limits.

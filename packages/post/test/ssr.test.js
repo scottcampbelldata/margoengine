@@ -257,7 +257,7 @@ test('stochastic rough reflections: a GGX-sampled trace and a reprojected resolv
   assert.deepEqual(h.live(), []);
 });
 
-test('SSR passes through other open-water pixels while keeping ordinary targets', () => {
+test('SSR passes through water pixels from water sources while keeping ordinary targets', () => {
   const h = harness(), ssr = new SSR({ stochastic:true });
   h.engine.use(new PostStack([ssr]));
   try {
@@ -265,10 +265,10 @@ test('SSR passes through other open-water pixels while keeping ordinary targets'
     assert.equal(codes.length, 2, 'both mirror and stochastic paths march rays');
     for (const code of codes) {
       assert.match(code, /textureLoad\(normals,q,0\)\.a-\(2\.0\/3\.0\)/);
-      assert.match(code, /return !\(openWater&&margoOpenWater\(q\)\)&&facing\(q,r\);/);
-      assert.match(code, /let openWater=margoOpenWater\(q\);/);
-      assert.equal(code.match(/&&reflectionFacing\(vec2i\(cell\),r,openWater\)/g)?.length, 2,
-        'skip a hit on the open sheet even at a depth crossing');
+      assert.match(code, /return !\(water&&margoWater\(q\)\)&&facing\(q,r\);/);
+      assert.match(code, /let water=margoWater\(q\);/);
+      assert.equal(code.match(/&&reflectionFacing\(vec2i\(cell\),r,water\)/g)?.length, 2,
+        'skip a water-to-water hit even at a depth crossing');
     }
   } finally {
     ssr.dispose();

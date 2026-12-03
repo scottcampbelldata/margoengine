@@ -159,4 +159,4 @@ t=next;if(up&&(failed&(1u<<u32(level+1)))==0u){level=min(level+1,top);}
 }
 
 export const march = marchWith('facing(vec2i(cell),r)');
-export const reflectionMarch = marchWith('reflectionFacing(vec2i(cell),r,openWater)');
+export const reflectionMarch = marchWith('reflectionFacing(vec2i(cell),r,water)');
