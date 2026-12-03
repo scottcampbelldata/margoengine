@@ -2017,6 +2017,37 @@ async function coupleAssembly(model, scenery) {
 ```
 
 The importer creates one rigid world and advances it and the granular solver from the same fixed clock before drawing. The solver reads the actual imported hull's vertices and friction and transfers its reaction back to that body. Read `assembly.granular` for material-point samples and contact impulses. Bind the model and its scenery before the first draw. The normal contact and swept-pose verification remains active. A granular record takes its own world. Its material points and reaction forces alone supply no drawn soil surface, axle constraint, or load-bearing certificate for a sleeping rigid body. Rendered sediment with changing geometry requires a corresponding surface binding. [Hu et al., MLS-MPM](https://yuanming.taichi.graphics/publication/2018-mlsmpm/) · [Granular solver](../physics/README.md)
+
+### Authored wrapped ropes
+
+Place `extras.margo.wrappedRope` on the glTF document. Give it `nodes` in rope order, with `node` (a glTF node
+index with an authored solid rigid body) and `point` (the attachment in that node's local coordinates). Give it
+one entry in `wraps` per span. Use `null` for a straight span. A cylindrical wrap names its solid body node and
+supplies `center`, a local unit `axis`, the radius to the line's centre, a `turn` of 1 or −1 and optional
+`friction`. For example, a line over body 2 from body 0 to body 1 reads:
+
+```json
+{
+  "nodes": [{"node": 0, "point": [0, 0, 0]}, {"node": 1, "point": [0, 0.1, 0]}],
+  "wraps": [{"node": 2, "center": [0, 0, 0], "axis": [1, 0, 0], "radius": 0.12, "turn": 1, "friction": 0.3}]
+}
+```
+
+```js
+import { applyGLTFPhysics } from '@margoengine/gltf/physics';
+
+async function useHoist(model) {
+  const assembly = await applyGLTFPhysics(model);
+  return { assembly, loadOnRope: () => assembly.wrappedRope?.tension(0) };
+}
+```
+
+The two-way solver and the imported rigid bodies share the same committed 60 Hz clock. The wrapper uses the
+body's transforms and requires a solid modeled boundary, with uniform positive scale on circular wraps. The
+binding requires its own world and cannot also take `extras.margo.granular`. It exports forces and the current
+taut path through `wrappedRope`. The import adds no visible geometry and certifies no contact for a drawn
+line. A line's independent contact/sweep checks still need to receive its actual drawn boundary.
+[Sueda et al., 2011, §5.2](https://www.cs.ubc.ca/sites/default/files/research/papers/2011/05/strands2preprint.pdf)
 The package checks more than a named contact vertex. Candidate component pairs come from Margo Physics' AABB query. On the current pose it queries each mesh's edges against the other collider, and projects vertices against closed oriented shells to detect enclosure. Closed topology uses Margo's welded vertices and paired half-edges. The reference surface is declared once by the model document's `extras.margo.worldAnchor` node index. Other supported and attached objects must reach that reference through verified contacts. [Mirtich, Fast and Accurate Computation of Polyhedral Mass Properties (1996)](https://people.eecs.berkeley.edu/~jfc/mirtich/massProps.html)
 
 The posed-overlap check uses the physics world to find candidate bodies and the Margo triangle BVH to identify intersecting faces on their current surfaces. It refits the hierarchy after deformation. This works above the physics query's 4,096-triangle feature-label limit. Candidate faces undergo a plane and interval intersection test so two parts may touch at one point. The comparison uses 0.1 mm spatial tolerance. The geometric method follows [Möller, A Fast Triangle-Triangle Intersection Test](https://web.stanford.edu/class/cs277/resources/papers/Moller1997b.pdf).
