@@ -2809,9 +2809,12 @@ export class Water implements EnginePlugin {
     const river = riverKernels.get(this),
       solver = waterSolvers.get(this),
       showSurf = !!this.options.terrain && !this.options.still && !river && !solver;
-    const format = `${effectKey}:${c.format}:${samples}:${depth.format}:${!!shadows}${fog ? ':fog' : ''}${showSurf ? ':surf' : ''}`;
+    // HDR refraction already accounts for the opaque picture and writes alpha 1. A redundant over blend can make
+    // overlapping Water fragments on NVIDIA's multisampled path differ between otherwise identical submissions.
+    const opaqueRefraction = samples === 4 && !!scene;
+    const format = `${effectKey}:${c.format}:${samples}:${depth.format}:${!!shadows}${fog ? ':fog' : ''}${showSurf ? ':surf' : ''}${opaqueRefraction ? ':opaque' : ''}`;
     if (this.format !== format) {
-      const blends = !c.format.endsWith('32float');
+      const blends = !opaqueRefraction && !c.format.endsWith('32float');
       // Shadow sampling goes after the surface functions, which GPU probes compile on their own.
       let code =
         shader

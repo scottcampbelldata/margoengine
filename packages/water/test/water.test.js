@@ -391,6 +391,10 @@ for (const [samples, kind] of [
       frame();
       const borrow = samples === 4 && kind === 'resolved',
         sampled = water.view.groups[0].entries.find((e) => e.binding === 6).resource.texture;
+      const surface = h.pipelines.find((pipeline) => pipeline.fragment?.targets?.length === 4);
+      assert.ok(surface, 'Water must build its color and mask pipeline');
+      assert.ok(surface.fragment.targets.every((target) => !!target.blend === (samples === 1)),
+        'multisampled HDR refraction already resolves transmission and must write without blending');
       assert.equal(sampled, borrow ? scene : water.captured);
       assert.notEqual(
         sampled,

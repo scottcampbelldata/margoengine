@@ -6,17 +6,19 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-12-03 · Water pixels can differ between 4× MSAA replays on NVIDIA
+### Fixed 2026-12-03 · Opaque HDR refraction could differ between 4× MSAA replays on NVIDIA
 
 - **Repro**  On the RTX A6000 in Edge, replay a 1920 × 1080 shot of finite, rippled production Water over a modeled
   canal at 4× MSAA. All three checked frames differed. Across the first frame, 1,318 of 6,220,800 RGB values differed,
   and all differences were on the water. The water-bed and solid contact checks passed both replays.
-- **Cause**  The difference is specific to the multisampled path in this repro. With the same camera, time, asset and
-  water settings, removing SSR or FXAA independently left the difference, while a single sample matched across all
-  three frames. This is consistent with the [NVIDIA blend repeatability limit](limits.md#repeatable-pictures-of-folded-translucent-surfaces-on-nvidia-kb5700f-2026-11-11).
-  The particular Water pipeline operation is still under investigation.
-- **Production capture**  Render at twice the output width and height with one scene sample. The shot tool resolves
-  the four shaded source pixels to each output pixel and checks the same solver evidence and byte-exact replay.
+- **Cause**  Water enabled premultiplied blending even when an HDR scene-color texture gave it all the light below
+  the water and every fragment wrote alpha 1. Removing just the Water color pipeline's hardware blend made the
+  canal and lagoon each match across all three tested frames on the same RTX A6000 with MSAA and reflections active.
+- **Fix**  Use the opaque pipeline for multisampled HDR refraction. Waters that show the underlying scene through
+  hardware blending remain subject to the [NVIDIA blend repeatability limit](limits.md#repeatable-pictures-of-folded-translucent-surfaces-on-nvidia-kb5700f-2026-11-11).
+  Rendering at twice the output width and height with one scene sample also passed the solver and exact replay checks.
+- **Regression**  The HDR refraction cases in `packages/water/test/water.test.js` check the blend state for borrowed
+  and copied scene color at four samples and the single-sample control.
 
 ### Fixed 2026-12-03 · SSR could overwrite opaque foreground without a material capture
 
