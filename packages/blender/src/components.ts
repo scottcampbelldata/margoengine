@@ -211,9 +211,6 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
       if (shape === 'mesh' && body === 'dynamic')
         bad(
           'margo:collider',
-    'margo:contact',
-    'margo:contactTarget',
-    'margo:contactPoints',
           'hull or decomposition on a dynamic body (a mesh collider is for static and kinematic bodies)',
         );
       const [min, max] = meshBounds(asset.geometry[node.mesh as number]),
