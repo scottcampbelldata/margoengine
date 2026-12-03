@@ -6,7 +6,7 @@
 import { Engine, EngineKernel, Mesh, Scene } from "@margoengine/core";
 import { Engine, EnginePlugin, FrameGraph, Mesh, PassContext } from "@margoengine/core/extension";
 import { DracoDecodeOptions, TranscodedKTX2Result } from "@margoengine/decoders";
-import { ColliderOptions, JointOptions, Physics, PhysicsBody, PhysicsJoint } from "@margoengine/physics";
+import { ColliderOptions, JointOptions, Physics, PhysicsBody, PhysicsCollider, PhysicsJoint, ShapeCastHit } from "@margoengine/physics";
 import { Splats } from "@margoengine/splats";
 
 export interface GLTFCollisionSurfaces {
@@ -36,6 +36,12 @@ export interface GLTFPhysicsOptions {
     physics?: Physics;
 }
 
+export interface GLTFSupportOptions {
+    readonly loadBearing: readonly PhysicsCollider[];
+    readonly down?: readonly [number, number, number];
+    readonly maxDistance?: number;
+}
+
 export interface GLTFTrigger {
     nodeIndex: number;
     body: PhysicsBody;
@@ -60,12 +66,16 @@ export function filterMasks(filters: readonly Filter[]): {
 
 export function jointOptions(_arg0: JointDef, notes?: string[]): Pick<GenericOptions, 'locked' | 'limits' | 'motors'>;
 
+export function placeGLTFOnSupport(model: PBRModel, receiver: PhysicsCollider, options: GLTFSupportOptions): ShapeCastHit;
+
 export function shapeCollider(shape: ImplicitShape, scale: Vec3): {
     collider: ColliderOptions;
     note?: string;
 };
 
 export function verifyGLTFSceneContacts(engine: Engine): number;
+
+export function verifyGLTFSupport(model: PBRModel, receiver: PhysicsCollider, options: GLTFSupportOptions): ShapeCastHit;
 
 // Not exported from this entry, but used by the exports above:
 

@@ -12,6 +12,25 @@ import { margoError } from '../../shared/errors.js';
 import { physicsMaterial, type PhysicsMaterialDocument } from './physics-material.js';
 import type { PBRModel, PBRPrimitive } from './pbr.js';
 
+/** @internal Reused by glTF placement and by the scene contact verifier. */
+export interface BoundCollisionSurface {
+  sync: () => number;
+  body: PhysicsBody;
+  physics: Physics;
+  positions: Float32Array;
+  indices: Uint32Array;
+  closed: boolean;
+  version: () => number;
+  changed: () => boolean;
+}
+
+const collisionSurfaceKey = Symbol.for('margoengine.model-collision-surfaces.v1');
+/** @internal Keep the renderer and physics entry points on the same live model bindings. */
+export function collisionSurfaceRegistry(): WeakMap<object, BoundCollisionSurface> {
+  const global = globalThis as unknown as Record<symbol, WeakMap<object, BoundCollisionSurface>>;
+  return (global[collisionSurfaceKey] ??= new WeakMap());
+}
+
 /** Mesh boundaries owned by a caller's physics world, in model primitive order. */
 export interface GLTFCollisionSurfaces {
   readonly bodies: readonly PhysicsBody[];
@@ -42,24 +61,7 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
   };
   const records: SurfaceRecord[] = [];
   const bodies: PhysicsBody[] = [];
-  const key = Symbol.for('margoengine.model-collision-surfaces.v1');
-  const global = globalThis as unknown as Record<
-    symbol,
-    WeakMap<
-      object,
-      {
-        sync: () => number;
-        body: PhysicsBody;
-        physics: Physics;
-        positions: Float32Array;
-        indices: Uint32Array;
-        closed: boolean;
-        version: () => number;
-        changed: () => boolean;
-      }
-    >
-  >;
-  const registry = (global[key] ??= new WeakMap());
+  const registry = collisionSurfaceRegistry();
   let disposed = false;
   const dispose = () => {
     if (disposed) return;

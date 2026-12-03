@@ -72,7 +72,7 @@ function insideSurface(from, into) {
   return false;
 }
 
-export function verifyPosedOverlap(bodies) {
+export function verifyPosedOverlap(bodies, subject) {
   const visited = new Set();
   for (const [body, entry] of bodies) {
     visited.add(body);
@@ -80,7 +80,7 @@ export function verifyPosedOverlap(bodies) {
     const box = body.colliders[0].aabb();
     for (const other of record.physics.intersectAabb(box.min, box.max)) {
       const second = bodies.get(other);
-      if (!second || visited.has(other)) continue;
+      if (!second || visited.has(other) || (subject && subject.has(body) === subject.has(other))) continue;
       const target = second.record;
       let cache = clearPairs.get(record);
       if (!cache) {

@@ -1975,3 +1975,22 @@ Each visible primitive needs a live boundary in the same solver world. Use `extr
 The package checks more than a named contact vertex. Candidate component pairs come from Margo Physics' AABB query. On the current pose it queries each mesh's edges against the other collider, and projects vertices against closed oriented shells to detect enclosure. Closed topology uses Margo's welded vertices and paired half-edges. The reference surface is declared once by the model document's `extras.margo.worldAnchor` node index. Other supported and attached objects must reach that reference through verified contacts. [Mirtich, Fast and Accurate Computation of Polyhedral Mass Properties (1996)](https://people.eecs.berkeley.edu/~jfc/mirtich/massProps.html)
 
 The posed-overlap check uses the physics world to find candidate bodies and the Margo triangle BVH to identify intersecting faces on their current surfaces. It refits the hierarchy after deformation. This works above the physics query's 4,096-triangle feature-label limit. Candidate faces undergo a plane and interval intersection test so two parts may touch at one point. The comparison uses 0.1 mm spatial tolerance. The geometric method follows [Möller, A Fast Triangle-Triangle Intersection Test](https://web.stanford.edu/class/cs277/resources/papers/Moller1997b.pdf).
+
+### Seat or ground a posed model
+
+`placeGLTFOnSupport` lowers a model in the direction of the world's gravity until a designated load-bearing surface meets a selected seat, floor or other support. The caller identifies the model surfaces that can carry its weight, such as the pelvis for sitting and soles for standing. Margo sweeps the whole posed model, including the limbs, along the same travel before moving it. A blocker, a missing collision boundary on visible geometry or an overlap with another visible model fails placement. The root position is restored if the settled pose fails validation.
+
+```js
+import { placeGLTFOnSupport, verifyGLTFSupport } from '@margoengine/gltf/physics';
+
+// Call with already-bound models. Indices refer to their glTF render primitives.
+function seatPerson(person, personBoundary, pelvisIndex, chairBoundary, cushionIndex) {
+  const cushion = chairBoundary.bodies[cushionIndex].colliders[0];
+  const pelvis = personBoundary.bodies[pelvisIndex].colliders[0];
+  const options = { loadBearing: [pelvis] };
+  placeGLTFOnSupport(person, cushion, options);
+  return () => verifyGLTFSupport(person, cushion, options);
+}
+```
+
+After a rig pose update, use the returned function to check support and the visible pose before rendering. The contact must oppose gravity and be within 0.5 mm of the selected surface. Placement travels at most 0.5 m by default. Pass `maxDistance` to change that range or `down` to specify a direction, including in a world with zero gravity. The caller selects or solves a joint pose with the rigging package. Placement translates that pose without changing joint angles. The sweep covers the translation and the pose check covers the instant at which it is called. Continuous joint rotation, balance, cushion compression and reaction forces require the corresponding rigging and dynamics solvers. Keep the [scene-wide production check](../../tools/shot/README.md) enabled for every frame.
