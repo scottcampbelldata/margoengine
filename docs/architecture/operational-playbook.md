@@ -1,3 +1,14 @@
+### Section 5 evidence for water material capture after optical changes (2026-12-03)
+
+Water constructs its material-capture fragment from the same declared boundaries as the color fragment. Previously
+the capture searched for a line that mixed sky with the body color. The offscreen refraction fade now composites
+the full volume there, so SSR and other material captures failed before they could draw. The color pass keeps its
+original output. The material pass keeps the surface position, normal, roughness and environment term used by the
+post effect.
+
+The focused regression in packages/water/test/water.test.js submits a material capture with default optics and
+with offscreen refraction fade. The separation of screen-hit visibility from the shaded reflection follows
+[McGuire and Mara, Efficient GPU Screen-Space Ray Tracing, 2014](https://jcgt.org/published/0003/04/04/).
 ### Section 5 evidence: Margo's film pages rendered natively on Dawn (render tool, 2026-12-02)
 
 Scott's Dawn exception (AGENTS.md, Clean room): the shot tool renders a film page in a Node process of its own on the

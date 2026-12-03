@@ -433,6 +433,10 @@ const seaOf = (wind: number | WaterWind) => {
 // sky (FOAM_OPEN on average, down to 0.75). The relief fades out where a pixel covers more than a lump, to its average.
 // Margo tuning, held to whitecaps.browser.mjs's look and whitecap-coverage's count: the lump sizes and slopes,
 // FOAM_DEPTH and FOAM_OPEN.
+const surfaceFragment = '@fragment fn fragment(i:Output)->Result{';
+const surfaceComposition = 'var color=mix(volume,skyColor(reflect(-v,n),rough),reflection)+glint*shade;';
+const surfaceOutput =
+  'return Result(vec4f(color,1.0-through),vec4f(foam,0,0,1),vec4f(reactive,0,0,1),vec4f(1,0,0,1));';
 const shader =
   waterFrame +
   oceanWaves +
@@ -1244,7 +1248,7 @@ fn skyColorBase(direction:vec3f,rough:f32)->vec3f {
 fn skyColor(direction:vec3f,rough:f32)->vec3f {return skyColorBase(direction,rough);}
 struct Result {@location(0) color:vec4f,@location(1) foam:vec4f,@location(2) reactive:vec4f,@location(3) surface:vec4f}
 ${displayShader}
-@fragment fn fragment(i:Output)->Result{
+${surfaceFragment}
  if(farCut(i.xz,i.width)){discard;}
  let pixel=vec2i(i.clip.xy);let waterDistance=linear(i.clip.z);let sceneDepth=textureLoad(depth,pixel,0);
  var gap=50.0;if(sceneDepth>0){gap=max(0.0,linear(sceneDepth)-waterDistance)*abs(frame.eye.y-i.world.y)/max(0.0001,waterDistance);}
@@ -1448,7 +1452,7 @@ ${displayShader}
   var skyLight=vec3f(ambient);if(hdr){skyLight=max(irradiance,skyLight);}else{skyLight=max(foamSky(),skyLight);}
   foamColor=foamLight(foamAlbedo,n,i.world.xz,shown,foamDepth,footprint,grainDetail,skyLight,frame.radiance.rgb*frame.sun.w*shade,frame.sun.xyz);
  }
- var color=mix(volume,skyColor(reflect(-v,n),rough),reflection)+glint*shade;
+ ${surfaceComposition}
  // The water under the layer still shows through it by the layer's two-way transmittance T^2 (Kubelka-Munk over a
  // substrate, the water's own reflectance too small for the interreflection term): thin lace is grey-green, not grey.
  let foamThrough=foamTransmit(foamAlbedo,foamDepth);
@@ -1467,7 +1471,7 @@ ${displayShader}
  for(var j=0u;j<u32(frame.settings.w);j++){travel=max(travel,sqrt(9.81/max(frame.waves[j].wave.w,1e-4)));}
  let reactive=smoothstep(0.25,1.0,travel*frame.cameraData.z/max(footprint,1e-6));
  // Water.surfaceTexture: 1 wherever the water is the surface drawn (KB-LOOK-TV-CREEKWATER1).
- return Result(vec4f(color,1.0-through),vec4f(foam,0,0,1),vec4f(reactive,0,0,1),vec4f(1,0,0,1));
+ ${surfaceOutput}
 }`;
 // With a shadow source its own filtered visibility (bind group 1) shades the surface; without one the light is unblocked.
 // SSR capture (`setCapture`): the same fragment, ending in what screen-space reflections replace: the sky reflection the
@@ -1477,9 +1481,6 @@ const SEE_THROUGH: GPUBlendState = {
   color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
   alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
 };
-const captureHead = '@fragment fn fragment(i:Output)->Result{',
-  captureTail =
-    /var color=mix\(body,skyColor\(reflect\(-v,n\),rough\),reflection\)\+glint\*shade;[\s\S]*return Result\(vec4f\(color,1\.0-through\),vec4f\(foam,0,0,1\),vec4f\(reactive,0,0,1\),vec4f\(1,0,0,1\)\);/;
 // Leave the bounded Water shader intact. The ocean drops the vertex depth clamp on its real grid and adds a flat
 // quad distinguished by negative sample width. Its depth is the sky's and it fills only beyond the original far clip.
 function horizonDepthShader(code: string): string {
@@ -1512,10 +1513,22 @@ function captureShader(code: string, declarations: string): string {
   const tail = ssrOutputs.test(declarations)
     ? 'let keep=reflection*(1.0-shown);_=body;_=glint*shade;return MargoSSR(vec4f(skyColor(reflect(-v,n),rough)*keep,rough),vec4f(vec3f(keep),1),vec4f(n*0.5+0.5,1));'
     : `_=body;_=glint*shade;_=reflection;${declarations.includes('var<private> margoPosition') ? 'margoPosition=i.world;' : ''}return margoSSR(n,v,mix(frame.color.rgb,foamColor,shown),0.0,rough);`;
-  const out = code.replace(captureHead, '@fragment fn fragment(i:Output)->MargoSSR{').replace(captureTail, tail);
-  if (!out.includes('->MargoSSR{') || !/return (MargoSSR|margoSSR)\(/.test(out))
-    throw margoError('unsupported', 'Water capture needs the water fragment; its shader changed');
-  return declarations + out;
+  // The surface emits these boundaries. The material pass shares the normal and volume above them while
+  // refraction, foam, fog and colour mapping remain free to change the beauty output.
+  const fragment = code.indexOf(surfaceFragment);
+  const start = fragment + surfaceFragment.length;
+  const compose = code.indexOf(surfaceComposition, start);
+  const output = code.indexOf(surfaceOutput, compose + surfaceComposition.length);
+  if (fragment < 0 || compose < 0 || output < 0)
+    throw margoError('unsupported', 'Water capture needs the water fragment output boundaries');
+  return (
+    declarations +
+    code.slice(0, fragment) +
+    '@fragment fn fragment(i:Output)->MargoSSR{' +
+    code.slice(start, compose) +
+    tail +
+    code.slice(output + surfaceOutput.length)
+  );
 }
 // Scene fog (`setFog`): the same place environment's Fog mixes on meshes, after the display tone mapping and before the
 // sRGB encoding on an 8-bit target, in linear radiance on an HDR one. The SSR capture replaces this tail, so it is unfogged.
@@ -2810,7 +2823,7 @@ export class Water implements EnginePlugin {
         (shadows ? '\n' + shadows.pbr(1).declarations + shadowed : unshadowed);
       if (this.contactFromSurface)
         code = code
-          .replace(captureHead, () => surfaceContact + captureHead)
+          .replace(surfaceFragment, () => surfaceContact + surfaceFragment)
           .replace(
             'let contactGap=gap;',
             'let contactGap=select(surfaceContactGap(i,waterDistance,sceneDepth,contactRadius),gap,isCoast);',

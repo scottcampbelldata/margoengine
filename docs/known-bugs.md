@@ -6,6 +6,13 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-03 · Water material capture failed after the refraction fade change
+
+- **Repro**  Add a Water surface to SSR or SceneTargets and draw a frame with current Water optics.
+- **Cause**  The material-capture builder matched the previous color mixture, which had changed from the raw body
+  term to the resolved optical volume. The lookup failed before the material capture could render.
+- **Regression**  The water capture test in packages/water/test/water.test.js submits both default and edge-faded
+  surfaces through the actual capture hook.
 ### Open 2026-12-02: look defects on Last Train draft 02, each owned by an engine package (KB-LOOK-DRAFT02, several packages)
 
 - **Repro:** the draft-02 contact sheets (NAS, Last Train making-of `2026-12-02_56_render-draft-02`, chapters 4 and 7;

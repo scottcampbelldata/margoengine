@@ -747,3 +747,26 @@ test('the surface code WaveQuery cuts at struct Output defines every function it
   );
   water.dispose();
 });
+
+test('water captures material data with and without offscreen refraction fade', () => {
+  const declaration = 'struct MargoSSR { @location(0) specular:vec4f, @location(1) weight:vec4f, @location(2) normal:vec4f }';
+  for (const refractionEdgeFade of [0, 0.04]) {
+    const h = optionalGPU();
+    const water = new Water({ segments: 4, refractionEdgeFade });
+    try {
+      h.engine.use(water);
+      h.frame();
+      const before = h.counts.indexed;
+      water.setCapture({
+        declarations: () => declaration,
+        targets: [{ format: 'rgba16float' }, { format: 'rgb10a2unorm' }, { format: 'rgb10a2unorm' }],
+        begin: () => h.context.encoder.beginRenderPass({ colorAttachments: [] }),
+      });
+      water.draw(h.context, 'capture');
+      assert.equal(h.counts.indexed, before + 1, 'the capture submits the surface to the material pass');
+    } finally {
+      water.dispose();
+      h.cleanup();
+    }
+  }
+});

@@ -1124,6 +1124,10 @@ and with `enabled: false` the pixels equal the pre-fog build bit for bit.
 
 ## Screen-space reflections
 
+The water material pass shares surface shading with the main draw, while it writes its own capture outputs. It works
+with both the default optics and `refractionEdgeFade`. Changing how the main draw composites its refraction does not
+change the capture's shader interface.
+
 `Water` takes SSR's capture hook (`@margoengine/post/ssr`): `ssr.add(water)` draws the surface again into SSR's
 material targets with the sky reflection it added (sky colour times Fresnel, less the foam's share) as the specular to
 replace, that Fresnel weight, its rippled normal and roughness. The capture writes the water's depth into what SSR
