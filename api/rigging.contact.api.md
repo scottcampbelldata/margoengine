@@ -26,6 +26,7 @@ export interface ContactIKOptions {
     readonly limits?: readonly ContactJointLimit[];
     readonly body?: Anatomy | null;
     readonly pole?: Vec3 | null;
+    readonly maxSwivel?: number;
     readonly iterations?: number;
     readonly tolerance?: number;
     readonly angleTolerance?: number;

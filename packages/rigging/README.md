@@ -354,7 +354,23 @@ export function guardReach(parents: readonly number[], lowerSpine: number, chest
 Pass the resulting target to `PalmContactRig.solve` with the same three chain slots ordered shoulder, elbow and
 wrist. `solveContactIK` also accepts the clearance callback. Negative values reject the candidate. The solver
 tries alternate elbow directions when the preferred pose is blocked, and leaves the input arm pose in place if it
-finds no clear solution. Check `blocked` and choose a reachable hold or a safe fallback pose. The result's `clearance`
+finds no clear solution. Check `blocked` and choose a reachable hold or a safe fallback pose. Use `maxSwivel` on
+`solveContactIK` to bound the solved bend plane of the last two links around an explicit pole. The default is π
+radians. The limit can be smaller when holding an elbow on the same side of a filmed action. The constraint is
+evaluated after CCD and composes with scene clearance.
+
+```ts
+import { solveContactIK, type ContactIKOptions } from '@margoengine/rigging/contact';
+import type { IKPose } from '@margoengine/rigging/ik';
+export function lockHand(pose: IKPose, contact: ContactIKOptions) {
+  return solveContactIK(pose, { ...contact, pole: [0.32, 1.1, 0.15], maxSwivel: Math.PI / 3 });
+}
+```
+
+The swivel coordinate follows [Tolani, Goswami and Badler, *Real-Time Inverse Kinematics Techniques for
+Anthropomorphic Limbs* (2000)](https://doi.org/10.1006/gmod.2000.0528). Checking collision and posture in the
+same swivel search follows [Marcelo Kallmann, *Analytical Inverse Kinematics with Body Posture Control*
+(2008)](https://doi.org/10.1002/cav.176). The result's `clearance`
 combines proxy separation and the margin to the configured joint directions and wrist range.
 
 Use `snapshot` for the accepted limb at two consecutive poses and `sweep` to test the intervening proxy motion

@@ -76,6 +76,11 @@ export interface ContactIKOptions {
   readonly body?: Anatomy | null;
   /** Point on the desired elbow or knee bend side in skeleton space. */
   readonly pole?: Vec3 | null;
+  /**
+   * Maximum elbow or knee swivel away from `pole`, in radians from 0 to π. Applies to the last two links.
+   * Supply a pole and at least three joints. Default π allows every bend plane.
+   */
+  readonly maxSwivel?: number;
   /** Maximum CCD sweeps, from 1 to 1,024. Default 64. */
   readonly iterations?: number;
   /** Maximum positional error to accept for contact, in scene units. Default 0.0001. */
@@ -119,7 +124,7 @@ function unitRotation(q: Quaternion, label: string): [number, number, number, nu
  */
 export function solveContactIK(pose: IKPose, options: ContactIKOptions): ContactIKResult {
   const { parents, local } = pose;
-  const { joints, point, anchor, rotation, pole, clearance } = options;
+  const { joints, point, anchor, rotation, pole, maxSwivel } = options;
   const { weight = 1, iterations = 64, tolerance = 1e-4, angleTolerance = 0.02 } = options;
   if (!Array.isArray(parents) || !(local instanceof Float64Array) || local.length !== parents.length * 10)
     throw new TypeError('Contact IK needs a pose with parents and 10 local values per joint');
@@ -154,6 +159,24 @@ export function solveContactIK(pose: IKPose, options: ContactIKOptions): Contact
   )
     throw new RangeError('Contact IK weight, tolerance or iteration count is out of range; use the supported ranges');
 
+  if (
+    maxSwivel !== undefined &&
+    (!Number.isFinite(maxSwivel) ||
+      maxSwivel < 0 ||
+      maxSwivel > Math.PI ||
+      joints.length < 3 ||
+      !pole ||
+      !pole.every(Number.isFinite))
+  )
+    throw new RangeError('Contact maxSwivel needs a finite pole, at least three joints and a limit from 0 to pi');
+  const clearance: ContactIKOptions['clearance'] =
+    maxSwivel === undefined || maxSwivel === Math.PI
+      ? options.clearance
+      : (positions, rotations) =>
+          Math.min(
+            options.clearance ? signedGap(options.clearance, positions, rotations) : Infinity,
+            swivelClearance(positions, pole!, maxSwivel),
+          );
   const order = parentOrder(parents, 'Contact IK'),
     end = joints.at(-1)!,
     endAt = end * 10,
@@ -269,6 +292,27 @@ export function solveContactIK(pose: IKPose, options: ContactIKOptions): Contact
   joints.forEach((joint, slot) => local.set(solver.rotations.subarray(slot * 4, slot * 4 + 4), joint * 10 + 3));
   const result = measure(actualPoint, actualRotation, point, requested, tolerance, angleTolerance);
   return gap === undefined ? result : { ...result, blocked: false, clearance: gap };
+}
+
+// The last two links swivel about their root-to-end line. Test the actual bent plane after CCD and joint limits,
+// since a candidate seeded on the right side of a pole can converge on the other side.
+function swivelClearance(positions: ArrayLike<number>, pole: Vec3, limit: number): number {
+  const n = positions.length,
+    root: Vec3 = [positions[n - 9], positions[n - 8], positions[n - 7]],
+    elbow: Vec3 = [positions[n - 6], positions[n - 5], positions[n - 4]],
+    end: Vec3 = [positions[n - 3], positions[n - 2], positions[n - 1]],
+    axis = normalize(sub(end, root));
+  if (length(axis) < 0.9) return Infinity;
+  const poleOffset = sub(pole, root),
+    elbowOffset = sub(elbow, root),
+    preferred = sub(poleOffset, scale(axis, dot(poleOffset, axis))),
+    bent = sub(elbowOffset, scale(axis, dot(elbowOffset, axis))),
+    radius = length(bent),
+    reference = length(preferred);
+  if (reference < 1e-8 || radius < 1e-8) return Infinity;
+  const cosine = Math.max(-1, Math.min(1, dot(bent, preferred) / (radius * reference))),
+    gap = limit - Math.acos(cosine);
+  return radius * Math.sin(Math.max(-Math.PI / 2, Math.min(Math.PI / 2, gap + 1e-10)));
 }
 
 function signedGap(

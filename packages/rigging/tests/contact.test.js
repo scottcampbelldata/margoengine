@@ -242,3 +242,24 @@ test('a hoof can plant the bottom of a long leg with several independent anatomi
   assert.ok(hit.distance <= 0.003);
   assert.ok(hit.angle < 0.02);
 });
+
+test('contact preserves a bounded anatomical elbow swivel when an obstacle would flip the arm', () => {
+  const arm = pose();
+  const target = {
+    ...contact,
+    point: [0.58, 0.17, 0],
+    anchor: [0, 0, 0],
+    rotation: [0, 0, 0, 1],
+    pole: [0, 0.4, 0],
+    clearance: (positions) => positions[5] - 0.14,
+  };
+  const before = arm.local.slice();
+  const bounded = solveContactIK(arm, { ...target, maxSwivel: Math.PI / 9 });
+  assert.equal(bounded.blocked, true);
+  assert.equal(bounded.locked, false);
+  assert.deepEqual(arm.local, before);
+  const free = solveContactIK(arm, { ...target, maxSwivel: Math.PI });
+  assert.ok(free.locked && !free.blocked, JSON.stringify(free));
+  assert.throws(() => solveContactIK(pose(), { ...target, maxSwivel: -1 }), /maxSwivel/);
+  assert.throws(() => solveContactIK(pose(), { ...target, maxSwivel: 1, pole: null }), /maxSwivel/);
+});

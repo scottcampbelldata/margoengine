@@ -125,6 +125,9 @@ notes one change's size or behaviour and its evidence. Every number has a row in
   units and the work budget is 128 checks (range 1–4,096). Curved joint paths and opposed body axes need an
   intermediate sample. Budget exhaustion and unresolved opposed axes report a blocked path. Direction limits
   require direction data in both snapshots. The contact entry measures 13,167 B gzip.
+  Contact IK can bound the final elbow or knee bend plane with `maxSwivel` (radians, default π). The clearance
+  search samples alternate poses and can miss narrow feasible bands.
+  An aligned pole or straight limb has no defined swivel. Use the limb sweep separately to check motion between poses.
   [Setup and examples](../packages/rigging/README.md#character-self-collision-during-contact).
 
 - Explicit hinged reach (2026-11-23). `rigging/contact` can solve the last two links using a single authored bend
