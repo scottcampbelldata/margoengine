@@ -65,6 +65,22 @@ test('a review step whose input is missing stops at once and names it', async ()
   assert.throws(() => writePhone('C:/no/such/cut.mp4', 'C:/no/p.mp4'), /input missing: no cut at/);
 });
 
+test('the deliverable phone copy rejects an unsigned master before transcoding', async (t) => {
+  const { mkdtempSync, existsSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { writeVerifiedPhone } = await import('../tools/shot/review.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'margo-phone-receipt-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const master = join(dir, 'master.mp4');
+  const phone = join(dir, 'phone.mp4');
+  writeFileSync(master, 'An unverified video. The encoder must never open it.');
+  await assert.rejects(writeVerifiedPhone(master, master), /cannot replace its master/);
+  await assert.rejects(writeVerifiedPhone(master, phone), /master\.mp4\.inputs\.json/);
+  assert.ok(!existsSync(phone));
+  assert.ok(!existsSync(phone + '.inputs.json'));
+});
+
 // Draft 02's darkest strip failed: its review folder (draft-02/) did not exist yet and ffmpeg could not open the file.
 test('the folder of a review file is made before it is written', async () => {
   const { mkdtempSync, existsSync, rmSync } = await import('node:fs'),

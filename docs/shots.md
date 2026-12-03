@@ -572,6 +572,11 @@ system writes `output.caption` (`<id>.txt`: title, caption, hashtags) beside it.
 
 ## Master encode, colour and checks (P3)
 
+`node tools/shot/review.mjs phone <master.mp4> --out <phone.mp4> --max-mb 30` verifies the master before
+transcoding it. The review copy must preserve the master's duration, stay under the requested size, and place the
+MP4 index before its media for fast start. Its signed `.inputs.json` records the master digest alongside the
+review copy's digest, so the NAS copier checks the derived video with the same delivery verifier.
+
 `node tools/shot/encode.mjs <frames folder>` (or `cli.mjs ... --encode` right after the render) makes the master with
 the ffmpeg the machine has, kept outside the repository (`MARGO_FFMPEG`, else `ffmpeg` on the PATH; ffprobe is the
 one beside it), and writes its report to `<frames folder>/encode.json`. It refuses a render whose determinism check
