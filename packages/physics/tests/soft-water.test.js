@@ -12,9 +12,9 @@ await Physics.load();
 const RHO = 1025;
 
 /** A world with soft bodies in deep still water (its surface at y = 0), or in `flow`. */
-async function inWater(flow) {
-  const physics = new Physics(null, { fixedTimestep: 1 / 60 }),
-    soft = await SoftBodies.attach(physics);
+async function inWater(flow, { rate = 60, substeps } = {}) {
+  const physics = new Physics(null, { fixedTimestep: 1 / rate }),
+    soft = await SoftBodies.attach(physics, substeps === undefined ? {} : { substeps });
   soft.water = { elevation: () => 0, density: RHO, ...(flow ? { flow } : {}) };
   return { physics, soft, g: -physics.gravity[1] };
 }
@@ -51,6 +51,20 @@ test('water: a rope twice as dense as the water sinks broadside at the speed its
   for (let f = 0; f < 240; f++) physics.step();
   const v = -body.particleVelocity(10)[1];
   assert.ok(Math.abs(v / terminal - 1) < 0.01, `sinks at ${v} m/s against ${terminal}`);
+});
+
+test('water: a submerged rope near terminal speed holds it at 30, 60 and 120 Hz', async () => {
+  const diameter = 0.04;
+  const volume = Math.PI * (diameter / 2) ** 2 * 0.1;
+  for (const rate of [30, 60, 120]) {
+    const { physics, soft, g } = await inWater(undefined, { rate, substeps: 1 });
+    const terminal = Math.sqrt((g * Math.PI * diameter) / (2 * 1.2));
+    const body = rope(soft, 21, 0.1, 20, 2 * RHO * volume, 2 * RHO);
+    for (let i = 0; i < body.particles; i++) body.setParticleVelocity(i, [0, -terminal, 0]);
+    for (let f = 0; f < rate * 2; f++) physics.step();
+    const speed = -body.particleVelocity(10)[1];
+    assert.ok(Math.abs(speed / terminal - 1) < 0.01, `${rate} Hz: ${speed} m/s against ${terminal}`);
+  }
 });
 
 test('water: a pendulum under water swings at the period its carried water and its buoyancy set', async () => {

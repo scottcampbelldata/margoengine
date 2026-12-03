@@ -3820,7 +3820,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   now reads that measure at 3 s and 5 s, checks each against its spring within 1 percent and checks the 1.5 to 3 Hz ratio is
   4 within 0.1. Regression: `packages/physics/tests/next-limit-softness.test.js`.
 
-### Open 2026-11-29: a rope in water sinks 3.8 percent fast, its drag read on the speed before the step's own acceleration (KB-SOFT-WATERDRAGSPLIT1, physics soft)
+### Fixed 2026-12-03: a submerged rope sank 3.8 percent too fast (KB-SOFT-WATERDRAGSPLIT1, physics soft)
 
 - **Repro:** `packages/physics/tests/soft-water.test.js` "water: a rope twice as dense as the water sinks broadside at the
   speed its cylinder drag allows": `sinks at 0.7438 m/s against 0.7167` (bound 1 percent). Fails on main from 4cc36ec8ec
@@ -3833,9 +3833,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (KB-SOFT-F32MOMENTUM1): the first step's speed in the water was 0.0513 m/s where g h / 3 is 0.0545, and in air 0.1611
   where g h is 0.1635, which hid most of the split's 3.8 percent (0.7205, 0.5 percent fast). The frame now gives 0.0545
   and 0.1635 exactly.
-- **Owner:** SOFT-01 (Claude (laptop)), which landed the water loads in 1b7d95a485. The test is right; the drag needs the
-  step's acceleration in its closed form, or to be taken inside the step's pieces.
-- **Ruling (manager, 2026-11-30):** the test is right; the code is fixed by its owner (SOFT-01).
+- `SoftBodies.waterLoads` now reads the drag on a velocity predicted using half a step of gravity, buoyancy,
+  water acceleration and explicit forces. It samples the current at the same midpoint and gives the kernel just the
+  resulting drag impulse. The kernel still integrates acceleration and resolves contacts over its substeps. The
+  velocity update follows the half-kick, full drag, half-kick composition from [Strang (1968)](https://doi.org/10.1137/0705041)
+  with the geometry frozen during the force calculation.
+- The original 60 Hz test measures 0.71654 m/s against 0.71669 m/s. A new test starts the rope at that analytical speed
+  with one substep and holds it within 0.08 percent at 30, 60 and 120 Hz. Before the fix, the 30 Hz case reached
+  0.77168 m/s. The existing weighted tarp, drifting rope and Archimedes tests pass at their original limits.
 
 ### Fixed 2026-11-30: a nearly incompressible ball's Hertz ratio read as if it did not converge with finer cells (KB-SOFT-HERTZMESH1, physics soft)
 

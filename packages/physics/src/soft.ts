@@ -7186,7 +7186,8 @@ export class SoftBodies implements PhysicsAttachment {
    * The water's loads on a body over a step (SoftBodies.water): per particle, Morison's buoyancy, the water's
    * acceleration on it and on the water it carries, and that water's inertia, taken implicitly (the particle's inverse
    * mass is 1 / (m + m_a) under water, its own back out of it, with gravity's pull on it set to m g / (m + m_a)); per
-   * segment or face, the drag of the water past it in the closed form of quadratic drag over the step.
+   * segment or face, the drag of the water past it in the closed form of quadratic drag over the step, centred on
+   * the known forcing so a steady balance of gravity, buoyancy and drag can hold at finite step sizes.
    */
   private waterLoads(body: SoftBody, c: Columns, dt: number): void {
     const water = this.water!,
@@ -7350,6 +7351,29 @@ export class SoftBodies implements PhysicsAttachment {
       accel[3 * row + 2] = pull * g[2] + (push * (after[2] - before[2])) / dt;
     }
     // Drag: faces as plates, rope segments as cylinders across the flow.
+    // Sample the pure-drag solve between two half-kicks of the known acceleration. Apply just its velocity change
+    // before the kernel so contacts still resolve after drag, and leave the acceleration to the kernel's substeps.
+    // This centres the velocity split without changing how the constrained step advances positions.
+    const accel = this.waterAccel;
+    const relativeAtMidstep = (rows: readonly number[]): Vec3 => {
+      let x = 0, y = 0, z = 0;
+      let vx = 0, vy = 0, vz = 0;
+      for (const row of rows) {
+        x += c.x[row]!;
+        y += c.y[row]!;
+        z += c.z[row]!;
+        vx += c.vx[row]!;
+        vy += c.vy[row]!;
+        vz += c.vz[row]!;
+        if (c.w[row] === 0) continue;
+        vx += h * (scale * g[0] + c.ax[row]! + accel[3 * row]!);
+        vy += h * (scale * g[1] + c.ay[row]! + accel[3 * row + 1]!);
+        vz += h * (scale * g[2] + c.az[row]! + accel[3 * row + 2]!);
+      }
+      const n = rows.length;
+      const flow = this.waterVelocity(x / n, y / n, z / n, time + h);
+      return [vx / n - flow[0], vy / n - flow[1], vz / n - flow[2]];
+    };
     const quadratic = (k: number, un: number) => un / (1 + k * Math.abs(un) * dt);
     if (list.length > 0) {
       for (let t = 0; t < list.length; t += 3) {
@@ -7370,23 +7394,16 @@ export class SoftBodies implements PhysicsAttachment {
           nz = ux * vy - uy * vx,
           twice = Math.sqrt(nx * nx + ny * ny + nz * nz);
         if (!(twice > 0)) continue;
+        const rows = [a, b, d];
         const nn: Vec3 = [nx / twice, ny / twice, nz / twice],
-          flow = this.waterVelocity(
-            (c.x[a]! + c.x[b]! + c.x[d]!) / 3,
-            (c.y[a]! + c.y[b]! + c.y[d]!) / 3,
-            (c.z[a]! + c.z[b]! + c.z[d]!) / 3,
-            time,
-          ),
-          un =
-            ((c.vx[a]! + c.vx[b]! + c.vx[d]!) / 3 - flow[0]) * nn[0] +
-            ((c.vy[a]! + c.vy[b]! + c.vy[d]!) / 3 - flow[1]) * nn[1] +
-            ((c.vz[a]! + c.vz[b]! + c.vz[d]!) / 3 - flow[2]) * nn[2];
+          rel = relativeAtMidstep(rows),
+          un = rel[0] * nn[0] + rel[1] * nn[1] + rel[2] * nn[2];
         if (un === 0) continue;
         // A closed body's faces take the water on their upstream side only, as in the air (KB-SOFT-CLOSEDDRAG1).
         if (closed && un < 0) continue;
         const k = 0.5 * rho * (closed ? CLOSED_DRAG : PLATE_DRAG) * (twice / 2) * under * w,
           impulse = (quadratic(k, un) - un) / w / 3;
-        for (const row of [a, b, d]) {
+        for (const row of rows) {
           const wr = c.w[row]!;
           c.vx[row] = c.vx[row]! + wr * impulse * nn[0];
           c.vy[row] = c.vy[row]! + wr * impulse * nn[1];
@@ -7411,24 +7428,15 @@ export class SoftBodies implements PhysicsAttachment {
           V = segment(a, b),
           diameter = V > 0 ? Math.sqrt((4 * V) / (Math.PI * L)) : 2 * radius;
         if (!(diameter > 0)) continue;
-        const flow = this.waterVelocity(
-            (c.x[a]! + c.x[b]!) / 2,
-            (c.y[a]! + c.y[b]!) / 2,
-            (c.z[a]! + c.z[b]!) / 2,
-            time,
-          ),
-          rel: Vec3 = [
-            (c.vx[a]! + c.vx[b]!) / 2 - flow[0],
-            (c.vy[a]! + c.vy[b]!) / 2 - flow[1],
-            (c.vz[a]! + c.vz[b]!) / 2 - flow[2],
-          ],
+        const rows = [a, b];
+        const rel = relativeAtMidstep(rows),
           along = rel[0] * t[0] + rel[1] * t[1] + rel[2] * t[2],
           cross: Vec3 = [rel[0] - along * t[0], rel[1] - along * t[1], rel[2] - along * t[2]],
           speed = Math.sqrt(cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]);
         if (!(speed > 0)) continue;
         const k = 0.5 * rho * MORISON_DRAG * diameter * L * under * w,
           impulse = (quadratic(k, speed) - speed) / w / 2;
-        for (const row of [a, b]) {
+        for (const row of rows) {
           const wr = c.w[row]!;
           c.vx[row] = c.vx[row]! + (wr * impulse * cross[0]) / speed;
           c.vy[row] = c.vy[row]! + (wr * impulse * cross[1]) / speed;
