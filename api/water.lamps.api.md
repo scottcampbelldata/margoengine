@@ -99,6 +99,8 @@ export interface WaterOptics {
 
 export function attenuation(optics: WaterOptics): Channels;
 
+export const clearTropicalWater: WaterOptics;
+
 export function forandFor(fraction: number): ForandParameters;
 
 export function forandPhase(p: ForandParameters, psi: number): number;

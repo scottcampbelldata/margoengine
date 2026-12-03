@@ -157,6 +157,19 @@ Underwater.attach(engine, {surface, skyEnvironment: sky});
 engine.render({delta: 0});
 ```
 
+For clear tropical water in daylight, spread `clearTropicalUnderwater` into the underwater options.
+
+```ts
+import {Engine} from 'margoengine/core';
+import {Water} from 'margoengine/water';
+import {Underwater, clearTropicalUnderwater} from 'margoengine/water/underwater';
+const engine = await Engine.create(document.querySelector('canvas')!);
+const surface = Water.attach(engine, {size: [200, 200]});
+Underwater.attach(engine, {surface, ...clearTropicalUnderwater});
+```
+
+For lamp-lit shots, pass `clearTropicalWater` from `@margoengine/water/lamps` as the `LampWater` option `water`. Both presets use a three-channel model anchored to the 5 m sample at BIOSOPE station STB-7. The total beam attenuation is about 0.286, 0.082 and 0.044 m⁻¹ at 610, 550 and 465 nm. The daylight pass combines molecular and particulate scattering into its existing phase model. The lamp pass keeps the two terms separate. These coefficients represent clear offshore water and may need local calibration for coastal water. [Morel et al., Optical properties of the “clearest” natural waters (2007)](https://doi.org/10.4319/lo.2007.52.1.0217) · [Morel and Maritorena, Bio-optical properties of oceanic waters (2001)](https://doi.org/10.1029/2000JC000319)
+
 For reflections of nearby geometry, attach the optional planar adapter with a
 horizontal capture aligned to the water surface. The adapter fades across the
 capture edge and toward the horizon into the base reflection using the filter footprint

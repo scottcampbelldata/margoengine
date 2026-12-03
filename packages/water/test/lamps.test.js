@@ -4,6 +4,7 @@ import {
   lakeSuperior,
   LampWater,
   lampRig,
+  clearTropicalWater,
 } from '../dist/lamp-water.js';
 import { attenuation, forandFor, forandPhase, waterPhase, PURE_WATER_ABSORPTION } from '../dist/lamp-water.js';
 import { TurbidVolume } from '../dist/turbid-volume.js';
@@ -55,6 +56,23 @@ test('Lake Superior coefficients come from Mouw et al. 2017 Table 2 and Pope and
   assert.ok(c[1] < c[0] && c[1] < c[2]);
   assert.ok(Math.exp(-10 * c[0]) < 0.3 * Math.exp(-10 * c[1]));
   assert.ok(Math.abs(lakeSuperior.backscatterFraction - 0.0129 / 0.511) < 1e-12);
+});
+
+test('clear tropical presets share optical coefficients and keep blue light travelling farthest', async () => {
+  const { clearTropicalUnderwater } = await import('../dist/underwater.js');
+  const chlorophyll = 0.022;
+  const particle550 = 0.416 * chlorophyll ** 0.766;
+  assert.ok(Math.abs(clearTropicalWater.particleScattering[1] - particle550) < 1e-9);
+  assert.ok(Math.abs(clearTropicalWater.backscatterFraction - (0.002 + 0.01 * (0.5 - 0.25 * Math.log10(chlorophyll)))) < 1e-9);
+  assert.deepEqual(clearTropicalUnderwater.absorption, clearTropicalWater.absorption);
+  const [r, g, b] = attenuation(clearTropicalWater);
+  for (const [i, coefficient] of [r, g, b].entries())
+    assert.ok(Math.abs(coefficient - clearTropicalUnderwater.absorption[i] - clearTropicalUnderwater.scattering[i]) < 1e-12);
+  assert.ok(r > 0.28 && r < 0.30 && g > 0.08 && g < 0.09 && b > 0.04 && b < 0.05);
+  assert.ok(Math.exp(-b * 20) > 0.4);
+  assert.ok(Math.exp(-r * 20) < 0.004);
+  const lamp = new LampWater({ water: clearTropicalWater });
+  assert.equal(lamp.options.water, clearTropicalWater);
 });
 
 test('a TurbidVolume column has the optical depth of its tracer column, exactly', () => {

@@ -24,6 +24,8 @@ import { SurfaceCapture } from './surface-capture.js';
 import { underwaterOptics } from './underwater-optics.js';
 import { skyTexture, validWaterSky, writeSkySampling, type WaterSkyEnvironment } from './sky-radiance.js';
 
+export { clearTropicalUnderwater } from './tropical-optics.js';
+
 declare const GPUBufferUsage: { UNIFORM: number; COPY_DST: number };
 declare const GPUTextureUsage: { RENDER_ATTACHMENT: number; TEXTURE_BINDING: number; COPY_DST: number };
 type Context = Extract<PassContext, { backend: 'webgpu' }>;

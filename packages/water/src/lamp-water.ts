@@ -38,6 +38,7 @@ export {
   type WaterOptics,
 } from './lake-optics.js';
 export { lampOptics } from './lamp-optics.js';
+export { clearTropicalWater } from './tropical-optics.js';
 
 declare const GPUBufferUsage: { UNIFORM: number; COPY_DST: number; STORAGE: number };
 declare const GPUTextureUsage: { TEXTURE_BINDING: number; COPY_DST: number };

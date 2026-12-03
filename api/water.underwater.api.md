@@ -40,7 +40,14 @@ export interface UnderwaterOptions {
     enabled?: boolean;
 }
 
+export const clearTropicalUnderwater: Readonly<{
+    absorption: Channels;
+    scattering: Channels;
+}>;
+
 // Not exported from this entry, but used by the exports above:
+
+type Channels = readonly [number, number, number];
 
 class FFTOcean implements EnginePlugin {
     readonly name: string;

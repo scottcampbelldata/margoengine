@@ -1586,6 +1586,11 @@ markers cannot be counted as separate observations. No image, author code or fit
   credit. Mouw et al. 2017 Table 2: mid-depth a_CDOM(441) mean 0.102 less its SD 0.043, and the c_nw(444) minimum 0.1133
   as a check. Pope and Fry 1997: pure water absorption 0.41 per metre at 660 nm. Data only; no code.
 
+## BIOSOPE clear tropical water optical properties (2026-12-03)
+
+- **Measured values quoted with credit:** André Morel, Bernard Gentili, Hervé Claustre, Marcel Babin, Annick Bricaud, Joséphine Ras and Fanny Tièche, *Optical properties of the “clearest” natural waters*, 2007, Table 1 (STB-7: chlorophyll 0.022 mg/m³ at 5 m and particulate absorption 0.0023 m⁻¹ at 420 nm) and Figs. 12–13 (dissolved absorption power fit and visible slope). [Source](https://doi.org/10.4319/lo.2007.52.1.0217)
+- **Calibration:** `packages/water/src/tropical-optics.ts` adds Pope and Fry’s existing pure-water absorption to dissolved absorption `0.100 × chlorophyll^0.80 × exp(-0.0178 × (λ - 370))` and the station’s 420 nm particulate absorption extrapolated with Babin et al.’s nonalgal slope 0.0123 nm⁻¹. The latter approximates the complete particulate spectrum. Molecular scattering uses Morel’s existing formula with the Twardowski et al. salinity factor `1 + 0.3 × 35 / 37` for 35 practical salinity units. The particle scattering spectrum and the reference backscatter fraction at 550 nm use Morel and Maritorena’s Eqs. 12–14. Derived numerical coefficients and published relationships only. [Babin et al., Variations in the light absorption coefficients (2003)](https://doi.org/10.1029/2001JC000882) · [Twardowski et al., Optical backscattering properties (2007)](https://doi.org/10.5194/bg-4-1041-2007) · [Morel and Maritorena, Bio-optical properties (2001)](https://doi.org/10.1029/2000JC000319)
+
 ## Twilight sky brightness on the solar and anti-solar verticals (sky twilight dome, KB-SKY-DUSKDOME1, 2026-11-30)
 
 - **Source:** S. Nawar, A. B. Morcos, A. L. Tadross and J. S. Mikhail, "Discontinuity in the Brightness of the
