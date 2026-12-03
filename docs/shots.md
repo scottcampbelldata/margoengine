@@ -824,3 +824,5 @@ run (`scripts/browser.js` reads it). The GPU then draws normally, but the compos
 is why WebGPU frames are read from the canvas texture.
 
 For a private native film, the job sets `MARGO_PRODUCTION_ROOT` to the absolute directory containing its persistent picture pages and assets. A shot still names a relative HTML path. The source check, render host and capture receipt use the same canonical page. Private modules import public Margo packages from the pinned engine snapshot. Keep that production directory at its recorded path through assembly so the source and asset fingerprints can be checked again. The snapshot stays read-only with respect to production content.
+
+Node production scripts can preload `tools/shot/engine-loader.mjs` from the same engine checkout as the job. This resolves Margo packages and the native host dependencies from that checkout. A missing build, a film-local substitute or a package link leading outside the checkout cannot supply an engine package. The loader uses Node's [synchronous module hooks](https://nodejs.org/api/module.html#moduleregisterhooksoptions).
