@@ -1646,6 +1646,29 @@ reports the impulse delivered to that plane over the same tick. Increase the rat
 stiffness or authored speeds when a coded step error names the resolution bound. See
 [rockfall limits](../../docs/limits.md#discrete-rockfall-and-rubble-earth-04).
 
+### Convex rockfall on terrain (`@margoengine/physics/rockfall-terrain`)
+
+Give `addTerrainRockfall` a metre-scale elevation tile and the local points of each rock. Margo steps convex rigid bodies with continuous collision detection against the tile's actual heightfield. The returned bodies expose the poses and contact events through the same `Physics` world that drives optional rock meshes.
+
+```ts
+import { Physics } from '@margoengine/physics';
+import { addTerrainRockfall } from '@margoengine/physics/rockfall-terrain';
+
+await Physics.load();
+using physics = new Physics(null, { fixedTimestep: 1 / 120 });
+const { ground, rocks } = addTerrainRockfall(physics, {
+  rows: 1, columns: 2, width: 4, depth: 4, centre: [0, 0],
+  elevations: [1, 1, 0, 0, 0, 0],
+}, [{
+  position: [-1, 2, 0],
+  points: [-0.2, -0.2, -0.2, 0.2, -0.2, -0.2, -0.2, -0.2, 0.2, 0, 0.3, 0],
+}]);
+physics.step();
+console.log(ground.colliders.length, rocks[0]?.position);
+```
+
+`TerrainBed.bed` supplies the same grid layout. Place the grid centre and rock poses in the physics scene's coordinate frame and use `datumY` to place the grid vertically. Ground and rocks use the rigid kernel's contact defaults unless you pass friction or restitution settings. A block's mass overrides its density, which defaults to 2,650 kg/m³. The grid is fixed at setup and its outer edges are open. Use a tile that covers the runout. The terrain and block representation follows the approach described by [Leine et al. (2014)](https://www.research-collection.ethz.ch/entities/publication/0ef70af6-1648-4690-9ba8-abc22e88bc5e).
+
 ### Projector transport (`@margoengine/physics/projector`)
 
 Drive a film gate and a torque-limited take-up reel while the feed brake opposes winding. Each

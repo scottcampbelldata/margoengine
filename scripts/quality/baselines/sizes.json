@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25644140,
+  "total": 25645018,
   "history": [
     {
       "date": "2026-10-24",
@@ -17767,6 +17767,12 @@
       "commit": "b19ca7f093",
       "reason": "@margoengine/water/gyre-current adds a separate analytical current entry at 708 B gzip.",
       "grew": 1
+    },
+    {
+      "date": "2026-12-03",
+      "commit": "b1a446b2a4",
+      "reason": "@margoengine/physics/rockfall-terrain adds a 622 B gzip entry assembling the existing rigid kernel heightfield and convex hull shapes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18715,6 +18721,7 @@
     "@margoengine/physics/rider-seat": 3035,
     "@margoengine/physics/robots": 5083,
     "@margoengine/physics/rockfall": 3374,
+    "@margoengine/physics/rockfall-terrain": 878,
     "@margoengine/physics/rod": 5089,
     "@margoengine/physics/rod-plasticity": 1793,
     "@margoengine/physics/rogue": 12622,

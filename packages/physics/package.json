@@ -555,6 +555,10 @@
       "types": "./dist/rockfall/index.d.ts",
       "import": "./dist/rockfall.js"
     },
+    "./rockfall-terrain": {
+      "types": "./dist/rockfall-terrain.d.ts",
+      "import": "./dist/rockfall-terrain.js"
+    },
     "./projector": {
       "types": "./dist/projector/index.d.ts",
       "import": "./dist/projector.js"

@@ -163,6 +163,7 @@ await build({
         'gpu-rigid': resolve(root, 'src/gpu-rigid/index.ts'),
         projector: resolve(root, 'src/projector/index.ts'),
         rockfall: resolve(root, 'src/rockfall/index.ts'),
+        'rockfall-terrain': resolve(root, 'src/rockfall-terrain.ts'),
         'smoke-flow': resolve(root, 'src/smoke-flow/index.ts'),
         'rider-seat': resolve(root, 'src/rider-seat/index.ts'),
         'solid-exposure': resolve(root, 'src/solid-exposure/index.ts'),

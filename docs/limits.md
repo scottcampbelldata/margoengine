@@ -13960,6 +13960,8 @@ depth, and nominal water properties. The recorded acoustic outcomes are comparis
 
 ## Discrete rockfall and rubble (EARTH-04)
 
+`@margoengine/physics/rockfall-terrain` assembles the existing rigid solver's heightfield and convex colliders from metre-scale terrain and rock data. It covers a finite tile with open edges. The heights are fixed for the life of the ground collider. Blocks stay rigid, with one convex collider each. The test uses a 4-by-2-cell relief with different profiles along X and Z. It checks the ray heights and finite edge, then drops a convex block at 40 m/s and checks contact and downslope motion. The test covers the engine interface. Site-specific runout and contact coefficients require separate calibration. [Leine et al. (2014)](https://www.research-collection.ethz.ch/entities/publication/0ef70af6-1648-4690-9ba8-abc22e88bc5e)
+
 The optional solver gives each rock a spherical contact proxy with uniform solid-sphere inertia
 and a separately published orientation for drawing. A compressive linear spring and dashpot
 supply the normal impulse. Instantaneous Coulomb slip, spin and rolling resistance act on it

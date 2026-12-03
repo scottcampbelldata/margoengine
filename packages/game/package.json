@@ -2755,6 +2755,10 @@
       "types": "./dist/physics/rockfall.d.ts",
       "import": "./dist/physics/rockfall.js"
     },
+    "./physics/rockfall-terrain": {
+      "types": "./dist/physics/rockfall-terrain.d.ts",
+      "import": "./dist/physics/rockfall-terrain.js"
+    },
     "./physics/projector": {
       "types": "./dist/physics/projector.d.ts",
       "import": "./dist/physics/projector.js"
