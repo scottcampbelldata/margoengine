@@ -270,11 +270,24 @@ Tag an object in Blender (Object Properties, Custom Properties) and the `compone
 | `margo:size` | 3 numbers (box), 1 (sphere radius), 2 (radius, height) | Overrides the size from the mesh, in the mesh's units before scale. |
 | `margo:body` | `static`, `dynamic`, `kinematic` | A static collider is the default for a collider without a body; a body without a collider gets a box. |
 | `margo:mass` | kg | A dynamic body's mass; without it the mass follows the shape's volume at `margo:density`. |
+| `margo:ccd` | Boolean, default false | Enable continuous collision on a simulated dynamic body with a solid collider. A fast or rotating body uses Margo's existing swept collision solver. Exported as `motion.extras.margo.ccd` in the glTF physics extension. |
 | `margo:density` | kg/m³ above 0, or a material name | A dynamic body's density: a number, or a name of the physics package's `densities` (`steel`, `oak`, `pine`, `glass`, `concrete`, `water`, `rubber` ...). The mass is the density times the shape's volume, with the inertia of that shape. Not with `margo:mass`. Without either, density 1 (the physics package's default). Written to the collider's glTF `extras.margo`, which `@margoengine/gltf/physics` reads. |
 | `margo:friction`, `margo:restitution` | numbers of at least 0 | The collider's physics material (friction 0.6, restitution 0 by default). |
 | `margo:trigger` | `true` | A sensor volume in place of a solid collider: `scene.physics.onTrigger` reports what enters and leaves. |
 | `margo:light` | `point`, `spot`, `directional` | A punctual light on the object, pointing down its local -Z (Blender's -Z) with `margo:color` (3 linear numbers), `margo:intensity` (candela, or lux for `directional`; default 1), `margo:range`, and for a spot `margo:inner_cone` and `margo:outer_cone` (radians, default 0 and pi/4). |
 | `margo:script` | a name, or names separated by commas | Runs that registered script once for the object, after physics and lights. |
+
+For a fast-moving convex mesh, set these properties with the mesh selected in Blender. The exporter uses the mesh for the hull.
+
+```python
+import bpy
+
+body = bpy.context.object
+body["margo:body"] = "dynamic"
+body["margo:collider"] = "hull"
+body["margo:density"] = "steel"
+body["margo:ccd"] = True
+```
 
 ```ts
 import {Engine} from 'margoengine/core';

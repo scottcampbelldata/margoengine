@@ -90,6 +90,7 @@ const bodies = new Set(['static', 'dynamic', 'kinematic']),
     'margo:trigger',
     'margo:mass',
     'margo:density',
+    'margo:ccd',
     'margo:friction',
     'margo:restitution',
     'margo:size',
@@ -199,8 +200,11 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
     const extensions: Json = record(node.extensions) ? { ...node.extensions } : {};
     // Physics: a body without a collider gets a box; a trigger is a collider that only reports.
     const body = text('margo:body', bodies),
-      trigger = props['margo:trigger'];
+      trigger = props['margo:trigger'],
+      ccd = props['margo:ccd'];
     if (trigger !== undefined && typeof trigger !== 'boolean') bad('margo:trigger', 'true or false');
+    if (ccd !== undefined && (typeof ccd !== 'boolean' || body !== 'dynamic' || trigger === true))
+      bad('margo:ccd', 'true or false on a dynamic body with a solid collider');
     let shape = text('margo:collider', shapes);
     if (!shape && (body || trigger)) shape = 'box';
     if (shape) {
@@ -277,7 +281,9 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
       holder[trigger ? 'trigger' : 'collider'] = part;
       if (body === 'dynamic' || body === 'kinematic') {
         const mass = number('margo:mass', Number.MIN_VALUE);
-        physicsData.motion = body === 'kinematic' ? { isKinematic: true } : mass === undefined ? {} : { mass };
+        physicsData.motion = body === 'kinematic'
+          ? { isKinematic: true }
+          : { ...(mass === undefined ? {} : { mass }), ...(ccd === undefined ? {} : { extras: { margo: { ccd } } }) };
       } else if (props['margo:mass'] !== undefined) bad('margo:mass', 'on a dynamic body (margo:body = dynamic)');
       if (Object.keys(physicsData).length) extensions.KHR_physics_rigid_bodies = physicsData;
     } else

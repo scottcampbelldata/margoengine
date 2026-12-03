@@ -102,6 +102,56 @@ test('the real solver drops the crate and the ball onto the floor and holds the 
   gltf.dispose();
 });
 
+test('an authored continuous-collision body is swept through a fast impact', async () => {
+  for (const ccd of [true, false, undefined]) {
+    const { document } = margoComponents(tagged('Crate', {
+      'margo:body': 'dynamic',
+      'margo:mass': 2,
+      ...(ccd === undefined ? {} : { 'margo:ccd': ccd }),
+    }));
+    const index = byName(document, 'Crate'),
+      node = document.nodes[index],
+      { motion } = node.extensions.KHR_physics_rigid_bodies;
+    if (ccd === undefined) assert.equal(motion.extras, undefined);
+    else assert.equal(motion.extras?.margo?.ccd, ccd);
+    delete node.matrix;
+    node.translation = [0, 1.25, 0];
+    motion.linearVelocity = [0, -180, 0];
+    using physics = new Physics(null, { gravity: [0, 0, 0], fixedTimestep: 1 / 60 });
+    const gltf = await applyGLTFPhysics({ asset: new GLTFAsset(document, []), nodes: [] }, { physics });
+    try {
+      const body = gltf.bodies.get(index);
+      assert.equal(body.mass, 2);
+      assert.equal(body.ccd, ccd === true);
+      physics.step();
+      assert.equal(body.ccdActive, ccd === true);
+      assert.ok(body.position[1] >= 0.49 && body.position[1] <= 0.51, `The crate missed the floor: ${body.position[1]}`);
+    } finally {
+      gltf.dispose();
+    }
+  }
+});
+
+test('continuous-collision metadata rejects invalid and nonsimulated bodies', async () => {
+  for (const properties of [
+    { 'margo:body': 'dynamic', 'margo:ccd': 'yes' },
+    { 'margo:body': 'kinematic', 'margo:ccd': true },
+    { 'margo:body': 'dynamic', 'margo:trigger': true, 'margo:ccd': true },
+    { 'margo:ccd': true },
+  ]) rejects('Crate', properties, "'margo:ccd' must be");
+  for (const [ccd, isKinematic] of [['yes', false], [true, true]]) {
+    const { document } = margoComponents(tagged('Crate', { 'margo:body': 'dynamic' }));
+    document.nodes[byName(document, 'Crate')].extensions.KHR_physics_rigid_bodies.motion = {
+      isKinematic, extras: { margo: { ccd } },
+    };
+    using physics = new Physics(null);
+    await assert.rejects(
+      applyGLTFPhysics({ asset: new GLTFAsset(document, []), nodes: [] }, { physics }),
+      /Invalid KHR_physics_rigid_bodies motion extras\.margo\.ccd/,
+    );
+  }
+});
+
 test('a tag that cannot be read names the object and the property', () => {
   rejects(
     'Crate',
