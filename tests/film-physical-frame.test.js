@@ -103,8 +103,10 @@ test('solver detects a component entirely enclosed by a closed shell', async () 
   assert.throws(() => verifyPosedOverlap(bodies), /Posed surfaces interpenetrate/);
 });
 
-test('a thin distant wall cannot make a disjoint closed component appear inside a shell', async () => {
+test('a thin distant wall is checked with complete signed BVH crossings instead of a scene-wide solid angle', async (t) => {
   const { verifyPosedOverlap } = await import('../packages/shared/posed-overlap.js');
+  const { MeshBVH } = await import('@margoengine/bvh');
+  const rays = t.mock.method(MeshBVH.prototype, 'raycast');
   await Physics.load();
   using physics = new Physics(null);
   const boxTriangles = [0,2,1, 0,3,2, 4,5,6, 4,6,7, 0,1,5, 0,5,4,
@@ -124,6 +126,9 @@ test('a thin distant wall cannot make a disjoint closed component appear inside 
   const shell = closedBoxes('separated walls', [[[0,-.31,0],[.8,.05,.8]], [[0,.3,0],[.8,.00002,.8]]]);
   const gap = closedBoxes('part in gap', [[[0,0,0],[.02,.02,.02]]]);
   assert.doesNotThrow(() => verifyPosedOverlap(new Map([shell, gap])));
+  assert.ok(rays.mock.calls.some(({ result }) => result.length === 2 &&
+    result[0].frontFace && !result[1].frontFace && result[1].distance - result[0].distance < 0.001),
+  'the ray sees both faces of the thin wall without merging them or advancing past the exit');
   const buried = closedBoxes('part inside lower wall', [[[0,-.31,0],[.02,.02,.02]]]);
   assert.throws(() => verifyPosedOverlap(new Map([shell, buried])), /surfaces interpenetrate/);
 });

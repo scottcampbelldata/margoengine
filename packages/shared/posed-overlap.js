@@ -65,10 +65,20 @@ function surfacesCross(a,b) {
   });
   return penetrating;
 }
+const containmentDirection = [1, Math.SQRT2 / 3, Math.sqrt(3) / 5];
+
 function pointInside(record, p) {
   const tree = hierarchy(record);
   if (tree.closestPointToPoint(p, { maxDistance: tolerance, minDistance: tolerance })) return false;
-  // Count the drawn shell's oriented solid angle. Stepping a parity ray past a hit can skip the exit of a thin wall.
+  // Signed crossings give the winding of a closed shell. Enumerate them in one query so two nearby faces both
+  // count: repeatedly advancing a ray after each hit could step over the second face of a thin shell.
+  const hits = tree.raycast({ origin:p, direction:containmentDirection }, { side:'double' });
+  if (hits.every(hit => hit.barycoord.every(weight => weight > 1e-8))) {
+    const crossings = hits.reduce((sum, hit) => sum + (hit.frontFace ? -1 : 1), 0);
+    return crossings !== 0;
+  }
+  // Rays on an edge or vertex can hit both adjacent faces at once. Evaluate the full solid angle in that case
+  // instead of trying to merge hits by distance, which would also merge genuinely separate close faces.
   const winding = windingNumber(tree, p, { accuracy: Infinity });
   if (!Number.isFinite(winding)) throw Error('Missing Margo surface containment result');
   return Math.abs(winding) > 0.5;

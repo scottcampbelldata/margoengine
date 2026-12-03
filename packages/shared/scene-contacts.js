@@ -151,7 +151,9 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
           bears ||= contactWitnessFacesSource(reverse, down);
         }
       }
-      if (!onSurface) throw Error('Solver contact does not meet the drawn surfaces of ' + name);
+      if (!onSurface)
+        throw Error('Solver contact does not meet the drawn surfaces of ' + name + ' against ' + bodies.get(contact.body).name +
+          ' at rigid step ' + record.physics.stepCount);
       if (bears) connect(receivers, records);
     }
   }
