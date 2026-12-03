@@ -102,6 +102,31 @@ test('solver detects a component entirely enclosed by a closed shell', async () 
   }
   assert.throws(() => verifyPosedOverlap(bodies), /Posed surfaces interpenetrate/);
 });
+
+test('a thin distant wall cannot make a disjoint closed component appear inside a shell', async () => {
+  const { verifyPosedOverlap } = await import('../packages/shared/posed-overlap.js');
+  await Physics.load();
+  using physics = new Physics(null);
+  const boxTriangles = [0,2,1, 0,3,2, 4,5,6, 4,6,7, 0,1,5, 0,5,4,
+    3,7,6, 3,6,2, 0,4,7, 0,7,3, 1,2,6, 1,6,5];
+  function closedBoxes(name, boxes) {
+    const xyz = [], triangles = [];
+    for (const [centre, half] of boxes) {
+      const base = xyz.length / 3;
+      for (const corner of [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]])
+        xyz.push(...corner.map((sign, axis) => centre[axis] + sign * half[axis]));
+      triangles.push(...boxTriangles.map(index => index + base));
+    }
+    const positions = Float32Array.from(xyz), indices = Uint32Array.from(triangles);
+    const body = physics.addBody(null, { type: 'fixed', colliders: { shape: 'trimesh', vertices: positions, indices, oriented: true } });
+    return [body, { name, record: { body, physics, positions, indices, closed: true, version: () => 0 } }];
+  }
+  const shell = closedBoxes('separated walls', [[[0,-.31,0],[.8,.05,.8]], [[0,.3,0],[.8,.00002,.8]]]);
+  const gap = closedBoxes('part in gap', [[[0,0,0],[.02,.02,.02]]]);
+  assert.doesNotThrow(() => verifyPosedOverlap(new Map([shell, gap])));
+  const buried = closedBoxes('part inside lower wall', [[[0,-.31,0],[.02,.02,.02]]]);
+  assert.throws(() => verifyPosedOverlap(new Map([shell, buried])), /surfaces interpenetrate/);
+});
 test('each authored glTF instance has its own posed support witness and solver boundary', async () => {
   await Physics.load();
   using physics = new Physics(null);

@@ -1,4 +1,5 @@
 import { MeshBVH } from '@margoengine/bvh';
+import { windingNumber } from '@margoengine/bvh/inside';
 
 // Query the actual Margo Physics colliders. A support witness elsewhere cannot certify these surfaces as disjoint.
 const tolerance = 0.0001; // 0.1 mm in the model's metre coordinate system.
@@ -64,10 +65,13 @@ function surfacesCross(a,b) {
   });
   return penetrating;
 }
-function pointInside(physics, collider, p) {
-  const q = physics.projectPointOnCollider(collider, p, { solid: false });
-  if (!q) throw Error('Missing Margo collider projection');
-  return q.inside && Math.hypot(p[0] - q.point[0], p[1] - q.point[1], p[2] - q.point[2]) > tolerance;
+function pointInside(record, p) {
+  const tree = hierarchy(record);
+  if (tree.closestPointToPoint(p, { maxDistance: tolerance, minDistance: tolerance })) return false;
+  // Count the drawn shell's oriented solid angle. Stepping a parity ray past a hit can skip the exit of a thin wall.
+  const winding = windingNumber(tree, p, { accuracy: Infinity });
+  if (!Number.isFinite(winding)) throw Error('Missing Margo surface containment result');
+  return Math.abs(winding) > 0.5;
 }
 
 function insideSurface(from, into) {
@@ -77,7 +81,7 @@ function insideSurface(from, into) {
   for (let i = 0; i < from.positions.length; i += 3) {
     const p = from.positions.subarray(i,i+3);
     if (p.some((v,k)=>v<box.min[k] || v>box.max[k])) continue;
-    if (pointInside(from.physics, collider, p)) return true;
+    if (pointInside(into, p)) return true;
   }
   return false;
 }
@@ -97,7 +101,7 @@ function commonInterior(from, into) {
     if (!length) continue;
     const inset = normal.map((component, axis) => (p[axis] + q[axis] + r[axis]) / 3 - (2 * tolerance * component) / length);
     if (inset.some((x, j) => x <= min[j] || x >= max[j])) continue;
-    if (pointInside(from.physics, target, inset) && pointInside(from.physics, source, inset)) return true;
+    if (pointInside(into, inset) && pointInside(from, inset)) return true;
   }
   return false;
 }

@@ -2002,6 +2002,8 @@ The package checks more than a named contact vertex. Candidate component pairs c
 
 The posed-overlap check uses the physics world to find candidate bodies and the Margo triangle BVH to identify intersecting faces on their current surfaces. It refits the hierarchy after deformation. This works above the physics query's 4,096-triangle feature-label limit. Candidate faces undergo a plane and interval intersection test so two parts may touch at one point. The comparison uses 0.1 mm spatial tolerance. The geometric method follows [Möller, A Fast Triangle-Triangle Intersection Test](https://web.stanford.edu/class/cs277/resources/papers/Moller1997b.pdf).
 
+For a part entirely inside another, the same BVH measures point clearance and the exact generalized winding number of the closed drawn shell. A parity ray that steps after each hit can skip the far side of a thin feature and misclassify a point in an open gap. The winding query keeps that gap distinct from a buried part when the assembly moves or rotates. [Jacobson, Kavan and Sorkine-Hornung, 2013](https://igl.ethz.ch/projects/winding-number/)
+
 ### Seat or ground a posed model
 
 `placeGLTFOnSupport` lowers a model in the direction of the world's gravity until a designated load-bearing surface meets a selected seat, floor or other support. The caller identifies the model surfaces that can carry its weight, such as the pelvis for sitting and soles for standing. Margo sweeps the whole posed model, including the limbs, along the same travel before moving it. A blocker, a missing collision boundary on visible geometry or an overlap with another visible model fails placement. The root position is restored if the settled pose fails validation.
