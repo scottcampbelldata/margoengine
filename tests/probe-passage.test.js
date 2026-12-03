@@ -14,3 +14,15 @@ test('solid passage probe rejects a missing wall and a blocked opening using sol
   assert.throws(()=>probePassage(world,model,[{...opening,direction:approach.direction}]),/traveled/);
   assert.throws(()=>probePassage(world,model,[{...approach,direction:opening.direction}]),/traveled/);
 });
+
+test('a rebounding probe identifies the target and records its impact impulse', async () => {
+  await Physics.load();
+  using world=new Physics(null,{gravity:[0,0,0]});
+  const panel=world.addBody(null,{type:'fixed',position:[1,0,0],colliders:{shape:'box',halfExtents:[.02,1,1],restitution:1}});
+  const model={bodies:[panel],sync(){}};
+  const testCase={name:'rebound',start:[0,0,0],direction:[1,0,0],radius:.1,speed:3,steps:100,range:[.82,.91],contact:true,receiver:'0'};
+  const [result]=probePassage(world,model,[testCase]);
+  assert.ok(result.impulse>0);
+  assert.equal(result.sweepReceiver,'0');
+  assert.throws(()=>probePassage(world,model,[{...testCase,receiver:'another part'}]),/traveled/);
+});
