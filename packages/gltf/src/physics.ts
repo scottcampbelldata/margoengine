@@ -474,9 +474,10 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
   );
   const decompose = wantsSplit ? (await import('@margoengine/physics/decomposition')).convexDecomposition : null;
   const own = !options.physics,
-    physics = options.physics ?? scope.run(() => World.attach(engine)),
     doc = model.asset.doc as GLTFDocument & Record<string, any>,
     nodes = (doc.nodes ?? []) as NodeDoc[],
+    committedPoses = nodes.some((node) => node.extensions?.KHR_physics_rigid_bodies?.motion?.extras?.margo?.ccdEveryStep === true),
+    physics = options.physics ?? scope.run(() => World.attach(engine, { interpolate: !committedPoses })),
     root = ((doc.extensions as any)?.KHR_physics_rigid_bodies ?? {}) as {
       physicsMaterials?: Material[];
       collisionFilters?: Filter[];

@@ -121,3 +121,35 @@ test('a swept step can certify a committed visible rigid pose', async () => {
     support.dispose();
   }
 });
+
+test('an imported every-step CCD model owns a world with committed solver poses', async () => {
+  const { engine, bed, tool } = fixture();
+  engine.use = () => {};
+  const motion = tool.asset.doc.nodes[0].extensions.KHR_physics_rigid_bodies.motion;
+  motion.extras.margo.ccdEveryStep = true;
+  const dynamics = await applyGLTFPhysics(tool);
+  try {
+    assert.equal(dynamics.physics.interpolate, false);
+    const support = bindGLTFCollisionSurfaces(bed, dynamics.physics);
+    try {
+      const binding = bindGLTFCollisionSurfaces(tool, dynamics.physics);
+      try {
+        assert.equal(verifyGLTFSceneContacts(engine), 2);
+      } finally {
+        binding.dispose();
+      }
+    } finally {
+      support.dispose();
+    }
+  } finally {
+    dynamics.dispose();
+  }
+
+  delete motion.extras.margo.ccdEveryStep;
+  const ordinary = await applyGLTFPhysics(tool);
+  try {
+    assert.equal(ordinary.physics.interpolate, true);
+  } finally {
+    ordinary.dispose();
+  }
+});
