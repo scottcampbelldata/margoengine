@@ -12,7 +12,14 @@ export class SceneTarget {
   /** Resolves colour and, unless `depth` is false (a final resolve whose caller reads no 1x depth afterwards), depth. */
   resolve(encoder: GPUCommandEncoder, final?: boolean, depth?: boolean): void;
   /** Copies reversed-Z depth; format defaults to the capture depth format. */
-  copyDepth(encoder: GPUCommandEncoder, view: GPUTextureView, count: number, format?: GPUTextureFormat): void;
+  /** Use the farthest sample for conservative occlusion into a 1x material replay. */
+  copyDepth(
+    encoder: GPUCommandEncoder,
+    view: GPUTextureView,
+    count: number,
+    format?: GPUTextureFormat,
+    farthest?: boolean,
+  ): void;
   restore(context: Context): void;
   present(context: Context): void;
   dispose(): void;

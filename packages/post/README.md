@@ -289,7 +289,9 @@ ssr.enabled = false; // pass-through, no recompiles
   SSR keeps its own depth at 1x MSAA too, so a capture never writes the stack's depth, which water samples). BLEND, transmission and
   unlit primitives are skipped. Models not added are still reflected but do not reflect. With no model added SSR makes
   exactly the GPU calls it made before (`examples/package-benchmarks/proofs/post-ssr-models.proof.js`, against
-  `3cf1453`). Models not added are missing from SSR's own depth, so rays pass through them. `Terrain` and `Water`
+  `3cf1453`). The private replay starts with opaque scene depth. A model without material capture still stops a ray and occludes
+  reflectors. At 4x the depth seed uses the farthest coverage sample, so the 1x replay can draw the material at the
+  pixel center on sloping surfaces and silhouettes. `Terrain` and `Water`
   take the same hook: shaders without gltf/pbr's PBR `Surface` get only `margoSSR` and the `MargoSSR` targets (the
   `SSRCapture` TSDoc), terrain calls `margoSSR` with its layer colour and roughness, water returns its own sky
   reflection as the specular to replace; their READMEs have the checks. One capture hook per model, shared with SSGI

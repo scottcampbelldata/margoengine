@@ -38,8 +38,8 @@ export class MaterialClear {
     this.extra = extra.map((a) => ({ view: a.view, loadOp: 'load', storeOp: 'store' }));
     this.attachments = [{ view: undefined!, loadOp: 'load', storeOp: 'store' }, ...this.extra];
   }
-  draw(c: Context, ownedDepth: boolean): void {
-    const clearDepth = ownedDepth && (c.view?.clear?.depth ?? true);
+  draw(c: Context, ownedDepth: boolean, preserveDepth = false): void {
+    const clearDepth = ownedDepth && !preserveDepth && (c.view?.clear?.depth ?? true);
     this.attachments[0].view = c.color;
     this.device = c.device;
     const pass = c.encoder.beginRenderPass({

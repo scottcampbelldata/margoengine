@@ -540,13 +540,17 @@ export class SSR implements EnginePlugin {
     const { color, depth, descriptor } = c;
     c.color = this.material[0];
     if (own) {
+      // Seed actual visibility even where a model did not register for material replay. At 4x the
+      // farthest coverage sample blocks only surfaces behind the entire pixel, so an exact 1x replay
+      // can still write the material at the pixel centre on sloping surfaces and silhouettes.
+      this.target!.copyDepth(c.encoder, own, 1, 'depth32float', true);
       c.depth = own;
       c.descriptor = this.single!;
     }
     try {
       if (partial) {
         const clear = (this.materialClear ??= new MaterialClear(formats, this.extra));
-        clear.draw(c, !!own);
+        clear.draw(c, !!own, true);
         c.draw({
           pipeline: this.replay,
           clear: false,
@@ -556,7 +560,13 @@ export class SSR implements EnginePlugin {
         });
       } else {
         if (!own) c.encoder.beginRenderPass(this.clearPass!).end();
-        c.draw({ pipeline: this.replay, clear: !!own, bindings: c.bindings, colorAttachments: this.extra });
+        c.draw({
+          pipeline: this.replay,
+          clear: !!own,
+          clearDepth: false,
+          bindings: c.bindings,
+          colorAttachments: this.extra,
+        });
       }
       // Added models draw their own materials on top, depth tested against (and, at 4x, into) the same depth.
       if (this.models.size) {

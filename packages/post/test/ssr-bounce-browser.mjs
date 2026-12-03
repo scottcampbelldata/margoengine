@@ -82,3 +82,101 @@ await postBrowser(
     assert.ok(tilted > flat * 0.7, `the tilted strips reflect the wall too, not the floor or nothing: ${tilted} of ${flat}`);
   },
 );
+
+await postBrowser(
+  'post-ssr-occlusion',
+  5493,
+  () => launchBrowser({ headless: true }),
+  async (page, shot) => {
+    const regions = await page.evaluate(async () => {
+      const { Engine, PbrMaterial, box } = await import('/packages/core/dist/index.js'),
+        { createMesh, Material } = await import('/packages/materials/dist/index.js'),
+        { PostStack } = await import('/packages/post/dist/stack.js'),
+        { SSR } = await import('/packages/post/dist/ssr.js');
+      const canvas = document.querySelector('canvas'),
+        engine = await Engine.create(canvas, {
+          backend: 'webgpu',
+          exactSize: [320, 240],
+          antialias: true,
+          camera: { position: [0, 2.7, 6], target: [0, 0.3, -3], near: 0.1, far: 80 },
+        });
+      engine.stop();
+      engine.scene.background = '#19233b';
+      const wall = new PbrMaterial({ color: '#f32a1c', roughness: 0.7 });
+      engine.createMesh().setGeometry(box(24, 4, 0.4)).setPosition([0, 2, -5]).setMaterial(wall);
+      // The opaque panel draws in the main pass. Register it later as a control.
+      const fence = createMesh(
+        engine,
+        {
+          positions: [-1.12, 0.1, 2.8, 0.04, 0.1, 2.8, 0.04, 1.4, 2.8, -1.12, 1.4, 2.8],
+          normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+          indices: [0, 1, 2, 0, 2, 3],
+        },
+        new Material({ color: '#179c36', roughness: 0.95 }),
+      );
+      const ssr = new SSR({ maxDistance: 42, thickness: 0.25 });
+      PostStack.attach(engine, [ssr]);
+      const floor = createMesh(
+        engine,
+        {
+          positions: [-15, 0, 10, 15, 0, 10, 15, 0, -13, -15, 0, -13],
+          normals: [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0],
+          indices: [0, 1, 2, 0, 2, 3],
+        },
+        new Material({ color: '#d5d5d5', roughness: 0.025, metalness: 1 }),
+      );
+      ssr.add(floor);
+      globalThis.renderReflection = async (mode) => {
+        const enabled = mode !== 'off';
+        if (mode === 'registered' && !globalThis.registeredFence) {
+          ssr.add(fence);
+          globalThis.registeredFence = true;
+        }
+        fence.root.visible = !mode.startsWith('open');
+        ssr.enabled = enabled && mode !== 'openOff';
+        for (let i = 0; i < 3; i++) engine.render({ delta: 1 / 60 });
+        await engine.gpu.queue.onSubmittedWorkDone();
+      };
+      await globalThis.renderReflection('off');
+      const m = engine.camera.matrix;
+      const project = ([x, y, z]) => {
+        const c = [0, 1, 3].map((r) => m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r]);
+        return [
+          Math.round((c[0] / c[2] * 0.5 + 0.5) * canvas.width),
+          Math.round((0.5 - c[1] / c[2] * 0.5) * canvas.height),
+        ];
+      };
+      return {
+        occluder: [project([-0.85, 0.98, 2.8]), project([-0.21, 0.15, 2.8])],
+      };
+    });
+    const clean = await shot();
+    await page.evaluate(() => globalThis.renderReflection('on'));
+    const reflected = await shot();
+    await page.evaluate(() => globalThis.renderReflection('registered'));
+    const registered = await shot();
+    await page.evaluate(() => globalThis.renderReflection('openOff'));
+    const open = await shot();
+    await page.evaluate(() => globalThis.renderReflection('openOn'));
+    const openReflected = await shot();
+    const differences = (a, b, [[x0, y0], [x1, y1]]) => {
+      let changed = 0;
+      let max = 0;
+      for (let y = y0; y <= y1; y++)
+        for (let x = x0; x <= x1; x++) {
+          const at = (y * a.width + x) * 4;
+          const delta = Math.max(...[0, 1, 2].map(k => Math.abs(a.data[at + k] - b.data[at + k])));
+          if (delta > 2) changed++;
+          max = Math.max(max, delta);
+        }
+      return { changed, max };
+    };
+    const behind = differences(clean, reflected, regions.occluder);
+    const named = differences(clean, registered, regions.occluder);
+    const openBehind = differences(open, openReflected, regions.occluder);
+    console.log(JSON.stringify({ regions, behind, named, openBehind }));
+    assert.ok(openBehind.changed > 30, 'control proves visible reflections behind the covering panel');
+    assert.equal(named.changed, 0, 'the registered cover has no visible reflection');
+    assert.equal(behind.changed, 0, 'opaque cover keeps its colour even without a material capture');
+  },
+);

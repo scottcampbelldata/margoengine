@@ -16,7 +16,7 @@ const depthShader =
 }`;
 
 /** The draws and pass descriptor that copy `count`-sample depth into a `format` attachment, made once per pair. */
-function depthCopy(device, source, view, count, format, single = false) {
+function depthCopy(device, source, view, count, format, single = false, farthest = false) {
   // Preserve each reversed-Z coverage sample when returning to an outer scene.
   const load = (sample) => depthShader.replace(/return max[^;]+;/, `return textureLoad(source,q,${sample});`),
     draw = (code, multisample) => {
@@ -36,7 +36,7 @@ function depthCopy(device, source, view, count, format, single = false) {
     draws: single
       ? [draw(load(0).replace('_multisampled', ''), { count })]
       : count !== 4
-        ? [draw(depthShader, { count })]
+        ? [draw(farthest ? depthShader.replaceAll('max(', 'min(') : depthShader, { count })]
         : compatibilityLevel(device)
           ? [0, 1, 2, 3].map((sample) => draw(load(sample), { count, mask: 1 << sample }))
           : [draw(load('i32(sample)').replace('p:vec4f)', 'p:vec4f,@builtin(sample_index) sample:u32)'), { count })],
@@ -54,13 +54,14 @@ function depthCopy(device, source, view, count, format, single = false) {
 }
 
 /** Records `source`'s depth into `view`, inside the rectangle of `place.view` and keeping earlier views' depth. */
-function copyInto(source, encoder, view, count, format, place) {
-  let formats = source.pipelines.get(count);
-  if (!formats) source.pipelines.set(count, (formats = new Map()));
+function copyInto(source, encoder, view, count, format, place, farthest = false) {
+  const pipelines = farthest ? (source.farthestPipelines ??= new Map()) : source.pipelines;
+  let formats = pipelines.get(count);
+  if (!formats) pipelines.set(count, (formats = new Map()));
   let cached = formats.get(format);
   if (!cached) {
     const single = source.samples === 1;
-    formats.set(format, (cached = depthCopy(source.device, source.depthSource, view, count, format, single)));
+    formats.set(format, (cached = depthCopy(source.device, source.depthSource, view, count, format, single, farthest)));
   }
   cached.descriptor.depthStencilAttachment.view = view;
   cached.descriptor.depthStencilAttachment.depthLoadOp = place?.view ? 'load' : 'clear';
@@ -170,10 +171,10 @@ export class SceneTarget {
     this.resized =
       c.width !== undefined && (c.width !== this.resolvedDepth.width || c.height !== this.resolvedDepth.height);
   }
-  copyDepth(encoder, view, count, format = this.resolvedDepth.format) {
+  copyDepth(encoder, view, count, format = this.resolvedDepth.format, farthest = false) {
     // With one sample the scene's depth is the resolved depth itself; its view is made on the first copy only.
     this.depthSource ??= this.resolvedDepth.createView({ aspect: 'depth-only' });
-    copyInto(this, encoder, view, count, format, this.viewContext);
+    copyInto(this, encoder, view, count, format, this.viewContext, farthest);
   }
   resolve(encoder, final = false, depth = true) {
     if (this.samples === 1) {

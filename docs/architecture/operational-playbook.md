@@ -1,3 +1,15 @@
+### Section 5 evidence for screen-space reflection occlusion (2026-12-03)
+
+SSR seeds the private 1x replay with the opaque scene's depth before drawing material targets. At 4x it uses the
+farthest reversed-Z coverage sample. A reflector behind the whole pixel cannot overwrite its foreground geometry,
+and the material replay can still write the surface at the pixel center. Rays trace the resulting depth even when
+the blocking model has no material capture.
+
+Before this change the browser test's opaque panel picked up reflection on 546 interior pixels when omitted from
+material capture. Registering that panel eliminated the change and removing it exposed the reflection. Those
+controls and the regression are in packages/post/test/ssr-bounce-browser.mjs. Depth-buffer tracing background is
+described by [McGuire and Mara, Efficient GPU Screen-Space Ray Tracing, 2014](https://jcgt.org/published/0003/04/04/)
+and [Hofmann et al., Hierarchical Multi-Layer Screen-Space Ray Tracing, 2017](https://doi.org/10.1145/3105762.3105781).
 ### Section 5 evidence for water material capture after optical changes (2026-12-03)
 
 Water constructs its material-capture fragment from the same declared boundaries as the color fragment. Previously

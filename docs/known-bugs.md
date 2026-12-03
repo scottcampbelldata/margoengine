@@ -6,6 +6,14 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-03 · SSR could overwrite opaque foreground without a material capture
+
+- **Repro**  At 4x MSAA, put an opaque PBR panel in front of a registered reflective floor. Enable SSR while leaving
+  the panel outside material capture. Its colour changes when SSR is enabled. Adding the panel to material capture
+  prevents the change.
+- **Cause**  SSR rebuilt its private depth only from material replay. It treated a reflective surface behind an
+  uncaptured opaque foreground as visible.
+- **Regression**  packages/post/test/ssr-bounce-browser.mjs checks both control conditions and the unregistered panel.
 ### Fixed 2026-12-03 · Water material capture failed after the refraction fade change
 
 - **Repro**  Add a Water surface to SSR or SceneTargets and draw a frame with current Water optics.

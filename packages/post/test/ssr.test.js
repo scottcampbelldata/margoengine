@@ -98,9 +98,15 @@ for (const samples of [4, 1])
       [8, 20],
     );
     assert.equal(draw.colorAttachments.length, 2);
-    // 1x: depth-equal against the scene depth; 4x: a 1x replay into SSR's own cleared depth (no multisampled targets).
+    // At 4x the replay is 1x and preserves visibility seeded from the scene's farthest sample.
     assert.equal(draw.descriptor.multisample.count, 1);
     assert.equal(draw.clear, samples === 4);
+    assert.equal(draw.clearDepth, false);
+    assert.equal(
+      modules(log).some((code) => code.includes('return min(min(textureLoad(source,q,0)')),
+      samples === 4,
+      'only a private replay needs conservative multisample occlusion',
+    );
     const pipeline = log.find((e) => e[0] === 'renderPipeline' && e[2].fragment?.targets?.length === 3)[2];
     assert.deepEqual(
       pipeline.fragment.targets.map((t) => t.format),
