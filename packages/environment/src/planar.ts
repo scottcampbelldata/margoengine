@@ -56,6 +56,8 @@ export interface PlanarOptions {
   color?: ColorInput;
   /** Capture size as a fraction of the canvas, over 0 and at most 2. Default 1. */
   resolution?: number;
+  /** Width and height of the capture frustum relative to the camera's, from 1 to 2. Default 1. */
+  overscan?: number;
   /** World distance the clip plane sits from the surface into the captured side; positive hides geometry that touches the surface, negative lets some through. Default 0. */
   clipBias?: number;
   /** Blur of the captured image, 0 (sharp) to 1 (the coarsest mip); with `contactHardening`, the surface's perceptual (GGX) roughness. Default 0. */
@@ -189,6 +191,8 @@ export abstract class PlanarSurface {
   readonly order: number;
   /** The capture camera of the last `update()` (its `matrix` maps world points to the captured image). */
   readonly camera = new Camera();
+  /** Frustum width and height relative to the main view. */
+  readonly overscan: number;
   /** Capture before every engine frame. */
   autoUpdate: boolean;
   /** True keeps scene capture active while omitting the surface rectangle. Default false. */
@@ -246,6 +250,7 @@ export abstract class PlanarSurface {
     this.height = options.height ?? 1;
     if (options.color !== undefined) this.color = options.color;
     this.resolution = options.resolution ?? 1;
+    this.overscan = finite(options.overscan ?? 1, 'Surface overscan', 1, 2);
     this.clipBias = options.clipBias ?? 0;
     this.roughness = options.roughness ?? 0;
     this.contactHardening = options.contactHardening ?? false;
@@ -467,6 +472,13 @@ export abstract class PlanarSurface {
     const base = (out: Float64Array, ratio: number, webgpu: boolean) => {
       if (project) project(out, ratio, webgpu);
       else perspective(out, main.fov, ratio, main.near, main.far);
+      // Scale the clip-space X and Y rows before solving the oblique near plane. This extends the sampled rays without
+      // moving the camera or its surface clip, including with custom asymmetric or orthographic projections.
+      if (this.overscan !== 1)
+        for (let column = 0; column < 16; column += 4) {
+          out[column]! /= this.overscan;
+          out[column + 1]! /= this.overscan;
+        }
     };
     this.projection.fill(0);
     base(this.projection, aspect, true);

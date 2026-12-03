@@ -135,7 +135,11 @@ export function addProductionWater(
       water.onDispose(detach);
     }
     if (planeSize) {
-      reflector = Reflector.attach(engine, { width: planeSize[0], height: planeSize[1], captureOnly: true, roughness: 1 });
+      // Capture the neighboring rays used by the distorted lookup and its blur footprint. Matching the capture
+      // resolution to the wider frustum keeps the original texel density in the visible part of the reflection.
+      const overscan = 1.2;
+      reflector = Reflector.attach(engine, { width: planeSize[0], height: planeSize[1], captureOnly: true, roughness: 1,
+        overscan, resolution: overscan });
       reflector.node.setPosition([0, options.height ?? 0, 0]);
       reflector.node.setRotation([-Math.PI / 2, 0, 0]);
       WaterReflection.attach(engine, { surface: water, reflector, contactHardening: true, distortion: .03 });

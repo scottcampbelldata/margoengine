@@ -70,3 +70,35 @@ test('PBR floor owns the existing capture lifecycle and extends only its surface
   floor.dispose();
   plain.dispose();
 });
+
+test('planar capture overscan records off-frame rays with the same physical clipping plane', () => {
+  class CaptureProbe extends Reflector {
+    captureProjection() {
+      this.engine = { canvas: { width: 1920, height: 1080 } };
+      this.camera.position = [0, 0, -3];
+      this.camera.target = [0, 0, 0];
+      const main = { fov: 45, near: .01, far: 1000 };
+      assert.equal(this.clip(main, [0, 0, 1], 0), true);
+      const out = new Float64Array(16);
+      this.camera.project(out, 16 / 9, true);
+      return out;
+    }
+  }
+  const normal = new CaptureProbe().captureProjection();
+  const wider = new CaptureProbe({ overscan: 1.2 }).captureProjection();
+  assert.ok(Math.abs(normal[0] / wider[0] - 1.2) < 1e-12);
+  assert.ok(Math.abs(normal[5] / wider[5] - 1.2) < 1e-12);
+  const ndc = (projection, x, y, z) => [
+    (x * projection[0] + y * projection[4] + z * projection[8] + projection[12]) / -z,
+    (x * projection[1] + y * projection[5] + z * projection[9] + projection[13]) / -z,
+    (x * projection[2] + y * projection[6] + z * projection[10] + projection[14]) / -z,
+  ];
+  const offFrame = [4.4 / normal[0], 4.32 / normal[5], -4];
+  assert.ok(ndc(normal, ...offFrame).slice(0, 2).every(value => value > 1));
+  assert.ok(ndc(wider, ...offFrame).slice(0, 2).every(value => value < .94));
+  for (const projection of [normal, wider]) {
+    assert.ok(Math.abs(ndc(projection, 0, 0, -3)[2] - 1) < 1e-12, 'the world plane still clips at the same depth');
+    assert.ok(ndc(projection, 0, 0, -2.8)[2] > 1);
+  }
+  for (const overscan of [.99, 2.01, NaN]) assert.throws(() => new Reflector({ overscan }), /overscan/);
+});

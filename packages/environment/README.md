@@ -852,6 +852,14 @@ cube.update();
 await environment.refresh();                      // later: capture again and reprocess in place
 ```
 
+Set `overscan` when a distorted or filtered lookup may need rays just outside the main image. It widens
+both dimensions of the capture frustum by that factor before oblique clipping, with the same camera pose
+and physical clip plane. The default is `1`, and the maximum is `2`. Match `resolution` to the factor to
+keep the original pixel density. For example, a capture with `{overscan: 1.2, resolution: 1.2}` includes a
+border for rays refracted by gentle waves. The original surface-to-capture projection still supplies the
+texture coordinates. [Segal et al., 1992](https://doi.org/10.1145/142920.134071) and
+[Lengyel, 2005](https://terathon.com/lengyel/Lengyel-Oblique.pdf).
+
 `MeshReflector` (from `@margoengine/environment/reflector-pbr`, drei's MeshReflectorMaterial) draws the reflection
 over a flat mesh's own lit surface instead of replacing it: each pixel keeps (1 - w) of the mesh's colour and adds the
 mirrored scene times w, where w is the Schlick Fresnel reflectance of `f0` (default 0.04), raised toward 1 by `mirror`

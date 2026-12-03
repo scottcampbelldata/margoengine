@@ -129,6 +129,7 @@ interface PlanarOptions {
     parent?: Mesh | null;
     color?: ColorInput;
     resolution?: number;
+    overscan?: number;
     clipBias?: number;
     roughness?: number;
     contactHardening?: boolean;
@@ -149,6 +150,7 @@ abstract class PlanarSurface {
     readonly name: string;
     readonly order: number;
     readonly camera: Camera;
+    readonly overscan: number;
     autoUpdate: boolean;
     captureOnly: boolean;
     passes: CapturePassFilter;
@@ -226,7 +228,13 @@ class SceneTarget {
   readonly depthSource?: GPUTextureView;
   begin(context: Context): void;
   resolve(encoder: GPUCommandEncoder, final?: boolean, depth?: boolean): void;
-  copyDepth(encoder: GPUCommandEncoder, view: GPUTextureView, count: number, format?: GPUTextureFormat): void;
+  copyDepth(
+    encoder: GPUCommandEncoder,
+    view: GPUTextureView,
+    count: number,
+    format?: GPUTextureFormat,
+    farthest?: boolean,
+  ): void;
   restore(context: Context): void;
   present(context: Context): void;
   dispose(): void;

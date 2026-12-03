@@ -1309,7 +1309,9 @@ refraction and replaces the screen-space trace with an owning
 `@margoengine/environment/reflector` capture of the same scene and sky.
 Offscreen structures can appear, and the live wave normals distort the
 capture. The projected cone uses capture depth to keep nearby contacts
-sharper. The capture updates before each paired scene render. It has the
+sharper. The capture covers 1.2 times the view in both directions at the same
+pixel density, so the wave offset can sample neighboring scene rays at the
+frame edges. The capture updates before each paired scene render. It has the
 normal planar capture limits, including a previous-pose reflection if a
 reflecting object changes during the render's physics step. Rendering
 directly with a custom loop still needs a frame callback or an explicit

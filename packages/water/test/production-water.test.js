@@ -79,6 +79,8 @@ test('production planar water owns one capture aligned with its wave datum', asy
     const capture = [...engine.plugins.values()].find(plugin => plugin instanceof Reflector);
     assert.ok(capture?.captureOnly);
     assert.deepEqual([capture.width,capture.height],[4,7]);
+    assert.equal(capture.overscan,1.2);
+    assert.equal(capture.resolution,capture.overscan);
     assert.equal(capture.node.position.y,1.25);
     assert.ok(Math.abs(capture.node.rotation.x + Math.PI/2)<1e-7);
     assert.equal(capture.passes({ name:water.name+':draw',order:4 }),false);
