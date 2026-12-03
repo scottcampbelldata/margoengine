@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { Cutscene } from '@margoengine/cutscene';
+import { checkFilmContactSource } from './film-contact-source.mjs';
 import { openBrowser } from '../../scripts/browser.js';
 import { installShotDriver } from './driver.js';
 import { installWorkCount } from './work-count.js';
@@ -130,6 +131,7 @@ export function frameSink() {
  * Opens the shot's page in a browser with the shot driver installed. The caller closes it.
  */
 export async function openShotPage(file) {
+  checkFilmContactSource(join(import.meta.dirname, '../..', file.shot.page.path));
   const { size, seed, msaa, page: target } = file.shot,
     render = renderSize(file.shot),
     cells = sheetFrames(file).size,

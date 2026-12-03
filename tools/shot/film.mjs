@@ -26,6 +26,7 @@ import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { frameName, parseShot } from './shot-file.mjs';
+import { checkFilmContactSource } from './film-contact-source.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
 /** What a film file's `draft` leaves out: a 1080p frame of one sub-frame, the tier's own anti-aliasing. */
@@ -124,6 +125,7 @@ export function hashInputs(loaded, options) {
 /** The shot tool's files that draw, sum and resolve a frame: a change to one may change any frame. */
 export const PIXEL_TOOL_FILES = Object.freeze([
   'driver.js',
+  'film-contact-source.mjs',
   'pixel-script.mjs',
   'pixels.js',
   'platform.mjs',
@@ -440,6 +442,12 @@ async function main() {
       used = new Map(spans.map((s) => [s.footage, files.get(s.footage)])),
       stale = staleFootage(used, (paths) => hashInputs(paths, { library }), toolStamp());
     if (stale.length) throw new Error(staleMessage(`Footage of ${source}`, stale));
+    for (const file of used.values()) {
+      const record = JSON.parse(readFileSync(`${file}.inputs.json`, 'utf8'));
+      const pages = Object.keys(record.inputs).filter(path => /\.html?$/i.test(path));
+      if (!pages.length) throw Error(`Missing picture source in footage provenance for ${file}`);
+      for (const path of pages) checkFilmContactSource(loadedFile(path, { library }));
+    }
     const { encodeEdit } = await import('./encode.mjs');
     const report = await encodeEdit({ spans: spans.map((s) => ({ ...s, file: files.get(s.footage) })), size: edit.size, fps: edit.fps, out: values.out, audio });
     console.log(`${report.master}: ${report.pass ? 'every check passed' : 'a check failed, see its .encode.json'}`);
@@ -459,6 +467,7 @@ async function main() {
     { assetLibraryRoot } = await import(pathToRepoModule('vite.config.mjs')),
     library = assetLibraryRoot(),
     tool = toolStamp();
+  if (command === 'render' || command === 'assemble') checkFilmContactSource(resolve(repo, master.shot.page.path));
   const stateFile = (shot) => join(cache, shot.name, 'state.json'),
     readState = (shot) => (existsSync(stateFile(shot)) ? JSON.parse(readFileSync(stateFile(shot), 'utf8')) : null),
     current = (shot, state) => {

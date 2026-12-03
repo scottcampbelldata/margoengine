@@ -313,3 +313,7 @@ Scott's rule (2026-11-05): nothing lands undocumented. A change is not done unti
 - Model and effort: choose both for the job. Chores: Haiku or Sonnet, low or medium. Normal feature work: Sonnet or Opus, medium. Hard work: Opus high. Switch a stuck job to a stronger model.
 - Pictures over 3,932,160 bytes are re-encoded with a reduced palette when read by an agent, which shows false bands. Run `scripts/review-png.mjs` first, or compare numbers.
 - New features come from the project's missing-features list or from a request by Scott. Each is a new optional entry of a package, never core.
+
+## Physical contact in every film (Scott, 2026-12-02)
+
+Every physical object and instance in every frame has model-authored boundaries and collision. This applies at every object count. The engine owns the solvers, contact decisions, joint limits, support checks and their enforcement. Film code may name the intended action and the actual surfaces involved. No film-local collision shapes, coordinate thresholds, hand-written intersections, pose acceptance tests, manual pass flags or sampled-frame substitutes. The same rule applies to omitted support: furniture on floors, seated bodies on cushions, resting forearms on desks, fingers on props, and moving bodies inside walls. The build must refuse a shot, draft or final assembly when any required object, frame or contact lacks engine evidence. Assets describe physical properties in their metadata. Visual playback review remains required after the engine checks pass.
