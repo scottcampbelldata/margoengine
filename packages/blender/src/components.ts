@@ -147,8 +147,11 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
   const doc = structuredClone(asset.document) as GLTFDocument & Json,
     nodes = doc.nodes as Json[],
     count = nodes.length,
-    shapeList: Json[] = [],
-    materialList: Json[] = [],
+    existing = record(doc.extensions) ? doc.extensions : {},
+    shapesRoot = record(existing.KHR_implicit_shapes) ? existing.KHR_implicit_shapes : {},
+    physicsRoot = record(existing.KHR_physics_rigid_bodies) ? existing.KHR_physics_rigid_bodies : {},
+    shapeList: Json[] = Array.isArray(shapesRoot.shapes) ? [...shapesRoot.shapes] : [],
+    materialList: Json[] = Array.isArray(physicsRoot.physicsMaterials) ? [...physicsRoot.physicsMaterials] : [],
     lightList: Json[] = [],
     cameraList: Json[] = [],
     scripts: MargoScriptUse[] = [];
@@ -404,12 +407,12 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
   const used: string[] = [],
     root: Json = record(doc.extensions) ? { ...doc.extensions } : {};
   if (shapeList.length) {
-    root.KHR_implicit_shapes = { shapes: shapeList };
+    root.KHR_implicit_shapes = { ...shapesRoot, shapes: shapeList };
     used.push('KHR_implicit_shapes');
   }
   const hasPhysics = nodes.some((node) => record(node.extensions) && node.extensions.KHR_physics_rigid_bodies);
   if (hasPhysics) {
-    root.KHR_physics_rigid_bodies = materialList.length ? { physicsMaterials: materialList } : {};
+    root.KHR_physics_rigid_bodies = { ...physicsRoot, ...(materialList.length ? { physicsMaterials: materialList } : {}) };
     used.push('KHR_physics_rigid_bodies');
   }
   if (lightList.length) {

@@ -39,3 +39,15 @@ test('Blender contact authoring rejects missing or ambiguous receivers, floating
     assert.throws(()=>margoComponents(asset), /fix the custom property in Blender/);
   }
 });
+
+test('adding a Blender mesh contact preserves existing physics materials and filters', () => {
+  const asset = bridge();
+  const imported = { restitution: 0.75 };
+  asset.document.extensions = { KHR_physics_rigid_bodies: {physicsMaterials:[imported],collisionFilters:[{}]} };
+  asset.document.nodes[0].extras.margo.properties['margo:friction'] = 0.25;
+  const {document} = margoComponents(asset);
+  assert.deepEqual(document.extensions.KHR_physics_rigid_bodies.collisionFilters,[{}]);
+  assert.deepEqual(document.extensions.KHR_physics_rigid_bodies.physicsMaterials[0],imported);
+  assert.equal(document.nodes[0].extensions.KHR_physics_rigid_bodies.collider.physicsMaterial,1);
+  assert.equal(document.extensions.KHR_physics_rigid_bodies.physicsMaterials[1].dynamicFriction,0.25);
+});
