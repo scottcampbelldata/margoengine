@@ -8231,7 +8231,10 @@ viewport boundary ([McGuire and Mara, 2014, §3](https://jcgt.org/published/0003
 By default, a ray still clear of the scene when it exits takes the last on-screen
 texel. With a positive `refractionEdgeFade`, an unoccluded exit is a miss, and
 confirmed hits in the given fraction of the viewport blend into the fallback.
-This avoids repeating high-contrast border texels across the frame. This bounded first-layer
+This avoids repeating high-contrast border texels across the frame. For horizon
+water, the fallback uses the undistorted visible bed with its own attenuation
+when the scene depth puts it behind the water. With no such visible bed, the
+fallback remains deep water. This bounded first-layer
 depth approximation cannot see hidden or offscreen geometry or resolve every
 narrow crossing. On an
 open-water miss the body uses the 50 m deep-water fallback. A terrain-coupled

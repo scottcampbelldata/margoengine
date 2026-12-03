@@ -121,8 +121,11 @@ which keeps a shallow, visually uniform bed continuous. Use a positive
 `refractionEdgeFade` for patterned or high-contrast scenes to avoid stretching
 the edge texel into the image. It sets the fade width as a fraction of each
 viewport dimension (0 to 0.5, default 0). In fade mode, rays exiting without a
-depth hit use the fallback bed and water colour. Confirmed hits near the edge
-blend into that same fallback. The viewport-bounded search follows
+depth hit use a fallback. In open horizon water, a visible bed behind the
+surface at the undistorted pixel supplies both the fallback colour and the
+depth for its attenuation. If no bed is visible, Water uses the approximate
+deep-water fallback. Confirmed hits near the edge blend into that same
+fallback. The viewport-bounded search follows
 [McGuire and Mara, 2014, §3](https://jcgt.org/published/0003/04/04/).
 When `horizon: true` and Water is registered with SSR, the screen-space march can reflect solid objects across the open surface but cannot hit the same open-water surface again. At a low viewing angle the rippled shading normal can otherwise turn neighbouring pixels into false opaque hits, replacing sky with already shaded water and leaving thin dark bands. The analytic sky term already includes the return from unresolved wave facets. The finite-water path retains its ordinary reflection targets. See [Heitz, 2014](https://jcgt.org/published/0003/02/03/) for the distinction between masking and the light returned by other microfacets.
 

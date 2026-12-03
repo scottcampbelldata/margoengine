@@ -315,7 +315,8 @@ export interface WaterOptions {
   sceneColor?: () => GPUTexture | undefined;
   /**
    * Fraction of each viewport axis for fading refraction to its fallback, 0..0.5. With a positive value, an
-   * off-screen ray with no depth hit is a miss. Default 0 preserves border-texel extension for shallow beds.
+   * off-screen ray with no depth hit is a miss. Open horizon water can fall back to the visible unbent bed.
+   * Default 0 preserves border-texel extension for shallow beds.
    */
   refractionEdgeFade?: number;
   /** Up to two directional lights for glints, e.g. `sky.lights`; read every frame. Default: the engine light. */
@@ -1382,6 +1383,7 @@ ${surfaceFragment}
  // Sand the swell lifts off the bed hangs in the water: a grey, nearly flat extinction of up to 1.4 per metre over
  // clear water's (murk, from surf.ts), so a surf zone reads as turbid green-grey water, not a clear lagoon over sand.
  var optical=min(50.0,gap/max(0.15,abs(v.y)));var opticalGap=gap;
+ let unbentPath=optical;
  let hdr=hdrSkyScale()>0.0;
  var irradiance=vec3f(0);
  var ambient=frame.eye.w;
@@ -1418,6 +1420,7 @@ ${surfaceFragment}
   }else if(frame.flow.w<0.5){
    // In uncharted water the straight ray's depth says nothing about a missing bent ray's bottom.
    optical=50.0;opticalGap=50.0;
+   if(HORIZON&&REFRACTION_EDGE_FADE>0.0){openRefractionWeight=0.0;}
   }
  }
  let extinction=vec3f(0.38,0.10,0.045)+vec3f(1.4,1.3,1.5)*murk;
@@ -1439,9 +1442,16 @@ ${surfaceFragment}
  let body=bottom*transmission+frame.color.rgb*(vec3f(1)-transmission)*bodyLight+(frame.shallow.rgb-frame.color.rgb)*shallowBand*(vec3f(1)-transmission)*bodyLight;
  var volume=body;
  if(REFRACTION_EDGE_FADE>0.0&&openRefractionWeight<1.0){
-  let deep=exp(-extinction*50.0);
-  let deepBand=select(0.0,1.0-smoothstep(0.0,frame.shallow.w,50.0),frame.shallow.w>0.0);
-  let fallback=approximateBed*deep+mix(frame.color.rgb,frame.shallow.rgb,deepBand)*(vec3f(1)-deep)*bodyLight;
+  var fallbackPath=50.0;var fallbackGap=50.0;var fallbackBottom=approximateBed;
+  // The undistorted pixel has a valid visible bed behind the rendered surface even when its refracted ray exits the
+  // view. Use that sample with its own path length, like the depth-attenuated blended path. Fading a shallow pixel to
+  // fifty metres of water instead puts a dark border on the image, independent of the bed's actual geometry.
+  if(HORIZON&&sceneDepth>0.0&&linear(sceneDepth)>waterDistance){
+   fallbackPath=unbentPath;fallbackGap=gap;fallbackBottom=textureLoad(opaque,pixel,0).rgb;
+  }
+  let fallbackTransmission=exp(-extinction*fallbackPath);
+  let fallbackBand=select(0.0,1.0-smoothstep(0.0,frame.shallow.w,fallbackGap),frame.shallow.w>0.0);
+  let fallback=fallbackBottom*fallbackTransmission+mix(frame.color.rgb,frame.shallow.rgb,fallbackBand)*(vec3f(1)-fallbackTransmission)*bodyLight;
   volume=mix(fallback,body,openRefractionWeight);
  }
  // Foam (KB-WATER-WHITEWATERLIGHT1): a layer of bubbles that scatters light many times, lit from above by the sky and
