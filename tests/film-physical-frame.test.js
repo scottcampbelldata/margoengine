@@ -119,3 +119,23 @@ test('a floor tessellation edge grazing a resting closed component is valid cont
   }
   assert.doesNotThrow(() => verifyPosedOverlap(bodies));
 });
+
+test('a ray meeting a numbered mesh vertex checks its incident faces and accepts point contact', async () => {
+  const { verifyPosedOverlap } = await import('../packages/shared/posed-overlap.js');
+  await Physics.load();
+  using physics = new Physics(null);
+  const bodies = new Map();
+  for (const [name, points, faces] of [
+    ['deck', [-2,0,0, 2,0,0, 0,0,2], [0,1,2]],
+    ['upright', [0,1,-1, 0,1,1, 0,0,0], [2,0,1]],
+  ]) {
+    const positions = Float32Array.from(points), indices = Uint32Array.from(faces);
+    const body = physics.addBody(null,{type:'fixed',colliders:{shape:'trimesh',vertices:positions,indices}});
+    bodies.set(body,{name,record:{body,physics,positions,indices,closed:false,version:()=>0}});
+  }
+  const upright = [...bodies.keys()][1];
+  const hit = physics.raycastCollider(upright.colliders[0],[-1,0,0],[1,0,0],{solid:false});
+  assert.equal(hit.featureType,'vertex');
+  assert.equal(hit.featureId,2);
+  assert.doesNotThrow(()=>verifyPosedOverlap(bodies));
+});

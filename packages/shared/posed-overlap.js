@@ -2,34 +2,55 @@
 const tolerance = 0.0001; // 0.1 mm in the model's metre coordinate system.
 const clearPairs = new WeakMap();
 
-// A shared edge of a triangulated floor can hit the side of a resting solid without entering it.
-function faceStraddles(from, first, into, face) {
-  if (!Number.isInteger(face) || face < 0 || face * 3 + 2 >= into.indices.length)
-    throw Error('Unresolved solver contact face');
-  const p = from.positions,
-    a = 3 * from.indices[first],
-    b = 3 * from.indices[first + 1],
-    c = 3 * from.indices[first + 2];
-  const ax = p[b] - p[a],
-    ay = p[b + 1] - p[a + 1],
-    az = p[b + 2] - p[a + 2],
-    bx = p[c] - p[a],
-    by = p[c + 1] - p[a + 1],
-    bz = p[c + 2] - p[a + 2];
-  const nx = ay * bz - az * by,
-    ny = az * bx - ax * bz,
-    nz = ax * by - ay * bx;
-  const limit = tolerance * Math.hypot(nx, ny, nz);
-  let lo = Infinity,
-    hi = -Infinity;
-  for (let k = 0; k < 3; k++) {
-    const j = 3 * into.indices[3 * face + k],
-      q = into.positions;
-    const d = nx * (q[j] - p[a]) + ny * (q[j + 1] - p[a + 1]) + nz * (q[j + 2] - p[a + 2]);
-    lo = Math.min(lo, d);
-    hi = Math.max(hi, d);
+// Möller (1997), triangle/triangle intersection. A crossing requires a nonzero common
+// interval inside both faces. A vertex touching a face or two coplanar seats are allowed.
+function triangle(record, first) {
+  return [0, 1, 2].map(k => {
+    const vertex = 3 * record.indices[first + k];
+    return record.positions.subarray(vertex, vertex + 3);
+  });
+}
+const diff = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const dot = (a,b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function slice(face, plane, normal, axis) {
+  const d = face.map(p => dot(diff(p, plane), normal));
+  const margin = tolerance*Math.hypot(...normal);
+  if (Math.min(...d) >= -margin || Math.max(...d) <= margin) return null;
+  const hits = [];
+  for (let i=0; i<3; i++) {
+    const j=(i+1)%3;
+    if (d[i] === 0) hits.push(face[i][axis]);
+    if (d[i]*d[j] < 0)
+      hits.push(face[i][axis]+(face[j][axis]-face[i][axis])*d[i]/(d[i]-d[j]));
   }
-  return lo < -limit && hi > limit;
+  return [Math.min(...hits),Math.max(...hits)];
+}
+function crosses(a,b) {
+  const na=cross(diff(a[1],a[0]),diff(a[2],a[0])), nb=cross(diff(b[1],b[0]),diff(b[2],b[0]));
+  const direction=cross(na,nb).map(Math.abs);
+  const largest=Math.max(...direction);
+  if (!largest) return false;
+  const axis=direction.indexOf(largest), s=slice(a,b[0],nb,axis), t=slice(b,a[0],na,axis);
+  return s && t && Math.min(s[1],t[1])-Math.max(s[0],t[0]) > tolerance*largest/Math.hypot(...direction);
+}
+function crossesAtHit(from, offset, into, hit) {
+  const source = triangle(from, offset);
+  if (hit.featureType === 'face') {
+    const i=3*hit.featureId;
+    if (!Number.isSafeInteger(i) || i<0 || i+2>=into.indices.length) throw Error('Unresolved solver contact face');
+    return crosses(source,triangle(into,i));
+  }
+  // Edges and vertices have their own numbering. Test nearby incident triangles,
+  // including triangles on the other side of a split material or vertex seam.
+  if (hit.featureType !== 'vertex' && hit.featureType !== 'edge') throw Error('Unresolved solver contact feature');
+  for (let i=0; i<into.indices.length; i+=3) {
+    const face=triangle(into,i);
+    if (hit.point.some((p,k)=>p<Math.min(face[0][k],face[1][k],face[2][k])-tolerance ||
+        p>Math.max(face[0][k],face[1][k],face[2][k])+tolerance)) continue;
+    if (crosses(source,face)) return true;
+  }
+  return false;
 }
 function penetrates(from, into) {
   const xyz = from.positions,
@@ -64,7 +85,7 @@ function penetrates(from, into) {
         if (!hit) break;
         if (
           Math.abs(hit.normal.reduce((sum, v, k) => sum + v * direction[k], 0)) > 1e-5 &&
-          faceStraddles(from, i, into, hit.featureId)
+          crossesAtHit(from, i, into, hit)
         )
           return true;
         distance += hit.distance + tolerance;
