@@ -580,6 +580,8 @@ review copy's digest, so the NAS copier checks the derived video with the same d
 A standalone shot rendered by a pinned job records its engine baseline and environment in the frame manifest.
 Those values are part of the authenticated frame evidence and pass into the signed encode record. An edit of
 those takes rejects mixed snapshots and differing recorded environments before encoding.
+Every footage ID named by the edit must identify at most one MP4 under `--footage`. If two folders contain
+the same take name, the edit reports both paths so the intended version can be selected explicitly.
 
 `node tools/shot/encode.mjs <frames folder>` (or `cli.mjs ... --encode` right after the render) makes the master with
 the ffmpeg the machine has, kept outside the repository (`MARGO_FFMPEG`, else `ffmpeg` on the PATH; ffprobe is the

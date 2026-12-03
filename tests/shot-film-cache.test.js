@@ -216,6 +216,22 @@ test('an edit: parseEdit names the first problem; a span plays its placeholder w
   }
 });
 
+test('an edit cannot silently select a different version of a shot with the same footage id', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'margo-ambiguous-footage-'));
+  try {
+    const older = join(dir, 'older'), newer = join(dir, 'newer');
+    mkdirSync(older);
+    mkdirSync(newer);
+    writeFileSync(join(older, 'opening.mp4'), 'older');
+    writeFileSync(join(newer, 'opening.mp4'), 'newer');
+    writeFileSync(join(newer, 'sill.mp4'), 'sill');
+    assert.throws(() => footageFiles(dir, new Set(['opening'])), /Ambiguous footage opening\.mp4/);
+    assert.equal(footageFiles(dir, new Set(['sill'])).get('sill'), join(newer, 'sill.mp4'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // Scott, 2026-12-02: no cut is assembled or sent with shots rendered before a fix that touches them. A shot is stale
 // only when something it loaded changed: an engine package module it imported, an asset (by content), its shot file
 // (camera, spans, settings) or the shot tool; a change to a package it never loaded leaves it current.

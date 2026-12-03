@@ -361,14 +361,20 @@ export function editSources(edit, has, { suffix = '' } = {}) {
   return { spans, placeholders };
 }
 
-/** Every `<id>.mp4` under `folder` and its subfolders, by id. */
-export function footageFiles(folder) {
+/** Every requested `<id>.mp4` under `folder`, rejecting ambiguous ids. */
+export function footageFiles(folder, ids) {
   const files = new Map();
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);
-      else if (entry.name.endsWith('.mp4')) files.set(entry.name.slice(0, -4), path);
+      else if (entry.name.endsWith('.mp4')) {
+        const id = entry.name.slice(0, -4);
+        if (ids && !ids.has(id)) continue;
+        const previous = files.get(id);
+        if (previous) throw Error(`Ambiguous footage ${id}.mp4: ${previous} and ${path}`);
+        files.set(id, path);
+      }
     }
   };
   walk(folder);
@@ -436,8 +442,10 @@ async function main() {
     // The finished cut: spans of encoded footage (the film's master, its graphics) joined with the mix under them.
     const whole = parseEdit(readFileSync(resolve(source), 'utf8')),
       edit = values.to ? editUntil(whole, Number(values.to)) : whole,
-      files = footageFiles(resolve(values.footage)),
-      { spans, placeholders } = editSources(edit, (id) => files.has(id), { suffix: values.draft ? '-draft' : '' });
+      suffix = values.draft ? '-draft' : '',
+      ids = new Set(edit.picture.flatMap(({ footage, placeholder }) => placeholder ? [footage + suffix, placeholder.footage + suffix] : [footage + suffix])),
+      files = footageFiles(resolve(values.footage), ids),
+      { spans, placeholders } = editSources(edit, (id) => files.has(id), { suffix });
     for (const p of placeholders) console.log(`placeholder for ${p}`);
     // Only footage rendered from the files as they are now (staleFootage); anything older renders again first.
     const { assetLibraryRoot } = await import(pathToRepoModule('vite.config.mjs')),
