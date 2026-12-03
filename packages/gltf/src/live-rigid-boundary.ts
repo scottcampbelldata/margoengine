@@ -40,7 +40,7 @@ export function observeAuthoredHull(model: PBRModel, part: PBRPrimitive, physics
   if (physics.interpolate)
     throw margoError('state', 'Use committed solver poses (interpolate: false) for ' + name);
 
-  const shapeData = collider.data, groups = collider.collisionGroups();
+  const shapeData = collider.data, groups = collider.collisionGroups(), skin = collider.contactSkin();
   const offset = collider.translationWrtParent(), turn = collider.rotationWrtParent();
   const pose = body.pose.slice(7);
   const expected = new Float64Array(16);
@@ -50,6 +50,7 @@ export function observeAuthoredHull(model: PBRModel, part: PBRPrimitive, physics
     if (!body.valid || body.type !== 'dynamic' || !body.enabled || body.colliders.length !== 1 ||
       body.colliders[0] !== collider || !collider.valid || !collider.isEnabled() || collider.isSensor() ||
       collider.shape !== 'convexHull' || collider.data !== shapeData || collider.collisionGroups() !== groups ||
+      collider.contactSkin() !== skin ||
       !body.ccd || !physics.maxCcdSubsteps || !(body.mass > 0) || !body.principalInertia.every((x) => x > 0)) return false;
     const p = collider.translationWrtParent(), q = collider.rotationWrtParent();
     return p.x === offset.x && p.y === offset.y && p.z === offset.z &&

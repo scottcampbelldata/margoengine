@@ -100,6 +100,7 @@ interface NodePhysics {
 interface NodeDoc {
   children?: number[];
   mesh?: number;
+  extras?: { margo?: { contact?: { mode?: string } } };
   matrix?: number[];
   translation?: number[];
   rotation?: number[];
@@ -733,8 +734,13 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
       part.geometry.mesh === nodes[i].mesh && part.geometry.convexHull && data(i)?.collider?.collisionFilter === undefined
     ) {
       const { scale } = split(world(i));
-      if (scale.every((x) => x > 0))
-        removers.push(registerAuthoredHull(model, { node: i, physics, body: made, collider: made.colliders[0], scale }));
+      if (scale.every((x) => x > 0)) {
+        const collider = made.colliders[0];
+        // Allow the solver to stop at the surface despite its integration slop.
+        // The verifier still measures against the original drawn geometry.
+        if (nodes[i].extras?.margo?.contact?.mode === 'dynamic') collider.setContactSkin(0.001);
+        removers.push(registerAuthoredHull(model, { node: i, physics, body: made, collider, scale }));
+      }
     }
     if (follows) follow.push({ body: made, node: i });
     bodies.set(i, made);

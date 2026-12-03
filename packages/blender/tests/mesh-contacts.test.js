@@ -51,3 +51,26 @@ test('adding a Blender mesh contact preserves existing physics materials and fil
   assert.equal(document.nodes[0].extensions.KHR_physics_rigid_bodies.collider.physicsMaterial,1);
   assert.equal(document.extensions.KHR_physics_rigid_bodies.physicsMaterials[1].dynamicFriction,0.25);
 });
+
+test('Blender dynamic contacts require an authored rigid hull swept on every step', () => {
+  const asset = bridge();
+  const tags = {
+    'margo:collider': 'hull',
+    'margo:body': 'dynamic',
+    'margo:contact': 'dynamic',
+    'margo:ccd': true,
+    'margo:ccdEveryStep': true,
+  };
+  asset.document.nodes[0].extras.margo.properties = tags;
+  const { document } = margoComponents(asset);
+  assert.deepEqual(document.nodes[0].extras.margo.contact, { mode: 'dynamic' });
+  assert.equal(document.nodes[0].extensions.KHR_physics_rigid_bodies.motion.extras.margo.ccdEveryStep, true);
+  for (const overrides of [
+    { 'margo:ccdEveryStep': false },
+    { 'margo:collider': 'box' },
+    { 'margo:contactTarget': 'Pier' },
+  ]) {
+    asset.document.nodes[0].extras.margo.properties = { ...tags, ...overrides };
+    assert.throws(() => margoComponents(asset), /fix the custom property in Blender/);
+  }
+});

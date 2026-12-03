@@ -3,11 +3,12 @@ import test from 'node:test';
 import { GLTFAsset } from '../dist/pbr.js';
 import { applyGLTFPhysics, bindGLTFCollisionSurfaces, verifyGLTFSceneContacts } from '../dist/physics.js';
 import { Physics } from '@margoengine/physics';
+import { composeMatrix } from '@margoengine/math/mat4';
 import { setMeshSource } from '../../shared/mesh-source.js';
 
 const faces = Uint32Array.of(0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4,
   2, 6, 7, 2, 7, 3, 0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6);
-function fixture() {
+function fixture(toolHeight = .101) {
   const engine = { store: { hidden: [], parents: [], tick() {} }, scene: { meshes: new Map() } };
   function box(name, min, max, y, rigid) {
     const id = engine.scene.meshes.size;
@@ -46,7 +47,7 @@ function fixture() {
   return {
     engine,
     bed: box('bed', [-1, -.25, -1], [1, 0, 1], 0, false),
-    tool: box('tool', [-.1, -.1, -.1], [.1, .1, .1], .101, true),
+    tool: box('tool', [-.1, -.1, -.1], [.1, .1, .1], toolHeight, true),
   };
 }
 
@@ -151,5 +152,93 @@ test('an imported every-step CCD model owns a world with committed solver poses'
     assert.equal(ordinary.physics.interpolate, true);
   } finally {
     ordinary.dispose();
+  }
+});
+
+test('dynamic contact verification tracks an airborne hull and its solver landing', async () => {
+  await Physics.load();
+  using world = new Physics(null, { interpolate: false, fixedTimestep: 1 / 240 });
+  const { engine, bed, tool } = fixture(.35);
+  const authored = tool.asset.doc.nodes[0];
+  authored.extras.margo.contact = { mode: 'dynamic' };
+  authored.extensions.KHR_physics_rigid_bodies.motion.extras.margo.ccdEveryStep = true;
+  const dynamics = await applyGLTFPhysics(tool, { physics: world });
+  const support = bindGLTFCollisionSurfaces(bed, world);
+  const binding = bindGLTFCollisionSurfaces(tool, world);
+  const body = dynamics.bodies.get(0);
+  try {
+    assert.throws(() => verifyGLTFSceneContacts(engine), /Expected a committed swept dynamic body/);
+    let landed = false;
+    for (let i = 0; i < 360 && !body.sleeping; i++) {
+      world.step();
+      composeMatrix(body.position, body.rotation, [1, 1, 1], tool.nodes[0].matrix);
+      assert.equal(verifyGLTFSceneContacts(engine), 2);
+      landed ||= world.contactPairsWith(body.colliders[0]).includes(support.bodies[0].colliders[0]);
+    }
+    assert.ok(landed, 'the observed drop must reach the actual solver floor');
+    assert.ok(body.sleeping, 'the landed body must rest on solver-verified support');
+    body.colliders[0].setContactSkin(0.03);
+    assert.throws(() => verifyGLTFSceneContacts(engine), /Missing live authored rigid boundary/);
+  } finally {
+    binding.dispose();
+    support.dispose();
+    dynamics.dispose();
+  }
+});
+
+test('dynamic contact verification requires sweep evidence and rejects an unanchored idle body', async () => {
+  await Physics.load();
+  using world = new Physics(null, { interpolate: false, gravity: [0, 0, 0] });
+  const { engine, bed, tool } = fixture(.35);
+  const authored = tool.asset.doc.nodes[0];
+  authored.extras.margo.contact = { mode: 'dynamic' };
+  authored.extensions.KHR_physics_rigid_bodies.motion.extras.margo.ccdEveryStep = true;
+  const dynamics = await applyGLTFPhysics(tool, { physics: world });
+  const support = bindGLTFCollisionSurfaces(bed, world);
+  const binding = bindGLTFCollisionSurfaces(tool, world);
+  const body = dynamics.bodies.get(0);
+  try {
+    world.step();
+    assert.throws(() => verifyGLTFSceneContacts(engine), /neither active flight nor verified support/);
+    body.ccdEveryStep = false;
+    assert.throws(() => verifyGLTFSceneContacts(engine), /Expected a committed swept dynamic body/);
+    authored.extras.margo.contact = { mode: 'supported', samples: [] };
+    assert.throws(() => verifyGLTFSceneContacts(engine), /Missing supported model contact mode/);
+    bed.asset.doc.nodes[0].extras.margo.contact = { mode: 'dynamic' };
+    assert.throws(() => verifyGLTFSceneContacts(engine), /Expected a committed swept dynamic body for bed/);
+  } finally {
+    binding.dispose();
+    support.dispose();
+    dynamics.dispose();
+  }
+});
+
+test('dynamic contact verification rejects a solver collision with an undrawn collider', async () => {
+  await Physics.load();
+  using world = new Physics(null, { interpolate: false, fixedTimestep: 1 / 240 });
+  const { engine, bed, tool } = fixture(.35);
+  const authored = tool.asset.doc.nodes[0];
+  authored.extras.margo.contact = { mode: 'dynamic' };
+  authored.extensions.KHR_physics_rigid_bodies.motion.extras.margo.ccdEveryStep = true;
+  const dynamics = await applyGLTFPhysics(tool, { physics: world });
+  const support = bindGLTFCollisionSurfaces(bed, world);
+  const binding = bindGLTFCollisionSurfaces(tool, world);
+  const body = dynamics.bodies.get(0);
+  const platform = world.addBody(null, { type: 'fixed', position: [0,.14,0],
+    colliders: { shape: 'box', halfExtents: [1,.02,1] } });
+  try {
+    for (let i = 0; i < 140; i++) {
+      world.step();
+      composeMatrix(body.position, body.rotation, [1,1,1], tool.nodes[0].matrix);
+      if (world.contactPairsWith(body.colliders[0]).includes(platform.colliders[0])) {
+        assert.throws(() => verifyGLTFSceneContacts(engine), /Unverified solver contact for tool/);
+        return;
+      }
+    }
+    assert.fail('the falling body never reached the undrawn platform');
+  } finally {
+    binding.dispose();
+    support.dispose();
+    dynamics.dispose();
   }
 });

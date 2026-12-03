@@ -10,6 +10,8 @@ export function verifyGLTFSceneContacts(engine) {
     models = new Map(),
     names = new Map(),
     bodies = new Map(),
+    visibleGroups = new Map(),
+    dynamic = [],
     supportedBy = new Map(),
     fixed = new Set(),
     obligations = [];
@@ -55,6 +57,7 @@ export function verifyGLTFSceneContacts(engine) {
       }
     }
     models.get(model).set(node, { instanced, groups });
+    for (const group of groups) for (const record of group) visibleGroups.set(record.body, group);
     if (intent?.mode === 'fixed') {
       const { doc } = model.asset;
       if (instanced || doc.extras?.margo?.worldAnchor !== node || fixed.size)
@@ -62,6 +65,12 @@ export function verifyGLTFSceneContacts(engine) {
       const [records] = groups;
       if (records.some((r) => r.simulated || r.changed())) throw Error('A declared fixed structure moved or is dynamic: ' + mesh.name);
       fixed.add(records);
+    } else if (intent?.mode === 'dynamic') {
+      const [records] = groups;
+      if (instanced || records.length !== 1 || intent.samples !== undefined || !records[0].simulated ||
+        !records[0].body.ccdEveryStep || records[0].physics.stepCount === 0)
+        throw Error('Expected a committed swept dynamic body for ' + mesh.name);
+      dynamic.push({ records, name: mesh.name });
     } else if (
       ['supported', 'attached'].includes(intent?.mode) &&
       Array.isArray(intent.samples) &&
@@ -72,6 +81,11 @@ export function verifyGLTFSceneContacts(engine) {
     } else throw Error('Missing supported model contact mode for ' + mesh.name);
   }
   if (!surfaces) throw Error('No physical surfaces verified on this frame');
+  function connect(receiver, dependent) {
+    let dependents = supportedBy.get(receiver);
+    if (!dependents) supportedBy.set(receiver, dependents = new Set());
+    dependents.add(dependent);
+  }
   for (const { model, records, intent, name } of obligations)
     for (const sample of intent.samples) {
       const { primitive, vertex, target, direction } = sample;
@@ -103,18 +117,46 @@ export function verifyGLTFSceneContacts(engine) {
         }),
       );
       if (!touching) throw Error('Missing ' + intent.mode + ' contact at ' + name + ' vertex ' + vertex);
-      let dependents = supportedBy.get(receivers);
-      if (!dependents) {
-        dependents = new Set();
-        supportedBy.set(receivers, dependents);
-      }
-      dependents.add(records);
+      connect(receivers, records);
     }
+  for (const { records, name } of dynamic) {
+    const [record] = records;
+    const gravity = record.physics.gravity;
+    const length = Math.hypot(...gravity);
+    const down = length > 0 ? gravity.map(v => v / length) : [0, 0, 0];
+    const collider = record.body.colliders[0];
+    for (const contact of record.physics.contactPairsWith(collider)) {
+      const receivers = visibleGroups.get(contact.body);
+      if (!receivers || receivers === records) throw Error('Unverified solver contact for ' + name);
+      const receiver = receivers.find(r => r.body === contact.body);
+      let onSurface = false;
+      let bears = false;
+      for (const { normal, points } of record.physics.contactPair(collider, contact, contactWitnessDistance)) {
+        const reverse = normal.map(v => -v);
+        for (const { pointA, pointB } of points) {
+          const fromA = pointA.map((v, i) => v + normal[i] * 0.002);
+          const fromB = pointB.map((v, i) => v - normal[i] * 0.002);
+          if (!hitsPosedSurface(record, fromA, reverse, contactWitnessDistance) ||
+            !hitsPosedSurface(receiver, fromB, normal, contactWitnessDistance)) continue;
+          onSurface = true;
+          bears ||= contactWitnessFacesSource(reverse, down);
+        }
+      }
+      if (!onSurface) throw Error('Solver contact does not meet the drawn surfaces of ' + name);
+      if (bears) connect(receivers, records);
+    }
+  }
   // Reachability starts at the actual world reference; two floating objects cannot certify one another.
   const reached = new Set(fixed);
   for (const support of reached) for (const dependent of supportedBy.get(support) ?? []) reached.add(dependent);
-  if (!fixed.size || reached.size !== obligations.length + fixed.size)
+  if (!fixed.size || obligations.some(({ records }) => !reached.has(records)))
     throw Error('An assembly has no verified contact path to its world anchor');
+  for (const { records, name } of dynamic) {
+    const [{ body, physics }] = records;
+    if (!reached.has(records) && (body.sleeping || !(body.gravityScale > 0) ||
+      !(Math.hypot(...physics.gravity) > 0) || !body.linearVelocity.every(Number.isFinite)))
+      throw Error('A dynamic body has neither active flight nor verified support: ' + name);
+  }
   verifyPosedOverlap(bodies);
   return surfaces;
 }

@@ -182,7 +182,7 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
     lightList: Json[] = [],
     cameraList: Json[] = [],
     scripts: MargoScriptUse[] = [];
-  const contactRoles = new Set(['fixed', 'supported', 'attached']);
+  const contactRoles = new Set(['fixed', 'supported', 'attached', 'dynamic']);
   const namedMeshes = new Map<string, number | null>();
   for (const [index, entry] of nodes.entries()) {
     if (typeof entry.name === 'string' && typeof entry.mesh === 'number')
@@ -402,9 +402,13 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
     const role = text('margo:contact', contactRoles);
     const target = props['margo:contactTarget'], points = props['margo:contactPoints'];
     if (role) {
-      if (shape !== 'mesh' || trigger || node.mesh === undefined || !margo)
-        bad('margo:contact', 'on an object with its own mesh collider');
-      if (role === 'fixed') {
+      if (trigger || node.mesh === undefined || !margo || shape !== (role === 'dynamic' ? 'hull' : 'mesh'))
+        bad('margo:contact', role === 'dynamic' ? 'on an object with its own hull collider' : 'on an object with its own mesh collider');
+      if (role === 'dynamic') {
+        if (body !== 'dynamic' || ccdEveryStep !== true)
+          bad('margo:contact', 'dynamic on a dynamic body with CCD on every step');
+        margo!.contact = { mode: role };
+      } else if (role === 'fixed') {
         if (body && body !== 'static') bad('margo:contact', 'fixed on a static structure');
         const extras = record(doc.extras) ? doc.extras : {};
         const metadata = record(extras.margo) ? extras.margo : {};
@@ -440,7 +444,7 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
         margo!.contact = { mode: role, samples };
       }
     }
-    if ((!role || role === 'fixed') && (points !== undefined || target !== undefined))
+    if (role !== 'supported' && role !== 'attached' && (points !== undefined || target !== undefined))
       bad('margo:contactTarget', 'on a supported or attached object');
     if (Object.keys(extensions).length) node.extensions = extensions;
   }
