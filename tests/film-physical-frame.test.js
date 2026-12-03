@@ -9,7 +9,12 @@ test('engine checks actual posed support every frame and refuses hovering, penet
   await Physics.load();
   using physics = new Physics(null);
   const engine = { store: { hidden: [false, false], parents: [-1, -1], tick() {} }, scene: { meshes: new Map() } };
-  const model = { engine, root: { name: 'room' }, asset: { doc: { nodes: [] } }, primitives: [] };
+  const model = {
+    engine,
+    root: { name: 'room' },
+    asset: { doc: { nodes: [], extras: { margo: { worldAnchor: 0 } } } },
+    primitives: [],
+  };
   for (const [i, name] of ['floor', 'foot'].entries()) {
     const matrix = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
     const node = { name, id: i, matrix };
@@ -42,12 +47,22 @@ test('engine checks actual posed support every frame and refuses hovering, penet
     try {
       assert.equal(checkPhysicalFrame(engine), 2);
       const foot = model.primitives[1].node;
+      // Vertex zero stays on its named support while the other two rotate through the sheet.
+      foot.matrix[1] = 0.2;
+      foot.matrix[5] = 1;
+      foot.matrix[9] = -0.2;
+      assert.throws(() => checkPhysicalFrame(engine), /Posed surfaces interpenetrate/);
+      foot.matrix[1] = 0;
+      foot.matrix[9] = 0;
+      assert.equal(checkPhysicalFrame(engine), 2);
       for (const displacement of [0.012, -0.012]) {
         foot.matrix[13] = displacement;
         assert.throws(() => checkPhysicalFrame(engine), /Missing supported contact/);
       }
       foot.matrix[13] = 0;
       assert.equal(checkPhysicalFrame(engine), 2);
+      model.asset.doc.nodes[1].extras.margo.contact = { mode: 'fixed' };
+      assert.throws(() => checkPhysicalFrame(engine), /fixed object must be/);
       delete model.asset.doc.nodes[1].extras.margo.contact;
       assert.throws(() => checkPhysicalFrame(engine), /Missing supported model contact mode/);
     } finally {
@@ -56,4 +71,23 @@ test('engine checks actual posed support every frame and refuses hovering, penet
   } finally {
     for (const n of engine.scene.meshes.values()) clearMeshSource(n);
   }
+});
+test('solver detects a component entirely enclosed by a closed shell', async () => {
+  const { verifyPosedOverlap } = await import('../packages/shared/posed-overlap.js');
+  await Physics.load();
+  using physics = new Physics(null);
+  const indices = Uint32Array.of(0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3);
+  const bodies = new Map();
+  for (const [name, length, offset] of [
+    ['housing', 1, 0],
+    ['finger', 0.08, 0.1],
+  ]) {
+    const positions = Float32Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], (x) => x * length + offset);
+    const body = physics.addBody(null, {
+      type: 'fixed',
+      colliders: { shape: 'trimesh', vertices: positions, indices, oriented: true },
+    });
+    bodies.set(body, { name, record: { body, physics, positions, indices, closed: true, version: () => 0 } });
+  }
+  assert.throws(() => verifyPosedOverlap(bodies), /Posed surfaces interpenetrate/);
 });

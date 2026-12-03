@@ -31,7 +31,7 @@ const unsafeKeys = new Set([
   'collisionPassed',
 ]);
 
-export function checkPackagePicture(program, reject) {
+export function checkPackagePicture(program, reject, asset) {
   const symbols = new Map();
   const fail = (node) => reject(node, 'Film executable is outside the package-only picture format');
   function expression(n) {
@@ -77,6 +77,11 @@ export function checkPackagePicture(program, reject) {
           const ref = symbols.get(n.callee.name);
           if (typeof ref !== 'object') fail(n);
           type = ref.result;
+          if (type === 'model') {
+            const url = n.arguments[1];
+            if (url?.type !== 'Literal' || typeof url.value !== 'string' || n.arguments.length !== 2) fail(n);
+            asset(url.value);
+          }
           if (['Animation', 'Physics'].includes(type)) fail(n);
         } else if (n.callee.type === 'MemberExpression' && !n.callee.computed && !n.callee.optional) {
           const ref = expression(n.callee.object);

@@ -1,3 +1,5 @@
+import { verifyPosedOverlap } from './posed-overlap.js';
+
 /** Verify model-authored contacts on the actual currently posed surfaces in this engine's active scene. */
 export function verifyGLTFSceneContacts(engine) {
   if (!engine?.scene?.meshes || !engine.store?.hidden) throw Error('No Margo scene for frame collision verification');
@@ -6,6 +8,9 @@ export function verifyGLTFSceneContacts(engine) {
   const synced = new Set(),
     models = new Map(),
     names = new Map(),
+    bodies = new Map(),
+    supportedBy = new Map(),
+    fixed = new Set(),
     obligations = [];
   let surfaces = 0;
   let physics;
@@ -38,10 +43,15 @@ export function verifyGLTFSceneContacts(engine) {
       if (!record.body.enabled || !record.body.colliders.length || !record.body.colliders.every((c) => c.isEnabled()))
         throw Error('Inactive solver boundary for ' + mesh.name);
       records.push(record);
+      bodies.set(record.body, { record, name: mesh.name });
       surfaces++;
     }
     models.get(model).set(node, records);
     if (intent?.mode === 'fixed') {
+      const { doc } = model.asset;
+      if (doc.extras?.margo?.worldAnchor !== node || fixed.size)
+        throw Error('A fixed object must be the model-authored reference for this physics world: ' + mesh.name);
+      fixed.add(records);
       if (records.some((r) => r.changed())) throw Error('A declared fixed structure moved: ' + mesh.name);
     } else if (
       ['supported', 'attached'].includes(intent?.mode) &&
@@ -81,6 +91,18 @@ export function verifyGLTFSceneContacts(engine) {
         }),
       );
       if (!touching) throw Error('Missing ' + intent.mode + ' contact at ' + name + ' vertex ' + vertex);
+      let dependents = supportedBy.get(receivers);
+      if (!dependents) {
+        dependents = new Set();
+        supportedBy.set(receivers, dependents);
+      }
+      dependents.add(records);
     }
+  // Reachability starts at the actual world reference; two floating objects cannot certify one another.
+  const reached = new Set(fixed);
+  for (const support of reached) for (const dependent of supportedBy.get(support) ?? []) reached.add(dependent);
+  if (!fixed.size || reached.size !== obligations.length + fixed.size)
+    throw Error('An assembly has no verified contact path to its world anchor');
+  verifyPosedOverlap(bodies);
   return surfaces;
 }

@@ -5,6 +5,29 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const accountStore = join(homedir(), '.margo', 'capture');
+let policy;
+function contactPolicy() {
+  if (!policy) {
+    const hash = createHash('sha256');
+    for (const name of [
+      'package-picture.mjs',
+      'film-contact-source.mjs',
+      'physical-frame.mjs',
+      'capture-record.mjs',
+      '../../packages/shared/scene-contacts.js',
+      '../../packages/shared/posed-overlap.js',
+      '../../packages/gltf/src/collision-surfaces.ts',
+      '../../packages/physics/src/kernel.ts',
+      '../../packages/physics/src/wasm.ts',
+      '../../packages/physics/src/wasm-scalar.ts',
+      '../../packages/physics/src/wasm-threads.ts',
+    ]) {
+      hash.update(name).update(readFileSync(new URL(name, import.meta.url)));
+    }
+    policy = hash.digest('hex');
+  }
+  return policy;
+}
 function accountKey(store, create) {
   const file = join(store, 'v1.key');
   function read() {
@@ -41,7 +64,7 @@ export function captureAuthority(store = accountStore) {
   let key;
   const mac = (kind, value, create) =>
     createHmac('sha256', (key ??= accountKey(store, create)))
-      .update(JSON.stringify([1, kind, value]))
+      .update(JSON.stringify([1, contactPolicy(), kind, value]))
       .digest();
   return {
     seal(kind, value) {

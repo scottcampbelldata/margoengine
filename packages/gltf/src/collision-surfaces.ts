@@ -1,5 +1,11 @@
-import type { Physics, PhysicsBody } from '@margoengine/physics';
-import {verifyGLTFSceneContacts} from '../../shared/scene-contacts.js';
+import {
+  cleanTrimesh,
+  meshHalfEdges,
+  estimateMeshMassProperties,
+  type Physics,
+  type PhysicsBody,
+} from '@margoengine/physics';
+import { verifyGLTFSceneContacts } from '../../shared/scene-contacts.js';
 import { posedVertices } from '../../shared/pose-source.js';
 import { hiddenInTree } from '../../shared/visibility.js';
 import { margoError } from '../../shared/errors.js';
@@ -22,7 +28,7 @@ export interface GLTFCollisionSurfaces {
 export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GLTFCollisionSurfaces {
   const engine = model['engine'];
   const verifier = Symbol.for('margoengine.verify-scene-contacts.v1');
-  if (!(verifier in globalThis)) Object.defineProperty(globalThis,verifier,{value:verifyGLTFSceneContacts});
+  if (!(verifier in globalThis)) Object.defineProperty(globalThis, verifier, { value: verifyGLTFSceneContacts });
   const doc = model.asset.doc;
   type SurfaceRecord = {
     part: PBRPrimitive;
@@ -30,6 +36,7 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
     xyz: Float32Array;
     last: Float64Array;
     moved: boolean;
+    poseVersion: number;
     revision?: number;
   };
   const records: SurfaceRecord[] = [];
@@ -39,7 +46,16 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
     symbol,
     WeakMap<
       object,
-      { sync: () => number; body: PhysicsBody; physics: Physics; positions: Float32Array; changed: () => boolean }
+      {
+        sync: () => number;
+        body: PhysicsBody;
+        physics: Physics;
+        positions: Float32Array;
+        indices: Uint32Array;
+        closed: boolean;
+        version: () => number;
+        changed: () => boolean;
+      }
     >
   >;
   const registry = (global[key] ??= new WeakMap());
@@ -80,6 +96,7 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
       fill(row.xyz, pose?.vertices ?? part.vertices, matrix);
       body.colliders[0].setVertices(row.xyz, { now: true });
       row.moved = true;
+      row.poseVersion++;
       row.last.set(matrix);
       row.revision = pose?.revision;
     }
@@ -124,9 +141,24 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
       const pose = sample(part),
         xyz = new Float32Array((part.vertices.length / 20) * 3);
       fill(xyz, pose?.vertices ?? part.vertices, part.node.matrix);
+      // Seam-split render vertices can describe one closed shell. Keep the render index order for refits.
+      const welded = cleanTrimesh(xyz, part.indices, { mergeDuplicateVertices: true });
+      const closed = meshHalfEdges(welded.indices).twin.every((t) => t !== 0xffffffff);
+      let indices = part.indices;
+      if (closed && estimateMeshMassProperties(welded.vertices, welded.indices).method === 'flipped') {
+        indices = indices.slice();
+        for (let i = 0; i < indices.length; i += 3) [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]];
+      }
       const body = physics.addBody(null, {
         type: 'fixed',
-        colliders: { shape: 'trimesh', vertices: xyz, indices: part.indices, deformable: true, fixInternalEdges: true },
+        colliders: {
+          shape: 'trimesh',
+          vertices: xyz,
+          indices,
+          oriented: closed,
+          deformable: true,
+          fixInternalEdges: true,
+        },
       });
       bodies.push(body);
       body.enabled = !hiddenInTree(engine.store, part.node.id);
@@ -137,9 +169,19 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
         last: Float64Array.from(part.node.matrix),
         revision: pose?.revision,
         moved: false,
+        poseVersion: 0,
       };
       records.push(row);
-      registry.set(part, { sync, body, physics, positions: xyz, changed: () => row.moved });
+      registry.set(part, {
+        sync,
+        body,
+        physics,
+        positions: xyz,
+        indices,
+        closed,
+        version: () => row.poseVersion,
+        changed: () => row.moved,
+      });
     }
   } catch (error) {
     dispose();

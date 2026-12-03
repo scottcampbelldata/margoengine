@@ -24,7 +24,8 @@ test('film builds reject local geometry, contact decisions and pass flags throug
     writeFileSync(file,src);
     assert.throws(()=>checkFilmContactSource(page),reason);
   }
-  writeFileSync(file,"import {createStage} from '@margoengine/stage'; import {loadGLTF} from '@margoengine/gltf/pbr'; import {applyGLTFPhysics} from '@margoengine/gltf/physics'; const stage=await createStage('#viewport'); const model=await loadGLTF(stage.engine,'./room.glb'); await applyGLTFPhysics(model); globalThis.showcase=stage;");
+  writeFileSync(join(root,'room.gltf'),JSON.stringify({asset:{version:'2.0'}}));
+  writeFileSync(file,"import {createStage} from '@margoengine/stage'; import {loadGLTF} from '@margoengine/gltf/pbr'; import {applyGLTFPhysics} from '@margoengine/gltf/physics'; const stage=await createStage('#viewport'); const model=await loadGLTF(stage.engine,'./room.gltf'); await applyGLTFPhysics(model); globalThis.showcase=stage;");
   assert.equal(checkFilmContactSource(page),2);
 });
 
@@ -85,4 +86,20 @@ test('frame receipts reject a hand-written result, changed pixels, a substituted
   assert.throws(()=>verifyFrameEvidence(a,new Set(['other']),frame),/Missing solver capture evidence/);
   for(const change of [{physicalSurfaces:3},{sha256:'b'.repeat(64)}])
     assert.throws(()=>verifyFrameEvidence(a,allowed,{...frame,...change}),/invalid render account/);
+});
+test('changing model boundary metadata or external geometry invalidates the capture source',async t=>{
+  const {recordFilmSources,verifyFilmSources}=await import('../tools/shot/film-contact-source.mjs');
+  const dir=mkdtempSync(join(tmpdir(),'model-proof-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const page=join(dir,'scene.mjs'), model=join(dir,'fixture.gltf'), buffer=join(dir,'shape.bin');
+  writeFileSync(page,"import {createStage} from '@margoengine/stage'; import {loadGLTF as open} from '@margoengine/gltf/pbr'; const s=await createStage('#view'); await open(s.engine,'./fixture.gltf');");
+  writeFileSync(model,JSON.stringify({asset:{version:'2.0'},buffers:[{uri:'shape.bin'}]}));
+  writeFileSync(buffer,'first');
+  const record=recordFilmSources([page]);
+  assert.equal(Object.keys(record.sources).length,3);
+  writeFileSync(buffer,'replacement');
+  assert.throws(()=>verifyFilmSources(record),/changed since capture/);
+  writeFileSync(buffer,'first');
+  writeFileSync(model,JSON.stringify({asset:{version:'2.0'},extras:{margo:{worldAnchor:1}},buffers:[{uri:'shape.bin'}]}));
+  assert.throws(()=>verifyFilmSources(record),/changed since capture/);
 });

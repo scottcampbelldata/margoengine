@@ -20,6 +20,28 @@ const inside = (root,path) => { const r=relative(root,path); return r==='' || (!
 
 function inspect(entry, hashes) {
   const checked = new Set();
+  const assets = new Set();
+  const noteBytes=(file,bytes)=>hashes?.set(inside(engineRoot,file)?relative(engineRoot,file).split(sep).join('/'):file,createHash('sha256').update(bytes).digest('hex'));
+  function assetPath(base,name){
+    if(typeof name!=='string'||!/^(?!\/\/)[\w ./-]+$/.test(name))throw Error('Cannot pin external or ambiguous model resource '+name);
+    return realpathSync(name.startsWith('/')?resolve(engineRoot,'.'+name):resolve(base,name));
+  }
+  function recordAsset(file,model){
+    if(assets.has(file))return;
+    assets.add(file);
+    const bytes=readFileSync(file);
+    noteBytes(file,bytes);
+    if(!model)return;
+    let doc;
+    if(/\.glb$/i.test(file)){
+      if(bytes.length<20 || bytes.readUInt32LE(0)!==0x46546c67 || bytes.readUInt32LE(4)!==2 ||
+        bytes.readUInt32LE(8)!==bytes.length || bytes.readUInt32LE(16)!==0x4e4f534a)throw Error('Invalid model container '+file);
+      doc=JSON.parse(bytes.subarray(20,20+bytes.readUInt32LE(12)));
+    }else if(/\.gltf$/i.test(file))doc=JSON.parse(bytes);
+    else throw Error('A package picture must load a glTF model: '+file);
+    for(const resource of [...(doc.buffers??[]),...(doc.images??[])])
+      if(resource.uri!==undefined && !resource.uri.startsWith('data:'))recordAsset(assetPath(dirname(file),resource.uri),false);
+  }
   function moduleSource(source,path) {
     const parsed = parseSync(path,source,{sourceType:'module'});
     if(parsed.errors.length) throw new Error('Cannot check film source '+path+': '+parsed.errors[0].message);
@@ -53,7 +75,7 @@ function inspect(entry, hashes) {
       for(const child of Object.values(node))visit(child);
     }
     visit(parsed.program);
-    checkPackagePicture(parsed.program,reject);
+    checkPackagePicture(parsed.program,reject,name=>recordAsset(assetPath(dirname(resolve(entry)),name),true));
     for(const id of dependencies){
       if(builtin.test(id))continue;
       if(!id.startsWith('.')&&!id.startsWith('/')&&!id.startsWith('file:'))continue;
@@ -68,7 +90,7 @@ function inspect(entry, hashes) {
     checked.add(file);
 
     const bytes=readFileSync(file);
-    hashes?.set(inside(engineRoot,file)?relative(engineRoot,file).split(sep).join('/'):file,createHash('sha256').update(bytes).digest('hex'));
+    noteBytes(file,bytes);
     // Engine code is trusted by repository blob identity, never by a folder name supplied by a film.
     if (file===realpathSync(join(engineRoot,'tools/shot/colour.mjs'))) {
       const expected=execFileSync('git',['show','HEAD:tools/shot/colour.mjs'],{cwd:engineRoot});
