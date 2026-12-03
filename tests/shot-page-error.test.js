@@ -4,7 +4,7 @@
 // pipeline the camera's clip planes and the ground under every kept frame's camera. Playwright is a stand-in here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { renderOnce, shotStep, watchPage } from '../tools/shot/render.mjs';
+import { renderOnce, shotStep, untilQueued, watchPage } from '../tools/shot/render.mjs';
 import { measureOpen } from '../tools/shot/measure.mjs';
 import { parseShot } from '../tools/shot/shot-file.mjs';
 
@@ -109,6 +109,23 @@ test('a measure fails at once with the page error, the same way', { timeout: 500
     1000,
     assert.rejects(measureOpen(browser, shotFile()), /the page reported an error: fauld-crater: no DEM/),
   );
+});
+
+test('a queued stage does not signal readiness for a private picture until its engine is exported', async () => {
+  let engine;
+  const page = {
+    async waitForFunction(ready, enginePath) {
+      globalThis.__margoShot = { queued: 1, get: () => engine };
+      try {
+        assert.equal(ready(enginePath), false, 'the stage requested a frame before its model was ready');
+        engine = { camera: {} };
+        assert.equal(ready(enginePath), true);
+      } finally {
+        delete globalThis.__margoShot;
+      }
+    },
+  };
+  await untilQueued(page, { failed: new Promise(() => {}) }, 'showcase.engine');
 });
 
 test("a measure gives the camera's clip planes and the ground under every kept frame's camera and target", async () => {

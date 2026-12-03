@@ -445,8 +445,11 @@ export function watchPage(page, { log = (line) => console.log(line) } = {}) {
 }
 
 /** Waits for the page to ask for its next frame; rejects at the page's first error (watchPage) or at the timeout. */
-export async function untilQueued(page, watch) {
-  const asked = page.waitForFunction(() => globalThis.__margoShot.queued > 0, null, {
+export async function untilQueued(page, watch, engine = null) {
+  const asked = page.waitForFunction((enginePath) => {
+    const driver = globalThis.__margoShot;
+    return driver.queued > 0 && (enginePath === null || !!driver.get(enginePath)?.camera);
+  }, engine, {
     timeout: PAGE_TIMEOUT_MS,
     polling: 250,
   });
@@ -484,8 +487,9 @@ export async function loadShotPage(browser, file, watch, common) {
     loading = page.goto(pageUrl(origin, file), { waitUntil: 'load', timeout: PAGE_TIMEOUT_MS });
   loading.catch(() => {});
   await Promise.race([loading, watch.failed]);
-  // The page asks for its first frame once it has loaded what it needs; nothing is drawn before that.
-  await untilQueued(page, watch);
+  // Package-only private pages can auto-start their stage before the model download and solver binding finish.
+  // Their exported engine marks the end of setup, so those early requests cannot spend the configured warm-up.
+  await untilQueued(page, watch, process.env.MARGO_PRODUCTION_ROOT ? shot.page.engine : null);
   const tables = await checkShotFileSettings(shot),
     first = new Cutscene(file).evaluate(0),
     args = {
