@@ -309,3 +309,39 @@ Capture authenticates each frame's source digest, source frame number, solver co
 Render receipts also bind the model file, the external buffers and textures it names, and the implementation used to check the current pose. Changing an authored boundary or the solver invalidates a prior receipt before encoding. A certified load names a local glTF or GLB with a literal URL; an unresolved model path fails before capture.
 
 When exporting a GLB with Blender’s stock exporter, enable **Custom Properties** to carry the `margo:contact`, `margo:contactTarget` and `margo:contactPoints` tags through `bake-model-boundaries.mjs`. The baker converts the tags into the same vertex references and world anchor it produces from a Margo add-on export. [Blender 5.2 Manual, glTF 2.0 Custom Properties](https://docs.blender.org/manual/en/5.2/addons/scene_gltf2.html)
+
+### Compile a shot list from CSV
+
+Save the shot list as UTF-8. Put dialogue with commas, quotes or line breaks in double quotes and double any quote inside the field. An empty narration line leaves that shot silent. [Yakov Shafranovich, RFC 4180 (2005)](https://www.rfc-editor.org/rfc/rfc4180) · [W3C, Model for Tabular Data and Metadata on the Web (2015)](https://www.w3.org/TR/tabular-data-model/)
+
+```csv
+shot,seconds,camera preset,subject,narration line
+room-wide,4,dolly,crate,"The crate, still in place."
+room-detail,2,dolly,crate,
+```
+
+Save the production’s camera presets and subjects in `cameras.json`. Camera keys use times from 0 to 1 across each shot, positions in metres relative to the subject, and vertical field of view in degrees. A key’s optional `target` is also relative to the subject and defaults to its centre.
+
+```json
+{
+  "page": "tools/shot/test/physical-stage.html",
+  "fps": 24,
+  "subjects": {
+    "crate": { "target": [0, 0.3, 0], "size": 0.6 }
+  },
+  "cameras": {
+    "dolly": {
+      "keys": [
+        { "time": 0, "position": [2, 1.2, 3], "fov": 42 },
+        { "time": 1, "position": [1, 0.8, 2], "fov": 42 }
+      ]
+    }
+  }
+}
+```
+
+```sh
+node tools/shot/shot-list.mjs shots.csv --config cameras.json --out shot-list --draft
+```
+
+The tool rounds each cut boundary to the nearest frame and rejects shots shorter than one resulting frame. It writes standard `shot-<id>.json` files and an `edit.json` accepted by `film.mjs edit`. The edit expects verified footage named `<id>.mp4` and records the planned narration in `narration` (WAV names and starting times) and `narrationLines` (text). Render and encode each shot before assembly. The optional `--draft` switch uses the draft picture settings. The output directory must be new.
