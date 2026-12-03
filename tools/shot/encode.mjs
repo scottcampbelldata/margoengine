@@ -19,6 +19,9 @@
 //
 // MARGO_FFMPEG names ffmpeg (default `ffmpeg` on the PATH); ffprobe is the one beside it. Exit 0 when every check
 // passes, 1 when one fails (the report says which), 2 for bad arguments.
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { recordFilmSources, verifyFilmSources } from './film-contact-source.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -507,6 +510,19 @@ function masterChecks({ output, probeCommand, width, height, fps, count, audio }
  * file at `fps`) joined in order at `size`, with `audio` (the film's mix, a WAV file) under it, through the master's
  * settings and its checks (masterChecks). Writes the MP4 and `<out>.encode.json`; resolves the report.
  */
+async function footageDigest(file) {
+  const hash=createHash('sha256');
+  for await(const chunk of createReadStream(file))hash.update(chunk);
+  return hash.digest('hex');
+}
+
+export async function verifyFootageSources(file) {
+  const record=JSON.parse(readFileSync(file+'.inputs.json','utf8'));
+  const sources=verifyFilmSources(record.pictureSources);
+  if(record.footageSha256!==await footageDigest(file))throw Error('Footage does not match its render source record: '+file);
+  return sources;
+}
+
 export async function encodeEdit({ spans, size, fps, out, audio, ffmpeg = process.env.MARGO_FFMPEG || 'ffmpeg', crf = MASTER_CRF }) {
   const output = resolve(out),
     inputs = [...new Set(spans.map((span) => span.file))],
@@ -519,13 +535,26 @@ export async function encodeEdit({ spans, size, fps, out, audio, ffmpeg = proces
     if (!pass) report.pass = false;
   };
   // Footage cut off mid-encode (no moov) is refused by name, not handed to ffmpeg as unreadable input.
+  if(inputs.some(file=>resolve(file)===output))throw Error('An edit output cannot replace its own source');
   inputs.forEach(requireComplete);
+  const roots=[], sourceInputs={};
+  for(const file of inputs){
+    roots.push(...(await verifyFootageSources(file)).entries);
+    Object.assign(sourceInputs,JSON.parse(readFileSync(file+'.inputs.json','utf8')).inputs);
+  }
+  const pictureSources=recordFilmSources(roots);
   await writeAtomically(output, (partial) =>
     run(ffmpeg, editArguments({ inputs, spans: spans.map((s) => ({ ...s, input: inputs.indexOf(s.file) })), size, fps, output: partial, crf, audio }), {
       timeout: encodeTimeout(count),
     }),
   );
   masterChecks({ output, probeCommand, width: size[0], height: size[1], fps, count, audio }, check, report);
+  if(report.pass){
+    for(const file of inputs)await verifyFootageSources(file);
+    const {toolStamp}=await import('./film.mjs');
+    writeFileSync(output+'.inputs.json',JSON.stringify({inputs:sourceInputs,tool:toolStamp(),pictureSources:verifyFilmSources(pictureSources),
+      footageSha256:await footageDigest(output)},null,2)+'\n');
+  }
   writeFileSync(`${output}.encode.json`, JSON.stringify(report, null, 2) + '\n');
   return report;
 }
@@ -542,6 +571,9 @@ export async function encodeShot(
   const manifest = JSON.parse(readFileSync(join(frames, 'manifest.json'), 'utf8'));
   if (manifest.format !== 'margo-shot-frames')
     throw new TypeError(`${frames}/manifest.json is not a shot render's manifest`);
+  const pictureSources = verifyFilmSources(manifest.pictureSources);
+  if (!Number.isSafeInteger(manifest.frames) || manifest.frames < 1 || manifest.files?.length !== manifest.frames)
+    throw Error('Recorded picture evidence does not cover every frame');
   if (manifest.determinism?.identical === false)
     throw new Error('the render failed its determinism check; render it again before encoding');
   const [width, height] = manifest.size,
@@ -567,8 +599,12 @@ export async function encodeShot(
     const pool = new Yuv420Pool();
     try {
       const decoded = async function* () {
-        for (const file of manifest.files)
-          yield rgbaFrame(await decodePNG(new Uint8Array(readFileSync(join(frames, file.file)))));
+        for (const file of manifest.files) {
+          const frame=rgbaFrame(await decodePNG(new Uint8Array(readFileSync(join(frames, file.file)))));
+          if (createHash('sha256').update(frame.data).digest('hex') !== file.sha256)
+            throw Error('Frame pixels do not match the render evidence: '+file.file);
+          yield frame;
+        }
       };
       // All or nothing: a failed or killed encode leaves no file at `output` (writeAtomically).
       rmSync(`${output}.inputs.json`, { force: true });
@@ -580,15 +616,6 @@ export async function encodeShot(
           { timeout: encodeTimeout(count) },
         ),
       );
-      // What the footage was rendered from, beside it, for an edit's check that it is current (film.mjs staleFootage):
-      // an assembly's manifest carries its shots' recorded inputs; a shot render's names the files its page loaded,
-      // hashed here, right after the render that `--encode` follows (render.mjs itself is in the shot tool's stamp).
-      if (manifest.inputs || manifest.loaded) {
-        const { hashInputs, toolStamp } = await import('./film.mjs'),
-          { assetLibraryRoot } = await import('../../vite.config.mjs'),
-          inputs = manifest.inputs ?? hashInputs(manifest.loaded, { library: assetLibraryRoot() });
-        writeFileSync(`${output}.inputs.json`, JSON.stringify({ id: manifest.id, inputs, tool: manifest.tool ?? toolStamp() }, null, 1) + '\n');
-      }
     } finally {
       await pool.close();
     }
@@ -688,6 +715,15 @@ export async function encodeShot(
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+      // What the footage was rendered from, beside it, for an edit's check that it is current (film.mjs staleFootage):
+      // an assembly's manifest carries its shots' recorded inputs; a shot render's names the files its page loaded,
+      // hashed here, right after the render that `--encode` follows (render.mjs itself is in the shot tool's stamp).
+  if (report.pass) {
+        const { hashInputs, toolStamp } = await import('./film.mjs'),
+          { assetLibraryRoot } = await import('../../vite.config.mjs'),
+          inputs = manifest.inputs ?? hashInputs(manifest.loaded ?? [], { library: assetLibraryRoot() });
+        writeFileSync(`${output}.inputs.json`, JSON.stringify({ id: manifest.id, inputs, tool: manifest.tool ?? toolStamp(), pictureSources:verifyFilmSources(pictureSources), footageSha256:await footageDigest(output) }, null, 1) + '\n');
+      }
   writeFileSync(join(frames, 'encode.json'), JSON.stringify(report, null, 2) + '\n');
   return report;
 }

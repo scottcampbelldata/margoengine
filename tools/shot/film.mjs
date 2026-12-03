@@ -26,7 +26,7 @@ import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { frameName, parseShot } from './shot-file.mjs';
-import { checkFilmContactSource } from './film-contact-source.mjs';
+import { checkFilmContactSource, recordFilmSources, verifyFilmSources } from './film-contact-source.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
 /** What a film file's `draft` leaves out: a 1080p frame of one sub-frame, the tier's own anti-aliasing. */
@@ -442,12 +442,6 @@ async function main() {
       used = new Map(spans.map((s) => [s.footage, files.get(s.footage)])),
       stale = staleFootage(used, (paths) => hashInputs(paths, { library }), toolStamp());
     if (stale.length) throw new Error(staleMessage(`Footage of ${source}`, stale));
-    for (const file of used.values()) {
-      const record = JSON.parse(readFileSync(`${file}.inputs.json`, 'utf8'));
-      const pages = Object.keys(record.inputs).filter(path => /\.html?$/i.test(path));
-      if (!pages.length) throw Error(`Missing picture source in footage provenance for ${file}`);
-      for (const path of pages) checkFilmContactSource(loadedFile(path, { library }));
-    }
     const { encodeEdit } = await import('./encode.mjs');
     const report = await encodeEdit({ spans: spans.map((s) => ({ ...s, file: files.get(s.footage) })), size: edit.size, fps: edit.fps, out: values.out, audio });
     console.log(`${report.master}: ${report.pass ? 'every check passed' : 'a check failed, see its .encode.json'}`);
@@ -642,10 +636,11 @@ async function main() {
       return { index, time: index / fps, file, sha256: record.sha256, shot, frame };
     }),
     first = manifests.values().next().value;
+  const pictureSources = recordFilmSources([...manifests.values()].flatMap(m => verifyFilmSources(m.pictureSources).entries));
   writeFileSync(
     join(out, 'manifest.json'),
     JSON.stringify(
-      { ...first, id: `${film.id}-${kind}`, frames: files.length, seconds: files.length / fps, probes: {}, files, inputs, tool, output: { master: `${film.id}-${kind}.mp4`, audio: audio ?? false } },
+      { ...first, pictureSources, id: `${film.id}-${kind}`, frames: files.length, seconds: files.length / fps, probes: {}, files, inputs, tool, output: { master: `${film.id}-${kind}.mp4`, audio: audio ?? false } },
       null,
       2,
     ) + '\n',

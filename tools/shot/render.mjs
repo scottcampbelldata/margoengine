@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { Cutscene } from '@margoengine/cutscene';
-import { checkFilmContactSource } from './film-contact-source.mjs';
+import { checkFilmContactSource, recordFilmSources, verifyFilmSources } from './film-contact-source.mjs';
 import { openBrowser } from '../../scripts/browser.js';
 import { installShotDriver } from './driver.js';
 import { installWorkCount } from './work-count.js';
@@ -785,6 +785,7 @@ export { RELAUNCHES, RELAUNCH_WAIT_MS, relaunchCode, withRelaunch } from './rela
  */
 export async function shoot(file, { out, output, source, runs = 2, check = 'every', log = console.error, env } = {}) {
   if (check !== 'every' && check !== 'probes') throw new TypeError(`check is 'every' or 'probes', not ${check}`);
+  const pictureSources = recordFilmSources([file.shot.page.path]);
   const probeSet = new Set(Object.values(probeFrames(file)));
   if (runs === 2 && check === 'probes' && !probeSet.size)
     throw new TypeError(
@@ -935,6 +936,7 @@ export async function shoot(file, { out, output, source, runs = 2, check = 'ever
       version: 1,
       id: file.shot.id,
       ...(source ? { source } : {}),
+      pictureSources: verifyFilmSources(pictureSources),
       shotSha256: sha256(JSON.stringify(file)),
       size: [...file.shot.size],
       fps: file.shot.fps,

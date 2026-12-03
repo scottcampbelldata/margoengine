@@ -3,6 +3,7 @@
 import { readFileSync, realpathSync, existsSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {createHash} from 'node:crypto';
 import { parseSync } from 'rolldown/utils';
 import { parse as parseHTML } from 'parse5';
 
@@ -16,7 +17,7 @@ const builtin = /^(?:node:|@margoengine\/)/;
 const scripts = /\.(?:[cm]?[jt]sx?|html?)$/i;
 const inside = (root,path) => { const r=relative(root,path); return r==='' || (!isAbsolute(r) && r!=='..' && !r.startsWith('..'+sep)); };
 
-export function checkFilmContactSource(entry) {
+function inspect(entry, hashes) {
   const checked = new Set();
   function moduleSource(source,path) {
     const parsed = parseSync(path,source,{sourceType:'module'});
@@ -64,7 +65,9 @@ export function checkFilmContactSource(entry) {
     if(checked.has(file))return;
     checked.add(file);
     if(inside(packageRoot,file))return;
-    const source=readFileSync(file,'utf8');
+    const bytes=readFileSync(file);
+    hashes?.set(inside(engineRoot,file)?relative(engineRoot,file).split(sep).join('/'):file,createHash('sha256').update(bytes).digest('hex'));
+    const source=bytes.toString('utf8');
     if(!/\.html?$/i.test(file)){moduleSource(source,file);return;}
     function walk(node){
       if(node.tagName==='script'){
@@ -83,4 +86,28 @@ export function checkFilmContactSource(entry) {
   if(!existsSync(entry))throw Error('Cannot check missing film source '+entry);
   check(entry);
   return checked.size;
+}
+
+export function checkFilmContactSource(entry) { return inspect(entry); }
+
+/** Bind eligibility to exactly the picture sources that were checked, before producing pixels. */
+export function recordFilmSources(entries) {
+  if(!Array.isArray(entries)||!entries.length)throw Error('Missing render-time film source evidence');
+  const hashes=new Map();
+  const roots=[...new Set(entries.map(path=>realpathSync(resolve(engineRoot,path))))].sort();
+  for(const path of roots)inspect(path,hashes);
+  if(!hashes.size)throw Error('No film picture source was checked');
+  return {version:1,entries:roots.map(path=>inside(engineRoot,path)?relative(engineRoot,path).split(sep).join('/'):path),
+    sources:Object.fromEntries([...hashes].sort(([a],[b])=>a.localeCompare(b,'en')))};
+}
+
+export function verifyFilmSources(record) {
+  if(record?.version!==1||!Array.isArray(record.entries)||!record.entries.length)
+    throw Error('Missing render-time film source evidence');
+  const current=recordFilmSources(record.entries);
+  const recorded=record.sources;
+  if(!recorded || Object.keys(recorded).length!==Object.keys(current.sources).length ||
+    Object.entries(current.sources).some(([path,digest])=>recorded[path]!==digest))
+    throw Error('Film picture sources have changed since capture');
+  return current;
 }

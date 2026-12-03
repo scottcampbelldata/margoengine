@@ -5,6 +5,9 @@
 // CIEDE2000 of 1), the frames must decode back close to their sources, and the sparks must be flagged by the platform
 // proxy check: they do not survive a re-encode at 3 Mbps. An ffmpeg that is missing fails the check; it is never skipped.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { recordFilmSources } from '../film-contact-source.mjs';
+import { sparks } from './encode-sparks.mjs';
 import { mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { encodePNG } from '@margoengine/headless';
@@ -17,34 +20,12 @@ const root = resolve(import.meta.dirname, '../../..'),
   count = 70;
 rmSync(day, { recursive: true, force: true });
 mkdirSync(join(frames, 'frames'), { recursive: true });
-let state = 7;
-const random = () => {
-  state = (state + 0x6d2b79f5) >>> 0;
-  let t = state;
-  t = Math.imul(t ^ (t >>> 15), t | 1);
-  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
 const files = [];
 for (let i = 0; i < count; i++) {
-  const data = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y++) {
-    const sky = 8 + Math.round((y / height) * 40);
-    for (let x = 0; x < width; x++) {
-      const p = (y * width + x) * 4;
-      data[p] = sky >> 1;
-      data[p + 1] = sky;
-      data[p + 2] = Math.min(255, sky * 2);
-      data[p + 3] = 255;
-    }
-  }
-  for (let k = 0; k < 6000; k++) {
-    const p = (Math.floor(random() * height) * width + Math.floor(random() * width)) * 4;
-    data[p] = data[p + 1] = data[p + 2] = 255;
-  }
+  const data = sparks(width, height);
   const file = `frames/frame_${String(i).padStart(4, '0')}.png`;
   writeFileSync(join(frames, file), await encodePNG({ width, height, data }));
-  files.push({ index: i, time: i / 60, file, sha256: '' });
+  files.push({ index: i, time: i / 60, file, sha256: createHash('sha256').update(data).digest('hex') });
 }
 writeFileSync(
   join(frames, 'manifest.json'),
@@ -52,6 +33,7 @@ writeFileSync(
     format: 'margo-shot-frames',
     version: 1,
     id: 'encode-test',
+    pictureSources: recordFilmSources([join(import.meta.dirname,'encode-sparks.mjs')]),
     size: [width, height],
     fps: 60,
     seconds: count / 60,
@@ -92,7 +74,7 @@ assert.equal(report.checks.detailKept, undefined, 'a natural shot only flags: no
     join(frames, 'manifest.json'),
     JSON.stringify({ ...manifest, header: { lookFamily: 'animatedFeature' } }),
   );
-  const family = await encodeShot(frames);
+  const family = await encodeShot(frames, {out: join(day, 'family-test.mp4')});
   assert.equal(family.checks.detailKept.floor, 0.6);
   assert.equal(family.checks.detailKept.family, 'animatedFeature');
   assert.equal(family.checks.detailKept.pass, false, 'the sparks keep under 0.6 of their detail at 3 Mbps');
