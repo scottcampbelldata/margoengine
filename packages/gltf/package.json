@@ -198,7 +198,8 @@
     "@margoengine/splats": "^1.0.0",
     "@margoengine/audio": "^1.0.0",
     "@margoengine/lines": "^1.0.0",
-    "@margoengine/points": "^1.0.0"
+    "@margoengine/points": "^1.0.0",
+    "@margoengine/bvh": "^1.0.0"
   },
   "peerDependenciesMeta": {
     "@margoengine/clustered": {
@@ -224,6 +225,9 @@
     },
     "@margoengine/audio": {
       "optional": true
+    },
+    "@margoengine/bvh": {
+      "optional": true
     }
   },
   "devDependencies": {
@@ -234,6 +238,7 @@
     "@margoengine/splats": "^1.0.0",
     "@margoengine/audio": "^1.0.0",
     "@margoengine/lines": "^1.0.0",
-    "@margoengine/points": "^1.0.0"
+    "@margoengine/points": "^1.0.0",
+    "@margoengine/bvh": "^1.0.0"
   }
 }

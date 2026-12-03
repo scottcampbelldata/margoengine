@@ -139,3 +139,30 @@ test('a ray meeting a numbered mesh vertex checks its incident faces and accepts
   assert.equal(hit.featureId,2);
   assert.doesNotThrow(()=>verifyPosedOverlap(bodies));
 });
+
+test('a detailed sheet meets a support at its edge and detects a crossing after a pose change', async () => {
+  const { verifyPosedOverlap } = await import('../packages/shared/posed-overlap.js');
+  await Physics.load();
+  using physics = new Physics(null);
+  const points=[], triangles=[], n=48;
+  for(let i=0;i<=n;i++) for(let j=0;j<=n;j++) points.push(i/n,0,j/n);
+  for(let i=0;i<n;i++) for(let j=0;j<n;j++){
+    const k=i*(n+1)+j;
+    triangles.push(k,k+1,k+n+1,k+1,k+n+2,k+n+1);
+  }
+  const bodies=new Map();
+  let version=0;
+  function add(name,vertices,faces){
+    const positions=Float32Array.from(vertices),indices=Uint32Array.from(faces);
+    const body=physics.addBody(null,{type:'fixed',colliders:{shape:'trimesh',vertices:positions,indices,deformable:true}});
+    bodies.set(body,{name,record:{physics,positions,indices,body,closed:false,version:()=>version}});
+    return {body,positions};
+  }
+  add('sheet',points,triangles);
+  const tab=add('tab',[.211,0,.253,.474,0,.458,.342,.50,.301],[0,1,2]);
+  assert.doesNotThrow(()=>verifyPosedOverlap(bodies));
+  tab.positions[1]=-.25;
+  tab.body.colliders[0].setVertices(tab.positions,{now:true});
+  version++;
+  assert.throws(()=>verifyPosedOverlap(bodies),/interpenetrate/);
+});
