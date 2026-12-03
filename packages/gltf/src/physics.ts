@@ -46,13 +46,7 @@ interface Filter {
   collideWithSystems?: string[];
   notCollideWithSystems?: string[];
 }
-interface Material {
-  staticFriction?: number;
-  dynamicFriction?: number;
-  restitution?: number;
-  frictionCombine?: string;
-  restitutionCombine?: string;
-}
+import { physicsMaterial, type PhysicsMaterialDocument as Material } from './physics-material.js';
 interface Limit {
   linearAxes?: number[];
   angularAxes?: number[];
@@ -184,7 +178,7 @@ const invalid = (what: string) =>
   new TypeError(`Invalid ${what}; the file is not valid glTF 2.0, re-export it and check it with the glTF Validator`);
 // The defaults of the extension's schema.
 const shapeDefaults = { box: [1, 1, 1], sphere: 0.5, height: 0.5, radius: 0.25 };
-const materialDefaults = { friction: 0.6, restitution: 0 };
+
 
 function localMatrix(node: NodeDoc): Matrix {
   if (node.matrix) return Float64Array.from(node.matrix);
@@ -657,16 +651,10 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
       out.collisionGroups = collisionGroups(mask.memberships, mask.filter);
     }
     if (material !== undefined) {
-      const m = materials[material];
-      if (!m) throw invalid('KHR_physics_rigid_bodies physicsMaterial');
-      const combine = (rule?: string) => (rule === 'minimum' ? 'min' : rule === 'maximum' ? 'max' : rule),
-        moving = m.dynamicFriction ?? materialDefaults.friction;
-      if ((m.staticFriction ?? materialDefaults.friction) !== moving)
+      const properties = physicsMaterial(materials, material);
+      if ((materials[material].staticFriction ?? 0.6) !== properties.friction)
         note(node, 'static friction is not separate: the dynamic value is used');
-      out.friction = moving;
-      out.restitution = m.restitution ?? materialDefaults.restitution;
-      if (m.frictionCombine) out.frictionCombine = combine(m.frictionCombine);
-      if (m.restitutionCombine) out.restitutionCombine = combine(m.restitutionCombine);
+      Object.assign(out, properties);
     }
     return out;
   };

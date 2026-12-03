@@ -1942,7 +1942,7 @@ The small `@margoengine/webgl2-compat/preview` renderer reports `backend: 'webgl
 
 ### Model-authored collision surfaces
 
-`bindGLTFCollisionSurfaces(model, physics)` binds each rendered triangle primitive whose node specifies its own mesh as a KHR_physics_rigid_bodies collider. Calls to `sync()` update the physics world's query surfaces from the current visible node hierarchy and the skin or morph pose evaluated by the renderer's deformer. An untagged primitive, an unsupported collider mode, or a missing deformation source raises an error. The returned bodies correspond to `model.primitives` in order. Dispose the binding before disposing the world.
+`bindGLTFCollisionSurfaces(model, physics)` binds each rendered triangle primitive whose node specifies its own mesh as a KHR_physics_rigid_bodies collider. Calls to `sync()` update the physics world's query surfaces from the current visible node hierarchy and the skin or morph pose evaluated by the renderer's deformer. An untagged primitive, an unsupported collider mode, or a missing deformation source raises an error. The bound surfaces use the friction, restitution and combination rules from the authored physics material, following the same [KHR_physics_rigid_bodies proposal](https://github.com/KhronosGroup/glTF/pull/2424) reader as ordinary glTF bodies. The returned bodies correspond to `model.primitives` in order. Dispose the binding before disposing the world.
 
 ```js
 import { Physics } from '@margoengine/physics';

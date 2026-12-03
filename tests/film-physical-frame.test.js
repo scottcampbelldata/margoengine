@@ -43,8 +43,17 @@ test('engine checks actual posed support every frame and refuses hovering, penet
   }
   try {
     assert.throws(() => checkPhysicalFrame(engine), /Missing solver boundary/);
+    model.asset.doc.extensions = { KHR_physics_rigid_bodies: { physicsMaterials: [
+      {staticFriction:0.35,dynamicFriction:0.35,restitution:0.4},
+    ] } };
+    const collider = model.asset.doc.nodes[0].extensions.KHR_physics_rigid_bodies.collider;
+    collider.physicsMaterial = 1;
+    assert.throws(() => bindGLTFCollisionSurfaces(model, physics), /physicsMaterial/);
+    collider.physicsMaterial = 0;
     const binding = bindGLTFCollisionSurfaces(model, physics);
     try {
+      assert.ok(Math.abs(binding.bodies[0].colliders[0].friction() - 0.35) < 1e-6);
+      assert.ok(Math.abs(binding.bodies[0].colliders[0].restitution() - 0.4) < 1e-6);
       assert.equal(checkPhysicalFrame(engine), 2);
       const foot = model.primitives[1].node;
       // Vertex zero stays on its named support while the other two rotate through the sheet.

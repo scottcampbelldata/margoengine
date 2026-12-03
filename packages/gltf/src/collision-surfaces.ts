@@ -9,6 +9,7 @@ import { verifyGLTFSceneContacts } from '../../shared/scene-contacts.js';
 import { posedVertices } from '../../shared/pose-source.js';
 import { hiddenInTree } from '../../shared/visibility.js';
 import { margoError } from '../../shared/errors.js';
+import { physicsMaterial, type PhysicsMaterialDocument } from './physics-material.js';
 import type { PBRModel, PBRPrimitive } from './pbr.js';
 
 /** Mesh boundaries owned by a caller's physics world, in model primitive order. */
@@ -130,7 +131,6 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
         author?.motion ||
         author?.trigger ||
         author?.joint ||
-        author?.collider?.physicsMaterial !== undefined ||
         author?.collider?.collisionFilter !== undefined ||
         author?.collider?.extras ||
         part.instances ||
@@ -149,9 +149,13 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
         indices = indices.slice();
         for (let i = 0; i < indices.length; i += 3) [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]];
       }
+      const materialIndex = author!.collider!.physicsMaterial;
+      const materialRoot = doc.extensions?.KHR_physics_rigid_bodies as { physicsMaterials?: PhysicsMaterialDocument[] } | undefined;
+      const material = materialIndex === undefined ? {} : physicsMaterial(materialRoot?.physicsMaterials ?? [], materialIndex);
       const body = physics.addBody(null, {
         type: 'fixed',
         colliders: {
+          ...material,
           shape: 'trimesh',
           vertices: xyz,
           indices,
