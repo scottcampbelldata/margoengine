@@ -640,6 +640,24 @@ engine.render({delta: 1 / 60});
 ```
 [Wind-only whitecap fit](https://doi.org/10.1029/2008GL036165)
 
+`@margoengine/water/gyre-current` models a rotating, converging surface current. Pass it to `TracerSolver` as `water`, alongside wind and Stokes drift when those belong in the scene. Tangential and inward speeds reach their peaks at `radius / √5` and fade toward the centre and rim. The current fades below the surface and reaches zero at `mixedLayerDepth`.
+
+```js
+import { TracerSolver } from '@margoengine/physics/tracers';
+import { PhysicsWorld } from '@margoengine/physics/world';
+import { gyreCurrent } from '@margoengine/water/gyre-current';
+
+const current = gyreCurrent({ center: [0, 0], radius: 100, swirl: 0.5, convergence: 0.1 });
+const tracers = new TracerSolver();
+const world = new PhysicsWorld().add(tracers, {
+  water: current,
+  sources: [{ material: 'oil', position: [40, 0, 0], rate: 1 }],
+});
+world.advance(60);
+```
+
+The preset is a steady, axisymmetric approximation for horizontal advection. Basin boundaries, seasonal variability, vertical return flow and actual leakage rates require a site-specific current field. [Maximenko, Hafner and Niiler, Pathways of marine debris (2012)](https://doi.org/10.1016/j.marpolbul.2011.04.016) · [van Sebille, England and Froyland, Origin, dynamics and evolution of ocean garbage patches (2012)](https://doi.org/10.1088/1748-9326/7/4/044040)
+
 The contact trail reads the same per-view foam history throughout a held water time. A backward water seek starts
 with an empty trail. Forward draws age the trail by elapsed time on the Water clock.
 

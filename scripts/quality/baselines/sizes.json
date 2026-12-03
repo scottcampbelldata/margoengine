@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25643176,
+  "total": 25644140,
   "history": [
     {
       "date": "2026-10-24",
@@ -17761,6 +17761,12 @@
       "commit": "HEAD",
       "reason": "cinematic/rail 5262 to 6197 B gzip (ceiling 5518 to 6453): RailConsist becomes the train's one state (run option, every part's velocity and acceleration, wheelset spin, braking and deceleration, each car's cant, roll, felt gravity and lateral acceleration) and RailTrack designs cant from its curves; cinematic/ride 2139 to 2194 B (ceiling 2395 to 2450): VehicleRide reads a pose's own velocity and acceleration. A split would put the state a consumer needs in a second entry beside the consist that computes it. Core and stage unchanged.",
       "grew": 2
+    },
+    {
+      "date": "2026-12-03",
+      "commit": "b19ca7f093",
+      "reason": "@margoengine/water/gyre-current adds a separate analytical current entry at 708 B gzip.",
+      "grew": 1
     }
   ],
   "items": {
@@ -19535,6 +19541,7 @@
     "@margoengine/water/flood-bake": 4359,
     "@margoengine/water/flow": 3158,
     "@margoengine/water/foam-surface": 6223,
+    "@margoengine/water/gyre-current": 964,
     "@margoengine/water/ice": 13364,
     "@margoengine/water/liquid": 55695,
     "@margoengine/water/query": 4677,

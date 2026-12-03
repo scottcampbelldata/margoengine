@@ -5765,6 +5765,8 @@ The production surface verifier now checks inward face probes on closed shells t
 
 The static glTF instancing regression in `tests/film-physical-frame.test.js` checks the shared node transform and both authored instance poses in one solver. One raised row fails even when the other rests on the floor, and removing a row invalidates the binding. A separate source regression requires the public instancing decoder on every load of the asset. [Khronos Group, EXT_mesh_gpu_instancing transform order](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Vendor/EXT_mesh_gpu_instancing#transformation-order)
 
+On the dev render runner, baseline `6a0bd15e58` captured 12 frames and checked 24 subframes of the lit floor and two-instance fixture. All 24 distinct shader modules compiled. The run verified pixel hashes, rejected altered solver evidence, encoded the picture, assembled two audio-backed spans and transferred the signed movie and receipt through the Windows copier to the test destination.
+
 The optional SEA-08 panel bake uses one standalone Rust Wasm asset. Its
 six-axis radiation coefficients and heading-dependent diffraction pass the
 Hulme and Haskind hemisphere checks. The finite-depth kernel satisfies the

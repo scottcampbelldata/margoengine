@@ -379,6 +379,10 @@
       "types": "./dist/biomes/far.d.ts",
       "import": "./dist/biomes/far.js"
     },
+    "./biomes/conifer-stands": {
+      "types": "./dist/biomes/conifer-stands.d.ts",
+      "import": "./dist/biomes/conifer-stands.js"
+    },
     "./biomes/objects": {
       "types": "./dist/biomes/objects.d.ts",
       "import": "./dist/biomes/objects.js"
@@ -3155,6 +3159,10 @@
       "types": "./dist/procedural/conifers.d.ts",
       "import": "./dist/procedural/conifers.js"
     },
+    "./procedural/conifer-hero": {
+      "types": "./dist/procedural/conifer-hero.d.ts",
+      "import": "./dist/procedural/conifer-hero.js"
+    },
     "./procedural/fir-sprays": {
       "types": "./dist/procedural/fir-sprays.d.ts",
       "import": "./dist/procedural/fir-sprays.js"
@@ -4638,6 +4646,10 @@
     "./water/sea-state": {
       "types": "./dist/water/sea-state.d.ts",
       "import": "./dist/water/sea-state.js"
+    },
+    "./water/gyre-current": {
+      "types": "./dist/water/gyre-current.d.ts",
+      "import": "./dist/water/gyre-current.js"
     },
     "./water/settings": {
       "types": "./dist/water/settings.d.ts",

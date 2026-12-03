@@ -14925,3 +14925,7 @@ The clear tropical optics presets in `water/underwater` and `water/lamps` use th
 ## Instanced glTF model contacts
 
 The binding uses one solver surface for each authored static instance of each indexed primitive. The node can move while the authored instance transforms and row count stay fixed. Removing a row, replacing a table, changing a local transform or changing the handedness of a bound pose stops verification. Instance targets require an explicit row and the world anchor is a single ordinary mesh. Memory and solver work grow with the number of checked surfaces. Capacity at production forest scale remains unmeasured. [glTF instancing specification](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Vendor/EXT_mesh_gpu_instancing)
+
+## Gyre surface current
+
+`gyreCurrent` prescribes a steady horizontal flow in a circular region with a quadratic depth taper. Radial convergence represents surface transport only. The model leaves vertical return flow, bottom circulation and coastline interactions to a coupled or measured current field. The default speeds and size describe an illustrative current. The CPU test verifies both analytic speeds and conservative transport into the gyre by the existing tracer solver across origin cells. [Maximenko, Hafner and Niiler, Pathways of marine debris (2012)](https://doi.org/10.1016/j.marpolbul.2011.04.016)
