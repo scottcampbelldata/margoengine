@@ -161,6 +161,26 @@ test('between a free drum, a boat and a hanging mass, the rope passes momentum a
   assert.ok(boat.linearVelocity[1] > 0.01, 'the boat was hauled toward the drum');
 });
 
+test('a wrapped span path follows the committed drum and the actual tangent points', () => {
+  const { world, rope, drum } = winch();
+  assert.equal(rope.spanPath(0, 8).length, 11);
+  world.advance(12);
+  const path = rope.spanPath(0, 8);
+  assert.deepEqual(path[0], rope.read(0).position);
+  assert.deepEqual(path.at(-1), rope.read(1).position);
+  const center = drum.position;
+  for (const point of path.slice(1, -1)) {
+    assert.ok(Math.abs(Math.hypot(point[0] - center[0], point[1] - center[1]) - R) < 1e-7,
+      'every arc point lies on the moved cylinder');
+    assert.ok(Math.abs(point[2] - center[2]) < 1e-7);
+  }
+  for (const [joint, end] of [[path[1], path[0]], [path.at(-2), path.at(-1)]]) {
+    const dot = (joint[0] - center[0]) * (end[0] - joint[0]) + (joint[1] - center[1]) * (end[1] - joint[1]);
+    assert.ok(Math.abs(dot) < 1e-7, 'the free rope joins the contact arc tangentially');
+  }
+  assert.throws(() => rope.spanPath(1), /span by its index/);
+});
+
 test('a coupled wrapped rope gives the same state at 24, 30 and 60 frames a second, and a seek replays it to the bit', () => {
   frameRateIndependent((rate) => winch(rate).world);
   seekEqualsContinuous(() => winch({ num: 24, den: 1 }).world);

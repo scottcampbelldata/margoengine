@@ -33,6 +33,7 @@ export class WrappedRopeSolver implements Solver<WrappedRopeSolverParams> {
     constructor(id?: string);
     describe(): SolverDescription;
     init(host: SolverHost, params: WrappedRopeSolverParams): void;
+    spanPath(i: number, arcSegments?: number): readonly Vec3[];
     step({ inputs }: StepContext, dt: number): void;
     read(k: number): {
         position: Vec3;

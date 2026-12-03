@@ -766,6 +766,13 @@ under it, and each pull on a node is matched on the drum at that point, so the r
 (`bodyForces`) with momentum and angular momentum kept. Couple it before the rigid solver. `tension(i)`, `holding(i)` and
 `read(k)` (a free node's position and velocity) read it.
 
+`spanPath(i)` reads the taut path from the current rigid publication. It includes
+the actual wrap tangent points and samples the same circular contact arc used
+by the solver, so a renderer can follow the line as the drum and load move.
+The constrained arc follows the geometry in [Sueda et al., 2011, §5.2](https://www.cs.ubc.ca/sites/default/files/research/papers/2011/05/strands2preprint.pdf).
+Pass a second argument to change the 24 arc segments. Check the span tension
+before using the taut path to depict a slack line.
+
 ```ts
 import {Physics} from '@margoengine/physics';
 import {WrappedRopeSolver} from '@margoengine/physics/wrapped-rope';
@@ -786,6 +793,7 @@ const world = new PhysicsWorld({rate: {num: 60, den: 1}, gravity: [0, -9.81, 0]}
 world.advance(60);
 const [lifting, paying] = line.tension(0);
 console.log((lifting / paying).toFixed(3), line.holding(0)); // 2.566 false: the drum slips under the line at e^(0.3 pi)
+console.log(line.spanPath(0, 32).length); // 35 points, including the two ends
 ```
 
 A mooring line or anchor chain on the seabed is `MooringLine` (`@margoengine/physics/mooring`): lumped masses on segments that take tension only (it goes

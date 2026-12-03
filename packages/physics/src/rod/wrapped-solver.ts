@@ -8,7 +8,7 @@
 // drum's torque from friction, R (T_high - T_low), comes out of the two pulls.
 import type { Vec3 } from '@margoengine/math';
 import { MargoError } from '@margoengine/math/errors';
-import { exp } from '@margoengine/math/pinned';
+import { cos, exp, sin } from '@margoengine/math/pinned';
 import { rotateByQuaternion } from '@margoengine/math/quat';
 import { atContact, impulseAt } from '../crush/rigid-contact.js';
 import {
@@ -237,6 +237,45 @@ export class WrappedRopeSolver implements Solver<WrappedRopeSolverParams> {
     };
   }
 
+  private nodePosition(bodies: Float32Array, state: Float64Array, k: number): V {
+    const node = this.nodes[k]!;
+    if (node.free) return [state[k * NODE_WORDS]!, state[k * NODE_WORDS + 1]!, state[k * NODE_WORDS + 2]!];
+    const { o, q } = this.pose(bodies, node.row);
+    return add(o, rotateByQuaternion<V>(node.point, q));
+  }
+
+  /**
+   * A span's taut centreline in the solver's current local metres, from the latest published rigid pose.
+   * A straight span returns two endpoints. A wrap adds its two tangent points and the sampled contact arc between them.
+   * `arcSegments` is an integer from 1 to 256 (default 24). Check {@link tension} before depicting the span as taut.
+   */
+  spanPath(i: number, arcSegments = 24): readonly Vec3[] {
+    if (!Number.isInteger(i) || i < 0 || i >= this.wraps.length)
+      throw invalid('Read a wrapped rope span by its index.');
+    if (!Number.isInteger(arcSegments) || arcSegments < 1 || arcSegments > 256)
+      throw invalid('Choose a wrapped rope arc sample count from 1 to 256.');
+    const state = this.words(this.state);
+    const region = this.host!.port(BODIES_FIELD.name)?.region;
+    if (!region || region.type !== 'f32' || region.byteLength !== 4 * BODY_WORDS * this.host!.bodyRows())
+      throw new MargoError('state', 'A wrapped rope span needs the current RigidSolver body poses.');
+    const bodies = new Float32Array((region.memory ?? this.host!.memory).buffer, region.byteOffset, region.byteLength / 4);
+    const first = this.nodePosition(bodies, state, i);
+    const last = this.nodePosition(bodies, state, i + 1);
+    const wrap = this.wraps[i];
+    if (!wrap) return [first, last];
+    const frame = this.frame(bodies, wrap, 0);
+    const a = tangent(frame, first, frame.turn);
+    const b = tangent(frame, last, -frame.turn as 1 | -1);
+    const angle = frame.turn * sweep(a.angle, b.angle, frame.turn);
+    const path: Vec3[] = [first, a.at];
+    for (let j = 1; j < arcSegments; j++) {
+      const t = a.angle + angle * j / arcSegments;
+      path.push(add(frame.c, add(scale(frame.e1, frame.r * cos(t)), scale(frame.e2, frame.r * sin(t)))));
+    }
+    path.push(b.at, last);
+    return path;
+  }
+
   step({ inputs }: StepContext, dt: number): void {
     const host = this.host!,
       source = inputs.get(BODIES_FIELD.name)?.region,
@@ -264,15 +303,9 @@ export class WrappedRopeSolver implements Solver<WrappedRopeSolverParams> {
     }
     const gravityStaged = applied.slice();
     // Node positions and velocities, read from the state or the bodies.
-    const position = (k: number): V => {
-      const node = this.nodes[k]!;
-      if (node.free) return [state[k * NODE_WORDS]!, state[k * NODE_WORDS + 1]!, state[k * NODE_WORDS + 2]!];
-      const { o, q } = this.pose(bodies, node.row);
-      return add(o, rotateByQuaternion<V>(node.point, q));
-    };
     for (let k = 0; k < this.nodes.length; k++)
       if (this.nodes[k]!.free) for (let a = 0; a < 3; a++) state[k * NODE_WORDS + 3 + a]! += g[a]! * dt;
-    const at = this.nodes.map((_, k) => position(k));
+    const at = this.nodes.map((_, k) => this.nodePosition(bodies, state, k));
     // A node's velocity along u and its inverse mass there; a pull of T along -u on it.
     const nodeSpeed = (k: number, u: V): { v: number; w: number; arm: V } => {
       const node = this.nodes[k]!;
