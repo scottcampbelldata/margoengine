@@ -11,7 +11,7 @@ import {
   contactWitnessFacesSource,
   contactWitnessOrigin,
 } from '../../packages/shared/contact-witness.js';
-import { verifyPosedOverlap } from '../../packages/shared/posed-overlap.js';
+import { hitsPosedSurface, verifyPosedOverlap } from '../../packages/shared/posed-overlap.js';
 import { bakeModelBoundaries } from './bake-model-boundaries.mjs';
 
 function posedTriangles(parts, primitive, matrix, name) {
@@ -84,8 +84,10 @@ function candidates(index, records, bodies, physics, direction) {
       const origin = contactWitnessOrigin(record.positions, vertex, direction);
       const hits = physics.raycastAll(origin, direction, { maxDistance: contactWitnessDistance, solid: false });
       for (const hit of hits) {
-        const target = bodies.get(hit.body)?.index;
-        if (target === undefined || target === index || !contactWitnessFacesSource(hit.normal, direction)) continue;
+        const receiver = bodies.get(hit.body);
+        if (!receiver || receiver.index === index || !contactWitnessFacesSource(hit.normal, direction) ||
+            !hitsPosedSurface(receiver.record, origin, direction, contactWitnessDistance)) continue;
+        const { index: target } = receiver;
         const samples = supports.get(target) ?? [];
         if (!supports.has(target)) supports.set(target, samples);
         if (samples.length < 4 && !samples.some((sample) => sample.primitive === primitive && sample.vertex === vertex))
@@ -132,9 +134,10 @@ export async function tagModelContacts(bytes, { anchor, direction = [0, -1, 0] }
             ray.length !== 3 || !ray.every(Number.isFinite) || Math.abs(Math.hypot(...ray) - 1) > 1e-5)
           throw new Error(`Unresolved authored contact on ${model.name}`);
         const origin = contactWitnessOrigin(record.positions, sample.vertex, ray);
-        const hit = recipient.records.some(({ body }) => {
-          const q = physics.raycastCollider(body.colliders[0], origin, ray, { maxDistance: contactWitnessDistance, solid: false });
-          return q && contactWitnessFacesSource(q.normal, ray);
+        const hit = recipient.records.some((receiver) => {
+          const q = physics.raycastCollider(receiver.body.colliders[0], origin, ray, { maxDistance: contactWitnessDistance, solid: false });
+          return q && contactWitnessFacesSource(q.normal, ray) &&
+            hitsPosedSurface(receiver, origin, ray, contactWitnessDistance);
         });
         if (!hit) throw new Error(`Missing authored contact on ${model.name}`);
         targets.set(sample.target.node, []);

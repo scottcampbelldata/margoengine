@@ -1997,6 +1997,8 @@ function verifyFrame(stage, elapsed) {
 
 Each visible primitive needs a live boundary in the same solver world. Use `extras.margo.contact` on its model node for the contact role and receiving mesh. See the [shot tool's production contact contract](../../tools/shot/README.md) for witness data, tolerances and limits. Meshes use the model coordinates and hierarchy defined by the [Khronos glTF specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html).
 
+The solver ray and the modeled receiving face must both support the witness. The triangle's geometric front face is checked independently because a two-sided physics ray can return a normal facing the ray even when it exits the back of a collider. This distinguishes weight bearing on a board from a ray that starts inside an upper board and exits its underside. An attachment to that underside still works when its witness faces the attachment. The triangle test follows [Möller and Trumbore, 1997](https://doi.org/10.1080/10867651.1997.10487468).
+
 The scene and support checks certify the pose they receive. Two certified poses can have an intersecting joint path between them. The [rotating-arm regression](test/support-placement.test.js) places a seated arm clear of a 5 mm wall at both ends of a frame and uses `Physics.shapeCastNonlinear` to find the earlier impact from its rigid convex proxy. That cast is a separate physics query. The glTF checks currently have no automatic sweep over arbitrary skinned bone paths.
 
 ### Authored granular media

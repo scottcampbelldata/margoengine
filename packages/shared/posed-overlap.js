@@ -52,7 +52,7 @@ function hierarchy(record) {
   return entry.tree;
 }
 
-/** Check the drawn triangles too, so a convex simulation boundary cannot hide a recessed surface. */
+/** Check the drawn front face, even for ray queries that flip a backface normal or use a fitted hull. */
 export function hitsPosedSurface(record, origin, direction, far) {
   const hit = hierarchy(record).raycastFirst({ origin, direction }, { far, side: 'front' });
   return !!hit && dot(hit.faceNormal, direction) < -0.5;

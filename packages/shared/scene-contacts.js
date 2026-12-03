@@ -119,8 +119,10 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
       const touching = receivers.some((r) =>
         r.body.colliders.some((c) => {
           const hit = record.physics.raycastCollider(c, origin, direction, { maxDistance: contactWitnessDistance, solid: false });
+          // Ray queries return a normal facing the ray when they leave a solid. The modeled outward face must also
+          // face the origin, otherwise a plank could claim bearing from the underside of a board above it.
           return hit && contactWitnessFacesSource(hit.normal, direction) &&
-            (!r.simulated || hitsPosedSurface(r, origin, direction, contactWitnessDistance));
+            hitsPosedSurface(r, origin, direction, contactWitnessDistance);
         }),
       );
       if (!touching) throw Error('Missing ' + intent.mode + ' contact at ' + name + ' vertex ' + vertex);

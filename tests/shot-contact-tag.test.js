@@ -97,6 +97,10 @@ test('automatic GLB contact tagging finds the anchor and a two-step support path
   const binding = bindGLTFCollisionSurfaces(rendered, physics);
   try {
     assert.equal(checkPhysicalFrame(engine), 3);
+    const bearing = json.nodes[2].extras.margo.contact.samples;
+    json.nodes[2].extras.margo.contact.samples = [{ primitive:0, vertex:4, target:{ node:3 }, direction:[0,-1,0] }];
+    assert.throws(() => checkPhysicalFrame(engine), /Missing supported contact at Base/);
+    json.nodes[2].extras.margo.contact.samples = bearing;
     rendered.primitives[2].node.matrix[13] += 0.012;
     assert.throws(() => checkPhysicalFrame(engine), /Missing supported contact at Top/);
   } finally {
@@ -110,4 +114,22 @@ test('automatic GLB contact tagging refuses gaps, overlap and an ambiguous world
   await assert.rejects(tagModelContacts(model(0.02), { anchor: 'Floor' }), /support path.*Top/);
   await assert.rejects(tagModelContacts(model(-0.02), { anchor: 'Floor' }), /interpenetrate/);
   await assert.rejects(tagModelContacts(model(-0.5), { anchor: 'Floor' }), /interpenetrate/);
+});
+
+test('a downward support witness cannot use a board above it as its bearing', async () => {
+  const parts = splitGLB(model());
+  const { json } = parts;
+  json.nodes[0].children = [2, 3];
+  const input = joinGLB(parts);
+  await assert.rejects(tagModelContacts(input, { anchor: 'Top' }), /support path.*Base/);
+  const contact = {
+    mode: 'supported',
+    samples: [{ primitive: 0, vertex: 4, target: { node: 3 }, direction: [0, -1, 0] }],
+  };
+  json.nodes[2].extras = { margo: { contact } };
+  await assert.rejects(tagModelContacts(joinGLB(parts), { anchor: 'Top' }), /Missing authored contact on Base/);
+  contact.mode = 'attached';
+  contact.samples[0].direction = [0, 1, 0];
+  const attachment = await tagModelContacts(joinGLB(parts), { anchor: 'Top' });
+  assert.equal(attachment.taggedMeshes, 2);
 });
