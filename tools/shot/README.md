@@ -287,6 +287,21 @@ A package-only shot page can load its authored GLB and its physics as follows.
 
 The render driver checks every drawn, registered glTF primitive at each picture subframe and requires its live posed collision surface. Each mesh node supplies `extras.margo.contact`. The model document names a single stationary world reference node in `extras.margo.worldAnchor` and that node declares `{"mode":"fixed"}`. Every other structure or prop needs a verified path of attachments or supports to this reference. A supported or attached component lists contacts on its mesh, for example `{"mode":"supported","samples":[{"primitive":0,"vertex":12,"target":{"node":2},"direction":[0,-1,0]}]}`. A target in another loaded model also names its unique model root in `target.model`. A sample uses a world-space direction and the current world position of its authored vertex. The solver queries the receiving mesh from 2 mm behind the sample to 3 mm ahead and checks that the surface faces the sample. A missing target, a moving fixed surface, an unsupported mode or an unbound primitive stops the take.
 
+The same page can configure the sky, lighting and image passes through public package calls. Add these calls after the stage and model setup. A camera move uses a `camera` track in the shot JSON.
+
+```js
+import { Sky } from '@margoengine/sky';
+import { addLights } from '@margoengine/stage/lights';
+import { Tonemap } from '@margoengine/tonemap';
+import { FXAA } from '@margoengine/post/fxaa';
+Sky.attach(stage.engine, { hours: 16, timeScale: 0 });
+await addLights(stage, [{ type: 'point', position: [0, 3, 2], intensity: 30 }]);
+Tonemap.attach(stage.engine, { curve: 'neutral', exposure: -0.5 });
+FXAA.attach(stage.engine);
+```
+
+The gate also accepts `addSky(stage, options)` from `@margoengine/stage/sky` for a moonlit backdrop and `Bloom.attach(engine, options)` from `@margoengine/post/bloom` for a bloom pass. Use the packages’ own pass compatibility rules when composing effects. Tonemap takes inline settings for its built-in controls. These calls carry no physical coverage. Water, terrain, scatter and instanced physical geometry still require solver evidence for the drawn surfaces. The scene still requires at least one verified surface per frame. [Khronos Group, PBR Neutral Tone Mapper (2024)](https://www.khronos.org/news/press/khronos-pbr-neutral-tone-mapper-released-for-true-to-life-color-rendering-of-3d-products) · [Timothy Lottes, FXAA (2011)](https://developer.download.nvidia.com/assets/gamedev/files/sdk/11/FXAA_WhitePaper.pdf) · [Jorge Jimenez, Next Generation Post Processing (2014)](https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/)
+
 In addition to validating each witness, the package uses the Margo Physics broad phase, two-sided edge queries and point projections on oriented closed shells to reject intersecting components, including crossings away from a valid support. Pose changes invalidate the pair result. The narrow phase discounts the last 0.1 mm of an edge to distinguish resting endpoint contact. A ray hit on an edge is distinguished from a crossing by checking whether the receiving triangle spans the sending triangle’s plane. Geometry self-intersection within one primitive, sweeps between sampled poses, load stability, and the historical accuracy of a model need their own evidence. Free-flight, flexible and fluid surfaces need corresponding package evidence before this production format can admit them. The compression test's deterministic calibration is ineligible for film editing.
 
 For a rigid part with an authored own-mesh convex hull, use the same world for `applyGLTFPhysics` and `bindGLTFCollisionSurfaces`. The binder borrows the imported solver collider and checks the rendered transform against the committed pose. Bind before the world steps, set `interpolate: false` and author CCD on the body. The gate still requires the model’s support witnesses and refuses an awake solver step without continuous-collision evidence. See [the glTF binding](../../packages/gltf/README.md#model-authored-collision-surfaces) for its current limits.

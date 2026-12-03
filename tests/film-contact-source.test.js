@@ -103,6 +103,52 @@ test('changing model boundary metadata or external geometry invalidates the capt
   writeFileSync(model,JSON.stringify({asset:{version:'2.0'},extras:{margo:{worldAnchor:1}},buffers:[{uri:'shape.bin'}]}));
   assert.throws(()=>verifyFilmSources(record),/changed since capture/);
 });
+test('production accepts registered lighting and image passes alongside a solver-bound model', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'film-render-passes-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const path = join(root, 'film.html');
+  writeFileSync(join(root, 'prop.gltf'), JSON.stringify({ asset: { version: '2.0' } }));
+  const scene = `
+    import { createStage } from '@margoengine/stage';
+    import { loadGLTF } from '@margoengine/gltf/pbr';
+    import { applyGLTFPhysics } from '@margoengine/gltf/physics';
+    import { addSky as makeSky } from '@margoengine/stage/sky';
+    import { addLights } from '@margoengine/stage/lights';
+    import { Sky } from '@margoengine/sky';
+    import { Bloom } from '@margoengine/post/bloom';
+    import { FXAA } from '@margoengine/post/fxaa';
+    import { Tonemap } from '@margoengine/tonemap';
+    const stage = await createStage('#viewport', { controls: false });
+    const model = await loadGLTF(stage.engine, './prop.gltf');
+    await applyGLTFPhysics(model);
+    globalThis.showcase = stage;
+  `;
+  const check = (body) => {
+    writeFileSync(path, `<script type="module">${scene}${body}</script>`);
+    return checkFilmContactSource(path);
+  };
+  assert.equal(check(`
+    await makeSky(stage, { moonPhase: 'full' });
+    await addLights(stage, [{ type: 'point', position: [0, 1, 2], intensity: 18 }]);
+    Bloom.attach(stage.engine, { strength: 0.15 });
+    FXAA.attach(stage.engine);
+  `), 1);
+  assert.equal(check(`
+    Sky.attach(stage.engine, { hours: 16, timeScale: 0 });
+    Tonemap.attach(stage.engine, { exposure: -0.5, curve: 'neutral' });
+  `), 1);
+  for (const body of [
+    `makeSky(stage.engine);`,
+    `addLights(stage);`,
+    `FXAA.attach(stage.engine, {});`,
+    `Bloom.attach(model, { strength: 0.15 });`,
+    `Tonemap.attach(stage.engine, { source: 'foreign' });`,
+    `const grade = { extensions: [] }; Tonemap.attach(stage.engine, grade);`,
+    `Tonemap.attach(stage.engine, { extensions: [{ wgsl: 'custom program' }] });`,
+    `Tonemap.attach(stage.engine, { exposure: () => 0.5 });`,
+    `import { Water } from '@margoengine/water'; Water.attach(stage.engine);`,
+  ]) assert.throws(() => check(body), /package-only/);
+});
 test('NAS refuses an unsigned movie at submission and when staged directly',async t=>{
   if(process.platform!=='win32')return t.skip('Windows NAS scheduled task integration');
   const {spawnSync}=await import('node:child_process');

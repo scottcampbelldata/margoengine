@@ -7,8 +7,29 @@ const entries = new Map(
     '@margoengine/gltf/physics': { applyGLTFPhysics: 'binding', bindGLTFCollisionSurfaces: 'binding' },
     '@margoengine/animation': { Animation: 'Animation' },
     '@margoengine/physics': { Physics: 'Physics' },
+    '@margoengine/stage/sky': { addSky: 'addSky' },
+    '@margoengine/stage/lights': { addLights: 'addLights' },
+    '@margoengine/sky': { Sky: 'Sky' },
+    '@margoengine/post/bloom': { Bloom: 'Bloom' },
+    '@margoengine/post/fxaa': { FXAA: 'FXAA' },
+    '@margoengine/tonemap': { Tonemap: 'Tonemap' },
   }),
 );
+// These calls add lighting or render passes. Their returns do not grant access to any additional methods.
+const renderCalls = new Map([
+  ['addSky', [['stage'], 'data']],
+  ['addLights', [['stage', 'data'], 'data']],
+  ['Sky.attach', [['engine'], 'data']],
+  ['Bloom.attach', [['engine'], 'data']],
+  ['FXAA.attach', [['engine']]],
+  ['Tonemap.attach', [['engine'], 'tonemap settings']],
+]);
+const tonemapSettings = new Set([
+  'curve', 'exposure', 'contrast', 'whitePoint', 'toe', 'shoulder', 'temperature', 'tint',
+  'vignette', 'vignetteRadius', 'vignetteSoftness', 'vignetteColor', 'vignetteCenter',
+  'vignetteRoundness', 'vignetteBlend', 'grain', 'dither', 'chromaticAberration', 'autoExposure',
+]);
+const methodOwners = new Set(['Animation', 'Physics', 'Sky', 'Bloom', 'FXAA', 'Tonemap']);
 const calls = new Map(
   Object.entries({
     'Animation.attach': 'animation',
@@ -73,19 +94,39 @@ export function checkPackagePicture(program, reject, asset) {
       case 'CallExpression': {
         if (n.optional) fail(n);
         let type;
+        let renderCall;
         if (n.callee.type === 'Identifier') {
           const ref = symbols.get(n.callee.name);
           if (typeof ref !== 'object') fail(n);
           type = ref.result;
+          renderCall = renderCalls.get(type);
           if (type === 'model') {
             const url = n.arguments[1];
             if (url?.type !== 'Literal' || typeof url.value !== 'string' || n.arguments.length !== 2) fail(n);
             asset(url.value);
           }
-          if (['Animation', 'Physics'].includes(type)) fail(n);
+          if (methodOwners.has(type)) fail(n);
         } else if (n.callee.type === 'MemberExpression' && !n.callee.computed && !n.callee.optional) {
           const ref = expression(n.callee.object);
-          type = calls.get((ref?.result ?? ref) + '.' + n.callee.property.name);
+          const name = (ref?.result ?? ref) + '.' + n.callee.property.name;
+          type = calls.get(name);
+          renderCall = renderCalls.get(name);
+        }
+        if (renderCall) {
+          const [required, optional] = renderCall;
+          const types = n.arguments.map(expression);
+          if (types.length < required.length || types.length > required.length + Number(!!optional) ||
+              required.some((expected, i) => types[i] !== expected))
+            fail(n);
+          if (types.length > required.length) {
+            const options = n.arguments[required.length];
+            if (types[required.length] !== 'data') fail(options);
+            if (optional === 'tonemap settings' &&
+                (options.type !== 'ObjectExpression' ||
+                  options.properties.some((p) => !tonemapSettings.has(p.key.name ?? p.key.value))))
+              fail(options);
+          }
+          return 'result';
         }
         if (!type) fail(n);
         for (const arg of n.arguments) {
