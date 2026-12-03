@@ -42,3 +42,32 @@ test('a rejected picture hold blocks preflight, capture and delivery', async (t)
   writeFileSync(renamed, '<script type="module">const shot = 2;</script>');
   assert.doesNotThrow(() => recordFilmSources([renamed]));
 });
+
+test('a different scene cannot bring back a rejected model under a different name', (t) => {
+  const project = mkdtempSync(join(tmpdir(), 'margo-rejected-model-'));
+  t.after(() => rmSync(project, { recursive: true, force: true }));
+  const page = join(project, 'new-look.html');
+  const model = join(project, 'renamed-console.gltf');
+  writeFileSync(
+    page,
+    `<script type="module">
+    import {createStage} from '@margoengine/stage';
+    import {loadGLTF} from '@margoengine/gltf/pbr';
+    const stage=await createStage('#canvas');
+    const consoleModel=await loadGLTF(stage.engine,'./renamed-console.gltf');
+  </script>`,
+  );
+  const rejected = '{"asset":{"version":"2.0"},"extras":{"design":"rejected console"}}';
+  writeFileSync(model, rejected);
+  assert.doesNotThrow(() => recordFilmSources([page]));
+  writeFileSync(
+    join(project, REJECTED_PICTURE_SOURCES),
+    JSON.stringify({
+      version: 1,
+      sha256: [createHash('sha256').update(rejected).digest('hex')],
+    }),
+  );
+  assert.throws(() => recordFilmSources([page]), /Rejected picture source.*renamed-console/);
+  writeFileSync(model, '{"asset":{"version":"2.0"},"extras":{"design":"new console"}}');
+  assert.doesNotThrow(() => recordFilmSources([page]));
+});

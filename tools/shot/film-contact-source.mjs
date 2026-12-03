@@ -31,6 +31,7 @@ function inspect(entry, hashes) {
   }
   function recordAsset(file,model){
     if(assets.has(file))return;
+    checkPictureHold(file, { source: true });
     assets.add(file);
     const bytes=readFileSync(file);
     noteBytes(file,bytes);
