@@ -83,6 +83,9 @@ const bodies = new Set(['static', 'dynamic', 'kinematic']),
   cameraTypes = new Set(['perspective', 'orthographic']),
   known = new Set([
     'margo:collider',
+    'margo:contact',
+    'margo:contactTarget',
+    'margo:contactPoints',
     'margo:body',
     'margo:trigger',
     'margo:mass',
@@ -149,6 +152,12 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
     lightList: Json[] = [],
     cameraList: Json[] = [],
     scripts: MargoScriptUse[] = [];
+  const contactRoles = new Set(['fixed', 'supported', 'attached']);
+  const namedMeshes = new Map<string, number | null>();
+  for (const [index, entry] of nodes.entries()) {
+    if (typeof entry.name === 'string' && typeof entry.mesh === 'number')
+      namedMeshes.set(entry.name, namedMeshes.has(entry.name) ? null : index);
+  }
   const cameraBase = Array.isArray(doc.cameras) ? doc.cameras.length : 0;
   let activeCamera: number | undefined, firstCamera: number | undefined;
   for (let i = 0; i < count; i++) {
@@ -202,6 +211,9 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
       if (shape === 'mesh' && body === 'dynamic')
         bad(
           'margo:collider',
+    'margo:contact',
+    'margo:contactTarget',
+    'margo:contactPoints',
           'hull or decomposition on a dynamic body (a mesh collider is for static and kinematic bodies)',
         );
       const [min, max] = meshBounds(asset.geometry[node.mesh as number]),
@@ -347,14 +359,61 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
       for (const one of (script as string).split(','))
         if (one.trim()) scripts.push({ name: one.trim(), nodeIndex: i, properties: props });
     }
+    const role = text('margo:contact', contactRoles);
+    const target = props['margo:contactTarget'], points = props['margo:contactPoints'];
+    if (role) {
+      if (shape !== 'mesh' || trigger || node.mesh === undefined || !margo)
+        bad('margo:contact', 'on an object with its own mesh collider');
+      if (role === 'fixed') {
+        if (body && body !== 'static') bad('margo:contact', 'fixed on a static structure');
+        const extras = record(doc.extras) ? doc.extras : {};
+        const metadata = record(extras.margo) ? extras.margo : {};
+        if (metadata.worldAnchor !== undefined && metadata.worldAnchor !== i)
+          bad('margo:contact', 'fixed on a single world reference');
+        doc.extras = { ...extras, margo: { ...metadata, worldAnchor: i } };
+        margo!.contact = { mode: role };
+      } else {
+        const targetIndex = typeof target === 'string' && target ? namedMeshes.get(target) : undefined;
+        if (targetIndex == null || targetIndex === i)
+          bad('margo:contactTarget', 'the unique name of another mesh in the model');
+        if (!Array.isArray(points) || !points.length || points.length % 6 || !points.every(Number.isFinite))
+          bad('margo:contactPoints', 'one or more position and direction triples');
+        const values = points as readonly number[];
+        const samples = [];
+        for (let k = 0; k < values.length; k += 6) {
+          const direction = values.slice(k + 3, k + 6);
+          if (Math.abs(Math.hypot(...direction) - 1) > 1e-5) bad('margo:contactPoints', 'unit contact directions');
+          let sample;
+          for (const [primitive, part] of asset.geometry[node.mesh as number].entries()) {
+            const { vertices } = part;
+            for (let j = 0; j < vertices.length; j += 20) {
+              if (vertices[j] === Math.fround(values[k]) && vertices[j+1] === Math.fround(values[k+1]) && vertices[j+2] === Math.fround(values[k+2])) {
+                sample = { primitive, vertex: j / 20, target: { node: targetIndex }, direction };
+                break;
+              }
+            }
+            if (sample) break;
+          }
+          if (!sample) bad('margo:contactPoints', 'positions of exported mesh vertices');
+          samples.push(sample);
+        }
+        margo!.contact = { mode: role, samples };
+      }
+    }
+    if ((!role || role === 'fixed') && (points !== undefined || target !== undefined))
+      bad('margo:contactTarget', 'on a supported or attached object');
     if (Object.keys(extensions).length) node.extensions = extensions;
   }
   const used: string[] = [],
     root: Json = record(doc.extensions) ? { ...doc.extensions } : {};
   if (shapeList.length) {
     root.KHR_implicit_shapes = { shapes: shapeList };
+    used.push('KHR_implicit_shapes');
+  }
+  const hasPhysics = nodes.some((node) => record(node.extensions) && node.extensions.KHR_physics_rigid_bodies);
+  if (hasPhysics) {
     root.KHR_physics_rigid_bodies = materialList.length ? { physicsMaterials: materialList } : {};
-    used.push('KHR_implicit_shapes', 'KHR_physics_rigid_bodies');
+    used.push('KHR_physics_rigid_bodies');
   }
   if (lightList.length) {
     root.KHR_lights_punctual = { lights: lightList };
@@ -369,7 +428,7 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
   return {
     document: doc,
     scripts,
-    hasPhysics: shapeList.length > 0,
+    hasPhysics,
     hasLights: lightList.length > 0,
     ...(cameraList.length ? { camera: activeCamera ?? firstCamera } : {}),
   };
