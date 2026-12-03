@@ -11,7 +11,7 @@ import { checkFilmContactSource, recordFilmSources, verifyFilmSources } from './
 import { openBrowser } from '../../scripts/browser.js';
 import { installShotDriver } from './driver.js';
 import { checkPhysicalFrame } from './physical-frame.mjs';
-import { pictureFile, pictureRoute } from './production-page.mjs';
+import { pictureFile, pictureRoute, privatePictureServer } from './production-page.mjs';
 import { checkPackagePage } from './package-picture.mjs';
 import { captureAuthority, frameEvidence, frameSourceDigest, verifyFrameEvidence } from './capture-record.mjs';
 import { installWorkCount } from './work-count.js';
@@ -148,7 +148,7 @@ export async function openShotPage(file) {
     openPath: '/tools/shot/blank.html',
     port: 'free',
     channel: shotBrowser(),
-    plugins: [frames.plugin],
+    plugins: [frames.plugin, ...privatePictureServer()],
   });
   browser.frames = frames;
   try {

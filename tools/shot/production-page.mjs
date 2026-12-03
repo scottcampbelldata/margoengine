@@ -1,5 +1,5 @@
 import { realpathSync } from 'node:fs';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const engine = resolve(import.meta.dirname, '../..');
 const inside = (root, file) => {
@@ -23,4 +23,22 @@ export function nativePictureFile(path, root = process.env.MARGO_PRODUCTION_ROOT
   if (!path.startsWith('/@fs/')) return resolve(engine,path.slice(1));
   if (!root) throw Error('A private native picture requires a production root');
   return productionFile(root,path.slice(5));
+}
+
+/** Serve the same private picture and resolve its package imports from the pinned engine checkout. */
+export function privatePictureServer(root = process.env.MARGO_PRODUCTION_ROOT) {
+  if (!root) return [];
+  if (!isAbsolute(root)) throw Error('The private production root must be absolute');
+  const base = realpathSync(root);
+  return [{
+    name: 'margo-private-picture',
+    enforce: 'pre',
+    config: () => ({ server: { fs: { allow: [engine, base] } } }),
+    resolveId(specifier, importer, options) {
+      if (!importer || !specifier.startsWith('@margoengine/')) return;
+      const file = importer.split('?')[0];
+      if (isAbsolute(file) && inside(base, file))
+        return this.resolve(specifier, join(engine, 'vite.config.mjs'), { ...options, skipSelf: true });
+    },
+  }];
 }
