@@ -13,7 +13,8 @@ import { installShotDriver } from './driver.js';
 import { checkPhysicalFrame } from './physical-frame.mjs';
 import { pictureFile, pictureRoute, privatePictureServer } from './production-page.mjs';
 import { checkPackagePage } from './package-picture.mjs';
-import { captureAuthority, frameEvidence, frameSourceDigest, verifyFrameEvidence } from './capture-record.mjs';
+import { captureAuthority, frameEvidence, verifyFrameEvidence } from './capture-record.mjs';
+import { renderSourceDigest, runOn } from './render-provenance.mjs';
 import { installWorkCount } from './work-count.js';
 import { pngBytes } from './png-bytes.mjs';
 import { blueNoise } from './pixels.js';
@@ -562,9 +563,9 @@ export function codeIdentity({ env = process.env, cwd = process.cwd(), run = spa
   return dirty.stdout.trim() ? `dirty ${PROCESS_KEY}` : `commit ${head.stdout.trim()}`;
 }
 
-export async function renderOnce(browser, file, { out, label, write, expect, only = null, progress, log = () => {} }) {
+export async function renderOnce(browser, file, { out, label, write, expect, only = null, progress, log = () => {}, run = {} }) {
   const authority = captureAuthority();
-  const source = write ? frameSourceDigest(recordFilmSources([pictureFile(file.shot.page.path)])) : null;
+  const source = write ? renderSourceDigest(recordFilmSources([pictureFile(file.shot.page.path)]), run) : null;
   const { page, hardware } = browser,
     { shot } = file,
     cutscene = new Cutscene(file),
@@ -579,7 +580,7 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
     sheet = write ? sheetFrames(file) : new Map(),
     // The code the frames are drawn with is part of what a resume must match (KB-SHOT-STALERESUME1): a render resumed
     // from frames another commit drew mixes two versions of the film in one shot.
-    shotHash = sha256(JSON.stringify({ file, code: codeIdentity() }));
+    shotHash = sha256(JSON.stringify({ file, code: codeIdentity(), run }));
   let done = [],
     capture,
     // Frames whose PNG is on its way (pngSend), written and recorded in order.
@@ -823,6 +824,8 @@ export { RELAUNCHES, RELAUNCH_WAIT_MS, relaunchCode, withRelaunch } from './rela
 export async function shoot(file, { out, output, source, runs = 2, check = 'every', log = console.error, env } = {}) {
   if (check !== 'every' && check !== 'probes') throw new TypeError(`check is 'every' or 'probes', not ${check}`);
   const pictureSources = recordFilmSources([pictureFile(file.shot.page.path)]);
+  // The film cache checks its own snapshots and can reuse verified unchanged frames across baselines.
+  const run = source ? runOn() : {};
   const probeSet = new Set(Object.values(probeFrames(file)));
   if (runs === 2 && check === 'probes' && !probeSet.size)
     throw new TypeError(
@@ -848,7 +851,7 @@ export async function shoot(file, { out, output, source, runs = 2, check = 'ever
       `shot ${file.shot.id}: ${file.shot.size.join(' x ')} at ${file.shot.fps} fps, ${file.shot.seconds} s, on ${describeAdapter(browser.hardware)}`,
     );
     const a = await relaunching((open) =>
-      renderOnce(open, file, { out, label: 'a', write: true, progress: join(out, 'progress-a.json'), log }),
+      renderOnce(open, file, { out, label: 'a', write: true, progress: join(out, 'progress-a.json'), log, run }),
     );
     let verdict = { runs: 1, identical: null };
     if (runs === 2) {
@@ -863,6 +866,7 @@ export async function shoot(file, { out, output, source, runs = 2, check = 'ever
             only,
             progress: join(out, 'progress-b.json'),
             log,
+            run,
           }),
         );
       // A production render compares the probe frames of render a with render b's copies of them.
@@ -973,6 +977,7 @@ export async function shoot(file, { out, output, source, runs = 2, check = 'ever
       version: 1,
       id: file.shot.id,
       ...(source ? { source } : {}),
+      ...run,
       pictureSources: verifyFilmSources(pictureSources),
       shotSha256: sha256(JSON.stringify(file)),
       size: [...file.shot.size],

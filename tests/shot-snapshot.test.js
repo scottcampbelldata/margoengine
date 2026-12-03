@@ -20,6 +20,8 @@ import {
 } from '../tools/shot/snapshot.mjs';
 import { runJob } from '../tools/shot/queue.mjs';
 import { mixedBaselines } from '../tools/shot/film.mjs';
+import { captureAuthority, frameEvidence, verifyFrameEvidence } from '../tools/shot/capture-record.mjs';
+import { commonFootageRun, renderSourceDigest, runOn } from '../tools/shot/render-provenance.mjs';
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 
@@ -41,6 +43,26 @@ function repoWithCommits(root, n) {
 }
 
 const noPrepare = () => {};
+
+test('standalone frame evidence and direct edits retain the rendering baseline', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'margo-shot-run-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const authority = captureAuthority(root);
+  const sources = { entries: ['fixture/physical-room.html'], sources: { 'fixture/physical-room.html': 'hash' } };
+  const recorded = runOn({ MARGO_BASELINE: 'a'.repeat(40), MARGO_ENVIRONMENT: '{"driver":"fixture-a"}' });
+  const same = structuredClone(recorded);
+  const other = { ...recorded, baseline: 'b'.repeat(40) };
+  const drifted = { ...recorded, environment: { driver: 'fixture-b' } };
+  const frame = { index: 0, file: 'frame_0000.png', physicalSurfaces: 2, sha256: 'test-hash' };
+  frame.capture = frameEvidence(authority, renderSourceDigest(sources, recorded), frame);
+  verifyFrameEvidence(authority, new Set([renderSourceDigest(sources, same)]), frame);
+  for (const different of [other, drifted, {}]) {
+    assert.throws(() => verifyFrameEvidence(authority, new Set([renderSourceDigest(sources, different)]), frame), /Missing solver capture evidence/);
+    assert.throws(() => commonFootageRun([recorded, different], recorded.baseline), /different render baselines or environments/);
+  }
+  assert.deepEqual(commonFootageRun([recorded, same], recorded.baseline), recorded);
+  assert.throws(() => commonFootageRun([recorded], other.baseline), /not rendered on the edit baseline/);
+});
 
 test('a job pinned to a baseline runs that commit\'s code from its snapshot, made once and reused', async () => {
   const root = mkdtempSync(join(tmpdir(), 'margo-snap-'));

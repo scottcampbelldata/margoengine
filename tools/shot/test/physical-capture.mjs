@@ -9,7 +9,8 @@ import { encodeShot, encodeEdit } from '../encode.mjs';
 import { verifiedDelivery } from '../verify-delivery.mjs';
 import { encodeWav } from '@margoengine/audio/wav';
 import { decodePNG } from '@margoengine/headless/compare';
-import { captureAuthority, frameSourceDigest, verifyFrameEvidence } from '../capture-record.mjs';
+import { captureAuthority, verifyFrameEvidence } from '../capture-record.mjs';
+import { renderSourceDigest } from '../render-provenance.mjs';
 
 if (process.argv.length !== 3) throw Error('Expected a fresh output directory or --runner');
 const runnerRoot = process.argv[2] === '--runner' ? realpathSync(process.env.MARGO_RENDERS ?? 'C:\\MargoRenders') : null;
@@ -52,7 +53,7 @@ const shot = parseShot({
 });
 const result = await shoot(shot, { out, runs: 1 });
 assert.equal(result.files.length, 12);
-const sources = new Set([frameSourceDigest(result.pictureSources)]);
+const sources = new Set([renderSourceDigest(result.pictureSources, result)]);
 for (const frame of result.files) {
   assert.equal(frame.physicalSurfaces, 4);
   verifyFrameEvidence(captureAuthority(), sources, frame);

@@ -29,6 +29,7 @@ import { frameName, parseShot } from './shot-file.mjs';
 import { checkFilmContactSource, recordFilmSources, verifyFilmSources } from './film-contact-source.mjs';
 import { pictureFile } from './production-page.mjs';
 import { checkPackagePage } from './package-picture.mjs';
+import { runOn } from './render-provenance.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
 /** What a film file's `draft` leaves out: a 1080p frame of one sub-frame, the tier's own anti-aliasing. */
@@ -137,6 +138,7 @@ export const PIXEL_TOOL_FILES = Object.freeze([
   'platform.mjs',
   'production-page.mjs',
   'render.mjs',
+  'render-provenance.mjs',
   'scene-settings.mjs',
   'shot-file.mjs',
   'work-count.js',
@@ -257,13 +259,7 @@ export function requireFrames(render, name) {
   if (!(render?.frames > 0)) throw Object.assign(new Error(`${name}: the render kept no frame`), { code: 'NO_FRAMES' });
 }
 
-/** The baseline commit and environment a render job ran on, as the runner sets them (MARGO_BASELINE, MARGO_ENVIRONMENT). */
-export function runOn(env = process.env) {
-  return {
-    ...(env.MARGO_BASELINE ? { baseline: env.MARGO_BASELINE } : {}),
-    ...(env.MARGO_ENVIRONMENT ? { environment: JSON.parse(env.MARGO_ENVIRONMENT) } : {}),
-  };
-}
+export { runOn };
 
 /**
  * The refusal of a cut whose shots were rendered on different baselines, or null: a film is assembled from one approved

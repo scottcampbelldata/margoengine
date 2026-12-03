@@ -22,7 +22,8 @@
 import { createHash } from 'node:crypto';
 import {footageDigest, verifiedDelivery} from './verify-delivery.mjs';
 import { recordFilmSources, verifyFilmSources } from './film-contact-source.mjs';
-import {captureAuthority,frameSourceDigest,verifyFrameEvidence,sealFootage} from './capture-record.mjs';
+import {captureAuthority,verifyFrameEvidence,sealFootage} from './capture-record.mjs';
+import { captureRun, commonFootageRun, renderSourceDigest } from './render-provenance.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -530,11 +531,14 @@ export async function encodeEdit({ spans, size, fps, out, audio, ffmpeg = proces
   // Footage cut off mid-encode (no moov) is refused by name, not handed to ffmpeg as unreadable input.
   if(inputs.some(file=>resolve(file)===output))throw Error('An edit output cannot replace its own source');
   inputs.forEach(requireComplete);
-  const roots=[], sourceInputs={};
+  const roots = [], sourceInputs = {}, records = new Map();
   for(const file of inputs){
-    roots.push(...(await verifyFootageSources(file)).entries);
-    Object.assign(sourceInputs,JSON.parse(readFileSync(file+'.inputs.json','utf8')).inputs);
+    const record = await verifiedDelivery(file);
+    roots.push(...verifyFilmSources(record.pictureSources).entries);
+    Object.assign(sourceInputs, record.inputs);
+    records.set(file, record);
   }
+  const run = commonFootageRun([...records.values()]);
   const pictureSources=recordFilmSources(roots);
   await writeAtomically(output, (partial) =>
     run(ffmpeg, editArguments({ inputs, spans: spans.map((s) => ({ ...s, input: inputs.indexOf(s.file) })), size, fps, output: partial, crf, audio }), {
@@ -543,9 +547,12 @@ export async function encodeEdit({ spans, size, fps, out, audio, ffmpeg = proces
   );
   masterChecks({ output, probeCommand, width: size[0], height: size[1], fps, count, audio }, check, report);
   if(report.pass){
-    for(const file of inputs)await verifyFootageSources(file);
+    for (const [file, record] of records) {
+      const current = await verifiedDelivery(file);
+      if (current.signature !== record.signature) throw Error('Footage changed while the edit was encoding: ' + file);
+    }
     const {toolStamp}=await import('./film.mjs');
-    writeFileSync(output+'.inputs.json',JSON.stringify(sealFootage({solverCoverageVersion:1,inputs:sourceInputs,tool:toolStamp(),pictureSources:verifyFilmSources(pictureSources),
+    writeFileSync(output+'.inputs.json',JSON.stringify(sealFootage({solverCoverageVersion:1, ...run, inputs:sourceInputs,tool:toolStamp(),pictureSources:verifyFilmSources(pictureSources),
       footageSha256:await footageDigest(output)}),null,2)+'\n');
   }
   writeFileSync(`${output}.encode.json`, JSON.stringify(report, null, 2) + '\n');
@@ -566,7 +573,7 @@ export async function encodeShot(
     throw new TypeError(`${frames}/manifest.json is not a shot render's manifest`);
   const pictureSources = verifyFilmSources(manifest.pictureSources);
   const calibration = pictureSources.entries.length === 1 && pictureSources.entries[0] === 'tools/shot/colour.mjs';
-  const allowed = new Set(pictureSources.entries.map(entry => frameSourceDigest(recordFilmSources([entry]))));
+  const allowed = new Set(pictureSources.entries.map(entry => renderSourceDigest(recordFilmSources([entry]), manifest)));
   const authority = captureAuthority();
   if (!Number.isSafeInteger(manifest.frames) || manifest.frames < 1 || manifest.files?.length !== manifest.frames)
     throw Error('Recorded picture evidence does not cover every frame');
@@ -728,7 +735,7 @@ export async function encodeShot(
         const { hashInputs, toolStamp } = await import('./film.mjs'),
           { assetLibraryRoot } = await import('../../vite.config.mjs'),
           inputs = manifest.inputs ?? hashInputs(manifest.loaded ?? [], { library: assetLibraryRoot() });
-        writeFileSync(`${output}.inputs.json`, JSON.stringify(sealFootage({ solverCoverageVersion:1, id: manifest.id, inputs, tool: manifest.tool ?? toolStamp(), pictureSources:verifyFilmSources(pictureSources), footageSha256:await footageDigest(output) }), null, 1) + '\n');
+        writeFileSync(`${output}.inputs.json`, JSON.stringify(sealFootage({ solverCoverageVersion:1, ...captureRun(manifest), id: manifest.id, inputs, tool: manifest.tool ?? toolStamp(), pictureSources:verifyFilmSources(pictureSources), footageSha256:await footageDigest(output) }), null, 1) + '\n');
       }
   writeFileSync(join(frames, 'encode.json'), JSON.stringify(report, null, 2) + '\n');
   return report;

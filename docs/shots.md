@@ -577,6 +577,10 @@ transcoding it. The review copy must preserve the master's duration, stay under 
 MP4 index before its media for fast start. Its signed `.inputs.json` records the master digest alongside the
 review copy's digest, so the NAS copier checks the derived video with the same delivery verifier.
 
+A standalone shot rendered by a pinned job records its engine baseline and environment in the frame manifest.
+Those values are part of the authenticated frame evidence and pass into the signed encode record. An edit of
+those takes rejects mixed snapshots and differing recorded environments before encoding.
+
 `node tools/shot/encode.mjs <frames folder>` (or `cli.mjs ... --encode` right after the render) makes the master with
 the ffmpeg the machine has, kept outside the repository (`MARGO_FFMPEG`, else `ffmpeg` on the PATH; ffprobe is the
 one beside it), and writes its report to `<frames folder>/encode.json`. It refuses a render whose determinism check
