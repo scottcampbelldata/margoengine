@@ -1998,6 +1998,23 @@ function verifyFrame(stage, elapsed) {
 Each visible primitive needs a live boundary in the same solver world. Use `extras.margo.contact` on its model node for the contact role and receiving mesh. See the [shot tool's production contact contract](../../tools/shot/README.md) for witness data, tolerances and limits. Meshes use the model coordinates and hierarchy defined by the [Khronos glTF specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html).
 
 The scene and support checks certify the pose they receive. Two certified poses can have an intersecting joint path between them. The [rotating-arm regression](test/support-placement.test.js) places a seated arm clear of a 5 mm wall at both ends of a frame and uses `Physics.shapeCastNonlinear` to find the earlier impact from its rigid convex proxy. That cast is a separate physics query. The glTF checks currently have no automatic sweep over arbitrary skinned bone paths.
+
+### Authored granular media
+
+Put `extras.margo.granular` on the glTF document to couple an imported rigid assembly to granular material. Its `position` and `volume` fields point to `VEC3` and `SCALAR` accessors of scene-space rest positions in metres and volumes in cubic metres. The optional `material` accessor supplies a material-table index per point. `materials` uses the granular solver's material records. Set `spacing` in metres, select a stable `rate` level for the material and speeds, and give `contacts` as unique node indices of the assembly's authored swept convex hulls. An optional `floor` in metres is the numerical domain's passive lower boundary.
+
+```js
+import { applyGLTFPhysics, bindGLTFCollisionSurfaces } from '@margoengine/gltf/physics';
+
+async function coupleAssembly(model, scenery) {
+  const assembly = await applyGLTFPhysics(model);
+  const sceneryBoundaries = bindGLTFCollisionSurfaces(scenery, assembly.physics);
+  const movingBoundaries = bindGLTFCollisionSurfaces(model, assembly.physics);
+  return { assembly, sceneryBoundaries, movingBoundaries };
+}
+```
+
+The importer creates one rigid world and advances it and the granular solver from the same fixed clock before drawing. The solver reads the actual imported hull's vertices and friction and transfers its reaction back to that body. Read `assembly.granular` for material-point samples and contact impulses. Bind the model and its scenery before the first draw. The normal contact and swept-pose verification remains active. A granular record takes its own world. Its material points and reaction forces alone supply no drawn soil surface, axle constraint, or load-bearing certificate for a sleeping rigid body. Rendered sediment with changing geometry requires a corresponding surface binding. [Hu et al., MLS-MPM](https://yuanming.taichi.graphics/publication/2018-mlsmpm/) · [Granular solver](../physics/README.md)
 The package checks more than a named contact vertex. Candidate component pairs come from Margo Physics' AABB query. On the current pose it queries each mesh's edges against the other collider, and projects vertices against closed oriented shells to detect enclosure. Closed topology uses Margo's welded vertices and paired half-edges. The reference surface is declared once by the model document's `extras.margo.worldAnchor` node index. Other supported and attached objects must reach that reference through verified contacts. [Mirtich, Fast and Accurate Computation of Polyhedral Mass Properties (1996)](https://people.eecs.berkeley.edu/~jfc/mirtich/massProps.html)
 
 The posed-overlap check uses the physics world to find candidate bodies and the Margo triangle BVH to identify intersecting faces on their current surfaces. It refits the hierarchy after deformation. This works above the physics query's 4,096-triangle feature-label limit. Candidate faces undergo a plane and interval intersection test so two parts may touch at one point. The comparison uses 0.1 mm spatial tolerance. The geometric method follows [Möller, A Fast Triangle-Triangle Intersection Test](https://web.stanford.edu/class/cs277/resources/papers/Moller1997b.pdf).

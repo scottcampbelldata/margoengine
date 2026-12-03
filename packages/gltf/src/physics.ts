@@ -12,6 +12,7 @@ import type {
   PhysicsBody,
   PhysicsJoint,
 } from '@margoengine/physics';
+import type { GranularMpmSolver } from '@margoengine/physics/granular-mpm';
 import { margoError } from '../../shared/errors.js';
 import { captureScene, sceneScope } from '../../shared/scene-scope.js';
 import type { GLTFDocument, GLTFPrimitive } from '../../shared/gltf.js';
@@ -157,6 +158,8 @@ export interface GLTFTriggerEvent {
 /** The physics of a model, made by {@link applyGLTFPhysics}. */
 export interface GLTFPhysics {
   readonly physics: Physics;
+  /** Authoritative material-point samples and rigid reactions, present with `extras.margo.granular`. */
+  readonly granular?: GranularMpmSolver;
   /** The body of each node with a motion or a static collider, by node index. */
   readonly bodies: ReadonlyMap<number, PhysicsBody>;
   /** The joint of each node with one, by node index. */
@@ -469,16 +472,23 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
     );
   });
   if (!options.physics) await World.load();
+  const doc = model.asset.doc as GLTFDocument & Record<string, any>;
+  const granularData = (doc.extras as { margo?: { granular?: unknown } } | undefined)?.margo?.granular;
+  if (granularData !== undefined && options.physics)
+    throw invalid('extras.margo.granular with a caller-owned rigid world');
   // A mesh asked to be split into convex parts loads the decomposition entry, only then.
   const wantsSplit = (((model.asset.doc as GLTFDocument).nodes ?? []) as NodeDoc[]).some(
     (n: NodeDoc) => n.extensions?.KHR_physics_rigid_bodies?.collider?.extras?.margo?.decomposition === true,
   );
   const decompose = wantsSplit ? (await import('@margoengine/physics/decomposition')).convexDecomposition : null;
+  const granularModule = granularData === undefined ? undefined : await import('./granular-physics.js');
+  const granular = granularModule && await granularModule.prepareGranularPhysics(model, granularData);
   const own = !options.physics,
-    doc = model.asset.doc as GLTFDocument & Record<string, any>,
     nodes = (doc.nodes ?? []) as NodeDoc[],
     committedPoses = nodes.some((node) => node.extensions?.KHR_physics_rigid_bodies?.motion?.extras?.margo?.ccdEveryStep === true),
-    physics = options.physics ?? scope.run(() => World.attach(engine, { interpolate: !committedPoses })),
+    physics = options.physics ?? (granular
+      ? new World(null, { fixedTimestep: granular.fixedTimestep, interpolate: false })
+      : scope.run(() => World.attach(engine, { interpolate: !committedPoses }))),
     root = ((doc.extensions as any)?.KHR_physics_rigid_bodies ?? {}) as {
       physicsMaterials?: Material[];
       collisionFilters?: Filter[];
@@ -766,7 +776,9 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
       inertiaFrame: frame as Quat | undefined,
     });
   };
+  let stopGranular = () => granular?.soil.dispose();
   const dispose = () => {
+    stopGranular();
     for (const stop of removers.splice(0)) stop();
     for (const joint of joints.values()) joint.remove();
     for (const made of bodies.values()) physics.removeBody(made);
@@ -812,6 +824,11 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
       if (!jointsOf.has(joint.joint!)) jointsOf.set(joint.joint!, []);
       jointsOf.get(joint.joint!)!.push(made);
     });
+    if (granular && granularModule) {
+      const driver = granularModule.coupleGranularPhysics(model.name, physics, bodies, granular);
+      scope.run(() => engine.use(driver));
+      stopGranular = () => { scope.run(() => engine.removePlugin(driver.name)); };
+    }
   } catch (error) {
     dispose();
     throw error;
@@ -882,6 +899,7 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
   let closed = false;
   return {
     physics,
+    ...(granular ? { granular: granular.soil } : {}),
     bodies,
     joints,
     triggers,

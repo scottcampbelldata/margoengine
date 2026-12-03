@@ -247,3 +247,57 @@ test('dynamic contact verification rejects a solver collision with an undrawn co
     dynamics.dispose();
   }
 });
+
+test('authored granular glTF drives the same swept body and takes its reaction from the material points', async () => {
+  await Physics.load();
+  const { engine, bed, tool } = fixture(.27);
+  bed.nodes[0].matrix[13] = -.21;
+  const plugins = new Map();
+  engine.use = plugin => { plugins.set(plugin.name, plugin); plugin.setup(engine); };
+  engine.removePlugin = name => { const plugin = plugins.get(name); plugins.delete(name); plugin.dispose(); };
+  const mesh = tool.nodes[0];
+  mesh.setPosition = ([x, y, z]) => { mesh.position = { x, y, z }; return mesh; };
+  mesh.setQuaternion = rotation => {
+    composeMatrix(Object.values(mesh.position), rotation, [1, 1, 1], mesh.matrix);
+    return mesh;
+  };
+  const authored = tool.asset.doc.nodes[0];
+  authored.extras.margo.contact = { mode: 'dynamic' };
+  authored.extensions.KHR_physics_rigid_bodies.motion.extras.margo.ccdEveryStep = true;
+  tool.asset.doc.extras = { margo: { granular: {
+    position: 0, volume: 1, contacts: [0], spacing: .09, floor: -.1, rate: 4,
+    materials: [{ kind: 'clay', density: 1700, clay: { strength: 320 } }],
+  } } };
+  const positions = [], volumes = [];
+  for (let x = -4; x <= 4; x++) for (let y = 0; y < 4; y++) for (let z = -4; z <= 4; z++) {
+    positions.push(x * .045, y * .045 - .056, z * .045);
+    volumes.push(.045 ** 3);
+  }
+  tool.asset.accessor = index => Float32Array.from(index === 0 ? positions : volumes);
+  using external = new Physics(null);
+  await assert.rejects(applyGLTFPhysics(tool, { physics: external }), /caller-owned rigid world/);
+  const dynamics = await applyGLTFPhysics(tool);
+  const support = bindGLTFCollisionSurfaces(bed, dynamics.physics);
+  const moving = bindGLTFCollisionSurfaces(tool, dynamics.physics);
+  try {
+    const actor = dynamics.bodies.get(0);
+    const [plugin] = plugins.values();
+    const start = actor.position[1];
+    for (let i = 0; i < 16; i++) {
+      plugin.onPreUpdate(1 / 60);
+      assert.equal(checkPhysicalFrame(engine, undefined, (i + 1) / 60), 2);
+    }
+    assert.equal(dynamics.physics.stepCount, 16 * 2 ** 4);
+    assert.ok(actor.position[1] < start);
+    assert.equal(tool.nodes[0].position.y, actor.position[1]);
+    assert.ok(dynamics.granular.contactImpulse(0).total.linear[1] > 0);
+    const count = dynamics.physics.stepCount;
+    plugin.onPreUpdate(0);
+    assert.equal(dynamics.physics.stepCount, count);
+  } finally {
+    moving.dispose();
+    support.dispose();
+    dynamics.dispose();
+  }
+  assert.equal(plugins.size, 0);
+});

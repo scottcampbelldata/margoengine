@@ -7,6 +7,7 @@ import { Engine, EngineKernel, Mesh, Scene } from "@margoengine/core";
 import { Engine, EnginePlugin, FrameGraph, Mesh, PassContext } from "@margoengine/core/extension";
 import { DracoDecodeOptions, TranscodedKTX2Result } from "@margoengine/decoders";
 import { ColliderOptions, JointOptions, Physics, PhysicsBody, PhysicsCollider, PhysicsJoint, ShapeCastHit } from "@margoengine/physics";
+import { GranularMpmSolver } from "@margoengine/physics/granular-mpm";
 import { Splats } from "@margoengine/splats";
 
 export interface GLTFCollisionSurfaces {
@@ -17,6 +18,7 @@ export interface GLTFCollisionSurfaces {
 
 export interface GLTFPhysics {
     readonly physics: Physics;
+    readonly granular?: GranularMpmSolver;
     readonly bodies: ReadonlyMap<number, PhysicsBody>;
     readonly joints: ReadonlyMap<number, PhysicsJoint>;
     readonly triggers: readonly GLTFTrigger[];

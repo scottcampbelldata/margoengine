@@ -215,6 +215,8 @@ async function buildPackage(name, output) {
           '@margoengine/geometry/optimize',
           '@margoengine/bvh/gpu',
           '@margoengine/physics/decomposition',
+          '@margoengine/physics/granular-mpm',
+          '@margoengine/physics/world',
         ]),
         output: codeSplitting ? { ...compactOutput, codeSplitting } : compactOutput,
       },
