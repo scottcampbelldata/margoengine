@@ -114,7 +114,7 @@ the ones it imports. With `margoengine` the entries are `margoengine/stage/<entr
 | `@margoengine/stage/scene` | `await addScene(app, source, options)`: loads a save or prefab document, one mesh per entity, with lights and cameras, all or nothing | `@margoengine/save`; `@margoengine/gltf/pbr` when an entity names a model, `@margoengine/animation` when two entities name the same one, `@margoengine/clustered` for point, spot and extra directional lights |
 | `@margoengine/stage/viewer` | `await addViewer(app, url, options)`: a product viewer: model, image-based light, backdrop, shadow, tone mapping, fit and turntable tuned together | `@margoengine/gltf/pbr`, `@margoengine/environment`, `@margoengine/studio` or `@margoengine/shadows`, `@margoengine/tonemap` |
 | `@margoengine/stage/viewer-extras` | `await addViewerExtras(app, url, options)`: `addViewer` plus hotspots, animation clips, material variants, picking, a poster and an AR button; `registerViewerElement()` defines the `margo-viewer` element (see [Viewer extras](../../docs/stage-viewer-extras.md)) | `@margoengine/animation`, `@margoengine/labels` and `@margoengine/selection` only for the features you use, plus the viewer's packages |
-| `@margoengine/stage/lights` | `await addLights(app, lights, options)`: point, spot, rectangular area and extra directional lights in one call, shared with models loaded before or after it | `@margoengine/clustered` (and its `area` or `directional` entry when the call uses them) |
+| `@margoengine/stage/lights` | `await addLights(app, lights, options)`: point, spot, rectangular area and extra directional lights, with optional shadows from the main light | `@margoengine/clustered` and, when requested, its `area` or `directional` entry or `@margoengine/shadows` |
 
 ```ts
 import {createStage} from 'margoengine';
@@ -129,6 +129,21 @@ console.log(robot.meshes.length);
 ```
 
 Use `fit: false` to preserve camera framing and `signal` to cancel. Fits use the world-space AABB of transformed vertices. A failed fit retires the imported model. Existing loader byte limits, rollback and supported model subsets apply: glTF supports static opaque constant-color geometry, without textures, skinning or animation.
+
+Use `sunShadows` when the main light is already set by the sky or by your scene and you want that light to cast shadows without adding another directional source.
+Call it after loading shadow casters. It uses [the directional shadow package](../shadows/README.md) and its default settings unless you pass overrides. Later casters can be registered through `sunShadows.add(mesh)`. An existing shadow plugin remains in charge and a second request rejects. Disposing the lights handle also removes the shadows it created.
+
+```ts
+import {createStage} from 'margoengine';
+import {addGLTF} from 'margoengine/stage/gltf';
+import {addLights} from 'margoengine/stage/lights';
+import {addSky} from 'margoengine/stage/sky';
+
+const stage = await createStage('#scene');
+await addSky(stage);
+await addGLTF(stage, '/courtyard.glb');
+const lights = await addLights(stage, [], {sunShadows: {filter: 'soft', resolution: 2048, cascades: 2}});
+```
 
 `app.fit()` also reads registered meshes from the optional `@margoengine/gltf/pbr` and FBX loaders, including their current node world transforms. Pass primitive nodes explicitly to fit a selection; grouping nodes themselves have no geometry. Hidden meshes and their hidden descendants stay excluded from fitting. PBR bounds use CPU bind-pose positions; fitting does not advance animation or read back GPU deformation. These queries leave PBR rendering in its optional package and keep `mesh.geometry` null. `addGLTF` continues to use the basic glTF loader.
 

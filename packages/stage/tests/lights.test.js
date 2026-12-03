@@ -41,6 +41,26 @@ test('one call attaches all four light kinds with underlying options and cleans 
   }
 });
 
+test('lights can cast shadows from the main light without adding a second light', async () => {
+  const stage = await fixture();
+  try {
+    const direction = Array.from(stage.engine.lighting.direction);
+    const before = [...stage.engine.plugins.keys()];
+    await assert.rejects(addLights(stage, [], { sunShadows: { effects: [] } }), /built-in filter/);
+    const lights = await addLights(stage, [], { sunShadows: { filter: 'soft', resolution: 512, cascades: 1 } });
+    assert.equal(lights.sunShadows.name, 'shadows');
+    assert.ok(stage.engine.hasPlugin('shadows'));
+    assert.equal(lights.directional, null);
+    assert.deepEqual(Array.from(stage.engine.lighting.direction), direction);
+    await assert.rejects(addLights(stage, [], { sunShadows: {} }), /already exist/);
+    assert.ok(stage.engine.hasPlugin('shadows'));
+    lights.dispose();
+    assert.deepEqual([...stage.engine.plugins.keys()], before);
+  } finally {
+    stage.dispose();
+  }
+});
+
 test('helpers combine their lights and share current and later receivers without disturbing an external owner', async () => {
   const stage = await fixture(),
     external = Clustered.attach(stage.engine),

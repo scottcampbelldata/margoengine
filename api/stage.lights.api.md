@@ -8,9 +8,13 @@ import { AreaLights } from "@margoengine/clustered/area";
 import { DirectionalLight, DirectionalLights } from "@margoengine/clustered/directional";
 import { EngineKernel, EnginePlugin, Geometry, Mesh, PbrMaterial, Scene, Vec3 } from "@margoengine/core";
 import { RectAreaLight } from "@margoengine/math";
+import { ShadowOptions, Shadows } from "@margoengine/shadows";
 
 export interface AddLightsOptions {
     clustered?: ClusteredOptions;
+    sunShadows?: Pick<ShadowOptions, 'resolution' | 'cascades' | 'distance' | 'casterMargin' | 'lightSize'> & {
+        filter?: 'soft' | 'pcf' | 'hard';
+    };
     receivers?: Iterable<ClusteredReceiver>;
     autoReceivers?: boolean;
     signal?: AbortSignal;
@@ -34,6 +38,7 @@ export interface StageLights {
     readonly clustered: Clustered;
     readonly area: AreaLights | null;
     readonly directional: DirectionalLights | null;
+    readonly sunShadows: Shadows | null;
     add(receiver: ClusteredReceiver): () => void;
     dispose(): void;
     [Symbol.dispose](): void;

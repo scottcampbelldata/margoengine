@@ -2,9 +2,11 @@
 import type { Clustered, ClusteredOptions, ClusteredReceiver, PointLight, SpotLight } from '@margoengine/clustered';
 import type { AreaLights, RectAreaLight } from '@margoengine/clustered/area';
 import type { DirectionalLight, DirectionalLights } from '@margoengine/clustered/directional';
+import type { ShadowOptions, Shadows } from '@margoengine/shadows';
 import { engineRuntime } from '@margoengine/core/extension';
 import type { Stage } from './index.js';
 import { optionalPackage, stageSignal } from './feature.js';
+import { addShadows } from './shadows.js';
 import { Cleanup } from '../../shared/cleanup.js';
 import { fault, typeError } from '../../shared/errors.js';
 
@@ -19,6 +21,10 @@ export type StageLight =
 export interface AddLightsOptions {
   /** Cluster grid and integrated shadow settings, used only when creating the stage's first Clustered. */
   clustered?: ClusteredOptions;
+  /** Cast shadows from the stage's existing main light. Does not add a second sun. Call after loading the casters. */
+  sunShadows?: Pick<ShadowOptions, 'resolution' | 'cascades' | 'distance' | 'casterMargin' | 'lightSize'> & {
+    filter?: 'soft' | 'pcf' | 'hard';
+  };
   /** Extra receivers beyond the stage's models, such as a caller-owned terrain. */
   receivers?: Iterable<ClusteredReceiver>;
   /** Discover current and subsequently loaded lighting receivers on each stage tick. Default true. */
@@ -35,6 +41,8 @@ export interface StageLights {
   readonly area: AreaLights | null;
   /** Extra directional lighting, null when this call has none. */
   readonly directional: DirectionalLights | null;
+  /** The main light's shadow map when requested, otherwise null. */
+  readonly sunShadows: Shadows | null;
   /** Attach a receiver, with shared ownership across helpers. Returns an idempotent remover. */
   add(receiver: ClusteredReceiver): () => void;
   /** Remove this call's lights and receivers, preserving other calls and pre-existing plugins. */
@@ -45,6 +53,7 @@ export interface StageLights {
 type List<T> = { readonly list: readonly T[]; setLights(lights: readonly T[]): unknown; dispose(): void };
 const plugins = new WeakMap<object, { users: number; owned: boolean }>(),
   receivers = new WeakMap<Clustered, Map<ClusteredReceiver, { users: number; remove?: () => void }>>();
+const sunShadowOptions = new Set(['resolution', 'cascades', 'distance', 'casterMargin', 'lightSize', 'filter']);
 
 function retain<T>(plugin: List<T>, owned: boolean, undo: (() => void)[]): void {
   const state = plugins.get(plugin) ?? { users: 0, owned };
@@ -83,6 +92,11 @@ export async function addLights(
     throw typeError('Lights: pass an array with type point, spot, area or directional', 'arguments');
   if (options.autoReceivers !== undefined && typeof options.autoReceivers !== 'boolean')
     throw typeError('autoReceivers: pass a boolean', 'arguments');
+  if (options.sunShadows !== undefined && (!options.sunShadows || typeof options.sunShadows !== 'object' ||
+      Array.isArray(options.sunShadows) ||
+      Object.keys(options.sunShadows).some(key => !sunShadowOptions.has(key)) ||
+      (options.sunShadows.filter !== undefined && !['soft', 'pcf', 'hard'].includes(options.sunShadows.filter))))
+    throw typeError('sunShadows: give the built-in filter and shadow map settings', 'arguments');
   const abort = stageSignal(stage, options.signal);
   abort.throwIfAborted();
   const local: (PointLight | SpotLight)[] = [],
@@ -127,6 +141,14 @@ export async function addLights(
     cleanup.finish();
   };
   try {
+    let sunShadows: Shadows | null = null;
+    if (options.sunShadows) {
+      if (runtime.plugins.has('shadows')) throw fault('state', 'Main light shadows already exist on this stage');
+      sunShadows = await addShadows(stage, options.sunShadows);
+      const ownedShadows = sunShadows;
+      undo.push(() => ownedShadows.dispose());
+      abort.throwIfAborted();
+    }
     const previous = runtime.plugins.get('clustered') as Clustered | undefined;
     if (previous && options.clustered)
       throw fault('state', 'Clustered already exists; set options on the first addLights call');
@@ -184,7 +206,7 @@ export async function addLights(
       undo.push(stage.onTick(sync));
     }
     stage.signal.addEventListener('abort', dispose, { once: true });
-    return { clustered, area, directional, add, dispose, [Symbol.dispose]: dispose };
+    return { clustered, area, directional, sunShadows, add, dispose, [Symbol.dispose]: dispose };
   } catch (error) {
     const cleanup = new Cleanup(error);
     cleanup.run(dispose).finish();
