@@ -194,7 +194,7 @@ function validAuto(a: boolean | AutoExposure | undefined): boolean {
 /**
  * HDR presentation and colour grading: captures the scene as linear HDR (order -50), then applies exposure, the curve,
  * contrast and an optional 3D LUT and writes sRGB (order 31). `Tonemap.attach(engine, options)`, or the display effect
- * of a `PostStack` (before FXAA). WebGPU only.
+ * of a `PostStack` (before FXAA). `attach` joins an existing stack when it owns the HDR capture. WebGPU only.
  * @throws RangeError from the constructor and each frame when an option is out of range (see {@link TonemapOptions}),
  * or when a LUT exceeds the device's 3D texture limit; `setLUT` also throws what `parseCube` throws.
  * @throws MargoError `'unsupported'` on a WebGL engine or when another plugin replaced core's lighting shader,
@@ -250,7 +250,12 @@ export class Tonemap implements EnginePlugin {
   }
   static attach(instance: EngineKernel, options: TonemapOptions = {}): Tonemap {
     const effect = new Tonemap(options);
-    engineRuntime(instance).use(effect);
+    const engine = engineRuntime(instance);
+    const stack = engine.plugins?.get('post:stack') as (EnginePlugin & { addEffect?: (effect: EnginePlugin) => unknown }) | undefined;
+    if (stack && !options.source) {
+      if (typeof stack.addEffect !== 'function') throw new MargoError('state', 'The active PostStack does not accept a display effect');
+      stack.addEffect(effect);
+    } else engine.use(effect);
     return effect;
   }
   /** Seconds on the grain clock: the sum of the frame deltas its updates moved it by. */

@@ -26,6 +26,7 @@ function harness(samples = 4) {
   const engine = {
     gpu: gpu.device,
     frameGraph: graph,
+    plugins,
     hasPlugin: (name) => plugins.has(name),
     sceneOf: (plugin) => (plugins.get(plugin.name) === plugin ? engine : undefined),
     use(plugin) {
@@ -74,6 +75,17 @@ const restored = (h, before) => {
   for (const key of ['color', 'depth', 'format', 'descriptor'])
     assert.equal(h.view.c[key], before[key], key + ' not restored');
 };
+
+test('Tonemap attaches as the display effect when an HDR PostStack already owns capture', () => {
+  const h = harness();
+  const hdr = fake('HDR', 'hdr', []);
+  const stack = PostStack.attach(h.engine, [hdr]);
+  const grade = Tonemap.attach(h.engine, { curve: 'neutral', exposure: -0.25 });
+  assert.deepEqual(stack.effects, [hdr, grade]);
+  restored(h, h.frame());
+  h.engine.removePlugin('post:stack');
+  assert.equal(h.live().length, 0);
+});
 
 test('HDR and display stacks refuse LDR before attaching effects or allocating GPU resources; LDR effects still work', () => {
   for (const kind of ['hdr', 'display']) {

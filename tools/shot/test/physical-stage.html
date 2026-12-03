@@ -11,7 +11,6 @@ import {bindGLTFCollisionSurfaces} from '@margoengine/gltf/physics';
 import {Sky} from '@margoengine/sky';
 import {addLights} from '@margoengine/stage/lights';
 import {Tonemap} from '@margoengine/tonemap';
-import {FXAA} from '@margoengine/post/fxaa';
 import {addProductionWater} from '@margoengine/water/production';
 const stage = await createStage('#viewport',{controls:false});
 const model = await loadGLTF(stage.engine,'/tools/shot/test/physical-stage.gltf',{decoders:{instancing}});
@@ -22,6 +21,5 @@ const sky = Sky.attach(stage.engine, { hours: 16, timeScale: 0 });
 await addLights(stage, [{ type: 'point', position: [0, 2, 1], intensity: 12 }]);
 addProductionWater(stage.engine, model, { size: [6, 6], height: 0.22, segments: 16, wind: 1.5, refractionEdgeFade: 0.04, screenSpaceReflection: {} }, sky);
 Tonemap.attach(stage.engine, { curve: 'neutral', exposure: -0.5 });
-FXAA.attach(stage.engine);
 globalThis.showcase = stage;
 </script></body></html>
