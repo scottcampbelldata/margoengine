@@ -27,6 +27,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { frameName, parseShot } from './shot-file.mjs';
 import { checkFilmContactSource, recordFilmSources, verifyFilmSources } from './film-contact-source.mjs';
+import { checkPackagePage } from './package-picture.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
 /** What a film file's `draft` leaves out: a 1080p frame of one sub-frame, the tier's own anti-aliasing. */
@@ -126,6 +127,9 @@ export function hashInputs(loaded, options) {
 export const PIXEL_TOOL_FILES = Object.freeze([
   'driver.js',
   'film-contact-source.mjs',
+  'package-picture.mjs',
+  'physical-frame.mjs',
+  'capture-record.mjs',
   'pixel-script.mjs',
   'pixels.js',
   'platform.mjs',
@@ -461,7 +465,10 @@ async function main() {
     { assetLibraryRoot } = await import(pathToRepoModule('vite.config.mjs')),
     library = assetLibraryRoot(),
     tool = toolStamp();
-  if (command === 'render' || command === 'assemble') checkFilmContactSource(resolve(repo, master.shot.page.path));
+  if (command === 'render' || command === 'assemble') {
+    checkFilmContactSource(resolve(repo, master.shot.page.path));
+    checkPackagePage(master.shot.page);
+  }
   const stateFile = (shot) => join(cache, shot.name, 'state.json'),
     readState = (shot) => (existsSync(stateFile(shot)) ? JSON.parse(readFileSync(stateFile(shot), 'utf8')) : null),
     current = (shot, state) => {
@@ -572,7 +579,7 @@ async function main() {
           for (const record of rendered.files) {
             const index = first + record.index;
             copyFileSync(join(out, record.file), join(masterDir, 'frames', frameName(index)));
-            manifest.files[index] = { ...manifest.files[index], sha256: record.sha256 };
+            manifest.files[index] = { ...manifest.files[index], sha256: record.sha256, physicalSurfaces: record.physicalSurfaces, capture: record.capture };
           }
           writeFileSync(join(masterDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
           rmSync(out, { recursive: true, force: true });
@@ -633,7 +640,7 @@ async function main() {
       if (!record) throw new Error(`shot ${shot} has no ${kind} frame ${frame}`);
       const file = `frames/${frameName(index)}`;
       linkSync(join(dir, record.file), join(out, file));
-      return { index, time: index / fps, file, sha256: record.sha256, shot, frame };
+      return { index, time: index / fps, file, sha256: record.sha256, physicalSurfaces:record.physicalSurfaces, capture:record.capture, shot, frame };
     }),
     first = manifests.values().next().value;
   const pictureSources = recordFilmSources([...manifests.values()].flatMap(m => verifyFilmSources(m.pictureSources).entries));

@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { recordFilmSources } from '../film-contact-source.mjs';
-import { sparks } from './encode-sparks.mjs';
+import { sparkCalibrationFrame } from '../colour.mjs';
 import { mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { encodePNG } from '@margoengine/headless';
@@ -22,7 +22,7 @@ rmSync(day, { recursive: true, force: true });
 mkdirSync(join(frames, 'frames'), { recursive: true });
 const files = [];
 for (let i = 0; i < count; i++) {
-  const data = sparks(width, height);
+  const data = sparkCalibrationFrame(width, height, i);
   const file = `frames/frame_${String(i).padStart(4, '0')}.png`;
   writeFileSync(join(frames, file), await encodePNG({ width, height, data }));
   files.push({ index: i, time: i / 60, file, sha256: createHash('sha256').update(data).digest('hex') });
@@ -33,7 +33,7 @@ writeFileSync(
     format: 'margo-shot-frames',
     version: 1,
     id: 'encode-test',
-    pictureSources: recordFilmSources([join(import.meta.dirname,'encode-sparks.mjs')]),
+    pictureSources: recordFilmSources([join(import.meta.dirname,'../colour.mjs')]),
     size: [width, height],
     fps: 60,
     seconds: count / 60,

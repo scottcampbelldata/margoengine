@@ -264,3 +264,28 @@ The runner imports the bytes it verified. This uses Node.js contributors' [ECMAS
 Physical decisions belong to packages. At the shot entry and before cached film assembly, the build follows local static imports and literal dynamic imports from the actual picture source. It rejects inline collider definitions, local body construction, recognized contact-decision callbacks and manual approval flags. An unreadable module or computed local import fails the check. This source check catches an identifiable class of film errors. It cannot prove that all touching surfaces meet. That requires solver evidence for each object and frame.
 
 Capture records the recursively checked picture sources by SHA-256. Standalone encoding and cached assembly recheck that record. Each decoded frame must match its captured RGBA hash, and each edit input must match the completed MP4 hash recorded for it. Missing records or mismatches stop export, including for draft frames and old caches.
+
+Production picture modules have a closed syntax. They may import approved public Margo functions, bind their results, declare literal data and invoke approved methods. Film-defined functions, conditions, calculations, indirect calls, third-party runtime modules and executable HTML attributes fail. A differently named or minified contact check still fails. Existing executable film scripts need to move behaviour to the owning package before they qualify. The engine's own compression calibration source is checked against its Git blob.
+
+A package-only shot page can load its authored GLB and its physics as follows.
+
+```html
+<div id="viewport"></div>
+<script type="module">
+  import {createStage} from '@margoengine/stage';
+  import {loadGLTF} from '@margoengine/gltf/pbr';
+  import {bindGLTFCollisionSurfaces} from '@margoengine/gltf/physics';
+  import {Physics} from '@margoengine/physics';
+  const stage = await createStage('#viewport', {controls:false});
+  const model = await loadGLTF(stage.engine, './room.glb');
+  await Physics.load();
+  const world = Physics.attach(stage.engine);
+  bindGLTFCollisionSurfaces(model, world);
+  globalThis.showcase = stage;
+</script>
+```
+
+The render driver checks every drawn, registered glTF primitive at each picture subframe and requires its live posed collision surface. Each mesh node supplies `extras.margo.contact`. Use `{"mode":"fixed"}` for stationary structure. A supported or attached component lists contacts on its mesh, for example `{"mode":"supported","samples":[{"primitive":0,"vertex":12,"target":{"node":2},"direction":[0,-1,0]}]}`. A target in another loaded model also names its unique model root in `target.model`. A sample uses a world-space direction and the current world position of its authored vertex. The solver queries the receiving mesh from 2 mm behind the sample to 3 mm ahead and checks that the surface faces the sample. A missing target, a moving fixed surface, an unsupported mode or an unbound primitive stops the take.
+
+These witnesses establish contact at the specified vertices. A single witness cannot establish whole-body clearance, support stability or correct authoring of the contact roles. Free-flight, flexible and fluid surfaces need corresponding package evidence before this production format can admit them. The compression test's deterministic calibration is ineligible for film editing.
+Capture authenticates each frame's source digest, source frame number, solver count and pixels with the render account's HMAC-SHA-256 key. The encoder checks the frames before launching ffmpeg. Editing checks an authenticated output record. The account creates its key once under its own `.margo/capture` directory, outside the production files. Verification uses that account. A different account needs independently trusted access to this key. An unsigned cache or a film-written approval cannot be promoted. This protects against modified production records. An administrator or an unrestricted program running as the render account is inside the trust boundary. [HMAC specification](https://www.rfc-editor.org/rfc/rfc2104.html)

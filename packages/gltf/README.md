@@ -1962,3 +1962,13 @@ try {
 ```
 
 Each surface is a fixed deformable triangle mesh. Openings and disconnected components keep their original topology. Frame synchronisation refits changed surfaces to their current pose immediately. It supports discrete contact queries and stationary supports. Swept collision response to moving surfaces and the mass or stiffness of free bodies require their respective physics solver. The node transform, skin and morph conventions follow the [glTF 2.0 geometry specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#geometry).
+After binding the scene's surfaces, a film runner can verify declared support and attachment contacts on the posed geometry before accepting each frame.
+
+```js
+import { verifyGLTFSceneContacts } from '@margoengine/gltf/physics';
+function verifyFrame(stage) {
+  return verifyGLTFSceneContacts(stage.engine);
+}
+```
+
+Each visible primitive needs a live boundary in the same solver world. Use `extras.margo.contact` on its model node for the contact role and receiving mesh. See the [shot tool's production contact contract](../../tools/shot/README.md) for witness data, tolerances and limits. Meshes use the model coordinates and hierarchy defined by the [Khronos glTF specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html).

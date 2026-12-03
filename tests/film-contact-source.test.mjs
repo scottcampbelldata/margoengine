@@ -15,12 +15,16 @@ test('film builds reject local geometry, contact decisions and pass flags throug
     ['export const opts={clearance(p){return p[1]>.7 ? .02 : -.01}};',/contact decision/],
     ['export const result={handChecked:true};',/pass flag/],
     ["import './missing.mjs';",/ENOENT/],
+    ["const x=1; export const yes=x<2;",/package-only/],
+    ["const generic=(a,b)=>a[0]<b[0];",/package-only/],
+    ["import { fn } from 'unreviewed'; fn();",/package-only/],
+    ["import {createStage} from '@margoengine/stage'; const s=await createStage('#v'); s['constructor']('return true');",/package-only/],
     ['export const broken = ;',/Cannot check/],
   ]){
     writeFileSync(file,src);
     assert.throws(()=>checkFilmContactSource(page),reason);
   }
-  writeFileSync(file,"import {applyGLTFPhysics} from '@margoengine/gltf/physics'; export const stage=(model,physics)=>applyGLTFPhysics(model,{physics});");
+  writeFileSync(file,"import {createStage} from '@margoengine/stage'; import {loadGLTF} from '@margoengine/gltf/pbr'; import {applyGLTFPhysics} from '@margoengine/gltf/physics'; const stage=await createStage('#viewport'); const model=await loadGLTF(stage.engine,'./room.glb'); await applyGLTFPhysics(model); globalThis.showcase=stage;");
   assert.equal(checkFilmContactSource(page),2);
 });
 
@@ -39,9 +43,46 @@ test('encoder refuses missing or changed render-time evidence before opening ffm
   writeFileSync(movie,'independent fixture');
   writeFileSync(movie+'.inputs.json',JSON.stringify({pictureSources:receipt,
     footageSha256:createHash('sha256').update('independent fixture').digest('hex')}));
-  assert.deepEqual(await verifyFootageSources(movie),receipt);
-  writeFileSync(movie,'unverified replacement');
-  await assert.rejects(verifyFootageSources(movie),/Footage does not match/);
+  await assert.rejects(verifyFootageSources(movie),/Missing current solver coverage/);
+  writeFileSync(movie+'.inputs.json',JSON.stringify({solverCoverageVersion:1,pictureSources:receipt,
+    footageSha256:createHash('sha256').update('independent fixture').digest('hex')}));
+  await assert.rejects(verifyFootageSources(movie),/Missing or invalid render account/);
   writeFileSync(path,"export const camera=[0,2,4];");
   assert.throws(()=>verifyFilmSources(receipt),/changed since capture/);
+});
+test('production rejects executable hooks, unchecked nested scripts, event attributes and remapped packages',async t=>{
+  const {checkPackagePage}=await import('../tools/shot/package-picture.mjs');
+  assert.doesNotThrow(()=>checkPackagePage({engine:'showcase.engine'}));
+  for(const key of ['apply','overlay','settings','ground','hour','film','aovs','ships','sea','shutter'])
+    assert.throws(()=>checkPackagePage({engine:'showcase.engine',[key]:'something.test'}),/Unregistered/);
+  assert.throws(()=>checkPackagePage({engine:'other.engine'}),/package stage/);
+  const dir=mkdtempSync(join(tmpdir(),'film-source-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const path=join(dir,'index.html');
+  for(const html of ['<div onclick="check()"></div>','<script type="importmap">{}</script>',
+    '<script src="//example.com/picture.mjs"></script>']){
+    writeFileSync(path,html);
+    assert.throws(()=>checkFilmContactSource(path),/Unsupported|Cannot check/);
+  }
+  writeFileSync(path,'<script src="./main.mjs" type="module"></script>');
+  writeFileSync(join(dir,'main.mjs'),"import './approvals.mjs';");
+  writeFileSync(join(dir,'approvals.mjs'),'const f=(x,y)=>x[0]<y[0];');
+  assert.throws(()=>checkFilmContactSource(path),/approvals.mjs.*package-only/);
+});
+test('frame receipts reject a hand-written result, changed pixels, a substituted source and another render account',async t=>{
+  const {captureAuthority,frameEvidence,verifyFrameEvidence}=await import('../tools/shot/capture-record.mjs');
+  const root=mkdtempSync(join(tmpdir(),'capture-account-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const a=captureAuthority(join(root,'a')),b=captureAuthority(join(root,'b'));
+  const src='independent-scene';
+  const frame={file:'f.png',index:2,physicalSurfaces:2,sha256:'a'.repeat(64)};
+  const allowed=new Set([src]);
+  assert.throws(()=>verifyFrameEvidence(a,allowed,frame),/Missing solver capture evidence/);
+  frame.capture=frameEvidence(a,src,frame);
+  assert.doesNotThrow(()=>verifyFrameEvidence(captureAuthority(join(root,'a')),allowed,frame));
+  b.seal('fixture',[]);
+  assert.throws(()=>verifyFrameEvidence(b,allowed,frame),/invalid render account/);
+  assert.throws(()=>verifyFrameEvidence(a,new Set(['other']),frame),/Missing solver capture evidence/);
+  for(const change of [{physicalSurfaces:3},{sha256:'b'.repeat(64)}])
+    assert.throws(()=>verifyFrameEvidence(a,allowed,{...frame,...change}),/invalid render account/);
 });

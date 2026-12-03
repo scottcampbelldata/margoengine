@@ -4,11 +4,12 @@ import { readFileSync, realpathSync, existsSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {checkPackagePicture} from './package-picture.mjs';
 import { parseSync } from 'rolldown/utils';
 import { parse as parseHTML } from 'parse5';
 
 const engineRoot = resolve(import.meta.dirname,'../..');
-const packageRoot = join(engineRoot,'packages');
 const valueOf = node => node?.name ?? node?.value;
 const physicalShapes = new Set(['box','sphere','capsule','trimesh','convexHull','compound','heightfield','cylinder','ball','cuboid','halfspace']);
 const decisions = new Set(['clearance','acceptPose','validateContact','supportCheck','contactCheck','penetrationTest']);
@@ -52,6 +53,7 @@ function inspect(entry, hashes) {
       for(const child of Object.values(node))visit(child);
     }
     visit(parsed.program);
+    checkPackagePicture(parsed.program,reject);
     for(const id of dependencies){
       if(builtin.test(id))continue;
       if(!id.startsWith('.')&&!id.startsWith('/')&&!id.startsWith('file:'))continue;
@@ -64,17 +66,36 @@ function inspect(entry, hashes) {
     const file=realpathSync(path);
     if(checked.has(file))return;
     checked.add(file);
-    if(inside(packageRoot,file))return;
+
     const bytes=readFileSync(file);
     hashes?.set(inside(engineRoot,file)?relative(engineRoot,file).split(sep).join('/'):file,createHash('sha256').update(bytes).digest('hex'));
+    // Engine code is trusted by repository blob identity, never by a folder name supplied by a film.
+    if (file===realpathSync(join(engineRoot,'tools/shot/colour.mjs'))) {
+      const expected=execFileSync('git',['show','HEAD:tools/shot/colour.mjs'],{cwd:engineRoot});
+      if(bytes.toString('utf8').replaceAll('\r\n','\n')!==expected.toString('utf8').replaceAll('\r\n','\n'))
+        throw Error('The engine calibration source differs from the checked-out commit');
+      return;
+    }
     const source=bytes.toString('utf8');
     if(!/\.html?$/i.test(file)){moduleSource(source,file);return;}
     function walk(node){
+      if(node.tagName){
+        const tags=['html','head','meta','title','body','main','div','section','canvas','script','style'];
+        if(!tags.includes(node.tagName))throw Error('Unsupported picture page element: '+node.tagName);
+        for(const attr of node.attrs??[]){
+          if(!['id','class','lang','charset','type','src','width','height','name','content'].includes(attr.name) ||
+             attr.name==='src' && node.tagName!=='script' || attr.name==='type' && node.tagName==='script' &&
+             !['module','text/javascript','application/javascript'].includes(attr.value))
+            throw Error('Unsupported executable or embedded picture page attribute: '+attr.name);
+        }
+        if(node.tagName==='style' && node.childNodes.some(c=>/url\s*\(|@import|image-set|\\\\/i.test(c.value??'')))
+          throw Error('External picture styles are not package-owned');
+      }
       if(node.tagName==='script'){
         const attrs=Object.fromEntries(node.attrs.map(a=>[a.name,a.value]));
         if(!attrs.type || ['module','text/javascript','application/javascript'].includes(attrs.type)){
           if(attrs.src){
-            if(/^(?:[a-z]+:|\/\/)/i.test(attrs.src))throw Error('Cannot check external film script '+attrs.src);
+            if(!/^(?!\/\/)[\w./-]+\.[cm]?js$/.test(attrs.src))throw Error('Cannot check external or ambiguous film script '+attrs.src);
             check(attrs.src.startsWith('/')?resolve(engineRoot,'.'+attrs.src):resolve(dirname(file),attrs.src));
           }else moduleSource(node.childNodes.map(c=>c.value??'').join(''),file+'.mjs');
         }

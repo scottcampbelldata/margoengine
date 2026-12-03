@@ -2,7 +2,10 @@
 // adapter, and a page whose GPU device was lost mid-render went on drawing black or half-drawn frames. A lost device now
 // stops the frame step with gpu-device-lost, and the render goes on in a new browser from its saved progress
 // (withRelaunch), for that and for no-webgpu-adapter, a bounded number of times; any other failure stands.
-import test from 'node:test';
+import test, {beforeEach,afterEach} from 'node:test';
+// These driver unit tests use a stand-in page. Physical-frame tests exercise the actual world.
+beforeEach(()=>{globalThis.__margoCheckPhysicalFrame=()=>1;});
+afterEach(()=>{delete globalThis.__margoCheckPhysicalFrame;});
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { relaunchCode, shotStep, withRelaunch } from '../tools/shot/render.mjs';

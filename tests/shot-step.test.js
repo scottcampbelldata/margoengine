@@ -1,7 +1,10 @@
 // KB-SHOT-SETTINGS1: renderOnce passed a shot's settings and the page's `shot.page.settings` hook into the page, but the
 // frame step never called the hook, so a shot's per-package settings (docs/shots.md) never reached the scene. The step
 // is now the exported shotStep, run here against a stand-in `globalThis.__margoShot`.
-import test from 'node:test';
+import test, {beforeEach,afterEach} from 'node:test';
+// These driver unit tests use a stand-in page. Physical-frame tests exercise the actual world.
+beforeEach(()=>{globalThis.__margoCheckPhysicalFrame=()=>1;});
+afterEach(()=>{delete globalThis.__margoCheckPhysicalFrame;});
 import assert from 'node:assert/strict';
 import { shotStep } from '../tools/shot/render.mjs';
 

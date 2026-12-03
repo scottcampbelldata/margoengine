@@ -10,6 +10,9 @@ import { Cutscene } from '@margoengine/cutscene';
 import { checkFilmContactSource, recordFilmSources, verifyFilmSources } from './film-contact-source.mjs';
 import { openBrowser } from '../../scripts/browser.js';
 import { installShotDriver } from './driver.js';
+import { checkPhysicalFrame } from './physical-frame.mjs';
+import { checkPackagePage } from './package-picture.mjs';
+import { captureAuthority, frameEvidence, frameSourceDigest, verifyFrameEvidence } from './capture-record.mjs';
 import { installWorkCount } from './work-count.js';
 import { pngBytes } from './png-bytes.mjs';
 import { blueNoise } from './pixels.js';
@@ -132,6 +135,7 @@ export function frameSink() {
  */
 export async function openShotPage(file) {
   checkFilmContactSource(join(import.meta.dirname, '../..', file.shot.page.path));
+  checkPackagePage(file.shot.page);
   const { size, seed, msaa, page: target } = file.shot,
     render = renderSize(file.shot),
     cells = sheetFrames(file).size,
@@ -153,6 +157,7 @@ export async function openShotPage(file) {
     await browser.page.addInitScript({ content: pixelScript() });
     // The GPU work of each kept frame (work-count.js), patched in before the page makes its device.
     await browser.page.addInitScript(installWorkCount);
+    await browser.page.addInitScript({content:`Object.defineProperty(globalThis,'__margoCheckPhysicalFrame',{value:(${checkPhysicalFrame.toString()})})`});
     await browser.page.addInitScript(installShotDriver, {
       seed,
       start: CLOCK_START,
@@ -330,6 +335,7 @@ export const shotStep = async ({
       if (warmup) return { idle: true };
       throw new Error('the page stopped asking for frames (its loop ended; see the page errors)');
     }
+    const physicalSurfaces=warmup?null:globalThis.__margoCheckPhysicalFrame(shot.get(engine),canvas);
     if (kept !== null && capture) {
       // capture() starts its copy before its first await, so the frame is read before the browser presents it.
       const { size, via, render, done } = await shot.capture(canvas, {
@@ -342,7 +348,7 @@ export const shotStep = async ({
       // The masks follow the shutter as the frame does: every sub-frame adds into them (KB-SHOT-SHUTTERMASK1).
       if (masks && !done) await shot.masks({ ...masks, engine, png, sub, subs: subs.length });
       if (done) {
-        result = { size, via, render, samples: shot.samples, sha256: await shot.hash() };
+        result = { size, via, render, samples: shot.samples, physicalSurfaces, sha256: await shot.hash() };
         if (work) result.work = work;
         if (thumbnail !== undefined) shot.thumbnail(thumbnail);
         // A written frame goes to the dev server as the next frame draws (`sendPng`, its id); a mismatch comes back here.
@@ -544,6 +550,8 @@ export function codeIdentity({ env = process.env, cwd = process.cwd(), run = spa
 }
 
 export async function renderOnce(browser, file, { out, label, write, expect, only = null, progress, log = () => {} }) {
+  const authority = captureAuthority();
+  const source = write ? frameSourceDigest(recordFilmSources([file.shot.page.path])) : null;
   const { page, hardware } = browser,
     { shot } = file,
     cutscene = new Cutscene(file),
@@ -566,6 +574,10 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
   if (progress && existsSync(progress)) {
     const saved = JSON.parse(readFileSync(progress, 'utf8'));
     if (saved.shotHash === shotHash && saved.label === label) done = saved.frames;
+  }
+  if (write && done.length) {
+    const allowed = new Set([source]);
+    for (const frame of done) verifyFrameEvidence(authority, allowed, frame);
   }
   if (done.length === wanted) {
     log(`${label}: already complete (${done.length} frames)`);
@@ -661,7 +673,8 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
       if (!result) continue;
       if (result.size[0] !== shot.size[0] || result.size[1] !== shot.size[1])
         throw new Error(`frame ${kept} is ${result.size.join(' x ')}, not ${shot.size.join(' x ')}`);
-      const record = { index: kept, time: frame.time - shot.from, sha256: result.sha256 };
+      const record = { index: kept, time: frame.time - shot.from, sha256: result.sha256, physicalSurfaces:result.physicalSurfaces };
+      if (write) record.capture = frameEvidence(authority,source,record);
       if (result.viewProjection) record.viewProjection = result.viewProjection;
       if (result.previousViewProjection) record.previousViewProjection = result.previousViewProjection;
       if (result.previousEye) record.previousEye = result.previousEye;

@@ -22,6 +22,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { recordFilmSources, verifyFilmSources } from './film-contact-source.mjs';
+import {captureAuthority,frameSourceDigest,verifyFrameEvidence,sealFootage,verifyFootageRecord} from './capture-record.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -518,7 +519,10 @@ async function footageDigest(file) {
 
 export async function verifyFootageSources(file) {
   const record=JSON.parse(readFileSync(file+'.inputs.json','utf8'));
+  if (record.solverCoverageVersion !== 1) throw Error('Missing current solver coverage in footage record: '+file);
+  verifyFootageRecord(record);
   const sources=verifyFilmSources(record.pictureSources);
+  if (sources.entries.includes('tools/shot/colour.mjs')) throw Error('Codec calibration cannot be used as film footage');
   if(record.footageSha256!==await footageDigest(file))throw Error('Footage does not match its render source record: '+file);
   return sources;
 }
@@ -552,8 +556,8 @@ export async function encodeEdit({ spans, size, fps, out, audio, ffmpeg = proces
   if(report.pass){
     for(const file of inputs)await verifyFootageSources(file);
     const {toolStamp}=await import('./film.mjs');
-    writeFileSync(output+'.inputs.json',JSON.stringify({inputs:sourceInputs,tool:toolStamp(),pictureSources:verifyFilmSources(pictureSources),
-      footageSha256:await footageDigest(output)},null,2)+'\n');
+    writeFileSync(output+'.inputs.json',JSON.stringify(sealFootage({solverCoverageVersion:1,inputs:sourceInputs,tool:toolStamp(),pictureSources:verifyFilmSources(pictureSources),
+      footageSha256:await footageDigest(output)}),null,2)+'\n');
   }
   writeFileSync(`${output}.encode.json`, JSON.stringify(report, null, 2) + '\n');
   return report;
@@ -572,8 +576,12 @@ export async function encodeShot(
   if (manifest.format !== 'margo-shot-frames')
     throw new TypeError(`${frames}/manifest.json is not a shot render's manifest`);
   const pictureSources = verifyFilmSources(manifest.pictureSources);
+  const calibration = pictureSources.entries.length === 1 && pictureSources.entries[0] === 'tools/shot/colour.mjs';
+  const allowed = new Set(pictureSources.entries.map(entry => frameSourceDigest(recordFilmSources([entry]))));
+  const authority = captureAuthority();
   if (!Number.isSafeInteger(manifest.frames) || manifest.frames < 1 || manifest.files?.length !== manifest.frames)
     throw Error('Recorded picture evidence does not cover every frame');
+  if (!calibration) for (const frame of manifest.files) verifyFrameEvidence(authority,allowed,frame);
   if (manifest.determinism?.identical === false)
     throw new Error('the render failed its determinism check; render it again before encoding');
   const [width, height] = manifest.size,
@@ -601,6 +609,15 @@ export async function encodeShot(
       const decoded = async function* () {
         for (const file of manifest.files) {
           const frame=rgbaFrame(await decodePNG(new Uint8Array(readFileSync(join(frames, file.file)))));
+          if(pictureSources.entries.includes('tools/shot/colour.mjs')){
+            // A codec test reproduces only the reference pattern and is ineligible as an edit input.
+            if(pictureSources.entries.length!==1)throw Error('Calibration cannot be mixed with film sources');
+            const {sparkCalibrationFrame}=await import('./colour.mjs');
+            const reference=sparkCalibrationFrame(frame.width,frame.height,file.index);
+            if(!Buffer.from(frame.data).equals(reference))throw Error('Calibration frame differs from engine reference');
+          }else if(!(Number.isSafeInteger(file.physicalSurfaces)&&file.physicalSurfaces>0)){
+            throw Error('Missing solver coverage for '+file.file);
+          }
           if (createHash('sha256').update(frame.data).digest('hex') !== file.sha256)
             throw Error('Frame pixels do not match the render evidence: '+file.file);
           yield frame;
@@ -722,7 +739,7 @@ export async function encodeShot(
         const { hashInputs, toolStamp } = await import('./film.mjs'),
           { assetLibraryRoot } = await import('../../vite.config.mjs'),
           inputs = manifest.inputs ?? hashInputs(manifest.loaded ?? [], { library: assetLibraryRoot() });
-        writeFileSync(`${output}.inputs.json`, JSON.stringify({ id: manifest.id, inputs, tool: manifest.tool ?? toolStamp(), pictureSources:verifyFilmSources(pictureSources), footageSha256:await footageDigest(output) }, null, 1) + '\n');
+        writeFileSync(`${output}.inputs.json`, JSON.stringify(sealFootage({ solverCoverageVersion:1, id: manifest.id, inputs, tool: manifest.tool ?? toolStamp(), pictureSources:verifyFilmSources(pictureSources), footageSha256:await footageDigest(output) }), null, 1) + '\n');
       }
   writeFileSync(join(frames, 'encode.json'), JSON.stringify(report, null, 2) + '\n');
   return report;
