@@ -11,6 +11,8 @@ import { fault } from '../../shared/errors.js';
 const EXTINCTION = 'let extinction=vec3f(0.38,0.10,0.045)+vec3f(1.4,1.3,1.5)*murk;';
 const BODY = 'let body=bottom*transmission+frame.color.rgb*(vec3f(1)-transmission)';
 const FOAM = 'let foamAlbedo=FOAM_ALBEDO;';
+const FALLBACK_BED = 'fallbackBottom*fallbackTransmission';
+const BLENDED_BED = 'dot(transmission,vec3f(0.2126,0.7152,0.0722))';
 
 /** The WGSL the effect adds: its uniform (the terrain's origin and size, world x and z) and the load, bilinear per cell. */
 function declarations(binding: number, channel: 'x' | 'w'): string {
@@ -36,7 +38,19 @@ export function siltShader(code: string, binding: number, channel: 'x' | 'w' = '
 
 /** The same optical coefficients for a measured uniform background concentration, kg/m³. */
 export function uniformSiltShader(code: string, concentration: number): string {
-  return sedimentOptics(code, concentration.toExponential(9), '');
+  const shader = sedimentOptics(code, concentration.toExponential(9), '');
+  // The opaque bed in the capture is lit by the scene in air. In water it loses light on its way down as well as on the
+  // return path; the water column's own scattering still uses the return path alone. This is Lee et al.'s two separate
+  // optical paths for the bottom term, with a mean-plane refracted sunlight direction in place of a full light field.
+  if (!shader.includes('let body=bottom*transmission+') || !shader.includes(FALLBACK_BED) || !shader.includes(BLENDED_BED))
+    throw fault('failed', 'Background sediment cannot find the Water bed optics; use matching water package versions');
+  return shader
+    .replace('let body=bottom*transmission+',
+      `let bedSunAngle=max(0.15,-refract(-frame.sun.xyz,vec3f(0,1,0),0.75187970).y);
+ let bedIllumination=exp(-extinction*opticalGap/bedSunAngle);
+ let body=bottom*transmission*bedIllumination+`)
+    .replace(FALLBACK_BED, `${FALLBACK_BED}*exp(-extinction*fallbackGap/bedSunAngle)`)
+    .replace(BLENDED_BED, 'dot(transmission*bedIllumination,vec3f(0.2126,0.7152,0.0722))');
 }
 
 function sedimentOptics(code: string, massConcentration: string, bindings: string): string {

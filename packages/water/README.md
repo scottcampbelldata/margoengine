@@ -1322,8 +1322,11 @@ The same bed metadata can supply `"waterSedimentKgM3": 0.007` for a
 uniform background suspension. Supply a measured or scenario concentration
 in kilograms per cubic metre. The default is zero. This uses the same
 particle absorption and backscatter as the Flood sediment effect, on the
-actual refracted path. It leaves the reflected sky, clouds, and sun unchanged.
-[Babin et al., 2003](https://doi.org/10.1029/2001JC000882)
+actual refracted path. The bed contribution also accounts for attenuation of
+incident light on its way down, using the mean-plane refraction of the scene's
+sun. The water-column scattering stays separate from that bed contribution.
+[Babin et al., 2003](https://doi.org/10.1029/2001JC000882) ·
+[Lee et al., 1998](https://opg.optica.org/ao/abstract.cfm?uri=ao-37-27-6329)
 
 ### Wave queries
 

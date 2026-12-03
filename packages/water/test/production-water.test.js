@@ -94,7 +94,7 @@ test('production planar water owns one capture aligned with its wave datum', asy
   }
 });
 
-test('production background sediment reuses flood absorption and scattering', async () => {
+test('production background sediment reuses flood coefficients and attenuates both paths to the bed', async () => {
   const { device } = mockGPU();
   const engine = new Engine(
     { width:64,height:36,clientWidth:64,clientHeight:36 },await TransformStore.create(8),
@@ -108,10 +108,20 @@ test('production background sediment reuses flood absorption and scattering', as
     const fragment = `struct Result
 let extinction=vec3f(0.38,0.10,0.045)+vec3f(1.4,1.3,1.5)*murk;
 let body=bottom*transmission+frame.color.rgb*(vec3f(1)-transmission);
+let fallback=fallbackBottom*fallbackTransmission+color;
+let blended=dot(transmission,vec3f(0.2126,0.7152,0.0722));
 let foamAlbedo=FOAM_ALBEDO;`;
-    const line = code => code.substring(code.indexOf('let extinction='));
-    assert.match(effect.shader(fragment,0),/let silt=7\.\d+e-3;/);
-    assert.equal(line(effect.shader(fragment,0)),line(siltShader(fragment,0)));
+    const line = (code, prefix) => code.split('\n').find(row => row.includes(prefix));
+    const background = effect.shader(fragment,0), flood = siltShader(fragment,0);
+    assert.match(background,/let silt=7\.\d+e-3;/);
+    const coefficient = code => line(code,'let extinction=').split('let extinction=')[1];
+    assert.equal(coefficient(background),coefficient(flood));
+    assert.match(line(background,'bedSunAngle='),/refract\(-frame\.sun\.xyz/);
+    assert.match(line(background,'bedIllumination='),/exp\(-extinction\*opticalGap\/bedSunAngle\)/);
+    assert.match(line(background,'let body='),/bottom\*transmission\*bedIllumination\+.*\(vec3f\(1\)-transmission\)/);
+    assert.match(line(background,'let fallback='),/fallbackBottom\*fallbackTransmission\*exp\(-extinction\*fallbackGap\/bedSunAngle\)/);
+    assert.match(line(background,'let blended='),/dot\(transmission\*bedIllumination,/);
+    assert.doesNotMatch(flood,/bedIllumination/);
     water.dispose();
     assert.equal(surfaceEffects.has(water),false);
     for (const invalid of [-.1,Infinity,NaN,null]) {
