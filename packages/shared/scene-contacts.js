@@ -5,7 +5,7 @@ import { contactWitnessDistance, contactWitnessFacesSource, contactWitnessOrigin
 export function verifyGLTFSceneContacts(engine) {
   if (!engine?.scene?.meshes || !engine.store?.hidden) throw Error('No Margo scene for frame collision verification');
   const sources = globalThis[Symbol.for('margoengine.mesh-sources.v1')];
-  const bindings = globalThis[Symbol.for('margoengine.model-collision-surfaces.v1')];
+  const bindings = globalThis[Symbol.for('margoengine.model-collision-surfaces.v2')];
   const synced = new Set(),
     models = new Map(),
     names = new Map(),
@@ -31,35 +31,44 @@ export function verifyGLTFSceneContacts(engine) {
     }
     const node = source.primitives[0].nodeIndex;
     const intent = model.asset.doc.nodes[node].extras?.margo?.contact;
-    const records = [];
+    const groups = [];
+    const instanced = source.primitives.some((part) => part.instances);
+    const nameAt = (index) => instanced ? `${mesh.name} instance ${index}` : mesh.name;
     for (const part of source.primitives) {
-      const record = bindings?.get(part);
-      if (!record) throw Error('Missing solver boundary for ' + mesh.name);
-      physics ??= record.physics;
-      if (record.physics !== physics) throw Error('Physical surfaces in the same scene use separate solver worlds');
-      if (!synced.has(record.sync)) {
-        record.sync();
-        synced.add(record.sync);
+      const bound = bindings?.get(part);
+      if (!bound?.length) throw Error('Missing solver boundary for ' + mesh.name);
+      const sync = bound[0].sync;
+      if (!synced.has(sync)) {
+        sync();
+        synced.add(sync);
       }
-      if (!record.body.enabled || !record.body.colliders.length || !record.body.colliders.every((c) => c.isEnabled()))
-        throw Error('Inactive solver boundary for ' + mesh.name);
-      records.push(record);
-      bodies.set(record.body, { record, name: mesh.name });
-      surfaces++;
+      if ((groups.length && bound.length !== groups.length) || bound.length !== (part.instances?.count ?? 1))
+        throw Error('Missing solver boundary for an instance of ' + mesh.name);
+      for (const [index, record] of bound.entries()) {
+        physics ??= record.physics;
+        if (record.physics !== physics) throw Error('Physical surfaces in the same scene use separate solver worlds');
+        if (!record.body.enabled || !record.body.colliders.length || !record.body.colliders.every((c) => c.isEnabled()))
+          throw Error('Inactive solver boundary for ' + nameAt(index));
+        (groups[index] ??= []).push(record);
+        bodies.set(record.body, { record, name: nameAt(index) });
+        surfaces++;
+      }
     }
-    models.get(model).set(node, records);
+    models.get(model).set(node, { instanced, groups });
     if (intent?.mode === 'fixed') {
       const { doc } = model.asset;
-      if (doc.extras?.margo?.worldAnchor !== node || fixed.size)
+      if (instanced || doc.extras?.margo?.worldAnchor !== node || fixed.size)
         throw Error('A fixed object must be the model-authored reference for this physics world: ' + mesh.name);
-      fixed.add(records);
+      const [records] = groups;
       if (records.some((r) => r.simulated || r.changed())) throw Error('A declared fixed structure moved or is dynamic: ' + mesh.name);
+      fixed.add(records);
     } else if (
       ['supported', 'attached'].includes(intent?.mode) &&
       Array.isArray(intent.samples) &&
       intent.samples.length
     ) {
-      obligations.push({ model, records, intent, name: mesh.name });
+      for (const [index, records] of groups.entries())
+        obligations.push({ model, records, intent, name: nameAt(index) });
     } else throw Error('Missing supported model contact mode for ' + mesh.name);
   }
   if (!surfaces) throw Error('No physical surfaces verified on this frame');
@@ -68,7 +77,9 @@ export function verifyGLTFSceneContacts(engine) {
       const { primitive, vertex, target, direction } = sample;
       const record = records[primitive];
       const other = target?.model === undefined ? model : names.get(target.model);
-      const receivers = models.get(other)?.get(target?.node);
+      const receiver = models.get(other)?.get(target?.node);
+      const index = receiver?.instanced ? target?.instance : target?.instance === undefined ? 0 : undefined;
+      const receivers = Number.isInteger(index) && index >= 0 ? receiver?.groups[index] : undefined;
       if (
         !Number.isInteger(primitive) ||
         !record ||

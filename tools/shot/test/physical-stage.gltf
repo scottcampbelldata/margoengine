@@ -3,7 +3,11 @@
     "version": "2.0"
   },
   "scene": 0,
-  "extras": {"margo":{"worldAnchor":0}},
+  "extras": {
+    "margo": {
+      "worldAnchor": 0
+    }
+  },
   "scenes": [
     {
       "nodes": [
@@ -42,6 +46,11 @@
             "geometry": {
               "mesh": 1
             }
+          }
+        },
+        "EXT_mesh_gpu_instancing": {
+          "attributes": {
+            "TRANSLATION": 4
           }
         }
       },
@@ -94,8 +103,8 @@
   ],
   "buffers": [
     {
-      "byteLength": 132,
-      "uri": "data:application/octet-stream;base64,AABAwAAAAAAAAEDAAABAwAAAAAAAAEBAAABAQAAAAAAAAEDAAABAQAAAAAAAAEBAAAABAAIAAQADAAIAAAAAvwAAAADNzMy+AAAAvwAAAAAAAAA/AAAAPwAAAADNzMy+AAAAAAAAgD8AAAAAAAACAAEAAAABAAMAAQACAAMAAgAAAAMA"
+      "byteLength": 156,
+      "uri": "data:application/octet-stream;base64,AABAwAAAAAAAAEDAAABAwAAAAAAAAEBAAABAQAAAAAAAAEDAAABAQAAAAAAAAEBAAAABAAIAAQADAAIAAAAAvwAAAADNzMy+AAAAvwAAAAAAAAA/AAAAPwAAAADNzMy+AAAAAAAAgD8AAAAAAAACAAEAAAABAAMAAQACAAMAAgAAAAMAzcxMvwAAAAAAAAAAzcxMPwAAAAAAAAAA"
     }
   ],
   "bufferViews": [
@@ -117,6 +126,11 @@
     {
       "buffer": 0,
       "byteOffset": 108,
+      "byteLength": 24
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 132,
       "byteLength": 24
     }
   ],
@@ -164,10 +178,27 @@
       "componentType": 5123,
       "type": "SCALAR",
       "count": 12
+    },
+    {
+      "bufferView": 4,
+      "componentType": 5126,
+      "type": "VEC3",
+      "count": 2,
+      "min": [
+        -0.800000011920929,
+        0,
+        0
+      ],
+      "max": [
+        0.800000011920929,
+        0,
+        0
+      ]
     }
   ],
   "extensionsUsed": [
-    "KHR_physics_rigid_bodies"
+    "KHR_physics_rigid_bodies",
+    "EXT_mesh_gpu_instancing"
   ],
   "materials": [
     {
@@ -193,5 +224,8 @@
         "metallicFactor": 0
       }
     }
+  ],
+  "extensionsRequired": [
+    "EXT_mesh_gpu_instancing"
   ]
 }

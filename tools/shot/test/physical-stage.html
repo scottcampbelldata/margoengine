@@ -5,6 +5,7 @@
 <script type="module">
 import {createStage} from '@margoengine/stage';
 import {loadGLTF} from '@margoengine/gltf/pbr';
+import {instancing} from '@margoengine/gltf/pbr-instancing';
 import {Physics} from '@margoengine/physics';
 import {bindGLTFCollisionSurfaces} from '@margoengine/gltf/physics';
 import {Sky} from '@margoengine/sky';
@@ -12,7 +13,7 @@ import {addLights} from '@margoengine/stage/lights';
 import {Tonemap} from '@margoengine/tonemap';
 import {FXAA} from '@margoengine/post/fxaa';
 const stage = await createStage('#viewport',{controls:false});
-const model = await loadGLTF(stage.engine,'/tools/shot/test/physical-stage.gltf');
+const model = await loadGLTF(stage.engine,'/tools/shot/test/physical-stage.gltf',{decoders:{instancing}});
 await Physics.load();
 const world = Physics.attach(stage.engine);
 bindGLTFCollisionSurfaces(model,world);

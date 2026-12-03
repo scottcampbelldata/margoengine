@@ -149,6 +149,31 @@ test('production accepts registered lighting and image passes alongside a solver
     `import { Water } from '@margoengine/water'; Water.attach(stage.engine);`,
   ]) assert.throws(() => check(body), /package-only/);
 });
+test('instanced picture assets require the registered decoder on every load', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'film-instanced-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'picture.mjs');
+  writeFileSync(join(dir, 'props.gltf'), JSON.stringify({
+    asset: { version: '2.0' },
+    nodes: [{ mesh: 0, extensions: { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: 0 } } } }],
+  }));
+  const open = "await loadGLTF(stage.engine, './props.gltf'";
+  const check = (lines) => {
+    writeFileSync(path, `
+      import { createStage } from '@margoengine/stage';
+      import { loadGLTF } from '@margoengine/gltf/pbr';
+      import { instancing as decodeInstances } from '@margoengine/gltf/pbr-instancing';
+      const stage = await createStage('#view');
+      ${lines}
+    `);
+    return checkFilmContactSource(path);
+  };
+  const admitted = `${open}, { decoders: { instancing: decodeInstances } });`;
+  assert.equal(check(admitted), 1);
+  assert.throws(() => check(`${admitted}\n${open});`), /requires the registered glTF decoder/);
+  assert.throws(() => check(`${open}, { decoders: { instancing: 'arbitrary' } });`), /package-only/);
+  assert.throws(() => check(`${open}, { decoders: { instancing: decodeInstances }, baseURL: 'elsewhere' });`), /package-only/);
+});
 test('NAS refuses an unsigned movie at submission and when staged directly',async t=>{
   if(process.platform!=='win32')return t.skip('Windows NAS scheduled task integration');
   const {spawnSync}=await import('node:child_process');

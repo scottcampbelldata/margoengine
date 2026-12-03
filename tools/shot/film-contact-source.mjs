@@ -24,13 +24,18 @@ function inspect(entry, hashes) {
   if (existsSync(entry)) checkPictureHold(realpathSync(entry), { source: true });
   const checked = new Set();
   const assets = new Set();
+  const instanceModels = new Map();
   const noteBytes=(file,bytes)=>hashes?.set(inside(engineRoot,file)?relative(engineRoot,file).split(sep).join('/'):file,createHash('sha256').update(bytes).digest('hex'));
   function assetPath(base,name){
     if(typeof name!=='string'||!/^(?!\/\/)[\w ./-]+$/.test(name))throw Error('Cannot pin external or ambiguous model resource '+name);
     return realpathSync(name.startsWith('/')?resolve(engineRoot,'.'+name):resolve(base,name));
   }
-  function recordAsset(file,model){
-    if(assets.has(file))return;
+  function recordAsset(file, model, instancing = false){
+    if (model && instanceModels.has(file)) {
+      if (instanceModels.get(file) && !instancing) throw Error('Instanced picture model requires the registered glTF decoder: ' + file);
+      return;
+    }
+    if (!model && assets.has(file)) return;
     checkPictureHold(file, { source: true });
     assets.add(file);
     const bytes=readFileSync(file);
@@ -43,6 +48,9 @@ function inspect(entry, hashes) {
       doc=JSON.parse(bytes.subarray(20,20+bytes.readUInt32LE(12)));
     }else if(/\.gltf$/i.test(file))doc=JSON.parse(bytes);
     else throw Error('A package picture must load a glTF model: '+file);
+    const usesInstances = (doc.nodes ?? []).some((node) => node.extensions?.EXT_mesh_gpu_instancing !== undefined);
+    if (usesInstances && !instancing) throw Error('Instanced picture model requires the registered glTF decoder: ' + file);
+    instanceModels.set(file, usesInstances);
     for(const resource of [...(doc.buffers??[]),...(doc.images??[])])
       if(resource.uri!==undefined && !resource.uri.startsWith('data:'))recordAsset(assetPath(dirname(file),resource.uri),false);
   }
@@ -79,7 +87,7 @@ function inspect(entry, hashes) {
       for(const child of Object.values(node))visit(child);
     }
     visit(parsed.program);
-    checkPackagePicture(parsed.program,reject,name=>recordAsset(assetPath(dirname(resolve(entry)),name),true));
+    checkPackagePicture(parsed.program,reject,(name,instancing)=>recordAsset(assetPath(dirname(resolve(entry)),name),true,instancing));
     for(const id of dependencies){
       if(builtin.test(id))continue;
       if(!id.startsWith('.')&&!id.startsWith('/')&&!id.startsWith('file:'))continue;

@@ -14921,3 +14921,7 @@ Every-step CCD is an optional rigid-body sweep for production. It bypasses the o
 ## Clear tropical water optics
 
 The clear tropical optics presets in `water/underwater` and `water/lamps` use three visible bands and approximate the particulate absorption spectrum from a clear offshore station. The lamp pass uses a single reference backscatter fraction at 550 nm. The daylight pass uses its existing Henyey–Greenstein phase function. The lamps CPU test checks the shared coefficients and their 20 m beam transmittance. [Calibration sources](../THIRD-PARTY-NOTICES.md#biosope-clear-tropical-water-optical-properties-2026-12-03)
+
+## Instanced glTF model contacts
+
+The binding uses one solver surface for each authored static instance of each indexed primitive. The node can move while the authored instance transforms and row count stay fixed. Removing a row, replacing a table, changing a local transform or changing the handedness of a bound pose stops verification. Instance targets require an explicit row and the world anchor is a single ordinary mesh. Memory and solver work grow with the number of checked surfaces. Capacity at production forest scale remains unmeasured. [glTF instancing specification](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Vendor/EXT_mesh_gpu_instancing)

@@ -54,7 +54,7 @@ const result = await shoot(shot, { out, runs: 1 });
 assert.equal(result.files.length, 12);
 const sources = new Set([frameSourceDigest(result.pictureSources)]);
 for (const frame of result.files) {
-  assert.equal(frame.physicalSurfaces, 2);
+  assert.equal(frame.physicalSurfaces, 3);
   verifyFrameEvidence(captureAuthority(), sources, frame);
   const image = await decodePNG(new Uint8Array(readFileSync(join(out, frame.file))));
   const tones = new Set();
@@ -72,7 +72,7 @@ try {
 } finally {
   writeFileSync(path, original);
 }
-console.log('PASS 12 real frames, 24 subframes, two posed solver boundaries; altered frame 4 refused by encoder');
+console.log('PASS 12 real frames, 24 subframes, three posed solver boundaries including two drawn instances; altered frame 4 refused by encoder');
 const master = join(out, 'capture.mp4'),
   edit = join(out, 'edit.mp4'),
   mix = join(out, 'test.wav');
@@ -97,21 +97,23 @@ assert.equal(edited.checks.frames.frames, 12);
 console.log('PASS capture, encode, two-span edit with audio, and delivery authentication on the actual pixels');
 if (process.platform === 'win32') {
   const outbox = join(out, 'outbox'),
-    nas = join(out, 'nas');
+    nas = join(out, 'nas'),
+    nasLog = join(out, 'nas.log');
   mkdirSync(nas);
   for (const [script, args] of [
     ['send-to-nas.ps1', [edit, 'Film', '-Outbox', outbox]],
     [
       'copy-to-nas.ps1',
-      ['-Outbox', outbox, '-DestRoot', nas, '-Log', join(out, 'nas.log'), '-MutexName', 'MargoCertified' + process.pid],
+      ['-Outbox', outbox, '-DestRoot', nas, '-Log', nasLog, '-MutexName', 'MargoCertified' + process.pid],
     ],
   ]) {
     const job = spawnSync(
       'powershell.exe',
       ['-NoProfile', '-File', join(import.meta.dirname, '../../nas', script), ...args],
-      { windowsHide: true, encoding: 'utf8' },
+      { windowsHide: true, encoding: 'utf8', timeout: 60_000 },
     );
-    assert.equal(job.status, 0, job.stderr + ' ' + job.stdout);
+    const log = existsSync(nasLog) ? readFileSync(nasLog, 'utf8') : '';
+    assert.equal(job.status, 0, `${script} failed: ${job.error?.message ?? ''}\n${job.stderr}\n${job.stdout}\n${log}`);
   }
   await verifiedDelivery(join(nas, 'Film', 'edit.mp4'));
   console.log('PASS Windows sender and scheduled copier delivered the authenticated movie and receipt');

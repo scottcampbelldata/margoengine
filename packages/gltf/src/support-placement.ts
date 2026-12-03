@@ -49,22 +49,25 @@ function supportScene(model: PBRModel): SupportScene {
     if (moving !== (ancestor === model.root.id))
       throw margoError('state', 'Support placement cannot move only part of a visible model hierarchy');
     for (const part of source.primitives) {
-      const record = registry.get(part);
-      if (!record) throw margoError('state', 'Missing solver boundary for ' + mesh.name);
-      physics ??= record.physics;
-      if (record.physics !== physics)
-        throw margoError('state', 'Physical surfaces in the same scene use separate solver worlds');
-      if (!synced.has(record.sync)) {
-        record.sync();
-        synced.add(record.sync);
+      const records = registry.get(part);
+      if (!records?.length) throw margoError('state', 'Missing solver boundary for ' + mesh.name);
+      const sync = records[0].sync;
+      if (!synced.has(sync)) {
+        sync();
+        synced.add(sync);
       }
-      const [collider] = record.body.colliders;
-      if (!collider?.valid || !collider.isEnabled() || collider.isSensor() || !record.body.enabled)
-        throw margoError('state', 'Inactive solver boundary for ' + mesh.name);
-      bodies.set(record.body, { record, name: mesh.name });
-      if (moving) {
-        subject.add(record.body);
-        syncSubject ??= record.sync;
+      for (const record of records) {
+        physics ??= record.physics;
+        if (record.physics !== physics)
+          throw margoError('state', 'Physical surfaces in the same scene use separate solver worlds');
+        const [collider] = record.body.colliders;
+        if (!collider?.valid || !collider.isEnabled() || collider.isSensor() || !record.body.enabled)
+          throw margoError('state', 'Inactive solver boundary for ' + mesh.name);
+        bodies.set(record.body, { record, name: mesh.name });
+        if (moving) {
+          subject.add(record.body);
+          syncSubject ??= sync;
+        }
       }
     }
   }

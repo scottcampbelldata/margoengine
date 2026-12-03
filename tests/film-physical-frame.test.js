@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Physics } from '@margoengine/physics';
 import { bindGLTFCollisionSurfaces } from '@margoengine/gltf/physics';
+import { PBRInstances } from '@margoengine/gltf/pbr-instancing';
+import { composeMatrix } from '@margoengine/math/mat4';
 import { setMeshSource, clearMeshSource } from '../packages/shared/mesh-source.js';
 import { checkPhysicalFrame } from '../tools/shot/physical-frame.mjs';
 
@@ -99,6 +101,63 @@ test('solver detects a component entirely enclosed by a closed shell', async () 
     bodies.set(body, { name, record: { body, physics, positions, indices, closed: true, version: () => 0 } });
   }
   assert.throws(() => verifyPosedOverlap(bodies), /Posed surfaces interpenetrate/);
+});
+test('each authored glTF instance has its own posed support witness and solver boundary', async () => {
+  await Physics.load();
+  using physics = new Physics(null);
+  const engine = { store: { hidden: [false, false], parents: [-1, -1], tick() {} }, scene: { meshes: new Map() } };
+  const model = {
+    engine, root: { name: 'room' },
+    asset: { doc: { nodes: [], extras: { margo: { worldAnchor: 0 } } } }, primitives: [],
+  };
+  const matrix = (x, y = 0) => composeMatrix([x, y, 0], [0, 0, 0, 1], [1, 1, 1], new Float32Array(16));
+  const instances = new PBRInstances(2);
+  instances.setMatrixAt(1, matrix(1, 0.012));
+  for (const [i, name] of ['floor', 'foot'].entries()) {
+    const node = { name, id: i, matrix: matrix(i ? 0.5 : 0) };
+    const vertices = new Float32Array(80);
+    for (const [j, [x, z]] of [[-1, -1], [-1, 1], [1, -1], [1, 1]].entries())
+      vertices.set([x * (i ? 0.25 : 4), 0, z * (i ? 0.25 : 4)], j * 20);
+    const part = { node, nodeIndex: i, vertices, indices: Uint32Array.of(0, 1, 2, 1, 3, 2), definition: {} };
+    const extensions = { KHR_physics_rigid_bodies: { collider: { geometry: { mesh: i } } } };
+    if (i) {
+      part.instances = instances;
+      extensions.EXT_mesh_gpu_instancing = { attributes: { TRANSLATION: 0 } };
+    }
+    model.asset.doc.nodes.push({
+      name, mesh: i, extensions,
+      extras: { margo: { contact: i
+        ? { mode: 'supported', samples: [{ primitive: 0, vertex: 0, target: { node: 0 }, direction: [0, -1, 0] }] }
+        : { mode: 'fixed' } } },
+    });
+    model.primitives.push(part);
+    engine.scene.meshes.set(i, node);
+    setMeshSource(node, { model, primitives: [part] });
+  }
+  try {
+    const raised = bindGLTFCollisionSurfaces(model, physics);
+    try {
+      assert.throws(() => checkPhysicalFrame(engine), /Missing supported contact.*foot.*instance 1/);
+    } finally {
+      raised.dispose();
+    }
+    instances.setMatrixAt(1, matrix(1));
+    const binding = bindGLTFCollisionSurfaces(model, physics);
+    try {
+      assert.equal(binding.bodies.length, 3);
+      assert.equal(checkPhysicalFrame(engine), 3);
+      assert.ok(Math.abs(binding.bodies[2].colliders[0].aabb().min[0] - 1.25) < 1e-5);
+      model.primitives[1].node.matrix[13] = 0.02;
+      assert.throws(() => checkPhysicalFrame(engine), /Missing supported contact.*foot.*instance 0/);
+      model.primitives[1].node.matrix[13] = 0;
+      instances.count = 1;
+      assert.throws(() => checkPhysicalFrame(engine), /authored instances changed/);
+    } finally {
+      binding.dispose();
+    }
+  } finally {
+    for (const node of engine.scene.meshes.values()) clearMeshSource(node);
+  }
 });
 test('a floor tessellation edge grazing a resting closed component is valid contact', async () => {
   const { verifyPosedOverlap } = await import('../packages/shared/posed-overlap.js');

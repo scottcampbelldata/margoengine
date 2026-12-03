@@ -5,7 +5,9 @@ import {
   type Physics,
   type PhysicsBody,
 } from '@margoengine/physics';
+import { Matrix4 } from '@margoengine/math';
 import { verifyGLTFSceneContacts } from '../../shared/scene-contacts.js';
+import { instanceMatrix } from '../../shared/instances.js';
 import { posedVertices } from '../../shared/pose-source.js';
 import { hiddenInTree } from '../../shared/visibility.js';
 import { margoError } from '../../shared/errors.js';
@@ -26,14 +28,14 @@ export interface BoundCollisionSurface {
   simulated?: boolean;
 }
 
-const collisionSurfaceKey = Symbol.for('margoengine.model-collision-surfaces.v1');
+const collisionSurfaceKey = Symbol.for('margoengine.model-collision-surfaces.v2');
 /** @internal Keep the renderer and physics entry points on the same live model bindings. */
-export function collisionSurfaceRegistry(): WeakMap<object, BoundCollisionSurface> {
-  const global = globalThis as unknown as Record<symbol, WeakMap<object, BoundCollisionSurface>>;
+export function collisionSurfaceRegistry(): WeakMap<object, readonly BoundCollisionSurface[]> {
+  const global = globalThis as unknown as Record<symbol, WeakMap<object, readonly BoundCollisionSurface[]>>;
   return (global[collisionSurfaceKey] ??= new WeakMap());
 }
 
-/** Mesh boundaries owned by a caller's physics world, in model primitive order. */
+/** Mesh boundaries owned by a caller's physics world, in primitive order and then instance order. */
 export interface GLTFCollisionSurfaces {
   readonly bodies: readonly PhysicsBody[];
   /** Refresh current authored transforms and deformations. Returns the number of visible primitive surfaces. */
@@ -62,18 +64,22 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
     poseVersion: number;
     revision?: number;
     live?: ReturnType<typeof observeAuthoredHull>;
+    instance?: { index: number; local: Float32Array; mirrored: boolean };
   };
+  type Registration = { surfaces: BoundCollisionSurface[]; instances: PBRPrimitive['instances'] };
   const records: SurfaceRecord[] = [];
   const bodies: PhysicsBody[] = [], owned: PhysicsBody[] = [];
   const registry = collisionSurfaceRegistry();
+  const registered = new Map<PBRPrimitive, Registration>();
+  const world = new Float64Array(16);
+  const transform = new Matrix4();
   let disposed = false;
   const dispose = () => {
     if (disposed) return;
     disposed = true;
-    for (const row of records) {
-      if (registry.get(row.part)?.body === row.body) registry.delete(row.part);
-      row.live?.dispose();
-    }
+    for (const [part, entry] of registered)
+      if (registry.get(part) === entry.surfaces) registry.delete(part);
+    for (const row of records) row.live?.dispose();
     for (const body of owned) physics.removeBody(body);
   };
   const sample = (part: PBRPrimitive) => {
@@ -90,12 +96,22 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
       for (let a = 0; a < 3; a++) target[o + a] = m[a] * x + m[4 + a] * y + m[8 + a] * z + m[12 + a];
     }
   }
+  function mirrored(matrix: Float64Array, part: PBRPrimitive) {
+    transform.elements.set(matrix);
+    const determinant = transform.determinant();
+    if (!Number.isFinite(determinant) || determinant === 0)
+      throw margoError('state', 'An authored instance has a singular transform on ' + part.node.name);
+    return determinant < 0;
+  }
   const sync = () => {
     if (disposed) throw margoError('disposed', 'Collision surface binding has been disposed');
     engine.store.tick(false);
+    for (const [part, entry] of registered)
+      if (part.instances !== entry.instances || (entry.instances && entry.instances.count !== entry.surfaces.length))
+        throw margoError('state', 'The authored instances changed on ' + part.node.name);
     let visible = 0;
     for (const row of records) {
-      const { part, body } = row;
+      const { part, body, instance } = row;
       const enabled = !hiddenInTree(engine.store, part.node.id);
       if (row.live) {
         if (!enabled) throw margoError('state', 'A live simulated surface is hidden: ' + part.node.name);
@@ -103,11 +119,19 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
       } else if (body.enabled !== enabled) body.enabled = enabled;
       if (!enabled) continue;
       visible++;
-      const pose = sample(part),
-        matrix = part.node.matrix;
+      const pose = sample(part);
+      let matrix: ArrayLike<number> = part.node.matrix;
+      if (instance) {
+        const { data } = part.instances!;
+        if (pose || instance.local.some((value, i) => value !== data[instance.index * 24 + i]))
+          throw margoError('state', 'The authored instances changed on ' + part.node.name);
+        matrix = instanceMatrix(matrix, data, instance.index, world);
+      }
       if (row.live && pose)
         throw margoError('state', 'A live rigid hull cannot verify a deforming surface: ' + part.node.name);
       if (row.revision === pose?.revision && row.last.every((v, i) => v === matrix[i])) continue;
+      if (instance && mirrored(world, part) !== instance.mirrored)
+        throw margoError('state', 'An authored instance changed handedness on ' + part.node.name);
       fill(row.xyz, pose?.vertices ?? part.vertices, matrix);
       if (!row.live) body.colliders[0].setVertices(row.xyz, { now: true });
       row.moved = true;
@@ -146,67 +170,56 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
         author?.trigger ||
         author?.joint ||
         author?.collider?.collisionFilter !== undefined ||
-        part.instances ||
         part.topology ||
         !part.indices.length
       )
         throw margoError('unsupported', 'Expected an authored own-mesh collision surface on ' + part.node.name);
-      const pose = sample(part),
-        xyz = new Float32Array((part.vertices.length / 20) * 3);
-      fill(xyz, pose?.vertices ?? part.vertices, part.node.matrix);
-      // Seam-split render vertices can describe one closed shell. Keep the render index order for refits.
-      const welded = cleanTrimesh(xyz, part.indices, { mergeDuplicateVertices: true });
-      const closed = meshHalfEdges(welded.indices).twin.every((t) => t !== 0xffffffff);
-      let indices = part.indices;
-      if (closed && estimateMeshMassProperties(welded.vertices, welded.indices).method === 'flipped') {
-        indices = indices.slice();
-        for (let i = 0; i < indices.length; i += 3) [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]];
-      }
+      const pose = sample(part);
+      const instances = part.instances;
+      if (instances && (!node.extensions?.EXT_mesh_gpu_instancing || simulated || pose || !instances.count))
+        throw margoError('unsupported', 'Expected a static authored glTF instance transform on ' + part.node.name);
       const materialIndex = author!.collider!.physicsMaterial;
       const materialRoot = doc.extensions?.KHR_physics_rigid_bodies as { physicsMaterials?: PhysicsMaterialDocument[] } | undefined;
       const material = materialIndex === undefined ? {} : physicsMaterial(materialRoot?.physicsMaterials ?? [], materialIndex);
-      if (simulated && (!closed || pose || model.primitives.filter((p) => p.nodeIndex === part.nodeIndex).length !== 1))
-        throw margoError('unsupported', 'A live rigid hull needs one closed undeformed render primitive: ' + part.node.name);
-      const live = simulated ? observeAuthoredHull(model, part, physics) : undefined;
-      const body = live?.body ?? physics.addBody(null, {
-        type: 'fixed',
-        colliders: {
-          ...material,
-          shape: 'trimesh',
-          vertices: xyz,
-          indices,
-          oriented: closed,
-          deformable: true,
-          fixInternalEdges: true,
-        },
-      });
-      bodies.push(body);
-      if (!live) {
-        owned.push(body);
-        body.enabled = !hiddenInTree(engine.store, part.node.id);
+      const surfaces: BoundCollisionSurface[] = [];
+      registered.set(part, { instances, surfaces });
+      registry.set(part, surfaces);
+      for (let index = 0; index < (instances?.count ?? 1); index++) {
+        const matrix = instances ? instanceMatrix(part.node.matrix, instances.data, index, world) : part.node.matrix;
+        const instance = instances ? { index, local: instances.getMatrixAt(index), mirrored: mirrored(world, part) } : undefined;
+        const xyz = new Float32Array((part.vertices.length / 20) * 3);
+        fill(xyz, pose?.vertices ?? part.vertices, matrix);
+        // Seam-split render vertices can describe one closed shell. Keep the render index order for refits.
+        const welded = cleanTrimesh(xyz, part.indices, { mergeDuplicateVertices: true });
+        const closed = meshHalfEdges(welded.indices).twin.every((t) => t !== 0xffffffff);
+        let indices = part.indices;
+        const flip = closed
+          ? estimateMeshMassProperties(welded.vertices, welded.indices).method === 'flipped'
+          : instance?.mirrored;
+        if (flip) {
+          indices = indices.slice();
+          for (let i = 0; i < indices.length; i += 3) [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]];
+        }
+        if (simulated && (!closed || pose || model.primitives.filter((p) => p.nodeIndex === part.nodeIndex).length !== 1))
+          throw margoError('unsupported', 'A live rigid hull needs one closed undeformed render primitive: ' + part.node.name);
+        const live = simulated ? observeAuthoredHull(model, part, physics) : undefined;
+        const body = live?.body ?? physics.addBody(null, {
+          type: 'fixed',
+          colliders: { ...material, shape: 'trimesh', vertices: xyz, indices, oriented: closed, deformable: true, fixInternalEdges: true },
+        });
+        bodies.push(body);
+        if (!live) {
+          owned.push(body);
+          body.enabled = !hiddenInTree(engine.store, part.node.id);
+        }
+        const row = {
+          part, body, xyz, last: Float64Array.from(matrix), revision: pose?.revision, live, instance, moved: false, poseVersion: 0,
+        };
+        records.push(row);
+        surfaces.push({
+          sync, body, physics, positions: xyz, indices, closed, version: () => row.poseVersion, changed: () => row.moved, simulated,
+        });
       }
-      const row = {
-        part,
-        body,
-        xyz,
-        last: Float64Array.from(part.node.matrix),
-        revision: pose?.revision,
-        live,
-        moved: false,
-        poseVersion: 0,
-      };
-      records.push(row);
-      registry.set(part, {
-        sync,
-        body,
-        physics,
-        positions: xyz,
-        indices,
-        closed,
-        version: () => row.poseVersion,
-        changed: () => row.moved,
-        simulated,
-      });
     }
     sync();
   } catch (error) {

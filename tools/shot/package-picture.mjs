@@ -4,6 +4,7 @@ const entries = new Map(
   Object.entries({
     '@margoengine/stage': { createStage: 'stage' },
     '@margoengine/gltf/pbr': { loadGLTF: 'model', applyGLTFLights: 'result', viewGLTFCamera: 'result' },
+    '@margoengine/gltf/pbr-instancing': { instancing: 'instancing decoder' },
     '@margoengine/gltf/physics': { applyGLTFPhysics: 'binding', bindGLTFCollisionSurfaces: 'binding' },
     '@margoengine/animation': { Animation: 'Animation' },
     '@margoengine/physics': { Physics: 'Physics' },
@@ -29,7 +30,7 @@ const tonemapSettings = new Set([
   'vignette', 'vignetteRadius', 'vignetteSoftness', 'vignetteColor', 'vignetteCenter',
   'vignetteRoundness', 'vignetteBlend', 'grain', 'dither', 'chromaticAberration', 'autoExposure',
 ]);
-const methodOwners = new Set(['Animation', 'Physics', 'Sky', 'Bloom', 'FXAA', 'Tonemap']);
+const methodOwners = new Set(['Animation', 'Physics', 'Sky', 'Bloom', 'FXAA', 'Tonemap', 'instancing decoder']);
 const calls = new Map(
   Object.entries({
     'Animation.attach': 'animation',
@@ -55,6 +56,12 @@ const unsafeKeys = new Set([
 export function checkPackagePicture(program, reject, asset) {
   const symbols = new Map();
   const fail = (node) => reject(node, 'Film executable is outside the package-only picture format');
+  function onlyProperty(node, name) {
+    const property = node?.type === 'ObjectExpression' && node.properties.length === 1 && node.properties[0];
+    if (property?.type !== 'Property' || property.computed || property.method || property.kind !== 'init' ||
+        (property.key.name ?? property.key.value) !== name) fail(node ?? program);
+    return property.value;
+  }
   function expression(n) {
     if (!n) return fail(program);
     switch (n.type) {
@@ -95,6 +102,7 @@ export function checkPackagePicture(program, reject, asset) {
         if (n.optional) fail(n);
         let type;
         let renderCall;
+        let args = n.arguments;
         if (n.callee.type === 'Identifier') {
           const ref = symbols.get(n.callee.name);
           if (typeof ref !== 'object') fail(n);
@@ -102,8 +110,14 @@ export function checkPackagePicture(program, reject, asset) {
           renderCall = renderCalls.get(type);
           if (type === 'model') {
             const url = n.arguments[1];
-            if (url?.type !== 'Literal' || typeof url.value !== 'string' || n.arguments.length !== 2) fail(n);
-            asset(url.value);
+            if (url?.type !== 'Literal' || typeof url.value !== 'string' || n.arguments.length > 3) fail(n);
+            const options = n.arguments[2];
+            if (options) {
+              const decoder = onlyProperty(onlyProperty(options, 'decoders'), 'instancing');
+              if (decoder.type !== 'Identifier' || symbols.get(decoder.name)?.result !== 'instancing decoder') fail(decoder);
+              args = args.slice(0, 2);
+            }
+            asset(url.value, options !== undefined);
           }
           if (methodOwners.has(type)) fail(n);
         } else if (n.callee.type === 'MemberExpression' && !n.callee.computed && !n.callee.optional) {
@@ -129,7 +143,7 @@ export function checkPackagePicture(program, reject, asset) {
           return 'result';
         }
         if (!type) fail(n);
-        for (const arg of n.arguments) {
+        for (const arg of args) {
           const value = expression(arg);
           if (typeof value === 'object') fail(arg); // No function references as arguments.
         }

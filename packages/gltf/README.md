@@ -1965,6 +1965,8 @@ try {
 
 The posed triangle route uses fixed deformable meshes. Openings and disconnected components keep their original topology. Synchronisation refits changed surfaces to their current pose immediately for discrete contact queries and stationary support. The node transform, skin and morph conventions follow the [glTF 2.0 geometry specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#geometry).
 
+An undeformed `EXT_mesh_gpu_instancing` node can bind its authored own-mesh collider once per drawn row. Load it with the `instancing` decoder from `@margoengine/gltf/pbr-instancing`. Bodies are returned in primitive order and then instance order. Each boundary follows the node world matrix multiplied by its authored instance matrix, and frame verification checks its contact witnesses individually. An instance of a support mesh can be named with the zero-based `target.instance` field. Use an ordinary mesh as the world anchor. Changing the instance rows or creating dynamic or deformable instance bodies requires a different binding path. [Khronos Group, EXT_mesh_gpu_instancing](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Vendor/EXT_mesh_gpu_instancing)
+
 A simulated node can use its live hull. Create a physics world with `interpolate: false`, import the rigid model's physics into that world, then bind the model before the first solver step. The node needs one closed, undeformed render primitive, an own-mesh convex hull and `motion.extras.margo.ccd: true`. The binder borrows that collider. Disposing the surface binding leaves the dynamics active. Use a separately bound model for stationary support surfaces in the same world.
 
 ```ts
