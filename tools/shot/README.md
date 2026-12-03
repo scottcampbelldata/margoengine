@@ -244,3 +244,19 @@ tests/shot-cut-frames.test.js.
 renders it, reads the page's `sightClearance` measures (`window.showcase.qaReport()`), judges each still's tone
 against its intended lighting (`frameTone`), and writes a labelled `check-sheet.png`, `cameras.json` and, with
 `record`, the rows a test reads. Tests: tests/shot-camera-check.test.js.
+
+### Private production entries
+
+A production owner can keep the film outside the public checkout. Place a record named `sample.json` in the runner user's `.margo/productions` folder. Set `entry` to the absolute path of a trusted, self-contained ES module and `sha256` to its 64-character lowercase SHA-256 digest. A job names only the record and digest. Changing either the job digest or the approved bytes makes the job fail. The entry runs with the runner's normal permissions. Its owner must pin any additional scripts or assets it uses and pass the selected snapshot to its engine loader.
+
+For example, a private module can export `async function run({ directory, snapshot }) { console.log(directory, snapshot); }`. Submit it through the public job writer from the repository root, with `MARGO_JOBS`, `ENGINE_COMMIT` and `PRODUCTION_SHA256` set for the production:
+
+```js
+import { writeJob } from './tools/shot/queue.mjs';
+writeJob(process.env.MARGO_JOBS, {
+  format: 'margo-shot-job', version: 1, script: 'tools/shot/private-production.mjs',
+  args: ['sample', process.env.PRODUCTION_SHA256],
+}, { baseline: process.env.ENGINE_COMMIT });
+```
+
+The runner imports the bytes it verified. This uses Node.js contributors' [ECMAScript modules documentation (2026)](https://nodejs.org/api/esm.html#data-imports) and the SLSA working group's distinction between submitted parameters and builder-controlled inputs in [Build Provenance (v1.1, 2025)](https://slsa.dev/spec/v1.1/provenance).
