@@ -51,7 +51,7 @@ export function validateSlamInputs(mesh: HullMesh, density: number, stations: nu
       'The slam hull has no representable breadth, height or length. Use local SI geometry and density.',
     );
   const welded = weld(vertices, Math.max(Number.MIN_VALUE, 16 * Number.EPSILON * scale));
-  const edges = new Map<string, { count: number; orientation: number }>();
+  const edgeBalance = new Map<string, number>();
   for (let i = 0; i < indices.length; i += 3) {
     const triangle = [indices[i]!, indices[i + 1]!, indices[i + 2]!];
     if (triangle.some((v) => !Number.isInteger(v) || v < 0 || v >= welded.length))
@@ -69,16 +69,14 @@ export function validateSlamInputs(mesh: HullMesh, density: number, stations: nu
       const from = Math.min(start, end);
       const to = Math.max(start, end);
       const key = `${from},${to}`;
-      const edge = edges.get(key) ?? { count: 0, orientation: 0 };
-      edge.count++;
-      edge.orientation += start < end ? 1 : -1;
-      edges.set(key, edge);
+      edgeBalance.set(key, (edgeBalance.get(key) ?? 0) + (start < end ? 1 : -1));
     }
   }
-  if (edges.size === 0 || [...edges.values()].some(({ count, orientation }) => count !== 2 || orientation !== 0))
+  // Touching closed shells can contribute several opposing face pairs at a welded edge.
+  if (!edgeBalance.size || [...edgeBalance.values()].some((balance) => balance !== 0))
     throw hullError(
       'unsupported',
-      'The slam hull has an open or inconsistently wound seam. Close every edge with two opposite faces.',
+      'The slam hull has an open or inconsistently wound seam. Close every edge with opposite face pairs.',
     );
 }
 

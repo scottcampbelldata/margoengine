@@ -221,7 +221,8 @@ test('green-water inflow on a rasterized tapered deck uses the receiving wet cel
     physics,
     [[0, -0.25, 0]],
     {
-      elevation: () => 0.5,
+      // The crest overtops the tapered bow while the stern remains above water.
+      elevation: (x) => 0.3 + 0.2 * x,
       density: 1000,
     },
     { addedMass: false, slamming: false, radiation: false, rollDamping: false, deckCells: [12, 12] },
@@ -272,6 +273,8 @@ test('green-water inflow on a rasterized tapered deck uses the receiving wet cel
 test('slamming rejects open hulls, invalid density and unsupported table dimensions with coded fixes', () => {
   const open = { ...mesh, indices: mesh.indices.slice(0, -3) };
   assert.throws(() => slamStations(open, 1025), { code: 'unsupported', message: /Close every edge.+#ship-seakeeping/ });
+  const sameWinding = { ...mesh, indices: Uint32Array.from([...mesh.indices, ...mesh.indices.slice(0, 3)]) };
+  assert.throws(() => slamStations(sameWinding, 1025), { code: 'unsupported', message: /Close every edge.+#ship-seakeeping/ });
   assert.throws(() => slamStations(mesh, Infinity), {
     code: 'unsupported',
     message: /finite positive kilograms.+#ship-seakeeping/,
