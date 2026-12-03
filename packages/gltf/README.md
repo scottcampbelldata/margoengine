@@ -1963,7 +1963,23 @@ try {
 }
 ```
 
-Each surface is a fixed deformable triangle mesh. Openings and disconnected components keep their original topology. Frame synchronisation refits changed surfaces to their current pose immediately. It supports discrete contact queries and stationary supports. Swept collision response to moving surfaces and the mass or stiffness of free bodies require their respective physics solver. The node transform, skin and morph conventions follow the [glTF 2.0 geometry specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#geometry).
+The posed triangle route uses fixed deformable meshes. Openings and disconnected components keep their original topology. Synchronisation refits changed surfaces to their current pose immediately for discrete contact queries and stationary support. The node transform, skin and morph conventions follow the [glTF 2.0 geometry specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#geometry).
+
+A simulated node can use its live hull. Create a physics world with `interpolate: false`, import the rigid model's physics into that world, then bind the model before the first solver step. The node needs one closed, undeformed render primitive, an own-mesh convex hull and `motion.extras.margo.ccd: true`. The binder borrows that collider. Disposing the surface binding leaves the dynamics active. Use a separately bound model for stationary support surfaces in the same world.
+
+```ts
+import { loadGLTF } from '@margoengine/gltf/pbr';
+import { applyGLTFPhysics, bindGLTFCollisionSurfaces } from '@margoengine/gltf/physics';
+import { Physics } from '@margoengine/physics';
+
+await Physics.load();
+const world = Physics.attach(engine, { interpolate: false });
+const tool = await loadGLTF(engine, '/rigid-tool.glb');
+const dynamics = await applyGLTFPhysics(tool, { physics: world });
+const surfaces = bindGLTFCollisionSurfaces(tool, world);
+```
+
+Frame verification checks the actual rendered triangles at contact witnesses and compares the visible body transform to the committed solver pose. It observes every elapsed solver step. An awake step requires the solver's continuous collision activation. A body asleep for a step must have held its pose. A gap in that evidence, a detached pose or a replaced collider stops capture. This uses the existing conservative advancement, following [Mirtich, 1996](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1996/7978.html), [Catto, 2013](https://box2d.org/files/ErinCatto_ContinuousCollision_GDC2013.pdf) and the motion-bound formulation in [Tang, Kim and Manocha, 2009](https://pure.ewha.ac.kr/en/publications/csup2supa-controlled-conservative-advancement-for-continuous-coll-2/). The binding covers rigid hulls and keeps the authored support requirements. Articulated deformation, unsupported phases and coupled fluid or soil loads require separate verification.
 After binding the scene's surfaces, a film runner can verify declared support and attachment contacts on the posed geometry before accepting each frame.
 
 ```js

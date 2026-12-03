@@ -16,6 +16,7 @@ import { margoError } from '../../shared/errors.js';
 import { captureScene, sceneScope } from '../../shared/scene-scope.js';
 import type { GLTFDocument, GLTFPrimitive } from '../../shared/gltf.js';
 import { packPrimitive } from './pack.js';
+import { registerAuthoredHull } from './live-rigid-boundary.js';
 import type { PBRModel } from './pbr.js';
 
 type Vec3 = [number, number, number];
@@ -722,6 +723,15 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
       part.made = made.colliders[k];
       colliderNode.set(made.colliders[k], part.node);
     });
+    const part = present[0]?.part;
+    if (
+      type === 'dynamic' && mesh && !follows && present.length === 1 && part?.node === i &&
+      part.geometry.mesh === nodes[i].mesh && part.geometry.convexHull && data(i)?.collider?.collisionFilter === undefined
+    ) {
+      const { scale } = split(world(i));
+      if (scale.every((x) => x > 0))
+        removers.push(registerAuthoredHull(model, { node: i, physics, body: made, collider: made.colliders[0], scale }));
+    }
     if (follows) follow.push({ body: made, node: i });
     bodies.set(i, made);
     return made;

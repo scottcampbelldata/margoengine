@@ -10,6 +10,7 @@ import { posedVertices } from '../../shared/pose-source.js';
 import { hiddenInTree } from '../../shared/visibility.js';
 import { margoError } from '../../shared/errors.js';
 import { physicsMaterial, type PhysicsMaterialDocument } from './physics-material.js';
+import { observeAuthoredHull } from './live-rigid-boundary.js';
 import type { PBRModel, PBRPrimitive } from './pbr.js';
 
 /** @internal Reused by glTF placement and by the scene contact verifier. */
@@ -22,6 +23,7 @@ export interface BoundCollisionSurface {
   closed: boolean;
   version: () => number;
   changed: () => boolean;
+  simulated?: boolean;
 }
 
 const collisionSurfaceKey = Symbol.for('margoengine.model-collision-surfaces.v1');
@@ -42,7 +44,8 @@ export interface GLTFCollisionSurfaces {
 
 /**
  * Bind authored, own-mesh KHR_physics_rigid_bodies colliders to the actual animated surfaces for contact queries.
- * A fixed surface can support a dynamic body in the supplied world. Use applyGLTFPhysics for simulated rigid bodies.
+ * A fixed surface can support a dynamic body in the supplied world. A rigid own-mesh hull imported by applyGLTFPhysics
+ * can be checked against its live solver poses and continuous collision evidence.
  * Call sync after applying a pose and before querying. Skin and morph deformers must expose the pose they render.
  */
 export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GLTFCollisionSurfaces {
@@ -58,16 +61,20 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
     moved: boolean;
     poseVersion: number;
     revision?: number;
+    live?: ReturnType<typeof observeAuthoredHull>;
   };
   const records: SurfaceRecord[] = [];
-  const bodies: PhysicsBody[] = [];
+  const bodies: PhysicsBody[] = [], owned: PhysicsBody[] = [];
   const registry = collisionSurfaceRegistry();
   let disposed = false;
   const dispose = () => {
     if (disposed) return;
     disposed = true;
-    for (const row of records) if (registry.get(row.part)?.body === row.body) registry.delete(row.part);
-    for (const body of bodies) physics.removeBody(body);
+    for (const row of records) {
+      if (registry.get(row.part)?.body === row.body) registry.delete(row.part);
+      row.live?.dispose();
+    }
+    for (const body of owned) physics.removeBody(body);
   };
   const sample = (part: PBRPrimitive) => {
     const pose = posedVertices(part);
@@ -90,14 +97,19 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
     for (const row of records) {
       const { part, body } = row;
       const enabled = !hiddenInTree(engine.store, part.node.id);
-      if (body.enabled !== enabled) body.enabled = enabled;
+      if (row.live) {
+        if (!enabled) throw margoError('state', 'A live simulated surface is hidden: ' + part.node.name);
+        row.live.verify(part.node.matrix);
+      } else if (body.enabled !== enabled) body.enabled = enabled;
       if (!enabled) continue;
       visible++;
       const pose = sample(part),
         matrix = part.node.matrix;
+      if (row.live && pose)
+        throw margoError('state', 'A live rigid hull cannot verify a deforming surface: ' + part.node.name);
       if (row.revision === pose?.revision && row.last.every((v, i) => v === matrix[i])) continue;
       fill(row.xyz, pose?.vertices ?? part.vertices, matrix);
-      body.colliders[0].setVertices(row.xyz, { now: true });
+      if (!row.live) body.colliders[0].setVertices(row.xyz, { now: true });
       row.moved = true;
       row.poseVersion++;
       row.last.set(matrix);
@@ -126,15 +138,14 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
           }
         | undefined;
       const geometry = author?.collider?.geometry;
+      const simulated = !!author?.motion && geometry?.convexHull === true;
       if (
         !geometry ||
         geometry.mesh !== node.mesh ||
-        geometry.convexHull ||
-        author?.motion ||
+        (!simulated && (geometry.convexHull || author?.motion || author?.collider?.extras)) ||
         author?.trigger ||
         author?.joint ||
         author?.collider?.collisionFilter !== undefined ||
-        author?.collider?.extras ||
         part.instances ||
         part.topology ||
         !part.indices.length
@@ -154,7 +165,10 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
       const materialIndex = author!.collider!.physicsMaterial;
       const materialRoot = doc.extensions?.KHR_physics_rigid_bodies as { physicsMaterials?: PhysicsMaterialDocument[] } | undefined;
       const material = materialIndex === undefined ? {} : physicsMaterial(materialRoot?.physicsMaterials ?? [], materialIndex);
-      const body = physics.addBody(null, {
+      if (simulated && (!closed || pose || model.primitives.filter((p) => p.nodeIndex === part.nodeIndex).length !== 1))
+        throw margoError('unsupported', 'A live rigid hull needs one closed undeformed render primitive: ' + part.node.name);
+      const live = simulated ? observeAuthoredHull(model, part, physics) : undefined;
+      const body = live?.body ?? physics.addBody(null, {
         type: 'fixed',
         colliders: {
           ...material,
@@ -167,13 +181,17 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
         },
       });
       bodies.push(body);
-      body.enabled = !hiddenInTree(engine.store, part.node.id);
+      if (!live) {
+        owned.push(body);
+        body.enabled = !hiddenInTree(engine.store, part.node.id);
+      }
       const row = {
         part,
         body,
         xyz,
         last: Float64Array.from(part.node.matrix),
         revision: pose?.revision,
+        live,
         moved: false,
         poseVersion: 0,
       };
@@ -187,8 +205,10 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
         closed,
         version: () => row.poseVersion,
         changed: () => row.moved,
+        simulated,
       });
     }
+    sync();
   } catch (error) {
     dispose();
     throw error;

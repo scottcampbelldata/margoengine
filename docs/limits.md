@@ -14908,3 +14908,7 @@ Chapter 6 used 17.9 GB of GPU memory with 1 GiB of heroes, about 16.9 GB without
 about 22 GB of the 48 for a master's 2x-supersampled 4K targets and Dawn's own, and about 21 GB of the 94 GB of RAM.
 Chapter 6's 81 heroes fit: its nearest 42 took 1,022 MB, and even if the other 39 were all the costliest hero measured
 (a crown-through mountain pine, 142.5 MB) they would add 5.4 GB, 6.5 GiB in all. A browser render keeps 1 GiB.
+
+## Live rigid hulls in picture verification
+
+The surface binder accepts an imported dynamic body when one closed rigid primitive supplies the body's own convex hull. It borrows the collider and observes its solver steps. Production uses committed poses and checks each visible pose and support witness against the bound geometry. An awake solver step that did not run continuous collision is ineligible for capture. Kinematic, skinned, morphed and compound motion need their own proof. The binder does not establish support during free flight, reaction loads in a foundation or interaction with a soil or water solver.

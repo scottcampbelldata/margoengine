@@ -13629,3 +13629,7 @@ The optional creative/planet package uses the platform's bitmap decoder when pre
 
 - W3C GPU for the Web Working Group, *WebGPU*, 2026, [Texel copies and writeTexture](https://www.w3.org/TR/2026/CRD-webgpu-20260521/#dom-gpuqueue-writetexture).
 - J. Zern, *WebP Image Format*, 2024, [RFC 9649](https://www.rfc-editor.org/rfc/rfc9649.html).
+
+### Picture verification for imported rigid bodies
+
+The glTF physics importer associates a single own-mesh hull with its live body. Picture verification borrows the collider instead of registering a fixed copy. The binder checks the committed solver transform against the visible node, watches every step for CCD evidence and still checks authored support witnesses and posed intersections. Tests in `packages/gltf/test/live-rigid-boundary.test.js` cover one collider per body, detached render poses, replacement geometry, missing sweeps and a committed swept pose. This uses the existing conservative advancement, documented in [Mirtich (1996)](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1996/7978.html) and [Tang, Kim and Manocha (2009)](https://pure.ewha.ac.kr/en/publications/csup2supa-controlled-conservative-advancement-for-continuous-coll-2/).

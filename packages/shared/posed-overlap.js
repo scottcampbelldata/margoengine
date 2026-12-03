@@ -50,6 +50,12 @@ function hierarchy(record) {
   }
   return entry.tree;
 }
+
+/** Check the drawn triangles too, so a convex simulation boundary cannot hide a recessed surface. */
+export function hitsPosedSurface(record, origin, direction, far) {
+  const hit = hierarchy(record).raycastFirst({ origin, direction }, { far, side: 'front' });
+  return !!hit && dot(hit.faceNormal, direction) < -0.5;
+}
 function surfacesCross(a,b) {
   let penetrating = false;
   hierarchy(a).intersectsBVH(hierarchy(b), undefined, (faceA,faceB) => {

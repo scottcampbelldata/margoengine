@@ -1,4 +1,4 @@
-import { verifyPosedOverlap } from './posed-overlap.js';
+import { hitsPosedSurface, verifyPosedOverlap } from './posed-overlap.js';
 
 /** Verify model-authored contacts on the actual currently posed surfaces in this engine's active scene. */
 export function verifyGLTFSceneContacts(engine) {
@@ -52,7 +52,7 @@ export function verifyGLTFSceneContacts(engine) {
       if (doc.extras?.margo?.worldAnchor !== node || fixed.size)
         throw Error('A fixed object must be the model-authored reference for this physics world: ' + mesh.name);
       fixed.add(records);
-      if (records.some((r) => r.changed())) throw Error('A declared fixed structure moved: ' + mesh.name);
+      if (records.some((r) => r.simulated || r.changed())) throw Error('A declared fixed structure moved or is dynamic: ' + mesh.name);
     } else if (
       ['supported', 'attached'].includes(intent?.mode) &&
       Array.isArray(intent.samples) &&
@@ -87,7 +87,8 @@ export function verifyGLTFSceneContacts(engine) {
       const touching = receivers.some((r) =>
         r.body.colliders.some((c) => {
           const hit = record.physics.raycastCollider(c, origin, direction, { maxDistance: 0.005, solid: false });
-          return hit && hit.normal.reduce((dot, x, i) => dot + x * direction[i], 0) < -0.5;
+          return hit && hit.normal.reduce((dot, x, i) => dot + x * direction[i], 0) < -0.5 &&
+            (!r.simulated || hitsPosedSurface(r, origin, direction, 0.005));
         }),
       );
       if (!touching) throw Error('Missing ' + intent.mode + ' contact at ' + name + ' vertex ' + vertex);
