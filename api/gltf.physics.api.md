@@ -9,6 +9,12 @@ import { DracoDecodeOptions, TranscodedKTX2Result } from "@margoengine/decoders"
 import { ColliderOptions, JointOptions, Physics, PhysicsBody, PhysicsJoint } from "@margoengine/physics";
 import { Splats } from "@margoengine/splats";
 
+export interface GLTFCollisionSurfaces {
+    readonly bodies: readonly PhysicsBody[];
+    sync(): number;
+    dispose(): void;
+}
+
 export interface GLTFPhysics {
     readonly physics: Physics;
     readonly bodies: ReadonlyMap<number, PhysicsBody>;
@@ -44,6 +50,8 @@ export interface GLTFTriggerEvent {
 }
 
 export function applyGLTFPhysics(model: PBRModel, options?: GLTFPhysicsOptions): Promise<GLTFPhysics>;
+
+export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GLTFCollisionSurfaces;
 
 export function filterMasks(filters: readonly Filter[]): {
     memberships: number;

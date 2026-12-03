@@ -909,3 +909,4 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
     },
   };
 }
+export { bindGLTFCollisionSurfaces, type GLTFCollisionSurfaces } from './collision-surfaces.js';

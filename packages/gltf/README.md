@@ -1939,3 +1939,26 @@ runs, the load rejects with a `TypeError`. An abort leaves nothing in either sce
 The small `@margoengine/webgl2-compat/preview` renderer reports `backend: 'webgl2'` and has no GPU device. GPU-only attachments throw a linked `MargoError` with code `unsupported` before allocating resources. Native WebGPU and the full WebGL2 compatibility layer both report `backend: 'webgpu'`. Use [`autoEngine` with `loadCompat`](../webgl2-compat/README.md#automatic-escalation) during scene setup to select a complete tier automatically.
 
 `PBRModel` already refused the preview during setup. The tier regression loads an HTTP glTF fixture, checks direct refusal and automatic escalation, then verifies model and selection pixels on both complete tiers.
+
+### Model-authored collision surfaces
+
+`bindGLTFCollisionSurfaces(model, physics)` binds each rendered triangle primitive whose node specifies its own mesh as a KHR_physics_rigid_bodies collider. Calls to `sync()` update the physics world's query surfaces from the current visible node hierarchy and the skin or morph pose evaluated by the renderer's deformer. An untagged primitive, an unsupported collider mode, or a missing deformation source raises an error. The returned bodies correspond to `model.primitives` in order. Dispose the binding before disposing the world.
+
+```js
+import { Physics } from '@margoengine/physics';
+import { bindGLTFCollisionSurfaces } from '@margoengine/gltf/physics';
+
+// model is a loaded PBR model with own-mesh collider metadata.
+await Physics.load();
+using physics = new Physics(null, { gravity: [0, -9.81, 0] });
+const boundary = bindGLTFCollisionSurfaces(model, physics);
+try {
+  boundary.sync();
+  const floor = physics.raycast([0, 2, 0], [0, -1, 0], { maxDistance: 4 });
+  console.log(floor?.point);
+} finally {
+  boundary.dispose();
+}
+```
+
+Each surface is a fixed deformable triangle mesh. Openings and disconnected components keep their original topology. Frame synchronisation refits changed surfaces to their current pose immediately. It supports discrete contact queries and stationary supports. Swept collision response to moving surfaces and the mass or stiffness of free bodies require their respective physics solver. The node transform, skin and morph conventions follow the [glTF 2.0 geometry specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#geometry).
