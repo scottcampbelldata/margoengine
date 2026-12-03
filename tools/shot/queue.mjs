@@ -16,7 +16,7 @@
 // keep restarting it); once the checkout has moved it claims nothing more and exits, and its starter brings it to the new
 // code (docs/shots.md,
 // Render queue). Each job's shot tool already starts as a new process from the checkout.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import {
   closeSync,
@@ -544,7 +544,7 @@ export function writeJob(folder, job, { name, baseline, film } = {}) {
   const issues = validateJob(stamped);
   if (issues.length) throw new TypeError(`Invalid job: ${issues.join('; ')}`);
   const what = (stamped.shot ?? stamped.film ?? stamped.script).replace(/^.*[\\/]/, '').replace(/\.(json|mjs)$/, '');
-  const file = name ?? `${stamped.submitted.replace(/[-:.]/g, '').replace('T', '-').slice(0, 15)}-${what}.json`;
+  const file = name ?? `${stamped.submitted.replace(/[-:.]/g, '').replace('T', '-').slice(0, 18)}-${what}-${randomUUID()}.json`;
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, `.${file}`), JSON.stringify(stamped, null, 2) + '\n');
   renameSync(join(folder, `.${file}`), join(folder, file));

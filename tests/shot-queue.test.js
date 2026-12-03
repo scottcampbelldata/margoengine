@@ -542,3 +542,15 @@ test('runJob: a job whose log stops growing is ended as hung and fails, long bef
     s.done();
   }
 });
+
+test('simultaneous submissions of the same production entry preserve both jobs', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'margo-queue-name-'));
+  try {
+    const input = {format:'margo-shot-job',version:1,script:'tools/shot/bake.mjs',submitted:'2026-01-01T00:00:00.000Z'};
+    const names = ['first','second'].map(id => writeJob(dir,{...input,args:[id]}));
+    assert.notEqual(names[0], names[1]);
+    assert.deepEqual(names.map(name=>JSON.parse(readFileSync(join(dir,name))).args[0]), ['first','second']);
+  } finally {
+    rmSync(dir,{recursive:true,force:true});
+  }
+});
