@@ -5,6 +5,7 @@ import { PostStack } from '@margoengine/post/stack';
 import { contactWitnessDistance, contactWitnessFacesSource } from '../../shared/contact-witness.js';
 import { fault } from '../../shared/errors.js';
 import { Water, type WaterOptions } from './index.js';
+import { WaterExclusions, type WaterExclusionVolume } from './exclusions.js';
 import { WaveQuery, type WaveSample } from './query.js';
 import { surfacePass } from './surface-pass.js';
 
@@ -62,6 +63,15 @@ function bedFaces(model: ProductionWaterBed) {
   });
 }
 
+function bedExclusions(model: ProductionWaterBed): readonly WaterExclusionVolume[] | undefined {
+  const extras = model.asset.doc.extras as { margo?: { waterExclusions?: unknown } } | undefined;
+  const volumes = extras?.margo?.waterExclusions;
+  if (volumes === undefined) return;
+  if (!Array.isArray(volumes) || !volumes.length)
+    throw fail('Production Water exclusions must be authored as a nonempty array of dry volumes on the bed.');
+  return volumes as WaterExclusionVolume[];
+}
+
 /** Check a submitted finite Water draw against the current rigid colliders of its authored bed. */
 export async function verifyProductionWater(engine: EngineKernel, options: { signal?: AbortSignal } = {}): Promise<number> {
   const attached = checks.get(engine);
@@ -74,17 +84,25 @@ export async function verifyProductionWater(engine: EngineKernel, options: { sig
 export function addProductionWater(
   engine: EngineKernel, bed: ProductionWaterBed, options: ProductionWaterOptions = {}, sky?: ProductionWaterSky,
 ): Water {
-  const faces = bedFaces(bed);
+  const faces = bedFaces(bed), exclusions = bedExclusions(bed);
   const ssr = options.screenSpaceReflection ? new SSR(options.screenSpaceReflection) : undefined;
   const stack = ssr ? PostStack.attach(engine, [ssr]) : undefined;
-  const water = Water.attach(engine, {
-    size: options.size, height: options.height, segments: options.segments, waves: options.waves, wind: options.wind,
-    color: options.color, foamDistance: options.foamDistance, contactFoam: options.contactFoam,
-    refractionEdgeFade: options.refractionEdgeFade, whitecaps: options.whitecaps, streaks: options.streaks, chop: options.chop,
-    horizon: options.horizon, far: options.far, reflection: sky && (() => sky.reflectionTexture),
-    depth: stack && (() => stack.depthTexture), sceneColor: stack && (() => stack.sceneTexture),
-  });
-  ssr?.add(water);
+  let water: Water | undefined;
+  try {
+    water = Water.attach(engine, {
+      size: options.size, height: options.height, segments: options.segments, waves: options.waves, wind: options.wind,
+      color: options.color, foamDistance: options.foamDistance, contactFoam: options.contactFoam,
+      refractionEdgeFade: options.refractionEdgeFade, whitecaps: options.whitecaps, streaks: options.streaks, chop: options.chop,
+      horizon: options.horizon, far: options.far, reflection: sky && (() => sky.reflectionTexture),
+      depth: stack && (() => stack.depthTexture), sceneColor: stack && (() => stack.sceneTexture),
+    });
+    if (exclusions) WaterExclusions.attach(engine, { surface:water, volumes:exclusions });
+    ssr?.add(water);
+  } catch (error) {
+    water?.dispose();
+    stack?.dispose();
+    throw error;
+  }
   let drawn = false;
   const removeStart = engineRuntime(engine).frameGraph.add({
     name: `production-water:${nextPass++}`, order: -1e6, execute: () => { drawn = false; },
