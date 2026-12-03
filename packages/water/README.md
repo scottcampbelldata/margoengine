@@ -124,6 +124,8 @@ viewport dimension (0 to 0.5, default 0). In fade mode, rays exiting without a
 depth hit use the fallback bed and water colour. Confirmed hits near the edge
 blend into that same fallback. The viewport-bounded search follows
 [McGuire and Mara, 2014, §3](https://jcgt.org/published/0003/04/04/).
+When `horizon: true` and Water is registered with SSR, the screen-space march can reflect solid objects across the open surface but cannot hit the same open-water surface again. At a low viewing angle the rippled shading normal can otherwise turn neighbouring pixels into false opaque hits, replacing sky with already shaded water and leaving thin dark bands. The analytic sky term already includes the return from unresolved wave facets. The finite-water path retains its ordinary reflection targets. See [Heitz, 2014](https://jcgt.org/published/0003/02/03/) for the distinction between masking and the light returned by other microfacets.
+
 See [screen-space water refraction](../../docs/limits.md#above-water-screen-space-refraction)
 for the capture limits.
 

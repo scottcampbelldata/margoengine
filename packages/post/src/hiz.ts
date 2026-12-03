@@ -123,7 +123,8 @@ return textureLoad(hiz,min(cell,vec2i(textureDimensions(hiz,level-1))-1),level-1
 /** The Hi-Z march of a ray from world point `p` along unit `r` (up to `u.b.x`), as a statement list: it clips the ray,
  * opens `if(len>1.5){` and leaves `o`, `dir`, `len`, `t` and `hit` in scope there (the hit is at `o+dir*t`). The caller
  * closes that block. */
-export const march = `let start=u.matrix*vec4f(p,1.0);var end=u.matrix*vec4f(p+r*u.b.x,1.0);
+function marchWith(facing: string): string {
+  return `let start=u.matrix*vec4f(p,1.0);var end=u.matrix*vec4f(p+r*u.b.x,1.0);
 if(end.z>end.w){end=mix(start,end,0.999*(start.w-start.z)/((start.w-start.z)-(end.w-end.z)));}
 if(end.z<0.0){end=mix(start,end,start.z/(start.z-end.z));}
 let o=screen(start);var dir=screen(end)-o;
@@ -143,10 +144,10 @@ if(h.z>z){
 let plane=select(2.0,(z-o.z)/dir.z,dir.z<0.0);
 if(plane>=exit){next=exit;}
 else if(level>0){t=max(t,plane);if(away){failed|=1u<<u32(level);}level--;}
-else if(z>0.0&&facing(vec2i(cell),r)){t=max(t,plane);hit=true;break;}
+else if(z>0.0&&${facing}){t=max(t,plane);hit=true;break;}
 else{next=exit;}
 }else if(level>0){if(away){failed|=1u<<u32(level);}level--;}
-else if(z>0.0&&facing(vec2i(cell),r)&&distance(world(h.xy,z),world(h.xy,h.z))<u.a.w){hit=true;break;}
+else if(z>0.0&&${facing}&&distance(world(h.xy,z),world(h.xy,h.z))<u.a.w){hit=true;break;}
 else{next=exit;up=false;}
 if(next>=0.0){
 let a=vec2u(max(floor(h.xy),vec2f(0)));let b=vec2u(max(floor((o+dir*next).xy),vec2f(0)));let x=(a.x^b.x)|(a.y^b.y);
@@ -155,3 +156,7 @@ t=next;if(up&&(failed&(1u<<u32(level+1)))==0u){level=min(level+1,top);}
 }
 }
 `;
+}
+
+export const march = marchWith('facing(vec2i(cell),r)');
+export const reflectionMarch = marchWith('reflectionFacing(vec2i(cell),r,openWater)');

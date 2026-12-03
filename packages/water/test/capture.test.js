@@ -4,7 +4,7 @@ import { mockGPU, context } from '../../../examples/package-benchmarks/proofs/gp
 import { Water } from '../dist/index.js';
 
 /** A Water on the recording mock with its own depth texture, and a stand-in for SSR's capture hook. */
-function rig() {
+function rig(options = {}) {
   const gpu = mockGPU(),
     view = context(gpu, { samples: 4, format: 'rgba16float' }),
     makeDepth = () =>
@@ -22,7 +22,7 @@ function rig() {
       return { removePlugin() {} };
     },
   };
-  const water = new Water({ depth: () => depth });
+  const water = new Water({ ...options, depth: () => depth });
   water.setup(engine);
   const passes = [];
   water.registerPasses({ add: (p) => passes.push(p) });
@@ -73,7 +73,7 @@ test("water draws its sky reflection, weight and normal into SSR's capture hook"
   assert.match(code, /@fragment fn fragment\(i:Output\)->MargoSSR\{/);
   assert.match(
     code,
-    /let keep=reflection\*\(1\.0-shown\);_=body;_=glint\*shade;return MargoSSR\(vec4f\(skyColor\(reflect\(-v,n\),rough\)\*keep,rough\),vec4f\(vec3f\(keep\),1\),vec4f\(n\*0\.5\+0\.5,1\)\);/,
+    /let keep=reflection\*\(1\.0-shown\);_=body;_=glint\*shade;return MargoSSR\(vec4f\(skyColor\(reflect\(-v,n\),rough\)\*keep,rough\),vec4f\(vec3f\(keep\),1\),vec4f\(n\*0\.5\+0\.5,select\(1\.0,2\.0\/3\.0,HORIZON\)\)\);/,
     'the sky reflection it added, times Fresnel and the foam share, as the specular SSR replaces',
   );
   assert.doesNotMatch(code, /return Result\(/);
@@ -97,6 +97,19 @@ test("water draws its sky reflection, weight and normal into SSR's capture hook"
   r.water.draw(r.view.c, 'capture');
   assert.equal(disposed, 1);
   assert.equal(r.drawn.filter((d) => d[0] === 'draw').length, 1, 'nothing after disposal');
+});
+
+test('horizon water publishes the open-water SSR surface class', () => {
+  const r = rig({ horizon:true, far:{ columns:64, rings:128 } });
+  try {
+    r.water.setCapture(r.hook);
+    r.frame();
+    const [code] = modules(r.gpu.record(() => r.water.draw(r.view.c, 'capture')));
+    assert.match(code, /const HORIZON=true;/);
+    assert.match(code, /select\(1\.0,2\.0\/3\.0,HORIZON\)/);
+  } finally {
+    r.water.dispose();
+  }
 });
 
 test('one water in two effects: each keeps its own capture stage and pipeline, built once', () => {

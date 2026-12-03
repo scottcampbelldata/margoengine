@@ -257,6 +257,25 @@ test('stochastic rough reflections: a GGX-sampled trace and a reprojected resolv
   assert.deepEqual(h.live(), []);
 });
 
+test('SSR passes through other open-water pixels while keeping ordinary targets', () => {
+  const h = harness(), ssr = new SSR({ stochastic:true });
+  h.engine.use(new PostStack([ssr]));
+  try {
+    const codes = modules(h.gpu.record(() => h.frame())).filter(code => code.includes('let o=screen(start);'));
+    assert.equal(codes.length, 2, 'both mirror and stochastic paths march rays');
+    for (const code of codes) {
+      assert.match(code, /textureLoad\(normals,q,0\)\.a-\(2\.0\/3\.0\)/);
+      assert.match(code, /return !\(openWater&&margoOpenWater\(q\)\)&&facing\(q,r\);/);
+      assert.match(code, /let openWater=margoOpenWater\(q\);/);
+      assert.equal(code.match(/&&reflectionFacing\(vec2i\(cell\),r,openWater\)/g)?.length, 2,
+        'skip a hit on the open sheet even at a depth crossing');
+    }
+  } finally {
+    ssr.dispose();
+    h.engine.removePlugin('post:stack');
+  }
+});
+
 // gltf/pbr models (opaque, MASK, BLEND, unlit, physical clearcoat) and an instanced materials mesh on a real core Engine;
 // SSR's frame graph drives their capture with the same pass context. The IBL effect is a stand-in with environment's names.
 async function models(gpu) {
