@@ -71,6 +71,8 @@ def check(ok, what):
 
 check(pbr["metallicFactor"] == 1 and pbr["roughnessFactor"] == 1 and "metallicRoughnessTexture" in pbr, "packed metallic-roughness")
 check(m["occlusionTexture"]["index"] == pbr["metallicRoughnessTexture"]["index"], "occlusion shares the ORM texture")
+sampler = document["samplers"][document["textures"][pbr["metallicRoughnessTexture"]["index"]]["sampler"]]
+check((sampler["minFilter"], sampler["magFilter"]) == (9987, 9729), "linear textures interpolate mip levels during minification")
 transform = pbr["metallicRoughnessTexture"]["extensions"]["KHR_texture_transform"]
 check(transform["scale"] == [3, 2] and abs(transform["rotation"] - 0.5) < 1e-6, "texture transform")
 check(abs(transform["offset"][0] - (0.25 - math.sin(0.5) * 2)) < 1e-6, "texture transform offset")
@@ -102,4 +104,13 @@ except ValueError as error:
     check("nonzero constant" in str(error), "a nonzero unlinked metallic factor still needs baking")
 else:
     raise AssertionError("The source blue channel cannot stand for an unlinked nonzero constant")
+shader.inputs["Metallic"].default_value = 0
+tex.interpolation = "Closest"
+path = output / "nearest-mip-dielectric.margo"
+export_scene(bpy.context, path, bake_size=0)
+data = path.read_bytes()
+offset, size = struct.unpack_from("<2I", data, 68)
+nearest = json.loads(data[offset:offset + size])
+sampler = nearest["samplers"][0]
+check((sampler["minFilter"], sampler["magFilter"]) == (9984, 9728), "closest textures keep nearest texels with nearest mip levels")
 print("Margo ORM export OK;", bpy.app.version_string)

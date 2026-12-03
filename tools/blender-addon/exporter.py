@@ -112,9 +112,10 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
 
     def finish_texture(node, image_id, key):
         wrap = 10497 if node.extension == "REPEAT" else 33071
-        filtering = 9728 if node.interpolation == "Closest" else 9729
+        closest = node.interpolation == "Closest"
         sampler = len(samplers)
-        samplers.append({"wrapS": wrap, "wrapT": wrap, "magFilter": filtering, "minFilter": filtering})
+        samplers.append({"wrapS": wrap, "wrapT": wrap, "magFilter": 9728 if closest else 9729,
+                         "minFilter": 9984 if closest else 9987})
         texture_ids[key] = len(textures)
         textures.append({"source": image_id, "sampler": sampler})
         return texture_ids[key]
@@ -127,7 +128,7 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
             rgb = rgba[..., :3]
             rgba[..., :3] = np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * np.power(rgb, 1 / 2.4) - 0.055)
         images.append(png(width, height, np.round(rgba * 255).astype(np.uint8).tobytes()))
-        samplers.append({"wrapS": 10497, "wrapT": 10497, "magFilter": 9729, "minFilter": 9729})
+        samplers.append({"wrapS": 10497, "wrapT": 10497, "magFilter": 9729, "minFilter": 9987})
         textures.append({"source": len(images) - 1, "sampler": len(samplers) - 1})
         return len(textures) - 1
 

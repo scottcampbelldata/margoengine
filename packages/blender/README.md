@@ -73,6 +73,11 @@ example, a dielectric may connect only Green to Roughness. The zero
 `metallicFactor` multiplies out any values in Blue, following the
 [glTF metallic-roughness material equations](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#metallic-roughness-material).
 
+Direct and baked textures request mipmaps for minification. Linear image
+textures interpolate within and between mip levels. Closest textures use
+nearest texels and the nearest mip level. Magnification and UV wrapping keep
+the source settings. [glTF sampler filters](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#_sampler_minfilter)
+
 A lamp with HDR emission and a packed ORM map, exported directly (`bake_size=0` proves nothing is baked; `tools/blender-addon/tests/blender_orm.py` runs this in Blender):
 
 ```python
