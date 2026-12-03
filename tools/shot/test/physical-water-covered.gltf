@@ -1,0 +1,243 @@
+{
+  "asset": {
+    "version": "2.0"
+  },
+  "scene": 0,
+  "extras": {
+    "margo": {
+      "worldAnchor": 0,
+      "waterBed": [
+        {
+          "node": 0,
+          "primitive": 0,
+          "triangle": 0
+        }
+      ]
+    }
+  },
+  "scenes": [
+    {
+      "nodes": [
+        0,
+        1
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "Floor",
+      "mesh": 0,
+      "extensions": {
+        "KHR_physics_rigid_bodies": {
+          "collider": {
+            "geometry": {
+              "mesh": 0
+            }
+          }
+        }
+      },
+      "extras": {
+        "margo": {
+          "contact": {
+            "mode": "fixed"
+          }
+        }
+      }
+    },
+    {
+      "name": "Supported tetrahedron",
+      "mesh": 1,
+      "extensions": {
+        "KHR_physics_rigid_bodies": {
+          "collider": {
+            "geometry": {
+              "mesh": 1
+            }
+          }
+        },
+        "EXT_mesh_gpu_instancing": {
+          "attributes": {
+            "TRANSLATION": 4
+          }
+        }
+      },
+      "extras": {
+        "margo": {
+          "contact": {
+            "mode": "supported",
+            "samples": [
+              {
+                "primitive": 0,
+                "vertex": 0,
+                "target": {
+                  "node": 0
+                },
+                "direction": [
+                  0,
+                  -1,
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "translation": [
+        0,
+        0,
+        -1
+      ]
+    }
+  ],
+  "meshes": [
+    {
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0
+          },
+          "indices": 1,
+          "material": 0
+        }
+      ]
+    },
+    {
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 2
+          },
+          "indices": 3,
+          "material": 1
+        }
+      ]
+    }
+  ],
+  "buffers": [
+    {
+      "byteLength": 156,
+      "uri": "data:application/octet-stream;base64,AABAwAAAAAAAAEDAAABAwAAAAAAAAEBAAABAQAAAAAAAAEDAAABAQAAAAAAAAEBAAAABAAIAAQADAAIAAAAAvwAAAADNzMy+AAAAvwAAAAAAAAA/AAAAPwAAAADNzMy+AAAAAAAAgD8AAAAAAAACAAEAAAABAAMAAQACAAMAAgAAAAMAzcxMvwAAAAAAAAAAzcxMPwAAAAAAAAAA"
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 48
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 48,
+      "byteLength": 12
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 60,
+      "byteLength": 48
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 108,
+      "byteLength": 24
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 132,
+      "byteLength": 24
+    }
+  ],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "componentType": 5126,
+      "type": "VEC3",
+      "count": 4,
+      "min": [
+        -3,
+        0,
+        -3
+      ],
+      "max": [
+        3,
+        0,
+        3
+      ]
+    },
+    {
+      "bufferView": 1,
+      "componentType": 5123,
+      "type": "SCALAR",
+      "count": 6
+    },
+    {
+      "bufferView": 2,
+      "componentType": 5126,
+      "type": "VEC3",
+      "count": 4,
+      "min": [
+        -0.5,
+        0,
+        -0.4
+      ],
+      "max": [
+        0.5,
+        1,
+        0.5
+      ]
+    },
+    {
+      "bufferView": 3,
+      "componentType": 5123,
+      "type": "SCALAR",
+      "count": 12
+    },
+    {
+      "bufferView": 4,
+      "componentType": 5126,
+      "type": "VEC3",
+      "count": 2,
+      "min": [
+        -0.800000011920929,
+        0,
+        0
+      ],
+      "max": [
+        0.800000011920929,
+        0,
+        0
+      ]
+    }
+  ],
+  "extensionsUsed": [
+    "KHR_physics_rigid_bodies",
+    "EXT_mesh_gpu_instancing"
+  ],
+  "materials": [
+    {
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.28,
+          0.33,
+          0.38,
+          1
+        ],
+        "metallicFactor": 0
+      }
+    },
+    {
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.85,
+          0.24,
+          0.12,
+          1
+        ],
+        "metallicFactor": 0
+      }
+    }
+  ],
+  "extensionsRequired": [
+    "EXT_mesh_gpu_instancing"
+  ]
+}

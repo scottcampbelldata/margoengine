@@ -34,9 +34,9 @@ interface BedBoundary {
   indices: Uint32Array;
   body: { enabled: boolean; colliders: readonly { isEnabled(): boolean }[] };
   physics: {
-    raycastCollider(
-      collider: object, origin: Vec3, direction: Vec3, options: { maxDistance: number; solid: boolean },
-    ): { point: Vec3; normal: Vec3 } | null;
+    raycast(
+      origin: Vec3, direction: Vec3, options: { maxDistance: number; solid: boolean; excludeSensors: boolean },
+    ): { body: object; point: Vec3; normal: Vec3 } | null;
   };
 }
 
@@ -110,13 +110,12 @@ export function addProductionWater(
       const wave = query.sample(point[0], point[2]);
       if (!wet(wave, point[1])) throw fail('Authored bed face is outside or above the drawn production Water.');
       const origin: Vec3 = [point[0], wave.height, point[2]];
-      const reached = record.body.colliders.some((collider) => {
-        const hit = record.physics.raycastCollider(collider, origin, downward, {
-          maxDistance: wave.height - point[1] + contactWitnessDistance, solid: false,
-        });
-        return hit && Math.abs(hit.point[1] - point[1]) <= contactWitnessDistance && contactWitnessFacesSource(hit.normal, downward);
+      const hit = record.physics.raycast(origin, downward, {
+        maxDistance: wave.height - point[1] + contactWitnessDistance, solid: true, excludeSensors: true,
       });
-      if (!reached) throw fail('The rigid solver did not reach the authored bed face from the drawn Water.');
+      if (hit?.body !== record.body || Math.abs(hit.point[1] - point[1]) > contactWitnessDistance ||
+          !contactWitnessFacesSource(hit.normal, downward))
+        throw fail('The rigid solver did not reach the authored bed face first from the drawn Water.');
     }
   };
   const attached = checks.get(engine) ?? new Set();
