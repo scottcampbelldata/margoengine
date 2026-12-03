@@ -173,6 +173,35 @@ test('Blender every-step CCD metadata reaches the solver for a slow body', async
   }
 });
 
+test('Blender world velocities survive export and start the rigid solver', async () => {
+  const tags = {
+    'margo:body': 'dynamic',
+    'margo:ccd': true,
+    'margo:linearVelocity': [0.25, 0.4, -2.6],
+    'margo:angularVelocity': [0.2, 0.3, 0.4],
+  };
+  const { document } = margoComponents(tagged('Crate', tags));
+  const node = byName(document, 'Crate');
+  const motion = document.nodes[node].extensions.KHR_physics_rigid_bodies.motion;
+  assert.deepEqual(motion.linearVelocity, [0.25, -2.6, -0.4]);
+  assert.deepEqual(motion.angularVelocity, [0.2, 0.4, -0.3]);
+  using physics = new Physics(null, { gravity: [0, 0, 0] });
+  const imported = await applyGLTFPhysics({ asset: new GLTFAsset(document, []), nodes: [] }, { physics });
+  try {
+    const body = imported.bodies.get(node);
+    const start = body.position[1];
+    assert.ok(Math.abs(body.linearVelocity[1] + 2.6) < 1e-6);
+    assert.ok(Math.abs(body.angularVelocity[2] + 0.3) < 1e-6);
+    physics.step();
+    assert.ok(body.position[1] < start - 0.04);
+  } finally {
+    imported.dispose();
+  }
+
+  rejects('Crate', { ...tags, 'margo:linearVelocity': ['0.25', 0.4, -2.6] }, 'three finite components');
+  rejects('Crate', { 'margo:body': 'static', 'margo:angularVelocity': [0.2, 0.3, 0.4] }, 'with a solid collider');
+});
+
 test('a tag that cannot be read names the object and the property', () => {
   rejects(
     'Crate',

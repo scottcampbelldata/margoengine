@@ -92,6 +92,8 @@ const bodies = new Set(['static', 'dynamic', 'kinematic']),
     'margo:density',
     'margo:ccd',
     'margo:ccdEveryStep',
+    'margo:linearVelocity',
+    'margo:angularVelocity',
     'margo:friction',
     'margo:restitution',
     'margo:size',
@@ -229,6 +231,18 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
       trigger = props['margo:trigger'],
       ccd = props['margo:ccd'],
       ccdEveryStep = props['margo:ccdEveryStep'];
+    const worldVelocity = (key: string) => {
+      const value = props[key];
+      if (value === undefined) return undefined;
+      if ((body !== 'dynamic' && body !== 'kinematic') || trigger === true)
+        bad(key, 'on a dynamic or kinematic body with a solid collider');
+      if (!Array.isArray(value) || value.length !== 3 || !value.every(v => typeof v === 'number' && Number.isFinite(Math.fround(v))))
+        bad(key, 'three finite components in Blender world axes');
+      const [x, y, z] = value as Vec3;
+      return [x, z, -y];
+    };
+    const linearVelocity = worldVelocity('margo:linearVelocity'),
+      angularVelocity = worldVelocity('margo:angularVelocity');
     if (trigger !== undefined && typeof trigger !== 'boolean') bad('margo:trigger', 'true or false');
     if (ccd !== undefined && (typeof ccd !== 'boolean' || body !== 'dynamic' || trigger === true))
       bad('margo:ccd', 'true or false on a dynamic body with a solid collider');
@@ -310,16 +324,18 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
       holder[trigger ? 'trigger' : 'collider'] = part;
       if (body === 'dynamic' || body === 'kinematic') {
         const mass = number('margo:mass', Number.MIN_VALUE);
-        physicsData.motion = body === 'kinematic'
-          ? { isKinematic: true }
-          : {
+        physicsData.motion = {
+          ...(linearVelocity === undefined ? {} : { linearVelocity }),
+          ...(angularVelocity === undefined ? {} : { angularVelocity }),
+          ...(body === 'kinematic' ? { isKinematic: true } : {
               ...(mass === undefined ? {} : { mass }),
               ...(ccd === undefined ? {} : {
                 extras: { margo: { ccd, ...(ccdEveryStep === undefined ? {} : { ccdEveryStep }) } },
               }),
-            };
+            }),
+        };
       } else if (props['margo:mass'] !== undefined) bad('margo:mass', 'on a dynamic body (margo:body = dynamic)');
-      if (Object.keys(physicsData).length) extensions.KHR_physics_rigid_bodies = physicsData;
+    if (Object.keys(physicsData).length) extensions.KHR_physics_rigid_bodies = physicsData;
     } else
       for (const key of ['margo:mass', 'margo:density', 'margo:friction', 'margo:restitution', 'margo:size'])
         if (props[key] !== undefined) bad(key, 'on an object with margo:collider or margo:body');
