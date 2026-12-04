@@ -13,6 +13,8 @@ import type {
   PhysicsJoint,
 } from '@margoengine/physics';
 import type { GranularMpmSolver } from '@margoengine/physics/granular-mpm';
+import type { TerrainBed } from '@margoengine/physics/earth';
+import type { ClaySoil } from '@margoengine/physics/terramechanics';
 import type { WrappedRopeSolver } from '@margoengine/physics/wrapped-rope';
 import { margoError } from '../../shared/errors.js';
 import { captureScene, sceneScope } from '../../shared/scene-scope.js';
@@ -161,6 +163,8 @@ export interface GLTFPhysics {
   readonly physics: Physics;
   /** Authoritative material-point samples and rigid reactions, present with `extras.margo.granular`. */
   readonly granular?: GranularMpmSolver;
+  /** Live bed and undrained bearing reactions, present with `extras.margo.clay`. */
+  readonly clay?: { readonly bed: TerrainBed; readonly soil: ClaySoil };
   /** Authoritative line tensions and contact arcs, present with `extras.margo.wrappedRope`. */
   readonly wrappedRope?: WrappedRopeSolver;
   /** The body of each node with a motion or a static collider, by node index. */
@@ -476,13 +480,16 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
   });
   if (!options.physics) await World.load();
   const doc = model.asset.doc as GLTFDocument & Record<string, any>;
-  const metadata = (doc.extras as { margo?: { granular?: unknown; wrappedRope?: unknown } } | undefined)?.margo;
+  const metadata = (doc.extras as { margo?: { granular?: unknown; clay?: unknown; wrappedRope?: unknown } } | undefined)?.margo;
   const granularData = metadata?.granular;
+  const clayData = metadata?.clay;
   const ropeData = metadata?.wrappedRope;
   if (granularData !== undefined && options.physics)
     throw invalid('extras.margo.granular with a caller-owned rigid world');
   if (ropeData !== undefined && (options.physics || granularData !== undefined))
     throw invalid('extras.margo.wrappedRope needs its own rigid world without granular metadata');
+  if (clayData !== undefined && (options.physics || granularData !== undefined || ropeData !== undefined))
+    throw invalid('extras.margo.clay needs its own rigid world without granular or wrapped rope metadata');
   // A mesh asked to be split into convex parts loads the decomposition entry, only then.
   const wantsSplit = (((model.asset.doc as GLTFDocument).nodes ?? []) as NodeDoc[]).some(
     (n: NodeDoc) => n.extensions?.KHR_physics_rigid_bodies?.collider?.extras?.margo?.decomposition === true,
@@ -490,13 +497,15 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
   const decompose = wantsSplit ? (await import('@margoengine/physics/decomposition')).convexDecomposition : null;
   const granularModule = granularData === undefined ? undefined : await import('./granular-physics.js');
   const granular = granularModule && await granularModule.prepareGranularPhysics(model, granularData);
+  const clayModule = clayData === undefined ? undefined : await import('./clay-physics.js');
+  const clay = clayModule?.prepareClayPhysics(model, clayData);
   const ropeModule = ropeData === undefined ? undefined : await import('./wrapped-rope-physics.js');
   const rope = ropeModule?.prepareWrappedRope(ropeData, doc.nodes?.length ?? 0);
   const own = !options.physics,
     nodes = (doc.nodes ?? []) as NodeDoc[],
     committedPoses = nodes.some((node) => node.extensions?.KHR_physics_rigid_bodies?.motion?.extras?.margo?.ccdEveryStep === true),
-    physics = options.physics ?? (granular || rope
-      ? new World(null, { fixedTimestep: granular?.fixedTimestep ?? 1/60, interpolate: false })
+    physics = options.physics ?? (granular || clay || rope
+      ? new World(null, { fixedTimestep: granular?.fixedTimestep ?? clay?.fixedTimestep ?? 1/60, interpolate: false })
       : scope.run(() => World.attach(engine, { interpolate: !committedPoses }))),
     root = ((doc.extensions as any)?.KHR_physics_rigid_bodies ?? {}) as {
       physicsMaterials?: Material[];
@@ -787,6 +796,7 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
     });
   };
   let stopCoupledSolver = () => granular?.soil.dispose();
+  let clayWorld: GLTFPhysics['clay'];
   let wrappedRope: WrappedRopeSolver | undefined;
   const dispose = () => {
     stopCoupledSolver();
@@ -837,6 +847,12 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
     });
     if (granular && granularModule) {
       const driver = granularModule.coupleGranularPhysics(model.name, physics, bodies, granular);
+      scope.run(() => engine.use(driver));
+      stopCoupledSolver = () => { scope.run(() => engine.removePlugin(driver.name)); };
+    }
+    if (clay && clayModule) {
+      const { bed, clay: soil, driver } = clayModule.coupleClayPhysics(model.name, physics, bodies, clay);
+      clayWorld = { bed, soil };
       scope.run(() => engine.use(driver));
       stopCoupledSolver = () => { scope.run(() => engine.removePlugin(driver.name)); };
     }
@@ -917,6 +933,7 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
   return {
     physics,
     ...(granular ? { granular: granular.soil } : {}),
+    ...(clayWorld ? { clay: clayWorld } : {}),
     ...(wrappedRope ? { wrappedRope } : {}),
     bodies,
     joints,

@@ -2022,6 +2022,22 @@ async function coupleAssembly(model, scenery) {
 
 The importer creates one rigid world and advances it and the granular solver from the same fixed clock before drawing. The solver reads the actual imported hull's vertices and friction and transfers its reaction back to that body. Read `assembly.granular` for material-point samples and contact impulses. Bind the model and its scenery before the first draw. The normal contact and swept-pose verification remains active. A granular record takes its own world. Its material points and reaction forces alone supply no drawn soil surface, axle constraint, or load-bearing certificate for a sleeping rigid body. Rendered sediment with changing geometry requires a corresponding surface binding. [Hu et al., MLS-MPM](https://yuanming.taichi.graphics/publication/2018-mlsmpm/) · [Granular solver](../physics/README.md)
 
+### Authored undrained clay
+
+Set `extras.margo.clay` on a rigid assembly with a bed grid and the indices of its swept contact bodies. In this example the bed is ten by eight cells, its position is in Y-up world metres, and the engine solves the rigid assembly at 960 Hz. The bed profile is scalar accessor 7 with 99 vertex heights in row-major order. `bedrock`, when present, is a second scalar accessor on the same grid. The bed and clay step on the same framework clock as the rigid solver. Defaults for omitted material values come from `ClaySoil`. [NAVFAC, *Handbook for Marine Geotechnical Engineering*, chapter 8](https://vulcanhammer.net/wp-content/uploads/2021/06/ada556807.pdf)
+
+```json
+{
+  "terrain": {"columns": 10, "rows": 8, "width": 1.2, "depth": 1, "centre": [0, 0]},
+  "elevations": 7,
+  "contacts": [0],
+  "rate": 4,
+  "material": {"strength": 3200, "gradient": 1600, "density": 1700}
+}
+```
+
+Read `assembly.clay.bed` for the evolving surface and `assembly.clay.soil` for bearing, forces and the sediment ledger. A bed grid needs a corresponding surface binding when its changing geometry is visible. Import one clay record per owned rigid world. Granular and wrapped-rope records also require their own worlds.
+
 ### Authored wrapped ropes
 
 Place `extras.margo.wrappedRope` on the glTF document. Give it `nodes` in rope order, with `node` (a glTF node

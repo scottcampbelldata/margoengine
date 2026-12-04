@@ -356,3 +356,55 @@ test('authored granular glTF drives the same swept body and takes its reaction f
   }
   assert.equal(plugins.size, 0);
 });
+
+test('authored clay glTF shares its yielded bed and contact force with the committed rigid pose', async () => {
+  const { engine, bed, tool } = fixture(.24);
+  bed.nodes[0].matrix[13] = -.3;
+  const plugins = new Map();
+  engine.use = plugin => { plugins.set(plugin.name, plugin); plugin.setup(engine); };
+  engine.removePlugin = name => { const plugin = plugins.get(name); plugins.delete(name); plugin.dispose?.(); };
+  const mesh = tool.nodes[0];
+  mesh.setPosition = ([x, y, z]) => { mesh.position = { x, y, z }; return mesh; };
+  mesh.setQuaternion = rotation => {
+    composeMatrix(Object.values(mesh.position), rotation, [1, 1, 1], mesh.matrix);
+    return mesh;
+  };
+  const authored = tool.asset.doc.nodes[0];
+  authored.extras.margo.contact = { mode: 'dynamic' };
+  const motion = authored.extensions.KHR_physics_rigid_bodies.motion;
+  motion.linearVelocity = [0, -1, 0];
+  motion.extras.margo.ccdEveryStep = true;
+  const clay = {
+    elevations: 0, contacts: [0], rate: 4,
+    terrain: { columns: 25, rows: 25, width: .6, depth: .6 },
+    material: { strength: 220, gradient: 800, density: 1700, waterDensity: 0 },
+  };
+  tool.asset.doc.extras = { margo: { clay } };
+  tool.asset.accessor = () => new Float32Array(1);
+  await assert.rejects(applyGLTFPhysics(tool), /bed profile length/);
+  tool.asset.accessor = () => new Float32Array(26 * 26);
+
+  const dynamics = await applyGLTFPhysics(tool);
+  const support = bindGLTFCollisionSurfaces(bed, dynamics.physics);
+  const moving = bindGLTFCollisionSurfaces(tool, dynamics.physics);
+  try {
+    const actor = dynamics.bodies.get(0);
+    const [driver] = plugins.values();
+    let maximumReaction = 0;
+    for (let frame = 1; frame <= 18; frame++) {
+      driver.onPreUpdate(1 / 60);
+      assert.equal(checkPhysicalFrame(engine, undefined, frame / 60), 2);
+      maximumReaction = Math.max(maximumReaction, dynamics.clay.soil.read(actor.row).force[1]);
+    }
+    assert.equal(dynamics.physics.stepCount, 18 * 2 ** 4);
+    assert.equal(tool.nodes[0].position.y, actor.position[1]);
+    assert.ok(actor.position[1] < .1 && maximumReaction > 20);
+    assert.ok(dynamics.clay.soil.budget().removed > 0);
+    assert.ok(dynamics.clay.bed.elevations().some(height => height < 0));
+  } finally {
+    moving.dispose();
+    support.dispose();
+    dynamics.dispose();
+  }
+  assert.equal(plugins.size, 0);
+});
