@@ -183,6 +183,42 @@ export async function tagModelContacts(bytes, { anchor, direction = [0, -1, 0] }
   return { bytes: joinGLB(parts), anchor: models.get(root).name, taggedMeshes: reached.size };
 }
 
+/**
+ * Seat a certified single-anchor static model on a second certified model's foundation. Placement belongs in the
+ * exported nodes, including a parent if needed. The named receiver must be the scene's live world anchor.
+ */
+export async function tagFoundationSeat(bytes, { foundation, model }) {
+  if (typeof model !== 'string' || !model.trim() || !foundation)
+    throw new TypeError('Seating needs the named foundation model and its exported GLB');
+  const source = splitGLB(bytes), target = splitGLB(foundation);
+  const named = target.json.extras?.margo?.contactModel;
+  if (named !== undefined && named !== model)
+    throw new Error('The requested foundation name disagrees with its authored contact model name');
+  const from = source.json.extras?.margo?.worldAnchor;
+  const into = target.json.extras?.margo?.worldAnchor;
+  for (const [parts, anchor] of [[source, from], [target, into]]) {
+    const fixed = (parts.json.nodes ?? []).filter(node => node.extras?.margo?.contact?.mode === 'fixed');
+    if (!Number.isSafeInteger(anchor) || fixed.length !== 1 || fixed[0] !== parts.json.nodes[anchor] ||
+        fixed[0].mesh === undefined)
+      throw new Error('Seating requires one model-authored mesh anchor in each input');
+  }
+  await Physics.load();
+  using physics = new Physics(null);
+  const a = modelSurfaces(source, physics), b = modelSurfaces(target, physics);
+  const base = a.models.get(from), receiver = b.models.get(into);
+  if (!base || !receiver) throw new Error('Both authored anchors must be visible');
+  verifyPosedOverlap(new Map([...a.bodies, ...b.bodies]));
+  const surfaces = new Map(receiver.records.map(record => [record.body, b.bodies.get(record.body)]));
+  const found = candidates(-1, base.records, surfaces, physics, [0, -1, 0]).get(into);
+  if (!found?.length)
+    throw new Error(`No verified foundation bearing for ${base.name} on ${receiver.name}`);
+  base.metadata.contact = { mode: 'supported', samples: found.map(sample => ({
+    ...sample, target: { model, node: into },
+  })) };
+  delete source.json.extras.margo.worldAnchor;
+  return { bytes: joinGLB(source), source: from, receiver: into, samples: found.length };
+}
+
 async function main(argv) {
   const { positionals, values } = parseArgs({
     args: argv,

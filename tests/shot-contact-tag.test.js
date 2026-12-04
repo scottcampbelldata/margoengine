@@ -6,7 +6,7 @@ import { composeMatrix } from '@margoengine/math/mat4';
 import { Physics } from '@margoengine/physics';
 import { clearMeshSource, setMeshSource } from '../packages/shared/mesh-source.js';
 import { blenderGeometry } from '../tools/shot/bake-model-boundaries.mjs';
-import { tagModelContacts } from '../tools/shot/contact-tag.mjs';
+import { tagFoundationSeat, tagModelContacts } from '../tools/shot/contact-tag.mjs';
 import { checkPhysicalFrame } from '../tools/shot/physical-frame.mjs';
 
 function model(gap = 0) {
@@ -114,6 +114,67 @@ test('automatic GLB contact tagging refuses gaps, overlap and an ambiguous world
   await assert.rejects(tagModelContacts(model(0.02), { anchor: 'Floor' }), /support path.*Top/);
   await assert.rejects(tagModelContacts(model(-0.02), { anchor: 'Floor' }), /interpenetrate/);
   await assert.rejects(tagModelContacts(model(-0.5), { anchor: 'Floor' }), /interpenetrate/);
+});
+
+test('separate certified models share a real foundation and reject a gap or penetration', async () => {
+  const slab = splitGLB(model()), tower = splitGLB(model());
+  slab.json.nodes[0].children = [1];
+  slab.json.nodes[1].mesh = 1;
+  slab.json.nodes[1].translation = [0, -.5, 0];
+  slab.json.extras = {margo:{contactModel:'foundation'}};
+  tower.json.nodes[0].children = [2, 3];
+  const foundation = (await tagModelContacts(joinGLB(slab))).bytes;
+  const source = (await tagModelContacts(joinGLB(tower), {anchor:'Base'})).bytes;
+  const seated = await tagFoundationSeat(source, {foundation,model:'foundation'});
+  const { json, bin } = splitGLB(seated.bytes);
+  const formerAnchor = json.nodes[2].extras.margo.contact;
+  assert.equal(json.extras.margo.worldAnchor, undefined);
+  assert.equal(formerAnchor.mode, 'supported');
+  assert.ok(formerAnchor.samples.length >= 2);
+  assert.ok(formerAnchor.samples.every(sample => sample.target.model === 'foundation' && sample.target.node === 1));
+  assert.deepEqual(bin, splitGLB(source).bin);
+  assert.equal(json.nodes[3].extras.margo.contact.samples[0].target.node, 2);
+
+  for (const [y, message] of [[2.02,/No verified foundation bearing/], [1.98,/interpenetrate/]]) {
+    const offset = splitGLB(source);
+    offset.json.nodes[0].translation[1] = y;
+    await assert.rejects(tagFoundationSeat(joinGLB(offset), {foundation,model:'foundation'}), message);
+  }
+
+  const engine = {store:{hidden:[], tick() {}}, scene:{meshes:new Map()}};
+  using physics = new Physics(null);
+  await assert.rejects(tagFoundationSeat(source,{foundation,model:'other'}),/disagrees with its authored contact model name/);
+  const bindings = [[foundation,'unnamed upload'],[seated.bytes,'tower']].map(([bytes,name]) => {
+    const parts = splitGLB(bytes), geometry = blenderGeometry(parts);
+    const doc = parts.json;
+    const rendered = {engine,root:{name},asset:{doc},primitives:[]};
+    for (const index of doc.nodes[0].children) {
+      const definition = doc.nodes[index], id = engine.scene.meshes.size;
+      const position = doc.nodes[0].translation.map((value, axis) => value + (definition.translation?.[axis] ?? 0));
+      const node = {id,name:definition.name,matrix:composeMatrix(position,[0,0,0,1],[1,1,1],new Float32Array(16))};
+      const primitive = doc.meshes[definition.mesh].primitives[0];
+      const part = {node,nodeIndex:index,vertices:geometry[definition.mesh][0].vertices,
+        indices:Uint32Array.from(readAccessor(parts,primitive.indices).values),definition:primitive};
+      rendered.primitives.push(part);
+      engine.scene.meshes.set(id,node);
+      engine.store.hidden[id] = false;
+      setMeshSource(node,{model:rendered,primitives:[part]});
+    }
+    return {binding:bindGLTFCollisionSurfaces(rendered,physics),doc};
+  });
+  try {
+    assert.equal(checkPhysicalFrame(engine),3);
+    const receiver = bindings[0].doc.extras.margo;
+    receiver.contactModel = 'changed identity';
+    assert.throws(()=>checkPhysicalFrame(engine),/Unresolved physical contact for Base/);
+    receiver.contactModel = 'foundation';
+    const base = [...engine.scene.meshes.values()].find(node=>node.name==='Base');
+    base.matrix[13] += .02;
+    assert.throws(()=>checkPhysicalFrame(engine),/Missing supported contact at Base/);
+  } finally {
+    for (const {binding} of bindings) binding.dispose();
+    for (const node of engine.scene.meshes.values()) clearMeshSource(node);
+  }
 });
 
 test('a downward support witness cannot use a board above it as its bearing', async () => {

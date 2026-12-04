@@ -29,7 +29,10 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
     const { model } = source;
     if (!models.has(model)) {
       models.set(model, new Map());
-      const key = model.root.name;
+      const authoredName = model.asset.doc.extras?.margo?.contactModel;
+      if (authoredName !== undefined && (typeof authoredName !== 'string' || !authoredName.trim()))
+        throw Error('Invalid authored contact model name');
+      const key = authoredName ?? model.root.name;
       names.set(key, names.has(key) ? null : model);
     }
     const node = source.primitives[0].nodeIndex;
