@@ -111,6 +111,14 @@ export function masterArguments({ pattern, size, fps, frames, output, crf = MAST
   ];
 }
 
+/** A shared MP4 clock with an exact tick boundary at each video frame and audio sample. */
+function movieTimescale(fps) {
+  const sampleRate = MASTER_AUDIO.sampleRate;
+  let a = sampleRate, b = fps;
+  while (b) [a, b] = [b, a % b];
+  return (sampleRate / a) * fps;
+}
+
 /** The master's picture settings after its filter: BT.709 tags, x264 High at `crf`, the closed GOP, moov first. */
 const masterVideo = (fps, crf) => [
   ...COLOUR,
@@ -136,6 +144,8 @@ const masterVideo = (fps, crf) => [
   'open-gop=0',
   '-r',
   String(fps),
+  '-movie_timescale',
+  String(movieTimescale(fps)),
   '-movflags',
   '+faststart+write_colr',
 ];

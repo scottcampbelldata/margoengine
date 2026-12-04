@@ -74,6 +74,11 @@ ffprobe. The checks never load the file: the x264 string is found by a chunked s
 audio), padded with silence or cut to the picture's length, and the `audio` check reads its codec, rate, channels and
 length back.
 
+The master sets the MP4 movie timescale to the least common multiple of the video frame rate and the 48 kHz audio
+sample rate. The [FFmpeg MOV/MP4 muxer](https://ffmpeg.org/ffmpeg-formats.html) otherwise uses a 1,000 Hz
+movie clock, whose edit lists can shorten a clip that ends between milliseconds, such as 121 frames at 120 fps.
+The encoder reads the exact duration back from the movie as before.
+
 The engine makes the master's 4:2:0 picture itself (`@margoengine/headless/yuv420`, sharp chroma, left-sited, the
 conversion the `chromaSmear` look check judges): each PNG is decoded, converted on every core but one, and piped to
 ffmpeg as I420, so ffmpeg's scaler never averages a dark needle's block into the fire glow (KB-LOOK-RAIL-CHROMA1).

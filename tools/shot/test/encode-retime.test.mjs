@@ -4,8 +4,33 @@ import { mkdtempSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { editArguments } from '../encode.mjs';
+import { editArguments, masterArguments } from '../encode.mjs';
 import { editSources, editUntil, parseEdit } from '../film.mjs';
+
+test('the MP4 movie clock preserves a fractional-millisecond final frame', () => {
+  const ffmpeg = process.env.MARGO_FFMPEG || 'ffmpeg';
+  const ffprobe = ffmpeg.replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1');
+  const directory = mkdtempSync(join(tmpdir(), 'margo-movie-clock-'));
+  const size = [64, 48];
+  try {
+    for (const [fps, frames] of [[24, 7], [26, 9], [120, 121]]) {
+      const output = join(directory, `${fps}.mp4`);
+      execFileSync(ffmpeg, masterArguments({ size, fps, frames, output }), {
+        input: Buffer.alloc(size[0] * size[1] * 3 / 2 * frames, 128), timeout: 20_000,
+      });
+      const result = execFileSync(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-count_frames',
+        '-show_entries', 'stream=nb_read_frames,r_frame_rate,duration_ts,time_base', '-of', 'json', output], { timeout: 20_000 });
+      const [video] = JSON.parse(result).streams;
+      const [numerator, denominator] = video.time_base.split('/').map(Number);
+      assert.equal(Number(video.nb_read_frames), frames);
+      assert.equal(video.r_frame_rate, `${fps}/1`);
+      assert.equal(Number(video.duration_ts) * numerator * fps, frames * denominator, `duration at ${fps} fps`);
+    }
+  } finally {
+    for (const file of readdirSync(directory)) unlinkSync(join(directory, file));
+    rmdirSync(directory);
+  }
+});
 
 test('a conformed cut displays each selected high-speed frame exactly once in order', () => {
   const ffmpeg = process.env.MARGO_FFMPEG || 'ffmpeg';
