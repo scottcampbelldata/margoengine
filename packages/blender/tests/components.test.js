@@ -102,6 +102,26 @@ test('the real solver drops the crate and the ball onto the floor and holds the 
   gltf.dispose();
 });
 
+test('hidden decomposition meshes keep their indices and the nested dynamic contact tag', () => {
+  const source = tagged('Crate', {
+    'margo:body': 'dynamic', 'margo:collider': 'decomposition',
+    'margo:contact': 'dynamic', 'margo:ccd': true, 'margo:ccdEveryStep': true,
+  });
+  const i = byName(source.document, 'Crate');
+  const owner = source.document.nodes[i];
+  const part = source.document.meshes.push(source.document.meshes[owner.mesh]) - 1;
+  const fixture = { ...source, geometry: [...source.geometry, source.geometry[owner.mesh]] };
+  owner.extras.margo.convexParts = [part];
+  const { document } = margoComponents(fixture);
+  const { extras, extensions } = document.nodes[i];
+  assert.deepEqual(extras.margo.contact, {mode: 'dynamic'});
+  assert.deepEqual(extensions.KHR_physics_rigid_bodies.collider.extras.margo,
+    { decomposition: true, convexParts: [part] });
+  assert.ok(document.nodes.every(node => node.mesh !== part));
+  owner.extras.margo.convexParts = [part + 1];
+  assert.throws(() => margoComponents(fixture), /hidden mesh cells/);
+});
+
 test('an authored continuous-collision body is swept through a fast impact', async () => {
   for (const ccd of [true, false, undefined]) {
     const { document } = margoComponents(tagged('Crate', {

@@ -136,6 +136,11 @@ The nodes reader generates WGSL from validated enums and numeric references, nev
 
 ### Solid structures and attachment points
 
+A mesh hidden in the viewport and render can name its visible owner with `margo:convexPartOf`. The add-on writes
+the cell as mesh geometry without a scene node and lists its mesh index in the owner's `extras.margo.convexParts`.
+The components reader maps those indices into the collider's extras. The [glTF physics reader](../gltf/README.md#rigid-bodies-in-gltf-physics-draft)
+then verifies the partition against the drawn boundary before giving it to the solver.
+
 For a hollow room or passage, model the inside faces, outside faces and the returns around each opening in Blender. Give the pressure shell or other stationary structure `margo:collider = mesh` and `margo:contact = fixed`. One world reference is permitted in the scene. The static component importer registers mesh-only scenes with physics. A triangle mesh preserves an opening through an object.
 
 On a second mesh, set `margo:collider = mesh`, `margo:contact = attached` (or `supported`), and `margo:contactTarget` to the unique object name of its receiver in the same model. Set `margo:contactPoints` to a flat numeric array. Each group of six gives a vertex position in exported mesh-local glTF coordinates (metres, Y up) and a unit direction toward the receiver in the physics world's axes. For example, a mounting foot at the local origin resting on a deck uses `[0, 0, 0, 0, -1, 0]`. Author a point at each intended bearing or mounting foot. The importer resolves these positions after export vertex splitting and serializes their primitive, vertex and receiver node indices. A missing vertex, ambiguous receiver or duplicate structural root fails conversion. The frame verifier checks the live posed surfaces through the physics package. Fixed directions in this format suit stationary structures. Positions must survive export at float32 precision.

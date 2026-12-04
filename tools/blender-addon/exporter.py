@@ -825,6 +825,31 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
                         del node["children"]
     for node in nodes:
         del node["id"]
+    # A hidden collision cell contributes geometry to its owner's collider with no drawable node.
+    for cell in context.scene.objects:
+        if "margo:convexPartOf" not in cell:
+            continue
+        label = f"Collision cell '{cell.name}'"
+        owner_name = cell["margo:convexPartOf"]
+        owner = context.scene.objects.get(owner_name) if isinstance(owner_name, str) else None
+        source = node_of.objects.get(owner.as_pointer()) if owner else None
+        if not source or "mesh" not in source[1] or owner.get("margo:collider") != "decomposition":
+            raise ValueError(f"{label}: margo:convexPartOf must name an exported decomposition collider")
+        if cell.type != "MESH" or not cell.hide_render or cell.visible_get(view_layer=context.view_layer):
+            raise ValueError(f"{label}: use a mesh hidden in the viewport and render")
+        if cell.modifiers or cell.data.shape_keys or any(slot.material for slot in cell.material_slots):
+            raise ValueError(f"{label}: apply modifiers and remove shape keys and materials")
+        if any(abs(cell.matrix_world[row][col] - owner.matrix_world[row][col]) > 1e-6
+               for row in range(4) for col in range(4)):
+            raise ValueError(f"{label}: the cell and owner need the same local reference frame")
+        primitives = pack(cell, cell.data, ())
+        if not primitives:
+            raise ValueError(f"{label}: no authored triangles")
+        parts = source[1]["extras"]["margo"].setdefault("convexParts", [])
+        if len(parts) == 1024:
+            raise ValueError(f"Object '{owner.name}': at most 1024 convex parts are supported")
+        parts.append(len(geometry))
+        geometry.append(primitives)
     shapes = {key: value for key, value in (("curves", extra.curves), ("pointClouds", extra.points), ("volumes", extra.volumes)) if value}
     if not geometry and not shapes:
         raise ValueError("No visible mesh triangles to export")

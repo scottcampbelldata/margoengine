@@ -21,7 +21,7 @@ import type { WrappedRopeSolver } from '@margoengine/physics/wrapped-rope';
 import { margoError } from '../../shared/errors.js';
 import { captureScene, sceneScope } from '../../shared/scene-scope.js';
 import type { GLTFDocument, GLTFPrimitive } from '../../shared/gltf.js';
-import { packPrimitive } from './pack.js';
+import { packed, packPrimitive } from './pack.js';
 import { registerAuthoredHull } from './live-rigid-boundary.js';
 import type { PBRModel } from './pbr.js';
 
@@ -637,7 +637,7 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
       list = mesh.primitives
         .filter((p: GLTFPrimitive) => (p.mode ?? 4) >= 4)
         .flatMap((p: GLTFPrimitive) =>
-          packPrimitive(model.asset, p).map(({ vertices, indices }) => {
+          (packed.get(p) ?? packPrimitive(model.asset, p)).map(({ vertices, indices }) => {
             const positions = new Float32Array((vertices.length / 20) * 3);
             // The 80-byte vertex of gltf/pbr begins with its position.
             for (let v = 0, o = 0; o < vertices.length; v += 3, o += 20) positions.set(vertices.subarray(o, o + 3), v);

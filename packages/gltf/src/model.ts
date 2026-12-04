@@ -6374,6 +6374,25 @@ export function parsePreparedPBR(
       throw new TypeError('Prepared PBR requires a static scene');
     const asset = new GLTFAsset(doc, [], undefined, {}, undefined, maxNodes);
     asset.partVertices = partVertices;
+    // Keep referenced collision geometry available to the physics reader without adding it to the draw list.
+    for (const node of doc.nodes ?? []) {
+      const parts = (node.extensions?.KHR_physics_rigid_bodies as {
+        collider?: { extras?: { margo?: { convexParts?: unknown } } };
+      } | undefined)?.collider?.extras?.margo?.convexParts;
+      if (!Array.isArray(parts) || parts.length > 1024) continue;
+      for (const index of new Set(parts)) {
+        if (!Number.isSafeInteger(index) || index < 0) continue;
+        const mesh = doc.meshes?.[index];
+        if (!mesh || geometry[index]?.length !== mesh.primitives.length) continue;
+        for (const [i, primitive] of mesh.primitives.entries()) {
+          if (packed.has(primitive)) continue;
+          const given = geometry[index][i];
+          const cells = Array.isArray(given) ? given as readonly PreparedGeometry[] : [given as PreparedGeometry];
+          for (const cell of cells) validatePreparedGeometry(cell);
+          packed.set(primitive, cells);
+        }
+      }
+    }
     model = new PBRModel(instance, asset, images, geometry);
     engineRuntime(instance).use(model);
     return model;

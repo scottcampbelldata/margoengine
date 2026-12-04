@@ -250,6 +250,12 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
       bad('margo:ccdEveryStep', 'true or false on a body with margo:ccd enabled');
     let shape = text('margo:collider', shapes);
     if (!shape && (body || trigger)) shape = 'box';
+    const convexParts = margo?.convexParts;
+    if (convexParts !== undefined &&
+        (shape !== 'decomposition' || trigger || !Array.isArray(convexParts) ||
+          !convexParts.length || convexParts.length > 1024 || new Set(convexParts).size !== convexParts.length ||
+          convexParts.some(mesh => !Number.isSafeInteger(mesh) || !asset.geometry[mesh] || mesh === node.mesh)))
+      bad('margo:convexPartOf', 'hidden mesh cells of a solid decomposition collider');
     if (shape) {
       if (typeof node.mesh !== 'number') bad('margo:collider', 'on a mesh object (the collider is sized by the mesh)');
       const fromMesh = meshShapes.has(shape);
@@ -308,6 +314,7 @@ export function margoComponents(asset: MargoAsset): MargoComponentsDocument {
           margo: {
             ...(density !== undefined ? { density } : {}),
             ...(shape === 'decomposition' ? { decomposition: true } : {}),
+            ...(convexParts === undefined ? {} : { convexParts }),
           },
         };
       // Off centre by more than float noise in the exported vertices.
