@@ -1988,6 +1988,8 @@ For a part that falls through air and lands, author `extras.margo.contact: { mod
 
 The same glTF mesh can have different materials on the sides and ends of a part. At a material seam the solver point can belong to an edge of one primitive while the adjoining primitive supplies the outward face. The verifier requires both primitives in the same mesh to meet that solver point within the existing 0.1 mm geometric tolerance. This uses the per-primitive material and geometry rules of the [Khronos glTF specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#meshes).
 
+At a closed edge or vertex, a ray formed by offsetting the solver point can round past an incident triangle. The verifier also checks the nearest closed triangle and its geometric winding at the solver point, using the same 0.1 mm tolerance and facing requirement. A back face or a separate nearby surface still fails. [Ericson, *Real-Time Collision Detection*, §5.1.5](https://realtimecollisiondetection.net/books/rtcd/toc/)
+
 After binding the scene's surfaces, a film runner can verify declared support and attachment contacts on the posed geometry before accepting each frame.
 
 ```js

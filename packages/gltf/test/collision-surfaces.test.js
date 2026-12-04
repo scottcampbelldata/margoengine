@@ -22,6 +22,22 @@ test('an exact solver point can bear at the seam between two material primitives
   assert.equal(hitsDrawnSolverContact(side, [side, cap], [.001, 0, .35], down, .005), false);
 });
 
+test('a facing closed edge certifies the solver point when its ray rounds past the corner', () => {
+  const make = (points, order = [0, 1, 2]) => ({
+    positions: Float32Array.from(points.flatMap((point) => Array.from(point))),
+    indices: Uint32Array.from(order), version: () => 0,
+  });
+  const corner = [1.229522705078125, 3.061000108718872, -0.00210851919837296];
+  const side = make([corner, [1.2235185, 2.8651478, 0.002338025], [1.2492193, 3.0600586, 0.01023669]]);
+  const top = make([[1.2262777, corner[1], -0.007830942], corner, [1.2379439, corner[1], -0.003556793]]);
+  const direction = [-0.00019331602, -0.99997520447, 0.00703698723];
+  assert.equal(hitsDrawnSolverContact(side, [side, top], corner, direction, .005), true);
+  const upturned = make(Array.from({length: 3}, (_, i) => top.positions.slice(3 * i, 3 * i + 3)), [0, 2, 1]);
+  assert.equal(hitsDrawnSolverContact(side, [side, upturned], corner, direction, .005), false);
+  const raised = make(Array.from({length: 3}, (_, i) => [top.positions[3 * i], corner[1] + .0004, top.positions[3 * i + 2]]));
+  assert.equal(hitsDrawnSolverContact(side, [side, raised], corner, direction, .005), false);
+});
+
 test('model-authored surface collisions follow the rendered pose, ancestors and openings and reject missing evidence',async()=>{
   await Physics.load();
   using world=new Physics(null,{gravity:[0,-9.81,0]});

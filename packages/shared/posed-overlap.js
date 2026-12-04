@@ -62,15 +62,24 @@ export function hitsPosedSurface(record, origin, direction, far) {
 export function hitsDrawnSolverContact(record, surfaces, point, direction, far) {
   const origin = point.map((value, axis) => value - 0.002 * direction[axis]);
   if (hitsPosedSurface(record, origin, direction, far)) return true;
-  if (surfaces.length < 2 || !hierarchy(record).closestPointToPoint(point, { maxDistance: tolerance })) return false;
-  // A triangle edge can report the contact for one material even when the facing surface is the adjoining material.
-  // Keep the proof at the solver's point. Another surface elsewhere on the same model cannot certify it.
+  const nearest = hierarchy(record).closestPointToPoint(point, { maxDistance: tolerance });
+  if (!nearest) return false;
+  if (facesContact(record, nearest, direction)) return true;
+  // A ray through a vertex can round outside an incident face. The solver point itself still lies on the closed face.
+  // Check the actual nearest triangle and its winding within the same witness tolerance, including adjacent materials.
   return surfaces.some(surface => {
     if (surface === record) return false;
     const hit = hierarchy(surface).raycastFirst({ origin, direction }, { far, side: 'front' });
-    if (!hit || dot(hit.faceNormal, direction) >= -0.5) return false;
-    return Math.hypot(...diff(hit.point, point)) <= tolerance;
+    if (hit && dot(hit.faceNormal, direction) < -0.5 && Math.hypot(...diff(hit.point, point)) <= tolerance) return true;
+    const closest = hierarchy(surface).closestPointToPoint(point, { maxDistance: tolerance });
+    return !!closest && facesContact(surface, closest, direction);
   });
+}
+
+function facesContact(record, hit, direction) {
+  const [a, b, c] = triangle(record, 3 * hit.faceIndex);
+  const normal = cross(diff(b, a), diff(c, a));
+  return dot(normal, direction) < -0.5 * Math.hypot(...normal);
 }
 function surfacesCross(a,b) {
   let penetrating = false;
