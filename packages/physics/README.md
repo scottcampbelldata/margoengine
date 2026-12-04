@@ -10543,6 +10543,11 @@ links [its help](https://margoengine.com/errors#pipe-hydraulics).
   rotates under its weight, water ballast and buoyancy. This is a still-water, single-gate approximation with a
   lumped damping coefficient. It leaves out waves, slosh dynamics, air compression and leakage between gates.
   [Sammarco et al., MOSE prototype gate response, Coastal Engineering (2024)](https://doi.org/10.1016/j.coastaleng.2024.104623)
+- **Saturated soil.** `consolidationColumn` applies a drop in head at either or both faces of a confined
+  layer whose total vertical load stays constant. It returns the evolving pore-pressure loss and settlement
+  relative to a fixed bottom. It assumes one-dimensional drainage, small reversible strain and a homogeneous,
+  saturated soil. Use a finer output schedule to resolve early behavior.
+  [Biot, General Theory of Three-Dimensional Consolidation, §IV (1941)](https://doi.org/10.1063/1.1712886)
 - **Open channels.** `hydraulicJump` (Belanger's conjugate depth, the head lost, Hager, Bremen and Kawagoshi's roller length,
   alpha 20 in a wide channel and 12.5 for y1 / `width` 0.1 to 0.7 when a width is given, NaN with `rollerFitted` false
   where the fit gives none: below F1 about 1.50 wide, and past y1 / `width` 0.7, Chow's jump type), `criticalDepth`, `specificEnergy`, `froudeNumber` and Manning's `normalDepth` for rectangles and
@@ -10558,6 +10563,15 @@ const frames = pneumaticGate({
   valves: [{ from: 10, to: 22, gaugePressure: 140_000 }],
 });
 console.log(frames.at(-1)?.angle);
+```
+
+```js
+import { consolidationColumn } from '@margoengine/physics/hydraulics';
+const drawdown = consolidationColumn({
+  thickness: 12, diffusivity: 1e-5, compressibility: 1.4e-8, bottomDrawdown: 9,
+  times: [0, 1e4, 1e5, 1e6, 1e7, 1e8],
+});
+console.log(drawdown.at(-1)?.settlement);
 ```
 
 - **Pipe transients.** `pipeTransient(input, seconds)` runs water hammer and column separation in a

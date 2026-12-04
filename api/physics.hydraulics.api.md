@@ -26,6 +26,25 @@ export interface BellowsInput {
     readonly gap?: number;
 }
 
+export interface ConsolidationColumnFrame {
+    readonly time: number;
+    readonly drawdown: readonly number[];
+    readonly displacement: readonly number[];
+    readonly settlement: number;
+}
+
+export interface ConsolidationColumnInput {
+    readonly thickness: number;
+    readonly diffusivity: number;
+    readonly compressibility: number;
+    readonly topDrawdown?: number;
+    readonly bottomDrawdown?: number;
+    readonly density?: number;
+    readonly cells?: number;
+    readonly times: readonly number[];
+    readonly signal?: AbortSignal;
+}
+
 export interface ElasticPipe {
     readonly diameter: number;
     readonly wallThickness: number;
@@ -461,6 +480,8 @@ export interface Water extends Liquid {
 }
 
 export function ballValveOpening(open: number): number;
+
+export function consolidationColumn(input: ConsolidationColumnInput): readonly ConsolidationColumnFrame[];
 
 export function criticalDepth(unitDischarge: number, gravity?: number): number;
 

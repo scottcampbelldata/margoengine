@@ -79,6 +79,9 @@ export {
 } from './ram.js';
 export { pneumaticGate, type GateValveInterval, type PneumaticGateFrame, type PneumaticGateInput } from './pneumatic-gate.js';
 export {
+  consolidationColumn, type ConsolidationColumnFrame, type ConsolidationColumnInput,
+} from './consolidation-column.js';
+export {
   type NetworkLink,
   type NetworkNode,
   type NetworkSolution,

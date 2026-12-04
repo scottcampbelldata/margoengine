@@ -78,7 +78,10 @@ function submerged(rect: readonly Point[], level: number, s: number, c: number) 
     area += cross;
     along += cross * (a[0] + b[0]);
     up += cross * (a[1] + b[1]);
-    polar += cross * (a[0] ** 2 + a[0] * b[0] + b[0] ** 2 + a[1] ** 2 + a[1] * b[1] + b[1] ** 2);
+    polar += cross * (
+      a[0] * a[0] + a[0] * b[0] + b[0] * b[0] +
+      a[1] * a[1] + a[1] * b[1] + b[1] * b[1]
+    );
   }
   return { area: area / 2, horizontalMoment: (along * c - up * s) / 6, polar: polar / 12 };
 }
