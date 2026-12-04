@@ -23,3 +23,35 @@ export function productionProof(input, { at, seconds = 1 } = {}) {
   delete shot.probePool;
   return { file, first, count };
 }
+
+/** Plan opening, middle and closing picture checks alongside a short moving production proof. */
+export function productionPreflight(input, options) {
+  const motion = productionProof(input, options);
+  const { fps, seconds, from = 0 } = input.shot;
+  const frames = Math.round(seconds * fps);
+  const reviewFrames = { opening: 0, middle: Math.floor(frames / 2), closing: frames - 1 };
+  const pictures = [];
+  for (const [name, frame] of Object.entries(reviewFrames)) {
+    if (frame >= motion.first && frame < motion.first + motion.count) {
+      const time = (frame - motion.first) / fps;
+      if (!Object.values(motion.file.shot.probes).includes(time)) motion.file.shot.probes[name] = time;
+      continue;
+    }
+    const file = structuredClone(input);
+    const shot = file.shot;
+    shot.id += '-preflight-' + name;
+    shot.from = from + frame / fps;
+    shot.seconds = 1 / fps;
+    shot.probes = { [name]: 0 };
+    const own = Object.entries(input.shot.probes ?? {})
+      .find(([label, time]) => Math.round(time * fps) === frame && shot.probeLookBounds?.[label]);
+    const bounds = own && shot.probeLookBounds[own[0]];
+    delete shot.probeLookBounds;
+    if (bounds) shot.probeLookBounds = { [name]: bounds };
+    // Still pictures have no adjoining or pooled frames; the full shot retains those checks.
+    delete shot.moving;
+    delete shot.probePool;
+    pictures.push({ name, frame, file });
+  }
+  return { reviewFrames, pictures, motion };
+}

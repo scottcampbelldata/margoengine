@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { productionProof } from '../tools/shot/production-proof.mjs';
+import { productionPreflight, productionProof } from '../tools/shot/production-proof.mjs';
 import { parseShot, shotFrames } from '../tools/shot/shot-file.mjs';
 
 const source = {
@@ -27,4 +27,29 @@ test('a production proof cannot select a missing moment or fewer than three fram
   assert.throws(() => productionProof(source, { at: 6 }), /inside the source shot/);
   assert.throws(() => productionProof(source, { seconds: 0 }), /positive window/);
   assert.equal(productionProof(source, { at: 0, seconds: 0.01 }).count, 3);
+});
+
+test('preflight covers the original opening, middle and closing without rendering a full shot', () => {
+  const plan = productionPreflight(source, { at: 3, seconds: 0.6 });
+  assert.deepEqual(plan.reviewFrames, { opening: 0, middle: 90, closing: 179 });
+  assert.deepEqual(plan.pictures.map(({ name, frame }) => [name, frame]), [['opening', 0], ['closing', 179]]);
+  const original = shotFrames(parseShot(source)).filter(frame => frame.kept !== null);
+  for (const { name, frame, file } of plan.pictures) {
+    assert.deepEqual(file.shot.probes, { [name]: 0 });
+    const window = shotFrames(parseShot(file));
+    assert.equal(window.filter(item => item.kept === null).length, 60 + frame);
+    assert.deepEqual(window.filter(item => item.kept !== null).map(item => item.time), [original[frame].time]);
+    assert.deepEqual(file.shot.size, source.shot.size);
+    assert.deepEqual(file.shot.page, source.shot.page);
+  }
+  assert.equal(plan.motion.count, 18);
+  assert.equal(plan.motion.first + Math.round(plan.motion.file.shot.probes.during * 30), 90);
+  assert.equal(source.shot.probes, undefined);
+});
+
+test('preflight includes a review frame inside the motion window as a look probe', () => {
+  const plan = productionPreflight(source, { at: 2.9, seconds: 0.6 });
+  assert.equal(plan.motion.first + Math.round(plan.motion.file.shot.probes.middle * 30), 90);
+  assert.equal(plan.pictures.length, 2);
+  assert.throws(() => productionPreflight(source, { at: 6 }), /inside the source shot/);
 });

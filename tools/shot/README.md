@@ -47,13 +47,16 @@ Follow these steps on each production. The film planner prints them with the exa
 1. **Certify assets at intake.** Export the Blender source through the Margo add-on and reopen the GLB. Keep the mesh,
    collision boundaries, dimensions and material properties together. Confirm `extras.margo.contact`,
    `worldAnchor` and Khronos physics colliders as applicable. Run the production contact and continuous-motion
-   checks on the relevant assembly. For scanned materials that minify on screen, check for mipmapped samplers
+   checks where the assets meet in the assembled scene, with the actual surfaces the viewer will see.
+   For scanned materials that minify on screen, check for mipmapped samplers
    such as glTF `LINEAR_MIPMAP_LINEAR` (9987). Save the checked export and its evidence on the NAS.
-2. **Prove each new action in motion.** Use a short production shot around the hardest contact or visual transition,
-   with probes before, during and after it. Review the moving result at full and phone size before queuing the complete
-   take. `productionProof` in `tools/shot/production-proof.mjs` derives a short shot while preserving the original
-   physics pre-roll and the exact camera clock. Use the normal contact, movement and look checks. Keep failed evidence and fix the owning asset or
-   package. A probe cannot replace the final moving shot.
+2. **Check the picture and prove the action before the full render.** Review the opening, middle and closing
+   frames and a short production shot around the hardest contact or visual transition at full and phone size.
+   Use `productionPreflight(shotFile, { at, seconds })` in `tools/shot/production-proof.mjs` for the picture plans
+   and moving proof. The plans preserve the source clock and physics pre-roll. When the moving proof includes a
+   review frame, its probes cover that frame without a separate still. Run the normal contact, movement and look
+   checks. Keep failed evidence and fix the owning asset or package before spending time on the full render.
+   The full take still needs its own continuous-motion and picture verification.
 3. **Freeze the production's inputs.** Use one snapshot from verified public main, with pinned dependencies,
    asset hashes and capture settings. Fix reusable defects in their owning package with a regression case. Use
    `film.mjs affected --snapshot` with a newer built snapshot to identify shots affected by the change before revising

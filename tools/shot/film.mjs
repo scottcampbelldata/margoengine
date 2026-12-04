@@ -442,8 +442,8 @@ const reviewClock = (frame, fps) => {
 
 function printProductionWorkflow(blocks, fps) {
   console.log('Film production workflow (tools/shot/README.md)');
-  console.log('1. Certify new assets. Read back Blender export tags, check physical contacts and check texture samplers.');
-  console.log('2. Prove new action in motion. Run a short production capture around the difficult contact at full and phone sizes.');
+  console.log('1. Certify new assets. Read back Blender export tags, check texture samplers and verify contacts in the assembled scene.');
+  console.log('2. Check the opening, middle and closing before the full render. Prove critical action in motion at full and phone sizes.');
   console.log('3. Freeze the verified public-main baseline and asset hashes. Fix defects in the owning package and re-render affected shots.');
   console.log('4. Time narration early and deliver each checked review block. Overlap its encode with the next capture.');
   for (const { number, from, to } of blocks)

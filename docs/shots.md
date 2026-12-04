@@ -267,7 +267,10 @@ probe frame.
 ## Film production workflow
 
 Start each film with the [four-step production workflow](../tools/shot/README.md#film-production-workflow).
-The film planner prints the steps and shows the exact one-minute review blocks. The render and assembly
+The film planner prints the steps and shows the exact one-minute review blocks.
+Use `productionPreflight` to check the opening, middle and closing picture and the critical moving action before
+rendering the full shot. The complete production render still runs its own contact, motion and picture checks.
+The render and assembly
 commands accept `--block <n>` to work on one block at a time. Each block uses the matching interval of the
 full mix and the same source verification as the complete assembly.
 
