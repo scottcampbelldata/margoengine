@@ -2626,6 +2626,8 @@ The wake is the deep-water pattern; see docs/limits.md for shallow water and the
 `@margoengine/water/exclusions` cuts moving interior volumes out of a `Water` draw.
 
 With `addProductionWater`, a glTF bed can declare fixed dry volumes in top-level `extras.margo.waterExclusions`. Use the same records as `WaterExclusions`, in the loaded bed’s world metres and Y-up axes. For example, `[{ "position": [0, 0, 3], "halfSize": [1, 1, 1] }]` clears a two-metre cube beside a sectioned bed. Omit the property to draw the uncut surface. Put the bed’s immersed witnesses outside any excluded volume, since the production check still samples actual visible water above them. The ordinary exclusion render and query paths agree about which points are dry.
+
+`WaveQuery.capture(water)` retains the dry-volume poses uploaded for the last draw. A hit whose displaced world point lies inside one of those volumes is omitted from `sample`, `heightAt`, `normalAt` and `velocityAt`, matching the fragment coverage. `WaterExclusions.contains(point)` reads the current authored pose. Call `engine.render()` after moving or disposing an exclusion to include the change in new captures. Earlier captures keep their original poses. [WGSL fragment discard](https://www.w3.org/TR/WGSL/#discard-statement)
 Place each volume within the hull. Start with XYZ half-extents in metres and trim the
 box with local planes where the hull narrows. Each plane keeps
 `nx*x + ny*y + nz*z <= offset` with a positive offset, so the local origin stays

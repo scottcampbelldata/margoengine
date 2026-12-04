@@ -1,4 +1,5 @@
 import type { PassContext } from '@margoengine/core/extension';
+import type { QueryState } from './query-state.js';
 
 type Context = Extract<PassContext, { backend: 'webgpu' }>;
 // Optional entries own their shaders, simulation and resources. The root only composes registered effects.
@@ -17,6 +18,7 @@ export interface SurfaceExclusion {
   shader(group: number, binding: number): string;
   resource(): GPUBufferBinding;
   contains(point: ArrayLike<number>): boolean;
+  submitted(): QueryState['excludes'];
 }
 export const surfaceExclusions = new WeakMap<object, SurfaceExclusion>();
 

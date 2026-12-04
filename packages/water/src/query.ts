@@ -141,6 +141,7 @@ export class WaveQuery {
     private readonly coast?: Coast,
     private readonly fft?: { data: Float32Array; resolution: number; lengths: readonly number[] },
     private readonly regularBounds?: readonly [number, number, number, number],
+    private readonly excludes?: (point: ArrayLike<number>) => boolean,
   ) {}
   /** Capture after engine.render(). Concurrent captures are independent; abort, disposal and restoration reject. */
   static async capture(source: Water | FFTOcean, options: { signal?: AbortSignal } = {}): Promise<WaveQuery> {
@@ -299,6 +300,7 @@ export class WaveQuery {
         coast,
         fieldCopy ? { data: floats(fieldCopy), resolution: state.resolution!, lengths: state.lengths! } : undefined,
         extent && [values[128] - extent[0], values[129] - extent[1], values[128] + extent[0], values[129] + extent[1]],
+        state.excludes,
       );
     } catch (error) {
       signal?.throwIfAborted();
@@ -360,7 +362,7 @@ export class WaveQuery {
         const base = [interpolate(3), interpolate(7)];
         const box = this.regularBounds;
         if (box && (base[0] < box[0] || base[0] > box[2] || base[1] < box[1] || base[1] > box[3])) continue;
-        if (this.dry(base[0], base[1])) continue;
+        if (this.dry(base[0], base[1]) || this.excludes?.([x, height, z])) continue;
         let normal = unit([interpolate(4), interpolate(5), interpolate(6)]);
         if (this.fft) normal = this.fftNormal(base[0], base[1]);
         const ux = v[q] - v[p],

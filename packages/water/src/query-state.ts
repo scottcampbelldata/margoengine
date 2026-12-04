@@ -17,6 +17,7 @@ export interface QueryState {
   resources?: GPUBindingResource[];
   extraBindings?: GPUBindGroupEntry[];
   extraVelocity?: string[];
+  excludes?: (point: ArrayLike<number>) => boolean;
   coast?: WaterSolver;
   still?: boolean;
   resolution?: number;

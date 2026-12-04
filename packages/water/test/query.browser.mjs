@@ -19,11 +19,14 @@ const observation = (await readFile(new URL('./data/46042-20230101.txt', import.
   .split(/\s+/)
   .map(Number);
 try {
-  const result = await browser.page.evaluate(async (windSpeed) => {
+  const result = await browser.page.evaluate(async ({ windSpeed, exclusionOnly }) => {
     const { EngineKernel } = await import('/packages/core/dist/index.js');
     const { Water } = await import('/packages/water/dist/index.js');
     const { FFTOcean } = await import('/packages/water/dist/fft.js');
     const { WaveQuery } = await import('/packages/water/dist/query.js');
+    const { WaterExclusions } = await import('/packages/water/dist/exclusions.js');
+    const { projectPoint } = await import('/packages/math/dist/mat4.js');
+    const { waitForPipelines } = await import('/scripts/support/gpu-ready.js');
     const canvas = document.createElement('canvas');
     canvas.width = 192;
     canvas.height = 128;
@@ -77,6 +80,54 @@ try {
       output.destroy();
       return { data, row: texture.width * 4 };
     };
+    // Sample known world points in the actual submitted surface coverage, without requiring any post effects.
+    const surface = Water.attach(engine, {
+      size: [30, 30],
+      segments: 19,
+      waves: [{ direction: [1, 0], amplitude: 0, wavelength: 6 }],
+    });
+    const render = async () => {
+      engine.render({ delta: 0 });
+      await d.queue.onSubmittedWorkDone();
+    };
+    const points = [0, 3];
+    const snapshots = [];
+    const coverage = [];
+    const capture = async (draw) => {
+      if (draw) await waitForPipelines(render);
+      const submission = surface.surfaceTexture;
+      const { data, row } = await readSampleable(submission);
+      coverage.push(points.map((x) => {
+        const p = projectPoint(engine.camera.matrix, x, 0, 0, submission.width, submission.height);
+        return data[Math.floor(p.y) * row + 4 * Math.floor(p.x)] > 0.95;
+      }));
+      snapshots.push(await WaveQuery.capture(surface));
+    };
+    await capture(true);
+    const cavity = WaterExclusions.attach(engine, {
+      surface,
+      volumes: [{ halfSize: [1.15, 0.9, 1.25], planes: [[0.35, 0, 1, 0.75]] }],
+    });
+    await capture(false);
+    await capture(true);
+    cavity.setPose(0, [3, 0, 0], [0, 0, 0.2, 1]);
+    await capture(false);
+    await capture(true);
+    cavity.setPose(0, [0, 0, 0]);
+    await capture(true);
+    cavity.dispose();
+    await capture(true);
+    const cavities = {
+      coverage,
+      queried: snapshots.map((query) => points.map((x) => query.sample(x, 0) !== undefined)),
+    };
+    surface.dispose();
+    if (exclusionOnly) {
+      const validation = await d.popErrorScope();
+      d.createShaderModule = compile;
+      engine.dispose();
+      return { cavities, validation: validation?.message ?? null };
+    }
     const read = async (texture) => {
       const row = Math.ceil((texture.width * 16) / 256) * 256;
       const buffer = d.createBuffer({
@@ -373,11 +424,16 @@ return Probe(vec4f(i.world,1),vec4f(${fft ? 'oceanAt(i.base).normal' : 'normaliz
     texture.destroy();
     d.createShaderModule = compile;
     engine.dispose();
-    return { reports, validation: validation?.message ?? null };
-  }, observation[6]);
+    return { reports, cavities, validation: validation?.message ?? null };
+  }, { windSpeed: observation[6], exclusionOnly: process.argv.includes('--submitted-exclusions') });
   assert.equal(result.validation, null);
   assert.deepEqual(errors, []);
-  for (const row of result.reports) {
+  assert.deepEqual(result.cavities.coverage,
+    [[true, true], [true, true], [false, true], [false, true], [true, false], [false, true], [true, true]],
+    'The drawn water coverage follows the submitted poses, rewind and disposal.');
+  assert.deepEqual(result.cavities.queried, result.cavities.coverage,
+    'Wave captures agree with the last drawn dry volume and remain independent after a move or disposal.');
+  for (const row of result.reports ?? []) {
     assert.ok(row.count > 30, JSON.stringify(row));
     // Folded triangles choose the topmost hit; the raster oracle uses the same overhead ray.
     assert.ok(row.maxHeight < 0.002, JSON.stringify(row));

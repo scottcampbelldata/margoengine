@@ -32,8 +32,8 @@ export { farGridSettings, farReach, farRing, farRings, farWedge, horizonDistance
 export { BREAKER_GAMMA, breakerDepth, contourSegments, type BreakerWave, type TerrainHeights } from './breaker.js';
 import { applyView, ViewStates } from '../../shared/view-rect.js';
 import { ggxDenominatorOf } from '../../shared/light-terms.js';
-import { queryStates, riverKernels, surfacePasses, waterSolvers, type WaterSolver } from './query-state.js';
-import { surfaceEffects } from './surface-effects.js';
+import { queryStates, riverKernels, surfacePasses, waterSolvers, type QueryState, type WaterSolver } from './query-state.js';
+import { surfaceEffects, surfaceExclusions } from './surface-effects.js';
 import { unitLight } from '../../shared/unit-light.js';
 import { linearHdr } from '../../shared/hdr-format.js';
 import { seaState, streakCoverage, whitecapCoverage, windSea, type WindSea } from './sea-state.js';
@@ -1585,6 +1585,7 @@ interface WaterView {
   // Resources of each group (the capture pipeline has its own auto layout) and which group this view drew with.
   resources: GPUBindingResource[][];
   drawn: number;
+  excludes?: QueryState['excludes'];
   built: number;
   // Capture groups per capture pipeline (each effect that captures this water has its own).
   captureGroups: Map<GPURenderPipeline, GPUBindGroup[]>;
@@ -2038,6 +2039,7 @@ export class Water implements EnginePlugin {
             coast: this.coastal,
             extraBindings: this.vertexBindings,
             extraVelocity: (surfaceEffects.get(this) ?? []).map((e) => e.velocity).filter((v): v is string => !!v),
+            excludes: this.drawnView.excludes,
             still: this.shaderCode.includes('const STILL=true;'),
           },
     );
@@ -3058,6 +3060,7 @@ export class Water implements EnginePlugin {
     pass.setIndexBuffer(this.indices!, 'uint32');
     pass.drawIndexed(this.count);
     pass.end();
+    view.excludes = surfaceExclusions.get(this)?.submitted();
     // The capture's depth holds no water: a later pass that needs the sea's depth (VolumetricFog) reads this one.
     publishSurfaceDepth(c, this.surfaceDepth!);
     // TAA reads the sea's reactive mask from the pass context by itself, so no scene wires it (KB-WATER-TAASMEAR1).

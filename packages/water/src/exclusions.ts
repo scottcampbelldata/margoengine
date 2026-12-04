@@ -4,6 +4,7 @@ import { engineRuntime, type Engine, type EnginePlugin } from '@margoengine/core
 import { composeMatrix } from '@margoengine/math/mat4';
 import { fault } from '../../shared/errors.js';
 import type { Water } from './index.js';
+import type { QueryState } from './query-state.js';
 import { addSurfaceEffect, surfaceExclusions } from './surface-effects.js';
 
 declare const GPUBufferUsage: { UNIFORM: number; COPY_DST: number };
@@ -97,6 +98,29 @@ function packVolume(values: Float32Array, offset: number, volume: WaterExclusion
   }
 }
 
+function containsPoint(values: Float32Array, point: ArrayLike<number>): boolean {
+  for (let i = 0; i < values[0]; i++) {
+    const k = volumeOffset(i);
+    const x = Math.fround(point[0]) - values[k];
+    const y = Math.fround(point[1]) - values[k + 1];
+    const z = Math.fround(point[2]) - values[k + 2];
+    const a = x * values[k + 4] + y * values[k + 5] + z * values[k + 6];
+    const b = x * values[k + 8] + y * values[k + 9] + z * values[k + 10];
+    const c = x * values[k + 12] + y * values[k + 13] + z * values[k + 14];
+    if (Math.abs(a) > values[k + 7] || Math.abs(b) > values[k + 11] || Math.abs(c) > values[k + 15]) continue;
+    let inside = true;
+    for (let j = 0; j < values[k + 3]; j++) {
+      const p = k + 16 + j * 4;
+      if (a * values[p] + b * values[p + 1] + c * values[p + 2] > values[p + 3]) {
+        inside = false;
+        break;
+      }
+    }
+    if (inside) return true;
+  }
+  return false;
+}
+
 /** Keeps authored dry cavities in the drawn water, including when the object translates and rolls. */
 export class WaterExclusions implements EnginePlugin {
   readonly name: string;
@@ -107,6 +131,7 @@ export class WaterExclusions implements EnginePlugin {
   private releaseEffect?: () => void;
   private releaseSurface?: () => void;
   private binding?: { device: GPUDevice; resource: GPUBufferBinding };
+  private submitted?: QueryState['excludes'];
   private dirty = true;
   private disposed = false;
 
@@ -175,27 +200,7 @@ export class WaterExclusions implements EnginePlugin {
         'Invalid water exclusion query; supply three finite world coordinates in metres.',
         'ocean',
       );
-    const values = this.values;
-    for (let i = 0; i < values[0]; i++) {
-      const k = volumeOffset(i);
-      const x = Math.fround(point[0]) - values[k];
-      const y = Math.fround(point[1]) - values[k + 1];
-      const z = Math.fround(point[2]) - values[k + 2];
-      const a = x * values[k + 4] + y * values[k + 5] + z * values[k + 6];
-      const b = x * values[k + 8] + y * values[k + 9] + z * values[k + 10];
-      const c = x * values[k + 12] + y * values[k + 13] + z * values[k + 14];
-      if (Math.abs(a) > values[k + 7] || Math.abs(b) > values[k + 11] || Math.abs(c) > values[k + 15]) continue;
-      let inside = true;
-      for (let j = 0; j < values[k + 3]; j++) {
-        const p = k + 16 + j * 4;
-        if (a * values[p] + b * values[p + 1] + c * values[p + 2] > values[p + 3]) {
-          inside = false;
-          break;
-        }
-      }
-      if (inside) return true;
-    }
-    return false;
+    return containsPoint(this.values, point);
   }
 
   setup(engine: Engine): void {
@@ -206,7 +211,12 @@ export class WaterExclusions implements EnginePlugin {
     if (!engine.gpu || !scene || engine.sceneOf(this) !== scene)
       throw fault('state', 'WaterExclusions needs Water in the same scene; attach it to the Water surface’s engine.');
     this.engine = engine;
-    surfaceExclusions.set(this.surface, { shader, resource: () => this.resource(), contains: (p) => this.contains(p) });
+    surfaceExclusions.set(this.surface, {
+      shader,
+      resource: () => this.resource(),
+      contains: (point) => this.contains(point),
+      submitted: () => this.submitted,
+    });
     this.releaseSurface = this.surface.onDispose(() => this.dispose());
     this.releaseEffect = addSurfaceEffect(this.surface, {
       key: 'dry-volumes',
@@ -240,8 +250,13 @@ export class WaterExclusions implements EnginePlugin {
       this.binding = { device, resource: { buffer } };
       this.dirty = true;
     }
-    if (this.dirty) device.queue.writeBuffer(this.binding.resource.buffer, 0, this.values);
-    this.dirty = false;
+    if (this.dirty) {
+      // Capture the same values written to the buffer. Old WaveQuery snapshots keep their own committed poses.
+      const values = this.values.slice();
+      device.queue.writeBuffer(this.binding.resource.buffer, 0, values);
+      this.submitted = (point) => containsPoint(values, point);
+      this.dirty = false;
+    }
     return this.binding.resource;
   }
 
