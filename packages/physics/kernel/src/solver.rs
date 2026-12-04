@@ -876,7 +876,10 @@ impl World {
                     }
                     // A body a joint holds is struck with the joints holding it (`held_response`): the impulse is the one its
                     // held mass takes, and the joints give nothing back inelastically after.
-                    let held = self.held_response(row, a, b, normal, arm_a, arm_b, impulse);
+                    let held = self.held_response(row, a, b, normal, arm_a, arm_b);
+                    if held.as_ref().is_some_and(|response| response.inverse == 0.0) {
+                        continue;
+                    }
                     // The bodies this strike changes, and their speeds before it.
                     let mut moved = [(usize::MAX, v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 0.0)); HELD_BODIES];
                     let mut count = 2;
@@ -917,15 +920,16 @@ impl World {
                     if length > 0.0 && most > 0.0 {
                         let line = slip.scale(1.0 / length);
                         let rubbed = match held {
-                            Some(_) => self.held_response(row, a, b, line, arm_a, arm_b, most),
+                            Some(_) => self.held_response(row, a, b, line, arm_a, arm_b),
                             None => None,
                         };
                         match rubbed {
-                            Some(rubbed) => {
+                            Some(rubbed) if rubbed.inverse > 0.0 => {
                                 let stop = length / rubbed.inverse;
                                 self.apply_held(&rubbed, -(if stop < most { stop } else { most }));
                                 (body_a, body_b) = self.pair_moving(row, a, b);
                             }
+                            Some(_) => {}
                             None => {
                                 let give = body_a.give(line, arm_a) + body_b.give(line, arm_b);
                                 if give > 0.0 {
@@ -1568,12 +1572,17 @@ impl World {
                 let wanted = -self.s(PAIR_RESTITUTION, row) * self.s(CONTACT_APPROACH, at);
                 let pressed = self.s(CONTACT_NORMAL_IMPULSE, at);
                 let free = self.s(CONTACT_NORMAL_MASS, at) * (wanted - speed);
+                if free == 0.0 {
+                    i += 1;
+                    continue;
+                }
                 // A body a joint holds bounces with the joints holding it (`held_response`), as in `collide_pairwise`.
                 self.settle(a, &body_a);
                 self.settle(b, &body_b);
-                let held = self.held_response(row, a, b, normal, arm_a, arm_b, free);
+                let held = self.held_response(row, a, b, normal, arm_a, arm_b);
                 let total = pressed + match &held {
-                    Some(held) => (wanted - speed) / held.inverse,
+                    Some(held) if held.inverse > 0.0 => (wanted - speed) / held.inverse,
+                    Some(_) => 0.0,
                     None => free,
                 };
                 let total = if total > 0.0 { total } else { 0.0 };

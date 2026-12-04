@@ -178,6 +178,23 @@ pub struct Held {
     pub driven: f64,
 }
 
+impl Held {
+    fn slot(&self, body: usize) -> usize {
+        self.bodies[..self.count].iter().position(|&id| id == body).unwrap()
+    }
+
+    fn motion(&self, slot: usize, mut body: Moving) -> Moving {
+        body.linear = self.linear[slot];
+        body.angular = self.angular[slot];
+        body
+    }
+
+    fn store(&mut self, slot: usize, body: Moving) {
+        self.linear[slot] = body.linear;
+        self.angular[slot] = body.angular;
+    }
+}
+
 /// What a pass over the joints is for. See the head of this file.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Pass {
@@ -216,11 +233,18 @@ impl Row {
     #[inline(always)]
     fn push(&self, a: &mut Moving, b: &mut Moving, p: f32) {
         #[cfg(not(target_arch = "wasm32"))]
-        (a.driven(self.d.scale(-p), self.ta.scale(-p)), b.driven(self.d.scale(p), self.tb.scale(p)));
+        self.work(a, b, p);
         a.linear = a.linear.sub(a.mass.mul(self.d).scale(p));
         a.angular = a.angular.sub(a.inertia.mul(self.ta).scale(p));
         b.linear = b.linear.add(b.mass.mul(self.d).scale(p));
         b.angular = b.angular.add(b.inertia.mul(self.tb).scale(p));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[inline(always)]
+    fn work(&self, a: &Moving, b: &Moving, p: f32) {
+        a.driven(self.d.scale(-p), self.ta.scale(-p));
+        b.driven(self.d.scale(p), self.tb.scale(p));
     }
 }
 
@@ -1908,23 +1932,29 @@ impl World {
     /// The path's impulses into RIGHT: what its locks' speeds ask, or with `bias` what their position bias asks, read from the
     /// bodies' speeds as they stand. Returns the sum over its joints of the largest row asked, turning rows by their lever.
     fn path_right(&mut self, first: usize, last: usize, rate: f32, most: f32, bias: bool) -> f32 {
-        self.path_right_capped(first, last, rate, most, bias, JOINT_LEAVE_0).0
+        self.path_right_capped(first, last, rate, most, bias, JOINT_LEAVE_0, None).0
     }
 
     /// `path_right` for the projection: the bias closes each lock to the gap in column `to`, uncapped.
     fn path_right_to(&mut self, first: usize, last: usize, rate: f32, to: usize) -> f32 {
-        self.path_right_capped(first, last, rate, f32::INFINITY, true, to).0
+        self.path_right_capped(first, last, rate, f32::INFINITY, true, to, None).0
     }
 
     /// `path_right`, and whether the cap held any row's push back.
-    fn path_right_capped(&mut self, first: usize, last: usize, rate: f32, most: f32, bias: bool, to: usize) -> (f32, bool) {
+    #[allow(clippy::too_many_arguments)]
+    fn path_right_capped(&mut self, first: usize, last: usize, rate: f32, most: f32, bias: bool, to: usize, response: Option<&Held>) -> (f32, bool) {
         let mut asked = 0.0f32;
         let mut capped = false;
         for i in first..=last {
             let row = self.uu(SOLVE_JOINTS, i) as usize;
             let (m, axes) = lock_rows(self.uu(JOINT_FLAGS, row));
             let view = self.view(row);
-            let (body_a, body_b) = (self.moving(self.uu(JOINT_A, row) as usize), self.moving(self.uu(JOINT_B, row) as usize));
+            let (a, b) = (self.uu(JOINT_A, row) as usize, self.uu(JOINT_B, row) as usize);
+            let (mut body_a, mut body_b) = (self.moving(a), self.moving(b));
+            if let Some(held) = response {
+                body_a = held.motion(held.slot(a), body_a);
+                body_b = held.motion(held.slot(b), body_b);
+            }
             let doubles = self.doubles(row);
             let before = if i > first { self.doubles(self.uu(SOLVE_JOINTS, i - 1) as usize) } else { doubles };
             let n = if i > first { lock_rows(self.uu(JOINT_FLAGS, self.uu(SOLVE_JOINTS, i - 1) as usize)).0 } else { 0 };
@@ -2007,28 +2037,46 @@ impl World {
 
     /// Applies `share` of the impulses in RIGHT to the path's bodies, and with `remember` adds them to what the joints carry.
     fn apply_path(&mut self, first: usize, last: usize, share: f32, remember: bool) {
+        self.apply_path_to(first, last, share, remember, None);
+    }
+
+    fn apply_path_to(&mut self, first: usize, last: usize, share: f32, remember: bool, mut response: Option<&mut Held>) {
         for i in (first..=last).rev() {
             let row = self.uu(SOLVE_JOINTS, i) as usize;
             let (m, axes) = lock_rows(self.uu(JOINT_FLAGS, row));
             let view = self.view(row);
             let doubles = self.doubles(row);
             let (a, b) = (self.uu(JOINT_A, row) as usize, self.uu(JOINT_B, row) as usize);
-            let (mut body_a, mut body_b) = self.ends(row);
+            let (actual_a, actual_b) = self.ends(row);
+            let slots = response.as_ref().map(|held| (held.slot(a), held.slot(b)));
+            let (mut body_a, mut body_b) = match (response.as_ref(), slots) {
+                (Some(held), Some((i, j))) => (held.motion(i, actual_a), held.motion(j, actual_b)),
+                _ => (actual_a, actual_b),
+            };
             for r in 0..m {
                 let k = axes[r];
                 let p = unsafe { *doubles.add(RIGHT + r) } as f32 * share;
+                #[cfg(not(target_arch = "wasm32"))]
+                if response.is_some() {
+                    view.rows[k].work(&actual_a, &actual_b, p);
+                }
                 view.rows[k].push(&mut body_a, &mut body_b, p);
                 if remember {
                     self.set_s(JOINT_IMPULSE_0 + k, row, self.s(JOINT_IMPULSE_0 + k, row) + p);
                 }
             }
-            self.settle(a, &body_a);
-            self.settle(b, &body_b);
+            if let (Some(held), Some((i, j))) = (response.as_deref_mut(), slots) {
+                held.store(i, body_a);
+                held.store(j, body_b);
+            } else {
+                self.settle(a, &body_a);
+                self.settle(b, &body_b);
+            }
         }
     }
 
-    /// How a strike of `probe` along `normal` at the arms of pair `row`'s bodies `a` and `b` moves every body the locks holding
-    /// them reach, with those locks holding: the strike's response on the joints, per unit of impulse. None when no lock holds
+    /// How a unit strike along `normal` at the arms of pair `row`'s bodies `a` and `b` moves every body their locks reach.
+    /// A returned zero inverse means the locks remove motion in the strike's direction. None when no lock holds
     /// either body, or when the locks reach more than HELD_BODIES bodies or HELD_PATHS paths, where a strike takes the
     /// bodies' own mass as before.
     ///
@@ -2039,12 +2087,13 @@ impl World {
     /// point, Lambda^-1 = J H^-1 J^T with the joints' constraints in H (Khatib 1987; Featherstone, "Rigid Body Dynamics
     /// Algorithms", 2008, chapter 11, impulsive dynamics; Mirtich 1996, the collision of articulated bodies), and the bodies
     /// take the joints' reaction with it, as Weinstein, Teran and Fedkiw 2006 have each collision followed by the joints'
-    /// velocity solve. It is read off this substep's own path solve: the paths are solved once with the probe pushed and once
-    /// without, and the difference over the probe is the response, which holds for any speeds the bodies have (the path
-    /// solve is affine in them), a kinematic body's included. The paths are solved exactly; several paths meet by block
-    /// Gauss-Seidel, HELD_SWEEPS sweeps. Nothing is remembered: a strike is no load for the warm start.
-    pub(crate) fn held_response(&mut self, row: usize, a: usize, b: usize, normal: V3, arm_a: V3, arm_b: V3, probe: f32) -> Option<Held> {
-        if probe == 0.0 || (self.uu(FIRST_JOINT, a) == NONE && self.uu(FIRST_JOINT, b) == NONE) {
+    /// velocity solve. The derivative is a homogeneous solve on velocity increments, with each kinematic increment zero.
+    /// Subtracting two live-velocity solves lost a small restitution correction when its free impulse moved the bodies by
+    /// less than one float32 rounding. The surviving angular rounding appeared to be an inverse mass of 5e-25 kg^-1.
+    /// The paths are solved exactly; several paths meet by block Gauss-Seidel, HELD_SWEEPS sweeps. No solver velocity or
+    /// remembered impulse changes while the response is measured.
+    pub(crate) fn held_response(&mut self, row: usize, a: usize, b: usize, normal: V3, arm_a: V3, arm_b: V3) -> Option<Held> {
+        if self.uu(FIRST_JOINT, a) == NONE && self.uu(FIRST_JOINT, b) == NONE {
             return None;
         }
         let (from, solving) = self.window.joints;
@@ -2104,64 +2153,37 @@ impl World {
         if count == 0 {
             return None;
         }
-        let n = held.count;
-        let mut saved = [(zero, zero); HELD_BODIES];
-        for (k, kept) in saved.iter_mut().enumerate().take(n) {
-            *kept = (self.v(LINEAR_X, held.bodies[k]), self.v(ANGULAR_X, held.bodies[k]));
-        }
+        let (actual_a, actual_b) = self.pair_moving(row, a, b);
+        let free_inverse = actual_a.give(normal, arm_a) + actual_b.give(normal, arm_b);
         #[cfg(not(target_arch = "wasm32"))]
         let ledger = crate::solver::DRIVEN.with(|d| d.get());
-        let sweeps = if count == 1 { 1 } else { HELD_SWEEPS };
-        let mut runs = [[(zero, zero); HELD_BODIES]; 2];
         #[cfg(not(target_arch = "wasm32"))]
-        let mut work = [0.0f64; 2];
-        for (run, speeds) in runs.iter_mut().enumerate() {
-            for (k, &(linear, angular)) in saved.iter().enumerate().take(n) {
-                self.set_v(LINEAR_X, held.bodies[k], linear);
-                self.set_v(ANGULAR_X, held.bodies[k], angular);
-            }
-            if run == 0 {
-                let (mut body_a, mut body_b) = self.pair_moving(row, a, b);
-                body_a.push(normal.scale(-probe), arm_a);
-                body_b.push(normal.scale(probe), arm_b);
-                self.settle(a, &body_a);
-                self.settle(b, &body_b);
-            }
-            for _ in 0..sweeps {
-                for &(first, last) in &paths[..count] {
-                    self.path_right(first, last, 0.0, 0.0, false);
-                    self.apply_path(first, last, 1.0, false);
-                }
-            }
-            for (k, speed) in speeds.iter_mut().enumerate().take(n) {
-                *speed = (self.v(LINEAR_X, held.bodies[k]), self.v(ANGULAR_X, held.bodies[k]));
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                work[run] = crate::solver::DRIVEN.with(|d| d.get()) - ledger;
-                crate::solver::DRIVEN.with(|d| d.set(ledger));
-            }
+        {
+            let opposite = normal.scale(-1.0);
+            actual_a.driven(opposite, arm_a.cross(opposite));
+            actual_b.driven(normal, arm_b.cross(normal));
         }
-        for (k, &(linear, angular)) in saved.iter().enumerate().take(n) {
-            self.set_v(LINEAR_X, held.bodies[k], linear);
-            self.set_v(ANGULAR_X, held.bodies[k], angular);
-        }
-        let per = 1.0 / probe;
-        for k in 0..n {
-            // A body that cannot move has no response, whatever its speed columns were written with.
-            if self.flags(held.bodies[k]) & KIND != DYNAMIC || !self.is_awake(held.bodies[k]) {
-                continue;
+        let (mut body_a, mut body_b) = (held.motion(0, actual_a), held.motion(1, actual_b));
+        body_a.push(normal.scale(-1.0), arm_a);
+        body_b.push(normal, arm_b);
+        held.store(0, body_a);
+        held.store(1, body_b);
+        let sweeps = if count == 1 { 1 } else { HELD_SWEEPS };
+        for _ in 0..sweeps {
+            for &(first, last) in &paths[..count] {
+                self.path_right_capped(first, last, 0.0, 0.0, false, JOINT_LEAVE_0, Some(&held));
+                self.apply_path_to(first, last, 1.0, false, Some(&mut held));
             }
-            held.linear[k] = runs[0][k].0.sub(runs[1][k].0).scale(per);
-            held.angular[k] = runs[0][k].1.sub(runs[1][k].1).scale(per);
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            held.driven = (work[0] - work[1]) / probe as f64;
+            held.driven = crate::solver::DRIVEN.with(|d| d.replace(ledger)) - ledger;
         }
         let at = |k: usize, arm: V3| held.linear[k].add(held.angular[k].cross(arm));
-        held.inverse = at(1, arm_b).sub(at(0, arm_a)).dot(normal);
-        if held.inverse > 0.0 { Some(held) } else { None }
+        let inverse = at(1, arm_b).sub(at(0, arm_a)).dot(normal);
+        // The same relative roundoff used to drop dependent lock rows applies to their projected inverse mass.
+        held.inverse = if inverse > DEPENDENT as f32 * free_inverse { inverse } else { 0.0 };
+        Some(held)
     }
 
     /// Gives the bodies of `held` a strike of `impulse` with the joints holding: `held_response`'s response times it. A body
@@ -3845,5 +3867,42 @@ fn swing_twist_rows(axes: [V3; 3], frame_a: Q, frame_b: Q, q: Q, rows: &mut [Row
     rows[5] = Row { d: zero, ta: tz, tb: tz };
     at[4] = -a.z * g;
     at[5] = a.y * g;
+}
+
+#[cfg(test)]
+mod held_response_tests {
+    use super::*;
+
+    #[test]
+    fn a_co_moving_guided_contact_keeps_its_free_axis_response() {
+        let mut world = World::new(16, 16).unwrap();
+        let names = [(80.0, -0.6), (140.0, 0.6)];
+        let bodies = names.map(|(mass, x)| {
+            let base = world.add_body(FIXED).unwrap();
+            let body = world.add_body(DYNAMIC).unwrap();
+            world.add_collider(body, SHAPE_BOX, [0.5; 3], [0.0; 3], [0.0, 0.0, 0.0, 1.0], mass).unwrap();
+            for handle in [base, body] {
+                world.set_pose(handle, v3(x, 0.0, 0.0), Q::IDENTITY, false);
+            }
+            world.add_joint(base, body, JOINT_LOCK * 62).unwrap();
+            world.set_v(LINEAR_X, body as usize, v3(-0.68, 0.0, 0.0));
+            body as usize
+        });
+        let h = 1.0 / 960.0;
+        assert!(world.step_begin(h).is_some());
+        world.window = world.whole_window();
+        assert_eq!(world.window.joints, (0, 2));
+        world.refresh_joints(h, true);
+        let [a, b] = bodies;
+        let before = bodies.map(|body| world.v(LINEAR_X, body));
+        let arm_a = v3(0.5, 0.21, 0.13);
+        let arm_b = v3(-0.5, 0.21, 0.13);
+        let hit = world.held_response(0, a, b, v3(1.0, 0.0, 0.0), arm_a, arm_b).unwrap();
+        let inverse = 1.0 / names[0].0 + 1.0 / names[1].0;
+        assert!((hit.inverse - inverse).abs() < 1e-7, "projected inverse {}, expected {inverse}", hit.inverse);
+        let across = world.held_response(0, a, b, v3(0.0, 1.0, 0.0), arm_a, arm_b).unwrap();
+        assert_eq!(across.inverse, 0.0);
+        assert_eq!(bodies.map(|body| world.v(LINEAR_X, body)), before);
+    }
 }
 

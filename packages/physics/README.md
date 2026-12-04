@@ -3623,6 +3623,8 @@ Locks along a chain are solved exactly, so a chain of 50 hung straight holds a 1
 
 Each step is 8 substeps of 2 solver passes by default (`physics.substeps`, `physics.iterations`). `friction` defaults to 0.5, `restitution` to 0, and each combine rule to `average`; when two colliders ask for different rules the pair takes the higher, `max`, `multiply`, `min`, `average`. `collider.setFriction` and `collider.setRestitution` take effect at the next step.
 
+During a strike, a joint-guided body responds with the effective inverse mass along the contact normal. The kernel projects a unit impulse through the current joint locks using velocity increments. This preserves the response when the bodies are already moving together and a restitution correction is smaller than one representable change to either body's live speed. A fully locked direction has no separate restitution impulse. The projection follows at most 32 bodies and 16 lock paths. Otherwise the contact uses the pair's free-body response. [Khatib (1987), operational-space inertia](https://doi.org/10.1109/JRA.1987.1087068)
+
 ```ts
 import {Physics} from 'margoengine/physics';
 
