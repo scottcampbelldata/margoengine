@@ -79,6 +79,11 @@ The exporter copies the original texels into Green and Blue and keeps the author
 is constant, the corresponding texture channel contains `1` and the authored constant stays as the factor.
 Incompatible sources need a bake or a material whose sampled images share a mapping.
 
+A legacy Mix Color node in Multiply mode can feed Principled Base Color directly. Connect the image to Color 1
+and use a constant factor and a constant opaque Color 2, with output clamping off. The exporter keeps the
+sampled image, texture transform and alpha. It folds the multiplication into the linear RGB coefficients in
+`baseColorFactor`. A spatially varying multiplier uses the material baking path. [Khronos glTF materials](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#metallic-roughness-material)
+
 Direct and baked textures request mipmaps for minification. Linear image
 textures interpolate within and between mip levels. Closest textures use
 nearest texels and the nearest mip level. Magnification and UV wrapping keep

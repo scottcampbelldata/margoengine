@@ -158,6 +158,20 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
         mapping = vector[0]
         return texture_transform(mapping.inputs["Location"].default_value, mapping.inputs["Rotation"].default_value[2], mapping.inputs["Scale"].default_value)
 
+    def base_image(material, socket):
+        """Reduce a constant multiply of a colour image to the same linear glTF texture factor."""
+        mix = feed(socket)[0]
+        if mix.type != "MIX_RGB" or mix.blend_type != "MULTIPLY":
+            return image_node(material, socket), (1, 1, 1)
+        amount, image, color = mix.inputs
+        amount_value = amount.default_value
+        rgb = color.default_value[:3]
+        if (feed(amount) or feed(color) or mix.use_clamp or color.default_value[3] != 1 or
+                not 0 <= amount_value <= 1 or not all(0 <= value <= 1 for value in rgb)):
+            failure(material, "base colour multiplication needs bounded constant inputs and an unclamped image", bake=True)
+        factor = tuple((1 - amount_value) + amount_value * value for value in rgb)
+        return image_node(material, image), factor
+
     def ref(node, dry, color=False, **fields):
         """A glTF textureInfo of an image node, with its Mapping node as KHR_texture_transform."""
         info = {"index": texture(node.image, node, color=color, dry=dry), **fields}
@@ -276,15 +290,15 @@ def _export_scene(context, path, bake_size, lights_cameras, curves, object_anima
                 pbr["metallicFactor"] = 1
             if has_roughness:
                 pbr["roughnessFactor"] = 1
+        color_image = None
         if feed(base):
-            node = image_node(material, base)
-            pbr["baseColorTexture"] = ref(node, dry, color=True)
-            pbr["baseColorFactor"][:3] = [1, 1, 1]
+            color_image, factor = base_image(material, base)
+            pbr["baseColorTexture"] = ref(color_image, dry, color=True)
+            pbr["baseColorFactor"][:3] = factor
         alpha = shader.inputs["Alpha"]
         opacity = feed(alpha)
         if opacity:
-            color = feed(base)
-            if not color or opacity[0] != color[0] or opacity[1].name != "Alpha":
+            if opacity[0] != color_image or opacity[1].name != "Alpha":
                 failure(material, "Alpha must come from the base color image", bake=True)
             pbr["baseColorFactor"][3] = 1
         if opacity or pbr["baseColorFactor"][3] < 1:
