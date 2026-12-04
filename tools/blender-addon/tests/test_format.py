@@ -85,6 +85,28 @@ class FormatTests(unittest.TestCase):
         duplicate = format.encode(document, geometry * 2, images)
         self.assertEqual(struct.unpack_from("<I", duplicate, 12)[0], count, "Identical geometry must share binary sections")
 
+    def test_identical_images_share_one_source_and_keep_their_samplers(self):
+        document, geometry, images = fixture()
+        same = images[0]
+        distinct = format.png(1, 1, bytes((22, 42, 63, 255)))
+        document["samplers"] = [{"wrapS": 10497}, {"wrapS": 33071}]
+        document["textures"] = [{"source": 0, "sampler": 0}, {"source": 1, "sampler": 1}, {"source": 2}]
+        original = json.dumps(document)
+        data = format.encode(document, geometry, [same, distinct, same])
+        offset, length = struct.unpack_from("<2I", data, 68)
+        manifest = json.loads(data[offset:offset + length])
+        self.assertEqual(len(manifest["images"]), 2)
+        self.assertEqual(manifest["textures"], [
+            {"source": 0, "sampler": 0}, {"source": 1, "sampler": 1}, {"source": 0},
+        ])
+        self.assertEqual(manifest["samplers"], document["samplers"])
+        self.assertEqual(manifest["materials"], document["materials"])
+        self.assertEqual(json.dumps(document), original)
+        for image, expected in zip(manifest["images"], (same, distinct)):
+            kind, start, size, _ = struct.unpack_from("<4I", data, 64 + 16 * image["section"])
+            self.assertEqual(kind, 4)
+            self.assertEqual(data[start:start + size], expected)
+
     def test_atomic_write_preserves_previous_asset_on_failure(self):
         document, geometry, images = fixture()
         with tempfile.TemporaryDirectory() as folder:

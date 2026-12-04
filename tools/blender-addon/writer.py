@@ -113,7 +113,28 @@ def plan(document, geometry, images=(), animation=b"", data=b"", vdbs=()):
         if not primitives:
             raise ValueError("Mesh has no triangles")
         doc["meshes"].append(dict(field, primitives=primitives))
-    doc["images"] = [{"section": add(4, image), "mimeType": image_mime(image) or "image/png"} for image in images]
+    # Sharing the binary section alone still makes readers budget and decode each image entry.
+    # Textures can share a source image while keeping their own sampler and material references.
+    unique_images = []
+    section_sources = {}
+    image_sources = []
+    for image in images:
+        section = add(4, image)
+        if section not in section_sources:
+            section_sources[section] = len(unique_images)
+            unique_images.append({"section": section, "mimeType": image_mime(image) or "image/png"})
+        image_sources.append(section_sources[section])
+    doc["images"] = unique_images
+    if len(unique_images) != len(image_sources) and "textures" in doc:
+        textures = []
+        for texture in doc["textures"]:
+            if "source" in texture:
+                source = texture["source"]
+                if type(source) is not int or not 0 <= source < len(image_sources):
+                    raise ValueError("Texture source outside the embedded image table")
+                texture = dict(texture, source=image_sources[source])
+            textures.append(texture)
+        doc["textures"] = textures
     if animation:
         data_section = len(sections)
         sections.append((5, bytes(animation), 0))
