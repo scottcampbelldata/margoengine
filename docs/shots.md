@@ -622,6 +622,8 @@ failed. The grade is not the encoder's: AgX and the kit's `Grade` run in the pag
 check to pass and the sparks to be flagged at 3 Mbps; it fails, never skips, without ffmpeg.
 `tests/shot-encode.test.js` checks CIEDE2000 against the published test pairs, the MP4 reader, the arguments and that the
 GOP read-back fails the old settings (a GOP of 30 at 30 fps, x264's 3 B-frames, none at all).
+The edit starts FFmpeg only after its inputs pass the capture and baseline checks. If FFmpeg cannot start, it reports
+the launch error and leaves no partial master or delivery record. [FFmpeg transcoding and filtergraphs](https://ffmpeg.org/ffmpeg.html#Detailed-description)
 
 ## Render queue (the dev PC)
 

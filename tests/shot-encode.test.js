@@ -9,7 +9,10 @@ import { closeSync, existsSync, ftruncateSync, mkdtempSync, openSync, readdirSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { boxes, readMp4, readMp4File, requireComplete, writeAtomically, x264Window } from '../tools/shot/mp4.mjs';
-import { B_FRAMES, MASTER_AUDIO, colourChart, editArguments, encodeTimeout, gopFrames, gopOf, gopPasses, masterArguments, proxyArguments } from '../tools/shot/encode.mjs';
+import { B_FRAMES, MASTER_AUDIO, colourChart, editArguments, encodeEdit, encodeTimeout, gopFrames, gopOf, gopPasses, masterArguments, proxyArguments } from '../tools/shot/encode.mjs';
+import { sealFootage } from '../tools/shot/capture-record.mjs';
+import { recordFilmSources } from '../tools/shot/film-contact-source.mjs';
+import { footageDigest } from '../tools/shot/verify-delivery.mjs';
 
 test('CIEDE2000 matches the published test pairs (Sharma, Wu and Dalal 2005, table 1)', () => {
   const pairs = [
@@ -74,6 +77,29 @@ test('the MP4 reader finds the box order and the avc1 colr box', () => {
   assert.equal(readMp4(mp4({ moovFirst: false })).faststart, false, 'moov after mdat');
   assert.deepEqual(readMp4(mp4({ primaries: 2, transfer: 2, full: true })).tracks[0].colr, { type: 'nclx', primaries: 2, transfer: 2, matrix: 1, fullRange: true });
   assert.throws(() => boxes(new Uint8Array([0, 0, 0, 64, 102, 116, 121, 112])), /runs past its parent/);
+});
+
+test('a verified edit calls the encoder after checking its render baseline', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'margo-edit-launch-'));
+  try {
+    const page = join(directory, 'scene.html'), file = join(directory, 'source.mp4'),
+      out = join(directory, 'edit.mp4'), ffmpeg = join(directory, 'missing-ffmpeg');
+    writeFileSync(page, '<canvas></canvas>');
+    writeFileSync(file, mp4({}));
+    writeFileSync(file + '.inputs.json', JSON.stringify(sealFootage({
+      solverCoverageVersion: 1,
+      baseline: process.env.MARGO_BASELINE ?? 'f'.repeat(40),
+      inputs: {},
+      pictureSources: recordFilmSources([page]),
+      footageSha256: await footageDigest(file),
+    })));
+    await assert.rejects(encodeEdit({ spans: [{ file, from: 0, to: 1 }], size: [64, 64], fps: 24, out, ffmpeg }),
+      /missing-ffmpeg did not run:.*ENOENT/);
+    assert.equal(existsSync(out), false);
+    assert.equal(existsSync(out + '.inputs.json'), false);
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
 });
 
 test('the master: H.264 High, the YouTube closed GOP of fps/2 and 2 B-frames, BT.709 limited range set on the frames themselves, moov first, no audio', () => {

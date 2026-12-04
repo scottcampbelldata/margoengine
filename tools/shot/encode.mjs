@@ -538,7 +538,7 @@ export async function encodeEdit({ spans, size, fps, out, audio, ffmpeg = proces
     Object.assign(sourceInputs, record.inputs);
     records.set(file, record);
   }
-  const run = commonFootageRun([...records.values()]);
+  const provenance = commonFootageRun([...records.values()]);
   const pictureSources=recordFilmSources(roots);
   await writeAtomically(output, (partial) =>
     run(ffmpeg, editArguments({ inputs, spans: spans.map((s) => ({ ...s, input: inputs.indexOf(s.file) })), size, fps, output: partial, crf, audio }), {
@@ -552,7 +552,7 @@ export async function encodeEdit({ spans, size, fps, out, audio, ffmpeg = proces
       if (current.signature !== record.signature) throw Error('Footage changed while the edit was encoding: ' + file);
     }
     const {toolStamp}=await import('./film.mjs');
-    writeFileSync(output+'.inputs.json',JSON.stringify(sealFootage({solverCoverageVersion:1, ...run, inputs:sourceInputs,tool:toolStamp(),pictureSources:verifyFilmSources(pictureSources),
+    writeFileSync(output+'.inputs.json',JSON.stringify(sealFootage({solverCoverageVersion:1, ...provenance, inputs:sourceInputs,tool:toolStamp(),pictureSources:verifyFilmSources(pictureSources),
       footageSha256:await footageDigest(output)}),null,2)+'\n');
   }
   writeFileSync(`${output}.encode.json`, JSON.stringify(report, null, 2) + '\n');
