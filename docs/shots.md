@@ -525,7 +525,9 @@ the tool does not write (the Cabin Hearth shots asked for it and failed every pr
 - **Masks.** `sky` limits `skyClip`, `grain` and `lights` to the sky and gives `horizonSeam` its columns, and `water` gives `waterSeam` its line. A
   sky mask with no sky in view passes those checks and says so: `pass (measured 0 sky pixels)` in look.md and
   `empty` in look.json. Without a page sky mask `skyClip` measures inside `sky-coverage` when the probe has it, and
-  the whole frame when it does not; `grain`, `lights` and `horizonSeam` never read `sky-coverage`. look.md lists under
+  the whole frame when it does not. `lights` uses actual sky coverage to separate celestial discs from bright surfaces.
+  The geometry region still counts clipped light cores. `grain` and `horizonSeam` use only the authored `sky` mask.
+  look.md lists under
   its table which mask each probe's `skyClip` measured inside (`sky`, `sky-coverage` or the whole frame), and each
   look.json row has it as `mask`. cabin-hearth-kettle failed `skyClip` 0.5 at every probe over the whole frame (1.29,
   2.16 and 4.78 %: the flames and the kettle's glint) and passes inside its coverage, which holds 0 sky pixels; the
