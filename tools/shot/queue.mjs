@@ -417,8 +417,9 @@ export async function currentOutput(output, cwd) {
 }
 
 /**
- * Runs every queued job, one at a time, then returns (or, with `watch`, looks again every `pollMs`). One runner per
- * queue: a runner.pid file names the live runner, and a second one exits at once. It takes `codeStamp()` at its start
+ * Runs every queued job, one at a time, re-reading name order after each job. It then returns (or, with `watch`,
+ * looks again every `pollMs`). One runner per queue: a runner.pid file names the live runner, and a second one exits
+ * at once. It takes `codeStamp()` at its start
  * and compares it again before it claims each job (not while idle): once they differ (the checkout moved) it claims
  * nothing more and resolves CODE_CHANGED, so the job is checked and run by a runner on the new code. Every
  * `parentMs` it checks `parentAlive()`: once the process that started it is gone it ends the running job's shot and
@@ -481,7 +482,7 @@ export async function runQueue({
     return true;
   };
   try {
-    for (;;) {
+    scanQueue: for (;;) {
       if (gone()) return PARENT_GONE;
       // The code is compared only when a job waits: an idle runner never restarts, however often main moves.
       for (const name of queuedJobs(queue)) {
@@ -516,6 +517,7 @@ export async function runQueue({
           log(
             `${record.ended ?? ''} ${name}: code ${record.code ?? '-'}${record.timedOut ? ' (timed out)' : ''}${record.stopped ? ' (stopped: the runner was ended)' : ''} ${record.minutes ?? ''} min`,
           );
+        continue scanQueue;
       }
       if (gone()) return PARENT_GONE;
       if (!watch) return;

@@ -292,6 +292,31 @@ test('runQueue: a checkout that moves while a job runs leaves the next job for a
   }
 });
 
+test('runQueue rechecks name order when a priority job is submitted during a render', async () => {
+  const s = scratch();
+  try {
+    const pictureJob = job({ shot: 'shots/b-0.json', production: true });
+    s.add('1-running.json', pictureJob);
+    s.add('3-later.json', pictureJob);
+    const starts = [];
+    await runQueue({
+      queue: s.queue,
+      repo: s.repo,
+      log(line) {
+        const claim = line.match(/ start (\S+\.json)$/);
+        if (!claim) return;
+        starts.push(claim[1]);
+        if (claim[1] === '1-running.json') s.add('2-priority.json', pictureJob);
+      },
+    });
+    assert.deepEqual(starts, ['1-running.json', '2-priority.json', '3-later.json']);
+    assert.deepEqual(readdirSync(join(s.queue, 'done')).sort(), starts);
+    assert.deepEqual(queuedJobs(s.queue), []);
+  } finally {
+    s.done();
+  }
+});
+
 // main moves many times a day; a runner that restarted (reinstall and rebuild) on every move while idle never settled
 // (2026-12-01, 32 pushes in 40 minutes). An idle runner keeps watching however often its code moves, and goes to the
 // new code only when a job is waiting, without claiming it.

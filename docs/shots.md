@@ -667,7 +667,8 @@ frame is kept), closes the browser, waits 30 s and goes on in a new one from its
   time in name order: it moves a job to `running/`, runs the shot tool under a 12 hour hang limit, and
   writes `logs/<job>.log` and the outcome to `done/<job>.json` or `failed/<job>.json` (exit code, minutes; a failed
   look check, code 3, lands in `failed/` with its frames, `look.md` and master kept). Frames and
-  masters go where the shot tool writes them. One runner per queue (`runner.pid`).
+  masters go where the shot tool writes them. One runner per queue (`runner.pid`). After each job finishes, the runner
+  reads the queue again so a newly submitted repair with an earlier queue name can run before later work.
 - The runner never runs a job on stale code. At its start it takes a stamp of its own code: a SHA-256 over every
   `.mjs` and `.js` file of `tools/shot` and the checkout's commit (`git rev-parse HEAD`). Before it claims each job,
   and at every poll, it takes the stamp again; once it differs (the checkout moved, or a file was edited) it claims
