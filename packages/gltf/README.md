@@ -2045,6 +2045,10 @@ same committed rigid contacts that drive the meshes and returns mono PCM at 48 k
 the samples expire, starting at sample 0. The modal preset is an acoustic approximation of the material. It does
 not synthesize the soil reaction as audio or include microphone position and room effects. [O’Brien, Shen and Gatchalian, *Synthesizing Sounds from Rigid-Body Simulations*](https://escholarship.org/uc/item/41k3f19n)
 
+An offline recorder can get the same live solvers with `clayContactSounds(stage.engine)` from
+`@margoengine/gltf/physics`. It can drain previously submitted audio after the render steps the world. The
+list contains only registered bindings and removes them when their model-physics bindings are disposed.
+
 ### Authored wrapped ropes
 
 Place `extras.margo.wrappedRope` on the glTF document. Give it `nodes` in rope order, with `node` (a glTF node

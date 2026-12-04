@@ -72,6 +72,8 @@ export function applyGLTFPhysics(model: PBRModel, options?: GLTFPhysicsOptions):
 
 export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GLTFCollisionSurfaces;
 
+export function clayContactSounds(engine: EngineKernel): readonly ModalSoundSolver[];
+
 export function filterMasks(filters: readonly Filter[]): {
     memberships: number;
     filter: number;

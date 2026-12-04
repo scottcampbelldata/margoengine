@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { GLTFAsset } from '../dist/pbr.js';
-import { applyGLTFPhysics, bindGLTFCollisionSurfaces, verifyGLTFSceneContacts } from '../dist/physics.js';
+import { applyGLTFPhysics, bindGLTFCollisionSurfaces, clayContactSounds, verifyGLTFSceneContacts } from '../dist/physics.js';
 import { Physics } from '@margoengine/physics';
 import { composeMatrix } from '@margoengine/math/mat4';
 import { checkPhysicalFrame } from '../../../tools/shot/physical-frame.mjs';
@@ -430,6 +430,7 @@ test('authored clay rigid sound uses the very step that moves the visible model'
       if ((bodyA === actor || bodyB === actor) && impulse > .05) firstStrike ??= dynamics.physics.stepCount;
     });
     try {
+      assert.deepEqual(clayContactSounds(engine), audible ? [dynamics.claySound] : []);
       const [driver] = plugins.values();
       for (let frame = 1; frame <= 15; frame++) {
         driver.onPreUpdate(1 / 60);
@@ -443,6 +444,7 @@ test('authored clay rigid sound uses the very step that moves the visible model'
       moving.dispose();
       support.dispose();
       dynamics.dispose();
+      assert.deepEqual(clayContactSounds(engine), []);
     }
   };
   const silent = await run(false);

@@ -1,6 +1,7 @@
 // @margoengine/gltf/physics: KHR_physics_rigid_bodies (Draft, Khronos glTF pull request 2424) and KHR_implicit_shapes
 // (Release Candidate, pull request 2370), as read on 2026-11-06. Motions, colliders, triggers, materials, filters and joints
 // become bodies of @margoengine/physics, which loads only here, so authored physics survives export.
+import type { EngineKernel } from '@margoengine/core';
 import { composeMatrix, invertMatrix, multiplyMatrices } from '@margoengine/math/mat4';
 import { normalizeQuaternion, rotationToQuaternion } from '@margoengine/math/quat';
 import type {
@@ -23,6 +24,17 @@ import type { GLTFDocument, GLTFPrimitive } from '../../shared/gltf.js';
 import { packPrimitive } from './pack.js';
 import { registerAuthoredHull } from './live-rigid-boundary.js';
 import type { PBRModel } from './pbr.js';
+
+const activeContactSound = new WeakMap<EngineKernel, Set<ModalSoundSolver>>();
+
+/**
+ * The active model-authored clay contact sound solvers on an engine, in registration order.
+ * A recorder can read the PCM without adding an audio graph or a new solver to a scene.
+ * The returned list is a snapshot. Disposing the glTF physics binding removes its sound from future lists.
+ */
+export function clayContactSounds(engine: EngineKernel): readonly ModalSoundSolver[] {
+  return [...(activeContactSound.get(engine) ?? [])];
+}
 
 type Vec3 = [number, number, number];
 type Quat = [number, number, number, number];
@@ -862,6 +874,12 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
       clayWorld = { bed, soil };
       claySound = sound;
       scope.run(() => engine.use(driver));
+      if (sound) {
+        const active = activeContactSound.get(engine) ?? new Set<ModalSoundSolver>();
+        active.add(sound);
+        activeContactSound.set(engine, active);
+        removers.push(() => active.delete(sound));
+      }
       stopCoupledSolver = () => { scope.run(() => engine.removePlugin(driver.name)); };
     }
     if (rope && ropeModule) {
