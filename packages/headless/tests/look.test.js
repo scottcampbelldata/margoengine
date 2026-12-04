@@ -65,7 +65,7 @@ const sky = (width, height, moons = [[0.5, 0.3]]) =>
     return clamp(v);
   });
 
-test('with no sky mask, skyClip reads the sky package coverage and says so; grain and lights do not (KB-HEARTH-CLIP1)', () => {
+test('with no sky mask, skyClip reads the sky package coverage and says so; grain still uses the frame (KB-HEARTH-CLIP1)', () => {
   // A cabin interior: a clipped flame and kettle glint in the lower half, the window's sky in the top-left corner
   // (dark night sky with one bright star, so lights finds discs outside the sky too).
   const frame = image(40, 40, (x, y) => (y >= 20 && x >= 10 && x < 30 ? 255 : x < 12 && y < 12 ? 30 : 70)),
@@ -80,8 +80,8 @@ test('with no sky mask, skyClip reads the sky package coverage and says so; grai
   assert.equal(row(covered, 'skyClip').pass, true);
   assert.equal(row(covered, 'skyClip').detail.pixels, 144, 'measured inside the 12 x 12 window of sky');
   assert.equal(row(covered, 'skyClip').mask, 'sky-coverage');
-  // grain and lights keep the whole frame without a page sky mask: the same rows as with no mask at all.
-  for (const check of ['grain', 'lights', 'speckle', 'crush'])
+  // Grain, speckle and crush still read the same pixels as on an unmasked frame.
+  for (const check of ['grain', 'speckle', 'crush'])
     assert.deepEqual(row(covered, check), row(bare, check), check);
   assert.ok(!covered.some((r) => r.check === 'horizonSeam'));
   // A page sky mask wins over the coverage.
@@ -98,6 +98,28 @@ test('with no sky mask, skyClip reads the sky package coverage and says so; grai
     /\nMasks:\n- skyClip inside `sky-coverage`, the pixels `@margoengine\/sky` drew \(no page sky mask\): mid, close\n- skyClip over the whole frame \(no sky mask\): far\n$/,
   );
   assert.equal(report.json.probes[0].results.find((r) => r.check === 'skyClip').mask, 'sky-coverage');
+});
+
+test('light discs use actual sky coverage and exclude reflected diffuse surfaces without masking clipped sources', () => {
+  const coverage = mask(120, 80, (_, y) => y < 35);
+  const check = (centres) => {
+    const frame = image(120, 80, (x, y) => {
+      const dot = centres.find(([cx, cy]) => Math.hypot(x - cx, y - cy) < 7);
+      return dot?.[2] ?? 45;
+    });
+    const scene = { name: 'sky and stone', frame, masks: { 'sky-coverage': coverage } };
+    return checkProbe(scene).find((row) => row.check === 'lights');
+  };
+  const stones = [[30, 57, 220], [88, 57, 214]];
+  const single = check([[28, 15, 223], ...stones]);
+  assert.equal(single.value, 1);
+  assert.ok(single.pass);
+  const double = check([[28, 15, 223], [88, 15, 222], ...stones]);
+  assert.equal(double.value, 2);
+  assert.equal(double.pass, false);
+  const clippedGeometry = check([[30, 57, 255], [88, 57, 255]]);
+  assert.equal(clippedGeometry.value, 2);
+  assert.equal(clippedGeometry.pass, false);
 });
 
 test('bounds: a number is a ceiling, a pair a range; every check has a default', () => {

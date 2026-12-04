@@ -654,6 +654,22 @@ export function lights(frame: LookImage, options: LightsOptions = {}): LookResul
   return inside.includes(1) ? { ...row, discs } : { ...row, empty: '0 pixels inside the mask', discs };
 }
 
+/** The sky AOV records which pixels the renderer actually drew as sky. Below clipping, a bright round surface
+ * outside that AOV is ambiguous, so count only clipped cores there. Check each domain at its own exposure. */
+function capturedLights(frame: LookImage, sky: LookMask | undefined, coverage: LookMask | undefined, bound: LookBound | undefined): LookResult {
+  if (sky || !coverage) {
+    const { discs: _, ...row } = lights(frame, { mask: sky, bound });
+    return row;
+  }
+  const geometry = maskBits(frame, coverage, 'lights sky coverage').map((value) => value ? 0 : 255);
+  const celestial = lights(frame, { mask: coverage });
+  const clipped = lights(frame, { mask: { width: frame.width, height: frame.height, data: geometry }, level: 250 });
+  return result('lights', celestial.value + clipped.value, bound, {
+    celestialDiscs: celestial.value,
+    clippedGeometryDiscs: clipped.value,
+  });
+}
+
 // ------------------------------------------------------------------------------------------------------- Foam edges
 
 /** Options of {@link foamEdges}. */
@@ -1306,7 +1322,7 @@ export interface LookProbe {
   frame: LookImage;
   /**
    * Masks by name: `sky`, `water`, `foam` and `dark` are read, and `sky-coverage` (the pixels `@margoengine/sky` drew,
-   * its `coverage` option) limits `skyClip` when there is no `sky` mask. `grain`, `lights` and `horizonSeam` read only
+   * its `coverage` option) limits `skyClip` and supplies the celestial domain for `lights` when there is no `sky` mask. `grain` and `horizonSeam` read only
    * `sky`.
    */
   masks?: Record<string, LookMask>;
@@ -1375,8 +1391,8 @@ export function checkProbe(
       if (ready === null) rows.push(make());
       else if (name in bounds) rows.push(missingResult(name, ready, bounds[name]));
     };
-  // With no page sky mask, the sky package's own coverage limits skyClip alone (KB-HEARTH-CLIP1): it is where the sky
-  // was drawn, not a split of the frame, so grain, lights and the horizon keep reading the page's mask only.
+  // With no page sky mask, use the actual sky draw for sky clipping and celestial discs. A hand-authored sky mask
+  // can also describe the horizon; the narrower render coverage is not used for that measurement or grain.
   const clipSky = sky ?? masks['sky-coverage'];
   run('skyClip', null, () => ({
     ...skyClip(frame, { sky: clipSky, bound: b('skyClip') }),
@@ -1397,10 +1413,7 @@ export function checkProbe(
   run('waterSeam', masks.water ? null : 'the water mask', () =>
     waterSeam(frame, { water: masks.water, bound: b('waterSeam') }),
   );
-  run('lights', null, () => {
-    const { discs: _, ...row } = lights(frame, { mask: sky, bound: b('lights') });
-    return row;
-  });
+  run('lights', null, () => capturedLights(frame, sky, masks['sky-coverage'], b('lights')));
   run('foamEdges', masks.foam ? null : 'the foam mask', () =>
     foamEdges(frame, { foam: masks.foam, bound: b('foamEdges') }),
   );
