@@ -51,7 +51,8 @@ Follow these steps on each production. The film planner prints them with the exa
    such as glTF `LINEAR_MIPMAP_LINEAR` (9987). Save the checked export and its evidence on the NAS.
 2. **Prove each new action in motion.** Use a short production shot around the hardest contact or visual transition,
    with probes before, during and after it. Review the moving result at full and phone size before queuing the complete
-   take. Use the normal Margo contact, movement and look checks. Keep failed evidence and fix the owning asset or
+   take. `productionProof` in `tools/shot/production-proof.mjs` derives a short shot while preserving the original
+   physics pre-roll and the exact camera clock. Use the normal contact, movement and look checks. Keep failed evidence and fix the owning asset or
    package. A probe cannot replace the final moving shot.
 3. **Freeze the production's inputs.** Use one snapshot from verified public main, with pinned dependencies,
    asset hashes and capture settings. Fix reusable defects in their owning package with a regression case. Use
