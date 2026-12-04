@@ -40,6 +40,39 @@ node tools/shot/film.mjs assemble my-film.film.json --audio mix.wav
 # --draft assembles the 1080p drafts instead: the whole cut for review; --audio lays the film's mix under the picture
 ```
 
+## Film production workflow
+
+Follow these steps on each production. The film planner prints them with the exact review ranges.
+
+1. **Certify assets at intake.** Export the Blender source through the Margo add-on and reopen the GLB. Keep the mesh,
+   collision boundaries, dimensions and material properties together. Confirm `extras.margo.contact`,
+   `worldAnchor` and Khronos physics colliders as applicable. Run the production contact and continuous-motion
+   checks on the relevant assembly. For scanned materials that minify on screen, check for mipmapped samplers
+   such as glTF `LINEAR_MIPMAP_LINEAR` (9987). Save the checked export and its evidence on the NAS.
+2. **Prove each new action in motion.** Use a short production shot around the hardest contact or visual transition,
+   with probes before, during and after it. Review the moving result at full and phone size before queuing the complete
+   take. Use the normal Margo contact, movement and look checks. Keep failed evidence and fix the owning asset or
+   package. A probe cannot replace the final moving shot.
+3. **Freeze the production's inputs.** Use one snapshot from verified public main, with pinned dependencies,
+   asset hashes and capture settings. Fix reusable defects in their owning package with a regression case. Use
+   `film.mjs affected --snapshot` with a newer built snapshot to identify shots affected by the change before revising
+   a production; carry forward only verified footage whose dependencies qualify.
+4. **Deliver finished minutes as work proceeds.** Time the narration to the frame clock early. In story order,
+   render a block, assemble it from current picture with the matching part of the mix, and check playback with
+   sound. Deliver the complete checked block privately as the next builds. Use `produceTakes` to overlap
+   checked take encoding with the next capture. Track capture, retake and delivery time to plan weekly throughput.
+
+```sh
+node tools/shot/film.mjs plan my-film.film.json
+node tools/shot/film.mjs render my-film.film.json --native --block 1
+node tools/shot/film.mjs assemble my-film.film.json --native --block 1 --audio mix.wav
+```
+
+`--block` numbers start at 1. A block is 60 seconds on the edit frame clock, except for the shorter final block.
+The assembly can split a shot across blocks. It seeks the full narration mix to the matching frame boundary and
+keeps review exports apart from the complete master. The same block and mix options are available when submitting
+film jobs through `tools/shot/queue.mjs`. To assemble the full cut, omit `--block`.
+
 The finished cut of a film with graphics: an edit file (`{ seconds, size, fps, picture: [{ footage, from, to,
 placeholder? }] }`) names spans of encoded footage (`<id>.mp4` anywhere under `--footage`: the film's master, its
 explainers), joined in order at the edit's size, with the film's mix under it; a span whose footage is not rendered

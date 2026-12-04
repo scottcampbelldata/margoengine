@@ -554,3 +554,12 @@ test('simultaneous submissions of the same production entry preserve both jobs',
     rmSync(dir,{recursive:true,force:true});
   }
 });
+
+test('queued film jobs preserve the review block and the authored mix', () => {
+  const job = { format: JOB_FORMAT, version: 1, film: 'examples/documentary/film.json', command: 'assemble',
+    block: 2, audio: 'Y:/documentary/sound/full mix.wav' };
+  assert.deepEqual(validateJob(job), []);
+  assert.deepEqual(jobArguments(job), ['tools/shot/film.mjs', 'assemble', job.film, '--block', '2', '--audio', job.audio]);
+  assert.match(validateJob({ ...job, block: 0 }).join(';'), /positive review block/);
+  assert.match(validateJob({ ...job, command: 'render' }).join(';'), /WAV path on an assemble job/);
+});

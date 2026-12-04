@@ -402,6 +402,54 @@ export function cutFrames(film, fps) {
   });
 }
 
+/** Split the edit on the exact frame clock into minute-long reviews with a shorter last block. */
+export function reviewBlocks(film, fps) {
+  const length = 60 * fps;
+  if (!Number.isSafeInteger(length) || !Number.isSafeInteger(fps) || fps < 1)
+    throw new RangeError('Review blocks need a positive whole-number frame rate');
+  const blocks = [];
+  let cursor = 0;
+  for (const span of film.cut) {
+    let first = Math.round(span.from * fps);
+    const last = Math.round(span.to * fps);
+    while (first < last) {
+      const index = Math.floor(cursor / length);
+      const end = Math.min((index + 1) * length, cursor + last - first);
+      const block = (blocks[index] ??= { number: index + 1, from: index * length, to: end, cut: [] });
+      const frames = end - cursor;
+      block.cut.push({ shot: span.shot, from: first / fps, to: (first + frames) / fps });
+      block.to = end;
+      cursor = end;
+      first += frames;
+    }
+  }
+  return blocks;
+}
+
+/** A production starts with the shots the viewer sees first. Unused coverage stays in authored order. */
+export function shotsInReviewOrder(film) {
+  const order = new Map();
+  for (const { shot } of film.cut) if (!order.has(shot)) order.set(shot, order.size);
+  return [...film.shots].sort((a, b) =>
+    (order.get(a.name) ?? order.size) - (order.get(b.name) ?? order.size));
+}
+
+const reviewClock = (frame, fps) => {
+  const seconds = Math.floor(frame / fps);
+  const milliseconds = Math.round((frame % fps) * 1000 / fps);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}${milliseconds ? '.' + String(milliseconds).padStart(3, '0') : ''}`;
+};
+
+function printProductionWorkflow(blocks, fps) {
+  console.log('Film production workflow (tools/shot/README.md)');
+  console.log('1. Certify new assets. Read back Blender export tags, check physical contacts and check texture samplers.');
+  console.log('2. Prove new action in motion. Run a short production capture around the difficult contact at full and phone sizes.');
+  console.log('3. Freeze the verified public-main baseline and asset hashes. Fix defects in the owning package and re-render affected shots.');
+  console.log('4. Time narration early and deliver each checked review block. Overlap its encode with the next capture.');
+  for (const { number, from, to } of blocks)
+    console.log(`   --block ${number}  ${reviewClock(from, fps)} to ${reviewClock(to, fps)}  ${to - from} frames`);
+}
+
 /**
  * A film's render cache: `<renders>/<film.folder>/cache`, `renders` the folder every film keeps its renders in
  * (MARGO_RENDERS, on the NAS: a UNC path such as `\\nas\share\Renders` reaches it from any machine and any session),
@@ -429,6 +477,7 @@ async function main() {
     allowPositionals: true,
     options: {
       cache: { type: 'string' },
+      block: { type: 'string' },
       shots: { type: 'string' },
       draft: { type: 'boolean', default: false },
       out: { type: 'string' },
@@ -442,12 +491,16 @@ async function main() {
   const [command, source] = positionals;
   if (!['plan', 'render', 'assemble', 'edit', 'affected'].includes(command) || !source || (command === 'edit' && (!values.footage || !values.out)) || (command === 'affected' && !values.snapshot)) {
     console.error(
-      'usage: node tools/shot/film.mjs plan|render|assemble <film.json> [--cache <dir>] [--shots a,b] [--draft] [--out <mp4>] [--audio <mix.wav>]\n' +
+      'usage: node tools/shot/film.mjs plan|render|assemble <film.json> [--cache <dir>] [--shots a,b] [--block <n>] [--draft] [--out <mp4>] [--audio <mix.wav>]\n' +
         '       node tools/shot/film.mjs edit <edit.json> --footage <folder> --out <mp4> [--audio <mix.wav>] [--draft] [--to <seconds>]\n' +
         '       --native renders (and assembles) with the native renderer, Node on Dawn (docs/shots.md, Native renders)',
     );
     return 2;
   }
+  const blockNumber = values.block === undefined ? undefined : Number(values.block);
+  if (blockNumber !== undefined && (!Number.isSafeInteger(blockNumber) || blockNumber < 1 ||
+      !['plan', 'render', 'assemble'].includes(command)))
+    throw new Error('--block needs a positive review block number and plan, render, or assemble');
   const audio = values.audio ? resolve(values.audio) : undefined;
   if (audio && !existsSync(audio)) throw new Error(`no mix at ${audio}`);
   if (command === 'edit') {
@@ -475,12 +528,17 @@ async function main() {
   // with every shot; a shot from the other renderer is not current (shotStatus, draftStatus).
   const renderer = values.native ? 'native' : 'browser';
   if (values.native) process.env.MARGO_BROWSER = 'native';
-  const film = parseFilm(readFileSync(resolve(source), 'utf8')),
-    master = JSON.parse(readFileSync(resolve(repo, film.master), 'utf8')),
+  const fullFilm = parseFilm(readFileSync(resolve(source), 'utf8')),
+    master = JSON.parse(readFileSync(resolve(repo, fullFilm.master), 'utf8')),
     fps = parseShot(master).shot.fps,
+    blocks = reviewBlocks(fullFilm, fps),
+    block = blockNumber === undefined ? undefined : blocks[blockNumber - 1];
+  if (blockNumber !== undefined && !block) throw new Error(`Review block ${blockNumber} is outside the ${blocks.length}-block cut`);
+  const film = block ? { ...fullFilm, cut: block.cut } : fullFilm,
     cache = resolve(values.cache ?? filmCache(film)),
+    inBlock = block ? new Set(block.cut.map(({ shot }) => shot)) : undefined,
     only = values.shots ? new Set(values.shots.split(',')) : null,
-    shots = film.shots.filter((shot) => !only || only.has(shot.name)),
+    shots = shotsInReviewOrder(film).filter(({ name }) => (!only || only.has(name)) && (!inBlock || inBlock.has(name))),
     { assetLibraryRoot } = await import(pathToRepoModule('vite.config.mjs')),
     library = assetLibraryRoot(),
     tool = toolStamp();
@@ -514,6 +572,7 @@ async function main() {
     return 0;
   }
   if (command === 'plan') {
+    printProductionWorkflow(block ? [block] : blocks, fps);
     let total = 0;
     for (const shot of shots) {
       const state = readState(shot),
@@ -632,7 +691,8 @@ async function main() {
   // assemble: the cut's frames hard-linked into one sequence, then one encode, only from shots that are current.
   const kind = values.draft ? 'draft' : 'master',
     frames = cutFrames(film, fps),
-    out = join(cache, `assembly-${kind}`);
+    editName = `${film.id}-${kind}${block ? '-block-' + String(block.number).padStart(2, '0') : ''}`,
+    out = join(cache, `assembly-${kind}${block ? '-block-' + block.number : ''}`);
   const stale = staleShots(film, kind, readState, (shot, state, k) => {
     const recorded = k === 'draft' ? state?.draft?.inputs : state?.inputs;
     return { shotFile: filmShotFile(film, master, shot, k), inputs: hashInputs(recorded ? Object.keys(recorded) : [], { library }), tool, renderer };
@@ -666,7 +726,7 @@ async function main() {
   writeFileSync(
     join(out, 'manifest.json'),
     JSON.stringify(
-      { ...first, pictureSources, id: `${film.id}-${kind}`, frames: files.length, seconds: files.length / fps, probes: {}, files, inputs, tool, output: { master: `${film.id}-${kind}.mp4`, audio: audio ?? false } },
+      { ...first, pictureSources, id: editName, frames: files.length, seconds: files.length / fps, probes: {}, files, inputs, tool, output: { master: `${editName}.mp4`, audio: audio ?? false, ...(block && audio ? { audioFrom: block.from / fps } : {}) } },
       null,
       2,
     ) + '\n',

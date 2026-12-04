@@ -154,8 +154,12 @@ export function validateJob(job) {
       !(Array.isArray(job.shots) && job.shots.length && job.shots.every((n) => /^[a-z0-9][a-z0-9-]*$/.test(n)))
     )
       issues.push("shots must list the film's shot names");
+    if ('block' in job && (!Number.isSafeInteger(job.block) || job.block < 1))
+      issues.push('block must be a positive review block number');
+    if ('audio' in job && (job.command !== 'assemble' || typeof job.audio !== 'string' || !/\.wav$/i.test(job.audio)))
+      issues.push('audio must be a WAV path on an assemble job');
     if ('draft' in job && typeof job.draft !== 'boolean') issues.push('draft must be true or false');
-    const known = new Set(['after', 'interrupted', 'output', 'format', 'version', 'film', 'command', 'shots', 'draft', 'baseline', 'submitted']);
+    const known = new Set(['after', 'interrupted', 'output', 'format', 'version', 'film', 'command', 'shots', 'block', 'audio', 'draft', 'baseline', 'submitted']);
     for (const key of Object.keys(job)) if (!known.has(key)) issues.push(`${key} is not a film job field`);
     return issues;
   }
@@ -189,6 +193,8 @@ export function jobArguments(job) {
       job.command,
       job.film,
       ...(job.shots ? ['--shots', job.shots.join(',')] : []),
+      ...(job.block !== undefined ? ['--block', String(job.block)] : []),
+      ...(job.audio ? ['--audio', job.audio] : []),
       ...(job.draft ? ['--draft'] : []),
     ];
   return [
@@ -557,7 +563,7 @@ export function writeJob(folder, job, { name, baseline, film } = {}) {
  */
 export function submit(
   shot,
-  { seconds, day, once, production, encode, film, command, shots, draft, host = 'dev', remote, env = process.env } = {},
+  { seconds, day, once, production, encode, film, command, shots, block, audio, draft, host = 'dev', remote, env = process.env } = {},
 ) {
   remote ??= env[REMOTE_QUEUE_VARIABLE];
   if (typeof remote !== 'string' || !remote)
@@ -572,6 +578,8 @@ export function submit(
         film: shot.replace(/\\/g, '/'),
         command: command ?? 'render',
         ...(shots ? { shots } : {}),
+        ...(block !== undefined ? { block } : {}),
+        ...(audio !== undefined ? { audio } : {}),
         ...(draft ? { draft } : {}),
         submitted: new Date().toISOString(),
       }
@@ -635,6 +643,8 @@ async function main() {
       film: { type: 'boolean' },
       command: { type: 'string' },
       shots: { type: 'string' },
+      block: { type: 'string' },
+      audio: { type: 'string' },
       draft: { type: 'boolean' },
       queue: { type: 'string' },
       // Ignored: a runner task registered before 2026-11-16 still passes it. Re-registering the task drops it.
@@ -644,11 +654,13 @@ async function main() {
   });
   const repo = resolve(import.meta.dirname, '../..');
   try {
+    if ((values.block !== undefined || values.audio !== undefined) && (command !== 'submit' || !values.film))
+      throw new TypeError('--block and --audio are film submission options');
     if (command === 'submit' && positionals.length === 1 && values.to) {
       // A queue folder this machine reaches (the NAS job folder): no SSH.
       const path = positionals[0].replace(/\\/g, '/');
       const job = values.film
-        ? { format: JOB_FORMAT, version: 1, film: path, command: values.command ?? 'render', ...(values.shots ? { shots: values.shots.split(',') } : {}), ...(values.draft ? { draft: true } : {}) }
+        ? { format: JOB_FORMAT, version: 1, film: path, command: values.command ?? 'render', ...(values.shots ? { shots: values.shots.split(',') } : {}), ...(values.block !== undefined ? { block: Number(values.block) } : {}), ...(values.audio !== undefined ? { audio: values.audio } : {}), ...(values.draft ? { draft: true } : {}) }
         : { format: JOB_FORMAT, version: 1, shot: path, ...(values.seconds !== undefined ? { seconds: Number(values.seconds) } : {}), ...(values.day ? { day: values.day } : {}), ...(values.once ? { once: true } : {}), ...(values.production ? { production: true } : {}), ...(values.encode ? { encode: true } : {}) };
       const file = writeJob(resolve(values.to), job, { baseline: values.baseline, film: values['film-name'] });
       console.log(`queued ${file} in ${values.to}; outcome in done/ or failed/, log in logs/`);
@@ -662,6 +674,8 @@ async function main() {
         film: values.film,
         command: values.command,
         shots: values.shots ? values.shots.split(',') : undefined,
+        block: values.block === undefined ? undefined : Number(values.block),
+        audio: values.audio,
         draft: values.draft,
         host: values.host,
         remote: values.remote,
@@ -676,7 +690,7 @@ async function main() {
       await runQueue({ queue: resolve(values.queue ?? join(repo, '.lane', 'queue')), repo, watch: values.watch });
     } else {
       console.error(
-        'usage: node tools/shot/queue.mjs submit <shot.json> [--seconds s] [--day YYYY-MM-DD] [--once | --production] [--encode] [--host dev] [--remote <dir> | --to <folder>]\n       node tools/shot/queue.mjs submit <film.json> --film [--command plan|render|assemble] [--shots a,b] [--draft] [--host dev] [--remote <dir>]\n       node tools/shot/queue.mjs run [--queue <dir>] [--watch]',
+        'usage: node tools/shot/queue.mjs submit <shot.json> [--seconds s] [--day YYYY-MM-DD] [--once | --production] [--encode] [--host dev] [--remote <dir> | --to <folder>]\n       node tools/shot/queue.mjs submit <film.json> --film [--command plan|render|assemble] [--shots a,b] [--block <n>] [--audio <mix.wav>] [--draft] [--host dev] [--remote <dir>]\n       node tools/shot/queue.mjs run [--queue <dir>] [--watch]',
       );
       return 2;
     }

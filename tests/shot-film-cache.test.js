@@ -19,6 +19,8 @@ import {
   hashInputs,
   loadedFile,
   parseFilm,
+  reviewBlocks,
+  shotsInReviewOrder,
   shotKey,
   shotStatus,
   staleFootage,
@@ -63,6 +65,24 @@ const master = {
     page: { path: 'examples/showcase-films/last-train.html', query: { capture: 1 }, engine: 'showcase.engine' },
   },
 };
+
+test('one-minute review blocks preserve exact edit frames across shot boundaries', () => {
+  const timeline = {
+    shots: [{ name: 'alternate' }, { name: 'end' }, { name: 'middle' }, { name: 'open' }],
+    cut: [
+      { shot: 'open', from: 1, to: 9 },
+      { shot: 'middle', from: 3, to: 57.5 },
+      { shot: 'end', from: 1, to: 7.3 },
+    ],
+  };
+  const fps = 30;
+  const blocks = reviewBlocks(timeline, fps);
+  assert.deepEqual(blocks.map(({ number, from, to }) => [number, from, to]), [[1, 0, 1800], [2, 1800, 2064]]);
+  assert.deepEqual(blocks[1].cut[0], { shot: 'middle', from: 55, to: 57.5 });
+  assert.deepEqual(blocks.flatMap((block) => cutFrames(block, fps)), cutFrames(timeline, fps));
+  assert.deepEqual(shotsInReviewOrder(timeline).map(({ name }) => name), ['open', 'middle', 'end', 'alternate']);
+  assert.throws(() => reviewBlocks(timeline, 0), /frame rate/);
+});
 
 test('parseFilm reads a film file and names the first problem', () => {
   assert.equal(parseFilm(film).id, 'train');

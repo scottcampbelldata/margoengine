@@ -86,9 +86,12 @@ const COLOUR = [
  * by the engine (`@margoengine/headless/yuv420`, the conversion the chromaSmear check judges). `chroma: 'scaler'`: a
  * PNG sequence (`pattern`, e.g. frames/frame_%04d.png) through ffmpeg's scaler. `audio` (a WAV file, the film's
  * mix) lays a sound track under the picture: AAC-LC, 48 kHz stereo at 384 kbps (YouTube's recommended upload audio),
- * padded with silence or cut to the picture's length; without it the master is silent.
+ * padded with silence or cut to the picture's length; without it the master is silent. udioFrom starts the mix
+ * at the selected review block's time in the full edit.
  */
-export function masterArguments({ pattern, size, fps, frames, output, crf = MASTER_CRF, chroma = 'sharp', audio }) {
+export function masterArguments({ pattern, size, fps, frames, output, crf = MASTER_CRF, chroma = 'sharp', audio, audioFrom = 0 }) {
+  if (!Number.isFinite(audioFrom) || audioFrom < 0 || (audioFrom > 0 && !audio))
+    throw new RangeError('An audio start needs a sound file and a nonnegative time in seconds');
   if (chroma !== 'sharp' && chroma !== 'scaler') throw new RangeError(`chroma must be 'sharp' or 'scaler', not ${chroma}`);
   const input =
     chroma === 'sharp'
@@ -100,7 +103,7 @@ export function masterArguments({ pattern, size, fps, frames, output, crf = MAST
     '-loglevel',
     'error',
     ...input,
-    ...(audio ? ['-i', audio, '-map', '0:v:0', '-map', '1:a:0'] : []),
+    ...(audio ? [...(audioFrom ? ['-ss', String(audioFrom)] : []), '-i', audio, '-map', '0:v:0', '-map', '1:a:0'] : []),
     '-frames:v',
     String(frames),
     ...soundTrack(audio, frames / fps),
@@ -658,7 +661,7 @@ export async function encodeShot(
       await writeAtomically(output, (partial) =>
         runPiped(
           ffmpeg,
-          masterArguments({ size: [width, height], fps, frames: count, output: partial, crf, audio: sound }),
+          masterArguments({ size: [width, height], fps, frames: count, output: partial, crf, audio: sound, audioFrom: manifest.output?.audioFrom ?? 0 }),
           yuv420Frames(decoded(), pool),
           { timeout: encodeTimeout(count) },
         ),

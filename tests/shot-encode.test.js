@@ -293,3 +293,12 @@ test('an encode may run past an hour when the film is long (KB: a whole-film ass
   // Last Train's full cut: 22,630 frames at 24 fps.
   assert.equal(encodeTimeout(22_630), 45_260_000);
 });
+
+test('review block audio seeks the unchanged full mix at the block boundary', () => {
+  const args = masterArguments({ size: [1920, 1080], fps: 30, frames: 900, output: 'review.mp4',
+    audio: 'full mix.wav', audioFrom: 120 });
+  assert.deepEqual(args.slice(args.indexOf('-ss'), args.indexOf('-ss') + 4), ['-ss', '120', '-i', 'full mix.wav']);
+  assert.equal(args[args.indexOf('-t') + 1], '30');
+  assert.throws(() => masterArguments({ size: [2, 2], fps: 30, frames: 1, output: 'no.mp4', audioFrom: 60 }),
+    /audio start/);
+});
