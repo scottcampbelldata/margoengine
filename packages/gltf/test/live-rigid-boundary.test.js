@@ -357,9 +357,8 @@ test('authored granular glTF drives the same swept body and takes its reaction f
   assert.equal(plugins.size, 0);
 });
 
-test('authored clay glTF shares its yielded bed and contact force with the committed rigid pose', async () => {
+function clayTool() {
   const { engine, bed, tool } = fixture(.24);
-  bed.nodes[0].matrix[13] = -.3;
   const plugins = new Map();
   engine.use = plugin => { plugins.set(plugin.name, plugin); plugin.setup(engine); };
   engine.removePlugin = name => { const plugin = plugins.get(name); plugins.delete(name); plugin.dispose?.(); };
@@ -380,6 +379,13 @@ test('authored clay glTF shares its yielded bed and contact force with the commi
     material: { strength: 220, gradient: 800, density: 1700, waterDensity: 0 },
   };
   tool.asset.doc.extras = { margo: { clay } };
+  tool.asset.accessor = () => new Float32Array(26 * 26);
+  return { engine, bed, tool, plugins, clay };
+}
+
+test('authored clay glTF shares its yielded bed and contact force with the committed rigid pose', async () => {
+  const { engine, bed, tool, plugins } = clayTool();
+  bed.nodes[0].matrix[13] = -.3;
   tool.asset.accessor = () => new Float32Array(1);
   await assert.rejects(applyGLTFPhysics(tool), /bed profile length/);
   tool.asset.accessor = () => new Float32Array(26 * 26);
@@ -407,4 +413,47 @@ test('authored clay glTF shares its yielded bed and contact force with the commi
     dynamics.dispose();
   }
   assert.equal(plugins.size, 0);
+});
+
+test('authored clay rigid sound uses the very step that moves the visible model', async () => {
+  const run = async audible => {
+    const { engine, bed, tool, plugins, clay } = clayTool();
+    bed.nodes[0].matrix[13] = .026;
+    if (audible) clay.sound = { emitters: [{ node: 0, material: 'wood' }], historySeconds: .5 };
+    const dynamics = await applyGLTFPhysics(tool);
+    const support = bindGLTFCollisionSurfaces(bed, dynamics.physics);
+    const moving = bindGLTFCollisionSurfaces(tool, dynamics.physics);
+    const actor = dynamics.bodies.get(0), poses = [];
+    let firstStrike;
+    const stop = dynamics.physics.on('afterstep', () => poses.push([...actor.pose]));
+    const stopContact = dynamics.physics.on('contactforce', ({ bodyA, bodyB, impulse }) => {
+      if ((bodyA === actor || bodyB === actor) && impulse > .05) firstStrike ??= dynamics.physics.stepCount;
+    });
+    try {
+      const [driver] = plugins.values();
+      for (let frame = 1; frame <= 15; frame++) {
+        driver.onPreUpdate(1 / 60);
+        assert.equal(checkPhysicalFrame(engine, undefined, frame / 60), 2);
+      }
+      assert.ok(firstStrike > 1 && firstStrike < poses.length);
+      return { poses, firstStrike, block: dynamics.claySound?.copySince(0) };
+    } finally {
+      stop();
+      stopContact();
+      moving.dispose();
+      support.dispose();
+      dynamics.dispose();
+    }
+  };
+  const silent = await run(false);
+  const audible = await run(true);
+  assert.equal(silent.block, undefined);
+  assert.deepEqual(audible.poses, silent.poses);
+  assert.equal(audible.firstStrike, silent.firstStrike);
+  assert.equal(audible.block?.sampleRate, 48000);
+  assert.equal(audible.block.firstSample, 0);
+  assert.equal(audible.block.samples.length, 12000);
+  const soundAt = audible.block.samples.findIndex(sample => Math.abs(sample) > .002);
+  const impactAt = (audible.firstStrike - 1) * 50;
+  assert.ok(soundAt >= impactAt && soundAt < impactAt + 100, `acoustic onset ${soundAt}, contact ${impactAt}`);
 });

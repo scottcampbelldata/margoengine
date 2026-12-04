@@ -14,6 +14,7 @@ import type {
 } from '@margoengine/physics';
 import type { GranularMpmSolver } from '@margoengine/physics/granular-mpm';
 import type { TerrainBed } from '@margoengine/physics/earth';
+import type { ModalSoundSolver } from '@margoengine/physics/modal-sound';
 import type { ClaySoil } from '@margoengine/physics/terramechanics';
 import type { WrappedRopeSolver } from '@margoengine/physics/wrapped-rope';
 import { margoError } from '../../shared/errors.js';
@@ -133,6 +134,8 @@ interface Track {
 export interface GLTFPhysicsOptions {
   /** The world to add to. Default: a new one on the model's engine, after `Physics.load()`. */
   physics?: Physics;
+  /** Cancel opening the optional modal acoustic solver. */
+  signal?: AbortSignal;
 }
 /** A trigger volume of the file: its node, and the body that carries it. */
 export interface GLTFTrigger {
@@ -165,6 +168,8 @@ export interface GLTFPhysics {
   readonly granular?: GranularMpmSolver;
   /** Live bed and undrained bearing reactions, present with `extras.margo.clay`. */
   readonly clay?: { readonly bed: TerrainBed; readonly soil: ClaySoil };
+  /** PCM from the clay assembly's own rigid contacts, present with `extras.margo.clay.sound`. */
+  readonly claySound?: ModalSoundSolver;
   /** Authoritative line tensions and contact arcs, present with `extras.margo.wrappedRope`. */
   readonly wrappedRope?: WrappedRopeSolver;
   /** The body of each node with a motion or a static collider, by node index. */
@@ -463,6 +468,7 @@ const motionPointer =
  * @throws RangeError past 15 distinct collision filters.
  */
 export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOptions = {}): Promise<GLTFPhysics> {
+  options.signal?.throwIfAborted();
   // The world belongs to the model's scene (or the scene active now), read before the first await: once the solver has
   // loaded, another scene may be the active one (KB-OWN-BLEND2).
   const engine = model['engine'],
@@ -797,6 +803,7 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
   };
   let stopCoupledSolver = () => granular?.soil.dispose();
   let clayWorld: GLTFPhysics['clay'];
+  let claySound: ModalSoundSolver | undefined;
   let wrappedRope: WrappedRopeSolver | undefined;
   const dispose = () => {
     stopCoupledSolver();
@@ -851,8 +858,9 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
       stopCoupledSolver = () => { scope.run(() => engine.removePlugin(driver.name)); };
     }
     if (clay && clayModule) {
-      const { bed, clay: soil, driver } = clayModule.coupleClayPhysics(model.name, physics, bodies, clay);
+      const { bed, clay: soil, sound, driver } = await clayModule.coupleClayPhysics(model.name, physics, bodies, clay, options.signal);
       clayWorld = { bed, soil };
+      claySound = sound;
       scope.run(() => engine.use(driver));
       stopCoupledSolver = () => { scope.run(() => engine.removePlugin(driver.name)); };
     }
@@ -934,6 +942,7 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
     physics,
     ...(granular ? { granular: granular.soil } : {}),
     ...(clayWorld ? { clay: clayWorld } : {}),
+    ...(claySound ? { claySound } : {}),
     ...(wrappedRope ? { wrappedRope } : {}),
     bodies,
     joints,

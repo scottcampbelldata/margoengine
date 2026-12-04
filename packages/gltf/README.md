@@ -2038,6 +2038,13 @@ Set `extras.margo.clay` on a rigid assembly with a bed grid and the indices of i
 
 Read `assembly.clay.bed` for the evolving surface and `assembly.clay.soil` for bearing, forces and the sediment ledger. A bed grid needs a corresponding surface binding when its changing geometry is visible. Import one clay record per owned rigid world. Granular and wrapped-rope records also require their own worlds.
 
+An optional `sound: { emitters: [{ node: 2, material: 'wood' }], historySeconds: 1 }` on the clay record binds a
+modal track to a rigid node in that assembly. Use the same preset names as the physics package. The solver reads the
+same committed rigid contacts that drive the meshes and returns mono PCM at 48 kHz from
+`assembly.claySound.copySince(firstSample, track)`. The default retained history is 0.25 seconds. Drain it before
+the samples expire, starting at sample 0. The modal preset is an acoustic approximation of the material. It does
+not synthesize the soil reaction as audio or include microphone position and room effects. [O’Brien, Shen and Gatchalian, *Synthesizing Sounds from Rigid-Body Simulations*](https://escholarship.org/uc/item/41k3f19n)
+
 ### Authored wrapped ropes
 
 Place `extras.margo.wrappedRope` on the glTF document. Give it `nodes` in rope order, with `node` (a glTF node

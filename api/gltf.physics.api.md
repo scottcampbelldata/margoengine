@@ -9,6 +9,7 @@ import { DracoDecodeOptions, TranscodedKTX2Result } from "@margoengine/decoders"
 import { ColliderOptions, JointOptions, Physics, PhysicsBody, PhysicsCollider, PhysicsJoint, ShapeCastHit } from "@margoengine/physics";
 import { TerrainBed } from "@margoengine/physics/earth";
 import { GranularMpmSolver } from "@margoengine/physics/granular-mpm";
+import { ModalSoundSolver } from "@margoengine/physics/modal-sound";
 import { ClaySoil } from "@margoengine/physics/terramechanics";
 import { WrappedRopeSolver } from "@margoengine/physics/wrapped-rope";
 import { Splats } from "@margoengine/splats";
@@ -26,6 +27,7 @@ export interface GLTFPhysics {
         readonly bed: TerrainBed;
         readonly soil: ClaySoil;
     };
+    readonly claySound?: ModalSoundSolver;
     readonly wrappedRope?: WrappedRopeSolver;
     readonly bodies: ReadonlyMap<number, PhysicsBody>;
     readonly joints: ReadonlyMap<number, PhysicsJoint>;
@@ -44,6 +46,7 @@ export interface GLTFPhysicsNote {
 
 export interface GLTFPhysicsOptions {
     physics?: Physics;
+    signal?: AbortSignal;
 }
 
 export interface GLTFSupportOptions {
