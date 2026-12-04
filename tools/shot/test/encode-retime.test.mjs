@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { editArguments } from '../encode.mjs';
+import { editSources, editUntil, parseEdit } from '../film.mjs';
 
 test('a conformed cut displays each selected high-speed frame exactly once in order', () => {
   const ffmpeg = process.env.MARGO_FFMPEG || 'ffmpeg';
@@ -25,13 +26,14 @@ test('a conformed cut displays each selected high-speed frame exactly once in or
     const normal = source('normal', fps, [38, 53, 68, 83]);
     const action = source('action', 120, [98, 113, 128, 143, 158, 173, 188, 203, 218]);
     const output = join(directory, 'joined.mp4');
-    const options = { inputs: [normal, action], size: [width, height], fps, output,
-      spans: [
-        { input: 0, from: 1 / fps, to: 2 / fps },
-        { input: 1, from: 1 / 120, to: 8 / 120, sourceFps: 120 },
-        { input: 0, from: 2 / fps, to: 4 / fps },
-      ],
-    };
+    const edit = parseEdit({ seconds: 10 / fps, size: [width, height], fps, picture: [
+      { footage: 'normal', from: 1 / fps, to: 2 / fps },
+      { footage: 'action', from: 1 / 120, to: 8 / 120, sourceFps: 120 },
+      { footage: 'normal', from: 2 / fps, to: 4 / fps },
+    ] });
+    const { spans } = editSources(edit, () => true);
+    const options = { inputs: [normal, action], size: edit.size, fps, output,
+      spans: spans.map(({ footage, ...timing }) => ({ input: footage === 'normal' ? 0 : 1, ...timing })) };
     run(editArguments(options));
     const frames = run(['-i', output, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', 'pipe:1']);
     const expected = [53, 113, 128, 143, 158, 173, 188, 203, 68, 83];
@@ -44,4 +46,21 @@ test('a conformed cut displays each selected high-speed frame exactly once in or
     for (const file of readdirSync(directory)) unlinkSync(join(directory, file));
     rmdirSync(directory);
   }
+});
+
+test('the edit clock uses conformed playback lengths for opening and fallback boundaries', () => {
+  const edit = parseEdit({ seconds: 7, size: [1920, 1080], fps: 24, picture: [
+    { footage: 'wide', from: 0, to: 2 },
+    { footage: 'action', from: 0, to: 1, sourceFps: 120,
+      placeholder: { footage: 'another-angle', from: 1, to: 6 } },
+  ] });
+  assert.equal(editUntil(edit, 2).picture.length, 1);
+  assert.equal(editUntil(edit, 7).picture.length, 2);
+  assert.throws(() => editUntil(edit, 3), /take 2 s or 7 s/);
+  assert.deepEqual(editSources(edit, id => id !== 'action').spans[1], { footage: 'another-angle', from: 1, to: 6 });
+  const take = edit.picture[1];
+  take.placeholder = { footage: 'another-angle', from: 2 / 60, to: 122 / 60, sourceFps: 60 };
+  assert.deepEqual(editSources(edit, id => id !== 'action').spans[1], take.placeholder);
+  take.to = 119.5 / 120;
+  assert.throws(() => parseEdit(edit), /picture\[1\].*exact source frames/);
 });

@@ -583,6 +583,12 @@ those takes rejects mixed snapshots and differing recorded environments before e
 Every footage ID named by the edit must identify at most one MP4 under `--footage`. If two folders contain
 the same take name, the edit reports both paths so the intended version can be selected explicitly.
 
+To play high-speed footage in slow motion, add `sourceFps` to its span. In a 24 fps edit,
+`{ "footage": "impact", "from": 0, "to": 1, "sourceFps": 120 }` plays for five seconds, with one captured frame
+per output frame. Choose `from` and `to` on whole source frames. The edit's `seconds`, its `--to` preview boundaries,
+and a fallback span's required length all follow the playback clock. The encoder verifies the declared source frame rate
+against the decoded stream before re-clocking it through [FFmpeg's timestamp filters](https://ffmpeg.org/ffmpeg-filters.html#setpts_002c-asetpts).
+
 `node tools/shot/encode.mjs <frames folder>` (or `cli.mjs ... --encode` right after the render) makes the master with
 the ffmpeg the machine has, kept outside the repository (`MARGO_FFMPEG`, else `ffmpeg` on the PATH; ffprobe is the
 one beside it), and writes its report to `<frames folder>/encode.json`. It refuses a render whose determinism check

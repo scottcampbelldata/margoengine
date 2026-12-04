@@ -30,6 +30,7 @@ import { checkFilmContactSource, recordFilmSources, verifyFilmSources } from './
 import { pictureFile } from './production-page.mjs';
 import { checkPackagePage } from './package-picture.mjs';
 import { runOn } from './render-provenance.mjs';
+import { editSpanSeconds } from './edit-clock.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
 /** What a film file's `draft` leaves out: a 1080p frame of one sub-frame, the tier's own anti-aliasing. */
@@ -291,9 +292,10 @@ export function changedFrames(before, after) {
 }
 
 /**
- * Checks and reads an edit file: `{ seconds, size: [w, h], fps, picture: [{ footage, from, to, placeholder? }] }`, the
+ * Checks and reads an edit file: `{ seconds, size: [w, h], fps, picture: [{ footage, from, to, sourceFps?, placeholder? }] }`, the
  * finished cut as spans of encoded footage (a film's master, its explainer graphics), each `from` to `to` in that
- * footage's own seconds, played back to back. A span's `placeholder` (`{ footage, from, to }` of the same length)
+ * footage's own seconds, played back to back. An explicit `sourceFps` keeps each captured frame on the edit clock.
+ * A span's `placeholder` (`{ footage, from, to, sourceFps? }` of the same playback length)
  * plays while its own footage is not rendered yet.
  * @throws TypeError naming the first problem.
  */
@@ -306,12 +308,18 @@ export function parseEdit(input) {
     fail('size', 'must be [width, height] in pixels');
   if (!Number.isInteger(edit.fps) || edit.fps < 2) fail('fps', 'must be a whole frame rate');
   if (!Array.isArray(edit.picture) || !edit.picture.length) fail('picture', 'must list the spans of the cut');
+  let seconds = 0;
   edit.picture.forEach((span, i) => {
     if (typeof span?.footage !== 'string' || !(span.from >= 0 && span.to > span.from))
       fail(`picture[${i}]`, 'must name its footage and run from before to');
+    try {
+      seconds += editSpanSeconds(span, edit.fps);
+    } catch (error) {
+      fail(`picture[${i}]`, error.message);
+    }
   });
-  const seconds = edit.picture.reduce((sum, { from, to }) => sum + to - from, 0);
-  if (Math.abs(seconds - edit.seconds) > 1e-6) fail('seconds', `must be the picture's ${seconds} s`);
+  if (!Number.isFinite(edit.seconds) || Math.abs(seconds - edit.seconds) > 1e-6)
+    fail('seconds', `must be the picture's ${seconds} s`);
   return edit;
 }
 
@@ -328,10 +336,10 @@ export function editUntil(edit, to) {
   for (const span of edit.picture) {
     if (at >= to - 1e-6) break;
     picture.push(span);
-    at += span.to - span.from;
+    at += editSpanSeconds(span, edit.fps);
   }
   if (Math.abs(at - to) > 1e-6) {
-    const before = at - (picture.at(-1).to - picture.at(-1).from);
+    const before = at - editSpanSeconds(picture.at(-1), edit.fps);
     throw new RangeError(`--to ${to} s falls inside a span; take ${before} s or ${at} s`);
   }
   return { ...edit, seconds: at, picture, narration: (edit.narration ?? []).filter(([, start]) => start < to) };
@@ -339,24 +347,28 @@ export function editUntil(edit, to) {
 
 /**
  * The edit's spans with the footage each plays: its own, else its placeholder's when its own is not rendered.
- * @param {{ picture: Array<{ footage: string, from: number, to: number, placeholder?: object }> }} edit
+ * @param {{ fps?: number, picture: Array<{ footage: string, from: number, to: number, sourceFps?: number, placeholder?: object }> }} edit
  * @param {(id: string) => boolean} has Whether footage `id` was rendered.
  * @param {{ suffix?: string }} [options] Appended to every footage id (`-draft` for the drafts).
- * @returns {{ spans: Array<{ footage: string, from: number, to: number }>, placeholders: string[] }}
+ * @returns {{ spans: Array<{ footage: string, from: number, to: number, sourceFps?: number }>, placeholders: string[] }}
  * @throws Error naming footage that is missing with no placeholder; RangeError for a placeholder of another length.
  */
 export function editSources(edit, has, { suffix = '' } = {}) {
   const placeholders = [];
+  const source = ({ footage, from, to, sourceFps }) => ({
+    footage: footage + suffix, from, to, ...(sourceFps === undefined ? {} : { sourceFps }),
+  });
   const spans = edit.picture.map((span) => {
     const id = span.footage + suffix;
-    if (has(id)) return { footage: id, from: span.from, to: span.to };
+    if (has(id)) return source(span);
     const stand = span.placeholder;
     if (!stand) throw new Error(`No footage ${id}.mp4`);
-    if (Math.abs(stand.to - stand.from - (span.to - span.from)) > 1e-6)
-      throw new RangeError(`The placeholder for ${id} at ${span.from} s runs ${stand.to - stand.from} s, not ${span.to - span.from} s`);
+    const duration = editSpanSeconds(span, edit.fps), replacement = editSpanSeconds(stand, edit.fps);
+    if (Math.abs(replacement - duration) > 1e-6)
+      throw new RangeError(`The placeholder for ${id} at ${span.from} s runs ${replacement} s, not ${duration} s`);
     if (!has(stand.footage + suffix)) throw new Error(`No footage ${id}.mp4, nor its placeholder ${stand.footage + suffix}.mp4`);
     placeholders.push(`${id} ${span.from}-${span.to} s`);
-    return { footage: stand.footage + suffix, from: stand.from, to: stand.to };
+    return source(stand);
   });
   return { spans, placeholders };
 }
