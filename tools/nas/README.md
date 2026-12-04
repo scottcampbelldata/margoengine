@@ -44,3 +44,15 @@ outbox is empty again. A non-zero exit means a step failed.
 
 The copier streams SHA-256 through .NET for the file and the movie receipt. The self-test covers a launcher where PowerShell’s `Get-FileHash` command is unavailable. [NIST, Secure Hash Standard](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) · [Microsoft, .NET ComputeHash(Stream)](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.hashalgorithm.computehash)
 Production movie transfers require the authenticated `.inputs.json` written by the Margo encoder. Sending checks the movie and stages its receipt. The scheduled copier independently verifies both under read locks before delivering either one. Directly staging an unsigned movie leaves it in the outbox and the copy task fails. For a standalone installation, set the absolute path to the trusted local public-engine checkout in the `engine` field of `nas.json`. The scheduled account needs access to the render account's verifier key. Ordinary model and source file transfers use the normal size and SHA-256 checks.
+
+## Check for duplicate artifacts before a copy
+
+When a delivery requires byte-level deduplication, pass the allowed NAS root and a JSON array of artifact records to
+`find-identical-files.py` (Python 3.12 or newer). A record includes a `source` path and may carry other fields for
+the delivery. The scanner reads directories concurrently, compares sizes before hashing and records the NAS
+path in `matched` when it finds the same SHA-256. It does not follow links or junctions, and a missing directory or
+unreadable candidate fails the scan. Queue only unmatched records through the checked copy task.
+
+```sh
+python tools/nas/find-identical-files.py Y:/ delivery-plan.json
+```
