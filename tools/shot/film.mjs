@@ -29,6 +29,7 @@ import { frameName, parseShot } from './shot-file.mjs';
 import { checkFilmContactSource, recordFilmSources, verifyFilmSources } from './film-contact-source.mjs';
 import { pictureFile } from './production-page.mjs';
 import { checkPackagePage } from './package-picture.mjs';
+import { verifyProductionPreflight } from './production-proof.mjs';
 import { runOn } from './render-provenance.mjs';
 import { editSpanSeconds } from './edit-clock.mjs';
 
@@ -40,7 +41,7 @@ export const DEFAULT_RATES = Object.freeze({ master: 1.6, draft: 0.25 });
 
 /**
  * Checks and reads a film file: `{ format: 'margo-film', version: 1, id, folder?, master, draft?, shots: [{ name,
- * seconds, query? }], cut: [{ shot, from, to }] }`; `folder` is the film's folder under Renders (default `id`).
+ * seconds, query?, proofAt? }], cut: [{ shot, from, to }] }`; `folder` is the film's folder under Renders (default `id`).
  * `master` names the shot file whose header renders every shot (size,
  * sampling, tier, page); each shot is that page with `query` added (a film's `?shot=<name>`), from its own 0 to
  * `seconds`. The cut's spans are in each shot's own seconds; a shot rendered whole gives every cut inside it handles.
@@ -68,6 +69,8 @@ export function parseFilm(input) {
     if (!(Number.isFinite(shot.seconds) && shot.seconds > 0)) fail(`shots[${i}].seconds`, 'must be above 0');
     if (shot.query !== undefined && (typeof shot.query !== 'object' || shot.query === null))
       fail(`shots[${i}].query`, 'must be page query values');
+    if (shot.proofAt !== undefined && !(Number.isFinite(shot.proofAt) && shot.proofAt >= 0 && shot.proofAt < shot.seconds))
+      fail(`shots[${i}].proofAt`, 'must be a time inside the shot');
   });
   if (!Array.isArray(film.cut)) fail('cut', 'must list the spans of the edit');
   film.cut.forEach((span, i) => {
@@ -594,6 +597,20 @@ async function main() {
   }
 
   const { shoot } = await import('./render.mjs');
+  const preflight = async (shot, shotFile, dir) => {
+    const { shootStills } = await import('./stills.mjs');
+    const { lookShot } = await import('./look.mjs');
+    console.log(`${shot.name}: preflight the opening, middle, closing and critical action`);
+    await verifyProductionPreflight(parseShot(shotFile), {
+      at: shot.proofAt,
+      captureStills: (file) => shootStills(parseShot(file), { out: join(dir, 'preflight'), look: true }),
+      async captureMotion(file) {
+        const out = join(dir, 'preflight-motion');
+        const manifest = await shoot(parseShot(file), { out, runs: 2, check: 'probes' });
+        return { manifest, look: await lookShot(out, manifest) };
+      },
+    });
+  };
   if (command === 'render' && values.draft) {
     // Drafts only: the whole cut at 1080p for review (`assemble --draft`), no master frame; a draft already cached for
     // the same draft shot file, shot tool and files is kept. The master's state is left as it was.
@@ -605,9 +622,11 @@ async function main() {
         console.log(`${shot.name}: draft cached`);
         continue;
       }
-      mkdirSync(join(cache, shot.name), { recursive: true });
+      const dir = join(cache, shot.name);
+      mkdirSync(dir, { recursive: true });
+      await preflight(shot, filmShotFile(film, master, shot, 'master'), dir);
       const begin = Date.now(),
-        draft = await shoot(parseShot(shotFile), { out: join(cache, shot.name, 'draft'), runs: 1 });
+        draft = await shoot(parseShot(shotFile), { out: join(dir, 'draft'), runs: 1 });
       requireFrames(draft, shot.name);
       const record = { shotFile, inputs: hashInputs(draft.loaded, { library }), tool, browser: draft.browser?.version ?? null, renderer, ...runOn() };
       const rates = { ...(state?.rates ?? DEFAULT_RATES), draft: (Date.now() - begin) / 1000 / draft.frames };
@@ -628,6 +647,7 @@ async function main() {
         draftDir = join(dir, 'draft'),
         masterDir = join(dir, 'master');
       mkdirSync(dir, { recursive: true });
+      await preflight(shot, now.shotFile, dir);
       // The draft: every frame hashed, the review copy of the shot.
       let begin = Date.now();
       const draft = await shoot(parseShot(filmShotFile(film, master, shot, 'draft')), { out: draftDir, runs: 1 }),

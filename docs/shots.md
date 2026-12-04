@@ -268,8 +268,9 @@ probe frame.
 
 Start each film with the [four-step production workflow](../tools/shot/README.md#film-production-workflow).
 The film planner prints the steps and shows the exact one-minute review blocks.
-Use `productionPreflight` to check the opening, middle and closing picture and the critical moving action before
-rendering the full shot. The complete production render still runs its own contact, motion and picture checks.
+`film.mjs render` checks the opening, middle, closing and a short moving proof before rendering an uncached shot.
+Set `proofAt` on a film shot to check a critical action at that many seconds into the shot. The default is the
+midpoint. The checks run before draft renders too. Review the stills and moving proof at full and phone size.
 The render and assembly
 commands accept `--block <n>` to work on one block at a time. Each block uses the matching interval of the
 full mix and the same source verification as the complete assembly.

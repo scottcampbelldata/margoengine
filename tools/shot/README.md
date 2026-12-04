@@ -52,10 +52,12 @@ Follow these steps on each production. The film planner prints them with the exa
    such as glTF `LINEAR_MIPMAP_LINEAR` (9987). Save the checked export and its evidence on the NAS.
 2. **Check the picture and prove the action before the full render.** Review the opening, middle and closing
    frames and a short production shot around the hardest contact or visual transition at full and phone size.
-   Use `productionPreflight(shotFile, { at, seconds })` in `tools/shot/production-proof.mjs` for the picture plans
-   and moving proof. The plans preserve the source clock and physics pre-roll. When the moving proof includes a
-   review frame, its probes cover that frame without a separate still. Run the normal contact, movement and look
-   checks. Keep failed evidence and fix the owning asset or package before spending time on the full render.
+   `film.mjs render` runs these checks before each new or changed shot, including drafts. Set `proofAt` in the
+   film's shot entry to select a critical action, in seconds from the start of the shot. The default is the midpoint.
+   Reports and images are in `preflight/` and `preflight-motion/` inside that shot's cache. Use
+   `productionPreflight(shotFile, { at, seconds })` in custom production tools to get the same picture and motion
+   plans. They preserve the source clock and physics pre-roll and use the moving proof's probes for review frames it
+   already covers. Keep failed evidence and fix the owning asset or package before rendering the full shot.
    The full take still needs its own continuous-motion and picture verification.
 3. **Freeze the production's inputs.** Use one snapshot from verified public main, with pinned dependencies,
    asset hashes and capture settings. Fix reusable defects in their owning package with a regression case. Use

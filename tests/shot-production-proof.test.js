@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { productionPreflight, productionProof } from '../tools/shot/production-proof.mjs';
+import { parseFilm } from '../tools/shot/film.mjs';
+import { productionPreflight, productionProof, verifyProductionPreflight } from '../tools/shot/production-proof.mjs';
 import { parseShot, shotFrames } from '../tools/shot/shot-file.mjs';
 
 const source = {
@@ -52,4 +53,56 @@ test('preflight includes a review frame inside the motion window as a look probe
   assert.equal(plan.motion.first + Math.round(plan.motion.file.shot.probes.middle * 30), 90);
   assert.equal(plan.pictures.length, 2);
   assert.throws(() => productionPreflight(source, { at: 6 }), /inside the source shot/);
+});
+
+test('film preflight checks the required stills together and replays the authored action', async () => {
+  const captures = [];
+  await verifyProductionPreflight(source, {
+    at: 4.4,
+    async captureStills(file) {
+      captures.push('stills');
+      const plan = parseShot(file);
+      assert.deepEqual(plan.shot.probes, { opening: 0, middle: 3, closing: 179 / 30 });
+      assert.equal(plan.shot.from, 2);
+      return { look: { pass: true }, stills: { opening: { frame: 0 }, middle: { frame: 90 }, closing: { frame: 179 } } };
+    },
+    async captureMotion(file) {
+      captures.push('motion');
+      const plan = parseShot(file);
+      assert.equal(Math.round((plan.shot.from + plan.shot.probes.during) * plan.shot.fps), 192);
+      return { look: { pass: true }, manifest: { frames: 18, determinism: { runs: 2, identical: true, checked: [0, 9, 17] } } };
+    },
+  });
+  assert.deepEqual(captures, ['stills', 'motion']);
+});
+
+test('film preflight refuses a missing picture or an unchecked replay', async () => {
+  const stills = { look: { pass: true }, stills: { opening: { frame: 0 }, closing: { frame: 179 } } };
+  await assert.rejects(verifyProductionPreflight(source, {
+    captureStills: async () => ({ ...stills, stills: {} }),
+    captureMotion: async () => assert.fail('Motion must wait for the stills to pass'),
+  }), /preflight stills did not pass/);
+  await assert.rejects(verifyProductionPreflight(source, {
+    captureStills: async () => stills,
+    captureMotion: async () => ({ look: { pass: true }, manifest: { frames: 18, determinism: { runs: 2, identical: true, checked: [] } } }),
+  }), /preflight motion did not pass/);
+});
+
+test('film preflight checks the picture even for a single-frame insert', async () => {
+  const still = { ...source, shot: { ...source.shot, seconds: 1 / 30 } };
+  await verifyProductionPreflight(still, {
+    captureStills: async (file) => {
+      assert.deepEqual(parseShot(file).shot.probes, { opening: 0, middle: 0, closing: 0 });
+      return { look: { pass: true }, stills: { opening: { frame: 0 }, middle: { frame: 0 }, closing: { frame: 0 } } };
+    },
+    captureMotion: async () => assert.fail('A one-frame insert has no motion to replay'),
+  });
+});
+
+test('film shot proof times must be inside the authored shot', () => {
+  const film = { format: 'margo-film', version: 1, id: 'spring', master: 'spring.json', cut: [],
+    shots: [{ name: 'load', seconds: 6, proofAt: 4.4 }] };
+  assert.equal(parseFilm(film).shots[0].proofAt, 4.4);
+  film.shots[0].proofAt = 6;
+  assert.throws(() => parseFilm(film), /shots\[0\]\.proofAt/);
 });

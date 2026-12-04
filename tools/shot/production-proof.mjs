@@ -1,3 +1,5 @@
+import { probeFrames } from './shot-file.mjs';
+
 /** Derive a short capture around an authored moment. The source scene keeps its original clock and pre-roll. */
 export function productionProof(input, { at, seconds = 1 } = {}) {
   const file = structuredClone(input);
@@ -26,13 +28,14 @@ export function productionProof(input, { at, seconds = 1 } = {}) {
 
 /** Plan opening, middle and closing picture checks alongside a short moving production proof. */
 export function productionPreflight(input, options) {
-  const motion = productionProof(input, options);
-  const { fps, seconds, from = 0 } = input.shot;
+  const { fps, seconds, from = 0 } = input?.shot ?? {};
   const frames = Math.round(seconds * fps);
+  const stillOnly = Number.isSafeInteger(fps) && fps > 0 && Number.isFinite(seconds) && (frames === 1 || frames === 2);
+  const motion = stillOnly ? null : productionProof(input, options);
   const reviewFrames = { opening: 0, middle: Math.floor(frames / 2), closing: frames - 1 };
   const pictures = [];
   for (const [name, frame] of Object.entries(reviewFrames)) {
-    if (frame >= motion.first && frame < motion.first + motion.count) {
+    if (motion && frame >= motion.first && frame < motion.first + motion.count) {
       const time = (frame - motion.first) / fps;
       if (!Object.values(motion.file.shot.probes).includes(time)) motion.file.shot.probes[name] = time;
       continue;
@@ -54,4 +57,32 @@ export function productionPreflight(input, options) {
     pictures.push({ name, frame, file });
   }
   return { reviewFrames, pictures, motion };
+}
+
+/** Run the shared picture and replay checks before a film renders a full take. */
+export async function verifyProductionPreflight(input, { at, captureStills, captureMotion }) {
+  const plan = productionPreflight(input, { at, seconds: 0.6 });
+  if (plan.pictures.length) {
+    // Capture all required stills in one pass so the scene is loaded and stepped only once.
+    const file = structuredClone(input);
+    const shot = file.shot;
+    shot.id += '-preflight';
+    shot.probes = Object.fromEntries(plan.pictures.map(({ name, frame }) => [name, frame / shot.fps]));
+    shot.probeLookBounds = Object.assign({}, ...plan.pictures.map(({ file }) => file.shot.probeLookBounds));
+    delete shot.moving;
+    delete shot.probePool;
+    const stills = await captureStills(file);
+    if (stills?.look?.pass !== true || plan.pictures.some(({ name, frame }) => stills.stills?.[name]?.frame !== frame))
+      throw new Error(`${input.shot.id}: preflight stills did not pass; see preflight/look.md`);
+  }
+  if (plan.motion) {
+    const { file, count } = plan.motion;
+    const result = await captureMotion(file);
+    const replay = result?.manifest?.determinism;
+    const required = Object.values(probeFrames(file));
+    if (result?.look?.pass !== true || result.manifest?.frames !== count ||
+        replay?.identical !== true || replay.runs !== 2 || !Array.isArray(replay.checked) ||
+        required.some((frame) => !replay.checked.includes(frame)))
+      throw new Error(`${input.shot.id}: preflight motion did not pass; see preflight-motion/look.md`);
+  }
 }
