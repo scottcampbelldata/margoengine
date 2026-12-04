@@ -281,7 +281,7 @@
     "test:physics-breakable-page": "node scripts/run-with-timeout.mjs --max=10 -- node scripts/physics-breakable-browser-test.mjs",
     "test:cabin-hearth": "node scripts/cabin-hearth-browser-test.mjs",
     "test:shot": "node tools/shot/test/determinism-check.mjs && node tools/shot/test/sky-coverage-check.mjs && node tools/shot/test/moving-check.mjs && node tools/shot/test/look-masks-check.mjs && node tools/shot/test/jitter-check.mjs",
-    "test:shot-encode": "node tools/shot/test/encode-check.mjs",
+    "test:shot-encode": "node tools/shot/test/encode-check.mjs && node --test tools/shot/test/encode-retime.test.mjs",
     "test:gallery:browser": "node scripts/test-gallery-browser.mjs",
     "typecheck": "node scripts/typecheck.js",
     "check:examples-types": "node scripts/check-example-types.mjs",

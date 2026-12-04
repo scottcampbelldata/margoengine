@@ -53,6 +53,13 @@ node tools/shot/film.mjs edit my-film.edit.json --footage <folder> --audio mix.w
 `--to <seconds>` joins only the edit's opening up to a span boundary (a preview of the first chapters, the mix cut to
 the picture). Only footage rendered from the files as they are now is joined: see "Review copies" and docs/shots.md.
 
+When assembling from Node, `encodeEdit` accepts an optional `sourceFps` on a span. It interprets `from` and `to`
+as exact source-frame boundaries at that rate and displays every selected frame once at the edit rate. For example,
+`{ file, from: 0, to: 1, sourceFps: 120 }` plays five seconds at 24 fps. The source still needs current, verified
+picture and the encoded source stream must match its declared rate. The output receipts list the selected frame
+ranges and both clocks. The master mix follows the edit clock. Frame timing uses FFmpeg's
+[trim](https://ffmpeg.org/ffmpeg-filters.html#trim) and [settb/setpts](https://ffmpeg.org/ffmpeg-filters.html#setpts_002c-asetpts).
+
 Encode frames already rendered (ffmpeg from `MARGO_FFMPEG` or the PATH; checks in `<frames>/encode.json`):
 
 ```sh

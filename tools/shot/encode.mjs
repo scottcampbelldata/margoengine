@@ -148,19 +148,38 @@ const soundTrack = (audio, seconds) =>
     ? ['-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', `${MASTER_AUDIO.kbps}k`, '-ar', String(MASTER_AUDIO.sampleRate), '-ac', String(MASTER_AUDIO.channels), '-af', 'apad', '-t', String(seconds)]
     : ['-an'];
 
+function editFrameRange({ from, to, sourceFps }, fps) {
+  const rate = sourceFps === undefined ? fps : sourceFps;
+  if (!Number.isInteger(rate) || rate < 1 || rate > 240 || !Number.isFinite(from) || !Number.isFinite(to) || from < 0)
+    throw new RangeError('An edit span needs finite source times and a whole source frame rate from 1 to 240');
+  const start = Math.round(from * rate), end = Math.round(to * rate);
+  if (end <= start || !Number.isSafeInteger(end) || (sourceFps !== undefined &&
+    (Math.abs(from * rate - start) > 1e-6 || Math.abs(to * rate - end) > 1e-6)))
+    throw new RangeError('An edit span needs at least one frame, with conformed bounds on exact source frames');
+  return { start, end };
+}
+
 /**
- * ffmpeg arguments of an edit's master: spans of encoded footage (`inputs`, file paths; each span `{ input, from, to }`
- * in that file's seconds) cut, scaled to `size` at `fps` and joined in order, the BT.709 limited-range picture by the
+ * ffmpeg arguments of an edit's master: spans of encoded footage (`inputs`, file paths; each span
+ * `{ input, from, to, sourceFps? }` in that file's seconds) cut, scaled to `size` at `fps` and joined in order.
+ * Declaring `sourceFps` conforms every captured frame one-to-one to the edit clock, without blending or inserts.
+ * The BT.709 limited-range picture is made by the
  * scaler, then the master's own settings (masterVideo) and `audio` under it as masterArguments lays it.
  */
 export function editArguments({ inputs, spans, size, fps, output, crf = MASTER_CRF, audio }) {
   if (!spans.length) throw new RangeError('an edit needs at least one span');
-  const frames = spans.reduce((sum, { from, to }) => sum + Math.round(to * fps) - Math.round(from * fps), 0);
-  const pieces = spans.map(({ input, from, to }, i) => {
+  let frames = 0;
+  const conforms = spans.some(({ sourceFps }) => sourceFps !== undefined);
+  const pieces = spans.map((span, i) => {
+    const { input } = span;
     if (!(input >= 0 && input < inputs.length)) throw new RangeError(`span ${i} reads input ${input}, which is not given`);
-    return `[${input}:v]trim=start_frame=${Math.round(from * fps)}:end_frame=${Math.round(to * fps)},setpts=PTS-STARTPTS,scale=${size[0]}:${size[1]}:in_color_matrix=bt709:in_range=tv:out_color_matrix=bt709:out_range=tv,setsar=1,format=yuv420p[p${i}]`;
+    const { start, end } = editFrameRange(span, fps);
+    frames += end - start;
+    return `[${input}:v]trim=start_frame=${start}:end_frame=${end},setpts=PTS-STARTPTS,scale=${size[0]}:${size[1]}:in_color_matrix=bt709:in_range=tv:out_color_matrix=bt709:out_range=tv,setsar=1,format=yuv420p[p${i}]`;
   });
-  const graph = [...pieces, `${pieces.map((_, i) => `[p${i}]`).join('')}concat=n=${pieces.length}:v=1:a=0,${TAGS}[video]`].join(';');
+  // Renumber after concatenation so even a one-frame span ends on the output clock.
+  const clock = conforms ? `settb=expr=1/${fps},setpts=N,` : '';
+  const graph = [...pieces, `${pieces.map((_, i) => `[p${i}]`).join('')}concat=n=${pieces.length}:v=1:a=0,${clock}${TAGS}[video]`].join(';');
   return [
     '-y',
     '-hide_banner',
@@ -522,7 +541,8 @@ export async function encodeEdit({ spans, size, fps, out, audio, ffmpeg = proces
     inputs = [...new Set(spans.map((span) => span.file))],
     ffprobe = join(dirname(ffmpeg), basename(ffmpeg).replace(/ffmpeg/i, 'ffprobe')),
     probeCommand = existsSync(ffprobe) ? ffprobe : 'ffprobe',
-    count = spans.reduce((sum, { from, to }) => sum + Math.round(to * fps) - Math.round(from * fps), 0),
+    ranges = spans.map(span => editFrameRange(span, fps)),
+    count = ranges.reduce((sum, { start, end }) => sum + end - start, 0),
     report = { format: 'margo-edit-encode', version: 1, master: output, audio: audio ?? null, checks: {}, pass: true };
   const check = (name, pass, detail) => {
     report.checks[name] = { pass, ...detail };
@@ -538,6 +558,20 @@ export async function encodeEdit({ spans, size, fps, out, audio, ffmpeg = proces
     Object.assign(sourceInputs, record.inputs);
     records.set(file, record);
   }
+  const sourceStreams = new Map();
+  for (const [i, span] of spans.entries()) {
+    if (span.sourceFps === undefined) continue;
+    if (!sourceStreams.has(span.file)) sourceStreams.set(span.file, probe(probeCommand, span.file));
+    const video = sourceStreams.get(span.file);
+    const sampled = Number(video.nb_read_frames), [num, den] = (video.time_base ?? '').split('/').map(Number);
+    const clocked = (Number(video.duration_ts) * num / den) * span.sourceFps;
+    if (video.r_frame_rate !== `${span.sourceFps}/1` || !Number.isSafeInteger(sampled) || sampled < ranges[i].end ||
+      !(Math.abs(clocked - sampled) < 1e-6))
+      throw new RangeError('A conformed span must match the decoded source frame rate and length: ' + span.file);
+  }
+  if (sourceStreams.size)
+    report.conformed = spans.flatMap(({ sourceFps }, i) =>
+      sourceFps === undefined ? [] : [{ span: i, sourceFps, playbackFps: fps, ...ranges[i] }]);
   const provenance = commonFootageRun([...records.values()]);
   const pictureSources=recordFilmSources(roots);
   await writeAtomically(output, (partial) =>
