@@ -410,6 +410,10 @@ its row's range or kind a `RangeError`. Notes:
 `VolumetricClouds` from `@margoengine/sky/volumetric-clouds` is a layer of real 3D cloud between two heights that
 you can fly into, through and above. Give it the sky that lights it and leave the sky's own `clouds` option off.
 Volumetric clouds and `Sky` fog read the current depth from PostStack or another active scene capture by default.
+`Sky` uses the same cloudy horizon for a fully hazed surface and the empty view beyond it. Nearby haze takes light
+from the cloud underside. Its share falls with optical depth and the result approaches the rendered sky radiance,
+including the distant cloud sheet. The existing light decay still shapes the haze below the horizon. See the
+[aerial perspective boundary model](https://doi.org/10.1111/cgf.14050).
 This includes opaque surfaces and alpha-cutout foliage that already wrote depth. A supplied `depth` callback
 selects another depth source. When there is no sampleable depth, clouds draw over the empty sky and fog has no surface to shade.
 The separation of atmospheric integration from scene surfaces follows Andrew Schneider and Nathan Vos,

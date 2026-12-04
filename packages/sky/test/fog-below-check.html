@@ -65,5 +65,20 @@ window.check.clouded=async(coverage)=>{
  const error=await device.popErrorScope();
  return {error:error?.message??null,errors:errors.splice(0),lit:Array.from(lit)};
 };
+// Exercise a far solid with real depth below the same cloudy horizon. The wide ground remains untextured.
+window.check.coveredHorizon=async(coverage)=>{
+ device.pushErrorScope('validation');
+ const position=[0,2,0], aim=[0,1.7,-2];
+ engine.camera.position=position;
+ engine.camera.target=aim;
+ Object.assign(sky.options.fog,{color:undefined,density:.09,start:0,lightDecay:[0,0,0],rayleigh:[0,0,0]});
+ sky.options.clouds={coverage,height:1500,speed:0};
+ ground.setPosition([0,0,1e6]);await frame();const bare=await frame();
+ ground.setPosition([0,0,-25000]);await frame();const covered=await frame();
+ sky.options.fog.density=0;await frame();const clear=await frame();
+ const error=await device.popErrorScope();
+ return {error:error?.message??null,errors:errors.splice(0),bare:Array.from(bare),covered:Array.from(covered),
+   clear:Array.from(clear),eye:position,target:aim};
+};
 window.ready=true;
 </script></body></html>

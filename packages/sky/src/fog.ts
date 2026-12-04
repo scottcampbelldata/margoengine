@@ -14,22 +14,27 @@ declare const GPUTextureUsage: { TEXTURE_BINDING: number };
 // The haze's sky colour before the exposure, and the same seen through a look's low layer (KB-SKY-NIGHTRIDGE1).
 const PLAIN_HAZE = ' color=color*exp2(frame.settings.y);}',
   LAYER_HAZE = ' color=hazeLayer(color,ray)*exp2(frame.settings.y);}';
-// A bare pixel below the horizon is the haze at infinity, which meets the sky at the horizon: it takes what the sky
-// draws there, the cloud sheet thinned into the distance included, and not the cloud underside's share that surfaces
-// under a cover take, which left a darker band with a ruler-straight top below the horizon (KB-SKY-BARECLOUD1). The
-// footprint, in radians, is wide enough that the sheet's grazing path filters to its mean. A look's low layer is
-// hazeLayer's, so under one the sheet is taken from above it (cloudSkyAbove).
+// A fully hazed ray has one atmospheric boundary, whether it ends on depth or in bare fill. At that boundary take
+// the visible cloud sheet in the ray's direction, filtered across its grazing footprint (KB-SKY-BARECLOUD1). Fade
+// the near haze's cloud-underside source with the same integrated optical weighting as the aerosol source.
+// A look's low layer is hazeLayer's, so under one the sheet is taken from above it (cloudSkyAbove).
 const CLEAR_FILL = 'color=skyRadiance(normalize(vec3f(ray.x,max(0.0001,ray.y),ray.z)),0.0);',
-  UNDERSIDE = 'if(frame.moonColor.w>0.0&&frame.clouds.x>0.0){',
+  CLOUD_SOURCE = 'color=mix(color,under,clamp(frame.clouds.x,0.0,1.0));',
   /** The fog fragment of a sky with a cloud sheet, whose cloud function is `sheet`. */
   cloudedFill = (code: string, sheet: string) =>
     code
       .replace(
         CLEAR_FILL,
         `${CLEAR_FILL}
- if(bare){color=${sheet}(color,color,normalize(vec3f(ray.x,0.0001,ray.z)),0.002);}`,
+ let skyRay=normalize(vec3f(ray.x,max(0.0001,ray.y),ray.z));
+ let clearBoundary=color;`,
       )
-      .replace(UNDERSIDE, 'if(!bare&&frame.moonColor.w>0.0&&frame.clouds.x>0.0){');
+      .replace(
+        CLOUD_SOURCE,
+        `let local=mix(color,under,clamp(frame.clouds.x,0.0,1.0));
+ let boundary=${sheet}(clearBoundary,clearBoundary,skyRay,0.002);
+ color=mix(boundary,local,localHazeShare(x));`,
+      );
 // The WebGL2 layer's route over 4x depth (KB-COMPAT-FOGDEPTH1). The layer has no per-sample shading (sample_index reads
 // 0) and resolves a multisampled depth to its sample 0, so the fog runs once a pixel on the depth of sample 0, which
 // lies at (0.375, 0.125) in the pixel, not its centre (the WebGPU specification's standard 4-sample pattern, Direct3D
@@ -63,11 +68,15 @@ const fragment = `
 // air's green Rayleigh per density. A share m of the haze is aerosol, whose source is the sky's ambient share plus the
 // sun times its Cornette-Shanks phase; the source rises linearly in optical depth to the value that makes an unblocked
 // ray the horizon sky, so the haze colour is L - m w max(L - S, 0), w = x e^-x / (1 - e^-x): exactly L at full opacity.
+fn localHazeShare(x:f32)->f32 {
+ if(x<1e-3){return 1.0-0.5*x;}
+ if(x>80.0){return 0.0;}
+ let t=exp(-x);return x*t/(1.0-t);
+}
 fn hazeOwn(c:vec3f,ray:vec3f,x:f32)->vec3f {
  let h=fog[20];let g=h.x;let nu=dot(ray,frame.sun.xyz);let q=max(1.0+g*g-2.0*g*nu,0.01);
  let own=c*(1.0-h.y)+h.z*frame.sunlight.rgb*(0.1193662*(1.0-g*g)*(1.0+nu*nu)/((2.0+g*g)*q*sqrt(q)));
- var w=1.0-0.5*x;if(x>=1e-3){w=x*exp(-x)/(1.0-exp(-x));}
- return c-(1.0-clamp(h.w*exp(-max(frame.eye.y,0.0)/8000.0),0.0,1.0))*w*max(c-own,vec3f(0.0));
+ return c-(1.0-clamp(h.w*exp(-max(frame.eye.y,0.0)/8000.0),0.0,1.0))*localHazeShare(x)*max(c-own,vec3f(0.0));
 }
 // The haze's light below the eye (fog.lightDecay in fog[19].xyz, KB-SKY-HAZEBELOW1): a ray going down at sine down
 // meets haze lit less than the haze at the eye, by e^(-k tau) at a vertical optical depth tau under it (the two-stream
