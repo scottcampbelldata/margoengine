@@ -63,6 +63,12 @@ export type FrictionLaw = 'churchill' | 'colebrook' | 'haaland';
 
 export const GRAVITY: number;
 
+export interface GateValveInterval {
+    readonly from: number;
+    readonly to: number;
+    readonly gaugePressure: number;
+}
+
 export interface HydraulicJump {
     readonly upstreamDepth: number;
     readonly upstreamSpeed: number;
@@ -320,6 +326,38 @@ export interface PlugTracer {
     volumeTo(x: number): number;
 }
 
+export interface PneumaticGateFrame {
+    readonly time: number;
+    readonly angle: number;
+    readonly angularVelocity: number;
+    readonly waterVolume: number;
+    readonly airVolume: number;
+    readonly waterLeaving: number;
+    readonly waterAdmitted: number;
+    readonly displacedVolume: number;
+    readonly moment: number;
+}
+
+export interface PneumaticGateInput {
+    readonly length: number;
+    readonly width: number;
+    readonly thickness: number;
+    readonly cavity: readonly [length: number, width: number, thickness: number];
+    readonly dryMass: number;
+    readonly depth: number;
+    readonly effectiveOutlet: number;
+    readonly addedInertia?: number;
+    readonly damping?: number;
+    readonly upperStop?: number;
+    readonly step?: number;
+    readonly duration: number;
+    readonly sampleEvery: number;
+    readonly initialFill?: number;
+    readonly density?: number;
+    readonly valves: readonly GateValveInterval[];
+    readonly signal?: AbortSignal;
+}
+
 export interface RamCycle {
     readonly lift: number;
     readonly frames: readonly RamFrame[];
@@ -467,6 +505,8 @@ export function pipeTransient(input: PipeTransientInput, duration: number): Pipe
 export function pipeWaveSpeed(pipe: ElasticPipe): number;
 
 export function plugTracer(areaAt: (x: number) => number, start: number, end: number, steps?: number): PlugTracer;
+
+export function pneumaticGate(input: PneumaticGateInput): readonly PneumaticGateFrame[];
 
 export function ramFrameAt(cycle: RamCycle, time: number): RamFrame;
 

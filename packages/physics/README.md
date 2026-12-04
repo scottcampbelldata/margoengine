@@ -10538,10 +10538,27 @@ links [its help](https://margoengine.com/errors#pipe-hydraulics).
   Joukowsky surge.
 - **Machines.** `peltonRunner` returns force, torque, power and efficiency at a speed, with the best and runaway
   speeds. `hingedBellows` gives the exact volume between two hinged boards and the flow through its check valves.
+- **Pneumatic gates.** `pneumaticGate` returns the time, angle, displaced volume and water balance of a floodable
+  plate with a horizontal hinge. The outlet pressure and its opening interval are scenario inputs. The plate
+  rotates under its weight, water ballast and buoyancy. This is a still-water, single-gate approximation with a
+  lumped damping coefficient. It leaves out waves, slosh dynamics, air compression and leakage between gates.
+  [Sammarco et al., MOSE prototype gate response, Coastal Engineering (2024)](https://doi.org/10.1016/j.coastaleng.2024.104623)
 - **Open channels.** `hydraulicJump` (Belanger's conjugate depth, the head lost, Hager, Bremen and Kawagoshi's roller length,
   alpha 20 in a wide channel and 12.5 for y1 / `width` 0.1 to 0.7 when a width is given, NaN with `rollerFitted` false
   where the fit gives none: below F1 about 1.50 wide, and past y1 / `width` 0.7, Chow's jump type), `criticalDepth`, `specificEnergy`, `froudeNumber` and Manning's `normalDepth` for rectangles and
   trapezoids.
+
+```js
+import { pneumaticGate } from '@margoengine/physics/hydraulics';
+const frames = pneumaticGate({
+  length: 8, width: 5, thickness: 1.8, cavity: [7.7, 4.7, 1.68],
+  dryMass: 17_000, depth: 3.5, effectiveOutlet: 0.23,
+  addedInertia: 600_000, damping: 1_100_000,
+  density: 1025, duration: 120, sampleEvery: 1,
+  valves: [{ from: 10, to: 22, gaugePressure: 140_000 }],
+});
+console.log(frames.at(-1)?.angle);
+```
 
 - **Pipe transients.** `pipeTransient(input, seconds)` runs water hammer and column separation in a
   reservoir-pipe-valve line by the method of characteristics: a discrete gas cavity at every section (Wylie's

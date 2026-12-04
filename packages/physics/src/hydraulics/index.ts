@@ -77,6 +77,7 @@ export {
   type RamVolumes,
   ramFrameAt,
 } from './ram.js';
+export { pneumaticGate, type GateValveInterval, type PneumaticGateFrame, type PneumaticGateInput } from './pneumatic-gate.js';
 export {
   type NetworkLink,
   type NetworkNode,
