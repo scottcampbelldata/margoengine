@@ -37,6 +37,7 @@ import { envelopesField, ventsField } from '../explosive/room.js';
 
 export { invalidStructure } from './errors.js';
 export { type ArchHinge, type MasonryArch, type MasonryArchOptions, masonryArch } from './arch.js';
+export { axisSeparation, fixedAxisSweepBounds, type FixedAxisBounds } from './hinge-sweep.js';
 export { type SandBox, type SandBoxOptions, type SandGrain, sandBox } from './sand-box.js';
 export {
   type BrickHouseOptions,

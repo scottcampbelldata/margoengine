@@ -46,6 +46,11 @@ export const FITZGERALD_HATCH_COVER: HatchCoverOptions;
 
 export const FRESH_WATER = 1000;
 
+export interface FixedAxisBounds {
+    readonly min: readonly [number, number, number];
+    readonly max: readonly [number, number, number];
+}
+
 export const HATCH_COVER_STEEL: StructuralMaterial;
 
 export const HATCH_COVER_WORDS = 6;
@@ -405,6 +410,8 @@ export interface WallToothing {
     readonly courses: 'even' | 'odd';
 }
 
+export function axisSeparation(a: FixedAxisBounds, b: FixedAxisBounds): number;
+
 export function brickHouse(options: BrickHouseOptions): StructuralElement[];
 
 export function brickHouseConnections(options: BrickHouseOptions): StructuralConnection[];
@@ -412,6 +419,14 @@ export function brickHouseConnections(options: BrickHouseOptions): StructuralCon
 export function brickHouseEnclosure(options: BrickHouseOptions): StructureEnclosure;
 
 export function deckWaterPressure(read: (t: number) => DeckWaterGrid | undefined, centre: readonly [number, number], density?: number, gravity?: number): LateralPressure;
+
+export function fixedAxisSweepBounds({ positions, pivot, axis, from, to }: {
+    readonly positions: ArrayLike<number>;
+    readonly pivot: readonly [number, number, number];
+    readonly axis: 0 | 1 | 2;
+    readonly from: number;
+    readonly to: number;
+}): FixedAxisBounds;
 
 export function hatchCover(options: HatchCoverOptions, centre?: Vec3): HatchCoverModel;
 

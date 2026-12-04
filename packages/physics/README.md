@@ -7122,6 +7122,26 @@ const state = breach.advance(6 * 3600, 5);
 console.log(Math.round(state.peak), 'm^3/s at', Math.round(state.peakTime / 60), 'min'); // the hydrograph's peak
 ```
 
+### Continuous clearance for fixed-axis hinges
+
+`fixedAxisSweepBounds` encloses the path of every collider vertex between two hinge angles, including extrema between frames. Supply local XYZ positions relative to the pivot, a world-space pivot and a world-aligned axis index (0, 1 or 2). It finds extrema of each rotated coordinate between the two angles. This uses the conservative swept-bounds idea in [Redon et al. (2002)](https://doi.org/10.1111/1467-8659.t01-1-00587).
+
+```js
+import { axisSeparation, fixedAxisSweepBounds } from '@margoengine/physics/structure';
+
+const sweep = fixedAxisSweepBounds({
+  positions: [-0.5, 0, 0, -0.5, 0.4, 2, 0.5, 0, 2],
+  pivot: [2, 0, 0],
+  axis: 0,
+  from: 0,
+  to: Math.PI / 4,
+});
+const clearance = axisSeparation(sweep, { min: [3, -1, -1], max: [4, 1, 1] });
+console.log(clearance); // 0.5 m of clearance throughout the swing
+```
+
+A positive separation certifies clearance in at least one axis and zero allows tangency on a separating plane. An overlap between the bounds is inconclusive and requires a narrower interval or a continuous collision query. This applies to a fixed cardinal hinge and an interval of up to one turn.
+
 ### Structural collapse and load path (`StructureSolver`, `@margoengine/physics/structure`)
 
 A building of masonry, timber or steel members as rigid elements joined across every face they share by the applied element method's springs (Tagel-Din and Meguro 2000), as compliant joints of the rigid world. Gravity, wind, blast and impact reach the ground through the joints, so the load path is the joints' forces; when a face fails it breaks and the elements fall as rigid bodies, so collapse, debris and rubble are the rigid world's and replay with it.
