@@ -66,6 +66,11 @@ Encode frames already rendered (ffmpeg from `MARGO_FFMPEG` or the PATH; checks i
 node tools/shot/encode.mjs test-results/shots/2026-11-14/orrery-dolly
 ```
 
+`produceTakes` in `tools/shot/produce-takes.mjs` keeps a single picture lane and overlaps a completed take's
+encode with the next take's render. Supply the regular production render and encoder as the two callbacks,
+and report each outcome. A rejected render never enters the encoder. Final assembly still requires a signed
+encode and checks source freshness.
+
 The master follows YouTube's recommended upload encoding settings (YouTube Help, "Recommended upload encoding settings"):
 H.264 High, progressive, CABAC, a closed GOP of half the frame rate (30 at 60 fps, 15 at 30 fps), 2 consecutive
 B-frames, BT.709, `+faststart`. The `gop` check reads the keyframe spacing, the B-frames and the x264 settings back with
