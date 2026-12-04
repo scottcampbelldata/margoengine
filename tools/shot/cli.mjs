@@ -7,6 +7,7 @@
 // then makes and checks the MP4 master (encode.mjs, ffmpeg from MARGO_FFMPEG or the PATH). A shot that names probes
 // gets its look checks after the render (look.mjs): look.md, look.json and look.png beside manifest.json.
 // --stills renders only the probe frames, as <out>/<probe>.png with <out>/stills.json (a film's storyboard stills);
+// --stills-look also runs the production image checks on those stills and their masks.
 // --cameras prints the camera of every kept frame as JSON (cameraFrames in shot-file.mjs), with no browser.
 // --hour <h> renders the shot at h clock hours (shot.hour, through shot.page.hour) into <id>-at-<hhmm>.
 // --measure loads the page as a render does, captures nothing, and prints its measure as JSON (measure.mjs): the page's
@@ -20,7 +21,7 @@ import { atHour, cameraFrames, firstSeconds, parseShot } from './shot-file.mjs';
 import { shotOutput } from './platform.mjs';
 
 const usage =
-  'usage: node tools/shot/cli.mjs <shot.json> [--day YYYY-MM-DD] [--out <dir>] [--seconds <s>] [--hour <h>] [--browser=<name>] [--once] [--production] [--check] [--encode] [--stills] [--cameras] [--measure]';
+  'usage: node tools/shot/cli.mjs <shot.json> [--day YYYY-MM-DD] [--out <dir>] [--seconds <s>] [--hour <h>] [--browser=<name>] [--once] [--production] [--check] [--encode] [--stills | --stills-look] [--cameras] [--measure]';
 
 // Renders, checks and encodes as asked; resolves to the exit code above.
 async function main() {
@@ -40,6 +41,7 @@ async function main() {
         check: { type: 'boolean', default: false },
         encode: { type: 'boolean', default: false },
         stills: { type: 'boolean', default: false },
+        'stills-look': { type: 'boolean', default: false },
         cameras: { type: 'boolean', default: false },
         measure: { type: 'boolean', default: false },
         help: { type: 'boolean', default: false },
@@ -60,9 +62,9 @@ async function main() {
     return 2;
   }
   const alone = values.once || values.production || values.encode || values.check || values.seconds !== undefined;
-  const own = [values.stills, values.cameras, values.measure].filter(Boolean).length;
+  const own = [values.stills, values['stills-look'], values.cameras, values.measure].filter(Boolean).length;
   if (own && (alone || own > 1)) {
-    console.error(`--stills, --cameras and --measure each stand alone, with no other mode\n${usage}`);
+    console.error(`--stills, --stills-look, --cameras and --measure each stand alone, with no other mode\n${usage}`);
     return 2;
   }
   const root = resolve(import.meta.dirname, '../..'),
@@ -116,15 +118,21 @@ async function main() {
     }
   }
   const out = resolve(values.out ?? output.frames);
-  if (values.stills) {
+  if (values.stills || values['stills-look']) {
     if (!Object.keys(file.shot.probes).length) {
       console.error(`${relative(root, source)}: --stills renders the probe frames: name some in shot.probes`);
       return 2;
     }
     const { shootStills } = await import('./stills.mjs');
     try {
-      const manifest = await shootStills(file, { out, source: relative(root, source).replace(/\\/g, '/') });
+      const manifest = await shootStills(file, {
+        out, source: relative(root, source).replace(/\\/g, '/'), look: values['stills-look'],
+      });
       console.log(`stills of ${manifest.id}: ${Object.keys(manifest.stills).join(', ')} in ${relative(root, out)}`);
+      if (manifest.look && !manifest.look.pass) {
+        console.error(`stills look checks FAILED: ${relative(root, join(out, 'look.md'))}`);
+        return 3;
+      }
       return 0;
     } catch (error) {
       console.error(error.stack ?? String(error));

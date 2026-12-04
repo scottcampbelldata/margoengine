@@ -362,11 +362,19 @@ the frame a full render keeps there; nothing else is written, so a stills run is
 is these stills, judged and approved before any motion render (the channel-films stills gate fingerprints the shot
 file and holds the motion capture until every still is approved). It needs probes.
 
+`node tools/shot/cli.mjs <shot> --stills-look --out <dir>` runs the production image checks on those same
+captured probes and their masks, using the shot's normal look bounds. It also writes `look.json`, `look.md`
+and `look.png`. A failed picture returns exit 3, so a team can stop before full capture, exact replay and
+encoding. Use the full render when a shot requests moving or pooled checks. A passing still report covers
+only the captured probes. Full frame contact verification, replay and encode checks still run in production.
+The reported grain metric uses the same Immerkaer estimator as the production render.
+[Immerkaer, 1996](https://doi.org/10.1006/cviu.1996.0060)
+
 `--cameras` prints, as one JSON line and with no browser, the camera of every kept frame (`cameraFrames` in
 `tools/shot/shot-file.mjs`): `{id, fps, frames, size, subject, cameras: [{frame, time, position, target, fov,
 roll}]}`, the camera track read at each frame's clock time as a render reads it, pre-roll skipped, `time` from the
 first kept frame, `fov` in degrees and `roll` in radians. A film pipeline's camera checks read it instead of a
-render. `--stills`, `--cameras` and `--measure` each stand alone: with another mode (or each other) the tool exits 2.
+render. `--stills`, `--stills-look`, `--cameras` and `--measure` each stand alone. Combining modes returns exit 2.
 
 Each still in `stills.json` carries its `luma`, the mean display luma of the PNG (Rec. 709 luma of the coded sRGB
 values, 0 to 1; ITU-R BT.709-6). A shot that names `shot.stillLuma: [low, high]` (default null) is the range its time

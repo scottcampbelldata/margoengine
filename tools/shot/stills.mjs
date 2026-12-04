@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decodePNG } from '@margoengine/headless/compare';
+import { lookShot } from './look.mjs';
 import { openShotPage, renderOnce } from './render.mjs';
 import { probeFrames } from './shot-file.mjs';
 
@@ -50,15 +51,42 @@ const describeAdapter = (hardware) =>
     ? [hardware.webgpu.vendor, hardware.webgpu.architecture, hardware.webgpu.description].filter(Boolean).join(' ')
     : 'no WebGPU adapter';
 
+function requireStillLook(shot) {
+  if (shot.moving || Object.keys(shot.probePool ?? {}).length)
+    throw new TypeError('Look stills require a shot without moving or pooled look checks. Render the full shot for those checks.');
+}
+
+/** Run the production image checks on probe stills and their captured masks. Motion needs a full render. */
+export async function lookStills(out, input, file, frames) {
+  const shot = file.shot;
+  requireStillLook(shot);
+  const probes = Object.fromEntries(Object.entries(probeFrames(file)).map(([name, index]) => {
+    const frame = frames.find((record) => record.index === index);
+    if (!frame?.file) throw new Error(`Look stills have no captured frame ${index} for ${name}`);
+    const aovs = Object.fromEntries(Object.entries(frame.aovs ?? {}).map(([key, value]) => [key, value.file]));
+    return [name, {
+      frame: index,
+      file: frame.file,
+      aovs,
+      ...(frame.precise ? { precise: frame.precise } : {}),
+      ...(frame.aovs?.radiance?.exact ? { radiance: frame.aovs.radiance.exact } : {}),
+      ...(shot.probeLookBounds?.[name] ? { lookBounds: shot.probeLookBounds[name] } : {}),
+    }];
+  }));
+  const { subframes, shutter } = shot;
+  return lookShot(out, { id: shot.id, header: shot, render: { subframes, shutter }, probes }, { input });
+}
+
 /**
  * Renders the probe frames of a parsed shot as `out/<probe>.png`, with `out/stills.json`: the shot's hash, each probe's
  * kept frame, file and sha256, and the adapter.
  * @param {object} file A parsed shot file (parseShot) that names probes.
- * @param {{ out: string, source?: string, log?: (line: string) => void }} options
+ * @param {{ out: string, source?: string, look?: boolean, log?: (line: string) => void }} options
  * @returns {Promise<object>} The stills.json manifest.
  * @throws TypeError when the shot names no probes.
  */
-export async function shootStills(file, { out, source, log = console.error } = {}) {
+export async function shootStills(file, { out, source, look = false, log = console.error } = {}) {
+  if (look) requireStillLook(file.shot);
   const probes = probeFrames(file),
     only = new Set(Object.values(probes));
   if (!only.size)
@@ -113,11 +141,18 @@ export async function shootStills(file, { out, source, log = console.error } = {
     // The guards a still must pass before anyone judges it; the stills stay on disk to look at when one fails.
     const faults = stillLumaFaults(stills, file.shot.stillLuma);
     if (faults.length) manifest.faults = faults;
+    if (look) {
+      const report = await lookStills(out, work, file, a.frames);
+      manifest.look = { file: 'look.json', pass: report.pass };
+    }
     writeFileSync(join(out, 'stills.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-    rmSync(work, { recursive: true, force: true });
     if (faults.length) throw new StillsFault(file.shot.id, faults);
     return manifest;
   } finally {
-    await browser?.close();
+    try {
+      await browser?.close();
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
   }
 }

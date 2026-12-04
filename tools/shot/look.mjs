@@ -13,8 +13,8 @@ export const LOOK_FILES = Object.freeze(['look.md', 'look.json', 'look.png']);
  * Runs the look checks of the shot rendered into `out` (its manifest given) and writes look.md, look.json and
  * look.png there. Resolves checkShot's report; `report.pass` is false when any check of any probe fails.
  */
-export async function lookShot(out, manifest, { signal } = {}) {
-  const report = await checkShot({ manifest, read: (path) => readFile(join(out, path)), signal });
+export async function lookShot(out, manifest, { input = out, signal } = {}) {
+  const report = await checkShot({ manifest, read: (path) => readFile(join(input, path)), signal });
   await writeFile(join(out, 'look.md'), report.markdown);
   await writeFile(join(out, 'look.json'), JSON.stringify(report.json, null, 2) + '\n');
   await writeFile(join(out, 'look.png'), await encodePNG(report.sheet));
