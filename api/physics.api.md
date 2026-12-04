@@ -895,6 +895,7 @@ export class KernelWorld {
     shiftOrigin(offset: readonly number[]): number;
     scene(x: number, y: number, z: number): [number, number, number];
     setContactModifier(modifier: ((row: number) => void) | null): void;
+    contactCallbackRotations(): readonly [Quat, Quat];
     get capacity(): number;
     get colliderCapacity(): number;
     get pairCount(): number;
@@ -1514,6 +1515,7 @@ export class Physics implements EnginePlugin, BodyOwner {
     statefulAttachments(): readonly PhysicsAttachment[];
     detach(attachment: PhysicsAttachment): boolean;
     on<K extends keyof PhysicsEventMap>(type: K, listener: (event: PhysicsEventMap[K]) => void): () => void;
+    observeContactGeometry(collider: PhysicsCollider, listener: ContactGeometryListener): () => void;
     addModel(model: ModelLike, options?: ModelBodyOptions): PhysicsBody[];
     addJoint(bodyA: PhysicsBody, bodyB: PhysicsBody, options: NextJointOptions): PhysicsJoint;
     addMultibody(root: PhysicsBody, links: readonly MultibodyLinkOptions[]): Multibody;
@@ -2132,6 +2134,18 @@ export interface RecenterOptions {
     follow?: PhysicsBody;
     radius?: number;
     grain?: number;
+}
+
+export interface RigidContactGeometry {
+    readonly first: PhysicsCollider;
+    readonly second: PhysicsCollider;
+    readonly normalA: Readonly<Vec3>;
+    readonly normalB: Readonly<Vec3>;
+    readonly points: readonly {
+        readonly anchorA: Readonly<Vec3>;
+        readonly anchorB: Readonly<Vec3>;
+        readonly distance: number;
+    }[];
 }
 
 export class Rope implements PhysicsAttachment {
@@ -2760,6 +2774,8 @@ interface BodyOwner {
     jointsOf?(body: PhysicsBody): PhysicsJoint[];
     moved(body: PhysicsBody): void;
 }
+
+type ContactGeometryListener = (geometry: RigidContactGeometry) => void;
 
 class DofCoupling extends Mechanism {
     constructor(physics: Physics, links: readonly [Link, Link], options?: DofCouplingOptions);

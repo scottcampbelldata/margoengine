@@ -394,6 +394,8 @@ export const COLLIDER_SOLVER_OR = 1 << 13;
 /** Bits 14 and 15 of a collider's flags: its collision groups, or its solver groups, are 32 bits wide (layout.rs COLLIDER_GROUPS_WIDE). */
 export const COLLIDER_GROUPS_WIDE = 1 << 14;
 export const COLLIDER_SOLVER_WIDE = 1 << 15;
+/** Bit 17 of a collider's flags: read-only observation of the same manifolds the contact modifier sees. */
+export const COLLIDER_OBSERVE = 1 << 17;
 export const COLLIDER_TYPES = 63 << COLLIDER_TYPES_SHIFT;
 /** Bit of the `flags` column: the body is out of the world. */
 export const BODY_DISABLED = 1 << 11;
@@ -1152,7 +1154,8 @@ export class KernelWorld {
         // The world's block: allocated at the first ask, then resized, moving with one copy when it cannot grow in place.
         region_resize: (base: number, bytes: number) => this.resizeBlock(base, bytes),
         contact_filter: (a: number, b: number) => this.ask(a, b),
-        contact_modify: (row: number) => this.modifyRow(row),
+        contact_modify: (row: number, ax: number, ay: number, az: number, aw: number,
+          bx: number, by: number, bz: number, bw: number) => this.modifyRow(row, [ax, ay, az, aw], [bx, by, bz, bw]),
         // Times the phases of a step. Nothing in the world reads it back, so it is not part of a snapshot or the hash.
         clock,
       },
@@ -1240,13 +1243,25 @@ export class KernelWorld {
   }
 
   private modifier: ((row: number) => void) | null = null;
-  /** Calls `modifier` with a pair's row, after its friction and bounce are set and before it is solved, for each pair with a collider that has `COLLIDER_MODIFY` set; null stops. */
+  private contactRotations: [Quat, Quat] | null = null;
+  /** Calls `modifier` with a pair's row after its material is set and before it is solved, for a collider that has `COLLIDER_MODIFY` or `COLLIDER_OBSERVE` set. Null stops. */
   setContactModifier(modifier: ((row: number) => void) | null): void {
     this.modifier = modifier;
   }
-  private modifyRow(row: number): void {
+  /** @internal The participating body rotations at the contact currently shown to the callback. */
+  contactCallbackRotations(): readonly [Quat, Quat] {
+    if (!this.contactRotations) throw new MargoError('state', 'Read contact rotations inside their solver callback.');
+    return this.contactRotations;
+  }
+  private modifyRow(row: number, rotationA: Quat, rotationB: Quat): void {
     if (this.api.world_layout() !== this.layout) this.bind();
-    this.modifier?.(row);
+    if (!this.modifier) return;
+    this.contactRotations = [rotationA, rotationB];
+    try {
+      this.modifier(row);
+    } finally {
+      this.contactRotations = null;
+    }
   }
   /** The step asks about a pair. Finding pairs can have grown the world, and a filter may read the columns. */
   private ask(a: number, b: number): number {

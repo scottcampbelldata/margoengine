@@ -261,7 +261,7 @@ impl World {
             let level = if adaptive { self.island_level(dt, base) } else { 0 };
             // An island that takes strike pieces runs up to STRIKE_PIECES more substeps and pieces than its count.
             let strikes = self.strike_bound(dt).is_some();
-            let on_world = strikes && self.holds_modified();
+            let on_world = strikes && self.holds_contact_hook();
             self.set_u(ISLAND_LEVEL, group, level | if on_world { STRIKE_ON_WORLD } else { 0 });
             self.claim_stamps((base << level).saturating_add(if strikes { STRIKE_PIECES } else { 0 }));
             self.set_u(ISLAND_STAMP, group, self.window.mb_call);

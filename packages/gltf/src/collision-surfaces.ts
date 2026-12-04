@@ -26,6 +26,7 @@ export interface BoundCollisionSurface {
   version: () => number;
   changed: () => boolean;
   simulated?: boolean;
+  witnessedContact?: NonNullable<ReturnType<typeof observeAuthoredHull>['witnessedContact']>;
 }
 
 const collisionSurfaceKey = Symbol.for('margoengine.model-collision-surfaces.v2');
@@ -218,6 +219,7 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
         records.push(row);
         surfaces.push({
           sync, body, physics, positions: xyz, indices, closed, version: () => row.poseVersion, changed: () => row.moved, simulated,
+          witnessedContact: live?.witnessedContact,
         });
       }
     }

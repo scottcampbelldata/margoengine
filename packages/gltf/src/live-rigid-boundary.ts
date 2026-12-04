@@ -1,6 +1,10 @@
 import { composeMatrix } from '@margoengine/math/mat4';
-import type { Physics, PhysicsBody, PhysicsCollider } from '@margoengine/physics';
+import { rotateByQuaternion } from '@margoengine/math/quat';
+import type { Physics, PhysicsBody, PhysicsCollider, RigidContactGeometry } from '@margoengine/physics';
+import { contactWitnessDistance } from '../../shared/contact-witness.js';
 import { margoError } from '../../shared/errors.js';
+import { hitsDrawnSolverContact } from '../../shared/posed-overlap.js';
+import type { BoundCollisionSurface } from './collision-surfaces.js';
 import type { PBRModel, PBRPrimitive } from './pbr.js';
 
 interface AuthoredHull {
@@ -28,6 +32,43 @@ function samePose(body: PhysicsBody, committed: Float64Array) {
 }
 const metres = 0.00005;
 
+function contactGeometryEvidence(body: PhysicsBody, collider: PhysicsCollider, physics: Physics) {
+  const witnesses = new Map<PhysicsCollider, RigidContactGeometry[]>();
+  const reset = physics.on('beforestep', () => witnesses.clear());
+  const release = physics.observeContactGeometry(collider, (sample) => {
+    if (!sample.points.some(point => point.distance <= contactWitnessDistance)) return;
+    const other = sample.first === collider ? sample.second : sample.first;
+    const available = witnesses.get(other);
+    if (available) available.push(sample);
+    else witnesses.set(other, [sample]);
+  });
+  const pointAt = (contactBody: PhysicsBody, anchor: ArrayLike<number>) => {
+    const center = contactBody.worldCenterOfMass;
+    const arm = rotateByQuaternion(anchor, contactBody.rotation);
+    return arm.map((value, axis) => value + center[axis]);
+  };
+  const witnessed = (source: BoundCollisionSurface, sources: readonly BoundCollisionSurface[],
+    receiver: BoundCollisionSurface, receivers: readonly BoundCollisionSurface[], other: PhysicsCollider) => {
+    // A nonrigid receiver can refit its shape. Its old mesh cannot be checked against the current triangles.
+    if (!receiver.simulated && receiver.version() !== 0) return false;
+    return witnesses.get(other)?.some(sample => {
+      const first = sample.first === collider;
+      const localA = first ? sample.normalA : sample.normalB;
+      const localB = first ? sample.normalB : sample.normalA;
+      const directionA = rotateByQuaternion(localA, body.rotation).map(value => first ? -value : value);
+      const directionB = rotateByQuaternion(localB, receiver.body.rotation).map(value => first ? value : -value);
+      return sample.points.some(point => {
+        if (point.distance > contactWitnessDistance) return false;
+        const pointA = pointAt(body, first ? point.anchorA : point.anchorB);
+        const pointB = pointAt(receiver.body, first ? point.anchorB : point.anchorA);
+        return hitsDrawnSolverContact(source, sources, pointA, directionA, contactWitnessDistance) &&
+          hitsDrawnSolverContact(receiver, receivers, pointB, directionB, contactWitnessDistance);
+      });
+    }) ?? false;
+  };
+  return { witnessed, dispose: () => { reset(); release(); witnesses.clear(); } };
+}
+
 /** @internal Observe the real solver's committed poses, without owning or moving its body. */
 export function observeAuthoredHull(model: PBRModel, part: PBRPrimitive, physics: Physics) {
   const name = part.node.name;
@@ -45,6 +86,8 @@ export function observeAuthoredHull(model: PBRModel, part: PBRPrimitive, physics
   const offset = collider.translationWrtParent(), turn = collider.rotationWrtParent();
   const pose = body.pose.slice(7);
   const expected = new Float64Array(16);
+  const extras = model.asset.doc.nodes?.[part.nodeIndex].extras as { margo?: { contact?: { mode?: string } } } | undefined;
+  const history = extras?.margo?.contact?.mode === 'dynamic' ? contactGeometryEvidence(body, collider, physics) : undefined;
   let observed = 0, began = false, wasSleeping = false;
   let failure: string | undefined;
   function active() {
@@ -82,5 +125,5 @@ export function observeAuthoredHull(model: PBRModel, part: PBRPrimitive, physics
     if (!expected.every((value, i) => Math.abs(value - matrix[i]) <= metres))
       throw margoError('state', 'The visible rigid body differs from its solver pose: ' + name);
   }
-  return { body, verify, dispose: () => { before(); after(); } };
+  return { body, verify, witnessedContact: history?.witnessed, dispose: () => { before(); after(); history?.dispose(); } };
 }

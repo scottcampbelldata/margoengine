@@ -371,6 +371,8 @@ interface ContactForceEvent {
     maxForceDirection: [number, number, number];
 }
 
+type ContactGeometryListener = (geometry: RigidContactGeometry) => void;
+
 interface ContactManifold extends Omit<ShapeContactManifold, 'points'> {
     localNormalA: [number, number, number];
     localNormalB: [number, number, number];
@@ -880,6 +882,7 @@ class KernelWorld {
     shiftOrigin(offset: readonly number[]): number;
     scene(x: number, y: number, z: number): [number, number, number];
     setContactModifier(modifier: ((row: number) => void) | null): void;
+    contactCallbackRotations(): readonly [Quat, Quat];
     get capacity(): number;
     get colliderCapacity(): number;
     get pairCount(): number;
@@ -1252,6 +1255,7 @@ class Physics implements EnginePlugin, BodyOwner {
     statefulAttachments(): readonly PhysicsAttachment[];
     detach(attachment: PhysicsAttachment): boolean;
     on<K extends keyof PhysicsEventMap>(type: K, listener: (event: PhysicsEventMap[K]) => void): () => void;
+    observeContactGeometry(collider: PhysicsCollider, listener: ContactGeometryListener): () => void;
     addModel(model: ModelLike, options?: ModelBodyOptions): PhysicsBody[];
     addJoint(bodyA: PhysicsBody, bodyB: PhysicsBody, options: NextJointOptions): PhysicsJoint;
     addMultibody(root: PhysicsBody, links: readonly MultibodyLinkOptions[]): Multibody;
@@ -1808,6 +1812,18 @@ interface Region {
 }
 
 type RegionWords = Float64Array | Float32Array | Int32Array | Uint32Array | Uint8Array;
+
+interface RigidContactGeometry {
+    readonly first: PhysicsCollider;
+    readonly second: PhysicsCollider;
+    readonly normalA: Readonly<Vec3>;
+    readonly normalB: Readonly<Vec3>;
+    readonly points: readonly {
+        readonly anchorA: Readonly<Vec3>;
+        readonly anchorB: Readonly<Vec3>;
+        readonly distance: number;
+    }[];
+}
 
 class RodPlasticity {
     readonly fibres: Float64Array;

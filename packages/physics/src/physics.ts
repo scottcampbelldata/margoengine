@@ -9,6 +9,7 @@ import type { BodyOptions, BodyType } from './body.js';
 import {
   COLLIDER_OFF,
   COLLIDER_MODIFY,
+  COLLIDER_OBSERVE,
   COLLIDER_SENSOR,
   EVENT_COLLIDER,
   EVENT_REMOVED,
@@ -366,6 +367,23 @@ export class ContactModification {
   }
 }
 
+/** Geometric points supplied to the rigid solver, in each body's frame relative to its center of mass. */
+export interface RigidContactGeometry {
+  readonly first: PhysicsCollider;
+  readonly second: PhysicsCollider;
+  /** The contact normal from the first collider to the second, expressed in each body's frame. */
+  readonly normalA: Readonly<Vec3>;
+  readonly normalB: Readonly<Vec3>;
+  readonly points: readonly {
+    readonly anchorA: Readonly<Vec3>;
+    readonly anchorB: Readonly<Vec3>;
+    /** Signed geometric separation, before applying the colliders' contact skins. */
+    readonly distance: number;
+  }[];
+}
+
+type ContactGeometryListener = (geometry: RigidContactGeometry) => void;
+
 /** A world as {@link Physics.takeSnapshot} took it: the kernel's bytes, and which bodies, colliders and joints it held. */
 export interface PhysicsSnapshot {
   readonly bytes: Uint8Array;
@@ -687,6 +705,7 @@ export class Physics implements EnginePlugin, BodyOwner {
   stepCount = 0;
   private world: KernelWorld | null;
   private hasModifier = false;
+  private readonly geometryListeners = new Map<PhysicsCollider, Set<ContactGeometryListener>>();
   private engine: EngineKernel | null = null;
   private accumulator = 0;
   private lastAlpha = 1;
@@ -814,21 +833,20 @@ export class Physics implements EnginePlugin, BodyOwner {
     if (options.lengthUnit !== undefined) this.lengthUnit = options.lengthUnit;
     if (options.predictionDistance !== undefined) this.world.setPredictionDistance(options.predictionDistance);
     const modifier = options.contactModifier;
-    if (modifier) {
-      const world = this.world,
-        view = new ContactModification(world);
-      this.hasModifier = true;
-      world.setContactModifier((row) => {
-        const c = world.columns,
-          a = this.byRow.get(c.pairA[row]),
-          b = this.byRow.get(c.pairB[row]);
-        if (!a || !b) return;
-        view.row = row;
-        view.colliderA = a;
-        view.colliderB = b;
+    const world = this.world, view = new ContactModification(world);
+    this.hasModifier = !!modifier;
+    world.setContactModifier((row) => {
+      const columns = world.columns;
+      const first = this.byRow.get(columns.pairA[row]), second = this.byRow.get(columns.pairB[row]);
+      if (!first || !second) return;
+      view.row = row;
+      view.colliderA = first;
+      view.colliderB = second;
+      // Observing geometry alone must not opt a collider into the caller's mutable modifier.
+      if (modifier && ((columns.colliderFlags[first.handle] | columns.colliderFlags[second.handle]) & COLLIDER_MODIFY))
         modifier(view);
-      });
-    }
+      this.reportContactGeometry(view);
+    });
     const substeps = options.substeps ?? options.solverIterations;
     if (substeps !== undefined) this.world.substeps = substeps;
     if (options.iterations !== undefined) this.world.iterations = options.iterations;
@@ -1649,6 +1667,7 @@ export class Physics implements EnginePlugin, BodyOwner {
       throw new MargoError('state', 'Collider does not belong to this body; pass a collider from body.colliders.');
     body.colliders.splice(index, 1);
     this.byRow.delete(collider.handle);
+    this.geometryListeners.delete(collider);
     this.retired.set(collider.handle, collider);
     this.kernel.removeCollider(collider.handle);
     collider.markRemoved();
@@ -1665,6 +1684,7 @@ export class Physics implements EnginePlugin, BodyOwner {
     for (const joint of this.joints) if (joint.bodyA === body || joint.bodyB === body) this.removeJoint(joint);
     for (const collider of body.colliders) {
       this.byRow.delete(collider.handle);
+      this.geometryListeners.delete(collider);
       this.retired.set(collider.handle, collider);
     }
     this.bodies.delete(body);
@@ -1748,6 +1768,56 @@ export class Physics implements EnginePlugin, BodyOwner {
   private emit<K extends keyof PhysicsEventMap>(type: K, event: PhysicsEventMap[K]): void {
     // Listeners removed during dispatch are skipped; listeners added during dispatch also run for this event.
     this.listeners.get(type)?.forEach(callListener, event);
+  }
+
+  /**
+   * Observe the solid contact geometry the solver sees, including any manifold rebuilt within a continuous collision
+   * step. Register before the first step. It reports candidate geometry, before impulses are solved, and can report more
+   * than one sample per pair and step. Its owned point arrays remain valid after the callback. Returns an unsubscribe.
+   */
+  observeContactGeometry(collider: PhysicsCollider, listener: ContactGeometryListener): () => void {
+    this.live();
+    const row = this.rowOf(collider);
+    if (this.stepCount !== 0) throw new MargoError('state', 'Observe contact geometry before the first rigid step.');
+    let listeners = this.geometryListeners.get(collider);
+    if (!listeners) {
+      listeners = new Set();
+      this.geometryListeners.set(collider, listeners);
+      this.kernel.columns.colliderFlags[row] |= COLLIDER_OBSERVE;
+    }
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+      if (listeners.size) return;
+      this.geometryListeners.delete(collider);
+      if (collider.valid) this.kernel.columns.colliderFlags[row] &= ~COLLIDER_OBSERVE;
+    };
+  }
+
+  private reportContactGeometry(contact: ContactModification): void {
+    const { first, second, contactCount } = contact;
+    const listenersA = this.geometryListeners.get(first), listenersB = this.geometryListeners.get(second);
+    if ((!listenersA && !listenersB) || !contactCount) return;
+    const [rotationA, rotationB] = this.kernel.contactCallbackRotations();
+    const localNormal = ([x, y, z, w]: Quat): Vec3 => {
+      return turn([-x, -y, -z, w], contact.normal);
+    };
+    const normalA = localNormal(rotationA), normalB = localNormal(rotationB);
+    const skinA = first.contactSkin(), skinB = second.contactSkin();
+    const points = Array.from({ length: contactCount }, (_, index) => {
+      const point = contact.point(index);
+      const anchorA = point.anchorA, anchorB = point.anchorB;
+      for (let axis = 0; axis < 3; axis++) {
+        anchorA[axis] -= skinA * normalA[axis];
+        anchorB[axis] += skinB * normalB[axis];
+      }
+      return Object.freeze({ anchorA: Object.freeze(anchorA), anchorB: Object.freeze(anchorB),
+        distance: point.distance + skinA + skinB });
+    });
+    const sample = Object.freeze({ first, second, normalA: Object.freeze(normalA), normalB: Object.freeze(normalB),
+      points: Object.freeze(points) });
+    listenersA?.forEach(callListener, sample);
+    listenersB?.forEach(callListener, sample);
   }
 
   /**
@@ -2831,6 +2901,7 @@ export class Physics implements EnginePlugin, BodyOwner {
     for (const joint of [...this.joints]) this.removeJoint(joint);
     for (const body of [...this.bodies]) this.removeBody(body);
     this.listeners.clear();
+    this.geometryListeners.clear();
     // Workers left running keep their threads alive after the world is gone, so a Node process never exits.
     this.world?.endThreads();
     this.disposed = true;

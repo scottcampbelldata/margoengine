@@ -317,7 +317,7 @@ impl World {
                 }
             }
             self.pair_material(row);
-            if self.modified(row) {
+            if self.contact_hook(row) {
                 self.modify_contacts(row);
             }
             // The modifier may have cleared the pair's contacts.

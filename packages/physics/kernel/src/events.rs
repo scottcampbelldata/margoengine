@@ -10,7 +10,7 @@ use crate::world::{NONE, World};
 #[link(wasm_import_module = "env")]
 unsafe extern "C" {
     fn contact_filter(a: u32, b: u32) -> u32;
-    fn contact_modify(row: u32);
+    fn contact_modify(row: u32, ax: f32, ay: f32, az: f32, aw: f32, bx: f32, by: f32, bz: f32, bw: f32);
 }
 
 /// What a pair's filter may answer: leave it out, solve it, or find its contacts and fire its events without forces.
@@ -137,7 +137,9 @@ impl World {
     /// its contacts.
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn modify_contacts(&mut self, row: usize) {
-        unsafe { contact_modify(row as u32) }
+        let (a, b) = self.pair_bodies(row as u32);
+        let (qa, qb) = (self.pose_rotation(a), self.pose_rotation(b));
+        unsafe { contact_modify(row as u32, qa.x, qa.y, qa.z, qa.w, qb.x, qb.y, qb.z, qb.w) }
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn modify_contacts(&mut self, row: usize) {

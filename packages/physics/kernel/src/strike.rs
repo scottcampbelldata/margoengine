@@ -81,15 +81,15 @@ impl World {
         if thin.is_finite() && thin > 0.0 { Some(STRIKE_ARC * thin) } else { None }
     }
 
-    /// Whether pair `row` has a collider that asks for the contact modifier (`COLLIDER_MODIFY`).
-    pub(crate) fn modified(&self, row: usize) -> bool {
+    /// Whether pair `row` has a collider with a contact modifier or geometry observer.
+    pub(crate) fn contact_hook(&self, row: usize) -> bool {
         let (first, second) = (self.uu(PAIR_A, row) as usize, self.uu(PAIR_B, row) as usize);
-        (self.uu(COLLIDER_FLAGS, first) | self.uu(COLLIDER_FLAGS, second)) & COLLIDER_MODIFY != 0
+        (self.uu(COLLIDER_FLAGS, first) | self.uu(COLLIDER_FLAGS, second)) & (COLLIDER_MODIFY | COLLIDER_OBSERVE) != 0
     }
 
-    /// Whether the island of `self.window` holds a pair the contact modifier is shown (`modified`).
-    pub(crate) fn holds_modified(&self) -> bool {
-        (self.window.pairs.0..self.window.pairs.1).any(|i| self.modified(self.uu(SOLVE_PAIRS, i) as usize))
+    /// Whether the island holds a pair a modifier or observer needs to see.
+    pub(crate) fn holds_contact_hook(&self) -> bool {
+        (self.window.pairs.0..self.window.pairs.1).any(|i| self.contact_hook(self.uu(SOLVE_PAIRS, i) as usize))
     }
 
     /// Whether pair `row` can be found again by a strike piece on its own (`refresh_pair`), on the island's thread: it writes
@@ -214,7 +214,7 @@ impl World {
                         // The modifier sees the piece's points, with friction, bounce and surface speed as the step set them
                         // before it was shown the pair (`pair_material`), as at the step's start. Such an island is solved on
                         // the world (`STRIKE_ON_WORLD`), so the calls come island by island, piece by piece, pair by pair.
-                        if self.modified(row) {
+                        if self.contact_hook(row) {
                             self.pair_material(row);
                             self.modify_contacts(row);
                         }

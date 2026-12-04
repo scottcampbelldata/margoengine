@@ -15,6 +15,7 @@ export type {
   RecenterOptions,
   ContactForceEvent,
   ContactManifold,
+  RigidContactGeometry,
   ShapeContactManifold,
   QueryFilter,
   PhysicsRaycastOptions,

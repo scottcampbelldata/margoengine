@@ -191,6 +191,42 @@ test('dynamic contact verification tracks an airborne hull and its solver landin
   }
 });
 
+test('a verified rigid strike may rebound before the next captured pose', async () => {
+  await Physics.load();
+  using world = new Physics(null, { interpolate: false, fixedTimestep: 1 / 60 });
+  const { engine, bed, tool } = fixture(.25);
+  const toolsDoc = tool.asset.doc;
+  const actor = toolsDoc.nodes[0];
+  actor.extras.margo.contact = { mode: 'dynamic' };
+  const rigid = actor.extensions.KHR_physics_rigid_bodies;
+  rigid.motion.extras.margo.ccdEveryStep = true;
+  rigid.motion.linearVelocity = [0, -12, 0];
+  for (const model of [bed, tool]) {
+    const doc = model.asset.doc;
+    doc.extensions = { KHR_physics_rigid_bodies: { physicsMaterials: [{ restitution: .85 }] } };
+    doc.nodes[0].extensions.KHR_physics_rigid_bodies.collider.physicsMaterial = 0;
+  }
+  const dynamics = await applyGLTFPhysics(tool, { physics: world });
+  const support = bindGLTFCollisionSurfaces(bed, world);
+  const binding = bindGLTFCollisionSurfaces(tool, world);
+  const body = dynamics.bodies.get(0);
+  try {
+    world.step();
+    composeMatrix(body.position, body.rotation, [1, 1, 1], tool.nodes[0].matrix);
+    const [hammer, ground] = [body, support.bodies[0]].map(node => node.colliders[0]);
+    assert.ok(body.linearVelocity[1] > 0, 'the actual solver reverses the body after its strike');
+    assert.ok(world.contactPairsWith(hammer).includes(ground), 'the committed step witnessed the strike');
+    assert.equal(world.contactPair(hammer, ground, .005).length, 0, 'the body and ground are apart by capture time');
+    assert.equal(verifyGLTFSceneContacts(engine, world.fixedTimestep), 2);
+    engine.store.hidden[bed.nodes[0].id] = true;
+    assert.throws(() => verifyGLTFSceneContacts(engine, world.fixedTimestep), /Unverified solver contact/);
+  } finally {
+    binding.dispose();
+    support.dispose();
+    dynamics.dispose();
+  }
+});
+
 test('dynamic contact verification requires sweep evidence and rejects an unanchored idle body', async () => {
   await Physics.load();
   using world = new Physics(null, { interpolate: false, gravity: [0, 0, 0] });

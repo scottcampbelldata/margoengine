@@ -760,6 +760,7 @@ class KernelWorld {
     shiftOrigin(offset: readonly number[]): number;
     scene(x: number, y: number, z: number): [number, number, number];
     setContactModifier(modifier: ((row: number) => void) | null): void;
+    contactCallbackRotations(): readonly [Quat, Quat];
     get capacity(): number;
     get colliderCapacity(): number;
     get pairCount(): number;

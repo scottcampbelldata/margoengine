@@ -3496,6 +3496,23 @@ console.log(ball.position[1].toFixed(2)); // '3.40': back down, resting on the t
 physics.dispose();
 ```
 
+`physics.observeContactGeometry(collider, listener)` copies the contact manifold before it is solved, including fresh manifolds within a continuous collision step. Register before the first step. The points and normals are in their bodies' frames, with anchors relative to each center of mass and contact skins removed. These samples can include speculative contacts. Use the solver's events to tell which contacts occurred. The returned function stops observation. [Catto, Continuous Collision, GDC 2013](https://box2d.org/files/ErinCatto_ContinuousCollision_GDC2013.pdf#page=9)
+
+```ts
+import {Physics} from '@margoengine/physics';
+
+await Physics.load();
+using physics = new Physics(null);
+physics.addBody(null, {type: 'fixed', position: [0, -0.1, 0], colliders: {shape: 'box', halfExtents: [1, 0.1, 1]}});
+const body = physics.addBody(null, {position: [0, 0.2, 0], linearVelocity: [0, -8, 0], ccd: true,
+  colliders: {shape: 'box', halfExtents: [0.1, 0.1, 0.1]}});
+const stop = physics.observeContactGeometry(body.colliders[0], ({points}) => {
+  console.log(points.map(point => point.distance));
+});
+physics.step();
+stop();
+```
+
 A collider can be edited after it is made: `collider.setTranslationWrtParent([x, y, z])` and `setRotationWrtParent([x, y, z, w])` move it in its body's frame, and `collider.setShape(options)` gives it another shape with its offset and rotation in the options (zero and none when left out). Friction, groups, events and hooks stay, what it touched ends and the body's mass is worked out again (from `mass` or `density` in the options when given, else the collider's own density). A compound cannot be made or changed this way.
 
 `new Physics(engine, {predictionDistance})` and `physics.predictionDistance` (metres, default 0.04) are the prediction distance: how far apart two shapes may be and still have contacts made. A contact inside it is speculative: it keeps the shapes from sinking in and pushes nothing until they close. A larger value finds contacts earlier and keeps more pairs; setting it fits every box again at the next step. `contactSkin` on a collider (metres, default 0) is Rapier's contact skin: contacts are made and solved as if the shape were that much thicker, so a body rests a skin above what it lies on (two colliders' skins add up) and starts touching a skin away; `collider.setContactSkin(skin)` and `contactSkin()` change and read it. `softCcdPrediction` on a body (metres, default 0) is Rapier's soft CCD: its contacts reach that much further than the step's own motion, which the own solver always includes (a fast body meets a thin wall without it), so a value adds margin; `body.softCcdPrediction` reads and sets it.

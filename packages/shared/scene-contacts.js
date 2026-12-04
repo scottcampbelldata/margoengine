@@ -149,7 +149,9 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
           bears ||= contactWitnessFacesSource(reverse, down);
         }
       }
-      if (!onSurface)
+      // A strike can end before this frame, so a query at the committed pose can find no manifold. Require the same
+      // authored faces to witness that solver event. Earlier contact never supplies present support.
+      if (!onSurface && !record.witnessedContact?.(record, records, receiver, receivers, contact))
         throw Error('Solver contact does not meet the drawn surfaces of ' + name + ' against ' + bodies.get(contact.body).name +
           ' at rigid step ' + record.physics.stepCount);
       if (bears) connect(receivers, records);

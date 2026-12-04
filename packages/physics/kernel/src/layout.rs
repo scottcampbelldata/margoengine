@@ -1107,6 +1107,8 @@ pub const COLLIDER_SOLVER_WIDE: u32 = 1 << 15;
 /// Bit 16 of COLLIDER_FLAGS: a hull part of a compound whose internal edges are fixed (`World::fix_compound_cuts`): contacts on its
 /// cut faces are dropped, and on the edges of its cuts clamped to the outline.
 pub const COLLIDER_CUTS: u32 = 1 << 16;
+/// Bit 17 of COLLIDER_FLAGS: a read-only observer needs this pair's contact geometry before each solve.
+pub const COLLIDER_OBSERVE: u32 = 1 << 17;
 pub const TYPES_DEFAULT: u32 = 7;
 
 // Bits of the PAIR_FLAGS column.
