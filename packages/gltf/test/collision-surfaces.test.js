@@ -38,6 +38,17 @@ test('a facing closed edge certifies the solver point when its ray rounds past t
   assert.equal(hitsDrawnSolverContact(side, [side, raised], corner, direction, .005), false);
 });
 
+test('a contact can face either incident triangle at a shared vertex on one primitive', () => {
+  const surface = {
+    positions: Float32Array.of(0, 0, 0, 0, -1, 0, 0, 0, 1, 1, 0, 0),
+    indices: Uint32Array.of(0, 1, 2, 0, 2, 3),
+    version: () => 0,
+  };
+  assert.equal(hitsDrawnSolverContact(surface, [surface], [-1e-7, 0, 0], [0, -1, 0], .005), true);
+  assert.equal(hitsDrawnSolverContact(surface, [surface], [-2e-4, 0, 0], [0, -1, 0], .005), false);
+  assert.equal(hitsDrawnSolverContact(surface, [surface], [-1e-7, 0, 0], [0, 1, 0], .005), false);
+});
+
 test('model-authored surface collisions follow the rendered pose, ancestors and openings and reject missing evidence',async()=>{
   await Physics.load();
   using world=new Physics(null,{gravity:[0,-9.81,0]});

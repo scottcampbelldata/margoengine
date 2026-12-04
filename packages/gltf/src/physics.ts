@@ -108,8 +108,9 @@ interface NodePhysics {
     /**
      * Margo's own collider settings (glTF `extras`, written by `@margoengine/blender/components`): `density` in kg/m³ or a
      * material name of the physics package's `densities`, and `decomposition` to split a mesh into convex parts.
+     * `convexParts` gives the mesh indices of an authored, exact decomposition in the same local frame.
      */
-    extras?: { margo?: { density?: number | string; decomposition?: boolean } };
+    extras?: { margo?: { density?: number | string; decomposition?: boolean; convexParts?: unknown } };
   };
   trigger?: { geometry?: Geometry; nodes?: number[]; collisionFilter?: number };
   joint?: { connectedNode?: number; joint?: number; enableCollision?: boolean };
@@ -132,6 +133,7 @@ interface Part {
   extra: object;
   /** Split the mesh into convex parts (`extras.margo.decomposition`). */
   decompose?: boolean;
+  convexParts?: number[];
   made?: Collider;
   size?: Vec3;
 }
@@ -498,6 +500,7 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
   });
   if (!options.physics) await World.load();
   const doc = model.asset.doc as GLTFDocument & Record<string, any>;
+  const nodes = (doc.nodes ?? []) as NodeDoc[];
   const metadata = (doc.extras as { margo?: { granular?: unknown; clay?: unknown; wrappedRope?: unknown } } | undefined)?.margo;
   const granularData = metadata?.granular;
   const clayData = metadata?.clay;
@@ -508,11 +511,23 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
     throw invalid('extras.margo.wrappedRope needs its own rigid world without granular metadata');
   if (clayData !== undefined && (options.physics || granularData !== undefined || ropeData !== undefined))
     throw invalid('extras.margo.clay needs its own rigid world without granular or wrapped rope metadata');
-  // A mesh asked to be split into convex parts loads the decomposition entry, only then.
-  const wantsSplit = (((model.asset.doc as GLTFDocument).nodes ?? []) as NodeDoc[]).some(
-    (n: NodeDoc) => n.extensions?.KHR_physics_rigid_bodies?.collider?.extras?.margo?.decomposition === true,
-  );
+  const colliderMetadata = nodes.map(node => node.extensions?.KHR_physics_rigid_bodies?.collider?.extras?.margo);
+  const authoredMeshes = colliderMetadata.map((margo, i) => {
+    const meshes = margo?.convexParts;
+    if (meshes === undefined) return undefined;
+    const geometry = nodes[i].extensions?.KHR_physics_rigid_bodies?.collider?.geometry;
+    if (margo?.decomposition !== true || !geometry || geometry.mesh === undefined || geometry.mesh !== nodes[i].mesh ||
+        geometry.shape !== undefined || geometry.node !== undefined || geometry.convexHull ||
+        !Array.isArray(meshes) || !meshes.length || meshes.length > 1024 || new Set(meshes).size !== meshes.length ||
+        meshes.some(mesh => !Number.isSafeInteger(mesh) || mesh < 0 || mesh === geometry.mesh || !doc.meshes?.[mesh]))
+      throw invalid('extras.margo.convexParts needs 1 to 1024 distinct cell meshes and an own-mesh decomposition collider');
+    return meshes as number[];
+  });
+  // The approximate and authored paths load only the implementation each model needs.
+  const wantsSplit = colliderMetadata.some(margo => margo?.decomposition === true && margo.convexParts === undefined);
   const decompose = wantsSplit ? (await import('@margoengine/physics/decomposition')).convexDecomposition : null;
+  const authoredParts = authoredMeshes.some(Boolean)
+    ? (await import('./authored-convex-parts.js')).authoredConvexParts : null;
   const granularModule = granularData === undefined ? undefined : await import('./granular-physics.js');
   const granular = granularModule && await granularModule.prepareGranularPhysics(model, granularData);
   const clayModule = clayData === undefined ? undefined : await import('./clay-physics.js');
@@ -520,7 +535,6 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
   const ropeModule = ropeData === undefined ? undefined : await import('./wrapped-rope-physics.js');
   const rope = ropeModule?.prepareWrappedRope(ropeData, doc.nodes?.length ?? 0);
   const own = !options.physics,
-    nodes = (doc.nodes ?? []) as NodeDoc[],
     committedPoses = nodes.some((node) => node.extensions?.KHR_physics_rigid_bodies?.motion?.extras?.margo?.ccdEveryStep === true),
     physics = options.physics ?? (granular || clay || rope
       ? new World(null, { fixedTimestep: granular?.fixedTimestep ?? clay?.fixedTimestep ?? 1/60, interpolate: false })
@@ -667,6 +681,9 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
       { position, rotation, scale } = split(relative(world(part.base), world(nodeIndex))),
       size = scale.map(Math.abs) as Vec3;
     part.size = size;
+    if (part.convexParts && (scale.some(value => !(value > 0)) ||
+        split(world(nodeIndex)).scale.some(value => !(value > 0))))
+      throw invalid('extras.margo.convexParts requires a positive, nonzero scale');
     if (size.some((s) => s === 0)) return undefined;
     if ((geometry.shape === undefined) === (geometry.node === undefined && geometry.mesh === undefined))
       throw invalid('KHR_physics_rigid_bodies geometry');
@@ -679,12 +696,15 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
       if (made.note) note(nodeIndex, made.note);
     } else {
       const { points, indices } = triangles(geometry, size);
-      if (!points.length) return undefined;
-      collider = geometry.convexHull
-        ? { shape: 'convexHull', points: Float32Array.from(points) }
-        : part.decompose && decompose
-          ? (decompose({ vertices: Float32Array.from(points), indices: Uint32Array.from(indices) }) as ColliderOptions)
-          : { shape: 'trimesh', vertices: Float32Array.from(points), indices: Uint32Array.from(indices) };
+      if (!points.length && !part.convexParts) return undefined;
+      if (part.convexParts)
+        collider = authoredParts!({ points, indices }, part.convexParts.map(mesh => triangles({ mesh }, size)));
+      else if (geometry.convexHull)
+        collider = { shape: 'convexHull', points: Float32Array.from(points) };
+      else if (part.decompose && decompose)
+        collider = decompose({ vertices: Float32Array.from(points), indices: Uint32Array.from(indices) });
+      else
+        collider = { shape: 'trimesh', vertices: Float32Array.from(points), indices: Uint32Array.from(indices) };
     }
     const own = collider as { offset?: Vec3; rotation?: Quat };
     return {
@@ -712,12 +732,12 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
   // Every collider and trigger, by the node whose body carries it.
   const parts = new Map<number, Part[]>(),
     triggerOf = new Map<number, number>();
-  const attach = (node: number, geometry: Geometry | undefined, extra: object) => {
+  const attach = (node: number, geometry: Geometry | undefined, extra: object, authored?: Pick<Part, 'decompose' | 'convexParts'>) => {
     if (!geometry) throw invalid('KHR_physics_rigid_bodies geometry');
     const owner = carrier(node),
       base = owner >= 0 ? owner : node;
     if (!parts.has(base)) parts.set(base, []);
-    parts.get(base)!.push({ node, base, geometry, extra });
+    parts.get(base)!.push({ node, base, geometry, extra, ...authored });
   };
   nodes.forEach((_, i) => {
     const { collider, trigger } = data(i) ?? {};
@@ -725,8 +745,7 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
       const margo = collider.extras?.margo,
         extra: Record<string, unknown> = settings(i, collider.collisionFilter, collider.physicsMaterial);
       if (margo?.density !== undefined) extra.density = densityOf(margo.density as Parameters<typeof densityOf>[0]);
-      attach(i, collider.geometry, extra);
-      if (margo?.decomposition === true) parts.get(carrier(i) >= 0 ? carrier(i) : i)!.at(-1)!.decompose = true;
+      attach(i, collider.geometry, extra, { decompose: margo?.decomposition === true, convexParts: authoredMeshes[i] });
     }
     if (trigger?.nodes) for (const child of trigger.nodes) triggerOf.set(child, i);
     // A trigger detects and has no mass.

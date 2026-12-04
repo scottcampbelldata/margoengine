@@ -1,5 +1,6 @@
 import { MeshBVH } from '@margoengine/bvh';
 import { windingNumber } from '@margoengine/bvh/inside';
+import { Triangle } from '@margoengine/math/triangle';
 
 // Query the actual Margo Physics colliders. A support witness elsewhere cannot certify these surfaces as disjoint.
 const tolerance = 0.0001; // 0.1 mm in the model's metre coordinate system.
@@ -65,14 +66,31 @@ export function hitsDrawnSolverContact(record, surfaces, point, direction, far) 
   const nearest = hierarchy(record).closestPointToPoint(point, { maxDistance: tolerance });
   if (!nearest) return false;
   if (facesContact(record, nearest, direction)) return true;
-  // A ray through a vertex can round outside an incident face. The solver point itself still lies on the closed face.
-  // Check the actual nearest triangle and its winding within the same witness tolerance, including adjacent materials.
+  // A ray through a vertex can round outside a face. A tied nearest face may face away from the solver's
+  // normal even when another incident face faces it. Search the same small neighbourhood for that face.
+  if (nearbyFacingTriangle(record, point, direction)) return true;
   return surfaces.some(surface => {
     if (surface === record) return false;
     const hit = hierarchy(surface).raycastFirst({ origin, direction }, { far, side: 'front' });
     if (hit && dot(hit.faceNormal, direction) < -0.5 && Math.hypot(...diff(hit.point, point)) <= tolerance) return true;
-    const closest = hierarchy(surface).closestPointToPoint(point, { maxDistance: tolerance });
-    return !!closest && facesContact(surface, closest, direction);
+    return nearbyFacingTriangle(surface, point, direction);
+  });
+}
+
+function nearbyFacingTriangle(record, point, direction) {
+  const p = { x: point[0], y: point[1], z: point[2] };
+  const axis = { x: direction[0], y: direction[1], z: direction[2] };
+  const face = new Triangle(), faceNormal = face.a.clone(), closest = face.a.clone();
+  return hierarchy(record).shapecast({
+    intersectsBounds: ({ min, max }) =>
+      point.every((value, i) => value >= min[i] - tolerance && value <= max[i] + tolerance),
+    intersectsTriangle: ({ a, b, c }) => {
+      face.a.fromArray(a);
+      face.b.fromArray(b);
+      face.c.fromArray(c);
+      return face.getNormal(faceNormal).dot(axis) < -0.5 &&
+        face.closestPointToPoint(p, closest).distanceToSquared(p) <= tolerance * tolerance;
+    },
   });
 }
 

@@ -36,7 +36,6 @@ function contactGeometryEvidence(body: PhysicsBody, collider: PhysicsCollider, p
   const witnesses = new Map<PhysicsCollider, RigidContactGeometry[]>();
   const reset = physics.on('beforestep', () => witnesses.clear());
   const release = physics.observeContactGeometry(collider, (sample) => {
-    if (!sample.points.some(point => point.distance <= contactWitnessDistance)) return;
     const other = sample.first === collider ? sample.second : sample.first;
     const available = witnesses.get(other);
     if (available) available.push(sample);
@@ -58,9 +57,13 @@ function contactGeometryEvidence(body: PhysicsBody, collider: PhysicsCollider, p
       const directionA = rotateByQuaternion(localA, body.rotation).map(value => first ? -value : value);
       const directionB = rotateByQuaternion(localB, receiver.body.rotation).map(value => first ? value : -value);
       return sample.points.some(point => {
-        if (point.distance > contactWitnessDistance) return false;
         const pointA = pointAt(body, first ? point.anchorA : point.anchorB);
         const pointB = pointAt(receiver.body, first ? point.anchorB : point.anchorA);
+        // Speculative contacts are reported before integration. Check the same anchors at the committed
+        // pose when a step brings them together, while retaining a close substep witness after a rebound.
+        if (!(point.distance <= contactWitnessDistance) &&
+            !(Math.hypot(...pointA.map((value, axis) => value - pointB[axis])) <= contactWitnessDistance))
+          return false;
         return hitsDrawnSolverContact(source, sources, pointA, directionA, contactWitnessDistance) &&
           hitsDrawnSolverContact(receiver, receivers, pointB, directionB, contactWitnessDistance);
       });

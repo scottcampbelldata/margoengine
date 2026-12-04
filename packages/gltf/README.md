@@ -1471,6 +1471,16 @@ Limits are in [docs/limits.md](../../docs/limits.md): lights stay where their no
 
 `KHR_physics_rigid_bodies` carries colliders, mass, joints and trigger volumes on a file's nodes, and `KHR_implicit_shapes` its boxes, spheres, cylinders, capsules and planes. Every loader reads a file that uses them, even as required extensions, and keeps them as data; `applyGLTFPhysics` builds them in `@margoengine/physics`, which it loads on first use, so authored physics survives export. A collider's `extras.margo` (written by `@margoengine/blender/components`) may set `density` (kg/m³ or a material name of the physics package's `densities`) and `decomposition: true`, which splits a mesh collider into convex parts with `@margoengine/physics/decomposition`, loaded only for such a file. A model made from prepared geometry (a `.margo` scene) has no buffers, so a mesh collider reads the first drawn node of that mesh.
 
+For a close mechanical fit, a glTF or GLB can explicitly supply the partition as
+`collider.extras.margo = { decomposition: true, convexParts: [4, 5, 6] }`.
+Each index references a closed convex mesh in the drawn mesh's local coordinates. The meshes can be left out of the
+scene's node tree. Use the drawn mesh as `collider.geometry.mesh`. Each outer triangle must match the drawn boundary
+at float32 precision and each interior triangle needs an oppositely wound match in its neighbouring cell.
+Use consistent triangulation across each seam. A cell can have four to 256 distinct vertices, and a collider can
+have up to 1,024 cells. The meshes need positive scale. The importer rejects missing, nonconvex or mismatched cells
+before adding the body, then sends the verified cells to the existing compound solver. The same continuous-collision
+and posed-surface checks apply to the resulting collider. This record is a Margo glTF extra.
+
 ```ts
 import {createStage} from 'margoengine';
 import {loadGLTF} from 'margoengine/gltf/pbr';
@@ -1968,6 +1978,11 @@ The posed triangle route uses fixed deformable meshes. Openings and disconnected
 An undeformed `EXT_mesh_gpu_instancing` node can bind its authored own-mesh collider once per drawn row. Load it with the `instancing` decoder from `@margoengine/gltf/pbr-instancing`. Bodies are returned in primitive order and then instance order. Each boundary follows the node world matrix multiplied by its authored instance matrix, and frame verification checks its contact witnesses individually. An instance of a support mesh can be named with the zero-based `target.instance` field. Use an ordinary mesh as the world anchor. Changing the instance rows or creating dynamic or deformable instance bodies requires a different binding path. [Khronos Group, EXT_mesh_gpu_instancing](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Vendor/EXT_mesh_gpu_instancing)
 
 A simulated node can use its live boundary. Create a physics world with `interpolate: false`, import the rigid model's physics into that world, then bind the model before the first solver step. The node needs one closed, undeformed render primitive and `motion.extras.margo.ccd: true`. Author either an own-mesh convex hull or an own-mesh collider with `collider.extras.margo.decomposition: true` (the Blender property `margo:collider = "decomposition"`). The latter uses the imported mesh's convex decomposition to preserve open slots, with contact witnesses still tested against the original triangles. Disposing the surface binding leaves the dynamics active. Use a separately bound model for stationary support surfaces in the same world. [Wei et al., 2022](https://doi.org/10.1145/3528223.3530103)
+
+The solver can report a candidate manifold before integration while its two anchors are still separated. If the step
+closes that gap, the verifier measures the distance between those same anchors at the committed poses. Both anchors
+still need facing drawn surfaces. At a shared edge or vertex the verifier checks incident triangles within the
+existing spatial tolerance. This handles rounded ray coordinates and tied nearest faces. [Catto, Continuous Collision, 2013](https://box2d.org/files/ErinCatto_ContinuousCollision_GDC2013.pdf)
 
 ```ts
 import { loadGLTF } from '@margoengine/gltf/pbr';

@@ -309,6 +309,102 @@ test('an imported concave bracket keeps its open slot and verifies at every land
   }
 });
 
+function authoredPartitionFixture() {
+  const {engine, bed, tool} = fixture(.35);
+  const points = [[0, 0, 0], [0, .2, 0], [0, 0, .2], [.12, .2, .2], [-.12, .2, .2]];
+  const positive = [[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]];
+  const negative = [[0, 1, 2], [1, 0, 4], [2, 1, 4], [0, 2, 4]];
+  const outside = [...positive.slice(1), ...negative.slice(1)];
+  const doc = structuredClone(tool.asset.doc);
+  const buffers = [];
+  doc.accessors = [];
+  doc.bufferViews = [];
+  function accessor(values, type, componentType, count) {
+    const buffer = buffers.push(values.buffer) - 1;
+    const bufferView = doc.bufferViews.push({buffer, byteLength: values.byteLength}) - 1;
+    return doc.accessors.push({bufferView, componentType, type, count}) - 1;
+  }
+  function mesh(vertices, triangles) {
+    return {primitives: [{
+      attributes: {POSITION: accessor(Float32Array.from(vertices.flat()), 'VEC3', 5126, vertices.length)},
+      indices: accessor(Uint16Array.from(triangles.flat()), 'SCALAR', 5123, triangles.length * 3),
+    }]};
+  }
+  doc.meshes = [
+    mesh(points, outside),
+    mesh(points.slice(0, 4), positive),
+    mesh([...points.slice(0, 3), points[4]], negative.map(face => face.map(index => index === 4 ? 3 : index))),
+  ];
+  doc.buffers = buffers.map(buffer => ({byteLength: buffer.byteLength}));
+  const node = doc.nodes[0];
+  node.extras.margo.contact = {mode: 'dynamic'};
+  const rigid = node.extensions.KHR_physics_rigid_bodies;
+  rigid.collider = {geometry: {mesh: 0}, extras: {margo: {decomposition: true, convexParts: [1, 2]}}};
+  rigid.motion.extras.margo.ccdEveryStep = true;
+  rigid.motion.angularVelocity = [0, .25, 0];
+  tool.asset = new GLTFAsset(doc, buffers);
+  const part = tool.primitives[0];
+  part.vertices = new Float32Array(points.length * 20);
+  for (const [i, point] of points.entries()) part.vertices.set(point, i * 20);
+  part.indices = Uint32Array.from(outside.flat());
+  return {engine, bed, tool, metadata: rigid.collider.extras.margo, buffers};
+}
+
+test('authored convex parts keep an open concavity while running verified solver motion', async () => {
+  await Physics.load();
+  using world = new Physics(null, {interpolate: false, fixedTimestep: 1 / 240});
+  const {engine, bed, tool} = authoredPartitionFixture();
+  const dynamics = await applyGLTFPhysics(tool, {physics: world});
+  const support = bindGLTFCollisionSurfaces(bed, world);
+  const binding = bindGLTFCollisionSurfaces(tool, world);
+  try {
+    const body = dynamics.bodies.get(0), collider = body.colliders[0];
+    assert.equal(collider.shape, 'convexDecomposition');
+    assert.equal(world.raycastCollider(collider, [0, .60, .17], [0, -1, 0], {maxDistance: .16, solid: false}), null);
+    assert.ok(world.raycastCollider(collider, [.10, .60, .17], [0, -1, 0], {maxDistance: .16, solid: false}));
+    assert.equal(verifyGLTFSceneContacts(engine, 0), 2);
+    let priorDistances = [];
+    const forget = world.on('beforestep', () => { priorDistances = []; });
+    const stop = world.observeContactGeometry(collider, ({points}) => priorDistances.push(...points.map(point => point.distance)));
+    let landed = false;
+    for (let i = 0; i < 180 && !landed; i++) {
+      world.step();
+      composeMatrix(body.position, body.rotation, [1, 1, 1], tool.nodes[0].matrix);
+      assert.equal(verifyGLTFSceneContacts(engine, (i + 1) * world.fixedTimestep), 2);
+      landed = world.contactPairsWith(collider).includes(support.bodies[0].colliders[0]);
+    }
+    assert.ok(landed);
+    assert.ok(priorDistances.length && priorDistances.every(distance => distance > .005),
+      'the first committed contact closes a gap that was open before integration');
+    assert.ok(Math.abs(body.rotation[1]) > 0);
+    stop();
+    forget();
+  } finally {
+    binding.dispose();
+    support.dispose();
+    dynamics.dispose();
+  }
+});
+
+test('authored convex parts reject missing cells, altered positions and reversed winding', async () => {
+  await Physics.load();
+  using world = new Physics(null);
+  const missing = authoredPartitionFixture();
+  missing.metadata.convexParts.pop();
+  await assert.rejects(applyGLTFPhysics(missing.tool, {physics: world}), /exactly the drawn exterior/);
+  const shifted = authoredPartitionFixture();
+  new Float32Array(shifted.buffers[2])[9] += .001;
+  await assert.rejects(applyGLTFPhysics(shifted.tool, {physics: world}), /exactly the drawn exterior/);
+  const reversed = authoredPartitionFixture();
+  const winding = new Uint16Array(reversed.buffers[3]);
+  for (let i = 0; i < winding.length; i += 3)
+    [winding[i + 1], winding[i + 2]] = [winding[i + 2], winding[i + 1]];
+  await assert.rejects(applyGLTFPhysics(reversed.tool, {physics: world}), /outward-wound convex solid/);
+  const repeated = authoredPartitionFixture();
+  repeated.metadata.convexParts[1] = 1;
+  await assert.rejects(applyGLTFPhysics(repeated.tool, {physics: world}), /distinct cell meshes/);
+});
+
 test('dynamic contact verification rejects a solver collision with an undrawn collider', async () => {
   await Physics.load();
   using world = new Physics(null, { interpolate: false, fixedTimestep: 1 / 240 });
