@@ -24,7 +24,10 @@ to the PC before it asks for administrator rights, because an administrator wind
   and deletes each group only on a yes (links unlinked first; the runner's copy, the NAS tools, the outbox and the
   film's bake cache are kept).
 - `Set up Margo render runner.cmd`: clones the runner's own checkout (or resets it to main), points renders at
-  `C:\MargoRenders` and jobs at `<NAS root>\Margo Engine\jobs`, adds the Startup shortcut and starts the runner.
+  `C:\MargoRenders`, jobs at `<NAS root>\Margo Engine\jobs` and assets at the NAS library
+  (`MARGO_ASSET_LIBRARY = <NAS root>\YouTube Assets\Blender\blender-library`, the one asset folder; the page server and
+  the runner's baseline hashes both read it, and setup stops if it is not reachable), adds the Startup shortcut and
+  starts the runner. Run it again after this change: a runner set up before it served a local library copy.
 
 Lanes keep it from happening: one short SSH session per check, polls no more often than every 2-3 minutes, and every
 process a run started ended before it reports (AGENTS.md, "Film renders and their checks").

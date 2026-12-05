@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path';
 import { existsSync, readdirSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { runQueue, runnerCodeStamp } from './queue.mjs';
+import { assetLibraryRoot } from '../../vite.config.mjs';
 import { activeBaselines, ensureSnapshot, machineTools, readBaseline, snapshotDrift, snapshotEnvironment } from './snapshot.mjs';
 
 const { values } = parseArgs({ options: { queue: { type: 'string' }, 'follow-origin': { type: 'boolean' } } });
@@ -51,8 +52,8 @@ const baselineFor = (sha) => {
 const snapshot = (sha) => {
   const baseline = baselineFor(sha),
     assets = baseline?.environment?.assets ?? {},
-    assetRoot = process.env.MARGO_ASSET_LIBRARY ?? null,
-    environment = (dir) => snapshotEnvironment(dir, { tools: machineTools(), assets, assetRoot });
+    // The files the page loads: the root its server serves (vite.config.mjs), for this snapshot and this environment.
+    environment = (dir) => snapshotEnvironment(dir, { tools: machineTools(), assets, assetRoot: assetLibraryRoot(process.env, dir) });
   const dir = ensureSnapshot(sha, { repo, protect: activeBaselines(queue), environment, log: console.log });
   const now = environment(dir),
     drift = snapshotDrift(dir, now, baseline?.environment ?? null);

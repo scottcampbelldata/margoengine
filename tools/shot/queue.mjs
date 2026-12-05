@@ -411,7 +411,9 @@ export function dependencyState(queue, job) {
 export async function currentOutput(output, cwd) {
   if (!existsSync(output) || !existsSync(`${output}.inputs.json`)) return false;
   const { hashInputs, staleFootage, toolStamp } = await import('./film.mjs');
-  const library = process.env.MARGO_ASSET_LIBRARY;
+  // The library the page server serves for this checkout, not only an explicit MARGO_ASSET_LIBRARY (vite.config.mjs).
+  const { assetLibraryRoot } = await import('../../vite.config.mjs');
+  const library = assetLibraryRoot(process.env, cwd);
   const stale = staleFootage(new Map([['output', output]]), (paths) => hashInputs(paths, { root: cwd, library }), toolStamp(join(cwd, 'tools', 'shot')));
   return stale.length === 0;
 }

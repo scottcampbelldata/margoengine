@@ -145,6 +145,11 @@ const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
  * the page compiles follows from the code, the browser build and the driver, all three of which are in it.
  */
 export function snapshotEnvironment(dir, { tools = {}, assets = {}, assetRoot = null } = {}) {
+  // `assetRoot` is the library the page server serves (vite.config.mjs assetLibraryRoot for this snapshot). A baseline
+  // that lists assets is checked against those files or not at all: no root, or a root that is not there, fails.
+  const listed = Object.keys(assets).length;
+  if (listed && !(assetRoot && existsSync(assetRoot)))
+    throw new Error(`the baseline lists ${listed} asset${listed === 1 ? '' : 's'} but no asset library resolves (${assetRoot ?? 'no root'}); set MARGO_ASSET_LIBRARY to the library the page serves`);
   const lock = join(dir, 'package-lock.json');
   return {
     lockfile: existsSync(lock) ? sha256(readFileSync(lock)) : null,
@@ -154,7 +159,7 @@ export function snapshotEnvironment(dir, { tools = {}, assets = {}, assetRoot = 
       Object.keys(assets)
         .sort()
         .map((path) => {
-          const file = assetRoot ? join(assetRoot, path) : path;
+          const file = join(assetRoot, path);
           return [path, existsSync(file) ? sha256(readFileSync(file)) : 'missing'];
         }),
     ),

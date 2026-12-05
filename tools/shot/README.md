@@ -63,6 +63,11 @@ Follow these steps on each production. The film planner prints them with the exa
    asset hashes and capture settings. Fix reusable defects in their owning package with a regression case. Use
    `film.mjs affected --snapshot` with a newer built snapshot to identify shots affected by the change before revising
    a production; carry forward only verified footage whose dependencies qualify.
+   The runner hashes a baseline's assets in the library the page server serves (`assetLibraryRoot` in
+   `vite.config.mjs`: `MARGO_ASSET_LIBRARY`, or `../../Assets/blender-library` beside the main checkout), the same
+   files the page loads, and so does verified reuse. A baseline that lists assets while that folder is missing fails
+   the job. On the render PC, `MARGO_ASSET_LIBRARY` names the NAS library (`<NAS root>\YouTube Assets\Blender\blender-library`,
+   set by `tools/render-pc/Set up Margo render runner.cmd`), so the NAS is the one asset folder.
 4. **Deliver finished minutes as work proceeds.** Time the narration to the frame clock early. In story order,
    render a block, assemble it from current picture with the matching part of the mix, and check playback with
    sound. Deliver the complete checked block privately as the next builds. Use `produceTakes` to overlap

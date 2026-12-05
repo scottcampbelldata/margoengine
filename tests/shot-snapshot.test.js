@@ -212,3 +212,51 @@ test("an assembly refuses a cut rendered on another commit than its own job's ba
   assert.match(mixedBaselines(film, 'draft', read, '45a88c07b03e14e8'), /rendered on 5be7322ac4, but this job runs on 45a88c07b0/);
   assert.equal(mixedBaselines(film, 'draft', read, undefined), null);
 });
+
+// The probe of 2026-12-05 rendered a stale asset copy: the runner hashed baseline assets under MARGO_ASSET_LIBRARY
+// (unset on the dev PC, so against nothing) while the page served the vite.config.mjs default library.
+test('a baseline that lists assets fails closed without the library the page serves, and the runner uses that library', () => {
+  const root = mkdtempSync(join(tmpdir(), 'margo-env-root-'));
+  try {
+    const assets = { 'train.glb': 'x' };
+    assert.throws(() => snapshotEnvironment(root, { assets }), /lists 1 asset but no asset library resolves \(no root\)/);
+    assert.throws(() => snapshotEnvironment(root, { assets, assetRoot: join(root, 'absent') }), /no asset library resolves .*absent/);
+    assert.deepEqual(snapshotEnvironment(root, { assets: {} }).assets, {}, 'a baseline with no assets needs no library');
+    writeFileSync(join(root, 'train.glb'), 'glb');
+    assert.notEqual(snapshotEnvironment(root, { assets, assetRoot: root }).assets['train.glb'], 'missing');
+    const runner = readFileSync(new URL('../tools/shot/runner.mjs', import.meta.url), 'utf8');
+    assert.match(runner, /import \{ assetLibraryRoot \} from '\.\.\/\.\.\/vite\.config\.mjs'/);
+    assert.match(runner, /assetRoot: assetLibraryRoot\(process\.env, dir\)/);
+    assert.doesNotMatch(runner, /MARGO_ASSET_LIBRARY \?\?/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('verified reuse hashes library inputs in the default library the page serves, so a changed asset re-renders', async () => {
+  const { currentOutput } = await import('../tools/shot/queue.mjs');
+  const { toolStamp, PIXEL_TOOL_FILES } = await import('../tools/shot/film.mjs');
+  const { copyFileSync } = await import('node:fs');
+  const root = mkdtempSync(join(tmpdir(), 'margo-reuse-'));
+  const saved = process.env.MARGO_ASSET_LIBRARY;
+  delete process.env.MARGO_ASSET_LIBRARY;
+  try {
+    // vite.config.mjs default: <main checkout>/../../Assets/blender-library.
+    const cwd = join(root, 'Development', 'Projects', 'runner'), library = join(root, 'Development', 'Assets', 'blender-library');
+    mkdirSync(join(cwd, 'tools', 'shot'), { recursive: true });
+    for (const file of PIXEL_TOOL_FILES) copyFileSync(new URL(`../tools/shot/${file}`, import.meta.url), join(cwd, 'tools', 'shot', file));
+    mkdirSync(library, { recursive: true });
+    writeFileSync(join(library, 'train.glb'), 'v1');
+    const output = join(root, 'shot.mp4');
+    writeFileSync(output, 'mp4');
+    const sha = (text) => execFileSync(process.execPath, ['-e', `process.stdout.write(require('crypto').createHash('sha256').update(${JSON.stringify(text)}).digest('hex'))`], { encoding: 'utf8' });
+    writeFileSync(`${output}.inputs.json`, JSON.stringify({ inputs: { '/asset-library/train.glb': sha('v1') }, tool: toolStamp(join(cwd, 'tools', 'shot')) }));
+    assert.equal(await currentOutput(output, cwd), true);
+    writeFileSync(join(library, 'train.glb'), 'v2');
+    assert.equal(await currentOutput(output, cwd), false, 'the changed library file makes the shot stale');
+  } finally {
+    if (saved === undefined) delete process.env.MARGO_ASSET_LIBRARY;
+    else process.env.MARGO_ASSET_LIBRARY = saved;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
