@@ -753,6 +753,20 @@ up) from -Z; AO 0 removes the ambient light (151 to 0); roughness 0.1 draws the 
 147); full height blending gives the highest of four equal layers the ground; and Poly Haven's CC0 Aerial Rocks 02 maps
 (`test/fixtures/aerial-rocks-02`) give a low-sun close-up 1.6 times the luminance spread of its colour alone.
 
+## Contact anchor: `@margoengine/terrain/contact`
+
+`bindTerrainContacts(engine, stream)` makes the drawn terrain the world anchor of the per-frame contact check that `bindGLTFCollisionSurfaces` (`@margoengine/gltf/physics`) installs. A glTF object standing on the ground declares samples whose target is the terrain (Blender: `margo:contactTargetModel = terrain`). Each sample must meet the height the stream draws this frame (`TerrainStream.heightAt`, the far ring's blend included) from above, within the check's 2 mm behind to 3 mm ahead, outside every hole (`TerrainStream.holeAt`). A glTF `fixed` object beside a contact terrain fails as a second anchor. Conventions: [film contact coverage](../../docs/architecture/film-contact-coverage.md).
+
+```js
+import { bindTerrainContacts } from '@margoengine/terrain/contact';
+
+// Any surface with heightAt(x, z) works; a TerrainStream is the usual one.
+const engine = {};
+const ground = bindTerrainContacts(engine, { heightAt: (x, z) => 0.1 * x });
+console.log(ground.witness([2, 0.202, 0], [0, -1, 0], 0.005)); // true: the segment meets the slope from above
+ground.dispose();
+```
+
 ## Height streaming: `@margoengine/terrain/stream`
 
 `TerrainStream.attach(engine, options)` makes a `Terrain` whose heightmap, and painted weights, stream in tiles around

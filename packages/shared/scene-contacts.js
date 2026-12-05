@@ -27,6 +27,9 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
   if (elapsed !== undefined && (!Number.isFinite(elapsed) || elapsed < 0)) throw Error('Invalid physical frame time');
   const sources = globalThis[Symbol.for('margoengine.mesh-sources.v1')];
   const bindings = globalThis[Symbol.for('margoengine.model-collision-surfaces.v2')];
+  // The drawn terrain bound by @margoengine/terrain/contact: the world anchor, met by samples that target its name.
+  const terrain = globalThis[Symbol.for('margoengine.scene-terrain-contacts.v1')]?.get(engine);
+  const ground = terrain ? [] : undefined;
   const synced = new Set(),
     models = new Map(),
     names = new Map(),
@@ -53,6 +56,7 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
       if (authoredName !== undefined && (typeof authoredName !== 'string' || !authoredName.trim()))
         throw Error('Invalid authored contact model name');
       const key = authoredName ?? model.root.name;
+      if (terrain && key === terrain.name) throw Error('A model uses the name of the contact terrain: ' + key);
       names.set(key, names.has(key) ? null : model);
     }
     const node = source.primitives[0].nodeIndex;
@@ -83,6 +87,7 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
     models.get(model).set(node, { instanced, groups });
     for (const group of groups) for (const record of group) visibleGroups.set(record.body, group);
     if (intent?.mode === 'fixed') {
+      if (terrain) throw Error('Two world anchors: the terrain and ' + mesh.name);
       const { doc } = model.asset;
       if (instanced || doc.extras?.margo?.worldAnchor !== node || fixed.size)
         throw Error('A fixed object must be the model-authored reference for this physics world: ' + mesh.name);
@@ -111,6 +116,7 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
     } else throw Error('Missing supported model contact mode for ' + mesh.name);
   }
   if (!surfaces) throw Error('No physical surfaces verified on this frame');
+  if (ground) fixed.add(ground);
   function connect(receiver, dependent) {
     let dependents = supportedBy.get(receiver);
     if (!dependents) supportedBy.set(receiver, dependents = new Set());
@@ -127,6 +133,17 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
             record = r;
             break;
           }
+      const valid = Number.isInteger(primitive) && record && 3 * local + 2 < record.positions.length &&
+        Array.isArray(direction) && direction.length === 3 && direction.every(Number.isFinite) &&
+        Math.abs(Math.hypot(...direction) - 1) <= 1e-5;
+      if (terrain && target?.model === terrain.name) {
+        if (!valid || target.node !== undefined || target.name !== undefined || target.instance !== undefined)
+          throw Error('Unresolved physical contact for ' + name);
+        if (!terrain.witness(contactWitnessOrigin(record.positions, local, direction), direction, contactWitnessDistance))
+          throw Error('Missing ' + intent.mode + ' contact with the terrain at ' + name + ' vertex ' + vertex);
+        connect(ground, records);
+        continue;
+      }
       const other = target?.model === undefined ? model : names.get(target.model);
       const receiver = receiverOf(models.get(other), other, target);
       const index = receiver?.instanced ? target?.instance : target?.instance === undefined ? 0 : undefined;

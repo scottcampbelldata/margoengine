@@ -56,6 +56,10 @@
       "types": "./dist/far.d.ts",
       "import": "./dist/far.js"
     },
+    "./contact": {
+      "types": "./dist/contact.d.ts",
+      "import": "./dist/contact.js"
+    },
     "./stream": {
       "types": "./dist/stream.d.ts",
       "import": "./dist/stream.js"

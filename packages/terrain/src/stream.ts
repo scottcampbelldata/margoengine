@@ -330,6 +330,39 @@ export class TerrainStream implements EnginePlugin {
     return this.#near.resident(x, z);
   }
   /**
+   * The world height the terrain draws at world (x, z) this frame: with `far`, the near and far heights as the far ring
+   * blends them (`TerrainFar.heightAt`); without, the window's heights, bilinear between texels. Undefined where nothing
+   * is drawn. The clipmap joins such heights with flat triangles, so ground between its vertices differs by what a
+   * triangle cuts off. The surface `@margoengine/terrain/contact` checks contacts against.
+   */
+  heightAt(x: number, z: number): number | undefined {
+    const far = this.#o.far as { heightAt?: (x: number, z: number) => number | undefined } | undefined;
+    if (far?.heightAt) return far.heightAt(x, z);
+    const spacing = this.#o.tileSize / this.#o.tileTexels,
+      n = this.columns,
+      u = (x - this.origin[0]) / spacing,
+      v = (z - this.origin[1]) / spacing;
+    if (!(u >= 0 && v >= 0 && u <= n - 1 && v <= n - 1)) return undefined;
+    const i = Math.min(Math.floor(u), n - 2),
+      j = Math.min(Math.floor(v), n - 2),
+      a = u - i,
+      b = v - j,
+      h = this.heights,
+      k = j * n + i,
+      top = h[k] + (h[k + 1] - h[k]) * a,
+      bottom = h[k + n] + (h[k + n + 1] - h[k + n]) * a;
+    return (top + (bottom - top) * b) * (this.#o.heightScale ?? 100) + (this.#o.heightOffset ?? 0);
+  }
+  /** Whether world (x, z) lies in a hole of the window's hole mask (the texel nearest it is cut); false without `holes`. */
+  holeAt(x: number, z: number): boolean {
+    if (!this.holes) return false;
+    const spacing = this.#o.tileSize / this.#o.tileTexels,
+      n = this.columns,
+      i = Math.round((x - this.origin[0]) / spacing),
+      j = Math.round((z - this.origin[1]) / spacing);
+    return i >= 0 && j >= 0 && i < n && j < n && this.holes[(j * n + i) * 4] === 0;
+  }
+  /**
    * Starts every failed tile of the window (and of the far ring) over, and every tile waiting for a retry at once, each
    * with its full `retries` again (after the network comes back, say: `addEventListener('online', () =>
    * stream.retry())`). Returns how many tiles it started over; they load as frames are drawn.

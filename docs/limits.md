@@ -1524,6 +1524,11 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 - One object declares at most 4,096 contact points (`margo:contactPoints`, `MAX_CONTACT_POINTS` in
   `@margoengine/gltf/pbr-model`); more fail with RangeError code `margo-tag-limit`. Points match exported vertices by
   exact float32 position through a per-mesh index built once, so resolution is linear in vertices and points.
+- A contact with the terrain (`@margoengine/terrain/contact`) is met against the bilinear height the stream draws
+  (`TerrainStream.heightAt`); the clipmap joins those heights with flat triangles, so the drawn ground between its
+  vertices can differ by what a triangle cuts off, which the check does not see. A hole is the texel nearest the point.
+  The terrain is not a collider in the physics world, so no dynamic body rests on it, and posed-overlap testing does not
+  include it (an object sunk through the ground is caught only at its declared samples).
 - A `margo:collider` on an object whose mesh has no positions, or non-finite ones, fails with TypeError code
   `margo-tag`.
 

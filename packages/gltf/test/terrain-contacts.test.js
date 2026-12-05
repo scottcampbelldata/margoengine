@@ -1,0 +1,70 @@
+// The drawn terrain as the contact check's world anchor (@margoengine/terrain/contact): a glTF post standing on it
+// passes; floating, sunk, over a hole, or beside a second anchor fails (docs/architecture/film-contact-coverage.md).
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { GLTFAsset } from '../dist/pbr.js';
+import { bindGLTFCollisionSurfaces, verifyGLTFSceneContacts } from '../dist/physics.js';
+import { bindTerrainContacts } from '@margoengine/terrain/contact';
+import { Physics } from '@margoengine/physics';
+import { setMeshSource } from '../../shared/mesh-source.js';
+
+/** A sloped ground, y = 0.1 x, with a hole over x in [5, 6]. */
+const ground = { heightAt: (x, z) => (Math.abs(x) < 50 && Math.abs(z) < 50 ? 0.1 * x : undefined), holeAt: (x) => x >= 5 && x <= 6 };
+
+function post(engine, x, lift, fixed = false) {
+  const id = engine.scene.meshes.size;
+  const node = { name: 'Post', id, check() {}, matrix: Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0.1 * x + lift, 0, 1) };
+  engine.store.hidden.push(false);
+  engine.store.parents.push(-1);
+  engine.scene.meshes.set(id, node);
+  const contact = fixed ? { mode: 'fixed' }
+    : { mode: 'supported', samples: [{ primitive: 0, vertex: 0, target: { model: 'terrain' }, direction: [0, -1, 0] }] };
+  const asset = new GLTFAsset({
+    asset: { version: '2.0' },
+    ...(fixed ? { extras: { margo: { worldAnchor: 0 } } } : {}),
+    nodes: [{ name: 'Post', mesh: 0, extensions: { KHR_physics_rigid_bodies: { collider: { geometry: { mesh: 0 } } } }, extras: { margo: { contact } } }],
+    meshes: [{ primitives: [{}] }],
+  }, []);
+  const vertices = new Float32Array(80);
+  [[0, 0, 0], [0.1, 1, 0], [0, 1, 0.1], [-0.1, 1, -0.1]].forEach((p, i) => vertices.set(p, i * 20));
+  const part = { node, nodeIndex: 0, vertices, indices: Uint32Array.of(0, 1, 2, 0, 2, 3, 0, 3, 1), definition: asset.doc.meshes[0].primitives[0] };
+  const model = { asset, root: { name: 'post' }, nodes: [node], primitives: [part], engine };
+  setMeshSource(node, { model, primitives: [part] });
+  return model;
+}
+
+test('a glTF post on the drawn terrain is anchored; floating, sunk, holed or doubly anchored ones fail', async () => {
+  await Physics.load();
+  const cases = [
+    [{ x: 2, lift: 0 }, null],
+    [{ x: 2, lift: 0.01 }, /Missing supported contact with the terrain at Post vertex 0/],
+    [{ x: 2, lift: -0.01 }, /Missing supported contact with the terrain at Post vertex 0/],
+    [{ x: 5.5, lift: 0 }, /Missing supported contact with the terrain/],
+    [{ x: 80, lift: 0 }, /Missing supported contact with the terrain/],
+    [{ x: 2, lift: 0, fixed: true }, /Two world anchors: the terrain and Post/],
+  ];
+  for (const [{ x, lift, fixed }, error] of cases) {
+    using world = new Physics(null, { gravity: [0, -9.81, 0] });
+    const engine = { store: { hidden: [], parents: [], tick() {} }, scene: { meshes: new Map() } };
+    const model = post(engine, x, lift, fixed);
+    const surfaces = bindGLTFCollisionSurfaces(model, world);
+    using terrain = bindTerrainContacts(engine, ground);
+    try {
+      if (error) assert.throws(() => verifyGLTFSceneContacts(engine), error, JSON.stringify({ x, lift, fixed }));
+      else assert.equal(verifyGLTFSceneContacts(engine), 1);
+      assert.throws(() => bindTerrainContacts(engine, ground), /already has a contact terrain/);
+    } finally {
+      surfaces.dispose();
+    }
+    void terrain;
+  }
+  // Without a bound terrain a terrain target resolves to nothing.
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const engine = { store: { hidden: [], parents: [], tick() {} }, scene: { meshes: new Map() } };
+  const surfaces = bindGLTFCollisionSurfaces(post(engine, 2, 0), world);
+  try {
+    assert.throws(() => verifyGLTFSceneContacts(engine), /Unresolved physical contact for Post/);
+  } finally {
+    surfaces.dispose();
+  }
+});

@@ -55,25 +55,24 @@ coordinates: metres, Y up, so Blender `(x, y, z)` is written `(x, z, -y)`).
 
 ## 3. A. Terrain as contact surface and world anchor (`@margoengine/terrain/contact`)
 
-`bindTerrainContacts(terrain, physics, {name = 'terrain', anchor = true})` takes the terrain plugin(s) the film already
-attached (`TerrainHeightmap`, `TerrainStream`, `terrainFar`, with `TerrainHoles`) and:
+`bindTerrainContacts(engine, stream, {name = 'terrain'})` takes the `TerrainStream` the film attached (its far ring and
+holes included) and:
 
-1. adds one fixed heightfield collider to the physics world, built from the same height source the terrain draws
-   (one source of truth: the collider never samples a second height function), with holes removed from it;
-2. registers every drawn terrain tile and far mesh as a model-owned mesh source of kind `terrain`, so the verifier finds
-   a solver boundary for it instead of throwing;
-3. with `anchor: true`, makes the terrain the world anchor of that physics world. A glTF model in the same world that
-   also declares `margo:contact = fixed` is then an error (`Two world anchors`), so terrain-grounded assets never use
-   `fixed`.
+1. registers the terrain with the engine's contact check, which meets every terrain-targeted sample against the height
+   the stream draws this frame (`TerrainStream.heightAt`, one source with the picture), outside its holes;
+2. makes the terrain the world anchor of the check.
+
+As built (2026-12-05, `bindTerrainContacts(engine, stream)`): the terrain draws as a plugin, not a scene mesh, so it
+needs no mesh source. It is not yet a collider in the physics world (no Last Train body rests on it dynamically); that
+and posed-overlap testing against the ground are open limits in `docs/limits.md`. A glTF object that also declares
+`margo:contact = fixed` is an error (`Two world anchors`), so terrain-grounded assets never use `fixed`.
 
 A glTF object standing on the ground is `margo:contact = supported`, `margo:contactTargetModel = terrain`, no
 `margo:contactTarget`, and `margo:contactPoints` at its footings with direction `[0, -1, 0]`.
 
-Drawn surface versus collider: the verifier checks a terrain sample twice. Against the heightfield it uses the normal
-witness window. Against the drawn tile at its current level of detail it allows the window plus that tile's declared
-geometric error, which the terrain's level-of-detail selection already bounds to half a pixel at the camera's distance
-(screen-space error metric). A gap the camera can resolve therefore fails; a sub-pixel difference between a far tile
-and the finest heights does not. A sample over a hole, or over terrain with no drawn tile, fails.
+Drawn surface: the check uses the stream's drawn height, the far ring's distance blend included, so a sample is met
+against the ground the picture shows at that camera. The clipmap's flat triangles between those heights are not
+checked (`docs/limits.md`). A sample over a hole, or where no ground is drawn, fails.
 
 ## 4. C. Visual-only meshes declared by their package (shared mesh-source kind `visual`)
 

@@ -23,6 +23,8 @@ export class TerrainStream implements EnginePlugin {
     get tile(): readonly [number, number];
     get version(): number;
     resident(x: number, z: number): boolean;
+    heightAt(x: number, z: number): number | undefined;
+    holeAt(x: number, z: number): boolean;
     retry(): number;
     onChange(callback: (change: TerrainStreamChange) => void): () => void;
     ready(signal?: AbortSignal): Promise<void>;
