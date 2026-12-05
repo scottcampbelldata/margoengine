@@ -1557,7 +1557,8 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
   the stem's read-back rings (a declared `reach` only narrows it). The 2 is an engine bound against wrong-frame or
   wrong-scale parts, not an allometric limit: Margo's conifers measure 1.002 to 1.46 (mountain pine); no published
   crown-to-stem extent ratio was found. A plant whose crown reaches past twice its stem fails and needs a taller stem
-  mesh. Each ring mesh is measured once per check, so a mesh changed between checks is measured again.
+  mesh. Ring meshes are never cached: each scatter's are measured right after its own readback, one pass over their
+  vertices per scatter per checked frame.
 - `alignToGround` instances are posed by their read-back tilt; every other instance must be upright within 1e-4.
 
 ## Geometry

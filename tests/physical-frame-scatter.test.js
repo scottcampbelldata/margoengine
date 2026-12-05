@@ -230,6 +230,33 @@ test('a ring mesh given new vertices while the check awaits a readback is measur
   }
 });
 
+test('two verifier calls in flight at once each measure their own frame', async () => {
+  const shared = box(),
+    grounded = drew(new Scatter(shared, { count: 4 }), [[10, 99.8, -4, 1, 0, UP, 1, 0]]),
+    floating = drew(new Scatter(shared, { count: 4 }), [[10, 100.3, -4, 1, 0, UP, 1, 0]]),
+    a = world(grounded),
+    b = world(floating);
+  bindScatterContacts(a, grounded);
+  bindScatterContacts(b, floating);
+  const [ok, bad] = await Promise.allSettled([check(a), check(b)]);
+  assert.deepEqual(ok, { status: 'fulfilled', value: 1 });
+  assert.match(bad.reason?.message, /Missing embedded contact with the terrain at scatter scatter0 ring 0 instance 0/);
+  // The mesh lowered 0.6 m in place while both calls await their readbacks: both measure it after their own.
+  const submit = device.queue.submit;
+  let submits = 0;
+  device.queue.submit = (...args) => {
+    if (++submits === 2) for (let i = 1; i < shared.vertices.length; i += 6) shared.vertices[i] -= 0.6;
+    return submit.apply(device.queue, args);
+  };
+  try {
+    const [deep, sunk] = await Promise.allSettled([check(a), check(b)]);
+    assert.match(deep.reason?.message, /Missing embedded contact with the terrain at scatter scatter0/);
+    assert.deepEqual(sunk, { status: 'fulfilled', value: 1 }); // its 100.3 m base now 0.4 m into the 100.1 m ground; the other 0.9 m, too deep
+  } finally {
+    device.queue.submit = submit;
+  }
+});
+
 test('the frame check runs the scatter verifier it imported itself and refuses a forged one', async () => {
   const trunk = drew(new Scatter(box(), { count: 4 }), [[10, 99.8, -4, 1, 0, UP, 1, 0]]);
   const engine = world(trunk);
