@@ -98,6 +98,18 @@ test('a seek back, or a jump on of more than the gap, hangs the straps at rest a
   assert.ok(Math.abs(straps.angles[1] - Math.atan2(3, g)) < 1e-12, 'jumped on: it hangs along the felt gravity');
   straps.seek(1, [0, -g, 2]);
   assert.ok(Math.abs(straps.angles[0] - Math.atan2(2, g)) < 1e-12);
-  assert.throws(() => straps.seek(-1, [0, -g, 0]), RangeError);
+  assert.throws(() => straps.seek(NaN, [0, -g, 0]), RangeError);
   assert.throws(() => new LooseObject({ staticFriction: 0.1, kineticFriction: 0.2 }), RangeError);
+});
+
+test('a clock that starts before 0 (a train placed before the line) steps frame to frame, not reset every frame', () => {
+  const straps = new HangingStraps({ lengths: 0.69 });
+  const cup = new LooseObject({ staticFriction: 0.15, kineticFriction: 0.12, stops: [-0.02, 0.09] });
+  straps.seek(-66, [0, -g, 0]);
+  straps.seek(-65.9, [3, -g, 0]);
+  assert.notEqual(straps.angles[0], Math.atan2(3, g), 'a frame on from -66: it swings, it is not reset');
+  cup.seek(-66, 0);
+  cup.seek(-65.96, 3);
+  cup.seek(-65.92, 3);
+  assert.ok(cup.speed !== 0 || cup.position !== 0, 'a pull on a negative clock moves the cup');
 });

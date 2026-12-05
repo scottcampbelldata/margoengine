@@ -6,6 +6,12 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-05: HangingStraps.seek threw on a clock before 0, so Last Train's C20 crashed at its first frame (KB-PHYS-STRAPCLOCK1, physics)
+
+- **Repro:** `new HangingStraps({ lengths: 1 }).seek(-66, [0, -9.80665, 0])` threw "Invalid strap seek". C20 places its train at story time `-66 + t`, so the first frame asks for -66 s. `LooseObject.seek` had the same flaw without the throw: `last = -1` meant "no call yet", so on a negative clock every frame reset the cup.
+- **Cause:** a time of 0 or more was required, and -1 doubled as the "first call" mark. A vehicle's clock may start before 0.
+- **Fix:** any finite time is valid; "first call" is NaN, and a step needs 0 <= delta <= maxGap. Regression: packages/physics/tests/straps-seek.test.js ("a clock that starts before 0").
+
 ### Fixed 2026-12-05: gridHeightField refused a whole-country grid, so Last Train's C3 map crashed at load (KB-TERRAIN-GRIDSPAN1, terrain)
 
 - **Repro:** `gridHeightField({ width: 2, height: 2, heights: [0, 0, 1, 1], size: [350000, 220000] })` threw "Invalid grid height field; size is [x, z], each above 0 to 100000". Last Train's c3-map explainer reads the 160 m Switzerland grid (about 350 km by 220 km) through it.

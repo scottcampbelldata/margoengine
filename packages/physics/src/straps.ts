@@ -95,19 +95,19 @@ export class HangingStraps {
     }
     this.rates.fill(0);
   }
-  /** The time of the last {@link HangingStraps.seek}, or -1 before the first. */
-  private last = -1;
+  /** The time of the last {@link HangingStraps.seek}, or NaN before the first. */
+  private last = NaN;
   /**
    * Follows a moving vehicle's clock: from the last call's time to `time` the straps swing (`step`); on the first call,
    * when the clock goes back (a seek) or jumps on by more than `maxGap` seconds, they hang at rest along `gravity`
    * (`settle`), so a render that seeks to a moment starts from a steady hang instead of a swing it never saw.
-   * @throws RangeError as `step` does, or for a `time` or `maxGap` that is not finite and 0 or more.
+   * @throws RangeError as `step` does, or for a `time` that is not finite (a negative clock is fine) or a `maxGap` that is not finite and 0 or more.
    */
   seek(time: number, gravity: ArrayLike<number>, maxGap = 0.25): void {
-    if (!(time >= 0 && time < Infinity && maxGap >= 0 && maxGap < Infinity))
-      throw new RangeError('Invalid strap seek; pass a time and a gap of 0 or more seconds');
+    if (!(Number.isFinite(time) && maxGap >= 0 && maxGap < Infinity))
+      throw new RangeError('Invalid strap seek; pass a finite time and a gap of 0 or more seconds');
     const delta = time - this.last;
-    if (this.last < 0 || delta < 0 || delta > maxGap) this.settle(gravity);
+    if (!(delta >= 0 && delta <= maxGap)) this.settle(gravity);
     else this.step(delta, gravity);
     this.last = time;
   }
@@ -187,7 +187,7 @@ export class LooseObject {
   private readonly staticFriction: number;
   private readonly kineticFriction: number;
   private readonly stops: readonly [number, number];
-  private last = -1;
+  private last = NaN;
   /** @throws RangeError for friction that is negative, kinetic above static, or stops that do not hold 0. */
   constructor(options: LooseObjectOptions = {}) {
     const { staticFriction = 0.15, kineticFriction = 0.12, stops = [-Infinity, Infinity] } = options ?? {};
@@ -216,7 +216,7 @@ export class LooseObject {
    */
   seek(time: number, along: number, maxGap = 0.25, g = 9.80665): void {
     const delta = time - this.last;
-    if (this.last < 0 || delta < 0 || delta > maxGap) {
+    if (!(delta >= 0 && delta <= maxGap)) {
       this.position = 0;
       this.speed = 0;
     } else this.step(delta, along, g);
