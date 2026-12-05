@@ -1,13 +1,22 @@
-import { relative } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { isAbsolute, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * The page URLs (served from the repository root) of the package modules that own the frame verifiers. The render
- * realm imports them itself, by the URL the page's own imports resolve to, so it holds the package's real functions
- * and never trusts whatever sits on globalThis.
+ * The page URLs of the package modules that own the frame verifiers, as the render server (Vite, rooted at the real
+ * path of the working directory, scripts/browser.js) rewrites a page's own imports of them: `/<path>` inside the root,
+ * `/@fs/<absolute path>` outside it. The render realm imports them itself, so it holds the very module instances the
+ * page loaded, and never trusts whatever sits on globalThis.
  */
-export function packageVerifierUrls(root = fileURLToPath(new URL('../../', import.meta.url))) {
-  const url = (specifier) => '/' + relative(root, fileURLToPath(import.meta.resolve(specifier))).split('\\').join('/');
+export function packageVerifierUrls(root = process.cwd(), resolve = (specifier) => import.meta.resolve(specifier)) {
+  const base = realpathSync.native(root);
+  const url = (specifier) => {
+    const file = realpathSync.native(fileURLToPath(resolve(specifier)));
+    const inside = relative(base, file);
+    return inside && !inside.startsWith('..') && !isAbsolute(inside)
+      ? '/' + inside.split('\\').join('/')
+      : '/@fs/' + file.split('\\').join('/');
+  };
   return { scene: url('@margoengine/gltf/physics'), water: url('@margoengine/water/production') };
 }
 
