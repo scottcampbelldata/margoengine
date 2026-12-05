@@ -98,6 +98,8 @@ export function gatherSceneBuffers(instance: EngineKernel, roots: Iterable<Mesh>
 
 export function getSceneBounds(instance: EngineKernel, roots: Iterable<Mesh>, options?: SceneQueryOptions): Float32Array;
 
+export function getSceneExtent(instance: EngineKernel, roots: Iterable<Mesh>, options?: SceneQueryOptions): Float32Array;
+
 export function nodeBounds(doc: BoundsDocument, name: string): {
     min: [number, number, number];
     max: [number, number, number];

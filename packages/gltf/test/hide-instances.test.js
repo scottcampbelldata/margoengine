@@ -8,7 +8,7 @@ import { Engine, TransformStore } from '../../core/dist/extension.js';
 import { parseGLTF } from '../dist/pbr.js';
 import { hideInstances, instancing } from '../dist/pbr-instancing.js';
 import { Raycaster } from '../../bvh/dist/index.js';
-import { getSceneBounds, nodeOrigin } from '../dist/scene.js';
+import { getSceneBounds, getSceneExtent, nodeOrigin } from '../dist/scene.js';
 import { instancedGLTF } from '../../../tests/support/instanced-gltf.js';
 
 const transforms = [{ t: [-2, 0, 0] }, { t: [0, 0, 0] }, { t: [3, 0, 0], s: [0.5, 0.5, 0.5] }];
@@ -95,6 +95,10 @@ test('nodeOrigin gives an empty marker its world position after the model moved'
   model.root.setPosition([10, 0, 0]);
   assert.deepEqual(nodeOrigin(engine, marker), [10 - 2 + 1, 2, 3], 'root, parent and own translation, ticked now');
   assert.throws(() => getSceneBounds(engine, [marker]), /No geometry/, 'why bounds could not place it');
+  assert.deepEqual([...getSceneExtent(engine, [marker])], [9, 2, 3, 9, 2, 3], 'getSceneExtent takes a marker as its origin');
+  const withMesh = getSceneBounds(engine, [model.root]);
+  const both = getSceneExtent(engine, [model.root]);
+  assert.ok(both[0] <= withMesh[0] && both[3] >= withMesh[3], 'geometry still counts, the marker only adds its point');
   model.dispose();
   engine.dispose();
 });

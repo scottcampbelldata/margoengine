@@ -6,6 +6,12 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-05: Last Train's C9 explainer threw "No geometry" because its focus is a marker alone (KB-FILM-C9FOCUS1, gltf, examples)
+
+- **Repro:** `getSceneBounds(engine, [marker])` on an empty node threw "No geometry; select meshes with triangles"; C9's `focus: [/^C9_InrushSource$/]` picks only that empty, so the camera orbit could not be sized.
+- **Cause:** KB-FILM-EXPLAINERS1 moved the marker placement to `nodeOrigin` but the focus box still used `getSceneBounds`.
+- **Fix:** `getSceneExtent` (`@margoengine/gltf/scene`) counts a geometry-less node as its world origin; the explainers size their focus with it. Regression: packages/gltf/test/hide-instances.test.js ("nodeOrigin gives an empty marker").
+
 ### Fixed 2026-12-05: HangingStraps.seek threw on a clock before 0, so Last Train's C20 crashed at its first frame (KB-PHYS-STRAPCLOCK1, physics)
 
 - **Repro:** `new HangingStraps({ lengths: 1 }).seek(-66, [0, -9.80665, 0])` threw "Invalid strap seek". C20 places its train at story time `-66 + t`, so the first frame asks for -66 s. `LooseObject.seek` had the same flaw without the throw: `last = -1` meant "no call yet", so on a negative clock every frame reset the cup.

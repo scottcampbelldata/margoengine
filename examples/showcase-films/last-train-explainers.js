@@ -13,7 +13,7 @@ import { boxGeometry, applyMatrix4 } from '@margoengine/geometry';
 import { loadMargo } from '@margoengine/blender';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { hideInstances, instancing } from '@margoengine/gltf/pbr-instancing';
-import { NodeRig, getSceneBounds, nodeOrigin } from '@margoengine/gltf/scene';
+import { NodeRig, getSceneBounds, getSceneExtent, nodeOrigin } from '@margoengine/gltf/scene';
 import { axisAngleToQuaternion, conjugateQuaternion, multiplyQuaternions, rotateByQuaternion } from '@margoengine/math/quat';
 import { Material, createMesh } from '@margoengine/materials';
 import { loadLibraryAsset } from '@margoengine/scenes/library';
@@ -131,8 +131,8 @@ export async function mountExplainer(engine, id, film = null, { signal } = {}) {
     const { position, rotation } = rig.rest(name);
     return { p: position, q: rotation };
   };
-  const bounds = (list) => {
-    const b = getSceneBounds(engine, list, { visibleOnly: false });
+  const bounds = (list, measure = getSceneBounds) => {
+    const b = measure(engine, list, { visibleOnly: false });
     return { min: b.min ?? [b[0], b[1], b[2]], max: b.max ?? [b[3], b[4], b[5]] };
   };
   for (const name of picked(names, spec.hideAsset ?? [])) nodes.get(name).visible = false;
@@ -172,7 +172,8 @@ export async function mountExplainer(engine, id, film = null, { signal } = {}) {
   // The camera: an orbit about the focus that never stops, kept above the ground in the valley.
   const all = models.flatMap((m) => m.nodes);
   const focusNodes = spec.focus ? picked(names, spec.focus).map((n) => nodes.get(n)) : all;
-  const fb = bounds(focusNodes.length ? focusNodes : all);
+  // A focus may be a marker alone (C9's inrush source, an empty): its origin is the point to circle.
+  const fb = bounds(focusNodes.length ? focusNodes : all, getSceneExtent);
   const centre = mid(fb),
     radius = Math.max(0.5, Math.hypot(...sub(fb.max, fb.min)) / 2);
   if (!film) models.push(...studio(engine, bounds(all), centre));

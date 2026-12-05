@@ -96,7 +96,31 @@ export function getSceneBounds(
   roots: Iterable<Mesh>,
   options: SceneQueryOptions = {},
 ): Float32Array {
-  const { meshes } = selectedMeshes(instance, roots, options);
+  return sceneBounds(instance, roots, options, false);
+}
+
+/**
+ * Like {@link getSceneBounds}, but a node with no geometry (an empty a modeller placed as a marker: a chute exit, an
+ * inrush source) counts as the point at its world origin, so a selection of markers alone has a box (a point) instead of
+ * "No geometry". A selection that holds no node at all still throws.
+ * @example
+ * const [x0, y0, z0, x1, y1, z1] = getSceneExtent(engine, [marker]); // the marker's origin, twice
+ */
+export function getSceneExtent(
+  instance: EngineKernel,
+  roots: Iterable<Mesh>,
+  options: SceneQueryOptions = {},
+): Float32Array {
+  return sceneBounds(instance, roots, options, true);
+}
+
+function sceneBounds(
+  instance: EngineKernel,
+  roots: Iterable<Mesh>,
+  options: SceneQueryOptions,
+  origins: boolean,
+): Float32Array {
+  const { engine, meshes } = selectedMeshes(instance, roots, options);
   const bounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
   const include = (vertices: Float32Array, stride: number, matrix: Float32Array): void => {
     for (let offset = 0; offset < vertices.length; offset += stride) {
@@ -116,6 +140,8 @@ export function getSceneBounds(
     if (triangles?.kind === 'core') include(triangles.geometry.vertices, 6, mesh.matrix);
     else if (triangles?.kind === 'pbr')
       for (const primitive of triangles.source.primitives) include(primitive.vertices, 20, mesh.matrix);
+    else if (origins)
+      include(new Float32Array(3), 3, mesh.matrix ?? engine.store.matrices.subarray(mesh.id * 16, mesh.id * 16 + 16));
   }
   if (!Number.isFinite(bounds[0])) throw margoError('state', 'No geometry; select meshes with triangles');
   return Float32Array.from(bounds);
