@@ -98,8 +98,9 @@ could call reopened the exemption Scott banned, so it was removed before any fil
   `@margoengine/math/registry`: every package that uses a registry declares `@margoengine/math` and imports that entry
   (none bundles or copies it), and it defines each global as a non-writable, non-configurable property when the owning
   package loads: `mesh-sources`, `geometry-surfaces`, `model-collision-surfaces`, `scene-terrain-contacts`,
-  `ground-claims` as WeakMaps; `verify-scene-contacts` (`@margoengine/gltf/physics`) and `verify-production-water`
-  (`@margoengine/water/production`) as frozen functions. It accepts only slots it created itself, so a lookalike
+  `ground-claims`, `scatter-contacts`, `scatter-attachments` as WeakMaps; `verify-scene-contacts`
+  (`@margoengine/gltf/physics`), `verify-scatter-contacts` (`@margoengine/scatter/contact-check`) and
+  `verify-production-water` (`@margoengine/water/production`) as frozen functions. It accepts only slots it created itself, so a lookalike
   defined by code that ran first, even a locked, genuine WeakMap a film kept a handle on, throws `Forged engine
   registry` or `Forged engine verifier` at load (a page holding two copies of the module fails the same way). Records
   such as ground claims are issued through its `engineRecord` brand, and the check accepts only issued ones. The frame
@@ -151,10 +152,32 @@ cast through `TerrainContacts.witness`. A floating mesh fails whatever its produ
 claim, a ring off the mesh's bottom, a claimed mesh that also has a model mesh source, or a scene with no contact
 terrain fails. A claimed mesh counts as a surface only once its ring is met.
 
-Not yet built: no package issues claims yet. The conifer-stand heroes' twig and needle meshes hang on a stem that the
-GPU stand draws, so they do not reach the ground and cannot carry a ground claim; they need an attachment claim to a
-grounded stem (KB-LT-HERO-CONTACT1). Also open: claims for the GPU stem, needle and grass scatters (plugins, not scene
-meshes) and the `margo:contact = embedded` glTF tag.
+Scatters (as built 2026-12-05, `@margoengine/scatter/contact-check`, replacing the `bindScatterContacts(scatter,
+terrainContacts)` sketch above): `bindScatterContacts(engine, scatter, { on? })` records an issued binding per scatter
+(`margoengine.scatter-contacts.v1`). The verifier `margoengine.verify-scatter-contacts.v1`, frozen at load, takes every
+`Scatter` plugin of the engine's scene (one without a binding fails), reads back what each drew through
+`@margoengine/scatter/read` (every LOD ring, every drawn instance) and meets each with the engine's contact terrain,
+never a film's sampler: the ring is the ring mesh's lowest level at scale 1 (up to 8 outline points) or, for grass, one
+root a blade (`grassBladeRoots`, the vertex stage's hash on the CPU); the instance is upright unless the scatter's
+`alignToGround` tilts it; the ground stands 0 to `GROUND_EMBED_MAX` above every point. A scatter bound `on` a grounded
+one (crowns on trunks: same seed and reach, so the same instances) passes an instance only where the stem drew a
+passed instance with the same transform and the crown's lowest point lies inside the stem's bounds (above its ground
+line, within its `reach`). It resolves to the instances checked; zero checked while the draw commands drew some fails.
+
+Hero attachment (KB-LT-HERO-CONTACT1, closed): `attachToScatter(mesh, stem)` issues an attachment
+(`margoengine.scatter-attachments.v1`) naming the one-instance stem scatter `ConiferStands.heroes` creates. The
+scene-mesh check defers an attached mesh to the scatter verifier (and fails if that verifier is not installed or the
+mesh also has a model source or ground claim); the scatter verifier passes it only when the stem's instance is drawn
+and passed its ground check this frame, the mesh matrix equals that instance's read-back transform and the mesh's
+lowest point lies within the stem's bounds. While the stem's instance is culled the mesh passes uncounted only if its
+box lies wholly outside one of the engine camera's planes (it is not in the picture either). `plantConiferStands`
+binds every stand's trunks, its crowns `on` them and each hero's twig and needle meshes.
+
+Frame check: `checkPhysicalFrame` always requires the scatter verifier beside the scene verifier, imports
+`@margoengine/scatter/contact-check` itself by its served URL (`packageVerifierUrls().scatter`), checks the installed
+global is that function and adds its count to the surfaces. Still open: the `margo:contact = embedded` glTF tag, the
+scatters other packages attach (KB-SCATTER-CONTACTBIND1), and an embed at least the ring radius times the slope
+(KB-SCATTER-EMBED1).
 
 ## 6. D. Rail-driven movers (`@margoengine/cinematic/rail` contact binding)
 
@@ -211,9 +234,10 @@ Wiring (2026-12-05): `last-train.js` binds its TerrainStream as the contact terr
 through `bindGLTFCollisionSurfaces`, and `mountExplainer` binds each explainer's loaded assets (and C15's train) before
 its studio set is added, all through `bindContacts` of `last-train-explainers.js`, which only calls the package API. A
 model without authored collision stops the page at setup, naming it. No shot of `last-train-full.film.json` is
-card-only (every shot films the world under its cards), so none is declared `graphicsOnly`. Still failing the frame
-check until their owners land: hero conifer twigs and needles (KB-LT-HERO-CONTACT1), the GPU stems, needles and grass
-(not seen yet), the studio set and C9 sand (KB-LT-EXPLAINER-CONTACT1), and the graphics pages' diagram meshes.
+card-only (every shot films the world under its cards), so none is declared `graphicsOnly`. The stands bind their trunks,
+crowns and hero meshes (`@margoengine/biomes/conifer-stands`) and the film binds its grass and stones
+(`bindScatterContacts`). Still failing the frame check until their owners land: the far stands' downhill ring edge
+with `sink: 0` (KB-SCATTER-EMBED1), the studio set and C9 sand (KB-LT-EXPLAINER-CONTACT1), and the graphics pages' diagram meshes.
 
 Every drawn mesh object also needs `margo:collider = mesh` (the role tags require the object's own mesh collider).
 

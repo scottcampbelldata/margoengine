@@ -22,6 +22,8 @@ export interface ScatterReadOptions {
 export interface ScatterReadRing {
     readonly geometry: Geometry;
     readonly transforms: Float32Array;
+    readonly yaw: Float32Array;
+    readonly drawn: number;
     readonly posed?: ScatterPosedRing;
 }
 

@@ -265,6 +265,14 @@ and is what tests and new shots use: a page that goes wrong only between probes 
 render drawing the warm-up and frames 0 to 24 only, and a page reading `crypto.getRandomValues` still failing on a
 probe frame.
 
+### The per-frame contact check (`tools/shot/physical-frame.mjs`)
+
+Every kept frame of a shot that is not `graphicsOnly` runs the package verifiers the render realm imported itself, by
+the URLs the render server serves them at (`packageVerifierUrls`): the scene contacts (`@margoengine/gltf/physics`),
+every drawn scatter instance on the ground (`@margoengine/scatter/contact-check`, always) and production water when
+the page drew it. Each global must be its package's own function. A floating or unbound scatter, a hero mesh off its
+stem or zero instances checked while some were drawn stops the render (docs/architecture/film-contact-coverage.md).
+
 ### The picture page check (`tools/shot/film-contact-source.mjs`)
 
 Before any pixel is produced the page and every module it loads are checked. The page markup is inert; film scripts are ordinary code, but film-local contact work (colliders, joints, geometric queries, contact decisions, pass flags) is refused with no exemption, as AGENTS.md "Physical contact in every film" requires (the rule list is in `tools/shot/package-picture.mjs`). `<a>` is accepted only as a plain relative back link. The page may

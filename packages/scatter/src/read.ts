@@ -38,6 +38,10 @@ export interface ScatterReadRing {
   readonly geometry: Geometry;
   /** Column-major 4 x 4 world transforms, 16 floats per instance. */
   readonly transforms: Float32Array;
+  /** Each instance's yaw in radians, as the vertex stage reads it (a grass clump seeds its blades from its bits). */
+  readonly yaw: Float32Array;
+  /** Instances the ring's draw command drew, the far copies of fade-band instances included (each read once above). */
+  readonly drawn: number;
   /** The ring's instances posed vertex by vertex, with `pose: true`; undefined otherwise or for an empty ring. */
   readonly posed?: ScatterPosedRing;
 }
@@ -146,14 +150,17 @@ export async function readScatter(
     kept: number[][] = [];
   let base = 16;
   const rings: ScatterReadRing[] = instances.map((_, ring) => {
-    const count = Math.min(words[ring * 5 + 1], sizes[ring] / 32),
+    const drawn = sizes[ring] ? words[ring * 5 + 1] : 0,
+      count = Math.min(drawn, sizes[ring] / 32),
       out = new Float32Array(count * 16),
+      yaw = new Float32Array(count),
       slots: number[] = [];
     for (let k = 0; k < count; k++) {
       const f = base + k * 8;
       // Fade mode 2 is the far copy of an instance drawn in two rings; its near copy (mode 1) stands for it.
       if (floats[f + 7] === 2) continue;
       instanceMatrix(floats, f, align, out, slots.length * 16);
+      yaw[slots.length] = floats[f + 4];
       slots.push(k);
     }
     base += sizes[ring] / 4;
@@ -161,6 +168,8 @@ export async function readScatter(
     return {
       geometry: parts.geometries[ring],
       transforms: slots.length === count ? out : out.slice(0, slots.length * 16),
+      yaw: yaw.slice(0, slots.length),
+      drawn,
     };
   });
   if (pose)

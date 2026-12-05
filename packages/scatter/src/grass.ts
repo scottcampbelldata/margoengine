@@ -324,6 +324,37 @@ fn scatterPose(p:vec3f,n:vec3f,position:vec4f,rotation:vec4f,ground:vec4f,blade:
     );
 }
 
+/** `grassHash` of {@link grassPoseCode} on the CPU: the same 32-bit integer hash, to a fraction 0 to 1. */
+function grassHash(value: number): number {
+  let x = value >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x7feb352d) >>> 0;
+  x = Math.imul(x ^ (x >>> 15), 0x846ca68b) >>> 0;
+  return Math.fround(((x ^ (x >>> 16)) >>> 0) / 4294967296);
+}
+const yawBits = new DataView(new ArrayBuffer(4));
+
+/**
+ * Where each blade of a clump meets the ground, in the clump's own units before its scale (y = 0): one `[x, 0, z]`
+ * per blade, from the same hash, seed and root disc as the vertex stage of {@link grassPoseCode} (`key` the bits of
+ * the instance's f32 yaw, blade `k`'s seed, its root angle and distance, tussock or even). The per-frame contact check
+ * (`@margoengine/scatter/contact-check`) meets each against the drawn ground; `yaw` is a `readScatter` ring's `yaw`.
+ */
+export function grassBladeRoots(shape: GrassShape, yaw: number): Float64Array {
+  const s = grassShape(shape),
+    out = new Float64Array(3 * s.blades);
+  yawBits.setFloat32(0, yaw, true);
+  const key = yawBits.getUint32(0, true);
+  for (let k = 0; k < s.blades; k++) {
+    const seed = (Math.imul(key, 0x9e3779b9) ^ Math.imul(k + 1, 0xc2b2ae35)) >>> 0,
+      a = grassHash(seed) * 6.2831853,
+      u = grassHash(seed ^ 0x68e31da4),
+      d = s.radius * (s.tussock > 0 ? Math.sqrt(u) + (u - Math.sqrt(u)) * s.tussock : Math.sqrt(u));
+    out[3 * k] = Math.cos(a) * d;
+    out[3 * k + 2] = Math.sin(a) * d;
+  }
+  return out;
+}
+
 /**
  * A grass `Scatter` with no mesh input: every instance is a clump of GPU-built blades (see {@link GrassShape}).
  * `blades` shading is on unless `options.blades` says otherwise; the shape is fixed for the scatter's life.

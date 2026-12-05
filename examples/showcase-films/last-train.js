@@ -13,6 +13,7 @@ import { HangingStraps, LooseObject } from '@margoengine/physics/straps';
 import { GTAO } from '@margoengine/post/gtao';
 import { Scatter } from '@margoengine/scatter';
 import { GrassScatter } from '@margoengine/scatter/grass';
+import { bindScatterContacts } from '@margoengine/scatter/contact-check';
 import { Sky, sunlight } from '@margoengine/sky';
 import { AerialPerspective } from '@margoengine/sky/aerial';
 import { volumetricCloudShadows } from '@margoengine/sky/cloud-shadows';
@@ -607,8 +608,9 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     }),
   );
   grassSpots.forEach(({ center, area }, i) => {
-    // Late-winter turf: last year's cured grass, flattened by the snow, green only at the base.
-    GrassScatter.attach(engine, {
+    // Late-winter turf: last year's cured grass, flattened by the snow, green only at the base. Each scatter stands
+    // in the drawn ground, checked every frame (@margoengine/scatter/contact-check).
+    bindScatterContacts(engine, GrassScatter.attach(engine, {
       center,
       area,
       // About 25 tussocks a square metre, last year's straw flattened by the snow.
@@ -626,8 +628,8 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       blades: { rootShade: 0.5, translucency: 0.45, widen: 0.6 },
       variation: { hue: 0.03, value: 0.25 },
       grass: { height: 0.22, width: 0.01, radius: 0.1, blades: 12, dry: 0.75, lean: 0.75, heightVariance: 0.5, segments: [5, 3, 1], tipBrown: 0.3, yellow: 0.25 },
-    });
-    Scatter.attach(
+    }));
+    bindScatterContacts(engine, Scatter.attach(
       engine,
       buildBoulder({ kind: 'boulder', position: [0, 0, 0], radius: 0.16, cliff: 0 }, { seed: 77 + i, cell: 0.05, embed: 0.3 }).geometry,
       {
@@ -646,7 +648,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
         material: new PbrMaterial({ color: [0.33, 0.32, 0.3], roughness: 0.88 }),
         variation: { hue: 0.03, value: 0.3 },
       },
-    );
+    ));
   });
 
   // ---- the station frame (build_valley.py s2w): u along the track at chainage 3450, v to its left

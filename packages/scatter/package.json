@@ -101,6 +101,10 @@
     "./place": {
       "types": "./dist/place.d.ts",
       "import": "./dist/place.js"
+    },
+    "./contact-check": {
+      "types": "./dist/contact-check.d.ts",
+      "import": "./dist/contact-check.js"
     }
   },
   "files": [

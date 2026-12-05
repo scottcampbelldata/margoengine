@@ -38,6 +38,8 @@ export interface GrassShape {
     transmittance?: readonly [number, number, number];
 }
 
+export function grassBladeRoots(shape: GrassShape, yaw: number): Float64Array;
+
 export function grassPoseCode(code: string, shape?: GrassShape): string;
 
 export function grassRings(shape?: GrassShape): [Geometry, Geometry, Geometry];

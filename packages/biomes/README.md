@@ -312,7 +312,10 @@ with no frame drawn. `alpsStandShares(world, graph, grid)` gives the Central Alp
 `alpsSubalpineGraph` over a `BiomeWorld`, silver fir taking up to 45 percent of the montane spruce's place on cool
 slopes. `coniferStandPlans(cover, shares, stands, { candidates })` is the CPU half on its own: each scatter's species,
 age, openness, density band, candidates and seeds. Last Train's forest is this, its stands moved here unchanged: on the
-film's real 4 m mask the plans and all 158,621 trees' transforms are the same as before the move.
+film's real 4 m mask the plans and all 158,621 trees' transforms are the same as before the move. Every stand is
+under the per-frame contact check (`@margoengine/scatter/contact-check`): its stems stand in the drawn ground, its
+canopy hangs on them (`bindScatterContacts(engine, canopy, { on: stems })`) and each hero's twig and needle meshes on
+its one-instance stem (`attachToScatter`), so a frame fails where a trunk floats or a hero part leaves its stem.
 
 ```js
 import { coniferStandPlans } from '@margoengine/biomes/conifer-stands';

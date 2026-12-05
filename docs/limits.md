@@ -1539,6 +1539,20 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 - A `margo:collider` on an object whose mesh has no positions, or non-finite ones, fails with TypeError code
   `margo-tag`.
 
+## Scatter contact check (`@margoengine/scatter/contact-check`, 2026-12-05)
+
+- Every bound scatter is read back every checked frame (`readScatter`: one copy and map of its three ring buffers, 32
+  bytes an instance slot) and each drawn instance meets the contact terrain at up to 8 ring points (a grass clump at
+  one point a blade), each a `TerrainContacts.witness` cast of 7 drawn-height reads, on the CPU. Open measurement for
+  the dev PC: the readback and check time of a Last Train forest frame (158,621 trees planted, the drawn ones read) and
+  of its grass fields (12 blades a clump).
+- Only what the cull drew is checked: instances outside the view or past the last LOD distance are not in the picture
+  and are not read. An attached scene mesh whose stem instance is culled is skipped only when its box lies wholly
+  outside one of the engine camera's six planes; a second view with its own camera is not covered.
+- An attached instance or mesh must equal its stem instance's transform within 0.1 mm plus 1e-6 of each value, and
+  only its lowest point is tested against the stem's bounds (above its ground line, within its `reach`).
+- `alignToGround` instances are posed by their read-back tilt; every other instance must be upright within 1e-4.
+
 ## Geometry
 
 | Limit | Starts at | Why | What you see | Escape hatch |

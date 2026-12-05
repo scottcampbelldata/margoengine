@@ -5,14 +5,16 @@ import { bindGLTFCollisionSurfaces, verifyGLTFSceneContacts } from '@margoengine
 import { PBRInstances } from '@margoengine/gltf/pbr-instancing';
 import { composeMatrix } from '@margoengine/math/mat4';
 import { setMeshSource, clearMeshSource } from '../packages/shared/mesh-source.js';
+import { verifyScatterContacts } from '@margoengine/scatter/contact-check';
 import { checkPhysicalFrame as checkFrame } from '../tools/shot/physical-frame.mjs';
-// The tool's own reference to the package verifier, as the render realm imports it.
-const checkPhysicalFrame = (engine) => checkFrame(engine, undefined, undefined, false, { scene: verifyGLTFSceneContacts });
+// The tool's own references to the package verifiers, as the render realm imports them.
+const checkPhysicalFrame = (engine) =>
+  checkFrame(engine, undefined, undefined, false, { scene: verifyGLTFSceneContacts, scatter: verifyScatterContacts });
 
 test('engine checks actual posed support every frame and refuses hovering, penetration and absent boundaries', async () => {
   await Physics.load();
   using physics = new Physics(null);
-  const engine = { store: { hidden: [false, false], parents: [-1, -1], tick() {} }, scene: { meshes: new Map() } };
+  const engine = { store: { hidden: [false, false], parents: [-1, -1], tick() {} }, scene: { meshes: new Map(), plugins: new Map() } };
   const model = {
     engine,
     root: { name: 'room' },
@@ -58,7 +60,7 @@ test('engine checks actual posed support every frame and refuses hovering, penet
     try {
       assert.ok(Math.abs(binding.bodies[0].colliders[0].friction() - 0.35) < 1e-6);
       assert.ok(Math.abs(binding.bodies[0].colliders[0].restitution() - 0.4) < 1e-6);
-      assert.equal(checkPhysicalFrame(engine), 2);
+      assert.equal(await checkPhysicalFrame(engine), 2);
       const foot = model.primitives[1].node;
       // Vertex zero stays on its named support while the other two rotate through the sheet.
       foot.matrix[1] = 0.2;
@@ -67,13 +69,13 @@ test('engine checks actual posed support every frame and refuses hovering, penet
       assert.throws(() => checkPhysicalFrame(engine), /Posed surfaces interpenetrate/);
       foot.matrix[1] = 0;
       foot.matrix[9] = 0;
-      assert.equal(checkPhysicalFrame(engine), 2);
+      assert.equal(await checkPhysicalFrame(engine), 2);
       for (const displacement of [0.012, -0.012]) {
         foot.matrix[13] = displacement;
         assert.throws(() => checkPhysicalFrame(engine), /Missing supported contact/);
       }
       foot.matrix[13] = 0;
-      assert.equal(checkPhysicalFrame(engine), 2);
+      assert.equal(await checkPhysicalFrame(engine), 2);
       model.asset.doc.nodes[1].extras.margo.contact = { mode: 'fixed' };
       assert.throws(() => checkPhysicalFrame(engine), /fixed object must be/);
       delete model.asset.doc.nodes[1].extras.margo.contact;
@@ -137,7 +139,7 @@ test('a thin distant wall is checked with complete signed BVH crossings instead 
 test('each authored glTF instance has its own posed support witness and solver boundary', async () => {
   await Physics.load();
   using physics = new Physics(null);
-  const engine = { store: { hidden: [false, false], parents: [-1, -1], tick() {} }, scene: { meshes: new Map() } };
+  const engine = { store: { hidden: [false, false], parents: [-1, -1], tick() {} }, scene: { meshes: new Map(), plugins: new Map() } };
   const model = {
     engine, root: { name: 'room' },
     asset: { doc: { nodes: [], extras: { margo: { worldAnchor: 0 } } } }, primitives: [],
@@ -177,7 +179,7 @@ test('each authored glTF instance has its own posed support witness and solver b
     const binding = bindGLTFCollisionSurfaces(model, physics);
     try {
       assert.equal(binding.bodies.length, 3);
-      assert.equal(checkPhysicalFrame(engine), 3);
+      assert.equal(await checkPhysicalFrame(engine), 3);
       assert.ok(Math.abs(binding.bodies[2].colliders[0].aabb().min[0] - 1.25) < 1e-5);
       model.primitives[1].node.matrix[13] = 0.02;
       assert.throws(() => checkPhysicalFrame(engine), /Missing supported contact.*foot.*instance 0/);

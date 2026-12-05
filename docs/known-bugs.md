@@ -6,6 +6,40 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-05: scatters other packages attach have no ground contact binding (KB-SCATTER-CONTACTBIND1, biomes, road, scenes)
+
+- **Repro:** a film that draws `@margoengine/biomes` objects or far forest (`objects.ts`, `far.ts`), `@margoengine/road`
+  verge scatters or `@margoengine/scenes` dune-coast, then renders: the frame check stops with `A drawn scatter has no
+  ground contact binding`.
+- **Cause:** the scatter check (`@margoengine/scatter/contact-check`, step 3 of film contact coverage) requires a
+  binding for every scatter an engine draws; only `@margoengine/biomes/conifer-stands` binds its own so far, and Last
+  Train binds its grass and stones. The others still attach unbound.
+- **Fix:** each package binds the scatters it attaches (`bindScatterContacts`, `on` for parts hung on another), with a
+  test, before a film uses it.
+
+### Open 2026-12-05: a scatter with no sink leaves the downhill side of its ground ring in the air (KB-SCATTER-EMBED1, scatter)
+
+- **Repro:** Last Train's far stands (`sink: 0`) on a 30 degree slope: the trunk's butt ring stands up to its radius
+  times tan(30 degrees) above the downhill ground, so `verifyScatterContacts` fails with `Missing embedded contact`.
+- **Cause:** the cull lowers an instance by `sink * scale * (1 + tan(slope))` only; with `sink` 0 nothing buries the
+  ring's downhill edge, and nothing raises the embed to the ring radius times the slope (design note section 5).
+- **Fix:** the scatter places each instance at least its ground ring's radius times the slope into the ground, or
+  rejects the placement; needs a dev render to confirm which stands fail.
+
+### Fixed 2026-12-05: Last Train's hero conifers had no engine contact claim (KB-LT-HERO-CONTACT1, biomes, scatter)
+
+- **Repro:** render a Last Train forest shot whose camera passes within 2.5 m of a tree (`plantConiferStands(...).heroes`):
+  the frame check stopped with `Missing model-owned collision for drawn mesh` for the hero's twig or needle mesh.
+- **Cause:** the hero's twigs and needles are scene meshes hung on the stem the GPU stand draws; they never reach the
+  ground, so no ground claim fits them, and the stem itself was a plugin draw no verifier saw.
+- **Fix:** `@margoengine/scatter/contact-check` checks every drawn scatter instance against the drawn ground, and
+  `attachToScatter` hangs each hero mesh on its one-instance stem scatter; the check passes the mesh only where that
+  instance is drawn and grounded, at the same transform, with the mesh's lowest point inside the stem's reach.
+  `plantConiferStands` binds its trunks, crowns (on the trunks) and hero meshes. Regression:
+  tests/physical-frame-scatter.test.js. Needs a dev render: the hero meshes stand at the CPU placement
+  (`scatterPlacements` over the analytic height) and the stem at the GPU's (the heightmap texture); a difference over
+  0.1 mm fails as `An attached mesh does not stand at its stem instance`.
+
 ### Open 2026-12-05: the Robot Cell's gate trim leaves the gripper 2.5 mm, under the planner's 6 mm margin (KB-ROBOTCELL-TRIM1, examples)
 
 - **Repro:** in examples/showcase-films/robot-cell.js the closed gripper's finger bars reach 186.5 mm from the guide centre and the amber trim strip on each jaw starts at 189 mm, at overlapping heights during the transfer.
@@ -28437,17 +28471,6 @@ voxel path tracer is excluded on this hardware (hardware check).
   docs/limits.md, "Web template bundle".
 
 ## Open defects
-
-### Open 2026-12-05: Last Train's hero conifers have no engine contact claim (KB-LT-HERO-CONTACT1, biomes)
-
-- **Repro:** render a Last Train forest shot whose camera passes within 2.5 m of a tree (`plantConiferStands(...).heroes`):
-  the frame check stops with `Missing model-owned collision for drawn mesh` for the hero's twig or needle mesh.
-- **Cause:** the hero's twigs and needles are scene meshes that hang on the stem the GPU stand draws; they never reach
-  the ground, so a ground claim (`packages/shared/ground-claim.js`) does not fit them, and the stem itself is a plugin
-  draw the verifier does not see. b64c93bed4 claimed them as grounded; the review found the claim was not bound to
-  their geometry and was withdrawn.
-- **Fix:** the stand claims each GPU stem instance on the terrain, and the hero's twig and needle meshes carry an
-  attachment claim to that grounded stem, both checked by the verifier (film-contact-coverage.md, section 5).
 
 ### Open 2026-12-05: the production-water test imports dist modules the build does not emit (KB-WATER-TESTDIST1, water)
 

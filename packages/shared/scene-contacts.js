@@ -1,7 +1,10 @@
 import { hitsDrawnSolverContact, hitsPosedSurface, verifyPosedOverlap } from './posed-overlap.js';
 import { contactWitnessDistance, contactWitnessFacesSource, contactWitnessOrigin } from './contact-witness.js';
 import { GROUND_EMBED_MAX, groundClaim } from './ground-claim.js';
-import { isEngineRecord } from '@margoengine/math/registry';
+import { engineRegistry, isEngineRecord } from '@margoengine/math/registry';
+// Scene meshes hung on a one-instance stem scatter (@margoengine/scatter/contact-check attachToScatter): that entry's
+// verifier meets them against the stem instance it reads back; this check defers them to it.
+const scatterAttachments = engineRegistry(Symbol.for('margoengine.scatter-attachments.v1'));
 
 /**
  * The drawn receiving node a contact target names: `node` by index, or `name` by unique object name, a level-of-detail
@@ -69,6 +72,14 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
     if (index >= 0) continue;
     const source = sources?.get(mesh);
     if (!source && !mesh.geometry) continue;
+    const attached = scatterAttachments.get(mesh);
+    if (attached) {
+      if (!isEngineRecord(attached)) throw Error('An attachment was not issued by its package: ' + mesh.name);
+      if (source || groundClaim(mesh)) throw Error('An attached mesh also has a model mesh source or ground claim: ' + mesh.name);
+      if (typeof globalThis[Symbol.for('margoengine.verify-scatter-contacts.v1')] !== 'function')
+        throw Error('An attached mesh needs the scatter contact verifier: ' + mesh.name);
+      continue;
+    }
     const claim = groundClaim(mesh);
     if (claim) {
       if (!isEngineRecord(claim)) throw Error('A ground claim was not issued by its package: ' + mesh.name);

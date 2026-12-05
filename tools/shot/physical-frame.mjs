@@ -17,16 +17,21 @@ export function packageVerifierUrls(root = process.cwd(), resolve = (specifier) 
       ? '/' + inside.split('\\').join('/')
       : '/@fs/' + file.split('\\').join('/');
   };
-  return { scene: url('@margoengine/gltf/physics'), water: url('@margoengine/water/production') };
+  return {
+    scene: url('@margoengine/gltf/physics'),
+    water: url('@margoengine/water/production'),
+    scatter: url('@margoengine/scatter/contact-check'),
+  };
 }
 
 /**
  * Runs in the render realm. Check the actual capture target and invoke the package solver. `graphicsOnly`
  * comes from the shot file (trusted configuration, outside film source): such a shot (a title or chapter card) must
  * draw nothing in the world, so every visible scene mesh with geometry or a model source fails it, and it proves 0
- * physical surfaces. Any other shot needs the package verifier, which a film cannot install, replace or skip:
- * `own.scene` (and `own.water` when the page drew production water) are the package functions the tool imported
- * itself; the global each package fixed at load must be that very function, non-writable and non-configurable.
+ * physical surfaces. Any other shot needs the package verifiers, which a film cannot install, replace or skip:
+ * `own.scene`, `own.scatter` (always) and `own.water` (when the page drew production water) are the package functions
+ * the tool imported itself; the global each package fixed at load must be that very function, non-writable and
+ * non-configurable. The result is a promise of the surfaces, instances and water checked.
  */
 export function checkPhysicalFrame(engine, canvasSelector, elapsed, graphicsOnly = false, own = {}) {
   if (canvasSelector !== undefined && (!engine?.canvas || document.querySelector(canvasSelector) !== engine.canvas))
@@ -53,14 +58,18 @@ export function checkPhysicalFrame(engine, canvasSelector, elapsed, graphicsOnly
   const verify = installed('verify-scene-contacts', own.scene);
   if (!verify) throw Error('Missing solver boundary verifier for this scene');
   const solids = verify(engine, elapsed);
+  // Every scatter the engine draws is a plugin the scene check never sees: the scatter verifier is always required.
+  const verifyScatter = installed('verify-scatter-contacts', own.scatter);
+  if (!verifyScatter) throw Error('Missing scatter contact verifier for this scene');
   const verifyWater = installed('verify-production-water', own.water);
-  return verifyWater ? verifyWater(engine).then((water) => solids + water) : solids;
+  return Promise.all([verifyScatter(engine), verifyWater ? verifyWater(engine) : 0])
+    .then(([scattered, water]) => solids + scattered + water);
 }
 
 /**
  * Runs in the render realm: imports the verifier modules by their page URLs (`packageVerifierUrls`), the same module
  * instances the page loaded, then runs `checkPhysicalFrame` against them. The water module is imported only when a
- * page installed a water verifier.
+ * page installed a water verifier; the scatter module always.
  */
 export async function checkPhysicalFrameOwned(urls, check, engine, canvasSelector, elapsed, graphicsOnly = false) {
   if (graphicsOnly === true) return check(engine, canvasSelector, elapsed, true);
@@ -68,5 +77,7 @@ export async function checkPhysicalFrameOwned(urls, check, engine, canvasSelecto
     ? (await import(urls.scene)).verifyGLTFSceneContacts : undefined;
   const water = Symbol.for('margoengine.verify-production-water.v1') in globalThis
     ? (await import(urls.water)).verifyProductionWater : undefined;
-  return check(engine, canvasSelector, elapsed, false, { scene, water });
+  // Imported whether or not the page loaded it: the scatter verifier must see every scatter the engine draws.
+  const { verifyScatterContacts: scatter } = await import(urls.scatter);
+  return check(engine, canvasSelector, elapsed, false, { scene, water, scatter });
 }

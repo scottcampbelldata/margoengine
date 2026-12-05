@@ -4915,6 +4915,10 @@
       "types": "./dist/scatter/place.d.ts",
       "import": "./dist/scatter/place.js"
     },
+    "./scatter/contact-check": {
+      "types": "./dist/scatter/contact-check.d.ts",
+      "import": "./dist/scatter/contact-check.js"
+    },
     "./scene": {
       "types": "./dist/scene.d.ts",
       "import": "./dist/scene.js"

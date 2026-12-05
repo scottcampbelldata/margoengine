@@ -355,12 +355,13 @@ export function spendNearestFirst<T extends { readonly nearest: number }, R exte
 }
 
 export async function plantConiferStands(engine: EngineKernel, options: ConiferStandsOptions): Promise<ConiferStands> {
-  const [{ Geometry, PbrMaterial }, { Scatter }, { scatterPlacements }, conifers, hero] = await Promise.all([
+  const [{ Geometry, PbrMaterial }, { Scatter }, { scatterPlacements }, conifers, hero, { attachToScatter, bindScatterContacts }] = await Promise.all([
       import('@margoengine/core'),
       import('@margoengine/scatter'),
       import('@margoengine/scatter/place'),
       import('@margoengine/procedural/conifers'),
       import('@margoengine/procedural/conifer-hero'),
+      import('@margoengine/scatter/contact-check'),
     ]),
     { coniferLevels, coniferSeasonLeaf, CONIFER_SPECIES } = conifers,
     { coniferHero, heroFocus, heroStand } = hero,
@@ -426,6 +427,10 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
             ...(levels.crown ? { crownLight: levels.crown } : {}),
           } as ScatterOptions)
         : undefined;
+    // The per-frame contact check (scatter/contact-check): the trunks stand in the drawn ground, the crowns, placed
+    // with the trunks' seed and reach, hang on them.
+    bindScatterContacts(engine, stems);
+    if (canopy) bindScatterContacts(engine, canopy, { on: stems });
     return { stems, canopy };
   };
   for (const plan of await coniferStandPlans(cover, shares, stands, options)) {
@@ -553,8 +558,10 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
           // The hero's parts stand where its instance does, by the mesh's own transform: no world-space copy.
           m = placed!,
           sc = Math.hypot(m[0], m[1], m[2]),
+          // Each part hangs on the hero's one stem instance: the check passes it only where that instance is drawn
+          // and grounded, at the same transform, with the part inside the stem's reach (KB-LT-HERO-CONTACT1).
           place = (mesh: ReturnType<EngineKernel['createMesh']>) =>
-            mesh.setPosition([m[12], m[13], m[14]]).setScale([sc, sc, sc]).setQuaternion(matrixQuaternion(m, sc));
+            attachToScatter(mesh.setPosition([m[12], m[13], m[14]]).setScale([sc, sc, sc]).setQuaternion(matrixQuaternion(m, sc)), stems);
         place(engine.createMesh().setGeometry(geometryOf(h!.twigs)).setMaterial(new PbrMaterial({ color: [...s.bark], roughness: 0.9 })));
         for (const g of h!.needles)
           place(engine.createMesh().setGeometry(geometryOf(g)).setMaterial(new PbrMaterial({ color: [...p.leaf.albedo], roughness: 0.6, doubleSided: true })));

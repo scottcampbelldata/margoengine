@@ -1393,6 +1393,52 @@ engine.dispose();
   pose equal bit for bit to the frame before's pose, grass blades and a trampled scatter posed through their own
   patches; WebGPU and the WebGL2 layer).
 
+## Every drawn instance on the ground, checked each frame: `@margoengine/scatter/contact-check`
+
+A scatter draws as an engine plugin, not a scene mesh, so the scene contact check never sees it. This entry puts it
+under the per-frame check (docs/architecture/film-contact-coverage.md, section 5): `bindScatterContacts(engine,
+scatter)` binds a `Scatter` or `GrassScatter`, and `verifyScatterContacts(engine)` (which the frame tool calls on every
+kept frame) reads back every instance each bound scatter drew, in every LOD ring, and meets it with the engine's
+contact terrain (`@margoengine/terrain/contact`):
+
+- the ground ring of a mesh scatter is its ring mesh's lowest level at scale 1 (up to 8 points round its outline); of
+  a grass clump, one root per blade (`grassBladeRoots` of `@margoengine/scatter/grass`, the vertex stage's own hash);
+- the instance stands upright (unless the scatter's `alignToGround` tilts it) and the drawn ground stands 0 to 0.5 m
+  (`GROUND_EMBED_MAX`) above every ring point: a floating, buried or tilted instance fails, naming the scatter, ring,
+  instance and point;
+- `bindScatterContacts(engine, crowns, { on: trunks })` hangs a scatter on a grounded one placed with the same seed and
+  `reach`: each crown instance passes only where the trunk scatter drew a grounded instance with the same transform and
+  the crown's lowest point lies inside the trunk's bounds (above its ground line, within its reach);
+  `attachToScatter(mesh, stem)` does the same for a scene mesh on a one-instance stem scatter (a hero tree's twigs);
+- a drawn scatter with no binding, no contact terrain, or zero instances checked while its draw drew some, fails.
+
+```ts
+import { Engine, box } from '@margoengine/core';
+import { Scatter } from '@margoengine/scatter';
+import { bindScatterContacts, verifyScatterContacts } from '@margoengine/scatter/contact-check';
+import { bindTerrainContacts } from '@margoengine/terrain/contact';
+
+const engine = await Engine.create(document.querySelector('canvas')!, {
+  camera: { position: [0, 6, 10], target: [0, 0, 0] },
+});
+// Flat ground at y = 0 standing in for a TerrainStream; the stones sink 5 cm into it.
+const ground = bindTerrainContacts(engine, { drawnHeightAt: () => 0 }, { holes: false });
+const stones = Scatter.attach(engine, box(0.4, 0.3, 0.5), { count: 200, area: [12, 12], sink: 0.05, seed: 3 });
+bindScatterContacts(engine, stones);
+engine.render();
+console.log(await verifyScatterContacts(engine, { signal: AbortSignal.timeout(10_000) })); // instances checked
+stones.dispose();
+ground.dispose();
+engine.dispose();
+```
+
+- `readScatter` rings now carry each instance's `yaw` and the ring's `drawn` count (far fade-band copies included).
+- Cost: one `readScatter` of every bound scatter a frame (32 bytes an instance slot) and up to 8 terrain casts an
+  instance (one a blade for grass), on the CPU. Its time on a whole forest is an open measurement (docs/limits.md).
+- Evidence: `tests/physical-frame-scatter.test.js` (planted floating, buried, tilted, unbound and forged instances, a
+  forged verifier, zero checked while drawn, a crown off its stem, a hero mesh moved off, reaching past or drawn
+  without its stem) and `tests/physical-frame-urls.test.js` (the URL the render server serves the entry at).
+
 ## Where instances stand, on the CPU: `@margoengine/scatter/place`
 
 `scatterPlacements(options, { height, densityMap, within })` runs a Scatter's placement rules on the CPU and returns
