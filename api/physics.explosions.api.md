@@ -355,6 +355,8 @@ export interface FaceWave {
     readonly cd: number;
     readonly clearing: number;
     readonly share: number;
+    readonly edges: readonly FreeEdges[];
+    readonly c0: number;
     readonly crossing: number;
     readonly reflectedDecay: number;
 }
@@ -391,6 +393,11 @@ export interface FlightBed {
 export interface FragmentShape {
     readonly elongation?: number;
     readonly flatness?: number;
+}
+
+export interface FreeEdges {
+    readonly length: number;
+    readonly count: number;
 }
 
 export const GROUND_LOAD_WORDS = 7;
@@ -657,6 +664,8 @@ export function dynamicPressure(p: number, ambient?: number): number;
 
 export function echoArrival(toWall: number, at: Vec3, target: Vec3, incident: Vec3, p: number, ambient: number, c0: number): number;
 
+export function edgeRelief(rho: number): number;
+
 export function energyBudget(energy: number, depth?: number, options?: GroundOptions, aboveGround?: boolean): EnergyBudget;
 
 export function envelopesField(id: string): FieldDescriptor;
@@ -664,6 +673,8 @@ export function envelopesField(id: string): FieldDescriptor;
 export function faceImpulse(w: FaceWave, t: number): number;
 
 export function facePressure(w: FaceWave, t: number): number;
+
+export function faceRelief(t: number, edges: readonly FreeEdges[], c: number): number;
 
 export function faceWave(point: BlastPoint, cos: number, height: number, width: number, span: number, ambient: number, c0: number, sealed?: boolean): FaceWave;
 
@@ -713,6 +724,8 @@ export function machDragRise(t: Float64Array, s: number, scale: number, a: numbe
 export function machDragTable(): Float64Array;
 
 export function machTransition(p: number, ambient?: number): number;
+
+export function meanEdgeRelief(t: number, length: number, c: number): number;
 
 export function meanFragmentLength(density: number, strainRate: number, fractureEnergy: number): number;
 

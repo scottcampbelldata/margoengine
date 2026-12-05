@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25742009,
+  "total": 25742491,
   "history": [
     {
       "date": "2026-10-24",
@@ -17809,6 +17809,12 @@
       "commit": "HEAD",
       "reason": "physics/structure 20,096 to 23,865 B gzip budget: 34 B for the 10-word envelope row (the enclosure's interior box) on top of main's 23,830 B budget, which the structure landings since the last row had already passed (this Mac, rebased tree). Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-12-05",
+      "commit": "HEAD",
+      "reason": "physics/explosive 45,403 to 45,885 B gzip budget: Hudson's clearing (clearing.ts: the derived step relief, its tabulated face mean, Duhamel's sum over both phases in face-load.ts), in place of UFC's linear clearing (this Mac, rebased tree). It is the face load's own clearing, used by every blast; a split would put a lazy import() in the synchronous face-load path. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18714,7 +18720,7 @@
     "@margoengine/physics/earth": 4650,
     "@margoengine/physics/entry": 14608,
     "@margoengine/physics/explosions": 37888,
-    "@margoengine/physics/explosive": 45403,
+    "@margoengine/physics/explosive": 45885,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,

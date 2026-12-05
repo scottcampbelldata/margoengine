@@ -173,6 +173,7 @@ export {
   ventsField,
 } from './room.js';
 export { apertureTransmission } from './aperture.js';
+export { edgeRelief, faceRelief, type FreeEdges, meanEdgeRelief } from './clearing.js';
 export {
   type BentPath,
   echoArrival,

@@ -24,10 +24,10 @@ await Physics.load();
 const zero = [0, 0, 0];
 const charge = { position: [0, 0, 0], time: 0.05, mass: 1 };
 
-function make({ rate = { num: 60, den: 1 }, breakables, mass = 100 } = {}) {
+function make({ rate = { num: 60, den: 1 }, breakables, mass = 100, distance = 20 } = {}) {
   const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 60 });
   const box = physics.addBody(null, {
-    position: [20, 0, 0],
+    position: [distance, 0, 0],
     colliders: { shape: 'box', halfExtents: [0.5, 2, 2], mass },
   });
   const source = new ExplosionSolver('charge');
@@ -47,23 +47,25 @@ test('a box loads on its faces as face-load.ts loads each: the front reflected, 
   // Read it once the negative phase is over (0.15 s), before a body this slow falls asleep.
   world.advance(10);
   const energy = freeAirEquivalent(energyBudget(chargeEnergy(1), 0));
-  // Its faces as face-load.ts takes them on their own: the 4 m by 4 m front at 19.5 m (it clears in 4 S / ((1 + S/G) Cr),
-  // after the positive phase, so it keeps the whole reflected pulse and the reflected negative phase), the back at 20.5 m
-  // with the side-on pulse and UFC's drag; the sides push across and cancel. At Z 16 the charted reflected negative phase
-  // outweighs the positive one, so the box is drawn back toward the charge.
+  // Its faces as face-load.ts takes them on their own: the 4 m by 4 m front at 19.5 m (the reflected pulse, both phases,
+  // relieved by the rarefactions from its sides and top), the back at 20.5 m with the side-on pulse and UFC's drag; the
+  // sides push across and cancel. At Z 16 the front's relieved push and the back's nearly cancel, the net a few percent of
+  // either (Rigby 2014 measured a whole wall's net impulse turning negative near Z 15), so the box's momentum is held to
+  // the faces' own impulses: a thousandth of the larger of them.
   const ambient = 101325,
     c0 = Math.sqrt(1.4 * 287.05 * 288.15);
   const front = faceWave(blastAt(energy, 19.5, {}, true), 1, 2, 4, 0, ambient, c0);
   const back = faceWave(blastAt(energy, 20.5, {}, true), -1, 2, 4, 0, ambient, c0);
-  const expected = 16 * (faceImpulse(front, 10) - faceImpulse(back, 10));
+  const expected = 16 * (faceImpulse(front, 10) - faceImpulse(back, 10)),
+    scale = 16 * Math.max(Math.abs(faceImpulse(front, 10)), Math.abs(faceImpulse(back, 10)));
   const v = box.linearVelocity;
-  assert.ok(Math.abs(v[0] * 1e4 - expected) < 1e-3 * Math.abs(expected), `box ${v[0] * 1e4} N s against ${expected}`);
+  assert.ok(Math.abs(v[0] * 1e4 - expected) < 1e-3 * scale, `box ${v[0] * 1e4} N s against ${expected}`);
   assert.ok(Math.abs(v[1]) < 1e-9 && Math.abs(v[2]) < 1e-9);
   assert.ok(blast.counts.loads >= 1);
   const pushed = loads.reduce((a, j) => a + j[0], 0);
   // The breakable target took each step's impulse on the box as it went: together the box's momentum.
   assert.ok(
-    Math.abs(pushed - v[0] * 1e4) < 1e-4 * Math.abs(expected),
+    Math.abs(pushed - v[0] * 1e4) < 1e-4 * scale,
     `the breakable target took ${pushed} against ${v[0] * 1e4}`,
   );
   // The overpressure at a point: zero before the shock, the Friedlander value after.
@@ -75,14 +77,15 @@ test('a box loads on its faces as face-load.ts loads each: the front reflected, 
 });
 
 test('a light box that moves away during the pulse gets the whole impulse once: its front is never counted twice', () => {
-  // 400 kg behind the 16 m^2 face: it moves during the pulse.
-  const { box, world } = make({ mass: 400 });
+  // 400 kg behind the 16 m^2 face, 10 m off (at 20 m its relieved front and its back nearly cancel, leaving too little to
+  // tell once from twice): it moves during the pulse.
+  const { box, world } = make({ mass: 400, distance: 10 });
   world.advance(60);
   const energy = freeAirEquivalent(energyBudget(chargeEnergy(1), 0));
   const ambient = 101325,
     c0 = Math.sqrt(1.4 * 287.05 * 288.15);
-  const front = faceWave(blastAt(energy, 19.5, {}, true), 1, 2, 4, 0, ambient, c0);
-  const back = faceWave(blastAt(energy, 20.5, {}, true), -1, 2, 4, 0, ambient, c0);
+  const front = faceWave(blastAt(energy, 9.5, {}, true), 1, 2, 4, 0, ambient, c0);
+  const back = faceWave(blastAt(energy, 10.5, {}, true), -1, 2, 4, 0, ambient, c0);
   const fixed = 16 * (faceImpulse(front, 10) - faceImpulse(back, 10));
   const got = box.linearVelocity[0] * 400;
   // Counted once: a front counted twice would take nearly twice the impulse. Moving during the pulse it meets the waves a

@@ -1,12 +1,15 @@
 // The blast on one face of a building (FIRE-04 into BREAK-02), by UFC 3-340-02's procedure as Karlos and Solomos (JRC 87200,
-// 2013, section 3.2) restate it. A face toward the charge takes the reflected pressure at its angle of incidence, relieved
-// over the clearing time 4 S / ((1 + R) Cr) to the stagnation pressure Ps + Cd q (Cr the sound speed behind the reflected
-// shock); a face along the wave or turned from it takes the side-on pressure plus Cd q with UFC's negative roof and side
+// 2013, section 3.2) restate it, but for clearing. A face toward the charge takes the reflected pressure at its angle of
+// incidence, both phases, relieved by the rarefaction from its free edges (its two sides and its top) by Hudson's acoustic
+// method (./clearing.ts): it matches Tyas et al.'s measured cleared impulses on a finite target within the reflected law's
+// own error, where UFC's linear relief over 4 S / ((1 + R) Cr) to the stagnation pressure, which Rigby et al. (2017) find
+// holds only for faces some 250 times smaller than their stand-off, overpredicts by 18 to 39 percent; a face along the wave or turned from it takes the side-on pressure plus Cd q with UFC's negative roof and side
 // drag, averaged over the span the wave crosses; a rear face loads from the moment the wave passes the envelope's back top
 // edge, the drag between them following Glasstone and Dolan's arch. Every face takes the negative phase: a face toward the charge the reflected one, in the share its reflection takes.
 import { atan2, exp } from '@margoengine/math/pinned';
 
 const sqrt = Math.sqrt;
+import { type FreeEdges, faceRelief } from './clearing.js';
 import {
   type BlastPoint,
   dragImpulseSoFar,
@@ -93,10 +96,14 @@ export interface FaceWave {
   readonly cr: number;
   /** The drag coefficient on the dynamic pressure. */
   readonly cd: number;
-  /** The clearing time, s (facing faces). */
+  /** UFC's clearing time, s (facing faces), kept for reference: the load clears by Hudson's relief over `edges`. */
   readonly clearing: number;
-  /** The share of the reflected negative phase, 0 to 1 (facing faces): the reflection's, less as the face clears sooner. */
+  /** The share of the reflection, 0 to 1 (facing faces): (Cr - 1) / (Cr0 - 1), 1 square on; it scales the reflected excess and its relief. */
   readonly share: number;
+  /** The face's free edges the relief comes from (facing faces; none on a sealed front). */
+  readonly edges: readonly FreeEdges[];
+  /** The ambient sound speed the relief moves at, m/s. */
+  readonly c0: number;
   /** The time the wave takes to cross the face, s (faces along or turned from the wave). */
   readonly crossing: number;
   /**
@@ -141,13 +148,20 @@ export function faceWave(
     const clearing = sealed ? Infinity : G > 0 ? (4 * S) / ((1 + S / G) * reflectedSoundSpeed(ps, ambient, c0)) : 0;
     // The negative phase follows the positive's reflection while the face has not cleared: a face that clears within the
     // positive phase takes that share of it, one that clears at once the side-on negative phase.
-    const reflects = cr0 > 1 ? Math.min(1, Math.max(0, (cr - 1) / (cr0 - 1))) : 0;
-    const share = reflects * Math.min(1, clearing / point.duration);
+    const share = cr0 > 1 ? Math.min(1, Math.max(0, (cr - 1) / (cr0 - 1))) : 0;
     const reflectedDecay =
       sealed && point.reflected > 0 && point.reflectedImpulse > 0
         ? friedlanderDecay(point.reflectedImpulse / (point.reflected * point.duration))
         : point.decay;
-    return { point, facing: true, cr, cd, clearing, share, crossing: 0, reflectedDecay };
+    // The rarefactions: from each side edge across the face's width, from its top down its height (a face stands on the
+    // ground, as UFC's S = min(H, W / 2) has it); none on a sealed front.
+    const edges: FreeEdges[] = sealed
+      ? []
+      : [
+          ...(width > 0 ? [{ length: width, count: 2 }] : []),
+          ...(height > 0 ? [{ length: height, count: 1 }] : []),
+        ];
+    return { point, facing: true, cr, cd, clearing, share, edges, c0, crossing: 0, reflectedDecay };
   }
   return {
     point,
@@ -156,6 +170,8 @@ export function faceWave(
     cd: sideDragCoefficient(point.dynamic),
     clearing: 0,
     share: 0,
+    edges: [],
+    c0,
     crossing: Math.max(0, span) / shockSpeed(ps, ambient, c0),
     reflectedDecay: point.decay,
   };
@@ -183,24 +199,57 @@ function integrate(f: (t: number) => number, a: number, b: number, pieces: numbe
   return (sum * h) / 2;
 }
 
-/** The positive-phase pressure on a facing face `t` s after the wave reached it: reflected, relieved over the clearing time. */
+/** The positive-phase reflected pressure on a facing face `t` s after the wave reached it, before relief. */
 function facingPositive(w: FaceWave, t: number): number {
   const { point } = w;
   if (!(t >= 0 && t <= point.duration)) return 0;
   const s = t / point.duration;
-  const f = (1 - s) * exp(-point.decay * s);
-  const reflected = w.cr * point.overpressure * (1 - s) * exp(-w.reflectedDecay * s);
-  const stagnation = point.overpressure * f + w.cd * point.dynamic * f * f;
-  if (stagnation >= reflected) return reflected;
-  const relief = w.clearing > 0 ? Math.max(0, 1 - t / w.clearing) : 0;
-  return stagnation + (reflected - stagnation) * relief;
+  return w.cr * point.overpressure * (1 - s) * exp(-w.reflectedDecay * s);
 }
 
-/** The negative phase's pressure (negative) and impulse so far on a facing face, in the reflected share. */
+/** The negative phase's pressure (negative) on a facing face, in the reflection's share, before relief. */
 function facingNegative(w: FaceWave, t: number): number {
   const side = overpressureAt(w.point, t) < 0 ? overpressureAt(w.point, t) : 0;
   const refl = overpressureAt(w.point, t, true) < 0 ? overpressureAt(w.point, t, true) : 0;
   return side + (refl - side) * w.share;
+}
+
+/**
+ * The face's mean relief, Pa, `t` s after the wave reached it: Duhamel's sum over the incident pressure's history (its
+ * jump at arrival, then its fall and negative phase) of the step relief {@link faceRelief}, in the reflection's share.
+ */
+function facingRelief(w: FaceWave, t: number): number {
+  if (!(t > 0) || w.edges.length === 0 || !(w.share > 0)) return 0;
+  const { point } = w,
+    p = (x: number) => overpressureAt(point, x),
+    step = (x: number) => faceRelief(x, w.edges, w.c0),
+    d = point.duration,
+    h = 1e-4 * d,
+    // The pressure's slope by a centred difference kept to the smooth piece the point lies in (the positive phase, or the
+    // negative phase after it).
+    slope = (x: number) => {
+      const lo = x <= d ? Math.max(x - h, 0) : Math.max(x - h, d),
+        hi = x <= d ? Math.min(x + h, d) : x + h;
+      return (p(hi) - p(lo)) / (hi - lo);
+    };
+  // The incident pressure is still past the end of its negative phase: its slope is 0 there.
+  const last = d + point.negativeDuration;
+  let r = point.overpressure * step(t);
+  r += integrate((x) => step(t - x) * slope(x), 0, Math.min(t, d), 4);
+  if (t > d) r += integrate((x) => step(t - x) * slope(x), d, Math.min(t, last), 8);
+  return w.share * r;
+}
+
+/**
+ * How long after the wave arrived a facing face's relief still matters, s: past the incident's negative phase by twenty
+ * crossings of its widest edge distance (the relief then falls as the inverse square of the time, its steps summing to
+ * nothing once the pressure is back to ambient).
+ */
+function reliefSpan(w: FaceWave): readonly [busy: number, end: number] {
+  const widest = w.edges.reduce((m, e) => Math.max(m, e.length), 0),
+    pulse = w.point.duration + Math.max(w.point.negativeDuration, w.point.reflectedNegativeDuration);
+  // Busy while the incident pulse and the first crossings of the edges' rarefactions last; quiet after.
+  return [pulse + (2 * widest) / w.c0, pulse + (20 * widest) / w.c0];
 }
 
 /** The side-on and drag pressure a point of a face along the wave takes `t` s after the wave reached it. */
@@ -222,7 +271,7 @@ function alongImpulse(w: FaceWave, t: number): number {
 /** The net pressure, Pa, on the face `t` s after the wave reached its near edge (positive pushes inward). */
 export function facePressure(w: FaceWave, t: number): number {
   if (!(t >= 0)) return 0;
-  if (w.facing) return facingPositive(w, t) + facingNegative(w, t);
+  if (w.facing) return facingPositive(w, t) + facingNegative(w, t) + facingRelief(w, t);
   // The span's average: the wave reaches its far edge `crossing` later.
   if (!(w.crossing > 0)) return alongPressure(w, t);
   return (alongImpulse(w, t) - alongImpulse(w, t - w.crossing)) / w.crossing;
@@ -234,14 +283,20 @@ export function faceImpulse(w: FaceWave, t: number): number {
   const { point } = w;
   if (w.facing) {
     const end = Math.min(t, point.duration);
-    const tc = Math.min(w.clearing, end);
-    // The relief's kink at the clearing time splits the integral; each piece is smooth.
-    const positive =
-      integrate((x) => facingPositive(w, x), 0, tc, 2) + integrate((x) => facingPositive(w, x), tc, end, 4);
+    const positive = integrate((x) => facingPositive(w, x), 0, end, 4);
     const negative =
       negativeImpulseSoFar(point, t) +
       (negativeImpulseSoFar(point, t, true) - negativeImpulseSoFar(point, t)) * w.share;
-    return positive - negative;
+    // The relief's impulse: it changes fastest early, so the pieces are finer within the positive phase.
+    let relief = 0;
+    if (w.edges.length > 0 && w.share > 0) {
+      const [busy, quiet] = reliefSpan(w),
+        f = (x: number) => facingRelief(w, x);
+      relief = integrate(f, 0, end, 6);
+      if (t > end) relief += integrate(f, end, Math.min(t, busy), 16);
+      if (t > busy) relief += integrate(f, busy, Math.min(t, quiet), 8);
+    }
+    return positive - negative + relief;
   }
   if (!(w.crossing > 0)) return alongImpulse(w, t);
   // The average over the span of the impulse at each point, which the wave reached up to `crossing` later.

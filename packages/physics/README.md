@@ -12480,9 +12480,13 @@ In a world, `new BlastSolver(explosions, id, { ground: { grid, height } })` publ
 field for the plants and props that read it, refilled each time another charge goes off and kept in the blast's state
 (a seek replays it); `blast.groundLoadAt(x, z)` reads the cell under a point (null outside the grid).
 
-Each face follows UFC 3-340-02's procedure as Karlos and Solomos (JRC 2013) restate it:
-- A face toward the charge takes its oblique reflection, relieved over the clearing time 4 S / ((1 + R) Cr) to Ps + Cd q.
-  Cr is the sound speed behind the reflected shock, from Rankine-Hugoniot (within 1.5 % of UFC's chart).
+Each face follows UFC 3-340-02's procedure as Karlos and Solomos (JRC 2013) restate it, but for clearing:
+- A face toward the charge takes its oblique reflection, both phases, relieved by the rarefactions from its free edges
+  (its two sides across its width, its top down its height; it stands on the ground) by Hudson's acoustic method
+  (`edgeRelief`, `faceRelief`: derived from the self-similar diffraction of a step at a rigid corner, each edge's relief
+  falling to two thirds of the incident step, the edges' sum held at the incident pressure). Held out on Tyas et al.'s
+  measured cleared impulses on a 0.71 by 0.675 m target (Rigby 2014, Table 3.4) it is 4 to 10 % over at every gauge, where
+  UFC's linear relief over 4 S / ((1 + R) Cr) to Ps + Cd q is 18 to 49 % over.
 - A face along the wave takes Ps + Cd q (UFC's roof and side drag, -0.4 to -0.2), averaged over the span it crosses.
 - A rear face loads from the envelope's back top edge.
 - Every face takes the negative phase.
@@ -12496,8 +12500,8 @@ rig) never clears: list its envelope ids as `new BlastSolver(explosions, id, { f
 the charge take the reflected pressure for the whole positive phase, the pulse shaped so that square on it carries Kingery
 and Bulmash's charted reflected impulse (`blastAt(...).reflectedImpulse`: DDESB TP 20's Table 2-8 for surface bursts, the
 free-air chart's for air bursts), and the reflected negative phase in full. `faceWave(..., sealed)` gives one such face on
-its own. 80 kg of TNT on the ground 15 m off loads a sealed front square on with 867 Pa s, where a free wall 2.2 m by 5 m
-clears in 11.5 ms and takes 824.
+its own. 80 kg of TNT on the ground 15 m off loads a sealed front square on with 867 Pa s in its positive phase, where a
+free wall 2.2 m by 5 m, relieved by its edges, takes 658.
 
 A house fills through its broken windows within milliseconds, so its walls and roof are pushed from inside as well as
 out. With `new BlastSolver(explosions, id, { faces, rooms: true })` each structure also writes `envelopesField(id)` (each
@@ -12582,8 +12586,8 @@ of the Mach stem an air burst forms over the ground.
 `BlastSolver` reads an `ExplosionSolver`'s explosions field and loads the rigid bodies the blast reaches; add the
 explosive solver first. Each body's colliders' box is loaded face by face, which is diffraction and drag loading:
 
-- the faces the wave meets take the side-on pressure, positive then negative, plus the reflected excess at their angle of
-  incidence until they clear, in 4 S / ((1 + S / G) c0);
+- the faces the wave meets take the reflected pressure at their angle of incidence, positive then negative, relieved by the
+  rarefactions from their edges (Hudson's method, above);
 - the faces behind take the same side-on pressure a transit time later, pushing back;
 - the blast wind drags on the area it sees, by `dragCoefficient` (default 1).
 

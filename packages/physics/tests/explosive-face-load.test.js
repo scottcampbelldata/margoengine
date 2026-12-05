@@ -39,29 +39,23 @@ test("UFC's roof and side drag by peak dynamic pressure (JRC Table 4)", () => {
   assert.equal(sideDragCoefficient(500e3), -0.2);
 });
 
-test('a face square on: the whole reflected pulse where it is too big to clear, relieved toward stagnation where it is small', () => {
+test("a face square on: the whole reflected pulse where its edges' relief cannot reach it, relieved where it is small", () => {
   const point = blastAt(100 * TNT, 20);
-  // 100 km across: its clearing takes minutes; the reflected Friedlander impulse, less the reflected negative phase.
-  const wide = faceWave(point, 1, 1e5, 2e5, 0, ambient, c0);
   const reflectedImpulse = (point.impulse * point.reflected) / point.overpressure;
-  const whole = faceImpulse(wide, 10);
-  // The relief over 9 minutes takes off its share of the 15 ms phase, 3e-5.
-  assert.ok(wide.clearing > 500);
-  assert.ok(Math.abs(whole - (reflectedImpulse - point.reflectedNegativeImpulse)) < 1e-4 * reflectedImpulse);
-  assert.ok(Math.abs(facePressure(wide, 0) - point.reflected) < 1e-9 * point.reflected);
-  // 1 m across: it clears within the positive phase, and takes less, but no less than the stagnation pressure's impulse.
-  const small = faceWave(point, 1, 1, 1, 0, ambient, c0);
-  assert.ok(small.clearing < point.duration);
-  const cleared = faceImpulse(small, point.duration);
-  const stagnation = point.impulse + dragImpulseSoFar(point, point.duration);
-  assert.ok(cleared < reflectedImpulse && cleared > stagnation, `${stagnation} < ${cleared} < ${reflectedImpulse}`);
-  // Past the clearing time it is at the stagnation pressure.
-  const t = (small.clearing + point.duration) / 2;
-  const s = t / point.duration,
-    f = (1 - s) * Math.exp(-point.decay * s);
+  // 200 km across: the rarefactions from its edges reach a share of it too small to count within the pulse, so it takes
+  // the reflected Friedlander impulse, then the reflected negative phase (both phases).
+  const wide = faceWave(point, 1, 1e5, 2e5, 0, ambient, c0);
+  assert.ok(Math.abs(faceImpulse(wide, point.duration) - reflectedImpulse) < 1e-4 * reflectedImpulse);
   assert.ok(
-    Math.abs(facePressure(small, t) - (point.overpressure * f + point.dynamic * f * f)) < 1e-9 * point.overpressure,
+    Math.abs(faceImpulse(wide, 10) - (reflectedImpulse - point.reflectedNegativeImpulse)) < 2e-3 * reflectedImpulse,
   );
+  assert.ok(Math.abs(facePressure(wide, 0) - point.reflected) < 1e-9 * point.reflected);
+  // 1 m across: relieved within the positive phase from the reflected pressure (the relief starts at nothing as the wave
+  // arrives), to less than the reflected impulse but more than the incident one.
+  const small = faceWave(point, 1, 1, 1, 0, ambient, c0);
+  assert.ok(Math.abs(facePressure(small, 0) - point.reflected) < 1e-9 * point.reflected);
+  const cleared = faceImpulse(small, point.duration);
+  assert.ok(cleared < reflectedImpulse && cleared > point.impulse, `${point.impulse} < ${cleared} < ${reflectedImpulse}`);
 });
 
 test("a face along the wave: the span's average keeps the impulse and lowers the peak, as UFC's equivalent load factor does", () => {
@@ -105,13 +99,20 @@ test("between square on and edge on the drag follows Glasstone and Dolan's arch,
   assert.ok(Math.abs(at(55) - (side + (1 - side) * archDragShare(55))) < 1e-9);
 });
 
-test('a face that clears within the positive phase takes less of the reflected negative phase, one that clears at once none', () => {
+test('the relief takes the negative phase too: a wide face keeps the reflected one, a tiny face the excess over the incident', () => {
   const point = blastAt(100 * TNT, 20);
+  const reflectedImpulse = (point.impulse * point.reflected) / point.overpressure;
   const wide = faceWave(point, 1, 1e5, 2e5, 0, ambient, c0),
-    small = faceWave(point, 1, 0.5, 1, 0, ambient, c0),
-    tiny = faceWave(point, 1, 1e-6, 2e-6, 0, ambient, c0);
+    tiny = faceWave(point, 1, 1e-3, 2e-3, 0, ambient, c0);
   assert.equal(wide.share, 1);
-  assert.ok(small.share > 0 && small.share < 1);
-  assert.ok(Math.abs(small.share - small.clearing / point.duration) < 1e-12);
-  assert.ok(tiny.share < 1e-5);
+  // A face too small to hold its reflection relieves at once to the reflected pressure less the incident one (the relief's
+  // acoustic limit, -1 times the incident pressure): its net is the reflected pulse's excess over the incident pulse.
+  const excess = reflectedImpulse - point.impulse - (point.reflectedNegativeImpulse - point.negativeImpulse);
+  assert.ok(Math.abs(faceImpulse(tiny, 10) - excess) < 1e-3 * reflectedImpulse, `${faceImpulse(tiny, 10)} against ${excess}`);
+  // A sealed front never relieves: the whole reflected pulse and the reflected negative phase.
+  const sealed = faceWave(point, 1, 1, 1, 0, ambient, c0, true);
+  assert.equal(sealed.edges.length, 0);
+  assert.ok(
+    Math.abs(faceImpulse(sealed, 10) - (point.reflectedImpulse - point.reflectedNegativeImpulse)) < 1e-3 * reflectedImpulse,
+  );
 });
