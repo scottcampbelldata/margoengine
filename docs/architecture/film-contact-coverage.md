@@ -15,12 +15,17 @@ not only a glTF room, passes the frame contact verifier. The engine work that im
 - `supported` / `attached`: `samples` of `{primitive, vertex, target: {model?, node, instance?}, direction}`; each
   sample's posed vertex must meet the target's drawn and solver surface within the witness window (2 mm behind the
   vertex to 3 mm ahead, outward face toward the sample);
-  `direction` is mesh-local, in the same glTF mesh space as the vertex and as `margo:contactPoints` positions: each
+  `direction` is mesh-local, in the same glTF mesh space as the vertex and as `margo:contactPoints` positions (the
+  mesh's own vertex coordinates: no parent node, model root or instance transform applied; a per-instance row in
+  `extras.margo.contact.instances` too, so every row of a fitting whose instances only differ by their placement
+  carries the same direction, whatever each instance's rotation): each
   frame the check casts along the mesh's current posed world direction (its node and instance world matrix applied,
   renormalised; `contactDirection`, `packages/shared/contact-witness.js`), so a model on a curve or a grade keeps the
   contacts it holds at rest. An `embedded` sample is the exception: straight down in the world whatever the pose. Until
   2026-12-05 the check cast the authored vector as a world direction, so a turned model missed every contact not along
-  the turn's axis (a train's bench fittings on a curve: gap -0.91 m);
+  the turn's axis (a train's bench fittings on a curve: gap -0.91 m). A vertex on its receiver's edge or corner, or a
+  witness ray meeting the receiver on an edge, is judged by the faces at that point within `surfaceTolerance` (0.1 mm,
+  or 8 float32 steps at the coordinate), so the verdict does not change with where the model stands (KB-CONTACT-EDGE1);
 - `dynamic`: a solver body with CCD on every step and complete step coverage.
 
 A frame reports every miss at once: one error naming the first 20 with their signed gaps and a count of the rest

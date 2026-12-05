@@ -31,12 +31,12 @@ function turn(yaw, pitch) {
  * A car floor (the fixed anchor), a seat on it and a plate on the seat's +z side, all posed by one world matrix, each
  * contact 2.9 mm off its receiver along its local direction (inside the witness window; `plateGap` moves the plate).
  */
-function check(rotation, translation = [40, 3, -12], plateGap = 0.0029) {
+function check(rotation, translation = [40, 3, -12], plateGap = 0.0029, seatAt = [0, 0, 0]) {
   const parts = [
     { name: 'Floor', ...box([-1, -0.2, -1], [1, 0, 1]), contact: { mode: 'fixed' } },
-    { name: 'Seat', ...box([-0.5, 0.0029, -0.5], [0.5, 0.5, 0.5]), contact: { mode: 'supported',
+    { name: 'Seat', ...box([-0.5 + seatAt[0], 0.0029 + seatAt[1], -0.5 + seatAt[2]], [0.5 + seatAt[0], 0.5 + seatAt[1], 0.5 + seatAt[2]]), contact: { mode: 'supported',
       samples: [0, 1, 4, 5].map((vertex) => ({ primitive: 0, vertex, target: { node: 0 }, direction: [0, -1, 0] })) } },
-    { name: 'Plate', ...box([-0.3, 0.1, 0.5 + plateGap], [0.3, 0.4, 0.6]), contact: { mode: 'attached',
+    { name: 'Plate', ...box([-0.3 + seatAt[0], 0.1 + seatAt[1], 0.5 + plateGap + seatAt[2]], [0.3 + seatAt[0], 0.4 + seatAt[1], 0.6 + seatAt[2]]), contact: { mode: 'attached',
       samples: [0, 2, 4, 6].map((vertex) => ({ primitive: 0, vertex, target: { node: 1 }, direction: [0, 0, -1] })) } },
   ];
   const asset = new GLTFAsset({
@@ -97,4 +97,17 @@ test('a turned model still fails a contact that misses in its own frame, and rep
 test('the whole frame check passes on the turned model, support path included', async () => {
   await Physics.load();
   assert.equal(check(turn(120, -2)).verify(), 3);
+});
+
+test('a contact on the edge of its receiver holds wherever the model stands: the verdict does not depend on rounding', async () => {
+  await Physics.load();
+  // The seat pushed to the floor's corner: its bearing vertices at (1, 0, 1) and along the floor's two outer edges, the
+  // seat resting flush (no gap), where a witness ray through the vertex rounds to either side of the edge.
+  const failures = [];
+  for (const yaw of [0, 17, 34, 90, 123, 180, 251])
+    for (const at of [[0, 0, 0], [279.85, 1382.16, -231.34], [-4100.3, 512.7, 2900.9]]) {
+      const { audit } = check(turn(yaw, yaw % 2 ? 2 : 0), at, 0, [0.5, -0.0029, 0.5]);
+      if (audit.misses.length) failures.push(`yaw ${yaw} at ${at}: ${audit.misses[0].message}`);
+    }
+  assert.deepEqual(failures, []);
 });

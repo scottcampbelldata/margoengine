@@ -6,6 +6,30 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-05: the solver ray misses a drawn receiver face at km coordinates (KB-CONTACT-KERNELFAR1, physics)
+
+- **Repro:** the Last Train v5 train (`train-lod0.glb`, sha e90e233a, its contact directions made mesh-local) through
+  `node tools/shot/contact-audit.mjs train.glb --place train.glb=280,1382,-231,0`: `CarW_bottle_bottle` instance 1 vertex
+  262, attached to `CarW_place_crystal` instance 6, misses; at the origin it holds. There the drawn surface
+  (`hitsPosedSurface`) meets the witness ray and `Physics.raycastCollider` on the same posed triangles returns no hit
+  even at 1 m.
+- **Cause:** not yet found: the kernel's trimesh ray query and the drawn BVH disagree on one triangle once the posed
+  float32 vertices are about 1.4 km from the origin. The frame check needs both, so it fails closed. Owner: the physics
+  kernel's ray-triangle test.
+
+### Fixed 2026-12-05: a contact on its receiver's edge held or failed by rounding (KB-CONTACT-EDGE1, shared, gltf)
+
+- **Repro:** the Last Train train, audit-clean at rest, moved rigidly (`--place` 280,1382,-231,0 or a 90 degree yaw):
+  176 or 66 contacts failed that held at rest (racks on their brackets, car floors on their body ends, suitcases on
+  a rack bar, the pantograph head).
+- **Cause:** the witness accepted a contact only when a ray through the posed vertex crossed a receiver face facing
+  it. A vertex on the receiver's edge or corner, or a ray that meets the receiver on an edge between a facing face and
+  one turned away, rounds to either side, so the same geometry passed or failed with its placement; float32 positions
+  1.4 km out also round 0.12 mm, past the 0.1 mm tolerance. Fixed: the faces at the vertex and at the solver ray's hit
+  are taken within `surfaceTolerance` (0.1 mm, or 8 float32 steps at the coordinate) and accepted when one faces the
+  source (`touchesFacingSurface`, `packages/shared/posed-overlap.js`). Regression:
+  `packages/gltf/test/posed-contact-directions.test.js` (an edge contact at seven yaws and three placements).
+
 ### Open 2026-12-05: scatters other packages attach have no ground contact binding (KB-SCATTER-CONTACTBIND1, biomes, road, scenes)
 
 - **Repro:** a film that draws `@margoengine/biomes` objects or far forest (`objects.ts`, `far.ts`), `@margoengine/road`

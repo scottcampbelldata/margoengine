@@ -77,19 +77,39 @@ export function hitsDrawnSolverContact(record, surfaces, point, direction, far) 
   });
 }
 
-function nearbyFacingTriangle(record, point, direction) {
+/**
+ * The distance within which a posed vertex counts as on a surface: 0.1 mm, or 8 float32 steps at the point's largest
+ * coordinate where those are coarser (posed positions are float32: at 1.4 km a step is 0.12 mm, so a vertex resting on
+ * a face rounds up to that far off it).
+ */
+export function surfaceTolerance(point) {
+  const largest = Math.max(Math.abs(point[0]), Math.abs(point[1]), Math.abs(point[2]));
+  return largest > 0 ? Math.max(tolerance, 8 * 2 ** (Math.floor(Math.log2(largest)) - 23)) : tolerance;
+}
+
+/**
+ * Whether the posed vertex `point` lies on a front face of `record` facing back along `direction`, within
+ * surfaceTolerance: the contact a witness ray cannot see when the vertex sits on the face's edge or corner, where a ray
+ * through it rounds to either side (Ericson, Real-Time Collision Detection, 2004, section 5.1.5, closest point on a
+ * triangle).
+ */
+export function touchesFacingSurface(record, point, direction) {
+  return nearbyFacingTriangle(record, point, direction, surfaceTolerance(point));
+}
+
+function nearbyFacingTriangle(record, point, direction, reach = tolerance) {
   const p = { x: point[0], y: point[1], z: point[2] };
   const axis = { x: direction[0], y: direction[1], z: direction[2] };
   const face = new Triangle(), faceNormal = face.a.clone(), closest = face.a.clone();
   return hierarchy(record).shapecast({
     intersectsBounds: ({ min, max }) =>
-      point.every((value, i) => value >= min[i] - tolerance && value <= max[i] + tolerance),
+      point.every((value, i) => value >= min[i] - reach && value <= max[i] + reach),
     intersectsTriangle: ({ a, b, c }) => {
       face.a.fromArray(a);
       face.b.fromArray(b);
       face.c.fromArray(c);
       return face.getNormal(faceNormal).dot(axis) < -0.5 &&
-        face.closestPointToPoint(p, closest).distanceToSquared(p) <= tolerance * tolerance;
+        face.closestPointToPoint(p, closest).distanceToSquared(p) <= reach * reach;
     },
   });
 }
