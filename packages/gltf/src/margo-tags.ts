@@ -485,56 +485,87 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
         doc.extras = { ...extras, margo: { ...metadata, worldAnchor: i } };
         margo!.contact = { mode: role };
       } else {
-        if (!Array.isArray(points) || !points.length || points.length % 6 || !points.every(Number.isFinite))
-          bad('margo:contactPoints', 'one or more position and direction triples');
-        const values = points as readonly number[], count = values.length / 6;
-        if (count > MAX_CONTACT_POINTS)
-          throw Object.assign(
-            new RangeError(`Object '${name}': 'margo:contactPoints' holds ${count} points, more than ${MAX_CONTACT_POINTS}; author fewer bearing points`),
-            { code: 'margo-tag-limit' },
-          );
-        // A target tag is one value for every point, or a list with one entry per point (a body on two bogies).
-        const each = (key: string, value: unknown) => {
-          if (Array.isArray(value) && value.length !== count) bad(key, `one value, or a list of ${count} (one per contact point)`);
-          return (p: number) => (Array.isArray(value) ? value[p] : value);
-        };
-        const nameAt = each('margo:contactTarget', target),
-          modelAt = each('margo:contactTargetModel', targetModel),
-          instanceAt = each('margo:contactTargetInstance', targetInstance);
-        const samples = [];
-        for (let k = 0; k < values.length; k += 6) {
-          const p = k / 6, name = nameAt(p), model = modelAt(p), instance = instanceAt(p);
-          if (model !== undefined && (typeof model !== 'string' || !model.trim()))
-            bad('margo:contactTargetModel', 'the contact name of another loaded model');
-          if (instance !== undefined && !(Number.isSafeInteger(instance) && (instance as number) >= 0))
-            bad('margo:contactTargetInstance', 'an instance index of at least 0');
-          let goal: Json;
-          // An embedded object (a buried boulder base, a footing) is rooted in the drawn terrain at its ground-line
-          // vertices, met straight down within the engine's one embed band (GROUND_EMBED_MAX), never a per-asset depth.
-          if (role === 'embedded' && (model !== 'terrain' || values[k + 3] !== 0 || values[k + 4] !== -1 || values[k + 5] !== 0))
-            bad('margo:contactPoints', 'ground-line vertices with the direction [0, -1, 0] and margo:contactTargetModel = terrain on an embedded object');
-          if (model === 'terrain') {
-            if (name !== undefined || instance !== undefined)
-              bad('margo:contactTarget', 'unset on a contact with the terrain (it has no objects)');
-            goal = { model };
-          } else {
-            if (typeof name !== 'string' || !name.trim())
-              bad('margo:contactTarget', 'the unique name of the receiving mesh object');
-            const index = model === undefined ? namedMeshes.get(name as string) : undefined;
-            if (model !== undefined) goal = { model, name };
-            else if (index != null && index !== i) goal = { node: index };
-            // A level-of-detail group (`<name>_lod0`, `<name>_lod1`, ...) resolves to its drawn member on each frame.
-            else if (index === undefined && lodGroups.has(name as string)) goal = { name };
-            else return bad('margo:contactTarget', 'the unique name of another mesh in the model');
-            if (instance !== undefined) goal.instance = instance;
+        // Points to samples: `points`, `target`, `targetModel` and `targetInstance` as the flat tags hold them; `row`
+        // names an instance row in errors.
+        const badTag = bad;
+        const decode = (points: unknown, target: unknown, targetModel: unknown, targetInstance: unknown, row: string) => {
+          const bad = (key: string, need: string): never => badTag(key, need + row);
+          if (!Array.isArray(points) || !points.length || points.length % 6 || !points.every(Number.isFinite))
+            bad('margo:contactPoints', 'one or more position and direction triples' +
+              (row ? '' : ', or per-row tags in extras.margo.contact.instances on an instanced object'));
+          const values = points as readonly number[], count = values.length / 6;
+          if (count > MAX_CONTACT_POINTS)
+            throw Object.assign(
+              new RangeError(`Object '${name}'${row}: 'margo:contactPoints' holds ${count} points, more than ${MAX_CONTACT_POINTS}; author fewer bearing points`),
+              { code: 'margo-tag-limit' },
+            );
+          // A target tag is one value for every point, or a list with one entry per point (a body on two bogies).
+          const each = (key: string, value: unknown) => {
+            if (Array.isArray(value) && value.length !== count) bad(key, `one value, or a list of ${count} (one per contact point)`);
+            return (p: number) => (Array.isArray(value) ? value[p] : value);
+          };
+          const nameAt = each('margo:contactTarget', target),
+            modelAt = each('margo:contactTargetModel', targetModel),
+            instanceAt = each('margo:contactTargetInstance', targetInstance);
+          const samples = [];
+          for (let k = 0; k < values.length; k += 6) {
+            const p = k / 6, name = nameAt(p), model = modelAt(p), instance = instanceAt(p);
+            if (model !== undefined && (typeof model !== 'string' || !model.trim()))
+              bad('margo:contactTargetModel', 'the contact name of another loaded model');
+            if (instance !== undefined && !(Number.isSafeInteger(instance) && (instance as number) >= 0))
+              bad('margo:contactTargetInstance', 'an instance index of at least 0');
+            let goal: Json;
+            // An embedded object (a buried boulder base, a footing) is rooted in the drawn terrain at its ground-line
+            // vertices, met straight down within the engine's one embed band (GROUND_EMBED_MAX), never a per-asset depth.
+            if (role === 'embedded' && (model !== 'terrain' || values[k + 3] !== 0 || values[k + 4] !== -1 || values[k + 5] !== 0))
+              bad('margo:contactPoints', 'ground-line vertices with the direction [0, -1, 0] and margo:contactTargetModel = terrain on an embedded object');
+            if (model === 'terrain') {
+              if (name !== undefined || instance !== undefined)
+                bad('margo:contactTarget', 'unset on a contact with the terrain (it has no objects)');
+              goal = { model };
+            } else {
+              if (typeof name !== 'string' || !name.trim())
+                bad('margo:contactTarget', 'the unique name of the receiving mesh object');
+              const index = model === undefined ? namedMeshes.get(name as string) : undefined;
+              if (model !== undefined) goal = { model, name };
+              else if (index != null && index !== i) goal = { node: index };
+              // A level-of-detail group (`<name>_lod0`, `<name>_lod1`, ...) resolves to its drawn member on each frame.
+              else if (index === undefined && lodGroups.has(name as string)) goal = { name };
+              else return bad('margo:contactTarget', 'the unique name of another mesh in the model');
+              if (instance !== undefined) goal.instance = instance;
+            }
+            const direction = values.slice(k + 3, k + 6);
+            if (Math.abs(Math.hypot(...direction) - 1) > 1e-5) bad('margo:contactPoints', 'unit contact directions');
+            const at = vertexIndex(node.mesh as number).get(pointKey(values[k], values[k + 1], values[k + 2]));
+            if (!at) return bad('margo:contactPoints', 'positions of exported mesh vertices');
+            samples.push({ primitive: at[0], vertex: at[1], target: goal, direction });
           }
-          const direction = values.slice(k + 3, k + 6);
-          if (Math.abs(Math.hypot(...direction) - 1) > 1e-5) bad('margo:contactPoints', 'unit contact directions');
-          const at = vertexIndex(node.mesh as number).get(pointKey(values[k], values[k + 1], values[k + 2]));
-          if (!at) return bad('margo:contactPoints', 'positions of exported mesh vertices');
-          samples.push({ primitive: at[0], vertex: at[1], target: goal, direction });
-        }
-        margo!.contact = { mode: role, samples };
+          return samples;
+        };
+        // An instanced fitting merged from several objects keeps each object's own contact tags per instance row, in
+        // EXT_mesh_gpu_instancing accessor order: each row is checked on its own receiver (film-contact-coverage.md).
+        const listed = record(margo?.contact) ? margo!.contact.instances : undefined;
+        if (listed !== undefined) {
+          const gpu = record(extensions.EXT_mesh_gpu_instancing) ? extensions.EXT_mesh_gpu_instancing : undefined;
+          const attributes = record(gpu?.attributes) ? Object.values(gpu!.attributes as Json) : [];
+          const rows = attributes.length ? (doc.accessors as Json[] | undefined)?.[attributes[0] as number]?.count : undefined;
+          if (!Array.isArray(listed) || !Number.isSafeInteger(rows) || listed.length !== rows)
+            bad('extras.margo.contact.instances', `one entry per EXT_mesh_gpu_instancing row (${rows ?? 'the object is not instanced'})`);
+          const entries = listed as unknown[];
+          const instances = entries.map((entry, at) => {
+            const own = record(entry) && record(entry.properties) ? entry.properties : undefined;
+            if (!own || (entry as Json).instance !== at || own['margo:contact'] !== role)
+              bad('extras.margo.contact.instances', `rows in instance order, each with its index and margo:contact = ${role} (row ${at})`);
+            return decode(own!['margo:contactPoints'], own!['margo:contactTarget'], own!['margo:contactTargetModel'],
+              own!['margo:contactTargetInstance'], ` on instance ${at}`);
+          });
+          // Flat contact tags kept from the first merged object must agree with instance 0.
+          const first = (entries[0] as Json).properties as Json;
+          for (const key of ['margo:contactPoints', 'margo:contactTarget', 'margo:contactTargetModel', 'margo:contactTargetInstance'])
+            if (props[key] !== undefined && JSON.stringify(props[key]) !== JSON.stringify(first[key]))
+              bad(key, 'unset, or in agreement with instance 0 of extras.margo.contact.instances');
+          margo!.contact = { mode: role, instances };
+        } else margo!.contact = { mode: role, samples: decode(points, target, targetModel, targetInstance, '') };
       }
     }
     // No asset carries its own embed depth: an embedded object is met within the engine's one band (GROUND_EMBED_MAX).

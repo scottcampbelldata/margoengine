@@ -46,6 +46,15 @@ Every loaded contact model has a stable name, used by other models to target it.
 A list form gives one entry per point of `margo:contactPoints` (one entry per six numbers), so one object can bear on
 two receivers (a car body on its front and rear bogies). A single string applies to every point.
 
+Per-instance contacts: an instanced (EXT_mesh_gpu_instancing) object merged from several Blender objects, such as a
+car's row of bins, keeps each source object's own contact tags as one row per instance in
+`extras.margo.contact.instances`: `{ instance, source, properties }`, where `properties` holds that object's
+`margo:contact`, `margo:contactPoints` and target tags. Rows are in instance order (row `k` has `instance: k`), their
+count equals the instancing accessor count, and each row's `margo:contact` equals the object's. Decoding writes
+`contact.instances[k]`, one sample list per row, and the verifier checks each drawn instance against its own list.
+Flat contact tags left on the object must agree with row 0. An object with neither flat `margo:contactPoints` nor
+valid rows fails at decode, naming the object.
+
 Reserved model name: `terrain` is the drawn terrain of section 3. It has no nodes, so a sample on it names only
 `target.model = "terrain"`.
 

@@ -149,11 +149,14 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
       dynamic.push({ records, name: mesh.name });
     } else if (
       ['supported', 'attached', 'embedded'].includes(intent?.mode) &&
-      Array.isArray(intent.samples) &&
-      intent.samples.length
+      (Array.isArray(intent.instances)
+        // Per-instance contacts (an instanced fitting, each on its own receiver): one non-empty list per drawn row.
+        ? instanced && intent.samples === undefined && intent.instances.length === groups.length &&
+          intent.instances.every((list) => Array.isArray(list) && list.length)
+        : Array.isArray(intent.samples) && intent.samples.length)
     ) {
       for (const [index, records] of groups.entries())
-        obligations.push({ model, records, intent, name: nameAt(index) });
+        obligations.push({ model, records, intent, samples: intent.instances?.[index] ?? intent.samples, name: nameAt(index) });
     } else if (intent?.mode === 'rolling') {
       if (instanced) throw Error('A rolling object must not be instanced: ' + mesh.name);
       rolling.push({ model, records: groups[0], intent, name: mesh.name, matrix: source.primitives[0].node.matrix });
@@ -190,8 +193,8 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
     if (!dependents) supportedBy.set(receiver, dependents = new Set());
     dependents.add(dependent);
   }
-  for (const { model, records, intent, name } of obligations)
-    for (const sample of intent.samples) {
+  for (const { model, records, intent, samples, name } of obligations)
+    for (const sample of samples) {
       const { primitive, vertex, target, direction } = sample;
       // Samples name the glTF primitive and its vertex; a split primitive's part holds the vertex under a local index.
       let record, local = -1;

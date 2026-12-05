@@ -103,3 +103,49 @@ test('the frame verifier reads a kinematic surface at its current pose: a moved 
     clearMeshSource(node);
   }
 });
+
+test('per-instance contact rows: each instance is checked at its own point, and a floating row is named', async () => {
+  await Physics.load();
+  const positions = Float32Array.of(0, 0, 0, 0.3, 0.2, 0, 0, 0.2, 0.3, -0.2, -0.3, -0.2);
+  const bytes = new Uint8Array(positions.buffer);
+  const row = (instance, x, y, z) => ({ instance, properties: {
+    'margo:contact': 'embedded', 'margo:contactTargetModel': 'terrain', 'margo:contactPoints': [x, y, z, 0, -1, 0] } });
+  const asset = new GLTFAsset({
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: bytes.length }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: bytes.length }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 4, type: 'VEC3', min: [-0.2, -0.3, -0.2], max: [0.3, 0.2, 0.3] },
+      { componentType: 5126, count: 2, type: 'VEC3' }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    nodes: [{ name: 'Rock', mesh: 0, extensions: { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: 1 } } }, extras: {
+      'margo:collider': 'mesh', 'margo:contact': 'embedded',
+      margo: { contact: { instances: [row(0, 0, 0, 0), row(1, -0.2, -0.3, -0.2)] } } } }],
+  }, [bytes]);
+  await asset.decode();
+  const { doc } = asset;
+  const matrix = (x, y) => composeMatrix([x, y, 0], [0, 0, 0, 1], [1, 1, 1], new Float32Array(16));
+  // Row 0 is rooted at vertex 0, row 1 at vertex 3 (0.3 lower): one shared sample list would fail one of them.
+  for (const [heights, error] of [[[-0.2, 0.1], null], [[-0.2, 0.5], /Missing embedded contact with the terrain at Rock instance 1 vertex 3/]]) {
+    using world = new Physics(null, { gravity: [0, -9.81, 0] });
+    const engine = { store: { hidden: [false], parents: [-1], tick() {} }, scene: { meshes: new Map() } };
+    const node = { name: 'Rock', id: 0, check() {}, matrix: matrix(0, 0) };
+    const instances = new PBRInstances(2);
+    heights.forEach((y, i) => instances.setMatrixAt(i, matrix(2 * i + 1, y)));
+    const vertices = new Float32Array(80);
+    for (let i = 0; i < 4; i++) vertices.set(positions.slice(3 * i, 3 * i + 3), 20 * i);
+    const part = { node, nodeIndex: 0, vertices, indices: Uint32Array.of(0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3), instances, definition: doc.meshes[0].primitives[0] };
+    const model = { asset: { doc }, root: { name: 'rocks' }, nodes: [node], primitives: [part], engine };
+    engine.scene.meshes.set(0, node);
+    setMeshSource(node, { model, primitives: [part] });
+    const surfaces = bindGLTFCollisionSurfaces(model, world);
+    try {
+      using terrain = bindTerrainContacts(engine, { drawnHeightAt: () => 0 }, { holes: false });
+      void terrain;
+      if (error) assert.throws(() => verifyGLTFSceneContacts(engine), error);
+      else assert.equal(verifyGLTFSceneContacts(engine), 2);
+    } finally {
+      surfaces.dispose();
+      clearMeshSource(node);
+    }
+  }
+});

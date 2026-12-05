@@ -200,3 +200,42 @@ test('contact points resolve in linear work over a large mesh, and an object pas
   stop.abort(new Error('stopped'));
   assert.throws(() => resolveMargoTags(doc(1), geometry, stop.signal), /stopped/);
 });
+
+// An instanced fitting merged from several Blender objects (the Last Train exporter's bins and benches) keeps each
+// object's own contact tags per instance row in extras.margo.contact.instances; the flat tags hold no points.
+test('decode reads per-instance contact rows in instance order and refuses a wrong count or missing points', async () => {
+  const bin = (extras, rows = 2) => {
+    const asset = tagged([triangle(), triangle(1)], [
+      { name: 'Body', mesh: 0, extras: { 'margo:collider': 'mesh' } },
+      { name: 'Bin', mesh: 1, extensions: { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: 2 } } }, extras },
+    ]);
+    asset.doc.accessors.push({ componentType: 5126, count: rows, type: 'VEC3' });
+    return asset;
+  };
+  const row = (instance, point) => ({
+    instance, source: `Bin_00${instance}`,
+    properties: { 'margo:contact': 'attached', 'margo:contactPoints': [...point, 0, -1, 0], 'margo:contactTarget': 'Body' },
+  });
+  const flat = { 'margo:collider': 'mesh', 'margo:body': 'kinematic', 'margo:contact': 'attached', 'margo:contactTarget': 'Body' };
+  const rows = [row(0, [0, 1, 0]), row(1, [1, 1, 0])];
+  const asset = bin({ ...flat, margo: { contact: { mode: 'attached', instances: rows } } });
+  await asset.decode();
+  assert.deepEqual(asset.doc.nodes[1].extras.margo.contact, {
+    mode: 'attached',
+    instances: [
+      [{ primitive: 0, vertex: 0, target: { node: 0 }, direction: [0, -1, 0] }],
+      [{ primitive: 0, vertex: 1, target: { node: 0 }, direction: [0, -1, 0] }],
+    ],
+  });
+  // Flat points kept from the first merged object agree with row 0; any other value is refused.
+  await bin({ ...flat, 'margo:contactPoints': [0, 1, 0, 0, -1, 0], margo: { contact: { instances: rows } } }).decode();
+  await assert.rejects(bin({ ...flat, 'margo:contactPoints': [1, 1, 0, 0, -1, 0], margo: { contact: { instances: rows } } }).decode(),
+    /Object 'Bin': 'margo:contactPoints' must be unset, or in agreement with instance 0/);
+  await assert.rejects(bin({ ...flat, margo: { contact: { instances: rows } } }, 3).decode(),
+    /Object 'Bin': 'extras.margo.contact.instances' must be one entry per EXT_mesh_gpu_instancing row \(3\)/);
+  await assert.rejects(bin({ ...flat, margo: { contact: { instances: [rows[1], rows[0]] } } }).decode(), /rows in instance order.*\(row 0\)/);
+  await assert.rejects(bin({ ...flat, margo: { contact: { instances: [rows[0], row(1, [5, 5, 5])] } } }).decode(),
+    /Object 'Bin': 'margo:contactPoints' must be positions of exported mesh vertices on instance 1/);
+  await assert.rejects(bin(flat).decode(),
+    /Object 'Bin': 'margo:contactPoints' must be one or more position and direction triples, or per-row tags in extras.margo.contact.instances/);
+});
