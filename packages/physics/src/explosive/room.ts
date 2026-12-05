@@ -18,8 +18,14 @@ const GAMMA = 1.4,
 /** The discharge coefficient of a sharp-edged opening: Kirchhoff's free-streamline pi / (pi + 2). */
 export const DISCHARGE_COEFFICIENT = Math.PI / (Math.PI + 2);
 
-/** Words of a room in a structure's `'<id>:envelopes'` field (layout 1, f64): its envelope id, its volume m^3, its vents. */
-export const ENVELOPE_WORDS = 3;
+/**
+ * Words of a room in a structure's `'<id>:envelopes'` field (layout 1, f64): its envelope id, its volume m^3, its vent
+ * count, the body row it rides (-1: fixed in the world) and the box it fills, its least and greatest corners (3 each) in
+ * that body's frame (the world's for a fixed one). The box gives the shock through an opening the wall it is cut in and
+ * the room's walls its echoes; a box of no extent leaves the room without one (its wall taken as the face of a cube of
+ * its volume, and no echoes).
+ */
+export const ENVELOPE_WORDS = 10;
 /**
  * Words of an opening in a structure's `'<id>:vents'` field (layout 1, f64): its envelope id, the body row it rides (-1: fixed
  * in the world), its centre's offset from that body's origin (3) and its outward unit normal (3), both in the body's frame
@@ -34,8 +40,8 @@ export function envelopesField(id: string): FieldDescriptor {
   return {
     name: `${id}:envelopes`,
     kind: 'surfaceSampleSet',
-    quantity: 'room envelope id, enclosed volume and vent count',
-    unit: '1, m^3, 1',
+    quantity: 'room envelope id, enclosed volume, vent count, body row and box corners',
+    unit: '1, m^3, 1, 1, m',
     centring: 'particle',
   };
 }

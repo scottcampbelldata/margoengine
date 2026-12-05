@@ -69,7 +69,13 @@ class SceneTarget {
   readonly depthSource?: GPUTextureView;
   begin(context: Context): void;
   resolve(encoder: GPUCommandEncoder, final?: boolean, depth?: boolean): void;
-  copyDepth(encoder: GPUCommandEncoder, view: GPUTextureView, count: number, format?: GPUTextureFormat): void;
+  copyDepth(
+    encoder: GPUCommandEncoder,
+    view: GPUTextureView,
+    count: number,
+    format?: GPUTextureFormat,
+    farthest?: boolean,
+  ): void;
   restore(context: Context): void;
   present(context: Context): void;
   dispose(): void;

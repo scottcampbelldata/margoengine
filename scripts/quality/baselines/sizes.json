@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25734710,
+  "total": 25742009,
   "history": [
     {
       "date": "2026-10-24",
@@ -17797,6 +17797,18 @@
       "commit": "this commit",
       "reason": "@margoengine/math/registry: the one module instance that fixes the engine's contact registries and verifiers on globalThis and brands issued claims (416 B measured)",
       "grew": 672
+    },
+    {
+      "date": "2026-12-05",
+      "commit": "HEAD",
+      "reason": "physics/explosive 41,873 to 45,403 B gzip budget: the shock through an opening takes the opening's size (aperture.ts, the quasi-1D theory of a shock at an abrupt area change with its choked branches) and the room's echoes (image sources on the envelope box, ENVELOPE_WORDS 10 and its checks), 2,147 B measured on top of main's 43,191 B budget, which the landings since the last row had already passed (this Mac, rebased tree). Rooms are opt-in but the blast's step is synchronous, so a lazy import() of the opening code would need the step restructured; the bytes buy the opening-size and echo physics that beats UFC's method on Sochet's gauges. Core and stage unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-12-05",
+      "commit": "HEAD",
+      "reason": "physics/structure 20,096 to 23,865 B gzip budget: 34 B for the 10-word envelope row (the enclosure's interior box) on top of main's 23,830 B budget, which the structure landings since the last row had already passed (this Mac, rebased tree). Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18702,7 +18714,7 @@
     "@margoengine/physics/earth": 4650,
     "@margoengine/physics/entry": 14608,
     "@margoengine/physics/explosions": 37888,
-    "@margoengine/physics/explosive": 41873,
+    "@margoengine/physics/explosive": 45403,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,
@@ -18768,7 +18780,7 @@
     "@margoengine/physics/solid-exposure": 2760,
     "@margoengine/physics/strands": 10361,
     "@margoengine/physics/straps": 1091,
-    "@margoengine/physics/structure": 20096,
+    "@margoengine/physics/structure": 23865,
     "@margoengine/physics/structure-elastic": 13737,
     "@margoengine/physics/surf": 12869,
     "@margoengine/physics/surge": 9351,

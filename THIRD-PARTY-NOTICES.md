@@ -1658,3 +1658,13 @@ Data only; no code from any of these sources. Each is credited on the film's end
   https://opendatacommons.org/licenses/odbl/1-0/ and https://www.openstreetmap.org/copyright .
 - **Coordinates:** swisstopo, "Approximate formulas for the transformation between Swiss projection coordinates and
   WGS84" (2016), for the OpenStreetMap points (about 1 m).
+
+## UFC 3-340-02 chart points and interior-load equations (physics explosive validation, 2026-12-05)
+
+- **Source:** US Department of Defense, UFC 3-340-02, "Structures to Resist the Effects of Accidental Explosions",
+  5 December 2008, its DPlot chart data (`ufc_3_340_02_dplot_v1.zip`, https://www.wbdg.org/FFC/DOD/UFC/ARCHIVES/ufc_3_340_02_dplot_v1.zip).
+- **Licence:** US Government work, approved for public release, distribution unlimited; not copyrighted in the United States.
+- **Taken:** `packages/physics/tests/coupling/explosive-openings.test.js` holds, as test data, ten points of Figure 2-15
+  (hemispherical TNT at sea level: Pso, psi, and Lw / W^(1/3), ft/lb^(1/3), against Z near 4.7 and 11.7 ft/lb^(1/3)) and
+  section 2-15.4.4's Equations 2-15 to 2-21 for the mean interior side-wall pressure, the published comparator the shock
+  through an opening is held against. Never shipped (test data). No program code is included.

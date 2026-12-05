@@ -3,6 +3,7 @@
 // breaking pressure and opens its vent as it does.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { ENVELOPE_WORDS } from '../../dist/explosive.js';
 import { Physics } from '../../dist/index.js';
 import {
   brickHouse,
@@ -82,6 +83,11 @@ test("a house publishes its walls' inner faces as its room's, its volume and its
   assert.equal(envelope.length, STRUCTURE_ENVELOPE_WORDS);
   assert.ok(Math.abs(envelope[1] - 4.55 * 3.55 * 2.7) < 1e-9, `volume ${envelope[1]}`);
   assert.deepEqual([envelope[0], envelope[2]], [3, count]);
+  // Fixed in the world (-1), with its interior box: what the blast's echoes and opening share read (FIRE-04's layout).
+  assert.equal(envelope[3], -1);
+  const box = [0, 1, 2].map((i) => envelope[7 + i] - envelope[4 + i]).sort((x, y) => x - y);
+  assert.ok(Math.abs(box[0] - 2.7) < 1e-9 && Math.abs(box[1] - 3.55) < 1e-9 && Math.abs(box[2] - 4.55) < 1e-9, `box ${box}`);
+  assert.equal(STRUCTURE_ENVELOPE_WORDS, ENVELOPE_WORDS);
   assert.ok(count > 4 + 20, `${count} vents`);
   assert.equal(open(vents), 0, 'nothing open while the panes and walls stand');
   // Each window moves with the wall element it is cut in (a body row), each breach stands fixed in the world (-1).

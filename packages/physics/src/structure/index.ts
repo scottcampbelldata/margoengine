@@ -356,8 +356,12 @@ export interface StructureEnclosure {
   readonly vents: readonly StructureVent[];
 }
 
-/** Words of a row of a structure's `envelopesField`: envelope id, the room's volume, its vent count. */
-export const STRUCTURE_ENVELOPE_WORDS = 3;
+/**
+ * Words of a row of a structure's `envelopesField`: envelope id, the room's volume, its vent count, -1 (the room is fixed
+ * in the world) and its interior box's least and greatest corners (all 0 without an `enclosure`): FIRE-04's
+ * `ENVELOPE_WORDS`.
+ */
+export const STRUCTURE_ENVELOPE_WORDS = 10;
 /**
  * Words of a row of a structure's `ventsField`: envelope id, the body row it moves with (-1: fixed in the world), its centre
  * and outward normal in that body's frame (the world's for -1), its open area now.
@@ -1383,7 +1387,15 @@ export class StructureSolver implements Solver<StructureParams> {
         k * STRUCTURE_VENT_WORDS,
       );
     });
-    env.set([id, this.params?.enclosure?.volume ?? 0, this.ventList.length]);
+    const room = this.params?.enclosure;
+    env.set([
+      id,
+      room?.volume ?? 0,
+      this.ventList.length,
+      -1,
+      ...(room?.interior.min ?? [0, 0, 0]),
+      ...(room?.interior.max ?? [0, 0, 0]),
+    ]);
   }
 
   /** True once an element of the envelope leaves a hole: nothing holds it any more, or it has moved its own size from its place. */

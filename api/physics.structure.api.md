@@ -211,7 +211,7 @@ export const STRUCTURAL_MATERIALS: Readonly<{
     glassAnnealed: Readonly<StructuralMaterial>;
 }>;
 
-export const STRUCTURE_ENVELOPE_WORDS = 3;
+export const STRUCTURE_ENVELOPE_WORDS = 10;
 
 export const STRUCTURE_FACE_WORDS = 12;
 

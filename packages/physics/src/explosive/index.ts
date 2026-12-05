@@ -172,6 +172,7 @@ export {
   ventMassFlow,
   ventsField,
 } from './room.js';
+export { apertureTransmission } from './aperture.js';
 export {
   type BentPath,
   echoArrival,

@@ -32,6 +32,7 @@ import {
   scaledOverpressure,
   triplePointHeight,
 } from './blast.js';
+import { apertureTransmission } from './aperture.js';
 import { colliderFaces } from './body-faces.js';
 import {
   GROUND_LOAD_WORDS,
@@ -198,6 +199,18 @@ interface Scene {
   readonly walls: { env: number; wall: Wall }[];
 }
 
+/** A room: its envelope id, volume, m^3, and the box it fills (corners in its body's frame, and that body's pose). */
+interface Room {
+  readonly env: number;
+  readonly volume: number;
+  readonly box: {
+    readonly lo: Vec3;
+    readonly hi: Vec3;
+    readonly at: Vec3;
+    readonly q: readonly [number, number, number, number];
+  } | null;
+}
+
 /** The vector (x, y, z) turned by the unit quaternion q = (x, y, z, w): v + 2 w (u x v) + 2 u x (u x v), u its vector part. */
 function turn(q: readonly [number, number, number, number], x: number, y: number, z: number): Vec3 {
   const [qx, qy, qz, qw] = q,
@@ -205,6 +218,124 @@ function turn(q: readonly [number, number, number, number], x: number, y: number
     ty = 2 * (qz * x - qx * z),
     tz = 2 * (qx * y - qy * x);
   return [x + qw * tx + (qy * tz - qz * ty), y + qw * ty + (qz * tx - qx * tz), z + qw * tz + (qx * ty - qy * tx)];
+}
+
+// A room's box: a world point in its frame and back.
+const intoBox = (box: NonNullable<Room['box']>, p: Vec3): Vec3 =>
+  turn([-box.q[0], -box.q[1], -box.q[2], box.q[3]], p[0] - box.at[0], p[1] - box.at[1], p[2] - box.at[2]);
+const outOfBox = (box: NonNullable<Room['box']>, p: Vec3): Vec3 => {
+  const t = turn(box.q, p[0], p[1], p[2]);
+  return [t[0] + box.at[0], t[1] + box.at[1], t[2] + box.at[2]];
+};
+/**
+ * Refuses an envelopes field not in rows of {@link ENVELOPE_WORDS} (the 3-word rows before rooms had boxes among them),
+ * or with a row whose vent count or body row is not a whole number or whose box is inside out on one axis only.
+ */
+function checkEnvelopes(name: string, words: Float64Array): void {
+  if (words.length % ENVELOPE_WORDS !== 0)
+    throw invalidExplosive(
+      `${name} holds ${words.length} words, not rows of ${ENVELOPE_WORDS}: [envelope id, volume, vent count, body row, box least corner x y z, box greatest corner x y z] (the 3-word rows of before 2026-12 no longer load).`,
+    );
+  for (let r = 0; r < words.length; r += ENVELOPE_WORDS) {
+    const count = words[r + 2]!,
+      row = words[r + 3]!,
+      size = [0, 1, 2].map((i) => words[r + 7 + i]! - words[r + 4 + i]!);
+    if (!Number.isInteger(count) || count < 0 || !Number.isInteger(row) || row < -1)
+      throw invalidExplosive(`Room ${r / ENVELOPE_WORDS} of ${name} needs a whole vent count and a body row of -1 or more; got ${count} and ${row}.`);
+    if (size.some((d) => !Number.isFinite(d)) || (size.some((d) => d > 0) && !size.every((d) => d > 0)))
+      throw invalidExplosive(`Room ${r / ENVELOPE_WORDS} of ${name} needs a box with extent on all three axes, or none (all six corner words equal); got sizes ${size.join(', ')}.`);
+  }
+}
+
+// Whether a world point lies inside a room's box.
+const inBox = (box: NonNullable<Room['box']>, p: Vec3): boolean => {
+  const l = intoBox(box, p);
+  return [0, 1, 2].every((i) => l[i]! >= box.lo[i]! && l[i]! <= box.hi[i]!);
+};
+// The box's axis an opening's normal runs along most.
+const axisOf = (box: NonNullable<Room['box']>, normal: Vec3): number => {
+  const m = turn([-box.q[0], -box.q[1], -box.q[2], box.q[3]], normal[0], normal[1], normal[2]).map(Math.abs);
+  return m[0]! >= m[1]! && m[0]! >= m[2]! ? 0 : m[1]! >= m[2]! ? 1 : 2;
+};
+
+/** The area of the wall an opening with normal `normal` is cut in: the room's box across it, or a cube's face of its volume. */
+function wallArea(room: Room, normal: Vec3): number {
+  if (!room.box) return pow(room.volume, 2 / 3);
+  const k = axisOf(room.box, normal),
+    size = [0, 1, 2].map((i) => room.box!.hi[i]! - room.box!.lo[i]!);
+  return size[(k + 1) % 3]! * size[(k + 2) % 3]!;
+}
+
+/** The highest order of the room echoes the shock through an opening reaches a face by (walls bounced off on the way). */
+const ECHO_ORDER = 10;
+
+/**
+ * The image points of the face at `face` in the room's box for the wave from the opening at `vent` (normal `normal`), up
+ * to {@link ECHO_ORDER} reflections off its walls (J. B. Allen and D. A. Berkley, "Image method for efficiently
+ * simulating small-room acoustics", JASA 65, 1979), each with the turn that brings the path to its image back to the
+ * way it meets the face. The opening's own wall is not an image plane for the wave leaving it (the opening radiates
+ * into the room only, which the transmitted strength already holds), so its images there are those of the far wall's.
+ * Coincident images (a face on a wall) are kept once.
+ */
+function roomEchoes(
+  box: NonNullable<Room['box']>,
+  face: Vec3,
+  vent: Vec3,
+  normal: Vec3,
+): { point: Vec3; flip: ((d: Vec3) => Vec3) | null }[] {
+  const f = intoBox(box, face),
+    v = intoBox(box, vent),
+    k = axisOf(box, normal);
+  // Per axis: [coordinate, order] for each image up to ECHO_ORDER reflections. The images of a point x between walls lo
+  // and hi (L apart) are lo + 2nL + (x - lo), n walls bounced off twice, and lo + 2nL - (x - lo), |2n - 1| walls.
+  // Along the opening's axis a path leaves the opening's wall, so the first wall it meets (the mirror applied last) is
+  // the far one: those images are x mirrored alternately in the two walls, the far wall outermost.
+  const along = [0, 1, 2].map((i) => {
+    const lo = box.lo[i]!,
+      hi = box.hi[i]!,
+      x = f[i]!,
+      out: [number, number][] = [[x, 0]];
+    if (i === k) {
+      const near = Math.abs(v[i]! - lo) <= Math.abs(v[i]! - hi) ? lo : hi,
+        far = near === lo ? hi : lo;
+      for (let m = 1; m <= ECHO_ORDER; m++) {
+        let y = x;
+        for (let w = m; w >= 1; w--) y = 2 * (w % 2 === 1 ? far : near) - y;
+        out.push([y, m]);
+      }
+      return out;
+    }
+    const l = hi - lo;
+    for (let n = -ECHO_ORDER; n <= ECHO_ORDER; n++) {
+      if (n !== 0 && 2 * Math.abs(n) <= ECHO_ORDER) out.push([lo + 2 * n * l + (x - lo), 2 * Math.abs(n)]);
+      if (Math.abs(2 * n - 1) <= ECHO_ORDER) out.push([lo + 2 * n * l - (x - lo), Math.abs(2 * n - 1)]);
+    }
+    return out;
+  });
+  const size = Math.max(...[0, 1, 2].map((i) => box.hi[i]! - box.lo[i]!)),
+    out: { point: Vec3; flip: ((d: Vec3) => Vec3) | null }[] = [],
+    seen: Vec3[] = [];
+  for (let order = 0; order <= ECHO_ORDER; order++)
+    for (const [x, ox] of along[0]!)
+      for (const [y, oy] of along[1]!)
+        for (const [z, oz] of along[2]!) {
+          if (ox! + oy! + oz! !== order) continue;
+          const p: Vec3 = [x!, y!, z!];
+          if (seen.some((s) => Math.abs(s[0] - p[0]) + Math.abs(s[1] - p[1]) + Math.abs(s[2] - p[2]) < 1e-9 * size)) continue;
+          seen.push(p);
+          const sign: Vec3 = [ox! % 2 ? -1 : 1, oy! % 2 ? -1 : 1, oz! % 2 ? -1 : 1];
+          out.push({
+            point: outOfBox(box, p),
+            flip:
+              order === 0
+                ? null
+                : (d: Vec3) => {
+                    const l = intoBox({ ...box, at: [0, 0, 0] }, d);
+                    return outOfBox({ ...box, at: [0, 0, 0] }, [l[0] * sign[0], l[1] * sign[1], l[2] * sign[2]]);
+                  },
+          });
+        }
+  return out;
 }
 
 /** Steps a positive phase is resolved into while a wave is on what the blast loads. */
@@ -439,6 +570,7 @@ export class BlastSolver implements Solver<BlastParams> {
             `Add the structure that writes ${field.name} and ${this.ventFields[i]!.name} (f64, layout 1) to the world before the BlastSolver, or leave rooms off.`,
           );
         const words = new Float64Array((room.memory ?? host.memory).buffer, room.byteOffset, room.byteLength / 8);
+        checkEnvelopes(field.name, words);
         for (let r = 0; r + ENVELOPE_WORDS <= words.length; r += ENVELOPE_WORDS) ids.push(words[r]!);
         rooms += Math.floor(words.length / ENVELOPE_WORDS);
         vents += Math.floor(vent.byteLength / 8 / VENT_WORDS);
@@ -722,12 +854,12 @@ export class BlastSolver implements Solver<BlastParams> {
     faceArrays: readonly Float64Array[],
     inputs: ReadonlyMap<string, Port>,
   ): {
-    rooms: { env: number; volume: number }[];
+    rooms: Room[];
     vents: { env: number; c: Vec3; n: Vec3; area: number }[];
     shapes: Map<number, [number, number, number]>;
   } {
     const host = this.live(),
-      rooms: { env: number; volume: number }[] = [],
+      rooms: Room[] = [],
       vents: { env: number; c: Vec3; n: Vec3; area: number }[] = [],
       shapes = new Map<number, [number, number, number]>();
     const read = (field: FieldDescriptor, words: number) => {
@@ -738,8 +870,30 @@ export class BlastSolver implements Solver<BlastParams> {
       return all.subarray(0, Math.floor(all.length / words) * words);
     };
     for (const [i, field] of this.envelopeFields.entries()) {
+      const region = inputs.get(field.name)?.region;
+      if (region) checkEnvelopes(field.name, new Float64Array((region.memory ?? host.memory).buffer, region.byteOffset, region.byteLength / 8));
       const room = read(field, ENVELOPE_WORDS);
-      for (let r = 0; r < room.length; r += ENVELOPE_WORDS) rooms.push({ env: room[r]!, volume: room[r + 1]! });
+      for (let r = 0; r < room.length; r += ENVELOPE_WORDS) {
+        const row = room[r + 3]!,
+          lo: Vec3 = [room[r + 4]!, room[r + 5]!, room[r + 6]!],
+          hi: Vec3 = [room[r + 7]!, room[r + 8]!, room[r + 9]!];
+        let box: Room['box'] = null;
+        if (hi[0] > lo[0] && hi[1] > lo[1] && hi[2] > lo[2]) {
+          let at: Vec3 = [0, 0, 0],
+            q: [number, number, number, number] = [0, 0, 0, 1];
+          if (row >= 0) {
+            const o = row * BODY_WORDS;
+            if (o + 7 > bodies.length)
+              throw invalidExplosive(
+                `Room ${r / ENVELOPE_WORDS} of ${field.name} names body row ${row}, which the rigid bodies field does not hold.`,
+              );
+            at = [bodies[o]!, bodies[o + 1]!, bodies[o + 2]!];
+            q = [bodies[o + 3]!, bodies[o + 4]!, bodies[o + 5]!, bodies[o + 6]!];
+          }
+          box = { lo, hi, at, q };
+        }
+        rooms.push({ env: room[r]!, volume: room[r + 1]!, box });
+      }
       const vent = read(this.ventFields[i]!, VENT_WORDS);
       for (let v = 0; v < vent.length; v += VENT_WORDS) {
         const row = vent[v + 1]!,
@@ -849,9 +1003,11 @@ export class BlastSolver implements Solver<BlastParams> {
    * The shock that enters each room through its open openings and reaches its inner faces, for charge number `charge`
    * over the step: the blast along the shortest path from the charge through the opening's centre to the face, weakened
    * by its turn there as a wave bent round an edge (shadowFactor: Whitham's wall shock, or half the incident wave), and
-   * reflected on the face at its incidence, never cleared (the room is closed round it). Its positive phase only; the
-   * room's own pressure carries the rest (fillRooms). The strongest opening's wave loads each face. Held out on Sochet,
-   * Gault and Hakenholz 2019 (docs/limits.md).
+   * reflected on the face at its incidence, never cleared (the room is closed round it). The wave at the opening is the
+   * charge's, with the echoes of the charge's own room where it stands in one; the opening passes the plane wave's share
+   * for its share of the wall (apertureTransmission); in the room the wave and its echoes off the box's walls add, each
+   * with both phases. The strongest opening's waves load each face. Held out on Sochet, Gault and Hakenholz 2019
+   * (docs/limits.md).
    */
   private shockThroughOpenings(
     charge: number,
@@ -867,8 +1023,10 @@ export class BlastSolver implements Solver<BlastParams> {
         this.faceDelivered!.byteLength / 8,
       ),
       ambient = this.air.pressure ?? 101325,
-      c0 = Math.sqrt(1.4 * 287.05 * (this.air.temperature ?? 288.15)),
-      { src, energy, surface, time, start, end } = spec;
+      temperature = this.air.temperature ?? 288.15,
+      c0 = Math.sqrt(1.4 * 287.05 * temperature),
+      { src, energy, surface, time, start, end } = spec,
+      roomOf = new Map(rooms.rooms.map((r) => [r.env, r]));
     let index = 0;
     for (const words of faceArrays)
       for (let f = 0; f + FACE_WORDS <= words.length; f += FACE_WORDS, index++) {
@@ -879,44 +1037,84 @@ export class BlastSolver implements Solver<BlastParams> {
         if (!(row >= 0 && env >= 0 && area > 0) || slot >= delivered.length) continue;
         const c: Vec3 = [words[f + 1]!, words[f + 2]!, words[f + 3]!],
           n: Vec3 = [words[f + 4]!, words[f + 5]!, words[f + 6]!];
+        const room = roomOf.get(env);
         let best: { target: number; pressure: number; peak: number; arrival: number } | null = null;
         for (const v of rooms.vents) {
           if (v.env !== env || !(v.area > 0)) continue;
           const a: Vec3 = [v.c[0] - src[0], v.c[1] - src[1], v.c[2] - src[2]],
-            b: Vec3 = [c[0] - v.c[0], c[1] - v.c[1], c[2] - v.c[2]],
-            la = hypot(a[0], a[1], a[2]),
-            lb = hypot(b[0], b[1], b[2]);
-          if (!(la > 0 && lb > 0)) continue;
-          const cross = hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]),
-            turn = atan2(cross, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]),
-            free = blastAt(energy, la + lb, this.air, surface);
-          if (end - time < free.arrival) continue;
-          const point = scaleBlast(free, shadowFactor(free.overpressure, turn, ambient), ambient);
-          if (point.overpressure < this.threshold) continue;
-          // Into the room: the face's normal points in, so it faces the opening where the normal leans back toward it.
-          const cos = -(n[0] * b[0] + n[1] * b[1] + n[2] * b[2]) / lb,
-            wave = faceWave(
-              {
-                ...point,
-                negativeImpulse: 0,
-                underpressure: 0,
-                reflectedNegativeImpulse: 0,
-                reflectedUnderpressure: 0,
-              },
-              cos,
-              0,
-              0,
-              0,
-              ambient,
-              c0,
-              true,
-            ),
-            since = end - time - point.arrival,
-            target = area * faceImpulse(wave, since);
-          // The step's highest pressure: at its end, and the shock front's if it arrived within the step.
-          const pressure = since > 0 ? facePressure(wave, since) : 0,
-            peak = Math.max(pressure, start - time - point.arrival < 0 && since >= 0 ? facePressure(wave, 0) : 0);
-          if (!best || target > best.target) best = { target, pressure, peak, arrival: time + point.arrival };
+            la = hypot(a[0], a[1], a[2]);
+          if (!(la > 0)) continue;
+          // At the opening: the charge's wave and, where the charge stands in a room of its own, that room's echoes onto
+          // the opening, both phases each (the same image sources, the first wall a path back from the opening meets the
+          // far one: the opening's own wall reflects the wave as the plate of the theory below); the incident strength is
+          // their sum's highest, at one of their arrivals.
+          const open = blastAt(energy, la, this.air, surface),
+            home = rooms.rooms.find((r) => r.env !== env && r.box && inBox(r.box, src)),
+            echoes: { point: BlastPoint; at: number }[] = [{ point: open, at: open.arrival }];
+          if (home) {
+            const far = this.reachFrom(energy, 0, 1, surface);
+            for (const echo of roomEchoes(home.box!, src, v.c, v.n).slice(1)) {
+              const l = hypot(echo.point[0] - v.c[0], echo.point[1] - v.c[1], echo.point[2] - v.c[2]);
+              if (l > far) continue;
+              const p = blastAt(energy, l, this.air, surface);
+              echoes.push({ point: p, at: p.arrival });
+            }
+          }
+          let incident = open.overpressure;
+          for (const e of echoes)
+            incident = Math.max(
+              incident,
+              echoes.reduce((sum, o) => sum + (e.at >= o.at ? overpressureAt(o.point, e.at - o.at) : 0), 0),
+            );
+          // Through the opening: the plane wave's share for the opening's share of the wall it is cut in, carried on as
+          // a share of the charge's own wave there.
+          const pass = room
+            ? (incident / open.overpressure) *
+              apertureTransmission(incident, Math.min(1, v.area / wallArea(room, v.n)), ambient, temperature)
+            : 1;
+          if (!(pass > 0)) continue;
+          // The wave straight from the opening and its echoes off the room's walls (image sources on its box), each with
+          // its negative phase: the echoes overlap ever more as they come later, and only waves with both phases sum to
+          // a bounded pressure (positive phases alone grow without bound in a closed box). Echoes beyond the reach at
+          // which the wave falls below the threshold are not built.
+          const waves: { wave: FaceWave; at: number }[] = [],
+            reach = this.reachFrom(energy, la, pass, surface);
+          for (const echo of room?.box ? roomEchoes(room.box, c, v.c, v.n) : [{ point: c, flip: null }]) {
+            const b: Vec3 = [echo.point[0] - v.c[0], echo.point[1] - v.c[1], echo.point[2] - v.c[2]],
+              lb = hypot(b[0], b[1], b[2]);
+            if (!(lb > 0) || lb > reach) continue;
+            const cross = hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]),
+              turn = atan2(cross, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]),
+              free = blastAt(energy, la + lb, this.air, surface);
+            if (end - time < free.arrival) continue;
+            const point = scaleBlast(free, pass * shadowFactor(free.overpressure, turn, ambient), ambient);
+            if (point.overpressure < this.threshold) continue;
+            // Its way in at the face: the path to the image turned back by each wall it bounced off.
+            const d = echo.flip ? echo.flip(b) : b;
+            // Into the room: the face's normal points in, so it faces the wave where the normal leans back toward it.
+            const cos = -(n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) / lb,
+              wave = faceWave(
+                point,
+                cos,
+                0,
+                0,
+                0,
+                ambient,
+                c0,
+                true,
+              );
+            waves.push({ wave, at: point.arrival });
+          }
+          if (waves.length === 0) continue;
+          // The waves add (each weak against the air's pressure): the impulse so far, the pressure at the step's end and
+          // the highest at the end or as a front arrives within the step.
+          const sum = (t: number) => waves.reduce((p, w) => p + facePressure(w.wave, t - w.at), 0),
+            target = area * waves.reduce((j, w) => j + faceImpulse(w.wave, end - time - w.at), 0),
+            pressure = sum(end - time);
+          let peak = pressure;
+          for (const w of waves) if (w.at > start - time && w.at <= end - time) peak = Math.max(peak, sum(w.at));
+          const arrival = time + Math.min(...waves.map((w) => w.at));
+          if (!best || target > best.target) best = { target, pressure, peak, arrival };
         }
         if (!best) continue;
         const dj = best.target - delivered[slot]!;
@@ -979,6 +1177,26 @@ export class BlastSolver implements Solver<BlastParams> {
     const o = (c + r * columns) * GROUND_LOAD_WORDS,
       v = this.groundView();
     return [v[o]!, v[o + 1]!, v[o + 2]!, v[o + 3]!, v[o + 4]!, v[o + 5]!, v[o + 6]!];
+  }
+
+  /**
+   * How far past an opening `la` m from a charge of `energy` its wave, carried on at `pass` of the charge's own, stays at
+   * or above the threshold, m (the overpressure falls with distance; found by bisection).
+   */
+  private reachFrom(energy: number, la: number, pass: number, surface: boolean): number {
+    const above = (l: number) =>
+      la + l <= 0 || pass * blastAt(energy, la + l, this.air, surface).overpressure >= this.threshold;
+    let lo = 0,
+      hi = 1;
+    if (!above(lo)) return 0;
+    while (above(hi) && hi < 1e7) hi *= 2;
+    if (above(hi)) return hi;
+    for (let i = 0; i < 40; i++) {
+      const m = 0.5 * (lo + hi);
+      if (above(m)) lo = m;
+      else hi = m;
+    }
+    return hi;
   }
 
   /** The world time the blast has stepped to, s. */

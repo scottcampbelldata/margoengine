@@ -70,10 +70,11 @@ test('the flow chokes past the critical ratio, stops when the pressures meet, an
  * window, a back wall whose inner face looks into the 40 m^3 room, all written once in the body's frame.
  */
 class RoomWriter {
-  constructor(body, { window = 1 } = {}) {
+  constructor(body, { window = 1, room = [0, 40, 1, -1, 0, 0, 0, 0, 0, 0] } = {}) {
     this.id = 'house';
     this.body = body;
     this.window = window;
+    this.room = room;
     this.fields = [facesField('house'), envelopesField('house'), ventsField('house')];
   }
   describe() {
@@ -97,7 +98,8 @@ class RoomWriter {
         [r, -2, 0, 0, -1, 0, 0, 20, 0, 4, 5, 4],
         [r, 1.9, 0, 0, -1, 0, 0, 20, -1, 0, 0, 0],
       ]),
-      write('rooms', 1, [[0, 40, 1]]),
+      // [envelope, volume, vents, body row, box corners]: no box (its wall taken as a cube's face of its volume, no echoes).
+      write('rooms', 1, [this.room]),
       // [envelope, body row, offset, outward normal, open area]: the window in the front.
       write('vents', 1, [[0, r, -2, 0, 0, -1, 0, 0, this.window]]),
     ];
@@ -115,13 +117,13 @@ class RoomWriter {
   }
 }
 
-function make({ window = 1, rate = 960 } = {}) {
+function make({ window = 1, rate = 960, room } = {}) {
   const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 960 });
   const body = physics.addBody(null, {
     position: [17, 0, 0],
     colliders: { shape: 'box', halfExtents: [2, 2, 2.5], mass: 1e12 },
   });
-  const writer = new RoomWriter(body, { window });
+  const writer = new RoomWriter(body, { window, ...(room ? { room } : {}) });
   const source = new ExplosionSolver('charge');
   const blast = new BlastSolver(source.explosionsField, 'blast', { faces: writer.fields[0], rooms: true });
   const world = new PhysicsWorld({ rate: { num: rate, den: 1 }, gravity: zero })
@@ -165,7 +167,7 @@ test('a room fills through its window once the wave arrives, and its pressure pu
   const shut = make({ window: 0 });
   shut.world.advance(960 * 0.3);
   assert.equal(shut.blast.interiorPressure(0), 0);
-  assert.equal(INTERIOR_WORDS + ENVELOPE_WORDS + VENT_WORDS + FACE_WORDS, 27);
+  assert.equal(INTERIOR_WORDS + ENVELOPE_WORDS + VENT_WORDS + FACE_WORDS, 34);
 });
 
 test('the rooms seek bit for bit through a snapshot', () => {
@@ -184,6 +186,10 @@ test('rooms need the structure to write its rooms and openings', () => {
       world.add(new BlastSolver(source.explosionsField, 'b', { faces: facesField('none'), rooms: true }), { physics }),
     /none:faces/,
   );
+  // The 3-word rooms of before the boxes no longer load, and a box with extent on some axes only is refused.
+  assert.throws(() => make({ room: [0, 40, 1] }), /not rows of 10/);
+  assert.throws(() => make({ room: [0, 40, 1, -1, 0, 0, 0, 1, 1, 0] }), /all three axes/);
+  assert.throws(() => make({ room: [0, 40, 1.5, -1, 0, 0, 0, 0, 0, 0] }), /whole vent count/);
 });
 
 test("the fill's energy balances: the energy the inflow brings is the room's rise in internal energy", () => {

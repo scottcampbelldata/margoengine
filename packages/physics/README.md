@@ -12501,20 +12501,34 @@ clears in 11.5 ms and takes 824.
 
 A house fills through its broken windows within milliseconds, so its walls and roof are pushed from inside as well as
 out. With `new BlastSolver(explosions, id, { faces, rooms: true })` each structure also writes `envelopesField(id)` (each
-room's envelope id, volume m^3 and vent count, `ENVELOPE_WORDS` 3) and `ventsField(id)` (each opening's envelope id, the
+room's envelope id, volume m^3, vent count, the body row it rides or -1 and its box's least and greatest corners in that
+body's frame, all 0 for none; `ENVELOPE_WORDS` 10) and `ventsField(id)` (each opening's envelope id, the
 body row it rides or -1, its centre offset and outward normal in that body's frame, and its open area, 0 until a pane
 breaks; `VENT_WORDS` 9), and marks its inner faces in the faces field with word 8 = -(envelope id + 1), the normal into the
 room. The air through each opening is isentropic nozzle flow, choked past the critical ratio (`ventMassFlow`, discharge
 coefficient pi / (pi + 2) of a sharp-edged opening), driven by the outside load at the opening; the room compresses
 adiabatically (`fillRoom`); each inner face is pushed out of the room by its overpressure. The blast's shock reaches
 the inner faces through the openings first: the charge's wave along the shortest path through each opening's centre to
-the face, weakened by its turn there as a wave bent round an edge, reflected on the face, never cleared. It is the
+the face, weakened by its turn there as a wave bent round an edge, and by the opening's share of the wall it is cut in
+(`apertureTransmission`: the quasi-one-dimensional theory of a shock at an abrupt area change, Rudinger 1960, Salas 1991,
+Kickliter, Acharya and Lieuwen 2025, 4 s / (1 + s)^2 for a weak shock), reflected on the face, never cleared; with the
+room's box, its echoes off the walls (image sources up to ten reflections, each wave with both phases) add, and where
+the charge stands in a room with a box, that room's echoes reach the opening too. It is the
 leading edge of the same inflow the room fills with, so while the room is above ambient a face takes the larger of the
 two pushes, not both. Held out on Sochet, Gault and Hakenholz's two-room tests (2019), nothing fitted: their twenty
-receiving-room peaks at geometric mean 0.93 of measured, spread 1.77, every one within 3.3 times. The rooms' pressures are the
+receiving-room peaks at geometric mean 0.74 of measured, spread 1.55, every one within 2.5 times; on the eight wall
+gauges UFC 3-340-02's interior side-wall method covers, nearer than it (RMS log error a factor of 1.68 against 2.16, worst
+2.02 against 3.02 times). The rooms' pressures are the
 blast's `'<id>:interior'` field (`INTERIOR_WORDS` 3: envelope id, overpressure, its rate) and `blast.interiorPressure(id)`,
 in the blast's state, so a seek replays them. On UFC 3-340-02's worked example (9 ft^2 into 1,000 ft^3 under 3.5 psi
 falling to nothing in 55 ms) a room peaks at 1.51 psi at 31 ms, where UFC's leakage chart reads 1.41 psi at 27.5 to 33 ms.
+
+```js
+import { apertureTransmission } from '@margoengine/physics/explosive';
+
+// A 1 bar shock at a wall with a quarter of it open: the share it sends on into the room beyond.
+console.log(apertureTransmission(1e5, 0.25).toFixed(2)); // 0.54
+```
 
 ```js
 import { fillRoom } from '@margoengine/physics/explosive';

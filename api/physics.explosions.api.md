@@ -164,7 +164,7 @@ export const DISCHARGE_COEFFICIENT: number;
 
 export const DRAG_WORDS = 3;
 
-export const ENVELOPE_WORDS = 3;
+export const ENVELOPE_WORDS = 10;
 
 export const EXPLOSION_LAYOUT = 2;
 
@@ -628,6 +628,8 @@ export interface Wall {
 }
 
 export function airborneFraction(scaled: number): number;
+
+export function apertureTransmission(overpressure: number, share: number, ambient?: number, temperature?: number): number;
 
 export function archDragShare(deg: number): number;
 

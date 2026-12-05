@@ -33,6 +33,7 @@ export interface HeroStandOptions {
     readonly height: number;
     readonly radius?: number;
     readonly clearing?: number;
+    readonly max?: number;
 }
 
 export interface HeroTree {
