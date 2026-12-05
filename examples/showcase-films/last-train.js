@@ -33,7 +33,7 @@ import {
 import { buildBoulder } from '@margoengine/terrain/rocks';
 import { TerrainStream } from '@margoengine/terrain/stream';
 import { clamp, ease, mix, ramp } from './film.js';
-import { EXPLAINER, EXPLAINERS, mountExplainer } from './last-train-explainers.js';
+import { EXPLAINER, EXPLAINERS, bindContacts, mountExplainer } from './last-train-explainers.js';
 import { CUTS, CUT_CARDS, SHOT_LIBRARY } from './last-train-cuts.js';
 import { CAR_A_OFFSET, FOREST_CAMERA, SHOWN_AGAIN, STOP, carACentre, line, timetable, trainState, vehicles } from './last-train-line.js';
 import { cutSeconds, spanAt as cutSpanAt } from '../../tools/shot/story-clock.mjs';
@@ -386,6 +386,9 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   ]);
   const valleyByName = Object.fromEntries(VALLEY_FILES.map((name, i) => [name, valleyModels[i]]));
   const { stream, height } = terrain;
+  // Every frame is checked by the engine (film contact coverage): the drawn terrain is the world anchor, and the train
+  // and valley models stand on it through their authored collision surfaces.
+  await bindContacts(engine, { terrain: stream, models: [train, ...valleyModels] });
 
   // ---- valley models: each `_lod0` / `_lod1` pair switches at 60 m (valley-manifest.json)
   const lods = [];

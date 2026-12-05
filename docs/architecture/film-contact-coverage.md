@@ -207,6 +207,14 @@ over the LOD groups of section 2; `bindGLTFCollisionSurfaces` already keeps hidd
 
 ## 8. What Last Train's assets need
 
+Wiring (2026-12-05): `last-train.js` binds its TerrainStream as the contact terrain and the train and every valley model
+through `bindGLTFCollisionSurfaces`, and `mountExplainer` binds each explainer's loaded assets (and C15's train) before
+its studio set is added, all through `bindContacts` of `last-train-explainers.js`, which only calls the package API. A
+model without authored collision stops the page at setup, naming it. No shot of `last-train-full.film.json` is
+card-only (every shot films the world under its cards), so none is declared `graphicsOnly`. Still failing the frame
+check until their owners land: hero conifer twigs and needles (KB-LT-HERO-CONTACT1), the GPU stems, needles and grass
+(not seen yet), the studio set and C9 sand (KB-LT-EXPLAINER-CONTACT1), and the graphics pages' diagram meshes.
+
 Every drawn mesh object also needs `margo:collider = mesh` (the role tags require the object's own mesh collider).
 
 - `train/train-lod0.glb`: scene `margo:contactModel = train`. Wheelsets (`<Vehicle>_Bogie_<F|R>_Wheelset<n>`):
