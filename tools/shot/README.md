@@ -400,7 +400,25 @@ surfaces in one physics world at rest and lists every missed contact: node, inst
 signed gap to the declared receiver and the nearest other surface the point does meet along its direction, which names
 the receiver a wrong target should be. It prints counts by node family first; `--json` writes the list. It exits 1 when
 anything misses and 2 when the audit cannot run. Load every model the contacts name; a target in a model not given is
-listed as unresolved. `auditContacts(files)` and `missFamilies(misses)` are exported for scripts.
+listed as unresolved.
+
+Two kinds of contact cannot be met with the models at rest. They are listed and counted apart, never as misses, and
+never pass silently:
+
+- Rolling treads of a model that is not placed: a train stands at its own origin, not on its rails. Place it on its
+  track with `--place <model-file>=<x,y,z,yawDeg>` (yaw in degrees about +Y) or `=<16 numbers>` (a rigid column-major
+  4x4); the treads of a placed model are then checked like any other contact. When nothing else is left the tool exits 3.
+- Contacts on the film's terrain (`embedded`, or `supported` on `terrain`) when no terrain is given. Give a heightfield
+  with `--terrain <grid.json>`, `{ "origin": [x, z], "spacing": metres, "columns": n, "rows": m, "heights": [...] }`
+  (row-major, x along a row, z down the rows, heights in metres, sampled bilinearly, no ground outside the grid); the
+  contacts are then met as the film's frame check meets them. When nothing else is left the tool exits 4.
+
+```sh
+node tools/shot/contact-audit.mjs train-lod0.glb line.gltf --place train-lod0.glb=120.5,3.2,-40,90 --terrain ground.json
+```
+
+`auditContacts(files, { place, terrain })` returns `{ surfaces, misses, notAtRest, needsTerrain }`; `placement`,
+`terrainGrid` and `missFamilies` are exported for scripts.
 
 Independently tagged static sets can rest on one shared foundation. Export both in their installed positions and use
 `tagFoundationSeat(setBytes, {foundation: foundationBytes, model: 'foundation'})` from `contact-tag.mjs`. The tool

@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { joinGLB, splitGLB } from '@margoengine/exporters';
-import { auditContacts, missFamilies } from '../tools/shot/contact-audit.mjs';
+import { auditContacts, missFamilies, placement } from '../tools/shot/contact-audit.mjs';
 import { tagModelContacts } from '../tools/shot/contact-tag.mjs';
 
 /** A floor, a box on it and a box on that, as one GLB; `lift` raises the top box after tagging. */
@@ -59,4 +60,111 @@ test('the contact audit loads a GLB on the CPU and lists every missed contact wi
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+/** One GLB of indexed meshes (its scene extras carry the contact model name), each node `{ name, positions, indices, extras, translation? }` with its own mesh collider. */
+function glb(nodes, sceneExtras) {
+  const parts = nodes.map(({ positions, indices }) => [Float32Array.from(positions), Uint16Array.from(indices)]);
+  const length = parts.reduce((n, [p, i]) => n + p.byteLength + ((i.byteLength + 3) & ~3), 0);
+  const bin = new Uint8Array(length), json = {
+    asset: { version: '2.0' }, buffers: [{ byteLength: length }], bufferViews: [], accessors: [], meshes: [],
+    nodes: [{ name: 'Root', children: nodes.map((_, i) => i + 1) }], scenes: [{ nodes: [0], ...(sceneExtras && { extras: sceneExtras }) }], scene: 0,
+  };
+  let at = 0;
+  for (const [k, [p, i]] of parts.entries()) {
+    bin.set(new Uint8Array(p.buffer), at);
+    bin.set(new Uint8Array(i.buffer), at + p.byteLength);
+    json.bufferViews.push({ buffer: 0, byteOffset: at, byteLength: p.byteLength }, { buffer: 0, byteOffset: at + p.byteLength, byteLength: i.byteLength });
+    at += p.byteLength + ((i.byteLength + 3) & ~3);
+    const min = [0, 1, 2].map((a) => Math.min(...p.filter((_, n) => n % 3 === a))), max = [0, 1, 2].map((a) => Math.max(...p.filter((_, n) => n % 3 === a)));
+    json.accessors.push({ bufferView: 2 * k, componentType: 5126, count: p.length / 3, type: 'VEC3', min, max },
+      { bufferView: 2 * k + 1, componentType: 5123, count: i.length, type: 'SCALAR' });
+    json.meshes.push({ primitives: [{ attributes: { POSITION: 2 * k }, indices: 2 * k + 1 }] });
+    const { name, extras, translation } = nodes[k];
+    json.nodes.push({ name, mesh: k, extras: { 'margo:collider': 'mesh', ...extras }, ...(translation && { translation }) });
+  }
+  return joinGLB({ json, bin, chunks: [] });
+}
+/** A closed box from `lo` to `hi`. */
+function box(lo, hi) {
+  const positions = [];
+  for (let i = 0; i < 8; i++) positions.push(i & 4 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 1 ? hi[2] : lo[2]);
+  return { positions, indices: [0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6] };
+}
+
+test('rolling treads are not checkable at rest until the model is placed on its track, and never pass silently', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'contact-audit-'));
+  try {
+    const line = join(dir, 'line.glb'), train = join(dir, 'train.glb');
+    // The rail's head is at y 0 around x = 100; the train's wheel (radius 0.375, axle along x) stands at its own origin.
+    writeFileSync(line, glb([{ name: 'Rail', ...box([99, -0.2, -1], [101, 0, 1]), extras: { 'margo:contact': 'fixed', 'margo:surface': 'rail' } }],
+      { 'margo:contactModel': 'line' }));
+    const sides = 32, positions = [], indices = [];
+    for (const x of [-0.07, 0.07])
+      for (let k = 0; k < sides; k++) positions.push(x, 0.375 * Math.sin((2 * Math.PI * k) / sides), 0.375 * Math.cos((2 * Math.PI * k) / sides));
+    positions.push(-0.07, 0, 0, 0.07, 0, 0);
+    for (let k = 0; k < sides; k++) {
+      const n = (k + 1) % sides;
+      indices.push(k, n, sides + k, n, sides + n, sides + k, 2 * sides, n, k, 2 * sides + 1, sides + k, sides + n);
+    }
+    writeFileSync(train, glb([{ name: 'Wheelset1', positions, indices, translation: [0, 0.375, 0], extras: {
+      'margo:contact': 'rolling', 'margo:contactSurface': 'rail', 'margo:contactTargetModel': 'line', 'margo:treads': [0, 0, 0, 0.375] } }],
+      { 'margo:contactModel': 'train' }));
+    const rest = await auditContacts([train, line]);
+    assert.deepEqual(rest.misses, []);
+    assert.deepEqual(rest.notAtRest.map((m) => m.name), ['Wheelset1']);
+    const onTrack = await auditContacts([train, line], { place: { [train]: '100,0,0,90' } });
+    assert.deepEqual([onTrack.misses, onTrack.notAtRest], [[], []]);
+    const off = await auditContacts([train, line], { place: { [train]: [100, 0.03, 0, 0] } });
+    assert.equal(off.misses.length, 1);
+    assert.match(off.misses[0].message, /Missing rolling contact on rail at Wheelset1 tread 0 \(gap 0\.03/);
+    await assert.rejects(auditContacts([train], { place: { [line]: '0,0,0,0' } }), /placement names a model not audited/);
+
+    const cli = (...args) => spawnSync(process.execPath, ['tools/shot/contact-audit.mjs', ...args], { encoding: 'utf8' });
+    const atRest = cli(train, line);
+    assert.equal(atRest.status, 3, atRest.stderr);
+    assert.match(atRest.stdout, /1 rolling contact not checkable at rest/);
+    assert.equal(cli(train, line, '--place', `${train}=100,0,0,0`).status, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('terrain contacts need the film terrain: listed apart without a grid, met against a given grid', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'contact-audit-'));
+  try {
+    const rock = join(dir, 'rock.glb'), grid = join(dir, 'grid.json');
+    // A tetrahedron rock whose ground-line vertex at (2, y, 3) must be 0 to 0.5 m into the ground.
+    writeFileSync(rock, glb([{ name: 'Rock', positions: [0, 0, 0, 0.3, 0.2, 0, 0, 0.2, 0.3, -0.2, -0.3, -0.2], indices: [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3],
+      translation: [2, 1, 3], extras: { 'margo:contact': 'embedded', 'margo:contactTargetModel': 'terrain', 'margo:contactPoints': [0, 0, 0, 0, -1, 0] } }]));
+    const slope = (h) => ({ origin: [0, 0], spacing: 1, columns: 5, rows: 5, heights: Array.from({ length: 25 }, (_, n) => h + 0.1 * (n % 5)) });
+    const none = await auditContacts([rock]);
+    assert.deepEqual([none.misses, none.notAtRest.length, none.needsTerrain.map((m) => m.name)], [[], 0, ['Rock']]);
+    // The ground at x = 2 is h + 0.2: 0.1 m above the point passes, 0.2 m below it misses.
+    assert.deepEqual((await auditContacts([rock], { terrain: slope(0.9) })).misses, []);
+    const below = await auditContacts([rock], { terrain: slope(0.6) });
+    assert.equal(below.misses.length, 1);
+    assert.match(below.misses[0].message, /Missing embedded contact with the terrain at Rock vertex 0 \(gap 0\.2/);
+    await assert.rejects(auditContacts([rock], { terrain: { ...slope(0), heights: [1] } }), /terrain grid/);
+
+    writeFileSync(grid, JSON.stringify(slope(0.9)));
+    const cli = (...args) => spawnSync(process.execPath, ['tools/shot/contact-audit.mjs', ...args], { encoding: 'utf8' });
+    const without = cli(rock);
+    assert.equal(without.status, 4, without.stderr);
+    assert.match(without.stdout, /1 contact need the film terrain/);
+    assert.equal(cli(rock, '--terrain', grid).status, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a placement is a position and yaw, or a rigid 4x4', () => {
+  const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
+  const yaw = placement('1,2,3,90');
+  assert.ok(near(yaw.position, [1, 2, 3]) && near(yaw.quaternion, [0, Math.SQRT1_2, 0, Math.SQRT1_2]));
+  // The same yaw as a column-major matrix: x maps to -z, z maps to x.
+  const matrix = placement([0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 2, 3, 1]);
+  assert.ok(near(matrix.position, [1, 2, 3]) && near(matrix.quaternion, yaw.quaternion));
+  assert.throws(() => placement([2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), /rigid/);
+  assert.throws(() => placement('1,2,3'), /x,y,z,yawDeg/);
 });
