@@ -32,6 +32,7 @@ export interface StrapOptions {
     lengths: number | ArrayLike<number>;
     count?: number;
     damping?: number;
+    hinge?: 'x' | 'z';
 }
 
 export function equivalentLength(webbingLength: number, webbingMass: number, handleDistance: number, handleMass: number): number;

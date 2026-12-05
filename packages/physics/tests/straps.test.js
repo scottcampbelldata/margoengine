@@ -75,3 +75,22 @@ test('strap errors say what to pass', () => {
   assert.throws(() => new HangingStraps({ lengths: 0.3 }).step(1, [0, -g]), fixes(/gravity/));
   assert.throws(() => equivalentLength(0, 1, 1, 1), fixes(/strap/));
 });
+
+test('a curtain hinged on a rod along the car swings only about the rod: a grade or a brake leaves its top edge on it', () => {
+  // A 2 degree grade and a brake give a fore-aft pull; a rod along the car (z) lets the part turn only side to side.
+  const felt = [0.8, -g * Math.cos(0.035), g * Math.sin(0.035) + 1.5];
+  const hinged = new HangingStraps({ lengths: 0.69, hinge: 'z' }), free = new HangingStraps({ lengths: 0.69 });
+  for (const straps of [hinged, free]) for (let f = 0; f <= 48; f++) straps.seek(f / 24, felt);
+  assert.equal(hinged.angles[0], 0);
+  assert.notEqual(hinged.angles[1], 0);
+  near(hinged.angles[1], free.angles[1], 1e-12, 'side');
+  assert.ok(Math.abs(free.angles[0]) > 0.03, String(free.angles[0]));
+  // The turn is about the rod (z) alone: a point on the rod 15 cm along it does not move.
+  const [x, y, z, w] = hinged.rotationAt(0);
+  near(Math.hypot(x, y), 0, 1e-15, 'off-axis part');
+  assert.ok(Math.abs(z) > 0 && w < 1);
+  const across = new HangingStraps({ lengths: 0.69, hinge: 'x' });
+  across.seek(0, felt);
+  assert.equal(across.angles[1], 0);
+  assert.throws(() => new HangingStraps({ lengths: 0.69, hinge: 'y' }), RangeError);
+});

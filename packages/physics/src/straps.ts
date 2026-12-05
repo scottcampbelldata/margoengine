@@ -22,6 +22,13 @@ export interface StrapOptions {
    * assumption: no measured value for a strap handle was found.
    */
   damping?: number;
+  /**
+   * The car-body axis of a rod the parts hang from, which then turn only about it: `'z'` for a rod along the car (a
+   * curtain on a side window swings side to side only), `'x'` for a rod across it (fore and aft only). A part hung
+   * along a rod cannot swing in its own plane without its top edge leaving the rod. Default: none, a strap on one
+   * point, swinging both ways.
+   */
+  hinge?: 'x' | 'z';
 }
 
 const STEP = 1 / 240;
@@ -65,24 +72,28 @@ export class HangingStraps {
   readonly rates: Float64Array;
   private readonly lengths: Float64Array;
   private readonly damping: number;
+  /** Which of the two angles (fore-aft, side) may move. */
+  private readonly free: [boolean, boolean];
   /** Steps owed to the next call, a fraction. */
   private time = 0;
   /** @throws RangeError for lengths that are not above 0, a count below 1 or a damping outside 0 to 1. */
   constructor(options: StrapOptions) {
-    const { lengths, count = 1, damping = 0.03 } = options ?? ({} as StrapOptions);
+    const { lengths, count = 1, damping = 0.03, hinge } = options ?? ({} as StrapOptions);
     const list = typeof lengths === 'number' ? new Float64Array(count).fill(lengths) : Float64Array.from(lengths ?? []);
     if (
       !(Number.isInteger(count) && count >= 1) ||
       !list.length ||
       !list.every((l) => l > 0 && l < Infinity) ||
-      !(damping >= 0 && damping <= 1)
+      !(damping >= 0 && damping <= 1) ||
+      !(hinge === undefined || hinge === 'x' || hinge === 'z')
     )
       throw new RangeError(
-        'Invalid straps; pass lengths above 0 (one number or one per strap), a whole count of 1 or more and a damping from 0 to 1',
+        "Invalid straps; pass lengths above 0 (one number or one per strap), a whole count of 1 or more, a damping from 0 to 1 and a hinge of 'x', 'z' or none",
       );
     this.count = list.length;
     this.lengths = list;
     this.damping = damping;
+    this.free = [hinge !== 'z', hinge !== 'x'];
     this.angles = new Float64Array(this.count * 2);
     this.rates = new Float64Array(this.count * 2);
   }
@@ -90,8 +101,8 @@ export class HangingStraps {
   settle(gravity: ArrayLike<number>): void {
     const [side, up, forward] = check(gravity);
     for (let i = 0; i < this.count; i++) {
-      this.angles[i * 2] = atan2(forward, -up);
-      this.angles[i * 2 + 1] = atan2(side, -up);
+      this.angles[i * 2] = this.free[0] ? atan2(forward, -up) : 0;
+      this.angles[i * 2 + 1] = this.free[1] ? atan2(side, -up) : 0;
     }
     this.rates.fill(0);
   }
@@ -144,6 +155,7 @@ export class HangingStraps {
         const l = lengths[i],
           drag = 2 * damping * Math.sqrt(size / l);
         for (let axis = 0; axis < 2; axis++) {
+          if (!this.free[axis]) continue;
           const k = i * 2 + axis,
             a = angles[k],
             along = axis ? side : forward;

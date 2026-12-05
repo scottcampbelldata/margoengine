@@ -13856,7 +13856,10 @@ follows the vehicle's clock: it swings from the last call's time to `time`, and 
 on of more than `maxGap` seconds it hangs at rest along that moment's gravity, so a render that seeks never shows a
 swing from another moment. `rotationAt(i)` gives strap `i`'s swing as a rotation `[x, y, z, w]` in the car body's axes
 (the identity at rest under plain gravity: a curtain hangs plumb), to turn the hung part in its parent's space, for
-example with `@margoengine/gltf/scene` `NodeRig.rotate`. `LooseObject` is a loose thing on the vehicle's surface (a cup on
+example with `@margoengine/gltf/scene` `NodeRig.rotate`. A part hung along a rod turns only about the rod: pass
+`hinge: 'z'` for a rod along the car (a side-window curtain swings side to side, its top edge staying on the rod) or
+`'x'` for one across it; without it a fore-aft pull tilts a 30 cm curtain's top edge 5 mm off its rod on a 2 degree
+grade. `LooseObject` is a loose thing on the vehicle's surface (a cup on
 a table, a case on a rack) sliding along one axis under the felt pull with Coulomb friction (`staticFriction`, default
 0.15, `kineticFriction`, default 0.12) between two `stops`; `step(delta, along)` or `seek(time, along)` moves it and
 `position` says where it is.
@@ -13865,7 +13868,7 @@ a table, a case on a rack) sliding along one axis under the felt pull with Coulo
 import {HangingStraps, LooseObject} from 'margoengine/physics/straps';
 
 const g = 9.80665;
-const curtains = new HangingStraps({lengths: 0.69, count: 2, damping: 0.08});
+const curtains = new HangingStraps({lengths: 0.69, count: 2, damping: 0.08, hinge: 'z'}); // rods along the car
 const cup = new LooseObject({stops: [-0.02, 0.09]});
 for (let frame = 0; frame <= 96; frame++) {
   const t = frame / 24, felt = [0.8, -g, t > 1 && t < 2.5 ? 2.2 : 0]; // a curve's pull, then a brake

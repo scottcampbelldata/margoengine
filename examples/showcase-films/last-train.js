@@ -445,7 +445,8 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   // curtain mesh's height in the file (rod to hem), so a re-exported carriage cannot leave a stale number here.
   const curtainBox = curtainNames.length ? nodeBounds(train.asset.doc, curtainNames[0]) : null;
   const curtainLength = curtainBox ? (2 * (curtainBox.max[1] - curtainBox.min[1])) / 3 : 1;
-  const curtains = new HangingStraps({ lengths: curtainLength, count: curtainNames.length, damping: 0.08 });
+  // Each hangs on a rod along the car, so it turns about the rod only (a fore-aft swing lifts its top edge off the rod).
+  const curtains = new HangingStraps({ lengths: curtainLength, count: curtainNames.length, damping: 0.08, hinge: 'z' });
   // The cup on the folding table: it slides once the felt pull along the car beats porcelain on varnish (static
   // friction about 0.15, kinetic 0.12), and stops against the table's raised edge 9 cm on (@margoengine/physics/straps).
   const cup = new LooseObject({ staticFriction: 0.15, kineticFriction: 0.12, stops: [-0.02, 0.09] });
