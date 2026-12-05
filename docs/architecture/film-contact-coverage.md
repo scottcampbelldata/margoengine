@@ -1,0 +1,193 @@
+# Film contact coverage: terrain, instances, visual meshes, rail movers
+
+Status: design note (2026-12-05). It fixes the asset conventions that Blender assets must carry so that a whole film,
+not only a glTF room, passes the frame contact verifier. The engine work that implements it lands package by package
+(A to E below); each section names its owner. Nothing here is film code, and no rule here can be satisfied by a film.
+
+## 1. What the verifier checks today
+
+`verifyGLTFSceneContacts` (`packages/shared/scene-contacts.js`) runs on every kept picture subframe
+(`tools/shot/physical-frame.mjs`, `tools/shot/render.mjs`). For every drawn mesh it requires a model-owned mesh source
+(`setMeshSource`, `packages/gltf/src/model.ts`) and a live solver boundary (`bindGLTFCollisionSurfaces`,
+`packages/gltf/src/collision-surfaces.ts`). Each mesh node declares `extras.margo.contact`:
+
+- `fixed`: the one stationary world reference of the physics world, named by `doc.extras.margo.worldAnchor`;
+- `supported` / `attached`: `samples` of `{primitive, vertex, target: {model?, node, instance?}, direction}`; each
+  sample's posed vertex must meet the target's drawn and solver surface within the witness window (2 mm behind the
+  vertex to 3 mm ahead, outward face toward the sample);
+- `dynamic`: a solver body with CCD on every step and complete step coverage.
+
+Every supported or attached assembly must reach the world anchor through verified contacts, and posed surfaces must not
+interpenetrate (`packages/shared/posed-overlap.js`). Any other drawn mesh throws
+`Missing model-owned collision for drawn mesh`. That is why Last Train, whose ground is `@margoengine/terrain`, whose
+forests are scatter instances, whose sky is a package mesh and whose train is posed by `@margoengine/cinematic/rail`,
+cannot pass: none of those are glTF primitives.
+
+## 2. Names: contact models, targets and surfaces
+
+Every loaded contact model has a stable name, used by other models to target it.
+
+| Where | Blender custom property | Written to | Meaning |
+|---|---|---|---|
+| Scene | `margo:contactModel` (string) | `doc.extras.margo.contactModel` | The model's contact name. Default: its root node name. Must be unique in the scene. |
+| Mesh object | `margo:contactTarget` (string or list) | `contact.samples[k].target.node` | The receiving object, by unique object name in its model. |
+| Mesh object | `margo:contactTargetModel` (string or list) | `target.model` | The receiving model's contact name; omitted for the same model. |
+| Mesh object | `margo:contactTargetInstance` (integer or list) | `target.instance` | The receiving instance of an instanced (EXT_mesh_gpu_instancing) receiver. |
+| Mesh object | `margo:contactSurface` (string) | `target.surface` | A surface class instead of one object (section 6). |
+| Mesh object | `margo:surface` (string) | `node.extras.margo.surface` | The surface class this receiver offers, for example `rail`, `floor`, `deck`. |
+
+A list form gives one entry per point of `margo:contactPoints` (one entry per six numbers), so one object can bear on
+two receivers (a car body on its front and rear bogies). A single string applies to every point.
+
+Reserved model name: `terrain` is the drawn terrain of section 3. It has no nodes, so a sample on it names only
+`target.model = "terrain"`.
+
+Level-of-detail pairs: objects named `<base>_lod0`, `<base>_lod1`, ... form one LOD group. Each LOD object carries its
+own contact tags and points (its own vertices). A target names the base (`margo:contactTarget = "Platform"`) and
+resolves to whichever member is drawn on that frame. Hidden members keep their bodies disabled (section 7).
+
+Who resolves the tags: Codex writes only Blender object and scene custom properties, exported as glTF extras (stock
+exporter, Include > Custom Properties). Nobody hand-writes primitive or vertex indices. The resolver that turns
+`margo:contactPoints` into `{primitive, vertex}` samples today runs only for `.margo` scenes (`margoComponents`,
+`packages/blender/src/components.ts`); it moves into a shared resolver that `loadGLTF` also runs on `.glb`/`.gltf`
+documents, with the same errors (missing vertex, ambiguous name, float32-exact positions in mesh-local glTF
+coordinates: metres, Y up, so Blender `(x, y, z)` is written `(x, z, -y)`).
+
+## 3. A. Terrain as contact surface and world anchor (`@margoengine/terrain/contact`)
+
+`bindTerrainContacts(terrain, physics, {name = 'terrain', anchor = true})` takes the terrain plugin(s) the film already
+attached (`TerrainHeightmap`, `TerrainStream`, `terrainFar`, with `TerrainHoles`) and:
+
+1. adds one fixed heightfield collider to the physics world, built from the same height source the terrain draws
+   (one source of truth: the collider never samples a second height function), with holes removed from it;
+2. registers every drawn terrain tile and far mesh as a model-owned mesh source of kind `terrain`, so the verifier finds
+   a solver boundary for it instead of throwing;
+3. with `anchor: true`, makes the terrain the world anchor of that physics world. A glTF model in the same world that
+   also declares `margo:contact = fixed` is then an error (`Two world anchors`), so terrain-grounded assets never use
+   `fixed`.
+
+A glTF object standing on the ground is `margo:contact = supported`, `margo:contactTargetModel = terrain`, no
+`margo:contactTarget`, and `margo:contactPoints` at its footings with direction `[0, -1, 0]`.
+
+Drawn surface versus collider: the verifier checks a terrain sample twice. Against the heightfield it uses the normal
+witness window. Against the drawn tile at its current level of detail it allows the window plus that tile's declared
+geometric error, which the terrain's level-of-detail selection already bounds to half a pixel at the camera's distance
+(screen-space error metric). A gap the camera can resolve therefore fails; a sub-pixel difference between a far tile
+and the finest heights does not. A sample over a hole, or over terrain with no drawn tile, fails.
+
+## 4. C. Visual-only meshes declared by their package (shared mesh-source kind `visual`)
+
+Sky domes, cloud volumes, aerial perspective, light shafts, fog, post-process and overlay quads, and explainer graphics
+have no physical surface. The package that creates such a mesh registers it through the internal shared registry with
+`{kind: 'visual', owner: '<package name>', role}`, `role` one of `sky`, `cloud`, `fog`, `light-shaft`, `post`,
+`overlay`, `graphic`. The verifier skips it and lists it, with owner and role, in the frame evidence.
+
+The registration function lives in `packages/shared`, which is not a public export, and the film source gate
+(`tools/shot/package-picture.mjs`) rejects its registry key, so a film cannot mark a mesh visual. Assets cannot either:
+there is no `margo:contact = visual` tag. A Blender mesh that is drawn is physical.
+
+Consequence for explainers: ground planes, walls and panels built with `createMesh` in a film are physical-looking
+geometry. They become Blender assets with contact tags (a gallery floor is that scene's `fixed` anchor), or, if they are
+pure diagrams, a graphics package draws them as `graphic` overlays.
+
+## 5. B. Scattered instances grounded on terrain (`@margoengine/scatter/contact`)
+
+`bindScatterContacts(scatter, terrainContacts)` gives every instance of a `Scatter`, `GrassScatter` or procedural stand
+an engine-owned claim on the terrain, built from the placement the scatter package computed (never re-sampled by a
+film). A rooted instance uses the new `embedded` mode:
+
+- the asset or generator declares a ground ring (points on its own ground line, local `y = 0`) and an embed depth
+  `embed` in metres: how far its mesh continues below the ground line (trunk root flare, buried boulder base);
+- the verifier casts from each ring point, `embed` above the ground line, down `2 * embed`: the receiving surface must
+  be met. A floating instance (its bottom above the ground) and a buried one (ground more than `embed` above its ground
+  line) both miss and fail;
+- posed-overlap testing excludes the declared embedded band, and only that band, from the instance-terrain pair.
+
+The scatter package must choose `embed` at least `slope * ring radius` at each placement or reject the placement; the
+claim is checked, not assumed. Grass blades use one ring point (their root) and their generator's embed.
+
+The same mode serves glTF assets: `margo:contact = embedded`, `margo:embed = <metres>`, `margo:contactPoints` at ground
+line vertices, target terrain or another receiver. Instanced glTF rocks get one claim per instance.
+
+## 6. D. Rail-driven movers (`@margoengine/cinematic/rail` contact binding)
+
+`RailConsist` is the one source of every wheelset, bogie and body pose. `bindRailContacts(consist, model, physics)`
+records which model nodes the consist drives and, on every frame, checks that each driven node's drawn world pose equals
+the consist pose for that time (the film keeps applying the pose; the verifier refuses a node posed from anywhere
+else). A wheelset carries the new `rolling` mode:
+
+| Blender custom property | Example | Meaning |
+|---|---|---|
+| `margo:contact` | `rolling` | The object rolls on a surface class. |
+| `margo:contactSurface` | `rail` | Receivers are any drawn node with `margo:surface = rail`. |
+| `margo:contactTargetModel` | `line` | The model holding the rails. |
+| `margo:treads` | `[0.53, 0, 0, 0.375, -0.53, 0, 0, 0.375]` | Per wheel: tread circle centre (mesh-local glTF coordinates) and rolling radius, metres. |
+| `margo:axle` | `[1, 0, 0]` | Axle direction, mesh-local unit vector. |
+
+A surface class, not a named rail object, is targeted because a moving train crosses many rail objects.
+
+The witness per wheel and frame: with `c` the posed tread centre, `a` the posed axle and `u` the track `up` from the
+consist's `RailFrame` (cant included), the nominal contact point is `p = c - r * normalize(u - (u . a) a)`. It must lie
+on the drawn wheel (a ray from `c` toward `p` meets the wheel mesh at `r` within the window, so the declared radius is
+the drawn tread) and on a drawn `rail` receiver (the normal witness window, outward face toward the wheel). A wheel
+off the rail, a wrong radius or a rail head not at the consist's rail-top line fails.
+
+The tread circle is the rolling (taping-line) circle of the wheel profile, 70 mm from the wheel's inner face for EN 13715
+profiles. `RailConsist` holds the wheelset centred on the track, so the nominal taping-line contact is the contact the
+simulation implies; lateral wheelset dynamics would move it across the head and are out of scope (recorded in
+`docs/limits.md` when D lands). The rail mesh's head tops must follow the same `RailTrack` points within the window,
+so the line model is built from the survey that builds the track.
+
+Bogie frames are `supported` on their wheelsets (points at the axlebox seats, `margo:contactTarget` the wheelset per
+point) and car bodies `supported` on their bogies (points at the centre pivots, a list of two targets). The rails are
+`supported` on sleepers, sleepers on ballast, ballast on terrain or on a structure deck: one path to the anchor.
+
+## 7. E. Strap-driven parts and LOD pairs
+
+`HangingStraps` and `LooseObject` (`@margoengine/physics/straps`) are the one source of curtain and cup motion; the film
+applies their poses to glTF nodes, which the verifier checks like any posed node. Curtains are `attached` to their rod
+(points on the top hem, target the rod) and the cup is `supported` on the table (points on its foot ring, target the
+table top). A curtain swung through glass fails posed overlap. LOD switching moves from the film into a package call
+over the LOD groups of section 2; `bindGLTFCollisionSurfaces` already keeps hidden members' bodies disabled.
+
+## 8. What Last Train's assets need
+
+Every drawn mesh object also needs `margo:collider = mesh` (the role tags require the object's own mesh collider).
+
+- `train/train-lod0.glb`: scene `margo:contactModel = train`. Wheelsets (`<Vehicle>_Bogie_<F|R>_Wheelset<n>`):
+  `rolling`, `margo:contactSurface = rail`, `margo:contactTargetModel = line`, `margo:treads`, `margo:axle`. Bogies:
+  `supported` on their wheelsets. Bodies: `supported` on `<Vehicle>_Bogie_F` and `_R`. Interior parts (seats,
+  benches, tables, lamps, racks, doors, windows): `supported` or `attached` to the body or floor. Curtains: `attached`
+  to their rods. Cup: `supported` on its table. No `fixed`.
+- `valley/gltf/line.gltf`: scene `margo:contactModel = line`. Rails: `margo:surface = rail`, `supported` on sleepers.
+  Sleepers on ballast, ballast on terrain or on the `structures` deck or tunnel invert.
+- `structures`, `station`, `village`: their scene contact names; footings `supported` (or `embedded`) on terrain;
+  every part on a path to them. No `fixed`.
+- `rocks`: `embedded`, `margo:embed`, target terrain, per instance.
+- Each `_lod0` / `_lod1` object: its own tags and points.
+- Explainers: the gallery floor and panels as a Blender scene with its own `fixed` floor (a separate physics world),
+  or as graphics-package overlays.
+
+## Sources
+
+- Khronos glTF working group, [KHR_physics_rigid_bodies and KHR_implicit_shapes](https://github.com/KhronosGroup/glTF/pull/2424)
+  (draft, 2023-2025): bodies, mesh colliders,
+  motion types; Margo's contact intent stays in extras because the extension has no support or contact declarations.
+- Khronos, [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html) (2021): node
+  hierarchy, extras, Y-up metres.
+- Khronos, [EXT_mesh_gpu_instancing](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Vendor/EXT_mesh_gpu_instancing)
+  (2021): instance order, which `target.instance` indexes.
+- C. Ericson, *Real-Time Collision Detection*, Morgan Kaufmann, 2004, ch. 5 and 7: ray and segment tests against
+  heightfield grids.
+- J. Amanatides and A. Woo, "A Fast Voxel Traversal Algorithm for Ray Tracing", Eurographics 1987: the cell walk a
+  heightfield ray query uses.
+- F. K. Musgrave, "Grid Tracing: Fast Ray Tracing for Height Fields", Yale YALEU/DCS/RR-639, 1988.
+- P. Lindstrom, D. Koller, W. Ribarsky, L. F. Hodges, N. Faust and G. A. Turner, "Real-Time, Continuous Level of
+  Detail Rendering of Height Fields", SIGGRAPH 1996: screen-space error bound used for the drawn-tile tolerance.
+- F. Losasso and H. Hoppe, "Geometry Clipmaps: Terrain Rendering Using Nested Regular Grids", SIGGRAPH 2004.
+- J. Pombo, J. Ambrósio and M. Silva, "A new wheel-rail contact model for railway dynamics", Vehicle System Dynamics
+  45(2), 2007, 165-189: contact point search on wheel and rail profiles.
+- A. A. Shabana, K. E. Zaazaa and H. Sugiyama, *Railroad Vehicle Dynamics: A Computational Approach*, CRC Press, 2008.
+- S. Iwnicki (ed.), *Handbook of Railway Vehicle Dynamics*, CRC Press, 2006, ch. 3 and 4.
+- EN 13715:2020, Railway applications - Wheelsets and bogies - Wheels - Tread profile (taping line).
+- EN 13674-1:2011, Railway applications - Track - Rail - Vignole railway rails 46 kg/m and above.
