@@ -6,11 +6,15 @@ import { Physics } from '@margoengine/physics';
 import { composeMatrix } from '@margoengine/math/mat4';
 import { checkPhysicalFrame } from '../../../tools/shot/physical-frame.mjs';
 import { setMeshSource } from '../../shared/mesh-source.js';
+import { verifyScatterContacts } from '@margoengine/scatter/contact-check';
+
+// The frame check takes each package's own verifier, as the render realm passes them (tools/shot/physical-frame.mjs).
+const own = { scene: verifyGLTFSceneContacts, scatter: verifyScatterContacts };
 
 const faces = Uint32Array.of(0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4,
   2, 6, 7, 2, 7, 3, 0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6);
 function fixture(toolHeight = .101) {
-  const engine = { store: { hidden: [], parents: [], tick() {} }, scene: { meshes: new Map() } };
+  const engine = { store: { hidden: [], parents: [], tick() {} }, scene: { meshes: new Map(), plugins: new Map() } };
   function box(name, min, max, y, rigid) {
     const id = engine.scene.meshes.size;
     const node = {
@@ -169,8 +173,8 @@ test('dynamic contact verification tracks an airborne hull and its solver landin
   const body = dynamics.bodies.get(0);
   try {
     assert.throws(() => verifyGLTFSceneContacts(engine), /Missing committed sweep coverage/);
-    assert.equal(checkPhysicalFrame(engine, undefined, 0), 2);
-    assert.throws(() => checkPhysicalFrame(engine, undefined, world.fixedTimestep), /got 0 steps, expected 1/);
+    assert.equal(await checkPhysicalFrame(engine, undefined, 0, false, own), 2);
+    assert.throws(() => checkPhysicalFrame(engine, undefined, world.fixedTimestep, false, own), /got 0 steps, expected 1/);
     assert.throws(() => verifyGLTFSceneContacts(engine, NaN), /Invalid physical frame time/);
     let landed = false;
     for (let i = 0; i < 360 && !body.sleeping; i++) {
@@ -472,7 +476,7 @@ test('authored granular glTF drives the same swept body and takes its reaction f
     const start = actor.position[1];
     for (let i = 0; i < 16; i++) {
       plugin.onPreUpdate(1 / 60);
-      assert.equal(checkPhysicalFrame(engine, undefined, (i + 1) / 60), 2);
+      assert.equal(await checkPhysicalFrame(engine, undefined, (i + 1) / 60, false, own), 2);
     }
     assert.equal(dynamics.physics.stepCount, 16 * 2 ** 4);
     assert.ok(actor.position[1] < start);
@@ -531,7 +535,7 @@ test('authored clay glTF shares its yielded bed and contact force with the commi
     let maximumReaction = 0;
     for (let frame = 1; frame <= 18; frame++) {
       driver.onPreUpdate(1 / 60);
-      assert.equal(checkPhysicalFrame(engine, undefined, frame / 60), 2);
+      assert.equal(await checkPhysicalFrame(engine, undefined, frame / 60, false, own), 2);
       maximumReaction = Math.max(maximumReaction, dynamics.clay.soil.read(actor.row).force[1]);
     }
     assert.equal(dynamics.physics.stepCount, 18 * 2 ** 4);
@@ -566,7 +570,7 @@ test('authored clay rigid sound uses the very step that moves the visible model'
       const [driver] = plugins.values();
       for (let frame = 1; frame <= 15; frame++) {
         driver.onPreUpdate(1 / 60);
-        assert.equal(checkPhysicalFrame(engine, undefined, frame / 60), 2);
+        assert.equal(await checkPhysicalFrame(engine, undefined, frame / 60, false, own), 2);
       }
       assert.ok(firstStrike > 1 && firstStrike < poses.length);
       return { poses, firstStrike, block: dynamics.claySound?.copySince(0) };
