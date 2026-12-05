@@ -6,6 +6,12 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-05: the Robot Cell's gate trim leaves the gripper 2.5 mm, under the planner's 6 mm margin (KB-ROBOTCELL-TRIM1, examples)
+
+- **Repro:** in examples/showcase-films/robot-cell.js the closed gripper's finger bars reach 186.5 mm from the guide centre and the amber trim strip on each jaw starts at 189 mm, at overlapping heights during the transfer.
+- **Cause:** the planner avoids the two jaw bodies only, as the film's hand-written hulls did; the trim strips drawn on them were never an obstacle. Adding them to `avoid` leaves no path with the 6 mm margin, so the strips (or the margin) need moving, which changes the picture.
+- **Needs a maintainer decision:** move the strips outward by 4 mm or more, then add them to the planner's `avoid` list and re-render the gate shots.
+
 ### Open 2026-12-05: Last Train narrates "never more than 35 per mille" over a line whose first 850 m climbs 36.5 (KB-FILM-GRADE1, examples)
 
 - **Repro:** `gradeAt(300)` in examples/showcase-films/last-train-line.js reads 36.5 per mille from the survey's profile (`track-centreline.json`); only chainage 3570 to 4150 holds 34 (`RailTrack.grade`, packages/cinematic).

@@ -1,8 +1,7 @@
 import { Path, Shape, extrudeGeometry } from '@margoengine/geometry';
-import { ConvexHullVolume } from '@margoengine/kinematics-constraints';
 import { Material } from '@margoengine/materials';
 import { Robot } from '@margoengine/robot-planning';
-import { planPathSync } from '@margoengine/robot-planning/plan';
+import { modelShape, planRouteSync } from '@margoengine/robot-planning/plan';
 import { blend, finishTexture, ramp, rng, shotAt } from './film.js';
 
 const base = [-1.72, 0.65, -0.31];
@@ -11,7 +10,6 @@ const secondLink = 1.04;
 const guideX = -0.38;
 const guideZ = 0.34;
 const throatWidth = 0.388;
-const housingWidth = 0.34;
 const pick = [-1.18, 0.704, guideZ];
 const entry = [-0.76, 1.05, guideZ];
 const exit = [-0.015, 1.05, guideZ];
@@ -19,11 +17,6 @@ const seat = [0.19, 0.704, guideZ];
 const wristHeight = 0.255;
 
 const shift = ([x, y, z]) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
-function corners([x, y, z], [w, h, d]) {
-  return [-1, 1].flatMap((a) =>
-    [-1, 1].flatMap((b) => [-1, 1].flatMap((c) => [x + (a * w) / 2, y + (b * h) / 2, z + (c * d) / 2])),
-  );
-}
 function poseFor([x, y, z]) {
   const reach = Math.hypot(x - base[0], z - base[2]);
   const dy = y + wristHeight - base[1];
@@ -35,7 +28,9 @@ function poseFor([x, y, z]) {
 
 const jawCenter = (sign) => [guideX, 0.942, guideZ + sign * (throatWidth * 0.5 + 0.096)];
 const jawSize = [0.21, 0.405, 0.192];
-function planTransfer() {
+const gripOffset = 0.165;
+// The robot's link shapes and the gate's jaws are hulls of the meshes drawn below.
+function planTransfer({ gripper, cargo, forearm, jaws }) {
   const joint = (axis, origin) => ({ axis, origin: shift(origin), lower: -3, upper: 3 });
   const robot = new Robot({
     base: shift(base),
@@ -46,26 +41,11 @@ function planTransfer() {
       joint([0, 0, 1], [secondLink, 0, 0]),
       { ...joint([0, 1, 0], [0, 0, 0]), mimic: { joint: 0, multiplier: -1 } },
     ],
-    shapes: [
-      { joint: 4, points: corners([0, -wristHeight, 0], [0.276, 0.147, housingWidth]) },
-      { joint: 4, points: corners([0, -0.127, 0], [0.203, 0.235, 0.373]) },
-      { joint: 2, start: [0.15, 0, 0], end: [0.88, 0, 0], radius: 0.079 },
-    ],
+    shapes: [modelShape(4, cargo), modelShape(4, gripper), modelShape(2, forearm)],
   });
-  const colliders = [-1, 1].map((sign) => new ConvexHullVolume({ points: corners(jawCenter(sign), jawSize) }));
   const waypoints = Array.from({ length: 17 }, (_, i) => poseFor(blend(entry, exit, i / 16)));
-  const path = [waypoints[0]];
-  for (let i = 1; i < waypoints.length; i++) {
-    const leg = planPathSync(robot, waypoints[i - 1], waypoints[i], {
-      colliders,
-      minClearance: 0.006,
-      maxSamples: 400,
-    });
-    if (leg.status !== 'found')
-      throw new Error('Inspection-gate path has no clearance at waypoint ' + i + ' (' + leg.status + ')');
-    path.push(...leg.path.slice(1));
-  }
-  return { robot, colliders, path };
+  const route = planRouteSync(robot, waypoints, { avoid: jaws, minClearance: 0.006, maxSamples: 400 });
+  return { robot, route };
 }
 
 function outline(points, holes, depth, bevel) {
@@ -89,7 +69,6 @@ function outline(points, holes, depth, bevel) {
 }
 
 export function buildCell(engine, shop, cluster) {
-  const { robot, colliders, path } = planTransfer();
   const { group, box, part, ring, beam, sign } = shop;
   const cast = finishTexture(149, { r: 220, grain: 25, mottling: 10 });
   const brushed = finishTexture(271, { r: 207, grain: 17, streak: true, mottling: 12 });
@@ -336,7 +315,8 @@ export function buildCell(engine, shop, cluster) {
       box([0.012, 0.055, 0.014], edge, [x, -0.003, -0.081 + i * 0.041], undefined, cargo, 0.0026);
   for (const z of [-0.1655, 0.1655]) box([0.126, 0.026, 0.009], edge, [0, 0.032, z], undefined, cargo, 0.003);
 
-  // Transfer gauge and pickup cradle. Collision volumes use these same jaw bounds.
+  // Transfer gauge and pickup cradle. The planner avoids the two jaw bodies as drawn.
+  const jaws = [];
   box([1.88, 0.086, 0.84], frame, [-0.36, 0.56, 0.34], undefined, undefined, 0.022);
   box([1.84, 0.022, 0.795], alloy, [-0.36, 0.613, 0.34], undefined, undefined, 0.008);
   for (const x of [-1.15, 0.37])
@@ -347,7 +327,7 @@ export function buildCell(engine, shop, cluster) {
   box([1.79, 0.059, 0.092], frame, [-0.36, 0.3, 0.679]);
   for (const signZ of [-1, 1]) {
     const [x, y, z] = jawCenter(signZ);
-    box(jawSize, alloy, [x, y, z], undefined, undefined, 0.013);
+    jaws.push(box(jawSize, alloy, [x, y, z], undefined, undefined, 0.013));
     box([0.226, 0.055, 0.244], frame, [x, 0.744, z + signZ * 0.02], undefined, undefined, 0.011);
     const inner = guideZ + signZ * (throatWidth / 2 + 0.007);
     box([0.202, 0.021, 0.024], amber, [x, 1.139, inner], undefined, undefined, 0.004);
@@ -378,6 +358,16 @@ export function buildCell(engine, shop, cluster) {
     for (let i = 0; i < 9; i++) {
       ring([0.012, 0.013, 0.004], black, [-1.235 + i * 0.208, 0.626, z], undefined, undefined, 6);
     }
+
+  const placed = (group, x, y, z) => shop.parts(group).map((geometry) => ({ geometry, matrix: shift([x, y, z]) }));
+  const { robot, route } = planTransfer({
+    // The closed gripper and the housing it carries, in the spindle's frame.
+    gripper: [...shop.parts(tool), ...placed(left, 0, 0, -gripOffset), ...placed(right, 0, 0, gripOffset)],
+    cargo: placed(cargo, 0, -wristHeight, 0),
+    forearm: shop.parts(fore),
+    jaws,
+  });
+  const { path } = route;
 
   const highPick = [...pick];
   highPick[1] = 1.05;
@@ -438,7 +428,7 @@ export function buildCell(engine, shop, cluster) {
     tool.setRotation([0, -q[0], 0]);
     const clamped = time < 4.8 ? 1 : ramp(time, 18.2, 20.0) * (1 - ramp(time, 67.5, 69.55));
     for (const [i, jaw] of [left, right].entries())
-      jaw.setPosition([0, 0, (i * 2 - 1) * (0.165 + 0.029 * (1 - clamped))]);
+      jaw.setPosition([0, 0, (i * 2 - 1) * (gripOffset + 0.029 * (1 - clamped))]);
     let payload = time < 21 ? pick : seat;
     if (time < 4.8 || (time >= 21 && time < 67.5)) {
       robot.forward(q);
@@ -458,7 +448,7 @@ export function buildCell(engine, shop, cluster) {
       brushed.dispose();
     },
     inspection: {
-      clearanceAt: (progress) => robot.clearance(transfer(progress), colliders),
+      clearanceAt: (progress) => route.clearance(transfer(progress)),
       transferNodes: path.length,
     },
   };

@@ -11,6 +11,9 @@ import { Robot } from './robot.js';
 import { sweepRobot } from './sweep.js';
 import type { ConstraintVolume, Vec3View } from '@margoengine/kinematics-constraints';
 
+export { modelShape, modelVolume, planRouteSync } from './model.js';
+export type { ModelGeometry, ModelPart, ModelParts, Route, RouteOptions } from './model.js';
+
 /** How a planner looks for a path. */
 export type PlanAlgorithm = 'rrt-connect' | 'rrt' | 'prm';
 

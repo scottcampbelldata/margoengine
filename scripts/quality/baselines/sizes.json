@@ -18988,7 +18988,7 @@
     "@margoengine/robot-planning": 4917,
     "@margoengine/robot-planning/gpu": 16778,
     "@margoengine/robot-planning/limits": 7510,
-    "@margoengine/robot-planning/plan": 10050,
+    "@margoengine/robot-planning/plan": 10521,
     "@margoengine/robot-planning/urdf": 7395,
     "@margoengine/save": 7286,
     "@margoengine/save/delta": 3984,

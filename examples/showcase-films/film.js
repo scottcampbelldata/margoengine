@@ -71,7 +71,9 @@ export function workshop(engine) {
     if (!batches.has(group)) batches.set(group, new Map());
     const palette = batches.get(group);
     if (!palette.has(material)) palette.set(material, []);
-    palette.get(material).push(applyMatrix4(g, matrix(position, rotation)));
+    const placed = applyMatrix4(g, matrix(position, rotation));
+    palette.get(material).push(placed);
+    return placed;
   }
 
   return {
@@ -81,11 +83,15 @@ export function workshop(engine) {
       return root;
     },
     part,
+    // The geometries placed on a group so far, in its frame: what is drawn is what a collision volume is taken from.
+    parts(group = null) {
+      return [...(batches.get(group)?.values() ?? [])].flat();
+    },
     box(size, mat, pos, rot, parent, bevel = 0) {
       const g = bevel
         ? roundedBoxGeometry(...size, 2, Math.min(bevel, ...size.map((n) => n * 0.48)))
         : boxGeometry(...size);
-      part(g, mat, pos, rot, parent);
+      return part(g, mat, pos, rot, parent);
     },
     ring(size, mat, pos, rot, parent, segments = 40) {
       part(cylinderGeometry(...size, segments), mat, pos, rot, parent);

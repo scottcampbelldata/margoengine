@@ -20,7 +20,7 @@ The package is Apache-2.0 licensed. `@margoengine/kinematics-constraints` is a r
 | --- | --- |
 | `@margoengine/robot-planning` | `Robot` (forward kinematics, motion bounds, clearance, self collision) and `sweepRobot` |
 | `@margoengine/robot-planning/limits` | `JointLimitSolver` and `armRobot`: damped least squares IK with joint ranges as bounds and a velocity damper per obstacle |
-| `@margoengine/robot-planning/plan` | `planPath`, `planPathSync`, `planToPose` and `Roadmap`: RRT-Connect, a probabilistic roadmap and shortcutting, every edge checked with `sweepRobot` |
+| `@margoengine/robot-planning/plan` | `planPath`, `planPathSync`, `planToPose` and `Roadmap`: RRT-Connect, a probabilistic roadmap and shortcutting, every edge checked with `sweepRobot`. `planRouteSync`, `modelVolume` and `modelShape`: volumes taken from a model's meshes |
 | `@margoengine/robot-planning/urdf` | `parseURDF` and `loadURDF`: a URDF description as a `Robot`, meshes reduced to convex hulls |
 | `@margoengine/robot-planning/gpu` | `GPUClearance`: the clearance of many poses at once in a WebGPU compute pass, and `gridData` for the baked fields it uploads |
 
@@ -55,6 +55,25 @@ const arm = new Robot({
 const wall = new ConvexHullVolume({ points: [1.5, -0.2, -1, 1.5, -0.2, 1, 3, -0.2, -1, 3, -0.2, 1] });
 const plan = await planPath(arm, [0.3, 0], [-0.3, 0], { colliders: [wall], seed: 7 });
 if (plan.status === 'found') console.log(plan.path.length, plan.length);
+```
+
+## Volumes from the model
+
+`planRouteSync`, `modelVolume` and `modelShape` (the `/plan` entry) take collision volumes from the meshes that are drawn: each is the convex hull of a mesh's vertices, so nothing is authored by hand. A part is a core `Geometry`, a core `Mesh` (placed by its world `matrix`) or `{ geometry, matrix }`. A hull fills hollows: give a concave obstacle as several `avoid` entries, one per convex piece.
+
+```ts
+import { boxGeometry } from '@margoengine/geometry';
+import { Robot } from '@margoengine/robot-planning';
+import { modelShape, planRouteSync } from '@margoengine/robot-planning/plan';
+
+const at = (x: number, y: number, z: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
+const arm = new Robot({
+  joints: [{ lower: -3, upper: 3 }],
+  shapes: [modelShape(0, { geometry: boxGeometry(1, 0.1, 0.1), matrix: at(0.5, 0, 0) })],
+});
+const post = { geometry: boxGeometry(0.2, 0.2, 1), matrix: at(0, 1.5, 0) };
+const route = planRouteSync(arm, [[0], [1], [2]], { avoid: [post], minClearance: 0.01 });
+console.log(route.path.length, route.clearance([2]));
 ```
 
 ## GPU clearance
