@@ -62,6 +62,9 @@ test('production rejects executable hooks, unchecked nested scripts, event attri
   const {checkPackagePage}=await import('../tools/shot/package-picture.mjs');
   assert.doesNotThrow(()=>checkPackagePage({engine:'showcase.engine'}));
   for(const key of ['apply','overlay','settings','ground','hour','film','aovs','ships','sea','shutter'])
+    assert.doesNotThrow(()=>checkPackagePage({engine:'showcase.engine',path:'a.html',[key]:'showcase.hook'}));
+  assert.doesNotThrow(()=>checkPackagePage({engine:'showcase.engine',apply:'showcase.apply',overlay:'showcase.overlay'}));
+  for(const key of ['evaluate','script','colliders','hook'])
     assert.throws(()=>checkPackagePage({engine:'showcase.engine',[key]:'something.test'}),/Unregistered/);
   assert.throws(()=>checkPackagePage({engine:'other.engine'}),/package stage/);
   const dir=mkdtempSync(join(tmpdir(),'film-source-'));

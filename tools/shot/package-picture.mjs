@@ -93,10 +93,18 @@ export function checkPackagePicture(program, reject, asset) {
   visit(program);
 }
 
-/** Bind the capture and its settings to the stage exposed by the checked module. */
+// Every key a shot's `page` may carry (shot-file.mjs): the page and its look, plus the hooks render.mjs pageHooks
+// passes. A hook names a function of the checked page module (a dotted globalThis name that shot-file.mjs validates),
+// so the module's source is scanned for film-local contact work above; the hook itself runs nothing else.
+const pageKeys = new Set([
+  'path', 'query', 'css', 'ready', 'canvas', 'engine',
+  'apply', 'settings', 'aovs', 'hour', 'film', 'shutter', 'overlay', 'ground', 'sea', 'ships',
+]);
+
+/** Bind the capture and its settings to the stage exposed by the checked module; unknown page keys fail. */
 export function checkPackagePage(page) {
   if (page.engine !== 'showcase.engine') throw Error('Production capture requires the package stage engine');
-  for (const key of ['apply', 'settings', 'aovs', 'hour', 'film', 'shutter', 'overlay', 'ground', 'sea', 'ships']) {
-    if (Object.hasOwn(page, key)) throw Error('Unregistered production page hook: ' + key);
+  for (const key of Object.keys(page)) {
+    if (!pageKeys.has(key)) throw Error('Unregistered production page key: ' + key);
   }
 }
