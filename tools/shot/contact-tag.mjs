@@ -7,9 +7,11 @@ import { joinGLB, readAccessor, splitGLB } from '@margoengine/exporters';
 import { composeMatrix, multiplyMatrices } from '@margoengine/math/mat4';
 import { cleanTrimesh, estimateMeshMassProperties, meshHalfEdges, Physics } from '@margoengine/physics';
 import {
+  contactDirection,
   contactWitnessDistance,
   contactWitnessFacesSource,
   contactWitnessOrigin,
+  localContactDirection,
 } from '../../packages/shared/contact-witness.js';
 import { hitsPosedSurface, verifyPosedOverlap } from '../../packages/shared/posed-overlap.js';
 import { bakeModelBoundaries } from './bake-model-boundaries.mjs';
@@ -67,7 +69,7 @@ function modelSurfaces(parts, physics) {
         type: 'fixed',
         colliders: { shape: 'trimesh', vertices: positions, indices, oriented: closed, fixInternalEdges: true },
       });
-      const record = { body, physics, positions, indices, closed, version: () => 0 };
+      const record = { body, physics, positions, indices, closed, version: () => 0, matrix };
       bodies.set(body, { record, name, index });
       return record;
     });
@@ -77,9 +79,12 @@ function modelSurfaces(parts, physics) {
   return { models, bodies };
 }
 
+/** Witnesses cast along the world `direction`; each is written in its mesh's local frame (localContactDirection). */
 function candidates(index, records, bodies, physics, direction) {
   const supports = new Map();
   for (const [primitive, record] of records.entries()) {
+    const local = localContactDirection(record.matrix, direction);
+    if (!local) throw new Error('A mesh with a degenerate transform cannot carry a contact direction');
     for (let vertex = 0; vertex < record.positions.length / 3; vertex++) {
       const origin = contactWitnessOrigin(record.positions, vertex, direction);
       const hits = physics.raycastAll(origin, direction, { maxDistance: contactWitnessDistance, solid: false });
@@ -91,7 +96,7 @@ function candidates(index, records, bodies, physics, direction) {
         const samples = supports.get(target) ?? [];
         if (!supports.has(target)) supports.set(target, samples);
         if (samples.length < 4 && !samples.some((sample) => sample.primitive === primitive && sample.vertex === vertex))
-          samples.push({ primitive, vertex, target: { node: target }, direction });
+          samples.push({ primitive, vertex, target: { node: target }, direction: local });
       }
     }
   }
@@ -127,7 +132,8 @@ export async function tagModelContacts(bytes, { anchor, direction = [0, -1, 0] }
       for (const sample of authored.samples) {
         const recipient = models.get(sample.target?.node);
         const record = model.records[sample.primitive];
-        const ray = sample.direction;
+        const ray = record && Array.isArray(sample.direction) && sample.direction.length === 3 &&
+          Math.abs(Math.hypot(...sample.direction) - 1) <= 1e-5 ? contactDirection(record.matrix, sample.direction) : undefined;
         if (!recipient || recipient === model || sample.target.model !== undefined ||
             !Number.isInteger(sample.primitive) || !record || !Number.isInteger(sample.vertex) || sample.vertex < 0 ||
             sample.vertex >= record.positions.length / 3 || !Array.isArray(ray) ||

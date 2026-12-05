@@ -9,7 +9,7 @@ import { auditContacts, missFamilies, placement } from '../tools/shot/contact-au
 import { tagModelContacts } from '../tools/shot/contact-tag.mjs';
 
 /** A floor, a box on it and a box on that, as one GLB; `lift` raises the top box after tagging. */
-async function stack(lift) {
+async function stack(lift, flipTop = false) {
   const bin = new Uint8Array(228);
   new Float32Array(bin.buffer, 0, 12).set([-2, 0, -2, -2, 0, 2, 2, 0, -2, 2, 0, 2]);
   new Uint16Array(bin.buffer, 48, 6).set([0, 1, 2, 1, 3, 2]);
@@ -32,7 +32,7 @@ async function stack(lift) {
       { name: 'Set', children: [1, 2, 3] },
       { name: 'Floor', mesh: 0 },
       { name: 'Base', mesh: 1 },
-      { name: 'Top', mesh: 1, translation: [0, 0.5, 0] },
+      flipTop ? { name: 'Top', mesh: 1, translation: [0, 1, 0], rotation: [0, 0, 1, 0] } : { name: 'Top', mesh: 1, translation: [0, 0.5, 0] },
     ],
     scenes: [{ nodes: [0] }],
     scene: 0,
@@ -92,6 +92,20 @@ function box(lo, hi) {
   return { positions, indices: [0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6] };
 }
 
+test('contact tagging writes mesh-local directions, so a turned node keeps its contacts', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'contact-audit-'));
+  try {
+    // The top box is turned half a turn about Z: its local +Y faces world down, so world down is local [0, 1, 0].
+    const bytes = await stack(0, true), file = join(dir, 'flipped.glb');
+    const top = splitGLB(bytes).json.nodes[3].extras.margo.contact;
+    assert.ok(top.samples.every((sample) => sample.direction.every((v, a) => Math.abs(v - [0, 1, 0][a]) < 1e-6) && sample.vertex >= 4));
+    writeFileSync(file, bytes);
+    assert.deepEqual((await auditContacts([file])).misses, []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('rolling treads are not checkable at rest until the model is placed on its track, and never pass silently', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'contact-audit-'));
   try {
@@ -125,6 +139,36 @@ test('rolling treads are not checkable at rest until the model is placed on its 
     assert.equal(atRest.status, 3, atRest.stderr);
     assert.match(atRest.stdout, /1 rolling contact not checkable at rest/);
     assert.equal(cli(train, line, '--place', `${train}=100,0,0,0`).status, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a placed model turned on a curve and a grade keeps its contacts: directions turn with it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'contact-audit-'));
+  try {
+    /** A car floor, a seat on it and a plate on the seat's +z side, each contact 2.9 mm (or `plate`) off along its own direction. */
+    const car = (plate) => {
+      const file = join(dir, `car-${plate}.glb`), seat = box([-0.5, 0.0029, -0.5], [0.5, 0.5, 0.5]), face = box([-0.3, 0.1, 0.5 + plate], [0.3, 0.4, 0.6]);
+      const points = (b, vertices, direction) => vertices.flatMap((v) => [...b.positions.slice(3 * v, 3 * v + 3), ...direction]);
+      writeFileSync(file, glb([
+        { name: 'Floor', ...box([-1, -0.2, -1], [1, 0, 1]), extras: { 'margo:contact': 'fixed' } },
+        { name: 'Seat', ...seat, extras: { 'margo:contact': 'supported', 'margo:contactTarget': 'Floor', 'margo:contactPoints': points(seat, [0, 1, 4, 5], [0, -1, 0]) } },
+        { name: 'Plate', ...face, extras: { 'margo:contact': 'attached', 'margo:contactTarget': 'Seat', 'margo:contactPoints': points(face, [0, 2, 4, 6], [0, 0, -1]) } },
+      ]));
+      return file;
+    };
+    // Yaw 120 degrees about +Y after a 2 degree pitch about +X, as a column-major 4x4 at (40, 3, -12).
+    const [cy, sy, cp, sp] = [Math.cos((2 * Math.PI) / 3), Math.sin((2 * Math.PI) / 3), Math.cos(Math.PI / 90), Math.sin(Math.PI / 90)];
+    const turned = [cy, 0, -sy, 0, sy * sp, cp, cy * sp, 0, sy * cp, -sp, cy * cp, 0, 40, 3, -12, 1];
+    const seated = car(0.0029);
+    assert.deepEqual((await auditContacts([seated])).misses, []);
+    assert.deepEqual((await auditContacts([seated], { place: { [seated]: turned } })).misses, []);
+    assert.deepEqual((await auditContacts([seated], { place: { [seated]: '40,3,-12,30' } })).misses, []);
+    const loose = car(0.006), { misses } = await auditContacts([loose], { place: { [loose]: turned } });
+    assert.deepEqual(misses.map((m) => m.name), ['Plate', 'Plate', 'Plate', 'Plate']);
+    // The cast runs along the plate's posed -z, the third column of the placement turned back.
+    for (const m of misses) assert.ok(m.direction.every((v, a) => Math.abs(v + turned[8 + a]) < 1e-6), String(m.direction));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

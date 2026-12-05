@@ -387,7 +387,7 @@ For a static set of indexed GLB meshes already resting on their supports, use Ma
 node tools/shot/contact-tag.mjs room.glb room-with-contacts.glb
 ```
 
-The tool defaults to casting down along world −Y. It chooses the only mesh without a support as the world anchor. Set `--anchor Floor` to identify the intended base, or `--direction=0,-1,0` to supply a different world direction. The tool uses the same contact distances and surface-facing check as capture. It preserves existing verified local contacts, writes at most four witnesses per newly tagged mesh, and requires each mesh in the active scene to connect to the anchor. A gap, overlap or unresolved support path fails. The output is a new GLB with the same geometry bytes and added boundary metadata. Animated, skinned, morphed, instanced and LOD meshes are outside this authoring path. Capture still verifies the current pose and contacts on each subframe. [Khronos Group, glTF 2.0 node transforms](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#transformations) · [Tomas Möller and Ben Trumbore, Fast, Minimum Storage Ray-Triangle Intersection (1997)](https://doi.org/10.1080/10867651.1997.10487468)
+The tool defaults to casting down along world −Y and writes each witness direction in its mesh's local frame, the frame the frame check turns with the posed mesh. It chooses the only mesh without a support as the world anchor. Set `--anchor Floor` to identify the intended base, or `--direction=0,-1,0` to supply a different world direction. The tool uses the same contact distances and surface-facing check as capture. It preserves existing verified local contacts, writes at most four witnesses per newly tagged mesh, and requires each mesh in the active scene to connect to the anchor. A gap, overlap or unresolved support path fails. The output is a new GLB with the same geometry bytes and added boundary metadata. Animated, skinned, morphed, instanced and LOD meshes are outside this authoring path. Capture still verifies the current pose and contacts on each subframe. [Khronos Group, glTF 2.0 node transforms](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#transformations) · [Tomas Möller and Ben Trumbore, Fast, Minimum Storage Ray-Triangle Intersection (1997)](https://doi.org/10.1080/10867651.1997.10487468)
 
 To check an asset's authored contacts before any render, audit it on the CPU:
 
@@ -397,7 +397,7 @@ node tools/shot/contact-audit.mjs train-lod0.glb line.gltf
 
 The tool decodes each model with its `margo:` tags, builds it as a film page does (no GPU work), binds its collision
 surfaces in one physics world at rest and lists every missed contact: node, instance, vertex, posed point, direction,
-signed gap to the declared receiver and the nearest other surface the point does meet along its direction, which names
+signed gap to the declared receiver (along the posed world direction) and the nearest other surface the point does meet along its direction, which names
 the receiver a wrong target should be. It prints counts by node family first; `--json` writes the list. It exits 1 when
 anything misses and 2 when the audit cannot run. Load every model the contacts name; a target in a model not given is
 listed as unresolved.

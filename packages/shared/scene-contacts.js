@@ -1,5 +1,5 @@
 import { hitsDrawnSolverContact, hitsPosedSurface, verifyPosedOverlap } from './posed-overlap.js';
-import { contactWitnessDistance, contactWitnessFacesSource, contactWitnessOrigin } from './contact-witness.js';
+import { contactDirection, contactWitnessDistance, contactWitnessFacesSource, contactWitnessOrigin } from './contact-witness.js';
 import { GROUND_EMBED_MAX, groundClaim } from './ground-claim.js';
 import { engineRegistry, isEngineRecord } from '@margoengine/math/registry';
 // Scene meshes hung on a one-instance stem scatter (@margoengine/scatter/contact-check attachToScatter): that entry's
@@ -245,6 +245,10 @@ function checkSceneContacts(engine, elapsed, audit) {
       const valid = Number.isInteger(primitive) && record && 3 * local + 2 < record.positions.length &&
         Array.isArray(direction) && direction.length === 3 && direction.every(Number.isFinite) &&
         Math.abs(Math.hypot(...direction) - 1) <= 1e-5;
+      // Authored directions are mesh-local, like the vertex they start from; the cast runs along the mesh's current
+      // posed world direction (contactDirection). An embedded sample is the one exception: rooted straight down in the
+      // world, whatever the pose, as its ground claim is.
+      const world = valid && intent.mode !== 'embedded' ? (record.matrix ? contactDirection(record.matrix, direction) : undefined) : direction;
       if (intent.mode === 'embedded') {
         // Rooted in the drawn ground at a ground-line vertex, each instance at its own posed vertex: the ground stands
         // 0 to GROUND_EMBED_MAX above it, as for a package's ground claim. Only the terrain receives an embedded object.
@@ -269,12 +273,12 @@ function checkSceneContacts(engine, elapsed, audit) {
         continue;
       }
       if (terrain && target?.model === terrain.name) {
-        if (!valid || target.node !== undefined || target.name !== undefined || target.instance !== undefined)
+        if (!valid || !world || target.node !== undefined || target.name !== undefined || target.instance !== undefined)
           throw Error('Unresolved physical contact for ' + name);
-        if (!terrain.witness(contactWitnessOrigin(record.positions, local, direction), direction, contactWitnessDistance)) {
+        if (!terrain.witness(contactWitnessOrigin(record.positions, local, world), world, contactWitnessDistance)) {
           const point = Array.from(record.positions.slice(3 * local, 3 * local + 3));
-          const gap = gapAlong(point, direction, (start, d) => terrain.witness(start, direction, d));
-          miss({ name, vertex, mode: intent.mode, target: 'terrain', point, direction, gap,
+          const gap = gapAlong(point, world, (start, d) => terrain.witness(start, world, d));
+          miss({ name, vertex, mode: intent.mode, target: 'terrain', point, direction: world, gap,
             message: `Missing ${intent.mode} contact with the terrain at ${name} vertex ${vertex} (${formatGap(gap)})` });
           continue;
         }
@@ -289,38 +293,36 @@ function checkSceneContacts(engine, elapsed, audit) {
         !Number.isInteger(primitive) ||
         !record ||
         3 * local + 2 >= record.positions.length ||
-        !Array.isArray(direction) ||
-        direction.length !== 3 ||
-        !direction.every(Number.isFinite) ||
-        Math.abs(Math.hypot(...direction) - 1) > 1e-5 ||
+        !valid ||
+        !world ||
         !receivers?.length ||
         receivers.some((r) => r.physics !== record.physics || records.includes(r))
       ) {
         if (audit && record && 3 * local + 2 < record.positions.length) {
-          miss({ name, vertex, mode: intent.mode, target, point: Array.from(record.positions.slice(3 * local, 3 * local + 3)), direction, gap: null,
+          miss({ name, vertex, mode: intent.mode, target, point: Array.from(record.positions.slice(3 * local, 3 * local + 3)), direction: world ?? direction, gap: null,
             message: `Unresolved ${intent.mode} contact at ${name} vertex ${vertex}: target ${JSON.stringify(target)} is not a drawn receiver` });
           continue;
         }
         throw Error('Unresolved physical contact for ' + name);
       }
-      const origin = contactWitnessOrigin(record.positions, local, direction);
+      const origin = contactWitnessOrigin(record.positions, local, world);
       const touching = receivers.some((r) =>
         r.body.colliders.some((c) => {
-          const hit = record.physics.raycastCollider(c, origin, direction, { maxDistance: contactWitnessDistance, solid: false });
+          const hit = record.physics.raycastCollider(c, origin, world, { maxDistance: contactWitnessDistance, solid: false });
           // Ray queries return a normal facing the ray when they leave a solid. The modeled outward face must also
           // face the origin, otherwise a plank could claim bearing from the underside of a board above it.
-          return hit && contactWitnessFacesSource(hit.normal, direction) &&
-            hitsPosedSurface(r, origin, direction, contactWitnessDistance);
+          return hit && contactWitnessFacesSource(hit.normal, world) &&
+            hitsPosedSurface(r, origin, world, contactWitnessDistance);
         }),
       );
       if (!touching) {
         const point = Array.from(record.positions.slice(3 * local, 3 * local + 3));
-        const gap = gapAlong(point, direction, (start, d) => receivers.some((r) => r.body.colliders.some((c) => {
-          const hit = record.physics.raycastCollider(c, start, direction, { maxDistance: d, solid: false });
-          return hit && contactWitnessFacesSource(hit.normal, direction);
+        const gap = gapAlong(point, world, (start, d) => receivers.some((r) => r.body.colliders.some((c) => {
+          const hit = record.physics.raycastCollider(c, start, world, { maxDistance: d, solid: false });
+          return hit && contactWitnessFacesSource(hit.normal, world);
         })));
-        miss({ name, vertex, mode: intent.mode, target, point, direction, gap,
-          message: `Missing ${intent.mode} contact at ${name} vertex ${vertex} (point ${formatVector(point)}, direction ${formatVector(direction)}, ${formatGap(gap)})` });
+        miss({ name, vertex, mode: intent.mode, target, point, direction: world, gap,
+          message: `Missing ${intent.mode} contact at ${name} vertex ${vertex} (point ${formatVector(point)}, direction ${formatVector(world)}, ${formatGap(gap)})` });
         continue;
       }
       connect(receivers, records);

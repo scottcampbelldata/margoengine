@@ -31,6 +31,8 @@ export interface BoundCollisionSurface {
   primitive: number;
   /** This surface's vertex for vertex `vertex` of its glTF primitive, or -1 when the vertex is in another part. */
   vertexAt: (vertex: number) => number;
+  /** The world matrix (node, then instance) `positions` were posed with at the last sync; authored contact directions are turned by it. */
+  matrix: Float64Array;
   witnessedContact?: NonNullable<ReturnType<typeof observeAuthoredHull>['witnessedContact']>;
 }
 
@@ -264,7 +266,7 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
         records.push(row);
         surfaces.push({
           sync, body, physics, positions: xyz, indices, closed, version: () => row.poseVersion, changed: () => row.moved, simulated,
-          primitive, vertexAt,
+          primitive, vertexAt, matrix: row.last,
           witnessedContact: live?.witnessedContact,
         });
       }
