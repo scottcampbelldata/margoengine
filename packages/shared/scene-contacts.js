@@ -1,5 +1,7 @@
 import { hitsDrawnSolverContact, hitsPosedSurface, verifyPosedOverlap } from './posed-overlap.js';
 import { contactWitnessDistance, contactWitnessFacesSource, contactWitnessOrigin } from './contact-witness.js';
+import { GROUND_EMBED_MAX, groundClaim } from './ground-claim.js';
+import { isEngineRecord } from '@margoengine/math/registry';
 
 /**
  * The drawn receiving node a contact target names: `node` by index, or `name` by unique object name, a level-of-detail
@@ -22,12 +24,28 @@ function receiverOf(drawn, model, target) {
 }
 
 /** Verify currently posed model contacts and, with elapsed shot time, the full expected solver history. */
+const boxes = new WeakMap();
+/** A geometry's local box [minX, minY, minZ, maxX, maxY, maxZ] from its stored vertices (stride 6). */
+function localBox(geometry) {
+  let box = boxes.get(geometry);
+  if (box) return box;
+  const v = geometry?.vertices;
+  if (!v?.length) throw Error('A ground-claimed mesh has no geometry');
+  box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < v.length; i += 6)
+    for (let a = 0; a < 3; a++) {
+      box[a] = Math.min(box[a], v[i + a]);
+      box[a + 3] = Math.max(box[a + 3], v[i + a]);
+    }
+  boxes.set(geometry, box);
+  return box;
+}
+
 export function verifyGLTFSceneContacts(engine, elapsed) {
   if (!engine?.scene?.meshes || !engine.store?.hidden) throw Error('No Margo scene for frame collision verification');
   if (elapsed !== undefined && (!Number.isFinite(elapsed) || elapsed < 0)) throw Error('Invalid physical frame time');
   const sources = globalThis[Symbol.for('margoengine.mesh-sources.v1')];
-  // Meshes a package rooted in the terrain (shared/ground-claim.js): each claim is met against the contact terrain.
-  const claims = globalThis[Symbol.for('margoengine.ground-claims.v1')];
+  // Meshes a package rooted in the terrain (shared/ground-claim.js): each issued claim is met against the contact terrain.
   const claimed = [];
   const bindings = globalThis[Symbol.for('margoengine.model-collision-surfaces.v2')];
   // The drawn terrain bound by @margoengine/terrain/contact: the world anchor, met by samples that target its name.
@@ -51,11 +69,11 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
     if (index >= 0) continue;
     const source = sources?.get(mesh);
     if (!source && !mesh.geometry) continue;
-    const claim = claims?.get(mesh);
+    const claim = groundClaim(mesh);
     if (claim) {
+      if (!isEngineRecord(claim)) throw Error('A ground claim was not issued by its package: ' + mesh.name);
       if (source) throw Error('A ground-claimed mesh also has a model mesh source: ' + mesh.name);
       claimed.push({ mesh, claim });
-      surfaces++;
       continue;
     }
     if (!source?.primitives?.length || source.model?.disposed)
@@ -129,23 +147,32 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
       rolling.push({ model, records: groups[0], intent, name: mesh.name, matrix: source.primitives[0].node.matrix });
     } else throw Error('Missing supported model contact mode for ' + mesh.name);
   }
-  if (!surfaces) throw Error('No physical surfaces verified on this frame');
-  if (ground) fixed.add(ground);
-  // Rooted meshes: from each ring point `embed` above its ground line, down `2 * embed`, the drawn terrain is met.
+  // Rooted meshes: the ring lies on the mesh's own lowest level and inside its footprint, the mesh stands upright, and
+  // from each ring point GROUND_EMBED_MAX up, down GROUND_EMBED_MAX, the drawn terrain is met: the ground stands 0 to
+  // GROUND_EMBED_MAX above the point. A floating mesh misses, as does a buried one. Each counts only once met.
   for (const { mesh, claim } of claimed) {
     if (!terrain) throw Error('Unresolved ground claim for ' + mesh.name + ': the scene has no contact terrain');
-    const m = mesh.matrix, ring = claim.ring, down = [0, -1, 0];
+    const box = localBox(mesh.geometry), m = mesh.matrix, ring = claim.ring, down = [0, -1, 0];
+    const scale = Math.hypot(m[4], m[5], m[6]);
+    if (!(scale > 0) || Math.abs(m[4]) > 1e-4 * scale || Math.abs(m[6]) > 1e-4 * scale || m[5] <= 0)
+      throw Error('A ground-claimed mesh is not upright: ' + mesh.name);
     for (let k = 0; k < ring.length; k += 3) {
       const x = ring[k], y = ring[k + 1], z = ring[k + 2];
+      const slack = 1e-5 * Math.max(box[3] - box[0], box[4] - box[1], box[5] - box[2], 1e-6);
+      if (y > box[1] + slack || x < box[0] - slack || x > box[3] + slack || z < box[2] - slack || z > box[5] + slack)
+        throw Error('A ground claim point lies off the bottom of ' + mesh.name + ': point ' + k / 3);
       const origin = [
         m[0] * x + m[4] * y + m[8] * z + m[12],
-        m[1] * x + m[5] * y + m[9] * z + m[13] + claim.embed,
+        m[1] * x + m[5] * y + m[9] * z + m[13] + GROUND_EMBED_MAX,
         m[2] * x + m[6] * y + m[10] * z + m[14],
       ];
-      if (!terrain.witness(origin, down, 2 * claim.embed))
+      if (!terrain.witness(origin, down, GROUND_EMBED_MAX))
         throw Error('Missing embedded contact with the terrain at ' + mesh.name + ' ground point ' + k / 3);
     }
+    surfaces++;
   }
+  if (!surfaces) throw Error('No physical surfaces verified on this frame');
+  if (ground) fixed.add(ground);
   function connect(receiver, dependent) {
     let dependents = supportedBy.get(receiver);
     if (!dependents) supportedBy.set(receiver, dependents = new Set());

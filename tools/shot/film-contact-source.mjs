@@ -2,7 +2,6 @@
 // dependencies, including inline scripts in shot pages, before the runner opens a GPU or consumes cached frames.
 import { readFileSync, realpathSync, existsSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {checkPackagePicture} from './package-picture.mjs';
@@ -81,11 +80,13 @@ function inspect(entry, hashes) {
     }
     visit(parsed.program);
     checkPackagePicture(parsed.program,reject,(name,instancing)=>recordAsset(assetPath(dirname(resolve(entry)),name),true,instancing));
+    // Every module a film runs is parsed here: an engine package (@margoengine/*, node:) or a repository file named
+    // by a relative or root-relative path, parsed like any other. data:, blob:, http(s):, file: and any other scheme or bare name is refused.
     for(const id of dependencies){
       if(builtin.test(id))continue;
-      if(!id.startsWith('.')&&!id.startsWith('/')&&!id.startsWith('file:'))continue;
+      if(!/^(?:\.\.?\/|\/(?!\/))/.test(id))throw Error(path+': Cannot check a module outside the repository: '+id);
       const raw=id.split(/[?#]/)[0];
-      const file=raw.startsWith('file:')?fileURLToPath(raw):raw.startsWith('/')?resolve(engineRoot,'.'+raw):resolve(dirname(path),raw);
+      const file=raw.startsWith('/')?resolve(engineRoot,'.'+raw):resolve(dirname(path),raw);
       if(!extname(file) || scripts.test(file))check(file);
     }
   }

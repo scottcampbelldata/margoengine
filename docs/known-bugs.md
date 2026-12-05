@@ -28438,6 +28438,35 @@ voxel path tracer is excluded on this hardware (hardware check).
 
 ## Open defects
 
+### Open 2026-12-05: Last Train's hero conifers have no engine contact claim (KB-LT-HERO-CONTACT1, biomes)
+
+- **Repro:** render a Last Train forest shot whose camera passes within 2.5 m of a tree (`plantConiferStands(...).heroes`):
+  the frame check stops with `Missing model-owned collision for drawn mesh` for the hero's twig or needle mesh.
+- **Cause:** the hero's twigs and needles are scene meshes that hang on the stem the GPU stand draws; they never reach
+  the ground, so a ground claim (`packages/shared/ground-claim.js`) does not fit them, and the stem itself is a plugin
+  draw the verifier does not see. b64c93bed4 claimed them as grounded; the review found the claim was not bound to
+  their geometry and was withdrawn.
+- **Fix:** the stand claims each GPU stem instance on the terrain, and the hero's twig and needle meshes carry an
+  attachment claim to that grounded stem, both checked by the verifier (film-contact-coverage.md, section 5).
+
+### Open 2026-12-05: the production-water test imports dist modules the build does not emit (KB-WATER-TESTDIST1, water)
+
+- **Repro:** `node scripts/build-modern.js --only=water`, then `node --test packages/water/test/production-water.test.js`:
+  `ERR_MODULE_NOT_FOUND ... packages/water/dist/surface-effects.js`.
+- **Cause:** `surface-effects` and `flood-silt` are not export entries of `@margoengine/water`, so the bundled build
+  emits them only as hashed chunks (`surface-effects-<hash>.js`); the test imports the unhashed names.
+- **Fix:** import them through an entry that re-exports them, or test them from the entries that use them.
+
+### Open 2026-12-05: any partial build marks the kernel wasm files modified (KB-BUILD-WASMEOL1, build)
+
+- **Repro:** on a Windows checkout with `core.autocrlf`, `node scripts/build-modern.js --only=math`; `git status` then
+  lists `packages/core/src/wasm.ts`, `packages/kernel/wasm.json` and `packages/physics/src/wasm*.ts` as modified, and
+  `git diff` shows no change.
+- **Cause:** every build, even of a package that has no Wasm, rebuilds the physics kernel and rewrites those generated
+  files with LF endings over the CRLF working copies; the content is the same.
+- **Fix:** write generated files only when their normalised content changes, and skip the kernel step in an `--only`
+  build that does not name a kernel package.
+
 ### Open: Last Train explainer and graphics-page meshes have no physical owner yet (KB-LT-EXPLAINER-CONTACT1)
 
 - **Repro:** render `last-train-explainers.html?explainer=c15-machine-room` (or `c16-articulated`), or

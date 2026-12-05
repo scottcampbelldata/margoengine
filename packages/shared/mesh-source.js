@@ -1,6 +1,6 @@
-// Independently bundled optional packages must see the same weak registry (registry.js: fixed at load, never forged).
+// Independently bundled optional packages must see the same weak registry (@margoengine/math/registry: fixed at load, never forged).
 // Core never imports this module; the stage only reads existing source records.
-import { engineRegistry } from './registry.js';
+import { engineRegistry } from '@margoengine/math/registry';
 const sources = engineRegistry(Symbol.for('margoengine.mesh-sources.v1'));
 
 // What a package keeps of a core geometry beyond core's 24-byte vertices: `uv` per vertex, and the `caster` fields a shadow

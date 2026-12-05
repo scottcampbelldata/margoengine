@@ -1,4 +1,4 @@
-// The contact registries and frame verifiers are fixed on globalThis by their packages at load (shared/registry.js),
+// The contact registries and frame verifiers are fixed on globalThis by their packages at load (@margoengine/math/registry),
 // and the frame check calls its own references to the package verifiers (tools/shot/physical-frame.mjs). Planted
 // defects: film code redefining the verifier, a registry pre-seeded before the package loads, and a verifier global
 // that is not the package's own function.
@@ -34,6 +34,9 @@ for (const [name, seed] of [
   ['a locked forged verifier', `Object.defineProperty(globalThis, Symbol.for('margoengine.verify-scene-contacts.v1'), { value: () => 1 })`],
   ['a forged registry object', `Object.defineProperty(globalThis, Symbol.for('margoengine.model-collision-surfaces.v2'), { value: { get: () => [], has: () => true, set() {} } })`],
   ['a writable WeakMap registry', `globalThis[Symbol.for('margoengine.mesh-sources.v1')] = new WeakMap()`],
+  // Film code that ran first and kept its own handle on a locked, genuine WeakMap.
+  ['a locked WeakMap registry defined first', `Object.defineProperty(globalThis, Symbol.for('margoengine.mesh-sources.v1'), { value: new WeakMap() })`],
+  ['a locked ground-claim registry defined first', `Object.defineProperty(globalThis, Symbol.for('margoengine.ground-claims.v1'), { value: new WeakMap() })`],
   ['a forged terrain registry', `Object.defineProperty(globalThis, Symbol.for('margoengine.scene-terrain-contacts.v1'), { value: Object.assign(new WeakMap(), { get: () => ({}) }) })`],
 ]) {
   test('a package refuses to load over ' + name, () => {

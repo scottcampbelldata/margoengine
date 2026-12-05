@@ -102,11 +102,6 @@ export const heroGeometryBytes: (g: {
     readonly indices: ArrayLike<number>;
 }) => number;
 
-export function heroGroundClaim(placed: ArrayLike<number>, ground: number, butt: number): {
-    ring: number[];
-    embed: number;
-};
-
 export function matrixQuaternion(m: ArrayLike<number>, scale: number): [number, number, number, number];
 
 export function plantConiferStands(engine: EngineKernel, options: ConiferStandsOptions): Promise<ConiferStands>;

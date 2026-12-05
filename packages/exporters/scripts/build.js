@@ -25,7 +25,6 @@ execFileSync(
 // Ship the small registry with the package. Its global symbol shares identity
 // with the loader even when the two packages were built independently.
 await copyFile(resolve(repository, 'packages/shared/mesh-source.js'), resolve(dist, 'mesh-source.js'));
-await copyFile(resolve(repository, 'packages/shared/registry.js'), resolve(dist, 'registry.js'));
 const scene = resolve(dist, 'scene.js');
 await writeFile(scene, (await readFile(scene, 'utf8')).replace('../../shared/mesh-source.js', './mesh-source.js'));
 // The untrusted-JSON parser ships the same way (splitGLB parses caller files with it).

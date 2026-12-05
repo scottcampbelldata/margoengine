@@ -25,7 +25,6 @@ execFileSync(
 await packageDeclarations(root);
 // Keep the registry inside the published package; Symbol.for shares it with independently bundled loaders.
 await copyFile(resolve(repository, 'packages/shared/mesh-source.js'), resolve(dist, 'mesh-source.js'));
-await copyFile(resolve(repository, 'packages/shared/registry.js'), resolve(dist, 'registry.js'));
 for (const name of ['raycaster.js', 'snapshot-source.js']) {
   const file = resolve(dist, name);
   await writeFile(file, (await readFile(file, 'utf8')).replace('../../shared/mesh-source.js', './mesh-source.js'));

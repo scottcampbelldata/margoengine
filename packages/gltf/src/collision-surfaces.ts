@@ -11,7 +11,7 @@ import { instanceMatrix } from '../../shared/instances.js';
 import { posedVertices } from '../../shared/pose-source.js';
 import { hiddenInTree } from '../../shared/visibility.js';
 import { margoError } from '../../shared/errors.js';
-import { engineFunction, engineRegistry } from '../../shared/registry.js';
+import { engineFunction, engineRegistry } from '@margoengine/math/registry';
 import { physicsMaterial, type PhysicsMaterialDocument } from './physics-material.js';
 import { observeAuthoredHull } from './live-rigid-boundary.js';
 import type { PBRModel, PBRPrimitive } from './pbr.js';
@@ -34,7 +34,7 @@ export interface BoundCollisionSurface {
   witnessedContact?: NonNullable<ReturnType<typeof observeAuthoredHull>['witnessedContact']>;
 }
 
-// Both are fixed on globalThis when this module loads (shared/registry.js), before any film code runs.
+// Both are fixed on globalThis when this module loads (@margoengine/math/registry), before any film code runs.
 const collisionSurfaces = engineRegistry<readonly BoundCollisionSurface[]>(Symbol.for('margoengine.model-collision-surfaces.v2'));
 engineFunction(Symbol.for('margoengine.verify-scene-contacts.v1'), verifyGLTFSceneContacts);
 /** @internal Keep the renderer and physics entry points on the same live model bindings. */

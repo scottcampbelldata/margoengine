@@ -7,7 +7,7 @@
 // Heightfield ray and normal tests follow Ericson, Real-Time Collision Detection (2004), ch. 5.
 import type { EngineKernel } from '@margoengine/core';
 import { MargoError } from '@margoengine/math/errors';
-import { engineRegistry } from '../../shared/registry.js';
+import { engineRegistry } from '@margoengine/math/registry';
 
 /**
  * What a contact terrain needs, in scene coordinates: the height of the ground drawn at (x, z) this frame, undefined
@@ -41,7 +41,7 @@ export interface TerrainContacts extends Disposable {
   dispose(): void;
 }
 
-// Fixed on globalThis when this module loads (shared/registry.js), before any film code runs.
+// Fixed on globalThis when this module loads (@margoengine/math/registry), before any film code runs.
 const contactRegistry = engineRegistry<TerrainContacts>(Symbol.for('margoengine.scene-terrain-contacts.v1'));
 function registry(): WeakMap<object, TerrainContacts> {
   return contactRegistry;

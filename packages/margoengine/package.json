@@ -3047,6 +3047,10 @@
       "types": "./dist/math/errors.d.ts",
       "import": "./dist/math/errors.js"
     },
+    "./math/registry": {
+      "types": "./dist/math/registry.d.ts",
+      "import": "./dist/math/registry.js"
+    },
     "./math/mesh": {
       "types": "./dist/math/mesh.d.ts",
       "import": "./dist/math/mesh.js"

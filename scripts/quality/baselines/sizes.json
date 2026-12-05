@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25734038,
+  "total": 25734710,
   "history": [
     {
       "date": "2026-10-24",
@@ -17791,6 +17791,12 @@
       "commit": "this commit",
       "reason": "@margoengine/materials/graphic removed: a film could mark any mesh visual-only through it (review of 4f163b0b03). Graphics-only shots are declared in the shot file instead; real objects stay assets.",
       "grew": 0
+    },
+    {
+      "date": "2026-12-05",
+      "commit": "this commit",
+      "reason": "@margoengine/math/registry: the one module instance that fixes the engine's contact registries and verifiers on globalThis and brands issued claims (416 B measured)",
+      "grew": 672
     }
   ],
   "items": {
@@ -19904,6 +19910,7 @@
     "margoengine": 308,
     "margoengine/game": 946,
     "margoengine/viz": 800,
-    "margoengine/web": 577
+    "margoengine/web": 577,
+    "@margoengine/math/registry": 672
   }
 }

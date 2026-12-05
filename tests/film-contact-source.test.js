@@ -46,6 +46,19 @@ test('film builds reject local geometry, contact decisions and pass flags throug
     ["export const k=globalThis.Symbol.for('x');",/Symbol reached through an object/],
     ["export const k=[Symbol][0].for('x');",/Symbol used as a value/],
     ["export const k=Symbol.keyFor(globalThis.s);",/computed registry key/],
+    // Every module a film runs is parsed: no scheme, bare third-party name or path outside the repository.
+    ["export * from 'data:text/javascript,globalThis.x=1';",/module outside the repository/],
+    ["export * from 'https://example.com/x.js';",/module outside the repository/],
+    ["export const m=await import('blob:http://127.0.0.1/1');",/module outside the repository/],
+    ["export * from 'file:///C:/x.js';",/module outside the repository/],
+    ["export * from 'lodash';",/module outside the repository/],
+    ["export * from '//example.com/x.js';",/module outside the repository/],
+    ["import {engineRegistry} from '@margoengine/math/registry';",/contact registry \(@margoengine\/math\/registry\)/],
+    ["import {engineRecord} from 'margoengine/math/registry';",/contact registry/],
+    // Any engine registry key, listed or not.
+    ["export const k=Symbol.for('margoengine.some-future-registry');",/contact registry \(margoengine.some-future-registry\)/],
+    ["export const w=new Worker('./w.js',{type:'module'});",/run in a Worker/],
+    ["importScripts('./w.js');",/run in a worker/],
     ["export const m=await import('../../'+'packages/shared/mesh-source.js');",/package-internal module|computed module import/],
     ["export const m=await import(['..','..','packages','shared','x.js'].join('/'));",/package-internal module|computed module import/],
   ]){

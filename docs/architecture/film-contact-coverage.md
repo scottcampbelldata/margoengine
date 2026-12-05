@@ -94,24 +94,30 @@ could call reopened the exemption Scott banned, so it was removed before any fil
   early return.
 - The frame evidence seals the declaration with the frame (`tools/shot/capture-record.mjs`): a 0-surface frame without
   `graphicsOnly`, or a sealed frame with the flag added or dropped, fails; `encode.mjs` and the film manifest carry it.
-- The registries and verifiers cannot be replaced or forged (2026-12-05 review). Each owning package fixes its globals
-  when its module loads, before film code runs (`packages/shared/registry.js`): `mesh-sources`, `geometry-surfaces`,
-  `model-collision-surfaces`, `scene-terrain-contacts`, `ground-claims` as non-writable, non-configurable WeakMaps; `verify-scene-contacts`
-  (`@margoengine/gltf/physics`) and `verify-production-water` (`@margoengine/water/production`) as frozen functions. A
-  slot found already defined must be such a property holding a plain WeakMap, or the very same function; anything else
-  (a pre-seeded lookalike, a writable slot) throws `Forged engine registry` or `Forged engine verifier` at load. The
-  frame check never calls what it finds on globalThis: the render realm imports the verifier modules itself, by the
-  page URL their own imports resolve to (`packageVerifierUrls`), and the installed global must be that function
-  (`The installed verify-scene-contacts verifier is not its package's own` otherwise). The entries of a WeakMap
-  registry stay writable by design, since several package bundles share one; reaching one needs its key, which the
-  source gate below keeps out of film code.
+- The registries and verifiers cannot be replaced or forged (2026-12-05 reviews). One module instance owns them all,
+  `@margoengine/math/registry`: every package that uses a registry declares `@margoengine/math` and imports that entry
+  (none bundles or copies it), and it defines each global as a non-writable, non-configurable property when the owning
+  package loads: `mesh-sources`, `geometry-surfaces`, `model-collision-surfaces`, `scene-terrain-contacts`,
+  `ground-claims` as WeakMaps; `verify-scene-contacts` (`@margoengine/gltf/physics`) and `verify-production-water`
+  (`@margoengine/water/production`) as frozen functions. It accepts only slots it created itself, so a lookalike
+  defined by code that ran first, even a locked, genuine WeakMap a film kept a handle on, throws `Forged engine
+  registry` or `Forged engine verifier` at load (a page holding two copies of the module fails the same way). Records
+  such as ground claims are issued through its `engineRecord` brand, and the check accepts only issued ones. The frame
+  check never calls what it finds on globalThis: the render realm imports the verifier modules itself, by the page URL
+  their own imports resolve to (`packageVerifierUrls`), and the installed global must be that function
+  (`The installed verify-scene-contacts verifier is not its package's own` otherwise).
 - The film gate (`tools/shot/package-picture.mjs`) constant-folds string concatenation, literal-only template literals,
-  `Array#join` and `concat` before matching any `margoengine.<name>.v<n>` registry key as a substring, and rejects a
+  `Array#join` and `concat` before matching any `margoengine.<name>.v<n>` registry key as a substring, refuses every
+  `Symbol.for` of a `margoengine.` key (a registry added later is covered without a list) and any import of
+  `math/registry`, and rejects a
   `Symbol.for` or dynamic `import()` whose argument does not fold to a literal, symbol reflection
   (`getOwnPropertySymbols`, `Reflect.ownKeys`) and any relative import into `packages/` or `shared/`. `Symbol` may only
   be called or read for a well-known symbol; an alias, a computed member, `globalThis.Symbol`, or `Symbol.for` /
   `Symbol.keyFor` used other than as a direct call with a static string (`.call`, `.apply`, `.bind`, `Reflect.apply`)
-  is refused.
+  is refused. Every module a film runs is parsed: an import must be an `@margoengine/*` or `node:` package or a relative
+  or root-relative path; `data:`, `blob:`, `http(s):`, `file:`, protocol-relative and bare third-party specifiers are
+  refused (`tools/shot/film-contact-source.mjs`), as are `new Worker`, `new SharedWorker`, `importScripts` and service
+  workers. Pages allow only module or classic scripts with a plain local `src` (no import maps, no remote scripts).
 
 Consequence for explainers and graphics pages: ground planes, walls, panels, plaster maps, model tracks, trees and houses
 built with `createMesh` in a film are physical-looking geometry. They become Blender assets with contact tags (a gallery
@@ -137,14 +143,18 @@ claim is checked, not assumed. Grass blades use one ring point (their root) and 
 The same mode serves glTF assets: `margo:contact = embedded`, `margo:embed = <metres>`, `margo:contactPoints` at ground
 line vertices, target terrain or another receiver. Instanced glTF rocks get one claim per instance.
 
-As built (2026-12-05, first part): `packages/shared/ground-claim.js` (`setGroundClaim(mesh, owner, ring, embed)`, key
-`margoengine.ground-claims.v1`, rejected in film source by the film gate). The verifier counts a claimed scene mesh as a
-surface and checks every ring point against the bound contact terrain (`TerrainContacts.witness`, the drawn clipmap); no
-terrain, a floating or a buried mesh, or a claimed mesh that also has a model mesh source, fails. The first owner is
-`@margoengine/biomes/conifer-stands`: each hero's twig and needle meshes claim eight points round the stem butt at
-`coniferStemRadius(0, ...)`, with the embed from the placement's own ground height. Not yet built: claims for the GPU
-stem, needle and grass scatters (they draw as plugins, not scene meshes, so the verifier does not see them yet) and the
-`margo:contact = embedded` glTF tag.
+As built (2026-12-05): `packages/shared/ground-claim.js` (`setGroundClaim(mesh, owner, ring)`, key
+`margoengine.ground-claims.v1`). A claim is a ring of mesh-local points and carries no tolerance: the verifier requires
+every point on the mesh's own lowest level and inside its footprint (from its stored vertices), the mesh upright (its up
+column +y within 1e-4), and the drawn ground 0 to `GROUND_EMBED_MAX` (0.5 m, one engine constant) above each point,
+cast through `TerrainContacts.witness`. A floating mesh fails whatever its producer sampled; a buried, tilted or forged
+claim, a ring off the mesh's bottom, a claimed mesh that also has a model mesh source, or a scene with no contact
+terrain fails. A claimed mesh counts as a surface only once its ring is met.
+
+Not yet built: no package issues claims yet. The conifer-stand heroes' twig and needle meshes hang on a stem that the
+GPU stand draws, so they do not reach the ground and cannot carry a ground claim; they need an attachment claim to a
+grounded stem (KB-LT-HERO-CONTACT1). Also open: claims for the GPU stem, needle and grass scatters (plugins, not scene
+meshes) and the `margo:contact = embedded` glTF tag.
 
 ## 6. D. Rail-driven movers (`@margoengine/cinematic/rail` contact binding)
 

@@ -29,6 +29,12 @@ const name = (n) => n?.name ?? n?.value;
 // key must be a static string, so a built key or path is checked as the string it builds.
 const internalModules = /(?:^|\/)packages\/|(?:^|\/)shared\//;
 const registryKeys = /margoengine\.[\w-]+\.v\d/;
+// Every engine registry key starts `margoengine.`: a film's Symbol.for of such a key is refused whatever its name, so a
+// registry added later is covered without a list. The registry module itself is engine-only.
+const registryPrefix = 'margoengine.';
+const engineOnlyImport = /^(?:@margoengine\/|margoengine\/)(?:[\w-]+\/)*math\/registry$/;
+// Code a film would run outside its module graph, where this gate cannot parse it.
+const workers = new Set(['Worker', 'SharedWorker']);
 const symbolReflection = new Set(['getOwnPropertySymbols', 'ownKeys']);
 /** The string `n` always evaluates to, when it is built only from literals; else undefined. */
 function fold(n) {
@@ -73,7 +79,7 @@ function fold(n) {
       return undefined;
   }
 }
-// `Symbol` is a second layer behind the registries the packages fix at load (shared/registry.js): it may only be
+// `Symbol` is a second layer behind the registries the packages fix at load (@margoengine/math/registry): it may only be
 // called, or read for a well-known symbol (`Symbol.iterator`); `Symbol.for` and `Symbol.keyFor` only as a direct call
 // with a static string. An alias, a computed member, `.call`/`.apply`/`.bind`, `Reflect.apply` or `globalThis.Symbol`
 // would hide the key, so each is refused.
@@ -96,6 +102,7 @@ export function checkPackagePicture(program, reject, asset) {
         if (n.type === 'ImportExpression' && src === undefined) reject(n, 'Cannot verify a computed module import');
         if (typeof src === 'string' && physicsEntries.test(src)) reject(n, 'Film-local collision geometry (physics kernel or joint entry)');
         if (typeof src === 'string' && internalModules.test(src)) reject(n, 'Film-local contact registry (package-internal module ' + src + ')');
+        if (typeof src === 'string' && engineOnlyImport.test(src)) reject(n, 'Film-local contact registry (' + src + ')');
         for (const s of n.specifiers ?? []) {
           const imported = name(s.imported ?? s.local);
           if (src === '@margoengine/gltf/pbr' && imported === 'loadGLTF') loaders.add(s.local.name);
@@ -118,7 +125,11 @@ export function checkPackagePicture(program, reject, asset) {
           reject(shape, 'Film-local collision geometry');
         break;
       }
+      case 'NewExpression':
+        if (n.callee?.type === 'Identifier' && workers.has(n.callee.name)) reject(n, 'Cannot verify film code run in a ' + n.callee.name);
+        break;
       case 'Identifier':
+        if (n.name === 'importScripts' || n.name === 'serviceWorker') reject(n, 'Cannot verify film code run in a worker');
         if (n.name === 'Symbol' && !allowedSymbol.has(n)) reject(n, 'Cannot verify a computed registry key (Symbol used as a value)');
         break;
       case 'VariableDeclarator':
@@ -158,6 +169,7 @@ export function checkPackagePicture(program, reject, asset) {
         if (isSymbolMember(n.callee) && registryLookups.has(memberName(n.callee))) {
           if (n.callee.computed || n.arguments.length !== 1 || fold(n.arguments[0]) === undefined)
             reject(n, 'Cannot verify a computed registry key');
+          else if (fold(n.arguments[0]).startsWith(registryPrefix)) reject(n, 'Film-local contact registry (' + fold(n.arguments[0]) + ')');
           else allowedLookup.add(n.callee);
         }
         if (n.callee.type === 'MemberExpression' && symbolReflection.has(n.callee.computed ? fold(n.callee.property) : n.callee.property.name))
