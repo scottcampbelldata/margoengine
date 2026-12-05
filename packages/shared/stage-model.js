@@ -1,6 +1,6 @@
 // A model a stage feature entry imported (addGLTF in @margoengine/stage, addCAD in @margoengine/cad), wrapped as the
 // stage's LoadedModel: its world bounds, its raw GPU buffers, and the load options and placing both entries share.
-import { meshTriangles } from './mesh-source.js';
+import { meshTriangles } from './mesh-triangles.js';
 import { fault, typeError } from './errors.js';
 
 /** World-space bounds (min xyz, max xyz) of `meshes` into `output`; `visibleOnly` skips hidden meshes. */

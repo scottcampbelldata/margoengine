@@ -1,6 +1,6 @@
 # Margo Engine
 
-A WebGPU engine for the web. Core and stage are 25,224 bytes gzip (about 25 KB), and every other package is opt-in.
+A WebGPU engine for the web. Core and stage are 25,213 bytes gzip (about 25 KB), and every other package is opt-in.
 
 [Event Horizon](https://demos.margoengine.com/event-horizon/) ·
 [Newton's Cradle](https://demos.margoengine.com/newtons-cradle/) ·
@@ -14,7 +14,7 @@ A WebGPU engine for the web. Core and stage are 25,224 bytes gzip (about 25 KB),
 **[Build something in 5 minutes: a textured, lit scene with shadows and picking](#build-something-in-5-minutes)** ·
 [Start here: guides by goal](docs/start-here.md) · [Demos](#demos)
 
-The core and the stage together are 25,224 bytes gzip, Wasm kernel and WebGPU backend included. Everything else
+The core and the stage together are 25,213 bytes gzip, Wasm kernel and WebGPU backend included. Everything else
 (glTF, shadows, physics, post effects) is a separate package you import only if you use it.
 
 ## Build something in 5 minutes
@@ -365,7 +365,7 @@ each one compares with native WebGPU. The smaller `@margoengine/webgl2-compat/pr
 
 | Bundle | gzip | raw |
 | --- | --- | --- |
-| core + stage (`import { createStage } from 'margoengine'`) | 25,224 B | 62,113 B |
+| core + stage (`import { createStage } from 'margoengine'`) | 25,213 B | 61,991 B |
 
 Recorded in [entry-sizes.json](examples/package-benchmarks/results/entry-sizes.json), along with
 the size of every other package entry. `npm run measure:size` bundles the entry with Vite, minified the same way as

@@ -1,5 +1,5 @@
 // Independently bundled optional packages must see the same weak registry (@margoengine/math/registry: fixed at load, never forged).
-// Core never imports this module; the stage only reads existing source records.
+// Core never imports this module; the stage root reads source records through ./mesh-triangles.js only.
 import { engineRegistry } from '@margoengine/math/registry';
 const sources = engineRegistry(Symbol.for('margoengine.mesh-sources.v1'));
 
@@ -27,17 +27,8 @@ export function meshSource(mesh) {
   const source = mesh && sources.get(mesh);
   return source && !source.model.disposed ? source : undefined;
 }
-export function meshTriangles(mesh) {
-  if (mesh?.geometry) return { kind: 'core', geometry: mesh.geometry };
-  const source = mesh && sources.get(mesh);
-  if (!source || source.model.disposed) return null;
-  try {
-    mesh.check?.();
-  } catch {
-    return null;
-  }
-  return { kind: 'pbr', source };
-}
+// Through this module the registry has defined (or refused) the slot it reads.
+export { meshTriangles } from './mesh-triangles.js';
 
 /**
  * The triangles of gltf/pbr primitives (20-float vertices) in one list: positions (and normals with `normals`) per
