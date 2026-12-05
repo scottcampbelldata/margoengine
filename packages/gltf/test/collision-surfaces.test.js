@@ -90,3 +90,39 @@ test('model-authored surface collisions follow the rendered pose, ancestors and 
   assert.throws(()=>bindGLTFCollisionSurfaces(model,world),/authored own-mesh/);
   assert.equal(world.getBodies().length,0);
 });
+
+// KHR_physics_rigid_bodies: a kinematic body has infinite mass and follows its animated node, so a triangle mesh is a
+// valid collider for it (a train car's own mesh). Only a dynamic body with a triangle mesh is refused, and one error
+// names every refused node so an asset is fixed in one pass.
+test('a kinematic own-mesh collider binds and follows its node; dynamic trimesh and filtered colliders are all named', async () => {
+  await Physics.load();
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const vertices = new Float32Array(60);
+  [[-1, 0, -1], [-1, 0, 1], [1, 0, -1]].forEach((p, i) => vertices.set(p, i * 20));
+  const made = (motion, extra = {}) => ({ mesh: 0, extensions: { KHR_physics_rigid_bodies: { motion, collider: { geometry: { mesh: 0 }, ...extra } } } });
+  const model = (nodes) => ({
+    engine: { store: { tick() {}, hidden: nodes.map(() => false), parents: nodes.map(() => -1) } },
+    asset: { doc: { nodes } },
+    primitives: nodes.map((_, i) => ({
+      node: { id: i, matrix: Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1), name: 'car' + i },
+      nodeIndex: i, vertices, indices: Uint32Array.of(0, 1, 2), definition: {},
+    })),
+  });
+  const train = model([made({ isKinematic: true })]);
+  const binding = bindGLTFCollisionSurfaces(train, world);
+  try {
+    assert.equal(world.raycast([-.5, 5, -.5], [0, -1, 0], { maxDistance: 10 })?.point[1], 0);
+    train.primitives[0].node.matrix[13] = 2;
+    binding.sync();
+    assert.equal(world.raycast([-.5, 5, -.5], [0, -1, 0], { maxDistance: 10 })?.point[1], 2);
+  } finally { binding.dispose(); }
+  const bad = model([
+    made({}), made({ isKinematic: false }), made({ isKinematic: true, linearVelocity: [1, 0, 0] }),
+    made({ isKinematic: true }, { collisionFilter: 0 }), made({ isKinematic: true }),
+  ]);
+  assert.throws(() => bindGLTFCollisionSurfaces(bad, world), (error) =>
+    error.code === 'unsupported' && /on 4 nodes: car0, car1, car2, car3$/.test(error.message));
+  const many = model(Array.from({ length: 23 }, () => made({})));
+  assert.throws(() => bindGLTFCollisionSurfaces(many, world), /on 23 nodes: car0,.* car19, and 3 more$/);
+  assert.equal(world.getBodies().length, 0);
+});

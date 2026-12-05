@@ -142,6 +142,11 @@ notes one change's size or behaviour and its evidence. Every number has a row in
   limits still apply. The contact solver takes 2–256 ordered joints, with positive uniform ancestor scales.
   Distances and angles are measured after blending. Standalone joint limits can cover up to 65,536 joints in
   the pose. See [rigging](../packages/rigging/README.md).
+- Kinematic glTF collision surfaces (2026-12-05). `bindGLTFCollisionSurfaces` binds an own-mesh triangle collider on a
+  `motion.isKinematic: true` node by refitting a fixed deformable mesh to the node's current pose at each `sync()`. It
+  passes no surface velocity, so a dynamic body resting on a moving kinematic surface is not carried by friction, and a
+  kinematic motion with authored velocities is refused. Dynamic bodies with triangle-mesh colliders stay refused; use a
+  convex hull or `margo:collider = "decomposition"`. See [glTF](../packages/gltf/README.md#model-authored-collision-surfaces).
 - Coral colonies (2026-11-23). The optional CPU generator builds a connected surface at 48–128 samples along
   its longest axis. Colonies scale by a 0.01–30 m diameter. Finer structure beyond the sampled detail requires
   a normal map or a close-up asset. See [procedural coral](../packages/procedural/README.md#coral-colonies-margoengineproceduralcoral).

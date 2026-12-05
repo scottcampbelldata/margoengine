@@ -149,36 +149,45 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
   try {
     if (!model.primitives.length) throw margoError('state', 'No collision surfaces in model');
     engine.store.tick(false);
-    for (const part of model.primitives) {
-      if (registry.has(part)) throw margoError('state', 'Primitive already has a live collision surface binding');
+    type Author = {
+      motion?: { isKinematic?: boolean; linearVelocity?: number[]; angularVelocity?: number[] };
+      trigger?: unknown;
+      joint?: unknown;
+      collider?: {
+        geometry?: { mesh?: number; convexHull?: boolean };
+        physicsMaterial?: number;
+        collisionFilter?: number;
+        extras?: { margo?: { decomposition?: boolean } };
+      };
+    };
+    const inspect = (part: PBRPrimitive) => {
       const node = doc.nodes?.[part.nodeIndex];
       if (!node) throw margoError('state', 'Missing document node for ' + part.node.name);
-      const author = node.extensions?.KHR_physics_rigid_bodies as
-        | {
-            motion?: unknown;
-            trigger?: unknown;
-            joint?: unknown;
-            collider?: {
-              geometry?: { mesh?: number; convexHull?: boolean };
-              physicsMaterial?: number;
-              collisionFilter?: number;
-              extras?: { margo?: { decomposition?: boolean } };
-            };
-          }
-        | undefined;
-      const geometry = author?.collider?.geometry;
-      const simulated = !!author?.motion && (geometry?.convexHull === true || author.collider?.extras?.margo?.decomposition === true);
-      if (
-        !geometry ||
-        geometry.mesh !== node.mesh ||
-        (!simulated && (geometry.convexHull || author?.motion || author?.collider?.extras)) ||
-        author?.trigger ||
-        author?.joint ||
-        author?.collider?.collisionFilter !== undefined ||
-        part.topology ||
-        !part.indices.length
-      )
-        throw margoError('unsupported', 'Expected an authored own-mesh collision surface on ' + part.node.name);
+      const author = node.extensions?.KHR_physics_rigid_bodies as Author | undefined;
+      const geometry = author?.collider?.geometry, motion = author?.motion;
+      const simulated = !!motion && (geometry?.convexHull === true || author!.collider?.extras?.margo?.decomposition === true);
+      // A kinematic body has infinite mass and follows its animated node (KHR_physics_rigid_bodies, Motions), so a
+      // triangle mesh is a valid collider for it: the surface is refit from the node's current world pose each sync.
+      // Authored velocities would move it apart from the drawn node, so only an animation-driven kinematic body binds.
+      const still = (v?: number[]) => !v || v.every((x) => x === 0);
+      const kinematic = motion?.isKinematic === true && still(motion.linearVelocity) && still(motion.angularVelocity);
+      const ok = !!geometry && geometry.mesh === node.mesh &&
+        !(!simulated && (geometry.convexHull || (motion && !kinematic) || author!.collider?.extras)) &&
+        !author!.trigger && !author!.joint && author!.collider?.collisionFilter === undefined &&
+        !part.topology && part.indices.length > 0;
+      return { node, author, simulated, ok };
+    };
+    // One pass names every unsupported node, so an asset is fixed in one round.
+    const refused = [...new Set(model.primitives.filter((part) => !inspect(part).ok).map((part) => part.node.name))];
+    if (refused.length)
+      throw margoError(
+        'unsupported',
+        `Expected an authored own-mesh collision surface (a fixed or animation-driven kinematic body) on ${refused.length} ` +
+          `node${refused.length === 1 ? '' : 's'}: ${refused.slice(0, 20).join(', ')}${refused.length > 20 ? `, and ${refused.length - 20} more` : ''}`,
+      );
+    for (const part of model.primitives) {
+      if (registry.has(part)) throw margoError('state', 'Primitive already has a live collision surface binding');
+      const { node, author, simulated } = inspect(part);
       const pose = sample(part);
       const instances = part.instances;
       if (instances && (!node.extensions?.EXT_mesh_gpu_instancing || simulated || pose || !instances.count))

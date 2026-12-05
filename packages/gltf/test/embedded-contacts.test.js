@@ -74,3 +74,32 @@ test('each instance of an embedded rock is rooted in the drawn ground; floating 
     }
   }
 });
+
+test('the frame verifier reads a kinematic surface at its current pose: a moved instance loses its ground contact', async () => {
+  await Physics.load();
+  const { doc } = await decoded(onGround);
+  doc.nodes[0].extensions.KHR_physics_rigid_bodies.motion = { isKinematic: true };
+  doc.nodes[0].extensions.EXT_mesh_gpu_instancing = { attributes: { TRANSLATION: 0 } };
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const engine = { store: { hidden: [false], parents: [-1], tick() {} }, scene: { meshes: new Map() } };
+  const node = { name: 'Rock', id: 0, check() {}, matrix: composeMatrix([0, 0, 0], [0, 0, 0, 1], [1, 1, 1], new Float32Array(16)) };
+  const instances = new PBRInstances(2);
+  [0, 1].forEach((i) => instances.setMatrixAt(i, composeMatrix([2 * i, -0.2, 0], [0, 0, 0, 1], [1, 1, 1], new Float32Array(16))));
+  const vertices = new Float32Array(80);
+  for (let i = 0; i < 4; i++) vertices.set([0, 0, 0, 0.3, 0.2, 0, 0, 0.2, 0.3, -0.2, -0.3, -0.2].slice(3 * i, 3 * i + 3), 20 * i);
+  const part = { node, nodeIndex: 0, vertices, indices: Uint32Array.of(0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3), instances, definition: doc.meshes[0].primitives[0] };
+  const model = { asset: { doc }, root: { name: 'rocks' }, nodes: [node], primitives: [part], engine };
+  engine.scene.meshes.set(0, node);
+  setMeshSource(node, { model, primitives: [part] });
+  const surfaces = bindGLTFCollisionSurfaces(model, world);
+  try {
+    using terrain = bindTerrainContacts(engine, { drawnHeightAt: () => 0 }, { holes: false });
+    void terrain;
+    assert.equal(verifyGLTFSceneContacts(engine), 2);
+    node.matrix[13] = 1; // the animation lifts the whole node after binding
+    assert.throws(() => verifyGLTFSceneContacts(engine), /Missing embedded contact with the terrain at Rock instance 0 vertex 0/);
+  } finally {
+    surfaces.dispose();
+    clearMeshSource(node);
+  }
+});

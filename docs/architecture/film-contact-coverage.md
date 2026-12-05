@@ -17,6 +17,13 @@ not only a glTF room, passes the frame contact verifier. The engine work that im
   vertex to 3 mm ahead, outward face toward the sample);
 - `dynamic`: a solver body with CCD on every step and complete step coverage.
 
+The bound collider is the node's own mesh, with no `motion` (fixed) or `motion.isKinematic: true` and no authored
+velocity (an animation-driven kinematic body, such as each part of a rail-posed train). The verifier calls the
+binding's `sync()` each frame, which refits every surface from the node's current world matrix and each instance row,
+so samples are always met at the pose being drawn, never the bind-time pose (2026-12-05: the Last Train probe stopped
+at load on `CarA_benchC_black` because the binder refused kinematic own-mesh colliders; it now binds them, and a
+refused asset gets one error naming every refused node).
+
 Every supported or attached assembly must reach the world anchor through verified contacts, and posed surfaces must not
 interpenetrate (`packages/shared/posed-overlap.js`). Any other drawn mesh throws
 `Missing model-owned collision for drawn mesh`. That is why Last Train, whose ground is `@margoengine/terrain`, whose
