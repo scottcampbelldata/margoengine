@@ -6,6 +6,12 @@
 import { EngineKernel } from "@margoengine/core";
 import { Engine, EnginePlugin, FrameGraph, PassContext } from "@margoengine/core/extension";
 
+export interface TerrainClipmap {
+    readonly plan: ArrayLike<number>;
+    readonly cell: number;
+    readonly resolution: number;
+}
+
 export class TerrainStream implements EnginePlugin {
     readonly name: string;
     readonly terrain: Terrain;
@@ -24,7 +30,8 @@ export class TerrainStream implements EnginePlugin {
     get version(): number;
     resident(x: number, z: number): boolean;
     heightAt(x: number, z: number): number | undefined;
-    holeAt(x: number, z: number): boolean;
+    drawnHeightAt(x: number, z: number): number | undefined;
+    drawnHoleAt(x: number, z: number): boolean;
     retry(): number;
     onChange(callback: (change: TerrainStreamChange) => void): () => void;
     ready(signal?: AbortSignal): Promise<void>;
@@ -117,6 +124,8 @@ export interface TerrainTiles {
     onChange(callback: (change: TerrainStreamChange) => void): () => void;
 }
 
+export function clipmapHeightAt(x: number, z: number, clipmap: TerrainClipmap, height: (x: number, z: number) => number | undefined, cubic: (x: number, z: number) => number | undefined): number | undefined;
+
 // Not exported from this entry, but used by the exports above:
 
 class Terrain implements EnginePlugin {
@@ -127,6 +136,7 @@ class Terrain implements EnginePlugin {
     readonly anchor?: readonly [number, number];
     constructor(options: TerrainOptions);
     get shift(): ArrayLike<number>;
+    get clipmap(): TerrainClipmap | undefined;
     get surfaceHeightTexture(): GPUTexture | undefined;
     static attach(instance: EngineKernel, options: TerrainOptions): Terrain;
     addLighting(effect: TerrainLighting): () => void;

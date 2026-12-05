@@ -12,6 +12,7 @@ import { finiteVector } from '@margoengine/math/validate';
 import { margoError } from '../../shared/errors.js';
 import { MargoError } from '@margoengine/math/errors';
 import { clipmapGrid } from './grid.js';
+import type { TerrainClipmap } from './drawn.js';
 import {
   surfaceStruct,
   terrainVertex,
@@ -31,6 +32,7 @@ import { unitLight } from '../../shared/unit-light.js';
 import { linearHdr } from '../../shared/hdr-format.js';
 import { surfaceHeight } from './surface-height.js';
 export { clipmapGrid } from './grid.js';
+export type { TerrainClipmap } from './drawn.js';
 export {
   DRY_SAND,
   TerrainColors,
@@ -444,6 +446,15 @@ export class Terrain implements EnginePlugin {
    */
   get shift(): ArrayLike<number> {
     return this.shiftValues;
+  }
+  /**
+   * The clipmap drawn last frame: ring corners in scene XZ (finest first), ring 0's cell and the cells per ring side;
+   * undefined before the first frame is prepared. `clipmapHeightAt` (`@margoengine/terrain/stream`) reads it.
+   */
+  get clipmap(): TerrainClipmap | undefined {
+    return this.plan.length
+      ? { plan: this.plan, cell: this.options.cellSize ?? 1, resolution: this.options.resolution ?? 64 }
+      : undefined;
   }
   /** World heights of the rendered triangles, with the heightmap's UVs. Available after the first captured frame. */
   get surfaceHeightTexture(): GPUTexture | undefined {

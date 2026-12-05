@@ -26,6 +26,9 @@ test('rolling tags resolve to a surface class, tread circles and an axle, and re
     [{ 'margo:contact': 'fixed', 'margo:treads': [0, 0, 0, 0.3] }, /margo:treads.*rolling/],
   ])
     assert.throws(() => resolveMargoTags(doc(extras), geometry), error, JSON.stringify(extras));
+  // An untrusted file cannot make the resolver build an unbounded tread list.
+  const huge = doc({ 'margo:contact': 'rolling', 'margo:contactSurface': 'rail', 'margo:treads': new Array(4 * 4097).fill(0.3) });
+  assert.throws(() => resolveMargoTags(huge, geometry), (e) => e instanceof RangeError && e.code === 'margo-tag-limit' && /4097 treads/.test(e.message));
 });
 
 /** A wheel (a 32-sided closed cylinder along x, radius 0.375 m) standing `lift` above a fixed rail box topped at y 0. */

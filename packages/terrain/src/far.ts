@@ -14,7 +14,7 @@
 import { MargoError } from '@margoengine/math/errors';
 import type { TerrainSource } from './index.js';
 import type { TerrainStreamFar, TerrainStreamWindow } from './stream.js';
-import type { TerrainStreamLoad } from './stream-window.js';
+import { residentSample, type TerrainStreamLoad } from './stream-window.js';
 
 declare const GPUBufferUsage: { UNIFORM: number; COPY_DST: number };
 declare const GPUTextureUsage: { TEXTURE_BINDING: number; COPY_DST: number };
@@ -219,7 +219,8 @@ export class TerrainFar implements TerrainStreamFar {
   /**
    * The world height the terrain draws at world (x, z) this frame: the fine heights near the camera, the far ones past
    * the blend, mixed between. Undefined past `reach` and while no stream draws the ring. The mesh joins such heights
-   * with flat triangles, so ground between vertices differs by what a triangle cuts off.
+   * with flat triangles, so ground between vertices differs by what a triangle cuts off. Undefined too where a tile it
+   * reads (near where the fine heights weigh, far where the coarse ones do) is not resident.
    */
   heightAt(x: number, z: number): number | undefined {
     return this.#read?.(x, z);
@@ -276,6 +277,8 @@ export class TerrainFar implements TerrainStreamFar {
       fade = this.options.fade ?? 0.5,
       n = sizes.count,
       farSpacing = sizes.farSpacing,
+      nearTexels = near.columns / n,
+      farTexels = far.columns / (this.options.window ?? n),
       weights = near.weights.length,
       normals = !!near.normals,
       tint = !!near.tint,
@@ -354,13 +357,17 @@ export class TerrainFar implements TerrainStreamFar {
         a = Math.max(a, (1 - residency[qz * n + qx]) * clamp(1 - Math.max(gx, gz) / sizes.hole));
       }
       const side = (m: TerrainStreamWindow, spacing: number) => (m.columns - 1) * spacing,
-        fine = sample(near.heights, near.columns, px / side(near, sizes.spacing), pz / side(near, sizes.spacing)),
-        coarse = sample(
-          far.heights,
-          far.columns,
-          (x - far.origin[0]) / side(far, farSpacing),
-          (z - far.origin[1]) / side(far, farSpacing),
-        );
+        nu = px / side(near, sizes.spacing),
+        nv = pz / side(near, sizes.spacing),
+        fu = (x - far.origin[0]) / side(far, farSpacing),
+        fv = (z - far.origin[1]) / side(far, farSpacing);
+      // A height that leans on a tile that is not resident is not the ground: no answer (fail closed).
+      if (a < 1 && !residentSample(near, nearTexels, clamp(nu) * (near.columns - 1), clamp(nv) * (near.columns - 1)))
+        return undefined;
+      if (a > 0 && !residentSample(far, farTexels, clamp(fu) * (far.columns - 1), clamp(fv) * (far.columns - 1)))
+        return undefined;
+      const fine = sample(near.heights, near.columns, nu, nv),
+        coarse = sample(far.heights, far.columns, fu, fv);
       return (fine + (coarse - fine) * a) * (terrain.heightScale ?? 100) + (terrain.heightOffset ?? 0);
     };
     return {

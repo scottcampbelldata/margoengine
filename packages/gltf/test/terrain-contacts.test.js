@@ -9,7 +9,7 @@ import { Physics } from '@margoengine/physics';
 import { setMeshSource } from '../../shared/mesh-source.js';
 
 /** A sloped ground, y = 0.1 x, with a hole over x in [5, 6]. */
-const ground = { heightAt: (x, z) => (Math.abs(x) < 50 && Math.abs(z) < 50 ? 0.1 * x : undefined), holeAt: (x) => x >= 5 && x <= 6 };
+const ground = { drawnHeightAt: (x, z) => (Math.abs(x) < 50 && Math.abs(z) < 50 ? 0.1 * x : undefined), drawnHoleAt: (x) => x >= 5 && x <= 6 };
 
 function post(engine, x, lift, fixed = false) {
   const id = engine.scene.meshes.size;

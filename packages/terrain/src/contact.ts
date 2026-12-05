@@ -1,31 +1,40 @@
 // @margoengine/terrain/contact: the drawn terrain as a verified contact surface and the world anchor of the per-frame
 // contact check (packages/shared/scene-contacts.js; docs/architecture/film-contact-coverage.md, section 3). A glTF
 // object standing on the ground declares `target.model = "terrain"` (Blender: `margo:contactTargetModel = terrain`);
-// the check meets each of its samples against the height the terrain draws this frame, as a vertex of the clipmap
-// does, from the side its upward face looks to, and refuses a sample over a hole or where no ground is drawn.
-// Heightfield ray and normal tests follow Ericson, Real-Time Collision Detection (2004), ch. 5; the drawn height is the
-// stream's own (`TerrainStream.heightAt`), so the check and the picture read one source.
+// the check meets each of its samples against the ground the terrain drew this frame (the clipmap triangle over the
+// point, at its ring's level of detail: `TerrainStream.drawnHeightAt`), from the side its upward face looks to, and
+// refuses a sample whose segment ends, crossing or normal probes fall in a hole or where no ground is drawn.
+// Heightfield ray and normal tests follow Ericson, Real-Time Collision Detection (2004), ch. 5.
 import type { EngineKernel } from '@margoengine/core';
 import { MargoError } from '@margoengine/math/errors';
 
-/** What a contact terrain needs: the height it draws at world (x, z), undefined where nothing is drawn, and its holes. */
+/**
+ * What a contact terrain needs, in scene coordinates: the height of the ground drawn at (x, z) this frame, undefined
+ * where none is drawn or it cannot be known, and whether (x, z) is in a hole the terrain cuts.
+ */
 export interface TerrainContactSurface {
-  heightAt(x: number, z: number): number | undefined;
-  holeAt?(x: number, z: number): boolean;
+  drawnHeightAt(x: number, z: number): number | undefined;
+  drawnHoleAt?(x: number, z: number): boolean;
 }
 /** Options of {@link bindTerrainContacts}. */
 export interface TerrainContactOptions {
   /** The contact model name glTF targets use. Default `'terrain'`. */
   readonly name?: string;
-  /** World spacing of the normal's finite differences, metres above 0. Default 0.5 (a fine survey's texel). */
+  /** World spacing of the normal's finite differences, metres above 0. Default 0.05. */
   readonly spacing?: number;
+  /**
+   * Whether the surface cuts holes. Default true, and then `drawnHoleAt` is required; pass `false` only for ground
+   * that has none, so a missing hole test is never read as "no holes".
+   */
+  readonly holes?: boolean;
 }
 /** The terrain bound as the scene's contact anchor; `dispose()` unbinds it. */
 export interface TerrainContacts extends Disposable {
   readonly name: string;
   /**
    * Whether the drawn terrain crosses the segment from `origin` along unit `direction` for `distance` metres, entered
-   * from above (its upward face toward the segment's start), outside every hole.
+   * from above (its upward face toward the segment's start), with the segment's ends, its crossing and the normal's
+   * probes all on drawn ground outside every hole.
    */
   witness(origin: ArrayLike<number>, direction: ArrayLike<number>, distance: number): boolean;
   dispose(): void;
@@ -51,13 +60,16 @@ function registry(): WeakMap<object, TerrainContacts> {
 export function bindTerrainContacts(
   engine: EngineKernel,
   surface: TerrainContactSurface,
-  { name = 'terrain', spacing = 0.5 }: TerrainContactOptions = {},
+  { name = 'terrain', spacing = 0.05, holes = true }: TerrainContactOptions = {},
 ): TerrainContacts {
-  if (typeof surface?.heightAt !== 'function' || typeof name !== 'string' || !name.trim() || !(spacing > 0 && Number.isFinite(spacing)))
-    throw new TypeError('Invalid terrain contacts; pass a surface with heightAt(x, z), a non-empty name and a spacing above 0');
+  if (typeof surface?.drawnHeightAt !== 'function' || typeof name !== 'string' || !name.trim() || !(spacing > 0 && Number.isFinite(spacing)))
+    throw new TypeError('Invalid terrain contacts; pass a surface with drawnHeightAt(x, z), a non-empty name and a spacing above 0');
+  if (holes !== false && typeof surface.drawnHoleAt !== 'function')
+    throw new TypeError('Invalid terrain contacts; the surface has no drawnHoleAt(x, z): give one, or pass holes: false for ground without holes');
   const map = registry();
   if (map.has(engine)) throw new MargoError('state', 'This engine already has a contact terrain; dispose it first');
-  const hole = (x: number, z: number) => surface.holeAt?.(x, z) === true;
+  /** The drawn height at (x, z); undefined in a hole (any answer but false) or where none is known. */
+  const ground = (x: number, z: number) => (holes !== false && surface.drawnHoleAt!(x, z) !== false ? undefined : surface.drawnHeightAt(x, z));
   const contacts: TerrainContacts = {
     name,
     witness(origin, direction, distance) {
@@ -66,9 +78,9 @@ export function bindTerrainContacts(
       const ex = ox + dx * distance,
         ey = oy + dy * distance,
         ez = oz + dz * distance;
-      const start = surface.heightAt(ox, oz),
-        end = surface.heightAt(ex, ez);
-      if (start === undefined || end === undefined || hole(ox, oz) || hole(ex, ez)) return false;
+      const start = ground(ox, oz),
+        end = ground(ex, ez);
+      if (start === undefined || end === undefined) return false;
       // The segment starts on or above the ground and ends on or below it.
       if (!(oy >= start && ey <= end)) return false;
       // Where it crosses (linear in the short segment), the ground's upward normal faces the segment's start.
@@ -76,11 +88,12 @@ export function bindTerrainContacts(
         t = a / (a - (ey - end) || 1),
         x = ox + dx * distance * t,
         z = oz + dz * distance * t;
-      const hx0 = surface.heightAt(x - spacing, z),
-        hx1 = surface.heightAt(x + spacing, z),
-        hz0 = surface.heightAt(x, z - spacing),
-        hz1 = surface.heightAt(x, z + spacing);
-      if ([hx0, hx1, hz0, hz1].some((h) => h === undefined)) return false;
+      // The crossing and the normal's probes are on ground too: a hole between the ends is no contact.
+      const hx0 = ground(x - spacing, z),
+        hx1 = ground(x + spacing, z),
+        hz0 = ground(x, z - spacing),
+        hz1 = ground(x, z + spacing);
+      if (ground(x, z) === undefined || [hx0, hx1, hz0, hz1].some((h) => h === undefined)) return false;
       const nx = -(hx1! - hx0!) / (2 * spacing),
         nz = -(hz1! - hz0!) / (2 * spacing),
         length = Math.hypot(nx, 1, nz);

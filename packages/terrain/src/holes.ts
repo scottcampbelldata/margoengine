@@ -5,7 +5,9 @@
 // 1962, "Algorithm 112: Position of point relative to polygon", CACM 5(8)).
 import type { Terrain, TerrainOptions } from './index.js';
 import type { TerrainHoleMask } from './query.js';
+import { holeByte } from './hole-cut.js';
 export type { TerrainHoleMask } from './query.js';
+export { HOLE_CUT } from './hole-cut.js';
 
 /**
  * A hole mask for a terrain: one byte a cell over the terrain's `origin` and `size` (255 ground, 0 hole). Cut shapes,
@@ -54,7 +56,7 @@ export class TerrainHoles implements TerrainHoleMask {
   hole(x: number, z: number): boolean {
     const u = Math.floor((x - this.#ox) / this.#cx),
       v = Math.floor((z - this.#oz) / this.#cz);
-    return u >= 0 && v >= 0 && u < this.columns && v < this.rows && this.mask[v * this.columns + u] === 0;
+    return u >= 0 && v >= 0 && u < this.columns && v < this.rows && holeByte(this.mask[v * this.columns + u]);
   }
 
   /** Cuts (or with `hole` false, fills) the cells whose centres lie within `radius` of world (x, z). */

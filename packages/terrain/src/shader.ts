@@ -1,5 +1,6 @@
 import { neutralShader } from '../../shared/display.js';
 import { ggxD, smithGCorrelated } from '../../shared/light-terms.js';
+import { HOLE_CUT } from './hole-cut.js';
 // Vertex morph between grid levels: Strugar 2009, "Continuous Distance-Dependent Level of Detail" (CDLOD), JGT.
 // Each cell is a fan around a centre vertex (`clipmapGrid`) that sits on the midpoint of one of the cell's diagonals, so
 // the cell is drawn split along that diagonal: the one whose mean height is nearer the Catmull-Rom height at the cell's
@@ -64,9 +65,9 @@ struct Output {@builtin(position) @invariant clip:vec4f,@location(0) position:ve
  */
 /**
  * `TerrainTextures.holes`, added after `terrainOutside` in every pass with a mask: the fragment's cell of the mask
- * (its texels split the bounds evenly), dropped where R is below 0.5.
+ * (its texels split the bounds evenly), dropped where R is below `HOLE_CUT` (hole-cut.ts, which the CPU reads too).
  */
-export const terrainHole = /* wgsl */ `{let hd=vec2i(textureDimensions(terrainHoles));if(textureLoad(terrainHoles,clamp(vec2i(floor((i.position.xz-frame.map.xy)/frame.map.zw*vec2f(hd))),vec2i(0),hd-vec2i(1)),0).r<0.5){discard;}}`;
+export const terrainHole = /* wgsl */ `{let hd=vec2i(textureDimensions(terrainHoles));if(textureLoad(terrainHoles,clamp(vec2i(floor((i.position.xz-frame.map.xy)/frame.map.zw*vec2f(hd))),vec2i(0),hd-vec2i(1)),0).r<${HOLE_CUT}){discard;}}`;
 export const terrainOutside = /* wgsl */ `if(any(i.position.xz<frame.map.xy)||any(i.position.xz>frame.map.xy+frame.map.zw)){discard;}`;
 /**
  * `TerrainLayer.bump` and `macro`, compiled in only when some layer sets one (otherwise every shader is the text it was).

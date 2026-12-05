@@ -57,7 +57,7 @@ export interface TerrainTiles {
   readonly normals?: Uint8Array;
   /** CPU copy of the tint with `tint`, RGBA bytes as `heights`; else undefined. */
   readonly tint?: Uint8Array;
-  /** CPU copy of the hole mask with `holes`, RGBA bytes as `heights` (R 0 a hole); else undefined. */
+  /** CPU copy of the hole mask with `holes`, RGBA bytes as `heights` (R below 128 a hole, `HOLE_CUT`); else undefined. */
   readonly holes?: Uint8Array;
   /** World XZ of the window's first texel; moves by whole tiles. */
   readonly origin: readonly [number, number];
@@ -69,6 +69,22 @@ export interface TerrainTiles {
   resident(x: number, z: number): boolean;
   /** Calls `callback` for every change to the heightmap. Returns the remover. */
   onChange(callback: (change: TerrainStreamChange) => void): () => void;
+}
+
+/**
+ * Whether the bilinear sample of `tiles` at texel coordinates (x, z) (0 to `columns - 1`) reads only resident tiles,
+ * each `tileTexels` texels a side: a height read from a tile that is not resident is not the ground, so callers that
+ * report drawn heights fail closed on it.
+ */
+export function residentSample(tiles: TerrainTiles, tileTexels: number, x: number, z: number): boolean {
+  const n = tiles.columns,
+    i = Math.floor(x),
+    j = Math.floor(z);
+  for (const v of [j, Math.min(j + 1, n - 1)])
+    for (const u of [i, Math.min(i + 1, n - 1)])
+      if (!tiles.resident(tiles.tile[0] + Math.floor(u / tileTexels), tiles.tile[1] + Math.floor(v / tileTexels)))
+        return false;
+  return true;
 }
 
 /** What a window needs: `TerrainStreamOptions` with every default filled in. */

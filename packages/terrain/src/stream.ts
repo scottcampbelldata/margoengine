@@ -14,13 +14,17 @@ import type { EngineKernel } from '@margoengine/core';
 import { engineRuntime, type Engine, type EnginePlugin } from '@margoengine/core/extension';
 import { MargoError } from '@margoengine/math/errors';
 import { Terrain, type TerrainOptions, type TerrainSource, type TerrainTextures } from './index.js';
+import { catmullRomHeight, clipmapHeightAt } from './drawn.js';
+import { holeByte } from './hole-cut.js';
 import {
+  residentSample,
   TileWindow,
   type TerrainStreamChange,
   type TerrainStreamLoad,
   type TerrainStreamTile,
   type TerrainTiles,
 } from './stream-window.js';
+export { clipmapHeightAt, type TerrainClipmap } from './drawn.js';
 export type {
   TerrainStreamChange,
   TerrainStreamLoad,
@@ -330,10 +334,10 @@ export class TerrainStream implements EnginePlugin {
     return this.#near.resident(x, z);
   }
   /**
-   * The world height the terrain draws at world (x, z) this frame: with `far`, the near and far heights as the far ring
-   * blends them (`TerrainFar.heightAt`); without, the window's heights, bilinear between texels. Undefined where nothing
-   * is drawn. The clipmap joins such heights with flat triangles, so ground between its vertices differs by what a
-   * triangle cuts off. The surface `@margoengine/terrain/contact` checks contacts against.
+   * The world height of the stream's surface at world (x, z): with `far`, the near and far heights as the far ring
+   * blends them (`TerrainFar.heightAt`); without, the window's heights, bilinear between texels. These are the heights
+   * the clipmap's vertices take; `drawnHeightAt` is the triangles drawn between them. Undefined where nothing is drawn
+   * and where the sample reads a tile that is not resident.
    */
   heightAt(x: number, z: number): number | undefined {
     const far = this.#o.far as { heightAt?: (x: number, z: number) => number | undefined } | undefined;
@@ -343,6 +347,7 @@ export class TerrainStream implements EnginePlugin {
       u = (x - this.origin[0]) / spacing,
       v = (z - this.origin[1]) / spacing;
     if (!(u >= 0 && v >= 0 && u <= n - 1 && v <= n - 1)) return undefined;
+    if (!residentSample(this.#near, this.#o.tileTexels, u, v)) return undefined;
     const i = Math.min(Math.floor(u), n - 2),
       j = Math.min(Math.floor(v), n - 2),
       a = u - i,
@@ -353,14 +358,44 @@ export class TerrainStream implements EnginePlugin {
       bottom = h[k + n] + (h[k + n + 1] - h[k + n]) * a;
     return (top + (bottom - top) * b) * (this.#o.heightScale ?? 100) + (this.#o.heightOffset ?? 0);
   }
-  /** Whether world (x, z) lies in a hole of the window's hole mask (the texel nearest it is cut); false without `holes`. */
-  holeAt(x: number, z: number): boolean {
-    if (!this.holes) return false;
-    const spacing = this.#o.tileSize / this.#o.tileTexels,
+  /**
+   * The height of the ground the terrain drew last frame at scene (x, z) (world less a floating origin's shift): the
+   * plane of the clipmap triangle over the point, at its ring's level of detail and morph (`clipmapHeightAt`), from the
+   * vertex heights of `heightAt`. Undefined before the first frame, where no ring draws ground, and where a vertex of
+   * the covering cell reads a tile that is not resident. The surface `@margoengine/terrain/contact` checks against.
+   */
+  drawnHeightAt(x: number, z: number): number | undefined {
+    const clipmap = this.terrain.clipmap;
+    if (!clipmap) return undefined;
+    const s = this.terrain.shift,
+      spacing = this.#o.tileSize / this.#o.tileTexels,
       n = this.columns,
-      i = Math.round((x - this.origin[0]) / spacing),
-      j = Math.round((z - this.origin[1]) / spacing);
-    return i >= 0 && j >= 0 && i < n && j < n && this.holes[(j * n + i) * 4] === 0;
+      scale = this.#o.heightScale ?? 100,
+      offset = (this.#o.heightOffset ?? 0) - s[1];
+    return clipmapHeightAt(
+      x,
+      z,
+      clipmap,
+      (px, pz) => {
+        const h = this.heightAt(px + s[0], pz + s[2]);
+        return h === undefined ? undefined : h - s[1];
+      },
+      (px, pz) => catmullRomHeight(this.heights, n, this.origin, (n - 1) * spacing, px + s[0], pz + s[2]) * scale + offset,
+    );
+  }
+  /**
+   * Whether scene (x, z) lies in a hole the terrain cuts: the hole-mask cell the fragment test reads there (the window's
+   * bounds split evenly into its texels, clamped to its edge), cut below `HOLE_CUT`. False without `holes`.
+   */
+  drawnHoleAt(x: number, z: number): boolean {
+    if (!this.holes) return false;
+    const s = this.terrain.shift,
+      n = this.columns,
+      side = (n - 1) * (this.#o.tileSize / this.#o.tileTexels),
+      cell = (p: number, o: number) => Math.min(Math.max(Math.floor(((p - o) / side) * n), 0), n - 1),
+      i = cell(x + s[0], this.origin[0]),
+      j = cell(z + s[2], this.origin[1]);
+    return holeByte(this.holes[(j * n + i) * 4]);
   }
   /**
    * Starts every failed tile of the window (and of the far ring) over, and every tile waiting for a retry at once, each

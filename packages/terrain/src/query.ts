@@ -10,6 +10,7 @@ import type { EngineKernel } from '@margoengine/core';
 import type { MutableVec3, Vec3 } from '@margoengine/math';
 import { margoError } from '../../shared/errors.js';
 import { mapRead } from '../../shared/map-read.js';
+import { holeByte } from './hole-cut.js';
 
 declare const GPUBufferUsage: { COPY_DST: number; MAP_READ: number };
 declare const GPUMapMode: { READ: number };
@@ -31,7 +32,7 @@ export interface TerrainQueryOptions {
    */
   readonly holes?: TerrainHoleMask;
 }
-/** A hole mask over the heightmap's bounds: `columns * rows` bytes, row by row along +Z, 0 for a hole. */
+/** A hole mask over the heightmap's bounds: `columns * rows` bytes, row by row along +Z, below 128 a hole (`HOLE_CUT`). */
 export interface TerrainHoleMask {
   readonly mask: Uint8Array;
   readonly columns: number;
@@ -582,7 +583,7 @@ export class TerrainQuery {
     if (!h) return false;
     const u = Math.min(Math.max(Math.floor(((x - this.ox) / this.sx) * h.columns), 0), h.columns - 1),
       v = Math.min(Math.max(Math.floor(((z - this.oz) / this.sz) * h.rows), 0), h.rows - 1);
-    return h.mask[v * h.columns + u] < 128;
+    return holeByte(h.mask[v * h.columns + u]);
   }
 
   /** Bilinear world height at (x, z), clamped to the heightmap like the shader's `height`. */

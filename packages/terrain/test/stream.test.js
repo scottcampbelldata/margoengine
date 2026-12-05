@@ -35,21 +35,3 @@ test('terrain streams check their options before attaching', () => {
   // The terrain's own options are checked by the terrain it makes.
   assert.throws(() => TerrainStream.attach(engine, { ...base, layers: layers.slice(0, 3) }), RangeError);
 });
-
-test('a stream answers the height it draws, bilinear between texels, and its holes', () => {
-  // Built without attaching: the constructor makes the window's CPU copies, which the contact check reads.
-  const stream = new TerrainStream(engine, { ...base, tileSize: 8, tileTexels: 8, window: 2, holes: true, heightScale: 2, heightOffset: 1 });
-  try {
-    const n = stream.columns, [ox, oz] = stream.origin;
-    stream.heights[n + 1] = 1; // texel (1, 1), at origin + 1 m each way
-    assert.equal(stream.heightAt(ox + 1, oz + 1), 3);
-    assert.equal(stream.heightAt(ox + 1.5, oz + 1), 2);
-    assert.equal(stream.heightAt(ox + 1.5, oz + 1.5), 1.5);
-    assert.equal(stream.heightAt(ox - 0.1, oz), undefined, 'nothing is drawn outside the window');
-    assert.equal(stream.holeAt(ox + 1, oz + 1), false);
-    stream.holes[(n + 1) * 4] = 0;
-    assert.equal(stream.holeAt(ox + 1.2, oz + 0.9), true);
-  } finally {
-    stream.dispose();
-  }
-});

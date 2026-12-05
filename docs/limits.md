@@ -1521,12 +1521,15 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 
 ## Blender contact tags (2026-12-05)
 
-- One object declares at most 4,096 contact points (`margo:contactPoints`, `MAX_CONTACT_POINTS` in
+- One object declares at most 4,096 contact points (`margo:contactPoints`) and at most 4,096 tread circles
+  (`margo:treads`; both `MAX_CONTACT_POINTS` in
   `@margoengine/gltf/pbr-model`); more fail with RangeError code `margo-tag-limit`. Points match exported vertices by
   exact float32 position through a per-mesh index built once, so resolution is linear in vertices and points.
-- A contact with the terrain (`@margoengine/terrain/contact`) is met against the bilinear height the stream draws
-  (`TerrainStream.heightAt`); the clipmap joins those heights with flat triangles, so the drawn ground between its
-  vertices can differ by what a triangle cuts off, which the check does not see. A hole is the texel nearest the point.
+- A contact with the terrain (`@margoengine/terrain/contact`) is met against the clipmap triangle drawn over it last
+  frame (`TerrainStream.drawnHeightAt`), so a footing far from the camera is met against its coarse ring's triangle and
+  can fail where it meets the heightmap; the check reads the last prepared frame, so it holds for that camera only. A
+  hole is the mask cell the fragment test reads, cut below `HOLE_CUT` (0.5 of the R byte). Heights over a tile that is
+  not resident, and every height before the first frame, are unknown and fail.
   The terrain is not a collider in the physics world, so no dynamic body rests on it, and posed-overlap testing does not
   include it (an object sunk through the ground is caught only at its declared samples).
 - A rolling wheel (`margo:contact = rolling`) is checked at the tread point straight down along gravity square to its

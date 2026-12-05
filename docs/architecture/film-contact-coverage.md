@@ -59,7 +59,7 @@ coordinates: metres, Y up, so Blender `(x, y, z)` is written `(x, z, -y)`).
 holes included) and:
 
 1. registers the terrain with the engine's contact check, which meets every terrain-targeted sample against the height
-   the stream draws this frame (`TerrainStream.heightAt`, one source with the picture), outside its holes;
+   the stream drew this frame (`TerrainStream.drawnHeightAt`, one source with the picture), outside its holes;
 2. makes the terrain the world anchor of the check.
 
 As built (2026-12-05, `bindTerrainContacts(engine, stream)`): the terrain draws as a plugin, not a scene mesh, so it
@@ -70,9 +70,13 @@ and posed-overlap testing against the ground are open limits in `docs/limits.md`
 A glTF object standing on the ground is `margo:contact = supported`, `margo:contactTargetModel = terrain`, no
 `margo:contactTarget`, and `margo:contactPoints` at its footings with direction `[0, -1, 0]`.
 
-Drawn surface: the check uses the stream's drawn height, the far ring's distance blend included, so a sample is met
-against the ground the picture shows at that camera. The clipmap's flat triangles between those heights are not
-checked (`docs/limits.md`). A sample over a hole, or where no ground is drawn, fails.
+Drawn surface (fail-closed fix, 2026-12-05): the check meets each sample against the clipmap triangle drawn over it
+last frame, at its ring's level of detail, morph and fan diagonal (`clipmapHeightAt`, the CPU twin of the terrain's
+vertex shader), from vertex heights that include the far ring's blend. A height that reads a tile that is not resident
+is no height, and fails. A hole is the mask cell and threshold the fragment test reads (`HOLE_CUT`, one constant for the
+shader and the CPU); the segment's ends, its crossing and the normal's probes must all be outside holes. A surface
+without a hole test is refused unless bound with `holes: false`. Before the first frame nothing is drawn, so every
+terrain sample fails.
 
 ## 4. C. Visual-only meshes declared by their package (shared mesh-source kind `visual`)
 

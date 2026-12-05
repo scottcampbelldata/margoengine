@@ -115,7 +115,7 @@ function componentMetadata(node: Json, bad: (key: string, need: string) => never
   return extras.margo = { ...metadata, properties };
 }
 
-/** Most contact points one object may declare (`margo:contactPoints` groups of six). */
+/** Most contact points (`margo:contactPoints` groups of six) or tread circles (`margo:treads` groups of four) one object may declare. */
 export const MAX_CONTACT_POINTS = 4096;
 /** An exact float32 position as a map key. */
 const pointKey = (x: number, y: number, z: number) => `${Math.fround(x)},${Math.fround(y)},${Math.fround(z)}`;
@@ -452,6 +452,11 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
           bad('margo:contactSurface', 'the surface class the object rolls on, such as rail');
         if (targetModel !== undefined && (typeof targetModel !== 'string' || !targetModel.trim() || targetModel === 'terrain'))
           bad('margo:contactTargetModel', 'the contact name of the model holding the rolling surfaces');
+        if (Array.isArray(treads) && treads.length / 4 > MAX_CONTACT_POINTS)
+          throw Object.assign(
+            new RangeError(`Object '${name}': 'margo:treads' holds ${Math.ceil(treads.length / 4)} treads, more than ${MAX_CONTACT_POINTS}; author fewer tread circles`),
+            { code: 'margo-tag-limit' },
+          );
         if (!Array.isArray(treads) || !treads.length || treads.length % 4 || !treads.every(Number.isFinite) ||
           treads.some((v, k) => k % 4 === 3 && !(v > 0 && v < 2)))
           bad('margo:treads', 'one or more groups of a tread centre and a rolling radius above 0 and below 2 m');

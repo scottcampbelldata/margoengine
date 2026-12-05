@@ -73,6 +73,7 @@ class Terrain implements EnginePlugin {
     readonly anchor?: readonly [number, number];
     constructor(options: TerrainOptions);
     get shift(): ArrayLike<number>;
+    get clipmap(): TerrainClipmap | undefined;
     get surfaceHeightTexture(): GPUTexture | undefined;
     static attach(instance: EngineKernel, options: TerrainOptions): Terrain;
     addLighting(effect: TerrainLighting): () => void;
@@ -117,6 +118,12 @@ interface TerrainCapture {
     declarations(code: string): string;
     readonly targets: readonly GPUColorTargetState[];
     begin(): GPURenderPassEncoder;
+}
+
+interface TerrainClipmap {
+    readonly plan: ArrayLike<number>;
+    readonly cell: number;
+    readonly resolution: number;
 }
 
 interface TerrainLayer {

@@ -8,11 +8,12 @@ import { EngineKernel } from "@margoengine/core";
 export interface TerrainContactOptions {
     readonly name?: string;
     readonly spacing?: number;
+    readonly holes?: boolean;
 }
 
 export interface TerrainContactSurface {
-    heightAt(x: number, z: number): number | undefined;
-    holeAt?(x: number, z: number): boolean;
+    drawnHeightAt(x: number, z: number): number | undefined;
+    drawnHoleAt?(x: number, z: number): boolean;
 }
 
 export interface TerrainContacts extends Disposable {
@@ -21,5 +22,5 @@ export interface TerrainContacts extends Disposable {
     dispose(): void;
 }
 
-export function bindTerrainContacts(engine: EngineKernel, surface: TerrainContactSurface, { name, spacing }?: TerrainContactOptions): TerrainContacts;
+export function bindTerrainContacts(engine: EngineKernel, surface: TerrainContactSurface, { name, spacing, holes }?: TerrainContactOptions): TerrainContacts;
 ```
