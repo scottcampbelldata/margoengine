@@ -758,8 +758,11 @@ export class GLTFAsset {
     // bodies and contact declarations on the decoded positions, before any model is built (film-contact-coverage.md).
     if (hasFlatMargoTags(this.doc)) {
       const { resolveMargoTags } = await import('./margo-tags.js');
-      resolveMargoTags(this.doc, (mesh) =>
-        this.doc.meshes?.[mesh]?.primitives.map((p) => ({ vertices: this.accessor(p.attributes?.POSITION, 'VEC3'), stride: 3 })),
+      resolveMargoTags(
+        this.doc,
+        (mesh) =>
+          this.doc.meshes?.[mesh]?.primitives.map((p) => ({ vertices: this.accessor(p.attributes?.POSITION, 'VEC3'), stride: 3 })),
+        signal,
       );
     }
   }

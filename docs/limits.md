@@ -1519,6 +1519,14 @@ coverage on both (KB-XR-ARNODEPTH1, fixed), and so do transparent glTF and mater
 draws them at frame-graph order 1, after xr's AR alpha pass, and core's main pass holds no blended draw. Under
 FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike, as the filter blends it.
 
+## Blender contact tags (2026-12-05)
+
+- One object declares at most 4,096 contact points (`margo:contactPoints`, `MAX_CONTACT_POINTS` in
+  `@margoengine/gltf/pbr-model`); more fail with RangeError code `margo-tag-limit`. Points match exported vertices by
+  exact float32 position through a per-mesh index built once, so resolution is linear in vertices and points.
+- A `margo:collider` on an object whose mesh has no positions, or non-finite ones, fails with TypeError code
+  `margo-tag`.
+
 ## Geometry
 
 | Limit | Starts at | Why | What you see | Escape hatch |

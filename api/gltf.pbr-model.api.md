@@ -247,6 +247,8 @@ export interface LightingEffect {
     bindings(): GPUBindGroupEntry[];
 }
 
+export const MAX_CONTACT_POINTS = 4096;
+
 export interface MargoScriptUse {
     readonly name: string;
     readonly nodeIndex: number;
@@ -662,7 +664,7 @@ export function parseGLTFAsync(instance: EngineKernel, input: string | object | 
 
 export function parsePreparedPBR(instance: EngineKernel, doc: GLTFAsset['doc'], geometry: readonly (readonly PreparedPrimitive[])[], images?: readonly GLTFImage[], { maxNodes, maxPartVertices }?: Pick<AssetOptions, 'maxNodes' | 'maxPartVertices'>): PBRModel;
 
-export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeometry): MargoTagResult;
+export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeometry, signal?: AbortSignal): MargoTagResult;
 
 export function textureCoordinates(info: Pick<GLTFTextureInfo, 'texCoord' | 'extensions'>): {
     texCoord: UVSet;

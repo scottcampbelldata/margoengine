@@ -112,6 +112,11 @@ function componentMetadata(node: Json, bad: (key: string, need: string) => never
   return extras.margo = { ...metadata, properties };
 }
 
+/** Most contact points one object may declare (`margo:contactPoints` groups of six). */
+export const MAX_CONTACT_POINTS = 4096;
+/** An exact float32 position as a map key. */
+const pointKey = (x: number, y: number, z: number) => `${Math.fround(x)},${Math.fround(y)},${Math.fround(z)}`;
+
 /** The local box of a mesh's decoded vertices (80-byte layout: position at float 0). */
 function meshBounds(geometry: readonly MargoTagPrimitive[]): [Vec3, Vec3] {
   const min: Vec3 = [Infinity, Infinity, Infinity],
@@ -120,7 +125,9 @@ function meshBounds(geometry: readonly MargoTagPrimitive[]): [Vec3, Vec3] {
     for (let i = 0; i < vertices.length; i += stride)
       for (let axis = 0; axis < 3; axis++) {
         const v = vertices[i + axis];
-        if (v < min[axis]) min[axis] = v;
+        // A NaN or infinite position makes the box non-finite, which the caller refuses.
+        if (!Number.isFinite(v)) min[axis] = max[axis] = NaN;
+        else if (v < min[axis]) min[axis] = v;
         if (v > max[axis]) max[axis] = v;
       }
   return [min, max];
@@ -128,15 +135,16 @@ function meshBounds(geometry: readonly MargoTagPrimitive[]): [Vec3, Vec3] {
 
 /**
  * Turns the `margo:` tags of a glTF document into glTF extensions and Margo contact declarations, in place and without
- * a GPU. `geometry` gives each mesh's primitive positions, so contact points resolve to exported vertices.
- * Throws a TypeError naming the object for a tag it cannot read.
+ * a GPU. `geometry` gives each mesh's primitive positions, so contact points resolve to exported vertices (at most
+ * {@link MAX_CONTACT_POINTS} an object). Throws a TypeError (code `margo-tag`) naming the object for a tag it cannot
+ * read, a RangeError (code `margo-tag-limit`) past the point limit, and `signal`'s reason once it aborts.
  *
  * @example
  * const doc = { nodes: [{ name: 'Crate', mesh: 0, extras: { 'margo:collider': 'mesh' } }] };
  * resolveMargoTags(doc, () => [{ vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0], stride: 3 }]);
  * console.log(doc.extensionsUsed); // ['KHR_physics_rigid_bodies']
  */
-export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeometry): MargoTagResult {
+export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeometry, signal?: AbortSignal): MargoTagResult {
   const doc = document as GLTFDocument & Json,
     nodes = (doc.nodes ?? []) as Json[],
     count = nodes.length,
@@ -173,12 +181,30 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
   }
   const cameraBase = Array.isArray(doc.cameras) ? doc.cameras.length : 0;
   let activeCamera: number | undefined, firstCamera: number | undefined;
+  // Each mesh's vertices indexed once by exact float32 position, the first in primitive then vertex order, so resolving
+  // contact points is linear in the vertices and points of an untrusted file.
+  const indexes = new Map<number, Map<string, readonly [number, number]>>();
+  const vertexIndex = (mesh: number) => {
+    let index = indexes.get(mesh);
+    if (index) return index;
+    indexes.set(mesh, (index = new Map()));
+    for (const [primitive, { vertices, stride = 20 }] of (geometry(mesh) ?? []).entries()) {
+      signal?.throwIfAborted();
+      for (let j = 0; j + 2 < vertices.length; j += stride) {
+        const key = pointKey(vertices[j], vertices[j + 1], vertices[j + 2]);
+        if (!index.has(key)) index.set(key, [primitive, j / stride]);
+      }
+    }
+    return index;
+  };
   for (let i = 0; i < count; i++) {
+    signal?.throwIfAborted();
     const node = nodes[i],
       name = typeof node.name === 'string' ? node.name : `node ${i}`,
       bad = (key: string, need: string): never => {
-        throw new TypeError(
-          `Object '${name}': '${key}' must be ${need}; fix the custom property in Blender and re-export`,
+        throw Object.assign(
+          new TypeError(`Object '${name}': '${key}' must be ${need}; fix the custom property in Blender and re-export`),
+          { code: 'margo-tag' },
         );
       },
       margo = componentMetadata(node, bad),
@@ -250,10 +276,15 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
           'margo:collider',
           'hull or decomposition on a dynamic body (a mesh collider is for static and kinematic bodies)',
         );
-      const [min, max] = meshBounds(geometry(node.mesh as number) ?? []),
+      const parts = geometry(node.mesh as number);
+      if (!parts?.length || !parts.some((part) => part.vertices.length))
+        bad('margo:collider', 'on an object with mesh geometry (its mesh has no vertex positions)');
+      const [min, max] = meshBounds(parts!),
         extent = [0, 1, 2].map((a) => max[a] - min[a]) as Vec3,
-        center = [0, 1, 2].map((a) => (max[a] + min[a]) / 2) as Vec3,
-        size = list('margo:size', shape === 'box' ? 3 : shape === 'sphere' ? 1 : 2);
+        center = [0, 1, 2].map((a) => (max[a] + min[a]) / 2) as Vec3;
+      if (![...extent, ...center].every(Number.isFinite) || extent.some((v) => v < 0))
+        bad('margo:collider', 'on a mesh with finite vertex positions');
+      const size = list('margo:size', shape === 'box' ? 3 : shape === 'sphere' ? 1 : 2);
       let implicit: Json = {};
       if (fromMesh) implicit = {};
       else if (shape === 'box') implicit = { size: size ?? extent };
@@ -426,6 +457,11 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
         if (!Array.isArray(points) || !points.length || points.length % 6 || !points.every(Number.isFinite))
           bad('margo:contactPoints', 'one or more position and direction triples');
         const values = points as readonly number[], count = values.length / 6;
+        if (count > MAX_CONTACT_POINTS)
+          throw Object.assign(
+            new RangeError(`Object '${name}': 'margo:contactPoints' holds ${count} points, more than ${MAX_CONTACT_POINTS}; author fewer bearing points`),
+            { code: 'margo-tag-limit' },
+          );
         // A target tag is one value for every point, or a list with one entry per point (a body on two bogies).
         const each = (key: string, value: unknown) => {
           if (Array.isArray(value) && value.length !== count) bad(key, `one value, or a list of ${count} (one per contact point)`);
@@ -459,19 +495,9 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
           }
           const direction = values.slice(k + 3, k + 6);
           if (Math.abs(Math.hypot(...direction) - 1) > 1e-5) bad('margo:contactPoints', 'unit contact directions');
-          let sample;
-          for (const [primitive, part] of (geometry(node.mesh as number) ?? []).entries()) {
-            const { vertices, stride = 20 } = part;
-            for (let j = 0; j < vertices.length; j += stride) {
-              if (vertices[j] === Math.fround(values[k]) && vertices[j+1] === Math.fround(values[k+1]) && vertices[j+2] === Math.fround(values[k+2])) {
-                sample = { primitive, vertex: j / stride, target: goal, direction };
-                break;
-              }
-            }
-            if (sample) break;
-          }
-          if (!sample) bad('margo:contactPoints', 'positions of exported mesh vertices');
-          samples.push(sample);
+          const at = vertexIndex(node.mesh as number).get(pointKey(values[k], values[k + 1], values[k + 2]));
+          if (!at) return bad('margo:contactPoints', 'positions of exported mesh vertices');
+          samples.push({ primitive: at[0], vertex: at[1], target: goal, direction });
         }
         margo!.contact = { mode: role, samples };
       }

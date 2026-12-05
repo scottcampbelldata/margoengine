@@ -161,3 +161,42 @@ test('the verifier resolves split primitives, named cross-model targets and the 
     }
   }
 });
+
+test('resolving tags fails closed on a collider with no geometry or non-finite positions', async () => {
+  const { resolveMargoTags } = await import('../dist/model-entry.js');
+  const node = (extras) => ({ asset: { version: '2.0' }, nodes: [{ name: 'Crate', mesh: 0, extras }] });
+  for (const shape of ['box', 'mesh']) {
+    assert.throws(() => resolveMargoTags(node({ 'margo:collider': shape }), () => undefined),
+      (error) => error.code === 'margo-tag' && /Crate.*mesh geometry/.test(error.message));
+    assert.throws(() => resolveMargoTags(node({ 'margo:collider': shape }), () => [{ vertices: [], stride: 3 }]), /Crate.*mesh geometry/);
+    assert.throws(() => resolveMargoTags(node({ 'margo:collider': shape }), () => [{ vertices: [0, 0, 0, NaN, 1, 0, 0, 1, 1], stride: 3 }]),
+      (error) => error.code === 'margo-tag' && /Crate.*finite vertex positions/.test(error.message));
+  }
+  // The loader route: a node naming a mesh the file does not have.
+  await assert.rejects(tagged([triangle()], [{ name: 'Crate', mesh: 0, extras: { 'margo:collider': 'box' } },
+    { name: 'Ghost', mesh: 5, extras: { 'margo:collider': 'box' } }]).decode());
+});
+
+test('contact points resolve in linear work over a large mesh, and an object past the point cap is refused', async () => {
+  const { resolveMargoTags, MAX_CONTACT_POINTS } = await import('../dist/model-entry.js');
+  const count = 200_000, points = 2000, floats = new Float32Array(count * 3);
+  for (let v = 0; v < count; v++) floats.set([v % 1000, Math.floor(v / 1000), 0], v * 3);
+  let reads = 0;
+  const vertices = new Proxy(floats, { get: (target, key) => (typeof key === 'string' && /^\d+$/.test(key) && reads++, Reflect.get(target, key)) });
+  const doc = (n) => ({ asset: { version: '2.0' }, nodes: [
+    { name: 'Deck', mesh: 1, extras: { 'margo:collider': 'mesh' } },
+    { name: 'Post', mesh: 0, extras: { 'margo:collider': 'mesh', 'margo:contact': 'supported', 'margo:contactTarget': 'Deck',
+      'margo:contactPoints': Array.from({ length: n }, (_, p) => [(count - 1 - p) % 1000, Math.floor((count - 1 - p) / 1000), 0, 0, -1, 0]).flat() } },
+  ] });
+  const geometry = (mesh) => [{ vertices: mesh ? [0, 0, 0, 1, 0, 0, 0, 1, 0] : vertices, stride: 3 }];
+  const resolved = doc(points);
+  resolveMargoTags(resolved, geometry);
+  assert.equal(resolved.nodes[1].extras.margo.contact.samples[points - 1].vertex, count - points);
+  // Bounds once and the index once: a few reads a vertex, not one scan a point (which would be about 6e8 reads).
+  assert.ok(reads <= 3 * count * 3, `${reads} vertex reads`);
+  assert.throws(() => resolveMargoTags(doc(MAX_CONTACT_POINTS + 1), geometry),
+    (error) => error instanceof RangeError && error.code === 'margo-tag-limit' && /Post/.test(error.message));
+  const stop = new AbortController();
+  stop.abort(new Error('stopped'));
+  assert.throws(() => resolveMargoTags(doc(1), geometry, stop.signal), /stopped/);
+});
