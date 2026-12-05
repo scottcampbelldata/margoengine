@@ -662,6 +662,32 @@ number, or an over-cap edit, throws with the total). Change the cap only on purp
 graphic spans were marked has to be written again (`editFile`) to be measured fully. Tested in
 tests/shot-guest-cap.test.js.
 
+## Codex jobs (Blender asset work on the dev PC)
+
+`tools/shot/codex-job.mjs` runs the Codex CLI on a brief as a runner script job (Scott: Codex builds all Blender assets,
+on the dev PC only): `--brief <brief.md>` (on the NAS), `--cwd <folder>` (under `C:\MargoRenders` or the asset library,
+`MARGO_ASSET_LIBRARY`; anything else is refused), optional `--model <id>` and `--effort low|medium|high` (default
+low; the script always passes `model_reasoning_effort`, never the config's xhigh). It finds the newest `codex.exe`
+under `C:\Program Files\WindowsApps\OpenAI.Codex_<version>_x64__2p2nqsd0c76g0\app\resources` (or `MARGO_CODEX`), runs
+`codex login status`, then `codex exec --skip-git-repo-check -C <cwd> [-m model] -c model_reasoning_effort=<effort>
+--full-auto -o <brief>.result.md -` with the brief on stdin, streaming Codex's output to the job log. Codex's sign-in
+lives in the desktop user's `.codex` folder: set `MARGO_CODEX_HOME=<desktop user home>/.codex` when the job runs as
+another user (an SSH session as `scott`); the runner, which runs in the desktop session, needs nothing. It fails closed
+with its own exit code and message: 2 bad arguments or folder, 3 no codex.exe, 4 no or empty brief, 5 not logged in,
+6 Codex exited non-zero, 7 empty final message. Submit with `writeJob` (queue.mjs):
+
+```js
+import { writeJob } from './tools/shot/queue.mjs';
+writeJob('<NAS root>/Margo Engine/jobs', {
+  format: 'margo-shot-job', version: 1,
+  script: 'tools/shot/codex-job.mjs',
+  args: ['--brief', 'Y:/Assets/briefs/c4a-centring.md', '--cwd', 'C:/MargoRenders/Assets/c4a', '--effort', 'low'],
+});
+// Over SSH as another user: MARGO_CODEX_HOME=<desktop user home>/.codex node tools/shot/codex-job.mjs --brief ... --cwd ...
+```
+
+The result is `<brief>.result.md` beside the brief. Tested with a fake codex in tests/shot-codex-job.test.js.
+
 ## Render queue (the dev PC)
 
 Over SSH on Windows the browser starts in session 0, the Services session with no desktop, where Edge now and then gets
