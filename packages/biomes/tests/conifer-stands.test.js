@@ -202,3 +202,20 @@ test('a hero placed by position, quaternion and scale matches its instance trans
     }
   }
 });
+
+// Film contact coverage section 5: a hero's meshes carry the package's ground claim from the placement that rooted
+// them, in mesh-local coordinates: the ring on the ground line at the stem's butt, the embed the scatter's sink.
+test('a hero ground claim rings the butt on the placement ground line, as deep as the sink', async () => {
+  const { heroGroundClaim } = await import('../dist/conifer-stands.js');
+  const placed = [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 10, 99.7, -4, 1];
+  const { ring, embed } = heroGroundClaim(placed, 100, 0.3);
+  assert.ok(Math.abs(embed - 0.3) < 1e-9);
+  assert.equal(ring.length, 24);
+  for (let k = 0; k < 24; k += 3) {
+    assert.ok(Math.abs(Math.hypot(ring[k], ring[k + 2]) - 0.3) < 1e-12);
+    // Local y times the scale, plus the placement's y, is the ground.
+    assert.ok(Math.abs(ring[k + 1] * 2 + placed[13] - 100) < 1e-9);
+  }
+  assert.equal(heroGroundClaim(placed, 99.7, 0.3).embed, 0.005, 'no sink still claims a 5 mm band');
+  assert.throws(() => heroGroundClaim(placed, Number.NaN, 0.3), RangeError);
+});

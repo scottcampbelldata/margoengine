@@ -25,6 +25,7 @@ import type {
   standOpenness as StandOpenness,
 } from '@margoengine/procedural/conifers';
 import { evaluateGraph } from './graph.js';
+import { setGroundClaim } from '../../shared/ground-claim.js';
 import type { BiomeWorld } from './world.js';
 import type { PlacementGraph } from './graph.js';
 
@@ -325,6 +326,22 @@ export function matrixQuaternion(m: ArrayLike<number>, scale: number): [number, 
 }
 
 /**
+ * Where a hero tree's meshes meet the ground, for the per-frame contact check (film contact coverage, section 5): a
+ * hero hangs on the stem its stand of one planted at instance transform `placed` (column-major, uniform scale), rooted
+ * where that placement put it. The ground line is `ground`, the ground height the placement sampled (the instance sits
+ * the scatter's `sink` below it, so `embed` is that depth, at least 5 mm); the ring is 8 points at `butt`, the stem's
+ * radius at the ground before scale, on that line in the mesh's own coordinates.
+ */
+export function heroGroundClaim(placed: ArrayLike<number>, ground: number, butt: number): { ring: number[]; embed: number } {
+  const sc = Math.hypot(placed[0], placed[1], placed[2]),
+    embed = Math.max(ground - placed[13], 0.005);
+  if (!(sc > 0) || !Number.isFinite(embed) || !(butt > 0))
+    throw new RangeError('heroGroundClaim: pass a scaled instance transform, a finite ground height and a butt radius above 0.');
+  const ring = Array.from({ length: 8 }, (_, k) => [butt * Math.cos((k * Math.PI) / 4), embed / sc, butt * Math.sin((k * Math.PI) / 4)]).flat();
+  return { ring, embed };
+}
+
+/**
  * Spends a budget on candidates nearest first: each is costed (built) in order of `nearest` and kept while the kept
  * costs stay within `budget` and their count within `max`; one that would pass the budget is dropped and the next,
  * smaller one may still fit. Returns the
@@ -362,7 +379,7 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
       import('@margoengine/procedural/conifers'),
       import('@margoengine/procedural/conifer-hero'),
     ]),
-    { coniferLevels, coniferSeasonLeaf, CONIFER_SPECIES } = conifers,
+    { coniferLevels, coniferSeasonLeaf, coniferStemRadius, CONIFER_SPECIES } = conifers,
     { coniferHero, heroFocus, heroStand } = hero,
     geometryOf = (g: { positions: Float32Array; normals: Float32Array; indices: Uint32Array }) =>
       new Geometry(g.positions, g.normals, g.indices);
@@ -553,8 +570,11 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
           // The hero's parts stand where its instance does, by the mesh's own transform: no world-space copy.
           m = placed!,
           sc = Math.hypot(m[0], m[1], m[2]),
-          place = (mesh: ReturnType<EngineKernel['createMesh']>) =>
+          claim = heroGroundClaim(m, height(m[12], m[14]), coniferStemRadius(0, form.height, form.dbh, s.flare)),
+          place = (mesh: ReturnType<EngineKernel['createMesh']>) => {
             mesh.setPosition([m[12], m[13], m[14]]).setScale([sc, sc, sc]).setQuaternion(matrixQuaternion(m, sc));
+            setGroundClaim(mesh, '@margoengine/biomes/conifer-stands', claim.ring, claim.embed);
+          };
         place(engine.createMesh().setGeometry(geometryOf(h!.twigs)).setMaterial(new PbrMaterial({ color: [...s.bark], roughness: 0.9 })));
         for (const g of h!.needles)
           place(engine.createMesh().setGeometry(geometryOf(g)).setMaterial(new PbrMaterial({ color: [...p.leaf.albedo], roughness: 0.6, doubleSided: true })));

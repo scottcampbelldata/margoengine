@@ -96,7 +96,7 @@ could call reopened the exemption Scott banned, so it was removed before any fil
   `graphicsOnly`, or a sealed frame with the flag added or dropped, fails; `encode.mjs` and the film manifest carry it.
 - The registries and verifiers cannot be replaced or forged (2026-12-05 review). Each owning package fixes its globals
   when its module loads, before film code runs (`packages/shared/registry.js`): `mesh-sources`, `geometry-surfaces`,
-  `model-collision-surfaces`, `scene-terrain-contacts` as non-writable, non-configurable WeakMaps; `verify-scene-contacts`
+  `model-collision-surfaces`, `scene-terrain-contacts`, `ground-claims` as non-writable, non-configurable WeakMaps; `verify-scene-contacts`
   (`@margoengine/gltf/physics`) and `verify-production-water` (`@margoengine/water/production`) as frozen functions. A
   slot found already defined must be such a property holding a plain WeakMap, or the very same function; anything else
   (a pre-seeded lookalike, a writable slot) throws `Forged engine registry` or `Forged engine verifier` at load. The
@@ -136,6 +136,15 @@ claim is checked, not assumed. Grass blades use one ring point (their root) and 
 
 The same mode serves glTF assets: `margo:contact = embedded`, `margo:embed = <metres>`, `margo:contactPoints` at ground
 line vertices, target terrain or another receiver. Instanced glTF rocks get one claim per instance.
+
+As built (2026-12-05, first part): `packages/shared/ground-claim.js` (`setGroundClaim(mesh, owner, ring, embed)`, key
+`margoengine.ground-claims.v1`, rejected in film source by the film gate). The verifier counts a claimed scene mesh as a
+surface and checks every ring point against the bound contact terrain (`TerrainContacts.witness`, the drawn clipmap); no
+terrain, a floating or a buried mesh, or a claimed mesh that also has a model mesh source, fails. The first owner is
+`@margoengine/biomes/conifer-stands`: each hero's twig and needle meshes claim eight points round the stem butt at
+`coniferStemRadius(0, ...)`, with the embed from the placement's own ground height. Not yet built: claims for the GPU
+stem, needle and grass scatters (they draw as plugins, not scene meshes, so the verifier does not see them yet) and the
+`margo:contact = embedded` glTF tag.
 
 ## 6. D. Rail-driven movers (`@margoengine/cinematic/rail` contact binding)
 

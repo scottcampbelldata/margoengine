@@ -314,6 +314,12 @@ slopes. `coniferStandPlans(cover, shares, stands, { candidates })` is the CPU ha
 age, openness, density band, candidates and seeds. Last Train's forest is this, its stands moved here unchanged: on the
 film's real 4 m mask the plans and all 158,621 trees' transforms are the same as before the move.
 
+Each hero's twig and needle meshes carry an engine ground claim (`heroGroundClaim(transform, ground, buttRadius)`,
+exported for tools): eight points round the stem butt at the root-flare radius, embedded from the placement's ground
+line. When the scene has a contact terrain (`bindTerrainContacts` of `@margoengine/terrain/contact`) the per-frame
+contact check casts down from each point and fails a hero that floats above or sinks below the drawn ground; without a
+contact terrain the claim fails closed.
+
 ```js
 import { coniferStandPlans } from '@margoengine/biomes/conifer-stands';
 import { scatterPlacements } from '@margoengine/scatter/place';

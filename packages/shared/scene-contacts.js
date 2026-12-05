@@ -26,6 +26,9 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
   if (!engine?.scene?.meshes || !engine.store?.hidden) throw Error('No Margo scene for frame collision verification');
   if (elapsed !== undefined && (!Number.isFinite(elapsed) || elapsed < 0)) throw Error('Invalid physical frame time');
   const sources = globalThis[Symbol.for('margoengine.mesh-sources.v1')];
+  // Meshes a package rooted in the terrain (shared/ground-claim.js): each claim is met against the contact terrain.
+  const claims = globalThis[Symbol.for('margoengine.ground-claims.v1')];
+  const claimed = [];
   const bindings = globalThis[Symbol.for('margoengine.model-collision-surfaces.v2')];
   // The drawn terrain bound by @margoengine/terrain/contact: the world anchor, met by samples that target its name.
   const terrain = globalThis[Symbol.for('margoengine.scene-terrain-contacts.v1')]?.get(engine);
@@ -48,6 +51,13 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
     if (index >= 0) continue;
     const source = sources?.get(mesh);
     if (!source && !mesh.geometry) continue;
+    const claim = claims?.get(mesh);
+    if (claim) {
+      if (source) throw Error('A ground-claimed mesh also has a model mesh source: ' + mesh.name);
+      claimed.push({ mesh, claim });
+      surfaces++;
+      continue;
+    }
     if (!source?.primitives?.length || source.model?.disposed)
       throw Error('Missing model-owned collision for drawn mesh ' + mesh.name);
     const { model } = source;
@@ -121,6 +131,21 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
   }
   if (!surfaces) throw Error('No physical surfaces verified on this frame');
   if (ground) fixed.add(ground);
+  // Rooted meshes: from each ring point `embed` above its ground line, down `2 * embed`, the drawn terrain is met.
+  for (const { mesh, claim } of claimed) {
+    if (!terrain) throw Error('Unresolved ground claim for ' + mesh.name + ': the scene has no contact terrain');
+    const m = mesh.matrix, ring = claim.ring, down = [0, -1, 0];
+    for (let k = 0; k < ring.length; k += 3) {
+      const x = ring[k], y = ring[k + 1], z = ring[k + 2];
+      const origin = [
+        m[0] * x + m[4] * y + m[8] * z + m[12],
+        m[1] * x + m[5] * y + m[9] * z + m[13] + claim.embed,
+        m[2] * x + m[6] * y + m[10] * z + m[14],
+      ];
+      if (!terrain.witness(origin, down, 2 * claim.embed))
+        throw Error('Missing embedded contact with the terrain at ' + mesh.name + ' ground point ' + k / 3);
+    }
+  }
   function connect(receiver, dependent) {
     let dependents = supportedBy.get(receiver);
     if (!dependents) supportedBy.set(receiver, dependents = new Set());
