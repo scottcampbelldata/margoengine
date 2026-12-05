@@ -215,6 +215,19 @@ test('a ring mesh given new vertices while the check awaits a readback is measur
   } finally {
     device.queue.submit = submit;
   }
+  // The same lift written into the same array in place during the readback: the array keeps its identity.
+  shared.vertices = Float32Array.from(lifted, (x, i) => (i % 6 === 1 ? x - 1 : x));
+  assert.equal(await check(engine), 2);
+  submits = 0;
+  device.queue.submit = (...args) => {
+    if (++submits === 2) for (let i = 1; i < shared.vertices.length; i += 6) shared.vertices[i] += 1;
+    return submit.apply(device.queue, args);
+  };
+  try {
+    await assert.rejects(check(engine), /Missing embedded contact with the terrain at scatter scatter1 ring 0 instance 0/);
+  } finally {
+    device.queue.submit = submit;
+  }
 });
 
 test('the frame check runs the scatter verifier it imported itself and refuses a forged one', async () => {

@@ -90,19 +90,22 @@ export function attachToScatter(mesh: { readonly geometry?: Geometry | null }, s
   attachments.set(mesh, engineRecord({ scatter }));
 }
 
-const levels = new WeakMap<Geometry, { ring: Float64Array; box: Float64Array; far: number; run: number; v: object }>();
-/** The current verifier call: each geometry is measured once per frame check, so a change between checks is seen. */
+const levels = new WeakMap<Geometry, { ring: Float64Array; box: Float64Array; far: number; run: number }>();
+/**
+ * The current measuring span: bumped at each verifier call and after every readback await, so a measurement is reused
+ * only inside one synchronous span, where nothing can change the vertices (replaced or edited in place).
+ */
 let run = 0;
 /**
  * A ring mesh's lowest level (vertices within 1e-5 of the box's size of its lowest y) as a ground ring: the farthest
  * point from the level's centre in each of 8 sectors round it, else its one point; with the mesh's box and its farthest
- * vertex from the root, measured once per frame check and again whenever the geometry holds another vertex array (one
- * swapped in while the check awaited a readback); a content key would cost the same linear pass and could collide.
+ * vertex from the root, measured once per synchronous span of the check (see `run`); a content key would cost the same
+ * linear pass and could collide.
  */
 function level(geometry: Geometry) {
   const v = geometry.vertices;
   let found = levels.get(geometry);
-  if (found?.run === run && found.v === v) return found;
+  if (found?.run === run) return found;
   if (!v?.length) throw Error('A scatter ring mesh has no vertices');
   const box = Float64Array.of(Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity);
   let far = 0;
@@ -126,7 +129,7 @@ function level(geometry: Geometry) {
       s = Math.min(7, Math.floor(((Math.atan2(dz, dx) + Math.PI) / (2 * Math.PI)) * 8));
     if (!best[s] || d > best[s][3]) best[s] = [low[i], low[i + 1], low[i + 2], d];
   }
-  found = { ring: Float64Array.from(best.filter(Boolean).flatMap((p) => p.slice(0, 3))), box, far, run, v };
+  found = { ring: Float64Array.from(best.filter(Boolean).flatMap((p) => p.slice(0, 3))), box, far, run };
   levels.set(geometry, found);
   return found;
 }
@@ -189,8 +192,10 @@ export async function verifyScatterContacts(engine: EngineKernel, { signal }: { 
     origin = [0, 0, 0];
   let checked = 0;
   for (const [name, scatter] of drawn) {
-    const { rings } = await readScatter(engine, scatter, { signal }),
-      { on } = bindings.get(scatter)!;
+    const { rings } = await readScatter(engine, scatter, { signal });
+    // Anything may have changed a ring mesh while the readback was awaited: measure again from here.
+    run++;
+    const { on } = bindings.get(scatter)!;
     const tilts = ((scatter.options as { alignToGround?: number }).alignToGround ?? 0) > 0,
       stemOf = on && passed.get(on);
     let kept = 0,
