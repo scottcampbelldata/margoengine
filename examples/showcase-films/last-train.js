@@ -35,7 +35,7 @@ import { TerrainStream } from '@margoengine/terrain/stream';
 import { clamp, ease, mix, ramp } from './film.js';
 import { EXPLAINER, EXPLAINERS, mountExplainer } from './last-train-explainers.js';
 import { CUTS, CUT_CARDS, SHOT_LIBRARY } from './last-train-cuts.js';
-import { CAR_A_OFFSET, FOREST_CAMERA, STOP, carACentre, line, timetable, trainState, vehicles } from './last-train-line.js';
+import { CAR_A_OFFSET, FOREST_CAMERA, SHOWN_AGAIN, STOP, carACentre, line, timetable, trainState, vehicles } from './last-train-line.js';
 import { cutSeconds, spanAt as cutSpanAt } from '../../tools/shot/story-clock.mjs';
 
 export { CUTS, CUT_CARDS, SHOT_LIBRARY };
@@ -931,6 +931,32 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     // Aimed `lift` over the ground at the building, not at its bounds' centre, which a foundation can sink underground.
     return { position: [p[0], height(p[0], p[2]) + 1.6, p[2]], target: [c[0], Math.max(c[1] + lift - 2, height(c[0], c[2]) + lift), c[2]], fov: 45, reach: 200 };
   };
+  // ---- the full cut's added cameras (last-train-full.js; documentary grammar: wide, medium, detail, with the lens, height
+  // and side varied between neighbours). A point on the ground beside the line at chainage `c`, `out` metres from it on
+  // its valley (lower) side, or on its uphill side for a negative `out`, `clear` metres above the ground.
+  const lineSide = (c, out, clear) => {
+    const at = track.at(track.distanceAt(c)), p = Array.from(at.position), n = norm([-at.forward[2], 0, at.forward[0]]);
+    const a = addv(p, scale(n, Math.abs(out))), b = addv(p, scale(n, -Math.abs(out))), lowIsA = height(a[0], a[2]) < height(b[0], b[2]);
+    const q = out >= 0 === lowIsA ? a : b;
+    return [q[0], height(q[0], q[2]) + clear, q[2]];
+  };
+  // A camera standing still beside the line `ahead` metres past where the train's front stands as the shot begins (the
+  // train comes on and passes it), turning to follow `aim`: a point of car `car`'s model space.
+  const passBy = (t, frames, u, { ahead, out, clear, fov, car = 0, aim = [0, 2, 0], reach = 300 }) => ({
+    position: lineSide(times.front(t - u) + ahead, out, clear),
+    target: Array.from(frames[car].ride.toWorld(aim)),
+    fov,
+    reach,
+  });
+  // The viaducts the train crosses after the first: the gorge's centre, its track direction and its lower side.
+  const gorgeOf = (c0, c1) => {
+    const at = track.at(track.distanceAt((c0 + c1) / 2)), p = Array.from(at.position);
+    const along = norm([at.forward[0], 0, at.forward[2]]), side = [-along[2], 0, along[0]];
+    const low = (k) => height(p[0] + side[0] * 120 * k, p[2] + side[2] * 120 * k);
+    return { p, along, side: low(1) < low(-1) ? side : scale(side, -1) };
+  };
+  const GORGE2 = gorgeOf(2415, 2730), GORGE3 = gorgeOf(2806, 3018);
+  const onGorge = (g, out, ahead, rise) => addv(g.p, addv(scale(g.side, out), addv(scale(g.along, ahead), [0, rise, 0])));
   const CAMERAS = {
     // Wide over the gorge (shot 1's push in).
     // In the cold open's crossing (story 200 to 253 s) the same push in, spread over the whole crossing.
@@ -1062,6 +1088,52 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     A19: (t, frames, u) => approach(/^chalet_14$/, 16, u, 2.5),
     // The platform's catenary masts and the line falling away down the valley.
     A20: (t, frames, u) => ({ position: s2w(-15 + 0.4 * u, 3.2, 1.95), target: addv(Array.from(track.at(track.distanceAt(STOP - 400)).position), [0, -30, 0]), fov: 45, reach: 600 }),
+    // ---- added for the documentary re-cut (a long lens, a crane, the wheels, the wire, head-on, rail level, two more gorges).
+    // S1: a long lens (15 degrees) from far down the slope, the train climbing across a frame whose edges stay level, so
+    // the grade reads against them (a telephoto compresses the slope's depth, the way a gradient film shows one).
+    S1: (t, frames, u) => passBy(t, frames, u, { ahead: 140 - 6 * u, out: 150, clear: 3, fov: 15, car: A, reach: 800 }),
+    // S2: a crane up beside the train: from 2 m to 20 m over a span, the whole train and the slope below it coming into view.
+    S2: (t, frames, u) => {
+      const ride = frames[A].ride, s = valleySide(ride);
+      return { position: above(Array.from(ride.toWorld([s * 28, 2 + 2.2 * u, -4])), 3), target: Array.from(ride.toWorld([0, 2, -8])), fov: 36, reach: 600 };
+    },
+    // W1: the locomotive's driving wheels and rods on the rail, wide and close, tracking back along them.
+    W1: (t, frames, u) => {
+      const ride = frames[0].ride, s = valleySide(ride);
+      return { position: above(Array.from(ride.toWorld([s * 2.1, 0.62, 5.6 - 0.25 * u])), 0.3), target: Array.from(ride.toWorld([s * 0.8, 0.5, 3 - 0.25 * u])), fov: 50, reach: 40 };
+    },
+    // W2: the same bogie's wheel from the uphill side, low, the rail head and the metre gauge between the wheels.
+    W2: (t, frames, u) => {
+      const ride = frames[A].ride, s = -valleySide(ride);
+      return { position: above(Array.from(ride.toWorld([s * 2.2, 0.5, 9.6 - 0.1 * u])), 0.25), target: Array.from(ride.toWorld([s * 0.2, 0.3, 7.4])), fov: 44, reach: 40 };
+    },
+    // P1: low beside the line, looking up as the locomotive passes: the pantograph on the contact wire, the masts.
+    P1: (t, frames, u) => passBy(t, frames, u, { ahead: 24, out: -4.4, clear: 0.5, fov: 42, aim: [0, 5.2, 0], reach: 100 }),
+    // H1: head-on from the line's valley side, the locomotive's face coming on and passing close by.
+    H1: (t, frames, u) => passBy(t, frames, u, { ahead: 56, out: 3.3, clear: 1.3, fov: 38, aim: [0, 2.2, 6.5], reach: 200 }),
+    // L1: at the rail head with a wide lens (62 degrees) on the uphill side, the two rails one metre apart and the train passing.
+    L1: (t, frames, u) => passBy(t, frames, u, { ahead: 30, out: -3, clear: 0.35, fov: 62, aim: [0, 1.2, 2], reach: 80 }),
+    // M1: high on the uphill bank above the lower portal (chainage 1070), the train running into the mountain's mouth.
+    M1: (t, frames, u) => {
+      const portal = Array.from(track.at(track.distanceAt(1070)).position), loco = Array.from(frames[0].ride.origin);
+      return { position: lineSide(1010 + 0.4 * u, -22, 10), target: lerp3(addv(portal, [0, 3, 0]), addv(loco, [0, 2, 0]), 0.5), fov: 30, reach: 500 };
+    },
+    // V2w, V2u, V2c: the second viaduct, wide from down the gorge, low under an arch looking up and a crane rising out of the
+    // gorge; V3w and V3c the third.
+    V2w: (t, frames, u) => ({ position: above(onGorge(GORGE2, 190 - 2 * u, -60 + 2 * u, 22), 8), target: onGorge(GORGE2, 0, -8 + u, -10), fov: 34, reach: 800 }),
+    V2u: (t, frames, u) => {
+      const q = onGorge(GORGE2, 14, 10 - 1.2 * u, 0), base = [GORGE2.p[0], height(GORGE2.p[0], GORGE2.p[2]) + 6, GORGE2.p[2]];
+      return { position: [q[0], height(q[0], q[2]) + 1.5, q[2]], target: lerp3(base, addv(GORGE2.p, [0, 2, 0]), ease(u / 7)), fov: 55, reach: 300 };
+    },
+    V2c: (t, frames, u) => {
+      const k = clamp(u / 9);
+      return { position: above(onGorge(GORGE2, 130 - 25 * k, -50 + 40 * k, 6 + 38 * k), 6), target: addv(GORGE2.p, [0, -14 + 10 * k, 0]), fov: 42, reach: 800 };
+    },
+    V3w: (t, frames, u) => ({ position: above(onGorge(GORGE3, 150 - 2 * u, 70 - 2.5 * u, 14), 5), target: onGorge(GORGE3, 0, 6 - u, -5), fov: 36, reach: 800 }),
+    V3c: (t, frames, u) => {
+      const k = clamp(u / 9);
+      return { position: above(onGorge(GORGE3, 90 - 20 * k, -40 + 30 * k, 3 + 22 * k), 4), target: addv(GORGE3.p, [0, -8 + 6 * k, 0]), fov: 44, reach: 600 };
+    },
   };
   for (const [name, list] of Object.entries(CUTS))
     for (const [, , camera] of list)
@@ -1163,7 +1235,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   // An asset explainer in the valley: its assets placed on our viaduct, line or slopes, its own camera; the train only
   // when it has a story time for it (C20), else kept away.
   const explainer = VALLEY_EXPLAINER ? await mountExplainer(engine, VALLEY_EXPLAINER, { height, track, s2w, onViaduct, valleyByName }, { signal }) : null;
-  const trainShown = (time) => !(explainer && !explainer.story) && time < FREE;
+  const trainShown = (time) => !(explainer && !explainer.story) && (time < FREE || time >= SHOWN_AGAIN);
   train.root.visible = trainShown(explainer?.story?.(0) ?? 0);
   const occlusion = new GTAO({ radius: 0.6, slices: 4, steps: QUALITY.gtaoSteps });
   for (const model of [train, ...valleyModels, ...(explainer?.models ?? [])]) occlusion.add(model);

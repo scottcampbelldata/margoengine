@@ -195,6 +195,10 @@ The first-person walks carry a body (`GaitCamera` `walls`, `radius` 0.22 m, 1.72
 carriages' walls cut from the train model; every door on a walk opens from the walker's own timing, and a walk that
 cannot reach its end fails the page when it builds.
 
+### Last Train documentary cut
+
+The full cut keeps ten explainers and graphics (c4a, c4f, c5, c6, c8, c12, c14, c13, c2, c17), 287 s in all (the guest cap is 300 s); every other minute is the train. Extra story runs (last-train-line.js `STORY_RUNS`), story-clock windows and cameras (S1, S2, W1, W2, P1, H1, L1, M1, V2w, V2u, V2c, V3w, V3c) carry it. last-train-checks.js holds the three gates tested by tests/last-train-checks.test.mjs: claims (a gradient, gauge, planting or wire line sits over pictures of it, on the real profile), near-repeats (no exterior camera over the same 25 m of line twice, an interior at most once per window) and shot grammar (4 to 8.5 s, neighbours change lens, height or side). Each added camera has a six-second `probe-*` shot in last-train-full.film.json, outside the cut, to render first on the dev PC.
+
 ### Last Train sound
 
 `node examples/showcase-films/last-train-sound.mjs --edit=<edit.json> --narration=<folder> --out=<folder> [--from=0

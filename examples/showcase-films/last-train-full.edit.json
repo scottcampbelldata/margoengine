@@ -21,114 +21,20 @@
    }
   },
   {
-   "footage": "last-train-c4b-hat",
-   "from": 0,
-   "to": 6.5,
-   "explainer": "C4b",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 18,
-    "to": 24.5
-   }
-  },
-  {
    "footage": "last-train-full",
-   "from": 24.5,
-   "to": 95.75
-  },
-  {
-   "footage": "last-train-c1-gradient",
-   "from": 3,
-   "to": 18.75
-  },
-  {
-   "footage": "last-train-c3-map",
-   "from": 0,
-   "to": 18.5
-  },
-  {
-   "footage": "last-train-c3-map",
-   "from": 18.5,
-   "to": 30.5
-  },
-  {
-   "footage": "last-train-full",
-   "from": 95.75,
-   "to": 107.75
-  },
-  {
-   "footage": "last-train-c3-map",
-   "from": 30.5,
-   "to": 47
+   "from": 18,
+   "to": 170.5
   },
   {
    "footage": "last-train-c2-gauge",
    "from": 0,
-   "to": 31.5
-  },
-  {
-   "footage": "last-train-c1-gradient",
-   "from": 19.5,
-   "to": 28.5
+   "to": 31.5,
+   "graphic": true
   },
   {
    "footage": "last-train-full",
-   "from": 107.75,
-   "to": 113.25
-  },
-  {
-   "footage": "last-train-c1-gradient",
-   "from": 28.5,
-   "to": 45
-  },
-  {
-   "footage": "last-train-full",
-   "from": 113.25,
-   "to": 139.75
-  },
-  {
-   "footage": "last-train-c4c-curved-viaduct",
-   "from": 0,
-   "to": 9.25,
-   "explainer": "C4c",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 139.75,
-    "to": 149
-   }
-  },
-  {
-   "footage": "last-train-c4c-curved-viaduct",
-   "from": 9.25,
-   "to": 18.5,
-   "explainer": "C4c",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 149,
-    "to": 158.25
-   }
-  },
-  {
-   "footage": "last-train-c4d-pier",
-   "from": 0,
-   "to": 6.25,
-   "explainer": "C4d",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 158.25,
-    "to": 164.5
-   }
-  },
-  {
-   "footage": "last-train-c4d-pier",
-   "from": 6.25,
-   "to": 12.5,
-   "explainer": "C4d",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 164.5,
-    "to": 170.75
-   }
+   "from": 170.5,
+   "to": 259
   },
   {
    "footage": "last-train-c5-arch-collapse",
@@ -137,8 +43,8 @@
    "explainer": "C5",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 170.75,
-    "to": 177.58333333333334
+    "from": 259,
+    "to": 265.8333333333333
    }
   },
   {
@@ -148,8 +54,8 @@
    "explainer": "C5",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 177.58333333333334,
-    "to": 184.41666666666666
+    "from": 265.8333333333333,
+    "to": 272.6666666666667
    }
   },
   {
@@ -159,8 +65,8 @@
    "explainer": "C5",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 184.41666666666666,
-    "to": 191.25
+    "from": 272.6666666666667,
+    "to": 279.5
    }
   },
   {
@@ -170,8 +76,8 @@
    "explainer": "C4a",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 191.25,
-    "to": 198.25
+    "from": 279.5,
+    "to": 286.5
    }
   },
   {
@@ -181,69 +87,14 @@
    "explainer": "C4a",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 198.25,
-    "to": 205.25
-   }
-  },
-  {
-   "footage": "last-train-c4e-timber-yard",
-   "from": 0,
-   "to": 7.75,
-   "explainer": "C4e",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 205.25,
-    "to": 213
-   }
-  },
-  {
-   "footage": "last-train-c4e-timber-yard",
-   "from": 7.75,
-   "to": 15.5,
-   "explainer": "C4e",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 213,
-    "to": 220.75
-   }
-  },
-  {
-   "footage": "last-train-c4b-hat",
-   "from": 7,
-   "to": 15,
-   "explainer": "C4b",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 220.75,
-    "to": 228.75
+    "from": 286.5,
+    "to": 293.5
    }
   },
   {
    "footage": "last-train-full",
-   "from": 228.75,
-   "to": 236.75
-  },
-  {
-   "footage": "last-train-c4b-hat",
-   "from": 15,
-   "to": 23.75,
-   "explainer": "C4b",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 236.75,
-    "to": 245.5
-   }
-  },
-  {
-   "footage": "last-train-c4b-hat",
-   "from": 23.75,
-   "to": 32.5,
-   "explainer": "C4b",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 245.5,
-    "to": 254.25
-   }
+   "from": 293.5,
+   "to": 342.5
   },
   {
    "footage": "last-train-c4f-arch-stones",
@@ -252,8 +103,8 @@
    "explainer": "C4f",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 254.25,
-    "to": 260.5
+    "from": 342.5,
+    "to": 348.75
    }
   },
   {
@@ -263,8 +114,8 @@
    "explainer": "C4f",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 260.5,
-    "to": 266.75
+    "from": 348.75,
+    "to": 355
    }
   },
   {
@@ -274,8 +125,8 @@
    "explainer": "C4f",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 266.75,
-    "to": 273
+    "from": 355,
+    "to": 361.25
    }
   },
   {
@@ -285,56 +136,37 @@
    "explainer": "C4f",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 273,
-    "to": 279.25
+    "from": 361.25,
+    "to": 367.5
    }
   },
   {
    "footage": "last-train-full",
-   "from": 279.25,
-   "to": 327.75
+   "from": 367.5,
+   "to": 416
   },
   {
    "footage": "last-train-c6-spiral",
    "from": 0,
-   "to": 13
+   "to": 13,
+   "graphic": true
   },
   {
    "footage": "last-train-c6-spiral",
    "from": 13,
-   "to": 32.5
+   "to": 32.5,
+   "graphic": true
   },
   {
    "footage": "last-train-c6-spiral",
    "from": 32.5,
-   "to": 43.5
-  },
-  {
-   "footage": "last-train-c7-church",
-   "from": 0,
-   "to": 8.5,
-   "explainer": "C7",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 327.75,
-    "to": 336.25
-   }
-  },
-  {
-   "footage": "last-train-c7-church",
-   "from": 8.5,
-   "to": 17,
-   "explainer": "C7",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 336.25,
-    "to": 344.75
-   }
+   "to": 43.5,
+   "graphic": true
   },
   {
    "footage": "last-train-full",
-   "from": 344.75,
-   "to": 366.75
+   "from": 416,
+   "to": 455
   },
   {
    "footage": "last-train-c8-tunnelling",
@@ -343,8 +175,8 @@
    "explainer": "C8",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 366.75,
-    "to": 375.0833333333333
+    "from": 455,
+    "to": 463.3333333333333
    }
   },
   {
@@ -354,8 +186,8 @@
    "explainer": "C8",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 375.0833333333333,
-    "to": 383.4166666666667
+    "from": 463.3333333333333,
+    "to": 471.6666666666667
    }
   },
   {
@@ -365,8 +197,8 @@
    "explainer": "C8",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 383.4166666666667,
-    "to": 391.75
+    "from": 471.6666666666667,
+    "to": 480
    }
   },
   {
@@ -376,8 +208,8 @@
    "explainer": "C8",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 391.75,
-    "to": 399.75
+    "from": 480,
+    "to": 488
    }
   },
   {
@@ -387,8 +219,8 @@
    "explainer": "C8",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 399.75,
-    "to": 407.75
+    "from": 488,
+    "to": 496
    }
   },
   {
@@ -398,8 +230,8 @@
    "explainer": "C8",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 407.75,
-    "to": 413.5833333333333
+    "from": 496,
+    "to": 501.8333333333333
    }
   },
   {
@@ -409,14 +241,14 @@
    "explainer": "C8",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 413.5833333333333,
-    "to": 419.4166666666667
+    "from": 501.8333333333333,
+    "to": 507.6666666666667
    }
   },
   {
    "footage": "last-train-full",
-   "from": 419.4166666666667,
-   "to": 439.25
+   "from": 507.6666666666667,
+   "to": 527.5
   },
   {
    "footage": "last-train-c8-tunnelling",
@@ -425,8 +257,8 @@
    "explainer": "C8",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 439.25,
-    "to": 447.5
+    "from": 527.5,
+    "to": 535.75
    }
   },
   {
@@ -436,167 +268,14 @@
    "explainer": "C8",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 447.5,
-    "to": 455.75
+    "from": 535.75,
+    "to": 544
    }
   },
   {
    "footage": "last-train-full",
-   "from": 455.75,
-   "to": 486.25
-  },
-  {
-   "footage": "last-train-c9-summit-tunnel",
-   "from": 0,
-   "to": 8,
-   "explainer": "C9",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 486.25,
-    "to": 494.25
-   }
-  },
-  {
-   "footage": "last-train-c9-summit-tunnel",
-   "from": 8,
-   "to": 16,
-   "explainer": "C9",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 494.25,
-    "to": 502.25
-   }
-  },
-  {
-   "footage": "last-train-c9-summit-tunnel",
-   "from": 16,
-   "to": 24.5,
-   "explainer": "C9",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 502.25,
-    "to": 510.75
-   }
-  },
-  {
-   "footage": "last-train-c9-summit-tunnel",
-   "from": 24.5,
-   "to": 33,
-   "explainer": "C9",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 510.75,
-    "to": 519.25
-   }
-  },
-  {
-   "footage": "last-train-c9-summit-tunnel",
-   "from": 33,
-   "to": 41.5,
-   "explainer": "C9",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 519.25,
-    "to": 527.75
-   }
-  },
-  {
-   "footage": "last-train-c9-summit-tunnel",
-   "from": 41.5,
-   "to": 46,
-   "explainer": "C9",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 527.75,
-    "to": 532.25
-   }
-  },
-  {
-   "footage": "last-train-c9-summit-tunnel",
-   "from": 46,
-   "to": 50.5,
-   "explainer": "C9",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 532.25,
-    "to": 536.75
-   }
-  },
-  {
-   "footage": "last-train-full",
-   "from": 536.75,
-   "to": 580.25
-  },
-  {
-   "footage": "last-train-c10-gallery",
-   "from": 0,
-   "to": 5.25,
-   "explainer": "C10",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 580.25,
-    "to": 585.5
-   }
-  },
-  {
-   "footage": "last-train-c10-gallery",
-   "from": 5.25,
-   "to": 10.5,
-   "explainer": "C10",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 585.5,
-    "to": 590.75
-   }
-  },
-  {
-   "footage": "last-train-c11-planting",
-   "from": 0,
-   "to": 13
-  },
-  {
-   "footage": "last-train-c20-winter",
-   "from": 0,
-   "to": 6.125,
-   "explainer": "C20",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 590.75,
-    "to": 596.875
-   }
-  },
-  {
-   "footage": "last-train-c20-winter",
-   "from": 6.125,
-   "to": 12.25,
-   "explainer": "C20",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 596.875,
-    "to": 603
-   }
-  },
-  {
-   "footage": "last-train-c20-winter",
-   "from": 12.25,
-   "to": 18.375,
-   "explainer": "C20",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 603,
-    "to": 609.125
-   }
-  },
-  {
-   "footage": "last-train-c20-winter",
-   "from": 18.375,
-   "to": 24.5,
-   "explainer": "C20",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 609.125,
-    "to": 615.25
-   }
+   "from": 544,
+   "to": 716.5
   },
   {
    "footage": "last-train-c12-plough",
@@ -605,8 +284,8 @@
    "explainer": "C12",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 615.25,
-    "to": 623.25
+    "from": 716.5,
+    "to": 724.5
    }
   },
   {
@@ -616,8 +295,8 @@
    "explainer": "C12",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 623.25,
-    "to": 631.25
+    "from": 724.5,
+    "to": 732.5
    }
   },
   {
@@ -627,35 +306,25 @@
    "explainer": "C12",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 631.25,
-    "to": 639.25
-   }
-  },
-  {
-   "footage": "last-train-c20-winter",
-   "from": 24.5,
-   "to": 31.75,
-   "explainer": "C20",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 639.25,
-    "to": 646.5
+    "from": 732.5,
+    "to": 740.5
    }
   },
   {
    "footage": "last-train-full",
-   "from": 646.5,
-   "to": 673.25
+   "from": 740.5,
+   "to": 774.5
   },
   {
    "footage": "last-train-c13-coal",
    "from": 0,
-   "to": 22.5
+   "to": 22.5,
+   "graphic": true
   },
   {
    "footage": "last-train-full",
-   "from": 673.25,
-   "to": 687.25
+   "from": 774.5,
+   "to": 788.5
   },
   {
    "footage": "last-train-c14-hydro",
@@ -664,19 +333,14 @@
    "explainer": "C14",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 687.25,
-    "to": 695.25
+    "from": 788.5,
+    "to": 796.5
    }
   },
   {
-   "footage": "last-train-c3-map",
-   "from": 47,
-   "to": 62.333333333333336
-  },
-  {
    "footage": "last-train-full",
-   "from": 695.25,
-   "to": 702.9166666666666
+   "from": 796.5,
+   "to": 819.5
   },
   {
    "footage": "last-train-c14-hydro",
@@ -685,8 +349,8 @@
    "explainer": "C14",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 702.9166666666666,
-    "to": 709.4166666666666
+    "from": 819.5,
+    "to": 826
    }
   },
   {
@@ -696,79 +360,14 @@
    "explainer": "C14",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 709.4166666666666,
-    "to": 715.9166666666666
-   }
-  },
-  {
-   "footage": "last-train-c3-map",
-   "from": 62.5,
-   "to": 79.5
-  },
-  {
-   "footage": "last-train-full",
-   "from": 715.9166666666666,
-   "to": 724.4166666666666
-  },
-  {
-   "footage": "last-train-c16-articulated",
-   "from": 0,
-   "to": 7.125,
-   "explainer": "C16",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 724.4166666666666,
-    "to": 731.5416666666666
-   }
-  },
-  {
-   "footage": "last-train-c16-articulated",
-   "from": 7.125,
-   "to": 14.25,
-   "explainer": "C16",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 731.5416666666666,
-    "to": 738.6666666666666
-   }
-  },
-  {
-   "footage": "last-train-c16-articulated",
-   "from": 14.25,
-   "to": 21.375,
-   "explainer": "C16",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 738.6666666666666,
-    "to": 745.7916666666666
-   }
-  },
-  {
-   "footage": "last-train-c16-articulated",
-   "from": 21.375,
-   "to": 28.5,
-   "explainer": "C16",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 745.7916666666666,
-    "to": 752.9166666666666
-   }
-  },
-  {
-   "footage": "last-train-c15-machine-room",
-   "from": 0,
-   "to": 8,
-   "explainer": "C15",
-   "placeholder": {
-    "footage": "last-train-full",
-    "from": 752.9166666666666,
-    "to": 760.9166666666666
+    "from": 826,
+    "to": 832.5
    }
   },
   {
    "footage": "last-train-full",
-   "from": 760.9166666666666,
-   "to": 885.9166666666666
+   "from": 832.5,
+   "to": 1019.5
   },
   {
    "footage": "last-train-c17-clock",
@@ -777,8 +376,8 @@
    "explainer": "C17",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 885.9166666666666,
-    "to": 891.6666666666666
+    "from": 1019.5,
+    "to": 1025.25
    }
   },
   {
@@ -788,14 +387,14 @@
    "explainer": "C17",
    "placeholder": {
     "footage": "last-train-full",
-    "from": 891.6666666666666,
-    "to": 897.4166666666666
+    "from": 1025.25,
+    "to": 1031
    }
   },
   {
    "footage": "last-train-full",
-   "from": 897.4166666666666,
-   "to": 942.9166666666666
+   "from": 1031,
+   "to": 1076.5
   }
  ],
  "narration": [

@@ -172,6 +172,45 @@ export function listener({ track, times, train, w }, camera, t, u) {
       return out(Math.max(120, fromTrack(3450 - 60, 120)), 150, 2, { birds: 0.6, village: 1 });
     case 'A20':
       return out(fromTrack(3450 - 15 + 0.4 * u, 3.2, 1.6), fromLoco(3450 - 15, 3.2, 1.6), 1.9, { birds: 0.5, village: 1 });
+    // The documentary re-cut's cameras (last-train.js): the ear stands where the camera does, over the same metres.
+    case 'S1': {
+      const c = times.front(t - u) + 140 - 6 * u;
+      return out(fromTrack(c, 150, 10), fromLoco(c, 150, 10), 22, { birds: 0.3 });
+    }
+    case 'S2': {
+      const up = 2 + 2.2 * u, car = times.centre(train[1], t);
+      return out(Math.hypot(28, up), Math.hypot(28, up, car - loco), up + 3, { birds: 0.3 });
+    }
+    case 'W1':
+      return out(2.1, 2.1, 1, { focus: 'Loco', birds: 0.05 });
+    case 'W2':
+      return out(2.2, fromLoco(times.centre(train[1], t), 2.2, 0.5), 0.8, { focus: 'CarA', birds: 0.05 });
+    case 'P1': {
+      const c = times.front(t - u) + 24;
+      return out(fromTrack(c, 4.4, 0.5), fromLoco(c, 4.4, 5), 1, { birds: 0.2, pantograph: 1 });
+    }
+    case 'H1': {
+      const c = times.front(t - u) + 56;
+      return out(fromTrack(c, 3.3, 1.3), fromLoco(c, 3.3, 1.3), 2.5, { birds: 0.3 });
+    }
+    case 'L1': {
+      const c = times.front(t - u) + 30;
+      return out(fromTrack(c, 3, 0.35), fromLoco(c, 3, 0.35), 0.5, { birds: 0.3 });
+    }
+    case 'M1': {
+      const c = 1010 + 0.4 * u;
+      return out(fromTrack(c, 22, 10), fromLoco(c, 22, 10), 15, { birds: 0.2 });
+    }
+    case 'V2w':
+    case 'V2c':
+    case 'V2u':
+    case 'V3w':
+    case 'V3c': {
+      // Down the gorge, over a viaduct's middle (chainage 2415 to 2730, and 2806 to 3018), a long way off.
+      const second = camera[1] === '2', mid = second ? 2572.5 : 2912, wide = camera.endsWith('w'), under = camera.endsWith('u');
+      const lateral = under ? 14 : wide ? (second ? 190 : 150) : (second ? 120 : 80), up = under ? 30 : wide ? 25 : 40;
+      return out(fromTrack(mid, lateral, up), fromLoco(mid, lateral, up), under ? 1.5 : up, { stream: under ? 1 : 0.5, birds: 0.15, under: under ? 1 : 0 });
+    }
     default:
       throw new RangeError(`No listener for the camera ${camera}; add it to last-train-sound-timeline.mjs`);
   }

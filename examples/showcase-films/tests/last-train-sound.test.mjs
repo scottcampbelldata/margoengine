@@ -108,11 +108,11 @@ test('curve squeal follows the radius, and a trackside ear meets the passing tra
 });
 
 test('the sound reads the cuts the picture plays (last-train-cuts.js), with the numbers it had before the move', () => {
-  // Recorded at 80dad254ba, when the sound evaluated last-train.js's source text (filmLiteral) and split the edits
+  // The full edit's pair was re-recorded for the documentary re-cut (2026-12-05); the preview-02 pair is as recorded at 80dad254ba, when the sound evaluated last-train.js's source text (filmLiteral) and split the edits
   // itself; tools/shot/story-clock.mjs editSegments and editCards must give the same segments and cards.
   const digest = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
   const recorded = {
-    'last-train-full.edit.json': ['93ecdb4ecd7735994abd674c7387f39b07ddc152560e86a7d453681083f60d79', '082dc604acd11552c96bfaaeb85177f5f9d93902df840722ed5230f87787659c'],
+    'last-train-full.edit.json': ['d2970aea0203960e5d824c709232f5f8918160f39a3c9a687ae3096decc8f4da', '5182da7c95ac3347bf026c7eea17d9e513eca2e48cdbee96f69f842249b9eb62'],
     'last-train-preview-02.edit.json': ['078cffd28e84f7e6c683d0c79f9bcb02f9eb598c8be14cecac3862d2fc0ebc54', '1d7300dfe697052f73e6c69d7d4985dba59eb266b7f68bb0cb1bccd131f6eab8'],
   };
   for (const [name, [segments, cards]] of Object.entries(recorded)) {

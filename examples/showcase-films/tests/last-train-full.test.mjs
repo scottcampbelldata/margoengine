@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { parseEdit, parseFilm } from '../../../tools/shot/film.mjs';
-import { CAMERA_WINDOWS, CUE_SECONDS, GRAPHIC_SECONDS, fullCut, fullCuts, fullEdit, fullFilm } from '../last-train-full.js';
+import { CAMERA_WINDOWS, CUE_SECONDS, GRAPHIC_SECONDS, cutShots, fullCut, fullCuts, fullEdit, fullFilm } from '../last-train-full.js';
 import { storyClockFaults } from '../../../tools/shot/story-clock.mjs';
 import { cueSeconds } from '../../../tools/shot/cue-sheet.mjs';
 
@@ -82,9 +82,14 @@ test('no moment of a camera, graphic or explainer is shown twice, and each lies 
   for (const [footage, list] of byFootage) overlap(list, footage);
 });
 
-test("each chapter's film shot is its spans end to end, and every named camera is one last-train.js has", () => {
+test("each shot of the cut is its spans end to end, the shots are the film's chapters in order, and every named camera is one last-train.js has", () => {
   const { cuts } = fullCuts(cut);
-  for (const c of cut.chapters) assert.ok(Math.abs(cuts[c.shot].reduce((s, [a, b]) => s + b - a, 0) - c.seconds) < eps, c.shot);
+  const shots = cutShots(cut);
+  for (const c of shots) assert.ok(Math.abs(cuts[c.name].reduce((s, [a, b]) => s + b - a, 0) - c.seconds) < eps, c.name);
+  assert.ok(Math.abs(shots.reduce((s, c) => s + c.seconds, 0) - cut.filmSeconds) < eps);
+  assert.deepEqual(shots.map((c) => c.name), shots.map((_, i) => `full-${i}`), 'numbered through the film, as the sound reads them');
+  // The chapters' spans are the shots' spans, in order.
+  assert.deepEqual(shots.flatMap((c) => c.spans), cut.chapters.flatMap((c) => c.spans));
   const source = readFileSync(here('last-train.js'), 'utf8');
   for (const camera of Object.keys(CAMERA_WINDOWS)) assert.match(source, new RegExp(`\\n    ${camera}: \\(t`), camera);
 });

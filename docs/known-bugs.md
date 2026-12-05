@@ -6,6 +6,12 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-05: Last Train narrates "never more than 35 per mille" over a line whose first 850 m climbs 36.5 (KB-FILM-GRADE1, examples)
+
+- **Repro:** `gradeAt(300)` in examples/showcase-films/last-train-line.js reads 36.5 per mille from the survey's profile (`track-centreline.json`); only chainage 3570 to 4150 holds 34 (`RailTrack.grade`, packages/cinematic).
+- **Cause:** the narration's "never more than 35" is rounded from the design figure, not from the survey. The re-cut (last-train-checks.js, CLAIMS) shows that claim only over the 34 per mille stretch and "steeper than the Gotthard" over the 36.5 stretch, so no picture contradicts the track; the sentence itself needs Scott's rewrite.
+- **Also open:** examples/showcase-films/last-train-camera-qa.json is stale for the thirteen added cameras (S1, S2, W1, W2, P1, H1, L1, M1, V2w, V2u, V2c, V3w, V3c); re-record on the dev PC with last-train-cameras.mjs --record, and render the probe-* shots (last-train-full.film.json) before the cut.
+
 ### Fixed 2026-12-05: Last Train's C9 explainer threw "No geometry" because its focus is a marker alone (KB-FILM-C9FOCUS1, gltf, examples)
 
 - **Repro:** `getSceneBounds(engine, [marker])` on an empty node threw "No geometry; select meshes with triangles"; C9's `focus: [/^C9_InrushSource$/]` picks only that empty, so the camera orbit could not be sized.

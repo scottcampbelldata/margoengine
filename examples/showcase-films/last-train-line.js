@@ -8,6 +8,69 @@ import { RailConsist, RailRun, RailTimetable, RailTrack } from '@margoengine/cin
 export const STOP = 3462;
 /** The runs' reference: the locomotive's front buffer, 6.53 m ahead of its centre. */
 export const FRONT_BUFFER = 6.53;
+/**
+ * The line's design profile, from the survey's own `profile` (track-centreline.json): top-of-rail height by chainage,
+ * straight between knots. Its grades are 36.5 per mille from 0 to 850 m (the forest edge to the first viaduct), 15, 26,
+ * 20 and 22 per mille on to the station (3330 m), 5 at the platform, and 34.3 per mille from 3530 m to the line's end
+ * at 4180 m. The narration's "never more than 35 m per kilometre" is true of 3530 to 4180 and not of the first 850 m.
+ */
+export const PROFILE = [[0, 1286], [850, 1317], [1050, 1320], [1550, 1333], [2350, 1349], [3330, 1371], [3530, 1372], [4200, 1395]];
+/** The grade of `PROFILE` at a chainage, per mille (rise over run between its knots). */
+export const gradeAt = (chainage) => {
+  const i = Math.max(0, Math.min(PROFILE.length - 2, PROFILE.findLastIndex(([c]) => c <= chainage)));
+  const [c0, h0] = PROFILE[i], [c1, h1] = PROFILE[i + 1];
+  return (1000 * (h1 - h0)) / (c1 - c0);
+};
+
+/**
+ * Runs the full cut's added windows play (last-train-full.js WINDOWS), each a train in daylight outside the tunnel at a
+ * steady speed from a front-buffer chainage at the run's start, for a stretch of the line no other window shows:
+ * `grade` the 34 per mille climb above the station, `climb36` the 36.5 per mille climb through the forest edge, `air`
+ * onto the first viaduct and `span` its approach to the tunnel's lower portal, `upper` the open slope above the tunnel,
+ * `v2` the second viaduct and the start of the third, `v3` the third, `plain` the level run into the station. They run
+ * after the free window's end (the train stands hidden from 1000 to 1999 s; last-train.js shows it again from 2000 s).
+ */
+export const STORY_RUNS = [
+  { name: 'grade', start: 2000, chainage: 3570, speed: 5.8, seconds: 100 },
+  { name: 'climb36', start: 2100, chainage: 100, speed: 6.3, seconds: 100 },
+  { name: 'air', start: 2300, chainage: 700, speed: 8, seconds: 46.25 },
+  { name: 'upper', start: 2400, chainage: 1600, speed: 8, seconds: 100 },
+  { name: 'v2', start: 2500, chainage: 2400, speed: 5, seconds: 100 },
+  { name: 'v3', start: 2600, chainage: 2780, speed: 5, seconds: 100 },
+  { name: 'plain', start: 2700, chainage: 3040, speed: 5.4, seconds: 80 },
+  { name: 'span', start: 2780, chainage: 880, speed: 8, seconds: 23.75 },
+  { name: 'bore', start: 2850, chainage: 1090, speed: 6.3, seconds: 82 },
+  { name: 'bore2', start: 2950, chainage: 1090, speed: 6.3, seconds: 82 },
+];
+/** The chainage of the forest edge (the forest camera's nearest point on the line, measured on the survey's centreline). */
+export const FOREST_CHAINAGE = 710;
+/**
+ * Where the locomotive's front stands over the story clock, as steady runs `{ start, chainage, speed }` (a run holds from
+ * its start until the next begins), for the checks that need a window's stretch of line without the track data: the
+ * original runs as the timetable sets them (the braking and the leaving at the station held at the stop), then STORY_RUNS.
+ */
+export const CHAINAGE_RUNS = [
+  { start: 0, chainage: 830, speed: 12 },
+  { start: 16, chainage: FOREST_CHAINAGE - 12 * 4.6, speed: 12 },
+  { start: 28, chainage: 1070 - 17 * 34, speed: 17 },
+  { start: 100, chainage: STOP - 84, speed: 12, stopAt: STOP },
+  { start: 200, chainage: 884, speed: 5.4 },
+  { start: 300, chainage: FOREST_CHAINAGE - 7.2, speed: 6 },
+  { start: 600, chainage: 1098, speed: 6.3 },
+  { start: 700, chainage: 1600, speed: 12 },
+  { start: 1000, chainage: 4000, speed: 0 },
+  ...STORY_RUNS,
+];
+/** The locomotive's front chainage at story time `t`, by CHAINAGE_RUNS. */
+export function frontChainage(t) {
+  const run = CHAINAGE_RUNS.findLast((r) => r.start <= t);
+  if (!run) throw new RangeError(`No run at story time ${t}`);
+  const c = run.chainage + run.speed * (t - run.start);
+  return run.stopAt === undefined ? c : Math.min(run.stopAt, c);
+}
+/** The story clock from which the hidden train of the free window shows again (the added runs begin here). */
+export const SHOWN_AGAIN = 2000;
+
 /** Car A's centre stands 15.41 m behind the locomotive's: the film's runs, cameras and stop are keyed to car A. */
 export const CAR_A_OFFSET = -15.41;
 /** Shot 2's camera, low at the forest edge; the runs past it are timed to it. */
@@ -104,6 +167,8 @@ export function timetable(track) {
     run(600, 1098, 6.3),
     run(700, 1600, 12),
     run(1000, 4000, 0),
+    // The added windows (STORY_RUNS): a steady climb or run each, in daylight.
+    ...STORY_RUNS.map((r) => run(r.start, r.chainage, r.speed)),
   ]);
   return {
     table,

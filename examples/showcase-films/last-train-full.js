@@ -50,6 +50,21 @@ export const WINDOWS = {
   line: [300, 361], // chapter one: the approach to the forest edge, past it and onto the viaduct
   mountain: [600, 680], // chapter four: into the lower portal, through the tunnel at 6.3 m/s, out of the upper one
   golden: [700, 840], // chapters two and seven: daylight past the upper portal, over the second and third viaducts
+  // The documentary re-cut's windows (last-train-line.js STORY_RUNS, each its own stretch of the line in daylight):
+  grade: [2000, 2100], // the 34 per mille climb above the station (3570 to 4150 m), the grade the narration names
+  climb36: [2100, 2200], // the 36.5 per mille climb through the forest edge (100 to 730 m): steeper than the Gotthard
+  air: [2320, 2337], // the train on the first viaduct (849 to 1036 m)
+  portal: [2337, 2346.25], // the same run running on to the tunnel's lower portal (1070 m)
+  upper: [2400, 2500], // the open slope above the tunnel (1600 to 2400 m), 20 per mille
+  v2: [2500, 2600], // the second viaduct (2415 to 2730 m) and the line past it, 5 m/s
+  v2g: [2515, 2553], // the train over the second gorge's middle, its viaduct cameras
+  v3: [2600, 2700], // the third viaduct (2806 to 3018 m) and on
+  v3g: [2607, 2645], // the train over the third gorge's middle
+  plain: [2700, 2780], // the level run to the station (3040 to 3470 m)
+  span: [2780, 2803.75], // the approach to the lower portal, 8 m/s
+  bore: [2850, 2922], // through the tunnel at 6.3 m/s, lamps on (1090 to 1543 m)
+  bore2: [2950, 3022], // the same bore on a second pass (1090 to 1543 m)
+  boreout2: [3024, 3032], // the front out of the upper portal (1555 m), daylight again
   // Shots with no story moment in them (the peaks, the empty viaduct): the train stands hidden (last-train.js).
   free: [1000, 1600],
 };
@@ -68,16 +83,25 @@ export const STORY = {
 };
 const OUTSIDE = ['forest', 'climb', 'exit'],
   INSIDE = ['climb', 'tunnel', 'exit'];
+/** The added windows in daylight outside the tunnel, and the two tunnel passes. */
+const NEW_OUT = ['grade', 'climb36', 'upper', 'v2', 'v3', 'plain', 'span'],
+  NEW_IN = [...NEW_OUT, 'bore', 'bore2'];
+/** The windows a follow or pass-by camera can use: any stretch of line in daylight outside the tunnel. */
+const EXTERIOR = [...OUTSIDE, 'line', 'golden', 'crossing', ...NEW_OUT];
 /** Each named camera's windows (last-train.js CAMERAS). */
 export const CAMERA_WINDOWS = {
-  A1: ['crossing'], A2: ['viaduct', 'crossing'], A2b: ['viaduct', 'crossing'], B1: ['viaduct', 'crossing'], B3: ['crossing'],
-  A1b: ['free', 'viaduct'], A2c: ['free', 'viaduct', 'crossing'], B1b: ['free'], B2: ['free', 'viaduct', 'crossing'], B11: ['free'],
-  A3: ['line'], A4: [...OUTSIDE, 'line'], A4w: [...OUTSIDE, 'line'], A5: [...OUTSIDE, 'line', 'station'], A6: [...OUTSIDE, 'line'], B5: OUTSIDE, B7: ['climb'],
-  B10: [...OUTSIDE, 'golden'],
-  A8c: [...INSIDE, 'mountain', 'golden'], A9: [...INSIDE, 'line', 'mountain', 'golden'], A10: [...INSIDE, 'line', 'mountain', 'golden'],
-  A10r: [...INSIDE, 'mountain', 'golden'], A11: [...INSIDE, 'mountain', 'golden'], A12: [...INSIDE, 'line', 'mountain', 'golden'],
-  A14: [...INSIDE, 'line', 'mountain', 'golden'], B13: [...INSIDE, 'line', 'mountain', 'golden'],
-  B4: ['approach', 'mountain'], B4x: ['exit', 'mountain'], B12: ['pullin'], A18: ['station'], A19: ['station'], A20: ['station'],
+  A1: ['crossing'], A2: ['viaduct', 'crossing', 'air'], A2b: ['viaduct', 'crossing', 'air'], B1: ['viaduct', 'crossing'], B3: ['crossing'],
+  A1b: ['free', 'viaduct', 'crossing', 'air'], A2c: ['free', 'viaduct', 'crossing', 'air'], B1b: ['free', 'air'], B2: ['free', 'viaduct', 'crossing', 'air'], B11: ['free'],
+  A3: ['line'], A4: EXTERIOR, A4w: EXTERIOR, A5: [...EXTERIOR, 'station'], A6: EXTERIOR, B5: EXTERIOR, B7: EXTERIOR,
+  B10: EXTERIOR,
+  A8c: [...INSIDE, 'mountain', 'golden', ...NEW_IN], A9: [...INSIDE, 'line', 'mountain', 'golden', ...NEW_IN],
+  A10: [...INSIDE, 'line', 'mountain', 'golden', ...NEW_IN], A10r: [...INSIDE, 'mountain', 'golden', ...NEW_IN],
+  A11: [...INSIDE, 'mountain', 'golden', ...NEW_IN], A12: [...INSIDE, 'line', 'mountain', 'golden', ...NEW_IN],
+  A14: [...INSIDE, 'line', 'mountain', 'golden', ...NEW_IN], B13: [...INSIDE, 'line', 'mountain', 'golden', ...NEW_IN],
+  B4: ['approach', 'mountain', 'span'], B4x: ['exit', 'mountain', 'boreout2'], B12: ['pullin'], A18: ['station'], A19: ['station'], A20: ['station'],
+  // The documentary re-cut's cameras: follow and pass-by cameras that work on any stretch of line outside the tunnel.
+  S1: EXTERIOR, S2: EXTERIOR, W1: EXTERIOR, P1: EXTERIOR, H1: EXTERIOR, L1: EXTERIOR, W2: EXTERIOR,
+  M1: ['portal'], V2w: ['v2g'], V2u: ['v2g'], V2c: ['v2g'], V3w: ['v3g'], V3c: ['v3g'],
 };
 /** Graphic footage lengths the full cut needs (last-train-graphics-shot.mjs --seconds), seconds. */
 export const GRAPHIC_SECONDS = { 'c1-gradient': 46, 'c2-gauge': 34, 'c3-map': 81, 'c6-spiral': 50, 'c11-planting': 14, 'c13-coal': 23 };
@@ -96,59 +120,59 @@ export const CHAPTERS = [
     rows: [
       [1, ['B3', 'A1']],
       [2, ['B2/crossing', 'C4a@32~A2c/crossing']],
-      [3, ['C4b@0~A2b/crossing', 'A2/crossing']],
-      [4, ['B1/crossing', 'A1']],
-      [5, ['B1/crossing'], [['title', 0, 9.5, { at: 2.5 }]]],
-      ['tail', 5, ['A1']],
+      [3, ['A2b/crossing', 'B1/crossing']],
+      [4, ['A2/crossing', 'A1b/crossing']],
+      [5, ['S2/crossing'], [['title', 0, 9.5, { at: 2.5 }]]],
+      ['tail', 5, ['A4w/crossing']],
     ],
   },
   {
     name: 'Chapter one: A line like the ones they built',
-    lead: 'B11',
+    lead: 'B10/line',
     rows: [
       [6, ['A3', 'A5/line', 'A10/line', 'A14/line'], [['lower-third', 1, 7, { text: 'A fictional train on a real landscape' }]]],
-      [7, ['A6/line', 'A12/line']],
-      [8, ['B13/line', 'c1-gradient@3*3']],
-      [9, ['c3-map@0']],
-      [10, ['c3-map@18.5*2', 'A4w/line', 'A4/line']],
-      [11, ['c3-map@30.5']],
+      [7, ['A12/line', 'B7/line']],
+      [8, ['S1/grade', 'S2/grade', 'A4w/grade']],
+      [9, ['A6/grade', 'A5/grade', 'W1/grade']],
+      [10, ['H1/grade', 'L1/grade', 'W2/grade']],
+      [11, ['B10/grade', 'A4/climb36']],
       [12, ['c2-gauge@0']],
-      [13, ['c1-gradient@19.5']],
-      [14, ['A14/line', 'c1-gradient@28.5*3']],
+      [13, ['A4w/climb36', 'S1/climb36']],
+      [14, ['A1b/air', 'A2c/air', 'B1b/air', 'M1/portal']],
     ],
   },
   {
     name: 'Chapter two: Stone',
-    lead: 'A2c',
+    lead: 'V2c/v2g',
     rows: [
-      [15, ['A1b', 'A2c', 'A1b', 'A2c']],
-      [16, ['C4c@0~A1b', 'C4c@+~A2c']],
-      [17, ['C4d@0~B2', 'C4d@+~A2c']],
+      [15, ['V2w/v2g', 'V2u/v2g', 'A4w/v2']],
+      [16, ['S1/v2', 'A4/v2', 'W1/v2']],
+      [17, ['B10/v2', 'P1/v2']],
       [18, ['C5@0~B2/viaduct', 'C5@+~A2', 'C5@+~B2']],
       [19, ['C4a@0~B2', 'C4a@+~A2c']],
-      [20, ['C4e@0~B7', 'C4e@+~B11']],
-      [21, ['C4b@7~A2b', 'B2']],
-      [22, ['C4b@15~A2c', 'C4b@+~A1b']],
+      [20, ['L1/v2', 'H1/v2']],
+      [21, ['V3w/v3g', 'V3c/v3g']],
+      [22, ['A4w/v3', 'S1/v3', 'L1/v3']],
       [23, ['C4f@0~B2', 'C4f@+~A2c', 'C4f@+~B2', 'C4f@+~A1b']],
-      [24, ['A11/golden', 'A9/golden']],
-      [25, ['A1b', 'B1b']],
+      [24, ['S2/v3', 'A6/v3']],
+      [25, ['W1/v3', 'A4/v3']],
     ],
   },
   {
     name: 'Chapter three: Circles',
-    lead: 'A10/climb',
+    lead: 'A5/climb',
     rows: [
-      [26, ['A14/climb', 'A9/climb', 'A14/climb']],
+      [26, ['A4w/climb', 'B7/climb', 'L1/climb']],
       [27, ['c6-spiral@0']],
       [28, ['c6-spiral@13']],
       [29, ['c6-spiral@32.5']],
-      [30, ['C7@0~A18', 'C7@+~A19']],
-      [31, ['B4', 'B4']],
+      [30, ['B10/upper', 'W1/upper']],
+      [31, ['A6/span', 'B4/span']],
     ],
   },
   {
     name: 'Chapter four: Under the mountain',
-    lead: 'B4/mountain',
+    lead: 'A9/mountain',
     rows: [
       [32, ['A8c/mountain']],
       [33, ['C8@0~A10/tunnel', 'C8@+~A9/tunnel', 'C8@+~A8c/tunnel']],
@@ -156,51 +180,51 @@ export const CHAPTERS = [
       [35, ['C8@+~A11/tunnel', 'C8@+~B13/tunnel', 'A12/mountain']],
       [36, ['A10r/mountain', 'A10/mountain']],
       [37, ['C8@+~A9/tunnel', 'C8@+~A14/tunnel']],
-      [38, ['A9/mountain', 'A10/mountain', 'A8c/mountain']],
-      [39, ['A12/mountain', 'A11/mountain']],
-      [40, ['C9@0~A9/tunnel', 'C9@+~A10r/tunnel']],
-      [41, ['C9@+~A14/tunnel', 'C9@+~A8c/tunnel', 'C9@+~B13/tunnel']],
-      [42, ['C9@+~A12/tunnel', 'C9@+~A11/tunnel']],
-      [43, ['A10r/mountain', 'B4x/mountain']],
+      [38, ['B13/mountain', 'A14/mountain', 'A11/mountain']],
+      [39, ['A12/bore', 'A11/bore']],
+      [40, ['A9/bore', 'A8c/bore']],
+      [41, ['A10r/bore', 'B13/bore', 'A14/bore']],
+      [42, ['A11/bore2', 'A10/bore2']],
+      [43, ['A9/bore2', 'B4x/boreout2']],
     ],
   },
   {
     name: 'Chapter five: Snow',
-    lead: 'B11',
+    lead: 'S1/climb',
     rows: [
       [44, ['A4/climb']],
-      [45, ['B7', 'B7', 'B7']],
-      [46, ['C10@0~B7', 'C10@+~B11']],
-      [47, ['c11-planting@0']],
-      [48, ['C20@0~B11', 'C20@+~B10/climb', 'C20@+~B11', 'C20@+~A4w/climb']],
+      [45, ['H1/climb36', 'B7/climb36', 'A6/climb36']],
+      [46, ['B10/climb36', 'A4/climb36']],
+      [47, ['S2/climb36', 'L1/climb36']],
+      [48, ['S1/upper', 'L1/upper', 'B7/upper', 'A5/upper']],
       [49, ['C12@0~B11', 'C12@+~A5/climb', 'C12@+~B11']],
-      [50, ['C20@+~B11', 'B10/golden']],
+      [50, ['A4w/upper', 'W1/upper']],
     ],
   },
   {
     name: 'Chapter six: White coal',
-    lead: 'B5/climb',
+    lead: 'A6/climb',
     rows: [
-      [51, ['B5/climb', 'B5/climb']],
+      [51, ['B5/climb', 'P1/climb']],
       [52, ['c13-coal@0']],
-      [53, ['A10/climb']],
-      [54, ['B11', 'C14@0~B1b']],
-      [55, ['c3-map@47*2', 'B5/climb']],
+      [53, ['A4/upper']],
+      [54, ['S2/upper', 'C14@0~B1b']],
+      [55, ['H1/upper', 'B5/upper', 'P1/upper']],
       [56, ['C14@+~B1b', 'C14@+~B11']],
-      [57, ['c3-map@62.5*2', 'A20']],
-      [58, ['C16@0~A4w/climb', 'C16@+~B10/climb', 'C16@+~A4w/climb', 'C16@+~A4/climb']],
-      [59, ['C15@0~A4/climb', 'A5/station']],
+      [57, ['P1/plain', 'B5/plain', 'H1/plain']],
+      [58, ['A5/plain', 'W1/plain', 'A6/plain', 'S2/plain']],
+      [59, ['S1/plain', 'B10/plain']],
     ],
   },
   {
     name: 'Chapter seven: The golden age',
-    lead: 'A14/golden',
+    lead: 'A5/golden',
     rows: [
-      [60, ['A10/golden', 'A12/golden']],
-      [61, ['A14/golden', 'A9/golden', 'A12/golden', 'A11/golden']],
-      [62, ['A9/golden', 'B13/golden']],
-      [63, ['A8c/golden', 'A11/golden']],
-      [64, ['B10/golden', 'B10/golden'], [['count', 0, 14, { at: 1.5 }]]],
+      [60, ['A4w/golden', 'S1/golden']],
+      [61, ['A8c/golden', 'A10r/golden', 'B13/golden', 'S2/golden']],
+      [62, ['L1/golden', 'H1/golden']],
+      [63, ['A4/golden', 'B5/golden']],
+      [64, ['W1/golden', 'A6/golden', 'S2/golden'], [['count', 0, 14, { at: 1.5 }]]],
     ],
   },
   {
@@ -285,16 +309,105 @@ export function fullCut({ fps = FPS, cues = CUE_SECONDS } = {}) {
 /** The edit file (tools/shot/film.mjs edit). */
 export const fullEdit = (cut = fullCut()) => editFile(cut, { name: 'full', size: [1920, 1080] });
 
-/** The film file (tools/shot/film.mjs): one shot a chapter (`?cut=full-<k>`), the cut every chapter whole, in order. */
+/** The review block the film's shots are laid out for: film.mjs plan's blocks are this many seconds of the cut. */
+export const BLOCK_SECONDS = 60;
+
+/**
+ * The cut's shots, laid out for `film.mjs plan` (tools/shot/film.mjs reviewBlocks: one-minute blocks of the cut's film
+ * footage): the film's spans, chapter after chapter, are split between two pieces at the piece boundary nearest each
+ * minute of the film clock, never inside a card, so a block renders about one shot (BLOCK_SECONDS and part of a piece)
+ * and not a whole chapter. A shot is `{ name: 'full-<n>' (n counts on through the film, so the sound's numbered cuts
+ * follow), from, seconds, spans, cards }`; `from` is the film clock, `spans` and `cards` in the shot's own seconds. A
+ * shot may run on from one chapter into the next (a chapter's story clock restarts; the player just plays the spans).
+ */
+export function cutShots(cut = fullCut(), block = BLOCK_SECONDS) {
+  const spans = [],
+    ends = [],
+    cards = [];
+  let t = 0;
+  for (const chapter of cut.chapters) {
+    for (const c of chapter.cards) cards.push({ ...c, from: c.from + t, to: c.to + t });
+    for (const span of chapter.spans) {
+      spans.push(span);
+      ends.push((t += span[1] - span[0]));
+    }
+  }
+  const eps = 1e-6,
+    free = (r) => !cards.some((c) => c.from < r - eps && r + eps < c.to),
+    shots = [];
+  let start = 0,
+    first = 0,
+    mark = block;
+  const emit = (end, last) => {
+    shots.push({
+      name: `full-${shots.length}`,
+      from: start,
+      seconds: end - start,
+      spans: spans.slice(first, last).map((s) => s.slice()),
+      cards: cards.filter((c) => c.from >= start - eps && c.to <= end + eps).map((c) => ({ ...c, from: c.from - start, to: c.to - start })),
+    });
+    start = end;
+    first = last;
+  };
+  for (let i = 0; i < ends.length - 1; i++) {
+    if (ends[i] < mark - eps) continue;
+    // The boundary nearest the mark: this piece's end, or the one before it.
+    const before = i > first ? ends[i - 1] : null,
+      useBefore = before !== null && free(before) && (!free(ends[i]) || mark - before <= ends[i] - mark);
+    if (useBefore) emit(before, i);
+    else if (free(ends[i])) emit(ends[i], i + 1);
+    else continue;
+    while (start >= mark - eps) mark += block;
+  }
+  emit(ends.at(-1), ends.length);
+  return shots;
+}
+
+/**
+ * The probes: for each added run and camera a six-second shot around its hardest moment, `[name, camera, window, at]`
+ * (`at` the story second it starts), declared in the film file as `probe-<name>` shots (proof at their middle) so they
+ * can be queued on the dev PC and checked at full and phone size before any full take (tools/shot/README.md, step 2).
+ * They are not in the cut.
+ */
+export const PROBE_SECONDS = 6;
+export const PROBES = [
+  ['s1-grade', 'S1', 'grade', 2040], // the long lens on the 34 per mille climb
+  ['s2-grade', 'S2', 'grade', 2050], // the crane rising beside the climbing train
+  ['l1-grade', 'L1', 'grade', 2070], // the rails one metre apart at rail level, the train passing
+  ['w1-climb36', 'W1', 'climb36', 2150], // the driving wheels on the rail on the 36.5 per mille climb
+  ['w2-grade', 'W2', 'grade', 2060], // the bogie's wheel and the metre gauge from the uphill side
+  ['a1b-air', 'A1b', 'air', 2322], // the train onto the first viaduct
+  ['m1-portal', 'M1', 'portal', 2338], // the train running into the tunnel's lower portal
+  ['p1-upper', 'P1', 'upper', 2450], // the pantograph and the wire as the locomotive passes
+  ['h1-upper', 'H1', 'upper', 2430], // head-on, the locomotive passing close by
+  ['v2w-v2g', 'V2w', 'v2g', 2517], // the second viaduct, wide from the gorge
+  ['v2u-v2g', 'V2u', 'v2g', 2527], // low under its arch, the deck above
+  ['v2c-v2g', 'V2c', 'v2g', 2536], // the crane out of the gorge
+  ['v3w-v3g', 'V3w', 'v3g', 2610], // the third viaduct, wide
+  ['v3c-v3g', 'V3c', 'v3g', 2625], // the crane out of its gorge
+  ['a5-plain', 'A5', 'plain', 2740], // the locomotive close on the level run
+  ['b4-span', 'B4', 'span', 2790], // the line below the portal
+  ['a10-bore', 'A10', 'bore', 2880], // inside the carriage in the tunnel, lamps on (first pass)
+  ['a10r-bore2', 'A10r', 'bore2', 2980], // the same bore, second pass
+  ['b4x-boreout2', 'B4x', 'boreout2', 3025], // the front out of the upper portal into daylight
+];
+/** The probes' cuts for last-train.js: `probe-<name>` one span each. */
+export const probeCuts = () => Object.fromEntries(PROBES.map(([name, camera, , at]) => [`probe-${name}`, [[at, at + PROBE_SECONDS, camera]]]));
+
+/** The film file (tools/shot/film.mjs): one shot a block of the cut (`?cut=full-<n>`), then the probes, the cut every shot whole. */
 export function fullFilm(cut = fullCut()) {
+  const shots = cutShots(cut);
   return {
     format: 'margo-film',
     version: 1,
     id: 'last-train-full',
     folder: 'Last Train',
     master: 'examples/showcase-films/last-train-master.shot.json',
-    shots: cut.chapters.map((c) => ({ name: c.shot, seconds: c.seconds, query: { cut: c.shot } })),
-    cut: cut.chapters.map((c) => ({ shot: c.shot, from: 0, to: c.seconds })),
+    shots: [
+      ...shots.map((c) => ({ name: c.name, seconds: c.seconds, query: { cut: c.name } })),
+      ...PROBES.map(([name]) => ({ name: `probe-${name}`, seconds: PROBE_SECONDS, query: { cut: `probe-${name}` }, proofAt: PROBE_SECONDS / 2 })),
+    ],
+    cut: shots.map((c) => ({ shot: c.name, from: 0, to: c.seconds })),
   };
 }
 
@@ -320,9 +433,10 @@ const STORY_NAME = (t) => Object.entries(STORY).find(([, [a, b]]) => t >= a && t
 
 /** CUTS and CUT_CARDS entries for last-train.js. */
 export function fullCuts(cut = fullCut()) {
+  const shots = cutShots(cut);
   return {
-    cuts: { ...Object.fromEntries(cut.chapters.map((c) => [c.shot, c.spans])), cameras: cameraCheck(cut) },
-    cards: Object.fromEntries(cut.chapters.map((c) => [c.shot, c.cards])),
+    cuts: { ...Object.fromEntries(shots.map((c) => [c.name, c.spans])), ...probeCuts(), cameras: cameraCheck(cut) },
+    cards: Object.fromEntries(shots.map((c) => [c.name, c.cards])),
   };
 }
 
