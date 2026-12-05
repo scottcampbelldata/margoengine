@@ -1623,6 +1623,7 @@
       "expandLine",
       "geometryBounds",
       "lightKind",
+      "linePixelScale",
       "parseColor",
       "segmentCount",
       "segmentIndices",

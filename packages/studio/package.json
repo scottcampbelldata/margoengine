@@ -78,7 +78,7 @@
     "@margoengine/post": "^1.0.0",
     "@margoengine/scene": "^1.0.0"
   },
-  "devDependencies": {
+  "dependencies": {
     "@margoengine/math": "^1.0.0"
   },
   "scripts": {

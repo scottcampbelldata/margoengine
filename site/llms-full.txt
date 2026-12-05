@@ -6,7 +6,7 @@
 
 # Margo Engine
 
-A WebGPU engine for the web. Core and stage are 25,224 bytes gzip (about 25 KB), and every other package is opt-in.
+A WebGPU engine for the web. Core and stage are 25,213 bytes gzip (about 25 KB), and every other package is opt-in.
 
 [Event Horizon](https://demos.margoengine.com/event-horizon/) ·
 [Newton's Cradle](https://demos.margoengine.com/newtons-cradle/) ·
@@ -20,7 +20,7 @@ A WebGPU engine for the web. Core and stage are 25,224 bytes gzip (about 25 KB),
 **[Build something in 5 minutes: a textured, lit scene with shadows and picking](#build-something-in-5-minutes)** ·
 [Start here: guides by goal](docs/start-here.md) · [Demos](#demos)
 
-The core and the stage together are 25,224 bytes gzip, Wasm kernel and WebGPU backend included. Everything else
+The core and the stage together are 25,213 bytes gzip, Wasm kernel and WebGPU backend included. Everything else
 (glTF, shadows, physics, post effects) is a separate package you import only if you use it.
 
 ## Build something in 5 minutes
@@ -371,7 +371,7 @@ each one compares with native WebGPU. The smaller `@margoengine/webgl2-compat/pr
 
 | Bundle | gzip | raw |
 | --- | --- | --- |
-| core + stage (`import { createStage } from 'margoengine'`) | 25,224 B | 62,113 B |
+| core + stage (`import { createStage } from 'margoengine'`) | 25,213 B | 61,991 B |
 
 Recorded in [entry-sizes.json](examples/package-benchmarks/results/entry-sizes.json), along with
 the size of every other package entry. `npm run measure:size` bundles the entry with Vite, minified the same way as
@@ -1379,7 +1379,7 @@ console.log(meshes.length);
 ## No bundler: an import map from a CDN
 
 Every entry is a plain ES module, so a page can load Margo straight from a CDN with an import map.
-`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,643 of them) to jsDelivr;
+`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,661 of them) to jsDelivr;
 copy it into the page, or only the lines your imports reach:
 
 ```html
@@ -4923,6 +4923,9 @@ notes one change's size or behaviour and its evidence. Every number has a row in
   units and the work budget is 128 checks (range 1–4,096). Curved joint paths and opposed body axes need an
   intermediate sample. Budget exhaustion and unresolved opposed axes report a blocked path. Direction limits
   require direction data in both snapshots. The contact entry measures 13,167 B gzip.
+  Contact IK can bound the final elbow or knee bend plane with `maxSwivel` (radians, default π). The clearance
+  search samples alternate poses and can miss narrow feasible bands.
+  An aligned pole or straight limb has no defined swivel. Use the limb sweep separately to check motion between poses.
   [Setup and examples](../packages/rigging/README.md#character-self-collision-during-contact).
 
 - Explicit hinged reach (2026-11-23). `rigging/contact` can solve the last two links using a single authored bend
@@ -5759,7 +5762,7 @@ Each limit's own row says what real-file proof it still lacks. The list as of
 skip/early-success patterns in verify; its batch-160 and held-physics exclusions remain explicit.
 It does not establish any of the pending real-file, reference-render or hardware claims.
 
-Margo is a WebGPU engine: core plus the stage facade is 25,224 B gzip (`npm run measure:size` prints the exact figure; the build fails at 25,230 bytes; core alone is 22,598 B of its 22,599 B cap (2026-12-01: core bug fix KB-LASTTRAIN-TEXTURES16, the device asks for the adapter's sampled textures per shader stage instead of WebGPU's default 16, so a lightmapped glTF PBR material under image lighting, clustered lights and shadows (18 textures) draws on an Arc 140V that offers 48, took core from 22,577 B to 22,598 B and core + stage from 25,204 B to 25,224 B, the limit rising from 25,210 to 25,230 B and the core + glTF gate from 30,736 to 30,747 B (30,725 to 30,746 B); 2026-11-30: core bug fix KB-FF-DEVICEKEEP1, a destroyed device keeps no event listener, so Firefox can collect it and the 65th engine of a page starts, took core from 22,569 B to 22,577 B and core + stage from 25,193 B to 25,204 B, the limit rising from 25,200 to 25,210 B; 2026-11-29: core bug fix KB-DEMO-DISPOSEGRAPH1, a dispose() asked for during a frame's draw (from a pass, or a handler the browser ran inside one) waits for the draw to end instead of throwing "Graph executing" and freeing the renderer under the pass, took core from 22,544 B to 22,569 B and core + stage from 25,165 B to 25,193 B, the limit rising from 25,170 to 25,200 B; 2026-11-29: core bug fix KB-FF-DESTROYPRESENT1, a destroy() of the engine's device by anyone stops the renderer's frames on it at once, took core from 22,526 B to 22,544 B and core + stage from 25,149 B to 25,165 B, the limit rising from 25,150 to 25,170 B; 2026-11-28: core bug fix KB-BIOMES-BLACKSKY1, a background that is not a colour string refused instead of read as unset, took core from 22,525 B to 22,526 B and left core + stage at 25,149 B; 2026-11-27: core feature multi-draw took core from 22,479 B to 22,525 B and core + stage from 25,099 B to 25,149 B, the limit rising to 25,150 B; 2026-11-27: core feature snapshot rendering, Scott's "Yes to all", took core from 22,369 B to 22,479 B and core + stage from 24,989 B to 25,099 B, the limit rising from 25,000 to 25,100 B; 2026-11-27: core bug fix KB-VIEW-SRGB-ERROR1, an `-srgb` view target without `viewFormats` reported as a coded error naming the fix, took core from 22,291 B to 22,369 B and core + stage from 24,910 B to 24,989 B; 2026-11-26: core bug fix KB-VIEW-SRGB1, a view's `-srgb` target drawn through a view in its non-srgb twin format so its colour is encoded once, took core from 22,262 B to 22,291 B and core + stage from 24,892 B to 24,910 B; 2026-11-26: core bug fix KB-CLEAR-CAPTURE1, a background clears a capture's linear target (a post effect's float capture) with the colour decoded from sRGB, took core from 22,225 B to 22,262 B and core + stage from 24,846 B to 24,892 B; 2026-11-26: Scott-approved core option `antialias` (GAP-FILM-MSAA), a fixed-size backbuffer with MSAA, took core from 22,202 B to 22,225 B and core + stage from 24,820 B to 24,846 B on the workstation; 2026-11-25: core plugin option `late` (KB-PHYS-FRAMEORDER1, 3edea7a71f) took core from 22,179 B to 22,202 B and core + stage from 24,797 B to 24,820 B on the workstation; macOS and Linux builds measured about 12 B more until the compaction fix b1584af9e (KB-SIZE-PLATFORM2), which makes every platform build the same files; 2026-11-19: core bug fix KB-GLTFA B1, a zero scale is accepted by the setters and the kernel and the vertex stage keeps a finite normal at a zero determinant, took core from 22,224 B to 22,179 B and core + stage from 24,841 B to 24,797 B; 2026-11-15: core bug fix KB-FX273, pick ids written one up over a clear of 0 so Firefox picks nothing off the mesh, took core from 22,226 B to 22,224 B and core + stage from 24,843 B to 24,841 B; 2026-11-15: core bug fix, core's colour vertex declares its clip position `@invariant` so the depth-equal replays of core meshes match its depth bit for bit, took core from 22,220 B to 22,226 B and core + stage from 24,837 B to 24,843 B; 2026-11-15: nine more private Engine members compacted in the build, then core bug fixes KB-STRESS-3 (stop or dispose inside pace leaves no frame waiting), KB-STRESS-2 (dispose inside onPreUpdate ends the frame without an error) and KB-STRESS-1 (dispose stops a device restore in flight), took core from 22,218 B to 22,220 B and core + stage from 24,847 B to 24,837 B; 2026-11-15: core bug fix B3, a device lost during startup or during a restore, before the engine watched it, is restored, and one lost while its own restore was ending is restored again, took core from 22,174 B to 22,218 B and core + stage from 24,798 B to 24,847 B; 2026-11-15: core bug fix B2, a pass or plugin that throws an InvalidStateError or OperationError on a healthy device is reported like any other error instead of being taken as a device loss, took core from 22,219 B to 22,174 B and core + stage from 24,839 B to 24,798 B; 2026-11-14: core bug fix, the frame delta stays one number object, so onFrame callbacks and render no longer allocate a number each frame, took core from 22,217 B to 22,219 B and left core + stage at 24,839 B; 2026-11-14: core bug fix KB3240b, core's direct diffuse is weighted by the dielectric Fresnel of the glTF metal/dielectric mix, so part-metal core meshes are no longer too dark, took core from 22,209 B to 22,217 B and core + stage from 24,830 B to 24,839 B; 2026-11-14: core bug fix KB-G2guard, the height-correlated G2 in core's direct light divides by max(den, 1e-30) so smooth surfaces keep their specular at grazing angles, took core from 22,204 B to 22,209 B and core + stage from 24,825 B to 24,830 B; 2026-11-14: core bug fix, setParent counts the height of the moved subtree against the 64-level limit and the frame graph runs the caller's own pass objects, took core from 22,154 B to 22,204 B and core + stage from 24,778 B to 24,825 B; 2026-11-14: core bug fix, stop() then start() inside a frame callback leaves one frame loop, a disposed scene is released by the batches drawn in it and the material setter refuses a value that is not a PbrMaterial, took core from 22,148 B to 22,154 B and core + stage from 24,772 B to 24,778 B; 2026-11-14: core bug fix, a pick answers its mesh while other meshes are created or removed and a pick asked for inside a frame or inside another pick waits its turn, took core from 22,110 B to 22,148 B and core + stage from 24,732 B to 24,772 B; 2026-11-14: core writes the WebGPU usage flags as their numbers, with no behaviour change, and took core from 22,225 B to 22,110 B and core + stage from 24,844 B to 24,732 B; 2026-11-14: Scott-approved core bug fix, an uncaptured validation error fails the next frame once instead of every later frame, left core at 22,225 B and took core + stage from 24,843 B to 24,844 B; 2026-11-11: Scott-approved stage option `createStage({ background })`, which sets `engine.scene.background` once at creation, took core + stage from 24,825 B to 24,843 B and left core at 22,225 B; 2026-11-11: Scott-approved bug-sweep fix KB6016c, core's GGX D denominator written |n x h|^2 + a2 nh^2 so float32 does not cancel it on smooth surfaces, took core from 22,207 B to 22,225 B and core + stage from 24,808 B to 24,825 B; 2026-11-11: Scott-approved bug-sweep fix KB5875a, height-correlated Smith in core's direct light, a shorter expression, took core from 22,211 B to 22,207 B and core + stage from 24,812 B to 24,808 B; 2026-11-11: Scott-approved bug-sweep fix KB6434a, an out-of-memory uncaptured error reports once and rebuilds the device instead of failing every later frame, took core from 22,145 B to 22,211 B and core + stage from 24,743 B to 24,812 B; 2026-11-11: Scott-approved bug-sweep fix KB0378, `uploadRows` reads its dirty-row words 16 bits at a time so no JIT tier boxes a full word, took core from 22,125 B to 22,145 B and core + stage from 24,726 B to 24,743 B; 2026-11-11: Scott-approved core fix, evicted clear-colour buffers are destroyed after submitted work, took core from 22,083 B to 22,125 B and core + stage from 24,686 B to 24,726 B; 2026-11-10: Scott's approved core scale changes (adapter buffer limits, the 11,184,810-vertex Geometry cap and the device's backbuffer limit) took core from 22,031 B to 22,083 B and core + stage from 24,630 B to 24,726 B; 2026-11-10: Scott's approved core bug fixes (camera validate-before-publish, outward-rounded bounds, restore budget) took core from 21,828 B to 22,031 B and core + stage from 24,432 B to 24,630 B; 2026-11-10: bundling the shared helpers measures core at 21,828 B and core + stage at 24,432 B; 2026-11-09: core uploads the unit light direction so no shader normalizes that uniform-only value, core 21,553 B to 21,584 B and core + stage 23,924 B to 23,950 B; 2026-11-07: `CADCameraControls` moved to the stage, core 21,586 B to 20,672 B and core + stage 23,013 B to 23,016 B; stable instance rows with changed-row uploads then added 382 B and `Engine.writePoses` 231 B, so core + stage was 23,626 B; CSP diagnostics then added 171 B, taking it to 23,837 B); the 2026-10-30 core cleanup, which removed the view target depth copy pass, `mesh.euler` and four small duplicates, took core from 21,176 B to 20,790 B and core + stage from 22,580 B to 22,189 B; storing a caller's 4x view target depth then added 23 B to each, a package's frame in one render pass 293 B to core + stage, and `Engine.renderTarget` 44 B), and every
+Margo is a WebGPU engine: core plus the stage facade is 25,213 B gzip (`npm run measure:size` prints the exact figure; the build fails at 25,230 bytes; core alone is 22,598 B of its 22,599 B cap (2026-12-05: the stage root reads mesh sources through `packages/shared/mesh-triangles.js` instead of `mesh-source.js`, which since 2026-12-04 carries `@margoengine/math/registry` and had taken core + stage to 25,263 B, over the limit; back to 25,213 B with the limit unchanged; 2026-12-01: core bug fix KB-LASTTRAIN-TEXTURES16, the device asks for the adapter's sampled textures per shader stage instead of WebGPU's default 16, so a lightmapped glTF PBR material under image lighting, clustered lights and shadows (18 textures) draws on an Arc 140V that offers 48, took core from 22,577 B to 22,598 B and core + stage from 25,204 B to 25,224 B, the limit rising from 25,210 to 25,230 B and the core + glTF gate from 30,736 to 30,747 B (30,725 to 30,746 B); 2026-11-30: core bug fix KB-FF-DEVICEKEEP1, a destroyed device keeps no event listener, so Firefox can collect it and the 65th engine of a page starts, took core from 22,569 B to 22,577 B and core + stage from 25,193 B to 25,204 B, the limit rising from 25,200 to 25,210 B; 2026-11-29: core bug fix KB-DEMO-DISPOSEGRAPH1, a dispose() asked for during a frame's draw (from a pass, or a handler the browser ran inside one) waits for the draw to end instead of throwing "Graph executing" and freeing the renderer under the pass, took core from 22,544 B to 22,569 B and core + stage from 25,165 B to 25,193 B, the limit rising from 25,170 to 25,200 B; 2026-11-29: core bug fix KB-FF-DESTROYPRESENT1, a destroy() of the engine's device by anyone stops the renderer's frames on it at once, took core from 22,526 B to 22,544 B and core + stage from 25,149 B to 25,165 B, the limit rising from 25,150 to 25,170 B; 2026-11-28: core bug fix KB-BIOMES-BLACKSKY1, a background that is not a colour string refused instead of read as unset, took core from 22,525 B to 22,526 B and left core + stage at 25,149 B; 2026-11-27: core feature multi-draw took core from 22,479 B to 22,525 B and core + stage from 25,099 B to 25,149 B, the limit rising to 25,150 B; 2026-11-27: core feature snapshot rendering, Scott's "Yes to all", took core from 22,369 B to 22,479 B and core + stage from 24,989 B to 25,099 B, the limit rising from 25,000 to 25,100 B; 2026-11-27: core bug fix KB-VIEW-SRGB-ERROR1, an `-srgb` view target without `viewFormats` reported as a coded error naming the fix, took core from 22,291 B to 22,369 B and core + stage from 24,910 B to 24,989 B; 2026-11-26: core bug fix KB-VIEW-SRGB1, a view's `-srgb` target drawn through a view in its non-srgb twin format so its colour is encoded once, took core from 22,262 B to 22,291 B and core + stage from 24,892 B to 24,910 B; 2026-11-26: core bug fix KB-CLEAR-CAPTURE1, a background clears a capture's linear target (a post effect's float capture) with the colour decoded from sRGB, took core from 22,225 B to 22,262 B and core + stage from 24,846 B to 24,892 B; 2026-11-26: Scott-approved core option `antialias` (GAP-FILM-MSAA), a fixed-size backbuffer with MSAA, took core from 22,202 B to 22,225 B and core + stage from 24,820 B to 24,846 B on the workstation; 2026-11-25: core plugin option `late` (KB-PHYS-FRAMEORDER1, 3edea7a71f) took core from 22,179 B to 22,202 B and core + stage from 24,797 B to 24,820 B on the workstation; macOS and Linux builds measured about 12 B more until the compaction fix b1584af9e (KB-SIZE-PLATFORM2), which makes every platform build the same files; 2026-11-19: core bug fix KB-GLTFA B1, a zero scale is accepted by the setters and the kernel and the vertex stage keeps a finite normal at a zero determinant, took core from 22,224 B to 22,179 B and core + stage from 24,841 B to 24,797 B; 2026-11-15: core bug fix KB-FX273, pick ids written one up over a clear of 0 so Firefox picks nothing off the mesh, took core from 22,226 B to 22,224 B and core + stage from 24,843 B to 24,841 B; 2026-11-15: core bug fix, core's colour vertex declares its clip position `@invariant` so the depth-equal replays of core meshes match its depth bit for bit, took core from 22,220 B to 22,226 B and core + stage from 24,837 B to 24,843 B; 2026-11-15: nine more private Engine members compacted in the build, then core bug fixes KB-STRESS-3 (stop or dispose inside pace leaves no frame waiting), KB-STRESS-2 (dispose inside onPreUpdate ends the frame without an error) and KB-STRESS-1 (dispose stops a device restore in flight), took core from 22,218 B to 22,220 B and core + stage from 24,847 B to 24,837 B; 2026-11-15: core bug fix B3, a device lost during startup or during a restore, before the engine watched it, is restored, and one lost while its own restore was ending is restored again, took core from 22,174 B to 22,218 B and core + stage from 24,798 B to 24,847 B; 2026-11-15: core bug fix B2, a pass or plugin that throws an InvalidStateError or OperationError on a healthy device is reported like any other error instead of being taken as a device loss, took core from 22,219 B to 22,174 B and core + stage from 24,839 B to 24,798 B; 2026-11-14: core bug fix, the frame delta stays one number object, so onFrame callbacks and render no longer allocate a number each frame, took core from 22,217 B to 22,219 B and left core + stage at 24,839 B; 2026-11-14: core bug fix KB3240b, core's direct diffuse is weighted by the dielectric Fresnel of the glTF metal/dielectric mix, so part-metal core meshes are no longer too dark, took core from 22,209 B to 22,217 B and core + stage from 24,830 B to 24,839 B; 2026-11-14: core bug fix KB-G2guard, the height-correlated G2 in core's direct light divides by max(den, 1e-30) so smooth surfaces keep their specular at grazing angles, took core from 22,204 B to 22,209 B and core + stage from 24,825 B to 24,830 B; 2026-11-14: core bug fix, setParent counts the height of the moved subtree against the 64-level limit and the frame graph runs the caller's own pass objects, took core from 22,154 B to 22,204 B and core + stage from 24,778 B to 24,825 B; 2026-11-14: core bug fix, stop() then start() inside a frame callback leaves one frame loop, a disposed scene is released by the batches drawn in it and the material setter refuses a value that is not a PbrMaterial, took core from 22,148 B to 22,154 B and core + stage from 24,772 B to 24,778 B; 2026-11-14: core bug fix, a pick answers its mesh while other meshes are created or removed and a pick asked for inside a frame or inside another pick waits its turn, took core from 22,110 B to 22,148 B and core + stage from 24,732 B to 24,772 B; 2026-11-14: core writes the WebGPU usage flags as their numbers, with no behaviour change, and took core from 22,225 B to 22,110 B and core + stage from 24,844 B to 24,732 B; 2026-11-14: Scott-approved core bug fix, an uncaptured validation error fails the next frame once instead of every later frame, left core at 22,225 B and took core + stage from 24,843 B to 24,844 B; 2026-11-11: Scott-approved stage option `createStage({ background })`, which sets `engine.scene.background` once at creation, took core + stage from 24,825 B to 24,843 B and left core at 22,225 B; 2026-11-11: Scott-approved bug-sweep fix KB6016c, core's GGX D denominator written |n x h|^2 + a2 nh^2 so float32 does not cancel it on smooth surfaces, took core from 22,207 B to 22,225 B and core + stage from 24,808 B to 24,825 B; 2026-11-11: Scott-approved bug-sweep fix KB5875a, height-correlated Smith in core's direct light, a shorter expression, took core from 22,211 B to 22,207 B and core + stage from 24,812 B to 24,808 B; 2026-11-11: Scott-approved bug-sweep fix KB6434a, an out-of-memory uncaptured error reports once and rebuilds the device instead of failing every later frame, took core from 22,145 B to 22,211 B and core + stage from 24,743 B to 24,812 B; 2026-11-11: Scott-approved bug-sweep fix KB0378, `uploadRows` reads its dirty-row words 16 bits at a time so no JIT tier boxes a full word, took core from 22,125 B to 22,145 B and core + stage from 24,726 B to 24,743 B; 2026-11-11: Scott-approved core fix, evicted clear-colour buffers are destroyed after submitted work, took core from 22,083 B to 22,125 B and core + stage from 24,686 B to 24,726 B; 2026-11-10: Scott's approved core scale changes (adapter buffer limits, the 11,184,810-vertex Geometry cap and the device's backbuffer limit) took core from 22,031 B to 22,083 B and core + stage from 24,630 B to 24,726 B; 2026-11-10: Scott's approved core bug fixes (camera validate-before-publish, outward-rounded bounds, restore budget) took core from 21,828 B to 22,031 B and core + stage from 24,432 B to 24,630 B; 2026-11-10: bundling the shared helpers measures core at 21,828 B and core + stage at 24,432 B; 2026-11-09: core uploads the unit light direction so no shader normalizes that uniform-only value, core 21,553 B to 21,584 B and core + stage 23,924 B to 23,950 B; 2026-11-07: `CADCameraControls` moved to the stage, core 21,586 B to 20,672 B and core + stage 23,013 B to 23,016 B; stable instance rows with changed-row uploads then added 382 B and `Engine.writePoses` 231 B, so core + stage was 23,626 B; CSP diagnostics then added 171 B, taking it to 23,837 B); the 2026-10-30 core cleanup, which removed the view target depth copy pass, `mesh.euler` and four small duplicates, took core from 21,176 B to 20,790 B and core + stage from 22,580 B to 22,189 B; storing a caller's 4x view target depth then added 23 B to each, a package's frame in one render pass 293 B to core + stage, and `Engine.renderTarget` 44 B), and every
 other capability is an optional package. That size is a decision, and so are the boundaries below. Each one exists
 for one of two reasons: it keeps core small and frozen, or it follows the limits WebGPU guarantees on every adapter
 (Margo's device requests none above them, so an app that runs on a laptop also runs on a phone). This page lists every
@@ -6314,6 +6317,47 @@ coverage on both (KB-XR-ARNODEPTH1, fixed), and so do transparent glTF and mater
 draws them at frame-graph order 1, after xr's AR alpha pass, and core's main pass holds no blended draw. Under
 FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike, as the filter blends it.
 
+## Blender contact tags (2026-12-05)
+
+- One object declares at most 4,096 contact points (`margo:contactPoints`) and at most 4,096 tread circles
+  (`margo:treads`; both `MAX_CONTACT_POINTS` in
+  `@margoengine/gltf/pbr-model`); more fail with RangeError code `margo-tag-limit`. Points match exported vertices by
+  exact float32 position through a per-mesh index built once, so resolution is linear in vertices and points.
+- A contact with the terrain (`@margoengine/terrain/contact`) is met against the clipmap triangle drawn over it last
+  frame (`TerrainStream.drawnHeightAt`), so a footing far from the camera is met against its coarse ring's triangle and
+  can fail where it meets the heightmap; the check reads the last prepared frame, so it holds for that camera only. A
+  hole is the mask cell the fragment test reads, cut below `HOLE_CUT` (0.5 of the R byte). Heights over a tile that is
+  not resident, and every height before the first frame, are unknown and fail.
+  The terrain is not a collider in the physics world, so no dynamic body rests on it, and posed-overlap testing does not
+  include it (an object sunk through the ground is caught only at its declared samples).
+- A rolling wheel (`margo:contact = rolling`) is checked at the tread point straight down along gravity square to its
+  axle, not along the track's up; on a grade the point moves along the rail and drops by `r (1 - cos(grade))`
+  (0.17 mm for a 0.375 m wheel on 3 %). The check does not compare the wheelset's drawn pose with the `RailConsist`
+  pose that drives it, and lateral wheelset motion across the rail head is not modelled.
+- `margo:contact = embedded` is met only against the contact terrain, straight down, within the one band
+  `GROUND_EMBED_MAX` (0.5 m); no asset sets its own depth, and an embedded object on a glTF receiver is refused (posed
+  overlap does not leave out an embedded band). Only the ground-line vertices are tested, not the buried volume.
+- A `margo:collider` on an object whose mesh has no positions, or non-finite ones, fails with TypeError code
+  `margo-tag`.
+
+## Scatter contact check (`@margoengine/scatter/contact-check`, 2026-12-05)
+
+- Every bound scatter is read back every checked frame (`readScatter`: one copy and map of its three ring buffers, 32
+  bytes an instance slot) and each drawn instance meets the contact terrain at up to 8 ring points (a grass clump at
+  one point a blade), each a `TerrainContacts.witness` cast of 7 drawn-height reads, on the CPU. Open measurement for
+  the dev PC: the readback and check time of a Last Train forest frame (158,621 trees planted, the drawn ones read) and
+  of its grass fields (12 blades a clump).
+- Only what the cull drew is checked: instances outside the view or past the last LOD distance are not in the picture
+  and are not read. An attached scene mesh whose stem instance is culled is skipped only when its box lies wholly
+  outside one of the engine camera's six planes; a second view with its own camera is not covered.
+- An attached instance or mesh must equal its stem instance's transform within 0.1 mm plus 1e-6 of each value, and
+  every vertex must lie at or above the stem's ground line and within `CROWN_REACH` (2) times the farthest vertex of
+  the stem's read-back rings (a declared `reach` only narrows it). The 2 is an engine bound against wrong-frame or
+  wrong-scale parts, not an allometric limit: Margo's conifers measure 1.002 to 1.46 (mountain pine); no published
+  crown-to-stem extent ratio was found. A plant whose crown reaches past twice its stem fails and needs a taller stem
+  mesh. Each ring mesh is measured once per check, so a mesh changed between checks is measured again.
+- `alignToGround` instances are posed by their read-back tilt; every other instance must be upright within 1e-4.
+
 ## Geometry
 
 | Limit | Starts at | Why | What you see | Escape hatch |
@@ -6397,7 +6441,7 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 | Terrain far ring (`@margoengine/terrain/far`, 2026-11-27) | Enforced: `scale` 2 to 64, `tileTexels` 4 to 1,024 (both windows), an even `window` 2 to 16, `blend` above 0 and at most the near reach, `fade` 0 s or more; the far window must reach past the near one (RangeError); one stream per ring. By method: one coarser data level, drawn in a square of `reach` = (window / 2 - 0.75) far tiles less two far samples around the camera; near heights alone to (window / 2 - 0.75) near tiles less two samples less `blend`; a near tile missing, failed or null shows the far ground and fades in; a far tile not loaded yet shows `fill`, only at start and after a jump of the camera (at its usual speed far tiles change only past `reach`); a camera moving more than a near sample a frame can move the blend over a tile exposed the same frame by that excess over `blend`; `levels` defaults to reach the ring, 12 at most. `/deform`, `/displace` and `/relief-lighting` read the near window only (its edge values past it); `TerrainVirtualTexture` bakes the blend as it was until `invalidate`d; `TerrainQuery` sees the near window's heights alone (`far.heightAt` gives the drawn ones); checked on one GPU, an RTX A6000, WebGPU and the WebGL2 layer; cost not timed. | A blend in the height function, the transition region of a geometry clipmap, needs one mesh and so has no seam, and moves with the camera, so window moves are invisible. | One coarse level: a very long view needs a large `scale`, whose far ground is coarse close to the blend. | Choose `scale` and the far `window` for the view; widen `blend` or the near window where the two levels differ visibly. |
 | Terrain far layer fade (`@margoengine/terrain`, 2026-11-30, KB-TREELINE-FARGRAIN1) | By method: every layer's colour fades to its top-mip mean as one texture repeat shrinks across the view from 32 pixels to 8, set by the pixel's narrow axis; fixed thresholds, no option. Proved on one GPU, an RTX A6000, WebGPU (`test/far-fade.browser.mjs`: 4 m repeat at 6 pixels, luma deviation 5.42 before, 0.33 after); the WebGL2 layer runs the same shader text, not measured. | A repeat that small shows as a regular grain; its mean is what the pixel would average over many repeats. | Texture detail finer than a repeat is gone past that distance even where it was not regular; far ground varies only by `macro`, `patches`, weights and lighting. | Raise `macro` or use `patches` for far variation; a larger repeat (smaller `scale`) moves the fade farther out. |
 | Terrain hex tiling (`@margoengine/terrain` `TerrainLayer.tiling`, 2026-11-30) | By method: with `'hex'` (the default) each layer read is three texture reads at per-cell offsets on a lattice of cells half a repeat across, weights sharpened to the 7th power; the offset pattern repeats every 24 texture repeats (96 m at 4 m). Proved on one GPU, an RTX A6000, WebGPU (`test/hex.browser.mjs`: correlation one repeat over 0.997 grid, 0.033 hex; luma deviation 8.04 against 8.93); the WebGL2 layer runs the same shader text, not measured. | The repeat drew a regular grid on near and middle ground. | Three reads where one was (relief near the eye: three cubic taps); a 10 percent contrast loss in the blend bands; layers under `TerrainDisplacement` stay on the grid (its maximum-mipmap shadow walk reads one offset a layer). | `tiling: 'grid'` for patterns that must line up or to save the reads. |
-| Grid layer weights (`gridLayerWeights`, `@margoengine/terrain/height-grid`, 2026-11-30) | Enforced: `width`, `height` 2 to 65,536, finite heights of `width * height`, `size` above 0 to 100,000, 1 to 16 rules with height min < max and slope 0 <= min < max <= 1 (RangeError). By method: the terrain shader's own height and slope smoothsteps on the grid's central-difference normal, one weight a grid texel (bilinear between texels when sampled), bytes summing to 255. CPU only, `width * height * layers` rule evaluations (1.05 million texels x 2 rules for the Solar Field). | One texel a grid sample keeps the weights on the survey's own lattice. | Height and slope only: no curvature, aspect, imagery or wetness rules; features smaller than a grid texel do not show. | Paint over the result, or combine it with `patches`. |
+| Grid layer weights (`gridLayerWeights`, `@margoengine/terrain/height-grid`, 2026-11-30) | Enforced: `width`, `height` 2 to 65,536, finite heights of `width * height`, `size` above 0 to 10,000,000, 1 to 16 rules with height min < max and slope 0 <= min < max <= 1 (RangeError). By method: the terrain shader's own height and slope smoothsteps on the grid's central-difference normal, one weight a grid texel (bilinear between texels when sampled), bytes summing to 255. CPU only, `width * height * layers` rule evaluations (1.05 million texels x 2 rules for the Solar Field). | One texel a grid sample keeps the weights on the survey's own lattice. | Height and slope only: no curvature, aspect, imagery or wetness rules; features smaller than a grid texel do not show. | Paint over the result, or combine it with `patches`. |
 | Terrain sculpt brushes (`@margoengine/terrain/sculpt`, 2026-11-07) | Enforced: an `r32float` heightmap and `rgba8unorm` weights created with usage 15 (storage, copy source and destination, sampled); `radius` and `amount` above 0, `strength` 0 to 1, `layer` within the terrain's layers, `undoLimit` 0 to 1,000 (default 32). By method: brushes work in the heightmap's texels (one dab is one compute pass over the brush's rectangle, at most one submit per dab and weight texture); paint moves weights at least one 8-bit step a dab; `heights` and `weights` follow the GPU only once a stroke's rectangle is read back (`flush()`), and `flatten`'s default height is read from them when the stroke begins; undo and redo wait for pending read backs and must be awaited before the next dab; an rgba16float or rgba8unorm heightmap is not sculptable; proved on one GPU, a Radeon 680M; cost not timed (LIM-437). | A copy of the brush rectangle is read and the terrain's texture written, so no texel is read while another invocation writes it, on any GPU. | A dab right after `undo()` without awaiting it can be overwritten by the undo. | `await sculpt.undo()` before the next dab; use an r32float heightmap for terrain that is edited. |
 | Terrain holes (`@margoengine/terrain/holes`, 2026-11-07) | Enforced: an `r8unorm` or `rgba8unorm` one-layer mask (R below 0.5 is a hole), 1 to 8,192 cells a side in `TerrainHoles`. By method: holes are whole mask cells, cut by cell centre, and their rims are vertical cuts through the surface (no cave walls or skirt: a mesh draws the opening's sides); the clipmap's vertices are not removed, so a hole costs what ground costs to draw; a `TerrainQuery` ray is exact with one mask cell per heightmap cell or coarser by a whole factor, and with a finer mask skips a cell hit inside a hole whole; proved on one GPU, a Radeon 680M; cost not timed (LIM-456). | A per-fragment mask test in every pass keeps shadows, reflections and occlusion in step with what is drawn, at one texel load a fragment. | A hole has no walls: through it, the ground beyond and below shows, but not the sides of the opening. | Model cave mouths and tunnel walls as meshes around the hole. |
 | Terrain runtime virtual texture (`@margoengine/terrain/rvt`, 2026-11-07) | Enforced: `texel` above 0, `size` 256, 512, 1,024, 2,048 or 4,096, 1 to 12 levels, `steep` 0 to 1, up to 4,096 decals, `rgba8unorm-srgb` or `rgba16float`; not with `TerrainMaterials`. By method: the cache holds colour only and is baked top down, so ground steeper than `steep` and ground past the coarsest level draw with the terrain's own shader; `bump` relief shows only there; edits to heights, weights, tint or streamed tiles show after `invalidate(area)`; a road is a decal a segment, so sharp bends leave a gap on their outer side; decal edges blend over about two pixels; proved on one GPU, a Radeon 680M; cost not timed (LIM-463). | Baking the layer blend once into a camera-centred cache makes a pixel of ground cost one or two samples whatever the number of layers and decals, and lets other materials match the ground they stand on. | The cache is colour only: normals, roughness and relief come from the terrain's own shader where it draws. | Keep `steep` below the slopes that stretch; call `invalidate(area)` after sculpting or painting; give roads more points at sharp bends. |
@@ -6420,8 +6464,8 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 | Broadleaf leaf surface (`BROADLEAF_SPECIES[species].surface`, `@margoengine/procedural/broadleaf-species`; biomes canopy roughness, 2026-11-29, KB-SCATTER-LEAFSKYSPEC1) | By data: index 1.56 and Beckmann RMS slope 0.29, the Cook-Torrance fit of the beech leaf's upper side (Bousquet, PhD thesis, Universite Paris 7, 2007, Table 3.2, spectral mean 482 to 882 nm); biomes draws the canopy at roughness sqrt(0.29) = 0.539, GGX alpha taken as the Beckmann slope. Open measurement gap: no published fit of the English oak's or the black alder's leaf surface was found, so both take the beech's as a stand-in (all three glabrous above; the measured leaves span laurel 0.078 to hazel 0.46). Living grass and reed blades take the wheat leaf's fit (index 1.32, Beckmann RMS slope 0.46 across the veins and 0.18 along them, Comar et al., Remote Sensing of Environment 143, 2014, 112-121, https://doi.org/10.1016/j.rse.2013.12.006; the isotropic slope of the same mean square slope per axis, 0.349, roughness 0.591; KB-PROCEDURAL-OAKBLOB1, 2026-11-29). Open measurement gap: no published BRDF fit of a conifer needle's surface was found (needle BRF work, Ross et al. 1994 in one plane, Yang et al. 2016 by polarisation (https://doi.org/10.3390/rs8070563, full text searched: no roughness or index), and Lai et al. 2023 by microscope (Agricultural and Forest Meteorology 330, 109311, CC BY, full text read 2026-11-29: the specular part is filtered out and the paper notes few models treat it), separates or filters the specular part without a microfacet fit; PROSPECULAR, X. Li, Z. Sun, S. Lu and K. Omasa, "PROSPECULAR: A model for simulating multi-angular spectral properties of leaves by coupling PROSPECT with a specular function", Remote Sensing of Environment 297 (2023) 113754, https://doi.org/10.1016/j.rse.2023.113754, PROSPECT with a specular term of roughness and index, is closed access with no abstract in Crossref or Semantic Scholar and its publisher page asks for a CAPTCHA, so whether it fits any needle is still unchecked, 2026-11-29), so conifer needles, cured sedge, shrubs and palms still draw at the unmeasured 0.85. | Measured leaves are far glossier than 0.85; the beech is the nearest measured glabrous temperate leaf. | Oak and alder sheen follows the beech's, not their own; core's dielectric F0 stays 0.04 where n 1.56 gives 0.048. | Replace the stand-in when an oak or alder BRDF fit is found; give needles, shrubs and palms a measured value when one is published. |
 | 1903 Wright Flyer and its flights (`@margoengine/procedural/flyer`, 2026-11-16) | Enforced: `span` 4 to 30 m, `chord` and `gap` 0.5 to 5 m, `camber` 0 to 0.15, `droop` 0 to 1 m, `propeller` 0.5 to 5 m, `segments` 8 to 128; `wrightFlightPose` takes flights 1 to 4 and a finite time. | The wing, strut and propeller geometry stays valid inside these ranges, and the pose follows only the four recorded flights. | Not modelled: bracing wires, fabric ribs, chain links and wing warping; the flight path is a smooth fit to the recorded distances (120, 175, 200 and 852 ft) and times (12, 12, 15 and 59 s) with a pitching undulation of about 3 s, not a flight simulation, and the highest heights (3 m, 4 m on the fourth flight) are estimates from the diaries' descriptions. | Stay inside the ranges and ask `wrightFlightPose` for flights 1 to 4 only. |
 | Wind-built dunes (`@margoengine/terrain/dunes`, 2026-11-16) | Enforced: integer `width` and `depth` of 2 or more and at most 67,108,864 heights; `cellSize`, `height` and `spacing` above 0; `stoss` 3 to 20 degrees, `lee` 25 to 36 degrees, `irregularity` 0 to 1; `base` of `width * depth` heights. Built on the CPU, one pass over the grid (a 2,000 by 2,000 field is 4 million height evaluations, not timed, build phase). | A height field from measured dune shapes (Bagnold 1941; Sauermann, Kroy and Herrmann 2001; Hersen, Douady and Andreotti 2002) instead of a sand-transport simulation: the shape is right for a still or a film, and it costs one pass. | The dunes do not move or grow: no saltation flux, no avalanching, no migration over time; star, linear and parabolic dunes are not made; ripples are not in the heights (they are surface detail). | Re-run `duneField` with a new `seed` or `irregularity` for another field; feed real survey heights through `base` and lower dunes with `amount`. |
-| Stored height grids (`@margoengine/terrain/height-grid`, 2026-11-17) | Enforced: integer `width` and `height` 2 to 65,536 with `width * height` heights; `size` each above 0 to 100,000; finite `origin`, `base`, `exaggeration` and numeric `fill`; an infinite height throws (NaN and the `noData` value are the missing marks). The grid is copied once into a Float32Array (4 bytes a texel), a missing sample is filled once at creation, and a read is one bilinear lookup with no allocation. | A stored survey grid has real ground size and missing samples (GDAL_NODATA, voids), which a height function does not carry; the entry reads it as the surface `Terrain` and `TerrainQuery` read (texel (0, 0) at the corner, last texel at `origin + size`) or, with `registration: 'area'`, as GeoTIFF cells. | Heights are held as float32, so a world height past about 16 million units loses its fraction; outside the box the edge heights hold (no extrapolation); `'nearest'` fill follows the eight neighbours, so it is not the Euclidean nearest on a wide void; a 65,536 by 65,536 grid is 17 GB and cannot be made, the practical grid is what fits in memory. | Cut a large raster into tiles and give each its own `origin`, or stream it through `@margoengine/terrain/stream`; fill voids with a number or `'min'` when a flat floor is wanted. |
-| Real elevation and bathymetry grids (`@margoengine/terrain/elevation`, 2026-11-30) | Enforced: a raster georeferenced in latitude and longitude (`crs.model` `'geographic'`), north-up and not rotated, `width * height * samplesPerPixel` samples, a band that exists, a finite non-zero `scale`, a window with south < north and west < east that holds at least 2 by 2 samples, a site latitude of -90 to 90, a positive `spacing`, at most 67,108,864 resampled texels, and the `gridHeightField` limits (each side up to 100,000 m). The crop copies the window once into a Float32Array (4 bytes a sample); the field resamples once at creation and reads as `gridHeightField` does. | A survey grid is in degrees on an ellipsoid with its own vertical datum; terrain and physics work in metres on a plane. The frame is exact (GRS 80 or WGS 84, Bowring inverse below 1 mm at 30 km); by default heights stay datum heights so a level lake is flat across the window, and the default box puts a texel on the site. | Projected (UTM) and rotated rasters are refused; the vertical datum is only what the caller names; the source cell size bounds the surveyed relief (a 3 arc-second grid is about 63 by 93 m at 47 N), and contour-derived grids round shoal tops off by metres; relief added through `detail` is procedural, flagged by `detailed`, never survey; the whole page is decoded before the crop (the Lake Superior grid is 165 MB as float32). | Reproject a projected raster to latitude and longitude first; use `curvature: true` for a tangent-plane up; keep the window to what the shot needs and give `size` and `origin` for a box that is not centred on the site. |
+| Stored height grids (`@margoengine/terrain/height-grid`, 2026-11-17) | Enforced: integer `width` and `height` 2 to 65,536 with `width * height` heights; `size` each above 0 to 10,000,000 (2026-12-05, a whole-country grid); finite `origin`, `base`, `exaggeration` and numeric `fill`; an infinite height throws (NaN and the `noData` value are the missing marks). The grid is copied once into a Float32Array (4 bytes a texel), a missing sample is filled once at creation, and a read is one bilinear lookup with no allocation. | A stored survey grid has real ground size and missing samples (GDAL_NODATA, voids), which a height function does not carry; the entry reads it as the surface `Terrain` and `TerrainQuery` read (texel (0, 0) at the corner, last texel at `origin + size`) or, with `registration: 'area'`, as GeoTIFF cells. | Heights are held as float32, so a world height past about 16 million units loses its fraction; outside the box the edge heights hold (no extrapolation); `'nearest'` fill follows the eight neighbours, so it is not the Euclidean nearest on a wide void; a 65,536 by 65,536 grid is 17 GB and cannot be made, the practical grid is what fits in memory. | Cut a large raster into tiles and give each its own `origin`, or stream it through `@margoengine/terrain/stream`; fill voids with a number or `'min'` when a flat floor is wanted. |
+| Real elevation and bathymetry grids (`@margoengine/terrain/elevation`, 2026-11-30) | Enforced: a raster georeferenced in latitude and longitude (`crs.model` `'geographic'`), north-up and not rotated, `width * height * samplesPerPixel` samples, a band that exists, a finite non-zero `scale`, a window with south < north and west < east that holds at least 2 by 2 samples, a site latitude of -90 to 90, a positive `spacing`, at most 67,108,864 resampled texels, and the `gridHeightField` limits (each side up to 10,000,000 m). The crop copies the window once into a Float32Array (4 bytes a sample); the field resamples once at creation and reads as `gridHeightField` does. | A survey grid is in degrees on an ellipsoid with its own vertical datum; terrain and physics work in metres on a plane. The frame is exact (GRS 80 or WGS 84, Bowring inverse below 1 mm at 30 km); by default heights stay datum heights so a level lake is flat across the window, and the default box puts a texel on the site. | Projected (UTM) and rotated rasters are refused; the vertical datum is only what the caller names; the source cell size bounds the surveyed relief (a 3 arc-second grid is about 63 by 93 m at 47 N), and contour-derived grids round shoal tops off by metres; relief added through `detail` is procedural, flagged by `detailed`, never survey; the whole page is decoded before the crop (the Lake Superior grid is 165 MB as float32). | Reproject a projected raster to latitude and longitude first; use `curvature: true` for a tangent-plane up; keep the window to what the shot needs and give `size` and `origin` for a box that is not centred on the site. |
 | GeoTIFF georeference and no-data (`@margoengine/decoders/geotiff`, 2026-11-17) | Enforced: a ModelPixelScale of 3 numbers, a ModelTiepoint of a multiple of 6, a ModelTransformation of 16, finite values, a GeoKey directory of version 1 whose key count fits its tag and whose double and ASCII parameters lie inside theirs, and a GDAL_NODATA that is a number or `nan`; each failure is a MargoError coded `failed`. `openTIFF` keeps four ASCII tags per directory (270, 34737, 42113, 42112) and no other. Reads tags only, no pixels. | The georeference of a stored survey grid (a USGS 3DEP exportImage, an SRTM tile) is in its tags; the entry reads the standard tags (OGC 19-008r4) and GDAL's no-data text without a GIS library. | One tie point plus a pixel scale, or one transformation: several tie points with no scale are listed in `tiepoints`, not interpolated (no ground control point warp); a geographic or projected system is named by its EPSG code and citation only, with no datum shift or reprojection, so a geographic grid's degrees are not metres; GDAL_METADATA is kept as text, its scale and offset are not applied. | Reproject and rescale with GDAL before loading, or read the heights and apply the scale and offset from `page.ascii.get(42112)` yourself. |
 | Wind-built sand surface (`TerrainColors` `sandSurface`, 2026-11-16) | By method: ripples, streaks, grainflow and lee/stoss sorting are shading only (no geometry, no shadows between ripples); one wind direction per mesh; the ripple fade assumes a pixel of 1/1,000 of the distance (about 1080 lines at 50 degrees), so a 4K frame drops ripples about 2 times nearer than it could and a frame of under 500 lines may shimmer before they fade; slip faces are found from the normal against the wind, not from the dune's crest; measured on an RTX A6000 (`test/sand.browser.mjs`, WebGPU and the WebGL2 layer): near luma spread 1.77 times, slip face 1.047 and windward face 0.963 times in sRGB luma against `sandSurface: false`, far shimmer 1.08 times. | Per-pixel noise on the existing sand band costs four to six value-noise reads and no texture or binding; the footprint constant avoids screen derivatives, which WGSL forbids inside the per-mesh branch. | Ripples read within about 20 m at 1080 lines and fade beyond; no ripple shadows under a low sun. | Raise `ripple` for coarser sand that should read farther; `sandSurface: false` for the plain bands. |
 | Terrain deformation (`@margoengine/terrain/deform`, 2026-11-08) | Enforced: `size` 64 to 2,048 texels within the device's 2D texture and storage limits, `texel`, `depth` and `distance` above 0, `rim`, `softness`, `darken` and each `layers` entry 0 to 1, `fade` 0 or more, `steps` 4 to 32; a print's length and width up to 94 texels; up to 1,024 prints pressed a frame (the rest wait); `persist` needs `fade` 0 and keeps at most 16,384 prints and track pieces; `walk` takes two or more points, `step` above 0, `jitter` 0 to 1. A ground mesh drawn by core's standard shader takes prints as a terrain does (2026-11-27, WebGPU and the WebGL2 layer, `deform-mesh.browser.mjs`). Unmeasured: cost, other GPUs (LIM-497). | Prints are shaded, not built: a fragment-level relief needs no clipmap cells finer than a footprint and costs one compute pass a changed frame. | By method: prints are shading only (parallax and normals), so the ground's outline, shadows, SSR capture and `TerrainQuery` keep the undeformed surface; a print is kept only while the map's window holds it and lost on device loss unless `persist` is on; on a mesh there is no softness by layer and no floating origin, and colour bands drawn by an earlier patch (sand ripples) still cross a print; a footprint 20 m off at eye height is about a pixel tall at 1080 lines, so a trail fades from sight there; depths are stored as half floats (0.06 mm at 10 cm); a print's walls are not shadowed by the sun; softness by layer needs painted weights. | Keep prints within half the map of the camera (or `follow` the player); give rock layers softness 0 with painted weights. |
@@ -6950,7 +6994,7 @@ only: no timings.
 | Fixture and image lights in glTF (`EXT_lights_ies` and `EXT_lights_image_based` in `@margoengine/gltf/lights`, 2026-11-06) | By method: follows the extensions' READMEs on the Khronos glTF repository as of 2026-11-06 (`EXT_lights_ies` Vendor, status Complete; `EXT_lights_image_based` Multi-Vendor); neither is a draft. Enforced: at most 16 fixtures that differ in profile or aim (the 16 profiles of `IESLights`), because each aim is its own resampled profile on the 1 by 5 degree grid. Type A photometry is refused, which the extension allows. | Both lights go through the clustered and environment paths already there, so the entry adds no shader. | Lights are placed once, where their nodes are when `applyGLTFLightExtensions` runs: they do not follow later node moves, animation or visibility. Type B axes are checked on a real report (GE Evolve LED Flood, MIT, in the repository): every V plane reads 19.5905 cd at H = 90, so the planes meet there, and the table holds 5,871.8 lm with H as the latitude against 5,871 stated (6,531.1 the other way round), 5,874.6 lm through the parsed grid. By method: the file cannot show the sign of V, so which way is up comes from the extension's frame; LM-75 was not available. `TILT` data is not applied, which the extension allows. In `EXT_lights_image_based` the file's lower specular mips are not read, because `Environment` prefilters from mip 0, and `irradianceCoefficients` is returned as data and not used: the extension does not state their scale, and on the one real file no reading tried matched them (their first row within 21 percent, the rest about twice off). The sRGB decode of rgb / alpha is read from that same file too, since the extension names no transfer. Rows are swapped, not columns as the extension's "flipped about its vertical axis" reads: on that file only the row swap gives every l = 1 and l = 2 SH coefficient its stated sign (KB6284a, `packages/gltf/test/lights.test.js`). A file from `loadGLTFProgressive` or the stream loader has no base URL, so relative files need `baseURL`, and its `bufferView` files are not there until its buffers arrive. | A file whose fixtures move, or that aims more than 16 ways, needs its lights set by hand through `IESLights`. |
 | Behaviour graphs in glTF (`KHR_interactivity` in `@margoengine/gltf/interactivity`, `@margoengine/animation/interactivity`, 2026-11-06) | Measured: 1,155 of 1,156 conformance sub-tests, 187 of 187 invalid graphs rejected. The failure is `/scene isValid` in `pointer/CoreReadOnlyPointers_GetTests`: the suite declares `/scene` an `int` and expects 0, the glTF Object Model table says `ref`, and Margo keeps the specification. Enforced: 1,000,000 node activations a step (`maxActivations`), past which the graph halts for good; 10,000 custom events a tick (`maxEventsPerTick`), the rest waiting; 65,536 active delays, moves or playing clips, past which an operation takes its `err` flow. By method: `custom` typed values are opaque; time moves once a frame, so a delay fires on the first frame at or after its time; the first tick is at time zero. Hover stops at the first object, as it uses one GPU pick; a click passes through unselectable nodes of the model, not through other models. A click tests both faces of each triangle on the CPU, once per click. Materials the live writers do not drive (`behaviour.notes` lists them) hold their value for the graph and change nothing on screen. `ref` is missing from the Validation section's signature list, which is read as an erratum. | The specification's limits on a Turing-complete graph are left to the runtime, and a file is untrusted. | A graph past the limits halts or has the operation take its `err` flow, and materials the live writers do not drive change nothing on screen. | Raise the limits in the options; for the `/scene` sub-test, the suite and the Object Model have to agree first. |
 | Author, licence and copyright in glTF (`KHR_xmp_json_ld` in `@margoengine/gltf/metadata`, 2026-11-06) | By method: follows the ratified extension, Khronos main at 736150dc. Read only: nothing in the repository writes the extension yet, so `@margoengine/exporters` drops packets on export, and the merging the extension describes is left to the caller. Metadata sits on the seven object kinds the extension lists; a packet another extension references, as the `KHR_audio_emitter` sound of a real file does, is not tied to that object and reads through `packets`. XMP embedded in a referenced PNG or JPEG is not read, which the extension allows. Enforced: values nested past 64 levels are refused. | XMP has one free-text rights field, and real files put a copyright line or a licence name in it; the 64 levels bound a recursive walk over file input. | `license` and `copyright` both fall back to `dc:rights`, so the two can show the same text; `rights` is always the value as written. A bad packet list, `packet` reference or `@context` throws a `TypeError` from `readGLTFMetadata`, and the model still loads and draws. | `packets[i].raw` holds each packet as written, and `packets[i].get(namespace, name)` reads any other property. |
-| Rigid bodies in glTF (`KHR_physics_rigid_bodies` and `KHR_implicit_shapes` in `@margoengine/gltf/physics`, 2026-11-06) | By method: follows pull request 2424 (status Draft) and pull request 2370 (status Release Candidate) on the Khronos glTF repository as of 2026-11-06, both unratified. Enforced: 15 distinct collision filters, as a Rapier world has 16 interaction groups and colliders with no filter take one. By method, where Rapier differs from the draft: the rule that wins between two materials is max, multiply, min, average (the draft has average, minimum, maximum, multiply); friction has one coefficient, the dynamic value; a limit with stiffness is held hard; a range on two or three axes at once is a box, where the draft has a cylinder, a sphere or a cone, and a lower bound on several axes at once is not held; a finite or double sided plane is a box 2 mm thick, its open sides 1 km; a sphere under uneven scale, a cylinder with two radii and a capsule with two radii are convex hulls of 194, 64 and 388 points. A mesh collider is the mesh at rest: skins and morph weights do not deform it. Not followed: animated or written object model properties beyond joint drives and a motion's velocities and gravity factor. | A draft has no conformance tests, and each of these is what Rapier offers. | `world.notes` names the node and what differs, except the combine rule, which only shows when two materials disagree. Past 15 filters `applyGLTFPhysics` throws a `RangeError`. | Merge filters that act alike in the file; set friction and limits on `world.bodies` and `world.joints` by hand. |
+| Rigid bodies in glTF (`KHR_physics_rigid_bodies` and `KHR_implicit_shapes` in `@margoengine/gltf/physics`, 2026-11-06) | By method: follows pull request 2424 (status Draft) and pull request 2370 (status Release Candidate) on the Khronos glTF repository as of 2026-11-06, both unratified. Enforced: 15 distinct collision filters, as a Rapier world has 16 interaction groups and colliders with no filter take one. By method, where Rapier differs from the draft: the rule that wins between two materials is max, multiply, min, average (the draft has average, minimum, maximum, multiply); friction has one coefficient, the dynamic value; a limit with stiffness is held hard; a range on two or three axes at once is a box, where the draft has a cylinder, a sphere or a cone, and a lower bound on several axes at once is not held; a finite or double sided plane is a box 2 mm thick, its open sides 1 km; a sphere under uneven scale, a cylinder with two radii and a capsule with two radii are convex hulls of 194, 64 and 388 points. A mesh collider is the mesh at rest: skins and morph weights do not deform it. Margo's `motion.extras.margo.ccd` defaults to false and opts only a simulated dynamic body with a solid collider into the rigid solver's sweep. It supplies no sweep of a skinned or keyframed render surface. Not followed: animated or written object model properties beyond joint drives and a motion's velocities and gravity factor. | A draft has no conformance tests, and each of these is what Rapier offers. | `world.notes` names the node and what differs, except the combine rule, which only shows when two materials disagree. Past 15 filters `applyGLTFPhysics` throws a `RangeError`. | Merge filters that act alike in the file; set friction and limits on `world.bodies` and `world.joints` by hand. |
 | Drawing soft bodies (`drawSoftBody` and `SoftSurface` in `@margoengine/gltf/soft-mesh`, 2026-11-24) | By method: one vertex a particle (a tube's seam ring doubled, the two sharing their normal and tangent), its normals the area-weighted sum of its triangles' and its tangents from the UVs (Lengyel 2001), recomputed on the CPU each frame the body is awake, and the whole vertex range uploaded in place (`PBRModel.writeGeometry` with a range); the triangles never change. A body built by `cloth`, `clothAnisotropic` or `clothTube` takes its grid as UVs, any other its shape at creation laid flat on the plane of its two largest extents, or the `uvs` given. A skinned body copies its skin, which `meshVertices()` allocates each frame. Enforced: a body with no triangles (a rope) is refused; a removed body stops the mesh at its last pose, so the pieces of a body that splits on a tear are drawn again from `soft.onTear`. Not measured: speed (build phase). | The CPU pass costs one walk over the triangles and one over the vertices a frame; a GPU pass would need a compute deformer in gltf/pbr. | A cloth of tens of thousands of particles spends that walk every frame it moves. | Draw large cloths at fewer particles, or upload `SoftSurface.vertices` yourself less often. |
 | Bump maps in glTF (`EXT_materials_bump` in `@margoengine/gltf/extended-materials`, 2026-11-06) | One height map per material, and it counts toward the eight extension textures of an extended material: a ninth texture gets no bump. | The gradient comes from screen differences, three map reads per pixel, so it needs no tangents and no extra vertex data. Files with fine detail in a bump map show it, for one extended shader variant and 48 B more per extended material. | By method: follows the draft of Khronos pull request 2339 as of 2026-11-04, so the extension can still change. Without `heightSpace` the draft sets no scale, and Margo reads `bumpFactor` as metres (`world`). `heightSpace: object` takes the scale from the node, so each instance's own scale under `EXT_mesh_gpu_instancing` and a joint's scale in a skin do not count. A material using it stays out of static batches, as a batch has one node. Clearcoat keeps its own normal: the bump tilts the base layer only, as the draft says. | Leave `heightSpace` at its default `world`, where `bumpFactor` is in metres and node, instance and joint scale do not enter. |
 | Basis on the GPU (`@margoengine/decoders/ktx2-gpu`, 2026-11-06) | Enforced: 8-bit Basis files only; texture video, HDR, 3D and GPU-format files are refused. UASTC blocks in the reserved mode 19, or with a partition pattern past their mode's table (30, 11 for mode 3, 19 for mode 7), are refused (2026-11-16). | Measured: 13,579 B gzip against 260,468 B gzip for the Wasm transcoder and its glue; 7,774 B more for Zstandard files. Load time not measured: a warm Wasm worker beat it on small files in a diagnostic run (0.5 ms against 3.6 ms on a 128 px file), and the case for it is the cold start, which needs a quiet machine. Run on the RTX A6000 only. | By method: RGBA8 output only, 4 bytes a texel where BC7 costs 1; ETC1S streams still read on the CPU, on the calling thread. | Use `@margoengine/decoders/texture`, which transcodes with the Wasm module to BC7, ASTC or ETC2 (BC7 costs 1 byte a texel). |
@@ -13021,11 +13065,17 @@ refracted ray inside the active viewport. It refines the intersection in at
 most five depth-plane steps. If needed, it checks up to eight increasingly
 spaced intervals for depth crossings, bisecting each candidate up to ten
 times before validation. A bisected crossing whose texel lies within 5 cm or
-2% of the ray's depth is the hit (KB-WATER-SEABEDMAZE1). A ray that leaves the
-viewport in front of the scene takes the last texel it crosses on screen, so
-the bed there is the one at the frame's edge, not the one the ray would reach.
-This bounded first-layer depth approximation cannot see hidden or offscreen
-geometry or resolve every narrow crossing. On an
+2% of the ray's depth is the hit (KB-WATER-SEABEDMAZE1). The search ends at the
+viewport boundary ([McGuire and Mara, 2014, §3](https://jcgt.org/published/0003/04/04/)).
+By default, a ray still clear of the scene when it exits takes the last on-screen
+texel. With a positive `refractionEdgeFade`, an unoccluded exit is a miss, and
+confirmed hits in the given fraction of the viewport blend into the fallback.
+This avoids repeating high-contrast border texels across the frame. For horizon
+water, the fallback uses the undistorted visible bed with its own attenuation
+when the scene depth puts it behind the water. With no such visible bed, the
+fallback remains deep water. This bounded first-layer
+depth approximation cannot see hidden or offscreen geometry or resolve every
+narrow crossing. On an
 open-water miss the body uses the 50 m deep-water fallback. A terrain-coupled
 Water can use its modeled gap. The Water frame uniform is 576 B.
 
@@ -18752,6 +18802,8 @@ depth, and nominal water properties. The recorded acoustic outcomes are comparis
 
 ## Discrete rockfall and rubble (EARTH-04)
 
+`@margoengine/physics/rockfall-terrain` assembles the existing rigid solver's heightfield and convex colliders from metre-scale terrain and rock data. It covers a finite tile with open edges. The heights are fixed for the life of the ground collider. Blocks stay rigid, with one convex collider each. The test uses a 4-by-2-cell relief with different profiles along X and Z. It checks the ray heights and finite edge, then drops a convex block at 40 m/s and checks contact and downslope motion. The test covers the engine interface. Site-specific runout and contact coefficients require separate calibration. [Leine et al. (2014)](https://www.research-collection.ethz.ch/entities/publication/0ef70af6-1648-4690-9ba8-abc22e88bc5e)
+
 The optional solver gives each rock a spherical contact proxy with uniform solid-sphere inertia
 and a separately published orientation for drawing. A compressive linear spring and dashpot
 supply the normal impulse. Instantaneous Coulomb slip, spin and rolling resistance act on it
@@ -19616,6 +19668,112 @@ joint scheduling. These are production models with authored parameters. They hav
 impulse responses or comparative listening results. The command-line exporter accepts 32, 44.1 or 48 kHz, masters
 the PCM with the mixer, and optionally runs local FFmpeg for VBR MP3. No change to core or stage.
 
+## Film page load: Last Train draft 02, chapter 4 (2026-12-02)
+
+Measured on the render PC (RTX A6000, 48 GB), through the render runner, at 1920 x 1080 draft quality, on 45a88c07b0
+(job 001e, `logs/20261202-054308-001e-d2a-chapter-full-4.log` in the jobs folder) and, for the forest's CPU steps, in
+Node on the same machine (job 0010, `examples/showcase-films/last-train-load-timing.mjs`). Page times come from the job
+log's real-time stamps: the shot tool stands the page's own clock still. KB-LOOK-HEROBUDGET1, KB-TERRAIN-SETTLEWAKE1.
+
+| Measure | Value |
+| --- | --- |
+| Scene initialisation (engine created to scene built) | 68 s |
+| First terrain settle (`TerrainStream.settle`, every near and far tile loaded and uploaded) | 3 s |
+| Time to first frame (engine created to frame 1 encoded; its GPU work done about 25 s later) | 72 s |
+| Render rate after the first frame | about 2.6 frames/s (4,704 frames in 24.5 min) |
+| Forest, CPU (Node): species shares (BiomeWorld, 4 km at 4 m) | 2.7 s |
+| Forest, CPU (Node): stand plans and openness bands, 30 plans, 6,536,196 candidates | 0.12 s |
+| Forest, CPU (Node): the 30 stands' tree meshes (`coniferLevels`, 4,000 to 70,000 triangles a tree's rings) | 33.0 s |
+| Hero search (CPU placement of every stand near a 784-point path, `heroStand`) | 3.0 s |
+| Hero builds | 0.07 s for the trees found (chapter 4's lenses pass no tree: 0 heroes) |
+| JS heap | 2.6 GB at load, 2,595 MB at frame 480, 2,601 MB from frame 1,920 to the end: no growth |
+| GPU memory made after the engine started (`@margoengine/inspector/frame`) | 15.1 GB at load, 16.8 GB after frame 1, flat to the end |
+
+Hero trees (`ConiferStands.heroes` of `@margoengine/biomes/conifer-stands`, KB-LOOK-HEROBUDGET1): one budget of
+geometry bytes for the whole forest, spent nearest the lens first, default 1 GiB as core keeps it (24 bytes a vertex,
+4 an index). Measured per hero in Node on the render PC (`examples/showcase-films/last-train-hero-cost.mjs`, job 0405),
+for a lens at eye height walking through the crown or past its edge:
+
+| Tree | Through the crown | Past the crown's edge |
+| --- | --- | --- |
+| Mountain pine, mature (3.1 m) | 2,096,048 triangles, 142.5 MB built, 0.57 s | 596,142 triangles, 40.5 MB, 0.22 s |
+| Norway spruce, high montane (17.3 m) | 1,456,500 triangles, 98.4 MB, 0.56 s | 512,688 triangles, 34.6 MB, 0.22 s |
+| European larch, sapling (2.5 m) | 7,772 triangles, 0.5 MB, 0.01 s | the same |
+| The tall spruces, firs, larches and stone pines | none at eye height (their crowns start above it) | none |
+
+Built bytes are positions, normals and indices; core keeps an interleaved copy of about the same size. Draft 02's
+chapter 6 page ran out of memory ("Array buffer allocation failed") making every hero unbudgeted, each also copied to
+world space; heroes now stand by their mesh's transform, with no world-space copy. The page logs the heroes found, made
+and their bytes. Owed: one frame's triangles and draws, logged by the page since ce01f31e65.
+
+## Native renders: Last Train on Dawn, memory and parity (2026-12-02)
+
+The render tool's native host (docs/shots.md, Native renders; Scott's Dawn exception in AGENTS.md) measured on the
+render PC (RTX A6000 48 GB, 94 GB RAM, D3D12 driver 32.0.16.1742, Node 26.12, `webgpu` 0.6.2) through the render
+runner. Times come from the job logs' real-time stamps.
+
+Last Train chapter 3, draft (1,128 frames at 1920 x 1080), the same baseline 4a44d69235 both ways (jobs
+20261202-110000-016g native, 016h browser, 016i parity):
+
+| Measure | Browser (Edge) | Native (Node on Dawn) |
+| --- | --- | --- |
+| Scene initialisation (engine created to scene built) | 67 s | 206 s (images decoded one by one on the page's thread; a8a73a43e9 decodes them on worker threads) |
+| Time to first frame (engine created to frame 1 encoded) | 71 s | 210 s |
+| Render rate, frames 480 to 960 | 3.43 frames/s | 3.45 frames/s |
+| Whole job | 7.6 min | 10.8 min |
+| JS heap at scene built, then rendering | 2,630 MB, then about 2,610 MB | 76 MB, then 101 to 147 MB |
+| ArrayBuffers and resident memory while rendering | not reported by the browser | 11.2 to 11.4 GB; resident 12.8 to 13.2 GB |
+| GPU memory made after the engine started | 15.1 GB at load, 16.8 GB from frame 2 | the same |
+| One frame's draws | (chapter 3 not logged in the browser run) | 35,725,676 triangles in 6,525 draws |
+
+Parity (`tools/shot/native-parity.mjs`, thresholds and why in docs/shots.md): 1,128 frames compared, 204 bit-identical;
+worst 8-bit PSNR 45.16 dB (frame 492, the limit 40), worst mean absolute difference 0.627 levels (frame 1127, the limit
+1), mean 0.110 levels, 2.38e-4 in linear light; largest single difference 98 levels. Passed. The chapter card (frames 7
+to 117) was on screen.
+
+The browser page holds the film's arrays in its renderer's JS heap (2.6 GB here, 5.1 GB for chapter 6 with 1 GiB of
+hero trees, where an unbudgeted run failed with "Array buffer allocation failed", KB-LOOK-HEROBUDGET1). Natively the
+same arrays are ArrayBuffers outside V8's heap, bounded by the machine's memory; the page process's own heap limit is
+`MARGO_NATIVE_HEAP_MB` (default 65,536 MB).
+
+How large hero-tree geometry grows natively (`tools/shot/native-memory.mjs`: Last Train's costliest hero, a mature
+mountain pine whose crown the lens walks through, 2,096,048 triangles, drawn again and again as core meshes as
+`ConiferStands.heroes` makes them; jobs 016e on de2f7d0cb5 and 016j on 4a44d69235):
+
+| Hero geometry (as the budget counts it) | Heroes | ArrayBuffers | Resident | GPU memory made | V8 heap |
+| --- | --- | --- | --- | --- | --- |
+| 24.07 GiB | 173 | 24,836 MB | 26,092 MB | 24,686 MB | under 50 MB |
+| 64.01 GiB | 460 | 65,730 MB | 69,020 MB | 65,580 MB | under 50 MB |
+
+No limit was met up to 64 GiB: no ArrayBuffer failed, no GPU error, no device loss (8.8 min for 460 heroes). Each byte of
+hero geometry costs about 1.03 bytes of resident memory (core's interleaved copy) and 1.00 byte of GPU memory. Past the
+A6000's 48 GB, Windows places the GPU allocations that do not fit in shared system memory, so the binding limit for a
+film's speed is the GPU's own memory, not the page.
+
+Proposed `HERO_BYTES` for native renders (not changed on main while draft 02 renders, KB-LOOK-HEROBUDGET1): 8 GiB.
+Chapter 6 used 17.9 GB of GPU memory with 1 GiB of heroes, about 16.9 GB without; 8 GiB more is about 25.5 GB, leaving
+about 22 GB of the 48 for a master's 2x-supersampled 4K targets and Dawn's own, and about 21 GB of the 94 GB of RAM.
+Chapter 6's 81 heroes fit: its nearest 42 took 1,022 MB, and even if the other 39 were all the costliest hero measured
+(a crown-through mountain pine, 142.5 MB) they would add 5.4 GB, 6.5 GiB in all. A browser render keeps 1 GiB.
+
+## Live rigid hulls in picture verification
+
+The surface binder accepts an imported dynamic body when one closed rigid primitive supplies the body's own convex hull. It borrows the collider and observes its solver steps. Production uses committed poses and checks each visible pose and support witness against the bound geometry. An awake solver step that did not run continuous collision is ineligible for capture. Kinematic, skinned, morphed and compound motion need their own proof. The binder does not establish support during free flight, reaction loads in a foundation or interaction with a soil or water solver.
+
+Every-step CCD is an optional rigid-body sweep for production. It bypasses the ordinary minimum-travel threshold for an awake body with CCD enabled. The solver retains the same impact subdivision, pair filtering and contact tolerance. The default replay hashes are unchanged. This option does not establish skinned or flexible motion, constrained worker contacts or load transfer through a material domain.
+
+## Clear tropical water optics
+
+The clear tropical optics presets in `water/underwater` and `water/lamps` use three visible bands and approximate the particulate absorption spectrum from a clear offshore station. The lamp pass uses a single reference backscatter fraction at 550 nm. The daylight pass uses its existing Henyey–Greenstein phase function. The lamps CPU test checks the shared coefficients and their 20 m beam transmittance. [Calibration sources](../THIRD-PARTY-NOTICES.md#biosope-clear-tropical-water-optical-properties-2026-12-03)
+
+## Instanced glTF model contacts
+
+The binding uses one solver surface for each authored static instance of each indexed primitive. The node can move while the authored instance transforms and row count stay fixed. Removing a row, replacing a table, changing a local transform or changing the handedness of a bound pose stops verification. Instance targets require an explicit row and the world anchor is a single ordinary mesh. Memory and solver work grow with the number of checked surfaces. Capacity at production forest scale remains unmeasured. [glTF instancing specification](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Vendor/EXT_mesh_gpu_instancing)
+
+## Gyre surface current
+
+`gyreCurrent` prescribes a steady horizontal flow in a circular region with a quadratic depth taper. Radial convergence represents surface transport only. The model leaves vertical return flow, bottom circulation and coastline interactions to a coupled or measured current field. The default speeds and size describe an illustrative current. The CPU test verifies both analytic speeds and conservative transport into the gyre by the existing tracer solver across origin cells. [Maximenko, Hafner and Niiler, Pathways of marine debris (2012)](https://doi.org/10.1016/j.marpolbul.2011.04.016)
+
 === Known bugs and unverified features (docs/known-bugs.md) ===
 
 # Known bugs and unverified features
@@ -19625,6 +19783,187 @@ until it is fixed. Entries are newest first. A heading starts with the state (Op
 an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the regression test that keeps it fixed.
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
+
+### Open 2026-12-05: scatters other packages attach have no ground contact binding (KB-SCATTER-CONTACTBIND1, biomes, road, scenes)
+
+- **Repro:** a film that draws `@margoengine/biomes` objects or far forest (`objects.ts`, `far.ts`), `@margoengine/road`
+  verge scatters or `@margoengine/scenes` dune-coast, then renders: the frame check stops with `A drawn scatter has no
+  ground contact binding`.
+- **Cause:** the scatter check (`@margoengine/scatter/contact-check`, step 3 of film contact coverage) requires a
+  binding for every scatter an engine draws; only `@margoengine/biomes/conifer-stands` binds its own so far, and Last
+  Train binds its grass and stones. The others still attach unbound.
+- **Fix:** each package binds the scatters it attaches (`bindScatterContacts`, `on` for parts hung on another), with a
+  test, before a film uses it.
+
+### Open 2026-12-05: a scatter with no sink leaves the downhill side of its ground ring in the air (KB-SCATTER-EMBED1, scatter)
+
+- **Repro:** Last Train's far stands (`sink: 0`) on a 30 degree slope: the trunk's butt ring stands up to its radius
+  times tan(30 degrees) above the downhill ground, so `verifyScatterContacts` fails with `Missing embedded contact`.
+- **Cause:** the cull lowers an instance by `sink * scale * (1 + tan(slope))` only; with `sink` 0 nothing buries the
+  ring's downhill edge, and nothing raises the embed to the ring radius times the slope (design note section 5).
+- **Fix:** the scatter places each instance at least its ground ring's radius times the slope into the ground, or
+  rejects the placement; needs a dev render to confirm which stands fail.
+
+### Fixed 2026-12-05: Last Train's hero conifers had no engine contact claim (KB-LT-HERO-CONTACT1, biomes, scatter)
+
+- **Repro:** render a Last Train forest shot whose camera passes within 2.5 m of a tree (`plantConiferStands(...).heroes`):
+  the frame check stopped with `Missing model-owned collision for drawn mesh` for the hero's twig or needle mesh.
+- **Cause:** the hero's twigs and needles are scene meshes hung on the stem the GPU stand draws; they never reach the
+  ground, so no ground claim fits them, and the stem itself was a plugin draw no verifier saw.
+- **Fix:** `@margoengine/scatter/contact-check` checks every drawn scatter instance against the drawn ground, and
+  `attachToScatter` hangs each hero mesh on its one-instance stem scatter; the check passes the mesh only where that
+  instance is drawn and grounded, at the same transform, with every vertex of the mesh above the stem's ground line and within `CROWN_REACH`
+  (2) times the stem rings' farthest vertex as the verifier read them back (a declared `reach` only narrows it).
+  `plantConiferStands` binds its trunks, crowns (on the trunks) and hero meshes. Regression:
+  tests/physical-frame-scatter.test.js. Needs a dev render: the hero meshes stand at the CPU placement
+  (`scatterPlacements` over the analytic height) and the stem at the GPU's (the heightmap texture); a difference over
+  0.1 mm fails as `An attached mesh does not stand at its stem instance`.
+
+### Open 2026-12-05: the Robot Cell's gate trim leaves the gripper 2.5 mm, under the planner's 6 mm margin (KB-ROBOTCELL-TRIM1, examples)
+
+- **Repro:** in examples/showcase-films/robot-cell.js the closed gripper's finger bars reach 186.5 mm from the guide centre and the amber trim strip on each jaw starts at 189 mm, at overlapping heights during the transfer.
+- **Cause:** the planner avoids the two jaw bodies only, as the film's hand-written hulls did; the trim strips drawn on them were never an obstacle. Adding them to `avoid` leaves no path with the 6 mm margin, so the strips (or the margin) need moving, which changes the picture.
+- **Needs a maintainer decision:** move the strips outward by 4 mm or more, then add them to the planner's `avoid` list and re-render the gate shots.
+
+### Open 2026-12-05: Last Train narrates "never more than 35 per mille" over a line whose first 850 m climbs 36.5 (KB-FILM-GRADE1, examples)
+
+- **Repro:** `gradeAt(300)` in examples/showcase-films/last-train-line.js reads 36.5 per mille from the survey's profile (`track-centreline.json`); only chainage 3570 to 4150 holds 34 (`RailTrack.grade`, packages/cinematic).
+- **Cause:** the narration's "never more than 35" is rounded from the design figure, not from the survey. The re-cut (last-train-checks.js, CLAIMS) shows that claim only over the 34 per mille stretch and "steeper than the Gotthard" over the 36.5 stretch, so no picture contradicts the track; the sentence itself needs Scott's rewrite.
+- **Status 2026-12-05:** rewritten (Gemini 4 Neon High, approved). N008 now credits the 35 per mille rule to the real Albula line and says "Our train climbs at roughly that grade"; N014 says "about thirty-five". The NAS narration.txt holds the new text (old copy in narration/2026-12-05_narration-before-35-rewrite.txt). Closes when N008 and N014 are re-voiced and their cue lengths stored (`last-train-full.js --write --cues=<cue_sheet.json>`).
+- **Also open:** examples/showcase-films/last-train-camera-qa.json is stale for the thirteen added cameras (S1, S2, W1, W2, P1, H1, L1, M1, V2w, V2u, V2c, V3w, V3c); re-record on the dev PC with last-train-cameras.mjs --record, and render the probe-* shots (last-train-full.film.json) before the cut.
+
+### Fixed 2026-12-05: Last Train's C9 explainer threw "No geometry" because its focus is a marker alone (KB-FILM-C9FOCUS1, gltf, examples)
+
+- **Repro:** `getSceneBounds(engine, [marker])` on an empty node threw "No geometry; select meshes with triangles"; C9's `focus: [/^C9_InrushSource$/]` picks only that empty, so the camera orbit could not be sized.
+- **Cause:** KB-FILM-EXPLAINERS1 moved the marker placement to `nodeOrigin` but the focus box still used `getSceneBounds`.
+- **Fix:** `getSceneExtent` (`@margoengine/gltf/scene`) counts a geometry-less node as its world origin; the explainers size their focus with it. Regression: packages/gltf/test/hide-instances.test.js ("nodeOrigin gives an empty marker").
+
+### Fixed 2026-12-05: HangingStraps.seek threw on a clock before 0, so Last Train's C20 crashed at its first frame (KB-PHYS-STRAPCLOCK1, physics)
+
+- **Repro:** `new HangingStraps({ lengths: 1 }).seek(-66, [0, -9.80665, 0])` threw "Invalid strap seek". C20 places its train at story time `-66 + t`, so the first frame asks for -66 s. `LooseObject.seek` had the same flaw without the throw: `last = -1` meant "no call yet", so on a negative clock every frame reset the cup.
+- **Cause:** a time of 0 or more was required, and -1 doubled as the "first call" mark. A vehicle's clock may start before 0.
+- **Fix:** any finite time is valid; "first call" is NaN, and a step needs 0 <= delta <= maxGap. Regression: packages/physics/tests/straps-seek.test.js ("a clock that starts before 0").
+
+### Fixed 2026-12-05: gridHeightField refused a whole-country grid, so Last Train's C3 map crashed at load (KB-TERRAIN-GRIDSPAN1, terrain)
+
+- **Repro:** `gridHeightField({ width: 2, height: 2, heights: [0, 0, 1, 1], size: [350000, 220000] })` threw "Invalid grid height field; size is [x, z], each above 0 to 100000". Last Train's c3-map explainer reads the 160 m Switzerland grid (about 350 km by 220 km) through it.
+- **Cause:** the size cap was 100 km, a limit chosen for a site, not for the survey grids the entry exists to read. Heights are the only float32 data; positions are doubles, so a national extent loses nothing.
+- **Fix:** `gridHeightField` and `gridLayerWeights` accept a size up to 10,000,000 m. Regression: packages/terrain/test/height-grid.test.js ("a whole-country grid").
+
+### Fixed 2026-12-03 · Opaque HDR refraction could differ between 4× MSAA replays on NVIDIA
+
+- **Repro**  On the RTX A6000 in Edge, replay a 1920 × 1080 shot of finite, rippled production Water over a modeled
+  canal at 4× MSAA. All three checked frames differed. Across the first frame, 1,318 of 6,220,800 RGB values differed,
+  and all differences were on the water. The water-bed and solid contact checks passed both replays.
+- **Cause**  Water enabled premultiplied blending even when an HDR scene-color texture gave it all the light below
+  the water and every fragment wrote alpha 1. Removing just the Water color pipeline's hardware blend made the
+  canal and lagoon each match across all three tested frames on the same RTX A6000 with MSAA and reflections active.
+- **Fix**  Use the opaque pipeline for multisampled HDR refraction. Waters that show the underlying scene through
+  hardware blending remain subject to the [NVIDIA blend repeatability limit](limits.md#repeatable-pictures-of-folded-translucent-surfaces-on-nvidia-kb5700f-2026-11-11).
+  Rendering at twice the output width and height with one scene sample also passed the solver and exact replay checks.
+- **Regression**  The HDR refraction cases in `packages/water/test/water.test.js` check the blend state for borrowed
+  and copied scene color at four samples and the single-sample control.
+
+### Fixed 2026-12-03 · SSR could overwrite opaque foreground without a material capture
+
+- **Repro**  At 4x MSAA, put an opaque PBR panel in front of a registered reflective floor. Enable SSR while leaving
+  the panel outside material capture. Its colour changes when SSR is enabled. Adding the panel to material capture
+  prevents the change.
+- **Cause**  SSR rebuilt its private depth only from material replay. It treated a reflective surface behind an
+  uncaptured opaque foreground as visible.
+- **Regression**  packages/post/test/ssr-bounce-browser.mjs checks both control conditions and the unregistered panel.
+### Fixed 2026-12-03 · Water material capture failed after the refraction fade change
+
+- **Repro**  Add a Water surface to SSR or SceneTargets and draw a frame with current Water optics.
+- **Cause**  The material-capture builder matched the previous color mixture, which had changed from the raw body
+  term to the resolved optical volume. The lookup failed before the material capture could render.
+- **Regression**  The water capture test in packages/water/test/water.test.js submits both default and edge-faded
+  surfaces through the actual capture hook.
+### Open 2026-12-02: look defects on Last Train draft 02, each owned by an engine package (KB-LOOK-DRAFT02, several packages)
+
+- **Repro:** the draft-02 contact sheets (NAS, Last Train making-of `2026-12-02_56_render-draft-02`, chapters 4 and 7;
+  review notes beside them). A reviewer scored the stills: lighting 7/10, terrain 7/10, overall 7.8/10.
+- **Rule:** each is fixed in its package with a good default, so the next film gets it right with no film change;
+  none is fixed in a film file (AGENTS.md "Engine first").
+- **Owners and defects:**
+  - `@margoengine/lightmap`, `@margoengine/environment` (probes), post (AO): flat interior light, little convincing
+    indirect light or contact shadow; the earlier dining-car render is the bar (KB-LOOKMATCH-SALOON1).
+  - Colour pipeline (lighting, materials or post): a blue tint and a bright blue patch on interior surfaces (newspaper,
+    seat); find its source (a light colour, a probe, a reflection or a material) before changing anything.
+  - `@margoengine/terrain`: grass reads as a repeating carpet; rock-to-grass changes too abruptly; some steep rock
+    textures stretch vertically (check the steep-face tint blend from the terrain look work).
+  - `@margoengine/physics/straps` with `@margoengine/cinematic/rail`: curtains lean on curves (the rail cant exists
+    but is not wired into the curtain swing); cloth shading and folds are stiff, with bright edges (materials).
+  - `@margoengine/text`: small text on the aerial cards is hard to read at phone size (legible sizes).
+  - Cinematography framing (a scene setting, not a package): one window-seat shot frames an armrest and pillow; a
+    window looks onto a blurred embankment; a blind is fully down. Recheck with the camera check.
+  - Assets: the newspaper prop prints placeholder lines, not period type.
+
+### Open 2026-12-02: hero trees fit a 1 GiB geometry budget, not yet the renderer's measured ceiling (KB-LOOK-HEROBUDGET1, biomes)
+
+- **Repro:** with every tree a lens passed made a hero (45a88c07b0), draft 02's chapter 6 page failed at load with
+  "RangeError: Array buffer allocation failed" (job 036). Before that a count cap of 12 (fcc269c5c5) was a guess.
+- **Cause:** a hero whose crown the lens walks through at eye height is up to 2.1 million triangles and 150 MB
+  (`examples/showcase-films/last-train-hero-cost.mjs`, job 0405), built, copied to world space and copied again into
+  core's geometry, on top of a page already holding 2.6 GB of JS heap.
+- **Fix:** `ConiferStands.heroes` spends one budget of geometry bytes for the whole forest (`bytes`, default
+  `HERO_BYTES`, 1 GiB as core keeps it), nearest the lens first across every stand; a hero that would pass it stays
+  in its stand as before. Heroes stand by their mesh's transform, with no world-space copy. `heroSearch` reports the
+  heroes found, made and their bytes. Tests: `packages/biomes/tests/conifer-stands.test.js` (the budget is never
+  exceeded and is spent nearest first; the transform route places a hero where the world-space copy did).
+- **Measured on the fix (chapter 6, job 20261202-110000-000):** 42 of the 81 trees its lenses pass became heroes,
+  1,022 MB of geometry, in 57 s; JS heap 5,058 MB at scene built, 3.7 GB from the first frames; GPU 17.9 GB; one frame
+  draws 34.6 million triangles in 6,870 draws.
+- **Owed (Scott, 2026-12-02), before the final film:** 39 of chapter 6's 81 heroes do not fit the 1 GiB default. The
+  dev PC has 94 GB of RAM with 50 GB free, so the limit is the browser's renderer process, not the machine. Measure
+  that renderer's real ceiling (the heap and ArrayBuffer total at which "Array buffer allocation failed" happens), and
+  whether a Chrome flag, a Worker or a SharedArrayBuffer route lifts it; then set `HERO_BYTES` from that measured
+  headroom so the final film gets every hero the lens passes. Not changed during draft 02 (it would re-render every
+  chapter).
+- **Measured natively (2026-12-02, docs/limits.md "Native renders"):** in the render tool's native host (Node on Dawn,
+  no browser page) hero geometry grew to 64 GiB (460 crown-through mountain pines) with no ArrayBuffer failure, GPU
+  error or device loss; each hero byte costs about 1.03 bytes of resident memory and 1.00 byte of GPU memory, and past
+  the A6000's 48 GB Windows pages GPU allocations into system memory, so the GPU's memory is the limit that matters.
+  Proposed: `HERO_BYTES` 8 GiB for native renders (chapter 6 at about 25.5 GB of GPU memory, every one of its 81
+  heroes within 6.5 GiB even at the costliest hero each); a browser render keeps 1 GiB. To land once draft 02 is done
+  and the films render natively.
+- **Open:** chapter 4's lenses pass no tree (0 heroes, its cameras ride inside the carriage on the cleared line); the
+  hero level is still to be seen on rendered frames (chapter 6's contact sheet).
+
+### Fixed 2026-12-02: an offline frame's terrain settle never returned (KB-TERRAIN-SETTLEWAKE1, terrain)
+
+- **Repro:** every draft-02 chapter page of Last Train logged its load up to the engine's start and never encoded a
+  frame (jobs 001 to 001c, 0000-diag). The first frame waits in the film's `prepareFrame`, `TerrainStream.settle`.
+- **Cause:** settle uploads with an unlimited budget; the far ring's upload returned `budget - left`, Infinity -
+  Infinity, NaN, so the near window's budget was NaN and it uploaded nothing: all 16 near tiles stayed loaded and
+  queued (named by settle's new time limit, job 001d). Also, a tile whose load failed once waited for a retry whose
+  timer woke nothing.
+- **Fix:** the window counts the texels it uploads; a retry that comes due wakes settle; settle re-checks every 200 ms
+  and fails closed after `settleTimeout` (default 120 s) naming every tile it waits on
+  (`packages/terrain/test/stream-settle-retry.test.js`).
+
+### Open 2026-12-02: Last Train's sound keeps its own copies of the walks and doors (KB-SOUND-ONESOURCE1, films, AGENTS.md "One source of truth")
+
+- **Repro:** compare `examples/showcase-films/last-train-sound-timeline.mjs` (`WALK_STARTS`, `COMPARTMENT_DOOR`, the walks)
+  with the picture's walks and doors in `last-train.js` `buildTrain`: the sound times the compartment door at 47 s, the
+  picture opens it over 46.5-48 s.
+- **Cause:** the cuts (`last-train-cuts.js`) and the rail line and timetable (`last-train-line.js`) are already shared, but
+  the walks, the doors and their schedule are not: the sound keeps copies, which have drifted.
+- **Fix in progress, not on main:** commit 57d113d062 in the laptop worktree `.claude/worktrees/agent-a5ccbc98759389236`
+  (one story module the picture and sound both read, and a cutscene-event timeline the sound reads through
+  `parseCutscene`). It predates the rail, cuts and conifer moves, so it must be ported onto current `main`, the walks and
+  doors read from `@margoengine/cinematic/gait` where they belong, and the sound A/B (loudness and correlation) re-run.
+
+### Open 2026-12-01: three of Last Train's fittings hang over glass (KB-TRAIN-FITTINGS2, asset: build_train.py)
+
+- **Repro:** `node tools/shot/interior-heights.mjs train-film/train-lod0.glb train-film/consist.json`: compartment 1's
+  mirror and a print in cars A and AB hang on the vestibule partition over its glazed light (z 7.26), and the van's
+  and the dining car's vestibule timetable hangs across the doorway, over the vestibule door's glass (z -7.34, 7.34).
+- **Cause:** placed by coordinates alone, with nothing to say they met glass; found by the model check's new
+  `glazingCovered` (tools/shot/interior-heights.mjs, tests/model-check-overlaps.test.js).
+- **Fix waiting for the re-export:** build_train.py (on the NAS) leaves the glazed light out of the compartment side of
+  the vestibule partition and hangs the timetable beside a doorway in the middle of the partition. Re-export the train
+  once on the dev PC, run the check (no faults expected), then the train's re-bake.
 
 ### Open 2026-12-01: Last Train's corridor curtains hang 14 to 18 degrees across the corridor on its curves (KB-FILM-CURTAINLEAN1, cinematic/rail, examples)
 
@@ -19799,6 +20138,42 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   rack under 1.80 m, `examples/showcase-films/sync-last-train-assets.mjs` runs it on every sync, and
   tests/film-interior-heights.test.js checks it.
 
+### Open: Last Train's interiors against Cycles, what probes do not fix yet (KB-LOOKMATCH-SALOON1, environment probes, shadows, lightmap)
+
+- **Repro:** `test-results/look-match` harness of the look-match lane (car B's saloon from the Cycles preview camera,
+  the same panorama and sun) and the film at `?cut=preview-02` 95 s; Cycles reference
+  `making-of/2026-12-01_02_train-realism-pass_blender/preview-saloon-day.png`.
+- **Fixed by the light probes riding with car B** (environment/probes `follow`): the light-blue ribs and beams, the
+  flat even light, the white blobs of the lamp globes and the plastic wood and brass, all one cause: every surface of
+  the carriage was lit by the whole open sky (EnvironmentLighting has no visibility term), the ribs and the varnish
+  reflecting its blue.
+- **Still open:** (1) one irradiance volume per `LightProbes`: car A's corridor and compartments are still lit by the
+  open panorama (needs several volumes, each with its own frame); (2) in the tunnel the probes keep the daylight they
+  were baked in (a moving body's sky visibility from its surroundings, the engine audit's tunnel item); (3) the sun's
+  cascades are set per shot by `reach` (no depth-bounds fit); (4) the film still assembles its valley lightmap bake
+  itself; (5) the saloon reads about one stop brighter than Cycles' AgX Medium High Contrast frame, interior to window
+  0.22 against 0.11 (sRGB luminance), the window view matching; the glossy plaster (roughness 0.36) shows the box
+  probes' window reflections sharper than Cycles' blurred ones.
+- **Not in the film yet:** the look-match lane wired the probes into the film but stopped before checking it on
+  real frames, so only the engine parts are on main. Its wiring, to land with a frame check: film.js `openFilm`
+  takes `look.probes` and builds `Environment.create` over the panorama, then `LightProbes.attach(engine, { environment,
+  volume, reflections, follow })` from the film's returned `probes`, adds each model with `{ capture }` and bakes
+  (`bounces: 3`) once the engine runs, the page ready only after; last-train.html sets `probes: true`; last-train.js
+  returns `probes: { follow: car B's node, volume: { min: [-1.35, FLOOR, -7.3], max: [1.35, 3.75, 7.3], counts: [4, 4,
+  24], visibility: true, resolution: 32 }, reflections: three boxes at z -5, 0, 5 (position [0, FLOOR + 1.6, z], 2.6 m
+  half-length), capture: [train] }` and leaves the carriages' own lightmap bake out while probes light them.
+- **Cause:** capability gaps in `@margoengine/environment` (one volume), `@margoengine/shadows` (no SDSM fit) and
+  `@margoengine/lightmap` (no scene-level bake).
+
+### Fixed 2026-12-01: a light probe bake of a model with GPU instancing failed, "Buffer used in submit while destroyed" (KB-GLTF-PROBEINST1, gltf/pbr-instancing)
+
+- **Repro:** `LightProbes.attach(engine, {environment, volume})`, `probes.add(model)` for a glTF with
+  `EXT_mesh_gpu_instancing` (the Last Train carriage), `await probes.bake()`: rejects with that validation error.
+- **Cause:** the capture draws through a shader-rewriting stand-in of the device; `PBRInstances.upload` keyed its GPU
+  buffer by the device it was handed, so each face destroyed the buffer the frame's encoded draws still used.
+- **Fix:** ba0001700d: the stand-in answers `BASE_DEVICE` (`packages/shared/base-device.js`) with its device and the
+  instance buffer is keyed by that. Regression: `packages/gltf/test/pbr-instancing.test.js` ("a device stand-in").
+
 ### Fixed 2026-12-01: six conifer crown cases failed on main, and three more once they passed (KB-PROCEDURAL-ALPSCROWN1, procedural conifers)
 
 - **Repro:** before the fix, `node --test packages/procedural/test/conifers.test.js conifer-column.test.js
@@ -19855,6 +20230,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   covered samples) and did not update this check nor the `ConiferLevels.textures.alphaCoverage` doc.
 - **Fix:** the check expects `[true, true, true]` and says why; the doc names the far ring. The check is its own
   regression.
+
+### Fixed 2026-12-02: a render resumed frames another commit drew (KB-SHOT-STALERESUME1, tools/shot)
+
+- **Repro:** Last Train's chapter 4 draft was stopped at frame 2,403 on 2026-12-01 (old cameras); draft-02 rendered it
+  again on a newer baseline, and the shot tool logged "resuming at kept frame 2403": the first 2,403 frames came from the
+  old code, the rest from the new.
+- **Cause:** `renderOnce` resumed from `progress-a.json` whenever the shot file matched; the code drawing the frames
+  (the film page, packages, the tool) was not in the key, and the film cache then recorded the shot as current.
+- **Fix:** the progress key holds `codeIdentity()`: the runner's `MARGO_BASELINE`, else the clean checkout's commit; a
+  dirty tree or no git gives a key of its own process, so a relaunch in the same process still resumes and a later one
+  never does. Regression: `tests/shot-relaunch.test.js`.
 
 ### Fixed 2026-12-02: after a long shot, every in-process relaunch got no GPU; a new process a minute later got one (KB-SHOT-RELAUNCH2, tools/shot)
 
@@ -23292,7 +23678,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   now reads that measure at 3 s and 5 s, checks each against its spring within 1 percent and checks the 1.5 to 3 Hz ratio is
   4 within 0.1. Regression: `packages/physics/tests/next-limit-softness.test.js`.
 
-### Open 2026-11-29: a rope in water sinks 3.8 percent fast, its drag read on the speed before the step's own acceleration (KB-SOFT-WATERDRAGSPLIT1, physics soft)
+### Fixed 2026-12-03: a submerged rope sank 3.8 percent too fast (KB-SOFT-WATERDRAGSPLIT1, physics soft)
 
 - **Repro:** `packages/physics/tests/soft-water.test.js` "water: a rope twice as dense as the water sinks broadside at the
   speed its cylinder drag allows": `sinks at 0.7438 m/s against 0.7167` (bound 1 percent). Fails on main from 4cc36ec8ec
@@ -23305,9 +23691,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (KB-SOFT-F32MOMENTUM1): the first step's speed in the water was 0.0513 m/s where g h / 3 is 0.0545, and in air 0.1611
   where g h is 0.1635, which hid most of the split's 3.8 percent (0.7205, 0.5 percent fast). The frame now gives 0.0545
   and 0.1635 exactly.
-- **Owner:** SOFT-01 (Claude (laptop)), which landed the water loads in 1b7d95a485. The test is right; the drag needs the
-  step's acceleration in its closed form, or to be taken inside the step's pieces.
-- **Ruling (manager, 2026-11-30):** the test is right; the code is fixed by its owner (SOFT-01).
+- `SoftBodies.waterLoads` now reads the drag on a velocity predicted using half a step of gravity, buoyancy,
+  water acceleration and explicit forces. It samples the current at the same midpoint and gives the kernel just the
+  resulting drag impulse. The kernel still integrates acceleration and resolves contacts over its substeps. The
+  velocity update follows the half-kick, full drag, half-kick composition from [Strang (1968)](https://doi.org/10.1137/0705041)
+  with the geometry frozen during the force calculation.
+- The original 60 Hz test measures 0.71654 m/s against 0.71669 m/s. A new test starts the rope at that analytical speed
+  with one substep and holds it within 0.08 percent at 30, 60 and 120 Hz. Before the fix, the 30 Hz case reached
+  0.77168 m/s. The existing weighted tarp, drifting rope and Archimedes tests pass at their original limits.
 
 ### Fixed 2026-11-30: a nearly incompressible ball's Hertz ratio read as if it did not converge with finer cells (KB-SOFT-HERTZMESH1, physics soft)
 
@@ -23338,6 +23729,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `packages/physics/tests/soft-cells-locking.test.js`, the four "rings as Hertz says" tests.
 
 ### Open 2026-11-30: a nearly incompressible body of vertex-block cells needs more passes the stiffer its bulk is against a step's inertia (KB-SOFT-HERTZPASSES1, physics soft)
+
+- **Fix in progress, not on main (2026-12-02):** uncommitted changes in the laptop worktree
+  `.claude/worktrees/agent-a7809316724101241`: adaptive vertex-block sweeps per piece, a `maxBlockSweeps` cap, an
+  `onWarning` 'limit' report, the Rust kernel change and rebuilt soft Wasm. It still needs a regression test, a README and
+  parity row, and a verified kernel rebuild before it can land.
 
 - **Repro:** the Hertz ball above at the world's passes: the 0.4998 ball's contact time (force's second moment) at 4 passes
   is 0.29% long at 8 cells across and 1.3% long at 14, at 8 passes 0.05% and 0.4%; the pass error grows with
@@ -27675,12 +28071,12 @@ both registry mirrors and the snapshot fingerprint.
 
 [Restore regression](../packages/physics/tests/coupling/sea13-foam-receipt.test.js)
 
-### Open 2026-11-28: a hull of two closed boxes face to face is refused as an open seam (KB-SEA-SLAMSEAM1, physics seakeeping)
+### Fixed 2026-12-03: a hull of two closed boxes face to face is refused as an open seam (KB-SEA-SLAMSEAM1, physics seakeeping)
 
 - **What:** `HullSolver` throws "The slam hull has an open or inconsistently wound seam" for the uneven hull of the coupling test, a wide box aft and a narrow one forward, each closed and wound outward, meeting at x = 0.
 - **Repro:** `packages/physics/tests/coupling/seakeeping.test.js`, "on a hull uneven fore and aft, heave drives pitch with the sign the strips give it" (fails on main since debcbf19fd, hull slamming; the KB2161 branch does not touch seakeeping).
 - **Cause:** the slam validation (`packages/physics/src/seakeeping/slamming-validation.ts`) welds vertices by position and wants every edge on exactly two triangles. The test's boxes are 4 by 4 grids a face, so the aft box's x = 0 face and the fore box's x = 0 face share vertices at z = 0 and +-0.75; those edges sit on four triangles, two of each box, wound in balance. The hull is closed (two closed shells touching), but the check counts it open.
-- **Fix to make:** accept an edge whose triangles pair up with balanced winding (count even, orientation zero), or validate each shell apart, with the test above as the regression; never reshape the test's hull to pass.
+- **Fix:** require the directed edge sum to vanish after welding. Several pairs can meet at a shared edge where closed shells touch. An open edge or an extra same-winding face still fails. The original uneven hull passes its measured heave and pitch comparison with the original tolerances. [Grinspun et al., Discrete Differential Geometry, SIGGRAPH course notes (2006)](https://geometry.caltech.edu/pubs/GSD06.pdf) · [Jacobson, Kavan and Sorkine-Hornung, Robust Inside-Outside Segmentation (2013)](https://igl.ethz.ch/projects/winding-number/)
 
 ### Fixed 2026-11-29: every app that imports physics emitted the wind-traction kernel's two Wasm files (KB-PHYS-TRACTIONWASM1, physics aero)
 
@@ -47855,6 +48251,55 @@ voxel path tracer is excluded on this hardware (hardware check).
 
 ## Open defects
 
+### Open 2026-12-05: the production-water test imports dist modules the build does not emit (KB-WATER-TESTDIST1, water)
+
+- **Repro:** `node scripts/build-modern.js --only=water`, then `node --test packages/water/test/production-water.test.js`:
+  `ERR_MODULE_NOT_FOUND ... packages/water/dist/surface-effects.js`.
+- **Cause:** `surface-effects` and `flood-silt` are not export entries of `@margoengine/water`, so the bundled build
+  emits them only as hashed chunks (`surface-effects-<hash>.js`); the test imports the unhashed names.
+- **Fix:** import them through an entry that re-exports them, or test them from the entries that use them.
+
+### Open 2026-12-05: any partial build marks the kernel wasm files modified (KB-BUILD-WASMEOL1, build)
+
+- **Repro:** on a Windows checkout with `core.autocrlf`, `node scripts/build-modern.js --only=math`; `git status` then
+  lists `packages/core/src/wasm.ts`, `packages/kernel/wasm.json` and `packages/physics/src/wasm*.ts` as modified, and
+  `git diff` shows no change.
+- **Cause:** every build, even of a package that has no Wasm, rebuilds the physics kernel and rewrites those generated
+  files with LF endings over the CRLF working copies; the content is the same.
+- **Fix:** write generated files only when their normalised content changes, and skip the kernel step in an `--only`
+  build that does not name a kernel package.
+
+### Open: Last Train explainer and graphics-page meshes have no physical owner yet (KB-LT-EXPLAINER-CONTACT1)
+
+- **Repro:** render `last-train-explainers.html?explainer=c15-machine-room` (or `c16-articulated`), or
+  `last-train.html?explainer=c9-summit-tunnel` past 16 s: the frame check stops with `Missing solver boundary` for a
+  `createMesh` mesh of `examples/showcase-films/last-train-explainers.js`. Any shot of
+  `examples/showcase-films/last-train-graphics.js` that draws its plaster maps, model tracks, trees or houses stops the
+  same way.
+- **Cause:** the studio's ink floor and backdrop panels (`studio()`) are physical set pieces the machines stand on, C9's
+  sand deposit is the sediment the shallow-water solver laid, drawn by the film from `terrain.elevations()`, and the
+  graphics pages build their diagram models with `createMesh`. None of them is exempt: no scene mesh can be marked
+  visual-only (`docs/architecture/film-contact-coverage.md` section 4).
+- **Fix:** the studio set becomes a Blender asset with contact tags (its floor that scene's `fixed` anchor, the
+  machines `supported` on it); the deposit is drawn by the shallow-water package from its own sediment state, registered
+  with its solver as a physical surface; the graphics pages' diagram models become tagged Blender assets, and shots
+  that draw only flat cards are declared `"graphicsOnly": true` in their shot files.
+
+### Open: film pages other than Last Train have no engine contact evidence (KB-FILM-CONTACT-DEFERRED1, deferred by Scott 2026-12-05)
+
+- **Repro:** render any shot of these pages through `tools/shot/render.mjs`: preflight stops with `Missing solver
+  boundary verifier for this scene` (or `Missing model-owned collision for drawn mesh`) because the page never binds its
+  models, terrain or scatter through the contact API: `examples/showcase-films/` above-the-treeline, alps-species,
+  balbo-drive, city-to-street, environment-films, final-four, horse-at-the-ridge, inside-a-meteorite,
+  inside-concert-hall, inside-turbofan, lantern-courier, last-tram, opening-night, panorama, robot-cell,
+  solar-landscape, subalpine-fir, the-kiln-shift, the-observatory-dome, the-paper-aviary, the-projectionist,
+  the-scanned-workshop, the-solar-field, the-village-that-builds-itself, the-voxel-night-shop, turbofan-assembly,
+  turbofan-flow, turbofan-physics, and the package demos and examples that draw meshes.
+- **Cause:** the per-frame contact check (`packages/shared/scene-contacts.js`) covers only glTF primitives bound with
+  `bindGLTFCollisionSurfaces`; these pages draw terrain, scatter, package meshes and untagged assets. Scott,
+  2026-12-05: Last Train and then the Edmund Fitzgerald first; wiring the other pages is deferred. Conventions:
+  `docs/architecture/film-contact-coverage.md`.
+
 ### Fixed 2026-11-30: the Fauld shot generator checked 1944 sight lines over the old crater model, not the dug ground (KB-SHOT-FAULDDIGSIGHT1, shot tools)
 
 - **Repro:** `node tools/shot/fauld-shots.mjs --only=fr065 --library=... --dem=... --csv=...`, then
@@ -55160,7 +55605,7 @@ A row marks an alias that forwards another package's entry with that entry in br
 (`margoengine/physics/liquid` and the rest) live in the water, vfx and ragdoll packages.
 
 <!-- entries:start -->
-1,821 entries, generated by `node scripts/umbrella.mjs` from the packages' exports.
+1,830 entries, generated by `node scripts/umbrella.mjs` from the packages' exports.
 
 [README continues: https://margoengine.com/llms/packages/margoengine.md]
 
@@ -59518,7 +59963,7 @@ The package is Apache-2.0 licensed. `@margoengine/kinematics-constraints` is a r
 | --- | --- |
 | `@margoengine/robot-planning` | `Robot` (forward kinematics, motion bounds, clearance, self collision) and `sweepRobot` |
 | `@margoengine/robot-planning/limits` | `JointLimitSolver` and `armRobot`: damped least squares IK with joint ranges as bounds and a velocity damper per obstacle |
-| `@margoengine/robot-planning/plan` | `planPath`, `planPathSync`, `planToPose` and `Roadmap`: RRT-Connect, a probabilistic roadmap and shortcutting, every edge checked with `sweepRobot` |
+| `@margoengine/robot-planning/plan` | `planPath`, `planPathSync`, `planToPose` and `Roadmap`: RRT-Connect, a probabilistic roadmap and shortcutting, every edge checked with `sweepRobot`. `planRouteSync`, `modelVolume` and `modelShape`: volumes taken from a model's meshes |
 | `@margoengine/robot-planning/urdf` | `parseURDF` and `loadURDF`: a URDF description as a `Robot`, meshes reduced to convex hulls |
 | `@margoengine/robot-planning/gpu` | `GPUClearance`: the clearance of many poses at once in a WebGPU compute pass, and `gridData` for the baked fields it uploads |
 
@@ -59555,13 +60000,28 @@ const plan = await planPath(arm, [0.3, 0], [-0.3, 0], { colliders: [wall], seed:
 if (plan.status === 'found') console.log(plan.path.length, plan.length);
 ```
 
+## Volumes from the model
+
+`planRouteSync`, `modelVolume` and `modelShape` (the `/plan` entry) take collision volumes from the meshes that are drawn: each is the convex hull of a mesh's vertices, so nothing is authored by hand. A part is a core `Geometry`, a core `Mesh` (placed by its world `matrix`) or `{ geometry, matrix }`. A hull fills hollows: give a concave obstacle as several `avoid` entries, one per convex piece.
+
+```ts
+import { boxGeometry } from '@margoengine/geometry';
+import { Robot } from '@margoengine/robot-planning';
+import { modelShape, planRouteSync } from '@margoengine/robot-planning/plan';
+
+const at = (x: number, y: number, z: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
+const arm = new Robot({
+  joints: [{ lower: -3, upper: 3 }],
+  shapes: [modelShape(0, { geometry: boxGeometry(1, 0.1, 0.1), matrix: at(0.5, 0, 0) })],
+});
+const post = { geometry: boxGeometry(0.2, 0.2, 1), matrix: at(0, 1.5, 0) };
+const route = planRouteSync(arm, [[0], [1], [2]], { avoid: [post], minClearance: 0.01 });
+console.log(route.path.length, route.clearance([2]));
+```
+
 ## GPU clearance
 
-`GPUClearance` runs forward kinematics and GJK per pose in a compute pass and reads back one gap per pose, for filtering candidate poses before the exact CPU checks. Its error against the f64 CPU answer is bounded and checked on a real GPU by `npm run test:gpu -w packages/robot-planning` (from the repository root, after building packages).
-
-## Tests and fixtures
-
-The URDF tests read the Franka Emika Panda description from example-robot-data (Apache-2.0, `tests/fixtures/panda`, see `tests/fixtures/NOTICE.md`). Fixtures are not part of the published package.
+[README continues: https://margoengine.com/llms/packages/robot-planning.md]
 
 === @margoengine/rigging (packages/rigging/README.md) ===
 
