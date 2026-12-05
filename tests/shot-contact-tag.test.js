@@ -8,8 +8,9 @@ import { clearMeshSource, setMeshSource } from '../packages/shared/mesh-source.j
 import { blenderGeometry } from '../tools/shot/bake-model-boundaries.mjs';
 import { tagFoundationSeat, tagModelContacts } from '../tools/shot/contact-tag.mjs';
 import { checkPhysicalFrame as checkFrame } from '../tools/shot/physical-frame.mjs';
+import { verifyScatterContacts } from '@margoengine/scatter/contact-check';
 // The tool's own reference to the package verifier, as the render realm imports it.
-const checkPhysicalFrame = (engine) => checkFrame(engine, undefined, undefined, false, { scene: verifyGLTFSceneContacts });
+const checkPhysicalFrame = (engine) => checkFrame(engine, undefined, undefined, false, { scene: verifyGLTFSceneContacts, scatter: verifyScatterContacts });
 
 function model(gap = 0) {
   const bin = new Uint8Array(228);
@@ -80,7 +81,7 @@ test('automatic GLB contact tagging finds the anchor and a two-step support path
   // The render gate sees these same authored indices and verifies witnesses on the posed solver colliders.
   const parts = splitGLB(tagged.bytes);
   const geometry = blenderGeometry(parts);
-  const engine = { store: { hidden: [false, false, false, false], parents: [-1, 0, 0, 0], tick() {} }, scene: { meshes: new Map() } };
+  const engine = { store: { hidden: [false, false, false, false], parents: [-1, 0, 0, 0], tick() {} }, scene: { meshes: new Map(), plugins: new Map() } };
   const rendered = { engine, root: { name: 'Set' }, asset: { doc: json }, primitives: [] };
   for (const [i, definition] of json.nodes.entries()) {
     if (definition.mesh === undefined) continue;
@@ -98,7 +99,7 @@ test('automatic GLB contact tagging finds the anchor and a two-step support path
   using physics = new Physics(null);
   const binding = bindGLTFCollisionSurfaces(rendered, physics);
   try {
-    assert.equal(checkPhysicalFrame(engine), 3);
+    assert.equal(await checkPhysicalFrame(engine), 3);
     const bearing = json.nodes[2].extras.margo.contact.samples;
     json.nodes[2].extras.margo.contact.samples = [{ primitive:0, vertex:4, target:{ node:3 }, direction:[0,-1,0] }];
     assert.throws(() => checkPhysicalFrame(engine), /Missing supported contact at Base/);
@@ -143,7 +144,7 @@ test('separate certified models share a real foundation and reject a gap or pene
     await assert.rejects(tagFoundationSeat(joinGLB(offset), {foundation,model:'foundation'}), message);
   }
 
-  const engine = {store:{hidden:[], tick() {}}, scene:{meshes:new Map()}};
+  const engine = {store:{hidden:[], tick() {}}, scene:{meshes:new Map(), plugins:new Map()}};
   using physics = new Physics(null);
   await assert.rejects(tagFoundationSeat(source,{foundation,model:'other'}),/disagrees with its authored contact model name/);
   const bindings = [[foundation,'unnamed upload'],[seated.bytes,'tower']].map(([bytes,name]) => {
@@ -165,7 +166,7 @@ test('separate certified models share a real foundation and reject a gap or pene
     return {binding:bindGLTFCollisionSurfaces(rendered,physics),doc};
   });
   try {
-    assert.equal(checkPhysicalFrame(engine),3);
+    assert.equal(await checkPhysicalFrame(engine),3);
     const receiver = bindings[0].doc.extras.margo;
     receiver.contactModel = 'changed identity';
     assert.throws(()=>checkPhysicalFrame(engine),/Unresolved physical contact for Base/);
