@@ -171,14 +171,31 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
       // Authored velocities would move it apart from the drawn node, so only an animation-driven kinematic body binds.
       const still = (v?: number[]) => !v || v.every((x) => x === 0);
       const kinematic = motion?.isKinematic === true && still(motion.linearVelocity) && still(motion.angularVelocity);
-      const ok = !!geometry && geometry.mesh === node.mesh &&
-        !(!simulated && (geometry.convexHull || (motion && !kinematic) || author!.collider?.extras)) &&
-        !author!.trigger && !author!.joint && author!.collider?.collisionFilter === undefined &&
-        !part.topology && part.indices.length > 0;
-      return { node, author, simulated, ok };
+      const why = !geometry
+        ? 'no KHR_physics_rigid_bodies collider geometry'
+        : geometry.mesh !== node.mesh
+          ? `collider mesh ${geometry.mesh} is not the node's mesh ${node.mesh}`
+          : !simulated && geometry.convexHull
+            ? 'a convex hull without a simulated motion'
+            : !simulated && motion && !kinematic
+              ? motion.isKinematic === true ? 'a kinematic motion with an authored velocity' : 'a dynamic motion with a triangle-mesh collider'
+              : !simulated && author!.collider?.extras
+                ? 'collider extras without a simulated motion'
+                : author!.trigger ? 'a trigger'
+                  : author!.joint ? 'a joint'
+                    : author!.collider?.collisionFilter !== undefined ? 'a collision filter'
+                      : part.topology ? `a ${part.topology} primitive (not triangles)`
+                        : !part.indices.length ? 'a primitive with no triangles'
+                          : '';
+      return { node, author, simulated, why };
     };
     // One pass names every unsupported node, so an asset is fixed in one round.
-    const refused = [...new Set(model.primitives.filter((part) => !inspect(part).ok).map((part) => part.node.name))];
+    const reasons = new Map<string, string>();
+    for (const part of model.primitives) {
+      const { why } = inspect(part);
+      if (why && !reasons.has(part.node.name)) reasons.set(part.node.name, why);
+    }
+    const refused = [...reasons].map(([name, why]) => `${name} (${why})`);
     if (refused.length)
       throw margoError(
         'unsupported',

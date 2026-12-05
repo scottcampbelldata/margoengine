@@ -121,8 +121,13 @@ test('a kinematic own-mesh collider binds and follows its node; dynamic trimesh 
     made({ isKinematic: true }, { collisionFilter: 0 }), made({ isKinematic: true }),
   ]);
   assert.throws(() => bindGLTFCollisionSurfaces(bad, world), (error) =>
-    error.code === 'unsupported' && /on 4 nodes: car0, car1, car2, car3$/.test(error.message));
+    error.code === 'unsupported' && error.message.endsWith('on 4 nodes: car0 (a dynamic motion with a triangle-mesh collider), ' +
+      'car1 (a dynamic motion with a triangle-mesh collider), car2 (a kinematic motion with an authored velocity), ' +
+      'car3 (a collision filter)'));
   const many = model(Array.from({ length: 23 }, () => made({})));
-  assert.throws(() => bindGLTFCollisionSurfaces(many, world), /on 23 nodes: car0,.* car19, and 3 more$/);
+  assert.throws(() => bindGLTFCollisionSurfaces(many, world), /on 23 nodes: car0 \(a dynamic motion.* car19 \([^)]*\), and 3 more$/);
+  // A node whose collider names another mesh says so, with both indices.
+  const other = model([{ mesh: 0, extensions: { KHR_physics_rigid_bodies: { collider: { geometry: { mesh: 4 } } } } }]);
+  assert.throws(() => bindGLTFCollisionSurfaces(other, world), /car0 \(collider mesh 4 is not the node's mesh 0\)$/);
   assert.equal(world.getBodies().length, 0);
 });
