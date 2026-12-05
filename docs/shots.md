@@ -266,9 +266,9 @@ probe frame.
 
 ### The picture page check (`tools/shot/film-contact-source.mjs`)
 
-Before any pixel is produced the page and everything it loads are checked as package-owned, inert sources. The page may
+Before any pixel is produced the page and every module it loads are checked. The page markup is inert; film scripts are ordinary code, but film-local contact work (colliders, joints, geometric queries, contact decisions, pass flags) is refused with no exemption, as AGENTS.md "Physical contact in every film" requires (the rule list is in `tools/shot/package-picture.mjs`). `<a>` is accepted only as a plain relative back link. The page may
 use a fixed set of elements (layout, `script`, `style`, and inert player controls: `p`, `span`, `button`, `input`,
-`output`, `label`) with a fixed set of attributes (`role`, `aria-*`, `min`, `max`, `value`, `step`, `for`, `hidden` among them); event
+`output`, `label`, `a`) with a fixed set of attributes (`role`, `aria-*`, `min`, `max`, `value`, `step`, `for`, `hidden` among them); event
 attributes and everything else are refused. `<link>` is accepted only as `rel="stylesheet"` with a local `.css` `href` (no scheme, no
 `//`) and no other attributes. The stylesheet is read, hashed into the same source record as every other checked file
 (a changed stylesheet makes cached footage stale), and refused if it holds `url(`, `@import`, `image-set` or a backslash escape,

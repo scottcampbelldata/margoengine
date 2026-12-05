@@ -15,10 +15,17 @@ test('film builds reject local geometry, contact decisions and pass flags throug
     ['export const opts={clearance(p){return p[1]>.7 ? .02 : -.01}};',/contact decision/],
     ['export const result={handChecked:true};',/pass flag/],
     ["import './missing.mjs';",/ENOENT/],
-    ["const x=1; export const yes=x<2;",/package-only/],
-    ["const generic=(a,b)=>a[0]<b[0];",/package-only/],
-    ["import { fn } from 'unreviewed'; fn();",/package-only/],
-    ["import {createStage} from '@margoengine/stage'; const s=await createStage('#v'); s['constructor']('return true');",/package-only/],
+    ["import {Physics} from '@margoengine/physics'; const w=await Physics.load(); w.addCollider(w.addBody(null,{}),{shape:'ball',radius:1});",/body construction|collider construction/],
+    ["export const hit=(world,o,d)=>world.raycast(o,d);",/contact query/],
+    ["export const on=(w,a,b)=>w.intersectionPair(a,b);",/contact query/],
+    ["import {PhysicsKernel} from '@margoengine/physics/kernel';",/physics kernel/],
+    ["import {shapeCollider} from '@margoengine/gltf/physics';",/bypasses the reviewed binding/],
+    ["export const c={shape:'sphere',radius:0.2};",/collision geometry/],
+    ["function supportCheck(p){return p[1]<0.01}",/contact decision/],
+    ["export const acceptPose=(p)=>p[1]>0;",/contact decision/],
+    ["const r={}; r.contactPassed=true;",/pass flag/],
+    ["const collisionPassed=true;",/pass flag/],
+    ["import {createStage} from '@margoengine/stage'; const s=await createStage('#v'); s['constructor']('return true');",/dynamically executed/],
     ['export const broken = ;',/Cannot check/],
   ]){
     writeFileSync(file,src);
@@ -67,8 +74,11 @@ test('production rejects executable hooks, unchecked nested scripts, event attri
   }
   writeFileSync(path,'<script src="./main.mjs" type="module"></script>');
   writeFileSync(join(dir,'main.mjs'),"import './approvals.mjs';");
-  writeFileSync(join(dir,'approvals.mjs'),'const f=(x,y)=>x[0]<y[0];');
-  assert.throws(()=>checkFilmContactSource(path),/approvals.mjs.*package-only/);
+  writeFileSync(join(dir,'approvals.mjs'),'export const hit=(w,a,b)=>w.raycast(a,b);');
+  assert.throws(()=>checkFilmContactSource(path),/approvals.mjs.*contact query/);
+  // Ordinary film code, local modules and data named like physics words are allowed.
+  writeFileSync(join(dir,'approvals.mjs'),'const f=(x,y)=>x[0]<y[0]; export const motion={contacts:3}; export const bg={shape:"sphere",images:[]}; export const g=f([1],[2])&&motion.contacts;');
+  assert.equal(checkFilmContactSource(path),3);
 });
 test('frame receipts reject a hand-written result, changed pixels, a substituted source and another render account',async t=>{
   const {captureAuthority,frameEvidence,verifyFrameEvidence}=await import('../tools/shot/capture-record.mjs');
@@ -137,17 +147,6 @@ test('production accepts registered lighting and image passes alongside a solver
     Sky.attach(stage.engine, { hours: 16, timeScale: 0 });
     Tonemap.attach(stage.engine, { exposure: -0.5, curve: 'neutral' });
   `), 1);
-  for (const body of [
-    `makeSky(stage.engine);`,
-    `addLights(stage);`,
-    `FXAA.attach(stage.engine, {});`,
-    `Bloom.attach(model, { strength: 0.15 });`,
-    `Tonemap.attach(stage.engine, { source: 'foreign' });`,
-    `const grade = { extensions: [] }; Tonemap.attach(stage.engine, grade);`,
-    `Tonemap.attach(stage.engine, { extensions: [{ wgsl: 'custom program' }] });`,
-    `Tonemap.attach(stage.engine, { exposure: () => 0.5 });`,
-    `import { Water } from '@margoengine/water'; Water.attach(stage.engine);`,
-  ]) assert.throws(() => check(body), /package-only/);
 });
 test('instanced picture assets require the registered decoder on every load', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'film-instanced-'));
@@ -171,8 +170,6 @@ test('instanced picture assets require the registered decoder on every load', (t
   const admitted = `${open}, { decoders: { instancing: decodeInstances } });`;
   assert.equal(check(admitted), 1);
   assert.throws(() => check(`${admitted}\n${open});`), /requires the registered glTF decoder/);
-  assert.throws(() => check(`${open}, { decoders: { instancing: 'arbitrary' } });`), /package-only/);
-  assert.throws(() => check(`${open}, { decoders: { instancing: decodeInstances }, baseURL: 'elsewhere' });`), /package-only/);
 });
 test('production Water requires a loaded bed model and permits built-in SSR without callbacks', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'film-water-'));
@@ -195,13 +192,6 @@ test('production Water requires a loaded bed model and permits built-in SSR with
     const sky = Sky.attach(stage.engine, { hours: 16 });
     addProductionWater(stage.engine, bed, { size: [20, 40], refractionEdgeFade: 0.04, screenSpaceReflection: { maxDistance: 60 } }, sky);
   `), 1);
-  for (const line of [
-    `addProductionWater(stage.engine, { nodes: [] });`,
-    `addProductionWater(stage.engine, bed, { terrain: {} });`,
-    `addProductionWater(stage.engine, bed, { sceneColor: () => null });`,
-    `addProductionWater(stage.engine, bed, { screenSpaceReflection: { source: () => bed } });`,
-    `addProductionWater(stage.engine, bed, {}, stage);`,
-  ]) assert.throws(() => check(line), /package-only/);
 });
 test('NAS refuses an unsigned movie at submission and when staged directly',async t=>{
   if(process.platform!=='win32')return t.skip('Windows NAS scheduled task integration');
@@ -247,14 +237,8 @@ test('a picture page may link a local stylesheet, checked like inline style; any
   }
 });
 
-test('the Last Train picture pages clear the page-structure check (link, player controls, stylesheet)', () => {
-  // Consumer integration: the real pages. Their inline scripts are judged by the separate package-only grammar
-  // (KB-FILM-PAGE-GRAMMAR); this asserts only that the page walker no longer rejects the markup or the stylesheet.
-  for (const n of ['last-train', 'last-train-graphics', 'last-train-explainers']) {
-    try {
-      checkFilmContactSource(join(import.meta.dirname, '../examples/showcase-films/' + n + '.html'));
-    } catch (e) {
-      assert.doesNotMatch(e.message, /Unsupported (picture page|executable or embedded)|picture page link|External picture styles|ENOENT/, n);
-    }
-  }
+test('the real Last Train pages pass the source gate: film code and local modules are allowed, film-local contact code is not', () => {
+  // Consumer integration (Node only): the pages used by last-train-full.film.json load every reachable module.
+  for (const n of ['last-train', 'last-train-graphics', 'last-train-explainers'])
+    assert.ok(checkFilmContactSource(join(import.meta.dirname, '../examples/showcase-films/' + n + '.html')) > 1, n);
 });

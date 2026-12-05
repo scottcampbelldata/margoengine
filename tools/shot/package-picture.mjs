@@ -1,206 +1,96 @@
-// Positive grammar for production scene modules. The film supplies data; each executable operation is a
-// reviewed package call. No user callbacks, local decisions, computed lookup, or executable string is admitted.
-const entries = new Map(
-  Object.entries({
-    '@margoengine/stage': { createStage: 'stage' },
-    '@margoengine/gltf/pbr': { loadGLTF: 'model', applyGLTFLights: 'result', viewGLTFCamera: 'result' },
-    '@margoengine/gltf/pbr-instancing': { instancing: 'instancing decoder' },
-    '@margoengine/gltf/physics': { applyGLTFPhysics: 'binding', bindGLTFCollisionSurfaces: 'binding' },
-    '@margoengine/animation': { Animation: 'Animation' },
-    '@margoengine/physics': { Physics: 'Physics' },
-    '@margoengine/stage/sky': { addSky: 'addSky' },
-    '@margoengine/stage/lights': { addLights: 'addLights' },
-    '@margoengine/sky': { Sky: 'Sky' },
-    '@margoengine/post/bloom': { Bloom: 'Bloom' },
-    '@margoengine/post/fxaa': { FXAA: 'FXAA' },
-    '@margoengine/tonemap': { Tonemap: 'Tonemap' },
-    '@margoengine/water/production': { addProductionWater: 'addProductionWater' },
-  }),
-);
-// These calls add lighting or render passes. Their returns do not grant access to any additional methods.
-const renderCalls = new Map([
-  ['addSky', [['stage'], 'data']],
-  ['addLights', [['stage', 'data'], 'data']],
-  ['Sky.attach', [['engine'], 'data']],
-  ['Bloom.attach', [['engine'], 'data']],
-  ['FXAA.attach', [['engine']]],
-  ['Tonemap.attach', [['engine'], 'tonemap settings']],
-]);
-const tonemapSettings = new Set([
-  'curve', 'exposure', 'contrast', 'whitePoint', 'toe', 'shoulder', 'temperature', 'tint',
-  'vignette', 'vignetteRadius', 'vignetteSoftness', 'vignetteColor', 'vignetteCenter',
-  'vignetteRoundness', 'vignetteBlend', 'grain', 'dither', 'chromaticAberration', 'autoExposure',
-]);
-const waterSettings = new Set([
-  'size', 'height', 'segments', 'waves', 'wind', 'color', 'foamDistance', 'contactFoam',
-  'refractionEdgeFade', 'whitecaps', 'streaks', 'chop', 'horizon', 'far', 'screenSpaceReflection',
-]);
-const methodOwners = new Set(['Animation', 'Physics', 'Sky', 'Bloom', 'FXAA', 'Tonemap', 'instancing decoder']);
-const calls = new Map(
-  Object.entries({
-    'Animation.attach': 'animation',
-    'Physics.load': 'result',
-    'Physics.attach': 'world',
-    'animation.play': 'animation',
-  }),
-);
-const fields = new Map(Object.entries({ 'stage.engine': 'engine', 'model.root': 'root', 'binding.physics': 'world' }));
-const unsafeKeys = new Set([
-  'constructor',
-  'prototype',
-  '__proto__',
-  'colliders',
-  'shape',
-  'halfExtents',
-  'clearance',
-  'handChecked',
-  'contactPassed',
-  'collisionPassed',
-]);
+// Film-local contact work is refused here (AGENTS.md "Physical contact in every film", Scott 2026-12-02, and his
+// 2026-12-05 ruling: collision never goes in a film, so the next film does not rewrite it). The engine owns solvers,
+// contact decisions, joint limits and support checks; a film names the action and the surfaces
+// (`applyGLTFPhysics`, `bindGLTFCollisionSurfaces`). Ordinary film code and local modules are fine. There is no
+// exemption flag: a "very good reason" is Scott's call, made by moving the code into its owning package.
+const physicsEntries = /^@margoengine\/(?:physics\/(?:[\w-]*kernel[\w/-]*|joints|character)|gltf\/physics-(?:shapes|joints))$/;
+// Collider construction, geometric queries and joint construction on a physics world or kernel.
+const bannedCalls = new Set([
+  'addBody', 'addCollider', 'addFreeCollider', 'addCompound', 'addHull', 'addTrimesh', 'addHeightfield', 'addVoxels',
+  'addJoint', 'addMultibody', 'addJointTree', 'addCoupling',
+  'raycast', 'raycastAll', 'raycastCollider', 'shapeCast', 'shapeCastAll', 'shapeCastNonlinear', 'shapeCastTurning',
+  'castCollider', 'castColliderOnto', 'castShapeAtCollider', 'projectPoint', 'projectPointAll', 'projectPointOnCollider',
+  'intersectPoint', 'intersectShape', 'intersectAabb', 'intersectionPair', 'intersectionPairsWith']);
+// The kernel's contact list is a method; a plain `contacts` property of a film's own data is not a query.
+const bannedMethods = new Set([...bannedCalls, 'contacts']);
+// Names of film-written contact decisions and manual pass flags, as keys, declarations or assignments.
+const decisions = new Set(['clearance', 'acceptPose', 'validateContact', 'supportCheck', 'contactCheck', 'penetrationTest']);
+const manualFlags = new Set(['handChecked', 'manuallyVerified', 'contactPassed', 'collisionPassed', 'skipCollision', 'skipContacts']);
+const physicalShapes = new Set(['box', 'sphere', 'capsule', 'trimesh', 'convexHull', 'compound', 'heightfield', 'cylinder', 'ball', 'cuboid', 'halfspace']);
+// Reviewed binding entries only; building colliders from their parts bypasses the model-owned boundaries.
+const bypassImports = new Set(['shapeCollider', 'jointOptions', 'filterMasks']);
+const colliderParts = new Set(['halfExtents', 'radius', 'halfHeight', 'vertices', 'indices', 'mass', 'friction', 'restitution', 'sensor', 'isSensor', 'collisionGroups']);
+const escapes = new Set(['constructor', 'prototype', '__proto__']);
+const functionLike = new Set(['FunctionExpression', 'ArrowFunctionExpression']);
+const name = (n) => n?.name ?? n?.value;
 
 export function checkPackagePicture(program, reject, asset) {
-  const symbols = new Map();
-  const fail = (node) => reject(node, 'Film executable is outside the package-only picture format');
-  function onlyProperty(node, name) {
-    const property = node?.type === 'ObjectExpression' && node.properties.length === 1 && node.properties[0];
-    if (property?.type !== 'Property' || property.computed || property.method || property.kind !== 'init' ||
-        (property.key.name ?? property.key.value) !== name) fail(node ?? program);
-    return property.value;
-  }
-  function checkSettings(node, keys) {
-    if (node && (expression(node) !== 'data' || node.type !== 'ObjectExpression' ||
-        node.properties.some((property) => !keys.has(property.key.name ?? property.key.value))))
-      fail(node);
-  }
-  function expression(n) {
-    if (!n) return fail(program);
+  const loaders = new Set();
+  function visit(n) {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { for (const c of n) visit(c); return; }
     switch (n.type) {
-      case 'Literal':
-        if (n.regex || (!['string', 'boolean', 'number'].includes(typeof n.value) && n.value !== null)) fail(n);
-        return 'data';
-      case 'UnaryExpression':
-        if (n.operator !== '-' || n.argument.type !== 'Literal' || typeof n.argument.value !== 'number') fail(n);
-        return 'data';
-      case 'Identifier':
-        if (!symbols.has(n.name)) fail(n);
-        return symbols.get(n.name);
-      case 'ArrayExpression':
-        for (const item of n.elements) if (expression(item) !== 'data') fail(item ?? n);
-        return 'data';
-      case 'ObjectExpression':
-        for (const p of n.properties) {
-          if (
-            p.type !== 'Property' ||
-            p.computed ||
-            p.method ||
-            p.kind !== 'init' ||
-            unsafeKeys.has(p.key.name ?? p.key.value)
-          )
-            fail(p);
-          if (expression(p.value) !== 'data') fail(p);
+      case 'ImportDeclaration':
+      case 'ImportExpression':
+      case 'ExportNamedDeclaration':
+      case 'ExportAllDeclaration': {
+        const src = n.source?.value;
+        if (typeof src === 'string' && physicsEntries.test(src)) reject(n, 'Film-local collision geometry (physics kernel or joint entry)');
+        for (const s of n.specifiers ?? []) {
+          const imported = name(s.imported ?? s.local);
+          if (src === '@margoengine/gltf/pbr' && imported === 'loadGLTF') loaders.add(s.local.name);
+          if (bypassImports.has(imported)) reject(s, 'Film-local collision geometry (' + imported + ' bypasses the reviewed binding)');
         }
-        return 'data';
-      case 'AwaitExpression':
-        return expression(n.argument);
+        break;
+      }
+      case 'Property': {
+        const key = name(n.key);
+        if (key === 'colliders' || key === 'halfExtents') reject(n, 'Film-local collision geometry');
+        if (manualFlags.has(key)) reject(n, 'Film-local physical pass flag');
+        if (decisions.has(key) && (n.method || functionLike.has(n.value?.type))) reject(n, 'Film-local contact decision ' + key);
+        break;
+      }
+      case 'ObjectExpression': {
+        // A collider description: a physical shape name next to collider parameters (an image sphere is not one).
+        const keys = n.properties.map((q) => name(q.key));
+        const shape = n.properties.find((q) => name(q.key) === 'shape');
+        if (shape && physicalShapes.has(name(shape.value)) && keys.some((k) => colliderParts.has(k)))
+          reject(shape, 'Film-local collision geometry');
+        break;
+      }
+      case 'VariableDeclarator':
+        if (n.id.type === 'Identifier' && manualFlags.has(n.id.name)) reject(n, 'Film-local physical pass flag');
+        if (n.id.type === 'Identifier' && decisions.has(n.id.name)) reject(n, 'Film-local contact decision ' + n.id.name);
+        break;
+      case 'FunctionDeclaration':
+        if (decisions.has(n.id?.name)) reject(n, 'Film-local contact decision ' + n.id.name);
+        break;
+      case 'AssignmentExpression':
+        if (n.left.type === 'MemberExpression' && !n.left.computed && manualFlags.has(n.left.property.name))
+          reject(n, 'Film-local physical pass flag');
+        break;
       case 'MemberExpression': {
-        if (n.computed || n.optional) fail(n);
-        const type = fields.get(expression(n.object) + '.' + n.property.name);
-        if (!type) fail(n);
-        return type;
+        const prop = n.computed ? (n.property.type === 'Literal' ? n.property.value : null) : n.property.name;
+        if (escapes.has(prop)) reject(n, 'Cannot verify dynamically executed film source');
+        if (bannedCalls.has(prop)) reject(n, 'Film-local contact query or collider construction (' + prop + ')');
+        break;
       }
-      case 'CallExpression': {
-        if (n.optional) fail(n);
-        let type;
-        let renderCall;
-        let args = n.arguments;
-        if (n.callee.type === 'Identifier') {
-          const ref = symbols.get(n.callee.name);
-          if (typeof ref !== 'object') fail(n);
-          type = ref.result;
-          renderCall = renderCalls.get(type);
-          if (type === 'addProductionWater') {
-            if (args.length < 2 || args.length > 4 || expression(args[0]) !== 'engine' || expression(args[1]) !== 'model' ||
-                (args.length === 4 && expression(args[3]) !== 'sky'))
-              fail(n);
-            checkSettings(args[2], waterSettings);
-            return 'result';
-          }
-          if (type === 'model') {
-            const url = n.arguments[1];
-            if (url?.type !== 'Literal' || typeof url.value !== 'string' || n.arguments.length > 3) fail(n);
-            const options = n.arguments[2];
-            if (options) {
-              const decoder = onlyProperty(onlyProperty(options, 'decoders'), 'instancing');
-              if (decoder.type !== 'Identifier' || symbols.get(decoder.name)?.result !== 'instancing decoder') fail(decoder);
-              args = args.slice(0, 2);
-            }
-            asset(url.value, options !== undefined);
-          }
-          if (methodOwners.has(type)) fail(n);
-        } else if (n.callee.type === 'MemberExpression' && !n.callee.computed && !n.callee.optional) {
-          const ref = expression(n.callee.object);
-          const name = (ref?.result ?? ref) + '.' + n.callee.property.name;
-          type = calls.get(name);
-          renderCall = renderCalls.get(name);
+      case 'CallExpression':
+        if (n.callee.type === 'MemberExpression' && !n.callee.computed && bannedMethods.has(n.callee.property.name))
+          reject(n, 'Film-local contact query or collider construction (' + n.callee.property.name + ')');
+        if (n.callee.type === 'Identifier' && (bannedCalls.has(n.callee.name) || decisions.has(n.callee.name)))
+          reject(n, 'Film-local contact query or decision (' + n.callee.name + ')');
+        if (n.callee.type === 'Identifier' && loaders.has(n.callee.name)) {
+          const url = n.arguments[1], options = n.arguments[2];
+          // A computed path cannot be pinned here; its bytes are hashed from the files the render loads (hashInputs).
+          if (url?.type === 'Literal' && typeof url.value === 'string')
+            asset(url.value, options?.type === 'ObjectExpression' && options.properties.some((p) => name(p.key) === 'decoders'));
         }
-        if (renderCall) {
-          const [required, optional] = renderCall;
-          const types = n.arguments.map(expression);
-          if (types.length < required.length || types.length > required.length + Number(!!optional) ||
-              required.some((expected, i) => types[i] !== expected))
-            fail(n);
-          if (types.length > required.length) {
-            const options = n.arguments[required.length];
-            if (types[required.length] !== 'data') fail(options);
-            if (optional === 'tonemap settings') checkSettings(options, tonemapSettings);
-          }
-          return renderCall === renderCalls.get('Sky.attach') ? 'sky' : 'result';
-        }
-        if (!type) fail(n);
-        for (const arg of args) {
-          const value = expression(arg);
-          if (typeof value === 'object') fail(arg); // No function references as arguments.
-        }
-        return type;
-      }
-      default:
-        return fail(n);
+        break;
     }
+    for (const c of Object.values(n)) visit(c);
   }
-  for (const stmt of program.body) {
-    if (stmt.type === 'ImportDeclaration') {
-      if (/^\.\.?\/[\w./-]+\.[cm]?js$/.test(stmt.source.value) && !stmt.specifiers.length) continue; // The source checker recursively verifies the imported module.
-      const api = entries.get(stmt.source.value);
-      if (!api || !stmt.specifiers.length || stmt.attributes?.length) fail(stmt);
-      for (const spec of stmt.specifiers) {
-        if (spec.type !== 'ImportSpecifier' || !Object.hasOwn(api, spec.imported.name)) fail(spec);
-        symbols.set(spec.local.name, { result: api[spec.imported.name] });
-      }
-      continue;
-    }
-    const n = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt;
-    if (!n) fail(stmt);
-    if (n.type === 'VariableDeclaration' && n.kind === 'const') {
-      for (const decl of n.declarations) {
-        if (decl.id.type !== 'Identifier') fail(decl);
-        const type = expression(decl.init);
-        if (typeof type === 'object') fail(decl);
-        symbols.set(decl.id.name, type);
-      }
-    } else if (n.type === 'ExpressionStatement') {
-      const e = n.expression;
-      if (
-        e.type === 'AssignmentExpression' &&
-        e.operator === '=' &&
-        e.left.type === 'MemberExpression' &&
-        !e.left.computed &&
-        e.left.object?.name === 'globalThis' &&
-        e.left.property.name === 'showcase'
-      ) {
-        if (expression(e.right) !== 'stage') fail(e);
-      } else expression(e);
-    } else fail(n);
-  }
+  visit(program);
 }
 
 /** Bind the capture and its settings to the stage exposed by the checked module. */

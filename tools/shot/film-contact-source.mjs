@@ -66,14 +66,6 @@ function inspect(entry, hashes) {
     function visit(node) {
       if(!node||typeof node!=='object')return;
       if(Array.isArray(node)){for(const child of node)visit(child);return;}
-      if(node.type==='Property'){
-        const key=valueOf(node.key);
-        if((key==='shape'&&physicalShapes.has(valueOf(node.value)))||key==='colliders'||key==='halfExtents')
-          reject(node,'Film-local collision geometry');
-        if(manualFlags.has(key)) reject(node,'Film-local physical pass flag');
-        if(decisions.has(key) && (node.method||['FunctionExpression','ArrowFunctionExpression'].includes(node.value?.type)))
-          reject(node,'Film-local contact decision '+key);
-      }
       if(node.type==='ImportDeclaration'||node.type==='ExportNamedDeclaration'||node.type==='ExportAllDeclaration'||node.type==='ImportExpression'){
         if(node.source){
           if(typeof node.source.value!=='string')reject(node,'Cannot verify a computed module import');
@@ -116,10 +108,12 @@ function inspect(entry, hashes) {
     function walk(node){
       if(node.tagName){
         // Inert page chrome (a player's text, buttons, range input) is allowed; event attributes and externals are not.
-        const tags=['html','head','meta','title','body','main','div','section','canvas','script','style','link','p','span','button','input','output','label'];
+        const tags=['html','head','meta','title','body','main','div','section','canvas','script','style','link','p','a','span','button','input','output','label'];
         if(!tags.includes(node.tagName))throw Error('Unsupported picture page element: '+node.tagName);
         for(const attr of node.attrs??[]){
           const linkOnly=attr.name==='rel'||attr.name==='href';
+          // A plain relative anchor is page chrome (a back link); it runs nothing.
+          if(node.tagName==="a"&&attr.name==="href"&&/^(?!\/\/)[\w./-]*$/.test(attr.value))continue;
           if(!(['id','class','lang','charset','type','src','width','height','name','content','role','min','max','value','step','for','hidden'].includes(attr.name)||
                /^aria-[a-z-]+$/.test(attr.name)||linkOnly) ||
              linkOnly && node.tagName!=='link' ||
