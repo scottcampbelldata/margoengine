@@ -25,8 +25,8 @@ import { recordFilmSources, verifyFilmSources } from './film-contact-source.mjs'
 import {captureAuthority,verifyFrameEvidence,sealFootage} from './capture-record.mjs';
 import { captureRun, commonFootageRun, renderSourceDigest } from './render-provenance.mjs';
 import { editFrameRange } from './edit-clock.mjs';
-import { spawn, spawnSync } from 'node:child_process';
-import { once } from 'node:events';
+import { spawnSync } from 'node:child_process';
+import { runFfmpeg } from './ffmpeg-run.mjs';
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -238,44 +238,6 @@ export function proxyArguments({ input, mbps, output }) {
  * runs past a fixed hour; 2 s a frame leaves room for a 4K master on a busy machine while still ending a hung ffmpeg.
  */
 export const encodeTimeout = (frames) => Math.max(3_600_000, frames * 2000);
-
-/** Runs ffmpeg with `args`, writing `chunks` (async iterable of bytes) to its standard input as it reads them. */
-async function runPiped(program, args, chunks, { timeout = 3_600_000 } = {}) {
-  const child = spawn(program, args, { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true }),
-    timer = setTimeout(() => child.kill(), timeout);
-  let log = '',
-    gone = false;
-  child.stderr.setEncoding('utf8').on('data', (text) => (log = (log + text).slice(-4000)));
-  child.stdin.on('error', () => {});
-  const done = new Promise((resolve, reject) => {
-    child.once('error', (error) => {
-      gone = true;
-      reject(new Error(`${program} did not run: ${error.message} (set MARGO_FFMPEG or --ffmpeg)`));
-    });
-    child.once('close', (code) => {
-      gone = true;
-      if (code === 0) resolve();
-      else reject(new Error(`${basename(program)} ${args.slice(0, 6).join(' ')} ... exited ${code}: ${log.slice(-800)}`));
-    });
-  });
-  done.catch(() => {});
-  try {
-    try {
-      for await (const bytes of chunks) {
-        if (gone) break;
-        if (!child.stdin.write(bytes)) await once(child.stdin, 'drain');
-      }
-      child.stdin.end();
-    } catch (error) {
-      // A closed pipe means ffmpeg stopped: its exit and log say why.
-      if (error?.code !== 'EOF' && error?.code !== 'EPIPE') throw error;
-    }
-    await done;
-  } finally {
-    clearTimeout(timer);
-    if (!gone) child.kill();
-  }
-}
 
 /** RGBA bytes of a decoded PNG (RGB, RGBA, grey or grey and alpha). */
 function rgbaFrame({ width, height, data }) {
@@ -578,10 +540,12 @@ export async function encodeEdit({ spans, size, fps, out, audio, ffmpeg = proces
   const provenance = commonFootageRun([...records.values()]);
   const pictureSources=recordFilmSources(roots);
   await writeAtomically(output, (partial) =>
-    run(ffmpeg, editArguments({ inputs, spans: spans.map((s) => ({ ...s, input: inputs.indexOf(s.file) })), size, fps, output: partial, crf, audio }), {
+    runFfmpeg(ffmpeg, editArguments({ inputs, spans: spans.map((s) => ({ ...s, input: inputs.indexOf(s.file) })), size, fps, output: partial, crf, audio }), [], {
       timeout: encodeTimeout(count),
+      progress: { label: `edit ${basename(output)}`, total: count },
     }),
   );
+  console.log(`edit ${basename(output)}: encoded; checking the master`);
   masterChecks({ output, probeCommand, width: size[0], height: size[1], fps, count, audio }, check, report);
   if(report.pass){
     for (const [file, record] of records) {
@@ -659,16 +623,17 @@ export async function encodeShot(
       // All or nothing: a failed or killed encode leaves no file at `output` (writeAtomically).
       rmSync(`${output}.inputs.json`, { force: true });
       await writeAtomically(output, (partial) =>
-        runPiped(
+        runFfmpeg(
           ffmpeg,
           masterArguments({ size: [width, height], fps, frames: count, output: partial, crf, audio: sound, audioFrom: manifest.output?.audioFrom ?? 0 }),
           yuv420Frames(decoded(), pool),
-          { timeout: encodeTimeout(count) },
+          { timeout: encodeTimeout(count), progress: { label: `encode ${basename(output)}`, total: count } },
         ),
       );
     } finally {
       await pool.close();
     }
+    console.log(`encode ${basename(output)}: encoded; checking the master`);
     masterChecks({ output, probeCommand, width, height, fps, count, audio: sound }, check, report);
     // Decode-back colour: the chart through the same encode.
     const chart = colourChart(width, height),
@@ -678,7 +643,7 @@ export async function encodeShot(
       const pool = new Yuv420Pool(1);
       try {
         const bytes = await pool.convert(chart.rgba, width, height);
-        await runPiped(
+        await runFfmpeg(
           ffmpeg,
           masterArguments({ size: [width, height], fps, frames: chartFrames, output: chartMp4, crf }),
           Array.from({ length: chartFrames }, () => bytes),
