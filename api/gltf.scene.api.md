@@ -36,6 +36,15 @@ export interface CoreSceneBuffers extends SceneBufferBase {
     readonly instance: GeometryBuffers['instance'];
 }
 
+export interface LodSwitch {
+    readonly groups: number;
+    update(eye: ArrayLike<number>): void;
+}
+
+export interface LodSwitchOptions {
+    readonly distances: readonly number[];
+}
+
 export class NodeRig {
     constructor(models: readonly RigModel[]);
     names(): string[];
@@ -99,6 +108,10 @@ export function gatherSceneBuffers(instance: EngineKernel, roots: Iterable<Mesh>
 export function getSceneBounds(instance: EngineKernel, roots: Iterable<Mesh>, options?: SceneQueryOptions): Float32Array;
 
 export function getSceneExtent(instance: EngineKernel, roots: Iterable<Mesh>, options?: SceneQueryOptions): Float32Array;
+
+export function lodSwitch(instance: EngineKernel, models: Iterable<{
+    readonly nodes: readonly Mesh[];
+}>, { distances }: LodSwitchOptions): LodSwitch;
 
 export function nodeBounds(doc: BoundsDocument, name: string): {
     min: [number, number, number];

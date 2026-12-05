@@ -231,6 +231,14 @@ applies their poses to glTF nodes, which the verifier checks like any posed node
 table top). A curtain swung through glass fails posed overlap. LOD switching moves from the film into a package call
 over the LOD groups of section 2; `bindGLTFCollisionSurfaces` already keeps hidden members' bodies disabled.
 
+As built (2026-12-05): the straps need no new path. Last Train poses its curtains and cup through `NodeRig`
+(`@margoengine/gltf/scene`) from the one `HangingStraps` / `LooseObject` state, so the scene check meets them as posed
+glTF nodes with their own `attached` / `supported` points. LOD switching is `lodSwitch(engine, models, { distances })`
+in `@margoengine/gltf/scene`: it finds the `<base>_lodN` groups per model, measures each from its `_lod0` world box and
+shows exactly one member per `update(eye)`. Last Train's valley loop moved into it unchanged (one hand-over at 60 m,
+the same box distance); `packages/gltf/test/lod-switch.test.js` covers the bands, the exact hand-over and the
+refusals (descending distances, a group with more members than hand-overs).
+
 ## 8. What Last Train's assets need
 
 Wiring (2026-12-05): `last-train.js` binds its TerrainStream as the contact terrain and the train and every valley model

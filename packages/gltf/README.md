@@ -243,6 +243,27 @@ rig.slide('Window_Sash', [0, 0.3, 0]); // a sash raised 30 cm
 engine.start();
 ```
 
+### Level-of-detail groups by distance: `lodSwitch`
+
+`lodSwitch(engine, models, { distances })` from `@margoengine/gltf/scene` switches the nodes named `<base>_lod0`,
+`<base>_lod1`, ... of each loaded model: `update(eye)` shows the member whose band holds the eye's distance to the
+`_lod0` member's world box (taken at the call, for static structures) and hides the rest, so exactly one member of a
+group is drawn, the contact check meets that one, and `bindGLTFCollisionSurfaces` keeps the hidden members' bodies
+disabled. `distances` (no default; ascending metres, one per hand-over) must cover every group's members; a `_lod0`
+with no `_lod1` is left alone. `groups` says how many groups it found.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { lodSwitch } from 'margoengine/gltf/scene';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
+const valley = await loadGLTF(engine, '/valley.glb');
+const lods = lodSwitch(engine, [valley], { distances: [60] }); // _lod0 nearer than 60 m, _lod1 beyond
+engine.onFrame(() => lods.update(engine.camera.position));
+engine.start();
+```
+
 ### Any file, without choosing a loader
 
 `loadAuto` from `@margoengine/gltf/auto` reads the file, runs the light loader with only the entries that file calls for,

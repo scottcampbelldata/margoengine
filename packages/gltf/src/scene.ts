@@ -11,6 +11,71 @@ import { axisAngleToQuaternion, multiplyQuaternions, rotateByQuaternion } from '
 import { meshTriangles } from '../../shared/mesh-source.js';
 import { hiddenInTree } from '../../shared/visibility.js';
 
+/** Options of {@link lodSwitch}. */
+export interface LodSwitchOptions {
+  /**
+   * Required. Ascending distances in metres from the eye to a group's box (its `_lod0` member's world bounds) at which
+   * each level hands over: level k draws from `distances[k - 1]` up to `distances[k]`, the last level beyond.
+   */
+  readonly distances: readonly number[];
+}
+/** The level-of-detail groups {@link lodSwitch} found; `update(eye)` shows one member of each. */
+export interface LodSwitch {
+  /** Groups found, each `<base>_lod0` with at least `<base>_lod1`. */
+  readonly groups: number;
+  /** Shows each group's member for `eye` (world position) and hides the others. */
+  update(eye: ArrayLike<number>): void;
+}
+
+/**
+ * Switches the level-of-detail groups of loaded glTF models by distance: nodes named `<base>_lod0`, `<base>_lod1`, ...
+ * in one model (the naming of film contact coverage, section 2, which contact targets resolve to the drawn member of).
+ * Exactly one member of a group is visible after each `update`, so the contact check meets the drawn one and
+ * `bindGLTFCollisionSurfaces` keeps the hidden members' bodies disabled. A group needs `_lod0` and `_lod1`; a `_lod0`
+ * alone is left as it is. Distances are to the `_lod0` member's world box at the call (static structures).
+ * @throws RangeError for distances that are not ascending, finite and above 0, or fewer than a group's hand-overs.
+ * @example
+ * const lods = lodSwitch(engine, [valley], { distances: [60] });
+ * engine.onFrame(() => lods.update(engine.camera.position));
+ */
+export function lodSwitch(
+  instance: EngineKernel,
+  models: Iterable<{ readonly nodes: readonly Mesh[] }>,
+  { distances }: LodSwitchOptions,
+): LodSwitch {
+  if (!Array.isArray(distances) || !distances.every((d, i) => Number.isFinite(d) && d > 0 && (!i || d > distances[i - 1])))
+    throw new RangeError('lodSwitch distances must be ascending finite distances above 0, such as [60]');
+  const groups: { members: Mesh[]; box: Float32Array }[] = [];
+  for (const model of models) {
+    const found = new Map<string, Mesh[]>();
+    for (const node of model.nodes) {
+      const match = /^(.*)_lod(\d+)$/.exec((node as { name?: string }).name ?? '');
+      if (match) (found.get(match[1]) ?? found.set(match[1], []).get(match[1])!)[Number(match[2])] = node;
+    }
+    for (const members of found.values()) {
+      if (!members[0] || !members[1]) continue;
+      const levels = members.findIndex((m) => !m);
+      const list = levels < 0 ? members : members.slice(0, levels);
+      if (list.length - 1 > distances.length)
+        throw new RangeError(`lodSwitch needs ${list.length - 1} distances for ${(list[0] as { name?: string }).name}`);
+      groups.push({ members: list, box: getSceneBounds(instance, [list[0]], { visibleOnly: false }) });
+    }
+  }
+  return {
+    groups: groups.length,
+    update(eye) {
+      for (const { members, box } of groups) {
+        let d = 0;
+        for (let k = 0; k < 3; k++) d += Math.max(box[k] - eye[k], 0, eye[k] - box[k + 3]) ** 2;
+        d = Math.sqrt(d);
+        let level = 0;
+        while (level < members.length - 1 && d >= distances[level]) level++;
+        members.forEach((m, k) => ((m as { visible: boolean }).visible = k === level));
+      }
+    },
+  };
+}
+
 /** Options of scene queries: whether hidden meshes are excluded (default true). */
 export interface SceneQueryOptions {
   /** Exclude meshes hidden by themselves or any ancestor. Defaults to true; ignores frustum culling. */

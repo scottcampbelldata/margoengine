@@ -7,7 +7,7 @@ import { GaitCamera, postureEye, walkableGround, wallsFromTriangles } from '@mar
 import { modelLightmapMeshes } from '@margoengine/lightmap/mesh';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { expandInstances, instancing } from '@margoengine/gltf/pbr-instancing';
-import { NodeRig, getSceneBounds, nodeBounds } from '@margoengine/gltf/scene';
+import { NodeRig, getSceneBounds, lodSwitch, nodeBounds } from '@margoengine/gltf/scene';
 import { applyLightmap, decodeLightmap } from '@margoengine/lightmap/apply';
 import { HangingStraps, LooseObject } from '@margoengine/physics/straps';
 import { GTAO } from '@margoengine/post/gtao';
@@ -391,25 +391,9 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   // and valley models stand on it through their authored collision surfaces.
   await bindContacts(engine, { terrain: stream, models: [train, ...valleyModels] });
 
-  // ---- valley models: each `_lod0` / `_lod1` pair switches at 60 m (valley-manifest.json)
-  const lods = [];
-  for (const valley of valleyModels) for (const node of valley.nodes) {
-    if (!node.name?.endsWith('_lod0')) continue;
-    const base = node.name.slice(0, -5);
-    const far = valley.nodes.find((n) => n.name === base + '_lod1');
-    if (!far) continue;
-    const b = getSceneBounds(engine, [node], { visibleOnly: false });
-    lods.push({ near: node, far, min: b.min ?? [b[0], b[1], b[2]], max: b.max ?? [b[3], b[4], b[5]] });
-  }
-  const switchLods = (eye) => {
-    for (const lod of lods) {
-      let d = 0;
-      for (let k = 0; k < 3; k++) d += Math.max(lod.min[k] - eye[k], 0, eye[k] - lod.max[k]) ** 2;
-      const close = d < 60 * 60;
-      lod.near.visible = close;
-      lod.far.visible = !close;
-    }
-  };
+  // ---- valley models: each `_lod0` / `_lod1` pair switches at 60 m (valley-manifest.json), by the package's switch
+  const lods = lodSwitch(engine, valleyModels, { distances: [60] });
+  const switchLods = (eye) => lods.update(eye);
 
   // ---- the train: three vehicles on their bogies, riding on their springs
   const named = (model) => new Map(model.nodes.filter((n) => n.name).map((n) => [n.name, n]));
