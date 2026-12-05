@@ -2103,10 +2103,6 @@
       "types": "./dist/materials/clip-caps.d.ts",
       "import": "./dist/materials/clip-caps.js"
     },
-    "./materials/graphic": {
-      "types": "./dist/materials/graphic.d.ts",
-      "import": "./dist/materials/graphic.js"
-    },
     "./mixer": {
       "types": "./dist/mixer.d.ts",
       "import": "./dist/mixer.js"

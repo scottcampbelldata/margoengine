@@ -681,7 +681,7 @@ async function main() {
           for (const record of rendered.files) {
             const index = first + record.index;
             copyFileSync(join(out, record.file), join(masterDir, 'frames', frameName(index)));
-            manifest.files[index] = { ...manifest.files[index], sha256: record.sha256, physicalSurfaces: record.physicalSurfaces, capture: record.capture };
+            manifest.files[index] = { ...manifest.files[index], sha256: record.sha256, physicalSurfaces: record.physicalSurfaces, ...(record.graphicsOnly === true ? { graphicsOnly: true } : {}), capture: record.capture };
           }
           writeFileSync(join(masterDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
           rmSync(out, { recursive: true, force: true });
@@ -743,7 +743,7 @@ async function main() {
       if (!record) throw new Error(`shot ${shot} has no ${kind} frame ${frame}`);
       const file = `frames/${frameName(index)}`;
       linkSync(join(dir, record.file), join(out, file));
-      return { index, time: index / fps, file, sha256: record.sha256, physicalSurfaces:record.physicalSurfaces, capture:record.capture, shot, frame };
+      return { index, time: index / fps, file, sha256: record.sha256, physicalSurfaces:record.physicalSurfaces, ...(record.graphicsOnly === true ? { graphicsOnly: true } : {}), capture:record.capture, shot, frame };
     }),
     first = manifests.values().next().value;
   const pictureSources = recordFilmSources([...manifests.values()].flatMap(m => verifyFilmSources(m.pictureSources).entries));

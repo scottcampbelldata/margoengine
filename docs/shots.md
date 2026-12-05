@@ -31,6 +31,7 @@ evaluated state goes to the page's `apply` hook when it has one.
 | `supersample` | 1.5 | The canvas renders at `size` times this (1 to 2; 1620 x 2880 for a vertical short) and each frame is taken down to `size` in linear light. See Capture |
 | `subframes`, `shutter` | 1, 0 | Sub-frames averaged into each kept frame, spread over a shutter of `shutter` degrees of the frame interval (P2). See Capture |
 | `jitter` | none | `{filter, width}`: each sub-frame drawn at its own sub-pixel offset, drawn from `filter` (`blackman-harris`, `gaussian` or `box`) `width` canvas pixels wide, and the kept frame summed and resolved on the GPU; width 0 keeps the GPU sum with no offsets. Not with `moving`. See Jittered sub-frames |
+| `graphicsOnly` | `false` | `true` declares a shot that draws only cards and graphics (no scene mesh). Its frames pass the per-frame contact check with 0 physical surfaces only if no visible scene mesh is drawn, and the declaration is sealed into each frame's evidence. Film code cannot declare it (`docs/architecture/film-contact-coverage.md` section 4) |
 | `warmup` | 60 | Frames drawn at the first instant before frame 0, the clock held still: pipelines compile, TAA and other temporal passes settle |
 | `probes` | `{}` | Named still frames, name: seconds; each is written to `probes/<name>.png`, goes on the contact sheet and gets the look checks (see Look checks) |
 | `lookBounds` | `{}` | Bounds of the look checks, check name: a number (the highest) or `[low, high]`; a check left out keeps its default (see Look checks) |

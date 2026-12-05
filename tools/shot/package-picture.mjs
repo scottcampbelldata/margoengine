@@ -23,10 +23,61 @@ const colliderParts = new Set(['halfExtents', 'radius', 'halfHeight', 'vertices'
 const escapes = new Set(['constructor', 'prototype', '__proto__']);
 const functionLike = new Set(['FunctionExpression', 'ArrowFunctionExpression']);
 const name = (n) => n?.name ?? n?.value;
-// The engine's internal modules (packages/shared, a package's src or dist by path) and its contact registries: a film
-// that reached them could mark a mesh visual, bind a verifier or forge a contact record.
+// The engine's internal modules (packages/shared, a package's src or dist by path) and its global registries
+// (`Symbol.for('margoengine.<name>.v<n>')`): a film that reached them could bind a verifier or forge a contact record.
+// Strings are matched after constant folding (concatenation, templates, Array#join, String#concat), and a registry
+// key must be a static string, so a built key or path is checked as the string it builds.
 const internalModules = /(?:^|\/)packages\/|(?:^|\/)shared\//;
-const registryKeys = /^margoengine\.(?:visual-meshes|mesh-sources|verify-scene-contacts|scene-terrain-contacts|model-collision-surfaces)\./;
+const registryKeys = /margoengine\.[\w-]+\.v\d/;
+const symbolReflection = new Set(['getOwnPropertySymbols', 'ownKeys']);
+/** The string `n` always evaluates to, when it is built only from literals; else undefined. */
+function fold(n) {
+  if (!n) return undefined;
+  switch (n.type) {
+    case 'Literal':
+      return typeof n.value === 'string' || typeof n.value === 'number' ? String(n.value) : undefined;
+    case 'TemplateLiteral': {
+      let out = '';
+      for (let i = 0; i < n.quasis.length; i++) {
+        if (n.quasis[i].value?.cooked == null) return undefined;
+        out += n.quasis[i].value.cooked;
+        if (i < n.expressions.length) {
+          const part = fold(n.expressions[i]);
+          if (part === undefined) return undefined;
+          out += part;
+        }
+      }
+      return out;
+    }
+    case 'BinaryExpression': {
+      if (n.operator !== '+') return undefined;
+      const a = fold(n.left), b = fold(n.right);
+      return a === undefined || b === undefined ? undefined : a + b;
+    }
+    case 'CallExpression': {
+      const callee = n.callee;
+      if (callee?.type !== 'MemberExpression' || callee.computed) return undefined;
+      const args = n.arguments.map(fold);
+      if (args.some((a) => a === undefined)) return undefined;
+      if (callee.property.name === 'join' && callee.object.type === 'ArrayExpression') {
+        const parts = callee.object.elements.map(fold);
+        return parts.some((p) => p === undefined) ? undefined : parts.join(args.length ? args[0] : ',');
+      }
+      if (callee.property.name === 'concat') {
+        const base = fold(callee.object);
+        return base === undefined ? undefined : base.concat(...args);
+      }
+      return undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+const isSymbolFor = (callee) =>
+  callee?.type === 'MemberExpression' &&
+  callee.object?.type === 'Identifier' &&
+  callee.object.name === 'Symbol' &&
+  (callee.computed ? fold(callee.property) : callee.property.name) === 'for';
 
 export function checkPackagePicture(program, reject, asset) {
   const loaders = new Set();
@@ -38,7 +89,8 @@ export function checkPackagePicture(program, reject, asset) {
       case 'ImportExpression':
       case 'ExportNamedDeclaration':
       case 'ExportAllDeclaration': {
-        const src = n.source?.value;
+        const src = n.type === 'ImportExpression' ? fold(n.source) : n.source?.value;
+        if (n.type === 'ImportExpression' && src === undefined) reject(n, 'Cannot verify a computed module import');
         if (typeof src === 'string' && physicsEntries.test(src)) reject(n, 'Film-local collision geometry (physics kernel or joint entry)');
         if (typeof src === 'string' && internalModules.test(src)) reject(n, 'Film-local contact registry (package-internal module ' + src + ')');
         for (const s of n.specifiers ?? []) {
@@ -75,18 +127,25 @@ export function checkPackagePicture(program, reject, asset) {
           reject(n, 'Film-local physical pass flag');
         break;
       case 'Literal':
-        if (typeof n.value === 'string' && registryKeys.test(n.value)) reject(n, 'Film-local contact registry (' + n.value + ')');
+      case 'TemplateLiteral':
+      case 'BinaryExpression': {
+        const text = fold(n);
+        if (text !== undefined && registryKeys.test(text)) reject(n, 'Film-local contact registry (' + text + ')');
         break;
-      case 'TemplateElement':
-        if (registryKeys.test(n.value?.cooked ?? '')) reject(n, 'Film-local contact registry (' + n.value.cooked + ')');
-        break;
+      }
       case 'MemberExpression': {
         const prop = n.computed ? (n.property.type === 'Literal' ? n.property.value : null) : n.property.name;
         if (escapes.has(prop)) reject(n, 'Cannot verify dynamically executed film source');
         if (bannedCalls.has(prop)) reject(n, 'Film-local contact query or collider construction (' + prop + ')');
         break;
       }
-      case 'CallExpression':
+      case 'CallExpression': {
+        const text = fold(n);
+        if (text !== undefined && registryKeys.test(text)) reject(n, 'Film-local contact registry (' + text + ')');
+        if (isSymbolFor(n.callee) && fold(n.arguments[0]) === undefined) reject(n, 'Cannot verify a computed registry key');
+        if (n.callee.type === 'MemberExpression' && symbolReflection.has(n.callee.computed ? fold(n.callee.property) : n.callee.property.name))
+          reject(n, 'Film-local contact registry (symbol reflection)');
+      }
         if (n.callee.type === 'MemberExpression' && !n.callee.computed && bannedMethods.has(n.callee.property.name))
           reject(n, 'Film-local contact query or collider construction (' + n.callee.property.name + ')');
         if (n.callee.type === 'Identifier' && (bannedCalls.has(n.callee.name) || decisions.has(n.callee.name)))

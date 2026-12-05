@@ -12,9 +12,7 @@
 // THIRD-PARTY-NOTICES.md.
 import { boxGeometry, applyMatrix4, mergeGeometries } from '@margoengine/geometry';
 import { Line, Lines } from '@margoengine/lines';
-import { Material, Texture } from '@margoengine/materials';
-// Every mesh here is a diagram, a card or a label: an explainer graphic, drawn with no physical surface (materials/graphic).
-import { createGraphicMesh } from '@margoengine/materials/graphic';
+import { Material, Texture, createMesh } from '@margoengine/materials';
 import { Text, TextRenderer } from '@margoengine/text';
 import { GlyphFieldFont } from '@margoengine/text/outline';
 import { legibleStyle, scrimOpacity } from '@margoengine/text/legible';
@@ -172,7 +170,7 @@ function fieldMeshes(engine, { columns, rows, point, uv, colour }, material) {
           indices.set([a, c, b, b, c, d], o);
           o += 6;
         }
-      meshes.push(createGraphicMesh(engine, { positions, normals, uvs, indices, ...(colors ? { colors } : {}) }, material));
+      meshes.push(createMesh(engine, { positions, normals, uvs, indices, ...(colors ? { colors } : {}) }, material));
     }
   return meshes;
 }
@@ -617,7 +615,7 @@ async function stage(engine, signal) {
 function ground(engine, y, size, color = '#161c21') {
   const thick = 0.001 * size;
   // Unlit, so the bench is the colour it is given whatever the sun does (a lit ink ground crushed to black).
-  return createGraphicMesh(engine, box([size, thick, size], [0, y - thick / 2, 0]), new Material({ color, shading: 'basic' }));
+  return createMesh(engine, box([size, thick, size], [0, y - thick / 2, 0]), new Material({ color, shading: 'basic' }));
 }
 
 // ---------------------------------------------------------------- C3: the map of Switzerland
@@ -926,7 +924,7 @@ async function gradientScene(engine, signal) {
   };
   slabGeometry.uvs = [];
   for (let i = 0; i < slabGeometry.positions.length; i += 3) slabGeometry.uvs.push((slabGeometry.positions[i] - xa) / (xb - xa), slabGeometry.positions[i + 1] / top);
-  const slab = createGraphicMesh(engine, slabGeometry, new Material({ color: '#ffffff', map: strataTexture(surface, xa, xb, top), shading: 'basic', side: 'double' }));
+  const slab = createMesh(engine, slabGeometry, new Material({ color: '#ffffff', map: strataTexture(surface, xa, xb, top), shading: 'basic', side: 'double' }));
   // Behind it, the valley itself in relief, ghosted, so the section reads as a cut through real ground.
   const behind = fieldMeshes(
     engine,
@@ -1014,8 +1012,8 @@ async function gaugeScene(engine, signal) {
     }
     // A section 0.9 m long through one sleeper, cut square like a museum model.
     ties.push(box([sleeperLength, 0.15, 0.26], [x0, 0.105, 0]));
-    parts.push(createGraphicMesh(engine, mergeGeometries(rails), steel), createGraphicMesh(engine, mergeGeometries(ties), sleeper));
-    parts.push(createGraphicMesh(engine, prism([[x0 - sleeperLength / 2 - 0.5, -0.0], [x0 + sleeperLength / 2 + 0.5, 0], [x0 + sleeperLength / 2 + 0.1, 0.13], [x0 - sleeperLength / 2 - 0.1, 0.13]], 0.9), ballast));
+    parts.push(createMesh(engine, mergeGeometries(rails), steel), createMesh(engine, mergeGeometries(ties), sleeper));
+    parts.push(createMesh(engine, prism([[x0 - sleeperLength / 2 - 0.5, -0.0], [x0 + sleeperLength / 2 + 0.5, 0], [x0 + sleeperLength / 2 + 0.1, 0.13], [x0 - sleeperLength / 2 - 0.1, 0.13]], 0.9), ballast));
   };
   track(-1.6, 1.0, 1.8);
   track(1.7, 1.435, 2.6);
@@ -1075,7 +1073,7 @@ async function gaugeScene(engine, signal) {
   const camera = (t) => (t < 14 ? sections(t) : floor(t));
   return {
     // A lit bench under the sections and a soft backdrop behind them, so the frame is filled and the steel reads against it.
-    models: [...parts, ...valley, ground(engine, -0.002, 30, '#566068'), createGraphicMesh(engine, box([30, 8, 0.02], [0, 3.5, -1.1]), new Material({ color: '#3d474f', shading: 'basic' }))],
+    models: [...parts, ...valley, ground(engine, -0.002, 30, '#566068'), createMesh(engine, box([30, 8, 0.02], [0, 3.5, -1.1]), new Material({ color: '#3d474f', shading: 'basic' }))],
     apply(t) {
       const view = camera(t), px = s.frame(view);
       dimMetre.forEach((l) => l.reveal(ramp(t, 2, 3.5)));
@@ -1157,7 +1155,7 @@ async function spiralScene(engine, signal) {
   const counterNote = s.caption('', 26, s.type.regular);
   // The train: a locomotive and two cars in house red, riding the line through the spiral.
   const red = plaster(HOUSE.red, { roughness: 0.6 });
-  const cars = [0, 1, 2].map(() => createGraphicMesh(engine, box([0.13, 0.11, 0.42], [0, 0.07, 0]), red));
+  const cars = [0, 1, 2].map(() => createMesh(engine, box([0.13, 0.11, 0.42], [0, 0.07, 0]), red));
   // Which tunnel is a spiral: the one whose end lies above its start and whose path turns most.
   const tunnels = drawn.filter((r) => r.tunnel);
   const turn = (pts) => {
@@ -1252,7 +1250,7 @@ async function plantingScene(engine, signal) {
     const kind = shapes[k % 3];
     const ground = P(best.e + x, best.n - z);
     const planted = random() * 0.35;
-    const canopy = createGraphicMesh(engine, kind.ages[0].mesh.canopy, kind.canopy), trunk = createGraphicMesh(engine, kind.ages[0].mesh.trunk, kind.trunk);
+    const canopy = createMesh(engine, kind.ages[0].mesh.canopy, kind.canopy), trunk = createMesh(engine, kind.ages[0].mesh.trunk, kind.trunk);
     for (const m of [canopy, trunk]) m.root.setPosition(ground).setRotation([0, random() * 6.28, 0]);
     trees.push({ kind, planted, canopy, trunk, stage: 0 });
   }
@@ -1326,7 +1324,7 @@ async function coalScene(engine, signal) {
     plaster('#8e877b'),
   );
   const meshes = bars.map((b) => {
-    const m = createGraphicMesh(engine, box([1.2, 1, 1.2], [0, 0.5, 0]), plaster(b.color));
+    const m = createMesh(engine, box([1.2, 1, 1.2], [0, 0.5, 0]), plaster(b.color));
     m.root.setPosition([b.x, 0, 0]);
     return m;
   });

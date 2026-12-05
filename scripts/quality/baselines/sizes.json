@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25773469,
+  "total": 25734038,
   "history": [
     {
       "date": "2026-10-24",
@@ -14481,7 +14481,7 @@
     },
     {
       "date": "2026-11-27",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ship 35,261 ceiling to its new size 35,274 (+13 B): KCS's fitted rudder roll lever and roll decay, so it heels as MARIN and KRISO measured. Two constants of one ship model; nothing to split. Core and stage unchanged.",
       "grew": 1
     },
@@ -14510,7 +14510,7 @@
     },
     {
       "date": "2026-11-27",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ship 35,274 ceiling to its new size 35,946 (+672 B): KVLCC2's measured shallow-water table (captive tests at h/T 2.0, 1.5 and 1.2) and its interpolation and checks (KB-SHIP-SHALLOW1). Measured data in place of a generic formula; a separate entry would split the ship model from the depth it runs in. Core and stage unchanged.",
       "grew": 1
     },
@@ -14601,7 +14601,7 @@
     },
     {
       "date": "2026-11-27",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ship 35,946 ceiling to its new size 36,294 (+348 B): the bank model's hull part by Lataire's form fitted to Vantorre et al.'s tests, in place of the regression's hull table. One function of one model; nothing to split. Core and stage unchanged.",
       "grew": 1
     },
@@ -14625,7 +14625,7 @@
     },
     {
       "date": "2026-11-27",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ship 36,294 ceiling to its new size 36,541 (+247 B): the ORC's jib downwind set and the jib's blanketing by its overlap. One sail model; nothing to split. Core and stage unchanged.",
       "grew": 1
     },
@@ -15794,7 +15794,7 @@
     },
     {
       "date": "2026-11-27",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/crater (new entry, EARTH-06) 4,862 B gzip: craterSize and the CraterSolver digging the terrain bed. A new optional entry; core and stage unchanged.",
       "grew": 1
     },
@@ -16167,7 +16167,7 @@
     },
     {
       "date": "2026-11-27",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ship 36,541 ceiling to its new size 36,832 (+291 B): the VPP's spinnaker (ORC 2023 Tables 5.6 to 5.8). One sail model; nothing to split. Core and stage unchanged.",
       "grew": 1
     },
@@ -16215,7 +16215,7 @@
     },
     {
       "date": "2026-11-27",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ship 36,832 -> 36,908 B: the crew's righting moment (ORC eq. 4.30) and the rated mainsail area; a split would put 76 B of the VPP's heel balance in another entry",
       "grew": 1
     },
@@ -16233,7 +16233,7 @@
     },
     {
       "date": "2026-11-27",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "scenes/fauld-blast 11,439 -> 11,515 B: the crater opening in the terrain, sized by the crater physics (fauldDig); its physics and GroundChange load lazily, and a split would put 76 B of the blast's own wiring in another entry",
       "grew": 1
     },
@@ -16533,7 +16533,7 @@
     },
     {
       "date": "2026-11-28",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ballistics (new entry, BREAK-04) 2,660 B gzip: point-mass projectile flight with a Mach drag table, the standard atmosphere, wind and Coriolis. A new optional entry; core and stage unchanged.",
       "grew": 1
     },
@@ -16545,7 +16545,7 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ballistics 2,660 to 2,960 B gzip: ROUND_SHOT, Bashforth's measured drag of spherical shot (33 rows), which closes KB-BREAK04-ROUNDSHOT. The table is the data; a split would cost a second entry for one constant. Core and stage unchanged.",
       "grew": 1
     },
@@ -16557,19 +16557,19 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "BREAK-05 penetration: the Metz law, 13 media, and the pinned ln, exp and atan it needs (2,960 to 3,711 B); a split entry would cost a second import for one feature",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "BREAK-05 ricochet off water and ground: the stepped element-pressure integral and its critical angle (3,711 to 4,483 B); a split entry would cost a second import for one feature",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "BREAK-04: BallisticsSolver, the flight as a framework solver (the shots field, ATMO-01's wind read from the boundary layer's samples, the gun hand-off, drag on tracked CCD kernel bodies through bodyImpulses). A split into an entry of its own would make every world that flies shots import two entries for one law",
       "grew": 1
     },
@@ -16587,13 +16587,13 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "strikes in a world: the impacts ring, the chord cast, thickness along the line and the momentum hand-off (BREAK-05 B5d)",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "BREAK-05: the ground struck by the glance law, the strikes record with Didion's hole, the plank's turn, lodged shots carried (9,259 to 11,008 B; one entry, a split would cost a second import for one solver)",
       "grew": 1
     },
@@ -16623,19 +16623,19 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ship-waves (new entry, SEA-04 point 1a) 4,110 B gzip, budget 4,366 B (measured + 256 B): the steady Rankine panel solve of a hull under way (flat source triangles on the hull, the waterline their top edge; raised free-surface sources on rows that follow the waterline; Dawson's double-body linearization; a dense direct solve). A new optional entry; core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ship-waves 4,110 to 5,091 B gzip (scripts/measure-size.js bundleBytes, both on this tree), ceiling 4,366 to 5,347 B: SEA-04 piece 1c, shipPressure (the panel solve turned into the moving surface pressure a WakeSolver carries: a 2-D real FFT from @margoengine/math/fft, the per-mode factor, the taper and the band) and the solve moved onto @margoengine/math/pinned (ln, atan2, sin, cos, hypot) so a world with the panel tier gives the same bits on every engine. A split would put the pressure in its own entry that imports the whole solve anyway. Core, stage and physics/seakeeping (types only) unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ship-waves 5,091 B gzip (recorded at 165aad29d6, the entry's last change) to 8,872 B (scripts/measure-size.js bundleBytes on this tree), ceiling 5,347 to 9,128 B (measured + 256 B): SEA-04 piece 1b, the nonlinear tier behind surface: 'nonlinear' (Raven's iteration on the moving surface, the hull re-paneled to the wave each pass, absorbing edges, point-source Hessians and the hull panels' far field, an LU kept to precondition GMRES on the later passes). Worth it: it is point 1's high-fidelity tier and point 2's state-of-the-art Wigley profile. A split into its own entry would duplicate the panel kernels, the hull paneling and the option checks it shares with the linear tier, and the eight-point standard asks for both tiers behind one option.",
       "grew": 1
     },
@@ -16647,13 +16647,13 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ballistics 11,441 to 12,526 B gzip (11,008 B was recorded; the skim fix's 11,441 is recorded here too): the modified point mass (B4b), the yaw of repose with its lift, Magnus force, yaw drag and spin damping, and machTable. Worth it: a rifled shot's drift is what a sniper or artillery shot shows. A split would put the spin terms in a second entry that every spinning shot loads with the flight anyway. Core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ballistics 12,526 to 13,648 B gzip: aim, the firing solution (low and high arcs, windage through wind, drift and the Earth's turning, out of reach refused with the farthest the shot goes). Worth it: a film lays guns on placed targets. A split would be a second entry of one function over the flight it calls. Core and stage unchanged.",
       "grew": 1
     },
@@ -16665,7 +16665,7 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "@margoengine/procedural/fir-sprays 1,694 to 1,859 B gzip (ceiling 1,724 to 2,115, measured + 256): the card winding by each triangle's normals (card-winding.ts), which keeps one winding a card right with crown normals too. Worth it: half the triangles and no card shading turned away (KB-PROCEDURAL-WINDING2). A fixed winding would be wrong on crown-normal sprays, and a lazy part would cost more than the helper. Core and stage unchanged.",
       "grew": 1
     },
@@ -16683,19 +16683,19 @@
     },
     {
       "date": "2026-11-27",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/explosive 23,897 -> 24,841 B: it carries EARTH-06's crater law, the one crater source",
       "grew": 1
     },
     {
       "date": "2026-11-27",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/crater 4,862 -> 5,133 B: the lip's crest and slumping",
       "grew": 1
     },
     {
       "date": "2026-11-27",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "scenes/fauld-blast 11,515 -> 11,524 B: the crater's lip",
       "grew": 1
     },
@@ -16731,7 +16731,7 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "BREAK-04 seeded shot-to-shot dispersion (disperse, M855 spreads): 13,648 to 14,240 B",
       "grew": 1
     },
@@ -16743,7 +16743,7 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "BREAK-04 standard drag tables G1 G2 G5 G7 GI GS RA4 and ballisticCoefficient: 14,240 to 17,176 B; 1,146 measured numbers, each table /* @__PURE__ */ so an app that imports one drops the rest; a separate entry would add a package export for data that every bullet flight needs",
       "grew": 1
     },
@@ -16761,13 +16761,13 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/gravity-current (new entry, EARTH-03) 6,111 B gzip: the GravityCurrentSolver, dusty currents on the terrain bed. A new optional entry; core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "BREAK-04 point 3: station weather by CIPM-2007, banded ballistic coefficients and range cards, the rows web ballistic calculators read and print",
       "grew": 1
     },
@@ -16779,25 +16779,25 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/gravity-current 6,111 -> 8,142 B gzip: base surges from an ExplosionSolver's buried charges (the crater law sizes each column) and releases poured over a duration. A split would put the surge in its own entry the scenes load beside this one, for no saving.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "scenes/fauld-blast 12,365 -> 12,574 B gzip: the Fauld blast's base surge (fauldSurge, loaded with the physics only when surge: true).",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/crater 5,133 -> 5,222 B gzip: its rows sized once at init from the explosions or a craters capacity (KB-CRATER-MANYCHARGES1).",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "procedural/conifers: generateConiferImposter bakes a tangent-space normal map of the crown (KB-PROCEDURAL-WINDING2), one winding a card; 5,981 to 6,188 B gzip measured against origin/main's source, ceiling 6159 to 6444 (measured + 256 B). The bake shares the silhouette raster loop, so a separate entry would repeat it.",
       "grew": 1
     },
@@ -16809,49 +16809,49 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "SOFT-02 reopening: a rod's added mass across its links only (the strand load hook's anisotropic drag, forces and stretch scaling; Rod's axial relief), clamps held in the tree's solve, and CosseratRod's default links from a stated accuracy. Measured against origin/main's source on the Mac build, gzip: rod 4,752 to 4,833 B, cosserat-rod 11,101 to 11,630 B (it bundles strands), strands 9,684 to 10,059 B. Ceilings measured + max(3%, 256 B). The bytes are the physics the verifier asked for in the entries that run it; nothing splits off, as every rod in water uses it. The physics root's kernel grew 1,159,414 to 1,164,208 B on the same build (its ceiling is the workstation's and is not changed from a Mac).",
       "grew": 3
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "SOFT-02: a circular cylinder's drag through the drag crisis from measured curves by roughness (Jones et al. 1969, Pasam et al. 2023), in the loads entry's reynoldsDrag. Measured against origin/main's source on the Mac build, gzip: loads 90,119 to 90,567 B. Ceiling measured + max(3%, 256 B). The bytes are three rows of measured anchors and their interpolation, used by every member and rod in water; nothing splits off.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ballistics/kernel (new entry, BREAK-04 point 6) 3,818 B gzip: loadBallisticsKernel, the flight step of many shots in Rust and Wasm, two to a SIMD pair, on 1, 2 or 4 participants; its two .wasm files load only with it. A new optional entry; core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ballistics 18,724 -> 18,983 B gzip: BallisticsSolver steps in its own origin cell, reads a wind grid in another cell through the cell difference and refuses bodies in another (BREAK-04 point 6). Core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/gravity-current 8,142 -> 8,538 B gzip: a stratified air (entrained air at the current top's potential temperature, Ungarish's N^2 h^3 / 3 pressure) and the lofted grains published for ATMO-06.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "KB-SCATTER-CONIFERBACKLIT1: procedural/conifers gives a live tree's crown for Scatter crownLight (a cone fitted to the crown profile, STAR from the genus's measured shoot clumping times the needle area density of Massman's 1982 Douglas-fir crowns, kept as their table). Measured gzip against origin/main's source: 6,251 to 6,626 B, ceiling 6,444 to 6,882 B (measured + 256 B). The crown is computed with the near mesh that coniferLevels builds anyway, so a separate entry would only move the fit and its table. Scatter (crownLight's cone, per-fragment path and per-clump sunflecks) 36,140 to 36,690 B stays under its 37,224 B ceiling; procedural/conifer-species 2,054 to 2,083, procedural/broadleaves 17,830 to 17,838 and biomes/objects 8,008 stay under theirs. Core and Stage are unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ballistics 18,983 -> 19,284 B gzip: BallisticsSolver's kernel option flies every point mass's step on the ballistics kernel, bit for bit (BREAK-04 point 6). Core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ballistics/kernel 3,818 -> 4,092 B gzip (each .wasm 8,855 -> 11,105 B): the wind grid read in Rust, trilinear as BallisticsSolver reads it, so the solver's shots fly on the kernel (BREAK-04 point 6). Core and stage unchanged.",
       "grew": 1
     },
@@ -16863,31 +16863,31 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "BREAK-04 McDrag: drag from shape (McCoy 1981) with G6/G8 estimates, 19,284 to 20,988 B; one module of five drag parts and three small curves, a split would only move the bytes",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "@margoengine/procedural/broadleaves 17,830 to 18,200 B gzip (scripts/measure-size.js bundleBytes, both on this tree), ceiling 17,848 to 18,746 B (measured + 3%): the far boards' edge fade (KB-PROCEDURAL-OAKIMPOSTER1): each board texel's keep threshold baked into the normal map's alpha from the card most of its samples show, and the board size solved with the boards faded as Scatter draws them. broadleafLevels always builds the far ring for a leafed tree, so a split would load the same bytes through an async step the synchronous call does not have. @margoengine/scatter 36,140 to 37,439 B, ceiling 37,224 to 38,562 B (measured + 3%): the edge fade keep (textureLoad of the normal map's threshold), the magnified sharpen, the minified `scatterSpan` and the coverage rings' premultiplied colour (`premultiplied`, the fragment dividing by the filtered alpha) (a box a pixel wide on average a axis in place of the trilinear tent, so a far crown keeps its near tree's partly covered pixels), WGSL that goes in every coverage-ring pipeline the main entry builds; a split entry would load the same shader text the synchronous attach needs. Core and stage unchanged.",
       "grew": 370
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ballistics 20,988 -> 22,779 B gzip: BallisticsDebug, the debug source of shots and strikes for physics/debug-view (trails, strikes by kind, holes, dispersion cones; BREAK-04 and BREAK-05's debug view), and BallisticsSolver.strikeWork, the work count of each strike kind (BREAK-05 point 6). Kept in the entry as breakable keeps its debug view: a split entry would be re-exported by the game and margoengine facades for 1.7 kB, and with sideEffects false an app that never imports BallisticsDebug drops it. Core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ballistics 22,779 -> 23,182 B gzip: placed strikes (BREAK-05 point 7): BallisticsSolver.fireAt fires a shot at a placed world time to the step's fraction, strikeAt lays it by aim (and a seeded dispersion) to strike a placed target at a placed time, the clock kept in the solver's state. Core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ballistics 23,182 -> 23,691 B gzip: pointed shot and concrete (BREAK-05 point 3): Shot.crh (Forrestal's nose factor), Medium.crater (the entry crater, closed form in depth, time and speed left), concrete(fc, density) and CONCRETE. A split would put the crater law in a second entry every concrete strike loads anyway. Core and stage unchanged.",
       "grew": 1
     },
@@ -16899,13 +16899,13 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/gravity-current 8,538 -> 9,360 B gzip: a dense core below feeds the current by MoT-PSA suspension (EARTH-02's sink), mass conserved across both.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/granular-flow 7,219 -> 7,311 B gzip: the additive suspension sink (suspension option, suspendedField, suspended).",
       "grew": 1
     },
@@ -16917,19 +16917,19 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/gravity-current 9,360 -> 9,427 B gzip: the base surge's column sized by the charge's vented gas.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "new entry @margoengine/physics/structure-elastic (BREAK-02's implicit elastic solve of a structure's elements and face springs): 4,927 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). Its own entry, so a world without a structure does not carry it.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "water/foam-surface 4,927 -> 5,964 B gzip measured (the recorded 2,350 had fallen behind the entry's earlier growth): residual foam broken into coverage-keeping patches and streaks, and an optional surface flow.",
       "grew": 1
     },
@@ -16941,19 +16941,19 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "structure-elastic gains ElasticBodies (the springs' solve coupled to a Physics' bodies, as StructureSolver's interface asks), faceStiffness, a plastic hinge, a crack band's stiffness scale and damping at the structure's first mode: 4,927 to 6,747 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). Every use of the entry is a structure that needs all of it; nothing splits off.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "BREAK-05 metal plates: thin-layer cylindrical cavity expansion with the target's inertia and strain rate, a fast closed form fitted to it, ballisticLimit (+1,727 B; a separate entry would be loaded by every plate strike, since the solver's law reads the plate's nose factor)",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "BREAK-02 with EARTH-02: walls standing in a granular flow take its push and hand the reaction back (structure: loadByFlow and flowImpulse; granular-flow: obstacles, obstacleField and obstacleMomentum), plus the envelope-faces fix already on main, which had taken structure over its ceiling. Measured on the Mac build, gzip: structure 6,983 B before the envelope fix, 7,248 B on main with it, 8,278 B with the flow loading; granular-flow 7,313 B on main, 7,730 B with obstacles. Ceilings measured + max(3%, 256 B). The bytes are the coupling itself in the entries that run it; a split would load them back with any structure or flow that has mud against walls.",
       "grew": 2
     },
@@ -16965,13 +16965,13 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ballistics/kernel 4,092 -> 7,929 B gzip (each .wasm 11,105 -> 27,104 B): strikes in the kernel (BREAK-05 point 6), BallisticsKernel.strikes works penetration, the concrete and crater law, the plate cavity law and the glance law for a list of strikes on 1, 2 or 4 participants, bit for bit the TypeScript functions, with strikeWorkCounts per law. The entry now carries those TypeScript laws as its refusal path (a strike they refuse is refused with their own coded error); an app that imports physics/ballistics shares them. Core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/ballistics 25,418 -> 25,503 B gzip: BallisticsSolver works a strike's glance on its kernel when it has one (BREAK-05 point 6). Core and stage unchanged.",
       "grew": 1
     },
@@ -16995,13 +16995,13 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "BREAK-05 point 1: the strike tiers (StrikeFidelity) and a plate's depth and time by its cavity law",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "BREAK-05 point 1: a kernel strike's fidelity",
       "grew": 1
     },
@@ -17025,7 +17025,7 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "structure-elastic: a released face's elements rest on its four corners, contact points in the implicit solve (no tension, Coulomb friction, their stiffness held to what the substep resolves), the Newton rounds' active set and backtracking line search, and the preconditioner refactored where the structure stands: 6,747 to 8,474 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). A cracked or shattering structure needs every part; a split would load a second entry for every structure that can fail.",
       "grew": 1
     },
@@ -17049,13 +17049,13 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "BREAK-05 point 1: the glance law's fast tier (rings in closed form) and the closed-form critical angle",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "BREAK-05 point 1: the glance law's fast tier in the kernel and its TypeScript twin",
       "grew": 1
     },
@@ -17079,7 +17079,7 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "KB-PROCEDURAL-SPRAYBLADES1: procedural/conifers draws near and middle sprays through a needle-shoot cut-out (conifer-cutout.ts: shoots in two ranks, needle strokes, ragged ends) baked beside the imposter on 2 x 2 samples a texel, the sprays mapped flat onto it as scatter alpha coverage with a far share derived from the crown gap. Measured gzip against origin/main's source: 6,669 to 7,696 B, ceiling 6,882 to 7,952 B (measured + 256 B). The cut-out is built where the imposter image is baked, which coniferLevels does synchronously, so a lazy entry would need an await there; procedural/conifer-settings 2,280 to 2,339 B stays under its 2,447 B ceiling.",
       "grew": 1
     },
@@ -17162,19 +17162,19 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "structure-elastic: a face's interface law inside the substeps (nine fibres softening to w_c and crushing past f_c, a Mohr-Coulomb shear and twist cap, face shells), corners pressing only over their face and parting when spun apart, and no first mode for a structure nothing holds: 8,474 to 10,828 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). Every lawed structure needs all of it; a split would load a second entry for each.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "structure-elastic: a face whose fibres are all elastic is folded, its fibres' forces, matrix products and energy from their moments (the same sums to rounding at a fifth of the work, 2.4 times fewer spring evaluations on a struck wall): 10,828 to 12,147 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). Every lawed structure uses it; a split would load a second entry for each.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/gravity-current 9,427 -> 9,739 B gzip: overlapping vents merged into one column over their craters' union.",
       "grew": 1
     },
@@ -17185,7 +17185,7 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "vfx/dust-current (new entry) 1,276 B gzip: a dusty ground current drawn as cloud puffs (the Fauld surge).",
       "grew": 1
     },
@@ -17221,25 +17221,25 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/gravity-current 9,739 -> 9,756 B gzip: a base surge pours once its column's dust has fallen back.",
       "grew": 1
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/bed-plume (new entry, G8, Fitzgerald film lane) 2,216 B gzip, ceiling 2,290 B (measured + 3%): BedPlume turns the mud an impact displaces (ClaySoil budget, MPM points leaving the bed) into TracerSolver sources and gravity-current releases with an exact mass ledger. It only does arithmetic on numbers it is handed and imports nothing at run time, so there was nothing to split. A new optional entry; core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "materials/hair measured 3,979 to 4,564 B gzip (budget 4,112 to 4,820): hair given an absorption casts a hashed shadow at the share of light its fibres stop, so light hair no longer darkens the skin under it as an opaque cut-out (KB-HUMANS-HAIRSHADOW1); the bytes are shared/alpha-hash.js, the same caster noise alphaHash() carries. A split would make every hair user import and list a second feature to get a correct shadow.",
       "grew": 1
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "SEA-15 shared bedrock receipts: physics/earth recorded 3,200 to 4,394 B gzip, physics/tracers recorded 25,851 to 27,192 B gzip. Ceilings rise from 3,456 to 4,650 B and from 26,627 to 28,008 B. Terrain allocates actual cuts among writers and the tracer receives them in its existing transport step. A separate entry would duplicate terrain cell setup and tracer dispatch. Core and stage receive no bytes.",
       "grew": 2
     },
@@ -17251,7 +17251,7 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "SEA-15 developed radial wall flow moves physics/tracers from 27,489 B to 28,205 B gzip. Ceiling rises from 28,008 to 29,052 B. The optional flow shares nozzle geometry and the same tracer entry with wall shear. A separate subpath adds another manifest and forces two imports for one jet. Core and stage receive no bytes.",
       "grew": 1
     },
@@ -17287,7 +17287,7 @@
     },
     {
       "date": "2026-11-29",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "structure-elastic: each island of a structure solved apart (union-find islands, per-island conjugate gradients, Newton rounds and line search, part-by-part preconditioning): 12,331 to 13,336 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). Every structure that fails needs it; a split would load a second entry for each.",
       "grew": 1
     },
@@ -17299,19 +17299,19 @@
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "water and water/sea-state: windSea, Water's own continuous far sea (KB-WATER-FARROWS1, SEA-02): 896 seeded waves of the wind's JONSWAP spectrum with a sech^2 spread, drawn in place of the eight trains on the open sea, plus the whitecap and WaveQuery sums over its rows. water root 41,658 to 42,819 B gzip, water/sea-state 1,751 to 2,617 B gzip (laptop build); ceilings measured + max(3%, 256 B). Every default Water draws it, so a split would only add a second load to every sea.",
       "grew": 1
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "New optional entry @margoengine/physics/hull-girder (Fitzgerald structure plan J2, sectional loads): 4994 B gzip measured, ceiling 5250 B. Core and stage gain zero bytes.",
       "grew": 1
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/hydraulics gains pipeTransient: water hammer and column separation by the method of characteristics, a discrete gas cavity at every section and Vardy-Brown unsteady friction: 7,681 to 9,418 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). The transient shares the entry's friction and water functions; a split would load them twice.",
       "grew": 1
     },
@@ -17323,7 +17323,7 @@
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "@margoengine/physics/hull-girder gains section properties and Smith progressive-collapse curves (Fitzgerald structure plan J1): 4994 to 10,782 B min+gzip (scripts/quality/sizes.js method, workstation build), ceiling 5250 to 11,106 B (measured + 3%). The collapse curves reuse crush/girder resolveGirder, which the entry now bundles; a separate entry would load the same girder balance a second time for a hull that needs both its loads and its strength. Core and stage gain zero bytes.",
       "grew": 1
     },
@@ -17365,7 +17365,7 @@
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "@margoengine/physics/hull-girder gains HullGirderSolver, addWrench, hullGirderJoint and HULL_STEEL_A (Fitzgerald structure plan J3): 10,782 to 13,327 B min+gzip (scripts/quality/sizes.js method, workstation build), ceiling 11,106 to 13,727 B (measured + 3%). The solver is the entry's purpose (the loads and curves exist to feed it) and adds only the world's regionWords and the girderState constants; a separate entry would load the loads and the envelope a second time. Core and stage gain zero bytes.",
       "grew": 1
     },
@@ -17377,7 +17377,7 @@
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "DYN-02 point 3: @margoengine/physics2d grows from 23,324 B to 25,228 B gzip, and its base before Physics2D.load() to 23,553 B, for the joints' force readback and breaking, the target, motor, friction, wheel, pulley and gear joints, the soft weld and explosions: Box2D's and Planck.js's joints all live on the one world object, which writes their kernel words, so a joints entry would have to reach into Physics2D's private kernel and handles. New entry @margoengine/physics2d/composites, 1,795 B gzip (Matter.js's composites, optional). Ceilings measured + max(3%, 256 B), on the Mac build.",
       "grew": 3
     },
@@ -17401,7 +17401,7 @@
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "@margoengine/physics/structure gains the hatch cover solver, lateral pressure loads and joint sections (Fitzgerald structure plan J4, BREAK-02): 12752 B gzip measured (34789 B minified), ceiling 8534 to 13135 B. The covers drive the structure solver's own joints and share its records, so a separate entry would load the solver twice. Core and stage gain zero bytes.",
       "grew": 1
     },
@@ -17437,55 +17437,55 @@
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "terrain/elevation: new entry readElevation, localFrame and elevationField (GAP-FILM-ELEVATION), 3,463 B gzip measured, ceiling 3,719 B; it carries its own copy of the height-grid reader, so Terrain, heightfield and height-grid users pay nothing for the geodesy. Core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "procedural/broadleaves 18,208 to 21,032 B gzip (ceiling 18,746 to 21,663): 190cd6eb38 leaf sprays at measured leaf size, shoot layout, LAI card count, capped largest-remainder middle ring and per-cluster far size solve (18,208 to 20,749); 58ecf9c1f2 species albedo atlas rows (20,871); 4d9dcd5247 bake mirrored from behind (21,021); e17d7ee552 bakedNormals for the far ring (21,032, +11 B; scatter root 42,512 to 42,664 inside its 43,257 ceiling). The bytes are the crown builders every broadleaf species uses at all three rings; a split (sprays or far solve in their own entries) would put a second import beside every broadleafLevels call and the far solve is needed by every crown that draws a far ring, so nobody would skip it. Core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "vfx/over-life: expand (a birth offset carried out with the size curve) and follow (the velocity along the launch held to the speed curve, with its CPU twin followStep), so a smoke column has structure across it and its churn cannot walk puffs a kilometre off the plume rise (KB-VFX-SMOKEROD1); 1,833 B gzip in entry-sizes.json (3612c8decb) to 2,327 B measured, ceiling 2,089 to 2,583 B. Both are WGSL added only when set, so a split would need a second entry sharing the slot-load edits. Core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "vfx/clouds 8,006 B gzip at its creation (09a33b8dd) to 9,548 B measured on main 0ed1983685 (ceiling 8,867 to 9,804 B): 6e8329a259 relief takes each puff's heap normal from the other puffs' density gradient (Levoy 1988) and 5476a65dfd detail moves each puff's soft edge by six band-limited noise octaves (Perlin 1985; Ebert et al. 2003), the two fixes that stop a Fauld column (fr060, fr002) reading as a stack of soft balls; resetTime (d825726a08) is the rest. Both are on by default, so every Clouds user draws them and a split would load in nearly every scene anyway; Clouds.attach is synchronous and builds its shader text there, so a split would put an import() and a second entry in front of the first frame, and the normal is part of the CPU layout every puff carries. Core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "New optional entry vfx/detail (KB-VFX-SMOKEROD1, part 3): the clouds' band-limited puff noise (Perlin 1985; Ebert et al. 2003) moving each billboard particle's soft edge, 1,454 B gzip, ceiling 1,710 B. vfx/smoke 4,572 to 4,604 B (ceiling 4,599 to 4,860 B): Smoke passes detail 0.6 by default and imports the entry, so its columns have fine lumps instead of smooth discs. The noise lives in one module shared with vfx/clouds (9,552 B, inside its 9,804 ceiling), so neither carries a second copy; a split of Smoke's use would put an import() in its synchronous attach for a default every Smoke draws. Core and stage unchanged.",
       "grew": 2
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "procedural/conifers 9,861 to 12,608 B gzip (ceiling 10,157 to 12,987), measured with the gate bundle at each commit since the ceiling was set (0515dd7cac 9,861): b9c8693ae2 needle reflectance 9,872; 045f7e0a41 stem column 10,020; 3af3fe9f5c life-size fronds counted to the Beer gap 11,610; 842174556d 11,624; f5ae0b00c9 middle ring boughs through the cut-out 11,501; 18d77dbc20 sapling branches 11,674; 639657be63 bough outlines (outlinedImage, the repeat and outline regions) 12,594; the far cards naming bakedNormals 12,608. The bytes are the spray solver and the ring layouts every live conifer runs; a split would put a second import beside every coniferLevels call for code no live tree skips. Core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "vfx/settings 9,979 B ceiling to 10,383 B: 38c5181983 added the flames.absorption row (KB-VFX-FLAMELOOK1) without a ceiling change, measured 10,039 B on main 24d8c21d67, and the smoke dilution row (KB-VFX-SMOKEROD1, the column top) brings it to 10,127 B. Each row is a slider every user of the settings tables gets with its range, default and help text; a split would move one table's rows into a second entry that every settings page imports anyway. vfx/smoke 4,604 to 4,737 B inside its 4,860 B ceiling (dilutedOpacity and the alpha curve rewritten in place). Core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "KB-SKY-MIPLOBE1: the sky light map's mips 1 to 3 are prefiltered with the GGX lobe of roughness 1/3, 2/3 and 1 (sky/src/prefilter.ts, one compute program) so a rough reflection blurs as far as its lobe. sky/lighting 4,948 to 5,198 B gzip (ceiling 5,135 to 5,454), sky/scenes 28,991 to 29,248 B (ceiling 29,087 to 30,125); sky root 27,549 to 27,841 B, inside its 28,081 ceiling. The program runs every frame the sky lights the scene, so a lazy split would only add an import() to the first ambient frame. Core and stage unchanged.",
       "grew": 2
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "vfx/over-life 2,327 to 2,823 B gzip (ceiling 2,583 to 3,079): KB-VFX-SMOKEMEANDER1, the turbulence and frequency curves (two more uniform channels, the churn age set at the slot load and at birth, the phase crossed integrated over the speed and frequency curves, and the noise sampled across the launch by offset and along it by that phase); vfx/smoke 4,737 to 4,863 B (ceiling 4,860 to 5,119): the churn set from the measured plume turbulence and its curves. Both are WGSL added only when the curves are set, editing the same curl noise and slot load as the rest of the entry, so a split would need a second entry sharing those edits inside the same synchronous attach. Core and stage unchanged.",
       "grew": 1
     },
@@ -17497,13 +17497,13 @@
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "Lane B 2026-11-30, measured on dist built from 3681005419 (vfx, post fresh by their stamps; before = the size each ceiling was recorded for). vfx/flame 13,468 to 18,781 B gzip (ceiling 13,873 to 19,345; 15,168 at 8e7de36dd3): the KB-VFX-FLAMEHEAT1, KB-VFX-FLAMELOOK1 and KB-VFX-FLAMECHECK1 fixes (heat release in scene light, soot-weighted emission, per-footprint ground, McCaffrey's heat zones, the hue-preserving clip above display white, crown width and Sugawa merge height); vfx root 40,419 to 42,016 (ceiling 41,632 to 43,277), which carries flame, smoke and over-life; vfx/fire 2,290 to 2,565 (ceiling 2,546 to 2,821): flameLength and the heat-release core; vfx/debris 2,904 to 3,601 (ceiling 3,160 to 3,857): EARTH-06 spoil clods (59834e9899); post/mrt 5,149 to 5,416, post/depth 5,264 to 5,534, post/depth-downsample 7,512 to 7,780 (ceilings 5,405 to 5,672, 5,520 to 5,790, 7,768 to 8,036): SceneTargets' targetSrgb masks (28465b7010) and unjittered TAA draw (f2f994fb19), in the shared mrt chunk depth and depth-downsample import. All are WGSL and option code on the synchronous attach or draw path of the entry that uses them; a split behind import() would delay the first frame drawn with them. AgX's Bezold-Bruecke shift (0e082a1771) passed no ceiling: tonemap, post, voxel-pathtracer within budget. Core and stage unchanged.",
       "grew": 7
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "vfx/smoke 4,863 to 5,780 B gzip (ceiling 5,119 to 5,966): KB-VFX-SMOKELIFE1 and KB-VFX-SMOKEHAZE1, the plume breakup (Briggs 1975) with Richardson spread past it, the default life where the column fades to 2% contrast, and the puff survival curve with the soot handed to survivors; vfx/settings 10,193 to 10,430 B (ceiling 10,383 to 10,743): the ambient and retire rows and the nullable lifetime row; vfx/curves 1,560 to 1,739 B (inside its 1,816 ceiling): the survive curve and the samples' spacing; vfx/over-life 2,823 to 2,951 B (inside its 3,079 ceiling): the spacing; the vfx root 42,016 to 42,327 B (ceiling 41,632 to 43,401; it was already 384 B over on main after KB-VFX-SMOKEMEANDER1, which raised the smoke and over-life ceilings but not the root's that bundles them). The breakup and life are a few closed forms and a bisection run when the column's inputs change; a split would only add an import() to the same synchronous attach. Core and stage unchanged.",
       "grew": 3
     },
@@ -17539,25 +17539,25 @@
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "brickHouse's wall plates and lintels, so a house stands under its own weight: @margoengine/physics/structure measures 13,227 B gzip on the Mac build (ceiling 13,135 B, set at 12,752 B measured). It is the house builder's own geometry, in the entry that builds the house. Ceiling measured + max(3%, 256 B).",
       "grew": 1
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "Lane B KB-VFX-FLAMELOOK1 skin spread and ragged foot: vfx/flame 18,781 to 19,410 B gzip (ceiling 19,345 to 19,992, measured + 3%). WGSL in the flame shader's zone(): a second noise at the tongue scale for the skin's temperature spread (Riggan et al. 2004) and a gap noise lifting the foot. It is on the synchronous draw path of every flame; a split behind import() would delay the first frame drawn with it. Core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "Lane B KB-VFX-FLAMELOOK1 foot tied to the lot's nearest edge (manager's ruling (b)): vfx/flame 20,002 to 20,036 B gzip on the workstation (main at 19,991 B on the Mac build), ceiling 19,992 to 20,637 B (measured + 3%). Six WGSL expressions in zone() pick the nearest edge's trough set and fade it inward, so a notch shows the flame behind instead of a grid of lifted posts; the explanation lives in TypeScript, not the shipped WGSL. zone() runs on every flame's synchronous draw path; a split behind import() would load a second copy of the shader text and delay the first frame drawn with it.",
       "grew": 1
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "physics/hydraulics: pipeTransient's valve becomes an orifice whose flow follows the head, with a full-bore ball valve's measured opening (ballValveOpening) and its cavity solve, and the unsteady friction keeps its whole weight: 9,418 to 9,896 B gzip on the Mac build, ceiling 9,701 to 10,193 B (measured + max(3%, 256 B)). The valve is the transient's boundary and shares its loop; a split entry would load the loop twice.",
       "grew": 1
     },
@@ -17611,25 +17611,25 @@
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "BREAK-02: @margoengine/physics/structure grows from 13,227 B to 14,784 B gzip (Mac build) for its room (FIRE-04's interior fill): the enclosure, the envelopes and vents fields, the inner face rows, glass panes that break at their pressure and breaches as envelope elements go. The room's rows are written from the solver's own interfaces and bodies each step, so a separate entry would have to reach into StructureSolver's private state. Ceiling measured + max(3%, 256 B).",
       "grew": 1
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "vfx/smoke 5,889 to 6,007 B gzip (ceiling 5,966 to 6,263): KB-VFX-SMOKEGPU1, the smoke layer under a roof: the rise stops following the column at the roof (a follow curve), the layer churns at the ceiling jet's turbulence and a gallery puff leaves by its own side (three node operators). vfx/over-life 2,951 to 3,014 B (inside its 3,079 ceiling): follow takes a curve of rates, a seventh channel; vfx/nodes 3,238 to 3,290 B (inside its 3,349): the random attribute; the vfx root 42,327 to 42,427 B (inside its 43,401). All are option and WGSL code on the synchronous attach of the entry that uses them; a split would only add an import() to it. Core and stage unchanged.",
       "grew": 1
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "View-blended whole-crown cards (KB-PROCEDURAL-CONIFERDENSE1): @margoengine/scatter 43,046 to 43,955 B gzip (ceiling 43,257 to 45,274 B), the blended ring's card turn, its per-sample share and coverage mask, the pixel and shadow-caster shares and the shell crown term; @margoengine/procedural/conifers 12,973 to 12,998 B (ceiling 12,987 to 13,388 B), the whole-crown bake and coniferLevels' four blended cards. Both measured on the workstation against the parent (origin/main 0a53f6b3f7). The card stages are a few hundred bytes of WGSL template inside the ring's own stage builder; a separate entry would need a second copy of the stage plumbing and a cross-entry import, larger than the code it holds. Ceiling measured + max(3%, 256 B).",
       "grew": 1
     },
     {
       "date": "2026-11-30",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "Two budgets main had passed, measured on the workstation per commit with the package source of each parent and child. @margoengine/ui 32,996 to 33,919 B gzip (ceiling 33,896 to 34,937 B): 32,996 to 33,917 B for UiRenderer.renderLayer and its layer option (a995acb8a3, KB-SHOT-RESOLVE3a: captions and end cards laid over the frame after the shot resolve, WebGPU and WebGL2 routes), then 33,919 B for its two coded errors (a3514ded03, KB-ERRPAGE-MAIN1). renderLayer draws with the renderer's own painters and laid-out frame, so a separate entry would have to reach into its private state. @margoengine/biomes/view 18,300 to 18,665 B (ceiling 18,463 to 19,225 B): 18,300 to 18,583 B for the horizon ring carrying the edge roughness (a0267e7477, KB-FILMS-TREELINESTILLS1), then 18,665 B for plants keeping their roots where they grew under a crater blanket (140724c475); both are WGSL and options of the view's own ring and scatter setup. Ceiling measured + max(3%, 256 B).",
       "grew": 2
     },
@@ -17782,9 +17782,15 @@
     },
     {
       "date": "2026-12-05",
-      "commit": "pending",
+      "commit": "this commit",
       "reason": "New entry @margoengine/materials/graphic at 38282 B gzip (ceiling measured + 3%): createGraphicMesh, a materials mesh registered as visual-only for the per-frame contact check (film-contact-coverage section 4). Its bytes are the materials root it builds on (Material and createMesh, as materials/clip-caps and portal); the entry's own code is under 1 KB.",
       "grew": 1
+    },
+    {
+      "date": "2026-12-05",
+      "commit": "this commit",
+      "reason": "@margoengine/materials/graphic removed: a film could mark any mesh visual-only through it (review of 4f163b0b03). Graphics-only shots are declared in the shot file instead; real objects stay assets.",
+      "grew": 0
     }
   ],
   "items": {
@@ -19898,7 +19904,6 @@
     "margoengine": 308,
     "margoengine/game": 946,
     "margoengine/viz": 800,
-    "margoengine/web": 577,
-    "@margoengine/materials/graphic": 39431
+    "margoengine/web": 577
   }
 }

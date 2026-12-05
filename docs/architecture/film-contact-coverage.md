@@ -78,27 +78,31 @@ shader and the CPU); the segment's ends, its crossing and the normal's probes mu
 without a hole test is refused unless bound with `holes: false`. Before the first frame nothing is drawn, so every
 terrain sample fails.
 
-## 4. C. Visual-only meshes declared by their package (shared mesh-source kind `visual`)
+## 4. C. Pictures with no physical surface: drawn outside the scene, or declared graphics-only by the shot file
 
-Sky domes, cloud volumes, aerial perspective, light shafts, fog, post-process and overlay quads, and explainer graphics
-have no physical surface. The package that creates such a mesh registers it through the internal shared registry with
-`{kind: 'visual', owner: '<package name>', role}`, `role` one of `sky`, `cloud`, `fog`, `light-shaft`, `post`,
-`overlay`, `graphic`. The verifier skips it and lists it, with owner and role, in the frame evidence.
+There is no visual-only mesh registry and no way, in film code or in a package, to mark a scene mesh as exempt from the
+contact check. A drawn scene mesh is physical, whoever creates it (2026-12-05 review: a `createGraphicMesh` that any film
+could call reopened the exemption Scott banned, so it was removed before any film relied on it).
 
-The registration function lives in `packages/shared`, which is not a public export, and the film source gate
-(`tools/shot/package-picture.mjs`) rejects its registry key, so a film cannot mark a mesh visual. Assets cannot either:
-there is no `margo:contact = visual` tag. A Blender mesh that is drawn is physical.
+- Sky, clouds, fog, light shafts, post-process, text and lines draw as engine plugins, not scene meshes, so the verifier
+  never sees them.
+- A shot that draws only cards and graphics (a title, a chapter card, a map overlay) is declared by the trusted shot
+  configuration, `"graphicsOnly": true` in its shot file (`tools/shot/shot-file.mjs`), never by film source. For such a
+  shot `tools/shot/physical-frame.mjs` returns 0 surfaces only after confirming the frame draws no visible scene mesh
+  (geometry or mesh source); any world mesh fails with `A graphics-only shot draws a world mesh`. Every other shot still
+  needs a package verifier (`Missing solver boundary verifier for this scene`), and the verifier has no all-graphics
+  early return.
+- The frame evidence seals the declaration with the frame (`tools/shot/capture-record.mjs`): a 0-surface frame without
+  `graphicsOnly`, or a sealed frame with the flag added or dropped, fails; `encode.mjs` and the film manifest carry it.
+- The film gate (`tools/shot/package-picture.mjs`) constant-folds string concatenation, literal-only template literals,
+  `Array#join` and `concat` before matching any `margoengine.<name>.v<n>` registry key as a substring, and rejects a
+  `Symbol.for` or dynamic `import()` whose argument does not fold to a literal, symbol reflection
+  (`getOwnPropertySymbols`, `Reflect.ownKeys`) and any relative import into `packages/` or `shared/`.
 
-As built (2026-12-05): `packages/shared/visual-mesh.js` (`setVisualMesh(mesh, owner, role)`, key
-`margoengine.visual-meshes.v1`); the verifier skips a registered mesh, and a frame drawing only registered meshes is
-verified by their count (`tools/shot/physical-frame.mjs` does the same when no glTF model bound a verifier). The film
-gate refuses a relative import into `packages/` or `shared/` and every contact registry key as a string. The first
-package user is `@margoengine/materials/graphic` (`createGraphicMesh`), which Last Train's graphics pages draw with. The
-frame evidence counts visual meshes; it does not yet list their owners and roles.
-
-Consequence for explainers: ground planes, walls and panels built with `createMesh` in a film are physical-looking
-geometry. They become Blender assets with contact tags (a gallery floor is that scene's `fixed` anchor), or, if they are
-pure diagrams, a graphics package draws them as `graphic` overlays.
+Consequence for explainers and graphics pages: ground planes, walls, panels, plaster maps, model tracks, trees and houses
+built with `createMesh` in a film are physical-looking geometry. They become Blender assets with contact tags (a gallery
+floor is that scene's `fixed` anchor) or a package-owned physical surface; a shot showing only flat cards is declared
+`graphicsOnly` in its shot file.
 
 ## 5. B. Scattered instances grounded on terrain (`@margoengine/scatter/contact`)
 
@@ -183,8 +187,8 @@ Every drawn mesh object also needs `margo:collider = mesh` (the role tags requir
   every part on a path to them. No `fixed`.
 - `rocks`: `embedded`, `margo:embed`, target terrain, per instance.
 - Each `_lod0` / `_lod1` object: its own tags and points.
-- Explainers: the gallery floor and panels as a Blender scene with its own `fixed` floor (a separate physics world),
-  or as graphics-package overlays.
+- Explainers and graphics pages: the gallery floor, panels and diagram models as a Blender scene with its own `fixed`
+  floor (a separate physics world); card-only shots declared `graphicsOnly` in their shot files.
 
 ## Sources
 

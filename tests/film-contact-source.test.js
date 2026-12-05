@@ -30,6 +30,14 @@ test('film builds reject local geometry, contact decisions and pass flags throug
     ["import {setVisualMesh} from '../../packages/shared/visual-mesh.js';",/package-internal module/],
     ["export const k=Symbol.for('margoengine.visual-meshes.v1');",/contact registry/],
     ["export const k=globalThis[Symbol.for(`margoengine.verify-scene-contacts.v1`)];",/contact registry/],
+    ["export const k=Symbol.for('margoengine.'+'mesh-sources.v1');",/contact registry/],
+    ["const n='mesh';export const k=Symbol.for(`margoengine.${'ground'}-claims.v1`);",/contact registry/],
+    ["export const k=Symbol.for(['margoengine','scene-terrain-contacts','v1'].join('.'));",/contact registry/],
+    ["export const k=Symbol.for('margoengine.'.concat('model-collision-surfaces.v2'));",/contact registry/],
+    ["const p='margoengine.';export const k=Symbol.for(p+'mesh-sources.v1');",/computed registry key/],
+    ["export const s=Object.getOwnPropertySymbols(globalThis);",/symbol reflection/],
+    ["export const m=await import('../../'+'packages/shared/mesh-source.js');",/package-internal module|computed module import/],
+    ["export const m=await import(['..','..','packages','shared','x.js'].join('/'));",/package-internal module|computed module import/],
   ]){
     writeFileSync(file,src);
     assert.throws(()=>checkFilmContactSource(page),reason);

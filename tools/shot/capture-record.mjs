@@ -83,13 +83,21 @@ export function captureAuthority(store = accountStore) {
 export function frameSourceDigest(sources) {
   return createHash('sha256').update(JSON.stringify(sources)).digest('hex');
 }
+/** Solver coverage of a frame: physical surfaces checked, or 0 only for a frame of a graphics-only shot. */
+const covered = (frame) =>
+  Number.isSafeInteger(frame.physicalSurfaces) &&
+  (frame.physicalSurfaces >= 1 || (frame.physicalSurfaces === 0 && frame.graphicsOnly === true));
+/** What a frame's signature covers: a graphics-only frame also seals that declaration. */
+const sealed = (source, index, frame) =>
+  frame.graphicsOnly === true
+    ? [source, index, frame.sha256, frame.physicalSurfaces, 'graphics-only']
+    : [source, index, frame.sha256, frame.physicalSurfaces];
 export function frameEvidence(authority, source, frame) {
-  if (!Number.isSafeInteger(frame.physicalSurfaces) || frame.physicalSurfaces < 1)
-    throw Error('Missing solver coverage at capture');
+  if (!covered(frame)) throw Error('Missing solver coverage at capture');
   return {
     source,
     index: frame.index,
-    signature: authority.seal('frame', [source, frame.index, frame.sha256, frame.physicalSurfaces]),
+    signature: authority.seal('frame', sealed(source, frame.index, frame)),
   };
 }
 export function verifyFrameEvidence(authority, allowed, frame) {
@@ -99,11 +107,10 @@ export function verifyFrameEvidence(authority, allowed, frame) {
     !allowed.has(proof.source) ||
     !Number.isSafeInteger(proof.index) ||
     proof.index < 0 ||
-    !Number.isSafeInteger(frame.physicalSurfaces) ||
-    frame.physicalSurfaces < 1
+    !covered(frame)
   )
     throw Error('Missing solver capture evidence for ' + frame.file);
-  authority.verify('frame', [proof.source, proof.index, frame.sha256, frame.physicalSurfaces], proof.signature);
+  authority.verify('frame', sealed(proof.source, proof.index, frame), proof.signature);
 }
 export function sealFootage(record) {
   return { ...record, signature: captureAuthority().seal('footage', record) };

@@ -612,7 +612,7 @@ export async function encodeShot(
             const {sparkCalibrationFrame}=await import('./colour.mjs');
             const reference=sparkCalibrationFrame(frame.width,frame.height,file.index);
             if(!Buffer.from(frame.data).equals(reference))throw Error('Calibration frame differs from engine reference');
-          }else if(!(Number.isSafeInteger(file.physicalSurfaces)&&file.physicalSurfaces>0)){
+          }else if(!(Number.isSafeInteger(file.physicalSurfaces)&&(file.physicalSurfaces>0||(file.physicalSurfaces===0&&file.graphicsOnly===true)))){
             throw Error('Missing solver coverage for '+file.file);
           }
           if (createHash('sha256').update(frame.data).digest('hex') !== file.sha256)

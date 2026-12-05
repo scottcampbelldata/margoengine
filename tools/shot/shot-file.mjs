@@ -45,6 +45,7 @@ export const SHOT_DEFAULTS = Object.freeze({
   subject: null,
   stillLuma: null,
   hour: null,
+  graphicsOnly: false,
 });
 
 /**
@@ -120,6 +121,8 @@ export function validateShot(input) {
       'must be [width, height] in pixels, whole numbers from 16 to 8192 (a vertical short is [1080, 1920])',
     );
   if ('fps' in shot && !(whole(shot.fps, 1) && shot.fps <= 240)) add(at('fps'), 'must be a whole number from 1 to 240');
+  // A graphics-only shot (a title or chapter card) draws nothing in the world; the frame check confirms it each frame.
+  if ('graphicsOnly' in shot && typeof shot.graphicsOnly !== 'boolean') add(at('graphicsOnly'), 'must be true or false');
   if ('kind' in shot && !Object.hasOwn(SHOT_KINDS, shot.kind))
     add(
       at('kind'),

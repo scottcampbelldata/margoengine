@@ -26,8 +26,6 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
   if (!engine?.scene?.meshes || !engine.store?.hidden) throw Error('No Margo scene for frame collision verification');
   if (elapsed !== undefined && (!Number.isFinite(elapsed) || elapsed < 0)) throw Error('Invalid physical frame time');
   const sources = globalThis[Symbol.for('margoengine.mesh-sources.v1')];
-  // Meshes a package registered as drawn with no physical surface (shared/visual-mesh.js): skipped, never a receiver.
-  const visuals = globalThis[Symbol.for('margoengine.visual-meshes.v1')];
   const bindings = globalThis[Symbol.for('margoengine.model-collision-surfaces.v2')];
   // The drawn terrain bound by @margoengine/terrain/contact: the world anchor, met by samples that target its name.
   const terrain = globalThis[Symbol.for('margoengine.scene-terrain-contacts.v1')]?.get(engine);
@@ -42,8 +40,7 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
     fixed = new Set(),
     obligations = [],
     rolling = [];
-  let surfaces = 0,
-    graphics = 0;
+  let surfaces = 0;
   let physics;
   for (const mesh of engine.scene.meshes.values()) {
     let index = mesh.id;
@@ -51,10 +48,6 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
     if (index >= 0) continue;
     const source = sources?.get(mesh);
     if (!source && !mesh.geometry) continue;
-    if (visuals?.has(mesh)) {
-      graphics++;
-      continue;
-    }
     if (!source?.primitives?.length || source.model?.disposed)
       throw Error('Missing model-owned collision for drawn mesh ' + mesh.name);
     const { model } = source;
@@ -126,8 +119,6 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
       rolling.push({ model, records: groups[0], intent, name: mesh.name, matrix: source.primitives[0].node.matrix });
     } else throw Error('Missing supported model contact mode for ' + mesh.name);
   }
-  // A frame that draws only visual-only meshes (an explainer graphic) is verified as such: its count is theirs.
-  if (!surfaces && graphics && !ground) return graphics;
   if (!surfaces) throw Error('No physical surfaces verified on this frame');
   if (ground) fixed.add(ground);
   function connect(receiver, dependent) {

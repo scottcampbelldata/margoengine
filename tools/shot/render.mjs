@@ -247,6 +247,7 @@ export const shotStep = async ({
   overlay,
   gpu = false,
   sendPng,
+  graphicsOnly = false,
 }) => {
   const shot = globalThis.__margoShot;
   let result = null,
@@ -348,7 +349,7 @@ export const shotStep = async ({
       if (warmup) return { idle: true };
       throw new Error('the page stopped asking for frames (its loop ended; see the page errors)');
     }
-    const physicalProof = warmup ? null : globalThis.__margoCheckPhysicalFrame(shot.get(engine), canvas, time.seconds);
+    const physicalProof = warmup ? null : globalThis.__margoCheckPhysicalFrame(shot.get(engine), canvas, time.seconds, graphicsOnly);
     if (kept !== null && capture) {
       // capture() starts its copy before its first await, so the frame is read before the browser presents it.
       const [physicalSurfaces, { size, via, render, done }] = await Promise.all([
@@ -483,6 +484,7 @@ export const pageHooks = (shot, recordSky = false) => ({
   overlay: shot.page.overlay,
   recordSky,
   gpu: !!shot.jitter,
+  graphicsOnly: shot.graphicsOnly === true,
 });
 
 /**
@@ -690,6 +692,7 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
       if (result.size[0] !== shot.size[0] || result.size[1] !== shot.size[1])
         throw new Error(`frame ${kept} is ${result.size.join(' x ')}, not ${shot.size.join(' x ')}`);
       const record = { index: kept, time: frame.time - shot.from, sha256: result.sha256, physicalSurfaces:result.physicalSurfaces };
+      if (shot.graphicsOnly === true) record.graphicsOnly = true;
       if (write) record.capture = frameEvidence(authority,source,record);
       if (result.viewProjection) record.viewProjection = result.viewProjection;
       if (result.previousViewProjection) record.previousViewProjection = result.previousViewProjection;
