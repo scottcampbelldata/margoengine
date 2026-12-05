@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { Geometry } from '@margoengine/core';
 import { Scatter } from '@margoengine/scatter';
 import { GrassScatter, grassBladeRoots } from '@margoengine/scatter/grass';
-import { attachToScatter, bindScatterContacts, verifyScatterContacts } from '@margoengine/scatter/contact-check';
+import { CROWN_REACH, attachToScatter, bindScatterContacts, verifyScatterContacts } from '@margoengine/scatter/contact-check';
 import { bindTerrainContacts } from '@margoengine/terrain/contact';
 import { verifyGLTFSceneContacts } from '@margoengine/gltf/physics';
 import { checkPhysicalFrame } from '../tools/shot/physical-frame.mjs';
@@ -117,7 +117,7 @@ test('a grass clump meets the ground at every blade root the vertex stage builds
 
 test('a crown hangs on a drawn grounded stem instance, a hero mesh on its one-instance stem', async () => {
   const at = [10, 99.8, -4, 1, 0.7, UP, 1, 0];
-  // Both declare a reach far past what they draw: the bound is the trunk and crown the verifier read (8 m), never it.
+  // Both declare a reach far past what they draw: the bound is CROWN_REACH times the trunk the verifier read (16 m).
   const trunk = drew(new Scatter(box(8, 0.3), { count: 4, reach: 100 }), [at]);
   const crown = drew(new Scatter(box(3, 2), { count: 4, reach: 100 }), [at]);
   const engine = world(trunk, crown);
@@ -129,6 +129,20 @@ test('a crown hangs on a drawn grounded stem instance, a hero mesh on its one-in
   drew(crown, [at, [12, 99.8, -4, 1, 0, UP, 1, 0]]);
   await assert.rejects(check(engine), /does not hang inside a drawn grounded stem: scatter1 ring 0 instance 1/);
   drew(crown, [at]);
+  // A crown more than CROWN_REACH times its stem: a 3 m crown on a 1 m stem fails; its own size never widens the bound.
+  {
+    const stub = drew(new Scatter(box(1, 0.3), { count: 4, reach: 100 }), [at]),
+      fits = drew(new Scatter(box(1.5, 0.5), { count: 4, reach: 100 }), [at]),
+      big = drew(new Scatter(box(3, 2), { count: 4, reach: 100 }), [at]),
+      under = world(stub, fits),
+      small = world(stub, big);
+    bindScatterContacts(under, stub);
+    bindScatterContacts(under, fits, { on: stub });
+    assert.equal(await check(under), 2); // 1.5 m, inside twice the 1 m stem
+    bindScatterContacts(small, stub);
+    bindScatterContacts(small, big, { on: stub });
+    await assert.rejects(check(small), /does not hang inside a drawn grounded stem: scatter1 ring 0 instance 0/);
+  }
 
   // The hero's twigs: a mesh at the stem instance's own transform, its lowest point inside the stem's reach.
   const m = await (await import('@margoengine/scatter/read')).readScatter(engine, trunk);
@@ -152,14 +166,20 @@ test('a crown hangs on a drawn grounded stem instance, a hero mesh on its one-in
   twigs.matrix[13] -= 0.01;
   const fits = twigs.geometry,
     twig = (x, y) => new Geometry([-1, 2, -1, 1, 2, 1, x, y, 0], [0, 1, 0, 0, 1, 0, 0, 1, 0], [0, 1, 2]);
-  // A twig 9 m out, inside the 100 m declared reach but past the 8 m the stem and crown draw.
-  twigs.geometry = twig(9, 2);
+  assert.equal(CROWN_REACH, 2);
+  // A twig 17 m out, inside the 100 m declared reach but past twice the 8 m stem.
+  twigs.geometry = twig(17, 2);
   await assert.rejects(check(engine), /reaches outside its stem instance: Hero twigs/);
   // Its lowest vertices well inside, one upper vertex out: the whole mesh is bounded, not its lowest point.
-  twigs.geometry = twig(0, 9);
+  twigs.geometry = twig(0, 17);
   await assert.rejects(check(engine), /reaches outside its stem instance: Hero twigs/);
   // Below the stem's ground line.
   twigs.geometry = twig(0, -0.1);
+  await assert.rejects(check(engine), /reaches outside its stem instance: Hero twigs/);
+  // Measured by content: a twig that passed, then moved out in place, fails on the next check.
+  twigs.geometry = twig(1, 2);
+  assert.equal(await check(engine), 3);
+  twigs.geometry.vertices[12] = 17;
   await assert.rejects(check(engine), /reaches outside its stem instance: Hero twigs/);
   twigs.geometry = fits;
   assert.equal(await check(engine), 3);

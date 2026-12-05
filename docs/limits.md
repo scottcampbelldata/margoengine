@@ -1553,7 +1553,11 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
   and are not read. An attached scene mesh whose stem instance is culled is skipped only when its box lies wholly
   outside one of the engine camera's six planes; a second view with its own camera is not covered.
 - An attached instance or mesh must equal its stem instance's transform within 0.1 mm plus 1e-6 of each value, and
-  only its lowest point is tested against the stem's bounds (above its ground line, within its `reach`).
+  every vertex must lie at or above the stem's ground line and within `CROWN_REACH` (2) times the farthest vertex of
+  the stem's read-back rings (a declared `reach` only narrows it). The 2 is an engine bound against wrong-frame or
+  wrong-scale parts, not an allometric limit: Margo's conifers measure 1.002 to 1.46 (mountain pine); no published
+  crown-to-stem extent ratio was found. A plant whose crown reaches past twice its stem fails and needs a taller stem
+  mesh. Ring measurements are summed by content once per check (core's Geometry has no revision counter).
 - `alignToGround` instances are posed by their read-back tilt; every other instance must be upright within 1e-4.
 
 ## Geometry

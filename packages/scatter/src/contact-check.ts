@@ -13,10 +13,10 @@
 //   buried or tilted instance fails;
 // - a scatter bound `on` a grounded stem scatter (a crown drawn with the trunk's seed and reach) passes an instance only
 //   where the stem drew one with the same transform that passed, with every vertex inside the stem's bounds (at or
-//   above the stem's ground line, and no farther from the root than the stem's extent: the farthest vertex of the
-//   meshes the verifier itself read for the stem and the scatters hung on it, capped by the declared `reach`, so an
-//   option can narrow the bound but never widen it); `attachToScatter` does the same for a scene mesh hung on a
-//   one-instance stem scatter (a hero tree's twigs and needles, bounded by its trunk and crown rings);
+//   above the stem's ground line, and no farther from the root than `CROWN_REACH` times the farthest vertex of the
+//   stem's own read-back rings, never the hung part's, capped by the declared `reach`, so an option can narrow the
+//   bound but never widen it); `attachToScatter` does the same for a scene mesh hung on a one-instance stem scatter
+//   (a hero tree's twigs and needles);
 // - an attached scatter, a drawn scatter with no binding, no contact terrain, or zero instances checked while the
 //   draw commands drew some, all fail. The verifier is fixed on globalThis at load (`@margoengine/math/registry`) and
 //   the frame check (tools/shot/physical-frame.mjs) calls only its own import of it.
@@ -90,17 +90,30 @@ export function attachToScatter(mesh: { readonly geometry?: Geometry | null }, s
   attachments.set(mesh, engineRecord({ scatter }));
 }
 
-const levels = new WeakMap<object, { ring: Float64Array; box: Float64Array; far: number }>();
+const levels = new WeakMap<object, { ring: Float64Array; box: Float64Array; far: number; sum: string; run: number }>();
+/** The verifier call that last confirmed a cache entry's content: each geometry is summed once per frame check. */
+let run = 0;
+/** Two 32-bit FNV-1a style sums (different primes) over the vertex floats' bits, with the length: a content key. */
+function contentSum(v: Float32Array): string {
+  const bits = new Uint32Array(v.buffer, v.byteOffset, v.length);
+  let a = 0x811c9dc5,
+    b = 0x9e3779b9;
+  for (let i = 0; i < bits.length; i++) (a = Math.imul(a ^ bits[i], 0x01000193)), (b = Math.imul(b ^ bits[i], 0x85ebca6b));
+  return bits.length + ':' + (a >>> 0) + ':' + (b >>> 0);
+}
 /**
  * A ring mesh's lowest level (vertices within 1e-5 of the box's size of its lowest y) as a ground ring: the farthest
  * point from the level's centre in each of 8 sectors round it, else its one point; with the mesh's box and its farthest
- * vertex from the root, cached per vertex array (a geometry given new vertices is measured again).
+ * vertex from the root, cached by content (core's Geometry has no revision counter): vertices replaced or changed in
+ * place are measured again.
  */
 function level(geometry: Geometry) {
   const v = geometry.vertices;
   if (!v?.length) throw Error('A scatter ring mesh has no vertices');
   let found = levels.get(v);
-  if (found) return found;
+  if (found?.run === run) return found;
+  const sum = contentSum(v);
+  if (found?.sum === sum) return ((found.run = run), found);
   const box = Float64Array.of(Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity);
   let far = 0;
   for (let i = 0; i < v.length; i += 6) {
@@ -123,7 +136,7 @@ function level(geometry: Geometry) {
       s = Math.min(7, Math.floor(((Math.atan2(dz, dx) + Math.PI) / (2 * Math.PI)) * 8));
     if (!best[s] || d > best[s][3]) best[s] = [low[i], low[i + 1], low[i + 2], d];
   }
-  found = { ring: Float64Array.from(best.filter(Boolean).flatMap((p) => p.slice(0, 3))), box, far };
+  found = { ring: Float64Array.from(best.filter(Boolean).flatMap((p) => p.slice(0, 3))), box, far, sum, run };
   levels.set(v, found);
   return found;
 }
@@ -133,18 +146,30 @@ const same = (a: ArrayLike<number>, b: ArrayLike<number>, o = 0) => {
   return true;
 };
 
+/**
+ * How far past its stem a hung part may reach, as a multiple of the stem rings' farthest vertex from the root. An
+ * engine bound, not botany: it catches a part in the wrong frame or scale (a crown authored in world units, a hero mesh
+ * at the wrong scale), never a real crown. Measured on Margo's own conifer generator (`@margoengine/procedural/conifers`
+ * `coniferLevels`, seed 1, all 11 species): the crown rings' farthest vertex is 1.002 to 1.46 times the trunk's, the
+ * most for mountain pine, a shrub whose crown spreads wider than its stems stand. No published allometry gives a
+ * crown-to-stem extent: crown-width models are fitted to stem diameter and height (Pretzsch et al. 2015, Urban Forestry
+ * & Urban Greening 14(3):466-479, doi:10.1016/j.ufug.2015.04.006; Usoltsev et al., crown to stem diameter of 23
+ * Eurasian forest species), so 2 leaves room over the measured 1.46 without admitting a wrong-frame part.
+ */
+export const CROWN_REACH = 2;
+
 /** The farthest vertex from the root of any ring mesh of `rings`, as drawn (read back, never from options). */
 const extentOf = (rings: readonly ScatterReadRing[]) => rings.reduce((r, ring) => Math.max(r, level(ring.geometry).far), 0);
 
 /**
  * Whether every vertex of `geometry` lies within stem `stem`'s bounds in its ring mesh `stemMesh`: at or above the
- * stem's ground line, and no farther from the root than `extent` (geometry the verifier read), capped by the declared
- * reach. A `reach` option only narrows the bound.
+ * stem's ground line, and no farther from the root than `CROWN_REACH` times `extent` (the stem's own rings, which the
+ * verifier read; never the hung part's), capped by the declared reach. A `reach` option only narrows the bound.
  */
 function within(stem: Scatter, stemMesh: Geometry, geometry: Geometry, extent: number): boolean {
   const { box: own, far: reaches } = level(geometry),
     { box, far } = level(stemMesh),
-    bound = Math.min(extent, (stem.options as { reach?: number }).reach ?? Infinity);
+    bound = Math.min(CROWN_REACH * extent, (stem.options as { reach?: number }).reach ?? Infinity);
   return own[1] >= box[1] - 1e-5 * Math.max(far, 1e-6) && reaches <= bound * (1 + 1e-6);
 }
 
@@ -158,6 +183,7 @@ export async function verifyScatterContacts(engine: EngineKernel, { signal }: { 
   const scene = (engine as unknown as { scene?: { plugins?: ReadonlyMap<string, unknown>; meshes?: ReadonlyMap<number, SceneMesh> } })?.scene,
     store = (engine as unknown as { store?: { hidden: ArrayLike<boolean | number>; parents?: ArrayLike<number> } })?.store;
   if (!scene?.plugins || !scene.meshes || !store?.hidden) throw Error('No Margo scene for scatter contact verification');
+  run++;
   const terrain = terrains.get(engine),
     drawn: [string, Scatter][] = [];
   for (const [name, plugin] of scene.plugins)
@@ -177,8 +203,6 @@ export async function verifyScatterContacts(engine: EngineKernel, { signal }: { 
       { on } = bindings.get(scatter)!;
     const tilts = ((scatter.options as { alignToGround?: number }).alignToGround ?? 0) > 0,
       stemOf = on && passed.get(on);
-    // A hung scatter's own drawn rings join its stem's extent: a crown reaches past its trunk's tip.
-    if (stemOf) stemOf.extent = Math.max(stemOf.extent, extentOf(rings));
     let kept = 0,
       total = 0;
     for (const [r, { geometry, transforms: m, yaw, drawn: count }] of rings.entries()) {

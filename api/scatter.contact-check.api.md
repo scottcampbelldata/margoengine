@@ -6,6 +6,8 @@
 import { EngineKernel, Geometry, PbrMaterial } from "@margoengine/core";
 import { Engine, EnginePlugin, FrameGraph, PassContext } from "@margoengine/core/extension";
 
+export const CROWN_REACH = 2;
+
 export interface ScatterContactOptions {
     readonly on?: Scatter;
 }

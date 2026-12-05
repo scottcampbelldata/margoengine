@@ -1409,8 +1409,8 @@ contact terrain (`@margoengine/terrain/contact`):
 - `bindScatterContacts(engine, crowns, { on: trunks })` hangs a scatter on a grounded one placed with the same seed and
   `reach`: each crown instance passes only where the trunk scatter drew a grounded instance with the same transform and
   every vertex of the crown lies inside the trunk's bounds (at or above its ground line, and no farther from the root
-  than the farthest vertex of the trunk and crown rings the check read back; a `reach` option can narrow that bound, never
-  widen it);
+  than `CROWN_REACH` (2) times the farthest vertex of the trunk rings the check read back, never measured from the crown
+  itself; a `reach` option can narrow that bound, never widen it);
   `attachToScatter(mesh, stem)` does the same for a scene mesh on a one-instance stem scatter (a hero tree's twigs);
 - a drawn scatter with no binding, no contact terrain, or zero instances checked while its draw drew some, fails.
 
