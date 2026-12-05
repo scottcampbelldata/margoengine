@@ -1536,6 +1536,9 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
   axle, not along the track's up; on a grade the point moves along the rail and drops by `r (1 - cos(grade))`
   (0.17 mm for a 0.375 m wheel on 3 %). The check does not compare the wheelset's drawn pose with the `RailConsist`
   pose that drives it, and lateral wheelset motion across the rail head is not modelled.
+- `margo:contact = embedded` is met only against the contact terrain, straight down, within the one band
+  `GROUND_EMBED_MAX` (0.5 m); no asset sets its own depth, and an embedded object on a glTF receiver is refused (posed
+  overlap does not leave out an embedded band). Only the ground-line vertices are tested, not the buried volume.
 - A `margo:collider` on an object whose mesh has no positions, or non-finite ones, fails with TypeError code
   `margo-tag`.
 

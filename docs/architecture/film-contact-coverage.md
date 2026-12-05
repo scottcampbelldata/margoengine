@@ -141,8 +141,12 @@ film). A rooted instance uses the new `embedded` mode:
 The scatter package must choose `embed` at least `slope * ring radius` at each placement or reject the placement; the
 claim is checked, not assumed. Grass blades use one ring point (their root) and their generator's embed.
 
-The same mode serves glTF assets: `margo:contact = embedded`, `margo:embed = <metres>`, `margo:contactPoints` at ground
-line vertices, target terrain or another receiver. Instanced glTF rocks get one claim per instance.
+The same mode serves glTF assets. As built (2026-12-05, `packages/gltf/src/margo-tags.ts`): `margo:contact = embedded`,
+`margo:contactTargetModel = terrain`, `margo:contactPoints` at ground-line vertices with the direction `[0, -1, 0]`;
+there is no `margo:embed` (refused): every embedded object is met within the one engine band `GROUND_EMBED_MAX`, the
+claim code's cast from each posed vertex. Instanced glTF rocks get one ring per instance (each instance's own posed
+vertices), and an embedded object reaches the anchor through the terrain. Only the terrain receives an embedded
+object: a glTF receiver would need posed-overlap testing to leave out the embedded band, which is not built.
 
 As built (2026-12-05): `packages/shared/ground-claim.js` (`setGroundClaim(mesh, owner, ring)`, key
 `margoengine.ground-claims.v1`). A claim is a ring of mesh-local points and carries no tolerance: the verifier requires
@@ -175,8 +179,7 @@ binds every stand's trunks, its crowns `on` them and each hero's twig and needle
 
 Frame check: `checkPhysicalFrame` always requires the scatter verifier beside the scene verifier, imports
 `@margoengine/scatter/contact-check` itself by its served URL (`packageVerifierUrls().scatter`), checks the installed
-global is that function and adds its count to the surfaces. Still open: the `margo:contact = embedded` glTF tag, the
-scatters other packages attach (KB-SCATTER-CONTACTBIND1), and an embed at least the ring radius times the slope
+global is that function and adds its count to the surfaces. Still open: the scatters other packages attach (KB-SCATTER-CONTACTBIND1), and an embed at least the ring radius times the slope
 (KB-SCATTER-EMBED1).
 
 ## 6. D. Rail-driven movers (`@margoengine/cinematic/rail` contact binding)

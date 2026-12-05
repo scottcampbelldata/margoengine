@@ -147,7 +147,7 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
         throw Error(`Missing committed sweep coverage at ${mesh.name}: got ${stepCount} steps, expected ${expected ?? 'at least 1'}`);
       dynamic.push({ records, name: mesh.name });
     } else if (
-      ['supported', 'attached'].includes(intent?.mode) &&
+      ['supported', 'attached', 'embedded'].includes(intent?.mode) &&
       Array.isArray(intent.samples) &&
       intent.samples.length
     ) {
@@ -203,6 +203,19 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
       const valid = Number.isInteger(primitive) && record && 3 * local + 2 < record.positions.length &&
         Array.isArray(direction) && direction.length === 3 && direction.every(Number.isFinite) &&
         Math.abs(Math.hypot(...direction) - 1) <= 1e-5;
+      if (intent.mode === 'embedded') {
+        // Rooted in the drawn ground at a ground-line vertex, each instance at its own posed vertex: the ground stands
+        // 0 to GROUND_EMBED_MAX above it, as for a package's ground claim. Only the terrain receives an embedded object.
+        if (!terrain) throw Error('Unresolved ground claim for ' + name + ': the scene has no contact terrain');
+        if (!valid || target?.model !== terrain.name || target.node !== undefined || target.name !== undefined ||
+          target.instance !== undefined || direction[0] !== 0 || direction[1] !== -1 || direction[2] !== 0)
+          throw Error('Unresolved physical contact for ' + name);
+        const p = record.positions;
+        if (!terrain.witness([p[3 * local], p[3 * local + 1] + GROUND_EMBED_MAX, p[3 * local + 2]], direction, GROUND_EMBED_MAX))
+          throw Error('Missing embedded contact with the terrain at ' + name + ' vertex ' + vertex);
+        connect(ground, records);
+        continue;
+      }
       if (terrain && target?.model === terrain.name) {
         if (!valid || target.node !== undefined || target.name !== undefined || target.instance !== undefined)
           throw Error('Unresolved physical contact for ' + name);

@@ -159,7 +159,7 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
     lightList: Json[] = [],
     cameraList: Json[] = [],
     scripts: MargoScriptUse[] = [];
-  const contactRoles = new Set(['fixed', 'supported', 'attached', 'dynamic', 'rolling']);
+  const contactRoles = new Set(['fixed', 'supported', 'attached', 'dynamic', 'rolling', 'embedded']);
   const namedMeshes = new Map<string, number | null>();
   for (const [index, entry] of nodes.entries()) {
     if (typeof entry.name === 'string' && typeof entry.mesh === 'number')
@@ -509,6 +509,10 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
           if (instance !== undefined && !(Number.isSafeInteger(instance) && (instance as number) >= 0))
             bad('margo:contactTargetInstance', 'an instance index of at least 0');
           let goal: Json;
+          // An embedded object (a buried boulder base, a footing) is rooted in the drawn terrain at its ground-line
+          // vertices, met straight down within the engine's one embed band (GROUND_EMBED_MAX), never a per-asset depth.
+          if (role === 'embedded' && (model !== 'terrain' || values[k + 3] !== 0 || values[k + 4] !== -1 || values[k + 5] !== 0))
+            bad('margo:contactPoints', 'ground-line vertices with the direction [0, -1, 0] and margo:contactTargetModel = terrain on an embedded object');
           if (model === 'terrain') {
             if (name !== undefined || instance !== undefined)
               bad('margo:contactTarget', 'unset on a contact with the terrain (it has no objects)');
@@ -533,9 +537,11 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
         margo!.contact = { mode: role, samples };
       }
     }
-    if (role !== 'supported' && role !== 'attached' && role !== 'rolling' &&
+    // No asset carries its own embed depth: an embedded object is met within the engine's one band (GROUND_EMBED_MAX).
+    if (props['margo:embed'] !== undefined) bad('margo:embed', "unset: the engine's one embed band applies to every embedded object");
+    if (role !== 'supported' && role !== 'attached' && role !== 'rolling' && role !== 'embedded' &&
       (points !== undefined || target !== undefined || targetModel !== undefined || targetInstance !== undefined))
-      bad('margo:contactTarget', 'on a supported or attached object');
+      bad('margo:contactTarget', 'on a supported, attached or embedded object');
     if (role !== 'rolling')
       for (const key of ['margo:contactSurface', 'margo:treads', 'margo:axle'])
         if (props[key] !== undefined) bad(key, 'on an object with margo:contact = rolling');
