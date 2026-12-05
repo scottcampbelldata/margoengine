@@ -194,6 +194,29 @@ test('a crown hangs on a drawn grounded stem instance, a hero mesh on its one-in
   await assert.rejects(check(engine), /attachment was not issued by its package/);
 });
 
+test('a ring mesh given new vertices while the check awaits a readback is measured again', async () => {
+  const shared = box(),
+    first = drew(new Scatter(shared, { count: 4 }), [[10, 99.8, -4, 1, 0, UP, 1, 0]]),
+    second = drew(new Scatter(shared, { count: 4 }), [[10, 99.8, -4, 1, 0, UP, 1, 0]]),
+    engine = world(first, second);
+  bindScatterContacts(engine, first);
+  bindScatterContacts(engine, second);
+  assert.equal(await check(engine), 2);
+  // During the second scatter's readback the shared mesh is lifted 1 m: its ring now floats.
+  const lifted = Float32Array.from(shared.vertices, (x, i) => (i % 6 === 1 ? x + 1 : x)),
+    submit = device.queue.submit;
+  let submits = 0;
+  device.queue.submit = (...args) => {
+    if (++submits === 2) shared.vertices = lifted;
+    return submit.apply(device.queue, args);
+  };
+  try {
+    await assert.rejects(check(engine), /Missing embedded contact with the terrain at scatter scatter1 ring 0 instance 0/);
+  } finally {
+    device.queue.submit = submit;
+  }
+});
+
 test('the frame check runs the scatter verifier it imported itself and refuses a forged one', async () => {
   const trunk = drew(new Scatter(box(), { count: 4 }), [[10, 99.8, -4, 1, 0, UP, 1, 0]]);
   const engine = world(trunk);

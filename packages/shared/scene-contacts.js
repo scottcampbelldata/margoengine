@@ -47,12 +47,13 @@ function localBox(geometry) {
 export function verifyGLTFSceneContacts(engine, elapsed) {
   if (!engine?.scene?.meshes || !engine.store?.hidden) throw Error('No Margo scene for frame collision verification');
   if (elapsed !== undefined && (!Number.isFinite(elapsed) || elapsed < 0)) throw Error('Invalid physical frame time');
-  const sources = globalThis[Symbol.for('margoengine.mesh-sources.v1')];
+  // Each slot through the registry: one it did not define (a forged map seeded before any package loaded) throws.
+  const sources = engineRegistry(Symbol.for('margoengine.mesh-sources.v1'));
   // Meshes a package rooted in the terrain (shared/ground-claim.js): each issued claim is met against the contact terrain.
   const claimed = [];
-  const bindings = globalThis[Symbol.for('margoengine.model-collision-surfaces.v2')];
+  const bindings = engineRegistry(Symbol.for('margoengine.model-collision-surfaces.v2'));
   // The drawn terrain bound by @margoengine/terrain/contact: the world anchor, met by samples that target its name.
-  const terrain = globalThis[Symbol.for('margoengine.scene-terrain-contacts.v1')]?.get(engine);
+  const terrain = engineRegistry(Symbol.for('margoengine.scene-terrain-contacts.v1')).get(engine);
   const ground = terrain ? [] : undefined;
   const synced = new Set(),
     models = new Map(),

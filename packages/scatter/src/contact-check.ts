@@ -90,18 +90,19 @@ export function attachToScatter(mesh: { readonly geometry?: Geometry | null }, s
   attachments.set(mesh, engineRecord({ scatter }));
 }
 
-const levels = new WeakMap<Geometry, { ring: Float64Array; box: Float64Array; far: number; run: number }>();
+const levels = new WeakMap<Geometry, { ring: Float64Array; box: Float64Array; far: number; run: number; v: object }>();
 /** The current verifier call: each geometry is measured once per frame check, so a change between checks is seen. */
 let run = 0;
 /**
  * A ring mesh's lowest level (vertices within 1e-5 of the box's size of its lowest y) as a ground ring: the farthest
  * point from the level's centre in each of 8 sectors round it, else its one point; with the mesh's box and its farthest
- * vertex from the root, measured once per frame check (a content key would cost the same linear pass and could collide).
+ * vertex from the root, measured once per frame check and again whenever the geometry holds another vertex array (one
+ * swapped in while the check awaited a readback); a content key would cost the same linear pass and could collide.
  */
 function level(geometry: Geometry) {
-  let found = levels.get(geometry);
-  if (found?.run === run) return found;
   const v = geometry.vertices;
+  let found = levels.get(geometry);
+  if (found?.run === run && found.v === v) return found;
   if (!v?.length) throw Error('A scatter ring mesh has no vertices');
   const box = Float64Array.of(Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity);
   let far = 0;
@@ -125,7 +126,7 @@ function level(geometry: Geometry) {
       s = Math.min(7, Math.floor(((Math.atan2(dz, dx) + Math.PI) / (2 * Math.PI)) * 8));
     if (!best[s] || d > best[s][3]) best[s] = [low[i], low[i + 1], low[i + 2], d];
   }
-  found = { ring: Float64Array.from(best.filter(Boolean).flatMap((p) => p.slice(0, 3))), box, far, run };
+  found = { ring: Float64Array.from(best.filter(Boolean).flatMap((p) => p.slice(0, 3))), box, far, run, v };
   levels.set(geometry, found);
   return found;
 }
