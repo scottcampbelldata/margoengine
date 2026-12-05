@@ -90,30 +90,19 @@ export function attachToScatter(mesh: { readonly geometry?: Geometry | null }, s
   attachments.set(mesh, engineRecord({ scatter }));
 }
 
-const levels = new WeakMap<object, { ring: Float64Array; box: Float64Array; far: number; sum: string; run: number }>();
-/** The verifier call that last confirmed a cache entry's content: each geometry is summed once per frame check. */
+const levels = new WeakMap<Geometry, { ring: Float64Array; box: Float64Array; far: number; run: number }>();
+/** The current verifier call: each geometry is measured once per frame check, so a change between checks is seen. */
 let run = 0;
-/** Two 32-bit FNV-1a style sums (different primes) over the vertex floats' bits, with the length: a content key. */
-function contentSum(v: Float32Array): string {
-  const bits = new Uint32Array(v.buffer, v.byteOffset, v.length);
-  let a = 0x811c9dc5,
-    b = 0x9e3779b9;
-  for (let i = 0; i < bits.length; i++) (a = Math.imul(a ^ bits[i], 0x01000193)), (b = Math.imul(b ^ bits[i], 0x85ebca6b));
-  return bits.length + ':' + (a >>> 0) + ':' + (b >>> 0);
-}
 /**
  * A ring mesh's lowest level (vertices within 1e-5 of the box's size of its lowest y) as a ground ring: the farthest
  * point from the level's centre in each of 8 sectors round it, else its one point; with the mesh's box and its farthest
- * vertex from the root, cached by content (core's Geometry has no revision counter): vertices replaced or changed in
- * place are measured again.
+ * vertex from the root, measured once per frame check (a content key would cost the same linear pass and could collide).
  */
 function level(geometry: Geometry) {
+  let found = levels.get(geometry);
+  if (found?.run === run) return found;
   const v = geometry.vertices;
   if (!v?.length) throw Error('A scatter ring mesh has no vertices');
-  let found = levels.get(v);
-  if (found?.run === run) return found;
-  const sum = contentSum(v);
-  if (found?.sum === sum) return ((found.run = run), found);
   const box = Float64Array.of(Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity);
   let far = 0;
   for (let i = 0; i < v.length; i += 6) {
@@ -136,8 +125,8 @@ function level(geometry: Geometry) {
       s = Math.min(7, Math.floor(((Math.atan2(dz, dx) + Math.PI) / (2 * Math.PI)) * 8));
     if (!best[s] || d > best[s][3]) best[s] = [low[i], low[i + 1], low[i + 2], d];
   }
-  found = { ring: Float64Array.from(best.filter(Boolean).flatMap((p) => p.slice(0, 3))), box, far, sum, run };
-  levels.set(v, found);
+  found = { ring: Float64Array.from(best.filter(Boolean).flatMap((p) => p.slice(0, 3))), box, far, run };
+  levels.set(geometry, found);
   return found;
 }
 
