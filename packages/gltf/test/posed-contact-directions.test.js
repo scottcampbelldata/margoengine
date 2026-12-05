@@ -31,12 +31,12 @@ function turn(yaw, pitch) {
  * A car floor (the fixed anchor), a seat on it and a plate on the seat's +z side, all posed by one world matrix, each
  * contact 2.9 mm off its receiver along its local direction (inside the witness window; `plateGap` moves the plate).
  */
-function check(rotation, translation = [40, 3, -12], plateGap = 0.0029, seatAt = [0, 0, 0]) {
+function check(rotation, translation = [40, 3, -12], plateGap = 0.0029, seatAt = [0, 0, 0], plateLow = 0.1) {
   const parts = [
     { name: 'Floor', ...box([-1, -0.2, -1], [1, 0, 1]), contact: { mode: 'fixed' } },
     { name: 'Seat', ...box([-0.5 + seatAt[0], 0.0029 + seatAt[1], -0.5 + seatAt[2]], [0.5 + seatAt[0], 0.5 + seatAt[1], 0.5 + seatAt[2]]), contact: { mode: 'supported',
       samples: [0, 1, 4, 5].map((vertex) => ({ primitive: 0, vertex, target: { node: 0 }, direction: [0, -1, 0] })) } },
-    { name: 'Plate', ...box([-0.3 + seatAt[0], 0.1 + seatAt[1], 0.5 + plateGap + seatAt[2]], [0.3 + seatAt[0], 0.4 + seatAt[1], 0.6 + seatAt[2]]), contact: { mode: 'attached',
+    { name: 'Plate', ...box([-0.3 + seatAt[0], plateLow + seatAt[1], 0.5 + plateGap + seatAt[2]], [0.3 + seatAt[0], 0.4 + seatAt[1], 0.6 + seatAt[2]]), contact: { mode: 'attached',
       samples: [0, 2, 4, 6].map((vertex) => ({ primitive: 0, vertex, target: { node: 1 }, direction: [0, 0, -1] })) } },
   ];
   const asset = new GLTFAsset({
@@ -110,4 +110,21 @@ test('a contact on the edge of its receiver holds wherever the model stands: the
       if (audit.misses.length) failures.push(`yaw ${yaw} at ${at}: ${audit.misses[0].message}`);
     }
   assert.deepEqual(failures, []);
+});
+
+test('a contact level with the edge of its receiver across a gap holds far from the world zero (KB-CONTACT-KERNELFAR1)', async () => {
+  await Physics.load();
+  // The plate's lower bearing vertices sit level with the seat face's bottom edge, 2.4 mm in front of it: the witness
+  // ray runs along the edge. Posed float32 positions round the plate and the seat apart by up to a step (0.12 mm at
+  // 1.4 km), so the exact ray can pass just outside the edge; the verdict must not depend on that rounding.
+  const failures = [];
+  for (const yaw of [0, 17, 34, 90, 123, 180, 251])
+    for (const at of [[0, 0, 0], [279.85, 1382.16, -231.34], [-4100.3, 512.7, 2900.9]]) {
+      const { audit } = check(turn(yaw, yaw % 2 ? 2 : 0), at, 0.0024, undefined, 0.0029);
+      if (audit.misses.length) failures.push(`yaw ${yaw} at ${at}: ${audit.misses[0].message}`);
+    }
+  assert.deepEqual(failures, []);
+  // A plate whose bearing vertices sit 2 mm under that edge still misses, near the zero and far from it.
+  for (const at of [[0, 0, 0], [279.85, 1382.16, -231.34]])
+    assert.equal(check(turn(34, 2), at, 0.0024, undefined, 0.0009).audit.misses.length, 2, String(at));
 });

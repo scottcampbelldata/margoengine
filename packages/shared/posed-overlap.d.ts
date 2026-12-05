@@ -25,5 +25,5 @@ export function verifyPosedOverlap(
 ): void;
 /** The distance within which a posed vertex counts as on a surface: 0.1 mm, or 8 float32 steps at its largest coordinate. */
 export function surfaceTolerance(point: ArrayLike<number>): number;
-/** Whether `point` lies on a front face of `record` facing back along `direction`, within surfaceTolerance. */
-export function touchesFacingSurface(record: PosedSurface, point: ArrayLike<number>, direction: readonly number[]): boolean;
+/** Whether the witness segment from `origin` along unit `direction` for `far` metres passes within surfaceTolerance of a front face of `record` facing back along `direction`. */
+export function witnessTouchesFacingSurface(record: PosedSurface, origin: ArrayLike<number>, direction: readonly number[], far: number): boolean;

@@ -1209,12 +1209,17 @@ pub extern "C" fn pair_distance(a: u32, b: u32) -> i32 {
 /// or a collider that is gone.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
-pub extern "C" fn collider_ray(collider: u32, ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, max: f32, solid: u32) -> i32 {
-    let Some((origin, dir, _)) = ray_args(ox, oy, oz, dx, dy, dz, 0, u32::MAX, crate::world::NONE, crate::world::NONE) else { return -1 };
+pub extern "C" fn collider_ray(collider: u32, ox: f64, oy: f64, oz: f64, dx: f32, dy: f32, dz: f32, max: f32, solid: u32) -> i32 {
+    // The origin comes in doubles (scene minus the world's zero): a triangle mesh is met from it in doubles
+    // (`World::ray_collider_at`), so a collider far from the world's zero is not missed by rounding the origin to f32.
+    if !(ox.is_finite() && oy.is_finite() && oz.is_finite() && (ox as f32).is_finite() && (oy as f32).is_finite() && (oz as f32).is_finite()) {
+        return -1;
+    }
+    let Some((origin, dir, _)) = ray_args(ox as f32, oy as f32, oz as f32, dx, dy, dz, 0, u32::MAX, crate::world::NONE, crate::world::NONE) else { return -1 };
     if !collider_alive(collider) {
         return -1;
     }
-    match world().ray_collider(collider as usize, origin, dir, max, solid != 0) {
+    match world().ray_collider_at(collider as usize, [ox, oy, oz], dir, max, solid != 0) {
         Some(hit) => {
             write_hit(0, collider, hit, origin, dir);
             1

@@ -1,4 +1,4 @@
-import { hitsDrawnSolverContact, hitsPosedSurface, touchesFacingSurface, verifyPosedOverlap } from './posed-overlap.js';
+import { hitsDrawnSolverContact, hitsPosedSurface, verifyPosedOverlap, witnessTouchesFacingSurface } from './posed-overlap.js';
 import { contactDirection, contactWitnessDistance, contactWitnessFacesSource, contactWitnessOrigin } from './contact-witness.js';
 import { GROUND_EMBED_MAX, groundClaim } from './ground-claim.js';
 import { engineRegistry, isEngineRecord } from '@margoengine/math/registry';
@@ -316,13 +316,9 @@ function checkSceneContacts(engine, elapsed, audit) {
         }),
       ) ||
         // A vertex on its receiver's edge or corner, or a cast that meets the receiver on an edge between a facing face
-        // and one turned away: rounding sends the ray to either side, so the verdict is taken from the faces at the
-        // point itself (the vertex, or where the solver ray meets the receiver), facing the source within tolerance.
-        receivers.some((r) => touchesFacingSurface(r, record.positions.subarray(3 * local, 3 * local + 3), world) ||
-          r.body.colliders.some((c) => {
-            const hit = record.physics.raycastCollider(c, origin, world, { maxDistance: contactWitnessDistance, solid: false });
-            return hit && touchesFacingSurface(r, origin.map((v, a) => v + hit.distance * world[a]), world);
-          }));
+        // and one turned away: rounding sends the ray to either side, so the verdict is taken from the faces the
+        // witness segment passes within the float32 tolerance of, facing the source (KB-CONTACT-EDGE1, KB-CONTACT-KERNELFAR1).
+        receivers.some((r) => witnessTouchesFacingSurface(r, origin, world, contactWitnessDistance));
       if (!touching) {
         const point = Array.from(record.positions.slice(3 * local, 3 * local + 3));
         const gap = gapAlong(point, world, (start, d) => receivers.some((r) => r.body.colliders.some((c) => {

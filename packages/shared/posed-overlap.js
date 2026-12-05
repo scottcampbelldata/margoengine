@@ -88,13 +88,46 @@ export function surfaceTolerance(point) {
 }
 
 /**
- * Whether the posed vertex `point` lies on a front face of `record` facing back along `direction`, within
- * surfaceTolerance: the contact a witness ray cannot see when the vertex sits on the face's edge or corner, where a ray
- * through it rounds to either side (Ericson, Real-Time Collision Detection, 2004, section 5.1.5, closest point on a
- * triangle).
+ * Whether the witness segment from `origin` along unit `direction` for `far` metres passes within surfaceTolerance of a
+ * front face of `record` facing back along `direction`. Posed positions are float32, so far from the world zero a
+ * vertex authored exactly on another mesh's face edge is posed up to a step off it, and an exact ray through that edge
+ * misses by that step (KB-CONTACT-KERNELFAR1). The segment-to-triangle distance is the smaller of the crossing (zero)
+ * and the endpoint and edge distances (Ericson, Real-Time Collision Detection, 2004, sections 5.1.5 and 5.1.9).
  */
-export function touchesFacingSurface(record, point, direction) {
-  return nearbyFacingTriangle(record, point, direction, surfaceTolerance(point));
+export function witnessTouchesFacingSurface(record, origin, direction, far) {
+  const end = origin.map((v, a) => v + far * direction[a]);
+  const reach = Math.max(surfaceTolerance(origin), surfaceTolerance(end));
+  const low = origin.map((v, a) => Math.min(v, end[a]) - reach), high = origin.map((v, a) => Math.max(v, end[a]) + reach);
+  return hierarchy(record).shapecast({
+    intersectsBounds: ({ min, max }) => low.every((v, i) => v <= max[i] && high[i] >= min[i]),
+    intersectsTriangle: ({ a, b, c }) => {
+      const n = cross(diff(b, a), diff(c, a)), length = Math.hypot(...n);
+      return length > 0 && dot(n, direction) < -0.5 * length && segmentTriangleDistance(origin, end, a, b, c, n) <= reach;
+    },
+  });
+}
+
+function segmentTriangleDistance(p, q, a, b, c, n) {
+  const dp = dot(diff(p, a), n), dq = dot(diff(q, a), n);
+  if (dp * dq <= 0 && dp !== dq) {
+    const t = dp / (dp - dq), x = p.map((v, i) => v + t * (q[i] - v));
+    if ([[a, b], [b, c], [c, a]].every(([u, v]) => dot(cross(diff(v, u), diff(x, u)), n) >= 0)) return 0;
+  }
+  const face = new Triangle(), closest = face.a.clone(), point = face.a.clone();
+  face.a.fromArray(a); face.b.fromArray(b); face.c.fromArray(c);
+  const toFace = (x) => face.closestPointToPoint(point.fromArray(x), closest).distanceTo(point);
+  return Math.min(toFace(p), toFace(q), segments(p, q, a, b), segments(p, q, b, c), segments(p, q, c, a));
+}
+
+// Closest distance between segments p1q1 and p2q2 (Ericson 2004, section 5.1.9).
+function segments(p1, q1, p2, q2) {
+  const d1 = diff(q1, p1), d2 = diff(q2, p2), r = diff(p1, p2);
+  const a = dot(d1, d1), e = dot(d2, d2), f = dot(d2, r), c = dot(d1, r), b = dot(d1, d2), den = a * e - b * b;
+  const clamp = (x) => Math.min(1, Math.max(0, x));
+  let s = den > 0 ? clamp((b * f - c * e) / den) : 0;
+  let t = (b * s + f) / e;
+  if (t < 0) { t = 0; s = clamp(-c / a); } else if (t > 1) { t = 1; s = clamp((b - c) / a); }
+  return Math.hypot(...[0, 1, 2].map((i) => p1[i] + d1[i] * s - (p2[i] + d2[i] * t)));
 }
 
 function nearbyFacingTriangle(record, point, direction, reach = tolerance) {

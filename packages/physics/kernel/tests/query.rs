@@ -425,3 +425,55 @@ fn a_query_with_no_group_test_sees_a_collider_whose_filter_is_zero() {
     assert_eq!(ray(NO_GROUPS), Some(c), "no group test sees it");
     assert_eq!(ray(0), None, "a group test with every group does not meet a filter of 0");
 }
+
+/// One triangle at `at` (f32 corners, as a posed contact surface stores them) and the f64 points along its open edge a-b.
+fn edge_rays(at: [f64; 3]) -> (World, usize, Vec<[f64; 3]>) {
+    let mut w = world();
+    let corner = |dx: f64, dz: f64| v3((at[0] + dx) as f32, at[1] as f32, (at[2] + dz) as f32);
+    let (a, b, c) = (corner(0.0, 0.0), corner(0.31, 0.0), corner(0.07, 0.23));
+    assert!(w.begin_mesh(3, 1));
+    let [_, v0, t0, _, _] = w.header().mesh_rows;
+    for (i, &p) in [a, b, c].iter().enumerate() {
+        w.set_v(MESH_VERTEX_X, v0 as usize + i, p);
+    }
+    for (k, corner) in [0u32, 1, 2].iter().enumerate() {
+        w.set_u(TRIANGLE_A + k, t0 as usize, *corner);
+        w.set_u(TRIANGLE_ACROSS_0 + k, t0 as usize, NONE);
+    }
+    let mesh = w.end_mesh(3, 1, 0);
+    assert!(mesh >= 0);
+    let body = fixed(&mut w, v3(0.0, 0.0, 0.0), Q::IDENTITY);
+    let collider = w.add_collider(body, SHAPE_TRIMESH, [mesh as f32, 0.0, 0.0], [0.0; 3], ID, 0.0).unwrap() as usize;
+    // Points on the edge in doubles, from its f32 corners: where a contact vertex resting on the edge lies.
+    let edge = (0..200).map(|i| {
+        let s = 0.02 + 0.96 * i as f64 / 199.0;
+        [a.x as f64 + s * (b.x - a.x) as f64, a.y as f64, a.z as f64 + s * (b.z - a.z) as f64]
+    });
+    (w, collider, edge.collect())
+}
+
+#[test]
+fn a_ray_through_a_mesh_edge_hits_as_well_far_from_the_world_zero_as_beside_it() {
+    // A contact witness: from 2 mm behind a point on the triangle's outer edge, 5 mm along a slanted direction.
+    let d = v3(0.3, -1.0, 0.2);
+    let d = d.scale(1.0 / sqrt(d.dot(d)));
+    let (dx, dy, dz) = (d.x as f64, d.y as f64, d.z as f64);
+    let mut rounded_misses = 0;
+    for at in [[0.25, 0.5, -0.75], [279.85, 1382.16, -231.34], [-4100.3, 512.7, 2900.9]] {
+        let (w, c, points) = edge_rays(at);
+        for p in &points {
+            let o = [p[0] - 0.002 * dx, p[1] - 0.002 * dy, p[2] - 0.002 * dz];
+            let hit = w.ray_collider_at(c, o, d, 0.005, false);
+            assert!(hit.is_some_and(|h| (h.t - 0.002).abs() < 1e-4), "{at:?}: the ray through {p:?} missed: {hit:?}");
+            // The f32 ray of the same origin (what collider_ray took before) is lost on the edge far from zero.
+            if at[1] > 1000.0 && w.ray_collider(c, v3(o[0] as f32, o[1] as f32, o[2] as f32), d, 0.005, false).is_none() {
+                rounded_misses += 1;
+            }
+        }
+        // A ray that passes the edge by a tenth of a millimetre still misses, wherever the mesh stands.
+        let p = points[100];
+        let o = [p[0] - 0.002 * dx, p[1] - 0.002 * dy, p[2] - 0.002 * dz - 1e-4];
+        assert!(w.ray_collider_at(c, o, d, 0.005, false).is_none(), "{at:?}: a ray outside the edge hit");
+    }
+    assert!(rounded_misses > 0, "the f32 origin no longer loses edge rays at 1.4 km; this test no longer shows the cause");
+}

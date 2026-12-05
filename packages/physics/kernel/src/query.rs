@@ -438,6 +438,77 @@ pub fn ray_triangle(o: V3, d: V3, [a, b, c]: [V3; 3], max: f32) -> Option<RayHit
     Some(RayHit { t, normal: if n.dot(d) > 0.0 { n.scale(-1.0) } else { n } })
 }
 
+/// A ray with an f64 origin against a triangle of f32 corners, either side, from 0 to `max`, in doubles: the corners are
+/// taken relative to the origin before any product, so a mesh far from its world's zero is met as finely as one beside it
+/// (the f32 origin rounded 15 to 60 micrometres at 1.4 km and missed triangles whose edge the ray passes through). The
+/// edge test is conservative by the error bound of that arithmetic, the triangle's corners widened by 16 f64 roundings
+/// at the largest coordinate in play, as Woop, Benthin and Wald (JCGT 2013, "Watertight ray/triangle intersection")
+/// bound their edge functions: a ray through an edge is not lost to rounding, and nothing a nanometre off is gained.
+pub fn ray_triangle_f64(o: [f64; 3], d: [f64; 3], [a, b, c]: [V3; 3], max: f64) -> Option<RayHit> {
+    let rel = |v: V3| [v.x as f64 - o[0], v.y as f64 - o[1], v.z as f64 - o[2]];
+    let (a, b, c) = (rel(a), rel(b), rel(c));
+    let sub = |p: [f64; 3], q: [f64; 3]| [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+    let cross = |p: [f64; 3], q: [f64; 3]| [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+    let dot = |p: [f64; 3], q: [f64; 3]| p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+    let (e1, e2) = (sub(b, a), sub(c, a));
+    let n = cross(e1, e2);
+    // Moller and Trumbore (1997) with the origin at zero: s = -a.
+    let s = [-a[0], -a[1], -a[2]];
+    let p = cross(d, e2);
+    let q = cross(s, e1);
+    let det = dot(e1, p);
+    if det == 0.0 {
+        return None;
+    }
+    let (u, v) = (dot(s, p) / det, dot(d, q) / det);
+    // The positional error of the corners relative to the origin, in barycentric units of this triangle's least height.
+    let scale = [o[0], o[1], o[2]].iter().fold(1.0f64, |m, x| if x.abs() > m { x.abs() } else { m });
+    let area2 = sqrt64(dot(n, n));
+    let longest = [e1, e2, sub(c, b)].iter().fold(0.0f64, |m, e| { let l = sqrt64(dot(*e, *e)); if l > m { l } else { m } });
+    if !(area2 > 0.0 && longest > 0.0) {
+        return None;
+    }
+    let slack = 16.0 * f64::EPSILON * scale * longest / area2;
+    if u < -slack || v < -slack || u + v > 1.0 + slack {
+        return None;
+    }
+    let t = dot(e2, q) / det;
+    if !(t >= 0.0 && t <= max) {
+        return None;
+    }
+    let normal = v3((n[0] / area2) as f32, (n[1] / area2) as f32, (n[2] / area2) as f32);
+    let facing = n[0] * d[0] + n[1] * d[1] + n[2] * d[2] > 0.0;
+    Some(RayHit { t: t as f32, normal: if facing { normal.scale(-1.0) } else { normal } })
+}
+
+/// The span of a ray with an f64 origin inside a box, clipped to 0..`max` and widened by the rounding of its bounds
+/// (Ize, "Robust BVH ray traversal", JCGT 2013: the far distance scaled by 1 + 2 gamma); None when it misses.
+fn box_meets_f64(o: [f64; 3], d: [f64; 3], low: V3, high: V3, max: f64) -> bool {
+    let (lo, hi) = ([low.x as f64, low.y as f64, low.z as f64], [high.x as f64, high.y as f64, high.z as f64]);
+    let (mut enter, mut leave) = (0.0f64, max);
+    for k in 0..3 {
+        // The box's own bounds are f32: widen each by one f32 rounding at its size, so a flat box is not missed.
+        let pad = (lo[k].abs() + hi[k].abs() + 1.0) * f32::EPSILON as f64;
+        let (l, h) = (lo[k] - pad, hi[k] + pad);
+        if d[k] == 0.0 {
+            if o[k] < l || o[k] > h {
+                return false;
+            }
+            continue;
+        }
+        let inv = 1.0 / d[k];
+        let (near, far) = if inv >= 0.0 { (l, h) } else { (h, l) };
+        let (t0, t1) = ((near - o[k]) * inv, (far - o[k]) * inv * (1.0 + 4.0 * f64::EPSILON));
+        if t0 > enter {
+            enter = t0;
+        }
+        if t1 < leave {
+            leave = t1;
+        }
+    }
+    enter <= leave
+}
+
 /// The span of a ray inside the box from `low` to `high`, clipped to 0..`max`, and the axis it enters by (3 when it
 /// starts inside).
 fn box_span(o: V3, d: V3, low: V3, high: V3, max: f32) -> Option<(f32, f32, usize)> {
@@ -574,6 +645,75 @@ impl World {
             _ => None,
         }?;
         Some(RayHit { t: hit.t, normal: pose.q.rotate(hit.normal) })
+    }
+
+    /// A ray against one collider from an f64 origin (the API's, scene minus the world's zero, in doubles). A triangle
+    /// mesh is met in doubles (`ray_triangle_f64`), so its hits do not depend on how far it lies from the world's zero;
+    /// every other shape takes the f32 ray of `ray_collider`.
+    pub fn ray_collider_at(&self, c: usize, origin: [f64; 3], dir: V3, max: f32, solid: bool) -> Option<RayHit> {
+        let rounded = v3(origin[0] as f32, origin[1] as f32, origin[2] as f32);
+        let shape = self.uu(COLLIDER_SHAPE, c);
+        if shape != SHAPE_TRIMESH || self.is_round_triangle(c) {
+            return self.ray_collider(c, rounded, dir, max, solid);
+        }
+        let mesh = self.uu(COLLIDER_HULL, c) as usize;
+        if self.is_voxels(mesh) || self.uu(MESH_COLUMNS, mesh) != 0 {
+            return self.ray_collider(c, rounded, dir, max, solid);
+        }
+        let pose = self.collider_pose(c);
+        let d = pose.q.unrotate(dir);
+        // The origin in the mesh's frame, in doubles: (origin - p) turned by the pose's inverse rotation.
+        let w = [origin[0] - pose.p.x as f64, origin[1] - pose.p.y as f64, origin[2] - pose.p.z as f64];
+        let (qx, qy, qz, qw) = (-(pose.q.x as f64), -(pose.q.y as f64), -(pose.q.z as f64), pose.q.w as f64);
+        let t = [2.0 * (qy * w[2] - qz * w[1]), 2.0 * (qz * w[0] - qx * w[2]), 2.0 * (qx * w[1] - qy * w[0])];
+        let o = [
+            w[0] + qw * t[0] + (qy * t[2] - qz * t[1]),
+            w[1] + qw * t[1] + (qz * t[0] - qx * t[2]),
+            w[2] + qw * t[2] + (qx * t[1] - qy * t[0]),
+        ];
+        let local = v3(o[0] as f32, o[1] as f32, o[2] as f32);
+        let hit = if solid && self.uu(MESH_FLAGS, mesh) & MESH_ORIENTED != 0 && self.mesh_contains(mesh, local) {
+            Some(RayHit { t: 0.0, normal: ZERO })
+        } else {
+            self.ray_mesh_f64(mesh, o, [d.x as f64, d.y as f64, d.z as f64], max as f64)
+        }?;
+        Some(RayHit { t: hit.t, normal: pose.q.rotate(hit.normal) })
+    }
+
+    /// `ray_mesh` from an f64 origin: the tree's boxes and the triangles met in doubles.
+    fn ray_mesh_f64(&self, mesh: usize, o: [f64; 3], d: [f64; 3], max: f64) -> Option<RayHit> {
+        let (t0, n0) = (self.uu(MESH_FIRST_TRIANGLE, mesh) as usize, self.uu(MESH_FIRST_NODE, mesh) as usize);
+        if self.uu(MESH_NODES, mesh) == 0 {
+            return None;
+        }
+        let mut best: Option<RayHit> = None;
+        let mut stack = [0u32; STACK + 1];
+        let mut top = 1;
+        while top > 0 {
+            top -= 1;
+            let node = n0 + stack[top] as usize;
+            let limit = best.map_or(max, |hit| hit.t as f64);
+            if !box_meets_f64(o, d, self.v(NODE_MIN_X, node), self.v(NODE_MAX_X, node), limit) {
+                continue;
+            }
+            let (first, count) = (self.uu(NODE_FIRST, node), self.uu(NODE_COUNT, node));
+            if count == 0 {
+                stack[top] = first + 1;
+                stack[top + 1] = first;
+                top += 2;
+                continue;
+            }
+            for place in first..first + count {
+                let triangle = self.uu(TRIANGLE_ORDER, t0 + place as usize);
+                let limit = best.map_or(max, |hit| hit.t as f64);
+                if let Some(hit) = ray_triangle_f64(o, d, self.mesh_triangle(mesh, triangle), limit)
+                    && best.is_none_or(|b| hit.t < b.t)
+                {
+                    best = Some(hit);
+                }
+            }
+        }
+        best
     }
 
     /// Whether a point in an oriented mesh's frame is inside its closed surface: a ray from it, along a direction no seam of a

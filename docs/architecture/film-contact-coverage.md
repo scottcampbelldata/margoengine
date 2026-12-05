@@ -24,8 +24,9 @@ not only a glTF room, passes the frame contact verifier. The engine work that im
   contacts it holds at rest. An `embedded` sample is the exception: straight down in the world whatever the pose. Until
   2026-12-05 the check cast the authored vector as a world direction, so a turned model missed every contact not along
   the turn's axis (a train's bench fittings on a curve: gap -0.91 m). A vertex on its receiver's edge or corner, or a
-  witness ray meeting the receiver on an edge, is judged by the faces at that point within `surfaceTolerance` (0.1 mm,
-  or 8 float32 steps at the coordinate), so the verdict does not change with where the model stands (KB-CONTACT-EDGE1);
+  witness ray running along or meeting the receiver on an edge, is judged by the facing faces the witness segment
+  passes within `surfaceTolerance` of (0.1 mm, or 8 float32 steps at the coordinate), so the verdict does not change
+  with where the model stands (KB-CONTACT-EDGE1, KB-CONTACT-KERNELFAR1);
 - `dynamic`: a solver body with CCD on every step and complete step coverage.
 
 A frame reports every miss at once: one error naming the first 20 with their signed gaps and a count of the rest

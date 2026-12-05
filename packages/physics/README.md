@@ -877,6 +877,12 @@ out) is exact: no stored pose rounds (`physics.shiftOrigin` returns the Physics;
 shift with no event, returns how many stored words rounded). `new Physics(engine, {origin})` starts a world there, so a far scene never steps
 far from its zero, and a snapshot carries the origin.
 
+A ray against one collider (`raycastCollider`) keeps its origin in doubles down to the triangle test of a mesh: the
+kernel moves it into the mesh's frame and runs the BVH and the Möller-Trumbore test in f64 (watertight in the sense of
+Woop, Benthin and Wald, JCGT 2013: a ray through an edge shared by two faces meets one of them), so a ray through a
+face's edge 1.4 km out hits as it does at home. Before 2026-12-05 the origin was rounded to f32 first (6.1e-5 m there),
+which could push such a ray just outside the face (KB-CONTACT-KERNELFAR1).
+
 ```js
 import {Physics} from 'margoengine/physics';
 

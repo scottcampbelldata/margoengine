@@ -6,16 +6,24 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-12-05: the solver ray misses a drawn receiver face at km coordinates (KB-CONTACT-KERNELFAR1, physics)
+### Fixed 2026-12-05: the solver ray missed a drawn receiver face at km coordinates (KB-CONTACT-KERNELFAR1, physics, shared)
 
 - **Repro:** the Last Train v5 train (`train-lod0.glb`, sha e90e233a, its contact directions made mesh-local) through
   `node tools/shot/contact-audit.mjs train.glb --place train.glb=280,1382,-231,0`: `CarW_bottle_bottle` instance 1 vertex
-  262, attached to `CarW_place_crystal` instance 6, misses; at the origin it holds. There the drawn surface
-  (`hitsPosedSurface`) meets the witness ray and `Physics.raycastCollider` on the same posed triangles returns no hit
-  even at 1 m.
-- **Cause:** not yet found: the kernel's trimesh ray query and the drawn BVH disagree on one triangle once the posed
-  float32 vertices are about 1.4 km from the origin. The frame check needs both, so it fails closed. Owner: the physics
-  kernel's ray-triangle test.
+  262, attached to `CarW_place_crystal` instance 6 across a 2.4 mm gap, missed; at the origin it held. At the film's
+  pose (yaw 34, pitch 2 at the same place) it missed with no receiver hit at all.
+- **Cause:** the vertex sits level with the bottom edge of the receiver's face (barycentric w = 0 in the mesh's frame),
+  so the witness ray runs along that edge. Two roundings pushed it outside: (1) `collider_ray` took its origin as f32,
+  6.1e-5 m steps at 1.4 km, so `Physics.raycastCollider` missed a triangle the drawn BVH hit; (2) every surface is posed
+  into float32 world positions, so the bottle and the rack round apart by up to a step and the exact ray passes 0.1 mm
+  under the edge once the model is turned. Fixed: the kernel keeps a collider ray's origin in f64 through the mesh BVH
+  and triangle test (`ray_collider_at`, `packages/physics/kernel/src/query.rs`; Woop, Benthin and Wald, JCGT 2013;
+  Ize, JCGT 2013), and the witness accepts a facing face the witness segment passes within `surfaceTolerance`
+  (`witnessTouchesFacingSurface`, `packages/shared/posed-overlap.js`, which replaces the point-only
+  `touchesFacingSurface`). The posed audit at the film pose leaves only the 28 rolling treads (no rail loaded).
+  Regression: `packages/physics/kernel/tests/query.rs` (a ray through a mesh edge near the zero and at 1.4 km) and
+  `packages/gltf/test/posed-contact-directions.test.js` (a gap contact level with its receiver's edge at seven yaws and
+  three placements).
 
 ### Fixed 2026-12-05: a contact on its receiver's edge held or failed by rounding (KB-CONTACT-EDGE1, shared, gltf)
 
@@ -27,7 +35,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   one turned away, rounds to either side, so the same geometry passed or failed with its placement; float32 positions
   1.4 km out also round 0.12 mm, past the 0.1 mm tolerance. Fixed: the faces at the vertex and at the solver ray's hit
   are taken within `surfaceTolerance` (0.1 mm, or 8 float32 steps at the coordinate) and accepted when one faces the
-  source (`touchesFacingSurface`, `packages/shared/posed-overlap.js`). Regression:
+  source (now `witnessTouchesFacingSurface`, `packages/shared/posed-overlap.js`). Regression:
   `packages/gltf/test/posed-contact-directions.test.js` (an edge contact at seven yaws and three placements).
 
 ### Open 2026-12-05: scatters other packages attach have no ground contact binding (KB-SCATTER-CONTACTBIND1, biomes, road, scenes)
