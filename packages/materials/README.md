@@ -2885,6 +2885,25 @@ engine.render();
 console.log(lod.stats.drawn, 'of', lod.stats.items, 'items,', lod.stats.triangles, 'triangles');
 ```
 
+## Explainer graphics (`@margoengine/materials/graphic`)
+
+`createGraphicMesh(engine, geometry, material, { renderOrder })` makes the same mesh as `createMesh`, drawn, lit and
+shadowed the same way, and registers it as a visual-only mesh with role `graphic`: a diagram, chart, map model, card or
+label that is not part of the physical world. The per-frame contact check (`@margoengine/gltf/physics`,
+`tools/shot/physical-frame.mjs`) skips it; it can neither receive a contact nor anchor one, so a physical object set on a
+graphic still fails the check for want of a physical receiver. A frame that draws only graphics is verified by counting
+them. Conventions: [film contact coverage](../../docs/architecture/film-contact-coverage.md), section 4.
+
+```js
+import { Engine } from '@margoengine/core';
+import { Material } from '@margoengine/materials';
+import { createGraphicMesh } from '@margoengine/materials/graphic';
+
+const engine = await Engine.create(document.querySelector('canvas'));
+const bar = createGraphicMesh(engine, { positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2] }, new Material({ color: '#c33' }));
+bar.setPosition([0, 0, -2]);
+```
+
 ## Clipping planes
 
 `clippingPlanes` takes up to 16 world-space planes `[a, b, c, d]` (a section box is 6, a BCF viewpoint or a CAD

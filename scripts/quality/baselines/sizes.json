@@ -17779,6 +17779,12 @@
       "commit": "d9504d6f36",
       "reason": "Water production capture adds the optional solver-checked open-water and SSR entry at 66669 B gzip. The Water root moves from 62096 B gzip on d9504d6f36 to 62119 B on the same workstation. The renderer shares its curvature and active near-grid bounds with the query, which must follow the drawn surface. The previous 44104 B root budget predates the current workstation measurement.",
       "grew": 2
+    },
+    {
+      "date": "2026-12-05",
+      "commit": "pending",
+      "reason": "New entry @margoengine/materials/graphic at 38282 B gzip (ceiling measured + 3%): createGraphicMesh, a materials mesh registered as visual-only for the per-frame contact check (film-contact-coverage section 4). Its bytes are the materials root it builds on (Material and createMesh, as materials/clip-caps and portal); the entry's own code is under 1 KB.",
+      "grew": 1
     }
   ],
   "items": {
@@ -19892,6 +19898,7 @@
     "margoengine": 308,
     "margoengine/game": 946,
     "margoengine/viz": 800,
-    "margoengine/web": 577
+    "margoengine/web": 577,
+    "@margoengine/materials/graphic": 39431
   }
 }

@@ -28438,6 +28438,18 @@ voxel path tracer is excluded on this hardware (hardware check).
 
 ## Open defects
 
+### Open: two Last Train explainer meshes have no physical owner yet (KB-LT-EXPLAINER-CONTACT1)
+
+- **Repro:** render `last-train-explainers.html?explainer=c15-machine-room` (or `c16-articulated`), or
+  `last-train.html?explainer=c9-summit-tunnel` past 16 s: the frame check stops with `Missing solver boundary` for a
+  `createMesh` mesh of `examples/showcase-films/last-train-explainers.js`.
+- **Cause:** the studio's ink floor and backdrop panels (`studio()`) are physical set pieces the machines stand on, and
+  C9's sand deposit is the sediment the shallow-water solver laid, drawn by the film from `terrain.elevations()`. Neither
+  is a graphic, so neither may be drawn with `@margoengine/materials/graphic`.
+- **Fix:** the studio set becomes a Blender asset with contact tags (its floor that scene's `fixed` anchor, the
+  machines `supported` on it); the deposit is drawn by the shallow-water package from its own sediment state, registered
+  with its solver as a physical surface.
+
 ### Open: film pages other than Last Train have no engine contact evidence (KB-FILM-CONTACT-DEFERRED1, deferred by Scott 2026-12-05)
 
 - **Repro:** render any shot of these pages through `tools/shot/render.mjs`: preflight stops with `Missing solver

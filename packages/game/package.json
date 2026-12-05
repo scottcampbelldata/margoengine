@@ -2103,6 +2103,10 @@
       "types": "./dist/materials/clip-caps.d.ts",
       "import": "./dist/materials/clip-caps.js"
     },
+    "./materials/graphic": {
+      "types": "./dist/materials/graphic.d.ts",
+      "import": "./dist/materials/graphic.js"
+    },
     "./mixer": {
       "types": "./dist/mixer.d.ts",
       "import": "./dist/mixer.js"
@@ -4018,6 +4022,10 @@
     "./terrain/far": {
       "types": "./dist/terrain/far.d.ts",
       "import": "./dist/terrain/far.js"
+    },
+    "./terrain/contact": {
+      "types": "./dist/terrain/contact.d.ts",
+      "import": "./dist/terrain/contact.js"
     },
     "./terrain/stream": {
       "types": "./dist/terrain/stream.d.ts",

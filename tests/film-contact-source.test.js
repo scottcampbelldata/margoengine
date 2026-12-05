@@ -27,6 +27,9 @@ test('film builds reject local geometry, contact decisions and pass flags throug
     ["const collisionPassed=true;",/pass flag/],
     ["import {createStage} from '@margoengine/stage'; const s=await createStage('#v'); s['constructor']('return true');",/dynamically executed/],
     ['export const broken = ;',/Cannot check/],
+    ["import {setVisualMesh} from '../../packages/shared/visual-mesh.js';",/package-internal module/],
+    ["export const k=Symbol.for('margoengine.visual-meshes.v1');",/contact registry/],
+    ["export const k=globalThis[Symbol.for(`margoengine.verify-scene-contacts.v1`)];",/contact registry/],
   ]){
     writeFileSync(file,src);
     assert.throws(()=>checkFilmContactSource(page),reason);

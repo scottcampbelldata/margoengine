@@ -23,6 +23,10 @@ const colliderParts = new Set(['halfExtents', 'radius', 'halfHeight', 'vertices'
 const escapes = new Set(['constructor', 'prototype', '__proto__']);
 const functionLike = new Set(['FunctionExpression', 'ArrowFunctionExpression']);
 const name = (n) => n?.name ?? n?.value;
+// The engine's internal modules (packages/shared, a package's src or dist by path) and its contact registries: a film
+// that reached them could mark a mesh visual, bind a verifier or forge a contact record.
+const internalModules = /(?:^|\/)packages\/|(?:^|\/)shared\//;
+const registryKeys = /^margoengine\.(?:visual-meshes|mesh-sources|verify-scene-contacts|scene-terrain-contacts|model-collision-surfaces)\./;
 
 export function checkPackagePicture(program, reject, asset) {
   const loaders = new Set();
@@ -36,6 +40,7 @@ export function checkPackagePicture(program, reject, asset) {
       case 'ExportAllDeclaration': {
         const src = n.source?.value;
         if (typeof src === 'string' && physicsEntries.test(src)) reject(n, 'Film-local collision geometry (physics kernel or joint entry)');
+        if (typeof src === 'string' && internalModules.test(src)) reject(n, 'Film-local contact registry (package-internal module ' + src + ')');
         for (const s of n.specifiers ?? []) {
           const imported = name(s.imported ?? s.local);
           if (src === '@margoengine/gltf/pbr' && imported === 'loadGLTF') loaders.add(s.local.name);
@@ -68,6 +73,12 @@ export function checkPackagePicture(program, reject, asset) {
       case 'AssignmentExpression':
         if (n.left.type === 'MemberExpression' && !n.left.computed && manualFlags.has(n.left.property.name))
           reject(n, 'Film-local physical pass flag');
+        break;
+      case 'Literal':
+        if (typeof n.value === 'string' && registryKeys.test(n.value)) reject(n, 'Film-local contact registry (' + n.value + ')');
+        break;
+      case 'TemplateElement':
+        if (registryKeys.test(n.value?.cooked ?? '')) reject(n, 'Film-local contact registry (' + n.value.cooked + ')');
         break;
       case 'MemberExpression': {
         const prop = n.computed ? (n.property.type === 'Literal' ? n.property.value : null) : n.property.name;

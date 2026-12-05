@@ -89,6 +89,13 @@ The registration function lives in `packages/shared`, which is not a public expo
 (`tools/shot/package-picture.mjs`) rejects its registry key, so a film cannot mark a mesh visual. Assets cannot either:
 there is no `margo:contact = visual` tag. A Blender mesh that is drawn is physical.
 
+As built (2026-12-05): `packages/shared/visual-mesh.js` (`setVisualMesh(mesh, owner, role)`, key
+`margoengine.visual-meshes.v1`); the verifier skips a registered mesh, and a frame drawing only registered meshes is
+verified by their count (`tools/shot/physical-frame.mjs` does the same when no glTF model bound a verifier). The film
+gate refuses a relative import into `packages/` or `shared/` and every contact registry key as a string. The first
+package user is `@margoengine/materials/graphic` (`createGraphicMesh`), which Last Train's graphics pages draw with. The
+frame evidence counts visual meshes; it does not yet list their owners and roles.
+
 Consequence for explainers: ground planes, walls and panels built with `createMesh` in a film are physical-looking
 geometry. They become Blender assets with contact tags (a gallery floor is that scene's `fixed` anchor), or, if they are
 pure diagrams, a graphics package draws them as `graphic` overlays.

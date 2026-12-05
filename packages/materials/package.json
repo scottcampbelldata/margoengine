@@ -188,6 +188,10 @@
     "./clip-caps": {
       "types": "./dist/clip-caps.d.ts",
       "import": "./dist/clip-caps.js"
+    },
+    "./graphic": {
+      "types": "./dist/graphic.d.ts",
+      "import": "./dist/graphic.js"
     }
   },
   "files": [
