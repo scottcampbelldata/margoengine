@@ -68,7 +68,21 @@ export interface GLTFTriggerEvent {
     body: PhysicsBody;
 }
 
+export interface SceneContactMiss {
+  name: string;
+  vertex?: number;
+  tread?: number;
+  mode: string;
+  target?: unknown;
+  point?: number[];
+  direction?: number[];
+  gap: number | null;
+  message: string;
+}
+
 export function applyGLTFPhysics(model: PBRModel, options?: GLTFPhysicsOptions): Promise<GLTFPhysics>;
+
+export function auditGLTFSceneContacts(engine: Engine): { surfaces: number; misses: SceneContactMiss[] };
 
 export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GLTFCollisionSurfaces;
 

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { GLTFAsset } from '../dist/pbr.js';
-import { bindGLTFCollisionSurfaces, verifyGLTFSceneContacts } from '../dist/physics.js';
+import { auditGLTFSceneContacts, bindGLTFCollisionSurfaces, verifyGLTFSceneContacts } from '../dist/physics.js';
 import { PBRInstances } from '../dist/pbr-instancing.js';
 import { bindTerrainContacts } from '@margoengine/terrain/contact';
 import { Physics } from '@margoengine/physics';
@@ -147,5 +147,36 @@ test('per-instance contact rows: each instance is checked at its own point, and 
       surfaces.dispose();
       clearMeshSource(node);
     }
+  }
+});
+
+test('one frame reports every missed contact with its gap, and the audit lists them without stopping', async () => {
+  await Physics.load();
+  const { doc } = await decoded(onGround);
+  doc.nodes[0].extensions.EXT_mesh_gpu_instancing = { attributes: { TRANSLATION: 0 } };
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const engine = { store: { hidden: [false], parents: [-1], tick() {} }, scene: { meshes: new Map() } };
+  const matrix = (x, y) => composeMatrix([x, y, 0], [0, 0, 0, 1], [1, 1, 1], new Float32Array(16));
+  const node = { name: 'Rock', id: 0, check() {}, matrix: matrix(0, 0) };
+  const instances = new PBRInstances(2);
+  [0.25, 0.5].forEach((y, i) => instances.setMatrixAt(i, matrix(2 * i + 1, y)));
+  const vertices = new Float32Array(80);
+  for (let i = 0; i < 4; i++) vertices.set([0, 0, 0, 0.3, 0.2, 0, 0, 0.2, 0.3, -0.2, -0.3, -0.2].slice(3 * i, 3 * i + 3), 20 * i);
+  const part = { node, nodeIndex: 0, vertices, indices: Uint32Array.of(0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3), instances, definition: doc.meshes[0].primitives[0] };
+  const model = { asset: { doc }, root: { name: 'rocks' }, nodes: [node], primitives: [part], engine };
+  engine.scene.meshes.set(0, node);
+  setMeshSource(node, { model, primitives: [part] });
+  const surfaces = bindGLTFCollisionSurfaces(model, world);
+  try {
+    using terrain = bindTerrainContacts(engine, { drawnHeightAt: () => 0 }, { holes: false });
+    void terrain;
+    assert.throws(() => verifyGLTFSceneContacts(engine), (error) =>
+      /^2 contacts missed on this frame: Missing embedded contact with the terrain at Rock instance 0 vertex 0 \(gap 0\.25\d* m/.test(error.message) &&
+      /Rock instance 1 vertex 0 \(gap 0\.5\d* m/.test(error.message) && error.misses.length === 2);
+    const { misses } = auditGLTFSceneContacts(engine);
+    assert.deepEqual(misses.map((m) => [m.name, m.vertex, +m.gap.toFixed(3)]), [['Rock instance 0', 0, 0.25], ['Rock instance 1', 0, 0.5]]);
+  } finally {
+    surfaces.dispose();
+    clearMeshSource(node);
   }
 });

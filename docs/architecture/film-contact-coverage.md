@@ -17,6 +17,10 @@ not only a glTF room, passes the frame contact verifier. The engine work that im
   vertex to 3 mm ahead, outward face toward the sample);
 - `dynamic`: a solver body with CCD on every step and complete step coverage.
 
+A frame reports every miss at once: one error naming the first 20 with their signed gaps and a count of the rest
+(`error.misses`). `auditGLTFSceneContacts` and `tools/shot/contact-audit.mjs` list the same misses on the CPU before any
+render, with the nearest surface each point actually meets.
+
 The bound collider is the node's own mesh, with no `motion` (fixed) or `motion.isKinematic: true` and no authored
 velocity (an animation-driven kinematic body, such as each part of a rail-posed train). The verifier calls the
 binding's `sync()` each frame, which refits every surface from the node's current world matrix and each instance row,

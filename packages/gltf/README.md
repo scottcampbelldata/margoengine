@@ -2054,6 +2054,8 @@ function verifyFrame(stage, elapsed) {
 }
 ```
 
+A frame with missed contacts throws one error that names the first 20, each with its node, instance, vertex, posed point, direction and signed gap to the nearest receiver along the direction (positive: a gap; negative: the point is past the surface; none within 1 m), and counts the rest; `error.misses` holds them all. `auditGLTFSceneContacts(engine)` returns the same `{ surfaces, misses }` list without throwing, so an asset can be checked before any render (`node tools/shot/contact-audit.mjs model.glb`).
+
 Each visible primitive needs a live boundary in the same solver world. Use `extras.margo.contact` on its model node for the contact role and receiving mesh. See the [shot tool's production contact contract](../../tools/shot/README.md) for witness data, tolerances and limits. Meshes use the model coordinates and hierarchy defined by the [Khronos glTF specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html).
 
 The solver ray and the modeled receiving face must both support the witness. The triangle's geometric front face is checked independently because a two-sided physics ray can return a normal facing the ray even when it exits the back of a collider. This distinguishes weight bearing on a board from a ray that starts inside an upper board and exits its underside. An attachment to that underside still works when its witness faces the attachment. The triangle test follows [Möller and Trumbore, 1997](https://doi.org/10.1080/10867651.1997.10487468).

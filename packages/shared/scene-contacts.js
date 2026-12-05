@@ -44,7 +44,43 @@ function localBox(geometry) {
   return box;
 }
 
+/** Each found gap, signed along the contact direction: positive leaves a gap, negative sinks in; null finds nothing. */
+const AUDIT_REACH = 1;
+function gapAlong(point, direction, hitWithin) {
+  const start = point.map((v, i) => v - AUDIT_REACH * direction[i]);
+  if (!hitWithin(start, 2 * AUDIT_REACH)) return null;
+  let lo = 0, hi = 2 * AUDIT_REACH;
+  for (let k = 0; k < 24; k++) {
+    const mid = (lo + hi) / 2;
+    if (hitWithin(start, mid)) hi = mid;
+    else lo = mid;
+  }
+  return hi - AUDIT_REACH;
+}
+const formatGap = (gap) => gap === null ? 'no receiver within 1 m' : `gap ${gap.toFixed(4)} m`;
+const formatVector = (v) => `[${Array.from(v, (x) => +x.toFixed(4)).join(', ')}]`;
+/** One error for every contact that missed on this frame: the first 20, each with its gap, and a count. */
+function missesError(misses) {
+  const more = misses.length > 20 ? `; and ${misses.length - 20} more` : '';
+  return Object.assign(Error(`${misses.length} contact${misses.length === 1 ? '' : 's'} missed on this frame: ` +
+    misses.slice(0, 20).map((m) => m.message).join('; ') + more), { misses });
+}
+
 export function verifyGLTFSceneContacts(engine, elapsed) {
+  return checkSceneContacts(engine, elapsed, false).surfaces;
+}
+
+/**
+ * The contact check without its stops: every sample, tread and ground point that misses on this frame, each with its
+ * point, direction, target and gap to the nearest receiver along the contact direction, for auditing an asset before a
+ * render (tools/shot/contact-audit.mjs). A target that does not resolve (its model is not loaded) is listed, not thrown,
+ * and the world-anchor path is not required.
+ */
+export function auditGLTFSceneContacts(engine) {
+  return checkSceneContacts(engine, undefined, true);
+}
+
+function checkSceneContacts(engine, elapsed, audit) {
   if (!engine?.scene?.meshes || !engine.store?.hidden) throw Error('No Margo scene for frame collision verification');
   if (elapsed !== undefined && (!Number.isFinite(elapsed) || elapsed < 0)) throw Error('Invalid physical frame time');
   // Each slot through the registry: one it did not define (a forged map seeded before any package loaded) throws.
@@ -67,6 +103,8 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
     rolling = [];
   let surfaces = 0;
   let physics;
+  const misses = [];
+  const miss = (entry) => misses.push(entry);
   for (const mesh of engine.scene.meshes.values()) {
     let index = mesh.id;
     while (index >= 0 && !engine.store.hidden[index]) index = engine.store.parents?.[index] ?? -1;
@@ -210,21 +248,36 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
       if (intent.mode === 'embedded') {
         // Rooted in the drawn ground at a ground-line vertex, each instance at its own posed vertex: the ground stands
         // 0 to GROUND_EMBED_MAX above it, as for a package's ground claim. Only the terrain receives an embedded object.
+        if (!terrain && audit) {
+          if (valid) miss({ name, vertex, mode: intent.mode, target: 'terrain', point: Array.from(record.positions.slice(3 * local, 3 * local + 3)),
+            direction, gap: null, message: `Unresolved embedded contact at ${name} vertex ${vertex}: the scene has no contact terrain` });
+          continue;
+        }
         if (!terrain) throw Error('Unresolved ground claim for ' + name + ': the scene has no contact terrain');
         if (!valid || target?.model !== terrain.name || target.node !== undefined || target.name !== undefined ||
           target.instance !== undefined || direction[0] !== 0 || direction[1] !== -1 || direction[2] !== 0)
           throw Error('Unresolved physical contact for ' + name);
         const p = record.positions;
-        if (!terrain.witness([p[3 * local], p[3 * local + 1] + GROUND_EMBED_MAX, p[3 * local + 2]], direction, GROUND_EMBED_MAX))
-          throw Error('Missing embedded contact with the terrain at ' + name + ' vertex ' + vertex);
+        if (!terrain.witness([p[3 * local], p[3 * local + 1] + GROUND_EMBED_MAX, p[3 * local + 2]], direction, GROUND_EMBED_MAX)) {
+          const point = Array.from(p.slice(3 * local, 3 * local + 3));
+          const gap = gapAlong(point, direction, (start, d) => terrain.witness(start, direction, d));
+          miss({ name, vertex, mode: intent.mode, target: 'terrain', point, direction, gap,
+            message: `Missing embedded contact with the terrain at ${name} vertex ${vertex} (${formatGap(gap)}; the band is 0 to -${GROUND_EMBED_MAX} m)` });
+          continue;
+        }
         connect(ground, records);
         continue;
       }
       if (terrain && target?.model === terrain.name) {
         if (!valid || target.node !== undefined || target.name !== undefined || target.instance !== undefined)
           throw Error('Unresolved physical contact for ' + name);
-        if (!terrain.witness(contactWitnessOrigin(record.positions, local, direction), direction, contactWitnessDistance))
-          throw Error('Missing ' + intent.mode + ' contact with the terrain at ' + name + ' vertex ' + vertex);
+        if (!terrain.witness(contactWitnessOrigin(record.positions, local, direction), direction, contactWitnessDistance)) {
+          const point = Array.from(record.positions.slice(3 * local, 3 * local + 3));
+          const gap = gapAlong(point, direction, (start, d) => terrain.witness(start, direction, d));
+          miss({ name, vertex, mode: intent.mode, target: 'terrain', point, direction, gap,
+            message: `Missing ${intent.mode} contact with the terrain at ${name} vertex ${vertex} (${formatGap(gap)})` });
+          continue;
+        }
         connect(ground, records);
         continue;
       }
@@ -242,8 +295,14 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
         Math.abs(Math.hypot(...direction) - 1) > 1e-5 ||
         !receivers?.length ||
         receivers.some((r) => r.physics !== record.physics || records.includes(r))
-      )
+      ) {
+        if (audit && record && 3 * local + 2 < record.positions.length) {
+          miss({ name, vertex, mode: intent.mode, target, point: Array.from(record.positions.slice(3 * local, 3 * local + 3)), direction, gap: null,
+            message: `Unresolved ${intent.mode} contact at ${name} vertex ${vertex}: target ${JSON.stringify(target)} is not a drawn receiver` });
+          continue;
+        }
         throw Error('Unresolved physical contact for ' + name);
+      }
       const origin = contactWitnessOrigin(record.positions, local, direction);
       const touching = receivers.some((r) =>
         r.body.colliders.some((c) => {
@@ -254,7 +313,16 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
             hitsPosedSurface(r, origin, direction, contactWitnessDistance);
         }),
       );
-      if (!touching) throw Error('Missing ' + intent.mode + ' contact at ' + name + ' vertex ' + vertex);
+      if (!touching) {
+        const point = Array.from(record.positions.slice(3 * local, 3 * local + 3));
+        const gap = gapAlong(point, direction, (start, d) => receivers.some((r) => r.body.colliders.some((c) => {
+          const hit = record.physics.raycastCollider(c, start, direction, { maxDistance: d, solid: false });
+          return hit && contactWitnessFacesSource(hit.normal, direction);
+        })));
+        miss({ name, vertex, mode: intent.mode, target, point, direction, gap,
+          message: `Missing ${intent.mode} contact at ${name} vertex ${vertex} (point ${formatVector(point)}, direction ${formatVector(direction)}, ${formatGap(gap)})` });
+        continue;
+      }
       connect(receivers, records);
     }
   // A wheel rolls where its tread circle meets a drawn receiver of its surface class: the point of the circle straight
@@ -275,21 +343,40 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
     const along = a && g ? g.reduce((sum, v, i) => sum + v * a[i], 0) : 0;
     const down = a && g ? unit(g.map((v, i) => v - along * a[i])) : undefined;
     if (typeof surface !== 'string' || !rails.length || !down || !Array.isArray(treads) || !treads.length ||
-      treads.some((t) => !Array.isArray(t) || t.length !== 4 || !t.every(Number.isFinite) || !(t[3] > 0)))
+      treads.some((t) => !Array.isArray(t) || t.length !== 4 || !t.every(Number.isFinite) || !(t[3] > 0))) {
+      if (audit) {
+        miss({ name, mode: 'rolling', target: { model: intent.model, surface }, gap: null,
+          message: `Unresolved rolling contact for ${name}: no drawn ${surface} surface${intent.model ? ' in ' + intent.model : ''}` });
+        continue;
+      }
       throw Error('Unresolved rolling contact for ' + name);
+    }
     for (const [k, [x, y, z, r]] of treads.entries()) {
       const c = [0, 1, 2].map((i) => matrix[i] * x + matrix[4 + i] * y + matrix[8 + i] * z + matrix[12 + i]);
       const outside = c.map((v, i) => v + (r + 0.002) * down[i]);
       const up = down.map((v) => -v);
-      if (!records.some((record) => hitsPosedSurface(record, outside, up, contactWitnessDistance)))
-        throw Error('Rolling radius does not meet the drawn tread of ' + name + ' tread ' + k);
+      if (!records.some((record) => hitsPosedSurface(record, outside, up, contactWitnessDistance))) {
+        miss({ name, tread: k, mode: 'rolling', point: c, direction: down, gap: null,
+          message: `Rolling radius does not meet the drawn tread of ${name} tread ${k}` });
+        continue;
+      }
       const origin = c.map((v, i) => v + (r - 0.002) * down[i]);
       const group = rails.find((receivers) => receivers.some((rail) => rail.physics === world &&
         rail.body.colliders.some((collider) => {
           const hit = world.raycastCollider(collider, origin, down, { maxDistance: contactWitnessDistance, solid: false });
           return hit && contactWitnessFacesSource(hit.normal, down) && hitsPosedSurface(rail, origin, down, contactWitnessDistance);
         })));
-      if (!group) throw Error('Missing rolling contact on ' + surface + ' at ' + name + ' tread ' + k);
+      if (!group) {
+        const point = c.map((v, i) => v + r * down[i]);
+        const gap = gapAlong(point, down, (start, d) => rails.some((receivers) => receivers.some((rail) => rail.physics === world &&
+          rail.body.colliders.some((collider) => {
+            const hit = world.raycastCollider(collider, start, down, { maxDistance: d, solid: false });
+            return hit && contactWitnessFacesSource(hit.normal, down);
+          }))));
+        miss({ name, tread: k, mode: 'rolling', target: { surface }, point, direction: down, gap,
+          message: `Missing rolling contact on ${surface} at ${name} tread ${k} (${formatGap(gap)})` });
+        continue;
+      }
       connect(group, records);
     }
   }
@@ -322,6 +409,8 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
       if (bears) connect(receivers, records);
     }
   }
+  if (audit) return { surfaces, misses };
+  if (misses.length) throw missesError(misses);
   // Reachability starts at the actual world reference; two floating objects cannot certify one another.
   const reached = new Set(fixed);
   for (const support of reached) for (const dependent of supportedBy.get(support) ?? []) reached.add(dependent);
@@ -334,5 +423,5 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
       throw Error('A dynamic body has neither active flight nor verified support: ' + name);
   }
   verifyPosedOverlap(bodies);
-  return surfaces;
+  return { surfaces, misses };
 }
