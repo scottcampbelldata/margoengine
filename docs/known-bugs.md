@@ -6,6 +6,12 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-05: gridHeightField refused a whole-country grid, so Last Train's C3 map crashed at load (KB-TERRAIN-GRIDSPAN1, terrain)
+
+- **Repro:** `gridHeightField({ width: 2, height: 2, heights: [0, 0, 1, 1], size: [350000, 220000] })` threw "Invalid grid height field; size is [x, z], each above 0 to 100000". Last Train's c3-map explainer reads the 160 m Switzerland grid (about 350 km by 220 km) through it.
+- **Cause:** the size cap was 100 km, a limit chosen for a site, not for the survey grids the entry exists to read. Heights are the only float32 data; positions are doubles, so a national extent loses nothing.
+- **Fix:** `gridHeightField` and `gridLayerWeights` accept a size up to 10,000,000 m. Regression: packages/terrain/test/height-grid.test.js ("a whole-country grid").
+
 ### Fixed 2026-12-03 · Opaque HDR refraction could differ between 4× MSAA replays on NVIDIA
 
 - **Repro**  On the RTX A6000 in Edge, replay a 1920 × 1080 shot of finite, rippled production Water over a modeled

@@ -1389,7 +1389,7 @@ const mesh = heightfield(ground, {size: [300, 300], resolution: 96});
 | --- | --- | --- |
 | `width`, `height` | required | texels across x and down z, integers 2 to 65,536 |
 | `heights` | required | `width * height` numbers, row-major; row 0 at the minimum z (the north edge of a north-up raster when north is -z), copied once |
-| `size` | required | real ground extent `[x, z]`, each above 0 to 100,000 |
+| `size` | required | real ground extent `[x, z]`, each above 0 to 10,000,000 |
 | `origin` | centred on 0 | world x and z of the minimum corner |
 | `exaggeration` | 1 | vertical scale applied to the samples |
 | `base` | 0 | added to every height after `exaggeration` |

@@ -132,7 +132,7 @@ test('invalid options throw RangeError', () => {
     { height: 70000 },
     { heights: [0, 0, 0] },
     { size: [0, 1] },
-    { size: [1, 200000] },
+    { size: [1, 20_000_000] },
     { size: [1] },
     { origin: [NaN, 0] },
     { base: Infinity },
@@ -152,4 +152,10 @@ test('the result is a height function for heightfieldGeometry, at the grid size'
   const ys = [];
   for (let i = 0; i < mesh.positions.length; i += 3) ys.push([mesh.positions[i + 2], mesh.positions[i + 1]]);
   for (const [z, y] of ys) near(y, ((z + 50) / 100) * 10);
+});
+
+test('a whole-country grid (350 km by 220 km) is a valid ground size', () => {
+  const g = gridHeightField({ width: 2, height: 2, heights: [0, 0, 100, 100], size: [350_000, 220_000], origin: [2_485_000, 1_075_000] });
+  assert.deepEqual([...g.size], [350_000, 220_000]);
+  near(g(2_485_000, 1_295_000), 100);
 });

@@ -84,6 +84,8 @@ export interface GridHeightField extends HeightField {
 }
 
 const LIMIT = 65536;
+/** Largest ground extent in metres: a whole country (Switzerland is about 350 km across) fits, a continent does not. */
+const SPAN = 10_000_000;
 
 function finite(value: unknown, what: string): number {
   if (typeof value !== 'number' || !Number.isFinite(Math.fround(value)))
@@ -127,8 +129,8 @@ export function gridHeightField(options: GridHeightOptions): GridHeightField {
     throw new RangeError(`Invalid grid height field; heights needs ${width * height} numbers, got ${heights?.length}.`);
   if (!Array.isArray(size) && !ArrayBuffer.isView(size))
     throw new RangeError('Invalid grid height field; size is [x, z].');
-  if (size.length !== 2 || !(size[0] > 0) || !(size[1] > 0) || size[0] > 100000 || size[1] > 100000)
-    throw new RangeError('Invalid grid height field; size is [x, z], each above 0 to 100000.');
+  if (size.length !== 2 || !(size[0] > 0) || !(size[1] > 0) || size[0] > SPAN || size[1] > SPAN)
+    throw new RangeError('Invalid grid height field; size is [x, z], each above 0 to 10000000.');
   if (origin.length !== 2) throw new RangeError('Invalid grid height field; origin is [x, z].');
   finite(origin[0], 'origin x');
   finite(origin[1], 'origin z');
@@ -298,8 +300,8 @@ export function gridLayerWeights(options: GridWeightOptions): Uint8Array[] {
     throw new RangeError('Invalid grid layer weights; width and height are integers from 2 to 65536.');
   if (heights?.length !== width * height)
     throw new RangeError(`Invalid grid layer weights; heights needs ${width * height} numbers, got ${heights?.length}.`);
-  if (size?.length !== 2 || !(size[0] > 0 && size[0] <= 100000 && size[1] > 0 && size[1] <= 100000))
-    throw new RangeError('Invalid grid layer weights; size is [x, z], each above 0 to 100000.');
+  if (size?.length !== 2 || !(size[0] > 0 && size[0] <= SPAN && size[1] > 0 && size[1] <= SPAN))
+    throw new RangeError('Invalid grid layer weights; size is [x, z], each above 0 to 10000000.');
   if (!Array.isArray(layers) || layers.length < 1 || layers.length > 16)
     throw new RangeError('Invalid grid layer weights; layers holds 1 to 16 rules.');
   for (const l of layers)
