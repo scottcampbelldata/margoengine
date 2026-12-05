@@ -7,6 +7,7 @@
 // Heightfield ray and normal tests follow Ericson, Real-Time Collision Detection (2004), ch. 5.
 import type { EngineKernel } from '@margoengine/core';
 import { MargoError } from '@margoengine/math/errors';
+import { engineRegistry } from '../../shared/registry.js';
 
 /**
  * What a contact terrain needs, in scene coordinates: the height of the ground drawn at (x, z) this frame, undefined
@@ -40,16 +41,16 @@ export interface TerrainContacts extends Disposable {
   dispose(): void;
 }
 
-const registryKey = Symbol.for('margoengine.scene-terrain-contacts.v1');
+// Fixed on globalThis when this module loads (shared/registry.js), before any film code runs.
+const contactRegistry = engineRegistry<TerrainContacts>(Symbol.for('margoengine.scene-terrain-contacts.v1'));
 function registry(): WeakMap<object, TerrainContacts> {
-  const global = globalThis as unknown as Record<symbol, WeakMap<object, TerrainContacts>>;
-  return (global[registryKey] ??= new WeakMap());
+  return contactRegistry;
 }
 
 /**
  * Makes `surface` (a `TerrainStream`) the contact terrain and world anchor of `engine`'s contact check: glTF samples
- * targeting `name` are met against it, and no glTF object may also be `fixed`. `bindGLTFCollisionSurfaces`
- * (`@margoengine/gltf/physics`) installs the frame verifier that reads it.
+ * targeting `name` are met against it, and no glTF object may also be `fixed`. `@margoengine/gltf/physics` fixes the
+ * frame verifier that reads it on globalThis when it loads.
  * @throws MargoError `'state'` when the engine already has a contact terrain.
  * @example
  * import { bindTerrainContacts } from '@margoengine/terrain/contact';

@@ -11,6 +11,7 @@ import { instanceMatrix } from '../../shared/instances.js';
 import { posedVertices } from '../../shared/pose-source.js';
 import { hiddenInTree } from '../../shared/visibility.js';
 import { margoError } from '../../shared/errors.js';
+import { engineFunction, engineRegistry } from '../../shared/registry.js';
 import { physicsMaterial, type PhysicsMaterialDocument } from './physics-material.js';
 import { observeAuthoredHull } from './live-rigid-boundary.js';
 import type { PBRModel, PBRPrimitive } from './pbr.js';
@@ -33,11 +34,12 @@ export interface BoundCollisionSurface {
   witnessedContact?: NonNullable<ReturnType<typeof observeAuthoredHull>['witnessedContact']>;
 }
 
-const collisionSurfaceKey = Symbol.for('margoengine.model-collision-surfaces.v2');
+// Both are fixed on globalThis when this module loads (shared/registry.js), before any film code runs.
+const collisionSurfaces = engineRegistry<readonly BoundCollisionSurface[]>(Symbol.for('margoengine.model-collision-surfaces.v2'));
+engineFunction(Symbol.for('margoengine.verify-scene-contacts.v1'), verifyGLTFSceneContacts);
 /** @internal Keep the renderer and physics entry points on the same live model bindings. */
 export function collisionSurfaceRegistry(): WeakMap<object, readonly BoundCollisionSurface[]> {
-  const global = globalThis as unknown as Record<symbol, WeakMap<object, readonly BoundCollisionSurface[]>>;
-  return (global[collisionSurfaceKey] ??= new WeakMap());
+  return collisionSurfaces;
 }
 
 /** Mesh boundaries owned by a caller's physics world, in primitive order and then instance order. */
@@ -57,8 +59,6 @@ export interface GLTFCollisionSurfaces {
  */
 export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GLTFCollisionSurfaces {
   const engine = model['engine'];
-  const verifier = Symbol.for('margoengine.verify-scene-contacts.v1');
-  if (!(verifier in globalThis)) Object.defineProperty(globalThis, verifier, { value: verifyGLTFSceneContacts });
   const doc = model.asset.doc;
   type SurfaceRecord = {
     part: PBRPrimitive;

@@ -10,7 +10,7 @@ import { Cutscene } from '@margoengine/cutscene';
 import { checkFilmContactSource, recordFilmSources, verifyFilmSources } from './film-contact-source.mjs';
 import { openBrowser } from '../../scripts/browser.js';
 import { installShotDriver } from './driver.js';
-import { checkPhysicalFrame } from './physical-frame.mjs';
+import { checkPhysicalFrame, checkPhysicalFrameOwned, packageVerifierUrls } from './physical-frame.mjs';
 import { pictureFile, pictureRoute, privatePictureServer } from './production-page.mjs';
 import { checkPackagePage } from './package-picture.mjs';
 import { captureAuthority, frameEvidence, verifyFrameEvidence } from './capture-record.mjs';
@@ -170,7 +170,9 @@ export async function openShotPage(file) {
     await browser.page.addInitScript({ content: pixelScript() });
     // The GPU work of each kept frame (work-count.js), patched in before the page makes its device.
     await browser.page.addInitScript(installWorkCount);
-    await browser.page.addInitScript({content:`Object.defineProperty(globalThis,'__margoCheckPhysicalFrame',{value:(${checkPhysicalFrame.toString()})})`});
+    // The frame check holds its own references to the package verifiers, imported by URL in the page (never read off
+    // globalThis), and the global each package fixed at load must be that same function.
+    await browser.page.addInitScript({content:`Object.defineProperty(globalThis,'__margoCheckPhysicalFrame',{value:(e,c,t,g)=>(${checkPhysicalFrameOwned.toString()})(${JSON.stringify(packageVerifierUrls())},(${checkPhysicalFrame.toString()}),e,c,t,g)})`});
     await browser.page.addInitScript(installShotDriver, {
       seed,
       start: CLOCK_START,

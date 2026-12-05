@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { joinGLB, readAccessor, splitGLB } from '@margoengine/exporters';
-import { bindGLTFCollisionSurfaces } from '@margoengine/gltf/physics';
+import { bindGLTFCollisionSurfaces, verifyGLTFSceneContacts } from '@margoengine/gltf/physics';
 import { composeMatrix } from '@margoengine/math/mat4';
 import { Physics } from '@margoengine/physics';
 import { clearMeshSource, setMeshSource } from '../packages/shared/mesh-source.js';
 import { blenderGeometry } from '../tools/shot/bake-model-boundaries.mjs';
 import { tagFoundationSeat, tagModelContacts } from '../tools/shot/contact-tag.mjs';
-import { checkPhysicalFrame } from '../tools/shot/physical-frame.mjs';
+import { checkPhysicalFrame as checkFrame } from '../tools/shot/physical-frame.mjs';
+// The tool's own reference to the package verifier, as the render realm imports it.
+const checkPhysicalFrame = (engine) => checkFrame(engine, undefined, undefined, false, { scene: verifyGLTFSceneContacts });
 
 function model(gap = 0) {
   const bin = new Uint8Array(228);

@@ -73,14 +73,17 @@ function fold(n) {
       return undefined;
   }
 }
-const isSymbolFor = (callee) =>
-  callee?.type === 'MemberExpression' &&
-  callee.object?.type === 'Identifier' &&
-  callee.object.name === 'Symbol' &&
-  (callee.computed ? fold(callee.property) : callee.property.name) === 'for';
+// `Symbol` is a second layer behind the registries the packages fix at load (shared/registry.js): it may only be
+// called, or read for a well-known symbol (`Symbol.iterator`); `Symbol.for` and `Symbol.keyFor` only as a direct call
+// with a static string. An alias, a computed member, `.call`/`.apply`/`.bind`, `Reflect.apply` or `globalThis.Symbol`
+// would hide the key, so each is refused.
+const registryLookups = new Set(['for', 'keyFor']);
+const memberName = (n) => (n.computed ? fold(n.property) : n.property.name);
+const isSymbolMember = (n) => n?.type === 'MemberExpression' && n.object?.type === 'Identifier' && n.object.name === 'Symbol';
 
 export function checkPackagePicture(program, reject, asset) {
   const loaders = new Set();
+  const allowedSymbol = new WeakSet(), allowedLookup = new WeakSet();
   function visit(n) {
     if (!n || typeof n !== 'object') return;
     if (Array.isArray(n)) { for (const c of n) visit(c); return; }
@@ -115,6 +118,9 @@ export function checkPackagePicture(program, reject, asset) {
           reject(shape, 'Film-local collision geometry');
         break;
       }
+      case 'Identifier':
+        if (n.name === 'Symbol' && !allowedSymbol.has(n)) reject(n, 'Cannot verify a computed registry key (Symbol used as a value)');
+        break;
       case 'VariableDeclarator':
         if (n.id.type === 'Identifier' && manualFlags.has(n.id.name)) reject(n, 'Film-local physical pass flag');
         if (n.id.type === 'Identifier' && decisions.has(n.id.name)) reject(n, 'Film-local contact decision ' + n.id.name);
@@ -134,6 +140,12 @@ export function checkPackagePicture(program, reject, asset) {
         break;
       }
       case 'MemberExpression': {
+        if (isSymbolMember(n)) {
+          allowedSymbol.add(n.object);
+          const key = memberName(n);
+          if (n.computed || key === undefined) reject(n, 'Cannot verify a computed registry key (computed Symbol member)');
+          else if (registryLookups.has(key) && !allowedLookup.has(n)) reject(n, 'Cannot verify a computed registry key (Symbol.' + key + ' not called directly)');
+        } else if (memberName(n) === 'Symbol') reject(n, 'Cannot verify a computed registry key (Symbol reached through an object)');
         const prop = n.computed ? (n.property.type === 'Literal' ? n.property.value : null) : n.property.name;
         if (escapes.has(prop)) reject(n, 'Cannot verify dynamically executed film source');
         if (bannedCalls.has(prop)) reject(n, 'Film-local contact query or collider construction (' + prop + ')');
@@ -142,7 +154,12 @@ export function checkPackagePicture(program, reject, asset) {
       case 'CallExpression': {
         const text = fold(n);
         if (text !== undefined && registryKeys.test(text)) reject(n, 'Film-local contact registry (' + text + ')');
-        if (isSymbolFor(n.callee) && fold(n.arguments[0]) === undefined) reject(n, 'Cannot verify a computed registry key');
+        if (n.callee.type === 'Identifier' && n.callee.name === 'Symbol') allowedSymbol.add(n.callee);
+        if (isSymbolMember(n.callee) && registryLookups.has(memberName(n.callee))) {
+          if (n.callee.computed || n.arguments.length !== 1 || fold(n.arguments[0]) === undefined)
+            reject(n, 'Cannot verify a computed registry key');
+          else allowedLookup.add(n.callee);
+        }
         if (n.callee.type === 'MemberExpression' && symbolReflection.has(n.callee.computed ? fold(n.callee.property) : n.callee.property.name))
           reject(n, 'Film-local contact registry (symbol reflection)');
       }

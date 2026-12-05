@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Physics } from '@margoengine/physics';
-import { bindGLTFCollisionSurfaces } from '@margoengine/gltf/physics';
+import { bindGLTFCollisionSurfaces, verifyGLTFSceneContacts } from '@margoengine/gltf/physics';
 import { PBRInstances } from '@margoengine/gltf/pbr-instancing';
 import { composeMatrix } from '@margoengine/math/mat4';
 import { setMeshSource, clearMeshSource } from '../packages/shared/mesh-source.js';
-import { checkPhysicalFrame } from '../tools/shot/physical-frame.mjs';
+import { checkPhysicalFrame as checkFrame } from '../tools/shot/physical-frame.mjs';
+// The tool's own reference to the package verifier, as the render realm imports it.
+const checkPhysicalFrame = (engine) => checkFrame(engine, undefined, undefined, false, { scene: verifyGLTFSceneContacts });
 
 test('engine checks actual posed support every frame and refuses hovering, penetration and absent boundaries', async () => {
   await Physics.load();

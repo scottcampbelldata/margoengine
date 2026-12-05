@@ -94,10 +94,24 @@ could call reopened the exemption Scott banned, so it was removed before any fil
   early return.
 - The frame evidence seals the declaration with the frame (`tools/shot/capture-record.mjs`): a 0-surface frame without
   `graphicsOnly`, or a sealed frame with the flag added or dropped, fails; `encode.mjs` and the film manifest carry it.
+- The registries and verifiers cannot be replaced or forged (2026-12-05 review). Each owning package fixes its globals
+  when its module loads, before film code runs (`packages/shared/registry.js`): `mesh-sources`, `geometry-surfaces`,
+  `model-collision-surfaces`, `scene-terrain-contacts` as non-writable, non-configurable WeakMaps; `verify-scene-contacts`
+  (`@margoengine/gltf/physics`) and `verify-production-water` (`@margoengine/water/production`) as frozen functions. A
+  slot found already defined must be such a property holding a plain WeakMap, or the very same function; anything else
+  (a pre-seeded lookalike, a writable slot) throws `Forged engine registry` or `Forged engine verifier` at load. The
+  frame check never calls what it finds on globalThis: the render realm imports the verifier modules itself, by the
+  page URL their own imports resolve to (`packageVerifierUrls`), and the installed global must be that function
+  (`The installed verify-scene-contacts verifier is not its package's own` otherwise). The entries of a WeakMap
+  registry stay writable by design, since several package bundles share one; reaching one needs its key, which the
+  source gate below keeps out of film code.
 - The film gate (`tools/shot/package-picture.mjs`) constant-folds string concatenation, literal-only template literals,
   `Array#join` and `concat` before matching any `margoengine.<name>.v<n>` registry key as a substring, and rejects a
   `Symbol.for` or dynamic `import()` whose argument does not fold to a literal, symbol reflection
-  (`getOwnPropertySymbols`, `Reflect.ownKeys`) and any relative import into `packages/` or `shared/`.
+  (`getOwnPropertySymbols`, `Reflect.ownKeys`) and any relative import into `packages/` or `shared/`. `Symbol` may only
+  be called or read for a well-known symbol; an alias, a computed member, `globalThis.Symbol`, or `Symbol.for` /
+  `Symbol.keyFor` used other than as a direct call with a static string (`.call`, `.apply`, `.bind`, `Reflect.apply`)
+  is refused.
 
 Consequence for explainers and graphics pages: ground planes, walls, panels, plaster maps, model tracks, trees and houses
 built with `createMesh` in a film are physical-looking geometry. They become Blender assets with contact tags (a gallery

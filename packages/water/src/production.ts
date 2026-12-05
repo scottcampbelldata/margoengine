@@ -5,6 +5,7 @@ import { SSR, type SSROptions } from '@margoengine/post/ssr';
 import { PostStack } from '@margoengine/post/stack';
 import { contactWitnessDistance, contactWitnessFacesSource } from '../../shared/contact-witness.js';
 import { fault } from '../../shared/errors.js';
+import { engineFunction, engineRegistry } from '../../shared/registry.js';
 import { Water, type WaterOptions } from './index.js';
 import { WaterExclusions, type WaterExclusionVolume } from './exclusions.js';
 import { uniformSiltShader } from './flood-silt.js';
@@ -47,9 +48,8 @@ interface BedBoundary {
   };
 }
 
-const bedBindings = Symbol.for('margoengine.model-collision-surfaces.v2');
-const verifierKey = Symbol.for('margoengine.verify-production-water.v1');
-const global = globalThis as unknown as Record<symbol, unknown>;
+// Fixed on globalThis when this module loads (shared/registry.js), before any film code runs.
+const bedBindings = engineRegistry<readonly BedBoundary[]>(Symbol.for('margoengine.model-collision-surfaces.v2'));
 const checks = new WeakMap<EngineKernel, Set<(signal?: AbortSignal) => Promise<void>>>();
 const downward: Vec3 = [0, -1, 0];
 const fail = (detail: string) => fault('state', detail, 'ocean');
@@ -96,6 +96,8 @@ function waterSediment(model: ProductionWaterBed): number {
 }
 
 /** Check a submitted finite Water draw against the current rigid colliders of its authored bed. */
+engineFunction(Symbol.for('margoengine.verify-production-water.v1'), verifyProductionWater);
+
 export async function verifyProductionWater(engine: EngineKernel, options: { signal?: AbortSignal } = {}): Promise<number> {
   const attached = checks.get(engine);
   if (!attached) return 0;
@@ -170,7 +172,7 @@ export function addProductionWater(
   const check = async (signal?: AbortSignal) => {
     if (!drawn) throw fail('Missing a current single-view production Water draw.');
     drawn = false;
-    const bindings = global[bedBindings] as WeakMap<object, readonly BedBoundary[]> | undefined;
+    const bindings = bedBindings;
     const query = await WaveQuery.capture(water, { signal });
     if (!Number.isFinite(query.time)) throw fail('Missing the submitted production Water time.');
     for (const { part, triangle } of faces) {
@@ -198,7 +200,6 @@ export function addProductionWater(
   const attached = checks.get(engine) ?? new Set();
   attached.add(check);
   checks.set(engine, attached);
-  if (!(verifierKey in global)) Object.defineProperty(global, verifierKey, { value: verifyProductionWater });
   water.onDispose(() => {
     removeDraw();
     removeStart();

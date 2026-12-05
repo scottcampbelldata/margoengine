@@ -36,6 +36,16 @@ test('film builds reject local geometry, contact decisions and pass flags throug
     ["export const k=Symbol.for('margoengine.'.concat('model-collision-surfaces.v2'));",/contact registry/],
     ["const p='margoengine.';export const k=Symbol.for(p+'mesh-sources.v1');",/computed registry key/],
     ["export const s=Object.getOwnPropertySymbols(globalThis);",/symbol reflection/],
+    // Aliased Symbol.for: every route that hides the key from a direct, literal call.
+    ["const S=Symbol;export const k=S.for('x');",/Symbol used as a value/],
+    ["export const k=Symbol['for']('x');",/computed registry key/],
+    ["export const k=Symbol.for.call(null,'x');",/Symbol.for not called directly/],
+    ["export const k=Symbol.for.apply(null,['x']);",/Symbol.for not called directly/],
+    ["export const f=Symbol.for.bind(null);",/Symbol.for not called directly/],
+    ["export const k=Reflect.apply(Symbol.for,null,['x']);",/Symbol.for not called directly/],
+    ["export const k=globalThis.Symbol.for('x');",/Symbol reached through an object/],
+    ["export const k=[Symbol][0].for('x');",/Symbol used as a value/],
+    ["export const k=Symbol.keyFor(globalThis.s);",/computed registry key/],
     ["export const m=await import('../../'+'packages/shared/mesh-source.js');",/package-internal module|computed module import/],
     ["export const m=await import(['..','..','packages','shared','x.js'].join('/'));",/package-internal module|computed module import/],
   ]){

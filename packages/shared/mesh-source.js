@@ -1,14 +1,12 @@
-// Independently bundled optional packages must see the same weak registry.
+// Independently bundled optional packages must see the same weak registry (registry.js: fixed at load, never forged).
 // Core never imports this module; the stage only reads existing source records.
-const key = Symbol.for('margoengine.mesh-sources.v1');
-const sources = globalThis[key] ?? new WeakMap();
-if (!globalThis[key]) Object.defineProperty(globalThis, key, { value: sources });
+import { engineRegistry } from './registry.js';
+const sources = engineRegistry(Symbol.for('margoengine.mesh-sources.v1'));
 
 // What a package keeps of a core geometry beyond core's 24-byte vertices: `uv` per vertex, and the `caster` fields a shadow
 // pass uses in place of the geometry's own buffers, so a cut-out casts its outline. Core never reads this.
 const surfaceKey = Symbol.for('margoengine.geometry-surfaces.v1');
-const surfaces = globalThis[surfaceKey] ?? new WeakMap();
-if (!globalThis[surfaceKey]) Object.defineProperty(globalThis, surfaceKey, { value: surfaces });
+const surfaces = engineRegistry(surfaceKey);
 
 export function setGeometrySurface(geometry, surface) {
   if (surface) surfaces.set(geometry, surface);
