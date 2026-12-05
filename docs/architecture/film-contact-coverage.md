@@ -147,15 +147,15 @@ floor is that scene's `fixed` anchor) or a package-owned physical surface; a sho
 an engine-owned claim on the terrain, built from the placement the scatter package computed (never re-sampled by a
 film). A rooted instance uses the new `embedded` mode:
 
-- the asset or generator declares a ground ring (points on its own ground line, local `y = 0`) and an embed depth
-  `embed` in metres: how far its mesh continues below the ground line (trunk root flare, buried boulder base);
-- the verifier casts from each ring point, `embed` above the ground line, down `2 * embed`: the receiving surface must
-  be met. A floating instance (its bottom above the ground) and a buried one (ground more than `embed` above its ground
-  line) both miss and fail;
-- posed-overlap testing excludes the declared embedded band, and only that band, from the instance-terrain pair.
+- the asset or generator declares a ground ring: points on its own ground line (local `y = 0`), its lowest level;
+- the verifier casts from `GROUND_EMBED_MAX` (0.5 m, one engine constant) above each posed ring point, down as far: the
+  drawn ground must stand 0 to `GROUND_EMBED_MAX` above every point. A floating instance (its ground line above the
+  ground) and a buried one (ground more than `GROUND_EMBED_MAX` above it) both miss and fail. No asset or generator
+  sets its own depth;
+- posed-overlap testing excludes the embedded band, and only that band, from the instance-terrain pair.
 
-The scatter package must choose `embed` at least `slope * ring radius` at each placement or reject the placement; the
-claim is checked, not assumed. Grass blades use one ring point (their root) and their generator's embed.
+The scatter package must keep `slope * ring radius` within `GROUND_EMBED_MAX` at each placement or reject the
+placement; the claim is checked, not assumed. Grass blades use one ring point (their root).
 
 The same mode serves glTF assets. As built (2026-12-05, `packages/gltf/src/margo-tags.ts`): `margo:contact = embedded`,
 `margo:contactTargetModel = terrain`, `margo:contactPoints` at ground-line vertices with the direction `[0, -1, 0]`;
@@ -195,7 +195,7 @@ binds every stand's trunks, its crowns `on` them and each hero's twig and needle
 
 Frame check: `checkPhysicalFrame` always requires the scatter verifier beside the scene verifier, imports
 `@margoengine/scatter/contact-check` itself by its served URL (`packageVerifierUrls().scatter`), checks the installed
-global is that function and adds its count to the surfaces. Still open: the scatters other packages attach (KB-SCATTER-CONTACTBIND1), and an embed at least the ring radius times the slope
+global is that function and adds its count to the surfaces. Still open: the scatters other packages attach (KB-SCATTER-CONTACTBIND1), and ring points kept within the band on slopes
 (KB-SCATTER-EMBED1).
 
 ## 6. D. Rail-driven movers (`@margoengine/cinematic/rail` contact binding)
@@ -277,7 +277,11 @@ Every drawn mesh object also needs `margo:collider = mesh` (the role tags requir
   Sleepers on ballast, ballast on terrain or on the `structures` deck or tunnel invert.
 - `structures`, `station`, `village`: their scene contact names; footings `supported` (or `embedded`) on terrain;
   every part on a path to them. No `fixed`.
-- `rocks`: `embedded`, `margo:embed`, target terrain, per instance.
+- `rocks`: `embedded`, target terrain (`margo:contactTargetModel = terrain`), `margo:contactPoints` at ground-line
+  vertices with the direction `[0, -1, 0]`, the ground 0 to `GROUND_EMBED_MAX` above each, per instance. No
+  `margo:embed`: decode refuses it.
+- Instanced objects merged from several objects (bins, benches): one contact row per instance in
+  `extras.margo.contact.instances` (section 2).
 - Each `_lod0` / `_lod1` object: its own tags and points.
 - Explainers and graphics pages: the gallery floor, panels and diagram models as a Blender scene with its own `fixed`
   floor (a separate physics world); card-only shots declared `graphicsOnly` in their shot files.
