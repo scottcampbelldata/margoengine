@@ -48,6 +48,9 @@ const bodies = new Set(['static', 'dynamic', 'kinematic']),
     'margo:contactTargetModel',
     'margo:contactTargetInstance',
     'margo:surface',
+    'margo:contactSurface',
+    'margo:treads',
+    'margo:axle',
     'margo:body',
     'margo:trigger',
     'margo:mass',
@@ -156,7 +159,7 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
     lightList: Json[] = [],
     cameraList: Json[] = [],
     scripts: MargoScriptUse[] = [];
-  const contactRoles = new Set(['fixed', 'supported', 'attached', 'dynamic']);
+  const contactRoles = new Set(['fixed', 'supported', 'attached', 'dynamic', 'rolling']);
   const namedMeshes = new Map<string, number | null>();
   for (const [index, entry] of nodes.entries()) {
     if (typeof entry.name === 'string' && typeof entry.mesh === 'number')
@@ -441,7 +444,30 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
       const ownBoundary = role === 'dynamic' ? shape === 'hull' || shape === 'decomposition' : shape === 'mesh';
       if (trigger || node.mesh === undefined || !margo || !ownBoundary)
         bad('margo:contact', role === 'dynamic' ? 'on an object with its own hull or decomposition collider' : 'on an object with its own mesh collider');
-      if (role === 'dynamic') {
+      if (role === 'rolling') {
+        // A wheelset rolls on any drawn receiver of a surface class (a train crosses many rail objects); each tread
+        // circle is its centre (mesh-local glTF coordinates) and rolling radius, the axle a mesh-local unit vector.
+        const surfaceClass = props['margo:contactSurface'], treads = props['margo:treads'], axle = props['margo:axle'] ?? [1, 0, 0];
+        if (typeof surfaceClass !== 'string' || !surfaceClass.trim())
+          bad('margo:contactSurface', 'the surface class the object rolls on, such as rail');
+        if (targetModel !== undefined && (typeof targetModel !== 'string' || !targetModel.trim() || targetModel === 'terrain'))
+          bad('margo:contactTargetModel', 'the contact name of the model holding the rolling surfaces');
+        if (!Array.isArray(treads) || !treads.length || treads.length % 4 || !treads.every(Number.isFinite) ||
+          treads.some((v, k) => k % 4 === 3 && !(v > 0 && v < 2)))
+          bad('margo:treads', 'one or more groups of a tread centre and a rolling radius above 0 and below 2 m');
+        if (!Array.isArray(axle) || axle.length !== 3 || !axle.every(Number.isFinite) || Math.abs(Math.hypot(...axle) - 1) > 1e-5)
+          bad('margo:axle', 'a unit axle direction');
+        if (points !== undefined || target !== undefined || targetInstance !== undefined)
+          bad('margo:contactTarget', 'unset on a rolling object (it rolls on a surface class)');
+        const list = treads as readonly number[];
+        margo!.contact = {
+          mode: role,
+          surface: surfaceClass,
+          ...(targetModel === undefined ? {} : { model: targetModel }),
+          treads: Array.from({ length: list.length / 4 }, (_, k) => list.slice(4 * k, 4 * k + 4)),
+          axle: [...(axle as number[])],
+        };
+      } else if (role === 'dynamic') {
         if (body !== 'dynamic' || ccdEveryStep !== true)
           bad('margo:contact', 'dynamic on a dynamic body with CCD on every step');
         margo!.contact = { mode: role };
@@ -502,9 +528,12 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
         margo!.contact = { mode: role, samples };
       }
     }
-    if (role !== 'supported' && role !== 'attached' &&
+    if (role !== 'supported' && role !== 'attached' && role !== 'rolling' &&
       (points !== undefined || target !== undefined || targetModel !== undefined || targetInstance !== undefined))
       bad('margo:contactTarget', 'on a supported or attached object');
+    if (role !== 'rolling')
+      for (const key of ['margo:contactSurface', 'margo:treads', 'margo:axle'])
+        if (props[key] !== undefined) bad(key, 'on an object with margo:contact = rolling');
     const surface = props['margo:surface'];
     if (surface !== undefined) {
       if (typeof surface !== 'string' || !surface.trim() || node.mesh === undefined)

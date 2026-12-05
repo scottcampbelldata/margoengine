@@ -38,7 +38,8 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
     dynamic = [],
     supportedBy = new Map(),
     fixed = new Set(),
-    obligations = [];
+    obligations = [],
+    rolling = [];
   let surfaces = 0;
   let physics;
   for (const mesh of engine.scene.meshes.values()) {
@@ -113,6 +114,9 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
     ) {
       for (const [index, records] of groups.entries())
         obligations.push({ model, records, intent, name: nameAt(index) });
+    } else if (intent?.mode === 'rolling') {
+      if (instanced) throw Error('A rolling object must not be instanced: ' + mesh.name);
+      rolling.push({ model, records: groups[0], intent, name: mesh.name, matrix: source.primitives[0].node.matrix });
     } else throw Error('Missing supported model contact mode for ' + mesh.name);
   }
   if (!surfaces) throw Error('No physical surfaces verified on this frame');
@@ -173,6 +177,42 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
       if (!touching) throw Error('Missing ' + intent.mode + ' contact at ' + name + ' vertex ' + vertex);
       connect(receivers, records);
     }
+  // A wheel rolls where its tread circle meets a drawn receiver of its surface class: the point of the circle straight
+  // down (gravity, square to the axle) lies on the drawn tread at the declared radius and on the rail head beneath it.
+  for (const { model, records, intent, name, matrix } of rolling) {
+    const { surface, treads, axle } = intent;
+    const other = intent.model === undefined ? model : names.get(intent.model);
+    const rails = [];
+    for (const [node, entry] of models.get(other) ?? [])
+      if (other.asset.doc.nodes[node]?.extras?.margo?.surface === surface) rails.push(...entry.groups);
+    const unit = (v) => {
+      const length = Math.hypot(...v);
+      return length > 1e-9 && Number.isFinite(length) ? v.map((x) => x / length) : undefined;
+    };
+    const { physics: world } = records[0];
+    const a = Array.isArray(axle) && axle.length === 3 ? unit([0, 1, 2].map((i) => matrix[i] * axle[0] + matrix[4 + i] * axle[1] + matrix[8 + i] * axle[2])) : undefined;
+    const g = unit(world.gravity);
+    const along = a && g ? g.reduce((sum, v, i) => sum + v * a[i], 0) : 0;
+    const down = a && g ? unit(g.map((v, i) => v - along * a[i])) : undefined;
+    if (typeof surface !== 'string' || !rails.length || !down || !Array.isArray(treads) || !treads.length ||
+      treads.some((t) => !Array.isArray(t) || t.length !== 4 || !t.every(Number.isFinite) || !(t[3] > 0)))
+      throw Error('Unresolved rolling contact for ' + name);
+    for (const [k, [x, y, z, r]] of treads.entries()) {
+      const c = [0, 1, 2].map((i) => matrix[i] * x + matrix[4 + i] * y + matrix[8 + i] * z + matrix[12 + i]);
+      const outside = c.map((v, i) => v + (r + 0.002) * down[i]);
+      const up = down.map((v) => -v);
+      if (!records.some((record) => hitsPosedSurface(record, outside, up, contactWitnessDistance)))
+        throw Error('Rolling radius does not meet the drawn tread of ' + name + ' tread ' + k);
+      const origin = c.map((v, i) => v + (r - 0.002) * down[i]);
+      const group = rails.find((receivers) => receivers.some((rail) => rail.physics === world &&
+        rail.body.colliders.some((collider) => {
+          const hit = world.raycastCollider(collider, origin, down, { maxDistance: contactWitnessDistance, solid: false });
+          return hit && contactWitnessFacesSource(hit.normal, down) && hitsPosedSurface(rail, origin, down, contactWitnessDistance);
+        })));
+      if (!group) throw Error('Missing rolling contact on ' + surface + ' at ' + name + ' tread ' + k);
+      connect(group, records);
+    }
+  }
   for (const { records, name } of dynamic) {
     const [record] = records;
     const gravity = record.physics.gravity;
@@ -205,7 +245,7 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
   // Reachability starts at the actual world reference; two floating objects cannot certify one another.
   const reached = new Set(fixed);
   for (const support of reached) for (const dependent of supportedBy.get(support) ?? []) reached.add(dependent);
-  if (!fixed.size || obligations.some(({ records }) => !reached.has(records)))
+  if (!fixed.size || [...obligations, ...rolling].some(({ records }) => !reached.has(records)))
     throw Error('An assembly has no verified contact path to its world anchor');
   for (const { records, name } of dynamic) {
     const [{ body, physics }] = records;

@@ -137,6 +137,14 @@ simulation implies; lateral wheelset dynamics would move it across the head and 
 `docs/limits.md` when D lands). The rail mesh's head tops must follow the same `RailTrack` points within the window,
 so the line model is built from the survey that builds the track.
 
+As built (2026-12-05, `packages/shared/scene-contacts.js`): `margo:contact = rolling` resolves through
+`resolveMargoTags`; the check takes `u` from the physics world's gravity made square to the posed axle (on a grade
+this leans the contact point along the rail by `r sin(grade)`, which lowers it by `r (1 - cos(grade))`, 0.17 mm for a
+0.375 m wheel on a 3 % grade), meets the drawn tread from outside at radius `r` and a drawn `rail`-class receiver
+beneath it within the witness window. The check does not yet compare the driven node poses with the `RailConsist`
+pose (the film applies the consist pose; the drawn wheel on the drawn rail is what is checked), recorded in
+`docs/limits.md`.
+
 Bogie frames are `supported` on their wheelsets (points at the axlebox seats, `margo:contactTarget` the wheelset per
 point) and car bodies `supported` on their bogies (points at the centre pivots, a list of two targets). The rails are
 `supported` on sleepers, sleepers on ballast, ballast on terrain or on a structure deck: one path to the anchor.

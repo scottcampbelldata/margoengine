@@ -1529,6 +1529,10 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
   vertices can differ by what a triangle cuts off, which the check does not see. A hole is the texel nearest the point.
   The terrain is not a collider in the physics world, so no dynamic body rests on it, and posed-overlap testing does not
   include it (an object sunk through the ground is caught only at its declared samples).
+- A rolling wheel (`margo:contact = rolling`) is checked at the tread point straight down along gravity square to its
+  axle, not along the track's up; on a grade the point moves along the rail and drops by `r (1 - cos(grade))`
+  (0.17 mm for a 0.375 m wheel on 3 %). The check does not compare the wheelset's drawn pose with the `RailConsist`
+  pose that drives it, and lateral wheelset motion across the rail head is not modelled.
 - A `margo:collider` on an object whose mesh has no positions, or non-finite ones, fails with TypeError code
   `margo-tag`.
 
