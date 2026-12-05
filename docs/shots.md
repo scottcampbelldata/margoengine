@@ -264,6 +264,15 @@ and is what tests and new shots use: a page that goes wrong only between probes 
 render drawing the warm-up and frames 0 to 24 only, and a page reading `crypto.getRandomValues` still failing on a
 probe frame.
 
+### The picture page check (`tools/shot/film-contact-source.mjs`)
+
+Before any pixel is produced the page and everything it loads are checked as package-owned, inert sources. The page may
+use a fixed set of elements (layout, `script`, `style`, and inert player controls: `p`, `span`, `button`, `input`,
+`output`, `label`) with a fixed set of attributes (`role`, `aria-*`, `min`, `max`, `value`, `step`, `for`, `hidden` among them); event
+attributes and everything else are refused. `<link>` is accepted only as `rel="stylesheet"` with a local `.css` `href` (no scheme, no
+`//`) and no other attributes. The stylesheet is read, hashed into the same source record as every other checked file
+(a changed stylesheet makes cached footage stale), and refused if it holds `url(`, `@import`, `image-set` or a backslash escape,
+the same rule as an inline `<style>`. A missing stylesheet fails. Any other link (preload, icon, module, external) throws.
 ## Film production workflow
 
 Start each film with the [four-step production workflow](../tools/shot/README.md#film-production-workflow).

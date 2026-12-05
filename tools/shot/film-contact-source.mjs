@@ -17,6 +17,7 @@ const decisions = new Set(['clearance','acceptPose','validateContact','supportCh
 const manualFlags = new Set(['handChecked','manuallyVerified','contactPassed','collisionPassed','skipCollision','skipContacts']);
 const builtin = /^(?:node:|@margoengine\/)/;
 const scripts = /\.(?:[cm]?[jt]sx?|html?)$/i;
+const badCss=/url\s*\(|@import|image-set|\\/i;
 const inside = (root,path) => { const r=relative(root,path); return r==='' || (!isAbsolute(r) && r!=='..' && !r.startsWith('..'+sep)); };
 
 function inspect(entry, hashes) {
@@ -114,16 +115,31 @@ function inspect(entry, hashes) {
     if(!/\.html?$/i.test(file)){moduleSource(source,file);return;}
     function walk(node){
       if(node.tagName){
-        const tags=['html','head','meta','title','body','main','div','section','canvas','script','style'];
+        // Inert page chrome (a player's text, buttons, range input) is allowed; event attributes and externals are not.
+        const tags=['html','head','meta','title','body','main','div','section','canvas','script','style','link','p','span','button','input','output','label'];
         if(!tags.includes(node.tagName))throw Error('Unsupported picture page element: '+node.tagName);
         for(const attr of node.attrs??[]){
-          if(!['id','class','lang','charset','type','src','width','height','name','content'].includes(attr.name) ||
+          const linkOnly=attr.name==='rel'||attr.name==='href';
+          if(!(['id','class','lang','charset','type','src','width','height','name','content','role','min','max','value','step','for','hidden'].includes(attr.name)||
+               /^aria-[a-z-]+$/.test(attr.name)||linkOnly) ||
+             linkOnly && node.tagName!=='link' ||
              attr.name==='src' && node.tagName!=='script' || attr.name==='type' && node.tagName==='script' &&
              !['module','text/javascript','application/javascript'].includes(attr.value))
             throw Error('Unsupported executable or embedded picture page attribute: '+attr.name);
         }
-        if(node.tagName==='style' && node.childNodes.some(c=>/url\s*\(|@import|image-set|\\\\/i.test(c.value??'')))
+        if(node.tagName==='style' && node.childNodes.some(c=>badCss.test(c.value??'')))
           throw Error('External picture styles are not package-owned');
+        if(node.tagName==='link'){
+          const a=Object.fromEntries(node.attrs.map(x=>[x.name,x.value]));
+          if(a.rel!=='stylesheet'||!/^(?!\/\/)[\w./-]+\.css$/.test(a.href??''))
+            throw Error('Cannot check external or non-stylesheet picture page link '+(a.href??a.rel));
+          const css=a.href.startsWith('/')?resolve(engineRoot,'.'+a.href):resolve(dirname(file),a.href);
+          const cssFile=realpathSync(css);
+          const cssBytes=readFileSync(cssFile);
+          if(badCss.test(cssBytes.toString('utf8')))throw Error('External picture styles are not package-owned: '+a.href);
+          checked.add(cssFile);
+          noteBytes(cssFile,cssBytes);
+        }
       }
       if(node.tagName==='script'){
         const attrs=Object.fromEntries(node.attrs.map(a=>[a.name,a.value]));

@@ -221,3 +221,40 @@ test('NAS refuses an unsigned movie at submission and when staged directly',asyn
   assert.equal(existsSync(join(dest,'unsigned.mp4')),false);
   assert.match(readFileSync(log,'utf8'),/ERROR/);
 });
+
+test('a picture page may link a local stylesheet, checked like inline style; anything else is refused', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'film-css-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const page = join(root, 'shot.html');
+  const html = (link) => `<head>${link}</head><p id="s"></p><button id="b" type="button" aria-label="x">a</button><input id="i" type="range" min="0" max="1" value="0" step=".1"><output for="i"></output>`;
+  writeFileSync(join(root, 'p.css'), 'body{margin:0}');
+  writeFileSync(page, html('<link rel="stylesheet" href="./p.css">'));
+  assert.equal(checkFilmContactSource(page), 2);
+  for (const [link, css] of [
+    ['<link rel="stylesheet" href="https://x.test/p.css">'],
+    ['<link rel="stylesheet" href="//x.test/p.css">'],
+    ['<link rel="preload" href="./p.css">'],
+    ['<link rel="icon" href="./p.css">'],
+    ['<link rel="stylesheet" href="./p.css" onload="x()">'],
+    ['<link rel="stylesheet" href="./missing.css">'],
+    ['<link rel="stylesheet" href="./p.css">', '@import "x.css";'],
+    ['<link rel="stylesheet" href="./p.css">', 'a{background:url(x.png)}'],
+    ['<link rel="stylesheet" href="./p.css">', 'a{content:"\\41"}'],
+  ]) {
+    writeFileSync(join(root, 'p.css'), css ?? 'body{margin:0}');
+    writeFileSync(page, html(link));
+    assert.throws(() => checkFilmContactSource(page), link + css);
+  }
+});
+
+test('the Last Train picture pages clear the page-structure check (link, player controls, stylesheet)', () => {
+  // Consumer integration: the real pages. Their inline scripts are judged by the separate package-only grammar
+  // (KB-FILM-PAGE-GRAMMAR); this asserts only that the page walker no longer rejects the markup or the stylesheet.
+  for (const n of ['last-train', 'last-train-graphics', 'last-train-explainers']) {
+    try {
+      checkFilmContactSource(join(import.meta.dirname, '../examples/showcase-films/' + n + '.html'));
+    } catch (e) {
+      assert.doesNotMatch(e.message, /Unsupported (picture page|executable or embedded)|picture page link|External picture styles|ENOENT/, n);
+    }
+  }
+});
