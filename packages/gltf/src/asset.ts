@@ -527,6 +527,12 @@ const normalizers: Record<number, number> = { 5120: 127, 5121: 255, 5122: 32767,
 /**
  * A parsed glTF or GLB: its JSON document and binary buffers, with decoded accessor data cached under a byte budget.
  */
+/** True when a node or scene carries a flat `margo:` custom property that {@link GLTFAsset.decode} resolves. */
+function hasFlatMargoTags(doc: GLTFDocument): boolean {
+  const flat = (extras: unknown) =>
+    !!extras && typeof extras === 'object' && Object.keys(extras).some((key) => key.startsWith('margo:'));
+  return [doc, ...(doc.nodes ?? []), ...(doc.scenes ?? [])].some((item) => flat(item?.extras));
+}
 export class GLTFAsset {
   readonly buffers: Uint8Array[];
   private readonly cache = new Map<number, Float32Array>();
@@ -743,9 +749,19 @@ export class GLTFAsset {
   async decode(signal?: AbortSignal): Promise<void> {
     await this.prepareMeshopt();
     // The Draco module (and its decoder) loads only for files that use KHR_draco_mesh_compression.
-    if (!hasDraco(this)) return signal?.throwIfAborted();
-    const { decompressPrimitives } = await import('./compression.js');
-    await decompressPrimitives(this, { signal, draco: this.hooks.draco && adaptDraco(this.hooks.draco) });
+    if (hasDraco(this)) {
+      const { decompressPrimitives } = await import('./compression.js');
+      await decompressPrimitives(this, { signal, draco: this.hooks.draco && adaptDraco(this.hooks.draco) });
+    }
+    signal?.throwIfAborted();
+    // Blender's glTF exporter writes an object's `margo:` custom properties as flat extras: they become colliders,
+    // bodies and contact declarations on the decoded positions, before any model is built (film-contact-coverage.md).
+    if (hasFlatMargoTags(this.doc)) {
+      const { resolveMargoTags } = await import('./margo-tags.js');
+      resolveMargoTags(this.doc, (mesh) =>
+        this.doc.meshes?.[mesh]?.primitives.map((p) => ({ vertices: this.accessor(p.attributes?.POSITION, 'VEC3'), stride: 3 })),
+      );
+    }
   }
   /**
    * The accessor's values as floats (normalized integers scaled, sparse values applied), cached. A NaN or infinity

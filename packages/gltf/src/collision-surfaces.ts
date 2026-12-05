@@ -26,6 +26,10 @@ export interface BoundCollisionSurface {
   version: () => number;
   changed: () => boolean;
   simulated?: boolean;
+  /** The glTF primitive (index in its mesh) this surface draws, whole or as one part of a split primitive. */
+  primitive: number;
+  /** This surface's vertex for vertex `vertex` of its glTF primitive, or -1 when the vertex is in another part. */
+  vertexAt: (vertex: number) => number;
   witnessedContact?: NonNullable<ReturnType<typeof observeAuthoredHull>['witnessedContact']>;
 }
 
@@ -184,6 +188,21 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
       const material = materialIndex === undefined ? {} : physicsMaterial(materialRoot?.physicsMaterials ?? [], materialIndex);
       const surfaces: BoundCollisionSurface[] = [];
       registered.set(part, { instances, surfaces });
+      // Authored contact samples name glTF primitives and vertices; a primitive split into parts keeps its vertex map.
+      const authored = doc.meshes?.[node.mesh as number]?.primitives.indexOf(part.definition) ?? -1;
+      const primitive = authored >= 0 ? authored : model.primitives.filter((p) => p.nodeIndex === part.nodeIndex).indexOf(part);
+      const map = part.part?.vertexMap;
+      let inverse: Int32Array | undefined;
+      const vertexAt = (vertex: number) => {
+        if (!map) return vertex < part.vertices.length / 20 ? vertex : -1;
+        if (!inverse) {
+          let top = 0;
+          for (const source of map) if (source > top) top = source;
+          inverse = new Int32Array(top + 1).fill(-1);
+          map.forEach((source, local) => (inverse![source] = local));
+        }
+        return inverse[vertex] ?? -1;
+      };
       registry.set(part, surfaces);
       for (let index = 0; index < (instances?.count ?? 1); index++) {
         const matrix = instances ? instanceMatrix(part.node.matrix, instances.data, index, world) : part.node.matrix;
@@ -219,6 +238,7 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
         records.push(row);
         surfaces.push({
           sync, body, physics, positions: xyz, indices, closed, version: () => row.poseVersion, changed: () => row.moved, simulated,
+          primitive, vertexAt,
           witnessedContact: live?.witnessedContact,
         });
       }

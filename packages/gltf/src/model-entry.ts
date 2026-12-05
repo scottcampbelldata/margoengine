@@ -11,3 +11,5 @@ export {
   textureTransform,
 } from './model.js';
 export type * from './model.js';
+export { resolveMargoTags } from './margo-tags.js';
+export type { MargoScriptUse, MargoTagGeometry, MargoTagPrimitive, MargoTagProperties, MargoTagResult } from './margo-tags.js';

@@ -247,6 +247,28 @@ export interface LightingEffect {
     bindings(): GPUBindGroupEntry[];
 }
 
+export interface MargoScriptUse {
+    readonly name: string;
+    readonly nodeIndex: number;
+    readonly properties: MargoTagProperties;
+}
+
+export type MargoTagGeometry = (mesh: number) => readonly MargoTagPrimitive[] | undefined;
+
+export interface MargoTagPrimitive {
+    readonly vertices: ArrayLike<number>;
+    readonly stride?: number;
+}
+
+export type MargoTagProperties = Readonly<Record<string, string | number | boolean | readonly number[]>>;
+
+export interface MargoTagResult {
+    readonly scripts: readonly MargoScriptUse[];
+    readonly hasPhysics: boolean;
+    readonly hasLights: boolean;
+    readonly camera?: number;
+}
+
 export interface MaterialExtension {
     afterOpaque?: boolean;
     replacesPhysical?: boolean;
@@ -639,6 +661,8 @@ export function parseGLTF(instance: EngineKernel, input: string | object | Array
 export function parseGLTFAsync(instance: EngineKernel, input: string | object | ArrayBuffer | ArrayBufferView, buffersOrOptions?: Array<ArrayBuffer | ArrayBufferView> | (AssetOptions & CompressionOptions), images?: readonly GLTFImage[], options?: GLTFLoadOptions): Promise<PBRModel>;
 
 export function parsePreparedPBR(instance: EngineKernel, doc: GLTFAsset['doc'], geometry: readonly (readonly PreparedPrimitive[])[], images?: readonly GLTFImage[], { maxNodes, maxPartVertices }?: Pick<AssetOptions, 'maxNodes' | 'maxPartVertices'>): PBRModel;
+
+export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeometry): MargoTagResult;
 
 export function textureCoordinates(info: Pick<GLTFTextureInfo, 'texCoord' | 'extensions'>): {
     texCoord: UVSet;

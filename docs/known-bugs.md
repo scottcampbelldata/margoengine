@@ -28438,6 +28438,21 @@ voxel path tracer is excluded on this hardware (hardware check).
 
 ## Open defects
 
+### Open: film pages other than Last Train have no engine contact evidence (KB-FILM-CONTACT-DEFERRED1, deferred by Scott 2026-12-05)
+
+- **Repro:** render any shot of these pages through `tools/shot/render.mjs`: preflight stops with `Missing solver
+  boundary verifier for this scene` (or `Missing model-owned collision for drawn mesh`) because the page never binds its
+  models, terrain or scatter through the contact API: `examples/showcase-films/` above-the-treeline, alps-species,
+  balbo-drive, city-to-street, environment-films, final-four, horse-at-the-ridge, inside-a-meteorite,
+  inside-concert-hall, inside-turbofan, lantern-courier, last-tram, opening-night, panorama, robot-cell,
+  solar-landscape, subalpine-fir, the-kiln-shift, the-observatory-dome, the-paper-aviary, the-projectionist,
+  the-scanned-workshop, the-solar-field, the-village-that-builds-itself, the-voxel-night-shop, turbofan-assembly,
+  turbofan-flow, turbofan-physics, and the package demos and examples that draw meshes.
+- **Cause:** the per-frame contact check (`packages/shared/scene-contacts.js`) covers only glTF primitives bound with
+  `bindGLTFCollisionSurfaces`; these pages draw terrain, scatter, package meshes and untagged assets. Scott,
+  2026-12-05: Last Train and then the Edmund Fitzgerald first; wiring the other pages is deferred. Conventions:
+  `docs/architecture/film-contact-coverage.md`.
+
 ### Fixed 2026-11-30: the Fauld shot generator checked 1944 sight lines over the old crater model, not the dug ground (KB-SHOT-FAULDDIGSIGHT1, shot tools)
 
 - **Repro:** `node tools/shot/fauld-shots.mjs --only=fr065 --library=... --dem=... --csv=...`, then

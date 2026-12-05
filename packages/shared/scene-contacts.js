@@ -1,6 +1,26 @@
 import { hitsDrawnSolverContact, hitsPosedSurface, verifyPosedOverlap } from './posed-overlap.js';
 import { contactWitnessDistance, contactWitnessFacesSource, contactWitnessOrigin } from './contact-witness.js';
 
+/**
+ * The drawn receiving node a contact target names: `node` by index, or `name` by unique object name, a level-of-detail
+ * group (`<name>_lod0`, `<name>_lod1`, ...) resolving to its one drawn member.
+ */
+function receiverOf(drawn, model, target) {
+  if (!drawn) return undefined;
+  if (target?.node !== undefined) return target.name === undefined ? drawn.get(target.node) : undefined;
+  if (typeof target?.name !== 'string') return undefined;
+  const nodes = model.asset.doc.nodes ?? [];
+  const prefix = target.name + '_lod';
+  const lod = { test: (name) => name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length)) };
+  let exact = [], members = [];
+  for (const [index, node] of nodes.entries()) {
+    if (node?.name === target.name) exact.push(index);
+    else if (typeof node?.name === 'string' && lod.test(node.name)) members.push(index);
+  }
+  const found = exact.length ? exact : members.filter((index) => drawn.has(index));
+  return found.length === 1 ? drawn.get(found[0]) : undefined;
+}
+
 /** Verify currently posed model contacts and, with elapsed shot time, the full expected solver history. */
 export function verifyGLTFSceneContacts(engine, elapsed) {
   if (!engine?.scene?.meshes || !engine.store?.hidden) throw Error('No Margo scene for frame collision verification');
@@ -99,17 +119,22 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
   for (const { model, records, intent, name } of obligations)
     for (const sample of intent.samples) {
       const { primitive, vertex, target, direction } = sample;
-      const record = records[primitive];
+      // Samples name the glTF primitive and its vertex; a split primitive's part holds the vertex under a local index.
+      let record, local = -1;
+      if (Number.isInteger(vertex) && vertex >= 0)
+        for (const [at, r] of records.entries())
+          if ((r.primitive ?? at) === primitive && (local = r.vertexAt ? r.vertexAt(vertex) : vertex) >= 0) {
+            record = r;
+            break;
+          }
       const other = target?.model === undefined ? model : names.get(target.model);
-      const receiver = models.get(other)?.get(target?.node);
+      const receiver = receiverOf(models.get(other), other, target);
       const index = receiver?.instanced ? target?.instance : target?.instance === undefined ? 0 : undefined;
       const receivers = Number.isInteger(index) && index >= 0 ? receiver?.groups[index] : undefined;
       if (
         !Number.isInteger(primitive) ||
         !record ||
-        !Number.isInteger(vertex) ||
-        vertex < 0 ||
-        3 * vertex + 2 >= record.positions.length ||
+        3 * local + 2 >= record.positions.length ||
         !Array.isArray(direction) ||
         direction.length !== 3 ||
         !direction.every(Number.isFinite) ||
@@ -118,7 +143,7 @@ export function verifyGLTFSceneContacts(engine, elapsed) {
         receivers.some((r) => r.physics !== record.physics || records.includes(r))
       )
         throw Error('Unresolved physical contact for ' + name);
-      const origin = contactWitnessOrigin(record.positions, vertex, direction);
+      const origin = contactWitnessOrigin(record.positions, local, direction);
       const touching = receivers.some((r) =>
         r.body.colliders.some((c) => {
           const hit = record.physics.raycastCollider(c, origin, direction, { maxDistance: contactWitnessDistance, solid: false });

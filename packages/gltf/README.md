@@ -1952,6 +1952,21 @@ The small `@margoengine/webgl2-compat/preview` renderer reports `backend: 'webgl
 
 `PBRModel` already refused the preview during setup. The tier regression loads an HTTP glTF fixture, checks direct refusal and automatic escalation, then verifies model and selection pixels on both complete tiers.
 
+### Blender contact tags in .glb and .gltf files
+
+Blender's glTF exporter (Include > Custom Properties) writes an object's `margo:` custom properties as flat node extras. `loadGLTF` and `parseGLTFAsync` resolve them while decoding, before the model is built, with the resolver the `.margo` route uses (`resolveMargoTags` in `@margoengine/gltf/pbr-model`): `margo:collider` and `margo:body` become KHR_physics_rigid_bodies, and `margo:contact` with `margo:contactPoints` becomes `extras.margo.contact` samples on exported vertices. A target can name an object in another loaded model (`margo:contactTargetModel`, the other scene's `margo:contactModel`), an instance (`margo:contactTargetInstance`), one target per point (a list), the drawn terrain (`margo:contactTargetModel = terrain`), or a level-of-detail group by its base name (`Deck` for `Deck_lod0` and `Deck_lod1`, resolved to the drawn member on each frame). Conventions: [film contact coverage](../../docs/architecture/film-contact-coverage.md).
+
+```js
+import { resolveMargoTags } from '@margoengine/gltf/pbr-model';
+
+const doc = {
+  asset: { version: '2.0' },
+  nodes: [{ name: 'Crate', mesh: 0, extras: { 'margo:collider': 'mesh' } }],
+};
+resolveMargoTags(doc, () => [{ vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0], stride: 3 }]);
+console.log(doc.nodes[0].extensions.KHR_physics_rigid_bodies.collider.geometry.mesh); // 0
+```
+
 ### Model-authored collision surfaces
 
 `bindGLTFCollisionSurfaces(model, physics)` binds each rendered triangle primitive whose node specifies its own mesh as a KHR_physics_rigid_bodies collider. Calls to `sync()` update the physics world's query surfaces from the current visible node hierarchy and the skin or morph pose evaluated by the renderer's deformer. An untagged primitive, an unsupported collider mode, or a missing deformation source raises an error. The bound surfaces use the friction, restitution and combination rules from the authored physics material, following the same [KHR_physics_rigid_bodies proposal](https://github.com/KhronosGroup/glTF/pull/2424) reader as ordinary glTF bodies. The returned bodies correspond to `model.primitives` in order. Dispose the binding before disposing the world.
