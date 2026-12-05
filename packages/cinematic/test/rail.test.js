@@ -379,3 +379,16 @@ test('stands lists where a run and a timetable stand still', () => {
   near(arrive.acceleration(107), -1.8, 1e-12, 'mid-brake');
   assert.equal(new RailTimetable([arrive]).start, 100);
 });
+
+test('grade reads the climb per metre of plan distance, positive uphill, and rejects a bad window', () => {
+  // The test line climbs 2 % to 150 samples (300 m), then curves up at 3 %, then runs level.
+  const track = new RailTrack({ points });
+  near(track.grade(track.distances[60]), 0.02, 2e-4, 'first grade');
+  near(track.grade(track.distances[200]), 0.03, 1e-3, 'curve at 3 %');
+  near(track.grade(track.distances[360]), 0, 1e-4, 'level');
+  // Going the other way along a line is downhill: the same points reversed.
+  const back = new RailTrack({ points: points.toReversed() });
+  near(back.grade(back.length - track.distances[60]), -0.02, 2e-4, 'reversed');
+  assert.throws(() => track.grade(10, 0), RangeError);
+  assert.throws(() => track.grade(Number.NaN), RangeError);
+});

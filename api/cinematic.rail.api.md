@@ -108,6 +108,7 @@ export class RailTrack {
     chainageAt(distance: number): number;
     nearest(point: ArrayLike<number>): number;
     curvature(distance: number, window?: number): number;
+    grade(distance: number, window?: number): number;
     structureAt(distance: number, type?: string): RailStructure | null;
     cover(distance: number, type: string, fade?: number): number;
 }

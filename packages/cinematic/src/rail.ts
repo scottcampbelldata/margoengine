@@ -248,6 +248,18 @@ export class RailTrack {
     // Heading change in plan: the angle from a to b about +y, + to the left (+x is left of +z forward).
     return Math.atan2(b[0] * a[2] - b[2] * a[0], a[0] * b[0] + a[2] * b[2]) / window;
   }
+  /**
+   * The grade at `distance`: the rise over the plan distance between `window / 2` metres either side, positive going
+   * uphill along increasing distance (0.035 is 35 metres per kilometre, 35 per mille). Default window 100 m, so a survey's
+   * point noise and a vertical curve's ends do not show. @throws RangeError for a distance that is not finite or a
+   * window not above 0.
+   */
+  grade(distance: number, window = 100): number {
+    if (!(window > 0 && window < Infinity)) throw new RangeError('Invalid grade window; pass metres above 0');
+    const a = this.at(distance - window / 2).position,
+      b = this.at(distance + window / 2).position;
+    return (b[1] - a[1]) / Math.hypot(b[0] - a[0], b[2] - a[2]);
+  }
   /** The structure at `distance` along the track (of `type`, when given), the first by chainage; null for none. */
   structureAt(distance: number, type?: string): RailStructure | null {
     if (!Number.isFinite(distance)) throw new RangeError('Invalid rail distance; pass finite metres');
