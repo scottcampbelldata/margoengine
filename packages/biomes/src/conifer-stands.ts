@@ -559,7 +559,7 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
           m = placed!,
           sc = Math.hypot(m[0], m[1], m[2]),
           // Each part hangs on the hero's one stem instance: the check passes it only where that instance is drawn
-          // and grounded, at the same transform, with the part inside the stem's reach (KB-LT-HERO-CONTACT1).
+          // and grounded, at the same transform, with the whole part inside the trunk and crown rings' extent (KB-LT-HERO-CONTACT1).
           place = (mesh: ReturnType<EngineKernel['createMesh']>) =>
             attachToScatter(mesh.setPosition([m[12], m[13], m[14]]).setScale([sc, sc, sc]).setQuaternion(matrixQuaternion(m, sc)), stems);
         place(engine.createMesh().setGeometry(geometryOf(h!.twigs)).setMaterial(new PbrMaterial({ color: [...s.bark], roughness: 0.9 })));

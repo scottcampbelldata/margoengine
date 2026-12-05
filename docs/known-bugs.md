@@ -34,7 +34,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   ground, so no ground claim fits them, and the stem itself was a plugin draw no verifier saw.
 - **Fix:** `@margoengine/scatter/contact-check` checks every drawn scatter instance against the drawn ground, and
   `attachToScatter` hangs each hero mesh on its one-instance stem scatter; the check passes the mesh only where that
-  instance is drawn and grounded, at the same transform, with the mesh's lowest point inside the stem's reach.
+  instance is drawn and grounded, at the same transform, with every vertex of the mesh above the stem's ground line and within the extent of
+  the stem and crown rings the verifier read back (a declared `reach` only narrows it).
   `plantConiferStands` binds its trunks, crowns (on the trunks) and hero meshes. Regression:
   tests/physical-frame-scatter.test.js. Needs a dev render: the hero meshes stand at the CPU placement
   (`scatterPlacements` over the analytic height) and the stem at the GPU's (the heightmap texture); a difference over

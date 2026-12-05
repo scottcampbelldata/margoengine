@@ -12,9 +12,11 @@
 //   the terrain from above (Ericson, Real-Time Collision Detection, 2004, ch. 5: segment against heightfield). A floating,
 //   buried or tilted instance fails;
 // - a scatter bound `on` a grounded stem scatter (a crown drawn with the trunk's seed and reach) passes an instance only
-//   where the stem drew one with the same transform that passed, with its lowest point inside the stem's bounds (above
-//   the stem's ground line, within its declared reach); `attachToScatter` does the same for a scene mesh hung on a
-//   one-instance stem scatter (a hero tree's twigs and needles);
+//   where the stem drew one with the same transform that passed, with every vertex inside the stem's bounds (at or
+//   above the stem's ground line, and no farther from the root than the stem's extent: the farthest vertex of the
+//   meshes the verifier itself read for the stem and the scatters hung on it, capped by the declared `reach`, so an
+//   option can narrow the bound but never widen it); `attachToScatter` does the same for a scene mesh hung on a
+//   one-instance stem scatter (a hero tree's twigs and needles, bounded by its trunk and crown rings);
 // - an attached scatter, a drawn scatter with no binding, no contact terrain, or zero instances checked while the
 //   draw commands drew some, all fail. The verifier is fixed on globalThis at load (`@margoengine/math/registry`) and
 //   the frame check (tools/shot/physical-frame.mjs) calls only its own import of it.
@@ -88,17 +90,17 @@ export function attachToScatter(mesh: { readonly geometry?: Geometry | null }, s
   attachments.set(mesh, engineRecord({ scatter }));
 }
 
-const levels = new WeakMap<Geometry, { ring: Float64Array; box: Float64Array; far: number }>();
+const levels = new WeakMap<object, { ring: Float64Array; box: Float64Array; far: number }>();
 /**
  * A ring mesh's lowest level (vertices within 1e-5 of the box's size of its lowest y) as a ground ring: the farthest
  * point from the level's centre in each of 8 sectors round it, else its one point; with the mesh's box and its farthest
- * vertex from the root, cached per geometry.
+ * vertex from the root, cached per vertex array (a geometry given new vertices is measured again).
  */
 function level(geometry: Geometry) {
-  let found = levels.get(geometry);
-  if (found) return found;
   const v = geometry.vertices;
   if (!v?.length) throw Error('A scatter ring mesh has no vertices');
+  let found = levels.get(v);
+  if (found) return found;
   const box = Float64Array.of(Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity);
   let far = 0;
   for (let i = 0; i < v.length; i += 6) {
@@ -122,7 +124,7 @@ function level(geometry: Geometry) {
     if (!best[s] || d > best[s][3]) best[s] = [low[i], low[i + 1], low[i + 2], d];
   }
   found = { ring: Float64Array.from(best.filter(Boolean).flatMap((p) => p.slice(0, 3))), box, far };
-  levels.set(geometry, found);
+  levels.set(v, found);
   return found;
 }
 
@@ -131,16 +133,19 @@ const same = (a: ArrayLike<number>, b: ArrayLike<number>, o = 0) => {
   return true;
 };
 
-/** Whether local point (x, y, z) of `geometry`'s lowest vertex lies within stem `stem`'s bounds in its ring mesh. */
-function within(stem: Scatter, stemMesh: Geometry, geometry: Geometry): boolean {
-  const { box: own } = level(geometry),
+/** The farthest vertex from the root of any ring mesh of `rings`, as drawn (read back, never from options). */
+const extentOf = (rings: readonly ScatterReadRing[]) => rings.reduce((r, ring) => Math.max(r, level(ring.geometry).far), 0);
+
+/**
+ * Whether every vertex of `geometry` lies within stem `stem`'s bounds in its ring mesh `stemMesh`: at or above the
+ * stem's ground line, and no farther from the root than `extent` (geometry the verifier read), capped by the declared
+ * reach. A `reach` option only narrows the bound.
+ */
+function within(stem: Scatter, stemMesh: Geometry, geometry: Geometry, extent: number): boolean {
+  const { box: own, far: reaches } = level(geometry),
     { box, far } = level(stemMesh),
-    v = geometry.vertices,
-    reach = (stem.options as { reach?: number }).reach ?? far;
-  for (let i = 0; i < v.length; i += 6)
-    if (v[i + 1] === own[1])
-      return v[i + 1] >= box[1] - 1e-5 * Math.max(far, 1e-6) && Math.hypot(v[i], v[i + 1], v[i + 2]) <= reach * (1 + 1e-6);
-  return false;
+    bound = Math.min(extent, (stem.options as { reach?: number }).reach ?? Infinity);
+  return own[1] >= box[1] - 1e-5 * Math.max(far, 1e-6) && reaches <= bound * (1 + 1e-6);
 }
 
 /**
@@ -163,14 +168,17 @@ export async function verifyScatterContacts(engine: EngineKernel, { signal }: { 
     }
   // Grounded scatters first, so an attached one finds its stem's passed instances.
   drawn.sort((a, b) => +!!bindings.get(a[1])!.on - +!!bindings.get(b[1])!.on);
-  const passed = new Map<Scatter, { rings: readonly ScatterReadRing[]; roots: Map<string, { ring: ScatterReadRing; at: number }> }>(),
+  const passed = new Map<Scatter, { rings: readonly ScatterReadRing[]; roots: Map<string, { ring: ScatterReadRing; at: number }>; extent: number }>(),
     down = [0, -1, 0],
     origin = [0, 0, 0];
   let checked = 0;
   for (const [name, scatter] of drawn) {
     const { rings } = await readScatter(engine, scatter, { signal }),
       { on } = bindings.get(scatter)!;
-    const tilts = ((scatter.options as { alignToGround?: number }).alignToGround ?? 0) > 0;
+    const tilts = ((scatter.options as { alignToGround?: number }).alignToGround ?? 0) > 0,
+      stemOf = on && passed.get(on);
+    // A hung scatter's own drawn rings join its stem's extent: a crown reaches past its trunk's tip.
+    if (stemOf) stemOf.extent = Math.max(stemOf.extent, extentOf(rings));
     let kept = 0,
       total = 0;
     for (const [r, { geometry, transforms: m, yaw, drawn: count }] of rings.entries()) {
@@ -179,8 +187,8 @@ export async function verifyScatterContacts(engine: EngineKernel, { signal }: { 
         const at = name + ' ring ' + r + ' instance ' + o / 16;
         kept++;
         if (on) {
-          const hit = passed.get(on)?.roots.get(m[o + 12] + ',' + m[o + 13] + ',' + m[o + 14]);
-          if (!hit || !same(m.subarray(o, o + 16), hit.ring.transforms, hit.at) || !within(on, hit.ring.geometry, geometry))
+          const hit = stemOf ? stemOf.roots.get(m[o + 12] + ',' + m[o + 13] + ',' + m[o + 14]) : undefined;
+          if (!hit || !same(m.subarray(o, o + 16), hit.ring.transforms, hit.at) || !within(on, hit.ring.geometry, geometry, stemOf!.extent))
             throw Error('An attached scatter instance does not hang inside a drawn grounded stem: ' + at);
           continue;
         }
@@ -208,7 +216,7 @@ export async function verifyScatterContacts(engine: EngineKernel, { signal }: { 
       for (const ring of rings)
         for (let at = 0; at < ring.transforms.length; at += 16)
           roots.set(ring.transforms[at + 12] + ',' + ring.transforms[at + 13] + ',' + ring.transforms[at + 14], { ring, at });
-      passed.set(scatter, { rings, roots });
+      passed.set(scatter, { rings, roots, extent: extentOf(rings) });
     }
   }
   // Scene meshes hung on a one-instance stem scatter.
@@ -244,7 +252,7 @@ export async function verifyScatterContacts(engine: EngineKernel, { signal }: { 
     if (found!.length !== 1 || found![0].transforms.length !== 16)
       throw Error('An attached mesh names a scatter of more than one drawn instance: ' + label);
     if (!same(mesh.matrix, found![0].transforms)) throw Error('An attached mesh does not stand at its stem instance: ' + label);
-    if (!within(attached.scatter, found![0].geometry, mesh.geometry))
+    if (!within(attached.scatter, found![0].geometry, mesh.geometry, stem.extent))
       throw Error('An attached mesh reaches outside its stem instance: ' + label);
     checked++;
   }

@@ -117,8 +117,9 @@ test('a grass clump meets the ground at every blade root the vertex stage builds
 
 test('a crown hangs on a drawn grounded stem instance, a hero mesh on its one-instance stem', async () => {
   const at = [10, 99.8, -4, 1, 0.7, UP, 1, 0];
-  const trunk = drew(new Scatter(box(8, 0.3), { count: 4, reach: 8 }), [at]);
-  const crown = drew(new Scatter(box(3, 2), { count: 4, reach: 8 }), [at]);
+  // Both declare a reach far past what they draw: the bound is the trunk and crown the verifier read (8 m), never it.
+  const trunk = drew(new Scatter(box(8, 0.3), { count: 4, reach: 100 }), [at]);
+  const crown = drew(new Scatter(box(3, 2), { count: 4, reach: 100 }), [at]);
   const engine = world(trunk, crown);
   assert.throws(() => bindScatterContacts(engine, crown, { on: trunk }), /bound to the ground/);
   bindScatterContacts(engine, trunk);
@@ -149,10 +150,19 @@ test('a crown hangs on a drawn grounded stem instance, a hero mesh on its one-in
   twigs.matrix[13] += 0.01;
   await assert.rejects(check(engine), /An attached mesh does not stand at its stem instance: Hero twigs/);
   twigs.matrix[13] -= 0.01;
-  twigs.geometry.vertices[0] = 9; // a twig 9 m out, past the stem's 8 m reach, as its lowest point
-  twigs.geometry.vertices[1] = 2;
-  await assert.rejects(check(engine), /reaches outside its stem instance/);
-  twigs.geometry.vertices[0] = -1;
+  const fits = twigs.geometry,
+    twig = (x, y) => new Geometry([-1, 2, -1, 1, 2, 1, x, y, 0], [0, 1, 0, 0, 1, 0, 0, 1, 0], [0, 1, 2]);
+  // A twig 9 m out, inside the 100 m declared reach but past the 8 m the stem and crown draw.
+  twigs.geometry = twig(9, 2);
+  await assert.rejects(check(engine), /reaches outside its stem instance: Hero twigs/);
+  // Its lowest vertices well inside, one upper vertex out: the whole mesh is bounded, not its lowest point.
+  twigs.geometry = twig(0, 9);
+  await assert.rejects(check(engine), /reaches outside its stem instance: Hero twigs/);
+  // Below the stem's ground line.
+  twigs.geometry = twig(0, -0.1);
+  await assert.rejects(check(engine), /reaches outside its stem instance: Hero twigs/);
+  twigs.geometry = fits;
+  assert.equal(await check(engine), 3);
   // The stem culled: a mesh in view fails, one out of view is not in the picture.
   drew(trunk, []);
   drew(crown, []);
