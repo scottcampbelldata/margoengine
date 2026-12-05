@@ -135,6 +135,7 @@ export function editFile(cut, { name = 'full', size = [1920, 1080] } = {}) {
       last.to = span.to;
       continue;
     }
+    if (p.kind === 'graphic') span.graphic = true;
     if (p.kind === 'explainer') {
       span.explainer = p.explainer;
       span.placeholder = { footage: p.placeholder.footage, from: p.placeholder.at, to: (Math.round(p.placeholder.at * cut.fps) + Math.round((p.to - p.from) * cut.fps)) / cut.fps };

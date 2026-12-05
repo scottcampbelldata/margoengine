@@ -16,7 +16,7 @@
 // node tools/shot/film.mjs plan|render|assemble <film.json> [--cache <dir>] [--shots a,b] [--draft] [--out <mp4>] [--audio <wav>] [--native]
 // `--native` renders with Margo's native renderer (Node on Dawn, docs/shots.md Native renders) instead of a browser page,
 // with the same records, cache and checks; each shot records its renderer, and a shot from the other one is not current.
-// node tools/shot/film.mjs edit <edit.json> --footage <folder> --out <mp4> [--audio <wav>] [--draft] [--to <seconds>]
+// node tools/shot/film.mjs edit <edit.json> --footage <folder> --out <mp4> [--audio <wav>] [--draft] [--to <seconds>] [--max-guest-seconds <s>]
 // The cache lives with the film's renders, never on the machine's own drive by default: --cache, else
 // <MARGO_RENDERS>/<film.folder>/cache (filmCache), MARGO_RENDERS the films' Renders folder on the NAS (a UNC path on
 // Windows).
@@ -32,6 +32,7 @@ import { checkPackagePage } from './package-picture.mjs';
 import { verifyProductionPreflight } from './production-proof.mjs';
 import { runOn } from './render-provenance.mjs';
 import { editSpanSeconds } from './edit-clock.mjs';
+import { checkGuestSeconds } from './guest-cap.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
 /** What a film file's `draft` leaves out: a 1080p frame of one sub-frame, the tier's own anti-aliasing. */
@@ -489,6 +490,7 @@ async function main() {
       to: { type: 'string' },
       snapshot: { type: 'string' },
       native: { type: 'boolean', default: false },
+      'max-guest-seconds': { type: 'string' },
     },
   });
   const [command, source] = positionals;
@@ -509,7 +511,9 @@ async function main() {
   if (command === 'edit') {
     // The finished cut: spans of encoded footage (the film's master, its graphics) joined with the mix under them.
     const whole = parseEdit(readFileSync(resolve(source), 'utf8')),
-      edit = values.to ? editUntil(whole, Number(values.to)) : whole,
+      edit = values.to ? editUntil(whole, Number(values.to)) : whole;
+    checkGuestSeconds(whole, values['max-guest-seconds'] === undefined ? 300 : Number(values['max-guest-seconds']));
+    const
       suffix = values.draft ? '-draft' : '',
       ids = new Set(edit.picture.flatMap(({ footage, placeholder }) => placeholder ? [footage + suffix, placeholder.footage + suffix] : [footage + suffix])),
       files = footageFiles(resolve(values.footage), ids),

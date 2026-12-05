@@ -652,6 +652,16 @@ GOP read-back fails the old settings (a GOP of 30 at 30 fps, x264's 3 B-frames, 
 The edit starts FFmpeg only after its inputs pass the capture and baseline checks. If FFmpeg cannot start, it reports
 the launch error and leaves no partial master or delivery record. [FFmpeg transcoding and filtergraphs](https://ffmpeg.org/ffmpeg.html#Detailed-description)
 
+## The guest cap (explainers and graphics)
+
+`film.mjs edit` refuses an edit whose explainer and graphic spans (`explainer` or `graphic` marked by
+`editFile`) run longer than 300 s in total, so a cut stays mostly the film's own footage (Scott, 2026-12-05). The check
+is `checkGuestSeconds(edit, max = 300)` in `tools/shot/guest-cap.mjs`; it fails closed (a cap that is not a positive
+number, or an over-cap edit, throws with the total). Change the cap only on purpose:
+`node tools/shot/film.mjs edit <edit.json> --footage <dir> --out <mp4> --max-guest-seconds 360`. An edit written before
+graphic spans were marked has to be written again (`editFile`) to be measured fully. Tested in
+tests/shot-guest-cap.test.js.
+
 ## Render queue (the dev PC)
 
 Over SSH on Windows the browser starts in session 0, the Services session with no desktop, where Edge now and then gets
