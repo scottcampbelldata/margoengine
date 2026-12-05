@@ -1,7 +1,7 @@
 import { declarePackageCore } from '../../../scripts/core-requirements.mjs';
 import { stripPackageShaderComments } from '../../../scripts/shader-comments.mjs';
 import { execFileSync } from 'node:child_process';
-import { copyFile, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { copyFile, mkdir, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { build } from 'vite';
@@ -22,21 +22,6 @@ execFileSync(
   [resolve(repository, 'node_modules/typescript/bin/tsc'), '-p', tsconfigFor(root, dist)],
   { stdio: 'inherit' },
 );
-// Ship the small registry with the package. Its global symbol shares identity
-// with the loader even when the two packages were built independently.
-await copyFile(resolve(repository, 'packages/shared/mesh-source.js'), resolve(dist, 'mesh-source.js'));
-const scene = resolve(dist, 'scene.js');
-await writeFile(scene, (await readFile(scene, 'utf8')).replace('../../shared/mesh-source.js', './mesh-source.js'));
-// The untrusted-JSON parser ships the same way (splitGLB parses caller files with it).
-await copyFile(resolve(repository, 'packages/shared/json.js'), resolve(dist, 'json.js'));
-const glb = resolve(dist, 'glb.js');
-await writeFile(glb, (await readFile(glb, 'utf8')).replace('../../shared/json.js', './json.js'));
-// The writers share one CRC-32, shipped beside them.
-await copyFile(resolve(repository, 'packages/shared/crc32.js'), resolve(dist, 'crc32.js'));
-for (const name of ['archive', 'usdz-write', 'png']) {
-  const file = resolve(dist, `${name}.js`);
-  await writeFile(file, (await readFile(file, 'utf8')).replace('../../shared/crc32.js', './crc32.js'));
-}
 // The worker replaces tsc's module emit with one self-contained classic script, so it can importScripts the wrappers.
 await build({
   configFile: false,
@@ -63,7 +48,8 @@ await copyFile(
   resolve(dist, 'basis-encoder/margo_basis_encoder.wasm'),
 );
 await packageDeclarations(root);
-// Ship the packages/shared modules the emitted JavaScript imports inside dist.
+// Ship the packages/shared modules the emitted JavaScript imports inside dist (mesh-source.js, json.js, crc32.js), with
+// every module they import in turn; hand copies of single files left their imports behind.
 await packageRuntime(root);
 
 await declarePackageCore(root);

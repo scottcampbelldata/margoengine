@@ -1,7 +1,7 @@
 import { declarePackageCore } from '../../../scripts/core-requirements.mjs';
 import { stripPackageShaderComments } from '../../../scripts/shader-comments.mjs';
 import { execFileSync } from 'node:child_process';
-import { copyFile, readFile, writeFile, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { packageDeclarations, packageRuntime } from '../../../scripts/package-declarations.js';
@@ -23,13 +23,8 @@ execFileSync(
 );
 // Copy the shared declarations the emitted .d.ts files reference into dist, so the packed package type-checks.
 await packageDeclarations(root);
-// Keep the registry inside the published package; Symbol.for shares it with independently bundled loaders.
-await copyFile(resolve(repository, 'packages/shared/mesh-source.js'), resolve(dist, 'mesh-source.js'));
-for (const name of ['raycaster.js', 'snapshot-source.js']) {
-  const file = resolve(dist, name);
-  await writeFile(file, (await readFile(file, 'utf8')).replace('../../shared/mesh-source.js', './mesh-source.js'));
-}
-// Ship the packages/shared modules the emitted JavaScript imports inside dist.
+// Ship the packages/shared modules the emitted JavaScript imports inside dist, with every module they import in turn
+// (mesh-source.js and mesh-triangles.js among them); a hand copy of one file left its imports behind.
 await packageRuntime(root);
 
 await declarePackageCore(root);
