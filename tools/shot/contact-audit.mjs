@@ -5,7 +5,7 @@
 // signed gap to the nearest receiver along the contact direction. Nothing draws: the GPU is a no-op stand-in.
 //
 //   node tools/shot/contact-audit.mjs <model.glb> [<other.gltf> ...] [--place <file>=<x,y,z,yawDeg | 16 numbers>]
-//     [--terrain <grid.json>] [--json]
+//     [--terrain <terrain.json>] [--json]
 //
 // Load every model the contacts name (a train with its line) for complete results; a target in a model not given is
 // listed as unresolved. Two kinds of contact cannot be met at rest and are listed apart, never as misses or a pass:
@@ -14,7 +14,7 @@
 // audit cannot run, 3 when nothing misses but rolling contacts were not checkable, 4 when nothing else is left but
 // terrain contacts.
 import { readFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Engine, TransformStore } from '@margoengine/core/extension';
 import { GLTFAsset, PBRModel } from '@margoengine/gltf/pbr-model';
@@ -22,6 +22,8 @@ import { instancing } from '@margoengine/gltf/pbr-instancing';
 import { auditGLTFSceneContacts, bindGLTFCollisionSurfaces } from '@margoengine/gltf/physics';
 import { Physics } from '@margoengine/physics';
 import { bindTerrainContacts } from '@margoengine/terrain/contact';
+import { gridHeightField, nestedHeightField } from '@margoengine/terrain/height-grid';
+import { TerrainHoles } from '@margoengine/terrain/holes';
 
 /** A GPU device whose every call succeeds and does nothing: the audit reads CPU geometry and transforms only. */
 function inertDevice() {
@@ -76,32 +78,43 @@ export function placement(values) {
 }
 
 /**
- * A terrain heightfield for offline checks: `{ origin: [x, z], spacing, columns, rows, heights }`, heights in metres,
- * row-major with x along a row and z down the rows, sampled bilinearly (the clipmap draws triangles; at the grid's own
- * spacing the two differ by under the grid's curvature). Outside the grid no ground is drawn.
+ * The contact terrain a film manifest describes (`terrain.json`: `grids.{corridor?, near, mid, far}` of little-endian
+ * u16 samples, row-major, row 0 at minimum z, metres = 500 + sample / 16, each `{ file, width, height, spacing,
+ * origin }`; optional `holes.polygons` of world [x, z] points), read as the film reads it: each grid through
+ * `gridHeightField`, the finest covering a point first (`nestedHeightField`), and holes cut even-odd by the centres of
+ * 0.5 m cells on the near grid's lattice (`TerrainHoles.polygon`), as the film's streamed tiles cut them.
+ * @param {string} file the manifest; its grid files are read beside it
  */
-export function terrainGrid({ origin, spacing, columns, rows, heights }) {
-  if (!Array.isArray(origin) || origin.length !== 2 || !origin.every(Number.isFinite) || !(spacing > 0) ||
-    !Number.isInteger(columns) || !Number.isInteger(rows) || columns < 2 || rows < 2 ||
-    heights?.length !== columns * rows || !Array.prototype.every.call(heights, Number.isFinite))
-    throw TypeError('A terrain grid is { origin: [x, z], spacing > 0, columns >= 2, rows >= 2, heights: columns * rows finite numbers }');
-  return {
-    drawnHeightAt(x, z) {
-      const u = (x - origin[0]) / spacing, w = (z - origin[1]) / spacing;
-      if (!(u >= 0 && w >= 0 && u <= columns - 1 && w <= rows - 1)) return undefined;
-      const i = Math.min(Math.floor(u), columns - 2), j = Math.min(Math.floor(w), rows - 2), fu = u - i, fw = w - j;
-      const h = (a, b) => heights[(j + b) * columns + i + a];
-      return (h(0, 0) * (1 - fu) + h(1, 0) * fu) * (1 - fw) + (h(0, 1) * (1 - fu) + h(1, 1) * fu) * fw;
-    },
-  };
+export function manifestTerrain(file) {
+  const info = JSON.parse(readFileSync(file, 'utf8'));
+  const { format, metres } = info.encoding ?? {};
+  if (format !== 'little-endian u16, row-major' || metres !== '500 + sample / 16')
+    throw Error(`${file}: unknown terrain encoding ${JSON.stringify(info.encoding)}; expected little-endian u16, metres = 500 + sample / 16`);
+  if (!info.grids?.near) throw Error(file + ': no near grid');
+  const fields = ['corridor', 'near', 'mid', 'far'].filter((name) => info.grids[name]).map((name) => {
+    const g = info.grids[name], bytes = readFileSync(join(dirname(file), g.file));
+    if (bytes.length !== 2 * g.width * g.height) throw Error(`${g.file} is not ${g.width} x ${g.height} u16 samples`);
+    const heights = new Uint16Array(g.width * g.height);
+    for (let i = 0; i < heights.length; i++) heights[i] = bytes.readUInt16LE(2 * i);
+    return gridHeightField({ width: g.width, height: g.height, heights, exaggeration: 1 / 16, base: 500,
+      size: [(g.width - 1) * g.spacing, (g.height - 1) * g.spacing], origin: g.origin });
+  });
+  const height = nestedHeightField(fields), [ox, oz] = info.grids.near.origin, cell = 0.5;
+  const masks = (info.holes?.polygons ?? []).map((polygon) => {
+    const xs = polygon.map((p) => p[0]), zs = polygon.map((p) => p[1]);
+    const x0 = ox + Math.floor((Math.min(...xs) - ox) / cell) * cell, z0 = oz + Math.floor((Math.min(...zs) - oz) / cell) * cell;
+    const columns = Math.ceil((Math.max(...xs) - x0) / cell) + 1, rows = Math.ceil((Math.max(...zs) - z0) / cell) + 1;
+    return new TerrainHoles({ origin: [x0, z0], size: [columns * cell, rows * cell] }, columns, rows).polygon(polygon);
+  });
+  return { drawnHeightAt: height, drawnHoleAt: (x, z) => masks.some((mask) => mask.hole(x, z)) };
 }
 
 /**
  * Loads `files`, places them, binds their collision surfaces in one world and returns every missed contact, with the
  * contacts that cannot be met at rest listed apart.
  * @param {string[]} files
- * @param {{ place?: Record<string, string | number[]>, terrain?: object }} [options] placements by file as given, and a
- *   terrain grid ({@link terrainGrid}) for contacts on the film's terrain
+ * @param {{ place?: Record<string, string | number[]>, terrain?: string }} [options] placements by file as given, and the
+ *   film's terrain manifest ({@link manifestTerrain}) for contacts on its terrain
  * @returns {Promise<{ surfaces: number, misses: object[], notAtRest: object[], needsTerrain: object[] }>}
  */
 export async function auditContacts(files, { place = {}, terrain } = {}) {
@@ -134,7 +147,7 @@ export async function auditContacts(files, { place = {}, terrain } = {}) {
       for (const p of model.primitives)
         for (let i = 0; i < (p.instances?.count ?? 1); i++) labels.set(binding.bodies[k++], p.instances ? `${p.node.name} instance ${i}` : p.node.name);
     }
-    ground = terrain && bindTerrainContacts(engine, terrainGrid(terrain), { holes: false });
+    ground = terrain && bindTerrainContacts(engine, manifestTerrain(terrain));
     const { surfaces, misses: all } = auditGLTFSceneContacts(engine);
     const misses = [], notAtRest = [], needsTerrain = [];
     for (const m of all) {
@@ -185,7 +198,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       else if (args[i] === '--place' || args[i] === '--terrain') {
         const value = args[++i];
         if (value === undefined) throw Error(args[i - 1] + ' needs a value');
-        if (args[i - 1] === '--terrain') terrain = JSON.parse(readFileSync(value, 'utf8'));
+        if (args[i - 1] === '--terrain') terrain = value;
         else {
           const at = value.lastIndexOf('=');
           if (at < 1) throw Error('--place is <model-file>=<x,y,z,yawDeg or 16 numbers>');
@@ -204,7 +217,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       if (notAtRest.length)
         console.log(`${notAtRest.length} rolling contact${notAtRest.length === 1 ? '' : 's'} not checkable at rest (${missFamilies(notAtRest).length} nodes): place the model on its track with --place <file>=<x,y,z,yawDeg>`);
       if (needsTerrain.length)
-        console.log(`${needsTerrain.length} contact${needsTerrain.length === 1 ? '' : 's'} need the film terrain (${missFamilies(needsTerrain).length} nodes): give its grid with --terrain <grid.json>`);
+        console.log(`${needsTerrain.length} contact${needsTerrain.length === 1 ? '' : 's'} need the film terrain (${missFamilies(needsTerrain).length} nodes): give its manifest with --terrain <terrain.json>`);
     }
     process.exitCode = misses.length ? 1 : notAtRest.length ? 3 : needsTerrain.length ? 4 : 0;
   } catch (error) {

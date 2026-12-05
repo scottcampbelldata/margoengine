@@ -130,29 +130,48 @@ test('rolling treads are not checkable at rest until the model is placed on its 
   }
 });
 
-test('terrain contacts need the film terrain: listed apart without a grid, met against a given grid', async () => {
+test('terrain contacts need the film terrain: listed apart without it, met against its terrain.json grids and holes', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'contact-audit-'));
   try {
-    const rock = join(dir, 'rock.glb'), grid = join(dir, 'grid.json');
-    // A tetrahedron rock whose ground-line vertex at (2, y, 3) must be 0 to 0.5 m into the ground.
+    const rock = join(dir, 'rock.glb');
+    // A tetrahedron rock whose ground-line vertex at (2, 501, 3) must be 0 to 0.5 m into the ground.
     writeFileSync(rock, glb([{ name: 'Rock', positions: [0, 0, 0, 0.3, 0.2, 0, 0, 0.2, 0.3, -0.2, -0.3, -0.2], indices: [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3],
-      translation: [2, 1, 3], extras: { 'margo:contact': 'embedded', 'margo:contactTargetModel': 'terrain', 'margo:contactPoints': [0, 0, 0, 0, -1, 0] } }]));
-    const slope = (h) => ({ origin: [0, 0], spacing: 1, columns: 5, rows: 5, heights: Array.from({ length: 25 }, (_, n) => h + 0.1 * (n % 5)) });
+      translation: [2, 501, 3], extras: { 'margo:contact': 'embedded', 'margo:contactTargetModel': 'terrain', 'margo:contactPoints': [0, 0, 0, 0, -1, 0] } }]));
+    /** A film terrain manifest: a 1 m near grid rising 0.125 m a column from `base` metres, inside a flat 10 m mid grid at 600 m. */
+    const manifest = (name, base, extra = {}) => {
+      const u16 = (values) => Buffer.from(Uint16Array.from(values).buffer);
+      writeFileSync(join(dir, name + '-near.u16'), u16(Array.from({ length: 25 }, (_, n) => (base - 500 + 0.125 * (n % 5)) * 16)));
+      writeFileSync(join(dir, name + '-mid.u16'), u16(new Array(9).fill(100 * 16)));
+      const file = join(dir, name + '.json');
+      writeFileSync(file, JSON.stringify({
+        encoding: { format: 'little-endian u16, row-major', metres: '500 + sample / 16' },
+        grids: {
+          near: { file: name + '-near.u16', width: 5, height: 5, spacing: 1, origin: [0, 0], size: [4, 4] },
+          mid: { file: name + '-mid.u16', width: 3, height: 3, spacing: 10, origin: [-10, -10], size: [20, 20] },
+        },
+        ...extra,
+      }));
+      return file;
+    };
     const none = await auditContacts([rock]);
     assert.deepEqual([none.misses, none.notAtRest.length, none.needsTerrain.map((m) => m.name)], [[], 0, ['Rock']]);
-    // The ground at x = 2 is h + 0.2: 0.1 m above the point passes, 0.2 m below it misses.
-    assert.deepEqual((await auditContacts([rock], { terrain: slope(0.9) })).misses, []);
-    const below = await auditContacts([rock], { terrain: slope(0.6) });
+    // The near grid, finest first, gives 501.125 m at x = 2: 0.125 m above the point passes; at 500.75 m it misses.
+    const seated = manifest('seated', 500.875);
+    assert.deepEqual((await auditContacts([rock], { terrain: seated })).misses, []);
+    const below = await auditContacts([rock], { terrain: manifest('below', 500.5) });
     assert.equal(below.misses.length, 1);
-    assert.match(below.misses[0].message, /Missing embedded contact with the terrain at Rock vertex 0 \(gap 0\.2/);
-    await assert.rejects(auditContacts([rock], { terrain: { ...slope(0), heights: [1] } }), /terrain grid/);
+    assert.match(below.misses[0].message, /Missing embedded contact with the terrain at Rock vertex 0 \(gap 0\.25/);
+    // A tunnel mouth cut around the point leaves no ground to meet.
+    const holed = manifest('holed', 500.875, { holes: { polygons: [[[1.5, 2.5], [2.6, 2.5], [2.6, 3.6], [1.5, 3.6]]] } });
+    assert.equal((await auditContacts([rock], { terrain: holed })).misses.length, 1);
+    const strange = manifest('strange', 500.875, { encoding: { format: 'little-endian u16, row-major', metres: 'sample / 10' } });
+    await assert.rejects(auditContacts([rock], { terrain: strange }), /unknown terrain encoding/);
 
-    writeFileSync(grid, JSON.stringify(slope(0.9)));
     const cli = (...args) => spawnSync(process.execPath, ['tools/shot/contact-audit.mjs', ...args], { encoding: 'utf8' });
     const without = cli(rock);
     assert.equal(without.status, 4, without.stderr);
     assert.match(without.stdout, /1 contact need the film terrain/);
-    assert.equal(cli(rock, '--terrain', grid).status, 0);
+    assert.equal(cli(rock, '--terrain', seated).status, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
