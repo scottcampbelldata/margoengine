@@ -135,7 +135,7 @@ ffmpeg as I420, so ffmpeg's scaler never averages a dark needle's block into the
 
 | Option | Meaning |
 | --- | --- |
-| `--check` | Only check the shot file |
+| `--check` | Only check the shot file, its page gates and the frame verifiers its page loads (docs/shots.md) |
 | `--seconds <s>` | Render the first `s` seconds of the shot; its settings keys are still checked against the whole shot (`shot.fullSeconds`) |
 | `--day YYYY-MM-DD` | The day's output folder (default today) |
 | `--out <dir>` | Write to this folder instead |

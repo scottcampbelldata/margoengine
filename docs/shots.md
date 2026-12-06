@@ -61,7 +61,10 @@ evaluated state goes to the page's `apply` hook when it has one.
 | `page.canvas` | `"canvas"` | The canvas to copy |
 
 `tests/shot-file.test.js` and `tests/shot-capture.test.js` check every rule; `node tools/shot/cli.mjs <file> --check`
-checks one file. `tools/shot/shots/storm-light-tour.json` is the Storm Light tour as a camera track, and
+checks one file without a browser: the page gates a render runs before it opens the page, and for a world shot (not
+`graphicsOnly`) that the page's modules install the scene and scatter frame verifiers every kept frame runs
+(`checkFrameVerifiers`, importing the page's engine modules in node; an unbuilt module leaves it unknown and refused).
+Run it before submitting a shot job. `tools/shot/shots/storm-light-tour.json` is the Storm Light tour as a camera track, and
 `orrery-dolly.json` an 8 second dolly in to the Orrery's dome at one MSAA sample.
 
 ## The shot clock

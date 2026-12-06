@@ -51,7 +51,7 @@ const inside = (root, path) => {
   return r === '' || (!isAbsolute(r) && r !== '..' && !r.startsWith('..' + sep));
 };
 
-function inspect(entry, hashes) {
+function inspect(entry, hashes, engineImports) {
   checkPictureHold(entry);
   if (existsSync(entry)) checkPictureHold(realpathSync(entry), { source: true });
   const checked = new Set();
@@ -144,7 +144,10 @@ function inspect(entry, hashes) {
     // Every module a film runs is parsed here: an engine package (@margoengine/*, node:) or a repository file named
     // by a relative or root-relative path, parsed like any other. data:, blob:, http(s):, file: and any other scheme or bare name is refused.
     for (const id of dependencies) {
-      if (builtin.test(id)) continue;
+      if (builtin.test(id)) {
+        engineImports?.add(id);
+        continue;
+      }
       if (!/^(?:\.\.?\/|\/(?!\/))/.test(id))
         throw Error(path + ': Cannot check a module outside the repository: ' + id);
       const raw = id.split(/[?#]/)[0];
@@ -274,6 +277,51 @@ function inspect(entry, hashes) {
 export function checkShotPage(page) {
   checkFilmContactSource(pictureFile(page.path));
   checkPackagePage(page);
+}
+
+/** The package verifiers every kept frame of a world shot runs (physical-frame.mjs), by the global each fixes at load. */
+export const FRAME_VERIFIERS = Object.freeze({
+  'verify-scene-contacts': '@margoengine/gltf/physics (bindGLTFCollisionSurfaces)',
+  'verify-scatter-contacts': '@margoengine/scatter/contact-check',
+});
+
+/**
+ * The shot tool's dry run (cli.mjs --check) for what only a page's first frame would show otherwise: a world shot's
+ * page must load the package modules that install the frame verifiers (job 90310491: examples/library-check loaded
+ * neither and stopped at its first frame on the render machine). Imports every engine module the page's own modules
+ * import, in a separate node process (`node`, default this one), and reads which verifier globals they installed,
+ * directly or through other packages. Fails closed: a module that cannot load (an unbuilt package) leaves the answer
+ * unknown, and that throws too. A graphics-only shot (a card) needs none.
+ */
+export function checkFrameVerifiers(page, { graphicsOnly = false, node = process.execPath } = {}) {
+  if (graphicsOnly === true) return [];
+  const imports = new Set();
+  inspect(pictureFile(page.path), undefined, imports);
+  const script = `const out = { failed: [] };
+for (const id of JSON.parse(process.argv[1])) { try { await import(id); } catch (e) { out.failed.push(id + ': ' + (e?.message ?? e).split('\\n')[0]); } }
+out.installed = ${JSON.stringify(Object.keys(FRAME_VERIFIERS))}.filter((n) => Symbol.for('margoengine.' + n + '.v1') in globalThis);
+process.stdout.write(JSON.stringify(out));`;
+  let result;
+  try {
+    result = JSON.parse(
+      execFileSync(node, ['--input-type=module', '-e', script, JSON.stringify([...imports].sort())], {
+        cwd: engineRoot,
+        encoding: 'utf8',
+        timeout: 120_000,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }),
+    );
+  } catch (error) {
+    throw Error(`${page.path}: the frame verifier check could not run: ${error.message.split('\n')[0]}`);
+  }
+  const missing = Object.keys(FRAME_VERIFIERS).filter((n) => !result.installed.includes(n));
+  if (missing.length && result.failed.length)
+    throw Error(`${page.path}: cannot tell whether the page loads the frame verifiers; these modules did not load here (build them first): ${result.failed.join('; ')}`);
+  if (missing.length)
+    throw Error(
+      `${page.path}: a world shot's frames run the ${missing.join(' and ')} verifier, which no module the page loads installs; import ${missing.map((n) => FRAME_VERIFIERS[n]).join(' and ')} (or declare shot.graphicsOnly for a card)`,
+    );
+  return result.installed;
 }
 
 export function checkFilmContactSource(entry) {

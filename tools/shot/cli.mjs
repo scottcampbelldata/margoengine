@@ -93,7 +93,10 @@ async function main() {
   if (values.check) {
     // The page gates the capture applies (render.mjs openShotPage), without a browser.
     try {
-      (await import('./film-contact-source.mjs')).checkShotPage(file.shot.page);
+      const gates = await import('./film-contact-source.mjs');
+      gates.checkShotPage(file.shot.page);
+      // What only the first frame on the render machine would show otherwise: the frame verifiers the page loads.
+      gates.checkFrameVerifiers(file.shot.page, { graphicsOnly: file.shot.graphicsOnly });
     } catch (error) {
       console.error(`${relative(root, source)}: ${error.message}`);
       return 2;
