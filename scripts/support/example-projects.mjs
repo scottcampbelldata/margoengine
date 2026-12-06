@@ -38,6 +38,7 @@ export const EXAMPLE_FOLDERS = [
   'storm-light',
   'test-pages',
   'timber-valley',
+  'track-check',
   'usdz-loader',
   'webxr-orbit',
   'whiteout-pass',

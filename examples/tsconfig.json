@@ -25,6 +25,7 @@
     "gallery/*.ts",
     "kitty-hawk/*.ts",
     "library-check/*.ts",
+    "track-check/*.ts",
     "molten-words/*.ts",
     "orrery/*.ts",
     "from-babylon/*.ts",

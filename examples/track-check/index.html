@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Track check | Margo Engine</title>
+  <meta name="description" content="A generated 1880s railway on a curved, graded route over real terrain.">
+  <style>
+    body { margin: 0; background: #11161a; color: #e6e2da; font: 14px system-ui, sans-serif; }
+    #viewport { position: fixed; inset: 0; }
+    #status { position: fixed; top: 16px; left: 24px; margin: 0; }
+  </style>
+</head>
+<body>
+  <div id="viewport"></div>
+  <p id="status" role="status">Building the track…</p>
+  <script type="module">
+    import { needsWebGPU } from '../needs-webgpu.js';
+    needsWebGPU('#viewport').then((ok) => ok && import('./main.ts'));
+  </script>
+</body>
+</html>

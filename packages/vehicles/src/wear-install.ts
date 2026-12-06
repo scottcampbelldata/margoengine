@@ -6,7 +6,7 @@
 // Each material wears as its own substrate: a wooden step on iron hangers shows peeling paint on the wood and rust on
 // the iron. A material with no substrate fails the install (nothing is left tinted without saying so).
 import { installModelFeatures } from '@margoengine/materials';
-import { layered } from '@margoengine/materials/layered';
+import { layered, type MaterialLayer } from '@margoengine/materials/layered';
 import { loadTexture, type Texture } from '@margoengine/materials/texture';
 import { MargoError } from '@margoengine/math/errors';
 import { WEAR_SCANS, wearLayers, type WearScanMaps, type WearSubstrate } from './wear.js';
@@ -38,7 +38,7 @@ export interface InstallWearOptions {
 /** What {@link installWear} did; `dispose()` gives the materials back their own shading (the textures stay the caller's). */
 export interface WearInstallation {
   /** The materials weathered, by substrate. */
-  readonly materials: Readonly<Partial<Record<WearSubstrate, number>>>;
+  readonly materials: Readonly<Partial<Record<WearSubstrate | 'scanned', number>>>;
   dispose(): void;
   [Symbol.dispose](): void;
 }
@@ -72,12 +72,19 @@ export async function installWear(model: WearModel, options: InstallWearOptions)
     throw new RangeError('installWear tiling must be above 0; pass repeats per metre such as 0.5');
   signal?.throwIfAborted();
   const records = [...new Set(model.primitives.map((p) => p.material))];
+  // A material with a scanned base (`extras.scan`, as the track generator writes for ballast, sleepers and rails) and no
+  // substrate shows that scan everywhere, with untextured grime, polish, soot and fade over it from the same masks.
+  const scanOf = (record: (typeof records)[number]) => {
+    const e = record.extras as { substrate?: unknown; scan?: unknown } | undefined;
+    return e?.substrate === undefined && typeof e?.scan === 'string' ? e.scan : undefined;
+  };
   const substrates = records.map((record) => {
     const s = (record.extras as { substrate?: unknown } | undefined)?.substrate;
+    if (scanOf(record)) return undefined;
     if (!SUBSTRATES.includes(s as WearSubstrate))
       throw new MargoError(
         'unsupported',
-        `Material ${record.name === undefined ? '(unnamed)' : `"${record.name}"`} has no wear substrate in its extras, so its COLOR_0 masks would show as a tint; build it with @margoengine/vehicles/kit. ${HELP}`,
+        `Material ${record.name === undefined ? '(unnamed)' : `"${record.name}"`} has no wear substrate or base scan in its extras, so its COLOR_0 masks would show as a tint; build it with @margoengine/vehicles/kit. ${HELP}`,
       );
     return s as WearSubstrate;
   });
@@ -88,8 +95,12 @@ export async function installWear(model: WearModel, options: InstallWearOptions)
       if (!p) loading.set(id, (p = options.scans(id, signal)));
       return p;
     };
-  const ids = substrates.map(wearScanIds);
-  for (const set of ids) for (const id of Object.values(set)) load(id);
+  const ids = substrates.map((s) => (s ? wearScanIds(s) : undefined));
+  for (const set of ids) if (set) for (const id of Object.values(set)) load(id);
+  for (const record of records) {
+    const base = scanOf(record);
+    if (base) load(base);
+  }
   const loaded = new Map<string, WearScanMaps<Texture>>(),
     settled = await Promise.allSettled(loading.values());
   [...loading.keys()].forEach((id, k) => {
@@ -109,7 +120,7 @@ export async function installWear(model: WearModel, options: InstallWearOptions)
     loaded.set(id, r.value);
   });
   signal?.throwIfAborted();
-  const count: Partial<Record<WearSubstrate, number>> = {};
+  const count: Partial<Record<WearSubstrate | 'scanned', number>> = {};
   // Only map, normal and height: grime and soot share their scan, so four layers read 8 textures, within layered()'s 9.
   const pick = (m: WearScanMaps<Texture>): WearScanMaps<Texture> => ({
     map: m.map,
@@ -119,6 +130,10 @@ export async function installWear(model: WearModel, options: InstallWearOptions)
   const entries = records.map((record, i) => {
     const s = substrates[i],
       set = ids[i];
+    if (!s || !set) {
+      count.scanned = (count.scanned ?? 0) + 1;
+      return [record, [layered({ layers: scannedLayers(loaded.get(scanOf(record)!)!, tiling) })]] as const;
+    }
     count[s] = (count[s] ?? 0) + 1;
     const layers = wearLayers(
       s,
@@ -134,6 +149,26 @@ export async function installWear(model: WearModel, options: InstallWearOptions)
   });
   const installed = installModelFeatures(model, entries);
   return { materials: count, dispose: installed.dispose, [Symbol.dispose]: installed.dispose };
+}
+
+/**
+ * The layers of a material with a scanned base: the scan's colour and normal over the whole surface, then the COLOR_0
+ * masks as untextured layers (fade a, grime r, polish g as the scan lightened and smoothed, soot b), 2 textures in all.
+ */
+function scannedLayers(scan: WearScanMaps<Texture>, tile: number): MaterialLayer[] {
+  const tiling: [number, number] = [tile, tile];
+  const mask = (vertexChannel: 'r' | 'g' | 'b' | 'a', rest: MaterialLayer): MaterialLayer => ({
+    vertexChannel,
+    roughness: 0.95,
+    ...rest,
+  });
+  return [
+    { map: scan.map, normalMap: scan.normalMap, tiling, roughness: 1 },
+    mask('a', { color: [0.62, 0.6, 0.56], opacity: 0.45 }),
+    mask('r', { color: [0.12, 0.1, 0.08] }),
+    mask('g', { map: scan.map, tiling, color: [1.5, 1.45, 1.4], roughness: 0.45, metalness: 0.2 }),
+    mask('b', { color: [0.035, 0.032, 0.03] }),
+  ];
 }
 
 /** Options of {@link polyHavenScans}. */

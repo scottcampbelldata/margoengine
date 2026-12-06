@@ -1,0 +1,43 @@
+{
+  "format": "margo-cutscene",
+  "version": 1,
+  "duration": 12,
+  "tracks": [],
+  "shot": {
+    "format": "margo-shot",
+    "version": 1,
+    "id": "track-check",
+    "kind": "long",
+    "seed": 1880,
+    "size": [
+      1920,
+      1080
+    ],
+    "fps": 24,
+    "seconds": 12,
+    "msaa": 1,
+    "tier": "high",
+    "kit": null,
+    "subframes": 1,
+    "shutter": 180,
+    "grade": null,
+    "endCard": null,
+    "warmup": 8,
+    "probes": {
+      "rail-level": 2,
+      "three-quarter": 6,
+      "wide": 10
+    },
+    "page": {
+      "path": "examples/track-check/index.html",
+      "query": {
+        "capture": 1,
+        "seconds": 12
+      },
+      "css": "#status{display:none!important}",
+      "engine": "showcase.engine",
+      "apply": "showcase.apply",
+      "ready": "#viewport[data-ready=\"true\"]"
+    }
+  }
+}

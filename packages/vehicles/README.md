@@ -226,7 +226,10 @@ colour by COLOR_0, so without the load step the masks show as a tint. `installWe
 gives every material of a loaded model (`@margoengine/gltf/pbr`) the `layered()` stack of its own substrate:
 `wearLayers(substrate, maps)` over the scans `WEAR_SCANS` names, each loaded once however many materials show it. With
 the layers installed the masks pick where each scan shows and stop tinting the paint. It checks every material and
-loads every scan before it changes anything: a material with no substrate, or a scan that does not load, throws.
+loads every scan before it changes anything: a material with neither a substrate nor a base scan, or a scan that does
+not load, throws. A material with a base scan in its `extras.scan` and no substrate (the track's ballast, sleepers,
+fastenings and rails, `TRACK_SCANS`) shows that scan's colour and normal everywhere, with its masks over it as plain
+layers (fade, grime, a lightened polish of the scan, soot): two textures; `materials.scanned` counts them.
 `dispose()` gives the materials back their own shading.
 
 `polyHavenScans(folder, { size?, fetch? })` loads the scans as the asset library stores them,
@@ -336,8 +339,12 @@ const ground = trackGround(route, 'us-1880-standard-light', natural); // draw th
 const track = buildTrack(route, { era: 'us-1880-standard-light', ground });
 console.log(trackFindings(track, route)); // []
 console.log(track.sleepers.length, track.joints.length, track.report.triangles);
-// In a page: loadGLTF(engine, URL.createObjectURL(new Blob([track.glb]))), then lodSwitch and the wear install.
+// In a page: loadGLTF(engine, URL.createObjectURL(new Blob([track.glb]))), then lodSwitch and installWear.
 ```
+
+In a page, `installWear(model, { scans: polyHavenScans((id) => root + id + '/', { size: '1k' }) })` shows the scans;
+`examples/track-check` is the whole scene (route, graded terrain, scans, LODs, collision, route-driven cameras) and its
+`assets.mjs` stages the scans in the asset library.
 
 ## Limits
 

@@ -17,7 +17,7 @@ export interface PolyHavenScanOptions {
 }
 
 export interface WearInstallation {
-    readonly materials: Readonly<Partial<Record<WearSubstrate, number>>>;
+    readonly materials: Readonly<Partial<Record<WearSubstrate | 'scanned', number>>>;
     dispose(): void;
     [Symbol.dispose](): void;
 }
