@@ -19,6 +19,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (about 1.5 m a pixel at 1080p), so the picture is right and the gate fails. Not fixed: changing what the mandatory
   gate accepts (a pixel-footprint allowance for the frame's camera, or a far ring that keeps the corridor) needs
   Scott's decision.
+- **Engine fix, landed 2026-12-05:** the ground is now kept instead of the gate loosened. `@margoengine/terrain/corridor`
+  builds a band at the survey's spacing and `TerrainStream`'s `corridor` option draws it in every terrain pass, the
+  rings cut under it, and `drawnHeightAt` reads it (test/corridor.test.js: footings 3 km out miss the rings and hold on
+  the band; test/corridor.browser.mjs: drawn = `drawnHeightAt` on the GPU). Open until Last Train passes its line's
+  centreline as a band and its probe passes.
 
 ### Open 2026-12-05: the lowered drop window's one contact holds only when it is shut (KB-CONTACT-DROPWINDOW1, asset)
 

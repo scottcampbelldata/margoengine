@@ -50,6 +50,18 @@ export interface TerrainStreamChange {
     readonly depth: number;
 }
 
+export interface TerrainStreamCorridor {
+    contains(x: number, z: number): boolean;
+    heightAt(x: number, z: number, coarse: (x: number, z: number) => number | undefined): number | undefined;
+    bind(terrain: {
+        heightOffset: number;
+        origin: () => readonly [number, number];
+    }): {
+        source(device: GPUDevice): TerrainSource;
+        dispose(): void;
+    };
+}
+
 export interface TerrainStreamFar {
     readonly load: TerrainStreamLoad;
     plan(near: {
@@ -90,6 +102,7 @@ export interface TerrainStreamOptions extends Omit<TerrainOptions, 'textures' | 
     readonly tint?: boolean;
     readonly holes?: boolean;
     readonly far?: TerrainStreamFar;
+    readonly corridor?: TerrainStreamCorridor;
 }
 
 export interface TerrainStreamTile {
@@ -252,6 +265,8 @@ interface TerrainSource {
     entries(binding: number): GPUBindGroupLayoutEntry[];
     resources(): GPUBindingResource[];
     shader(code: string, binding: number): string;
+    instances?(): number;
+    prepare?(clipmap: TerrainClipmap): void;
 }
 
 interface TerrainTextures {

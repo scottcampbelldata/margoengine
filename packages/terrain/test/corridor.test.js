@@ -53,3 +53,103 @@ test('a mask instead of a centreline, the cost per cell, and bad options', () =>
   assert.throws(() => corridorBand({ heights: lattice, spacing: 0, centreline: [[0, 0], [1, 0]], halfWidth: 3 }), RangeError);
   assert.throws(() => corridorBand({ heights: lattice, spacing: s, centreline: [[0, 0], [1, 0]], halfWidth: 3, blend: 0 }), RangeError);
 });
+
+// --- Drawing the band in a streamed terrain (KB-CONTACT-FARRING1, second piece). ---
+import { readFileSync } from 'node:fs';
+import { bandShader, bandBuffers, bandWGSL, BAND_EDGE, BAND_VERTEX, BAND_POSITION, BAND_ORIGIN_CLIP } from '../dist/corridor.js';
+import { TerrainStream } from '../dist/stream.js';
+import { planRings } from '../dist/index.js';
+import { mockGPU } from '../../../examples/package-benchmarks/proofs/gpu-recorder.js';
+import { wgslReturnGaps } from '../../../scripts/support/wgsl-guard.js';
+
+const shaderSource = readFileSync(new URL('../src/shader.ts', import.meta.url), 'utf8');
+
+test("the band edits the terrain shader's own lines: they are still there, in the vertex stage and every edge test", () => {
+  // The lines corridor.ts writes out must be shader.ts's (it may not import them; see its header).
+  for (const line of [BAND_VERTEX, BAND_POSITION, 'o.material=vec4f(0.9,0,1,1);return o;'])
+    assert.ok(shaderSource.includes(line), line);
+  assert.ok(shaderSource.includes('export const terrainOutside = /* wgsl */ `' + BAND_EDGE + '`'));
+  assert.ok(shaderSource.includes("'" + BAND_ORIGIN_CLIP + "'"));
+  const vertex = shaderSource.split('export const terrainVertex = /* wgsl */ `')[1].split('`;')[0];
+  const code = bandShader(vertex + `@fragment fn outside(i:Output){${BAND_EDGE}}`, 9);
+  assert.match(code, /@builtin\(instance_index\) terrainBandInstance:u32/);
+  assert.match(code, /if\(terrainBandInstance>0u\)\{position=terrainBandVertex\(terrainBandIndex,terrainBandInstance-1u\);xz=position\.xz;\}/);
+  assert.match(code, /if\(terrainBandInstance>0u\)\{o\.material\.w=0\.0;\}return o;/);
+  assert.ok(code.includes(BAND_EDGE + 'if(i.material.w>0.5&&terrainBandCovers(i.position.xz)){discard;}'));
+  assert.match(code, /@group\(0\) @binding\(9\) var<uniform> terrainBand/);
+  // A capture entry's edge alone (no vertex stage) gets only the cut.
+  assert.equal(bandShader(BAND_EDGE, 9), BAND_EDGE + 'if(i.material.w>0.5&&terrainBandCovers(i.position.xz)){discard;}');
+  // Every value function ends in a return (Firefox's naga needs it).
+  assert.deepEqual(wgslReturnGaps(bandWGSL(0)), []);
+  assert.throws(() => bandShader('fn height(position:vec2f)->f32 {', 0), /found no/);
+});
+
+test('the GPU buffers hold each cell, its heights and byte weights, and a cover bit for exactly the drawn cells', () => {
+  const band = corridorBand({ heights: lattice, spacing: s, centreline: [[-20, -3], [25, 7]], halfWidth: 3, blend: 2 });
+  const { cells, cover, corner, blocks } = bandBuffers(band, 500), f = new Float32Array(cells.buffer), n = band.cells.length / 2;
+  const [bw, bh] = blocks, covered = (i, j) => {
+    if (i < 0 || j < 0 || i >> 5 >= bw || j >> 5 >= bh) return false;
+    const m = cover[(j >> 5) * bw + (i >> 5)];
+    return m !== 0xffffffff && ((cover[bw * bh + m * 32 + (j & 31)] >>> (i & 31)) & 1) === 1;
+  };
+  for (let c = 0; c < n; c++) {
+    const i = cells[7 * c] & 0xffff, j = cells[7 * c] >>> 16;
+    assert.deepEqual([i + corner[0], j + corner[1]], [band.cells[2 * c], band.cells[2 * c + 1]]);
+    for (let k = 0; k < 4; k++) assert.equal(f[7 * c + 1 + k], Math.fround(band.corners[4 * c + k] - 500));
+    const w = [0, 1, 2, 3].map((k) => (cells[7 * c + 5] >>> (8 * k)) & 255).concat(cells[7 * c + 6]);
+    w.forEach((b, k) => assert.equal(Math.fround(b / 255), band.weights[5 * c + k], 'weights are bytes, as heightAt reads them'));
+    assert.ok(covered(i, j));
+  }
+  let drawn = 0;
+  for (let j = -2; j < bh * 32 + 2; j++) for (let i = -2; i < bw * 32 + 2; i++) drawn += covered(i, j);
+  assert.equal(drawn, n, 'no other cell is covered');
+});
+
+/** A streamed terrain on a mock device whose tiles hold `ground` every 8 m, with an optional corridor band. */
+async function streamRig(ground, corridor) {
+  globalThis.GPUBufferUsage ??= { UNIFORM: 64, STORAGE: 128, COPY_DST: 8, VERTEX: 32, INDEX: 16 };
+  globalThis.GPUShaderStage ??= { VERTEX: 1, FRAGMENT: 2 };
+  const gpu = mockGPU(), T = 64, tileSize = 512, spacing = tileSize / T,
+    engine = { camera: { position: [0, 0, 0] }, gpu: gpu.device },
+    layers = Array.from({ length: 4 }, () => ({ height: [-1e4, 1e4], slope: [0, 1], scale: 1 })),
+    stream = new TerrainStream(engine, {
+      layers, tileSize, tileTexels: T, window: 16, heightScale: 1, cellSize: 0.5, resolution: 256, levels: 7, corridor,
+      load: async (x, z) => {
+        const heights = new Float32Array(T * T);
+        for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) heights[j * T + i] = ground(x * tileSize + i * spacing, z * tileSize + j * spacing);
+        return { heights };
+      },
+      colors: (device) => device.createTexture({ size: [4, 4, 4], format: 'rgba8unorm', usage: 6 }),
+    });
+  stream.setup(engine);
+  stream.terrain.options.textures(gpu.device);
+  await stream.settle();
+  stream.onPreUpdate(1 / 24);
+  stream.terrain.plan = planRings([0, 0, 0], [0, 0, 0], 0.5, 7);
+  return stream;
+}
+
+test('a line graded on the 0.5 m corridor, 3 km out: its footings miss the drawn rings, and sit on the drawn band', async () => {
+  // The ground the rings draw: the line's grade without its formation (the 8 m tiles and 32 m far cells lose it).
+  const coarseGround = (x, z) => 500 + x / 40 + 0.1 * Math.sin(z / 32);
+  const line = [[2800, 0], [3200, 0]], band = corridorBand({ heights: lattice, spacing: s, centreline: line, halfWidth: 9 });
+  // The line object's footings: ballast toes and crest, drain inverts and mast bases across the formation, graded on
+  // the 0.5 m survey (perfect vertex heights), every 10 m along 3 km to 3.1 km out.
+  const footings = [];
+  for (let x = 3000; x <= 3100; x += 10) for (const z of [-8, -6, -4.25, -2, 0, 2.5, 4.25, 6, 8]) footings.push([x, z, bilinear(x, z)]);
+  const misses = (stream) => footings.filter(([x, z, y]) => !(Math.abs(stream.drawnHeightAt(x, z) - y) <= 0.005)).length;
+  const without = await streamRig(coarseGround), withBand = await streamRig(coarseGround, band);
+  assert.ok(misses(without) > footings.length / 2, `without the band ${misses(without)} of ${footings.length} footings miss`);
+  assert.equal(misses(withBand), 0, 'with the band every footing is on the drawn ground');
+  // Past the band the rings draw as before, and the band's edge meets them: no step across it.
+  assert.equal(withBand.drawnHeightAt(3050, 40), without.drawnHeightAt(3050, 40));
+  let step = 0;
+  for (let z = 9; z < 13; z += 0.01) step = Math.max(step, Math.abs(withBand.drawnHeightAt(3050.3, z + 0.01) - withBand.drawnHeightAt(3050.3, z)));
+  assert.ok(step < 0.01, `largest change over 1 cm across the band's edge: ${step}`);
+  // The terrain draws one instance (a fan of 12 vertices) per band cell after its rings, the band's bindings first.
+  const { source } = withBand.terrain.options.textures(mockGPU().device);
+  assert.equal(source.instances(), band.cells.length / 2);
+  assert.equal(source.entries(20)[0].binding, 20);
+  assert.ok(source.shader('fn height(position:vec2f)->f32 {' + BAND_VERTEX + BAND_POSITION + 'o.material=vec4f(0.9,0,1,1);return o;', 20).includes('@binding(20) var<uniform> terrainBand'));
+  await assert.rejects(streamRig(coarseGround, { bind: 1 }), TypeError);
+});

@@ -8,6 +8,8 @@ interface GridDraw {
   readonly ring: GPUBuffer;
   readonly centerCount: number;
   readonly ringCount: number;
+  /** Instances of the source's extra draw (`TerrainSource.instances`), drawn last. */
+  readonly extra?: number;
 }
 
 interface SurfaceHeight {
@@ -98,6 +100,7 @@ export function surfaceHeight(
         pass.setIndexBuffer(i ? geometry.ring : geometry.center, 'uint32');
         pass.drawIndexed(i ? geometry.ringCount : geometry.centerCount);
       }
+      if (geometry.extra) pass.draw(12, geometry.extra, 0, 1);
       pass.end();
       drawn = version;
     },

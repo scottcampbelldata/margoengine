@@ -147,7 +147,12 @@ notes one change's size or behaviour and its evidence. Every number has a row in
   bytes a cell on the GPU and 4 triangles a cell drawn; a 0.5 m band 34 m wide (two 15 m halves and a 2 m blend) along
   8 km is 1.09 million cells, about 30 MB and 4.4 million triangles where all of it is in view. Accuracy: the core is
   within |h00 - h10 - h01 + h11| / 16 of a cell of the grid's bilinear surface (`maxError`); no distance LOD inside the
-  band. The streamed terrain does not draw the band yet (KB-CONTACT-FARRING1).
+  band. `TerrainStream`'s `corridor` option draws it: one instanced draw (12 vertices a cell) after the rings in every
+  terrain pass, colour, capture, shadow, local shadow, occluder and surface height alike, with no distance culling of
+  its cells (every cell's vertices run each pass; the blend cells also walk the ring plan). Its weights are bytes (steps
+  of 1/255, which `heightAt` reads too); its cover test reads 32 x 32-cell blocks (a 4-byte slot per block of the
+  band's bounds and 128 bytes per occupied block, under 1 MB for an 8 km line); a band spans at most 65,536 cells an
+  axis (32 km at 0.5 m); within 1/100 of a cell of its outer edge both the band and the rings draw, at one height.
 - Kinematic glTF collision surfaces (2026-12-05). `bindGLTFCollisionSurfaces` binds an own-mesh triangle collider on a
   `motion.isKinematic: true` node by refitting a fixed deformable mesh to the node's current pose at each `sync()`. It
   passes no surface velocity, so a dynamic body resting on a moving kinematic surface is not carried by friction, and a

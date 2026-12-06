@@ -102,6 +102,41 @@ export interface TerrainStreamOptions extends Omit<TerrainOptions, 'textures' | 
    * ring's edge. Default: none (nothing past the window is drawn).
    */
   readonly far?: TerrainStreamFar;
+  /**
+   * A band of ground kept at its survey's spacing at every distance, `corridorBand(...)` from
+   * `@margoengine/terrain/corridor` (a railway's or road's formation): drawn as its own cells after the clipmap's rings in
+   * every terrain pass, the rings cut where it draws, its edge on the rings' triangles; `drawnHeightAt` reads it there.
+   * Its heights are world heights. Default: none.
+   */
+  readonly corridor?: TerrainStreamCorridor;
+}
+
+/** What a {@link TerrainStream} needs of its corridor band; `corridorBand` (`@margoengine/terrain/corridor`) makes one. */
+export interface TerrainStreamCorridor {
+  /** Whether the band draws world (x, z). */
+  contains(x: number, z: number): boolean;
+  /** The world height the band draws at world (x, z) over `coarse`, the rings' drawn world height. */
+  heightAt(x: number, z: number, coarse: (x: number, z: number) => number | undefined): number | undefined;
+  /** Binds the band to the terrain: its shader source per device and a disposer. */
+  bind(terrain: { heightOffset: number; origin: () => readonly [number, number] }): {
+    source(device: GPUDevice): TerrainSource;
+    dispose(): void;
+  };
+}
+
+/** Two terrain sources as one: `a`'s bindings first, its shader edits applied first. */
+function bothSources(a: TerrainSource | undefined, b: TerrainSource | undefined): TerrainSource | undefined {
+  if (!a || !b) return a ?? b;
+  return {
+    entries: (binding) => {
+      const first = a.entries(binding);
+      return [...first, ...b.entries(binding + first.length)];
+    },
+    resources: () => [...a.resources(), ...b.resources()],
+    shader: (code, binding) => b.shader(a.shader(code, binding), binding + a.entries(binding).length),
+    instances: () => (a.instances?.() ?? 0) + (b.instances?.() ?? 0),
+    prepare: (clipmap) => (a.prepare?.(clipmap), b.prepare?.(clipmap)),
+  };
 }
 
 /** A tile window the far ring reads: its tiles, which hold data, and its textures. */
@@ -190,6 +225,7 @@ export class TerrainStream implements EnginePlugin {
   readonly #near: TileWindow;
   readonly #far?: TileWindow;
   readonly #ring?: ReturnType<TerrainStreamFar['bind']>;
+  readonly #band?: ReturnType<TerrainStreamCorridor['bind']>;
   readonly #waiters = new Set<Waiter>();
   /** `settle` calls waiting for the next load to finish. */
   readonly #ticks = new Set<() => void>();
@@ -222,6 +258,9 @@ export class TerrainStream implements EnginePlugin {
       );
     if (o.far !== undefined && (typeof o.far?.plan !== 'function' || typeof o.far.bind !== 'function'))
       throw new TypeError('Invalid terrain stream far ring; pass terrainFar(...) from @margoengine/terrain/far.');
+    const c = o.corridor;
+    if (c !== undefined && (typeof c?.bind !== 'function' || typeof c.heightAt !== 'function' || typeof c.contains !== 'function'))
+      throw new TypeError('Invalid terrain stream corridor; pass corridorBand(...) from @margoengine/terrain/corridor.');
     this.#o = o;
     const near = { tileSize: o.tileSize, tileTexels: o.tileTexels, window: o.window ?? 4 },
       far = o.far?.plan(near);
@@ -277,6 +316,7 @@ export class TerrainStream implements EnginePlugin {
         'normals',
         'tint',
         'far',
+        'corridor',
       ],
       rest = Object.fromEntries(Object.entries(o).filter(([key]) => !own.includes(key))) as unknown as Omit<
         TerrainOptions,
@@ -302,6 +342,7 @@ export class TerrainStream implements EnginePlugin {
     });
     // Last: a far ring is taken only by a stream that was made.
     this.#ring = o.far?.bind(this.#near, this.#far!, o);
+    this.#band = c?.bind({ heightOffset: o.heightOffset ?? 0, origin: () => this.#near.origin });
   }
 
   /**
@@ -361,7 +402,8 @@ export class TerrainStream implements EnginePlugin {
   /**
    * The height of the ground the terrain drew last frame at scene (x, z) (world less a floating origin's shift): the
    * plane of the clipmap triangle over the point, at its ring's level of detail and morph (`clipmapHeightAt`), from the
-   * vertex heights of `heightAt`. Undefined before the first frame, where no ring draws ground, and where a vertex of
+   * vertex heights of `heightAt`; inside a `corridor` band, the band's triangle there (`CorridorBand.heightAt` over the
+   * rings). Undefined before the first frame, where no ring draws ground, and where a vertex of
    * the covering cell reads a tile that is not resident. The surface `@margoengine/terrain/contact` checks against.
    */
   drawnHeightAt(x: number, z: number): number | undefined {
@@ -372,16 +414,26 @@ export class TerrainStream implements EnginePlugin {
       n = this.columns,
       scale = this.#o.heightScale ?? 100,
       offset = (this.#o.heightOffset ?? 0) - s[1];
-    return clipmapHeightAt(
-      x,
-      z,
-      clipmap,
-      (px, pz) => {
-        const h = this.heightAt(px + s[0], pz + s[2]);
-        return h === undefined ? undefined : h - s[1];
-      },
-      (px, pz) => catmullRomHeight(this.heights, n, this.origin, (n - 1) * spacing, px + s[0], pz + s[2]) * scale + offset,
-    );
+    const rings = (px: number, pz: number) =>
+      clipmapHeightAt(
+        px,
+        pz,
+        clipmap,
+        (qx, qz) => {
+          const h = this.heightAt(qx + s[0], qz + s[2]);
+          return h === undefined ? undefined : h - s[1];
+        },
+        (qx, qz) => catmullRomHeight(this.heights, n, this.origin, (n - 1) * spacing, qx + s[0], qz + s[2]) * scale + offset,
+      );
+    const band = this.#o.corridor,
+      ground = rings(x, z);
+    // In the band its own triangles are drawn (the rings are cut there); where no ring draws ground, nothing is.
+    if (ground === undefined || !band?.contains(x + s[0], z + s[2])) return ground;
+    const h = band.heightAt(x + s[0], z + s[2], (wx, wz) => {
+      const r = rings(wx - s[0], wz - s[2]);
+      return r === undefined ? undefined : r + s[1];
+    });
+    return h === undefined ? undefined : h - s[1];
   }
   /**
    * Whether scene (x, z) lies in a hole the terrain cuts: the hole-mask cell the fragment test reads there (the window's
@@ -559,7 +611,7 @@ export class TerrainStream implements EnginePlugin {
     this.#attached = true;
     const t = this.#near.textures,
       w = t.weights,
-      source = this.#ring?.source(device);
+      source = bothSources(this.#band?.source(device), this.#ring?.source(device));
     return {
       heightmap: t.height,
       layers: this.#o.colors(device),
@@ -578,6 +630,7 @@ export class TerrainStream implements EnginePlugin {
     this.#engine?.sceneOf(this)?.removePlugin(this.name);
     this.terrain.dispose();
     this.#ring?.dispose();
+    this.#band?.dispose();
     this.#far?.destroyTextures();
     this.#near.dispose();
     this.#far?.dispose();

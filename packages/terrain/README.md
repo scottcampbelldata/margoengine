@@ -781,8 +781,15 @@ coarse ground is cut there, and `maxError` the largest gap between its core and 
 (|h00 - h10 - h01 + h11| / 16 of a cell); nothing inside the band is simplified with distance.
 
 Cost: 28 bytes a cell on the GPU (`bytes`): a 0.5 m band 2 x 17 m wide (15 m either side and the blend) along 8 km is
-1.09 million cells, about 30 MB, and 4.4 million triangles where it is all in view. The band builder is CPU only; the
-streamed terrain's drawing of it is the next step (`docs/known-bugs.md`, KB-CONTACT-FARRING1).
+1.09 million cells, about 30 MB, and 4.4 million triangles where it is all in view.
+
+Pass it to a streamed terrain as `corridor` (`TerrainStream.attach(engine, { ..., corridor: band })`) and the terrain
+draws it: one instanced draw after the clipmap's rings, in every pass that draws terrain (colour, SSR capture, shadows,
+local shadows, occluders, surface height), each cell's fan built from its index and heights in a storage buffer. The
+blend cells mix in the rings' own drawn height through a WGSL twin of `clipmapHeightAt` on the frame's ring plan, so
+the band's edge lies on the drawn rings; the rings' fragments are cut where a band cell covers them, so no ground draws
+twice. `stream.drawnHeightAt(x, z)` returns the band's height there, so the contact check meets what is drawn. Heights
+are world heights; weights are bytes (`weightAt` and `heightAt` read the same steps of 1/255).
 
 Sources: Losasso and Hoppe 2004, "Geometry Clipmaps", SIGGRAPH (transition regions); Strugar 2009, "Continuous
 Distance-Dependent Level of Detail", JGT 14(4); Chew 1989, "Constrained Delaunay Triangulations", Algorithmica 4;

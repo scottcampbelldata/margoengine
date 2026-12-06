@@ -40,6 +40,12 @@ export function terrainFar(options: TerrainFarOptions): TerrainFar;
 
 // Not exported from this entry, but used by the exports above:
 
+interface TerrainClipmap {
+    readonly plan: ArrayLike<number>;
+    readonly cell: number;
+    readonly resolution: number;
+}
+
 interface TerrainLayer {
     height: readonly [number, number];
     slope: readonly [number, number];
@@ -98,6 +104,8 @@ interface TerrainSource {
     entries(binding: number): GPUBindGroupLayoutEntry[];
     resources(): GPUBindingResource[];
     shader(code: string, binding: number): string;
+    instances?(): number;
+    prepare?(clipmap: TerrainClipmap): void;
 }
 
 interface TerrainStreamChange {

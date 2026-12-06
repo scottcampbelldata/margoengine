@@ -503,6 +503,8 @@ interface TerrainSource {
     entries(binding: number): GPUBindGroupLayoutEntry[];
     resources(): GPUBindingResource[];
     shader(code: string, binding: number): string;
+    instances?(): number;
+    prepare?(clipmap: TerrainClipmap): void;
 }
 
 interface TerrainTextures {

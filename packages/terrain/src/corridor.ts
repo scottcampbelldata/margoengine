@@ -21,6 +21,18 @@
 // Accuracy: inside the core (weight 1) the drawn height differs from the grid's bilinear surface by at most
 // |h00 - h10 - h01 + h11| / 16 of the cell under the point (the fan's error on a bilinear patch's twist term), which
 // `maxError` reports; nothing in the band is simplified with distance.
+// Drawing (`bind`, which `TerrainStream`'s `corridor` option calls): one instanced draw after the clipmap's rings in every
+// terrain pass, 12 vertices (the fan) per cell, each cell's positions from its lattice index and its heights and
+// weights from a storage buffer. A vertex short of the core mixes in the clipmap's own drawn height there, a WGSL twin of
+// `clipmapHeightAt` (drawn.ts) on this frame's ring plan, so the outer edge lies on the triangles the rings draw. The
+// rings' fragments are dropped where a band cell covers them (a bit per cell in 32 x 32-cell blocks), so no ground is
+// drawn twice; within 1/100 of a cell of the band's outer edge both draw, where they meet at one height.
+import type { TerrainClipmap } from './drawn.js';
+import type { TerrainSource } from './index.js';
+import { MargoError } from '@margoengine/math/errors';
+
+declare const GPUBufferUsage: { UNIFORM: number; STORAGE: number; COPY_DST: number };
+declare const GPUShaderStage: { VERTEX: number; FRAGMENT: number };
 
 /** {@link corridorBand} options. */
 export interface CorridorBandOptions {
@@ -68,9 +80,196 @@ export interface CorridorBand {
    * band or where `coarse` has none at a vertex that needs it.
    */
   heightAt(x: number, z: number, coarse: (x: number, z: number) => number | undefined): number | undefined;
+  /**
+   * Draws the band in a terrain: `TerrainStream`'s `corridor` option calls it with the terrain's `heightOffset` and its
+   * heightmap's world origin (read every frame). Returns the terrain shader source that draws it and a disposer.
+   * @throws RangeError for a band wider than 65,536 cells on an axis.
+   */
+  bind(terrain: { heightOffset: number; origin: () => readonly [number, number] }): CorridorDraw;
+}
+
+/** A band bound to a terrain ({@link CorridorBand.bind}). */
+export interface CorridorDraw {
+  /** The shader additions, buffers and draw on `device`, at attachment and after device restoration. */
+  source(device: GPUDevice): TerrainSource;
+  dispose(): void;
 }
 
 const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+
+// The terrain shader's lines the band edits (shader.ts), written out: importing them would split the root's shader into
+// a chunk of its own. `swap` fails if they ever differ, and test/corridor.test.js checks them against shader.ts.
+export const BAND_EDGE = 'if(any(i.position.xz<frame.map.xy)||any(i.position.xz>frame.map.xy+frame.map.zw)){discard;}';
+export const BAND_VERTEX = '@vertex fn vertex(@location(0) grid:vec2f)->Output {';
+export const BAND_POSITION =
+  'let xz=frame.grid.xy+aligned*frame.grid.z+frame.offset.xy*inner;let position=vec3f(xz.x,select(height(xz),lift,centre),xz.y);';
+export const BAND_ORIGIN_CLIP =
+  'let terrainE=frame.view.xy+aligned*frame.grid.z+frame.offset.xy*inner;o.eye=vec3f(terrainE.x,position.y-frame.view.z,terrainE.y);o.clip=frame.camera*vec4f(o.eye,0)+frame.column;';
+const HEIGHT_HEAD = 'fn height(position:vec2f)->f32 {';
+
+const swap = (code: string, from: string, to: string): string => {
+  if (!code.includes(from))
+    throw new MargoError(
+      'unsupported',
+      'Terrain corridor band found no "' + from + '" in the terrain shader; use matching versions of @margoengine/terrain',
+    );
+  return code.replace(from, to);
+};
+
+/**
+ * The band's WGSL: `terrainBandVertex(k, cell)` (vertex k of the cell's fan, scene XYZ), `terrainBandClipmap(p)`
+ * (`clipmapHeightAt` on this frame's plan) and `terrainBandCovers(p)` (a band cell covers scene XZ p, 1/100 of a cell in).
+ * Uniform: head (band corner less the heightmap's, cell size, ring 0's cell), size (cells per ring side, rings, blocks
+ * across and down), plan (ring corners in scene XZ, two a vec4).
+ */
+export const bandWGSL = (binding: number): string => /* wgsl */ `struct TerrainBand {head:vec4f,size:vec4f,plan:array<vec4f,6>}
+@group(0) @binding(${binding}) var<uniform> terrainBand:TerrainBand;
+@group(0) @binding(${binding + 1}) var<storage,read> terrainBandCells:array<u32>;
+@group(0) @binding(${binding + 2}) var<storage,read> terrainBandBlocks:array<u32>;
+fn terrainBandRing(i:i32)->vec2f {let p=terrainBand.plan[i/2];return select(p.xy,p.zw,(i%2)==1);}
+fn terrainBandMorph(g:vec2f)->vec3f {
+  let r=terrainBand.size.x;let edge=max(abs(g.x),abs(g.y));let m=clamp((edge-r*0.5+2.0)/2.0,0.0,1.0);
+  return vec3f(mix(g,round(g*0.5)*2.0,m),select(0.0,1.0,edge<=r*0.25));
+}
+fn terrainBandBary(p:vec2f,a:vec2f,b:vec2f,c:vec2f)->vec3f {
+  let area=(b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y);let s=max(max(abs(b.x-a.x),abs(c.x-a.x)),max(abs(b.y-a.y),abs(c.y-a.y)));
+  if(!(abs(area)>1e-6*s*s)){return vec3f(-1.0);}
+  let u=((b.x-p.x)*(c.y-p.y)-(c.x-p.x)*(b.y-p.y))/area;let v=((c.x-p.x)*(a.y-p.y)-(a.x-p.x)*(c.y-p.y))/area;
+  return vec3f(u,v,1.0-u-v);
+}
+fn terrainBandIn(w:vec3f)->bool {return all(w>=vec3f(-1e-4));}
+fn terrainBandClipmap(p:vec2f)->f32 {
+  let r=terrainBand.size.x;let hr=r*0.5;let qr=r*0.25;
+  for(var i=0;i<i32(terrainBand.size.y);i++){
+    let s=terrainBand.head.w*exp2(f32(i));let g=terrainBandRing(i);var o=vec2f(0.0);if(i>0){o=terrainBandRing(i-1)-g;}
+    let at=floor((p-g)/s);
+    if(any(at<vec2f(-hr-1.0))||any(at>vec2f(hr))){continue;}
+    for(var k=0;k<9;k++){
+      let c=at+vec2f(f32(k%3-1),f32(k/3-1));
+      if(any(c<vec2f(-hr))||any(c>=vec2f(hr))){continue;}
+      if(i>0&&all(c>=vec2f(-qr))&&all(c<vec2f(qr))){continue;}
+      let ma=terrainBandMorph(c);let mb=terrainBandMorph(c+vec2f(1.0,0.0));let mc=terrainBandMorph(c+vec2f(0.0,1.0));let md=terrainBandMorph(c+vec2f(1.0));
+      let pa=g+ma.xy*s+o*ma.z;let pb=g+mb.xy*s+o*mb.z;let pc=g+mc.xy*s+o*mc.z;let pd=g+md.xy*s+o*md.z;
+      if(!(terrainBandIn(terrainBandBary(p,pa,pb,pd))||terrainBandIn(terrainBandBary(p,pa,pd,pc))||terrainBandIn(terrainBandBary(p,pa,pb,pc))||terrainBandIn(terrainBandBary(p,pb,pd,pc)))){continue;}
+      let ha=height(pa);let hb=height(pb);let hc=height(pc);let hd=height(pd);
+      let mm=(ma+mb+mc+md)*0.25;let rr=terrainCubic(g+mm.xy*s+o*mm.z);
+      let ad=(ha+hd)*0.5;let bc=(hb+hc)*0.5;let along=abs(rr-ad)<abs(rr-bc);
+      let me=select((mb+mc)*0.5,(ma+md)*0.5,along);let pe=g+me.xy*s+o*me.z;let he=select(bc,ad,along);
+      var w=terrainBandBary(p,pa,pc,pe);if(terrainBandIn(w)){return w.x*ha+w.y*hc+w.z*he;}
+      w=terrainBandBary(p,pc,pd,pe);if(terrainBandIn(w)){return w.x*hc+w.y*hd+w.z*he;}
+      w=terrainBandBary(p,pd,pb,pe);if(terrainBandIn(w)){return w.x*hd+w.y*hb+w.z*he;}
+      w=terrainBandBary(p,pb,pa,pe);if(terrainBandIn(w)){return w.x*hb+w.y*ha+w.z*he;}
+      return height(p);
+    }
+  }
+  return height(p);
+}
+fn terrainBandVertex(k:u32,cell:u32)->vec3f {
+  let at=cell*7u;let packed=terrainBandCells[at];
+  let corner=array<u32,12>(0u,2u,4u,2u,3u,4u,3u,1u,4u,1u,0u,4u)[k];
+  let uv=array<vec2f,5>(vec2f(0.0),vec2f(1.0,0.0),vec2f(0.0,1.0),vec2f(1.0),vec2f(0.5))[corner];
+  let xz=frame.map.xy+terrainBand.head.xy+(vec2f(f32(packed&0xffffu),f32(packed>>16u))+uv)*terrainBand.head.z;
+  let h=vec4f(bitcast<f32>(terrainBandCells[at+1u]),bitcast<f32>(terrainBandCells[at+2u]),bitcast<f32>(terrainBandCells[at+3u]),bitcast<f32>(terrainBandCells[at+4u]));
+  var g=dot(h,vec4f(0.25));var w=f32(terrainBandCells[at+6u]&255u)/255.0;
+  if(corner<4u){g=h[corner];w=f32((terrainBandCells[at+5u]>>(corner*8u))&255u)/255.0;}
+  g+=frame.heights.y;
+  if(w>=1.0){return vec3f(xz.x,g,xz.y);}
+  let c=terrainBandClipmap(xz);return vec3f(xz.x,c+(g-c)*w,xz.y);
+}
+fn terrainBandCell(xz:vec2f)->bool {
+  let c=vec2i(floor((xz-frame.map.xy-terrainBand.head.xy)/terrainBand.head.z));let n=vec2i(terrainBand.size.zw);let b=c/32;
+  if(any(c<vec2i(0))||any(b>=n)){return false;}
+  let m=terrainBandBlocks[b.y*n.x+b.x];if(m==0xffffffffu){return false;}
+  return ((terrainBandBlocks[u32(n.x*n.y)+m*32u+u32(c.y%32)]>>u32(c.x%32))&1u)!=0u;
+}
+fn terrainBandCovers(xz:vec2f)->bool {
+  let e=terrainBand.head.z*0.01;
+  return terrainBandCell(xz+vec2f(-e,-e))&&terrainBandCell(xz+vec2f(e,-e))&&terrainBandCell(xz+vec2f(-e,e))&&terrainBandCell(xz+vec2f(e,e));
+}
+`;
+
+/**
+ * A terrain shader with the band: the rings' fragments dropped under it (in every entry with the edge test, snippets
+ * included), and with the terrain's vertex stage, instances from 1 drawn as band cells and marked by `material.w` 0.
+ */
+export function bandShader(code: string, binding: number): string {
+  code = code.split(BAND_EDGE).join(BAND_EDGE + 'if(i.material.w>0.5&&terrainBandCovers(i.position.xz)){discard;}');
+  if (!code.includes(HEIGHT_HEAD)) return code;
+  code = swap(
+    code,
+    BAND_VERTEX,
+    '@vertex fn vertex(@location(0) grid:vec2f,@builtin(vertex_index) terrainBandIndex:u32,@builtin(instance_index) terrainBandInstance:u32)->Output {',
+  );
+  code = swap(
+    code,
+    BAND_POSITION,
+    BAND_POSITION.replace('let xz', 'var xz').replace('let position', 'var position') +
+      'if(terrainBandInstance>0u){position=terrainBandVertex(terrainBandIndex,terrainBandInstance-1u);xz=position.xz;}',
+  );
+  // With a floating origin the clip position is eye-relative: the band's from its own position less the local eye.
+  if (code.includes(BAND_ORIGIN_CLIP))
+    code = code.replace(
+      BAND_ORIGIN_CLIP,
+      BAND_ORIGIN_CLIP +
+        'if(terrainBandInstance>0u){let terrainBandEye=frame.grid.xy-frame.view.xy;o.eye=vec3f(position.x-terrainBandEye.x,position.y-frame.view.z,position.z-terrainBandEye.y);o.clip=frame.camera*vec4f(o.eye,0)+frame.column;}',
+    );
+  const material = /o\.material=vec4f\([^;]*\);return o;/;
+  if (!material.test(code))
+    throw new MargoError('unsupported', 'Terrain corridor band found no material line in the terrain vertex stage; use matching versions of @margoengine/terrain');
+  code = code.replace(material, (line) => line.replace('return o;', 'if(terrainBandInstance>0u){o.material.w=0.0;}return o;'));
+  return bandWGSL(binding) + code;
+}
+
+/**
+ * The band's GPU data: per cell 7 words (lattice index from the band's corner, i | j << 16; four corner heights less
+ * `heightOffset`, float32; corner weights as bytes a b c d; the centre's weight), and the cover blocks (a table of
+ * `blocks[0] * blocks[1]` block slots, then 32 row words per occupied block, bit i of row j for cell (i, j)).
+ */
+export function bandBuffers(
+  band: Pick<CorridorBand, 'cells' | 'corners' | 'weights'>,
+  heightOffset: number,
+): { cells: Uint32Array; cover: Uint32Array; corner: [number, number]; blocks: [number, number] } {
+  const n = band.cells.length / 2;
+  let i0 = Infinity,
+    j0 = Infinity,
+    i1 = -Infinity,
+    j1 = -Infinity;
+  for (let c = 0; c < n; c++) {
+    i0 = Math.min(i0, band.cells[2 * c]);
+    i1 = Math.max(i1, band.cells[2 * c]);
+    j0 = Math.min(j0, band.cells[2 * c + 1]);
+    j1 = Math.max(j1, band.cells[2 * c + 1]);
+  }
+  if (!n) i0 = j0 = i1 = j1 = 0;
+  if (i1 - i0 > 65535 || j1 - j0 > 65535)
+    throw new RangeError('Corridor band too wide to draw: at most 65,536 cells across each axis of its bounds.');
+  const cells = new Uint32Array(Math.max(1, n) * 7),
+    floats = new Float32Array(cells.buffer),
+    bw = (n ? (i1 - i0) >> 5 : 0) + 1,
+    bh = (n ? (j1 - j0) >> 5 : 0) + 1,
+    table = new Uint32Array(bw * bh).fill(0xffffffff),
+    rows: number[] = [];
+  const byte = (w: number) => Math.round(Math.min(1, Math.max(0, w)) * 255);
+  for (let c = 0; c < n; c++) {
+    const i = band.cells[2 * c] - i0,
+      j = band.cells[2 * c + 1] - j0,
+      w = band.weights;
+    cells[7 * c] = (i | (j << 16)) >>> 0;
+    for (let k = 0; k < 4; k++) floats[7 * c + 1 + k] = band.corners[4 * c + k] - heightOffset;
+    cells[7 * c + 5] = (byte(w[5 * c]) | (byte(w[5 * c + 1]) << 8) | (byte(w[5 * c + 2]) << 16) | (byte(w[5 * c + 3]) << 24)) >>> 0;
+    cells[7 * c + 6] = byte(w[5 * c + 4]);
+    const slot = (j >> 5) * bw + (i >> 5);
+    if (table[slot] === 0xffffffff) {
+      table[slot] = rows.length / 32;
+      for (let r = 0; r < 32; r++) rows.push(0);
+    }
+    rows[table[slot] * 32 + (j & 31)] = (rows[table[slot] * 32 + (j & 31)] | (1 << (i & 31))) >>> 0;
+  }
+  const cover = new Uint32Array(table.length + rows.length);
+  cover.set(table);
+  cover.set(rows, table.length);
+  return { cells, cover, corner: [i0, j0], blocks: [bw, bh] };
+}
 
 /** Distance from (x, z) to the polyline `line`. */
 function distance(line: readonly (readonly [number, number])[], x: number, z: number): number {
@@ -117,7 +316,8 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
           if (inCore(x + a * s, z + b * s)) return Math.hypot(a, b) * s;
     return Infinity;
   };
-  const weight = (x: number, z: number) => smooth(1 - outside(x, z) / margin);
+  // In steps of 1/255: the weight the GPU reads (a byte a vertex), so heightAt is the height drawn.
+  const weight = (x: number, z: number) => Math.round(smooth(1 - outside(x, z) / margin) * 255) / 255;
   // Candidate cells: the band's bounds widened by the blend.
   let [x0, z0, x1, z1] = line ? [Infinity, Infinity, -Infinity, -Infinity] : bounds!;
   if (line)
@@ -170,6 +370,9 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
     weights,
     maxError,
     bytes: n * 28,
+    bind(terrain) {
+      return bindBand(this as CorridorBand, terrain);
+    },
     contains: (x, z) => cellOf(x, z) !== undefined,
     weightAt: (x, z) => (cellOf(x, z) ? weight(x, z) : 0),
     heightAt(x, z, coarse) {
@@ -201,5 +404,57 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
         we = ((q[0] - p[0]) * (v - p[1]) - (u - p[0]) * (q[1] - p[1])) / det;
       return hp + (hq - hp) * wq + (he - hp) * we;
     },
+  };
+}
+
+/** {@link CorridorBand.bind}: the band's buffers on a device and its terrain source. */
+function bindBand(band: CorridorBand, terrain: { heightOffset: number; origin: () => readonly [number, number] }): CorridorDraw {
+  const data = bandBuffers(band, terrain.heightOffset),
+    count = band.cells.length / 2,
+    values = new Float32Array(32),
+    s = band.spacing,
+    cornerX = band.origin[0] + data.corner[0] * s,
+    cornerZ = band.origin[1] + data.corner[1] * s;
+  let buffers: GPUBuffer[] = [],
+    device: GPUDevice | undefined;
+  const release = () => {
+    for (const buffer of buffers) buffer.destroy();
+    buffers = [];
+    device = undefined;
+  };
+  return {
+    source(gpu) {
+      release();
+      device = gpu;
+      const make = (array: Uint32Array | Float32Array, usage: number) => {
+        const buffer = gpu.createBuffer({ size: Math.max(16, array.byteLength), usage: usage | GPUBufferUsage.COPY_DST });
+        gpu.queue.writeBuffer(buffer, 0, array as Uint32Array<ArrayBuffer>);
+        buffers.push(buffer);
+        return buffer;
+      };
+      const uniform = make(values, GPUBufferUsage.UNIFORM),
+        cells = make(data.cells, GPUBufferUsage.STORAGE),
+        cover = make(data.cover, GPUBufferUsage.STORAGE);
+      return {
+        entries: (binding) => [
+          { binding, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+          { binding: binding + 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+          { binding: binding + 2, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
+        ],
+        resources: () => [{ buffer: uniform }, { buffer: cells }, { buffer: cover }],
+        shader: bandShader,
+        instances: () => count,
+        prepare(clipmap: TerrainClipmap) {
+          if (device !== gpu) return;
+          const [ox, oz] = terrain.origin(),
+            rings = clipmap.plan.length / 2;
+          values.fill(0);
+          values.set([cornerX - ox, cornerZ - oz, s, clipmap.cell, clipmap.resolution, rings, data.blocks[0], data.blocks[1]]);
+          for (let k = 0; k < Math.min(24, clipmap.plan.length); k++) values[8 + k] = clipmap.plan[k];
+          gpu.queue.writeBuffer(uniform, 0, values);
+        },
+      };
+    },
+    dispose: release,
   };
 }

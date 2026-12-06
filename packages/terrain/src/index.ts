@@ -131,6 +131,15 @@ export interface TerrainSource {
   resources(): GPUBindingResource[];
   /** Returns `code`, a terrain shader, reading the data bound from `binding` on. */
   shader(code: string, binding: number): string;
+  /**
+   * Instances of one more draw after the rings in every pass (colour, capture, shadow, local shadow, occluder and
+   * surface height): 12 vertices each, from instance 1 (the rings draw instance 0), on the last ring's group, so the
+   * source's vertex stage tells them apart by `instance_index`. `@margoengine/terrain/stream`'s corridor band draws its
+   * cells so. Default: none.
+   */
+  instances?(): number;
+  /** Called every frame once the clipmap is planned, before any pass draws it. */
+  prepare?(clipmap: TerrainClipmap): void;
 }
 /** A splat rule: where layer i's texture shows. Rules blend smoothly around their bounds; layer 0 is the fallback. */
 export interface TerrainLayer {
@@ -899,6 +908,7 @@ export class Terrain implements EnginePlugin {
       previousZ = z;
     }
     if (changed) this.invalidate();
+    this.textures!.source?.prepare?.(this.clipmap!);
     if (this.options.captureSurfaceHeight) {
       this.capturedSurface ??= surfaceHeight(
         c.device,
@@ -914,6 +924,7 @@ export class Terrain implements EnginePlugin {
         ring: this.ring!,
         centerCount: this.centerCount,
         ringCount: this.ringCount,
+        extra: this.textures!.source?.instances?.() ?? 0,
       });
     }
   }
@@ -1059,6 +1070,7 @@ ${code.split(terrainOutside).join(terrainOutside + terrainHole)}`;
       pass.drawIndexed(i ? this.ringCount : this.centerCount);
       this.engine!.stats.drawCalls++;
     }
+    if (this.drawExtra(pass)) this.engine!.stats.drawCalls++;
     pass.end();
   }
   /**
@@ -1187,6 +1199,13 @@ ${code.split(terrainOutside).join(terrainOutside + terrainHole)}`;
       pass.setIndexBuffer(i ? this.ring! : this.center!, 'uint32');
       pass.drawIndexed(i ? this.ringCount : this.centerCount);
     }
+    this.drawExtra(pass);
+  }
+  /** The source's extra draw (`TerrainSource.instances`) on the group last set; whether it drew. */
+  private drawExtra(pass: GPURenderPassEncoder): boolean {
+    const n = this.textures?.source?.instances?.() ?? 0;
+    if (n > 0) pass.draw(12, n, 0, 1);
+    return n > 0;
   }
   /** Whether `camera`'s matrix or eye differs, as float32, from the one the rings were prepared with. */
   private otherCamera(camera: TerrainPassContext['camera']): boolean {
@@ -1260,6 +1279,7 @@ ${code.split(terrainOutside).join(terrainOutside + terrainHole)}`;
       pass.setIndexBuffer(i ? this.ring! : this.center!, 'uint32');
       pass.drawIndexed(i ? this.ringCount : this.centerCount);
     }
+    this.drawExtra(pass);
   }
   drawShadow({
     context,
@@ -1284,6 +1304,7 @@ ${code.split(terrainOutside).join(terrainOutside + terrainHole)}`;
       pass.setIndexBuffer(i ? this.ring! : this.center!, 'uint32');
       pass.drawIndexed(i ? this.ringCount : this.centerCount);
     }
+    this.drawExtra(pass);
   }
   /**
    * Casts the terrain into a point, spot, directional or area light's map of clustered `LocalShadows` (pass the
@@ -1343,6 +1364,7 @@ ${code.split(terrainOutside).join(terrainOutside + terrainHole)}`;
       pass.setIndexBuffer(i ? this.ring! : this.center!, 'uint32');
       pass.drawIndexed(i ? this.ringCount : this.centerCount);
     }
+    this.drawExtra(pass);
   }
   /** Writes `values` to `buffer` unless the buffer already holds exactly these bits (compared bit for bit, so -0 and NaN count). */
   private upload(queue: GPUQueue, buffer: GPUBuffer, values: Float32Array): void {
