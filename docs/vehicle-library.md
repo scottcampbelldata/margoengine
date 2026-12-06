@@ -161,6 +161,15 @@ Poly Haven, ambientCG, Smithsonian Open Access 3D (CC0, historical objects), Ken
 generation only for props. Every file goes through the batch import cleanup (item 13) and gets its
 `THIRD-PARTY-NOTICES.md` entry.
 
+### Milestones end in a whole-scene integration job (Scott, 2026-12-06: "take whatever time it needs")
+
+The purpose is high-quality YouTube films, which needs the engine, physics, solvers and assets running together as
+they are meant to. Each milestone (the train conversion, the Blender add-on, the first generated class, `loadTrain`,
+places, `loadShip`) ends with one whole-scene integration job on the dev PC (a render-runner job on a pinned snapshot):
+terrain, sky and light, the milestone's asset or assets, the physics bake, engine camera rigs and the sound, all read
+from one source of state, rendering a short clip that the existing gates check (stale footage, lighting intent,
+contacts, no keyframes). A milestone is not done until that job passes.
+
 ## Trains: one rail system (Scott, 2026-12-05: "Merge all the train stuff into 1")
 
 `@margoengine/physics/rail` is the only rail simulation: the track (`RailTrack`, the C1 Hermite curve with chainage,
