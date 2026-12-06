@@ -66,6 +66,7 @@ export {
   type FloodResult,
   Flooding,
   type Opening,
+  type OverWater,
   PERMEABILITY,
   volumeBelow,
 } from './flooding.js';

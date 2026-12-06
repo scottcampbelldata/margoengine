@@ -6,6 +6,25 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-06: openings in a deck read the sea's surface, not the green water standing on the deck (KB-SEA-DECKFLOOD1, physics)
+
+- **Repro:** `node --test packages/physics/tests/coupling/seakeeping-deck-flooding.test.js`. A box held with its deck
+  0.2 m above still water, a bulwark round it and a hatch into a vented hold: a sea over the bulwark for 2 s leaves
+  0.51 m^3 on the deck, and the hatch, opened at 3 s, took 0 m^3 before the fix (0.098 m^3 by 8 s with it). In the
+  Edmund Fitzgerald theory runs (channel-films j8) the NTSB run held 0 m^3 in its hold after 55 minutes of storm and the
+  Coast Guard low run (1 mm gap round each cover) 3 to 5 m^3.
+- **Cause:** `HullSolver` gave `Flooding` the incident sea as the outside water at every opening
+  (`packages/physics/src/seakeeping/solver.ts`, `floodLoad`), so a hatch, a cover's leak or a vent on the deck saw the
+  sea's elevation at its centre, a point the hull displaces, while the water that really stands over it, the green
+  water the same solver steps on the deck grid (`deckLoad`), was never shown to the openings. A hatch then flooded only
+  in the instants the undisturbed sea rose past its coaming top (freeboard at hatch 1 in the runs: 1 to 9 m), however
+  much water lay on the deck.
+- **Fix:** an opening to the outside that faces up (within 45 degrees of the body's up) and lies over a deck cell takes
+  the deck water's surface over each of its cells (`Flooding`'s new optional `over`, the world height over a cell,
+  -Infinity for a dry cell), and the water each cell passes is taken off or put onto that deck cell
+  (`FloodResult.cellWater`), so the deck and the compartments share one water. Without green water, and for a hull
+  wholly under the sea, openings keep the sea. Regression: the test above (hold 0 m^3 without the fix; deck plus hold
+  conserved to 1e-9; `over` at the sea's level gives the sea's flow, -Infinity none).
 ### Open 2026-12-06: a ride bake cannot keep a broken ship's pieces (KB-RIDE-PIECEBAKE1, physics/ship-ride)
 
 - **Repro:** `bakeRide` of the barge in `packages/physics/tests/ship-ride-split.test.js` over her break (frames past

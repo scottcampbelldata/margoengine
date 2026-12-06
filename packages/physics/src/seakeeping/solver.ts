@@ -67,7 +67,15 @@ import { type Deck, deckAndWetted, deckPlateDepth, deckWith, heldDeckLoad, ridin
 import { courseWaveCorrection } from './excitation.js';
 import { hullError } from './errors.js';
 import { type SlamStation, slamSlope, slamStations } from './slamming.js';
-import { AIR_DENSITY, ATMOSPHERE, COMPARTMENT_WORDS, FLOOD_OPENING_GRID, Flooding, volumeBelow } from './flooding.js';
+import {
+  AIR_DENSITY,
+  ATMOSPHERE,
+  COMPARTMENT_WORDS,
+  FLOOD_OPENING_GRID,
+  Flooding,
+  type Opening,
+  volumeBelow,
+} from './flooding.js';
 import { BREACH_CARGO, HULL_BREACH_WORDS, HULL_BREACHES_FIELD } from '../world/flooding.js';
 import { buildHullMemory, type HullMemory, type HullWaveMemory, type RadiationPair, stillWaterline } from './memory.js';
 import { applyPanelModes, PANEL_MODE_WORDS, panelModes } from './panel-impedance.js';
@@ -1318,6 +1326,8 @@ export class HullSolver implements Solver<HullParams> {
           damage,
           seams,
           shellInput,
+          undefined,
+          onDeck,
         ),
         w = hull.row * FORCE_WORDS,
         held =
@@ -1692,7 +1702,11 @@ export class HullSolver implements Solver<HullParams> {
     this.basisSeen.set(hull, words.slice());
     const row = new Float32Array(23);
     for (let k = 0; k < 7; k++) row[16 + k] = words[1 + k]!;
-    return { bodies: row, q: [words[8]!, words[9]!, words[10]!, words[11]!], local: [words[12]!, words[13]!, words[14]!] };
+    return {
+      bodies: row,
+      q: [words[8]!, words[9]!, words[10]!, words[11]!],
+      local: [words[12]!, words[13]!, words[14]!],
+    };
   }
 
   private basisWords(index: number): Float64Array {
@@ -2128,6 +2142,86 @@ export class HullSolver implements Solver<HullParams> {
     return found;
   }
 
+  /**
+   * The deck's water at a hull's openings to the outside that face up (within 45 degrees of the body's up) and lie over a
+   * deck cell: `over` gives the flooding the water's surface standing over each opening cell (its deck cell's height plus
+   * its depth, in the world; -Infinity where the cell is dry), and `exchange` moves the water each cell passed between the
+   * deck and the compartments (the flooding's per-cell flows over the step), so the water is conserved. A cell's water
+   * taken past what it holds comes from the deck's other wet cells in proportion to their water (the implicit step holds
+   * the deck's level over the step; this happens only under films of a few millimetres). Upward openings off the deck,
+   * and every other opening, keep the sea's surface.
+   */
+  private deckOpenings(
+    hull: Hull,
+    pose: { readonly position: Vec3; readonly rotation: readonly [number, number, number, number] },
+    openings: readonly Opening[],
+  ):
+    | {
+        over: (opening: number, cell: number, x: number, y: number, z: number) => number;
+        exchange: (cellWater: Float64Array, dt: number) => void;
+      }
+    | undefined {
+    const found = this.decks.get(hull);
+    if (!found || !this.deckWater || openings.length === 0) return undefined;
+    const { deck } = found,
+      { nx, nz, x0, z0, dx, dz, height } = deck,
+      cells = nx * nz,
+      index = this.hulls.indexOf(hull),
+      words = 3 * cells + DECK_LAST,
+      water = new Float64Array(this.host!.memory.buffer, this.deckWater.byteOffset + index * words * 8, 3 * cells),
+      grid = FLOOD_OPENING_GRID * FLOOD_OPENING_GRID,
+      under = new Int32Array(openings.length * grid).fill(-1),
+      q = pose.rotation;
+    const over = (opening: number, cell: number, x: number, _y: number, z: number): number => {
+      const n = openings[opening]!.normal,
+        length = hypot(n[0], n[1], n[2]);
+      if (!(n[1] >= Math.SQRT1_2 * length)) return Number.NaN;
+      const i = Math.floor((x - x0) / dx),
+        j = Math.floor((z - z0) / dz);
+      if (!(i >= 0 && i < nx && j >= 0 && j < nz)) return Number.NaN;
+      const at = j * nx + i,
+        b = height[at]!;
+      if (!Number.isFinite(b)) return Number.NaN;
+      under[opening * grid + cell] = at;
+      const h = water[at]!;
+      if (!(h > 0)) return -Infinity;
+      return rotate(q, [x, b + h, z])[1] + pose.position[1];
+    };
+    const exchange = (cellWater: Float64Array, dt: number): void => {
+      const area = dx * dz,
+        change = new Float64Array(cells);
+      let touched = false;
+      for (let k = 0; k < under.length; k++)
+        if (under[k]! >= 0) {
+          change[under[k]!] += cellWater[k]! * dt;
+          touched = true;
+        }
+      if (!touched) return;
+      let short = 0;
+      for (let c = 0; c < cells; c++) {
+        if (change[c] === 0) continue;
+        const h = water[c]!;
+        let next = h + change[c]! / area;
+        if (next < 0) {
+          short -= next * area;
+          next = 0;
+        }
+        // The water leaving keeps its velocity; the water coming out of a compartment arrives at rest on the deck.
+        const keep = next < h ? (h > 0 ? next / h : 0) : 1;
+        water[c] = next;
+        water[cells + c]! *= keep;
+        water[2 * cells + c]! *= keep;
+      }
+      if (short > 0) {
+        let held = 0;
+        for (let c = 0; c < cells; c++) held += water[c]! * area;
+        const share = held > 0 ? Math.min(1, short / held) : 0;
+        for (let c = 0; c < 3 * cells; c++) water[c]! *= 1 - share;
+      }
+    };
+    return { over, exchange };
+  }
+
   /** Whether a liquid solver owns the on-deck load of the hull on `row` (the `deckClaims` port). */
   private deckClaimed(context: StepContext, row: number): boolean {
     const claims = context.inputs.get(DECK_CLAIMS_FIELD.name);
@@ -2376,6 +2470,7 @@ export class HullSolver implements Solver<HullParams> {
     seams: Float64Array | undefined,
     shellInput: { rows: Float64Array; offset: Vec3 } | undefined,
     shellPressure?: Float64Array,
+    onDeck = false,
   ): number[] {
     const entry = this.floods.get(hull);
     if (!entry || !this.flood) return [];
@@ -2409,10 +2504,23 @@ export class HullSolver implements Solver<HullParams> {
         if (crushed || broken) flooding.failOpening(state, k);
       }
     }
+    // The green water standing on the deck is the water over an opening in it (a hatch, a vent): not the sea's surface,
+    // which the hull displaces there. The deck's water moves through the opening both ways (deckOpenings).
+    const onTheDeck = onDeck ? this.deckOpenings(hull, pose, openings) : undefined;
     const density = this.sea!.density ?? SEA_WATER,
       g = this.gravity,
       magnitude = hypot(g[0], g[1], g[2]),
-      r = flooding.stepWithShellApertures(state, pose, this.checkedSea!, t, dt, density, magnitude, live),
+      r = flooding.stepWithShellApertures(
+        state,
+        pose,
+        this.checkedSea!,
+        t,
+        dt,
+        density,
+        magnitude,
+        live,
+        onTheDeck?.over,
+      ),
       points: number[] = [],
       add = (m: number, x: number, y: number, z: number) => {
         if (m === 0 || !loads) return;
@@ -2426,6 +2534,7 @@ export class HullSolver implements Solver<HullParams> {
         loads.torque[2] += d[0]! * f[1]! - d[1]! * f[0]!;
         points.push(m, x, y, z);
       };
+    onTheDeck?.exchange(r.cellWater, dt);
     for (let i = 0; i < flooding.compartments.length; i++) {
       add(r.mass[i]!, r.centre[i * 3]!, r.centre[i * 3 + 1]!, r.centre[i * 3 + 2]!);
       add(-r.lost[i]!, r.lostCentre[i * 3]!, r.lostCentre[i * 3 + 1]!, r.lostCentre[i * 3 + 2]!);

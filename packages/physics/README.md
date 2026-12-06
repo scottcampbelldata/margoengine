@@ -5170,6 +5170,49 @@ Height is NaN off the deck. It returns undefined before a live deck update or wh
   Slamming checks that welded hull edges have matching forward and reverse face incidences. Closed shells may touch at a shared edge without being welded into a single surface. Overlapping hull volumes require an exterior mesh. The closure check detects seams and winding errors, and general mesh intersection is a separate check. [Grinspun et al., Discrete Differential Geometry, SIGGRAPH course notes (2006)](https://geometry.caltech.edu/pubs/GSD06.pdf)
 - **Flooding:** closed, outward-wound compartment meshes are in the body's frame. Their free volume defaults to 95% of the mesh volume. Each holds water, air and optional cargo. The free surface stays perpendicular to gravity as the hull moves. The solver applies the floodwater's weight at its centre and publishes external air and cargo through `hullBreaches` for the foam and tracer solvers.
 - **Openings:** give their centre, normal, width and height in body-local metres. Water flows according to the difference in air pressure and hydrostatic head. A dry compartment contributes air pressure with zero water head. The default discharge coefficient is 0.611 for a sharp-edged opening. Air may leave by a vent or bubble through a submerged breach. Set `opens`, `closes` or `collapse` for time or pressure control.
+- **Openings in the deck (KB-SEA-DECKFLOOD1):** an opening to the outside that faces up (within 45 degrees of the body's up) and lies over the deck (a hatch, the leak round a cover, a vent) is under the green water standing on the deck, not under the sea's surface, which the hull displaces there. Each of its cells takes the deck water's surface over its deck cell (dry cells hold no water over it), and the water it passes comes off or goes onto that deck cell, so the deck and the compartments share one water. This follows the hydraulic flooding models, which take an opening's outside level from the water on its far side (Ruponen 2007; Dankowski 2013), with the shipped water as a shallow layer on the deck (Zhang and Reed 2024; [Buchner, "Green water on ship-type offshore structures", doctoral thesis, TU Delft, 2002](https://www.marin.nl/en/publications/green-water-on-ship-type-offshore-structures)): shallow water on the deck and Bernoulli through the openings, as one code of the [STAB&S 2021 benchmark on flooding progression](https://arts.units.it/retrieve/e2913fde-c041-f688-e053-3705fe0a67e0/2021_STAB%26amp%3bS_Benchmark%20Study%20on%20Simulation%20of%20Flooding%20Progression.pdf) does, and as [Carette and van Walree's water-on-deck method (MARIN, 2019)](https://www.marin.nl/publications/calculation-method-to-include-water-on-deck-effects) carries the water over the bulwark and freeing ports to the deck's openings. Before 2026-12-06 every opening read the sea's elevation at its centre, so a hatch under a deck awash with the sea below the hatch took no water. With `greenWater: false`, or a hull wholly under the sea, openings keep the sea's surface. `Flooding.step` and `stepWithShellApertures` take the same water as an optional `over(opening, cell, x, y, z)` (the world height over a cell, -Infinity for dry, NaN for the sea), and `FloodResult.cellWater` gives each cell's flow.
+
+```ts
+import {Physics} from 'margoengine/physics';
+import {HullSolver} from 'margoengine/physics/seakeeping';
+import {PhysicsWorld, RigidSolver} from 'margoengine/physics/world';
+
+await Physics.load();
+using physics = new Physics(null, {fixedTimestep: 1 / 60});
+// A closed box mesh of `size` about `centre`, wound outward.
+const box = ([sx, sy, sz], [cx, cy, cz] = [0, 0, 0]) => {
+  const v = [];
+  for (const x of [-sx / 2, sx / 2]) for (const y of [-sy / 2, sy / 2]) for (const z of [-sz / 2, sz / 2]) v.push(cx + x, cy + y, cz + z);
+  return {vertices: v, indices: [0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3]};
+};
+// A 4 m by 2 m hull held with its deck 0.2 m above the sea, a 0.2 m bulwark round the deck.
+const barge = physics.addBody(null, {position: [0, -0.3, 0], colliders: {shape: 'box', halfExtents: [2, 0.5, 1], mass: 3000}});
+barge.enabledTranslations = [false, false, false];
+barge.enabledRotations = [false, false, false];
+const hull = new HullSolver();
+const world = new PhysicsWorld({rate: {num: 60, den: 1}})
+  .add(new RigidSolver(), {physics})
+  .add(hull, {
+    hulls: [{
+      row: barge.row,
+      mesh: box([4, 1, 2]),
+      deck: {bulwark: 0.2},
+      // A hold under a 0.3 m hatch that opens at 3 s, and an air pipe 0.7 m over the deck.
+      compartments: [{mesh: box([2, 0.8, 1.2])}],
+      openings: [
+        {from: 0, to: 'outside', centre: [0, 0.5, 0], normal: [0, 1, 0], width: 0.3, height: 0.3, opens: 3},
+        {from: 0, to: 'outside', centre: [0.8, 1.2, 0], normal: [0, 1, 0], width: 0.05, height: 0.05},
+      ],
+    }],
+    // For 2 s the sea comes over the bulwark at the -x end; then it lies still 0.2 m under the deck.
+    sea: {density: 1000, elevation: (x, _z, t) => (t < 2 ? 0.6 - 0.15 * (x + 2) : 0)},
+    addedMass: false, radiation: false, rollDamping: false,
+  })
+  .couple(['hull', 'rigid'], 'staggered');
+for (let frame = 1; frame <= 8 * 60; frame++) world.advance(frame);
+const [hold] = hull.floodedCompartments(barge.row)!;
+console.log(hold.waterVolume > 0.05); // true: the water trapped on the deck ran down the hatch (the sea never reached it)
+```
 - **Accepted flood state:** `hull.floodedCompartments(row)` copies the latest water volume (m³), air mass and cargo mass (kg) in configuration order, or returns undefined before attachment or for a hull without compartments. For standalone `Flooding`, invalid queries reject before changing the caller's state or the last result. `flooding.convergenceWarning` reports a [coded diagnostic](https://margoengine.com/errors#hull-flooding) if a finite step hits the 200-sweep iteration limit. Check the flow and mass balance when that occurs.
 - **Optional volume kernel:** `loadFloodVolumeKernel({threads, signal})` lazily loads a disposable Wasm kernel. Assign it to `HullParams.floodVolumeKernel` or pass it as the third argument to `new Flooding`. It clips each compartment at its 47 non-empty levels after an attitude change. The default is one participant. Multiple participants use real workers in a runtime with shared Wasm memory. Heights reuse the existing table at the same attitude, including vertical movement. Keep the kernel open while the world uses it.
 - **Flooding evidence:** analytical checks cover Torricelli, the weir law, trapped air and the lost-buoyancy equilibrium. The cutaway and the independent measured shortfall are described in the [flooding limits](../../docs/limits.md#progressive-flooding-evidence-and-limits-sea-10).

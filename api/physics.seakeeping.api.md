@@ -98,6 +98,7 @@ export interface FloodResult {
     readonly level: Float64Array;
     readonly pressure: Float64Array;
     readonly sweeps: Float64Array;
+    readonly cellWater: Float64Array;
 }
 
 export interface FloodVolumeKernel {
@@ -135,8 +136,8 @@ export class Flooding {
     initialise(state: Float64Array): void;
     levelOf(i: number, volume: number): number;
     get convergenceWarning(): MargoError | undefined;
-    step(state: Float64Array, pose: Pose, sea: Surface, t: number, dt: number, rho: number, g: number): FloodResult;
-    stepWithShellApertures(state: Float64Array, pose: Pose, sea: Surface, t: number, dt: number, rho: number, g: number, live?: ReadonlyMap<number, ShellAperture>): FloodResult;
+    step(state: Float64Array, pose: Pose, sea: Surface, t: number, dt: number, rho: number, g: number, over?: OverWater): FloodResult;
+    stepWithShellApertures(state: Float64Array, pose: Pose, sea: Surface, t: number, dt: number, rho: number, g: number, live?: ReadonlyMap<number, ShellAperture>, over?: OverWater): FloodResult;
 }
 
 export const GRAVITY = 9.81;
@@ -464,6 +465,8 @@ export interface Opening {
     readonly girderJoint?: number;
     readonly shellSeam?: number;
 }
+
+export type OverWater = (opening: number, cell: number, x: number, y: number, z: number) => number;
 
 export const PERMEABILITY = 0.95;
 

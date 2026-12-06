@@ -170,7 +170,20 @@ export interface FloodResult {
   readonly pressure: Float64Array;
   /** The water and air sweeps of the last accepted step. Read `Flooding.convergenceWarning` if either reaches the limit. */
   readonly sweeps: Float64Array;
+  /**
+   * Per opening, per cell of its `FLOOD_OPENING_GRID` by `FLOOD_OPENING_GRID` grid: the water's flow through that cell,
+   * m^3/s from `from` toward `to` (the cells sum to `water`). Zero for a live shell seam's strips.
+   */
+  readonly cellWater: Float64Array;
 }
+
+/**
+ * The water standing over an opening's cell when it is not the sea's surface: the green water on a deck over a hatch or
+ * a vent. Called once a step for every cell of every opening to the outside (not a live shell seam) with the cell's centre
+ * in the body's frame. Returns the world height of the water's surface over that cell, -Infinity where no water stands
+ * over it (a dry deck), or NaN for the sea's surface at the opening (the default).
+ */
+export type OverWater = (opening: number, cell: number, x: number, y: number, z: number) => number;
 
 /** A pose: the body's frame origin (world) and its rotation (unit quaternion x, y, z, w). */
 interface Pose {
@@ -598,6 +611,7 @@ export class Flooding {
       level: new Float64Array(n),
       pressure: new Float64Array(n),
       sweeps: new Float64Array(2),
+      cellWater: new Float64Array(m * GRID * GRID),
     });
     this.result = makeResult();
     this.candidateResult = makeResult();
@@ -736,8 +750,17 @@ export class Flooding {
    * Moves the water, the air and the cargo over `dt` seconds at time `t` (the step's middle), the hull at `pose` in the sea
    * `sea` of density `rho` under gravity `g` (m/s^2, down the world's y). Fills `result`.
    */
-  step(state: Float64Array, pose: Pose, sea: Surface, t: number, dt: number, rho: number, g: number): FloodResult {
-    return this.stepWithShellApertures(state, pose, sea, t, dt, rho, g);
+  step(
+    state: Float64Array,
+    pose: Pose,
+    sea: Surface,
+    t: number,
+    dt: number,
+    rho: number,
+    g: number,
+    over?: OverWater,
+  ): FloodResult {
+    return this.stepWithShellApertures(state, pose, sea, t, dt, rho, g, undefined, over);
   }
 
   /** Moves fluids through live fractured polygons at their world positions. */
@@ -750,8 +773,11 @@ export class Flooding {
     rho: number,
     g: number,
     live?: ReadonlyMap<number, ShellAperture>,
+    over?: OverWater,
   ): FloodResult {
     this.checkStateLayout(state);
+    if (over !== undefined && typeof over !== 'function')
+      throw floodError('unsupported', 'Flooding `over` must be a function of (opening, cell, x, y, z) or left out.');
     if (this.active)
       throw floodError('state', 'Flooding is already stepping. Keep sea queries synchronous and free of solver calls.');
     if (!pose || !finiteVector(pose.position, 3) || !finiteVector(pose.rotation, 4))
@@ -796,7 +822,7 @@ export class Flooding {
     this.candidateState.set(state);
     this.active = true;
     try {
-      const unsettled = this.advance(this.candidateState, pose, sea, t, dt, rho, g, live);
+      const unsettled = this.advance(this.candidateState, pose, sea, t, dt, rho, g, live, over);
       const keys = Object.keys(this.result) as (keyof FloodResult)[];
       if (
         !this.candidateState.every(Number.isFinite) ||
@@ -842,6 +868,7 @@ export class Flooding {
     rho: number,
     g: number,
     live?: ReadonlyMap<number, ShellAperture>,
+    over?: OverWater,
   ): number {
     const q = pose.rotation,
       // The world's up in the body's frame: the conjugate rotation of y.
@@ -911,6 +938,42 @@ export class Flooding {
       return floodElevation(sea, w[0], w[2], t);
     });
     const outside = openings.map((_, k) => ({ p: ATMOSPHERE, level: seaLevel[k]!, wet: seaLevel[k]! }));
+    // Per cell of an opening to the outside: the water standing over it (`over`), where that is not the sea's surface.
+    const cells = GRID * GRID,
+      outsideCells: (Side[] | null)[] = openings.map((o, k) => {
+        if (!over || o.to !== -1 || o.shellSeam) return null;
+        let own: Side[] | null = null;
+        for (let c = 0; c < cells; c++) {
+          let x = 0,
+            y = 0,
+            z = 0;
+          for (let corner = 0; corner < 4; corner++) {
+            const at = (c * 4 + corner) * 3;
+            x += o.corners[at]! / 4;
+            y += o.corners[at + 1]! / 4;
+            z += o.corners[at + 2]! / 4;
+          }
+          const level = over(k, c, x, y, z);
+          if (Number.isNaN(level)) continue;
+          if (typeof level !== 'number' || level === Infinity)
+            throw floodError(
+              'unsupported',
+              'Flooding `over` returned an invalid level. Return a finite world height, -Infinity for dry, or NaN for the sea.',
+            );
+          own ??= Array.from({ length: cells }, () => outside[k]!);
+          own[c] = { p: ATMOSPHERE, level, wet: level };
+        }
+        return own;
+      }),
+      // The outside's side at an opening's cell (the sea's unless water stands over it), and the highest of them.
+      outsideAt = (k: number, c: number): Side => outsideCells[k]?.[c] ?? outside[k]!,
+      outsideTop = (k: number): Side => {
+        const own = outsideCells[k];
+        if (!own) return outside[k]!;
+        let top = own[0]!;
+        for (const s of own) if (s.level > top.level) top = s;
+        return top;
+      };
     // Which openings are open: in their window, or given way under the head across them at the step's start.
     const sides: Side[] = [];
     for (let i = 0; i < n; i++) sides.push({ p: ATMOSPHERE, level: 0, wet: 0 });
@@ -933,12 +996,12 @@ export class Flooding {
       }
       if (state[base + k] !== 1 && o.collapse < Infinity) {
         const a = sides[o.from]!,
-          b = o.to === -1 ? outside[k]! : sides[o.to]!,
           span = spans[k]!;
         const weight = rho * g;
         let head = 0;
         for (let c = 0; c < span.length; c++) {
-          const z = span[c]!,
+          const b = o.to === -1 ? outsideAt(k, c >> 1) : sides[o.to]!,
+            z = span[c]!,
             d = a.p + waterHead(weight, a.level, z) - (b.p + waterHead(weight, b.level, z));
           // At zero weight, equal air pressures give zero head. Any pressure difference exceeds a finite head threshold.
           head = Math.max(head, weight === 0 ? (d === 0 ? 0 : Infinity) : Math.abs(d) / weight);
@@ -948,17 +1011,20 @@ export class Flooding {
       r.open[k] = state[base + k] === 1 || (t >= o.opens && t < o.closes) ? 1 : 0;
     });
     // The flow of a phase through opening k from its `from` side (positive) at the sides' present states.
-    const flow = (k: number, air: boolean): number => {
+    const flow = (k: number, air: boolean, record?: Float64Array): number => {
       if (r.open[k] !== 1) return 0;
       const o = openings[k]!,
         a = sides[o.from]!,
-        b = o.to === -1 ? outside[k]! : sides[o.to]!,
         span = spans[k]!,
         cellAreas = o.shellSeam ? live?.get(k)?.stripAreas : undefined;
       let sum = 0;
       for (let c = 0; c < span.length / 2; c++) {
-        const area = cellAreas?.[c] ?? o.area;
-        if (area > 0) sum += stripFlow(span[c * 2]!, span[c * 2 + 1]!, area, o.cd, a, b, air, rho, g);
+        const area = cellAreas?.[c] ?? o.area,
+          b = o.to === -1 ? outsideAt(k, c) : sides[o.to]!;
+        if (!(area > 0)) continue;
+        const q = stripFlow(span[c * 2]!, span[c * 2 + 1]!, area, o.cd, a, b, air, rho, g);
+        sum += q;
+        if (record && !o.shellSeam) record[k * cells + c] = q;
       }
       return sum;
     };
@@ -1045,7 +1111,7 @@ export class Flooding {
           let hi = ATMOSPHERE;
           for (const k of touching[i]!) {
             const o = openings[k]!,
-              other = o.to === -1 ? outside[k]! : sides[o.from === i ? o.to : o.from]!,
+              other = o.to === -1 ? outsideTop(k) : sides[o.from === i ? o.to : o.from]!,
               span = spans[k]!;
             let low = Infinity;
             for (let c = 0; c < span.length; c++) low = Math.min(low, span[c]!);
@@ -1068,7 +1134,8 @@ export class Flooding {
     // The volumes are the solved ones and the flows those at the solved levels. (Moving the volumes by those flows instead
     // would trade the solve's last bits for the flows' sqrt(dh) of them where two levels meet: a level a step out of turn
     // by 1e-11 m drives the next step's flow 1e-9 m^3/s the other way, a two-step cycle.)
-    openings.forEach((_, k) => (r.water[k] = flow(k, false)));
+    r.cellWater.fill(0);
+    openings.forEach((_, k) => (r.water[k] = flow(k, false, r.cellWater)));
     // The air: each compartment's pressure, its mass p V_air / RT, m - m0 - dt q(p) = 0, the water now where it is.
     const vAir = new Float64Array(n),
       pressure = new Float64Array(n);
@@ -1091,7 +1158,7 @@ export class Flooding {
         let hi = Math.max(pressure[i]!, ATMOSPHERE);
         for (const k of touching[i]!) {
           const o = openings[k]!,
-            other = o.to === -1 ? outside[k]! : sides[o.from === i ? o.to : o.from]!,
+            other = o.to === -1 ? outsideTop(k) : sides[o.from === i ? o.to : o.from]!,
             span = spans[k]!;
           let low = Infinity;
           for (let c = 0; c < span.length; c++) low = Math.min(low, span[c]!);
