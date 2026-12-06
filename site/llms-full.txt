@@ -19949,6 +19949,37 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-06: the white-water light check held thin whitecaps to a deep foam layer's brightness (KB-WATER-WHITECAPDEEP1, water)
+
+- **Repro:** `node packages/water/test/whitewater-light.browser.mjs` stopped at "dense whitecap foam's brightest
+  twentieth is 0.674 L, under 0.78 L" from bad8c9a5a (2026-11-30, KB-SEA13-SLABS1) on. A bisect between 73b9cbb53
+  (passes) and 6bcc2bd6b, limited to the water, environment, core, shared, post, terrain, materials, math and
+  webgl2-compat packages, gave bad8c9a5a as the first bad commit; its parent b28a706b2 passes at 0.849 L.
+- **Cause:** the check, not the light or the foam. The test lights everything with a uniform HDR sky of radiance L
+  (no sky package, so KB-SKY-TURBIDLEVEL1, b9d0a8689, is not involved), and the light did not move: the surf foam's
+  brightest twentieth reads 0.856 L at b28a706b2, at bad8c9a5a and at 6bcc2bd6b alike. bad8c9a5a deliberately stopped
+  drawing every dense whitecap as a deep layer (optical depth 8, reflectance about 0.85) and made a whitecap a
+  Kubelka-Munk layer as thick as its foam patch is deep (`seaFoamLayer`, `WHITECAP_TAU` 0.21), as measured whitecaps
+  are thin layers over dark water: fresh dense foam about 0.55 in the visible (Whitlock, Bartlett and Gurganus 1982,
+  "Sea foam reflectance and influence on optimum wavelength for remote sensing of ocean aerosols", Geophys. Res. Lett.
+  9(6), 719-722), about 0.4 on average in the visible, falling into the near infrared (Frouin, Schwindling and
+  Deschamps 1996, "Spectral reflectance of sea foam in the visible and near-infrared", J. Geophys. Res. 101(C6),
+  14361-14371; Dierssen 2019, "Hyperspectral measurements, parameterizations, and atmospheric correction of whitecaps
+  and foam from visible to shortwave infrared for ocean color remote sensing", Front. Earth Sci. 7:14), and 0.22 as an
+  area-averaged effective value (Koepke 1984). Only an optically deep layer reaches Kokhanovsky's 0.84 to 0.87
+  (Kokhanovsky 2004, "Spectral reflectance of whitecaps", J. Geophys. Res. 109, C05021). The test's 0.78 L bar is a
+  deep layer's, and it sat on the whitecaps, which are no longer one; their brightest twentieth is now 0.674 L (mean
+  0.36 L, max 0.78 L, variation 0.53), above the measured fresh whitecap.
+- **Fix:** Scott's ruling (2026-12-06, "Bar on surf"): the 0.78 L bar is unchanged and is checked on the surf foam, a
+  deep layer (optical depth 8 at full foam), with Bloom's neutral display transform undone as on the open sea, never
+  past L; whitecaps are held to measured fresh whitecap reflectance, at least 0.4 L at their brightest twentieth, never
+  past L, still varying lump to hollow (variation at least 0.04). No engine change.
+- **Regression:** `packages/water/test/whitewater-light.browser.mjs` (RTX A6000, WebGPU): passes on main (whitecaps
+  0.674 L, surf 0.856 L, surf max 0.870 L); fails on a deep-foam albedo planted at 0.70 ("dense surf foam's brightest
+  twentieth is 0.700 L, under 0.78 L"), on whitecap light planted at twice its value ("dense whitecap foam returns
+  1.563 L, more than the sky gives"), and at a7a422029, before KB-WATER-WHITEWATERLIGHT1 (whitecaps one flat tone,
+  variation 0.0029; surf black).
+
 ### Fixed 2026-12-06: contact intent ignored its face set, sampled a part where it was dropped, and the terrain region missed it (KB-CONTACT-INTENT-REST1, gltf/shared)
 
 - **Repro:** `node --test packages/gltf/test/mesh-contacts.test.js`. A block whose `margo:contactFaces` (exported as
@@ -55837,16 +55868,6 @@ The [MARIN comparison](limits.md#hydro-01-native-stages-and-marin-dam-break-comp
 - **Fix:** `lit.lamps` takes the `Clustered` and adds `lampScatter` of `shared/lamp-scatter.js` per pixel, the two-lobe Henyey-Greenstein phase and the lamps' falloff and cones used for snow, with `lampPhase` (default `SPRAY_PHASE`) and `lampAlbedo` (default 1) read every frame. Not yet judged on a rendered Fitzgerald frame.
 - **Regression:** `packages/vfx/test/lit-lamps.test.js`, and the lamp rows of `packages/vfx/test/lit-check.mjs` (real GPU).
 
-## KB-KIT-PROXYLOD1: a kit vehicle's LOD3 proxy is never handed over to (2026-12-06)
-
-Repro: load a `@margoengine/vehicles/kit` `.glb` and switch it with `@margoengine/gltf/scene` `lodSwitch`: the whole-car
-box `proxy_lod3` is drawn at every distance over the car. Cause: the kit names each piece's levels `<piece>_lod0..2`
-and the proxy `proxy_lod3`, a group with no `_lod0`, which `lodSwitch` leaves as it is; nothing groups the vehicle as a
-whole, so no switch can hand the pieces over to the proxy. Fix: write the levels under enclosing vehicle groups
-(`<id>_lod0` holding the pieces' `_lod0`, ... `<id>_lod3` the proxy), the nested-group case `lodSwitch` already
-handles, with the too-clean gate's node order kept equal to the wear record's. Until then
-examples/vehicle-library/kit-caboose-shot.html hides `proxy_lod3`.
-
 ## KB-WEAR-LOAD1: kit wear masks show as a tint when loaded (2026-12-06)
 
 Repro: build a vehicle with `@margoengine/vehicles/kit` `buildVehicle`, load its `.glb` with `@margoengine/gltf` and draw
@@ -60260,7 +60281,7 @@ engine.dispose();
 
 # @margoengine/vehicles
 
-Import `margoengine/vehicles/kit`, `margoengine/vehicles/wear` and `margoengine/vehicles/wear-install` from the
+Import `margoengine/vehicles/kit`, `margoengine/vehicles/wear`, `margoengine/vehicles/wear-install` and `margoengine/vehicles/track` from the
 `margoengine` package, or the same entries from this package alone. None is on npm yet: the [Install](../../README.md#install) section lists the two routes that work
 today.
 
@@ -60274,6 +60295,7 @@ vehicle's body; this package does the rest every class shares, then weathers the
 | `@margoengine/vehicles/rail` | `railBody`, `railSpecOf`, `parseRailSpec`, `solveRhythm`, `RAIL_RIDE` (the rail class generator) |
 | `@margoengine/vehicles/wear` | `solveWear`, `refineForWear`, `deformForWear`, `measureWear`, `wearLayers`, `wearFindings`, `WEAR_PRESETS`, `WEAR_SCANS`, `wearSeed`, `wearRandom` |
 | `@margoengine/vehicles/wear-install` | `installWear`, `polyHavenScans`, `wearScanIds` (the load step that shows the wear) |
+| `@margoengine/vehicles/track` | `buildTrack`, `trackFindings`, `trackGround`, `trackCorridor`, `trackSection`, `TRACK_ERAS`, `TRACK_SCANS` (railway track from the route the rail physics runs) |
 
 `buildVehicle(spec, { body, parts, font?, detail?, signal? })` takes the class body (pieces, sockets, lettering panels,
 wear causes and its physical spec) and:
@@ -60285,7 +60307,9 @@ wear causes and its physical spec) and:
 - applies the livery's role colours, lettering and numbers (`@margoengine/text/lettering`) and a few seeded patched
   panels in mismatched paint;
 - builds LOD0 to LOD2 for every piece (`<name>_lod<n>`, so contact intent on `_lod0` reaches every level) and an LOD3
-  proxy, and shares one mesh between all instances of a fine part (rivets, bolts);
+  proxy, each level under the vehicle's own group `<id>_lod0` to `<id>_lod3`, so `@margoengine/gltf/scene` `lodSwitch`
+  (with three distances) hands the whole car over to its proxy, and shares one mesh between all instances of a fine part
+  (rivets, bolts);
 - weathers the vehicle (below) and writes the library asset: `<id>.glb`, `asset.json` with its `imperfections` record,
   `<id>.vehicle.json` and the class's `<id>.spec.json` when the body carries one.
 
