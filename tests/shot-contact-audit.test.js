@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { joinGLB, splitGLB } from '@margoengine/exporters';
-import { auditContacts, missFamilies, placement } from '../tools/shot/contact-audit.mjs';
+import { auditContacts, drawnTerrain, missFamilies, placement } from '../tools/shot/contact-audit.mjs';
 import { tagModelContacts } from '../tools/shot/contact-tag.mjs';
 
 /** A floor, a box on it and a box on that, as one GLB; `lift` raises the top box after tagging. */
@@ -216,6 +216,39 @@ test('terrain contacts need the film terrain: listed apart without it, met again
     assert.equal(without.status, 4, without.stderr);
     assert.match(without.stdout, /1 contact need the film terrain/);
     assert.equal(cli(rock, '--terrain', seated).status, 0);
+    // The drawn ground beside a camera on the near grid's plane is the grid itself.
+    const drawn = cli(rock, '--terrain', seated, '--camera', '2,3', '--clipmap', '0.5,64,4');
+    assert.equal(drawn.status, 0, drawn.stderr);
+    assert.match(drawn.stdout, /drawn ground for a camera at 2, 3/);
+    assert.notEqual(cli(rock, '--terrain', seated, '--camera', '2,3').status, 0);
+    assert.notEqual(cli(rock, '--terrain', seated, '--camera', '2,3', '--clipmap', '0.5,64,4', '--corridor', seated).status, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('terrain contacts meet the ground drawn for a camera: coarse far rings miss a line crest, its corridor band holds it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'contact-audit-'));
+  try {
+    // A 4 m wide, 3 m high embankment along z = 37 (between far ring vertices) on flat ground at 500 m, and a rock seated
+    // 0.1 m into its crest.
+    const survey = (x, z) => 500 + 3 * Math.max(0, 1 - Math.abs(z - 37) / 2);
+    const surface = { drawnHeightAt: survey, drawnHoleAt: () => false, origin: [-64, -64] };
+    const rock = join(dir, 'rock.glb');
+    writeFileSync(rock, glb([{ name: 'Rock', positions: [0, 0, 0, 0.3, 0.2, 0, 0, 0.2, 0.3, -0.2, -0.3, -0.2], indices: [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3],
+      translation: [2, 502.9, 37], extras: { 'margo:contact': 'embedded', 'margo:contactTargetModel': 'terrain', 'margo:contactPoints': [0, 0, 0, 0, -1, 0] } }]));
+    assert.deepEqual((await auditContacts([rock], { terrain: surface })).misses, []);
+    const rings = { cell: 0.5, resolution: 64, rings: 12 };
+    // Beside the camera ring 0's half-metre cells hold the crest; 3 km away the rings' cells are wider than the embankment.
+    assert.deepEqual((await auditContacts([rock], { terrain: drawnTerrain(surface, { camera: [0, 47], ...rings }) })).misses, []);
+    const far = await auditContacts([rock], { terrain: drawnTerrain(surface, { camera: [3000, 37], ...rings }) });
+    assert.equal(far.misses.length, 1);
+    assert.match(far.misses[0].message, /Missing embedded contact with the terrain at Rock vertex 0 \(no receiver within 1 m/);
+    const corridor = { centreline: [[-50, 500, 37], [50, 500, 37]], halfWidth: 8 };
+    const banded = drawnTerrain(surface, { camera: [3000, 37], ...rings, corridor });
+    assert.ok(banded.band.contains(2, 37) && !banded.band.contains(2, 67));
+    assert.deepEqual((await auditContacts([rock], { terrain: banded })).misses, []);
+    assert.throws(() => drawnTerrain(surface, { camera: [0], ...rings }), /needs a camera/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

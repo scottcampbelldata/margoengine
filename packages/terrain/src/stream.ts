@@ -124,6 +124,21 @@ export interface TerrainStreamCorridor {
   };
 }
 
+/**
+ * The height drawn at world (x, z) with a corridor band over the clipmap: the band's triangle where it draws (the rings
+ * are cut there), the rings' (`rings`, world heights) elsewhere; undefined where the rings draw no ground.
+ * `TerrainStream.drawnHeightAt` reads it, and so can a check that models the drawn ground without a stream.
+ */
+export function corridorHeightAt(
+  x: number,
+  z: number,
+  rings: (x: number, z: number) => number | undefined,
+  band?: Pick<TerrainStreamCorridor, 'contains' | 'heightAt'>,
+): number | undefined {
+  const ground = rings(x, z);
+  return ground === undefined || !band?.contains(x, z) ? ground : band.heightAt(x, z, rings);
+}
+
 /** Two terrain sources as one: `a`'s bindings first, its shader edits applied first. */
 function bothSources(a: TerrainSource | undefined, b: TerrainSource | undefined): TerrainSource | undefined {
   if (!a || !b) return a ?? b;
@@ -425,14 +440,16 @@ export class TerrainStream implements EnginePlugin {
         },
         (qx, qz) => catmullRomHeight(this.heights, n, this.origin, (n - 1) * spacing, qx + s[0], qz + s[2]) * scale + offset,
       );
-    const band = this.#o.corridor,
-      ground = rings(x, z);
     // In the band its own triangles are drawn (the rings are cut there); where no ring draws ground, nothing is.
-    if (ground === undefined || !band?.contains(x + s[0], z + s[2])) return ground;
-    const h = band.heightAt(x + s[0], z + s[2], (wx, wz) => {
-      const r = rings(wx - s[0], wz - s[2]);
-      return r === undefined ? undefined : r + s[1];
-    });
+    const h = corridorHeightAt(
+      x + s[0],
+      z + s[2],
+      (wx, wz) => {
+        const r = rings(wx - s[0], wz - s[2]);
+        return r === undefined ? undefined : r + s[1];
+      },
+      this.#o.corridor,
+    );
     return h === undefined ? undefined : h - s[1];
   }
   /**

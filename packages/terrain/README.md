@@ -790,6 +790,11 @@ blend cells mix in the rings' own drawn height through a WGSL twin of `clipmapHe
 the band's edge lies on the drawn rings; the rings' fragments are cut where a band cell covers them, so no ground draws
 twice. `stream.drawnHeightAt(x, z)` returns the band's height there, so the contact check meets what is drawn. Heights
 are world heights; weights are bytes (`weightAt` and `heightAt` read the same steps of 1/255).
+`corridorHeightAt(x, z, rings, band)` (`@margoengine/terrain/stream`) is that rule on its own, for a check that models
+the drawn ground without a stream: the band's height where it draws, the rings' (`clipmapHeightAt`) elsewhere;
+`tools/shot/contact-audit.mjs --terrain ... --camera x,z --clipmap cell,resolution,rings --corridor centreline.json`
+uses it. The band's lattice is the stream's (`origin` plus multiples of `spacing`): put the stream's origin on the
+finest survey's samples, or the band draws between them and smooths what it should keep.
 
 Sources: Losasso and Hoppe 2004, "Geometry Clipmaps", SIGGRAPH (transition regions); Strugar 2009, "Continuous
 Distance-Dependent Level of Detail", JGT 14(4); Chew 1989, "Constrained Delaunay Triangulations", Algorithmica 4;
@@ -808,6 +813,16 @@ const band = corridorBand({ heights: survey, spacing: 0.5, centreline: [[-100, 0
 const coarse = (x) => x / 40;
 console.log(band.heightAt(10, 0, coarse).toFixed(3), coarse(10).toFixed(3)); // '0.850' '0.250': the crest is kept
 console.log(band.contains(10, 12), band.bytes); // false: past the band and its blend; bytes on the GPU
+```
+
+```js
+import { corridorBand } from '@margoengine/terrain/corridor';
+import { corridorHeightAt } from '@margoengine/terrain/stream';
+
+const survey = (x, z) => Math.max(0, 0.6 - Math.max(0, Math.abs(z) - 4) / 1.5);
+const band = corridorBand({ heights: survey, spacing: 0.5, centreline: [[-100, 0], [100, 0]], halfWidth: 9 });
+const rings = () => 0; // the rings' drawn height, e.g. clipmapHeightAt over a ring plan
+console.log(corridorHeightAt(10, 0, rings, band), corridorHeightAt(10, 30, rings, band)); // 0.6 0
 ```
 
 ## Height streaming: `@margoengine/terrain/stream`

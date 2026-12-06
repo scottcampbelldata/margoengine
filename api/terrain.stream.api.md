@@ -139,6 +139,8 @@ export interface TerrainTiles {
 
 export function clipmapHeightAt(x: number, z: number, clipmap: TerrainClipmap, height: (x: number, z: number) => number | undefined, cubic: (x: number, z: number) => number | undefined): number | undefined;
 
+export function corridorHeightAt(x: number, z: number, rings: (x: number, z: number) => number | undefined, band?: Pick<TerrainStreamCorridor, 'contains' | 'heightAt'>): number | undefined;
+
 // Not exported from this entry, but used by the exports above:
 
 class Terrain implements EnginePlugin {

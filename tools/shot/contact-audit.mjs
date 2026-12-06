@@ -5,7 +5,8 @@
 // signed gap to the nearest receiver along the contact direction. Nothing draws: the GPU is a no-op stand-in.
 //
 //   node tools/shot/contact-audit.mjs <model.glb> [<other.gltf> ...] [--place <file>=<x,y,z,yawDeg | 16 numbers>]
-//     [--terrain <terrain.json>] [--json]
+//     [--terrain <terrain.json> [--camera <x,z> --clipmap <cell,resolution,rings>
+//       [--origin <x,z>] [--corridor <track-centreline.json> --half-width <m>]]] [--json]
 //
 // Load every model the contacts name (a train with its line) for complete results; a target in a model not given is
 // listed as unresolved. Two kinds of contact cannot be met at rest and are listed apart, never as misses or a pass:
@@ -13,6 +14,12 @@
 // contacts on the film's terrain when no grid is given (`needsTerrain`). Exits 1 when any contact misses, 2 when the
 // audit cannot run, 3 when nothing misses but rolling contacts were not checkable, 4 when nothing else is left but
 // terrain contacts.
+// With --camera the terrain contacts meet the ground a streamed terrain draws for a camera there, not the survey: the
+// clipmap's triangles (`clipmapHeightAt` on rings planned around the camera, ring 0 `cell` wide, `resolution` cells a
+// side, `rings` of them) over the survey's heights, and with --corridor the band `corridorBand` keeps along the line's
+// centreline (its [x, y, z] points, `half-width` either side, at 0.5 m on the stream's lattice: `origin`, by default the
+// near grid's) where it draws
+// (`corridorHeightAt`), as `TerrainStream.drawnHeightAt` reads them.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -24,6 +31,9 @@ import { Physics } from '@margoengine/physics';
 import { bindTerrainContacts } from '@margoengine/terrain/contact';
 import { gridHeightField, nestedHeightField } from '@margoengine/terrain/height-grid';
 import { TerrainHoles } from '@margoengine/terrain/holes';
+import { planRings } from '@margoengine/terrain';
+import { corridorBand } from '@margoengine/terrain/corridor';
+import { clipmapHeightAt, corridorHeightAt } from '@margoengine/terrain/stream';
 
 /** A GPU device whose every call succeeds and does nothing: the audit reads CPU geometry and transforms only. */
 function inertDevice() {
@@ -106,7 +116,24 @@ export function manifestTerrain(file) {
     const columns = Math.ceil((Math.max(...xs) - x0) / cell) + 1, rows = Math.ceil((Math.max(...zs) - z0) / cell) + 1;
     return new TerrainHoles({ origin: [x0, z0], size: [columns * cell, rows * cell] }, columns, rows).polygon(polygon);
   });
-  return { drawnHeightAt: height, drawnHoleAt: (x, z) => masks.some((mask) => mask.hole(x, z)) };
+  return { drawnHeightAt: height, drawnHoleAt: (x, z) => masks.some((mask) => mask.hole(x, z)), origin: [ox, oz] };
+}
+
+/**
+ * The ground a streamed terrain draws over `surface` (a {@link manifestTerrain}) for a camera at world `camera` [x, z]:
+ * the clipmap's triangles with the survey's heights at their vertices, and with `corridor` its band where it draws.
+ * @param {{ drawnHeightAt(x: number, z: number): number, drawnHoleAt(x: number, z: number): boolean, origin: number[] }} surface
+ * @param {{ camera: number[], cell: number, resolution: number, rings: number, corridor?: { centreline: number[][], halfWidth: number } }} options
+ */
+export function drawnTerrain(surface, { camera, cell, resolution, rings, corridor }) {
+  if (!(camera?.length === 2 && camera.every(Number.isFinite) && cell > 0 && Number.isInteger(resolution) && resolution >= 4 && Number.isInteger(rings) && rings >= 1 && rings <= 12))
+    throw Error('A drawn terrain needs a camera [x, z], a ring 0 cell above 0, a resolution of 4 or more and 1 to 12 rings');
+  const clipmap = { plan: planRings([camera[0], 0, camera[1]], [0, 0, 0], cell, rings), cell, resolution },
+    height = surface.drawnHeightAt,
+    drawn = (x, z) => clipmapHeightAt(x, z, clipmap, height, height);
+  const band = corridor && corridorBand({ heights: height, spacing: 0.5, origin: surface.origin,
+    centreline: corridor.centreline.map((p) => [p[0], p[p.length - 1]]), halfWidth: corridor.halfWidth });
+  return { drawnHeightAt: (x, z) => corridorHeightAt(x, z, drawn, band), drawnHoleAt: surface.drawnHoleAt, band };
 }
 
 /**
@@ -192,14 +219,19 @@ export function missFamilies(misses) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const args = process.argv.slice(2), files = [], place = {};
-  let json = false, terrain;
+  let json = false, terrain, camera, clipmap, corridor, halfWidth, origin;
   try {
     for (let i = 0; i < args.length; i++) {
       if (args[i] === '--json') json = true;
-      else if (args[i] === '--place' || args[i] === '--terrain') {
+      else if (['--place', '--terrain', '--camera', '--clipmap', '--corridor', '--half-width', '--origin'].includes(args[i])) {
         const value = args[++i];
         if (value === undefined) throw Error(args[i - 1] + ' needs a value');
         if (args[i - 1] === '--terrain') terrain = value;
+        else if (args[i - 1] === '--camera') camera = value.split(',').map(Number);
+        else if (args[i - 1] === '--clipmap') clipmap = value.split(',').map(Number);
+        else if (args[i - 1] === '--corridor') corridor = value;
+        else if (args[i - 1] === '--half-width') halfWidth = Number(value);
+        else if (args[i - 1] === '--origin') origin = value.split(',').map(Number);
         else {
           const at = value.lastIndexOf('=');
           if (at < 1) throw Error('--place is <model-file>=<x,y,z,yawDeg or 16 numbers>');
@@ -208,7 +240,20 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       } else if (args[i].startsWith('--')) throw Error('Unknown option ' + args[i]);
       else files.push(args[i]);
     }
-    const result = await auditContacts(files, { place, terrain });
+    if ((camera || clipmap || corridor || origin || halfWidth !== undefined) && !(terrain && camera && clipmap))
+      throw Error('--camera, --clipmap, --origin, --corridor and --half-width model the drawn ground: give --terrain, --camera and --clipmap');
+    if (corridor && !(halfWidth > 0)) throw Error('--corridor needs --half-width <m> above 0');
+    if (origin && !(origin.length === 2 && origin.every(Number.isFinite))) throw Error('--origin needs <x,z>');
+    let ground = terrain;
+    if (camera) {
+      const centreline = corridor && JSON.parse(readFileSync(corridor, 'utf8')).centreline;
+      if (corridor && !Array.isArray(centreline)) throw Error(corridor + ': no centreline');
+      const surface = manifestTerrain(terrain);
+      ground = drawnTerrain(origin ? { ...surface, origin } : surface, { camera, cell: clipmap[0], resolution: clipmap[1], rings: clipmap[2],
+        ...(corridor ? { corridor: { centreline, halfWidth } } : {}) });
+      if (!json) console.log(`drawn ground for a camera at ${camera.join(', ')}${ground.band ? `, corridor band ${ground.band.cells.length / 2} cells (${(ground.band.bytes / 1e6).toFixed(1)} MB)` : ''}`);
+    }
+    const result = await auditContacts(files, { place, terrain: ground });
     const { surfaces, misses, notAtRest, needsTerrain } = result;
     if (json) console.log(JSON.stringify(result, null, 1));
     else {
