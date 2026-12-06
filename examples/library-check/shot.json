@@ -19,7 +19,7 @@
     "shutter": 180,
     "grade": null,
     "endCard": null,
-    "warmup": 4,
+    "warmup": 8,
     "probes": { "front": 1, "side": 3, "back": 5, "return": 7 },
     "page": {
       "path": "examples/library-check/index.html",

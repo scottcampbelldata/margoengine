@@ -13,3 +13,12 @@ test('the library-check shot passes the production page and film source gates', 
   assert.doesNotThrow(() => checkPackagePage(page));
   assert.ok(checkFilmContactSource(join(root, page.path)) > 1);
 });
+
+// Job 053170c1: the page marks itself ready on its fifth frame after loading, and the shot warmed up for 4.
+test("the library-check shot warms up past the frame its page marks itself ready on", () => {
+  const root = join(import.meta.dirname, '..');
+  const { shot } = JSON.parse(readFileSync(join(root, 'examples/library-check/shot.json'), 'utf8'));
+  const ready = Number(/\+\+frames === (\d+)/.exec(readFileSync(join(root, 'examples/library-check/main.ts'), 'utf8'))?.[1]);
+  assert.ok(Number.isInteger(ready), 'the page names the frame it is ready on');
+  assert.ok(shot.warmup > ready, `warm-up ${shot.warmup} frames, ready on frame ${ready}`);
+});
