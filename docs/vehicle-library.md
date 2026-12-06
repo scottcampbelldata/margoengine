@@ -127,7 +127,10 @@ using no film files (`tests/no-film-imports.test.js`).
    (3b) Imperfections (Scott, 2026-12-06: every library asset has imperfections and must not look too clean, regular
    or identical), built in the generator's shared base, its gate applying to every library asset (converted, cleaned
    or generated). The bar (Scott, 2026-12-06) is the top 10% of YouTube: on par with the CG of history and disaster
-   channels with a million or more subscribers, at YouTube viewing distance and framing, stopping where returns
+   channels with a million or more subscribers, named by Scott as fern (calm narrated Blender reconstructions, air
+   disasters), Mustard (lighting and framing of the hero machine) and Hoog (large Blender environments and camera
+   paths); match their quality, not their style, and never copy their footage. Judged at YouTube viewing distance and
+   framing, stopping where returns
    diminish (where a viewer at that framing can no longer tell the difference); not artist-perfect. Hero close-ups
    (bogies, couplers, handrails, rivets under 3 m) get the full scanned detail; distant LODs carry no more than
    viewers can see. Kept lean:
