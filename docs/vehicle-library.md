@@ -126,29 +126,22 @@ using no film files (`tests/no-film-imports.test.js`).
    passing certification, placed by `loadTrain` and `loadShip`.
    (3b) Imperfections (Scott, 2026-12-06: every library asset has imperfections and must not look too clean, regular
    or identical), built in the generator's shared base, its gate applying to every library asset (converted, cleaned
-   or generated):
-   - An imperfection solver, data-driven, seeded by asset id plus livery, no hand placement. Geometry: dents, panel
-     sag and misalignment, bowed boards, slightly out-of-true parts. Surface: paint fade by sun exposure, grime by
-     accessibility and rain streaking, rust and chipping at edges, rivets and water traps, wear where people touch and
-     step (handrails, steps, door handles), wheel-spray dirt along the lower body, soot downwind of stacks, patched
-     repairs and replacement parts in mismatched paint. Age and service from the asset's era, service years, climate
-     and maintenance level.
-   - Where versus what: the solver decides where wear goes from physical causes (sun exposure, water flow over the
-     actual geometry in the spirit of Dorsey et al. 1996, accessibility, touch and step zones, wheel-spray and soot
-     paths from the engine's own simulations where they exist); real CC0 scanned material detail (ambientCG, Poly Haven:
-     rust, paint chips, grime, wood grain) decides what it looks like. No pure-noise grime.
-   - Seeded service history: each asset carries a small history (years, climate, repairs, incidents) that the solver
-     turns into specific marks (a patched panel, a replaced door in newer paint), so marks read as caused.
-   - Reuse first: `physics/ageing`, `materials` layered and soot, `post/decals` and `post/material-decals`; extend them.
-   - Research first: Dorsey and Hanrahan, appearance change and weathering (1996 on); Miller 1994, accessibility
-     shading; Chen et al. 2005, gamma-ton tracing; Merillou et al., rust and corrosion; newer surveys. Cited in the
-     change.
-   - A fail-closed "too clean" certification gate, calibrated to references: each asset's wear statistics (coverage by
-     zone, colour and roughness distribution, at each LOD) against reference photos for its class, era and maintenance
-     level. It fails an asset with no imperfection data, too clean, overdone (uniform grime everywhere), with regular
-     repeats, or with two instances of a class rendering identically in a consist or fleet. Planted-defect tests: a
-     clean asset, an identical pair and an over-grimed asset are refused. Scott still judges the first asset of each
-     class on real frames against reference photos. The rule goes into AGENTS.md's ten rules when the gate lands.
+   or generated). The bar (Scott, 2026-12-06) is YouTube: it passes on screen, at YouTube viewing distance and
+   framing, without viewers calling it CG; not artist-perfect. Kept lean:
+   - Physically placed wear, seeded by asset id plus livery, no hand placement: the solver decides where from physical
+     causes (sun exposure, water runoff over the actual geometry in the spirit of Dorsey et al. 1996, accessibility,
+     touch and step zones, wheel spray, soot downwind of stacks); real CC0 scanned textures (ambientCG, Poly Haven:
+     rust, paint chips, grime) decide what it looks like. No pure-noise grime.
+   - How much wear comes from a small preset table per class (era, maintenance level), not statistical calibration
+     against reference photos; Scott's eye on real frames of the first asset of each class sets the presets.
+   - Service history is only a few seeded patched or replaced panels (mismatched paint), not a history model.
+   - Seeded per-instance variation, so no two instances in a consist or fleet match.
+   - Reuse first: `physics/ageing`, `materials` layered and soot, `post/decals` and `post/material-decals`; extend
+     them. Research cited in the change: Dorsey and Hanrahan (1996 on), Miller 1994 accessibility shading, Chen et
+     al. 2005 gamma-ton tracing.
+   - A fail-closed gate for the obvious tells: no wear data, perfectly clean surfaces, identical instances in a
+     consist or fleet, uniform grime everywhere. Planted-defect tests: a clean asset, an identical pair and an
+     over-grimed asset are refused. The rule goes into AGENTS.md's ten rules when the gate lands.
 4. Then the rest in order: the rest of the rail merge below (c2, d), the no-keyframes gate (G-b), items 2b to 2d,
    joints as data (item 3), the route, schedule and state layer (item 4), `loadTrain` with reskinning, library
    metadata and search, the physical spec, consist by query and certification (item 6), places (11a, 11b), then
