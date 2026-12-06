@@ -6379,7 +6379,24 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 - `shipState` measures a ship's distance as her midship's nearest point on the route and her acceleration over her last
   step; a laker's autopilot (ShipSolver's reference model) turns slowly, about 0.004 rad in the first 60 s for a 30 m
   offset with a 300 m lookahead.
+- Route speed limits are checked, never applied: `readSchedule` refuses a run over a limit (sampled at every change's
+  ends, every 0.5 s and at each limit boundary, found by bisection) and does not slow it for you. OSM `maxspeed` codes
+  read as the country's general (car) figure from the OSM wiki table (`IMPLICIT_MAXSPEEDS`, about 20 countries); an
+  unknown code, `walk`, `signals` or `variable` gives no limit and a warning; conditional and per-vehicle-class limits
+  (`maxspeed:hgv`, `maxspeed:conditional`) are not read.
+- `networkRoute` costs an edge by its length only (no turns or traffic; limits do not change the way taken) and, between equally short ways,
+  takes the one Dijkstra settles first; give `via` places to pick one. A world point snaps to its nearest node in plan.
 - No flight path yet; it is built with the first aircraft (docs/vehicle-library.md).
+
+## Joints as data (`JointRig`, `JointActuator` in `@margoengine/gltf/scene`, 2026-12-06)
+
+- A hinge turns about its declared local axis through the node's origin, as the contact sweep checks it: a part whose
+  hinge line is not through its origin moves wrongly until the asset is fixed (KB-TRAIN-HINGE-PIVOT1). A moving part posed
+  by a matrix is refused.
+- Event moves are minimum-jerk quintics with no dynamics: no spring closer, no wind or train acceleration pushing a door.
+  A re-planned move that would carry past an end of the travel is held at the end, as a stop holds it.
+- Intent groups are given by the caller (a list or a /pattern/), or a part's own or LOD base name; an asset tag for them
+  waits on FORMAT.md and the add-on. The `./scene` entry grew from 3,350 to 5,395 B gzip.
 
 ## Scatter contact check (`@margoengine/scatter/contact-check`, 2026-12-05)
 
@@ -6406,6 +6423,7 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 | --- | --- | --- | --- | --- |
 | Mechanism poses (`@margoengine/machinery/mechanisms`, 2026-11-27) (LIM-679) | Enforced by method: each function is the rigid, frictionless, backlash-free closed form of its mechanism. The Geneva drive is external with tangential pin entry; the harmonic drive ratio assumes a two-lobe wave generator and `flexsplinePoint` is a drawing aid, not an elastic flexspline; the Watt governor is Maxwell's conical-pendulum equilibrium (massless arms, no sleeve load, no hunting dynamics); the Archimedes screw bucket is a 1,600-slice integral (within 1e-7 m^3 of 6,400 slices on the demo screw). Entry 3,864 B gzip. | Closed forms are the exact solution a joint model tracks and a readout shows. | The physics-joint models in `tests/machinery-mechanisms-physics.test.js` (a hinge motor, sliders, a pin in a slot, a gear joint) follow the poses to 2e-4 m and 2e-3 rad at 60 Hz. | For loads, friction, backlash or governor dynamics, build the mechanism from `@margoengine/physics` joints and step it. |
 | Mechanism rigs on physics (`@margoengine/machinery/rigs`, 2026-11-27) (LIM-680) | Enforced by method: fourteen rigs (Scotch yoke, Geneva, Oldham, epicyclic, harmonic drive, ball-and-disk integrator, Archimedes screw, stroboscope, toggle press, gimbal, differential, Watt governor, rose engine, Reuleaux drive) on `@margoengine/physics` joints, with no gravity, friction or load but the governor's gravity and hinge drag; the input is a position-driven body stepped at most 2 degrees per 60 Hz step. Measured gaps against the closed forms: 1.4 µm (yoke), 0.004 degrees (Geneva), 2 µm (Oldham), 0.0003 degrees (epicyclic), 0.00002 degrees (harmonic), 0.0002 degrees (integrator), 2.3 µm over 4.7 turns (screw; the gear and rack rows read their error from the poses since 2026-11-28, so a rack driven 100 turns holds the exact travel to 3.7 µm from z 0 and 9.8 µm from z 50 m, `packages/physics/kernel/tests/coupling_exact.rs`), 0.0004 degrees (stroboscope), 4.4 µm (toggle press), 0.0001 degrees (gimbal), 0.005 degrees over 14 turns (differential), and the governor's arms settled within 0.001 degrees of Maxwell's balance about 4 s after a speed change (at 32 substeps; at 8 they settle 0.04 to 0.1 degrees off, KB-PHYS-SPINBIAS1), 41 µm (rose engine: a follower held 0.2 m off its centre in the groove of a rosette, the path row's steady lag a h^2 / 2c) and 0.72 mm of a 456 mm width at 2 degrees a step, 0.10 mm at 3 (Reuleaux drive: a hull triangle between four fixed walls; measured again 2026-11-28, cause open, KB-PHYS-REULEAUXWALLS1), tested to 2e-5 m and 5e-4 rad (`packages/machinery/test/rigs.test.js`). A demo that loads a rig carries the physics solver: the four mechanism demo zips grew from about 0.32 MB to 1.25 MB. | The solver holding the exact pose is the claim; loads are not modelled yet. | `packages/machinery/test/rigs.test.js` | The Sarrus rig is still to build in `@margoengine/machinery/rigs`; the solver now holds its overconstrained loop to 1.3 µm driven and 0.8 µm at rest (KB-PHYS-SARRUSLOOP1 fixed, `packages/physics/kernel/tests/sarrus_loop.rs`). A follower in a three-lobed groove sits a h^2 / (2 c) from the exact pose over 50 turns, 17 µm at the default share c of 0.2 and 3.5 µm at 1 (KB-PHYS-PATHMOVINGBASE1 fixed). |
+| Steam valve gear (`WalschaertsGear`, `StephensonGear` in `@margoengine/machinery/mechanisms`, 2026-12-06) (LIM-683) | By method: rigid, frictionless, pin-jointed planar linkages in one side view; the Walschaerts slot is an arc of the radius rod's length, the Stephenson link is a launch-type link hung at its centre on a lifting link from a weigh shaft arm, the die on a level valve rod line. Walschaerts' lead spreads 0.35 mm across full gear in the test design (the radius rod pin is not in one place at both dead centres, so one slot centre cannot serve both exactly). The lever angle is searched within 0.7 rad of hanging straight; Stephenson's link pose is Newton's method from the design pose, refused above 1e-9 m residual. Entry grew from 3,930 to 6,621 B gzip. | The period gears are rigid planar linkages; a closed form per Assur group is what the drawn rods must follow. | `packages/machinery/test/valve-gear.test.js` | Inside Stephenson gear with a rocker, Baker, Gooch, Allan or Joy gear, and binding the poses to a locomotive asset's rod nodes, are still to build. |
 | CAD bench (`@margoengine/machinery/bench`, 2026-11-28) (LIM-682) | By method: finishes are core `PbrMaterial` metals (colour, roughness, metalness only), so machining marks, anisotropic lathe highlights and the oxide interference of anodising are not drawn; anodised is a measured aluminium F0 times a dye tint, a common art approximation, not a thin-film model. Edges are `@margoengine/lines` segments from a CPU dihedral test, built once per `show` (no GPU culling or level of detail, unlike `machinery/edges` `FeatureEdges`, which is WebGPU only). The deck's black granite is the measured basalt albedo standing in for diabase. Entry 2,361 B gzip (plus lines and the presets it imports). | Core's material is what both backends draw, shadow and light with the IBL; lines draw on the WebGL2 layer. | `packages/machinery/test/bench.test.js`, `packages/machinery/test/bench-check.mjs` (WebGPU and the WebGL2 layer) | For a mesh with hundreds of thousands of edges, or anisotropy and clearcoat, use `FeatureEdges` and materials' `PbrMaterial` on WebGPU. |
 | Hand-built meshes and parts (`@margoengine/geometry/builder`, `/parts`, 2026-11-28) | Enforced by method: vertex colours are linear RGBA, four floats per vertex; the builder's weld distance is 1e-7 and its crease angle defaults to 30 degrees; a ring-sector contact shadow needs a falloff exponent above 0; a pipe, helix or ribbon along a curve keeps its frame by rotation-minimizing frames with the double-reflection step, so it does not twist but a closed curve's end frame can differ from its start by the curve's holonomy; no boolean cuts. Sources: Wang, Juttler, Zheng and Liu, "Computation of rotation minimizing frames" (ACM Transactions on Graphics, 2008); Thurmer and Wuthrich, "Computing vertex normals from polygonal facets" (Journal of Graphics Tools, 1998); Piegl and Tiller, "The NURBS Book" (Springer, 1997). | Plain mesh building is arithmetic over arrays, so no limit beyond the 1,000,000 vertices of a geometry. | A closed pipe shows a small twist seam where its first and last frames meet. | Rotate the pipe's start frame by the holonomy, or sweep with `@margoengine/geometry` sweeps. |
 | NURBS surfaces (`@margoengine/geometry/nurbs`) | Enforced by method: no trimming curves, knot insertion or degree elevation; `NurbsCurve.tessellate` halves a span at most 12 times. | Trimming needs a boundary representation, which this engine does not carry; revolves, control nets and whole patches do not. | A trimmed patch meshes untrimmed. | Cut the mesh with `@margoengine/mesh-edit`. |
@@ -7322,6 +7340,13 @@ The kernel's `World` sets velocities (`set_velocity`), applies impulses at the c
 ## Own 2D continuous collision (2026-11-24)
 
 A body with `ccd` set (`BodyDef::ccd`, `set_body_params`) that travels more than twice the speculative margin (0.04 m) in a step is swept after the solve against the shapes of static and kinematic bodies (sensors, filtered pairs and joint-excluded pairs left out) and set back to its earliest time of impact, with its velocity kept (`packages/physics2d/kernel/src/ccd.rs`, conservative advancement, Mirtich 1996). Accepted limits: a dynamic body it meets is swept too (both move through the step, the search bounds their travel together) and is put back to the same time as the ccd body, soft CCD (`softCcd`) widens a body's contact margin to the reach given, so the solver stops a fast body at what it would hit one step ahead with no sweep (the broad phase boxes grow by the same reach; contacts of such a body are not batched in lanes), a kinematic target is tested at its end pose, a pair that already touches when the step begins is swept too, but stopped only where its gap closes by more than four times the linear slop (0.02 m) past the gap it began with, so a body resting on or sliding along a face is left to the contact solver and a long thin body that hits a wall at high speed and spin no longer swings through it after the hit (a 2 m by 0.1 m bar at 150 m/s and 8, -8 or 20 rad/s stays in front of a 0.1 m wall for 60 steps; KB-PHYSICS2D-CCD-SPIN1), and a search that has not converged in 32 iterations stops at the safe time reached. Tests: `packages/physics2d/kernel/tests/ccd.rs`.
+
+## Ship wakes follow a given heading (2026-12-06)
+
+- A `ShipWakes` ship with a `path` and no `heading` lays its hull outline along its course over the ground. A ship
+  with drift (wind or sea setting her sideways) needs `heading`, or the outline sits `L / 2 sin(drift)` to one side at
+  her ends: 7 m at 3.8 degrees on a 222 m hull (KB-WATER-WAKECRAB1).
+- The wake has no transom flow: a counter lifted clear of the sea by pitch shows dry underneath, as the ride puts it.
 
 ## SEA-13 wind-sea coverage and hull shape
 
@@ -21048,6 +21073,26 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   at most 2,000,000 (`packages/sky/src/weather.ts`). `packages/sky/test/sleet.test.js` also filtered the uniform writes
   at 56 floats, stale since the uniform grew to 64 (6269da79db), so two of its tests read nothing; it reads 64 now.
   Regression: `packages/sky/test/weather.test.js` ("a snowfall holds the measured number of flakes").
+
+### Fixed 2026-12-06: a crabbing ship's wake outline lay along her track, not her hull (KB-WATER-WAKECRAB1, water)
+
+- **Found** while measuring the Fitzgerald storm stills (fz001 r14b, "the sea does not cover the hull"). Measured on
+  this machine (RTX A6000) on the real page at film time 0, engine stopped: the drawn sea equals `water.sample` and the
+  ride's `SpectralSea.elevation` to 0.000 m (816 waves, five places, three times); every visible hull pixel
+  reprojected from the scene depth meets the sea where `water.sample` puts it, the drawn sea standing 0.2 to 0.4 m
+  higher at the waterline, never lower. The water covers the hull. The stern reads as floating because the ride
+  lifts it: her transom counter is 0.38 m under the body waterline in the model, the stern waterline stood 1.6 m over
+  the local sea at that instant (the shot's "following sea lifting her stern"), and the counter cleared the sea by
+  1.2 m. Physics, pose and drawn sea agree; no water fault draws it.
+- **Cause found on the way:** `ShipWakes` took a path ship's heading from the direction the path moves in. In a gale she
+  crabs 3.8 degrees off her course over the ground, so the wake's hull outline, waterline foam, side wash and bow wave
+  lay 7 m to one side of her drawn stern and bow.
+- **Fix:** `ShipOptions.heading`, the hull's own heading on the wake clock; the page gives the ride's. The angle
+  between heading and course is the manoeuvring drift angle (E. V. Lewis, ed., Principles of Naval Architecture, Vol.
+  III, Motions in Waves and Controllability, SNAME 1989, ch. 9); the outline's frame is the hull's, as the wake sources
+  of Noblesse et al. (2008) and Rabaud and Moisy (2013) already cited in `ships.ts` are.
+  Regression: `packages/water/test/ships.test.js` (KB-WATER-WAKECRAB1). Frames: the fz001 frame 0 stern before and
+  after, the waterline wash now meeting her quarter.
 
 ### Fixed 2026-11-30: the Fitzgerald page drew her wake where she had been an hour before (KB-FITZ-WAKECLOCK1, examples)
 
@@ -62417,7 +62462,7 @@ Import individual systems from these subpaths to keep unrelated code out of dire
 | Subpath | Public system |
 | --- | --- |
 | `/kinematics` | `Kinematics` joints, couplings and constraints |
-| `/mechanisms` | Closed-form poses: Geneva, Scotch yoke, Oldham, Sarrus, toggle, Reuleaux, rose engine, Archimedes screw, gimbal, epicyclic, differential, harmonic drive, integrator, Watt governor, stroboscope |
+| `/mechanisms` | Closed-form poses: Geneva, Scotch yoke, Oldham, Sarrus, toggle, Reuleaux, rose engine, Archimedes screw, gimbal, epicyclic, differential, harmonic drive, integrator, Watt governor, stroboscope, Walschaerts and Stephenson valve gear |
 | `/surface` | `SurfacePhysics` transport |
 | `/telemetry` | `TelemetryChannel` binary playback |
 | `/section` | `SectionPlanes`, `boxSection` |
