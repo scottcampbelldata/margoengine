@@ -576,12 +576,15 @@ export async function runQueue({
     );
     return true;
   };
+  // Why it stopped, in runner.status: 'code changed' is the normal restart (runner-start.cmd brings its checkout to
+  // main, builds and starts it again within minutes), not a dead runner.
+  let stopReason = 'queue done';
   try {
     scanQueue: for (;;) {
-      if (gone()) return PARENT_GONE;
+      if (gone()) return (stopReason = PARENT_GONE);
       // The code is compared only when a job waits: an idle runner never restarts, however often main moves.
       for (const name of queuedJobs(queue)) {
-        if (gone()) return PARENT_GONE;
+        if (gone()) return (stopReason = PARENT_GONE);
         // Its dependencies: wait for them, or, when one failed or did not run, NOT RUN (never run on missing inputs).
         let queued;
         try {
@@ -601,7 +604,10 @@ export async function runQueue({
           log(`${new Date().toISOString()} ${name}: NOT RUN, blocked by ${deps.on.join(', ')}`);
           continue;
         }
-        if (moved()) return CODE_CHANGED;
+        if (moved()) {
+          stopReason = CODE_CHANGED;
+          return CODE_CHANGED;
+        }
         log(`${new Date().toISOString()} start ${name}`);
         report({ state: 'running', job: name, since: new Date().toISOString() });
         const record = await runJob(queue, name, { repo, env, signal: ended.signal, snapshot });
@@ -619,7 +625,7 @@ export async function runQueue({
           );
         continue scanQueue;
       }
-      if (gone()) return PARENT_GONE;
+      if (gone()) return (stopReason = PARENT_GONE);
       if (!watch) return;
       report({});
       await new Promise((r) => {
@@ -637,7 +643,7 @@ export async function runQueue({
   } finally {
     clearInterval(watcher);
     rmSync(pidFile, { force: true });
-    report({ state: 'stopped', job: null, since: new Date().toISOString() });
+    report({ state: 'stopped', job: null, since: new Date().toISOString(), reason: stopReason });
   }
 }
 

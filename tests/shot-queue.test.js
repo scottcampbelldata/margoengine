@@ -283,6 +283,8 @@ test('runQueue: a checkout that moves while a job runs leaves the next job for a
       'and fails nothing',
     );
     assert.match(lines.at(-1), /code changed \(the checkout moved\): exiting/);
+    // A lane reading runner.status sees a restart for new code, not a dead runner.
+    assert.equal(JSON.parse(readFileSync(join(s.queue, 'runner.status'), 'utf8')).reason, CODE_CHANGED);
     assert.ok(!existsSync(join(s.queue, 'runner.pid')), 'the next runner is not turned away');
     // The runner the scheduled task starts next, on the new code, takes the job.
     assert.equal(await runQueue({ queue: s.queue, repo: s.repo, log: () => {}, codeStamp }), undefined);
