@@ -15,7 +15,7 @@ import { SMAA } from '@margoengine/post/smaa';
 import { PostStack } from '@margoengine/post/stack';
 import { GrassScatter } from '@margoengine/scatter/grass';
 import { Shadows } from '@margoengine/shadows';
-import { TerrainHeightmap } from '@margoengine/terrain';
+import { heightfieldDrawnHeight, TerrainHeightmap } from '@margoengine/terrain';
 import { Tonemap } from '@margoengine/tonemap';
 import { placeTrackKit } from '@margoengine/vehicles/track-kit';
 import { bindGLTFCollisionSurfaces } from '@margoengine/gltf/physics';
@@ -117,7 +117,10 @@ async function start() {
 
   // Grass to the ballast toe: the corridor the track stands on (its half width with 5 cm to spare) is kept clear.
   const corridor = trackCorridor(route, era, { margin: 0.05 });
-  const heights = TerrainHeightmap.attach(engine, ground, { origin: grid.origin, size: grid.size, resolution: 1024 });
+  // The grass stands on the triangles drawn, not on `ground`: the heightmap samples texel centres, half a cell off the
+  // mesh's vertices, so on the graded slopes `ground` itself would put roots off the drawn surface the check meets.
+  const drawn = heightfieldDrawnHeight(ground, grid);
+  const heights = TerrainHeightmap.attach(engine, drawn, { origin: grid.origin, size: grid.size, resolution: 1024 });
   const bounds: [number, number, number, number] = [
     grid.origin[0],
     grid.origin[1],
