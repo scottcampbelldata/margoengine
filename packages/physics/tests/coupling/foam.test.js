@@ -28,6 +28,7 @@ const frequencies = new Float64Array(24).map((_, i) => 0.06 * 1.12 ** i),
       out.velocity[0] = 11 + Math.sin(t / 7);
       out.velocity[1] = 0;
       out.velocity[2] = 2;
+      out.density = 1.225; // wind-sea coverage reads the air density from the sample (148a80a1d)
       return out;
     },
   };
