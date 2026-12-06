@@ -15,6 +15,8 @@
 // Exits 0 when converted, 1 for a problem (a marked part with no entry, a joint naming no node, an animated node with no
 // joint), 2 when it cannot run.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { FABRICS } from '@margoengine/physics/soft';
 
 const record = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -26,6 +28,37 @@ function tagsOf(holder) {
   return record(nested) ? [...own, nested] : own;
 }
 const TARGET_KEYS = ['margo:contactTarget', 'margo:contactTargetModel', 'margo:contactTargetInstance'];
+/** 3x3 column-major products and the linear part of a glTF node's TRS (or matrix). */
+const mul3 = (a, b) => Array.from({ length: 9 }, (_, i) => a[i % 3] * b[3 * Math.floor(i / 3)] + a[3 + (i % 3)] * b[3 * Math.floor(i / 3) + 1] + a[6 + (i % 3)] * b[3 * Math.floor(i / 3) + 2]);
+function trs3([x, y, z, w] = [0, 0, 0, 1], [sx, sy, sz] = [1, 1, 1]) {
+  return [1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w),
+    2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)].map((v, i) => v * [sx, sy, sz][Math.floor(i / 3)]);
+}
+/** Element `i` of accessor `index` as numbers (float, or normalized signed byte/short), or undefined without its data. */
+function element(doc, buffers, index, i) {
+  const a = doc.accessors?.[index], view = doc.bufferViews?.[a?.bufferView], data = buffers[view?.buffer];
+  if (!a || !view || !data) return undefined;
+  const n = { SCALAR: 1, VEC3: 3, VEC4: 4 }[a.type], size = { 5126: 4, 5122: 2, 5120: 1 }[a.componentType];
+  if (!n || !size) return undefined;
+  const at = (view.byteOffset ?? 0) + (a.byteOffset ?? 0) + i * (view.byteStride || n * size);
+  if (at + n * size > data.length) return undefined;
+  const dv = new DataView(data.buffer, data.byteOffset + at, n * size);
+  return Array.from({ length: n }, (_, k) => size === 4 ? dv.getFloat32(4 * k, true) : size === 2 ? Math.max(dv.getInt16(2 * k, true) / 32767, -1) : Math.max(dv.getInt8(k) / 127, -1));
+}
+/**
+ * Whether a supported tag set bears down: some baked direction (mesh-local, FORMAT.md) points within 60 degrees of
+ * gravity (-Y) under `linear`, the node's world linear map (times the instance row's). The same 60 degrees bound the
+ * engine derives supported points with (scene-contacts.js); a part held against its receiver sideways is attached.
+ */
+function bearsDown(tags, linear) {
+  const p = tags['margo:contactPoints'];
+  if (!Array.isArray(p) || p.length < 6 || p.length % 6) return true;
+  for (let i = 0; i < p.length; i += 6) {
+    const d = [0, 1, 2].map((k) => linear[k] * p[i + 3] + linear[3 + k] * p[i + 4] + linear[6 + k] * p[i + 5]);
+    if (-d[1] >= 0.5 * Math.hypot(...d)) return true;
+  }
+  return false;
+}
 /** Drops the points of one tag set and folds its per-point receiver lists to distinct receivers; true if it changed. */
 function toIntent(tags) {
   if (tags['margo:contactPoints'] === undefined) return false;
@@ -80,9 +113,37 @@ function entryFor(parts, name) {
  * node, or its one child that has it). Returns the report: nodes and rows converted, joints, cloth, driven and held
  * parts written, and the problems.
  */
-export function convertContactPoints(doc, parts = {}, fabrics = []) {
-  const report = { nodes: 0, rows: 0, joints: 0, cloth: 0, driven: 0, held: [], problems: [] };
+export function convertContactPoints(doc, parts = {}, fabrics = [], buffers = []) {
+  const report = { nodes: 0, rows: 0, joints: 0, cloth: 0, driven: 0, attached: [], held: [], problems: [] };
   const nodes = doc.nodes ?? [];
+  const parent = new Map(nodes.flatMap((n, i) => (n.children ?? []).map((c) => [c, i])));
+  const world = (i) => {
+    const n = nodes[i], m = n.matrix;
+    const own = Array.isArray(m) ? [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]] : trs3(n.rotation, n.scale);
+    return parent.has(i) ? mul3(world(parent.get(i)), own) : own;
+  };
+  // A supported tag set whose baked directions do not bear down (within 60 degrees of gravity) is held against its
+  // receiver: attached (FORMAT.md, Contact intent). Judged before the points are dropped, at the node's world pose and
+  // each instance row's; a row the binary cannot be read for is a problem, never a guess.
+  const settle = (tags, linears, label) => {
+    if (tags['margo:contact'] !== 'supported' || tags['margo:contactPoints'] === undefined) return;
+    if (linears.some((l) => !l)) return report.problems.push(`${label}: its instance rotation cannot be read to judge which way it bears`);
+    if (!linears.some((l) => bearsDown(tags, l))) (tags['margo:contact'] = 'attached'), report.attached.push(label);
+  };
+  for (const [index, node] of nodes.entries()) {
+    const instancing = node.extensions?.EXT_mesh_gpu_instancing?.attributes;
+    const linear = world(index), count = instancing ? doc.accessors?.[instancing.ROTATION ?? instancing.SCALE]?.count ?? 0 : 0;
+    const row = (i) => {
+      if (!instancing || (instancing.ROTATION === undefined && instancing.SCALE === undefined)) return linear;
+      const q = instancing.ROTATION === undefined ? [0, 0, 0, 1] : element(doc, buffers, instancing.ROTATION, i);
+      const s = instancing.SCALE === undefined ? [1, 1, 1] : element(doc, buffers, instancing.SCALE, i);
+      return q && s ? mul3(linear, trs3(q, s)) : undefined;
+    };
+    const rows = instancing && count ? Array.from({ length: count }, (_, i) => row(i)) : [linear];
+    for (const tags of tagsOf(node)) settle(tags, rows, node.name ?? `node ${index}`);
+    for (const r of node.extras?.margo?.contact?.instances ?? [])
+      if (record(r?.properties)) settle(r.properties, [row(r.instance ?? 0)], `${node.name ?? `node ${index}`} instance ${r.instance ?? 0}`);
+  }
   for (const node of nodes) {
     for (const tags of tagsOf(node)) if (toIntent(tags)) report.nodes++;
     const contact = node.extras?.margo?.contact;
@@ -180,15 +241,21 @@ export function writeGLB(json, rest) {
   out.set(rest, 20 + text.length);
   return out;
 }
-/** Converts the bytes of a GLB (or a .gltf's text): `{ bytes, report }`, the binary chunk copied unchanged. */
-export function convertFile(bytes, joints, gltf = false, fabrics = []) {
+/**
+ * Converts the bytes of a GLB (or a .gltf's text, with `buffers` its buffers' bytes by index): `{ bytes, report }`, the
+ * binary chunk copied unchanged.
+ */
+export function convertFile(bytes, joints, gltf = false, fabrics = [], buffers = []) {
   if (gltf) {
     const json = JSON.parse(new TextDecoder().decode(bytes));
-    const report = convertContactPoints(json, joints, fabrics);
+    const report = convertContactPoints(json, joints, fabrics, buffers);
     return { bytes: new TextEncoder().encode(JSON.stringify(json)), report };
   }
   const { json, rest } = readGLB(bytes);
-  const report = convertContactPoints(json, joints, fabrics);
+  // The BIN chunk (glTF 2.0, 4.4.3.3): its length, its type, then buffer 0's bytes.
+  const head = rest.length >= 8 ? new DataView(rest.buffer, rest.byteOffset, 8) : null;
+  const bin = head?.getUint32(4, true) === 0x004e4942 ? rest.subarray(8, 8 + head.getUint32(0, true)) : undefined;
+  const report = convertContactPoints(json, joints, fabrics, bin ? [bin] : []);
   return { bytes: writeGLB(json, rest), report };
 }
 
@@ -203,9 +270,11 @@ if (import.meta.main) {
     const [input, output] = args.filter((a) => !a.startsWith('--'));
     if (!input || !output) throw new TypeError('usage: contact-intent.mjs <in.glb|gltf> <out.glb|gltf> [--joints <joints.json>] [--json]');
     const joints = jointsFile ? JSON.parse(readFileSync(jointsFile, 'utf8')) : {};
-    const { bytes, report } = convertFile(readFileSync(input), joints, input.endsWith('.gltf'), Object.keys(FABRICS));
+    const gltf = input.endsWith('.gltf'), text = readFileSync(input);
+    const buffers = gltf ? (JSON.parse(text.toString('utf8')).buffers ?? []).map((b) => (b.uri && !b.uri.startsWith('data:') ? readFileSync(new URL(b.uri, pathToFileURL(dirname(input) + '/'))) : undefined)) : [];
+    const { bytes, report } = convertFile(text, joints, gltf, Object.keys(FABRICS), buffers);
     writeFileSync(output, bytes);
-    console.log(json ? JSON.stringify(report) : `contact-intent: ${report.nodes} nodes and ${report.rows} instance rows to intent, ${report.joints} joints, ${report.cloth} cloth, ${report.driven} driven, ${report.held.length} held${report.held.length ? ` (${report.held.join(', ')})` : ''}; ` +
+    console.log(json ? JSON.stringify(report) : `contact-intent: ${report.nodes} nodes and ${report.rows} instance rows to intent, ${report.joints} joints, ${report.cloth} cloth, ${report.driven} driven, ${report.attached.length} supported parts held sideways made attached, ${report.held.length} held${report.held.length ? ` (${report.held.join(', ')})` : ''}; ` +
       (report.problems.length ? `${report.problems.length} problems:\n  ${report.problems.join('\n  ')}` : 'no problems'));
     process.exitCode = report.problems.length ? 1 : 0;
   } catch (error) {

@@ -26,7 +26,7 @@ const parse = (bytes) => JSON.parse(new TextDecoder().decode(bytes.subarray(20, 
 test('baked points become intent; the binary chunk is byte-identical; joints come from data', () => {
   const input = glb(doc());
   const { bytes, report } = convertFile(input, { Window: { joint: 'slide', axis: 1, range: [-0.45, 0], guide: 'Body' } });
-  assert.deepEqual(report, { nodes: 3, rows: 2, joints: 1, cloth: 0, driven: 0, held: [], problems: [] });
+  assert.deepEqual(report, { nodes: 3, rows: 2, joints: 1, cloth: 0, driven: 0, attached: [], held: [], problems: [] });
   const tail = (b) => b.subarray(20 + new DataView(b.buffer, b.byteOffset).getUint32(12, true));
   assert.deepEqual(tail(bytes), tail(input));
   const out = parse(bytes).nodes;
@@ -87,4 +87,40 @@ test("the builder's margo:moving and margo:cloth markers become joints, cloth, d
   // A fabric the engine does not have, and two patterns for one part, are problems.
   const bad = convertFile(glb(json), { ...parts, '/_Curtain/': { cloth: 'velvet' }, CarA_Lamp: { hold: 'x' } }, false, ['woolGabardine']).report.problems;
   assert.deepEqual(bad, ['CarA_Curtain1: matches /_Curtain\\d+$/ and /_Curtain/ in the parts file; make one pattern specific']);
+});
+
+test('a supported part whose baked directions do not bear down (held sideways) becomes attached, judged at its world pose', () => {
+  // The Last Train bench frames and back cushions (baked toward the bench sideways), the bogie frames (toward their
+  // axlebox guides) and wall-table linen were marked supported, so the engine's gravity cast found no point on them
+  // (audit 89fc4bfc, 234 misses). Each instance row is judged at its own rotation, read from the binary chunk.
+  const s = Math.SQRT1_2, rotations = new Float32Array([0, 0, 0, 1, -s, 0, 0, s]);
+  const side = (extra = {}) => ({ 'margo:collider': 'mesh', 'margo:contact': 'supported', 'margo:contactTarget': 'Walnut', 'margo:contactPoints': [0, 0, 0, 0, 0, -1], ...extra });
+  const json = {
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: 32 }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 32 }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 2, type: 'VEC4' }],
+    nodes: [
+      { name: 'Frame', extras: side() },
+      { name: 'Seat', extras: side({ 'margo:contactPoints': [0, 0, 0, 0, -1, 0] }) },
+      // Turned -90 degrees about X, its local -Z is world down: it bears.
+      { name: 'Turned', rotation: [-s, 0, 0, s], extras: side() },
+      { name: 'Bench', extensions: { EXT_mesh_gpu_instancing: { attributes: { ROTATION: 0 } } },
+        extras: { ...side(), margo: { contact: { instances: [{ instance: 0, properties: side() }, { instance: 1, properties: side() }] } } } },
+    ],
+  };
+  const data = new Uint8Array(rotations.buffer);
+  const chunk = new Uint8Array(8 + data.length);
+  new DataView(chunk.buffer).setUint32(0, data.length, true);
+  new DataView(chunk.buffer).setUint32(4, 0x004e4942, true);
+  chunk.set(data, 8);
+  const { bytes, report } = convertFile(writeGLB(json, chunk), {});
+  assert.deepEqual(report.attached, ['Frame', 'Bench instance 0']);
+  assert.deepEqual(report.problems, []);
+  const out = parse(bytes).nodes;
+  assert.deepEqual(out.map((n) => n.extras['margo:contact']), ['attached', 'supported', 'supported', 'supported']);
+  assert.deepEqual(out[3].extras.margo.contact.instances.map((r) => r.properties['margo:contact']), ['attached', 'supported']);
+  // An instanced row whose rotation cannot be read is a problem, never a guess.
+  const { report: unread } = convertFile(writeGLB(json, Uint8Array.from([64, 0, 0, 0, 0x42, 0x49, 0x4e, 0x00])), {});
+  assert.ok(unread.problems.some((p) => /Bench: its instance rotation cannot be read/.test(p)), unread.problems.join('; '));
 });
