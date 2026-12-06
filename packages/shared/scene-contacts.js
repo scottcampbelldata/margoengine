@@ -59,9 +59,25 @@ function gapAlong(point, direction, hitWithin) {
 }
 const formatGap = (gap) => gap === null ? 'no receiver within 1 m' : `gap ${gap.toFixed(4)} m`;
 const formatVector = (v) => `[${Array.from(v, (x) => +x.toFixed(4)).join(', ')}]`;
-/** One error for every contact that missed on this frame: the first 20, each with its gap, and a count. */
+/**
+ * Counts of `misses` by node family (instance and numbered segments folded: `line_#_ballast_#_lod1`) and kind, largest
+ * first: `[label, count]`.
+ */
+export function missFamilies(misses) {
+  const families = new Map();
+  for (const m of misses) {
+    const family = `${m.name.replace(/ instance \d+$/, '').replace(/_\d+(?=_|$)/g, '_#')} ${m.mode}${m.target === 'terrain' ? ' on terrain' : ''}`;
+    families.set(family, (families.get(family) ?? 0) + 1);
+  }
+  return [...families].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+}
+
+/** One error for every contact that missed on this frame: the first 20, each with its gap, a count and every miss by node family. */
 function missesError(misses) {
-  const more = misses.length > 20 ? `; and ${misses.length - 20} more` : '';
+  const families = missFamilies(misses);
+  const more = misses.length > 20 ? `; and ${misses.length - 20} more. By node: ` +
+    families.slice(0, 60).map(([family, count]) => `${count} ${family}`).join(', ') +
+    (families.length > 60 ? `, and ${families.length - 60} more families` : '') : '';
   return Object.assign(Error(`${misses.length} contact${misses.length === 1 ? '' : 's'} missed on this frame: ` +
     misses.slice(0, 20).map((m) => m.message).join('; ') + more), { misses });
 }

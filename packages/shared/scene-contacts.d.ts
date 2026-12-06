@@ -18,3 +18,5 @@ export interface SceneContactMiss {
  * for auditing an asset before a render. Unresolved targets (a model not loaded) are listed too.
  */
 export function auditGLTFSceneContacts(engine: Engine): { surfaces: number; misses: SceneContactMiss[] };
+/** Counts of `misses` by node family (instance and numbered segments folded: `line_#_ballast_#_lod1`) and kind, largest first. */
+export function missFamilies(misses: readonly SceneContactMiss[]): [string, number][];

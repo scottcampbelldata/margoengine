@@ -422,7 +422,10 @@ node tools/shot/contact-audit.mjs train-lod0.glb line.gltf --place train-lod0.gl
 ```
 
 `auditContacts(files, { place, terrain })` returns `{ surfaces, misses, notAtRest, needsTerrain }`; `placement`,
-`manifestTerrain` and `missFamilies` are exported for scripts.
+`manifestTerrain` and `missFamilies` are exported for scripts. `terrain` is a manifest path or a terrain contact surface
+(`{ drawnHeightAt, drawnHoleAt }`), so a script can audit against the coarser ground a distant clipmap ring draws. The
+frame check's own error (`N contacts missed on this frame`) lists the first 20 misses and then every miss counted by node
+family and kind (`By node: 912 line_#_ballast_#_lod1 supported on terrain, ...`), so a render log carries the whole set.
 
 Independently tagged static sets can rest on one shared foundation. Export both in their installed positions and use
 `tagFoundationSeat(setBytes, {foundation: foundationBytes, model: 'foundation'})` from `contact-tag.mjs`. The tool

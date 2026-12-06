@@ -9,6 +9,7 @@ import { auditGLTFSceneContacts, bindGLTFCollisionSurfaces, verifyGLTFSceneConta
 import { Physics } from '@margoengine/physics';
 import { composeMatrix } from '@margoengine/math/mat4';
 import { setMeshSource, clearMeshSource } from '../../shared/mesh-source.js';
+import { missFamilies } from '../../shared/scene-contacts.js';
 
 const box = (lo, hi) => {
   const positions = [];
@@ -127,4 +128,13 @@ test('a contact level with the edge of its receiver across a gap holds far from 
   // A plate whose bearing vertices sit 2 mm under that edge still misses, near the zero and far from it.
   for (const at of [[0, 0, 0], [279.85, 1382.16, -231.34]])
     assert.equal(check(turn(34, 2), at, 0.0024, undefined, 0.0009).audit.misses.length, 2, String(at));
+});
+
+test('the misses of a frame are counted by node family, so a log shows every miss past the first 20', () => {
+  const m = (name, mode, target) => ({ name, mode, target, gap: null, message: '' });
+  assert.deepEqual(missFamilies([
+    m('line_00_ballast_00_lod1', 'supported', 'terrain'), m('line_03_ballast_01_lod1', 'supported', 'terrain'),
+    m('CarA_Curtain_L1a_geo', 'attached', { node: 'CarA_CurtainRod_L1' }), m('Rock instance 4', 'embedded', 'terrain'),
+    m('line_00_ballast_00_lod1', 'supported', 'terrain'),
+  ]), [['line_#_ballast_#_lod1 supported on terrain', 3], ['CarA_Curtain_L1a_geo attached', 1], ['Rock embedded on terrain', 1]]);
 });

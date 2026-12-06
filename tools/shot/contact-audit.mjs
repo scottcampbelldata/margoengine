@@ -113,8 +113,9 @@ export function manifestTerrain(file) {
  * Loads `files`, places them, binds their collision surfaces in one world and returns every missed contact, with the
  * contacts that cannot be met at rest listed apart.
  * @param {string[]} files
- * @param {{ place?: Record<string, string | number[]>, terrain?: string }} [options] placements by file as given, and the
- *   film's terrain manifest ({@link manifestTerrain}) for contacts on its terrain
+ * @param {{ place?: Record<string, string | number[]>, terrain?: string | import('@margoengine/terrain/contact').TerrainContactSurface }} [options]
+ *   placements by file as given, and the film's terrain manifest ({@link manifestTerrain}) for contacts on its terrain, or
+ *   a terrain contact surface itself (a coarser drawn ground, say, to audit what a distant clipmap ring draws)
  * @returns {Promise<{ surfaces: number, misses: object[], notAtRest: object[], needsTerrain: object[] }>}
  */
 export async function auditContacts(files, { place = {}, terrain } = {}) {
@@ -147,7 +148,7 @@ export async function auditContacts(files, { place = {}, terrain } = {}) {
       for (const p of model.primitives)
         for (let i = 0; i < (p.instances?.count ?? 1); i++) labels.set(binding.bodies[k++], p.instances ? `${p.node.name} instance ${i}` : p.node.name);
     }
-    ground = terrain && bindTerrainContacts(engine, manifestTerrain(terrain));
+    ground = terrain && bindTerrainContacts(engine, typeof terrain === 'string' ? manifestTerrain(terrain) : terrain);
     const { surfaces, misses: all } = auditGLTFSceneContacts(engine);
     const misses = [], notAtRest = [], needsTerrain = [];
     for (const m of all) {

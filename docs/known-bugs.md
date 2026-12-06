@@ -6,6 +6,30 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-05: ground contacts far out are met against the far ring's 16 m ground (KB-CONTACT-FARRING1, terrain, gltf)
+
+- **Repro:** Last Train probe `probe-s1-grade` on 066983d148 (job 20261205-221623244, 1732 misses): every listed
+  `line_00_ballast_00_lod1` terrain miss (vertices 19 to 2398, gaps -0.96 to +0.76 m or none within 1 m) about 3.2 km
+  from the camera. Offline, `auditContacts` on the valley's `line.gltf` against the film's terrain manifest misses none
+  of them; against that ground drawn as 16 m point-sampled triangles (the far ring: 4096 m tiles of 256 texels) it
+  misses exactly those vertices.
+- **Cause:** the check meets each sample against the ground drawn this frame (`TerrainStream.drawnHeightAt`). Past the
+  near window (2 km) that is the far ring at 16 m, which does not draw the 0.5 m corridor grading the ballast, walls,
+  drains and masts were built on, so they hang or sink up to about 1 m off it. At 3 km that is under a pixel
+  (about 1.5 m a pixel at 1080p), so the picture is right and the gate fails. Not fixed: changing what the mandatory
+  gate accepts (a pixel-footprint allowance for the frame's camera, or a far ring that keeps the corridor) needs
+  Scott's decision.
+
+### Open 2026-12-05: the lowered drop window's one contact holds only when it is shut (KB-CONTACT-DROPWINDOW1, asset)
+
+- **Repro:** the v6 train (sha 698962c5) with `CarA_DropWindow_L4` moved 0.42 m down as the film lowers it: its one
+  attached sample (bottom corner, direction up and inboard at 45 degrees, target `CarA_Body`) misses, gap -0.0849 m,
+  as in the probe. `CarA_CompartmentDoor4` slid open 0.62 m holds (its samples run in its track).
+- **Cause:** the sample was placed for the closed pose. Asset rule: a part the film moves carries samples that hold at
+  every pose of its travel; a sliding part's samples sit on the edges that run in its guides (a drop window's two
+  side edges, at points inside the channel over the whole 0.42 m drop), each directed across the guide, perpendicular
+  to the slide, with the channel modelled in the receiver over that travel; never on the edge that leaves its seat.
+
 ### Fixed 2026-12-05: the solver ray missed a drawn receiver face at km coordinates (KB-CONTACT-KERNELFAR1, physics, shared)
 
 - **Repro:** the Last Train v5 train (`train-lod0.glb`, sha e90e233a, its contact directions made mesh-local) through
