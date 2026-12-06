@@ -36,8 +36,20 @@ export interface CoreSceneBuffers extends SceneBufferBase {
     readonly instance: GeometryBuffers['instance'];
 }
 
+export interface IntentSource {
+    intent(group: string, time: number): IntentState;
+    readonly groups?: readonly string[];
+}
+
+export interface IntentState {
+    readonly open: boolean;
+    readonly to: number;
+    readonly since: number;
+    readonly changes: number;
+}
+
 export class JointActuator {
-    constructor(rig: JointRig, events: readonly (JointEvent | ScheduleIntentEvent | {
+    constructor(rig: JointRig, source: IntentSource | readonly (JointEvent | ScheduleIntentEvent | {
         readonly kind: string;
     })[], options?: JointActuatorOptions);
     members(group: string): string[];
@@ -59,7 +71,6 @@ export interface JointEvent {
     readonly group: string;
     readonly action: 'open' | 'close' | 'set';
     readonly to?: number;
-    readonly duration?: number;
 }
 
 export interface JointModel extends RigModel {
@@ -188,6 +199,10 @@ export function gatherSceneBuffers(instance: EngineKernel, roots: Iterable<Mesh>
 export function getSceneBounds(instance: EngineKernel, roots: Iterable<Mesh>, options?: SceneQueryOptions): Float32Array;
 
 export function getSceneExtent(instance: EngineKernel, roots: Iterable<Mesh>, options?: SceneQueryOptions): Float32Array;
+
+export function jointIntents(events: readonly (JointEvent | ScheduleIntentEvent | {
+    readonly kind: string;
+})[]): IntentSource;
 
 export function lodSwitch(instance: EngineKernel, models: Iterable<{
     readonly nodes: readonly Mesh[];

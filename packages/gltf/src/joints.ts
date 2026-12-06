@@ -175,9 +175,27 @@ export class JointRig {
 }
 
 /**
- * One scheduled joint action (the vehicle schedule's `open` or `close` an intent group). Plain JSON, so a schedule file
- * carries it as it is.
+ * An intent group's state at a time, as the vehicle's state source gives it (`@margoengine/physics/schedule`
+ * `schedule.intent(group, t)`): `to` is how far open it is ordered (0 closed to 1 fully open), `since` the time of the
+ * last change (-Infinity before any) and `changes` how many changes so far.
  */
+export interface IntentState {
+  readonly open: boolean;
+  readonly to: number;
+  readonly since: number;
+  readonly changes: number;
+}
+/**
+ * Anything that says when an intent group opens or closes: a vehicle schedule, a solver's state source, or
+ * {@link jointIntents} over plain rows. The schedule owns when; the asset's joints own how.
+ */
+export interface IntentSource {
+  intent(group: string, time: number): IntentState;
+  /** The groups the source can change, when it knows them: each must name moving parts. */
+  readonly groups?: readonly string[];
+}
+
+/** One joint action as a plain JSON row, for {@link jointIntents}: open, close or set an intent group at `at` seconds. */
 export interface JointEvent {
   /** Seconds on the vehicle's clock. */
   readonly at: number;
@@ -186,13 +204,11 @@ export interface JointEvent {
   readonly action: 'open' | 'close' | 'set';
   /** `set` only: 0 closed to 1 open. */
   readonly to?: number;
-  /** Seconds the move takes. Default: from the part's peak speed ({@link JointActuatorOptions.speed}). */
-  readonly duration?: number;
 }
 
 /**
  * An intent event as a vehicle schedule resolves it (`@margoengine/physics/schedule` `schedule.events(from, to)`): the
- * group opens to `to` (0 to 1) or closes at `time`. {@link JointActuator} takes these as they are, next to
+ * group opens to `to` (0 to 1) or closes at `time`. {@link jointIntents} takes these as they are, beside
  * {@link JointEvent}s; any other kind of schedule event in the list (arrive, depart, action, damage) is skipped.
  */
 export interface ScheduleIntentEvent {
@@ -203,6 +219,47 @@ export interface ScheduleIntentEvent {
   readonly to: number;
 }
 
+/**
+ * An {@link IntentSource} over plain rows, for a page or a test with no schedule: {@link JointEvent}s and a schedule's
+ * resolved intent events, in any order (rows at one time apply in list order).
+ * @throws TypeError for a row that is not a finite time, a group, an action and (for `set`) a 0 to 1 target.
+ */
+export function jointIntents(events: readonly (JointEvent | ScheduleIntentEvent | { readonly kind: string })[]): IntentSource {
+  const rows: { at: number; group: string; to: number }[] = [];
+  for (const e of events) {
+    if (record(e) && 'kind' in e) {
+      if (e.kind !== 'intent') continue;
+      const i = e as ScheduleIntentEvent;
+      if (!Number.isFinite(i.time) || typeof i.group !== 'string' || typeof i.open !== 'boolean' ||
+        !(i.open ? i.to > 0 && i.to <= 1 : i.to === 0))
+        throw new TypeError(`jointIntents schedule intent at ${i.time}: a group, open with a "to" above 0 up to 1, or closed with "to" 0`);
+      rows.push({ at: i.time, group: i.group, to: i.to });
+      continue;
+    }
+    const j = e as JointEvent;
+    if (!record(j) || !Number.isFinite(j.at)) throw new TypeError('jointIntents row: a finite time `at` in seconds');
+    if (typeof j.group !== 'string' || !j.group) throw new TypeError(`jointIntents row at ${j.at}: a group name`);
+    if (j.action !== 'open' && j.action !== 'close' && j.action !== 'set')
+      throw new TypeError(`jointIntents row at ${j.at}: action is open, close or set`);
+    if (j.action === 'set' ? !(typeof j.to === 'number' && j.to >= 0 && j.to <= 1) : j.to !== undefined)
+      throw new TypeError(`jointIntents row at ${j.at}: \`to\` is a 0 to 1 open fraction, on a set row only`);
+    if ('duration' in j) throw new TypeError(`jointIntents row at ${j.at}: no duration; how fast a part moves is the asset's`);
+    rows.push({ at: j.at, group: j.group, to: j.action === 'open' ? 1 : j.action === 'close' ? 0 : j.to! });
+  }
+  const sorted = rows.map((r, i) => [r, i] as const).sort((a, b) => a[0].at - b[0].at || a[1] - b[1]).map(([r]) => r);
+  return {
+    groups: [...new Set(sorted.map((r) => r.group))],
+    intent(group: string, time: number): IntentState {
+      let to = 0, since = -Infinity, changes = 0;
+      for (const r of sorted) {
+        if (r.at > time) break;
+        if (r.group === group) (to = r.to), (since = r.at), changes++;
+      }
+      return { open: to > 0, to, since, changes };
+    },
+  };
+}
+
 /** Options of {@link JointActuator}. */
 export interface JointActuatorOptions {
   /**
@@ -211,12 +268,12 @@ export interface JointActuatorOptions {
    */
   readonly groups?: Readonly<Record<string, readonly string[] | string>>;
   /**
-   * Peak speed of a move whose event gives no duration: radians per second for a hinge, metres per second for a slide.
-   * Default `{ hinge: 2, slide: 0.6 }` (assumed: a hand-swung door turns 90 degrees in about 1.5 s and a drop window
-   * falls 0.45 m in about 1.4 s, and a minimum-jerk move peaks at 1.875 times its mean speed).
+   * Peak speed of a move: radians per second for a hinge, metres per second for a slide. Default `{ hinge: 2, slide:
+   * 0.6 }` (assumed: a hand-swung door turns 90 degrees in about 1.5 s and a drop window falls 0.45 m in about 1.4 s,
+   * and a minimum-jerk move peaks at 1.875 times its mean speed). The asset format has no speed tag yet.
    */
   readonly speed?: { readonly hinge?: number; readonly slide?: number };
-  /** Open fractions (0 to 1) of groups before the first event. Default closed. */
+  /** Open fractions (0 to 1) of groups before their first change. Default closed. */
   readonly initial?: Readonly<Record<string, number>>;
 }
 
@@ -251,31 +308,41 @@ function sample(s: Segment, t: number): [number, number, number] {
   ];
 }
 
+/** A change of one group: at `at` it is ordered to `to`; `changes` is the source's count after it. */
+interface Change {
+  readonly at: number;
+  readonly to: number;
+  readonly changes: number;
+}
+
 /**
- * Drives a {@link JointRig}'s parts from scheduled events rather than time ramps: `apply(t)` poses every part the events
- * name at the schedule time `t`. Events are {@link JointEvent}s or a vehicle schedule's resolved events as they are
- * ({@link ScheduleIntentEvent}). Each part moves on a minimum-jerk path to its target, re-planned smoothly when a later
- * event interrupts it, and holds at its declared end stops. The pose is a function of `t` alone, so seeking is exact.
- * @throws TypeError for an event that is not a finite time, a known group, an action and (for `set`) a 0 to 1 target,
- *   and RangeError for a group that names no moving part.
+ * Drives a {@link JointRig}'s parts from a vehicle's intent state rather than time ramps: `apply(t)` reads
+ * `source.intent(group, t)` for every group and poses its parts. The source says when (a schedule, a solver, or
+ * {@link jointIntents} over rows); how fast comes from the joints. Each part moves on a minimum-jerk path to its group's
+ * `to`, re-planned from its pose, speed and acceleration at `since` when a change interrupts a move, and holds at its
+ * declared end stops. Earlier changes are found by asking the source just before each `since`, so the pose is a function
+ * of `t` alone and seeking is exact.
+ * @throws RangeError for a group that names no moving part, and TypeError for a source state out of shape.
  * @example
- * const doors = new JointActuator(rig, [
- *   { at: 4, group: 'doors-left', action: 'open' },
- *   { at: 19, group: 'doors-left', action: 'close', duration: 2.5 },
- * ], { groups: { 'doors-left': '/^Car[A-F]_Door_L/' } });
+ * const doors = new JointActuator(rig, schedule, { groups: { 'doors-left': '/^Car[A-F]_Door_L/' } });
  * doors.apply(clock.seconds);
  */
 export class JointActuator {
   private readonly rig: JointRig;
-  private readonly tracks = new Map<string, { travel: JointTravel; start: number; events: JointEvent[] }>();
+  private readonly source: IntentSource;
+  private readonly tracks = new Map<string, { travel: JointTravel; start: number; groups: string[] }>();
   private readonly groups: Map<string, string[]>;
   private readonly speed: { hinge: number; slide: number };
+  private readonly history = new Map<string, Change[]>();
   constructor(
     rig: JointRig,
-    events: readonly (JointEvent | ScheduleIntentEvent | { readonly kind: string })[],
+    source: IntentSource | readonly (JointEvent | ScheduleIntentEvent | { readonly kind: string })[],
     options: JointActuatorOptions = {},
   ) {
     this.rig = rig;
+    this.source = Array.isArray(source) ? jointIntents(source) : (source as IntentSource);
+    if (!this.source || typeof this.source.intent !== 'function')
+      throw new TypeError('JointActuator needs a source with intent(group, time), or a list of rows');
     const joints = rig.joints(), names = joints.map((j) => j.name);
     this.groups = new Map();
     const add = (group: string, name: string) => {
@@ -306,7 +373,8 @@ export class JointActuator {
     if (!(speed.hinge > 0 && speed.slide > 0) || !Number.isFinite(speed.hinge) || !Number.isFinite(speed.slide))
       throw new TypeError('JointActuator speed: positive finite peak speeds');
     this.speed = speed;
-    for (const j of joints) this.tracks.set(j.name, { travel: j, start: j.closed, events: [] });
+    for (const j of joints) this.tracks.set(j.name, { travel: j, start: j.closed, groups: [] });
+    for (const [group, list] of this.groups) for (const name of list) this.tracks.get(name)!.groups.push(group);
     for (const [group, fraction] of Object.entries(options.initial ?? {})) {
       if (!(fraction >= 0 && fraction <= 1)) throw new RangeError(`initial ${group}: an open fraction is 0 to 1; got ${fraction}`);
       for (const name of this.members(group)) {
@@ -314,26 +382,7 @@ export class JointActuator {
         t.start = t.travel.closed + (t.travel.open - t.travel.closed) * fraction;
       }
     }
-    // A schedule's intent rows become set events (a close is a set to 0); its other kinds are not joints' business.
-    const own = events.flatMap((e): JointEvent[] => {
-      if (!record(e) || !('kind' in e)) return [e as JointEvent];
-      if (e.kind !== 'intent') return [];
-      const i = e as ScheduleIntentEvent;
-      if (typeof i.open !== 'boolean' || !(i.open ? i.to > 0 && i.to <= 1 : i.to === 0))
-        throw new TypeError(`JointActuator schedule intent at ${i.time}: open with a "to" above 0 up to 1, or closed with "to" 0`);
-      return [{ at: i.time, group: i.group, action: 'set', to: i.to }];
-    });
-    const order = own.map((e, i) => [e, i] as const).sort((a, b) => a[0].at - b[0].at || a[1] - b[1]);
-    for (const [e] of order) {
-      if (!record(e) || !Number.isFinite(e.at)) throw new TypeError('JointActuator event: a finite time `at` in seconds');
-      if (e.action !== 'open' && e.action !== 'close' && e.action !== 'set')
-        throw new TypeError(`JointActuator event at ${e.at}: action is open, close or set`);
-      if (e.action === 'set' ? !(typeof e.to === 'number' && e.to >= 0 && e.to <= 1) : e.to !== undefined)
-        throw new TypeError(`JointActuator event at ${e.at}: \`to\` is a 0 to 1 open fraction, on a set event only`);
-      if (e.duration !== undefined && !(e.duration > 0 && Number.isFinite(e.duration)))
-        throw new TypeError(`JointActuator event at ${e.at}: a duration is positive seconds`);
-      for (const name of this.members(e.group)) this.tracks.get(name)!.events.push(e);
-    }
+    for (const group of this.source.groups ?? []) this.members(group);
   }
   /** The parts in a group. @throws RangeError for a group that names no moving part. */
   members(group: string): string[] {
@@ -341,28 +390,55 @@ export class JointActuator {
     if (!list) throw new RangeError(`${group}: neither an intent group nor a declared moving part`);
     return [...list];
   }
-  /** A part's value at schedule time `t` (radians or metres), without posing it. */
+  /** Every change of `group` up to `t`, oldest first, found by asking the source just before each change. */
+  private changes(group: string, t: number): Change[] {
+    const state = (time: number): IntentState => {
+      const s = this.source.intent(group, time);
+      if (!record(s) || !(s.to >= 0 && s.to <= 1) || !Number.isSafeInteger(s.changes) || s.changes < 0 ||
+        !(s.changes === 0 ? s.since === -Infinity || Number.isFinite(s.since) : Number.isFinite(s.since) && s.since <= time))
+        throw new TypeError(`intent(${group}, ${time}): a state { open, to 0 to 1, since, changes }`);
+      return s;
+    };
+    const now = state(t);
+    if (now.changes === 0) return [];
+    const known = this.history.get(group) ?? [];
+    const hit = known.findIndex((c) => c.changes === now.changes && c.at === now.since && c.to === now.to);
+    if (hit >= 0) return known.slice(0, hit + 1);
+    const found: Change[] = [];
+    for (let s = now; s.changes > 0; ) {
+      found.push({ at: s.since, to: s.to, changes: s.changes });
+      const before = state(s.since - Math.max(1e-9, Math.abs(s.since) * 1e-15));
+      // Several changes at one instant count at once; the last of them is the order that stands.
+      if (!(before.changes < s.changes)) throw new TypeError(`intent(${group}): its changes do not fall as time goes back`);
+      s = before;
+    }
+    found.reverse();
+    if (found.length > known.length) this.history.set(group, found);
+    return found;
+  }
+  /** A part's value at time `t` (radians or metres), without posing it. */
   valueAt(name: string, t: number): number {
     const track = this.tracks.get(name);
     if (!track) throw new RangeError(`${name}: no declared joint (margo:joint) on a part of that name`);
+    if (!Number.isFinite(t)) throw new TypeError('JointActuator: a finite time in seconds');
     const { travel } = track;
+    const all = track.groups.flatMap((g, order) => this.changes(g, t).map((c) => ({ ...c, order })));
+    all.sort((a, b) => a.at - b.at || a.order - b.order);
     let seg: Segment = { t0: -Infinity, T: 0, c: [], end: track.start };
-    for (const e of track.events) {
-      if (e.at > t) break;
-      const [x, v, a] = sample(seg, e.at);
-      const f = e.action === 'open' ? 1 : e.action === 'close' ? 0 : e.to!;
-      const target = travel.closed + (travel.open - travel.closed) * f;
-      const T = e.duration ?? Math.max(0.25, (1.875 * Math.abs(target - x)) / this.speed[travel.type]);
-      seg = quintic(e.at, x, v, a, target, T);
+    for (const c of all) {
+      const [x, v, a] = sample(seg, c.at);
+      const target = travel.closed + (travel.open - travel.closed) * c.to;
+      seg = quintic(c.at, x, v, a, target, Math.max(0.25, (1.875 * Math.abs(target - x)) / this.speed[travel.type]));
     }
     // A re-planned move can carry past an end of the travel: the part's stop holds it there.
     return Math.min(travel.max, Math.max(travel.min, sample(seg, t)[0]));
   }
-  /** Poses every part the events name at schedule time `t`. */
+  /** Poses every part whose groups have changed by `t`, or that starts open. */
   apply(t: number): this {
     if (!Number.isFinite(t)) throw new TypeError('JointActuator apply: a finite time in seconds');
     for (const [name, track] of this.tracks)
-      if (track.events.length || track.start !== track.travel.closed) this.rig.set(name, this.valueAt(name, t));
+      if (track.start !== track.travel.closed || track.groups.some((g) => this.changes(g, t).length))
+        this.rig.set(name, this.valueAt(name, t));
     return this;
   }
 }

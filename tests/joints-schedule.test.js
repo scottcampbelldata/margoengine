@@ -1,6 +1,6 @@
 // The joints lane meets the schedule lane: a made-up tram's schedule (`@margoengine/physics/schedule`) opens its doors
 // and lowers a window at a halt, and `@margoengine/gltf/scene` JointActuator poses the declared parts from the
-// schedule's own resolved events, with no film file and no time ramp.
+// schedule's own intent state, with no film file and no time ramp.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pathRoute, readSchedule } from '@margoengine/physics/schedule';
@@ -34,7 +34,8 @@ test('a schedule opens a door group and lowers a window part way; the joints fol
     ],
   }, line);
   const rig = new JointRig([{ nodes: doc.nodes.map((n) => handle(n.name)), asset: { doc } }]);
-  const joints = new JointActuator(rig, tram.events(0, 1e6), {
+  // The schedule itself is the source: the joints read its intent(group, t), as picture and sound read its state.
+  const joints = new JointActuator(rig, tram, {
     groups: { 'doors-right': '/^Door_R/', 'window-2': ['Window_2'] },
   });
   const opened = tram.events(0, 1e6).find((e) => e.kind === 'intent' && e.group === 'doors-right' && e.open);

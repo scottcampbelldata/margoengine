@@ -2,7 +2,7 @@
 // or a range, and scheduled open and close events drive it on a minimum-jerk path that seeks exactly.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { JointRig, JointActuator } from '../dist/scene.js';
+import { JointRig, JointActuator, jointIntents } from '../dist/scene.js';
 
 const node = (name) => ({
   name,
@@ -100,9 +100,10 @@ test('the physics joint lines its frames up at rest along the declared axis with
   near(rot(rig.physicsJoint('Hatch_lod0').frameB, [1, 0, 0]), [1, 0, 0]);
 });
 
-test('an open event moves on a minimum-jerk path: still at both ends, half way at mid time, peak speed 15/8 mean', () => {
+test('an open change moves on a minimum-jerk path: still at both ends, half way at mid time, peak speed 15/8 mean', () => {
   const rig = new JointRig([model()]);
-  const a = new JointActuator(rig, [{ at: 2, group: 'Door', action: 'open', duration: 2 }]);
+  // 1.6 rad at a 1.5 rad/s peak: 2 s.
+  const a = new JointActuator(rig, [{ at: 2, group: 'Door', action: 'open' }], { speed: { hinge: 1.5 } });
   assert.equal(a.valueAt('Door', 1.9), 0);
   near(a.valueAt('Door', 3), 0.8, 1e-12);
   near(a.valueAt('Door', 4), 1.6, 1e-12);
@@ -113,7 +114,7 @@ test('an open event moves on a minimum-jerk path: still at both ends, half way a
   assert.ok(Math.abs(v0) < 1e-9, `starts at rest: ${v0}`);
 });
 
-test('an event with no duration takes the time its peak speed allows', () => {
+test("a move takes the time the part's peak speed allows: the schedule never gives a duration", () => {
   const rig = new JointRig([model()]);
   const a = new JointActuator(rig, [{ at: 0, group: 'Window', action: 'open' }], { speed: { slide: 0.5 } });
   const T = (1.875 * 0.45) / 0.5;
@@ -124,9 +125,9 @@ test('an event with no duration takes the time its peak speed allows', () => {
 test('an interrupting close re-plans from the moving part with continuous position, speed and acceleration', () => {
   const rig = new JointRig([model()]);
   const a = new JointActuator(rig, [
-    { at: 0, group: 'Door', action: 'open', duration: 2 },
-    { at: 1, group: 'Door', action: 'close', duration: 2 },
-  ]);
+    { at: 0, group: 'Door', action: 'open' },
+    { at: 1, group: 'Door', action: 'close' },
+  ], { speed: { hinge: 1.5 } });
   const h = 1e-4, x = (t) => a.valueAt('Door', t);
   const vel = (t) => (x(t + h) - x(t - h)) / (2 * h);
   near(x(1 - 1e-9), x(1), 1e-8);
@@ -141,15 +142,15 @@ test('a re-planned move that would carry past an end stop is held at the stop', 
   const rig = new JointRig([model()]);
   // Opening fast, then told to open fully again from near the end: the plan overshoots, the stop holds it.
   const a = new JointActuator(rig, [
-    { at: 0, group: 'Door', action: 'open', duration: 0.5 },
-    { at: 0.3, group: 'Door', action: 'set', to: 1, duration: 3 },
-  ]);
+    { at: 0, group: 'Door', action: 'open' },
+    { at: 0.3, group: 'Door', action: 'set', to: 1 },
+  ], { speed: { hinge: 6 } });
   for (let t = 0; t <= 4; t += 0.01) assert.ok(a.valueAt('Door', t) <= 1.6 && a.valueAt('Door', t) >= 0);
 });
 
 test('a pose is a function of the time alone: seeking backwards gives the same pose', () => {
   const m = model(), rig = new JointRig([m]);
-  const a = new JointActuator(rig, [{ at: 1, group: 'Door', action: 'open', duration: 2 }]);
+  const a = new JointActuator(rig, [{ at: 1, group: 'Door', action: 'open' }]);
   a.apply(2.4);
   const q = [...m.by.Door.q];
   a.apply(3.5).apply(0.2).apply(2.4);
@@ -159,8 +160,8 @@ test('a pose is a function of the time alone: seeking backwards gives the same p
 test('intent groups: named lists, /patterns/ and a LOD base name move every member', () => {
   const m = model(), rig = new JointRig([m]);
   const a = new JointActuator(rig, [
-    { at: 0, group: 'Hatch', action: 'open', duration: 1 },
-    { at: 0, group: 'openings', action: 'set', to: 0.5, duration: 1 },
+    { at: 0, group: 'Hatch', action: 'open' },
+    { at: 0, group: 'openings', action: 'set', to: 0.5 },
   ], { groups: { openings: '/^(Door|Window)$/' } });
   assert.deepEqual(a.members('Hatch'), ['Hatch_lod0', 'Hatch_lod1']);
   a.apply(5);
@@ -172,9 +173,9 @@ test('intent groups: named lists, /patterns/ and a LOD base name move every memb
 
 test('initial fractions set where a group starts before its first event', () => {
   const rig = new JointRig([model()]);
-  const a = new JointActuator(rig, [{ at: 5, group: 'Window', action: 'close', duration: 1 }], { initial: { Window: 1 } });
+  const a = new JointActuator(rig, [{ at: 5, group: 'Window', action: 'close' }], { initial: { Window: 1 } });
   assert.equal(a.valueAt('Window', 0), -0.45);
-  assert.equal(a.valueAt('Window', 6), 0);
+  assert.equal(a.valueAt('Window', 8), 0);
 });
 
 test('bad events, groups and options are refused when the schedule is read, not mid-film', () => {
@@ -184,8 +185,8 @@ test('bad events, groups and options are refused when the schedule is read, not 
   assert.throws(make([{ at: NaN, group: 'Door', action: 'open' }]), /finite time/);
   assert.throws(make([{ at: 0, group: 'Door', action: 'swing' }]), /open, close or set/);
   assert.throws(make([{ at: 0, group: 'Door', action: 'set', to: 2 }]), /0 to 1/);
-  assert.throws(make([{ at: 0, group: 'Door', action: 'open', to: 1 }]), /set event only/);
-  assert.throws(make([{ at: 0, group: 'Door', action: 'open', duration: 0 }]), /positive seconds/);
+  assert.throws(make([{ at: 0, group: 'Door', action: 'open', to: 1 }]), /set row only/);
+  assert.throws(make([{ at: 0, group: 'Door', action: 'open', duration: 2 }]), /no duration; how fast a part moves is the asset's/);
   assert.throws(make([], { groups: { g: '/^Wheel/' } }), /no declared moving part/);
   assert.throws(make([], { groups: { g: ['Roof'] } }), /not a declared moving part/);
   assert.throws(make([], { groups: { g: 'Door' } }), /written "\/pattern\/"/);
@@ -204,4 +205,43 @@ test("a vehicle schedule's resolved intent events drive the parts as they are; i
   near(a.valueAt('Window', 20), -0.18);
   assert.equal(a.valueAt('Window', 40), 0);
   assert.throws(() => new JointActuator(rig, [{ kind: 'intent', time: 0, group: 'Window', open: false, to: 0.5 }]), /closed with "to" 0/);
+});
+
+test('any source with intent(group, t) drives the parts; earlier changes are found by asking just before each since', () => {
+  const rig = new JointRig([model()]);
+  // A stub schedule: the door group opens at 2 s and is closed again at 2.5 s, mid-swing.
+  const changes = [[2, 1], [2.5, 0]];
+  let asked = 0;
+  const source = {
+    intent(group, t) {
+      asked++;
+      if (group !== 'doors') return { open: false, to: 0, since: -Infinity, changes: 0 };
+      const done = changes.filter(([at]) => at <= t);
+      const last = done.at(-1);
+      return last ? { open: last[1] > 0, to: last[1], since: last[0], changes: done.length } : { open: false, to: 0, since: -Infinity, changes: 0 };
+    },
+  };
+  const a = new JointActuator(rig, source, { groups: { doors: ['Door'] }, speed: { hinge: 1.5 } });
+  const rows = new JointActuator(rig, jointIntents([{ at: 2, group: 'doors', action: 'open' }, { at: 2.5, group: 'doors', action: 'close' }]),
+    { groups: { doors: ['Door'] }, speed: { hinge: 1.5 } });
+  for (const t of [1, 2.2, 2.5, 2.7, 3.1, 9]) near(a.valueAt('Door', t), rows.valueAt('Door', t), 1e-12);
+  assert.ok(a.valueAt('Door', 2.5001) > a.valueAt('Door', 2.5), 'still swinging open when the close comes');
+  assert.equal(a.valueAt('Door', 9), 0);
+  assert.ok(asked > 0);
+  // A seek backwards after a later query gives the same value.
+  const early = a.valueAt('Door', 2.3);
+  a.valueAt('Door', 9);
+  assert.equal(a.valueAt('Door', 2.3), early);
+});
+
+test('a source state out of shape, or one whose changes do not fall going back, is refused', () => {
+  const rig = new JointRig([model()]);
+  const bad = (state) => new JointActuator(rig, { intent: () => state }, { groups: { doors: ['Door'] } });
+  assert.throws(() => bad({ open: true, to: 2, since: 1, changes: 1 }).valueAt('Door', 3), /a state/);
+  // A change dated after the time asked for is out of shape too.
+  assert.throws(() => bad({ open: true, to: 1, since: 1, changes: 1 }).valueAt('Door', 3), /a state/);
+  const stuck = new JointActuator(rig, { intent: (g, t) => ({ open: true, to: 1, since: t, changes: 1 }) }, { groups: { doors: ['Door'] } });
+  assert.throws(() => stuck.valueAt('Door', 3), /do not fall/);
+  assert.throws(() => new JointActuator(rig, { intent: () => ({}), groups: ['ramp'] }), /neither an intent group/);
+  assert.throws(() => new JointActuator(rig, {}), /intent\(group, time\)/);
 });

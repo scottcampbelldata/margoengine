@@ -256,33 +256,36 @@ declared range throws, because nothing checked the contact there, and a moving p
 for `@margoengine/physics` `createJoint(parentBody, partBody, options)`, the frames lined up at rest so the joint reads 0
 there, when a part must swing free (a door in a crash).
 
-`new JointActuator(rig, events, { groups, speed, initial })` drives those parts from scheduled events instead of time
-ramps: each event `{ at, group, action: 'open' | 'close' | 'set', to?, duration? }` (plain JSON, as a vehicle schedule
-holds it) moves every part of its group on a minimum-jerk path (Flash and Hogan 1985), re-planned from the part's
-position, speed and acceleration when a later event interrupts it (the quintic of Biagiotti and Melchiorri 2008,
-section 2.1.5), and held at its end stops. A group is a key of `groups` (a list of part names or one `/pattern/`), a
-part's own name, or a LOD base name (`Hatch` moves `Hatch_lod0` and `Hatch_lod1`). Without a `duration` a move takes
-the time its peak speed allows (default 2 rad/s for a hinge and 0.6 m/s for a slide, assumed from a hand-swung door and
-a drop window). `apply(t)` poses every scheduled part at time `t`; it is a function of `t` alone, so seeking is exact.
-Unknown groups and malformed events throw when the schedule is read, not mid-film. A vehicle schedule's resolved
-events (`@margoengine/physics/schedule` `schedule.events(from, to)`) go in as they are: each `intent` row (`{ kind:
-'intent', time, group, open, to }`) moves its group to `to`, and the other kinds are skipped, so
-`new JointActuator(rig, tram.events(0, end), { groups })` is the whole binding (`tests/joints-schedule.test.js`).
+`new JointActuator(rig, source, { groups, speed, initial })` drives those parts from the vehicle's intent state instead
+of time ramps. The source is anything with `intent(group, t)` giving `{ open, to, since, changes }`: a vehicle
+schedule (`@margoengine/physics/schedule` `readSchedule`), a solver's state source, or `jointIntents(rows)` over plain
+rows `{ at, group, action: 'open' | 'close' | 'set', to? }` (a schedule's resolved `{ kind: 'intent', ... }` events go in
+as they are, its other kinds skipped). The source says when; how fast comes from the joints, so no row carries a
+duration. Each part moves to its group's `to` on a minimum-jerk path (Flash and Hogan 1985), re-planned from its
+position, speed and acceleration at `since` when a change interrupts a move (the quintic of Biagiotti and Melchiorri
+2008, section 2.1.5), and is held at its end stops; earlier changes are found by asking the source just before each
+`since`, so `apply(t)` is a function of `t` alone and seeking is exact. A group is a key of `groups` (a list of part
+names or one `/pattern/`), a part's own name, or a LOD base name (`Hatch` moves `Hatch_lod0` and `Hatch_lod1`); a
+source that lists its `groups` has each checked against the parts at once. A move takes the time its peak speed allows
+(default 2 rad/s for a hinge and 0.6 m/s for a slide, assumed from a hand-swung door and a drop window, until the asset
+format carries a speed). `tests/joints-schedule.test.js` drives a made-up tram's doors and window from its schedule.
 
 ```ts
 import { Engine } from 'margoengine/core';
 import { loadGLTF } from 'margoengine/gltf/pbr';
-import { JointActuator, JointRig } from 'margoengine/gltf/scene';
+import { JointActuator, JointRig, jointIntents } from 'margoengine/gltf/scene';
 
 const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
 const coach = await loadGLTF(engine, '/coach.gltf'); // a door and a window declared with margo:joint
 const rig = new JointRig([coach]);
 rig.setOpen('Window_L1', 0.5); // half down, as far as its declared range allows
 
-const stop = new JointActuator(rig, [
+// A schedule from readSchedule is a source as it is; with none, plain rows stand in for it.
+const halt = jointIntents([
   { at: 3, group: 'doors-left', action: 'open' },
-  { at: 18, group: 'doors-left', action: 'close', duration: 2.5 },
-], { groups: { 'doors-left': '/^Door_L/' } });
+  { at: 18, group: 'doors-left', action: 'close' },
+]);
+const stop = new JointActuator(rig, halt, { groups: { 'doors-left': '/^Door_L/' } });
 let seconds = 0;
 engine.onFrame((_, delta) => stop.apply((seconds += delta)));
 engine.start();
