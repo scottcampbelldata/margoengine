@@ -8,8 +8,9 @@
 //   distance, by metres or by the schedule's named marks. At any time it gives the vehicle's one state and the dressed
 //   place there (`dressPlace`). The weather, and so the wind, is one input for the whole run: it is the same value in
 //   every place, so it cannot jump at a boundary. The sea is the wind's sea over the place's fetch, and the fetch and
-//   depth blend across a boundary with a smoothstep (Khronos, OpenGL Reference Pages, "smoothstep: perform Hermite
-//   interpolation between two values", https://registry.khronos.org/OpenGL-Refpages/gl4/html/smoothstep.xhtml), so the
+//   depth blend across a boundary with a smoothstep (Khronos, "smoothstep - OpenGL 4 Reference Pages", read 2026-12-06:
+//   "smooth Hermite interpolation between 0 and 1 when edge0 < x < edge1", t = clamp((x - edge0) / (edge1 - edge0), 0, 1)
+//   then t * t * (3 - 2 * t), https://registry.khronos.org/OpenGL-Refpages/gl4/html/smoothstep.xhtml), so the
 //   sea changes smoothly from a sheltered harbour to open water. The sun and moon move with the run's clock.
 // Every refusal is a thrown RangeError or TypeError that names the choices; nothing is guessed.
 import type { Schedule, VehicleState } from '@margoengine/physics/schedule';
