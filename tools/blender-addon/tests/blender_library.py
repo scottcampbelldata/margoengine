@@ -122,7 +122,8 @@ def source_model(path):
     mat.use_nodes = True
     bsdf = mat.node_tree.nodes["Principled BSDF"]
     bsdf.inputs["Base Color"].default_value = (0.4, 0.4, 0.4, 1)
-    bsdf.inputs["Emission Strength"].default_value = 3
+    # The stray emission the cleanup must remove is set after the bake: glowing during it, the sphere would light the
+    # post it touches (and the post the sphere), light no normal explains (KB-ADDON-DELIGHT1, job 0f733a47: r2 0.23).
     obj.data.materials.append(mat)
     bpy.ops.object.light_add(type="SUN", rotation=(0.6, 0.3, 0))
     # What remove_baked_light claims to remove is the light a normal explains: no cast shadow, and enough samples that
@@ -216,6 +217,21 @@ def stage_fit(obj, stage):
     bpy.data.images.remove(image)
 
 
+def inward_share(obj, stage):
+    """Share of the source's sphere (centre 0, 0, 200 cm) and post (the z axis) faces whose normal points inward, in
+    the imported frame (import and tidy stages only)."""
+    sphere = post = sphere_in = post_in = 0
+    for p in obj.data.polygons:
+        c, n = p.center, p.normal
+        if c.z > 165:
+            sphere += 1
+            sphere_in += (n.x * c.x + n.y * c.y + n.z * (c.z - 200)) < 0
+        elif 1 < c.z < 159:
+            post += 1
+            post_in += (n.x * c.x + n.y * c.y) < 0
+    print(f"DELIGHT faces stage={stage} sphere_inward={sphere_in}/{sphere} post_inward={post_in}/{post}")
+
+
 def diagnose_delight(source, folder):
     """Runs cleanup.clean's steps one at a time on `source`, fitting after each (stage_fit), then checks the delit map's
     pixels at write, after packing and after the glTF round trip (`DELIGHT pixels`)."""
@@ -224,9 +240,11 @@ def diagnose_delight(source, folder):
     cleanup.import_file(Path(source))
     obj = cleanup.one_mesh(log)
     stage_fit(obj, "import")
+    inward_share(obj, "import")
     cleanup.clean_properties(obj)
     cleanup.tidy(obj, log)
     stage_fit(obj, "tidy")
+    inward_share(obj, "tidy")
     cleanup.scale_and_face(obj, item, log)
     stage_fit(obj, "transform")
     cleanup.budget(obj, item["triangles"], log)
