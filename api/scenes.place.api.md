@@ -8,9 +8,11 @@ import { WeatherPresetName, WeatherState } from "@margoengine/weather";
 
 export const BEAUFORT: readonly Readonly<{
     force: number;
+    name: string;
+    knots: readonly [number, number];
     min: number;
     max: number;
-    name: string;
+    seaState: readonly [number, number];
     sea: string;
 }>[];
 
@@ -21,7 +23,7 @@ export interface DressedPlace {
         readonly name: string;
         readonly year: number;
         readonly built: readonly string[];
-        readonly lighting: ReturnType<typeof eraLighting>;
+        readonly lighting: EraLighting;
     };
     readonly season: Season;
     readonly location: {
@@ -59,8 +61,47 @@ export interface DressedPlace {
         readonly wetness: number;
         readonly snow: number;
         readonly temperature: number;
+        readonly snowfall: number;
+        readonly seasons: {
+            readonly dayOfYear: number;
+            readonly weather: {
+                readonly snowfall: number;
+                readonly rain: number;
+            };
+        };
+        readonly wetLook: {
+            readonly darkening: number;
+            readonly gloss: number;
+            readonly dryTime: number;
+        };
     };
     readonly visibility: number;
+}
+
+export interface EraLighting {
+    readonly kind: 'oil' | 'gas' | 'incandescent' | 'low-pressure-sodium' | 'high-pressure-sodium' | 'led';
+    readonly colourTemperature: number;
+    readonly cited: readonly string[];
+    readonly typical: readonly string[];
+}
+
+export interface GroundTargets {
+    readonly seasons?: {
+        set(options: {
+            dayOfYear?: number;
+            weather?: {
+                snowfall?: number;
+                rain?: number;
+            };
+        }): void;
+    };
+    readonly wetGround?: {
+        setLook(look: {
+            darkening?: number;
+            gloss?: number;
+            dryTime?: number;
+        }): void;
+    };
 }
 
 export const NAMED_TIMES: readonly ['dawn', 'noon', 'dusk', 'midnight'];
@@ -117,6 +158,8 @@ export type WeatherInput = number | WeatherPresetName | {
     readonly preset?: WeatherPresetName;
 };
 
+export function applyGround(dressed: DressedPlace, targets: GroundTargets): void;
+
 export function beaufortOf(speed: number): number;
 
 export function beaufortWind(force: number): {
@@ -126,16 +169,14 @@ export function beaufortWind(force: number): {
 
 export function dressPlace(place: Place, dress: PlaceDress): DressedPlace;
 
-export function eraLighting(year: number): {
-    kind: 'oil' | 'gas' | 'incandescent' | 'low-pressure-sodium' | 'high-pressure-sodium' | 'led';
-    colourTemperature: number;
-    typical: true;
-};
+export function eraLighting(year: number): EraLighting;
 
 export function seaStateCode(significantHeight: number): {
     code: number;
     name: string;
 };
+
+export function snowShare(temperature: number, over?: 'land' | 'ocean'): number;
 
 export function visibilityFor(w: Readonly<WeatherState>): number;
 ```

@@ -3,20 +3,38 @@
 // the sky, the water, the weather machine, the ground and every vehicle read. Nothing here draws or simulates: it picks
 // numbers from the engine's own models, so two vehicles in one scene cannot disagree about wind, sea or light.
 //
-// Sources (the numbers are quoted where they are used):
-// - Wind and sea: the Beaufort scale as the WMO tabulates it (WMO-No. 306, Manual on Codes, code 1100; Met Office
-//   "Beaufort scale"): force 0 to 12 with the wind band at 10 m; the sea state of WMO code 3700 (the Douglas scale) from
-//   the significant wave height. The sea itself is `@margoengine/water/sea-state` `seaState`, whose Hs and peak period
-//   follow the fetch-limited growth of Hasselmann et al. 1973 (JONSWAP) and the fully developed limit of Pierson and
-//   Moskowitz 1964.
-// - Sun and moon: `@margoengine/sky/astro` (Meeus 1998, Astronomical Algorithms, 2nd ed.), for the era's own date.
-// - Twilight: civil twilight ends with the sun 6 degrees below the horizon (US Naval Observatory, Definitions of
-//   Twilight; the sunset itself at -0.833 degrees, refraction and the disc's radius). `dusk` and `dawn` here are the sun
-//   at -3 degrees: after sunset, while the sky still holds colour.
-// - Era lighting: what lit a harbour at night changed with the year (oil lamps; gas, with the Welsbach mantle of 1885;
-//   incandescent electric light, Edison 1879 and harbour installations from the 1890s; low-pressure sodium from the 1930s;
-//   high-pressure sodium from the 1960s; LED from the 2010s). The colour temperatures are typical values from the IES
-//   Lighting Handbook's lamp tables and are marked `typical`, not measured for a given harbour.
+// Sources, each read on the page named (checked 2026-12-06; a figure with no source says so where it is used):
+// - Beaufort force names, wind limits in knots and the sea state per force: Met Office, "Beaufort wind force scale",
+//   https://weather.metoffice.gov.uk/guides/coast-and-sea/beaufort-scale (knots to m/s: multiply by 0.514, as printed
+//   there); the same knots limits are on the NWS Alaska page "Beaufort Scale", https://www.weather.gov/ajk/beaufort.
+//   The m/s limits to one decimal (0.2, 1.5, 3.3 ... 32.7) are the m/s column of Wikipedia, "Beaufort scale",
+//   https://en.wikipedia.org/wiki/Beaufort_scale; its WMO source document could not be read, so no WMO number is
+//   claimed. A test pins that the two agree to within the knots rounding (0.35 m/s).
+// - Sea state codes 0 to 9 and their wave height bands (0, 0.1, 0.5, 1.25, 2.5, 4, 6, 9, 14 m): the WMO sea state code
+//   (code table 3700) as tabulated in Wikipedia, "Douglas sea scale", https://en.wikipedia.org/wiki/Douglas_sea_scale and
+//   NOAA NCEI, World Ocean Database code 18 "sea state", https://www.nodc.noaa.gov/OC5/WOD/CODES/s_18_sea_state.html
+//   (its code 9 is "phenomenal, over 14 m"). WMO's FAQ (https://community.wmo.int/node/36226) puts a value on a boundary
+//   in the lower class (4 m is "rough"), which `seaStateCode` follows.
+// - Waves: the sea itself is `@margoengine/water/sea-state` `seaState`, from Hasselmann, K. et al. 1973, "Measurements of
+//   wind-wave growth and swell decay during the Joint North Sea Wave Project (JONSWAP)", Deutsche Hydrographische
+//   Zeitschrift, Reihe A (8), Nr. 12, 95 pp. (https://epic.awi.de/id/eprint/10163) and Pierson, W. J. and Moskowitz, L.
+//   1964, "A proposed spectral form for fully developed wind seas based on the similarity theory of S. A. Kitaigorodskii",
+//   J. Geophys. Res. 69(24), 5181-5190, https://doi.org/10.1029/JZ069i024p05181.
+// - Sun and moon: `@margoengine/sky/astro`, from Meeus, J. 1998, Astronomical Algorithms, 2nd ed., Willmann-Bell,
+//   Richmond VA, ISBN 0-943396-61-1 (some catalogues date this edition 1999).
+// - Twilight: civil twilight begins or ends with the sun's centre 6 degrees below the horizon (US National Weather
+//   Service, "Twilight Types", https://www.weather.gov/lmk/twilight-types; the US Naval Observatory page "RST defs",
+//   https://aa.usno.navy.mil/faq/RST_defs, gives 96 degrees of zenith distance and 90.8333 for sunrise and sunset in
+//   its search summary, but its server refused a direct read, so the NWS page is the one read). Sunrise and sunset sit
+//   at -0.833 degrees, the sun's semidiameter of about 16 arcminutes plus refraction (Wikipedia, "Sunrise equation",
+//   https://en.wikipedia.org/wiki/Sunrise_equation). `dusk` and `dawn` here are the sun at -3 degrees, a choice: after
+//   sunset, while the sky still holds colour.
+// - Era lamps: see `eraLighting`; each row says which figures are cited and which are typical without a source.
+// - Rain or snow: the share of precipitation that falls as snow follows Dai, A. 2008, "Temperature and pressure
+//   dependence of the rain-snow phase transition over land and ocean", Geophys. Res. Lett. 35, L12802,
+//   https://doi.org/10.1029/2008GL033295: half of it snow at about 1.2 C over land and 1.9 C over ocean, the change
+//   spread over about -2 to +4 C (land). The tanh shape and its 1.5 K width are fitted here to that range, not taken
+//   from the paper's coefficients, which were not read.
 // - Season: the astronomical season of the latitude's hemisphere, on its solstice or equinox day, unless a day is given.
 import { WEATHER_PRESETS, resolveState, type WeatherPresetName, type WeatherState } from '@margoengine/weather';
 import { seaState, type SeaState } from '@margoengine/water/sea-state';
@@ -70,30 +88,37 @@ export interface PlaceDress {
   readonly windDirection?: number;
 }
 
-/** WMO Beaufort rows: force, wind band at 10 m in m/s, the name and the sea the WMO describes. */
+/**
+ * Beaufort rows. `knots` (Met Office), `min` and `max` (m/s, Wikipedia's table), the sea state codes the Met Office gives
+ * for the force (`seaState`: one code, or the range it spans) and its sea term. Force 9 is the official "strong gale"
+ * (the Met Office itself says "severe gale"); force 12 has no upper limit (`max` 40 is this module's cap).
+ */
 export const BEAUFORT = Object.freeze(
   [
-    [0, 0, 0.2, 'calm', 'sea like a mirror'],
-    [1, 0.3, 1.5, 'light air', 'ripples without crests'],
-    [2, 1.6, 3.3, 'light breeze', 'small wavelets, crests do not break'],
-    [3, 3.4, 5.4, 'gentle breeze', 'large wavelets, crests begin to break, a few white horses'],
-    [4, 5.5, 7.9, 'moderate breeze', 'small waves, fairly frequent white horses'],
-    [5, 8.0, 10.7, 'fresh breeze', 'moderate waves, many white horses, some spray'],
-    [6, 10.8, 13.8, 'strong breeze', 'large waves, extensive white foam crests, some spray'],
-    [7, 13.9, 17.1, 'near gale', 'sea heaps up, white foam blown in streaks'],
-    [8, 17.2, 20.7, 'gale', 'moderately high waves, well-marked streaks of foam, spindrift'],
-    [9, 20.8, 24.4, 'strong gale', 'high waves, dense foam streaks, rolling sea, visibility affected by spray'],
-    [10, 24.5, 28.4, 'storm', 'very high waves with long overhanging crests, the sea white, visibility reduced'],
-    [11, 28.5, 32.6, 'violent storm', 'exceptionally high waves, the sea covered in foam, visibility much reduced'],
-    [12, 32.7, 40, 'hurricane force', 'air filled with foam and spray, sea completely white, visibility very seriously affected'],
-  ].map(([force, min, max, name, sea]) =>
-    Object.freeze({ force: force as number, min: min as number, max: max as number, name: name as string, sea: sea as string }),
+    [0, 'calm', [0, 1], 0, 0.2, [0, 0], 'calm (glassy)'],
+    [1, 'light air', [1, 3], 0.3, 1.5, [1, 1], 'calm (rippled)'],
+    [2, 'light breeze', [4, 6], 1.6, 3.3, [2, 2], 'smooth (wavelets)'],
+    [3, 'gentle breeze', [7, 10], 3.4, 5.4, [3, 3], 'slight'],
+    [4, 'moderate breeze', [11, 16], 5.5, 7.9, [3, 4], 'slight to moderate'],
+    [5, 'fresh breeze', [17, 21], 8.0, 10.7, [4, 4], 'moderate'],
+    [6, 'strong breeze', [22, 27], 10.8, 13.8, [5, 5], 'rough'],
+    [7, 'near gale', [28, 33], 13.9, 17.1, [5, 6], 'rough to very rough'],
+    [8, 'gale', [34, 40], 17.2, 20.7, [6, 7], 'very rough to high'],
+    [9, 'strong gale', [41, 47], 20.8, 24.4, [7, 7], 'high'],
+    [10, 'storm', [48, 55], 24.5, 28.4, [8, 8], 'very high'],
+    [11, 'violent storm', [56, 63], 28.5, 32.6, [8, 8], 'very high'],
+    [12, 'hurricane', [64, Infinity], 32.7, 40, [9, 9], 'phenomenal'],
+  ].map(([force, name, knots, min, max, seaState, sea]) =>
+    Object.freeze({
+      force: force as number, name: name as string, knots: Object.freeze(knots as [number, number]),
+      min: min as number, max: max as number, seaState: Object.freeze(seaState as [number, number]), sea: sea as string,
+    }),
   ),
 );
 
-/** WMO sea state code 3700 (the Douglas scale) by upper bound of the significant wave height in metres. */
+/** WMO sea state code (table 3700) by upper bound of the significant wave height in metres; a boundary value falls in the lower class. */
 const SEA_CODES = Object.freeze([
-  [0, 0, 'calm (glassy)'], [0.1, 1, 'calm (rippled)'], [0.5, 2, 'smooth'], [1.25, 3, 'slight'], [2.5, 4, 'moderate'],
+  [0, 0, 'calm (glassy)'], [0.1, 1, 'calm (rippled)'], [0.5, 2, 'smooth (wavelets)'], [1.25, 3, 'slight'], [2.5, 4, 'moderate'],
   [4, 5, 'rough'], [6, 6, 'very rough'], [9, 7, 'high'], [14, 8, 'very high'], [Infinity, 9, 'phenomenal'],
 ] as const);
 /** The WMO sea state code (0 to 9) and its name for a significant wave height in metres. */
@@ -104,24 +129,48 @@ export function seaStateCode(significantHeight: number): { code: number; name: s
   return { code: row[1], name: row[2] };
 }
 
-/** Which lamps lit the place in `year`, with a typical colour temperature in kelvin (see the header's sources). */
-export function eraLighting(year: number): { kind: 'oil' | 'gas' | 'incandescent' | 'low-pressure-sodium' | 'high-pressure-sodium' | 'led'; colourTemperature: number; typical: true } {
+/** Which lamps lit a harbour in `year`. `cited` lists the facts a source backs; everything else is typical, with no source read. */
+export interface EraLighting {
+  readonly kind: 'oil' | 'gas' | 'incandescent' | 'low-pressure-sodium' | 'high-pressure-sodium' | 'led';
+  /** Kelvin; for the sodium lamps a perceived warmth, since a near-monochromatic lamp has no colour temperature. */
+  readonly colourTemperature: number;
+  readonly cited: readonly string[];
+  readonly typical: readonly string[];
+}
+/**
+ * The lamp kind and a colour temperature for a year (1700 to 2100). The year bands are:
+ * - oil before 1830: a typical date, no source read. 1900 K is cited: a paraffin or kerosene flame is about 1900 K
+ *   (Korzhneva, "Color temperature and correlated color temperature", Tomsk Polytechnic University,
+ *   https://portal.tpu.ru/SHARED/k/KORZHNEVA/educational%20work/Tab4/Lesson%205/Color%20temperature%20and%20correlated%20color%20temperature.pdf;
+ *   Wikipedia, "Color temperature", lists a candle flame at about 1850 K);
+ * - gas 1830 to 1879: a typical date. The mantle (Welsbach's first patent 1887, thorium mix 1889 to 1892, Wikipedia,
+ *   "Gas mantle") has no colour temperature in any source read, and is not a black body, so 2500 K is typical;
+ * - incandescent from 1880: Edison's lamp of 1880 (a timeline of lighting technology; patents 1879). 2700 K is the low
+ *   end of the 2700 to 3300 K range given for incandescent lamps (Wikipedia, "Color temperature");
+ * - low-pressure sodium from 1930: sodium lamps were in use in the 1930s on tunnels, bridges and express highways
+ *   (Wikipedia, "History of street lighting in the United States"; the lamp was made practical about 1920, "Sodium-vapor
+ *   lamp"). 1800 K is typical: a near-monochromatic 589 nm lamp has no colour temperature;
+ * - high-pressure sodium from 1965: the first commercial lamps (Wikipedia, "Sodium-vapor lamp"). The page gives about
+ *   2500 K only for the white variant of 1986; 2100 K is typical for the standard lamp;
+ * - LED from 2010: a typical date and 4000 K, no source read.
+ */
+export function eraLighting(year: number): EraLighting {
   if (!Number.isFinite(year) || year < 1700 || year > 2100) throw new RangeError(`year must be 1700 to 2100; got ${String(year)}`);
-  const [kind, colourTemperature] =
-    year < 1830 ? (['oil', 1900] as const)
-    : year < 1890 ? (['gas', 2500] as const)
-    : year < 1932 ? (['incandescent', 2700] as const)
-    : year < 1965 ? (['low-pressure-sodium', 1800] as const)
-    : year < 2010 ? (['high-pressure-sodium', 2100] as const)
-    : (['led', 4000] as const);
-  return { kind, colourTemperature, typical: true };
+  const row = (kind: EraLighting['kind'], colourTemperature: number, cited: string[], typical: string[]): EraLighting =>
+    Object.freeze({ kind, colourTemperature, cited: Object.freeze(cited), typical: Object.freeze(typical) });
+  return year < 1830 ? row('oil', 1900, ['colourTemperature'], ['years'])
+    : year < 1880 ? row('gas', 2500, ['mantle patents 1887 to 1892'], ['years', 'colourTemperature'])
+    : year < 1930 ? row('incandescent', 2700, ['years (Edison 1880)', 'colourTemperature (2700 to 3300 K range)'], [])
+    : year < 1965 ? row('low-pressure-sodium', 1800, ['years (1930s street use)'], ['colourTemperature'])
+    : year < 2010 ? row('high-pressure-sodium', 2100, ['years (first commercial lamps 1965)'], ['colourTemperature'])
+    : row('led', 4000, [], ['years', 'colourTemperature']);
 }
 
 /** Everything one dressed place says, frozen. Every vehicle, the sky, the water and the ground read this one value. */
 export interface DressedPlace {
   readonly place: string;
   readonly kind: PlaceKind;
-  readonly era: { readonly name: string; readonly year: number; readonly built: readonly string[]; readonly lighting: ReturnType<typeof eraLighting> };
+  readonly era: { readonly name: string; readonly year: number; readonly built: readonly string[]; readonly lighting: EraLighting };
   readonly season: Season;
   readonly location: { readonly latitude: number; readonly longitude: number };
   /** The instant: the era's year, the day and the hour, as UTC. */
@@ -140,8 +189,20 @@ export interface DressedPlace {
   readonly sea: SeaState;
   readonly seaStateCode: { readonly code: number; readonly name: string };
   readonly depth: number | null;
-  /** Targets for `WetGround` and snow cover: wetness and snow, 0 to 1, and the air temperature. */
-  readonly ground: { readonly wetness: number; readonly snow: number; readonly temperature: number };
+  /**
+   * The ground, as the values `BiomeSeasons.set` and `WetGround.setLook` take (see {@link applyGround}): wetness and snow
+   * 0 to 1, the air temperature, and the share of the precipitation that falls as snow.
+   */
+  readonly ground: {
+    readonly wetness: number;
+    readonly snow: number;
+    readonly temperature: number;
+    readonly snowfall: number;
+    /** `{ dayOfYear, weather: { snowfall, rain } }` for `BiomeSeasons.set`. */
+    readonly seasons: { readonly dayOfYear: number; readonly weather: { readonly snowfall: number; readonly rain: number } };
+    /** `{ darkening, gloss, dryTime }` for `WetGround.setLook`. */
+    readonly wetLook: { readonly darkening: number; readonly gloss: number; readonly dryTime: number };
+  };
   /** Metres of visibility the weather leaves (Koschmieder 1924 with the weather's extinction, see `visibilityFor`). */
   readonly visibility: number;
 }
@@ -268,17 +329,29 @@ export function dressPlace(place: Place, dress: PlaceDress): DressedPlace {
   const sun = sunPosition(date, observer), moon: MoonPosition = moonPosition(date, observer);
   const elevation = sun.elevation.degrees;
   const sea = seaState(speed, { fetch, direction: [Math.sin(windDirection), Math.cos(windDirection)] });
+  const wetness = Math.min(1, Math.max(0, weather.rain * 1.1, weather.hail * 0.8, weather.snow * 0.3));
+  const snowfall = snowShare(weather.temperature, place.kind === 'open-sea' ? 'ocean' : 'land');
+  const dayOfYear = Math.min(365, Math.max(1, Math.floor((+date - Date.UTC(date.getUTCFullYear(), 0, 1)) / MS_DAY) + 1));
   const ground = {
-    wetness: Math.min(1, Math.max(0, weather.rain * 1.1, weather.hail * 0.8, weather.snow * 0.3)),
+    wetness,
     snow: Math.min(1, weather.snow + (weather.temperature <= 0 && season === 'winter' ? 0.15 : 0)),
     temperature: weather.temperature,
+    snowfall,
+    seasons: Object.freeze({ dayOfYear, weather: Object.freeze({ snowfall, rain: wetness }) }),
+    // Authored defaults, not meteorology: wet ground darkens and glosses with the wetness (WetGround's own defaults are
+    // 0.55 and 0.5 at full wet), and dries over about half an hour in warm dry air to most of a day in cold saturated air.
+    wetLook: Object.freeze({
+      darkening: Math.min(1, 0.55 * wetness + 0.05),
+      gloss: Math.min(1, 0.5 * wetness + 0.1),
+      dryTime: Math.round(Math.min(604800, 1800 + 84600 * weather.humidity ** 2 * (1 - Math.min(1, Math.max(0, weather.temperature / 30))))),
+    }),
   };
   const body = (b: { azimuth: { degrees: number }; elevation: { degrees: number }; direction: readonly [number, number, number] }) => ({
     azimuth: b.azimuth.degrees, elevation: b.elevation.degrees, direction: Object.freeze([...b.direction]) as readonly [number, number, number],
   });
   return Object.freeze({
     place: place.id, kind: place.kind,
-    era: Object.freeze({ name: dress.era, year: era.year, built: Object.freeze([...era.built]), lighting: Object.freeze(eraLighting(era.year)) }),
+    era: Object.freeze({ name: dress.era, year: era.year, built: Object.freeze([...era.built]), lighting: eraLighting(era.year) }),
     season, location: Object.freeze({ latitude: lat, longitude: lon }), date,
     sun: Object.freeze(body(sun)),
     moon: Object.freeze({ ...body(moon), illumination: moon.illumination }),
@@ -288,4 +361,38 @@ export function dressPlace(place: Place, dress: PlaceDress): DressedPlace {
     sea: Object.freeze(sea), seaStateCode: Object.freeze(seaStateCode(sea.significantHeight)),
     depth, ground: Object.freeze(ground), visibility: visibilityFor(weather),
   });
+}
+
+/**
+ * The share of precipitation that falls as snow at `temperature` (Celsius): `0.5 (1 - tanh((T - T50) / 1.5))`, with the
+ * half-way temperature `T50` 1.2 C over land and 1.9 C over ocean (Dai 2008, see the header). The 1.5 K width is fitted
+ * to the paper's transition range, not its coefficients.
+ */
+export function snowShare(temperature: number, over: 'land' | 'ocean' = 'land'): number {
+  finite(temperature, 'temperature', -80, 60);
+  member(['land', 'ocean'] as const, over, 'surface');
+  return 0.5 * (1 - Math.tanh((temperature - (over === 'ocean' ? 1.9 : 1.2)) / 1.5));
+}
+
+/** What {@link applyGround} drives: a `BiomeSeasons` (`@margoengine/biomes/seasons`) and a `WetGround` (`@margoengine/terrain/wet-ground`). */
+export interface GroundTargets {
+  readonly seasons?: { set(options: { dayOfYear?: number; weather?: { snowfall?: number; rain?: number } }): void };
+  readonly wetGround?: { setLook(look: { darkening?: number; gloss?: number; dryTime?: number }): void };
+}
+
+/**
+ * Drives the ground with a dressed place: `seasons.set({ dayOfYear, weather: { snowfall, rain } })` so the biomes' green-up,
+ * senescence, snow and wetness follow the place's date and weather, and `wetGround.setLook({ darkening, gloss, dryTime })`
+ * so wet terrain darkens and dries as the weather says. Call it again after dressing the place differently.
+ * @throws TypeError when neither target is given or a target lacks its method.
+ * @example
+ * applyGround(dressed, { seasons: BiomeSeasons.attach(world, { dayOfYear: 1 }), wetGround });
+ */
+export function applyGround(dressed: DressedPlace, targets: GroundTargets): void {
+  if (typeof targets !== 'object' || targets === null || (!targets.seasons && !targets.wetGround))
+    throw new TypeError('applyGround needs { seasons } (a BiomeSeasons), { wetGround } (a WetGround) or both');
+  if (targets.seasons && typeof targets.seasons.set !== 'function') throw new TypeError('applyGround seasons needs a set method (a BiomeSeasons)');
+  if (targets.wetGround && typeof targets.wetGround.setLook !== 'function') throw new TypeError('applyGround wetGround needs a setLook method (a WetGround)');
+  targets.seasons?.set({ dayOfYear: dressed.ground.seasons.dayOfYear, weather: { ...dressed.ground.seasons.weather } });
+  targets.wetGround?.setLook({ ...dressed.ground.wetLook });
 }

@@ -403,8 +403,11 @@ fixture ship floods it, lists it and sinks it through the solvers, with no film 
   `WeatherState` for a `WeatherMachine`, the `seaState` wave field over the place's fetch with its WMO code 3700
   sea state, the real sun and moon at the era's own year (`sky/astro`), twilight, the era's lamps, wetness and snow
   targets for the ground and the visibility, so every vehicle reads one wind, sea and ground. Unknown eras, seasons,
-  times, forces and presets, bad numbers and a dusk the latitude lacks are refused. Not yet: `BiomeSeasons` phases and
-  `WetGround` wiring (the targets are data), rail and highway places, the place library and search, routes (11b).
+  times, forces and presets, bad numbers and a dusk the latitude lacks are refused. `applyGround(dressed, {seasons,
+  wetGround})` drives `BiomeSeasons.set` and `WetGround.setLook` from the same state. Every table is pinned to the
+  source read (Met Office Beaufort page, the WMO sea state code, Dai 2008; listed in the file header); era lamp years
+  and colour temperatures say which are cited and which are typical. Not yet: rail and highway places, the place
+  library and search, routes (11b).
 - Routes laid by the engine: a rail route from survey points or a rough line is laid on the terrain within the era's
   grade and curve limits, with cuttings, embankments, bridges, trestles and tunnels (`RailTrack` structures) and the
   corridor band under it; a sea lane through a harbour or along a coast likewise, with depth from the place's data.
