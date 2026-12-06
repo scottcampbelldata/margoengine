@@ -129,3 +129,17 @@ export function railSlipLimit(
   const y = dt * Math.abs(force[1] * inverseMass[1]);
   return Math.min(1, x > 0 ? Math.abs(slip[0]) / x : 1, y > 0 ? Math.abs(slip[1]) / y : 1); // float division: component impulse limit
 }
+
+/**
+ * The most tangential force one wheel can transmit at this load, rolling speed and surface: the peak of Polach's
+ * force-slip curve, found on 160 slip speeds from 1e-5 to 39 m/s (each 10% above the last; the curve is flat at its peak, so
+ * the grid lands close to it). Beyond this force the wheel slips or slides, whatever torque is applied.
+ */
+export function railPeakAdhesion(normal: number, rollingSpeed: number, creepStiffness: number, adhesion: RailAdhesion): number {
+  let peak = 0;
+  for (let i = 0, slip = 1e-5; i < 160; i++, slip *= 1.1) {
+    const force = -evaluatedRailCreep({ slip: [slip, 0], rollingSpeed, normal, creepStiffness, adhesion })[0];
+    if (force > peak) peak = force;
+  }
+  return peak;
+}

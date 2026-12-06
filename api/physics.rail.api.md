@@ -40,6 +40,24 @@ export interface RailAdhesion {
     readonly slipFactor: number;
 }
 
+export class RailBake {
+    readonly timetable: RailTimetable;
+    readonly end: number;
+    readonly rate: BakeRate;
+    constructor(options: RailBakeOptions);
+    read(car: number, time: number): RailCarState;
+    bake(index: number): PoseBakeData;
+}
+
+export interface RailBakeOptions {
+    readonly cars: readonly RailCarSpec[];
+    readonly couplers?: readonly RailCoupler[];
+    readonly timetable: RailRun | RailTimetable;
+    readonly end: number;
+    readonly rate?: BakeRate;
+    readonly gravity?: readonly [number, number, number];
+}
+
 export interface RailCarSpec {
     readonly track: RailTrack;
     readonly distance: number;
@@ -101,11 +119,16 @@ export interface RailCoupler {
     readonly front: number;
     readonly rear: number;
     readonly restDistance: number;
+    readonly type?: RailCouplerType;
     readonly slack?: number;
     readonly tensionStiffness?: number;
     readonly bufferStiffness?: number;
     readonly damping?: number;
+    readonly tensionLimit?: number;
+    readonly compressionLimit?: number;
 }
+
+export type RailCouplerType = 'buffers-and-chain' | 'knuckle' | 'link-and-pin';
 
 export interface RailCreep {
     readonly slip: readonly [number, number];
@@ -114,6 +137,22 @@ export interface RailCreep {
     readonly creepStiffness: number;
     readonly adhesion: RailAdhesion;
 }
+
+export interface RailFinding {
+    readonly code: RailFindingCode;
+    readonly run: number;
+    readonly runStart: number;
+    readonly time: number;
+    readonly until: number;
+    readonly car: number;
+    readonly axle?: number;
+    readonly coupler?: number;
+    readonly required: number;
+    readonly available: number;
+    readonly shortfall: number;
+}
+
+export type RailFindingCode = 'rail-adhesion' | 'rail-traction' | 'rail-brake' | 'rail-coupler-tension' | 'rail-coupler-compression';
 
 export interface RailFrame {
     readonly position: Float64Array;
@@ -158,6 +197,11 @@ export interface RailSample {
     readonly supported: boolean;
 }
 
+export interface RailSchedule {
+    readonly timetable: RailRun | RailTimetable;
+    readonly at?: number;
+}
+
 export interface RailSection {
     readonly name: string;
     readonly stations: readonly RailStation[];
@@ -179,6 +223,7 @@ export class RailSolver implements Solver<RailSolverParams> {
     extraState(): readonly Region[];
     setControls(index: number, { drive, brake }: RailControls): void;
     read(index: number): RailCarState;
+    findings(): readonly RailFinding[];
     readWire(arclength: number): RailWireReading;
     readPantograph(index: number): PantographReading;
     wireWorkCounts(): RailWireWorkCounts | undefined;
@@ -196,6 +241,7 @@ export interface RailSolverParams {
     readonly cars: readonly RailCarSpec[];
     readonly couplers?: readonly RailCoupler[];
     readonly wire?: RailWireSpec;
+    readonly schedule?: RailSchedule;
 }
 
 export interface RailSpeedChange {
@@ -307,6 +353,8 @@ export interface RailWireWorkerWork {
     readonly simdNodePairs: number;
 }
 
+export function loadRailBake(options: RailBakeOptions, signal?: AbortSignal): Promise<RailBake>;
+
 export function railCreepForce({ slip, rollingSpeed, normal, creepStiffness, adhesion }: RailCreep): readonly [number, number];
 
 export function railTrack(stations: readonly RailStation[], joins?: readonly number[]): RailTrack;
@@ -314,6 +362,11 @@ export function railTrack(stations: readonly RailStation[], joins?: readonly num
 export function railTrackAtSwitches(sections: readonly RailSection[], start: string, switches?: Readonly<Record<string, string>>): RailTrack;
 
 // Not exported from this entry, but used by the exports above:
+
+interface BakeRate {
+    readonly num: number;
+    readonly den: number;
+}
 
 type Cell = readonly [number, number, number];
 
@@ -344,6 +397,18 @@ interface Port {
     readonly region: Region;
     readonly tick: number;
     readonly cell: Cell;
+}
+
+interface PoseBakeData {
+    readonly version: number;
+    readonly key: string;
+    readonly rate: BakeRate;
+    readonly first: number;
+    readonly frames: number;
+    readonly bodies: number;
+    readonly words: number;
+    readonly names: readonly string[];
+    readonly data: Float64Array;
 }
 
 type RateLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;

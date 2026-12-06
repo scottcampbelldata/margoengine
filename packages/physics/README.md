@@ -13917,6 +13917,63 @@ followed by seven head words each. Both ports publish in the solver's current si
 World snapshots preserve the commands, spring and axle state, wire motion and arc pulse.
 Coded numeric errors leave the previous car and wire state available.
 
+#### A train on a schedule, and its bake
+
+Give `world.add(rail, { cars, couplers, schedule: { timetable } })` a `RailRun` or `RailTimetable` and every
+car's distance and speed follow it exactly (each car keeps its offset along the train; leave its `speed` out). The
+solver works out the effort that motion needs, the longitudinal train dynamics of Cole (Iwnicki ed., Handbook of
+Railway Vehicle Dynamics, CRC Press 2006, ch. 8): each car needs `m a` less gravity's pull down the grade, powered
+cars (`maxDriveTorque` above 0) share a traction demand and braked cars a brake demand by their capacity, and the
+couplers carry the rest. Each axle's share reaches the rail through the same Polach contact as the free solver, so
+the wheels still creep, slip or slide, and the suspension, sway, roll, pitch, heave, bogies and wheelsets run as
+before. `setControls` is refused while a schedule drives the cars.
+
+Whatever the train cannot deliver is a finding, never clamped: `rail.findings()` lists each stretch of time with its
+`code` (`rail-adhesion` when an axle needs more than its wheels' peak Polach force on that rail, wet or dry;
+`rail-traction` or `rail-brake` past the motors' or brakes' torque; `rail-coupler-tension` or
+`rail-coupler-compression` past a coupler's limit), the timetable `run`, `time` and `until`, the `car` (and `axle` or
+`coupler`), and `required`, `available` and `shortfall` in newtons. A schedule with no findings can be run as
+written.
+
+Couplers take a `type`, which sets their breaking limits unless `tensionLimit` and `compressionLimit` are given:
+`'buffers-and-chain'` (the default: 850 kN, the screw coupling of UIC leaflet 826; 2,000 kN at the buffers, the
+EN 12663-2 wagon proof load), `'knuckle'` (2.891 MN, the 650,000 lbf minimum of an AAR Grade E knuckle, AAR M-211;
+4.448 MN, the 1,000,000 lbf squeeze load of AAR M-1001) and `'link-and-pin'`, which has no published standard, so
+its `slack` and both limits must be given.
+
+`loadRailBake({ cars, couplers, timetable, end, rate })` bakes a scheduled train for picture, sound and cameras.
+Each run is simulated from its own start (cars on the timetable, suspension at rest) on a fresh world at `rate`
+(default 60 frames a second) the first time a time in it is read, and cached; `bake.read(car, time)` gives the car's
+full state at any timetable time, between frames by linear interpolation of its state words, with distance and speed
+exactly the timetable's. The same inputs give the same numbers in any read order. A run with findings throws a
+`failed` MargoError carrying `findings`, so a schedule that cannot be run is never baked. The bake and the world it
+steps on load only when `loadRailBake` is called. `bake.bake(run)` is the run's pose bake (the physics pose-bake
+format: position and rotation, then the car's state words).
+
+```ts
+import { loadRailBake, railTrack, RailRun, RailSolver } from '@margoengine/physics/rail';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const track = railTrack(Array.from({ length: 201 }, (_, i) => ({ centre: [0, 0, 2 * i] })));
+// 15 m/s, braking to a stand over 12 s from t = 2 s.
+const stop = new RailRun({ start: 0, from: 60, speed: 15, changes: [{ at: 2, over: 12, by: -15 }] });
+const cars = [
+  { track, distance: 60, maxBrakeTorque: 12000, maxDriveTorque: 6000 },
+  { track, distance: 45, maxBrakeTorque: 12000, maxDriveTorque: 0 },
+];
+const couplers = [{ front: 0, rear: 1, restDistance: 15, type: 'buffers-and-chain' as const }];
+
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.80665, 0] });
+const rail = new RailSolver();
+world.add(rail, { cars, couplers, schedule: { timetable: stop } });
+world.advance(8 * 60);
+if (rail.read(0).distance !== stop.distance(8) || rail.findings().length) throw new Error('Expected a dry stop on time');
+
+const bake = await loadRailBake({ cars, couplers, timetable: stop, end: 16 });
+const trailing = bake.read(1, 9.5);
+if (trailing.distance !== stop.distance(9.5) - 15) throw new Error('Expected the bake on the timetable');
+```
+
 ### Hanging strap handles
 
 Import `@margoengine/physics/straps` for the strap handles that hang from the rails of a tram, bus or train.

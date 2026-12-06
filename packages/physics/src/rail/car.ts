@@ -221,7 +221,7 @@ export function initCar(words: Float64Array, car: Car) {
   }
 }
 
-function adhesionAt(car: Car, wetness: number): RailAdhesion {
+export function adhesionAt(car: Car, wetness: number): RailAdhesion {
   const { dry, wet } = car;
   return {
     friction: blend(dry.friction, wet.friction, wetness),

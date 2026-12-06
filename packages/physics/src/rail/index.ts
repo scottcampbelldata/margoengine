@@ -29,6 +29,8 @@ import {
   type RailCarState,
 } from './car.js';
 import { railNumber } from './contact.js';
+import type { RailBake, RailBakeOptions } from './bake.js';
+import { followSchedule, makePlan, planSchedule, type Plan, type RailFinding, type RailSchedule } from './scheduled.js';
 import { bindWireKernel, loadWireKernel, type RailWireWorkCounts } from './kernel.js';
 import {
   makeWire,
@@ -55,6 +57,8 @@ export {
   type RailTrackOptions,
 } from './track.js';
 export { RailRun, RailTimetable, type RailRunOptions, type RailSpeedChange } from './schedule.js';
+export type { RailFinding, RailFindingCode, RailSchedule } from './scheduled.js';
+export type { RailBake, RailBakeOptions } from './bake.js';
 export type { RailCarSpec, RailCarState, RailWheelset } from './car.js';
 export type { RailWireWorkCounts, RailWireWorkerWork } from './kernel.js';
 export type { PantographSpec, PantographReading, RailWireReading, RailWireSpec } from './wire.js';
@@ -64,15 +68,38 @@ export const RAIL_CAR_WORDS = CAR_WORDS;
 /** Layout version of the rail car records the rail solver publishes. */
 export const RAIL_CAR_LAYOUT = 1;
 
-/** A sprung wagon connection with separate tension and buffer compression. */
+/**
+ * How two cars are coupled. Each type gives the coupler's breaking limits, from its standard:
+ * - `'buffers-and-chain'` (European screw coupling and side buffers, the default): tension 850 kN, the standard screw
+ *   coupling of UIC leaflet 826 (2004); compression 2000 kN, the longitudinal proof load at the buffers of EN 12663-2
+ *   (2010) for wagon bodies.
+ * - `'knuckle'` (AAR, North America): tension 2.891 MN, the 650,000 lbf minimum ultimate strength of an AAR Grade E
+ *   knuckle (AAR Manual of Standards M-211); compression 4.448 MN, the 1,000,000 lbf squeeze load of AAR M-1001.
+ * - `'link-and-pin'` (19th century): no published standard, so its slack and both limits must be given.
+ */
+export type RailCouplerType = 'buffers-and-chain' | 'knuckle' | 'link-and-pin';
+
+const COUPLER_LIMITS: Record<RailCouplerType, { tension?: number; compression?: number }> = {
+  'buffers-and-chain': { tension: 850e3, compression: 2e6 },
+  knuckle: { tension: 650000 * 4.4482216152605, compression: 1e6 * 4.4482216152605 },
+  'link-and-pin': {},
+};
+
+/** A sprung wagon connection with separate tension and buffer compression, and its breaking limits. */
 export interface RailCoupler {
   readonly front: number;
   readonly rear: number;
   readonly restDistance: number;
+  /** Default `'buffers-and-chain'`; sets the limits below unless they are given. */
+  readonly type?: RailCouplerType;
   readonly slack?: number;
   readonly tensionStiffness?: number;
   readonly bufferStiffness?: number;
   readonly damping?: number;
+  /** Most pull the coupler holds, N. Default from `type`. */
+  readonly tensionLimit?: number;
+  /** Most push the buffers or coupler take, N. Default from `type`. */
+  readonly compressionLimit?: number;
 }
 
 /**
@@ -92,6 +119,13 @@ export interface RailSolverParams {
   readonly cars: readonly RailCarSpec[];
   readonly couplers?: readonly RailCoupler[];
   readonly wire?: RailWireSpec;
+  /**
+   * Scheduled mode: every car's distance and speed follow this timetable exactly (each keeps its offset from the
+   * timetable's distance at `at`, and its `speed` must be left out or equal the timetable's). The solver works out the
+   * drive and brake effort and simulates everything else; {@link RailSolver.findings} lists what the cars cannot
+   * deliver. `setControls` is refused in this mode.
+   */
+  readonly schedule?: RailSchedule;
 }
 
 /**
@@ -113,6 +147,7 @@ interface Running {
   readonly candidateCars: Region;
   readonly candidateWire?: Region;
   readonly rate: RateLevel;
+  readonly plan?: Plan;
 }
 
 function makeCoupler(spec: RailCoupler, cars: readonly Car[]): Required<RailCoupler> {
@@ -120,14 +155,25 @@ function makeCoupler(spec: RailCoupler, cars: readonly Car[]): Required<RailCoup
     rear = cars[spec.rear];
   if (!front || !rear || front === rear || front.track !== rear.track || front.distance <= rear.distance)
     throw new MargoError('state', 'Use a leading and trailing car on the same surveyed route for a coupler.');
+  const type = spec.type ?? 'buffers-and-chain';
+  const limits = COUPLER_LIMITS[type];
+  if (!limits) throw new MargoError('state', "Choose a coupler type of 'buffers-and-chain', 'knuckle' or 'link-and-pin'.");
+  const given = (value: number | undefined, fallback: number | undefined, what: string) => {
+    if (value === undefined && fallback === undefined)
+      throw new MargoError('state', `Give a ${type} coupler its ${what}; it has no standard value.`);
+    return railNumber((value ?? fallback)!, `coupler ${what}`, 0);
+  };
   return {
     front: spec.front,
     rear: spec.rear,
+    type,
     restDistance: railNumber(spec.restDistance, 'distance between coupled car centres', Number.MIN_VALUE),
-    slack: railNumber(spec.slack ?? 0.03, 'coupler slack travel', 0),
+    slack: given(spec.slack, type === 'link-and-pin' ? undefined : 0.03, 'slack'),
     tensionStiffness: railNumber(spec.tensionStiffness ?? 450000, 'draft gear stiffness', 0),
     bufferStiffness: railNumber(spec.bufferStiffness ?? 820000, 'buffer stiffness', 0),
     damping: railNumber(spec.damping ?? 21000, 'coupler damping', 0),
+    tensionLimit: given(spec.tensionLimit, limits.tension, 'tension limit'),
+    compressionLimit: given(spec.compressionLimit, limits.compression, 'compression limit'),
   };
 }
 
@@ -253,8 +299,17 @@ export class RailSolver implements Solver<RailSolverParams> {
       throw new MargoError('state', 'Use RailSolver.load(world.memory) to simulate a contact wire.');
     if (this.threads > 1 && !params.wire)
       throw new MargoError('state', 'Configure a catenary to use railway workers or choose threads: 1.');
-    const cars = params.cars.map((spec) => carOf(spec, host.gravity));
+    const schedule = params.schedule;
+    const start = schedule && makePlan(schedule, params.cars.map((c) => c?.distance), []);
+    const cars = params.cars.map((spec) => {
+      if (!start) return carOf(spec, host.gravity);
+      const speed = start.timetable.speed(start.at);
+      if (spec?.speed !== undefined && spec.speed !== speed)
+        throw new MargoError('state', "Leave a scheduled rail car's speed out or set it to the timetable's speed.");
+      return carOf({ ...spec, speed }, host.gravity);
+    });
     const couplers = params.couplers?.map((spec) => makeCoupler(spec, cars)) ?? [];
+    const plan = schedule && makePlan(schedule, cars.map((c) => c.distance), couplers);
     const all = new Set<string>();
     for (const { front, rear } of couplers) {
       const pair = `${front}:${rear}`;
@@ -272,7 +327,7 @@ export class RailSolver implements Solver<RailSolverParams> {
       const rate = stableLevel(cars, couplers, wire);
       const candidateCars = host.allocate('candidate-cars', region.byteLength, 'f64', RAIL_CAR_LAYOUT);
       const candidateWire = wire && host.allocate('candidate-wire', wire.region.byteLength, 'f64', wire.region.layout);
-      const state = { host, cars, couplers, region, wire, rate, candidateCars, candidateWire };
+      const state = { host, cars, couplers, region, wire, rate, candidateCars, candidateWire, plan };
       const table = this.table(state);
       for (let i = 0; i < cars.length; i++) initCar(this.carRow(table, i), cars[i]!);
       this.work = undefined;
@@ -299,7 +354,12 @@ export class RailSolver implements Solver<RailSolverParams> {
     const accepted = this.table(state);
     const table = regionWords(host.memory, candidateCars) as Float64Array;
     table.set(accepted);
-    solveCouplers(state, table);
+    const plan = state.plan;
+    const rows = (i: number) => this.carRow(table, i);
+    // Timetable seconds at the end of this step.
+    const time = plan ? plan.at + (context.tick + 1) / rateOf(context.level) : 0; // float division: tick to seconds
+    if (plan) planSchedule(plan, cars, state.couplers, rows, host.gravity, time);
+    else solveCouplers(state, table);
     let work: RailWireWorkCounts | undefined;
     const acceptedWire = wire && (regionWords(host.memory, wire.region) as Float64Array);
     const stagedWire = candidateWire && (regionWords(host.memory, candidateWire) as Float64Array);
@@ -311,6 +371,7 @@ export class RailSolver implements Solver<RailSolverParams> {
       const car = cars[i]!;
       stepCar(this.carRow(table, i), car, host.gravity, water ? water[car.wetnessWord]! : car.wetness, dt);
     }
+    if (plan) followSchedule(plan, cars, rows, (car) => (water ? water[car.wetnessWord]! : car.wetness), time);
     if (!table.every(Number.isFinite) || (stagedWire && !stagedWire.every(Number.isFinite)))
       throw new MargoError('state', 'Railway forces exceed finite range. Reduce the loads, speeds or stiffness.');
     accepted.set(table);
@@ -340,6 +401,8 @@ export class RailSolver implements Solver<RailSolverParams> {
   setControls(index: number, { drive = 0, brake = 0 }: RailControls): void {
     const state = this.running();
     this.car(state, index);
+    if (state.plan)
+      throw new MargoError('state', 'A scheduled rail solver sets its own drive and brake; change the timetable instead.');
     const torque = railNumber(drive, 'rail drive command', -1, 1);
     const braking = railNumber(brake, 'rail brake command', 0, 1);
     const row = this.carRow(this.table(state), index);
@@ -350,6 +413,14 @@ export class RailSolver implements Solver<RailSolverParams> {
   read(index: number): RailCarState {
     const state = this.running();
     return readCar(this.carRow(this.table(state), index), this.car(state, index));
+  }
+
+  /**
+   * What a scheduled train could not deliver so far, oldest first: each a stretch of time, a car and a shortfall
+   * (empty when the schedule can be run, and always empty without a schedule).
+   */
+  findings(): readonly RailFinding[] {
+    return (this.running().plan?.findings ?? []).map((f) => ({ ...f }));
   }
 
   readWire(arclength: number): RailWireReading {
@@ -402,4 +473,18 @@ export class RailSolver implements Solver<RailSolverParams> {
     if (!Number.isSafeInteger(index) || !car) throw new MargoError('state', 'Choose a configured rail car index.');
     return car;
   }
+}
+
+/**
+ * A deterministic bake of a scheduled train ({@link RailBake}): each run simulated from its own start on first read and
+ * cached, so picture, sound and cameras read any car's state at any time. Loads the bake and the physics world it steps
+ * on only when called.
+ * @throws MargoError for a missing timetable, cars or end; reading a run the train cannot deliver throws a `failed`
+ * MargoError carrying its findings.
+ */
+export async function loadRailBake(options: RailBakeOptions, signal?: AbortSignal): Promise<RailBake> {
+  signal?.throwIfAborted();
+  const { RailBake } = await import('./bake.js');
+  signal?.throwIfAborted();
+  return new RailBake(options);
 }

@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { loadRailBake, RailRun, RailSolver, RailTimetable, railTrack } from '@margoengine/physics/rail';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const RATE = { num: 60, den: 1 };
+const GRAVITY = [0, -9.80665, 0];
+const track = railTrack(Array.from({ length: 301 }, (_, i) => ({ centre: [0, 0, 2 * i] })));
+// A car with brakes strong enough that only the rail limits the stop (12 kN m on each of four 0.35 m wheels).
+const car = (distance, extra = {}) => ({ track, distance, maxBrakeTorque: 12000, maxDriveTorque: 6000, ...extra });
+// 15 m/s, then braking to a stand over 12 s: peak deceleration 1.5 * 15 / 12 = 1.875 m/s^2.
+const stop = new RailRun({ start: 0, from: 60, speed: 15, changes: [{ at: 2, over: 12, by: -15 }] });
+
+function run(params, seconds) {
+  const world = new PhysicsWorld({ rate: RATE, gravity: GRAVITY });
+  const rail = new RailSolver();
+  world.add(rail, params);
+  world.advance(seconds * 60);
+  return rail;
+}
+
+test('R-b: a scheduled car follows its run exactly on dry rail and the wheels roll with it', () => {
+  const rail = run({ cars: [car(60)], schedule: { timetable: stop } }, 8);
+  const state = rail.read(0);
+  assert.equal(state.distance, stop.distance(8));
+  assert.equal(state.speed, stop.speed(8));
+  assert.deepEqual(rail.findings(), []);
+  for (const w of state.wheelsets) assert.ok(Math.abs(w.angularVelocity * 0.35 - state.speed) < 0.05 * state.speed);
+  assert.ok(state.longitudinalForce < 0, 'the brakes, through the wheels, slow the car');
+  assert.throws(() => rail.setControls(0, { brake: 1 }), /scheduled/);
+});
+
+test('R-b: braking harder than wet rail allows is a coded finding naming run, time, car and shortfall', () => {
+  const wet = run({ cars: [car(60, { wetness: 1 })], schedule: { timetable: stop } }, 14);
+  const findings = wet.findings().filter((f) => f.code === 'rail-adhesion');
+  assert.ok(findings.length > 0, 'the wet stop is caught');
+  const f = findings[0];
+  assert.equal(f.run, 0);
+  assert.equal(f.car, 0);
+  assert.ok(f.time > 2 && f.until < 14 && f.until >= f.time);
+  assert.ok(f.shortfall > 0 && f.required < 0 && Math.abs(f.required) - f.available === f.shortfall);
+  // Never clamped: the car still stands where the timetable says.
+  assert.equal(wet.read(0).distance, stop.distance(14));
+});
+
+test('R-b: couplers carry the traction to unpowered cars and a weak coupler is a finding; types set limits', () => {
+  const pull = new RailRun({ start: 0, from: 100, speed: 0, changes: [{ at: 0, over: 10, by: 10 }] });
+  const cars = [car(100), car(85, { maxDriveTorque: 0 }), car(70, { maxDriveTorque: 0 })];
+  const couplers = [
+    { front: 0, rear: 1, restDistance: 15, tensionLimit: 30000 },
+    { front: 1, rear: 2, restDistance: 15 },
+  ];
+  const rail = run({ cars, couplers, schedule: { timetable: pull } }, 6);
+  const tension = rail.findings().filter((f) => f.code === 'rail-coupler-tension');
+  assert.ok(tension.length === 1 && tension[0].coupler === 0 && tension[0].available === 30000);
+  assert.ok(rail.read(1).couplerForce > 0, 'the trailing car is pulled');
+  assert.throws(
+    () => run({ cars: cars.slice(0, 2), couplers: [{ front: 0, rear: 1, restDistance: 15, type: 'link-and-pin' }] }, 0),
+    /link-and-pin coupler its slack/,
+  );
+});
+
+test('R-b: the per-run bake reads any time in any order, exact along the track, and refuses a schedule it cannot run', async () => {
+  const timetable = new RailTimetable([stop, new RailRun({ start: 20, from: 400, speed: 0, changes: [{ at: 21, over: 8, by: 8 }] })]);
+  const bake = await loadRailBake({ cars: [car(60), car(45)], couplers: [{ front: 0, rear: 1, restDistance: 15 }], timetable, end: 26 });
+  const late = bake.read(1, 24.31);
+  const early = bake.read(0, 5.017);
+  assert.deepEqual(bake.read(1, 24.31), late);
+  assert.equal(early.distance, timetable.distance(5.017));
+  assert.equal(late.distance, timetable.distance(24.31) - 15);
+  assert.equal(late.speed, timetable.speed(24.31));
+  const again = await loadRailBake({ cars: [car(60), car(45)], couplers: [{ front: 0, rear: 1, restDistance: 15 }], timetable, end: 26 });
+  assert.deepEqual(again.read(0, 5.017), early);
+  const wet = await loadRailBake({ cars: [car(60, { wetness: 1 })], timetable: stop, end: 14 });
+  assert.throws(() => wet.read(0, 1), (e) => e.code === 'failed' && e.findings.some((f) => f.code === 'rail-adhesion'));
+});

@@ -122,6 +122,16 @@ readers and the film's copies (`last-train-line.js` `CHAINAGE_RUNS`/`frontChaina
 KB-SOUND-ONESOURCE1) moved onto the API; (d) a `check:merge` gate: nothing outside `packages/physics/src/rail` imports
 the track or schedule internals, films do not import the run maths, and a pattern scan as a second net.
 
+### Rail merge status (the building lane updates this at each landing)
+
+| Landing | Status |
+| --- | --- |
+| (a) one track: `RailTrack` in physics/rail, `RailRoute` deleted | done, 31b48b0aac |
+| (b1) scheduled `RailSolver` (`schedule`), coded findings (`rail-adhesion`, `rail-traction`, `rail-brake`, `rail-coupler-tension`, `rail-coupler-compression`), coupler types with standard limits, `loadRailBake` per-run bake | done |
+| (b2) general running gear: any number of bogies and axles, per-axle drive and brake, gauge presets, rack drive, articulated units; library specs fail closed on a missing value | next |
+| (c) cinematic readers and the film's copies on the API | todo |
+| (d) `check:merge` gate and pattern scan | todo |
+
 ### What the rail system must cover (Scott, 2026-12-05: Orient Express, Old West, the Rockies), as data with tests
 
 - Gauge as a parameter: standard, narrow, broad.
