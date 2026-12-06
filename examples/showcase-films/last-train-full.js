@@ -465,6 +465,14 @@ export function fullFilm(cut = fullCut()) {
     id: 'last-train-full',
     folder: 'Last Train',
     master: 'examples/showcase-films/last-train-master.shot.json',
+    // The library files the film loads (tools/shot/film.mjs refuses a render that misses one, docs/shots.md).
+    library: [
+      'alpine-railway/train/train-film/train-lod0.glb',
+      'alpine-railway/train/train-film/consist.json',
+      'alpine-railway/train/train-film/rail-spec.json',
+      'alpine-railway/valley/valley-film/',
+      'alpine-railway/valley/textures/',
+    ],
     shots: [
       ...shots.map((c) => ({ name: c.name, seconds: c.seconds, query: { cut: c.name } })),
       ...PROBES.map(([name]) => ({

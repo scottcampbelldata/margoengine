@@ -183,9 +183,10 @@ test('documentary grammar: every film shot runs 4 to 8.5 s and neighbours change
   for (const camera of ['S1', 'S2', 'W1', 'W2', 'P1', 'H1', 'L1', 'M1', 'V2w', 'V2u', 'V2c', 'V3w', 'V3c'])
     assert.ok(STYLE[camera], camera);
   // A moving camera: every added camera in last-train.js reads its seconds into the span (u) or the train's moving front.
+  // Its body may start on the next line, where the formatter wraps a long arrow (697010e31b).
   const source = readFileSync(here('last-train.js'), 'utf8');
   for (const camera of ['S1', 'S2', 'W1', 'W2', 'P1', 'H1', 'L1', 'M1', 'V2w', 'V2u', 'V2c', 'V3w', 'V3c']) {
-    const line = source.match(new RegExp(`\\n    ${camera}: \\(t, frames, u\\) => [^\\n]*`))?.[0];
+    const line = source.match(new RegExp(`\\n    ${camera}: \\(t, frames, u\\) =>\\s+[^\\n]+`))?.[0];
     assert.ok(line, `${camera} takes (t, frames, u)`);
   }
 });
