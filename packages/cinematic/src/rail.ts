@@ -6,7 +6,7 @@
 // suspension's deflection (millimetres) is left out: the bogie frame stays on its wheelsets.
 import { cos, sin } from '@margoengine/math/pinned';
 import { conjugateQuaternion, multiplyQuaternions, rotateByQuaternion, rotationToQuaternion } from '@margoengine/math/quat';
-import { RailTrack, type RailFrame } from '@margoengine/physics/rail';
+import { RailTrack, type RailBake, type RailCarState, type RailFrame } from '@margoengine/physics/rail';
 import { type RideOptions, VehicleRide } from './ride.js';
 
 /** What a {@link RailConsist} runs on: a physics/rail `RailRun` or `RailTimetable`, or anything with the same queries. */
@@ -30,13 +30,21 @@ export interface RailVehicle {
   origin?: number;
 }
 
-/** Settings of a {@link RailConsist}. */
+/** Settings of a {@link RailConsist}: a `bake` to pose from the rail solver's state, or a `run` with `vehicles`. */
 export interface RailConsistOptions {
-  track: RailTrack;
+  /** With a `bake`, its cars' track (default) or the same track. */
+  track?: RailTrack;
+  /**
+   * The rail solver's state, the one source of the train's motion (`loadRailBake` from `@margoengine/physics/rail`):
+   * vehicle k is the bake's car k, its geometry from that car's spec, and every body, bogie and wheelset poses from
+   * the car's solved state (heave, sway, roll, pitch, bogie heave, sway and yaw, wheel spin). `vehicles`, `run` and
+   * `ride` are not given with it.
+   */
+  bake?: RailBake;
   /** The vehicles, any order; positions are along the train from its reference point. */
-  vehicles: readonly RailVehicle[];
+  vehicles?: readonly RailVehicle[];
   /** How the reference point moves: a RailRun, a RailTimetable or anything with its distance, speed and acceleration. */
-  run: RailMotion;
+  run?: RailMotion;
   /** The car bodies' ride ({@link VehicleRide}'s options; vehicle k's seed is `seed + k`), or null for none. Default `{}`. */
   ride?: Omit<RideOptions, 'vehicle'> | null;
 }
@@ -149,8 +157,41 @@ export class RailConsist {
   private readonly specs: { bogies: number[]; axles: number[]; radius: number; origin: number }[];
   private readonly run: RailMotion;
   private readonly start: number;
+  private readonly bake?: RailBake;
+  /** Bake mode: each car's bogies (from its centre, declared order) and each bogie's axles (from its centre) and radii. */
+  private readonly gear: { at: number; axles: { at: number; radius: number }[] }[][] = [];
+  private readonly heights: number[] = [];
   /** @throws RangeError for a missing track, run or vehicle, or a vehicle out of range. */
   constructor(options: RailConsistOptions) {
+    const { bake } = options ?? ({} as RailConsistOptions);
+    if (bake) {
+      if (options.vehicles || options.run || options.ride !== undefined)
+        throw new RangeError('Invalid rail consist; a bake gives the vehicles and their motion, so pass no vehicles, run or ride');
+      const track = bake.cars?.[0]?.track;
+      if (!(track instanceof RailTrack) || (options.track !== undefined && options.track !== track) || bake.cars.some((c) => c.track !== track))
+        throw new RangeError("Invalid rail consist; pose a bake whose cars run on one RailTrack (the consist's track, when given)");
+      this.track = track;
+      this.bake = bake;
+      this.run = bake.timetable;
+      this.start = bake.timetable.start;
+      this.specs = [];
+      for (const car of bake.cars) {
+        this.gear.push(car.bogies.map((b) => ({ at: b.at, axles: b.axles.map((a) => ({ at: a.at, radius: a.wheelRadius })) })));
+        this.heights.push(car.centreHeight);
+      }
+      this.vehicles = this.gear.map((bogies) => ({
+        body: part(),
+        bogies: bogies.map(part),
+        wheelsets: bogies.map((b) => b.axles.map(wheelset)),
+        ride: null,
+        distance: 0,
+        cant: 0,
+        roll: 0,
+        felt: new Float64Array(3),
+        lateral: 0,
+      }));
+      return;
+    }
     const { track, vehicles, run, ride = {} } = options ?? ({} as RailConsistOptions);
     if (
       !(track instanceof RailTrack) ||
@@ -160,9 +201,9 @@ export class RailConsist {
     )
       throw new RangeError('Invalid rail consist; pass a RailTrack, a run (a RailRun or RailTimetable) and one or more vehicles');
     this.track = track;
-    this.run = run;
-    this.start = Number.isFinite(run.start) ? (run.start as number) : 0;
-    this.specs = vehicles.map((v) => {
+    this.run = run as RailMotion;
+    this.start = Number.isFinite(run!.start) ? (run!.start as number) : 0;
+    this.specs = vehicles!.map((v) => {
       const bogies = Array.from(v?.bogies ?? [], Number),
         axles = Array.from(v?.axles ?? [1.25, -1.25], Number),
         radius = v?.wheelRadius ?? 0.46,
@@ -210,6 +251,7 @@ export class RailConsist {
    */
   at(time: number): this {
     if (!(time >= this.start && time < Infinity)) throw new RangeError('Invalid consist time; pass seconds from the run start on');
+    if (this.bake) return this.solved(time);
     const s = this.run.distance(time),
       v = this.run.speed(time),
       a = this.run.acceleration(time);
@@ -274,6 +316,82 @@ export class RailConsist {
           w.acceleration.set(mw.acceleration);
           w.spin = turn;
           w.spinRate = v / spec.radius;
+        });
+      });
+    });
+    return this;
+  }
+  /** Bake mode: every vehicle from its car's solved state at `time`. */
+  private solved(time: number): this {
+    const bake = this.bake!,
+      a = bake.timetable.acceleration(time);
+    this.gear.forEach((bogies, k) => {
+      const state: RailCarState = bake.read(k, time),
+        out = this.vehicles[k] as { -readonly [K in keyof RailVehiclePose]: RailVehiclePose[K] },
+        body = out.body,
+        s = state.distance,
+        v = state.speed,
+        y = state.up,
+        z = state.forward,
+        x = cross(y, z),
+        m = this.motion(s, v, a);
+      if (k === 0) {
+        this.time = time;
+        this.distance = s;
+        this.speed = v;
+        this.acceleration = a;
+        this.braking = v * a < 0;
+        this.deceleration = this.braking ? Math.abs(a) : 0;
+      }
+      // The body's origin at rail level: its centre less the centre height along the body's own up.
+      const h = this.heights[k]!;
+      pose(body, [0, 1, 2].map((n) => state.position[n] - h * y[n]), x, y, z);
+      body.velocity.set(m.velocity);
+      body.acceleration.set(m.acceleration);
+      const g = [-m.acceleration[0], -G - m.acceleration[1], -m.acceleration[2]];
+      out.felt.set([dot(g, x), dot(g, y), dot(g, z)]);
+      const level = Math.hypot(z[0], z[2]) > 0 ? [z[2], 0, -z[0]] : [1, 0, 0];
+      out.distance = s;
+      out.cant = state.cant;
+      out.roll = Math.atan2(x[1], dot(x, unit(level)) || 1e-12);
+      out.lateral = out.felt[0];
+      let wheel = 0;
+      bogies.forEach((b, i) => {
+        const bogie = out.bogies[i]!,
+          f = this.track.at(s + b.at),
+          left = [-f.right[0], -f.right[1], -f.right[2]],
+          yaw = state.bogieYaw[i]!,
+          c = cos(yaw),
+          sn = sin(yaw),
+          // The bogie frame swivels on its pivot: + yaw turns its front to the left.
+          fz = [0, 1, 2].map((n) => f.forward[n] * c + left[n] * sn),
+          fx = [0, 1, 2].map((n) => left[n] * c - f.forward[n] * sn),
+          o = [0, 1, 2].map((n) => f.position[n] + f.up[n] * state.bogieHeave[i]! + left[n] * state.bogieSway[i]!),
+          mb = this.motion(s + b.at, v, a);
+        pose(bogie, o, fx, f.up, fz, body);
+        bogie.velocity.set(mb.velocity);
+        bogie.acceleration.set(mb.acceleration);
+        b.axles.forEach((axle, j) => {
+          const w = out.wheelsets[i]![j] as { -readonly [K in keyof RailWheelsetPart]: RailWheelsetPart[K] },
+            solved = state.wheelsets[wheel++]!,
+            along = s + b.at + axle.at,
+            t = this.track.at(along),
+            turn = solved.angle,
+            c2 = cos(turn),
+            s2 = sin(turn),
+            mw = this.motion(along, v, a);
+          pose(
+            w,
+            [0, 1, 2].map((n) => t.position[n] + t.up[n] * (axle.radius + solved.heave)),
+            [-t.right[0], -t.right[1], -t.right[2]],
+            [0, 1, 2].map((n) => t.up[n] * c2 + t.forward[n] * s2),
+            [0, 1, 2].map((n) => t.forward[n] * c2 - t.up[n] * s2),
+            bogie,
+          );
+          w.velocity.set(mw.velocity);
+          w.acceleration.set(mw.acceleration);
+          w.spin = turn;
+          w.spinRate = solved.angularVelocity;
         });
       });
     });

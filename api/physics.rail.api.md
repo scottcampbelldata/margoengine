@@ -59,6 +59,7 @@ export class RailBake {
     readonly timetable: RailTimetable;
     readonly end: number;
     readonly rate: BakeRate;
+    readonly cars: readonly RailCarSpec[];
     constructor(options: RailBakeOptions);
     read(car: number, time: number): RailCarState;
     bake(index: number): PoseBakeData;

@@ -393,3 +393,42 @@ test('grade reads the climb per metre of plan distance, positive uphill, and rej
   assert.throws(() => track.grade(10, 0), RangeError);
   assert.throws(() => track.grade(Number.NaN), RangeError);
 });
+
+test('R-c: a consist posed from the rail solver bake: bodies carry the solved roll and pitch, wheels the solved spin', async () => {
+  const { loadRailBake, RAIL_EXAMPLE_CAR, railTrack } = await import('@margoengine/physics/rail');
+  // A 120 m radius curve, entered at 10 m/s and braked to 6 m/s.
+  const track = railTrack(
+    Array.from({ length: 151 }, (_, i) => {
+      const a = (2 * i) / 120;
+      return { centre: [120 * (1 - Math.cos(a)), 0, 120 * Math.sin(a)] };
+    }),
+  );
+  const run = new RailRun({ start: 0, from: 60, speed: 10, changes: [{ at: 0.5, over: 3, by: -4 }] });
+  // The example car with 8 kN m of brake on each axle, enough for the stop on dry rail.
+  const bogies = RAIL_EXAMPLE_CAR.bogies.map((b) => ({ ...b, axles: b.axles.map((a) => ({ ...a, brakeTorque: 8000 })) }));
+  const cars = [60, 45].map((distance) => ({ ...RAIL_EXAMPLE_CAR, bogies, track, distance }));
+  const bake = await loadRailBake({ cars, couplers: [{ front: 0, rear: 1, restDistance: 15 }], timetable: run, end: 4 });
+  const consist = new RailConsist({ bake });
+  assert.throws(() => new RailConsist({ bake, run }), /pass no vehicles, run or ride/);
+  for (const t of [0.5, 2, 3.7]) {
+    consist.at(t);
+    for (let k = 0; k < 2; k++) {
+      const state = bake.read(k, t),
+        pose = consist.vehicles[k];
+      // The body's centre is the solver's, its up the solver's (roll and pitch on its springs).
+      const centre = [0, 1, 2].map((n) => pose.body.position[n] + 1.05 * state.up[n]);
+      for (let n = 0; n < 3; n++) near(centre[n], state.position[n], 1e-9, 'body centre');
+      const up = rotate([0, 1, 0], pose.body.quaternion);
+      for (let n = 0; n < 3; n++) near(up[n], state.up[n], 1e-9, 'body up');
+      assert.equal(pose.bogies.length, 2);
+      assert.equal(pose.wheelsets.flat().length, 4);
+      pose.wheelsets.flat().forEach((w, j) => assert.equal(w.spin, state.wheelsets[j].angle));
+      assert.equal(pose.distance, state.distance);
+    }
+    assert.equal(consist.distance, run.distance(t));
+  }
+  // The solver leans the body out of the curve: a roll the track's cant (0 here) does not give.
+  consist.at(0.5);
+  assert.ok(Math.abs(consist.vehicles[0].roll) > 1e-4);
+  assert.equal(consist.vehicles[0].ride, null);
+});

@@ -38,8 +38,10 @@ export class RailBake {
   readonly timetable: RailTimetable;
   readonly end: number;
   readonly rate: BakeRate;
+  /** The cars' specs as given, the one source of their geometry for posing (`@margoengine/cinematic/rail` RailConsist). */
+  readonly cars: readonly RailCarSpec[];
   private readonly options: RailBakeOptions;
-  private readonly cars: readonly Car[];
+  private readonly built: readonly Car[];
   /** Each car's first word in a solver's car table. */
   private readonly records: readonly number[];
   private readonly offsets: readonly number[];
@@ -57,17 +59,18 @@ export class RailBake {
     this.end = end;
     this.rate = rate;
     this.options = { ...options, rate, gravity };
-    this.cars = options.cars.map((c) => carOf(c, gravity as [number, number, number]));
+    this.cars = options.cars;
+    this.built = options.cars.map((c) => carOf(c, gravity as [number, number, number]));
     let words = 0;
-    this.records = this.cars.map((c) => (words += c.words) - c.words);
+    this.records = this.built.map((c) => (words += c.words) - c.words);
     const lead = this.timetable.distance(this.timetable.start);
-    this.offsets = this.cars.map((c) => c.distance - lead);
+    this.offsets = this.built.map((c) => c.distance - lead);
     poseBake({ key: '0'.repeat(16), rate, first: 0, frames: 1, bodies: 1, words: POSE_WORDS, names: [], data: new Float64Array(POSE_WORDS) });
   }
 
   /** Car `car`'s state at timetable time `time`, from the bake of the run the train is on then. */
   read(car: number, time: number): RailCarState {
-    const spec = this.cars[car];
+    const spec = this.built[car];
     if (!Number.isSafeInteger(car) || !spec) throw new MargoError('state', 'Choose a configured rail car index.');
     if (!(time >= this.timetable.start && time <= this.end))
       throw new MargoError('state', `Read a rail bake between ${this.timetable.start} and ${this.end} seconds.`);
@@ -98,8 +101,8 @@ export class RailBake {
       couplers,
       schedule: { timetable: this.timetable, at: run.start },
     });
-    const n = this.cars.length,
-      most = Math.max(...this.cars.map((c) => c.words)),
+    const n = this.built.length,
+      most = Math.max(...this.built.map((c) => c.words)),
       W = POSE_WORDS + most,
       data = new Float64Array(frames * n * W),
       basis = new Array<number>(9);
@@ -116,7 +119,7 @@ export class RailBake {
           length = Math.hypot(q[0], q[1], q[2], q[3]);
         data.set(state.position, at);
         for (let k = 0; k < 4; k++) data[at + 3 + k] = q[k]! / length; // float division: normalise
-        data.set(table.subarray(this.records[i]!, this.records[i]! + this.cars[i]!.words), at + POSE_WORDS);
+        data.set(table.subarray(this.records[i]!, this.records[i]! + this.built[i]!.words), at + POSE_WORDS);
       }
     }
     const findings: readonly RailFinding[] = rail.findings();

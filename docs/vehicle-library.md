@@ -129,7 +129,8 @@ the track or schedule internals, films do not import the run maths, and a patter
 | (a) one track: `RailTrack` in physics/rail, `RailRoute` deleted | done, 31b48b0aac |
 | (b1) scheduled `RailSolver` (`schedule`), coded findings (`rail-adhesion`, `rail-traction`, `rail-brake`, `rail-coupler-tension`, `rail-coupler-compression`), coupler types with standard limits, `loadRailBake` per-run bake | done |
 | (b2) general running gear: any number of bogies and axles, per-axle drive and brake, coupled drivers (side rods), gauge presets, rack drive, articulated units; library specs fail closed on a missing value (`RAIL_EXAMPLE_CAR` for tests and examples) | done |
-| (c) cinematic readers and the film's copies on the API | next |
+| (c1) `RailConsist` poses from the solver's bake (`new RailConsist({ bake })`): bodies, bogies and wheelsets from each car's solved state, geometry from its spec, no procedural `VehicleRide` | done |
+| (c2) Last Train on the API: its consist as cited `RailCarSpec`s, its timetable as JSON, `CHAINAGE_RUNS`/`frontChainage` deleted, the sound's crossings, walks, doors and squeal on the API (KB-SOUND-ONESOURCE1), the `run` and `ride` mode of `RailConsist` removed | next: needs a cited physical spec for the film's locomotive and carriages (fail-closed specs refuse made-up masses, suspension and torques) |
 | (d) `check:merge` gate and pattern scan | todo |
 
 ### What the rail system must cover (Scott, 2026-12-05: Orient Express, Old West, the Rockies), as data with tests

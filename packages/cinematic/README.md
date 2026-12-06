@@ -444,6 +444,28 @@ console.log(carriage.body.position, carriage.body.quaternion, carriage.ride?.rol
 console.log(carriage.bogies[0].local.position, carriage.wheelsets[0][1].local.quaternion);
 ```
 
+To pose a train from the rail solver, the one source of its motion, give `RailConsist` a bake instead of `vehicles`, a
+`run` and a `ride`: `new RailConsist({ bake })` with `loadRailBake` from `@margoengine/physics/rail`. Vehicle k is the
+bake's car k and its bogies and axles come from that car's spec; each body poses from the car's solved state (its
+centre, and its up and forward with the roll and pitch the suspension gives), each bogie from its solved heave, sway
+and yaw, and each wheelset from its solved heave and spin (`spin` is the wheel's own angle, so a slipping wheel shows
+it). The bake runs the schedule exactly, so `distance`, `speed`, `braking` and `deceleration` are the timetable's;
+`felt` is gravity less the track motion's acceleration in the solved body axes. `ride` is null: the procedural
+`VehicleRide` roll, pitch and vibration of the `run` mode are replaced by the solver's dynamics (the body rolls on its
+secondary springs out of a curve, pitches under braking and rides each rail joint), which is why the two modes give
+different body poses for the same run.
+
+```ts
+import {RailConsist} from 'margoengine/cinematic/rail';
+import {loadRailBake, RAIL_EXAMPLE_CAR, RailRun, railTrack} from 'margoengine/physics/rail';
+const track = railTrack(Array.from({length: 151}, (_, i) => ({centre: [0, 0, 2 * i]})));
+const run = new RailRun({start: 0, from: 60, speed: 10});
+const cars = [60, 45].map((distance) => ({...RAIL_EXAMPLE_CAR, track, distance}));
+const bake = await loadRailBake({cars, couplers: [{front: 0, rear: 1, restDistance: 15}], timetable: run, end: 3});
+const train = new RailConsist({bake}).at(2.5);
+console.log(train.vehicles[1].body.position, train.vehicles[1].wheelsets[0][0].spin);
+```
+
 | `RailTrack` option | Default | Meaning |
 | --- | --- | --- |
 | `points` | required | Top of rail on the centreline, two or more `[x, y, z]` (+y up), any spacing. |
