@@ -20,7 +20,8 @@ function rig(samples) {
   };
   c.encoder.beginRenderPass = (descriptor) => {
     const pass = begin(descriptor);
-    if (descriptor.colorAttachments?.length === 3) {
+    // The surface pass: colour, foam, reactive and the water-surface mask (26c7bc309d added the fourth).
+    if (descriptor.colorAttachments?.length === 4) {
       output = (descriptor.colorAttachments[1].resolveTarget ?? descriptor.colorAttachments[1].view).texture;
     }
     return {
@@ -58,7 +59,7 @@ test('water confines its surface draw to an offset view viewport and scissor', (
     draws = [];
   h.context.encoder.beginRenderPass = (descriptor) => {
     const pass = begin(descriptor);
-    if (descriptor.colorAttachments?.length !== 3) return pass;
+    if (descriptor.colorAttachments?.length !== 4) return pass;
     const record = {};
     draws.push(record);
     return {
@@ -109,6 +110,9 @@ for (const samples of [1, 4]) {
       const a = h.frame('a'),
         b = h.frame('b');
       assert.notEqual(a.sampled, b.sampled, 'each view owns its foam history');
+      // A view's foam history flips only when Water's clock moves (1744e6d8b9): draws at one time read the same input.
+      assert.equal(h.frame('a').sampled, a.sampled, 'a draw at the same time reads the same input');
+      h.water.onPreUpdate(1 / 60);
       assert.equal(h.frame('a').sampled, a.output, 'a reads its previous output');
       assert.equal(h.frame('b').sampled, b.output, 'b reads its previous output');
       h.water.onDeviceRestored(h.engine);

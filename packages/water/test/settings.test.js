@@ -16,11 +16,19 @@ import { optionalGPU } from '../../../tests/support/optional-gpu.js';
 const refused = { name: 'MargoError', code: 'unsupported', message: /errors#ocean/ };
 
 const byName = new Map(WATER_SETTINGS.map((s) => [s.name, s]));
-// The Water's frame uniform: 15,216 B (the values with the sea's rows); a frame writes 880 B of it without a sea.
-// Index 20 is the wave clock, which every frame advances; the rest is what the settings write.
+// The Water's frame uniform (15,280 B; its size and row offsets read from Water's own layout). A frame also writes what
+// time drives, which no setting does, and frameValues blanks it: index 20, the wave clock; the foam history's interval
+// (-1 on a view's first frame, then the frame step; 1744e6d8b9); and each sea wave's phase at the frame's time, since a
+// Water with no options draws its own wind sea (f5f01a6f6d, KB-WATER-FARROWS1). The rest is what the settings write.
+const probe = new Water(),
+  UNIFORM_BYTES = probe['values'].byteLength,
+  SEA_ROWS = probe['seaRows'].byteOffset / 4,
+  FOAM_INTERVAL = SEA_ROWS - 1;
 const frameValues = (h) => {
-  const v = new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 15216).data).slice();
+  const v = new Float32Array(h.resources.find((r) => !r.destroyed && r.size === UNIFORM_BYTES).data).slice();
   v[20] = 0;
+  v[FOAM_INTERVAL] = 0;
+  for (let i = SEA_ROWS + 3; i < v.length; i += 4) v[i] = 0;
   return v;
 };
 const attach = (options = {}) => {
@@ -274,6 +282,7 @@ test('a sea wind given a value is held from the weather drive; null hands it bac
       wind: { speed: 6 },
       setWind: noop,
       setWhitecaps: noop,
+      setStreaks: noop,
       setChop: noop,
       setWaveHeight: noop,
       setSeaLevel: noop,

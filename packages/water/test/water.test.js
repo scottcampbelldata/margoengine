@@ -3,6 +3,17 @@ import assert from 'node:assert/strict';
 import { Water } from '../dist/index.js';
 import { optionalGPU } from '../../../tests/support/optional-gpu.js';
 import { SceneTarget } from '../../shared/msaa.js';
+
+// The frame uniform's size, read from Water's own layout so the lookups follow new rows: the streak row (7bbeb608a3)
+// and the far grid (7709deb299) took it from 15,216 B to 15,280 B. Its bound is asserted below.
+const UNIFORM_BYTES = new Water()['values'].byteLength;
+// The surface pass draws colour, foam, reactive and the water-surface mask (Water.surfaceTexture, 26c7bc309d).
+const SURFACE_TARGETS = 4;
+
+test('the frame uniform fits the 16 KiB a WebGL2 uniform block may hold (GL_MAX_UNIFORM_BLOCK_SIZE)', () => {
+  assert.ok(UNIFORM_BYTES <= 16384, `${UNIFORM_BYTES} B`);
+  assert.equal(UNIFORM_BYTES % 16, 0, 'whole vec4 rows');
+});
 const refused = { name: 'MargoError', code: 'unsupported', message: /errors#ocean/ };
 test('water validates nonfolding waves, samples shared scene depth, accumulates foam and restores', async () => {
   const h = optionalGPU(),
@@ -43,7 +54,7 @@ test('moon radiance drives wave glints, foam and the water ambient floor', async
   const water = new Water({ segments: 4 });
   h.engine.use(water);
   h.frame();
-  const uniform = h.resources.find((r) => r.size === 15216),
+  const uniform = h.resources.find((r) => r.size === UNIFORM_BYTES),
     values = new Float32Array(uniform.data);
   const d = h.engine.lighting.direction,
     k = Math.hypot(d[0], d[1], d[2]);
@@ -78,14 +89,16 @@ test('explicit reflection lights stay separate, update in place and survive rest
   const water = new Water({ segments: 4, lights });
   h.engine.use(water);
   h.frame();
-  const read = () => new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 15216).data),
-    first = read().slice(112),
+  const read = () => new Float32Array(h.resources.find((r) => !r.destroyed && r.size === UNIFORM_BYTES).data),
+    // The two light rows, 112 to 128: what follows them is the sea's waves, whose phases move with the clock
+    // (f5f01a6f6d draws a default Water's own wind sea).
+    first = read().slice(112, 128),
     allocated = { ...h.counts };
   assert.deepEqual(Array.from(first.slice(0, 3)), [Math.fround(0.6), Math.fround(0.8), 0]);
   assert.equal(first[3], 2);
   assert.equal(first[11], Math.fround(0.6));
   for (let i = 0; i < 60; i++) h.frame();
-  assert.deepEqual(read().slice(112), first);
+  assert.deepEqual(read().slice(112, 128), first);
   for (const key of ['buffers', 'textures', 'groups', 'views']) assert.equal(h.counts[key], allocated[key]);
   lights[0].direction[3] = 0;
   lights[1].direction[3] = 0.7;
@@ -136,7 +149,7 @@ test('wave height adjusts the existing spectrum atomically and rejects folded su
   h.engine.use(effect);
   effect.setWaveHeight(0.6);
   h.frame();
-  const uniform = h.resources.find((r) => r.size === 15216),
+  const uniform = h.resources.find((r) => r.size === UNIFORM_BYTES),
     values = new Float32Array(uniform.data);
   assert.ok(Math.abs(values[34] - 0.6) < 1e-6);
   assert.ok(Math.abs(values[42] - 0.3) < 1e-6);
@@ -189,7 +202,7 @@ test('default reflection lights copy exact uniform bits without creating tempora
     Float32Array.prototype.subarray = original;
   }
   assert.equal(views, 0);
-  const values = new Uint32Array(h.resources.find((r) => r.size === 15216).data);
+  const values = new Uint32Array(h.resources.find((r) => r.size === UNIFORM_BYTES).data);
   assert.deepEqual(values.slice(112, 116), values.slice(104, 108));
   assert.deepEqual(values.slice(116, 119), values.slice(108, 111));
   water.dispose();
@@ -201,7 +214,7 @@ test('ripple normals use gradient noise on five separately turned lattices (the 
     water = new Water({ segments: 4 });
   h.engine.use(water);
   h.frame();
-  const code = h.pipelines.find((p) => p.fragment?.targets.length === 3).fragment.module.code;
+  const code = h.pipelines.find((p) => p.fragment?.targets.length === SURFACE_TARGETS).fragment.module.code;
   // Perlin's quintic fade over corner gradients, not value noise's cubic fade whose slope vanishes on every cell edge.
   assert.match(code, /fn rippleGradient\(cell:vec2i\)->vec2f/);
   assert.match(code, /f\*f\*f\*\(10\.0\+f\*\(6\.0\*f-15\.0\)\)/);
@@ -226,7 +239,7 @@ test('water filters short slopes in their own footprint and keeps the distant wi
     water = new Water({ segments: 4, chop: 0.5 });
   h.engine.use(water);
   h.frame();
-  const code = h.pipelines.find((p) => p.fragment?.targets.length === 3).fragment.module.code;
+  const code = h.pipelines.find((p) => p.fragment?.targets.length === SURFACE_TARGETS).fragment.module.code;
   assert.doesNotMatch(code, /footprint\s*<\s*6\.0/);
   assert.match(code, /length\(\(local\*pixelX\)\*scale\),length\(\(local\*pixelY\)\*scale\)/);
   assert.match(code, /let gradient=k\+warp\.yz/);
@@ -253,14 +266,14 @@ fn shadowVisibility(position:vec3f,normal:vec3f)->f32 {return shadowFrame.x;}`,
   const water = new Water({ segments: 4, shadows });
   h.engine.use(water);
   h.frame();
-  const code = h.pipelines.findLast((p) => p.fragment?.targets.length === 3).fragment.module.code;
+  const code = h.pipelines.findLast((p) => p.fragment?.targets.length === SURFACE_TARGETS).fragment.module.code;
   assert.match(code, /@group\(1\) @binding\(1\) var<uniform> shadowFrame/);
   assert.match(code, /fn waterShadow\(p:vec3f\)->f32 \{return shadowVisibility\(p,vec3f\(0,1,0\)\);\}/);
   assert.ok(code.indexOf('@group(1)') > code.indexOf('struct Output'), 'Shadow sampling stays out of surface probes');
   assert.match(code, /\+glint\*shade;/);
   assert.match(
     code,
-    /foamColor=foamLight\(foamAlbedo,n,i\.world\.xz,shown,footprint,grainDetail,skyLight,frame\.radiance\.rgb\*frame\.sun\.w\*shade,frame\.sun\.xyz\)/,
+    /foamColor=foamLight\(foamAlbedo,n,i\.world\.xz,shown,foamDepth,footprint,grainDetail,skyLight,frame\.radiance\.rgb\*frame\.sun\.w\*shade,frame\.sun\.xyz\)/,
     'Foam: the sky light (whitecaps or not) and the shadowed sun, through foamLight',
   );
   const shadowGroups = () => h.groups.filter((g) => g.entries === current).length;
@@ -278,7 +291,7 @@ fn shadowVisibility(position:vec3f,normal:vec3f)->f32 {return shadowFrame.x;}`,
     unshadowed = new Water({ segments: 4 });
   plain.engine.use(unshadowed);
   plain.frame();
-  const source = plain.pipelines.findLast((p) => p.fragment?.targets.length === 3).fragment.module.code;
+  const source = plain.pipelines.findLast((p) => p.fragment?.targets.length === SURFACE_TARGETS).fragment.module.code;
   assert.match(source, /fn waterShadow\(p:vec3f\)->f32 \{return 1\.0;\}/);
   assert.doesNotMatch(source, /@group\(1\)/);
   unshadowed.dispose();
@@ -290,7 +303,7 @@ test('default swells are the 6 m/s sea: the peak train along the wind, the other
     effect = new Water({ segments: 4 });
   h.engine.use(effect);
   h.frame();
-  const v = new Float32Array(h.resources.find((r) => r.size === 15216).data);
+  const v = new Float32Array(h.resources.find((r) => r.size === UNIFORM_BYTES).data);
   const along = [1, 0.3].map((x) => x / Math.hypot(1, 0.3));
   const cosines = Array.from({ length: 8 }, (_, i) => v[32 + i * 8] * along[0] + v[33 + i * 8] * along[1]);
   assert.ok(cosines.every((c) => c >= Math.cos((75 * Math.PI) / 180) - 1e-6));
@@ -304,7 +317,7 @@ test('a Water with no options is the sea of a 6 m/s wind, and `waves` keeps its 
       effect = new Water({ segments: 4, ...options });
     h.engine.use(effect);
     h.frame();
-    const v = new Float32Array(h.resources.find((r) => r.size === 15216).data);
+    const v = new Float32Array(h.resources.find((r) => r.size === UNIFORM_BYTES).data);
     effect.dispose();
     return { v, effect };
   };
@@ -538,7 +551,7 @@ test('mesh sampling fades short waves without changing their wavelength or heigh
   });
   h.engine.use(effect);
   h.frame();
-  const values = new Float32Array(h.resources.find((r) => r.size === 15216).data);
+  const values = new Float32Array(h.resources.find((r) => r.size === UNIFORM_BYTES).data);
   for (let i = 0; i < ratios.length; i++) {
     assert.ok(Math.abs(values[39 + i * 8] - weights[i]) < 1e-6);
     assert.ok(Math.abs(values[35 + i * 8] - (2 * Math.PI) / (ratios[i] * edge)) < 1e-6);
@@ -575,7 +588,7 @@ test('coastal flow reuses its resources and borrows terrain across resize and re
     'WebKit emits an invalid Metal result struct for compare-exchange',
   );
   const allocated = { ...h.counts },
-    uniform = h.resources.find((r) => r.size === 15216),
+    uniform = h.resources.find((r) => r.size === UNIFORM_BYTES),
     values = new Float32Array(uniform.data);
   assert.deepEqual(Array.from(values.subarray(96, 100)), [-8, -8, 16, 16]);
   assert.equal(values[103], 1);
@@ -606,7 +619,11 @@ test('ocean horizon retains the central grid, grows offshore footprints and appe
     ocean = new Water({ size: [160, 160], segments: 32, horizon: true });
   const far = bounded.positions.length / 3;
   assert.deepEqual(ocean.triangles.subarray(0, bounded.triangles.length), bounded.triangles);
-  assert.deepEqual(Array.from(ocean.triangles.subarray(bounded.triangles.length)), [
+  // The flat far quad comes first; the camera-aware far grid (7709deb299; far-grid.test.js) follows it, its vertices
+  // numbered from the quad's end. Compared by slices: a whole-tail diff of 3 M indices exhausts the heap.
+  const quadTriangles = bounded.triangles.length + 6,
+    quadPositions = bounded.positions.length + 12;
+  assert.deepEqual(Array.from(ocean.triangles.subarray(bounded.triangles.length, quadTriangles)), [
     far,
     far + 2,
     far + 1,
@@ -615,9 +632,15 @@ test('ocean horizon retains the central grid, grows offshore footprints and appe
     far + 3,
   ]);
   assert.deepEqual(
-    Array.from(ocean.positions.subarray(bounded.positions.length)),
+    Array.from(ocean.positions.subarray(bounded.positions.length, quadPositions)),
     [-1e7, -1e7, -1, 1e7, -1e7, -1, -1e7, 1e7, -1, 1e7, 1e7, -1],
   );
+  const { columns, rings } = ocean['far'];
+  assert.equal(ocean.positions.length - quadPositions, (columns + 1) * (rings + 1) * 3, 'the far grid follows the quad');
+  assert.equal(ocean.triangles.length - quadTriangles, columns * rings * 6);
+  let lowest = Infinity;
+  for (let i = quadTriangles; i < ocean.triangles.length; i++) lowest = Math.min(lowest, ocean.triangles[i]);
+  assert.equal(lowest, far + 4, 'far grid indices start after the quad');
   for (let i = 0; i < bounded.positions.length; i += 3) {
     const x = bounded.positions[i],
       z = bounded.positions[i + 1];
@@ -645,10 +668,10 @@ test('ocean horizon retains the central grid, grows offshore footprints and appe
   h.engine.camera.position = [107, 1, -43];
   h.frame();
   assert.deepEqual(
-    Array.from(new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 15216).data).subarray(128, 130)),
+    Array.from(new Float32Array(h.resources.find((r) => !r.destroyed && r.size === UNIFORM_BYTES).data).subarray(128, 130)),
     [105, -45],
   );
-  const pipeline = h.pipelines.find((p) => p.fragment?.targets.length === 3);
+  const pipeline = h.pipelines.find((p) => p.fragment?.targets.length === SURFACE_TARGETS);
   assert.equal(pipeline.vertex.buffers[0].arrayStride, 12);
   assert.match(pipeline.vertex.module.code, /const HORIZON=true;/);
   ocean.dispose();
@@ -663,7 +686,7 @@ test('whitecaps and chop upload 0-1 from the options and their setters and rejec
     effect = new Water({ segments: 4, whitecaps: 0.4, chop: 0.7 });
   h.engine.use(effect);
   h.frame();
-  const uniform = h.resources.find((r) => r.size === 15216),
+  const uniform = h.resources.find((r) => r.size === UNIFORM_BYTES),
     values = new Float32Array(uniform.data);
   assert.ok(Math.abs(values[130] - 0.4) < 1e-6 && Math.abs(values[131] - 0.7) < 1e-6);
   effect.setWhitecaps(1).setChop(0);
