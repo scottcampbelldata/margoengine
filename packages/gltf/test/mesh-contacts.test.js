@@ -684,3 +684,112 @@ test('a part that offers the surface class it is attached to never receives itse
     for (const b of bound) b.dispose();
   }
 });
+
+test('points derived on one level of a class receiver are derived again when another level is drawn (KB-CONTACT-PROXYTARGET1)', async () => {
+  // Two levels of one floor (LOD0 and LOD2 of a track's rails), one drawn at a time, both offering `floor`; a crate on
+  // any `floor`. Its points derived while LOD2 was drawn named LOD2's node, and after the hand-over to LOD0 the cached
+  // points still named it: "is not a drawn receiver", though the crate stood on the drawn floor.
+  await Physics.load();
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const engine = scene();
+  const slab = tagMeshContact(block(engine, [4, 0.1, 4], [-2, -0.1, -2]), { name: 'slab', mode: 'fixed' });
+  const near = tagMeshContact(block(engine, [2, 0.1, 2], [-1, 0, -1]), {
+    name: 'near',
+    mode: 'supported',
+    surface: 'floor',
+    on: slab,
+  });
+  const far = tagMeshContact(block(engine, [2, 0.1, 2], [-1, 0, -1]), {
+    name: 'far',
+    mode: 'supported',
+    surface: 'floor',
+    on: slab,
+  });
+  const crate = tagMeshContact(block(engine, [0.5, 0.5, 0.5], [-0.25, 0.1, -0.25]), {
+    name: 'crate',
+    mode: 'supported',
+    on: { surface: 'floor' },
+  });
+  const bound = bind(world, [slab, near, far, crate]);
+  const show = (level) => [near, far].forEach((m, i) => (engine.store.hidden[m.nodes[0].id] = i !== level));
+  try {
+    show(1);
+    assert.equal(verifyGLTFSceneContacts(engine), 3);
+    show(0);
+    assert.equal(verifyGLTFSceneContacts(engine), 3);
+    assert.deepEqual(auditGLTFSceneContacts(engine).misses, []);
+  } finally {
+    for (const b of bound) b.dispose();
+  }
+});
+
+test('derived points keep a witness on every receiver a part meets, so a sparse spread keeps its path to the anchor (KB-CONTACT-ANCHORNAME1)', async () => {
+  // A wall hung from a fixed ceiling, a base plate attached under it, each on any `mount`. With one point the
+  // farthest-point spread took a base corner and dropped the ceiling, the wall's only path to the anchor (a kit car's
+  // walls kept 8 corners on its roof and trim and dropped the underframe): the frame check stopped with no part named.
+  await Physics.load();
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const engine = scene();
+  // The base first, so its points come first among the wall's equally far corners.
+  const base = tagMeshContact(block(engine, [1, 0.1, 0.2], [-0.5, 0.9, -0.1]), {
+    name: 'base',
+    mode: 'attached',
+    surface: 'mount',
+    on: { surface: 'mount' },
+  });
+  const ceiling = tagMeshContact(block(engine, [2, 0.1, 2], [-1, 3, -1]), {
+    name: 'ceiling',
+    mode: 'fixed',
+    surface: 'mount',
+  });
+  const wall = tagMeshContact(block(engine, [1, 2, 0.2], [-0.5, 1, -0.1]), {
+    name: 'wall',
+    mode: 'attached',
+    surface: 'mount',
+    on: { surface: 'mount' },
+    count: 1,
+  });
+  const bound = bind(world, [ceiling, wall, base]);
+  try {
+    assert.equal(verifyGLTFSceneContacts(engine), 3);
+  } finally {
+    for (const b of bound) b.dispose();
+  }
+});
+
+test('the anchor-path stop names each unreached part and its nearest attempted path, and the audit lists them (KB-CONTACT-ANCHORNAME1)', async () => {
+  // Two blocks each attached to the other's side hold every contact yet bear only on each other: the frame check
+  // stopped with "An assembly has no verified contact path to its world anchor" and named neither, and the audit did
+  // not run the check at all, so a CPU audit passed what the GPU frame check refused.
+  await Physics.load();
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const engine = scene();
+  const slab = tagMeshContact(block(engine, [4, 0.1, 4], [-2, -0.1, -2]), { name: 'slab', mode: 'fixed' });
+  const left = block(engine, [1, 1, 1], [10, 2, 0]),
+    right = block(engine, [1, 1, 1], [11, 2, 0]);
+  tagMeshContact(left, { name: 'left', mode: 'attached', surface: 'east', on: { surface: 'west' } });
+  tagMeshContact(right, { name: 'right', mode: 'attached', surface: 'west', on: { surface: 'east' } });
+  const crate = tagMeshContact(block(engine, [1, 1, 1], [0, 0, 0]), { name: 'crate', mode: 'supported', on: slab });
+  const bound = bind(world, [slab, left, right, crate]);
+  try {
+    assert.throws(
+      () => verifyGLTFSceneContacts(engine),
+      (error) =>
+        /no verified contact path to its world anchor: 2 parts unreached; mesh 1 -> mesh 2, which loops back to mesh 1; mesh 2 -> mesh 1, which loops back to mesh 2$/.test(
+          error.message,
+        ) && error.unanchored.map((u) => u.name).join() === 'mesh 1,mesh 2',
+    );
+    const audit = auditGLTFSceneContacts(engine);
+    assert.deepEqual(audit.misses, []);
+    assert.equal(audit.anchored, true);
+    assert.deepEqual(
+      audit.unanchored.map((u) => u.path),
+      [
+        ['mesh 1', 'mesh 2'],
+        ['mesh 2', 'mesh 1'],
+      ],
+    );
+  } finally {
+    for (const b of bound) b.dispose();
+  }
+});

@@ -15361,5 +15361,14 @@
     "reason": "deformForWear takes knots ({ origin, step } along forward): the sag is linear between them, so meshes split at those planes bend by one piecewise-affine map and pieces that touched still touch at every level of detail (KB-KIT-OVERLAP1). Calls without knots sag as before.",
     "date": "2026-12-06",
     "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/gltf/physics",
+    "symbol": "auditGLTFSceneContacts",
+    "change": "signature",
+    "was": "7e0683e6",
+    "reason": "The audit runs the frame check's world-anchor path too and returns anchored and unanchored (each unreached part with its nearest attempted path), so a CPU audit no longer passes what the frame check refuses (KB-CONTACT-ANCHORNAME1). Additive to the result; existing fields unchanged.",
+    "date": "2026-12-06",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
   }
 ]

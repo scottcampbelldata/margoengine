@@ -14,14 +14,28 @@ export interface SceneContactMiss {
   message: string;
 }
 /**
- * Every contact that misses on this frame, without stopping at the first and without requiring the world-anchor path:
- * for auditing an asset before a render. Unresolved targets (a model not loaded) are listed too, and so is every pair of
- * drawn surfaces that pass into each other (`overlaps`), which the frame check would stop on.
+ * A part whose contacts all hold but that no chain of verified supports joins to the world anchor, the frame check's
+ * last stop: its name, and its nearest attempted path (the longest chain of receivers it does bear on, `path[0]` itself)
+ * ending where that chain bears on nothing or loops back.
+ */
+export interface SceneContactUnanchored {
+  name: string;
+  path: string[];
+  message: string;
+}
+/**
+ * Every contact that misses on this frame, without stopping at the first: for auditing an asset before a render.
+ * Unresolved targets (a model not loaded) are listed too, every pair of drawn surfaces that pass into each other
+ * (`overlaps`), and every part the world-anchor path does not reach although its own contacts and those it bears on
+ * hold (`unanchored`), all of which the frame check would stop on. `anchored` is false when the scene has no world
+ * anchor (no contact terrain and no fixed model), and then every part is unanchored.
  */
 export function auditGLTFSceneContacts(engine: Engine): {
   surfaces: number;
   misses: SceneContactMiss[];
   overlaps: { a: string; b: string; message: string }[];
+  anchored: boolean;
+  unanchored: SceneContactUnanchored[];
 };
 /**
  * Where a scene's models meet the terrain, before a terrain is bound: the world [x, z] of every contact sample that

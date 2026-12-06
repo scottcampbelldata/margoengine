@@ -1087,5 +1087,6 @@ export {
   deriveSceneContacts,
   seatSceneContacts,
   type SceneContactMiss,
+  type SceneContactUnanchored,
   type MeshContactOptions,
 } from '../../shared/scene-contacts.js';

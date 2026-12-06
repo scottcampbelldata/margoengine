@@ -96,12 +96,20 @@ export interface SceneContactMiss {
   message: string;
 }
 
+export interface SceneContactUnanchored {
+  name: string;
+  path: string[];
+  message: string;
+}
+
 export function applyGLTFPhysics(model: PBRModel, options?: GLTFPhysicsOptions): Promise<GLTFPhysics>;
 
 export function auditGLTFSceneContacts(engine: Engine): {
   surfaces: number;
   misses: SceneContactMiss[];
   overlaps: { a: string; b: string; message: string }[];
+  anchored: boolean;
+  unanchored: SceneContactUnanchored[];
 };
 
 export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GLTFCollisionSurfaces;

@@ -36137,15 +36137,19 @@ d12a75c2dd11494c is expected. Cause not found by the dev lane.
 - **Regression:** `tests/track-contacts.test.js`, "a long straight run: the crib cells either side of every sleeper
   meet and never cross" (fails without the fix).
 
-## Open 2026-12-06: a kit car's far proxy names a track level the frame does not draw (KB-CONTACT-PROXYTARGET1, shared)
+## Fixed 2026-12-06: a kit car's far proxy names a track level the frame does not draw (KB-CONTACT-PROXYTARGET1, shared)
 
 - **Repro:** the Old West cars (or the kit caboose) on `buildTrack` output, `auditContacts` (lane D5's track audit):
   eight `Unresolved supported contact at proxy_lod3 vertex ...: target {"model":"rail_track","node":64}
   (c3_rails_lod2) is not a drawn receiver`.
-- **Cause (as far as traced):** the proxy's contact is a class target (`margo:contactTargetSurface: rail`,
-  `margo:contactTargetModel`), resolved by `receiversOf` among the drawn receivers; the derived target then names one
-  level's node (c3_rails_lod2), which the state checked does not draw. Owner: packages/shared/scene-contacts.js (lane
-  A5); not changed by lane D5.
+- **Cause:** the proxy's contact is a class target (`margo:contactTargetSurface: rail`), resolved among the drawn
+  receivers when its points are derived, and the derived points name that level's node (c3_rails_lod2). The points are
+  cached per surface until `deriveSceneContacts`; after the track's chunks handed over to another level (the audit's
+  next level state, or a frame after the camera moved) the cached points still named the level no longer drawn.
+- **Fix:** `packages/shared/scene-contacts.js` uses cached derived points only while every receiver they name is still
+  drawn; otherwise it derives them again against the drawn level.
+- **Regression:** `packages/gltf/test/mesh-contacts.test.js`, "points derived on one level of a class receiver are
+  derived again when another level is drawn" (fails without the fix).
 
 ## Open 2026-12-06: the overlap check misses a surface split exactly along the other's plane (KB-OVERLAP-SPLITPLANE1, shared)
 
@@ -36181,14 +36185,28 @@ d12a75c2dd11494c is expected. Cause not found by the dev lane.
   `standOn`. This waits on the rebuilt library trucks, whose journals cross their boxes today (Codex brief
   `codex/2026-12-06_last-train-overlaps`, Part 3).
 
-## Open 2026-12-06: the frame check refuses the kit caboose with no path to its world anchor and does not say which part (KB-CONTACT-ANCHORNAME1, shared)
+## Fixed 2026-12-06: the frame check refuses the kit caboose with no path to its world anchor and does not say which part (KB-CONTACT-ANCHORNAME1, shared)
 
 - **Repro:** render job 20261206-151903308-kit-caboose-job (baseline 222c8a39c7): "An assembly has no verified contact
   path to its world anchor". The CPU contact audit of the same car on rails passes, because `audit` mode returns before
   the reachability check.
-- **Cause:** not found yet. The error in `packages/shared/scene-contacts.js` (lane A5's file) names no assembly, so the
-  unreached part cannot be identified from the log. The first step is to name the unreached obligations in the error,
-  and to let the audit run the same reachability check.
+- **Causes:** (1) the error named nothing, and `auditGLTFSceneContacts` skipped the reachability check, so a CPU audit
+  passed what the frame check refused. (2) The unreached parts, found by the audit once it ran the check, were the kit
+  car's walls, trim, glass, roof and cupola (and every fitting on them). They are attached to any `rail_mount` and bear
+  on each other and on the underframe, the one piece supported on the trucks. Derived points are spread by
+  farthest-point sampling down to `count` (8): over the wall's candidates it kept its 8 corners, all on the roof and
+  trim, and dropped every point on the underframe, which the wall's corners do not reach. The body then bore only on
+  itself, a closed loop with no path to the world anchor.
+- **Fix:** `packages/shared/scene-contacts.js`: the stop names every unreached part with its nearest attempted path (the
+  longest chain of receivers it bears on, ending where that chain bears on nothing or loops back) and carries them as
+  `error.unanchored`; the audit returns `anchored` and `unanchored` (parts whose own chains hold no miss), and
+  `tools/shot/contact-audit.mjs` lists them and exits 1. Derived points keep one witness on every receiver a part meets
+  (its point farthest from the centre) before the spread fills the rest, even past `count`.
+- **Regression:** `packages/gltf/test/mesh-contacts.test.js`, "the anchor-path stop names each unreached part ..." and
+  "derived points keep a witness on every receiver a part meets ..." (each fails without its fix).
+- **Also found:** the rebuilt library arch-bar truck's journal boxes stand about 8.7 mm clear of its journals all round,
+  so its frame is supported on nothing (`No supported contact for truck-front_lod0 ... 0.0081 m`); briefed to Codex as
+  job `2026-12-06_truck-bearings` (a brass and wedge resting on each journal).
 
 ## KB-AERO-SAILCLOTH1: a cloth sail on the mast drives its hull slower than the test's bar (AERO-02, 2026-12-06)
 

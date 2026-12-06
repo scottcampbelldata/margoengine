@@ -41,7 +41,12 @@ at load on `CarA_benchC_black` because the binder refused kinematic own-mesh col
 refused asset gets one error naming every refused node).
 
 Every supported or attached assembly must reach the world anchor through verified contacts, and posed surfaces must not
-interpenetrate (`packages/shared/posed-overlap.js`). Any other drawn mesh throws
+interpenetrate (`packages/shared/posed-overlap.js`). A part the anchor path does not reach is named in the stop with its
+nearest attempted path (`error.unanchored`: the longest chain of receivers it bears on, to where that chain bears on
+nothing or loops back), and the CPU audit runs the same check (`unanchored`, exit 1), so it is caught before a render
+(KB-CONTACT-ANCHORNAME1). Points derived from intent keep a witness on every receiver a part meets, so a sparse spread
+never drops a part's one path to the anchor, and cached points are derived again when a receiver level they name is no
+longer drawn (KB-CONTACT-PROXYTARGET1). Any other drawn mesh throws
 `Missing model-owned collision for drawn mesh`. That is why Last Train, whose ground is `@margoengine/terrain`, whose
 forests are scatter instances, whose sky is a package mesh and whose train is posed by `@margoengine/cinematic/rail`,
 cannot pass: none of those are glTF primitives. A heightfield ground mesh built by `@margoengine/terrain/contact` `heightfieldTerrain` is the

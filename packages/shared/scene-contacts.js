@@ -182,21 +182,31 @@ function meshNodeOf(model, what) {
 }
 /** Up to `count` of `points` ({ at: [x, y, z] }) spread over their extent: farthest-point sampling, duplicates folded. */
 function spread(points, count) {
-  const unique = [...new Map(points.map((p) => [p.at.map((v) => v.toFixed(6)).join(','), p])).values()];
+  const receiver = (p) => JSON.stringify(p.target ?? null);
+  const unique = [...new Map(points.map((p) => [p.at.map((v) => v.toFixed(6)).join(',') + receiver(p), p])).values()];
   if (unique.length <= count) return unique;
   const d2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
   const centre = [0, 1, 2].map((a) => unique.reduce((s, p) => s + p.at[a], 0) / unique.length);
-  let next = unique.reduce((best, p) => (d2(p.at, centre) > d2(best.at, centre) ? p : best));
+  // Each receiver's point farthest from the centre first: a part keeps a witness on every receiver it meets, even past
+  // `count`, so the support graph holds each one. A spread over all points kept the walls' 8 corners on the roof and
+  // trim of a kit car body and dropped the underframe, its one path to the world anchor (KB-CONTACT-ANCHORNAME1).
+  const firsts = new Map();
+  for (const p of unique) {
+    const best = firsts.get(receiver(p));
+    if (!best || d2(p.at, centre) > d2(best.at, centre)) firsts.set(receiver(p), p);
+  }
   const chosen = [],
     gap = unique.map(() => Infinity);
-  while (chosen.length < count) {
+  const take = (next) => {
     chosen.push(next);
-    let far = -1;
-    unique.forEach((p, i) => {
-      gap[i] = Math.min(gap[i], d2(p.at, next.at));
-      if (far < 0 || gap[i] > gap[far]) far = i;
-    });
-    next = unique[far];
+    unique.forEach((p, i) => (gap[i] = Math.min(gap[i], d2(p.at, next.at))));
+  };
+  for (const p of firsts.values()) take(p);
+  while (chosen.length < count) {
+    let far = 0;
+    gap.forEach((g, i) => g > gap[far] && (far = i));
+    if (!(gap[far] > 0)) break;
+    take(unique[far]);
   }
   return chosen;
 }
@@ -857,6 +867,56 @@ function nearestReceiverGap(obligation, scene) {
   return best && { gap: +best.gap.toFixed(5), receiver: best.receiver, why: text };
 }
 
+/**
+ * The contact groups of `members` (each `{ records, name }`) that no chain of verified supports joins to a world
+ * anchor in `fixed`, by name, each with its nearest attempted path: the longest chain of receivers it does bear on,
+ * ending where that chain bears on nothing or loops back on itself, and `closure`, every group its chains reach.
+ * `supportedBy` maps a receiver group to the groups that bear on it.
+ */
+function anchorPaths(fixed, supportedBy, members, nameOf) {
+  const reached = new Set(fixed);
+  for (const support of reached) for (const dependent of supportedBy.get(support) ?? []) reached.add(dependent);
+  const bearsOn = new Map();
+  for (const [receiver, dependents] of supportedBy)
+    for (const dependent of dependents) {
+      if (!bearsOn.has(dependent)) bearsOn.set(dependent, []);
+      bearsOn.get(dependent).push(receiver);
+    }
+  // The longest acyclic chain up from `group`, and the group it loops back to when every way up is a loop.
+  const longest = (group, seen) => {
+    let best = { chain: [group], loop: null };
+    // ponytail: depth-capped search; support chains of a vehicle or a structure are a few links long.
+    if (seen.size > 16) return best;
+    for (const receiver of bearsOn.get(group) ?? []) {
+      const up = seen.has(receiver) ? { chain: [], loop: receiver } : longest(receiver, new Set(seen).add(receiver));
+      if (up.chain.length + 1 > best.chain.length || (best.chain.length === 1 && !best.loop))
+        best = { chain: [group, ...up.chain], loop: up.loop };
+    }
+    return best;
+  };
+  const out = [],
+    done = new Set();
+  for (const { records, name } of members) {
+    if (reached.has(records) || done.has(records)) continue;
+    done.add(records);
+    const closure = new Set([records]);
+    for (const group of closure) for (const receiver of bearsOn.get(group) ?? []) closure.add(receiver);
+    const { chain, loop } = longest(records, new Set([records]));
+    const path = chain.map(nameOf),
+      end = path[path.length - 1];
+    out.push({
+      name,
+      path,
+      closure: [...closure].map(nameOf),
+      message:
+        chain.length === 1 && !loop
+          ? `${name} bears on nothing (no contact of it was verified on a receiver)`
+          : `${path.join(' -> ')}${loop ? `, which loops back to ${nameOf(loop)}` : `, where ${end} bears on nothing`}`,
+    });
+  }
+  return out;
+}
+
 function checkSceneContacts(engine, elapsed, audit, collect = false) {
   if (!engine?.scene?.meshes || !engine.store?.hidden) throw Error('No Margo scene for frame collision verification');
   if (elapsed !== undefined && (!Number.isFinite(elapsed) || elapsed < 0)) throw Error('Invalid physical frame time');
@@ -1065,10 +1125,17 @@ function checkSceneContacts(engine, elapsed, audit, collect = false) {
     if (!obligation.samples) {
       const { records, intent, name } = obligation;
       const cached = derivedSamples.get(records[0]);
-      // Points of a part held surface to surface over its travel hold only at the pose they were derived at.
+      // Points of a part held surface to surface over its travel hold only at the pose they were derived at, and points
+      // derived on one level of a receiver only while that level is drawn: a class target (`rail`) resolved to the
+      // track's LOD2 rails named them after the track handed over to LOD0 (KB-CONTACT-PROXYTARGET1).
       if (
         cached?.generation === (generations.get(engine) ?? 0) &&
-        (cached.version === undefined || cached.version === records[0].version())
+        (cached.version === undefined || cached.version === records[0].version()) &&
+        cached.samples.every(({ target }) => {
+          if (terrain && target?.model === terrain.name) return true;
+          const owner = target?.model === undefined ? obligation.model : names.get(target.model);
+          return !!receiverOf(models.get(owner), owner, target);
+        })
       )
         obligation.samples = cached.samples;
       else {
@@ -1434,18 +1501,42 @@ function checkSceneContacts(engine, elapsed, audit, collect = false) {
       if (bears) connect(receivers, records);
     }
   }
+  // Reachability starts at the actual world reference; two floating objects cannot certify one another.
+  const unanchored = anchorPaths(fixed, supportedBy, [...obligations, ...rolling], (group) =>
+    group === ground ? 'the terrain' : (bodies.get(group[0]?.body)?.name ?? 'an unnamed part'),
+  );
   if (audit) {
-    // The audit lists parts that pass into each other too, not only parts that miss their receiver (KB-TRACK-OVERLAP1).
+    // The audit lists parts that pass into each other too, not only parts that miss their receiver (KB-TRACK-OVERLAP1),
+    // and the parts whose contacts all hold yet reach no world anchor, the frame check's last stop
+    // (KB-CONTACT-ANCHORNAME1). A part on a missed contact's path is already listed by that miss.
     const overlaps = [];
     verifyPosedOverlap(bodies, undefined, overlaps);
-    return { surfaces, misses, overlaps };
+    const missed = new Set(misses.map((m) => m.name));
+    return {
+      surfaces,
+      misses,
+      overlaps,
+      anchored: fixed.size > 0,
+      unanchored: unanchored.filter((u) => !u.closure.some((name) => missed.has(name))).map(({ closure, ...u }) => u),
+    };
   }
   if (misses.length) throw missesError(misses);
-  // Reachability starts at the actual world reference; two floating objects cannot certify one another.
-  const reached = new Set(fixed);
-  for (const support of reached) for (const dependent of supportedBy.get(support) ?? []) reached.add(dependent);
-  if (!fixed.size || [...obligations, ...rolling].some(({ records }) => !reached.has(records)))
-    throw Error('An assembly has no verified contact path to its world anchor');
+  if (!fixed.size)
+    throw Error(
+      'An assembly has no verified contact path to its world anchor: the scene has no world anchor (bind a contact terrain or author one fixed model)',
+    );
+  if (unanchored.length)
+    throw Object.assign(
+      Error(
+        `An assembly has no verified contact path to its world anchor: ${unanchored.length} part${unanchored.length === 1 ? '' : 's'} unreached; ` +
+          unanchored
+            .slice(0, 20)
+            .map((u) => u.message)
+            .join('; ') +
+          (unanchored.length > 20 ? `; and ${unanchored.length - 20} more` : ''),
+      ),
+      { unanchored },
+    );
   for (const { records, name } of dynamic) {
     const [{ body, physics }] = records;
     if (
