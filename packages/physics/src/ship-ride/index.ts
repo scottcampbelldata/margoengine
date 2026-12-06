@@ -176,7 +176,7 @@ export interface RideHatchCover {
 
 /**
  * Her openings with those her hatch covers bring: a cover that gives its opening whole (`from` and `to`, as
- * `AssetDamage.hatchCovers` does, whose `ship()` leaves a covered opening out) adds it when she does not list it.
+ * `AssetDamage.hatchCovers` does) adds it when she does not list it; `AssetDamage.ship(materials)` lists both already.
  */
 function coveredOpenings(ship: RideShipOptions): RideShipOptions['openings'] {
   const own = ship.openings ?? [],
