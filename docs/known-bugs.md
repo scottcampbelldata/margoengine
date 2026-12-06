@@ -36170,3 +36170,10 @@ d12a75c2dd11494c is expected. Cause not found by the dev lane.
 - **Cause:** not found yet. The error in `packages/shared/scene-contacts.js` (lane A5's file) names no assembly, so the
   unreached part cannot be identified from the log. The first step is to name the unreached obligations in the error,
   and to let the audit run the same reachability check.
+
+## KB-AERO-SAILCLOTH1: a cloth sail on the mast drives its hull slower than the test's bar (AERO-02, 2026-12-06)
+
+Owner: AERO-02 (queue status REOPENED, Codex). Repro: `node --experimental-test-module-mocks --test packages/physics/tests/coupling/sailing.test.js`,
+test "SailingSolver with AERO-02's SailForce: a cloth sail on the mast drives the hull, and the hull's speed eases the
+sail": 2.2558 m/s against the 2.6518 m/s the same boat reaches with the water. Cause not found by the dev lane (not
+traced: the sail model is outside the dev lanes' rows).
