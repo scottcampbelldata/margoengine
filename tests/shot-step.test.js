@@ -112,6 +112,14 @@ test("shotStep sets the shot's hour through the page's hour hook first, every su
       shotStep({ ...args(sub), hourHook: 'page.later', hour: 23 }),
       /page\.later is not a function in the page; set shot\.page\.hour/,
     );
+    // page.apply too (job e2b22740: examples/library-check gives it once its asset has loaded).
+    calls.length = 0;
+    await shotStep({ ...args(sub), apply: 'page.later', warmup: true });
+    assert.deepEqual(
+      calls.map((c) => c[0]),
+      ['settings', 'frame'],
+    );
+    await assert.rejects(shotStep({ ...args(sub), apply: 'page.later' }), /page\.later is not a function in the page/);
   } finally {
     delete globalThis.__margoShot;
   }

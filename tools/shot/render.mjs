@@ -317,10 +317,12 @@ export const shotStep = async ({
       if (typeof write !== 'function') throw new Error(`${settingsHook} is not a function in the page`);
       await write(settings, { time: time.seconds, kept });
     }
+    // Like the hour hook, a page still loading in the warm-up may give page.apply only once it is ready (a page that
+    // loads its asset before it can say where the camera goes); after the warm-up a missing hook is an error.
     if (state && apply) {
       const hook = shot.get(apply);
-      if (typeof hook !== 'function') throw new Error(`${apply} is not a function in the page`);
-      await hook(state, { time: time.seconds, kept });
+      if (typeof hook === 'function') await hook(state, { time: time.seconds, kept });
+      else if (!warmup) throw new Error(`${apply} is not a function in the page`);
     }
     // The page's film hook, after the cutscene state and before the frame's callbacks: the page sets its FilmClock to the
     // sub-frame's exact time, moves its animation there and then its physics, so the frame draws bodies where the
