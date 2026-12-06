@@ -69,8 +69,10 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
    Status (2026-12-06): `@margoengine/gltf/scene` `JointRig` binds every declared travel (no axis, hinge point or range
    in film code; outside the range throws; `physicsJoint` gives the matching revolute or prismatic joint) and
    `JointActuator` drives parts from schedule events (`{ at, group, action, to?, duration? }`) on minimum-jerk paths,
-   seekable. Open: a `margo:jointGroup` tag so intent groups live in the asset (FORMAT.md and the add-on), the valve
-   gear linkage, and rudder, propeller and hatch joints read from the ship state.
+   seekable. `@margoengine/machinery/mechanisms` `WalschaertsGear` and `StephensonGear` pose a locomotive's valve gear
+   from the driving axle's turn and the reverser. Open: a `margo:jointGroup` tag so intent groups live in the asset
+   (FORMAT.md and the add-on), binding the valve gear poses to a locomotive asset's rod nodes, and rudder, propeller
+   and hatch joints read from the ship state.
 4. The shared vehicle layer, used by every class:
    - a route: a track, road, sea lane or flight path, made from splines, `@margoengine/road` graphs, GeoJSON or
      survey data;

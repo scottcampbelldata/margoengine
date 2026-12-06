@@ -850,3 +850,6 @@ export function stroboscopicPose(
   const wrap = (turns: number): number => (((turns % 1) + 1) % 1) * TAU;
   return { reference: wrap(elapsed * turnsPerSecond), sampled: wrap((flash * turnsPerSecond) / flashRate), flash };
 }
+
+export { WalschaertsGear, StephensonGear } from './valve-gear.js';
+export type { GearPoint, WalschaertsOptions, WalschaertsPose, StephensonOptions, StephensonPose } from './valve-gear.js';

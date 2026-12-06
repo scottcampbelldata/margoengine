@@ -38,7 +38,7 @@ Import individual systems from these subpaths to keep unrelated code out of dire
 | Subpath | Public system |
 | --- | --- |
 | `/kinematics` | `Kinematics` joints, couplings and constraints |
-| `/mechanisms` | Closed-form poses: Geneva, Scotch yoke, Oldham, Sarrus, toggle, Reuleaux, rose engine, Archimedes screw, gimbal, epicyclic, differential, harmonic drive, integrator, Watt governor, stroboscope |
+| `/mechanisms` | Closed-form poses: Geneva, Scotch yoke, Oldham, Sarrus, toggle, Reuleaux, rose engine, Archimedes screw, gimbal, epicyclic, differential, harmonic drive, integrator, Watt governor, stroboscope, Walschaerts and Stephenson valve gear |
 | `/surface` | `SurfacePhysics` transport |
 | `/telemetry` | `TelemetryChannel` binary playback |
 | `/section` | `SectionPlanes`, `boxSection` |
@@ -261,6 +261,47 @@ console.log(integrator.outputTurns); // 0.1 / 0.046
 | `stroboscopicRate`, `stroboscopicPose` | Apparent speed under a strobe (Shannon 1949; Edgerton 1932) |
 
 Every input is checked: a bad count or length throws a `RangeError` naming it. `flexsplinePoint` is a drawing aid (where a flexspline point sits as its teeth hand over between the two pitches), not an elastic solution of the flexspline.
+
+### Steam valve gear: `WalschaertsGear` and `StephensonGear`
+
+`new WalschaertsGear(design)` and `new StephensonGear(design)` from `margoengine/machinery/mechanisms` solve a steam
+locomotive's valve gear as a planar linkage, in a side view (metres, x along the frame toward the cylinder, y up, the
+driving axle at the origin). `pose(crank, reverser)` gives every joint at a crank angle (0: the piston at the front of
+its stroke for Walschaerts, the crank pointing at the link for Stephenson) and a reverser setting from -1 (full
+backward gear) through 0 (mid gear) to 1 (full forward gear), with the valve's displacement from its centre. Each pose
+is a function of those two numbers alone, so a film seeks exactly; nothing is keyframed.
+
+The linkage is solved in closed form group by group (the Assur-group method; Simionescu 2014, chapter 6): crank and
+crosshead, then each pair of rods meeting at a pin. Walschaerts' radius rod, combination lever and union link close by
+a bisection on the lever's angle; Stephenson's link, hung on its lifting link and two eccentric rods, by Newton's method
+from its design pose. The rods not given follow from the design by the period rules (Zeuner 1868; Wood 1907): the return
+crank is set so the link foot is in the same place at both dead centres, the slot is struck to the radius rod's length
+about the radius rod pin at the dead centres, the union link holds the lever straight at mid stroke, and each Stephenson
+eccentric rod reaches its pin in mid gear at dead centre. So Walschaerts' lead stays the same in every gear (0.35 mm
+spread across full gear in the test design) and its mid gear travel is the lever's alone, 2 x crank radius x upper arm /
+lower arm; Stephenson's lead grows toward mid gear with open rods and shrinks with crossed rods. A design whose rods
+cannot close throws a `RangeError`.
+
+```ts
+import { StephensonGear, WalschaertsGear } from 'margoengine/machinery/mechanisms';
+
+const walschaerts = new WalschaertsGear({
+  crankRadius: 0.33, rodLength: 3.0, returnCrank: 0.18, trunnion: [1.7, 0.75], linkFoot: 0.38,
+  radiusRod: 1.9, valveHeight: 0.85, leverUpper: 0.1, leverLength: 0.95, crossheadArm: 0.05,
+});
+const wheelTurn = Math.PI / 3; // from the driving axle's turn, e.g. the rail solver's wheel angle
+const pose = walschaerts.pose(wheelTurn, 0.75); // three quarters of full forward gear
+console.log(pose.die, pose.radiusRodPin, pose.leverAngle, pose.valve);
+// A rod drawn between two pins: its centre and its angle in the side view.
+const rod = (a: readonly [number, number], b: readonly [number, number]) =>
+  ({ centre: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], angle: Math.atan2(b[1] - a[1], b[0] - a[0]) });
+console.log(rod(pose.die, pose.radiusRodPin), walschaerts.eccentricRod, walschaerts.unionLink);
+
+const stephenson = new StephensonGear({
+  crankRadius: 0.3, rodLength: 2.8, eccentric: 0.07, advance: 0.35, link: [1.4, 0], linkHalf: 0.16,
+});
+console.log(stephenson.pose(Math.PI / 2, -1).linkCentre); // full backward gear: the link lifted
+```
 
 ### Mechanism rigs on physics
 

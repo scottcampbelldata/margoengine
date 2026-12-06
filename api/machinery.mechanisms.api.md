@@ -54,6 +54,8 @@ export interface EpicyclicTeeth {
     ring: number;
 }
 
+export type GearPoint = readonly [number, number];
+
 export interface GenevaOptions {
     slots?: number;
     centerDistance?: number;
@@ -130,12 +132,87 @@ export interface ScotchYokePose {
     acceleration: number;
 }
 
+export class StephensonGear {
+    readonly options: Readonly<Required<StephensonOptions>>;
+    readonly topRod: number;
+    readonly bottomRod: number;
+    constructor(options: StephensonOptions);
+    pose(crank: number, reverser: number): StephensonPose;
+}
+
+export interface StephensonOptions {
+    readonly crankRadius: number;
+    readonly rodLength: number;
+    readonly cylinderHeight?: number;
+    readonly eccentric: number;
+    readonly advance: number;
+    readonly link: GearPoint;
+    readonly linkHalf: number;
+    readonly rods?: 'open' | 'crossed';
+    readonly liftingLink?: number;
+    readonly weighShaftArm?: number;
+    readonly dieTravel?: number;
+}
+
+export interface StephensonPose {
+    readonly crankPin: GearPoint;
+    readonly crosshead: GearPoint;
+    readonly forwardEccentric: GearPoint;
+    readonly backwardEccentric: GearPoint;
+    readonly topPin: GearPoint;
+    readonly bottomPin: GearPoint;
+    readonly linkCentre: GearPoint;
+    readonly linkAngle: number;
+    readonly liftingPin: GearPoint;
+    readonly die: GearPoint;
+    readonly valve: number;
+}
+
 export interface TogglePressPose {
     drop: number;
     ram: number;
     angle: number;
     advantage: number;
     residual: number;
+}
+
+export class WalschaertsGear {
+    readonly options: Readonly<Required<WalschaertsOptions>>;
+    readonly eccentricRod: number;
+    readonly unionLink: number;
+    constructor(options: WalschaertsOptions);
+    pose(crank: number, reverser: number): WalschaertsPose;
+}
+
+export interface WalschaertsOptions {
+    readonly crankRadius: number;
+    readonly rodLength: number;
+    readonly cylinderHeight?: number;
+    readonly returnCrank: number;
+    readonly returnCrankSide?: 1 | -1;
+    readonly trunnion: GearPoint;
+    readonly linkFoot: number;
+    readonly radiusRod: number;
+    readonly valveHeight: number;
+    readonly leverUpper: number;
+    readonly leverLength: number;
+    readonly crossheadArm?: number;
+    readonly dieTravel?: number;
+}
+
+export interface WalschaertsPose {
+    readonly crankPin: GearPoint;
+    readonly crosshead: GearPoint;
+    readonly crossheadArm: GearPoint;
+    readonly returnCrankPin: GearPoint;
+    readonly linkFoot: GearPoint;
+    readonly linkAngle: number;
+    readonly die: GearPoint;
+    readonly radiusRodPin: GearPoint;
+    readonly valveSpindle: GearPoint;
+    readonly unionPin: GearPoint;
+    readonly leverAngle: number;
+    readonly valve: number;
 }
 
 export interface WattGovernorEquilibrium {
