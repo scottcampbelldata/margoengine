@@ -3,7 +3,7 @@ import { alphaBlend, overlayBlend, overlayPass } from './pass.js';
 import { applyView } from './view-rect.js';
 
 // The layer's composite: its premultiplied colour over the frame, the frame's alpha kept as `overlayBlend` keeps it.
-const layerBlend = Object.freeze({
+const layerBlend = /* @__PURE__ */ Object.freeze({
   color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
   alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
 });

@@ -18,9 +18,9 @@
 import { clusterCell, decayTerms, legacyTerms } from './light-terms.js';
 
 /** Snow's phase: forward g 0.85, back g -0.3, back share 0.15. */
-export const SNOW_PHASE = Object.freeze({ forward: 0.85, back: -0.3, backWeight: 0.15 });
+export const SNOW_PHASE = /* @__PURE__ */ Object.freeze({ forward: 0.85, back: -0.3, backWeight: 0.15 });
 /** Spray's phase: forward g 0.9, back g -0.3, back share 0.1. */
-export const SPRAY_PHASE = Object.freeze({ forward: 0.9, back: -0.3, backWeight: 0.1 });
+export const SPRAY_PHASE = /* @__PURE__ */ Object.freeze({ forward: 0.9, back: -0.3, backWeight: 0.1 });
 
 /**
  * Henyey-Greenstein phase function over the whole sphere (integral 4 pi = 1): (1 - g^2) / (4 pi (1 + g^2 - 2 g cos)^1.5).
