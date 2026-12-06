@@ -393,6 +393,13 @@ fixture ship floods it, lists it and sinks it through the solvers, with no film 
 - Re-dress by data through one API: era (what is built), season, weather, time of day and date (sun and moon), on
   `sky` day presets and sun position, `weather` `WeatherMachine`, `biomes` `BiomeSeasons`, `terrain` `WetGround` and
   `GroundChange`, `scenes` `applyLookFamily`. Everything in a scene reads the same wind, sea state and ground.
+- Status (11a, ship side): `@margoengine/scenes/place` `dressPlace(place, {era, season, weather, time, location})` is on
+  main for open sea, coast and harbour. One frozen result holds the Beaufort row (WMO code 1100) and its wind, the
+  `WeatherState` for a `WeatherMachine`, the `seaState` wave field over the place's fetch with its WMO code 3700
+  sea state, the real sun and moon at the era's own year (`sky/astro`), twilight, the era's lamps, wetness and snow
+  targets for the ground and the visibility, so every vehicle reads one wind, sea and ground. Unknown eras, seasons,
+  times, forces and presets, bad numbers and a dusk the latitude lacks are refused. Not yet: `BiomeSeasons` phases and
+  `WetGround` wiring (the targets are data), rail and highway places, the place library and search, routes (11b).
 - Routes laid by the engine: a rail route from survey points or a rough line is laid on the terrain within the era's
   grade and curve limits, with cuttings, embankments, bridges, trestles and tunnels (`RailTrack` structures) and the
   corridor band under it; a sea lane through a harbour or along a coast likewise, with depth from the place's data.

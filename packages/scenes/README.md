@@ -47,6 +47,20 @@ checkShotSettings(shot, tables, 8);
 console.log(shotSettingsAt(shot, tables, 4).tonemap['tonemap.exposure']);
 ```
 
+## Places re-dressed by data: `@margoengine/scenes/place`
+
+`dressPlace(place, {era, season, weather, time, location})` turns a reusable place (open sea, coast or harbour) into one frozen state that the sky, the water, the weather machine, the ground and every vehicle read, so two ships in one scene cannot disagree about the wind or the sea. `weather` is a Beaufort force 0 to 12 (the WMO wind bands and sea descriptions), a weather preset, or both; `time` is `'dawn'`, `'noon'`, `'dusk'`, `'midnight'`, a local solar `{hour, dayOfYear?, year?}` or a `{date}`; the sun and moon are `@margoengine/sky/astro` at the era's own year; the sea is `@margoengine/water/sea-state` over the place's fetch, with its WMO sea state code; the lamps follow the era (`eraLighting`). An unknown era, season, time, force or preset, a number out of range, or a dusk the latitude does not have throws a `RangeError` that names the choices.
+
+```ts
+import {dressPlace} from 'margoengine/scenes/place';
+import {WeatherMachine} from 'margoengine/weather';
+
+const harbour = {id: 'made-up-quay', kind: 'harbour' as const, location: {latitude: 47.3, longitude: -4.5}, fetch: 200000, depth: 9, eras: {1910: {year: 1910, built: ['quay', 'gaslamps']}}};
+const dressed = dressPlace(harbour, {era: '1910', season: 'autumn', weather: 8, time: 'dusk'});
+const weather = new WeatherMachine(dressed.weather); // the same wind as dressed.sea and every vehicle
+console.log(dressed.beaufort.name, dressed.seaStateCode.name, dressed.dayPart, dressed.era.lighting.kind, weather.state.wind === dressed.wind.speed); // gale rough twilight incandescent true
+```
+
 ## Dune coast: `@margoengine/scenes/dune-coast`
 
 A winter barrier-island coast. The defaults are Kill Devil Hills, North Carolina, on 17 December 1903 at 10:35, the

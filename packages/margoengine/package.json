@@ -5015,6 +5015,10 @@
       "types": "./dist/scenes/library.d.ts",
       "import": "./dist/scenes/library.js"
     },
+    "./scenes/place": {
+      "types": "./dist/scenes/place.d.ts",
+      "import": "./dist/scenes/place.js"
+    },
     "./scenes/shot-settings": {
       "types": "./dist/scenes/shot-settings.d.ts",
       "import": "./dist/scenes/shot-settings.js"

@@ -69,6 +69,10 @@
       "types": "./dist/library.d.ts",
       "import": "./dist/library.js"
     },
+    "./place": {
+      "types": "./dist/place.d.ts",
+      "import": "./dist/place.js"
+    },
     "./shot-settings": {
       "types": "./dist/shot-settings.d.ts",
       "import": "./dist/shot-settings.js"
