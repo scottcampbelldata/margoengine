@@ -36,6 +36,75 @@ export interface CoreSceneBuffers extends SceneBufferBase {
     readonly instance: GeometryBuffers['instance'];
 }
 
+export class JointActuator {
+    constructor(rig: JointRig, events: readonly JointEvent[], options?: JointActuatorOptions);
+    members(group: string): string[];
+    valueAt(name: string, t: number): number;
+    apply(t: number): this;
+}
+
+export interface JointActuatorOptions {
+    readonly groups?: Readonly<Record<string, readonly string[] | string>>;
+    readonly speed?: {
+        readonly hinge?: number;
+        readonly slide?: number;
+    };
+    readonly initial?: Readonly<Record<string, number>>;
+}
+
+export interface JointEvent {
+    readonly at: number;
+    readonly group: string;
+    readonly action: 'open' | 'close' | 'set';
+    readonly to?: number;
+    readonly duration?: number;
+}
+
+export interface JointModel extends RigModel {
+    readonly asset?: {
+        readonly doc?: {
+            readonly nodes?: readonly {
+                readonly name?: string;
+                readonly translation?: readonly number[];
+                readonly rotation?: readonly number[];
+                readonly scale?: readonly number[];
+                readonly matrix?: readonly number[];
+                readonly extras?: unknown;
+            }[];
+        };
+    };
+}
+
+export interface JointPhysicsOptions {
+    readonly type: 'revolute' | 'prismatic';
+    readonly anchorA: [number, number, number];
+    readonly anchorB: [number, number, number];
+    readonly frameA: [number, number, number, number];
+    readonly frameB: [number, number, number, number];
+    readonly limits: readonly [number, number];
+}
+
+export class JointRig {
+    constructor(models: readonly JointModel[]);
+    joints(): JointTravel[];
+    travel(name: string): JointTravel;
+    value(name: string): number;
+    set(name: string, value: number): this;
+    setOpen(name: string, fraction: number): this;
+    physicsJoint(name: string): JointPhysicsOptions;
+}
+
+export interface JointTravel {
+    readonly name: string;
+    readonly type: 'hinge' | 'slide';
+    readonly axis: 0 | 1 | 2;
+    readonly min: number;
+    readonly max: number;
+    readonly guide?: string;
+    readonly closed: number;
+    readonly open: number;
+}
+
 export interface LodSwitch {
     readonly groups: number;
     readonly members: readonly (readonly Mesh[])[];

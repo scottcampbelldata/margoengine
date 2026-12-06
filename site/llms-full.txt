@@ -20557,7 +20557,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   deck's moon and flash are in the sky's units at a night's lux scale). Weak spot: the deck shows little form away
   from the moon at 21 h.
 
-### Open 2026-11-30: the-night-city's moonless ground at 23 h is its page's hand night floor, brighter than its moon (KB-SKY-CITYFLOOR1, sky; found by lane A)
+### Fixed 2026-12-06: the-night-city's moonless ground at 23 h was its page's hand night floor, brighter than its moon (KB-SKY-CITYFLOOR1, sky; found by lane A)
 
 - **Repro:** `node packages/sky/test/night-check.mjs auto-night`: the-night-city's sky with no moon reads 0.0165 on
   its ground at 23 h (windy-meadow's measured floor gives about 3.8e-5 there). The check page has no lamps, so it is
@@ -20567,7 +20567,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   windy-meadow had the same class (KB-SKY-NIGHTFLOOR1) and took `night: 'measured'`, the dark natural sky. A city's
   sky is brighter than that by its skyglow: the atlas of Falchi et al. 2016 (Science Advances 2(6) e1600377, Table 1)
   takes the natural sky as 174 ucd/m2 (22.0 mag/arcsec2) and grades artificial brightness from under 1 percent of it
-  to over 41 times it. Planned fix: a skyglow ratio on the measured floor in the sky package, the city page on it.
+  to over 41 times it.
+- **Fix:** `lighting.ambient.skyglow`, with `night: 'measured'`: the floor is the dark sky's luminance plus `skyglow`
+  times Falchi's natural 174 ucd/m2, in the night's hue; validated (0 to 100,000, only with the measured floor). The
+  city takes `night: 'measured'` with the skyglow of the zenith its own dome draws (0.0274 cd/m2, a skyglow of 156,
+  about 16.5 mag/arcsec2), so its ground and sky agree; its bundle is rebuilt. GPU (night-check `auto-night`, 4x and
+  1x): the moonless ground 0.0075, 0.011, 0.021, lit by the city sky it draws (was 0.0165, 0.0221, 0.0376), and the
+  gibbous moon adds 1.27 times over it (1.155 on the old floor). Regression: `packages/sky/test/sky.test.js`
+  (KB-SKY-CITYFLOOR1) and night-check `auto-night` (the moon lights the city's ground over its skyglow).
 
 ### Fixed 2026-11-30: `catalog:build` restated a copied sentence in site/llms-full.txt that is no package count (KB-PT-LLMSCOPY1, scripts)
 

@@ -243,6 +243,48 @@ rig.slide('Window_Sash', [0, 0.3, 0]); // a sash raised 30 cm
 engine.start();
 ```
 
+### Joints as data: `JointRig` and `JointActuator`
+
+A part the asset declares as moving (`margo:joint`, `margo:jointAxis`, `margo:jointRange`; packages/blender FORMAT.md,
+Contact intent) needs no axis, hinge point or range from code. `new JointRig(models)` from `@margoengine/gltf/scene`
+binds every declared part of loaded models: `set(name, value)` poses one at a travel value (radians for a `hinge`,
+metres for a `slide`), `setOpen(name, fraction)` from closed (0: the rest pose, held inside the range) to open (1: the
+far end of the range), `joints()` lists them. The pose is the one the contact sweep checks, parent x authored local x
+joint(value): a hinge turns about its local axis through the node's origin, a slide moves along it. A value outside the
+declared range throws, because nothing checked the contact there, and a moving part posed by a matrix is refused.
+`physicsJoint(name)` gives the revolute or prismatic joint options (`anchorA`, `anchorB`, `frameA`, `frameB`, `limits`)
+for `@margoengine/physics` `createJoint(parentBody, partBody, options)`, the frames lined up at rest so the joint reads 0
+there, when a part must swing free (a door in a crash).
+
+`new JointActuator(rig, events, { groups, speed, initial })` drives those parts from scheduled events instead of time
+ramps: each event `{ at, group, action: 'open' | 'close' | 'set', to?, duration? }` (plain JSON, as a vehicle schedule
+holds it) moves every part of its group on a minimum-jerk path (Flash and Hogan 1985), re-planned from the part's
+position, speed and acceleration when a later event interrupts it (the quintic of Biagiotti and Melchiorri 2008,
+section 2.1.5), and held at its end stops. A group is a key of `groups` (a list of part names or one `/pattern/`), a
+part's own name, or a LOD base name (`Hatch` moves `Hatch_lod0` and `Hatch_lod1`). Without a `duration` a move takes
+the time its peak speed allows (default 2 rad/s for a hinge and 0.6 m/s for a slide, assumed from a hand-swung door and
+a drop window). `apply(t)` poses every scheduled part at time `t`; it is a function of `t` alone, so seeking is exact.
+Unknown groups and malformed events throw when the schedule is read, not mid-film.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { JointActuator, JointRig } from 'margoengine/gltf/scene';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
+const coach = await loadGLTF(engine, '/coach.gltf'); // a door and a window declared with margo:joint
+const rig = new JointRig([coach]);
+rig.setOpen('Window_L1', 0.5); // half down, as far as its declared range allows
+
+const stop = new JointActuator(rig, [
+  { at: 3, group: 'doors-left', action: 'open' },
+  { at: 18, group: 'doors-left', action: 'close', duration: 2.5 },
+], { groups: { 'doors-left': '/^Door_L/' } });
+let seconds = 0;
+engine.onFrame((_, delta) => stop.apply((seconds += delta)));
+engine.start();
+```
+
 ### Level-of-detail groups by distance: `lodSwitch`
 
 `lodSwitch(engine, models, { distances })` from `@margoengine/gltf/scene` switches the nodes named `<base>_lod0`,
