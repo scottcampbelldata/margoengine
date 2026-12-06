@@ -3,6 +3,7 @@ import type { Physics, PhysicsBody, PhysicsCollider, ShapeCastHit } from '@margo
 import { margoError, rangeError, typeError } from '../../shared/errors.js';
 import { meshSource } from '../../shared/mesh-source.js';
 import { verifyPosedOverlap } from '../../shared/posed-overlap.js';
+import { embedOf, type EmbedDeclaration } from '../../shared/embed-media.js';
 import { hiddenInTree } from '../../shared/visibility.js';
 import { collisionSurfaceRegistry, type BoundCollisionSurface } from './collision-surfaces.js';
 import type { PBRModel } from './pbr.js';
@@ -22,7 +23,7 @@ export interface GLTFSupportOptions {
 
 interface SupportScene {
   physics: Physics;
-  bodies: Map<PhysicsBody, { record: BoundCollisionSurface; name: string }>;
+  bodies: Map<PhysicsBody, { record: BoundCollisionSurface; name: string; embed?: EmbedDeclaration }>;
   subject: Set<PhysicsBody>;
   syncSubject(): number;
 }
@@ -63,7 +64,11 @@ function supportScene(model: PBRModel): SupportScene {
         const [collider] = record.body.colliders;
         if (!collider?.valid || !collider.isEnabled() || collider.isSensor() || !record.body.enabled)
           throw margoError('state', 'Inactive solver boundary for ' + mesh.name);
-        bodies.set(record.body, { record, name: mesh.name });
+        bodies.set(record.body, {
+          record,
+          name: mesh.name,
+          embed: embedOf(source.model.asset.doc, source.primitives[0].nodeIndex),
+        });
         if (moving) {
           subject.add(record.body);
           syncSubject ??= sync;

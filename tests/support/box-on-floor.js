@@ -1,8 +1,11 @@
 // A tiny library asset for the export gate and import tests: a fixed floor and a box supported on it, as a GLB.
 import { joinGLB } from '@margoengine/exporters';
 
-/** A 4 m floor (fixed) and a 1 m box on it (supported by the floor); `lift` raises the box off the floor. */
-export function boxOnFloor({ lift = 0, boxName = 'crate_lod0', extra = {}, intent = true } = {}) {
+/**
+ * A 4 m floor (fixed) and a 1 m box on it (supported by the floor); `lift` raises the box off the floor. `peg` adds a
+ * second 1 m box with those tags at [0.5, 0, 0], on the floor and passing halfway into the first.
+ */
+export function boxOnFloor({ lift = 0, boxName = 'crate_lod0', extra = {}, intent = true, peg } = {}) {
   const bin = new Uint8Array(228);
   new Float32Array(bin.buffer, 0, 12).set([-2, 0, -2, -2, 0, 2, 2, 0, -2, 2, 0, 2]);
   new Uint16Array(bin.buffer, 48, 6).set([0, 1, 2, 1, 3, 2]);
@@ -33,7 +36,7 @@ export function boxOnFloor({ lift = 0, boxName = 'crate_lod0', extra = {}, inten
       { primitives: [{ attributes: { POSITION: 2 }, indices: 3 }] },
     ],
     nodes: [
-      { name: 'yard', children: [1, 2] },
+      { name: 'yard', children: peg ? [1, 2, 3] : [1, 2] },
       { name: 'floor', mesh: 0, extras: intent ? { 'margo:collider': 'mesh', 'margo:contact': 'fixed' } : {} },
       {
         name: boxName,
@@ -44,6 +47,7 @@ export function boxOnFloor({ lift = 0, boxName = 'crate_lod0', extra = {}, inten
           ...extra,
         },
       },
+      ...(peg ? [{ name: 'peg', mesh: 1, translation: [0.5, 0, 0], extras: peg }] : []),
     ],
     scenes: [{ nodes: [0] }],
     scene: 0,

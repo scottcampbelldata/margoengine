@@ -6,6 +6,36 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-06: the export gate certified parts that pass into each other, and no asset could declare a real embedding (KB-EMBED-GATE1, tools, shared, gltf)
+
+- **Repro:** Last Train render `20261206-123846463-film-6fb05187` stopped at its first frame on "Posed surfaces
+  interpenetrate"; the CPU audit (jobs `20261206-132019362` and `20261206-132019461`) listed 6,877 and 4,130 pairs,
+  many of them real configurations (mast footings in ballast, sleepers in the crib, cushions on their frames). The same
+  assets could pass `tools/asset-gate.mjs`.
+- **Cause:** the gate's `contacts` check read the audit's misses and ignored its `overlaps`, so certification passed
+  what the render refuses; and the overlap rule had no way to express a part that really sits inside a granular or
+  soft medium, so every such pair was either an asset edit or a refused frame.
+- **Fix:** the gate fails on any overlap; embedding media (`margo:medium`, `margo:embedsIn`, `margo:embedDepth`,
+  packages/shared/embed-media.js) let a part pass into a declared medium to a cited depth, enforced by the one rule in
+  `verifyPosedOverlap` that the frame check, the audit and the gate share.
+- **Regression:** `tests/shot-contact-audit.test.js` (a rigid overlap, a declared embedding within and past its depth,
+  an undeclared one, one into a rigid part, a cushion within and past its compression), `tests/asset-gate.test.js`
+  (two parts passing into each other fail the gate).
+
+### Fixed 2026-12-06: a sliding part had to keep one vertex on its guide over its whole travel (KB-CONTACT-SLIDE1, shared)
+
+- **Repro:** Codex's parts batch (`C:\MargoRenders\Library\2026-12-06_parts-meta`): the link-and-pin coupler and the
+  cylinder steam chest pass at rest and fail `contacts` in `tools/asset-gate.mjs`.
+- **Cause:** `sweepTravel` (packages/shared/scene-contacts.js) kept only the candidate vertices that hold at every
+  step. A pin or rod sliding through its bearing carries different sections of itself through it, so no one vertex
+  stays on it although the surfaces never part.
+- **Fix:** when no vertex holds throughout, the part is held surface to surface: at every step its surface comes within
+  the contact band of its guide's, triangle to triangle (`surfacesWithin`, packages/shared/posed-overlap.js), and its
+  points are derived again at each pose drawn, the guide its surface meets as the witness where no vertex of it lies on
+  the guide.
+- **Regression:** `packages/gltf/test/mesh-contacts.test.js`, "a slider bears surface to surface" (a block sliding over
+  a short pad passes over 1 m of travel and fails at 1.11 m of a 1.5 m travel).
+
 ### Fixed 2026-12-06: the generated track's parts interpenetrated, so a page that binds it stops at its first frame (KB-TRACK-OVERLAP1, vehicles/track)
 
 - **Repro:** render job shot-0eaf9fc3 (`examples/track-check`) stopped at its first frame with "Posed surfaces

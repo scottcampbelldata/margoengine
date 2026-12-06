@@ -2,9 +2,11 @@ import {
   closestSurfacePoint,
   hitsDrawnSolverContact,
   hitsPosedSurface,
+  surfacesWithin,
   verifyPosedOverlap,
   witnessTouchesFacingSurface,
 } from './posed-overlap.js';
+import { embedOf } from './embed-media.js';
 import {
   contactDirection,
   contactWitnessBack,
@@ -314,7 +316,9 @@ export function tagMeshContact(
 
 // Points derived from intent, per bound surface (its first record), with the generation of its engine they were derived in.
 const derivedSamples = new WeakMap(),
-  generations = new WeakMap();
+  generations = new WeakMap(),
+  // A moving part's surface-to-surface sweep verdict (sweepTravel), per bound surface, with its engine's generation.
+  travelVerdicts = new WeakMap();
 /**
  * Drops the contact points derived from intent for `engine`'s meshes, so the next frame check derives them again at the
  * current pose and terrain: call it after placing or moving an object, changing its receiver or rebuilding the ground.
@@ -587,7 +591,30 @@ function sweepTravel({ model, records, intent, mesh, node, instanced }, scene, c
         ),
     );
   };
-  return candidates.filter((c) => poses.every((m) => holds(c, m)));
+  const kept = candidates.filter((c) => poses.every((m) => holds(c, m)));
+  if (kept.length) return kept;
+  // A slide or turn carries different sections of the part through its guide (a coupling pin through its link, a
+  // valve rod through its gland), so no one point need stay on it. The rule is then surface to surface: at every step
+  // the part's surface meets a guide's within the contact band, triangle to triangle (surfacesWithin). The sweep's
+  // verdict holds for the engine's generation; the points are those that hold at the pose drawn, derived again whenever
+  // it moves (`posed`), and where no vertex of the part lies on the guide there, the guide that meets its surface is the
+  // witness (`bearing`).
+  const band = contactWitnessDistance;
+  const meets = (m, rs) => records.some((r) => rs.some((rr) => surfacesWithin(r, rr, m, band)));
+  const generation = generations.get(engine) ?? 0,
+    verdict = travelVerdicts.get(records[0]);
+  if (verdict?.generation !== generation) {
+    let reason = null;
+    for (let k = 0; k <= steps && !reason; k++)
+      if (!guides.some(({ records: rs }) => meets(poses[k], rs)))
+        reason = `its surface leaves its guide at ${type} ${+(min + ((max - min) * k) / steps).toFixed(4)} of ${min} to ${max}`;
+    travelVerdicts.set(records[0], { generation, reason });
+    if (reason) return reason;
+  } else if (verdict.reason) return verdict.reason;
+  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const bearing = guides.find(({ records: rs }) => meets(identity, rs))?.records;
+  if (!bearing) return 'its surface does not meet its guide at the pose drawn';
+  return Object.assign([...candidates], { posed: true, bearing });
 }
 /**
  * A part's ground line before any terrain is drawn: its candidate vertices (the contact face set, else all), world xyz,
@@ -721,6 +748,9 @@ function deriveSamples(obligation, scene) {
   const swept = intent.travel ? sweepTravel(obligation, scene, candidates, receivers, down) : candidates;
   if (typeof swept === 'string') return swept;
   const found = spread(swept, count);
+  // A slider whose surface meets its guide here with no vertex on it (mid-travel over a short bearing): the guide is
+  // the witness.
+  if (!found.length && swept.posed) return Object.assign([], { posed: true, bearing: swept.bearing });
   if (!found.length && candidates.length)
     return `no point holds its contact over the whole ${intent.travel.type} travel ${intent.travel.min} to ${intent.travel.max}`;
   if (!found.length)
@@ -729,12 +759,13 @@ function deriveSamples(obligation, scene) {
       : mode === 'embedded'
         ? 'the drawn terrain stands 2 to 498 mm above none of its vertices'
         : 'no vertex rests on its receiver within the contact band (2 mm into it to 3 mm above) on ground no steeper than 60 degrees';
-  return found.map(({ primitive, vertex, direction, target }) => ({
+  const samples = found.map(({ primitive, vertex, direction, target }) => ({
     primitive,
     vertex,
     target: { ...target },
     direction: direction.map((x) => x + 0),
   }));
+  return swept.posed ? Object.assign(samples, { posed: true, bearing: swept.bearing }) : samples;
 }
 
 /** A receiver target's name for a miss message: its node's name, else its surface class, model or node index. */
@@ -892,6 +923,7 @@ function checkSceneContacts(engine, elapsed, audit, collect = false) {
     }
     const node = source.primitives[0].nodeIndex;
     const intent = model.asset.doc.nodes[node].extras?.margo?.contact;
+    const embed = embedOf(model.asset.doc, node);
     const groups = [];
     const instanced = source.primitives.some((part) => part.instances);
     const nameAt = (index) => (instanced ? `${mesh.name} instance ${index}` : mesh.name);
@@ -911,7 +943,8 @@ function checkSceneContacts(engine, elapsed, audit, collect = false) {
         if (!record.body.enabled || !record.body.colliders.length || !record.body.colliders.every((c) => c.isEnabled()))
           throw Error('Inactive solver boundary for ' + nameAt(index));
         (groups[index] ??= []).push(record);
-        bodies.set(record.body, { record, name: nameAt(index) });
+        // `part`: the node instance's primitive records, one rigid part split by material (KB-KIT-OVERLAP1).
+        bodies.set(record.body, { record, name: nameAt(index), embed, part: groups[index] });
         surfaces++;
       }
     }
@@ -1032,7 +1065,12 @@ function checkSceneContacts(engine, elapsed, audit, collect = false) {
     if (!obligation.samples) {
       const { records, intent, name } = obligation;
       const cached = derivedSamples.get(records[0]);
-      if (cached?.generation === (generations.get(engine) ?? 0)) obligation.samples = cached.samples;
+      // Points of a part held surface to surface over its travel hold only at the pose they were derived at.
+      if (
+        cached?.generation === (generations.get(engine) ?? 0) &&
+        (cached.version === undefined || cached.version === records[0].version())
+      )
+        obligation.samples = cached.samples;
       else {
         const found = deriveSamples(obligation, { models, names, keys, terrain, engine });
         if (typeof found === 'string') {
@@ -1057,11 +1095,17 @@ function checkSceneContacts(engine, elapsed, audit, collect = false) {
           obligation.samples = [];
           continue;
         }
-        derivedSamples.set(records[0], { generation: generations.get(engine) ?? 0, samples: found });
+        derivedSamples.set(records[0], {
+          generation: generations.get(engine) ?? 0,
+          samples: found,
+          ...(found.posed ? { version: records[0].version() } : {}),
+        });
         obligation.samples = found;
       }
     }
-  for (const { model, records, intent, samples, name } of obligations)
+  for (const { model, records, intent, samples, name } of obligations) {
+    // A moving part held surface to surface (sweepTravel) bears on the guide its surface meets at this pose.
+    if (samples.bearing) connect(samples.bearing, records);
     for (const sample of samples) {
       const { primitive, vertex, target, direction } = sample;
       // Samples name the glTF primitive and its vertex; a split primitive's part holds the vertex under a local index.
@@ -1196,6 +1240,13 @@ function checkSceneContacts(engine, elapsed, audit, collect = false) {
         }
         throw Error('Unresolved physical contact for ' + name);
       }
+      // A declared contact also declares the pair may meet inside a soft medium (embed-media.js): a cushion on its frame.
+      for (const r of receivers) {
+        const a = bodies.get(record.body),
+          b = bodies.get(r.body);
+        (a.declared ??= new Set()).add(r.body);
+        (b.declared ??= new Set()).add(record.body);
+      }
       const origin = contactWitnessOrigin(record.positions, local, world);
       const touching =
         receivers.some((r) =>
@@ -1241,6 +1292,7 @@ function checkSceneContacts(engine, elapsed, audit, collect = false) {
       }
       connect(receivers, records);
     }
+  }
   // A wheel rolls where its tread circle meets a drawn receiver of its surface class: the point of the circle straight
   // down (gravity, square to the axle) lies on the drawn tread at the declared radius and on the rail head beneath it.
   for (const { model, records, intent, name, matrix } of rolling) {

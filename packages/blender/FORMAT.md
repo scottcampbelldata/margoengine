@@ -147,7 +147,7 @@ On a second mesh, set `margo:collider = mesh`, `margo:contact = attached` (or `s
 
 To bear on another loaded model, set `margo:contactTargetModel` to that model's contact name (its scene custom property `margo:contactModel`) and `margo:contactTarget` to the receiving object's name there; `margo:contactTargetModel = terrain` with no `margo:contactTarget` bears on the drawn terrain. `margo:contactTargetInstance` picks an instance of an instanced receiver. Each target tag may be a list with one entry per contact point. A target named `Deck` with no such object resolves to the drawn member of `Deck_lod0`, `Deck_lod1`, and so on. `margo:surface` names the surface class a receiver offers (for example `rail`). The same tags resolve in `.glb` and `.gltf` files exported with custom properties. See [film contact coverage](../../docs/architecture/film-contact-coverage.md).
 
-An object rooted in the ground (a boulder with its base buried, a footing) is `margo:collider = mesh`, `margo:contact = embedded`, `margo:contactTargetModel = terrain` and `margo:contactPoints` at vertices on its ground line, each with the direction `[0, -1, 0]`. Each frame the drawn terrain must stand 0 to 0.5 m (the engine's one embed band, `GROUND_EMBED_MAX`) above every such vertex as posed, each instance of an instanced object at its own; there is no per-asset depth (`margo:embed` is refused) and no receiver but the terrain.
+An object rooted in the ground (a boulder with its base buried, a footing) is `margo:collider = mesh`, `margo:contact = embedded`, `margo:contactTargetModel = terrain` and `margo:contactPoints` at vertices on its ground line, each with the direction `[0, -1, 0]`. Each frame the drawn terrain must stand 0 to 0.5 m (the engine's one embed band, `GROUND_EMBED_MAX`) above every such vertex as posed, each instance of an instanced object at its own; there is no per-asset depth (`margo:embed` is refused) and no receiver but the terrain. A part passing into another drawn mesh (a footing through a ballast bed) declares that mesh's medium instead (Embedding media, below).
 
 A wheelset rolls on a surface class instead of a named receiver: `margo:collider = mesh`, `margo:contact = rolling`, `margo:contactSurface = rail` (receivers carry `margo:surface = rail`), `margo:contactTargetModel` naming the model with the rails, `margo:treads` as groups of four (a tread circle's centre in mesh-local glTF coordinates and its rolling radius in metres) and `margo:axle`, the mesh-local unit axle direction (default `[1, 0, 0]`). Each frame the point of each tread circle straight down must lie on the drawn tread at that radius and on a drawn rail.
 
@@ -254,6 +254,12 @@ patterns matching one part, an unknown fabric, a joint naming no node and an ani
   continuous rigid-motion tests of Redon, Kheddar and Coquillart, "Fast Continuous Collision Detection between Rigid
   Bodies", Computer Graphics Forum 21(3), 2002 (https://doi.org/10.1111/1467-8659.t01-1-00587); a guide is a face the
   part slides on, wider than a step, so the steps meet it.
+  When no one point holds over the whole travel (a coupling pin through its link, a valve rod through its gland: each
+  section of the part passes through the bearing in turn), the rule is surface to surface: at every step the part's
+  surface must come within 3 mm of its guide's, triangle to triangle (the least of corner-to-face and edge-to-edge
+  distances, Ericson, *Real-Time Collision Detection*, 2004, sections 5.1.5 and 5.1.9), else the part fails at the first step where it leaves (`its surface leaves its guide at slide 1.11 of
+  0 to 1.5`). The points checked each frame are then those that hold at the pose drawn, derived again whenever the part
+  moves; where no vertex of the part lies on the guide at that pose, the guide its surface meets is the witness.
 - At most `margo:contactCount` points (default 8), spread over the contact by farthest-point sampling.
 - Fail closed: a part whose intent yields no point, names no drawn receiver, or loses its contact anywhere over its travel
   stops the load or placement with an error naming the part, its mode, its receiver and the reason (gap, slope, no face).
@@ -269,6 +275,49 @@ Sources: Khronos, [KHR_physics_rigid_bodies](https://github.com/KhronosGroup/glT
 Eldar et al., "The farthest point strategy for progressive image sampling", IEEE TIP 6(9), 1997,
 https://doi.org/10.1109/83.623193.
 
+## Embedding media (`margo:medium`, `margo:embedsIn`, `margo:embedDepth`)
+
+The frame check refuses any two drawn parts whose surfaces cross or whose solids overlap (`verifyPosedOverlap`,
+`packages/shared/posed-overlap.js`), and the contact audit and the library export gate list every such pair. Some real
+parts do sit inside another: a mast footing in its ballast, a sleeper bedded in the crib, a post in the earth, a frame
+edge pressed into a cushion, lace lying in the pile of a moquette seat. An asset declares these, and only these pass:
+
+| Blender custom property | glTF (`node.extras.margo.embed`) | Meaning |
+| --- | --- | --- |
+| `margo:medium` | `medium` | This mesh is an embedding medium: `ground`, `ballast`, `gravel`, `sand`, `mud`, `snow`, `water`, `foliage`, `upholstery` or `cloth`. Without the tag, a mesh all of whose materials are named with one medium's word (`Ballast_grey`, `Moquette_red`, `lace`) is that medium. |
+| `margo:embedsIn` | `into` | This part may pass into these media: one name or a list. |
+| `margo:embedDepth` | `depth` | Optional, metres: how deep this part may go, above 0 and at most the bound of every medium it names. Default: the medium's bound. |
+
+A pair passes when one mesh is a medium and the other names it in `margo:embedsIn`, or the two are declared in contact
+(a cushion `supported` on its frame, a sleeper on its ballast: the contact is the declaration), and the part's deepest
+point inside lies within its depth. Every other pair still fails: an undeclared embedding, one past its depth, and any
+part passing into a mesh that is not a medium (rigid into rigid), whatever it declares. The tags are refused at load
+with the tag named for an unknown medium, a depth past the bound or a depth without `margo:embedsIn`; `_lodN` members
+take them from `_lod0` like contact intent.
+
+| Medium | Bound | Measured as | Source |
+| --- | --- | --- | --- |
+| `ground` | 2.5 m | below the free surface | a set pole: 10 % of its length plus 0.61 m (US Rural Utilities Service rule of thumb); California PUC General Order 95, Rule 49.1-C, up to 8 ft (2.44 m) in soil |
+| `ballast` | 0.7 m | below the free surface | the bed under a sleeper, 0.15 to 0.5 m (Selig and Waters, *Track Geotechnology and Substructure Management*, 1994; AREMA Manual, chapter 1), and the sleeper bedded in the crib to its top, about 0.2 m (Esveld, *Modern Railway Track*, 2001) |
+| `gravel` | 0.5 m | below the free surface | a surfacing layer of the same aggregate, within the ballast bound under a sleeper |
+| `sand`, `mud` | 0.5 m | below the free surface | a shallow buried object or footing in soft soil; Bekker's pressure-sinkage law (*Introduction to Terrain-Vehicle Systems*, 1969) bounds a vehicle's sinkage well inside this |
+| `snow` | 2 m | below the free surface | the seasonal alpine snowpack below 2,000 m (WSL Institute for Snow and Avalanche Research SLF, [snow climatology](https://www.slf.ch/en/snow/snow-and-climate-change)) |
+| `water` | 30 m | below the free surface | the deepest ship draughts, about 25 m |
+| `foliage` | 5 m | to the nearest surface | a stem or pole through a crown, at most half a large crown's width |
+| `upholstery` | 0.04 m | to the nearest surface | 40 % of a 100 mm cushion, the indentation of ISO 2439:2008 (flexible cellular polymeric materials, indentation hardness) |
+| `cloth` | 0.005 m | to the nearest surface | a textile on another compresses within its pile, a few millimetres for moquette and carpet |
+
+The depth is measured on the part's edges inside the medium: in a layered medium (ground to water) a point's depth is how
+far below the free surface it lies, the distance up against gravity to the face it leaves the medium through, so a
+footing through a bed measures from the bed's top, not its nearer bottom; in a soft medium (foliage, upholstery, cloth)
+it is the distance to the nearest surface, inside where the point lies behind the nearest face (Baerentzen and Aanaes,
+["Signed distance computation using the angle weighted pseudonormal"](https://doi.org/10.1109/TVCG.2005.49), IEEE TVCG
+11(3), 2005), found by bisection with the distance's 1-Lipschitz bound. Edges are sampled every 1/32 of the bound (at
+least 0.25 mm). For a layer the deepest point of a face inside it lies on the face's boundary, so edges suffice; a
+face that reaches deeper only in its middle, with no edge there, is under-measured (`docs/limits.md`). A pair found too
+deep is listed with its `medium`, `depth` and `allowed` (`Posed surfaces interpenetrate: Post passes 0.2000 m into
+ballast Bed, deeper than its 0.15 m`).
+
 ## Library assets: what an asset may and may not hold
 
 An asset in the library (a vehicle, a place, a prop) is reused by every film, so it holds only what is true of the
@@ -279,7 +328,7 @@ can never disagree: `tools/asset-rule.mjs` (certification, and the gate the add-
 
 **May hold:** geometry, materials, levels of detail, and these `margo:` tags (`ASSET_ALLOWED_TAGS`): contact intent
 (`margo:contact`, the receiver tags, `margo:contactCount`, `margo:contactFaces`, `margo:contactSurface`, `margo:treads`,
-`margo:axle`, `margo:surface`); declared joint travel (`margo:joint`, `margo:jointAxis`, `margo:jointRange`,
+`margo:axle`, `margo:surface`); embedding media (`margo:medium`, `margo:embedsIn`, `margo:embedDepth`); declared joint travel (`margo:joint`, `margo:jointAxis`, `margo:jointRange`,
 `margo:jointGuide`); colliders and physical properties (`margo:collider`, `margo:body`, `margo:trigger`, `margo:mass`,
 `margo:density`, `margo:friction`, `margo:restitution`, `margo:size`); lamps (`margo:light` and its colour, intensity,
 range and cones); export hints (`margo:lod_coverage`, `margo:lightmapSize`, `margo:convexPartOf`); the scene's
@@ -322,7 +371,7 @@ engine's own checks on the folder, headless on the CPU, in this order:
 | `manifest` | `asset.json` reads (`@margoengine/scenes/library` `parseAssetManifest`) and has `meta` with at least its `kind`; a rail vehicle (`RAIL_KINDS`) names its `gauge`, `coupler` and `spec`; an imported asset's `source.licence` is CC0-1.0, CC-BY-4.0 or CC-BY-3.0 |
 | `lod-names` | level-of-detail members are `<name>_lod0`, `<name>_lod1`, ... (lower case, no gap, no Blender `.001` suffix), the names `lodSwitch` groups by |
 | `asset-rule` | no finding of the library asset rule above (`tools/asset-rule.mjs`), declared exceptions applied |
-| `contacts` | the contact audit at rest over every LOD state (`tools/shot/contact-audit.mjs` `auditContacts`) misses nothing; rolling contacts (a wheelset with no track) and terrain contacts need a placement and are reported as deferred to it, never as passes; so do a part's (`kind: 'part'`) contacts onto a surface class none of its own meshes draws and no model named (`margo:contactTargetSurface: rail_mount`, met by the host it is mounted on) |
+| `contacts` | the contact audit at rest over every LOD state (`tools/shot/contact-audit.mjs` `auditContacts`) misses nothing and lists no two parts passing into each other (the frame check's own rule, declared embedding media within their depth excepted: certification never passes what the render refuses); rolling contacts (a wheelset with no track) and terrain contacts need a placement and are reported as deferred to it, never as passes; so do a part's (`kind: 'part'`) contacts onto a surface class none of its own meshes draws and no model named (`margo:contactTargetSurface: rail_mount`, met by the host it is mounted on) |
 | `rail-spec` | for a rail vehicle, its spec reads (`@margoengine/physics/rail` `readRailSpec`), every vehicle gives a complete car spec, and its gauge is the metadata's |
 
 Each check is PASS, FAIL or NOT RUN. A check that cannot run (an unreadable file, a `.margo` part the contact audit

@@ -7,8 +7,9 @@
 //   lod-names  level-of-detail members named `<name>_lod0`, `<name>_lod1`, ... with no gap (`lodSwitch`'s rule)
 //   asset-rule what an asset may hold (tools/asset-rule.mjs, `@margoengine/gltf/asset` `assetRuleFindings`)
 //   contacts   the contact audit at rest over every LOD state (tools/shot/contact-audit.mjs `auditContacts`): no miss,
-//              and at least one declared contact; rolling and terrain contacts need a placement and are listed as
-//              deferred to it (an asset cannot know the ground of the next film), never as passes
+//              no two parts passing into each other (bar a declared embedding within its depth: the frame check's own
+//              rule), and at least one declared contact; rolling and terrain contacts need a placement and are listed
+//              as deferred to it (an asset cannot know the ground of the next film), never as passes
 //   rail-spec  a rail vehicle's margo-rail-spec (`@margoengine/physics/rail` `readRailSpec`, then every vehicle's
 //              complete car spec), its gauge the metadata's
 //
@@ -50,7 +51,9 @@ async function contactCheck(parts, meta) {
   if (parts.some((p) => !/\.(glb|gltf)$/i.test(p)))
     return { result: 'not-run', details: ['the contact audit reads glTF parts only; export the parts as .glb'] };
   const { auditContacts } = await import('./shot/contact-audit.mjs');
-  const { surfaces, misses, notAtRest, needsTerrain } = await auditContacts(parts);
+  const { surfaces, misses, overlaps, notAtRest, needsTerrain } = await auditContacts(parts);
+  // The frame check refuses parts that pass into each other, so certification must too (one rule, posed-overlap.js).
+  if (!Array.isArray(overlaps)) return { result: 'not-run', details: ['the contact audit returned no overlap list'] };
   if (!surfaces)
     return { result: 'fail', details: ['no part declares contact intent (margo:contact): nothing was checked'] };
   // A part (meta.kind 'part') mounts on a host: a contact onto a surface class none of its own meshes draws, with no
@@ -65,9 +68,10 @@ async function contactCheck(parts, meta) {
   const deferred = { rolling: notAtRest.length, terrain: needsTerrain.length, host: host.length };
   const surfaceClasses = [...new Set(host.map((m) => m.target.surface))];
   return {
-    result: own.length ? 'fail' : 'pass',
+    result: own.length || overlaps.length ? 'fail' : 'pass',
     details: [
       ...own.map((m) => m.message + (m.nearest ? ` (nearest ${m.nearest.name} at ${m.nearest.gap} m)` : '')),
+      ...overlaps.map((o) => o.message),
       ...(deferred.rolling || deferred.terrain || deferred.host
         ? [
             `deferred to placement: ${deferred.rolling} rolling, ${deferred.terrain} terrain, ${deferred.host} host contact(s)${surfaceClasses.length ? ` (a host drawing ${surfaceClasses.join(', ')})` : ''}`,

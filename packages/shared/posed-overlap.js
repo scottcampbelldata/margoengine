@@ -1,6 +1,7 @@
 import { MeshBVH } from '@margoengine/bvh';
 import { windingNumber } from '@margoengine/bvh/inside';
 import { Triangle } from '@margoengine/math/triangle';
+import { EMBED_MEDIA } from './embed-media.js';
 
 // Query the actual Margo Physics colliders. A support witness elsewhere cannot certify these surfaces as disjoint.
 const tolerance = 0.0001; // 0.1 mm in the model's metre coordinate system.
@@ -167,6 +168,46 @@ function segments(p1, q1, p2, q2) {
   return Math.hypot(...[0, 1, 2].map((i) => p1[i] + d1[i] * s - (p2[i] + d2[i] * t)));
 }
 
+/**
+ * Whether `record`'s drawn surface, moved by the column-major 4x4 `matrix`, comes within `band` metres of `other`'s.
+ * Triangle to triangle: the distance between two triangles that do not cross is the least of each one's corners to the
+ * other face and each pair of edges (Ericson, Real-Time Collision Detection, 2004, sections 5.1.5, 5.1.9 and 5.2.7), so
+ * two faces sliding over each other meet even where neither has a corner on the other.
+ */
+export function surfacesWithin(record, other, matrix, band) {
+  const move = (p) =>
+    [0, 1, 2].map((i) => matrix[i] * p[0] + matrix[4 + i] * p[1] + matrix[8 + i] * p[2] + matrix[12 + i]);
+  const tree = hierarchy(other),
+    face = new Triangle(),
+    point = face.a.clone(),
+    closest = face.a.clone();
+  const toFace = (x, [a, b, c]) => {
+    face.a.fromArray(a);
+    face.b.fromArray(b);
+    face.c.fromArray(c);
+    return face.closestPointToPoint(point.fromArray(x), closest).distanceTo(point);
+  };
+  for (let i = 0; i < record.indices.length; i += 3) {
+    const t = triangle(record, i).map(move);
+    const low = [0, 1, 2].map((k) => Math.min(t[0][k], t[1][k], t[2][k]) - band),
+      high = [0, 1, 2].map((k) => Math.max(t[0][k], t[1][k], t[2][k]) + band);
+    const near = tree.shapecast({
+      intersectsBounds: ({ min, max }) => low.every((v, k) => v <= max[k] && high[k] >= min[k]),
+      intersectsTriangle: ({ a, b, c }) => {
+        const u = [Array.from(a), Array.from(b), Array.from(c)];
+        if (crosses(t, u)) return true;
+        for (let k = 0; k < 3; k++) {
+          if (toFace(t[k], u) <= band || toFace(u[k], t) <= band) return true;
+          for (let j = 0; j < 3; j++) if (segments(t[k], t[(k + 1) % 3], u[j], u[(j + 1) % 3]) <= band) return true;
+        }
+        return false;
+      },
+    });
+    if (near) return true;
+  }
+  return false;
+}
+
 function nearbyFacingTriangle(record, point, direction, reach = tolerance) {
   const p = { x: point[0], y: point[1], z: point[2] };
   const axis = { x: direction[0], y: direction[1], z: direction[2] };
@@ -255,6 +296,106 @@ function commonInterior(from, into) {
   return false;
 }
 
+/**
+ * A declared embedding of `part` into `host` (packages/blender/FORMAT.md, "Embedding media"): the host is a medium and
+ * the part declares it passes into that medium (`margo:embedsIn`), or the two are declared in contact (a cushion on its
+ * frame, a sleeper on its ballast). `{ part, into, medium, allowed, depth }`, the depth measured no further than just
+ * past the bound; null when nothing declares it.
+ */
+function embedding(partBody, part, hostBody, host) {
+  const medium = host.embed?.medium;
+  if (!medium) return null;
+  const named = part.embed?.into?.includes(medium);
+  if (!named && !part.declared?.has(hostBody) && !host.declared?.has(partBody)) return null;
+  const bound = EMBED_MEDIA[medium];
+  const allowed = named && part.embed.depth !== undefined ? Math.min(part.embed.depth, bound) : bound;
+  return {
+    part: part.name,
+    into: host.name,
+    medium,
+    allowed,
+    depth: embedDepth(part.record, host.record, allowed, medium),
+  };
+}
+
+/**
+ * The deepest point of `part`'s edges inside `host`'s posed surface, stopped once past `limit`. In a layered medium
+ * (ground, ballast, gravel, sand, mud, snow, water) the depth is how far below the medium's free surface a point lies:
+ * the distance up (against gravity) to the first face it leaves the medium through, so a footing through a bed
+ * measures from the bed's top, not its nearer bottom. Edges are clipped to the host's box and sampled every 1/32 of
+ * `limit` (at least 0.25 mm). In a soft medium (upholstery, cloth, foliage) the depth is the distance to the nearest
+ * surface, inside where the point lies behind the nearest face, searched by bisection to the same step: a segment
+ * whose middle is outside by more than its half length cannot reach the surface, and one whose middle is inside at
+ * depth d holds no point deeper than d plus its half length (the distance is 1-Lipschitz), so both are pruned.
+ */
+function embedDepth(part, host, limit, medium) {
+  const tree = hierarchy(host),
+    box = host.body.colliders[0].aabb(),
+    step = Math.max(limit / 32, 2.5 * tolerance);
+  let deepest = 0;
+  if (LAYERED.has(medium)) {
+    const g = host.physics?.gravity ?? [0, -1, 0],
+      length = Math.hypot(...g);
+    const up = length > 0 ? g.map((v) => -v / length) : [0, 1, 0];
+    const depthAt = (p) => {
+      const hit = tree.raycastFirst({ origin: p, direction: up }, { side: 'double' });
+      return hit && !hit.frontFace ? hit.distance : 0;
+    };
+    for (let i = 0; i < part.indices.length && deepest <= limit; i += 3) {
+      const corners = triangle(part, i);
+      for (let k = 0; k < 3; k++) {
+        const from = corners[k],
+          to = corners[(k + 1) % 3],
+          d = diff(to, from);
+        // Slab clipping of the segment to the host's box (Kay and Kajiya, SIGGRAPH 1986).
+        let t0 = 0,
+          t1 = 1;
+        for (let axis = 0; axis < 3 && t0 <= t1; axis++) {
+          if (d[axis] === 0) {
+            if (from[axis] < box.min[axis] || from[axis] > box.max[axis]) t1 = -1;
+            continue;
+          }
+          const ta = (box.min[axis] - from[axis]) / d[axis],
+            tb = (box.max[axis] - from[axis]) / d[axis];
+          t0 = Math.max(t0, Math.min(ta, tb));
+          t1 = Math.min(t1, Math.max(ta, tb));
+        }
+        if (t0 > t1) continue;
+        const n = Math.ceil(((t1 - t0) * Math.hypot(...d)) / step);
+        for (let j = 0; j <= n && deepest <= limit; j++) {
+          const t = t0 + ((t1 - t0) * j) / Math.max(n, 1);
+          deepest = Math.max(deepest, depthAt([0, 1, 2].map((axis) => from[axis] + t * d[axis])));
+        }
+      }
+    }
+    return deepest;
+  }
+  const depthAt = (p) => {
+    const hit = tree.closestPointToPoint(p);
+    if (!hit) return -Infinity;
+    const [u, v, w] = triangle(host, 3 * hit.faceIndex);
+    const side = dot(diff(p, hit.point), cross(diff(v, u), diff(w, u)));
+    return side < 0 ? hit.distance : -hit.distance;
+  };
+  const search = (from, to) => {
+    if (deepest > limit) return;
+    const middle = from.map((x, i) => (x + to[i]) / 2),
+      half = Math.hypot(...diff(to, from)) / 2;
+    if (middle.some((x, i) => x < box.min[i] - half || x > box.max[i] + half)) return;
+    const depth = depthAt(middle);
+    if (depth > deepest) deepest = depth;
+    if (half <= step / 2 || (depth < 0 && -depth > half) || depth + half <= deepest) return;
+    search(from, middle);
+    search(middle, to);
+  };
+  for (let i = 0; i < part.indices.length && deepest <= limit; i += 3) {
+    const corners = triangle(part, i).map((p) => Array.from(p));
+    for (let k = 0; k < 3; k++) search(corners[k], corners[(k + 1) % 3]);
+  }
+  return deepest;
+}
+const LAYERED = new Set(['ground', 'ballast', 'gravel', 'sand', 'mud', 'snow', 'water']);
+
 export function verifyPosedOverlap(bodies, subject, found) {
   const visited = new Set();
   for (const [body, entry] of bodies) {
@@ -264,6 +405,8 @@ export function verifyPosedOverlap(bodies, subject, found) {
     for (const other of record.physics.intersectAabb(box.min, box.max)) {
       const second = bodies.get(other);
       if (!second || visited.has(other) || (subject && subject.has(body) === subject.has(other))) continue;
+      // The material-split primitives of one rigid part are one solid: never tested against each other (KB-KIT-OVERLAP1).
+      if (second.part !== undefined && second.part === entry.part) continue;
       const target = second.record;
       let cache = clearPairs.get(record);
       if (!cache) {
@@ -280,9 +423,22 @@ export function verifyPosedOverlap(bodies, subject, found) {
         surfacesCross(record, target) ||
         (record.closed && target.closed && (commonInterior(record, target) || commonInterior(target, record)))
       ) {
-        const message = 'Posed surfaces interpenetrate: ' + name + ' and ' + second.name;
+        const embeds = [embedding(body, entry, other, second), embedding(other, second, body, entry)].filter(Boolean);
+        if (embeds.some((e) => e.depth <= e.allowed)) {
+          cache.set(target, [a, b]);
+          continue;
+        }
+        const [deep] = embeds;
+        const message = deep
+          ? `Posed surfaces interpenetrate: ${deep.part} passes ${deep.depth.toFixed(4)} m into ${deep.medium} ${deep.into}, deeper than its ${deep.allowed} m`
+          : 'Posed surfaces interpenetrate: ' + name + ' and ' + second.name;
         if (!found) throw Error(message);
-        found.push({ a: name, b: second.name, message });
+        found.push({
+          a: name,
+          b: second.name,
+          message,
+          ...(deep ? { medium: deep.medium, depth: deep.depth, allowed: deep.allowed } : {}),
+        });
         continue;
       }
       cache.set(target, [a, b]);

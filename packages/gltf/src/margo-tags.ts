@@ -5,6 +5,7 @@
 // which `GLTFAsset.decode` resolves before any model is built. Contact conventions:
 // docs/architecture/film-contact-coverage.md.
 import type { GLTFDocument } from './asset.js';
+import { EMBED_MEDIA, type EmbedMedium } from '../../shared/embed-media.js';
 
 type Json = Record<string, unknown>;
 type Vec3 = [number, number, number];
@@ -73,6 +74,9 @@ const bodies = new Set(['static', 'dynamic', 'kinematic']),
     'margo:swap',
     'margo:hatchCover',
     'margo:surface',
+    'margo:medium',
+    'margo:embedsIn',
+    'margo:embedDepth',
     'margo:contactSurface',
     'margo:treads',
     'margo:axle',
@@ -145,6 +149,9 @@ function componentMetadata(node: Json, bad: (key: string, need: string) => never
 /** The tags a level-of-detail member takes from its group when it has no `margo:contact` of its own. */
 const lodInherited = [
   'margo:collider',
+  'margo:medium',
+  'margo:embedsIn',
+  'margo:embedDepth',
   'margo:contact',
   'margo:contactTarget',
   'margo:contactTargetModel',
@@ -892,6 +899,32 @@ export function resolveMargoTags(
       if (typeof surface !== 'string' || !surface.trim() || node.mesh === undefined)
         bad('margo:surface', 'a surface class name such as rail, floor or deck, on a mesh object');
       margo!.surface = surface;
+    }
+    // Embedding media (FORMAT.md, "Embedding media"): what a part is, and what it may pass into and how deep.
+    const medium = props['margo:medium'],
+      embedsIn = props['margo:embedsIn'],
+      embedDepth = props['margo:embedDepth'];
+    if (medium !== undefined || embedsIn !== undefined || embedDepth !== undefined) {
+      const media = Object.keys(EMBED_MEDIA);
+      if (node.mesh === undefined)
+        bad('margo:medium', 'set on a mesh object only (with margo:embedsIn and margo:embedDepth)');
+      if (medium !== undefined && !media.includes(medium as string)) bad('margo:medium', `one of ${media.join(', ')}`);
+      const into = embedsIn === undefined ? undefined : Array.isArray(embedsIn) ? embedsIn : [embedsIn];
+      if (into && (!into.length || into.some((m) => !media.includes(m as string))))
+        bad('margo:embedsIn', `a medium or a list of media, each one of ${media.join(', ')}`);
+      if (embedDepth !== undefined) {
+        const most = into ? Math.min(...into.map((m) => EMBED_MEDIA[m as EmbedMedium])) : NaN;
+        if (!into || typeof embedDepth !== 'number' || !(embedDepth > 0 && embedDepth <= most))
+          bad(
+            'margo:embedDepth',
+            `metres above 0, with margo:embedsIn, at most its media's bound (${into ? most : 'none'} m)`,
+          );
+      }
+      margo!.embed = {
+        ...(medium === undefined ? {} : { medium }),
+        ...(into ? { into } : {}),
+        ...(embedDepth === undefined ? {} : { depth: embedDepth }),
+      };
     }
     if (Object.keys(extensions).length) node.extensions = extensions;
   }

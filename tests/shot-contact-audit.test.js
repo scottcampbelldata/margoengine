@@ -149,6 +149,133 @@ function box(lo, hi) {
   };
 }
 
+// Embedding media (packages/blender/FORMAT.md, "Embedding media"; packages/shared/embed-media.js): a part passes into
+// a medium only where it declares it, to its depth; everything else that passes into another part is refused.
+test('a declared embedding passes within its depth; too deep, undeclared or into a rigid part is refused', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'contact-audit-'));
+  // A 0.3 m bed and a post standing in it from 0.1 m: 0.2 m below the bed's top (0.1 m from its bottom).
+  const on = { 'margo:contact': 'supported', 'margo:contactTarget': 'Yard' };
+  const scene = async (bed, post, foot = 0.1) => {
+    const file = join(dir, `scene-${Math.random().toString(36).slice(2)}.glb`);
+    writeFileSync(
+      file,
+      glb([
+        // The world anchor, away from both: each part names it as its receiver, so neither declares the other.
+        {
+          name: 'Yard',
+          ...box([5, 0, 5], [6, 0.1, 6]),
+          extras: { 'margo:contact': 'fixed' },
+        },
+        {
+          name: 'Bed',
+          ...box([-1, 0, -1], [1, 0.3, 1]),
+          extras: { ...on, ...bed },
+        },
+        {
+          name: 'Post',
+          ...box([-0.05, foot, -0.05], [0.05, 2, 0.05]),
+          extras: { ...on, ...post },
+        },
+      ]),
+    );
+    return (await auditContacts([file])).overlaps;
+  };
+  try {
+    const ballast = { 'margo:medium': 'ballast' };
+    // A rigid overlap: neither part says anything.
+    const rigid = await scene({}, {});
+    assert.equal(rigid.length, 1);
+    assert.match(rigid[0].message, /^Posed surfaces interpenetrate: (Bed and Post|Post and Bed)$/);
+    // Declared, within the medium's bound (0.7 m) and within the part's own (0.25 m).
+    assert.deepEqual(await scene(ballast, { 'margo:embedsIn': 'ballast' }), []);
+    assert.deepEqual(
+      await scene(ballast, {
+        'margo:embedsIn': ['ballast'],
+        'margo:embedDepth': 0.25,
+      }),
+      [],
+    );
+    // Past its own depth: measured from the bed's top (0.2 m), not from its nearer bottom (0.1 m).
+    const deep = await scene(ballast, {
+      'margo:embedsIn': 'ballast',
+      'margo:embedDepth': 0.15,
+    });
+    assert.equal(deep.length, 1);
+    assert.equal(deep[0].medium, 'ballast');
+    assert.equal(deep[0].allowed, 0.15);
+    assert.ok(deep[0].depth > 0.15 && deep[0].depth <= 0.2 + 1e-4, String(deep[0].depth));
+    assert.match(deep[0].message, /Post passes 0\.\d+ m into ballast Bed, deeper than its 0\.15 m/);
+    // Undeclared: the bed is a medium but the post never says it passes into it.
+    assert.equal((await scene(ballast, {})).length, 1);
+    // Into the wrong medium, and into a rigid part: the declaration names a medium the other part is not.
+    assert.equal((await scene(ballast, { 'margo:embedsIn': 'snow' })).length, 1);
+    assert.equal((await scene({}, { 'margo:embedsIn': 'ballast' })).length, 1);
+    // A soft medium compresses to its own small bound (upholstery 0.04 m): a frame edge 0.02 m into a cushion passes,
+    // 0.1 m does not.
+    const cushion = { 'margo:medium': 'upholstery' },
+      frame = { 'margo:embedsIn': 'upholstery' };
+    assert.deepEqual(await scene(cushion, frame, 0.28), []);
+    const pressed = await scene(cushion, frame, 0.2);
+    assert.equal(pressed.length, 1);
+    assert.equal(pressed[0].medium, 'upholstery');
+    // A part's depth can never exceed its medium's bound: the load refuses it with the tag named.
+    await assert.rejects(scene(ballast, { 'margo:embedsIn': 'ballast', 'margo:embedDepth': 0.8 }), /margo:embedDepth/);
+    await assert.rejects(scene({ 'margo:medium': 'jelly' }, {}), /margo:medium/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the material primitives of one rigid part are one solid: never tested against each other (KB-KIT-OVERLAP1)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'contact-audit-'));
+  try {
+    const on = { 'margo:contact': 'supported', 'margo:contactTarget': 'Yard' };
+    const nodes = [
+      {
+        name: 'Yard',
+        ...box([5, 0, 5], [6, 0.1, 6]),
+        extras: { 'margo:contact': 'fixed' },
+      },
+      { name: 'Left', ...box([0, 0, 0], [1, 1, 1]), extras: on },
+      { name: 'Right', ...box([0.5, 0, 0], [1.5, 1, 1]), extras: on },
+    ];
+    const apart = join(dir, 'apart.glb'),
+      one = join(dir, 'one.glb');
+    writeFileSync(apart, glb(nodes));
+    // The same two crossing boxes as two primitives (a material split) of one node.
+    const merged = splitGLB(glb(nodes));
+    merged.json.meshes[1].primitives.push(...merged.json.meshes[2].primitives);
+    merged.json.nodes.pop();
+    merged.json.nodes[0].children.pop();
+    writeFileSync(one, joinGLB(merged));
+    const separate = await auditContacts([apart]);
+    assert.deepEqual(
+      separate.overlaps.map((o) => [o.a, o.b].sort()),
+      [['Left', 'Right']],
+    );
+    assert.deepEqual((await auditContacts([one])).overlaps, []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a medium defaults from the words of its material name', async () => {
+  const { mediumOfMaterialName, embedOf } = await import('../packages/shared/embed-media.js');
+  assert.equal(mediumOfMaterialName('Moquette_red'), 'upholstery');
+  assert.equal(mediumOfMaterialName('lace.001'), 'cloth');
+  assert.equal(mediumOfMaterialName('track_ballast_grey'), 'ballast');
+  assert.equal(mediumOfMaterialName('walnut_worn'), undefined);
+  assert.equal(mediumOfMaterialName('Sandstone'), undefined, 'a whole word only');
+  const doc = {
+    materials: [{ name: 'Ballast' }, { name: 'Steel' }],
+    meshes: [{ primitives: [{ material: 0 }] }, { primitives: [{ material: 0 }, { material: 1 }] }],
+    nodes: [{ mesh: 0 }, { mesh: 1 }, { mesh: 0, extras: { margo: { embed: { medium: 'gravel' } } } }],
+  };
+  assert.equal(embedOf(doc, 0).medium, 'ballast');
+  assert.equal(embedOf(doc, 1).medium, undefined, 'materials that name different media name none');
+  assert.equal(embedOf(doc, 2).medium, 'gravel', 'the tag wins over the material');
+});
+
 test('contact tagging writes mesh-local directions, so a turned node keeps its contacts', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'contact-audit-'));
   try {

@@ -62,6 +62,8 @@ function asset(
   return folder;
 }
 const check = (report, name) => report.checks.find((c) => c.name === name);
+/** A second box on the floor, passing halfway into the crate (boxOnFloor `peg`). */
+const peg = { 'margo:collider': 'mesh', 'margo:contact': 'supported', 'margo:contactTarget': 'floor' };
 
 test('the export gate passes a sound asset and certifies it on the engine commit', async () => {
   const root = mkdtempSync(join(tmpdir(), 'asset-gate-'));
@@ -113,6 +115,8 @@ test('the export gate refuses each planted defect, naming its check', async () =
         'fail',
       ],
       'floating box': [{ glb: boxOnFloor({ lift: 0.05 }) }, 'contacts', 'fail'],
+      // The frame check refuses parts that pass into each other, so the gate does too (KB-EMBED-GATE1).
+      'two parts passing into each other': [{ glb: boxOnFloor({ peg }) }, 'contacts', 'fail'],
       // The engine refuses to bind a model with no collider at all, so the audit cannot run on it.
       'no contact intent': [{ glb: boxOnFloor({ intent: false }) }, 'contacts', 'not-run'],
       'incomplete rail spec': [{ meta: rail, spec: incomplete }, 'rail-spec', 'fail'],
@@ -160,6 +164,43 @@ test('a part mounts on its host: a contact onto a surface class only the host dr
     const prop = await gateAsset(asset(root, 'prop', { glb: mount }));
     assert.equal(prop.result, 'fail');
     assert.match(check(prop, 'contacts').details.join(), /no drawn rail_mount surface/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the gate refuses parts that pass into each other, as the frame check does, unless declared within depth', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'asset-gate-'));
+  try {
+    const rigid = await gateAsset(asset(root, 'rigid', { glb: boxOnFloor({ peg }) }));
+    assert.equal(check(rigid, 'contacts').result, 'fail');
+    assert.match(
+      check(rigid, 'contacts').details.join('\n'),
+      /Posed surfaces interpenetrate: (crate_lod0 and peg|peg and crate_lod0)/,
+    );
+    // The crate a medium the peg declares: 0.5 m into it, far past upholstery's 0.04 m, still fails, with its depth.
+    const soft = await gateAsset(
+      asset(root, 'soft', {
+        glb: boxOnFloor({
+          extra: { 'margo:medium': 'upholstery' },
+          peg: { ...peg, 'margo:embedsIn': 'upholstery' },
+        }),
+      }),
+    );
+    assert.match(
+      check(soft, 'contacts').details.join('\n'),
+      /passes 0\.\d+ m into upholstery crate_lod0, deeper than its 0\.04 m/,
+    );
+    // Within depth (into foliage, 5 m), the same pair passes.
+    const porous = await gateAsset(
+      asset(root, 'porous', {
+        glb: boxOnFloor({
+          extra: { 'margo:medium': 'foliage' },
+          peg: { ...peg, 'margo:embedsIn': 'foliage' },
+        }),
+      }),
+    );
+    assert.equal(check(porous, 'contacts').result, 'pass', JSON.stringify(porous.checks, null, 1));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

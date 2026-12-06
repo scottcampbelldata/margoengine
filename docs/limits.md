@@ -1569,6 +1569,21 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 - A `margo:collider` on an object whose mesh has no positions, or non-finite ones, fails with TypeError code
   `margo-tag`.
 
+## Embedding media and sliding contacts (`packages/shared`, 2026-12-06)
+
+- Embedding media (`margo:medium`, `margo:embedsIn`, `margo:embedDepth`; packages/blender/FORMAT.md, "Embedding
+  media"). A declared embedding passes the posed overlap check, the contact audit and the export gate only within its
+  depth; bounds in metres: ground 2.5, ballast 0.7, gravel 0.5, sand 0.5, mud 0.5, snow 2, water 30, foliage 5,
+  upholstery 0.04, cloth 0.005. The depth is sampled on the part's edges every 1/32 of the bound (at least 0.25 mm), so
+  it reads up to half a step shallow, and a face that reaches deeper only in its middle, with no edge there, is
+  under-measured; inside a soft medium a point's side is read from its nearest face, which an open or self-crossing
+  medium mesh can misread. A medium's default from its material names needs every material of the mesh to name the
+  same medium.
+- Sliding contacts. A moving part none of whose points holds over its whole travel is held surface to surface: at each
+  step (1 cm or 1 degree) some triangle of the part comes within 3 mm of a triangle of its guide. A guide feature
+  narrower than a step can fall between steps; such a part's points are derived again at every pose it is drawn at,
+  and the sweep runs once per engine generation.
+
 ## Vehicle routes and schedules (`@margoengine/physics/schedule`, 2026-12-06)
 
 - A speed change, stop or depart must start after the change before it ends: the reader refuses overlaps rather than

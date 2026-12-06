@@ -257,7 +257,8 @@ test('a moving part keeps only the points that hold over its whole travel, so it
     [{ type: 'slide', axis: 0, min: 0, max: 1.5 }, null],
     [
       { type: 'slide', axis: 0, min: 0, max: 3 },
-      /No supported contact for mesh 1: no point holds its contact over the whole slide travel 0 to 3/,
+      // Past 2 m of travel the block has left the slab: no point and no part of its surface still bears.
+      /No supported contact for mesh 1: its surface leaves its guide at slide 2\.01 of 0 to 3/,
     ],
     [{ type: 'hinge', axis: 2, min: 0, max: 0.2 }, null],
   ]) {
@@ -290,6 +291,48 @@ test('a moving part keeps only the points that hold over its whole travel, so it
           m = box.nodes[0].matrix;
         m.set([c, s, 0, 0, -s, c, 0, 0]);
         assert.equal(verifyGLTFSceneContacts(engine), 2);
+      }
+    } finally {
+      for (const b of bound) b.dispose();
+    }
+  }
+});
+
+test('a slider bears surface to surface: different sections of it pass over its bearing, but it never leaves it', async () => {
+  await Physics.load();
+  // A 1 m block sliding along +x over a 0.2 m pad (x 0.9 to 1.1), the pad its only receiver (a coupling pin through
+  // its link, a rod through its gland). Only its corner at x = 1 rests on the pad at rest, and that corner is off the
+  // pad past 0.1 m of travel: no one vertex holds over the travel, yet the block's underside covers the pad all the
+  // way to 1.1 m. Past that it has slid off the pad, which fails.
+  for (const [max, error] of [
+    [1, null],
+    [1.5, /No supported contact for mesh 1: its surface leaves its guide at slide 1\.11 of 0 to 1\.5/],
+  ]) {
+    using world = new Physics(null, { gravity: [0, -9.81, 0] });
+    const engine = scene();
+    const pad = tagMeshContact(block(engine, [0.2, 0.1, 1], [0.9, -0.1, -0.5]), { name: 'pad', mode: 'fixed' });
+    const slider = tagMeshContact(block(engine, [1, 0.2, 0.5], [0, 0, -0.25]), {
+      name: 'slider',
+      mode: 'supported',
+      on: pad,
+    });
+    slider.asset.doc.nodes[0].extras.margo.contact.travel = {
+      type: 'slide',
+      axis: 0,
+      min: 0,
+      max,
+    };
+    const bound = bind(world, [pad, slider]);
+    try {
+      if (error) {
+        assert.throws(() => verifyGLTFSceneContacts(engine), error);
+        continue;
+      }
+      assert.equal(verifyGLTFSceneContacts(engine), 2);
+      // Mid-travel and at the far end the points are derived again at the pose drawn: the corners at rest are off the pad.
+      for (const x of [0.5, 1]) {
+        slider.nodes[0].matrix[12] = x;
+        assert.equal(verifyGLTFSceneContacts(engine), 2, `at ${x} m`);
       }
     } finally {
       for (const b of bound) b.dispose();
