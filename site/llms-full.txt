@@ -1380,7 +1380,7 @@ console.log(meshes.length);
 ## No bundler: an import map from a CDN
 
 Every entry is a plain ES module, so a page can load Margo straight from a CDN with an import map.
-`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,679 of them) to jsDelivr;
+`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,681 of them) to jsDelivr;
 copy it into the page, or only the lines your imports reach:
 
 ```html
@@ -19814,6 +19814,20 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-06: the batch import's baked-light removal barely evens a baked map in Blender (KB-ADDON-DELIGHT1, blender add-on)
+
+- **Repro:** on the dev PC, `node tools/blender-run.mjs tools/blender-addon/tests/blender_library.py` (render-runner
+  job 20261206-075927613-blender-run-adcb8663 on 1d616eba56). A lamp post of one grey albedo, baked by Cycles with a
+  shadowless sun and sky at 512 samples onto one non-overlapping atlas, goes through `cleanup.py`: the step reports the
+  fitted light varying 2.00:1 and divides it out, yet the covered texels' luminance spread only falls from 0.580 to
+  0.526 (the test asks for under half). The library export half of the same test passes.
+- **Cause:** not found yet. Ruled out on the dev runs: the bake's cast shadows and noise (removed from the fixture,
+  no change), overlapping UVs (fixed in the fixture: 0.892 to 0.574 before), a black shadowed half (sky light added).
+  `grade.remove_baked_light` itself evens a synthetic normal-lit map in `tools/blender-addon/tests/test_grade.py`, so
+  the suspects are the Blender side: the texel normals `cleanup.py` bakes (OBJECT space, after scaling, turning and
+  decimating) against the colour map's texels, or the image the measure re-reads after the glTF round trip. Until it is
+  fixed, a cleaned asset may keep most of its baked light; every other cleanup step and the gate are unaffected.
+
 ### Fixed 2026-12-05: a streamed terrain sampled between its corridor survey's points (KB-CONTACT-BANDLATTICE1, terrain)
 
 - **Repro:** Last Train's stream origin (the 2 m grid's, -2547, -847) is a quarter-metre off its 0.5 m corridor
@@ -20102,6 +20116,24 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Cause:** a lamp hung on a bracket is lifted off by a person, not moved by a joint; the builder's marker says
   nothing the engine can run. **Fix owed:** the builder confirms whether the lamps hinge on their brackets (then a
   hinge joint) or are fixed fittings (then no marker).
+
+### Open 2026-12-06: the Last Train line's overhead wires hang on masts of the next track part, drawn at one level only (GAP-LOD-RECEIVER1, asset: valley line builder; rule in gltf)
+
+- **Repro:** the placed audit of the train on the line (`tools/shot/contact-audit.mjs` train-lod0.glb line.gltf
+  structures.gltf `--place ... --terrain ...`, dev job 20261206-082003252-contact-audit) lists 68 unresolved `attached`
+  contacts, all `line_NN_wires` on a mast or pole of part `line_NN+1` (`line_06_wires` on `line_07_ms054`), each when
+  the two parts draw different levels. Without `structures.gltf` loaded the same audit lists 414: the other 346 are
+  ballast and masts on viaduct spans of the model not given, which load and pass once it is.
+- **Cause:** the line builder names a part's level-0 mast `line_07_ms054` and its level-1 counterpart `line_07_ms1_054`,
+  and the wire of the part before targets the level-0 object; `lodSwitch` switches each part on its own distance, so at
+  a part boundary the wire is drawn while its receiver is not (FORMAT.md of `@margoengine/blender`, Receivers across
+  levels). The engine has the convention (`<name>_lod0`, `<name>_lod1` and a target `<name>` that follows the drawn
+  level); nothing refused an asset that broke it before a film audit. Rigging on a ship's masts split into parts (the
+  Fitzgerald) is the same class.
+- **Fixed in the engine:** the library asset rule (`assetRuleFindings`, `@margoengine/gltf/asset`; `tools/asset-rule.mjs`,
+  certification and `loadLibraryAsset`) reports it as `asset-lod-receiver`, naming the dependent and the receiver
+  (`packages/gltf/test/asset-rule.test.js`). **Fix owed:** the line builder names each mast, pole and headspan's levels
+  `<name>_lod0`, `<name>_lod1` and its wires target `<name>`; then the placed audit is rerun.
 
 ### Open 2026-12-06: loose items in a vehicle are not simulated (GAP-LOOSE-LOAD1, physics, cinematic/rail)
 
@@ -55416,15 +55448,26 @@ The [MARIN comparison](limits.md#hydro-01-native-stages-and-marin-dam-break-comp
 - **Fix:** `lit.lamps` takes the `Clustered` and adds `lampScatter` of `shared/lamp-scatter.js` per pixel, the two-lobe Henyey-Greenstein phase and the lamps' falloff and cones used for snow, with `lampPhase` (default `SPRAY_PHASE`) and `lampAlbedo` (default 1) read every frame. Not yet judged on a rendered Fitzgerald frame.
 - **Regression:** `packages/vfx/test/lit-lamps.test.js`, and the lamp rows of `packages/vfx/test/lit-check.mjs` (real GPU).
 
+## KB-KIT-PROXYLOD1: a kit vehicle's LOD3 proxy is never handed over to (2026-12-06)
+
+Repro: load a `@margoengine/vehicles/kit` `.glb` and switch it with `@margoengine/gltf/scene` `lodSwitch`: the whole-car
+box `proxy_lod3` is drawn at every distance over the car. Cause: the kit names each piece's levels `<piece>_lod0..2`
+and the proxy `proxy_lod3`, a group with no `_lod0`, which `lodSwitch` leaves as it is; nothing groups the vehicle as a
+whole, so no switch can hand the pieces over to the proxy. Fix: write the levels under enclosing vehicle groups
+(`<id>_lod0` holding the pieces' `_lod0`, ... `<id>_lod3` the proxy), the nested-group case `lodSwitch` already
+handles, with the too-clean gate's node order kept equal to the wear record's. Until then
+examples/vehicle-library/kit-caboose-shot.html hides `proxy_lod3`.
+
 ## KB-WEAR-LOAD1: kit wear masks show as a tint when loaded (2026-12-06)
 
 Repro: build a vehicle with `@margoengine/vehicles/kit` `buildVehicle`, load its `.glb` with `@margoengine/gltf` and draw
 it: the base colour is multiplied by COLOR_0, so grime (red channel) tints the paint red and fade (alpha) is ignored.
 Cause: COLOR_0 carries the wear masks (r grime, g wear, b soot, a fade), and no load step installs the scan layers that
 read them; `wearLayers(substrate, maps)` builds them and `layered()` stops the tint once a layer reads a vertex channel,
-but nothing calls it for a loaded asset. Fix: a load-time step in `@margoengine/vehicles` that reads each material's
-`extras.substrate`, loads the `WEAR_SCANS` maps (map, normal, height) and installs `layered({ layers })`, checked on real
-frames on the dev PC in the whole-scene integration job.
+but nothing calls it for a loaded asset. Fixed in code: `@margoengine/vehicles/wear-install` `installWear` reads each
+material's `extras.substrate`, loads the `WEAR_SCANS` maps (map, normal, height) and installs `layered({ layers })`, and
+`libraryPart` splits a part of several materials so each wears as its own (tests/wear-install.test.js,
+tests/kit.test.js). Open until the whole-scene integration job on the dev PC shows the wear on real frames.
 
 === Using Margo with AI tools (docs/ai-tools.md) ===
 
@@ -55799,7 +55842,7 @@ A row marks an alias that forwards another package's entry with that entry in br
 (`margoengine/physics/liquid` and the rest) live in the water, vfx and ragdoll packages.
 
 <!-- entries:start -->
-1,839 entries, generated by `node scripts/umbrella.mjs` from the packages' exports.
+1,840 entries, generated by `node scripts/umbrella.mjs` from the packages' exports.
 
 [README continues: https://margoengine.com/llms/packages/margoengine.md]
 
@@ -59829,8 +59872,8 @@ engine.dispose();
 
 # @margoengine/vehicles
 
-Import `margoengine/vehicles/kit` and `margoengine/vehicles/wear` from the `margoengine` package, or the same entries from
-this package alone. Neither is on npm yet: the [Install](../../README.md#install) section lists the two routes that work
+Import `margoengine/vehicles/kit`, `margoengine/vehicles/wear` and `margoengine/vehicles/wear-install` from the
+`margoengine` package, or the same entries from this package alone. None is on npm yet: the [Install](../../README.md#install) section lists the two routes that work
 today.
 
 Library vehicles built from a spec, with the wear of a working life. A class generator (rail, ship, road, air) builds a
@@ -59838,9 +59881,10 @@ vehicle's body; this package does the rest every class shares, then weathers the
 
 | Entry | What it holds |
 | --- | --- |
-| `@margoengine/vehicles` | Both entries below |
+| `@margoengine/vehicles` | The kit and wear entries below |
 | `@margoengine/vehicles/kit` | `parseVehicleSpec`, `parsePart`, `libraryPart`, `placeParts`, `buildVehicle`, `WEAR_PRESETS`, `wearSeed` |
 | `@margoengine/vehicles/wear` | `solveWear`, `refineForWear`, `deformForWear`, `measureWear`, `wearLayers`, `wearFindings`, `WEAR_PRESETS`, `WEAR_SCANS`, `wearSeed`, `wearRandom` |
+| `@margoengine/vehicles/wear-install` | `installWear`, `polyHavenScans`, `wearScanIds` (the load step that shows the wear) |
 
 `buildVehicle(spec, { body, parts, font?, detail?, signal? })` takes the class body (pieces, sockets, lettering panels,
 wear causes and its physical spec) and:
