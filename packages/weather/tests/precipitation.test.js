@@ -24,7 +24,7 @@ import {
 const air = (pressure, temperature) => ({ density: airDensity(temperature, pressure), temperature });
 
 /** A steady wind of `velocity` through the standard atmosphere. */
-const steadyWind = (velocity) => ({
+const _steadyWind = (velocity) => ({
   medium: 'air',
   cell: [0, 0, 0],
   sample(_x, y, _z, _t, out = { velocity: [0, 0, 0], density: 0, temperature: 0 }) {

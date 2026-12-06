@@ -59,9 +59,6 @@
   "examples/water-ripples.ts": [
     "format"
   ],
-  "packages/animator/src/warping.ts": [
-    "lint/correctness/noUnusedVariables"
-  ],
   "packages/animator/test/playback-state.test.js": [
     "lint/correctness/noUnusedVariables"
   ],
@@ -251,9 +248,6 @@
   "packages/horses/src/settings.ts": [
     "format"
   ],
-  "packages/humans/src/cast.ts": [
-    "lint/correctness/noUnusedVariables"
-  ],
   "packages/ifc/src/predefined-enums.ts": [
     "format"
   ],
@@ -398,103 +392,7 @@
   "packages/oit/test/gpu/depth.js": [
     "lint/correctness/noUnusedVariables"
   ],
-  "packages/physics/scripts/build-hull-panel-kernel.mjs": [
-    "format"
-  ],
-  "packages/physics/scripts/compare-rapier-floors.mjs": [
-    "format"
-  ],
-  "packages/physics/src/debug.ts": [
-    "format"
-  ],
-  "packages/physics/src/drag.ts": [
-    "format"
-  ],
-  "packages/physics/src/entry/cavity-port.ts": [
-    "format"
-  ],
-  "packages/physics/src/fields.ts": [
-    "format"
-  ],
-  "packages/physics/src/index.ts": [
-    "format"
-  ],
-  "packages/physics/src/joints.ts": [
-    "format"
-  ],
-  "packages/physics/src/kernel-shapes.ts": [
-    "format"
-  ],
-  "packages/physics/src/mechanisms.ts": [
-    "format"
-  ],
-  "packages/physics/src/mesh-tools.ts": [
-    "format"
-  ],
-  "packages/physics/src/multibody.ts": [
-    "format"
-  ],
-  "packages/physics/src/seakeeping/panel-bake.ts": [
-    "format"
-  ],
-  "packages/physics/src/seakeeping/panel-runtime.ts": [
-    "format"
-  ],
-  "packages/physics/src/seakeeping/radiation.ts": [
-    "format"
-  ],
   "packages/physics/src/seakeeping/solver.ts": [
-    "format"
-  ],
-  "packages/physics/src/seakeeping/strips.ts": [
-    "format"
-  ],
-  "packages/physics/src/seakeeping/wetted.ts": [
-    "format"
-  ],
-  "packages/physics/src/tracked.ts": [
-    "format"
-  ],
-  "packages/physics/tests/coupling/entry.test.js": [
-    "format"
-  ],
-  "packages/physics/tests/coupling/hull-panels.test.js": [
-    "format"
-  ],
-  "packages/physics/tests/coupling/seakeeping.test.js": [
-    "format"
-  ],
-  "packages/physics/tests/fields.test.js": [
-    "format"
-  ],
-  "packages/physics/tests/frames.test.js": [
-    "format"
-  ],
-  "packages/physics/tests/gpu-cloth.test.js": [
-    "format"
-  ],
-  "packages/physics/tests/joint-axes.test.js": [
-    "format"
-  ],
-  "packages/physics/tests/mechanisms.test.js": [
-    "format"
-  ],
-  "packages/physics/tests/next-decomposition.test.js": [
-    "format"
-  ],
-  "packages/physics/tests/next-joint-break.test.js": [
-    "format"
-  ],
-  "packages/physics/tests/next-joint-kinds.test.js": [
-    "format"
-  ],
-  "packages/physics/tests/next-multibody.test.js": [
-    "format"
-  ],
-  "packages/physics/tests/seakeeping.test.js": [
-    "format"
-  ],
-  "packages/physics/tests/vehicle-tracked.test.js": [
     "format"
   ],
   "packages/physics2d/scripts/build-kernel.mjs": [
@@ -592,21 +490,6 @@
   ],
   "packages/react/tests/textures-browser.tsx": [
     "format"
-  ],
-  "packages/rigging/src/voxel-weights.ts": [
-    "lint/correctness/noUnusedImports"
-  ],
-  "packages/rigging/src/vrm.ts": [
-    "lint/correctness/noUnusedImports"
-  ],
-  "packages/rigging/tests/mtoon-avatar.browser.mjs": [
-    "lint/correctness/noUnusedVariables"
-  ],
-  "packages/rigging/tests/mtoon-outline.browser.mjs": [
-    "lint/correctness/noUnusedVariables"
-  ],
-  "packages/rigging/tests/vrma.browser.mjs": [
-    "lint/correctness/noUnusedVariables"
   ],
   "packages/robot-planning/tests/concave.test.js": [
     "lint/correctness/noUnusedVariables"
@@ -958,9 +841,6 @@
   "packages/sciviz/tests/lic.test.js": [
     "format"
   ],
-  "packages/sciviz/tests/link-browser.mjs": [
-    "format"
-  ],
   "packages/sciviz/tests/link.test.js": [
     "format"
   ],
@@ -1197,12 +1077,6 @@
   "packages/shared/xml-document.js": [
     "format"
   ],
-  "packages/sky/src/fog.ts": [
-    "format"
-  ],
-  "packages/sky/src/settings.ts": [
-    "format"
-  ],
   "packages/sky/test/scene-owner.test.js": [
     "lint/correctness/noUnusedImports"
   ],
@@ -1327,9 +1201,6 @@
   "packages/voxel-pathtracer/src/denoise-ml-weights.ts": [
     "format"
   ],
-  "packages/voxel-pathtracer/src/dispatch.ts": [
-    "format"
-  ],
   "packages/voxel-pathtracer/src/mesh-ies.ts": [
     "format"
   ],
@@ -1340,9 +1211,6 @@
     "format"
   ],
   "packages/voxel-pathtracer/tests/compose-browser.mjs": [
-    "format"
-  ],
-  "packages/voxel-pathtracer/tests/dispatch-budget.test.js": [
     "format"
   ],
   "packages/voxel-pathtracer/tests/magicavoxel-gamma-browser.mjs": [
@@ -1451,9 +1319,6 @@
     "format"
   ],
   "packages/water/test/flood.browser.mjs": [
-    "format"
-  ],
-  "packages/water/test/gpu-liquid-check.mjs": [
     "format"
   ],
   "packages/water/test/ice.browser.mjs": [
@@ -1571,12 +1436,6 @@
   ],
   "scripts/diagnose-ssgi-angle.mjs": [
     "lint/style/useConst"
-  ],
-  "scripts/fresh-clone-check.mjs": [
-    "lint/correctness/noUnusedImports"
-  ],
-  "scripts/modern-wrapper-tests.js": [
-    "lint/correctness/noUnusedVariables"
   ],
   "tests/deep-core-stress.test.js": [
     "lint/style/useConst"

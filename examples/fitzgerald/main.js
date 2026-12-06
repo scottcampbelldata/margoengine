@@ -387,7 +387,7 @@ try {
   // The wakes read the sea's wave clock (clock 'surface'), the time their paths are written on (film time plus SEA0), so
   // a seek of the water seeks them: until round 13 the page stepped their own clock by film deltas from 0 and her wake,
   // waterline foam and turbulent trail were drawn an hour behind her (KB-FITZ-WAKECLOCK1).
-  const wakes = ShipWakes.attach(engine, {
+  const _wakes = ShipWakes.attach(engine, {
     surface: water,
     clock: 'surface',
     ships: [
@@ -500,7 +500,7 @@ try {
     m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13],
     m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14],
   ];
-  const qmul = (p, r) => [
+  const _qmul = (p, r) => [
     p[3] * r[0] + p[0] * r[3] + p[1] * r[2] - p[2] * r[1],
     p[3] * r[1] - p[0] * r[2] + p[1] * r[3] + p[2] * r[0],
     p[3] * r[2] + p[0] * r[1] - p[1] * r[0] + p[2] * r[3],

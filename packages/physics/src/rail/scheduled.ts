@@ -180,7 +180,7 @@ export function planSchedule(
     const all = capacity.reduce((x, y) => x + y, 0);
     let tension = 0;
     train.cars.forEach((i, k) => {
-      const car = cars[i]!,
+      const _car = cars[i]!,
         w = rows(i);
       share[i] = all > 0 ? (total * capacity[k]!) / all : 0; // float division: share by capacity
       const required = all > 0 ? share[i]! : k === 0 ? total : 0;

@@ -11,7 +11,7 @@ import { parse as parseHTML } from 'parse5';
 
 const engineRoot = resolve(import.meta.dirname, '../..');
 const valueOf = (node) => node?.name ?? node?.value;
-const physicalShapes = new Set([
+const _physicalShapes = new Set([
   'box',
   'sphere',
   'capsule',
@@ -24,7 +24,7 @@ const physicalShapes = new Set([
   'cuboid',
   'halfspace',
 ]);
-const decisions = new Set([
+const _decisions = new Set([
   'clearance',
   'acceptPose',
   'validateContact',
@@ -32,7 +32,7 @@ const decisions = new Set([
   'contactCheck',
   'penetrationTest',
 ]);
-const manualFlags = new Set([
+const _manualFlags = new Set([
   'handChecked',
   'manuallyVerified',
   'contactPassed',

@@ -83,7 +83,7 @@ async function main() {
     import('@margoengine/headless/frames'),
     import('@margoengine/headless/ffmpeg'),
   ]);
-  using installed = installGPU({ gpu: native.gpu, globals: native.globals });
+  using _installed = installGPU({ gpu: native.gpu, globals: native.globals });
   const engine = await Engine.create(createHeadlessCanvas({ width, height }), { backend: 'webgpu' });
   engine.onError = (error) => native.failures.push(error);
   try {

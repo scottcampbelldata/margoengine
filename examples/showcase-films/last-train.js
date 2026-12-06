@@ -146,8 +146,8 @@ const sunColor = Array.from(sunlight(sun[1], 1.4, turbidity));
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const addv = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const scale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const _dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const _cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const norm = (a) => scale(a, 1 / (Math.hypot(...a) || 1));
 const lerp3 = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
 
@@ -257,7 +257,7 @@ const LAYERS = [
   { height: [-1e4, 1e4], slope: [0, 1], scale: 0.2, bump: 0.15, macro: 0.3 },
   { height: [-1e4, 1e4], slope: [0, 1], scale: 0.3, bump: 0.35, macro: 0.3 },
 ];
-const smoothstep = (a, b, x) => {
+const _smoothstep = (a, b, x) => {
   const t = clamp((x - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
@@ -480,7 +480,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   const trains = [train].map((model) => ({ model, nodes: named(model) }));
   // The moving parts turn and slide from their rest poses in the file (@margoengine/gltf/scene NodeRig).
   const rig = new NodeRig(trains.map((t) => t.model));
-  const nodeRest = (name) => {
+  const _nodeRest = (name) => {
     const { position, rotation } = rig.rest(name);
     return { p: position, q: rotation };
   };
@@ -491,7 +491,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   const forestCamera = FOREST_CAMERA;
   const times = timetable(track),
     RUNS = times.runs;
-  const runAt = (t) => times.run(t);
+  const _runAt = (t) => times.run(t);
   // The train poses from its rail bake (@margoengine/physics/rail, the one source of its motion), cached by the bake
   // job under the key of these same inputs and this engine's commit; a missing or stale bake fails with its key.
   const { options: railOptions, key: railKey } = await railBake({
@@ -1778,7 +1778,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   train.root.visible = trainShown(explainer?.story?.(0) ?? 0);
   const occlusion = new GTAO({ radius: 0.6, slices: 4, steps: QUALITY.gtaoSteps });
   for (const model of [train, ...valleyModels, ...(explainer?.models ?? [])]) occlusion.add(model);
-  let aerial = null;
+  let _aerial = null;
 
   // ---- the camera QA (?qa=1): each frame, the view of the frame before it against the trees that frame culled (the
   // stems' instances read back, each a trunk and a crown cylinder) and the measured ground, by sightClearance of
@@ -1910,7 +1910,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     effects: [occlusion],
     cues,
     post(stack) {
-      aerial = AerialPerspective.attach(engine, { sky, depth: () => stack.depthTexture, maxDistance: 60000 });
+      _aerial = AerialPerspective.attach(engine, { sky, depth: () => stack.depthTexture, maxDistance: 60000 });
       clouds.options.depth = () => stack.depthTexture;
     },
     ready: stream.ready(),

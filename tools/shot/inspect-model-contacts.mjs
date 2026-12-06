@@ -27,7 +27,7 @@ export async function inspectModelContacts(out, models, source = out) {
       throw Error('Expected a model basename and at least one probe');
   }
   const native = await openNativeGPU();
-  using installed = installGPU({ gpu: native.gpu, globals: native.globals });
+  using _installed = installGPU({ gpu: native.gpu, globals: native.globals });
   await Physics.load();
   for (const { asset, cases } of models) {
     const file = join(out, asset + '.glb');

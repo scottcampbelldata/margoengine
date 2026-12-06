@@ -23,7 +23,7 @@ import { seekEqualsContinuous } from './coupling/harness.js';
 
 await Physics.load();
 const g = 9.81;
-const air = () => [0, 0, 0];
+const _air = () => [0, 0, 0];
 const walls = () => [Number.NaN, 0, 0];
 
 /** A flat deck strip: nx cells along x of size dx, nz across of size dz, at height 0. */

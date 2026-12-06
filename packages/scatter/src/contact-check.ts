@@ -205,7 +205,7 @@ export async function verifyScatterContacts(
       stemOf = on && passed.get(on);
     let kept = 0,
       total = 0;
-    for (const [r, { geometry, transforms: m, yaw, drawn: count }] of rings.entries()) {
+    for (const [r, { transforms: m, yaw, drawn: count }] of rings.entries()) {
       total += count;
       for (let o = 0; o < m.length; o += 16) {
         const at = name + ' ring ' + r + ' instance ' + o / 16;

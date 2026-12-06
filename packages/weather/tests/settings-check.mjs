@@ -123,7 +123,7 @@ try {
       lum(air[rows].ash) < lum(air[rows].clear) && lum(air[rows].dark) < lum(air[rows].ash),
       `the ${rows === 'near' ? 'lit ground' : 'far haze'} darkens with the ash: ${JSON.stringify(air[rows])}`,
     );
-  const spread = (c) => Math.max(...c) / Math.min(...c);
+  const _spread = (c) => Math.max(...c) / Math.min(...c);
   // The load's colour is the glow the sky draws (the fog takes the sky's radiance, as for smoke above). Light through
   // thick fresh ash loses its blue (its albedo falls toward the blue: Derimian et al. 2012, Waquet et al. 2014,
   // Rocha-Lima et al. 2014; ash clouds read brown or tan in satellite true colour), so its glow is red over green over

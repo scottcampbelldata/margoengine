@@ -401,9 +401,9 @@ export class ClaySoil implements Solver<ClaySoilParams> {
       L = sumA / B;
     const D = embedded / sumA;
     const wall = Math.min(D, thick / sumA);
-    const vx = rigid[at + 10]!,
+    const _vx = rigid[at + 10]!,
       vy = rigid[at + 11]!,
-      vz = rigid[at + 12]!,
+      _vz = rigid[at + 12]!,
       wx = rigid[at + 13]!,
       wz = rigid[at + 15]!;
     const rx = ax - rigid[at + 7]!,

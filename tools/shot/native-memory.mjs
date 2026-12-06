@@ -60,7 +60,7 @@ async function main() {
     import('@margoengine/procedural/conifer-hero'),
     import('@margoengine/biomes/conifer-stands'),
   ]);
-  using installed = installGPU({ gpu: native.gpu, globals: native.globals });
+  using _installed = installGPU({ gpu: native.gpu, globals: native.globals });
   const engine = await Engine.create(createHeadlessCanvas({ width: 1280, height: 720 }), { backend: 'webgpu' }),
     gpuMemory = FrameDebugger.attach(engine, { parent: null });
   engine.onError = (error) => native.failures.push(error);

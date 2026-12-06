@@ -37,7 +37,7 @@ try {
     async ({ frames }) => {
       const { EngineKernel, box, PbrMaterial } = await import('/packages/core/dist/index.js');
       const water = await import('/packages/water/dist/lamp-water.js');
-      const { TurbidVolume, turbidSampling } = await import('/packages/water/dist/turbid-volume.js');
+      const { TurbidVolume } = await import('/packages/water/dist/turbid-volume.js');
       const { MarineSnow } = await import('/packages/water/dist/marine-snow.js');
       const { PostStack } = await import('/packages/post/dist/stack.js');
       const {

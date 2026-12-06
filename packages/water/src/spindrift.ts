@@ -267,7 +267,7 @@ const hash = (a: number): number => {
 };
 const h01 = (a: number): number => (hash(a) >>> 8) / 16777216;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const smooth = (a: number, b: number, x: number) => {
+const _smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };

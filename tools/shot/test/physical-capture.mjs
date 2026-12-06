@@ -17,7 +17,7 @@ const runnerRoot =
   process.argv[2] === '--runner' ? realpathSync(process.env.MARGO_RENDERS ?? 'C:\\MargoRenders') : null;
 const scratch = runnerRoot ? realpathSync(mkdtempSync(join(runnerRoot, 'Physical Capture Verification '))) : null;
 if (scratch && dirname(scratch) !== runnerRoot) throw Error('Physical capture scratch path escaped the render root');
-using cleanup = {
+using _cleanup = {
   [Symbol.dispose]() {
     if (scratch) rmSync(scratch, { recursive: true, force: true });
   },

@@ -883,7 +883,7 @@ async function mapScene(engine, signal) {
     id,
     line(id, HOUSE.red),
   ]);
-  const RHB = Object.fromEntries(rhb);
+  const _RHB = Object.fromEntries(rhb);
   const gotthard = line('gotthard', HOUSE.slate, 9);
   const canton = new DrawLine(s.lines, drape(data.graubuenden, 0.15), {
     width: 3,

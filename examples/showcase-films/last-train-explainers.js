@@ -470,7 +470,7 @@ const levels = (orbit, centre, radius) => (t) => {
 
 /** Each explainer's motion: a function of the footage's seconds (and the film's train frames), or null. */
 async function play(kind, ctx) {
-  const { engine, film, loaded, nodes, names, restOf, bounds } = ctx;
+  const { engine, loaded, nodes, names, restOf } = ctx;
   const turn = (pattern, axis, angle) => {
     for (const name of picked(names, [pattern]))
       nodes.get(name).setQuaternion(qmul(restOf(name).q, axisAngle(axis, angle)));

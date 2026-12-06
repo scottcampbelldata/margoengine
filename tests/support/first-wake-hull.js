@@ -77,7 +77,7 @@ export function clearance(position, heading) {
     cos = Math.cos(heading);
   let least = Infinity;
   // The band's most protruding quay height is its lowest, except below water, where the face is flat.
-  for (const [low, high, points] of hull)
+  for (const [low, _high, points] of hull)
     for (const [x, z] of points)
       least = Math.min(least, position[2] - sin * x + cos * z - face(low < 0 ? -1 : Math.max(low, 0)));
   return least;

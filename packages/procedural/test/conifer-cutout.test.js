@@ -85,7 +85,7 @@ function triangles(
 
 // The share of the cut-out's outline past t = 0.3 (where a branch stands alone) its image draws at `density`, from two
 // images of `mesh`: the outline is what a density no layout reaches draws.
-function outlineShare(mesh, density) {
+function _outlineShare(mesh, density) {
   const full = generateConiferImposter(mesh, { density: 1e6, normals: false }),
     at = generateConiferImposter(mesh, { density, normals: false }),
     [u0, v0, u1, v1] = full.sprayRegion,
@@ -107,7 +107,7 @@ function outlineShare(mesh, density) {
 }
 
 // The outer sprays' drawn share, by area, through the image at alpha `cut` (or `uv` in place of the levels').
-const outerShare = (levels, mesh, cut, uv) => {
+const _outerShare = (levels, mesh, cut, uv) => {
   const out = triangles(levels, mesh, 0, cut, uv).filter((t) => t.from > 0.3),
     area = out.reduce((s, t) => s + t.area, 0);
   return { out, drawn: out.reduce((s, t) => s + t.area * t.share, 0) / area };
