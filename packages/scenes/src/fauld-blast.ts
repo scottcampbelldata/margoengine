@@ -21,6 +21,7 @@ import { engineRuntime } from '@margoengine/core/extension';
 import { BlastCloud, type BlastSource } from '@margoengine/weather/eruption';
 import { Clouds } from '@margoengine/vfx/clouds';
 import { Fire } from '@margoengine/vfx/fire';
+import { type BedFireMoment, bedFire, FireTrack } from '@margoengine/vfx/fire-track';
 import { type BurningBed, burningBed, INCENDIARY_4LB } from '@margoengine/vfx/flame';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { PBRInstances } from '@margoengine/gltf/pbr-instancing';
@@ -257,44 +258,14 @@ export function fauldCraterBed(): BurningBed {
  * Undefined while the bed has no flame above it (before enough bombs have caught, and once they are out).
  */
 export function fauldCraterFire(position: Vec3, since: number, bed: BurningBed = fauldCraterBed()) {
-  const flameLength = bed.flameLength(since);
-  if (!(flameLength >= 0.05)) return undefined;
   const toward = (WIND.toward * Math.PI) / 180;
-  return {
-    position: [...position] as Vec3,
-    flameLength,
-    width: bed.diameter,
-    breadth: bed.diameter,
-    wind: [WIND.speed * Math.sin(toward), WIND.speed * Math.cos(toward)] as [number, number],
-    smoke: { prewarm: since, color: [...INCENDIARY_4LB.smoke] as Vec3, sizeRange: FAULD_SMOKE_SIZES },
-  };
-}
-
-/** What {@link fauldFireStep} needs of a fire. */
-export interface FauldFireLike {
-  setLength(length: number): unknown;
-  setPosition(position: Vec3): unknown;
-  dispose(): void;
-}
-/**
- * Keeps one fire in step with the film second: `options` are what should burn then (undefined for nothing). The fire is
- * made when they first come, sized to their `flameLength` and stood at their `position` (the ground's surface that second)
- * while they last and put out when they go, so a seek in any order (back before the fire caught included) shows the fire
- * that second has, on the ground that second has. Returns the fire now burning.
- */
-export function fauldFireStep<F extends FauldFireLike, O extends { flameLength: number; position: Vec3 }>(
-  fire: F | undefined,
-  options: O | undefined,
-  make: (options: O) => F,
-): F | undefined {
-  if (!options) {
-    fire?.dispose();
-    return undefined;
-  }
-  if (!fire) return make(options);
-  fire.setLength(options.flameLength);
-  fire.setPosition(options.position);
-  return fire;
+  return bedFire(bed, {
+    position,
+    since,
+    wind: [WIND.speed * Math.sin(toward), WIND.speed * Math.cos(toward)],
+    smokeColor: INCENDIARY_4LB.smoke,
+    smokeSizes: FAULD_SMOKE_SIZES,
+  });
 }
 
 /** The mud's ground: a patch from the reservoir down to the works, 5 m cells. */
@@ -503,18 +474,20 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
     };
     // The camera as the shot puts it, and the blast's shake on it.
     let pose: { position: Vec3; target: Vec3; fov: number } | null = null;
-    // The incendiary dump burning on the surface, from FAULD_FIRE_AT on.
-    let dump: Fire | undefined;
-    disposers.push(() => dump?.dispose());
+    // The incendiary dump burning on the surface, from FAULD_FIRE_AT on; every fire is kept on the film clock by a
+    // FireTrack (@margoengine/vfx/fire-track), so a seek in any order shows the fire that second has.
+    const light = (options: object) => Fire.attach(engine as never, options as never),
+      dump = new FireTrack<Fire, ReturnType<typeof fauldDumpFire>>(light);
+    disposers.push(() => dump.dispose());
     // The incendiaries burning on the crater floor at each release once the crater has formed (FAULD_CRATER_FIRE).
     const formed = fauldCraterFormed(dig),
       bed = fauldCraterBed(),
-      craterFires = FAULD_BLASTS.map((b) => ({ at: b.at_, fire: undefined as Fire | undefined })),
+      craterFires = FAULD_BLASTS.map((b) => ({ at: b.at_, track: new FireTrack<Fire, BedFireMoment>(light) })),
       // Every fire stands on the ground as it is that film second: the crater's heave, bowl and thrown earth change it
       // under them, and a fire placed on the ground before (the dump, on 3.7 m of new earth at its first place) burned
       // under it (KB-SCENES-FAULDSTILLS1, fr057).
       surface = (t: number) => (x: number, z: number) => crater.sample(x, z, Math.max(t, 0)).height;
-    disposers.push(() => craterFires.forEach((c) => c.fire?.dispose()));
+    disposers.push(() => craterFires.forEach((c) => c.track.dispose()));
     // The mud: the reservoir's breach and the mud it lets down the slope to the works, as physics on the film clock.
     // The base surge: the store's charge pouring its column out over the ground as a dusty current, on the film clock.
     const surge = settings.surge ? await fauldSurge({ height: ground, blasts: FAULD_BLASTS }) : undefined,
@@ -594,13 +567,12 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
       }
       // The dump from FAULD_FIRE_AT on, its smoke soot black (FIRE-03's reflectance of soot alone); a seek back before it
       // caught puts it out.
-      const light = (options: object) => Fire.attach(engine as never, options as never);
       const now = surface(t);
-      dump = fauldFireStep(dump, t >= FAULD_FIRE_AT ? fauldDumpFire(t, now, soot) : undefined, light);
+      dump.step(t >= FAULD_FIRE_AT ? fauldDumpFire(t, now, soot) : undefined);
       // Each crater fire burns while its bed has flames: made when they rise, sized every frame, gone when they die.
       for (const c of craterFires) {
         const [x, z] = c.at;
-        c.fire = fauldFireStep(c.fire, fauldCraterFire([x, now(x, z), z], t - formed, bed), light);
+        c.track.step(fauldCraterFire([x, now(x, z), z], t - formed, bed));
       }
       // The mud is physics on the film clock: any film second, in any order (snapshots every ten seconds).
       if (mud) mud.seek(t);

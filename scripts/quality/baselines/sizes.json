@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 27126013,
+  "total": 27126883,
   "history": [
     {
       "date": "2026-10-24",
@@ -17834,6 +17834,12 @@
       "commit": "pending",
       "reason": "New optional entry @margoengine/physics/detonation: a ground burst (craters, thrown rock, air blast, column, sand fall) as one event on film time, moved out of the Fauld scene into the engine. 1,249,638 B gzip measured (Mac build), ceiling 1,287,128 B (measured + max(3%, 256 B)). Its size is the physics root's (1.21 MB, the rigid kernel's Wasm inline), which it loads with import() when called: it runs a rigid world. In a bundle it shares the root's chunks, so a page using both pays once; a split would only rename the same chunks.",
       "grew": 1
+    },
+    {
+      "date": "2026-12-05",
+      "commit": "HEAD",
+      "reason": "new entry @margoengine/vfx/fire-track (614 B gzip measured, 870 B budget): FireTrack and bedFire, fires on a film clock, moved out of Fauld's scene into the engine; its own entry so @margoengine/vfx/fire's users pay nothing for it. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -19483,6 +19489,7 @@
     "@margoengine/vfx/fields": 2079,
     "@margoengine/vfx/fire": 2821,
     "@margoengine/vfx/fire-front": 12380,
+    "@margoengine/vfx/fire-track": 870,
     "@margoengine/vfx/flame": 20637,
     "@margoengine/vfx/flipbook": 1167,
     "@margoengine/vfx/flocking": 27650,

@@ -427,10 +427,10 @@ test("the Fauld fires' smoke spreads its puffs over the billow sizes", async () 
 });
 
 // The record's blaze at the foot of the column lasted minutes (21 MU leaflet); the burst's fire lasted 6 s. Each release
-// leaves a bed of the store's magnesium incendiaries burning on the crater floor, and every fire the scene keeps follows
-// the film second it is sought to: a seek back before the dump caught left it burning before.
-test('the crater fires burn their bed of incendiaries, and each fire follows a seek in any order', async () => {
-  const { FAULD_CRATER_FIRE, fauldCraterBed, fauldCraterFire, fauldFireStep } = await import('../dist/fauld-blast.js'),
+// leaves a bed of the store's magnesium incendiaries burning on the crater floor. Keeping each fire on the film clock (a
+// seek in any order) is @margoengine/vfx/fire-track's FireTrack, tested there.
+test('the crater fires burn their bed of incendiaries from the moment the crater forms', async () => {
+  const { FAULD_CRATER_FIRE, fauldCraterBed, fauldCraterFire } = await import('../dist/fauld-blast.js'),
     { INCENDIARY_4LB } = await import('@margoengine/vfx/flame'),
     bed = fauldCraterBed(),
     full =
@@ -452,27 +452,6 @@ test('the crater fires burn their bed of incendiaries, and each fire follows a s
   assert.equal(FAULD_CRATER_FIRE.spread, FAULD_FIREBALL_SECONDS);
   assert.ok(formed > 2 && formed < 8, `formed at ${formed} s`);
   assert.ok(fauldCraterFire([0, 90, 0], 8.5 - formed)?.flameLength > 5, 'flames at the foot at film 8.5 s');
-  // The step: made once, sized after, out on a seek back, made again on a seek forward.
-  const log = [],
-    make = (options) => {
-      const fire = { length: options.flameLength, at: options.position, out: false };
-      fire.setLength = (l) => (fire.length = l);
-      fire.setPosition = (p) => (fire.at = p);
-      fire.dispose = () => (fire.out = true);
-      log.push(fire);
-      return fire;
-    };
-  let fire = fauldFireStep(undefined, { flameLength: 5, position: [0, 1, 0] }, make);
-  assert.equal(fauldFireStep(fire, { flameLength: 7, position: [0, 4.7, 0] }, make), fire);
-  assert.equal(fire.length, 7);
-  // Regression (KB-SCENES-FAULDSTILLS1, fr057): the step only sized a fire, so one made before the crater's thrown earth
-  // fell stayed on the ground as it was, buried 3.7 m under the new surface. It stands on the surface it is given.
-  assert.deepEqual(fire.at, [0, 4.7, 0], 'stood on the ground that second');
-  assert.equal(fauldFireStep(fire, undefined, make), undefined);
-  assert.ok(fire.out, 'a seek back before it caught puts it out');
-  fire = fauldFireStep(undefined, { flameLength: 3, position: [0, 1, 0] }, make);
-  assert.equal(log.length, 2);
-  assert.equal(fauldFireStep(undefined, undefined, make), undefined);
 });
 
 // Regression (KB-SCENES-FAULDSTILLS1, fr057): the dump stood 181 m from the crater, where its thrown earth fell 3.7 m deep,

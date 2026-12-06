@@ -1621,6 +1621,34 @@ console.log(flame.options.shutter); // 1
   `depth` is given, and there is no heat shimmer (refraction needs the scene's colour, which a frame pass cannot read;
   KB-FLAME-HEATHAZE1).
 
+### Fires on a film clock
+
+A film seeks: it may render second 300, then second 20, then 301. `FireTrack` (`@margoengine/vfx/fire-track`) keeps one
+fire in step with whatever second it is given. `step(options)` makes the fire when options first come, then sizes it to
+their `flameLength` and stands it at their `position` (the ground as it is that second, so a fire never stays buried under
+earth that fell after it caught), and puts it out when they go (`undefined`). `bedFire(bed, {position, since, wind,
+smokeColor, smokeSizes})` gives a `burningBed`'s `Fire` options `since` seconds after it caught: its flames that second
+over its diameter, its smoke grown since it caught, or `undefined` while it has no flame.
+
+```js
+import { bedFire, FireTrack } from 'margoengine/vfx/fire-track';
+import { burningBed, INCENDIARY_4LB } from 'margoengine/vfx/flame';
+
+// 1,000 incendiaries over 50 m^2, catching over 5 s at film second 10. In a scene, make the fire with
+// (options) => Fire.attach(engine, options); here a stand-in records what the track does.
+const bed = burningBed({ ...INCENDIARY_4LB, fuel: 1000 * INCENDIARY_4LB.itemMass, area: 50, spread: 5 });
+const made = [];
+const track = new FireTrack((o) => {
+  const fire = { setLength() {}, setPosition() {}, dispose() { fire.out = true; } };
+  made.push(fire);
+  return fire;
+});
+for (const t of [0, 300, 20, 700, 301]) track.step(bedFire(bed, { position: [0, 0, 0], since: t - 10, wind: [3, 0] }));
+console.log(made.length); // 2: lit at 300, out before it caught (0) and after its burn (700), lit again at 301
+```
+
+- `FireTrack` takes any fire with `setLength`, `setPosition` and `dispose`; `dispose()` puts it out for good.
+
 ### A wildfire front from one call
 
 `FireFront` (`@margoengine/vfx/fire-front`) spreads a fire over a fuel map by wind, slope and fuel moisture in fixed steps,

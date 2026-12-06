@@ -182,6 +182,10 @@
       "types": "./dist/fire-front.d.ts",
       "import": "./dist/fire-front.js"
     },
+    "./fire-track": {
+      "types": "./dist/fire-track.d.ts",
+      "import": "./dist/fire-track.js"
+    },
     "./solid": {
       "types": "./dist/solid.d.ts",
       "import": "./dist/solid.js"

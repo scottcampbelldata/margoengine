@@ -367,6 +367,10 @@
       "types": "./dist/biomes/view.d.ts",
       "import": "./dist/biomes/view.js"
     },
+    "./biomes/felled": {
+      "types": "./dist/biomes/felled.d.ts",
+      "import": "./dist/biomes/felled.js"
+    },
     "./biomes/rivers": {
       "types": "./dist/biomes/rivers.d.ts",
       "import": "./dist/biomes/rivers.js"
@@ -4562,6 +4566,10 @@
     "./vfx/fire-front": {
       "types": "./dist/vfx/fire-front.d.ts",
       "import": "./dist/vfx/fire-front.js"
+    },
+    "./vfx/fire-track": {
+      "types": "./dist/vfx/fire-track.d.ts",
+      "import": "./dist/vfx/fire-track.js"
     },
     "./vfx/solid": {
       "types": "./dist/vfx/solid.d.ts",

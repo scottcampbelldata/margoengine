@@ -24,6 +24,7 @@ import { VolumetricClouds } from "@margoengine/sky/volumetric-clouds";
 import { CraterEvent, CratersEvent, GroundChange, SlideEvent, StrataLayer } from "@margoengine/terrain/ground-change";
 import { Clouds } from "@margoengine/vfx/clouds";
 import { DustCurrent } from "@margoengine/vfx/dust-current";
+import { BedFireMoment } from "@margoengine/vfx/fire-track";
 import { BurningBed } from "@margoengine/vfx/flame";
 import { WeatherMachine } from "@margoengine/weather";
 import { BlastCloud } from "@margoengine/weather/eruption";
@@ -306,12 +307,6 @@ export interface FauldExplosionFlow {
     dustfall(): FauldDustfall | null;
 }
 
-export interface FauldFireLike {
-    setLength(length: number): unknown;
-    setPosition(position: Vec3): unknown;
-    dispose(): void;
-}
-
 export interface FauldMudFlow {
     readonly world: PhysicsWorld;
     readonly breach: DamBreach;
@@ -403,18 +398,7 @@ export function attach(engine: EngineKernel, settings?: FauldBlastSettings): Pro
 
 export function fauldCraterBed(): BurningBed;
 
-export function fauldCraterFire(position: Vec3, since: number, bed?: BurningBed): {
-    position: Vec3;
-    flameLength: number;
-    width: number;
-    breadth: number;
-    wind: [number, number];
-    smoke: {
-        prewarm: number;
-        color: Vec3;
-        sizeRange: number;
-    };
-} | undefined;
+export function fauldCraterFire(position: Vec3, since: number, bed?: BurningBed): BedFireMoment | undefined;
 
 export function fauldCraterFormed(dig: FauldDig): number;
 
@@ -452,11 +436,6 @@ export function fauldFelledPoses(data: {
     position: [number, number, number];
     rotation: [number, number, number, number];
 }[];
-
-export function fauldFireStep<F extends FauldFireLike, O extends {
-    flameLength: number;
-    position: Vec3;
-}>(fire: F | undefined, options: O | undefined, make: (options: O) => F): F | undefined;
 
 export function fauldGroundLoad(height: (x: number, z: number) => number, grid: {
     readonly origin: readonly [number, number];
