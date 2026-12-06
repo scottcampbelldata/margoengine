@@ -16,6 +16,19 @@ export interface PolyHavenScanOptions {
     readonly fetch?: typeof fetch;
 }
 
+export interface ScannedLook {
+    readonly tint?: readonly [number, number, number];
+    readonly masks?: Readonly<Partial<Record<'r' | 'g' | 'b' | 'a', ScannedMaskLook>>>;
+}
+
+export interface ScannedMaskLook {
+    readonly color?: readonly [number, number, number];
+    readonly opacity?: number;
+    readonly roughness?: number;
+    readonly metalness?: number;
+    readonly textured?: boolean;
+}
+
 export interface WearInstallation {
     readonly materials: Readonly<Partial<Record<WearSubstrate | 'scanned', number>>>;
     dispose(): void;

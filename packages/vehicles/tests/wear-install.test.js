@@ -136,3 +136,27 @@ test('installWear shows a scanned-base material (the track) as its scan, with th
   // A substrate still wins over a scan; neither still fails closed.
   await assert.rejects(installWear(model(record('bare')), { scans: s.source }), /no wear substrate or base scan/);
 });
+
+// KB-TRACK-LOOK1: every scanned material showed the same mask layers, so a rail's running band was the rust scan
+// lightened and the ballast's fade whitened clean stone. A material's extras.tint and extras.masks set its own.
+test("installWear reads a scanned material's tint and mask looks from its extras, and refuses bad ones", async () => {
+  const rail = {
+      ...record('rail'),
+      extras: {
+        scan: 'polyhaven:rust_coarse_01',
+        tint: [0.6, 0.58, 0.55],
+        masks: { g: { color: [0.56, 0.57, 0.58], roughness: 0.25, metalness: 1, textured: false }, a: { opacity: 0.9 } },
+      },
+    },
+    s = scans();
+  await installWear(model(rail), { scans: s.source });
+  const [base, a, r, g] = rail.shading.features[0].layers;
+  assert.deepEqual(base.color, [0.6, 0.58, 0.55], 'the tint multiplies the scan');
+  assert.deepEqual([g.color, g.roughness, g.metalness, g.map], [[0.56, 0.57, 0.58], 0.25, 1, undefined], 'bare polished steel');
+  assert.deepEqual([a.opacity, a.color], [0.9, [0.62, 0.6, 0.56]], 'an override keeps the channel default it does not name');
+  assert.deepEqual(r.color, [0.12, 0.1, 0.08]);
+  const bad = (extras) => installWear(model({ ...record('x'), extras: { scan: 'polyhaven:rust_coarse_01', ...extras } }), { scans: s.source });
+  await assert.rejects(bad({ tint: [1, 1] }), /extras.tint must be 3 finite/);
+  await assert.rejects(bad({ masks: { q: {} } }), /extras.masks.q is not a mask channel/);
+  await assert.rejects(bad({ masks: { g: { metalness: 2 } } }), /extras.masks.g.metalness must be from 0 to 1/);
+});

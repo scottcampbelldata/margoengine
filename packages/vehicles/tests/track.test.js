@@ -183,3 +183,61 @@ test('every era value carries its kind and a source or the reason it is assumed'
   };
   for (const era of Object.values(TRACK_ERAS)) walk(era, era, era.id);
 });
+
+// KB-TRACK-LOOK1: the whole upper rail carried the polish mask, so the heads read as rust brightened; the band the wheels
+// polish is the middle of the crown, as wide as the traffic makes it, and a disused line has none.
+test('traffic sets the polished running band down the middle of each rail head; the crown beside it stays rusty', () => {
+  const crown = (traffic) => {
+    const b = buildTrack(route, { era: 'us-1880-standard-light', to: 30, traffic });
+    assert.equal(b.traffic, traffic ?? 'regular');
+    const node = b.scene.nodes[0].children[0].children[0].children.find((n) => n.name.endsWith('_rails_lod0'));
+    const { positions, normals, colors } = node.geometry;
+    const o = b.scene.nodes[0].children[0].translation;
+    const out = { polished: 0, rusty: 0, widest: 0 };
+    for (let i = 0, v = 0; i < positions.length; i += 3, v += 4) {
+      if (normals[i + 1] < 0.999) continue;
+      const p = [positions[i] + o[0], positions[i + 1] + o[1], positions[i + 2] + o[2]],
+        F = route.at(route.nearest(p));
+      const across = Math.abs((p[0] - F.position[0]) * F.right[0] + (p[1] - F.position[1]) * F.right[1] + (p[2] - F.position[2]) * F.right[2]);
+      const off = Math.abs(across - b.section.contactBase / 2);
+      if (off > 0.05) continue;
+      if (colors[v + 1] > 0.9) (out.polished++, (out.widest = Math.max(out.widest, off)));
+      else if (colors[v + 1] < 0.2) out.rusty++;
+    }
+    return { ...out, material: node.material, deepTrack: trackFindings(b, route) };
+  };
+  const hw = TRACK_ERAS['us-1880-standard-light'].rail.headWidth.value / 2;
+  const regular = crown(),
+    heavy = crown('heavy'),
+    disused = crown('disused');
+  assert.ok(regular.polished > 0 && regular.rusty > 0, 'a band and rust beside it');
+  assert.ok(Math.abs(regular.widest - 0.4 * hw) < 0.003, `band half width 0.4 of the head's (${regular.widest})`);
+  assert.ok(heavy.widest > regular.widest + 0.002, 'heavy traffic widens it');
+  assert.equal(disused.polished, 0, 'a disused line has none');
+  for (const c of [regular, heavy, disused]) assert.deepEqual(c.deepTrack, [], 'the crown check accepts band edges');
+  assert.deepEqual(regular.material.extras.masks.g, { color: [0.56, 0.57, 0.58], roughness: 0.25, metalness: 1, textured: false });
+  assert.throws(() => buildTrack(route, { era: 'us-1880-standard-light', to: 30, traffic: 'busy' }), /traffic must be/);
+});
+
+// KB-TRACK-LOOK1: the ballast showed its quarry-clean scan with a whitening fade and a hard grey edge at the toe, and
+// declared no medium, so a library sleeper bedded in it read as an overlap.
+test('the ballast is a medium the sleepers are bedded in, dusted with fines toward the toe and rust-stained under the rails', () => {
+  const b = buildTrack(route, { era: 'us-1880-standard-light', to: 30 });
+  const lod0 = b.scene.nodes[0].children[0].children[0].children,
+    part = (p) => lod0.find((n) => n.name.endsWith(`_${p}_lod0`));
+  assert.equal(part('ballast').extras['margo:medium'], 'ballast');
+  assert.equal(part('crib').extras['margo:medium'], 'ballast');
+  assert.equal(part('sleepers').extras['margo:embedsIn'], 'ballast');
+  assert.ok(part('sleepers').extras['margo:embedDepth'] > 0.1 && part('sleepers').extras['margo:embedDepth'] <= 0.7);
+  const ballast = part('ballast').geometry.colors;
+  let toe = 0;
+  for (let v = 3; v < ballast.length; v += 4) toe = Math.max(toe, ballast[v]);
+  assert.equal(toe, 1, 'the skirt meets the ground as soil');
+  const { masks, tint } = part('ballast').material.extras;
+  assert.ok(tint.every((c) => c < 0.7), 'the clean scan darkened');
+  assert.ok(masks.a.color.every((c) => c < 0.3) && masks.a.opacity > 0.8, 'fines, not a whitening fade');
+  const crib = part('crib').geometry.colors;
+  let stained = 0;
+  for (let v = 1; v < crib.length; v += 4) if (crib[v] > 0.3) stained++;
+  assert.ok(stained > 0, 'rust stains the stone under the rails');
+});

@@ -245,7 +245,11 @@ the layers installed the masks pick where each scan shows and stop tinting the p
 loads every scan before it changes anything: a material with neither a substrate nor a base scan, or a scan that does
 not load, throws. A material with a base scan in its `extras.scan` and no substrate (the track's ballast, sleepers,
 fastenings and rails, `TRACK_SCANS`) shows that scan's colour and normal everywhere, with its masks over it as plain
-layers (fade, grime, a lightened polish of the scan, soot): two textures; `materials.scanned` counts them.
+layers (fade, grime, a lightened polish of the scan, soot): two textures; `materials.scanned` counts them. Its
+`extras.tint` (linear RGB) multiplies the scan, and `extras.masks` sets any channel's layer (`a`, `r`, `g`, `b`, each
+`{ color?, opacity?, roughness?, metalness?, textured? }`, the rest of that channel kept at its default): the track
+writes darker stone with brown fines (a) and rust stain (g) for its ballast, bare polished steel (g) for its rails'
+running band, and a dielectric wear for timber and concrete. A bad look throws before anything changes.
 `dispose()` gives the materials back their own shading.
 
 `polyHavenScans(folder, { size?, fetch? })` loads the scans as the asset library stores them,
@@ -305,7 +309,7 @@ console.log(findings.map((f) => f.code)); // ['wear-clean']
 
 ## Track from a route
 
-`buildTrack(route, { era, id?, seed?, from?, to?, ground?, chunk?, maintenance?, steam? })` builds the visible railway
+`buildTrack(route, { era, id?, seed?, from?, to?, ground?, chunk?, maintenance?, steam?, traffic? })` builds the visible railway
 along a `RailTrack` of `@margoengine/physics/rail`, the same object the rail solver, the posing, the sound and the
 cameras read, so the picture and the physics never keep two copies of the alignment. It writes a library asset the way
 `buildVehicle` does (`glb`, `asset.json` with `meta` and its `imperfections` record, `files`) and returns what it
@@ -315,12 +319,18 @@ placed (`sleepers`, `joints`, `chunks`, `section`):
   frames, so curves, grades and cant come from the track itself; the rail-head centres stand at `(gauge +
   RAIL_HEAD_OFFSET) / 2` either side, the wheel contact base the solver uses; chunks share their end vertices, so there
   is no seam; joints at the era's rail length, square or staggered, with joint bars and bolts, or weld collars on
-  continuous welded rail;
+  continuous welded rail; the middle of each head is the running band the wheels polish (`traffic` `'heavy'`, default
+  `'regular'`, `'light'` or `'disused'`: 0.55, 0.4, 0.25 or none of the head's half width each side, `TRACK_RUNNING_BAND`),
+  bare steel, and the crown beside it and the head's sides rust;
 - sleepers at the era's spacing, each seeded (yaw, offsets, a hewn top, rotted ends, a crack along the top, wear in the
   masks), and the fastenings on them: cut spikes, tie plates, cast chairs with keys or clips on pads, now and then one
   missing;
 - the ballast bed, shoulder and side slope down to `ground`, a skirt buried 0.2 m in it, and the crib as cells between
   the sleepers, 5 mm clear of each sleeper face and on the ballast's stations, with seeded irregularity off the bed;
+  the stone is fouled with fines that thicken down the slope until the toe meets the cess as soil, oil and brake dust
+  darken it between the rails and rust stains it under them (Selig and Waters 1994); bed and crib are the
+  `margo:medium` `ballast` and the sleepers declare `margo:embedsIn` it to their depth, so a library sleeper bedded
+  in the crib is not an overlap;
 - per chunk (default 60 m) three levels `c<i>_lod0` (everything), `c<i>_lod1` (plain sleepers, a simple rail on them,
   no fastenings) and `c<i>_lod2` (coarse ballast, boxes and bars), for `lodSwitch` of `@margoengine/gltf/scene`;
 - contact intent on every part: the ballast `embedded` in the terrain, crib and sleepers `supported` on the ballast,
@@ -385,6 +395,14 @@ In a page, `installWear(model, { scans: polyHavenScans((id) => root + id + '/', 
 
 ## Sources
 
+- E. T. Selig and J. M. Waters, "Track Geotechnology and Substructure Management", Thomas Telford, 1994 (ballast
+  fouling). https://doi.org/10.1680/tgasm.20139
+- E. E. Magel, "Rolling Contact Fatigue: A Comprehensive Review", US DOT FRA DOT/FRA/ORD-11/24, 2011 (the running band).
+  https://railroads.dot.gov/elibrary/rolling-contact-fatigue-comprehensive-review
+- E. Magel and J. Kalousek, "The application of contact mechanics to rail profile design and rail grinding", Wear 253,
+  2002, 308-316. https://doi.org/10.1016/S0043-1648(02)00123-4
+- N. Hoffman, "Background: Physics and Math of Shading", SIGGRAPH 2013 Physically Based Shading course (iron F0).
+  https://blog.selfshadow.com/publications/s2013-shading-course/
 - Maria-Cecilia Rivara, "Algorithms for refining triangular grids suitable for adaptive and multigrid techniques",
   International Journal for Numerical Methods in Engineering 20(4), 1984. https://doi.org/10.1002/nme.1620200412
 - Gavin Miller, "Efficient algorithms for local and global accessibility shading", SIGGRAPH 1994.

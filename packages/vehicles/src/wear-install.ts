@@ -132,7 +132,10 @@ export async function installWear(model: WearModel, options: InstallWearOptions)
       set = ids[i];
     if (!s || !set) {
       count.scanned = (count.scanned ?? 0) + 1;
-      return [record, [layered({ layers: scannedLayers(loaded.get(scanOf(record)!)!, tiling) })]] as const;
+      return [
+        record,
+        [layered({ layers: scannedLayers(loaded.get(scanOf(record)!)!, tiling, lookOf(record)) })],
+      ] as const;
     }
     count[s] = (count[s] ?? 0) + 1;
     const layers = wearLayers(
@@ -151,23 +154,87 @@ export async function installWear(model: WearModel, options: InstallWearOptions)
   return { materials: count, dispose: installed.dispose, [Symbol.dispose]: installed.dispose };
 }
 
+/** One COLOR_0 channel's layer over a scanned base, as a material's `extras.masks` overrides it. */
+export interface ScannedMaskLook {
+  /** Linear colour; with `textured` it multiplies the base scan. */
+  readonly color?: readonly [number, number, number];
+  /** 0 to 1, times the channel. */
+  readonly opacity?: number;
+  readonly roughness?: number;
+  readonly metalness?: number;
+  /** Show the base scan under the colour (true) or the plain colour (false). */
+  readonly textured?: boolean;
+}
 /**
- * The layers of a material with a scanned base: the scan's colour and normal over the whole surface, then the COLOR_0
- * masks as untextured layers (fade a, grime r, polish g as the scan lightened and smoothed, soot b), 2 textures in all.
+ * How a scanned-base material shows its masks, from its glTF `extras`: `tint` multiplies the scan (default white) and
+ * `masks` overrides each channel's layer over the defaults: a (fade) [0.62, 0.6, 0.56] at 0.45, r (grime)
+ * [0.12, 0.1, 0.08], g (wear) the scan times [1.5, 1.45, 1.4] at roughness 0.45 and metalness 0.2, b (soot)
+ * [0.035, 0.032, 0.03]; each roughness 0.95 unless given. The track generator writes them for ballast fines and rust,
+ * a rail's polished running band and abraded timber.
  */
-function scannedLayers(scan: WearScanMaps<Texture>, tile: number): MaterialLayer[] {
+export interface ScannedLook {
+  readonly tint?: readonly [number, number, number];
+  readonly masks?: Readonly<Partial<Record<'r' | 'g' | 'b' | 'a', ScannedMaskLook>>>;
+}
+const DEFAULT_MASKS: Readonly<Record<'a' | 'r' | 'g' | 'b', ScannedMaskLook>> = {
+  a: { color: [0.62, 0.6, 0.56], opacity: 0.45, textured: false },
+  r: { color: [0.12, 0.1, 0.08], textured: false },
+  g: { color: [1.5, 1.45, 1.4], roughness: 0.45, metalness: 0.2, textured: true },
+  b: { color: [0.035, 0.032, 0.03], textured: false },
+};
+const colour = (v: unknown, label: string) => {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || v.length !== 3 || !v.every((c) => typeof c === 'number' && c >= 0 && Number.isFinite(c)))
+    throw new MargoError('unsupported', `${label} must be 3 finite linear values of 0 or more. ${HELP}`);
+  return v as unknown as [number, number, number];
+};
+/** A material's {@link ScannedLook} from its extras, checked. */
+function lookOf(record: { name?: string; extras?: unknown }): ScannedLook {
+  const e = (record.extras ?? {}) as { tint?: unknown; masks?: unknown },
+    label = `Material "${record.name ?? '(unnamed)'}"`;
+  const masks: Partial<Record<'r' | 'g' | 'b' | 'a', ScannedMaskLook>> = {};
+  if (e.masks !== undefined) {
+    if (typeof e.masks !== 'object' || e.masks === null)
+      throw new MargoError('unsupported', `${label} extras.masks must be an object of r, g, b and a. ${HELP}`);
+    for (const [k, v] of Object.entries(e.masks as Record<string, unknown>)) {
+      if (!(k in DEFAULT_MASKS) || typeof v !== 'object' || v === null)
+        throw new MargoError('unsupported', `${label} extras.masks.${k} is not a mask channel (r, g, b, a) look. ${HELP}`);
+      const m = v as ScannedMaskLook;
+      for (const n of ['opacity', 'roughness', 'metalness'] as const)
+        if (m[n] !== undefined && !(typeof m[n] === 'number' && m[n]! >= 0 && m[n]! <= 1))
+          throw new MargoError('unsupported', `${label} extras.masks.${k}.${n} must be from 0 to 1. ${HELP}`);
+      const c = colour(m.color, `${label} extras.masks.${k}.color`);
+      masks[k as 'r'] = c ? { ...m, color: c } : m;
+    }
+  }
+  return { tint: colour(e.tint, `${label} extras.tint`), masks };
+}
+
+/**
+ * The layers of a material with a scanned base: the scan's colour (times the look's tint) and normal over the whole
+ * surface, then the COLOR_0 masks as layers (fade a, grime r, wear g, soot b, each the look's or the default), 2
+ * textures in all.
+ */
+function scannedLayers(scan: WearScanMaps<Texture>, tile: number, look: ScannedLook = {}): MaterialLayer[] {
   const tiling: [number, number] = [tile, tile];
-  const mask = (vertexChannel: 'r' | 'g' | 'b' | 'a', rest: MaterialLayer): MaterialLayer => ({
-    vertexChannel,
-    roughness: 0.95,
-    ...rest,
-  });
+  const mask = (vertexChannel: 'r' | 'g' | 'b' | 'a'): MaterialLayer => {
+    const { textured, ...m } = { ...DEFAULT_MASKS[vertexChannel], ...look.masks?.[vertexChannel] };
+    return {
+      vertexChannel,
+      roughness: 0.95,
+      ...(m.color ? { color: m.color } : {}),
+      ...(m.opacity === undefined ? {} : { opacity: m.opacity }),
+      ...(m.roughness === undefined ? {} : { roughness: m.roughness }),
+      ...(m.metalness === undefined ? {} : { metalness: m.metalness }),
+      ...(textured ? { map: scan.map, tiling } : {}),
+    };
+  };
   return [
-    { map: scan.map, normalMap: scan.normalMap, tiling, roughness: 1 },
-    mask('a', { color: [0.62, 0.6, 0.56], opacity: 0.45 }),
-    mask('r', { color: [0.12, 0.1, 0.08] }),
-    mask('g', { map: scan.map, tiling, color: [1.5, 1.45, 1.4], roughness: 0.45, metalness: 0.2 }),
-    mask('b', { color: [0.035, 0.032, 0.03] }),
+    { map: scan.map, normalMap: scan.normalMap, tiling, roughness: 1, ...(look.tint ? { color: look.tint } : {}) },
+    mask('a'),
+    mask('r'),
+    mask('g'),
+    mask('b'),
   ];
 }
 

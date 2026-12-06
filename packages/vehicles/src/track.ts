@@ -362,7 +362,30 @@ export interface TrackOptions {
   readonly maintenance?: Maintenance;
   /** Steam traction: cinders and soot between the rails. Default true before 1960. */
   readonly steam?: boolean;
+  /**
+   * How hard the line is worked, which sets the polished running band down the middle of each rail head: heavy (55 % of
+   * the head's half width each side of its centre), regular (40 %), light (25 %) or disused (none: the whole head
+   * rusts). Default regular.
+   */
+  readonly traffic?: TrackTraffic;
 }
+/** How hard a track is worked: the width of the polished running band on its rail heads ({@link TrackOptions.traffic}). */
+export type TrackTraffic = 'heavy' | 'regular' | 'light' | 'disused';
+/**
+ * The running band's half width as a share of the rail head's half width, by traffic. Wheels polish the band of the head
+ * they roll on; its width follows the spread of wheel profiles and hunting on the line, from about a quarter of the head
+ * on a lightly used line to most of the crown under heavy mixed traffic (E. E. Magel, "Rolling Contact Fatigue: A
+ * Comprehensive Review", US DOT FRA report DOT/FRA/ORD-11/24, 2011,
+ * https://railroads.dot.gov/elibrary/rolling-contact-fatigue-comprehensive-review; E. Magel and J. Kalousek, "The
+ * application of contact mechanics to rail profile design and rail grinding", Wear 253, 2002, 308-316,
+ * https://doi.org/10.1016/S0043-1648(02)00123-4). A disused line has no band: the head rusts over in weeks.
+ */
+export const TRACK_RUNNING_BAND: Readonly<Record<TrackTraffic, number>> = Object.freeze({
+  heavy: 0.55,
+  regular: 0.4,
+  light: 0.25,
+  disused: 0,
+});
 
 /** One sleeper as placed: distance along the route, yaw and offsets, and its seeded condition. */
 export interface TrackSleeper {
@@ -411,6 +434,8 @@ export interface TrackBuild {
   readonly from: number;
   readonly to: number;
   readonly section: TrackSection;
+  /** The traffic the rail heads' running band was drawn for. */
+  readonly traffic: TrackTraffic;
   readonly sleepers: readonly TrackSleeper[];
   readonly joints: readonly TrackJoint[];
   readonly chunks: readonly TrackChunk[];
@@ -699,16 +724,57 @@ function railSection(e: Era, simple = 0): [number, number][] {
 const col = (r: number, g: number, b: number, f: number) => [clamp01(r), clamp01(g), clamp01(b), clamp01(f)];
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
-const MATERIALS: Record<string, { color: string; roughness: number; metalness: number; scan: string }> = {
-  rail: { color: '#4b3d33', roughness: 0.55, metalness: 0.35, scan: 'polyhaven:rust_coarse_01' },
+/**
+ * How a scanned material shows its COLOR_0 masks (`extras.tint` and `extras.masks`, read by installWear): the tint
+ * multiplies the scan, and each channel's layer overrides installWear's default (a fade, r grime, g wear, b soot).
+ */
+interface TrackLook {
+  readonly tint?: readonly [number, number, number];
+  readonly masks?: Readonly<
+    Partial<
+      Record<
+        'r' | 'g' | 'b' | 'a',
+        {
+          readonly color?: readonly [number, number, number];
+          readonly opacity?: number;
+          readonly roughness?: number;
+          readonly metalness?: number;
+          readonly textured?: boolean;
+        }
+      >
+    >
+  >;
+}
+// Ballast in service is never the quarry's clean grey: fines from its own breakdown, blown soil and spilled load foul it
+// from the bottom up and dust its top brown (E. T. Selig and J. M. Waters, "Track Geotechnology and Substructure
+// Management", Thomas Telford, 1994, chapter 8, ballast fouling, https://doi.org/10.1680/tgasm.20139), and iron oxide
+// from the wheels, rails, brake blocks and fastenings stains the stone under and beside each rail red-brown. Its fade
+// mask (a) is those fines, darkest at the toe where the bed meets the cess, and its wear mask (g) that rust stain.
+const BALLAST_LOOK: TrackLook = {
+  masks: {
+    a: { color: [0.22, 0.19, 0.15], opacity: 0.9 },
+    g: { color: [0.62, 0.36, 0.2], roughness: 0.95, metalness: 0, textured: true },
+  },
+};
+// Steel the wheels polish is bare iron: F0 about (0.56, 0.57, 0.58) (N. Hoffman, "Background: Physics and Math of
+// Shading", SIGGRAPH 2013 Physically Based Shading course, https://blog.selfshadow.com/publications/s2013-shading-course/),
+// smoothed to roughness 0.25 by rolling and slip; the wear mask (g) of a rail is its running band.
+const RAIL_LOOK: TrackLook = {
+  masks: { g: { color: [0.56, 0.57, 0.58], roughness: 0.25, metalness: 1, textured: false } },
+};
+// Abraded wood and concrete stay dielectric (installWear's default wear is a lightly metallic polish for paint on iron).
+const ABRADED: TrackLook = { masks: { g: { roughness: 0.75, metalness: 0 } } };
+const MATERIALS: Record<string, { color: string; roughness: number; metalness: number; scan: string; look?: TrackLook }> = {
+  rail: { color: '#4b3d33', roughness: 0.55, metalness: 0.35, scan: 'polyhaven:rust_coarse_01', look: RAIL_LOOK },
   fastening: { color: '#3d3530', roughness: 0.7, metalness: 0.3, scan: 'polyhaven:rust_coarse_01' },
-  'hewn-timber': { color: '#5b4a3a', roughness: 0.9, metalness: 0, scan: 'polyhaven:rough_wood' },
-  'sawn-timber': { color: '#3a2e25', roughness: 0.85, metalness: 0, scan: 'polyhaven:weathered_brown_planks' },
-  concrete: { color: '#a19d95', roughness: 0.85, metalness: 0, scan: 'polyhaven:concrete_floor_worn_001' },
-  earth: { color: '#6b5a46', roughness: 0.95, metalness: 0, scan: 'polyhaven:brown_mud_dry' },
-  cinders: { color: '#3c3835', roughness: 0.95, metalness: 0, scan: 'polyhaven:gravel_floor' },
-  gravel: { color: '#857c70', roughness: 0.92, metalness: 0, scan: 'polyhaven:gravel_floor_02' },
-  stone: { color: '#7b7770', roughness: 0.9, metalness: 0, scan: 'polyhaven:rocky_gravel' },
+  'hewn-timber': { color: '#5b4a3a', roughness: 0.9, metalness: 0, scan: 'polyhaven:rough_wood', look: ABRADED },
+  'sawn-timber': { color: '#3a2e25', roughness: 0.85, metalness: 0, scan: 'polyhaven:weathered_brown_planks', look: ABRADED },
+  concrete: { color: '#a19d95', roughness: 0.85, metalness: 0, scan: 'polyhaven:concrete_floor_worn_001', look: ABRADED },
+  earth: { color: '#6b5a46', roughness: 0.95, metalness: 0, scan: 'polyhaven:brown_mud_dry', look: BALLAST_LOOK },
+  cinders: { color: '#3c3835', roughness: 0.95, metalness: 0, scan: 'polyhaven:gravel_floor', look: BALLAST_LOOK },
+  // The gravel and stone scans are photographed clean and bright; in service the stone reads about 0.6 of that.
+  gravel: { color: '#857c70', roughness: 0.92, metalness: 0, scan: 'polyhaven:gravel_floor_02', look: { ...BALLAST_LOOK, tint: [0.6, 0.57, 0.53] } },
+  stone: { color: '#7b7770', roughness: 0.9, metalness: 0, scan: 'polyhaven:rocky_gravel', look: { ...BALLAST_LOOK, tint: [0.6, 0.58, 0.55] } },
 };
 const srgb = (h: string) =>
   [1, 3, 5].map((i) => {
@@ -726,7 +792,7 @@ const material = (key: string): MaterialData => {
     color: [...srgb(x.color), 1],
     roughness: x.roughness,
     metalness: x.metalness,
-    extras: { scan: x.scan, uvMetres: 1 },
+    extras: { scan: x.scan, uvMetres: 1, ...(x.look as Record<string, unknown> | undefined) },
   };
 };
 
@@ -769,6 +835,8 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
   const scale = SCALE[options.maintenance ?? 'average'];
   if (scale === undefined) throw trackError('Track maintenance must be well-kept, average or worn.');
   const steam = options.steam ?? e.years[0] < 1960;
+  const band = TRACK_RUNNING_BAND[options.traffic ?? 'regular'];
+  if (band === undefined) throw trackError('Track traffic must be heavy, regular, light or disused.');
   const half = sec.contactBase / 2;
   const sleeperLength = val(e.sleeper.length, 'sleeper.length'),
     sleeperWidth = val(e.sleeper.width, 'sleeper.width', 0.05),
@@ -843,9 +911,26 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
 
   // A rail's section as swept: inclined toward the track centre about the crown, its foot bottom kept flat; lower levels
   // have no fastenings, so their foot reaches down to the sleeper top.
+  // The running band's half width on the head, and the level's section with the band's edges on its flat crown (lod0),
+  // so the band's faces carry the polish and the crown beside it the rust; railOutline turns it as laid.
+  const bw = band * (e.rail.headWidth.value / 2);
+  const railCrown = (level: 0 | 1 | 2): [number, number][] => {
+    let section = railSection(e, level);
+    if (level === 0 && bw > 0) {
+      const k = section.findIndex(([x, y], i) => {
+        const [nx, ny] = section[(i + 1) % section.length];
+        return y === 0 && ny === 0 && Math.min(x, nx) < -bw && Math.max(x, nx) > bw;
+      });
+      if (k >= 0) {
+        const edge = section[k][0] < section[(k + 1) % section.length][0] ? [-bw, bw] : [bw, -bw];
+        section = [...section.slice(0, k + 1), [edge[0], 0], [edge[1], 0], ...section.slice(k + 1)] as [number, number][];
+      }
+    }
+    return section;
+  };
   const railOutline = (level: 0 | 1 | 2, sg: number): [number, number][] => {
     const drop = level === 0 ? 0 : sec.seat;
-    return railSection(e, level).map(([x, y]) => {
+    return railCrown(level).map(([x, y]) => {
       const yy = y <= -sec.railHeight + 1e-9 ? y - drop : y;
       const ang = -sg * incline,
         cx = x * Math.cos(ang) - yy * Math.sin(ang),
@@ -953,19 +1038,26 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
       const ss = level === 0 ? st : sleeperStations;
       for (const side of ['left', 'right'] as const) {
         const sg = sideSign(side);
-        const section = railOutline(level, sg);
+        const section = railOutline(level, sg),
+          raw = railCrown(level);
         const nearJoint = (s: number) => joints.some((j) => j.side === side && Math.abs(j.at - s) < 0.004);
         sweep(
           mesh,
           section,
           fr,
           (k, j) => {
-            const y = (section[k][1] + section[(k + 1) % section.length][1]) / 2;
-            const top = y > -0.15 * sec.railHeight;
+            const [x0, y0] = raw[k],
+              [x1, y1] = raw[(k + 1) % raw.length];
+            const y = (y0 + y1) / 2;
+            const top = y > -0.15 * sec.railHeight,
+              crown = y0 === 0 && y1 === 0;
+            // The running band polished bright (lod0 draws its edges; a lower level's one crown face carries its share),
+            // the crown beside it and the head's sides rusted, the web and foot dull with grime and soot.
+            const polish = !crown ? 0 : level === 0 ? (Math.abs(x0 + x1) / 2 < bw - 1e-9 ? 1 : 0) : band;
             const seam = nearJoint(ss[j]) ? 0.5 : 0;
             return col(
-              (top ? 0.1 : 0.45) + seam + 0.15 * hash(seed, ci, j, k + (side === 'left' ? 0 : 50)),
-              top ? 0.9 : 0.15,
+              (top ? 0.1 + 0.15 * (1 - polish) : 0.45) + seam + 0.15 * hash(seed, ci, j, k + (side === 'left' ? 0 : 50)),
+              top ? 0.95 * polish : 0.15,
               steam && !top ? 0.25 : 0,
               top ? 0 : 0.35,
             );
@@ -1354,11 +1446,13 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
             y = ny;
           }
           const midP: V3 = [(edge[0] + px) / 2, (edge[1] + y) / 2 + noise(sg * 11), (edge[2] + pz) / 2];
-          out.push({ p: midP, c: col(0.08, 0, 0, 0.5) });
-          out.push({ p: [px, y, pz] as V3, c: col(0.3, 0, 0, 0.6) });
+          // Fines gather down the slope and the toe meets the cess as soil (Selig and Waters 1994), so the bed blends
+          // into the ground it stands on instead of ending in a clean grey line.
+          out.push({ p: midP, c: col(0.08, 0, 0, 0.6) });
+          out.push({ p: [px, y, pz] as V3, c: col(0.3, 0, 0, 0.85) });
           const kx = px + F.lr[0] * sg * 0.06,
             kz = pz + F.lr[2] * sg * 0.06;
-          out.push({ p: [kx, g(kx, kz) - 0.2, kz] as V3, c: col(0.5, 0, 0, 0.6) });
+          out.push({ p: [kx, g(kx, kz) - 0.2, kz] as V3, c: col(0.5, 0, 0, 1) });
           return out;
         };
         const left = toe(-1).reverse(),
@@ -1428,11 +1522,14 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
         const grid = ts.map((t) => xs.map((x, k) => point(x, t, topAt(k, t))));
         for (let j = 0; j + 1 < ts.length; j++)
           for (let k = 0; k + 1 < xs.length; k++) {
-            const centre = Math.abs(xs[k] + xs[k + 1]) / 2 < half - 0.15;
-            // Oil and brake dust drop between the rails; the field sides stay cleaner.
+            const mid = Math.abs(xs[k] + xs[k + 1]) / 2,
+              centre = mid < half - 0.15,
+              underRail = Math.abs(mid - half) < 0.13;
+            // Oil and brake dust drop between the rails; rust from the rails and fastenings stains the stone under and
+            // beside each rail; the field sides stay cleaner.
             const cc = col(
               centre ? 0.15 + 0.45 * hash(seed, key * 4 + j, k, 34) ** 2 : 0.05 + 0.1 * hash(seed, key * 4 + j, k, 35),
-              0,
+              underRail ? 0.35 + 0.45 * hash(seed, key * 4 + j, k, 36) : centre ? 0.12 * hash(seed, key * 4 + j, k, 37) : 0,
               steam && centre ? 0.45 : 0.02,
               0.35,
             );
@@ -1474,9 +1571,27 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
     const name = ch.name;
     const seatTarget = e.fastening.kind === 'spike' ? `${name}_sleepers` : `${name}_fastenings`;
     const intent: Record<string, Record<string, string | number>> = {
-      ballast: { 'margo:collider': 'mesh', 'margo:contact': 'embedded', 'margo:contactTargetModel': 'terrain' },
-      crib: { 'margo:collider': 'mesh', 'margo:contact': 'supported', 'margo:contactTarget': `${name}_ballast` },
-      sleepers: { 'margo:collider': 'mesh', 'margo:contact': 'supported', 'margo:contactTarget': `${name}_ballast` },
+      // The bed and crib are ballast, the medium a sleeper is bedded in to its top (packages/shared/embed-media.js): a
+      // library sleeper drawn over this one (placeTrackKit) may sit in the crib's stone without being an overlap.
+      ballast: {
+        'margo:collider': 'mesh',
+        'margo:contact': 'embedded',
+        'margo:contactTargetModel': 'terrain',
+        'margo:medium': 'ballast',
+      },
+      crib: {
+        'margo:collider': 'mesh',
+        'margo:contact': 'supported',
+        'margo:contactTarget': `${name}_ballast`,
+        'margo:medium': 'ballast',
+      },
+      sleepers: {
+        'margo:collider': 'mesh',
+        'margo:contact': 'supported',
+        'margo:contactTarget': `${name}_ballast`,
+        'margo:embedsIn': 'ballast',
+        'margo:embedDepth': Math.round(sleeperDepth * 1e4) / 1e4,
+      },
       fastenings: { 'margo:collider': 'mesh', 'margo:contact': 'supported', 'margo:contactTarget': `${name}_sleepers` },
       rails: { 'margo:collider': 'mesh', 'margo:contact': 'supported', 'margo:contactTarget': seatTarget, 'margo:surface': 'rail' },
     };
@@ -1601,6 +1716,7 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
     from,
     to,
     section: sec,
+    traffic: options.traffic ?? 'regular',
     sleepers,
     joints,
     chunks,
@@ -1722,7 +1838,11 @@ export function trackFindings(
     if (up < -0.01) continue; // a joint bar or bolt top, below the crown
     measured++;
     const across = Math.abs(dot3(d, F.right));
-    const off = Math.min(Math.abs(across - half - 0.55 * hw), Math.abs(across - half + 0.55 * hw));
+    // A crown vertex is a crown edge (+-0.55 of the head's half width) or a running band edge.
+    const bw = TRACK_RUNNING_BAND[build.traffic] * hw;
+    const off = Math.min(
+      ...[0.55 * hw, -0.55 * hw, ...(bw > 0 ? [bw, -bw] : [])].map((x) => Math.abs(across - half - x)),
+    );
     worst = Math.max(worst, off, Math.max(0, Math.abs(up) - 0.55 * hw * e.rail.inclination.value));
   }
   if (!measured) add('track-gauge', 'has no rail crowns to measure');

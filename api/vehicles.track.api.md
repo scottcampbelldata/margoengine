@@ -8,6 +8,8 @@ import { RailGauge, RailTrack } from "@margoengine/physics/rail";
 
 export const TRACK_ERAS: Readonly<Record<string, TrackEra>>;
 
+export const TRACK_RUNNING_BAND: Readonly<Record<TrackTraffic, number>>;
+
 export const TRACK_SCANS: Readonly<Record<string, string>>;
 
 export interface TrackBuild {
@@ -17,6 +19,7 @@ export interface TrackBuild {
     readonly from: number;
     readonly to: number;
     readonly section: TrackSection;
+    readonly traffic: TrackTraffic;
     readonly sleepers: readonly TrackSleeper[];
     readonly joints: readonly TrackJoint[];
     readonly chunks: readonly TrackChunk[];
@@ -114,6 +117,7 @@ export interface TrackOptions {
     readonly chunk?: number;
     readonly maintenance?: Maintenance;
     readonly steam?: boolean;
+    readonly traffic?: TrackTraffic;
 }
 
 export interface TrackSection {
@@ -137,6 +141,8 @@ export interface TrackSleeper {
     readonly missing: number;
     readonly variant: number;
 }
+
+export type TrackTraffic = 'heavy' | 'regular' | 'light' | 'disused';
 
 export interface TrackValue {
     readonly value: number;
