@@ -461,6 +461,14 @@ finish without having to beat published science everywhere:
   Where the best published model itself misses a measurement, matching that model passes. It is recorded in
   `docs/limits.md` as "at the state of the art", naming the model and its published accuracy. It isn't a known bug.
   Fitting a value to the same data it is checked against never passes.
+  - **How accuracy is measured (2026-12-05, from verification pass 36 in
+    [physics-solver-audit.md](physics-solver-audit.md)).**
+    - Where a check compares the solver with a published model over several measurements, "at least as accurate" is
+      judged by the RMS log error over those measurements. That one figure takes bias and scatter together. It is the
+      standard measure for every row.
+    - The measure is chosen before the comparison is run.
+    - Report the geometric mean, the spread and each measurement's result beside it, for both the solver and the
+      published model.
 - **Point 4, fully coupled.** A coupling passes when the solver is coupled, both ways and with a coupling test, to
   every neighbour that exists on `main` today and that a film in production uses. A hand-off to a solver that isn't
   built yet is added when that solver is built, by that solver's builder.
