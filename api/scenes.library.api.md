@@ -5,15 +5,45 @@
 ```ts
 import { ScatterImage, ScatterTextures } from "@margoengine/scatter";
 
+export const ASSET_LICENCES: readonly string[];
+
 export const ASSET_MANIFEST = "asset.json";
 
 export const ASSET_TYPES: readonly AssetType[];
+
+export interface AssetImperfection {
+    readonly seed: number;
+    readonly maintenance: string;
+    readonly serviceYears?: number;
+}
 
 export interface AssetManifest {
     readonly id: string;
     readonly parts: readonly string[];
     readonly data?: string;
     readonly exceptions?: readonly AssetRuleException[];
+    readonly meta?: AssetMetadata;
+}
+
+export interface AssetMetadata {
+    readonly kind: string;
+    readonly class?: string;
+    readonly power?: string;
+    readonly era?: number | readonly [number, number];
+    readonly region?: string;
+    readonly owner?: string;
+    readonly gauge?: string | number;
+    readonly coupler?: string;
+    readonly skins?: readonly string[];
+    readonly tags?: readonly string[];
+    readonly spec?: string;
+    readonly source?: AssetSource;
+    readonly imperfection?: AssetImperfection;
+    readonly certification?: {
+        readonly result: 'pass';
+        readonly engine: string;
+        readonly date: string;
+    };
 }
 
 export interface AssetRuleException {
@@ -21,6 +51,13 @@ export interface AssetRuleException {
     readonly node?: string;
     readonly what?: string;
     readonly gap: string;
+}
+
+export interface AssetSource {
+    readonly title: string;
+    readonly author: string;
+    readonly url: string;
+    readonly licence: string;
 }
 
 export type AssetType = 'model' | 'sky' | 'texture';
@@ -99,6 +136,10 @@ export interface LoadedLibraryAsset<M> {
     readonly data: unknown;
     readonly exceptions: readonly AssetRuleException[];
 }
+
+export const MAINTENANCE_PRESETS: readonly string[];
+
+export const RAIL_KINDS: readonly string[];
 
 export function assetUrl(library: Library, id: string): string;
 

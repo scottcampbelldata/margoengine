@@ -306,3 +306,24 @@ skin's `joints`), 3.7.2.2 (morph targets and `weights`) and 3.11 (animation chan
 as coded issues against the asset, before use); Khronos,
 [KHR_physics_rigid_bodies](https://github.com/KhronosGroup/glTF/pull/2424) (motion and colliders as declarations the
 runtime simulates, not baked motion).
+
+## Library export gate (`tools/asset-gate.mjs`)
+
+An asset folder enters the library only through one gate, the same one the Blender add-on's library export, the batch
+import cleanup and certification run: `node tools/asset-gate.mjs <asset folder>... [--certify] [--json]`. It runs the
+engine's own checks on the folder, headless on the CPU, in this order:
+
+| Check | What passes |
+| --- | --- |
+| `manifest` | `asset.json` reads (`@margoengine/scenes/library` `parseAssetManifest`) and has `meta` with at least its `kind`; a rail vehicle (`RAIL_KINDS`) names its `gauge`, `coupler` and `spec`; an imported asset's `source.licence` is CC0-1.0, CC-BY-4.0 or CC-BY-3.0 |
+| `lod-names` | level-of-detail members are `<name>_lod0`, `<name>_lod1`, ... (lower case, no gap, no Blender `.001` suffix), the names `lodSwitch` groups by |
+| `asset-rule` | no finding of the library asset rule above (`tools/asset-rule.mjs`), declared exceptions applied |
+| `contacts` | the contact audit at rest over every LOD state (`tools/shot/contact-audit.mjs` `auditContacts`) misses nothing; rolling contacts (a wheelset with no track) and terrain contacts need a placement and are reported as deferred to it, never as passes |
+| `rail-spec` | for a rail vehicle, its spec reads (`@margoengine/physics/rail` `readRailSpec`), every vehicle gives a complete car spec, and its gauge is the metadata's |
+
+Each check is PASS, FAIL or NOT RUN. A check that cannot run (an unreadable file, a `.margo` part the contact audit
+cannot read, a model the engine refuses to bind) is NOT RUN and the asset does not pass: the gate exits 0 only when every
+folder passes, 1 for findings and 2 when a check could not run or no folder was given. `--certify` writes
+`meta.certification`, `{ result: 'pass', engine: <commit>, date }`, into each passing folder's `asset.json`; a failing
+folder is never certified. The metadata itself (`meta`: kind, class, power, era, region, owner, gauge, coupler, skins,
+tags, spec, source, imperfection) is documented in the `@margoengine/scenes` README.

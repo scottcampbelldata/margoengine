@@ -137,7 +137,74 @@ export interface AssetManifest {
    * known-bug or gap row) that tracks the fix.
    */
   readonly exceptions?: readonly AssetRuleException[];
+  /** What the asset is, for search, the export gate and certification ({@link AssetMetadata}); absent on older assets. */
+  readonly meta?: AssetMetadata;
 }
+/**
+ * An asset's library metadata, the manifest's `meta` (written by the Margo Blender add-on's library export, the batch
+ * import cleanup and the generators; checked by {@link parseAssetManifest} and by `tools/asset-gate.mjs` at export and
+ * certification). Only `kind` is required; a rail vehicle (a kind in {@link RAIL_KINDS}) also needs `gauge`, `coupler`
+ * and `spec`, its `margo-rail-spec` file (`@margoengine/physics/rail` `readRailSpec`).
+ */
+export interface AssetMetadata {
+  /** What it is: `locomotive`, `coach`, `sleeper`, `dining`, `boxcar`, `hopper`, `caboose`, `tender`, `battleship`, `prop` ... (lower case). */
+  readonly kind: string;
+  /** The class or type designation (`Ge 4/4 I`, `Big Boy`, `Fletcher`). */
+  readonly class?: string;
+  /** Motive power: `steam-coal`, `steam-wood`, `diesel`, `electric`, `sail`, `none` ... */
+  readonly power?: string;
+  /** The years it represents: one year or `[from, to]`. */
+  readonly era?: number | readonly [number, number];
+  /** Where it ran or stood (`US`, `CH`, `Great Lakes`). */
+  readonly region?: string;
+  /** The original railway, navy or owner. */
+  readonly owner?: string;
+  /** Rail vehicles: a named gauge (`standard`, `metre` ...) or metres between the wheel contact centres. */
+  readonly gauge?: string | number;
+  /** Rail vehicles: the coupler type (`knuckle`, `buffers-chain`, `link-pin` ...). */
+  readonly coupler?: string;
+  /** The skins (liveries, material variants) the asset carries, by name. */
+  readonly skins?: readonly string[];
+  /** Search words, lower case. */
+  readonly tags?: readonly string[];
+  /** The physical spec file in the asset's folder (for a rail vehicle its `margo-rail-spec`), joined to the folder. */
+  readonly spec?: string;
+  /** Where the asset came from and its licence; absent for an asset built for Margo. */
+  readonly source?: AssetSource;
+  /** The seeds and presets the imperfection pass reads (wear, grime, patched panels); never baked results. */
+  readonly imperfection?: AssetImperfection;
+  /** The last passing certification (`tools/asset-gate.mjs --certify`): the engine commit and date it passed on. */
+  readonly certification?: { readonly result: 'pass'; readonly engine: string; readonly date: string };
+}
+/** An imported asset's origin. `licence` is an SPDX id the library accepts ({@link ASSET_LICENCES}). */
+export interface AssetSource {
+  readonly title: string;
+  readonly author: string;
+  readonly url: string;
+  readonly licence: string;
+}
+/** The imperfection pass's inputs: a seed (so no two instances match) and the wear preset. */
+export interface AssetImperfection {
+  /** An unsigned 32-bit seed; the add-on defaults it to a hash of the asset id. */
+  readonly seed: number;
+  /** How it was kept ({@link MAINTENANCE_PRESETS}). */
+  readonly maintenance: string;
+  /** Years in service at the time shown. */
+  readonly serviceYears?: number;
+}
+/** The kinds that are rail vehicles: they need `gauge`, `coupler` and a rail `spec`. */
+export const RAIL_KINDS: readonly string[] = Object.freeze([
+  'locomotive', 'tender', 'railcar', 'tram', 'coach', 'sleeper', 'dining', 'baggage', 'mail', 'caboose', 'boxcar',
+  'hopper', 'gondola', 'flatcar', 'tank-car', 'stock-car',
+]);
+/** The maintenance presets an imperfection block may name, from neglected to museum-kept. */
+export const MAINTENANCE_PRESETS: readonly string[] = Object.freeze(['derelict', 'poor', 'fair', 'good', 'museum']);
+/**
+ * The licences an imported asset may carry (SPDX ids): public domain dedications and attribution-only licences, the
+ * terms the library can meet by a THIRD-PARTY-NOTICES entry. Share-alike and non-commercial terms are refused.
+ */
+export const ASSET_LICENCES: readonly string[] = Object.freeze(['CC0-1.0', 'CC-BY-4.0', 'CC-BY-3.0']);
+
 /** One declared exception to the library asset rule (`@margoengine/gltf/asset` `assetRuleFindings`). */
 export interface AssetRuleException {
   readonly code: string;
@@ -153,7 +220,7 @@ export interface AssetRuleException {
  * not a plain file name or relative path inside the folder. The message names the asset.
  */
 export function parseAssetManifest(data: unknown, folder = ''): AssetManifest {
-  const d = data as { format?: unknown; version?: unknown; id?: unknown; parts?: unknown; data?: unknown; exceptions?: unknown };
+  const d = data as { format?: unknown; version?: unknown; id?: unknown; parts?: unknown; data?: unknown; exceptions?: unknown; meta?: unknown };
   if (typeof d !== 'object' || d === null || d.format !== 'margo-asset' || d.version !== 1)
     throw new TypeError(
       `An asset manifest is { format: 'margo-asset', version: 1, id, parts, data? }; write ${ASSET_MANIFEST} in the asset's folder.`,
@@ -172,7 +239,56 @@ export function parseAssetManifest(data: unknown, folder = ''): AssetManifest {
     parts: Object.freeze(d.parts.map((p) => inside(p, 'part'))),
     ...(d.data === undefined ? {} : { data: inside(d.data, 'data') }),
     ...(d.exceptions === undefined ? {} : { exceptions: Object.freeze(exceptionsOf(id, d.exceptions)) }),
+    ...(d.meta === undefined ? {} : { meta: metaOf(id, d.meta, (p) => inside(p, 'spec')) }),
   });
+}
+
+function metaOf(id: string, data: unknown, inside: (path: unknown) => string): AssetMetadata {
+  const m = data as Record<string, unknown>;
+  const bad = (field: string, want: string): never => {
+    throw new RangeError(`Asset ${id}: meta.${field} ${JSON.stringify(m?.[field])} is not ${want}.`);
+  };
+  if (typeof m !== 'object' || m === null || Array.isArray(m)) throw new RangeError(`Asset ${id}: meta must be an object.`);
+  const known = ['kind', 'class', 'power', 'era', 'region', 'owner', 'gauge', 'coupler', 'skins', 'tags', 'spec', 'source', 'imperfection', 'certification'];
+  for (const key of Object.keys(m)) if (!known.includes(key)) throw new RangeError(`Asset ${id}: meta.${key} is not a metadata field (${known.join(', ')}).`);
+  const text = (v: unknown) => typeof v === 'string' && v.trim() !== '' && v === v.trim();
+  const year = (v: unknown) => Number.isInteger(v) && (v as number) >= 1000 && (v as number) <= 3000;
+  if (!text(m.kind) || m.kind !== (m.kind as string).toLowerCase()) bad('kind', 'a lower-case word');
+  for (const f of ['class', 'power', 'region', 'owner', 'coupler']) if (m[f] !== undefined && !text(m[f])) bad(f, 'a non-empty string');
+  const era = m.era;
+  if (era !== undefined && !year(era) && !(Array.isArray(era) && era.length === 2 && era.every(year) && era[0] <= era[1]))
+    bad('era', 'a year or [from, to] years');
+  if (m.gauge !== undefined && !text(m.gauge) && !(typeof m.gauge === 'number' && m.gauge > 0 && Number.isFinite(m.gauge)))
+    bad('gauge', 'a named gauge or metres above 0');
+  for (const f of ['skins', 'tags']) {
+    const list = m[f];
+    if (list !== undefined && !(Array.isArray(list) && list.every(text) && new Set(list).size === list.length)) bad(f, 'a list of distinct names');
+  }
+  if (Array.isArray(m.tags) && m.tags.some((t: string) => t !== t.toLowerCase())) bad('tags', 'lower case');
+  const rail = RAIL_KINDS.includes(m.kind as string);
+  if (rail) for (const f of ['gauge', 'coupler', 'spec']) if (m[f] === undefined) bad(f, `given: a rail vehicle (${m.kind as string}) needs its gauge, coupler and spec`);
+  const source = m.source as Record<string, unknown> | undefined;
+  if (source !== undefined) {
+    if (typeof source !== 'object' || source === null || !['title', 'author', 'url', 'licence'].every((f) => text(source[f])))
+      bad('source', 'a { title, author, url, licence }');
+    if (!ASSET_LICENCES.includes(source.licence as string)) bad('source', `under a licence the library accepts (${ASSET_LICENCES.join(', ')})`);
+  }
+  const imp = m.imperfection as Record<string, unknown> | undefined;
+  if (imp !== undefined) {
+    if (typeof imp !== 'object' || imp === null) bad('imperfection', 'an object');
+    for (const key of Object.keys(imp)) if (!['seed', 'maintenance', 'serviceYears'].includes(key)) bad('imperfection', 'only { seed, maintenance, serviceYears }');
+    if (!Number.isInteger(imp.seed) || (imp.seed as number) < 0 || (imp.seed as number) > 0xffffffff) bad('imperfection', 'given a 32-bit unsigned seed');
+    if (!MAINTENANCE_PRESETS.includes(imp.maintenance as string)) bad('imperfection', `given a maintenance preset (${MAINTENANCE_PRESETS.join(', ')})`);
+    if (imp.serviceYears !== undefined && !(typeof imp.serviceYears === 'number' && imp.serviceYears >= 0 && Number.isFinite(imp.serviceYears)))
+      bad('imperfection', 'given serviceYears of 0 or more');
+  }
+  const cert = m.certification as Record<string, unknown> | undefined;
+  if (cert !== undefined && !(cert?.result === 'pass' && typeof cert.engine === 'string' && /^[0-9a-f]{7,40}$/.test(cert.engine) && text(cert.date)))
+    bad('certification', "a { result: 'pass', engine: <commit>, date } record (written by tools/asset-gate.mjs --certify)");
+  const freeze = (v: unknown) => (Array.isArray(v) ? Object.freeze([...v]) : v && typeof v === 'object' ? Object.freeze({ ...v }) : v);
+  const out: Record<string, unknown> = {};
+  for (const key of known) if (m[key] !== undefined) out[key] = key === 'spec' ? inside(m.spec) : freeze(m[key]);
+  return Object.freeze(out) as unknown as AssetMetadata;
 }
 
 function exceptionsOf(id: string, list: unknown): AssetRuleException[] {

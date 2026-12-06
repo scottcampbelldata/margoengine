@@ -6238,6 +6238,8 @@ in `packages/cad/test/cad-limits.test.js`).
 | GPU picking of lines (`LinePicking` in `@margoengine/lines/pick`) | Enforced: 268,435,456 segments per pick, 8 overlays per `Picking`. By method: a pick answers the nearest thing only; `engine.pick` can only answer meshes, so a line that follows no mesh answers an empty stand-in mesh (`lineOf` maps it back); with an overlay registered every pick draws the 3 x 3 pass with all line vertices, uncropped. | Core is frozen, so `engine.pick` keeps its mesh return type; lines share the pass and depth test of meshes. | Picks cost more with many segments; Picking's cached ID texture goes unused. | Read `hit.line` from `picking.pick`; use `intersectLines` from `@margoengine/bvh/lines` for a sorted list of ray hits. |
 | Repeated points in a line (`Line` strips and loops, `expandLine`, `@margoengine/lines`, 2026-11-15) | By method: a repeat is exact equality of the stored coordinates; the join across it uses the nearest distinct points, and a segment between two copies of one point draws nothing; a line that is all one point draws its caps as a dot. Two different points that project less than 1e-4 pixels apart still end in caps. Enforced: 4,000,000 points a line, now 24 GPU bytes a point (16 for the point, 8 for its neighbour indices), 96,000,000 bytes at most, under the 128 MiB default storage binding. | A segment instance sees only its own points and one neighbour on each side, so it needs the index of the nearest distinct one; the CPU finds it once per change in one pass. | 8 more GPU bytes a point and one more buffer write when points or the mode change; steady frames write nothing more. | Remove repeats yourself to save the bytes; use `LineBatch` for independent segments. |
 | Trails (`Trail` in `@margoengine/lines/trail`) | Enforced: 2 to 65,536 points (`maxPoints`, default 256); past that the oldest point goes and the far end jumps. By method: a trail is a line, so it faces the camera unless `normal` lays it flat (2026-11-07), and a flat trail is one strip with a per-point `normal` it does not have: it lies in a plane facing that one direction, so it does not follow a hill, and its segments are not joined at a corner; a flat trail takes no dashes; a dashed trail ignores `tailWidth`, because dash distances use the value widths are stored in. | One line keeps joins, antialiasing, fog, clipping and picking for free. | A tyre track seen from low down looks like a tube, not a flat strip. | Raise `maxPoints`; build a flat strip as a mesh with `@margoengine/splines/mesh`. |
+| Rail running gear (`bogies` of `RailCarSpec`, `@margoengine/physics/rail`, 2026-12-05, R-b2) | Enforced: two or more bogies at different positions, each with one or more axles, at most 31 axles a car (one lost-support bit each); coupled axles share one wheel radius; every vehicle value given (a missing one fails by name). By method: a car is one sprung body over bogies on equal secondary springs, each bogie over its axles on equal primary springs, so the static loads are F = a + b x about each centre (no equalising levers or compensated springs); a one-axle bogie's yaw inertia and spring use half the contact base as its lever; the carbody's pitch inertia is a slender body over the bogie span; a rigid driving frame is a bogie with its own secondary suspension (a frame with no swivel is not modelled); bogies shared between two bodies (Jacobs bogies of articulated sets) are not modelled; a rack pinion's force is torque over pinion radius wherever the track has a `'rack'` structure, with no tooth engagement, entry or pitch dynamics, and its brake force is at most what stops the car in one step; a named gauge's contact base is the nominal gauge plus 65 mm (EN 13803's 1500 mm base for 1435 mm). | Any locomotive or wagon's running gear as data, from one solver. | A pony truck carries a share set by its position, not by its spring preload. | Give `gauge` in metres for an exact contact base; split a Jacobs-bogie set into cars coupled close. |
+| Scheduled rail and its bake (`schedule` of `RailSolver`, `loadRailBake`, `@margoengine/physics/rail`, 2026-12-05) | Enforced: each coupled group of cars is a chain (each coupler joins cars next to each other), a scheduled car's `speed` is left out or the timetable's, `setControls` is refused, a `link-and-pin` coupler gives its slack and limits. By method: the effort is shared by capacity (drive or brake torque), not by a driver's or brake valve's choice; the adhesion check takes the peak of Polach's curve on 160 slip speeds 10% apart; there is no running resistance (Davis) term, as in the free solver; findings from steps replayed after a snapshot restore are recorded again. The bake keeps 63 f64 words a car a frame (60 frames a second by default: 30 KB a car a second) for each run read, and its key covers the track by its length only. | Every finding names run, time, car and shortfall, and nothing is clamped, so a schedule that cannot be run is never baked. | A 10-car train over a 10-minute run keeps about 180 MB in memory. | Bake at the film's own rate; key the track's points before bakes are cached on disk. |
 | Massive line batches (`LineBatch` in `@margoengine/lines/batch`) | Enforced: 67,108,864 segments a batch; one draw per 8,388,608 segments at the default 256 MiB `maxBufferSize`. By method: independent segments with square ends: no joins, round caps, dashes, fog, clipping planes, depth writing or picking; colours at 8 bits a channel; a CPU copy of 32 bytes a segment stays for device loss. | Six vertices and 32 bytes a segment, where `Line` draws 78 vertices and reads a storage buffer whose binding size limits it. | Translucent corners are darker where segments overlap; memory is 64 bytes a segment across CPU and GPU. | Use `Line` where those features matter. |
 | Hidden lines (`HiddenLine` in `@margoengine/lines/hidden`, `behind` and `depthBias` on `LineMaterial`) | By method: the test is against scene depth, so surfaces that write no depth hide nothing; `depthBias` (default 0.001 of the distance) decides what counts as on a surface, so an edge closer behind a surface than that shows as seen. Dashes run in world units. Hidden lines do not pick. | A depth test is one draw with no mesh analysis, on any scene; exact CAD hidden-line removal would need the geometry on the CPU. | A very thin wall can show an edge behind it as seen. | Lower `depthBias`, or raise it if a far model flickers. |
 | Alpha to coverage on lines (`alphaToCoverage` on `LineMaterial`) | By method: works with MSAA only and falls back to blending without it; opacity comes in steps of one sample, four at 4x MSAA; lines of equal opacity use the same samples, so the later replaces the earlier at a crossing. | MSAA hardware turns alpha into a sample mask, which is what makes it independent of draw order. | Fine opacity changes band at low sample counts. | Leave it off and blend, or raise the sample count. |
@@ -19862,6 +19864,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the band; test/corridor.browser.mjs: drawn = `drawnHeightAt` on the GPU). Open until Last Train passes its line's
   centreline as a band and its probe passes.
 
+### Open 2026-12-05: Last Train's explainer machines and timber yard carry builder markers as asset tags (KB-ASSET-BUILD-MARKERS1, asset)
+
+- **Repro:** `node tools/asset-rule.mjs` on `alpine-railway/explainers/machines/c12-rotary-plough/c12-rotary-plough.margo`
+  (and every part of c14, c15, c16, c8 and c9) reports `asset-unknown-tag` for `margo:uv1` on each mesh;
+  `stone-timber/c4e-timber-yard` reports `margo:hidden` on `work_log_stage1` and `work_log_stage2`.
+- **Cause:** the lane's Blender build scripts (`machines/scripts/mcommon.*.py`) keep working markers (whether to unwrap
+  UV1; a staging object's visibility) as `margo:`-prefixed custom properties, and the add-on exports every `margo:`
+  property, so the markers ship as asset tags no engine reader uses. The fix: the build scripts use a non-`margo:` key
+  and the assets are re-exported. Until then each asset's `asset.json` declares the exception (FORMAT.md of
+  @margoengine/blender, "Library assets"), so the explainers keep loading and the gap stays listed.
+
 ### Open 2026-12-05: the lowered drop window's one contact holds only when it is shut (KB-CONTACT-DROPWINDOW1, asset)
 
 - **Repro:** the v6 train (sha 698962c5) with `CarA_DropWindow_L4` moved 0.42 m down as the film lowers it: its one
@@ -20061,6 +20074,40 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** the window counts the texels it uploads; a retry that comes due wakes settle; settle re-checks every 200 ms
   and fails closed after `settleTimeout` (default 120 s) naming every tile it waits on
   (`packages/terrain/test/stream-settle-retry.test.js`).
+
+### Fixed 2026-12-06: contact intent derived its points in a narrower band than the frame check certifies (KB-CONTACT-BAND1, gltf/physics, shared)
+
+- **Repro:** the Last Train train converted to contact intent (job 20261206-051037434): 1,225 parts missed, every one
+  1 to 3 mm or less off its receiver (audit gaps: 134 under 10 um, 451 under 1 mm, 412 and 107 from 1 to 3 mm).
+- **Cause:** `deriveSamples` took an attached vertex only within 10 um of a receiver face's plane and a supported
+  vertex only within 1 mm along gravity, while the frame check certifies a point from 2 mm into its receiver to 3 mm off
+  it (`contact-witness.js`). Points the check would pass were never derived.
+- **Fix:** derivation and the travel sweep use the witness band (`contactWitnessBack`, `contactWitnessDistance`)
+  (`packages/gltf/test/mesh-contacts.test.js`: 2.5 mm passes, 4 mm and 1 cm fail).
+
+### Open 2026-12-06: the Last Train train's hinged doors turn about their centres (KB-TRAIN-HINGE-PIVOT1, asset)
+
+- **Repro:** `tools/shot/contact-intent.mjs` on `alpine-railway/train/train-film/train-lod0.glb` with its `parts.json`:
+  the entrance, vestibule, end, cab, guard, saloon and galley doors (64 parts) are held, not jointed.
+- **Cause:** each door's node origin is at the door's centre bottom (its mesh spans -w/2 to +w/2), so a `hinge` joint,
+  which turns about the part's own local axis, would swing the door about its middle. The hinge line is asset data.
+- **Fix owed:** the train's builder (Codex brief in the NAS `coordination/codex` folder) moves each hinged door's origin
+  to its hinge edge; then `parts.json` gives them `hinge` joints and the audit sweeps their travel.
+
+### Open 2026-12-06: the Last Train train marks its tail lamps as moving (KB-TRAIN-MARKERS1, asset)
+
+- **Repro:** the same conversion holds the 6 `TailLamp_*` parts: they carry `margo:moving` with no travel to give.
+- **Cause:** a lamp hung on a bracket is lifted off by a person, not moved by a joint; the builder's marker says
+  nothing the engine can run. **Fix owed:** the builder confirms whether the lamps hinge on their brackets (then a
+  hinge joint) or are fixed fittings (then no marker).
+
+### Open 2026-12-06: loose items in a vehicle are not simulated (GAP-LOOSE-LOAD1, physics, cinematic/rail)
+
+- **Repro:** the Last Train conversion holds 26 loose props (suitcases, rucksacks, newspapers, tea cups, a glove) that
+  the builder marked as moving: they stay `supported` on their racks and tables.
+- **Cause:** no runtime moves a loose item from the vehicle's felt gravity (`RailVehiclePose.felt`) yet, and a library
+  asset cannot declare a `dynamic` contact (the loader needs `margo:ccdEveryStep`, which the asset rule refuses as solver
+  tuning). **Fix owed:** a loose-load runtime that simulates supported items on their receivers from the felt gravity.
 
 ### Open 2026-12-02: Last Train's sound keeps its own copies of the walks and doors (KB-SOUND-ONESOURCE1, films, AGENTS.md "One source of truth")
 
@@ -48389,6 +48436,18 @@ voxel path tracer is excluded on this hardware (hardware check).
 - **Fix:** write generated files only when their normalised content changes, and skip the kernel step in an `--only`
   build that does not name a kernel package.
 
+### Open: contact intent is derived for supported, attached and embedded parts only (KB-CONTACT-INTENT-REST1)
+
+- **Repro:** export a part with `margo:contactFaces` (packages/blender/FORMAT.md, Contact intent): the face set is not
+  read, and the part is not seated onto its ground before sampling. (Landed: the travel sweep,
+  packages/gltf/test/mesh-contacts.test.js; LOD members inheriting their group's intent,
+  packages/gltf/test/margo-tags.test.js.)
+- **Cause:** the first engine landing derives points from the drawn pose of a part already placed on its receiver
+  (packages/shared/scene-contacts.js `deriveSamples`); the face-set vertex attribute, the travel sweep, seating by
+  scatter's grounding and LOD inheritance are the next pieces of the same work, with the Blender add-on's intent UI and
+  export gate and the `margo:contactPoints` converter.
+- **Fix:** build them in that order in scene-contacts.js and `@margoengine/gltf` margo-tags, each with a known-defect test.
+
 ### Open: Last Train explainer and graphics-page meshes have no physical owner yet (KB-LT-EXPLAINER-CONTACT1)
 
 - **Repro:** render `last-train-explainers.html?explainer=c15-machine-room` (or `c16-articulated`), or
@@ -48396,6 +48455,9 @@ voxel path tracer is excluded on this hardware (hardware check).
   `createMesh` mesh of `examples/showcase-films/last-train-explainers.js`. Any shot of
   `examples/showcase-films/last-train-graphics.js` that draws its plaster maps, model tracks, trees or houses stops the
   same way.
+- **Studio (2026-12-05):** `studio()` now loads the tagged `showcase-films/last-train/studio/studio-set.glb` (plinth
+  fixed, panels supported), scaled uniformly, and fails closed when it is missing; its first frame with the machines is
+  still to be checked on the dev PC (the machines must bear on `studio_set`, not be second anchors).
 - **Cause:** the studio's ink floor and backdrop panels (`studio()`) are physical set pieces the machines stand on, C9's
   sand deposit is the sediment the shallow-water solver laid, drawn by the film from `terrain.elevations()`, and the
   graphics pages build their diagram models with `createMesh`. None of them is exempt: no scene mesh can be marked
@@ -59430,22 +59492,9 @@ const asset = await fetchAssetManifest('/asset-library/alpine-railway/explainers
 console.log(asset.parts); // the two .margo URLs, to load together
 ```
 
-`loadLibraryAsset(folder, load, {signal})` loads such an asset whole: every part through `load(url, {signal})` (the format's own loader, which the caller picks: `loadMargo` for a `.margo`, `loadGLTF` for a glTF), all together, and the data JSON; it gives `{id, models, data}`. `node tools/library-index.mjs`'s `unresolvedAssetFolders(root, folders)` names each referenced folder a loader cannot load (no manifest, a refused one, a part or data file missing), for a check before a render.
+`loadLibraryAsset(folder, load, {signal})` loads such an asset whole: every part through `load(url, {signal})` (the format's own loader, which the caller picks: `loadMargo` for a `.margo`, `loadGLTF` for a glTF), all together, and the data JSON; it gives `{id, models, data, exceptions}`. Every loaded part is held to the library asset rule (`@margoengine/gltf/asset` `assetRuleFindings`, FORMAT.md of `@margoengine/blender`, "Library assets") on its `model.asset.doc`: a finding fails the load (`RangeError`, code `asset-rule`) unless the manifest declares it in `exceptions` (`[{ code, node or what, gap }]`, each naming the gap row that tracks its fix, and each matching a finding), and a part with no document fails closed (`asset-rule-unchecked`). `node tools/library-index.mjs`'s `unresolvedAssetFolders(root, folders)` names each referenced folder a loader cannot load (no manifest, a refused one, a part or data file missing), for a check before a render.
 
 `checkShotSettings(block, tables, seconds)` and `shotSettingsAt(block, tables, seconds)` give each shot its own settings. A block is `{target: {row: value | {keys: [{time, value, ease}]}}}`; `tables` maps each target to a package settings table (`WEATHER_SETTINGS`, `SKY_SETTINGS`, `TONEMAP_SETTINGS`, ...), so the packages stay the only source of rows. A plain value holds for the whole shot; keys move a number through each key's ease (`linear`, `in`, `out`, `inOut`), a colour per channel in linear RGB, a gradient stop by stop when both keys have the same stops; a choice, a null and a gradient with other stops step at each key; before the first key and after the last the nearest holds. Only `live` rows can be keyed; a held row that is not live (`shotHeldRebuilds`) is written once before the warm-up. The check names the target and row for an unknown name, a value out of range (the package's own rule), a null on a row that is not nullable, a keyed row that is not live, or key times that do not rise or leave `[0, seconds]`. `SceneInfo` gains optional `looks`, `shots` (each with `settings`) and `targets` (target name to package entry).
-
-```ts
-import {checkShotSettings, shotSettingsAt} from 'margoengine/scenes/shot-settings';
-import {WEATHER_SETTINGS} from 'margoengine/weather/settings';
-import {TONEMAP_SETTINGS} from 'margoengine/tonemap/settings';
-
-const tables = {weather: WEATHER_SETTINGS, tonemap: TONEMAP_SETTINGS};
-const shot = {tonemap: {'tonemap.exposure': {keys: [{time: 0, value: -1}, {time: 8, value: 0.5, ease: 'out'}]}}};
-checkShotSettings(shot, tables, 8);
-console.log(shotSettingsAt(shot, tables, 4).tonemap['tonemap.exposure']);
-```
-
-## Dune coast: `@margoengine/scenes/dune-coast`
 
 [README continues: https://margoengine.com/llms/packages/scenes.md]
 

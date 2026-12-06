@@ -185,3 +185,37 @@ test('loadLibraryAsset holds every part to the library asset rule, excusing only
   assert.throws(() => parseAssetManifest(manifest({ exceptions: [{ code: 'asset-contact-points', node: 'door' }] })), /gap row/);
   assert.throws(() => parseAssetManifest(manifest({ exceptions: [{ code: 'asset-contact-points', gap: 'KB-X' }] })), /a node or a what/);
 });
+
+test('a manifest carries checked library metadata: kind, rail fields, licence, imperfection seed and certification', async () => {
+  const { RAIL_KINDS, MAINTENANCE_PRESETS, ASSET_LICENCES } = await import('@margoengine/scenes/library');
+  const coach = {
+    format: 'margo-asset', version: 1, id: 'rhb-coach', parts: ['coach.glb'],
+    meta: {
+      kind: 'coach', class: 'B 2251', power: 'none', era: [1929, 1960], region: 'CH', owner: 'RhB', gauge: 'metre',
+      coupler: 'buffers-chain', skins: ['green', 'red'], tags: ['alpine', 'wooden-seats'], spec: 'rail-spec.json',
+      source: { title: 'Coach', author: 'A. Maker', url: 'https://x.test/coach', licence: 'CC-BY-4.0' },
+      imperfection: { seed: 4026531840, maintenance: 'fair', serviceYears: 12 },
+      certification: { result: 'pass', engine: 'abcdef1', date: '2026-12-06T00:00:00Z' },
+    },
+  };
+  const m = parseAssetManifest(coach, 'lib/rhb-coach');
+  assert.equal(m.meta.kind, 'coach');
+  assert.equal(m.meta.spec, 'lib/rhb-coach/rail-spec.json');
+  assert.deepEqual(m.meta.era, [1929, 1960]);
+  assert.ok(Object.isFrozen(m.meta) && Object.isFrozen(m.meta.tags));
+  assert.ok(RAIL_KINDS.includes('caboose') && MAINTENANCE_PRESETS.includes('museum') && ASSET_LICENCES.includes('CC0-1.0'));
+  assert.equal(parseAssetManifest({ ...hydro, meta: { kind: 'prop' } }, 'f').meta.kind, 'prop');
+  const refused = (meta, field) => assert.throws(() => parseAssetManifest({ ...coach, meta: { ...coach.meta, ...meta } }), new RegExp(`meta\.${field}`));
+  refused({ kind: 'Coach' }, 'kind');
+  refused({ era: [1960, 1929] }, 'era');
+  refused({ gauge: -1 }, 'gauge');
+  refused({ spec: undefined }, 'spec');
+  refused({ tags: ['Alpine'] }, 'tags');
+  refused({ skins: ['a', 'a'] }, 'skins');
+  refused({ source: { ...coach.meta.source, licence: 'CC-BY-NC-4.0' } }, 'source');
+  refused({ imperfection: { seed: -1, maintenance: 'fair' } }, 'imperfection');
+  refused({ imperfection: { seed: 1, maintenance: 'shiny' } }, 'imperfection');
+  refused({ certification: { result: 'pass', engine: 'main', date: 'today' } }, 'certification');
+  refused({ colour: 'red' }, 'colour');
+  assert.throws(() => parseAssetManifest({ ...coach, meta: { ...coach.meta, spec: '../x.json' } }), /spec/);
+});
