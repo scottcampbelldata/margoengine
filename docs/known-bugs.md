@@ -6,6 +6,22 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-06: the generated track's parts interpenetrate, so a page that binds it stops at its first frame (KB-TRACK-OVERLAP1, vehicles/track)
+
+- **Repro:** render job shot-0eaf9fc3 (`examples/track-check`) stopped at its first frame with "Posed surfaces
+  interpenetrate: c0_ballast_lod0 and c0_crib_lod0". In Node, `verifyPosedOverlap` (`packages/shared/posed-overlap.js`)
+  over each pair of one chunk's parts, as trimesh bodies of `@margoengine/physics`, rejects every era at every level:
+  ballast/crib, ballast/sleepers, crib/sleepers, crib/fastenings, sleepers/fastenings, sleepers/rails and
+  fastenings/rails.
+- **Cause:** `buildTrack` places parts that bear on one another as overlapping solids, not as touching seats: the crib
+  is one continuous surface at crib level that passes through every sleeper; spike shanks and chair bases go into the
+  sleeper; rail feet rest on a seeded, uneven sleeper top; and the crib (0.25 m stations) and ballast (1 m or 3 m
+  stations) bed walls meet on different chords. `auditContacts` (`tests/track-contacts.test.js`) checks only that each
+  part reaches its receiver, not that it stays out of it, so the CPU tests passed.
+- **Fix:** seats that touch and never cross: the crib as cells between the sleepers with a clearance, crib and ballast on
+  shared stations, fastenings and rails seated on exact plane seats (no shank below the seat), and a regression test
+  that runs `verifyPosedOverlap` on every pair of every era and level.
+
 ### Fixed 2026-12-06: the white-water light check held thin whitecaps to a deep foam layer's brightness (KB-WATER-WHITECAPDEEP1, water)
 
 - **Repro:** `node packages/water/test/whitewater-light.browser.mjs` stopped at "dense whitecap foam's brightest
