@@ -163,6 +163,20 @@ refine the spline or increase segments. Core Geometry/PbrMaterial have no textur
 channel by design; use the separate `uvs` with an optional textured renderer or
 exporter, as documented above.
 
+## Speed limits from GeoJSON and OpenStreetMap
+
+```ts
+import {importGeoJSON, readMaxspeed} from 'margoengine/road/geojson';
+const streets = importGeoJSON({type:'FeatureCollection', features:[
+  {type:'Feature', properties:{highway:'primary', maxspeed:'30 mph', 'maxspeed:backward':'GB:nsl_single'},
+   geometry:{type:'LineString', coordinates:[[0,0,0],[400,0,0]]}},
+]}, {project:(p) => [p[0], p[2], p[1]]});
+console.log(streets.roads[0].speedLimit, streets.roads[0].speedLimitReverse); // 13.4112 26.8224 m/s
+console.log(readMaxspeed('signals')); // { speed: null, problem: 'maxspeed signals gives no number; ...' }
+```
+
+`importGeoJSON` and `importOSM` read each road's `maxspeed` (a GeoJSON feature's properties are read as its tags) into `speedLimit` (along the way) and `speedLimitReverse`, in m/s, as the OpenStreetMap wiki's Key:maxspeed defines it (revision 3108313, 24 October 2026, https://wiki.openstreetmap.org/wiki/Key:maxspeed): a bare number is km/h, `mph` and `knots` follow the number, `none` is Infinity (no fixed limit), `XX:zone30` is 30 km/h, and an implicit code such as `GB:nsl_single` is the country's general figure from the wiki's table (`IMPLICIT_MAXSPEEDS`; the British ones also match the Highway Code's rule 124 table). `maxspeed:forward` and `maxspeed:backward` override `maxspeed` for their direction, and a code in `maxspeed:type` or `source:maxspeed` is used when `maxspeed` is absent. `walk`, `signals`, `variable` and unknown codes give `null` and a warning, never a guess; untagged roads are `null`. `@margoengine/physics/schedule` `networkRoute` carries these limits along its route, and a schedule over one is refused.
+
 ## Wet roads and lane driving
 
 `@margoengine/road/driving` turns rendered `road` and `bankedRoad` triangles into fixed colliders with measured dry and wet tyre limits. `RoadSurfaces.register()` applies the same material model to an existing deck or soil collider. An optional pressure–sinkage curve makes suspension compress less as the tyres press into soft soil. Use `groundReaction: true` on a vehicle that exchanges wheel forces with a moving deck.

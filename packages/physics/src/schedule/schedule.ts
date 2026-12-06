@@ -18,7 +18,7 @@
 // the mark. The file's structure is published as a JSON Schema (draft 2020-12, https://json-schema.org/draft/2020-12).
 import { MargoError } from '@margoengine/math/errors';
 import { RailRun, RailTimetable, type RailScheduleJSON, type RailSpeedChange } from '../rail/schedule.js';
-import { routeFrame, type Route, type RouteFrame } from './route.js';
+import { routeFrame, speedLimitAt, type Route, type RouteFrame } from './route.js';
 
 /** A place on the route: metres along it, a named mark plus metres, or (rail) a chainage or a mark plus chainage metres. */
 export type SchedulePosition =
@@ -466,6 +466,7 @@ export function readSchedule(json: unknown, route: Route): Schedule {
     throw refuse('file', (error as Error).message);
   }
   const timetable = new RailTimetable(built);
+  checkSpeedLimits(route, built, runs);
   // Pass 2: intents, actions and damage, timed against the finished motion.
   const ends = runs.map((b, i) => {
     const next = runs.filter((r) => r.start > b.start).map((r) => r.start);
@@ -522,6 +523,69 @@ export function readSchedule(json: unknown, route: Route): Schedule {
     events: events.map(({ order: _order, ...e }) => e as ScheduleEvent),
     reference: file.reference,
     source: JSON.stringify(stripFilm(file)),
+  });
+}
+
+/**
+ * Refuses motion faster than the route's limits (`route.limits`) where the reference is. The speed is checked at each
+ * run's start, every change's start and end, every time the reference crosses a limit's end, and every half second
+ * between, so a stretch of any length is seen; the smoothstep speed is monotone between a change's start and end, so
+ * its largest value on a stretch is at one of those times.
+ */
+function checkSpeedLimits(route: Route, built: RailRun[], runs: Building[]): void {
+  const limits = route.limits ?? [];
+  if (!limits.length) return;
+  const edges = [...new Set(limits.flatMap((l) => [l.from, l.to]))];
+  const order = runs.map((b, i) => i).sort((a, b) => runs[a]!.start - runs[b]!.start);
+  order.forEach((i, k) => {
+    const b = runs[i]!,
+      run = built[i]!,
+      next = k + 1 < order.length ? runs[order[k + 1]!]!.start : Infinity;
+    const breaks = [b.start, ...b.changes.flatMap((c) => [c.at, c.at + c.over])].filter((t) => t >= b.start && t < next);
+    const last = Math.max(...breaks),
+      v = run.speed(last),
+      d = run.distance(last);
+    // After the last change the speed holds: follow it until it leaves the route (or the next run starts).
+    let end = Math.min(next, last);
+    if (Math.abs(v) > EPS) {
+      const target = v > 0 ? route.length : 0,
+        exit = last + (target - d) / v;
+      end = Math.min(next, Math.max(last, exit));
+    }
+    if (!Number.isFinite(end)) end = last;
+    const times = new Set<number>(breaks.filter((t) => t <= end));
+    for (let t = b.start; t <= end; t += 0.5) times.add(t);
+    times.add(end);
+    const sorted = [...times].sort((x, y) => x - y);
+    for (let j = 1; j < sorted.length; j++) {
+      const lo = sorted[j - 1]!,
+        hi = sorted[j]!;
+      for (const e of edges) {
+        const f = (t: number) => run.distance(t) - e;
+        if (Math.sign(f(lo)) === Math.sign(f(hi)) || f(lo) === 0) continue;
+        let a = lo,
+          c = hi;
+        for (let n = 0; n < 100 && c - a > 1e-9; n++) {
+          const mid = (a + c) / 2;
+          if (Math.sign(f(mid)) === Math.sign(f(a))) a = mid;
+          else c = mid;
+        }
+        times.add(c);
+      }
+    }
+    for (const t of times) {
+      if (t < b.start || t > end) continue;
+      const at = run.distance(t),
+        speed = Math.abs(run.speed(t)),
+        limit = speedLimitAt(route, at);
+      if (speed > limit * (1 + 1e-9) + 1e-9) {
+        const stretch = limits.find((l) => at >= l.from && at <= l.to && l.speed === limit)!;
+        throw refuse(
+          `run ${b.name === null ? i : `"${b.name}"`}`,
+          `${speed.toFixed(2)} m/s at ${t.toFixed(2)} s, ${at.toFixed(1)} m along the route, is over the ${limit.toFixed(2)} m/s limit from ${stretch.from.toFixed(1)} to ${stretch.to.toFixed(1)} m; slow down before it.`,
+        );
+      }
+    }
   });
 }
 

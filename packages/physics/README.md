@@ -13895,6 +13895,11 @@ schedule, as data.
   `RoadNetwork` that `@margoengine/road/geojson` `importGeoJSON` and `importOSM` give, or any `{ nodes, roads }`; places
   are node indices or world points (`networkPath` gives the nodes and points alone, for a sea lane's waypoints). Each
   route gives `length`, `at(distance)` (position, forward, up, right), `nearest(point)` and `key()`.
+- Speed limits: a route may carry `limits` (`pathRoute(points, { limits })`, one m/s value a leg or `{ from, to, speed }`
+  spans; a sea lane's legs' `speedLimit`; a network route each road's `speedLimit` and `speedLimitReverse`, which
+  `@margoengine/road/geojson` reads from OSM `maxspeed` tags and GeoJSON properties). `speedLimitAt(route, d)` gives
+  the limit at a distance, and `readSchedule` refuses a run that is over a limit anywhere, naming the run, the time, the
+  place and the limit's span, so a schedule must slow before it.
 - The schedule (`readSchedule(json, route)`): entries, each one verb. `start` (time, place, speed; a later start is a
   new run), `speed` (ease to a speed at a time or as a place is passed), `stop` (brake to a stand exactly at a place,
   `dwell` seconds there), `depart`, `change` (a raw speed change), `intent` (open or close an intent group of the

@@ -20,6 +20,11 @@ export interface NetworkPath {
     readonly nodes: readonly number[];
     readonly points: readonly (readonly [number, number, number])[];
     readonly length: number;
+    readonly limits: readonly {
+        readonly from: number;
+        readonly to: number;
+        readonly speed: number;
+    }[];
 }
 
 export type NetworkPlace = number | readonly [number, number, number];
@@ -31,9 +36,14 @@ export interface NetworkRouteOptions {
     readonly radius?: number;
 }
 
+export interface PathRoute extends Route {
+    readonly knots: Float64Array;
+}
+
 export interface PathRouteOptions {
     readonly kind?: string;
     readonly radius?: number | readonly number[];
+    readonly limits?: readonly (number | null)[] | readonly RouteLimit[];
 }
 
 export interface Route {
@@ -43,6 +53,7 @@ export interface Route {
     nearest(point: ArrayLike<number>): number;
     distanceAt?(chainage: number): number;
     chainageAt?(distance: number): number;
+    readonly limits?: readonly RouteLimit[];
     key(): string;
 }
 
@@ -51,6 +62,12 @@ export interface RouteFrame {
     readonly forward: Float64Array;
     readonly up: Float64Array;
     readonly right: Float64Array;
+}
+
+export interface RouteLimit {
+    readonly from: number;
+    readonly to: number;
+    readonly speed: number;
 }
 
 export interface RouteNetwork {
@@ -63,6 +80,8 @@ export interface RouteNetworkEdge {
     readonly to: number;
     readonly direction?: 'both' | 'forward' | 'reverse';
     readonly points?: readonly (readonly number[])[];
+    readonly speedLimit?: number | null;
+    readonly speedLimitReverse?: number | null;
 }
 
 export const SCHEDULE_LIMITS: Readonly<{
@@ -303,6 +322,8 @@ export interface VehicleStateSource {
     events(from: number, to: number): ScheduleEvent[];
 }
 
+export function checkLimits(limits: readonly RouteLimit[], what: string): RouteLimit[];
+
 export function fromRailSchedule(json: RailScheduleJSON): ScheduleJSON;
 
 export function networkPath(network: RouteNetwork, from: NetworkPlace, to: NetworkPlace, options?: NetworkRouteOptions): NetworkPath;
@@ -311,7 +332,7 @@ export function networkRoute(network: RouteNetwork, from: NetworkPlace, to: Netw
     readonly nodes: readonly number[];
 };
 
-export function pathRoute(points: readonly (readonly number[])[], options?: PathRouteOptions): Route;
+export function pathRoute(points: readonly (readonly number[])[], options?: PathRouteOptions): PathRoute;
 
 export function railRoute(track: RailTrack): Route;
 
@@ -322,6 +343,8 @@ export const routeFrame: () => RouteFrame;
 export function seaLane(options: SeaLaneOptions): SeaLane;
 
 export function shipState(ride: ShipRideSource, options?: ShipStateOptions): VehicleStateSource;
+
+export function speedLimitAt(route: Route, distance: number): number;
 
 export const vehicleState: () => VehicleState;
 

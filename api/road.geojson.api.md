@@ -10,6 +10,8 @@ export interface HighwayDefaults {
     laneWidth: number;
 }
 
+export const IMPLICIT_MAXSPEEDS: Readonly<Record<string, number | readonly [number, 'mph']>>;
+
 export interface ImportedRoad {
     sourceId: string;
     from: number;
@@ -23,7 +25,18 @@ export interface ImportedRoad {
     layer: number;
     bridge: boolean;
     tunnel: boolean;
+    speedLimit: number | null;
+    speedLimitReverse: number | null;
     tags: Record<string, string>;
+}
+
+export const KNOT: number;
+
+export const MPH: number;
+
+export interface MaxspeedReading {
+    readonly speed: number | null;
+    readonly problem?: string;
 }
 
 export interface RoadImportOptions {
@@ -44,6 +57,13 @@ export interface RoadNetwork {
 export function importGeoJSON(document: unknown, options?: RoadImportOptions): RoadNetwork;
 
 export function importOSM(document: unknown, options?: RoadImportOptions): RoadNetwork;
+
+export function readMaxspeed(value: string): MaxspeedReading;
+
+export function wayMaxspeeds(tags: Readonly<Record<string, string>>, id: string, warnings: string[]): {
+    forward: number | null;
+    backward: number | null;
+};
 
 // Not exported from this entry, but used by the exports above:
 

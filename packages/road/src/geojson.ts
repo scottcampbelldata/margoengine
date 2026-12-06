@@ -1,5 +1,8 @@
 import { Spline } from '@margoengine/splines';
 import { bounded, designError, type Point3 } from './design-mesh.js';
+import { wayMaxspeeds } from './maxspeed.js';
+
+export { IMPLICIT_MAXSPEEDS, KNOT, MPH, readMaxspeed, wayMaxspeeds, type MaxspeedReading } from './maxspeed.js';
 
 /** Per-highway fallback policy; these are rendering assumptions, not inferred survey measurements. */
 export interface HighwayDefaults {
@@ -47,6 +50,12 @@ export interface ImportedRoad {
   bridge: boolean;
   /** True when explicitly tagged as a tunnel. */
   tunnel: boolean;
+  /**
+   * The speed limit driving from `from` to `to` and back, m/s, from `maxspeed` (and `:forward`, `:backward`, implicit
+   * codes such as `GB:nsl_single`): Infinity for "none", null when untagged or unreadable (a warning says which).
+   */
+  speedLimit: number | null;
+  speedLimitReverse: number | null;
   /** Owned source string tags, including unrecognised tags. */
   tags: Record<string, string>;
 }
@@ -161,7 +170,8 @@ function metadata(source: Source, options: RoadImportOptions, warnings: string[]
   else if (t.oneway === '-1' || t.oneway === 'reverse') direction = 'reverse';
   else if (t.oneway !== undefined && !['no', 'false', '0'].includes(t.oneway))
     warnings.push(`${source.id}: dynamic/unknown oneway ${t.oneway}; retained both directions`);
-  return { width, lanes: count, laneWidths: widths, direction, layer, bridge, tunnel };
+  const limits = wayMaxspeeds(t, source.id, warnings);
+  return { width, lanes: count, laneWidths: widths, direction, layer, bridge, tunnel, speedLimit: limits.forward, speedLimitReverse: limits.backward };
 }
 
 /** GeoJSON RFC 7946 line features; mixed non-line geometries are intentionally ignored. */

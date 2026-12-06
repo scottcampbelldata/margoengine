@@ -8,6 +8,7 @@ import { railTrack, readRailSchedule } from '@margoengine/physics/rail';
 import { importGeoJSON } from '@margoengine/road/geojson';
 import {
   MARGO_SCHEDULE_SCHEMA,
+  speedLimitAt,
   SCHEDULE_LIMITS,
   fromRailSchedule,
   networkPath,
@@ -184,7 +185,7 @@ test('a sea lane: legs with width, depth and speed limit, the autopilot track, a
       version: 1,
       reference: 'midship',
       marks: { pier: { nearest: [4000, 0, 2600] } },
-      entries: [{ start: { time: 0, at: 0, speed: 5 } }, { stop: { at: { mark: 'pier' }, dwell: 600 } }],
+      entries: [{ start: { time: 0, at: 0, speed: 5 } }, { speed: { to: 4, at: { passes: 3000 } } }, { stop: { at: { mark: 'pier' }, dwell: 600 } }],
     },
     lane,
   );
@@ -295,4 +296,61 @@ test('a GeoJSON road through @margoengine/road importGeoJSON becomes a route a s
   assert.equal(stand.stopped, true);
   near(stand.frame.position[0], 600, 1e-6, 'at the Mill Lane stop, x');
   near(stand.frame.position[2], 200, 1e-6, 'at the Mill Lane stop, z');
+});
+
+test('a schedule keeps to its route\'s speed limits: per-leg limits, a sea lane\'s, and the run and place named when it does not', () => {
+  // 0-400 m at 20 m/s allowed, 400-800 m at 10, then none.
+  const road = pathRoute([[0, 0, 0], [400, 0, 0], [800, 0, 0], [1600, 0, 0]], { limits: [20, 10, null] });
+  assert.equal(speedLimitAt(road, 100), 20);
+  assert.equal(speedLimitAt(road, 400), 10, 'a boundary takes the lower');
+  assert.equal(speedLimitAt(road, 900), Infinity);
+  const file = (entries) => ({ format: 'margo-schedule', version: 1, reference: 'front', entries });
+  const ok = readSchedule(
+    file([
+      { name: 'go', start: { time: 0, at: 0, speed: 18 } },
+      { speed: { to: 10, at: { passes: 200 } } },
+      { speed: { to: 25, at: { passes: 800 } } },
+    ]),
+    road,
+  );
+  let worst = 0;
+  for (let t = 0; t < 120; t += 0.01) worst = Math.max(worst, Math.abs(ok.speed(t)) - speedLimitAt(road, ok.distance(t)));
+  assert.ok(worst <= 1e-9, `within the limits everywhere: ${worst}`);
+  // Slowing too late: still above 10 m/s at 400 m.
+  assert.throws(
+    () => readSchedule(file([{ name: 'go', start: { time: 0, at: 0, speed: 18 } }, { speed: { to: 10, at: { passes: 395 } } }]), road),
+    /run "go": .* m\/s at .* s, 40\d\.\d m along the route, is over the 10\.00 m\/s limit from 400\.0 to 800\.0 m/,
+  );
+  // A stretch far shorter than a second's travel is still seen.
+  const blip = pathRoute([[0, 0, 0], [1000, 0, 0]], { limits: [{ from: 500, to: 500.5, speed: 5 }] });
+  assert.throws(() => readSchedule(file([{ start: { time: 0, at: 0, speed: 30 } }]), blip), /limit from 500\.0 to 500\.5 m/);
+  // A sea lane's leg limit is a route limit.
+  const lane = seaLane({ waypoints: [[0, 0], [2000, 0], [4000, 0]], legs: [{}, { speedLimit: 4 }] });
+  assert.deepEqual(lane.limits, [{ from: 2000, to: 4000, speed: 4 }]);
+  assert.throws(() => readSchedule(file([{ start: { time: 0, at: 0, speed: 6 } }]), lane), /over the 4\.00 m\/s limit/);
+  assert.throws(() => pathRoute([[0, 0, 0], [1, 0, 0]], { limits: [1, 2] }), /one limit per leg/);
+  assert.throws(() => pathRoute([[0, 0, 0], [1, 0, 0]], { limits: [{ from: 0, to: 1, speed: 0 }] }), /speed above 0/);
+});
+
+test('a network route carries each road\'s limit the way it is driven, from OSM maxspeed through importGeoJSON', () => {
+  const doc = {
+    type: 'FeatureCollection',
+    features: [
+      { type: 'Feature', properties: { highway: 'primary', maxspeed: '30 mph', 'maxspeed:backward': '20 mph' }, geometry: { type: 'LineString', coordinates: [[0, 0], [500, 0]] } },
+      { type: 'Feature', properties: { highway: 'residential', 'maxspeed:type': 'GB:nsl_restricted' }, geometry: { type: 'LineString', coordinates: [[500, 0], [500, 300]] } },
+    ],
+  };
+  const network = importGeoJSON(doc, { project: ([x, z]) => [x, 0, z] });
+  const mph = 0.44704;
+  const out = networkRoute(network, [0, 0, 0], [500, 0, 300], { radius: 10 });
+  assert.equal(out.limits.length, 2);
+  near(out.limits[0].speed, 30 * mph, 1e-12, 'Main Road along its way');
+  near(out.limits[0].to, out.limits[1].from, 1e-9, 'the corner splits at its middle');
+  const back = networkRoute(network, [500, 0, 300], [0, 0, 0]);
+  near(back.limits.at(-1).speed, 20 * mph, 1e-12, 'against its way, maxspeed:backward');
+  // A bus at the limits runs; one at 15 m/s (33.6 mph) is refused on the 30 mph road.
+  const go = (speed) => ({ format: 'margo-schedule', version: 1, reference: 'bus front', entries: [{ start: { time: 0, at: 0, speed } }, { stop: { at: 750 } }] });
+  assert.doesNotThrow(() => readSchedule(go(13), out));
+  assert.throws(() => readSchedule(go(15), out), /over the 13\.41 m\/s limit/);
+  assert.throws(() => networkPath({ nodes: [[0, 0, 0], [1, 0, 0]], roads: [{ from: 0, to: 1, speedLimit: -3 }] }, 0, 1), /speedLimit is m\/s above 0/);
 });

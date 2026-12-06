@@ -1580,7 +1580,12 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 - `shipState` measures a ship's distance as her midship's nearest point on the route and her acceleration over her last
   step; a laker's autopilot (ShipSolver's reference model) turns slowly, about 0.004 rad in the first 60 s for a 30 m
   offset with a 300 m lookahead.
-- `networkRoute` costs an edge by its length only (no speed limits, turns or traffic) and, between equally short ways,
+- Route speed limits are checked, never applied: `readSchedule` refuses a run over a limit (sampled at every change's
+  ends, every 0.5 s and at each limit boundary, found by bisection) and does not slow it for you. OSM `maxspeed` codes
+  read as the country's general (car) figure from the OSM wiki table (`IMPLICIT_MAXSPEEDS`, about 20 countries); an
+  unknown code, `walk`, `signals` or `variable` gives no limit and a warning; conditional and per-vehicle-class limits
+  (`maxspeed:hgv`, `maxspeed:conditional`) are not read.
+- `networkRoute` costs an edge by its length only (no turns or traffic; limits do not change the way taken) and, between equally short ways,
   takes the one Dijkstra settles first; give `via` places to pick one. A world point snaps to its nearest node in plan.
 - No flight path yet; it is built with the first aircraft (docs/vehicle-library.md).
 

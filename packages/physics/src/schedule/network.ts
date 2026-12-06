@@ -5,7 +5,7 @@
 // graphs", Numerische Mathematik 1, 269-271, 1959; the heap as in Cormen, Leiserson, Rivest and Stein, Introduction to
 // Algorithms, 3rd ed., MIT Press 2009, sections 6.5 and 24.3), edge costs their lengths in metres.
 import { MargoError } from '@margoengine/math/errors';
-import { pathRoute, type Route } from './route.js';
+import { pathRoute, type Route, type RouteLimit } from './route.js';
 
 /** One edge of a {@link RouteNetwork}: its end nodes, the way it may be driven and, optionally, its points end to end. */
 export interface RouteNetworkEdge {
@@ -15,6 +15,12 @@ export interface RouteNetworkEdge {
   readonly direction?: 'both' | 'forward' | 'reverse';
   /** The edge's points `[x, y, z]` from `from` to `to` (default the two nodes). */
   readonly points?: readonly (readonly number[])[];
+  /**
+   * Its speed limit from `from` to `to` and back, m/s (Infinity, null or absent for none): `@margoengine/road`'s imports
+   * read them from OSM `maxspeed` tags and GeoJSON properties.
+   */
+  readonly speedLimit?: number | null;
+  readonly speedLimitReverse?: number | null;
 }
 
 /** A graph of places and the ways between them: `@margoengine/road`'s `RoadNetwork` is one (its `roads` are edges). */
@@ -37,11 +43,13 @@ export interface NetworkRouteOptions {
   readonly radius?: number;
 }
 
-/** A path found through a network: the nodes passed, the points end to end and its length, metres. */
+/** A path found through a network: the nodes passed, the points end to end, its length, metres, and its limits. */
 export interface NetworkPath {
   readonly nodes: readonly number[];
   readonly points: readonly (readonly [number, number, number])[];
   readonly length: number;
+  /** Each edge's limit, m/s, over the points it spans (`from` and `to` index `points`); edges with none left out. */
+  readonly limits: readonly { readonly from: number; readonly to: number; readonly speed: number }[];
 }
 
 const refuse = (problem: string) => new MargoError('state', `Network route: ${problem}`);
@@ -51,6 +59,8 @@ interface Arc {
   readonly to: number;
   readonly cost: number;
   readonly points: readonly (readonly number[])[];
+  /** Its limit this way, m/s (Infinity for none). */
+  readonly limit: number;
 }
 
 function checkNetwork(network: RouteNetwork): Arc[][] {
@@ -72,8 +82,15 @@ function checkNetwork(network: RouteNetwork): Arc[][] {
     let cost = 0;
     for (let k = 1; k < points.length; k++)
       cost += Math.hypot(points[k]![0]! - points[k - 1]![0]!, points[k]![1]! - points[k - 1]![1]!, points[k]![2]! - points[k - 1]![2]!);
-    if (direction !== 'reverse') arcs[e.from]!.push({ to: e.to, cost, points });
-    if (direction !== 'forward') arcs[e.to]!.push({ to: e.from, cost, points: [...points].reverse() });
+    const limit = (v: unknown, which: string) => {
+      if (v === undefined || v === null) return Infinity;
+      if (!(typeof v === 'number' && v > 0)) throw refuse(`road ${i}: ${which} is m/s above 0, Infinity or null.`);
+      return v;
+    };
+    const ahead = limit(e.speedLimit, 'speedLimit'),
+      back = limit(e.speedLimitReverse, 'speedLimitReverse');
+    if (direction !== 'reverse') arcs[e.from]!.push({ to: e.to, cost, points, limit: ahead });
+    if (direction !== 'forward') arcs[e.to]!.push({ to: e.from, cost, points: [...points].reverse(), limit: back });
   });
   return arcs;
 }
@@ -165,6 +182,7 @@ export function networkPath(network: RouteNetwork, from: NetworkPlace, to: Netwo
   const nodes = [stops[0]!],
     points: [number, number, number][] = [[...network.nodes[stops[0]!]!].slice(0, 3) as [number, number, number]];
   let length = 0;
+  const limits: { from: number; to: number; speed: number }[] = [];
   for (let k = 1; k < stops.length; k++) {
     if (stops[k] === stops[k - 1]) continue;
     const legs = shortest(arcs, stops[k - 1]!, stops[k]!);
@@ -172,14 +190,16 @@ export function networkPath(network: RouteNetwork, from: NetworkPlace, to: Netwo
     for (const a of legs) {
       nodes.push(a.to);
       length += a.cost;
+      const first = points.length - 1;
       for (const p of a.points.slice(1)) {
         const last = points.at(-1)!;
         if (Math.hypot(p[0]! - last[0], p[1]! - last[1], p[2]! - last[2]) > 1e-9) points.push([p[0]!, p[1]!, p[2]!]);
       }
+      if (a.limit !== Infinity && points.length - 1 > first) limits.push({ from: first, to: points.length - 1, speed: a.limit });
     }
   }
   if (points.length < 2) throw refuse('from and to are one place; give two places apart.');
-  return { nodes, points, length };
+  return { nodes, points, length, limits };
 }
 
 /**
@@ -194,6 +214,13 @@ export function networkRoute(
   options: NetworkRouteOptions = {},
 ): Route & { readonly nodes: readonly number[] } {
   const path = networkPath(network, from, to, options);
-  const route = pathRoute(path.points, { kind: options.kind ?? 'road', ...(options.radius !== undefined ? { radius: options.radius } : {}) });
+  // Each edge's limit over its stretch of the route: a rounded corner between two edges splits at its middle.
+  const knots = pathRoute(path.points, { kind: options.kind ?? 'road', ...(options.radius !== undefined ? { radius: options.radius } : {}) }).knots,
+    limits: RouteLimit[] = path.limits.map((l) => ({ from: knots[l.from]!, to: knots[l.to]!, speed: l.speed }));
+  const route = pathRoute(path.points, {
+    kind: options.kind ?? 'road',
+    ...(options.radius !== undefined ? { radius: options.radius } : {}),
+    ...(limits.length ? { limits } : {}),
+  });
   return { ...route, nodes: path.nodes };
 }

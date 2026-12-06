@@ -36,8 +36,37 @@ export interface Route {
   distanceAt?(chainage: number): number;
   /** A distance to a rail chainage (rail routes only). */
   chainageAt?(distance: number): number;
+  /**
+   * Speed limits along it, m/s, in order (default none): a schedule read onto the route refuses to run its reference
+   * faster than the limit where it is (`readSchedule`). Where none is given there is no limit.
+   */
+  readonly limits?: readonly RouteLimit[];
   /** What makes the route, for a bake's key. */
   key(): string;
+}
+
+/** A speed limit over a stretch of a route: from and to, metres along it, and the limit, m/s. */
+export interface RouteLimit {
+  readonly from: number;
+  readonly to: number;
+  readonly speed: number;
+}
+
+/** The speed limit at `distance` along `route`, m/s (Infinity where none is given). */
+export function speedLimitAt(route: Route, distance: number): number {
+  let limit = Infinity;
+  for (const l of route.limits ?? []) if (distance >= l.from && distance <= l.to) limit = Math.min(limit, l.speed);
+  return limit;
+}
+
+/** Checks a route's limits: finite stretches in order, each limit above 0 (Infinity allowed). */
+export function checkLimits(limits: readonly RouteLimit[], what: string): RouteLimit[] {
+  if (!Array.isArray(limits)) throw refuseRoute(`${what}: limits are a list of { from, to, speed }.`);
+  return limits.map((l, i) => {
+    if (!(finite(l?.from) && finite(l.to) && l.to >= l.from && typeof l.speed === 'number' && l.speed > 0))
+      throw refuseRoute(`${what}: limit ${i} needs finite from <= to, metres, and a speed above 0 m/s.`);
+    return { from: l.from, to: l.to, speed: l.speed };
+  });
 }
 
 /** A fresh, zeroed {@link RouteFrame}. */
@@ -75,6 +104,17 @@ export interface PathRouteOptions {
    * is cut by a circular arc tangent to both legs, shortened when the legs are too short to hold it.
    */
   readonly radius?: number | readonly number[];
+  /**
+   * Speed limits by leg, m/s, one per leg (points less one; null or Infinity for none), or limits by distance
+   * (`{ from, to, speed }`). A rounded corner splits at its middle. Default none.
+   */
+  readonly limits?: readonly (number | null)[] | readonly RouteLimit[];
+}
+
+/** A route through given points: also each point's distance along it. */
+export interface PathRoute extends Route {
+  /** Each given point's distance along the route, metres (a rounded corner's at its arc's middle). */
+  readonly knots: Float64Array;
 }
 
 interface Piece {
@@ -87,7 +127,7 @@ interface Piece {
 }
 
 /** A route through points `[x, y, z]`: straight legs, each inner corner rounded by its radius (Fossen 2011, 10.3.1). */
-export function pathRoute(points: readonly (readonly number[])[], options: PathRouteOptions = {}): Route {
+export function pathRoute(points: readonly (readonly number[])[], options: PathRouteOptions = {}): PathRoute {
   if (!Array.isArray(points) || points.length < 2) throw refuseRoute('a path needs two or more points [x, y, z].');
   for (const [i, p] of points.entries())
     if (!Array.isArray(p) || p.length !== 3 || !p.every(finite)) throw refuseRoute(`point ${i} is not a finite [x, y, z].`);
@@ -101,6 +141,8 @@ export function pathRoute(points: readonly (readonly number[])[], options: PathR
       return i === 0 || i === n - 1 ? 0 : r;
     });
   const pieces: Piece[] = [];
+  // Each given point's distance along the route (a rounded corner's at its arc's middle).
+  const knots = new Float64Array(n);
   let s = 0,
     cursor: readonly number[] = points[0]!;
   const push = (a: readonly number[], b: readonly number[], arc: Piece['arc'], length: number) => {
@@ -112,6 +154,7 @@ export function pathRoute(points: readonly (readonly number[])[], options: PathR
     if (i === n - 1 || radii[i] === 0) {
       push(cursor, p, null, Math.hypot(p[0]! - cursor[0]!, p[1]! - cursor[1]!, p[2]! - cursor[2]!));
       cursor = p;
+      knots[i] = s;
       continue;
     }
     // The arc at corner i: tangent to the incoming and outgoing legs in plan, its tangent points `t` back and on.
@@ -126,6 +169,7 @@ export function pathRoute(points: readonly (readonly number[])[], options: PathR
     if (Math.abs(turn) < 1e-9 || Math.abs(Math.abs(turn) - Math.PI) < 1e-9) {
       push(cursor, p, null, Math.hypot(p[0]! - cursor[0]!, p[1]! - cursor[1]!, p[2]! - cursor[2]!));
       cursor = p;
+      knots[i] = s;
       continue;
     }
     // Half of each leg at most, so neighbouring arcs never overlap.
@@ -140,7 +184,9 @@ export function pathRoute(points: readonly (readonly number[])[], options: PathR
       start = Math.atan2(enter[2]! - centre[1]!, enter[0]! - centre[0]!),
       sweep = turn;
     push(cursor, enter, null, Math.hypot(enter[0]! - cursor[0]!, enter[1]! - cursor[1]!, enter[2]! - cursor[2]!));
-    push(enter, leave, { centre, radius, start, sweep, y0: enter[1]!, y1: leave[1]! }, Math.hypot(radius * Math.abs(sweep), leave[1]! - enter[1]!));
+    const arcLength = Math.hypot(radius * Math.abs(sweep), leave[1]! - enter[1]!);
+    knots[i] = s + arcLength / 2;
+    push(enter, leave, { centre, radius, start, sweep, y0: enter[1]!, y1: leave[1]! }, arcLength);
     cursor = leave;
   }
   const length = s,
@@ -223,8 +269,20 @@ export function pathRoute(points: readonly (readonly number[])[], options: PathR
     }
     return best;
   };
-  const key = `${kind}:${JSON.stringify(points)}:${JSON.stringify(radii)}`;
-  return { kind, length, at, nearest, key: () => key };
+  let limits: RouteLimit[] = [];
+  const given = options.limits;
+  if (given !== undefined) {
+    if (!Array.isArray(given)) throw refuseRoute('limits are one per leg, or a list of { from, to, speed }.');
+    if (given.length && given.every((l) => l === null || typeof l === 'number')) {
+      if (given.length !== n - 1) throw refuseRoute(`a path through ${n} points has ${n - 1} legs; give one limit per leg.`);
+      limits = checkLimits(
+        (given as (number | null)[]).flatMap((v, i) => (v === null || v === Infinity ? [] : [{ from: knots[i]!, to: knots[i + 1]!, speed: v }])),
+        'path',
+      );
+    } else limits = checkLimits(given as RouteLimit[], 'path');
+  }
+  const key = `${kind}:${JSON.stringify(points)}:${JSON.stringify(radii)}:${JSON.stringify(limits)}`;
+  return { kind, length, at, nearest, knots, ...(limits.length ? { limits } : {}), key: () => key };
 }
 
 /** One leg of a {@link SeaLaneOptions} lane: from its waypoint to the next. */
@@ -298,10 +356,10 @@ export function seaLane(options: SeaLaneOptions): SeaLane {
     if (v !== undefined && !(finite(v) && v > 0)) throw refuseRoute('a lookahead or acceptance is finite metres above 0.');
   const path = pathRoute(
     waypoints.map(([x, z]) => [x, 0, z]),
-    { kind: 'sea', radius: options.radius },
+    { kind: 'sea', radius: options.radius, limits: legs.map((l) => l.speedLimit) },
   );
   // Each waypoint's distance along the lane: its nearest point (the corner's arc midpoint for a rounded one).
-  const marks = waypoints.map((w, i) => (i === 0 ? 0 : i === waypoints.length - 1 ? path.length : path.nearest([w[0], 0, w[1]])));
+  const marks = Array.from(path.knots);
   const legAt = (distance: number): number => {
     let leg = 0;
     for (let i = 1; i < marks.length - 1; i++) if (distance >= marks[i]!) leg = i;
