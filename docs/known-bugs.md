@@ -36037,3 +36037,29 @@ body only by their contact (KB-RAILBODY-SOCKETS1) with no clearance test, and a 
 colliders. The contact audit only began listing overlaps with 192ece3ed4. Needs a decision on how parts welded into one
 rigid vehicle are judged (one collider per rigid part, touching but never crossing faces), then a fix in
 `@margoengine/vehicles` (kit, rail) with the audit as its regression test.
+
+## KB-PHYS-CCDPIECES1: a CCD strike cuts the whole island into pieces and every piece re-solves every pair (DYN-01, lane P, 2026-12-06)
+
+Owner: DYN-01, lane P. Not fixed by the dev lane that found it. Repro: 1000 bullets over 30 steps; box 11.6 s before
+abaae8575 and 121.4 s on main, capsule 12.5 s and 91.8 s. The repro and a profiling patch are in the NAS
+`coordination/ccd-regression/`. Cause: abaae8575 cuts the whole island into strike pieces. Spun-up boxes and capsules keep
+the pieces 2 to 100 us long, so a 179-body island with 620 pairs (71 touching) runs 604 pieces x 620 pairs = 378k pair
+re-finds in step 2. Proposed fix: cut pieces per group of bodies whose pairs can meet within the piece; the regression
+asserts pair re-finds per step grow linearly in the body count.
+
+## KB-SOFT-CLUSTERPROXY1: a soft-cells cluster proxy does not follow its cluster, and a cut cube's piece moves past its limit (SOFT-04, 2026-12-06)
+
+Owner: SOFT-04, laptop lane. Repro: `node --experimental-test-module-mocks --test packages/physics/tests/soft-cells.test.js`
+(2 failures): the cluster proxy does not follow its cluster, and a cut cube's piece moves 0.181 m against a limit of
+0.152 m. Cause not found by the dev lane.
+
+## KB-SOFT-CLOTHHEAVY1: a body 1000 times heavier falls 84 m through cloth and no tear is reported (SOFT-01, 2026-12-06)
+
+Owner: SOFT-01, laptop lane. Repro: `node --experimental-test-module-mocks --test packages/physics/tests/soft.test.js`
+(the cloth test): the heavy body passes through the cloth, and the solver reports no tear. Cause not found by the dev lane.
+
+## KB-SOFT-GASREPLAY1: the SoftSolver gas state does not replay across frames (SOFT-06, 2026-12-06)
+
+Owner: SOFT-06, laptop lane. Repro: `node --experimental-test-module-mocks --test packages/physics/tests/coupling/gas-pressure.test.js`,
+test "the SoftSolver gas state replays across frames and restores fill and ambient pressure": hash 7b0d40ab6659a4be where
+d12a75c2dd11494c is expected. Cause not found by the dev lane.
