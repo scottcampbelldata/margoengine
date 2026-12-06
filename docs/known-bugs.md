@@ -6,6 +6,18 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-05: a corridor band's core was centimetres off the surface its line was seated on (KB-CONTACT-BANDTWIST1, terrain)
+
+- **Repro:** `tools/shot/contact-audit.mjs` on the valley's line.gltf with `--camera -1007.638,847.231 --clipmap
+  0.5,256,10 --origin -2547.25,-847.25 --corridor track-centreline.json --half-width 8`: 99 terrain misses on gentle
+  ground that the survey passes (ballast and drains 2 mm to 4 cm off) and 6 more on steep ground.
+- **Cause:** the band drew each 0.5 m cell as one fan about its centre, which leaves up to |h00 - h10 - h01 + h11| / 16
+  of the bilinear surface the line was seated on; the survey is stored in 1/16 m steps, so a twisted cell's error is a
+  multiple of 4 mm. Core cells are now drawn as n x n fans on the cell's bilinear patch, n the least that keeps
+  `tolerance` (default 1 mm), at most 32: 24 misses left at 1 mm, 6 at 0.5 mm (3 the survey misses too, 3 seated within
+  0.3 mm of the check's window), and the 6 steep ones gone.
+- **Fix:** packages/terrain/src/corridor.ts; regression test/corridor.test.js ("a survey in 1/16 m steps").
+
 ### Fixed 2026-12-05: a corridor band along a long line took hours to build (KB-CONTACT-CORRIDORBUILD1, terrain)
 
 - **Repro:** `corridorBand` with Last Train's 4.2 km centreline (2,088 points 2 m apart over about 3 km by 3 km) at

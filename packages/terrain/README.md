@@ -774,14 +774,16 @@ A clipmap draws ground past its finest ring in cells of 2^i times the finest, so
 on 2 m cells at 200 m and 32 m cells at 3 km, and its ballast, drains, masts, walls and platforms hang or sink tens of
 centimetres off the drawn ground. `corridorBand` keeps a band of ground at its source grid's spacing at every distance:
 the source-grid cells within `halfWidth` of a `centreline` polyline (or where a `mask` says, within `bounds`), each
-drawn as the grid's own cell (a fan of four triangles about its centre). Its outer `blend` cells (default 4) mix the
+drawn as the grid's own cell: a fan of four triangles about its centre, or, in the core, n x n fans on the cell's
+bilinear patch, enough to keep that surface within `tolerance` (default 1 mm; a fan alone is up to a sixteenth of the
+cell's twist off it, centimetres on a survey stored in 1/16 m steps). Its outer `blend` cells (default 4) mix the
 coarse ground's drawn height into the grid's, so the band's outer edge lies on the coarse ground: no crack and no step.
 `heightAt(x, z, coarse)` is the height the band draws (undefined outside it), `contains` whether it draws (x, z) and the
-coarse ground is cut there, and `maxError` the largest gap between its core and the grid's bilinear surface
-(|h00 - h10 - h01 + h11| / 16 of a cell); nothing inside the band is simplified with distance.
+coarse ground is cut there, `maxError` the largest gap between its core and the grid's bilinear surface, and
+`divisions` and `pieces` how finely it is drawn; nothing inside the band is simplified with distance.
 
-Cost: 28 bytes a cell on the GPU (`bytes`): a 0.5 m band 2 x 17 m wide (15 m either side and the blend) along 8 km is
-1.09 million cells, about 30 MB, and 4.4 million triangles where it is all in view.
+Cost: 28 bytes a cell and 4 a piece on the GPU (`bytes`), 4 triangles a piece: Last Train's 4.2 km line, 8 m either
+side at 0.5 m, is 335,729 cells and 2.87 million pieces at the default 1 mm (20.9 MB, 11.5 million triangles in view).
 
 Pass it to a streamed terrain as `corridor` (`TerrainStream.attach(engine, { ..., corridor: band })`) and the terrain
 draws it: one instanced draw after the clipmap's rings, in every pass that draws terrain (colour, SSR capture, shadows,

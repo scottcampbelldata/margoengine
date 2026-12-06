@@ -132,7 +132,7 @@ export function drawnTerrain(surface, { camera, cell, resolution, rings, corrido
     height = surface.drawnHeightAt,
     drawn = (x, z) => clipmapHeightAt(x, z, clipmap, height, height);
   const band = corridor && corridorBand({ heights: height, spacing: 0.5, origin: surface.origin,
-    centreline: corridor.centreline.map((p) => [p[0], p[p.length - 1]]), halfWidth: corridor.halfWidth });
+    centreline: corridor.centreline.map((p) => [p[0], p[p.length - 1]]), halfWidth: corridor.halfWidth, tolerance: corridor.tolerance });
   return { drawnHeightAt: (x, z) => corridorHeightAt(x, z, drawn, band), drawnHoleAt: surface.drawnHoleAt, band };
 }
 

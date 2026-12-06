@@ -143,11 +143,14 @@ notes one change's size or behaviour and its evidence. Every number has a row in
   Distances and angles are measured after blending. Standalone joint limits can cover up to 65,536 joints in
   the pose. See [rigging](../packages/rigging/README.md).
 - Terrain corridor bands (2026-12-05). `@margoengine/terrain/corridor` keeps a band of ground at its source grid's
-  spacing at every distance, so objects graded on it meet the drawn ground past the clipmap's finest ring. Cost: 28
-  bytes a cell on the GPU and 4 triangles a cell drawn; a 0.5 m band 34 m wide (two 15 m halves and a 2 m blend) along
-  8 km is 1.09 million cells, about 30 MB and 4.4 million triangles where all of it is in view. Accuracy: the core is
-  within |h00 - h10 - h01 + h11| / 16 of a cell of the grid's bilinear surface (`maxError`); no distance LOD inside the
-  band. `TerrainStream`'s `corridor` option draws it: one instanced draw (12 vertices a cell) after the rings in every
+  spacing at every distance, so objects graded on it meet the drawn ground past the clipmap's finest ring. Accuracy: the
+  core is within `tolerance` (default 1 mm) of the grid's bilinear surface, each core cell drawn as up to 32 x 32
+  pieces (a fan each) as its twist needs (KB-CONTACT-BANDTWIST1); a cell whose twist needs more than 32 keeps
+  twist / 16384 (`maxError` reports the worst); no distance LOD inside the band. Cost: 28 bytes a cell and 4 a piece on
+  the GPU, 4 triangles a piece drawn. Last Train's line (0.5 m survey in 1/16 m steps, 8 m either side and a 2 m blend
+  along 4.2 km): 335,729 cells; 2.87 million pieces at 1 mm (20.9 MB, 11.5 million triangles), 4.58 million at 0.5 mm
+  (27.7 MB, 18.3 million), against 335,729 (1.36 million triangles) as one fan a cell, which was 1 to 17 cm off the
+  surface the line was seated on. `TerrainStream`'s `corridor` option draws it: one instanced draw (12 vertices a piece) after the rings in every
   terrain pass, colour, capture, shadow, local shadow, occluder and surface height alike, with no distance culling of
   its cells (every cell's vertices run each pass; the blend cells also walk the ring plan). Its weights are bytes (steps
   of 1/255, which `heightAt` reads too); its cover test reads 32 x 32-cell blocks (a 4-byte slot per block of the

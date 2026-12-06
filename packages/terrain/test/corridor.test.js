@@ -27,6 +27,32 @@ test('inside the core the band draws the grid itself, within maxError of its bil
   assert.ok(Math.abs(coarse(0, 0) - bilinear(0, 0)) > 0.4);
 });
 
+test('a survey in 1/16 m steps: the core draws its bilinear surface within the tolerance, where one fan a cell is centimetres off', () => {
+  // Heights stored as a u16 survey stores them (1/16 m steps), on a twisted cutting face: the line's ballast and drains
+  // are seated on the bilinear surface, and a fan about each cell's centre leaves |twist| / 16 of it (KB-CONTACT-BANDTWIST1).
+  const stepped = (x, z) => Math.round((500 + 0.9 * Math.sin(x / 1.3) * Math.cos(z / 1.1) + 0.3 * x * z / 7) * 16) / 16;
+  const bilinearOf = (x, z) => {
+    const i = Math.floor(x / s), j = Math.floor(z / s), u = x / s - i, v = z / s - j, h = (a, b) => stepped((i + a) * s, (j + b) * s);
+    return h(0, 0) * (1 - u) * (1 - v) + h(1, 0) * u * (1 - v) + h(0, 1) * (1 - u) * v + h(1, 1) * u * v;
+  };
+  const worst = (band) => {
+    let e = 0;
+    for (let k = 0; k < 6000; k++) {
+      const x = -18 + 36 * ((k * 0.618034) % 1), z = -3.9 + 7.8 * ((k * 0.414214) % 1);
+      e = Math.max(e, Math.abs(band.heightAt(x, z, coarse) - bilinearOf(x, z)));
+    }
+    return e;
+  };
+  const options = { heights: stepped, spacing: s, centreline: [[-20, 0], [20, 0]], halfWidth: 4 };
+  const fan = corridorBand({ ...options, tolerance: 1 }), band = corridorBand(options);
+  assert.ok(worst(fan) > 0.005, `one fan a cell is off by ${worst(fan)}`);
+  assert.ok(worst(band) <= band.maxError + 1e-9 && band.maxError <= 0.001, `${worst(band)} ${band.maxError}`);
+  assert.ok(band.pieces > band.cells.length / 2 && Math.max(...band.divisions) <= 32);
+  // Blend cells stay one piece: the coarse ground is mixed in at their corners and centre only.
+  for (let c = 0; c < band.divisions.length; c++) if (band.weights[5 * c + 4] < 1) assert.equal(band.divisions[c], 1);
+  assert.throws(() => corridorBand({ ...options, tolerance: 0 }), RangeError);
+});
+
 test('the band meets the coarse ground at its outer edge: no crack and no step, and it cuts only where it draws', () => {
   const band = corridorBand({ heights: lattice, spacing: s, centreline: [[-100, 0], [100, 0]], halfWidth: 9, blend: 4 });
   // The outermost drawn cells' outer corners lie on the coarse ground.
@@ -47,7 +73,7 @@ test('a mask instead of a centreline, the cost per cell, and bad options', () =>
   const band = corridorBand({ heights: lattice, spacing: s, mask: (x, z) => Math.abs(z) <= 5 && Math.abs(x) <= 20, bounds: [-20, -5, 20, 5], blend: 2 });
   assert.equal(band.weightAt(0, 0), 1);
   assert.ok(band.contains(0, 5.4) && !band.contains(0, 7));
-  assert.equal(band.bytes, (band.cells.length / 2) * 28);
+  assert.equal(band.bytes, (band.cells.length / 2) * 28 + band.pieces * 4);
   assert.equal(band.corners.length, band.cells.length * 2);
   assert.throws(() => corridorBand({ heights: lattice, spacing: s, centreline: [[0, 0]], halfWidth: 3 }), RangeError);
   assert.throws(() => corridorBand({ heights: lattice, spacing: 0, centreline: [[0, 0], [1, 0]], halfWidth: 3 }), RangeError);
@@ -86,7 +112,7 @@ test("the band edits the terrain shader's own lines: they are still there, in th
 
 test('the GPU buffers hold each cell, its heights and byte weights, and a cover bit for exactly the drawn cells', () => {
   const band = corridorBand({ heights: lattice, spacing: s, centreline: [[-20, -3], [25, 7]], halfWidth: 3, blend: 2 });
-  const { cells, cover, corner, blocks } = bandBuffers(band, 500), f = new Float32Array(cells.buffer), n = band.cells.length / 2;
+  const { cells, table, cover, corner, blocks } = bandBuffers(band, 500), f = new Float32Array(cells.buffer), n = band.cells.length / 2;
   const [bw, bh] = blocks, covered = (i, j) => {
     if (i < 0 || j < 0 || i >> 5 >= bw || j >> 5 >= bh) return false;
     const m = cover[(j >> 5) * bw + (i >> 5)];
@@ -96,10 +122,18 @@ test('the GPU buffers hold each cell, its heights and byte weights, and a cover 
     const i = cells[7 * c] & 0xffff, j = cells[7 * c] >>> 16;
     assert.deepEqual([i + corner[0], j + corner[1]], [band.cells[2 * c], band.cells[2 * c + 1]]);
     for (let k = 0; k < 4; k++) assert.equal(f[7 * c + 1 + k], Math.fround(band.corners[4 * c + k] - 500));
-    const w = [0, 1, 2, 3].map((k) => (cells[7 * c + 5] >>> (8 * k)) & 255).concat(cells[7 * c + 6]);
+    const w = [0, 1, 2, 3].map((k) => (cells[7 * c + 5] >>> (8 * k)) & 255).concat(cells[7 * c + 6] & 255);
+    assert.equal((cells[7 * c + 6] >>> 8) + 1, band.divisions[c]);
     w.forEach((b, k) => assert.equal(Math.fround(b / 255), band.weights[5 * c + k], 'weights are bytes, as heightAt reads them'));
     assert.ok(covered(i, j));
   }
+  // A word a piece after the cells: each cell's pieces in order, column and row within its divisions.
+  assert.equal(table, 7 * n);
+  let k = table;
+  for (let c = 0; c < n; c++)
+    for (let b = 0; b < band.divisions[c]; b++)
+      for (let a = 0; a < band.divisions[c]; a++, k++) assert.deepEqual([cells[k] & 0x3fffff, (cells[k] >>> 22) & 31, cells[k] >>> 27], [c, a, b]);
+  assert.equal(k, cells.length);
   let drawn = 0;
   for (let j = -2; j < bh * 32 + 2; j++) for (let i = -2; i < bw * 32 + 2; i++) drawn += covered(i, j);
   assert.equal(drawn, n, 'no other cell is covered');
@@ -181,5 +215,5 @@ test('a line kilometres long builds from the cells near its segments, the same c
   const cells = long.cells.length / 2;
   assert.ok(cells > 2 * 4200 * 2 * 8 && cells < 4300 * 2 * 10.5 / s / s, `${cells} cells`);
   assert.ok(reads <= 1000 * cells, `${reads} reads for ${cells} cells`);
-  assert.equal(long.bytes, cells * 28);
+  assert.equal(long.bytes, cells * 28 + long.pieces * 4);
 });

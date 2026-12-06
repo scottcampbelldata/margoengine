@@ -18,12 +18,17 @@
 // band's edge instead of a ring's), which is the zero-area seam of chunked LOD without its skirts (Ulrich 2002,
 // "Rendering Massive Terrains using Chunked Level of Detail Control", SIGGRAPH course; Livny, Kogan and El-Sana 2009,
 // "Seamless Patches for GPU-based Terrain Rendering", The Visual Computer 25).
-// Accuracy: inside the core (weight 1) the drawn height differs from the grid's bilinear surface by at most
-// |h00 - h10 - h01 + h11| / 16 of the cell under the point (the fan's error on a bilinear patch's twist term), which
-// `maxError` reports; nothing in the band is simplified with distance.
+// Accuracy: the band draws the grid's bilinear surface, the one its assets are seated on. A fan of four triangles about a
+// cell's centre differs from that surface by up to |h00 - h10 - h01 + h11| / 16 (the bilinear patch's twist term), a
+// centimetre or more on a 0.5 m survey stored in 1/16 m steps; so each core cell is drawn as n x n pieces, each a fan on
+// the same bilinear patch (its corners and centre on it), whose error falls as twist / (16 n^2): n is the least that
+// keeps it within `tolerance` (default 1 mm, inside the contact check's 5 mm window), at most 32. `maxError` reports
+// the worst cell; nothing in the band is simplified with distance (Zorin and Schroder 2000, "Subdivision for Modeling
+// and Animation", SIGGRAPH course notes, section 2 on the bilinear patch; Garland and Heckbert 1995 on the error of a
+// triangulated height field).
 // Drawing (`bind`, which `TerrainStream`'s `corridor` option calls): one instanced draw after the clipmap's rings in every
-// terrain pass, 12 vertices (the fan) per cell, each cell's positions from its lattice index and its heights and
-// weights from a storage buffer. A vertex short of the core mixes in the clipmap's own drawn height there, a WGSL twin of
+// terrain pass, 12 vertices (the fan) per piece, each piece's cell and place in it from a table, and the cell's positions,
+// heights and weights from a storage buffer. A vertex short of the core mixes in the clipmap's own drawn height there, a WGSL twin of
 // `clipmapHeightAt` (drawn.ts) on this frame's ring plan, so the outer edge lies on the triangles the rings draw. The
 // rings' fragments are dropped where a band cell covers them (a bit per cell in 32 x 32-cell blocks), so no ground is
 // drawn twice; within 1/100 of a cell of the band's outer edge both draw, where they meet at one height.
@@ -52,6 +57,11 @@ export interface CorridorBandOptions {
   readonly bounds?: readonly [number, number, number, number];
   /** Cells outside the core over which the band blends into the coarse ground, an integer 1 to 64. Default 4. */
   readonly blend?: number;
+  /**
+   * Largest height difference, in world units, between the drawn core and the grid's bilinear surface; core cells are
+   * divided until they keep it (at most 32 x 32 pieces a cell). Above 0. Default 0.001.
+   */
+  readonly tolerance?: number;
 }
 
 /** A corridor band: its cells, mesh and heights. */
@@ -64,11 +74,15 @@ export interface CorridorBand {
   readonly corners: Float32Array;
   /** The core weight at each cell's corners and centre, five per cell: 1 in the core, 0 at the band's outer edge. */
   readonly weights: Float32Array;
+  /** Pieces a side each cell is drawn in, 1 to 32 (only core cells are divided; see `tolerance`). */
+  readonly divisions: Uint8Array;
+  /** Pieces drawn, the sum of the cells' divisions squared: one instance of 12 vertices each. */
+  readonly pieces: number;
   /** Largest gap between the drawn core and the grid's bilinear surface, from the cells' twists (see the header). */
   readonly maxError: number;
   /**
-   * Bytes of the band as a GPU draws it, 28 a cell: the cell's lattice index (4), its four corner heights (16) and
-   * five weights of a byte each, padded to 8. The positions and triangles follow from the cell index.
+   * Bytes of the band as a GPU draws it: 28 a cell (its lattice index, four corner heights, five weights of a byte each
+   * and its divisions) and 4 a piece (its cell and place in it). Positions and triangles follow from those.
    */
   readonly bytes: number;
   /** Whether the band draws world (x, z) (the coarse ground is cut there). */
@@ -122,7 +136,7 @@ const swap = (code: string, from: string, to: string): string => {
  * Uniform: head (band corner less the heightmap's, cell size, ring 0's cell), size (cells per ring side, rings, blocks
  * across and down), plan (ring corners in scene XZ, two a vec4).
  */
-export const bandWGSL = (binding: number): string => /* wgsl */ `struct TerrainBand {head:vec4f,size:vec4f,plan:array<vec4f,6>}
+export const bandWGSL = (binding: number): string => /* wgsl */ `struct TerrainBand {head:vec4f,size:vec4f,plan:array<vec4f,6>,table:vec4u}
 @group(0) @binding(${binding}) var<uniform> terrainBand:TerrainBand;
 @group(0) @binding(${binding + 1}) var<storage,read> terrainBandCells:array<u32>;
 @group(0) @binding(${binding + 2}) var<storage,read> terrainBandBlocks:array<u32>;
@@ -164,13 +178,14 @@ fn terrainBandClipmap(p:vec2f)->f32 {
   }
   return height(p);
 }
-fn terrainBandVertex(k:u32,cell:u32)->vec3f {
-  let at=cell*7u;let packed=terrainBandCells[at];
+fn terrainBandVertex(k:u32,piece:u32)->vec3f {
+  let t=terrainBandCells[terrainBand.table.x+piece];let at=(t&0x3fffffu)*7u;let packed=terrainBandCells[at];
   let corner=array<u32,12>(0u,2u,4u,2u,3u,4u,3u,1u,4u,1u,0u,4u)[k];
-  let uv=array<vec2f,5>(vec2f(0.0),vec2f(1.0,0.0),vec2f(0.0,1.0),vec2f(1.0),vec2f(0.5))[corner];
+  let n=f32(((terrainBandCells[at+6u]>>8u)&31u)+1u);
+  let uv=(vec2f(f32((t>>22u)&31u),f32(t>>27u))+array<vec2f,5>(vec2f(0.0),vec2f(1.0,0.0),vec2f(0.0,1.0),vec2f(1.0),vec2f(0.5))[corner])/n;
   let xz=frame.map.xy+terrainBand.head.xy+(vec2f(f32(packed&0xffffu),f32(packed>>16u))+uv)*terrainBand.head.z;
   let h=vec4f(bitcast<f32>(terrainBandCells[at+1u]),bitcast<f32>(terrainBandCells[at+2u]),bitcast<f32>(terrainBandCells[at+3u]),bitcast<f32>(terrainBandCells[at+4u]));
-  var g=dot(h,vec4f(0.25));var w=f32(terrainBandCells[at+6u]&255u)/255.0;
+  var g=mix(mix(h.x,h.y,uv.x),mix(h.z,h.w,uv.x),uv.y);var w=f32(terrainBandCells[at+6u]&255u)/255.0;
   if(corner<4u){g=h[corner];w=f32((terrainBandCells[at+5u]>>(corner*8u))&255u)/255.0;}
   g+=frame.heights.y;
   if(w>=1.0){return vec3f(xz.x,g,xz.y);}
@@ -222,13 +237,14 @@ export function bandShader(code: string, binding: number): string {
 
 /**
  * The band's GPU data: per cell 7 words (lattice index from the band's corner, i | j << 16; four corner heights less
- * `heightOffset`, float32; corner weights as bytes a b c d; the centre's weight), and the cover blocks (a table of
+ * `heightOffset`, float32; corner weights as bytes a b c d; the centre's weight | (divisions - 1) << 8), then from word
+ * `table` a word a piece (its cell | column << 22 | row << 27 in the cell's divisions), and the cover blocks (a table of
  * `blocks[0] * blocks[1]` block slots, then 32 row words per occupied block, bit i of row j for cell (i, j)).
  */
 export function bandBuffers(
-  band: Pick<CorridorBand, 'cells' | 'corners' | 'weights'>,
+  band: Pick<CorridorBand, 'cells' | 'corners' | 'weights' | 'divisions' | 'pieces'>,
   heightOffset: number,
-): { cells: Uint32Array; cover: Uint32Array; corner: [number, number]; blocks: [number, number] } {
+): { cells: Uint32Array; table: number; cover: Uint32Array; corner: [number, number]; blocks: [number, number] } {
   const n = band.cells.length / 2;
   let i0 = Infinity,
     j0 = Infinity,
@@ -241,15 +257,16 @@ export function bandBuffers(
     j1 = Math.max(j1, band.cells[2 * c + 1]);
   }
   if (!n) i0 = j0 = i1 = j1 = 0;
-  if (i1 - i0 > 65535 || j1 - j0 > 65535)
-    throw new RangeError('Corridor band too wide to draw: at most 65,536 cells across each axis of its bounds.');
-  const cells = new Uint32Array(Math.max(1, n) * 7),
+  if (i1 - i0 > 65535 || j1 - j0 > 65535 || n > 0x400000)
+    throw new RangeError('Corridor band too big to draw: at most 65,536 cells across each axis of its bounds and 4,194,304 cells.');
+  const cells = new Uint32Array(Math.max(1, n * 7 + band.pieces)),
     floats = new Float32Array(cells.buffer),
     bw = (n ? (i1 - i0) >> 5 : 0) + 1,
     bh = (n ? (j1 - j0) >> 5 : 0) + 1,
     table = new Uint32Array(bw * bh).fill(0xffffffff),
     rows: number[] = [];
   const byte = (w: number) => Math.round(Math.min(1, Math.max(0, w)) * 255);
+  let piece = n * 7;
   for (let c = 0; c < n; c++) {
     const i = band.cells[2 * c] - i0,
       j = band.cells[2 * c + 1] - j0,
@@ -257,7 +274,9 @@ export function bandBuffers(
     cells[7 * c] = (i | (j << 16)) >>> 0;
     for (let k = 0; k < 4; k++) floats[7 * c + 1 + k] = band.corners[4 * c + k] - heightOffset;
     cells[7 * c + 5] = (byte(w[5 * c]) | (byte(w[5 * c + 1]) << 8) | (byte(w[5 * c + 2]) << 16) | (byte(w[5 * c + 3]) << 24)) >>> 0;
-    cells[7 * c + 6] = byte(w[5 * c + 4]);
+    const d = band.divisions[c];
+    cells[7 * c + 6] = byte(w[5 * c + 4]) | ((d - 1) << 8);
+    for (let b = 0; b < d; b++) for (let a = 0; a < d; a++) cells[piece++] = (c | (a << 22) | (b << 27)) >>> 0;
     const slot = (j >> 5) * bw + (i >> 5);
     if (table[slot] === 0xffffffff) {
       table[slot] = rows.length / 32;
@@ -268,7 +287,7 @@ export function bandBuffers(
   const cover = new Uint32Array(table.length + rows.length);
   cover.set(table);
   cover.set(rows, table.length);
-  return { cells, cover, corner: [i0, j0], blocks: [bw, bh] };
+  return { cells, table: n * 7, cover, corner: [i0, j0], blocks: [bw, bh] };
 }
 
 /**
@@ -295,16 +314,17 @@ function distance(line: readonly (readonly [number, number])[], near: (x: number
  * @throws RangeError for a spacing, half-width or blend out of range, or neither a centreline nor a mask.
  */
 export function corridorBand(options: CorridorBandOptions): CorridorBand {
-  const { heights, spacing: s, origin = [0, 0], centreline, halfWidth, mask, bounds, blend = 4 } = options ?? ({} as CorridorBandOptions);
+  const { heights, spacing: s, origin = [0, 0], centreline, halfWidth, mask, bounds, blend = 4, tolerance = 0.001 } = options ?? ({} as CorridorBandOptions);
   const line = centreline && centreline.length >= 2 && centreline.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
   if (
     typeof heights !== 'function' ||
     !(s > 0 && Number.isFinite(s)) ||
     !Number.isInteger(blend) || blend < 1 || blend > 64 ||
+    !(tolerance > 0 && Number.isFinite(tolerance)) ||
     !(line ? halfWidth! > 0 && Number.isFinite(halfWidth) : typeof mask === 'function' && bounds?.length === 4 && bounds.every(Number.isFinite))
   )
     throw new RangeError(
-      'Invalid corridor band; pass heights(x, z), a spacing above 0, a blend of 1 to 64 cells, and a centreline of two or more [x, z] points with a halfWidth above 0, or a mask with bounds [x0, z0, x1, z1]',
+      'Invalid corridor band; pass heights(x, z), a spacing above 0, a blend of 1 to 64 cells, a tolerance above 0, and a centreline of two or more [x, z] points with a halfWidth above 0, or a mask with bounds [x0, z0, x1, z1]',
     );
   const [ox, oz] = origin,
     margin = blend * s;
@@ -385,8 +405,10 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
     }
   const n = cells.length / 2,
     corners = new Float32Array(n * 4),
-    weights = new Float32Array(n * 5);
-  let maxError = 0;
+    weights = new Float32Array(n * 5),
+    divisions = new Uint8Array(n);
+  let maxError = 0,
+    pieces = 0;
   for (let c = 0; c < n; c++) {
     const i = cells[2 * c],
       j = cells[2 * c + 1],
@@ -394,8 +416,16 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
     const h = points.slice(0, 4).map(([a, b]) => heights(ox + (i + a) * s, oz + (j + b) * s)!);
     corners.set(h, 4 * c);
     points.forEach(([a, b], k) => (weights[5 * c + k] = weight(ox + (i + a) * s, oz + (j + b) * s)));
-    if (weights[5 * c + 4] >= 1) maxError = Math.max(maxError, Math.abs(h[0] - h[1] - h[2] + h[3]) / 16);
+    // A core cell (every vertex at weight 1) in pieces enough to keep the bilinear surface within the tolerance.
+    const twist = Math.abs(h[0] - h[1] - h[2] + h[3]) / 16,
+      core = weights.subarray(5 * c, 5 * c + 5).every((w) => w >= 1),
+      d = core ? Math.min(32, Math.max(1, Math.ceil(Math.sqrt(twist / tolerance) - 1e-9))) : 1;
+    divisions[c] = d;
+    pieces += d * d;
+    if (core) maxError = Math.max(maxError, twist / (d * d));
   }
+  const index = new Map<number, number>();
+  for (let c = 0; c < n; c++) index.set((cells[2 * c + 1] - j0) * columns + (cells[2 * c] - i0), c);
   const cellOf = (x: number, z: number) => {
     const i = Math.floor((x - ox) / s),
       j = Math.floor((z - oz) / s);
@@ -407,8 +437,10 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
     cells: Int32Array.from(cells),
     corners,
     weights,
+    divisions,
+    pieces,
     maxError,
-    bytes: n * 28,
+    bytes: n * 28 + pieces * 4,
     bind(terrain) {
       return bindBand(this as CorridorBand, terrain);
     },
@@ -418,18 +450,27 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
       const cell = cellOf(x, z);
       if (!cell) return undefined;
       const [i, j] = cell,
-        u = (x - ox) / s - i,
-        v = (z - oz) / s - j;
-      // Each vertex: the grid's height in the core, the coarse ground's at the edge, mixed between.
+        c = index.get((j - j0) * columns + (i - i0))!,
+        d = divisions[c],
+        h = [0, 1, 2, 3].map((k) => heights(ox + (i + (k & 1)) * s, oz + (j + (k >> 1)) * s)!),
+        cu = ((x - ox) / s - i) * d,
+        cv = ((z - oz) / s - j) * d,
+        pa = Math.min(d - 1, Math.floor(cu)),
+        pb = Math.min(d - 1, Math.floor(cv)),
+        u = cu - pa,
+        v = cv - pb;
+      // Each vertex of the piece's fan: on the cell's bilinear patch in the core, mixed toward the coarse ground's drawn
+      // height in the blend (whose cells are one piece, with the corner and centre weights the GPU reads).
       const at = (a: number, b: number): number | undefined => {
-        const px = ox + (i + a) * s,
-          pz = oz + (j + b) * s,
-          w = weight(px, pz);
-        const grid = a === 0.5 ? undefined : heights(px, pz)!;
-        const g = grid ?? (heights(ox + i * s, oz + j * s)! + heights(ox + (i + 1) * s, oz + j * s)! + heights(ox + i * s, oz + (j + 1) * s)! + heights(ox + (i + 1) * s, oz + (j + 1) * s)!) / 4;
+        const fu = (pa + a) / d,
+          fv = (pb + b) / d,
+          g = (h[0] + (h[1] - h[0]) * fu) * (1 - fv) + (h[2] + (h[3] - h[2]) * fu) * fv;
+        const px = ox + (i + fu) * s,
+          pz = oz + (j + fv) * s,
+          w = d > 1 ? 1 : weights[5 * c + (a === 0.5 ? 4 : a + 2 * b)];
         if (w >= 1) return g;
-        const c = coarse(px, pz);
-        return c === undefined ? undefined : c + (g - c) * w;
+        const k = coarse(px, pz);
+        return k === undefined ? undefined : k + (g - k) * w;
       };
       // The triangle of the fan over (u, v): bottom (v below both diagonals), right, top or left.
       const [p, q] = v <= u && v <= 1 - u ? [[0, 0], [1, 0]] : v <= u ? [[1, 0], [1, 1]] : v >= 1 - u ? [[1, 1], [0, 1]] : [[0, 1], [0, 0]];
@@ -449,8 +490,9 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
 /** {@link CorridorBand.bind}: the band's buffers on a device and its terrain source. */
 function bindBand(band: CorridorBand, terrain: { heightOffset: number; origin: () => readonly [number, number] }): CorridorDraw {
   const data = bandBuffers(band, terrain.heightOffset),
-    count = band.cells.length / 2,
-    values = new Float32Array(32),
+    count = band.pieces,
+    values = new Float32Array(36),
+    words = new Uint32Array(values.buffer),
     s = band.spacing,
     cornerX = band.origin[0] + data.corner[0] * s,
     cornerZ = band.origin[1] + data.corner[1] * s;
@@ -490,6 +532,7 @@ function bindBand(band: CorridorBand, terrain: { heightOffset: number; origin: (
           values.fill(0);
           values.set([cornerX - ox, cornerZ - oz, s, clipmap.cell, clipmap.resolution, rings, data.blocks[0], data.blocks[1]]);
           for (let k = 0; k < Math.min(24, clipmap.plan.length); k++) values[8 + k] = clipmap.plan[k];
+          words[32] = data.table;
           gpu.queue.writeBuffer(uniform, 0, values);
         },
       };

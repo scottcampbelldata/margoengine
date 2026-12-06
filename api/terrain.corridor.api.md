@@ -17,6 +17,8 @@ export interface CorridorBand {
     readonly cells: Int32Array;
     readonly corners: Float32Array;
     readonly weights: Float32Array;
+    readonly divisions: Uint8Array;
+    readonly pieces: number;
     readonly maxError: number;
     readonly bytes: number;
     contains(x: number, z: number): boolean;
@@ -37,6 +39,7 @@ export interface CorridorBandOptions {
     readonly mask?: (x: number, z: number) => boolean;
     readonly bounds?: readonly [number, number, number, number];
     readonly blend?: number;
+    readonly tolerance?: number;
 }
 
 export interface CorridorDraw {
@@ -44,8 +47,9 @@ export interface CorridorDraw {
     dispose(): void;
 }
 
-export function bandBuffers(band: Pick<CorridorBand, 'cells' | 'corners' | 'weights'>, heightOffset: number): {
+export function bandBuffers(band: Pick<CorridorBand, 'cells' | 'corners' | 'weights' | 'divisions' | 'pieces'>, heightOffset: number): {
     cells: Uint32Array;
+    table: number;
     cover: Uint32Array;
     corner: [number, number];
     blocks: [number, number];
