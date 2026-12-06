@@ -21,6 +21,7 @@ import { readHull, type HullOffsets, type HullReadOptions, type RideModel, type 
 import {
   POSE_WORDS,
   bakeKey,
+  bakeKeyText,
   bakedPose,
   decodePoseBake,
   encodePoseBake,
@@ -40,7 +41,21 @@ export type RideSea = SeaSurface & {
   readonly waveCount: number;
   readonly stillDepth?: number;
   waveComponents(t: number, out: Float32Array): number;
+  /**
+   * Everything else that shapes the sea's surface, velocity and pressure past its linear waves (order, choppiness, look,
+   * depth, gravity ...), for a bake's key: a sea without it cannot be keyed, and {@link rideBakeKey} refuses it.
+   * `SpectralSea` gives it.
+   */
+  keyParts?(): readonly (number | string | ArrayLike<number>)[];
 };
+
+/**
+ * The revision of what a ride computes from its inputs: this module's set-up and stepping, and the HullSolver, ShipSolver
+ * and rigid-solver numbers a ride runs on. It is part of every ride bake's key, so a bake made by an engine that rode
+ * differently is never read as this one's. Bump it in the commit that changes what a ride gives (the pinned ride in
+ * `tests/ship-ride.test.js` fails until it is bumped and pinned again); never for a change a ride cannot see.
+ */
+export const RIDE_SOLVER_VERSION = 1;
 
 /** One ship: its model, how the hull sits in it, its loading and where and how fast it goes. */
 export interface RideShipOptions extends HullReadOptions {
@@ -263,6 +278,8 @@ export class ShipRide {
   readonly start: number;
   readonly seaOffset: number;
   private readonly riding: Riding[];
+  private readonly physics: Physics;
+  private readonly hullSolverOptions: ShipRideOptions['hullSolver'];
   private steps = 0;
 
   private constructor(options: ShipRideOptions) {
@@ -273,6 +290,8 @@ export class ShipRide {
       throw rideError('A ShipRide needs a sea with waves, such as the SpectralSea a Water draws.');
     if (!Array.isArray(ships) || !ships.length) throw rideError('A ShipRide needs at least one ship.');
     this.sea = sea;
+    this.physics = physics;
+    this.hullSolverOptions = options.hullSolver;
     this.start = options.start ?? 0;
     this.seaOffset = options.seaOffset ?? 0;
     if (!Number.isFinite(this.start) || !Number.isFinite(this.seaOffset))
@@ -456,17 +475,45 @@ export class ShipRide {
     out.set([p[0], p[1], p[2], q[0], q[1], q[2], q[3], bow[0], bow[1]], at);
   }
 
-  /** What makes this ride, for a bake's key: the hulls, loading, courses, sea, start and offset. */
+  /**
+   * What makes this ride, for a bake's key, and nothing else: {@link RIDE_SOLVER_VERSION}; the sea (its waves at the start,
+   * density, depth and its own `keyParts`); the rigid world's settings (gravity, step, substeps, passes and solver); the
+   * hull solver's settings; and per ship the hull's offsets (its geometry, so its volume), mass, centre of gravity, GM,
+   * radii of gyration, manoeuvring model, hull settings, course, speed and start. A model's materials, textures, normals,
+   * UVs, node names and parts outside the hull never reach it, so a paint-only re-export keeps every bake. A setting it
+   * cannot read whole (a function, a class instance, a NaN, a sea with no `keyParts`) is refused, never skipped.
+   */
   keyParts(): (number | string | ArrayLike<number>)[] {
+    if (typeof this.sea.keyParts !== 'function')
+      throw rideError(
+        "A ride bake's key cannot read this sea: it has no keyParts() naming what shapes it past its waves. Ride a SpectralSea, or give the sea one.",
+      );
     const waves = new Float32Array(4 * this.sea.waveCount);
     const count = this.sea.waveComponents(this.start + this.seaOffset, waves);
+    const p = this.physics;
     const parts: (number | string | ArrayLike<number>)[] = [
       'ship-ride',
+      RIDE_SOLVER_VERSION,
       this.start,
       this.seaOffset,
       this.sea.density,
       count,
       waves,
+      bakeKeyText(this.sea.stillDepth ?? null, 'the sea depth'),
+      ...this.sea.keyParts(),
+      bakeKeyText(
+        {
+          gravity: p.gravity,
+          step: p.fixedTimestep,
+          substeps: p.substeps,
+          iterations: p.iterations,
+          fidelity: p.fidelity,
+          lengthUnit: p.lengthUnit,
+          solver: p.solver,
+        },
+        'the physics settings',
+      ),
+      bakeKeyText(this.hullSolverOptions ?? {}, 'hullSolver'),
     ];
     for (const r of this.riding)
       parts.push(
@@ -479,8 +526,9 @@ export class ShipRide {
         r.options.heading,
         r.options.speed,
         r.options.position,
-        JSON.stringify(r.options.gyration ?? {}),
-        JSON.stringify(r.options.hull ?? {}),
+        bakeKeyText(r.options.gyration ?? {}, 'a ship gyration'),
+        bakeKeyText(r.options.manoeuvring ?? null, 'a ship manoeuvring model'),
+        bakeKeyText(r.options.hull ?? {}, 'a ship hull'),
       );
     return parts;
   }

@@ -7977,6 +7977,53 @@ the MMG manoeuvring model holds the heading and speed asked for.
   `decodeRideBake(bytes, ride)` reads them for a fresh ride of the same inputs, refusing bytes whose key is not that
   ride's. A ride on a real hull steps in about 0.7 s (the wetted surface's pressure over an 816-wave sea, about 7,000
   samples a step), so a 45 s shot bakes in about half an hour, once.
+- **What the key reads.** Only what changes the ride: `RIDE_SOLVER_VERSION` (the engine revision of the ride's
+  solvers), the sea (its waves at the start, density, depth and `SpectralSea.keyParts()`: order, choppiness, fold, look,
+  gravity, temperature and surface tension), the `Physics` settings (gravity, step, substeps, passes, solver), the
+  `hullSolver` settings, and per ship the hull's offsets (its geometry, so its volume), mass, centre of gravity, GM,
+  gyradii, manoeuvring model, hull settings, course, speed, start and the list at every frame. A model's materials,
+  textures, normals, UVs and a hull split into one primitive a material never reach it, so a paint-only re-export keeps
+  every bake (KB-RIDE-PAINTKEY1). It fails closed: a setting it cannot read whole (a function, a class instance, a NaN,
+  a sea with no `keyParts`, or one riding a current, varying across a grid or carrying a wake patch) throws a
+  RangeError rather than being left out, and `bakeKeyText` gives any bake the same canonical, fail-closed reading.
+
+```ts
+import {Physics} from 'margoengine/physics';
+import {SpectralSea} from 'margoengine/physics/sea';
+import {ShipRide, RIDE_SOLVER_VERSION, rideBakeKey} from 'margoengine/physics/ship-ride';
+await Physics.load();
+const waves = {
+  frequencies: Float64Array.from([0.08, 0.1, 0.12]),
+  directions: Float64Array.from([0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2]),
+  energy: Float64Array.from([0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]),
+  depth: Infinity,
+  density: 1025,
+};
+// A 60 x 10 m barge as a glTF-like model (20 floats a vertex, the position first), its hull in one node.
+const corners = [-30, -4, -5, 30, -4, -5, 30, 4, -5, -30, 4, -5, -30, -4, 5, 30, -4, 5, 30, 4, 5, -30, 4, 5];
+const indices = Uint32Array.from([0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5]);
+const painted = (paint: number) => {
+  const vertices = new Float32Array(8 * 20);
+  for (let v = 0; v < 8; v++) {
+    vertices.set(corners.slice(v * 3, v * 3 + 3), v * 20);
+    vertices.fill(paint, v * 20 + 3, v * 20 + 20); // normals, UVs and the rest: what a repaint re-exports
+  }
+  return {primitives: [{vertices, indices, node: {matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], name: 'Hull'}}]};
+};
+const keyOf = async (model: ReturnType<typeof painted>, more: {order?: 1 | 2} = {}) =>
+  rideBakeKey(
+    await ShipRide.create({
+      physics: new Physics(null, {fixedTimestep: 1 / 60}),
+      sea: new SpectralSea({waves, ...more}),
+      ships: [{model, draft: 3, heading: 90, speed: 2, position: [0, 0], parts: /^Hull$/}],
+    }),
+    {frames: 24},
+  );
+const key = await keyOf(painted(0));
+console.log(key === (await keyOf(painted(0.5)))); // true: a repaint keeps the bake
+console.log(key === (await keyOf(painted(0), {order: 2}))); // false: a second-order sea rides differently
+console.log(RIDE_SOLVER_VERSION >= 1); // true: the engine revision is in every key
+```
 
 ```ts
 import {Physics} from 'margoengine/physics';

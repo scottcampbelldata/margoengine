@@ -98,8 +98,6 @@ export function regularSea(SpectralSea, { amplitude, frequency, direction = 0, d
   const dir = Math.round((((direction % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / ((2 * Math.PI) / nd)) % nd;
   energy[bin * nd + dir] =
     (amplitude * amplitude) / 2 / (((frequencies[bin + 1] - frequencies[bin - 1]) / 2) * ((2 * Math.PI) / nd));
-  return {
-    sea: new SpectralSea({ waves: { frequencies, directions, energy, depth, density } }),
-    frequency: frequencies[bin],
-  };
+  const waves = { frequencies, directions, energy, depth, density };
+  return { sea: new SpectralSea({ waves }), frequency: frequencies[bin], waves };
 }

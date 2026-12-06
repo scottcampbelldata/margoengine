@@ -69,6 +69,55 @@ export function bakeKey(parts: readonly (number | string | ArrayLike<number>)[])
   return h.toString(16).padStart(16, '0');
 }
 
+/**
+ * A bake input's settings as one text for {@link bakeKey}: numbers exactly (shortest round-trip form, -0 as 0), strings,
+ * booleans and null, arrays and typed arrays item by item, and plain objects by sorted key, a key left `undefined` read as
+ * left out (the default). It fails closed: anything it cannot read whole (a function, a class instance such as a field
+ * or a solver, a NaN, a bigint, a symbol, a cycle) is refused with a RangeError naming where it sits, never dropped or
+ * read as null the way `JSON.stringify` would, so a setting a key cannot see never keeps a stale bake.
+ */
+export function bakeKeyText(value: unknown, name = 'the input'): string {
+  const seen = new Set<object>();
+  const text = (v: unknown, at: string): string => {
+    if (v === undefined) return 'u';
+    if (v === null) return 'n';
+    if (typeof v === 'number') {
+      if (Number.isNaN(v)) throw bakeError(`A bake key cannot read ${at}: it is NaN. Pass a number.`);
+      return `d${v === 0 ? 0 : v}`;
+    }
+    if (typeof v === 'boolean') return v ? 't' : 'f';
+    if (typeof v === 'string') return `s${JSON.stringify(v)}`;
+    if (typeof v !== 'object')
+      throw bakeError(
+        `A bake key cannot read ${at}: it is a ${typeof v}. Pass numbers, strings, booleans, arrays and plain objects.`,
+      );
+    if (seen.has(v)) throw bakeError(`A bake key cannot read ${at}: it holds itself.`);
+    seen.add(v);
+    let out: string;
+    if (Array.isArray(v)) out = `[${v.map((x, i) => text(x, `${at}[${i}]`)).join(',')}]`;
+    else if (ArrayBuffer.isView(v) && !(v instanceof DataView)) {
+      const items = v as unknown as ArrayLike<unknown>,
+        parts: string[] = [];
+      for (let i = 0; i < items.length; i++) parts.push(text(items[i], `${at}[${i}]`));
+      out = `[${parts.join(',')}]`;
+    } else {
+      const proto: unknown = Object.getPrototypeOf(v);
+      if (proto !== Object.prototype && proto !== null)
+        throw bakeError(
+          `A bake key cannot read ${at}: it is a ${(proto as { constructor?: { name?: string } })?.constructor?.name ?? 'class'} object, whose state a key cannot see. Pass plain settings.`,
+        );
+      const o = v as Record<string, unknown>,
+        keys = Object.keys(o)
+          .filter((k) => o[k] !== undefined)
+          .sort();
+      out = `{${keys.map((k) => `${JSON.stringify(k)}:${text(o[k], `${at}.${k}`)}`).join(',')}}`;
+    }
+    seen.delete(v);
+    return out;
+  };
+  return text(value, name);
+}
+
 /** A bake checked: the numbers whole and in range, the data of the size the header gives. */
 export function poseBake(bake: Omit<PoseBakeData, 'version'> & { version?: number }): PoseBakeData {
   const version = bake.version ?? POSE_BAKE_VERSION;

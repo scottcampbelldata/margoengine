@@ -12932,6 +12932,10 @@ Legacy eased terrain effects, calibrated field runout and additional native part
 
 The optional seakeeping entry is 24,518 B gzip with a 25,254 B ceiling. Core and Stage gain zero bytes.
 
+### Ship ride bake keys (`@margoengine/physics/ship-ride`, KB-RIDE-PAINTKEY1)
+
+`rideBakeKey` hashes only what changes a ride: `RIDE_SOLVER_VERSION`, the sea (its waves at the start, density, depth and `SpectralSea.keyParts()`), the `Physics` settings (gravity, step, substeps, passes, solver), the `hullSolver` settings, and per ship the hull's offsets, mass, centre of gravity, GM, gyradii, manoeuvring model, hull settings, course, speed and the list at each frame. A model's materials, textures, normals and UVs, and fittings outside `parts`, never reach it. Limits: a sea that rides a current, varies across a grid or carries a wake patch cannot be keyed and is refused, as is a custom sea with no `keyParts()`; options holding functions or class instances are refused (`bakeKeyText`). The key reads the hull through its offsets table, so a re-export that moves the hull's vertices (a remesh, another triangulation crossing a station or waterline) changes it, as it changes the ride. `RIDE_SOLVER_VERSION` is bumped by hand with any change to what a ride computes; `tests/ship-ride.test.js` pins a 48-frame ride's words (to a micrometre) per revision so a missed bump fails. Other bodies in the ride's `Physics` are not keyed: the ships carry no colliders, so nothing else touches them.
+
 ### Steady ship waves by panels (`@margoengine/physics/ship-waves`, SEA-04 point 1a)
 
 `steadyShipWaves` has two tiers behind its `surface` option. The default, `'linear'`, linearizes the free surface

@@ -19,6 +19,8 @@ import {
   encodePoseBake,
   headingRotation,
   readHull,
+  RIDE_SOLVER_VERSION,
+  bakeKeyText,
 } from '../dist/ship-ride.js';
 import { slamStations } from '../dist/seakeeping.js';
 import { LAKER, aperturedModel, lakerModel, regularSea } from './ship-ride-hull.js';
@@ -409,4 +411,117 @@ test('KB-RIDE-FITTINGKEY1: a ride read from its hull parts keys only the hull, s
   // The hull read from its parts is the hull's own length.
   const read = readHull(withPole(6), { forward: [-1, 0, 0], draft: LAKER.draft, parts });
   assert.ok(Math.abs(read.length - LAKER.length) < 0.5, `${read.length} m`);
+});
+
+test('KB-RIDE-PAINTKEY1: a paint-only re-export keeps the ride key; the hull, mass, sea, solvers and engine revision move it', async () => {
+  // The Fitzgerald GLB re-exported for an anchor material and a transom paint threw away every ShipRide bake (about 50
+  // minutes each). The key reads the hull's geometry only: a hull split into one primitive a material (corners duplicated
+  // along the seam, triangles in another order), new normals and UVs, and a renamed material keep it.
+  const hull = model.primitives[0],
+    sea = regularSea(SpectralSea, { amplitude: 0.5, frequency: 0.1 }).sea,
+    options = { rate: { num: 24, den: 1 }, frames: 4 },
+    key = async (m, ship = {}, extra = {}, s = sea) =>
+      rideBakeKey(await ride(s, { model: m, ...ship }, extra), options),
+    kept = await key(model);
+  const tris = hull.indices.length / 3,
+    split = (from, to) => {
+      // One primitive of triangles [from, to), its own copy of every corner, the triangles reversed in order and each
+      // one's corners rotated (the same winding), the other 17 floats of a vertex (normal, UV, tangent) painted anew.
+      const v = [],
+        idx = [];
+      for (let t = to - 1; t >= from; t--)
+        for (const c of [1, 2, 0]) {
+          const k = hull.indices[t * 3 + c] * 20;
+          v.push(hull.vertices[k], hull.vertices[k + 1], hull.vertices[k + 2]);
+          for (let f = 3; f < 20; f++) v.push(Math.sin(f * 7.1 + k));
+          idx.push(idx.length);
+        }
+      return {
+        vertices: Float32Array.from(v),
+        indices: Uint32Array.from(idx),
+        node: hull.node,
+        material: { name: `paint ${from}` },
+      };
+    },
+    half = Math.floor(tris / 3);
+  const repainted = { primitives: [split(half, tris), split(0, half)] };
+  assert.equal(await key(repainted), kept, 'a hull split by material, its corners duplicated and repainted');
+  // What rides still moves it: the hull, her mass, her inertia, the sea, the solvers and the engine revision.
+  const wider = {
+    primitives: [{ ...hull, vertices: Float32Array.from(hull.vertices, (x, i) => (i % 20 === 2 ? x * 1.002 : x)) }],
+  };
+  assert.notEqual(await key(wider), kept, 'a hull 0.2 percent wider');
+  assert.notEqual(await key(model, { draft: LAKER.draft + 0.05 }), kept, 'more mass: a deeper draught');
+  assert.notEqual(await key(model, { metacentricHeight: GM + 0.1 }), kept, 'another centre of gravity');
+  assert.notEqual(await key(model, { gyration: { roll: 9 } }), kept, 'another roll inertia');
+  assert.notEqual(
+    await key(model, {}, {}, regularSea(SpectralSea, { amplitude: 0.6, frequency: 0.1 }).sea),
+    kept,
+    'a higher sea',
+  );
+  // Before KB-RIDE-PAINTKEY1 these kept the key, so a ride baked on another sea or solver was read back as this one's.
+  const linear = regularSea(SpectralSea, { amplitude: 0.5, frequency: 0.1 }),
+    settings = (more) => new SpectralSea({ waves: linear.waves, ...more });
+  assert.equal(await key(model, {}, {}, settings({})), kept, 'the same sea made again');
+  assert.notEqual(await key(model, {}, {}, settings({ order: 2 })), kept, 'a second-order sea');
+  assert.notEqual(await key(model, {}, {}, settings({ choppiness: 1 })), kept, 'a choppy sea');
+  assert.notEqual(await key(model, {}, {}, settings({ look: { steepness: 1.2 } })), kept, 'a steeper look');
+  assert.notEqual(await key(model, {}, { hullSolver: { slamming: true, greenWater: false } }), kept, 'slamming on');
+  assert.notEqual(
+    await key(model, {}, { physics: new Physics(null, { fixedTimestep: 1 / 60, gravity: [0, -9.8, 0] }) }),
+    kept,
+    'another gravity',
+  );
+  assert.notEqual(
+    await key(model, {}, { physics: new Physics(null, { fixedTimestep: 1 / 60, substeps: 4 }) }),
+    kept,
+    'other substeps',
+  );
+  const r = await ride(sea, { model });
+  assert.ok(
+    r.keyParts().includes(RIDE_SOLVER_VERSION) && r.keyParts()[1] === RIDE_SOLVER_VERSION,
+    'the engine revision is keyed',
+  );
+  // Fails closed: a setting the key cannot read whole is refused, never dropped (JSON.stringify read a function as
+  // nothing and a NaN as null).
+  await assert.rejects(
+    async () => key(model, {}, { hullSolver: { slamming: false, greenWater: false, note: () => 0 } }),
+    /bake key cannot read hullSolver.note/,
+  );
+  await assert.rejects(
+    async () => key(model, { hull: { course: {}, note: NaN } }),
+    /bake key cannot read a ship hull.note/,
+  );
+  const bare = regularSea(SpectralSea, { amplitude: 0.5, frequency: 0.1 }).sea;
+  bare.keyParts = undefined;
+  await assert.rejects(async () => key(model, {}, {}, bare), /cannot read this sea/, 'a sea with no keyParts');
+  const wake = settings({ patches: [{ sample: () => ({ height: 0, normal: [0, 1, 0], velocity: [0, 0, 0] }) }] });
+  await assert.rejects(async () => key(model, {}, {}, wake), /cannot read this sea/, 'a sea with a patch');
+  assert.throws(() => bakeKeyText({ a: new Map() }), /Map object/);
+  assert.equal(
+    bakeKeyText({ b: [1, -0], a: 'x', c: undefined }),
+    bakeKeyText({ a: 'x', b: [1, 0] }),
+    'key order and left-out keys',
+  );
+});
+
+test('KB-RIDE-PAINTKEY1: the ride a solver revision gives is pinned, so a change to what a ride computes bumps RIDE_SOLVER_VERSION', async () => {
+  // A bake's key names the engine revision that rode it. If HullSolver, ShipSolver, the rigid coupling or ship-ride
+  // itself starts giving another ride, this digest moves: bump RIDE_SOLVER_VERSION (so every stored bake is rebaked, never
+  // read as the new engine's) and pin the new digest with it. Words are rounded to a micrometre (and micro-units) so the
+  // pin holds on every machine for the same engine.
+  const pinned = { 1: '8b38f5024182e9fa' };
+  const r = await ride(
+    regularSea(SpectralSea, { amplitude: 1.5, frequency: 0.08, direction: 0.6 }).sea,
+    { heading: 141, speed: 7, position: [100, -40] },
+    { start: 12, seaOffset: 3600, hullSolver: undefined },
+  );
+  const b = bakeRide(r, { rate: { num: 24, den: 1 }, frames: 48, deck: true }),
+    q = (a) => Array.from(a, (x) => Math.round(x * 1e6)),
+    digest = bakeKey([q(b.data.data), ...(b.decks ?? []).map((d) => (d ? q(d.depth) : 'none'))]);
+  assert.equal(
+    digest,
+    pinned[RIDE_SOLVER_VERSION],
+    `the ride changed under RIDE_SOLVER_VERSION ${RIDE_SOLVER_VERSION}: bump it in src/ship-ride/index.ts and pin ${digest} for the new revision`,
+  );
 });

@@ -85,6 +85,8 @@ export interface PoseBakeData {
 
 export const RIDE_EXTRA: readonly ['bowClearance', 'bowRelativeVelocity'];
 
+export const RIDE_SOLVER_VERSION = 1;
+
 export class RideBake {
     readonly data: PoseBakeData;
     readonly decks?: readonly (RideDeckTrack | null)[] | undefined;
@@ -147,6 +149,7 @@ export type RideSea = SeaSurface & {
     readonly waveCount: number;
     readonly stillDepth?: number;
     waveComponents(t: number, out: Float32Array): number;
+    keyParts?(): readonly (number | string | ArrayLike<number>)[];
 };
 
 export interface RideShipOptions extends HullReadOptions {
@@ -209,6 +212,8 @@ export interface ShipRideOptions {
 export type Vec3 = [number, number, number];
 
 export function bakeKey(parts: readonly (number | string | ArrayLike<number>)[]): string;
+
+export function bakeKeyText(value: unknown, name?: string): string;
 
 export function bakeRide(ride: ShipRide, options: BakeRideOptions): RideBake;
 

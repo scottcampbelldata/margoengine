@@ -56,6 +56,7 @@ import { philox } from '@margoengine/math/random';
 import { LineSink, type LoadLines } from '../loads/debug-lines.js';
 import { bandWidth, jonswap, oneLessExp, peakFrequency, significantHeight, wavenumber } from '../waves/spectral.js';
 import { loadSeaKernel, SEA_BATCH, SEA_OUT, type SeaKernel, type SeaNativeWork } from './surface-kernel.js';
+import { bakeKeyText } from '../ship-ride/bake-format.js';
 
 export type { SeaNativeWork, SeaNativeWorkerWork } from './surface-kernel.js';
 
@@ -695,6 +696,37 @@ export class SpectralSea implements SeaSurface {
   /** Density of the water, kg/m^3 (the spectrum's: about 1000 fresh, 1025 sea; 0 on land). */
   get density(): number {
     return this.waterDensity;
+  }
+
+  /**
+   * What shapes this sea past the linear waves `waveComponents` gives, for a bake's key (`@margoengine/physics/ship-ride`
+   * `rideBakeKey`): its order, choppiness, fold, look, gravity, water temperature, surface tension, depth and density, so
+   * a sea made steeper, second order or choppy keys apart from the linear one. A sea that rides a current, varies across
+   * a grid or carries patches (a wake) holds state no key can read, and is refused (RangeError) rather than keyed without
+   * it.
+   */
+  keyParts(): string[] {
+    if (this.current !== undefined || this.patches.length || this.grid)
+      throw new RangeError(
+        'A bake key cannot read this sea: a current, a spectrum across a grid or patches (a wake) hold state outside its settings. Bake the ride on a sea of one spectrum.',
+      );
+    return [
+      'sea',
+      bakeKeyText(
+        {
+          order: this.waveOrder,
+          choppiness: this.chop,
+          fold: this.folds,
+          look: this.seaLook ?? null,
+          gravity: this.g,
+          temperature: this.temperature,
+          surfaceTension: this.tension,
+          depth: this.depth,
+          density: this.waterDensity,
+        },
+        'the sea',
+      ),
+    ];
   }
 
   /**

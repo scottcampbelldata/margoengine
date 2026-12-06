@@ -13675,3 +13675,12 @@ The optional creative/planet package uses the platform's bitmap decoder when pre
 The glTF physics importer associates a single own-mesh hull with its live body. Picture verification borrows the collider instead of registering a fixed copy. The binder checks the committed solver transform against the visible node, watches every step for CCD evidence and still checks authored support witnesses and posed intersections. Tests in `packages/gltf/test/live-rigid-boundary.test.js` cover one collider per body, detached render poses, replacement geometry, missing sweeps and a committed swept pose. This uses the existing conservative advancement, documented in [Mirtich (1996)](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1996/7978.html) and [Tang, Kim and Manocha (2009)](https://pure.ewha.ac.kr/en/publications/csup2supa-controlled-conservative-advancement-for-continuous-coll-2/).
 
 For short solver steps, `ccdEveryStep` asks the rigid kernel to run the same conservative advancement on every awake CCD body that opts in. The Blender and glTF importers carry the option, so production checks can read actual sweep evidence without a shot callback. The regression covers a short turn and continued default threshold behaviour. The default kernel replay hashes are unchanged.
+
+## Ship ride bake keys fail closed (section 5 supplement, 2026-12-06, KB-RIDE-PAINTKEY1)
+
+A stored ride bake (`@margoengine/physics/ship-ride`) is accepted only when its key matches the ride's inputs, so the
+key is a gate: it now names the engine revision (`RIDE_SOLVER_VERSION`), the sea's settings past its linear waves, and
+the rigid and hull solver settings, and it refuses any input it cannot read whole (`bakeKeyText`) instead of leaving it
+out. Evidence: `packages/physics/tests/ship-ride.test.js` (a repainted, material-split hull keeps the key; hull, mass,
+inertia, sea order, choppiness, look, slamming, gravity and substeps each move it; a function, a NaN, a keyless sea and a
+wake-patched sea are refused; a pinned 48-frame ride per revision). Missing: keying a sea on a current or across a grid.

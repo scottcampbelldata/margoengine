@@ -71,6 +71,7 @@ export class SpectralSea implements SeaSurface {
     get waveCount(): number;
     get stillDepth(): number;
     get density(): number;
+    keyParts(): string[];
     static load(options: SpectralSeaOptions, native?: SpectralSeaNativeOptions): Promise<SpectralSea>;
     readNativeWork(): SeaNativeWork | undefined;
     [Symbol.dispose](): void;

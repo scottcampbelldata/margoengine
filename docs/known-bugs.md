@@ -866,6 +866,28 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   bake the near rows (or, before the LOD starts, the full rows) go back.
 - **Regression:** `packages/scatter/test/textured-lod.test.js` ("the imposter bakes one plant").
 
+### Fixed 2026-12-06: a ship ride's bake key missed the sea's settings, the solvers' settings and the engine revision, and dropped what it could not read (KB-RIDE-PAINTKEY1, physics ship-ride)
+
+- **Repro (before)**: two rides of one hull on a `SpectralSea` of the same spectrum, one of `order: 2` (or `choppiness:
+  1`, or `look: {steepness: 1.2}`), or with `hullSolver: {slamming: true}`, or on a `Physics` of another gravity or
+  substeps, or after a solver change in the engine: `rideBakeKey` gave the same key, so `decodeRideBake` accepted a bake
+  of another ride. A hull option holding a function or a NaN keyed as if it were left out (`JSON.stringify`). A
+  paint-only re-export of the Fitzgerald GLB (anchor material, transom paint) kept her key only because the film named
+  her hull parts (KB-RIDE-FITTINGKEY1); nothing proved a material split of the hull itself kept it.
+- **Cause**: `ShipRide.keyParts` read the sea through `waveComponents` alone (the linear waves), never the settings
+  that change its surface and pressure past them, nor the `Physics` and `hullSolver` settings, the `manoeuvring` model
+  or the engine revision, and it read option objects with `JSON.stringify`, which drops functions and turns NaN into
+  null.
+- **Fix**: the key reads exactly what changes the ride: `RIDE_SOLVER_VERSION` (bumped with any change to what a ride
+  computes, guarded by a pinned ride digest), the sea's waves, density, depth and `SpectralSea.keyParts()` (order,
+  choppiness, fold, look, gravity, temperature, surface tension), the `Physics` settings, the `hullSolver` settings, and
+  per ship the hull offsets, mass, centre, GM, gyradii, manoeuvring model, hull settings, course and speed. Options are
+  read by `bakeKeyText`, canonical and fail closed: a function, class instance, NaN, cycle, a sea with no `keyParts`, or
+  a sea on a current, across a grid or with a wake patch throws. Materials, textures, normals, UVs and a hull split by
+  material never reach the key. Every stored ride bake keys anew once with this change (the revision joins the key).
+  Tests: `packages/physics/tests/ship-ride.test.js` ("KB-RIDE-PAINTKEY1: a paint-only re-export keeps the ride key ...",
+  "KB-RIDE-PAINTKEY1: the ride a solver revision gives is pinned ...").
+
 ### Fixed 2026-11-30: every cosmetic re-export of the Fitzgerald model threw away her ride bakes (KB-RIDE-FITTINGKEY1, examples, physics)
 
 - **Repro**: re-export the ship GLB with only a new anchor or transom material: the page's ride key moved (fz001
