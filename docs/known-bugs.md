@@ -35607,3 +35607,13 @@ The [MARIN comparison](limits.md#hydro-01-native-stages-and-marin-dam-break-comp
 - **Cause:** lit particles had no scattering path: `lights` shades each billboard as an opaque ball with the clustered BRDF, which sends almost nothing toward an eye looking into the light, while water drops scatter in a sharp forward Mie peak.
 - **Fix:** `lit.lamps` takes the `Clustered` and adds `lampScatter` of `shared/lamp-scatter.js` per pixel, the two-lobe Henyey-Greenstein phase and the lamps' falloff and cones used for snow, with `lampPhase` (default `SPRAY_PHASE`) and `lampAlbedo` (default 1) read every frame. Not yet judged on a rendered Fitzgerald frame.
 - **Regression:** `packages/vfx/test/lit-lamps.test.js`, and the lamp rows of `packages/vfx/test/lit-check.mjs` (real GPU).
+
+## KB-WEAR-LOAD1: kit wear masks show as a tint when loaded (2026-12-06)
+
+Repro: build a vehicle with `@margoengine/vehicles/kit` `buildVehicle`, load its `.glb` with `@margoengine/gltf` and draw
+it: the base colour is multiplied by COLOR_0, so grime (red channel) tints the paint red and fade (alpha) is ignored.
+Cause: COLOR_0 carries the wear masks (r grime, g wear, b soot, a fade), and no load step installs the scan layers that
+read them; `wearLayers(substrate, maps)` builds them and `layered()` stops the tint once a layer reads a vertex channel,
+but nothing calls it for a loaded asset. Fix: a load-time step in `@margoengine/vehicles` that reads each material's
+`extras.substrate`, loads the `WEAR_SCANS` maps (map, normal, height) and installs `layered({ layers })`, checked on real
+frames on the dev PC in the whole-scene integration job.

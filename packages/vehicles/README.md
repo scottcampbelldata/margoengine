@@ -187,8 +187,11 @@ console.log(findings.map((f) => f.code)); // ['wear-clean']
   (Rivara 1984), sharing each midpoint, so it leaves no T-junction; the test caboose's LOD0 is about 236,000 triangles.
 - `libraryPart` gives a part one substrate (the one with most triangles), so a part of wood and iron wears as its main
   material; split such a part in the library to wear each material on its own.
-- A plain glTF viewer multiplies the base colour by COLOR_0 and shows the masks as a tint; Margo's loader reads them as
-  masks.
+- COLOR_0 holds masks, not colour. Nothing applies the scan layers at load yet: until a material carries
+  `layered({ layers: wearLayers(substrate, maps) })` (the substrate is in each material's `extras`), Margo, like any
+  glTF viewer, multiplies the base colour by COLOR_0 and shows the masks as a tint. With the layers installed,
+  `layered()` stops the tint. Pass each scan's `map`, `normalMap` and `heightMap` only: grime and soot share one scan,
+  so the four layers use 8 textures, within `layered()`'s 9.
 
 ## Sources
 
