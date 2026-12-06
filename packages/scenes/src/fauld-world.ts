@@ -765,7 +765,7 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
     // props stand on the changed ground.
     if (era === '1944') {
       const base = height,
-        [dig, { GroundChange }, { FAULD_DUSTFALL_GRID: sand }, { FAULD_DUSTFALL_FINES_GRID: silt }] = await Promise.all(
+        [dig, { GroundChange, strataShares }, { FAULD_DUSTFALL_GRID: sand }, { FAULD_DUSTFALL_FINES_GRID: silt }] = await Promise.all(
           [
             fauldDig(FAULD_BLASTS, 9.80665, { height: base }),
             import('@margoengine/terrain/ground-change'),
@@ -925,7 +925,7 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
         // soil the crater event lays over its bowl, GroundChange's `soil`), the red-brown mudstone where it has none.
         // The clods are twelve baked angular lumps of broken marl (bake_marl.py), light and nearly neutral so the tint
         // reads true (their base colour's mean, `albedo` below, is divided back out), dealt round in turn.
-        const [{ drawSpoil }, ...variants] = await Promise.all([
+        const [{ drawSpoil, spoilHeaps }, ...variants] = await Promise.all([
             import('@margoengine/vfx/debris'),
             ...FAULD_ROCK_MODELS.clods.map(open),
           ]),
@@ -951,17 +951,28 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
             setColorAt: (i: number, c: ArrayLike<number>) =>
               sets[i % k]!.setColorAt(Math.floor(i / k), Array.from(c) as never),
           },
-          soil = change.look.soil,
-          mudstone = [0.36, 0.2, 0.14],
           // The marl's base colour, measured over its maps' painted texels: 0.855 in sRGB, 0.70 linear.
-          albedo = 0.7;
+          albedo = 0.7,
+          // Each clod is the bed it came from: the cut soil, the red mudstone, the green-grey band, the gypsum's pale
+          // nodules, each by its share of the bowl the blast dug (strataShares), its colour over the marl's albedo.
+          sources = strataShares(FAULD_STRATA, change.look.soil, dig.event.depth!).map(({ color, share }) => ({
+            color: color.map((c) => Math.min(1, c / albedo)),
+            share,
+          }));
         // The spoil settled on the crater as it stands: what landed on its walls steeper than wet clay's repose
         // (LOW_SPEED_GROUNDS.wetClay, 25.5 degrees, Pre-Gondola I Bravo's final wall) slid to the benches and the floor.
-        const { settleSpoil, LOW_SPEED_GROUNDS } = await import('@margoengine/physics/crater'),
+        const { largestRemnant, settleSpoil, LOW_SPEED_GROUNDS } = await import('@margoengine/physics/crater'),
           // Settled, it heaps at repose: the talus of clods and rubble at each wall's foot. The crater's own profile is
           // the apparent crater, after its fallback came down, so the settled spoil is drawn on it, not laid again as
           // ground (that counted the fallback twice and filled the bowl).
-          spoil = settleSpoil(dig.spoil, height, LOW_SPEED_GROUNDS.wetClay.repose);
+          spoil = settleSpoil(dig.spoil, height, LOW_SPEED_GROUNDS.wetClay.repose),
+          // A fragment that strikes fast enough to break into debris (its largest piece under the eighth that the
+          // halved clods stand for: largestRemnant, Benz and Asphaug 1999) lies as a heap of it at wet clay's repose,
+          // not as clods: far out, the large fragments; near the rim, where they land slowly, they stay whole.
+          shatter = { shatters: (size: number, speed: number) => largestRemnant(size, speed) < 0.125, least: 1 },
+          heaps = spoilHeaps(spoil, shatter, 1944);
+        if (heaps.length)
+          change.add({ kind: 'heaps', heaps, repose: LOW_SPEED_GROUNDS.wetClay.repose, roughness: 0.6 });
         // The clods under the instances' cut lie on the ground as fine rubble (GroundChange.setRubble), so the ground
         // between the drawn clods reads as broken spoil, not smooth soil.
         const draw = (camera?: readonly [number, number, number]) => {
@@ -972,11 +983,9 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
               // The camera stands on clear ground: no clod within 3 m of it fills the lens.
               clear: 3,
               meshSize: 1,
-              color: (x, z) => {
-                const share = Math.min(1, Math.max(0, change.sample(x, z, FAULD_SETTLED).soil));
-                return [0, 1, 2].map((j) => Math.min(1, (share * soil[j]! + (1 - share) * mudstone[j]!) / albedo));
-              },
+              sources,
               seed: 1944,
+              shatter,
               ...(camera ? { camera } : {}),
             });
             change.setRubble({
