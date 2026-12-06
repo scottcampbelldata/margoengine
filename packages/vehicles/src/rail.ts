@@ -314,6 +314,14 @@ export interface RailBodyReport {
   readonly pier: number;
 }
 
+
+/**
+ * The running board's width, metres: 0.64 m, so a library walk section (24 in, 0.61 m wide, its saddles at its edges)
+ * bears on the board across its whole width.
+ */
+export const RUNNING_BOARD = 0.64;
+/** The length of a roof walk end section, metres: 8 ft (2.44 m), the `roof_walk` socket at its middle. */
+export const WALK_SECTION = 2.44;
 /**
  * Builds the body of a rail car from its spec: the shell pieces (LOD0 with beaded boards, lower LODs flat), sockets for
  * the library parts and lettering panels, and its margo-rail-spec v2 (checked by readRailSpec).
@@ -434,8 +442,10 @@ export function railBody(json: unknown): VehicleBody & { readonly report: RailBo
     }
   const roofAt = (z: number) => heightAt(half, z);
   if (b.runningBoard ?? b.roof === 'gable') {
-    trim.box([-L - 0.05, top - 0.005, -0.25], [L + 0.05, top + 0.035, 0.25]);
-    for (let x = -L + 0.4; x < L; x += 1.2) trim.box([x - 0.04, roofAt(0.25) - 0.02, -0.22], [x + 0.04, top, 0.22]); // saddles
+    // RUNNING_BOARD wide, so a library walk section (2 ft wide, its saddles at its edges) bears on it end to end.
+    const h = RUNNING_BOARD / 2;
+    trim.box([-L - 0.05, top - 0.005, -h], [L + 0.05, top + 0.035, h]);
+    for (let x = -L + 0.4; x < L; x += 1.2) trim.box([x - 0.04, roofAt(h) - 0.02, 0.03 - h], [x + 0.04, top, h - 0.03]); // saddles
   }
   // Cupola: a boarded box on the roof with windows on all sides and its own bow roof.
   if (b.cupola) {
@@ -530,7 +540,10 @@ export function railBody(json: unknown): VehicleBody & { readonly report: RailBo
     sockets[`brake_${name}`] = P ? { at: [xEnd - e * 0.12, floor, W - 0.35], forward: [e, 0, 0] } : { at: [e * (L + 0.08), eaves - 1.0, W - 0.35], forward: [e, 0, 0] };
     sockets[`lamp_${name}`] = { at: [e * (L + 0.02), eaves - 0.25, W - 0.12], forward: [e, 0, 0] };
   }
-  if (b.runningBoard ?? b.roof === 'gable') sockets.roof_walk = { at: [L - 0.3, top + 0.035, 0], forward: [1, 0, 0] };
+  // The centre of the end walk section on the board (KB-RAILBODY-ROOFWALK1): an 8 ft section ending flush with the
+  // board's end, so its ladder drops past the end of the car; before, it stood 0.3 m in and hung its ladder 1 m out.
+  if (b.runningBoard ?? b.roof === 'gable')
+    sockets.roof_walk = { at: [L + 0.05 - WALK_SECTION / 2, top + 0.035, 0], forward: [1, 0, 0] };
   if (b.smokejack !== undefined) sockets.smokejack = { at: [b.smokejack, roofAt(0.35), 0.35] };
   const band = passenger ? { y: headY + 0.12, h: Math.max(0.2, eaves - 0.14 - headY - 0.12) } : { y: floor + (eaves - floor) * 0.55, h: 0.45 };
   const panels = {

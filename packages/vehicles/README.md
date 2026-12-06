@@ -118,7 +118,8 @@ sourced `dims` and its `body` description and hands `buildVehicle` the pieces, s
   (`doorWidth`) are fixed, piers share the rest of the length. A rule that does not fit is refused with the numbers.
 - **Sockets** for library parts: `truck_front`/`truck_rear` (at `truckHeight`, the truck part's rail-to-bolster
   height), `coupler_*`, `step_*`, `grab_*`, `brake_*`, `lamp_*` (left side, mirror them), `brake_rigging`,
-  `roof_walk`, `smokejack`.
+  `roof_walk` (the middle of an 8 ft end walk section, `WALK_SECTION`, ending flush with the running board, which is
+  `RUNNING_BOARD` 0.64 m wide so a 24 in library section bears on it), `smokejack`.
 - **Rail spec**: masses, truck centres, wheelbase and wheel radius keep their dims' kind and source; `sprungMass` is the
   tare less the trucks and wheelsets. Suspension, damping, brake torque, conicity and centre height the spec does not
   give are `assumed` with their reasoning: the body bounces at `RAIL_RIDE` (passenger 1.2 Hz, freight 2.5 Hz) with the

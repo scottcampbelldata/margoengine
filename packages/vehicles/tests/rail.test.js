@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { readRailSpec } from '@margoengine/physics/rail';
 import { buildVehicle } from '../dist/kit.js';
-import { railBody, solveRhythm } from '../dist/rail.js';
+import { RUNNING_BOARD, WALK_SECTION, railBody, solveRhythm } from '../dist/rail.js';
 import { testParts } from './fixtures/test-caboose.js';
 
 const spec = (id) => JSON.parse(readFileSync(new URL(`../specs/rail/${id}.vehicle.json`, import.meta.url), 'utf8'));
@@ -105,3 +105,17 @@ for (const id of ['oldwest-coach', 'oldwest-baggage', 'oldwest-caboose', 'oldwes
       if (Math.abs(Math.abs(roof[k + 2]) - W) < 1e-9 && Math.abs(roof[k + 1] - eaves) < 1e-9) lip++;
     assert.ok(lip >= 4, `the roof's level edge meets the wall on both sides (${lip} vertices)`);
   });
+
+test('oldwest-boxcar: the roof walk end section bears on the running board and ends flush with it (KB-RAILBODY-ROOFWALK1)', () => {
+  const body = railBody(spec('oldwest-boxcar')),
+    [x, y, z] = body.sockets.roof_walk.at,
+    L = spec('oldwest-boxcar').dims.bodyLength.value / 2;
+  assert.equal(z, 0);
+  // The section (WALK_SECTION long, its saddles at 0.314 m, inside RUNNING_BOARD / 2) stands on the board top everywhere.
+  assert.ok(RUNNING_BOARD / 2 >= 0.314);
+  for (const dx of [-WALK_SECTION / 2, 0, WALK_SECTION / 2 - 0.01])
+    for (const dz of [-0.314, 0, 0.314])
+      assert.ok(Math.abs(cast(body, [x + dx, y + 0.1, dz], [0, -1, 0]) - 0.1) < 1e-9, `board under ${dx}, ${dz}`);
+  // Its far end is the board's end, past the end of the car, so the ladder it carries drops clear of the end wall.
+  assert.ok(Math.abs(x + WALK_SECTION / 2 - (L + 0.05)) < 1e-9);
+});

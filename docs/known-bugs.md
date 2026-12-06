@@ -35953,18 +35953,6 @@ The [MARIN comparison](limits.md#hydro-01-native-stages-and-marin-dam-break-comp
 - **Fix:** `lit.lamps` takes the `Clustered` and adds `lampScatter` of `shared/lamp-scatter.js` per pixel, the two-lobe Henyey-Greenstein phase and the lamps' falloff and cones used for snow, with `lampPhase` (default `SPRAY_PHASE`) and `lampAlbedo` (default 1) read every frame. Not yet judged on a rendered Fitzgerald frame.
 - **Regression:** `packages/vfx/test/lit-lamps.test.js`, and the lamp rows of `packages/vfx/test/lit-check.mjs` (real GPU).
 
-## KB-RAILBODY-ROOFWALK1: the boxcar's roof walk part hangs its ladder past the car end (2026-12-06)
-
-Repro: build `oldwest-boxcar` with `@margoengine/vehicles/rail` `railBody` and the 2026-12-06 rail parts batch, then
-audit it on two rails (`tools/shot/contact-audit.mjs`): `roof-walk_lod0` misses its attached contact (nearest vertex 27 mm
-from the running board). Cause: the library `roof_walk_and_ladder` is a 2.4 m walk section with its ladder 1.2 m along it
-(its `ladder_top` socket) and saddles 0.63 m apart, while `railBody` puts the `roof_walk` socket 0.3 m in from the end on
-top of its own 0.5 m running board: the saddles stand beside the board, not on it, and the ladder hangs 1 m past the
-car's end. Fix: a roof-walk socket that places the part by its ladder at the end wall and its saddles on the roof (the
-body drawing no running board of its own under it), with an audit test. The coach, baggage car and caboose hold every
-contact (KB-RAILBODY-SOCKETS1, fixed); until this is fixed the Old West consist job fails its per-frame contact check on
-the boxcar.
-
 ## KB-WEAR-LOAD1: kit wear masks show as a tint when loaded (2026-12-06)
 
 Repro: build a vehicle with `@margoengine/vehicles/kit` `buildVehicle`, load its `.glb` with `@margoengine/gltf` and draw
@@ -35986,3 +35974,30 @@ its up column is not +y by design, and its ground ring (the mesh's lowest level 
 meets the ground. Fix: the check takes a posed scatter's ring from the posed mesh's lowest points in world space and
 meets those with the terrain. `BiomeView` binds posed tiles like any other (`bindContacts`), so the check fails closed
 on them until then; the timber valley draws no fate.
+
+## KB-TRACK-CONTACTMODEL1: a generated track does not name its contact model, so rolling stock cannot target it (2026-12-06)
+
+Repro: `buildTrack(route, { era, id: 'rail_track' })` (`@margoengine/vehicles/track`), load it with a kit car whose trucks
+roll on `{ model: 'rail_track', surface: 'rail' }` and run the frame check: `Unresolved rolling contact for
+truck-front_lod0` (render job 20261206-133001541-kit-caboose-job, baseline 9875a4024c). Cause: the frame check names a
+model by its scene's `margo:contactModel`, else the loaded root's name; buildTrack writes the id only as the top node's
+name and in `asset.extras.track`, not as the scene's `margo:contactModel`, and a loaded model's root has no name. With
+the scene property added (checked on the laptop by rewriting the .glb's scene extras) the trucks resolve and meet the
+LOD0 rail heads; they still miss wherever the chunk under them is drawn at LOD1 or LOD2, whose rails carry no
+`margo:surface`. Fix (owner: the track generator): write `scenes[0].extras['margo:contactModel'] = id`, and give each
+chunk's lower-level rails the rail surface (or keep the rails of every chunk a vehicle stands on at LOD0).
+
+## KB-KIT-OVERLAP1: kit and rail-generator vehicles interpenetrate, so every frame of them fails the overlap check (2026-12-06)
+
+Repro: build any Old West car (`railBody` + the 2026-12-06 rail parts batch) or the kit test caboose and audit it on a
+track (`tools/shot/contact-audit.mjs`): the caboose lists 71 interpenetrating pairs, and the production frame check
+(`verifyPosedOverlap`, packages/shared/scene-contacts.js) throws on the first. Pair families: body pieces with each other
+(carbody with roof, doors, marker lamps; roof with smokejack and lamps; frame with ironwork, doors, trucks, brake
+rigging, couplers and steps; glass with trim); a library part's own meshes with each other (a part split by substrate
+into several bodies: truck, steps, brake rigging, hand brake, smokejack, marker); and the wheel treads with the rails
+(the flange's root inside the rail head's gauge corner). Cause: the body generator overlaps its pieces where they meet
+(the roof extruded from inside the walls, the frame's sills through the truck bolsters), parts are seated against the
+body only by their contact (KB-RAILBODY-SOCKETS1) with no clearance test, and a part's substrate meshes are separate
+colliders. The contact audit only began listing overlaps with 192ece3ed4. Needs a decision on how parts welded into one
+rigid vehicle are judged (one collider per rigid part, touching but never crossing faces), then a fix in
+`@margoengine/vehicles` (kit, rail) with the audit as its regression test.

@@ -11,6 +11,8 @@ export const RAIL_RIDE: Readonly<{
     freight: 2.5;
 }>;
 
+export const RUNNING_BOARD = 0.64;
+
 export interface RailBodyReport {
     readonly openings: readonly RhythmOpening[];
     readonly pier: number;
@@ -43,6 +45,8 @@ export interface RhythmOpening {
     readonly x0: number;
     readonly x1: number;
 }
+
+export const WALK_SECTION = 2.44;
 
 export function parseRailSpec(json: unknown): RailVehicleSpec;
 
