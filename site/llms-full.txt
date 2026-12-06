@@ -1380,7 +1380,7 @@ console.log(meshes.length);
 ## No bundler: an import map from a CDN
 
 Every entry is a plain ES module, so a page can load Margo straight from a CDN with an import map.
-`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,685 of them) to jsDelivr;
+`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,687 of them) to jsDelivr;
 copy it into the page, or only the lines your imports reach:
 
 ```html
@@ -6393,7 +6393,23 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
   mesh's highest vertices (the deck edge of the displacement mesh `readHull` closes at `depth`, default 1.5 x draught:
   pass the real depth for the real deck) and `reserve` from all its vertices, against the sea's surface; it gives no
   righting-arm curve. A ship wholly under keeps her MMG manoeuvring forces (the propeller and rudder as on the surface).
-  Not yet coupled: `HullGirderSolver` and `splitHull` (break-up), built next.
+- A ridden ship's `girder` (2026-12-06) is loaded each step by her weight (default her mass spread as her displacement
+  at her centre of gravity's height, so a still-water residue of a few percent of the section's strength remains from
+  the station steps: 4 percent on the test barge), the sea's pressure on each strip (`addSea`) and her floodwater, and
+  balanced by mass; no green water or slamming yet. Past her first break the whole is not loaded as one girder (a
+  broken hull's loads must come from each part's own motion), so exactly one break is reported until the ride splits
+  her (`splitHull`, next). A girder-bound opening opens when the edge nearest it breaks; one ship a ride may have them.
+  Making a capacity takes seconds (KB-GIRDER-CAPACITYTIME1).
+
+## Families and variants (`AssetVariants` in `@margoengine/gltf/scene`, 2026-12-06)
+
+- A stretch scales one object along one local axis about its origin: a section with details on its sides (windows, doors)
+  stretches them too. Keep rigid details as their own objects with `margo:shift`, or the change shows as wider windows.
+  There is no free-form deformation or lattice: the split between stretched and shifted is the asset's, not solved.
+- A parameter adds length along one axis; widths, heights and curves (a longer boiler that also tapers) are not parameters.
+- Option parts are hidden, not unloaded: every choice's geometry is in the file and its memory is paid at load.
+- A part with levels of detail is tagged on its group's parent; a declared joint is stretched or shifted through its
+  parent group only, since JointRig poses it from the file's rest pose.
 
 ## Joints as data (`JointRig`, `JointActuator` in `@margoengine/gltf/scene`, 2026-12-06)
 
@@ -6404,6 +6420,10 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
   A re-planned move that would carry past an end of the travel is held at the end, as a stop holds it.
 - Intent groups are given by the caller (a list or a /pattern/), or a part's own or LOD base name; an asset tag for them
   waits on FORMAT.md and the add-on. The `./scene` entry grew from 3,350 to 5,395 B gzip.
+- `ShipJoints` reads one propeller shaft a ship, as `ShipSolver` models one screw. The shaft turns at the revolutions
+  each step ran, set at once: the solver has no shaft inertia or engine response, so the drawn screw changes speed as
+  sharply as the telegraph does. A screw's blades are not drawn blurred at speed. A rudder whose declared range does not
+  hold the solver's rudder limit throws when the solver turns it past the stop.
 
 ## Scatter contact check (`@margoengine/scatter/contact-check`, 2026-12-05)
 
@@ -19862,6 +19882,30 @@ until it is fixed. Entries are newest first. A heading starts with the state (Op
 an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the regression test that keeps it fixed.
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
+
+### Fixed 2026-12-06: every CompartmentWater failed at attach, "Mesh normals must be non-zero" (KB-WATER-COMPNORMALS1, water)
+
+- **Repro:** the water README's flooded compartments example (`npm run check:readme-run -- --packages=water`), or any
+  `CompartmentWater.attach(engine, { compartments: [hold] })`: RangeError "Mesh normals must be non-zero".
+- **Cause:** CompartmentWater gave each compartment's closed mesh to ClipCaps as a mesh geometry with every normal zero.
+  The stencil counter never shades, but `@margoengine/materials` refuses a mesh vertex with no normal, so no hold could
+  be drawn.
+- **Fix:** the counter's geometry is the mesh's triangles, each with its own unit face normal; a triangle of zero area
+  (no normal, no fragments) is left out, and a mesh with no triangle of any area is refused by name. ClipCaps welds
+  equal positions before its closure check, so it is the same closed solid. Regression:
+  `packages/water/test/compartment-water.test.js`, "CompartmentWater attaches to an engine and shows the hold it was
+  given".
+- **Also found:** the README's production capture example used an `engine` and a `bed` it never made; it now builds a
+  one-node bed in memory and runs as written.
+
+### Open 2026-12-06: a hull girder capacity takes seconds to make (KB-GIRDER-CAPACITYTIME1, physics/hull-girder)
+
+- **Repro:** `hullGirderCapacity` of a 10 x 6 m box section of four unstiffened 8 mm plates (`{ frameSpacing: 0.9 }`, 214
+  elements): 81.6 s at the defaults (24 directions, 100 curvature steps), 22.3 s at 8 directions, 4.7 s at 8 directions
+  and 20 steps (workstation, 2026-12-06); 20 mm plates take a third of that.
+- **Cause:** not measured yet; the time grows with directions times curvature steps and with plate slenderness, so the
+  Smith path integration per element per step is the suspect. Speed work is deferred in the build phase, so it is logged.
+- **Workaround:** `ShipRide` girders take a `capacity` made once (an asset can cache it), or `directions` and `steps`.
 
 ### Fixed 2026-12-06: an animation channel with no node (KHR_animation_pointer) passed the library asset rule unread (KB-ASSET-POINTERKEY1, gltf)
 
@@ -56027,7 +56071,7 @@ A row marks an alias that forwards another package's entry with that entry in br
 (`margoengine/physics/liquid` and the rest) live in the water, vfx and ragdoll packages.
 
 <!-- entries:start -->
-1,842 entries, generated by `node scripts/umbrella.mjs` from the packages' exports.
+1,843 entries, generated by `node scripts/umbrella.mjs` from the packages' exports.
 
 [README continues: https://margoengine.com/llms/packages/margoengine.md]
 
@@ -59739,6 +59783,12 @@ import {parseAssetManifest, RAIL_KINDS} from 'margoengine/scenes/library';
 
 const coach = parseAssetManifest({format: 'margo-asset', version: 1, id: 'rhb-coach', parts: ['coach.glb'], meta: {kind: 'coach', era: [1929, 1960], gauge: 'metre', coupler: 'buffers-chain', spec: 'rail-spec.json', tags: ['alpine'], imperfection: {seed: 7, maintenance: 'fair'}}}, '/asset-library/rhb-coach');
 console.log(RAIL_KINDS.includes(coach.meta!.kind), coach.meta!.spec); // true '/asset-library/rhb-coach/rail-spec.json'
+```
+
+A manifest may list `variants`, named selections of the options and parameters the asset's glTF declares (its scene's `margo:variants`, applied by `@margoengine/gltf/scene` `AssetVariants`): `{"No. 12 (1931)": {"preset": "Series B (1931)", "lamps": "off"}}`. A named historical vehicle is then a row of its family's manifest, not a new build. `parseAssetManifest` checks their shape (an object of non-empty selections, each value a choice name or finite metres, `preset` a preset name); `assetVariant(manifest, name)` gives the selection to pass to `select`, and an unknown name throws `RangeError` naming those listed. Whether a choice or value is one the asset declares is checked by `AssetVariants` against the loaded asset.
+
+```ts
+import {assetVariant, parseAssetManifest} from 'margoengine/scenes/library';
 ```
 
 [README continues: https://margoengine.com/llms/packages/scenes.md]
