@@ -111,6 +111,12 @@ def source_model(path):
     bpy.ops.object.join()
     obj = bpy.context.active_object
     bpy.ops.object.shade_smooth()
+    # One atlas with no overlap, as a generator hands over: the sphere's and the cylinder's own UVs both fill 0-1, so
+    # one texel would hold the light of two surfaces.
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(island_margin=0.01)
+    bpy.ops.object.mode_set(mode="OBJECT")
     # A constant grey albedo lit by a sun, baked into the colour map: what a generator hands over.
     mat = bpy.data.materials.new("paint")
     mat.use_nodes = True
