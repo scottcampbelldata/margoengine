@@ -62,6 +62,18 @@ export type { RailBake, RailBakeOptions } from './bake.js';
 export { RAIL_EXAMPLE_CAR, RAIL_GAUGES, RAIL_HEAD_OFFSET } from './car.js';
 export type { RailAxleSpec, RailBogieSpec, RailCarSpec, RailCarState, RailGauge, RailWheelset } from './car.js';
 export type { RailWireWorkCounts, RailWireWorkerWork } from './kernel.js';
+export {
+  readRailSpec,
+  RAIL_SPEC_VALUES,
+  RAIL_BOUNCE_BAND,
+  type RailSpec,
+  type RailSpecError,
+  type RailSpecFile,
+  type RailSpecKind,
+  type RailSpecSource,
+  type RailSpecValue,
+  type RailSpecVehicle,
+} from './spec.js';
 export type { PantographSpec, PantographReading, RailWireReading, RailWireSpec } from './wire.js';
 
 /**

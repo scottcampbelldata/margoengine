@@ -136,7 +136,7 @@ the track or schedule internals, films do not import the run maths, and a patter
 | (b1) scheduled `RailSolver` (`schedule`), coded findings (`rail-adhesion`, `rail-traction`, `rail-brake`, `rail-coupler-tension`, `rail-coupler-compression`), coupler types with standard limits, `loadRailBake` per-run bake | done |
 | (b2) general running gear: any number of bogies and axles, per-axle drive and brake, coupled drivers (side rods), gauge presets, rack drive, articulated units; library specs fail closed on a missing value (`RAIL_EXAMPLE_CAR` for tests and examples) | done |
 | (c1) `RailConsist` poses from the solver's bake (`new RailConsist({ bake })`): bodies, bogies and wheelsets from each car's solved state, geometry from its spec, no procedural `VehicleRide` | done |
-| (c2) Last Train on the API: its consist as cited `RailCarSpec`s, its timetable as JSON, `CHAINAGE_RUNS`/`frontChainage` deleted, the sound's crossings, walks, doors and squeal on the API (KB-SOUND-ONESOURCE1), the `run` and `ride` mode of `RailConsist` removed | in progress: bake key by track content done (2f3371acc8); cited spec written (`rail-spec.json` beside the train's consist.json, format below); blocked on the values no published source gives (listed in its `missing`); then the bake job and disk cache, the timetable JSON and the sound |
+| (c2) Last Train on the API: its consist as cited `RailCarSpec`s, its timetable as JSON, `CHAINAGE_RUNS`/`frontChainage` deleted, the sound's crossings, walks, doors and squeal on the API (KB-SOUND-ONESOURCE1), the `run` and `ride` mode of `RailConsist` removed | in progress: bake key by track content done (2f3371acc8); spec reader `readRailSpec` with source kinds and consistency checks done, Last Train's `rail-spec.json` at version 2 with every vehicle complete (66 typical, 8 assumed values); next the bake job and disk cache, the timetable JSON and the sound |
 | (d) `check:merge` gate and pattern scan | todo |
 
 ### What the rail system must cover (Scott, 2026-12-05: Orient Express, Old West, the Rockies), as data with tests
@@ -173,14 +173,23 @@ asset untouched:
 - The physical spec travels with the asset, from its cited period source: mass and axle loads, wheel diameters and
   wheelbases, tractive effort and power curve, brake force, adhesion, coupler slack and limits, bogie and suspension
   data, and the item 3 joints. `loadTrain` reads it; a missing value fails closed by name, never defaulted.
-  Proposed spec file (2026-12-05), `rail-spec.json` beside the asset's `consist.json`:
-  `{ "format": "margo-rail-spec", "version": 1, "railway", "fictional", "statement", "gauge", "sources": { id: { title, publisher, url, read } }, "vehicles": { node: { "modelledOn", "values": { name: { value, unit, source, note? } or { value, unit, derived, from } }, "missing": [names] } } }`.
-  Every value names a source id (or a derivation from sourced values); a value no source gives is listed in
-  `missing`, and the reader refuses a vehicle whose `missing` holds a value the solver needs. A fictional vehicle
-  says so in `fictional` and `statement` and names the real class each figure comes from in `modelledOn`. Last
-  Train's spec (the fictional Sorvetta-Bahn, modelled on the Rhaetian Railway Ge 4/4 I and the RhB heavy steel stock
-  of 1929-32) is the first; its asset differs from the classes in length over buffers, bogie spacing and wheel size,
-  recorded in each value's `note`.
+  The spec file (version 2, 2026-12-05), `rail-spec.json` beside the asset's `consist.json`, read by
+  `@margoengine/physics/rail` `readRailSpec`:
+  `{ "format": "margo-rail-spec", "version": 2, "railway", "fictional", "statement", "gauge", "sources": { id: { title, publisher, url, read } }, "vehicles": { node: { "modelledOn", "values": { name: { value, unit, kind, source | from + derived | assumed, note? } }, "missing": [names] } } }`.
+  Every value carries a `kind`, in order of preference: `measured` (a published figure of the real class),
+  `geometry` (read from the asset; for a fictional vehicle geometry follows the model, and the real class's figures
+  stay in the notes), `typical` (a cited handbook, standard or benchmark value for the vehicle type) or `assumed` (a
+  reasoned assumption where no source is found, its reasoning in `assumed`; Scott, 2026-12-05: "Trains need to run").
+  The reader refuses a value with no kind or unknown source, an assumption without reasoning, a needed value absent or
+  in the wrong unit, and values that break its consistency checks (parts summing to the stated total mass, axle load
+  within the stated limit, body bounce 0.5 to 4 Hz); it counts `typical` and `assumed` values for certification.
+  Last Train's spec (the fictional Sorvetta-Bahn, modelled on the Rhaetian Railway Ge 4/4 I and the RhB heavy steel
+  stock of 1929-32) is the first: geometry from train-lod0.glb and consist.json; mass splits, centre heights and
+  suspension of the carriages from the Manchester Benchmarks coach (Bezin and Palsson 2023, Vehicle System Dynamics
+  61(3), appendix), scaled by mass to keep its static deflections; brakes from braked weight (the locomotive's measured
+  45 t; lambda 100 for the carriages, Minde 2007) through the Swiss AB-EBV 52.2 definition (100 lambda is a 252.8 m
+  stop from 80 km/h); conicity 0.05 for a 1 in 20 tread; the locomotive's mass split, centre height and suspension
+  assumed (8 values, each with its reasoning). 66 values are typical.
 - Consist by query, no code:
   `[{ "find": { "kind": "locomotive", "power": "steam", "era": [1935, 1945], "region": "US" }, "count": 2 }, { "kind": "coach", "count": 7 }, "sleeper", "dining", "caboose"]`,
   each entry with an optional skin. `loadTrain` resolves it, joins couplers (failing closed on incompatible coupler

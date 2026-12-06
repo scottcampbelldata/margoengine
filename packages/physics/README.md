@@ -13895,6 +13895,54 @@ bogies 6.6 m apart, each with two 650 kg wheelsets 1.85 m apart on 0.35 m wheels
 per axle, conicity 0.045, 750 kN/m and 9 kN·s/m primary, 190 kN/m and 16.5 kN·s/m secondary, centre 1.05 m up on
 a 1.435 m contact base); spread it and override what you need.
 
+#### A library vehicle's spec from its spec file
+
+`readRailSpec(json)` reads a `margo-rail-spec` file (version 2, the format in `docs/vehicle-library.md`) and
+`spec.car(name)` builds that vehicle's `RailCarSpec` (without its track and distance). Every value carries a `kind`,
+in order of preference `measured` (a published figure of the real class), `geometry` (read from the asset),
+`typical` (a cited handbook, standard or benchmark value for the vehicle type) or `assumed` (a reasoned assumption,
+its reasoning in `assumed`), and a `source` id or `from` ids the file's `sources` lists. It fails closed with a
+`state` MargoError carrying `vehicle` and `field`: a value with no kind or source, an assumption without reasoning, a
+needed value absent or in the wrong unit, or values that break a consistency check (body, bogies and wheelsets
+summing to the stated `serviceMass` or `tareMass`, each axle within the stated `axleLoad`, the body bounce inside
+`RAIL_BOUNCE_BAND`, 0.5 to 4 Hz). `spec.typical` and `spec.assumed` count the values to upgrade. The values a vehicle
+needs and their units are `RAIL_SPEC_VALUES`; every bogie has two axles `bogieWheelbase` apart.
+
+```ts
+import { readRailSpec } from '@margoengine/physics/rail';
+
+const v = (value: number | number[], unit: string, kind = 'typical') => ({ value, unit, kind, source: 'book' });
+const spec = readRailSpec({
+  format: 'margo-rail-spec',
+  version: 2,
+  gauge: { value: 'metre', unit: '', kind: 'measured', source: 'book' },
+  sources: { book: { title: 'A vehicle handbook' } },
+  vehicles: {
+    Coach: {
+      values: {
+        tareMass: v(24600, 'kg', 'measured'),
+        sprungMass: v(17000, 'kg'),
+        bogieMass: v(1600, 'kg'),
+        axleMass: v(1100, 'kg'),
+        centreHeight: { value: 1.45, unit: 'm', kind: 'assumed', assumed: '40 % of a 3.6 m body, heavy floor equipment' },
+        bogiePivots: v([6, -6], 'm', 'geometry'),
+        bogieWheelbase: v(1.8, 'm', 'geometry'),
+        wheelRadius: v(0.35, 'm', 'geometry'),
+        driveTorque: v(0, 'N m', 'geometry'),
+        brakeTorque: v(2000, 'N m'),
+        conicity: v(0.05, ''),
+        primaryStiffness: v(1.8e6, 'N/m'),
+        primaryDamping: v(6000, 'N s/m'),
+        secondaryStiffness: v(6.3e5, 'N/m'),
+        secondaryDamping: v(29000, 'N s/m'),
+      },
+    },
+  },
+});
+const coach = spec.car('Coach'); // a RailCarSpec: spread it with a track and distance for RailSolver or loadRailBake
+console.log(coach.mass, spec.typical, spec.assumed); // 17000 9 1
+```
+
 | Wheel-rail contact constant | Default |
 | --- | --- |
 | Hertz and creep stiffness | 100 MN/m^(3/2), 600 kN per unit creepage |
