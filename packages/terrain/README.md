@@ -768,6 +768,41 @@ console.log(ground.slopeAt(2, 0).toFixed(1)); // '5.7': degrees from level
 ground.dispose();
 ```
 
+## Corridor bands: `@margoengine/terrain/corridor`
+
+A clipmap draws ground past its finest ring in cells of 2^i times the finest, so a line graded on a 0.5 m survey is drawn
+on 2 m cells at 200 m and 32 m cells at 3 km, and its ballast, drains, masts, walls and platforms hang or sink tens of
+centimetres off the drawn ground. `corridorBand` keeps a band of ground at its source grid's spacing at every distance:
+the source-grid cells within `halfWidth` of a `centreline` polyline (or where a `mask` says, within `bounds`), each
+drawn as the grid's own cell (a fan of four triangles about its centre). Its outer `blend` cells (default 4) mix the
+coarse ground's drawn height into the grid's, so the band's outer edge lies on the coarse ground: no crack and no step.
+`heightAt(x, z, coarse)` is the height the band draws (undefined outside it), `contains` whether it draws (x, z) and the
+coarse ground is cut there, and `maxError` the largest gap between its core and the grid's bilinear surface
+(|h00 - h10 - h01 + h11| / 16 of a cell); nothing inside the band is simplified with distance.
+
+Cost: 28 bytes a cell on the GPU (`bytes`): a 0.5 m band 2 x 17 m wide (15 m either side and the blend) along 8 km is
+1.09 million cells, about 30 MB, and 4.4 million triangles where it is all in view. The band builder is CPU only; the
+streamed terrain's drawing of it is the next step (`docs/known-bugs.md`, KB-CONTACT-FARRING1).
+
+Sources: Losasso and Hoppe 2004, "Geometry Clipmaps", SIGGRAPH (transition regions); Strugar 2009, "Continuous
+Distance-Dependent Level of Detail", JGT 14(4); Chew 1989, "Constrained Delaunay Triangulations", Algorithmica 4;
+Garland and Heckbert 1995, "Fast Polygonal Approximation of Terrains and Height Fields", CMU-CS-95-181; Bruneton and
+Neyret 2008, "Real-time Rendering and Editing of Vector-based Terrains", Computer Graphics Forum 27(2); Galin,
+Peytavie, Marechal and Guerin 2010, "Procedural Generation of Roads", Computer Graphics Forum 29(2); Ulrich 2002,
+"Rendering Massive Terrains using Chunked Level of Detail Control", SIGGRAPH course; Livny, Kogan and El-Sana 2009,
+"Seamless Patches for GPU-based Terrain Rendering", The Visual Computer 25.
+
+```js
+import { corridorBand } from '@margoengine/terrain/corridor';
+
+// A 0.6 m embankment on a 1 in 40 grade, surveyed every 0.5 m; the coarse ground (a far clipmap ring) lacks it.
+const survey = (x, z) => x / 40 + Math.max(0, 0.6 - Math.max(0, Math.abs(z) - 4) / 1.5);
+const band = corridorBand({ heights: survey, spacing: 0.5, centreline: [[-100, 0], [100, 0]], halfWidth: 9 });
+const coarse = (x) => x / 40;
+console.log(band.heightAt(10, 0, coarse).toFixed(3), coarse(10).toFixed(3)); // '0.850' '0.250': the crest is kept
+console.log(band.contains(10, 12), band.bytes); // false: past the band and its blend; bytes on the GPU
+```
+
 ## Height streaming: `@margoengine/terrain/stream`
 
 `TerrainStream.attach(engine, options)` makes a `Terrain` whose heightmap, and painted weights, stream in tiles around

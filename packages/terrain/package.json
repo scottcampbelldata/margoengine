@@ -60,6 +60,10 @@
       "types": "./dist/contact.d.ts",
       "import": "./dist/contact.js"
     },
+    "./corridor": {
+      "types": "./dist/corridor.d.ts",
+      "import": "./dist/corridor.js"
+    },
     "./stream": {
       "types": "./dist/stream.d.ts",
       "import": "./dist/stream.js"

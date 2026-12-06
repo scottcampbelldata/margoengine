@@ -2419,6 +2419,10 @@
       "types": "./dist/terrain/contact.d.ts",
       "import": "./dist/terrain/contact.js"
     },
+    "./terrain/corridor": {
+      "types": "./dist/terrain/corridor.d.ts",
+      "import": "./dist/terrain/corridor.js"
+    },
     "./terrain/stream": {
       "types": "./dist/terrain/stream.d.ts",
       "import": "./dist/terrain/stream.js"

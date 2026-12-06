@@ -142,6 +142,12 @@ notes one change's size or behaviour and its evidence. Every number has a row in
   limits still apply. The contact solver takes 2–256 ordered joints, with positive uniform ancestor scales.
   Distances and angles are measured after blending. Standalone joint limits can cover up to 65,536 joints in
   the pose. See [rigging](../packages/rigging/README.md).
+- Terrain corridor bands (2026-12-05). `@margoengine/terrain/corridor` keeps a band of ground at its source grid's
+  spacing at every distance, so objects graded on it meet the drawn ground past the clipmap's finest ring. Cost: 28
+  bytes a cell on the GPU and 4 triangles a cell drawn; a 0.5 m band 34 m wide (two 15 m halves and a 2 m blend) along
+  8 km is 1.09 million cells, about 30 MB and 4.4 million triangles where all of it is in view. Accuracy: the core is
+  within |h00 - h10 - h01 + h11| / 16 of a cell of the grid's bilinear surface (`maxError`); no distance LOD inside the
+  band. The streamed terrain does not draw the band yet (KB-CONTACT-FARRING1).
 - Kinematic glTF collision surfaces (2026-12-05). `bindGLTFCollisionSurfaces` binds an own-mesh triangle collider on a
   `motion.isKinematic: true` node by refitting a fixed deformable mesh to the node's current pose at each `sync()`. It
   passes no surface velocity, so a dynamic body resting on a moving kinematic surface is not carried by friction, and a
