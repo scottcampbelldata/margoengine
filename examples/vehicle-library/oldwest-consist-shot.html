@@ -13,7 +13,7 @@ import {Engine} from '@margoengine/core';
 import {attach} from '@margoengine/scenes/timber-valley';
 import {loadGLTF} from '@margoengine/gltf/pbr';
 import {lodSwitch} from '@margoengine/gltf/scene';
-import '@margoengine/gltf/physics';
+import {bindSceneContacts} from '@margoengine/gltf/physics';
 import '@margoengine/scatter/contact-check';
 import {installWear,polyHavenScans} from '@margoengine/vehicles/wear-install';
 import {CameraBrain} from '@margoengine/cinematic/brain';
@@ -45,6 +45,8 @@ for(const c of cars){
   models.push(car);
   s-=c.length/2;
 }
+// The kit cars are physics-ready (@margoengine/vehicles/kit): their colliders join the scene's one contact world.
+await bindSceneContacts(engine,models);
 const lods=lodSwitch(engine,models,{distances:[40,120,400]});
 engine.onFrame(()=>lods.update(engine.camera.position));
 // The camera: a dolly 12 m off the line's left side, walking from beside the rear car up to the front one at eye
