@@ -63,8 +63,7 @@ try {
         lights: [],
       };
       const readFoam = async (water) => {
-        const view = water.view,
-          texture = view.foam[1 - view.current],
+        const texture = water.foamTexture,
           count = texture.width * texture.height,
           out = device.createBuffer({ size: count * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC }),
           read = device.createBuffer({ size: count * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }),

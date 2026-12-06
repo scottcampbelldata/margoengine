@@ -37,6 +37,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   ending on its edge were dropped though the frame check accepts them there; the sweep now uses the frame check's edge
   witness too.
 
+### Fixed 2026-12-06: the ships check read the foam history, not the foam drawn, and saw no stern foam (KB-WATER-FOAMREAD1, water)
+
+- **Repro:** `node packages/water/test/ships.browser.mjs` stopped at "fresh foam must start at the stern: 0,0,0,0" from
+  1744e6d8b (2026-11-29) on; a bisect between caf466b4c (passes) and 9041a10f3 gave 1744e6d8b as the first bad commit,
+  its parent d87218213 passing.
+- **Cause:** Water keeps two foam masks a view (`view.foam`). Before 1744e6d8b a draw flipped `view.current` and wrote
+  the mask it pointed at; since then `view.current` is the history the draw reads and the draw writes
+  `foam[1 - view.current]`, and the flip moved to the start of a frame whose clock moved, so held draws keep one
+  history. The water drew its foam right (the same check reading the written mask: fresh 0.80, aged 0.31, nothing ahead
+  or outside the trail), but the check read the private masks by index and got the empty history of a first frame. The
+  mask was private, so each reader had to know the swap rule, and one went stale silently when it changed.
+- **Fix:** `Water.foamTexture`, the mask the last draw wrote (`packages/water/src/index.ts`), like `surfaceTexture` and
+  `reactiveTexture`; `ships.browser.mjs` and `whitewater-light.browser.mjs` read it instead of indexing `view.foam`.
+  Regression: `packages/water/test/ships.browser.mjs` (fails with 0,0,0,0 when the getter returns `foam[view.current]`;
+  it also checks the mask after the Water's clock moves and that the getter is undefined before the first frame).
+
 ### Fixed 2026-12-06: openings in a deck read the sea's surface, not the green water standing on the deck (KB-SEA-DECKFLOOD1, physics)
 
 - **Repro:** `node --test packages/physics/tests/coupling/seakeeping-deck-flooding.test.js`. A box held with its deck

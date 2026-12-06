@@ -159,6 +159,10 @@ try {
         segments: 48,
         waves: [{ direction: [1, 0], amplitude: 0, wavelength: 10 }],
       });
+      // The mask is read through Water.foamTexture, the one the last draw wrote. Until 2026-12-06 this check read
+      // view.foam[view.current], which since 1744e6d8b is the history the draw reads, empty on a first frame, so it
+      // saw 0,0,0,0 while the drawn foam was right (KB-WATER-FOAMREAD1).
+      const noFoamYet = calm.foamTexture === undefined;
       const sternWake = ShipWakes.attach(engine, {
         surface: calm,
         ships: [{ hull: { length: 72, beam: 8, draft: 4 }, path: (t) => [0, Math.max(0, t) * 3] }],
@@ -205,7 +209,7 @@ try {
         const group = d.createBindGroup({
           layout: reader.getBindGroupLayout(0),
           entries: [
-            { binding: 0, resource: calm.view.foam[calm.view.current].createView() },
+            { binding: 0, resource: calm.foamTexture.createView() },
             { binding: 1, resource: { buffer: foamData } },
           ],
         });
@@ -233,6 +237,11 @@ try {
       engine.render({ delta: 0 });
       await d.queue.onSubmittedWorkDone();
       const clearedWake = canvas.toDataURL();
+      // The Water's clock moves, so its two masks swap: the getter still gives the one drawn.
+      calm.setTime(1);
+      engine.render({ delta: 0 });
+      await d.queue.onSubmittedWorkDone();
+      const movedFoam = await readFoam();
       sternWake.delete(sternWake.ships[0]);
       sternWake.add({ hull: { length: 72, beam: 8, draft: 4 }, path: (time) => [0, Math.max(0, time) * 1.5] });
       sternWake.setLook({ foamLife: 9.5 });
@@ -323,6 +332,8 @@ try {
         slowSide,
         slowFoam,
         tintedFoam,
+        movedFoam,
+        noFoamYet,
         neutralWake,
         tintedWake,
         clearedWake,
@@ -445,6 +456,13 @@ try {
   for (const location of result.texels.slice(2)) assert.deepEqual(rgbAt(tinted, location), rgbAt(neutral, location));
   assert.deepEqual(rgbAt(cleared, result.texels[0]), neutralStern);
   assert.deepEqual(result.tintedFoam, result.sternFoam);
+  // The foam's grain moves with the Water's clock, so the moved mask is the same trail, not the same bytes.
+  const [movedFresh, movedAged, movedForward, movedOffAxis] = result.movedFoam;
+  assert.ok(
+    movedFresh > 0.35 && movedAged > 0.07 && movedAged < movedFresh * 0.6 && movedForward === 0 && movedOffAxis === 0,
+    'Water.foamTexture after the clock moved: ' + result.movedFoam,
+  );
+  assert.equal(result.noFoamYet, true, 'Water.foamTexture must be undefined before the first frame');
   console.log('stern tint changes only its trail colour:', { neutralStern, tintedStern });
   const [slowFresh, slowAged, slowForward, slowOffAxis] = result.slowFoam;
   assert.ok(slowFresh > 0.26 && slowAged > 0.03 && slowAged < slowFresh, 'missing or unfaded harbor foam');

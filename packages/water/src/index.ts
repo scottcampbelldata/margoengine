@@ -2093,6 +2093,17 @@ export class Water implements EnginePlugin {
   get surfaceTexture(): GPUTexture | undefined {
     return this.drawnView?.surface;
   }
+  /**
+   * The foam mask the last draw wrote (`r8unorm`, the frame's size): red is the foam cover of each water pixel, shoreline,
+   * whitecap, surf and ship foam together, 0 where no water or no foam is drawn. Water keeps two masks a view and
+   * swaps them when its clock moves (a draw reads one as history and writes the other), so a mask picked by index is
+   * the history the draw read, not what it drew; this is always the one just drawn (KB-WATER-FOAMREAD1). Borrowed: the
+   * last drawn view's, replaced on resize; undefined before the first frame.
+   */
+  get foamTexture(): GPUTexture | undefined {
+    const view = this.drawnView;
+    return view?.foam[1 - view.current];
+  }
   /** Borrowed coastal state; R is water depth in meters. Undefined before simulation or after restoration. */
   get coastalDepthTexture(): GPUTexture | undefined {
     return this.coastal?.states[this.coastal.current];

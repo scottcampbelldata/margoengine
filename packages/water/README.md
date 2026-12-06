@@ -114,6 +114,21 @@ kernel.render({delta: 1 / 60});
 console.log(water.surfaceTexture?.format); // 'r8unorm' after the first frame
 ```
 
+`water.foamTexture` is the foam mask the last draw wrote: an `r8unorm` texture the frame's size, red the foam cover of
+each water pixel (shoreline, whitecap, surf and ship foam together). Water keeps two foam masks a view and swaps them as
+its clock moves, reading one as history while it writes the other, so a check that reads the foam reads it here, never
+by index (KB-WATER-FOAMREAD1). Borrowed, like `surfaceTexture`: the last drawn view's, replaced on resize, undefined
+before the first frame:
+
+```ts
+import {EngineKernel} from 'margoengine/core';
+import {Water} from 'margoengine/water';
+const kernel = await EngineKernel.create(document.querySelector<HTMLCanvasElement>('canvas')!, {backend: 'webgpu'});
+const water = Water.attach(kernel, {size: [400, 400], segments: 256, whitecaps: 0.4});
+kernel.render({delta: 1 / 60});
+console.log(water.foamTexture?.format); // 'r8unorm' after the first frame
+```
+
 With `sceneColor`, Water traces the Snell-bent ray against opaque depth in the
 current view. The sampled color and attenuation use the same intersection.
 By default, a ray that leaves the viewport can continue the last scene texel,
