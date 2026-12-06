@@ -35975,7 +35975,7 @@ meets the ground. Fix: the check takes a posed scatter's ring from the posed mes
 meets those with the terrain. `BiomeView` binds posed tiles like any other (`bindContacts`), so the check fails closed
 on them until then; the timber valley draws no fate.
 
-## KB-TRACK-CONTACTMODEL1: a generated track does not name its contact model, so rolling stock cannot target it (2026-12-06)
+## Fixed 2026-12-06: KB-TRACK-CONTACTMODEL1: a generated track does not name its contact model, so rolling stock cannot target it (2026-12-06)
 
 Repro: `buildTrack(route, { era, id: 'rail_track' })` (`@margoengine/vehicles/track`), load it with a kit car whose trucks
 roll on `{ model: 'rail_track', surface: 'rail' }` and run the frame check: `Unresolved rolling contact for
@@ -35986,6 +35986,12 @@ the scene property added (checked on the laptop by rewriting the .glb's scene ex
 LOD0 rail heads; they still miss wherever the chunk under them is drawn at LOD1 or LOD2, whose rails carry no
 `margo:surface`. Fix (owner: the track generator): write `scenes[0].extras['margo:contactModel'] = id`, and give each
 chunk's lower-level rails the rail surface (or keep the rails of every chunk a vehicle stands on at LOD0).
+Fixed: buildTrack writes the scene's `margo:contactModel` (its `id`, `'terrain'` refused), every level of the rails
+carries `margo:surface = rail`, and the LOD1 rail's crown, chamfered 3 mm below the top of rail, now stands at it
+(`packages/vehicles/src/track.ts`); `@margoengine/gltf` level-of-detail members also inherit `margo:surface` from
+`_lod0` (`packages/gltf/src/margo-tags.ts`), so a Blender rail's lower levels stay rails. Regression:
+`tests/track-contacts.test.js` (a wheel rolling on the track by its id at every LOD state),
+`packages/vehicles/tests/track.test.js`, `packages/gltf/test/margo-tags.test.js`.
 
 ## KB-KIT-OVERLAP1: kit and rail-generator vehicles interpenetrate, so every frame of them fails the overlap check (2026-12-06)
 

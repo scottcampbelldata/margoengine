@@ -158,6 +158,8 @@ const lodInherited = [
   'margo:contactSurface',
   'margo:treads',
   'margo:axle',
+  // The surface class a level is: a rail's lower level is still a rail the wheels run on (KB-TRACK-CONTACTMODEL1).
+  'margo:surface',
 ];
 /**
  * Level-of-detail members (`<name>_lod1`, `<name>_lod2`, ...) with no `margo:contact` of their own take their group's

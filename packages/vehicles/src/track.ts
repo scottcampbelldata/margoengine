@@ -344,7 +344,7 @@ export type TrackEraId = keyof typeof TRACK_ERAS;
 export interface TrackOptions {
   /** The era: a preset id or a {@link TrackEra} of your own. */
   readonly era: TrackEraId | TrackEra;
-  /** The asset id. Default `track-<era id>`. */
+  /** The asset id, also the scene's contact model name (`margo:contactModel`) that rolling wheels target. Default `track-<era id>`. */
   readonly id?: string;
   /** Seed of every per-instance choice. Default `wearSeed(id)`. */
   readonly seed?: number;
@@ -626,6 +626,8 @@ function railSection(e: Era, simple = 0): [number, number][] {
     w = e.rail.web.value / 2,
     fw = e.rail.footWidth.value / 2,
     fd = e.rail.footDepth.value;
+  // Every level's crown is at the top of rail, where the wheels run (KB-TRACK-CONTACTMODEL1: a chamfered LOD1 head
+  // 3 mm low left every tread on it unresolved).
   if (simple === 2)
     return [
       [hw, 0],
@@ -638,7 +640,8 @@ function railSection(e: Era, simple = 0): [number, number][] {
     right =
       simple === 1
         ? [
-            [hw, -0.1 * hd],
+            [0.6 * hw, 0],
+            [hw, -0.25 * hd],
             [hw, -hd],
             [w, -hd - 0.1 * hd],
             [w, -H + fd + 0.1 * fd],
@@ -664,7 +667,8 @@ function railSection(e: Era, simple = 0): [number, number][] {
     right =
       simple === 1
         ? [
-            [hw, -0.1 * hd],
+            [0.6 * hw, 0],
+            [hw, -0.2 * hd],
             [hw, -hd],
             [w, -hd - 0.15 * hd],
             [w, -H + fd + 0.3 * fd],
@@ -752,6 +756,9 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
   const e = eraOf(options?.era);
   const sec = trackSection(e);
   const id = options.id ?? `track-${e.id}`;
+  // The id is the scene's contact model name (KB-TRACK-CONTACTMODEL1), which 'terrain' is reserved from.
+  if (typeof id !== 'string' || !id.trim() || id === 'terrain')
+    throw trackError("Track id must be a name other than 'terrain' (the drawn terrain's contact model).");
   const seed = (options.seed ?? wearSeed(id)) >>> 0;
   const from = options.from ?? 0,
     to = options.to ?? route.length;
@@ -1520,11 +1527,12 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
           name: `${name}_${part}_lod${level}`,
           geometry: { positions, normals, uvs, colors, indices: Uint32Array.from(mesh.i) },
           material: mat,
-          // Lower levels inherit the lod0 intent, except rails on fastened track: with no fastenings drawn at those
-          // levels their feet reach down to the sleepers, so they bear on the sleepers.
+          // Lower levels inherit the lod0 intent, except rails: with no fastenings drawn at those levels their feet
+          // bear on the sleepers, and every level carries the rail running surface, so a rolling wheel resolves on
+          // whichever level a chunk draws (KB-TRACK-CONTACTMODEL1).
           ...(level === 0
             ? { extras: { ...intent[part] } }
-            : part === 'rails' && seatTarget !== `${name}_sleepers`
+            : part === 'rails'
               ? { extras: { ...intent.rails, 'margo:contactTarget': `${name}_sleepers` } }
               : {}),
         });
@@ -1550,6 +1558,8 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
   } as unknown as WearRecord;
   const scene: ExportScene = {
     nodes: [{ name: id, children: nodes }],
+    // The contact model rolling wheels name (`margo:contactTargetModel`), as Blender writes a scene property.
+    scene: { name: id, extras: { 'margo:contactModel': id } },
     asset: { extras: { generator: '@margoengine/vehicles/track', track: id, route: route.key } },
   };
   const glb = exportGLB(scene, {

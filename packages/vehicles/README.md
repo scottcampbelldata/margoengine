@@ -324,7 +324,9 @@ placed (`sleepers`, `joints`, `chunks`, `section`):
 - per chunk (default 60 m) three levels `c<i>_lod0` (everything), `c<i>_lod1` (plain sleepers, a simple rail on them,
   no fastenings) and `c<i>_lod2` (coarse ballast, boxes and bars), for `lodSwitch` of `@margoengine/gltf/scene`;
 - contact intent on every part: the ballast `embedded` in the terrain, crib and sleepers `supported` on the ballast,
-  fastenings on the sleepers, rails on their seats with `margo:surface = rail`, each `margo:collider = mesh`, so the
+  fastenings on the sleepers, rails on their seats with `margo:surface = rail` at every level (each level's crown at
+  the top of rail), each `margo:collider = mesh`, and the scene's `margo:contactModel` set to `id`, the model name a
+  rolling truck targets with `margo:contactTargetModel`, so the
   frame check, the wheels' rolling contacts and the collision-ownership check accept it like any library asset. Parts
   that bear on one another touch on flat seats 0.5 mm apart and never pass into each other, so the frame check's
   interpenetration test passes in every era and level.

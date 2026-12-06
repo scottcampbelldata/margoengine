@@ -86,6 +86,20 @@ test('every lod0 part carries contact intent; levels are named for lodSwitch; ra
   assert.deepEqual(wearFindings([{ id: b.id, record: b.wear, masks }]), []);
 });
 
+test('the scene names its contact model and every level of the rails offers the rail surface (KB-TRACK-CONTACTMODEL1)', () => {
+  for (const era of ['eu-1920-bullhead', 'us-1880-narrow-gauge']) {
+    const b = buildTrack(route, { era, id: 'rail_track', to: 70, chunk: 35 });
+    assert.deepEqual(b.scene.scene.extras, { 'margo:contactModel': 'rail_track' });
+    for (const chunk of b.scene.nodes[0].children)
+      for (const level of chunk.children) {
+        const rails = level.children.find((n) => /_rails_lod\d$/.test(n.name));
+        assert.equal(rails?.extras?.['margo:surface'], 'rail', `${era} ${level.name}`);
+      }
+  }
+  assert.equal(built.get('eu-1920-bullhead').scene.scene.extras['margo:contactModel'], 'track-eu-1920-bullhead');
+  assert.throws(() => buildTrack(route, { era: 'eu-1920-bullhead', id: 'terrain', to: 20 }), /terrain/);
+});
+
 test('the sleeper bottoms rest on the ballast bed and the rail feet on their seats, in the route frame', () => {
   const b = built.get('modern-concrete-cwr');
   const sec = b.section;

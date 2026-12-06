@@ -586,4 +586,19 @@ test('level-of-detail members without their own contact tags take their group in
       count: 3,
     });
   assert.equal(fromParent.doc.nodes[1].extras.margo.contact, undefined);
+  // The surface class travels too: a rail's lower level offers the rail surface wheels roll on (KB-TRACK-CONTACTMODEL1).
+  const rail = tagged(
+    [triangle(), triangle(1), triangle(2)],
+    [
+      { name: 'Sleeper', mesh: 0, extras: { 'margo:collider': 'mesh' } },
+      {
+        name: 'Rail_lod0',
+        mesh: 1,
+        extras: { 'margo:collider': 'mesh', 'margo:contact': 'supported', 'margo:contactTarget': 'Sleeper', 'margo:surface': 'rail' },
+      },
+      { name: 'Rail_lod1', mesh: 2 },
+    ],
+  );
+  await rail.decode();
+  assert.equal(rail.doc.nodes[2].extras.margo.surface, 'rail');
 });

@@ -120,3 +120,48 @@ for (const era of Object.keys(TRACK_ERAS))
     for (const seed of [1, 2, 3])
       assert.deepEqual(await overlaps(buildTrack(reverse, { era, seed, ground: trackGround(reverse, era, rolling) })), [], `seed ${seed}`);
   });
+
+// KB-TRACK-CONTACTMODEL1: a kit truck rolls on `margo:contactTargetModel` (the track's id), so the track's scene names
+// itself with `margo:contactModel`, and every level of its rails carries the rail running surface: otherwise the frame
+// check met "Unresolved rolling contact" for every truck, whichever level a chunk drew.
+test('a wheel rolling on the track by its id resolves on the rail heads at every LOD state', async () => {
+  const { exportGLB } = await import('@margoengine/exporters/gltf');
+  const { box } = await import('../packages/vehicles/tests/fixtures/test-caboose.js');
+  const straight = railTrack(Array.from({ length: 11 }, (_, k) => ({ centre: [k * 10, 100, 0] })));
+  for (const era of ['us-1880-standard-light', 'eu-1920-bullhead']) {
+    const b = buildTrack(straight, { era, id: 'rail_track', to: 70, chunk: 35, ground: trackGround(straight, era, () => 98) });
+    const half = b.section.contactBase / 2,
+      r = 0.42;
+    const track = join(dir, `rolled-${era}.glb`),
+      wheel = join(dir, `wheel-${era}.glb`);
+    writeFileSync(track, b.glb);
+    // Two treads on the rail heads: the wheel's frame has its tread contact at y = 0.
+    writeFileSync(
+      wheel,
+      exportGLB({
+        nodes: [
+          {
+            name: 'wheelset',
+            geometry: box([-0.1, 0, -half - 0.07], [0.1, 2 * r, half + 0.07]),
+            material: { name: 'steel', color: [0.3, 0.3, 0.3, 1], roughness: 0.5, metalness: 1 },
+            extras: {
+              'margo:collider': 'mesh',
+              'margo:contact': 'rolling',
+              'margo:contactSurface': 'rail',
+              'margo:contactTargetModel': 'rail_track',
+              'margo:treads': [0, r, -half, r, 0, r, half, r],
+              'margo:axle': [0, 0, 1],
+            },
+          },
+        ],
+      }),
+    );
+    const { position } = straight.at(52);
+    const r2 = await auditContacts([track, wheel], { place: { [wheel]: [...position, 0] } });
+    assert.deepEqual(
+      [...r2.misses, ...r2.notAtRest].filter((m) => m.mode === 'rolling').map((m) => `${m.levels ?? ''} ${m.message}`),
+      [],
+      era,
+    );
+  }
+});
