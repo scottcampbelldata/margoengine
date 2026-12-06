@@ -19,6 +19,7 @@ import { Clustered, type PointLight, type SpotLight } from '@margoengine/cluster
 import { LocalShadows } from '@margoengine/clustered/shadows';
 import { LightGroups } from '@margoengine/clustered/groups';
 import { LightBounce } from '@margoengine/clustered/bounce';
+import { hashTone } from '@margoengine/math/random';
 import { shadowBudget, type ShadowBudgetOptions } from '@margoengine/clustered/budget';
 import { lumensToCandela, exposureFromEV100 } from '@margoengine/clustered/units';
 import { flameEmission } from '@margoengine/clustered/flicker';
@@ -604,20 +605,12 @@ export function stateLights(state: FauldTunnelState): {
   return { lamps: out, glass, fires, exposure };
 }
 
-/**
- * The paint of one casing stack at plan place (x, z): a tone 0.86 to 1.08 and a warm or cool shift up to 3%, from a hash
- * of the place, so neighbours differ and the same stack keeps its paint in every state and frame. Batches of casings
- * came from several filling stations and years, faded and dusty to different degrees (the depot photographs).
- */
+/** The paint of the casing stacks: batches came from several filling stations and years, faded and dusty to different degrees (the depot photographs). */
+const CASING_PAINT = { min: 0.86, max: 1.08, warmth: 0.06 };
+
+/** The paint of the casing stack at plan place (x, z): `hashTone` with the depot's tone range. Kept for existing imports. */
 export function paintTone(x: number, z: number): [number, number, number] {
-  let h = Math.imul(Math.round(x * 10) | 0, 0x9e3779b1) ^ Math.imul(Math.round(z * 10) | 0, 0x85ebca6b);
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
-  h ^= h >>> 12;
-  const a = (h & 0xffff) / 0xffff,
-    b = ((h >>> 16) & 0xffff) / 0xffff,
-    tone = 0.86 + 0.22 * a,
-    warm = (b - 0.5) * 0.06;
-  return [tone * (1 + warm), tone, tone * (1 - warm)];
+  return hashTone(x, z, CASING_PAINT);
 }
 
 /**
@@ -694,7 +687,7 @@ export async function attach(engine: EngineKernel, settings: FauldTunnelsSetting
       mats.forEach((m, i) => inst.setMatrixAt(i, m));
       // Painted casings were never one tone: each stack, bomb and trolley load gets its own paint, from its place.
       if (/tn_(stack|bomb|trolley_bomb|tail)/.test(id))
-        mats.forEach((m, i) => inst.setColorAt(i, paintTone(m[12], m[14])));
+        mats.forEach((m, i) => inst.setColorAt(i, hashTone(m[12], m[14], CASING_PAINT)));
       for (const p of (model as unknown as { primitives: { instances?: PBRInstances }[] }).primitives)
         p.instances = inst;
       instances += mats.length;

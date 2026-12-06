@@ -90,6 +90,7 @@
     "@margoengine/geometry": "^1.0.0",
     "@margoengine/gltf": "^1.0.0",
     "@margoengine/materials": "^1.0.0",
+    "@margoengine/math": "^1.0.0",
     "@margoengine/physics": "^1.0.0",
     "@margoengine/post": "^1.0.0",
     "@margoengine/procedural": "^1.0.0",

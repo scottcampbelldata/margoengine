@@ -136,21 +136,6 @@ test('fauld-tunnels: the blast flash also stands in the main drift', () => {
   );
 });
 
-// The casings were copy-pasted: every stack drew the one tone. Each now has its own paint from its place.
-test('fauld-tunnels: neighbouring stacks get different paint, the same place the same paint', () => {
-  const tones = new Set();
-  for (let x = 0; x < 30; x += 3)
-    tones.add(
-      m
-        .paintTone(x, 0)
-        .map((v) => v.toFixed(3))
-        .join(),
-    );
-  assert.ok(tones.size >= 8, `only ${tones.size} tones over ten stacks`);
-  assert.deepEqual(m.paintTone(12, -5.6), m.paintTone(12, -5.6));
-  for (const v of m.paintTone(7, 3)) assert.ok(v > 0.8 && v < 1.15);
-});
-
 // KB-FAULD-GLOBE1: the bulbs drew a 30 mm sphere at the lamp's whole candela, about 26,000 in the pre-exposed frame
 // (past the /8 headroom). A 60 or 100 W lamp in a 140 mm opal well glass emits from the globe, so the globe is the
 // emitter: the light's radius is the globe's (WELL_GLASS_RADIUS, measured on tn_wellglass), the lumens unchanged, and

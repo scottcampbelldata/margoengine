@@ -68,3 +68,19 @@ test('solverNumber is the 32-bit FNV-1a hash of the UTF-8 id', () => {
   assert.equal(solverNumber('foobar'), 0xbf9cf968);
   assert.equal(solverNumber('é'), Math.imul(Math.imul(0x811c9dc5 ^ 0xc3, 0x01000193) ^ 0xa9, 0x01000193) >>> 0);
 });
+
+test('hashTone: neighbouring places differ, the same place keeps its tone, options bound it', async () => {
+  const { hashTone } = await import('@margoengine/math/random');
+  const tones = new Set();
+  for (let x = 0; x < 30; x += 3)
+    tones.add(
+      hashTone(x, 0)
+        .map((v) => v.toFixed(3))
+        .join(),
+    );
+  assert.ok(tones.size >= 8, `only ${tones.size} tones over ten places`);
+  assert.deepEqual(hashTone(12, -5.6), hashTone(12, -5.6));
+  for (const v of hashTone(7, 3)) assert.ok(v > 0.8 && v < 1.15);
+  for (let x = 0; x < 200; x++)
+    for (const v of hashTone(x, 1, { min: 0.5, max: 0.6, warmth: 0 })) assert.ok(v >= 0.5 && v <= 0.6);
+});

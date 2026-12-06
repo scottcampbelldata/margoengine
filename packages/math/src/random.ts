@@ -163,3 +163,36 @@ export function solverNumber(id: string): number {
   for (const byte of encoder.encode(id)) h = Math.imul(h ^ byte, 0x01000193) >>> 0;
   return h;
 }
+
+/** Options of {@link hashTone}. */
+export interface HashToneOptions {
+  /** Lattice cells per world unit: places within a cell share a tone. Default 10. */
+  cellsPerUnit?: number;
+  /** Lowest tone multiplier. Default 0.85. */
+  min?: number;
+  /** Highest tone multiplier; a hash gives a tone in [min, max]. Default 1.1. */
+  max?: number;
+  /** Warm or cool shift: red gains and blue loses up to half this fraction of the tone. Default 0.06. */
+  warmth?: number;
+}
+
+/**
+ * A repeatable colour tone for a place on the plan: `[r, g, b]` multipliers, grey scaled by a tone in `[min, max]` and
+ * shifted warm or cool, from a hash of (x, z) alone (an integer lattice hashed with a lowbias32-style mixer, C. Wellons,
+ * "Prospecting for Hash Functions", 2018). Neighbours differ, and the same place gets the same tone in every state and
+ * frame, so batches of identical props (casings, crates, sacks) fade differently without storing a colour each.
+ * @example
+ * const [r, g, b] = hashTone(12, -5.6); // multiply a prop's base colour by these
+ */
+export function hashTone(x: number, z: number, options: HashToneOptions = {}): [number, number, number] {
+  const { cellsPerUnit = 10, min = 0.85, max = 1.1, warmth = 0.06 } = options;
+  let h =
+    Math.imul(Math.round(x * cellsPerUnit) | 0, 0x9e3779b1) ^ Math.imul(Math.round(z * cellsPerUnit) | 0, 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h ^= h >>> 12;
+  const a = (h & 0xffff) / 0xffff,
+    b = ((h >>> 16) & 0xffff) / 0xffff,
+    tone = min + (max - min) * a,
+    shift = (b - 0.5) * warmth;
+  return [tone * (1 + shift), tone, tone * (1 - shift)];
+}
