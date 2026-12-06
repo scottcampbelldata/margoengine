@@ -2016,6 +2016,17 @@ resolveMargoTags(doc, () => [{ vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0], stride: 3 
 console.log(doc.nodes[0].extensions.KHR_physics_rigid_bodies.collider.geometry.mesh); // 0
 ```
 
+### Library asset rule
+
+`assetRuleFindings(document)` (`@margoengine/gltf/asset`) lists everything a glTF document holds that a library asset must not: a `margo:` tag outside `ASSET_ALLOWED_TAGS`, baked contact points, seating nudges, solver tuning, one film's values (cameras, start velocities, scripts), keyframes moving a part other than a skin's joints, and morph weights animated on an unskinned mesh. Each finding has a `code`, the `node`, the tag or path (`what`) and a `message`. It reads a document before load or a loaded model's `asset.doc`. The rule, its codes and the declared exceptions are in FORMAT.md of `@margoengine/blender`, "Library assets"; `node tools/asset-rule.mjs` runs it as a gate and `@margoengine/scenes/library` `loadLibraryAsset` enforces it.
+
+```js
+import { assetRuleFindings } from '@margoengine/gltf/asset';
+
+const doc = { nodes: [{ name: 'Door', extras: { 'margo:joint': 'slide', 'margo:contactPoints': [0, 0, 0, 0, -1, 0] } }] };
+console.log(assetRuleFindings(doc).map((f) => f.code)); // ['asset-contact-points']
+```
+
 ### Model-authored collision surfaces
 
 `bindGLTFCollisionSurfaces(model, physics)` binds each rendered triangle primitive whose node specifies its own mesh as a KHR_physics_rigid_bodies collider. Calls to `sync()` update the physics world's query surfaces from the current visible node hierarchy and the skin or morph pose evaluated by the renderer's deformer. An untagged primitive, an unsupported collider mode, or a missing deformation source raises an error. The bound surfaces use the friction, restitution and combination rules from the authored physics material, following the same [KHR_physics_rigid_bodies proposal](https://github.com/KhronosGroup/glTF/pull/2424) reader as ordinary glTF bodies. The returned bodies correspond to `model.primitives` in order. Dispose the binding before disposing the world.

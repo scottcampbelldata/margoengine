@@ -131,6 +131,19 @@ export interface AssetManifest {
   readonly parts: readonly string[];
   /** The data JSON's path joined to the folder, when the manifest names one. */
   readonly data?: string;
+  /**
+   * Declared exceptions to the library asset rule: findings this asset is known to hold until it is fixed, each naming
+   * its finding `code`, the `node` holding it and/or the tag or path (`what`) it covers on every node, and the `gap` (a
+   * known-bug or gap row) that tracks the fix.
+   */
+  readonly exceptions?: readonly AssetRuleException[];
+}
+/** One declared exception to the library asset rule (`@margoengine/gltf/asset` `assetRuleFindings`). */
+export interface AssetRuleException {
+  readonly code: string;
+  readonly node?: string;
+  readonly what?: string;
+  readonly gap: string;
 }
 
 /**
@@ -140,7 +153,7 @@ export interface AssetManifest {
  * not a plain file name or relative path inside the folder. The message names the asset.
  */
 export function parseAssetManifest(data: unknown, folder = ''): AssetManifest {
-  const d = data as { format?: unknown; version?: unknown; id?: unknown; parts?: unknown; data?: unknown };
+  const d = data as { format?: unknown; version?: unknown; id?: unknown; parts?: unknown; data?: unknown; exceptions?: unknown };
   if (typeof d !== 'object' || d === null || d.format !== 'margo-asset' || d.version !== 1)
     throw new TypeError(
       `An asset manifest is { format: 'margo-asset', version: 1, id, parts, data? }; write ${ASSET_MANIFEST} in the asset's folder.`,
@@ -158,6 +171,24 @@ export function parseAssetManifest(data: unknown, folder = ''): AssetManifest {
     id,
     parts: Object.freeze(d.parts.map((p) => inside(p, 'part'))),
     ...(d.data === undefined ? {} : { data: inside(d.data, 'data') }),
+    ...(d.exceptions === undefined ? {} : { exceptions: Object.freeze(exceptionsOf(id, d.exceptions)) }),
+  });
+}
+
+function exceptionsOf(id: string, list: unknown): AssetRuleException[] {
+  const text = (v: unknown) => typeof v === 'string' && v.trim() !== '';
+  if (!Array.isArray(list))
+    throw new RangeError(`Asset ${id} has exceptions that are not a list; give { code, node or what, gap } for each.`);
+  return list.map((e: { code?: unknown; node?: unknown; what?: unknown; gap?: unknown }, i) => {
+    const bad = (field: unknown) => field !== undefined && !text(field);
+    if (!text(e?.code) || !text(e?.gap) || (!text(e?.node) && !text(e?.what)) || bad(e?.node) || bad(e?.what))
+      throw new RangeError(`Asset ${id}: exception ${i} needs a code, a node or a what, and the gap row that tracks its fix.`);
+    return Object.freeze({
+      code: e.code as string,
+      ...(e.node === undefined ? {} : { node: e.node as string }),
+      ...(e.what === undefined ? {} : { what: e.what as string }),
+      gap: e.gap as string,
+    });
   });
 }
 
@@ -187,14 +218,20 @@ export interface LoadedLibraryAsset<M> {
   readonly models: readonly M[];
   /** The lane's data JSON, or undefined when the manifest names none. */
   readonly data: unknown;
+  /** The manifest's declared exceptions to the asset rule, each matched by a finding of a loaded part. */
+  readonly exceptions: readonly AssetRuleException[];
 }
 
 /**
  * Loads the asset in `folder` (a URL) by its manifest: every part through `load` (the format's own loader, picked by the
  * caller: a `.margo` through `@margoengine/blender` `loadMargo`, a glTF through `@margoengine/gltf/pbr` `loadGLTF`), all
- * together, and the data JSON the manifest names. The requests abort with `signal`.
+ * together, and the data JSON the manifest names. The requests abort with `signal`. Each loaded part is then held to the
+ * library asset rule (FORMAT.md of @margoengine/blender, "Library assets"; `@margoengine/gltf/asset`
+ * `assetRuleFindings`) on its glTF document, `model.asset.doc` as `loadGLTF` and `loadMargo` return it.
  * @throws RangeError for a folder without a manifest or a data file that does not answer (naming the URL); a bad
- * manifest throws as {@link parseAssetManifest}; a part fails as its loader does.
+ * manifest throws as {@link parseAssetManifest}; a part fails as its loader does. A part whose document cannot be read
+ * throws a RangeError coded `asset-rule-unchecked`; findings no declared exception covers, or a declared exception no
+ * finding matches, throw a RangeError coded `asset-rule` listing them.
  * @example
  * const hydro = await loadLibraryAsset('/asset-library/rail/machines/c14-hydro-chain/', (url, o) => loadMargo(engine, url, o));
  * console.log(hydro.models.length); // its three parts
@@ -217,7 +254,31 @@ export async function loadLibraryAsset<M>(
           return r.json() as Promise<unknown>;
         }),
   ]);
-  return Object.freeze({ id: manifest.id, models, data });
+  const { assetRuleFindings } = await import('@margoengine/gltf/asset');
+  const declared = manifest.exceptions ?? [], used = new Set<AssetRuleException>(), problems: string[] = [];
+  for (const [i, model] of models.entries()) {
+    const doc = (model as { asset?: { doc?: unknown } } | null)?.asset?.doc;
+    if (typeof doc !== 'object' || doc === null)
+      throw Object.assign(
+        new RangeError(`Asset ${manifest.id}: part ${manifest.parts[i]} has no glTF document (model.asset.doc) to check against the asset rule; load it with loadGLTF or loadMargo.`),
+        { code: 'asset-rule-unchecked' },
+      );
+    for (const finding of assetRuleFindings(doc as Parameters<typeof assetRuleFindings>[0])) {
+      const excused = declared.find(
+        (e) => e.code === finding.code && (e.node ?? finding.node) === finding.node && (e.what ?? finding.what) === finding.what,
+      );
+      if (excused) used.add(excused);
+      else problems.push(`${manifest.parts[i]}: ${finding.message} (${finding.code})`);
+    }
+  }
+  for (const e of declared)
+    if (!used.has(e)) problems.push(`the declared exception ${e.code} on ${e.node ?? e.what} (${e.gap}) matches nothing; remove it`);
+  if (problems.length)
+    throw Object.assign(
+      new RangeError(`Asset ${manifest.id} breaks the library asset rule (FORMAT.md of @margoengine/blender, "Library assets"):\n${problems.join('\n')}`),
+      { code: 'asset-rule' },
+    );
+  return Object.freeze({ id: manifest.id, models, data, exceptions: Object.freeze([...declared]) });
 }
 
 /** The assets of a subject and/or kind and/or type, in index order. */

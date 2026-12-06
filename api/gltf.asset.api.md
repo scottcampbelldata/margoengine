@@ -7,6 +7,19 @@ import { Engine } from "@margoengine/core/extension";
 import { DracoDecodeOptions } from "@margoengine/decoders";
 import { Splats } from "@margoengine/splats";
 
+export const ASSET_ALLOWED_TAGS: readonly string[];
+
+export const ASSET_FORBIDDEN_TAGS: Readonly<Record<string, AssetRuleCode>>;
+
+export type AssetRuleCode = 'asset-unknown-tag' | 'asset-contact-points' | 'asset-seating-nudge' | 'asset-solver-tuning' | 'asset-per-film-value' | 'asset-keyframed-motion' | 'asset-sim-bake';
+
+export interface AssetRuleFinding {
+    readonly code: AssetRuleCode;
+    readonly node: string;
+    readonly what: string;
+    readonly message: string;
+}
+
 export class GLTFAsset {
     readonly doc: GLTFDocument;
     readonly hooks: GLTFDecoderHooks;
@@ -46,6 +59,8 @@ export interface GLTFDocument extends GLTFProperty {
   extensionsUsed?: string[];
   extensionsRequired?: string[];
 }
+
+export function assetRuleFindings(document: GLTFDocument): AssetRuleFinding[];
 
 // Not exported from this entry, but used by the exports above:
 

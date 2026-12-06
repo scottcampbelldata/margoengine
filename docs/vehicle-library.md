@@ -20,6 +20,12 @@ when to open doors, speed, weather, what goes wrong). That is about a page of JS
 Existing assets are converted once by the engine's converter (`tools/shot/contact-intent.mjs`) and reused. They are
 never rebuilt for a new film.
 
+What an asset may and may not hold is one rule (FORMAT.md of `@margoengine/blender`, "Library assets"): no baked
+contact points, simulation bakes, keyframed part motion, seating nudges, solver tuning or one film's values, and no
+unknown `margo:` tag. `tools/asset-rule.mjs` runs it at certification and export, and `loadLibraryAsset` refuses a part
+that breaks it unless the asset's `asset.json` declares the exception with its gap row. Status: (G-a) the rule and its
+three enforcement points, done; (G-b) the no-keyframes gate over films, with declared exceptions as gap rows, todo.
+
 ## Vehicle classes
 
 Each class gets one `load*` entry that takes a converted asset plus a route and a schedule. The solvers below are

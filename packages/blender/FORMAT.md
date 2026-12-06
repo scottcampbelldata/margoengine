@@ -254,3 +254,45 @@ Sources: Khronos, [KHR_physics_rigid_bodies](https://github.com/KhronosGroup/glT
 [glTF 2.0, 3.7.2.1 Meshes: attributes](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#meshes-overview);
 Eldar et al., "The farthest point strategy for progressive image sampling", IEEE TIP 6(9), 1997,
 https://doi.org/10.1109/83.623193.
+
+## Library assets: what an asset may and may not hold
+
+An asset in the library (a vehicle, a place, a prop) is reused by every film, so it holds only what is true of the
+thing itself. Everything that depends on a pose, a film or a simulation run is computed by the engine from the asset's
+declarations. The rule is one function, `@margoengine/gltf/asset` `assetRuleFindings`, enforced in three places that
+can never disagree: `tools/asset-rule.mjs` (certification, and the gate the add-on's export runs), and
+`@margoengine/scenes/library` `loadLibraryAsset`, which holds every loaded part to it.
+
+**May hold:** geometry, materials, levels of detail, and these `margo:` tags (`ASSET_ALLOWED_TAGS`): contact intent
+(`margo:contact`, the receiver tags, `margo:contactCount`, `margo:contactFaces`, `margo:contactSurface`, `margo:treads`,
+`margo:axle`, `margo:surface`); declared joint travel (`margo:joint`, `margo:jointAxis`, `margo:jointRange`,
+`margo:jointGuide`); colliders and physical properties (`margo:collider`, `margo:body`, `margo:trigger`, `margo:mass`,
+`margo:density`, `margo:friction`, `margo:restitution`, `margo:size`); lamps (`margo:light` and its colour, intensity,
+range and cones); export hints (`margo:lod_coverage`, `margo:lightmapSize`, `margo:convexPartOf`); the scene's
+`margo:contactModel`; a character's skeletal clips (keyframes on a skin's joints) and facial clips (morph weights on a
+skinned mesh).
+
+**May not hold**, each a coded finding naming the node and the tag or animated path:
+
+| Code | What |
+| --- | --- |
+| `asset-unknown-tag` | any other `margo:` tag (a builder's working marker such as `margo:uv1`, a misspelling, a film name) |
+| `asset-contact-points` | baked contact points (`margo:contactPoints`, or resolved samples): the engine derives them from intent |
+| `asset-seating-nudge` | a per-asset seating offset (`margo:embed`): every part is seated along gravity with one embed band |
+| `asset-solver-tuning` | solver settings (`margo:ccd`, `margo:ccdEveryStep`): they belong to the scene |
+| `asset-per-film-value` | one film's values: start velocities, scripts, cameras (`margo:camera` and its lens tags, `margo:active`, a glTF node camera) |
+| `asset-keyframed-motion` | an animation channel moving a node's translation, rotation or scale, other than a skin's joints: a moving part is a declared joint the engine drives from the vehicle's state, and a rigid-body bake to keyframes lands here too |
+| `asset-sim-bake` | morph weights animated on a mesh without a skin (a cloth, fluid or soft-body cache exported as shape keys) |
+
+An asset that still holds a finding loads only by a declared exception in its `asset.json`, naming the finding's code,
+the node and/or the tag or path (`what`), and the gap row that tracks the fix:
+`"exceptions": [{ "code": "asset-unknown-tag", "what": "margo:uv1", "gap": "KB-ASSET-BUILD-MARKERS1" }]`. An exception
+that matches nothing fails, so the list shrinks as assets are fixed. A part whose document cannot be read fails closed
+(`asset-rule-unchecked`); the gate exits 2 for an input it cannot check, 1 for findings, 0 only when every input passes.
+
+Sources: Khronos, [glTF 2.0](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html), sections 3.7.3 (skins: a
+skin's `joints`), 3.7.2.2 (morph targets and `weights`) and 3.11 (animation channel targets: `translation`,
+`rotation`, `scale`, `weights`); Khronos, [glTF-Validator](https://github.com/KhronosGroup/glTF-Validator) (validation
+as coded issues against the asset, before use); Khronos,
+[KHR_physics_rigid_bodies](https://github.com/KhronosGroup/glTF/pull/2424) (motion and colliders as declarations the
+runtime simulates, not baked motion).

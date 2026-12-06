@@ -58,6 +58,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the band; test/corridor.browser.mjs: drawn = `drawnHeightAt` on the GPU). Open until Last Train passes its line's
   centreline as a band and its probe passes.
 
+### Open 2026-12-05: Last Train's explainer machines and timber yard carry builder markers as asset tags (KB-ASSET-BUILD-MARKERS1, asset)
+
+- **Repro:** `node tools/asset-rule.mjs` on `alpine-railway/explainers/machines/c12-rotary-plough/c12-rotary-plough.margo`
+  (and every part of c14, c15, c16, c8 and c9) reports `asset-unknown-tag` for `margo:uv1` on each mesh;
+  `stone-timber/c4e-timber-yard` reports `margo:hidden` on `work_log_stage1` and `work_log_stage2`.
+- **Cause:** the lane's Blender build scripts (`machines/scripts/mcommon.*.py`) keep working markers (whether to unwrap
+  UV1; a staging object's visibility) as `margo:`-prefixed custom properties, and the add-on exports every `margo:`
+  property, so the markers ship as asset tags no engine reader uses. The fix: the build scripts use a non-`margo:` key
+  and the assets are re-exported. Until then each asset's `asset.json` declares the exception (FORMAT.md of
+  @margoengine/blender, "Library assets"), so the explainers keep loading and the gap stays listed.
+
 ### Open 2026-12-05: the lowered drop window's one contact holds only when it is shut (KB-CONTACT-DROPWINDOW1, asset)
 
 - **Repro:** the v6 train (sha 698962c5) with `CarA_DropWindow_L4` moved 0.42 m down as the film lowers it: its one

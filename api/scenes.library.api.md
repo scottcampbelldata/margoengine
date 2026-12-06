@@ -13,6 +13,14 @@ export interface AssetManifest {
     readonly id: string;
     readonly parts: readonly string[];
     readonly data?: string;
+    readonly exceptions?: readonly AssetRuleException[];
+}
+
+export interface AssetRuleException {
+    readonly code: string;
+    readonly node?: string;
+    readonly what?: string;
+    readonly gap: string;
 }
 
 export type AssetType = 'model' | 'sky' | 'texture';
@@ -89,6 +97,7 @@ export interface LoadedLibraryAsset<M> {
     readonly id: string;
     readonly models: readonly M[];
     readonly data: unknown;
+    readonly exceptions: readonly AssetRuleException[];
 }
 
 export function assetUrl(library: Library, id: string): string;

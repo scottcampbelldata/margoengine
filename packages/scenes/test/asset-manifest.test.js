@@ -139,13 +139,13 @@ test('loadLibraryAsset loads every part through the given loader, together, and 
         ? { ok: true, json: async () => ({ root_gltf: [1, 2, 3] }) }
         : { ok: false, status: 404 };
   const loaded = [];
-  const asset = await loadLibraryAsset('/lib/c14-hydro-chain/', async (url) => (loaded.push(url), `model of ${url}`), {
+  const asset = await loadLibraryAsset('/lib/c14-hydro-chain/', async (url) => (loaded.push(url), { url, asset: { doc: {} } }), {
     fetch,
   });
   assert.equal(asset.id, 'c14-hydro-chain');
   assert.deepEqual(
-    asset.models,
-    hydro.parts.map((p) => `model of /lib/c14-hydro-chain/${p}`),
+    asset.models.map((m) => m.url),
+    hydro.parts.map((p) => `/lib/c14-hydro-chain/${p}`),
   );
   assert.deepEqual(asset.data, { root_gltf: [1, 2, 3] });
   await assert.rejects(
@@ -159,4 +159,29 @@ test('loadLibraryAsset loads every part through the given loader, together, and 
     /c14\.json answered 404/,
   );
   await assert.rejects(loadLibraryAsset('/lib/c14-hydro-chain/', null, { fetch }), TypeError);
+});
+
+test('loadLibraryAsset holds every part to the library asset rule, excusing only declared exceptions', async () => {
+  const manifest = (extra = {}) => ({ format: 'margo-asset', version: 1, id: 'coach', parts: ['coach.glb'], ...extra });
+  const serve = (m) => async (url) => (url.endsWith('asset.json') ? { ok: true, json: async () => m } : { ok: false, status: 404 });
+  const baked = async () => ({ asset: { doc: { nodes: [{ name: 'door', extras: { 'margo:contactPoints': [0, 0, 0, 0, -1, 0] } }] } } });
+  // A finding fails the load with its code, the part and the node.
+  await assert.rejects(loadLibraryAsset('/lib/coach/', baked, { fetch: serve(manifest()) }), (error) =>
+    error.code === 'asset-rule' && /coach\.glb: door: 'margo:contactPoints' bakes contact points/.test(error.message));
+  // A part with no document to read fails closed rather than passing unchecked.
+  await assert.rejects(loadLibraryAsset('/lib/coach/', async () => 'opaque', { fetch: serve(manifest()) }), { code: 'asset-rule-unchecked' });
+  // A declared exception names its gap row and is reported back.
+  const excused = { code: 'asset-contact-points', node: 'door', gap: 'KB-CONTACT-INTENT-REST1' };
+  const asset = await loadLibraryAsset('/lib/coach/', baked, { fetch: serve(manifest({ exceptions: [excused] })) });
+  assert.deepEqual(asset.exceptions, [excused]);
+  // An exception by tag covers that tag on every node.
+  const byTag = { code: 'asset-contact-points', what: 'margo:contactPoints', gap: 'KB-CONTACT-INTENT-REST1' };
+  assert.equal((await loadLibraryAsset('/lib/coach/', baked, { fetch: serve(manifest({ exceptions: [byTag] })) })).models.length, 1);
+  // A stale exception fails, and one without a gap row is refused.
+  await assert.rejects(
+    loadLibraryAsset('/lib/coach/', async () => ({ asset: { doc: {} } }), { fetch: serve(manifest({ exceptions: [excused] })) }),
+    /matches nothing; remove it/,
+  );
+  assert.throws(() => parseAssetManifest(manifest({ exceptions: [{ code: 'asset-contact-points', node: 'door' }] })), /gap row/);
+  assert.throws(() => parseAssetManifest(manifest({ exceptions: [{ code: 'asset-contact-points', gap: 'KB-X' }] })), /a node or a what/);
 });

@@ -739,3 +739,124 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
     ...(cameraList.length ? { camera: activeCamera ?? firstCamera } : {}),
   };
 }
+
+/**
+ * What a library asset may hold beyond its geometry, materials and levels of detail (FORMAT.md of @margoengine/blender,
+ * "Library assets: what an asset may and may not hold"): the `margo:` tags of contact intent, declared joint travel,
+ * colliders and physical properties, lamps, and export hints. Every other `margo:` tag fails.
+ */
+export const ASSET_ALLOWED_TAGS: readonly string[] = Object.freeze([
+  'margo:collider', 'margo:contact', 'margo:contactTarget', 'margo:contactTargetModel', 'margo:contactTargetInstance',
+  'margo:contactTargetSurface', 'margo:contactCount', 'margo:contactFaces', 'margo:contactSurface', 'margo:treads',
+  'margo:axle', 'margo:surface', 'margo:joint', 'margo:jointAxis', 'margo:jointRange', 'margo:jointGuide',
+  'margo:body', 'margo:trigger', 'margo:mass', 'margo:density', 'margo:friction', 'margo:restitution', 'margo:size',
+  'margo:light', 'margo:color', 'margo:intensity', 'margo:range', 'margo:inner_cone', 'margo:outer_cone',
+  'margo:lod_coverage', 'margo:lightmapSize', 'margo:convexPartOf',
+]);
+/** The tags a library asset must not hold, each with the finding code it raises (FORMAT.md, as above). */
+export const ASSET_FORBIDDEN_TAGS: Readonly<Record<string, AssetRuleCode>> = Object.freeze({
+  'margo:contactPoints': 'asset-contact-points',
+  'margo:embed': 'asset-seating-nudge',
+  'margo:ccd': 'asset-solver-tuning',
+  'margo:ccdEveryStep': 'asset-solver-tuning',
+  'margo:linearVelocity': 'asset-per-film-value',
+  'margo:angularVelocity': 'asset-per-film-value',
+  'margo:script': 'asset-per-film-value',
+  'margo:camera': 'asset-per-film-value',
+  'margo:yfov': 'asset-per-film-value',
+  'margo:ymag': 'asset-per-film-value',
+  'margo:aspect': 'asset-per-film-value',
+  'margo:znear': 'asset-per-film-value',
+  'margo:zfar': 'asset-per-film-value',
+  'margo:active': 'asset-per-film-value',
+});
+/** Why a library asset fails {@link assetRuleFindings}. */
+export type AssetRuleCode =
+  | 'asset-unknown-tag'
+  | 'asset-contact-points'
+  | 'asset-seating-nudge'
+  | 'asset-solver-tuning'
+  | 'asset-per-film-value'
+  | 'asset-keyframed-motion'
+  | 'asset-sim-bake';
+/** One thing a library asset holds that it must not. */
+export interface AssetRuleFinding {
+  readonly code: AssetRuleCode;
+  /** The node (or `scene`) holding it. */
+  readonly node: string;
+  /** The tag, or the animated path (`translation`, `weights`). */
+  readonly what: string;
+  readonly message: string;
+}
+const ruleAllowed = new Set(ASSET_ALLOWED_TAGS);
+const ruleReason: Record<AssetRuleCode, string> = {
+  'asset-unknown-tag': 'is not in the asset vocabulary; remove it or add it to the format with its engine reader',
+  'asset-contact-points': 'bakes contact points; declare contact intent and the engine derives the points',
+  'asset-seating-nudge': 'nudges the seating; the engine seats every part along gravity with one embed band',
+  'asset-solver-tuning': 'tunes the solver; solver settings belong to the scene, not the asset',
+  'asset-per-film-value': "is one film's value (a shot, a start state or a script); the film's data sets it",
+  'asset-keyframed-motion': 'moves a part by keyframes; declare a joint and the engine drives it from the vehicle state',
+  'asset-sim-bake': 'is a baked simulation; the engine simulates it',
+};
+
+/**
+ * The library asset rule (FORMAT.md of @margoengine/blender, "Library assets"): everything `document` holds that a
+ * library asset must not, as coded findings, empty when it passes. It reads the tags as exported (flat `margo:`
+ * extras) or as {@link resolveMargoTags} left them, so it checks a file before load and a loaded model's `asset.doc`
+ * alike. Forbidden: a `margo:` tag outside {@link ASSET_ALLOWED_TAGS}, baked contact points, seating nudges, solver
+ * tuning, one film's values (shots, start velocities, scripts), keyframes moving a part (translation, rotation or
+ * scale of any node but a skin's joints: a rigid-body bake included) and morph weights animated on a mesh without a
+ * skin (a cloth or fluid bake). A character's skeletal and facial clips pass.
+ *
+ * @example
+ * const doc = { nodes: [{ name: 'Door', extras: { 'margo:contactPoints': [0, 0, 0, 0, -1, 0] } }] };
+ * console.log(assetRuleFindings(doc).map((f) => f.code)); // ['asset-contact-points']
+ */
+export function assetRuleFindings(document: GLTFDocument): AssetRuleFinding[] {
+  const doc = document as GLTFDocument & Json,
+    nodes = (Array.isArray(doc.nodes) ? doc.nodes : []) as Json[],
+    findings: AssetRuleFinding[] = [];
+  const add = (code: AssetRuleCode, node: string, what: string) =>
+    findings.push({ code, node, what, message: `${node}: '${what}' ${ruleReason[code]}` });
+  const tags = (holder: Json, node: string, scene = false) => {
+    const extras = record(holder.extras) ? holder.extras : {};
+    const margo = record(extras.margo) ? extras.margo : {};
+    const rows = record(margo.contact) && Array.isArray(margo.contact.instances) ? margo.contact.instances : [];
+    const sets = [extras, record(margo.properties) ? margo.properties : {}, ...rows.map((r) => (record(r) && record(r.properties) ? r.properties : {}))];
+    const seen = new Set<string>();
+    for (const set of sets)
+      for (const key of Object.keys(set)) {
+        if (!key.startsWith('margo:') || seen.has(key)) continue;
+        seen.add(key);
+        const forbidden = ASSET_FORBIDDEN_TAGS[key];
+        if (forbidden) add(forbidden, node, key);
+        else if (scene ? key !== 'margo:contactModel' : !ruleAllowed.has(key)) add('asset-unknown-tag', node, key);
+      }
+    if (!seen.has('margo:contactPoints') && record(margo.contact) && margo.contact.samples !== undefined)
+      add('asset-contact-points', node, 'margo:contactPoints');
+  };
+  tags(doc, 'scene', true);
+  for (const [i, scene] of ((Array.isArray(doc.scenes) ? doc.scenes : []) as Json[]).entries())
+    tags(scene, typeof scene.name === 'string' ? `scene '${scene.name}'` : `scene ${i}`, true);
+  const nameOf = (i: number) => (typeof nodes[i]?.name === 'string' ? (nodes[i].name as string) : `node ${i}`);
+  const skinJoints = new Set<number>();
+  for (const skin of (Array.isArray(doc.skins) ? doc.skins : []) as Json[])
+    for (const j of Array.isArray(skin.joints) ? skin.joints : []) if (typeof j === 'number') skinJoints.add(j);
+  for (const [i, node] of nodes.entries()) {
+    tags(node, nameOf(i));
+    if (typeof node.camera === 'number') add('asset-per-film-value', nameOf(i), 'camera');
+  }
+  const reported = new Set<string>();
+  for (const animation of (Array.isArray(doc.animations) ? doc.animations : []) as Json[])
+    for (const channel of (Array.isArray(animation.channels) ? animation.channels : []) as Json[]) {
+      const target = record(channel.target) ? channel.target : {};
+      const i = target.node, path = String(target.path);
+      if (typeof i !== 'number') continue;
+      const code: AssetRuleCode | undefined =
+        path === 'weights' ? (typeof nodes[i]?.skin === 'number' ? undefined : 'asset-sim-bake')
+        : skinJoints.has(i) ? undefined : 'asset-keyframed-motion';
+      const key = `${code} ${i} ${path}`;
+      if (code && !reported.has(key)) reported.add(key), add(code, nameOf(i), path);
+    }
+  return findings;
+}
