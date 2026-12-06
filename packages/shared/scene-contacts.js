@@ -335,7 +335,8 @@ export function deriveSceneContacts(engine) {
 export function seatSceneContacts(model, { maxDistance = 0.5 } = {}) {
   if (!(maxDistance > 0 && Number.isFinite(maxDistance))) throw new RangeError('Seating needs a maxDistance above 0 m');
   const engine = model?.engine; // a PBRModel keeps its engine (protected in its type)
-  if (!engine || !model.root?.setPosition) throw new TypeError('seatSceneContacts needs a loaded model with its engine');
+  if (!engine || !model.root?.setPosition)
+    throw new TypeError('seatSceneContacts needs a loaded model with its engine');
   const { obligations, scene } = checkSceneContacts(engine, undefined, true, true);
   const { terrain } = scene;
   let best = Infinity,
@@ -351,7 +352,9 @@ export function seatSceneContacts(model, { maxDistance = 0.5 } = {}) {
     const receivers = onTerrain ? [] : receiversOf(obligation, scene);
     if (typeof receivers === 'string') continue;
     // Receivers in the same model move with it; only those outside it set the seat.
-    const drawn = receivers.flatMap(({ target: t, records: rs }) => (t.model !== undefined && scene.names.get(t.model) !== model ? rs : []));
+    const drawn = receivers.flatMap(({ target: t, records: rs }) =>
+      t.model !== undefined && scene.names.get(t.model) !== model ? rs : [],
+    );
     for (const r of records)
       for (let v = 0; v < r.positions.length / 3; v++) {
         if (r.contactFaces && !r.contactFaces[v]) continue;
@@ -384,14 +387,18 @@ export function seatSceneContacts(model, { maxDistance = 0.5 } = {}) {
       }
   }
   if (!(best < Infinity))
-    throw Error(`No supported part of ${model.root.name || 'the model'} meets its receiver within ${maxDistance} m along gravity`);
+    throw Error(
+      `No supported part of ${model.root.name || 'the model'} meets its receiver within ${maxDistance} m along gravity`,
+    );
   // Along gravity in the root's parent frame.
   const travel = down.map((x) => x * best),
     parentId = engine.store.parents?.[model.root.id] ?? -1,
     parent = parentId >= 0 ? model.root.scene?.meshes.get(parentId)?.matrix : undefined,
     inverse = parent ? invertMatrix(parent) : undefined;
   if (parent && !inverse) throw Error('Seating: the parent transform of the root is singular');
-  const local = inverse ? [0, 1, 2].map((i) => inverse[i] * travel[0] + inverse[4 + i] * travel[1] + inverse[8 + i] * travel[2]) : travel;
+  const local = inverse
+    ? [0, 1, 2].map((i) => inverse[i] * travel[0] + inverse[4 + i] * travel[1] + inverse[8 + i] * travel[2])
+    : travel;
   const { x, y, z } = model.root.position;
   model.root.setPosition([x + local[0], y + local[1], z + local[2]]);
   deriveSceneContacts(engine);
@@ -446,11 +453,11 @@ function onFaces(points, record) {
   return out;
 }
 /** The drawn receivers an intent names: [{ target, records }], one per receiving instance; or a reason it names none. */
-function receiversOf({ model, target: named }, scene) {
+function receiversOf({ model, target: named, records: own }, scene) {
   if (Array.isArray(named)) {
     const all = [];
     for (const one of named) {
-      const found = receiversOf({ model, target: one }, scene);
+      const found = receiversOf({ model, target: one, records: own }, scene);
       if (typeof found === 'string') return found;
       all.push(...found);
     }
@@ -464,15 +471,17 @@ function receiversOf({ model, target: named }, scene) {
     for (const owner of owners)
       for (const [node, entry] of models.get(owner) ?? [])
         if (owner.asset.doc.nodes[node]?.extras?.margo?.surface === target.surface)
+          // A part offering the class it is attached to (a body panel on any `rail_mount`) is not its own receiver.
           for (const [instance, records] of entry.groups.entries())
-            found.push({
-              target: {
-                ...(owner === model ? {} : { model: keys.get(owner) }),
-                node,
-                ...(entry.instanced ? { instance } : {}),
-              },
-              records,
-            });
+            if (records !== own)
+              found.push({
+                target: {
+                  ...(owner === model ? {} : { model: keys.get(owner) }),
+                  node,
+                  ...(entry.instanced ? { instance } : {}),
+                },
+                records,
+              });
     return found.length ? found : `no drawn ${target.surface} surface${target.model ? ' in ' + target.model : ''}`;
   }
   const other = target.model === undefined ? model : names.get(target.model);
@@ -559,22 +568,23 @@ function sweepTravel({ model, records, intent, mesh, node, instanced }, scene, c
     // A point on its guide's edge, where the exact cast rounds to either side of it, holds as at the frame check: its
     // witness segment passes a facing face within the float32 tolerance (witnessTouchesFacingSurface, KB-CONTACT-EDGE1).
     const edge = (rs) => rs.some((rr) => witnessTouchesFacingSurface(rr, origin, dir, contactWitnessDistance));
-    return guides.some(({ records: rs }) =>
-      edge(rs) ||
-      rs.some((rr) =>
-        rr.body.colliders.some((col) => {
-          const hit = c.record.physics.raycastCollider(col, origin, dir, {
-            maxDistance: contactWitnessDistance,
-            solid: false,
-          });
-          return (
-            hit &&
-            contactWitnessFacesSource(hit.normal, dir) &&
-            -dot3(hit.normal, down) >= STEEPEST &&
-            hitsPosedSurface(rr, origin, dir, contactWitnessDistance)
-          );
-        }),
-      ),
+    return guides.some(
+      ({ records: rs }) =>
+        edge(rs) ||
+        rs.some((rr) =>
+          rr.body.colliders.some((col) => {
+            const hit = c.record.physics.raycastCollider(col, origin, dir, {
+              maxDistance: contactWitnessDistance,
+              solid: false,
+            });
+            return (
+              hit &&
+              contactWitnessFacesSource(hit.normal, dir) &&
+              -dot3(hit.normal, down) >= STEEPEST &&
+              hitsPosedSurface(rr, origin, dir, contactWitnessDistance)
+            );
+          }),
+        ),
     );
   };
   return candidates.filter((c) => poses.every((m) => holds(c, m)));
@@ -592,7 +602,8 @@ function groundLine({ records }) {
   const each = (visit) => {
     for (const r of records)
       for (let v = 0; v < r.positions.length / 3; v++)
-        if (!r.contactFaces || r.contactFaces[v]) visit([r.positions[3 * v], r.positions[3 * v + 1], r.positions[3 * v + 2]]);
+        if (!r.contactFaces || r.contactFaces[v])
+          visit([r.positions[3 * v], r.positions[3 * v + 1], r.positions[3 * v + 2]]);
   };
   each((p) => (deepest = Math.max(deepest, dot3(p, down))));
   const out = [];
@@ -808,9 +819,10 @@ function nearestReceiverGap(obligation, scene) {
     ? 'no vertex lies within 3 mm of it'
     : outside === near
       ? `all ${near} vertices within 3 mm of it lie outside its contact face set`
-      : faces + (supported
-      ? `of ${near} vertices within 3 mm of it, the cast along gravity misses it for ${why[0]}, meets its underside for ${why[1]}, a face steeper than 60 degrees for ${why[2]} and a collider face that is not drawn for ${why[3]}`
-      : `${why[4]} of ${near} vertices within 3 mm of it lie on a drawn face of it`);
+      : faces +
+        (supported
+          ? `of ${near} vertices within 3 mm of it, the cast along gravity misses it for ${why[0]}, meets its underside for ${why[1]}, a face steeper than 60 degrees for ${why[2]} and a collider face that is not drawn for ${why[3]}`
+          : `${why[4]} of ${near} vertices within 3 mm of it lie on a drawn face of it`);
   return best && { gap: +best.gap.toFixed(5), receiver: best.receiver, why: text };
 }
 
@@ -1031,7 +1043,9 @@ function checkSceneContacts(engine, elapsed, audit, collect = false) {
               ? null
               : nearestReceiverGap(obligation, { models, names, keys });
           const onGround =
-            !terrain && (intent.mode === 'embedded' || (!Array.isArray(obligation.target) && obligation.target?.model === 'terrain'));
+            !terrain &&
+            (intent.mode === 'embedded' ||
+              (!Array.isArray(obligation.target) && obligation.target?.model === 'terrain'));
           miss({
             name,
             mode: intent.mode,

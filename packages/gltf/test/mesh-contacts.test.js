@@ -602,3 +602,42 @@ test('seatSceneContacts seats a part supported on the terrain onto the drawn gro
     for (const b of bound) b.dispose();
   }
 });
+
+test('a part that offers the surface class it is attached to never receives itself: stacked holds, floating fails', async () => {
+  await Physics.load();
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const engine = scene();
+  const slab = tagMeshContact(block(engine, [4, 0.1, 4], [-2, -0.1, -2]), {
+    name: 'slab',
+    mode: 'fixed',
+    surface: 'mount',
+  });
+  // A wall on the slab and a sign on the wall's face: each offers `mount` and is attached to any `mount`.
+  const wall = tagMeshContact(block(engine, [2, 1, 0.1], [-1, 0, 0]), {
+    name: 'wall',
+    mode: 'attached',
+    surface: 'mount',
+    on: { surface: 'mount' },
+  });
+  const sign = tagMeshContact(block(engine, [0.5, 0.3, 0.02], [-0.25, 0.4, 0.1]), {
+    name: 'sign',
+    mode: 'attached',
+    surface: 'mount',
+    on: { surface: 'mount' },
+  });
+  // A board a metre clear of everything, offering `mount` itself: only its own faces are near it.
+  const board = tagMeshContact(block(engine, [0.5, 0.3, 0.02], [0, 3, 1]), {
+    name: 'board',
+    mode: 'attached',
+    surface: 'mount',
+    on: { surface: 'mount' },
+  });
+  const bound = bind(world, [slab, wall, sign, board]);
+  try {
+    const misses = auditGLTFSceneContacts(engine).misses;
+    assert.deepEqual([...new Set(misses.map((m) => m.name))], ['mesh 3'], JSON.stringify(misses.map((m) => m.message)));
+    assert.throws(() => verifyGLTFSceneContacts(engine), /mesh 3/);
+  } finally {
+    for (const b of bound) b.dispose();
+  }
+});
