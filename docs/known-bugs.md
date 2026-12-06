@@ -6,6 +6,26 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-06: gameplay-sandbox's player is a mannequin of three flat materials, which rule 6 forbids (KB-DEMO-SANDBOXMANNEQUIN1, examples; found by lane A)
+
+- **Repro:** `examples/gameplay-sandbox` at any hour: the player is `createHumanoid` (`@margoengine/procedural`) dressed
+  in three plain `PbrMaterial`s (`examples/gameplay-sandbox/src/scene.ts`, `createCharacter`), a faceless jointed doll.
+- **Cause:** the page was built before `@margoengine/humans` had loadable people. AGENTS.md rule 6: people are
+  realistic humans with faces, hair and clothes, rigged and animated by the engine; a mannequin appears only when Scott
+  asks for one by name. Fix: a proper human from `@margoengine/humans` on the same locomotion (`stepLocomotion`,
+  `poseHumanoid`'s gait), its shadows and its height on the terrain kept; until then the page breaks the rule.
+
+### Open 2026-12-06: storm-light's sea at noon draws as pale mottled cloth (KB-WATER-STORMNOONPALE1, water; found by lane A)
+
+- **Repro:** `examples/storm-light/index.html?tour=0&storm=0.78` with `stormLight.hour(12)` (the page's own range is
+  20.1 to 22.5 h; the shot file `tools/shot/shots/storm-light-hours.json` reaches noon): every wave face is a pale,
+  matte, mottled grey-white like quilted cloth, the troughs only a little darker, under a grey overcast (live page
+  screenshot, 2026-12-06).
+- **Cause:** not traced. The storm sea (swell, `whitecaps`, `Spindrift`, `WaterRain`) is tuned on the page's night,
+  where the moon and the beams light it; by day the whitewater cover and the sky's reflection in a rough sea read as
+  one pale sheet. The water lane's SEA-13 work (whitewater and spray) is the place to look: whitewater cover at the
+  page's wind against measured cover (Monahan's whitecap law) and the sky reflection's roughness.
+
 ### Fixed 2026-12-06: every BiomeView.attach baked each broadleaf again, so root-tests passed its watchdog (KB-BIOMES-BROADLEAFREBAKE1, biomes)
 
 - **Repro:** `node --test --test-name-pattern="plant states and wet ground" packages/biomes/tests/view-attach-abort.test.js`.
