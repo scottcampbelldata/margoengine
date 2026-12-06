@@ -1496,8 +1496,7 @@ export class BiomeObjects implements Disposable {
             height = Math.max(0, ...form.map((part) => meshTop(part.geometry))),
             crown = crownOf(form),
             // Canopy and understory trees (layers 1 and 2) stand under their stand's crowns.
-            // A felled tree lies in the open the blast made: no stand's canopy over it.
-            tree = !posed && (species?.layer === 1 || species?.layer === 2),
+            tree = species?.layer === 1 || species?.layer === 2,
             damp = !!this.#placement.world?.biomes
               .find((b) => b.id === species?.biome)
               ?.ground?.some((g) => DAMP_GROUND.includes(g.material));
@@ -1535,7 +1534,9 @@ export class BiomeObjects implements Disposable {
               ...(!posed && species?.sink !== undefined ? { sink: species.sink } : {}),
               ...(!posed && species?.alignToGround !== undefined ? { alignToGround: species.alignToGround } : {}),
               // A contact foot (soil or moss, less sky) and the sky light a crown loses lower down.
-              ...(contact ? standingLooks(part.kind, tree, height, species?.cover, damp, crown) : {}),
+              // A posed tree has none: the foot's tint follows the mesh's own height, which is not the ground's once
+              // the mesh is turned (a root plate, flat in its standing frame, took the moss all over).
+              ...(contact && !posed ? standingLooks(part.kind, tree, height, species?.cover, damp, crown) : {}),
               // The species' own colour jitter where its rule gives one: leaves and stone, never bark.
               ...(part.kind !== 'bark' && species?.color
                 ? { variation: jitterOf(OBJECT_LOOKS[part.kind].variation, species.color) }

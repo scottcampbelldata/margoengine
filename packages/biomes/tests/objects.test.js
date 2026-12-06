@@ -963,6 +963,10 @@ test('posed felled trees draw their species form with its cut-outs where they ca
     assert.equal(part.options.share, head, 'each part draws with its stem');
     assert.equal(part.options.alignToGround, 1, 'and swings to the poses as it does');
   }
+  // No contact-foot tint or canopy shade: both follow the mesh's own height, not the ground's, once it is turned (the
+  // root plate, flat in its standing frame, took the moss tint all over).
+  for (const part of [stem, stemCrown, thrown, thrownCrown, plate])
+    assert.equal(part.options.base ?? part.options.skyOcclusion, undefined);
   // The crown keeps the standing crown's maps: its base colour, its cut-out and the alpha it takes as coverage.
   assert.ok(crown.options.textures, 'the standing crown is textured');
   for (const c of [stemCrown, thrownCrown]) assert.deepStrictEqual(c.options.textures, crown.options.textures);
