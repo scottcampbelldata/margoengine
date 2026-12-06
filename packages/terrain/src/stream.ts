@@ -41,10 +41,14 @@ export interface TerrainStreamOptions extends Omit<TerrainOptions, 'textures' | 
   readonly tileTexels: number;
   /** Tiles per window side, an even integer from 2 to 16. Default 4. The window must fit the device's 2D texture limit. */
   readonly window?: number;
-  /** World XZ of tile (0, 0)'s minimum corner (its first sample). Default [0, 0]. */
+  /**
+   * World XZ of tile (0, 0)'s minimum corner (its first sample). Default [0, 0]. With a `corridor` it is moved down onto
+   * the band's source grid (the greatest lattice point at or below it on each axis), so the rings sample the grid the band
+   * draws and do not smooth it between its samples; `tileOrigin` gives the origin used.
+   */
   readonly origin?: readonly [number, number];
   /**
-   * Loads tile (x, z) (any integers; tile (x, z) starts at `origin + [x, z] * tileSize`). Resolve undefined or null
+   * Loads tile (x, z) (any integers; tile (x, z) starts at `at`, `tileOrigin + [x, z] * tileSize`). Resolve undefined or null
    * for no data there (the tile keeps `fill`; with `far` the far ring's ground shows there). `signal` aborts when the
    * tile leaves the window or the stream is disposed.
    */
@@ -117,6 +121,9 @@ export interface TerrainStreamCorridor {
   contains(x: number, z: number): boolean;
   /** The world height the band draws at world (x, z) over `coarse`, the rings' drawn world height. */
   heightAt(x: number, z: number, coarse: (x: number, z: number) => number | undefined): number | undefined;
+  /** The band's source grid spacing and one of its lattice points: the stream's tiles are placed on that grid. */
+  readonly spacing?: number;
+  readonly origin?: readonly [number, number];
   /** Binds the band to the terrain: its shader source per device and a disposer. */
   bind(terrain: { heightOffset: number; origin: () => readonly [number, number] }): {
     source(device: GPUDevice): TerrainSource;
@@ -169,7 +176,7 @@ export interface TerrainStreamWindow extends TerrainTiles {
 
 /** What a {@link TerrainStream} needs of its far ring; `terrainFar` (`@margoengine/terrain/far`) makes one. */
 export interface TerrainStreamFar {
-  /** Loads far tile (x, z), which starts at the stream's `origin + [x, z] * tileSize` of the far ring. */
+  /** Loads far tile (x, z), which starts at `at`, the stream's `tileOrigin + [x, z] * tileSize` of the far ring. */
   readonly load: TerrainStreamLoad;
   /**
    * The far window for a stream with these tiles: its tile side in world units, texels and tiles per side, and how far
@@ -251,7 +258,13 @@ export class TerrainStream implements EnginePlugin {
     const o = options;
     if (!o || typeof o.load !== 'function' || typeof o.colors !== 'function')
       throw new TypeError('Invalid terrain stream; pass load(x, z, signal) and colors(device) functions.');
-    const origin = o.origin ?? [0, 0];
+    const given = o.origin ?? [0, 0],
+      band = o.corridor,
+      // The tiles on the band's source grid (KB-CONTACT-BANDLATTICE1): between its samples the rings smooth it.
+      origin =
+        band?.spacing && band.origin && Array.isArray(given)
+          ? given.map((v, k) => band.origin![k] + Math.floor((v - band.origin![k]) / band.spacing! + 1e-9) * band.spacing!)
+          : given;
     if (
       !(o.tileSize > 0 && Number.isFinite(Math.fround(o.tileSize))) ||
       !integer(o.tileTexels, 2, 1024) ||
@@ -277,6 +290,7 @@ export class TerrainStream implements EnginePlugin {
     if (c !== undefined && (typeof c?.bind !== 'function' || typeof c.heightAt !== 'function' || typeof c.contains !== 'function'))
       throw new TypeError('Invalid terrain stream corridor; pass corridorBand(...) from @margoengine/terrain/corridor.');
     this.#o = o;
+    this.tileOrigin = [origin[0], origin[1]];
     const near = { tileSize: o.tileSize, tileTexels: o.tileTexels, window: o.window ?? 4 },
       far = o.far?.plan(near);
     // With a floating origin the camera is local: the windows are placed around its float64 world position.
@@ -373,6 +387,8 @@ export class TerrainStream implements EnginePlugin {
     return stream;
   }
 
+  /** World XZ of tile (0, 0)'s first sample: `options.origin`, on the corridor band's source grid when there is one. */
+  readonly tileOrigin: readonly [number, number];
   /** World XZ of the window's first texel (the terrain's `origin`); moves by whole tiles. */
   get origin(): readonly [number, number] {
     return this.#near.origin;

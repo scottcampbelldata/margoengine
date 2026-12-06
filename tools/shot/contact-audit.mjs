@@ -17,8 +17,8 @@
 // With --camera the terrain contacts meet the ground a streamed terrain draws for a camera there, not the survey: the
 // clipmap's triangles (`clipmapHeightAt` on rings planned around the camera, ring 0 `cell` wide, `resolution` cells a
 // side, `rings` of them) over the survey's heights, and with --corridor the band `corridorBand` keeps along the line's
-// centreline (its [x, y, z] points, `half-width` either side, at 0.5 m on the stream's lattice: `origin`, by default the
-// near grid's) where it draws
+// centreline (its [x, y, z] points, `half-width` either side, on the finest grid's lattice (the corridor survey's
+// when there is one), as a stream places its tiles, or on `origin`) where it draws
 // (`corridorHeightAt`), as `TerrainStream.drawnHeightAt` reads them.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -116,7 +116,8 @@ export function manifestTerrain(file) {
     const columns = Math.ceil((Math.max(...xs) - x0) / cell) + 1, rows = Math.ceil((Math.max(...zs) - z0) / cell) + 1;
     return new TerrainHoles({ origin: [x0, z0], size: [columns * cell, rows * cell] }, columns, rows).polygon(polygon);
   });
-  return { drawnHeightAt: height, drawnHoleAt: (x, z) => masks.some((mask) => mask.hole(x, z)), origin: [ox, oz] };
+  const finest = info.grids.corridor ?? info.grids.near;
+  return { drawnHeightAt: height, drawnHoleAt: (x, z) => masks.some((mask) => mask.hole(x, z)), origin: finest.origin, spacing: finest.spacing };
 }
 
 /**
@@ -131,7 +132,7 @@ export function drawnTerrain(surface, { camera, cell, resolution, rings, corrido
   const clipmap = { plan: planRings([camera[0], 0, camera[1]], [0, 0, 0], cell, rings), cell, resolution },
     height = surface.drawnHeightAt,
     drawn = (x, z) => clipmapHeightAt(x, z, clipmap, height, height);
-  const band = corridor && corridorBand({ heights: height, spacing: 0.5, origin: surface.origin,
+  const band = corridor && corridorBand({ heights: height, spacing: surface.spacing ?? 0.5, origin: surface.origin,
     centreline: corridor.centreline.map((p) => [p[0], p[p.length - 1]]), halfWidth: corridor.halfWidth, tolerance: corridor.tolerance });
   return { drawnHeightAt: (x, z) => corridorHeightAt(x, z, drawn, band), drawnHoleAt: surface.drawnHoleAt, band };
 }

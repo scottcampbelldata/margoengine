@@ -165,15 +165,16 @@ test('the GPU buffers hold each cell, its heights and byte weights, and a cover 
 });
 
 /** A streamed terrain on a mock device whose tiles hold `ground` every 8 m, with an optional corridor band. */
-async function streamRig(ground, corridor) {
+async function streamRig(ground, corridor, extra = {}, calls = []) {
   globalThis.GPUBufferUsage ??= { UNIFORM: 64, STORAGE: 128, COPY_DST: 8, VERTEX: 32, INDEX: 16 };
   globalThis.GPUShaderStage ??= { VERTEX: 1, FRAGMENT: 2 };
   const gpu = mockGPU(), T = 64, tileSize = 512, spacing = tileSize / T,
     engine = { camera: { position: [0, 0, 0] }, gpu: gpu.device },
     layers = Array.from({ length: 4 }, () => ({ height: [-1e4, 1e4], slope: [0, 1], scale: 1 })),
     stream = new TerrainStream(engine, {
-      layers, tileSize, tileTexels: T, window: 16, heightScale: 1, cellSize: 0.5, resolution: 256, levels: 7, corridor,
-      load: async (x, z) => {
+      layers, tileSize, tileTexels: T, window: 16, heightScale: 1, cellSize: 0.5, resolution: 256, levels: 7, corridor, ...extra,
+      load: async (x, z, signal, at) => {
+        calls.push([x, z, at]);
         const heights = new Float32Array(T * T);
         for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) heights[j * T + i] = ground(x * tileSize + i * spacing, z * tileSize + j * spacing);
         return { heights };
@@ -241,4 +242,18 @@ test('a line kilometres long builds from the cells near its segments, the same c
   assert.ok(cells > 2 * 4200 * 2 * 8 && cells < 4300 * 2 * 10.5 / s / s, `${cells} cells`);
   assert.ok(reads <= 1000 * cells, `${reads} reads for ${cells} cells`);
   assert.equal(long.bytes, cells * 28 + long.pieces * 4);
+});
+
+test("a stream's tiles sit on its corridor band's source grid, wherever its origin is given (KB-CONTACT-BANDLATTICE1)", async () => {
+  // A survey whose samples sit a quarter-metre off the stream's given origin: tiles placed from that origin would sample
+  // between them and smooth the band's ground in the rings.
+  const band = corridorBand({ heights: (x, z) => 0.1 * x, spacing: 0.5, origin: [-1499.75, -499.75], centreline: [[0, 0], [10, 0]], halfWidth: 2 });
+  const calls = [];
+  const stream = await streamRig(() => 0, band, { origin: [-2547, -847] }, calls);
+  assert.deepEqual(stream.tileOrigin, [-2547.25, -847.25]);
+  assert.ok(calls.length > 0);
+  for (const [x, z, at] of calls) assert.deepEqual(at, [-2547.25 + x * 512, -847.25 + z * 512]);
+  // Without a band the given origin stands.
+  const plain = await streamRig(() => 0, undefined, { origin: [-2547, -847] });
+  assert.deepEqual(plain.tileOrigin, [-2547, -847]);
 });

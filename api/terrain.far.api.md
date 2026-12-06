@@ -135,7 +135,7 @@ interface TerrainStreamFar {
     };
 }
 
-type TerrainStreamLoad = (x: number, z: number, signal: AbortSignal) => Promise<TerrainStreamTile | null | undefined>;
+type TerrainStreamLoad = (x: number, z: number, signal: AbortSignal, at: readonly [number, number]) => Promise<TerrainStreamTile | null | undefined>;
 
 interface TerrainStreamTile {
     readonly heights: Float32Array;

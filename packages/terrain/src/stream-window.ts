@@ -43,6 +43,7 @@ export type TerrainStreamLoad = (
   x: number,
   z: number,
   signal: AbortSignal,
+  at: readonly [number, number],
 ) => Promise<TerrainStreamTile | null | undefined>;
 
 /** The streamed tiles of one window: what `TerrainStream` and its far ring show of their data. */
@@ -429,7 +430,7 @@ export class TileWindow implements TerrainTiles {
     this.loading++;
     let loading: Promise<TerrainStreamTile | null | undefined>;
     try {
-      loading = Promise.resolve(this.#c.load(x, z, signal));
+      loading = Promise.resolve(this.#c.load(x, z, signal, [this.#c.lattice[0] + x * this.#c.tileSize, this.#c.lattice[1] + z * this.#c.tileSize]));
     } catch (error) {
       loading = Promise.reject(error);
     }

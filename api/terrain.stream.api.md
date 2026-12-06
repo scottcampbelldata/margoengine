@@ -25,6 +25,7 @@ export class TerrainStream implements EnginePlugin {
     disposed: boolean;
     private constructor();
     static attach(engine: EngineKernel, options: TerrainStreamOptions): TerrainStream;
+    readonly tileOrigin: readonly [number, number];
     get origin(): readonly [number, number];
     get tile(): readonly [number, number];
     get version(): number;
@@ -53,6 +54,8 @@ export interface TerrainStreamChange {
 export interface TerrainStreamCorridor {
     contains(x: number, z: number): boolean;
     heightAt(x: number, z: number, coarse: (x: number, z: number) => number | undefined): number | undefined;
+    readonly spacing?: number;
+    readonly origin?: readonly [number, number];
     bind(terrain: {
         heightOffset: number;
         origin: () => readonly [number, number];
@@ -81,7 +84,7 @@ export interface TerrainStreamFar {
     };
 }
 
-export type TerrainStreamLoad = (x: number, z: number, signal: AbortSignal) => Promise<TerrainStreamTile | null | undefined>;
+export type TerrainStreamLoad = (x: number, z: number, signal: AbortSignal, at: readonly [number, number]) => Promise<TerrainStreamTile | null | undefined>;
 
 export interface TerrainStreamOptions extends Omit<TerrainOptions, 'textures' | 'origin' | 'size'> {
     readonly tileSize: number;

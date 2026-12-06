@@ -796,8 +796,8 @@ are world heights; weights are bytes (`weightAt` and `heightAt` read the same st
 `corridorHeightAt(x, z, rings, band)` (`@margoengine/terrain/stream`) is that rule on its own, for a check that models
 the drawn ground without a stream: the band's height where it draws, the rings' (`clipmapHeightAt`) elsewhere;
 `tools/shot/contact-audit.mjs --terrain ... --camera x,z --clipmap cell,resolution,rings --corridor centreline.json`
-uses it. The band's lattice is the stream's (`origin` plus multiples of `spacing`): put the stream's origin on the
-finest survey's samples, or the band draws between them and smooths what it should keep.
+uses it. Give the band its source grid's own `origin` and `spacing`; a stream with a `corridor` moves its tile origin down onto
+that grid (`stream.tileOrigin`; `load` gets each tile's corner as `at`), so its rings sample the survey's own points.
 
 Sources: Losasso and Hoppe 2004, "Geometry Clipmaps", SIGGRAPH (transition regions); Strugar 2009, "Continuous
 Distance-Dependent Level of Detail", JGT 14(4); Chew 1989, "Constrained Delaunay Triangulations", Algorithmica 4;

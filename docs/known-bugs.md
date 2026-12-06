@@ -6,6 +6,18 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-05: a streamed terrain sampled between its corridor survey's points (KB-CONTACT-BANDLATTICE1, terrain)
+
+- **Repro:** Last Train's stream origin (the 2 m grid's, -2547, -847) is a quarter-metre off its 0.5 m corridor
+  survey's (-1499.75, -499.75): every tile and the band sampled between survey points, smoothing the formation up to
+  17 cm (1,066 line terrain misses against the drawn ground, 407 on the survey's lattice). The film had moved its own
+  origin, an engine rule in a film.
+- **Cause:** `TerrainStream` placed its tiles from `origin` whatever grid its corridor band was built on. With a
+  `corridor` it now moves the tile origin down onto the band's source grid (`tileOrigin`), and `load` is given each
+  tile's corner (`at`), so loaders need not repeat the rule.
+- **Fix:** packages/terrain/src/stream.ts, stream-window.ts; regression test/corridor.test.js ("a stream's tiles sit on
+  its corridor band's source grid").
+
 ### Fixed 2026-12-05: a corridor band's core was centimetres off the surface its line was seated on (KB-CONTACT-BANDTWIST1, terrain)
 
 - **Repro:** `tools/shot/contact-audit.mjs` on the valley's line.gltf with `--camera -1007.638,847.231 --clipmap
