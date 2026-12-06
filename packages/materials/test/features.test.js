@@ -213,6 +213,22 @@ test('layered: textures shared between layers bind once, and only its users see 
   assert.throws(() => f.shader('no surface here', 2), /standard gltf\/pbr shader/);
 });
 
+test('layered: the final normal widens roughness by its screen-space spread, so far normal detail does not sparkle', async () => {
+  const { layered } = await import('../dist/layered.js');
+  const { Texture } = await import('../dist/index.js');
+  const normalMap = new Texture({ data: new Uint8Array([128, 128, 255, 255]), width: 1, height: 1 }, { wrapS: 'repeat', wrapT: 'repeat' });
+  const code = layered({ layers: [{ roughness: 0.3, normalMap }], detail: { normalMap } }).shader(
+    'fn surface(i:Out,front:bool)->Surface {\n  if(!facing&&f.settings.z<0.5){discard;}\n*f.base*i.color;',
+    2,
+  );
+  const aa = code.indexOf('dpdx(s.n)');
+  assert.ok(aa > 0, 'the layered body reads the normal derivatives (Tokuyoshi and Kaplanyan 2019)');
+  assert.ok(aa > code.lastIndexOf('s.n=normalize('), 'after the last normal it writes');
+  assert.ok(aa < code.indexOf('discard'), 'before the discard, in uniform control flow');
+  assert.match(code, /min\(0\.5\*\(dot\(margoAAn1,margoAAn1\)\+dot\(margoAAn2,margoAAn2\)\),0\.18\)/);
+  assert.ok(code.lastIndexOf('s.roughness=') > aa, 'the widened roughness is the last roughness written');
+});
+
 test('mipTexture: a chain must halve, hold enough texels and match its format', async () => {
   const { mipTexture } = await import('../dist/mips.js');
   const level = (n) => ({ data: new Uint8Array(n * n * 4), width: n, height: n });

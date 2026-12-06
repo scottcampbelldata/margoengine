@@ -1850,7 +1850,10 @@ and `strength` (default 1). A tiled map must be a Texture made with `wrapS: 'rep
 one is refused, because it would smear past its first tile. `blend` (default `'mix'`, fixed at creation) set to
 `'multiply'` multiplies the colour under the layer by `color` times `map`, and its opacity by the map's alpha, by the
 weight: the 3MF `multiproperties` multiply blend, which `create3MFMesh` from `@margoengine/loaders/threemf-mesh` uses.
-Every blend runs in linear light.
+Every blend runs in linear light. After the last layer and the detail, the roughness widens by the spread of the final
+normal across the pixel (geometric specular antialiasing, Tokuyoshi and Kaplanyan, I3D 2019: alpha squared plus half
+the squared screen derivatives of the normal, capped at 0.18), so far normal detail and bevels do not sparkle; close up,
+where the normal turns slowly, the roughness is unchanged.
 
 `under` (fixed at creation, default none) lays the whole stack on a surface, as a 3MF `multiproperties` lies on its base
 or composite material (3MF Materials and Properties Extension 1.2.1, chapter 5). The layers then gather an alpha of

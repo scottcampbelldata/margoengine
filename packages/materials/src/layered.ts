@@ -243,6 +243,14 @@ ${body}`;
       body += `  let margoDetailN=${read(detail.normalMap, false, uv)}.xyz*2-1;
   s.n=normalize(s.n+(t*margoDetailN.x+b*margoDetailN.y)*${d}.z);\n`;
   }
+  // Layer and detail normals turn the normal across a pixel; far off, a narrow lobe then lights single pixels white beside
+  // dark ones (rails and sleeper edges sparkled at 50 to 130 m). The normal's screen derivatives give that spread as a
+  // variance added to alpha squared and capped (geometric specular antialiasing: Kaplanyan, Hill, Patney and Lefohn,
+  // "Filtering Distributions of Normals for Shading Antialiasing", HPG 2016; Tokuyoshi and Kaplanyan, "Improved Geometric
+  // Specular Antialiasing", I3D 2019: pixel filter variance 0.25, cap 0.18). Alpha is roughness squared.
+  body += `  let margoAAn1=dpdx(s.n); let margoAAn2=dpdy(s.n);
+  let margoAAr2=s.roughness*s.roughness;
+  s.roughness=clamp(sqrt(sqrt(margoAAr2*margoAAr2+min(0.5*(dot(margoAAn1,margoAAn1)+dot(margoAAn2,margoAAn2)),0.18))),0.045,1.0);\n`;
   if (slots.length > maxTextures)
     throw new RangeError(
       `layered uses ${slots.length} textures, ${maxTextures} at most; pack masks into one texture or layers into a texture array`,
