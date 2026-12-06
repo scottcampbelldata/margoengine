@@ -36,9 +36,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { frameName, parseShot } from './shot-file.mjs';
-import { checkFilmContactSource, recordFilmSources, verifyFilmSources } from './film-contact-source.mjs';
-import { pictureFile } from './production-page.mjs';
-import { checkPackagePage } from './package-picture.mjs';
+import { checkShotPage, recordFilmSources, verifyFilmSources } from './film-contact-source.mjs';
 import { verifyProductionPreflight } from './production-proof.mjs';
 import { runOn } from './render-provenance.mjs';
 import { editSpanSeconds } from './edit-clock.mjs';
@@ -650,8 +648,7 @@ async function main() {
     library = assetLibraryRoot(),
     tool = toolStamp();
   if (command === 'render' || command === 'assemble') {
-    checkFilmContactSource(pictureFile(master.shot.page.path));
-    checkPackagePage(master.shot.page);
+    checkShotPage(master.shot.page, { graphicsOnly: master.shot.graphicsOnly === true });
   }
   if (command === 'render') {
     // Before any GPU time: every library file the film declares is in the library this machine serves.

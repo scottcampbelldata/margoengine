@@ -154,7 +154,7 @@ export function frameSink() {
  * Opens the shot's page in a browser with the shot driver installed. The caller closes it.
  */
 export async function openShotPage(file) {
-  checkShotPage(file.shot.page);
+  checkShotPage(file.shot.page, { graphicsOnly: file.shot.graphicsOnly === true });
   const { size, seed, msaa, page: target } = file.shot,
     render = renderSize(file.shot),
     cells = sheetFrames(file).size,

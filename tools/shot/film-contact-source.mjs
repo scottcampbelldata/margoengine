@@ -51,7 +51,7 @@ const inside = (root, path) => {
   return r === '' || (!isAbsolute(r) && r !== '..' && !r.startsWith('..' + sep));
 };
 
-function inspect(entry, hashes, engineImports) {
+function inspect(entry, hashes, engineImports, info) {
   checkPictureHold(entry);
   if (existsSync(entry)) checkPictureHold(realpathSync(entry), { source: true });
   const checked = new Set();
@@ -123,7 +123,31 @@ function inspect(entry, hashes, engineImports) {
         if (node.source) {
           if (typeof node.source.value !== 'string') reject(node, 'Cannot verify a computed module import');
           dependencies.push(node.source.value);
+          // The names the page takes from an engine module, checked against its exports (checkPageModules).
+          if (info && builtin.test(node.source.value) && node.type !== 'ImportExpression') {
+            const names = info.names.get(node.source.value) ?? new Set();
+            for (const s of node.specifiers ?? []) {
+              const name =
+                node.type === 'ImportDeclaration'
+                  ? s.type === 'ImportSpecifier' && valueOf(s.imported)
+                  : valueOf(s.local);
+              if (name && name !== 'default') names.add(name);
+            }
+            info.names.set(node.source.value, names);
+          }
         }
+      }
+      // What the page defines, for the shot's page hooks (checkPageModules): object keys, assigned members, functions.
+      if (info) {
+        if ((node.type === 'Property' || node.type === 'MethodDefinition') && !node.computed)
+          info.defined.add(valueOf(node.key));
+        if (node.type === 'AssignmentExpression' && node.left?.type === 'MemberExpression' && !node.left.computed)
+          info.defined.add(valueOf(node.left.property));
+        if (
+          (node.type === 'FunctionDeclaration' || node.type === 'VariableDeclarator') &&
+          node.id?.type === 'Identifier'
+        )
+          info.defined.add(node.id.name);
       }
       if (
         node.type === 'CallExpression' &&
@@ -274,9 +298,48 @@ function inspect(entry, hashes, engineImports) {
  * (checkPackagePage). Shared by the capture (render.mjs openShotPage) and the shot tool's --check, so a dry run refuses
  * what the render would.
  */
-export function checkShotPage(page) {
+export function checkShotPage(page, { graphicsOnly = false, node } = {}) {
   checkFilmContactSource(pictureFile(page.path));
   checkPackagePage(page);
+  checkPageModules(page, { graphicsOnly, node });
+}
+
+/** The shot page hooks (shot-file.mjs) a page must define, each a dotted path such as `showcase.apply`. */
+const PAGE_HOOKS = [
+  'engine',
+  'apply',
+  'settings',
+  'aovs',
+  'hour',
+  'film',
+  'shutter',
+  'overlay',
+  'ground',
+  'sea',
+  'ships',
+];
+
+/**
+ * What a page's first seconds on the render machine would show, checked in Node without a GPU: every engine module its
+ * module graph imports loads, exports every name the page takes from it, the page defines each hook the shot names
+ * (`showcase.apply` needs an `apply` defined somewhere in the page's modules), and a world shot's page installs the
+ * frame verifiers. Fails closed: a module that does not load here (an unbuilt package, a missing file) fails it.
+ * @throws Error naming each problem.
+ */
+export function checkPageModules(page, { graphicsOnly = false, node } = {}) {
+  const result = pageModules(page, { node }),
+    problems = [];
+  if (result.failed.length) problems.push(`modules the page imports do not load: ${result.failed.join('; ')}`);
+  if (result.unexported.length)
+    problems.push(`names the page imports are not exported: ${result.unexported.join(', ')}`);
+  const hooks = PAGE_HOOKS.filter((k) => typeof page[k] === 'string').map((k) => [k, page[k]]);
+  const undefinedHooks = hooks.filter(([, path]) => !result.defined.has(path.split('.').at(-1)));
+  if (undefinedHooks.length)
+    problems.push(
+      `shot.page hooks the page never defines: ${undefinedHooks.map(([k, path]) => `${k} (${path})`).join(', ')}`,
+    );
+  if (problems.length) throw Error(`${page.path}: ${problems.join('; ')}`);
+  return graphicsOnly === true ? [] : verifiersOf(page, result);
 }
 
 /** The package verifiers every kept frame of a world shot runs (physical-frame.mjs), by the global each fixes at load. */
@@ -295,16 +358,31 @@ export const FRAME_VERIFIERS = Object.freeze({
  */
 export function checkFrameVerifiers(page, { graphicsOnly = false, node = process.execPath } = {}) {
   if (graphicsOnly === true) return [];
-  const imports = new Set();
-  inspect(pictureFile(page.path), undefined, imports);
-  const script = `const out = { failed: [] };
-for (const id of JSON.parse(process.argv[1])) { try { await import(id); } catch (e) { out.failed.push(id + ': ' + (e?.message ?? e).split('\\n')[0]); } }
+  return verifiersOf(page, pageModules(page, { node }));
+}
+
+/**
+ * Imports, in a separate node process (`node`, default this one), every engine module the page's module graph imports,
+ * and reports which did not load, which imported names they do not export and which frame verifier globals they
+ * installed. A check that cannot run throws.
+ */
+function pageModules(page, { node = process.execPath } = {}) {
+  const imports = new Set(),
+    info = { names: new Map(), defined: new Set() };
+  inspect(pictureFile(page.path), undefined, imports, info);
+  const wanted = [...imports].sort().map((id) => [id, [...(info.names.get(id) ?? [])].sort()]);
+  const script = `const out = { failed: [], unexported: [] };
+for (const [id, names] of JSON.parse(process.argv[1])) {
+  let mod;
+  try { mod = await import(id); } catch (e) { out.failed.push(id + ': ' + String(e?.message ?? e).split('\\n')[0]); continue; }
+  for (const name of names) if (!(name in mod)) out.unexported.push(name + ' from ' + id);
+}
 out.installed = ${JSON.stringify(Object.keys(FRAME_VERIFIERS))}.filter((n) => Symbol.for('margoengine.' + n + '.v1') in globalThis);
 process.stdout.write(JSON.stringify(out));`;
   let result;
   try {
     result = JSON.parse(
-      execFileSync(node, ['--input-type=module', '-e', script, JSON.stringify([...imports].sort())], {
+      execFileSync(node, ['--input-type=module', '-e', script, JSON.stringify(wanted)], {
         cwd: engineRoot,
         encoding: 'utf8',
         timeout: 120_000,
@@ -314,9 +392,18 @@ process.stdout.write(JSON.stringify(out));`;
   } catch (error) {
     throw Error(`${page.path}: the frame verifier check could not run: ${error.message.split('\n')[0]}`);
   }
+  if (!Array.isArray(result?.failed) || !Array.isArray(result.unexported) || !Array.isArray(result.installed))
+    throw Error(`${page.path}: the page module check gave no answer`);
+  return { ...result, defined: info.defined };
+}
+
+/** The frame verifiers a world shot's page installs; throws when one is missing or cannot be told. */
+function verifiersOf(page, result) {
   const missing = Object.keys(FRAME_VERIFIERS).filter((n) => !result.installed.includes(n));
   if (missing.length && result.failed.length)
-    throw Error(`${page.path}: cannot tell whether the page loads the frame verifiers; these modules did not load here (build them first): ${result.failed.join('; ')}`);
+    throw Error(
+      `${page.path}: cannot tell whether the page loads the frame verifiers; these modules did not load here (build them first): ${result.failed.join('; ')}`,
+    );
   if (missing.length)
     throw Error(
       `${page.path}: a world shot's frames run the ${missing.join(' and ')} verifier, which no module the page loads installs; import ${missing.map((n) => FRAME_VERIFIERS[n]).join(' and ')} (or declare shot.graphicsOnly for a card)`,

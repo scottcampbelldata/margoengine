@@ -94,9 +94,8 @@ async function main() {
     // The page gates the capture applies (render.mjs openShotPage), without a browser.
     try {
       const gates = await import('./film-contact-source.mjs');
-      gates.checkShotPage(file.shot.page);
-      // What only the first frame on the render machine would show otherwise: the frame verifiers the page loads.
-      gates.checkFrameVerifiers(file.shot.page, { graphicsOnly: file.shot.graphicsOnly });
+      // The module graph, its imports and the page hooks, and the frame verifiers a world shot needs, in Node.
+      gates.checkShotPage(file.shot.page, { graphicsOnly: file.shot.graphicsOnly === true });
     } catch (error) {
       console.error(`${relative(root, source)}: ${error.message}`);
       return 2;
@@ -153,6 +152,13 @@ async function main() {
   }
   const { shoot } = await import('./render.mjs');
   try {
+    // A production take first passes the setup pass (setup-pass.mjs): one small frame, so a page that cannot set up
+    // fails in seconds with its own error.
+    if (values.production) {
+      const { setupPass } = await import('./setup-pass.mjs');
+      console.log(`shot ${file.shot.id}: setup pass`);
+      await setupPass(file, { out, shoot });
+    }
     const manifest = await shoot(file, {
       out,
       output: { day: output.day, master: output.master, caption: output.caption },

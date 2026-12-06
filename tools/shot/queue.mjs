@@ -34,7 +34,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { SHOT_KINDS } from './shot-file.mjs';
+import { SHOT_KINDS, parseShot } from './shot-file.mjs';
+import { checkShotPage } from './film-contact-source.mjs';
 import { isCommit, readBaseline } from './snapshot.mjs';
 import { killChildTreeSync } from '../../scripts/support/shutdown.mjs';
 
@@ -677,6 +678,47 @@ export async function runQueue({
 }
 
 /**
+ * The shot pages a job opens, each with whether its shot is graphics only: a shot job's shot, a film job's master (a
+ * `film` job, or a script job running tools/shot/film.mjs render on a film file). A script job that writes its shot
+ * file as it runs names none here; the render's own gate (render.mjs openShotPage) checks that page on the runner.
+ * @throws Error when a named shot or film file is missing or unreadable (fail closed).
+ */
+export function jobPages(job, repo = resolve(import.meta.dirname, '../..')) {
+  const read = (path) => JSON.parse(readFileSync(resolve(repo, path), 'utf8'));
+  const shotPage = (path) => {
+    const { shot } = parseShot(read(path));
+    return { page: shot.page, graphicsOnly: shot.graphicsOnly === true, from: path };
+  };
+  if (typeof job.shot === 'string') return [shotPage(job.shot)];
+  const film =
+    typeof job.film === 'string'
+      ? job.film
+      : job.script === 'tools/shot/film.mjs' && job.args?.[0] === 'render'
+        ? job.args[1]
+        : null;
+  if (typeof film !== 'string') return [];
+  const master = read(film).master;
+  if (typeof master !== 'string') throw new TypeError(`${film}: the film file names no master shot file`);
+  return [shotPage(master)];
+}
+
+/**
+ * The page gate every job passes before it is queued (writeJob, submit): each page the job opens (jobPages) passes
+ * checkShotPage, the gate the render applies before it opens a browser, here in Node without a GPU. A job whose page
+ * would fail in its first seconds on the render machine never reaches the queue; a gate that cannot run refuses too.
+ * @throws Error naming the job's page and what failed.
+ */
+export function checkJobPages(job, { repo, check = checkShotPage } = {}) {
+  for (const { page, graphicsOnly, from } of jobPages(job, repo)) {
+    try {
+      check(page, { graphicsOnly });
+    } catch (error) {
+      throw new Error(`Refused before the queue: ${from}: ${error.message}`);
+    }
+  }
+}
+
+/**
  * Writes `job` into a queue folder this machine reaches as a file system (the NAS job folder the runner watches), under a
  * hidden name first and then renamed, so the runner never reads half a job. Resolves the job's name.
  * @throws TypeError for an invalid job.
@@ -690,6 +732,7 @@ export function writeJob(folder, job, { name, baseline, film } = {}) {
   };
   const issues = validateJob(stamped);
   if (issues.length) throw new TypeError(`Invalid job: ${issues.join('; ')}`);
+  checkJobPages(stamped);
   const what = (stamped.shot ?? stamped.film ?? stamped.script).replace(/^.*[\\/]/, '').replace(/\.(json|mjs)$/, '');
   const file =
     name ?? `${stamped.submitted.replace(/[-:.]/g, '').replace('T', '-').slice(0, 18)}-${what}-${randomUUID()}.json`;
@@ -753,6 +796,7 @@ export function submit(
       };
   const issues = validateJob(job);
   if (issues.length) throw new TypeError(`Invalid job: ${issues.join('; ')}`);
+  checkJobPages(job);
   const stamp = job.submitted.replace(/[-:.]/g, '').replace('T', '-').slice(0, 15),
     name = `${stamp}-${shot.replace(/^.*[\\/]/, '').replace(/\.json$/, '')}.json`,
     local = join(tmpdir(), `margo-${process.pid}-${name}`);

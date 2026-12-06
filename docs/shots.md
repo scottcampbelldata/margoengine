@@ -64,7 +64,7 @@ evaluated state goes to the page's `apply` hook when it has one.
 checks one file without a browser: the page gates a render runs before it opens the page, and for a world shot (not
 `graphicsOnly`) that the page's modules install the scene and scatter frame verifiers every kept frame runs
 (`checkFrameVerifiers`, importing the page's engine modules in node; an unbuilt module leaves it unknown and refused).
-Run it before submitting a shot job. `tools/shot/shots/storm-light-tour.json` is the Storm Light tour as a camera track, and
+The same Node page gate (`checkShotPage`) cannot be skipped: `queue.mjs submit` and `writeJob` run it on every shot job, film render job and `film.mjs render` script job (`checkJobPages`) and refuse the job before it reaches the queue, `render.mjs` runs it again before it opens the page, and `film.mjs render`/`assemble` before any GPU time. Besides the picture checks it imports every engine module the page uses in node and refuses a module that does not load, an imported name its package does not export, and a `page.*` hook (`engine`, `apply`, `settings`, `aovs`, `hour`, `film`, `shutter`, `overlay`, `ground`, `sea`, `ships`) the page never defines; a missing shot or film file fails closed. A `--production` take then runs a setup pass (`tools/shot/setup-pass.mjs`): the same page, warm-up and checks at 384 px for one frame, so a page that cannot set up fails in seconds before the full render; its folder is deleted either way. `tools/shot/shots/storm-light-tour.json` is the Storm Light tour as a camera track, and
 `orrery-dolly.json` an 8 second dolly in to the Orrery's dome at one MSAA sample.
 
 ## The shot clock
