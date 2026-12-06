@@ -68,7 +68,7 @@ async function start() {
     }
   });
   status.textContent = `${asset.id}: ${asset.models.length} part(s)`;
-  Object.assign(window, { libraryCheck: { engine, apply, asset } });
+  Object.assign(window, { showcase: { engine, apply, asset } });
 }
 
 start().catch((error) => {

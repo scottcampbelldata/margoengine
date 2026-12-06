@@ -25,8 +25,8 @@
       "path": "examples/library-check/index.html",
       "query": { "capture": 1, "seconds": 8, "asset": "/film-cache/library-check/lamp-post/" },
       "css": "#status{display:none!important}",
-      "engine": "libraryCheck.engine",
-      "apply": "libraryCheck.apply",
+      "engine": "showcase.engine",
+      "apply": "showcase.apply",
       "ready": "#viewport[data-ready=\"true\"]"
     }
   }
