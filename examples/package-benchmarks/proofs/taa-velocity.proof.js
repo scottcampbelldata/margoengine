@@ -1,4 +1,5 @@
 // Proof for TAA's velocity getter (`taa.velocity`: the velocity texture, its jitter difference and the resolved frame, for
+// --current: 1ad99bc728 (velocity is projected relative to the camera (70bcc5f055, KB-SHOT-SUBVEL1)); before it a53e3a9835.
 // @margoengine/post's MotionBlur): TAA makes exactly the GPU calls it made before the getter existed, over the 44-frame
 // story of taa.proof.js (resize, projection, option and shader changes, hidden and removed meshes, error recovery, device
 // restoration) at 1x and 4x, also when the getter is read every frame. The jitter difference is CPU state only.
@@ -15,7 +16,7 @@ import { refs, versions, current, golden } from './compare.js';
 import { mockGPU, passes, context } from './gpu-recorder.js';
 import { wgsl } from '../../../packages/core/src/shaders.ts';
 
-const { ref, pin } = refs('6c20076d', 'e1a20e13', 'a53e3a9835'),
+const { ref, pin } = refs('6c20076d', 'e1a20e13', '1ad99bc728'),
   { baseline, candidate } = await versions('taa', ref, undefined, pin);
 
 /** One engine with TAA attached: core meshes (stride 24), an optional PBR velocity source (stride 80), and a frame driver. */

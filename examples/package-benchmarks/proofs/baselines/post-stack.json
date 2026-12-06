@@ -1,11 +1,11 @@
 {
  "proof": "post-stack",
- "ref": "a53e3a9835",
- "revision": "a53e3a9835c0078aac9426aac72a3d11eb09b286",
- "capturedAt": "a53e3a9835c0078aac9426aac72a3d11eb09b286",
+ "ref": "1ad99bc728",
+ "revision": "1ad99bc728f69bc2c1459042dcb6d3c22e9bb0de",
+ "capturedAt": "b1ba7735c5322e9730bed626fa87f79086eab1c1",
  "capturedOn": "Node v26.12.0 (V8 14.6.202.34-node.39) win32-x64",
  "facts": {
-  "a53e3a9835 descends from f5b3575bc0": true,
+  "1ad99bc728 descends from f5b3575bc0": true,
   "f044d8ef05 descends from f5b3575bc0": false,
   "creative PostProcessing 1x: f044d8ef05 -> ca366457a3 identical calls": 1813,
   "creative PostProcessing 4x: f044d8ef05 -> ca366457a3 identical calls": 1840
@@ -13,13 +13,13 @@
  "outputs": {
   "post Bloom 1x": "f664e857253809bd05081ba59ef1c43cf321af00c26173ff5205916568f61db9",
   "post Bloom 4x": "b25620fdaedcf4bbd72ca96cead3c915fc59ade23363a41b62a812218426f6f9",
-  "post SSAO 1x": "9013ffa1d3ed61b8883ff70077757f227b9f44ed2f670eb17d78c74aa710cf8a",
-  "post SSAO 4x": "89d0a5d37437479782744680fe1f9a0be702c04eb8eb01e56685a901dad975ef",
-  "dof DOF 1x": "abe0e48088a250957fa9ca86d0ab4090e19861a40fdb26909241f0a499257d74",
-  "dof DOF 4x": "1d1befdc831ceec394180b8e34fc4d3e62ed82adb40d567074a0e599789a360e",
-  "tonemap Tonemap 1x": "1886ef69809d6edc35f57a6e00215be603a24ae85a95cb26f25b96725a7c6e67",
-  "tonemap Tonemap 4x": "bf19f7b6410f49d94c1a61a3c838a31d2399effe8c4acfefd1b4a3611459f7a0",
-  "DOF -> Tonemap 1x": "a7dce20f5eae6baf153a8619b7e395493b6238c370147397a7afa77655c41723",
-  "DOF -> Tonemap 4x": "a2c0c2bcad0d541d4f7db7e4d67a42776db73e51a7b9978ab58605da0ba6a628"
+  "post SSAO 1x": "a853c840b3b590f5727f6ab826cb9997e379695584605436fe5f4262da23efe7",
+  "post SSAO 4x": "605b3c1b9cc18ff21a437c1cc6647dfe1f7389fc4d9f30a0195368634781fa46",
+  "dof DOF 1x": "6a7a3d32a4095c50763b39c77b95e99dca265e277c1c105238c8cf17664c317f",
+  "dof DOF 4x": "603d0d7af8ec1903481db60180d0a6c7d46018f849d858ddb832da6bbd9913f3",
+  "tonemap Tonemap 1x": "0e3ad6410f07483f2ff5a16035b48c8ed88a5dd5d94531d4259cc4406e670b9f",
+  "tonemap Tonemap 4x": "b3d7c45bf15e3e3c24712ab1b92f93dcce49f18cac89cf16cfd77af846d78620",
+  "DOF -> Tonemap 1x": "641bd79623ee0265a347d8d29ca7612645a35783ecc5c7d8d6da49646fc5802b",
+  "DOF -> Tonemap 4x": "1dcda0816802eff79e4ab32d60825d46c20cda68615680a67d381c1a61ff8400"
  }
 }

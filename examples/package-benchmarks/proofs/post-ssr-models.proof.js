@@ -1,4 +1,5 @@
 // Proof for SSR's model capture (`ssr.add(model)`): with no model added, SSR makes exactly the GPU calls it
+// --current: 1ad99bc728 (SSR mirrors rays found below the surface (329e0c46c4), sheet self-reflection exclusion (b2aa4ef895) and the opaque-occlusion replay (b5ae1e3231)); before it 48e76a057a.
 // made at 3cf1453 (before the capture), and stacks without SSR are unchanged too, over a story of resizes, option edits,
 // SSR toggles, depth-format, sample-count and canvas-format changes, a rejected frame, device restoration and disposal at
 // 1x and 4x, with core's plain shader and with an IBL-patched one (margoAmbient + environment's BRDF helper).
@@ -11,7 +12,7 @@ import assert from 'node:assert/strict';
 import { refs, versions, ignoreAgx, current, golden, coreAt } from './compare.js';
 import { mockGPU, context } from './gpu-recorder.js';
 
-const { ref, pin } = refs('3cf1453', '838ae6e', '48e76a057a'),
+const { ref, pin } = refs('3cf1453', '838ae6e', '1ad99bc728'),
   { wgsl } = await coreAt(pin),
   post = await versions('post', ref, undefined, pin);
 const ibl =

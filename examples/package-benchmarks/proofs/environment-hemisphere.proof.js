@@ -1,4 +1,5 @@
 // Proof that HemisphereLight and AmbientLight (environment's root entry) change nothing for apps without them: the root
+// --current: 1ad99bc728 (light probes that ride on a node get a frame matrix in the probe struct (3c080bff4e)); before it e2177dc6e5.
 // gained the classes, the `sky` lighting hook (packages/shared/pbr-hooks.js, composed by gltf/pbr) and LightProbes'
 // patch learned to take a hemisphere as its fallback. Without a hemisphere, at `ref` and in the working tree:
 // 1. EnvironmentLighting, Fog and LightProbes (with and without an environment) patch every core-shader variant other
@@ -14,7 +15,7 @@ import { refs, versions, load as loadAt, commit, announce, atRef, golden } from 
 import { mockGPU, context } from './gpu-recorder.js';
 import { wgsl } from '../../../packages/core/src/shaders.ts';
 
-const { ref, pin } = refs('6c20076d', 'b4700864', 'e2177dc6e5');
+const { ref, pin } = refs('6c20076d', 'b4700864', '1ad99bc728');
 const root = await versions('environment', ref, 'src/index.ts', pin),
   probes = await versions('environment', ref, 'src/probes.ts', pin);
 // gltf/pbr's shaders and the hook composer (packages/shared, inlined into gltf/pbr) from the same refs.

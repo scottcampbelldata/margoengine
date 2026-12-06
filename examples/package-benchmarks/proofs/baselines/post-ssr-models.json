@@ -1,28 +1,28 @@
 {
  "proof": "post-ssr-models",
- "ref": "48e76a057a",
- "revision": "48e76a057a90c86ad11a606fb595b0661daeb736",
- "capturedAt": "f3a7cb1d6289a05a8f9993d6e4184350cc0e9be8",
+ "ref": "1ad99bc728",
+ "revision": "1ad99bc728f69bc2c1459042dcb6d3c22e9bb0de",
+ "capturedAt": "b1ba7735c5322e9730bed626fa87f79086eab1c1",
  "capturedOn": "Node v26.12.0 (V8 14.6.202.34-node.39) win32-x64",
  "facts": {
-  "48e76a057a descends from f5b3575bc0": true
+  "1ad99bc728 descends from f5b3575bc0": true
  },
  "outputs": {
-  "SSR 1x core": "c2298a2f86060714e199f5bb18794aae233bee8028b6272cd1d2bb8a2f107b83",
-  "SSR 1x IBL": "318bdbae532b360b29edff9d9a8e42abe85a5ef4e3a546f541231a10c2c9984e",
-  "SSR 4x core": "df5f7d0d4d4e0c8ce55854ea42f46fcb28da96680cb0bee04eb4bdd459981b33",
-  "SSR 4x IBL": "5a165db900eb664b7dfb93183a60a98ac16fa93d887e847d7e91d2f0ce96145e",
-  "SSAO, SSR, Bloom, FXAA 1x core": "e62572f0809a79b4af4a69eaa914eaefc8f989206546845dd817587d535dca27",
-  "SSAO, SSR, Bloom, FXAA 1x IBL": "cc54b66eb51fd6b6b521e69c15baaa294cf982e43f627117f2f8a346a43b3451",
-  "SSAO, SSR, Bloom, FXAA 4x core": "edb4357541d7371a89459eaf11aa5bddbfc6932e530537b2ae0b76c834ca5883",
-  "SSAO, SSR, Bloom, FXAA 4x IBL": "a0151b526dd53cbf88610543f764e79f8a2d06b7c130e9ba625ffdd2c55e1c55",
-  "SSAO, Bloom, FXAA 1x core": "fd7542b7d7898753a272b2fc3eaeddbb3361e423842174235fc954be80ada914",
-  "SSAO, Bloom, FXAA 1x IBL": "8032c3b341b772f7bde3cd695582788eef25dd828e07ed2e5e8b8c3cea0ae9b5",
-  "SSAO, Bloom, FXAA 4x core": "a577c27795a895ed1be55ec55bdc3c8980799ef9be082f9d6ad391e59631a093",
-  "SSAO, Bloom, FXAA 4x IBL": "0debde1d8c3720a94630bf32891ff34d5ca070870bc679c26e8b0823bae29625",
-  "FXAA 1x core": "51d65ccff0a9243220b098b9cec3c4d81125a56ee3935a4fce0d6fb98af9c153",
-  "FXAA 1x IBL": "2acd5d60825d6513bc9eb6e66b9130eb8d3eb5e78eacc6e79146ad7fe2a399b3",
-  "FXAA 4x core": "c1c0656ef6d16ecdf83599cce667d6b3a7f109c61d3431ed41ae72a422ed7705",
-  "FXAA 4x IBL": "0efa506aba0e3ecf6b4408f385b6efb7bfdebafcb7ef28beb9d50deb35fa301e"
+  "SSR 1x core": "4874f1557a8fc8c1d2197ed21573baa8cb6cf9134e2a75cf61830f20d3e492dd",
+  "SSR 1x IBL": "8d03ab5939f48dcb209ee36471a5197c2286e0ec18c1dcd1098e2ea5f978abd9",
+  "SSR 4x core": "5ae60cf65f5c58f8659aacba74d568e0f0c584429ec1064069d792253b131510",
+  "SSR 4x IBL": "7d05330b1771a255e3e49c6cab3737b4765a6e67b1c8a60521ad9bd773e99303",
+  "SSAO, SSR, Bloom, FXAA 1x core": "bdd2a6917d11f3065c3fb8da11c5ab3ba3c58315b30cde57c247800f3b575321",
+  "SSAO, SSR, Bloom, FXAA 1x IBL": "e2761d59c02192dd8cb79242c58864c94f563bc180a2d40d53c3d55b9246bef2",
+  "SSAO, SSR, Bloom, FXAA 4x core": "8d7da53ccd1c038e3002fdcf81dc2f3d82e86b2f51a8f35f27c4b82c3279951f",
+  "SSAO, SSR, Bloom, FXAA 4x IBL": "575e37ec4850ed7fce54a03d375a5560c8bf61e9358d09c18755ea3fe6d53506",
+  "SSAO, Bloom, FXAA 1x core": "1697e537622a1ddc8a0cc6be630084d52a8987db03df000120d82d3f464b7faa",
+  "SSAO, Bloom, FXAA 1x IBL": "5ad13daa6eed59ede3ef5d2a6661c2494f9661c3af9570b50aeb1140ff407c0c",
+  "SSAO, Bloom, FXAA 4x core": "2a295cd62c57c283ba271f5b464dc65c7cc75d82a385b37036f25732edbe52d6",
+  "SSAO, Bloom, FXAA 4x IBL": "6eca82e9db6b8c9e2c356d9aedbe801c3b45eea0641820532f1d426add4494b4",
+  "FXAA 1x core": "574b4c51c124c4e081435e2e291c6a8e3ee14c7ca8a90277617b0d9a662d70ec",
+  "FXAA 1x IBL": "e754336c7330bf3911e81520cb093434e6c9747f7419f448ad303cba8ab894a6",
+  "FXAA 4x core": "f2909f14493b63f074b46d10e3aae58ebc845e03b6dfafcf0081e20442c736cf",
+  "FXAA 4x IBL": "ae13c676d7d77ef5d7417e1114bcd7280cb6b846cada98f98142e3276c6bc00d"
  }
 }

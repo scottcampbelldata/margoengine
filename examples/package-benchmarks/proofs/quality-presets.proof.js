@@ -1,4 +1,5 @@
 // Proof for tier presets: every package that reads `globalThis.margoPreset` (set by @margoengine/quality)
+// --current: 1ad99bc728 (a lit back face looks its shadows up along the viewer's face (eff74a2028)); before it 48e76a057a.
 // 1. records exactly the GPU calls it made at `ref` when no preset is set (apps without the quality package: unchanged),
 // 2. with the light preset set, records exactly the calls of the same story given the preset's values as options
 //    (the preset only fills options), and those differ from the defaults (the preset is visible on the GPU),
@@ -21,7 +22,7 @@ import assert from 'node:assert/strict';
 import { refs, versions, entryAt, save, golden, coreAt } from './compare.js';
 import { mockGPU, context } from './gpu-recorder.js';
 
-const { ref, pin } = refs('96daac7', '01e5e35', '48e76a057a'),
+const { ref, pin } = refs('96daac7', '01e5e35', '1ad99bc728'),
   { Engine, TransformStore, wgsl } = await coreAt(pin);
 const [{ Clustered }, { Tonemap }, { QUALITY_PRESETS }] = await Promise.all(
     ['clustered', 'tonemap', 'quality'].map((name) => entryAt(name, 'src/index.ts', pin)),

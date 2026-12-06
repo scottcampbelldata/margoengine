@@ -1,11 +1,11 @@
 {
  "proof": "materials-uv-transform",
- "ref": "e2177dc6e5",
- "revision": "e2177dc6e50e2fce0f654da781dc7c8d495f6c56",
- "capturedAt": "67f268eb9f31c955b1de04d966c63ca6c5e4a3d8",
+ "ref": "1ad99bc728",
+ "revision": "1ad99bc728f69bc2c1459042dcb6d3c22e9bb0de",
+ "capturedAt": "b1ba7735c5322e9730bed626fa87f79086eab1c1",
  "capturedOn": "Node v26.12.0 (V8 14.6.202.34-node.39) win32-x64",
  "facts": {},
  "outputs": {
-  "story": "901cd24e82f1438eab18adc2ff7c9a308d7268cce102850ad746526d27c5012c"
+  "story": "22697a66fb2b6ae0330447426bcd9a9e851b5d6e63ee58d4bc3c68d81e3daf93"
  }
 }

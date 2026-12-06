@@ -1,19 +1,19 @@
 {
  "proof": "color-output",
- "ref": "a53e3a9835",
- "revision": "a53e3a9835c0078aac9426aac72a3d11eb09b286",
- "capturedAt": "a53e3a9835c0078aac9426aac72a3d11eb09b286",
+ "ref": "1ad99bc728",
+ "revision": "1ad99bc728f69bc2c1459042dcb6d3c22e9bb0de",
+ "capturedAt": "b1ba7735c5322e9730bed626fa87f79086eab1c1",
  "capturedOn": "Node v26.12.0 (V8 14.6.202.34-node.39) win32-x64",
  "facts": {
-  "a53e3a9835 descends from f5b3575bc0": true
+  "1ad99bc728 descends from f5b3575bc0": true
  },
  "outputs": {
-  "Tonemap alone 1x": "04f4f94e6d2113440fb03ae2a3ecea75323efd3d41888b017f47e31b8160b853",
-  "Tonemap alone 4x": "ce2dfb38a73c715214d5b29c9ec26123e751728975e144a36431abdd5c999ad0",
-  "DOF -> Tonemap 1x": "68f17ec7b0a955c04f1b34778fb074effb71129a23cf41c28a151e873a90fca0",
-  "DOF -> Tonemap 4x": "621228d7af8853a8a6ce330371da02a157b5a349033308c64df1ab30bb2509d9",
-  "PostStack Bloom + Tonemap + FXAA 1x": "1e0cd8e8bfb8838683f30f44c0b6b66f904dd4f0ef3d11544bb8c3f922ed950f",
-  "PostStack Bloom + Tonemap + FXAA 4x": "e40d6274ed0917c83bff831ef566eb6c2e09deb864f2742da82514656d6fbd7f",
+  "Tonemap alone 1x": "f12a7540661d42d07d7d893884457a182f7810c2f9b4c23a2026b7199bd6ec54",
+  "Tonemap alone 4x": "e4aaddd563f72ef485e9d7d1de1f72b3fccbeb30ae138cea92f032d7851fbea6",
+  "DOF -> Tonemap 1x": "b29583a4b64d51357f9002d1e51596ced07559aece03d9e8bd3c0ca7fe181a7a",
+  "DOF -> Tonemap 4x": "b83a97be5e2e7189c56868507b22a6f22653d977747c602fd24ba70f749cf247",
+  "PostStack Bloom + Tonemap + FXAA 1x": "f8d2b6fdf9e6cd0e5d25c01d11e0f510998a21ed0022c655c95bc04a5e6d65fe",
+  "PostStack Bloom + Tonemap + FXAA 4x": "112078a675cc430ad0135c0c64475a4bb655db74faa11c08a4bcce3dd73049f2",
   "TransparentCanvas 1x": "efc445b31e4c50c078e6185635667b30e2c2e045af57959ceb59c0715390f288",
   "TransparentCanvas 4x": "94be8d030e0c0afd83becf19f93e0700ba2038844396d8e04c54dd28adee27f4",
   "ColorBackground gradient 1x": "5e5440cec09418430179bda9b060c3857baf0a8f1821505fbd1631a31470bcb6",

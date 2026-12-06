@@ -1,8 +1,8 @@
 {
  "proof": "terrain-ssr",
- "ref": "da655b6670",
- "revision": "da655b6670008465696364cb18c7cfe3dd6f7c93",
- "capturedAt": "ebebf3d562ff9327d1ae92ccf8c844488e149bb0",
+ "ref": "1ad99bc728",
+ "revision": "1ad99bc728f69bc2c1459042dcb6d3c22e9bb0de",
+ "capturedAt": "b1ba7735c5322e9730bed626fa87f79086eab1c1",
  "capturedOn": "Node v26.12.0 (V8 14.6.202.34-node.39) win32-x64",
  "facts": {},
  "outputs": {
@@ -11,8 +11,8 @@
   "clipmapGrid 64": "31c4d16677473df587cfab2adb18d36086582d7060b834d0a57460596d26478f",
   "clipmapGrid 128": "dd3c47f322aefeda65cdfe1294235328f357309563643d3a5bb14ae9259dd1a1",
   "clipmapGrid 256": "dc0a7b56c49876a9c8726da7d704125b9dc79995ea12dfd92f0f2994a48f8800",
-  "script {}": "c24f2c3dd9165b6aee29b5b677cb93c276e8ff07a91adbadc4b167dd9af1a854",
-  "script {\"normalmap\":true,\"terrain\":{\"origin\":[-2048,512.5],\"resolution\":32,\"levels\":3,\"cellSize\":0.5,\"heightScale\":250,\"heightOffset\":-20}}": "e1fa58e5fc0b81a9f7831837150a8c8f328cae5eca8716f779f0d6f3e9e7cad7",
-  "script {\"terrain\":{\"levels\":12,\"resolution\":8}}": "7135f73d7529daf8c9f0a793f17e3e38921b61e2633d1f85aa82154fbd0705d2"
+  "script {}": "6f95dc492542d8bc88b94fa570a7649e92c9e806c135602ed61cf8eb3005c8af",
+  "script {\"normalmap\":true,\"terrain\":{\"origin\":[-2048,512.5],\"resolution\":32,\"levels\":3,\"cellSize\":0.5,\"heightScale\":250,\"heightOffset\":-20}}": "4b973dc12b412b18c5736dcf2bdc552b72705996de33c0eb4e52d154aa9baf37",
+  "script {\"terrain\":{\"levels\":12,\"resolution\":8}}": "e0c031e6c1c84974ebb4237ec204fdbbaf9bbff6b727288376bbc38cd7b81bac"
  }
 }

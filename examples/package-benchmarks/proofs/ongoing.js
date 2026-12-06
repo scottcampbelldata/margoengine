@@ -13,7 +13,7 @@ export const ongoing = {
   'environment-volumetric': ['environment'],
   'gltf-pbr-lighting-hooks': ['clustered', 'environment', 'gltf', 'shadows'],
   'lines-perspective': ['lines'],
-  'materials-uv-transform': ['gltf', 'materials'],
+  'materials-uv-transform': ['gltf', 'materials', 'math'],
   'math-consolidation': [
     'animation',
     'animator',

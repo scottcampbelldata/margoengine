@@ -1,13 +1,13 @@
 {
  "proof": "water-ssr",
- "ref": "a53e3a9835",
- "revision": "a53e3a9835c0078aac9426aac72a3d11eb09b286",
- "capturedAt": "a53e3a9835c0078aac9426aac72a3d11eb09b286",
+ "ref": "1ad99bc728",
+ "revision": "1ad99bc728f69bc2c1459042dcb6d3c22e9bb0de",
+ "capturedAt": "b1ba7735c5322e9730bed626fa87f79086eab1c1",
  "capturedOn": "Node v26.12.0 (V8 14.6.202.34-node.39) win32-x64",
  "facts": {},
  "outputs": {
-  "{}": "27d44d66248d32d46ac56e8446dde63c48033874e7091e340750181510f2fe41",
-  "{\"terrain\":true}": "898d8593cf97093a421b8772dbb6f2e1609dce825ff72d6102257e59c2f80598",
-  "{\"reflection\":true,\"shadows\":true}": "65f31685af7f77ae0cba43bf613a5f37be72bc83518619d942d9754d4cce192a"
+  "{}": "982177ea8e8b37a62ee64424dc94a79d55e386fbf40cfa4f1f2bfd72b07f3386",
+  "{\"terrain\":true}": "a1a5b2170bd4246b4423f3c3baee4529a26d3d83b25b23541dfe94777310202c",
+  "{\"reflection\":true,\"shadows\":true}": "00a8a1cb134b2912e91edd58d440dfa7ce9b623f791b10a66ecfd43951201092"
  }
 }

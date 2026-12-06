@@ -1,4 +1,5 @@
 // Proof for water's SSR capture (`setCapture`, `draw(c, 'capture', ...)`, for @margoengine/post SSR's `ssr.add(water)`):
+// --current: 1ad99bc728 (the surface pass's fourth target, the water mask (26c7bc309d), and the far grid, sea rows and streak row (7709deb299, f5f01a6f6d, 7bbeb608a3)); before it a53e3a9835.
 // with no capture hook set, Water makes exactly the GPU calls it made before the hook existed, over a story of resizes,
 // canvas-format and sample-count changes, a terrain heightmap (coastal flow and spray), a sky reflection texture, a
 // shadow source, light edits, a wave-height change, device restoration and disposal. Each frame runs onPreUpdate and
@@ -11,7 +12,7 @@ import { refs, versions, current, golden, coreAt } from './compare.js';
 import { mockGPU, context } from './gpu-recorder.js';
 
 // The current stories include the wind-wave filtering and sky reflection shader changes.
-const { ref, pin } = refs('6c20076d', '49f3e971', 'a53e3a9835');
+const { ref, pin } = refs('6c20076d', '49f3e971', '1ad99bc728');
 await coreAt(pin); // water imports core's extension entry: in a pinned run, core as it was at the pin
 const { baseline, candidate } = await versions('water', ref, undefined, pin);
 

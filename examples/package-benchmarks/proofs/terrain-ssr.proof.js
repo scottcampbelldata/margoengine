@@ -1,4 +1,5 @@
 // Proof for terrain's SSR capture (`setCapture`, `draw(c, 'capture', ...)`, `onDispose`, for @margoengine/post SSR's
+// --current: 1ad99bc728 (terrain layers hex-tile by default (f1b082467e, KB-FILMS-TREELINESTILLS1)); before it da655b6670.
 // `ssr.add(terrain)`) and its `roughness` option: with neither, Terrain makes exactly the GPU calls it made before, over
 // terrain.proof.js's story (format, sample-count and depth-format switches, lighting added, changed and removed, shadows,
 // device restoration, disposal) for three terrains.
@@ -11,7 +12,7 @@
 import assert from 'node:assert/strict';
 import { refs, versions, current, golden, coreAt } from './compare.js';
 
-const { ref, pin } = refs('6c20076d', '49f3e971', 'da655b6670');
+const { ref, pin } = refs('6c20076d', '49f3e971', '1ad99bc728');
 await coreAt(pin); // terrain imports core's extension entry: in a pinned run, core as it was at the pin
 const { baseline, candidate } = await versions('terrain', ref, undefined, pin);
 globalThis.GPUBufferUsage ??= { COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128 };

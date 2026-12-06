@@ -1,4 +1,5 @@
 // Proof (VAT crowd shadows + IBL, shadows fitted to small scenes) that apps not using the new paths see
+// --current: 1ad99bc728 (the sun's shadows default to the sun's own penumbra (7754b0a48f, KB-TREELINE-TREESEP1)); before it 5feaab3d71.
 // the same GPU calls as `ref`:
 //  - vat: a VATCrowd with no lighting effect (instances added and edited, a format switch, device restoration, removal)
 //    records every GPU call of @margoengine/animation/vat at `ref` and in the working tree: identical.
@@ -17,7 +18,7 @@ import { mockGPU, context, passes } from './gpu-recorder.js';
 import { Engine, TransformStore } from '../../../packages/core/dist/extension.js';
 import { box } from '../../../packages/core/dist/index.js';
 
-const { ref, pin } = refs('38d448e', '282e751', '5feaab3d71'); // 38d448e: the commit before 5l.j
+const { ref, pin } = refs('38d448e', '282e751', '1ad99bc728'); // 38d448e: the commit before 5l.j
 async function rig() {
   const gpu = mockGPU(),
     store = await TransformStore.create(32),

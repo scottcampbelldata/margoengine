@@ -3,6 +3,7 @@
 // and a glTF with and without KHR_texture_transform makes byte-identical GPU calls, shaders and uniform writes with
 // @margoengine/materials + @margoengine/gltf/pbr built from `ref` and from the candidate.
 // Run: node examples/package-benchmarks/proofs/materials-uv-transform.proof.js [ref] [pin] [--current]
+// --current: 1ad99bc728 (constants read by component are `const`, not `let` (b45f204806, KB-FF-CONSTLET4/5)); before it e2177dc6e5.
 // Pinned: 1970fda (before the transforms) against 700838e, the commit that added them and made this claim. --current:
 // de20fb3c against the working tree (one view per texture, one sampler per state; e2cb3815 before it: a steady material keeps its shader across frames, so a texture update uploads before the
 // pass begins; b953071e before it: the materials draw work: uniform arena, view block, shared pipelines, blended draws
@@ -23,7 +24,7 @@ import { mockGPU, context } from './gpu-recorder.js';
 
 const root = resolve(import.meta.dirname, '../../..'),
   slash = (value) => value.replaceAll('\\', '/'),
-  { ref, pin } = refs('1970fda', '700838e', 'e2177dc6e5');
+  { ref, pin } = refs('1970fda', '700838e', '1ad99bc728');
 // A revision this clone lacks is HISTORICAL (history.js); only a file the revision lacks reads the working tree.
 const show = (from, file) => showAt(from, file.slice(slash(root).length + 1));
 /**
@@ -76,7 +77,9 @@ async function load(from) {
       target: 'es2022',
       lib: { entry: resolve(root, 'packages/materials/src/index.ts'), formats: ['es'] },
       rollupOptions: {
-        external: (id) => /^@margoengine\/(core|splats)(\/|$)/.test(id),
+        // The engine registries are one module instance per process (packages/math/src/registry.ts throws on a second
+        // copy), and this proof loads two builds, so both read the working tree's.
+        external: (id) => /^@margoengine\/(core|splats|math\/registry)(\/|$)/.test(id),
         output: { codeSplitting: false },
       },
     },
