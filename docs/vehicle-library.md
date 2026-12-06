@@ -72,7 +72,7 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
    propellers or jets, and structural failure.
 10. Families and variants: one base asset plus declared variant parameters (length, superstructure, era parts,
     livery), so a named historical vehicle is a variant, not a new build.
-11. Later (Scott, 2026-12-05): Location library: reusable places (harbour, coast, highway, airfield, rail line, town) re-dressed by data for era,
+11. Location library (Scott, 2026-12-05: part of the train and boat films, built alongside `loadTrain` and `loadShip`, limited to what they need): reusable places (harbour, coast, highway, airfield, rail line, town) re-dressed by data for era,
     season, weather and time of day. Every vehicle in a scene reads the same wind, sea state and ground.
 12. Later (Scott, 2026-12-05): (beyond train and ship crews and passengers) People in vehicles: crews, drivers and passengers from `@margoengine/humans`, seated and walking by the vehicle's
     intent (`physics/rider-seat`), reading the vehicle's one state.
@@ -106,7 +106,7 @@ of damage intent (item 5): flood compartments, openings, hull break lines, detac
 `ShipSolver`, MMG, `Flooding`, `HullGirderSolver`): sea-lane route and schedule driving `steerTrack`, flooding, list and
 trim in the motion, break-up and sinking simulated, per-ship MMG coefficients from the asset's spec, wakes and splash
 from the same state, reskinning, metadata and certification. Both: (7) the Blender add-on authors and gates all of it
-(item 13). Items 8, 9, 11 and 12 (beyond crews and passengers) are later.
+(item 13). Items 8, 9 and 12 (beyond crews and passengers) are later.
 
 ## Trains: one rail system (Scott, 2026-12-05: "Merge all the train stuff into 1")
 
@@ -185,6 +185,24 @@ from fixture assets runs a schedule with no film code; a missing spec value fail
 
 Test: a fixture fleet query forms a column, turns together and keeps station from orders alone; a torpedo hit on one
 fixture ship floods it, lists it and sinks it through the solvers, with no film code.
+
+## Places (item 11; Scott, 2026-12-05: places are part of the train and boat films)
+
+- A place library with metadata and search, like vehicles: kind (mountain valley, gorge, plains, desert, prairie,
+  forest, coast, harbour, open sea, Great Lakes, town, station), region, real or invented, size, survey source, and the
+  routes it holds (rail lines, sea lanes). Certified like vehicles: contacts at every LOD state, the terrain corridor
+  band, a headless run. Last Train's valley (rev 10, with the LOD-name re-export) is the first library place.
+- Re-dress by data through one API: era (what is built), season, weather, time of day and date (sun and moon), on
+  `sky` day presets and sun position, `weather` `WeatherMachine`, `biomes` `BiomeSeasons`, `terrain` `WetGround` and
+  `GroundChange`, `scenes` `applyLookFamily`. Everything in a scene reads the same wind, sea state and ground.
+- Routes laid by the engine: a rail route from survey points or a rough line is laid on the terrain within the era's
+  grade and curve limits, with cuttings, embankments, bridges, trestles and tunnels (`RailTrack` structures) and the
+  corridor band under it; a sea lane through a harbour or along a coast likewise, with depth from the place's data.
+- A reusable geospatial package: GeoTIFF or DEM import and coordinate conversion, so a real place (the Rockies, Lake
+  Superior) comes from real survey data.
+
+Order: place metadata and re-dress with `loadTrain`; routes through places and the geospatial package before `loadShip`
+(the Fitzgerald needs Lake Superior).
 
 ## Why this is the fast path
 
