@@ -368,6 +368,35 @@ export interface TrackOptions {
    * rusts). Default regular.
    */
   readonly traffic?: TrackTraffic;
+  /**
+   * Library parts to draw in place of the generated sleepers, as their part.json files describe them (the track kit,
+   * `track/kit/<family>/<id>` in the asset library): each sleeper takes a part of this era whose `state` matches its
+   * seeded condition (cracked, rotted or chipped, worn, new), one of them by its seed, scaled to the era's sleeper. The
+   * placements come back in `kit` (and `kit.json`) for {@link placeTrackKit}; the generated sleepers stay in the
+   * glb as the collision and lower-level geometry. Parts of other eras or families are ignored; with none for this era
+   * the generated sleepers are drawn. Default none.
+   */
+  readonly kit?: readonly TrackKitPart[];
+}
+/** A library track part as its part.json describes it. */
+export interface TrackKitPart {
+  readonly id: string;
+  /** 'sleeper', 'fastening', 'joint', 'profile' or 'hero'; buildTrack places sleepers. */
+  readonly family: string;
+  /** The track era it was built for ({@link TRACK_ERAS} id). */
+  readonly era: string;
+  /** A sleeper's condition: new, worn, cracked, rotted (timber) or chipped (concrete). */
+  readonly state?: string;
+  /** The part's bounds in its own frame: metres, +Y up, +X along a sleeper's length, the bearing face at the bottom. */
+  readonly footprint: { readonly min: readonly number[]; readonly max: readonly number[] };
+  /** Named points; a sleeper's `rail-seat-left` height is its top, where the rail seats bear. */
+  readonly sockets?: Readonly<Record<string, { readonly position?: readonly number[] }>>;
+}
+/** One library part's instances in one chunk: column-major 4 x 4 matrices (16 floats each) in the chunk node's space. */
+export interface TrackKitPlacement {
+  readonly part: string;
+  readonly chunk: string;
+  readonly matrices: Float32Array;
 }
 /** How hard a track is worked: the width of the polished running band on its rail heads ({@link TrackOptions.traffic}). */
 export type TrackTraffic = 'heavy' | 'regular' | 'light' | 'disused';
@@ -436,6 +465,8 @@ export interface TrackBuild {
   readonly section: TrackSection;
   /** The traffic the rail heads' running band was drawn for. */
   readonly traffic: TrackTraffic;
+  /** The library parts placed ({@link TrackOptions.kit}), by part and chunk; empty when none was given or matched. */
+  readonly kit: readonly TrackKitPlacement[];
   readonly sleepers: readonly TrackSleeper[];
   readonly joints: readonly TrackJoint[];
   readonly chunks: readonly TrackChunk[];
@@ -880,6 +911,23 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
       variant: Math.floor(hash(seed, i, 7) * 4),
     });
   }
+  // Library sleepers: one per sleeper, of the era and the state its seeded condition calls for (any of the era's when
+  // none has that state), one of the candidates by its seed.
+  const kitSleepers = (options.kit ?? []).filter((p) => p?.family === 'sleeper' && p.era === e.id);
+  for (const p of kitSleepers) {
+    const lo = p.footprint?.min,
+      hi = p.footprint?.max;
+    if (!lo || !hi || ![0, 1, 2].every((k) => Number.isFinite(lo[k]) && Number.isFinite(hi[k]) && hi[k] - lo[k] > 0.01))
+      throw trackError(`Track kit part ${p.id} needs a footprint {min, max} at least 10 mm deep on every axis.`);
+  }
+  const concreteSleeper = e.sleeper.material === 'concrete';
+  const kitOf = sleepers.map((sl, i) => {
+    if (!kitSleepers.length) return undefined;
+    const wanted = sl.cracked ? 'cracked' : sl.rot > 0.5 ? (concreteSleeper ? 'chipped' : 'rotted') : sl.wear > 0.55 ? 'worn' : 'new';
+    const pool = kitSleepers.some((p) => p.state === wanted) ? kitSleepers.filter((p) => p.state === wanted) : kitSleepers;
+    return pool[Math.min(pool.length - 1, Math.floor(hash(seed, i, 8) * pool.length))];
+  });
+  const kit: TrackKitPlacement[] = [];
   // Joints: every rail length from the start (staggered: the right rail half a length on), or welds.
   const joints: TrackJoint[] = [];
   const welded = !e.rail.length;
@@ -1158,6 +1206,34 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
       const f: V3 = norm(cross(F.u, r));
       return { o: at(F, sl.lateral, 0), f, u: F.u, r, lr: F.lr } as Frame;
     };
+    // The library sleepers of this chunk: each part's footprint scaled to the era's sleeper, its bearing face on the bed
+    // and its rail seats at the sleeper top, turned and shifted as the generated one.
+    {
+      const rows = new Map<string, number[]>();
+      for (const sl of mine) {
+        const part = kitOf[indexOf.get(sl)!];
+        if (!part) continue;
+        const F = sleeperFrame(sl),
+          lo = part.footprint.min,
+          hi = part.footprint.max,
+          seatTop = part.sockets?.['rail-seat-left']?.position?.[1],
+          top = typeof seatTop === 'number' && seatTop > lo[1] + 0.01 ? seatTop : hi[1];
+        const sx = sleeperLength / (hi[0] - lo[0]),
+          sy = (topY - SEAT_GAP - (bedY + SEAT_GAP)) / (top - lo[1]),
+          sz = sleeperWidth / (hi[2] - lo[2]);
+        const X = F.r.map((v) => v * sx),
+          Y = F.u.map((v) => v * sy),
+          Z = cross(F.r, F.u).map((v) => v * sz),
+          base = at(F, 0, bedY + SEAT_GAP),
+          cx = (lo[0] + hi[0]) / 2,
+          cz = (lo[2] + hi[2]) / 2;
+        const o = [0, 1, 2].map((k) => base[k] - X[k] * cx - Y[k] * lo[1] - Z[k] * cz);
+        const list = rows.get(part.id) ?? rows.set(part.id, []).get(part.id)!;
+        list.push(X[0], X[1], X[2], 0, Y[0], Y[1], Y[2], 0, Z[0], Z[1], Z[2], 0, o[0], o[1], o[2], 1);
+      }
+      for (const [part, list] of [...rows].sort((a, b) => (a[0] < b[0] ? -1 : 1)))
+        kit.push({ part, chunk: ch.name, matrices: Float32Array.from(list) });
+    }
     const sleeperMesh = (level: 0 | 1 | 2) => {
       const mesh = new Mesh();
       for (const sl of mine) {
@@ -1697,6 +1773,7 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
     sources: Object.values(e.sources),
     lods: ['lod0', 'lod1', 'lod2'],
     imperfections: wear,
+    ...(kit.length ? { kit: 'kit.json' } : {}),
     meta: {
       kind: 'track',
       class: e.id,
@@ -1719,6 +1796,7 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
     to,
     section: sec,
     traffic: options.traffic ?? 'regular',
+    kit,
     sleepers,
     joints,
     chunks,
@@ -1726,7 +1804,11 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
     glb,
     asset,
     wear,
-    files: { 'asset.json': JSON.stringify(asset, null, 2) + '\n', [`${id}.glb`]: glb },
+    files: {
+      'asset.json': JSON.stringify(asset, null, 2) + '\n',
+      [`${id}.glb`]: glb,
+      ...(kit.length ? { 'kit.json': JSON.stringify(trackKitFile(id, kit)) + '\n' } : {}),
+    },
     report: { triangles, vertices },
   };
 }
@@ -1924,4 +2006,28 @@ function rails(build: TrackBuild): { p: V3; n: V3; chunk: number }[] {
       }
   }
   return out;
+}
+
+/** The placements file of a track's library parts (`kit.json`): {@link readTrackKit} reads it back. */
+export function trackKitFile(track: string, kit: readonly TrackKitPlacement[]) {
+  return {
+    format: 'margo-track-kit',
+    version: 1,
+    track,
+    placements: kit.map((p) => ({ part: p.part, chunk: p.chunk, matrices: Array.from(p.matrices, (v) => Math.round(v * 1e6) / 1e6) })),
+  };
+}
+/**
+ * A track's library part placements from its `kit.json` (as {@link trackKitFile} writes it).
+ * @throws MargoError for a file of another format, or a placement without a part, a chunk or whole 4 x 4 matrices.
+ */
+export function readTrackKit(file: unknown): TrackKitPlacement[] {
+  const f = file as { format?: unknown; version?: unknown; placements?: unknown };
+  if (f?.format !== 'margo-track-kit' || f.version !== 1 || !Array.isArray(f.placements))
+    throw trackError('A track kit file is {format: "margo-track-kit", version: 1, placements: [...]}; pass the kit.json buildTrack wrote.');
+  return f.placements.map((p: { part?: unknown; chunk?: unknown; matrices?: unknown }, i: number) => {
+    if (typeof p?.part !== 'string' || typeof p.chunk !== 'string' || !Array.isArray(p.matrices) || !p.matrices.length || p.matrices.length % 16)
+      throw trackError(`Track kit placement ${i} needs a part, a chunk and 16 numbers per instance.`);
+    return { part: p.part, chunk: p.chunk, matrices: Float32Array.from(p.matrices as number[]) };
+  });
 }

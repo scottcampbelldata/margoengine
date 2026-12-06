@@ -198,10 +198,12 @@ test('traffic sets the polished running band down the middle of each rail head; 
       if (normals[i + 1] < 0.999) continue;
       const p = [positions[i] + o[0], positions[i + 1] + o[1], positions[i + 2] + o[2]],
         F = route.at(route.nearest(p));
-      const across = Math.abs((p[0] - F.position[0]) * F.right[0] + (p[1] - F.position[1]) * F.right[1] + (p[2] - F.position[2]) * F.right[2]);
+      const across = Math.abs(
+        (p[0] - F.position[0]) * F.right[0] + (p[1] - F.position[1]) * F.right[1] + (p[2] - F.position[2]) * F.right[2],
+      );
       const off = Math.abs(across - b.section.contactBase / 2);
       if (off > 0.05) continue;
-      if (colors[v + 1] > 0.9) (out.polished++, (out.widest = Math.max(out.widest, off)));
+      if (colors[v + 1] > 0.9) out.polished++, (out.widest = Math.max(out.widest, off));
       else if (colors[v + 1] < 0.2) out.rusty++;
     }
     return { ...out, material: node.material, deepTrack: trackFindings(b, route) };
@@ -215,7 +217,12 @@ test('traffic sets the polished running band down the middle of each rail head; 
   assert.ok(heavy.widest > regular.widest + 0.002, 'heavy traffic widens it');
   assert.equal(disused.polished, 0, 'a disused line has none');
   for (const c of [regular, heavy, disused]) assert.deepEqual(c.deepTrack, [], 'the crown check accepts band edges');
-  assert.deepEqual(regular.material.extras.masks.g, { color: [0.56, 0.57, 0.58], roughness: 0.25, metalness: 1, textured: false });
+  assert.deepEqual(regular.material.extras.masks.g, {
+    color: [0.56, 0.57, 0.58],
+    roughness: 0.25,
+    metalness: 1,
+    textured: false,
+  });
   assert.throws(() => buildTrack(route, { era: 'us-1880-standard-light', to: 30, traffic: 'busy' }), /traffic must be/);
 });
 
@@ -234,7 +241,10 @@ test('the ballast is a medium the sleepers are bedded in, dusted with fines towa
   for (let v = 3; v < ballast.length; v += 4) toe = Math.max(toe, ballast[v]);
   assert.equal(toe, 1, 'the skirt meets the ground as soil');
   const { masks, tint } = part('ballast').material.extras;
-  assert.ok(tint.every((c) => c < 0.7), 'the clean scan darkened');
+  assert.ok(
+    tint.every((c) => c < 0.7),
+    'the clean scan darkened',
+  );
   assert.ok(masks.a.color.every((c) => c < 0.3) && masks.a.opacity > 0.8, 'fines, not a whitening fade');
   const crib = part('crib').geometry.colors;
   let stained = 0;

@@ -13,6 +13,7 @@ vehicle's body; this package does the rest every class shares, then weathers the
 | `@margoengine/vehicles/kit` | `parseVehicleSpec`, `parsePart`, `libraryPart`, `placeParts`, `buildVehicle`, `WEAR_PRESETS`, `wearSeed` |
 | `@margoengine/vehicles/rail` | `railBody`, `railSpecOf`, `parseRailSpec`, `solveRhythm`, `RAIL_RIDE` (the rail class generator) |
 | `@margoengine/vehicles/wear` | `solveWear`, `refineForWear`, `deformForWear`, `measureWear`, `wearLayers`, `wearFindings`, `WEAR_PRESETS`, `WEAR_SCANS`, `wearSeed`, `wearRandom` |
+| `@margoengine/vehicles/track-kit` | `placeTrackKit` (draws a track's library parts as instances) |
 | `@margoengine/vehicles/wear-install` | `installWear`, `polyHavenScans`, `wearScanIds` (the load step that shows the wear) |
 | `@margoengine/vehicles/track` | `buildTrack`, `trackFindings`, `trackGround`, `trackCorridor`, `trackSection`, `TRACK_ERAS`, `TRACK_SCANS` (railway track from the route the rail physics runs) |
 
@@ -322,7 +323,7 @@ console.log(findings.map((f) => f.code)); // ['wear-clean']
 
 ## Track from a route
 
-`buildTrack(route, { era, id?, seed?, from?, to?, ground?, chunk?, maintenance?, steam?, traffic? })` builds the visible railway
+`buildTrack(route, { era, id?, seed?, from?, to?, ground?, chunk?, maintenance?, steam?, traffic?, kit? })` builds the visible railway
 along a `RailTrack` of `@margoengine/physics/rail`, the same object the rail solver, the posing, the sound and the
 cameras read, so the picture and the physics never keep two copies of the alignment. It writes a library asset the way
 `buildVehicle` does (`glb`, `asset.json` with `meta` and its `imperfections` record, `files`) and returns what it
@@ -383,6 +384,39 @@ const track = buildTrack(route, { era: 'us-1880-standard-light', ground });
 console.log(trackFindings(track, route)); // []
 console.log(track.sleepers.length, track.joints.length, track.report.triangles);
 // In a page: parseGLTFAsync(engine, track.glb) (gltf/pbr), then lodSwitch and installWear.
+```
+
+### Library sleepers
+
+`kit` takes the track kit's part.json files (the asset library's `track/kit/<family>/<id>/part.json`, `TrackKitPart`):
+each sleeper takes a sleeper part of the track's era whose `state` matches its seeded condition (cracked, rotted or for
+concrete chipped, worn, new; any of the era's when none matches), one of those by its seed, its footprint scaled to
+the era's sleeper with its bearing face on the bed and its `rail-seat-left` height at the sleeper top. The placements
+come back as `kit` (part, chunk, 4 x 4 matrices in the chunk's space) and as `kit.json` in `files` (`readTrackKit`
+reads it back); with no part for the era, `kit` is empty and the generated sleepers are all there is. The generated
+sleepers stay in the glb as the collision and contact geometry, and `placeTrackKit(engine, model, kit, parts)` of
+`@margoengine/vehicles/track-kit` draws each loaded part's level 0 once per placement (one `PBRInstances` per node, at
+the chunk's world place), hides the part's lower levels and the track's generated sleepers in those chunks; call it
+after `lodSwitch`. `dispose()` puts both back.
+
+```ts
+import { buildTrack, readTrackKit, type TrackKitPart } from '@margoengine/vehicles/track';
+import { railTrack } from '@margoengine/physics/rail';
+
+const route = railTrack([
+  { centre: [0, 0, 0], cant: 0 },
+  { centre: [0, 0, 40], cant: 0 },
+]);
+const sleeper = (state: string, v: number): TrackKitPart => ({
+  id: `track.sleeper.hewn-timber-${state}-v0${v}.us-1880-standard-light`,
+  family: 'sleeper',
+  era: 'us-1880-standard-light',
+  state,
+  footprint: { min: [-1.2, 0, -0.1], max: [1.2, 0.18, 0.1] },
+});
+const track = buildTrack(route, { era: 'us-1880-standard-light', kit: [sleeper('new', 1), sleeper('worn', 1)] });
+console.log(track.kit.length > 0, readTrackKit(JSON.parse(track.files['kit.json'] as string)).length === track.kit.length); // true true
+// In a page: after lodSwitch, placeTrackKit(engine, model, track.kit, { [id]: await parseGLTFAsync(engine, bytes) }).
 ```
 
 In a page, `installWear(model, { scans: polyHavenScans((id) => root + id + '/', { size: '1k' }) })` shows the scans;

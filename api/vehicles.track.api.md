@@ -20,6 +20,7 @@ export interface TrackBuild {
     readonly to: number;
     readonly section: TrackSection;
     readonly traffic: TrackTraffic;
+    readonly kit: readonly TrackKitPlacement[];
     readonly sleepers: readonly TrackSleeper[];
     readonly joints: readonly TrackJoint[];
     readonly chunks: readonly TrackChunk[];
@@ -107,6 +108,26 @@ export interface TrackJoint {
     readonly welded: boolean;
 }
 
+export interface TrackKitPart {
+    readonly id: string;
+    readonly family: string;
+    readonly era: string;
+    readonly state?: string;
+    readonly footprint: {
+        readonly min: readonly number[];
+        readonly max: readonly number[];
+    };
+    readonly sockets?: Readonly<Record<string, {
+        readonly position?: readonly number[];
+    }>>;
+}
+
+export interface TrackKitPlacement {
+    readonly part: string;
+    readonly chunk: string;
+    readonly matrices: Float32Array;
+}
+
 export interface TrackOptions {
     readonly era: TrackEraId | TrackEra;
     readonly id?: string;
@@ -118,6 +139,7 @@ export interface TrackOptions {
     readonly maintenance?: Maintenance;
     readonly steam?: boolean;
     readonly traffic?: TrackTraffic;
+    readonly kit?: readonly TrackKitPart[];
 }
 
 export interface TrackSection {
@@ -155,6 +177,8 @@ export type TrackValueKind = 'measured' | 'geometry' | 'typical' | 'assumed';
 
 export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild;
 
+export function readTrackKit(file: unknown): TrackKitPlacement[];
+
 export function trackCorridor(route: RailTrack, era: TrackEraId | TrackEra, options?: {
     readonly from?: number;
     readonly to?: number;
@@ -174,6 +198,17 @@ export function trackGround(route: RailTrack, era: TrackEraId | TrackEra, natura
     readonly cess?: number;
     readonly sideSlope?: number;
 }): (x: number, z: number) => number;
+
+export function trackKitFile(track: string, kit: readonly TrackKitPlacement[]): {
+    format: string;
+    version: number;
+    track: string;
+    placements: {
+        part: string;
+        chunk: string;
+        matrices: number[];
+    }[];
+};
 
 export function trackSection(era: TrackEraId | TrackEra): TrackSection;
 

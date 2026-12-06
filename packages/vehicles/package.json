@@ -50,6 +50,10 @@
     "./track": {
       "types": "./dist/track.d.ts",
       "import": "./dist/track.js"
+    },
+    "./track-kit": {
+      "types": "./dist/track-kit.d.ts",
+      "import": "./dist/track-kit.js"
     }
   },
   "files": [
@@ -68,7 +72,9 @@
   },
   "dependencies": {
     "@margoengine/bvh": "^1.0.0",
+    "@margoengine/core": "^1.0.0",
     "@margoengine/exporters": "^1.0.0",
+    "@margoengine/gltf": "^1.0.0",
     "@margoengine/materials": "^1.0.0",
     "@margoengine/math": "^1.0.0",
     "@margoengine/physics": "^1.0.0",

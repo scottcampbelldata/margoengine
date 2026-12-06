@@ -198,7 +198,10 @@ function lookOf(record: { name?: string; extras?: unknown }): ScannedLook {
       throw new MargoError('unsupported', `${label} extras.masks must be an object of r, g, b and a. ${HELP}`);
     for (const [k, v] of Object.entries(e.masks as Record<string, unknown>)) {
       if (!(k in DEFAULT_MASKS) || typeof v !== 'object' || v === null)
-        throw new MargoError('unsupported', `${label} extras.masks.${k} is not a mask channel (r, g, b, a) look. ${HELP}`);
+        throw new MargoError(
+          'unsupported',
+          `${label} extras.masks.${k} is not a mask channel (r, g, b, a) look. ${HELP}`,
+        );
       const m = v as ScannedMaskLook;
       for (const n of ['opacity', 'roughness', 'metalness'] as const)
         if (m[n] !== undefined && !(typeof m[n] === 'number' && m[n]! >= 0 && m[n]! <= 1))
