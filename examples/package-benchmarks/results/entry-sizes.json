@@ -15208,12 +15208,6 @@
         "gzip": 4593
       }
     },
-    "margoengine": {
-      ".": {
-        "raw": 32,
-        "gzip": 52
-      }
-    },
     "@margoengine/materials": {
       ".": {
         "raw": 223423,
@@ -18562,6 +18556,10 @@
       "./captions": {
         "raw": 5610,
         "gzip": 2382
+      },
+      "./lettering": {
+        "raw": 17550,
+        "gzip": 7131
       }
     },
     "@margoengine/tilemap": {
@@ -18918,6 +18916,20 @@
       "dist/workers/usdz.js": {
         "raw": 486421,
         "gzip": 164807
+      }
+    },
+    "@margoengine/vehicles": {
+      ".": {
+        "raw": 30763,
+        "gzip": 11945
+      },
+      "./kit": {
+        "raw": 28578,
+        "gzip": 11065
+      },
+      "./wear": {
+        "raw": 12776,
+        "gzip": 5620
       }
     },
     "@margoengine/vfx": {
@@ -19872,6 +19884,12 @@
       "./gizmo": {
         "raw": 5982,
         "gzip": 2342
+      }
+    },
+    "margoengine": {
+      ".": {
+        "raw": 32,
+        "gzip": 52
       }
     }
   },
