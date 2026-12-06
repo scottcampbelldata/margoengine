@@ -532,9 +532,10 @@ export async function loadShotPage(browser, file, watch, common) {
     loading = page.goto(pageUrl(origin, file), { waitUntil: 'load', timeout: PAGE_TIMEOUT_MS });
   loading.catch(() => {});
   await Promise.race([loading, watch.failed]);
-  // Package-only private pages can auto-start their stage before the model download and solver binding finish.
-  // Their exported engine marks the end of setup, so those early requests cannot spend the configured warm-up.
-  await untilQueued(page, watch, process.env.MARGO_PRODUCTION_ROOT ? shot.page.engine : null);
+  // A page's stage can start before its setup finishes (model downloads, scans, solver binding). Its exported engine
+  // marks the end of setup, so those early requests cannot spend the configured warm-up (KB-SHOT-WARMUPSETUP1: public
+  // pages too, not only private pictures).
+  await untilQueued(page, watch, shot.page.engine ?? null);
   const tables = await checkShotFileSettings(shot),
     first = new Cutscene(file).evaluate(0),
     args = {

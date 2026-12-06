@@ -218,6 +218,24 @@ test('a render names every file the page loaded from its own origin, and nothing
   assert.deepEqual(got.loaded, ['/asset-library/fauld/a b.glb', '/tools/shot/test/scene.html']);
 });
 
+// KB-SHOT-WARMUPSETUP1: a public page whose setup awaits loads after its stage starts (examples/track-check, 24 library
+// sleepers, a soil scan and grass) spent the shot's warm-up frames before its setup ended, and failed as "not ready
+// after 8 warm-up frames". The warm-up now starts once the page exports its engine, for every page, not only private ones.
+test('the warm-up waits for the page to export its engine on a public page too', async () => {
+  const driver = { shotScene: { engine: { camera: {} } } };
+  const browser = standIn({ driver });
+  const asked = [];
+  browser.page.waitForFunction = (_fn, enginePath) => (asked.push(enginePath), Promise.resolve(true));
+  const saved = process.env.MARGO_PRODUCTION_ROOT;
+  delete process.env.MARGO_PRODUCTION_ROOT;
+  try {
+    await renderOnce(browser, shotFile(), { out: 'unused', label: 'a', write: false, only: new Set([-1]) });
+  } finally {
+    if (saved !== undefined) process.env.MARGO_PRODUCTION_ROOT = saved;
+  }
+  assert.equal(asked[0], 'shotScene.engine', 'the first wait names the engine the page exports at the end of setup');
+});
+
 // KB-SHOT-404URL1: a page that did not get a resource it needed failed as "Failed to load resource: the server
 // responded with a status of 404 (Not Found)", with no URL; Last Train's draft-02 chapter 4 failed so on 2026-12-02 and
 // nothing said which file was missing. The URL Chromium gives with the message now goes into the error.
