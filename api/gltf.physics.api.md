@@ -68,6 +68,18 @@ export interface GLTFTriggerEvent {
     body: PhysicsBody;
 }
 
+export interface MeshContactOptions {
+  name: string;
+  mode: 'fixed' | 'supported' | 'attached' | 'embedded' | 'rolling';
+  on?: 'terrain' | object | { model: string; name?: string; node?: number; instance?: number };
+  points?: readonly number[];
+  count?: number;
+  surface?: string;
+  rollsOn?: string;
+  treads?: readonly (readonly [number, number, number, number])[];
+  axle?: readonly [number, number, number];
+}
+
 export interface SceneContactMiss {
   name: string;
   vertex?: number;
@@ -101,6 +113,8 @@ export function shapeCollider(shape: ImplicitShape, scale: Vec3): {
     collider: ColliderOptions;
     note?: string;
 };
+
+export function tagMeshContact<M extends object>(mesh: M, options: MeshContactOptions): M;
 
 export function terrainContactRegion(
   engine: Engine,

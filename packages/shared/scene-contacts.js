@@ -1,5 +1,5 @@
 import { hitsDrawnSolverContact, hitsPosedSurface, verifyPosedOverlap, witnessTouchesFacingSurface } from './posed-overlap.js';
-import { contactDirection, contactWitnessDistance, contactWitnessFacesSource, contactWitnessOrigin } from './contact-witness.js';
+import { contactDirection, contactWitnessDistance, contactWitnessFacesSource, contactWitnessOrigin, localContactDirection } from './contact-witness.js';
 import { GROUND_EMBED_MAX, groundClaim } from './ground-claim.js';
 import { engineRegistry, isEngineRecord } from '@margoengine/math/registry';
 // Scene meshes hung on a one-instance stem scatter (@margoengine/scatter/contact-check attachToScatter): that entry's
@@ -121,6 +121,160 @@ export function terrainContactRegion(engine, { radius = 2, merge = 0.25, terrain
     if (!points.has(key)) points.set(key, [m.point[0], m.point[2]]);
   }
   return { points: [...points.values()], radius };
+}
+
+const CONTACT_MODES = ['fixed', 'supported', 'attached', 'embedded', 'rolling'];
+/** The one mesh node of a code-built model (a materials `createMesh` mesh): [index, its parts, their world vertices]. */
+function meshNodeOf(model, what) {
+  const doc = model?.asset?.doc;
+  const indices = (doc?.nodes ?? []).flatMap((node, i) => (node?.mesh === undefined ? [] : [i]));
+  if (!model?.primitives?.length || indices.length !== 1)
+    throw new TypeError(`Invalid ${what}; pass a mesh with one mesh node, such as a @margoengine/materials createMesh mesh`);
+  const node = indices[0];
+  model.engine?.store?.tick?.(false);
+  const parts = model.primitives.filter((p) => p.nodeIndex === node).map((part) => {
+    const m = part.node.matrix, v = part.vertices, world = new Float64Array((v.length / 20) * 3);
+    for (let i = 0, o = 0; i < v.length; i += 20, o += 3)
+      for (let a = 0; a < 3; a++) world[o + a] = m[a] * v[i] + m[4 + a] * v[i + 1] + m[8 + a] * v[i + 2] + m[12 + a];
+    const primitive = doc.meshes[doc.nodes[node].mesh].primitives.indexOf(part.definition);
+    return { part, world, matrix: Float64Array.from(m), primitive, vertex: (local) => part.part?.vertexMap?.[local] ?? local };
+  });
+  return { doc, node, parts };
+}
+/** Up to `count` of `points` ({ at: [x, y, z] }) spread over their extent: farthest-point sampling, duplicates folded. */
+function spread(points, count) {
+  const unique = [...new Map(points.map((p) => [p.at.map((v) => v.toFixed(6)).join(','), p])).values()];
+  if (unique.length <= count) return unique;
+  const d2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+  const centre = [0, 1, 2].map((a) => unique.reduce((s, p) => s + p.at[a], 0) / unique.length);
+  let next = unique.reduce((best, p) => (d2(p.at, centre) > d2(best.at, centre) ? p : best));
+  const chosen = [], gap = unique.map(() => Infinity);
+  while (chosen.length < count) {
+    chosen.push(next);
+    let far = -1;
+    unique.forEach((p, i) => {
+      gap[i] = Math.min(gap[i], d2(p.at, next.at));
+      if (far < 0 || gap[i] > gap[far]) far = i;
+    });
+    next = unique[far];
+  }
+  return chosen;
+}
+/** A contact target: 'terrain', a tagged mesh (its contact name and mesh node), or a glTF target ({ model, name }). */
+function targetOf(on) {
+  if (on === 'terrain') return { model: 'terrain' };
+  const named = on?.asset?.doc?.extras?.margo?.contactModel;
+  if (typeof named === 'string') return { model: named, node: meshNodeOf(on, 'contact receiver').node };
+  if (on && typeof on === 'object' && typeof on.model === 'string' && on.model.trim()) return { ...on };
+  throw new TypeError("Invalid contact receiver; pass 'terrain', a mesh tagged with tagMeshContact, or { model, name }");
+}
+
+/**
+ * Tags a mesh built in code (a @margoengine/materials `createMesh` mesh, or any gltf/pbr model with one mesh node) with
+ * the contact a glTF `margo:contact` tag declares, in the same modes and under the same rules (docs/architecture/
+ * film-contact-coverage.md): `fixed` (the scene's one world anchor), `supported` or `attached` on a receiver (`on`),
+ * `embedded` in the contact terrain, or `rolling` on a surface class (`rollsOn`). Contact points come from the posed
+ * geometry when none are given: for `supported` and `embedded` the ground line (the lowest vertices), for `attached`
+ * the vertices lying on the receiver's faces; at most `count` of them, spread over the contact. `points` gives them
+ * instead, as `margo:contactPoints` does: mesh-local vertex positions and unit directions, six numbers each. `surface`
+ * names the surface class the mesh is (a rail, a deck) for rolling objects. Tag before binding: the mesh is then bound
+ * with `bindGLTFCollisionSurfaces(mesh, world)` and checked every frame exactly like a tagged glTF asset.
+ * @returns the mesh.
+ */
+export function tagMeshContact(mesh, { name, mode, on, points, count = 8, surface, rollsOn, treads, axle = [1, 0, 0] } = {}) {
+  const { doc, node, parts } = meshNodeOf(mesh, 'contact mesh');
+  if (typeof name !== 'string' || !name.trim() || name === 'terrain')
+    throw new TypeError("Invalid contact name; pass a name other than 'terrain', unique in the scene");
+  if (!CONTACT_MODES.includes(mode)) throw new TypeError(`Invalid contact mode; pass one of ${CONTACT_MODES.join(', ')}`);
+  if (!Number.isInteger(count) || count < 1 || count > 4096) throw new RangeError('A contact point count must be 1 to 4096');
+  const bindings = engineRegistry(Symbol.for('margoengine.model-collision-surfaces.v2'));
+  if (parts.some(({ part }) => bindings.get(part))) throw new TypeError('Tag a contact mesh before binding its collision surfaces');
+  if (surface !== undefined && (typeof surface !== 'string' || !surface.trim())) throw new TypeError('Invalid surface class; pass a name such as rail');
+  let contact;
+  if (mode === 'fixed') contact = { mode };
+  else if (mode === 'rolling') {
+    if (typeof rollsOn !== 'string' || !rollsOn.trim()) throw new TypeError('A rolling contact needs rollsOn, the surface class it rolls on');
+    if (!Array.isArray(treads) || !treads.length || treads.some((t) => !Array.isArray(t) || t.length !== 4 || !t.every(Number.isFinite) || !(t[3] > 0)))
+      throw new TypeError('A rolling contact needs treads: [x, y, z, radius] mesh-local circles');
+    const model = on === undefined ? undefined : targetOf(on).model;
+    contact = { mode, surface: rollsOn, ...(model === undefined ? {} : { model }), treads: treads.map((t) => [...t]), axle: [...axle] };
+  } else {
+    const target = targetOf(mode === 'embedded' ? 'terrain' : on);
+    if (mode === 'embedded' && on !== undefined && on !== 'terrain') throw new TypeError('An embedded contact is rooted in the terrain; leave on unset');
+    if (target.model === name) throw new TypeError('A contact mesh cannot rest on itself');
+    let found;
+    if (points !== undefined) {
+      if (!Array.isArray(points) || !points.length || points.length % 6 || !points.every(Number.isFinite))
+        throw new TypeError('Invalid contact points; pass mesh-local positions and unit directions, six numbers each');
+      found = [];
+      for (let k = 0; k < points.length; k += 6) {
+        const direction = points.slice(k + 3, k + 6);
+        if (Math.abs(Math.hypot(...direction) - 1) > 1e-5) throw new TypeError('Invalid contact points; directions must be unit vectors');
+        let hit;
+        for (const p of parts) {
+          const v = p.part.vertices;
+          for (let i = 0; i < v.length && !hit; i += 20)
+            if (Math.abs(v[i] - points[k]) <= 1e-6 && Math.abs(v[i + 1] - points[k + 1]) <= 1e-6 && Math.abs(v[i + 2] - points[k + 2]) <= 1e-6)
+              hit = { primitive: p.primitive, vertex: p.vertex(i / 20) };
+          if (hit) break;
+        }
+        if (!hit) throw new TypeError(`Contact point ${k / 6} is not a vertex of ${name}`);
+        found.push({ ...hit, direction });
+      }
+    } else if (mode === 'attached') {
+      // The receiver's posed triangles; a vertex within 1e-5 m of one (inside it) touches it, cast into its outward face.
+      const receiver = meshNodeOf(on, 'contact receiver');
+      const candidates = [];
+      for (const r of receiver.parts) {
+        const P = r.world, I = r.part.indices;
+        for (let t = 0; t < I.length; t += 3) {
+          const a = [0, 1, 2].map((k) => P[3 * I[t] + k]), b = [0, 1, 2].map((k) => P[3 * I[t + 1] + k]), c = [0, 1, 2].map((k) => P[3 * I[t + 2] + k]);
+          const u = b.map((x, k) => x - a[k]), w = c.map((x, k) => x - a[k]);
+          const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+          const area = Math.hypot(...n);
+          if (!(area > 0)) continue;
+          const normal = n.map((x) => x / area);
+          for (const p of parts)
+            for (let i = 0; i < p.world.length; i += 3) {
+              const q = [p.world[i], p.world[i + 1], p.world[i + 2]], d = q.map((x, k) => x - a[k]);
+              if (Math.abs(d[0] * normal[0] + d[1] * normal[1] + d[2] * normal[2]) > 1e-5) continue;
+              // Barycentric inside test on the plane (Ericson 2004, 3.4).
+              const dot = (x, y) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+              const uu = dot(u, u), uw = dot(u, w), ww = dot(w, w), du = dot(d, u), dw = dot(d, w), den = uu * ww - uw * uw;
+              const s = (ww * du - uw * dw) / den, tt = (uu * dw - uw * du) / den, e = 1e-6;
+              if (s < -e || tt < -e || s + tt > 1 + e) continue;
+              const direction = localContactDirection(p.matrix, normal.map((x) => -x));
+              if (direction) candidates.push({ at: q, primitive: p.primitive, vertex: p.vertex(i / 3), direction });
+            }
+        }
+      }
+      found = spread(candidates, count);
+      if (!found.length) throw new TypeError(`No face of ${name} touches its receiver ${target.model}; place it against the receiver first`);
+    } else {
+      // The ground line: the vertices at the mesh's lowest posed level, cast straight down (embedded: in the world).
+      let low = Infinity, high = -Infinity;
+      for (const p of parts) for (let i = 1; i < p.world.length; i += 3) (low = Math.min(low, p.world[i])), (high = Math.max(high, p.world[i]));
+      const level = low + 1e-5 * Math.max(high - low, 1e-6), candidates = [];
+      for (const p of parts) {
+        const direction = mode === 'embedded' ? [0, -1, 0] : localContactDirection(p.matrix, [0, -1, 0]);
+        if (!direction) throw new TypeError(`The pose of ${name} is degenerate`);
+        for (let i = 0; i < p.world.length; i += 3)
+          if (p.world[i + 1] <= level)
+            candidates.push({ at: [p.world[i], p.world[i + 1], p.world[i + 2]], primitive: p.primitive, vertex: p.vertex(i / 3), direction });
+      }
+      found = spread(candidates, count);
+    }
+    contact = { mode, samples: found.map(({ primitive, vertex, direction }) => ({ primitive, vertex, target: { ...target }, direction: direction.map((x) => x + 0) })) };
+  }
+  const nodeDoc = doc.nodes[node];
+  nodeDoc.extensions = { ...nodeDoc.extensions, KHR_physics_rigid_bodies: { collider: { geometry: { mesh: nodeDoc.mesh } } } };
+  const own = nodeDoc.extras?.margo ?? {};
+  nodeDoc.extras = { ...nodeDoc.extras, margo: { ...own, contact, ...(surface === undefined ? {} : { surface }) } };
+  const margo = { ...doc.extras?.margo, contactModel: name };
+  if (mode === 'fixed') margo.worldAnchor = node;
+  else if (margo.worldAnchor === node) delete margo.worldAnchor;
+  doc.extras = { ...doc.extras, margo };
+  return mesh;
 }
 
 function checkSceneContacts(engine, elapsed, audit) {

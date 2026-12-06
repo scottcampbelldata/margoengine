@@ -2073,6 +2073,32 @@ function contactBand(engine, models, world, survey) {
 }
 ```
 
+### Contact tags for meshes built in code: `tagMeshContact`
+
+A mesh made in code (a `@margoengine/materials` `createMesh` mesh: a table, a diagram model, a backdrop) takes the same contact a Blender `margo:contact` tag declares, with `tagMeshContact(mesh, { name, mode, on })`, and is then bound with `bindGLTFCollisionSurfaces` and checked every frame exactly like a tagged glTF asset: no visual-only exemption exists. `name` is its contact model name (unique in the scene, never `'terrain'`), which other meshes name as their receiver; `mode` is one of `fixed` (the scene's one world anchor, and none with a contact terrain bound), `supported` or `attached` on `on` (a mesh tagged this way, `'terrain'`, or a glTF target `{ model, name }`), `embedded` in the contact terrain, or `rolling` on the surface class `rollsOn` (with `treads`, `axle` and the receivers' `surface` class, as `margo:treads` and `margo:surface` give them).
+
+The contact points come from the geometry in its current pose, so place the mesh first: `supported` and `embedded` take the ground line, the vertices at the mesh's lowest level, cast straight down (in the mesh's own frame, so a later rotation turns them with it; an embedded sample stays straight down in the world); `attached` takes the vertices that lie on the receiver's faces (within 0.01 mm, inside a triangle: Ericson, *Real-Time Collision Detection*, 2004, section 3.4), cast into the face. At most `count` (default 8) are kept, spread over the contact by farthest-point sampling (Eldar et al., "The farthest point strategy for progressive image sampling", IEEE TIP 6(9), 1997, https://doi.org/10.1109/83.623193). `points` names them instead, as `margo:contactPoints` does: mesh-local vertex positions and unit directions, six numbers each. A point that is not a vertex, an attachment with no touching face, a mesh tagged after it was bound, or a mode or receiver that does not exist throws `TypeError`.
+
+```js
+import { Engine } from '@margoengine/core';
+import { boxGeometry, applyMatrix4 } from '@margoengine/geometry';
+import { Material, createMesh } from '@margoengine/materials';
+import { Physics } from '@margoengine/physics';
+import { bindGLTFCollisionSurfaces, tagMeshContact, verifyGLTFSceneContacts } from '@margoengine/gltf/physics';
+
+const engine = await Engine.create(document.querySelector('canvas'));
+const at = (geometry, x, y, z) => applyMatrix4(geometry, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1]);
+const plaster = new Material({ color: '#d8d0bf' });
+// A table top (its top at y = 0) as the world anchor, a model block standing on it and a label on the block's face.
+const table = tagMeshContact(createMesh(engine, at(boxGeometry(4, 0.1, 4), 0, -0.05, 0), plaster), { name: 'table', mode: 'fixed' });
+const block = tagMeshContact(createMesh(engine, at(boxGeometry(1, 1, 1), 0, 0.5, 0), plaster), { name: 'block', mode: 'supported', on: table });
+const label = tagMeshContact(createMesh(engine, at(boxGeometry(0.02, 0.4, 0.4), 0.51, 0.5, 0), plaster), { name: 'label', mode: 'attached', on: block });
+await Physics.load();
+const world = new Physics(null);
+for (const mesh of [table, block, label]) bindGLTFCollisionSurfaces(mesh, world);
+console.log(verifyGLTFSceneContacts(engine)); // 3 surfaces, each on its receiver
+```
+
 The scene and support checks certify the pose they receive. Two certified poses can have an intersecting joint path between them. The [rotating-arm regression](test/support-placement.test.js) places a seated arm clear of a 5 mm wall at both ends of a frame and uses `Physics.shapeCastNonlinear` to find the earlier impact from its rigid convex proxy. That cast is a separate physics query. The glTF checks currently have no automatic sweep over arbitrary skinned bone paths.
 
 ### Authored granular media

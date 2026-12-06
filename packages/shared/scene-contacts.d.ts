@@ -29,3 +29,28 @@ export function terrainContactRegion(
 ): { points: [number, number][]; radius: number };
 /** Counts of `misses` by node family (instance and numbered segments folded: `line_#_ballast_#_lod1`) and kind, largest first. */
 export function missFamilies(misses: readonly SceneContactMiss[]): [string, number][];
+/** Options of {@link tagMeshContact}. */
+export interface MeshContactOptions {
+  /** The mesh's contact model name, unique in the scene and not 'terrain'; receivers are named by it. */
+  name: string;
+  mode: 'fixed' | 'supported' | 'attached' | 'embedded' | 'rolling';
+  /** The receiver: 'terrain', a mesh tagged with tagMeshContact, or a glTF target `{ model, name }`. Rolling: the model holding the surfaces. */
+  on?: 'terrain' | object | { model: string; name?: string; node?: number; instance?: number };
+  /** Explicit contact points: mesh-local vertex positions and unit directions, six numbers each. */
+  points?: readonly number[];
+  /** Most contact points derived from the geometry, spread over the contact. Default 8. */
+  count?: number;
+  /** The surface class this mesh is (rail, deck) for rolling objects. */
+  surface?: string;
+  /** Rolling: the surface class it rolls on. */
+  rollsOn?: string;
+  /** Rolling: tread circles, [x, y, z, radius] mesh-local. */
+  treads?: readonly (readonly [number, number, number, number])[];
+  /** Rolling: the mesh-local unit axle. Default [1, 0, 0]. */
+  axle?: readonly [number, number, number];
+}
+/**
+ * Tags a mesh built in code (a @margoengine/materials `createMesh` mesh) with a glTF-equivalent contact; bind it after
+ * with `bindGLTFCollisionSurfaces` and the frame check treats it exactly like a tagged glTF asset.
+ */
+export function tagMeshContact<M extends object>(mesh: M, options: MeshContactOptions): M;

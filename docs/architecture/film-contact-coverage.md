@@ -155,7 +155,10 @@ could call reopened the exemption Scott banned, so it was removed before any fil
 Consequence for explainers and graphics pages: ground planes, walls, panels, plaster maps, model tracks, trees and houses
 built with `createMesh` in a film are physical-looking geometry. They become Blender assets with contact tags (a gallery
 floor is that scene's `fixed` anchor) or a package-owned physical surface; a shot showing only flat cards is declared
-`graphicsOnly` in its shot file.
+`graphicsOnly` in its shot file. A mesh built in code takes the same tag as a Blender asset through
+`tagMeshContact` (`@margoengine/gltf/physics`): its mode, receiver and contact points (derived from its posed geometry:
+the ground line, or the faces touching its receiver) are written into its model document exactly as `margo:contact`
+would write them, it is bound with `bindGLTFCollisionSurfaces`, and the frame check meets it like any glTF asset.
 
 ## 5. B. Scattered instances grounded on terrain (`@margoengine/scatter/contact`)
 
