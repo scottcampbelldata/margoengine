@@ -600,7 +600,7 @@ function checkSceneContacts(engine, elapsed, audit) {
         const found = deriveSamples(obligation, { models, names, keys, terrain, engine });
         if (typeof found === 'string') {
           if (!audit) throw Error(`No ${intent.mode} contact for ${name}: ${found}`);
-          const near = obligation.target?.model === terrain?.name ? null : nearestReceiverGap(obligation, { models, names, keys });
+          const near = intent.mode === 'embedded' || (obligation.target?.model !== undefined && obligation.target.model === (terrain?.name ?? 'terrain')) ? null : nearestReceiverGap(obligation, { models, names, keys });
           miss({ name, mode: intent.mode, target: obligation.target, gap: near?.gap ?? null,
             message: `No ${intent.mode} contact for ${name}: ${found}${near ? `; its nearest vertex is ${near.gap} m from ${near.receiver}` : ''}` });
           obligation.samples = [];

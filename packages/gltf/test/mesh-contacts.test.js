@@ -206,3 +206,21 @@ test('a moving part keeps only the points that hold over its whole travel, so it
     }
   }
 });
+
+test('an audited intent miss on a receiver named without a model (a surface class) still reports its gap', async () => {
+  await Physics.load();
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const engine = scene();
+  const slab = tagMeshContact(block(engine, [4, 0.1, 4], [-2, -0.1, -2]), { name: 'slab', mode: 'fixed' });
+  slab.asset.doc.nodes[0].extras = { ...slab.asset.doc.nodes[0].extras, margo: { ...slab.asset.doc.nodes[0].extras?.margo, surface: 'deck' } };
+  // 2 cm off the deck: no vertex lies on a face of its receiver.
+  const plate = tagMeshContact(block(engine, [0.4, 0.05, 0.4], [0, 0.02, 0]), { name: 'plate', mode: 'attached', on: { surface: 'deck' } });
+  const bound = bind(world, [slab, plate]);
+  try {
+    const miss = auditGLTFSceneContacts(engine).misses.find((m) => m.name === 'mesh 1');
+    assert.ok(Math.abs(miss.gap - 0.02) < 1e-4, `gap ${miss.gap}`);
+    assert.match(miss.message, /its nearest vertex is 0\.0[12]\d* m from/);
+  } finally {
+    for (const b of bound) b.dispose();
+  }
+});
