@@ -80,3 +80,32 @@ test('the allowed and forbidden lists do not overlap and every forbidden tag fai
     assert.equal(assetRuleFindings({ nodes: [{ name: 'n', extras: { [tag]: 1 } }] })[0].code, ASSET_FORBIDDEN_TAGS[tag]);
   }
 });
+
+test('a receiver drawn at one level only, named from another part, fails; one named across its levels passes', () => {
+  // Two track parts, each a level-of-detail group; the wire of part 6 hangs on a mast of part 7 (the Last Train line's
+  // overhead wires, 414 unresolved contacts in the placed audit; the Fitzgerald's rigging on its masts alike).
+  const line = (mast0, mast1, target) => ({
+    nodes: [
+      { name: 'line_06', children: [1] },
+      { name: 'line_06_lod0', children: [2, 3] },
+      { name: 'line_06_wires', mesh: 0, extras: { 'margo:collider': 'mesh', 'margo:contact': 'attached', 'margo:contactTarget': target } },
+      { name: 'line_06_ms049', mesh: 0, extras: { 'margo:collider': 'mesh' } },
+      { name: 'line_07', children: [5, 7] },
+      { name: 'line_07_lod0', children: [6] },
+      { name: mast0, mesh: 0, extras: { 'margo:collider': 'mesh' } },
+      { name: 'line_07_lod1', children: [8] },
+      { name: mast1, mesh: 0, extras: { 'margo:collider': 'mesh' } },
+      { name: 'line_06_lod1' },
+    ],
+  });
+  assert.deepEqual(codes(line('line_07_ms054', 'line_07_ms1_054', 'line_07_ms054')), ['asset-lod-receiver line_06_wires line_07_ms054']);
+  assert.match(assetRuleFindings(line('line_07_ms054', 'line_07_ms1_054', 'line_07_ms054'))[0].message, /name its levels <name>_lod0/);
+  // The resolved form (a node index) and a list of receivers, one per point, are read alike.
+  const resolved = line('line_07_ms054', 'line_07_ms1_054', 'x');
+  delete resolved.nodes[2].extras['margo:contactTarget'];
+  resolved.nodes[2].extras.margo = { contact: { mode: 'attached', target: [{ node: 3 }, { node: 6 }] } };
+  assert.deepEqual(codes(resolved), ['asset-lod-receiver line_06_wires line_07_ms054']);
+  // Its own part's mast is drawn with it; the mast named across its levels follows the drawn one.
+  assert.deepEqual(codes(line('line_07_ms054', 'line_07_ms1_054', 'line_06_ms049')), []);
+  assert.deepEqual(codes(line('line_07_ms054_lod0', 'line_07_ms054_lod1', 'line_07_ms054')), []);
+});

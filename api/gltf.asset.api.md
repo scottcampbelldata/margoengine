@@ -11,7 +11,7 @@ export const ASSET_ALLOWED_TAGS: readonly string[];
 
 export const ASSET_FORBIDDEN_TAGS: Readonly<Record<string, AssetRuleCode>>;
 
-export type AssetRuleCode = 'asset-unknown-tag' | 'asset-contact-points' | 'asset-seating-nudge' | 'asset-solver-tuning' | 'asset-per-film-value' | 'asset-keyframed-motion' | 'asset-sim-bake';
+export type AssetRuleCode = 'asset-unknown-tag' | 'asset-contact-points' | 'asset-seating-nudge' | 'asset-solver-tuning' | 'asset-per-film-value' | 'asset-keyframed-motion' | 'asset-sim-bake' | 'asset-lod-receiver';
 
 export interface AssetRuleFinding {
     readonly code: AssetRuleCode;

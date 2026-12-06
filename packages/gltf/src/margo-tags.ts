@@ -778,7 +778,8 @@ export type AssetRuleCode =
   | 'asset-solver-tuning'
   | 'asset-per-film-value'
   | 'asset-keyframed-motion'
-  | 'asset-sim-bake';
+  | 'asset-sim-bake'
+  | 'asset-lod-receiver';
 /** One thing a library asset holds that it must not. */
 export interface AssetRuleFinding {
   readonly code: AssetRuleCode;
@@ -797,6 +798,8 @@ const ruleReason: Record<AssetRuleCode, string> = {
   'asset-per-film-value': "is one film's value (a shot, a start state or a script); the film's data sets it",
   'asset-keyframed-motion': 'moves a part by keyframes; declare a joint and the engine drives it from the vehicle state',
   'asset-sim-bake': 'is a baked simulation; the engine simulates it',
+  'asset-lod-receiver':
+    "is a receiver drawn at one level of detail only, named from outside that level: whenever the two parts draw different levels it is not drawn; name its levels <name>_lod0, <name>_lod1, ... and target <name>",
 };
 
 /**
@@ -806,7 +809,10 @@ const ruleReason: Record<AssetRuleCode, string> = {
  * alike. Forbidden: a `margo:` tag outside {@link ASSET_ALLOWED_TAGS}, baked contact points, seating nudges, solver
  * tuning, one film's values (shots, start velocities, scripts), keyframes moving a part (translation, rotation or
  * scale of any node but a skin's joints: a rigid-body bake included) and morph weights animated on a mesh without a
- * skin (a cloth or fluid bake). A character's skeletal and facial clips pass.
+ * skin (a cloth or fluid bake), and a contact receiver inside one level of a level-of-detail group (`<base>_lod0`,
+ * `<base>_lod1`, ...) named from outside that level, which is not drawn whenever the two draw different levels
+ * (`asset-lod-receiver`; target the receiver's own levels by their `<name>` instead). A character's skeletal and facial
+ * clips pass.
  *
  * @example
  * const doc = { nodes: [{ name: 'Door', extras: { 'margo:contactPoints': [0, 0, 0, 0, -1, 0] } }] };
@@ -845,6 +851,51 @@ export function assetRuleFindings(document: GLTFDocument): AssetRuleFinding[] {
   for (const [i, node] of nodes.entries()) {
     tags(node, nameOf(i));
     if (typeof node.camera === 'number') add('asset-per-film-value', nameOf(i), 'camera');
+  }
+  // A receiver inside one member of a level-of-detail group (`<base>_lod0`, `<base>_lod1`, ...: lodSwitch draws one at
+  // a time), named by a contact from outside that member (a wire of one track part on a mast of the next): unresolved
+  // whenever the two draw different levels (FORMAT.md, Receivers across levels). A target naming the group, `{ name }`,
+  // follows the drawn level and passes.
+  const parentOf = new Map<number, number>(), byName = new Map<string, number>(), levels = new Map<string, Set<number>>();
+  for (const [i, node] of nodes.entries()) {
+    for (const c of Array.isArray(node.children) ? node.children : []) if (typeof c === 'number') parentOf.set(c, i);
+    if (typeof node.name !== 'string') continue;
+    byName.set(node.name, byName.has(node.name) ? -1 : i);
+    const lod = /^(.+)_lod(\d+)$/.exec(node.name);
+    if (lod) (levels.get(lod[1]) ?? levels.set(lod[1], new Set()).get(lod[1])!).add(Number(lod[2]));
+  }
+  const member = (i: number) => {
+    const lod = typeof nodes[i]?.name === 'string' ? /^(.+)_lod(\d+)$/.exec(nodes[i].name as string) : null;
+    return !!lod && levels.get(lod[1])!.has(0) && levels.get(lod[1])!.has(1);
+  };
+  const within = (i: number, ancestor: number) => {
+    for (let at: number | undefined = i; at !== undefined; at = parentOf.get(at)) if (at === ancestor) return true;
+    return false;
+  };
+  const receivers = (value: unknown, into: unknown[]) => {
+    if (Array.isArray(value)) for (const v of value) receivers(v, into);
+    else if (record(value)) {
+      if (value.model !== undefined) return into;
+      if (value.node !== undefined) into.push(value.node);
+      else for (const v of Object.values(value)) receivers(v, into);
+    }
+    return into;
+  };
+  for (const [i, node] of nodes.entries()) {
+    const extras = record(node.extras) ? node.extras : {}, margo = record(extras.margo) ? extras.margo : {};
+    const flat = extras['margo:contactTarget'], models = extras['margo:contactTargetModel'];
+    const named = (Array.isArray(flat) ? flat : [flat]).filter((n, k) => (Array.isArray(models) ? models[k] : models) === undefined);
+    const seen = new Set<number>();
+    for (const ref of [...named, ...receivers(margo.contact, [])]) {
+      const t = typeof ref === 'number' ? ref : typeof ref === 'string' ? (byName.get(ref) ?? -1) : -1;
+      if (t < 0 || seen.has(t)) continue;
+      seen.add(t);
+      for (let at: number | undefined = t; at !== undefined; at = parentOf.get(at))
+        if (member(at)) {
+          if (!within(i, at)) add('asset-lod-receiver', nameOf(i), nameOf(t));
+          break;
+        }
+    }
   }
   const reported = new Set<string>();
   for (const animation of (Array.isArray(doc.animations) ? doc.animations : []) as Json[])

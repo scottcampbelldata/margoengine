@@ -15325,5 +15325,14 @@
     "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
     "date": "2026-12-05",
     "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/gltf/asset",
+    "symbol": "AssetRuleCode",
+    "change": "signature",
+    "was": "a8f77bfd",
+    "reason": "The library asset rule gains the code asset-lod-receiver: a contact receiver inside one level-of-detail member named from outside it (GAP-LOD-RECEIVER1). The union only widens; a switch over the codes gains one case.",
+    "date": "2026-12-06",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
   }
 ]

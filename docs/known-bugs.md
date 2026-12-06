@@ -309,6 +309,24 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   nothing the engine can run. **Fix owed:** the builder confirms whether the lamps hinge on their brackets (then a
   hinge joint) or are fixed fittings (then no marker).
 
+### Open 2026-12-06: the Last Train line's overhead wires hang on masts of the next track part, drawn at one level only (GAP-LOD-RECEIVER1, asset: valley line builder; rule in gltf)
+
+- **Repro:** the placed audit of the train on the line (`tools/shot/contact-audit.mjs` train-lod0.glb line.gltf
+  structures.gltf `--place ... --terrain ...`, dev job 20261206-082003252-contact-audit) lists 68 unresolved `attached`
+  contacts, all `line_NN_wires` on a mast or pole of part `line_NN+1` (`line_06_wires` on `line_07_ms054`), each when
+  the two parts draw different levels. Without `structures.gltf` loaded the same audit lists 414: the other 346 are
+  ballast and masts on viaduct spans of the model not given, which load and pass once it is.
+- **Cause:** the line builder names a part's level-0 mast `line_07_ms054` and its level-1 counterpart `line_07_ms1_054`,
+  and the wire of the part before targets the level-0 object; `lodSwitch` switches each part on its own distance, so at
+  a part boundary the wire is drawn while its receiver is not (FORMAT.md of `@margoengine/blender`, Receivers across
+  levels). The engine has the convention (`<name>_lod0`, `<name>_lod1` and a target `<name>` that follows the drawn
+  level); nothing refused an asset that broke it before a film audit. Rigging on a ship's masts split into parts (the
+  Fitzgerald) is the same class.
+- **Fixed in the engine:** the library asset rule (`assetRuleFindings`, `@margoengine/gltf/asset`; `tools/asset-rule.mjs`,
+  certification and `loadLibraryAsset`) reports it as `asset-lod-receiver`, naming the dependent and the receiver
+  (`packages/gltf/test/asset-rule.test.js`). **Fix owed:** the line builder names each mast, pole and headspan's levels
+  `<name>_lod0`, `<name>_lod1` and its wires target `<name>`; then the placed audit is rerun.
+
 ### Open 2026-12-06: loose items in a vehicle are not simulated (GAP-LOOSE-LOAD1, physics, cinematic/rail)
 
 - **Repro:** the Last Train conversion holds 26 loose props (suitcases, rucksacks, newspapers, tea cups, a glove) that
