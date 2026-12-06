@@ -300,6 +300,29 @@ export interface CratersEvent extends Timed {
   /** Volume of each blanket over its bowl's, 0 to 1.5. Default 0.8 (Holsapple's ejecta of a strike's crater). */
   ejecta?: number;
 }
+/** One heap of loose spoil: where it lies and its volume. */
+export interface SpoilHeap {
+  center: GroundPoint;
+  /** Its volume, m^3, above 0 (the fragment's own; bulking is the caller's). */
+  volume: number;
+  /** Film seconds it lands, 0 or more. Default the event's start. */
+  start?: number;
+  /** Seconds it takes to settle, above 0. Default 0.5. */
+  duration?: number;
+}
+/**
+ * Heaps of loose spoil, such as the clods of a crater's ejecta that shattered where they struck (`largestRemnant` of
+ * @margoengine/physics/crater): each a cone of its volume standing at the angle of `repose`, its faces lumpy with the
+ * debris it broke into (`roughness`), the fresh soil cover on it. Thousands are cheap: each point reads only the heaps
+ * near it.
+ */
+export interface HeapsEvent extends Timed {
+  kind: 'heaps';
+  /** 1 to 200,000 heaps. */
+  heaps: readonly SpoilHeap[];
+  /** Angle of repose, radians, 0.1 to 1.2. Default 0.445 (25.5 degrees, wet clay's). */
+  repose?: number;
+}
 /**
  * A deposit laid from a grid of mass per area, such as the dust a plume drops (ATMO-06's `depositField`): its thickness
  * the mass over the layer's bulk density, falling at a steady rate over `duration`, coloured by `cover` where it is
@@ -328,6 +351,7 @@ export interface FallEvent extends Timed {
 /** Every event the ground can take. */
 export type GroundEvent =
   | FallEvent
+  | HeapsEvent
   | CratersEvent
   | GullyEvent
   | BankEvent
@@ -353,6 +377,7 @@ export const GROUND_DURATIONS: Readonly<Record<GroundEventKind, number>> = {
   burn: 600,
   crater: 6,
   craters: 0.5,
+  heaps: 0.5,
   fall: 600,
 };
 
@@ -403,7 +428,10 @@ export interface ResolvedEvent {
   readonly profile?: LavaProfile;
   /** A crater's blanket share by sector, scaled to a mean of 1. */
   readonly rays?: Float64Array;
-  /** A craters event's craters (x, z, start, radius, depth, duration, six numbers each) and the buckets that find them. */
+  /**
+   * A craters event's craters (x, z, start, radius, depth, duration, six numbers each), or a heaps event's heaps (x, z,
+   * start, base radius, height, duration), and the buckets that find them.
+   */
   readonly field?: CraterField;
   /** A fall event's laid thickness at each grid vertex, m. */
   readonly thickness?: Float64Array;
@@ -676,6 +704,77 @@ function fireShape(lb: number): { a: number; b: number; c: number } {
   return { a, b: a / lb, c: a - back };
 }
 
+/**
+ * A field of small features (six numbers each: x, z, start, a size, another, duration) indexed by buckets of about four
+ * of the widest reaches, at most 1,024 a side: each point reads only those whose `reach` touches it.
+ */
+function bucketed(
+  kind: GroundEventKind,
+  items: Float64Array,
+  reach: (i: number) => number,
+  order: number,
+  source: GroundEvent,
+  o: Record<string, number>,
+): ResolvedEvent {
+  const n = items.length / 6;
+  let x0 = Infinity,
+    z0 = Infinity,
+    x1 = -Infinity,
+    z1 = -Infinity,
+    first = Infinity,
+    last = 0,
+    widest = 0;
+  for (let i = 0; i < n; i++) {
+    const x = items[i * 6]!,
+      z = items[i * 6 + 1]!,
+      r = reach(i);
+    x0 = Math.min(x0, x - r);
+    z0 = Math.min(z0, z - r);
+    x1 = Math.max(x1, x + r);
+    z1 = Math.max(z1, z + r);
+    first = Math.min(first, items[i * 6 + 2]!);
+    last = Math.max(last, items[i * 6 + 2]! + items[i * 6 + 5]!);
+    widest = Math.max(widest, r);
+  }
+  const cell = Math.max(2 * widest, Math.max(x1 - x0, z1 - z0) / 1024),
+    columns = Math.max(1, Math.ceil((x1 - x0) / cell)),
+    rows = Math.max(1, Math.ceil((z1 - z0) / cell)),
+    counts = new Uint32Array(columns * rows + 1),
+    span = (i: number) => {
+      const x = items[i * 6]!,
+        z = items[i * 6 + 1]!,
+        r = reach(i);
+      return [
+        Math.min(columns - 1, Math.floor((x - r - x0) / cell)),
+        Math.min(rows - 1, Math.floor((z - r - z0) / cell)),
+        Math.min(columns - 1, Math.floor((x + r - x0) / cell)),
+        Math.min(rows - 1, Math.floor((z + r - z0) / cell)),
+      ] as const;
+    };
+  for (let i = 0; i < n; i++) {
+    const [a0, b0, a1, b1] = span(i);
+    for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) counts[b * columns + a + 1]!++;
+  }
+  for (let k = 1; k < counts.length; k++) counts[k]! += counts[k - 1]!;
+  const members = new Uint32Array(counts[counts.length - 1]!),
+    fill = counts.slice(0, -1);
+  for (let i = 0; i < n; i++) {
+    const [a0, b0, a1, b1] = span(i);
+    for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) members[fill[b * columns + a]!++] = i;
+  }
+  return {
+    kind,
+    start: first,
+    duration: Math.max(last - first, 1e-6),
+    settle: last,
+    bounds: [x0, z0, x1, z1],
+    order,
+    source,
+    o,
+    field: { craters: items, origin: [x0, z0], cell, columns, rows, offsets: counts, members },
+  } as ResolvedEvent;
+}
+
 /** Checks and fills in one event; `order` keeps ties stable. `top` is the highest base height (for a bank's face). */
 export function resolveEvent(event: GroundEvent, order: number, top: number): ResolvedEvent {
   if (typeof event !== 'object' || event === null || !(event.kind in GROUND_DURATIONS))
@@ -808,6 +907,30 @@ export function resolveEvent(event: GroundEvent, order: number, top: number): Re
       }
       return make([o.x0, o.z0, o.x0 + width, o.z0 + depth], end, { thickness });
     }
+    case 'heaps': {
+      const list = e.heaps as unknown;
+      if (!Array.isArray(list) || list.length < 1 || list.length > 200000)
+        bad(kind, 'heaps must be 1 to 200,000 heaps.');
+      o.repose = number(e, 'repose', 0.445, 0.1, 1.2);
+      const slope = Math.tan(o.repose),
+        n = list.length,
+        heaps = new Float64Array(n * 6);
+      for (let i = 0; i < n; i++) {
+        const h = list[i] as Record<string, unknown>;
+        if (typeof h !== 'object' || h === null || !point(h.center)) bad(kind, `heaps[${i}].center must be an [x, z] point.`);
+        const begin = h.start ?? start,
+          take = h.duration ?? 0.5,
+          volume = h.volume;
+        if (!finite(begin) || begin < 0 || !finite(volume) || volume <= 0)
+          bad(kind, `heaps[${i}] needs a volume above 0 and a start of 0 or more.`);
+        if (!finite(take) || take <= 0) bad(kind, `heaps[${i}].duration must be above 0.`);
+        // A cone of the volume at repose: V = pi r^2 h / 3 with h = r tan(repose).
+        const radius = Math.cbrt((3 * volume) / (Math.PI * slope));
+        heaps.set([(h.center as GroundPoint)[0], (h.center as GroundPoint)[1], begin, radius, radius * slope, take], i * 6);
+      }
+      // Each reaches a little past its toe, where its lumps spill.
+      return bucketed(kind, heaps, (i) => 1.15 * heaps[i * 6 + 3]!, order, event, o);
+    }
     case 'craters': {
       const list = e.craters as unknown;
       if (!Array.isArray(list) || list.length < 1 || list.length > 200000)
@@ -815,13 +938,6 @@ export function resolveEvent(event: GroundEvent, order: number, top: number): Re
       o.ejecta = number(e, 'ejecta', 0.8, 0, 1.5);
       const n = list.length,
         craters = new Float64Array(n * 6);
-      let x0 = Infinity,
-        z0 = Infinity,
-        x1 = -Infinity,
-        z1 = -Infinity,
-        first = Infinity,
-        last = 0,
-        widest = 0;
       for (let i = 0; i < n; i++) {
         const c = list[i] as Record<string, unknown>;
         if (typeof c !== 'object' || c === null || !point(c.center))
@@ -835,55 +951,10 @@ export function resolveEvent(event: GroundEvent, order: number, top: number): Re
           bad(kind, `craters[${i}] needs a start of 0 or more and a radius and depth above 0.`);
         if (!finite(take) || take <= 0) bad(kind, `craters[${i}].duration must be above 0.`);
         craters.set([at[0], at[1], begin, radius, depth, take], i * 6);
-        const reach = 5 * radius;
-        x0 = Math.min(x0, at[0] - reach);
-        z0 = Math.min(z0, at[1] - reach);
-        x1 = Math.max(x1, at[0] + reach);
-        z1 = Math.max(z1, at[1] + reach);
-        first = Math.min(first, begin);
-        last = Math.max(last, begin + take);
-        widest = Math.max(widest, reach);
-      }
-      // Buckets of about four of the widest blankets, at most 1,024 a side.
-      const cell = Math.max(2 * widest, Math.max(x1 - x0, z1 - z0) / 1024),
-        columns = Math.max(1, Math.ceil((x1 - x0) / cell)),
-        rows = Math.max(1, Math.ceil((z1 - z0) / cell)),
-        counts = new Uint32Array(columns * rows + 1),
-        span = (i: number) => {
-          const x = craters[i * 6]!,
-            z = craters[i * 6 + 1]!,
-            r = 5 * craters[i * 6 + 3]!;
-          return [
-            Math.min(columns - 1, Math.floor((x - r - x0) / cell)),
-            Math.min(rows - 1, Math.floor((z - r - z0) / cell)),
-            Math.min(columns - 1, Math.floor((x + r - x0) / cell)),
-            Math.min(rows - 1, Math.floor((z + r - z0) / cell)),
-          ] as const;
-        };
-      for (let i = 0; i < n; i++) {
-        const [a0, b0, a1, b1] = span(i);
-        for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) counts[b * columns + a + 1]!++;
-      }
-      for (let k = 1; k < counts.length; k++) counts[k]! += counts[k - 1]!;
-      const members = new Uint32Array(counts[counts.length - 1]!),
-        fill = counts.slice(0, -1);
-      for (let i = 0; i < n; i++) {
-        const [a0, b0, a1, b1] = span(i);
-        for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) members[fill[b * columns + a]!++] = i;
       }
       // The lip of each from its blanket's volume, as the crater event's: ejecta x D / (4 x 0.704 / 0.992).
       o.lip = o.ejecta / (4 * (0.704 / 0.992));
-      return {
-        kind,
-        start: first,
-        duration: Math.max(last - first, 1e-6),
-        settle: last,
-        bounds: [x0, z0, x1, z1],
-        order,
-        source: event,
-        o,
-        field: { craters, origin: [x0, z0], cell, columns, rows, offsets: counts, members },
-      } as ResolvedEvent;
+      return bucketed(kind, craters, (i) => 5 * craters[i * 6 + 3]!, order, event, o);
     }
     case 'slide': {
       if (!point(e.from) || !point(e.to)) bad(kind, 'from and to must be [x, z] points.');
@@ -1221,6 +1292,40 @@ export function sampleEvent(e: ResolvedEvent, x: number, z: number, t: number, b
       if (!thick) return;
       out[0] += thick;
       if (thick > 0) cover(out, o.soil ? 'soil' : 'ash', smooth(0, 0.004, thick));
+      return;
+    }
+    case 'heaps': {
+      const f = e.field!,
+        a = Math.floor((x - f.origin[0]) / f.cell),
+        b = Math.floor((z - f.origin[1]) / f.cell);
+      if (a < 0 || b < 0 || a >= f.columns || b >= f.rows) return;
+      const k = b * f.columns + a,
+        list = f.members,
+        c = f.craters;
+      let dh = 0;
+      for (let m = f.offsets[k]!; m < f.offsets[k + 1]!; m++) {
+        const j = list[m]!,
+          i = j * 6,
+          age = t - c[i + 2]!;
+        if (!(age > 0)) continue;
+        const R = c[i + 3]!,
+          H = c[i + 4]!,
+          // The toe wanders with the debris: lumps a third of the heap across, pushing it out and in by `roughness`.
+          lump = rough * wobble(x, z, Math.max(0.5, R / 3), o.seed + j),
+          rho = Math.hypot(x - c[i]!, z - c[i + 1]!) / (R * (1 + 0.3 * lump));
+        if (rho >= 1) continue;
+        // Settling as a slide's front does; the cone's faces at repose, its crest rounded where the tipped debris rolls
+        // off it (a cap meeting the face smoothly inside a fifth of the radius), its lumps the debris it broke into:
+        // swells a third of the heap across and clods of about a twelfth.
+        const q = runoutProgress(clamp01(age / c[i + 5]!)),
+          profile = rho < 0.2 ? 0.9 - 2.5 * rho * rho : 1 - rho,
+          clod = Math.max(0.4, R / 12),
+          clods = rough * 0.7 * clod * wobble(x, z, clod, o.seed + 7 * j + 3) * smooth(1, 0.8, rho);
+        dh += q * (H * profile * (1 + 0.5 * lump) + clods);
+      }
+      if (!dh) return;
+      out[0] += dh;
+      cover(out, 'soil', smooth(0, 0.05, dh));
       return;
     }
     case 'craters': {

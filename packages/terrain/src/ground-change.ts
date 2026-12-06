@@ -322,6 +322,42 @@ export function strataColor(
 }
 
 /**
+ * The ground a bowl `depth` m deep threw out, by layer: each layer's share of a paraboloid bowl's volume (a cross
+ * section pi R^2 (1 - z / depth) at depth z), `soil` above the first layer, a nodular layer as its host and its nodules
+ * by their share, layers past the bowl's floor left out. Level at the datum (no dip or wander). For colouring the
+ * clods a crater's spoil breaks into by the bed each came from (`drawSpoil`'s `sources`, @margoengine/vfx/debris),
+ * each in proportion to the volume dug from it, a model choice: where in the bowl a clod was launched from is not
+ * followed.
+ * @example strataShares([{ depth: 2, color: [0.4, 0.2, 0.1] }], [0.3, 0.21, 0.13], 4); // soil 0.75, the layer 0.25
+ */
+export function strataShares(
+  strata: readonly StrataLayer[],
+  soil: Color,
+  depth: number,
+): { color: [number, number, number]; share: number }[] {
+  if (!(depth > 0 && Number.isFinite(depth))) throw new RangeError('strataShares needs a bowl depth above 0 m.');
+  // Volume from the surface down to z, over pi R^2: z - z^2 / (2 depth), the whole bowl depth / 2.
+  const upTo = (z: number) => {
+      const d = Math.min(Math.max(z, 0), depth);
+      return (d - (d * d) / (2 * depth)) / (depth / 2);
+    },
+    out: { color: [number, number, number]; share: number }[] = [],
+    tops = [0, ...strata.map((l) => l.depth)];
+  for (let i = 0; i < tops.length; i++) {
+    const share = upTo(tops[i + 1] ?? depth) - upTo(tops[i]!);
+    if (!(share > 0)) continue;
+    const layer = i ? strata[i - 1]! : undefined,
+      color = (c: Color): [number, number, number] => [c[0], c[1], c[2]];
+    if (!layer) out.push({ color: color(soil), share });
+    else if (layer.nodules) {
+      out.push({ color: color(layer.color), share: share * (1 - layer.nodules.share) });
+      out.push({ color: color(layer.nodules.color), share: share * layer.nodules.share });
+    } else out.push({ color: color(layer.color), share });
+  }
+  return out;
+}
+
+/**
  * How much of a rubble stone of `size` m still draws `distance` m off, where a screen pixel spans `pixelAngle` radians
  * (the camera's vertical field over the drawing height): 1 from 3 pixels across, 0 under 1, smooth between; below it
  * the stones are their mean shade, as the shader takes it.

@@ -181,7 +181,7 @@ interface GroundCover {
     ashen: number;
 }
 
-type GroundEvent = FallEvent | CratersEvent | GullyEvent | BankEvent | ScourEvent | SlideEvent | MudEvent | AshEvent | LavaEvent | BurnEvent | CraterEvent;
+type GroundEvent = FallEvent | HeapsEvent | CratersEvent | GullyEvent | BankEvent | ScourEvent | SlideEvent | MudEvent | AshEvent | LavaEvent | BurnEvent | CraterEvent;
 
 interface GroundGrid {
     size: readonly [number, number];
@@ -245,6 +245,12 @@ interface GullyEvent extends Timed {
 }
 
 type GullyShape = 'v' | 'u';
+
+interface HeapsEvent extends Timed {
+    kind: 'heaps';
+    heaps: readonly SpoilHeap[];
+    repose?: number;
+}
 
 interface LavaEvent extends Timed {
     kind: 'lava';
@@ -331,6 +337,13 @@ interface SmallCrater {
     start: number;
     radius: number;
     depth: number;
+    duration?: number;
+}
+
+interface SpoilHeap {
+    center: GroundPoint;
+    volume: number;
+    start?: number;
     duration?: number;
 }
 

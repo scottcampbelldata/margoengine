@@ -11,6 +11,7 @@ import {
   runoutProgress,
   scourProgress,
   slideVolume,
+  strataShares,
 } from '../dist/ground-change.js';
 import {
   GROUND_CHANGE_SETTINGS,
@@ -964,4 +965,64 @@ test('a cut depth is kept to about 2 mm for the strata, not 0.5 m (KB-TERRAIN-CU
   assert.deepEqual(cutDepthBytes(-2), [0, 0]);
   assert.deepEqual(cutDepthBytes(500), [255, 255]);
   for (const b of cutDepthBytes(77.7)) assert.ok(Number.isInteger(b) && b >= 0 && b <= 255);
+});
+
+// Heaps of loose spoil (a crater's clods that shattered where they struck, @margoengine/physics/crater's
+// largestRemnant): each a cone of its volume at the angle of repose, its faces lumpy with the debris, under fresh soil.
+// fr066 drew such fragments as smooth clods tens of metres across standing on the field.
+test('a heap of spoil keeps its volume, stands at its repose with lumpy faces and wears the fresh soil', () => {
+  const repose = (25.5 * Math.PI) / 180,
+    ev = { kind: 'heaps', heaps: [{ center: [0, 0], volume: 900 }, { center: [30, 5], volume: 50, start: 2 }], repose, duration: 3 },
+    change = new GroundChange({ grid: grid(90, 450), events: [ev] });
+  at(change, 5);
+  const radius = Math.cbrt((3 * 900) / (Math.PI * Math.tan(repose))),
+    top = radius * Math.tan(repose);
+  assert.ok(Math.abs(volume(change) - 950) / 950 < 0.05, `volume ${volume(change)} m^3 against 950`);
+  // Its top about the cone's (the lumps move it by a share of `roughness`), and nothing past the lumpy toe.
+  assert.ok(Math.abs(change.sample(0, 0).change - top) < 0.2 * top, `top ${change.sample(0, 0).change} against ${top}`);
+  assert.equal(change.sample(1.4 * radius, -1.4 * radius).change, 0);
+  // The mean fall from the top to the toe is the repose; its faces are lumpy, not a smooth cone.
+  const rise = [];
+  for (let a = 0; a < 32; a++) {
+    const c = Math.cos((a / 32) * 2 * Math.PI),
+      s = Math.sin((a / 32) * 2 * Math.PI);
+    rise.push((change.sample(0.3 * radius * c, 0.3 * radius * s).change - change.sample(0.7 * radius * c, 0.7 * radius * s).change) / (0.4 * radius));
+  }
+  const mean = rise.reduce((u, v) => u + v) / rise.length,
+    spread = Math.sqrt(rise.reduce((u, v) => u + (v - mean) ** 2, 0) / rise.length);
+  assert.ok(Math.abs(Math.atan(mean) - repose) < 0.06, `mean face ${(Math.atan(mean) * 180) / Math.PI} degrees`);
+  assert.ok(spread > 0.03, `lumps: the face's slope varies by ${spread} round the heap`);
+  assert.ok(change.sample(0, 0).soil > 0.99, 'fresh spoil');
+  // The second lands at 2 s and settles over its duration: nothing before it.
+  assert.equal(change.sample(30, 5, 1.9).change, 0);
+  const smooth = new GroundChange({ grid: grid(90, 450), events: [{ ...ev, roughness: 0 }] });
+  at(smooth, 5);
+  // Without roughness, the cone itself, its crest rounded to 0.9 of the cone's point.
+  assert.ok(Math.abs(smooth.sample(0, 0).change - 0.9 * top) < 1e-6 * top, 'without roughness, the cone itself');
+  assert.ok(Math.abs(smooth.sample(0.5 * radius, 0).change - 0.5 * top) < 1e-6 * top, 'its face at repose');
+  for (const bad of [{ heaps: [] }, { heaps: [{ center: [0, 0], volume: 0 }] }, { heaps: [{ center: [0], volume: 1 }] }, { repose: 2 }])
+    assert.throws(() => resolveEvent({ ...ev, ...bad }, 0, 0), RangeError, JSON.stringify(bad));
+});
+
+// The beds a crater's bowl dug through, by volume (strataShares): what the clods of its spoil are coloured by, each in
+// proportion to its bed (fr066's clods all took the mound's soil colour).
+test('strataShares: each bed by its share of a paraboloid bowl, nodules apart, nothing below the floor', () => {
+  const soil = [0.3, 0.21, 0.13],
+    red = [0.36, 0.2, 0.14],
+    pale = [0.52, 0.45, 0.4],
+    near = (a, b) => Math.abs(a - b) < 1e-12;
+  // A 4 m bowl through soil over a bed at 2 m: z - z^2 / 8 over 2 gives 0.75 above 2 m.
+  const two = strataShares([{ depth: 2, color: red }], soil, 4);
+  assert.deepEqual(two.map((s) => s.color), [soil, red]);
+  assert.ok(near(two[0].share, 0.75) && near(two[1].share, 0.25));
+  // A nodular bed splits into its host and its nodules; a bed under the floor takes nothing; the shares sum to 1.
+  const beds = strataShares([{ depth: 1, color: red }, { depth: 3, color: red, nodules: { color: pale, share: 0.3 } }, { depth: 9, color: [0, 0, 0] }], soil, 5);
+  assert.equal(beds.length, 4);
+  assert.ok(near(beds.reduce((t, s) => t + s.share, 0), 1));
+  // The 3 to 5 m bed: what lies below 3 m, the share above it (3 - 9 / 10) / 2.5.
+  const above3 = (3 - 9 / 10) / 2.5;
+  assert.ok(near(beds[2].share + beds[3].share, 1 - above3));
+  assert.ok(near(beds[3].share / (beds[2].share + beds[3].share), 0.3));
+  assert.deepEqual(beds[3].color, pale);
+  assert.throws(() => strataShares([], soil, 0), RangeError);
 });

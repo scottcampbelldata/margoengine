@@ -170,7 +170,7 @@ export interface GroundCover {
     ashen: number;
 }
 
-export type GroundEvent = FallEvent | CratersEvent | GullyEvent | BankEvent | ScourEvent | SlideEvent | MudEvent | AshEvent | LavaEvent | BurnEvent | CraterEvent;
+export type GroundEvent = FallEvent | HeapsEvent | CratersEvent | GullyEvent | BankEvent | ScourEvent | SlideEvent | MudEvent | AshEvent | LavaEvent | BurnEvent | CraterEvent;
 
 export type GroundEventKind = GroundEvent['kind'];
 
@@ -236,6 +236,12 @@ export interface GullyEvent extends Timed {
 }
 
 export type GullyShape = 'v' | 'u';
+
+export interface HeapsEvent extends Timed {
+    kind: 'heaps';
+    heaps: readonly SpoilHeap[];
+    repose?: number;
+}
 
 export interface LavaEvent extends Timed {
     kind: 'lava';
@@ -329,6 +335,13 @@ export interface SmallCrater {
     duration?: number;
 }
 
+export interface SpoilHeap {
+    center: GroundPoint;
+    volume: number;
+    start?: number;
+    duration?: number;
+}
+
 export interface StrataLayer {
     readonly depth: number;
     readonly color: Color;
@@ -362,6 +375,11 @@ export const scourProgress: (p: number) => number;
 export function slideVolume(e: ResolvedEvent, p: number): number;
 
 export function strataColor(strata: readonly StrataLayer[], soil: Color, depth: number): [number, number, number];
+
+export function strataShares(strata: readonly StrataLayer[], soil: Color, depth: number): {
+    color: [number, number, number];
+    share: number;
+}[];
 
 // Not exported from this entry, but used by the exports above:
 

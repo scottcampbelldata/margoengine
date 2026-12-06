@@ -1826,6 +1826,13 @@ engine.start();
     5 R), such as the secondaries a crater's blocks dig where they land (`impactCrater` of each `blockLanding` in
     `@margoengine/physics/crater`). Each point reads only the craters near it, so thousands cost little:
     `{kind: 'craters', craters: [{center: [40, 10], start: 6, radius: 2, depth: 1}]}`.
+  - `heaps` (`heaps`: 1 to 200,000 `{center, volume, start, duration}`, `repose` 0.445 rad, wet clay's 25.5 degrees,
+    `roughness` 0.3): heaps of loose spoil, such as a crater's clods that shattered where they struck (`spoilHeaps` of
+    `@margoengine/vfx/debris`, by `largestRemnant` of `@margoengine/physics/crater`). Each is a cone of its volume at
+    the angle of repose, its crest rounded inside a fifth of its radius (0.9 of the cone's point), its toe and faces
+    lumpy by `roughness` with swells a third of it across and clods of a twelfth, under the fresh soil cover; each point
+    reads only the heaps near it:
+    `{kind: 'heaps', heaps: [{center: [30, 5], volume: 900}], repose: 0.445}`.
   - `fall` (`grid` `{columns, rows, width, depth, centre}`, `mass` kg/m^2 at each of its vertices in the physics bed's
     layout, row r and column c at r + (rows + 1) c, `density` 1,680 kg/m^3, `duration` 600 s): a deposit laid from a
     grid, such as the dust a plume drops (ATMO-06's `depositField` of `@margoengine/physics/airborne`). Its thickness is
@@ -1942,6 +1949,18 @@ engine.start();
     gypsum = [0.8, 0.78, 0.74] as const,
     beds = [{ depth: 2, color: mudstone }, { depth: 28, color: mudstone, nodules: { color: gypsum, share: 0.25 } }];
   console.log(strataColor(beds, [0.3, 0.21, 0.13], 30).map((v) => v.toFixed(3))); // [ '0.470', '0.345', '0.290' ]
+  ```
+
+  `strataShares(strata, soil, depth)` gives what a bowl `depth` m deep threw out, by layer: each layer's share of a
+  paraboloid bowl's volume (soil above the first layer, a nodular layer as its host and its nodules by their share,
+  nothing below the floor), so a crater's clods can each take a bed's colour in proportion to the volume dug from it
+  (`drawSpoil`'s `sources`, `@margoengine/vfx/debris`). Where in the bowl a clod was launched from is not followed:
+
+  ```ts
+  import { strataShares } from '@margoengine/terrain/ground-change';
+
+  const shares = strataShares([{ depth: 2, color: [0.4, 0.2, 0.1] }], [0.3, 0.21, 0.13], 4);
+  console.log(shares.map((s) => s.share)); // [ 0.75, 0.25 ]
   ```
 
 Checked by `test/ground-change.test.js` against each law (Sumer's scour curve to 1e-9, Pyle's halving, Hon's crust,
