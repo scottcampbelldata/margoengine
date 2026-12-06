@@ -1594,7 +1594,13 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
   mesh's highest vertices (the deck edge of the displacement mesh `readHull` closes at `depth`, default 1.5 x draught:
   pass the real depth for the real deck) and `reserve` from all its vertices, against the sea's surface; it gives no
   righting-arm curve. A ship wholly under keeps her MMG manoeuvring forces (the propeller and rudder as on the surface).
-  Not yet coupled: `HullGirderSolver` and `splitHull` (break-up), built next.
+- A ridden ship's `girder` (2026-12-06) is loaded each step by her weight (default her mass spread as her displacement
+  at her centre of gravity's height, so a still-water residue of a few percent of the section's strength remains from
+  the station steps: 4 percent on the test barge), the sea's pressure on each strip (`addSea`) and her floodwater, and
+  balanced by mass; no green water or slamming yet. Past her first break the whole is not loaded as one girder (a
+  broken hull's loads must come from each part's own motion), so exactly one break is reported until the ride splits
+  her (`splitHull`, next). A girder-bound opening opens when the edge nearest it breaks; one ship a ride may have them.
+  Making a capacity takes seconds (KB-GIRDER-CAPACITYTIME1).
 
 ## Joints as data (`JointRig`, `JointActuator` in `@margoengine/gltf/scene`, 2026-12-06)
 

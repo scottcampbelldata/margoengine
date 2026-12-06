@@ -10,6 +10,7 @@
 // righting arm falls away once its deck edge is under, and a flooded ship floats only while she has reserve buoyancy).
 import type { CompartmentCargo, Compartment, Opening } from '../seakeeping/flooding.js';
 import type { HullOffsets, Vec3 } from './offsets.js';
+import type { RideGirderState } from './girder.js';
 
 /** A watertight space of a ridden ship, in the model's frame. */
 export interface RideCompartment {
@@ -51,6 +52,8 @@ export interface RideOpening {
   readonly closes?: number;
   /** The head across it, m of water, at which it gives way (a hatch cover, a door; default never). */
   readonly collapse?: number;
+  /** Shut until her hull girder breaks at the station nearest it, then open (needs her `girder`; default false). */
+  readonly girder?: boolean;
 }
 
 /** A damage event as a ship reads it from its schedule: what, and when (film seconds). */
@@ -83,6 +86,8 @@ export interface RideCondition {
   readonly reserve: number;
   readonly sunk: boolean;
   readonly compartments: readonly RideCompartmentState[];
+  /** Her hull girder's state (with a `girder`), or null. */
+  readonly girder: RideGirderState | null;
 }
 
 const floodError = (message: string): RangeError => new RangeError(message);
@@ -121,6 +126,7 @@ export function rideFlood(
   openings: readonly RideOpening[] | undefined,
   damage: readonly RideDamage[],
   start: number,
+  girderEdge: ((x: number) => number) | null = null,
 ): RideFlood | null {
   const ship = `Ship ${index}`;
   if (compartments === undefined && openings === undefined) {
@@ -164,7 +170,10 @@ export function rideFlood(
     if (to !== 'outside' && to < 0) throw floodError(`${where}: "to" names one of her compartments or 'outside'.`);
     if (!finite3(o.centre) || !finite3(o.normal) || (o.axis !== undefined && !finite3(o.axis)))
       throw floodError(`${where}: centre, normal and axis are finite [x, y, z] in the model's frame.`);
-    if (o.damage !== undefined && o.opens !== undefined) throw floodError(`${where}: give "damage" or "opens", not both.`);
+    if ([o.damage, o.opens, o.girder || undefined].filter((v) => v !== undefined).length > 1)
+      throw floodError(`${where}: give one of "damage", "opens" and "girder".`);
+    if (o.girder !== undefined && typeof o.girder !== 'boolean') throw floodError(`${where}: "girder" is true or false.`);
+    if (o.girder && !girderEdge) throw floodError(`${where}: "girder" opens it when her girder breaks; give her a girder.`);
     let opens: number | undefined;
     if (o.damage !== undefined) {
       if (typeof o.damage !== 'string' || !o.damage) throw floodError(`${where}: "damage" names a damage intent.`);
@@ -177,10 +186,12 @@ export function rideFlood(
     }
     if (o.closes !== undefined && !(Number.isFinite(o.closes) || o.closes === Infinity))
       throw floodError(`${where}: "closes" is film seconds.`);
+    const centre = frame.point(o.centre);
     return {
       from,
       to,
-      centre: frame.point(o.centre),
+      centre,
+      ...(o.girder ? { girderJoint: girderEdge!(centre[0]) } : {}),
       normal: frame.vector(o.normal),
       ...(o.axis ? { axis: frame.vector(o.axis) } : {}),
       width: o.width,

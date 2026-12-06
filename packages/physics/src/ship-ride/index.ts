@@ -32,11 +32,13 @@ import {
   type PoseBakeData,
 } from './bake-format.js';
 
+import { rideGirder, type RideGirder, type RideGirderRun } from './girder.js';
 import { hullTops, rideFlood, type RideCompartment, type RideCondition, type RideDamage, type RideFlood, type RideOpening } from './flood.js';
 
 export * from './offsets.js';
 export * from './bake-format.js';
 export * from './flood.js';
+export * from './girder.js';
 
 type Quat = [number, number, number, number];
 
@@ -113,6 +115,11 @@ export interface RideShipOptions extends HullReadOptions {
   readonly compartments?: readonly RideCompartment[];
   /** Her openings between compartments and to the outside, in the model's frame; one bound to `damage` opens on it. */
   readonly openings?: readonly RideOpening[];
+  /**
+   * Her hull girder (default none): her midship section and weight. Her weight, the sea's pressure and her floodwater
+   * load it every step, and {@link ShipRide.condition}'s `girder` reads where it is most used and where it broke.
+   */
+  readonly girder?: RideGirder;
 }
 
 /** What a ShipRide reads of a schedule: the speed it orders at a film time and a key of what makes it. */
@@ -329,6 +336,8 @@ interface Riding {
   readonly shape: RideHullShape;
   /** Her flooding set-up in the hull solver's terms, or null for none. */
   readonly flood: RideFlood | null;
+  /** Her hull girder as the ride runs it, or null. */
+  readonly girder: RideGirderRun | null;
   /** Her hull mesh's deck-edge vertices and all its vertices, body frame. */
   readonly tops: { readonly edge: Float64Array; readonly all: Float64Array };
 }
@@ -377,6 +386,11 @@ export class ShipRide {
       if (!(Number.isFinite(heading) && Number.isFinite(speed) && speed >= 0))
         throw rideError('A ship needs a finite heading in degrees (or a route) and a speed of 0 m/s or more (or a schedule).');
       const offsets = readHull(ship.model, ship),
+        hs0 = offsets.hydrostatics,
+        gm0 = ship.metacentricHeight ?? 0.05 * offsets.beam,
+        girder = ship.girder
+          ? rideGirder(ships.indexOf(ship), ship.girder, offsets, rho * hs0.volume, hs0.buoyancy[1] + hs0.metacentricRadius - gm0)
+          : null,
         flood = rideFlood(
           ships.indexOf(ship),
           offsets,
@@ -384,6 +398,15 @@ export class ShipRide {
           ship.openings,
           (ship.schedule?.damage?.(Infinity) ?? []).map((d: RideDamage) => ({ what: d.what, time: d.time })),
           this.start,
+          girder
+            ? (x: number) => {
+                let best = 0;
+                girder.edges.forEach((e, k) => {
+                  if (Math.abs(e - x) < Math.abs(girder.edges[best]! - x)) best = k;
+                });
+                return best;
+              }
+            : null,
         ),
         hs = offsets.hydrostatics,
         L = offsets.length,
@@ -426,10 +449,14 @@ export class ShipRide {
         shape: { length: L, beam: B, draft: offsets.draft, entrance: 30 },
         flood,
         tops: hullTops(offsets),
+        girder,
       };
     });
     this.world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
-    this.hulls = new HullSolver();
+    const seams = this.riding.filter((r) => r.flood?.openings.some((o) => o.girderJoint !== undefined));
+    if (seams.length > 1)
+      throw rideError('Only one ship of a ride may have openings bound to her girder (the hull solver reads one girder).');
+    this.hulls = new HullSolver('hull', undefined, undefined, seams[0]?.girder?.solver.seamField);
     this.ships = new ShipSolver();
     this.world
       .add(new RigidSolver(), { physics })
@@ -464,6 +491,24 @@ export class ShipRide {
         sea: this.solverSea,
       })
       .couple(['ship', 'hull', 'rigid'], 'staggered');
+    for (const r of this.riding) {
+      if (!r.girder) continue;
+      const flood = r.flood,
+        hulls = this.hulls,
+        row = r.body.row;
+      this.world.add(
+        r.girder.solver,
+        r.girder.params({
+          body: r.body,
+          sea: this.solverSea,
+          density: rho,
+          flood: () =>
+            flood
+              ? { spaces: flood.compartments, water: (hulls.floodedCompartments(row) ?? []).map((c) => c.waterVolume) }
+              : null,
+        }),
+      );
+    }
     this.riding.forEach((r, i) => {
       const control = this.ships.control(i);
       // A ship stopped has her engine stopped and her rudder amidships; under way the autopilot holds her heading.
@@ -541,6 +586,8 @@ export class ShipRide {
       this.applySchedules(this.start + this.steps / 60);
       this.steps++;
       this.world.advance(this.steps);
+      for (const r of this.riding)
+        r.girder?.track(r.body.rotation, r.body.linearVelocity, r.body.angularVelocity, 1 / 60);
     }
     return this;
   }
@@ -588,6 +635,7 @@ export class ShipRide {
       reserve,
       sunk: reserve < 0,
       compartments,
+      girder: r.girder ? r.girder.state(this.start) : null,
     };
   }
 
@@ -692,6 +740,7 @@ export class ShipRide {
       if (r.track) parts.push(`route:${JSON.stringify(r.track)}`);
       if (r.options.schedule) parts.push(`schedule:${r.options.schedule.key()}`);
       if (r.flood) parts.push(`flood:${r.flood.key}`);
+      if (r.girder) parts.push(`girder:${r.girder.key}`);
     }
     return parts;
   }

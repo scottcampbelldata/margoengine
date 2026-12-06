@@ -8156,6 +8156,17 @@ const now = state.state(10).ship!;
 console.log(now.compartments[0].water > 100, now.list > 1); // true true: the hold floods and she lists to starboard
 ```
 
+A ship's `girder` (her midship `section`, `y` up from her keel and `z` to port, or a `capacity` made beforehand, since
+making one takes seconds: KB-GIRDER-CAPACITYTIME1) runs a `HullGirderSolver` on her: each step her weight (default her
+mass spread as her displacement, or the loading manual's `weight` items), the sea's pressure on each strip and her
+floodwater load it, balanced by her mass, and `condition(i).girder` reads its most used section (`utilisation`, 1
+breaks it, `edge`, `x`, `moment` hogging positive, `shear`) and every break (`broken`: edge, x, film time, mode). An
+opening with `girder: true` opens when the station nearest it breaks. Past her first break the whole is not loaded as
+one girder, since a broken hull's loads come from each part's own motion: one break is reported until the ride splits
+her into pieces (`splitHull`, the next piece). `tests/ship-ride-girder.test.js`: a 100 m barge of 8 mm plate floods a
+midship hold evenly, sags, and breaks once at midship in bending after about 31 s; the crack bound to it then floods the
+duct below, which stays dry until the break.
+
 `tests/ship-ride-flooding.test.js` runs that barge to the end: she lists 5 degrees within 15 s, her deck edge goes under,
 and with more water in her than her 1,200 m^3 of reserve buoyancy she goes wholly under within 90 s, the hold only
 filling throughout; `shipState`'s `ship` is the ride's own condition at every read.

@@ -21,6 +21,15 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Also found:** the README's production capture example used an `engine` and a `bed` it never made; it now builds a
   one-node bed in memory and runs as written.
 
+### Open 2026-12-06: a hull girder capacity takes seconds to make (KB-GIRDER-CAPACITYTIME1, physics/hull-girder)
+
+- **Repro:** `hullGirderCapacity` of a 10 x 6 m box section of four unstiffened 8 mm plates (`{ frameSpacing: 0.9 }`, 214
+  elements): 81.6 s at the defaults (24 directions, 100 curvature steps), 22.3 s at 8 directions, 4.7 s at 8 directions
+  and 20 steps (workstation, 2026-12-06); 20 mm plates take a third of that.
+- **Cause:** not measured yet; the time grows with directions times curvature steps and with plate slenderness, so the
+  Smith path integration per element per step is the suspect. Speed work is deferred in the build phase, so it is logged.
+- **Workaround:** `ShipRide` girders take a `capacity` made once (an asset can cache it), or `directions` and `steps`.
+
 ### Fixed 2026-12-06: an animation channel with no node (KHR_animation_pointer) passed the library asset rule unread (KB-ASSET-POINTERKEY1, gltf)
 
 - **Repro:** a document whose animation channel is `{ target: { path: 'pointer', extensions: { KHR_animation_pointer: { pointer: '/nodes/1/translation' } } } }`: `assetRuleFindings` returned nothing.

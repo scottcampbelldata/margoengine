@@ -300,6 +300,19 @@ export interface ShipCondition {
     readonly reserve: number;
     readonly sunk: boolean;
     readonly compartments: readonly ShipCompartmentState[];
+    readonly girder?: {
+        readonly utilisation: number;
+        readonly edge: number;
+        readonly x: number;
+        readonly moment: number;
+        readonly shear: number;
+        readonly broken: readonly {
+            readonly edge: number;
+            readonly x: number;
+            readonly time: number;
+            readonly mode: string;
+        }[];
+    } | null;
 }
 
 export interface ShipRideSource {

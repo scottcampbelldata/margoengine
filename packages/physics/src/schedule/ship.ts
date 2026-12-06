@@ -38,6 +38,18 @@ export interface ShipCondition {
   readonly reserve: number;
   readonly sunk: boolean;
   readonly compartments: readonly ShipCompartmentState[];
+  /**
+   * Her hull girder, when her ride runs one: its most used section (utilisation, 1 breaks it, its edge and x, m, its
+   * vertical moment, N m, hogging positive, and shear, N) and every break so far (edge, x, film time, mode).
+   */
+  readonly girder?: {
+    readonly utilisation: number;
+    readonly edge: number;
+    readonly x: number;
+    readonly moment: number;
+    readonly shear: number;
+    readonly broken: readonly { readonly edge: number; readonly x: number; readonly time: number; readonly mode: string }[];
+  } | null;
 }
 
 /** A ship's {@link VehicleState} with her condition (`ship`; null when her ride gives none). */

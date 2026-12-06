@@ -26,6 +26,19 @@ export interface BakedPose {
     extra: number[];
 }
 
+export interface GirderShip {
+    readonly body: {
+        readonly position: readonly number[];
+        readonly rotation: readonly [number, number, number, number];
+    };
+    readonly sea: Parameters<typeof addSea>[3];
+    readonly density: number;
+    flood(): {
+        readonly spaces: readonly FloodSpace[];
+        readonly water: readonly number[];
+    } | null;
+}
+
 export interface HullOffsets {
     readonly x: Float64Array;
     readonly y: Float64Array;
@@ -128,6 +141,7 @@ export interface RideCondition {
     readonly reserve: number;
     readonly sunk: boolean;
     readonly compartments: readonly RideCompartmentState[];
+    readonly girder: RideGirderState | null;
 }
 
 export interface RideDamage {
@@ -145,6 +159,39 @@ export interface RideFlood {
     readonly openings: readonly Opening[];
     readonly names: readonly string[];
     readonly key: string;
+}
+
+export interface RideGirder {
+    readonly section?: HullSection;
+    readonly capacity?: HullGirderCapacity;
+    readonly directions?: number;
+    readonly steps?: number;
+    readonly stations?: number;
+    readonly weight?: readonly WeightItem[];
+    readonly balance?: 'mass' | 'none';
+}
+
+export interface RideGirderRun {
+    readonly solver: HullGirderSolver;
+    readonly edges: Float64Array;
+    params(ship: GirderShip): HullGirderParams;
+    track(rotation: readonly number[], velocity: readonly number[], spin: readonly number[], h: number): void;
+    state(start: number): RideGirderState;
+    readonly key: string;
+}
+
+export interface RideGirderState {
+    readonly utilisation: number;
+    readonly edge: number;
+    readonly x: number;
+    readonly moment: number;
+    readonly shear: number;
+    readonly broken: readonly {
+        readonly edge: number;
+        readonly x: number;
+        readonly time: number;
+        readonly mode: 'bending' | 'shear';
+    }[];
 }
 
 export interface RideHull {
@@ -199,6 +246,7 @@ export interface RideOpening {
     readonly opens?: number;
     readonly closes?: number;
     readonly collapse?: number;
+    readonly girder?: boolean;
 }
 
 export interface RideSchedule {
@@ -234,6 +282,7 @@ export interface RideShipOptions extends HullReadOptions {
     readonly hull?: Partial<Omit<Hull, 'row' | 'mesh'>>;
     readonly compartments?: readonly RideCompartment[];
     readonly openings?: readonly RideOpening[];
+    readonly girder?: RideGirder;
 }
 
 export class ShipRide {
@@ -292,6 +341,8 @@ export function decodePoseBake(bytes: Uint8Array): PoseBakeData;
 
 export function decodeRideBake(bytes: Uint8Array, ride: ShipRide): RideBake;
 
+export function displacementWeight(offsets: HullOffsets, edges: ArrayLike<number>, mass: number, y: number): WeightItem[];
+
 export function encodePoseBake(bake: PoseBakeData): Uint8Array;
 
 export function encodeRideBake(bake: RideBake): Uint8Array;
@@ -337,7 +388,9 @@ export function readHull(model: RideModel, options: HullReadOptions): HullOffset
 
 export function rideBakeKey(ride: ShipRide, options: BakeRideOptions): string;
 
-export function rideFlood(index: number, offsets: HullOffsets, compartments: readonly RideCompartment[] | undefined, openings: readonly RideOpening[] | undefined, damage: readonly RideDamage[], start: number): RideFlood | null;
+export function rideFlood(index: number, offsets: HullOffsets, compartments: readonly RideCompartment[] | undefined, openings: readonly RideOpening[] | undefined, damage: readonly RideDamage[], start: number, girderEdge?: ((x: number) => number) | null): RideFlood | null;
+
+export function rideGirder(index: number, girder: RideGirder, offsets: HullOffsets, mass: number, centreY: number): RideGirderRun;
 
 export function shiftedSea(sea: RideSea, offset: number): RideSea;
 
@@ -355,6 +408,12 @@ class Arena {
 }
 
 const BREACH_CARGO: readonly ['none', 'dye', 'silt', 'sand', 'ironOre', 'coal', 'grain', 'oil'];
+
+interface BodyMotion {
+    readonly acceleration: Vec3;
+    readonly angularVelocity: Vec3;
+    readonly angularAcceleration: Vec3;
+}
 
 interface BodyOptions {
     type?: BodyType;
@@ -901,6 +960,11 @@ interface FieldUse {
     readonly optional?: boolean;
 }
 
+interface FloodSpace {
+    readonly mesh: HullMesh;
+    readonly permeability?: number;
+}
+
 interface FloodVolumeKernel {
     volumes(mesh: HullMesh, up: Vec3, heights: Float64Array, out: Float64Array): void;
     workCounts(): FloodVolumeWorkCounts;
@@ -927,6 +991,11 @@ interface FloodVolumeWorkerWork {
 interface FourQuadrant {
     readonly thrust: readonly [readonly number[], readonly number[]];
     readonly torque: readonly [readonly number[], readonly number[]];
+}
+
+interface GirderSample {
+    readonly strain: number;
+    readonly stress: number;
 }
 
 interface HalfEdgeTopology {
@@ -1007,6 +1076,28 @@ interface HullDeckSurface extends Deck {
     readonly depth: Float64Array;
 }
 
+interface HullElement {
+    readonly kind: HullElementKind;
+    readonly panel: number;
+    readonly z: number;
+    readonly y: number;
+    readonly area: number;
+    readonly plateArea: number;
+    readonly stiffenerArea: number;
+    readonly yield: number;
+    readonly yieldStrain: number;
+    readonly curve: readonly GirderSample[];
+}
+
+type HullElementKind = 'hard-corner' | 'stiffener' | 'plate';
+
+interface HullEnvelope {
+    readonly points: readonly {
+        readonly vertical: number;
+        readonly horizontal: number;
+    }[];
+}
+
 interface HullFloodedCompartment {
     readonly waterVolume: number;
     readonly airMass: number;
@@ -1019,9 +1110,105 @@ interface HullForm {
     halfBreadth(x: number, depth: number): number;
 }
 
+interface HullGirderBreak {
+    readonly edge: number;
+    readonly x: number;
+    readonly tick: number;
+    readonly time: number;
+    readonly mode: 'bending' | 'shear';
+}
+
+interface HullGirderCapacity {
+    readonly envelope: HullEnvelope;
+    readonly shear: {
+        readonly vertical: number;
+        readonly horizontal: number;
+    };
+    readonly centroid: readonly [number, number];
+    readonly sectionCentroid: readonly [number, number];
+    readonly elements: readonly HullElement[];
+}
+
+interface HullGirderOptions {
+    readonly id?: string;
+    readonly rate?: RateLevel;
+    readonly reads?: readonly FieldDescriptor[];
+}
+
+interface HullGirderParams {
+    readonly edges: ArrayLike<number>;
+    readonly capacities: readonly HullGirderCapacity[];
+    readonly sections?: ArrayLike<number>;
+    readonly loads: (step: HullGirderStep) => void;
+    readonly balance?: StationReaction | 'mass' | 'none';
+}
+
+class HullGirderSolver implements Solver<HullGirderParams> {
+    readonly seamField: FieldDescriptor;
+    readonly id: string;
+    constructor(options?: HullGirderOptions);
+    describe(): SolverDescription;
+    init(host: SolverHost, params: HullGirderParams): void;
+    step(context: StepContext, h: number): void;
+    importPorts(_tick: number): void;
+    exportPorts(tick: number): readonly Port[];
+    stateRegions(): readonly Region[];
+    extraState(): readonly Region[];
+    get edges(): number;
+    read(edge: number): HullGirderStation;
+    reaction(): {
+        force: [number, number, number];
+        torque: [number, number, number];
+    };
+    breaks(): HullGirderBreak[];
+}
+
+interface HullGirderStation {
+    readonly x: number;
+    readonly utilisation: number;
+    readonly peakUtilisation: number;
+    readonly vertical: number;
+    readonly horizontal: number;
+    readonly shearVertical: number;
+    readonly shearHorizontal: number;
+    readonly axial: number;
+    readonly torsion: number;
+    readonly broken: boolean;
+    readonly tick: number;
+    readonly time: number;
+    readonly mode: 'bending' | 'shear' | undefined;
+    readonly order: number;
+}
+
+interface HullGirderStep {
+    readonly loads: StationLoads;
+    readonly context: StepContext;
+    readonly tick: number;
+    readonly h: number;
+    readonly time: number;
+    readonly broken: ArrayLike<number>;
+}
+
 interface HullMesh {
     readonly vertices: ArrayLike<number>;
     readonly indices: ArrayLike<number>;
+}
+
+interface HullPanel {
+    readonly name: string;
+    readonly start: readonly [number, number];
+    readonly end: readonly [number, number];
+    readonly thickness: number;
+    readonly yield?: number;
+    readonly framing?: 'longitudinal' | 'transverse';
+    readonly stiffener?: HullStiffener;
+    readonly spacing?: number;
+    readonly stiffenerSide?: 1 | -1;
+    readonly corners?: {
+        readonly start?: boolean;
+        readonly end?: boolean;
+    };
+    readonly source: HullSource;
 }
 
 interface HullPanelResponse {
@@ -1077,6 +1264,22 @@ interface HullParams {
     readonly deckCells?: readonly [number, number];
     readonly rollDamping?: boolean;
     readonly viscosity?: number;
+}
+
+interface HullPose {
+    readonly position: Vec3;
+    readonly rotation: Quat;
+}
+
+interface HullSection {
+    readonly panels: readonly HullPanel[];
+    readonly young?: number;
+    readonly poisson?: number;
+    readonly yield?: number;
+    readonly frameSpacing: number;
+    readonly deck?: number;
+    readonly mirror?: boolean;
+    readonly source?: HullSource;
 }
 
 interface HullSlammingTable {
@@ -1136,6 +1339,22 @@ class HullSolver implements Solver<HullParams> {
     deckSurface(row: number): HullDeckSurface | undefined;
     stateRegions(): readonly Region[];
     extraState(): readonly Region[];
+}
+
+interface HullSource {
+    readonly kind: HullSourceKind;
+    readonly note: string;
+}
+
+type HullSourceKind = 'measured' | 'stated' | 'derived' | 'proxy';
+
+interface HullStiffener {
+    readonly kind?: 'flat' | 'angle' | 'tee';
+    readonly webHeight: number;
+    readonly webThickness: number;
+    readonly flangeWidth?: number;
+    readonly flangeThickness?: number;
+    readonly yield?: number;
 }
 
 interface HullWake {
@@ -1710,6 +1929,11 @@ class KernelWorld {
 
 interface KernelWorldOptions {
     arena?: Arena;
+}
+
+interface LoadFrame {
+    readonly gravity: Vec3;
+    readonly motion?: BodyMotion;
 }
 
 interface ManoeuvringForces {
@@ -2584,6 +2808,8 @@ interface QuarantineEvent {
 
 type Quat = readonly [number, number, number, number];
 
+type Quat = readonly [number, number, number, number];
+
 type Quat = [number, number, number, number];
 
 interface QueryFilter {
@@ -3041,6 +3267,27 @@ interface SolverHost {
     publishedPort?(field: string): Port | undefined;
 }
 
+class StationLoads {
+    readonly edges: Float64Array;
+    readonly force: Float64Array;
+    readonly torque: Float64Array;
+    readonly mass: Float64Array;
+    constructor(edges: ArrayLike<number>);
+    get stations(): number;
+    clear(): void;
+    bucket(x: number): number;
+    addAt(b: number, r: Vec3, f: Vec3): void;
+    addMoment(b: number, m: Vec3): void;
+    addMass(b: number, m: number, r: Vec3, frame: LoadFrame, length?: number): void;
+    addLine(m: number, from: number, to: number, y: number, z: number, frame: LoadFrame): void;
+}
+
+interface StationReaction {
+    readonly x: Float64Array;
+    readonly vertical: Float64Array;
+    readonly horizontal: Float64Array;
+}
+
 interface SteadyWaveOptions {
     readonly speed: number;
     readonly gravity?: number;
@@ -3124,6 +3371,21 @@ interface WakeWaterplane {
     readonly waterline: number;
     readonly nodes: Float64Array;
 }
+
+interface WeightItem {
+    readonly mass: number;
+    readonly from: number;
+    readonly to: number;
+    readonly y?: number;
+    readonly z?: number;
+}
+
+interface WettedDrag {
+    readonly coefficient: number;
+    velocity(x: number, y: number, z: number, out: [number, number, number]): void;
+}
+
+function addSea(loads: StationLoads, strips: readonly HullMesh[], pose: HullPose, sea: SeaQuery, t: number, drag?: WettedDrag): void;
 
 const densities: Readonly<{
     air: 1.204;
