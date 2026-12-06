@@ -49,7 +49,7 @@ sound, spray, dust, smoke, passengers and cameras all read that one state (AGENT
 
 ## Work list (Scott, 2026-12-05: "stop work on the video and build all of this into the engine packages and solvers")
 
-Film work is paused until this list is done. Items are built in order by the one building lane. Each item lands on
+Film work is paused until this list is done. Items are built in order by the building lanes (up to three at once, AGENTS.md). Each item lands on
 `main` with research citations, regression tests, a README example that uses no film files, and the docs it touches.
 Each item is measured against the best web rivals (AGENTS.md, "No partial packages").
 
