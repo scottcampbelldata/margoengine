@@ -6,6 +6,20 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-06: the batch import's baked-light removal barely evens a baked map in Blender (KB-ADDON-DELIGHT1, blender add-on)
+
+- **Repro:** on the dev PC, `node tools/blender-run.mjs tools/blender-addon/tests/blender_library.py` (render-runner
+  job 20261206-075927613-blender-run-adcb8663 on 1d616eba56). A lamp post of one grey albedo, baked by Cycles with a
+  shadowless sun and sky at 512 samples onto one non-overlapping atlas, goes through `cleanup.py`: the step reports the
+  fitted light varying 2.00:1 and divides it out, yet the covered texels' luminance spread only falls from 0.580 to
+  0.526 (the test asks for under half). The library export half of the same test passes.
+- **Cause:** not found yet. Ruled out on the dev runs: the bake's cast shadows and noise (removed from the fixture,
+  no change), overlapping UVs (fixed in the fixture: 0.892 to 0.574 before), a black shadowed half (sky light added).
+  `grade.remove_baked_light` itself evens a synthetic normal-lit map in `tools/blender-addon/tests/test_grade.py`, so
+  the suspects are the Blender side: the texel normals `cleanup.py` bakes (OBJECT space, after scaling, turning and
+  decimating) against the colour map's texels, or the image the measure re-reads after the glTF round trip. Until it is
+  fixed, a cleaned asset may keep most of its baked light; every other cleanup step and the gate are unaffected.
+
 ### Fixed 2026-12-05: a streamed terrain sampled between its corridor survey's points (KB-CONTACT-BANDLATTICE1, terrain)
 
 - **Repro:** Last Train's stream origin (the 2 m grid's, -2547, -847) is a quarter-metre off its 0.5 m corridor
