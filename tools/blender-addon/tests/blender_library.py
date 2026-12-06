@@ -120,6 +120,10 @@ def source_model(path):
     obj.data.materials.append(mat)
     bpy.ops.object.light_add(type="SUN", rotation=(0.6, 0.3, 0))
     scene = bpy.context.scene
+    # Sky light as well as the sun, as a generator's bake has: no texel is left black, its albedo lost.
+    scene.world = bpy.data.worlds.new("sky")
+    scene.world.use_nodes = True
+    scene.world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.35, 0.4, 0.5, 1)
     scene.render.engine = "CYCLES"
     scene.cycles.samples = 16
     image = bpy.data.images.new("baked", 256, 256)
@@ -181,6 +185,7 @@ def check_cleanup():
     co = np.array([v.co for v in obj.data.vertices])
     assert abs(co[:, 2].min()) < 1e-4 and abs(co[:, 0].mean()) < 0.05 and abs(co[:, 1].mean()) < 0.05, "origin not at the bottom centre"
     assert sum(len(p.vertices) - 2 for p in obj.data.polygons) <= 6000
+    print("cleanup steps: " + "; ".join(log["steps"]))
     assert any("baked light removed" in s for s in log["steps"]), log["steps"]
     assert spread < 0.5 * before, f"the baked light was not removed: covered luminance spread {before:.3f} before, {spread:.3f} after"
     print(f"cleanup: {len(log['steps'])} steps, covered luminance spread {before:.3f} before, {spread:.3f} after")
