@@ -14,10 +14,11 @@ import {
   SWAY,
   SWAY_SPEED,
   type Car,
+  wheelFrame,
 } from './car.js';
 import { railNumber } from './contact.js';
 import type { RailWireWorkCounts, WireKernel } from './kernel.js';
-import type { RailRoute } from './track.js';
+import type { RailTrack } from './track.js';
 
 /**
  * One pantograph on a rail car: the car index and optional roof offset, rest height, mass, uplift, stiffness,
@@ -44,7 +45,7 @@ export interface PantographSpec {
  * density and damping, and the pantographs that run on it.
  */
 export interface RailWireSpec {
-  readonly track: RailRoute;
+  readonly track: RailTrack;
   readonly spanLength?: number;
   readonly nodesPerSpan?: number;
   readonly supportHeight?: number;
@@ -81,7 +82,7 @@ type RailWire = {
   readonly region: Region;
   readonly loading: Region;
   readonly kernel: WireKernel;
-  readonly track: RailRoute;
+  readonly track: RailTrack;
   readonly pantographs: readonly Collector[];
   readonly spanLength: number;
   readonly intervals: number;
@@ -101,7 +102,7 @@ const WORD_BYTES = Float64Array.BYTES_PER_ELEMENT;
 const COLLECTOR_WORDS = 7;
 const pos = (n: number, what: string) => railNumber(n, what, Number.MIN_VALUE);
 
-function collectorOf(spec: PantographSpec, cars: readonly Car[], track: RailRoute): Collector {
+function collectorOf(spec: PantographSpec, cars: readonly Car[], track: RailTrack): Collector {
   if (!Number.isSafeInteger(spec.car) || cars[spec.car]?.track !== track)
     throw new MargoError('state', 'Choose a pantograph car on the same surveyed route as its wire.');
   return {
@@ -236,10 +237,10 @@ export function stepWire(
     const row = carsState.subarray(p.car * CAR_WORDS, (p.car + 1) * CAR_WORDS);
     const a = 4 * wire.nodes + i * COLLECTOR_WORDS;
     const arclength = row[DISTANCE]! + p.roofOffset;
-    const track = car.track.sample(arclength);
+    const track = wheelFrame(car.track, arclength);
     const { left, fraction } = locate(wire, arclength);
     const where = readAt(wire, words, arclength, left, fraction);
-    const centre = car.track.sample(row[DISTANCE]!);
+    const centre = wheelFrame(car.track, row[DISTANCE]!);
     const y0 =
       centre.centre[1] +
       (car.centreHeight + row[HEIGHT]!) * centre.up[1] +

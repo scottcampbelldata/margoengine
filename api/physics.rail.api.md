@@ -41,7 +41,7 @@ export interface RailAdhesion {
 }
 
 export interface RailCarSpec {
-    readonly track: RailRoute;
+    readonly track: RailTrack;
     readonly distance: number;
     readonly speed?: number;
     readonly mass?: number;
@@ -115,13 +115,35 @@ export interface RailCreep {
     readonly adhesion: RailAdhesion;
 }
 
+export interface RailFrame {
+    readonly position: Float64Array;
+    readonly forward: Float64Array;
+    readonly up: Float64Array;
+    readonly right: Float64Array;
+}
+
 export type RailPoint = readonly [number, number, number];
 
-export class RailRoute {
-    readonly length: number;
-    readonly maxHeightOffset: number;
-    constructor(input: readonly RailStation[]);
-    sample(distance: number): RailSample;
+export class RailRun {
+    readonly start: number;
+    readonly from: number;
+    readonly initialSpeed: number;
+    readonly changes: readonly RailSpeedChange[];
+    constructor(options: RailRunOptions);
+    distance(time: number): number;
+    speed(time: number): number;
+    acceleration(time: number): number;
+    stands(): {
+        from: number;
+        to: number;
+    }[];
+}
+
+export interface RailRunOptions {
+    start: number;
+    from: number;
+    speed: number;
+    changes?: readonly RailSpeedChange[];
 }
 
 export interface RailSample {
@@ -176,11 +198,76 @@ export interface RailSolverParams {
     readonly wire?: RailWireSpec;
 }
 
+export interface RailSpeedChange {
+    readonly at: number;
+    readonly over: number;
+    readonly by: number;
+}
+
 export interface RailStation {
     readonly centre: RailPoint;
     readonly cant?: number;
     readonly leftHeight?: number;
     readonly rightHeight?: number;
+}
+
+export interface RailStructure {
+    readonly type: string;
+    readonly from: number;
+    readonly to: number;
+    readonly start: number;
+    readonly end: number;
+}
+
+export class RailTimetable {
+    readonly runs: readonly RailRun[];
+    constructor(runs: readonly RailRun[]);
+    run(time: number): RailRun;
+    distance(time: number): number;
+    speed(time: number): number;
+    acceleration(time: number): number;
+    get start(): number;
+    stands(): {
+        from: number;
+        to: number;
+    }[];
+}
+
+export class RailTrack {
+    readonly length: number;
+    readonly distances: Float64Array;
+    readonly chainages: Float64Array;
+    readonly structures: readonly RailStructure[];
+    readonly maxHeightOffset: number;
+    constructor(options: RailTrackOptions);
+    at(distance: number, out?: RailFrame): RailFrame;
+    sample(distance: number): RailSample;
+    distanceAt(chainage: number): number;
+    chainageAt(distance: number): number;
+    nearest(point: ArrayLike<number>): number;
+    curvature(distance: number, window?: number): number;
+    grade(distance: number, window?: number): number;
+    structureAt(distance: number, type?: string): RailStructure | null;
+    cover(distance: number, type: string, fade?: number): number;
+}
+
+export interface RailTrackOptions {
+    points: ArrayLike<ArrayLike<number>>;
+    cant?: ArrayLike<number>;
+    chainage?: ArrayLike<number>;
+    structures?: readonly {
+        readonly type: string;
+        readonly from: number;
+        readonly to: number;
+    }[];
+    designCant?: {
+        readonly speed: number;
+        readonly max?: number;
+        readonly window?: number;
+    };
+    joins?: readonly number[];
+    leftHeight?: ArrayLike<number>;
+    rightHeight?: ArrayLike<number>;
 }
 
 export interface RailWheelset {
@@ -198,7 +285,7 @@ export interface RailWireReading {
 }
 
 export interface RailWireSpec {
-    readonly track: RailRoute;
+    readonly track: RailTrack;
     readonly spanLength?: number;
     readonly nodesPerSpan?: number;
     readonly supportHeight?: number;
@@ -222,7 +309,9 @@ export interface RailWireWorkerWork {
 
 export function railCreepForce({ slip, rollingSpeed, normal, creepStiffness, adhesion }: RailCreep): readonly [number, number];
 
-export function railRouteAtSwitches(sections: readonly RailSection[], start: string, switches?: Readonly<Record<string, string>>): RailRoute;
+export function railTrack(stations: readonly RailStation[], joins?: readonly number[]): RailTrack;
+
+export function railTrackAtSwitches(sections: readonly RailSection[], start: string, switches?: Readonly<Record<string, string>>): RailTrack;
 
 // Not exported from this entry, but used by the exports above:
 

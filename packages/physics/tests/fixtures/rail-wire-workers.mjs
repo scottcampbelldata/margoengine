@@ -1,4 +1,4 @@
-import { RailRoute, RailSolver } from '../../dist/rail.js';
+import { railTrack, RailSolver } from '../../dist/rail.js';
 import { PhysicsWorld, regionWords, worldMemory } from '../../dist/world.js';
 
 export const railWorkerCell = [-955_121_884, 736_221_938, -804_221_539];
@@ -6,7 +6,7 @@ const intervals = 6;
 
 export async function railWireRun(nodes, threads, shared) {
   const spans = (nodes - 1) / intervals;
-  const track = new RailRoute([{ centre: [0, 0, 0] }, { centre: [0, 0, spans * 32] }]);
+  const track = railTrack([{ centre: [0, 0, 0] }, { centre: [0, 0, spans * 32] }]);
   const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.80665, 0], memory: worldMemory(shared) });
   const rail = await RailSolver.load(world.memory, { threads });
   try {

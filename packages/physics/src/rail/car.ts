@@ -1,14 +1,30 @@
 import { MargoError } from '@margoengine/math/errors';
 import { cos, dot, pow, sin } from '@margoengine/math/pinned';
 import { checkedAdhesion, evaluatedRailCreep, type RailAdhesion, railNumber, railSlipLimit } from './contact.js';
-import type { RailPoint, RailRoute, RailSample } from './track.js';
+import { RailTrack, type RailPoint, type RailSample } from './track.js';
+
+/**
+ * The track under a wheel in the solver's own frame: `right` points to the left of travel (lateral sway, roll and the
+ * wheel side -1 is the right rail), cant + raising the right rail; the rail heights follow the wheels. The public
+ * {@link RailTrack.sample} uses right = forward x up and cant + raising the left rail.
+ */
+export function wheelFrame(track: RailTrack, distance: number): RailSample {
+  const s = track.sample(distance);
+  return {
+    ...s,
+    right: [-s.right[0], -s.right[1], -s.right[2]],
+    cant: -s.cant,
+    leftHeight: s.rightHeight,
+    rightHeight: s.leftHeight,
+  };
+}
 
 /**
  * The sprung carbody mass excludes bogies and axles. Stiffness and damping are per suspension point.
  * Each of the two bogies carries two wheelsets with a common angular speed per axle.
  */
 export interface RailCarSpec {
-  readonly track: RailRoute;
+  readonly track: RailTrack;
   readonly distance: number;
   readonly speed?: number;
   readonly mass?: number;
@@ -74,7 +90,7 @@ export interface RailCarState {
 }
 
 interface AllSpec extends Required<Omit<RailCarSpec, 'track'>> {
-  readonly track: RailRoute;
+  readonly track: RailTrack;
 }
 export interface Car extends AllSpec {
   readonly totalMass: number;
@@ -130,8 +146,8 @@ function lateralAcceleration(speed: number, track: RailSample, gravity: RailPoin
 }
 
 export function carOf(spec: RailCarSpec, gravity: RailPoint): Car {
-  if (typeof spec?.track?.sample !== 'function')
-    throw new MargoError('state', 'Give each rail car a surveyed RailRoute.');
+  if (!(spec?.track instanceof RailTrack))
+    throw new MargoError('state', 'Give each rail car a surveyed RailTrack.');
   const mass = positive(spec.mass ?? 24000, 'rail carbody mass');
   const bogieMass = positive(spec.bogieMass ?? 2000, 'bogie mass');
   const axleMass = positive(spec.axleMass ?? 650, 'wheelset mass');
@@ -146,7 +162,7 @@ export function carOf(spec: RailCarSpec, gravity: RailPoint): Car {
   const speed = railNumber(spec.speed ?? 0, 'initial rail speed');
   railNumber(speed / wheelRadius, 'representable initial wheel angular speed'); // float division: pure rolling
   const axles = [-1, 1].flatMap((bogie) => [-1, 1].map((axle) => 0.5 * (bogie * bogieSpacing + axle * bogieWheelbase)));
-  const g = Math.max(0, -dot(gravity, spec.track.sample(distance).up));
+  const g = Math.max(0, -dot(gravity, wheelFrame(spec.track, distance).up));
   const flangeClearance = positive(spec.flangeClearance ?? 0.008, 'wheel flange clearance');
   const treadHalfWidth = railNumber(spec.treadHalfWidth ?? 0.052, 'supported tread half width', flangeClearance);
   const wetnessWord = railNumber(spec.wetnessWord ?? 0, 'relative wetness word', 0);
@@ -261,7 +277,7 @@ function resolveBogie(
     const axle = WHEELSETS + i * AXLE_WORDS;
     const offset = car.axles[i]!;
     const arm = offset - fore;
-    const s = car.track.sample(w[DISTANCE]! + offset);
+    const s = wheelFrame(car.track, w[DISTANCE]! + offset);
     const wheelY = w[axle + 2]!,
       wheelVy = w[axle + 3]!;
     const spring = car.restPrimary + car.primaryStiffness * (wheelY - y) + car.primaryDamping * (wheelVy - yVelocity);
@@ -326,7 +342,7 @@ function resolveBogie(
 }
 
 export function stepCar(w: Float64Array, car: Car, gravity: RailPoint, wetness: number, dt: number): void {
-  const centre = car.track.sample(w[DISTANCE]!);
+  const centre = wheelFrame(car.track, w[DISTANCE]!);
   const adhesion = adhesionAt(car, wetness);
   const a = resolveBogie(w, car, gravity, centre, adhesion, 0, dt);
   const b = resolveBogie(w, car, gravity, centre, adhesion, 1, dt);
@@ -361,7 +377,8 @@ export function stepCar(w: Float64Array, car: Car, gravity: RailPoint, wetness: 
 }
 
 export function readCar(w: Float64Array, car: Car): RailCarState {
-  const { centre, tangent, right, up, cant } = car.track.sample(w[DISTANCE]!);
+  const { centre, tangent, right, up, cant } = wheelFrame(car.track, w[DISTANCE]!);
+  // Sway and roll are + towards the left of travel; the cant is reported as the track gives it (+ raising the left rail).
   const roll = w[ROLL]!,
     pitch = w[PITCH]!;
   const forward = along([0, 0, 0], tangent, cos(pitch), up, sin(pitch));
@@ -372,7 +389,7 @@ export function readCar(w: Float64Array, car: Car): RailCarState {
     position: along(centre, right, w[SWAY]!, up, w[HEIGHT]! + car.centreHeight),
     forward,
     up: along([0, 0, 0], tilted, cos(roll), right, sin(roll)),
-    cant,
+    cant: -cant,
     heave: w[HEIGHT]!,
     sway: w[SWAY]!,
     roll,

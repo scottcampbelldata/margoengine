@@ -1,8 +1,9 @@
 // Last Train's line and timetable: the one copy the picture (last-train.js) and the sound (last-train-sound-timeline.mjs)
 // both use. The film's own values live here (where the train stops, how fast each run goes, the consist's wheels);
-// the track, its structures, the runs and the timetable are @margoengine/cinematic/rail's. Engine-only, no GPU, so the
+// the track, its structures, the runs and the timetable are @margoengine/physics/rail's. Engine-only, no GPU, so the
 // sound and its tests run it in Node.
-import { RailConsist, RailRun, RailTimetable, RailTrack } from '@margoengine/cinematic/rail';
+import { RailConsist } from '@margoengine/cinematic/rail';
+import { RailRun, RailTimetable, RailTrack } from '@margoengine/physics/rail';
 
 /** The locomotive's front buffer stops at this chainage, by the station platform. */
 export const STOP = 3462;

@@ -3,10 +3,10 @@ import test from 'node:test';
 import {
   RAIL_CAR_LAYOUT,
   RAIL_CAR_WORDS,
-  RailRoute,
   RailSolver,
   railCreepForce,
-  railRouteAtSwitches,
+  railTrack,
+  railTrackAtSwitches,
 } from '@margoengine/physics/rail';
 import { PhysicsWorld, regionWords, worldMemory } from '@margoengine/physics/world';
 import { generateLocomotive } from '@margoengine/procedural/vehicles';
@@ -20,14 +20,15 @@ const MASS = 24000 + 2 * 2000 + 4 * 650;
 const close = (actual, expected, bound) =>
   assert.ok(Math.abs(actual - expected) <= bound, `${actual} differs from ${expected} by more than ${bound}`);
 
+// `bank` is the solver's own cant (+ raising the right rail); the track's cant raises the left rail, so it is -bank.
 function route({ radius = 0, bank = 0, joint = 0, slope = 0, length = 240 } = {}) {
-  return new RailRoute(
+  return railTrack(
     Array.from({ length: length / 2 + 1 }, (_, i) => {
       const s = 2 * i,
         a = radius ? s / radius : 0;
       return {
         centre: radius ? [radius * (1 - Math.cos(a)), slope * s, radius * Math.sin(a)] : [0, slope * s, s],
-        cant: bank,
+        cant: -bank,
         leftHeight: i === 26 ? joint : 0,
         rightHeight: i === 26 ? joint : 0,
       };
@@ -79,13 +80,13 @@ test('turnout choices use the authored branch and preserve the common surveyed a
     { name: 'main', stations: stations([0, 20], [0, 40]) },
     { name: 'loop', stations: stations([0, 20], [5, 40]) },
   ];
-  const through = railRouteAtSwitches(sections, 'approach');
-  const loop = railRouteAtSwitches(sections, 'approach', { approach: 'loop' });
+  const through = railTrackAtSwitches(sections, 'approach');
+  const loop = railTrackAtSwitches(sections, 'approach', { approach: 'loop' });
   assert.deepEqual(through.sample(10).centre, loop.sample(10).centre);
   assert.deepEqual(loop.sample(loop.length).centre, [5, 0, 40]);
   assert.deepEqual(through.sample(through.length).centre, [0, 0, 40]);
   assert.equal(loop.sample(loop.length + 1).supported, false);
-  assert.throws(() => railRouteAtSwitches(sections, 'approach', { approach: 'other' }), /authored outgoing/);
+  assert.throws(() => railTrackAtSwitches(sections, 'approach', { approach: 'other' }), /authored outgoing/);
 });
 
 test('LAST-TRAM-1: a loaded four-axle car rolls the measured distance at omega = v/r', () => {
@@ -141,7 +142,8 @@ test('forward and reverse wheelsets produce the same outer-rail acceleration at 
     assert.equal(a.sway, b.sway);
     assert.equal(a.roll, b.roll);
     assert.deepEqual(a.bogieSway, b.bogieSway);
-    const { tangent, right, curvature } = track.sample(arclength);
+    // Sway is + to the left of travel: the track's right (forward x up) turned round.
+    const { tangent, right: trackRight, curvature } = track.sample(arclength), right = trackRight.map((v) => -v);
     const bankProjection = right[0] * tangent[2] - right[2] * tangent[0];
     const acceleration = GRAVITY[1] * right[1] - speed * speed * curvature * bankProjection;
     close(a.sway / (dt * dt), acceleration, 128 * Number.EPSILON);
@@ -281,11 +283,8 @@ test('plain and shared wire state match through a snapshot and an exact replay',
 
 test('invalid surveyed geometry and contact inputs report coded actions', () => {
   const coded = (message) => ({ name: 'MargoError', code: 'state', message });
-  assert.throws(() => new RailRoute([null, { centre: [0, 0, 10] }]), coded(/three centre coordinates/));
-  assert.throws(
-    () => new RailRoute([{ centre: [-Number.MAX_VALUE, 0, 0] }, { centre: [Number.MAX_VALUE, 0, 0] }]),
-    coded(/horizontal station spacing/),
-  );
+  assert.throws(() => railTrack([null, { centre: [0, 0, 10] }]), coded(/three centre coordinates/));
+  assert.throws(() => railTrack([{ centre: [-Number.MAX_VALUE, 0, 0] }, { centre: [Number.MAX_VALUE, 0, 0] }]), /Invalid rail track/);
   assert.throws(() => railCreepForce({ slip: [1] }), coded(/two rail slip velocities/));
   assert.throws(() => setup(route(), { mass: Number.MAX_VALUE }), coded(/finite static wheel reaction/));
 });
@@ -331,4 +330,24 @@ test('rail contact and suspension are independent of display rate and capped scr
   };
   frameRateIndependent(make);
   seekEqualsContinuous(() => make({ num: 24, den: 1 }), { frames: 76, at: 25 });
+});
+
+test('one rail track: the solver samples the same C1 curve the posing reads, curvature exact and rail heights per side', () => {
+  // A 100 m radius left turn (heading +z, turning towards +x, the left of travel), points every 2 m.
+  const radius = 100;
+  const stations = Array.from({ length: 61 }, (_, i) => {
+    const a = (2 * i) / radius;
+    return { centre: [radius * (1 - Math.cos(a)), 0, radius * Math.sin(a)], leftHeight: 0.002 * i, rightHeight: 0 };
+  });
+  const track = railTrack(stations);
+  const s = track.sample(41), f = track.at(41);
+  assert.deepEqual(s.centre, [...f.position]);
+  assert.deepEqual(s.right, [...f.right]);
+  close(s.curvature, 1 / radius, 2e-5);
+  close(s.leftHeight, 0.041, 1e-3);
+  assert.equal(s.rightHeight, 0);
+  // C1: the tangent has no step at a knot (the replaced RailRoute's centre line was straight between stations).
+  const before = track.sample(40 - 1e-6).tangent, after = track.sample(40 + 1e-6).tangent;
+  for (let k = 0; k < 3; k++) close(before[k], after[k], 1e-6);
+  assert.equal(track.sample(track.length + 1).supported, false);
 });

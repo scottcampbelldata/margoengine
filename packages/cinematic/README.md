@@ -412,10 +412,11 @@ Where the numbers come from:
 
 ## A train on its track
 
-`RailTrack` and `RailConsist` put a whole train on its rails for a shot. Every wheelset rolls on the rail heads, each bogie frame sits on its wheelsets, and only the car bodies ride on their springs (`VehicleRide`), so the body leans out of a curve and dips when braking while the wheels never leave the rails. Give the track as top-of-rail points along its centreline, at any spacing (a survey's uneven samples are fine), with an optional cant at each point; the train's place is a distance along it over time.
+`RailTrack` (from `@margoengine/physics/rail`, the one rail system the solver also runs on) and `RailConsist` put a whole train on its rails for a shot. Every wheelset rolls on the rail heads, each bogie frame sits on its wheelsets, and only the car bodies ride on their springs (`VehicleRide`), so the body leans out of a curve and dips when braking while the wheels never leave the rails. Give the track as top-of-rail points along its centreline, at any spacing (a survey's uneven samples are fine), with an optional cant at each point; the train's place is a distance along it over time.
 
 ```ts
-import {RailConsist, RailRun, RailTrack} from 'margoengine/cinematic/rail';
+import {RailConsist} from 'margoengine/cinematic/rail';
+import {RailRun, RailTrack} from 'margoengine/physics/rail';
 // 400 m of line: straight, then a 200 m radius curve to the right, canted 0.06 rad, every 2 m.
 const points: number[][] = [], cant: number[] = [];
 for (let i = 0, x = 0, z = 0, heading = 0; i < 200; i++) {
@@ -456,7 +457,7 @@ console.log(carriage.bogies[0].local.position, carriage.wheelsets[0][1].local.qu
 A train's place over time is a `RailRun` (a start time, a distance and a speed, and speed changes `{at, over, by}` that ease in and out) or a `RailTimetable` of runs (at any time, the last run started). Give `(t) => timetable.distance(t)` as a consist's `distance`:
 
 ```ts
-import {RailRun, RailTimetable, RailTrack} from 'margoengine/cinematic/rail';
+import {RailRun, RailTimetable, RailTrack} from 'margoengine/physics/rail';
 // A surveyed line: a point every 2 m of chainage, but two survey pieces meet 3 m apart at chainage 100.
 const points: number[][] = [];
 for (let i = 0, x = 0; i < 200; i++, x += i === 50 ? 3 : 2) points.push([x, 600 + 0.02 * x, 0]);

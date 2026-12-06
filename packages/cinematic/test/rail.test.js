@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RailConsist, RailRun, RailTimetable, RailTrack } from '../dist/rail.js';
+import { RailConsist } from '../dist/rail.js';
+import { RailRun, RailTimetable, RailTrack } from '@margoengine/physics/rail';
 
 const near = (a, b, limit, what = '') => assert.ok(Math.abs(a - b) <= limit, `${what} ${a} is not ${b} within ${limit}`);
 const rotate = (v, q) => {

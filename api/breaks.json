@@ -15037,5 +15037,113 @@
     "reason": "Moved to createWindForce(physics, options, native) in the optional @margoengine/physics/wind-traction entry, same arguments and result: the root reached the wind traction kernel through a dynamic import, so every app that imported physics emitted its two Wasm files (KB-PHYS-TRACTIONWASM1).",
     "date": "2026-11-29",
     "approved": "Scott 2026-11-29: \"Yes, move it\" (to \"Approve moving WindForce.create to its own optional entry, an API change?\", relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarSpec.track",
+    "change": "signature",
+    "was": "aed499d3",
+    "reason": "Takes the one RailTrack instead of the deleted RailRoute.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: \"Merge all the train stuff into 1 so we don't have two packages or solvers fighting each other\"; breaks approved: \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailRoute",
+    "change": "removed",
+    "was": "6a8e3f5f",
+    "reason": "One rail system (Scott 2026-12-05): the solver now runs on RailTrack, the C1 Hermite track with chainage, cant and structures moved from @margoengine/cinematic/rail; RailRoute (straight segments, C0) is deleted. railTrack(stations) builds the same input.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: \"Merge all the train stuff into 1 so we don't have two packages or solvers fighting each other\"; breaks approved: \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailWireSpec.track",
+    "change": "signature",
+    "was": "aed499d3",
+    "reason": "Takes the one RailTrack instead of the deleted RailRoute.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: \"Merge all the train stuff into 1 so we don't have two packages or solvers fighting each other\"; breaks approved: \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "railRouteAtSwitches",
+    "change": "removed",
+    "was": "3f7d404c",
+    "reason": "Replaced by railTrackAtSwitches, which returns the one RailTrack and keeps the approach direction at each switch toe.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: \"Merge all the train stuff into 1 so we don't have two packages or solvers fighting each other\"; breaks approved: \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/cinematic/rail",
+    "symbol": "RailFrame",
+    "change": "removed",
+    "was": "19085c95",
+    "reason": "Moved to @margoengine/physics/rail unchanged: the one rail system (Scott 2026-12-05) holds the track and the schedule, and cinematic/rail only reads them. Import RailFrame from @margoengine/physics/rail.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: \"Merge all the train stuff into 1 so we don't have two packages or solvers fighting each other\"; breaks approved: \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/cinematic/rail",
+    "symbol": "RailRun",
+    "change": "removed",
+    "was": "aa4895bd",
+    "reason": "Moved to @margoengine/physics/rail unchanged: the one rail system (Scott 2026-12-05) holds the track and the schedule, and cinematic/rail only reads them. Import RailRun from @margoengine/physics/rail.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: \"Merge all the train stuff into 1 so we don't have two packages or solvers fighting each other\"; breaks approved: \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/cinematic/rail",
+    "symbol": "RailRunOptions",
+    "change": "removed",
+    "was": "7a082125",
+    "reason": "Moved to @margoengine/physics/rail unchanged: the one rail system (Scott 2026-12-05) holds the track and the schedule, and cinematic/rail only reads them. Import RailRunOptions from @margoengine/physics/rail.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: \"Merge all the train stuff into 1 so we don't have two packages or solvers fighting each other\"; breaks approved: \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/cinematic/rail",
+    "symbol": "RailSpeedChange",
+    "change": "removed",
+    "was": "2cfbac9b",
+    "reason": "Moved to @margoengine/physics/rail unchanged: the one rail system (Scott 2026-12-05) holds the track and the schedule, and cinematic/rail only reads them. Import RailSpeedChange from @margoengine/physics/rail.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: \"Merge all the train stuff into 1 so we don't have two packages or solvers fighting each other\"; breaks approved: \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/cinematic/rail",
+    "symbol": "RailStructure",
+    "change": "removed",
+    "was": "daaf9762",
+    "reason": "Moved to @margoengine/physics/rail unchanged: the one rail system (Scott 2026-12-05) holds the track and the schedule, and cinematic/rail only reads them. Import RailStructure from @margoengine/physics/rail.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: \"Merge all the train stuff into 1 so we don't have two packages or solvers fighting each other\"; breaks approved: \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/cinematic/rail",
+    "symbol": "RailTimetable",
+    "change": "removed",
+    "was": "2530816c",
+    "reason": "Moved to @margoengine/physics/rail unchanged: the one rail system (Scott 2026-12-05) holds the track and the schedule, and cinematic/rail only reads them. Import RailTimetable from @margoengine/physics/rail.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: \"Merge all the train stuff into 1 so we don't have two packages or solvers fighting each other\"; breaks approved: \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/cinematic/rail",
+    "symbol": "RailTrack",
+    "change": "removed",
+    "was": "d00c9e64",
+    "reason": "Moved to @margoengine/physics/rail unchanged: the one rail system (Scott 2026-12-05) holds the track and the schedule, and cinematic/rail only reads them. Import RailTrack from @margoengine/physics/rail.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: \"Merge all the train stuff into 1 so we don't have two packages or solvers fighting each other\"; breaks approved: \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/cinematic/rail",
+    "symbol": "RailTrackOptions",
+    "change": "removed",
+    "was": "4aa196bd",
+    "reason": "Moved to @margoengine/physics/rail unchanged: the one rail system (Scott 2026-12-05) holds the track and the schedule, and cinematic/rail only reads them. Import RailTrackOptions from @margoengine/physics/rail.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: \"Merge all the train stuff into 1 so we don't have two packages or solvers fighting each other\"; breaks approved: \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
   }
 ]

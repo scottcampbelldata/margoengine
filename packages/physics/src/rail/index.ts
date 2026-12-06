@@ -43,13 +43,18 @@ import {
 
 export { railCreepForce, type RailAdhesion, type RailCreep } from './contact.js';
 export {
-  RailRoute,
-  railRouteAtSwitches,
+  RailTrack,
+  railTrack,
+  railTrackAtSwitches,
+  type RailFrame,
   type RailPoint,
   type RailSample,
   type RailSection,
   type RailStation,
+  type RailStructure,
+  type RailTrackOptions,
 } from './track.js';
+export { RailRun, RailTimetable, type RailRunOptions, type RailSpeedChange } from './schedule.js';
 export type { RailCarSpec, RailCarState, RailWheelset } from './car.js';
 export type { RailWireWorkCounts, RailWireWorkerWork } from './kernel.js';
 export type { PantographSpec, PantographReading, RailWireReading, RailWireSpec } from './wire.js';

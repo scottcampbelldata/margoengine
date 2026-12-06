@@ -66,15 +66,15 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
    library vehicle, giving the same numbers and frames as the film code it replaces.
 7. Ships and boats: `loadShip`, on `physics/ship`, `seakeeping`, `buoyancy`, `ship-waves`, `hull-girder` and flood
    volume, with flooding, listing, breaking up and sinking.
-8. Cars, trucks and buses: `loadRoadVehicle`, on `physics/vehicles`, `terramechanics` and `@margoengine/road`, with
+8. Later (Scott, 2026-12-05): Cars, trucks and buses: `loadRoadVehicle`, on `physics/vehicles`, `terramechanics` and `@margoengine/road`, with
    suspension, tyres on any ground, trailers, and crash crumple.
 9. Later (Scott, 2026-12-05): built when the first aircraft film is planned. Aircraft: `loadAircraft`, on `physics/flight`, `turbomachinery` and `boundary-layer` (`airborne` is sea spray), with control surfaces, gear,
    propellers or jets, and structural failure.
 10. Families and variants: one base asset plus declared variant parameters (length, superstructure, era parts,
     livery), so a named historical vehicle is a variant, not a new build.
-11. Location library: reusable places (harbour, coast, highway, airfield, rail line, town) re-dressed by data for era,
+11. Later (Scott, 2026-12-05): Location library: reusable places (harbour, coast, highway, airfield, rail line, town) re-dressed by data for era,
     season, weather and time of day. Every vehicle in a scene reads the same wind, sea state and ground.
-12. People in vehicles: crews, drivers and passengers from `@margoengine/humans`, seated and walking by the vehicle's
+12. Later (Scott, 2026-12-05): (beyond train and ship crews and passengers) People in vehicles: crews, drivers and passengers from `@margoengine/humans`, seated and walking by the vehicle's
     intent (`physics/rider-seat`), reading the vehicle's one state.
 13. The Blender add-on authors all of the above (contact, joints, damage, variants) and runs the engine's checks as
     its export gate.
@@ -83,7 +83,7 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
 
 | Item | On main | Gap |
 | --- | --- | --- |
-| 4 Route, schedule, state | `@margoengine/splines`; `@margoengine/road` graphs, `importGeoJSON`, `importOSM`, `RoadDriver`; `cinematic/rail` `RailTrack`, `RailRun`, `RailTimetable`; `physics/rail` `RailRoute`; `physics/ship` `steerTrack` | no sea lane or flight path, no shared schedule or speed-profile type, `steerTrack` not linked to `ShipRide` |
+| 4 Route, schedule, state | `@margoengine/splines`; `@margoengine/road` graphs, `importGeoJSON`, `importOSM`, `RoadDriver`; `physics/rail` `RailTrack`, `RailRun`, `RailTimetable` (one rail system since 2026-12-05); `physics/ship` `steerTrack` | no sea lane or flight path, no shared schedule or speed-profile type, `steerTrack` not linked to `ShipRide` |
 | 5 Damage | `fracture`/`breakable`, `structure`, `explosions`, `crush`, `hull-girder`, `crater` | no damage tags in margo-tags or FORMAT.md, no pre-damaged swap |
 | 6 Trains | `cinematic/rail` `RailConsist`, `RailVehiclePose`; `physics/rail` `RailSolver` | the two rail states are not linked (one source of truth: `RailSolver` must be the authority `cinematic/rail` poses from); no glTF nodes, doors, interiors or riders |
 | 7 Ships | `physics/ship` `ShipSolver`, MMG, `ship-ride` `ShipRide` + `readHull`, `seakeeping` `Flooding` + `splitHull`, `hull-girder` | `ShipRide` has no route and is not coupled to `Flooding`, `HullGirderSolver` or `splitHull`; sinking is a Blender bake |
@@ -95,6 +95,96 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
 
 A class is done when a README example drives the library vehicle along a made-up route with a made-up schedule,
 using no film files (`tests/no-film-imports.test.js`).
+
+### Order now (Scott, 2026-12-05: trains and boats only; a train film and the Edmund Fitzgerald are waiting)
+
+Trains: (1) the rail merge below; (2) joints as data (item 3) for doors, windows, curtains, steam rods and valve gear;
+(3) the route, schedule and state layer (item 4) for rail and sea lanes; (4) `loadTrain` with reskinning (item 10),
+library metadata and search, the physical spec in the asset, consist by query and certification. Boats: (5) the ship side
+of damage intent (item 5): flood compartments, openings, hull break lines, detachable parts, wired to seakeeping
+`Flooding`, `splitHull`, `HullGirderSolver` and the flood-volume kernel; (6) `loadShip` as one ship state (`ShipRide`,
+`ShipSolver`, MMG, `Flooding`, `HullGirderSolver`): sea-lane route and schedule driving `steerTrack`, flooding, list and
+trim in the motion, break-up and sinking simulated, per-ship MMG coefficients from the asset's spec, wakes and splash
+from the same state, reskinning, metadata and certification. Both: (7) the Blender add-on authors and gates all of it
+(item 13). Items 8, 9, 11 and 12 (beyond crews and passengers) are later.
+
+## Trains: one rail system (Scott, 2026-12-05: "Merge all the train stuff into 1")
+
+`@margoengine/physics/rail` is the only rail simulation: the track (`RailTrack`, the C1 Hermite curve with chainage,
+cant and structures, which replaced the solver's C0 `RailRoute`), the schedule (`RailRun`, `RailTimetable`) and
+`RailSolver` (adhesion, braking, couplers, every car, bogie and wheelset). `@margoengine/cinematic/rail` only reads it:
+posing, felt gravity, ride frames and, later, `loadTrain`. A film supplies data only: the survey's track points, the
+consist, the schedule JSON and its story timing. Landings: (a) one track (done); (b) the scheduled solver: each car's
+longitudinal motion follows the schedule exactly, the solver computes the effort that needs and reports, as a coded
+finding naming run, time, car and shortfall, any traction, braking or coupler force adhesion or limits cannot deliver
+(never clamped); a deterministic per-run bake gives picture, sound and cameras random access; (c) the cinematic
+readers and the film's copies (`last-train-line.js` `CHAINAGE_RUNS`/`frontChainage`, the sound's walks and doors,
+KB-SOUND-ONESOURCE1) moved onto the API; (d) a `check:merge` gate: nothing outside `packages/physics/src/rail` imports
+the track or schedule internals, films do not import the run maths, and a pattern scan as a second net.
+
+### What the rail system must cover (Scott, 2026-12-05: Orient Express, Old West, the Rockies), as data with tests
+
+- Gauge as a parameter: standard, narrow, broad.
+- Steam: side rods and valve gear driven from wheelset spin as declared joints; drivers that slip; a tender; smoke and
+  steam reading exhaust beats from the one state (cylinder strokes per wheel turn).
+- Articulated and geared locomotives: Mallet or Big Boy engine units swivelling under one boiler; Shay geared drive.
+- Mountain lines: helpers and double-heading (powered units anywhere in the consist), sanding, grades from the survey,
+  switchbacks with reversing.
+- Rack (cog) railways: a rack drive beside adhesion, which is not the only drive.
+- Couplers by type, each with its slack and limits: buffers and chain (European), knuckle (US), link-and-pin.
+- Structures: wooden trestles, snow sheds, tunnels, viaducts, stations (`RailTrack` structures).
+
+The merge's types leave room for all of these (today a car is two bogies of two wheelsets); each is a follow-up inside
+item 6 with its own test.
+
+### One asset per vehicle type, reused in 100 films (Scott, 2026-12-05)
+
+The library holds one asset per type: a steam locomotive, an electric, a diesel, and coaches and wagons by type. Last
+Train's train becomes the first library electric. A film reskins and recombines them by data in its consist JSON, the
+asset untouched:
+
+- Reskinning: livery and colours as parameters (base colour or palette, lining, roof), past fixed
+  `KHR_materials_variants` slots; lettering and numbers (railway name, running number, class) as decals or text per car;
+  weathering and age (soot, rust, dirt, faded paint); era and regional parts as geometry or visibility variants
+  (smokestack, cowcatcher, headlamp, couplers matching the coupler type, pantograph or none); composition.
+- Library metadata and search: each vehicle's `asset.json` (extending `scenes/library` `fetchAssetManifest`,
+  `findAssets`, `loadLibraryAsset`) holds kind (locomotive, coach, sleeper, dining, boxcar, hopper, caboose, tender),
+  power (steam coal or wood, diesel, electric), era, region, original railway, gauge, coupler type, variants and skins,
+  and source references; a query returns ranked matches.
+- The physical spec travels with the asset, from its cited period source: mass and axle loads, wheel diameters and
+  wheelbases, tractive effort and power curve, brake force, adhesion, coupler slack and limits, bogie and suspension
+  data, and the item 3 joints. `loadTrain` reads it; a missing value fails closed by name, never defaulted.
+- Consist by query, no code:
+  `[{ "find": { "kind": "locomotive", "power": "steam", "era": [1935, 1945], "region": "US" }, "count": 2 }, { "kind": "coach", "count": 7 }, "sleeper", "dining", "caboose"]`,
+  each entry with an optional skin. `loadTrain` resolves it, joins couplers (failing closed on incompatible coupler
+  types or gauges unless a convertible coupler is declared) and builds the `RailSolver` consist from the specs.
+- Certification: an asset enters the library only after contacts at every LOD state, joints over their travel, a
+  complete physical spec, every variant, and a headless run on a made-up track through a curve and a stop all pass; the
+  result and its engine sha are recorded in `asset.json`.
+
+Tests: one asset as two railways' liveries and numbers from two consist files with no asset change, contact and joint
+checks passing for every variant; a consist from queries (two engines, seven coaches, sleeper, dining car, caboose)
+from fixture assets runs a schedule with no film code; a missing spec value fails; a gauge mismatch fails.
+
+## Ships and fleets (step 6; Scott, 2026-12-05: "build me a WWII fleet or a WWI fleet ... Nothing is controlled by the video directly")
+
+- Ship library metadata, as for trains: kind (battleship, carrier, cruiser, destroyer, submarine, freighter, ore
+  carrier, liner, tug), navy or owner, era, class, hull number, skins (camouflage, hull numbers), and a cited physical
+  spec (displacement, dimensions, hull form or MMG coefficients, power and propellers, top and cruising speed, turning
+  circle, compartments, armour belt) that fails closed on a missing value.
+- A fleet by query, as data, resolved by `loadFleet` beside `loadShip`:
+  `{ "fleet": [{ "find": { "kind": "battleship", "navy": "US", "era": [1939, 1945] }, "count": 2 }, { "kind": "carrier", "count": 1 }, { "kind": "destroyer", "count": 6, "role": "screen" }] }`.
+- Fleet behaviour from orders and times only, never positions: formations (column, line abreast, carrier screen),
+  station-keeping, turn together, turn in succession, zigzag and speed changes, each ship limited by its own solver,
+  power, rudder and turning circle.
+- Ship to ship: wakes, waves and close-passing interaction felt by each ship, collisions with damage, one sea state.
+- Damage from outside in the engine: shell, torpedo, mine or bomb (physics `ballistics`, `explosive`, `detonation`)
+  opens declared compartments and openings, feeding `Flooding`, list and trim, fire and smoke, and `HullGirderSolver`
+  break-up and sinking.
+- A carrier's aircraft are deck props reading the carrier's state until aircraft are built.
+
+Test: a fixture fleet query forms a column, turns together and keeps station from orders alone; a torpedo hit on one
+fixture ship floods it, lists it and sinks it through the solvers, with no film code.
 
 ## Why this is the fast path
 

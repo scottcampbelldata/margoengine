@@ -4,7 +4,7 @@ import { Quaternion } from '/packages/math/dist/quaternion.js';
 import { FilmClock } from '/packages/math/dist/clock.js';
 import { Font, Text, TextRenderer } from '/packages/text/dist/index.js';
 import { SurfaceEnergySolver } from '/packages/weather/dist/surface-energy.js';
-import { RAIL_CAR_LAYOUT, RAIL_CAR_WORDS, RailRoute, RailSolver } from '/packages/physics/dist/rail.js';
+import { RAIL_CAR_LAYOUT, RAIL_CAR_WORDS, railTrack, RailSolver } from '/packages/physics/dist/rail.js';
 import { PhysicsWorld, regionWords, worldMemory } from '/packages/physics/dist/world.js';
 import { waitForPipelines } from '/scripts/support/gpu-ready.js';
 
@@ -61,7 +61,7 @@ export async function curveTake(canvas, stock) {
   const world = new PhysicsWorld({ rate: film.fps, memory: worldMemory(true) });
   const trackRadius = 100;
   const station = 55;
-  const track = new RailRoute(
+  const track = railTrack(
     Array.from({ length: 121 }, (_, i) => {
       const angle = (i - station) / trackRadius;
       return { centre: [trackRadius * Math.sin(angle), 0, trackRadius * (1 - Math.cos(angle))] };

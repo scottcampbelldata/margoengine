@@ -13837,16 +13837,22 @@ console.log(energy);
 ### Rail running gear and contact wire
 
 Import `@margoengine/physics/rail` for railway rolling stock with two sprung bogies, four wheelsets,
-wet adhesion, traction, braking and wagon connections. Give `RailRoute` SI track stations.
-Positive cant lowers the right rail viewed in increasing arclength. The two optional rail heights
-describe local roughness above that common banked plane. Use `railRouteAtSwitches` to resolve
-authored turnout alignments before the train runs.
+wet adhesion, traction, braking and wagon connections. It is Margo's one rail system: the track
+(`RailTrack`, a C1 Hermite curve through surveyed top-of-rail points with chainage, cant and structures; see
+the `@margoengine/cinematic` README, "A train on its track", for its options and queries), the schedule
+(`RailRun`, `RailTimetable`) and the solver all live here, and posing, sound and cameras read them.
+`railTrack(stations)` builds a track from SI stations `{ centre, cant, leftHeight, rightHeight }`: positive
+cant raises the left rail (left of travel), and the two optional rail heights describe local roughness above
+that common banked plane. `track.sample(distance)` gives the frame, cant, plan curvature, rail heights and
+whether the rails are there. Use `railTrackAtSwitches` to resolve authored turnout alignments before the
+train runs; the track keeps the approach's direction at each switch toe (`joins`), so the approach is the
+same whichever branch is set. A car's `sway` and `roll` are positive towards the left of travel.
 
 ```ts
-import { RailRoute, RailSolver } from '@margoengine/physics/rail';
+import { railTrack, RailSolver } from '@margoengine/physics/rail';
 import { PhysicsWorld, worldMemory } from '@margoengine/physics/world';
 
-const track = new RailRoute([
+const track = railTrack([
   { centre: [0, 0, 0] }, { centre: [0, 0, 24] }, { centre: [0, 0, 64] },
 ]);
 const world = new PhysicsWorld({
