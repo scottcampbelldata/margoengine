@@ -141,8 +141,10 @@ export class RailTrack {
   /** Largest absolute roughness offset of either rail, metres. */
   readonly maxHeightOffset: number;
   /**
-   * A content hash (FNV-1a, 64 bit, hex) of everything that shapes the track: its points, chainages, cant, rail
-   * heights, joins and structures. Two tracks with the same key run every train the same way; a rail bake is keyed by
+   * A content hash (FNV-1a, 64 bit, hex) of everything that shapes the track, as given: its points, chainages, cant
+   * (or the designCant it is derived from), rail heights, joins and structures. Only inputs, never derived values: a
+   * page and a bake job in another runtime, whose Math.hypot or Math.atan may differ in the last bit, key the same
+   * track the same (KB-RAIL-BAKEKEY1). Two tracks with the same key run every train the same way; a rail bake is keyed by
    * it, so a bake cached for one survey is never read for another of the same length.
    */
   readonly key: string;
@@ -217,6 +219,12 @@ export class RailTrack {
               : ((d[i + 1] - d[i]) * a + (d[i] - d[i - 1]) * b) / (d[i + 1] - d[i - 1]);
       }
     const design = options.designCant;
+    // The cant as given, for the key: the per-point cant, or the designCant inputs it is derived from.
+    const cantInput = options.cant
+      ? cant.slice()
+      : design
+        ? [1, Number(design.speed), Number(design.max ?? 0.107), Number(design.window ?? 20)]
+        : [0];
     if (design && !options.cant) {
       const { speed, max = 0.107, window = 20 } = design;
       if (!(speed >= 0 && speed < Infinity && max >= 0 && max < 0.7 && window > 0 && window < Infinity))
@@ -232,8 +240,8 @@ export class RailTrack {
     }
     this.key = bakeKey([
       p,
-      ch,
-      cant,
+      options.chainage ? ch : [],
+      cantInput,
       this.left,
       this.right,
       [...joins].sort((a, b) => a - b),

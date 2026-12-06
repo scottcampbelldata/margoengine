@@ -4,6 +4,7 @@ import {
   RAIL_CAR_LAYOUT,
   RAIL_EXAMPLE_CAR,
   RailSolver,
+  RailTrack,
   railCreepForce,
   railTrack,
   railTrackAtSwitches,
@@ -367,4 +368,30 @@ test('one rail track: the solver samples the same C1 curve the posing reads, cur
     after = track.sample(40 + 1e-6).tangent;
   for (let k = 0; k < 3; k++) close(before[k], after[k], 1e-6);
   assert.equal(track.sample(track.length + 1).supported, false);
+});
+
+test('RailTrack.key hashes the track as given, so a runtime whose Math differs in the last bit keys it the same (KB-RAIL-BAKEKEY1)', () => {
+  // Job 7124424c: the Last Train page asked for rail bake 68909f73..., the bake job (Node) had written 192e19ac...; the
+  // key hashed the distances and design cant, which Math.hypot and Math.atan compute, and the browser's differ from
+  // Node's in the last bit. Here a 1-ulp change to both stands in for the other runtime.
+  const points = Array.from({ length: 40 }, (_, i) => [i * 9.7, 2 + Math.sin(i / 5), 40 * Math.sin(i / 12)]);
+  const options = { points, designCant: { speed: 20 } };
+  const own = new RailTrack(options).key;
+  const { hypot, atan } = Math;
+  try {
+    Math.hypot = (...v) => hypot(...v) * (1 + Number.EPSILON);
+    Math.atan = (v) => atan(v) * (1 + Number.EPSILON);
+    assert.equal(new RailTrack(options).key, own);
+  } finally {
+    Math.hypot = hypot;
+    Math.atan = atan;
+  }
+  // Every input still keys apart.
+  assert.notEqual(new RailTrack({ ...options, designCant: { speed: 21 } }).key, own);
+  assert.notEqual(new RailTrack({ points, cant: points.map(() => 0.01) }).key, own);
+  assert.notEqual(
+    new RailTrack({ points, designCant: { speed: 20 }, chainage: points.map((_, i) => i * 10) }).key,
+    own,
+  );
+  assert.notEqual(new RailTrack({ ...options, points: points.map(([x, y, z]) => [x, y + 1e-9, z]) }).key, own);
 });
