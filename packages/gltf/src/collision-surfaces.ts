@@ -33,6 +33,11 @@ export interface BoundCollisionSurface {
   vertexAt: (vertex: number) => number;
   /** The glTF primitive vertex of this surface's vertex `local` (the inverse of vertexAt). */
   vertexOf: (local: number) => number;
+  /**
+   * The contact face set (packages/blender/FORMAT.md, `margo:contactFaces`): 1 for each of this surface's vertices the
+   * `_MARGO_CONTACT` attribute holds inside the set, 0 outside; undefined when the primitive has none (every vertex may bear).
+   */
+  contactFaces?: Uint8Array;
   /** The world matrix (node, then instance) `positions` were posed with at the last sync; authored contact directions are turned by it. */
   matrix: Float64Array;
   witnessedContact?: NonNullable<ReturnType<typeof observeAuthoredHull>['witnessedContact']>;
@@ -248,6 +253,20 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
         }
         return inverse[vertex] ?? -1;
       };
+      // The face set an exporter wrote as the application-specific attribute _MARGO_CONTACT (glTF 2.0, 3.7.2.1).
+      const facesId = (part.definition as { attributes?: Record<string, unknown> } | undefined)?.attributes?._MARGO_CONTACT;
+      let contactFaces: Uint8Array | undefined;
+      if (facesId !== undefined) {
+        const inside = model.asset.accessor(facesId, 'SCALAR'),
+          count = part.vertices.length / 20;
+        contactFaces = new Uint8Array(count);
+        for (let local = 0; local < count; local++) {
+          const source = map ? map[local]! : local;
+          if (!(source < inside.length))
+            throw margoError('unsupported', `The _MARGO_CONTACT attribute of ${part.node.name} has fewer values than its vertices; re-export it`);
+          contactFaces[local] = inside[source]! >= 0.5 ? 1 : 0;
+        }
+      }
       registry.set(part, surfaces);
       for (let index = 0; index < (instances?.count ?? 1); index++) {
         const matrix = instances ? instanceMatrix(part.node.matrix, instances.data, index, world) : part.node.matrix;
@@ -321,6 +340,7 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
           primitive,
           vertexAt,
           vertexOf: (local: number) => (map ? map[local] : local),
+          ...(contactFaces ? { contactFaces } : {}),
           matrix: row.last,
           witnessedContact: live?.witnessedContact,
         });

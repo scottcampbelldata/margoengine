@@ -165,6 +165,19 @@ const CP = new Float64Array(6);
 const BEST_CP = new Float64Array(6);
 const TRI = new Float64Array(9);
 const EPS = 1e-7;
+/** Squared distances this close (relative, and absolute in m^2) are a tie for the closest point. */
+const TIE = 1e-9,
+  TIE_SQ = 1e-18;
+/** Whether the triangle at position offsets a, b, c has no area (its edges' cross product is zero). */
+function zeroArea(P: ArrayLike<number>, a: number, b: number, c: number): boolean {
+  const ux = P[b]! - P[a]!,
+    uy = P[b + 1]! - P[a + 1]!,
+    uz = P[b + 2]! - P[a + 2]!,
+    vx = P[c]! - P[a]!,
+    vy = P[c + 1]! - P[a + 1]!,
+    vz = P[c + 2]! - P[a + 2]!;
+  return uy * vz - uz * vy === 0 && uz * vx - ux * vz === 0 && ux * vy - uy * vx === 0;
+}
 const MAGIC = 0x48564256; // 'VBVH'
 
 interface Attributes {
@@ -724,6 +737,7 @@ export class MeshBVH {
     const minSq = minDistance * minDistance;
     let best = maxDistance * maxDistance,
       bestSlot = -1,
+      bestFlat = false,
       sp = 0;
     // Each node's box distance is measured once, when its parent orders the children, and kept beside it on the stack.
     STACK[sp] = 0;
@@ -769,9 +783,18 @@ export class MeshBVH {
             P[c + 2],
             CP,
           );
-          if (dist < best || (bestSlot < 0 && dist <= best)) {
+          let take = dist < best || (bestSlot < 0 && dist <= best),
+            flat: boolean | undefined;
+          // A zero-area triangle (a sliver an exporter left on an edge) has no face, so on a tie for the closest point
+          // the real face beside it wins: its faceIndex is one a caller can take a normal from.
+          if (bestSlot >= 0 && dist - best <= TIE * best + TIE_SQ && best - dist <= TIE * best + TIE_SQ) {
+            flat = zeroArea(P, a, b, c);
+            if (flat !== bestFlat) take = bestFlat;
+          }
+          if (take) {
             best = dist;
             bestSlot = k;
+            bestFlat = flat ?? zeroArea(P, a, b, c);
             BEST_CP.set(CP);
             if (best <= minSq) break search;
           }

@@ -493,7 +493,11 @@ share one fixed world reference. Capture still refuses gaps, penetration, a rena
 
 An asset with baked `margo:contactPoints` becomes contact intent (packages/blender/FORMAT.md, Contact intent) without a
 Blender rebuild: `node tools/shot/contact-intent.mjs train-lod0.glb train-intent.glb [--joints joints.json]`. Only the
-JSON changes (the binary chunk is copied byte for byte); then audit the converted file with `contact-audit.mjs` as above.
+JSON changes (the binary chunk is copied byte for byte); then audit the converted file with `contact-audit.mjs` as above. It refuses a
+receiver loop (a part that rests only through itself, followed through per-point receiver lists and per instance
+row, so one bottle resting on another of the same object is named as `Bottle instance 0 -> Shelf -> Bottle instance 0`)
+and an instanced object whose rows mix bearing and sideways points (`rows i are held sideways while the others bear
+down`: one instanced object has one mode, so move those rows to an object of their own).
 
 Once it passes, install it on the render machine as a job: `node tools/shot/install-asset.mjs train-intent.glb
 alpine-railway/train/train-film --nas "YouTube Assets/Blender/blender-library/alpine-railway/train/train-film"` copies it

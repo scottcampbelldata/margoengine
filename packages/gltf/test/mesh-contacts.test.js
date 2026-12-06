@@ -9,7 +9,9 @@ import {
   auditGLTFSceneContacts,
   bindGLTFCollisionSurfaces,
   deriveSceneContacts,
+  seatSceneContacts,
   tagMeshContact,
+  terrainContactRegion,
   verifyGLTFSceneContacts,
 } from '../dist/physics.js';
 import { bindTerrainContacts } from '@margoengine/terrain/contact';
@@ -391,6 +393,211 @@ test('a supported vertex beside the top edge of its receiver bears on that edge;
   const bound = bind(world, [slab, box]);
   try {
     assert.equal(verifyGLTFSceneContacts(engine), 2);
+  } finally {
+    for (const b of bound) b.dispose();
+  }
+});
+
+/** `block`, with a contact face set: the `_MARGO_CONTACT` attribute (1 inside, 0 outside) of each of its 8 corners. */
+function faceSetBlock(engine, size, at, inside) {
+  const model = block(engine, size, at);
+  const bytes = new Uint8Array(Float32Array.from({ length: 8 }, (_, c) => (inside(c) ? 1 : 0)).buffer);
+  const doc = {
+    asset: { version: '2.0' },
+    nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { _MARGO_CONTACT: 0 } }] }],
+    buffers: [{ byteLength: 32 }],
+    bufferViews: [{ buffer: 0, byteLength: 32 }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 8, type: 'SCALAR' }],
+  };
+  model.asset = new GLTFAsset(doc, [bytes]);
+  model.primitives[0].definition = doc.meshes[0].primitives[0];
+  return model;
+}
+
+test('a contact face set (margo:contactFaces, _MARGO_CONTACT): only its vertices bear, and an audit says when none can', async () => {
+  // A block half off its slab: its corners at x = 0 hang 0.5 m past the slab's edge and its corners at x = 1 stand on it.
+  // With every vertex allowed it stands on the x = 1 corners; with only the x = 0 corners in its face set it has nothing
+  // to stand on, and with only the x = 1 corners it stands. A plaque whose face set leaves out its back face is not held.
+  await Physics.load();
+  const corner = (c, axis) => (c >> axis) & 1;
+  for (const [inside, error] of [
+    [() => true, null],
+    [(c) => corner(c, 0) === 0, /No supported contact for mesh 1/],
+    [(c) => corner(c, 0) === 1, null],
+  ]) {
+    using world = new Physics(null, { gravity: [0, -9.81, 0] });
+    const engine = scene();
+    const slab = tagMeshContact(block(engine, [4, 0.1, 4], [-2, -0.1, -2]), { name: 'slab', mode: 'fixed' });
+    const box = tagMeshContact(faceSetBlock(engine, [1, 1, 1], [-2.5, 0, 0], inside), {
+      name: 'block',
+      mode: 'supported',
+      on: slab,
+    });
+    const bound = bind(world, [slab, box]);
+    try {
+      if (!error) assert.equal(verifyGLTFSceneContacts(engine), 2);
+      else {
+        assert.throws(() => verifyGLTFSceneContacts(engine), error);
+        assert.match(
+          auditGLTFSceneContacts(engine).misses.find((m) => m.name === 'mesh 1').message,
+          /\(all 2 vertices within 3 mm of it lie outside its contact face set\)/,
+        );
+      }
+    } finally {
+      for (const b of bound) b.dispose();
+    }
+  }
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const engine = scene();
+  const post = tagMeshContact(block(engine, [1, 2, 1], [0, 0, 0]), { name: 'post', mode: 'fixed' });
+  // The plaque's back face is its x = 0 corners, on the post's x = 1 face; its face set holds only its front.
+  const plaque = tagMeshContact(faceSetBlock(engine, [0.05, 0.4, 0.4], [1, 0.3, 0.3], (c) => corner(c, 0) === 1), {
+    name: 'plaque',
+    mode: 'attached',
+    on: post,
+  });
+  const bound = bind(world, [post, plaque]);
+  try {
+    assert.throws(() => verifyGLTFSceneContacts(engine), /No attached contact for mesh 1/);
+  } finally {
+    for (const b of bound) b.dispose();
+  }
+});
+
+test('a sliding part whose last points end on its guide edge keeps them, as the frame check judges them (review C6)', async () => {
+  // A block slides 0.75005 m along +x on a slab ending at x = 1: at the end of its travel its trailing vertices stand
+  // 0.05 mm past the slab's edge, 0.5 mm above its top. The exact cast down passes the edge; the frame check holds them,
+  // because the witness segment passes the slab's top face within the float32 tolerance (witnessTouchesFacingSurface,
+  // KB-CONTACT-EDGE1). The sweep must judge each step the same way, or it keeps no point and refuses a part that holds.
+  await Physics.load();
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const engine = scene();
+  const slab = tagMeshContact(block(engine, [1, 0.1, 1], [0, -0.1, 0]), { name: 'slab', mode: 'fixed' });
+  const box = tagMeshContact(block(engine, [0.5, 0.5, 0.5], [0.25, 0.0005, 0.25]), {
+    name: 'block',
+    mode: 'supported',
+    on: slab,
+  });
+  box.asset.doc.nodes[0].extras.margo.contact.travel = { type: 'slide', axis: 0, min: 0, max: 0.75005 };
+  box.asset.doc.nodes[0].translation = [0.25, 0.0005, 0.25];
+  const bound = bind(world, [slab, box]);
+  try {
+    assert.equal(verifyGLTFSceneContacts(engine), 2);
+    box.nodes[0].matrix[12] = 1.00005;
+    assert.equal(verifyGLTFSceneContacts(engine), 2);
+  } finally {
+    for (const b of bound) b.dispose();
+  }
+});
+
+test('terrainContactRegion reads contact intent: an embedded or terrain-supported part gives its ground line', async () => {
+  // Before any terrain is bound a part with intent has no points yet, so the region listed none of it and a streamed
+  // terrain was free to move the ground under it. Its ground line is its vertices within 0.5 m of its lowest: the post
+  // embedded at x = 10 gives its four foot corners; the crate supported on the terrain at x = 20 its four lower corners,
+  // and with a face set only the corners in it.
+  await Physics.load();
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const engine = scene();
+  const anchor = tagMeshContact(block(engine, [1, 1, 1], [-30, 5, 0]), { name: 'mast', mode: 'fixed' });
+  const post = tagMeshContact(block(engine, [1, 3, 1], [10, 0, 0]), { name: 'post', mode: 'embedded' });
+  const crate = tagMeshContact(faceSetBlock(engine, [1, 1, 1], [20, 0, 0], (c) => (c & 1) === 0), {
+    name: 'crate',
+    mode: 'supported',
+    on: 'terrain',
+  });
+  const bound = bind(world, [anchor, post, crate]);
+  try {
+    const { points } = terrainContactRegion(engine, { radius: 2, merge: 0.25 });
+    assert.deepEqual(
+      points.map(([x, z]) => [x, z]).sort((a, b) => a[0] - b[0] || a[1] - b[1]),
+      [
+        [10, 0],
+        [10, 1],
+        [11, 0],
+        [11, 1],
+        [20, 0],
+        [20, 1],
+      ],
+    );
+  } finally {
+    for (const b of bound) b.dispose();
+  }
+});
+
+/** Gives a code-built block a movable root: its position is the node's translation (what a loaded model's root does). */
+function movable(model) {
+  const m = model.nodes[0].matrix;
+  model.root = {
+    name: model.nodes[0].name,
+    id: model.nodes[0].id,
+    get position() {
+      return { x: m[12], y: m[13], z: m[14] };
+    },
+    setPosition([x, y, z]) {
+      m[12] = x;
+      m[13] = y;
+      m[14] = z;
+    },
+  };
+  return model;
+}
+
+test('seatSceneContacts settles a supported part onto its receiver along gravity before its points are sampled', async () => {
+  await Physics.load();
+  for (const [lift, travel] of [
+    [0.005, 0.005],
+    [0.2, 0.2],
+    [-0.003, -0.003],
+  ]) {
+    using world = new Physics(null, { gravity: [0, -9.81, 0] });
+    const engine = scene();
+    const slab = tagMeshContact(block(engine, [4, 0.1, 4], [-2, -0.1, -2]), { name: 'slab', mode: 'fixed' });
+    const crate = movable(
+      tagMeshContact(block(engine, [1, 1, 1], [0, lift, 0]), { name: 'crate', mode: 'supported', on: slab, count: 4 }),
+    );
+    const bound = bind(world, [slab, crate]);
+    try {
+      // Floating 5 mm or 20 cm, or sunk 3 mm: the frame check refuses it where it was placed.
+      assert.throws(() => verifyGLTFSceneContacts(engine), /No supported contact for mesh 1/);
+      const moved = seatSceneContacts(crate);
+      assert.ok(Math.abs(moved - travel) < 1e-4, `travel ${moved} for lift ${lift}`);
+      assert.ok(Math.abs(crate.nodes[0].matrix[13]) < 1e-4, `seated at ${crate.nodes[0].matrix[13]}`);
+      assert.equal(verifyGLTFSceneContacts(engine), 2);
+    } finally {
+      for (const b of bound) b.dispose();
+    }
+  }
+  // Out of reach: 1 m above with the default 0.5 m reach, it throws and stays put.
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const engine = scene();
+  const slab = tagMeshContact(block(engine, [4, 0.1, 4], [-2, -0.1, -2]), { name: 'slab', mode: 'fixed' });
+  const crate = movable(tagMeshContact(block(engine, [1, 1, 1], [0, 1, 0]), { name: 'crate', mode: 'supported', on: slab }));
+  const bound = bind(world, [slab, crate]);
+  try {
+    assert.throws(() => seatSceneContacts(crate), /No supported part of mesh 1 meets its receiver within 0.5 m along gravity/);
+    assert.equal(crate.nodes[0].matrix[13], 1);
+    assert.equal(seatSceneContacts(crate, { maxDistance: 1.5 }) > 0.99, true);
+  } finally {
+    for (const b of bound) b.dispose();
+  }
+});
+
+test('seatSceneContacts seats a part supported on the terrain onto the drawn ground, by bisection along gravity', async () => {
+  await Physics.load();
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const engine = scene();
+  // Ground at 0.3 m; the crate placed 0.12 m above it.
+  using terrain = bindTerrainContacts(engine, { drawnHeightAt: () => 0.3 }, { holes: false, spacing: 0.01 });
+  const crate = movable(
+    tagMeshContact(block(engine, [1, 1, 1], [0, 0.42, 0]), { name: 'crate', mode: 'supported', on: 'terrain', count: 4 }),
+  );
+  const bound = bind(world, [crate]);
+  try {
+    assert.throws(() => verifyGLTFSceneContacts(engine), /No supported contact for mesh 0/);
+    const moved = seatSceneContacts(crate);
+    assert.ok(Math.abs(moved - 0.12) < 1e-4, `travel ${moved}`);
+    assert.equal(verifyGLTFSceneContacts(engine), 1);
   } finally {
     for (const b of bound) b.dispose();
   }

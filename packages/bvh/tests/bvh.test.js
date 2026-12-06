@@ -251,6 +251,22 @@ test('closestPointToPoint matches brute force, with and without maxDistance', ()
   console.log(`closestPointToPoint: ${cases} points`);
 });
 
+test('closestPointToPoint: a zero-area triangle on an edge never wins the tie with the face beside it', () => {
+  // A square's two faces and a sliver (two corners of the edge x = 1 and its middle) an exporter left on that edge, the
+  // sliver first. A point past the edge is as close to the sliver as to the face: the face, which has a normal, wins
+  // (scene-contacts castToSurface took no face from the sliver and dropped a touching vertex; review C5).
+  const positions = Float32Array.of(0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0, 0.5);
+  for (const indices of [Uint32Array.of(1, 4, 2, 0, 1, 2, 0, 2, 3), Uint32Array.of(0, 1, 2, 1, 4, 2, 0, 2, 3)]) {
+    const bvh = MeshBVH.build({ positions, indices });
+    for (const point of [[1.001, 0, 0.5], [1.001, 0.0005, 0.25], [1.002, -0.0005, 0.75]]) {
+      const hit = bvh.closestPointToPoint(point, { maxDistance: 0.01 });
+      assert.ok(hit, JSON.stringify(point));
+      const f = 3 * hit.faceIndex;
+      assert.deepEqual([...indices.subarray(f, f + 3)].includes(4), false, `face ${hit.faceIndex} for ${point}`);
+    }
+  }
+});
+
 test('intersectsSphere and intersectsBox (oriented) match brute force', () => {
   let spheres = 0,
     boxes = 0,

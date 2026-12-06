@@ -56,6 +56,8 @@ function element(doc, buffers, index, i) {
     view = doc.bufferViews?.[a?.bufferView],
     data = buffers[view?.buffer];
   if (!a || !view || !data) return undefined;
+  // A row past the accessor's count would read the next attribute's floats in an interleaved view.
+  if (!(Number.isInteger(i) && i >= 0 && i < a.count)) return undefined;
   const n = { SCALAR: 1, VEC3: 3, VEC4: 4 }[a.type],
     size = { 5126: 4, 5122: 2, 5120: 1 }[a.componentType];
   if (!n || !size) return undefined;
@@ -156,11 +158,19 @@ export function convertContactPoints(doc, parts = {}, fabrics = [], buffers = []
   // A supported tag set whose baked directions do not bear down (within 60 degrees of gravity) is held against its
   // receiver: attached (FORMAT.md, Contact intent). Judged before the points are dropped, at the node's world pose and
   // each instance row's; a row the binary cannot be read for is a problem, never a guess.
-  const settle = (tags, linears, label) => {
+  // An instanced node has one mode for all its rows (the loader's rule), so rows that bear down beside rows held
+  // sideways cannot both be right: that is a problem naming the sideways rows, never a guess.
+  const settle = (tags, linears, label, quiet = false) => {
     if (tags['margo:contact'] !== 'supported' || tags['margo:contactPoints'] === undefined) return;
     if (linears.some((l) => !l))
       return report.problems.push(`${label}: its instance rotation cannot be read to judge which way it bears`);
-    if (!linears.some((l) => bearsDown(tags, l))) (tags['margo:contact'] = 'attached'), report.attached.push(label);
+    const bears = linears.map((l) => bearsDown(tags, l));
+    if (!bears.some(Boolean)) return (tags['margo:contact'] = 'attached'), report.attached.push(label);
+    const sideways = bears.flatMap((b, i) => (b ? [] : [i]));
+    if (sideways.length && !quiet)
+      report.problems.push(
+        `${label}: instance rows ${sideways.join(', ')} are held sideways while the others bear down; one instanced object has one mode, so move those rows to an object of their own (attached)`,
+      );
   };
   for (const [index, node] of nodes.entries()) {
     const instancing = node.extensions?.EXT_mesh_gpu_instancing?.attributes;
@@ -173,40 +183,16 @@ export function convertContactPoints(doc, parts = {}, fabrics = [], buffers = []
       return q && s ? mul3(linear, trs3(q, s)) : undefined;
     };
     const rows = instancing && count ? Array.from({ length: count }, (_, i) => row(i)) : [linear];
-    for (const tags of tagsOf(node)) settle(tags, rows, node.name ?? `node ${index}`);
-    for (const r of node.extras?.margo?.contact?.instances ?? [])
-      if (record(r?.properties))
-        settle(r.properties, [row(r.instance ?? 0)], `${node.name ?? `node ${index}`} instance ${r.instance ?? 0}`);
-  }
-  // A part cannot be held by what it holds: receivers that lead back to the part (a glass held by its own wine) leave the
-  // whole loop with nothing under it, so every one of them misses at the frame check. A loop is a problem, never a guess.
-  const held = new Map(),
-    key = (name, instance) => `${name}${instance === undefined ? '' : ` instance ${instance}`}`;
-  for (const node of nodes) {
-    const rows = (node.extras?.margo?.contact?.instances ?? []).filter((r) => record(r?.properties));
-    const sets = rows.length
-      ? rows.map((r) => [r.properties, r.instance ?? 0])
-      : tagsOf(node).map((t) => [t, undefined]);
-    for (const [tags, instance] of sets)
-      if (
-        ['supported', 'attached'].includes(tags['margo:contact']) &&
-        typeof tags['margo:contactTarget'] === 'string' &&
-        tags['margo:contactTargetModel'] === undefined
-      )
-        held.set(key(node.name, instance), key(tags['margo:contactTarget'], tags['margo:contactTargetInstance']));
-  }
-  const reported = new Set();
-  for (const start of held.keys()) {
-    const path = [];
-    for (let at = start; held.has(at) && !path.includes(at) && !reported.has(at); at = held.get(at)) path.push(at);
-    const end = held.get(path.at(-1)),
-      loop = path.indexOf(end);
-    if (loop < 0) continue;
-    const cycle = path.slice(loop);
-    cycle.forEach((k) => reported.add(k));
-    report.problems.push(
-      `${cycle.join(' -> ')} -> ${end}: each is held by the next, so nothing holds them; give one a receiver outside the loop`,
-    );
+    const listed = (node.extras?.margo?.contact?.instances ?? []).filter((r) => record(r?.properties));
+    // With rows of its own, the rows say which way each bears and are reported once, below.
+    for (const tags of tagsOf(node)) settle(tags, rows, node.name ?? `node ${index}`, listed.length > 0);
+    for (const r of listed)
+      settle(r.properties, [row(r.instance ?? 0)], `${node.name ?? `node ${index}`} instance ${r.instance ?? 0}`);
+    const modes = new Set(listed.map((r) => r.properties['margo:contact']));
+    if (modes.has('supported') && modes.has('attached'))
+      report.problems.push(
+        `${node.name ?? `node ${index}`}: instance rows ${listed.filter((r) => r.properties['margo:contact'] === 'attached').map((r) => r.instance ?? 0).join(', ')} are held sideways while the others bear down; one instanced object has one mode, so move those rows to an object of their own (attached)`,
+      );
   }
   for (const node of nodes) {
     for (const tags of tagsOf(node)) if (toIntent(tags)) report.nodes++;
@@ -221,6 +207,62 @@ export function convertContactPoints(doc, parts = {}, fabrics = [], buffers = []
       if (!Object.keys(contact).length) delete node.extras.margo.contact;
       if (!Object.keys(node.extras.margo).length) delete node.extras.margo;
     }
+  }
+  // A part cannot be held by what it holds: receivers that lead back to the part (a glass held by its own wine) leave the
+  // whole loop with nothing under it, so every one of them misses at the frame check. Judged after the points are dropped
+  // and per-point receiver lists folded, so a list of receivers counts each one. A part rests when any of its receivers
+  // is outside the parts it leads to (another model, the terrain, a part with no supported or attached tags); the parts
+  // left over are held only by each other, and each loop among them is a problem, never a guess.
+  const sets = new Map(),
+    rowsOf = new Map(),
+    key = (name, instance) => `${name}${instance === undefined ? '' : ` instance ${instance}`}`;
+  for (const node of nodes) {
+    const rows = (node.extras?.margo?.contact?.instances ?? []).filter((r) => record(r?.properties));
+    const list = rows.length
+      ? rows.map((r) => [r.properties, r.instance ?? 0])
+      : tagsOf(node).map((t) => [t, undefined]);
+    for (const [tags, instance] of list) {
+      if (!['supported', 'attached'].includes(tags['margo:contact'])) continue;
+      const k = key(node.name, instance);
+      const n = Math.max(1, ...TARGET_KEYS.map((t) => (Array.isArray(tags[t]) ? tags[t].length : 1))),
+        at = (t, i) => (Array.isArray(tags[t]) ? tags[t][i] : tags[t]);
+      const on = Array.from({ length: n }, (_, i) =>
+        at('margo:contactTargetModel', i) === undefined && typeof at('margo:contactTarget', i) === 'string'
+          ? { name: at('margo:contactTarget', i), instance: at('margo:contactTargetInstance', i) }
+          : null,
+      );
+      sets.set(k, on);
+      (rowsOf.get(node.name) ?? rowsOf.set(node.name, []).get(node.name)).push(k);
+    }
+  }
+  // A target with an instance is that row (or the object's own tags, which hold for every row); without one, an
+  // instanced receiver is every row of it.
+  const receivers = (r) =>
+    r === null
+      ? [null]
+      : r.instance !== undefined
+        ? [sets.has(key(r.name, r.instance)) ? key(r.name, r.instance) : sets.has(key(r.name)) ? key(r.name) : null]
+        : (rowsOf.get(r.name) ?? [null]);
+  const edges = new Map([...sets].map(([k, on]) => [k, on.flatMap(receivers)]));
+  const rests = new Set();
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [k, to] of edges)
+      if (!rests.has(k) && to.some((t) => t === null || !edges.has(t) || rests.has(t))) rests.add(k), (grew = true);
+  }
+  const reported = new Set();
+  for (const start of edges.keys()) {
+    if (rests.has(start) || reported.has(start)) continue;
+    // Every part that does not rest has a receiver that does not rest either: follow those to the loop.
+    const path = [];
+    let end = start;
+    while (!path.includes(end) && !reported.has(end)) path.push(end), (end = edges.get(end).find((t) => !rests.has(t)));
+    path.forEach((k) => reported.add(k));
+    if (!path.includes(end)) continue;
+    const cycle = path.slice(path.indexOf(end));
+    report.problems.push(
+      `${cycle.join(' -> ')} -> ${end}: each is held by the next, so nothing holds them; give one a receiver outside the loop`,
+    );
   }
   const holder = (index) => {
     const own = tagsOf(nodes[index])[0];

@@ -111,6 +111,8 @@ export function jointOptions(_arg0: JointDef, notes?: string[]): Pick<GenericOpt
 
 export function placeGLTFOnSupport(model: PBRModel, receiver: PhysicsCollider, options: GLTFSupportOptions): ShapeCastHit;
 
+export function seatSceneContacts(model: { root: { name?: string; position: { x: number; y: number; z: number }; setPosition(p: [number, number, number]): unknown } }, options?: { maxDistance?: number }): number;
+
 export function shapeCollider(shape: ImplicitShape, scale: Vec3): {
     collider: ColliderOptions;
     note?: string;

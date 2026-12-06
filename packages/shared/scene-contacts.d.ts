@@ -67,3 +67,11 @@ export function tagMeshContact<M extends object>(mesh: M, options: MeshContactOp
  * again at the current pose and terrain: call it after placing or moving an object or rebuilding the ground.
  */
 export function deriveSceneContacts(engine: Engine): void;
+/**
+ * Seats a placed model along gravity onto what its supported parts bear on (receivers outside the model, or the drawn
+ * terrain), before their contact points are sampled: the root moves by the smallest gap along gravity from any
+ * candidate vertex (its contact face set, else all) found within `maxDistance` above or below it, then
+ * deriveSceneContacts runs. Returns that travel, m (negative lifts the model).
+ * @throws Error when no supported part meets its receiver within `maxDistance` (default 0.5 m).
+ */
+export function seatSceneContacts(model: { root: { name?: string; position: { x: number; y: number; z: number }; setPosition(p: [number, number, number]): unknown } }, options?: { maxDistance?: number }): number;

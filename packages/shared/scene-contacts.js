@@ -140,18 +140,21 @@ export function auditGLTFSceneContacts(engine) {
 
 /**
  * Where a scene's models meet the terrain, before a terrain is bound: the world [x, z] of every contact sample that
- * targets it (`terrain`, the contact terrain's name), within `merge` of each other kept once, as a corridor band region
- * (`@margoengine/terrain/corridor`: discs of `radius`), so a streamed terrain keeps its source grid's ground there at
- * every distance. Read before `bindTerrainContacts`: with a terrain bound its contacts resolve and are not listed.
+ * targets it (`terrain`, the contact terrain's name), and of every part whose contact intent bears on it (embedded, or
+ * supported on the terrain) its ground line (groundLine), within `merge` of each other kept once, as a corridor band
+ * region (`@margoengine/terrain/corridor`: discs of `radius`), so a streamed terrain keeps its source grid's ground
+ * there at every distance. Read before `bindTerrainContacts`: with a terrain bound its contacts resolve and are not listed.
  */
 export function terrainContactRegion(engine, { radius = 2, merge = 0.25, terrain = 'terrain' } = {}) {
   if (!(radius > 0 && Number.isFinite(radius)) || !(merge > 0 && Number.isFinite(merge)))
     throw new RangeError('A terrain contact region needs a radius and a merge distance above 0');
   const points = new Map();
   for (const m of checkSceneContacts(engine, undefined, true).misses) {
-    if (!(m.target === terrain || m.target?.model === terrain) || !m.point) continue;
-    const key = Math.round(m.point[0] / merge) + ',' + Math.round(m.point[2] / merge);
-    if (!points.has(key)) points.set(key, [m.point[0], m.point[2]]);
+    if (!(m.target === terrain || m.target?.model === terrain)) continue;
+    for (const p of m.ground ?? (m.point ? [m.point] : [])) {
+      const key = Math.round(p[0] / merge) + ',' + Math.round(p[2] / merge);
+      if (!points.has(key)) points.set(key, [p[0], p[2]]);
+    }
   }
   return { points: [...points.values()], radius };
 }
@@ -319,6 +322,81 @@ const derivedSamples = new WeakMap(),
 export function deriveSceneContacts(engine) {
   generations.set(engine, (generations.get(engine) ?? 0) + 1);
 }
+/**
+ * Seats a placed model onto what its supported parts bear on, along gravity, before their points are sampled
+ * (packages/blender/FORMAT.md, What the engine derives): the gap along gravity from each candidate vertex of each of
+ * its `supported` parts with intent (its contact face set, else all) to its receivers outside the model (drawn faces no
+ * steeper than 60 degrees, facing the vertex) or to the drawn terrain, searched `maxDistance` (default 0.5 m) above and
+ * below the vertex; the model's root moves along gravity by the smallest, so the first vertex to meet its receiver rests
+ * on it, as scatter's grounding sets a root on its ground. Then deriveSceneContacts. Returns the travel along gravity,
+ * m (negative lifts it). Moving parts and parts on receivers in the same model are left to their own intent.
+ * @throws Error naming the model when no supported part meets a receiver within `maxDistance`.
+ */
+export function seatSceneContacts(model, { maxDistance = 0.5 } = {}) {
+  if (!(maxDistance > 0 && Number.isFinite(maxDistance))) throw new RangeError('Seating needs a maxDistance above 0 m');
+  const engine = model?.engine; // a PBRModel keeps its engine (protected in its type)
+  if (!engine || !model.root?.setPosition) throw new TypeError('seatSceneContacts needs a loaded model with its engine');
+  const { obligations, scene } = checkSceneContacts(engine, undefined, true, true);
+  const { terrain } = scene;
+  let best = Infinity,
+    down = null;
+  for (const obligation of obligations) {
+    const { records, intent, target } = obligation;
+    if (obligation.model !== model || intent.mode !== 'supported' || intent.travel) continue;
+    const g = records[0].physics.gravity,
+      glen = Math.hypot(...g);
+    down = glen > 0 ? g.map((v) => v / glen) : [0, -1, 0];
+    const onTerrain = !Array.isArray(target) && target?.model === (terrain?.name ?? 'terrain');
+    if (onTerrain && !terrain) continue;
+    const receivers = onTerrain ? [] : receiversOf(obligation, scene);
+    if (typeof receivers === 'string') continue;
+    // Receivers in the same model move with it; only those outside it set the seat.
+    const drawn = receivers.flatMap(({ target: t, records: rs }) => (t.model !== undefined && scene.names.get(t.model) !== model ? rs : []));
+    for (const r of records)
+      for (let v = 0; v < r.positions.length / 3; v++) {
+        if (r.contactFaces && !r.contactFaces[v]) continue;
+        const p = [r.positions[3 * v], r.positions[3 * v + 1], r.positions[3 * v + 2]],
+          origin = p.map((x, k) => x - maxDistance * down[k]);
+        if (onTerrain) {
+          // The smallest cast that meets the drawn ground (on ground no steeper than 60 degrees), by bisection.
+          if (!terrain.witness(origin, down, 2 * maxDistance) || terrain.slopeAt?.(p[0], p[2]) > 60) continue;
+          let lo = 0,
+            hi = 2 * maxDistance;
+          while (hi - lo > 1e-5) {
+            const mid = (lo + hi) / 2;
+            if (terrain.witness(origin, down, mid)) hi = mid;
+            else lo = mid;
+          }
+          best = Math.min(best, hi - maxDistance);
+          continue;
+        }
+        for (const rr of drawn)
+          for (const c of rr.body.colliders) {
+            const hit = r.physics.raycastCollider(c, origin, down, { maxDistance: 2 * maxDistance, solid: false });
+            if (
+              hit &&
+              contactWitnessFacesSource(hit.normal, down) &&
+              -dot3(hit.normal, down) >= STEEPEST &&
+              hitsPosedSurface(rr, origin, down, 2 * maxDistance)
+            )
+              best = Math.min(best, hit.distance - maxDistance);
+          }
+      }
+  }
+  if (!(best < Infinity))
+    throw Error(`No supported part of ${model.root.name || 'the model'} meets its receiver within ${maxDistance} m along gravity`);
+  // Along gravity in the root's parent frame.
+  const travel = down.map((x) => x * best),
+    parentId = engine.store.parents?.[model.root.id] ?? -1,
+    parent = parentId >= 0 ? model.root.scene?.meshes.get(parentId)?.matrix : undefined,
+    inverse = parent ? invertMatrix(parent) : undefined;
+  if (parent && !inverse) throw Error('Seating: the parent transform of the root is singular');
+  const local = inverse ? [0, 1, 2].map((i) => inverse[i] * travel[0] + inverse[4 + i] * travel[1] + inverse[8 + i] * travel[2]) : travel;
+  const { x, y, z } = model.root.position;
+  model.root.setPosition([x + local[0], y + local[1], z + local[2]]);
+  deriveSceneContacts(engine);
+  return best;
+}
 /** Seating windows (packages/blender/FORMAT.md): each derived point lies 2 mm inside its check's window. */
 const SEAT = 0.001,
   EMBED_SEAT = 0.002,
@@ -478,7 +556,11 @@ function sweepTravel({ model, records, intent, mesh, node, instanced }, scene, c
     if (!(len > 0)) return false;
     const dir = d.map((x) => x / len),
       origin = q.map((v, k) => v - contactWitnessBack * dir[k]);
+    // A point on its guide's edge, where the exact cast rounds to either side of it, holds as at the frame check: its
+    // witness segment passes a facing face within the float32 tolerance (witnessTouchesFacingSurface, KB-CONTACT-EDGE1).
+    const edge = (rs) => rs.some((rr) => witnessTouchesFacingSurface(rr, origin, dir, contactWitnessDistance));
     return guides.some(({ records: rs }) =>
+      edge(rs) ||
       rs.some((rr) =>
         rr.body.colliders.some((col) => {
           const hit = c.record.physics.raycastCollider(col, origin, dir, {
@@ -496,6 +578,26 @@ function sweepTravel({ model, records, intent, mesh, node, instanced }, scene, c
     );
   };
   return candidates.filter((c) => poses.every((m) => holds(c, m)));
+}
+/**
+ * A part's ground line before any terrain is drawn: its candidate vertices (the contact face set, else all), world xyz,
+ * that stand within the embedding band (0.5 m) of its lowest along gravity: where an embedded or terrain-supported part
+ * will meet the ground, for terrainContactRegion. Instance rows each give their own.
+ */
+function groundLine({ records }) {
+  const g = records[0].physics.gravity,
+    glen = Math.hypot(...g),
+    down = glen > 0 ? g.map((v) => v / glen) : [0, -1, 0];
+  let deepest = -Infinity;
+  const each = (visit) => {
+    for (const r of records)
+      for (let v = 0; v < r.positions.length / 3; v++)
+        if (!r.contactFaces || r.contactFaces[v]) visit([r.positions[3 * v], r.positions[3 * v + 1], r.positions[3 * v + 2]]);
+  };
+  each((p) => (deepest = Math.max(deepest, dot3(p, down))));
+  const out = [];
+  each((p) => dot3(p, down) >= deepest - GROUND_EMBED_MAX && out.push(p));
+  return out;
 }
 /**
  * The contact points of an intent without points, from the drawn geometry, its pose and its receiver (packages/blender/
@@ -527,7 +629,10 @@ function deriveSamples(obligation, scene) {
   const candidates = [];
   for (const r of records) {
     const P = r.positions,
+      faces = r.contactFaces,
       add = (local, direction, target) => {
+        // Only the contact face set bears, when the asset declares one (margo:contactFaces, _MARGO_CONTACT).
+        if (faces && !faces[local]) return;
         const local3 = mode === 'embedded' ? direction : localContactDirection(r.matrix, direction);
         if (local3)
           candidates.push({
@@ -551,6 +656,7 @@ function deriveSamples(obligation, scene) {
       continue;
     }
     for (let local = 0; local < P.length / 3; local++) {
+      if (faces && !faces[local]) continue;
       const p = [P[3 * local], P[3 * local + 1], P[3 * local + 2]];
       if (mode === 'embedded') {
         if (
@@ -647,7 +753,8 @@ function nearestReceiverGap(obligation, scene) {
   const drawn = receivers.flatMap(({ records: rs }) => rs),
     why = [0, 0, 0, 0, 0];
   let best = null,
-    near = 0;
+    near = 0,
+    outside = 0;
   for (const r of obligation.records) {
     const P = r.positions,
       n = P.length / 3,
@@ -665,6 +772,10 @@ function nearestReceiverGap(obligation, scene) {
           }
       if (!close) continue;
       near++;
+      if (r.contactFaces && !r.contactFaces[v]) {
+        outside++;
+        continue;
+      }
       if (!supported) {
         if (drawn.some((rr) => onFaces(p, rr).length)) why[4]++;
         continue;
@@ -692,15 +803,18 @@ function nearestReceiverGap(obligation, scene) {
       why[stage]++;
     }
   }
+  const faces = outside ? `${outside} of ${near} vertices within 3 mm of it lie outside its contact face set; ` : '';
   const text = !near
     ? 'no vertex lies within 3 mm of it'
-    : supported
+    : outside === near
+      ? `all ${near} vertices within 3 mm of it lie outside its contact face set`
+      : faces + (supported
       ? `of ${near} vertices within 3 mm of it, the cast along gravity misses it for ${why[0]}, meets its underside for ${why[1]}, a face steeper than 60 degrees for ${why[2]} and a collider face that is not drawn for ${why[3]}`
-      : `${why[4]} of ${near} vertices within 3 mm of it lie on a drawn face of it`;
+      : `${why[4]} of ${near} vertices within 3 mm of it lie on a drawn face of it`);
   return best && { gap: +best.gap.toFixed(5), receiver: best.receiver, why: text };
 }
 
-function checkSceneContacts(engine, elapsed, audit) {
+function checkSceneContacts(engine, elapsed, audit, collect = false) {
   if (!engine?.scene?.meshes || !engine.store?.hidden) throw Error('No Margo scene for frame collision verification');
   if (elapsed !== undefined && (!Number.isFinite(elapsed) || elapsed < 0)) throw Error('Invalid physical frame time');
   // Each slot through the registry: one it did not define (a forged map seeded before any package loaded) throws.
@@ -892,6 +1006,7 @@ function checkSceneContacts(engine, elapsed, audit) {
     surfaces++;
   }
   if (!surfaces) throw Error('No physical surfaces verified on this frame');
+  if (collect) return { obligations, scene: { models, names, keys, terrain, engine } };
   if (ground) fixed.add(ground);
   function connect(receiver, dependent) {
     let dependents = supportedBy.get(receiver);
@@ -912,10 +1027,13 @@ function checkSceneContacts(engine, elapsed, audit) {
             (obligation.target?.model !== undefined && obligation.target.model === (terrain?.name ?? 'terrain'))
               ? null
               : nearestReceiverGap(obligation, { models, names, keys });
+          const onGround =
+            !terrain && (intent.mode === 'embedded' || (!Array.isArray(obligation.target) && obligation.target?.model === 'terrain'));
           miss({
             name,
             mode: intent.mode,
             target: obligation.target,
+            ...(onGround ? { ground: groundLine(obligation) } : {}),
             gap: near?.gap ?? null,
             message: `No ${intent.mode} contact for ${name}: ${found}${near ? ` (${near.why}); its nearest vertex is ${near.gap} m from ${near.receiver}` : ''}`,
           });

@@ -1085,6 +1085,7 @@ export {
   terrainContactRegion,
   tagMeshContact,
   deriveSceneContacts,
+  seatSceneContacts,
   type SceneContactMiss,
   type MeshContactOptions,
 } from '../../shared/scene-contacts.js';

@@ -6,6 +6,37 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-06: contact intent ignored its face set, sampled a part where it was dropped, and the terrain region missed it (KB-CONTACT-INTENT-REST1, gltf/shared)
+
+- **Repro:** `node --test packages/gltf/test/mesh-contacts.test.js`. A block whose `margo:contactFaces` (exported as
+  `_MARGO_CONTACT`) holds only two of its four foot corners derived points at all four; a crate placed 5 mm above its
+  slab, 20 cm above it or 3 mm into it had no point and no way to settle; `terrainContactRegion` listed nothing for a
+  part with intent before a terrain was bound, so a streamed terrain could move the ground under it. (The travel sweep and
+  LOD members inheriting their group's intent landed earlier, in the same test file and margo-tags.test.js.)
+- **Cause:** the first landing derived points from every vertex of the drawn pose of a part already on its receiver
+  (`packages/shared/scene-contacts.js` `deriveSamples`): `bindGLTFCollisionSurfaces` never read the face-set attribute,
+  nothing moved a part onto its receiver before sampling, and the region read only points already derived.
+- **Fix:** `packages/gltf/src/collision-surfaces.ts` reads `_MARGO_CONTACT` per vertex (a short attribute throws);
+  `deriveSamples` and the audit's nearest-gap reason keep to the set; `seatSceneContacts(model, { maxDistance })` moves
+  the model's root along gravity by the smallest gap from its supported parts to their receivers outside it or the drawn
+  terrain, then re-derives; `terrainContactRegion` gives the ground line (vertices within 0.5 m of the lowest along
+  gravity) of an embedded or terrain-supported part with no terrain yet.
+
+### Fixed 2026-12-06: six contact review findings (C1 to C6, review of 2026-12-06 04:20; tools/shot, shared, bvh)
+
+- **Repro:** `node --test tests/contact-intent.test.js packages/gltf/test/mesh-contacts.test.js packages/bvh/tests/bvh.test.js`.
+- **C1, C2:** the converter's receiver-loop check ran before per-point receiver lists were folded and keyed parts by node
+  only, so a loop through a list, or one instance resting on another of the same node, was missed or reported falsely. It
+  now runs after the folding, resolves receivers per instance row, and a fixpoint keeps parts that rest.
+- **C3:** an instanced node whose rows mixed supported and attached modes was converted, though the loader refuses it;
+  the converter now names the rows and says to move them to an object of their own.
+- **C4:** `element()` read past an accessor's count when its buffer was longer; it now returns nothing there.
+- **C5:** `closestPointToPoint` let a zero-area triangle on an edge win a tie with the real face, giving a meaningless
+  normal; a real face now wins a tie within 1e-9 m (Ericson, *Real-Time Collision Detection*, 2004, section 5.1.5).
+- **C6:** the travel sweep kept a sliding part's last points only where the cast along gravity met the guide, so points
+  ending on its edge were dropped though the frame check accepts them there; the sweep now uses the frame check's edge
+  witness too.
+
 ### Fixed 2026-12-06: openings in a deck read the sea's surface, not the green water standing on the deck (KB-SEA-DECKFLOOD1, physics)
 
 - **Repro:** `node --test packages/physics/tests/coupling/seakeeping-deck-flooding.test.js`. A box held with its deck
@@ -28863,18 +28894,6 @@ voxel path tracer is excluded on this hardware (hardware check).
   files with LF endings over the CRLF working copies; the content is the same.
 - **Fix:** write generated files only when their normalised content changes, and skip the kernel step in an `--only`
   build that does not name a kernel package.
-
-### Open: contact intent is derived for supported, attached and embedded parts only (KB-CONTACT-INTENT-REST1)
-
-- **Repro:** export a part with `margo:contactFaces` (packages/blender/FORMAT.md, Contact intent): the face set is not
-  read, and the part is not seated onto its ground before sampling. (Landed: the travel sweep,
-  packages/gltf/test/mesh-contacts.test.js; LOD members inheriting their group's intent,
-  packages/gltf/test/margo-tags.test.js.)
-- **Cause:** the first engine landing derives points from the drawn pose of a part already placed on its receiver
-  (packages/shared/scene-contacts.js `deriveSamples`); the face-set vertex attribute, the travel sweep, seating by
-  scatter's grounding and LOD inheritance are the next pieces of the same work, with the Blender add-on's intent UI and
-  export gate and the `margo:contactPoints` converter.
-- **Fix:** build them in that order in scene-contacts.js and `@margoengine/gltf` margo-tags, each with a known-defect test.
 
 ### Open: Last Train explainer and graphics-page meshes have no physical owner yet (KB-LT-EXPLAINER-CONTACT1)
 

@@ -234,7 +234,11 @@ test('a supported part whose baked directions do not bear down (held sideways) b
   chunk.set(data, 8);
   const { bytes, report } = convertFile(writeGLB(json, chunk), {});
   assert.deepEqual(report.attached, ['Frame', 'Bench instance 0']);
-  assert.deepEqual(report.problems, []);
+  // One instanced object has one mode (the loader refuses rows of two): its row held sideways beside a row that bears
+  // down is a problem naming the row, reported once (KB review C3).
+  assert.deepEqual(report.problems, [
+    'Bench: instance rows 0 are held sideways while the others bear down; one instanced object has one mode, so move those rows to an object of their own (attached)',
+  ]);
   const out = parse(bytes).nodes;
   assert.deepEqual(
     out.map((n) => n.extras['margo:contact']),
@@ -243,6 +247,29 @@ test('a supported part whose baked directions do not bear down (held sideways) b
   assert.deepEqual(
     out[3].extras.margo.contact.instances.map((r) => r.properties['margo:contact']),
     ['attached', 'supported'],
+  );
+  // The same with the tags on the object alone, no rows of its own: it was left supported with no problem.
+  const bare = structuredClone(json);
+  delete bare.nodes[3].extras.margo;
+  const { report: plain } = convertFile(writeGLB(bare, chunk), {});
+  assert.deepEqual(plain.attached, ['Frame']);
+  assert.deepEqual(plain.problems, [
+    'Bench: instance rows 0 are held sideways while the others bear down; one instanced object has one mode, so move those rows to an object of their own (attached)',
+  ]);
+  // A row past the rotation accessor's count is not read from the bytes after it (C4): a problem, never a guess.
+  const past = structuredClone(json);
+  past.nodes[3].extras.margo.contact.instances[1].instance = 5;
+  // Another attribute's 96 bytes follow the rotations in the same buffer, as in an interleaved or packed view.
+  past.buffers[0].byteLength = past.bufferViews[0].byteLength = 128;
+  const long = new Uint8Array(8 + 128);
+  new DataView(long.buffer).setUint32(0, 128, true);
+  new DataView(long.buffer).setUint32(4, 0x004e4942, true);
+  long.set(data, 8);
+  long.set(new Uint8Array(new Float32Array(24).fill(0.5).buffer), 8 + 32);
+  const { report: over } = convertFile(writeGLB(past, long), {});
+  assert.ok(
+    over.problems.some((p) => /Bench instance 5: its instance rotation cannot be read/.test(p)),
+    over.problems.join('; '),
   );
   // An instanced row whose rotation cannot be read is a problem, never a guess.
   const { report: unread } = convertFile(writeGLB(json, Uint8Array.from([64, 0, 0, 0, 0x42, 0x49, 0x4e, 0x00])), {});
@@ -294,4 +321,34 @@ test('receivers that lead back to the part (a glass held by its own wine) are a 
     ],
   };
   assert.deepEqual(convertContactPoints(chain).problems, []);
+  // C1: the builder's per-point receiver lists (one entry a point) are judged once folded, so the loop is still found;
+  // and a part on two receivers rests when one of them does.
+  const points = (target) => ({
+    'margo:contact': 'attached',
+    'margo:contactTarget': [target, target],
+    'margo:contactPoints': [0, 0, 0, 0, -1, 0, 1, 0, 0, 0, -1, 0],
+  });
+  assert.deepEqual(convertContactPoints({ nodes: [{ name: 'Glass', extras: points('Wine') }, { name: 'Wine', extras: points('Glass') }] }).problems, [
+    'Glass -> Wine -> Glass: each is held by the next, so nothing holds them; give one a receiver outside the loop',
+  ]);
+  const two = {
+    nodes: [
+      { name: 'Glass', extras: { ...points('Wine'), 'margo:contactTarget': ['Wine', 'Table'] } },
+      { name: 'Wine', extras: points('Glass') },
+      { name: 'Table', extras: { 'margo:contact': 'fixed' } },
+    ],
+  };
+  assert.deepEqual(convertContactPoints(two).problems, []);
+  // C2: a receiver named without an instance is every row of an instanced object, so a loop through it is found.
+  const shelf = {
+    nodes: [
+      rows('Bottle', 'Shelf'),
+      { name: 'Shelf', extras: tag('Bottle') },
+      { name: 'Table', extras: { 'margo:contact': 'fixed' } },
+    ],
+  };
+  for (const row of shelf.nodes[0].extras.margo.contact.instances) row.properties = tag('Shelf');
+  assert.deepEqual(convertContactPoints(shelf).problems, [
+    'Bottle instance 0 -> Shelf -> Bottle instance 0: each is held by the next, so nothing holds them; give one a receiver outside the loop',
+  ]);
 });

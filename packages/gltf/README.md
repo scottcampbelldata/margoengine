@@ -2371,6 +2371,29 @@ for (const mesh of [table, block, label]) bindGLTFCollisionSurfaces(mesh, world)
 console.log(verifyGLTFSceneContacts(engine)); // 3 surfaces, each on its receiver
 ```
 
+A contact face set (`margo:contactFaces`, exported as the vertex attribute `_MARGO_CONTACT`, 1 inside the set) limits the derived points to its vertices: a seat's cushion bears and its frame does not. An audit names a part whose vertices near the receiver all lie outside its set. `seatSceneContacts(model, { maxDistance })` seats a placed model before its points are sampled: it finds the gap along gravity from each candidate vertex of its `supported` parts to their receivers outside the model (faces no steeper than 60 degrees, facing the vertex) or to the drawn terrain (by bisection), searched `maxDistance` (default 0.5 m) above and below, moves the root by the smallest so the first vertex to meet its receiver rests on it, the way scatter grounds an instance, and calls `deriveSceneContacts`. It returns the travel in metres (negative lifts a sunk model) and throws when nothing is within reach. Before any terrain is bound, `terrainContactRegion` lists an embedded or terrain-supported part with intent by its ground line, its vertices within 0.5 m of its lowest along gravity.
+
+```js
+import { Engine } from '@margoengine/core';
+import { boxGeometry, applyMatrix4 } from '@margoengine/geometry';
+import { Material, createMesh } from '@margoengine/materials';
+import { Physics } from '@margoengine/physics';
+import { bindGLTFCollisionSurfaces, seatSceneContacts, tagMeshContact, verifyGLTFSceneContacts } from '@margoengine/gltf/physics';
+
+const engine = await Engine.create(document.querySelector('canvas'));
+const at = (geometry, x, y, z) => applyMatrix4(geometry, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1]);
+const oak = new Material({ color: '#8a6a48' });
+const floor = tagMeshContact(createMesh(engine, at(boxGeometry(4, 0.1, 4), 0, -0.05, 0), oak), { name: 'floor', mode: 'fixed' });
+const crate = createMesh(engine, boxGeometry(1, 1, 1), oak);
+crate.root.setPosition([0, 0.53, 0]); // dropped 3 cm above the floor
+tagMeshContact(crate, { name: 'crate', mode: 'supported', on: floor });
+await Physics.load();
+const world = new Physics(null);
+for (const mesh of [floor, crate]) bindGLTFCollisionSurfaces(mesh, world);
+console.log(seatSceneContacts(crate)); // 0.03: moved down onto the floor
+console.log(verifyGLTFSceneContacts(engine)); // 2
+```
+
 The scene and support checks certify the pose they receive. Two certified poses can have an intersecting joint path between them. The [rotating-arm regression](test/support-placement.test.js) places a seated arm clear of a 5 mm wall at both ends of a frame and uses `Physics.shapeCastNonlinear` to find the earlier impact from its rigid convex proxy. That cast is a separate physics query. The glTF checks currently have no automatic sweep over arbitrary skinned bone paths.
 
 ### Authored granular media

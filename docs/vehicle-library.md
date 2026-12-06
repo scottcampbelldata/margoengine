@@ -73,6 +73,9 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
    runtime can show, and the audit and export gate test mixed LOD states.
 2. Contact intent, the rest (KB-CONTACT-INTENT-REST1): travel sweep for moving parts, LOD members inherit from LOD0,
    contact face sets, seating on the ground before sampling, `terrainContactRegion` reads intent.
+   Status (2026-12-06): done. Face sets are read from `_MARGO_CONTACT`, `seatSceneContacts` seats a part along gravity
+   before sampling, and `terrainContactRegion` gives the ground line of a part with intent
+   (packages/gltf/test/mesh-contacts.test.js); the sweep and LOD inheritance landed before.
 3. Joints as data: doors, windows, hatches, flaps, rudders, wheels and props are declared joints in the asset. The
    converter writes them into existing assets.
    Status (2026-12-06): `@margoengine/gltf/scene` `JointRig` binds every declared travel (no axis, hinge point or range
