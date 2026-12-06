@@ -38,7 +38,10 @@ export function rootMotionJoint(animation: Animator['animation']): number {
   if (!(far > 0)) return -1;
   let best = -1;
   for (const [node, distance] of moved)
-    if (distance >= far * 0.99 && (best === -1 || depth(node) < depth(best) || (depth(node) === depth(best) && node < best)))
+    if (
+      distance >= far * 0.99 &&
+      (best === -1 || depth(node) < depth(best) || (depth(node) === depth(best) && node < best))
+    )
       best = node;
   return best;
 }

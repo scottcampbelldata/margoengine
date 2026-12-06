@@ -263,7 +263,9 @@ export class TerrainStream implements EnginePlugin {
       // The tiles on the band's source grid (KB-CONTACT-BANDLATTICE1): between its samples the rings smooth it.
       origin =
         band?.spacing && band.origin && Array.isArray(given)
-          ? given.map((v, k) => band.origin![k] + Math.floor((v - band.origin![k]) / band.spacing! + 1e-9) * band.spacing!)
+          ? given.map(
+              (v, k) => band.origin![k] + Math.floor((v - band.origin![k]) / band.spacing! + 1e-9) * band.spacing!,
+            )
           : given;
     if (
       !(o.tileSize > 0 && Number.isFinite(Math.fround(o.tileSize))) ||
@@ -287,8 +289,13 @@ export class TerrainStream implements EnginePlugin {
     if (o.far !== undefined && (typeof o.far?.plan !== 'function' || typeof o.far.bind !== 'function'))
       throw new TypeError('Invalid terrain stream far ring; pass terrainFar(...) from @margoengine/terrain/far.');
     const c = o.corridor;
-    if (c !== undefined && (typeof c?.bind !== 'function' || typeof c.heightAt !== 'function' || typeof c.contains !== 'function'))
-      throw new TypeError('Invalid terrain stream corridor; pass corridorBand(...) from @margoengine/terrain/corridor.');
+    if (
+      c !== undefined &&
+      (typeof c?.bind !== 'function' || typeof c.heightAt !== 'function' || typeof c.contains !== 'function')
+    )
+      throw new TypeError(
+        'Invalid terrain stream corridor; pass corridorBand(...) from @margoengine/terrain/corridor.',
+      );
     this.#o = o;
     this.tileOrigin = [origin[0], origin[1]];
     const near = { tileSize: o.tileSize, tileTexels: o.tileTexels, window: o.window ?? 4 },
@@ -454,7 +461,8 @@ export class TerrainStream implements EnginePlugin {
           const h = this.heightAt(qx + s[0], qz + s[2]);
           return h === undefined ? undefined : h - s[1];
         },
-        (qx, qz) => catmullRomHeight(this.heights, n, this.origin, (n - 1) * spacing, qx + s[0], qz + s[2]) * scale + offset,
+        (qx, qz) =>
+          catmullRomHeight(this.heights, n, this.origin, (n - 1) * spacing, qx + s[0], qz + s[2]) * scale + offset,
       );
     // In the band its own triangles are drawn (the rings are cut there); where no ring draws ground, nothing is.
     const h = corridorHeightAt(
@@ -547,10 +555,21 @@ export class TerrainStream implements EnginePlugin {
     const timeout = this.#o.settleTimeout ?? 120_000,
       limit = new AbortController(),
       timer = setTimeout(() => {
-        const waiting = (this.#far ? [['near', this.#near], ['far', this.#far]] as const : [['near', this.#near]] as const)
-          .flatMap(([ring, window]) =>
-            window.pending().map(({ tile, state, error }) => `${ring} tile ${tile.join(',')} ${state}${error ? ` (last load: ${error instanceof Error ? error.message : String(error)})` : ''}`),
-          );
+        const waiting = (
+          this.#far
+            ? ([
+                ['near', this.#near],
+                ['far', this.#far],
+              ] as const)
+            : ([['near', this.#near]] as const)
+        ).flatMap(([ring, window]) =>
+          window
+            .pending()
+            .map(
+              ({ tile, state, error }) =>
+                `${ring} tile ${tile.join(',')} ${state}${error ? ` (last load: ${error instanceof Error ? error.message : String(error)})` : ''}`,
+            ),
+        );
         limit.abort(
           new MargoError(
             'timeout',
@@ -582,7 +601,9 @@ export class TerrainStream implements EnginePlugin {
       // Wait for the next load to finish, a retry to come due or 200 ms, then follow, schedule and upload again.
       await new Promise<void>((resolve, reject) => {
         const abort = () => (clearTimeout(poll), this.#ticks.delete(tick), reject(signal!.reason)),
-          tick = () => (clearTimeout(poll), this.#ticks.delete(tick), signal?.removeEventListener('abort', abort), resolve()),
+          tick = () => (
+            clearTimeout(poll), this.#ticks.delete(tick), signal?.removeEventListener('abort', abort), resolve()
+          ),
           poll = setTimeout(tick, SETTLE_POLL_MS);
         signal?.addEventListener('abort', abort, { once: true });
         this.#ticks.add(tick);

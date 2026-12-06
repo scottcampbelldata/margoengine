@@ -32,7 +32,11 @@ for (const count of [303, 457]) {
     assert.ok(state.samara.angularVelocity[1] > 0 && state.samara.position[1] < 5.22);
     assert.ok(Math.abs(state.grounded.position[1] - state.groundedRadius) < 64 * Number.EPSILON);
     assert.equal(state.grounded.velocity[1], 0);
-    for (const [threads, shared] of [[1, true], [2, true], [4, true]]) {
+    for (const [threads, shared] of [
+      [1, true],
+      [2, true],
+      [4, true],
+    ]) {
       const actual = await followFalling(count, threads, shared);
       assert.equal(actual.accepted.state.snapshot.hash, state.snapshot.hash);
       assert.deepEqual(actual.accepted.state, state);
@@ -46,13 +50,19 @@ for (const count of [303, 457]) {
 }
 
 test('AERO-05 native helper failures name the correction and loading preserves the AbortSignal reason', async () => {
-  await assert.rejects(FallingSolver.load({ threads: 3 }), { code: 'unsupported', message: /Choose 1, 2 or 4.*#falling/ });
+  await assert.rejects(FallingSolver.load({ threads: 3 }), {
+    code: 'unsupported',
+    message: /Choose 1, 2 or 4.*#falling/,
+  });
   const reason = new Error('cancel mixed flight');
-  await assert.rejects(FallingSolver.load({ threads: 4, signal: AbortSignal.abort(reason) }), (error) => error === reason);
+  await assert.rejects(
+    FallingSolver.load({ threads: 4, signal: AbortSignal.abort(reason) }),
+    (error) => error === reason,
+  );
   using rejected = await FallingSolver.load({ threads: 2 });
   const plain = new PhysicsWorld({ rate: { num: 60, den: 1 }, memory: worldMemory(false) });
-  assert.throws(
-    () => plain.add(rejected, { bodies: [{ kind: 'sphere', diameter: 0.01, mass: 0.001 }] }),
-    { code: 'unsupported', message: /Use shared world memory.*#falling/ },
-  );
+  assert.throws(() => plain.add(rejected, { bodies: [{ kind: 'sphere', diameter: 0.01, mass: 0.001 }] }), {
+    code: 'unsupported',
+    message: /Use shared world memory.*#falling/,
+  });
 });

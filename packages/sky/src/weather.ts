@@ -1011,7 +1011,9 @@ function validate(o: WeatherOptions): void {
   if (o.intensity !== undefined) number(o.intensity, 'intensity', 0, 1);
   if (o.rainRate !== undefined) number(o.rainRate, 'rainRate', 0, 300);
   if (o.rainFrom !== undefined && (typeof o.rainFrom !== 'object' || typeof o.rainFrom?.rainRateAt !== 'function'))
-    throw new TypeError('Weather rainFrom must be an object with rainRateAt(position); pass VolumetricClouds or similar');
+    throw new TypeError(
+      'Weather rainFrom must be an object with rainRateAt(position); pass VolumetricClouds or similar',
+    );
   if (o.fadeSeconds !== undefined) number(o.fadeSeconds, 'fadeSeconds', 0, 3600);
   if (o.radius !== undefined) number(o.radius, 'radius', 2, 200);
   if (o.height !== undefined) number(o.height, 'height', 2, 200);
@@ -1846,8 +1848,7 @@ export class Weather implements EnginePlugin {
           : (o.particles ?? d.particles),
       count = Math.ceil(perVolume * this.level * share);
     if (count === 0) return;
-    const
-      wind = o.wind ?? [0, 0],
+    const wind = o.wind ?? [0, 0],
       snow = kind === 'snow',
       rainRate = o.rainFrom ? this.rateNow : o.rainRate,
       fall = snow ? SNOWFLAKE_FALL_COEFFICIENT : rainFall(rainRate),

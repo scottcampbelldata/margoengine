@@ -139,9 +139,13 @@ test('loadLibraryAsset loads every part through the given loader, together, and 
         ? { ok: true, json: async () => ({ root_gltf: [1, 2, 3] }) }
         : { ok: false, status: 404 };
   const loaded = [];
-  const asset = await loadLibraryAsset('/lib/c14-hydro-chain/', async (url) => (loaded.push(url), { url, asset: { doc: {} } }), {
-    fetch,
-  });
+  const asset = await loadLibraryAsset(
+    '/lib/c14-hydro-chain/',
+    async (url) => (loaded.push(url), { url, asset: { doc: {} } }),
+    {
+      fetch,
+    },
+  );
   assert.equal(asset.id, 'c14-hydro-chain');
   assert.deepEqual(
     asset.models.map((m) => m.url),
@@ -163,36 +167,68 @@ test('loadLibraryAsset loads every part through the given loader, together, and 
 
 test('loadLibraryAsset holds every part to the library asset rule, excusing only declared exceptions', async () => {
   const manifest = (extra = {}) => ({ format: 'margo-asset', version: 1, id: 'coach', parts: ['coach.glb'], ...extra });
-  const serve = (m) => async (url) => (url.endsWith('asset.json') ? { ok: true, json: async () => m } : { ok: false, status: 404 });
-  const baked = async () => ({ asset: { doc: { nodes: [{ name: 'door', extras: { 'margo:contactPoints': [0, 0, 0, 0, -1, 0] } }] } } });
+  const serve = (m) => async (url) =>
+    url.endsWith('asset.json') ? { ok: true, json: async () => m } : { ok: false, status: 404 };
+  const baked = async () => ({
+    asset: { doc: { nodes: [{ name: 'door', extras: { 'margo:contactPoints': [0, 0, 0, 0, -1, 0] } }] } },
+  });
   // A finding fails the load with its code, the part and the node.
-  await assert.rejects(loadLibraryAsset('/lib/coach/', baked, { fetch: serve(manifest()) }), (error) =>
-    error.code === 'asset-rule' && /coach\.glb: door: 'margo:contactPoints' bakes contact points/.test(error.message));
+  await assert.rejects(
+    loadLibraryAsset('/lib/coach/', baked, { fetch: serve(manifest()) }),
+    (error) =>
+      error.code === 'asset-rule' && /coach\.glb: door: 'margo:contactPoints' bakes contact points/.test(error.message),
+  );
   // A part with no document to read fails closed rather than passing unchecked.
-  await assert.rejects(loadLibraryAsset('/lib/coach/', async () => 'opaque', { fetch: serve(manifest()) }), { code: 'asset-rule-unchecked' });
+  await assert.rejects(
+    loadLibraryAsset('/lib/coach/', async () => 'opaque', { fetch: serve(manifest()) }),
+    { code: 'asset-rule-unchecked' },
+  );
   // A declared exception names its gap row and is reported back.
   const excused = { code: 'asset-contact-points', node: 'door', gap: 'KB-CONTACT-INTENT-REST1' };
   const asset = await loadLibraryAsset('/lib/coach/', baked, { fetch: serve(manifest({ exceptions: [excused] })) });
   assert.deepEqual(asset.exceptions, [excused]);
   // An exception by tag covers that tag on every node.
   const byTag = { code: 'asset-contact-points', what: 'margo:contactPoints', gap: 'KB-CONTACT-INTENT-REST1' };
-  assert.equal((await loadLibraryAsset('/lib/coach/', baked, { fetch: serve(manifest({ exceptions: [byTag] })) })).models.length, 1);
+  assert.equal(
+    (await loadLibraryAsset('/lib/coach/', baked, { fetch: serve(manifest({ exceptions: [byTag] })) })).models.length,
+    1,
+  );
   // A stale exception fails, and one without a gap row is refused.
   await assert.rejects(
-    loadLibraryAsset('/lib/coach/', async () => ({ asset: { doc: {} } }), { fetch: serve(manifest({ exceptions: [excused] })) }),
+    loadLibraryAsset('/lib/coach/', async () => ({ asset: { doc: {} } }), {
+      fetch: serve(manifest({ exceptions: [excused] })),
+    }),
     /matches nothing; remove it/,
   );
-  assert.throws(() => parseAssetManifest(manifest({ exceptions: [{ code: 'asset-contact-points', node: 'door' }] })), /gap row/);
-  assert.throws(() => parseAssetManifest(manifest({ exceptions: [{ code: 'asset-contact-points', gap: 'KB-X' }] })), /a node or a what/);
+  assert.throws(
+    () => parseAssetManifest(manifest({ exceptions: [{ code: 'asset-contact-points', node: 'door' }] })),
+    /gap row/,
+  );
+  assert.throws(
+    () => parseAssetManifest(manifest({ exceptions: [{ code: 'asset-contact-points', gap: 'KB-X' }] })),
+    /a node or a what/,
+  );
 });
 
 test('a manifest carries checked library metadata: kind, rail fields, licence, imperfection seed and certification', async () => {
   const { RAIL_KINDS, MAINTENANCE_PRESETS, ASSET_LICENCES } = await import('@margoengine/scenes/library');
   const coach = {
-    format: 'margo-asset', version: 1, id: 'rhb-coach', parts: ['coach.glb'],
+    format: 'margo-asset',
+    version: 1,
+    id: 'rhb-coach',
+    parts: ['coach.glb'],
     meta: {
-      kind: 'coach', class: 'B 2251', power: 'none', era: [1929, 1960], region: 'CH', owner: 'RhB', gauge: 'metre',
-      coupler: 'buffers-chain', skins: ['green', 'red'], tags: ['alpine', 'wooden-seats'], spec: 'rail-spec.json',
+      kind: 'coach',
+      class: 'B 2251',
+      power: 'none',
+      era: [1929, 1960],
+      region: 'CH',
+      owner: 'RhB',
+      gauge: 'metre',
+      coupler: 'buffers-chain',
+      skins: ['green', 'red'],
+      tags: ['alpine', 'wooden-seats'],
+      spec: 'rail-spec.json',
       source: { title: 'Coach', author: 'A. Maker', url: 'https://x.test/coach', licence: 'CC-BY-4.0' },
       imperfection: { seed: 4026531840, maintenance: 'fair', serviceYears: 12 },
       certification: { result: 'pass', engine: 'abcdef1', date: '2026-12-06T00:00:00Z' },
@@ -203,9 +239,15 @@ test('a manifest carries checked library metadata: kind, rail fields, licence, i
   assert.equal(m.meta.spec, 'lib/rhb-coach/rail-spec.json');
   assert.deepEqual(m.meta.era, [1929, 1960]);
   assert.ok(Object.isFrozen(m.meta) && Object.isFrozen(m.meta.tags));
-  assert.ok(RAIL_KINDS.includes('caboose') && MAINTENANCE_PRESETS.includes('museum') && ASSET_LICENCES.includes('CC0-1.0'));
+  assert.ok(
+    RAIL_KINDS.includes('caboose') && MAINTENANCE_PRESETS.includes('museum') && ASSET_LICENCES.includes('CC0-1.0'),
+  );
   assert.equal(parseAssetManifest({ ...hydro, meta: { kind: 'prop' } }, 'f').meta.kind, 'prop');
-  const refused = (meta, field) => assert.throws(() => parseAssetManifest({ ...coach, meta: { ...coach.meta, ...meta } }), new RegExp(`meta\.${field}`));
+  const refused = (meta, field) =>
+    assert.throws(
+      () => parseAssetManifest({ ...coach, meta: { ...coach.meta, ...meta } }),
+      new RegExp(`meta\.${field}`),
+    );
   refused({ kind: 'Coach' }, 'kind');
   refused({ era: [1960, 1929] }, 'era');
   refused({ gauge: -1 }, 'gauge');

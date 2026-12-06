@@ -829,7 +829,10 @@ const unit = (v: number, label: string, min: number, max: number, open = false):
  * (dt x 4 at most 1), and at least a 10,000th of it, the schedule's limit. The 600th alone gave 1 to 6 s steps past a
  * 600 s life, which the schedule refuses (over 1 s) and the drag overshoots (KB-VFX-SMOKELIFE1).
  */
-export function prewarmSchedule(prewarm: boolean | number | undefined, lifetime: number): { prewarm: number; step: number } {
+export function prewarmSchedule(
+  prewarm: boolean | number | undefined,
+  lifetime: number,
+): { prewarm: number; step: number } {
   const seconds = typeof prewarm === 'number' ? Math.min(prewarm, lifetime) : lifetime;
   return { prewarm: seconds, step: Math.max(seconds / 10000, Math.min(0.25, Math.max(0.1, seconds / 600))) };
 }
@@ -1231,7 +1234,11 @@ export class Smoke implements EnginePlugin {
       // https://doi.org/10.1017/S0022112007006854), and the plume's sigma_w is about three times the jet's
       // (KB-VFX-SMOKEGPU1).
       jet = roof
-        ? ceilingJetSpeed(this.heat() / 0.7, Math.max(headroom, radius), half === Infinity ? Math.max(headroom, radius) : Math.max(half, radius))
+        ? ceilingJetSpeed(
+            this.heat() / 0.7,
+            Math.max(headroom, radius),
+            half === Infinity ? Math.max(headroom, radius) : Math.max(half, radius),
+          )
         : 0;
     for (let k = 0; k < SAMPLES; k++) {
       plumeRise((k / (SAMPLES - 1)) ** spacing * this.lifetime, flux, wind, radius, stability, p, ambient, breakup);
@@ -1249,10 +1256,10 @@ export class Smoke implements EnginePlugin {
           ? Math.min(1000, jet / w0)
           : 0
         : p.broken
-        ? w0 > 0
-          ? Math.min(1000, ambient / (PLUME_TURBULENCE * w0))
-          : 0
-        : this.speed[k]!;
+          ? w0 > 0
+            ? Math.min(1000, ambient / (PLUME_TURBULENCE * w0))
+            : 0
+          : this.speed[k]!;
       this.eddies[k] = Math.min(1000, 1 / Math.max(this.size[k]!, 1e-3));
       // The share still drawn: the filling count over the puffs a column width of path holds, rate x 2 b / |v|, never
       // rising with age (a retired puff stays retired). Under a roof the layer keeps every puff.
@@ -1262,8 +1269,15 @@ export class Smoke implements EnginePlugin {
       const along = Math.hypot(p.speed, wind),
         before = k > 0 ? this.survive[k - 1]! : 1,
         share =
-          roof || retire <= 0 ? 1 : along > 0 ? Math.min(1, (fill * along) / (rate * 2 * this.size[k]! * radius)) ** retire : before;
-      this.survive[k] = Math.min(before, Math.max(share, dilutedOpacity(this.born, this.size[k]! / this.size[0]!, dilution)));
+          roof || retire <= 0
+            ? 1
+            : along > 0
+              ? Math.min(1, (fill * along) / (rate * 2 * this.size[k]! * radius)) ** retire
+              : before;
+      this.survive[k] = Math.min(
+        before,
+        Math.max(share, dilutedOpacity(this.born, this.size[k]! / this.size[0]!, dilution)),
+      );
     }
     // A puff keeps its soot as it grows (dilutedOpacity), and a survivor takes the retired puffs' cover: puffs lie at
     // random, so the share of a sight line's light let through is exp(-lambda alpha) for lambda puffs crossing it on
@@ -1279,7 +1293,8 @@ export class Smoke implements EnginePlugin {
       peak = Math.max(peak, this.fade[k]! * opacity);
     }
     this.rgba[3] = peak;
-    for (let k = 0; k < SAMPLES; k++) this.alpha[k] = peak > 0 ? Math.min(1, this.fade[k]! * (this.alpha[k]! / peak)) : 0;
+    for (let k = 0; k < SAMPLES; k++)
+      this.alpha[k] = peak > 0 ? Math.min(1, this.fade[k]! * (this.alpha[k]! / peak)) : 0;
   }
   /**
    * The column now: rise, speed and radius at a puff age of `seconds` for the wind it follows this frame. Under a

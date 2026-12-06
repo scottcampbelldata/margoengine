@@ -51,7 +51,10 @@ export function lodSwitch(
   models: Iterable<{ readonly nodes: readonly Mesh[] }>,
   { distances }: LodSwitchOptions,
 ): LodSwitch {
-  if (!Array.isArray(distances) || !distances.every((d, i) => Number.isFinite(d) && d > 0 && (!i || d > distances[i - 1])))
+  if (
+    !Array.isArray(distances) ||
+    !distances.every((d, i) => Number.isFinite(d) && d > 0 && (!i || d > distances[i - 1]))
+  )
     throw new RangeError('lodSwitch distances must be ascending finite distances above 0, such as [60]');
   const groups: { members: Mesh[]; box: Float32Array }[] = [];
   const { parents } = engineRuntime(instance).store;
@@ -307,7 +310,9 @@ export interface BoundsDocument {
     readonly rotation?: readonly number[];
     readonly scale?: readonly number[];
   }[];
-  readonly meshes?: readonly { readonly primitives: readonly { readonly attributes: { readonly POSITION?: number } }[] }[];
+  readonly meshes?: readonly {
+    readonly primitives: readonly { readonly attributes: { readonly POSITION?: number } }[];
+  }[];
   readonly accessors?: readonly { readonly min?: readonly number[]; readonly max?: readonly number[] }[];
 }
 
@@ -321,7 +326,10 @@ export interface BoundsDocument {
  * const { min, max } = nodeBounds(model.asset.doc, 'CarA_Curtain_L1a');
  * console.log(max[1] - min[1]); // the curtain's drop
  */
-export function nodeBounds(doc: BoundsDocument, name: string): { min: [number, number, number]; max: [number, number, number] } {
+export function nodeBounds(
+  doc: BoundsDocument,
+  name: string,
+): { min: [number, number, number]; max: [number, number, number] } {
   const nodes = doc?.nodes ?? [];
   const start = nodes.findIndex((n) => n?.name === name);
   if (start < 0) throw new RangeError(`nodeBounds: the document has no node named ${name}`);
@@ -333,14 +341,28 @@ export function nodeBounds(doc: BoundsDocument, name: string): { min: [number, n
       [x, y, z, w] = n.rotation ?? [0, 0, 0, 1],
       [sx, sy, sz] = n.scale ?? [1, 1, 1];
     return [
-      (1 - 2 * (y * y + z * z)) * sx, 2 * (x * y + z * w) * sx, 2 * (x * z - y * w) * sx, 0,
-      2 * (x * y - z * w) * sy, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z + x * w) * sy, 0,
-      2 * (x * z + y * w) * sz, 2 * (y * z - x * w) * sz, (1 - 2 * (x * x + y * y)) * sz, 0,
-      tx, ty, tz, 1,
+      (1 - 2 * (y * y + z * z)) * sx,
+      2 * (x * y + z * w) * sx,
+      2 * (x * z - y * w) * sx,
+      0,
+      2 * (x * y - z * w) * sy,
+      (1 - 2 * (x * x + z * z)) * sy,
+      2 * (y * z + x * w) * sy,
+      0,
+      2 * (x * z + y * w) * sz,
+      2 * (y * z - x * w) * sz,
+      (1 - 2 * (x * x + y * y)) * sz,
+      0,
+      tx,
+      ty,
+      tz,
+      1,
     ];
   };
   const mul = (a: number[], b: number[]) =>
-    Array.from({ length: 16 }, (_, i) => [0, 1, 2, 3].reduce((s, k) => s + a[k * 4 + (i % 4)] * b[Math.floor(i / 4) * 4 + k], 0));
+    Array.from({ length: 16 }, (_, i) =>
+      [0, 1, 2, 3].reduce((s, k) => s + a[k * 4 + (i % 4)] * b[Math.floor(i / 4) * 4 + k], 0),
+    );
   const visit = (i: number, m: number[], depth: number) => {
     if (depth > 64) throw new RangeError('nodeBounds: the node tree is deeper than 64; flatten it');
     const n = nodes[i];
@@ -420,12 +442,17 @@ export interface RigTurnOptions {
  */
 export class NodeRig {
   private readonly handles = new Map<string, Mesh[]>();
-  private readonly poses = new Map<string, { position: [number, number, number]; rotation: [number, number, number, number] }>();
+  private readonly poses = new Map<
+    string,
+    { position: [number, number, number]; rotation: [number, number, number, number] }
+  >();
   /** @throws TypeError when a model has no `nodes` list. */
   constructor(models: readonly RigModel[]) {
     for (const model of models) {
       if (!model || !Array.isArray(model.nodes))
-        throw new TypeError('NodeRig needs loaded models, each with its nodes; pass what loadGLTF or loadMargo returned');
+        throw new TypeError(
+          'NodeRig needs loaded models, each with its nodes; pass what loadGLTF or loadMargo returned',
+        );
       for (const node of model.nodes) {
         const name = (node as { name?: string }).name;
         if (!name) continue;
@@ -467,7 +494,10 @@ export class NodeRig {
       rotation = space === 'parent' ? multiplyQuaternions(q, rest.rotation) : multiplyQuaternions(rest.rotation, q);
     let position: [number, number, number] | null = null;
     if (hinge) {
-      const arm = rotateByQuaternion([rest.position[0] - hinge[0], rest.position[1] - hinge[1], rest.position[2] - hinge[2]], q);
+      const arm = rotateByQuaternion(
+        [rest.position[0] - hinge[0], rest.position[1] - hinge[1], rest.position[2] - hinge[2]],
+        q,
+      );
       position = [hinge[0] + arm[0], hinge[1] + arm[1], hinge[2] + arm[2]];
     }
     for (const node of list) {

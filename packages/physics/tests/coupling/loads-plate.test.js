@@ -72,24 +72,37 @@ function fall(spin, position, advance, seconds) {
 
 test("the plate law's defaults are the falling solver's", () => {
   assert.equal(LOADS_PLATE_LAW, PLATE_LAW);
-  assert.deepEqual({ ...PLATE_LAW }, {
-    translationalLift: 1.2,
-    rotationalLift: Math.PI,
-    edgeDrag: 0.4,
-    faceDrag: 2.4,
-    spinDragLinear: 0.2,
-    spinDragQuadratic: 0.2,
-  });
+  assert.deepEqual(
+    { ...PLATE_LAW },
+    {
+      translationalLift: 1.2,
+      rotationalLift: Math.PI,
+      edgeDrag: 0.4,
+      faceDrag: 2.4,
+      spinDragLinear: 0.2,
+      spinDragQuadratic: 0.2,
+    },
+  );
 });
 
 test('the G3 hatch cover flutters as FallingSolver does instead of sliding along its plane (KB-LOADS-PLATEFALL1)', async () => {
   const seconds = 90;
   // Without the plate law: the compact drag keeps the first tilt and slides (the bug's repro, kept as the contrast).
   const bare = hatch({ plate: false });
-  const slid = fall(() => bare.body.angularVelocity[0], () => [...bare.body.position], (f) => bare.world.advance(f), seconds);
+  const slid = fall(
+    () => bare.body.angularVelocity[0],
+    () => [...bare.body.position],
+    (f) => bare.world.advance(f),
+    seconds,
+  );
   // With it.
   const { world, body, loads } = hatch();
-  const ours = fall(() => body.angularVelocity[0], () => [...body.position], (f) => world.advance(f), seconds);
+  const ours = fall(
+    () => body.angularVelocity[0],
+    () => [...body.position],
+    (f) => world.advance(f),
+    seconds,
+  );
   // FallingSolver given the same plate: chord 3.5, span 14.6, thickness 0.0158 in water, the same tilt.
   const falling = await FallingSolver.load();
   const air = {
@@ -104,7 +117,15 @@ test('the G3 hatch cover flutters as FallingSolver does instead of sliding along
   };
   const reference = new PhysicsWorld({ rate: { num: hz, den: 1 }, gravity: [0, -g, 0] }).add(falling, {
     bodies: [
-      { kind: 'plate', mass, chord: 2 * half[2], span: 2 * half[0], thickness: 2 * half[1], angle: tilt, spanDirection: [1, 0, 0] },
+      {
+        kind: 'plate',
+        mass,
+        chord: 2 * half[2],
+        span: 2 * half[0],
+        thickness: 2 * half[1],
+        angle: tilt,
+        spanDirection: [1, 0, 0],
+      },
     ],
     wind: air,
   });
@@ -154,7 +175,8 @@ test("the falling plate's energy changes only by the drag's work", () => {
       t = cross(p, v),
       u = cross(p, t);
     return [0, 1, 2].map((k) => v[k] + 2 * q[3] * t[k] + 2 * u[k]);
-  };  const energy = () => {
+  };
+  const energy = () => {
     const q = body.rotation,
       v = local(q, body.linearVelocity),
       w = local(q, body.angularVelocity);

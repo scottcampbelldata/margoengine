@@ -5,7 +5,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { parseEdit, parseFilm } from '../../../tools/shot/film.mjs';
-import { CAMERA_WINDOWS, CUE_SECONDS, GRAPHIC_SECONDS, cutShots, fullCut, fullCuts, fullEdit, fullFilm } from '../last-train-full.js';
+import {
+  CAMERA_WINDOWS,
+  CUE_SECONDS,
+  GRAPHIC_SECONDS,
+  cutShots,
+  fullCut,
+  fullCuts,
+  fullEdit,
+  fullFilm,
+} from '../last-train-full.js';
 import { storyClockFaults } from '../../../tools/shot/story-clock.mjs';
 import { cueSeconds } from '../../../tools/shot/cue-sheet.mjs';
 
@@ -49,7 +58,8 @@ test('no shot is shorter than 3 s; a film cut runs 4 to 8.5 s unless a card hold
   for (const p of cut.pieces) {
     const length = p.to - p.from;
     assert.ok(length >= 3, `${p.kind} at ${p.from} s runs ${length} s`);
-    if (p.kind === 'film' && !carded(p)) assert.ok(length >= 4 && length <= 8.5 + eps, `film at ${p.from} s runs ${length} s`);
+    if (p.kind === 'film' && !carded(p))
+      assert.ok(length >= 4 && length <= 8.5 + eps, `film at ${p.from} s runs ${length} s`);
   }
 });
 
@@ -68,7 +78,8 @@ test('title and chapter cards stay 10 s at most, and every card lies over film',
 test('no moment of a camera, graphic or explainer is shown twice, and each lies inside its footage', () => {
   const overlap = (list, what) => {
     const sorted = list.toSorted((a, b) => a[0] - b[0]);
-    for (let i = 1; i < sorted.length; i++) assert.ok(sorted[i][0] >= sorted[i - 1][1] - eps, `${what} repeats ${sorted[i][0]} s`);
+    for (let i = 1; i < sorted.length; i++)
+      assert.ok(sorted[i][0] >= sorted[i - 1][1] - eps, `${what} repeats ${sorted[i][0]} s`);
   };
   const byCamera = new Map();
   for (const c of cut.chapters)
@@ -77,7 +88,8 @@ test('no moment of a camera, graphic or explainer is shown twice, and each lies 
   const byFootage = new Map();
   for (const p of cut.pieces.filter((p) => p.kind !== 'film')) {
     byFootage.set(p.footage, [...(byFootage.get(p.footage) ?? []), [p.at, p.at + p.to - p.from]]);
-    if (p.kind === 'graphic') assert.ok(p.at + p.to - p.from <= GRAPHIC_SECONDS[p.footage.slice('last-train-'.length)] + eps);
+    if (p.kind === 'graphic')
+      assert.ok(p.at + p.to - p.from <= GRAPHIC_SECONDS[p.footage.slice('last-train-'.length)] + eps);
   }
   for (const [footage, list] of byFootage) overlap(list, footage);
 });
@@ -85,11 +97,19 @@ test('no moment of a camera, graphic or explainer is shown twice, and each lies 
 test("each shot of the cut is its spans end to end, the shots are the film's chapters in order, and every named camera is one last-train.js has", () => {
   const { cuts } = fullCuts(cut);
   const shots = cutShots(cut);
-  for (const c of shots) assert.ok(Math.abs(cuts[c.name].reduce((s, [a, b]) => s + b - a, 0) - c.seconds) < eps, c.name);
+  for (const c of shots)
+    assert.ok(Math.abs(cuts[c.name].reduce((s, [a, b]) => s + b - a, 0) - c.seconds) < eps, c.name);
   assert.ok(Math.abs(shots.reduce((s, c) => s + c.seconds, 0) - cut.filmSeconds) < eps);
-  assert.deepEqual(shots.map((c) => c.name), shots.map((_, i) => `full-${i}`), 'numbered through the film, as the sound reads them');
+  assert.deepEqual(
+    shots.map((c) => c.name),
+    shots.map((_, i) => `full-${i}`),
+    'numbered through the film, as the sound reads them',
+  );
   // The chapters' spans are the shots' spans, in order.
-  assert.deepEqual(shots.flatMap((c) => c.spans), cut.chapters.flatMap((c) => c.spans));
+  assert.deepEqual(
+    shots.flatMap((c) => c.spans),
+    cut.chapters.flatMap((c) => c.spans),
+  );
   const source = readFileSync(here('last-train.js'), 'utf8');
   for (const camera of Object.keys(CAMERA_WINDOWS)) assert.match(source, new RegExp(`\\n    ${camera}: \\(t`), camera);
 });
@@ -97,27 +117,71 @@ test("each shot of the cut is its spans end to end, the shots are the film's cha
 test('every asset explainer the cut splices in is one the explainer page makes, long enough for what the cut takes', async () => {
   const { EXPLAINERS } = await import('../last-train-explainers.js');
   // Landscape explainers play in the film's valley; only the machine room and the silhouette in the studio.
-  assert.deepEqual(Object.keys(EXPLAINERS).filter((id) => EXPLAINERS[id].where === 'studio'), ['c15-machine-room', 'c16-articulated']);
+  assert.deepEqual(
+    Object.keys(EXPLAINERS).filter((id) => EXPLAINERS[id].where === 'studio'),
+    ['c15-machine-room', 'c16-articulated'],
+  );
   assert.ok(Object.values(EXPLAINERS).every((x) => x.where === 'studio' || x.where === 'valley'));
   for (const p of cut.pieces.filter((p) => p.kind === 'explainer')) {
     const id = p.footage.slice('last-train-'.length);
     assert.ok(EXPLAINERS[id], `${p.explainer} (${id}) is wired`);
-    assert.ok(p.at + p.to - p.from <= EXPLAINERS[id].seconds + eps, `${id} runs ${EXPLAINERS[id].seconds} s, the cut takes to ${p.at + p.to - p.from}`);
+    assert.ok(
+      p.at + p.to - p.from <= EXPLAINERS[id].seconds + eps,
+      `${id} runs ${EXPLAINERS[id].seconds} s, the cut takes to ${p.at + p.to - p.from}`,
+    );
   }
 });
 
 test("C15 ghosts the locomotive's shell and hides only its bogie frames, by train-lod0.glb's own node names", async () => {
   const { C15_HIDE, C15_SHELL, EXPLAINERS, c15Shell } = await import('../last-train-explainers.js');
   // The locomotive's mesh nodes in alpine-railway/train/train-film/train-lod0.glb (2026-12-01).
-  const loco = ['Loco_Body', 'Loco_Bogie_F_geo', 'Loco_Bogie_F_Wheelset1_geo', 'Loco_Bogie_F_Wheelset2_geo', 'Loco_Bogie_R_geo',
-    'Loco_Bogie_R_Wheelset1_geo', 'Loco_Bogie_R_Wheelset2_geo', 'Loco_CabDoor_LF_geo', 'Loco_CabDoor_LR_geo', 'Loco_CabDoor_RF_geo',
-    'Loco_CabDoor_RR_geo', 'Loco_insulator_insulator', 'Loco_louvre_black', 'Loco_louvre_livL', 'Loco_Pantograph_F_Arms_geo',
-    'Loco_Pantograph_F_geo', 'Loco_Pantograph_F_Head_geo', 'Loco_Pantograph_R_Arms_geo', 'Loco_Pantograph_R_geo', 'Loco_Pantograph_R_Head_geo'];
-  assert.deepEqual(loco.filter((n) => C15_SHELL.test(n)), ['Loco_Body', 'Loco_CabDoor_LF_geo', 'Loco_CabDoor_LR_geo', 'Loco_CabDoor_RF_geo', 'Loco_CabDoor_RR_geo', 'Loco_louvre_black', 'Loco_louvre_livL']);
-  assert.deepEqual(loco.filter((n) => C15_HIDE.some((p) => p.test(n))), ['Loco_Bogie_F_geo', 'Loco_Bogie_R_geo']);
+  const loco = [
+    'Loco_Body',
+    'Loco_Bogie_F_geo',
+    'Loco_Bogie_F_Wheelset1_geo',
+    'Loco_Bogie_F_Wheelset2_geo',
+    'Loco_Bogie_R_geo',
+    'Loco_Bogie_R_Wheelset1_geo',
+    'Loco_Bogie_R_Wheelset2_geo',
+    'Loco_CabDoor_LF_geo',
+    'Loco_CabDoor_LR_geo',
+    'Loco_CabDoor_RF_geo',
+    'Loco_CabDoor_RR_geo',
+    'Loco_insulator_insulator',
+    'Loco_louvre_black',
+    'Loco_louvre_livL',
+    'Loco_Pantograph_F_Arms_geo',
+    'Loco_Pantograph_F_geo',
+    'Loco_Pantograph_F_Head_geo',
+    'Loco_Pantograph_R_Arms_geo',
+    'Loco_Pantograph_R_geo',
+    'Loco_Pantograph_R_Head_geo',
+  ];
+  assert.deepEqual(
+    loco.filter((n) => C15_SHELL.test(n)),
+    [
+      'Loco_Body',
+      'Loco_CabDoor_LF_geo',
+      'Loco_CabDoor_LR_geo',
+      'Loco_CabDoor_RF_geo',
+      'Loco_CabDoor_RR_geo',
+      'Loco_louvre_black',
+      'Loco_louvre_livL',
+    ],
+  );
+  assert.deepEqual(
+    loco.filter((n) => C15_HIDE.some((p) => p.test(n))),
+    ['Loco_Bogie_F_geo', 'Loco_Bogie_R_geo'],
+  );
   // Its glass ghosts with it (the GLB's glass primitives sit in Loco_Body and the cab doors), and its shadows are coloured.
-  const glass = [['Loco_Body', 'glass'], ['Loco_Body', 'glass_ws'], ['Loco_Body', 'lens'], ['Loco_CabDoor_RF_geo', 'glass']];
-  for (const [node, material] of glass) assert.ok(c15Shell({ node: { name: node }, material: { name: material } }), `${node} ${material}`);
+  const glass = [
+    ['Loco_Body', 'glass'],
+    ['Loco_Body', 'glass_ws'],
+    ['Loco_Body', 'lens'],
+    ['Loco_CabDoor_RF_geo', 'glass'],
+  ];
+  for (const [node, material] of glass)
+    assert.ok(c15Shell({ node: { name: node }, material: { name: material } }), `${node} ${material}`);
   assert.equal(c15Shell({ node: { name: 'Loco_Pantograph_F_Head_geo' }, material: { name: 'carbon' } }), false);
   assert.equal(EXPLAINERS['c15-machine-room'].shadows?.colored, true);
 });
@@ -161,11 +225,25 @@ test('the cut is whole frames at 24, 25, 30 and 60 fps: every shot, piece, span 
     let exact = 0;
     for (const [k, ch] of c.chapters.entries()) {
       const chapter = CHAPTERS[k];
-      exact += (chapter.lead ? CARD_LEAD : 0) + chapter.rows.reduce((s, row) => s + (row[0] === 'tail' ? row[1] : slotOf(row[0])), 0);
+      exact +=
+        (chapter.lead ? CARD_LEAD : 0) +
+        chapter.rows.reduce((s, row) => s + (row[0] === 'tail' ? row[1] : slotOf(row[0])), 0);
       const edited = c.chapters.slice(0, k + 1).reduce((s, x) => s + x.edit, 0);
-      assert.ok(Math.abs(edited - exact) <= 0.5 / fps + 1e-9, `${fps} fps: chapters to ${ch.name} end at ${edited} s, their slots at ${exact} s`);
+      assert.ok(
+        Math.abs(edited - exact) <= 0.5 / fps + 1e-9,
+        `${fps} fps: chapters to ${ch.name} end at ${edited} s, their slots at ${exact} s`,
+      );
     }
-    const total = CHAPTERS.reduce((s, ch) => s + (ch.lead ? CARD_LEAD : 0) + ch.rows.reduce((t, row) => t + (row[0] === 'tail' ? row[1] : slotOf(row[0])), 0), 0);
-    assert.ok(Math.abs(c.seconds - total) <= 1 / fps + 1e-9, `${fps} fps: the cut runs ${c.seconds} s, its slots ${total} s`);
+    const total = CHAPTERS.reduce(
+      (s, ch) =>
+        s +
+        (ch.lead ? CARD_LEAD : 0) +
+        ch.rows.reduce((t, row) => t + (row[0] === 'tail' ? row[1] : slotOf(row[0])), 0),
+      0,
+    );
+    assert.ok(
+      Math.abs(c.seconds - total) <= 1 / fps + 1e-9,
+      `${fps} fps: the cut runs ${c.seconds} s, its slots ${total} s`,
+    );
   }
 });

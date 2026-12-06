@@ -18,7 +18,8 @@ import { installWorkCount } from './work-count.js';
 export function texelBytes(format) {
   if (/^bc|^etc|^astc/.test(format)) return format.includes('bc1') || format.includes('bc4') ? 0.5 : 1;
   if (/32float|rgba32/.test(format)) return format.startsWith('rgba') ? 16 : format.startsWith('rg') ? 8 : 4;
-  if (/16float|16uint|16sint|16unorm/.test(format)) return format.startsWith('rgba') ? 8 : format.startsWith('rg') ? 4 : 2;
+  if (/16float|16uint|16sint|16unorm/.test(format))
+    return format.startsWith('rgba') ? 8 : format.startsWith('rg') ? 4 : 2;
   // rg8 formats are 2 bytes: the film script this came from tested /^r8/ only and counted them as 4.
   if (/^r8|^rg8|stencil8$/.test(format) && !format.startsWith('rgba')) return format.startsWith('rg8') ? 2 : 1;
   return 4;
@@ -35,12 +36,15 @@ function installTextureCount(source) {
   const create = GPUDevice.prototype.createTexture;
   GPUDevice.prototype.createTexture = function (descriptor) {
     const texture = create.call(this, descriptor);
-    const size = Array.isArray(descriptor.size) ? descriptor.size : [descriptor.size.width, descriptor.size.height ?? 1, descriptor.size.depthOrArrayLayers ?? 1];
+    const size = Array.isArray(descriptor.size)
+      ? descriptor.size
+      : [descriptor.size.width, descriptor.size.height ?? 1, descriptor.size.depthOrArrayLayers ?? 1];
     const [w, h = 1, d = 1] = size,
       mips = descriptor.mipLevelCount ?? 1,
       samples = descriptor.sampleCount ?? 1;
     let bytes = 0;
-    for (let m = 0; m < mips; m++) bytes += Math.max(1, w >> m) * Math.max(1, h >> m) * (descriptor.dimension === '3d' ? Math.max(1, d >> m) : d);
+    for (let m = 0; m < mips; m++)
+      bytes += Math.max(1, w >> m) * Math.max(1, h >> m) * (descriptor.dimension === '3d' ? Math.max(1, d >> m) : d);
     bytes *= bytesPer(descriptor.format) * samples;
     sizes.set(texture, bytes);
     state.bytes += bytes;
@@ -60,7 +64,13 @@ function installTextureCount(source) {
  * and texture memory. Returns a session: `load(query)`, `capture(name, time, options)`, `numbers(path)`,
  * `frameMs(time, frames)`, `sheet(cells, file, { columns })`, `textureMBPeak()`, `adapter` and `close()`.
  */
-export async function openPageFrames({ path, size = [1920, 1080], css = '#controls,#status{display:none!important}', ready = '#viewport[data-ready="true"]', log = console.error } = {}) {
+export async function openPageFrames({
+  path,
+  size = [1920, 1080],
+  css = '#controls,#status{display:none!important}',
+  ready = '#viewport[data-ready="true"]',
+  log = console.error,
+} = {}) {
   const browser = await openBrowser({ startPath: `/${path}`, openPath: '/tools/shot/blank.html', port: 'free' });
   const { page } = browser;
   let failed;
@@ -81,7 +91,16 @@ export async function openPageFrames({ path, size = [1920, 1080], css = '#contro
     throw error;
   }
   const origin = `http://127.0.0.1:${browser.server.config.server.port}`;
-  const frames = (n) => page.evaluate((n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
+  const frames = (n) =>
+    page.evaluate(
+      (n) =>
+        new Promise((r) => {
+          let k = 0;
+          const f = () => (++k >= n ? r() : requestAnimationFrame(f));
+          requestAnimationFrame(f);
+        }),
+      n,
+    );
   return {
     adapter: browser.hardware?.webgpu ?? null,
     page,
@@ -92,7 +111,11 @@ export async function openPageFrames({ path, size = [1920, 1080], css = '#contro
       await Promise.race([page.waitForSelector(ready, { timeout: 300000, state: 'attached' }), failure]);
     },
     /** A value the page computed, read at a dotted path from its global scope (`'showcase.numbers'`), or null. */
-    numbers: (path) => page.evaluate((keys) => keys.reduce((o, k) => (o == null ? o : o[k]), globalThis) ?? null, String(path).split('.')),
+    numbers: (path) =>
+      page.evaluate(
+        (keys) => keys.reduce((o, k) => (o == null ? o : o[k]), globalThis) ?? null,
+        String(path).split('.'),
+      ),
     /**
      * Plays `preRoll` seconds up to `time` at 24 frames a second (so every draw-on, ride and counter is where the shot
      * puts it), holds `time`, waits `settle` frames (streamed ground, scatter rings) and screenshots `<out>/<file>`; with
@@ -132,7 +155,13 @@ export async function openPageFrames({ path, size = [1920, 1080], css = '#contro
       await page.evaluate((time) => window.showcase.apply({ time }), time);
       await frames(20);
       const ms = await page.evaluate(
-        (count) => new Promise((r) => { const t0 = performance.now(); let k = 0; const f = () => (++k >= count ? r((performance.now() - t0) / count) : requestAnimationFrame(f)); requestAnimationFrame(f); }),
+        (count) =>
+          new Promise((r) => {
+            const t0 = performance.now();
+            let k = 0;
+            const f = () => (++k >= count ? r((performance.now() - t0) / count) : requestAnimationFrame(f));
+            requestAnimationFrame(f);
+          }),
         count,
       );
       return Math.round(ms * 10) / 10;
@@ -143,13 +172,17 @@ export async function openPageFrames({ path, size = [1920, 1080], css = '#contro
       const sources = cells.map((c) => ({ name: c.name, time: c.time, png: readFileSync(c.file).toString('base64') }));
       const sheet = await page.evaluate(
         async ({ cells, cols }) => {
-          const cw = 480, ch = 270, rows = Math.ceil(cells.length / cols);
-          const canvas = new OffscreenCanvas(cw * cols, (ch + 22) * rows), g = canvas.getContext('2d');
+          const cw = 480,
+            ch = 270,
+            rows = Math.ceil(cells.length / cols);
+          const canvas = new OffscreenCanvas(cw * cols, (ch + 22) * rows),
+            g = canvas.getContext('2d');
           g.fillStyle = '#111';
           g.fillRect(0, 0, canvas.width, canvas.height);
           for (const [i, c] of cells.entries()) {
             const img = await createImageBitmap(await (await fetch('data:image/png;base64,' + c.png)).blob());
-            const x = (i % cols) * cw, y = Math.floor(i / cols) * (ch + 22);
+            const x = (i % cols) * cw,
+              y = Math.floor(i / cols) * (ch + 22);
             g.drawImage(img, x, y + 22, cw, ch);
             g.fillStyle = '#eee';
             g.font = '15px sans-serif';

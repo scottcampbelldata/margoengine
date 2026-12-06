@@ -833,17 +833,19 @@ export class Physics implements EnginePlugin, BodyOwner {
     if (options.lengthUnit !== undefined) this.lengthUnit = options.lengthUnit;
     if (options.predictionDistance !== undefined) this.world.setPredictionDistance(options.predictionDistance);
     const modifier = options.contactModifier;
-    const world = this.world, view = new ContactModification(world);
+    const world = this.world,
+      view = new ContactModification(world);
     this.hasModifier = !!modifier;
     world.setContactModifier((row) => {
       const columns = world.columns;
-      const first = this.byRow.get(columns.pairA[row]), second = this.byRow.get(columns.pairB[row]);
+      const first = this.byRow.get(columns.pairA[row]),
+        second = this.byRow.get(columns.pairB[row]);
       if (!first || !second) return;
       view.row = row;
       view.colliderA = first;
       view.colliderB = second;
       // Observing geometry alone must not opt a collider into the caller's mutable modifier.
-      if (modifier && ((columns.colliderFlags[first.handle] | columns.colliderFlags[second.handle]) & COLLIDER_MODIFY))
+      if (modifier && (columns.colliderFlags[first.handle] | columns.colliderFlags[second.handle]) & COLLIDER_MODIFY)
         modifier(view);
       this.reportContactGeometry(view);
     });
@@ -1796,26 +1798,38 @@ export class Physics implements EnginePlugin, BodyOwner {
 
   private reportContactGeometry(contact: ContactModification): void {
     const { first, second, contactCount } = contact;
-    const listenersA = this.geometryListeners.get(first), listenersB = this.geometryListeners.get(second);
+    const listenersA = this.geometryListeners.get(first),
+      listenersB = this.geometryListeners.get(second);
     if ((!listenersA && !listenersB) || !contactCount) return;
     const [rotationA, rotationB] = this.kernel.contactCallbackRotations();
     const localNormal = ([x, y, z, w]: Quat): Vec3 => {
       return turn([-x, -y, -z, w], contact.normal);
     };
-    const normalA = localNormal(rotationA), normalB = localNormal(rotationB);
-    const skinA = first.contactSkin(), skinB = second.contactSkin();
+    const normalA = localNormal(rotationA),
+      normalB = localNormal(rotationB);
+    const skinA = first.contactSkin(),
+      skinB = second.contactSkin();
     const points = Array.from({ length: contactCount }, (_, index) => {
       const point = contact.point(index);
-      const anchorA = point.anchorA, anchorB = point.anchorB;
+      const anchorA = point.anchorA,
+        anchorB = point.anchorB;
       for (let axis = 0; axis < 3; axis++) {
         anchorA[axis] -= skinA * normalA[axis];
         anchorB[axis] += skinB * normalB[axis];
       }
-      return Object.freeze({ anchorA: Object.freeze(anchorA), anchorB: Object.freeze(anchorB),
-        distance: point.distance + skinA + skinB });
+      return Object.freeze({
+        anchorA: Object.freeze(anchorA),
+        anchorB: Object.freeze(anchorB),
+        distance: point.distance + skinA + skinB,
+      });
     });
-    const sample = Object.freeze({ first, second, normalA: Object.freeze(normalA), normalB: Object.freeze(normalB),
-      points: Object.freeze(points) });
+    const sample = Object.freeze({
+      first,
+      second,
+      normalA: Object.freeze(normalA),
+      normalB: Object.freeze(normalB),
+      points: Object.freeze(points),
+    });
     listenersA?.forEach(callListener, sample);
     listenersB?.forEach(callListener, sample);
   }

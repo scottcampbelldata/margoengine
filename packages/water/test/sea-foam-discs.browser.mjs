@@ -52,7 +52,9 @@ const draw = async (name, { whitecaps, streaks, view, time }) => {
         const { Water } = await import('/packages/water/dist/index.js');
         const sea = {
           waveComponents(t, out) {
-            rows.forEach(([kx, kz, a, phase], n) => out.set([kx, kz, a, phase - Math.sqrt(9.81 * Math.hypot(kx, kz)) * t], n * 4));
+            rows.forEach(([kx, kz, a, phase], n) =>
+              out.set([kx, kz, a, phase - Math.sqrt(9.81 * Math.hypot(kx, kz)) * t], n * 4),
+            );
             return rows.length;
           },
         };
@@ -79,7 +81,9 @@ const draw = async (name, { whitecaps, streaks, view, time }) => {
     { rows: SEA, whitecaps, streaks, view, time },
   );
   const png = await decodePNG(
-    await page.locator('canvas').screenshot(name ? { path: `test-results/water-sea-foam-discs-${hardware.webgpu.vendor}-${name}.png` } : {}),
+    await page
+      .locator('canvas')
+      .screenshot(name ? { path: `test-results/water-sea-foam-discs-${hardware.webgpu.vendor}-${name}.png` } : {}),
   );
   const luma = new Float64Array(WIDTH * HEIGHT);
   for (let i = 0; i < luma.length; i++)
@@ -141,7 +145,10 @@ try {
   const darkShare = darker / Math.max(1, changed);
   console.log(`stacking: ${changed} pixels changed by the whitecaps, ${(darkShare * 100).toFixed(2)}% of them darker`);
   assert.ok(changed > 2000, `the whitecaps changed only ${changed} pixels`);
-  assert.ok(darkShare < STACK_DARKER, `whitecaps over streaks darken ${(darkShare * 100).toFixed(2)}% of the pixels they change`);
+  assert.ok(
+    darkShare < STACK_DARKER,
+    `whitecaps over streaks darken ${(darkShare * 100).toFixed(2)}% of the pixels they change`,
+  );
   // 2. Edges near the camera: whitecaps alone, against the clear sea.
   let edge = 0,
     cover = 0;

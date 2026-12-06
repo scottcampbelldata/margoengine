@@ -853,7 +853,9 @@ export function stationAddedMass(
   const e = new StationLoads(edges).edges,
     buckets = e.length + 1;
   if (strips.length !== buckets)
-    throw new RangeError(`${strips.length} strips do not match ${buckets} station buckets. Build them with hullStrips.`);
+    throw new RangeError(
+      `${strips.length} strips do not match ${buckets} station buckets. Build them with hullStrips.`,
+    );
   if (!Number.isFinite(waterline)) throw new RangeError('Give the still waterline as a finite body y.');
   if (!(density > 0)) throw new RangeError(`Water density ${density} must be above 0.`);
   const x = new Float64Array(buckets),
@@ -887,7 +889,9 @@ function linearShare(w: Float64Array, x: Float64Array, a: number, b: number): [n
   }
   const det = s0 * s2 - s1 * s1;
   if (!(s0 > 0) || !(det > 1e-12 * s0 * s2))
-    throw new RangeError('The reaction weights need two or more stations with weight. Build them with stationAddedMass.');
+    throw new RangeError(
+      'The reaction weights need two or more stations with weight. Build them with stationAddedMass.',
+    );
   return [(a * s2 - b * s1) / det, (s0 * b - s1 * a) / det];
 }
 
@@ -912,7 +916,9 @@ export function addReaction(
 ): { force: [number, number, number]; torque: [number, number, number] } {
   const buckets = loads.edges.length + 1;
   if (reaction.x.length !== buckets || reaction.vertical.length !== buckets || reaction.horizontal.length !== buckets)
-    throw new RangeError(`The reaction needs ${buckets} words a weight. Build it with stationAddedMass on the same edges.`);
+    throw new RangeError(
+      `The reaction needs ${buckets} words a weight. Build it with stationAddedMass on the same edges.`,
+    );
   const { force: F, torque: T } = totalLoad(loads),
     { x, vertical: wv, horizontal: wh } = reaction;
   let sv = 0,
@@ -929,11 +935,7 @@ export function addReaction(
     twist = -T[0] + y * F[2];
   for (let b = 0; b < buckets; b++) {
     if (!(wv[b]! > 0 || wh[b]! > 0)) continue;
-    loads.addAt(b, [x[b]!, y, 0], [
-      (-F[0] * wv[b]!) / sv,
-      wv[b]! * (c0 + c1 * x[b]!),
-      wh[b]! * (d0 + d1 * x[b]!),
-    ]);
+    loads.addAt(b, [x[b]!, y, 0], [(-F[0] * wv[b]!) / sv, wv[b]! * (c0 + c1 * x[b]!), wh[b]! * (d0 + d1 * x[b]!)]);
     loads.addMoment(b, [(twist * wh[b]!) / sh, 0, 0]);
   }
   return { force: [-F[0], -F[1], -F[2]], torque: [-T[0], -T[1], -T[2]] };

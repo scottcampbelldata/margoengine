@@ -57,11 +57,25 @@ export async function alpsStandShares(
   if (!(Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0))
     throw new RangeError('alpsStandShares: the grid needs a whole width and height of cells.');
   const side = Math.round(world.tileSize / world.resolution),
-    names = ['spruce-band', 'high-band', 'larch-band', 'pine-band', 'warm-weight', 'cool-weight', 'mountain-pine'] as const,
-    w = Object.fromEntries(names.map((n) => [n, new Uint8Array(width * height)])) as Record<(typeof names)[number], Uint8Array>;
+    names = [
+      'spruce-band',
+      'high-band',
+      'larch-band',
+      'pine-band',
+      'warm-weight',
+      'cool-weight',
+      'mountain-pine',
+    ] as const,
+    w = Object.fromEntries(names.map((n) => [n, new Uint8Array(width * height)])) as Record<
+      (typeof names)[number],
+      Uint8Array
+    >;
   for (let tz = 0; tz * side < height && tz < world.tilesZ; tz++)
     for (let tx = 0; tx * side < width && tx < world.tilesX; tx++) {
-      const tile = await world.tile(tx, tz, { layers: ['height', 'slope', 'curvature', 'treeline'], signal: options.signal });
+      const tile = await world.tile(tx, tz, {
+        layers: ['height', 'slope', 'curvature', 'treeline'],
+        signal: options.signal,
+      });
       for (const name of names) {
         const mask = evaluateGraph(graph, name, tile),
           out = w[name];
@@ -270,7 +284,6 @@ export async function coniferStandPlans(
   return plans;
 }
 
-
 /**
  * Plants conifer stands over a measured cover map (see the module header).
  * @throws RangeError for a cover whose size does not match, no candidates, or a share map of the wrong size.
@@ -286,7 +299,8 @@ export async function coniferStandPlans(
  * reach and threw "exclusions and paths need the Scatter reach" on every stand near the line (KB-BIOMES-HEROREACH1).
  */
 export function standPlacementOptions<T extends object>(options: T, reach: number): T & { reach: number } {
-  if (!(Number.isFinite(reach) && reach > 0)) throw new RangeError(`standPlacementOptions: reach must be above 0, not ${reach}`);
+  if (!(Number.isFinite(reach) && reach > 0))
+    throw new RangeError(`standPlacementOptions: reach must be above 0, not ${reach}`);
   return { ...options, reach };
 }
 
@@ -301,8 +315,10 @@ export function standPlacementOptions<T extends object>(options: T, reach: numbe
 export const HERO_BYTES = 1024 ** 3;
 
 /** The bytes core keeps for a geometry: its interleaved vertices (24 a vertex) and its indices (4 each). */
-export const heroGeometryBytes = (g: { readonly positions: ArrayLike<number>; readonly indices: ArrayLike<number> }): number =>
-  (g.positions.length / 3) * 24 + g.indices.length * 4;
+export const heroGeometryBytes = (g: {
+  readonly positions: ArrayLike<number>;
+  readonly indices: ArrayLike<number>;
+}): number => (g.positions.length / 3) * 24 + g.indices.length * 4;
 
 /** The rotation of a column-major 4 x 4 transform with uniform scale `scale`, as a quaternion [x, y, z, w]. */
 export function matrixQuaternion(m: ArrayLike<number>, scale: number): [number, number, number, number] {
@@ -355,7 +371,14 @@ export function spendNearestFirst<T extends { readonly nearest: number }, R exte
 }
 
 export async function plantConiferStands(engine: EngineKernel, options: ConiferStandsOptions): Promise<ConiferStands> {
-  const [{ Geometry, PbrMaterial }, { Scatter }, { scatterPlacements }, conifers, hero, { attachToScatter, bindScatterContacts }] = await Promise.all([
+  const [
+      { Geometry, PbrMaterial },
+      { Scatter },
+      { scatterPlacements },
+      conifers,
+      hero,
+      { attachToScatter, bindScatterContacts },
+    ] = await Promise.all([
       import('@margoengine/core'),
       import('@margoengine/scatter'),
       import('@margoengine/scatter/place'),
@@ -408,7 +431,12 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
       levels,
       reach,
       leaf,
-      shape: { top, crown: Number.isFinite(crown) ? crown : top * 0.3, spread, opacity: leaf.foliage > 0.5 ? 0.85 : 0.35 },
+      shape: {
+        top,
+        crown: Number.isFinite(crown) ? crown : top * 0.3,
+        spread,
+        opacity: leaf.foliage > 0.5 ? 0.85 : 0.35,
+      },
     };
   };
   const attach = (p: Parts, o: ScatterOptions, canopyRings?: Geometry[]) => {
@@ -419,13 +447,17 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
         material: new PbrMaterial({ color: [...s.bark], roughness: 0.92 }),
       }),
       canopy = levels.textures
-        ? Scatter.attach(engine, (canopyRings ?? levels.canopy.map(geometryOf)) as unknown as [Geometry, Geometry, Geometry], {
-            ...standPlacementOptions(o, reach),
-            material: new PbrMaterial({ color: [1, 1, 1], roughness: 0.8, doubleSided: true }),
-            textures: levels.textures,
-            ...(leaf.transmittance ? { leafTransmission: leaf.transmittance } : {}),
-            ...(levels.crown ? { crownLight: levels.crown } : {}),
-          } as ScatterOptions)
+        ? Scatter.attach(
+            engine,
+            (canopyRings ?? levels.canopy.map(geometryOf)) as unknown as [Geometry, Geometry, Geometry],
+            {
+              ...standPlacementOptions(o, reach),
+              material: new PbrMaterial({ color: [1, 1, 1], roughness: 0.8, doubleSided: true }),
+              textures: levels.textures,
+              ...(leaf.transmittance ? { leafTransmission: leaf.transmittance } : {}),
+              ...(levels.crown ? { crownLight: levels.crown } : {}),
+            } as ScatterOptions,
+          )
         : undefined;
     // The per-frame contact check (scatter/contact-check): the trunks stand in the drawn ground, the crowns, placed
     // with the trunks' seed and reach, hang on them.
@@ -479,7 +511,13 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
       let trees = 0,
         nearest = Infinity;
       // Every stand's trees the path passes, from the stands' own CPU placement, each with how near the lens comes.
-      const found: { entry: (typeof planted)[number]; hero: { matrix: Float32Array }; clearing: { center: [number, number]; radius: number; falloff: number }; nearest: number; index: number }[] = [];
+      const found: {
+        entry: (typeof planted)[number];
+        hero: { matrix: Float32Array };
+        clearing: { center: [number, number]; radius: number; falloff: number };
+        nearest: number;
+        index: number;
+      }[] = [];
       for (const entry of planted) {
         const { options: o, band, parts: p } = entry,
           form = p.levels.form,
@@ -489,14 +527,24 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
           within = (x: number, z: number) => {
             const gx = Math.floor(x / CELL),
               gz = Math.floor(z / CELL);
-            for (let i = -span; i <= span; i++) for (let j = -span; j <= span; j++) if (grid.has(`${gx + i},${gz + j}`)) return true;
+            for (let i = -span; i <= span; i++)
+              for (let j = -span; j <= span; j++) if (grid.has(`${gx + i},${gz + j}`)) return true;
             return false;
           },
-          { transforms } = scatterPlacements(standPlacementOptions(o, p.reach) as never, { height, densityMap: { data: band, width: cover.width, height: cover.height }, within }),
-          { heroes, clearings } = heroStand(transforms, path, { reach: form.crownWidth / 2, height: form.height, radius });
+          { transforms } = scatterPlacements(standPlacementOptions(o, p.reach) as never, {
+            height,
+            densityMap: { data: band, width: cover.width, height: cover.height },
+            within,
+          }),
+          { heroes, clearings } = heroStand(transforms, path, {
+            reach: form.crownWidth / 2,
+            height: form.height,
+            radius,
+          });
         for (let k = 0; k < transforms.length; k += 16) {
           trees++;
-          for (const q of path) nearest = Math.min(nearest, Math.hypot(q[0] - transforms[k + 12], q[2] - transforms[k + 14]));
+          for (const q of path)
+            nearest = Math.min(nearest, Math.hypot(q[0] - transforms[k + 12], q[2] - transforms[k + 14]));
         }
         heroes.forEach((hero, i) => {
           let near = Infinity;
@@ -505,34 +553,39 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
         });
       }
       // Built nearest the lens first while the heroes' geometry stays within `bytes` (and their count within `max`).
-      const kept = spendNearestFirst(found, budget, ({ entry, hero, index }) => {
-        const { options: o, parts: p } = entry,
-          form = p.levels.form,
-          x = hero.matrix[12],
-          z = hero.matrix[14],
-          sc = Math.hypot(hero.matrix[4], hero.matrix[5], hero.matrix[6]),
-          one = {
-            ...o,
-            clearings: undefined,
-            paths: undefined,
-            exclusions: undefined,
-            densityMap: undefined,
-            clumps: undefined,
-            center: [x, 0, z],
-            area: [0.01, 0.01],
-            count: 1,
-            // The order the stands found it in, as before the budget: the same hero where every one fits.
-            seed: (o.seed ?? 1) + 1 + index,
-            scale: [sc, sc],
-            maxSlope: 90,
-          } as ScatterOptions,
-          placed = scatterPlacements(one as never, { height }).transforms;
-        if (placed.length !== 16) return { cost: Infinity, h: null, placed: null, one };
-        const near = path.filter((q) => Math.hypot(q[0] - x, q[2] - z) <= (form.crownWidth / 2) * sc + radius),
-          h = coniferHero(p.levels, { focus: heroFocus(near, placed), radius }),
-          cost = [h.twigs, ...h.needles].reduce((sum, g) => sum + heroGeometryBytes(g), 0);
-        return { cost, h, placed, one };
-      }, max);
+      const kept = spendNearestFirst(
+        found,
+        budget,
+        ({ entry, hero, index }) => {
+          const { options: o, parts: p } = entry,
+            form = p.levels.form,
+            x = hero.matrix[12],
+            z = hero.matrix[14],
+            sc = Math.hypot(hero.matrix[4], hero.matrix[5], hero.matrix[6]),
+            one = {
+              ...o,
+              clearings: undefined,
+              paths: undefined,
+              exclusions: undefined,
+              densityMap: undefined,
+              clumps: undefined,
+              center: [x, 0, z],
+              area: [0.01, 0.01],
+              count: 1,
+              // The order the stands found it in, as before the budget: the same hero where every one fits.
+              seed: (o.seed ?? 1) + 1 + index,
+              scale: [sc, sc],
+              maxSlope: 90,
+            } as ScatterOptions,
+            placed = scatterPlacements(one as never, { height }).transforms;
+          if (placed.length !== 16) return { cost: Infinity, h: null, placed: null, one };
+          const near = path.filter((q) => Math.hypot(q[0] - x, q[2] - z) <= (form.crownWidth / 2) * sc + radius),
+            h = coniferHero(p.levels, { focus: heroFocus(near, placed), radius }),
+            cost = [h.twigs, ...h.needles].reduce((sum, g) => sum + heroGeometryBytes(g), 0);
+          return { cost, h, placed, one };
+        },
+        max,
+      );
       (this as { heroSearch: ConiferStands['heroSearch'] }).heroSearch = {
         trees,
         nearest,
@@ -545,7 +598,13 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
         const { stand, options: o, parts: p } = entry;
         stand.stems.dispose();
         stand.canopy?.dispose();
-        entry.options = { ...o, clearings: [...(o.clearings ?? []), ...kept.filter((k) => k.item.entry === entry).map((k) => k.item.clearing)] } as ScatterOptions;
+        entry.options = {
+          ...o,
+          clearings: [
+            ...(o.clearings ?? []),
+            ...kept.filter((k) => k.item.entry === entry).map((k) => k.item.clearing),
+          ],
+        } as ScatterOptions;
         Object.assign(stand, attach(p, entry.options));
       }
       for (const { item, h, placed, one } of kept) {
@@ -561,11 +620,32 @@ export async function plantConiferStands(engine: EngineKernel, options: ConiferS
           // Each part hangs on the hero's one stem instance: the check passes it only where that instance is drawn
           // and grounded, at the same transform, with the whole part within CROWN_REACH of the trunk rings (KB-LT-HERO-CONTACT1).
           place = (mesh: ReturnType<EngineKernel['createMesh']>) =>
-            attachToScatter(mesh.setPosition([m[12], m[13], m[14]]).setScale([sc, sc, sc]).setQuaternion(matrixQuaternion(m, sc)), stems);
-        place(engine.createMesh().setGeometry(geometryOf(h!.twigs)).setMaterial(new PbrMaterial({ color: [...s.bark], roughness: 0.9 })));
+            attachToScatter(
+              mesh.setPosition([m[12], m[13], m[14]]).setScale([sc, sc, sc]).setQuaternion(matrixQuaternion(m, sc)),
+              stems,
+            );
+        place(
+          engine
+            .createMesh()
+            .setGeometry(geometryOf(h!.twigs))
+            .setMaterial(new PbrMaterial({ color: [...s.bark], roughness: 0.9 })),
+        );
         for (const g of h!.needles)
-          place(engine.createMesh().setGeometry(geometryOf(g)).setMaterial(new PbrMaterial({ color: [...p.leaf.albedo], roughness: 0.6, doubleSided: true })));
-        out.push({ species: form.species, age: stand.age, open: stand.open, levels: p.levels, stems, ...(canopy ? { canopy } : {}), shape: p.shape });
+          place(
+            engine
+              .createMesh()
+              .setGeometry(geometryOf(g))
+              .setMaterial(new PbrMaterial({ color: [...p.leaf.albedo], roughness: 0.6, doubleSided: true })),
+          );
+        out.push({
+          species: form.species,
+          age: stand.age,
+          open: stand.open,
+          levels: p.levels,
+          stems,
+          ...(canopy ? { canopy } : {}),
+          shape: p.shape,
+        });
       }
       return kept.length;
     },

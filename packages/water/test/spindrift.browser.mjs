@@ -22,7 +22,9 @@ page.on('console', (m) => {
 });
 const shot = async (name) =>
   decodePNG(
-    await page.locator('canvas').screenshot({ path: `test-results/water-spindrift-${hardware.webgpu.vendor}-${name}.png` }),
+    await page
+      .locator('canvas')
+      .screenshot({ path: `test-results/water-spindrift-${hardware.webgpu.vendor}-${name}.png` }),
   );
 const lit = (png) => {
   let n = 0;
@@ -55,7 +57,9 @@ try {
       }
       const sea = {
         waveComponents(t, out) {
-          rows.forEach(([kx, kz, a, phase], n) => out.set([kx, kz, a, phase - Math.sqrt(9.81 * Math.hypot(kx, kz)) * t], n * 4));
+          rows.forEach(([kx, kz, a, phase], n) =>
+            out.set([kx, kz, a, phase - Math.sqrt(9.81 * Math.hypot(kx, kz)) * t], n * 4),
+          );
           return rows.length;
         },
       };
@@ -147,7 +151,10 @@ try {
   await draw(5, galeSteps, 0);
   const none = sum(await shot('gale-black-sky-none'));
   console.log(`spindrift: ${sum(dark)} under a black sky, ${sum(bright)} under a white one, ${none} with no spray`);
-  assert.ok(sum(bright) - none > (sum(dark) - none) * 1.3, 'Spray under a bright sky is no brighter than under a black one.');
+  assert.ok(
+    sum(bright) - none > (sum(dark) - none) * 1.3,
+    'Spray under a bright sky is no brighter than under a black one.',
+  );
   // Lamps (SpindriftOptions.lamps): a masthead lamp 4 m up between the camera and the spray, under the black dusk sky,
   // lights the drops round it (the shader's lamp loop compiles and runs on the GPU; the terms are spindrift-lamps.test.js).
   await page.evaluate(async () => {

@@ -8,7 +8,6 @@ import assert from 'node:assert/strict';
 import { openBrowser } from '../../../scripts/browser.js';
 import { closeAll } from '../../../scripts/support/shutdown.mjs';
 
-
 const browser = await openBrowser({ startPath: '/tests/modern-game.html', port: 'free' });
 const { page } = browser;
 const rows = (coverage) =>
@@ -59,7 +58,8 @@ if(id.x>=s.x||id.y>=s.y){return;} o[id.y*s.x+id.x]=textureLoad(t,vec2i(id.xy),0)
     const f = new Float32Array(read.getMappedRange().slice(0)),
       mean = (y) => {
         const m = [0, 0, 0];
-        for (let x = 0; x < tex.width; x++) for (let k = 0; k < 3; k++) m[k] += f[(y * tex.width + x) * 4 + k] / tex.width;
+        for (let x = 0; x < tex.width; x++)
+          for (let k = 0; k < 3; k++) m[k] += f[(y * tex.width + x) * 4 + k] / tex.width;
         return m;
       };
     const out = { width: tex.width, height: tex.height, rows: {} };
@@ -77,8 +77,18 @@ try {
   assert.equal(overcast.width, 64);
   const above = overcast.rows[h - 1],
     below = overcast.rows[h];
-  console.log('overcast above', above.map((v) => v.toFixed(4)), 'below', below.map((v) => v.toFixed(4)));
-  console.log('clear above', clear.rows[h - 1].map((v) => v.toFixed(4)), 'below', clear.rows[h].map((v) => v.toFixed(4)));
+  console.log(
+    'overcast above',
+    above.map((v) => v.toFixed(4)),
+    'below',
+    below.map((v) => v.toFixed(4)),
+  );
+  console.log(
+    'clear above',
+    clear.rows[h - 1].map((v) => v.toFixed(4)),
+    'below',
+    clear.rows[h].map((v) => v.toFixed(4)),
+  );
   // Just below the horizon the deck, as just above: no brighter, and no warmer than it (the clear horizon was 1.6
   // times the deck and red over blue 2.0 against 1.0).
   assert.ok(luma(below) <= luma(above) * 1.05, `overcast below ${luma(below)} brighter than above ${luma(above)}`);

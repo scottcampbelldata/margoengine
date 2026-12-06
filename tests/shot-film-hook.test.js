@@ -13,8 +13,12 @@ import { FilmClock } from '../packages/math/dist/clock.js';
 
 await Physics.load();
 // This driver fixture draws through a stand-in page. Actual collision coverage has its own tests.
-beforeEach(() => { globalThis.__margoCheckPhysicalFrame = () => 1; });
-afterEach(() => { delete globalThis.__margoCheckPhysicalFrame; });
+beforeEach(() => {
+  globalThis.__margoCheckPhysicalFrame = () => 1;
+});
+afterEach(() => {
+  delete globalThis.__margoCheckPhysicalFrame;
+});
 const SPEED = 10;
 /** The animation: the body slides along x at 10 m/s. */
 const animation = (t) => [SPEED * t, 1, 0];
@@ -98,7 +102,8 @@ test('the shutter hook gets each sub-frame its share before the frame is drawn (
   let share = null;
   globalThis.__margoShot = {
     queued: 1,
-    get: (name) => (name === 'page.shutter' ? (value, at) => ((share = value), calls.push([value, at.time])) : undefined),
+    get: (name) =>
+      name === 'page.shutter' ? (value, at) => ((share = value), calls.push([value, at.time])) : undefined,
     frame: () => (calls.push(['frame', share]), true),
     settle: async () => {},
   };

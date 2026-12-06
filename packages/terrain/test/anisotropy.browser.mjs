@@ -33,7 +33,9 @@ await runSuite(
     assert.equal(layer, context.hardware?.compat === true, 'the page draws on the device the run asked for');
     assert.ok(bands[0] > 3.3, `far ground keeps its detail across the view: ${bands[0].toFixed(2)} (over 3.3)`);
     assert.ok(bands[1] > 5.7, `middle ground keeps its detail across the view: ${bands[1].toFixed(2)} (over 5.7)`);
-    console.log(`ok terrain anisotropy${layer ? ' (WebGL2 layer)' : ''}: row detail ${bands.map((b) => b.toFixed(2)).join(', ')}`);
+    console.log(
+      `ok terrain anisotropy${layer ? ' (WebGL2 layer)' : ''}: row detail ${bands.map((b) => b.toFixed(2)).join(', ')}`,
+    );
   },
   () => context.close(),
 );

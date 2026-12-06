@@ -52,7 +52,7 @@ export function checkPhysicalFrame(engine, canvasSelector, elapsed, graphicsOnly
     if (!slot) return null;
     if (typeof reference !== 'function') throw Error('Missing the package reference for the ' + name + ' verifier');
     if (slot.value !== reference || slot.writable !== false || slot.configurable !== false || slot.get || slot.set)
-      throw Error('The installed ' + name + ' verifier is not its package\'s own');
+      throw Error('The installed ' + name + " verifier is not its package's own");
     return reference;
   };
   const verify = installed('verify-scene-contacts', own.scene);
@@ -62,8 +62,9 @@ export function checkPhysicalFrame(engine, canvasSelector, elapsed, graphicsOnly
   const verifyScatter = installed('verify-scatter-contacts', own.scatter);
   if (!verifyScatter) throw Error('Missing scatter contact verifier for this scene');
   const verifyWater = installed('verify-production-water', own.water);
-  return Promise.all([verifyScatter(engine), verifyWater ? verifyWater(engine) : 0])
-    .then(([scattered, water]) => solids + scattered + water);
+  return Promise.all([verifyScatter(engine), verifyWater ? verifyWater(engine) : 0]).then(
+    ([scattered, water]) => solids + scattered + water,
+  );
 }
 
 /**
@@ -73,10 +74,14 @@ export function checkPhysicalFrame(engine, canvasSelector, elapsed, graphicsOnly
  */
 export async function checkPhysicalFrameOwned(urls, check, engine, canvasSelector, elapsed, graphicsOnly = false) {
   if (graphicsOnly === true) return check(engine, canvasSelector, elapsed, true);
-  const scene = Symbol.for('margoengine.verify-scene-contacts.v1') in globalThis
-    ? (await import(urls.scene)).verifyGLTFSceneContacts : undefined;
-  const water = Symbol.for('margoengine.verify-production-water.v1') in globalThis
-    ? (await import(urls.water)).verifyProductionWater : undefined;
+  const scene =
+    Symbol.for('margoengine.verify-scene-contacts.v1') in globalThis
+      ? (await import(urls.scene)).verifyGLTFSceneContacts
+      : undefined;
+  const water =
+    Symbol.for('margoengine.verify-production-water.v1') in globalThis
+      ? (await import(urls.water)).verifyProductionWater
+      : undefined;
   // Imported whether or not the page loaded it: the scatter verifier must see every scatter the engine draws.
   const { verifyScatterContacts: scatter } = await import(urls.scatter);
   return check(engine, canvasSelector, elapsed, false, { scene, water, scatter });

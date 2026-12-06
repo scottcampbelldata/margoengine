@@ -119,7 +119,8 @@ function nnls(A, b) {
         if (z[k] <= 0) alpha = Math.min(alpha, x[j] / (x[j] - z[k]));
       });
       passive.forEach((j, k) => (x[j] += alpha * (z[k] - x[j])));
-      for (let k = passive.length - 1; k >= 0; k--) if (x[passive[k]] <= 1e-15) (x[passive[k]] = 0), passive.splice(k, 1);
+      for (let k = passive.length - 1; k >= 0; k--)
+        if (x[passive[k]] <= 1e-15) (x[passive[k]] = 0), passive.splice(k, 1);
     }
   }
   return x;
@@ -146,7 +147,10 @@ function terms(T) {
     b.push(loss / scale);
   }
   const strengths = nnls(rows, b);
-  return { tc, series: times.flatMap((time, k) => (strengths[k] > 0 ? [{ strength: strengths[k] / GINF, time }] : [])) };
+  return {
+    tc,
+    series: times.flatMap((time, k) => (strengths[k] > 0 ? [{ strength: strengths[k] / GINF, time }] : [])),
+  };
 }
 
 function sphere(r, w, h) {
@@ -222,7 +226,10 @@ async function bounce(temps) {
       clear[k] = time > 0 && lowest > 2e-6 ? clear[k] + 1 : 0;
     });
   }
-  assert.ok(clear.every((steps) => steps >= 10), `every ball left the floor (${clear})`);
+  assert.ok(
+    clear.every((steps) => steps >= 10),
+    `every ball left the floor (${clear})`,
+  );
   const out = bodies.map((body) => {
     const v = body.particleVelocities(),
       m = body.masses;
@@ -273,5 +280,8 @@ test("the ball is at least as close to Diani's measurements as their finite elem
     ours = score((T) => bounced.get(T));
   const report = [...bounced].map(([T, e]) => `${T}:${e.toFixed(3)}`).join(' ');
   assert.ok(ours.rms <= theirs.rms, `RMS ${ours.rms.toFixed(4)} against their ${theirs.rms.toFixed(4)} (${report})`);
-  assert.ok(ours.worst <= theirs.worst, `worst ${ours.worst.toFixed(4)} against their ${theirs.worst.toFixed(4)} (${report})`);
+  assert.ok(
+    ours.worst <= theirs.worst,
+    `worst ${ours.worst.toFixed(4)} against their ${theirs.worst.toFixed(4)} (${report})`,
+  );
 });

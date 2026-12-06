@@ -34,7 +34,11 @@ test('the vehicle code that feeds a world is held to pinned maths, and passes', 
   for (const name of ['tyres', 'vehicle', 'motorcycle', 'tracked']) {
     const path = `packages/physics/src/${name}.ts`;
     assert.ok(ALWAYS.includes(path), `${path} is on the always-checked list`);
-    assert.deepEqual(hostMath(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')), [], `${path} uses host maths`);
+    assert.deepEqual(
+      hostMath(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')),
+      [],
+      `${path} uses host maths`,
+    );
   }
   assert.deepEqual(hostMath('const atan = Math.atan,\n  sin = Math.sin;'), ['1: Math.atan', '2: Math.sin']);
 });

@@ -89,7 +89,10 @@ test('GPUFlock defaults: a default school of tetras stays finite, in its box and
     for (let i = 0; i < 512; i++) {
       const o = i * 8;
       const s = Math.hypot(b[o + 4], b[o + 5], b[o + 6]);
-      assert.ok(Number.isFinite(s) && s >= p.minSpeed * (1 - 1e-5) && s <= p.maxSpeed * (1 + 1e-5), `${fidelity} speed ${s}`);
+      assert.ok(
+        Number.isFinite(s) && s >= p.minSpeed * (1 - 1e-5) && s <= p.maxSpeed * (1 + 1e-5),
+        `${fidelity} speed ${s}`,
+      );
       for (let a = 0; a < 3; a++) assert.ok(Math.abs(b[o + a]) <= p.boundsHalf[a] * 1.05, `${fidelity} inside the box`);
     }
   }

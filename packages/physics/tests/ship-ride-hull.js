@@ -93,9 +93,13 @@ export function regularSea(SpectralSea, { amplitude, frequency, direction = 0, d
     directions = Float64Array.from({ length: nd }, (_, j) => (2 * Math.PI * j) / nd),
     energy = new Float64Array(n * nd);
   let bin = 1;
-  for (let i = 1; i < n - 1; i++) if (Math.abs(frequencies[i] - frequency) < Math.abs(frequencies[bin] - frequency)) bin = i;
+  for (let i = 1; i < n - 1; i++)
+    if (Math.abs(frequencies[i] - frequency) < Math.abs(frequencies[bin] - frequency)) bin = i;
   const dir = Math.round((((direction % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / ((2 * Math.PI) / nd)) % nd;
   energy[bin * nd + dir] =
     (amplitude * amplitude) / 2 / (((frequencies[bin + 1] - frequencies[bin - 1]) / 2) * ((2 * Math.PI) / nd));
-  return { sea: new SpectralSea({ waves: { frequencies, directions, energy, depth, density } }), frequency: frequencies[bin] };
+  return {
+    sea: new SpectralSea({ waves: { frequencies, directions, energy, depth, density } }),
+    frequency: frequencies[bin],
+  };
 }

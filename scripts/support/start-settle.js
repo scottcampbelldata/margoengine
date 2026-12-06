@@ -101,7 +101,10 @@ export function settleStartPage(
       if (scripts && fetched) break;
       if (!scripts && now() - start > settleMs)
         throw new Error(
-          `the start page did not settle within ${settleMs / 1000} s; still loading: ${[...pending].map((r) => r.url()).slice(0, 10).join(', ')}`,
+          `the start page did not settle within ${settleMs / 1000} s; still loading: ${[...pending]
+            .map((r) => r.url())
+            .slice(0, 10)
+            .join(', ')}`,
         );
       // Sleep out what is left of the quiet time; look again every quietMs while something is in flight.
       const since = now() - (scripts ? lastDownload : lastActivity);

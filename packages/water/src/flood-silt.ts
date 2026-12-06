@@ -42,13 +42,19 @@ export function uniformSiltShader(code: string, concentration: number): string {
   // The opaque bed in the capture is lit by the scene in air. In water it loses light on its way down as well as on the
   // return path; the water column's own scattering still uses the return path alone. This is Lee et al.'s two separate
   // optical paths for the bottom term, with a mean-plane refracted sunlight direction in place of a full light field.
-  if (!shader.includes('let body=bottom*transmission+') || !shader.includes(FALLBACK_BED) || !shader.includes(BLENDED_BED))
+  if (
+    !shader.includes('let body=bottom*transmission+') ||
+    !shader.includes(FALLBACK_BED) ||
+    !shader.includes(BLENDED_BED)
+  )
     throw fault('failed', 'Background sediment cannot find the Water bed optics; use matching water package versions');
   return shader
-    .replace('let body=bottom*transmission+',
+    .replace(
+      'let body=bottom*transmission+',
       `let bedSunAngle=max(0.15,-refract(-frame.sun.xyz,vec3f(0,1,0),0.75187970).y);
  let bedIllumination=exp(-extinction*opticalGap/bedSunAngle);
- let body=bottom*transmission*bedIllumination+`)
+ let body=bottom*transmission*bedIllumination+`,
+    )
     .replace(FALLBACK_BED, `${FALLBACK_BED}*exp(-extinction*fallbackGap/bedSunAngle)`)
     .replace(BLENDED_BED, 'dot(transmission*bedIllumination,vec3f(0.2126,0.7152,0.0722))');
 }

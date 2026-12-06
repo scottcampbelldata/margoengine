@@ -6,16 +6,29 @@ import { addTerrainRockfall } from '../dist/rockfall-terrain.js';
 await Physics.load();
 
 const grid = {
-  rows: 2, columns: 4, width: 8, depth: 6, centre: [13, -8], datumY: 3,
+  rows: 2,
+  columns: 4,
+  width: 8,
+  depth: 6,
+  centre: [13, -8],
+  datumY: 3,
   elevations: [2.5, 2, 2.5, 1.5, 1, 1.5, 0.5, 0, 0.5, 0.5, 0, 0.5, 1.5, 1, 1.5],
 };
 const points = [-0.25, -0.25, -0.25, 0.25, -0.25, -0.25, -0.25, -0.25, 0.25, 0.25, -0.25, 0.25, 0, 0.31, 0];
 
 test('terrain rockfall follows the heightfield grid and catches a falling convex rock', () => {
   using physics = new Physics(null, { fixedTimestep: 1 / 120 });
-  const { ground, rocks: [rock] } = addTerrainRockfall(physics, grid, [{
-    points, position: [10, 7, -8], linearVelocity: [0, -40, 0], restitution: 0,
-  }]);
+  const {
+    ground,
+    rocks: [rock],
+  } = addTerrainRockfall(physics, grid, [
+    {
+      points,
+      position: [10, 7, -8],
+      linearVelocity: [0, -40, 0],
+      restitution: 0,
+    },
+  ]);
   const hit = (x, z) => physics.raycast([x, 10, z], [0, -1, 0], { exclude: rock });
   assert.equal(hit(9, -8).point[1], 5);
   assert.equal(hit(13, -8).point[1], 3);

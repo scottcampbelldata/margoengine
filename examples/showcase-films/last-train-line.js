@@ -20,11 +20,27 @@ export const FRONT_BUFFER = 6.53;
  * 20 and 22 per mille on to the station (3330 m), 5 at the platform, and 34.3 per mille from 3530 m to the line's end
  * at 4180 m. The narration's "never more than 35 m per kilometre" is true of 3530 to 4180 and not of the first 850 m.
  */
-export const PROFILE = [[0, 1286], [850, 1317], [1050, 1320], [1550, 1333], [2350, 1349], [3330, 1371], [3530, 1372], [4200, 1395]];
+export const PROFILE = [
+  [0, 1286],
+  [850, 1317],
+  [1050, 1320],
+  [1550, 1333],
+  [2350, 1349],
+  [3330, 1371],
+  [3530, 1372],
+  [4200, 1395],
+];
 /** The grade of `PROFILE` at a chainage, per mille (rise over run between its knots). */
 export const gradeAt = (chainage) => {
-  const i = Math.max(0, Math.min(PROFILE.length - 2, PROFILE.findLastIndex(([c]) => c <= chainage)));
-  const [c0, h0] = PROFILE[i], [c1, h1] = PROFILE[i + 1];
+  const i = Math.max(
+    0,
+    Math.min(
+      PROFILE.length - 2,
+      PROFILE.findLastIndex(([c]) => c <= chainage),
+    ),
+  );
+  const [c0, h0] = PROFILE[i],
+    [c1, h1] = PROFILE[i + 1];
   return (1000 * (h1 - h0)) / (c1 - c0);
 };
 
@@ -170,8 +186,11 @@ export async function railBake({ specFile, consist, track, commit }) {
   const train = vehicles(consist);
   const cars = consist.vehicles.map((v, i) => ({ ...spec.car(v.node), track, distance: lead + train[i].rail.origin }));
   // consist.json's coupling, a screw coupling and buffers: the European buffers-and-chain type, coupled at rest.
-  if (!/screw coupling/.test(consist.coupling?.type ?? '')) throw new Error(`No coupler type for consist coupling ${JSON.stringify(consist.coupling)}`);
-  const couplers = cars.slice(1).map((c, i) => ({ front: i, rear: i + 1, restDistance: cars[i].distance - c.distance, type: 'buffers-and-chain' }));
+  if (!/screw coupling/.test(consist.coupling?.type ?? ''))
+    throw new Error(`No coupler type for consist coupling ${JSON.stringify(consist.coupling)}`);
+  const couplers = cars
+    .slice(1)
+    .map((c, i) => ({ front: i, rear: i + 1, restDistance: cars[i].distance - c.distance, type: 'buffers-and-chain' }));
   const last = SCHEDULE.runs.at(-1),
     end = last.start + (last.film?.seconds ?? 0);
   const options = { cars, couplers, timetable: times.table, end, rate: RAIL_BAKE_RATE };

@@ -37,7 +37,10 @@ test('compileWasm reads file URLs without their query, maps HTTP and load failur
         controller.abort(new Error('stopped'));
         throw new Error('network');
       };
-      const aborted = await compileWasm(new URL('https://example.test/k.wasm'), { ...errors, signal: controller.signal }).catch((e) => e);
+      const aborted = await compileWasm(new URL('https://example.test/k.wasm'), {
+        ...errors,
+        signal: controller.signal,
+      }).catch((e) => e);
       assert.equal(aborted.message, 'stopped');
     } finally {
       globalThis.fetch = original;
@@ -54,6 +57,9 @@ test('the biomes Wasm kernels share the loader instead of copying the physics on
     'packages/physics/src/accretion/kernel.ts',
     'packages/physics/src/ageing/kernel.ts',
   ];
-  const { items, details: { blocks } } = duplicatesGate({ root: process.cwd(), files, packages: [] });
+  const {
+    items,
+    details: { blocks },
+  } = duplicatesGate({ root: process.cwd(), files, packages: [] });
   assert.equal(items['biomes | physics'], undefined, (blocks['biomes | physics'] ?? []).join(', '));
 });

@@ -192,7 +192,9 @@ try {
       const v = await sample();
       if (!film) {
         film = shore.map((_, i) => v.slice((xs.length + i) * 4, (xs.length + i) * 4 + 3));
-        patches = grazing.map((_, i) => v.slice((xs.length + shore.length + i) * 4, (xs.length + shore.length + i + 1) * 4));
+        patches = grazing.map((_, i) =>
+          v.slice((xs.length + shore.length + i) * 4, (xs.length + shore.length + i + 1) * 4),
+        );
         taper = trails.map((_, i) => v[(xs.length + shore.length + grazing.length + i) * 4]);
         aperture = apertures.map((_, i) => v[(apertureStart + i) * 4]);
         const start = (apertureStart + apertures.length) * 4;
@@ -220,20 +222,38 @@ try {
     scene.destroy();
     engine.dispose();
     return {
-      xs, instant, zone, gate, weight, film, patches, taper, aperture, seams, liveFirst, liveChanged, liveReplayed, validation,
+      xs,
+      instant,
+      zone,
+      gate,
+      weight,
+      film,
+      patches,
+      taper,
+      aperture,
+      seams,
+      liveFirst,
+      liveChanged,
+      liveReplayed,
+      validation,
     };
   });
   assert.equal(result.error, undefined, result.error);
   assert.equal(result.validation, undefined, result.validation);
   const resolved = result.film.map(([near]) => near);
   assert.ok(Math.min(...resolved) < 0.12 && Math.max(...resolved) > 0.78, 'The band has open gaps and bright lace.');
-  assert.ok(result.film.every(([, distant, farFromLand]) => distant === 0.5 && farFromLand === 0),
-    'Subpixel detail returns the mean coverage, and removing the coastal support leaves clear water.');
+  assert.ok(
+    result.film.every(([, distant, farFromLand]) => distant === 0.5 && farFromLand === 0),
+    'Subpixel detail returns the mean coverage, and removing the coastal support leaves clear water.',
+  );
   for (const [lane, name] of ['roller', 'trail'].entries()) {
     const values = result.patches.map((p) => p[lane]);
     assert.ok(Math.min(...values) < 0.05 && Math.max(...values) > 0.9, `${name} has gaps even at a grazing angle`);
     const blurred = result.patches.map((p) => p[2 + lane]);
-    assert.ok(Math.max(...blurred) - Math.min(...blurred) < 1e-6, `${name} converges to its mean when unresolved along the crest`);
+    assert.ok(
+      Math.max(...blurred) - Math.min(...blurred) < 1e-6,
+      `${name} converges to its mean when unresolved along the crest`,
+    );
   }
   const expected = [0.25, 0, 0.75, 0, 1, 0.25, 0];
   for (const [i, value] of result.taper.entries())
@@ -242,7 +262,10 @@ try {
   const ramp = 0.1 ** 2 / (2 * 0.26 * 0.2);
   const aperture = [0, 1, 0, 1, ramp, 0.07 ** 2 / (0.26 * 0.4), ramp, 0.48];
   result.aperture.forEach((value, i) =>
-    assert.ok(Math.abs(value - aperture[i]) < 2e-6, `filtered aperture sample ${i}: ${value} differs from ${aperture[i]}`),
+    assert.ok(
+      Math.abs(value - aperture[i]) < 2e-6,
+      `filtered aperture sample ${i}: ${value} differs from ${aperture[i]}`,
+    ),
   );
   // Same wavelength, doubled directional spread halves the nominal crest section length. A grazing line crosses
   // more independently supported releases, with bright interiors and clear resolved gaps in every test span.
@@ -251,15 +274,25 @@ try {
   const last = result.seams.length - 1;
   for (let lane = 0; lane < 2; lane++) {
     const values = result.seams.map((cell) => cell[lane]);
-    assert.ok(values.some((value) => value > 0.98), `crest width lane ${lane} keeps a bright trail interior`);
+    assert.ok(
+      values.some((value) => value > 0.98),
+      `crest width lane ${lane} keeps a bright trail interior`,
+    );
     assert.ok(
       values.some((value, i) => i > 0 && i < last && value < 0.001 && values[i + 1] < 0.001),
       `crest width lane ${lane} keeps a resolved open gap`,
     );
   }
   assert.ok(countGaps(0) >= 3 && countGaps(0) > countGaps(1), 'greater directional spread gives more finite releases');
-  assert.ok(result.liveFirst && result.liveChanged, 'the residual stays visible and moves with the accepted surf phase');
-  assert.deepEqual(result.liveReplayed, result.liveFirst, 'the live surf receiver reproduces the same release on rewind');
+  assert.ok(
+    result.liveFirst && result.liveChanged,
+    'the residual stays visible and moves with the accepted surf phase',
+  );
+  assert.deepEqual(
+    result.liveReplayed,
+    result.liveFirst,
+    'the live surf receiver reproduces the same release on rewind',
+  );
   const { xs, instant, zone, gate, weight } = result,
     depth = (x) => x / 50,
     band = (lo, hi) => xs.map((x, i) => [x, i]).filter(([x]) => depth(x) >= lo && depth(x) < hi);

@@ -34,7 +34,14 @@
 //
 // Fields. It owns `seaFoam`: per cell, the foam coverage and the active whitecap coverage, f32, x fastest.
 // State: the foam's whiteness and decay rate per cell, the breakers alive, and the windrows' age.
-import type { FlowField, FlowSample, SeaSurface, WaveSpectrumField, WaveSpectrumSample, Wind } from '@margoengine/math/fields';
+import type {
+  FlowField,
+  FlowSample,
+  SeaSurface,
+  WaveSpectrumField,
+  WaveSpectrumSample,
+  Wind,
+} from '@margoengine/math/fields';
 import { atan2, cos, exp, hypot, pow, sin } from '@margoengine/math/pinned';
 import { RandomStream, solverNumber } from '@margoengine/math/random';
 import type { PhysicsBody } from '../body.js';
@@ -471,7 +478,10 @@ export class FoamSolver implements Solver<FoamParams> {
     if (params.current !== undefined && typeof params.current?.sample !== 'function')
       throw foamError('unsupported', 'Foam current needs a sampler. Supply a water FlowField or omit current.');
     if (params.crestSurface !== undefined && typeof params.crestSurface?.elevation !== 'function')
-      throw foamError('unsupported', 'Foam crest alignment needs a surface elevation query. Pass a SeaSurface or omit crestSurface.');
+      throw foamError(
+        'unsupported',
+        'Foam crest alignment needs a surface elevation query. Pass a SeaSurface or omit crestSurface.',
+      );
     this.wind = params.wind;
     this.current = params.current;
     this.crestSurface = params.crestSurface;
@@ -488,10 +498,7 @@ export class FoamSolver implements Solver<FoamParams> {
         !this.wind ||
         !Number.isFinite(this.coverageWaterLevel))
     )
-      throw foamError(
-        'unsupported',
-        'Supply windSeaCoverage with neutral wind and a finite local water level.',
-      );
+      throw foamError('unsupported', 'Supply windSeaCoverage with neutral wind and a finite local water level.');
     this.cell = host.cell;
     relocate(host.cell, field.cell, originCellSize, this.waveOffset);
     const initial = waveSample(
@@ -802,7 +809,14 @@ export class FoamSolver implements Solver<FoamParams> {
    * crest of that scale. Sampling is at birth. The event's dispersion speed then carries the roller and deposits
    * the residual strip. A flat or unresolved profile has no preferred phase.
    */
-  private crestDisplacement(x: number, z: number, dx: number, dz: number, lambda: number, t: number): number | undefined {
+  private crestDisplacement(
+    x: number,
+    z: number,
+    dx: number,
+    dz: number,
+    lambda: number,
+    t: number,
+  ): number | undefined {
     const surface = this.crestSurface!;
     x = extent(x + this.crestOffset[0], 'Foam crest sample x');
     z = extent(z + this.crestOffset[2], 'Foam crest sample z');

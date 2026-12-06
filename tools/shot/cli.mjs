@@ -126,7 +126,9 @@ async function main() {
     const { shootStills } = await import('./stills.mjs');
     try {
       const manifest = await shootStills(file, {
-        out, source: relative(root, source).replace(/\\/g, '/'), look: values['stills-look'],
+        out,
+        source: relative(root, source).replace(/\\/g, '/'),
+        look: values['stills-look'],
       });
       console.log(`stills of ${manifest.id}: ${Object.keys(manifest.stills).join(', ')} in ${relative(root, out)}`);
       if (manifest.look && !manifest.look.pass) {

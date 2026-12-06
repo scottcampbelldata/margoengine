@@ -158,7 +158,11 @@ export function crownGap(
           area = (x[1] - x[0]) * (z[2] - z[0]) - (x[2] - x[0]) * (z[1] - z[0]);
         if (Math.abs(area) < 1e-12) continue;
         for (let yy = Math.max(0, Math.floor(Math.min(...z))); yy <= Math.min(H - 1, Math.ceil(Math.max(...z))); yy++)
-          for (let xx = Math.max(0, Math.floor(Math.min(...x))); xx <= Math.min(W - 1, Math.ceil(Math.max(...x))); xx++) {
+          for (
+            let xx = Math.max(0, Math.floor(Math.min(...x)));
+            xx <= Math.min(W - 1, Math.ceil(Math.max(...x)));
+            xx++
+          ) {
             const qx = xx + 0.5,
               qz = yy + 0.5,
               w1 = ((qx - x[0]) * (z[2] - z[0]) - (x[2] - x[0]) * (qz - z[0])) / area,
@@ -201,9 +205,7 @@ export function crownGap(
               tu = T && w0 * T[i0 * 2] + w1 * T[i1 * 2] + w2 * T[i2 * 2],
               // A copy's fraction in the tile's span of the cut-out.
               fold = (v: number, a: number, b: number) => a + (v - Math.floor(v)) * (b - a),
-              along = T
-                ? fold(tv!, SPRAY_TILE[1], SPRAY_TILE[3])
-                : w0 * U[i0 * 2] + w1 * U[i1 * 2] + w2 * U[i2 * 2],
+              along = T ? fold(tv!, SPRAY_TILE[1], SPRAY_TILE[3]) : w0 * U[i0 * 2] + w1 * U[i1 * 2] + w2 * U[i2 * 2],
               across = T
                 ? fold(tu!, SPRAY_TILE[0], SPRAY_TILE[2])
                 : w0 * sprayAcross(U[i0 * 2], U[i0 * 2 + 1]) +

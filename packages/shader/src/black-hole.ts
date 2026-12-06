@@ -1132,7 +1132,14 @@ export class BlackHole {
       const radius = Math.fround(ring?.radius ?? 0);
       const flux = ring?.relativeFlux ?? NaN;
       const phase = ring?.phase ?? 0;
-      if (!Number.isFinite(radius) || radius <= previous || !Number.isFinite(flux) || flux < 0 || flux > 100 || !Number.isFinite(phase))
+      if (
+        !Number.isFinite(radius) ||
+        radius <= previous ||
+        !Number.isFinite(flux) ||
+        flux < 0 ||
+        flux > 100 ||
+        !Number.isFinite(phase)
+      )
         throw new RangeError(
           'Black hole emission needs ascending positive float32 radii, flux from 0 to 100 and finite phase; see https://margoengine.com/errors#arguments',
         );

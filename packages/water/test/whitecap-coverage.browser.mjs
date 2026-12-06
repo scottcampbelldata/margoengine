@@ -20,7 +20,7 @@ const SIZE = 640,
   VIEW = 200,
   HEIGHT = VIEW / (2 * Math.tan((FOV * Math.PI) / 360)),
   FRAMES = Number(process.env.MARGO_WHITECAP_FRAMES ?? 40);
-const W = (u) => u < 10.18 ? 3.18e-5 * Math.max(0, u - 3.7) ** 3 : 4.82e-6 * (Math.min(u, 23.09) + 1.98) ** 3;
+const W = (u) => (u < 10.18 ? 3.18e-5 * Math.max(0, u - 3.7) ** 3 : 4.82e-6 * (Math.min(u, 23.09) + 1.98) ** 3);
 const S = (u) => Math.max(0, 0.98 * Math.tanh(0.00255 * Math.exp(0.166 * u)) - W(23.09));
 // Whitecaps and streaks, two independent covers.
 const ALL = (u) => W(u) + (1 - W(u)) * S(u);

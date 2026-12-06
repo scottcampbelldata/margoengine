@@ -25,9 +25,13 @@ function quads(parts, materials) {
       { bufferView: 1, componentType: 5126, count: 4, type: 'VEC3' },
       { bufferView: 2, componentType: 5125, count: 6, type: 'SCALAR' },
     ],
-    meshes: materials.map((_, material) => ({ primitives: [{ attributes: { POSITION: 0, NORMAL: 1 }, indices: 2, material }] })),
+    meshes: materials.map((_, material) => ({
+      primitives: [{ attributes: { POSITION: 0, NORMAL: 1 }, indices: 2, material }],
+    })),
     materials: materials.map((m) =>
-      Array.isArray(m) ? { pbrMetallicRoughness: { baseColorFactor: m, metallicFactor: 0, roughnessFactor: 1 }, doubleSided: true } : m,
+      Array.isArray(m)
+        ? { pbrMetallicRoughness: { baseColorFactor: m, metallicFactor: 0, roughnessFactor: 1 }, doubleSided: true }
+        : m,
     ),
     extensionsUsed: [...new Set(materials.flatMap((m) => Object.keys(m.extensions ?? {})))],
     nodes: parts.map(([name, mesh, translation, scale, rotation]) => ({
@@ -142,7 +146,10 @@ await runSuite(
       });
       const readTexture = async (texture, bytes, aspect) => {
         const row = Math.ceil((texture.width * bytes) / 256) * 256,
-          read = device.createBuffer({ size: row * texture.height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+          read = device.createBuffer({
+            size: row * texture.height,
+            usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+          });
         const encoder = device.createCommandEncoder();
         encoder.copyTextureToBuffer({ texture, ...(aspect ? { aspect } : {}) }, { buffer: read, bytesPerRow: row }, [
           texture.width,
@@ -422,18 +429,29 @@ await runSuite(
     }, payload);
     console.log(JSON.stringify(result));
     const near = (a, b, tolerance, message) =>
-      assert.ok(a.every((v, i) => Math.abs(v - b[i]) <= tolerance), `${message}: ${a} against ${b}`);
+      assert.ok(
+        a.every((v, i) => Math.abs(v - b[i]) <= tolerance),
+        `${message}: ${a} against ${b}`,
+      );
     assert.deepEqual(result.validation, []);
     const { fade, tilted, shadow, overlap } = result;
     // Fully faded, the shell shows exactly what is behind it; half faded, the mean of the two (display-space blend).
     assert.notDeepEqual(fade.before, fade.hidden, 'the shell covers the inner part');
     near(fade.gone, fade.hidden, 1, 'fade 1, opacity 0 shows the part behind');
-    near(fade.half, fade.before.map((v, i) => (v + fade.hidden[i]) / 2), 2, 'fade 0.5 is half the shell');
+    near(
+      fade.half,
+      fade.before.map((v, i) => (v + fade.hidden[i]) / 2),
+      2,
+      'fade 0.5 is half the shell',
+    );
     assert.deepEqual(fade.siblingGhosted, fade.siblingBefore, 'a part sharing the material is untouched');
     assert.ok(fade.deterministic, 'the same fade draws the same frame, re-applied too');
     assert.ok(fade.zeroRestores, 'fade 0 draws the frame as loaded, byte for byte');
     assert.ok(fade.disposeRestores, 'dispose draws the frame as loaded, byte for byte');
-    assert.ok(fade.materialBack && fade.materialUntouched && fade.siblingMaterial, 'the own material is back, unwritten');
+    assert.ok(
+      fade.materialBack && fade.materialUntouched && fade.siblingMaterial,
+      'the own material is back, unwritten',
+    );
     assert.equal(fade.rejected, 5, 'invalid options throw RangeError');
     // The silhouette term at n.v = 0.5, power 1: (opacity 0 .. edge 1) gives the same pixel as a flat 0.5.
     near(tilted.fresnel, tilted.flat, 2, 'opacity runs from face to edge along (1 - |n.v|)^power');
@@ -448,7 +466,12 @@ await runSuite(
     // Two shells over red, each half opaque, green nearest: 0.5 G + 0.25 B + 0.25 R in either file order.
     for (const name of ['near', 'far']) {
       const [r, b, g] = [overlap[name + 'Red'], overlap[name + 'Blue'], overlap[name + 'Green']];
-      near(overlap[name + 'Sorted'], g.map((v, i) => 0.5 * v + 0.25 * b[i] + 0.25 * r[i]), 3, `sorted (${name} file order)`);
+      near(
+        overlap[name + 'Sorted'],
+        g.map((v, i) => 0.5 * v + 0.25 * b[i] + 0.25 * r[i]),
+        3,
+        `sorted (${name} file order)`,
+      );
     }
     near(overlap.nearOit, overlap.farOit, 1, 'OIT draws the overlapping shells the same in either order');
     // Glass: loaded on the transmission path, ghosted to a plain blended surface that shows exactly what is behind.
@@ -459,15 +482,30 @@ await runSuite(
     assert.notDeepEqual(glass.xray, glass.hidden, 'XRAY draws the glass as a shell');
     assert.ok(glass.restores, 'glass comes back exactly');
     // Black paint: no rim, black; rim 1 at (1 - |n.v|) = 0.83 adds that much white light; XRAY's rim reads on black.
-    assert.ok(black.plain.every((v) => v < 20), `black without rim: ${black.plain}`);
-    assert.ok(black.rim.every((v, i) => v - black.plain[i] > 150), `the rim lights a black edge: ${black.rim}`);
-    assert.ok(black.xray[2] - black.xrayNoRim[2] > 40, `XRAY outlines black paint: ${black.xray} against ${black.xrayNoRim}`);
+    assert.ok(
+      black.plain.every((v) => v < 20),
+      `black without rim: ${black.plain}`,
+    );
+    assert.ok(
+      black.rim.every((v, i) => v - black.plain[i] > 150),
+      `the rim lights a black edge: ${black.rim}`,
+    );
+    assert.ok(
+      black.xray[2] - black.xrayNoRim[2] > 40,
+      `XRAY outlines black paint: ${black.xray} against ${black.xrayNoRim}`,
+    );
     // Shadow: a ghost at opacity 0.3 lets 70% of the direct light through; in a coloured map with no grain.
     const { colored, plain } = sun;
     assert.ok(colored.lit.mean - colored.full.mean > 0.05, `the shell shadows the patch: ${JSON.stringify(colored)}`);
     const expected = colored.full.mean + 0.7 * (colored.lit.mean - colored.full.mean);
-    assert.ok(Math.abs(colored.ghosted.mean - expected) < 0.02, `smooth share: ${colored.ghosted.mean} against ${expected}`);
-    assert.ok(colored.ghosted.std <= colored.full.std + 0.004, `no grain in a coloured map: ${JSON.stringify(colored)}`);
+    assert.ok(
+      Math.abs(colored.ghosted.mean - expected) < 0.02,
+      `smooth share: ${colored.ghosted.mean} against ${expected}`,
+    );
+    assert.ok(
+      colored.ghosted.std <= colored.full.std + 0.004,
+      `no grain in a coloured map: ${JSON.stringify(colored)}`,
+    );
     assert.ok(Math.abs(colored.opaque.mean - colored.full.mean) < 0.01, 'opacity 1 shadows as the opaque shell');
     assert.ok(plain.ghosted.std > colored.ghosted.std, `a plain map hashes: ${JSON.stringify(plain)}`);
     assert.ok(plain.ghosted.mean > plain.full.mean && plain.ghosted.mean < plain.lit.mean, 'a plain map still fades');

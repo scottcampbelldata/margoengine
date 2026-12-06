@@ -79,7 +79,10 @@ await postBrowser(
       tilted = mean(true);
     console.log(JSON.stringify({ measured, flat, tilted }));
     assert.ok(flat > 60, `the flat strips reflect the white wall: ${flat}`);
-    assert.ok(tilted > flat * 0.7, `the tilted strips reflect the wall too, not the floor or nothing: ${tilted} of ${flat}`);
+    assert.ok(
+      tilted > flat * 0.7,
+      `the tilted strips reflect the wall too, not the floor or nothing: ${tilted} of ${flat}`,
+    );
   },
 );
 
@@ -103,7 +106,11 @@ await postBrowser(
       engine.stop();
       engine.scene.background = '#19233b';
       const wall = new PbrMaterial({ color: '#f32a1c', roughness: 0.7 });
-      engine.createMesh().setGeometry(box(24, 4, 0.4)).setPosition([0, 2, -5]).setMaterial(wall);
+      engine
+        .createMesh()
+        .setGeometry(box(24, 4, 0.4))
+        .setPosition([0, 2, -5])
+        .setMaterial(wall);
       // The opaque panel draws in the main pass. Register it later as a control.
       const fence = createMesh(
         engine,
@@ -142,8 +149,8 @@ await postBrowser(
       const project = ([x, y, z]) => {
         const c = [0, 1, 3].map((r) => m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r]);
         return [
-          Math.round((c[0] / c[2] * 0.5 + 0.5) * canvas.width),
-          Math.round((0.5 - c[1] / c[2] * 0.5) * canvas.height),
+          Math.round(((c[0] / c[2]) * 0.5 + 0.5) * canvas.width),
+          Math.round((0.5 - (c[1] / c[2]) * 0.5) * canvas.height),
         ];
       };
       return {
@@ -165,7 +172,7 @@ await postBrowser(
       for (let y = y0; y <= y1; y++)
         for (let x = x0; x <= x1; x++) {
           const at = (y * a.width + x) * 4;
-          const delta = Math.max(...[0, 1, 2].map(k => Math.abs(a.data[at + k] - b.data[at + k])));
+          const delta = Math.max(...[0, 1, 2].map((k) => Math.abs(a.data[at + k] - b.data[at + k])));
           if (delta > 2) changed++;
           max = Math.max(max, delta);
         }

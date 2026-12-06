@@ -155,7 +155,9 @@ export async function settleFelled(
     { Physics } = physicsEntry;
   await Physics.load();
   const density =
-    typeof options.density === 'number' ? options.density : physicsEntry.densityOf((options.density ?? 'oak') as Parameters<typeof physicsEntry.densityOf>[0]);
+    typeof options.density === 'number'
+      ? options.density
+      : physicsEntry.densityOf((options.density ?? 'oak') as Parameters<typeof physicsEntry.densityOf>[0]);
   if (!(density > 0)) throw new RangeError('settleFelled: density above 0 kg/m^3, or a name of densities.');
   // Groups whose reach overlaps: union-find over each pair's feet nearer than their heights together.
   const parent = trees.map((_, i) => i),
@@ -242,13 +244,24 @@ function settleGroup(
     for (let c = 0; c <= columns; c++)
       for (let r = 0; r <= rows; r++) {
         const h = height(x0 + c * cell, z0 + r * cell);
-        if (!Number.isFinite(h)) throw new RangeError(`settleFelled: the ground's height is not finite at (${x0 + c * cell}, ${z0 + r * cell}).`);
+        if (!Number.isFinite(h))
+          throw new RangeError(
+            `settleFelled: the ground's height is not finite at (${x0 + c * cell}, ${z0 + r * cell}).`,
+          );
         heights[r + (rows + 1) * c] = h;
       }
     const ground = physics.addBody(null, {
       type: 'fixed',
       position: [x0 + (columns * cell) / 2, 0, z0 + (rows * cell) / 2],
-      colliders: { shape: 'heightfield', rows, columns, heights, scale: [columns * cell, 1, rows * cell], fixInternalEdges: true, friction: 0.8 },
+      colliders: {
+        shape: 'heightfield',
+        rows,
+        columns,
+        heights,
+        scale: [columns * cell, 1, rows * cell],
+        fixInternalEdges: true,
+        friction: 0.8,
+      },
     });
     const stumps: ReturnType<typeof physics.addBody>[] = [];
     const made = group.map((t, index) => {
@@ -309,7 +322,11 @@ function settleGroup(
             ...ways.slice(0, 4).map((dir) => ({
               shape: 'box' as const,
               halfExtents: [d / 2, stub / 2, d / 2] as [number, number, number],
-              offset: [(dir[0] * stub) / 2, from + (dir[1] * stub) / 2, (dir[2] * stub) / 2] as [number, number, number],
+              offset: [(dir[0] * stub) / 2, from + (dir[1] * stub) / 2, (dir[2] * stub) / 2] as [
+                number,
+                number,
+                number,
+              ],
               rotation: upTo(dir),
               density,
               friction: 0.8,
@@ -318,11 +335,13 @@ function settleGroup(
         });
       if (broken)
         // The stump it leaves: fixed, its broken top 0.8 m up.
-        stumps.push(physics.addBody(null, {
-          type: 'fixed',
-          position: [t.base[0], foot + FELLED_STUMP / 2, t.base[1]],
-          colliders: { shape: 'cylinder', halfHeight: FELLED_STUMP / 2, radius: r, friction: 0.8 },
-        }));
+        stumps.push(
+          physics.addBody(null, {
+            type: 'fixed',
+            position: [t.base[0], foot + FELLED_STUMP / 2, t.base[1]],
+            colliders: { shape: 'cylinder', halfHeight: FELLED_STUMP / 2, radius: r, friction: 0.8 },
+          }),
+        );
       else {
         // The root plate turns on its hinge, about the axis across the wind.
         const pin = physics.addBody(null, { type: 'fixed', position: hinge, colliders: [] });
@@ -336,32 +355,32 @@ function settleGroup(
       }
       // The limbs, on their ways.
       const limbs = ways.map((dir, n) => {
-          const start = n === 4 ? stemLength : from,
-            // The limb's body shares the stem's turn, its foot where it joins the stem.
-            body = physics.addBody(null, {
-              position: place([0, start, 0]),
-              rotation: tilt,
-              userData: index,
-              // A limb's side branches drag on the ground and stop it rolling: a bare capsule would roll for ever.
-              angularDamping: 2,
-              // Square in section, not round: a limb's side branches keep it from rolling as a capsule would.
-              colliders: {
-                shape: 'box',
-                halfExtents: [d / 2, length / 2, d / 2],
-                offset: [(dir[0] * length) / 2, (dir[1] * length) / 2, (dir[2] * length) / 2],
-                rotation: upTo(dir),
-                density,
-                friction: 0.8,
-              },
-            }),
-            joint = physics.addJoint(stem, body, {
-              type: 'fixed',
-              anchorA: [0, start, 0],
-              anchorB: [0, 0, 0],
-              contactsEnabled: false,
-            });
-          return { body, joint, anchor: [0, start, 0] as const, strength: limbBreakingMoment(t.mor, d), broken: false };
-        });
+        const start = n === 4 ? stemLength : from,
+          // The limb's body shares the stem's turn, its foot where it joins the stem.
+          body = physics.addBody(null, {
+            position: place([0, start, 0]),
+            rotation: tilt,
+            userData: index,
+            // A limb's side branches drag on the ground and stop it rolling: a bare capsule would roll for ever.
+            angularDamping: 2,
+            // Square in section, not round: a limb's side branches keep it from rolling as a capsule would.
+            colliders: {
+              shape: 'box',
+              halfExtents: [d / 2, length / 2, d / 2],
+              offset: [(dir[0] * length) / 2, (dir[1] * length) / 2, (dir[2] * length) / 2],
+              rotation: upTo(dir),
+              density,
+              friction: 0.8,
+            },
+          }),
+          joint = physics.addJoint(stem, body, {
+            type: 'fixed',
+            anchorA: [0, start, 0],
+            anchorB: [0, 0, 0],
+            contactsEnabled: false,
+          });
+        return { body, joint, anchor: [0, start, 0] as const, strength: limbBreakingMoment(t.mor, d), broken: false };
+      });
       // The blast's push: its drag impulse as the wind risk model loads the tree, a moment about the foot, given as the
       // drag's impulse on the crown at its centre of pressure (CENTRE_OF_PRESSURE of its height) the way the wind blew.
       const push = pushImpulse(t);
@@ -397,7 +416,11 @@ function settleGroup(
         const c = [0, 0, 0];
         for (const q of points) for (let a = 0; a < 3; a++) c[a]! += q[a]! / points.length;
         const at = rotate(l.stem.rotation as Quat, l.anchor),
-          r = [c[0]! - (l.stem.position[0] + at[0]), c[1]! - (l.stem.position[1] + at[1]), c[2]! - (l.stem.position[2] + at[2])],
+          r = [
+            c[0]! - (l.stem.position[0] + at[0]),
+            c[1]! - (l.stem.position[1] + at[1]),
+            c[2]! - (l.stem.position[2] + at[2]),
+          ],
           moment = Math.hypot(r[1]! * f[2] - r[2]! * f[1], r[2]! * f[0] - r[0]! * f[2], r[0]! * f[1] - r[1]! * f[0]);
         if (moment > l.strength) {
           l.broken = true;
@@ -410,7 +433,7 @@ function settleGroup(
     // Fall until every body has been still for a second (slower than 15 cm/s and 0.15 rad/s, or asleep), or the time
     // runs out.
     // At least as long as its longest flight (2 v / g, a thrown tree's time in the air) and ten seconds to settle.
-    const longest = Math.max(0, ...group.map((t) => 2 * Math.sqrt(throwRange(t, density) * 9.81) / 9.81)),
+    const longest = Math.max(0, ...group.map((t) => (2 * Math.sqrt(throwRange(t, density) * 9.81)) / 9.81)),
       steps = Math.ceil(Math.max(seconds, longest + 10) * 60),
       bodies = made.flatMap((m) => [m.stem, ...m.limbs.map((l) => l.body)]),
       still = (b: (typeof bodies)[number]) =>

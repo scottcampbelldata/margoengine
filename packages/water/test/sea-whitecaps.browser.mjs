@@ -21,45 +21,48 @@ page.on('console', (m) => {
   if (m.type() === 'error') errors.push(m.text());
 });
 const shoot = async (name, whitecaps, view = null) => {
-  await page.evaluate(async ({ whitecaps, view }) => {
-    const { engine } = window.seaCaps;
-    engine.camera.position = view ? view.position : [0, 14, 40];
-    engine.camera.target = view ? view.target : [0, 0, -10];
-    window.seaCaps.water?.dispose();
-    const { Water } = await import('/packages/water/dist/index.js');
-    // A steep short-crested wind sea: 32 components spread 60 degrees about -X, 20 to 90 m long, each a k up to 0.1
-    // (a gale's significant steepness), phases fixed by the index so every frame is the same sea.
-    const rows = [];
-    for (let i = 0; i < 32; i++) {
-      const length = 20 + (i % 8) * 10,
-        k = (2 * Math.PI) / length,
-        angle = Math.PI + ((Math.floor(i / 8) - 1.5) / 1.5) * (Math.PI / 6);
-      rows.push([k * Math.cos(angle), k * Math.sin(angle), (0.1 - 0.008 * (i % 8)) / k, (i * 2.399) % (2 * Math.PI)]);
-    }
-    const sea = {
-      waveComponents(t, out) {
-        rows.forEach(([kx, kz, a, phase], n) => {
-          out.set([kx, kz, a, phase - Math.sqrt(9.81 * Math.hypot(kx, kz)) * t], n * 4);
-        });
-        return rows.length;
-      },
-    };
-    window.seaCaps.water = Water.attach(engine, {
-      size: [400, 400],
-      segments: 256,
-      color: [0.004, 0.012, 0.016],
-      lights: [{ direction: [0.1, 0.3, -1, 1], radiance: [0.6, 0.7, 0.9] }],
-      waves: [{ direction: [-1, 0], amplitude: 0.01, wavelength: 60, steepness: 0.1 }],
-      sea,
-      whitecaps,
-    });
-    window.seaCaps.water.setTime(12.5);
-    const { waitForPipelines } = await import('/scripts/support/gpu-ready.js');
-    await waitForPipelines(async () => {
-      engine.render({ delta: 0 });
-      await engine.gpu.queue.onSubmittedWorkDone();
-    });
-  }, { whitecaps, view });
+  await page.evaluate(
+    async ({ whitecaps, view }) => {
+      const { engine } = window.seaCaps;
+      engine.camera.position = view ? view.position : [0, 14, 40];
+      engine.camera.target = view ? view.target : [0, 0, -10];
+      window.seaCaps.water?.dispose();
+      const { Water } = await import('/packages/water/dist/index.js');
+      // A steep short-crested wind sea: 32 components spread 60 degrees about -X, 20 to 90 m long, each a k up to 0.1
+      // (a gale's significant steepness), phases fixed by the index so every frame is the same sea.
+      const rows = [];
+      for (let i = 0; i < 32; i++) {
+        const length = 20 + (i % 8) * 10,
+          k = (2 * Math.PI) / length,
+          angle = Math.PI + ((Math.floor(i / 8) - 1.5) / 1.5) * (Math.PI / 6);
+        rows.push([k * Math.cos(angle), k * Math.sin(angle), (0.1 - 0.008 * (i % 8)) / k, (i * 2.399) % (2 * Math.PI)]);
+      }
+      const sea = {
+        waveComponents(t, out) {
+          rows.forEach(([kx, kz, a, phase], n) => {
+            out.set([kx, kz, a, phase - Math.sqrt(9.81 * Math.hypot(kx, kz)) * t], n * 4);
+          });
+          return rows.length;
+        },
+      };
+      window.seaCaps.water = Water.attach(engine, {
+        size: [400, 400],
+        segments: 256,
+        color: [0.004, 0.012, 0.016],
+        lights: [{ direction: [0.1, 0.3, -1, 1], radiance: [0.6, 0.7, 0.9] }],
+        waves: [{ direction: [-1, 0], amplitude: 0.01, wavelength: 60, steepness: 0.1 }],
+        sea,
+        whitecaps,
+      });
+      window.seaCaps.water.setTime(12.5);
+      const { waitForPipelines } = await import('/scripts/support/gpu-ready.js');
+      await waitForPipelines(async () => {
+        engine.render({ delta: 0 });
+        await engine.gpu.queue.onSubmittedWorkDone();
+      });
+    },
+    { whitecaps, view },
+  );
   const png = await decodePNG(
     await page
       .locator('canvas')
@@ -138,9 +141,14 @@ try {
   const top = lifted(await shoot('top-zero', 0, TOP), await shoot('top-full', 1, TOP));
   const fade = fading(top),
     align = alignment(top);
-  console.log(`sea whitecaps from above: ${(fade * 100).toFixed(1)}% of the foam fading, alignment ${align.toFixed(2)}`);
+  console.log(
+    `sea whitecaps from above: ${(fade * 100).toFixed(1)}% of the foam fading, alignment ${align.toFixed(2)}`,
+  );
   assert.ok(top.all.length > WIDTH * HEIGHT * 0.02, `from above only ${top.all.length} pixels whiten`);
-  assert.ok(fade > FADE_MIN, `whitecaps have hard edges: only ${(fade * 100).toFixed(1)}% of the foam fades into the sea`);
+  assert.ok(
+    fade > FADE_MIN,
+    `whitecaps have hard edges: only ${(fade * 100).toFixed(1)}% of the foam fades into the sea`,
+  );
   assert.ok(align > ALIGN_MIN, `whitecaps do not follow the wind: alignment ${align.toFixed(2)}`);
   assert.ok(f > 0.03, `whitecaps 1 on a sea whitens only ${(f * 100).toFixed(2)}% of it`);
   assert.ok(h > 0.002 && h < f, `sea whitecaps do not grow with the amount: ${h} at 0.5, ${f} at 1`);

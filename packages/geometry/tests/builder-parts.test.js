@@ -595,7 +595,8 @@ test('wingGeometry: a closed NACA wing whose volume matches the section area tim
   const swept = wingGeometry({ span: 3, rootChord: 1.5, tipChord: 1, sweep: 0.4, dihedral: 0.1, curve: 2 });
   assertClosed(swept);
   assertOutward(swept);
-  let tipX = -Infinity, tipY = -Infinity;
+  let tipX = -Infinity,
+    tipY = -Infinity;
   for (let i = 0; i < swept.positions.length; i += 3)
     if (Math.abs(swept.positions[i + 2]) > 1.4999) {
       tipX = Math.max(tipX, swept.positions[i]);

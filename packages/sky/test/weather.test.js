@@ -309,7 +309,11 @@ test('it needs WebGPU, draws only while it rains and draws the share of particle
   );
   weather.options.snowfallRate = 2.5;
   h.frame();
-  assert.deepEqual(passes.at(-1).draws, [[6, Math.ceil(snowflakeConcentration(2.5) * 16 * 16 * 10)]], 'and follows the rate');
+  assert.deepEqual(
+    passes.at(-1).draws,
+    [[6, Math.ceil(snowflakeConcentration(2.5) * 16 * 16 * 10)]],
+    'and follows the rate',
+  );
   weather.options.radius = weather.options.height = weather.options.snowfallRate = undefined;
   weather.options.precipitation = 'rain';
   h.frame();
@@ -990,7 +994,10 @@ test('the mean fall speed at the kit default is within the measured 0.89 to 1.16
 
 test('the shutter streak is each flake speed times the exposure, projected (KB-SNOW-FALLSPEED1)', () => {
   const code = snowShader({ precipitation: 'snow', intensity: 1, fadeSeconds: 0, exposure: 1 / 48 });
-  assert.ok(code.includes('let velocity=vec3f(w.extra.x,-fall,w.extra.z)+sway+eddy;'), 'The streak takes the flake speed, its eddies with it');
+  assert.ok(
+    code.includes('let velocity=vec3f(w.extra.x,-fall,w.extra.z)+sway+eddy;'),
+    'The streak takes the flake speed, its eddies with it',
+  );
   assert.ok(code.includes('var t=w.camera*vec4f(q-velocity*w.screen.w,1);'));
   // Twin: a small and a large flake, 2 m out, still air, no sway: the streaks are their speeds times 1/48 s, projected.
   const T = 1 / 48,

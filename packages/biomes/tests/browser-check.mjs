@@ -78,7 +78,10 @@ await runSuite(
     // The ring takes relief shading of its own (KB-BIOMES-HORIZONRELIEF1): main's ring rock read the same with relief on
     // and off (0), while the world's changed.
     console.log('relief change, world rock', alpine.worldRelief, 'horizon rock', far.relief);
-    assert.ok(far.relief > 0.25 * alpine.worldRelief, `horizon rock changes with relief: ${far.relief} vs ${alpine.worldRelief}`);
+    assert.ok(
+      far.relief > 0.25 * alpine.worldRelief,
+      `horizon rock changes with relief: ${far.relief} vs ${alpine.worldRelief}`,
+    );
     assert.ok(alpine.snow > 0.01, `snow outweighs rock on over 1 percent of the frame: ${alpine.snow}`);
     assert.ok(
       alpine.snowLuma > 0.82 * alpine.snowWhite,

@@ -37,7 +37,10 @@ const checks = {
     assert.ok(Math.abs(r.yard.ratio - 1) < 0.05, `the yard's light on the drops is the CPU integral (${s})`);
     assert.ok(r.yard.speckle < 0.03, `the drops over a lit yard are not speckled (${s})`);
     // In an even light under an overcast base the rain keeps the base's brightness (measured 1.08 to 1.11).
-    assert.ok(r.even.deck > 0.01 && Math.abs(r.even.rain / r.even.deck - 1) < 0.25, `rain and deck on one scale (${s})`);
+    assert.ok(
+      r.even.deck > 0.01 && Math.abs(r.even.rain / r.even.deck - 1) < 0.25,
+      `rain and deck on one scale (${s})`,
+    );
     console.log(`ok rain-shaft ${samples}x: ${s}`);
     return r;
   },
@@ -56,7 +59,8 @@ const checks = {
     assert.ok(r.down.share > 0.1, `the scud shows in its altitude band (${s})`);
     // The covered share (opacity over 0.1) follows coverage, and the torn edges: per covered pixel at least twice the
     // edge of a cumulus layer at the same height and scale covering no more of the sky.
-    for (const c of r.cover.scud) assert.ok(Math.abs(c.share - c.coverage) < 0.1, `covered share follows coverage (${s})`);
+    for (const c of r.cover.scud)
+      assert.ok(Math.abs(c.share - c.coverage) < 0.1, `covered share follows coverage (${s})`);
     assert.ok(r.cover.cumulus[0].share <= r.cover.scud[0].share + 0.02, `matched shares (${s})`);
     assert.ok(r.cover.scud[0].edge >= 2 * r.cover.cumulus[0].edge, `ragged edges at cover 0.2 (${s})`);
     assert.ok(r.cover.scud[1].edge >= 2 * r.cover.cumulus[1].edge, `ragged edges at cover 0.35 (${s})`);
@@ -957,7 +961,10 @@ checks.look = async (page, samples) => {
   // is the disc colour [1, 0.1, 0.1] times the plain disc's, to float rounding.
   assert.ok(r.disc.big > 4 * r.disc.plain && r.disc.plain > 0, `disc pixels ${show('disc')}`);
   const disc = (name) => r.sunPeak[name].map((v, c) => v - r.sunPeak.none[c]);
-  assert.ok(disc('plain').every((v) => v > 0), `the disc adds light: ${show('sunPeak')}`);
+  assert.ok(
+    disc('plain').every((v) => v > 0),
+    `the disc adds light: ${show('sunPeak')}`,
+  );
   for (let c = 0; c < 3; c++)
     assert.ok(
       Math.abs(disc('red')[c] / disc('plain')[c] - [1, 0.1, 0.1][c]) < 0.01,
@@ -1503,7 +1510,11 @@ const limited = (label, work) => {
     }),
   ]);
 };
-const context = await openBrowser({ startPath: '/packages/sky/test/volumetric-check.html', openPath: BLANK, port: 5213 }),
+const context = await openBrowser({
+    startPath: '/packages/sky/test/volumetric-check.html',
+    openPath: BLANK,
+    port: 5213,
+  }),
   { page, hardware } = context,
   pageErrors = [],
   report = { hardware, results: {} };

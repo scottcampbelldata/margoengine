@@ -348,7 +348,8 @@ export class MarkerTracking {
     this.request(true);
   }
   private request(active: boolean): void {
-    if (this.disposed) throw margoError('disposed', 'Marker tracking is disposed; attach a tracker to an active session');
+    if (this.disposed)
+      throw margoError('disposed', 'Marker tracking is disposed; attach a tracker to an active session');
     const name = active ? 'resumeMarkerTracking' : 'pauseMarkerTracking';
     if (typeof (this.lifetime.session as MarkerSession)[name] !== 'function')
       throw margoError('unsupported', `The session has no ${name}; use a runtime with the marker tracking module`);

@@ -172,9 +172,14 @@ await runSuite(
       const band = partly / (rows * edges),
         share = sum / n;
       assert.ok(rows >= 30 && n >= 2000, `minified: ${rows} rows, ${n} pixels`);
-      assert.ok(band >= 0.4 && band <= 1.5, `minified, 4 samples: ${band.toFixed(2)} pixels partly covered an edge a row`);
+      assert.ok(
+        band >= 0.4 && band <= 1.5,
+        `minified, 4 samples: ${band.toFixed(2)} pixels partly covered an edge a row`,
+      );
       assert.ok(Math.abs(share - 0.5) <= 0.06, `minified, 4 samples: covers ${share.toFixed(3)}`);
-      console.log(`minified, 4 samples: ${band.toFixed(2)} pixels partly covered an edge a row, covers ${share.toFixed(3)}`);
+      console.log(
+        `minified, 4 samples: ${band.toFixed(2)} pixels partly covered an edge a row, covers ${share.toFixed(3)}`,
+      );
     }
     // textures.edgeFade (KB-PROCEDURAL-OAKIMPOSTER1: edge-on far boards drew light streaks): the card turned to cos 0.25,
     // 0.4 and 0.75 against the eye keeps min(1, sqrt(3) cos) of its coverage, 0.433, 0.693 and 1, the share taken

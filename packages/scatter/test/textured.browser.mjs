@@ -91,7 +91,17 @@ await runSuite(
       lodHorizon = difference(truth, lodded.picture, 120, 140);
     console.log(
       'textured lod',
-      JSON.stringify({ bands: lodded.bands, rows: lodded.instances, lodVsWhole, nearHalf, farShadow, wholeFar, lodFar, wholeHorizon, lodHorizon }),
+      JSON.stringify({
+        bands: lodded.bands,
+        rows: lodded.instances,
+        lodVsWhole,
+        nearHalf,
+        farShadow,
+        wholeFar,
+        lodFar,
+        wholeHorizon,
+        lodHorizon,
+      }),
     );
     assert.ok(
       lodFar.mean <= wholeFar.mean && lodHorizon.mean <= wholeHorizon.mean,

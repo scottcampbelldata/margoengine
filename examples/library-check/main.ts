@@ -39,9 +39,14 @@ async function start() {
   ground.name = 'terrain';
   TerrainColors.attach(engine, ground, { shore: [-10, -9] });
 
-  const asset = await loadLibraryAsset(folder, (url, options) => loadGLTF(engine, url, options), { signal: stage.signal });
+  const asset = await loadLibraryAsset(folder, (url, options) => loadGLTF(engine, url, options), {
+    signal: stage.signal,
+  });
   // The asset stands on its own origin (the library's rule), so its box gives the camera its height and reach.
-  const [x0, , z0, x1, top, z1] = getSceneBounds(engine, asset.models.map((m) => m.root));
+  const [x0, , z0, x1, top, z1] = getSceneBounds(
+    engine,
+    asset.models.map((m) => m.root),
+  );
   const size = Math.max(top, Math.hypot(Math.max(-x0, x1), Math.max(-z0, z1)), 0.5);
   const lods = lodSwitch(engine, [...asset.models], { distances: [4 * size, 12 * size, 40 * size] });
 

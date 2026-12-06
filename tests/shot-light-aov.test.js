@@ -21,5 +21,6 @@ test('radiance is the one light image, and every timber-valley shot asks for it'
   const dir = new URL('../tools/shot/shots/', import.meta.url);
   const shots = readdirSync(dir).filter((name) => name.startsWith('timber-valley-'));
   assert.ok(shots.length >= 8);
-  for (const name of shots) assert.ok(JSON.parse(readFileSync(new URL(name, dir), 'utf8')).shot.aovs.includes('radiance'), name);
+  for (const name of shots)
+    assert.ok(JSON.parse(readFileSync(new URL(name, dir), 'utf8')).shot.aovs.includes('radiance'), name);
 });

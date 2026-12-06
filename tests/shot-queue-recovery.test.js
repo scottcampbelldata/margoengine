@@ -12,8 +12,19 @@ import { MAX_INTERRUPTIONS, recoverInterrupted, runQueue, writeJob } from '../to
 import { hashInputs, toolStamp } from '../tools/shot/film.mjs';
 
 const repo = resolve(import.meta.dirname, '..');
-const job = (args, extra = {}) => ({ format: 'margo-shot-job', version: 1, script: 'tools/shot/test/queue-work.mjs', args, ...extra });
-const starts = (log) => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('start')) : []);
+const job = (args, extra = {}) => ({
+  format: 'margo-shot-job',
+  version: 1,
+  script: 'tools/shot/test/queue-work.mjs',
+  args,
+  ...extra,
+});
+const starts = (log) =>
+  existsSync(log)
+    ? readFileSync(log, 'utf8')
+        .split('\n')
+        .filter((l) => l.startsWith('start'))
+    : [];
 const until = async (check, ms = 30_000) => {
   const end = Date.now() + ms;
   while (!check()) {
@@ -30,10 +41,14 @@ test('a runner killed mid-job: the job runs again once on restart, completed job
   try {
     writeJob(queue, job([log, join(root, 'a.out'), '0']), { name: '1-a.json' });
     writeJob(queue, job([log, join(root, 'b.out'), '60000']), { name: '2-b.json' });
-    const runner = spawn(process.execPath, ['tools/shot/queue.mjs', 'run', '--queue', queue], { cwd: repo, stdio: 'ignore' });
+    const runner = spawn(process.execPath, ['tools/shot/queue.mjs', 'run', '--queue', queue], {
+      cwd: repo,
+      stdio: 'ignore',
+    });
     await until(() => starts(log).length === 2); // a done, b started
     // The runner and its job die together, as when the PC goes down.
-    if (process.platform === 'win32') execFileSync('taskkill', ['/T', '/F', '/PID', String(runner.pid)], { stdio: 'ignore' });
+    if (process.platform === 'win32')
+      execFileSync('taskkill', ['/T', '/F', '/PID', String(runner.pid)], { stdio: 'ignore' });
     else process.kill(runner.pid, 'SIGKILL');
     await new Promise((r) => runner.once('exit', r));
     assert.deepEqual(readdirSync(join(queue, 'running')), ['2-b.json'], 'the interrupted job is left in running/');
@@ -69,7 +84,10 @@ test('a job that fails by itself is not retried; its dependents are NOT RUN, dow
     assert.ok(existsSync(join(queue, 'failed', '1-chapter.json')));
     assert.deepEqual(JSON.parse(readFileSync(join(queue, 'notrun', '2-sheet.json'), 'utf8')).blockedBy, ['1-chapter']);
     assert.deepEqual(JSON.parse(readFileSync(join(queue, 'notrun', '3-nas.json'), 'utf8')).blockedBy, ['2-sheet.json']);
-    assert.match(JSON.parse(readFileSync(join(queue, 'notrun', '4-other.json'), 'utf8')).blockedBy[0], /never submitted/);
+    assert.match(
+      JSON.parse(readFileSync(join(queue, 'notrun', '4-other.json'), 'utf8')).blockedBy[0],
+      /never submitted/,
+    );
     assert.ok(existsSync(join(queue, 'done', '5-free.json')), 'an independent job still runs');
     assert.equal(starts(log).length, 2, 'the failed job ran once, its dependents never, the free one once');
     assert.ok(!existsSync(join(root, 'sheet.out')));
@@ -100,7 +118,10 @@ test('interrupted again and again, a job fails as interrupted instead of looping
     queue = join(root, 'queue');
   try {
     mkdirSync(join(queue, 'running'), { recursive: true });
-    writeFileSync(join(queue, 'running', 'x.json'), JSON.stringify(job(['a', 'b'], { interrupted: MAX_INTERRUPTIONS })));
+    writeFileSync(
+      join(queue, 'running', 'x.json'),
+      JSON.stringify(job(['a', 'b'], { interrupted: MAX_INTERRUPTIONS })),
+    );
     assert.deepEqual(recoverInterrupted(queue), []);
     assert.match(JSON.parse(readFileSync(join(queue, 'failed', 'x.json'), 'utf8')).error, /interrupted 3 times/);
   } finally {
@@ -116,14 +137,20 @@ test('a job whose output is already current under its baseline is done by verifi
   try {
     writeFileSync(out, 'verified footage');
     const tool = toolStamp(join(repo, 'tools', 'shot'));
-    writeFileSync(`${out}.inputs.json`, JSON.stringify({ id: 'footage', inputs: hashInputs(['/tools/shot/test/queue-work.mjs'], { root: repo }), tool }));
+    writeFileSync(
+      `${out}.inputs.json`,
+      JSON.stringify({ id: 'footage', inputs: hashInputs(['/tools/shot/test/queue-work.mjs'], { root: repo }), tool }),
+    );
     writeJob(queue, job([log, out, '0'], { output: out }), { name: '1-footage.json' });
     await runQueue({ queue, repo, ...quiet });
     assert.match(JSON.parse(readFileSync(join(queue, 'done', '1-footage.json'), 'utf8')).skipped, /verified reuse/);
     assert.equal(readFileSync(out, 'utf8'), 'verified footage');
     assert.equal(starts(log).length, 0);
     // A stale record (another input) runs the job.
-    writeFileSync(`${out}.inputs.json`, JSON.stringify({ id: 'footage', inputs: { '/tools/shot/test/queue-work.mjs': 'old' }, tool }));
+    writeFileSync(
+      `${out}.inputs.json`,
+      JSON.stringify({ id: 'footage', inputs: { '/tools/shot/test/queue-work.mjs': 'old' }, tool }),
+    );
     writeJob(queue, job([log, out, '0'], { output: out }), { name: '2-footage.json' });
     await runQueue({ queue, repo, ...quiet });
     assert.equal(starts(log).length, 1);

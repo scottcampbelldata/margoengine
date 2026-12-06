@@ -5,7 +5,12 @@
 // the bogies through the secondary suspension and alone carries VehicleRide's roll, pitch and vibration. The primary
 // suspension's deflection (millimetres) is left out: the bogie frame stays on its wheelsets.
 import { cos, sin } from '@margoengine/math/pinned';
-import { conjugateQuaternion, multiplyQuaternions, rotateByQuaternion, rotationToQuaternion } from '@margoengine/math/quat';
+import {
+  conjugateQuaternion,
+  multiplyQuaternions,
+  rotateByQuaternion,
+  rotationToQuaternion,
+} from '@margoengine/math/quat';
 import { RailTrack, type RailBake, type RailCarState, type RailFrame } from '@margoengine/physics/rail';
 import { type RideOptions, VehicleRide } from './ride.js';
 
@@ -100,7 +105,14 @@ const part = (): RailPart => ({
 });
 const wheelset = (): RailWheelsetPart => ({ ...part(), spin: 0, spinRate: 0 });
 /** Writes the world pose from origin and unit axes (left, up, forward), then the pose local to `parent`. */
-function pose(out: RailPart, o: ArrayLike<number>, x: ArrayLike<number>, y: ArrayLike<number>, z: ArrayLike<number>, parent?: RailPart) {
+function pose(
+  out: RailPart,
+  o: ArrayLike<number>,
+  x: ArrayLike<number>,
+  y: ArrayLike<number>,
+  z: ArrayLike<number>,
+  parent?: RailPart,
+) {
   out.position.set(o);
   rotationToQuaternion([x[0], x[1], x[2], y[0], y[1], y[2], z[0], z[1], z[2]], out.quaternion);
   if (!parent) {
@@ -109,7 +121,11 @@ function pose(out: RailPart, o: ArrayLike<number>, x: ArrayLike<number>, y: Arra
     return;
   }
   const inverse = conjugateQuaternion(parent.quaternion);
-  rotateByQuaternion([o[0] - parent.position[0], o[1] - parent.position[1], o[2] - parent.position[2]], inverse, out.local.position);
+  rotateByQuaternion(
+    [o[0] - parent.position[0], o[1] - parent.position[1], o[2] - parent.position[2]],
+    inverse,
+    out.local.position,
+  );
   out.local.quaternion.set(multiplyQuaternions(inverse, out.quaternion));
 }
 const cross = (a: ArrayLike<number>, b: ArrayLike<number>) => [
@@ -166,17 +182,27 @@ export class RailConsist {
     const { bake } = options ?? ({} as RailConsistOptions);
     if (bake) {
       if (options.vehicles || options.run || options.ride !== undefined)
-        throw new RangeError('Invalid rail consist; a bake gives the vehicles and their motion, so pass no vehicles, run or ride');
+        throw new RangeError(
+          'Invalid rail consist; a bake gives the vehicles and their motion, so pass no vehicles, run or ride',
+        );
       const track = bake.cars?.[0]?.track;
-      if (!(track instanceof RailTrack) || (options.track !== undefined && options.track !== track) || bake.cars.some((c) => c.track !== track))
-        throw new RangeError("Invalid rail consist; pose a bake whose cars run on one RailTrack (the consist's track, when given)");
+      if (
+        !(track instanceof RailTrack) ||
+        (options.track !== undefined && options.track !== track) ||
+        bake.cars.some((c) => c.track !== track)
+      )
+        throw new RangeError(
+          "Invalid rail consist; pose a bake whose cars run on one RailTrack (the consist's track, when given)",
+        );
       this.track = track;
       this.bake = bake;
       this.run = bake.timetable;
       this.start = bake.timetable.start;
       this.specs = [];
       for (const car of bake.cars) {
-        this.gear.push(car.bogies.map((b) => ({ at: b.at, axles: b.axles.map((a) => ({ at: a.at, radius: a.wheelRadius })) })));
+        this.gear.push(
+          car.bogies.map((b) => ({ at: b.at, axles: b.axles.map((a) => ({ at: a.at, radius: a.wheelRadius })) })),
+        );
         this.heights.push(car.centreHeight);
       }
       this.vehicles = this.gear.map((bogies) => ({
@@ -195,11 +221,15 @@ export class RailConsist {
     const { track, vehicles, run, ride = {} } = options ?? ({} as RailConsistOptions);
     if (
       !(track instanceof RailTrack) ||
-      !['distance', 'speed', 'acceleration'].every((q) => typeof (run as unknown as Record<string, unknown>)?.[q] === 'function') ||
+      !['distance', 'speed', 'acceleration'].every(
+        (q) => typeof (run as unknown as Record<string, unknown>)?.[q] === 'function',
+      ) ||
       !Array.isArray(vehicles) ||
       !vehicles.length
     )
-      throw new RangeError('Invalid rail consist; pass a RailTrack, a run (a RailRun or RailTimetable) and one or more vehicles');
+      throw new RangeError(
+        'Invalid rail consist; pass a RailTrack, a run (a RailRun or RailTimetable) and one or more vehicles',
+      );
     this.track = track;
     this.run = run as RailMotion;
     this.start = Number.isFinite(run!.start) ? (run!.start as number) : 0;
@@ -250,12 +280,14 @@ export class RailConsist {
    * @throws RangeError for a time before the run's start or a distance, speed or acceleration that is not finite.
    */
   at(time: number): this {
-    if (!(time >= this.start && time < Infinity)) throw new RangeError('Invalid consist time; pass seconds from the run start on');
+    if (!(time >= this.start && time < Infinity))
+      throw new RangeError('Invalid consist time; pass seconds from the run start on');
     if (this.bake) return this.solved(time);
     const s = this.run.distance(time),
       v = this.run.speed(time),
       a = this.run.acceleration(time);
-    if (![s, v, a].every(Number.isFinite)) throw new RangeError('Invalid run; return a finite distance, speed and acceleration');
+    if (![s, v, a].every(Number.isFinite))
+      throw new RangeError('Invalid run; return a finite distance, speed and acceleration');
     this.time = time;
     this.distance = s;
     this.speed = v;
@@ -345,7 +377,13 @@ export class RailConsist {
       }
       // The body's origin at rail level: its centre less the centre height along the body's own up.
       const h = this.heights[k]!;
-      pose(body, [0, 1, 2].map((n) => state.position[n] - h * y[n]), x, y, z);
+      pose(
+        body,
+        [0, 1, 2].map((n) => state.position[n] - h * y[n]),
+        x,
+        y,
+        z,
+      );
       body.velocity.set(m.velocity);
       body.acceleration.set(m.acceleration);
       const g = [-m.acceleration[0], -G - m.acceleration[1], -m.acceleration[2]];
@@ -422,7 +460,11 @@ export class RailConsist {
         o = [0, 1, 2].map((i) => frames.reduce((sum, f) => sum + f.position[i], 0) / n),
         up = [0, 1, 2].map((i) => frames.reduce((sum, f) => sum + f.up[i], 0)),
         // The frame lies along the chord of its first and last axles (a single axle: the track).
-        f = unit(n > 1 ? [0, 1, 2].map((i) => frames[0].position[i] - frames[n - 1].position[i]) : Array.from(frames[0].forward));
+        f = unit(
+          n > 1
+            ? [0, 1, 2].map((i) => frames[0].position[i] - frames[n - 1].position[i])
+            : Array.from(frames[0].forward),
+        );
       placed.bogies.push({ o, f, u: square(up, f) });
       placed.axles.push(frames);
     }
@@ -438,7 +480,10 @@ export class RailConsist {
     return {
       position: [0, 1, 2].map((i) => rear.o[i] + (front.o[i] - rear.o[i]) * t),
       forward,
-      up: square([0, 1, 2].map((i) => front.u[i] + rear.u[i]), forward),
+      up: square(
+        [0, 1, 2].map((i) => front.u[i] + rear.u[i]),
+        forward,
+      ),
     };
   }
 }
@@ -491,7 +536,9 @@ export class TrackCamera {
       !(clearance >= 0 && clearance < Infinity) ||
       (ground !== undefined && typeof ground !== 'function')
     )
-      throw new RangeError('Invalid track camera; pass a RailTrack, where along it (metres or a function of time), an offset [right, up, along], an aim function and a clearance of 0 or more');
+      throw new RangeError(
+        'Invalid track camera; pass a RailTrack, where along it (metres or a function of time), an offset [right, up, along], an aim function and a clearance of 0 or more',
+      );
     this.options = { track, at, offset: Array.from(offset), aim, ground, clearance };
     this.frame = track.at(0);
   }
@@ -502,7 +549,8 @@ export class TrackCamera {
   at(time: number): this {
     const { track, at, offset, aim, ground, clearance } = this.options;
     const d = typeof at === 'function' ? at(time) : at;
-    if (!(d >= 0 && d <= track.length)) throw new RangeError(`Invalid track camera distance ${d}; keep it on the track, 0 to ${track.length} m`);
+    if (!(d >= 0 && d <= track.length))
+      throw new RangeError(`Invalid track camera distance ${d}; keep it on the track, 0 to ${track.length} m`);
     const { position: o, forward: f } = track.at(d, this.frame);
     const flat = Math.hypot(f[0], f[2]);
     const along = [f[0] / flat, 0, f[2] / flat],
@@ -511,11 +559,13 @@ export class TrackCamera {
     this.position[1] += offset[1];
     if (ground) {
       const floor = ground(this.position[0], this.position[2]) + clearance;
-      if (!Number.isFinite(floor)) throw new RangeError('Invalid ground height under the track camera; return finite metres');
+      if (!Number.isFinite(floor))
+        throw new RangeError('Invalid ground height under the track camera; return finite metres');
       this.position[1] = Math.max(this.position[1], floor);
     }
     const p = aim(time);
-    if (!(Number.isFinite(p?.[0]) && Number.isFinite(p?.[1]) && Number.isFinite(p?.[2]))) throw new RangeError('Invalid track camera aim; return a finite world point');
+    if (!(Number.isFinite(p?.[0]) && Number.isFinite(p?.[1]) && Number.isFinite(p?.[2])))
+      throw new RangeError('Invalid track camera aim; return a finite world point');
     this.target.set([p[0], p[1], p[2]]);
     return this;
   }

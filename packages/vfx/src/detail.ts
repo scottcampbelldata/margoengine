@@ -36,13 +36,19 @@ export const detail: VFXExtension<number> = {
     return {
       write() {
         if (options.detail !== value)
-          throw new TypeError('VFX detail is fixed at attach (it is compiled into the shader); attach a new VFX to change it');
+          throw new TypeError(
+            'VFX detail is fixed at attach (it is compiled into the shader); attach a new VFX to change it',
+          );
       },
     };
   },
   billboard(code, value) {
     if (!(value > 0)) return code;
-    code = once(code, '@location(0) uv:vec2f,', '@location(0) uv:vec2f,@location(14) @interpolate(flat) detailSeed:u32,');
+    code = once(
+      code,
+      '@location(0) uv:vec2f,',
+      '@location(0) uv:vec2f,@location(14) @interpolate(flat) detailSeed:u32,',
+    );
     code = once(
       code,
       'o.clip=f.camera*vec4f(position,1);',

@@ -202,7 +202,9 @@ test('the shock through an opening into a room, held out on Sochet et al.: more 
     ufc = stats(side.map((r) => r.ufc / r.m)),
     wins = side.filter((r) => Math.abs(Math.log(r.p / r.m)) < Math.abs(Math.log(r.ufc / r.m)));
   const table = rows
-    .map((r) => `${r.key} ${r.g}: ${r.p.toFixed(2)}${r.ufc !== null ? ` (UFC ${r.ufc.toFixed(2)})` : ''} against ${r.m}`)
+    .map(
+      (r) => `${r.key} ${r.g}: ${r.p.toFixed(2)}${r.ufc !== null ? ` (UFC ${r.ufc.toFixed(2)})` : ''} against ${r.m}`,
+    )
     .join('; ');
   // Reported, not bounds (docs/limits.md and the FIRE-04 audit record them): all twenty gauges' geometric mean, spread
   // and worst; on the eight side-wall gauges both models' geometric means and the gauges the model wins.
@@ -228,7 +230,10 @@ test('the opening passes the plane shock as the quasi-1D theory of an abrupt are
   // opening 4 s / (1 + s)^2.
   for (const s of [0.01, 0.0628, 0.25, 0.5]) {
     const weak = (4 * s) / (1 + s) ** 2;
-    assert.ok(Math.abs(apertureTransmission(100, s) / weak - 1) < 2e-3, `${s}: ${apertureTransmission(100, s)} against ${weak}`);
+    assert.ok(
+      Math.abs(apertureTransmission(100, s) / weak - 1) < 2e-3,
+      `${s}: ${apertureTransmission(100, s)} against ${weak}`,
+    );
   }
   // Stronger shocks choke the flow out of the opening; the share stays continuous through the onset (no jump between
   // neighbouring strengths) and between 0 and 1.

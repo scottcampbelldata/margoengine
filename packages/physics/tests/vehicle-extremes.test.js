@@ -73,7 +73,11 @@ const upright = (chassis) => {
 
 test('bad wheel options and controls are refused with a coded error that names the fix', () => {
   const { physics, car } = scene();
-  const coded = (option) => ({ name: 'MargoError', code: 'unsupported', message: new RegExp(`${option}.*errors#vehicles`) });
+  const coded = (option) => ({
+    name: 'MargoError',
+    code: 'unsupported',
+    message: new RegExp(`${option}.*errors#vehicles`),
+  });
   for (const [option, value] of [
     ['suspensionStiffness', -1],
     ['suspensionStiffness', NaN],
@@ -85,11 +89,19 @@ test('bad wheel options and controls are refused with a coded error that names t
     ['maxSuspensionForce', -5],
     ['maxSuspensionForce', NaN],
   ]) {
-    const body = physics.addBody(null, { position: [10, 1, 0], colliders: { shape: 'box', halfExtents: [0.9, 0.3, 2] } });
-    assert.throws(() => new Vehicle(physics, body, { wheels: [{ position: [0, 0, 0], radius: 0.3, [option]: value }] }), coded(option));
+    const body = physics.addBody(null, {
+      position: [10, 1, 0],
+      colliders: { shape: 'box', halfExtents: [0.9, 0.3, 2] },
+    });
+    assert.throws(
+      () => new Vehicle(physics, body, { wheels: [{ position: [0, 0, 0], radius: 0.3, [option]: value }] }),
+      coded(option),
+    );
   }
   const free = physics.addBody(null, { position: [20, 1, 0], colliders: { shape: 'box', halfExtents: [0.9, 0.3, 2] } });
-  assert.doesNotThrow(() => new Vehicle(physics, free, { wheels: [{ position: [0, 0, 0], radius: 0.3, maxSuspensionForce: Infinity }] }));
+  assert.doesNotThrow(
+    () => new Vehicle(physics, free, { wheels: [{ position: [0, 0, 0], radius: 0.3, maxSuspensionForce: Infinity }] }),
+  );
   for (const [field, value] of [
     ['engineForce', NaN],
     ['steering', Infinity],
@@ -109,7 +121,10 @@ test('a car of 10 g or 1,000 t rests at the same height, its suspension set per 
   for (const mass of [0.01, 1, 40000, 1e6]) {
     // The springs, dampers and caps are per kilogram, so the rest height does not depend on the mass beyond rounding: f32
     // poses near 0.55 m resolve 6e-8 m.
-    assert.ok(Math.abs(rest(mass) - reference) < 1e-6, `${mass} kg rests at ${rest(mass)} m, 1,200 kg at ${reference} m`);
+    assert.ok(
+      Math.abs(rest(mass) - reference) < 1e-6,
+      `${mass} kg rests at ${rest(mass)} m, 1,200 kg at ${reference} m`,
+    );
   }
 });
 
@@ -173,13 +188,18 @@ test('braking from up to 400 m/s never gains kinetic energy, with or without a t
           inertia = world.chassis.principalInertia,
           mass = world.chassis.mass,
           // Per kilogram; the turning part is bounded by its largest principal value.
-          energy = 0.5 * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) + (0.5 * Math.max(...inertia) * (w[0] * w[0] + w[1] * w[1] + w[2] * w[2])) / mass;
+          energy =
+            0.5 * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) +
+            (0.5 * Math.max(...inertia) * (w[0] * w[0] + w[1] * w[1] + w[2] * w[2])) / mass;
         assert.ok(Number.isFinite(energy), `tyre ${tyre}, ${speed} m/s, step ${i}`);
         // The springs trade the chassis's weight with its bounce each step: g dt (the 0.16 m/s a step's gravity adds) at
         // the most of vertical speed, whose energy per kilogram is at most v g dt plus (g dt)^2 / 2 above the last step's.
         const v1 = Math.hypot(...v),
           step = G / 60;
-        assert.ok(energy <= before + v1 * step + step * step, `tyre ${tyre}, ${speed} m/s, step ${i}: ${before} to ${energy} J/kg`);
+        assert.ok(
+          energy <= before + v1 * step + step * step,
+          `tyre ${tyre}, ${speed} m/s, step ${i}: ${before} to ${energy} J/kg`,
+        );
         before = Math.max(energy, 0.5 * (v1 - step) * (v1 - step));
       }
       assert.ok(Math.hypot(...world.chassis.linearVelocity) < speed, `tyre ${tyre} slows from ${speed} m/s`);
@@ -195,7 +215,10 @@ test('a braked car holds still on a slope its brakes can hold and falls asleep, 
     heights(world, 300, { brake: 1 });
     // The brakes and grip cancel what gravity adds over the coming step, so the car does not creep at all: f32 rounding of
     // the pose at most.
-    assert.ok(Math.abs(world.chassis.position[2] - z) < 1e-5, `${slope} degrees: crept ${world.chassis.position[2] - z} m`);
+    assert.ok(
+      Math.abs(world.chassis.position[2] - z) < 1e-5,
+      `${slope} degrees: crept ${world.chassis.position[2] - z} m`,
+    );
     assert.ok(world.chassis.sleeping, `${slope} degrees: asleep`);
     world.physics.dispose();
   }
@@ -207,7 +230,10 @@ test('a braked car holds still on a slope its brakes can hold and falls asleep, 
     world.physics.step();
     const v = world.chassis.linearVelocity,
       drop = start - world.chassis.position[1];
-    assert.ok(0.5 * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) <= G * drop + 0.5 * (G / 60) ** 2, `80 degrees, step ${i}`);
+    assert.ok(
+      0.5 * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) <= G * drop + 0.5 * (G / 60) ** 2,
+      `80 degrees, step ${i}`,
+    );
   }
   world.physics.dispose();
 });
@@ -220,7 +246,10 @@ test('ten minutes of driving in circles and ten parked stay finite and bounded',
     driving.physics.step();
     fastest = Math.max(fastest, Math.hypot(...driving.chassis.linearVelocity));
   }
-  assert.ok(driving.chassis.position.every(Number.isFinite) && upright(driving.chassis) > 0.99, 'it keeps driving on its wheels');
+  assert.ok(
+    driving.chassis.position.every(Number.isFinite) && upright(driving.chassis) > 0.99,
+    'it keeps driving on its wheels',
+  );
   // 0.3 of full throttle (0.4 g) against the grip of a circle: it holds a steady speed well under a free run's.
   assert.ok(fastest < 40, `fastest ${fastest} m/s`);
   driving.physics.dispose();

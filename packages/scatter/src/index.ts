@@ -306,17 +306,20 @@ function fadeShare(code: string, share: FadeShare, group: number): string {
   if (!code.includes(read))
     throw new MargoError('unsupported', 'Scatter fade band needs the instance read it was written for');
   const hide = (test: string) =>
-    code.replace(read, read + `if(data.rotation.w${test}0.0){var hidden:Output;hidden.clip=vec4f(0,0,-1,1);return hidden;}`);
+    code.replace(
+      read,
+      read + `if(data.rotation.w${test}0.0){var hidden:Output;hidden.clip=vec4f(0,0,-1,1);return hidden;}`,
+    );
   return share === 'solid'
     ? hide('!=')
     : share === 'mark'
       ? hide('==')
       : code
-        .replaceAll(read, 'let data=instances[bandList[index]];')
-        .replace(
-          '@vertex fn vertex',
-          `@group(${group}) @binding(${BAND_BINDING}) var<storage,read> bandList:array<u32>;\n@vertex fn vertex`,
-        );
+          .replaceAll(read, 'let data=instances[bandList[index]];')
+          .replace(
+            '@vertex fn vertex',
+            `@group(${group}) @binding(${BAND_BINDING}) var<storage,read> bandList:array<u32>;\n@vertex fn vertex`,
+          );
 }
 /** The shares a pass with no slot list of this frame draws a ring in: solid then marked band, or all with no split. */
 const veilShares = (split: boolean): FadeShare[] => (split ? ['solid', 'mark'] : ['all']);
@@ -1689,10 +1692,7 @@ export class Scatter implements EnginePlugin {
                   // TAA's uniform stays statically used, so its binding stays in the bind group.
                   vertex.replace('o.clip=frame.camera*', '_=taaCamera;o.clip=frame.camera*'),
           );
-        if (fade)
-          code =
-            atFragmentStart(code, 'if(!lodVisible(i.clip.xy,i.lodFade)){discard;}') +
-            fadeCode;
+        if (fade) code = atFragmentStart(code, 'if(!lodVisible(i.clip.xy,i.lodFade)){discard;}') + fadeCode;
         if (this.uvs) code = texturedVertex(code, at + 3);
         if (this.uvs && cards > 0)
           code = cardVertex(code, freeLocation(/struct Output \{[^}]+\}/.exec(code)?.[0] ?? ''), cards);
@@ -2098,34 +2098,34 @@ export class Scatter implements EnginePlugin {
     const pass = hook.begin();
     let current: GPURenderPipeline | undefined, rings: GPUBindGroup[] | undefined;
     for (const { share, opaque, softOpaque, covered } of stages)
-    for (let i = 0; i < 3; i++) {
-      const cover = parts[i] !== 'opaque' && !!covered,
-        soft = !cover && !!softOpaque && this.soft[i],
-        shared = cover ? covered! : soft ? softOpaque! : opaque,
-        // A ring repeating a region (`textures.repeat`) or with baked normals draws with its own stage (`ownStage`).
-        use = this.ownStage(i)
-          ? (this.capturePipeline(c, hook, key, cover ? 'cover' : 'opaque', declarations, soft, share, i) ?? shared)
-          : shared;
-      if (use !== current) {
-        current = use;
-        pass.setPipeline(use);
-        let lighting = this.captureLighting.get(use);
-        if (!lighting) this.captureLighting.set(use, (lighting = []));
-        lighting[view] ??= c.device.createBindGroup({
-          layout: use.getBindGroupLayout(0),
-          entries: [{ binding: 0, resource: { buffer: uniform } }, ...c.bindings],
-        });
-        pass.setBindGroup(0, lighting[view]);
-        rings = this.captureRings.get(use);
-        if (!rings) this.captureRings.set(use, (rings = this.ringGroups(c, use, true)));
-        if (this.maps) pass.setBindGroup(2, this.mapGroup(c.device, use, 2, 3));
+      for (let i = 0; i < 3; i++) {
+        const cover = parts[i] !== 'opaque' && !!covered,
+          soft = !cover && !!softOpaque && this.soft[i],
+          shared = cover ? covered! : soft ? softOpaque! : opaque,
+          // A ring repeating a region (`textures.repeat`) or with baked normals draws with its own stage (`ownStage`).
+          use = this.ownStage(i)
+            ? (this.capturePipeline(c, hook, key, cover ? 'cover' : 'opaque', declarations, soft, share, i) ?? shared)
+            : shared;
+        if (use !== current) {
+          current = use;
+          pass.setPipeline(use);
+          let lighting = this.captureLighting.get(use);
+          if (!lighting) this.captureLighting.set(use, (lighting = []));
+          lighting[view] ??= c.device.createBindGroup({
+            layout: use.getBindGroupLayout(0),
+            entries: [{ binding: 0, resource: { buffer: uniform } }, ...c.bindings],
+          });
+          pass.setBindGroup(0, lighting[view]);
+          rings = this.captureRings.get(use);
+          if (!rings) this.captureRings.set(use, (rings = this.ringGroups(c, use, true)));
+          if (this.maps) pass.setBindGroup(2, this.mapGroup(c.device, use, 2, 3));
+        }
+        pass.setBindGroup(1, rings![i]);
+        pass.setVertexBuffer(0, this.vertices[i]);
+        pass.setIndexBuffer(this.indices[i], 'uint32');
+        if (this.route) pass.drawIndexed(this.geometries[i].indices.length, this.ringCapacity());
+        else pass.drawIndexedIndirect(this.colourCommands(), i * 20);
       }
-      pass.setBindGroup(1, rings![i]);
-      pass.setVertexBuffer(0, this.vertices[i]);
-      pass.setIndexBuffer(this.indices[i], 'uint32');
-      if (this.route) pass.drawIndexed(this.geometries[i].indices.length, this.ringCapacity());
-      else pass.drawIndexedIndirect(this.colourCommands(), i * 20);
-    }
   }
   /** The capture pipeline of one part ('cover': a covered ring's coverage-depth form) for the hook's targets. */
   private capturePipeline(
@@ -2435,7 +2435,17 @@ export class Scatter implements EnginePlugin {
                   `${i}:${culled}:${hashed}`,
                   shadowDepth(
                     d,
-                    this.poseCode(this.shadowText(culled ? shadowListCode : shadowCode, hashed, region, this.outline[i], this.cards[i]), 0, culled ? 3 : 2),
+                    this.poseCode(
+                      this.shadowText(
+                        culled ? shadowListCode : shadowCode,
+                        hashed,
+                        region,
+                        this.outline[i],
+                        this.cards[i],
+                      ),
+                      0,
+                      culled ? 3 : 2,
+                    ),
                     true,
                   ),
                 )

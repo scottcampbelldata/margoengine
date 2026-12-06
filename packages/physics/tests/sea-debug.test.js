@@ -47,9 +47,19 @@ test('the sea debug view draws its surface at the heights sample gives and arrow
     first = arrows.vertices.slice(6 * segments, 6 * segments + 6),
     s0 = sea.sample(-10, -25, t);
   assert.equal(arrows.vertices.length / 6, segments + 9 * 3);
-  const expected = [-10, s0.height, -25, -10 + 2 * s0.velocity[0], s0.height + 2 * s0.velocity[1], -25 + 2 * s0.velocity[2]];
+  const expected = [
+    -10,
+    s0.height,
+    -25,
+    -10 + 2 * s0.velocity[0],
+    s0.height + 2 * s0.velocity[1],
+    -25 + 2 * s0.velocity[2],
+  ];
   for (let k = 0; k < 6; k++) assert.ok(Math.abs(first[k] - expected[k]) <= 1e-5 + 1e-6 * Math.abs(expected[k]));
-  assert.deepEqual([...arrows.colors.slice(8 * segments, 8 * segments + 4)].map((c) => +c.toFixed(2)), [1, 0.6, 0.15, 1]);
+  assert.deepEqual(
+    [...arrows.colors.slice(8 * segments, 8 * segments + 4)].map((c) => +c.toFixed(2)),
+    [1, 0.6, 0.15, 1],
+  );
 
   // The default: the latest time asked, four wavelengths of the largest wave, 33 lines a side and arrows.
   sea.sample(0, 0, 40);

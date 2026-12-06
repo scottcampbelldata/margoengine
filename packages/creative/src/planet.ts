@@ -259,7 +259,8 @@ export class Planet implements EnginePlugin {
     } finally {
       if (!committed) {
         pass?.dispose();
-        for (const image of new Set(Object.values(next))) if (image && !previousImages.has(image) && 'close' in image) image.close();
+        for (const image of new Set(Object.values(next)))
+          if (image && !previousImages.has(image) && 'close' in image) image.close();
       }
       this.upgrading = undefined;
     }
@@ -289,7 +290,10 @@ export class Planet implements EnginePlugin {
       finiteVector(color, 3, 'Moonlight color');
       if (color.some((value) => value < 0)) throw new RangeError('Moonlight color must be non-negative');
     }
-    if (intensity !== undefined && !(typeof intensity === 'number' && intensity >= 0 && Number.isFinite(Math.fround(intensity))))
+    if (
+      intensity !== undefined &&
+      !(typeof intensity === 'number' && intensity >= 0 && Number.isFinite(Math.fround(intensity)))
+    )
       throw new RangeError('Moonlight intensity must be a finite number >= 0');
     if (direction === null) this.followSun = true;
     else if (direction !== undefined) this.followSun = false;
@@ -376,9 +380,10 @@ export class Planet implements EnginePlugin {
       signal.throwIfAborted();
       this.check();
       const limit = this.engine!.gpu!.limits.maxTextureDimension2D;
-      const image = typeof createImageBitmap === 'function'
-        ? await createImageBitmap(new Blob([bytes]), {colorSpaceConversion: 'none', premultiplyAlpha: 'none'})
-        : await decodePlanetMap(bytes, signal, Math.min(limit ** 2, 256 * 1024 * 1024 / 4));
+      const image =
+        typeof createImageBitmap === 'function'
+          ? await createImageBitmap(new Blob([bytes]), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
+          : await decodePlanetMap(bytes, signal, Math.min(limit ** 2, (256 * 1024 * 1024) / 4));
       try {
         signal.throwIfAborted();
         this.check();

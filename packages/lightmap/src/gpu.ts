@@ -52,7 +52,11 @@ export interface GPULightmapOptions
    * `zenith` straight up blending to `horizon` at level with the sine of the elevation, and `ground` below the horizon
    * (default black: the scene's own ground, if baked as an occluder, reflects instead). Default none.
    */
-  sky?: { readonly zenith: readonly number[]; readonly horizon: readonly number[]; readonly ground?: readonly number[] };
+  sky?: {
+    readonly zenith: readonly number[];
+    readonly horizon: readonly number[];
+    readonly ground?: readonly number[];
+  };
   /**
    * Whether the texel's own direct light (from `lights`, area, tube and emissive lights and the `sky`) is baked. false
    * bakes only the light that arrives after a bounce, for a scene that draws the sun live with its shadows and the sky

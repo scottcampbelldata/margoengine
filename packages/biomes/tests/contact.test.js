@@ -27,7 +27,15 @@ const attach = async (options = {}) => {
         },
       ],
       rocks: [
-        { id: 'stone', mesh: 'procedural:rock', density: 20, radius: 0.4, sink: 0.12, alignToGround: 0.65, lod: [2, 4, 1e6] },
+        {
+          id: 'stone',
+          mesh: 'procedural:rock',
+          density: 20,
+          radius: 0.4,
+          sink: 0.12,
+          alignToGround: 0.65,
+          lod: [2, 4, 1e6],
+        },
       ],
     }),
     dry = defineBiome({

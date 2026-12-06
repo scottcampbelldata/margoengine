@@ -20,11 +20,12 @@ const water = clearTropicalWater.waterScattering;
 const particles = clearTropicalWater.particleScattering;
 
 /** Clear tropical absorption and combined scattering for the daylight Underwater pass. */
-export const clearTropicalUnderwater: Readonly<{ absorption: Channels; scattering: Channels }> = /* @__PURE__ */ Object.freeze({
-  absorption: clearTropicalWater.absorption,
-  scattering: /* @__PURE__ */ Object.freeze([
-    water[0] + particles[0],
-    water[1] + particles[1],
-    water[2] + particles[2],
-  ] as const),
-});
+export const clearTropicalUnderwater: Readonly<{ absorption: Channels; scattering: Channels }> =
+  /* @__PURE__ */ Object.freeze({
+    absorption: clearTropicalWater.absorption,
+    scattering: /* @__PURE__ */ Object.freeze([
+      water[0] + particles[0],
+      water[1] + particles[1],
+      water[2] + particles[2],
+    ] as const),
+  });

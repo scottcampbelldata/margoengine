@@ -2,20 +2,28 @@
 // adapter, and a page whose GPU device was lost mid-render went on drawing black or half-drawn frames. A lost device now
 // stops the frame step with gpu-device-lost, and the render goes on in a new browser from its saved progress
 // (withRelaunch), for that and for no-webgpu-adapter, a bounded number of times; any other failure stands.
-import test, {beforeEach,afterEach} from 'node:test';
+import test, { beforeEach, afterEach } from 'node:test';
 // These driver unit tests use a stand-in page. Physical-frame tests exercise the actual world.
-beforeEach(()=>{globalThis.__margoCheckPhysicalFrame=()=>1;});
-afterEach(()=>{delete globalThis.__margoCheckPhysicalFrame;});
+beforeEach(() => {
+  globalThis.__margoCheckPhysicalFrame = () => 1;
+});
+afterEach(() => {
+  delete globalThis.__margoCheckPhysicalFrame;
+});
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { relaunchCode, shotStep, withRelaunch } from '../tools/shot/render.mjs';
 import { closeAndReap, reapTree } from '../tools/shot/relaunch.mjs';
 
-const adapterless = () => Object.assign(new Error('no-webgpu-adapter (windows-session-0): no adapter'), { code: 'no-webgpu-adapter' });
+const adapterless = () =>
+  Object.assign(new Error('no-webgpu-adapter (windows-session-0): no adapter'), { code: 'no-webgpu-adapter' });
 
 test('relaunchCode names the failures a new browser recovers from, and nothing else', () => {
   assert.equal(relaunchCode(adapterless()), 'no-webgpu-adapter');
-  assert.equal(relaunchCode(new Error('page.evaluate: Error: gpu-device-lost: the device was lost')), 'gpu-device-lost');
+  assert.equal(
+    relaunchCode(new Error('page.evaluate: Error: gpu-device-lost: the device was lost')),
+    'gpu-device-lost',
+  );
   assert.equal(relaunchCode(new Error('the canvas is 10 x 10')), null);
   assert.equal(relaunchCode(undefined), null);
 });
@@ -81,7 +89,11 @@ test('shotStep stops with gpu-device-lost once the page has lost a GPU device, b
   };
   try {
     await assert.rejects(
-      shotStep({ subs: [{ time: { ms: 10, seconds: 0 } }, { time: { ms: 20, seconds: 0.01 } }], kept: 0, canvas: 'canvas' }),
+      shotStep({
+        subs: [{ time: { ms: 10, seconds: 0 } }, { time: { ms: 20, seconds: 0.01 } }],
+        kept: 0,
+        canvas: 'canvas',
+      }),
       /gpu-device-lost: .*GPU process crashed/,
     );
     assert.ok(captured, 'the first sub-frame ran before the loss was seen');
@@ -114,7 +126,12 @@ test('closeAndReap lists the browser tree, closes it, and returns only once the 
   );
   assert.ok(reaped, 'the close waits for the teardown');
   assert.deepEqual(left, [202]);
-  assert.deepEqual(calls, ['list', 'close', 'reap 101,202', 'browser processes 202 were still being torn down 1 s after the close']);
+  assert.deepEqual(calls, [
+    'list',
+    'close',
+    'reap 101,202',
+    'browser processes 202 were still being torn down 1 s after the close',
+  ]);
   assert.deepEqual(await closeAndReap(undefined), []);
 });
 
@@ -138,10 +155,15 @@ import { codeIdentity } from '../tools/shot/render.mjs';
 
 test('a render resumes only on the code that drew its frames', () => {
   assert.equal(codeIdentity({ env: { MARGO_BASELINE: 'abc1234' } }), 'baseline abc1234');
-  const git = (head, dirty) => (cmd, args) => (args[0] === 'rev-parse' ? { status: 0, stdout: `${head}\n` } : { status: 0, stdout: dirty });
+  const git = (head, dirty) => (cmd, args) =>
+    args[0] === 'rev-parse' ? { status: 0, stdout: `${head}\n` } : { status: 0, stdout: dirty };
   assert.equal(codeIdentity({ env: {}, run: git('1111', '') }), 'commit 1111');
   assert.notEqual(codeIdentity({ env: {}, run: git('1111', '') }), codeIdentity({ env: {}, run: git('2222', '') }));
   const dirty = codeIdentity({ env: {}, run: git('1111', ' M a.js\n') });
   assert.match(dirty, /^dirty /);
-  assert.equal(codeIdentity({ env: {}, run: git('1111', ' M a.js\n') }), dirty, 'the same process keeps its key, so a relaunch resumes');
+  assert.equal(
+    codeIdentity({ env: {}, run: git('1111', ' M a.js\n') }),
+    dirty,
+    'the same process keeps its key, so a relaunch resumes',
+  );
 });

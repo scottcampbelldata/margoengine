@@ -307,7 +307,10 @@ function jonswapFamily(
   checkSpectrumGrid(name, out);
   const depth = out.depth;
   if (shallow && !(depth > 0))
-    throw waveError('unsupported', `TMA needs a depth above 0 m (Infinity for deep water; got ${depth}); set the spectrum's depth.`);
+    throw waveError(
+      'unsupported',
+      `TMA needs a depth above 0 m (Infinity for deep water; got ${depth}); set the spectrum's depth.`,
+    );
   const fs = out.frequencies,
     fp = 1 / period,
     shape = new Float64Array(fs.length);
@@ -360,7 +363,11 @@ function checkSpread(name: string, spread: WaveSpread | undefined): void {
   const ok =
     typeof o === 'object' &&
     o !== null &&
-    (('s' in o && typeof o.s === 'number' && o.s >= 0 && o.s < Infinity && (o.constant === undefined || typeof o.constant === 'boolean')) ||
+    (('s' in o &&
+      typeof o.s === 'number' &&
+      o.s >= 0 &&
+      o.s < Infinity &&
+      (o.constant === undefined || typeof o.constant === 'boolean')) ||
       ('n' in o && typeof o.n === 'number' && o.n > 0 && o.n < Infinity) ||
       ('poisson' in o && typeof o.poisson === 'number' && o.poisson >= 0 && o.poisson < 1) ||
       ('hasselmann' in o && typeof o.hasselmann === 'number' && o.hasselmann >= 0.5 && o.hasselmann <= 10));
@@ -389,7 +396,10 @@ function addSeaSystem(
 ): void {
   checkSpread(name, spread);
   if (!(blend >= 0 && blend <= 1))
-    throw waveError('unsupported', `${name}'s blend toward every direction is 0 to 1 (got ${blend}); pass one in range.`);
+    throw waveError(
+      'unsupported',
+      `${name}'s blend toward every direction is 0 to 1 (got ${blend}); pass one in range.`,
+    );
   if (height === 0) return;
   const { frequencies: fs, directions: ds } = out,
     nf = fs.length,
@@ -525,15 +535,7 @@ export function phillips(
   g = gravityMagnitude(DEFAULT_GRAVITY),
 ): WaveSpectrumSample {
   const { wind, direction, height, small = 0, spread = PHILLIPS_SPREAD, blend = 0 } = sea ?? {};
-  if (
-    !(
-      wind > 0 &&
-      height >= 0 &&
-      small >= 0 &&
-      g > 0 &&
-      [wind, direction, height, small, g].every(Number.isFinite)
-    )
-  )
+  if (!(wind > 0 && height >= 0 && small >= 0 && g > 0 && [wind, direction, height, small, g].every(Number.isFinite)))
     throw waveError(
       'unsupported',
       'Phillips needs a wind speed and gravity above 0, a nonnegative height and small-wave cut, and a finite direction; pass them in SI units.',
@@ -541,7 +543,10 @@ export function phillips(
   checkSpectrumGrid('Phillips', out);
   const depth = out.depth;
   if (!(depth > 0))
-    throw waveError('unsupported', `Phillips needs a depth above 0 m (Infinity for deep water; got ${depth}); set the spectrum's depth.`);
+    throw waveError(
+      'unsupported',
+      `Phillips needs a depth above 0 m (Infinity for deep water; got ${depth}); set the spectrum's depth.`,
+    );
   const fs = out.frequencies,
     big = (wind * wind) / g,
     shape = new Float64Array(fs.length);
@@ -552,7 +557,17 @@ export function phillips(
     shape[i] = (exp(-1 / (kl * kl) - k * k * small * small) * pow(kl, -3)) / groupVelocity(fs[i]!, depth, g);
   }
   const energy = new Float64Array(out.energy.length);
-  addSeaSystem('Phillips', out, shape, (pow(0.8, 0.25) * g) / (TWO_PI * wind), height, direction, spread, energy, blend);
+  addSeaSystem(
+    'Phillips',
+    out,
+    shape,
+    (pow(0.8, 0.25) * g) / (TWO_PI * wind),
+    height,
+    direction,
+    spread,
+    energy,
+    blend,
+  );
   out.energy.set(energy);
   return out;
 }
@@ -569,7 +584,8 @@ export function sumSpectra(out: WaveSpectrumSample, ...parts: readonly WaveSpect
   checkSpectrumGrid('sumSpectra', out);
   const { frequencies: fs, directions: ds } = out,
     energy = new Float64Array(out.energy.length);
-  if (parts.length === 0) throw waveError('unsupported', 'sumSpectra needs at least one spectrum to sum; pass the parts.');
+  if (parts.length === 0)
+    throw waveError('unsupported', 'sumSpectra needs at least one spectrum to sum; pass the parts.');
   for (const part of parts) {
     const same =
       part?.frequencies?.length === fs.length &&
@@ -586,7 +602,10 @@ export function sumSpectra(out: WaveSpectrumSample, ...parts: readonly WaveSpect
     for (let k = 0; k < energy.length; k++) {
       const e = part.energy[k]!;
       if (!(e >= 0 && e < Infinity))
-        throw waveError('unsupported', `sumSpectra's energies are finite and at least 0 (got ${e}); pass resolved spectra.`);
+        throw waveError(
+          'unsupported',
+          `sumSpectra's energies are finite and at least 0 (got ${e}); pass resolved spectra.`,
+        );
       energy[k]! += e;
     }
   }
@@ -625,7 +644,10 @@ export interface OchiHubbleSystem {
  */
 export function ochiHubble(systems: readonly OchiHubbleSystem[], out: WaveSpectrumSample): WaveSpectrumSample {
   if (!(Array.isArray(systems) && systems.length > 0 && systems.length <= 16))
-    throw waveError('unsupported', 'Ochi-Hubble needs 1 to 16 sea systems (two make its six parameters); pass an array of them.');
+    throw waveError(
+      'unsupported',
+      'Ochi-Hubble needs 1 to 16 sea systems (two make its six parameters); pass an array of them.',
+    );
   checkSpectrumGrid('Ochi-Hubble', out);
   const fs = out.frequencies,
     energy = new Float64Array(out.energy.length),

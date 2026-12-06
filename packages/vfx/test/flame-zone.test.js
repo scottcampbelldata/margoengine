@@ -1,22 +1,12 @@
 // The flame volume's field on the CPU (KB-VFX-FLAMELOOK1), through the twin of the shader's `zone()` in
 // flame-zone-twin.js: the skin an optically thick flame shows spans a spread of temperatures like a measured front's,
 // its foot is ragged, and the twin still matches what the shader writes. The real-GPU half is flame-check's skin step.
-import test from "node:test";
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import {
-  flowFrame,
-  surfaceFlame,
-  skinSamples,
-  rampKelvin,
-  zone,
-  FOOT_DEPTH,
-} from "./flame-zone-twin.js";
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { flowFrame, surfaceFlame, skinSamples, rampKelvin, zone, FOOT_DEPTH } from './flame-zone-twin.js';
 
-const source = readFileSync(
-  new URL("../src/flame.ts", import.meta.url),
-  "utf8",
-);
+const source = readFileSync(new URL('../src/flame.ts', import.meta.url), 'utf8');
 const AIR = 300;
 // Riggan et al. (2004): over 90% of the radiant energy at 830 to 1,440 K, an excess over the air of 2.15 to 1.
 const MEASURED_RATIO = (1440 - AIR) / (830 - AIR);
@@ -26,10 +16,7 @@ function skinRatio(overrides) {
   const ks = [];
   for (const time of [0, 0.7, 1.9, 3.3])
     for (const seed of [0, 0.37])
-      for (const s of skinSamples(
-        { ...surfaceFlame({ time, seed }), ...overrides },
-        { n: 24 },
-      ))
+      for (const s of skinSamples({ ...surfaceFlame({ time, seed }), ...overrides }, { n: 24 }))
         if (s.h < 0.4) ks.push(rampKelvin(s.seen));
   ks.sort((a, b) => a - b);
   const at = (p) => ks[Math.floor(p * (ks.length - 1))];
@@ -41,26 +28,26 @@ function skinRatio(overrides) {
   };
 }
 
-test("the shader still writes the expressions the twin mirrors", () => {
+test('the shader still writes the expressions the twin mirrors', () => {
   for (const expression of [
-    "let skin=0.57*vnoise3(p+vec3f(41.3,5.9,23.7))+0.29*vnoise3(p*2.03+vec3f(8.1,29.3,3.3))+0.14*vnoise3(p*4.07+vec3f(19.9,13.1,37.7));",
-    "let heat=clamp(2.0*v+0.55-${HEAT_FALL}*(1.0-mccaffrey(h))+${SKIN_SPREAD}*mccaffrey(h)*(smoothstep(0.3,0.7,skin)-0.5)*2.0,0.0,1.0);",
+    'let skin=0.57*vnoise3(p+vec3f(41.3,5.9,23.7))+0.29*vnoise3(p*2.03+vec3f(8.1,29.3,3.3))+0.14*vnoise3(p*4.07+vec3f(19.9,13.1,37.7));',
+    'let heat=clamp(2.0*v+0.55-${HEAT_FALL}*(1.0-mccaffrey(h))+${SKIN_SPREAD}*mccaffrey(h)*(smoothstep(0.3,0.7,skin)-0.5)*2.0,0.0,1.0);',
     // The twin's time is the pixel's (`now`: the clock, spread over the shutter slice, KB-VFX-FLAMESMEAR1).
-    "let drift=0.5*u.turn.z*now+4.1*u.look.w;",
-    "let lam=0.43*L+0.16;let gx=0.5+0.5*cos(6.2832*(q.x/lam+0.5*vnoise3(vec3f(q.x/lam*0.5+11.3,drift,27.9))));let gz=0.5+0.5*cos(6.2832*(q.z/lam+0.5*vnoise3(vec3f(q.z/lam*0.5+11.3,drift,61.7))));",
-    "let e=vec2f(u.shape.x,u.shape.y)-abs(q.xz);",
-    "let trough=max(mix(smoothstep(0.4,0.8,u.shape.y/u.shape.x)*(2.0*gz-1.0),smoothstep(0.4,0.8,u.shape.x/u.shape.y)*(2.0*gx-1.0),smoothstep(-0.15*lam,0.15*lam,e.x-e.y)),0.0)*(1.0-smoothstep(0.4,0.8,min(u.shape.x,u.shape.y)/max(u.shape.x,u.shape.y))*smoothstep(${FOOT_DEPTH[0]}*lam,${FOOT_DEPTH[1]}*lam,min(e.x,e.y)));",
-    `const FOOT_DEPTH = [${FOOT_DEPTH.map((x) => x.toFixed(1)).join(", ")}];`,
+    'let drift=0.5*u.turn.z*now+4.1*u.look.w;',
+    'let lam=0.43*L+0.16;let gx=0.5+0.5*cos(6.2832*(q.x/lam+0.5*vnoise3(vec3f(q.x/lam*0.5+11.3,drift,27.9))));let gz=0.5+0.5*cos(6.2832*(q.z/lam+0.5*vnoise3(vec3f(q.z/lam*0.5+11.3,drift,61.7))));',
+    'let e=vec2f(u.shape.x,u.shape.y)-abs(q.xz);',
+    'let trough=max(mix(smoothstep(0.4,0.8,u.shape.y/u.shape.x)*(2.0*gz-1.0),smoothstep(0.4,0.8,u.shape.x/u.shape.y)*(2.0*gx-1.0),smoothstep(-0.15*lam,0.15*lam,e.x-e.y)),0.0)*(1.0-smoothstep(0.4,0.8,min(u.shape.x,u.shape.y)/max(u.shape.x,u.shape.y))*smoothstep(${FOOT_DEPTH[0]}*lam,${FOOT_DEPTH[1]}*lam,min(e.x,e.y)));',
+    `const FOOT_DEPTH = [${FOOT_DEPTH.map((x) => x.toFixed(1)).join(', ')}];`,
     // footDepths adds up opacity as the march does.
-    "let a=1.0-exp(-z.x*(0.2+0.8*z.y)*k*dt);",
-    "let density=smoothstep(0.0,0.03,v)*smoothstep(0.0,0.08,h+0.3*(n-0.5)-${FOOT_LIFT}*trough);",
-    "let l=vec3f(u.shape.z,1.0,u.shape.w);let a=normalize(l);let b1=normalize(vec3f(1.0,-u.shape.z,0.0));let b2=cross(b1,a);",
-    "let w=vec3f(q.x+u.shape.z*q.y,q.y,q.z+u.shape.w*q.y);",
-    "return vec3f(dot(w,b1),dot(w,a)-length(l)*rise,dot(w,b2));",
-    "let f=flowFrame(q,rise);",
-    "let warp=vec3f(vnoise3(vec3f(f.x/s,f.y/(2.2*s),f.z/s)+vec3f(31.7,0.0,7.3)),0.0,vnoise3(vec3f(f.x/s,f.y/(2.2*s),f.z/s)+vec3f(2.9,0.0,43.1)))-vec3f(0.5,0.0,0.5);",
-    "let p=vec3f(f.x/s+1.4*warp.x,f.y/(2.6*s),f.z/s+1.4*warp.z);",
-    "var v=inner+amp*(n-0.5)*2.0-0.55*smoothstep(0.45,1.55,h)+0.25;",
+    'let a=1.0-exp(-z.x*(0.2+0.8*z.y)*k*dt);',
+    'let density=smoothstep(0.0,0.03,v)*smoothstep(0.0,0.08,h+0.3*(n-0.5)-${FOOT_LIFT}*trough);',
+    'let l=vec3f(u.shape.z,1.0,u.shape.w);let a=normalize(l);let b1=normalize(vec3f(1.0,-u.shape.z,0.0));let b2=cross(b1,a);',
+    'let w=vec3f(q.x+u.shape.z*q.y,q.y,q.z+u.shape.w*q.y);',
+    'return vec3f(dot(w,b1),dot(w,a)-length(l)*rise,dot(w,b2));',
+    'let f=flowFrame(q,rise);',
+    'let warp=vec3f(vnoise3(vec3f(f.x/s,f.y/(2.2*s),f.z/s)+vec3f(31.7,0.0,7.3)),0.0,vnoise3(vec3f(f.x/s,f.y/(2.2*s),f.z/s)+vec3f(2.9,0.0,43.1)))-vec3f(0.5,0.0,0.5);',
+    'let p=vec3f(f.x/s+1.4*warp.x,f.y/(2.6*s),f.z/s+1.4*warp.z);',
+    'var v=inner+amp*(n-0.5)*2.0-0.55*smoothstep(0.45,1.55,h)+0.25;',
   ])
     assert.ok(source.includes(expression), `flame.ts writes ${expression}`);
   assert.match(source, /const SKIN_SPREAD = 1\.0;/);
@@ -68,18 +55,12 @@ test("the shader still writes the expressions the twin mirrors", () => {
   assert.match(source, /const HEAT_FALL = 1\.56;/);
 });
 
-test("an optically thick flame shows a spread of temperatures like a measured front (KB-VFX-FLAMELOOK1)", () => {
+test('an optically thick flame shows a spread of temperatures like a measured front (KB-VFX-FLAMELOOK1)', () => {
   const before = skinRatio({ skinSpread: 0 }),
     after = skinRatio({});
-  assert.ok(
-    after.count > 600,
-    `the continuous zone has skin to measure: ${after.count}`,
-  );
+  assert.ok(after.count > 600, `the continuous zone has skin to measure: ${after.count}`);
   // Without the skin noise every visible point of the continuous zone reads nearly one temperature (ratio 1.2).
-  assert.ok(
-    before.ratio < 1.3,
-    `the old field's skin was one temperature: ${JSON.stringify(before)}`,
-  );
+  assert.ok(before.ratio < 1.3, `the old field's skin was one temperature: ${JSON.stringify(before)}`);
   assert.ok(
     after.ratio >= 0.85 * MEASURED_RATIO,
     `the skin's excess temperature spans near the measured ${MEASURED_RATIO.toFixed(2)}: ${JSON.stringify(after)}`,
@@ -95,25 +76,19 @@ test("an optically thick flame shows a spread of temperatures like a measured fr
  * The share of columns where a ray at 0.06 flame lengths, straight through the whole flame along its z axis (`along`
  * "z") or x axis ("x"), meets no flame: the ground shows there under the flame.
  */
-function open(footLift, { fp, L, along = "z", seeds = [0, 0.37] } = {}) {
+function open(footLift, { fp, L, along = 'z', seeds = [0, 0.37] } = {}) {
   let gaps = 0,
     rays = 0;
   for (const time of [0, 0.9, 2.1, 3.4])
     for (const seed of seeds) {
       const u = { ...surfaceFlame({ time, seed, fp, L }), footLift },
-        across = along === "z" ? u.sx : u.sy,
-        depth = along === "z" ? u.sy : u.sx;
+        across = along === 'z' ? u.sx : u.sy,
+        depth = along === 'z' ? u.sy : u.sx;
       for (let i = 0; i < 80; i++) {
         const a = -0.8 * across + (1.6 * across * (i + 0.5)) / 80;
         let hit = false;
-        for (
-          let d = depth + 0.3 * u.L;
-          d > -depth - 0.3 * u.L && !hit;
-          d -= 0.02 * u.L
-        )
-          hit =
-            zone(along === "z" ? [a, 0.06 * u.L, d] : [d, 0.06 * u.L, a], u)
-              .density > 0.5;
+        for (let d = depth + 0.3 * u.L; d > -depth - 0.3 * u.L && !hit; d -= 0.02 * u.L)
+          hit = zone(along === 'z' ? [a, 0.06 * u.L, d] : [d, 0.06 * u.L, a], u).density > 0.5;
         rays++;
         if (!hit) gaps++;
       }
@@ -124,15 +99,8 @@ function open(footLift, { fp, L, along = "z", seeds = [0, 0.37] } = {}) {
 test("a front's foot is ragged: the ground shows under troughs along the line", () => {
   const straight = open(0),
     ragged = open(0.25);
-  assert.equal(
-    straight,
-    0,
-    "the old foot was one unbroken wall along the front",
-  );
-  assert.ok(
-    ragged >= 0.1 && ragged <= 0.5,
-    `the ground shows under part of the front: ${ragged.toFixed(3)}`,
-  );
+  assert.equal(straight, 0, 'the old foot was one unbroken wall along the front');
+  assert.ok(ragged >= 0.1 && ragged <= 0.5, `the ground shows under part of the front: ${ragged.toFixed(3)}`);
 });
 
 /**
@@ -184,8 +152,7 @@ test("a burning lot's foot notches show the flame behind, square on and along a 
   const sample = (az, extra = {}) => {
     const all = [];
     for (let t = 0; t < 12; t++)
-      for (let k = 0; k < 8; k++)
-        all.push(...footDepths({ ...lot, az, time: t * 0.37, seed: k * 0.173, ...extra }));
+      for (let k = 0; k < 8; k++) all.push(...footDepths({ ...lot, az, time: t * 0.37, seed: k * 0.173, ...extra }));
     return {
       through: all.filter((x) => x === Infinity).length / all.length,
       notched: all.filter((x) => x >= 0.25 * lam).length / all.length,
@@ -230,7 +197,10 @@ test("a burning lot's foot breaks every wavelength Finney et al. measured, at ev
   for (const az of [0, 90, 45]) {
     const before = runs(az, true),
       after = runs(az, false);
-    assert.ok(p90(before) > 0.6, `at ${az} degrees the old foot was closed across the lot: ${p90(before).toFixed(2)} L`);
+    assert.ok(
+      p90(before) > 0.6,
+      `at ${az} degrees the old foot was closed across the lot: ${p90(before).toFixed(2)} L`,
+    );
     assert.ok(
       p90(after) <= 0.35,
       `at ${az} degrees, nine moments in ten the longest closed run is under 0.35 flame lengths: ${p90(after).toFixed(2)} L`,

@@ -220,8 +220,7 @@ export function shimmerMoving(
   ] as const) {
     if (!field) continue;
     sameSize(frame, field, name);
-    if (field.data.length !== width * height)
-      throw rangeError(`The ${name} holds one float per pixel`, 'headless');
+    if (field.data.length !== width * height) throw rangeError(`The ${name} holds one float per pixel`, 'headless');
   }
   if (!(shutter > 0 && shutter <= 360))
     throw rangeError('The shutter is more than 0 and up to 360 degrees', 'headless');
@@ -659,7 +658,11 @@ export function relativeViewProjections(
     d1 = eye[1] - nextEye[1],
     d2 = eye[2] - nextEye[2];
   for (let r = 0; r < 4; r++) {
-    const k = viewProjection[12 + r] + viewProjection[r] * eye[0] + viewProjection[4 + r] * eye[1] + viewProjection[8 + r] * eye[2];
+    const k =
+      viewProjection[12 + r] +
+      viewProjection[r] * eye[0] +
+      viewProjection[4 + r] * eye[1] +
+      viewProjection[8 + r] * eye[2];
     a[12 + r] = k;
     b[12 + r] = nextViewProjection[r] * d0 + nextViewProjection[4 + r] * d1 + nextViewProjection[8 + r] * d2 + k;
   }

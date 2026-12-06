@@ -1059,11 +1059,17 @@ export class Vehicle implements PhysicsAttachment {
         v = poseVelocity(chassis, chassis.worldCenterOfMass, previous),
         turn = multiply([p[10]!, p[11]!, p[12]!, p[13]!], conjugate([p[3]!, p[4]!, p[5]!, p[6]!])),
         k = (turn[3] < 0 ? -2 : 2) / previous,
-        local = rotate(conjugate(multiply(chassis.rotation, chassis.inertiaFrame)), [turn[0] * k, turn[1] * k, turn[2] * k]),
+        local = rotate(conjugate(multiply(chassis.rotation, chassis.inertiaFrame)), [
+          turn[0] * k,
+          turn[1] * k,
+          turn[2] * k,
+        ]),
         inertia = chassis.principalInertia,
         energy =
           0.5 * dot(v, v) +
-          (0.5 * (inertia[0] * local[0] * local[0] + inertia[1] * local[1] * local[1] + inertia[2] * local[2] * local[2])) / chassis.mass;
+          (0.5 *
+            (inertia[0] * local[0] * local[0] + inertia[1] * local[1] * local[1] + inertia[2] * local[2] * local[2])) /
+            chassis.mass;
       // And its speed now, less the lag gravity leaves at the end of a step, is still: a speed set since the last step counts.
       const n = Math.max(1, this.physics.substeps),
         behind = (chassis.gravityScale * dt * (n - 1)) / (2 * n),
@@ -1074,7 +1080,8 @@ export class Vehicle implements PhysicsAttachment {
         spin = rotate(conjugate(multiply(chassis.rotation, chassis.inertiaFrame)), [w[0], w[1], w[2]]),
         moving =
           0.5 * dot(now, now) +
-          (0.5 * (inertia[0] * spin[0] * spin[0] + inertia[1] * spin[1] * spin[1] + inertia[2] * spin[2] * spin[2])) / chassis.mass;
+          (0.5 * (inertia[0] * spin[0] * spin[0] + inertia[1] * spin[1] * spin[1] + inertia[2] * spin[2] * spin[2])) /
+            chassis.mass;
       still = energy <= threshold && moving <= threshold;
     }
     const was = this.still;
@@ -1178,7 +1185,11 @@ export class Vehicle implements PhysicsAttachment {
     this.work.casts = this.work.tyreEvaluations = 0;
     if (this.disposed || !this.chassis.valid) return;
     this.directed?.(dt);
-    if (!Number.isFinite(this.engineForce) || !Number.isFinite(this.steering) || !(this.brake >= 0 && this.brake < Infinity))
+    if (
+      !Number.isFinite(this.engineForce) ||
+      !Number.isFinite(this.steering) ||
+      !(this.brake >= 0 && this.brake < Infinity)
+    )
       throw invalidVehicle(
         `Vehicle engineForce and steering must be finite and brake finite and 0 or more; got ${this.engineForce}, ${this.steering}, ${this.brake}. Use setInput for driver input.`,
         'state',
@@ -1559,7 +1570,10 @@ export class Vehicle implements PhysicsAttachment {
           startAlong = peak
             ? Math.max(
                 -sigmaX * peak[0],
-                Math.min(sigmaX * peak[0], wheel.deflection + wheel.weight * (wheel.omega * radius - dot(forward, moving))),
+                Math.min(
+                  sigmaX * peak[0],
+                  wheel.deflection + wheel.weight * (wheel.omega * radius - dot(forward, moving)),
+                ),
               )
             : 0,
           sideLimit = peak ? (sigmaY * sin(peak[1])) / cos(peak[1]) : 0,

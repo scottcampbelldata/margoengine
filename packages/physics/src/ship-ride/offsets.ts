@@ -175,7 +175,8 @@ export function readHull(model: RideModel, options: HullReadOptions): HullOffset
     s1 = Math.max(s1, s[i]!);
   }
   const depth = Math.min(options.depth ?? 1.5 * draft, top - keel);
-  if (!(depth > draft)) throw rideError('The hull must stand higher than its draught; pass a larger depth or a smaller draft.');
+  if (!(depth > draft))
+    throw rideError('The hull must stand higher than its draught; pass a larger depth or a smaller draft.');
   const centre = (s0 + s1) / 2,
     mid = (a0 + a1) / 2,
     waterline = keel + draft,

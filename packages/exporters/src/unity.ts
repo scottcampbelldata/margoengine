@@ -569,7 +569,9 @@ function readableInUnity(value: unknown, what: string): void {
   let values = 0;
   const visit = (node: unknown, depth: number): void => {
     if (depth > DEPTH_LIMIT || ++values > VALUE_LIMIT)
-      unsupported(`${what} nests past 64 levels or holds over 1,000,000 JSON values, past the Unity importer; split the asset`);
+      unsupported(
+        `${what} nests past 64 levels or holds over 1,000,000 JSON values, past the Unity importer; split the asset`,
+      );
     if (typeof node === 'string') {
       if (node.length > STRING_LIMIT) unsupported(`${what} holds a string over 1 MiB, past the Unity importer`);
     } else if (Array.isArray(node)) for (const item of node) visit(item, depth + 1);

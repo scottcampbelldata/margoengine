@@ -14,7 +14,10 @@ import { testBody, testParts, testSpec } from './fixtures/test-caboose.js';
 const font = readFileSync(new URL('../../text/tests/fixtures/fonts/SourceSans3-Regular.ttf', import.meta.url));
 const parts = testParts();
 const build = (spec = testSpec()) => buildVehicle(spec, { body: testBody(), parts, font });
-const glbJson = (glb) => JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + new DataView(glb.buffer, glb.byteOffset).getUint32(12, true))));
+const glbJson = (glb) =>
+  JSON.parse(
+    new TextDecoder().decode(glb.subarray(20, 20 + new DataView(glb.buffer, glb.byteOffset).getUint32(12, true))),
+  );
 const first = build();
 
 test('parseVehicleSpec fails closed on a value without provenance, by name', () => {
@@ -22,33 +25,82 @@ test('parseVehicleSpec fails closed on a value without provenance, by name', () 
   assert.equal(parseVehicleSpec(spec).id, 'test-caboose-17');
   const cases = [
     [{ ...spec, dims: { gauge: { value: 1.435, unit: 'm', kind: 'measured' } } }, /dims.gauge.source/],
-    [{ ...spec, dims: { gauge: { value: 1.435, unit: 'm', kind: 'measured', source: 'nowhere' } } }, /dims.gauge.source/],
+    [
+      { ...spec, dims: { gauge: { value: 1.435, unit: 'm', kind: 'measured', source: 'nowhere' } } },
+      /dims.gauge.source/,
+    ],
     [{ ...spec, dims: { len: { value: 9, unit: 'm', kind: 'assumed' } } }, /dims.len.assumed/],
     [{ ...spec, dims: { len: { value: 9, unit: 'm', kind: 'geometry' } } }, /dims.len.from/],
     [{ ...spec, dims: { len: { value: 'long', unit: 'm', kind: 'typical', source: 'cbd' } } }, /dims.len.value/],
     [{ ...spec, livery: { ...spec.livery, colors: { base: 'red' } } }, /livery.colors.base/],
     [{ ...spec, wear: { class: 'rail-steam', maintenance: 'spotless' } }, /wear.maintenance/],
-    [{ ...spec, parts: [{ part: 'step', at: 'a', along: [[0, 0, 0], [1, 0, 0]], spacing: 1 }] }, /exactly one/],
+    [
+      {
+        ...spec,
+        parts: [
+          {
+            part: 'step',
+            at: 'a',
+            along: [
+              [0, 0, 0],
+              [1, 0, 0],
+            ],
+            spacing: 1,
+          },
+        ],
+      },
+      /exactly one/,
+    ],
     [{ ...spec, sources: {} }, /sources/],
   ];
   for (const [bad, why] of cases)
-    assert.throws(() => parseVehicleSpec(bad), (e) => e.name === 'MargoError' && why.test(e.message) && /margoengine.com\/errors/.test(e.message));
+    assert.throws(
+      () => parseVehicleSpec(bad),
+      (e) => e.name === 'MargoError' && why.test(e.message) && /margoengine.com\/errors/.test(e.message),
+    );
 });
 
 test('placeParts mounts parts on sockets, mirrors them, and refuses spacing closer than a footprint', () => {
   const placed = placeParts(testSpec(), testBody(), parts, { seed: 1, misalign: 0 });
   const truck = placed.find((p) => p.name === 'truck-front');
-  assert.deepEqual(truck.t.map((v) => +v.toFixed(6)), [3, 0, 0], 'the truck mount (0.9 up) sits on the body socket (0.9 up)');
+  assert.deepEqual(
+    truck.t.map((v) => +v.toFixed(6)),
+    [3, 0, 0],
+    'the truck mount (0.9 up) sits on the body socket (0.9 up)',
+  );
   const grab = placed.filter((p) => p.name.startsWith('grab-front'));
   assert.equal(grab.length, 2);
   assert.ok(Math.abs(grab[0].t[2] + grab[1].t[2]) < 1e-9, 'the mirror is across the centreline');
   assert.equal(placed.filter((p) => p.part.id === 'rivet').length, 2 * 32, '9.3 m at 0.3 m, both ends');
   assert.throws(
-    () => placeParts({ parts: [{ part: 'step', along: [[0, 0, 0], [2, 0, 0]], spacing: 0.2 }] }, testBody(), parts, { seed: 1, misalign: 0 }),
+    () =>
+      placeParts(
+        {
+          parts: [
+            {
+              part: 'step',
+              along: [
+                [0, 0, 0],
+                [2, 0, 0],
+              ],
+              spacing: 0.2,
+            },
+          ],
+        },
+        testBody(),
+        parts,
+        { seed: 1, misalign: 0 },
+      ),
     /closer than its 0.45 m footprint/,
   );
-  assert.throws(() => placeParts({ parts: [{ part: 'nope', at: 'smokejack' }] }, testBody(), parts, { seed: 1, misalign: 0 }), /not in the part library/);
-  assert.throws(() => placeParts({ parts: [{ part: 'step', at: 'nowhere' }] }, testBody(), parts, { seed: 1, misalign: 0 }), /socket 'nowhere'/);
+  assert.throws(
+    () => placeParts({ parts: [{ part: 'nope', at: 'smokejack' }] }, testBody(), parts, { seed: 1, misalign: 0 }),
+    /not in the part library/,
+  );
+  assert.throws(
+    () => placeParts({ parts: [{ part: 'step', at: 'nowhere' }] }, testBody(), parts, { seed: 1, misalign: 0 }),
+    /socket 'nowhere'/,
+  );
 });
 
 test('buildVehicle is deterministic and writes a library asset the rule and the manifest reader accept', () => {
@@ -97,7 +149,9 @@ test('each numbered instance wears differently, and well-kept is cleaner than wo
 test('buildVehicle stops on an aborted signal and names a missing lettering panel or font', () => {
   const controller = new AbortController();
   controller.abort();
-  assert.throws(() => buildVehicle(testSpec(), { body: testBody(), parts, font, signal: controller.signal }), { name: 'AbortError' });
+  assert.throws(() => buildVehicle(testSpec(), { body: testBody(), parts, font, signal: controller.signal }), {
+    name: 'AbortError',
+  });
   assert.throws(() => buildVehicle(testSpec(), { body: testBody(), parts }), /pass the font/);
   const spec = testSpec();
   spec.livery.lettering = [{ text: 'X', panel: 'tender_side' }];
@@ -108,7 +162,11 @@ test('buildVehicle stops on an aborted signal and names a missing lettering pane
 // small .glb in the same shape (root nodes <name>_lod0..3, two primitives per level named forge and iron, margo: tags on
 // LOD0; the real file is 1.4 MB of textured mesh and stays in the library).
 const codexJson = JSON.parse(readFileSync(new URL('./fixtures/codex-grab-iron.part.json', import.meta.url), 'utf8'));
-function codexGlb({ names = ['forge', 'iron'], tags = { 'margo:contact': 'attached', 'margo:collider': 'mesh' }, translation } = {}) {
+function codexGlb({
+  names = ['forge', 'iron'],
+  tags = { 'margo:contact': 'attached', 'margo:collider': 'mesh' },
+  translation,
+} = {}) {
   const bar = (w) => merge(box([-0.26, -w, 0.05], [0.26, w, 0.07])),
     legs = (w) => merge(box([-0.18, -w, 0], [-0.16, w, 0.07]), box([0.16, -w, 0], [0.18, w, 0.07]));
   const level = (n, w) => ({
@@ -124,18 +182,34 @@ function codexGlb({ names = ['forge', 'iron'], tags = { 'margo:contact': 'attach
 test('libraryPart reads a library part.json and .glb: footprint, quaternion sockets, mount, substrate, touch and tags', () => {
   const part = libraryPart(codexJson, codexGlb());
   assert.equal(part.id, 'rail.car-furniture.grab_iron.1870s-1890s');
-  assert.deepEqual(part.footprint.map((n) => +n.toFixed(4)), [0.5212, 0.042, 0.07]);
+  assert.deepEqual(
+    part.footprint.map((n) => +n.toFixed(4)),
+    [0.5212, 0.042, 0.07],
+  );
   assert.equal(part.substrate, 'bare-iron', 'forge and iron materials');
   assert.equal(part.detail, 'detail');
   assert.equal(part.lods.length, 4);
   assert.deepEqual(part.intent, { 'margo:contact': 'attached', 'margo:collider': 'mesh' }, 'only margo: tags');
-  assert.deepEqual(part.wear.touch.map((t) => t.at), [[-0.1686, 0, 0.061], [0.1686, 0, 0.061]], 'a touch zone at each grip');
+  assert.deepEqual(
+    part.wear.touch.map((t) => t.at),
+    [
+      [-0.1686, 0, 0.061],
+      [0.1686, 0, 0.061],
+    ],
+    'a touch zone at each grip',
+  );
   // A socket turned 90 degrees about y: forward (+x) becomes -z, up stays +y.
   const turned = structuredClone(codexJson);
   turned.sockets.mount.orientation = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
   const mount = libraryPart(turned, codexGlb()).sockets.mount;
-  assert.deepEqual(mount.forward.map((n) => +n.toFixed(6) + 0), [0, 0, -1]);
-  assert.deepEqual(mount.up.map((n) => +n.toFixed(6) + 0), [0, 1, 0]);
+  assert.deepEqual(
+    mount.forward.map((n) => +n.toFixed(6) + 0),
+    [0, 0, -1],
+  );
+  assert.deepEqual(
+    mount.up.map((n) => +n.toFixed(6) + 0),
+    [0, 1, 0],
+  );
   // A node translation is applied to its geometry.
   const moved = libraryPart(codexJson, codexGlb({ translation: [0, 0.5, 0] })).lods[0].positions;
   assert.ok(Math.min(...moved.filter((_, i) => i % 3 === 1)) > 0.48);
@@ -143,7 +217,10 @@ test('libraryPart reads a library part.json and .glb: footprint, quaternion sock
 
 test('libraryPart fails closed and a kit build takes the library part in place of a hand-made one', () => {
   assert.throws(() => libraryPart(codexJson, codexGlb({ names: ['mystery'] })), /no substrate.*options.substrate/);
-  assert.equal(libraryPart(codexJson, codexGlb({ names: ['mystery'] }), { substrate: 'brass' }).material.color, 'brass');
+  assert.equal(
+    libraryPart(codexJson, codexGlb({ names: ['mystery'] }), { substrate: 'brass' }).material.color,
+    'brass',
+  );
   assert.throws(() => libraryPart({ ...codexJson, footprint: [1, 1, 1] }, codexGlb()), /footprint must be/);
   assert.throws(() => libraryPart({ ...codexJson, placement: { source: 'hook' } }, codexGlb()), /socket 'hook'/);
   assert.throws(() => libraryPart(codexJson, new Uint8Array(40)), /not a binary glTF/);
@@ -165,10 +242,22 @@ function twoMaterialGlb() {
     name: `grab_iron_lod${n}`,
     ...(n === 0 ? { extras: { 'margo:contact': 'attached' } } : {}),
     primitives: [
-      { geometry: iron, material: { name: n ? 'forge.001' : 'forge', color: [0.2, 0.2, 0.2, 1], roughness: 0.7, metalness: 0.5 } },
+      {
+        geometry: iron,
+        material: { name: n ? 'forge.001' : 'forge', color: [0.2, 0.2, 0.2, 1], roughness: 0.7, metalness: 0.5 },
+      },
       // LOD2 and LOD3 drop the oak; a nameless 'void' material goes with the main one.
-      ...(n < 2 ? [{ geometry: oak, material: { name: 'oak', color: [0.4, 0.3, 0.2, 1], roughness: 0.8, metalness: 0 } }] : []),
-      ...(n === 0 ? [{ geometry: merge(box([0.2, 0, 0], [0.22, 0.01, 0.01])), material: { name: 'void', color: [0, 0, 0, 1], roughness: 1, metalness: 0 } }] : []),
+      ...(n < 2
+        ? [{ geometry: oak, material: { name: 'oak', color: [0.4, 0.3, 0.2, 1], roughness: 0.8, metalness: 0 } }]
+        : []),
+      ...(n === 0
+        ? [
+            {
+              geometry: merge(box([0.2, 0, 0], [0.22, 0.01, 0.01])),
+              material: { name: 'void', color: [0, 0, 0, 1], roughness: 1, metalness: 0 },
+            },
+          ]
+        : []),
     ],
   });
   return exportGLB({ nodes: [0, 1, 2, 3].map(level) });
@@ -177,7 +266,10 @@ function twoMaterialGlb() {
 test('libraryPart splits a part by material and buildVehicle wears each material as its own substrate', () => {
   const part = libraryPart(codexJson, twoMaterialGlb());
   assert.equal(part.substrate, 'bare-iron', 'the main material');
-  assert.deepEqual(part.materials.map((m) => m.substrate), ['bare-iron', 'painted-wood']);
+  assert.deepEqual(
+    part.materials.map((m) => m.substrate),
+    ['bare-iron', 'painted-wood'],
+  );
   assert.equal(part.materials[0].lods[0].indices.length / 3, 3 * 12, 'two iron boxes and the void box');
   assert.equal(part.materials[1].lods[0].indices.length / 3, 12, 'the oak box');
   assert.equal(part.materials[1].lods[2].indices.length, 0, 'no oak at LOD2');
@@ -187,7 +279,12 @@ test('libraryPart splits a part by material and buildVehicle wears each material
   // Paint names before metal names: painted cast iron is painted steel, a painted wood panel painted wood.
   const named = (name) => libraryPart(codexJson, codexGlb({ names: [name] })).substrate;
   assert.deepEqual(['paint_red_wood', 'paint_cast', 'mahogany', 'spring', 'tire_steel', 'glass_amber'].map(named), [
-    'painted-wood', 'painted-steel', 'painted-wood', 'bare-iron', 'bare-iron', 'glass',
+    'painted-wood',
+    'painted-steel',
+    'painted-wood',
+    'bare-iron',
+    'bare-iron',
+    'glass',
   ]);
   const lookup = (id) => (id === 'grab-iron' ? part : parts(id)),
     built = buildVehicle(testSpec(), { body: testBody(), parts: lookup, font }),
@@ -200,22 +297,50 @@ test('libraryPart splits a part by material and buildVehicle wears each material
   assert.equal(node('grab-front_lod0').extras['margo:contact'], 'attached', 'intent on the main material only');
   assert.equal(node('grab-front-painted-wood_lod0').extras, undefined);
   // Every material carries the substrate the load step needs, the proxy included.
-  assert.ok(doc.materials.every((m) => typeof m.extras?.substrate === 'string'), 'every material has a substrate');
+  assert.ok(
+    doc.materials.every((m) => typeof m.extras?.substrate === 'string'),
+    'every material has a substrate',
+  );
   assert.deepEqual(assetRuleFindings(doc), []);
 });
 
 test('parsePart checks a part split by material, and a material with no livery role falls back to its natural colour', () => {
   const g = merge(box([0, 0, 0], [0.1, 0.1, 0.1])),
-    base = { format: 'margo-part', version: 1, id: 'p', sockets: { mount: { at: [0, 0, 0] } }, footprint: [0.1, 0.1, 0.1], detail: 'detail', substrate: 'bare-iron', material: { color: 'ironwork', roughness: 0.7 } };
+    base = {
+      format: 'margo-part',
+      version: 1,
+      id: 'p',
+      sockets: { mount: { at: [0, 0, 0] } },
+      footprint: [0.1, 0.1, 0.1],
+      detail: 'detail',
+      substrate: 'bare-iron',
+      material: { color: 'ironwork', roughness: 0.7 },
+    };
   const steel = { substrate: 'bare-iron', material: { color: 'ironwork', roughness: 0.7 }, lods: [g] };
   assert.throws(() => parsePart({ ...base, materials: [] }, [g]), /materials must list/);
   assert.throws(() => parsePart({ ...base, materials: [{ ...steel, substrate: 'brass' }] }, [g]), /own substrate/);
   assert.throws(() => parsePart({ ...base, materials: [steel, steel] }, [g]), /repeats substrate/);
-  assert.throws(() => parsePart({ ...base, materials: [{ ...steel, lods: [{ positions: [], normals: [], indices: [] }] }] }, [g]), /triangles at LOD0/);
-  const brassy = parsePart({ ...base, id: 'grab-iron', materials: [steel, { substrate: 'brass', material: { color: 'brass', roughness: 0.3, metalness: 1 }, lods: [g] }] }, [g]);
+  assert.throws(
+    () => parsePart({ ...base, materials: [{ ...steel, lods: [{ positions: [], normals: [], indices: [] }] }] }, [g]),
+    /triangles at LOD0/,
+  );
+  const brassy = parsePart(
+    {
+      ...base,
+      id: 'grab-iron',
+      materials: [steel, { substrate: 'brass', material: { color: 'brass', roughness: 0.3, metalness: 1 }, lods: [g] }],
+    },
+    [g],
+  );
   assert.equal(brassy.materials.length, 2);
   // The test livery names no brass: brass is drawn in its measured specular colour (RTR4 table 9.2), not refused.
-  const doc = glbJson(buildVehicle(testSpec(), { body: testBody(), parts: (id) => (id === 'grab-iron' ? brassy : parts(id)), font }).glb),
+  const doc = glbJson(
+      buildVehicle(testSpec(), { body: testBody(), parts: (id) => (id === 'grab-iron' ? brassy : parts(id)), font })
+        .glb,
+    ),
     brass = doc.materials.find((m) => m.extras?.substrate === 'brass');
-  assert.deepEqual(brass.pbrMetallicRoughness.baseColorFactor.slice(0, 3).map((c) => +c.toFixed(2)), [0.91, 0.78, 0.42]);
+  assert.deepEqual(
+    brass.pbrMetallicRoughness.baseColorFactor.slice(0, 3).map((c) => +c.toFixed(2)),
+    [0.91, 0.78, 0.42],
+  );
 });

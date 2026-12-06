@@ -9,7 +9,10 @@ await Physics2D.load();
 const g = 9.81;
 /** Positions read back in single precision. */
 const at = (body, [x, y], scale = 1) =>
-  assert.ok(Math.hypot(body.position[0] - x, body.position[1] - y) < 1e-5 * scale, `${body.position} against ${x}, ${y}`);
+  assert.ok(
+    Math.hypot(body.position[0] - x, body.position[1] - y) < 1e-5 * scale,
+    `${body.position} against ${x}, ${y}`,
+  );
 
 test("a Newton's cradle sends the first ball's speed out through the last, less only what the arms lift", () => {
   // Equal balls at restitution 1 striking one by one: each passes on all its speed. Each ball turns with its arm (a
@@ -58,7 +61,8 @@ test('a stack is a grid of cells, a mesh joins its neighbours, a soft body is bo
       rows: 3,
       cell: [0.5, 0.25],
       gap: [0.1, 0.05],
-      body: (_, column, row) => (column === 0 && row === 0 ? null : { colliders: { shape: 'box', width: 0.5, height: 0.25 } }),
+      body: (_, column, row) =>
+        column === 0 && row === 0 ? null : { colliders: { shape: 'box', width: 0.5, height: 0.25 } },
     });
   assert.equal(grid.bodies.length, 11);
   at(grid.bodies[0], [0.6, -10], 10);
@@ -81,8 +85,13 @@ test('a stack is a grid of cells, a mesh joins its neighbours, a soft body is bo
   assert.equal(soft.joints.length, 4 * 5 * 2 + 2 * 4 * 4);
   for (let f = 0; f < 300; f++) physics.step();
   const p = soft.bodies.map((b) => b.position);
-  assert.ok(Math.abs((p[4][0] - p[0][0]) / 0.8 - 1) < 0.1 && Math.abs((p[20][1] - p[0][1]) / 0.8 - 1) < 0.1, `${p[4][0] - p[0][0]} by ${p[20][1] - p[0][1]}`);
-  assert.ok(Math.abs(p[20][1] - 2.4) < 0.01 && Math.max(...soft.bodies.map((b) => Math.hypot(...b.linearVelocity))) < 0.01);
+  assert.ok(
+    Math.abs((p[4][0] - p[0][0]) / 0.8 - 1) < 0.1 && Math.abs((p[20][1] - p[0][1]) / 0.8 - 1) < 0.1,
+    `${p[4][0] - p[0][0]} by ${p[20][1] - p[0][1]}`,
+  );
+  assert.ok(
+    Math.abs(p[20][1] - 2.4) < 0.01 && Math.max(...soft.bodies.map((b) => Math.hypot(...b.linearVelocity))) < 0.01,
+  );
   physics.dispose();
 });
 
@@ -117,9 +126,15 @@ test('a pyramid stands on its base, and a chain hangs straight from its first li
   for (let f = 0; f < 600; f++) physics.step();
   // Nothing in the pyramid toppled or slid (a box that tips turns by tenths of a radian); the damped chain hangs straight
   // down from the hook, its last link's centre 3.75 m below.
-  assert.ok(boxes.bodies.every((b) => Math.abs(b.rotation) < 0.01) && Math.abs(top.position[0]) < 0.01, `top at ${top.position}`);
+  assert.ok(
+    boxes.bodies.every((b) => Math.abs(b.rotation) < 0.01) && Math.abs(top.position[0]) < 0.01,
+    `top at ${top.position}`,
+  );
   const end = links.bodies.at(-1);
-  assert.ok(Math.abs(end.position[0] - 10) < 0.01 && Math.abs(end.position[1] - (-10 + 3.75)) < 0.01, `${end.position}`);
+  assert.ok(
+    Math.abs(end.position[0] - 10) < 0.01 && Math.abs(end.position[1] - (-10 + 3.75)) < 0.01,
+    `${end.position}`,
+  );
   physics.dispose();
 });
 

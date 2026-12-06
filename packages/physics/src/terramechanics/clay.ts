@@ -186,7 +186,11 @@ export class ClaySoil implements Solver<ClaySoilParams> {
     try {
       this.count = bedVertexCount(this.terrain);
     } catch (cause) {
-      throw soilError('The clay grid is invalid. Supply whole cell counts, positive sizes and a finite centre.', 'state', cause);
+      throw soilError(
+        'The clay grid is invalid. Supply whole cell counts, positive sizes and a finite centre.',
+        'state',
+        cause,
+      );
     }
     this.cellSize = positive(params.cellSize, 4096, 'cell size');
     const m = params.material ?? {};
@@ -418,12 +422,18 @@ export class ClaySoil implements Solver<ClaySoilParams> {
     const shear = body.shearLength ?? Math.sqrt((4 * sumA) / Math.PI);
     const speed = Math.max(down, 0);
     const Se =
-      su > 0 ? clayStrainRateFactor(speed / (su * shear), this.rate) : speed > 0 ? this.rate.maximum : this.rate.minimum;
+      su > 0
+        ? clayStrainRateFactor(speed / (su * shear), this.rate)
+        : speed > 0
+          ? this.rate.maximum
+          : this.rate.minimum;
     const Nc = body.bearingFactor ?? clayBearingFactor(D, B, L);
     const drag = 0.5 * this.density * body.drag * sumA * speed * speed;
     const buoyancy = (this.density - this.water) * this.gravity * volume;
     const capacity =
-      Se * (su * Nc * sumA + (body.sideAdhesion * side * perimeter * wall) / this.sensitivity) + drag + Math.max(buoyancy, 0);
+      Se * (su * Nc * sumA + (body.sideAdhesion * side * perimeter * wall) / this.sensitivity) +
+      drag +
+      Math.max(buoyancy, 0);
     let force = hold;
     const yielding = hold > capacity;
     if (yielding) {
@@ -462,15 +472,7 @@ export class ClaySoil implements Solver<ClaySoilParams> {
   }
 
   /** Cuts the bed under the silhouette to the body's underside and lays the volume, less compaction, on a berm. */
-  private cut(
-    body: Bound,
-    bed: Float64Array,
-    c0: number,
-    c1: number,
-    r0: number,
-    r1: number,
-    width: number,
-  ): void {
+  private cut(body: Bound, bed: Float64Array, c0: number, c1: number, r0: number, r1: number, width: number): void {
     const { columns, rows, width: w, depth, centre } = this.terrain;
     const dx = w / columns,
       dz = depth / rows,

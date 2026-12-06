@@ -573,15 +573,24 @@ function shattered(source: SpoilScatterSource, shatter: SpoilShatter | undefined
   if (!shatter) return out;
   const g = shatter.gravity ?? 9.80665,
     least = shatter.least ?? 1;
-  if (typeof shatter.shatters !== 'function' || !(g > 0 && Number.isFinite(g)) || !(least >= 0 && Number.isFinite(least)))
-    throw new RangeError('drawSpoil: shatter needs a shatters function, a gravity above 0 and a least volume of 0 or more.');
+  if (
+    typeof shatter.shatters !== 'function' ||
+    !(g > 0 && Number.isFinite(g)) ||
+    !(least >= 0 && Number.isFinite(least))
+  )
+    throw new RangeError(
+      'drawSpoil: shatter needs a shatters function, a gravity above 0 and a least volume of 0 or more.',
+    );
   for (let i = 0; i < cells; i++) {
     const lx = source.launch?.[2 * i],
       lz = source.launch?.[2 * i + 1];
     if (!Number.isFinite(lx) || !Number.isFinite(lz)) continue;
     const c = i % source.columns,
       r = (i - c) / source.columns,
-      range = Math.hypot(source.origin[0] + (c + 0.5) * source.cell - lx!, source.origin[1] + (r + 0.5) * source.cell - lz!),
+      range = Math.hypot(
+        source.origin[0] + (c + 0.5) * source.cell - lx!,
+        source.origin[1] + (r + 0.5) * source.cell - lz!,
+      ),
       speed = Math.sqrt(g * range);
     for (let k = 0; k < bins; k++) {
       if (!(source.counts[i * bins + k]! > 0)) continue;
@@ -596,12 +605,7 @@ function shattered(source: SpoilScatterSource, shatter: SpoilShatter | undefined
  * About a cell's centre with a tent two cells wide, mirrored back from a neighbour holding no spoil: the offset [u, v]
  * in cells from the cell's minimum corner.
  */
-function tent(
-  holds: (c: number, r: number) => boolean,
-  c: number,
-  r: number,
-  h: number,
-): [number, number] {
+function tent(holds: (c: number, r: number) => boolean, c: number, r: number, h: number): [number, number] {
   let u = hash(h * 5 + 1) + hash(Math.imul(h, 0x27d4eb2d) + 11) - 0.5,
     v = hash(h * 5 + 2) + hash(Math.imul(h, 0x27d4eb2d) + 13) - 0.5;
   if (!holds(c + Math.floor(u), r + Math.floor(v))) {
@@ -640,7 +644,9 @@ export function spoilHeaps(source: SpoilScatterSource, shatter: SpoilShatter, se
   const bins = source.sizes.length - 1,
     cells = source.columns * source.rows;
   if (!(bins >= 1 && source.counts.length === cells * bins && source.cell > 0))
-    throw new RangeError('spoilHeaps: pass a spoil field of counts per cell and bin (ejectaSpoil of @margoengine/physics/crater).');
+    throw new RangeError(
+      'spoilHeaps: pass a spoil field of counts per cell and bin (ejectaSpoil of @margoengine/physics/crater).',
+    );
   const heaped = shattered(source, shatter),
     holds = heldCells(source),
     out: SpoilHeapAt[] = [];
@@ -728,7 +734,15 @@ export function drawSpoil(
     if (!Array.isArray(sources) || !sources.length)
       throw new RangeError('drawSpoil: sources is one { color, share } or more; pass them or leave it out.');
     for (const src of sources) {
-      if (!(src && src.share >= 0 && Number.isFinite(src.share) && src.color?.length >= 3 && [0, 1, 2].every((j) => Number.isFinite(src.color[j]))))
+      if (
+        !(
+          src &&
+          src.share >= 0 &&
+          Number.isFinite(src.share) &&
+          src.color?.length >= 3 &&
+          [0, 1, 2].every((j) => Number.isFinite(src.color[j]))
+        )
+      )
         throw new RangeError('drawSpoil: each source is a { color: [r, g, b], share: 0 or more }; pass them so.');
       sourceTotal += src.share;
     }
@@ -739,7 +753,7 @@ export function drawSpoil(
     throw new RangeError('drawSpoil: camera is a finite [x, y, z]; pass one or leave it out.');
   const repose = options.repose;
   if (repose !== undefined && !(repose > 0 && repose < Math.PI / 2))
-    throw new RangeError('drawSpoil: repose is an angle in (0, pi/2) radians; pass the ground\'s or leave it out.');
+    throw new RangeError("drawSpoil: repose is an angle in (0, pi/2) radians; pass the ground's or leave it out.");
   const clear = options.clear ?? 0;
   if (!(clear >= 0 && Number.isFinite(clear)))
     throw new RangeError('drawSpoil: clear is a radius of 0 or more m about the camera; pass one or leave it out.');
@@ -856,11 +870,11 @@ export function drawSpoil(
       ground ??= sources
         ? null
         : color
-        ? color(
-            Number.isFinite(lx) ? lx! : x0 + 0.5 * source.cell,
-            Number.isFinite(lz) ? lz! : z0 + 0.5 * source.cell,
-          )
-        : null;
+          ? color(
+              Number.isFinite(lx) ? lx! : x0 + 0.5 * source.cell,
+              Number.isFinite(lz) ? lz! : z0 + 0.5 * source.cell,
+            )
+          : null;
       // Rounded by a hash of the cell and bin, so the expected number holds over the field; sizes even in their
       // logarithm from the floor (or the bin's low edge) to its high edge.
       const key = (Math.imul(i, 64) + k) ^ Math.imul(seed, 0x9e3779b9),

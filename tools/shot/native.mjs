@@ -45,14 +45,18 @@ export function watchedGPU(binding, { onFailure = () => {} } = {}) {
   };
   const watch = (device) => {
     if (typeof device?.addEventListener !== 'function' || !device.lost?.then)
-      throw new NativeFailure('gpu-error', 'the WebGPU binding gives its device no uncapturederror event or lost promise to watch');
+      throw new NativeFailure(
+        'gpu-error',
+        'the WebGPU binding gives its device no uncapturederror event or lost promise to watch',
+      );
     devices.add(device);
     device.addEventListener('uncapturederror', (event) =>
       fail('gpu-error', `${event?.error?.constructor?.name ?? 'GPUError'}: ${event?.error?.message ?? 'no message'}`),
     );
     device.lost.then((info) => {
       devices.delete(device);
-      if (info?.reason !== 'destroyed') fail('gpu-device-lost', `${info?.reason ?? 'unknown'}: ${info?.message || 'no message'}`);
+      if (info?.reason !== 'destroyed')
+        fail('gpu-device-lost', `${info?.reason ?? 'unknown'}: ${info?.message || 'no message'}`);
     });
     return device;
   };
@@ -98,20 +102,31 @@ export const loadBinding = (env = process.env) =>
  * @margoengine/headless, `info` is the adapter's vendor, architecture and description, `check()` throws the first GPU
  * failure since (`onFailure` hears each as it happens). Rejects with NativeFailure native-no-binding or native-no-adapter.
  */
-export async function openNativeGPU({ adapter = process.env.MARGO_NATIVE_ADAPTER, load = loadBinding, onFailure } = {}) {
+export async function openNativeGPU({
+  adapter = process.env.MARGO_NATIVE_ADAPTER,
+  load = loadBinding,
+  onFailure,
+} = {}) {
   let binding;
   try {
     binding = await load();
   } catch (error) {
-    throw new NativeFailure('native-no-binding', `the webgpu binding did not load (${error.message}); run npm ci in the checkout`);
+    throw new NativeFailure(
+      'native-no-binding',
+      `the webgpu binding did not load (${error.message}); run npm ci in the checkout`,
+    );
   }
-  if (typeof binding?.create !== 'function') throw new NativeFailure('native-no-binding', 'the webgpu module has no create()');
+  if (typeof binding?.create !== 'function')
+    throw new NativeFailure('native-no-binding', 'the webgpu module has no create()');
   let made;
   try {
     made = binding.create(adapter ? [`adapter=${adapter}`] : []);
   } catch (error) {
     // Dawn throws "no suitable backends found" with the adapters it has when the named one is not there.
-    throw new NativeFailure('native-no-adapter', `Dawn found no adapter${adapter ? ` named like ${adapter}` : ''}: ${error.message}`);
+    throw new NativeFailure(
+      'native-no-adapter',
+      `Dawn found no adapter${adapter ? ` named like ${adapter}` : ''}: ${error.message}`,
+    );
   }
   const watched = watchedGPU(made, { onFailure });
   let probe;
@@ -119,14 +134,26 @@ export async function openNativeGPU({ adapter = process.env.MARGO_NATIVE_ADAPTER
     probe = await watched.gpu.requestAdapter({ powerPreference: 'high-performance' });
   } catch (error) {
     // Dawn throws "no suitable backends found" here, listing the adapters it has, when the named one is not there.
-    throw new NativeFailure('native-no-adapter', `Dawn found no adapter${adapter ? ` named like ${adapter}` : ''}: ${error.message}`);
+    throw new NativeFailure(
+      'native-no-adapter',
+      `Dawn found no adapter${adapter ? ` named like ${adapter}` : ''}: ${error.message}`,
+    );
   }
-  if (!probe) throw new NativeFailure('native-no-adapter', 'requestAdapter gave no adapter: this machine has no WebGPU adapter Dawn can use');
+  if (!probe)
+    throw new NativeFailure(
+      'native-no-adapter',
+      'requestAdapter gave no adapter: this machine has no WebGPU adapter Dawn can use',
+    );
   const info = probe.info ?? {};
   return {
     gpu: watched.gpu,
     globals: binding.globals ?? {},
-    info: { vendor: info.vendor ?? '', architecture: info.architecture ?? '', description: info.description ?? '', device: info.device ?? '' },
+    info: {
+      vendor: info.vendor ?? '',
+      architecture: info.architecture ?? '',
+      description: info.description ?? '',
+      device: info.device ?? '',
+    },
     failures: watched.failures,
     check: watched.check,
   };
@@ -142,15 +169,17 @@ export const describeNative = (info) =>
  * short while after `main` settles even then.
  */
 export function runNative(main, { log = console.error } = {}) {
-  return main().then(
-    () => {
-      process.exitCode = 0;
-    },
-    (error) => {
-      log(`native render failed: ${error?.stack ?? error}`);
-      process.exitCode = NATIVE_FAILED;
-    },
-  ).finally(() => {
-    setTimeout(() => process.exit(), 10_000).unref(); // process.exit: Dawn can hold the loop open; the code is already set.
-  });
+  return main()
+    .then(
+      () => {
+        process.exitCode = 0;
+      },
+      (error) => {
+        log(`native render failed: ${error?.stack ?? error}`);
+        process.exitCode = NATIVE_FAILED;
+      },
+    )
+    .finally(() => {
+      setTimeout(() => process.exit(), 10_000).unref(); // process.exit: Dawn can hold the loop open; the code is already set.
+    });
 }

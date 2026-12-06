@@ -10,7 +10,9 @@ const source = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'u
 const listed = (path) => {
   const text = probe(source(path), path),
     out = new Map();
-  for (const [, name, rest] of text.matchAll(/\["(\w+)", (?:\(\) => \w+\]|\(\.\.\.a\) => \w+\(\.\.\.a\), (\[.*?\]\])\])/g))
+  for (const [, name, rest] of text.matchAll(
+    /\["(\w+)", (?:\(\) => \w+\]|\(\.\.\.a\) => \w+\(\.\.\.a\), (\[.*?\]\])\])/g,
+  ))
     out.set(name, rest ? JSON.parse(rest.replaceAll('undefined', 'null')) : null);
   return out;
 };

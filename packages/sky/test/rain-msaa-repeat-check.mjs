@@ -9,7 +9,11 @@ import assert from 'node:assert/strict';
 import { BLANK, openBrowser } from '../../../scripts/browser.js';
 
 const LOADS = Number(process.env.LOADS ?? 4);
-const context = await openBrowser({ startPath: '/packages/sky/test/rain-msaa-repeat-check.html', openPath: BLANK, port: 'free' }),
+const context = await openBrowser({
+    startPath: '/packages/sky/test/rain-msaa-repeat-check.html',
+    openPath: BLANK,
+    port: 'free',
+  }),
   { page } = context,
   errors = [];
 page.on('pageerror', (e) => errors.push(e.message));

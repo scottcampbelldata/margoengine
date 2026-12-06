@@ -31,21 +31,36 @@ const log = join(root, 'fake.log');
 const env = (mode, extra = {}) => ({ ...process.env, MARGO_CODEX: fake, FAKE_MODE: mode, FAKE_LOG: log, ...extra });
 const go = (mode, argv = ['--brief', brief, '--cwd', work], extra) =>
   runCodexJob(argv, { env: env(mode, extra), roots: [root], write: () => {} });
-const code = (promise) => promise.then(() => null, (e) => e.code);
+const code = (promise) =>
+  promise.then(
+    () => null,
+    (e) => e.code,
+  );
 
 test('success: brief on stdin, flags passed, effort defaults to low, result beside the brief, CODEX_HOME set', async () => {
-  const { result } = await go('ok', ['--brief', brief, '--cwd', work, '--model', 'm1'], { MARGO_CODEX_HOME: 'C:\\Home\\.codex' });
+  const { result } = await go('ok', ['--brief', brief, '--cwd', work, '--model', 'm1'], {
+    MARGO_CODEX_HOME: 'C:\\Home\\.codex',
+  });
   assert.equal(result, `${brief}.result.md`);
   assert.equal(readFileSync(result, 'utf8').trim(), 'built it');
   const seen = JSON.parse(readFileSync(log, 'utf8').trim().split('\n').at(-1));
   assert.equal(seen.input, '# Build the thing\n');
   assert.equal(seen.home, 'C:\\Home\\.codex');
-  for (const flag of ['exec', '--skip-git-repo-check', '--full-auto', 'model_reasoning_effort=low', '-m', 'm1']) assert.ok(seen.argv.includes(flag), flag);
+  for (const flag of ['exec', '--skip-git-repo-check', '--full-auto', 'model_reasoning_effort=low', '-m', 'm1'])
+    assert.ok(seen.argv.includes(flag), flag);
   assert.equal(seen.argv.at(-1), '-');
 });
 
 test('fails closed: no binary, no brief, not logged in, non-zero exit, empty result, bad folder or effort', async () => {
-  assert.equal(await code(runCodexJob(['--brief', brief, '--cwd', work], { env: { ...process.env, MARGO_CODEX: join(root, 'none.mjs') }, roots: [root] })), EXIT.noCodex);
+  assert.equal(
+    await code(
+      runCodexJob(['--brief', brief, '--cwd', work], {
+        env: { ...process.env, MARGO_CODEX: join(root, 'none.mjs') },
+        roots: [root],
+      }),
+    ),
+    EXIT.noCodex,
+  );
   assert.equal(await code(go('ok', ['--brief', join(root, 'gone.md'), '--cwd', work])), EXIT.noBrief);
   assert.equal(await code(go('loggedout')), EXIT.notLoggedIn);
   assert.equal(await code(go('fail')), EXIT.failed);

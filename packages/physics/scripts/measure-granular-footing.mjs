@@ -8,8 +8,15 @@
 import { GranularMpmSolver } from '../dist/granular-mpm.js';
 import { PhysicsWorld, worldMemory } from '../dist/world.js';
 
-const [hArg = '0.1', threadsArg = '16', transfer = 'apic', ratioArg = '100', poissonArg, fromArg = '0.05', toArg = '0.08'] =
-  process.argv.slice(2);
+const [
+  hArg = '0.1',
+  threadsArg = '16',
+  transfer = 'apic',
+  ratioArg = '100',
+  poissonArg,
+  fromArg = '0.05',
+  toArg = '0.08',
+] = process.argv.slice(2);
 const ratio = Number(ratioArg);
 const poisson = poissonArg === undefined ? undefined : Number(poissonArg);
 const [from, to] = [Number(fromArg), Number(toArg)];

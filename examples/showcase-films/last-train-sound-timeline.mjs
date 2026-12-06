@@ -8,7 +8,16 @@ import { GaitCamera } from '@margoengine/cinematic/gait';
 import { CUTS, CUT_CARDS, SHOT_LIBRARY } from './last-train-cuts.js';
 import { CAR_A_OFFSET, FRONT_BUFFER, STOP } from './last-train-line.js';
 
-export { CAR_A_OFFSET, FOREST_CAMERA, FRONT_BUFFER, STOP, WHEELBASE, line, timetable, vehicles } from './last-train-line.js';
+export {
+  CAR_A_OFFSET,
+  FOREST_CAMERA,
+  FRONT_BUFFER,
+  STOP,
+  WHEELBASE,
+  line,
+  timetable,
+  vehicles,
+} from './last-train-line.js';
 
 // ------------------------------------------------------------------------------------------------ the film's values
 export const SHOT1 = { position: [-1306.68, 1309.88, 2118.65], target: [-1146.07, 1304.39, 1889.28] };
@@ -29,20 +38,51 @@ const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 // (x to the left, z forward), and the station walk in the station frame (u along the track from chainage 3450, v to
 // its left). Run without the carriage walls: the walls only hold the body off them, the cadence is the gait's own.
 export function walks(train) {
-  const A = train.findIndex((v) => v.name === 'CarA'), B = train.findIndex((v) => v.name === 'CarB');
+  const A = train.findIndex((v) => v.name === 'CarA'),
+    B = train.findIndex((v) => v.name === 'CarB');
   const cars = train.slice(A, B + 1).map((v) => ({ name: v.name, z: v.offset - CAR_A_OFFSET, length: v.length }));
   const BZ = cars.at(-1).z;
   const two = [[0.0, -9.2]];
-  for (const { z } of cars.slice(1, -1)) two.push([0.0, z + 7.86], [CORRIDOR, z + 6.96], [CORRIDOR, z - 6.8], [0.3, z - 8.0], [0.0, z - 9.2]);
+  for (const { z } of cars.slice(1, -1))
+    two.push([0.0, z + 7.86], [CORRIDOR, z + 6.96], [CORRIDOR, z - 6.8], [0.3, z - 8.0], [0.0, z - 9.2]);
   two.push([0.0, BZ + 2.76], [0.0, BZ - 2.74], [0.4, BZ - 3.84]);
   const walker = { stature: 1.72, radius: 0.22 };
-  const one = new GaitCamera({ path: [[-0.62, 0.62], [0.2, 0.5], [CORRIDOR, 0.45], [CORRIDOR, -6.8], [0.3, -8.0], [0.0, -9.2]], speed: 1.05, seed: 3, ...walker });
+  const one = new GaitCamera({
+    path: [
+      [-0.62, 0.62],
+      [0.2, 0.5],
+      [CORRIDOR, 0.45],
+      [CORRIDOR, -6.8],
+      [0.3, -8.0],
+      [0.0, -9.2],
+    ],
+    speed: 1.05,
+    seed: 3,
+    ...walker,
+  });
   const second = new GaitCamera({ path: two, speed: 1.15, seed: 5, ...walker });
   // The station walk: compartment 4 to the front vestibule and down onto the platform (car A's centre stands at the
   // stop's chainage less 21.94 m), then the film's outside points.
   const carU = STOP - FRONT_BUFFER + CAR_A_OFFSET - 3450;
-  const inCar = [[-0.62, 0.62], [0.2, 0.5], [CORRIDOR, 0.45], [CORRIDOR, 7.2], [1.05, 7.9], [1.9, 7.9]].map(([x, z]) => [carU + z, x]);
-  const outside = [[-2.6, 2.8], [-7.5, 3.2], [-11.5, 3.6], [-15.5, 6.5], [-17.2, 10.5], [-17.6, 13.2], [-23, 19.5], [-31, 23.5], [-37, 24.5]];
+  const inCar = [
+    [-0.62, 0.62],
+    [0.2, 0.5],
+    [CORRIDOR, 0.45],
+    [CORRIDOR, 7.2],
+    [1.05, 7.9],
+    [1.9, 7.9],
+  ].map(([x, z]) => [carU + z, x]);
+  const outside = [
+    [-2.6, 2.8],
+    [-7.5, 3.2],
+    [-11.5, 3.6],
+    [-15.5, 6.5],
+    [-17.2, 10.5],
+    [-17.6, 13.2],
+    [-23, 19.5],
+    [-31, 23.5],
+    [-37, 24.5],
+  ];
   const station = new GaitCamera({ path: [...inCar, ...outside], speed: 1.15, seed: 11, ...walker });
   // Car boundaries in car A's model space: a gangway where two carriages meet.
   const gangways = cars.slice(0, -1).map((c, i) => (c.z - c.length / 2 + cars[i + 1].z + cars[i + 1].length / 2) / 2);
@@ -61,13 +101,24 @@ function reachesZ(walk, start, z, before) {
 
 /** The doors on the walks, as buildTrain's: open 2 s to 0.5 s before the body is 1.2 m away, shut 3 s after it is through. */
 export function walkDoors(w) {
-  const BZ = w.BZ, list = [['CarA_VestibuleDoor_R', 0, -7.36], ['CarA_EndDoor_R', 0, -8.4]];
+  const BZ = w.BZ,
+    list = [
+      ['CarA_VestibuleDoor_R', 0, -7.36],
+      ['CarA_EndDoor_R', 0, -8.4],
+    ];
   for (const { name, z } of w.cars.slice(1, -1))
-    list.push([`${name}_EndDoor_F`, 1, z + 8.4], [`${name}_VestibuleDoor_F`, 1, z + 7.36], [`${name}_VestibuleDoor_R`, 1, z - 7.36], [`${name}_EndDoor_R`, 1, z - 8.4]);
+    list.push(
+      [`${name}_EndDoor_F`, 1, z + 8.4],
+      [`${name}_VestibuleDoor_F`, 1, z + 7.36],
+      [`${name}_VestibuleDoor_R`, 1, z - 7.36],
+      [`${name}_EndDoor_R`, 1, z - 8.4],
+    );
   list.push(['CarB_EndDoor_F', 1, BZ + 8.4], ['CarB_VestibuleDoor_F', 1, BZ + 7.36], ['CarB_SaloonDoor', 1, BZ + 0.06]);
   return list.map(([name, k, z]) => {
-    const walk = k ? w.two : w.one, start = WALK_STARTS[k];
-    const open = reachesZ(walk, start, z, 1.2), through = reachesZ(walk, start, z, -0.6);
+    const walk = k ? w.two : w.one,
+      start = WALK_STARTS[k];
+    const open = reachesZ(walk, start, z, 1.2),
+      through = reachesZ(walk, start, z, -0.6);
     return { name, opens: open - 2, opened: open - 0.5, shuts: through + 3, shut: through + 4.5 };
   });
 }
@@ -89,11 +140,32 @@ export const FILM = Object.freeze({ prefix: 'last-train', cuts: CUTS, cards: CUT
 export function listener({ track, times, train, w }, camera, t, u) {
   // The run's reference is car A's place (buildTrain): the train's head and tail and the locomotive follow from it.
   const loco = times.centre(train[0], t);
-  const head = loco + train[0].length / 2, tail = times.centre(train.at(-1), t) - train.at(-1).length / 2;
+  const head = loco + train[0].length / 2,
+    tail = times.centre(train.at(-1), t) - train.at(-1).length / 2;
   const fromTrack = (c, lateral, up = 0) => Math.hypot(lateral, up, Math.max(0, c - head, tail - c));
   const fromLoco = (c, lateral, up = 0) => Math.hypot(lateral, up, c - loco);
-  const out = (distance, loco, height, extra = {}) => ({ inside: null, window: 1, distance, loco, height, stream: 0, birds: 0.3, focus: 'train', ...extra });
-  const ride = (car, window, extra = {}) => ({ inside: car, window, distance: 2, loco: 40, height: 3, stream: 0, birds: 0, focus: car, ...extra });
+  const out = (distance, loco, height, extra = {}) => ({
+    inside: null,
+    window: 1,
+    distance,
+    loco,
+    height,
+    stream: 0,
+    birds: 0.3,
+    focus: 'train',
+    ...extra,
+  });
+  const ride = (car, window, extra = {}) => ({
+    inside: car,
+    window,
+    distance: 2,
+    loco: 40,
+    height: 3,
+    stream: 0,
+    birds: 0,
+    focus: car,
+    ...extra,
+  });
   const viaductC = 940;
   switch (camera) {
     case 'A1':
@@ -104,7 +176,12 @@ export function listener({ track, times, train, w }, camera, t, u) {
       return out(fromTrack(viaductC, 30, 10), fromLoco(viaductC, 30, 10), 45, { stream: 0.55, birds: 0.1 });
     case 'B1': {
       const k = clamp(t >= 200 ? (t - 200) / 53 : t / 16);
-      return out(fromTrack(viaductC - 90 + 60 * k, 170 - 40 * k, -35 + 110 * k), fromLoco(viaductC, 150, 40), 30 + 80 * k, { stream: 0.7 - 0.6 * k, birds: 0.05 });
+      return out(
+        fromTrack(viaductC - 90 + 60 * k, 170 - 40 * k, -35 + 110 * k),
+        fromLoco(viaductC, 150, 40),
+        30 + 80 * k,
+        { stream: 0.7 - 0.6 * k, birds: 0.05 },
+      );
     }
     case 'B2':
       return out(fromTrack(viaductC, 16, 60), fromLoco(viaductC, 16, 60), 1.6, { stream: 1, birds: 0.15, under: 1 });
@@ -130,12 +207,23 @@ export function listener({ track, times, train, w }, camera, t, u) {
       return out(450, 450, 380, { birds: 0 });
     // The full cut's cameras (last-train.js, last-train-full.js CAMERA_WINDOWS).
     case 'A1b':
-      return out(fromTrack(viaductC - 40 + 1.5 * u, 200 - 2 * u, 30), fromLoco(viaductC, 200, 30), 40, { stream: 0.5, birds: 0.15 });
+      return out(fromTrack(viaductC - 40 + 1.5 * u, 200 - 2 * u, 30), fromLoco(viaductC, 200, 30), 40, {
+        stream: 0.5,
+        birds: 0.15,
+      });
     case 'A2c':
-      return out(fromTrack(viaductC - 55 + 3 * u, 30, 10), fromLoco(viaductC - 55 + 3 * u, 30, 10), 45, { stream: 0.55, birds: 0.1 });
+      return out(fromTrack(viaductC - 55 + 3 * u, 30, 10), fromLoco(viaductC - 55 + 3 * u, 30, 10), 45, {
+        stream: 0.55,
+        birds: 0.1,
+      });
     case 'B1b': {
       const k = clamp(u / 12);
-      return out(fromTrack(viaductC - 70 + 40 * k, 150 - 30 * k, -40 + 90 * k), fromLoco(viaductC, 150, 40), 25 + 80 * k, { stream: 0.7 - 0.6 * k, birds: 0.05 });
+      return out(
+        fromTrack(viaductC - 70 + 40 * k, 150 - 30 * k, -40 + 90 * k),
+        fromLoco(viaductC, 150, 40),
+        25 + 80 * k,
+        { stream: 0.7 - 0.6 * k, birds: 0.05 },
+      );
     }
     case 'A8c':
       return ride('CarA', 0.15);
@@ -152,11 +240,15 @@ export function listener({ track, times, train, w }, camera, t, u) {
       // Beside the line at a portal: only the part of the train out in the open is heard directly; the rest rumbles
       // in the bore behind the portal.
       const tunnel = track.structures.find((s) => s.type === 'tunnel');
-      const lower = camera === 'B4', c = lower ? tunnel.from - 45 + 0.5 * u : tunnel.to + 50 + 0.5 * u;
-      const openHead = lower ? Math.min(head, tunnel.from) : head, openTail = lower ? tail : Math.max(tail, tunnel.to);
+      const lower = camera === 'B4',
+        c = lower ? tunnel.from - 45 + 0.5 * u : tunnel.to + 50 + 0.5 * u;
+      const openHead = lower ? Math.min(head, tunnel.from) : head,
+        openTail = lower ? tail : Math.max(tail, tunnel.to);
       const buried = openHead <= openTail;
       const portal = Math.hypot(lower ? 9 : 8, 2, (lower ? tunnel.from : tunnel.to) - c);
-      const d = buried ? Math.max(60, portal * 1.5) : Math.hypot(lower ? 9 : 8, 2, Math.max(0, c - openHead, openTail - c));
+      const d = buried
+        ? Math.max(60, portal * 1.5)
+        : Math.hypot(lower ? 9 : 8, 2, Math.max(0, c - openHead, openTail - c));
       return out(d, buried ? Math.max(60, portal * 1.5) : fromLoco(c, 9, 2), 2.5, { birds: 0.3 });
     }
     case 'B5':
@@ -166,19 +258,26 @@ export function listener({ track, times, train, w }, camera, t, u) {
     case 'B11':
       return out(400, 420, 25, { stream: 0.3, birds: 0.1 });
     case 'B12':
-      return out(fromTrack(3450 + 30 - 0.3 * u, 3.6, 1.6), fromLoco(3450 + 30 - 0.3 * u, 3.6, 1.6), 1.9, { birds: 0.5, village: 1 });
+      return out(fromTrack(3450 + 30 - 0.3 * u, 3.6, 1.6), fromLoco(3450 + 30 - 0.3 * u, 3.6, 1.6), 1.9, {
+        birds: 0.5,
+        village: 1,
+      });
     case 'A18':
     case 'A19':
       return out(Math.max(120, fromTrack(3450 - 60, 120)), 150, 2, { birds: 0.6, village: 1 });
     case 'A20':
-      return out(fromTrack(3450 - 15 + 0.4 * u, 3.2, 1.6), fromLoco(3450 - 15, 3.2, 1.6), 1.9, { birds: 0.5, village: 1 });
+      return out(fromTrack(3450 - 15 + 0.4 * u, 3.2, 1.6), fromLoco(3450 - 15, 3.2, 1.6), 1.9, {
+        birds: 0.5,
+        village: 1,
+      });
     // The documentary re-cut's cameras (last-train.js): the ear stands where the camera does, over the same metres.
     case 'S1': {
       const c = times.front(t - u) + 140 - 6 * u;
       return out(fromTrack(c, 150, 10), fromLoco(c, 150, 10), 22, { birds: 0.3 });
     }
     case 'S2': {
-      const up = 2 + 2.2 * u, car = times.centre(train[1], t);
+      const up = 2 + 2.2 * u,
+        car = times.centre(train[1], t);
       return out(Math.hypot(28, up), Math.hypot(28, up, car - loco), up + 3, { birds: 0.3 });
     }
     case 'W1':
@@ -207,17 +306,28 @@ export function listener({ track, times, train, w }, camera, t, u) {
     case 'V3w':
     case 'V3c': {
       // Down the gorge, over a viaduct's middle (chainage 2415 to 2730, and 2806 to 3018), a long way off.
-      const second = camera[1] === '2', mid = second ? 2572.5 : 2912, wide = camera.endsWith('w'), under = camera.endsWith('u');
-      const lateral = under ? 14 : wide ? (second ? 190 : 150) : (second ? 120 : 80), up = under ? 30 : wide ? 25 : 40;
-      return out(fromTrack(mid, lateral, up), fromLoco(mid, lateral, up), under ? 1.5 : up, { stream: under ? 1 : 0.5, birds: 0.15, under: under ? 1 : 0 });
+      const second = camera[1] === '2',
+        mid = second ? 2572.5 : 2912,
+        wide = camera.endsWith('w'),
+        under = camera.endsWith('u');
+      const lateral = under ? 14 : wide ? (second ? 190 : 150) : second ? 120 : 80,
+        up = under ? 30 : wide ? 25 : 40;
+      return out(fromTrack(mid, lateral, up), fromLoco(mid, lateral, up), under ? 1.5 : up, {
+        stream: under ? 1 : 0.5,
+        birds: 0.15,
+        under: under ? 1 : 0,
+      });
     }
     default:
       throw new RangeError(`No listener for the camera ${camera}; add it to last-train-sound-timeline.mjs`);
   }
   // The story's own camera (and A1, A3, which are shots 1 and 2, also in the crossing and the line runs).
-  if (camera === 'A3' && t >= 300) return out(fromTrack(times.forest, 2.7, 0.5), fromLoco(times.forest, 2.7, 0.5), 0.5, { birds: 0.7, forest: 1 });
+  if (camera === 'A3' && t >= 300)
+    return out(fromTrack(times.forest, 2.7, 0.5), fromLoco(times.forest, 2.7, 0.5), 0.5, { birds: 0.7, forest: 1 });
   if (t < 16 || (camera === 'A1' && t >= 200)) {
-    const k = Math.min(t >= 200 ? ((t - 200) * 16) / 53 : t, 15.99), dir = SHOT1.target.map((v, i) => v - SHOT1.position[i]), len = Math.hypot(...dir);
+    const k = Math.min(t >= 200 ? ((t - 200) * 16) / 53 : t, 15.99),
+      dir = SHOT1.target.map((v, i) => v - SHOT1.position[i]),
+      len = Math.hypot(...dir);
     const ear = SHOT1.position.map((v, i) => v + (dir[i] / len) * 3.2 * k + (i === 1 ? 0.4 * k : 0));
     const far = (c) => {
       const p = track.at(track.distanceAt(c)).position;
@@ -227,21 +337,29 @@ export function listener({ track, times, train, w }, camera, t, u) {
     for (let c = tail; c <= head; c += 4) near = Math.min(near, far(c));
     return out(near, far(loco), 25, { stream: 0.35, birds: 0.2 });
   }
-  if (t < 28) return out(fromTrack(times.forest, 2.7, 0.5), fromLoco(times.forest, 2.7, 0.5), 0.5, { birds: 0.7, forest: 1 });
+  if (t < 28)
+    return out(fromTrack(times.forest, 2.7, 0.5), fromLoco(times.forest, 2.7, 0.5), 0.5, { birds: 0.7, forest: 1 });
   if (t < 33.5) return out(Math.max(1.5, 9.5 - (t - 28) * 1.4), 25, 3, { birds: 0.3 });
   if (t < 48) return ride('CarA', t < 46 ? 1 : 0.6);
   if (t < 100) {
-    const k = t < WALK_STARTS[1] ? 0 : 1, walk = k ? w.two : w.one, s = walk.at(Math.max(0, t - WALK_STARTS[k]));
+    const k = t < WALK_STARTS[1] ? 0 : 1,
+      walk = k ? w.two : w.one,
+      s = walk.at(Math.max(0, t - WALK_STARTS[k]));
     const z = s.position[2] - s.bob[2];
     const gangway = Math.max(0, ...w.gangways.map((g) => 1 - Math.abs(z - g) / 1.2));
     return ride(w.carAt(z), 0.15, { gangway });
   }
   if (t < SHOT6_START) return ride('CarA', 1);
   if (t < 170) {
-    const s = w.station.at(t - SHOT6_START), [eu, ev] = [s.position[0], s.position[2]];
+    const s = w.station.at(t - SHOT6_START),
+      [eu, ev] = [s.position[0], s.position[2]];
     if (ev < 1.5) return ride('CarA', 0.5, { birds: 0.3 });
     const c = 3450 + eu;
-    return out(fromTrack(c, ev), fromLoco(c, ev), 1.6, { birds: 0.5, village: 1, fountain: Math.hypot(eu + 19, ev - 12) });
+    return out(fromTrack(c, ev), fromLoco(c, ev), 1.6, {
+      birds: 0.5,
+      village: 1,
+      fountain: Math.hypot(eu + 19, ev - 12),
+    });
   }
   return out(260, 300, 24, { birds: 0.4, village: 0.5 });
 }

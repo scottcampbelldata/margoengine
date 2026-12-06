@@ -60,13 +60,19 @@ const render = async (id, extra) => {
   const manifest = await shoot(shotFile(id, extra), { out, log: quiet });
   assert.equal(manifest.determinism.identical, true, `two renders of ${id} differ`);
   const frames = [];
-  for (const record of manifest.files) frames.push(await decodePNG(new Uint8Array(readFileSync(join(out, record.file)))));
+  for (const record of manifest.files)
+    frames.push(await decodePNG(new Uint8Array(readFileSync(join(out, record.file)))));
   return { manifest, frames };
 };
 
 // 1. The GPU sum against the CPU maths.
 const cpu = await render('test-scene-cpu-sum', { supersample: 2, subframes: 4, msaa: 1 }),
-  gpu = await render('test-scene-gpu-sum', { supersample: 2, subframes: 4, msaa: 1, jitter: { filter: 'box', width: 0 } });
+  gpu = await render('test-scene-gpu-sum', {
+    supersample: 2,
+    subframes: 4,
+    msaa: 1,
+    jitter: { filter: 'box', width: 0 },
+  });
 {
   let max = 0,
     differ = 0,
@@ -93,11 +99,20 @@ const cpu = await render('test-scene-cpu-sum', { supersample: 2, subframes: 4, m
     msaa: 1,
     jitter: { filter: 'blackman-harris', width: 2 },
   });
-  const still = await render('test-scene-no-jitter', { supersample: 1, subframes: 8, msaa: 1, jitter: { filter: 'box', width: 0 } });
+  const still = await render('test-scene-no-jitter', {
+    supersample: 1,
+    subframes: 8,
+    msaa: 1,
+    jitter: { filter: 'box', width: 0 },
+  });
   assert.notDeepEqual(jittered.frames[0].data, still.frames[0].data, 'the jitter changed no pixel');
   // The probe's camera is the unjittered one: float32 rounding of the shift taken out, nothing more.
   const a = jittered.manifest.probes.late.viewProjection,
     b = still.manifest.probes.late.viewProjection;
-  for (let i = 0; i < 16; i++) assert.ok(Math.abs(a[i] - b[i]) <= 1e-5 * Math.max(1, Math.abs(b[i])), `matrix entry ${i}: ${a[i]} against ${b[i]}`);
+  for (let i = 0; i < 16; i++)
+    assert.ok(
+      Math.abs(a[i] - b[i]) <= 1e-5 * Math.max(1, Math.abs(b[i])),
+      `matrix entry ${i}: ${a[i]} against ${b[i]}`,
+    );
 }
 console.log('jitter check passed');

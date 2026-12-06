@@ -139,7 +139,9 @@ const swap = (code: string, from: string, to: string): string => {
   if (!code.includes(from))
     throw new MargoError(
       'unsupported',
-      'Terrain corridor band found no "' + from + '" in the terrain shader; use matching versions of @margoengine/terrain',
+      'Terrain corridor band found no "' +
+        from +
+        '" in the terrain shader; use matching versions of @margoengine/terrain',
     );
   return code.replace(from, to);
 };
@@ -150,7 +152,9 @@ const swap = (code: string, from: string, to: string): string => {
  * Uniform: head (band corner less the heightmap's, cell size, ring 0's cell), size (cells per ring side, rings, blocks
  * across and down), plan (ring corners in scene XZ, two a vec4).
  */
-export const bandWGSL = (binding: number): string => /* wgsl */ `struct TerrainBand {head:vec4f,size:vec4f,plan:array<vec4f,6>,table:vec4u}
+export const bandWGSL = (
+  binding: number,
+): string => /* wgsl */ `struct TerrainBand {head:vec4f,size:vec4f,plan:array<vec4f,6>,table:vec4u}
 @group(0) @binding(${binding}) var<uniform> terrainBand:TerrainBand;
 @group(0) @binding(${binding + 1}) var<storage,read> terrainBandCells:array<u32>;
 @group(0) @binding(${binding + 2}) var<storage,read> terrainBandBlocks:array<u32>;
@@ -244,8 +248,13 @@ export function bandShader(code: string, binding: number): string {
     );
   const material = /o\.material=vec4f\([^;]*\);return o;/;
   if (!material.test(code))
-    throw new MargoError('unsupported', 'Terrain corridor band found no material line in the terrain vertex stage; use matching versions of @margoengine/terrain');
-  code = code.replace(material, (line) => line.replace('return o;', 'if(terrainBandInstance>0u){o.material.w=0.0;}return o;'));
+    throw new MargoError(
+      'unsupported',
+      'Terrain corridor band found no material line in the terrain vertex stage; use matching versions of @margoengine/terrain',
+    );
+  code = code.replace(material, (line) =>
+    line.replace('return o;', 'if(terrainBandInstance>0u){o.material.w=0.0;}return o;'),
+  );
   return bandWGSL(binding) + code;
 }
 
@@ -272,7 +281,9 @@ export function bandBuffers(
   }
   if (!n) i0 = j0 = i1 = j1 = 0;
   if (i1 - i0 > 65535 || j1 - j0 > 65535 || n > 0x400000)
-    throw new RangeError('Corridor band too big to draw: at most 65,536 cells across each axis of its bounds and 4,194,304 cells.');
+    throw new RangeError(
+      'Corridor band too big to draw: at most 65,536 cells across each axis of its bounds and 4,194,304 cells.',
+    );
   const cells = new Uint32Array(Math.max(1, n * 7 + band.pieces)),
     floats = new Float32Array(cells.buffer),
     bw = (n ? (i1 - i0) >> 5 : 0) + 1,
@@ -287,7 +298,8 @@ export function bandBuffers(
       w = band.weights;
     cells[7 * c] = (i | (j << 16)) >>> 0;
     for (let k = 0; k < 4; k++) floats[7 * c + 1 + k] = band.corners[4 * c + k] - heightOffset;
-    cells[7 * c + 5] = (byte(w[5 * c]) | (byte(w[5 * c + 1]) << 8) | (byte(w[5 * c + 2]) << 16) | (byte(w[5 * c + 3]) << 24)) >>> 0;
+    cells[7 * c + 5] =
+      (byte(w[5 * c]) | (byte(w[5 * c + 1]) << 8) | (byte(w[5 * c + 2]) << 16) | (byte(w[5 * c + 3]) << 24)) >>> 0;
     const d = band.divisions[c];
     cells[7 * c + 6] = byte(w[5 * c + 4]) | ((d - 1) << 8);
     for (let b = 0; b < d; b++) for (let a = 0; a < d; a++) cells[piece++] = (c | (a << 22) | (b << 27)) >>> 0;
@@ -308,7 +320,12 @@ export function bandBuffers(
  * Distance from (x, z) to the polyline `line`, from the segments listed in `near`'s bucket of the point: Infinity
  * when none is listed there (every segment is farther than the buckets' reach).
  */
-function distance(line: readonly (readonly [number, number])[], near: (x: number, z: number) => readonly number[], x: number, z: number): number {
+function distance(
+  line: readonly (readonly [number, number])[],
+  near: (x: number, z: number) => readonly number[],
+  x: number,
+  z: number,
+): number {
   let best = Infinity;
   for (const k of near(x, z)) {
     const [ax, az] = line[k],
@@ -337,16 +354,31 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
   const finite = (p: readonly number[]) => p.every(Number.isFinite);
   const valid = (r: CorridorRegion) =>
     'points' in r
-      ? Array.isArray(r.points) && r.points.length >= 1 && r.points.every((q) => q?.length === 2 && finite(q)) && r.radius > 0 && Number.isFinite(r.radius)
+      ? Array.isArray(r.points) &&
+        r.points.length >= 1 &&
+        r.points.every((q) => q?.length === 2 && finite(q)) &&
+        r.radius > 0 &&
+        Number.isFinite(r.radius)
       : 'centreline' in r
-      ? Array.isArray(r.centreline) && r.centreline.length >= 1 && r.centreline.every((q) => q?.length === 2 && finite(q)) && r.halfWidth > 0 && Number.isFinite(r.halfWidth)
-      : typeof r.mask === 'function' && r.bounds?.length === 4 && finite(r.bounds) && r.bounds[0] <= r.bounds[2] && r.bounds[1] <= r.bounds[3];
+        ? Array.isArray(r.centreline) &&
+          r.centreline.length >= 1 &&
+          r.centreline.every((q) => q?.length === 2 && finite(q)) &&
+          r.halfWidth > 0 &&
+          Number.isFinite(r.halfWidth)
+        : typeof r.mask === 'function' &&
+          r.bounds?.length === 4 &&
+          finite(r.bounds) &&
+          r.bounds[0] <= r.bounds[2] &&
+          r.bounds[1] <= r.bounds[3];
   if (
     typeof heights !== 'function' ||
     !(s > 0 && Number.isFinite(s)) ||
-    !Number.isInteger(blend) || blend < 1 || blend > 64 ||
+    !Number.isInteger(blend) ||
+    blend < 1 ||
+    blend > 64 ||
     !(tolerance > 0 && Number.isFinite(tolerance)) ||
-    !given.length || !given.every((r) => r && valid(r))
+    !given.length ||
+    !given.every((r) => r && valid(r))
   )
     throw new RangeError(
       'Invalid corridor band; pass heights(x, z), a spacing above 0, a blend of 1 to 64 cells, a tolerance above 0, and one or more regions: a centreline of [x, z] points (one point is a disc) with a halfWidth above 0, or a mask with bounds [x0, z0, x1, z1]',
@@ -363,7 +395,13 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
         if (r.mask(x, z)) return 0;
         for (let k = 1; k <= blend; k++)
           for (let t = -k; t <= k; t++)
-            for (const [a, b] of [[t, -k], [t, k], [-k, t], [k, t]]) if (r.mask(x + a * s, z + b * s)) return Math.hypot(a, b) * s;
+            for (const [a, b] of [
+              [t, -k],
+              [t, k],
+              [-k, t],
+              [k, t],
+            ])
+              if (r.mask(x + a * s, z + b * s)) return Math.hypot(a, b) * s;
         return Infinity;
       };
       const [x0, z0, x1, z1] = r.bounds;
@@ -371,7 +409,11 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
     }
     // Discs are segments of no length, each point twice; a centreline's segments join its points.
     const discs = 'points' in r,
-      line = discs ? r.points.flatMap((q) => [q, q]) : r.centreline.length === 1 ? [r.centreline[0], r.centreline[0]] : r.centreline,
+      line = discs
+        ? r.points.flatMap((q) => [q, q])
+        : r.centreline.length === 1
+          ? [r.centreline[0], r.centreline[0]]
+          : r.centreline,
       hw = discs ? r.radius : r.halfWidth,
       reach = hw + margin + s,
       buckets = new Map<string, number[]>(),
@@ -381,8 +423,16 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
       const [ax, az] = line[k],
         [bx, bz] = line[k + 1];
       segments.push([ax, az, bx, bz, hw]);
-      for (let u = Math.floor((Math.min(ax, bx) - reach) / reach); u <= Math.floor((Math.max(ax, bx) + reach) / reach); u++)
-        for (let v = Math.floor((Math.min(az, bz) - reach) / reach); v <= Math.floor((Math.max(az, bz) + reach) / reach); v++) {
+      for (
+        let u = Math.floor((Math.min(ax, bx) - reach) / reach);
+        u <= Math.floor((Math.max(ax, bx) + reach) / reach);
+        u++
+      )
+        for (
+          let v = Math.floor((Math.min(az, bz) - reach) / reach);
+          v <= Math.floor((Math.max(az, bz) + reach) / reach);
+          v++
+        ) {
           const key = u + ',' + v,
             list = buckets.get(key);
           if (list) list.push(k);
@@ -391,7 +441,13 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
     }
     const near = (x: number, z: number) => buckets.get(Math.floor(x / reach) + ',' + Math.floor(z / reach)) ?? none;
     const box = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const [x, z] of line) [box[0], box[1], box[2], box[3]] = [Math.min(box[0], x - hw), Math.min(box[1], z - hw), Math.max(box[2], x + hw), Math.max(box[3], z + hw)];
+    for (const [x, z] of line)
+      [box[0], box[1], box[2], box[3]] = [
+        Math.min(box[0], x - hw),
+        Math.min(box[1], z - hw),
+        Math.max(box[2], x + hw),
+        Math.max(box[3], z + hw),
+      ];
     return { out: (x: number, z: number) => Math.max(0, distance(line, near, x, z) - hw), box, segments };
   });
   const outside = (x: number, z: number) => regions.reduce((m, r) => (m > 0 ? Math.min(m, r.out(x, z)) : 0), Infinity);
@@ -412,8 +468,16 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
     columns = i1 - i0 + 1,
     seen = new Set<number>();
   const sweep = (ax: number, az: number, bx: number, bz: number, cover: number) => {
-    for (let j = Math.max(j0, Math.floor((Math.min(az, bz) - cover - oz) / s)); j <= Math.min(j1 - 1, Math.ceil((Math.max(az, bz) + cover - oz) / s)); j++)
-      for (let i = Math.max(i0, Math.floor((Math.min(ax, bx) - cover - ox) / s)); i <= Math.min(i1 - 1, Math.ceil((Math.max(ax, bx) + cover - ox) / s)); i++)
+    for (
+      let j = Math.max(j0, Math.floor((Math.min(az, bz) - cover - oz) / s));
+      j <= Math.min(j1 - 1, Math.ceil((Math.max(az, bz) + cover - oz) / s));
+      j++
+    )
+      for (
+        let i = Math.max(i0, Math.floor((Math.min(ax, bx) - cover - ox) / s));
+        i <= Math.min(i1 - 1, Math.ceil((Math.max(ax, bx) + cover - ox) / s));
+        i++
+      )
         seen.add((j - j0) * columns + (i - i0));
   };
   for (const r of regions)
@@ -422,15 +486,15 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
   const candidates = [...seen].sort((a, b) => a - b);
   // A cell is drawn when its centre is within the blend of the core and the grid has all four corners.
   for (const key of candidates) {
-      const i = (key % columns) + i0,
-        j = Math.floor(key / columns) + j0;
-      const cx = ox + (i + 0.5) * s,
-        cz = oz + (j + 0.5) * s;
-      if (!(outside(cx, cz) < margin)) continue;
-      if ([0, 1].some((a) => [0, 1].some((b) => heights(ox + (i + a) * s, oz + (j + b) * s) === undefined))) continue;
-      cells.push(i, j);
-      drawn.add((j - j0) * columns + (i - i0));
-    }
+    const i = (key % columns) + i0,
+      j = Math.floor(key / columns) + j0;
+    const cx = ox + (i + 0.5) * s,
+      cz = oz + (j + 0.5) * s;
+    if (!(outside(cx, cz) < margin)) continue;
+    if ([0, 1].some((a) => [0, 1].some((b) => heights(ox + (i + a) * s, oz + (j + b) * s) === undefined))) continue;
+    cells.push(i, j);
+    drawn.add((j - j0) * columns + (i - i0));
+  }
   const n = cells.length / 2,
     corners = new Float32Array(n * 4),
     weights = new Float32Array(n * 5),
@@ -440,7 +504,13 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
   for (let c = 0; c < n; c++) {
     const i = cells[2 * c],
       j = cells[2 * c + 1],
-      points = [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]];
+      points = [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+        [1, 1],
+        [0.5, 0.5],
+      ];
     const h = points.slice(0, 4).map(([a, b]) => heights(ox + (i + a) * s, oz + (j + b) * s)!);
     corners.set(h, 4 * c);
     points.forEach(([a, b], k) => (weights[5 * c + k] = weight(ox + (i + a) * s, oz + (j + b) * s)));
@@ -501,7 +571,26 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
         return k === undefined ? undefined : k + (g - k) * w;
       };
       // The triangle of the fan over (u, v): bottom (v below both diagonals), right, top or left.
-      const [p, q] = v <= u && v <= 1 - u ? [[0, 0], [1, 0]] : v <= u ? [[1, 0], [1, 1]] : v >= 1 - u ? [[1, 1], [0, 1]] : [[0, 1], [0, 0]];
+      const [p, q] =
+        v <= u && v <= 1 - u
+          ? [
+              [0, 0],
+              [1, 0],
+            ]
+          : v <= u
+            ? [
+                [1, 0],
+                [1, 1],
+              ]
+            : v >= 1 - u
+              ? [
+                  [1, 1],
+                  [0, 1],
+                ]
+              : [
+                  [0, 1],
+                  [0, 0],
+                ];
       const hp = at(p[0], p[1]),
         hq = at(q[0], q[1]),
         he = at(0.5, 0.5);
@@ -516,7 +605,10 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
 }
 
 /** {@link CorridorBand.bind}: the band's buffers on a device and its terrain source. */
-function bindBand(band: CorridorBand, terrain: { heightOffset: number; origin: () => readonly [number, number] }): CorridorDraw {
+function bindBand(
+  band: CorridorBand,
+  terrain: { heightOffset: number; origin: () => readonly [number, number] },
+): CorridorDraw {
   const data = bandBuffers(band, terrain.heightOffset),
     count = band.pieces,
     values = new Float32Array(36),
@@ -536,7 +628,10 @@ function bindBand(band: CorridorBand, terrain: { heightOffset: number; origin: (
       release();
       device = gpu;
       const make = (array: Uint32Array | Float32Array, usage: number) => {
-        const buffer = gpu.createBuffer({ size: Math.max(16, array.byteLength), usage: usage | GPUBufferUsage.COPY_DST });
+        const buffer = gpu.createBuffer({
+          size: Math.max(16, array.byteLength),
+          usage: usage | GPUBufferUsage.COPY_DST,
+        });
         gpu.queue.writeBuffer(buffer, 0, array as Uint32Array<ArrayBuffer>);
         buffers.push(buffer);
         return buffer;
@@ -558,7 +653,16 @@ function bindBand(band: CorridorBand, terrain: { heightOffset: number; origin: (
           const [ox, oz] = terrain.origin(),
             rings = clipmap.plan.length / 2;
           values.fill(0);
-          values.set([cornerX - ox, cornerZ - oz, s, clipmap.cell, clipmap.resolution, rings, data.blocks[0], data.blocks[1]]);
+          values.set([
+            cornerX - ox,
+            cornerZ - oz,
+            s,
+            clipmap.cell,
+            clipmap.resolution,
+            rings,
+            data.blocks[0],
+            data.blocks[1],
+          ]);
           for (let k = 0; k < Math.min(24, clipmap.plan.length); k++) values[8 + k] = clipmap.plan[k];
           words[32] = data.table;
           gpu.queue.writeBuffer(uniform, 0, values);

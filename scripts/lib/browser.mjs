@@ -237,7 +237,9 @@ async function listOwnedPids(browser, listMs) {
 export async function browserProcessIds(browser, listMs = LIST_PROCESSES_MS) {
   if (!browser) return [];
   const listed = await listOwnedPids(browser, listMs);
-  return [...new Set([ownedHosts.get(browser)?.pid, ...(listed ?? [])])].filter((pid) => Number.isInteger(pid) && pid > 0);
+  return [...new Set([ownedHosts.get(browser)?.pid, ...(listed ?? [])])].filter(
+    (pid) => Number.isInteger(pid) && pid > 0,
+  );
 }
 
 /**

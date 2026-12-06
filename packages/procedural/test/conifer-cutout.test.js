@@ -39,7 +39,14 @@ const solidUv = (levels) => [0.75, ((15 / 16) * levels.textures.baseColor.width)
 // Each canopy triangle as its area, the share of it the image draws at the cut-off, and where along its branch it lies
 // (the mesh's own u), sampled at the centres of N^2 equal sub-triangles (400 by default; a frond's single triangle
 // spans the whole shoot pattern, which 400 alias, so its check takes 40,000, once a uv triple).
-function triangles(levels, mesh, ring, cut = levels.textures.alphaCutoff * 255, uv = levels.textures.uvs[ring], N = 20) {
+function triangles(
+  levels,
+  mesh,
+  ring,
+  cut = levels.textures.alphaCutoff * 255,
+  uv = levels.textures.uvs[ring],
+  N = 20,
+) {
   const g = levels.canopy[ring],
     p = g.positions,
     out = [],
@@ -53,16 +60,22 @@ function triangles(levels, mesh, ring, cut = levels.textures.alphaCutoff * 255, 
     let drawn = 0,
       n = 0;
     if (seen.has(tag)) [drawn, n] = seen.get(tag);
-    else for (let i = 0; i < N; i++)
-      for (let j = 0; i + j < N; j++)
-        for (const o of i + j < N - 1 ? [1 / 3, 2 / 3] : [1 / 3]) {
-          const wb = (i + o) / N,
-            wc = (j + o) / N,
-            wa = 1 - wb - wc,
-            at = (k) => wa * uv[a * 2 + k] + wb * uv[b * 2 + k] + wc * uv[c * 2 + k];
-          n++;
-          if ((uv === levels.textures.uvs[ring] ? ringAlpha(levels, ring, at(0), at(1)) : alphaAt(levels.textures.baseColor, at(0), at(1))) >= cut) drawn++;
-        }
+    else
+      for (let i = 0; i < N; i++)
+        for (let j = 0; i + j < N; j++)
+          for (const o of i + j < N - 1 ? [1 / 3, 2 / 3] : [1 / 3]) {
+            const wb = (i + o) / N,
+              wc = (j + o) / N,
+              wa = 1 - wb - wc,
+              at = (k) => wa * uv[a * 2 + k] + wb * uv[b * 2 + k] + wc * uv[c * 2 + k];
+            n++;
+            if (
+              (uv === levels.textures.uvs[ring]
+                ? ringAlpha(levels, ring, at(0), at(1))
+                : alphaAt(levels.textures.baseColor, at(0), at(1))) >= cut
+            )
+              drawn++;
+          }
     seen.set(tag, [drawn, n]);
     const along = [a, b, c].map((i) => (mesh.canopy ?? mesh).uvs[i * 2]);
     out.push({ area, share: drawn / n, from: Math.min(...along), to: Math.max(...along) });
@@ -156,7 +169,10 @@ test('a near conifer spray drawn with its image is needle shoots, not a solid bl
       largest = Math.max(...out.map((t) => t.area)),
       solid = out.filter((t) => t.area > largest / 4 && t.share > 0.93);
     assert.ok(density <= cap + 1e-12, `${species}: density ${density} over the cap ${cap}`);
-    assert.ok(drawn <= most && drawn >= least, `${species}: ${drawn.toFixed(3)} drawn, ${least.toFixed(3)} to ${most.toFixed(3)}`);
+    assert.ok(
+      drawn <= most && drawn >= least,
+      `${species}: ${drawn.toFixed(3)} drawn, ${least.toFixed(3)} to ${most.toFixed(3)}`,
+    );
     assert.equal(solid.length, 0, `${species}: ${solid.length} large spray triangles drawn solid`);
     // The guard fails what it is for: whole sprays over the cap's share, the thinned cut-out under the crown's.
     const whole = new Float32Array(levels.textures.uvs[0].length);
@@ -165,9 +181,7 @@ test('a near conifer spray drawn with its image is needle shoots, not a solid bl
     assert.ok(frondShare(levels, 240).drawn < least, `${species}: a thinned cut-out passes`);
     // KB-LOOK-TV-SPECKLE: a whorl's sprays still meet round the stem, so the hub stays whole, in both rings.
     for (const ring of [0, 1]) {
-      const hub = triangles(levels, levels.canopy[ring], ring).filter(
-        (t) => t.to <= 0.13,
-      );
+      const hub = triangles(levels, levels.canopy[ring], ring).filter((t) => t.to <= 0.13);
       // A spiralled species (the cedar) builds no cupped hub, its sprays start out along the branch. The column round
       // the stem between whorls is the inner crown's fronds, solved to its Beer-Lambert gap (KB-PROCEDURAL-ALPSCROWN1,
       // test/conifer-column.test.js), no longer upright hub strips drawn solid.
@@ -244,7 +258,8 @@ function crownGap(levels, uvs = levels.textures.uvs[0], cut = 128, ring = 0) {
           if (w0 < 0 || w1 < 0 || w2 < 0) continue;
           const u = w0 * uvs[v[0] * 2] + w1 * uvs[v[1] * 2] + w2 * uvs[v[2] * 2],
             vv = w0 * uvs[v[0] * 2 + 1] + w1 * uvs[v[1] * 2 + 1] + w2 * uvs[v[2] * 2 + 1];
-          if ((uvs === levels.textures.uvs[ring] ? ringAlpha(levels, ring, u, vv) : alphaAt(img, u, vv)) >= cut) drawn[o] = 1;
+          if ((uvs === levels.textures.uvs[ring] ? ringAlpha(levels, ring, u, vv) : alphaAt(img, u, vv)) >= cut)
+            drawn[o] = 1;
         }
     }
     for (let yy = 0; yy < H; yy++)
@@ -269,7 +284,10 @@ test('every live crown, near and middle, leaves the gap its needle density gives
       const levels = coniferLevels(species, { age });
       for (const ring of [0, 1]) {
         const { gap, beer } = crownGap(levels, levels.textures.uvs[ring], 128, ring);
-        assert.ok(Math.abs(gap - beer) < 0.03, `${species} ${age} ring ${ring}: gap ${gap.toFixed(3)}, Beer ${beer.toFixed(3)}`);
+        assert.ok(
+          Math.abs(gap - beer) < 0.03,
+          `${species} ${age} ring ${ring}: gap ${gap.toFixed(3)}, Beer ${beer.toFixed(3)}`,
+        );
       }
     }
 });

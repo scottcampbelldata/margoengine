@@ -28,7 +28,8 @@ function world(fps, hooked) {
   const simulateStep = vfx['simulateStep'];
   vfx['simulateStep'] = function (c, tick) {
     simulateStep.call(this, c, tick);
-    if (tick.delta > 0) steps.push({ time: tick.time, budget: tick.budget, here: Array.from(this.values.subarray(28, 31)) });
+    if (tick.delta > 0)
+      steps.push({ time: tick.time, budget: tick.budget, here: Array.from(this.values.subarray(28, 31)) });
   };
   return { h, vfx, clock, steps, calls, options };
 }
@@ -49,7 +50,11 @@ test('a tick hook places every tick where the emitter is at that tick, at 24 and
     const want = Float32Array.from(place(s.time));
     assert.deepEqual(s.here, Array.from(want), `the place at ${s.time} s`);
   }
-  assert.deepEqual(a.calls, a.steps.map((s) => s.time), 'one call a tick, at its time');
+  assert.deepEqual(
+    a.calls,
+    a.steps.map((s) => s.time),
+    'one call a tick, at its time',
+  );
 });
 
 test('a seek back replays the hooked ticks as the first pass drew them', () => {

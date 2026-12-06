@@ -188,7 +188,9 @@ function resolve(o: HatchCoverOptions): HatchCoverModel['options'] {
     throw invalidStructure("A hatch cover's clamps are a whole count of 0 or more with a bolt diameter above 0 m.");
   if (o.coaming !== undefined && !positive(o.coaming)) throw invalidStructure("A coaming's height is above 0 m.");
   if (o.gasket !== undefined && !positive(o.gasket)) throw invalidStructure("A gasket's thickness is above 0 m.");
-  const steel = o.length * o.width * o.plate + (stiffener ? stiffenerCount(o.width, stiffener) * o.length * stiffener.height * stiffener.thickness : 0);
+  const steel =
+    o.length * o.width * o.plate +
+    (stiffener ? stiffenerCount(o.width, stiffener) * o.length * stiffener.height * stiffener.thickness : 0);
   const mass = o.mass ?? steel * material.density;
   if (!positive(mass)) throw invalidStructure("A hatch cover's mass is above 0 kg.");
   return {
@@ -231,7 +233,11 @@ export function stiffenedSection(
     area = ap + ab,
     // Elastic neutral axis below the top, and the second moment about the horizontal axis (bending about v).
     y = (ap * (t / 2) + ab * (t + h / 2)) / area,
-    iv = (b * t * t * t) / 12 + ap * (y - t / 2) * (y - t / 2) + (n * tw * h * h * h) / 12 + ab * (t + h / 2 - y) * (t + h / 2 - y),
+    iv =
+      (b * t * t * t) / 12 +
+      ap * (y - t / 2) * (y - t / 2) +
+      (n * tw * h * h * h) / 12 +
+      ab * (t + h / 2 - y) * (t + h / 2 - y),
     sv = iv / Math.max(y, t + h - y);
   // Plastic neutral axis: half the area each side.
   let yp: number, zv: number;
@@ -270,7 +276,8 @@ export function stiffenedSection(
  * not one of the three.
  */
 export function hatchCover(options: HatchCoverOptions, centre: Vec3 = [0, 0, 0]): HatchCoverModel {
-  if (!(centre?.length === 3 && centre.every(Number.isFinite))) throw invalidStructure("A cover's centre is three finite metres.");
+  if (!(centre?.length === 3 && centre.every(Number.isFinite)))
+    throw invalidStructure("A cover's centre is three finite metres.");
   const o = resolve(options),
     { length, width, plate: t, segments, strips, stiffener } = o,
     dx = length / segments,
@@ -514,7 +521,13 @@ export class HatchCoverSolver implements Solver<HatchCoverParams> {
   private rows?: Region;
   private clock?: Region;
   private rate: RateLevel = 0;
-  private models: { model: HatchCoverModel; first: number; spanInterfaces: number[]; clampInterfaces: number[]; joints: number }[] = [];
+  private models: {
+    model: HatchCoverModel;
+    first: number;
+    spanInterfaces: number[];
+    clampInterfaces: number[];
+    joints: number;
+  }[] = [];
 
   constructor(readonly id = 'hatch-covers') {
     if (typeof id !== 'string' || !id.trim() || id !== id.trim())
@@ -574,10 +587,19 @@ export class HatchCoverSolver implements Solver<HatchCoverParams> {
       model,
       first,
       joints: firstJoint,
-      spanInterfaces: model.spanJoints.map((j) => byPair.get(`${connections[firstJoint + j]!.a}:${connections[firstJoint + j]!.b}`)!),
-      clampInterfaces: model.clampJoints.map((j) => byPair.get(`${connections[firstJoint + j]!.a}:${connections[firstJoint + j]!.b}`)!),
+      spanInterfaces: model.spanJoints.map(
+        (j) => byPair.get(`${connections[firstJoint + j]!.a}:${connections[firstJoint + j]!.b}`)!,
+      ),
+      clampInterfaces: model.clampJoints.map(
+        (j) => byPair.get(`${connections[firstJoint + j]!.a}:${connections[firstJoint + j]!.b}`)!,
+      ),
     }));
-    this.rows = host.allocate(`${this.id}:covers`, this.models.length * HATCH_COVER_WORDS * F64, 'f64', GIRDER_SEAM_LAYOUT);
+    this.rows = host.allocate(
+      `${this.id}:covers`,
+      this.models.length * HATCH_COVER_WORDS * F64,
+      'f64',
+      GIRDER_SEAM_LAYOUT,
+    );
     this.clock = host.allocate(`${this.id}:clock`, F64, 'f64', 1);
     this.host = host;
     this.params = params;
@@ -615,7 +637,9 @@ export class HatchCoverSolver implements Solver<HatchCoverParams> {
             [x, y, z, w] = body.rotation,
             // The body's up: its rotation applied to [0, 1, 0].
             up: Vec3 = [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)];
-          body.resetForces(changed).addForce([-p * area * up[0], -p * area * up[1], -p * area * up[2]], undefined, changed);
+          body
+            .resetForces(changed)
+            .addForce([-p * area * up[0], -p * area * up[1], -p * area * up[2]], undefined, changed);
         }
     });
     this.structure.step(context, dt);

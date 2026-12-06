@@ -192,11 +192,26 @@ test('across: a grid that cannot be read is refused with coded errors', () => {
   for (const nodes of [[1, 3], [66, 2], [2.5, 3], [3]])
     assert.throws(() => new SpectralSea({ waves, across: { ...across, nodes } }), coded);
   for (const [min, max] of [
-    [[0, 0], [0, 10]],
-    [[10, 0], [0, 10]],
-    [[NaN, 0], [10, 10]],
-    [[0, 0], [1e10, 10]],
-    [[0, 0], [1e-4, 1]],
+    [
+      [0, 0],
+      [0, 10],
+    ],
+    [
+      [10, 0],
+      [0, 10],
+    ],
+    [
+      [NaN, 0],
+      [10, 10],
+    ],
+    [
+      [0, 0],
+      [1e10, 10],
+    ],
+    [
+      [0, 0],
+      [1e-4, 1],
+    ],
   ])
     assert.throws(() => new SpectralSea({ waves, across: { min, max, nodes: [2, 2] } }), coded);
   // Nodes with another grid of frequencies, or too many amplitudes.

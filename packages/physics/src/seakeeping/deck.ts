@@ -78,7 +78,9 @@ export function deckWith(deck: Deck, structures: DeckStructures | undefined): De
     { nx, nz, x0, z0, dx, dz } = deck,
     range = (r: readonly [number, number], what: string) => {
       if (!(r.length === 2 && Number.isFinite(r[0]) && Number.isFinite(r[1]) && r[1] > r[0]))
-        throw new RangeError(`A deck ${what}'s range is two finite numbers, the lower first; pass [from, to] in metres.`);
+        throw new RangeError(
+          `A deck ${what}'s range is two finite numbers, the lower first; pass [from, to] in metres.`,
+        );
     };
   if (!(Number.isFinite(bulwark) && bulwark >= 0))
     throw new RangeError(`A deck's bulwark is a height of 0 or more in metres (got ${bulwark}).`);
@@ -533,7 +535,15 @@ export function stepDeck(
           normal = (u: number, w: number) => s * (e.axis === 0 ? u : w),
           along = (u: number, w: number) => (e.axis === 0 ? w : u),
           he = Math.max(0, e.sea[0]),
-          full = edgeFlux(hc, normal(uc, wc), along(uc, wc), he, normal(e.sea[1], e.sea[2]), along(e.sea[1], e.sea[2]), G);
+          full = edgeFlux(
+            hc,
+            normal(uc, wc),
+            along(uc, wc),
+            he,
+            normal(e.sea[1], e.sea[2]),
+            along(e.sea[1], e.sea[2]),
+            G,
+          );
         let [fh, fn, ft] = full;
         if (e.wall > 0 && e.open < 1) {
           // Over the bulwark's top: the depths above it, and the face below its top a wall the deck water presses on.

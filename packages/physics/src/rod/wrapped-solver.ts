@@ -258,7 +258,11 @@ export class WrappedRopeSolver implements Solver<WrappedRopeSolverParams> {
     const region = this.host!.port(BODIES_FIELD.name)?.region;
     if (!region || region.type !== 'f32' || region.byteLength !== 4 * BODY_WORDS * this.host!.bodyRows())
       throw new MargoError('state', 'A wrapped rope span needs the current RigidSolver body poses.');
-    const bodies = new Float32Array((region.memory ?? this.host!.memory).buffer, region.byteOffset, region.byteLength / 4);
+    const bodies = new Float32Array(
+      (region.memory ?? this.host!.memory).buffer,
+      region.byteOffset,
+      region.byteLength / 4,
+    );
     const first = this.nodePosition(bodies, state, i);
     const last = this.nodePosition(bodies, state, i + 1);
     const wrap = this.wraps[i];
@@ -269,7 +273,7 @@ export class WrappedRopeSolver implements Solver<WrappedRopeSolverParams> {
     const angle = frame.turn * sweep(a.angle, b.angle, frame.turn);
     const path: Vec3[] = [first, a.at];
     for (let j = 1; j < arcSegments; j++) {
-      const t = a.angle + angle * j / arcSegments;
+      const t = a.angle + (angle * j) / arcSegments;
       path.push(add(frame.c, add(scale(frame.e1, frame.r * cos(t)), scale(frame.e2, frame.r * sin(t)))));
     }
     path.push(b.at, last);

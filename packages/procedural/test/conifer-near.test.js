@@ -90,7 +90,10 @@ test('the needle colour follows the measured needle reflectance less the light a
           i = Math.min(39, Math.floor(x));
         return s[i] + (s[i + 1] - s[i]) * (x - i);
       }),
-    both = ['picea-abies', 'pinus-sylvestris'].map((id) => [colour(species[id].reflectance), colour(species[id].transmittance)]),
+    both = ['picea-abies', 'pinus-sylvestris'].map((id) => [
+      colour(species[id].reflectance),
+      colour(species[id].transmittance),
+    ]),
     p = 0.47,
     expected = [0, 1, 2].map((k) => {
       const r = (both[0][0][k] + both[1][0][k]) / 2,

@@ -104,10 +104,10 @@ export const curves: NonNullable<VFXFeatures['curves']> = {
       size,
       /* wgsl */ `let raw=Particle(particles[at],particles[at+1],particles[cold],particles[cold+1]);
   let age=1.0-clamp(raw.positionLife.w/raw.rotation.z,0.0,1.0);var p=raw;${c.size ? 'p.velocitySize.w=raw.velocitySize.w*sampleCurve(0u,curves.counts.x,age);' : ''}${
-        c.sizeRange !== undefined
-          ? 'var depth=1.0;let spread=curves.values[32u];if(spread.y<1.0){let s=pow(spread.y+fract(raw.rotation.x*2.0690142)*(1.0-spread.y),1.5625)*spread.z;p.velocitySize.w*=s;depth=s*spread.w;}'
-          : ''
-      }`,
+    c.sizeRange !== undefined
+      ? 'var depth=1.0;let spread=curves.values[32u];if(spread.y<1.0){let s=pow(spread.y+fract(raw.rotation.x*2.0690142)*(1.0-spread.y),1.5625)*spread.z;p.velocitySize.w*=s;depth=s*spread.w;}'
+      : ''
+  }`,
     );
     // `survive`: the particle's own random number, from its birth angle (uniform over 0..2 pi, so seven turns of it are
     // uniform over 0..1 and not the angle drawn), against the share still drawn at its age; a retired particle's

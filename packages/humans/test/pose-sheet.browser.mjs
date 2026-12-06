@@ -64,7 +64,10 @@ try {
   for (const row of result.report) {
     // An IK reach keeps the arm out of the body (KB-RIG-REACHTRUNK1).
     if (/\(IK/.test(row.row))
-      assert.ok(!row.issues.some((line) => /^error self-penetration/.test(line)), `${row.row}: a limb passes through the body`);
+      assert.ok(
+        !row.issues.some((line) => /^error self-penetration/.test(line)),
+        `${row.row}: a limb passes through the body`,
+      );
     assert.ok(
       !row.issues.some((line) => /^error (out-of-range|hinge-|twist-)/.test(line)),
       `${row.row}: a pose the fitted body drew is past a stop`,

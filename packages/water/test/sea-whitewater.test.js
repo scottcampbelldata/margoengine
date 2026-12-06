@@ -27,7 +27,10 @@ test('the foam age of a single wave is exactly the time since its breaking read 
     // theta - 0.4 = k.x + phase - omega t' - 0.4 falls through a multiple of 2 pi at the read's passage.
     const theta = -k * x + 1.3 - 0.4 - omega * t,
       since = (((-theta % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / omega;
-    assert.ok(Math.abs(s.since - since) < 1e-9 || Math.abs(Math.abs(s.since - since) - s.period) < 1e-9, `t ${t}: ${s.since} vs ${since}`);
+    assert.ok(
+      Math.abs(s.since - since) < 1e-9 || Math.abs(Math.abs(s.since - since) - s.period) < 1e-9,
+      `t ${t}: ${s.since} vs ${since}`,
+    );
     assert.ok(Math.abs(s.period - (2 * Math.PI) / omega) < 1e-12);
     // Summed again at that instant the crest stood at its top: the breaking test then reads the wave's full slope.
     assert.ok(Math.abs(s.crestThen - 0.11) < 1e-9, `crest then ${s.crestThen}`);
@@ -74,7 +77,8 @@ test('on a narrow-band sea the age stays within the bound its bandwidth allows',
     const crest = (tt) => seaFoamState(rowsAt(waves, tt), waves.length, x, 0).crest;
     let back = 0;
     const dt = 0.002;
-    while (back < 2 * s.period && !(crest(t - back) > crest(t - back - dt) && crest(t - back) >= crest(t - back + dt))) back += dt;
+    while (back < 2 * s.period && !(crest(t - back) > crest(t - back - dt) && crest(t - back) >= crest(t - back + dt)))
+      back += dt;
     const miss = Math.min(Math.abs(back - s.since), s.period - Math.abs(back - s.since));
     worst = Math.max(worst, miss / s.period);
     tried++;

@@ -24,7 +24,7 @@ for (const root of roots) walk(root);
 const derived = (text) =>
   [...text.matchAll(/\bmoon\s*:\s*\{([^{}]*)\}/g)].some((m) => !/\bintensity\s*:/.test(m[1]) && /lighting/.test(text));
 
-test('every page that lights with the sky\'s own moon lights its sky in lux (KB-SKY-NIGHTGAIN1)', () => {
+test("every page that lights with the sky's own moon lights its sky in lux (KB-SKY-NIGHTGAIN1)", () => {
   const offScale = [];
   for (const file of files) {
     const text = readFileSync(file, 'utf8');
@@ -33,7 +33,10 @@ test('every page that lights with the sky\'s own moon lights its sky in lux (KB-
   }
   // base.ts documents the option; day-presets.ts derives the moon only for a sun below the horizon, where sunScene
   // lights in lux (packages/sky/test/scenes.test.js holds that).
-  const documented = new Set([join('packages', 'sky', 'src', 'base.ts'), join('packages', 'sky', 'src', 'day-presets.ts')]);
+  const documented = new Set([
+    join('packages', 'sky', 'src', 'base.ts'),
+    join('packages', 'sky', 'src', 'day-presets.ts'),
+  ]);
   assert.deepEqual(
     offScale.filter((f) => !documented.has(f)),
     [],

@@ -100,7 +100,8 @@ function geotiff({ type, compression, strips, tile }) {
   const chunks = [];
   if (strips) for (let y = 0; y < H; y += strips) chunks.push(chunk(0, y, W, Math.min(strips, H - y)));
   else
-    for (let y = 0; y < H; y += tile[1]) for (let x = 0; x < W; x += tile[0]) chunks.push(chunk(x, y, tile[0], tile[1]));
+    for (let y = 0; y < H; y += tile[1])
+      for (let x = 0; x < W; x += tile[0]) chunks.push(chunk(x, y, tile[0], tile[1]));
   // Directory entries: tag, field type (3 SHORT, 4 LONG, 12 DOUBLE, 2 ASCII), values.
   const geokeys = [1, 1, 0, 3, 1024, 0, 1, 2, 1025, 0, 1, 1, 2048, 0, 1, 4269];
   const entries = [
@@ -200,7 +201,10 @@ for (const [name, layout, eps] of cases)
     ]) {
       const lat = latOf(j),
         lon = lonOf(i);
-      assert.ok(Math.abs(e.at(lat, lon) - depth(lat, lon)) <= eps, `(${i}, ${j}) ${e.at(lat, lon)} vs ${depth(lat, lon)}`);
+      assert.ok(
+        Math.abs(e.at(lat, lon) - depth(lat, lon)) <= eps,
+        `(${i}, ${j}) ${e.at(lat, lon)} vs ${depth(lat, lon)}`,
+      );
     }
   });
 
@@ -210,7 +214,10 @@ test('the cropped grid in local metres is the TerrainBed the lake bed starts fro
     site = { lat: 47.035, lon: -85.18 },
     field = elevationField(e, { site, spacing: 20 });
   // The shoal top is at the site, the world origin: the grid's own bilinear value there.
-  assert.ok(Math.abs(field(0, 0) - e.at(site.lat, site.lon)) < 0.05, `site ${field(0, 0)} vs ${e.at(site.lat, site.lon)}`);
+  assert.ok(
+    Math.abs(field(0, 0) - e.at(site.lat, site.lon)) < 0.05,
+    `site ${field(0, 0)} vs ${e.at(site.lat, site.lon)}`,
+  );
   assert.ok(field(0, 0) > -15, 'the shoal is shallow');
   const shape = { columns: 32, rows: 32, width: 800, depth: 800, centre: [0, 0] },
     world = new PhysicsWorld({ rate: { num: 60, den: 1 } }),

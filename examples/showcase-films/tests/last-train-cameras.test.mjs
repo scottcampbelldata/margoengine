@@ -12,19 +12,29 @@ import { cameraCheck, fullCut } from '../last-train-full.js';
 test('the camera check draws every camera of the full cut, three probes each, as a valid shot', () => {
   const file = parseShot(JSON.stringify(checkShot())),
     cameras = new Set(fullCut().chapters.flatMap((c) => c.spans.map(([, , camera]) => camera).filter(Boolean)));
-  for (const camera of cameras) assert.ok(cameraCheck().some(([, , c]) => c === camera), `${camera} is checked`);
+  for (const camera of cameras)
+    assert.ok(
+      cameraCheck().some(([, , c]) => c === camera),
+      `${camera} is checked`,
+    );
   const probes = Object.keys(file.shot.probes).filter((n) => n !== 'zz-end');
   assert.equal(probes.length, cameraCheck().length * 3);
 });
 
 test('a view that fails outside the train fails the check; inside the train only its own measures count', () => {
-  const file = checkShot([[0, 4, 'A1'], [10, 14, 'A10']]);
+  const file = checkShot([
+    [0, 4, 'A1'],
+    [10, 14, 'A10'],
+  ]);
   const at = (local, clear, inside) => ({ local, clear, inside, camera: 'x' });
   const all = [0.5, 2, 3.5, 4.5, 6, 7.5].map((t) => at(t, true, t > 4));
   assert.deepEqual(judge(file, all).failures, []);
   all[1] = at(2, false, false);
   all[4] = at(6, false, true);
-  assert.deepEqual(judge(file, all).failures.map((f) => f.probe), ['00-a1-m']);
+  assert.deepEqual(
+    judge(file, all).failures.map((f) => f.probe),
+    ['00-a1-m'],
+  );
 });
 
 test('the last camera check (the dev PC) found every outside view clear', () => {
@@ -34,7 +44,10 @@ test('the last camera check (the dev PC) found every outside view clear', () => 
   assert.equal(record.rows.length, cameraCheck().length * 3, 'the record is of the current camera check');
   const failing = record.rows
     .filter((r) => !r.clear && (!r.inside || r.toneFaults?.length))
-    .map((r) => `${r.probe}: seen ${r.subject}, on screen ${r.onScreen}, foreground ${r.foreground}, lens ${r.lens}, height ${r.height}`);
+    .map(
+      (r) =>
+        `${r.probe}: seen ${r.subject}, on screen ${r.onScreen}, foreground ${r.foreground}, lens ${r.lens}, height ${r.height}`,
+    );
   assert.deepEqual(failing, []);
 });
 

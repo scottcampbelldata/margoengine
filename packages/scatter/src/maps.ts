@@ -173,10 +173,14 @@ export interface ScatterOutline {
 export type ScatterRegion = readonly [number, number, number, number];
 
 /** Each ring's repeated region (`textures.repeat`): undefined for a ring that maps its uvs as they are. */
-export const repeatRings = (t: ScatterTextures): (ScatterRegion | undefined)[] => [...(t.repeat ?? [undefined, undefined, undefined])];
+export const repeatRings = (t: ScatterTextures): (ScatterRegion | undefined)[] => [
+  ...(t.repeat ?? [undefined, undefined, undefined]),
+];
 
 /** Each ring's outline (`textures.outline`): undefined for a ring without one. */
-export const outlineRings = (t: ScatterTextures): (ScatterOutline | undefined)[] => [...(t.outline ?? [undefined, undefined, undefined])];
+export const outlineRings = (t: ScatterTextures): (ScatterOutline | undefined)[] => [
+  ...(t.outline ?? [undefined, undefined, undefined]),
+];
 
 /** Each ring's far coverage share (`textures.coverageFar`): undefined for a ring left as it is. */
 export const coverageFarRings = (t: ScatterTextures): (number | undefined)[] => {
@@ -285,7 +289,12 @@ export function checkTextures(textures: unknown, vertexCounts: readonly number[]
       out.every(
         (o, i) =>
           o === undefined ||
-          (typeof o === 'object' && o !== null && region(o.region) && o.region !== undefined && whole(o.copies) && rep?.[i]),
+          (typeof o === 'object' &&
+            o !== null &&
+            region(o.region) &&
+            o.region !== undefined &&
+            whole(o.copies) &&
+            rep?.[i]),
       )
     )
   )
@@ -294,7 +303,10 @@ export function checkTextures(textures: unknown, vertexCounts: readonly number[]
       'scatter',
     );
   const baked = t.bakedNormals;
-  if (baked !== undefined && !(Array.isArray(baked) && baked.length === 3 && baked.every((v) => typeof v === 'boolean')))
+  if (
+    baked !== undefined &&
+    !(Array.isArray(baked) && baked.length === 3 && baked.every((v) => typeof v === 'boolean'))
+  )
     throw typeError('Scatter textures.bakedNormals must be three booleans (near, middle, far)', 'scatter');
   if (baked?.some(Boolean) && !t.normal)
     throw typeError('Scatter textures.bakedNormals names rings whose normal map is baked: set normal', 'scatter');
@@ -303,7 +315,10 @@ export function checkTextures(textures: unknown, vertexCounts: readonly number[]
     bc !== undefined &&
     !(Array.isArray(bc) && bc.length === 3 && bc.every((v) => v === 0 || (Number.isInteger(v) && v >= 2 && v <= 6)))
   )
-    throw rangeError('Scatter textures.blendCards must be three card counts (near, middle, far), each 0 or 2 to 6', 'scatter');
+    throw rangeError(
+      'Scatter textures.blendCards must be three card counts (near, middle, far), each 0 or 2 to 6',
+      'scatter',
+    );
   if (bc?.some((v) => v > 0) && !t.baseColor)
     throw typeError('Scatter textures.blendCards blends the alpha of a baseColor map: set baseColor', 'scatter');
   const ring = (t.uvs as ArrayLike<unknown>)?.[0];
@@ -407,12 +422,7 @@ export function plainTexels(
   if (!soft.some(Boolean)) return undefined;
   const rect = (uv: Float32Array, r?: ScatterRegion): number[] | undefined => {
     if (r)
-      return [
-        Math.floor(r[0] * width),
-        Math.ceil(r[2] * width),
-        Math.floor(r[1] * height),
-        Math.ceil(r[3] * height),
-      ];
+      return [Math.floor(r[0] * width), Math.ceil(r[2] * width), Math.floor(r[1] * height), Math.ceil(r[3] * height)];
     let u0 = Infinity,
       u1 = -Infinity,
       v0 = Infinity,
@@ -547,7 +557,9 @@ export function farShares(
     if (share === undefined || !uvs[i]) return;
     const r = repeatRings(t)[i],
       o = outlineRings(t)[i],
-      outline = r ? regionOutline(uvs[i], indices[i], width, height, r) : outlineTexels(uvs[i], indices[i], width, height);
+      outline = r
+        ? regionOutline(uvs[i], indices[i], width, height, r)
+        : outlineTexels(uvs[i], indices[i], width, height);
     // An outline region (`textures.outline`) is read once over the ring: its uvs over the copies, unfolded.
     if (o) {
       const once = uvs[i].map((v, k) => v / o.copies[k & 1]),
@@ -1306,7 +1318,9 @@ export function texturedFragment(
   if (spread && rest.includes(directGgx)) rest = rest.replace(directGgx, directLobe);
   return (
     (coverage === 'samples' ? 'var<private> scatterAlpha:f32=1.0;var<private> scatterSalt:u32=0u;\n' : '') +
-    (coverage === 'samples' && cards ? 'var<private> scatterCardPixel:vec2f;var<private> scatterCardT:f32=0.0;\n' : '') +
+    (coverage === 'samples' && cards
+      ? 'var<private> scatterCardPixel:vec2f;var<private> scatterCardT:f32=0.0;\n'
+      : '') +
     head +
     mapsShader(2) +
     (coverage === 'hashed' ? hashedAlphaShader : '') +
@@ -1392,11 +1406,12 @@ export function texturedShadow(
   // A view-blended card (`textures.blendCards`) casts its share toward the light: the cascade's light matrix is
   // orthographic, so its depth row is the light's direction (a card's turn folds its normal toward it either way).
   const pose = /scatterPose\(p,n,([^;]*)\)\.world/.exec(code);
-  if (cards > 0 && !pose) throw typeError('Scatter textures.blendCards needs the shadow stage it was written for', 'scatter');
+  if (cards > 0 && !pose)
+    throw typeError('Scatter textures.blendCards needs the shadow stage it was written for', 'scatter');
   const weight =
-    cards > 0
-      ? `o.cardTurn=scatterCardTurn(scatterPose(p,n,${pose![1]}).normal,scatterPose(p,vec3f(0,1,0),${pose![1]}).normal,normalize(vec3f(frame.light[0].z,frame.light[1].z,frame.light[2].z)),${cards.toFixed(1)});`
-      : '',
+      cards > 0
+        ? `o.cardTurn=scatterCardTurn(scatterPose(p,n,${pose![1]}).normal,scatterPose(p,vec3f(0,1,0),${pose![1]}).normal,normalize(vec3f(frame.light[0].z,frame.light[1].z,frame.light[2].z)),${cards.toFixed(1)});`
+        : '',
     read = `${t ? 'textureSampleGrad(scatterBase,scatterSampler,suv,suv1,suv2)' : 'textureSample(scatterBase,scatterSampler,i.uv)'}.a${t ? t[4] : ''}`;
   return (
     (cards > 0 ? cardShader : '') +

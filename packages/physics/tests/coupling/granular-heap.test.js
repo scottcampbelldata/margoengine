@@ -71,5 +71,6 @@ test('an 8 m heap projects onto the bed with an exact volume ledger and its own 
   assert.ok(fall < -1, `the 8 m heap only fell ${fall} m`);
   assert.ok(Math.abs(top[centre] - fall) < 0.5, `bed change ${top[centre]} m against the heap's ${fall} m`);
   // Every bit of material stayed on the bed grid, so nothing piled onto its clamped edge.
-  for (let i = 0; i < 41; i++) for (const j of [0, 40]) assert.equal(top[i * 41 + j], 0), assert.equal(top[j * 41 + i], 0);
+  for (let i = 0; i < 41; i++)
+    for (const j of [0, 40]) assert.equal(top[i * 41 + j], 0), assert.equal(top[j * 41 + i], 0);
 });

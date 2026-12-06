@@ -20,14 +20,14 @@
 // MARGO_FFMPEG names ffmpeg (default `ffmpeg` on the PATH); ffprobe is the one beside it. Exit 0 when every check
 // passes, 1 when one fails (the report says which), 2 for bad arguments.
 import { createHash } from 'node:crypto';
-import {footageDigest, verifiedDelivery} from './verify-delivery.mjs';
+import { footageDigest, verifiedDelivery } from './verify-delivery.mjs';
 import { recordFilmSources, verifyFilmSources } from './film-contact-source.mjs';
-import {captureAuthority,verifyFrameEvidence,sealFootage} from './capture-record.mjs';
+import { captureAuthority, verifyFrameEvidence, sealFootage } from './capture-record.mjs';
 import { captureRun, commonFootageRun, renderSourceDigest } from './render-provenance.mjs';
 import { editFrameRange } from './edit-clock.mjs';
 import { spawnSync } from 'node:child_process';
 import { runFfmpeg } from './ffmpeg-run.mjs';
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -89,13 +89,35 @@ const COLOUR = [
  * padded with silence or cut to the picture's length; without it the master is silent. udioFrom starts the mix
  * at the selected review block's time in the full edit.
  */
-export function masterArguments({ pattern, size, fps, frames, output, crf = MASTER_CRF, chroma = 'sharp', audio, audioFrom = 0 }) {
+export function masterArguments({
+  pattern,
+  size,
+  fps,
+  frames,
+  output,
+  crf = MASTER_CRF,
+  chroma = 'sharp',
+  audio,
+  audioFrom = 0,
+}) {
   if (!Number.isFinite(audioFrom) || audioFrom < 0 || (audioFrom > 0 && !audio))
     throw new RangeError('An audio start needs a sound file and a nonnegative time in seconds');
-  if (chroma !== 'sharp' && chroma !== 'scaler') throw new RangeError(`chroma must be 'sharp' or 'scaler', not ${chroma}`);
+  if (chroma !== 'sharp' && chroma !== 'scaler')
+    throw new RangeError(`chroma must be 'sharp' or 'scaler', not ${chroma}`);
   const input =
     chroma === 'sharp'
-      ? ['-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', `${size[0]}x${size[1]}`, '-framerate', String(fps), '-i', 'pipe:0']
+      ? [
+          '-f',
+          'rawvideo',
+          '-pix_fmt',
+          'yuv420p',
+          '-s',
+          `${size[0]}x${size[1]}`,
+          '-framerate',
+          String(fps),
+          '-i',
+          'pipe:0',
+        ]
       : ['-framerate', String(fps), '-start_number', '0', '-i', pattern];
   return [
     '-y',
@@ -117,7 +139,8 @@ export function masterArguments({ pattern, size, fps, frames, output, crf = MAST
 /** A shared MP4 clock with an exact tick boundary at each video frame and audio sample. */
 function movieTimescale(fps) {
   const sampleRate = MASTER_AUDIO.sampleRate;
-  let a = sampleRate, b = fps;
+  let a = sampleRate,
+    b = fps;
   while (b) [a, b] = [b, a % b];
   return (sampleRate / a) * fps;
 }
@@ -159,7 +182,22 @@ export const MASTER_AUDIO = Object.freeze({ codec: 'aac', profile: 'LC', sampleR
 /** The sound track's output settings: `-an` with no audio, else AAC padded with silence and cut to `seconds`. */
 const soundTrack = (audio, seconds) =>
   audio
-    ? ['-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', `${MASTER_AUDIO.kbps}k`, '-ar', String(MASTER_AUDIO.sampleRate), '-ac', String(MASTER_AUDIO.channels), '-af', 'apad', '-t', String(seconds)]
+    ? [
+        '-c:a',
+        'aac',
+        '-profile:a',
+        'aac_low',
+        '-b:a',
+        `${MASTER_AUDIO.kbps}k`,
+        '-ar',
+        String(MASTER_AUDIO.sampleRate),
+        '-ac',
+        String(MASTER_AUDIO.channels),
+        '-af',
+        'apad',
+        '-t',
+        String(seconds),
+      ]
     : ['-an'];
 
 /**
@@ -175,14 +213,18 @@ export function editArguments({ inputs, spans, size, fps, output, crf = MASTER_C
   const conforms = spans.some(({ sourceFps }) => sourceFps !== undefined);
   const pieces = spans.map((span, i) => {
     const { input } = span;
-    if (!(input >= 0 && input < inputs.length)) throw new RangeError(`span ${i} reads input ${input}, which is not given`);
+    if (!(input >= 0 && input < inputs.length))
+      throw new RangeError(`span ${i} reads input ${input}, which is not given`);
     const { start, end } = editFrameRange(span, fps);
     frames += end - start;
     return `[${input}:v]trim=start_frame=${start}:end_frame=${end},setpts=PTS-STARTPTS,scale=${size[0]}:${size[1]}:in_color_matrix=bt709:in_range=tv:out_color_matrix=bt709:out_range=tv,setsar=1,format=yuv420p[p${i}]`;
   });
   // Renumber after concatenation so even a one-frame span ends on the output clock.
   const clock = conforms ? `settb=expr=1/${fps},setpts=N,` : '';
-  const graph = [...pieces, `${pieces.map((_, i) => `[p${i}]`).join('')}concat=n=${pieces.length}:v=1:a=0,${clock}${TAGS}[video]`].join(';');
+  const graph = [
+    ...pieces,
+    `${pieces.map((_, i) => `[p${i}]`).join('')}concat=n=${pieces.length}:v=1:a=0,${clock}${TAGS}[video]`,
+  ].join(';');
   return [
     '-y',
     '-hide_banner',
@@ -326,7 +368,6 @@ export function readGop(ffprobe, file) {
   return gopOf(lines, x264Window(file));
 }
 
-
 /** readGop's arithmetic on ffprobe's `key_frame,pict_type` lines and the file's bytes. */
 export function gopOf(lines, bytes) {
   const keyframes = [];
@@ -420,7 +461,17 @@ export function colourChart(width, height) {
 /** ffprobe's view of the first audio stream, or null when there is none. */
 function probeAudio(ffprobe, file) {
   const out = JSON.parse(
-    run(ffprobe, ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name,profile,sample_rate,channels,duration', '-of', 'json', file]).toString(),
+    run(ffprobe, [
+      '-v',
+      'error',
+      '-select_streams',
+      'a:0',
+      '-show_entries',
+      'stream=codec_name,profile,sample_rate,channels,duration',
+      '-of',
+      'json',
+      file,
+    ]).toString(),
   );
   return out.streams[0] ?? null;
 }
@@ -445,18 +496,37 @@ function masterChecks({ output, probeCommand, width, height, fps, count, audio }
       info.height === height &&
       info.pix_fmt === 'yuv420p' &&
       info.nb_streams === (audio ? 2 : 1),
-    { codec: info.codec_name, profile: info.profile, size: [info.width, info.height], pix_fmt: info.pix_fmt, streams: info.nb_streams },
+    {
+      codec: info.codec_name,
+      profile: info.profile,
+      size: [info.width, info.height],
+      pix_fmt: info.pix_fmt,
+      streams: info.nb_streams,
+    },
   );
   check(
     'tags',
-    info.color_range === 'tv' && info.color_space === 'bt709' && info.color_transfer === 'bt709' && info.color_primaries === 'bt709',
-    { range: info.color_range, matrix: info.color_space, transfer: info.color_transfer, primaries: info.color_primaries },
+    info.color_range === 'tv' &&
+      info.color_space === 'bt709' &&
+      info.color_transfer === 'bt709' &&
+      info.color_primaries === 'bt709',
+    {
+      range: info.color_range,
+      matrix: info.color_space,
+      transfer: info.color_transfer,
+      primaries: info.color_primaries,
+    },
   );
   const box = readMp4File(output),
     colr = box.tracks[0]?.colr;
   check(
     'colr',
-    !!colr && colr.type === 'nclx' && colr.primaries === 1 && colr.transfer === 1 && colr.matrix === 1 && colr.fullRange === false,
+    !!colr &&
+      colr.type === 'nclx' &&
+      colr.primaries === 1 &&
+      colr.transfer === 1 &&
+      colr.matrix === 1 &&
+      colr.fullRange === false,
     { colr: colr ?? null },
   );
   check('faststart', box.faststart, { order: box.order });
@@ -486,7 +556,15 @@ function masterChecks({ output, probeCommand, width, height, fps, count, audio }
         Number(sound.sample_rate) === MASTER_AUDIO.sampleRate &&
         sound.channels === MASTER_AUDIO.channels &&
         Math.abs(length - count / fps) <= slack,
-      { audio, codec: sound?.codec_name ?? null, profile: sound?.profile ?? null, rate: Number(sound?.sample_rate), channels: sound?.channels ?? null, seconds: length, wantSeconds: count / fps },
+      {
+        audio,
+        codec: sound?.codec_name ?? null,
+        profile: sound?.profile ?? null,
+        rate: Number(sound?.sample_rate),
+        channels: sound?.channels ?? null,
+        seconds: length,
+        wantSeconds: count / fps,
+      },
     );
   }
 }
@@ -501,12 +579,20 @@ export async function verifyFootageSources(file) {
   return verifyFilmSources(record.pictureSources);
 }
 
-export async function encodeEdit({ spans, size, fps, out, audio, ffmpeg = process.env.MARGO_FFMPEG || 'ffmpeg', crf = MASTER_CRF }) {
+export async function encodeEdit({
+  spans,
+  size,
+  fps,
+  out,
+  audio,
+  ffmpeg = process.env.MARGO_FFMPEG || 'ffmpeg',
+  crf = MASTER_CRF,
+}) {
   const output = resolve(out),
     inputs = [...new Set(spans.map((span) => span.file))],
     ffprobe = join(dirname(ffmpeg), basename(ffmpeg).replace(/ffmpeg/i, 'ffprobe')),
     probeCommand = existsSync(ffprobe) ? ffprobe : 'ffprobe',
-    ranges = spans.map(span => editFrameRange(span, fps)),
+    ranges = spans.map((span) => editFrameRange(span, fps)),
     count = ranges.reduce((sum, { start, end }) => sum + end - start, 0),
     report = { format: 'margo-edit-encode', version: 1, master: output, audio: audio ?? null, checks: {}, pass: true };
   const check = (name, pass, detail) => {
@@ -514,10 +600,12 @@ export async function encodeEdit({ spans, size, fps, out, audio, ffmpeg = proces
     if (!pass) report.pass = false;
   };
   // Footage cut off mid-encode (no moov) is refused by name, not handed to ffmpeg as unreadable input.
-  if(inputs.some(file=>resolve(file)===output))throw Error('An edit output cannot replace its own source');
+  if (inputs.some((file) => resolve(file) === output)) throw Error('An edit output cannot replace its own source');
   inputs.forEach(requireComplete);
-  const roots = [], sourceInputs = {}, records = new Map();
-  for(const file of inputs){
+  const roots = [],
+    sourceInputs = {},
+    records = new Map();
+  for (const file of inputs) {
     const record = await verifiedDelivery(file);
     roots.push(...verifyFilmSources(record.pictureSources).entries);
     Object.assign(sourceInputs, record.inputs);
@@ -528,33 +616,65 @@ export async function encodeEdit({ spans, size, fps, out, audio, ffmpeg = proces
     if (span.sourceFps === undefined) continue;
     if (!sourceStreams.has(span.file)) sourceStreams.set(span.file, probe(probeCommand, span.file));
     const video = sourceStreams.get(span.file);
-    const sampled = Number(video.nb_read_frames), [num, den] = (video.time_base ?? '').split('/').map(Number);
-    const clocked = (Number(video.duration_ts) * num / den) * span.sourceFps;
-    if (video.r_frame_rate !== `${span.sourceFps}/1` || !Number.isSafeInteger(sampled) || sampled < ranges[i].end ||
-      !(Math.abs(clocked - sampled) < 1e-6))
+    const sampled = Number(video.nb_read_frames),
+      [num, den] = (video.time_base ?? '').split('/').map(Number);
+    const clocked = ((Number(video.duration_ts) * num) / den) * span.sourceFps;
+    if (
+      video.r_frame_rate !== `${span.sourceFps}/1` ||
+      !Number.isSafeInteger(sampled) ||
+      sampled < ranges[i].end ||
+      !(Math.abs(clocked - sampled) < 1e-6)
+    )
       throw new RangeError('A conformed span must match the decoded source frame rate and length: ' + span.file);
   }
   if (sourceStreams.size)
     report.conformed = spans.flatMap(({ sourceFps }, i) =>
-      sourceFps === undefined ? [] : [{ span: i, sourceFps, playbackFps: fps, ...ranges[i] }]);
+      sourceFps === undefined ? [] : [{ span: i, sourceFps, playbackFps: fps, ...ranges[i] }],
+    );
   const provenance = commonFootageRun([...records.values()]);
-  const pictureSources=recordFilmSources(roots);
+  const pictureSources = recordFilmSources(roots);
   await writeAtomically(output, (partial) =>
-    runFfmpeg(ffmpeg, editArguments({ inputs, spans: spans.map((s) => ({ ...s, input: inputs.indexOf(s.file) })), size, fps, output: partial, crf, audio }), [], {
-      timeout: encodeTimeout(count),
-      progress: { label: `edit ${basename(output)}`, total: count },
-    }),
+    runFfmpeg(
+      ffmpeg,
+      editArguments({
+        inputs,
+        spans: spans.map((s) => ({ ...s, input: inputs.indexOf(s.file) })),
+        size,
+        fps,
+        output: partial,
+        crf,
+        audio,
+      }),
+      [],
+      {
+        timeout: encodeTimeout(count),
+        progress: { label: `edit ${basename(output)}`, total: count },
+      },
+    ),
   );
   console.log(`edit ${basename(output)}: encoded; checking the master`);
   masterChecks({ output, probeCommand, width: size[0], height: size[1], fps, count, audio }, check, report);
-  if(report.pass){
+  if (report.pass) {
     for (const [file, record] of records) {
       const current = await verifiedDelivery(file);
       if (current.signature !== record.signature) throw Error('Footage changed while the edit was encoding: ' + file);
     }
-    const {toolStamp}=await import('./film.mjs');
-    writeFileSync(output+'.inputs.json',JSON.stringify(sealFootage({solverCoverageVersion:1, ...provenance, inputs:sourceInputs,tool:toolStamp(),pictureSources:verifyFilmSources(pictureSources),
-      footageSha256:await footageDigest(output)}),null,2)+'\n');
+    const { toolStamp } = await import('./film.mjs');
+    writeFileSync(
+      output + '.inputs.json',
+      JSON.stringify(
+        sealFootage({
+          solverCoverageVersion: 1,
+          ...provenance,
+          inputs: sourceInputs,
+          tool: toolStamp(),
+          pictureSources: verifyFilmSources(pictureSources),
+          footageSha256: await footageDigest(output),
+        }),
+        null,
+        2,
+      ) + '\n',
+    );
   }
   writeFileSync(`${output}.encode.json`, JSON.stringify(report, null, 2) + '\n');
   return report;
@@ -574,11 +694,13 @@ export async function encodeShot(
     throw new TypeError(`${frames}/manifest.json is not a shot render's manifest`);
   const pictureSources = verifyFilmSources(manifest.pictureSources);
   const calibration = pictureSources.entries.length === 1 && pictureSources.entries[0] === 'tools/shot/colour.mjs';
-  const allowed = new Set(pictureSources.entries.map(entry => renderSourceDigest(recordFilmSources([entry]), manifest)));
+  const allowed = new Set(
+    pictureSources.entries.map((entry) => renderSourceDigest(recordFilmSources([entry]), manifest)),
+  );
   const authority = captureAuthority();
   if (!Number.isSafeInteger(manifest.frames) || manifest.frames < 1 || manifest.files?.length !== manifest.frames)
     throw Error('Recorded picture evidence does not cover every frame');
-  if (!calibration) for (const frame of manifest.files) verifyFrameEvidence(authority,allowed,frame);
+  if (!calibration) for (const frame of manifest.files) verifyFrameEvidence(authority, allowed, frame);
   if (manifest.determinism?.identical === false)
     throw new Error('the render failed its determinism check; render it again before encoding');
   const [width, height] = manifest.size,
@@ -605,18 +727,24 @@ export async function encodeShot(
     try {
       const decoded = async function* () {
         for (const file of manifest.files) {
-          const frame=rgbaFrame(await decodePNG(new Uint8Array(readFileSync(join(frames, file.file)))));
-          if(pictureSources.entries.includes('tools/shot/colour.mjs')){
+          const frame = rgbaFrame(await decodePNG(new Uint8Array(readFileSync(join(frames, file.file)))));
+          if (pictureSources.entries.includes('tools/shot/colour.mjs')) {
             // A codec test reproduces only the reference pattern and is ineligible as an edit input.
-            if(pictureSources.entries.length!==1)throw Error('Calibration cannot be mixed with film sources');
-            const {sparkCalibrationFrame}=await import('./colour.mjs');
-            const reference=sparkCalibrationFrame(frame.width,frame.height,file.index);
-            if(!Buffer.from(frame.data).equals(reference))throw Error('Calibration frame differs from engine reference');
-          }else if(!(Number.isSafeInteger(file.physicalSurfaces)&&(file.physicalSurfaces>0||(file.physicalSurfaces===0&&file.graphicsOnly===true)))){
-            throw Error('Missing solver coverage for '+file.file);
+            if (pictureSources.entries.length !== 1) throw Error('Calibration cannot be mixed with film sources');
+            const { sparkCalibrationFrame } = await import('./colour.mjs');
+            const reference = sparkCalibrationFrame(frame.width, frame.height, file.index);
+            if (!Buffer.from(frame.data).equals(reference))
+              throw Error('Calibration frame differs from engine reference');
+          } else if (
+            !(
+              Number.isSafeInteger(file.physicalSurfaces) &&
+              (file.physicalSurfaces > 0 || (file.physicalSurfaces === 0 && file.graphicsOnly === true))
+            )
+          ) {
+            throw Error('Missing solver coverage for ' + file.file);
           }
           if (createHash('sha256').update(frame.data).digest('hex') !== file.sha256)
-            throw Error('Frame pixels do not match the render evidence: '+file.file);
+            throw Error('Frame pixels do not match the render evidence: ' + file.file);
           yield frame;
         }
       };
@@ -625,7 +753,15 @@ export async function encodeShot(
       await writeAtomically(output, (partial) =>
         runFfmpeg(
           ffmpeg,
-          masterArguments({ size: [width, height], fps, frames: count, output: partial, crf, audio: sound, audioFrom: manifest.output?.audioFrom ?? 0 }),
+          masterArguments({
+            size: [width, height],
+            fps,
+            frames: count,
+            output: partial,
+            crf,
+            audio: sound,
+            audioFrom: manifest.output?.audioFrom ?? 0,
+          }),
           yuv420Frames(decoded(), pool),
           { timeout: encodeTimeout(count), progress: { label: `encode ${basename(output)}`, total: count } },
         ),
@@ -730,15 +866,30 @@ export async function encodeShot(
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
-      // What the footage was rendered from, beside it, for an edit's check that it is current (film.mjs staleFootage):
-      // an assembly's manifest carries its shots' recorded inputs; a shot render's names the files its page loaded,
-      // hashed here, right after the render that `--encode` follows (render.mjs itself is in the shot tool's stamp).
+  // What the footage was rendered from, beside it, for an edit's check that it is current (film.mjs staleFootage):
+  // an assembly's manifest carries its shots' recorded inputs; a shot render's names the files its page loaded,
+  // hashed here, right after the render that `--encode` follows (render.mjs itself is in the shot tool's stamp).
   if (report.pass) {
-        const { hashInputs, toolStamp } = await import('./film.mjs'),
-          { assetLibraryRoot } = await import('../../vite.config.mjs'),
-          inputs = manifest.inputs ?? hashInputs(manifest.loaded ?? [], { library: assetLibraryRoot() });
-        writeFileSync(`${output}.inputs.json`, JSON.stringify(sealFootage({ solverCoverageVersion:1, ...captureRun(manifest), id: manifest.id, inputs, tool: manifest.tool ?? toolStamp(), pictureSources:verifyFilmSources(pictureSources), footageSha256:await footageDigest(output) }), null, 1) + '\n');
-      }
+    const { hashInputs, toolStamp } = await import('./film.mjs'),
+      { assetLibraryRoot } = await import('../../vite.config.mjs'),
+      inputs = manifest.inputs ?? hashInputs(manifest.loaded ?? [], { library: assetLibraryRoot() });
+    writeFileSync(
+      `${output}.inputs.json`,
+      JSON.stringify(
+        sealFootage({
+          solverCoverageVersion: 1,
+          ...captureRun(manifest),
+          id: manifest.id,
+          inputs,
+          tool: manifest.tool ?? toolStamp(),
+          pictureSources: verifyFilmSources(pictureSources),
+          footageSha256: await footageDigest(output),
+        }),
+        null,
+        1,
+      ) + '\n',
+    );
+  }
   writeFileSync(join(frames, 'encode.json'), JSON.stringify(report, null, 2) + '\n');
   return report;
 }

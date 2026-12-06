@@ -24,5 +24,6 @@ test('KB-PROCEDURAL-SAPLINGFILL1: a young Douglas-fir stands its measured branch
   // whorls alone, and both rings still draw it.
   const sapling = coniferLevels('douglas-fir', { age: 'sapling' });
   assert.ok(sapling.sprays.fronds < 404, `${sapling.sprays.fronds} near fronds`);
-  for (const gap of sapling.sprays.gap) assert.ok(Math.abs(gap - sapling.sprays.beer) < 0.002, `${gap} vs ${sapling.sprays.beer}`);
+  for (const gap of sapling.sprays.gap)
+    assert.ok(Math.abs(gap - sapling.sprays.beer) < 0.002, `${gap} vs ${sapling.sprays.beer}`);
 });

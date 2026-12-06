@@ -56,7 +56,9 @@ export class BedMesh {
   constructor(bed: Bed) {
     const count = check(bed);
     if (bed.elevations.length !== count)
-      throw new RangeError(`A bed of ${bed.columns} by ${bed.rows} cells has ${count} elevations, got ${bed.elevations.length}`);
+      throw new RangeError(
+        `A bed of ${bed.columns} by ${bed.rows} cells has ${count} elevations, got ${bed.elevations.length}`,
+      );
     this.shape = { columns: bed.columns, rows: bed.rows, width: bed.width, depth: bed.depth, centre: [...bed.centre] };
     const { columns, rows, width, depth, centre } = this.shape;
     this.positions = new Float32Array(count * 3);

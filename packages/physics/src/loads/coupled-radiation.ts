@@ -230,8 +230,7 @@ export function coupledWaveExchange(
       stiffness = mode.stiffnessTime / dt,
       decay = 1 / mode.inverse - 1 - mode.stiffnessTime * dt,
       held = (mode.strength / 2) * (q1 * q1 + stiffness * x1 * x1),
-      left =
-        mode.strength * (decay * q1 * q1 + ((q1 - q0) * (q1 - q0) + stiffness * (x1 - x0) * (x1 - x0)) / 2);
+      left = mode.strength * (decay * q1 * q1 + ((q1 - q0) * (q1 - q0) + stiffness * (x1 - x0) * (x1 - x0)) / 2);
     out.held += held;
     out.radiated += left;
     out.given += held - (mode.strength / 2) * (q0 * q0 + stiffness * x0 * x0) + left;

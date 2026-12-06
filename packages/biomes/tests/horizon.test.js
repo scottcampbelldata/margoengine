@@ -391,7 +391,7 @@ test('horizonEdgeMean averages round the edge loop, across its corners, and the 
   assert.throws(() => horizonEdgeMean(grid, { nearest, spread }, data, 2), RangeError);
 });
 
-test('regression KB-FILMS-TREELINESTILLS1: the ground past the edge carries the edge\'s roughness, not a level plain', () => {
+test("regression KB-FILMS-TREELINESTILLS1: the ground past the edge carries the edge's roughness, not a level plain", () => {
   // A 4 km world on 16 m texels, rolling ground of about 140 m standard deviation along every edge.
   const width = 257,
     texel = 16,
@@ -421,13 +421,7 @@ test('regression KB-FILMS-TREELINESTILLS1: the ground past the edge carries the 
     };
   // Each side, every 512 m along it: the ring 256 to 1,280 m out against the edge's own spread over 1 km about it.
   const lines = [];
-  for (let s = 256; s < 4096; s += 512)
-    lines.push(
-      [s, 0, 0, -1],
-      [s, 4096, 0, 1],
-      [0, s, -1, 0],
-      [4096, s, 1, 0],
-    );
+  for (let s = 256; s < 4096; s += 512) lines.push([s, 0, 0, -1], [s, 4096, 0, 1], [0, s, -1, 0], [4096, s, 1, 0]);
   const ratios = [];
   for (const [x, z, dx, dz] of lines) {
     const ring = [],
@@ -477,7 +471,8 @@ test("regression KB-FILMS-TREELINESTILLS1: the ring's ground weights follow its 
   };
   const painted = new Uint8Array(width * width * 4);
   for (let j = 0; j < width; j++)
-    for (let i = 0; i < width; i++) painted[(j * width + i) * 4 + (slope(heights, width, i, j, 2, texel) > 0.3 ? 1 : 0)] = 255;
+    for (let i = 0; i < width; i++)
+      painted[(j * width + i) * 4 + (slope(heights, width, i, j, 2, texel) > 0.3 ? 1 : 0)] = 255;
   const world = { bounds: [0, 0, B, B], heights, width, depth: width },
     far = horizonHeights({ ...world, seed: 11 }),
     [weights] = horizonWeights(world, far, [painted], -1),
@@ -503,7 +498,10 @@ test("regression KB-FILMS-TREELINESTILLS1: the ring's ground weights follow its 
   const world0 = [];
   for (let t = 0; t < width * width; t++) world0.push(painted[t * 4 + 1]);
   assert.ok(corr > 0.4, `scree follows the ring's slope: correlation ${corr.toFixed(2)} (0.11 before)`);
-  assert.ok(sd(scree) > 0.6 * sd(world0), `scree varies as the world's does: ${sd(scree).toFixed(1)} against ${sd(world0).toFixed(1)}`);
+  assert.ok(
+    sd(scree) > 0.6 * sd(world0),
+    `scree varies as the world's does: ${sd(scree).toFixed(1)} against ${sd(world0).toFixed(1)}`,
+  );
   // On the edge the ring meets the world: the corner on the edge wears its stretch of edge's mix.
   const edge = horizonEdgeMean({ width, depth: width }, far, painted, 4),
     at = (Math.round((0 - far.origin[1]) / far.texel) * far.width + Math.round((2048 - far.origin[0]) / far.texel)) * 4; // float division

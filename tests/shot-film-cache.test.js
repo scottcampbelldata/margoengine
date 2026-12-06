@@ -77,10 +77,22 @@ test('one-minute review blocks preserve exact edit frames across shot boundaries
   };
   const fps = 30;
   const blocks = reviewBlocks(timeline, fps);
-  assert.deepEqual(blocks.map(({ number, from, to }) => [number, from, to]), [[1, 0, 1800], [2, 1800, 2064]]);
+  assert.deepEqual(
+    blocks.map(({ number, from, to }) => [number, from, to]),
+    [
+      [1, 0, 1800],
+      [2, 1800, 2064],
+    ],
+  );
   assert.deepEqual(blocks[1].cut[0], { shot: 'middle', from: 55, to: 57.5 });
-  assert.deepEqual(blocks.flatMap((block) => cutFrames(block, fps)), cutFrames(timeline, fps));
-  assert.deepEqual(shotsInReviewOrder(timeline).map(({ name }) => name), ['open', 'middle', 'end', 'alternate']);
+  assert.deepEqual(
+    blocks.flatMap((block) => cutFrames(block, fps)),
+    cutFrames(timeline, fps),
+  );
+  assert.deepEqual(
+    shotsInReviewOrder(timeline).map(({ name }) => name),
+    ['open', 'middle', 'end', 'alternate'],
+  );
   assert.throws(() => reviewBlocks(timeline, 0), /frame rate/);
 });
 
@@ -156,7 +168,9 @@ test('shotStatus: new, cached on the same key, changed naming the files, the sho
   assert.deepEqual(shotStatus(state, { shotFile, inputs, tool: 'u' }).changed, ['(the shot tool)']);
   // The renderer: a record with none was rendered in a browser; a native render is another shot (film.mjs --native).
   assert.deepEqual(shotStatus(state, { shotFile, inputs, tool, renderer: 'browser' }).status, 'cached');
-  assert.deepEqual(shotStatus(state, { shotFile, inputs, tool, renderer: 'native' }).changed, ['(the renderer: browser, not native)']);
+  assert.deepEqual(shotStatus(state, { shotFile, inputs, tool, renderer: 'native' }).changed, [
+    '(the renderer: browser, not native)',
+  ]);
   const native = { ...state, renderer: 'native' };
   assert.equal(shotStatus(native, { shotFile, inputs, tool, renderer: 'native' }).status, 'cached');
   assert.equal(shotStatus(native, { shotFile, inputs, tool }).status, 'changed');
@@ -173,7 +187,10 @@ test('draftStatus (render --draft): new, cached on the same draft file, tool and
   assert.equal(draftStatus(state, { shotFile, inputs: { '/a.js': 'y' }, tool }), 'changed');
   assert.equal(draftStatus(state, { shotFile, inputs: { ...inputs, '/b.glb': 'z' }, tool }), 'changed');
   assert.equal(draftStatus(state, { shotFile, inputs, tool: 'u' }), 'changed');
-  assert.equal(draftStatus(state, { shotFile: filmShotFile(film, master, film.shots[1], 'draft'), inputs, tool }), 'changed');
+  assert.equal(
+    draftStatus(state, { shotFile: filmShotFile(film, master, film.shots[1], 'draft'), inputs, tool }),
+    'changed',
+  );
   // A browser draft is not a native one, nor the other way round: a film's drafts come from one renderer.
   assert.equal(draftStatus(state, { shotFile, inputs, tool, renderer: 'native' }), 'changed');
   const native = { draft: { ...state.draft, renderer: 'native' } };
@@ -214,10 +231,17 @@ test('an edit: parseEdit names the first problem; a span plays its placeholder w
   assert.throws(() => parseEdit({ ...edit, fps: 23.976 }), /fix fps/);
   const drafts = new Set(['film-draft']);
   const { spans, placeholders } = editSources(edit, (id) => drafts.has(id), { suffix: '-draft' });
-  assert.deepEqual(spans, [{ footage: 'film-draft', from: 0, to: 4 }, { footage: 'film-draft', from: 4, to: 10 }]);
+  assert.deepEqual(spans, [
+    { footage: 'film-draft', from: 0, to: 4 },
+    { footage: 'film-draft', from: 4, to: 10 },
+  ]);
   assert.deepEqual(placeholders, ['c8-draft 10-16 s']);
   drafts.add('c8-draft');
-  assert.deepEqual(editSources(edit, (id) => drafts.has(id), { suffix: '-draft' }).spans[1], { footage: 'c8-draft', from: 10, to: 16 });
+  assert.deepEqual(editSources(edit, (id) => drafts.has(id), { suffix: '-draft' }).spans[1], {
+    footage: 'c8-draft',
+    from: 10,
+    to: 16,
+  });
   assert.throws(() => editSources({ picture: [{ footage: 'gone', from: 0, to: 1 }] }, () => false), /No footage gone/);
   const short = { picture: [{ footage: 'c8', from: 0, to: 6, placeholder: { footage: 'film', from: 0, to: 5 } }] };
   assert.throws(() => editSources(short, (id) => id === 'film'), RangeError);
@@ -239,7 +263,8 @@ test('an edit: parseEdit names the first problem; a span plays its placeholder w
 test('an edit cannot silently select a different version of a shot with the same footage id', () => {
   const dir = mkdtempSync(join(tmpdir(), 'margo-ambiguous-footage-'));
   try {
-    const older = join(dir, 'older'), newer = join(dir, 'newer');
+    const older = join(dir, 'older'),
+      newer = join(dir, 'newer');
     mkdirSync(older);
     mkdirSync(newer);
     writeFileSync(join(older, 'opening.mp4'), 'older');
@@ -270,9 +295,21 @@ test('staleShots follows what each shot loaded: an imported package or asset cha
       shotFile = { shot: { id: 'a-draft', seconds: 2 } },
       tool = 'tool-1',
       states = { a: { draft: { shotFile, inputs: hashInputs(loaded, options), tool } }, b: null },
-      cut = { cut: [{ shot: 'a', from: 0, to: 2 }], shots: [{ name: 'a', seconds: 2 }, { name: 'b', seconds: 1 }] },
+      cut = {
+        cut: [{ shot: 'a', from: 0, to: 2 }],
+        shots: [
+          { name: 'a', seconds: 2 },
+          { name: 'b', seconds: 1 },
+        ],
+      },
       now = (shot, state) => ({ shotFile, inputs: hashInputs(Object.keys(state?.draft?.inputs ?? {}), options), tool });
-    const stale = (film = cut, t = tool) => staleShots(film, 'draft', (shot) => states[shot.name], (shot, state) => ({ ...now(shot, state), tool: t }));
+    const stale = (film = cut, t = tool) =>
+      staleShots(
+        film,
+        'draft',
+        (shot) => states[shot.name],
+        (shot, state) => ({ ...now(shot, state), tool: t }),
+      );
     assert.deepEqual(stale(), []);
     // The CAD kernel changes: shot a never loaded it.
     writeFileSync(join(root, 'packages', 'cad', 'dist', 'index.js'), 'export const cad = 2;');
@@ -289,7 +326,10 @@ test('staleShots follows what each shot loaded: an imported package or asset cha
     assert.deepEqual(stale(cut, 'tool-2'), [{ shot: 'a', status: 'changed', changed: ['(the shot tool)'] }]);
     const both = { ...cut, cut: [...cut.cut, { shot: 'b', from: 0, to: 1 }] };
     assert.deepEqual(stale(both), [{ shot: 'b', status: 'new', changed: [] }]);
-    assert.match(staleMessage("Shots of train's cut", stale(both)), /Shots of train's cut were rendered from inputs that changed since[\s\S]*\n {2}b: new$/);
+    assert.match(
+      staleMessage("Shots of train's cut", stale(both)),
+      /Shots of train's cut were rendered from inputs that changed since[\s\S]*\n {2}b: new$/,
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -305,13 +345,23 @@ test('staleFootage refuses footage with no record of its inputs, or whose inputs
       bare = join(root, 'c8.mp4');
     writeFileSync(recorded, 'mp4');
     writeFileSync(bare, 'mp4');
-    writeFileSync(`${recorded}.inputs.json`, JSON.stringify({ id: 'c4d', inputs: hash(['/pier.glb']), tool: 'tool-1' }));
-    const files = new Map([['c4d', recorded], ['c8', bare]]);
+    writeFileSync(
+      `${recorded}.inputs.json`,
+      JSON.stringify({ id: 'c4d', inputs: hash(['/pier.glb']), tool: 'tool-1' }),
+    );
+    const files = new Map([
+      ['c4d', recorded],
+      ['c8', bare],
+    ]);
     assert.deepEqual(staleFootage(files, hash, 'tool-1'), [{ footage: 'c8', status: 'unrecorded', changed: [] }]);
     writeFileSync(asset, 'pier v2');
-    assert.deepEqual(staleFootage(new Map([['c4d', recorded]]), hash, 'tool-1'), [{ footage: 'c4d', status: 'changed', changed: ['/pier.glb'] }]);
+    assert.deepEqual(staleFootage(new Map([['c4d', recorded]]), hash, 'tool-1'), [
+      { footage: 'c4d', status: 'changed', changed: ['/pier.glb'] },
+    ]);
     writeFileSync(asset, 'pier v1');
-    assert.deepEqual(staleFootage(new Map([['c4d', recorded]]), hash, 'tool-2'), [{ footage: 'c4d', status: 'changed', changed: ['(the shot tool)'] }]);
+    assert.deepEqual(staleFootage(new Map([['c4d', recorded]]), hash, 'tool-2'), [
+      { footage: 'c4d', status: 'changed', changed: ['(the shot tool)'] },
+    ]);
     assert.deepEqual(staleFootage(new Map([['c4d', recorded]]), hash, 'tool-1'), []);
   } finally {
     rmSync(root, { recursive: true, force: true });

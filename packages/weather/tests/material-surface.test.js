@@ -171,12 +171,23 @@ test('the cover shelters Material surfaces after the entries, once its map exist
 // compile error: "redeclaration of 'WeatherPuddles'") and the surface wetted twice.
 test('the scene entries skip a model a GLTFWeather weathers, while any GLTFWeather has it', () => {
   const { engine } = fakeEngine();
-  const model = { added: 0, addLighting() { this.added++; return () => this.added--; } },
+  const model = {
+      added: 0,
+      addLighting() {
+        this.added++;
+        return () => this.added--;
+      },
+    },
     other = { addLighting: () => () => {} };
   const puddles = new Puddles({ wetness: 1 }).materialSurface,
     snow = new Snow({ cover: 1 }).materialSurface,
-    cover = new PrecipitationCover({ name: 'capture', options: { weather: {} }, setup() {}, registerPasses() {}, dispose() {} })
-      .materialSurface;
+    cover = new PrecipitationCover({
+      name: 'capture',
+      options: { weather: {} },
+      setup() {},
+      registerPasses() {},
+      dispose() {},
+    }).materialSurface;
   const skipped = () => [puddles.skips(model), snow.skips(model), cover.skips(model)];
   assert.deepEqual(skipped(), [false, false, false]);
   const first = new GLTFWeather({ puddles: { wetness: 1 } }),

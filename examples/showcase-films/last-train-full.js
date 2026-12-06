@@ -90,26 +90,81 @@ const NEW_OUT = ['grade', 'climb36', 'upper', 'v2', 'v3', 'plain', 'span'],
 const EXTERIOR = [...OUTSIDE, 'line', 'golden', 'crossing', ...NEW_OUT];
 /** Each named camera's windows (last-train.js CAMERAS). */
 export const CAMERA_WINDOWS = {
-  A1: ['crossing'], A2: ['viaduct', 'crossing', 'air'], A2b: ['viaduct', 'crossing', 'air'], B1: ['viaduct', 'crossing'], B3: ['crossing'],
-  A1b: ['free', 'viaduct', 'crossing', 'air'], A2c: ['free', 'viaduct', 'crossing', 'air'], B1b: ['free', 'air'], B2: ['free', 'viaduct', 'crossing', 'air'], B11: ['free'],
-  A3: ['line'], A4: EXTERIOR, A4w: EXTERIOR, A5: [...EXTERIOR, 'station'], A6: EXTERIOR, B5: EXTERIOR, B7: EXTERIOR,
+  A1: ['crossing'],
+  A2: ['viaduct', 'crossing', 'air'],
+  A2b: ['viaduct', 'crossing', 'air'],
+  B1: ['viaduct', 'crossing'],
+  B3: ['crossing'],
+  A1b: ['free', 'viaduct', 'crossing', 'air'],
+  A2c: ['free', 'viaduct', 'crossing', 'air'],
+  B1b: ['free', 'air'],
+  B2: ['free', 'viaduct', 'crossing', 'air'],
+  B11: ['free'],
+  A3: ['line'],
+  A4: EXTERIOR,
+  A4w: EXTERIOR,
+  A5: [...EXTERIOR, 'station'],
+  A6: EXTERIOR,
+  B5: EXTERIOR,
+  B7: EXTERIOR,
   B10: EXTERIOR,
-  A8c: [...INSIDE, 'mountain', 'golden', ...NEW_IN], A9: [...INSIDE, 'line', 'mountain', 'golden', ...NEW_IN],
-  A10: [...INSIDE, 'line', 'mountain', 'golden', ...NEW_IN], A10r: [...INSIDE, 'mountain', 'golden', ...NEW_IN],
-  A11: [...INSIDE, 'mountain', 'golden', ...NEW_IN], A12: [...INSIDE, 'line', 'mountain', 'golden', ...NEW_IN],
-  A14: [...INSIDE, 'line', 'mountain', 'golden', ...NEW_IN], B13: [...INSIDE, 'line', 'mountain', 'golden', ...NEW_IN],
-  B4: ['approach', 'mountain', 'span'], B4x: ['exit', 'mountain', 'boreout2'], B12: ['pullin'], A18: ['station'], A19: ['station'], A20: ['station'],
+  A8c: [...INSIDE, 'mountain', 'golden', ...NEW_IN],
+  A9: [...INSIDE, 'line', 'mountain', 'golden', ...NEW_IN],
+  A10: [...INSIDE, 'line', 'mountain', 'golden', ...NEW_IN],
+  A10r: [...INSIDE, 'mountain', 'golden', ...NEW_IN],
+  A11: [...INSIDE, 'mountain', 'golden', ...NEW_IN],
+  A12: [...INSIDE, 'line', 'mountain', 'golden', ...NEW_IN],
+  A14: [...INSIDE, 'line', 'mountain', 'golden', ...NEW_IN],
+  B13: [...INSIDE, 'line', 'mountain', 'golden', ...NEW_IN],
+  B4: ['approach', 'mountain', 'span'],
+  B4x: ['exit', 'mountain', 'boreout2'],
+  B12: ['pullin'],
+  A18: ['station'],
+  A19: ['station'],
+  A20: ['station'],
   // The documentary re-cut's cameras: follow and pass-by cameras that work on any stretch of line outside the tunnel.
-  S1: EXTERIOR, S2: EXTERIOR, W1: EXTERIOR, P1: EXTERIOR, H1: EXTERIOR, L1: EXTERIOR, W2: EXTERIOR,
-  M1: ['portal'], V2w: ['v2g'], V2u: ['v2g'], V2c: ['v2g'], V3w: ['v3g'], V3c: ['v3g'],
+  S1: EXTERIOR,
+  S2: EXTERIOR,
+  W1: EXTERIOR,
+  P1: EXTERIOR,
+  H1: EXTERIOR,
+  L1: EXTERIOR,
+  W2: EXTERIOR,
+  M1: ['portal'],
+  V2w: ['v2g'],
+  V2u: ['v2g'],
+  V2c: ['v2g'],
+  V3w: ['v3g'],
+  V3c: ['v3g'],
 };
 /** Graphic footage lengths the full cut needs (last-train-graphics-shot.mjs --seconds), seconds. */
-export const GRAPHIC_SECONDS = { 'c1-gradient': 46, 'c2-gauge': 34, 'c3-map': 81, 'c6-spiral': 50, 'c11-planting': 14, 'c13-coal': 23 };
+export const GRAPHIC_SECONDS = {
+  'c1-gradient': 46,
+  'c2-gauge': 34,
+  'c3-map': 81,
+  'c6-spiral': 50,
+  'c11-planting': 14,
+  'c13-coal': 23,
+};
 /** The asset explainers' footage ids (last-train-explainers.js EXPLAINERS), by script id. */
 export const EXPLAINER_IDS = {
-  C4a: 'c4a-centring', C4b: 'c4b-hat', C4c: 'c4c-curved-viaduct', C4d: 'c4d-pier', C4e: 'c4e-timber-yard', C4f: 'c4f-arch-stones',
-  C5: 'c5-arch-collapse', C7: 'c7-church', C8: 'c8-tunnelling', C9: 'c9-summit-tunnel', C10: 'c10-gallery', C12: 'c12-plough',
-  C14: 'c14-hydro', C15: 'c15-machine-room', C16: 'c16-articulated', C17: 'c17-clock', C20: 'c20-winter',
+  C4a: 'c4a-centring',
+  C4b: 'c4b-hat',
+  C4c: 'c4c-curved-viaduct',
+  C4d: 'c4d-pier',
+  C4e: 'c4e-timber-yard',
+  C4f: 'c4f-arch-stones',
+  C5: 'c5-arch-collapse',
+  C7: 'c7-church',
+  C8: 'c8-tunnelling',
+  C9: 'c9-summit-tunnel',
+  C10: 'c10-gallery',
+  C12: 'c12-plough',
+  C14: 'c14-hydro',
+  C15: 'c15-machine-room',
+  C16: 'c16-articulated',
+  C17: 'c17-clock',
+  C20: 'c20-winter',
 };
 
 // The chapters: a card lead (chapter card over a moving shot), then each paragraph [cue, pieces, cards]; a card
@@ -130,7 +185,11 @@ export const CHAPTERS = [
     name: 'Chapter one: A line like the ones they built',
     lead: 'B10/line',
     rows: [
-      [6, ['A3', 'A5/line', 'A10/line', 'A14/line'], [['lower-third', 1, 7, { text: 'A fictional train on a real landscape' }]]],
+      [
+        6,
+        ['A3', 'A5/line', 'A10/line', 'A14/line'],
+        [['lower-third', 1, 7, { text: 'A fictional train on a real landscape' }]],
+      ],
       [7, ['A12/line', 'B7/line']],
       [8, ['S1/grade', 'S2/grade', 'A4w/grade']],
       [9, ['A6/grade', 'A5/grade', 'W1/grade']],
@@ -344,7 +403,9 @@ export function cutShots(cut = fullCut(), block = BLOCK_SECONDS) {
       from: start,
       seconds: end - start,
       spans: spans.slice(first, last).map((s) => s.slice()),
-      cards: cards.filter((c) => c.from >= start - eps && c.to <= end + eps).map((c) => ({ ...c, from: c.from - start, to: c.to - start })),
+      cards: cards
+        .filter((c) => c.from >= start - eps && c.to <= end + eps)
+        .map((c) => ({ ...c, from: c.from - start, to: c.to - start })),
     });
     start = end;
     first = last;
@@ -392,7 +453,8 @@ export const PROBES = [
   ['b4x-boreout2', 'B4x', 'boreout2', 3025], // the front out of the upper portal into daylight
 ];
 /** The probes' cuts for last-train.js: `probe-<name>` one span each. */
-export const probeCuts = () => Object.fromEntries(PROBES.map(([name, camera, , at]) => [`probe-${name}`, [[at, at + PROBE_SECONDS, camera]]]));
+export const probeCuts = () =>
+  Object.fromEntries(PROBES.map(([name, camera, , at]) => [`probe-${name}`, [[at, at + PROBE_SECONDS, camera]]]));
 
 /** The film file (tools/shot/film.mjs): one shot a block of the cut (`?cut=full-<n>`), then the probes, the cut every shot whole. */
 export function fullFilm(cut = fullCut()) {
@@ -405,7 +467,12 @@ export function fullFilm(cut = fullCut()) {
     master: 'examples/showcase-films/last-train-master.shot.json',
     shots: [
       ...shots.map((c) => ({ name: c.name, seconds: c.seconds, query: { cut: c.name } })),
-      ...PROBES.map(([name]) => ({ name: `probe-${name}`, seconds: PROBE_SECONDS, query: { cut: `probe-${name}` }, proofAt: PROBE_SECONDS / 2 })),
+      ...PROBES.map(([name]) => ({
+        name: `probe-${name}`,
+        seconds: PROBE_SECONDS,
+        query: { cut: `probe-${name}` },
+        proofAt: PROBE_SECONDS / 2,
+      })),
     ],
     cut: shots.map((c) => ({ shot: c.name, from: 0, to: c.seconds })),
   };

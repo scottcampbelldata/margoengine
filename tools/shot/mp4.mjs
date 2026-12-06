@@ -101,7 +101,7 @@ export function readMp4File(file) {
       else if (size === 0) size = length - at;
       if (size < 8 || at + size > length) throw new RangeError(`box ${type} at ${at} runs past its parent`);
       order.push(type);
-      if (type === 'moov' && !moov) moov = Buffer.alloc(size), readSync(fd, moov, 0, size, at);
+      if (type === 'moov' && !moov) (moov = Buffer.alloc(size)), readSync(fd, moov, 0, size, at);
       at += size;
     }
     const tracks = moov ? readMp4(moov).tracks : [];
@@ -153,7 +153,8 @@ export function requireComplete(file) {
   } catch (error) {
     throw new Error(`${file} is not a finished MP4 (${error.message}); encode it again`, { cause: error });
   }
-  if (!order.includes('moov')) throw new Error(`${file} is not a finished MP4 (no moov box: its encode was cut off); encode it again`);
+  if (!order.includes('moov'))
+    throw new Error(`${file} is not a finished MP4 (no moov box: its encode was cut off); encode it again`);
 }
 
 /**

@@ -21,7 +21,9 @@ export function nodeTestGlobs(command, base = '') {
 export function globRegExp(glob) {
   const escaped = glob
     .split('/')
-    .map((seg) => (seg === '**' ? '(?:.*/)?' : `${seg.replace(/[.+^${}()|[\]\\]/g, (c) => `\\${c}`).replace(/\*/g, '[^/]*')}/`))
+    .map((seg) =>
+      seg === '**' ? '(?:.*/)?' : `${seg.replace(/[.+^${}()|[\]\\]/g, (c) => `\\${c}`).replace(/\*/g, '[^/]*')}/`,
+    )
     .join('');
   return new RegExp(`^${escaped.replace(/\/$/, '').replace(/\(\?:\.\*\/\)\?\//g, '(?:.*/)?')}$`);
 }

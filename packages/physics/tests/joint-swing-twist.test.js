@@ -39,7 +39,11 @@ function rig(physics) {
   const post = physics.addBody(null, { type: 'fixed', colliders: [] }),
     rod = physics.addBody(null, { position: [1, 0, 0], colliders: { shape: 'sphere', radius: 0.3, mass: 1 } });
   const limits = Object.fromEntries(Object.entries(CORNER).map(([k, c]) => [k, [-c, c]]));
-  return { post, rod, link: { body: rod, joint: { type: 'spherical', anchorA: [0, 0, 0], anchorB: [-1, 0, 0], limits } } };
+  return {
+    post,
+    rod,
+    link: { body: rod, joint: { type: 'spherical', anchorA: [0, 0, 0], anchorB: [-1, 0, 0], limits } },
+  };
 }
 
 /** Presses the rod into the corner (+twist, +swing about Y, +swing about Z) and returns the largest overshoot and the rest. */
@@ -65,7 +69,10 @@ for (const tier of ['impulse', 'multibody'])
   test(`a ball joint holds the corner of its twist and swing limits exactly, on the ${tier} tier`, () => {
     const { over, fastest, rest } = press(tier);
     ['angX', 'angY', 'angZ'].forEach((k, n) =>
-      assert.ok(Math.abs(rest[n] - CORNER[k]) <= SINK[k], `${k} rests at ${rest[n]}, its limit ${CORNER[k]} within ${SINK[k]}`),
+      assert.ok(
+        Math.abs(rest[n] - CORNER[k]) <= SINK[k],
+        `${k} rests at ${rest[n]}, its limit ${CORNER[k]} within ${SINK[k]}`,
+      ),
     );
     assert.ok(over <= fastest / W, `no turn passes its limit by more than v / w = ${fastest / W} (got ${over})`);
   });
@@ -76,7 +83,10 @@ test('the two tiers rest at the same corner, and a tier that is neither is refus
   a.forEach((v, n) => assert.ok(Math.abs(v - b[n]) <= 2 * Object.values(SINK)[n], `turn ${n}: ${v} against ${b[n]}`));
   const physics = new Physics(null, { gravity: [0, 0, 0] }),
     { post, link } = rig(physics);
-  assert.throws(() => physics.addJointTree(post, [link], { tier: 'reduced' }), (e) => e.code === 'unsupported');
+  assert.throws(
+    () => physics.addJointTree(post, [link], { tier: 'reduced' }),
+    (e) => e.code === 'unsupported',
+  );
 });
 
 test('a ball joint is the same state hash twice, and steps on to the same bits after a snapshot and restore', () => {

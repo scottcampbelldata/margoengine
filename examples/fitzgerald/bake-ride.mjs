@@ -25,7 +25,8 @@ export function glbPrimitives(bytes) {
       at = bin.byteOffset + (v.byteOffset ?? 0) + (a.byteOffset ?? 0),
       size = { SCALAR: 1, VEC3: 3 }[a.type],
       Type = { 5126: Float32Array, 5125: Uint32Array, 5123: Uint16Array, 5121: Uint8Array }[a.componentType];
-    if (v.byteStride && v.byteStride !== size * Type.BYTES_PER_ELEMENT) throw new Error('interleaved glTF data is not read here');
+    if (v.byteStride && v.byteStride !== size * Type.BYTES_PER_ELEMENT)
+      throw new Error('interleaved glTF data is not read here');
     return new Type(bin.buffer.slice(at, at + a.count * size * Type.BYTES_PER_ELEMENT));
   };
   const out = [];
@@ -43,16 +44,29 @@ export function glbPrimitives(bytes) {
       [sx, sy, sz] = n.scale ?? [1, 1, 1],
       [tx, ty, tz] = n.translation ?? [0, 0, 0];
     return [
-      (1 - 2 * (y * y + z * z)) * sx, 2 * (x * y + z * w) * sx, 2 * (x * z - y * w) * sx, 0,
-      2 * (x * y - z * w) * sy, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z + x * w) * sy, 0,
-      2 * (x * z + y * w) * sz, 2 * (y * z - x * w) * sz, (1 - 2 * (x * x + y * y)) * sz, 0,
-      tx, ty, tz, 1,
+      (1 - 2 * (y * y + z * z)) * sx,
+      2 * (x * y + z * w) * sx,
+      2 * (x * z - y * w) * sx,
+      0,
+      2 * (x * y - z * w) * sy,
+      (1 - 2 * (x * x + z * z)) * sy,
+      2 * (y * z + x * w) * sy,
+      0,
+      2 * (x * z + y * w) * sz,
+      2 * (y * z - x * w) * sz,
+      (1 - 2 * (x * x + y * y)) * sz,
+      0,
+      tx,
+      ty,
+      tz,
+      1,
     ];
   };
   const times = (a, b) => {
     if (!a) return b;
     const o = new Array(16).fill(0);
-    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
+    for (let c = 0; c < 4; c++)
+      for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
     return o;
   };
   const moved = (n) => Boolean(n.matrix || n.translation || n.rotation || n.scale);
@@ -61,7 +75,11 @@ export function glbPrimitives(bytes) {
       matrix = moved(n) || parent ? times(parent, local(n)) : null;
     if (n.mesh !== undefined)
       for (const p of j.meshes[n.mesh].primitives)
-        out.push({ vertices: wide(read(p.attributes.POSITION)), indices: read(p.indices), node: { name: n.name, matrix } });
+        out.push({
+          vertices: wide(read(p.attributes.POSITION)),
+          indices: read(p.indices),
+          node: { name: n.name, matrix },
+        });
     for (const c of n.children ?? []) visit(c, matrix);
   };
   for (const root of j.scenes[j.scene ?? 0].nodes) visit(root, null);

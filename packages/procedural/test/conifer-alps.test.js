@@ -37,7 +37,12 @@ const BUCHACHER = {
     0.1657646 +
     0.0112108 * e,
   larch: (d, hd, cr, e) =>
-    -0.4307885 + 0.6384635 * Math.log(d) - 0.0000207 * hd * hd + 0.0987259 * Math.log(cr) + 0.046124 * e - 0.0023145 * e * e,
+    -0.4307885 +
+    0.6384635 * Math.log(d) -
+    0.0000207 * hd * hd +
+    0.0987259 * Math.log(cr) +
+    0.046124 * e -
+    0.0023145 * e * e,
   fir: (d, hd, cr, e) => 1.4180761 + 0.4629727 * Math.log(d) - 0.2695577 * Math.log(hd) - 0.0012659 * e * e,
   other: (d, hd, cr, e) => -0.8317729 + 0.8211466 * Math.log(d) + 0.1951676 * Math.log(cr) - 0.0275227 * e,
 };
@@ -82,9 +87,16 @@ test('height follows the measured Swiss trees: diameter classes and dominant hei
       trees += n;
       // Each class of 50 trees or more within 20 percent; 30 for the Swiss stone pine, whose 224 trees jump from 7.9 m
       // at 10 to 20 cm to 17.4 m at 20 to 30 cm.
-      if (n >= 50) assert.ok(Math.abs(at / h - 1) < (sp === 'swiss-stone-pine' ? 0.3 : 0.2), `${sp} ${lo}-${hi} cm: ${at.toFixed(1)} m vs ${h} m`);
+      if (n >= 50)
+        assert.ok(
+          Math.abs(at / h - 1) < (sp === 'swiss-stone-pine' ? 0.3 : 0.2),
+          `${sp} ${lo}-${hi} cm: ${at.toFixed(1)} m vs ${h} m`,
+        );
     }
-    assert.ok(dev / trees < (swiss[sp].trees < 1000 ? 0.15 : 0.08), `${sp}: height-diameter off ${((100 * dev) / trees).toFixed(1)} percent`);
+    assert.ok(
+      dev / trees < (swiss[sp].trees < 1000 ? 0.15 : 0.08),
+      `${sp}: height-diameter off ${((100 * dev) / trees).toFixed(1)} percent`,
+    );
   }
   // Dominant height (75th percentile of 10-year age classes of 30 trees or more) within 12 percent on the tree-weighted
   // mean. The Swiss stone pine's sample holds three such classes and the mountain pine's are upright trees, not the shrub.
@@ -99,7 +111,8 @@ test('height follows the measured Swiss trees: diameter classes and dominant hei
     assert.ok(dev / trees < 0.12, `${sp}: dominant height off ${((100 * dev) / trees).toFixed(1)} percent`);
   }
   // The high-elevation spruce grows slower and stays lower than the montane one.
-  for (const age of [40, 100, 250]) assert.ok(coniferHeightAt('norway-spruce-high', age) < 0.7 * coniferHeightAt('norway-spruce', age));
+  for (const age of [40, 100, 250])
+    assert.ok(coniferHeightAt('norway-spruce-high', age) < 0.7 * coniferHeightAt('norway-spruce', age));
 });
 
 test('crown width is Buchacher and Ledermann 2020 at the tree elevation, narrower higher up', () => {
@@ -258,11 +271,17 @@ test('a tree below the 5 cm crown inventory holds the 5 cm tree needle density',
     for (const height of [1.6, 2.2, 0.5 * (1.6 + h5), h5 - 0.05]) {
       const f = coniferForm(sp, { height });
       assert.ok(f.dbh < 0.05, `${sp} ${height} m: ${f.dbh}`);
-      assert.ok(Math.abs(coniferNeedleArea(f) / cone(f) / edge - 1) < 1e-6, `${sp} ${height} m: ${coniferNeedleArea(f) / cone(f)} vs ${edge}`);
+      assert.ok(
+        Math.abs(coniferNeedleArea(f) / cone(f) / edge - 1) < 1e-6,
+        `${sp} ${height} m: ${coniferNeedleArea(f) / cone(f)} vs ${edge}`,
+      );
     }
     // Continuous through 5 cm: just above it the measured needles give the same density to within the step.
     const above = coniferForm(sp, { height: h5 + 0.05 });
-    assert.ok(Math.abs(coniferNeedleArea(above) / cone(above) / edge - 1) < 0.03, `${sp}: ${coniferNeedleArea(above) / cone(above)} vs ${edge}`);
+    assert.ok(
+      Math.abs(coniferNeedleArea(above) / cone(above) / edge - 1) < 0.03,
+      `${sp}: ${coniferNeedleArea(above) / cone(above)} vs ${edge}`,
+    );
   }
   // The two saplings that broke the needle density bound (8.9 and 10.1 a m3 of their mesh cones, then 1.01 to 1.15 of
   // the half width at the base) now hold their 5 cm tree's over the form's cone.
@@ -272,7 +291,10 @@ test('a tree below the 5 cm crown inventory holds the 5 cm tree needle density',
       at5 = coniferForm(sp, { height: h5 }),
       edge = (coniferFoliageWeight({ ...at5, dbh: 0.05 }) * coniferNeedleSurface(sp)) / cone(at5);
     assert.ok(f.dbh < 0.05, `${sp}: ${f.dbh}`);
-    assert.ok(Math.abs(coniferNeedleArea(f) / cone(f) / edge - 1) < 1e-6, `${sp}: ${coniferNeedleArea(f) / cone(f)} vs ${edge}`);
+    assert.ok(
+      Math.abs(coniferNeedleArea(f) / cone(f) / edge - 1) < 1e-6,
+      `${sp}: ${coniferNeedleArea(f) / cone(f)} vs ${edge}`,
+    );
   }
 });
 

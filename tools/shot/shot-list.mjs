@@ -41,8 +41,13 @@ function cameraTrack(preset, subject, seconds, fail) {
   if (!Array.isArray(preset?.keys) || !preset.keys.length) fail('camera preset must have at least one key');
   const offset = (vector) => vector.map((value, axis) => value + subject.target[axis]);
   const keys = preset.keys.map((key, i) => {
-    if (!Number.isFinite(key?.time) || key.time < 0 || key.time > 1 ||
-        !triple(key.position) || !triple(key.target ?? [0, 0, 0]))
+    if (
+      !Number.isFinite(key?.time) ||
+      key.time < 0 ||
+      key.time > 1 ||
+      !triple(key.position) ||
+      !triple(key.target ?? [0, 0, 0])
+    )
       fail(`camera key ${i + 1} needs a time from 0 to 1 and finite metre offsets`);
     return {
       ...key,
@@ -72,7 +77,9 @@ export function compileShotList(csv, { page, cameras = {}, subjects = {}, fps = 
   let frame = 0;
   for (const [i, row] of rows.entries()) {
     if (row.length === 1 && !row[0].trim()) continue;
-    const fail = (message) => { throw new TypeError(`CSV row ${i + 2}: ${message}`); };
+    const fail = (message) => {
+      throw new TypeError(`CSV row ${i + 2}: ${message}`);
+    };
     if (row.length !== columns.length) fail('expected five fields');
     const [id, length, camera, name, line] = indices.map((index) => row[index].trim());
     if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(id) || ids.has(id)) fail(`invalid or repeated shot id "${id}"`);
@@ -86,7 +93,15 @@ export function compileShotList(csv, { page, cameras = {}, subjects = {}, fps = 
     const count = end - frame;
     if (!Number.isSafeInteger(end) || count < 1) fail('shot must occupy at least one frame on the edit timeline');
     const seconds = count / fps;
-    const document = pageShotFile({ id, path: page, seconds, fps, warmup, draft, hooks: { engine: 'showcase.engine' } });
+    const document = pageShotFile({
+      id,
+      path: page,
+      seconds,
+      fps,
+      warmup,
+      draft,
+      hooks: { engine: 'showcase.engine' },
+    });
     document.tracks.push(cameraTrack(cameras[camera], subject, seconds, fail));
     document.shot.subject = { target: [...subject.target], size: subject.size };
     document.shot.probes = { middle: Math.floor(count / 2) / fps, end: (count - 1) / fps };
@@ -118,7 +133,9 @@ function main(argv) {
     options: { config: { type: 'string' }, out: { type: 'string' }, draft: { type: 'boolean' } },
   });
   if (positionals.length !== 1 || !values.config || !values.out)
-    throw new TypeError('Usage: node tools/shot/shot-list.mjs shots.csv --config cameras.json --out new-directory [--draft]');
+    throw new TypeError(
+      'Usage: node tools/shot/shot-list.mjs shots.csv --config cameras.json --out new-directory [--draft]',
+    );
   const cfg = JSON.parse(readFileSync(values.config, 'utf8'));
   const { shots, edit } = compileShotList(readFileSync(positionals[0], 'utf8'), {
     ...cfg,

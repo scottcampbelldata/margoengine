@@ -19,8 +19,10 @@ const lit =
   ` ${normal}return vec4f(i.color*i.material.x,1.0);}\n`;
 
 test('textures.blendCards is three card counts, each 0 or 2 to 6, over a baseColor map', () => {
-  const r = (blendCards, baseColor = image) => () =>
-    new Scatter(card(), options({ uvs, ...(baseColor ? { baseColor } : {}), blendCards }));
+  const r =
+    (blendCards, baseColor = image) =>
+    () =>
+      new Scatter(card(), options({ uvs, ...(baseColor ? { baseColor } : {}), blendCards }));
   assert.throws(r([0, 4]), /blendCards/);
   assert.throws(r([0, 0, 1]), /blendCards/);
   assert.throws(r([0, 0, 7]), /blendCards/);
@@ -65,7 +67,11 @@ test('a blended card draws its own alpha on its share of the pixels, in every st
   // WebGL2 layer's hardware alpha to coverage cannot take a mask and shares the pixels.
   const samples = texturedFragment(lit, 0, normal, 'samples', false, undefined, undefined, false, true);
   assert.doesNotMatch(samples, /discard/);
-  assert.ok(samples.startsWith('var<private> scatterAlpha:f32=1.0;var<private> scatterSalt:u32=0u;\nvar<private> scatterCardPixel:vec2f;'));
+  assert.ok(
+    samples.startsWith(
+      'var<private> scatterAlpha:f32=1.0;var<private> scatterSalt:u32=0u;\nvar<private> scatterCardPixel:vec2f;',
+    ),
+  );
   assert.ok(samples.indexOf('scatterCardPixel=i.clip.xy;scatterCardT=i.cardTurn;') < samples.indexOf('let surfBase='));
   // The card's own run of samples is drawn inside its share (`scatterMaskOf`), so it covers alpha times its share.
   assert.ok(
@@ -74,7 +80,11 @@ test('a blended card draws its own alpha on its share of the pixels, in every st
     ),
   );
   assert.doesNotMatch(sampleAlpha(samples, 4), /scatterCardKeep\(scatterCardPixel/);
-  assert.ok(sampleAlpha(samples).includes('if(!scatterCardKeep(scatterCardPixel,scatterCardT)){discard;}return vec4f(c.rgb,scatterAlpha);}'));
+  assert.ok(
+    sampleAlpha(samples).includes(
+      'if(!scatterCardKeep(scatterCardPixel,scatterCardT)){discard;}return vec4f(c.rgb,scatterAlpha);}',
+    ),
+  );
   const plain = texturedFragment(lit, 0, normal, 'samples');
   assert.doesNotMatch(plain, /scatterCard/);
   assert.doesNotMatch(sampleAlpha(plain, 4), /scatterCard/);
@@ -84,8 +94,13 @@ test('a blended card draws its own alpha on its share of the pixels, in every st
   const cast = texturedShadow(shadow, 0, true, undefined, undefined, 4);
   assert.ok(cast.startsWith(cardShader));
   assert.match(cast, /@location\(1\) cardTurn:f32\}/);
-  assert.match(cast, /normalize\(vec3f\(frame\.light\[0\]\.z,frame\.light\[1\]\.z,frame\.light\[2\]\.z\)\),4\.0\);return o;/);
-  assert.ok(cast.includes(`{${keep}if(textureSample(scatterBase,scatterSampler,i.uv).a<scatterHashed(i.uv)){discard;}}`));
+  assert.match(
+    cast,
+    /normalize\(vec3f\(frame\.light\[0\]\.z,frame\.light\[1\]\.z,frame\.light\[2\]\.z\)\),4\.0\);return o;/,
+  );
+  assert.ok(
+    cast.includes(`{${keep}if(textureSample(scatterBase,scatterSampler,i.uv).a<scatterHashed(i.uv)){discard;}}`),
+  );
   assert.doesNotMatch(texturedShadow(shadow, 0, true), /cardTurn/);
 });
 
@@ -93,7 +108,11 @@ test('the two cards nearest the view take complementary pixels, the face-on card
   // scatterCardTurn and scatterCardKeep in float64: count cards about +y, viewers all round.
   assert.ok(cardShader.includes('return atan2(dot(cross(m,h),u),dot(m,h))*count/3.14159265;'));
   assert.ok(cardShader.includes('let w=max(0.0,1.0-abs(t));let lo=select(1.0-w,0.0,t>=0.0);'));
-  assert.ok(cardShader.includes('let x=fract(52.9829189*fract(dot(floor(pixel),vec2f(0.06711056,0.00583715))));return x>=lo&&x<lo+w;'));
+  assert.ok(
+    cardShader.includes(
+      'let x=fract(52.9829189*fract(dot(floor(pixel),vec2f(0.06711056,0.00583715))));return x>=lo&&x<lo+w;',
+    ),
+  );
   const fract = (v) => v - Math.floor(v);
   const turn = (n, d, count) => {
     const f = n[0] * d[0] + n[2] * d[2] < 0 ? -1 : 1,
@@ -116,7 +135,10 @@ test('the two cards nearest the view take complementary pixels, the face-on card
           return turn([-Math.sin(t), 0, Math.cos(t)], d, count);
         });
       // Shares sum to 1, and each pixel of a 64 x 64 block goes to exactly one card.
-      assert.ok(Math.abs(turns.reduce((s, t) => s + Math.max(0, 1 - Math.abs(t)), 0) - 1) < 1e-9, `count ${count}, view ${k}`);
+      assert.ok(
+        Math.abs(turns.reduce((s, t) => s + Math.max(0, 1 - Math.abs(t)), 0) - 1) < 1e-9,
+        `count ${count}, view ${k}`,
+      );
       for (let y = 0; y < 64; y++)
         for (let x = 0; x < 64; x++)
           assert.equal(turns.filter((t) => keep(x, y, t)).length, 1, `count ${count}, view ${k}, pixel ${x} ${y}`);
@@ -153,7 +175,10 @@ test('the two cards nearest the view take complementary pixels, the face-on card
           assert.ok(Math.abs(bits(a) - (1 - Math.abs(t)) * n) <= 1, `n ${n}, turn ${t}: within a sample`);
           held += bits(a);
         }
-      assert.ok(Math.abs(held / (1024 * n) - (1 - Math.abs(t))) < 0.02, `n ${n}, turn ${t}: share ${held / (1024 * n)}`);
+      assert.ok(
+        Math.abs(held / (1024 * n) - (1 - Math.abs(t))) < 0.02,
+        `n ${n}, turn ${t}: share ${held / (1024 * n)}`,
+      );
     }
   // scatterMaskOf in integers: k = floor(a m + u) of the m allowed samples, a run of them rotated by r, never one outside.
   assert.ok(maskShader.includes('let k=min(m,u32(max(0.0,floor(clamp(a,0.0,1.0)*f32(m)+u))));'));
@@ -177,7 +202,10 @@ test('the two cards nearest the view take complementary pixels, the face-on card
           sum += bits(out);
         }
         const m = bits(allowed);
-        assert.ok(Math.abs(sum / Math.ceil((4096 * 8) / 7) - a * m) < 0.01 * Math.max(m, 1), `n ${n} allowed ${allowed} a ${a}`);
+        assert.ok(
+          Math.abs(sum / Math.ceil((4096 * 8) / 7) - a * m) < 0.01 * Math.max(m, 1),
+          `n ${n} allowed ${allowed} a ${a}`,
+        );
       }
   // Face on: turn 0, every pixel; edge on: turn count / 2, none.
   assert.equal(turn([0, 0, 1], [0, 0, 1], 4), 0);

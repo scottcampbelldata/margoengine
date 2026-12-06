@@ -65,7 +65,10 @@ test('a pendulum swings at the period of its amplitude: 4 sqrt(L/g) K(sin(theta0
     const length = (L * L + (r * r) / 2) / L,
       exact = 4 * Math.sqrt(length / g) * ellipticK(Math.sin(theta / 2)),
       measured = period(physics, () => bob.position[0], 4);
-    assert.ok(Math.abs(measured / exact - 1) < bound, `${substeps} substeps, ${degrees} degrees: ${measured} s against ${exact} s`);
+    assert.ok(
+      Math.abs(measured / exact - 1) < bound,
+      `${substeps} substeps, ${degrees} degrees: ${measured} s against ${exact} s`,
+    );
     physics.dispose();
   }
 });
@@ -215,7 +218,10 @@ test('a disc rolls down a slope at (2/3) g sin theta and rides on it, not into i
         exact = (2 / 3) * g * Math.sin(theta),
         most = (2 * g) / (2 * Math.PI * 60) ** 2;
       assert.ok(deepest > -most, `${theta} rad, r ${r}: ${deepest * 1000} mm into the slope at ${speed()} m/s`);
-      assert.ok(Math.abs(acceleration / exact - 1) < (2 * -deepest) / r, `${theta} rad, r ${r}: ${acceleration} against ${exact} m/s^2`);
+      assert.ok(
+        Math.abs(acceleration / exact - 1) < (2 * -deepest) / r,
+        `${theta} rad, r ${r}: ${acceleration} against ${exact} m/s^2`,
+      );
       physics.dispose();
     }
   }
@@ -255,7 +261,10 @@ test('rolling resistance slows a rolling disc at (2/3) C g, holds it on a slope 
       const acceleration = speed() - before,
         exact = theta === 0 ? -(2 / 3) * C * g : (2 / 3) * g * (Math.sin(theta) - C * Math.cos(theta));
       if (exact > 0 || theta === 0)
-        assert.ok(Math.abs(acceleration / exact - 1) < (2 * delta) / r, `${theta} rad, r ${r}: ${acceleration} against ${exact} m/s^2`);
+        assert.ok(
+          Math.abs(acceleration / exact - 1) < (2 * delta) / r,
+          `${theta} rad, r ${r}: ${acceleration} against ${exact} m/s^2`,
+        );
       else assert.ok(Math.abs(speed()) < 1e-6, `${theta} rad, r ${r}: it holds (${speed()} m/s)`);
       physics.dispose();
     }
@@ -264,8 +273,15 @@ test('rolling resistance slows a rolling disc at (2/3) C g, holds it on a slope 
 
 test('a collider keeps its rolling resistance through a snapshot and a new outline, and refuses a negative one', () => {
   const physics = world(),
-    ground = physics.addBody(null, { type: 'fixed', position: [0, 1], colliders: { shape: 'box', width: 40, height: 1 } }),
-    disc = physics.addBody(null, { position: [0, 0.4], colliders: { shape: 'circle', radius: 0.1, rollingResistance: 0.2 } });
+    ground = physics.addBody(null, {
+      type: 'fixed',
+      position: [0, 1],
+      colliders: { shape: 'box', width: 40, height: 1 },
+    }),
+    disc = physics.addBody(null, {
+      position: [0, 0.4],
+      colliders: { shape: 'circle', radius: 0.1, rollingResistance: 0.2 },
+    });
   disc.angularVelocity = 30;
   disc.linearVelocity = [3, 0];
   for (let f = 0; f < 10; f++) physics.step();
@@ -293,7 +309,10 @@ test('a collider keeps its rolling resistance through a snapshot and a new outli
   });
   assert.equal(disc.colliders[0].rollingResistance(), Math.fround(0.2));
   assert.throws(() => disc.colliders[0].setRollingResistance(-1), RangeError);
-  assert.throws(() => physics.addBody(null, { colliders: { shape: 'circle', radius: 1, rollingResistance: Number.NaN } }), RangeError);
+  assert.throws(
+    () => physics.addBody(null, { colliders: { shape: 'circle', radius: 1, rollingResistance: Number.NaN } }),
+    RangeError,
+  );
   void ground;
   physics.dispose();
 });

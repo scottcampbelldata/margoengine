@@ -40,25 +40,42 @@ export function cardFade(entry, time) {
  * @returns {(t: number) => { position: number[], target: number[], fov: number }}
  */
 export function cameraPath(keys, { spin = 0.012, push = 0.003 } = {}) {
-  if (!keys.length || keys.some((k, i) => i && !(k[0] > keys[i - 1][0]))) throw new RangeError('camera keys need increasing times');
+  if (!keys.length || keys.some((k, i) => i && !(k[0] > keys[i - 1][0])))
+    throw new RangeError('camera keys need increasing times');
   const T = keys.map((k) => k[0]);
   const V = keys.map((k) => [...k[1], ...k[2], k[3]]);
-  const last = keys.length - 1, end = V[last];
+  const last = keys.length - 1,
+    end = V[last];
   // The drift after the last key: rotate (position - target) about the vertical through the target and draw in.
   const drift = (t) => {
     const u = Math.max(0, t - T[last]);
-    const angle = spin * u, k = Math.max(0.6, 1 - push * u);
-    const rx = end[0] - end[3], ry = end[1] - end[4], rz = end[2] - end[5];
-    const c = Math.cos(angle), s = Math.sin(angle);
-    return [end[3] + (rx * c + rz * s) * k, end[4] + ry * k, end[5] + (-rx * s + rz * c) * k, end[3], end[4], end[5], end[6]];
+    const angle = spin * u,
+      k = Math.max(0.6, 1 - push * u);
+    const rx = end[0] - end[3],
+      ry = end[1] - end[4],
+      rz = end[2] - end[5];
+    const c = Math.cos(angle),
+      s = Math.sin(angle);
+    return [
+      end[3] + (rx * c + rz * s) * k,
+      end[4] + ry * k,
+      end[5] + (-rx * s + rz * c) * k,
+      end[3],
+      end[4],
+      end[5],
+      end[6],
+    ];
   };
   // Tangents: central differences inside, the first segment's slope at the start, the drift's velocity at the end.
   const tangent = (i) => {
     if (i === last) {
-      const rx = end[0] - end[3], ry = end[1] - end[4], rz = end[2] - end[5];
+      const rx = end[0] - end[3],
+        ry = end[1] - end[4],
+        rz = end[2] - end[5];
       return [spin * rz - push * rx, -push * ry, -spin * rx - push * rz, 0, 0, 0, 0];
     }
-    const a = Math.max(0, i - 1), b = i + 1;
+    const a = Math.max(0, i - 1),
+      b = i + 1;
     return V[b].map((x, c) => (x - V[a][c]) / (T[b] - T[a]));
   };
   const M = keys.map((_, i) => tangent(i));
@@ -69,8 +86,14 @@ export function cameraPath(keys, { spin = 0.012, push = 0.003 } = {}) {
     else {
       let i = 0;
       while (T[i + 1] <= t) i++;
-      const h = T[i + 1] - T[i], s = (t - T[i]) / h, s2 = s * s, s3 = s2 * s;
-      const h00 = 2 * s3 - 3 * s2 + 1, h10 = s3 - 2 * s2 + s, h01 = -2 * s3 + 3 * s2, h11 = s3 - s2;
+      const h = T[i + 1] - T[i],
+        s = (t - T[i]) / h,
+        s2 = s * s,
+        s3 = s2 * s;
+      const h00 = 2 * s3 - 3 * s2 + 1,
+        h10 = s3 - 2 * s2 + s,
+        h01 = -2 * s3 + 3 * s2,
+        h11 = s3 - s2;
       out = V[i].map((x, c) => h00 * x + h10 * h * M[i][c] + h01 * V[i + 1][c] + h11 * h * M[i + 1][c]);
     }
     return { position: out.slice(0, 3), target: out.slice(3, 6), fov: out[6] };
@@ -87,7 +110,8 @@ export function cameraPath(keys, { spin = 0.012, push = 0.003 } = {}) {
  */
 export function buildSchedule(order, from, to, { each = 1.2 } = {}) {
   if (!(to > from)) throw new RangeError('a build needs from < to');
-  const n = order.length, step = n > 1 ? Math.max(0, to - from - each) / (n - 1) : 0;
+  const n = order.length,
+    step = n > 1 ? Math.max(0, to - from - each) / (n - 1) : 0;
   return (time) => {
     const out = new Map();
     order.forEach((name, k) => {
@@ -105,7 +129,9 @@ export function buildSchedule(order, from, to, { each = 1.2 } = {}) {
  * @param {number} start The clock's time of day at the shot's 0, seconds after midnight (default 13:58:51).
  */
 export function clockHands(time, start = 13 * 3600 + 58 * 60 + 51) {
-  const now = start + time, second = ((now % 60) + 60) % 60, minutes = Math.floor(now / 60);
+  const now = start + time,
+    second = ((now % 60) + 60) % 60,
+    minutes = Math.floor(now / 60);
   const turn = 2 * Math.PI;
   return {
     second: second < 58.5 ? (turn * second) / 58.5 : 0,
@@ -141,10 +167,14 @@ export function galleryGround({ ground, N, cell, origin }, { roof, gully }) {
   const out = Float32Array.from(ground);
   for (let j = 0; j < N; j++)
     for (let i = 0; i < N; i++) {
-      const x = origin[0] + i * cell, z = origin[1] + j * cell, k = j * N + i;
+      const x = origin[0] + i * cell,
+        z = origin[1] + j * cell,
+        k = j * N + i;
       if (gully) {
-        const dx = x - gully.from[0], dz = z - gully.from[1];
-        const along = dx * gully.dir[0] + dz * gully.dir[1], across = -dx * gully.dir[1] + dz * gully.dir[0];
+        const dx = x - gully.from[0],
+          dz = z - gully.from[1];
+        const along = dx * gully.dir[0] + dz * gully.dir[1],
+          across = -dx * gully.dir[1] + dz * gully.dir[0];
         if (along >= 0 && along <= gully.length) {
           const fade = Math.min(1, along / 20, (gully.length - along) / 40);
           out[k] -= gully.depth * fade * Math.exp(-((across / gully.width) ** 2));
@@ -157,4 +187,7 @@ export function galleryGround({ ground, N, cell, origin }, { roof, gully }) {
 }
 
 /** An asset's root pose from its JSON's `root_gltf` ({translation, rotation}), identity when it has none. */
-export const rootPose = (json) => ({ p: [...(json?.root_gltf?.translation ?? [0, 0, 0])], q: [...(json?.root_gltf?.rotation ?? [0, 0, 0, 1])] });
+export const rootPose = (json) => ({
+  p: [...(json?.root_gltf?.translation ?? [0, 0, 0])],
+  q: [...(json?.root_gltf?.rotation ?? [0, 0, 0, 1])],
+});

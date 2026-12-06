@@ -51,8 +51,13 @@ test('J1 deck water: a still level lake is clear; a front over dry deck and wate
       (i) => (i === 3 || i === 4 ? 0.4 : 0),
     ),
     c = deckWaterSheet(coaming, { front: 0 });
-  const atStep = c.uvs1.filter((_, k) => k % 2 === 1 && c.positions[(k - 1) * 1.5] > 3.9 && c.positions[(k - 1) * 1.5] < 4.6);
-  assert.ok(Math.max(...atStep) >= 0.8 * (0.4 / 0.5), `the water falling off the coaming is white (${Math.max(...atStep)})`);
+  const atStep = c.uvs1.filter(
+    (_, k) => k % 2 === 1 && c.positions[(k - 1) * 1.5] > 3.9 && c.positions[(k - 1) * 1.5] < 4.6,
+  );
+  assert.ok(
+    Math.max(...atStep) >= 0.8 * (0.4 / 0.5),
+    `the water falling off the coaming is white (${Math.max(...atStep)})`,
+  );
 });
 
 test("J1 deck water: runoff leaves each wet edge at the weir's critical flow", () => {
@@ -94,7 +99,11 @@ test('J1 deck water: a world seeked to a time draws the same sheet as one run st
           {
             row: body.row,
             mesh: { vertices: Float64Array.from(v), indices: Uint32Array.from(ix) },
-            deck: { coamings: [{ x: [-0.8, 0.8], z: [-0.5, 0.5], height: 0.15 }], bulwark: 0.1, ports: [{ x: [-1.5, 1.5], open: 0.3 }] },
+            deck: {
+              coamings: [{ x: [-0.8, 0.8], z: [-0.5, 0.5], height: 0.15 }],
+              bulwark: 0.1,
+              ports: [{ x: [-1.5, 1.5], open: 0.3 }],
+            },
           },
         ],
         sea: { density: SEA_WATER, elevation: () => 0 },

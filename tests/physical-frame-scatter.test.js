@@ -7,7 +7,12 @@ import assert from 'node:assert/strict';
 import { Geometry } from '@margoengine/core';
 import { Scatter } from '@margoengine/scatter';
 import { GrassScatter, grassBladeRoots } from '@margoengine/scatter/grass';
-import { CROWN_REACH, attachToScatter, bindScatterContacts, verifyScatterContacts } from '@margoengine/scatter/contact-check';
+import {
+  CROWN_REACH,
+  attachToScatter,
+  bindScatterContacts,
+  verifyScatterContacts,
+} from '@margoengine/scatter/contact-check';
 import { bindTerrainContacts } from '@margoengine/terrain/contact';
 import { verifyGLTFSceneContacts } from '@margoengine/gltf/physics';
 import { checkPhysicalFrame } from '../tools/shot/physical-frame.mjs';
@@ -15,7 +20,14 @@ import { setGroundClaim } from '../packages/shared/ground-claim.js';
 
 globalThis.GPUBufferUsage ??= { COPY_DST: 8, COPY_SRC: 4, MAP_READ: 1, STORAGE: 128, UNIFORM: 64 };
 globalThis.GPUMapMode ??= { READ: 1 };
-const buffer = (bytes) => ({ size: bytes.byteLength, bytes, mapAsync: async () => {}, getMappedRange: () => bytes.buffer, unmap() {}, destroy() {} });
+const buffer = (bytes) => ({
+  size: bytes.byteLength,
+  bytes,
+  mapAsync: async () => {},
+  getMappedRange: () => bytes.buffer,
+  unmap() {},
+  destroy() {},
+});
 const device = {
   createBuffer: ({ size }) => buffer(new Uint8Array(size)),
   createCommandEncoder: () => ({
@@ -65,7 +77,9 @@ function world(...scatters) {
     store: { hidden: [], parents: [], tick() {} },
     scene: { meshes: new Map(), plugins: new Map(scatters.map((s, i) => ['scatter' + i, s])) },
     // Looking down -z from the origin: the six planes of a wide box x, y in [-50, 50], z in [-200, -0.1].
-    camera: { planes: Float32Array.of(1, 0, 0, 50, -1, 0, 0, 50, 0, 1, 0, 50, 0, -1, 0, 150, 0, 0, -1, -0.1, 0, 0, 1, 200) },
+    camera: {
+      planes: Float32Array.of(1, 0, 0, 50, -1, 0, 0, 50, 0, 1, 0, 50, 0, -1, 0, 150, 0, 0, -1, -0.1, 0, 0, 1, 200),
+    },
   };
   return engine;
 }
@@ -83,8 +97,14 @@ test('every drawn instance stands in the drawn ground; floating, tilted, unbound
   assert.equal(await check(engine), 1);
   await assert.rejects(verifyScatterContacts(engine), /the scene has no contact terrain/);
   // Floating 10 cm, or buried 0.7 m: no instance is placed by a film's sampler, only met with the drawn ground.
-  drew(trunk, [[10, 99.8, -4, 1, 0, UP, 1, 0], [10, 100.2, -4, 1, 0, UP, 1, 0]]);
-  await assert.rejects(check(engine), /Missing embedded contact with the terrain at scatter scatter0 ring 0 instance 1 ground point/);
+  drew(trunk, [
+    [10, 99.8, -4, 1, 0, UP, 1, 0],
+    [10, 100.2, -4, 1, 0, UP, 1, 0],
+  ]);
+  await assert.rejects(
+    check(engine),
+    /Missing embedded contact with the terrain at scatter scatter0 ring 0 instance 1 ground point/,
+  );
   drew(trunk, [[10, 99.4, -4, 1, 0, UP, 1, 0]]);
   await assert.rejects(check(engine), /Missing embedded contact/);
   // Laid along a 40 degree slope by alignToGround: not upright.
@@ -112,7 +132,10 @@ test('a grass clump meets the ground at every blade root the vertex stage builds
   bindScatterContacts(engine, grass);
   assert.equal(await check(engine), 1);
   drew(grass, [[10, 100.15, -4, 1, 1.25, UP, 1, 0]]);
-  await assert.rejects(check(engine), /Missing embedded contact with the terrain at scatter scatter0 ring 0 instance 0 ground point/);
+  await assert.rejects(
+    check(engine),
+    /Missing embedded contact with the terrain at scatter scatter0 ring 0 instance 0 ground point/,
+  );
 });
 
 test('a crown hangs on a drawn grounded stem instance, a hero mesh on its one-instance stem', async () => {
@@ -211,7 +234,10 @@ test('a ring mesh given new vertices while the check awaits a readback is measur
     return submit.apply(device.queue, args);
   };
   try {
-    await assert.rejects(check(engine), /Missing embedded contact with the terrain at scatter scatter1 ring 0 instance 0/);
+    await assert.rejects(
+      check(engine),
+      /Missing embedded contact with the terrain at scatter scatter1 ring 0 instance 0/,
+    );
   } finally {
     device.queue.submit = submit;
   }
@@ -224,7 +250,10 @@ test('a ring mesh given new vertices while the check awaits a readback is measur
     return submit.apply(device.queue, args);
   };
   try {
-    await assert.rejects(check(engine), /Missing embedded contact with the terrain at scatter scatter1 ring 0 instance 0/);
+    await assert.rejects(
+      check(engine),
+      /Missing embedded contact with the terrain at scatter scatter1 ring 0 instance 0/,
+    );
   } finally {
     device.queue.submit = submit;
   }
@@ -262,18 +291,29 @@ test('the frame check runs the scatter verifier it imported itself and refuses a
   const engine = world(trunk);
   bindScatterContacts(engine, trunk);
   // One rooted scene mesh for the scene check: a ground claim at (10, 99.8, -4).
-  const stem = { id: 0, name: 'Stem', geometry: box(), matrix: Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10, 99.8, -4, 1) };
+  const stem = {
+    id: 0,
+    name: 'Stem',
+    geometry: box(),
+    matrix: Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10, 99.8, -4, 1),
+  };
   engine.scene.meshes.set(0, stem);
   setGroundClaim(stem, '@margoengine/biomes/conifer-stands', [0.3, 0, 0, -0.3, 0, 0, 0, 0, 0.3]);
   const own = { scene: verifyGLTFSceneContacts, scatter: verifyScatterContacts };
   using terrain = bindTerrainContacts(engine, ground);
   void terrain;
   assert.equal(await checkPhysicalFrame(engine, undefined, 0, false, own), 2);
-  assert.throws(() => checkPhysicalFrame(engine, undefined, 0, false, { scene: own.scene }), /Missing the package reference for the verify-scatter-contacts verifier/);
+  assert.throws(
+    () => checkPhysicalFrame(engine, undefined, 0, false, { scene: own.scene }),
+    /Missing the package reference for the verify-scatter-contacts verifier/,
+  );
   assert.throws(
     () => checkPhysicalFrame(engine, undefined, 0, false, { scene: own.scene, scatter: async () => 0 }),
     /The installed verify-scatter-contacts verifier is not its package's own/,
   );
   drew(trunk, [[10, 100.3, -4, 1, 0, UP, 1, 0]]);
-  await assert.rejects(checkPhysicalFrame(engine, undefined, 0, false, own), /Missing embedded contact with the terrain at scatter/);
+  await assert.rejects(
+    checkPhysicalFrame(engine, undefined, 0, false, own),
+    /Missing embedded contact with the terrain at scatter/,
+  );
 });

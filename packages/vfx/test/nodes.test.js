@@ -303,5 +303,8 @@ test('the random attribute is the particle birth angle over a turn, the same all
   assert.ok(simulation.includes('fract(p.rotation.x*0.15915494)'), 'read from the birth angle');
   assert.ok(simulation.includes('particles[cold],particles[cold+1]);'), 'which needs the cold half');
   effect.dispose();
-  assert.throws(() => attach({ capacity: 4, nodes: { graph: [{ op: 'attribute', value: 'seed' }] } }, { nodes }), /random/);
+  assert.throws(
+    () => attach({ capacity: 4, nodes: { graph: [{ op: 'attribute', value: 'seed' }] } }, { nodes }),
+    /random/,
+  );
 });

@@ -75,7 +75,10 @@ test('the spin curve turns the drawn billboard and mesh, and the simulation leav
 });
 
 test('overLife expand carries each birth out from the emitter with the size curve, past wind and drag (KB-VFX-SMOKEROD1)', () => {
-  for (const v of [{ speed: [1, 1], expand: true }, { size: [1, 2], expand: 1 }])
+  for (const v of [
+    { speed: [1, 1], expand: true },
+    { size: [1, 2], expand: 1 },
+  ])
     assert.throws(() => new VFX({ overLife: v }, { overLife }), TypeError);
   const run = (expand) => {
     const h = optionalGPU();
@@ -83,7 +86,10 @@ test('overLife expand carries each birth out from the emitter with the size curv
     const effect = new VFX({ capacity: 32, overLife: { size: [1, 3], ...(expand ? { expand } : {}) } }, { overLife });
     h.engine.use(effect);
     h.frame();
-    const code = h.pipelines.filter((p) => p.compute).map((p) => p.compute.module.code).join('|'),
+    const code = h.pipelines
+        .filter((p) => p.compute)
+        .map((p) => p.compute.module.code)
+        .join('|'),
       birth = h.resources.filter((r) => r.size === 32 * 16 || r.size === 32 * 32).map((r) => r.size);
     effect.dispose();
     h.cleanup();
@@ -92,23 +98,39 @@ test('overLife expand carries each birth out from the emitter with the size curv
   const on = run(true),
     off = run(false);
   // The offset from the emitter is kept at birth and moved by the size curve's change: a displacement, not a velocity.
-  assert.ok(on.code.includes('birthOffset=vec4f(p.positionLife.xyz-f.emitterTime.xyz,0);lifeBirth[2u*i+1u]=birthOffset;'));
-  assert.ok(on.code.includes('p.positionLife.xyz+p.velocitySize.xyz*dt+birthOffset.xyz*(lifeValue(2u,age)-lifeValue(2u,previousAge))'));
+  assert.ok(
+    on.code.includes('birthOffset=vec4f(p.positionLife.xyz-f.emitterTime.xyz,0);lifeBirth[2u*i+1u]=birthOffset;'),
+  );
+  assert.ok(
+    on.code.includes(
+      'p.positionLife.xyz+p.velocitySize.xyz*dt+birthOffset.xyz*(lifeValue(2u,age)-lifeValue(2u,previousAge))',
+    ),
+  );
   assert.ok(on.birth.includes(32 * 32), 'two vec4s a slot');
   assert.ok(!off.code.includes('birthOffset'), 'left out, the kernel is as before');
   assert.ok(off.code.includes('var birthNow=lifeBirth[i];'));
 });
 
 test('overLife follow holds the velocity along the launch to the speed curve, and leaves it free across (KB-VFX-SMOKEROD1)', () => {
-  for (const v of [{ size: [1, 2], follow: 4 }, { speed: [1, 1], follow: -1 }, { speed: [1, 1], follow: '4' }])
+  for (const v of [
+    { size: [1, 2], follow: 4 },
+    { speed: [1, 1], follow: -1 },
+    { speed: [1, 1], follow: '4' },
+  ])
     assert.throws(() => new VFX({ overLife: v }, { overLife }), /follow/);
   const code = (follow) => {
     const h = optionalGPU();
     h.engine.stats = { drawCalls: 0 };
-    const effect = new VFX({ capacity: 32, overLife: { speed: [1, 0.5], ...(follow ? { follow } : {}) } }, { overLife });
+    const effect = new VFX(
+      { capacity: 32, overLife: { speed: [1, 0.5], ...(follow ? { follow } : {}) } },
+      { overLife },
+    );
     h.engine.use(effect);
     h.frame();
-    const out = h.pipelines.filter((p) => p.compute).map((p) => p.compute.module.code).join('|');
+    const out = h.pipelines
+      .filter((p) => p.compute)
+      .map((p) => p.compute.module.code)
+      .join('|');
     effect.dispose();
     h.cleanup();
     return out;
@@ -118,7 +140,7 @@ test('overLife follow holds the velocity along the launch to the speed curve, an
   // A steady push along the launch: without follow the velocity runs away, with it the offset settles at a / rate.
   const birth = [0, 5, 0],
     a = [1, 3, 0];
-  let free = [0, 5, 0],
+  const free = [0, 5, 0],
     held = [0, 5, 0];
   for (let i = 0; i < 600; i++) {
     for (let k = 0; k < 3; k++) {
@@ -136,15 +158,25 @@ test('overLife follow holds the velocity along the launch to the speed curve, an
 // KB-VFX-SMOKEGPU1: a rate held over the whole life pulled smoke puffs under a roof toward the speed they met it with,
 // against the roof and out of the layer; a curve of rates lets it stop where other forces take over.
 test('overLife follow takes a curve of rates over life: channel 6, read by age (KB-VFX-SMOKEGPU1)', () => {
-  for (const v of [{ speed: [1, 1], follow: [4] }, { speed: [1, 1], follow: [4, -1] }, { size: [1, 2], follow: [4, 0] }])
+  for (const v of [
+    { speed: [1, 1], follow: [4] },
+    { speed: [1, 1], follow: [4, -1] },
+    { size: [1, 2], follow: [4, 0] },
+  ])
     assert.throws(() => new VFX({ overLife: v }, { overLife }), /overLife/);
-  assert.doesNotThrow(() => new VFX({ overLife: { size: [1, 2], follow: [0, 0] } }, { overLife }), 'all 0 needs no speed');
+  assert.doesNotThrow(
+    () => new VFX({ overLife: { size: [1, 2], follow: [0, 0] } }, { overLife }),
+    'all 0 needs no speed',
+  );
   const h = optionalGPU();
   h.engine.stats = { drawCalls: 0 };
   const effect = new VFX({ capacity: 32, overLife: { speed: [1, 0.5], follow: [4, 4, 0] } }, { overLife });
   h.engine.use(effect);
   h.frame();
-  const code = h.pipelines.filter((p) => p.compute).map((p) => p.compute.module.code).join('|'),
+  const code = h.pipelines
+      .filter((p) => p.compute)
+      .map((p) => p.compute.module.code)
+      .join('|'),
     curve = h.resources.find((r) => r.size === 928),
     counts = new Uint32Array(curve.data, 0, 8),
     values = new Float32Array(curve.data);
@@ -168,13 +200,25 @@ test('overLife turbulence and frequency scale the curl churn over life, along th
         capacity: 16,
         velocity: [0, 3, 0],
         overLife: overLifeValue,
-        ...(features.nodes ? { nodes: { graph: [{ op: 'const', value: [0, 1, 0] }, { op: 'force', inputs: [0] }] } } : {}),
+        ...(features.nodes
+          ? {
+              nodes: {
+                graph: [
+                  { op: 'const', value: [0, 1, 0] },
+                  { op: 'force', inputs: [0] },
+                ],
+              },
+            }
+          : {}),
       },
       features,
     );
     h.engine.use(effect);
     h.frame();
-    const simulation = h.pipelines.filter((p) => p.compute).map((p) => p.compute.module.code).join('\n'),
+    const simulation = h.pipelines
+        .filter((p) => p.compute)
+        .map((p) => p.compute.module.code)
+        .join('\n'),
       curve = h.resources.find((r) => r.size === 928);
     const out = { simulation, counts: [...new Uint32Array(curve.data, 0, 8)], values: new Float32Array(curve.data) };
     effect.dispose();
@@ -206,14 +250,18 @@ test('overLife turbulence and frequency scale the curl churn over life, along th
 // and size from one straight segment (Fauld fr058's white columns stood as smooth tubes). `spacing` crowds them toward
 // birth: sample k at (k / (n - 1))^spacing of the life.
 test('overLife spacing crowds the samples toward birth: the uniform carries it, every lookup and integral follows it (KB-VFX-SMOKELIFE1)', () => {
-  for (const bad of [0.5, 9, '2']) assert.throws(() => new VFX({ overLife: { size: [1, 2], spacing: bad } }, { overLife }), /spacing/);
+  for (const bad of [0.5, 9, '2'])
+    assert.throws(() => new VFX({ overLife: { size: [1, 2], spacing: bad } }, { overLife }), /spacing/);
   const run = (value) => {
     const h = optionalGPU();
     h.engine.stats = { drawCalls: 0 };
     const effect = new VFX({ capacity: 16, velocity: [0, 3, 0], overLife: value }, { overLife });
     h.engine.use(effect);
     h.frame();
-    const simulation = h.pipelines.filter((p) => p.compute).map((p) => p.compute.module.code).join('\n'),
+    const simulation = h.pipelines
+        .filter((p) => p.compute)
+        .map((p) => p.compute.module.code)
+        .join('\n'),
       curve = h.resources.find((r) => r.size === 928);
     const out = { simulation, values: new Float32Array(curve.data.slice(0)) };
     effect.dispose();
@@ -223,7 +271,11 @@ test('overLife spacing crowds the samples toward birth: the uniform carries it, 
   assert.equal(run({ size: [1, 2] }).values[7], 0, 'unset: 0, read as even');
   const warped = run({ speed: [1, 0.5], frequency: [1, 0.5], spacing: 2.5 });
   assert.equal(warped.values[7], 2.5, 'the fourth more count carries it');
-  assert.ok(warped.simulation.includes('fn lifeWarp()->f32 {let w=bitcast<f32>(lifeCurves.more.w);return select(1.0,w,w>0.0);}'));
+  assert.ok(
+    warped.simulation.includes(
+      'fn lifeWarp()->f32 {let w=bitcast<f32>(lifeCurves.more.w);return select(1.0,w,w>0.0);}',
+    ),
+  );
   assert.ok(warped.simulation.includes('let x=pow(clamp(t,0.0,1.0),1.0/lifeWarp())*f32(n-1u);'), 'the lookup');
   assert.ok(warped.simulation.includes('let a=pow(f32(k)/31.0,lifeWarp());'), 'the phase integral');
   // The lookup by hand: at spacing 2.5 the samples [1, 0.5] of a 2-sample curve, at a quarter of the life, read

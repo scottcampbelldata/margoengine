@@ -443,7 +443,13 @@ function limbAvoid(
       const otherId = x === id ? y : y === id ? x : null,
         other = otherId === null ? undefined : volumes.get(otherId);
       if (!other) continue;
-      tests.push({ first: self.near === upper, self, other, a: Array.from(where(other.near)), b: Array.from(where(other.far)) });
+      tests.push({
+        first: self.near === upper,
+        self,
+        other,
+        a: Array.from(where(other.near)),
+        b: Array.from(where(other.far)),
+      });
     }
   if (!tests.length) return null;
   const root = Array.from(where(upper));

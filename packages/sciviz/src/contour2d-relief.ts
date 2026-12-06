@@ -64,7 +64,12 @@ export interface ReliefImageOptions {
 }
 
 /** Four lights from the north-west quadrant round to the north, weighted toward the conventional 315 degrees: readable ridges in every direction. */
-export const CARTOGRAPHIC_LIGHTS: readonly (readonly [number, number])[] = [[225, 0.15], [270, 0.25], [315, 0.4], [360, 0.2]];
+export const CARTOGRAPHIC_LIGHTS: readonly (readonly [number, number])[] = [
+  [225, 0.15],
+  [270, 0.25],
+  [315, 0.4],
+  [360, 0.2],
+];
 
 /**
  * A recommended vertical exaggeration for a relief drawn from a grid of `spacing` metres seen as a regional map: 1 for
@@ -74,7 +79,7 @@ export const CARTOGRAPHIC_LIGHTS: readonly (readonly [number, number])[] = [[225
  */
 export function reliefExaggeration(spacing: number): number {
   if (!(spacing > 0)) throw rangeError('reliefExaggeration needs a positive spacing in metres', 'sciviz');
-  return Math.min(1.8, Math.max(1, 1 + 0.5 * Math.log(Math.max(spacing, 10) / 10) / Math.log(16)));
+  return Math.min(1.8, Math.max(1, 1 + (0.5 * Math.log(Math.max(spacing, 10) / 10)) / Math.log(16)));
 }
 
 /**
@@ -83,10 +88,18 @@ export function reliefExaggeration(spacing: number): number {
  * exaggerated 160 m grid). Edges repeat; NaN (masked) samples are kept and skipped. Returns a new array.
  */
 export function filterHeights(values: ArrayLike<number>, columns: number, rows: number, radius = 2): Float32Array {
-  if (!Number.isInteger(columns) || !Number.isInteger(rows) || columns < 1 || rows < 1 || values.length !== columns * rows)
+  if (
+    !Number.isInteger(columns) ||
+    !Number.isInteger(rows) ||
+    columns < 1 ||
+    rows < 1 ||
+    values.length !== columns * rows
+  )
     throw rangeError('filterHeights needs values.length === columns * rows', 'sciviz');
   if (!(radius >= 0 && radius <= 64)) throw rangeError('filterHeights radius must be 0 to 64 samples', 'sciviz');
-  const r = Math.ceil(radius), sigma = Math.max(radius / 2, 1e-6), kernel: number[] = [];
+  const r = Math.ceil(radius),
+    sigma = Math.max(radius / 2, 1e-6),
+    kernel: number[] = [];
   for (let k = -r; k <= r; k++) kernel.push(Math.exp(-(k * k) / (2 * sigma * sigma)));
   let src = Float32Array.from(values as ArrayLike<number>);
   if (r === 0) return src;
@@ -99,9 +112,11 @@ export function filterHeights(values: ArrayLike<number>, columns: number, rows: 
           out[y * columns + x] = NaN;
           continue;
         }
-        let sum = 0, weight = 0;
+        let sum = 0,
+          weight = 0;
         for (let k = -r; k <= r; k++) {
-          const xx = horizontal ? Math.min(columns - 1, Math.max(0, x + k)) : x, yy = horizontal ? y : Math.min(rows - 1, Math.max(0, y + k)),
+          const xx = horizontal ? Math.min(columns - 1, Math.max(0, x + k)) : x,
+            yy = horizontal ? y : Math.min(rows - 1, Math.max(0, y + k)),
             v = src[yy * columns + xx];
           if (v === v) (sum += v * kernel[k + r]), (weight += kernel[k + r]);
         }
@@ -117,7 +132,8 @@ export function filterHeights(values: ArrayLike<number>, columns: number, rows: 
  * tanh-compressed so no colour passes `max`, keeping its hue (all channels scale together).
  */
 export function capLuminance(rgb: readonly number[], max = 0.8): [number, number, number] {
-  const l = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2], knee = 0.7 * max;
+  const l = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2],
+    knee = 0.7 * max;
   if (!(l > knee)) return [rgb[0], rgb[1], rgb[2]];
   const k = (knee + (max - knee) * Math.tanh((l - knee) / (max - knee))) / l;
   return [rgb[0] * k, rgb[1] * k, rgb[2] * k];
@@ -133,9 +149,12 @@ export interface ReliefImage {
 const DEFAULT_STOPS = ['#1f4a4c', '#457a72', '#93a97b', '#d9b073', '#fad9ac', '#fbf6ee'];
 
 function color(c: string | readonly [number, number, number], name: string): [number, number, number] {
-  const rgb = typeof c === 'string' && /^#[\da-f]{6}$/i.test(c)
-    ? [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16) / 255)
-    : Array.isArray(c) && c.length === 3 && c.every((v) => Number.isFinite(v) && v >= 0 && v <= 1) ? c : null;
+  const rgb =
+    typeof c === 'string' && /^#[\da-f]{6}$/i.test(c)
+      ? [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16) / 255)
+      : Array.isArray(c) && c.length === 3 && c.every((v) => Number.isFinite(v) && v >= 0 && v <= 1)
+        ? c
+        : null;
   if (!rgb) throw rangeError(`${name} must be #rrggbb or [r, g, b] in 0 to 1`, 'sciviz');
   return [SRGBToLinear(rgb[0]), SRGBToLinear(rgb[1]), SRGBToLinear(rgb[2])];
 }
@@ -173,33 +192,60 @@ function bilinear(values: ArrayLike<number>, nx: number, ny: number, fx: number,
  */
 export function reliefImage(grid: ContourGrid2D, options: ReliefImageOptions = {}): ReliefImage {
   options.signal?.throwIfAborted();
-  const xs = axisOf(grid?.x, 'x'), ys = axisOf(grid?.y, 'y'), nx = xs.length, ny = ys.length,
+  const xs = axisOf(grid?.x, 'x'),
+    ys = axisOf(grid?.y, 'y'),
+    nx = xs.length,
+    ny = ys.length,
     values = grid.values;
-  if (!values || values.length !== nx * ny) throw rangeError(`Relief values need ${nx * ny} samples, x fastest`, 'sciviz');
-  const spanX = Math.abs(xs[nx - 1] - xs[0]), spanY = Math.abs(ys[ny - 1] - ys[0]);
+  if (!values || values.length !== nx * ny)
+    throw rangeError(`Relief values need ${nx * ny} samples, x fastest`, 'sciviz');
+  const spanX = Math.abs(xs[nx - 1] - xs[0]),
+    spanY = Math.abs(ys[ny - 1] - ys[0]);
   const width = options.width ?? 1024,
     height = options.height ?? Math.max(2, Math.round((width * spanY) / spanX));
   if (![width, height].every((n) => Number.isInteger(n) && n >= 2 && n <= 8192))
     throw rangeError('Relief width and height must be whole numbers from 2 to 8192', 'sciviz');
-  let lo = Infinity, hi = -Infinity;
-  for (let i = 0; i < values.length; i++) if (values[i] === values[i]) (lo = Math.min(lo, values[i])), (hi = Math.max(hi, values[i]));
+  let lo = Infinity,
+    hi = -Infinity;
+  for (let i = 0; i < values.length; i++)
+    if (values[i] === values[i]) (lo = Math.min(lo, values[i])), (hi = Math.max(hi, values[i]));
   if (!(hi >= lo)) throw rangeError('Relief values need at least one finite sample', 'sciviz');
-  const stops = (options.stops ?? DEFAULT_STOPS.map((c, i) => ({ at: lo + ((hi - lo) * i) / (DEFAULT_STOPS.length - 1), color: c })))
-    .map((s, i) => {
-      if (!Number.isFinite(s?.at)) throw rangeError('Relief stops need a finite at', 'sciviz');
-      const c = color(s.color, `Relief stop ${i}`);
-      return { at: s.at, lab: linearToOklab(c[0], c[1], c[2]) };
-    });
+  const stops = (
+    options.stops ?? DEFAULT_STOPS.map((c, i) => ({ at: lo + ((hi - lo) * i) / (DEFAULT_STOPS.length - 1), color: c }))
+  ).map((s, i) => {
+    if (!Number.isFinite(s?.at)) throw rangeError('Relief stops need a finite at', 'sciviz');
+    const c = color(s.color, `Relief stop ${i}`);
+    return { at: s.at, lab: linearToOklab(c[0], c[1], c[2]) };
+  });
   if (stops.length < 2 || stops.some((s, i) => i && !(s.at > stops[i - 1].at)))
     throw rangeError('Relief stops need at least two, in strictly ascending at', 'sciviz');
-  const interval = options.interval ?? 0, base = options.base ?? 0, index = options.index ?? 5,
-    lineWidth = options.lineWidth ?? 1.2, lineOpacity = options.lineOpacity ?? 0.6,
-    [azimuth, altitude] = options.light ?? [315, 45], exaggeration = options.exaggeration ?? 1,
-    shade = options.shade ?? 0.55, maxLuminance = options.maxLuminance ?? 0.8, line = color(options.lineColor ?? '#25362f', 'Relief lineColor');
-  if (!(interval >= 0 && interval < Infinity) || !Number.isFinite(base) || !Number.isInteger(index) || index < 0 ||
-    !(lineWidth > 0 && lineWidth <= 32) || !(lineOpacity >= 0 && lineOpacity <= 1) || !Number.isFinite(azimuth) ||
-    !(altitude > 0 && altitude <= 90) || !(exaggeration > 0 && exaggeration < Infinity) || !(shade >= 0 && shade <= 1) || !(maxLuminance > 0 && maxLuminance <= 1))
-    throw rangeError('Relief options out of range: interval >= 0, whole index >= 0, lineWidth in (0, 32], lineOpacity and shade in [0, 1], altitude in (0, 90], positive exaggeration', 'sciviz');
+  const interval = options.interval ?? 0,
+    base = options.base ?? 0,
+    index = options.index ?? 5,
+    lineWidth = options.lineWidth ?? 1.2,
+    lineOpacity = options.lineOpacity ?? 0.6,
+    [azimuth, altitude] = options.light ?? [315, 45],
+    exaggeration = options.exaggeration ?? 1,
+    shade = options.shade ?? 0.55,
+    maxLuminance = options.maxLuminance ?? 0.8,
+    line = color(options.lineColor ?? '#25362f', 'Relief lineColor');
+  if (
+    !(interval >= 0 && interval < Infinity) ||
+    !Number.isFinite(base) ||
+    !Number.isInteger(index) ||
+    index < 0 ||
+    !(lineWidth > 0 && lineWidth <= 32) ||
+    !(lineOpacity >= 0 && lineOpacity <= 1) ||
+    !Number.isFinite(azimuth) ||
+    !(altitude > 0 && altitude <= 90) ||
+    !(exaggeration > 0 && exaggeration < Infinity) ||
+    !(shade >= 0 && shade <= 1) ||
+    !(maxLuminance > 0 && maxLuminance <= 1)
+  )
+    throw rangeError(
+      'Relief options out of range: interval >= 0, whole index >= 0, lineWidth in (0, 32], lineOpacity and shade in [0, 1], altitude in (0, 90], positive exaggeration',
+      'sciviz',
+    );
   const stepped = options.stepped ?? false;
   // The height at every pixel centre, then the per-pixel colour from it and its neighbours.
   const field = new Float64Array(width * height);
@@ -209,14 +255,29 @@ export function reliefImage(grid: ContourGrid2D, options: ReliefImageOptions = {
       field[py * width + px] = bilinear(values, nx, ny, ((px + 0.5) / width) * (nx - 1), fy);
   }
   options.signal?.throwIfAborted();
-  const dx = spanX / width, dy = spanY / height,
+  const dx = spanX / width,
+    dy = spanY / height,
     lightZ = Math.sin((altitude * Math.PI) / 180),
-    azimuths = (options.lights ?? [[azimuth, 1]]).map(([a, w]) => ({ x: Math.sin((a * Math.PI) / 180) * Math.cos((altitude * Math.PI) / 180), y: Math.cos((a * Math.PI) / 180) * Math.cos((altitude * Math.PI) / 180), w })),
+    azimuths = (options.lights ?? [[azimuth, 1]]).map(([a, w]) => ({
+      x: Math.sin((a * Math.PI) / 180) * Math.cos((altitude * Math.PI) / 180),
+      y: Math.cos((a * Math.PI) / 180) * Math.cos((altitude * Math.PI) / 180),
+      w,
+    })),
     weights = azimuths.reduce((t, l) => t + l.w, 0),
-    occlusion = options.occlusion ?? 0, occlusionRadius = options.occlusionRadius ?? 6,
-    flipX = xs[nx - 1] < xs[0] ? -1 : 1, flipY = ys[ny - 1] < ys[0] ? -1 : 1;
-  if (!(occlusion >= 0 && occlusion <= 1) || !(occlusionRadius >= 1 && occlusionRadius <= 64) || !(weights > 0) || azimuths.some((l) => !(l.w >= 0) || !Number.isFinite(l.x)))
-    throw rangeError('Relief options out of range: occlusion in [0, 1], occlusionRadius in [1, 64], lights with finite azimuths and weights >= 0 that sum above 0', 'sciviz');
+    occlusion = options.occlusion ?? 0,
+    occlusionRadius = options.occlusionRadius ?? 6,
+    flipX = xs[nx - 1] < xs[0] ? -1 : 1,
+    flipY = ys[ny - 1] < ys[0] ? -1 : 1;
+  if (
+    !(occlusion >= 0 && occlusion <= 1) ||
+    !(occlusionRadius >= 1 && occlusionRadius <= 64) ||
+    !(weights > 0) ||
+    azimuths.some((l) => !(l.w >= 0) || !Number.isFinite(l.x))
+  )
+    throw rangeError(
+      'Relief options out of range: occlusion in [0, 1], occlusionRadius in [1, 64], lights with finite azimuths and weights >= 0 that sum above 0',
+      'sciviz',
+    );
   const tint = (h: number): [number, number, number] => {
     let v = h;
     if (stepped && interval > 0) v = base + (Math.floor((h - base) / interval) + 0.5) * interval;
@@ -224,7 +285,8 @@ export function reliefImage(grid: ContourGrid2D, options: ReliefImageOptions = {
     for (let s = 1; s < stops.length; s++)
       if (v <= stops[s].at) {
         const f = (v - stops[s - 1].at) / (stops[s].at - stops[s - 1].at),
-          a = stops[s - 1].lab, b = stops[s].lab;
+          a = stops[s - 1].lab,
+          b = stops[s].lab;
         return oklabToLinear(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f);
       }
     return oklabToLinear(...stops[stops.length - 1].lab);
@@ -236,12 +298,19 @@ export function reliefImage(grid: ContourGrid2D, options: ReliefImageOptions = {
   };
   for (let py = 0; py < height; py++)
     for (let px = 0; px < width; px++) {
-      const h = field[py * width + px], o = (py * width + px) * 4;
+      const h = field[py * width + px],
+        o = (py * width + px) * 4;
       if (h !== h) continue;
       // Horn 1981: weighted 3 x 3 differences.
       const z = (ix: number, iy: number) => at(px + ix, py + iy, h);
-      const gx = ((z(1, -1) + 2 * z(1, 0) + z(1, 1)) - (z(-1, -1) + 2 * z(-1, 0) + z(-1, 1))) / (8 * dx) * flipX * exaggeration,
-        gy = ((z(-1, 1) + 2 * z(0, 1) + z(1, 1)) - (z(-1, -1) + 2 * z(0, -1) + z(1, -1))) / (8 * dy) * flipY * exaggeration;
+      const gx =
+          ((z(1, -1) + 2 * z(1, 0) + z(1, 1) - (z(-1, -1) + 2 * z(-1, 0) + z(-1, 1))) / (8 * dx)) *
+          flipX *
+          exaggeration,
+        gy =
+          ((z(-1, 1) + 2 * z(0, 1) + z(1, 1) - (z(-1, -1) + 2 * z(0, -1) + z(1, -1))) / (8 * dy)) *
+          flipY *
+          exaggeration;
       // The unit normal (-gx, -gy, 1) / |.| against the light (sin A cos alt, cos A cos alt, sin alt), x east, y north.
       // Flat ground keeps its tint; slopes turned away darken by up to shade, slopes facing the light brighten a little.
       let light = 0;
@@ -252,15 +321,26 @@ export function reliefImage(grid: ContourGrid2D, options: ReliefImageOptions = {
       if (occlusion > 0) {
         // Hollows: how far the ground sits below the mean of a ring round it, as a slope of the ring radius.
         let ring = 0;
-        for (let k = 0; k < 8; k++) ring += at(px + Math.round(occlusionRadius * Math.cos(k * Math.PI / 4)), py + Math.round(occlusionRadius * Math.sin(k * Math.PI / 4)), h);
+        for (let k = 0; k < 8; k++)
+          ring += at(
+            px + Math.round(occlusionRadius * Math.cos((k * Math.PI) / 4)),
+            py + Math.round(occlusionRadius * Math.sin((k * Math.PI) / 4)),
+            h,
+          );
         light *= 1 - occlusion * Math.min(1, Math.max(0, (ring / 8 - h) / (occlusionRadius * Math.max(dx, dy) * 1.2)));
       }
       let rgb: number[] = tint(h).map((c) => Math.max(0, c) * light);
       if (maxLuminance < 1) rgb = capLuminance(rgb, maxLuminance);
       if (interval > 0) {
-        const t = (h - base) / interval, k = Math.round(t), distance = Math.abs(t - k);
+        const t = (h - base) / interval,
+          k = Math.round(t),
+          distance = Math.abs(t - k);
         // Levels per pixel: the gradient of t in pixels, as a shader's fwidth.
-        const perPixel = Math.max(1e-9, Math.abs(at(px + 1, py, h) - at(px - 1, py, h)) / 2 + Math.abs(at(px, py + 1, h) - at(px, py - 1, h)) / 2) / interval;
+        const perPixel =
+          Math.max(
+            1e-9,
+            Math.abs(at(px + 1, py, h) - at(px - 1, py, h)) / 2 + Math.abs(at(px, py + 1, h) - at(px, py - 1, h)) / 2,
+          ) / interval;
         const w = (index > 0 && k % index === 0 ? 2.2 : 1) * lineWidth;
         const cover = Math.min(1, Math.max(0, w / 2 + 0.5 - distance / perPixel)) * lineOpacity;
         rgb = rgb.map((c, i) => c * (1 - cover) + line[i] * cover);
@@ -298,31 +378,52 @@ export interface ReliefGeometryOptions {
  * ```
  */
 export function reliefGeometry(grid: ContourGrid2D, options: ReliefGeometryOptions = {}): GeometryData {
-  const xs = axisOf(grid?.x, 'x'), ys = axisOf(grid?.y, 'y'), values = grid.values,
-    stride = options.stride ?? 1, scale = options.scale ?? 1, offset = options.offset ?? 0;
-  if (!values || values.length !== xs.length * ys.length) throw rangeError('Relief values need nx * ny samples, x fastest', 'sciviz');
-  if (!Number.isInteger(stride) || stride < 1 || !Number.isFinite(scale) || !Number.isFinite(offset) ||
-    (options.skirt !== undefined && !Number.isFinite(options.skirt)))
+  const xs = axisOf(grid?.x, 'x'),
+    ys = axisOf(grid?.y, 'y'),
+    values = grid.values,
+    stride = options.stride ?? 1,
+    scale = options.scale ?? 1,
+    offset = options.offset ?? 0;
+  if (!values || values.length !== xs.length * ys.length)
+    throw rangeError('Relief values need nx * ny samples, x fastest', 'sciviz');
+  if (
+    !Number.isInteger(stride) ||
+    stride < 1 ||
+    !Number.isFinite(scale) ||
+    !Number.isFinite(offset) ||
+    (options.skirt !== undefined && !Number.isFinite(options.skirt))
+  )
     throw rangeError('Relief geometry needs a whole stride of at least 1 and finite scale, offset and skirt', 'sciviz');
   const [sx, sz] = options.size ?? [Math.abs(xs[xs.length - 1] - xs[0]), Math.abs(ys[ys.length - 1] - ys[0])];
-  if (!(sx > 0 && sz > 0 && sx < Infinity && sz < Infinity)) throw rangeError('Relief size must be two positive numbers', 'sciviz');
+  if (!(sx > 0 && sz > 0 && sx < Infinity && sz < Infinity))
+    throw rangeError('Relief size must be two positive numbers', 'sciviz');
   let low = Infinity;
   for (let i = 0; i < values.length; i++) if (values[i] === values[i]) low = Math.min(low, values[i]);
-  const nx = Math.floor((xs.length - 1) / stride) + 1, nz = Math.floor((ys.length - 1) / stride) + 1;
+  const nx = Math.floor((xs.length - 1) / stride) + 1,
+    nz = Math.floor((ys.length - 1) / stride) + 1;
   if (nx < 2 || nz < 2) throw rangeError('Relief stride leaves fewer than two samples per side', 'sciviz');
   const y = (i: number, j: number) => {
     const v = values[Math.min(ys.length - 1, j * stride) * xs.length + Math.min(xs.length - 1, i * stride)];
     return ((v === v ? v : low) - offset) * scale;
   };
-  const skirt = options.skirt !== undefined, edge = skirt ? 2 * 2 * (nx + nz) : 0,
-    count = nx * nz + edge, positions = new Float32Array(count * 3), normals = new Float32Array(count * 3),
-    uvs = new Float32Array(count * 2), indices: number[] = [];
-  const hx = sx / (nx - 1), hz = sz / (nz - 1);
+  const skirt = options.skirt !== undefined,
+    edge = skirt ? 2 * 2 * (nx + nz) : 0,
+    count = nx * nz + edge,
+    positions = new Float32Array(count * 3),
+    normals = new Float32Array(count * 3),
+    uvs = new Float32Array(count * 2),
+    indices: number[] = [];
+  const hx = sx / (nx - 1),
+    hz = sz / (nz - 1);
   for (let j = 0; j < nz; j++)
     for (let i = 0; i < nx; i++) {
       const k = j * nx + i,
-        gx = (y(Math.min(nx - 1, i + 1), j) - y(Math.max(0, i - 1), j)) / ((Math.min(nx - 1, i + 1) - Math.max(0, i - 1)) * hx),
-        gz = (y(i, Math.min(nz - 1, j + 1)) - y(i, Math.max(0, j - 1))) / ((Math.min(nz - 1, j + 1) - Math.max(0, j - 1)) * hz),
+        gx =
+          (y(Math.min(nx - 1, i + 1), j) - y(Math.max(0, i - 1), j)) /
+          ((Math.min(nx - 1, i + 1) - Math.max(0, i - 1)) * hx),
+        gz =
+          (y(i, Math.min(nz - 1, j + 1)) - y(i, Math.max(0, j - 1))) /
+          ((Math.min(nz - 1, j + 1) - Math.max(0, j - 1)) * hz),
         l = Math.hypot(gx, 1, gz);
       positions.set([i * hx - sx / 2, y(i, j), j * hz - sz / 2], k * 3);
       normals.set([-gx / l, 1 / l, -gz / l], k * 3);
@@ -356,6 +457,10 @@ export function reliefGeometry(grid: ContourGrid2D, options: ReliefGeometryOptio
     }
   }
   const data: GeometryData = { positions, normals, uvs, indices: Uint32Array.from(indices) };
-  if (skirt) data.groups = [{ start: 0, count: top, materialIndex: 0 }, { start: top, count: indices.length - top, materialIndex: 1 }];
+  if (skirt)
+    data.groups = [
+      { start: 0, count: top, materialIndex: 0 },
+      { start: top, count: indices.length - top, materialIndex: 1 },
+    ];
   return data;
 }

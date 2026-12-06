@@ -331,7 +331,8 @@ test('settings out of range are refused with what to pass', () => {
 // through its Gaussian core into its exponential edge with the same slope, and drops nothing under its edge rate; a
 // plain cell keeps its exponential mound.
 test('a HYCELL rain cell has a Gaussian core, an exponential edge and no rain under its threshold', () => {
-  const field = (cell) => new PrecipitationField({ rate: 0, cells: [{ centre: [0, 0], radius: 250, rate: 3, ...cell }] });
+  const field = (cell) =>
+    new PrecipitationField({ rate: 0, cells: [{ centre: [0, 0], radius: 250, rate: 3, ...cell }] });
   const plain = field({}),
     hycell = field({ core: 300, edge: 1 });
   assert.ok(Math.abs(plain.sourceRate(500, 0, 0) - 3 * Math.exp(-2)) < 1e-9);
@@ -350,7 +351,12 @@ test('a HYCELL rain cell has a Gaussian core, an exponential edge and no rain un
 // and an error function under it, wider the further the water has fallen.
 test('a rain cell edge is a step at the base and mixed sideways under it (KB-SKY-SQUALLWALL1)', () => {
   const field = (mixing) =>
-    new PrecipitationField({ rate: 0, base: 420, mixing, cells: [{ centre: [0, 0], radius: 250, rate: 3, core: 300, edge: 1 }] });
+    new PrecipitationField({
+      rate: 0,
+      base: 420,
+      mixing,
+      cells: [{ centre: [0, 0], radius: 250, rate: 3, core: 300, edge: 1 }],
+    });
   const reach = rainCellReach(3, 250, 300, 1);
   assert.ok(Math.abs(reach - (180 + 250 * (Math.log(3) - 0.36))) < 1e-9);
   assert.equal(rainCellReach(3, 250), Infinity);

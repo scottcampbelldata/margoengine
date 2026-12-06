@@ -110,15 +110,27 @@ export function heroFocus(
   offset = 0,
 ): [number, number, number][] {
   const m = (r: number, c: number) => matrix[offset + c * 4 + r],
-    a = m(0, 0), b = m(0, 1), c = m(0, 2),
-    d = m(1, 0), e = m(1, 1), f = m(1, 2),
-    g = m(2, 0), h = m(2, 1), k = m(2, 2),
+    a = m(0, 0),
+    b = m(0, 1),
+    c = m(0, 2),
+    d = m(1, 0),
+    e = m(1, 1),
+    f = m(1, 2),
+    g = m(2, 0),
+    h = m(2, 1),
+    k = m(2, 2),
     det = a * (e * k - f * h) - b * (d * k - f * g) + c * (d * h - e * g);
   if (!(Math.abs(det) > 1e-12)) throw new RangeError('heroFocus: the transform has no inverse.');
   const inv = [
-    (e * k - f * h) / det, (c * h - b * k) / det, (b * f - c * e) / det,
-    (f * g - d * k) / det, (a * k - c * g) / det, (c * d - a * f) / det,
-    (d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det,
+    (e * k - f * h) / det,
+    (c * h - b * k) / det,
+    (b * f - c * e) / det,
+    (f * g - d * k) / det,
+    (a * k - c * g) / det,
+    (c * d - a * f) / det,
+    (d * h - e * g) / det,
+    (b * g - a * h) / det,
+    (a * e - b * d) / det,
   ];
   return points.map(([x, y, z]) => {
     const px = x - m(0, 3),
@@ -178,13 +190,24 @@ export function heroStand(
     radius = options?.radius ?? 2.5,
     bare = options?.clearing ?? 0.25;
   if (!(transforms && transforms.length % 16 === 0)) throw new RangeError('heroStand: transforms are 16 floats each.');
-  for (const [name, v] of [['reach', reach], ['height', height], ['radius', radius], ['clearing', bare]] as const)
-    if (!(typeof v === 'number' && v > 0 && Number.isFinite(v))) throw new RangeError(`heroStand: ${name} must be positive.`);
+  for (const [name, v] of [
+    ['reach', reach],
+    ['height', height],
+    ['radius', radius],
+    ['clearing', bare],
+  ] as const)
+    if (!(typeof v === 'number' && v > 0 && Number.isFinite(v)))
+      throw new RangeError(`heroStand: ${name} must be positive.`);
   const max = options?.max;
-  if (max !== undefined && !(Number.isInteger(max) && max >= 0)) throw new RangeError('heroStand: max must be a whole number, 0 or more.');
+  if (max !== undefined && !(Number.isInteger(max) && max >= 0))
+    throw new RangeError('heroStand: max must be a whole number, 0 or more.');
   const heroes: HeroTree[] = [],
     clearings: { center: [number, number]; radius: number; falloff: number }[] = [],
-    picked: { nearest: number; hero: HeroTree; clearing: { center: [number, number]; radius: number; falloff: number } }[] = [],
+    picked: {
+      nearest: number;
+      hero: HeroTree;
+      clearing: { center: [number, number]; radius: number; falloff: number };
+    }[] = [],
     seen = new Set<string>(),
     // The path's points in a 16 m grid: an instance reads only the cells its reach covers.
     CELL = 16,
@@ -208,12 +231,17 @@ export function heroStand(
     for (let gx = Math.floor((x - r) / CELL); gx <= Math.floor((x + r) / CELL); gx++)
       for (let gz = Math.floor((z - r) / CELL); gz <= Math.floor((z + r) / CELL); gz++)
         for (const p of grid.get(`${gx},${gz}`) ?? [])
-          if (Math.hypot(p[0] - x, p[2] - z) <= r && p[1] >= y - radius && p[1] <= y + height * scale + radius) near.push(p);
+          if (Math.hypot(p[0] - x, p[2] - z) <= r && p[1] >= y - radius && p[1] <= y + height * scale + radius)
+            near.push(p);
     if (!near.length) continue;
     const matrix = Float32Array.from({ length: 16 }, (_, k) => transforms[o + k]);
     let nearest = Infinity;
     for (const p of near) nearest = Math.min(nearest, Math.hypot(p[0] - x, p[2] - z));
-    picked.push({ nearest, hero: { matrix, focus: heroFocus(near, matrix) }, clearing: { center: [x, z], radius: bare, falloff: 0 } });
+    picked.push({
+      nearest,
+      hero: { matrix, focus: heroFocus(near, matrix) },
+      clearing: { center: [x, z], radius: bare, falloff: 0 },
+    });
   }
   if (max !== undefined && picked.length > max) {
     picked.sort((a, b) => a.nearest - b.nearest);
@@ -313,7 +341,10 @@ export function coniferHero(levels: ConiferHeroSource, options: ConiferHeroOptio
     e = e.map((c) => c / el);
     const f = [(d[1] * e[2] - d[2] * e[1]) / dl, (d[2] * e[0] - d[0] * e[2]) / dl, (d[0] * e[1] - d[1] * e[0]) / dl],
       first = tw.p.length / 3;
-    for (const [end, rr] of [[a, r], [b, r * 0.6]] as const)
+    for (const [end, rr] of [
+      [a, r],
+      [b, r * 0.6],
+    ] as const)
       for (let j = 0; j < 3; j++) {
         const t = (j / 3) * Math.PI * 2,
           n = [0, 1, 2].map((c) => Math.cos(t) * e[c] + Math.sin(t) * f[c]);
@@ -353,9 +384,14 @@ export function coniferHero(levels: ConiferHeroSource, options: ConiferHeroOptio
     const ax = [0, 1, 2].map((c) => T[c] - M[c]),
       wing = [0, 1, 2].map((c) => b1[c] - M[c]),
       L = Math.hypot(ax[0], ax[1], ax[2]) / (1 - FROND_BASE),
-      map = (tt: number, y: number) => [0, 1, 2].map((c) => M[c] + (ax[c] * (tt - FROND_BASE)) / (1 - FROND_BASE) + (wing[c] * y) / SPRAY_HALF),
+      map = (tt: number, y: number) =>
+        [0, 1, 2].map((c) => M[c] + (ax[c] * (tt - FROND_BASE)) / (1 - FROND_BASE) + (wing[c] * y) / SPRAY_HALF),
       normal = (() => {
-        const n = [ax[1] * wing[2] - ax[2] * wing[1], ax[2] * wing[0] - ax[0] * wing[2], ax[0] * wing[1] - ax[1] * wing[0]],
+        const n = [
+            ax[1] * wing[2] - ax[2] * wing[1],
+            ax[2] * wing[0] - ax[0] * wing[2],
+            ax[0] * wing[1] - ax[1] * wing[0],
+          ],
           l = Math.hypot(n[0], n[1], n[2]) || 1;
         return n.map((c) => c / l);
       })(),
@@ -395,7 +431,11 @@ export function coniferHero(levels: ConiferHeroSource, options: ConiferHeroOptio
       const d = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]],
         dl = Math.hypot(d[0], d[1], d[2]),
         dn = d.map((c) => c / dl),
-        across = [dn[1] * normal[2] - dn[2] * normal[1], dn[2] * normal[0] - dn[0] * normal[2], dn[0] * normal[1] - dn[1] * normal[0]];
+        across = [
+          dn[1] * normal[2] - dn[2] * normal[1],
+          dn[2] * normal[0] - dn[0] * normal[2],
+          dn[0] * normal[1] - dn[1] * normal[0],
+        ];
       for (; walked < dl; walked += step, i++) {
         const b = [0, 1, 2].map((c) => p0[c] + dn[c] * walked),
           roll = i * GOLDEN + rand() * 0.3;

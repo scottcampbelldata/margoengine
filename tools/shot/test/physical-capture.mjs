@@ -13,7 +13,8 @@ import { captureAuthority, verifyFrameEvidence } from '../capture-record.mjs';
 import { renderSourceDigest } from '../render-provenance.mjs';
 
 if (process.argv.length !== 3) throw Error('Expected a fresh output directory or --runner');
-const runnerRoot = process.argv[2] === '--runner' ? realpathSync(process.env.MARGO_RENDERS ?? 'C:\\MargoRenders') : null;
+const runnerRoot =
+  process.argv[2] === '--runner' ? realpathSync(process.env.MARGO_RENDERS ?? 'C:\\MargoRenders') : null;
 const scratch = runnerRoot ? realpathSync(mkdtempSync(join(runnerRoot, 'Physical Capture Verification '))) : null;
 if (scratch && dirname(scratch) !== runnerRoot) throw Error('Physical capture scratch path escaped the render root');
 using cleanup = {
@@ -80,7 +81,9 @@ for (const [fixture, reason] of [
   const page = { ...shot.shot.page, path: `tools/shot/test/physical-water-${fixture}.html` };
   await assert.rejects(shoot({ ...shot, shot: { ...shot.shot, page } }, { out: join(out, fixture), runs: 1 }), reason);
 }
-console.log('PASS 12 frames, 24 subframes, three solid solver boundaries, a solver-checked Water bed and SSR; dry and covered bed witnesses refused');
+console.log(
+  'PASS 12 frames, 24 subframes, three solid solver boundaries, a solver-checked Water bed and SSR; dry and covered bed witnesses refused',
+);
 const master = join(out, 'capture.mp4'),
   edit = join(out, 'edit.mp4'),
   mix = join(out, 'test.wav');

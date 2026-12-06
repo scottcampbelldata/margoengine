@@ -60,7 +60,10 @@ export interface FarRings {
 const TAU = Math.PI * 2;
 
 /** A far grid's settings from `WaterOptions.far`, or null for none. Throws on invalid values. */
-export function farGridSettings(far: boolean | WaterFarGridOptions | undefined, fail: (what: string) => never): FarGridSettings | null {
+export function farGridSettings(
+  far: boolean | WaterFarGridOptions | undefined,
+  fail: (what: string) => never,
+): FarGridSettings | null {
   if (far === false) return null;
   const o: WaterFarGridOptions = far === true || far === undefined ? {} : far;
   if (typeof o !== 'object' || o === null) fail('far takes true, false or {columns, rings, earthRadius, refraction}');
@@ -143,11 +146,12 @@ export function farRings(inner: number, outer: number, cell: number, rings: numb
   let low = cell,
     high = Math.max(cell, outer);
   if (need(low) <= rings) high = low;
-  else for (let i = 0; i < 100; i++) {
-    const mid = (low + high) / 2;
-    if (need(mid) > rings) low = mid;
-    else high = mid;
-  }
+  else
+    for (let i = 0; i < 100; i++) {
+      const mid = (low + high) / 2;
+      if (need(mid) > rings) low = mid;
+      else high = mid;
+    }
   const step = high,
     knee = Math.max(inner, Math.min(outer, step / Math.expm1(growth)));
   return { inner, outer, knee, growth, kneeRing: Math.log(knee / inner) / growth, step };
@@ -174,7 +178,11 @@ export function farReach(eyeHeight: number, inner: number, radius: number, far: 
 }
 
 /** The far grid's mesh: (columns + 1) x (rings + 1) vertices (column, ring fraction, -2) and its triangles. */
-export function farGridMesh(columns: number, rings: number, first: number): { positions: Float32Array; triangles: Uint32Array } {
+export function farGridMesh(
+  columns: number,
+  rings: number,
+  first: number,
+): { positions: Float32Array; triangles: Uint32Array } {
   const positions = new Float32Array((columns + 1) * (rings + 1) * 3),
     triangles = new Uint32Array(columns * rings * 6);
   for (let k = 0; k <= rings; k++)

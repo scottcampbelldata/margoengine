@@ -69,7 +69,9 @@ const unit = (name: string, value: unknown): number => {
   return value;
 };
 // The shell's surface edit, after the surface is read; `k` is its first factor (the material's own come first).
-const shellCode = (k: number) => `{let margoGa=materialFactors[${k}];let margoGb=materialFactors[${k + 1}];let margoGc=materialFactors[${k + 2}];
+const shellCode = (
+  k: number,
+) => `{let margoGa=materialFactors[${k}];let margoGb=materialFactors[${k + 1}];let margoGc=materialFactors[${k + 2}];
 if(margoGc.y>0.0){if(s.base.a<margoGc.y){discard;}s.base.a=1.0;}
 let margoGv=pow(1.0-clamp(abs(dot(s.n,normalize(f.eye.xyz-i.position))),0.0,1.0),margoGa.w);
 let margoGs=mix(vec3f(dot(s.base.rgb,vec3f(0.2126,0.7152,0.0722))),s.base.rgb,margoGc.x);

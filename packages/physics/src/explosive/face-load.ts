@@ -157,10 +157,7 @@ export function faceWave(
     // ground, as UFC's S = min(H, W / 2) has it); none on a sealed front.
     const edges: FreeEdges[] = sealed
       ? []
-      : [
-          ...(width > 0 ? [{ length: width, count: 2 }] : []),
-          ...(height > 0 ? [{ length: height, count: 1 }] : []),
-        ];
+      : [...(width > 0 ? [{ length: width, count: 2 }] : []), ...(height > 0 ? [{ length: height, count: 1 }] : [])];
     return { point, facing: true, cr, cd, clearing, share, edges, c0, crossing: 0, reflectedDecay };
   }
   return {

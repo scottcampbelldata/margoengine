@@ -15,13 +15,16 @@ import { shoot } from '../../../tools/shot/render.mjs';
 
 const root = resolve(import.meta.dirname, '../../..');
 process.chdir(root);
-const file = parseShot(firstSeconds(JSON.parse(readFileSync('tools/shot/shots/timber-valley-creek.json', 'utf8')), 1.1));
+const file = parseShot(
+  firstSeconds(JSON.parse(readFileSync('tools/shot/shots/timber-valley-creek.json', 'utf8')), 1.1),
+);
 const out = join(root, 'test-results', 'shots', 'timber-valley-water-check');
 rmSync(out, { recursive: true, force: true });
 const manifest = await shoot(file, { out, runs: 1, log: () => {} });
 const lines = [];
 for (const [probe, record] of Object.entries(manifest.probes)) {
-  for (const name of ['water-surface', 'lit', 'shadow']) assert.ok(record.aovs?.[name], `probe ${probe} has the ${name} mask`);
+  for (const name of ['water-surface', 'lit', 'shadow'])
+    assert.ok(record.aovs?.[name], `probe ${probe} has the ${name} mask`);
   const [wet, lit, shadow] = await Promise.all(
     ['water-surface', 'lit', 'shadow'].map(async (name) => decodePNG(readFileSync(join(out, record.aovs[name])))),
   );
@@ -33,12 +36,16 @@ for (const [probe, record] of Object.entries(manifest.probes)) {
     on = (image, x, y) => image.data[(y * width + x) * 4] >= 128;
   for (let y = 1; y < height - 1; y++)
     for (let x = 1; x < width - 1; x++) {
-      if (!(on(wet, x, y) && on(wet, x - 1, y) && on(wet, x + 1, y) && on(wet, x, y - 1) && on(wet, x, y + 1))) continue;
+      if (!(on(wet, x, y) && on(wet, x - 1, y) && on(wet, x + 1, y) && on(wet, x, y - 1) && on(wet, x, y + 1)))
+        continue;
       water++;
       if (on(lit, x, y) || on(shadow, x, y)) bed++;
     }
   assert.ok(water > 10_000, `probe ${probe}: the creek's water shows (${water} interior pixels)`);
-  assert.ok(bed / water < 0.001, `probe ${probe}: ${bed} of ${water} water pixels hold the bed's ground, not the water`);
+  assert.ok(
+    bed / water < 0.001,
+    `probe ${probe}: ${bed} of ${water} water pixels hold the bed's ground, not the water`,
+  );
   lines.push(`${probe} water ${water}, bed ${bed}`);
 }
 assert.ok(lines.length >= 2, 'the early and mid probes rendered');

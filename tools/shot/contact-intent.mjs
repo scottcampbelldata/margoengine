@@ -29,21 +29,46 @@ function tagsOf(holder) {
 }
 const TARGET_KEYS = ['margo:contactTarget', 'margo:contactTargetModel', 'margo:contactTargetInstance'];
 /** 3x3 column-major products and the linear part of a glTF node's TRS (or matrix). */
-const mul3 = (a, b) => Array.from({ length: 9 }, (_, i) => a[i % 3] * b[3 * Math.floor(i / 3)] + a[3 + (i % 3)] * b[3 * Math.floor(i / 3) + 1] + a[6 + (i % 3)] * b[3 * Math.floor(i / 3) + 2]);
+const mul3 = (a, b) =>
+  Array.from(
+    { length: 9 },
+    (_, i) =>
+      a[i % 3] * b[3 * Math.floor(i / 3)] +
+      a[3 + (i % 3)] * b[3 * Math.floor(i / 3) + 1] +
+      a[6 + (i % 3)] * b[3 * Math.floor(i / 3) + 2],
+  );
 function trs3([x, y, z, w] = [0, 0, 0, 1], [sx, sy, sz] = [1, 1, 1]) {
-  return [1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w),
-    2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)].map((v, i) => v * [sx, sy, sz][Math.floor(i / 3)]);
+  return [
+    1 - 2 * (y * y + z * z),
+    2 * (x * y + z * w),
+    2 * (x * z - y * w),
+    2 * (x * y - z * w),
+    1 - 2 * (x * x + z * z),
+    2 * (y * z + x * w),
+    2 * (x * z + y * w),
+    2 * (y * z - x * w),
+    1 - 2 * (x * x + y * y),
+  ].map((v, i) => v * [sx, sy, sz][Math.floor(i / 3)]);
 }
 /** Element `i` of accessor `index` as numbers (float, or normalized signed byte/short), or undefined without its data. */
 function element(doc, buffers, index, i) {
-  const a = doc.accessors?.[index], view = doc.bufferViews?.[a?.bufferView], data = buffers[view?.buffer];
+  const a = doc.accessors?.[index],
+    view = doc.bufferViews?.[a?.bufferView],
+    data = buffers[view?.buffer];
   if (!a || !view || !data) return undefined;
-  const n = { SCALAR: 1, VEC3: 3, VEC4: 4 }[a.type], size = { 5126: 4, 5122: 2, 5120: 1 }[a.componentType];
+  const n = { SCALAR: 1, VEC3: 3, VEC4: 4 }[a.type],
+    size = { 5126: 4, 5122: 2, 5120: 1 }[a.componentType];
   if (!n || !size) return undefined;
   const at = (view.byteOffset ?? 0) + (a.byteOffset ?? 0) + i * (view.byteStride || n * size);
   if (at + n * size > data.length) return undefined;
   const dv = new DataView(data.buffer, data.byteOffset + at, n * size);
-  return Array.from({ length: n }, (_, k) => size === 4 ? dv.getFloat32(4 * k, true) : size === 2 ? Math.max(dv.getInt16(2 * k, true) / 32767, -1) : Math.max(dv.getInt8(k) / 127, -1));
+  return Array.from({ length: n }, (_, k) =>
+    size === 4
+      ? dv.getFloat32(4 * k, true)
+      : size === 2
+        ? Math.max(dv.getInt16(2 * k, true) / 32767, -1)
+        : Math.max(dv.getInt8(k) / 127, -1),
+  );
 }
 /**
  * Whether a supported tag set bears down: some baked direction (mesh-local, FORMAT.md) points within 60 degrees of
@@ -84,10 +109,12 @@ function toIntent(tags) {
 /** The extent of node `index`'s mesh along local axis `axis` (POSITION accessor min/max), or NaN with no mesh. */
 function extent(doc, index, axis) {
   const mesh = doc.meshes?.[doc.nodes[index]?.mesh];
-  let lo = Infinity, hi = -Infinity;
+  let lo = Infinity,
+    hi = -Infinity;
   for (const p of mesh?.primitives ?? []) {
     const a = doc.accessors?.[p.attributes?.POSITION];
-    if (Array.isArray(a?.min) && Array.isArray(a?.max)) (lo = Math.min(lo, a.min[axis])), (hi = Math.max(hi, a.max[axis]));
+    if (Array.isArray(a?.min) && Array.isArray(a?.max))
+      (lo = Math.min(lo, a.min[axis])), (hi = Math.max(hi, a.max[axis]));
   }
   return hi >= lo ? hi - lo : NaN;
 }
@@ -98,8 +125,11 @@ function extent(doc, index, axis) {
  */
 function entryFor(parts, name) {
   if (Object.hasOwn(parts, name) && !name.startsWith('/')) return { entry: parts[name], key: name };
-  const hits = Object.keys(parts).filter((k) => k.length > 2 && k.startsWith('/') && k.endsWith('/') && new RegExp(k.slice(1, -1)).test(name));
-  if (hits.length > 1) return { problem: `${name}: matches ${hits.join(' and ')} in the parts file; make one pattern specific` };
+  const hits = Object.keys(parts).filter(
+    (k) => k.length > 2 && k.startsWith('/') && k.endsWith('/') && new RegExp(k.slice(1, -1)).test(name),
+  );
+  if (hits.length > 1)
+    return { problem: `${name}: matches ${hits.join(' and ')} in the parts file; make one pattern specific` };
   return hits.length ? { entry: parts[hits[0]], key: hits[0] } : {};
 }
 
@@ -118,7 +148,8 @@ export function convertContactPoints(doc, parts = {}, fabrics = [], buffers = []
   const nodes = doc.nodes ?? [];
   const parent = new Map(nodes.flatMap((n, i) => (n.children ?? []).map((c) => [c, i])));
   const world = (i) => {
-    const n = nodes[i], m = n.matrix;
+    const n = nodes[i],
+      m = n.matrix;
     const own = Array.isArray(m) ? [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]] : trs3(n.rotation, n.scale);
     return parent.has(i) ? mul3(world(parent.get(i)), own) : own;
   };
@@ -127,12 +158,14 @@ export function convertContactPoints(doc, parts = {}, fabrics = [], buffers = []
   // each instance row's; a row the binary cannot be read for is a problem, never a guess.
   const settle = (tags, linears, label) => {
     if (tags['margo:contact'] !== 'supported' || tags['margo:contactPoints'] === undefined) return;
-    if (linears.some((l) => !l)) return report.problems.push(`${label}: its instance rotation cannot be read to judge which way it bears`);
+    if (linears.some((l) => !l))
+      return report.problems.push(`${label}: its instance rotation cannot be read to judge which way it bears`);
     if (!linears.some((l) => bearsDown(tags, l))) (tags['margo:contact'] = 'attached'), report.attached.push(label);
   };
   for (const [index, node] of nodes.entries()) {
     const instancing = node.extensions?.EXT_mesh_gpu_instancing?.attributes;
-    const linear = world(index), count = instancing ? doc.accessors?.[instancing.ROTATION ?? instancing.SCALE]?.count ?? 0 : 0;
+    const linear = world(index),
+      count = instancing ? (doc.accessors?.[instancing.ROTATION ?? instancing.SCALE]?.count ?? 0) : 0;
     const row = (i) => {
       if (!instancing || (instancing.ROTATION === undefined && instancing.SCALE === undefined)) return linear;
       const q = instancing.ROTATION === undefined ? [0, 0, 0, 1] : element(doc, buffers, instancing.ROTATION, i);
@@ -142,27 +175,38 @@ export function convertContactPoints(doc, parts = {}, fabrics = [], buffers = []
     const rows = instancing && count ? Array.from({ length: count }, (_, i) => row(i)) : [linear];
     for (const tags of tagsOf(node)) settle(tags, rows, node.name ?? `node ${index}`);
     for (const r of node.extras?.margo?.contact?.instances ?? [])
-      if (record(r?.properties)) settle(r.properties, [row(r.instance ?? 0)], `${node.name ?? `node ${index}`} instance ${r.instance ?? 0}`);
+      if (record(r?.properties))
+        settle(r.properties, [row(r.instance ?? 0)], `${node.name ?? `node ${index}`} instance ${r.instance ?? 0}`);
   }
   // A part cannot be held by what it holds: receivers that lead back to the part (a glass held by its own wine) leave the
   // whole loop with nothing under it, so every one of them misses at the frame check. A loop is a problem, never a guess.
-  const held = new Map(), key = (name, instance) => `${name}${instance === undefined ? '' : ` instance ${instance}`}`;
+  const held = new Map(),
+    key = (name, instance) => `${name}${instance === undefined ? '' : ` instance ${instance}`}`;
   for (const node of nodes) {
     const rows = (node.extras?.margo?.contact?.instances ?? []).filter((r) => record(r?.properties));
-    const sets = rows.length ? rows.map((r) => [r.properties, r.instance ?? 0]) : tagsOf(node).map((t) => [t, undefined]);
+    const sets = rows.length
+      ? rows.map((r) => [r.properties, r.instance ?? 0])
+      : tagsOf(node).map((t) => [t, undefined]);
     for (const [tags, instance] of sets)
-      if (['supported', 'attached'].includes(tags['margo:contact']) && typeof tags['margo:contactTarget'] === 'string' && tags['margo:contactTargetModel'] === undefined)
+      if (
+        ['supported', 'attached'].includes(tags['margo:contact']) &&
+        typeof tags['margo:contactTarget'] === 'string' &&
+        tags['margo:contactTargetModel'] === undefined
+      )
         held.set(key(node.name, instance), key(tags['margo:contactTarget'], tags['margo:contactTargetInstance']));
   }
   const reported = new Set();
   for (const start of held.keys()) {
     const path = [];
     for (let at = start; held.has(at) && !path.includes(at) && !reported.has(at); at = held.get(at)) path.push(at);
-    const end = held.get(path.at(-1)), loop = path.indexOf(end);
+    const end = held.get(path.at(-1)),
+      loop = path.indexOf(end);
     if (loop < 0) continue;
     const cycle = path.slice(loop);
     cycle.forEach((k) => reported.add(k));
-    report.problems.push(`${cycle.join(' -> ')} -> ${end}: each is held by the next, so nothing holds them; give one a receiver outside the loop`);
+    report.problems.push(
+      `${cycle.join(' -> ')} -> ${end}: each is held by the next, so nothing holds them; give one a receiver outside the loop`,
+    );
   }
   for (const node of nodes) {
     for (const tags of tagsOf(node)) if (toIntent(tags)) report.nodes++;
@@ -191,18 +235,32 @@ export function convertContactPoints(doc, parts = {}, fabrics = [], buffers = []
     if (typeof entry.hold === 'string' && entry.hold) return report.held.push(`${nodes[index].name} (${entry.hold})`);
     if (typeof entry.driven === 'string' && entry.driven) return report.driven++;
     if (entry.cloth !== undefined) {
-      if (!fabrics.includes(entry.cloth)) return report.problems.push(`${label}: cloth must name a fabric (${fabrics.join(', ')})`);
+      if (!fabrics.includes(entry.cloth))
+        return report.problems.push(`${label}: cloth must name a fabric (${fabrics.join(', ')})`);
       at.tags['margo:cloth'] = entry.cloth;
       return report.cloth++;
     }
     const { joint, axis = 0, guide } = entry;
     const range = Array.isArray(entry.range)
-      ? entry.range.map((r) => (r === 'size' ? extent(doc, at.index, axis) : r === '-size' ? -extent(doc, at.index, axis) : r))
+      ? entry.range.map((r) =>
+          r === 'size' ? extent(doc, at.index, axis) : r === '-size' ? -extent(doc, at.index, axis) : r,
+        )
       : entry.range;
-    if ((joint !== 'slide' && joint !== 'hinge') || ![0, 1, 2].includes(axis) || !Array.isArray(range) || range.length !== 2 ||
-      !range.every(Number.isFinite) || !(range[0] < range[1]))
+    if (
+      (joint !== 'slide' && joint !== 'hinge') ||
+      ![0, 1, 2].includes(axis) ||
+      !Array.isArray(range) ||
+      range.length !== 2 ||
+      !range.every(Number.isFinite) ||
+      !(range[0] < range[1])
+    )
       return report.problems.push(`${label}: needs joint slide or hinge, axis 0 to 2 and a range [min, max]`);
-    Object.assign(at.tags, { 'margo:joint': joint, 'margo:jointAxis': axis, 'margo:jointRange': range.map((r) => +r.toFixed(6)), ...(guide ? { 'margo:jointGuide': guide } : {}) });
+    Object.assign(at.tags, {
+      'margo:joint': joint,
+      'margo:jointAxis': axis,
+      'margo:jointRange': range.map((r) => +r.toFixed(6)),
+      ...(guide ? { 'margo:jointGuide': guide } : {}),
+    });
     report.joints++;
   };
   const done = new Set();
@@ -215,21 +273,28 @@ export function convertContactPoints(doc, parts = {}, fabrics = [], buffers = []
       if (t['margo:cloth'] === 1) delete t['margo:cloth'];
     }
     if (problem) report.problems.push(problem);
-    else if (entry === undefined) report.problems.push(`${node.name}: a moving or cloth part with no entry in the parts file`);
+    else if (entry === undefined)
+      report.problems.push(`${node.name}: a moving or cloth part with no entry in the parts file`);
     else apply(index, entry, `${key} for ${node.name}`), done.add(key);
   }
   for (const key of Object.keys(parts)) {
     if (done.has(key) || key.startsWith('/')) continue;
     const index = nodes.findIndex((n) => n.name === key);
     if (index < 0) report.problems.push(`joint for ${key}: no node of that name`);
-    else if (!tagsOf(nodes[index])[0]?.['margo:contact']) report.problems.push(`joint for ${key}: the node has no margo:contact`);
+    else if (!tagsOf(nodes[index])[0]?.['margo:contact'])
+      report.problems.push(`joint for ${key}: the node has no margo:contact`);
     else apply(index, parts[key], `joint for ${key}`);
   }
   const animated = new Set((doc.animations ?? []).flatMap((a) => (a.channels ?? []).map((c) => c.target?.node)));
   for (const index of animated) {
     const node = doc.nodes?.[index];
     const tags = node && tagsOf(node)[0];
-    if (tags?.['margo:contact'] && tags['margo:contact'] !== 'dynamic' && tags['margo:contact'] !== 'rolling' && tags['margo:joint'] === undefined)
+    if (
+      tags?.['margo:contact'] &&
+      tags['margo:contact'] !== 'dynamic' &&
+      tags['margo:contact'] !== 'rolling' &&
+      tags['margo:joint'] === undefined
+    )
       report.problems.push(`${node.name}: animated, but no joint can be inferred; add it to the joints file`);
   }
   return report;
@@ -238,7 +303,8 @@ export function convertContactPoints(doc, parts = {}, fabrics = [], buffers = []
 /** A GLB's JSON and binary chunks (glTF 2.0, 4.4 GLB file format). */
 function readGLB(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(0, true) !== 0x46546c67 || view.getUint32(4, true) !== 2) throw new TypeError('Not a glTF 2.0 GLB');
+  if (view.getUint32(0, true) !== 0x46546c67 || view.getUint32(4, true) !== 2)
+    throw new TypeError('Not a glTF 2.0 GLB');
   const jsonLength = view.getUint32(12, true);
   if (view.getUint32(16, true) !== 0x4e4f534a) throw new TypeError('The GLB does not start with its JSON chunk');
   const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength)));
@@ -286,16 +352,31 @@ if (import.meta.main) {
     return at >= 0 ? args.splice(at, 2)[1] : undefined;
   };
   try {
-    const jointsFile = option('--joints'), json = args.includes('--json');
+    const jointsFile = option('--joints'),
+      json = args.includes('--json');
     const [input, output] = args.filter((a) => !a.startsWith('--'));
-    if (!input || !output) throw new TypeError('usage: contact-intent.mjs <in.glb|gltf> <out.glb|gltf> [--joints <joints.json>] [--json]');
+    if (!input || !output)
+      throw new TypeError('usage: contact-intent.mjs <in.glb|gltf> <out.glb|gltf> [--joints <joints.json>] [--json]');
     const joints = jointsFile ? JSON.parse(readFileSync(jointsFile, 'utf8')) : {};
-    const gltf = input.endsWith('.gltf'), text = readFileSync(input);
-    const buffers = gltf ? (JSON.parse(text.toString('utf8')).buffers ?? []).map((b) => (b.uri && !b.uri.startsWith('data:') ? readFileSync(new URL(b.uri, pathToFileURL(dirname(input) + '/'))) : undefined)) : [];
+    const gltf = input.endsWith('.gltf'),
+      text = readFileSync(input);
+    const buffers = gltf
+      ? (JSON.parse(text.toString('utf8')).buffers ?? []).map((b) =>
+          b.uri && !b.uri.startsWith('data:')
+            ? readFileSync(new URL(b.uri, pathToFileURL(dirname(input) + '/')))
+            : undefined,
+        )
+      : [];
     const { bytes, report } = convertFile(text, joints, gltf, Object.keys(FABRICS), buffers);
     writeFileSync(output, bytes);
-    console.log(json ? JSON.stringify(report) : `contact-intent: ${report.nodes} nodes and ${report.rows} instance rows to intent, ${report.joints} joints, ${report.cloth} cloth, ${report.driven} driven, ${report.attached.length} supported parts held sideways made attached, ${report.held.length} held${report.held.length ? ` (${report.held.join(', ')})` : ''}; ` +
-      (report.problems.length ? `${report.problems.length} problems:\n  ${report.problems.join('\n  ')}` : 'no problems'));
+    console.log(
+      json
+        ? JSON.stringify(report)
+        : `contact-intent: ${report.nodes} nodes and ${report.rows} instance rows to intent, ${report.joints} joints, ${report.cloth} cloth, ${report.driven} driven, ${report.attached.length} supported parts held sideways made attached, ${report.held.length} held${report.held.length ? ` (${report.held.join(', ')})` : ''}; ` +
+            (report.problems.length
+              ? `${report.problems.length} problems:\n  ${report.problems.join('\n  ')}`
+              : 'no problems'),
+    );
     process.exitCode = report.problems.length ? 1 : 0;
   } catch (error) {
     console.error('contact-intent: cannot run: ' + error.message);

@@ -231,7 +231,8 @@ test('KB-SKY-DUSKDOME1: the twilight sky takes its measured shape and lights lev
     assert.ok(Math.abs(e - 1) < 1e-3, `ground light ${e} at ${d} down`);
   }
   // Held to the measured 1 to 15 degrees; continuous between rows.
-  const same = (x, y, what) => x.forEach((v, i) => assert.ok(Math.abs(v - y[i]) < 1e-9 * Math.max(1, Math.abs(v)), what));
+  const same = (x, y, what) =>
+    x.forEach((v, i) => assert.ok(Math.abs(v - y[i]) < 1e-9 * Math.max(1, Math.abs(v)), what));
   same(twilightSkyShape(20 * r), twilightSkyShape(15 * r), 'held at 15 degrees down');
   same(twilightSkyShape(-1), twilightSkyShape(1 * r), 'held at 1 degree down');
   const a = twilightSkyShape(6.999 * r),

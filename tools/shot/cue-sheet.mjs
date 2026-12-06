@@ -20,7 +20,9 @@ export function cueSeconds(sheet, count, { file = cueFile } = {}) {
   const seconds = Array.from({ length: count }, (_, i) => sheet.find((c) => c.file === file(i))?.seconds);
   const missing = seconds.findIndex((s) => !(s > 0));
   if (missing >= 0 || sheet.length !== count)
-    throw new RangeError(`The cue sheet must hold ${file(0)} to ${file(count - 1)} with their seconds (${file(Math.max(0, missing))} is not)`);
+    throw new RangeError(
+      `The cue sheet must hold ${file(0)} to ${file(count - 1)} with their seconds (${file(Math.max(0, missing))} is not)`,
+    );
   return seconds;
 }
 
@@ -31,7 +33,8 @@ export function cueChanges(from, to, { file = cueFile } = {}) {
 
 /** JSON with one space of indent and every array of plain values on one line: short diffs for edit files. */
 export const compactJson = (value) =>
-  JSON.stringify(value, null, 1).replace(/\[\s+([^[\]{}]*?)\s+\]/g, (_, inner) => `[${inner.replace(/\s+/g, ' ')}]`) + '\n';
+  JSON.stringify(value, null, 1).replace(/\[\s+([^[\]{}]*?)\s+\]/g, (_, inner) => `[${inner.replace(/\s+/g, ' ')}]`) +
+  '\n';
 
 /**
  * The re-timing command. Without `--write` it checks: `--cues=<sheet>` against `cues`, exit code 1 when the edit is
@@ -47,7 +50,9 @@ export async function retime({ argv, cues, cuesFile, write }) {
   const sheet = cuesPath ? cueSeconds(JSON.parse(readFileSync(cuesPath, 'utf8')), cues.length) : cues;
   const changed = cueChanges(cues, sheet);
   if (!argv.includes('--write')) {
-    console.log(changed.length ? `the cut is timed to old lengths:\n${changed.join('\n')}` : 'the cut is timed to this cue sheet');
+    console.log(
+      changed.length ? `the cut is timed to old lengths:\n${changed.join('\n')}` : 'the cut is timed to this cue sheet',
+    );
     process.exitCode = changed.length ? 1 : 0;
     return { changed, written: [] };
   }

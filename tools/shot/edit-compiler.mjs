@@ -17,8 +17,27 @@ import { splitFrames, toFrames } from './cut-frames.mjs';
  * @throws TypeError for a plan without its functions; RangeError when a camera has no story time left in its window.
  */
 export function compileCut(plan) {
-  const { chapters: CHAPTERS, fps = 24, slotOf, lead: LEAD = 0, cardLead: CARD_LEAD = 5, parse, windowOf, timeless: isTimeless = () => false, isStory = () => false, footageId, footage = 'film', shot = (k) => `chapter-${k}` } = plan;
-  if (!Array.isArray(CHAPTERS) || typeof slotOf !== 'function' || typeof parse !== 'function' || typeof windowOf !== 'function' || typeof footageId !== 'function')
+  const {
+    chapters: CHAPTERS,
+    fps = 24,
+    slotOf,
+    lead: LEAD = 0,
+    cardLead: CARD_LEAD = 5,
+    parse,
+    windowOf,
+    timeless: isTimeless = () => false,
+    isStory = () => false,
+    footageId,
+    footage = 'film',
+    shot = (k) => `chapter-${k}`,
+  } = plan;
+  if (
+    !Array.isArray(CHAPTERS) ||
+    typeof slotOf !== 'function' ||
+    typeof parse !== 'function' ||
+    typeof windowOf !== 'function' ||
+    typeof footageId !== 'function'
+  )
     throw new TypeError('compileCut needs chapters, slotOf, parse, windowOf and footageId');
   // Integer frames end to end (tools/shot/cut-frames.mjs); seconds are written as frames / fps.
   const F = (seconds) => toFrames(seconds, fps),
@@ -41,7 +60,9 @@ export function compileCut(plan) {
       fits = !timeless && forward + frames <= end && !(placeholder && F(range[0]) > story),
       from = fits ? forward : own;
     if (from + frames > end || (!fits && !timeless && !placeholder))
-      throw new RangeError(`${spec.camera} has no ${S(frames).toFixed(2)} s left in its window ${range.join('-')} after story ${S(story).toFixed(2)} s`);
+      throw new RangeError(
+        `${spec.camera} has no ${S(frames).toFixed(2)} s left in its window ${range.join('-')} after story ${S(story).toFixed(2)} s`,
+      );
     cursors.set(key, from + frames);
     if (fits) story = from + frames;
     const span = isStory(spec.camera) ? [S(from), S(from + frames)] : [S(from), S(from + frames), spec.camera];
@@ -90,7 +111,10 @@ export function compileCut(plan) {
     };
     const fill = (list, seconds, cue) => {
       const parsed = list.map(parse),
-        lengths = splitFrames(F((clock += seconds)) - time, parsed.map((p) => p.weight));
+        lengths = splitFrames(
+          F((clock += seconds)) - time,
+          parsed.map((p) => p.weight),
+        );
       return parsed.map((p, i) => place(p, lengths[i], cue));
     };
     const card = (placed, [name, index, seconds, extra = {}]) => {
@@ -115,7 +139,15 @@ export function compileCut(plan) {
       const placed = fill(list, slotOf(cue), cue);
       for (const c of rowCards) card(placed, c);
     }
-    chapters.push({ name: chapter.name, shot: shot(k), spans, cards, seconds: S(film - start), from: S(start), edit: S(time - opened) });
+    chapters.push({
+      name: chapter.name,
+      shot: shot(k),
+      spans,
+      cards,
+      seconds: S(film - start),
+      from: S(start),
+      edit: S(time - opened),
+    });
   });
   for (const p of pieces) {
     delete p.frames;
@@ -129,16 +161,29 @@ export function compileCut(plan) {
 export function editFile(cut, { name = 'full', size = [1920, 1080] } = {}) {
   const picture = [];
   for (const p of cut.pieces) {
-    const span = { footage: p.footage, from: p.at, to: (Math.round(p.at * cut.fps) + Math.round((p.to - p.from) * cut.fps)) / cut.fps };
+    const span = {
+      footage: p.footage,
+      from: p.at,
+      to: (Math.round(p.at * cut.fps) + Math.round((p.to - p.from) * cut.fps)) / cut.fps,
+    };
     const last = picture.at(-1);
-    if (p.kind === 'film' && last?.footage === span.footage && Math.abs(last.to - span.from) < 1e-6 && !last.placeholder) {
+    if (
+      p.kind === 'film' &&
+      last?.footage === span.footage &&
+      Math.abs(last.to - span.from) < 1e-6 &&
+      !last.placeholder
+    ) {
       last.to = span.to;
       continue;
     }
     if (p.kind === 'graphic') span.graphic = true;
     if (p.kind === 'explainer') {
       span.explainer = p.explainer;
-      span.placeholder = { footage: p.placeholder.footage, from: p.placeholder.at, to: (Math.round(p.placeholder.at * cut.fps) + Math.round((p.to - p.from) * cut.fps)) / cut.fps };
+      span.placeholder = {
+        footage: p.placeholder.footage,
+        from: p.placeholder.at,
+        to: (Math.round(p.placeholder.at * cut.fps) + Math.round((p.to - p.from) * cut.fps)) / cut.fps,
+      };
     }
     picture.push(span);
   }

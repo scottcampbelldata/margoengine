@@ -60,7 +60,10 @@ test("one deep wave at choppiness 1 is Gerstner's, with Stokes's second harmonic
     bound = eps * eps * a;
   assert.ok(Math.abs(coefficient(0) + (eps * a) / 2) <= bound, `mean ${coefficient(0)}, -kA^2/2 = ${(-eps * a) / 2}`);
   assert.ok(Math.abs(coefficient(1) - a) <= bound, `first harmonic ${coefficient(1)}, A = ${a}`);
-  assert.ok(Math.abs(coefficient(2) - (eps * a) / 2) <= bound, `second harmonic ${coefficient(2)}, kA^2/2 = ${(eps * a) / 2}`);
+  assert.ok(
+    Math.abs(coefficient(2) - (eps * a) / 2) <= bound,
+    `second harmonic ${coefficient(2)}, kA^2/2 = ${(eps * a) / 2}`,
+  );
   // The linear sea has no second harmonic: the chop is what makes it.
   const flat = new SpectralSea({ waves: oneWave(2.5), gravity: G }),
     h0 = Float64Array.from({ length: n }, (_, i) => flat.elevation((i * L) / n, 0, 0));
@@ -90,7 +93,11 @@ test("a choppy sea's normal is its moved surface's, in deep water and over a bot
         depth,
         density: 1025,
       },
-      sea = new SpectralSea({ waves: jonswap({ height: 3, period: 9, direction: 0.4 }, s, G), gravity: G, choppiness: 1 }),
+      sea = new SpectralSea({
+        waves: jonswap({ height: 3, period: 9, direction: 0.4 }, s, G),
+        gravity: G,
+        choppiness: 1,
+      }),
       out = new Float32Array(4 * sea.waveCount);
     sea.waveComponents(0, out);
     let third = 0;
@@ -105,8 +112,14 @@ test("a choppy sea's normal is its moved surface's, in deep water and over a bot
         sx = (sea.elevation(x + e, z, t) - sea.elevation(x - e, z, t)) / (2 * e),
         sz = (sea.elevation(x, z + e, t) - sea.elevation(x, z - e, t)) / (2 * e);
       assert.ok(Math.abs(Math.hypot(...q.normal) - 1) < 1e-12);
-      assert.ok(Math.abs(-q.normal[0] / q.normal[1] - sx) <= bound, `depth ${depth} x slope ${-q.normal[0] / q.normal[1]} vs ${sx}`);
-      assert.ok(Math.abs(-q.normal[2] / q.normal[1] - sz) <= bound, `depth ${depth} z slope ${-q.normal[2] / q.normal[1]} vs ${sz}`);
+      assert.ok(
+        Math.abs(-q.normal[0] / q.normal[1] - sx) <= bound,
+        `depth ${depth} x slope ${-q.normal[0] / q.normal[1]} vs ${sx}`,
+      );
+      assert.ok(
+        Math.abs(-q.normal[2] / q.normal[1] - sz) <= bound,
+        `depth ${depth} z slope ${-q.normal[2] / q.normal[1]} vs ${sz}`,
+      );
       assert.equal(q.height, sea.elevation(x, z, t));
     }
   }
@@ -114,7 +127,10 @@ test("a choppy sea's normal is its moved surface's, in deep water and over a bot
 
 test('choppiness out of range, or with order 2, is refused; a looping wave still answers finite values', () => {
   for (const choppiness of [-0.1, 1.5, NaN, Infinity])
-    assert.throws(() => new SpectralSea({ waves: oneWave(1), choppiness }), { ...coded, message: /choppiness is 0 to 1/ });
+    assert.throws(() => new SpectralSea({ waves: oneWave(1), choppiness }), {
+      ...coded,
+      message: /choppiness is 0 to 1/,
+    });
   assert.throws(() => new SpectralSea({ waves: oneWave(1), choppiness: 0.5, order: 2 }), {
     ...coded,
     message: /pass choppiness 0 with order 2/,

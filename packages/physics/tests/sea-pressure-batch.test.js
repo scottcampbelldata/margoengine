@@ -228,7 +228,12 @@ const seas = {
   'order 1, 40 m, an odd count of waves': { waves: spectrum({ nf: 9, nd: 3, depth: 40 }), gravity: G },
   'order 1, 12 m, choppy': { waves: spectrum({ depth: 12, height: 1.5, period: 7 }), gravity: G, choppiness: 0.8 },
   'order 2, 30 m': { waves: spectrum({ depth: 30, height: 2, period: 8 }), gravity: G, order: 2 },
-  'riding a uniform current, 40 m': { waves: spectrum({ depth: 40 }), gravity: G, current: flowing(() => [0.8, -0.3]), ride: true },
+  'riding a uniform current, 40 m': {
+    waves: spectrum({ depth: 40 }),
+    gravity: G,
+    current: flowing(() => [0.8, -0.3]),
+    ride: true,
+  },
   'riding a varying current, 40 m (each place its own wavenumbers)': {
     waves: spectrum({ nf: 9, depth: 40 }),
     gravity: G,
@@ -254,8 +259,15 @@ test('wettedLoads gives the bits of the one-point-at-a-time sum, with and withou
     rotation = [0.04, 0.02, 0.03, 1],
     n = Math.hypot(...rotation),
     pose = { position: [1.5, 0.4, -0.7], rotation: rotation.map((q) => q / n) },
-    single = { density: sea.density, elevation: (x, z, t) => sea.elevation(x, z, t), pressure: (x, y, z, t) => sea.pressure(x, y, z, t) },
-    drag = { coefficient: 1.05, velocity: (x, y, z, out) => ((out[0] = 0.3 + 0.01 * y), (out[1] = -0.2), (out[2] = 0.05 * x)) },
+    single = {
+      density: sea.density,
+      elevation: (x, z, t) => sea.elevation(x, z, t),
+      pressure: (x, y, z, t) => sea.pressure(x, y, z, t),
+    },
+    drag = {
+      coefficient: 1.05,
+      velocity: (x, y, z, out) => ((out[0] = 0.3 + 0.01 * y), (out[1] = -0.2), (out[2] = 0.05 * x)),
+    },
     about = [0.5, -0.5, 0.25];
   let batches = 0,
     heightBatches = 0,
@@ -271,7 +283,11 @@ test('wettedLoads gives the bits of the one-point-at-a-time sum, with and withou
     same(wettedLoads(hull, pose, single, t, about), expected, `per point at ${t}`);
     same(wettedLoads(hull, pose, counted, t, about), expected, `batched at ${t}`);
     same(wettedLoads(hull, pose, sea, t, about), expected, `the native sea's own batch at ${t}`);
-    same(wettedLoads(hull, pose, counted, t, about, undefined, drag), referenceLoads(hull, pose, single, t, about, drag), `drag at ${t}`);
+    same(
+      wettedLoads(hull, pose, counted, t, about, undefined, drag),
+      referenceLoads(hull, pose, single, t, about, drag),
+      `drag at ${t}`,
+    );
     const cavity = [0.2, 1, 0.1];
     same(
       wettedLoads(hull, pose, counted, t, about, undefined, undefined, cavity),
@@ -279,11 +295,18 @@ test('wettedLoads gives the bits of the one-point-at-a-time sum, with and withou
       `cavity at ${t}`,
     );
     // Still water to the local surface when the sea gives no pressure.
-    same(wettedLoads(hull, pose, { elevation: single.elevation }, t, about), referenceLoads(hull, pose, { elevation: single.elevation }, t, about), `no pressure at ${t}`);
+    same(
+      wettedLoads(hull, pose, { elevation: single.elevation }, t, about),
+      referenceLoads(hull, pose, { elevation: single.elevation }, t, about),
+      `no pressure at ${t}`,
+    );
   }
   assert.equal(batches, 9, 'one batch a call');
   assert.equal(oneHeight, 0, 'no height asked a place at a time');
-  assert.ok(heightBatches >= 9 && heightBatches <= 27, `${heightBatches} height batches: the corners, then each secant step`);
+  assert.ok(
+    heightBatches >= 9 && heightBatches <= 27,
+    `${heightBatches} height batches: the corners, then each secant step`,
+  );
 });
 
 test("addSea asks the sea's batch once a call, for every quadrature point, and keeps the per-strip sum's bits", async () => {
@@ -302,9 +325,11 @@ test("addSea asks the sea's batch once a call, for every quadrature point, and k
   const batched = {
       density: sea.density,
       elevation: (x, z, time) => sea.elevation(x, z, time),
-      elevations: (p, count, time, out) => ((heightCalls++, (heightsAsked += count)), sea.elevations(p, count, time, out)),
+      elevations: (p, count, time, out) => (
+        heightCalls++, (heightsAsked += count), sea.elevations(p, count, time, out)
+      ),
       pressure: (x, y, z, time) => sea.pressure(x, y, z, time),
-      pressures: (p, count, time, out) => ((calls++, (asked += count)), sea.pressures(p, count, time, out)),
+      pressures: (p, count, time, out) => (calls++, (asked += count), sea.pressures(p, count, time, out)),
     },
     perPoint = {
       ...batched,
@@ -340,7 +365,8 @@ for (const [name, options] of Object.entries(seas))
       heights = new Float64Array(n);
     scalar.elevations(places, n, 17.5, heights);
     assert.deepEqual(Array.from(heights), level, 'TypeScript heights batch');
-    if (name.includes('odd')) assert.equal(scalar.waveCount % 2, 1, 'an odd count of waves leaves a last one to the scalar loop');
+    if (name.includes('odd'))
+      assert.equal(scalar.waveCount % 2, 1, 'an odd count of waves leaves a last one to the scalar loop');
     scalar.pressures(p, n, 17.5, out);
     assert.deepEqual(Array.from(out), expected);
     for (const threads of [1, 2, 4]) {
@@ -358,7 +384,10 @@ for (const [name, options] of Object.entries(seas))
       sea.elevations(places, n, 17.5, heights);
       assert.deepEqual(Array.from(heights), level, `${threads} participants, heights batch`);
       for (let i = 0; i < n; i += 7)
-        assert.ok(Object.is(sea.elevation(p[3 * i], p[3 * i + 2], 17.5), scalar.elevation(p[3 * i], p[3 * i + 2], 17.5)), `height ${i}`);
+        assert.ok(
+          Object.is(sea.elevation(p[3 * i], p[3 * i + 2], 17.5), scalar.elevation(p[3 * i], p[3 * i + 2], 17.5)),
+          `height ${i}`,
+        );
       assert.equal(sea.readNativeWork().points, 1);
       sea.pressures(p, n, 17.5, out);
       assert.equal(sea.readNativeWork().points, n, 'the whole batch is counted');

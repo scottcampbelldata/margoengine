@@ -26,7 +26,8 @@ function rig() {
 /** The share of the window's tiles drawn from loaded data this frame. */
 const coverage = (stream) => {
   let held = 0;
-  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) held += +stream.resident(stream.tile[0] + i, stream.tile[1] + j);
+  for (let j = 0; j < 4; j++)
+    for (let i = 0; i < 4; i++) held += +stream.resident(stream.tile[0] + i, stream.tile[1] + j);
   return held / 16;
 };
 

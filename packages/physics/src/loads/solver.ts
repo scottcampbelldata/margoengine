@@ -1635,7 +1635,8 @@ export class LoadSolver implements Solver<LoadParams> {
           torque[k]! += m * axis[k]!;
         }
       }
-      if (plate) this.plateLoad(b, plate, axesWorld, vr, w, mass, rho, submerged, wet, dt, force, torque, added, spinInertia);
+      if (plate)
+        this.plateLoad(b, plate, axesWorld, vr, w, mass, rho, submerged, wet, dt, force, torque, added, spinInertia);
     }
     const wind = this.wind;
     if (wind) {

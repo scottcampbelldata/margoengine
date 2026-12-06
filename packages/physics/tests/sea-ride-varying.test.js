@@ -62,7 +62,12 @@ test('ride stations: a deep wave against a ramp of current follows Longuet-Higgi
     blocking = -G / (4 * omega),
     U = (x) => (x <= 0 ? 0 : x >= L ? 1.2 * blocking : (1.2 * blocking * x) / L),
     stations = evenly(0, L, 65),
-    sea = new SpectralSea({ waves: lone(f, 0, a0), gravity: G, current: flowing((x) => [U(x), 0]), ride: { stations } }),
+    sea = new SpectralSea({
+      waves: lone(f, 0, a0),
+      gravity: G,
+      current: flowing((x) => [U(x), 0]),
+      ride: { stations },
+    }),
     out = new Float32Array(4),
     c0 = G / omega;
   let alive = 0;
@@ -97,7 +102,12 @@ test('ride stations: a wave grown by an opposing current is capped at the Miche 
     blocking = -G / (4 * omega),
     U = (x) => (x <= 0 ? 0 : (0.999 * blocking * Math.min(x, L)) / L),
     stations = evenly(0, L, 41),
-    sea = new SpectralSea({ waves: lone(f, 0, a0), gravity: G, current: flowing((x) => [U(x), 0]), ride: { stations } }),
+    sea = new SpectralSea({
+      waves: lone(f, 0, a0),
+      gravity: G,
+      current: flowing((x) => [U(x), 0]),
+      ride: { stations },
+    }),
     c0 = G / omega;
   let capped = 0;
   for (const s of stations) {
@@ -226,7 +236,14 @@ test('ride stations: the native kernel gives the TypeScript bits on every query'
   for (const options of [
     { waves: spectrum(2), current, ride, gravity: G },
     { waves: field, across: { min: [-1000, -1000], max: [1000, 1000], nodes: [3, 3] }, current, ride, gravity: G },
-    { waves: spectrum(2, { depth: 12, period: 7 }), current, ride, choppiness: 0.7, surfaceTension: 0.0735, gravity: G },
+    {
+      waves: spectrum(2, { depth: 12, period: 7 }),
+      current,
+      ride,
+      choppiness: 0.7,
+      surfaceTension: 0.0735,
+      gravity: G,
+    },
   ])
     for (const threads of [1, 2]) {
       const ts = new SpectralSea(options);

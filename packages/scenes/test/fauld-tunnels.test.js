@@ -106,7 +106,8 @@ test('fauld-tunnels: no fire of any state stands inside a casing stack or any ot
   // The stack itself is a solid of the fire state, at the measured place, and the heap now burns beside it.
   const stack = m.dressState('fire').solids.find((s) => s.name === 'stk_bayA2_61_1');
   assert.ok(stack, 'the casing stack is a solid');
-  for (const [k, v] of [60.1, -10.16, 0, 62.9, -8.77, 1.8].entries()) assert.ok(Math.abs(stack.box[k] - v) < 0.02, `${k}`);
+  for (const [k, v] of [60.1, -10.16, 0, 62.9, -8.77, 1.8].entries())
+    assert.ok(Math.abs(stack.box[k] - v) < 0.02, `${k}`);
   const heap = m.stateLights('fire').fires.find((f) => Math.hypot(f.at[0] - 61, f.at[1] + 9) < 1.5);
   assert.ok(heap, 'the heap of lamp0 still burns within 1.5 m of its lamp');
   assert.ok(!inside([...heap.at, heap.scale], stack.box), `the heap at ${heap.at} is out of the stack`);

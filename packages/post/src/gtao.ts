@@ -252,8 +252,15 @@ export class GTAO extends SSAO {
     return this.mipsOn ? withDepthMips(gtaoShader) : gtaoShader;
   }
   private mipsOn = false;
-  private mips?: { device: GPUDevice; texture: GPUTexture; passes: [GPUComputePipeline, GPUBindGroup, number, number][] };
-  protected override occluderSource(depthOnly: GPUTextureView, c: Extract<PassContext, { backend: 'webgpu' }>): GPUTextureView {
+  private mips?: {
+    device: GPUDevice;
+    texture: GPUTexture;
+    passes: [GPUComputePipeline, GPUBindGroup, number, number][];
+  };
+  protected override occluderSource(
+    depthOnly: GPUTextureView,
+    c: Extract<PassContext, { backend: 'webgpu' }>,
+  ): GPUTextureView {
     if (this.mips) retire(c.device, this.mips.texture);
     this.mips = undefined;
     if (!this.mipsOn) return depthOnly;
@@ -266,7 +273,10 @@ export class GTAO extends SSAO {
         usage: 0x04 | 0x08, // TEXTURE_BINDING | STORAGE_BINDING
       }),
       pipeline = (code: string) =>
-        d.createComputePipeline({ layout: 'auto', compute: { module: d.createShaderModule({ code }), entryPoint: 'main' } }),
+        d.createComputePipeline({
+          layout: 'auto',
+          compute: { module: d.createShaderModule({ code }), entryPoint: 'main' },
+        }),
       copy = pipeline(depthCopyShader),
       down = pipeline(depthDownShader),
       level = (k: number) => texture.createView({ baseMipLevel: k, mipLevelCount: 1 }),

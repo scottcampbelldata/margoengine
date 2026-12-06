@@ -13,7 +13,14 @@ const fixture = async (name) => {
 test('a file above 256 MiB is written as version 2 and reads back', () => {
   const big = new Uint8Array(257 * 1024 * 1024);
   big[big.length - 1] = 7;
-  const out = writeMargo({ a: 1 }, [{ type: 4, flags: 0, bytes: big }, { type: 4, flags: 0, bytes: new Uint8Array(4) }], 0),
+  const out = writeMargo(
+      { a: 1 },
+      [
+        { type: 4, flags: 0, bytes: big },
+        { type: 4, flags: 0, bytes: new Uint8Array(4) },
+      ],
+      0,
+    ),
     view = new DataView(out.buffer);
   assert.equal(view.getUint32(4, true), 2);
   assert.equal(view.getUint32(8, true) + view.getUint32(28, true) * 2 ** 32, out.length);
@@ -56,17 +63,14 @@ test('a JPEG image section is carried as JPEG and decodeMargo accepts it', async
       flags: s.flags,
       bytes: i + 1 === imageSection ? jpeg : s.bytes,
     })),
-    file = writeMargo(
-      { ...manifest, images: [{ section: imageSection, mimeType: 'image/jpeg' }] },
-      next,
-      0,
-    ),
+    file = writeMargo({ ...manifest, images: [{ section: imageSection, mimeType: 'image/jpeg' }] }, next, 0),
     decoded = decodeMargo(file);
   assert.deepEqual([...decoded.images[0]], [...jpeg], 'JPEG bytes pass through unchanged');
   const bad = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xd9]);
   next[imageSection - 1].bytes = bad;
   assert.throws(
-    () => decodeMargo(writeMargo({ ...manifest, images: [{ section: imageSection, mimeType: 'image/jpeg' }] }, next, 0)),
+    () =>
+      decodeMargo(writeMargo({ ...manifest, images: [{ section: imageSection, mimeType: 'image/jpeg' }] }, next, 0)),
     /JPEG/,
   );
 });

@@ -50,13 +50,19 @@ function harness(options) {
   probes.addCapture({
     name: 'eye',
     registerPasses: (graph) =>
-      graph.add({ name: 'eye:draw', order: 4, execute: (c) => faces.push([[...c.camera.position], [...c.camera.target], [...c.camera.up]]) }),
+      graph.add({
+        name: 'eye:draw',
+        order: 4,
+        execute: (c) => faces.push([[...c.camera.position], [...c.camera.target], [...c.camera.up]]),
+      }),
   });
   return { probes, render, faces };
 }
 const near = (a, b) => a.every((x, i) => Math.abs(x - b[i]) < 1e-5);
 const frameWrites = (log) =>
-  log.filter((e) => e[0] === 'writeBuffer' && e[2] === FRAME_OFFSET).map((e) => new Float32Array(Uint8Array.from(Buffer.from(e[3], 'hex')).buffer));
+  log
+    .filter((e) => e[0] === 'writeBuffer' && e[2] === FRAME_OFFSET)
+    .map((e) => new Float32Array(Uint8Array.from(Buffer.from(e[3], 'hex')).buffer));
 
 test('a followed node carries the capture: eye and face axes in world space', () => {
   const node = { matrix: turned() },
@@ -92,12 +98,22 @@ test('the shaders get the world-to-frame matrix, again when the node moves, and 
   writes = frameWrites(h.render());
   assert.equal(writes.length, 1, 'a moved node uploads its frame');
   const m2 = writes[0];
-  assert.ok(near([0, 1, 2].map((a) => m2[a] * 30 + m2[4 + a] * 1 + m2[8 + a] * 4 + m2[12 + a]), [1, 1, 0]));
+  assert.ok(
+    near(
+      [0, 1, 2].map((a) => m2[a] * 30 + m2[4 + a] * 1 + m2[8 + a] * 4 + m2[12 + a]),
+      [1, 1, 0],
+    ),
+  );
 });
 
 test('irradianceAt reads the volume in the followed frame', async () => {
   const node = { matrix: turned() },
-    h = harness({ follow: node, reflections: [], live: undefined, volume: { min: [-2, 0, -2], max: [2, 3, 2], counts: [1, 1, 1], sh: 1, resolution: 8 } });
+    h = harness({
+      follow: node,
+      reflections: [],
+      live: undefined,
+      volume: { min: [-2, 0, -2], max: [2, 3, 2], counts: [1, 1, 1], sh: 1, resolution: 8 },
+    });
   h.render();
   // A baked probe of flat irradiance 1 (L1, DC term only: 1 / 0.282094792 in float16).
   const half = (x) => {
@@ -112,8 +128,18 @@ test('irradianceAt reads the volume in the followed frame', async () => {
 });
 
 test('follow is checked', () => {
-  assert.throws(() => new LightProbes({ reflections: [{ position: [0, 1, 0], min: [-1, 0, -1], max: [1, 2, 1] }], follow: {} }), TypeError);
-  assert.throws(() => new LightProbes({ reflections: [{ position: [0, 1, 0], min: [-1, 0, -1], max: [1, 2, 1] }], follow: { matrix: [1, 0, 0] } }), TypeError);
+  assert.throws(
+    () => new LightProbes({ reflections: [{ position: [0, 1, 0], min: [-1, 0, -1], max: [1, 2, 1] }], follow: {} }),
+    TypeError,
+  );
+  assert.throws(
+    () =>
+      new LightProbes({
+        reflections: [{ position: [0, 1, 0], min: [-1, 0, -1], max: [1, 2, 1] }],
+        follow: { matrix: [1, 0, 0] },
+      }),
+    TypeError,
+  );
 });
 
 test('add(model, {capture: false}) lights a model without drawing it into the captures', () => {

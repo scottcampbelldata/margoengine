@@ -1,5 +1,10 @@
 import { TerrainBed } from '@margoengine/physics/earth';
-import { FORCING_WORDS, ShallowWaterSolver, SURFACE_WATER_FIELD, SURFACE_WATER_FORCING_FIELD } from '@margoengine/physics/hydro';
+import {
+  FORCING_WORDS,
+  ShallowWaterSolver,
+  SURFACE_WATER_FIELD,
+  SURFACE_WATER_FORCING_FIELD,
+} from '@margoengine/physics/hydro';
 import { StormVortex, VortexForcing } from '@margoengine/physics/vortices';
 import { PhysicsWorld, regionWords, worldMemory } from '@margoengine/physics/world';
 
@@ -10,9 +15,8 @@ const radii = { cyclone: 30000, tornado: 120, waterspout: 35, dustDevil: 8, fire
 
 export async function followVortexWater(kind, nx, nz, threads, windStress = true, shared = threads > 1) {
   const loading = { id: 'natural-vortex-forcing', water: true };
-  using forcing = threads === 0
-    ? new VortexForcing(loading.id, loading)
-    : await VortexForcing.load({ ...loading, threads });
+  using forcing =
+    threads === 0 ? new VortexForcing(loading.id, loading) : await VortexForcing.load({ ...loading, threads });
   const memory = worldMemory(shared);
   const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, memory, cellSize: 4096 });
   const radius = radii[kind];
@@ -34,24 +38,35 @@ export async function followVortexWater(kind, nx, nz, threads, windStress = true
     secondary: { radius: 1.64 * radius, width: 0.17 * radius, strength: 0.66 },
   });
   world
-    .add(terrain, { ...grid, elevations: (x) => (x > width * 0.22 ? 5 : 0.02 * x / width) }, initialCell)
-    .add(water, {
-      bed: terrain.bed,
-      depth: (x, z) => (x > width * 0.25 ? 0 : 2.4 + 0.12 * z / depth),
-      roughness: 0,
-    }, initialCell)
-    .add(forcing, {
-      vortex,
-      probes: [[-radius, 10, 0], [radius, 11, 0.2 * radius]],
-      water: {
-        width: nx,
-        depth: nz,
-        spacing: [dx, dz],
-        origin: [(dx - width) / 2, (dz - depth) / 2],
-        level: 1.25,
-        windStress,
+    .add(terrain, { ...grid, elevations: (x) => (x > width * 0.22 ? 5 : (0.02 * x) / width) }, initialCell)
+    .add(
+      water,
+      {
+        bed: terrain.bed,
+        depth: (x, z) => (x > width * 0.25 ? 0 : 2.4 + (0.12 * z) / depth),
+        roughness: 0,
       },
-    }, initialCell)
+      initialCell,
+    )
+    .add(
+      forcing,
+      {
+        vortex,
+        probes: [
+          [-radius, 10, 0],
+          [radius, 11, 0.2 * radius],
+        ],
+        water: {
+          width: nx,
+          depth: nz,
+          spacing: [dx, dz],
+          origin: [(dx - width) / 2, (dz - depth) / 2],
+          level: 1.25,
+          windStress,
+        },
+      },
+      initialCell,
+    )
     .couple([water.id, forcing.id], 'staggered');
   world.advance(1);
   const baseline = world.takeSnapshot();

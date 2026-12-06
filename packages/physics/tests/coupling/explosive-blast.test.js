@@ -64,10 +64,7 @@ test('a box loads on its faces as face-load.ts loads each: the front reflected, 
   assert.ok(blast.counts.loads >= 1);
   const pushed = loads.reduce((a, j) => a + j[0], 0);
   // The breakable target took each step's impulse on the box as it went: together the box's momentum.
-  assert.ok(
-    Math.abs(pushed - v[0] * 1e4) < 1e-4 * scale,
-    `the breakable target took ${pushed} against ${v[0] * 1e4}`,
-  );
+  assert.ok(Math.abs(pushed - v[0] * 1e4) < 1e-4 * scale, `the breakable target took ${pushed} against ${v[0] * 1e4}`);
   // The overpressure at a point: zero before the shock, the Friedlander value after.
   const at = [0, 0, 30];
   const p30 = blastAt(energy, 30, {}, true);
@@ -152,14 +149,21 @@ test('the blast publishes its load over the ground once a charge goes off, as gr
   world.advance(5);
   // After: each cell as groundLoad gives it from the explosions row.
   const budget = energyBudget(chargeEnergy(1), 0),
-    expected = groundLoad([{ position: charge.position, time: charge.time, air: budget.air, ground: budget.ground }], grid, height);
+    expected = groundLoad(
+      [{ position: charge.position, time: charge.time, air: budget.air, ground: budget.ground }],
+      grid,
+      height,
+    );
   for (const [x, z] of [
     [5, 5],
     [-45, 35],
     [25, -15],
   ]) {
     const c = Math.floor((x + 50) / 10) + 10 * Math.floor((z + 50) / 10);
-    assert.deepEqual(blast.groundLoadAt(x, z), Array.from(expected.subarray(c * GROUND_LOAD_WORDS, (c + 1) * GROUND_LOAD_WORDS)));
+    assert.deepEqual(
+      blast.groundLoadAt(x, z),
+      Array.from(expected.subarray(c * GROUND_LOAD_WORDS, (c + 1) * GROUND_LOAD_WORDS)),
+    );
   }
   assert.ok(blast.groundLoadAt(5, 5)[1] > 0 && blast.groundLoadAt(5, 5)[3] > charge.time);
   assert.equal(blast.groundLoadAt(60, 0), null);

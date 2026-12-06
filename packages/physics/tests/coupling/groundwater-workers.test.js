@@ -23,32 +23,42 @@ function checkWork(receipt, nx, nz, threads) {
   }
 }
 
-for (const [nx, nz] of [[17, 13], [23, 17]]) {
-  test('HYDRO-06 native anisotropic assembly and signed recharge replay agree on ' + nx + '×' + nz + ' cells', async () => {
-    const baseline = await followGroundwater(nx, nz, 1);
-    const { state, work } = baseline.accepted;
-    assert.equal(baseline.replay.state.snapshot.hash, state.snapshot.hash);
-    assert.deepEqual(baseline.replay, baseline.accepted);
-    const { storage, recharge, boundaryIn, boundaryOut, spring, seepage } = state.budget;
-    assert.ok(spring > 0 && seepage > 0 && boundaryIn > 0 && boundaryOut > 0 && recharge > 0);
-    assert.ok(state.wet.thickness > 0, 'recharge wets the initially dry head row');
-    assert.ok(state.ports['groundwater:springs'].words.some((q) => q > 0));
-    assert.ok(state.ports['groundwater:seepage'].words.some((q) => q > 0));
-    for (const port of Object.values(state.ports)) assert.deepEqual(port.cell, expectedCell);
-    const totalInput = state.initialStorage + recharge + boundaryIn;
-    const accounted = storage + boundaryOut + spring + seepage;
-    assert.ok(Math.abs(accounted - totalInput) < 7 * nx * nz * 32 * Number.EPSILON * totalInput);
-    for (const [threads, shared] of [[1, true], [2, true], [4, true]]) {
-      const actual = await followGroundwater(nx, nz, threads, shared);
-      assert.equal(actual.accepted.state.snapshot.hash, state.snapshot.hash);
-      assert.deepEqual(actual.accepted.state, state);
-      assert.deepEqual(actual.replay, actual.accepted);
-      for (const [i, receipt] of actual.accepted.work.entries()) {
-        checkWork(receipt, nx, nz, threads);
-        assert.equal(receipt.initialActiveSprings, work[i].initialActiveSprings);
+for (const [nx, nz] of [
+  [17, 13],
+  [23, 17],
+]) {
+  test(
+    'HYDRO-06 native anisotropic assembly and signed recharge replay agree on ' + nx + '×' + nz + ' cells',
+    async () => {
+      const baseline = await followGroundwater(nx, nz, 1);
+      const { state, work } = baseline.accepted;
+      assert.equal(baseline.replay.state.snapshot.hash, state.snapshot.hash);
+      assert.deepEqual(baseline.replay, baseline.accepted);
+      const { storage, recharge, boundaryIn, boundaryOut, spring, seepage } = state.budget;
+      assert.ok(spring > 0 && seepage > 0 && boundaryIn > 0 && boundaryOut > 0 && recharge > 0);
+      assert.ok(state.wet.thickness > 0, 'recharge wets the initially dry head row');
+      assert.ok(state.ports['groundwater:springs'].words.some((q) => q > 0));
+      assert.ok(state.ports['groundwater:seepage'].words.some((q) => q > 0));
+      for (const port of Object.values(state.ports)) assert.deepEqual(port.cell, expectedCell);
+      const totalInput = state.initialStorage + recharge + boundaryIn;
+      const accounted = storage + boundaryOut + spring + seepage;
+      assert.ok(Math.abs(accounted - totalInput) < 7 * nx * nz * 32 * Number.EPSILON * totalInput);
+      for (const [threads, shared] of [
+        [1, true],
+        [2, true],
+        [4, true],
+      ]) {
+        const actual = await followGroundwater(nx, nz, threads, shared);
+        assert.equal(actual.accepted.state.snapshot.hash, state.snapshot.hash);
+        assert.deepEqual(actual.accepted.state, state);
+        assert.deepEqual(actual.replay, actual.accepted);
+        for (const [i, receipt] of actual.accepted.work.entries()) {
+          checkWork(receipt, nx, nz, threads);
+          assert.equal(receipt.initialActiveSprings, work[i].initialActiveSprings);
+        }
       }
-    }
-  });
+    },
+  );
 }
 
 test('HYDRO-06 validates native options and reports empty worker ranges on a single aquifer cell', async () => {

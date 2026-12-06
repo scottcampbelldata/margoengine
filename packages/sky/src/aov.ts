@@ -43,7 +43,9 @@ export function fogInputCapture(): FogInputCapture {
     keep(c: Context) {
       const target = sceneTarget(c);
       if (!target)
-        throw new RangeError('Sky fog keepInput needs a scene capture: a PostStack or another effect that captures the scene.');
+        throw new RangeError(
+          'Sky fog keepInput needs a scene capture: a PostStack or another effect that captures the scene.',
+        );
       // The capture's own 1x colour is left as it is (passes after the fog may read it); `input` takes a resolve of
       // the 4x samples, or with one sample a copy of the colour.
       const source: GPUTexture = target.resolvedColor;
@@ -60,7 +62,9 @@ export function fogInputCapture(): FogInputCapture {
       if (target.samples !== 1) {
         c.encoder
           .beginRenderPass({
-            colorAttachments: [{ view: target.color, resolveTarget: out.createView(), loadOp: 'load', storeOp: 'store' }],
+            colorAttachments: [
+              { view: target.color, resolveTarget: out.createView(), loadOp: 'load', storeOp: 'store' },
+            ],
           })
           .end();
         return;

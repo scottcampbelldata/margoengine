@@ -230,7 +230,8 @@ export function layered(options: LayeredOptions = {}): LayeredFeature {
     const surface = under === 'vertex' ? 'margoUnder' : row(layers.length * rowsPerLayer + (detail ? 1 : 0));
     body += `  s.base=vec4f(mix(${surface}.rgb,s.base.rgb,s.base.a),${surface}.a);
 `;
-    if (under === 'vertex') body = `  let margoUnder=s.base;
+    if (under === 'vertex')
+      body = `  let margoUnder=s.base;
 ${body}`;
   }
   if (detail) {

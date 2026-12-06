@@ -92,7 +92,11 @@ try {
   // Under a sky that draws the load the fog takes the sky's own radiance toward each ray (KB-SKY-HAZEHORIZON1), so the
   // drive writes no fog colour there and the smoke's colour is the layer's glow the sky draws (`scatteredLight`,
   // KB-AIR-SKYLIGHT1); KB-WEATHER-SETTINGSFOG1: the check read the fog colour that change removed.
-  assert.equal(smoke.colors.black, null, `a sky that draws the load takes no fog colour: ${JSON.stringify(smoke.colors)}`);
+  assert.equal(
+    smoke.colors.black,
+    null,
+    `a sky that draws the load takes no fog colour: ${JSON.stringify(smoke.colors)}`,
+  );
   assert.ok(
     smoke.skyLights.black && smoke.skyLights.black[0] > smoke.skyLights.black[2],
     `a black day lights the sky a grey brown glow: ${JSON.stringify(smoke.skyLights)}`,

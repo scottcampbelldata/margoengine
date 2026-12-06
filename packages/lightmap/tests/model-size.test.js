@@ -17,7 +17,10 @@ const quad = (node, x, z, w, d, instances) => ({
   },
   ...(instances ? { instances } : {}),
 });
-const model = (extras = {}) => ({ asset: { doc: { nodes: [{ name: 'n0', extras }, { name: 'n1' }, { name: 'n2' }] } }, primitives: [] });
+const model = (extras = {}) => ({
+  asset: { doc: { nodes: [{ name: 'n0', extras }, { name: 'n1' }, { name: 'n2' }] } },
+  primitives: [],
+});
 
 test('lightmapSize takes the asset hint, else the area at the texel density, a power of two within its bounds', () => {
   // 100 m^2 at 2 texels a metre: 10 m x 2 = 20 -> 32, held to the 128 floor.
@@ -38,7 +41,16 @@ test('bakeOccluders keeps near meshes, expands instanced copies where they stand
   const near = quad(1, 20, 0, 5, 5);
   const far = quad(2, 5000, 5000, 5, 5);
   // Two copies of a 1 m quad: one 3 m east of the target, one 2 km off; a copy within reach brings the record in.
-  const benches = quad(3, 0, 0, 1, 1, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2000, 0, 0, 1]));
+  const benches = quad(
+    3,
+    0,
+    0,
+    1,
+    1,
+    new Float32Array([
+      1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2000, 0, 0, 1,
+    ]),
+  );
   const { occluders, centre, half } = bakeOccluders([target, near, far, benches], target, { near: 300, margin: 60 });
   assert.deepEqual(centre, [5, 5]);
   assert.equal(half, 65);

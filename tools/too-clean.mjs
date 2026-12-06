@@ -15,7 +15,13 @@ import { pathToFileURL } from 'node:url';
 import { parseAssetManifest } from '@margoengine/scenes/library';
 import { wearFindings } from '@margoengine/vehicles/wear';
 
-const COMPONENTS = { 5120: [Int8Array, 127], 5121: [Uint8Array, 255], 5122: [Int16Array, 32767], 5123: [Uint16Array, 65535], 5126: [Float32Array, 1] };
+const COMPONENTS = {
+  5120: [Int8Array, 127],
+  5121: [Uint8Array, 255],
+  5122: [Int16Array, 32767],
+  5123: [Uint16Array, 65535],
+  5126: [Float32Array, 1],
+};
 const WIDTH = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
 
 /** The JSON and BIN chunks of a .glb. */
@@ -26,7 +32,10 @@ export function splitGlb(bytes) {
   const jsonLength = view.getUint32(12, true),
     json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength)));
   const at = 20 + jsonLength,
-    bin = at + 8 <= bytes.length && view.getUint32(at + 4, true) === 0x004e4942 ? bytes.subarray(at + 8, at + 8 + view.getUint32(at, true)) : undefined;
+    bin =
+      at + 8 <= bytes.length && view.getUint32(at + 4, true) === 0x004e4942
+        ? bytes.subarray(at + 8, at + 8 + view.getUint32(at, true))
+        : undefined;
   return { json, bin };
 }
 
@@ -51,7 +60,11 @@ export function lod0Masks({ json, bin }) {
         start = (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0),
         data = new DataView(bin.buffer, bin.byteOffset, bin.byteLength),
         masks = new Float32Array(accessor.count * 4);
-      const read = { 1: (o) => data.getUint8(o), 2: (o) => data.getUint16(o, true), 4: (o) => data.getFloat32(o, true) }[size];
+      const read = {
+        1: (o) => data.getUint8(o),
+        2: (o) => data.getUint16(o, true),
+        4: (o) => data.getFloat32(o, true),
+      }[size];
       for (let i = 0; i < accessor.count; i++)
         for (let c = 0; c < 4; c++) masks[i * 4 + c] = c < width ? read(start + i * stride + c * size) / max : 1;
       out.push(masks);
@@ -101,7 +114,8 @@ export async function checkTooClean(inputs) {
           manifest = parseAssetManifest(raw, folder),
           masks = [];
         for (const part of manifest.parts) {
-          if (!/\.glb$/i.test(part)) throw new TypeError(`part ${part} is not a .glb; the gate reads wear masks from glTF binaries`);
+          if (!/\.glb$/i.test(part))
+            throw new TypeError(`part ${part} is not a .glb; the gate reads wear masks from glTF binaries`);
           masks.push(...lod0Masks(splitGlb(new Uint8Array(await readFile(part)))));
         }
         assets.push({ id: manifest.id, record: raw.imperfections, masks: masks.filter((m) => m.length) });

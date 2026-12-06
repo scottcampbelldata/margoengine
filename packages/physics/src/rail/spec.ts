@@ -83,10 +83,13 @@ export const RAIL_SPEC_VALUES: Readonly<Record<string, string>> = Object.freeze(
 export type RailSpecError = MargoError & { readonly vehicle: string; readonly field: string };
 
 const refuse = (vehicle: string, field: string, problem: string): RailSpecError =>
-  Object.assign(new MargoError('state', `Rail spec ${vehicle ? `vehicle "${vehicle}"` : 'file'} value "${field}": ${problem}`), {
-    vehicle,
-    field,
-  });
+  Object.assign(
+    new MargoError('state', `Rail spec ${vehicle ? `vehicle "${vehicle}"` : 'file'} value "${field}": ${problem}`),
+    {
+      vehicle,
+      field,
+    },
+  );
 
 /** A read spec file: its vehicles, how many values are only `typical`, and each vehicle's RailCarSpec. */
 export interface RailSpec {
@@ -103,9 +106,17 @@ export interface RailSpec {
 function checkValue(file: RailSpecFile, vehicle: string, field: string, v: RailSpecValue | undefined): RailSpecValue {
   if (!v || typeof v !== 'object') throw refuse(vehicle, field, 'give it as { value, unit, kind, source }.');
   if (!KINDS.includes(v.kind))
-    throw refuse(vehicle, field, `no source kind; give "kind" as ${KINDS.join(', ')} (a value with none is never used).`);
+    throw refuse(
+      vehicle,
+      field,
+      `no source kind; give "kind" as ${KINDS.join(', ')} (a value with none is never used).`,
+    );
   if (v.kind === 'assumed' && !(typeof v.assumed === 'string' && v.assumed.trim()))
-    throw refuse(vehicle, field, 'an assumed value needs its reasoning in "assumed" (what it is scaled or derived from).');
+    throw refuse(
+      vehicle,
+      field,
+      'an assumed value needs its reasoning in "assumed" (what it is scaled or derived from).',
+    );
   const ids = v.source !== undefined ? [v.source] : (v.from ?? (v.kind === 'assumed' ? [] : undefined));
   if (!Array.isArray(ids) || (!ids.length && v.kind !== 'assumed'))
     throw refuse(vehicle, field, 'no source; name a "source" id, or "from" ids with the "derived" working.');
@@ -129,17 +140,28 @@ export function readRailSpec(json: unknown): RailSpec {
   const file = json as RailSpecFile;
   if (file?.format !== 'margo-rail-spec')
     throw new MargoError('state', 'Give readRailSpec a margo-rail-spec file (its "format" is "margo-rail-spec").');
-  if (file.version !== 2) throw new MargoError('state', `Rail spec version ${String(file.version)} is not read; write version 2.`);
-  if (!file.sources || typeof file.sources !== 'object') throw new MargoError('state', 'Give the rail spec file its "sources".');
+  if (file.version !== 2)
+    throw new MargoError('state', `Rail spec version ${String(file.version)} is not read; write version 2.`);
+  if (!file.sources || typeof file.sources !== 'object')
+    throw new MargoError('state', 'Give the rail spec file its "sources".');
   if (!file.vehicles || typeof file.vehicles !== 'object' || !Object.keys(file.vehicles).length)
     throw new MargoError('state', 'Give the rail spec file one or more "vehicles".');
   const gauge = checkValue(file, '', 'gauge', file.gauge);
-  if (!(typeof gauge.value === 'string' ? Object.hasOwn(RAIL_GAUGES, gauge.value) : finite(gauge.value) && (gauge.value as number) > 0))
-    throw refuse('', 'gauge', `give a named gauge (${Object.keys(RAIL_GAUGES).join(', ')}) or metres between the wheel contact centres.`);
+  if (
+    !(typeof gauge.value === 'string'
+      ? Object.hasOwn(RAIL_GAUGES, gauge.value)
+      : finite(gauge.value) && (gauge.value as number) > 0)
+  )
+    throw refuse(
+      '',
+      'gauge',
+      `give a named gauge (${Object.keys(RAIL_GAUGES).join(', ')}) or metres between the wheel contact centres.`,
+    );
   const count = { measured: 0, geometry: 0, typical: 0, assumed: 0 };
   count[gauge.kind]++;
   for (const [name, vehicle] of Object.entries(file.vehicles)) {
-    if (!vehicle?.values || typeof vehicle.values !== 'object') throw refuse(name, 'values', 'give the vehicle its "values".');
+    if (!vehicle?.values || typeof vehicle.values !== 'object')
+      throw refuse(name, 'values', 'give the vehicle its "values".');
     for (const [field, v] of Object.entries(vehicle.values)) count[checkValue(file, name, field, v).kind]++;
   }
   return {
@@ -158,10 +180,25 @@ function carSpec(file: RailSpecFile, vehicle: string): Omit<RailCarSpec, 'track'
   const get = (field: string): number | readonly number[] => {
     const v = entry.values[field];
     if (v === undefined)
-      throw refuse(vehicle, field, missing.has(field) ? 'listed as missing: no source gives it yet.' : 'absent; every needed value is given, never defaulted.');
-    if (v.unit !== RAIL_SPEC_VALUES[field]) throw refuse(vehicle, field, `unit "${v.unit}", expected "${RAIL_SPEC_VALUES[field]}".`);
-    const ok = field === 'bogiePivots' ? Array.isArray(v.value) && v.value.length >= 2 && v.value.every(finite) : finite(v.value);
-    if (!ok) throw refuse(vehicle, field, field === 'bogiePivots' ? 'give two or more pivot positions, m.' : 'give a finite number.');
+      throw refuse(
+        vehicle,
+        field,
+        missing.has(field)
+          ? 'listed as missing: no source gives it yet.'
+          : 'absent; every needed value is given, never defaulted.',
+      );
+    if (v.unit !== RAIL_SPEC_VALUES[field])
+      throw refuse(vehicle, field, `unit "${v.unit}", expected "${RAIL_SPEC_VALUES[field]}".`);
+    const ok =
+      field === 'bogiePivots'
+        ? Array.isArray(v.value) && v.value.length >= 2 && v.value.every(finite)
+        : finite(v.value);
+    if (!ok)
+      throw refuse(
+        vehicle,
+        field,
+        field === 'bogiePivots' ? 'give two or more pivot positions, m.' : 'give a finite number.',
+      );
     return v.value as number | readonly number[];
   };
   const num = (field: string) => get(field) as number;
@@ -174,7 +211,16 @@ function carSpec(file: RailSpecFile, vehicle: string): Omit<RailCarSpec, 'track'
   };
   const bogieMass = num('bogieMass');
   const pivots = get('bogiePivots') as readonly number[];
-  consistent(entry, vehicle, num('sprungMass'), bogieMass, axle.mass, pivots.length, num('primaryStiffness'), num('secondaryStiffness'));
+  consistent(
+    entry,
+    vehicle,
+    num('sprungMass'),
+    bogieMass,
+    axle.mass,
+    pivots.length,
+    num('primaryStiffness'),
+    num('secondaryStiffness'),
+  );
   return {
     mass: num('sprungMass'),
     gauge: file.gauge.value as number | RailGauge,
@@ -215,7 +261,11 @@ function consistent(
   for (const total of ['serviceMass', 'tareMass']) {
     const t = entry.values[total];
     if (t && typeof t.value === 'number' && Math.abs(parts - t.value) > 1e-3 * t.value)
-      throw refuse(vehicle, 'sprungMass', `body, bogies and wheelsets sum to ${parts} kg, not the ${total} of ${t.value} kg.`);
+      throw refuse(
+        vehicle,
+        'sprungMass',
+        `body, bogies and wheelsets sum to ${parts} kg, not the ${total} of ${t.value} kg.`,
+      );
   }
   const limit = entry.values.axleLoad;
   if (limit && typeof limit.value === 'number' && parts / (2 * bogies) > limit.value * 1.001)
@@ -224,5 +274,9 @@ function consistent(
   const k = (bogies * ks * 2 * kp) / (ks + 2 * kp); // float division: springs in series
   const f = Math.sqrt(k / sprung) / (2 * Math.PI); // float division: undamped natural frequency
   if (!(f >= RAIL_BOUNCE_BAND[0] && f <= RAIL_BOUNCE_BAND[1]))
-    throw refuse(vehicle, 'secondaryStiffness', `the body bounces at ${f.toFixed(2)} Hz, outside ${RAIL_BOUNCE_BAND.join(' to ')} Hz for a rail vehicle.`);
+    throw refuse(
+      vehicle,
+      'secondaryStiffness',
+      `the body bounces at ${f.toFixed(2)} Hz, outside ${RAIL_BOUNCE_BAND.join(' to ')} Hz for a rail vehicle.`,
+    );
 }

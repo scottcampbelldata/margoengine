@@ -93,7 +93,9 @@ const directed = (members) => ({
 
 test('LIFE-04 direct: a noisy, directed school replays at 24, 30 and 60 fps and through snapshot restore', async () => {
   const members = shoal(32);
-  const worlds = await Promise.all(Array.from({ length: 5 }, (_, i) => world(directed(members), {}, { num: i < 3 ? [24, 30, 60][i] : 24, den: 1 })));
+  const worlds = await Promise.all(
+    Array.from({ length: 5 }, (_, i) => world(directed(members), {}, { num: i < 3 ? [24, 30, 60][i] : 24, den: 1 })),
+  );
   const byRate = new Map(worlds.slice(0, 3).map((each, i) => [[24, 30, 60][i], each.world]));
   frameRateIndependent((fps) => byRate.get(fps.num), { seconds: 2 });
   const rest = worlds.slice(3).map((each) => each.world);
@@ -124,7 +126,10 @@ test('LIFE-04 direct: a placed target draws the school and a startle spreads it,
 
   // A startle at the centre of the shoal: the members move apart faster than the undirected school does.
   const centre = [0, 0, 0.5];
-  const startled = await world({ members, events: [{ time: 0, duration: 1, position: centre, radius: 6, weight: -4 }] });
+  const startled = await world({
+    members,
+    events: [{ time: 0, duration: 1, position: centre, radius: 6, weight: -4 }],
+  });
   const calm = await world({ members });
   startled.world.advance(60);
   calm.world.advance(60);
@@ -175,7 +180,14 @@ test('LIFE-04 direct: the instance matrix is a rotation with +Z along the veloci
     const [r, u, f] = [m.slice(0, 3), m.slice(4, 7), m.slice(8, 11)];
     const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     const speed = Math.hypot(...member.velocity);
-    for (const [a, b, want] of [[r, r, 1], [u, u, 1], [f, f, 1], [r, u, 0], [r, f, 0], [u, f, 0]])
+    for (const [a, b, want] of [
+      [r, r, 1],
+      [u, u, 1],
+      [f, f, 1],
+      [r, u, 0],
+      [r, f, 0],
+      [u, f, 0],
+    ])
       assert.ok(Math.abs(dot(a, b) - want) <= 1e-12, 'orthonormal, row ' + row);
     assert.ok(Math.abs(dot(f, member.velocity) - speed) <= 1e-12 * speed, 'forward is the heading');
     // Right-handed: right x up = forward.
@@ -200,7 +212,16 @@ test('LIFE-04 direct: poses feed engine.writePoses, turning a model nose onto ea
     return v.map((value, i) => value + 2 * w * c[i] + 2 * cc[i]);
   };
   // A model whose nose is -X and back +Y, as the coral garden's fish.
-  for (const [model, nose] of [[[0, 0, 0, 1], [0, 0, 1]], [[0, Math.SQRT1_2, 0, Math.SQRT1_2], [-1, 0, 0]]]) {
+  for (const [model, nose] of [
+    [
+      [0, 0, 0, 1],
+      [0, 0, 1],
+    ],
+    [
+      [0, Math.SQRT1_2, 0, Math.SQRT1_2],
+      [-1, 0, 0],
+    ],
+  ]) {
     const poses = school.poses(new Array(members.length * 7), model);
     for (const [row, member] of members.entries()) {
       const q = poses.slice(row * 7 + 3, row * 7 + 7);
@@ -216,6 +237,12 @@ test('LIFE-04 direct: poses feed engine.writePoses, turning a model nose onto ea
       }
     }
   }
-  assert.throws(() => school.poses(undefined, [0, 0, 0, 2]), (error) => error.code === 'unsupported');
-  assert.throws(() => school.poses(new Float32Array(7)), (error) => error.code === 'unsupported');
+  assert.throws(
+    () => school.poses(undefined, [0, 0, 0, 2]),
+    (error) => error.code === 'unsupported',
+  );
+  assert.throws(
+    () => school.poses(new Float32Array(7)),
+    (error) => error.code === 'unsupported',
+  );
 });

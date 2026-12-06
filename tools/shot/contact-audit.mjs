@@ -44,8 +44,17 @@ function inertDevice() {
       apply: () => inert(),
     });
   return new Proxy(
-    { limits: { maxBufferSize: 2 ** 31, maxStorageBufferBindingSize: 2 ** 30, maxTextureDimension2D: 8192, maxComputeWorkgroupsPerDimension: 65535 },
-      features: new Set(), lost: new Promise(() => {}), queue: inert() },
+    {
+      limits: {
+        maxBufferSize: 2 ** 31,
+        maxStorageBufferBindingSize: 2 ** 30,
+        maxTextureDimension2D: 8192,
+        maxComputeWorkgroupsPerDimension: 65535,
+      },
+      features: new Set(),
+      lost: new Promise(() => {}),
+      queue: inert(),
+    },
     { get: (target, key) => (key in target ? target[key] : inert()) },
   );
 }
@@ -60,7 +69,9 @@ function readModel(file) {
     return { doc, buffers: [new Uint8Array(bytes.buffer, bytes.byteOffset + 28 + jsonLength, binLength)] };
   }
   const doc = JSON.parse(bytes.toString('utf8'));
-  const buffers = (doc.buffers ?? []).map((b) => new Uint8Array(readFileSync(new URL(b.uri, pathToFileURL(dirname(file) + '/')))));
+  const buffers = (doc.buffers ?? []).map(
+    (b) => new Uint8Array(readFileSync(new URL(b.uri, pathToFileURL(dirname(file) + '/')))),
+  );
   return { doc, buffers };
 }
 
@@ -74,17 +85,41 @@ export function placement(values) {
     return { position: v.slice(0, 3), quaternion: [0, Math.sin(half), 0, Math.cos(half)] };
   }
   // Rigid only: unit, orthogonal, right-handed columns (a scaled or sheared placement would misplace every contact).
-  const c = [0, 4, 8].map((o) => v.slice(o, o + 3)), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const det = dot(c[0], [c[1][1] * c[2][2] - c[1][2] * c[2][1], c[1][2] * c[2][0] - c[1][0] * c[2][2], c[1][0] * c[2][1] - c[1][1] * c[2][0]]);
-  if (c.some((a, i) => c.some((b, j) => Math.abs(dot(a, b) - (i === j)) > 1e-4)) || Math.abs(det - 1) > 1e-4 || v[3] || v[7] || v[11] || v[15] !== 1)
+  const c = [0, 4, 8].map((o) => v.slice(o, o + 3)),
+    dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const det = dot(c[0], [
+    c[1][1] * c[2][2] - c[1][2] * c[2][1],
+    c[1][2] * c[2][0] - c[1][0] * c[2][2],
+    c[1][0] * c[2][1] - c[1][1] * c[2][0],
+  ]);
+  if (
+    c.some((a, i) => c.some((b, j) => Math.abs(dot(a, b) - (i === j)) > 1e-4)) ||
+    Math.abs(det - 1) > 1e-4 ||
+    v[3] ||
+    v[7] ||
+    v[11] ||
+    v[15] !== 1
+  )
     throw TypeError('A 4x4 placement must be rigid (rotation and translation only)');
   // Rotation matrix to quaternion (Shoemake, "Animating rotation with quaternion curves", SIGGRAPH 1985).
-  const [m00, m10, m20] = c[0], [m01, m11, m21] = c[1], [m02, m12, m22] = c[2], t = m00 + m11 + m22;
+  const [m00, m10, m20] = c[0],
+    [m01, m11, m21] = c[1],
+    [m02, m12, m22] = c[2],
+    t = m00 + m11 + m22;
   let q;
-  if (t > 0) { const s = 2 * Math.sqrt(t + 1); q = [(m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, s / 4]; }
-  else if (m00 > m11 && m00 > m22) { const s = 2 * Math.sqrt(1 + m00 - m11 - m22); q = [s / 4, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s]; }
-  else if (m11 > m22) { const s = 2 * Math.sqrt(1 + m11 - m00 - m22); q = [(m01 + m10) / s, s / 4, (m12 + m21) / s, (m02 - m20) / s]; }
-  else { const s = 2 * Math.sqrt(1 + m22 - m00 - m11); q = [(m02 + m20) / s, (m12 + m21) / s, s / 4, (m10 - m01) / s]; }
+  if (t > 0) {
+    const s = 2 * Math.sqrt(t + 1);
+    q = [(m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, s / 4];
+  } else if (m00 > m11 && m00 > m22) {
+    const s = 2 * Math.sqrt(1 + m00 - m11 - m22);
+    q = [s / 4, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s];
+  } else if (m11 > m22) {
+    const s = 2 * Math.sqrt(1 + m11 - m00 - m22);
+    q = [(m01 + m10) / s, s / 4, (m12 + m21) / s, (m02 - m20) / s];
+  } else {
+    const s = 2 * Math.sqrt(1 + m22 - m00 - m11);
+    q = [(m02 + m20) / s, (m12 + m21) / s, s / 4, (m10 - m01) / s];
+  }
   return { position: v.slice(12, 15), quaternion: q };
 }
 
@@ -100,25 +135,47 @@ export function manifestTerrain(file) {
   const info = JSON.parse(readFileSync(file, 'utf8'));
   const { format, metres } = info.encoding ?? {};
   if (format !== 'little-endian u16, row-major' || metres !== '500 + sample / 16')
-    throw Error(`${file}: unknown terrain encoding ${JSON.stringify(info.encoding)}; expected little-endian u16, metres = 500 + sample / 16`);
+    throw Error(
+      `${file}: unknown terrain encoding ${JSON.stringify(info.encoding)}; expected little-endian u16, metres = 500 + sample / 16`,
+    );
   if (!info.grids?.near) throw Error(file + ': no near grid');
-  const fields = ['corridor', 'near', 'mid', 'far'].filter((name) => info.grids[name]).map((name) => {
-    const g = info.grids[name], bytes = readFileSync(join(dirname(file), g.file));
-    if (bytes.length !== 2 * g.width * g.height) throw Error(`${g.file} is not ${g.width} x ${g.height} u16 samples`);
-    const heights = new Uint16Array(g.width * g.height);
-    for (let i = 0; i < heights.length; i++) heights[i] = bytes.readUInt16LE(2 * i);
-    return gridHeightField({ width: g.width, height: g.height, heights, exaggeration: 1 / 16, base: 500,
-      size: [(g.width - 1) * g.spacing, (g.height - 1) * g.spacing], origin: g.origin });
-  });
-  const height = nestedHeightField(fields), [ox, oz] = info.grids.near.origin, cell = 0.5;
+  const fields = ['corridor', 'near', 'mid', 'far']
+    .filter((name) => info.grids[name])
+    .map((name) => {
+      const g = info.grids[name],
+        bytes = readFileSync(join(dirname(file), g.file));
+      if (bytes.length !== 2 * g.width * g.height) throw Error(`${g.file} is not ${g.width} x ${g.height} u16 samples`);
+      const heights = new Uint16Array(g.width * g.height);
+      for (let i = 0; i < heights.length; i++) heights[i] = bytes.readUInt16LE(2 * i);
+      return gridHeightField({
+        width: g.width,
+        height: g.height,
+        heights,
+        exaggeration: 1 / 16,
+        base: 500,
+        size: [(g.width - 1) * g.spacing, (g.height - 1) * g.spacing],
+        origin: g.origin,
+      });
+    });
+  const height = nestedHeightField(fields),
+    [ox, oz] = info.grids.near.origin,
+    cell = 0.5;
   const masks = (info.holes?.polygons ?? []).map((polygon) => {
-    const xs = polygon.map((p) => p[0]), zs = polygon.map((p) => p[1]);
-    const x0 = ox + Math.floor((Math.min(...xs) - ox) / cell) * cell, z0 = oz + Math.floor((Math.min(...zs) - oz) / cell) * cell;
-    const columns = Math.ceil((Math.max(...xs) - x0) / cell) + 1, rows = Math.ceil((Math.max(...zs) - z0) / cell) + 1;
+    const xs = polygon.map((p) => p[0]),
+      zs = polygon.map((p) => p[1]);
+    const x0 = ox + Math.floor((Math.min(...xs) - ox) / cell) * cell,
+      z0 = oz + Math.floor((Math.min(...zs) - oz) / cell) * cell;
+    const columns = Math.ceil((Math.max(...xs) - x0) / cell) + 1,
+      rows = Math.ceil((Math.max(...zs) - z0) / cell) + 1;
     return new TerrainHoles({ origin: [x0, z0], size: [columns * cell, rows * cell] }, columns, rows).polygon(polygon);
   });
   const finest = info.grids.corridor ?? info.grids.near;
-  return { drawnHeightAt: height, drawnHoleAt: (x, z) => masks.some((mask) => mask.hole(x, z)), origin: finest.origin, spacing: finest.spacing };
+  return {
+    drawnHeightAt: height,
+    drawnHoleAt: (x, z) => masks.some((mask) => mask.hole(x, z)),
+    origin: finest.origin,
+    spacing: finest.spacing,
+  };
 }
 
 /**
@@ -128,13 +185,34 @@ export function manifestTerrain(file) {
  * @param {{ camera: number[], cell: number, resolution: number, rings: number, corridor?: { centreline: number[][], halfWidth: number } }} options
  */
 export function drawnTerrain(surface, { camera, cell, resolution, rings, corridor }) {
-  if (!(camera?.length === 2 && camera.every(Number.isFinite) && cell > 0 && Number.isInteger(resolution) && resolution >= 4 && Number.isInteger(rings) && rings >= 1 && rings <= 12))
-    throw Error('A drawn terrain needs a camera [x, z], a ring 0 cell above 0, a resolution of 4 or more and 1 to 12 rings');
+  if (
+    !(
+      camera?.length === 2 &&
+      camera.every(Number.isFinite) &&
+      cell > 0 &&
+      Number.isInteger(resolution) &&
+      resolution >= 4 &&
+      Number.isInteger(rings) &&
+      rings >= 1 &&
+      rings <= 12
+    )
+  )
+    throw Error(
+      'A drawn terrain needs a camera [x, z], a ring 0 cell above 0, a resolution of 4 or more and 1 to 12 rings',
+    );
   const clipmap = { plan: planRings([camera[0], 0, camera[1]], [0, 0, 0], cell, rings), cell, resolution },
     height = surface.drawnHeightAt,
     drawn = (x, z) => clipmapHeightAt(x, z, clipmap, height, height);
-  const band = corridor && corridorBand({ heights: height, spacing: surface.spacing ?? 0.5, origin: surface.origin,
-    centreline: corridor.centreline.map((p) => [p[0], p[p.length - 1]]), halfWidth: corridor.halfWidth, tolerance: corridor.tolerance });
+  const band =
+    corridor &&
+    corridorBand({
+      heights: height,
+      spacing: surface.spacing ?? 0.5,
+      origin: surface.origin,
+      centreline: corridor.centreline.map((p) => [p[0], p[p.length - 1]]),
+      halfWidth: corridor.halfWidth,
+      tolerance: corridor.tolerance,
+    });
   return { drawnHeightAt: (x, z) => corridorHeightAt(x, z, drawn, band), drawnHoleAt: surface.drawnHoleAt, band };
 }
 
@@ -149,13 +227,22 @@ export function drawnTerrain(surface, { camera, cell, resolution, rings, corrido
  */
 export async function auditContacts(files, { place = {}, terrain } = {}) {
   if (!files.length) throw Error('Name at least one model to audit');
-  for (const file of Object.keys(place)) if (!files.includes(file)) throw Error('A placement names a model not audited: ' + file);
+  for (const file of Object.keys(place))
+    if (!files.includes(file)) throw Error('A placement names a model not audited: ' + file);
   await Physics.load();
   const store = await TransformStore.create(1 << 16);
-  const engine = new Engine({ width: 8, height: 8, clientWidth: 8, clientHeight: 8 }, store,
-    { backend: 'webgpu', gpu: inertDevice(), add() {}, remove() {}, render() {}, dispose() {} }, { position: [0, 0, 4], target: [0, 0, 0] }, null);
+  const engine = new Engine(
+    { width: 8, height: 8, clientWidth: 8, clientHeight: 8 },
+    store,
+    { backend: 'webgpu', gpu: inertDevice(), add() {}, remove() {}, render() {}, dispose() {} },
+    { position: [0, 0, 4], target: [0, 0, 0] },
+    null,
+  );
   using world = new Physics(null);
-  const bindings = [], labels = new Map(), placed = new Set(), models = [];
+  const bindings = [],
+    labels = new Map(),
+    placed = new Set(),
+    models = [];
   let ground;
   try {
     for (const file of files) {
@@ -176,26 +263,30 @@ export async function auditContacts(files, { place = {}, terrain } = {}) {
       bindings.push(binding);
       let k = 0;
       for (const p of model.primitives)
-        for (let i = 0; i < (p.instances?.count ?? 1); i++) labels.set(binding.bodies[k++], p.instances ? `${p.node.name} instance ${i}` : p.node.name);
+        for (let i = 0; i < (p.instances?.count ?? 1); i++)
+          labels.set(binding.bodies[k++], p.instances ? `${p.node.name} instance ${i}` : p.node.name);
     }
     ground = terrain && bindTerrainContacts(engine, typeof terrain === 'string' ? manifestTerrain(terrain) : terrain);
     // Every level state lodSwitch can show, never all levels at once (no runtime state): each pair of groups meets in
     // every pair of their levels (lodStates), so a contact from one group into another holds whichever two are drawn.
     const lods = lodSwitch(engine, models, { distances: Array.from({ length: 31 }, (_, i) => i + 1) });
-    const seen = new Set(), all = [];
+    const seen = new Set(),
+      all = [];
     let surfaces = 0;
     for (const state of lodStates(lods.members.map((m) => m.length))) {
       lods.members.forEach((members, g) => members.forEach((m, k) => (m.visible = k === state[g])));
       const found = auditGLTFSceneContacts(engine);
       surfaces = Math.max(surfaces, found.surfaces);
       for (const m of found.misses) {
-        const levels = lods.members.flatMap((members, g) => members.length ? [members[state[g]].name] : []);
+        const levels = lods.members.flatMap((members, g) => (members.length ? [members[state[g]].name] : []));
         if (seen.has(m.message)) continue;
         seen.add(m.message);
         all.push(levels.length ? Object.assign(m, { levels }) : m);
       }
     }
-    const misses = [], notAtRest = [], needsTerrain = [];
+    const misses = [],
+      notAtRest = [],
+      needsTerrain = [];
     for (const m of all) {
       if (m.mode === 'rolling' && !placed.has(m.name)) notAtRest.push(m);
       else if (!terrain && (m.target === 'terrain' || m.target?.model === 'terrain')) needsTerrain.push(m);
@@ -216,13 +307,13 @@ export async function auditContacts(files, { place = {}, terrain } = {}) {
  * some bit). `counts` is each group's level count; a group with fewer levels stays at its last. Returns one level per group.
  */
 export function lodStates(counts) {
-  const top = Math.max(1, ...counts), states = [];
+  const top = Math.max(1, ...counts),
+    states = [];
   const at = (g, level) => Math.min(level, counts[g] - 1);
   for (let k = 0; k < top; k++) states.push(counts.map((_, g) => at(g, k)));
   for (let bit = 0; 1 << bit < counts.length; bit++)
     for (let p = 0; p < top; p++)
-      for (let q = 0; q < top; q++)
-        if (p !== q) states.push(counts.map((_, g) => at(g, (g >> bit) & 1 ? p : q)));
+      for (let q = 0; q < top; q++) if (p !== q) states.push(counts.map((_, g) => at(g, (g >> bit) & 1 ? p : q)));
   return states;
 }
 
@@ -234,7 +325,11 @@ function nearestAlong(world, labels, { name, point, direction }) {
     if (label === name) continue;
     for (const collider of body.colliders) {
       const hit = world.raycastCollider(collider, start, direction, { maxDistance: 2, solid: false });
-      if (hit && hit.normal.reduce((d, n, i) => d + n * direction[i], 0) < -0.5 && (!best || Math.abs(hit.distance - 1) < Math.abs(best.gap)))
+      if (
+        hit &&
+        hit.normal.reduce((d, n, i) => d + n * direction[i], 0) < -0.5 &&
+        (!best || Math.abs(hit.distance - 1) < Math.abs(best.gap))
+      )
         best = { name: label, gap: +(hit.distance - 1).toFixed(4) };
     }
   }
@@ -252,12 +347,22 @@ export function missFamilies(misses) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const args = process.argv.slice(2), files = [], place = {};
-  let json = false, terrain, camera, clipmap, corridor, halfWidth, origin;
+  const args = process.argv.slice(2),
+    files = [],
+    place = {};
+  let json = false,
+    terrain,
+    camera,
+    clipmap,
+    corridor,
+    halfWidth,
+    origin;
   try {
     for (let i = 0; i < args.length; i++) {
       if (args[i] === '--json') json = true;
-      else if (['--place', '--terrain', '--camera', '--clipmap', '--corridor', '--half-width', '--origin'].includes(args[i])) {
+      else if (
+        ['--place', '--terrain', '--camera', '--clipmap', '--corridor', '--half-width', '--origin'].includes(args[i])
+      ) {
         const value = args[++i];
         if (value === undefined) throw Error(args[i - 1] + ' needs a value');
         if (args[i - 1] === '--terrain') terrain = value;
@@ -275,7 +380,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       else files.push(args[i]);
     }
     if ((camera || clipmap || corridor || origin || halfWidth !== undefined) && !(terrain && camera && clipmap))
-      throw Error('--camera, --clipmap, --origin, --corridor and --half-width model the drawn ground: give --terrain, --camera and --clipmap');
+      throw Error(
+        '--camera, --clipmap, --origin, --corridor and --half-width model the drawn ground: give --terrain, --camera and --clipmap',
+      );
     if (corridor && !(halfWidth > 0)) throw Error('--corridor needs --half-width <m> above 0');
     if (origin && !(origin.length === 2 && origin.every(Number.isFinite))) throw Error('--origin needs <x,z>');
     let ground = terrain;
@@ -283,9 +390,17 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       const centreline = corridor && JSON.parse(readFileSync(corridor, 'utf8')).centreline;
       if (corridor && !Array.isArray(centreline)) throw Error(corridor + ': no centreline');
       const surface = manifestTerrain(terrain);
-      ground = drawnTerrain(origin ? { ...surface, origin } : surface, { camera, cell: clipmap[0], resolution: clipmap[1], rings: clipmap[2],
-        ...(corridor ? { corridor: { centreline, halfWidth } } : {}) });
-      if (!json) console.log(`drawn ground for a camera at ${camera.join(', ')}${ground.band ? `, corridor band ${ground.band.cells.length / 2} cells (${(ground.band.bytes / 1e6).toFixed(1)} MB)` : ''}`);
+      ground = drawnTerrain(origin ? { ...surface, origin } : surface, {
+        camera,
+        cell: clipmap[0],
+        resolution: clipmap[1],
+        rings: clipmap[2],
+        ...(corridor ? { corridor: { centreline, halfWidth } } : {}),
+      });
+      if (!json)
+        console.log(
+          `drawn ground for a camera at ${camera.join(', ')}${ground.band ? `, corridor band ${ground.band.cells.length / 2} cells (${(ground.band.bytes / 1e6).toFixed(1)} MB)` : ''}`,
+        );
     }
     const result = await auditContacts(files, { place, terrain: ground });
     const { surfaces, misses, notAtRest, needsTerrain } = result;
@@ -293,11 +408,18 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     else {
       console.log(`${surfaces} surfaces, ${misses.length} missed contact${misses.length === 1 ? '' : 's'}`);
       for (const [family, count] of missFamilies(misses)) console.log(`  ${count}\t${family}`);
-      for (const m of misses) console.log(m.message + (m.nearest ? ` -> nearest ${m.nearest.name} at ${m.nearest.gap} m` : ' -> nothing within 1 m'));
+      for (const m of misses)
+        console.log(
+          m.message + (m.nearest ? ` -> nearest ${m.nearest.name} at ${m.nearest.gap} m` : ' -> nothing within 1 m'),
+        );
       if (notAtRest.length)
-        console.log(`${notAtRest.length} rolling contact${notAtRest.length === 1 ? '' : 's'} not checkable at rest (${missFamilies(notAtRest).length} nodes): place the model on its track with --place <file>=<x,y,z,yawDeg>`);
+        console.log(
+          `${notAtRest.length} rolling contact${notAtRest.length === 1 ? '' : 's'} not checkable at rest (${missFamilies(notAtRest).length} nodes): place the model on its track with --place <file>=<x,y,z,yawDeg>`,
+        );
       if (needsTerrain.length)
-        console.log(`${needsTerrain.length} contact${needsTerrain.length === 1 ? '' : 's'} need the film terrain (${missFamilies(needsTerrain).length} nodes): give its manifest with --terrain <terrain.json>`);
+        console.log(
+          `${needsTerrain.length} contact${needsTerrain.length === 1 ? '' : 's'} need the film terrain (${missFamilies(needsTerrain).length} nodes): give its manifest with --terrain <terrain.json>`,
+        );
     }
     process.exitCode = misses.length ? 1 : notAtRest.length ? 3 : needsTerrain.length ? 4 : 0;
   } catch (error) {

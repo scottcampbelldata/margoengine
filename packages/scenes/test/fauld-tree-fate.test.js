@@ -35,8 +35,14 @@ test('a tree where the blast crosses its critical pressure falls, and one just o
     assert.ok(Math.abs(Math.abs(fate(x + 2, 10, species, 1).toward) - Math.PI) < 1e-6);
     assert.equal(fate(x - 2, 10, species, 1).fate, 'standing');
     // And the physics field there brackets the critical pressure: the scene reads the field, not a stand-in.
-    assert.ok((await q(x + 2, 10)) > critical.pressure, `${species}: q inside its edge is above ${critical.pressure} Pa`);
-    assert.ok((await q(x - 2, 10)) < critical.pressure, `${species}: q outside its edge is below ${critical.pressure} Pa`);
+    assert.ok(
+      (await q(x + 2, 10)) > critical.pressure,
+      `${species}: q inside its edge is above ${critical.pressure} Pa`,
+    );
+    assert.ok(
+      (await q(x - 2, 10)) < critical.pressure,
+      `${species}: q outside its edge is below ${critical.pressure} Pa`,
+    );
   }
   // Ash's root plate gives at a lower pressure than oak's stem breaks, so the ash's edge lies farther out.
   assert.ok(edge(fate, 'farm-wood/ash') < edge(fate, 'oak'));
@@ -44,7 +50,8 @@ test('a tree where the blast crosses its critical pressure falls, and one just o
 
 test('species with no open strength data stand, and so does every tree off the load grid', async () => {
   const fate = await fauldTreeFate(flat, row);
-  for (const species of ['hawthorn', 'blackthorn', 'birch', 'hedge-holly']) assert.equal(fate(-45, 10, species, 1).fate, 'standing');
+  for (const species of ['hawthorn', 'blackthorn', 'birch', 'hedge-holly'])
+    assert.equal(fate(-45, 10, species, 1).fate, 'standing');
   assert.equal(fate(-45, 10, 'oak', 1).fate, 'broken');
   assert.equal(fate(-45, 500, 'oak', 1).fate, 'standing');
   assert.equal(fate(-1600, 10, 'hedge-ash', 1).fate, 'standing');

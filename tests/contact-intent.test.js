@@ -9,57 +9,145 @@ import { convertContactPoints, convertFile, writeGLB } from '../tools/shot/conta
 const doc = () => ({
   asset: { version: '2.0' },
   nodes: [
-    { name: 'Body', extras: { 'margo:collider': 'mesh', 'margo:contact': 'supported', 'margo:contactTarget': ['BogieF', 'BogieF', 'BogieR'], 'margo:contactPoints': [0, 0, 0, 0, -1, 0, 1, 0, 0, 0, -1, 0, 2, 0, 0, 0, -1, 0] } },
-    { name: 'Window', extras: { 'margo:collider': 'mesh', 'margo:contact': 'attached', 'margo:contactTarget': 'Body', 'margo:contactPoints': [0, 0, 0, 1, 0, 0] } },
-    { name: 'Bench', extras: { 'margo:collider': 'mesh', 'margo:contact': 'attached', margo: { contact: { instances: [
-      { instance: 0, properties: { 'margo:contact': 'attached', 'margo:contactTarget': 'Floor', 'margo:contactPoints': [0, 0, 0, 0, -1, 0] } },
-      { instance: 1, properties: { 'margo:contact': 'attached', 'margo:contactTarget': 'Floor', 'margo:contactPoints': [1, 0, 0, 0, -1, 0] } },
-    ] } } } },
-    { name: 'Door', extras: { 'margo:collider': 'mesh', 'margo:contact': 'attached', 'margo:contactTarget': 'Body', 'margo:contactPoints': [0, 0, 0, 1, 0, 0] } },
-    { name: 'Wheel', extras: { 'margo:collider': 'mesh', 'margo:contact': 'rolling', 'margo:contactSurface': 'rail', 'margo:treads': [0, 0, 0, 0.4] } },
+    {
+      name: 'Body',
+      extras: {
+        'margo:collider': 'mesh',
+        'margo:contact': 'supported',
+        'margo:contactTarget': ['BogieF', 'BogieF', 'BogieR'],
+        'margo:contactPoints': [0, 0, 0, 0, -1, 0, 1, 0, 0, 0, -1, 0, 2, 0, 0, 0, -1, 0],
+      },
+    },
+    {
+      name: 'Window',
+      extras: {
+        'margo:collider': 'mesh',
+        'margo:contact': 'attached',
+        'margo:contactTarget': 'Body',
+        'margo:contactPoints': [0, 0, 0, 1, 0, 0],
+      },
+    },
+    {
+      name: 'Bench',
+      extras: {
+        'margo:collider': 'mesh',
+        'margo:contact': 'attached',
+        margo: {
+          contact: {
+            instances: [
+              {
+                instance: 0,
+                properties: {
+                  'margo:contact': 'attached',
+                  'margo:contactTarget': 'Floor',
+                  'margo:contactPoints': [0, 0, 0, 0, -1, 0],
+                },
+              },
+              {
+                instance: 1,
+                properties: {
+                  'margo:contact': 'attached',
+                  'margo:contactTarget': 'Floor',
+                  'margo:contactPoints': [1, 0, 0, 0, -1, 0],
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+    {
+      name: 'Door',
+      extras: {
+        'margo:collider': 'mesh',
+        'margo:contact': 'attached',
+        'margo:contactTarget': 'Body',
+        'margo:contactPoints': [0, 0, 0, 1, 0, 0],
+      },
+    },
+    {
+      name: 'Wheel',
+      extras: {
+        'margo:collider': 'mesh',
+        'margo:contact': 'rolling',
+        'margo:contactSurface': 'rail',
+        'margo:treads': [0, 0, 0, 0.4],
+      },
+    },
   ],
 });
 const bin = Uint8Array.from({ length: 64 }, (_, i) => (i * 37) & 255);
 const glb = (json) => writeGLB(json, Uint8Array.from([64, 0, 0, 0, 0x42, 0x49, 0x4e, 0x00, ...bin]));
-const parse = (bytes) => JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + new DataView(bytes.buffer, bytes.byteOffset).getUint32(12, true))));
+const parse = (bytes) =>
+  JSON.parse(
+    new TextDecoder().decode(bytes.subarray(20, 20 + new DataView(bytes.buffer, bytes.byteOffset).getUint32(12, true))),
+  );
 
 test('baked points become intent; the binary chunk is byte-identical; joints come from data', () => {
   const input = glb(doc());
-  const { bytes, report } = convertFile(input, { Window: { joint: 'slide', axis: 1, range: [-0.45, 0], guide: 'Body' } });
+  const { bytes, report } = convertFile(input, {
+    Window: { joint: 'slide', axis: 1, range: [-0.45, 0], guide: 'Body' },
+  });
   assert.deepEqual(report, { nodes: 3, rows: 2, joints: 1, cloth: 0, driven: 0, attached: [], held: [], problems: [] });
   const tail = (b) => b.subarray(20 + new DataView(b.buffer, b.byteOffset).getUint32(12, true));
   assert.deepEqual(tail(bytes), tail(input));
   const out = parse(bytes).nodes;
   assert.deepEqual(out[0].extras['margo:contactTarget'], ['BogieF', 'BogieR']);
   assert.equal(out[0].extras['margo:contactPoints'], undefined);
-  assert.deepEqual(out[1].extras, { 'margo:collider': 'mesh', 'margo:contact': 'attached', 'margo:contactTarget': 'Body', 'margo:joint': 'slide', 'margo:jointAxis': 1, 'margo:jointRange': [-0.45, 0], 'margo:jointGuide': 'Body' });
-  assert.deepEqual(out[2].extras.margo.contact.instances.map((r) => r.properties), [0, 1].map(() => ({ 'margo:contact': 'attached', 'margo:contactTarget': 'Floor' })));
+  assert.deepEqual(out[1].extras, {
+    'margo:collider': 'mesh',
+    'margo:contact': 'attached',
+    'margo:contactTarget': 'Body',
+    'margo:joint': 'slide',
+    'margo:jointAxis': 1,
+    'margo:jointRange': [-0.45, 0],
+    'margo:jointGuide': 'Body',
+  });
+  assert.deepEqual(
+    out[2].extras.margo.contact.instances.map((r) => r.properties),
+    [0, 1].map(() => ({ 'margo:contact': 'attached', 'margo:contactTarget': 'Floor' })),
+  );
   assert.deepEqual(out[4].extras, doc().nodes[4].extras);
 });
 
 test('known defects: a joint naming no node, a bad joint, an animated part with no joint; an unreadable file fails', () => {
   const animated = { ...doc(), animations: [{ channels: [{ target: { node: 3, path: 'translation' } }] }] };
-  const { report } = convertFile(glb(animated), { Nowhere: { joint: 'slide', range: [0, 1] }, Body: { joint: 'twist', range: [0, 1] } });
+  const { report } = convertFile(glb(animated), {
+    Nowhere: { joint: 'slide', range: [0, 1] },
+    Body: { joint: 'twist', range: [0, 1] },
+  });
   assert.deepEqual(report.problems, [
     'joint for Nowhere: no node of that name',
     'joint for Body: needs joint slide or hinge, axis 0 to 2 and a range [min, max]',
     'Door: animated, but no joint can be inferred; add it to the joints file',
   ]);
   assert.throws(() => convertFile(new Uint8Array(24)), /Not a glTF 2.0 GLB/);
-  const run = spawnSync(process.execPath, ['tools/shot/contact-intent.mjs', 'no-such-file.glb', 'out.glb'], { encoding: 'utf8' });
+  const run = spawnSync(process.execPath, ['tools/shot/contact-intent.mjs', 'no-such-file.glb', 'out.glb'], {
+    encoding: 'utf8',
+  });
   assert.equal(run.status, 2);
   assert.match(run.stderr, /cannot run/);
 });
 
 test("the builder's margo:moving and margo:cloth markers become joints, cloth, driven or held parts by the parts file", () => {
-  const tagged = (name, extra = {}) => ({ name, extras: { 'margo:collider': 'mesh', 'margo:contact': 'attached', 'margo:contactTarget': 'Body', ...extra } });
+  const tagged = (name, extra = {}) => ({
+    name,
+    extras: { 'margo:collider': 'mesh', 'margo:contact': 'attached', 'margo:contactTarget': 'Body', ...extra },
+  });
   const json = {
     asset: { version: '2.0' },
     accessors: [{ min: [-0.3, 0, -0.03], max: [0.3, 1.98, 0.03] }],
     meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
     nodes: [
       { name: 'CarA_Door1', children: [1], extras: { 'margo:moving': 1 } },
-      { ...tagged('CarA_Door1_geo'), mesh: 0, extras: { ...tagged('').extras, margo: { contact: { mode: 'attached', targets: [{ node: 'Body' }], points: [0, 0, 0, 0, -1, 0] } } } },
+      {
+        ...tagged('CarA_Door1_geo'),
+        mesh: 0,
+        extras: {
+          ...tagged('').extras,
+          margo: { contact: { mode: 'attached', targets: [{ node: 'Body' }], points: [0, 0, 0, 0, -1, 0] } },
+        },
+      },
       { name: 'CarA_Curtain1', children: [3], extras: { 'margo:moving': 1, 'margo:cloth': 1 } },
       tagged('CarA_Curtain1_geo'),
       { name: 'CarA_Bogie_F', children: [5], extras: { 'margo:moving': 1 } },
@@ -78,23 +166,40 @@ test("the builder's margo:moving and margo:cloth markers become joints, cloth, d
   };
   const { bytes, report } = convertFile(glb(json), parts, false, ['woolGabardine']);
   assert.deepEqual(report.problems, ['CarA_Lamp: a moving or cloth part with no entry in the parts file']);
-  assert.deepEqual([report.joints, report.cloth, report.driven, report.held], [1, 1, 1, ['CarA_EntryDoor (KB-HINGE-PIVOT1)']]);
+  assert.deepEqual(
+    [report.joints, report.cloth, report.driven, report.held],
+    [1, 1, 1, ['CarA_EntryDoor (KB-HINGE-PIVOT1)']],
+  );
   const out = parse(bytes).nodes;
-  assert.ok(out.every((n) => n.extras?.['margo:moving'] === undefined && n.extras?.['margo:cloth'] !== 1), 'no builder marker is left');
+  assert.ok(
+    out.every((n) => n.extras?.['margo:moving'] === undefined && n.extras?.['margo:cloth'] !== 1),
+    'no builder marker is left',
+  );
   assert.deepEqual(out[1].extras['margo:jointRange'], [-0.6, 0]);
   assert.equal(out[1].extras.margo, undefined, "the exporter's resolved points are dropped");
   assert.equal(out[3].extras['margo:cloth'], 'woolGabardine');
   // A fabric the engine does not have, and two patterns for one part, are problems.
-  const bad = convertFile(glb(json), { ...parts, '/_Curtain/': { cloth: 'velvet' }, CarA_Lamp: { hold: 'x' } }, false, ['woolGabardine']).report.problems;
-  assert.deepEqual(bad, ['CarA_Curtain1: matches /_Curtain\\d+$/ and /_Curtain/ in the parts file; make one pattern specific']);
+  const bad = convertFile(glb(json), { ...parts, '/_Curtain/': { cloth: 'velvet' }, CarA_Lamp: { hold: 'x' } }, false, [
+    'woolGabardine',
+  ]).report.problems;
+  assert.deepEqual(bad, [
+    'CarA_Curtain1: matches /_Curtain\\d+$/ and /_Curtain/ in the parts file; make one pattern specific',
+  ]);
 });
 
 test('a supported part whose baked directions do not bear down (held sideways) becomes attached, judged at its world pose', () => {
   // The Last Train bench frames and back cushions (baked toward the bench sideways), the bogie frames (toward their
   // axlebox guides) and wall-table linen were marked supported, so the engine's gravity cast found no point on them
   // (audit 89fc4bfc, 234 misses). Each instance row is judged at its own rotation, read from the binary chunk.
-  const s = Math.SQRT1_2, rotations = new Float32Array([0, 0, 0, 1, -s, 0, 0, s]);
-  const side = (extra = {}) => ({ 'margo:collider': 'mesh', 'margo:contact': 'supported', 'margo:contactTarget': 'Walnut', 'margo:contactPoints': [0, 0, 0, 0, 0, -1], ...extra });
+  const s = Math.SQRT1_2,
+    rotations = new Float32Array([0, 0, 0, 1, -s, 0, 0, s]);
+  const side = (extra = {}) => ({
+    'margo:collider': 'mesh',
+    'margo:contact': 'supported',
+    'margo:contactTarget': 'Walnut',
+    'margo:contactPoints': [0, 0, 0, 0, 0, -1],
+    ...extra,
+  });
   const json = {
     asset: { version: '2.0' },
     buffers: [{ byteLength: 32 }],
@@ -105,8 +210,21 @@ test('a supported part whose baked directions do not bear down (held sideways) b
       { name: 'Seat', extras: side({ 'margo:contactPoints': [0, 0, 0, 0, -1, 0] }) },
       // Turned -90 degrees about X, its local -Z is world down: it bears.
       { name: 'Turned', rotation: [-s, 0, 0, s], extras: side() },
-      { name: 'Bench', extensions: { EXT_mesh_gpu_instancing: { attributes: { ROTATION: 0 } } },
-        extras: { ...side(), margo: { contact: { instances: [{ instance: 0, properties: side() }, { instance: 1, properties: side() }] } } } },
+      {
+        name: 'Bench',
+        extensions: { EXT_mesh_gpu_instancing: { attributes: { ROTATION: 0 } } },
+        extras: {
+          ...side(),
+          margo: {
+            contact: {
+              instances: [
+                { instance: 0, properties: side() },
+                { instance: 1, properties: side() },
+              ],
+            },
+          },
+        },
+      },
     ],
   };
   const data = new Uint8Array(rotations.buffer);
@@ -118,23 +236,62 @@ test('a supported part whose baked directions do not bear down (held sideways) b
   assert.deepEqual(report.attached, ['Frame', 'Bench instance 0']);
   assert.deepEqual(report.problems, []);
   const out = parse(bytes).nodes;
-  assert.deepEqual(out.map((n) => n.extras['margo:contact']), ['attached', 'supported', 'supported', 'supported']);
-  assert.deepEqual(out[3].extras.margo.contact.instances.map((r) => r.properties['margo:contact']), ['attached', 'supported']);
+  assert.deepEqual(
+    out.map((n) => n.extras['margo:contact']),
+    ['attached', 'supported', 'supported', 'supported'],
+  );
+  assert.deepEqual(
+    out[3].extras.margo.contact.instances.map((r) => r.properties['margo:contact']),
+    ['attached', 'supported'],
+  );
   // An instanced row whose rotation cannot be read is a problem, never a guess.
   const { report: unread } = convertFile(writeGLB(json, Uint8Array.from([64, 0, 0, 0, 0x42, 0x49, 0x4e, 0x00])), {});
-  assert.ok(unread.problems.some((p) => /Bench: its instance rotation cannot be read/.test(p)), unread.problems.join('; '));
+  assert.ok(
+    unread.problems.some((p) => /Bench: its instance rotation cannot be read/.test(p)),
+    unread.problems.join('; '),
+  );
 });
 
 test('receivers that lead back to the part (a glass held by its own wine) are a problem; a chain to an anchor is not', () => {
-  const tag = (target, instance) => ({ 'margo:contact': 'attached', 'margo:contactTarget': target, ...(instance === undefined ? {} : { 'margo:contactTargetInstance': instance }) });
-  const rows = (name, other) => ({ name, extras: { margo: { contact: { instances: [
-    { instance: 0, properties: tag('Table') }, { instance: 1, properties: tag(other, 1) }] } } } });
-  const loops = { nodes: [rows('Glass', 'Wine'), rows('Wine', 'Glass'), { name: 'Table', extras: { 'margo:contact': 'fixed' } },
-    { name: 'A', extras: tag('B') }, { name: 'B', extras: tag('C') }, { name: 'C', extras: tag('A') }, { name: 'D', extras: tag('A') }] };
+  const tag = (target, instance) => ({
+    'margo:contact': 'attached',
+    'margo:contactTarget': target,
+    ...(instance === undefined ? {} : { 'margo:contactTargetInstance': instance }),
+  });
+  const rows = (name, other) => ({
+    name,
+    extras: {
+      margo: {
+        contact: {
+          instances: [
+            { instance: 0, properties: tag('Table') },
+            { instance: 1, properties: tag(other, 1) },
+          ],
+        },
+      },
+    },
+  });
+  const loops = {
+    nodes: [
+      rows('Glass', 'Wine'),
+      rows('Wine', 'Glass'),
+      { name: 'Table', extras: { 'margo:contact': 'fixed' } },
+      { name: 'A', extras: tag('B') },
+      { name: 'B', extras: tag('C') },
+      { name: 'C', extras: tag('A') },
+      { name: 'D', extras: tag('A') },
+    ],
+  };
   assert.deepEqual(convertContactPoints(loops).problems, [
     'Glass instance 1 -> Wine instance 1 -> Glass instance 1: each is held by the next, so nothing holds them; give one a receiver outside the loop',
     'A -> B -> C -> A: each is held by the next, so nothing holds them; give one a receiver outside the loop',
   ]);
-  const chain = { nodes: [{ name: 'Wine', extras: tag('Glass') }, { name: 'Glass', extras: tag('Table') }, { name: 'Table', extras: { 'margo:contact': 'fixed' } }] };
+  const chain = {
+    nodes: [
+      { name: 'Wine', extras: tag('Glass') },
+      { name: 'Glass', extras: tag('Table') },
+      { name: 'Table', extras: { 'margo:contact': 'fixed' } },
+    ],
+  };
   assert.deepEqual(convertContactPoints(chain).problems, []);
 });

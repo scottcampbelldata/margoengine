@@ -218,8 +218,11 @@ interface BodyConfiguration {
 }
 
 function unitOrientation(orientation: SwimKinematicPose['orientation']): BodyConfiguration['orientation'] {
-  if (!orientation || orientation.length !== 4 ||
-    ![orientation[0], orientation[1], orientation[2], orientation[3]].every(Number.isFinite))
+  if (
+    !orientation ||
+    orientation.length !== 4 ||
+    ![orientation[0], orientation[1], orientation[2], orientation[3]].every(Number.isFinite)
+  )
     throw new MargoError('state', 'Pass a nonzero finite orientation quaternion for the swimmer.');
   const norm = hypot(hypot(orientation[0], orientation[1], orientation[2]), orientation[3]);
   if (!Number.isFinite(norm) || !(norm > 0))

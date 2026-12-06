@@ -28,7 +28,8 @@ export function checkBake(result) {
   // Fails closed: a bake that baked nothing is no bake.
   if (!result.manifest.entries.length) throw new TypeError('the page baked no lightmap: its manifest lists no entries');
   for (const entry of result.manifest.entries)
-    if (!(entry?.file in result.files)) throw new TypeError(`the manifest names ${entry?.file}, which the bake did not give`);
+    if (!(entry?.file in result.files))
+      throw new TypeError(`the manifest names ${entry?.file}, which the bake did not give`);
   return result.manifest.entries;
 }
 
@@ -46,7 +47,9 @@ export async function bakePage(path, { out, passes = null, only = null, log = co
       let failed;
       const failure = new Promise((_, reject) => (failed = reject));
       failure.catch(() => {});
-      page.on('pageerror', (e) => failed(Object.assign(new Error(`the page threw while loading: ${e.message}`), { code: 'PAGE_ERROR' })));
+      page.on('pageerror', (e) =>
+        failed(Object.assign(new Error(`the page threw while loading: ${e.message}`), { code: 'PAGE_ERROR' })),
+      );
       const origin = `http://127.0.0.1:${browser.server.config.server.port}`;
       await page.goto(`${origin}/${path}?capture=1&bake=1`, { waitUntil: 'load', timeout: 300000 });
       await Promise.race([page.waitForFunction(() => globalThis.showcase?.bake, null, { timeout: 300000 }), failure]);
@@ -75,7 +78,8 @@ export async function bakePage(path, { out, passes = null, only = null, log = co
     log,
   }).finally(() => closeAndReap(browser, { log }));
   checkBake(result);
-  for (const [name, base64] of Object.entries(result.files)) writeFileSync(join(out, name), Buffer.from(base64, 'base64'));
+  for (const [name, base64] of Object.entries(result.files))
+    writeFileSync(join(out, name), Buffer.from(base64, 'base64'));
   writeFileSync(join(out, 'manifest.json'), JSON.stringify(result.manifest, null, 2) + '\n');
   return result.manifest;
 }
@@ -92,7 +96,11 @@ async function main() {
   }
   const started = Date.now(),
     out = resolve(values.out),
-    manifest = await bakePage(path.replace(/^\/+/, ''), { out, passes: values.passes ?? null, only: values.only ?? null });
+    manifest = await bakePage(path.replace(/^\/+/, ''), {
+      out,
+      passes: values.passes ?? null,
+      only: values.only ?? null,
+    });
   console.log(`${manifest.entries.length} bakes in ${Math.round((Date.now() - started) / 1000)} s to ${out}`);
   return 0;
 }

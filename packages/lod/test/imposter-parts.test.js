@@ -33,7 +33,15 @@ test('a textured part bakes through a MASK material sampling its map on uv 0', (
   // The map's uvs land in gltf/pbr's uv 0 slot (floats 12 and 13 of each vertex's 20), the rest untouched.
   const out = new Float32Array(4 * 20).fill(7);
   setUvs(out, parts[1].uvs);
-  assert.deepEqual([0, 1, 2, 3].map((v) => [out[v * 20 + 12], out[v * 20 + 13]]), [[0, 1], [1, 1], [1, 0], [0, 0]]);
+  assert.deepEqual(
+    [0, 1, 2, 3].map((v) => [out[v * 20 + 12], out[v * 20 + 13]]),
+    [
+      [0, 1],
+      [1, 1],
+      [1, 0],
+      [0, 0],
+    ],
+  );
   assert.equal(out.filter((x) => x === 7).length, 4 * 18);
 });
 
@@ -69,6 +77,9 @@ test('imposter parts are checked', () => {
   assert.throws(() => imposterParts([{ geometry: g, matrix: [1, 0, 0] }]), RangeError);
   assert.throws(() => imposterParts([{ geometry: g, uvs: [0, 1] }]), RangeError);
   assert.throws(() => imposterParts([{ geometry: g, baseColor: half }]), /needs uvs/);
-  assert.throws(() => imposterParts([{ geometry: g, uvs, baseColor: { width: 2, height: 2, data: half.data } }]), RangeError);
+  assert.throws(
+    () => imposterParts([{ geometry: g, uvs, baseColor: { width: 2, height: 2, data: half.data } }]),
+    RangeError,
+  );
   assert.throws(() => imposterParts([{ geometry: g, uvs, baseColor: half, alphaCutoff: 2 }]), RangeError);
 });

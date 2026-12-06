@@ -7,7 +7,9 @@ import { compartmentLevel, waterPlane } from '../dist/compartment-water.js';
 function cuboid([x0, y0, z0], [x1, y1, z1]) {
   return {
     vertices: [x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1],
-    indices: [0, 3, 2, 0, 2, 1, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5],
+    indices: [
+      0, 3, 2, 0, 2, 1, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5,
+    ],
   };
 }
 const upright = { position: [0, 0, 0], rotation: [0, 0, 0, 1] };

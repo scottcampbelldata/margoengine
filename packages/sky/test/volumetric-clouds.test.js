@@ -368,9 +368,16 @@ test('a low light crosses a deck on its own slant, down to the grazing path of t
   h.engine.use(clouds);
   frame(h, clouds);
   const wgsl = code(h);
-  assert.match(wgsl, /fn cloudSlant\(c:Clouds,y:f32\)->f32 \{return max\(y,sqrt\(max\(c\.layer\.y-c\.layer\.x,1\.0\)\/\(2\.0\*c\.eye\.w\)\)\);\}/);
-  assert.match(wgsl, /let tail=max\(thick\*0\.75\/cloudSlant\(c,l\.y\)-reach,0\.0\)\*c\.layer\.z\*0\.35;/, 'the slant past the march');
-  assert.match(wgsl, /let slant=cloudSlant\(clouds,s\.y\);aUp=a\*slant;/, 'the sun\'s slant to the top and the base');
+  assert.match(
+    wgsl,
+    /fn cloudSlant\(c:Clouds,y:f32\)->f32 \{return max\(y,sqrt\(max\(c\.layer\.y-c\.layer\.x,1\.0\)\/\(2\.0\*c\.eye\.w\)\)\);\}/,
+  );
+  assert.match(
+    wgsl,
+    /let tail=max\(thick\*0\.75\/cloudSlant\(c,l\.y\)-reach,0\.0\)\*c\.layer\.z\*0\.35;/,
+    'the slant past the march',
+  );
+  assert.match(wgsl, /let slant=cloudSlant\(clouds,s\.y\);aUp=a\*slant;/, "the sun's slant to the top and the base");
   assert.doesNotMatch(wgsl, /max\(s\.y,0\.25\)|max\(m\.y,0\.25\)/, 'no 14.5 degree floor on the light');
   clouds.dispose();
 });

@@ -64,7 +64,10 @@ const probeData = new Float32Array(probes.length * 8);
 probes.forEach((q, i) => probeData.set([...q.p, 0, ...q.v, 0], i * 8));
 const probeBuffer = storage(probeData);
 const out = device.createBuffer({ size: probes.length * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
-const read = device.createBuffer({ size: probes.length * 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+const read = device.createBuffer({
+  size: probes.length * 16,
+  usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+});
 const bind0 = device.createBindGroup({
   layout: pipeline.getBindGroupLayout(0),
   entries: [uniform, lights, counts, indices].map((buffer, i) => ({ binding: i + 4, resource: { buffer } })),

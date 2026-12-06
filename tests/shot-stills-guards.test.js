@@ -37,8 +37,17 @@ test('shot.stillLuma is [low, high] within 0 to 1, or null', () => {
     format: 'margo-cutscene',
     version: 1,
     duration: 1,
-    tracks: [{ type: 'camera', id: 'c', path: 'linear', keys: [{ time: 0, position: [0, 1, 5], target: [0, 0, 0], fov: 50 }] }],
-    shot: { format: 'margo-shot', version: 1, id: 's', seconds: 1, page: { path: 'x.html', engine: 'e', apply: 'a' }, stillLuma },
+    tracks: [
+      { type: 'camera', id: 'c', path: 'linear', keys: [{ time: 0, position: [0, 1, 5], target: [0, 0, 0], fov: 50 }] },
+    ],
+    shot: {
+      format: 'margo-shot',
+      version: 1,
+      id: 's',
+      seconds: 1,
+      page: { path: 'x.html', engine: 'e', apply: 'a' },
+      stillLuma,
+    },
   });
   assert.deepEqual(parseShot(shot([0.06, 0.4])).shot.stillLuma, [0.06, 0.4]);
   assert.equal(parseShot(shot(null)).shot.stillLuma, null);
@@ -48,7 +57,9 @@ test('shot.stillLuma is [low, high] within 0 to 1, or null', () => {
 
 test('every Fitzgerald shot carries its time of day range, which the round 14 white dusk fails', () => {
   for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) {
-    const file = JSON.parse(readFileSync(new URL(`../tools/shot/shots/fitzgerald-fz00${n}.json`, import.meta.url), 'utf8'));
+    const file = JSON.parse(
+      readFileSync(new URL(`../tools/shot/shots/fitzgerald-fz00${n}.json`, import.meta.url), 'utf8'),
+    );
     const night = /\bnight\b/.test(file.shot.about);
     assert.deepEqual(file.shot.stillLuma, night ? [0.03, 0.3] : [0.06, 0.4], file.shot.id);
   }

@@ -77,7 +77,7 @@ test('planar capture overscan records off-frame rays with the same physical clip
       this.engine = { canvas: { width: 1920, height: 1080 } };
       this.camera.position = [0, 0, -3];
       this.camera.target = [0, 0, 0];
-      const main = { fov: 45, near: .01, far: 1000 };
+      const main = { fov: 45, near: 0.01, far: 1000 };
       assert.equal(this.clip(main, [0, 0, 1], 0), true);
       const out = new Float64Array(16);
       this.camera.project(out, 16 / 9, true);
@@ -94,11 +94,19 @@ test('planar capture overscan records off-frame rays with the same physical clip
     (x * projection[2] + y * projection[6] + z * projection[10] + projection[14]) / -z,
   ];
   const offFrame = [4.4 / normal[0], 4.32 / normal[5], -4];
-  assert.ok(ndc(normal, ...offFrame).slice(0, 2).every(value => value > 1));
-  assert.ok(ndc(wider, ...offFrame).slice(0, 2).every(value => value < .94));
+  assert.ok(
+    ndc(normal, ...offFrame)
+      .slice(0, 2)
+      .every((value) => value > 1),
+  );
+  assert.ok(
+    ndc(wider, ...offFrame)
+      .slice(0, 2)
+      .every((value) => value < 0.94),
+  );
   for (const projection of [normal, wider]) {
     assert.ok(Math.abs(ndc(projection, 0, 0, -3)[2] - 1) < 1e-12, 'the world plane still clips at the same depth');
     assert.ok(ndc(projection, 0, 0, -2.8)[2] > 1);
   }
-  for (const overscan of [.99, 2.01, NaN]) assert.throws(() => new Reflector({ overscan }), /overscan/);
+  for (const overscan of [0.99, 2.01, NaN]) assert.throws(() => new Reflector({ overscan }), /overscan/);
 });

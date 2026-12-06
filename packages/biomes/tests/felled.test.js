@@ -44,7 +44,11 @@ test('every felled tree comes to rest lying on the ground, its stump or another 
 test('the same felled trees come to rest the same, whatever order they come in; groups apart settle apart', async () => {
   const a = await settleFelled(stand, ground),
     b = await settleFelled([...stand].reverse(), ground);
-  for (const p of a) assert.deepEqual(b.find((q) => q.id === p.id), p);
+  for (const p of a)
+    assert.deepEqual(
+      b.find((q) => q.id === p.id),
+      p,
+    );
   // A tree far off is its own group: alone or with the stand, it settles the same.
   const far = { id: 'far', base: [300, 0], fate: 'uprooted', toward: 1, ...ash },
     alone = (await settleFelled([far], ground))[0],
@@ -58,9 +62,18 @@ test("limbs snap where they strike, at the species' green wood's breaking moment
   const tree = { id: 1, base: [0, 0], fate: 'broken', toward: 0.7, ...oak, impulse: 40 },
     [wood] = await settleFelled([tree], () => 0),
     [iron] = await settleFelled([{ ...tree, mor: 1e13 }], () => 0);
-  assert.ok(wood.limbs.some((l) => l.broken), 'some of its limbs snap on the ground');
-  assert.ok(wood.limbs.some((l) => !l.broken), 'not every limb: those that do not strike hold');
-  assert.ok(iron.limbs.every((l) => !l.broken), 'wood too strong to break keeps every limb');
+  assert.ok(
+    wood.limbs.some((l) => l.broken),
+    'some of its limbs snap on the ground',
+  );
+  assert.ok(
+    wood.limbs.some((l) => !l.broken),
+    'not every limb: those that do not strike hold',
+  );
+  assert.ok(
+    iron.limbs.every((l) => !l.broken),
+    'wood too strong to break keeps every limb',
+  );
   // It lies the way the wind blew: its axis along toward, from its stump.
   const [x, , z] = axis(wood.rotation);
   assert.ok((x * Math.cos(0.7) + z * Math.sin(0.7)) / Math.hypot(x, z) > 0.8, `it lies along ${Math.atan2(z, x)}`);
@@ -68,14 +81,20 @@ test("limbs snap where they strike, at the species' green wood's breaking moment
   assert.ok(wood.position[1] <= FELLED_STUMP + 0.5);
 });
 
-test("the push is the drag a tree did not resist; bad trees and options are refused", async () => {
+test('the push is the drag a tree did not resist; bad trees and options are refused', async () => {
   // A triangle pulse of 300 Pa s peaking at 1,200 Pa over a 745 Pa tree: 300 (1 - 745 / 1200)^2.
   assert.ok(Math.abs(excessImpulse(300, 1200, 745) - 300 * (1 - 745 / 1200) ** 2) < 1e-9);
   assert.equal(excessImpulse(300, 700, 745), 0);
   assert.throws(() => excessImpulse(-1, 1, 1), RangeError);
   assert.deepEqual(await settleFelled([], ground), []);
   const good = { id: 1, base: [0, 0], fate: 'broken', toward: 0, ...oak };
-  for (const bad of [{ ...good, height: 1 }, { ...good, dbh: 0 }, { ...good, fate: 'standing' }, { ...good, mor: 0 }, { ...good, impulse: -1 }])
+  for (const bad of [
+    { ...good, height: 1 },
+    { ...good, dbh: 0 },
+    { ...good, fate: 'standing' },
+    { ...good, mor: 0 },
+    { ...good, impulse: -1 },
+  ])
     await assert.rejects(settleFelled([bad], ground), RangeError);
   await assert.rejects(settleFelled([good], ground, { cell: 0 }), RangeError);
 });

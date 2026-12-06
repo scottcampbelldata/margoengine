@@ -8,5 +8,8 @@ if (!folders.length) throw new Error('Usage: last-train-graphics-luma.mjs <folde
 for (const folder of folders) {
   const rows = await lumaFolder(folder, { match: /^[a-z0-9-]+-\d+s\.png$/ });
   console.log(folder);
-  for (const [name, v] of Object.entries(rows)) console.log(`${name.padEnd(18)} mean ${v.mean}  p5 ${v.p5}  p50 ${v.p50}  p95 ${v.p95}  crushed ${v.crushed}  clipped ${v.clipped}`);
+  for (const [name, v] of Object.entries(rows))
+    console.log(
+      `${name.padEnd(18)} mean ${v.mean}  p5 ${v.p5}  p50 ${v.p50}  p95 ${v.p95}  crushed ${v.crushed}  clipped ${v.clipped}`,
+    );
 }

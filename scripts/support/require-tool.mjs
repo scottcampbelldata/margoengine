@@ -10,5 +10,7 @@
  */
 export function requireTool(found, name, hint) {
   if (found) return found;
-  throw Object.assign(new Error(`${name} is required for this check and was not found: ${hint}`), { code: 'TOOL_MISSING' });
+  throw Object.assign(new Error(`${name} is required for this check and was not found: ${hint}`), {
+    code: 'TOOL_MISSING',
+  });
 }

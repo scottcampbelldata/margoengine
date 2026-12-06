@@ -75,8 +75,14 @@ test('a thin plate keeps its added mass: finite and positive, the disc limit acr
     const axes = [7.3, thickness / 2, 1.75],
       alphas = ellipsoidAlphas(axes);
     assert.ok(Math.abs(alphas[0] + alphas[1] + alphas[2] - 2) < 1e-9, `the alphas sum to 2 at ${thickness}: ${alphas}`);
-    assert.ok(alphas.every((a) => a > 0 && a < 2), `alphas ${alphas} at ${thickness}`);
-    assert.ok(ellipsoidAddedMass(axes).every((c) => c > 0 && Number.isFinite(c)), `added mass at ${thickness}`);
+    assert.ok(
+      alphas.every((a) => a > 0 && a < 2),
+      `alphas ${alphas} at ${thickness}`,
+    );
+    assert.ok(
+      ellipsoidAddedMass(axes).every((c) => c > 0 && Number.isFinite(c)),
+      `added mass at ${thickness}`,
+    );
   }
   // A thin disc moved across carries 8/3 rho a^3, so 2 a / (pi b) of its displaced mass (Lamb, Art. 108; Newman 1977).
   for (const b of [0.01, 0.001]) {

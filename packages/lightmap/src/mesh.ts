@@ -385,10 +385,15 @@ export interface LightmapSizeOptions {
  * "Lightmap Resolution" setting and of Unreal Engine's "Lightmap Density" view, measured here over the true area).
  * @param model The model `modelLightmapMeshes` read the record from (for its node's extras).
  */
-export function lightmapSize(model: LightmapModelSource, record: ModelLightmapMesh, options: LightmapSizeOptions = {}): number {
+export function lightmapSize(
+  model: LightmapModelSource,
+  record: ModelLightmapMesh,
+  options: LightmapSizeOptions = {},
+): number {
   const { texelsPerMetre = 2, scale = 1, min = 128, max = 2048 } = options;
   for (const [name, value] of Object.entries({ texelsPerMetre, scale, min, max }))
-    if (!(Number.isFinite(value) && value > 0)) throw new RangeError(`lightmapSize ${name} must be above 0, not ${value}`);
+    if (!(Number.isFinite(value) && value > 0))
+      throw new RangeError(`lightmapSize ${name} must be above 0, not ${value}`);
   if (min > max) throw new RangeError(`lightmapSize min (${min}) must be at most max (${max})`);
   const hint = model.asset.doc.nodes?.[record.node]?.extras?.['margo:lightmapSize'];
   if (typeof hint === 'number' && hint > 0) return Math.min(max, hint * scale);
@@ -459,7 +464,8 @@ export function bakeOccluders(
     const q = o.instances ?? o.mesh.positions,
       step = o.instances ? 16 : 3,
       at = o.instances ? 12 : 0;
-    for (let i = at; i < q.length; i += step) if (Math.abs(q[i] - cx) < reach && Math.abs(q[i + 2] - cz) < reach) return true;
+    for (let i = at; i < q.length; i += step)
+      if (Math.abs(q[i] - cx) < reach && Math.abs(q[i + 2] - cz) < reach) return true;
     return false;
   };
   const occluders: BakeOccluder[] = [];

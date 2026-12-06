@@ -2492,7 +2492,9 @@ export class SoftBodyDesc {
       if (new Set(four).size !== 4)
         throw softError(`Cell ${t} repeats a particle; a cell needs four different particles.`);
       if (!(Math.abs(tetDeterminant(this.positions, four[0]!, four[1]!, four[2]!, four[3]!)) > MIN_TET_DETERMINANT))
-        throw softError(`Cell ${t} is flat: its four particles lie in one plane; move one off it so the cell has a volume.`);
+        throw softError(
+          `Cell ${t} is flat: its four particles lie in one plane; move one off it so the cell has a volume.`,
+        );
       next.push(...four);
     }
     this.cells = next;
@@ -4280,7 +4282,8 @@ export class SoftBodies implements PhysicsAttachment {
    * the two are the field's whole pressure load, -sum p A n. One-way: the body takes the field's load and does not change
    * the field (docs/limits.md, soft volumes).
    */
-  overpressure: ((point: Vec3, time: number) => number) | { pressureAt(point: Vec3, time: number): number } | null = null;
+  overpressure: ((point: Vec3, time: number) => number) | { pressureAt(point: Vec3, time: number): number } | null =
+    null;
 
   /** The threads the bodies of cells are solved on ({@link SoftBodiesOptions.threads}). */
   readonly threads: number;
@@ -7069,7 +7072,7 @@ export class SoftBodies implements PhysicsAttachment {
         sum += p * twice;
         area += twice;
       }
-      const mean = even ? load[0] ?? 0 : area > 0 ? sum / area : 0;
+      const mean = even ? (load[0] ?? 0) : area > 0 ? sum / area : 0;
       c.vb_ambient[row] = body.ambientBase + mean;
       for (let f = 0; f < faces; f++) {
         // A third of -(p - mean) A n on each corner, A n half the cross product.
@@ -7356,8 +7359,12 @@ export class SoftBodies implements PhysicsAttachment {
     // This centres the velocity split without changing how the constrained step advances positions.
     const accel = this.waterAccel;
     const relativeAtMidstep = (rows: readonly number[]): Vec3 => {
-      let x = 0, y = 0, z = 0;
-      let vx = 0, vy = 0, vz = 0;
+      let x = 0,
+        y = 0,
+        z = 0;
+      let vx = 0,
+        vy = 0,
+        vz = 0;
       for (const row of rows) {
         x += c.x[row]!;
         y += c.y[row]!;

@@ -38,11 +38,20 @@ await runSuite(
       }, name);
     const result = {};
     for (const [name] of shots)
-      result[name] = { lag: await best(name), deviation: (await page.evaluate((n) => window.check.stats(n), name)).deviation };
+      result[name] = {
+        lag: await best(name),
+        deviation: (await page.evaluate((n) => window.check.stats(n), name)).deviation,
+      };
     for (const name of ['grid', 'gridSurface'])
-      assert.ok(result[name].lag > 0.9, `${name}: the plain repeat lines up one repeat over, ${result[name].lag.toFixed(3)}`);
+      assert.ok(
+        result[name].lag > 0.9,
+        `${name}: the plain repeat lines up one repeat over, ${result[name].lag.toFixed(3)}`,
+      );
     for (const name of ['hex', 'hexWeighted', 'hexSurface'])
-      assert.ok(result[name].lag < 0.5, `${name}: hex tiling draws no grid, correlation ${result[name].lag.toFixed(3)}`);
+      assert.ok(
+        result[name].lag < 0.5,
+        `${name}: hex tiling draws no grid, correlation ${result[name].lag.toFixed(3)}`,
+      );
     for (const name of ['hex', 'hexWeighted'])
       assert.ok(
         result[name].deviation >= 0.7 * result.grid.deviation,

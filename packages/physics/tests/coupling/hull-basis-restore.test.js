@@ -66,7 +66,8 @@ const SEA = {
   density: SEA_WATER,
   elevation: (x, z, t) => WAVES.reduce((s, w) => s + w.a * Math.cos(phase(w, x, z, t)), 0),
   pressure: (x, y, z, t) =>
-    -SEA_WATER * G * y + WAVES.reduce((s, w) => s + SEA_WATER * G * w.a * Math.cos(phase(w, x, z, t)) * Math.exp(w.k * Math.min(y, 0)), 0),
+    -SEA_WATER * G * y +
+    WAVES.reduce((s, w) => s + SEA_WATER * G * w.a * Math.cos(phase(w, x, z, t)) * Math.exp(w.k * Math.min(y, 0)), 0),
 };
 
 /** A box underway far from the origin, turned and heeled, its centre of mass off its middle, on crossing waves. */
@@ -74,7 +75,12 @@ function build(shift = 0, yaw = 0.6) {
   const physics = new Physics(null, { fixedTimestep: 1 / 60, gravity: [0, -9.81, 0] }),
     mass = SEA_WATER * L * B * T,
     heel = 0.05,
-    q = [Math.sin(heel / 2) * Math.cos(yaw / 2), Math.cos(heel / 2) * Math.sin(yaw / 2), -Math.sin(heel / 2) * Math.sin(yaw / 2), Math.cos(heel / 2) * Math.cos(yaw / 2)],
+    q = [
+      Math.sin(heel / 2) * Math.cos(yaw / 2),
+      Math.cos(heel / 2) * Math.sin(yaw / 2),
+      -Math.sin(heel / 2) * Math.sin(yaw / 2),
+      Math.cos(heel / 2) * Math.cos(yaw / 2),
+    ],
     body = physics.addBody(null, {
       position: [1733.3 + shift, D / 2 - T, -911.7 - shift],
       rotation: q,

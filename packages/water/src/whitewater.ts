@@ -40,7 +40,7 @@ export const WHITECAP_MOST_COVER = whitecapCoverage(23.09);
 // share to cover. Measured on the WebGPU path in a top-down 200 m view at U 4.5 to 25, 24 wave clocks each, by
 // bisection (test/whitecap-calibrate.browser.mjs, RTX A6000, 2026-11-30, again after KB-SEA13-SLABS1 narrowed the
 // rollers and thinned the layer): the pairs (y, z), ascending.
-const FOAM_Y = [1.433, 1.568, 1.769, 1.985, 2.222, 2.412, 2.804, 3.051, 3.560, 4.155] as const;
+const FOAM_Y = [1.433, 1.568, 1.769, 1.985, 2.222, 2.412, 2.804, 3.051, 3.56, 4.155] as const;
 const FOAM_Z = [1.713, 1.854, 2.068, 2.306, 2.546, 2.729, 3.167, 3.394, 3.977, 4.569] as const;
 // The standard deviation of the patch noise added to the crest, the lowest wind with foam (Beaufort 2 to 3) and the three
 // components (share of the amplitude, wavenumber scale) of every swell train, as in oceanWaves.
@@ -150,7 +150,10 @@ export function seaFoamState(
   const omega = power > 0 ? spin / power : 1,
     period = (2 * Math.PI) / omega,
     size = crest * crest + trail * trail,
-    local = Math.min(2 * omega, Math.max(0.5 * omega, size > 1e-12 ? (crest * turnCos - trail * turnSin) / size : omega)),
+    local = Math.min(
+      2 * omega,
+      Math.max(0.5 * omega, size > 1e-12 ? (crest * turnCos - trail * turnSin) / size : omega),
+    ),
     lag = Math.atan2(trail, crest),
     since = (lag < 0 ? lag + 2 * Math.PI : lag) / local;
   let crestThen = 0;
@@ -165,7 +168,19 @@ export function seaFoamState(
   const residual = Math.exp(-since / decay),
     t = Math.max(0, Math.min(1, (since - 0.5 * SEA_ROLLER_TIME) / SEA_ROLLER_TIME)),
     roller = 1 - t * t * (3 - 2 * t);
-  return { crest, trail, envelope: Math.sqrt(size), omega, period, local, since, crestThen, residual, roller, drift: [dx, dz] };
+  return {
+    crest,
+    trail,
+    envelope: Math.sqrt(size),
+    omega,
+    period,
+    local,
+    since,
+    crestThen,
+    residual,
+    roller,
+    drift: [dx, dz],
+  };
 }
 // swellFilter() of the surface shader: a train fades out between two and four of the pixel's samples a wavelength.
 function swellFilter(k: number, width: number): number {

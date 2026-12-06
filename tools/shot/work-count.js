@@ -36,7 +36,8 @@ export function installWorkCount() {
         mip = descriptor?.baseMipLevel ?? 0,
         layers =
           descriptor?.arrayLayerCount ??
-          (descriptor?.dimension === '2d' || (!descriptor?.dimension && this.dimension === '2d' && this.depthOrArrayLayers === 1)
+          (descriptor?.dimension === '2d' ||
+          (!descriptor?.dimension && this.dimension === '2d' && this.depthOrArrayLayers === 1)
             ? 1
             : this.dimension === '3d'
               ? Math.max(1, this.depthOrArrayLayers >> mip)

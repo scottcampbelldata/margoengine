@@ -53,7 +53,9 @@ function clusters(b, n, link) {
 
 /** Polarization of the boids `members` (default: all `n`). */
 function polarization(b, n, members = Array.from({ length: n }, (_, i) => i)) {
-  let x = 0, y = 0, z = 0;
+  let x = 0,
+    y = 0,
+    z = 0;
   for (const i of members) {
     const l = Math.hypot(b[i * F + 4], b[i * F + 5], b[i * F + 6]);
     x += b[i * F + 4] / l;
@@ -130,7 +132,8 @@ test('GPUFlock held out: both tiers fly as polarized as the 24 measured starling
   assert.equal(pols.length, 24);
   const mean = pols.reduce((s, v) => s + v, 0) / pols.length;
   const sd = Math.sqrt(pols.reduce((s, v) => s + (v - mean) ** 2, 0) / (pols.length - 1));
-  const lo = mean - 2 * sd, hi = Math.min(1, mean + 2 * sd);
+  const lo = mean - 2 * sd,
+    hi = Math.min(1, mean + 2 * sd);
   const n = 300;
   for (const fidelity of ['fast', 'high']) {
     const options = { count: n, seed: 11, fidelity, bounds: { shape: 'sphere', radius: 5000 } };
@@ -138,7 +141,10 @@ test('GPUFlock held out: both tiers fly as polarized as the 24 measured starling
     for (let k = 0; k < 30 * 60; k++) stepFlockCPU(s, options, 1 / 60);
     // Polarization as Cavagna et al. measure it, over one flock: the largest cluster linked at 3 m.
     const pol = polarization(s.boids, n, largest(s.boids, n, 3));
-    assert.ok(pol >= lo && pol <= hi, `${fidelity}: polarization ${pol.toFixed(3)} outside ${lo.toFixed(3)}..${hi.toFixed(3)}`);
+    assert.ok(
+      pol >= lo && pol <= hi,
+      `${fidelity}: polarization ${pol.toFixed(3)} outside ${lo.toFixed(3)}..${hi.toFixed(3)}`,
+    );
   }
 });
 
@@ -163,17 +169,26 @@ function correlationLengths(fidelity, held) {
   const m = mem.length;
   assert.ok(m >= 0.95 * n, `one flock: ${m} of ${n}`);
   // Correlation lengths: the first zero of C(r) in 0.25 m bins, velocity and speed fluctuations about the flock's mean.
-  let mx = 0, my = 0, mz = 0, ms = 0;
+  let mx = 0,
+    my = 0,
+    mz = 0,
+    ms = 0;
   for (const i of mem) {
     mx += b[i * F + 4] / m;
     my += b[i * F + 5] / m;
     mz += b[i * F + 6] / m;
     ms += Math.hypot(b[i * F + 4], b[i * F + 5], b[i * F + 6]) / m;
   }
-  const bins = 400, w = 0.25, cv = new Float64Array(bins), cs = new Float64Array(bins), cn = new Float64Array(bins);
+  const bins = 400,
+    w = 0.25,
+    cv = new Float64Array(bins),
+    cs = new Float64Array(bins),
+    cn = new Float64Array(bins);
   let L = 0;
   for (const i of mem) {
-    const ux = b[i * F + 4] - mx, uy = b[i * F + 5] - my, uz = b[i * F + 6] - mz;
+    const ux = b[i * F + 4] - mx,
+      uy = b[i * F + 5] - my,
+      uz = b[i * F + 6] - mz;
     const pi = Math.hypot(b[i * F + 4], b[i * F + 5], b[i * F + 6]) - ms;
     for (const j of mem) {
       if (j === i) continue;
@@ -189,7 +204,8 @@ function correlationLengths(fidelity, held) {
   const zero = (c) => {
     for (let k = 1; k < bins; k++)
       if (cn[k] > 0 && cn[k - 1] > 0 && c[k - 1] / cn[k - 1] > 0 && c[k] / cn[k] <= 0) {
-        const y0 = c[k - 1] / cn[k - 1], y1 = c[k] / cn[k];
+        const y0 = c[k - 1] / cn[k - 1],
+          y1 = c[k] / cn[k];
         return (k - 0.5 + y0 / (y0 - y1)) * w;
       }
     return NaN;
@@ -197,12 +213,17 @@ function correlationLengths(fidelity, held) {
   const sizes = data.cavagna2010TableS1.flocks.map((f) => f.size);
   const meanL = sizes.reduce((p, q) => p + q, 0) / sizes.length;
   const sdL = Math.sqrt(sizes.reduce((p, q) => p + (q - meanL) ** 2, 0) / (sizes.length - 1));
-  for (const [name, c] of [['velocity', cv], ['speed', cs]].filter(([q]) => held.includes(q))) {
+  for (const [name, c] of [
+    ['velocity', cv],
+    ['speed', cs],
+  ].filter(([q]) => held.includes(q))) {
     const { slope, pearsonR } = data.cavagna2010Fig2C[name];
     const resid = (slope * sdL * Math.sqrt(1 - pearsonR * pearsonR)) / pearsonR;
     const xi = zero(c);
-    assert.ok(Math.abs(xi - slope * L) <= 2 * resid,
-      `${fidelity}: ${name} correlation length ${xi.toFixed(2)} m in a flock of L ${L.toFixed(1)} m, want ${(slope * L).toFixed(2)} +- ${(2 * resid).toFixed(2)}`);
+    assert.ok(
+      Math.abs(xi - slope * L) <= 2 * resid,
+      `${fidelity}: ${name} correlation length ${xi.toFixed(2)} m in a flock of L ${L.toFixed(1)} m, want ${(slope * L).toFixed(2)} +- ${(2 * resid).toFixed(2)}`,
+    );
   }
 }
 

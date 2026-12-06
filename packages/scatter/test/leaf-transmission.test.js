@@ -95,12 +95,18 @@ test('leafTransmission is checked', () => {
 const crown = { height: 6, radius: [5, 4], extinction: 0.2, mass: 1.7 };
 test("a crown's own leaves between the sun and a leaf dim its leaf light, from the crown's material vectors", () => {
   const code = lit({ ...leaves, crownLight: crown });
-  assert.match(code, /let direct=scatterLeaf\(i\.position,v,l,surfColor,surfMetal,i\.crownOut,i\.crownCard,i\.crownAt\)\+/);
+  assert.match(
+    code,
+    /let direct=scatterLeaf\(i\.position,v,l,surfColor,surfMetal,i\.crownOut,i\.crownCard,i\.crownAt\)\+/,
+  );
   // The envelope's path, then the card's own mass: the way out of it is the face mirrored about the blended normal.
   // Their product is the chance the card's line to the sun is open, per fragment so a large card takes its own point's.
   assert.match(code, /let out=2\.0\*dot\(n,side\)\*n-side;/);
   assert.match(code, /let lobe=max\(-dot\(face,l\),0\.0\)\*scatterCrownLit\(at,card,out,l\);/);
-  assert.match(code, /let t=scatterCrownSun\(card\.xyz,at,material\[7\],m\.y\)\*exp\(-m\.x\*max\(-dot\(out,l\),0\.0\)\);/);
+  assert.match(
+    code,
+    /let t=scatterCrownSun\(card\.xyz,at,material\[7\],m\.y\)\*exp\(-m\.x\*max\(-dot\(out,l\),0\.0\)\);/,
+  );
   // KB-SCATTER-SUNFLECKSPECKLE1: a sunfleck per clump, lit or not while the clump spans 8 pixels, the chance itself by 2.
   assert.match(code, /let m=material\[8\];let px=m\.z\/max\(max\(length\(dpdx\(at\)\),length\(dpdy\(at\)\)\),1e-9\);/);
   assert.match(code, /return mix\(t,select\(0\.0,1\.0,card\.w<t\),smoothstep\(2\.0,8\.0,px\)\);/);
@@ -110,9 +116,16 @@ test("a crown's own leaves between the sun and a leaf dim its leaf light, from t
     /o\.crownOut=scatterTurn\(n,crownC,crownS,crownUp\);o\.crownAt=p;o\.crownTurn=vec4f\(crownC,crownS,crownUp\.x,crownUp\.z\);o\.crownCard=vec4f\(scatterUnturn\(frame\.light\.xyz,crownC,crownS,crownUp\),scatterCrownHash\(bitcast<vec3u>\(vec3i\(floor\(p\/material\[8\]\.z\)\)\),bitcast<vec4u>\(data\.position\)\)\);return o;/,
   );
   assert.match(code, /material:array<vec4f,9>/);
-  assert.match(code, /crownOut:vec3f,@location\(\d+\) @interpolate\(flat\) crownCard:vec4f,@location\(\d+\) crownAt:vec3f/);
+  assert.match(
+    code,
+    /crownOut:vec3f,@location\(\d+\) @interpolate\(flat\) crownCard:vec4f,@location\(\d+\) crownAt:vec3f/,
+  );
   // After the contact vectors: 9 of them with a skyOcclusion crown, so the crown light is 10 and 11.
-  const contact = lit({ ...leaves, crownLight: crown, skyOcclusion: { depth: 1, height: 3, crown: { depth: 1, radius: 2, top: 6 } } });
+  const contact = lit({
+    ...leaves,
+    crownLight: crown,
+    skyOcclusion: { depth: 1, height: 3, crown: { depth: 1, radius: 2, top: 6 } },
+  });
   assert.match(contact, /scatterCrownSun\(card\.xyz,at,material\[10\],m\.y\)/);
   assert.match(contact, /floor\(p\/material\[11\]\.z\)/);
   assert.match(contact, /material:array<vec4f,12>/);
@@ -127,7 +140,10 @@ test('a crown card seen from behind shades with its seen face blended with its w
   const code = lit({ ...leaves, crownLight: crown });
   assert.match(code, /let n=scatterPerturb\(scatterCrownSide\(i\.position,frame\.eye\.xyz,i\.normal\),/);
   assert.doesNotMatch(code, /let n=scatterPerturb\(normalize\(i\.normal\)\*select\(-1\.0,1\.0,facing\),/);
-  assert.match(code, /let b=face\+2\.0\*dot\(n,side\)\*n-side;\n return select\(face,normalize\(b\),dot\(b,b\)>1e-6\);/);
+  assert.match(
+    code,
+    /let b=face\+2\.0\*dot\(n,side\)\*n-side;\n return select\(face,normalize\(b\),dot\(b,b\)>1e-6\);/,
+  );
   // Leaf cards without a crown keep core's flip.
   assert.match(lit(leaves), /normalize\(i\.normal\)\*select\(-1\.0,1\.0,facing\)/);
   // The same sums on the CPU: a card's stored normal n = (front + out) / |front + out|. From the front the result is n;
@@ -137,7 +153,14 @@ test('a crown card seen from behind shades with its seen face blended with its w
     unit = (a) => a.map((v) => v / Math.hypot(...a)),
     side = (face, n) => {
       const s = dot(face, n) >= 0 ? face : face.map((v) => -v),
-        b = add(face, add(n.map((v) => 2 * dot(n, s) * v), s, -1));
+        b = add(
+          face,
+          add(
+            n.map((v) => 2 * dot(n, s) * v),
+            s,
+            -1,
+          ),
+        );
       return dot(b, b) > 1e-6 ? unit(b) : face;
     };
   for (let k = 0; k < 64; k++) {
@@ -150,7 +173,14 @@ test('a crown card seen from behind shades with its seen face blended with its w
     assert.ok(Math.hypot(...add(side(f, n), n, -1)) < 1e-9, `card ${k}: the front keeps its normal`);
     const seen = side(back, n);
     assert.ok(dot(seen, out) >= -1e-9 && dot(seen, back) >= -1e-9, `card ${k}: the back leans out, toward its viewer`);
-    if (dot(f, out) < 0.999) assert.ok(dot(n.map((v) => -v), out) < 0, `card ${k}: the old flip leaned into the mass`);
+    if (dot(f, out) < 0.999)
+      assert.ok(
+        dot(
+          n.map((v) => -v),
+          out,
+        ) < 0,
+        `card ${k}: the old flip leaned into the mass`,
+      );
   }
 });
 
@@ -160,9 +190,16 @@ test("a ring whose normal map is baked about its boards bends the face drawn, no
   // shaded facing away (n . v 0.234 against the near cards' 0.587) and mirrored 1.3 times the near crown's sky. Sided
   // by the face drawn they average 0.567, the near crown's; the near cards sided that way drop to 0.459, so only the
   // board ring changes.
-  const flat = { width: 2, height: 2, data: new Uint8Array(16).fill(128).map((v, i) => (i % 4 === 3 ? 255 : i % 4 === 2 ? 255 : v)) };
+  const flat = {
+    width: 2,
+    height: 2,
+    data: new Uint8Array(16).fill(128).map((v, i) => (i % 4 === 3 ? 255 : i % 4 === 2 ? 255 : v)),
+  };
   const h = optionalGPU();
-  h.engine.lighting = { direction: new Float32Array([-1, 0.13, 0, 1]), radiance: new Float32Array([1, 0.8, 0.54, 0.18]) };
+  h.engine.lighting = {
+    direction: new Float32Array([-1, 0.13, 0, 1]),
+    radiance: new Float32Array([1, 0.8, 0.54, 0.18]),
+  };
   h.context.shader = shadowed;
   h.context.bindings = [];
   const effect = new Scatter(card, {
@@ -177,7 +214,10 @@ test("a ring whose normal map is baked about its boards bends the face drawn, no
   effect.dispose();
   const crownSided = /let n=scatterPerturb\(scatterCrownSide\(i\.position,frame\.eye\.xyz,i\.normal\),/,
     faceSided = /let n=scatterPerturb\(normalize\(i\.normal\)\*select\(-1\.0,1\.0,facing\),/;
-  assert.ok(codes.some((c) => crownSided.test(c)), 'the near and middle cards keep the crown blend');
+  assert.ok(
+    codes.some((c) => crownSided.test(c)),
+    'the near and middle cards keep the crown blend',
+  );
   const board = codes.filter((c) => faceSided.test(c));
   assert.equal(board.length, 1, 'the far ring draws its own stage, its base the face drawn');
   // The board keeps the rest of the crown light: its leaf light and the crown's sun.
@@ -188,10 +228,13 @@ test("a ring whose normal map is baked about its boards bends the face drawn, no
       name: 'TypeError',
       message: /bakedNormals must be three booleans/,
     });
-  assert.throws(() => new Scatter(card, { ...leaves, textures: { ...textures(0.5), bakedNormals: [false, false, true] } }), {
-    name: 'TypeError',
-    message: /bakedNormals names rings whose normal map is baked/,
-  });
+  assert.throws(
+    () => new Scatter(card, { ...leaves, textures: { ...textures(0.5), bakedNormals: [false, false, true] } }),
+    {
+      name: 'TypeError',
+      message: /bakedNormals names rings whose normal map is baked/,
+    },
+  );
 });
 
 test("a baked ring reads Sky's reflection through its texels' spread, its BRDF at their roughness (KB-PROCEDURAL-BOARDSPEC1)", () => {
@@ -201,12 +244,21 @@ test("a baked ring reads Sky's reflection through its texels' spread, its BRDF a
   // bunched in the bright band above the horizon (41 percent against 31). The texel's length is now that spread
   // (mean resultant length 0.91 on the alder); widening the whole roughness by it took the BRDF's masking down 30
   // percent (0.78 times the near sky); widening the sky's lobe alone gives 1.10.
-  const flat = { width: 2, height: 2, data: new Uint8Array(16).fill(128).map((v, i) => (i % 4 === 3 ? 255 : i % 4 === 2 ? 255 : v)) };
+  const flat = {
+    width: 2,
+    height: 2,
+    data: new Uint8Array(16).fill(128).map((v, i) => (i % 4 === 3 ? 255 : i % 4 === 2 ? 255 : v)),
+  };
   const sky = 'let margoAmbient=skyLighting(n,v,surfColor,surfMetal,surfRough,vec3f(0.04),1.0);';
-  const shader = 'fn skyRadiance(r:vec3f,rough:f32)->vec3f {return vec3f(1.0);}\n' + shadowed.replace('let linear=', sky + 'let linear=');
+  const shader =
+    'fn skyRadiance(r:vec3f,rough:f32)->vec3f {return vec3f(1.0);}\n' +
+    shadowed.replace('let linear=', sky + 'let linear=');
   const draw = (crownLight) => {
     const h = optionalGPU();
-    h.engine.lighting = { direction: new Float32Array([-1, 0.13, 0, 1]), radiance: new Float32Array([1, 0.8, 0.54, 0.18]) };
+    h.engine.lighting = {
+      direction: new Float32Array([-1, 0.13, 0, 1]),
+      radiance: new Float32Array([1, 0.8, 0.54, 0.18]),
+    };
     h.context.shader = shader;
     h.context.bindings = [];
     const effect = new Scatter(card, {
@@ -250,7 +302,10 @@ test("a baked ring reads Sky's reflection through its texels' spread, its BRDF a
       ),
       'the crown still dims the widened reflection along reflect(-v, n)',
     );
-    assert.ok(codes.some((c) => c.includes(sky.slice(0, -1)) && !c.includes('surfLobe')), 'the near cards keep the plain sky');
+    assert.ok(
+      codes.some((c) => c.includes(sky.slice(0, -1)) && !c.includes('surfLobe')),
+      'the near cards keep the plain sky',
+    );
   }
 });
 
@@ -271,7 +326,10 @@ test("a crown leaf's sky reflection is dimmed along its reflected ray through th
   );
   // The ray's chance through the crown is the sun's path through the envelope (KB-PROCEDURAL-BAKEBACK1: not the card's
   // own mass, which the ray never enters).
-  assert.match(code, /return scatterCrownSun\(scatterUnturn\(r,turn\.x,turn\.y,up\),at,material\[7\],material\[8\]\.y\);/);
+  assert.match(
+    code,
+    /return scatterCrownSun\(scatterUnturn\(r,turn\.x,turn\.y,up\),at,material\[7\],material\[8\]\.y\);/,
+  );
   assert.match(code, /@location\(\d+\) @interpolate\(flat\) crownTurn:vec4f/);
   // A single leaf (no crownLight) keeps the sky's line as it was.
   const single = lit(leaves, Scatter, shader);
@@ -307,7 +365,14 @@ test("a crown leaf's reflected ray leaves its own mass, near card or far board a
     if (dot([0, 0, 1], reflect([0, 0, 1], n)) < 0) board++;
   }
   assert.ok(board > 200, `a board's plane took ${board} rays into a mass`);
-  const code = lit({ ...leaves, crownLight: crown }, Scatter, shadowed.replace('let linear=', 'let margoAmbient=skyLighting(n,v,surfColor,surfMetal,surfRough,vec3f(0.04),1.0);let linear='));
+  const code = lit(
+    { ...leaves, crownLight: crown },
+    Scatter,
+    shadowed.replace(
+      'let linear=',
+      'let margoAmbient=skyLighting(n,v,surfColor,surfMetal,surfRough,vec3f(0.04),1.0);let linear=',
+    ),
+  );
   assert.ok(!/fn scatterCrownSees[^}]*dot\(out,r\)/.test(code), 'no own-mass term on the sky ray');
   assert.ok(!code.includes('scatterCrownSees(i.position,v,i.crownOut'), 'the sky ray does not read the stored way out');
 });
@@ -326,7 +391,10 @@ test('crownLight is checked and needs the leaf light', () => {
     { ...crown, tip: 0.5 },
     { ...crown, shape: 'cone', tip: 1.1 },
   ])
-    assert.throws(() => new Scatter(card, { ...leaves, crownLight }), { name: 'RangeError', message: /crownLight needs/ });
+    assert.throws(() => new Scatter(card, { ...leaves, crownLight }), {
+      name: 'RangeError',
+      message: /crownLight needs/,
+    });
   assert.throws(() => new Scatter(card, { ...leaves, crownLight: 1 }), { name: 'TypeError' });
   for (const options of [{ material }, { ...leaves, leafTransmission: false }])
     assert.throws(() => new Scatter(card, { ...options, crownLight: crown }), {
@@ -340,7 +408,10 @@ test("crownLight's material vectors hold the shape, the tip and the clump, a thi
   const values = (crownLight) => {
     const h = optionalGPU(),
       s = new Scatter(card, { count: 4, ...leaves, crownLight });
-    h.engine.lighting = { direction: new Float32Array([-1, 0.13, 0, 1]), radiance: new Float32Array([1, 0.8, 0.54, 0.18]) };
+    h.engine.lighting = {
+      direction: new Float32Array([-1, 0.13, 0, 1]),
+      radiance: new Float32Array([1, 0.8, 0.54, 0.18]),
+    };
     h.context.shader = shadowed;
     h.context.bindings = [];
     h.engine.use(s);
@@ -368,9 +439,16 @@ test("a baked ring's boards pass the light through the leaves they stand for, no
   // conifer cards, vertical planes about the axis, part the eye and the sun only within the 17 degrees between them, so
   // judged by their own face they passed no light (DBG=tr 0) where the near ring's needles passed 0.003. A board's
   // leaves face every way: the mean of max(-f . l, 0) over leaves facing the viewer is (1 - v . l) / 4.
-  const flat = { width: 2, height: 2, data: new Uint8Array(16).fill(128).map((v, i) => (i % 4 === 3 ? 255 : i % 4 === 2 ? 255 : v)) };
+  const flat = {
+    width: 2,
+    height: 2,
+    data: new Uint8Array(16).fill(128).map((v, i) => (i % 4 === 3 ? 255 : i % 4 === 2 ? 255 : v)),
+  };
   const h = optionalGPU();
-  h.engine.lighting = { direction: new Float32Array([-1, 0.13, 0, 1]), radiance: new Float32Array([1, 0.8, 0.54, 0.18]) };
+  h.engine.lighting = {
+    direction: new Float32Array([-1, 0.13, 0, 1]),
+    radiance: new Float32Array([1, 0.8, 0.54, 0.18]),
+  };
   h.context.shader = shadowed;
   h.context.bindings = [];
   const effect = new Scatter(card, {
@@ -393,7 +471,7 @@ test("a baked ring's boards pass the light through the leaves they stand for, no
   // The mean itself, over leaves facing the viewer at every angle (spherical), against the closed form.
   let s = 0,
     seed = 1;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647),
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647,
     th = 0.7,
     l = [Math.sin(th), 0, Math.cos(th)],
     N = 200000;

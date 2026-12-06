@@ -14,7 +14,11 @@ import { decodeLightmap } from '@margoengine/lightmap/apply';
  * cannot be compared), `light` (same geometry, other bytes), `new` (no file before) or `gone` (no file after).
  * @returns {Array<{ file: string, status: 'same' | 'geometry' | 'light' | 'new' | 'gone' }>}
  */
-export function compareBakes(before, after, { read = (path) => readFileSync(path), fingerprint = (bytes) => decodeLightmap(bytes).fingerprint } = {}) {
+export function compareBakes(
+  before,
+  after,
+  { read = (path) => readFileSync(path), fingerprint = (bytes) => decodeLightmap(bytes).fingerprint } = {},
+) {
   const list = (dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.mglm')) : []);
   const names = [...new Set([...list(before), ...list(after)])].sort();
   const old = new Set(list(before)),
@@ -38,7 +42,12 @@ if (import.meta.main) {
   const rows = compareBakes(before, after),
     count = (s) => rows.filter((r) => r.status === s).length,
     sha = (path) => createHash('sha256').update(readFileSync(path)).digest('hex').slice(0, 12);
-  for (const r of rows) console.log(`${r.status.padEnd(8)} ${r.file}${r.status === 'light' ? `  ${sha(join(before, r.file))} -> ${sha(join(after, r.file))}` : ''}`);
-  console.log(`same ${count('same')}, geometry changed ${count('geometry')}, light changed on the same geometry ${count('light')}, new ${count('new')}, gone ${count('gone')}`);
+  for (const r of rows)
+    console.log(
+      `${r.status.padEnd(8)} ${r.file}${r.status === 'light' ? `  ${sha(join(before, r.file))} -> ${sha(join(after, r.file))}` : ''}`,
+    );
+  console.log(
+    `same ${count('same')}, geometry changed ${count('geometry')}, light changed on the same geometry ${count('light')}, new ${count('new')}, gone ${count('gone')}`,
+  );
   process.exit(count('light') ? 1 : 0);
 }

@@ -11,11 +11,21 @@ const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '
 test('the umbrella README lists every margoengine alias, generated from the exports (KB-UMBRELLA-README1)', () => {
   const entries = umbrellaEntries(root),
     onDisk = readFileSync(`${root}/${README}`, 'utf8').replace(/\r\n/g, '\n');
-  assert.equal(onDisk, umbrellaReadme(root, entries), 'the README entry list is current; run node scripts/umbrella.mjs');
+  assert.equal(
+    onDisk,
+    umbrellaReadme(root, entries),
+    'the README entry list is current; run node scripts/umbrella.mjs',
+  );
   const list = onDisk.slice(onDisk.indexOf(ENTRIES_START), onDisk.indexOf(ENTRIES_END));
   for (const { file } of entries) assert.ok(list.includes(`\`${file}\``), `margoengine/${file} is listed`);
-  for (const owed of ['fsm/events', 'netcode/lobby', 'behavior/subtrees', 'save/opfs', 'tween/timeline', 'sprites/slice'])
+  for (const owed of [
+    'fsm/events',
+    'netcode/lobby',
+    'behavior/subtrees',
+    'save/opfs',
+    'tween/timeline',
+    'sprites/slice',
+  ])
     assert.ok(list.includes(`\`${owed}\``), `owed alias margoengine/${owed} is listed`);
   assert.match(list, /`physics\/liquid` \(`@margoengine\/water\/liquid`\)/, 'a forwarding alias names its source');
 });
-

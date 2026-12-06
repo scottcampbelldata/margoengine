@@ -32,22 +32,39 @@ export function filmHeight(terrainFolder) {
       size: [(g.width - 1) * g.spacing, (g.height - 1) * g.spacing],
       origin: g.origin,
     });
-  return nestedHeightField(['corridor', 'near', 'mid', 'far'].filter((n) => info.grids[n]).map((n) => grid(info.grids[n])));
+  return nestedHeightField(
+    ['corridor', 'near', 'mid', 'far'].filter((n) => info.grids[n]).map((n) => grid(info.grids[n])),
+  );
 }
 
 const multiply = (a, b) => {
   const o = new Array(16).fill(0);
-  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
+  for (let c = 0; c < 4; c++)
+    for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
   return o;
 };
 const trs = (n) => {
   if (n.matrix) return n.matrix;
-  const [x, y, z, w] = n.rotation ?? [0, 0, 0, 1], [sx, sy, sz] = n.scale ?? [1, 1, 1], t = n.translation ?? [0, 0, 0];
+  const [x, y, z, w] = n.rotation ?? [0, 0, 0, 1],
+    [sx, sy, sz] = n.scale ?? [1, 1, 1],
+    t = n.translation ?? [0, 0, 0];
   return [
-    (1 - 2 * (y * y + z * z)) * sx, 2 * (x * y + z * w) * sx, 2 * (x * z - y * w) * sx, 0,
-    2 * (x * y - z * w) * sy, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z + x * w) * sy, 0,
-    2 * (x * z + y * w) * sz, 2 * (y * z - x * w) * sz, (1 - 2 * (x * x + y * y)) * sz, 0,
-    t[0], t[1], t[2], 1,
+    (1 - 2 * (y * y + z * z)) * sx,
+    2 * (x * y + z * w) * sx,
+    2 * (x * z - y * w) * sx,
+    0,
+    2 * (x * y - z * w) * sy,
+    (1 - 2 * (x * x + z * z)) * sy,
+    2 * (y * z + x * w) * sy,
+    0,
+    2 * (x * z + y * w) * sz,
+    2 * (y * z - x * w) * sz,
+    (1 - 2 * (x * x + y * y)) * sz,
+    0,
+    t[0],
+    t[1],
+    t[2],
+    1,
   ];
 };
 
@@ -56,8 +73,11 @@ export function footings(file, pattern) {
   const gl = JSON.parse(readFileSync(join(root, 'gltf', file + '.gltf'), 'utf8')),
     bin = readFileSync(join(root, 'gltf', gl.buffers[0].uri));
   const read = (i) => {
-    const a = gl.accessors[i], v = gl.bufferViews[a.bufferView], off = bin.byteOffset + (v.byteOffset ?? 0) + (a.byteOffset ?? 0);
-    const C = { 5126: Float32Array, 5125: Uint32Array, 5123: Uint16Array, 5121: Uint8Array }[a.componentType], n = { SCALAR: 1, VEC3: 3 }[a.type];
+    const a = gl.accessors[i],
+      v = gl.bufferViews[a.bufferView],
+      off = bin.byteOffset + (v.byteOffset ?? 0) + (a.byteOffset ?? 0);
+    const C = { 5126: Float32Array, 5125: Uint32Array, 5123: Uint16Array, 5121: Uint8Array }[a.componentType],
+      n = { SCALAR: 1, VEC3: 3 }[a.type];
     return new C(bin.buffer.slice(off, off + a.count * n * C.BYTES_PER_ELEMENT));
   };
   const world = new Array(gl.nodes.length);
@@ -70,12 +90,20 @@ export function footings(file, pattern) {
   const out = [];
   gl.nodes.forEach((node, index) => {
     if (node.mesh === undefined || !pattern.test(node.name ?? '') || !world[index]) return;
-    const m = world[index], positions = [], indices = [];
+    const m = world[index],
+      positions = [],
+      indices = [];
     for (const p of gl.meshes[node.mesh].primitives) {
-      const P = read(p.attributes.POSITION), I = p.indices !== undefined ? read(p.indices) : null, first = positions.length / 3;
+      const P = read(p.attributes.POSITION),
+        I = p.indices !== undefined ? read(p.indices) : null,
+        first = positions.length / 3;
       for (let i = 0; i < P.length; i += 3) {
         const [x, y, z] = [P[i], P[i + 1], P[i + 2]];
-        positions.push(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
+        positions.push(
+          m[0] * x + m[4] * y + m[8] * z + m[12],
+          m[1] * x + m[5] * y + m[9] * z + m[13],
+          m[2] * x + m[6] * y + m[10] * z + m[14],
+        );
       }
       if (I) for (const i of I) indices.push(first + i);
     }
@@ -84,7 +112,10 @@ export function footings(file, pattern) {
   return out;
 }
 
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}` || process.argv[1]?.endsWith('last-train-footings.mjs')) {
+if (
+  import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}` ||
+  process.argv[1]?.endsWith('last-train-footings.mjs')
+) {
   const ground = filmHeight(join(root, 'terrain'));
   const checks = [
     ['structures', /_piers$|_portals$/],

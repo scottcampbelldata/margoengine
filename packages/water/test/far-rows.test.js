@@ -73,7 +73,10 @@ test('the default far sea scores under the spectral sea path bound, and the trai
     hand = rowScore(new Water({ ...base, waves: dune })),
     seeds = [2, 3].map((seed) => rowScore(new Water({ ...base, sea: windSea(WIND, { seed }) })));
   console.log(JSON.stringify({ drawn, seeds, trains, hand, spectral, bound }));
-  assert.ok(drawn < bound && seeds.every((x) => x < bound), `the default far sea repeats: ${drawn}, ${seeds} >= ${bound}`);
+  assert.ok(
+    drawn < bound && seeds.every((x) => x < bound),
+    `the default far sea repeats: ${drawn}, ${seeds} >= ${bound}`,
+  );
   assert.ok(trains > bound && hand > bound, `the measure no longer sees the trains' rows: ${trains}, ${hand}`);
 });
 
@@ -94,7 +97,9 @@ test('windSea holds the Hs of seaState in 896 waves of distinct wavenumbers, see
       keys.add(`${out[4 * i]},${out[4 * i + 1]}`);
     }
     // f32 amplitudes: the variance to 1e-6 of itself.
-    assert.ok(Math.abs(4 * Math.sqrt(variance) - seaState(u).significantHeight) < 1e-5 * seaState(u).significantHeight + 1e-7);
+    assert.ok(
+      Math.abs(4 * Math.sqrt(variance) - seaState(u).significantHeight) < 1e-5 * seaState(u).significantHeight + 1e-7,
+    );
     assert.ok(Math.abs(slope - sea.meanSquareSlope) < 1e-5 * sea.meanSquareSlope);
     assert.equal(keys.size, 896, 'two waves share a wavenumber');
   }

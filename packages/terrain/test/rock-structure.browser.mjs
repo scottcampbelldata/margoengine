@@ -69,9 +69,19 @@ await runSuite(
           layers: rules,
           ...(rock ? { rock } : {}),
           textures: (gpu) => ({
-            heightmap: plane(gpu, 65, 65, Float32Array.from({ length: 65 * 65 }, (_, i) => (Math.floor(i / 65) * 62.5 - 2000) * t), 'r32float', 4),
+            heightmap: plane(
+              gpu,
+              65,
+              65,
+              Float32Array.from({ length: 65 * 65 }, (_, i) => (Math.floor(i / 65) * 62.5 - 2000) * t),
+              'r32float',
+              4,
+            ),
             layers: colours(gpu),
-            weights: [plane(gpu, 16, 16, weights, 'rgba8unorm', 4), plane(gpu, 16, 16, new Uint8Array(1024), 'rgba8unorm', 4)],
+            weights: [
+              plane(gpu, 16, 16, weights, 'rgba8unorm', 4),
+              plane(gpu, 16, 16, new Uint8Array(1024), 'rgba8unorm', 4),
+            ],
             ...(structure ? { structure: structure(gpu) } : {}),
           }),
         });
@@ -152,7 +162,9 @@ await runSuite(
       out.debris = stats(
         await picture({ degrees: 10, rock: { ...rock, slope: [20, 40], debris: 1 }, structure: map(255) }),
       ).green;
-      out.noDebris = stats(await picture({ degrees: 10, rock: { ...rock, slope: [20, 40] }, structure: map(255) })).green;
+      out.noDebris = stats(
+        await picture({ degrees: 10, rock: { ...rock, slope: [20, 40] }, structure: map(255) }),
+      ).green;
       out.undulating = stats(await picture({ degrees: 10, rock: { ...rock, undulation: 5 } }));
       out.gentlePlain = stats(await picture({ degrees: 10 }));
       out.farUndulating = stats(await picture({ degrees: 10, rock: { ...rock, undulation: 5 }, distance: 2500 }));
@@ -165,15 +177,24 @@ await runSuite(
     assert.ok(result.plain.sd < 4, `the plain face is one even tone (sd ${result.plain.sd})`);
     assert.ok(result.rock.sd > 3 * Math.max(result.plain.sd, 2), `rock spreads the tones (sd ${result.rock.sd})`);
     assert.ok(result.gentle <= 1, `gentle ground draws as without rock (largest difference ${result.gentle})`);
-    assert.ok(result.farRock.sd < result.farPlain.sd + 3, `far rock is even again, no aliasing (sd ${result.farRock.sd})`);
-    assert.ok(Math.abs(result.farRock.mean - result.farPlain.mean) < 0.05 * result.farPlain.mean, 'far rock keeps its mean');
+    assert.ok(
+      result.farRock.sd < result.farPlain.sd + 3,
+      `far rock is even again, no aliasing (sd ${result.farRock.sd})`,
+    );
+    assert.ok(
+      Math.abs(result.farRock.mean - result.farPlain.mean) < 0.05 * result.farPlain.mean,
+      'far rock keeps its mean',
+    );
     assert.ok(
       // Before the fix: 0.027 of the pairs jumped and the sd was 22; after it 0.003 and 11.
       result.midRock.jumps < 0.01,
       `blocks a few dozen pixels across have no hard edges (share of tone jumps ${result.midRock.jumps})`,
     );
     assert.ok(result.midRock.sd < result.midPlain.sd + 15, `mid-distance relief is filtered (sd ${result.midRock.sd})`);
-    assert.ok(result.closeRock.sd > 3 * Math.max(result.plain.sd, 2), `a close view keeps its facets (sd ${result.closeRock.sd})`);
+    assert.ok(
+      result.closeRock.sd > 3 * Math.max(result.plain.sd, 2),
+      `a close view keeps its facets (sd ${result.closeRock.sd})`,
+    );
     assert.ok(result.gully > 0.5, `a drainage line carves a gully (mean difference ${result.gully})`);
     assert.ok(result.debris > 0.9 && result.noDebris < 0.01, 'debris gives its weight to the debris layer');
     assert.ok(

@@ -84,10 +84,15 @@ export function rotationCentres(parts: readonly SkinMeshPart[], options: Rotatio
   const sigma = options.sigma ?? 0.1,
     steps = options.steps ?? 16;
   if (!(sigma > 0) || !Number.isFinite(sigma)) throw new RangeError('rotationCentres sigma must be a positive number');
-  if (!(steps >= 1) || !Number.isInteger(steps)) throw new RangeError('rotationCentres steps must be a whole number >= 1');
+  if (!(steps >= 1) || !Number.isInteger(steps))
+    throw new RangeError('rotationCentres steps must be a whole number >= 1');
   for (const part of parts) {
     const count = part.positions.length / 3;
-    if (!Number.isInteger(count) || part.joints.length !== count * part.influences || part.weights.length !== count * part.influences)
+    if (
+      !Number.isInteger(count) ||
+      part.joints.length !== count * part.influences ||
+      part.weights.length !== count * part.influences
+    )
       throw new RangeError('rotationCentres parts need three positions and `influences` joints and weights per vertex');
     if (part.triangles && part.triangles.length % 3)
       throw new RangeError('rotationCentres triangles must come in threes');

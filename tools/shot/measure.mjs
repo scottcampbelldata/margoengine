@@ -53,7 +53,9 @@ export async function measureOpen(browser, file) {
     );
     const key = shot.page.ground ? 'shot.page.ground' : 'shot.page.sea';
     if (surface && !got.ground)
-      throw new Error(`${surface} is not a function in the page; set ${key} to the page's ${shot.page.ground ? 'ground' : 'sea'}`);
+      throw new Error(
+        `${surface} is not a function in the page; set ${key} to the page's ${shot.page.ground ? 'ground' : 'sea'}`,
+      );
     if (got.ground?.some((height) => !Number.isFinite(height)))
       throw new Error(`${surface} gave a height that is not metres under a camera of the shot`);
     const scene = await browser.page.evaluate(readSceneRecord, {

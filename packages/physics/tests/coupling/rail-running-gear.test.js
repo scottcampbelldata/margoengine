@@ -6,7 +6,8 @@ import { PhysicsWorld } from '@margoengine/physics/world';
 const RATE = { num: 60, den: 1 };
 const G = 9.80665;
 const GRAVITY = [0, -G, 0];
-const straight = (length = 400, slope = 0) => railTrack(Array.from({ length: length / 2 + 1 }, (_, i) => ({ centre: [0, slope * 2 * i, 2 * i] })));
+const straight = (length = 400, slope = 0) =>
+  railTrack(Array.from({ length: length / 2 + 1 }, (_, i) => ({ centre: [0, slope * 2 * i, 2 * i] })));
 const curve = (radius, length = 300) =>
   railTrack(
     Array.from({ length: length / 2 + 1 }, (_, i) => {
@@ -14,7 +15,13 @@ const curve = (radius, length = 300) =>
       return { centre: [radius * (1 - Math.cos(a)), 0, radius * Math.sin(a)] };
     }),
   );
-const axle = (at, wheelRadius, mass, driveTorque = 0, brakeTorque = 0) => ({ at, wheelRadius, mass, driveTorque, brakeTorque });
+const axle = (at, wheelRadius, mass, driveTorque = 0, brakeTorque = 0) => ({
+  at,
+  wheelRadius,
+  mass,
+  driveTorque,
+  brakeTorque,
+});
 const suspension = {
   conicity: 0.045,
   primaryStiffness: 2.5e6,
@@ -63,7 +70,8 @@ test('R-b2: side rods turn coupled drivers as one while they slip, and the stati
     w.advance(frame);
     const s = rail.read(0);
     const drivers = s.wheelsets.slice(1);
-    for (const d of drivers) assert.equal(d.angularVelocity, drivers[0].angularVelocity, 'coupled drivers share one spin');
+    for (const d of drivers)
+      assert.equal(d.angularVelocity, drivers[0].angularVelocity, 'coupled drivers share one spin');
     slipping ||= drivers[0].angularVelocity * 0.71 - s.speed > 0.5;
   }
   assert.ok(slipping, '240 kN of torque on wet rail slips the drivers');
@@ -124,7 +132,10 @@ test('R-b2: a library spec fails closed on any missing vehicle value, by name', 
   assert.equal(conicity, 0.045);
   fails(noConicity, /its conicity/);
   const wheel = { ...RAIL_EXAMPLE_CAR.bogies[0].axles[0], wheelRadius: undefined };
-  fails({ ...RAIL_EXAMPLE_CAR, bogies: [{ ...RAIL_EXAMPLE_CAR.bogies[0], axles: [wheel] }, RAIL_EXAMPLE_CAR.bogies[1]] }, /bogie 0 axle 0 wheel radius/);
+  fails(
+    { ...RAIL_EXAMPLE_CAR, bogies: [{ ...RAIL_EXAMPLE_CAR.bogies[0], axles: [wheel] }, RAIL_EXAMPLE_CAR.bogies[1]] },
+    /bogie 0 axle 0 wheel radius/,
+  );
   const engine = consolidation();
   engine.bogies[1].axles[2] = { ...engine.bogies[1].axles[2], wheelRadius: 0.7 };
   fails(engine, /coupled axles one wheel radius/);
@@ -141,7 +152,10 @@ test('R-b2: a rack pinion climbs a 20% grade on the rack with no adhesion limit,
   const pinion = { ...axle(0, 0.35, 650, 30000, 30000), rack: { pinionRadius: 0.35 } };
   const rackCar = {
     ...RAIL_EXAMPLE_CAR,
-    bogies: RAIL_EXAMPLE_CAR.bogies.map((b) => ({ ...b, axles: [...b.axles.map((a) => ({ ...a, driveTorque: 0, brakeTorque: 0 })), pinion] })),
+    bogies: RAIL_EXAMPLE_CAR.bogies.map((b) => ({
+      ...b,
+      axles: [...b.axles.map((a) => ({ ...a, driveTorque: 0, brakeTorque: 0 })), pinion],
+    })),
     wetness: 1,
   };
   const climb = (from) => new RailRun({ start: 0, from, speed: 3, changes: [] });

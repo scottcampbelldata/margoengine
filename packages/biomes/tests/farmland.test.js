@@ -389,7 +389,11 @@ test('the stubble biome draws cured straw stubble, its clump shape carried by th
   const bad = (grass) => ({ ...stubble, id: 'bad', details: [{ ...detail, grass }] });
   for (const grass of [{ height: '0.1' }, { colour: 1 }, { dryColor: [1, 1] }, [0.1]])
     await assert.rejects(
-      BiomeWorld.create({ size: [256, 256], climate: lowlandFarmWorld.climate, biomes: [...lowlandFarmWorld.biomes, bad(grass)] }),
+      BiomeWorld.create({
+        size: [256, 256],
+        climate: lowlandFarmWorld.climate,
+        biomes: [...lowlandFarmWorld.biomes, bad(grass)],
+      }),
       TypeError,
       JSON.stringify(grass),
     );

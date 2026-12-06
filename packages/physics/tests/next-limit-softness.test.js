@@ -46,7 +46,9 @@ test('a joint with its own limit softness gives way past its edge by torque over
   // frequency squared misses the 1 percent bound at one of the two, and the ratio by far more than its 0.1.
   const give = {};
   for (const hertz of [3, 1.5]) {
-    const [early, late] = pressed(hertz, 300, 60).filter((_, i) => i === 2 || i === 4).map(past);
+    const [early, late] = pressed(hertz, 300, 60)
+      .filter((_, i) => i === 2 || i === 4)
+      .map(past);
     const spring = TORQUE / (INERTIA * (2 * Math.PI * hertz) ** 2);
     assert.ok(Math.abs(early - late) <= 1e-3 * late, `${hertz} Hz has not settled: ${early} at 3 s, ${late} at 5 s`);
     assert.ok(Math.abs(late / spring - 1) <= 0.01, `${hertz} Hz gives ${late} past its edge, its spring ${spring}`);

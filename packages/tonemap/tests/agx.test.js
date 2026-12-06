@@ -369,7 +369,13 @@ test('the generated WGSL, evaluated in Node, gives the same colours as agx()', (
 // and 494 nm (CIE 015:2018, CVRL ciexyz31_1), whose hue after the inset the shader holds; unique red is the complement
 // of 494 nm through white, half the hue circle round.
 const invariant = (xyz) => {
-  const rgb = mul(inset, mul(fromRec2020, xyz.map((v) => [v]))).map(([v]) => v),
+  const rgb = mul(
+      inset,
+      mul(
+        fromRec2020,
+        xyz.map((v) => [v]),
+      ),
+    ).map(([v]) => v),
     m = Math.max(...rgb),
     d = m - Math.min(...rgb),
     [r, g, b] = rgb,
@@ -383,7 +389,12 @@ const YELLOW = invariant([0.7785432, 0.9454504, 0.002017733]),
 const wrap = (x) => x - Math.floor(x + 0.5);
 /** The inset's HSV hue of a linear Rec.709 colour, and the invariant it moves toward. */
 function attractor(c) {
-  const p = invariant(mul(toXYZ(BT709), c.map((v) => [v])).map(([v]) => v));
+  const p = invariant(
+    mul(
+      toXYZ(BT709),
+      c.map((v) => [v]),
+    ).map(([v]) => v),
+  );
   return Math.abs(wrap(p - ((RED + GREEN + 1) / 2 - 1))) <= (GREEN + 1 - RED) / 2 ? YELLOW : BLUE;
 }
 // Oklab hue in degrees (Ottosson 2020), to judge the display colours as seen.
@@ -416,7 +427,9 @@ test('KB-POST-AGXPINK1: a bright orange goes through yellow to white, not salmon
   assert.ok(hues[2] >= 70, `k 4 reads yellow-white, not pink (Oklab hue ${hues[2]}, was 58)`);
   assert.ok(ramp[2][2] / ramp[2][1] <= 0.8, `k 4: blue stays under green (${ramp[2][2] / ramp[2][1]}, was 0.83)`);
   assert.ok(ramp[1][2] / ramp[1][1] <= 0.62, `k 1: blue under green (${ramp[1][2] / ramp[1][1]}, was 0.64)`);
-  ramp[0].map(code).forEach((c, i) => assert.ok(Math.abs(c - [164, 107, 51][i]) <= 3, `k 0.2 unchanged: ${ramp[0].map(code)}`));
+  ramp[0]
+    .map(code)
+    .forEach((c, i) => assert.ok(Math.abs(c - [164, 107, 51][i]) <= 3, `k 0.2 unchanged: ${ramp[0].map(code)}`));
   // Guards: the shift never leaves a colour's own family.
   for (const k of [0.2, 1, 4, 16]) {
     const at = (c) => oklabHue(agx(c.map((v) => v * k)));
@@ -429,7 +442,7 @@ test('KB-POST-AGXPINK1: a bright orange goes through yellow to white, not salmon
   }
 });
 
-test('hue restoration takes back most of the per-channel curve\'s skew away from each hue\'s invariant', () => {
+test("hue restoration takes back most of the per-channel curve's skew away from each hue's invariant", () => {
   // The same shader with restoration and the shift switched off (saturation is never over 2), evaluated in Node, for
   // comparison: the formed hue.
   const off = agxShader.replace('if(f.y>0.0&&p.y>0.0){', 'if(f.y>2.0&&p.y>0.0){');
@@ -440,7 +453,7 @@ test('hue restoration takes back most of the per-channel curve\'s skew away from
   // How far the output hue moved from the input's, counted only AWAY from the input's invariant (the notorious-six
   // skew toward the primaries and secondaries); moving toward it is the Bezold-Bruecke shift the transform carries.
   const away = (out, c) => {
-    const toward = Math.sign(wrap(attractor(c) - (hue(c) / (2 * Math.PI) + 1) % 1)),
+    const toward = Math.sign(wrap(attractor(c) - ((hue(c) / (2 * Math.PI) + 1) % 1))),
       moved = Math.atan2(Math.sin(hue(out) - hue(c)), Math.cos(hue(out) - hue(c)));
     return Math.max(0, -toward * moved);
   };
@@ -462,6 +475,12 @@ test('hue restoration takes back most of the per-channel curve\'s skew away from
     restored += r;
     unrestored += u;
   }
-  assert.ok(restored <= 0.5 * unrestored, `skew away from the invariants ${restored} with restoration, ${unrestored} without`);
-  assert.ok(worst <= (8 * Math.PI) / 180, `no hue moves more than 8 degrees away from its invariant: ${(worst * 180) / Math.PI}`);
+  assert.ok(
+    restored <= 0.5 * unrestored,
+    `skew away from the invariants ${restored} with restoration, ${unrestored} without`,
+  );
+  assert.ok(
+    worst <= (8 * Math.PI) / 180,
+    `no hue moves more than 8 degrees away from its invariant: ${(worst * 180) / Math.PI}`,
+  );
 });

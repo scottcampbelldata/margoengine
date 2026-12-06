@@ -35,7 +35,11 @@ const G = 9.81;
 /** Drops a body made by `make` from 1 m above the floor at `speed` downward and checks its energy and state each step. */
 async function drop(label, make, speed, steps = 360) {
   const physics = new Physics(null);
-  physics.addBody(null, { type: 'fixed', position: [0, -0.5, 0], colliders: { shape: 'box', halfExtents: [10, 0.5, 10] } });
+  physics.addBody(null, {
+    type: 'fixed',
+    position: [0, -0.5, 0],
+    colliders: { shape: 'box', halfExtents: [10, 0.5, 10] },
+  });
   const soft = await SoftBodies.attach(physics),
     desc = make().setTranslation([0, 1.5, 0]),
     body = soft.create(desc),
@@ -56,7 +60,10 @@ async function drop(label, make, speed, steps = 360) {
     physics.step();
     const x = body.particlePositions();
     assert.ok(x.every(Number.isFinite), `${label}: finite at step ${step}`);
-    assert.ok(Math.min(...x.filter((_, i) => i % 3 === 1)) > -1, `${label}: still above the floor's far side at step ${step}`);
+    assert.ok(
+      Math.min(...x.filter((_, i) => i % 3 === 1)) > -1,
+      `${label}: still above the floor's far side at step ${step}`,
+    );
     const now = energy();
     assert.ok(now <= start, `${label}: energy ${now} J past the ${start} J it started with at step ${step}`);
   }
@@ -116,7 +123,10 @@ test('a stiff undamped surface ball holds no growing internal mode in free fligh
       for (let i = 0; i < n; i++)
         for (let k = 0; k < 3; k++) internal += 0.5 * masses[i] * (v[3 * i + k] - mean[k]) ** 2;
       const bound = 8 * step * 0.5 * mass * quantum ** 2;
-      assert.ok(internal <= bound, `${iterations} passes: ${internal} J about the centre at step ${step}, past ${bound} J`);
+      assert.ok(
+        internal <= bound,
+        `${iterations} passes: ${internal} J about the centre at step ${step}, past ${bound} J`,
+      );
     }
     physics.dispose();
   }

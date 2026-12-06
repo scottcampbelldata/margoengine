@@ -29,7 +29,12 @@ test("the roller fit holds only where Hager, Bremen and Kawagoshi fitted it: alp
   // 0.7 (Simoes, Schulz and Porto 2015, Table 3). It took alpha 20 at every width and gave a length past 0.7.
   const y1 = 0.1,
     jump = (f1, width) =>
-      hydraulicJump({ upstreamDepth: y1, upstreamSpeed: f1 * Math.sqrt(g * y1), gravity: g, ...(width ? { width } : {}) });
+      hydraulicJump({
+        upstreamDepth: y1,
+        upstreamSpeed: f1 * Math.sqrt(g * y1),
+        gravity: g,
+        ...(width ? { width } : {}),
+      });
   for (const [width, alpha] of [
     [undefined, 20],
     [1.01, 20],

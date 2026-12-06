@@ -568,7 +568,8 @@ export const entries = [
     title: '@margoengine/physics/hydraulics pipe flow, hydraulic structures and machines',
     kind: 'family',
     messages: [],
-    cause: 'A pipe, fitting, network, channel, machine or water-property input lies outside its documented range, or an iterative solve did not settle.',
+    cause:
+      'A pipe, fitting, network, channel, machine or water-property input lies outside its documented range, or an iterative solve did not settle.',
     fix: 'Use finite SI values: positive lengths, diameters, flows and wave speeds; water between 0 and 100 °C; unique node ids with at least one reservoir; a supercritical approach for a jump; a Venturi throat narrower than its inlet. When a network or a ram does not settle, check the pump curves and roughness, or use a smaller step.',
   },
   {

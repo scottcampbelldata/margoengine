@@ -37,7 +37,10 @@ test('flow ink sorts strokes into pulse bands by mean value, each at speed + spe
     { positions: [0, 0, 0, 1, 0, 0], values: [0, 0] },
     { positions: [0, 1, 0, 1, 1, 0], values: [10, 10] },
   ];
-  const draws = flowInkDraws(strokes, { range: [0, 10], pulse: { bands: 2, speed: 1, speedPerValue: 0.1, length: 0.1, gap: 0.3 } });
+  const draws = flowInkDraws(strokes, {
+    range: [0, 10],
+    pulse: { bands: 2, speed: 1, speedPerValue: 0.1, length: 0.1, gap: 0.3 },
+  });
   assert.equal(draws.length, 3);
   close(draws[1].speed, 1 + 0.1 * 2.5);
   close(draws[2].speed, 1 + 0.1 * 7.5);
@@ -71,7 +74,15 @@ test('flow ink rejects malformed strokes and options with coded range errors', (
 
 test('flow ink on an engine adds its own lines plugin, seeks its dashes and removes the plugin on dispose', async () => {
   const plugins = new Map();
-  const engine = { use(plugin) { plugins.set(plugin.name, plugin); return this; }, removePlugin(name) { plugins.delete(name); } };
+  const engine = {
+    use(plugin) {
+      plugins.set(plugin.name, plugin);
+      return this;
+    },
+    removePlugin(name) {
+      plugins.delete(name);
+    },
+  };
   const ink = await flowInk(engine, {
     pulse: { length: 0.1, gap: 0.3, speed: 1, bands: 1 },
     strokes: [{ positions: [0, 0, 0, 1, 0, 0, 2, 0, 0], values: [1, 2, 3] }],

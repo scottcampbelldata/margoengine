@@ -128,7 +128,10 @@ function clipStyle(prefix: string, extras: Record<string, unknown>): Record<stri
     !Array.isArray(planes) ||
     !planes.length ||
     planes.length > 6 ||
-    !planes.every((p) => Array.isArray(p) && p.length === 4 && p.every((v) => Number.isFinite(v)) && p.slice(0, 3).some((v) => v !== 0))
+    !planes.every(
+      (p) =>
+        Array.isArray(p) && p.length === 4 && p.every((v) => Number.isFinite(v)) && p.slice(0, 3).some((v) => v !== 0),
+    )
   )
     return {};
   return {
@@ -261,7 +264,11 @@ function draw(
       drawn = typeof progress === 'number' && progress >= 0 && progress < 1 ? progress : undefined,
       line =
         widths || drawn !== undefined
-          ? new stroke!.Stroke({ ...options, ...(widths ? { widths } : {}), ...(drawn !== undefined ? { progress: drawn } : {}) })
+          ? new stroke!.Stroke({
+              ...options,
+              ...(widths ? { widths } : {}),
+              ...(drawn !== undefined ? { progress: drawn } : {}),
+            })
           : new lines!.Line(options);
     return [{ owner, item: owner.add(line) }];
   }

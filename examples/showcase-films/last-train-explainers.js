@@ -16,7 +16,12 @@ import { Physics } from '@margoengine/physics';
 import { bindTerrainContacts } from '@margoengine/terrain/contact';
 import { hideInstances, instancing } from '@margoengine/gltf/pbr-instancing';
 import { NodeRig, getSceneBounds, getSceneExtent, nodeOrigin } from '@margoengine/gltf/scene';
-import { axisAngleToQuaternion, conjugateQuaternion, multiplyQuaternions, rotateByQuaternion } from '@margoengine/math/quat';
+import {
+  axisAngleToQuaternion,
+  conjugateQuaternion,
+  multiplyQuaternions,
+  rotateByQuaternion,
+} from '@margoengine/math/quat';
 import { Material, createMesh } from '@margoengine/materials';
 import { loadLibraryAsset } from '@margoengine/scenes/library';
 import { HOUSE, houseLabels } from './last-train-graphics.js';
@@ -47,25 +52,162 @@ export const GALLERY = Object.freeze({ from: 100, to: 160, inner: -2.5, outer: 6
  * fov); and `play`, its motion. Names in RegExps are the assets' node names.
  */
 export const EXPLAINERS = {
-  'c4a-centring': { seconds: 42, where: 'valley', assets: [[STONE, 'c4a-centring']], anchor: 'root', hide: [/^viaduct_0_spans/], orbit: [0.6, 0.012, 1.7, 0.35, 40], play: 'build' },
-  'c4b-hat': { seconds: 34, where: 'valley', assets: [[STONE, 'c4a-centring'], [STONE, 'c4b-felt-hat']], anchor: 'root', hide: [/^viaduct_0_spans/], focus: [/^hat_rest$/], orbit: [0.4, 0.02, 4, 0.5, 35], play: 'hat' },
-  'c4c-curved-viaduct': { seconds: 21, where: 'valley', assets: [[STONE, 'c4c-curved-viaduct-portal']], anchor: { gorge: 520 }, orbit: [2.2, 0.01, 1.4, 0.3, 40] },
-  'c4d-pier': { seconds: 15, where: 'valley', assets: [[STONE, 'c4d-pier-in-progress']], anchor: { gorge: 140 }, orbit: [1, 0.015, 1.6, 0.45, 40], play: 'pier' },
-  'c4e-timber-yard': { seconds: 18, where: 'valley', assets: [[STONE, 'c4e-timber-yard']], anchor: { line: 790, out: 22 }, orbit: [0.3, 0.02, 1.5, 0.5, 40], play: 'yard' },
-  'c4f-arch-stones': { seconds: 27, where: 'valley', assets: [[STONE, 'c4a-centring'], [STONE, 'c4f-arch-stones']], anchor: 'root', hide: [/^viaduct_0_spans/], focus: [/^arch_ring$|^centring_upper$/], orbit: [0.8, 0.012, 1.8, 0.3, 40], play: 'arch' },
-  'c5-arch-collapse': { seconds: 23, where: 'valley', assets: [[STONE, 'c4f-arch-stones']], anchor: 'root', hide: [/^viaduct_0_spans/], orbit: [1.3, 0.01, 2, 0.2, 40], play: 'collapse' },
-  'c7-church': { seconds: 19, where: 'valley', assets: [[STONE, 'c7-village-church']], anchor: { station: [-70, 45] }, orbit: [0, 0.03, 2.2, 0.3, 40], play: 'levels' },
-  'c8-tunnelling': { seconds: 71, where: 'valley', assets: [[MACHINES, 'c8-tunnelling-rig']], anchor: { line: 1320, out: 0 }, hide: [/^tunnel_0_(lining|rock)$/], portal: 4, orbit: [0.5, 0.01, 1.3, 0.2, 45], play: 'drills' },
-  'c9-summit-tunnel': { seconds: 53, where: 'valley', assets: [[MACHINES, 'c9-fault-timbering']], anchor: { line: 1320, out: 0 }, hide: [/^tunnel_0_(lining|rock)$/], portal: 4, focus: [/^C9_InrushSource$/], orbit: [0.4, 0.01, 10, 0.25, 50], play: 'inrush' },
-  'c10-gallery': { seconds: 13, where: 'valley', assets: [[STONE, 'c10-avalanche-gallery']], anchor: 'root', masts: true, orbit: [1.4, 0.015, 1.3, 0.45, 40], play: 'avalanche' },
-  'c12-plough': { seconds: 26, where: 'valley', assets: [[MACHINES, 'c12-rotary-plough']], anchor: { line: 230, out: 0 }, focus: [/^C12_Chute_Exit$/, /wheel/i], orbit: [0.9, 0.015, 2.5, 0.25, 40], play: 'plough' },
-  'c14-hydro': { seconds: 23, where: 'valley', assets: [[MACHINES, 'c14-hydro-chain']], anchor: { station: [520, -260] }, hideAsset: [/808/], orbit: [0.2, 0.01, 1.2, 0.5, 40], play: 'hydro' },
-  'c15-machine-room': { seconds: 10, where: 'studio', assets: [[MACHINES, 'c15-loco-equipment']], train: true, shadows: { colored: true }, orbit: [1.2, 0.03, 2.2, 0.35, 38] },
-  'c16-articulated': { seconds: 31, where: 'studio', assets: [[MACHINES, 'c16-articulated-loco']], orbit: [0.4, 0.02, 1.6, 0.6, 38] },
-  'c17-clock': { seconds: 14, where: 'valley', assets: [[STONE, 'c17-station-clock']], anchor: { station: [4, 7.5], lift: 3.4 }, orbit: [0.3, 0.008, 3, 0.05, 30], play: 'clock' },
+  'c4a-centring': {
+    seconds: 42,
+    where: 'valley',
+    assets: [[STONE, 'c4a-centring']],
+    anchor: 'root',
+    hide: [/^viaduct_0_spans/],
+    orbit: [0.6, 0.012, 1.7, 0.35, 40],
+    play: 'build',
+  },
+  'c4b-hat': {
+    seconds: 34,
+    where: 'valley',
+    assets: [
+      [STONE, 'c4a-centring'],
+      [STONE, 'c4b-felt-hat'],
+    ],
+    anchor: 'root',
+    hide: [/^viaduct_0_spans/],
+    focus: [/^hat_rest$/],
+    orbit: [0.4, 0.02, 4, 0.5, 35],
+    play: 'hat',
+  },
+  'c4c-curved-viaduct': {
+    seconds: 21,
+    where: 'valley',
+    assets: [[STONE, 'c4c-curved-viaduct-portal']],
+    anchor: { gorge: 520 },
+    orbit: [2.2, 0.01, 1.4, 0.3, 40],
+  },
+  'c4d-pier': {
+    seconds: 15,
+    where: 'valley',
+    assets: [[STONE, 'c4d-pier-in-progress']],
+    anchor: { gorge: 140 },
+    orbit: [1, 0.015, 1.6, 0.45, 40],
+    play: 'pier',
+  },
+  'c4e-timber-yard': {
+    seconds: 18,
+    where: 'valley',
+    assets: [[STONE, 'c4e-timber-yard']],
+    anchor: { line: 790, out: 22 },
+    orbit: [0.3, 0.02, 1.5, 0.5, 40],
+    play: 'yard',
+  },
+  'c4f-arch-stones': {
+    seconds: 27,
+    where: 'valley',
+    assets: [
+      [STONE, 'c4a-centring'],
+      [STONE, 'c4f-arch-stones'],
+    ],
+    anchor: 'root',
+    hide: [/^viaduct_0_spans/],
+    focus: [/^arch_ring$|^centring_upper$/],
+    orbit: [0.8, 0.012, 1.8, 0.3, 40],
+    play: 'arch',
+  },
+  'c5-arch-collapse': {
+    seconds: 23,
+    where: 'valley',
+    assets: [[STONE, 'c4f-arch-stones']],
+    anchor: 'root',
+    hide: [/^viaduct_0_spans/],
+    orbit: [1.3, 0.01, 2, 0.2, 40],
+    play: 'collapse',
+  },
+  'c7-church': {
+    seconds: 19,
+    where: 'valley',
+    assets: [[STONE, 'c7-village-church']],
+    anchor: { station: [-70, 45] },
+    orbit: [0, 0.03, 2.2, 0.3, 40],
+    play: 'levels',
+  },
+  'c8-tunnelling': {
+    seconds: 71,
+    where: 'valley',
+    assets: [[MACHINES, 'c8-tunnelling-rig']],
+    anchor: { line: 1320, out: 0 },
+    hide: [/^tunnel_0_(lining|rock)$/],
+    portal: 4,
+    orbit: [0.5, 0.01, 1.3, 0.2, 45],
+    play: 'drills',
+  },
+  'c9-summit-tunnel': {
+    seconds: 53,
+    where: 'valley',
+    assets: [[MACHINES, 'c9-fault-timbering']],
+    anchor: { line: 1320, out: 0 },
+    hide: [/^tunnel_0_(lining|rock)$/],
+    portal: 4,
+    focus: [/^C9_InrushSource$/],
+    orbit: [0.4, 0.01, 10, 0.25, 50],
+    play: 'inrush',
+  },
+  'c10-gallery': {
+    seconds: 13,
+    where: 'valley',
+    assets: [[STONE, 'c10-avalanche-gallery']],
+    anchor: 'root',
+    masts: true,
+    orbit: [1.4, 0.015, 1.3, 0.45, 40],
+    play: 'avalanche',
+  },
+  'c12-plough': {
+    seconds: 26,
+    where: 'valley',
+    assets: [[MACHINES, 'c12-rotary-plough']],
+    anchor: { line: 230, out: 0 },
+    focus: [/^C12_Chute_Exit$/, /wheel/i],
+    orbit: [0.9, 0.015, 2.5, 0.25, 40],
+    play: 'plough',
+  },
+  'c14-hydro': {
+    seconds: 23,
+    where: 'valley',
+    assets: [[MACHINES, 'c14-hydro-chain']],
+    anchor: { station: [520, -260] },
+    hideAsset: [/808/],
+    orbit: [0.2, 0.01, 1.2, 0.5, 40],
+    play: 'hydro',
+  },
+  'c15-machine-room': {
+    seconds: 10,
+    where: 'studio',
+    assets: [[MACHINES, 'c15-loco-equipment']],
+    train: true,
+    shadows: { colored: true },
+    orbit: [1.2, 0.03, 2.2, 0.35, 38],
+  },
+  'c16-articulated': {
+    seconds: 31,
+    where: 'studio',
+    assets: [[MACHINES, 'c16-articulated-loco']],
+    orbit: [0.4, 0.02, 1.6, 0.6, 38],
+  },
+  'c17-clock': {
+    seconds: 14,
+    where: 'valley',
+    assets: [[STONE, 'c17-station-clock']],
+    anchor: { station: [4, 7.5], lift: 3.4 },
+    orbit: [0.3, 0.008, 3, 0.05, 30],
+    play: 'clock',
+  },
   // C20: no asset of its own but the gallery (a shelter for the cover): our line by the gallery under deep snow, snow
   // falling, the train coming through.
-  'c20-winter': { seconds: 34, where: 'valley', assets: [[STONE, 'c10-avalanche-gallery']], anchor: 'root', masts: true, train: (t) => -66 + t, play: 'winter' },
+  'c20-winter': {
+    seconds: 34,
+    where: 'valley',
+    assets: [[STONE, 'c10-avalanche-gallery']],
+    anchor: 'root',
+    masts: true,
+    train: (t) => -66 + t,
+    play: 'winter',
+  },
 };
 // C15's x-ray (@margoengine/gltf/ghost): the locomotive's shell fades to the XRAY look over 1.5 to 3.5 s, showing the
 // machine room inside. The shell is what train-lod0.glb names Loco_Body (the body, roof and cab, the simple cab desk
@@ -143,7 +285,8 @@ export async function mountExplainer(engine, id, film = null, { signal } = {}) {
   const loaded = await Promise.all(spec.assets.map((a) => loadAsset(engine, a, signal)));
   const models = loaded.flatMap((l) => l.models);
   const nodes = new Map();
-  for (const model of models) for (const node of model.nodes) if (node.name && !nodes.has(node.name)) nodes.set(node.name, node);
+  for (const model of models)
+    for (const node of model.nodes) if (node.name && !nodes.has(node.name)) nodes.set(node.name, node);
   const names = [...nodes.keys()];
   // Each member's rest pose in its file (@margoengine/gltf/scene NodeRig).
   const rig = new NodeRig(models);
@@ -184,7 +327,10 @@ export async function mountExplainer(engine, id, film = null, { signal } = {}) {
       const name = node.name ?? '';
       if (!name.startsWith('Loco_') || C15_HIDE.some((p) => p.test(name))) node.visible = false;
     }
-    const [{ ghost, XRAY }, { OIT }] = await Promise.all([import('@margoengine/gltf/ghost'), import('@margoengine/oit')]);
+    const [{ ghost, XRAY }, { OIT }] = await Promise.all([
+      import('@margoengine/gltf/ghost'),
+      import('@margoengine/oit'),
+    ]);
     shell = ghost(train, c15Shell, { ...XRAY, fade: 0 });
     OIT.attach(engine).add(train);
   }
@@ -202,17 +348,42 @@ export async function mountExplainer(engine, id, film = null, { signal } = {}) {
   const ground = (p) => (film ? Math.max(p[1], film.height(p[0], p[2]) + 1.5) : p[1]);
   const [a0, spin, distance, lift, fov] = spec.orbit ?? [0, 0.02, 2, 0.3, 40];
   const orbit = (t) => {
-    const a = a0 + spin * t, d = distance * radius * (1 - 0.004 * t);
+    const a = a0 + spin * t,
+      d = distance * radius * (1 - 0.004 * t);
     const p = add(centre, [Math.cos(a) * d, lift * d + 1.6, Math.sin(a) * d]);
     return { position: [p[0], ground(p), p[2]], target: centre, fov, reach: Math.max(60, 4 * d) };
   };
   // C8 and C9 open on our own tunnel's lower portal (chainage 1070), then go inside the heading.
   const portal = spec.portal && film ? portalCamera(film) : null;
 
-  const motion = await play(spec.play, { engine, film, loaded, models, nodes, names, restOf, bounds, centre, radius, signal });
-  const labels = spec.play === 'hydro' && picked(names, [/penstock/i]).length
-    ? await houseLabels(engine, [{ label: 'c14-head', at: mid(bounds(picked(names, [/penstock/i]).map((n) => nodes.get(n)))), from: 2, to: spec.seconds }], { signal })
-    : null;
+  const motion = await play(spec.play, {
+    engine,
+    film,
+    loaded,
+    models,
+    nodes,
+    names,
+    restOf,
+    bounds,
+    centre,
+    radius,
+    signal,
+  });
+  const labels =
+    spec.play === 'hydro' && picked(names, [/penstock/i]).length
+      ? await houseLabels(
+          engine,
+          [
+            {
+              label: 'c14-head',
+              at: mid(bounds(picked(names, [/penstock/i]).map((n) => nodes.get(n)))),
+              from: 2,
+              to: spec.seconds,
+            },
+          ],
+          { signal },
+        )
+      : null;
   const winter = spec.play === 'winter' ? motion : null;
   return {
     models,
@@ -238,7 +409,9 @@ function anchorPose(anchor, loaded, film) {
   if (anchor === 'root') return rootPose(loaded.find((l) => l.json?.root_gltf)?.json);
   const onGround = (p) => [p[0], film.height(p[0], p[2]), p[2]];
   if (anchor.line !== undefined) {
-    const at = film.track.at(film.track.distanceAt(anchor.line)), t = norm([at.forward[0], 0, at.forward[2]]), side = [-t[2], 0, t[0]];
+    const at = film.track.at(film.track.distanceAt(anchor.line)),
+      t = norm([at.forward[0], 0, at.forward[2]]),
+      side = [-t[2], 0, t[0]];
     const p = add(Array.from(at.position), scale(side, anchor.out ?? 0));
     return { p: anchor.out ? onGround(p) : p, q: yaw(Math.atan2(t[0], t[2])) };
   }
@@ -262,7 +435,9 @@ async function studio(engine, all, centre, signal) {
   try {
     set = await loadGLTF(engine, url, { signal });
   } catch (error) {
-    throw new Error(`The studio set did not load from ${url}; install ${STUDIO_SET} in the asset library`, { cause: error });
+    throw new Error(`The studio set did not load from ${url}; install ${STUDIO_SET} in the asset library`, {
+      cause: error,
+    });
   }
   set.root.setScale([s, s, s]).setPosition([centre[0], all.min[1], centre[2]]);
   return set;
@@ -270,24 +445,35 @@ async function studio(engine, all, centre, signal) {
 
 /** Our tunnel's lower portal, a slow walk up to it. */
 const portalCamera = (film) => {
-  const at = film.track.at(film.track.distanceAt(1070)), back = film.track.at(film.track.distanceAt(1030));
+  const at = film.track.at(film.track.distanceAt(1070)),
+    back = film.track.at(film.track.distanceAt(1030));
   return (t) => {
     const p = add(Array.from(back.position), scale(sub(Array.from(at.position), Array.from(back.position)), 0.15 * t));
-    return { position: [p[0], film.height(p[0], p[2]) + 3, p[2]], target: add(Array.from(at.position), [0, 3, 0]), fov: 45, reach: 200 };
+    return {
+      position: [p[0], film.height(p[0], p[2]) + 3, p[2]],
+      target: add(Array.from(at.position), [0, 3, 0]),
+      fov: 45,
+      reach: 200,
+    };
   };
 };
 
 /** C7: the camera at three levels of a line winding round the church, the church seen from each. */
 const levels = (orbit, centre, radius) => (t) => {
-  const k = Math.min(2, Math.floor(t / 6.3)), view = orbit(t);
-  return { ...view, position: [view.position[0], Math.max(view.position[1], centre[1] + radius * (0.2 + 0.7 * k)), view.position[2]] };
+  const k = Math.min(2, Math.floor(t / 6.3)),
+    view = orbit(t);
+  return {
+    ...view,
+    position: [view.position[0], Math.max(view.position[1], centre[1] + radius * (0.2 + 0.7 * k)), view.position[2]],
+  };
 };
 
 /** Each explainer's motion: a function of the footage's seconds (and the film's train frames), or null. */
 async function play(kind, ctx) {
   const { engine, film, loaded, nodes, names, restOf, bounds } = ctx;
   const turn = (pattern, axis, angle) => {
-    for (const name of picked(names, [pattern])) nodes.get(name).setQuaternion(qmul(restOf(name).q, axisAngle(axis, angle)));
+    for (const name of picked(names, [pattern]))
+      nodes.get(name).setQuaternion(qmul(restOf(name).q, axisAngle(axis, angle)));
   };
   // A build: each member drops its last metre into place in the JSON's build order, unseen until it starts.
   const build = (order, from, to) => {
@@ -371,13 +557,18 @@ async function play(kind, ctx) {
  * body; stones are grouped into courses by their angle about the arch's centre.
  */
 async function archMotion(kind, { engine, nodes, names, restOf, bounds, build, order }) {
-  const [{ Physics }, { masonryArch, sandBox }] = await Promise.all([import('@margoengine/physics'), import('@margoengine/physics/structure')]);
+  const [{ Physics }, { masonryArch, sandBox }] = await Promise.all([
+    import('@margoengine/physics'),
+    import('@margoengine/physics/structure'),
+  ]);
   await Physics.load();
   const physics = new Physics(null, { fidelity: 'high' });
   const stones = picked(names, [/voussoir|stone/i]).filter((n) => n !== 'arch_ring');
   const angle = (p) => Math.atan2(p[1], -p[0]);
   const ranked = stones.map((n) => [n, angle(restOf(n).p)]).sort((a, b) => a[1] - b[1]);
-  const courseOf = new Map(ranked.map(([n], r) => [n, Math.min(ARCH.courses - 1, Math.floor((r * ARCH.courses) / ranked.length))]));
+  const courseOf = new Map(
+    ranked.map(([n], r) => [n, Math.min(ARCH.courses - 1, Math.floor((r * ARCH.courses) / ranked.length))]),
+  );
   const box = kind === 'arch' ? sandBox({ open: 1 }) : null;
   const start = kind === 'arch' ? 12 : 1;
   const arch = masonryArch(physics, {
@@ -391,7 +582,14 @@ async function archMotion(kind, { engine, nodes, names, restOf, bounds, build, o
   const initial = arch.voussoirs.map((b) => (b ? { p: [...b.position], q: [...b.rotation] } : null));
   const laid = order.filter((n) => courseOf.has(n));
   const lay = kind === 'arch' ? build(laid.length ? laid : ranked.map(([n]) => n), 0, 12) : null;
-  const timber = kind === 'arch' ? build(order.filter((n) => !courseOf.has(n)), 20, 27) : null;
+  const timber =
+    kind === 'arch'
+      ? build(
+          order.filter((n) => !courseOf.has(n)),
+          20,
+          27,
+        )
+      : null;
   if (kind === 'collapse') for (const [n, c] of courseOf) if (c === ARCH.keystone) nodes.get(n).visible = false;
   // The sand running out of each pot's hole once its plug is drawn: GPU particles at each plug, at the box's exit speed.
   let sand = null;
@@ -399,7 +597,19 @@ async function archMotion(kind, { engine, nodes, names, restOf, bounds, build, o
     const { VFX } = await import('@margoengine/vfx');
     const plugs = picked(names, [/_plug$/]).map((n) => mid(bounds([nodes.get(n)])));
     sand = plugs.map((p) =>
-      VFX.attach(engine, { capacity: 4000, rate: 0, position: p, velocity: [box.exitSpeed, 0, 0], spread: 0.2, lifetime: [0.6, 1.2], size: 0.012, color: [0.78, 0.7, 0.55, 1], gravity: [0, -9.81, 0], ground: p[1] - 0.3, bounce: 0 }),
+      VFX.attach(engine, {
+        capacity: 4000,
+        rate: 0,
+        position: p,
+        velocity: [box.exitSpeed, 0, 0],
+        spread: 0.2,
+        lifetime: [0.6, 1.2],
+        size: 0.012,
+        color: [0.78, 0.7, 0.55, 1],
+        gravity: [0, -9.81, 0],
+        ground: p[1] - 0.3,
+        bounce: 0,
+      }),
     );
   }
   let frame = 0;
@@ -407,16 +617,22 @@ async function archMotion(kind, { engine, nodes, names, restOf, bounds, build, o
     if (lay && t < start) return lay(t);
     for (; frame < (t - start) * 60; frame++) physics.advance(frame, 60);
     for (const [name, c] of courseOf) {
-      const body = arch.voussoirs[c], from = initial[c];
+      const body = arch.voussoirs[c],
+        from = initial[c];
       if (!body || !from) continue;
       // The stone's pose: the course body's motion since it was made, applied to the stone's rest pose.
-      const dq = qmul(body.rotation, qinv(from.q)), r = restOf(name);
-      nodes.get(name).setPosition(add(body.position, qrot(dq, sub(r.p, from.p)))).setQuaternion(qmul(dq, r.q));
+      const dq = qmul(body.rotation, qinv(from.q)),
+        r = restOf(name);
+      nodes
+        .get(name)
+        .setPosition(add(body.position, qrot(dq, sub(r.p, from.p))))
+        .setQuaternion(qmul(dq, r.q));
     }
     if (box) {
       const s = t - start;
       nodes.get('centring_upper')?.setPosition(add(restOf('centring_upper').p, [0, -box.drop(s), 0]));
-      for (const name of picked(names, [/_piston$/])) nodes.get(name).setPosition(add(restOf(name).p, [0, -box.drop(s), 0]));
+      for (const name of picked(names, [/_piston$/]))
+        nodes.get(name).setPosition(add(restOf(name).p, [0, -box.drop(s), 0]));
       for (const name of picked(names, [/_plug$/])) nodes.get(name).visible = s < 1;
       for (const v of sand) v.options.rate = s >= 1 && box.discharged(s) < 1 ? 400 : 0;
     }
@@ -433,7 +649,14 @@ async function archMotion(kind, { engine, nodes, names, restOf, bounds, build, o
  * sets and bays advance through the fault from 41.5 s.
  */
 async function inrush({ engine, names, bounds, nodes, build, worldOf }) {
-  const [{ TerrainBed }, { ShallowWaterSolver }, { SedimentTransport }, { PhysicsWorld }, { Water }, { ShallowWaterSurface }] = await Promise.all([
+  const [
+    { TerrainBed },
+    { ShallowWaterSolver },
+    { SedimentTransport },
+    { PhysicsWorld },
+    { Water },
+    { ShallowWaterSurface },
+  ] = await Promise.all([
     import('@margoengine/physics/earth'),
     import('@margoengine/physics/hydro'),
     import('@margoengine/physics/sediment'),
@@ -444,8 +667,16 @@ async function inrush({ engine, names, bounds, nodes, build, worldOf }) {
   const source = worldOf(/^C9_InrushSource$/);
   const floors = picked(names, [/floor|invert/i]).map((n) => nodes.get(n));
   const fb = bounds(floors.length ? floors : [...nodes.values()]);
-  const width = fb.max[0] - fb.min[0], depth = fb.max[2] - fb.min[2], cell = 0.25;
-  const grid = { columns: Math.ceil(width / cell), rows: Math.ceil(depth / cell), width, depth, centre: [(fb.min[0] + fb.max[0]) / 2, (fb.min[2] + fb.max[2]) / 2] };
+  const width = fb.max[0] - fb.min[0],
+    depth = fb.max[2] - fb.min[2],
+    cell = 0.25;
+  const grid = {
+    columns: Math.ceil(width / cell),
+    rows: Math.ceil(depth / cell),
+    width,
+    depth,
+    centre: [(fb.min[0] + fb.max[0]) / 2, (fb.min[2] + fb.max[2]) / 2],
+  };
   const floorY = fb.max[1];
   const terrain = new TerrainBed();
   const water = new ShallowWaterSolver();
@@ -453,20 +684,40 @@ async function inrush({ engine, names, bounds, nodes, build, worldOf }) {
   const near = (x, z) => Math.hypot(x - source[0], z - source[2]) < 8;
   // The fault's sand: a 1 m mobile layer in the cells within 8 m of the inrush, none on the rest of the floor.
   const mobile = new Float64Array(grid.columns * grid.rows).map((_, k) => {
-    const i = k % grid.columns, j = Math.floor(k / grid.columns);
+    const i = k % grid.columns,
+      j = Math.floor(k / grid.columns);
     return near(fb.min[0] + (i + 0.5) * cell, fb.min[2] + (j + 0.5) * cell) ? 1 : 0;
   });
   const world = new PhysicsWorld({ rate: { num: 60, den: 1 } })
     .add(terrain, { ...grid, elevations: () => floorY })
-    .add(water, { bed: terrain.bed, inflows: [{ position: [source[0], source[2]], discharge: inrushDischarge }], sides: { minX: 'open', maxX: 'open' } })
+    .add(water, {
+      bed: terrain.bed,
+      inflows: [{ position: [source[0], source[2]], discharge: inrushDischarge }],
+      sides: { minX: 'open', maxX: 'open' },
+    })
     .add(sediment, { grid, mobileDepth: mobile, grainDiameter: 0.0002, open: { minX: true, maxX: true } });
-  const heights = engine.gpu.createTexture({ size: [grid.columns, grid.rows], format: 'r32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-  engine.gpu.queue.writeTexture({ texture: heights }, new Float32Array(grid.columns * grid.rows).fill(floorY), { bytesPerRow: grid.columns * 4 }, [grid.columns, grid.rows]);
-  const surface = Water.attach(engine, { height: floorY - 1, size: [width, depth], terrain: { heightmap: () => heights, origin: [fb.min[0], fb.min[2]], size: [width, depth] } });
+  const heights = engine.gpu.createTexture({
+    size: [grid.columns, grid.rows],
+    format: 'r32float',
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+  });
+  engine.gpu.queue.writeTexture(
+    { texture: heights },
+    new Float32Array(grid.columns * grid.rows).fill(floorY),
+    { bytesPerRow: grid.columns * 4 },
+    [grid.columns, grid.rows],
+  );
+  const surface = Water.attach(engine, {
+    height: floorY - 1,
+    size: [width, depth],
+    terrain: { heightmap: () => heights, origin: [fb.min[0], fb.min[2]], size: [width, depth] },
+  });
   ShallowWaterSurface.attach(engine, { surface, source: water, sediment });
   const base = terrain.elevations().slice();
   const sandMaterial = new Material({ color: '#cbbf9f', roughness: 0.95 });
-  let sand = null, last = -1, simulated = 0;
+  let sand = null,
+    last = -1,
+    simulated = 0;
   const timbering = build(picked(names, [/set_?\d+|bay_?\d+/i]), 41.5, 50.5);
   const motion = (t) => {
     const target = Math.max(0, (t - 16) * 2.4);
@@ -477,12 +728,17 @@ async function inrush({ engine, names, bounds, nodes, build, worldOf }) {
     // The sand the flow laid, a mesh on the bed every quarter second.
     if (Math.floor(t * 4) !== last && t >= 16) {
       last = Math.floor(t * 4);
-      const now = terrain.elevations(), cols = grid.columns + 1, positions = [], indices = [];
-      for (let k = 0; k < now.length; k++) positions.push(fb.min[0] + (k % cols) * cell, now[k] + 0.002, fb.min[2] + Math.floor(k / cols) * cell);
+      const now = terrain.elevations(),
+        cols = grid.columns + 1,
+        positions = [],
+        indices = [];
+      for (let k = 0; k < now.length; k++)
+        positions.push(fb.min[0] + (k % cols) * cell, now[k] + 0.002, fb.min[2] + Math.floor(k / cols) * cell);
       for (let j = 0; j < grid.rows; j++)
         for (let i = 0; i < grid.columns; i++) {
           const a = j * cols + i;
-          if (now[a] - base[a] > 0.005 || now[a + 1] - base[a + 1] > 0.005) indices.push(a, a + cols, a + 1, a + 1, a + cols, a + cols + 1);
+          if (now[a] - base[a] > 0.005 || now[a + 1] - base[a + 1] > 0.005)
+            indices.push(a, a + cols, a + 1, a + 1, a + cols, a + cols + 1);
         }
       const geometry = { positions, normals: positions.map((_, k) => (k % 3 === 1 ? 1 : 0)), indices };
       if (!sand && indices.length) sand = createMesh(engine, geometry, sandMaterial);
@@ -506,24 +762,53 @@ async function avalanche({ engine, film }) {
     import('@margoengine/vfx/clouds'),
   ]);
   const { track, height } = film;
-  const middle = (GALLERY.from + GALLERY.to) / 2, at = track.at(track.distanceAt(middle)), rail = Array.from(at.position);
-  const t = norm([at.forward[0], 0, at.forward[2]]), up = [-t[2], 0, t[0]];
+  const middle = (GALLERY.from + GALLERY.to) / 2,
+    at = track.at(track.distanceAt(middle)),
+    rail = Array.from(at.position);
+  const t = norm([at.forward[0], 0, at.forward[2]]),
+    up = [-t[2], 0, t[0]];
   const uphill = height(rail[0] + up[0] * 30, rail[2] + up[2] * 30) > rail[1] ? up : scale(up, -1);
-  const N = 129, cell = 4, origin = [rail[0] - 256, rail[2] - 256];
+  const N = 129,
+    cell = 4,
+    origin = [rail[0] - 256, rail[2] - 256];
   const raw = new Float32Array(N * N);
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) raw[j * N + i] = height(origin[0] + i * cell, origin[1] + j * cell);
+  for (let j = 0; j < N; j++)
+    for (let i = 0; i < N; i++) raw[j * N + i] = height(origin[0] + i * cell, origin[1] + j * cell);
   const roof = (x, z) => {
-    const s = track.nearest([x, 0, z]), c = track.chainageAt(s), p = track.at(s), d = [x - p.position[0], 0, z - p.position[2]];
+    const s = track.nearest([x, 0, z]),
+      c = track.chainageAt(s),
+      p = track.at(s),
+      d = [x - p.position[0], 0, z - p.position[2]];
     const across = d[0] * uphill[0] + d[2] * uphill[2];
     if (c < GALLERY.from || c > GALLERY.to || across < GALLERY.inner || across > GALLERY.outer) return null;
     return p.position[1] + GALLERY.roof - (GALLERY.outer - across) * GALLERY.fall;
   };
-  const ground = galleryGround({ ground: raw, N, cell, origin }, { roof, gully: { from: [rail[0] + uphill[0] * 12, rail[2] + uphill[2] * 12], dir: [uphill[0], uphill[2]], length: 230, depth: 10, width: 9 } });
+  const ground = galleryGround(
+    { ground: raw, N, cell, origin },
+    {
+      roof,
+      gully: {
+        from: [rail[0] + uphill[0] * 12, rail[2] + uphill[2] * 12],
+        dir: [uphill[0], uphill[2]],
+        length: 230,
+        depth: 10,
+        width: 9,
+      },
+    },
+  );
   const weather = new WeatherMachine('snow', { seed: 2 });
   const head = add(rail, scale(uphill, 190));
   const slide = new Avalanche({
-    width: N, depth: N, cellSize: cell, origin, ground, weather, cover: 1.2,
-    release: { at: [head[0], head[2]], size: [30, 20] }, releaseDepth: 1.4, releaseTime: 2,
+    width: N,
+    depth: N,
+    cellSize: cell,
+    origin,
+    ground,
+    weather,
+    cover: 1.2,
+    release: { at: [head[0], head[2]], size: [30, 20] },
+    releaseDepth: 1.4,
+    releaseTime: 2,
   });
   Snow.attach(engine, { field: slide });
   const clouds = Clouds.attach(engine, { limit: 400 });
@@ -542,8 +827,33 @@ async function plough({ engine, turn, worldOf }) {
   Snow.attach(engine, { cover: 1, depth: 0.6 });
   const exit = worldOf(/^C12_Chute_Exit$/);
   const out = [6, 9, 2];
-  const clods = VFX.attach(engine, { capacity: 20000, rate: 1500, position: exit, velocity: out, spread: 2, lifetime: [1.2, 2], size: 0.12, color: [0.92, 0.94, 0.97, 1], gravity: [0, -9.81, 0], ground: exit[1] - 4, bounce: 0.05 });
-  const powder = VFX.attach(engine, { capacity: 200000, rate: 30000, position: exit, velocity: scale(out, 0.8), spread: 3.5, lifetime: [2, 4], size: 0.05, color: [0.95, 0.97, 1, 0.35], gravity: [0, -1.2, 0], turbulence: 1.5, ground: exit[1] - 4, bounce: 0 });
+  const clods = VFX.attach(engine, {
+    capacity: 20000,
+    rate: 1500,
+    position: exit,
+    velocity: out,
+    spread: 2,
+    lifetime: [1.2, 2],
+    size: 0.12,
+    color: [0.92, 0.94, 0.97, 1],
+    gravity: [0, -9.81, 0],
+    ground: exit[1] - 4,
+    bounce: 0.05,
+  });
+  const powder = VFX.attach(engine, {
+    capacity: 200000,
+    rate: 30000,
+    position: exit,
+    velocity: scale(out, 0.8),
+    spread: 3.5,
+    lifetime: [2, 4],
+    size: 0.05,
+    color: [0.95, 0.97, 1, 0.35],
+    gravity: [0, -1.2, 0],
+    turbulence: 1.5,
+    ground: exit[1] - 4,
+    bounce: 0,
+  });
   const effects = [clods, powder];
   const motion = (t) => {
     turn(/wheel/i, [0, 0, 1], t * 6);
@@ -568,7 +878,9 @@ async function winter({ engine, film, models }) {
   PrecipitationCover.attach(engine, new WeatherFX({ weather, occluders: models, splashes: 0, lensDrops: 0 }));
   Snow.attach(engine, { cover: 1, depth: 0.6, variation: 0.6 });
   const { track, height } = film;
-  const at = track.at(track.distanceAt(170)), t = norm([at.forward[0], 0, at.forward[2]]), side = [-t[2], 0, t[0]];
+  const at = track.at(track.distanceAt(170)),
+    t = norm([at.forward[0], 0, at.forward[2]]),
+    side = [-t[2], 0, t[0]];
   const p0 = Array.from(at.position);
   const downhill = height(p0[0] + side[0] * 30, p0[2] + side[2] * 30) < p0[1] ? side : scale(side, -1);
   const motion = () => {};
@@ -583,7 +895,8 @@ async function winter({ engine, film, models }) {
 /** The studio page's `build` (film.js openFilm) for C15 and C16. */
 export async function buildStudioExplainer(engine) {
   const controller = new AbortController();
-  if (EXPLAINERS[EXPLAINER]?.where !== 'studio') throw new RangeError(`${EXPLAINER} plays in the valley: open last-train.html?explainer=${EXPLAINER}`);
+  if (EXPLAINERS[EXPLAINER]?.where !== 'studio')
+    throw new RangeError(`${EXPLAINER} plays in the valley: open last-train.html?explainer=${EXPLAINER}`);
   const shown = await mountExplainer(engine, EXPLAINER, null, { signal: controller.signal });
   return {
     models: shown.models,

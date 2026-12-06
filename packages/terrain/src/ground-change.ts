@@ -304,11 +304,7 @@ export function cutDepthBytes(depth: number): [number, number] {
  * checking a look's layers on the CPU.
  * @example strataColor([{depth: 2, color: [0.4, 0.2, 0.1]}], [0.3, 0.21, 0.13], 5); // [0.4, 0.2, 0.1]
  */
-export function strataColor(
-  strata: readonly StrataLayer[],
-  soil: Color,
-  depth: number,
-): [number, number, number] {
+export function strataColor(strata: readonly StrataLayer[], soil: Color, depth: number): [number, number, number] {
   const c: [number, number, number] = [soil[0], soil[1], soil[2]];
   for (const layer of strata) {
     const t = Math.min(1, Math.max(0, (depth - (layer.depth - 0.15)) / 0.3)),
@@ -689,7 +685,9 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
         coverage.length !== columns * rows ||
         !(Number.isFinite(origin?.[0]) && Number.isFinite(origin?.[1]))
       )
-        throw new RangeError('GroundChange rubble needs a grid: cell above 0, whole columns and rows, coverage columns x rows.');
+        throw new RangeError(
+          'GroundChange rubble needs a grid: cell above 0, whole columns and rows, coverage columns x rows.',
+        );
       for (let k = 0; k < coverage.length; k++)
         if (!(coverage[k]! >= 0 && coverage[k]! <= 1))
           throw new RangeError(`GroundChange rubble coverage is 0 to 1 (got ${coverage[k]} at ${k}).`);
@@ -707,7 +705,9 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
             r = Math.floor(fz),
             tx = fx - c,
             tz = fz - r,
-            v = (at(c, r) * (1 - tx) + at(c + 1, r) * tx) * (1 - tz) + (at(c, r + 1) * (1 - tx) + at(c + 1, r + 1) * tx) * tz;
+            v =
+              (at(c, r) * (1 - tx) + at(c + 1, r) * tx) * (1 - tz) +
+              (at(c, r + 1) * (1 - tx) + at(c + 1, r + 1) * tx) * tz;
           out[(i + j * nx) * 4] = Math.round(v * 255);
         }
     }
@@ -742,11 +742,15 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
       [nx, nz] = this.sides;
     if (!device) return;
     if (this.#terrainTexture) {
-      device.queue.writeTexture({ texture: this.#terrainTexture, origin: [0, 0, 3] }, this.#rubble, { bytesPerRow: nx * 4 }, [nx, nz]);
+      device.queue.writeTexture(
+        { texture: this.#terrainTexture, origin: [0, 0, 3] },
+        this.#rubble,
+        { bytesPerRow: nx * 4 },
+        [nx, nz],
+      );
       // The terrain keeps what it drew of its ground: it draws it again with the rubble.
       this.#terrain?.invalidate();
-    }
-    else if (this.#rubbleTexture)
+    } else if (this.#rubbleTexture)
       device.queue.writeTexture({ texture: this.#rubbleTexture }, this.#rubble, { bytesPerRow: nx * 4 }, [nx, nz]);
   }
 

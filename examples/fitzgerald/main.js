@@ -38,8 +38,20 @@ import { lit } from '@margoengine/vfx/lit';
 import { Material, createMesh, install } from '@margoengine/materials';
 import { macroVariation } from '@margoengine/materials/macro';
 import { sphereGeometry } from '@margoengine/geometry';
-import { ANDERSON, FITZ, PLACE, SHOTS, STATES, WIND, forward, hindcastAt, inShip, shipAngle, starboard } from './course.js';
-import { RUN_UP, SEA0, bakeOptions, bakePath, lakeSea, rideOptions } from './ride.js';
+import {
+  ANDERSON,
+  FITZ,
+  PLACE,
+  SHOTS,
+  STATES,
+  WIND,
+  forward,
+  hindcastAt,
+  inShip,
+  shipAngle,
+  starboard,
+} from './course.js';
+import { SEA0, bakeOptions, bakePath, lakeSea, rideOptions } from './ride.js';
 import { demoStatus } from '../demo-status.ts';
 
 const q = new URLSearchParams(location.search),
@@ -108,7 +120,11 @@ try {
     // Cinematographer Manual, "Day-for-Night"). Until 2026-11-30 the night took ev 1.5 judged by eye with the sky drawn
     // 0.6 stops down and night vision keyed to 0.04 cd/m2 a unit by hand: three figures set by eye on one picture. The rod
     // blue stays NightVision's own (0.25, 0.25): the painting mean (0.29, 0.28) read lavender grey.
-    nightVision = new NightVision({ luminance: Number(q.get('nits') ?? 1), blue: q.get('blue')?.split(',').map(Number), fov: () => engine.camera.fov }),
+    nightVision = new NightVision({
+      luminance: Number(q.get('nits') ?? 1),
+      blue: q.get('blue')?.split(',').map(Number),
+      fov: () => engine.camera.fov,
+    }),
     tonemap = new Tonemap({
       curve: 'agx',
       exposure: Number(q.get('ev') ?? 0), // metered before the first frame unless `ev` holds it
@@ -155,7 +171,9 @@ try {
         engine,
         sky,
         tonemap,
-        isNight ? { compensation: NIGHT_COMPENSATION, nightVision: q.has('nits') ? undefined : nightVision } : { compensation: DUSK_STOPS },
+        isNight
+          ? { compensation: NIGHT_COMPENSATION, nightVision: q.has('nits') ? undefined : nightVision }
+          : { compensation: DUSK_STOPS },
       );
   // Squall cells round the shot's opening view, 1.5 to 6 km out, 2 to 3 mm/h of melted snow at their cores (heavy snow, 260
   // to 400 m visibility inside them), each falling off over 250 to 600 m and ending at 1 mm/h, riding the 22 m/s wind of the deck.
@@ -292,7 +310,10 @@ try {
 
   // The Fitzgerald: the Blender model (bow toward -X, port +Z), its root posed by the physics ride below.
   mark('glb start');
-  const ship = await loadGLTF(engine, `${library}edmund-fitzgerald/${encodeURIComponent('SS Edmund Fitzgerald - exterior v2 (1971-75).glb')}`);
+  const ship = await loadGLTF(
+    engine,
+    `${library}edmund-fitzgerald/${encodeURIComponent('SS Edmund Fitzgerald - exterior v2 (1971-75).glb')}`,
+  );
   lights.add(ship);
   // Macro variation on the painted steel (@margoengine/materials/macro): the paint and plate maps repeat every few
   // metres, so a 40 m, 10 m and 2.5 m change of colour (12%) and roughness (0.08) breaks the stamp along the 222 m hull.
@@ -301,7 +322,9 @@ try {
     plain = /glow|glazing|glass|lens|lamp|flag|stencil|name/i,
     painted = [...new Set((ship.asset?.doc?.materials ?? []).map((m) => m.name).filter((n) => n && !plain.test(n)))];
   install(ship, { features: Object.fromEntries(painted.map((n) => [n, [macro]])) });
-  const radars = ship.nodes.filter((n) => /Radar scanner .* pivot$/.test(n.name)).map((n) => ({ node: n, y: Number(n.rotation.y ?? n.rotation[1] ?? 0) }));
+  const radars = ship.nodes
+    .filter((n) => /Radar scanner .* pivot$/.test(n.name))
+    .map((n) => ({ node: n, y: Number(n.rotation.y ?? n.rotation[1] ?? 0) }));
   const showFitz = shot.fitz !== false;
   ship.root.visible = showFitz;
 
@@ -314,7 +337,10 @@ try {
     { at: [-98, 13, -10], color: '#27ff6a', kind: 'starboard' },
     { at: [100, 18, 0], color: '#fff3dc', kind: 'stern' },
     { at: [80, 9, 0], color: '#ffc27a', kind: 'cabin' },
-  ].map((l) => ({ ...l, mesh: createMesh(engine, sphereGeometry(0.35, 12, 8), lens(l.color, l.kind === 'cabin' ? 6 : 30)) }));
+  ].map((l) => ({
+    ...l,
+    mesh: createMesh(engine, sphereGeometry(0.35, 12, 8), lens(l.color, l.kind === 'cabin' ? 6 : 30)),
+  }));
 
   // Each lamp's source radius is its fitting's, from the exterior's lamp build (blender-library edmund-fitzgerald
   // work/build_lights_v2.py): the masthead, range, stern and side lanterns light a 0.10 m globe, a deck lamp post's head
@@ -326,7 +352,8 @@ try {
     BULB_RADIUS = 0.08,
     LENS_RADIUS = 0.35;
   // A deck lamp is the model's only spot left on; the cabin glows are its 130 cd points, the lanterns 94 and 12 cd.
-  const fittingRadius = (l) => ('direction' in l ? LAMP_HEAD_RADIUS : Math.abs(l.intensity - 130) < 1 ? BULB_RADIUS : LANTERN_RADIUS);
+  const fittingRadius = (l) =>
+    'direction' in l ? LAMP_HEAD_RADIUS : Math.abs(l.intensity - 130) < 1 ? BULB_RADIUS : LANTERN_RADIUS;
 
   // Her motion is the physics (@margoengine/physics/ship-ride, SEA-08): the hull read off her model, floating at her
   // 8.2 m draught on the same JONSWAP sea the Water draws, held on course and speed from 40 s before the shot, with her
@@ -338,18 +365,18 @@ try {
   // After the sinking (fz007, fz008: `fitz: false`) she is gone: no ride, no wake, no spray.
   let bake = null;
   if (showFitz) {
-  await Physics.load();
-  mark('physics loaded');
-  const ride = await ShipRide.create(rideOptions({ Physics, readHull }, { sea: lake, model: ship, shot }));
-  mark('ShipRide.create');
-  const rideKey = rideBakeKey(ride, bakeOptions(shot)),
-    baked = await fetch(`${library}${bakePath(rideKey)}`);
-  if (!baked.ok)
-    throw new Error(
-      `No ride bake ${rideKey} for ${shot.id} in the asset library: run MARGO_ASSET_LIBRARY=<library> node examples/fitzgerald/bake-ride.mjs ${shot.id}`,
-    );
-  bake = decodeRideBake(new Uint8Array(await baked.arrayBuffer()), ride);
-  mark(`ride bake ${rideKey} read`);
+    await Physics.load();
+    mark('physics loaded');
+    const ride = await ShipRide.create(rideOptions({ Physics, readHull }, { sea: lake, model: ship, shot }));
+    mark('ShipRide.create');
+    const rideKey = rideBakeKey(ride, bakeOptions(shot)),
+      baked = await fetch(`${library}${bakePath(rideKey)}`);
+    if (!baked.ok)
+      throw new Error(
+        `No ride bake ${rideKey} for ${shot.id} in the asset library: run MARGO_ASSET_LIBRARY=<library> node examples/fitzgerald/bake-ride.mjs ${shot.id}`,
+      );
+    bake = decodeRideBake(new Uint8Array(await baked.arrayBuffer()), ride);
+    mark(`ride bake ${rideKey} read`);
   }
   // The Anderson is lights only (no model yet): her lamps ride a Floater on the drawn sea.
   const anderson = new Floater({ hull: ANDERSON.hull, heading: shipAngle(ANDERSON.heading), position: [0, 0, 0] });
@@ -364,29 +391,49 @@ try {
     surface: water,
     clock: 'surface',
     ships: [
-      ...(bake ? [{ hull: FITZ.hull, path: ((track) => (t) => track(t - SEA0))(bake.path(0)) }] : []),
-      { hull: ANDERSON.hull, path: (t) => { const p = inShip(ANDERSON, t - SEA0, 0, 0, 0); return [p[0], p[2]]; } },
+      ...(bake
+        ? [
+            {
+              hull: FITZ.hull,
+              path: (
+                (track) => (t) =>
+                  track(t - SEA0)
+              )(bake.path(0)),
+            },
+          ]
+        : []),
+      {
+        hull: ANDERSON.hull,
+        path: (t) => {
+          const p = inShip(ANDERSON, t - SEA0, 0, 0, 0);
+          return [p[0], p[2]];
+        },
+      },
     ],
   });
   // Bow spray off the Fitzgerald: a VFX emitter ShipSplash places and feeds each frame.
   // The spray steps on a film clock (1/120 s ticks) from 4 s before the shot, longer than a droplet lives.
   const sprayStart = shot.start - 4,
     filmClock = new FilmClock({ fps: { num: 24, den: 1 } });
-  const spray = VFX.attach(engine, {
-    clock: filmClock,
-    capacity: 60000,
-    rate: 0,
-    size: 0.18,
-    lifetime: [1.2, 2.6],
-    velocity: [0, 6, 0],
-    spread: 4,
-    color: [0.8, 0.84, 0.86, 0.5],
-    gravity: [0, -9.81, 0],
-    turbulence: 1.5,
-    wind: [toward[0] * WIND.speed, 0, toward[2] * WIND.speed],
-    // Her own lamps light the spray thrown past them (VFX lit, lamps); the pilothouse carries no lamp and stays dark.
-    lit: { lamps: lights },
-  }, { lit });
+  const spray = VFX.attach(
+    engine,
+    {
+      clock: filmClock,
+      capacity: 60000,
+      rate: 0,
+      size: 0.18,
+      lifetime: [1.2, 2.6],
+      velocity: [0, 6, 0],
+      spread: 4,
+      color: [0.8, 0.84, 0.86, 0.5],
+      gravity: [0, -9.81, 0],
+      turbulence: 1.5,
+      wind: [toward[0] * WIND.speed, 0, toward[2] * WIND.speed],
+      // Her own lamps light the spray thrown past them (VFX lit, lamps); the pilothouse carries no lamp and stays dark.
+      lit: { lamps: lights },
+    },
+    { lit },
+  );
   // Spray where a sea face strikes her side (ShipSplash `sea`): the drawn sea's rise against her waterline at 12 stations
   // a side, read on the same wave clock her ride and the Water use.
   if (bake)
@@ -431,10 +478,22 @@ try {
   const modelBody = (hull) => ({ position: [...hull.position], rotation: [...hull.rotation] });
   // The column-major world matrix of a position and rotation quaternion [x, y, z, w] (macro variation follows it).
   const matrixOf = (p, [x, y, z, w]) => [
-    1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0,
-    2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0,
-    2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0,
-    p[0], p[1], p[2], 1,
+    1 - 2 * (y * y + z * z),
+    2 * (x * y + z * w),
+    2 * (x * z - y * w),
+    0,
+    2 * (x * y - z * w),
+    1 - 2 * (x * x + z * z),
+    2 * (y * z + x * w),
+    0,
+    2 * (x * z + y * w),
+    2 * (y * z - x * w),
+    1 - 2 * (x * x + y * y),
+    0,
+    p[0],
+    p[1],
+    p[2],
+    1,
   ];
   const apply3 = (m, v) => [
     m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12],
@@ -476,11 +535,22 @@ try {
       ? ship
           .clusteredLights()
           .filter((l) => !('direction' in l && l.intensity >= 1e4))
-          .map((l) => ({ ...l, radius: fittingRadius(l), intensity: l.intensity * lampScale, range: Math.max(1, (l.range ?? 100) * Math.sqrt(lampScale)) }))
+          .map((l) => ({
+            ...l,
+            radius: fittingRadius(l),
+            intensity: l.intensity * lampScale,
+            range: Math.max(1, (l.range ?? 100) * Math.sqrt(lampScale)),
+          }))
       : [];
     const anderLights = andersonLamps
       .filter((l) => l.kind !== 'cabin')
-      .map((l) => ({ position: apply3(am, [l.at[2], l.at[1], -l.at[0]]), range: 1500, color: [1, 0.9, 0.75], intensity: 600, radius: LENS_RADIUS }));
+      .map((l) => ({
+        position: apply3(am, [l.at[2], l.at[1], -l.at[0]]),
+        range: 1500,
+        color: [1, 0.9, 0.75],
+        intensity: 600,
+        radius: LENS_RADIUS,
+      }));
     lights.setLights([...shipLights, ...anderLights]);
     if (camera && shot.ride) {
       // The deck camera rides with her: the keys are in the world of her unlifted path; add her lift and tilt.
@@ -489,10 +559,16 @@ try {
         // heading-only frame of the unlifted ship, inverted, then her full matrix
         f = forward(FITZ.heading),
         s = starboard(FITZ.heading),
-        local = (p) => { const r = rel(p); return [-(r[0] * s[0] + r[2] * s[2]), r[1], r[0] * f[0] + r[2] * f[2]]; };
+        local = (p) => {
+          const r = rel(p);
+          return [-(r[0] * s[0] + r[2] * s[2]), r[1], r[0] * f[0] + r[2] * f[2]];
+        };
       // the Floater-style frame (+X port, +Z forward) to her body frame (x bow, y up, z starboard), then her pose
       const hm = matrixOf(hull.position, hull.rotation),
-        body = (p) => { const l = local(p); return apply3(hm, [l[2], l[1], -l[0]]); };
+        body = (p) => {
+          const l = local(p);
+          return apply3(hm, [l[2], l[1], -l[0]]);
+        };
       camera.position = body(camera.position);
       camera.target = body(camera.target);
     }
@@ -548,7 +624,15 @@ try {
       }
       await engine.gpu.queue.onSubmittedWorkDone();
       const h = bake?.hullAt(0, filmTime);
-      return { errors, sun: sun.elevation.degrees, filmTime, pose: h ? [...h.position] : null, pitch: h?.pitch, roll: h?.roll, bake: bake?.data.key ?? null };
+      return {
+        errors,
+        sun: sun.elevation.degrees,
+        filmTime,
+        pose: h ? [...h.position] : null,
+        pitch: h?.pitch,
+        roll: h?.roll,
+        bake: bake?.data.key ?? null,
+      };
     },
   };
   status.hidden = true;

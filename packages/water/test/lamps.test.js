@@ -1,11 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  lakeSuperior,
-  LampWater,
-  lampRig,
-  clearTropicalWater,
-} from '../dist/lamp-water.js';
+import { lakeSuperior, LampWater, lampRig, clearTropicalWater } from '../dist/lamp-water.js';
 import { attenuation, forandFor, forandPhase, waterPhase, PURE_WATER_ABSORPTION } from '../dist/lamp-water.js';
 import { TurbidVolume } from '../dist/turbid-volume.js';
 import { MarineSnow } from '../dist/marine-snow.js';
@@ -63,12 +58,16 @@ test('clear tropical presets share optical coefficients and keep blue light trav
   const chlorophyll = 0.022;
   const particle550 = 0.416 * chlorophyll ** 0.766;
   assert.ok(Math.abs(clearTropicalWater.particleScattering[1] - particle550) < 1e-9);
-  assert.ok(Math.abs(clearTropicalWater.backscatterFraction - (0.002 + 0.01 * (0.5 - 0.25 * Math.log10(chlorophyll)))) < 1e-9);
+  assert.ok(
+    Math.abs(clearTropicalWater.backscatterFraction - (0.002 + 0.01 * (0.5 - 0.25 * Math.log10(chlorophyll)))) < 1e-9,
+  );
   assert.deepEqual(clearTropicalUnderwater.absorption, clearTropicalWater.absorption);
   const [r, g, b] = attenuation(clearTropicalWater);
   for (const [i, coefficient] of [r, g, b].entries())
-    assert.ok(Math.abs(coefficient - clearTropicalUnderwater.absorption[i] - clearTropicalUnderwater.scattering[i]) < 1e-12);
-  assert.ok(r > 0.28 && r < 0.30 && g > 0.08 && g < 0.09 && b > 0.04 && b < 0.05);
+    assert.ok(
+      Math.abs(coefficient - clearTropicalUnderwater.absorption[i] - clearTropicalUnderwater.scattering[i]) < 1e-12,
+    );
+  assert.ok(r > 0.28 && r < 0.3 && g > 0.08 && g < 0.09 && b > 0.04 && b < 0.05);
   assert.ok(Math.exp(-b * 20) > 0.4);
   assert.ok(Math.exp(-r * 20) < 0.004);
   const lamp = new LampWater({ water: clearTropicalWater });
@@ -141,7 +140,9 @@ test('offshore deep Lake Superior is built from Hawley 2000 and sits at the clea
   assert.deepEqual(CHANNEL_WAVELENGTHS, [610, 550, 465]);
   // Non-water attenuation at 441 nm (particles back along their slopes, plus CDOM) against the mid-depth minimum
   // measured, 0.1133 per metre.
-  const ap441 = (lakeSuperiorOffshore.absorption[2] - PURE_WATER_ABSORPTION[2] - OFFSHORE_CDOM_441 * Math.exp(-0.014 * 24)) * Math.exp(0.0123 * 24),
+  const ap441 =
+      (lakeSuperiorOffshore.absorption[2] - PURE_WATER_ABSORPTION[2] - OFFSHORE_CDOM_441 * Math.exp(-0.014 * 24)) *
+      Math.exp(0.0123 * 24),
     bp441 = lakeSuperiorOffshore.particleScattering[2] * (465 / 441),
     cnw = ap441 + bp441 + OFFSHORE_CDOM_441;
   assert.ok(Math.abs(cnw - 0.1133) < 0.002, `c_nw(441) ${cnw}`);
@@ -162,12 +163,23 @@ test('meterExposure keys a lamp-lit grey card to mid grey through the water, in 
   const got = meterExposure([lamp], [0, 0, 0], [0, 0, -1], { distance: 6 });
   assert.ok(Math.abs(got - expected) < 1e-12 * expected, `${got} against ${expected}`);
   // Lamp power cancels: ten times the lamp is a tenth of the exposure, so the picture is the same.
-  assert.ok(Math.abs(meterExposure([{ ...lamp, intensity: 5000 }], [0, 0, 0], [0, 0, -1], { distance: 6 }) * 10 - got) < 1e-12 * got);
+  assert.ok(
+    Math.abs(meterExposure([{ ...lamp, intensity: 5000 }], [0, 0, 0], [0, 0, -1], { distance: 6 }) * 10 - got) <
+      1e-12 * got,
+  );
   // Metering the veil as well sees more light, so it gives less exposure.
   const rig = lampRig([0, 0, 0], [0, 0, -1]);
   assert.ok(meterExposure(rig, [0, 0, 0], [0, 0, -1], { veil: true }) < meterExposure(rig, [0, 0, 0], [0, 0, -1]));
   // A lamp aimed away lights nothing: no exposure exists.
-  assert.throws(() => meterExposure([{ position: [0, 0, 0], intensity: 1, direction: [0, 0, 1], cone: [10, 20] }], [0, 0, 0], [0, 0, -1]), RangeError);
+  assert.throws(
+    () =>
+      meterExposure(
+        [{ position: [0, 0, 0], intensity: 1, direction: [0, 0, 1], cone: [10, 20] }],
+        [0, 0, 0],
+        [0, 0, -1],
+      ),
+    RangeError,
+  );
   assert.throws(() => meterExposure(rig, [0, 0, 0], [0, 0, -1], { distance: 0 }), RangeError);
   assert.throws(() => new LampWater({ exposure: -1 }), RangeError);
 });

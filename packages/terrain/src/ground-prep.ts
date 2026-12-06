@@ -92,7 +92,13 @@ const smooth = (a: number, b: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a))); // float division
   return t * t * (3 - 2 * t);
 };
-const pair = (v: readonly [number, number] | undefined, fallback: [number, number], lo: number, hi: number, name: string) => {
+const pair = (
+  v: readonly [number, number] | undefined,
+  fallback: [number, number],
+  lo: number,
+  hi: number,
+  name: string,
+) => {
   const p = v ?? fallback;
   if (p?.length !== 2 || !(p[0] >= lo && p[0] < p[1] && p[1] <= hi))
     throw new RangeError(`Invalid alpine ground ${name}; give [start, full] rising within ${lo} to ${hi}.`);
@@ -119,7 +125,8 @@ export function alpineGroundWeights(o: AlpineGroundOptions): Uint8Array[] {
     throw new RangeError('Invalid alpine ground; width and height are integers from 2 to 65536.');
   if (heights?.length !== w * h || (forest !== undefined && forest.length !== w * h))
     throw new RangeError(`Invalid alpine ground; heights (and forest) need ${w * h} numbers.`);
-  if (!(spacing > 0 && Number.isFinite(spacing))) throw new RangeError('Invalid alpine ground spacing; give metres above 0.');
+  if (!(spacing > 0 && Number.isFinite(spacing)))
+    throw new RangeError('Invalid alpine ground spacing; give metres above 0.');
   const rock = pair(o.rockSlope, [47, 60], 0, 90, 'rockSlope'),
     line = pair(o.snowline, [2700, 3000], -1e4, 1e5, 'snowline'),
     shed = pair(o.snowSlope, [54, 68], 0, 90, 'snowSlope'),
@@ -237,7 +244,8 @@ export function footingClearance(
     if (at === undefined) seen.set(key, i);
     else join(i, at);
   }
-  if (indices) for (let t = 0; t + 2 < indices.length; t += 3) join(indices[t + 1], indices[t]), join(indices[t + 2], indices[t]);
+  if (indices)
+    for (let t = 0; t + 2 < indices.length; t += 3) join(indices[t + 1], indices[t]), join(indices[t + 2], indices[t]);
   // Pieces, then pieces whose plan boxes overlap (within 10 cm) merged into footings.
   const pieces = new Map<number, number[]>();
   for (let i = 0; i < n; i++) {
@@ -247,7 +255,10 @@ export function footingClearance(
     list.push(i);
   }
   const groups = [...pieces.values()].map((ids) => {
-    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    let x0 = Infinity,
+      z0 = Infinity,
+      x1 = -Infinity,
+      z1 = -Infinity;
     for (const i of ids) {
       x0 = Math.min(x0, positions[i * 3]);
       x1 = Math.max(x1, positions[i * 3]);
@@ -260,7 +271,8 @@ export function footingClearance(
     merged = false;
     for (let i = 0; i < groups.length && !merged; i++)
       for (let j = i + 1; j < groups.length; j++) {
-        const p = groups[i].box, q = groups[j].box;
+        const p = groups[i].box,
+          q = groups[j].box;
         if (p[0] <= q[2] + 0.1 && q[0] <= p[2] + 0.1 && p[1] <= q[3] + 0.1 && q[1] <= p[3] + 0.1) {
           groups[i] = {
             ids: groups[i].ids.concat(groups[j].ids),
@@ -279,7 +291,9 @@ export function footingClearance(
     let best: Footing | undefined;
     for (const i of ids) {
       if (positions[i * 3 + 1] >= base + 0.05) continue;
-      const x = positions[i * 3], z = positions[i * 3 + 2], clearance = positions[i * 3 + 1] - read(x, z);
+      const x = positions[i * 3],
+        z = positions[i * 3 + 2],
+        clearance = positions[i * 3 + 1] - read(x, z);
       if (!best || clearance > best.clearance) best = { x, z, base, clearance };
     }
     if (best) out.push(best);
@@ -308,12 +322,16 @@ export interface CoveringField {
  * @throws RangeError for an empty list or a field without its box.
  */
 export function nestedHeightField(fields: readonly CoveringField[]): (x: number, z: number) => number {
-  if (!fields?.length || !fields.every((f) => typeof f === 'function' && f.origin?.length === 2 && f.size?.length === 2))
+  if (
+    !fields?.length ||
+    !fields.every((f) => typeof f === 'function' && f.origin?.length === 2 && f.size?.length === 2)
+  )
     throw new RangeError('Invalid nested height fields; give gridHeightField results, finest first.');
   const last = fields[fields.length - 1];
   return (x, z) => {
     for (const f of fields)
-      if (x >= f.origin[0] && z >= f.origin[1] && x <= f.origin[0] + f.size[0] && z <= f.origin[1] + f.size[1]) return f(x, z);
+      if (x >= f.origin[0] && z >= f.origin[1] && x <= f.origin[0] + f.size[0] && z <= f.origin[1] + f.size[1])
+        return f(x, z);
     return last(x, z);
   };
 }
@@ -341,7 +359,13 @@ export interface GroundImage {
  */
 export function groundImage(image: GroundImage): (x: number, z: number, out: number[] | Float32Array) => boolean {
   const { width, height, data, origin, spacing } = image;
-  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || data?.length !== width * height * 4)
+  if (
+    !Number.isInteger(width) ||
+    !Number.isInteger(height) ||
+    width < 1 ||
+    height < 1 ||
+    data?.length !== width * height * 4
+  )
     throw new RangeError('Invalid ground image; give whole width and height and RGBA data of width * height * 4.');
   if (!(spacing > 0 && Number.isFinite(spacing)) || origin?.length !== 2)
     throw new RangeError('Invalid ground image; give an origin [x, z] and a spacing above 0.');
@@ -378,7 +402,11 @@ export type LayerSource = CanvasImageSource & { readonly width: number; readonly
  * // in a TerrainStream's options: colors: (device) => layerTextures(device, [grass, scree, rock, snow])
  * @throws RangeError for no sources, more than 16, or a size that is not a power of two from 4 to 4,096.
  */
-export function layerTextures(device: GPUDevice, sources: readonly LayerSource[], options: { size?: number } = {}): GPUTexture {
+export function layerTextures(
+  device: GPUDevice,
+  sources: readonly LayerSource[],
+  options: { size?: number } = {},
+): GPUTexture {
   const size = options.size ?? 1024;
   if (!sources?.length || sources.length > 16) throw new RangeError('Invalid layer textures; give 1 to 16 sources.');
   if (!(Number.isInteger(Math.log2(size)) && size >= 4 && size <= 4096))
@@ -397,7 +425,10 @@ export function layerTextures(device: GPUDevice, sources: readonly LayerSource[]
         context = canvas.getContext('2d')!;
       context.imageSmoothingQuality = 'high';
       context.drawImage(source, 0, 0, side, side);
-      device.queue.copyExternalImageToTexture({ source: canvas }, { texture, mipLevel: level, origin: [0, 0, layer] }, [side, side]);
+      device.queue.copyExternalImageToTexture({ source: canvas }, { texture, mipLevel: level, origin: [0, 0, layer] }, [
+        side,
+        side,
+      ]);
     }
   });
   return texture;

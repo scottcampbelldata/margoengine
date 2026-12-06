@@ -63,7 +63,8 @@ export async function runFfmpeg(program, args, chunks = [], { timeout = 3_600_00
     child.once('close', (code) => {
       gone = true;
       if (code === 0) resolve();
-      else reject(new Error(`${basename(program)} ${args.slice(0, 6).join(' ')} ... exited ${code}: ${log.slice(-800)}`));
+      else
+        reject(new Error(`${basename(program)} ${args.slice(0, 6).join(' ')} ... exited ${code}: ${log.slice(-800)}`));
     });
   });
   done.catch(() => {});

@@ -90,7 +90,10 @@ test('LIFE-04 tiers: a high-fidelity fish GPUFlock step heads where SchoolSolver
     else {
       const delta = a.map((x, k) => x - predator.position[k]);
       const rel = rows[i].velocity.map((v, k) => v - predator.velocity[k]);
-      const t = Math.min(Math.max(-delta.reduce((s, x, k) => s + x * rel[k], 0) / rel.reduce((s, x) => s + x * x, 0), 0), 1);
+      const t = Math.min(
+        Math.max(-delta.reduce((s, x, k) => s + x * rel[k], 0) / rel.reduce((s, x) => s + x * x, 0), 0),
+        1,
+      );
       if (Math.hypot(...delta.map((x, k) => x + rel[k] * t)) < predator.radius) fled++;
     }
   }

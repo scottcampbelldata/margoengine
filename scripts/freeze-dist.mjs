@@ -62,7 +62,8 @@ export async function freezeDist(root, dir, folder) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [dir, folder] = process.argv.slice(2);
-  if (!dir || !folder || dir.startsWith('-')) throw new RangeError('Usage: node scripts/freeze-dist.mjs <package> <folder>');
+  if (!dir || !folder || dir.startsWith('-'))
+    throw new RangeError('Usage: node scripts/freeze-dist.mjs <package> <folder>');
   const root = fileURLToPath(new URL('..', import.meta.url));
   console.log(`froze packages/${dir}/dist of ${root} to ${await freezeDist(root, dir, folder)}`);
 }

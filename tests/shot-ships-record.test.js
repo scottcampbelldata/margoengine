@@ -17,13 +17,23 @@ function page(values, fn) {
 }
 
 test('a level ship: her keel lies her draft under the waterline at bow, amidships and stern, under the sea', () => {
-  const floater = { hull: { length: 200, beam: 20, draft: 8 }, position: [10, 0.5, -4], heading: 90, pitch: 0, roll: 0, aground: false };
+  const floater = {
+    hull: { length: 200, beam: 20, draft: 8 },
+    position: [10, 0.5, -4],
+    heading: 90,
+    pitch: 0,
+    roll: 0,
+    aground: false,
+  };
   const [ship] = page({ fitz: { ships: [{ name: 'laker', floater }], sea: () => 0.25 } }, () =>
     readShips({ ships: 'fitz.ships', sea: 'fitz.sea' }),
   );
   assert.equal(ship.name, 'laker');
   assert.equal(ship.draft, 8);
-  assert.deepEqual(ship.keel.map((k) => k.along), [90, 0, -90]);
+  assert.deepEqual(
+    ship.keel.map((k) => k.along),
+    [90, 0, -90],
+  );
   // heading 90 is +X: the bow keel station is 90 m along +X
   close(ship.keel[0].point[0], 100);
   close(ship.keel[0].point[2], -4);
@@ -54,10 +64,19 @@ test('a real Floater reads as the water package floats it', () => {
 
 test('a page value that is not ships, or a sea that is not a function, fails naming the page key', () => {
   assert.throws(() => page({ s: 3 }, () => readShips({ ships: 's', sea: null })), /s is not an array/);
-  assert.throws(() => page({ s: [{ name: 'x' }] }, () => readShips({ ships: 's', sea: null })), /s\[0\] has no Floater/);
+  assert.throws(
+    () => page({ s: [{ name: 'x' }] }, () => readShips({ ships: 's', sea: null })),
+    /s\[0\] has no Floater/,
+  );
   const floater = { hull: { length: 1, beam: 1, draft: 1 }, position: [0, 0, 0], heading: 0, pitch: 0, roll: 0 };
-  assert.throws(() => page({ s: [{ floater }], w: 2 }, () => readShips({ ships: 's', sea: 'w' })), /w is not a function/);
-  assert.throws(() => page({ s: [{ floater }], w: () => NaN }, () => readShips({ ships: 's', sea: 'w' })), /must give metres/);
+  assert.throws(
+    () => page({ s: [{ floater }], w: 2 }, () => readShips({ ships: 's', sea: 'w' })),
+    /w is not a function/,
+  );
+  assert.throws(
+    () => page({ s: [{ floater }], w: () => NaN }, () => readShips({ ships: 's', sea: 'w' })),
+    /must give metres/,
+  );
 });
 
 test('shot.page.sea and shot.page.ships are dotted page names, and sea never sits beside a ground', () => {
@@ -66,7 +85,13 @@ test('shot.page.sea and shot.page.ships are dotted page names, and sea never sit
     version: 1,
     duration: 1,
     tracks: [{ type: 'camera', id: 'camera', keys: [{ time: 0, position: [0, 3, 0], target: [0, 0, 10] }] }],
-    shot: { format: 'margo-shot', version: 1, id: 'x', seconds: 1, page: { path: 'a/b.html', engine: 'x.engine', ...page } },
+    shot: {
+      format: 'margo-shot',
+      version: 1,
+      id: 'x',
+      seconds: 1,
+      page: { path: 'a/b.html', engine: 'x.engine', ...page },
+    },
   });
   parseShot(file({ sea: 'fitz.sea', ships: 'fitz.ships' }));
   assert.throws(() => parseShot(file({ sea: 'x => 0' })), /shot\.page\.sea/);
@@ -79,7 +104,17 @@ test('shot.page.sea and shot.page.ships are dotted page names, and sea never sit
 test('readShips runs from its source alone, as page.evaluate sends it, with the exported stations', async () => {
   const { KEEL_STATIONS } = await import('../tools/shot/ships-record.mjs');
   const alone = new Function(`return (${readShips.toString()})`)();
-  const floater = { hull: { length: 200, beam: 20, draft: 8 }, position: [0, 0, 0], heading: 0, pitch: 0, roll: 0, aground: false };
+  const floater = {
+    hull: { length: 200, beam: 20, draft: 8 },
+    position: [0, 0, 0],
+    heading: 0,
+    pitch: 0,
+    roll: 0,
+    aground: false,
+  };
   const [ship] = page({ s: [{ name: 'a', floater }] }, () => alone({ ships: 's', sea: null }));
-  assert.deepEqual(ship.keel.map((k) => k.along / 200), KEEL_STATIONS);
+  assert.deepEqual(
+    ship.keel.map((k) => k.along / 200),
+    KEEL_STATIONS,
+  );
 });

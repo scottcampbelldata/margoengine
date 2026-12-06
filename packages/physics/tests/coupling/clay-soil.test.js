@@ -101,7 +101,12 @@ test('the bed takes the opposite of every impulse it gives a dropped plate', asy
   }
   const held = soil.read(rigid.row).force[1] * dt;
   // The body's momentum change is gravity plus what the clay gave it over the steps it was applied.
-  close(mass * (rigid.linearVelocity[1] - v0), -mass * g * steps * dt + given, 1e-3 * mass * g * steps * dt, 'momentum');
+  close(
+    mass * (rigid.linearVelocity[1] - v0),
+    -mass * g * steps * dt + given,
+    1e-3 * mass * g * steps * dt,
+    'momentum',
+  );
   const [bx, by, bz] = soil.bedImpulse();
   close(by, -(given + held), 1e-9 * Math.abs(given), 'reaction');
   assert.equal(bx, 0);
@@ -160,7 +165,7 @@ test("a dropped penetrator reaches True's published embedment", async () => {
       material: {
         strength: 0,
         gradient: (10 * psf) / ft,
-        density: 96.6 * 0.45359237 / ft ** 3,
+        density: (96.6 * 0.45359237) / ft ** 3,
         sensitivity: 3,
         waterDensity: 0,
         strainRate: { maximum: 5, coefficient: 20 * psf, constant: 0.04, minimum: 0 },

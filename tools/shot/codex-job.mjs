@@ -7,8 +7,8 @@
 // MARGO_CODEX_HOME sets CODEX_HOME (the desktop user's sign-in, when the job runs over SSH as another user);
 // MARGO_ASSET_LIBRARY is the NAS asset library, the other folder Codex may work in (the first is C:\MargoRenders).
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const EXIT = { usage: 2, noCodex: 3, noBrief: 4, notLoggedIn: 5, failed: 6, emptyResult: 7 };
@@ -33,7 +33,8 @@ export function findCodex(env = process.env, apps = 'C:\\Program Files\\WindowsA
   const version = (n) => n.split('_')[1].split('.').map(Number);
   folders.sort((a, b) => {
     const [x, y] = [version(a), version(b)];
-    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0);
+    for (let i = 0; i < Math.max(x.length, y.length); i++)
+      if ((x[i] ?? 0) !== (y[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0);
     return 0;
   });
   for (const name of folders) {
@@ -53,12 +54,20 @@ function parse(argv) {
   const out = { effort: 'low' };
   for (let i = 0; i < argv.length; i += 2) {
     const key = argv[i];
-    if (!['--brief', '--cwd', '--model', '--effort'].includes(key) || argv[i + 1] === undefined || argv[i + 1].startsWith('--'))
-      throw new JobError(EXIT.usage, `usage: codex-job.mjs --brief <brief.md> --cwd <folder> [--model <id>] [--effort low|medium|high]; got ${key}`);
+    if (
+      !['--brief', '--cwd', '--model', '--effort'].includes(key) ||
+      argv[i + 1] === undefined ||
+      argv[i + 1].startsWith('--')
+    )
+      throw new JobError(
+        EXIT.usage,
+        `usage: codex-job.mjs --brief <brief.md> --cwd <folder> [--model <id>] [--effort low|medium|high]; got ${key}`,
+      );
     out[key.slice(2)] = argv[i + 1];
   }
   if (!out.brief || !out.cwd) throw new JobError(EXIT.usage, 'codex-job needs --brief and --cwd');
-  if (!EFFORTS.includes(out.effort)) throw new JobError(EXIT.usage, `--effort is ${EFFORTS.join(', ')}; got ${out.effort}`);
+  if (!EFFORTS.includes(out.effort))
+    throw new JobError(EXIT.usage, `--effort is ${EFFORTS.join(', ')}; got ${out.effort}`);
   if (!/\.md$/i.test(out.brief)) throw new JobError(EXIT.usage, '--brief must be a .md file');
   return out;
 }
@@ -88,7 +97,10 @@ function run(binary, args, { cwd, env, input, onData }) {
  * @param {string[]} argv the command line after the script name
  * @param {{ env?: object, roots?: string[], apps?: string, write?: (text: string) => void }} [options]
  */
-export async function runCodexJob(argv, { env = process.env, roots, apps, write = (t) => process.stdout.write(t) } = {}) {
+export async function runCodexJob(
+  argv,
+  { env = process.env, roots, apps, write = (t) => process.stdout.write(t) } = {},
+) {
   const args = parse(argv);
   const allowed = roots ?? ['C:\\MargoRenders', ...(env.MARGO_ASSET_LIBRARY ? [env.MARGO_ASSET_LIBRARY] : [])];
   const cwd = resolve(args.cwd);
@@ -105,18 +117,29 @@ export async function runCodexJob(argv, { env = process.env, roots, apps, write 
   if (env.MARGO_CODEX_HOME) childEnv.CODEX_HOME = env.MARGO_CODEX_HOME;
   const login = await run(codex, ['login', 'status'], { cwd, env: childEnv });
   if (login.code !== 0 || !/logged in/i.test(login.text) || /not logged in/i.test(login.text))
-    throw new JobError(EXIT.notLoggedIn, `Codex is not logged in (${login.text.trim().slice(0, 200) || 'no output'}); set MARGO_CODEX_HOME to the signed-in user's .codex folder`);
+    throw new JobError(
+      EXIT.notLoggedIn,
+      `Codex is not logged in (${login.text.trim().slice(0, 200) || 'no output'}); set MARGO_CODEX_HOME to the signed-in user's .codex folder`,
+    );
   const result = `${brief}.result.md`;
   rmSync(result, { force: true });
   const exec = [
-    'exec', '--skip-git-repo-check', '-C', cwd,
+    'exec',
+    '--skip-git-repo-check',
+    '-C',
+    cwd,
     ...(args.model ? ['-m', args.model] : []),
-    '-c', `model_reasoning_effort=${args.effort}`,
-    '--full-auto', '-o', result, '-',
+    '-c',
+    `model_reasoning_effort=${args.effort}`,
+    '--full-auto',
+    '-o',
+    result,
+    '-',
   ];
   const ran = await run(codex, exec, { cwd, env: childEnv, input: text, onData: write });
   if (ran.code !== 0) throw new JobError(EXIT.failed, `Codex ended ${ran.signal ?? `with exit code ${ran.code}`}`);
-  if (!existsSync(result) || !readFileSync(result, 'utf8').trim()) throw new JobError(EXIT.emptyResult, `Codex gave no final message (${result} is missing or empty)`);
+  if (!existsSync(result) || !readFileSync(result, 'utf8').trim())
+    throw new JobError(EXIT.emptyResult, `Codex gave no final message (${result} is missing or empty)`);
   return { result };
 }
 

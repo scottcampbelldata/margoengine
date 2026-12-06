@@ -822,7 +822,10 @@ test("fine rubble lies where the spoil's undrawn clods cover the ground: setRubb
     [0, -10, 0.1],
     [0, 0, 0.45],
   ])
-    assert.ok(Math.abs(change.sample(x, z, 0).rubble - want) < 1.5 / 255, `${x}, ${z}: ${change.sample(x, z, 0).rubble}`);
+    assert.ok(
+      Math.abs(change.sample(x, z, 0).rubble - want) < 1.5 / 255,
+      `${x}, ${z}: ${change.sample(x, z, 0).rubble}`,
+    );
   change.setRubble(null);
   assert.equal(change.sample(10, 10, 0).rubble, 0);
   for (const bad of [
@@ -833,7 +836,7 @@ test("fine rubble lies where the spoil's undrawn clods cover the ground: setRubb
     assert.throws(() => change.setRubble(bad), RangeError);
 });
 
-test("plants keep their roots where they grew: the root ground is the base under a deposit and the cut in a cut", () => {
+test('plants keep their roots where they grew: the root ground is the base under a deposit and the cut in a cut', () => {
   // A crater 10 m across on flat ground: its blanket raises the ground round it, its bowl cuts it. Plants stood on the
   // changed heights rose onto the 1944 blanket at Fauld and stood whole on spoil deeper than they were tall.
   const change = new GroundChange({
@@ -877,12 +880,21 @@ test("a crater's cut face shows the ground's layers at their depths: strataColor
   assert.ok(near(strataColor(strata, soil, 27), strata[1].color), 'the gypsum at 27 m');
   assert.ok(near(strataColor(strata, soil, 40), strata[2].color), 'the marl under it');
   const half = strataColor(strata, soil, 25);
-  assert.ok(near(half, soil.map((_, i) => (strata[0].color[i] + strata[1].color[i]) / 2)), 'half way at a top');
+  assert.ok(
+    near(
+      half,
+      soil.map((_, i) => (strata[0].color[i] + strata[1].color[i]) / 2),
+    ),
+    'half way at a top',
+  );
   assert.deepEqual(GROUND_LOOK_DEFAULTS.strata, []);
   const change = new GroundChange({ grid: grid(10, 20), events: [], strata });
   assert.equal(change.look.strata.length, 3);
   for (const bad of [
-    [{ depth: 5, color: soil }, { depth: 2, color: soil }],
+    [
+      { depth: 5, color: soil },
+      { depth: 2, color: soil },
+    ],
     [{ depth: -1, color: soil }],
     Array.from({ length: 7 }, (_, k) => ({ depth: k, color: soil })),
     [{ depth: 1, color: [2, 0, 0] }],
@@ -916,13 +928,26 @@ test('beds dip, wander on their own and can be nodular: the look carries them, c
       { depth: 25, color: mud, nodules: { color: gypsum, share: 0.25 } },
     ],
     near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
-  assert.ok(near(strataColor(strata, soil, 30), mud.map((m, i) => m + (gypsum[i] - m) * 0.25)), 'the nodular mean');
+  assert.ok(
+    near(
+      strataColor(strata, soil, 30),
+      mud.map((m, i) => m + (gypsum[i] - m) * 0.25),
+    ),
+    'the nodular mean',
+  );
   assert.ok(near(strataColor(strata, soil, 10), mud), 'the plain host above it');
   assert.equal(GROUND_LOOK_DEFAULTS.bedWander, 0.6);
   assert.equal(GROUND_LOOK_DEFAULTS.bedDip, 0);
   assert.equal(GROUND_LOOK_DEFAULTS.noduleSize, 0.3);
   assert.deepEqual(GROUND_LOOK_DEFAULTS.bedDatum, [0, 0]);
-  const change = new GroundChange({ grid: grid(10, 20), strata, bedDip: 2, bedToward: 180, bedWander: 3, bedDatum: [5, -5] });
+  const change = new GroundChange({
+    grid: grid(10, 20),
+    strata,
+    bedDip: 2,
+    bedToward: 180,
+    bedWander: 3,
+    bedDatum: [5, -5],
+  });
   assert.equal(change.look.bedDip, 2);
   assert.equal(change.look.bedToward, 180);
   assert.equal(change.look.bedWander, 3);
@@ -930,7 +955,12 @@ test('beds dip, wander on their own and can be nodular: the look carries them, c
   assert.deepEqual(change.look.strata[1].nodules, { color: gypsum, share: 0.25 });
   change.setLook({ noduleSize: 0.5 });
   assert.equal(change.look.noduleSize, 0.5);
-  change.setLook({ strata: [{ depth: 1, color: mud, wander: 0.4 }, { depth: 3, color: mud, wander: 4 }] });
+  change.setLook({
+    strata: [
+      { depth: 1, color: mud, wander: 0.4 },
+      { depth: 3, color: mud, wander: 4 },
+    ],
+  });
   assert.equal(change.look.strata[1].wander, 4);
   for (const bad of [
     { strata: [{ depth: 1, color: mud, wander: 21 }] },
@@ -947,7 +977,12 @@ test('beds dip, wander on their own and can be nodular: the look carries them, c
   ])
     assert.throws(() => change.setLook(bad), RangeError, JSON.stringify(bad));
   // The rows: live sliders for the beds.
-  applyGroundChangeSettings(change, { 'strata.dip': 4, 'strata.toward': 90, 'strata.wander': 1, 'strata.noduleSize': 0.2 });
+  applyGroundChangeSettings(change, {
+    'strata.dip': 4,
+    'strata.toward': 90,
+    'strata.wander': 1,
+    'strata.noduleSize': 0.2,
+  });
   assert.equal(change.look.bedDip, 4);
   assert.equal(change.look.bedToward, 90);
   assert.equal(change.look.bedWander, 1);
@@ -972,7 +1007,15 @@ test('a cut depth is kept to about 2 mm for the strata, not 0.5 m (KB-TERRAIN-CU
 // fr066 drew such fragments as smooth clods tens of metres across standing on the field.
 test('a heap of spoil keeps its volume, stands at its repose with lumpy faces and wears the fresh soil', () => {
   const repose = (25.5 * Math.PI) / 180,
-    ev = { kind: 'heaps', heaps: [{ center: [0, 0], volume: 900 }, { center: [30, 5], volume: 50, start: 2 }], repose, duration: 3 },
+    ev = {
+      kind: 'heaps',
+      heaps: [
+        { center: [0, 0], volume: 900 },
+        { center: [30, 5], volume: 50, start: 2 },
+      ],
+      repose,
+      duration: 3,
+    },
     change = new GroundChange({ grid: grid(90, 450), events: [ev] });
   at(change, 5);
   const radius = Math.cbrt((3 * 900) / (Math.PI * Math.tan(repose))),
@@ -986,7 +1029,11 @@ test('a heap of spoil keeps its volume, stands at its repose with lumpy faces an
   for (let a = 0; a < 32; a++) {
     const c = Math.cos((a / 32) * 2 * Math.PI),
       s = Math.sin((a / 32) * 2 * Math.PI);
-    rise.push((change.sample(0.3 * radius * c, 0.3 * radius * s).change - change.sample(0.7 * radius * c, 0.7 * radius * s).change) / (0.4 * radius));
+    rise.push(
+      (change.sample(0.3 * radius * c, 0.3 * radius * s).change -
+        change.sample(0.7 * radius * c, 0.7 * radius * s).change) /
+        (0.4 * radius),
+    );
   }
   const mean = rise.reduce((u, v) => u + v) / rise.length,
     spread = Math.sqrt(rise.reduce((u, v) => u + (v - mean) ** 2, 0) / rise.length);
@@ -1000,7 +1047,12 @@ test('a heap of spoil keeps its volume, stands at its repose with lumpy faces an
   // Without roughness, the cone itself, its crest rounded to 0.9 of the cone's point.
   assert.ok(Math.abs(smooth.sample(0, 0).change - 0.9 * top) < 1e-6 * top, 'without roughness, the cone itself');
   assert.ok(Math.abs(smooth.sample(0.5 * radius, 0).change - 0.5 * top) < 1e-6 * top, 'its face at repose');
-  for (const bad of [{ heaps: [] }, { heaps: [{ center: [0, 0], volume: 0 }] }, { heaps: [{ center: [0], volume: 1 }] }, { repose: 2 }])
+  for (const bad of [
+    { heaps: [] },
+    { heaps: [{ center: [0, 0], volume: 0 }] },
+    { heaps: [{ center: [0], volume: 1 }] },
+    { repose: 2 },
+  ])
     assert.throws(() => resolveEvent({ ...ev, ...bad }, 0, 0), RangeError, JSON.stringify(bad));
 });
 
@@ -1013,12 +1065,28 @@ test('strataShares: each bed by its share of a paraboloid bowl, nodules apart, n
     near = (a, b) => Math.abs(a - b) < 1e-12;
   // A 4 m bowl through soil over a bed at 2 m: z - z^2 / 8 over 2 gives 0.75 above 2 m.
   const two = strataShares([{ depth: 2, color: red }], soil, 4);
-  assert.deepEqual(two.map((s) => s.color), [soil, red]);
+  assert.deepEqual(
+    two.map((s) => s.color),
+    [soil, red],
+  );
   assert.ok(near(two[0].share, 0.75) && near(two[1].share, 0.25));
   // A nodular bed splits into its host and its nodules; a bed under the floor takes nothing; the shares sum to 1.
-  const beds = strataShares([{ depth: 1, color: red }, { depth: 3, color: red, nodules: { color: pale, share: 0.3 } }, { depth: 9, color: [0, 0, 0] }], soil, 5);
+  const beds = strataShares(
+    [
+      { depth: 1, color: red },
+      { depth: 3, color: red, nodules: { color: pale, share: 0.3 } },
+      { depth: 9, color: [0, 0, 0] },
+    ],
+    soil,
+    5,
+  );
   assert.equal(beds.length, 4);
-  assert.ok(near(beds.reduce((t, s) => t + s.share, 0), 1));
+  assert.ok(
+    near(
+      beds.reduce((t, s) => t + s.share, 0),
+      1,
+    ),
+  );
   // The 3 to 5 m bed: what lies below 3 m, the share above it (3 - 9 / 10) / 2.5.
   const above3 = (3 - 9 / 10) / 2.5;
   assert.ok(near(beds[2].share + beds[3].share, 1 - above3));

@@ -109,7 +109,10 @@ try {
       assert.ok(latest.conductionInterfaces > 663);
       assert.ok(latest.pairedInterfaces > 0.85 * latest.conductionInterfaces);
       assert.equal(latest.bisectionIterations, 54 * latest.conductionInterfaces);
-      assert.deepEqual(latest.workers.map(({ columns }) => columns), [54, 56, 54, 57]);
+      assert.deepEqual(
+        latest.workers.map(({ columns }) => columns),
+        [54, 56, 54, 57],
+      );
       assert.ok(latest.workers.every(({ pairedInterfaces }) => pairedInterfaces > 0));
       console.log('ICE-01 packaged snow-column conduction work', state.snapshot.hash, latest);
     } finally {

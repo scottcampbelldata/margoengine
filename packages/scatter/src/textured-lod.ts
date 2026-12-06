@@ -8,14 +8,29 @@
 import type { Engine, PassContext } from '@margoengine/core/extension';
 import type { PBRModel, PBRPrimitive } from '@margoengine/gltf/pbr-model';
 import { PBRInstances } from '@margoengine/gltf/pbr-instancing';
-import { Imposter, imposterShader, imposterShadowShader, type ImposterLighting, type ImposterOptions } from '@margoengine/lod';
+import {
+  Imposter,
+  imposterShader,
+  imposterShadowShader,
+  type ImposterLighting,
+  type ImposterOptions,
+} from '@margoengine/lod';
 import { invertMatrix, multiplyMatrices } from '@margoengine/math/mat4';
 import { MargoError } from '@margoengine/math/errors';
 import { unitLight } from '../../shared/unit-light.js';
 import { ImposterRing, fragmentHead, lodInstances } from './imposter-ring.js';
 import { typeError } from '../../shared/errors.js';
 import { fadeCode, pixelFootprint } from './pose.js';
-import { CellSlots, PlacementCells, bandEnd, distanceBand, lodBand, lodBandCode, placementOf, rowBandCode } from './textured-cells.js';
+import {
+  CellSlots,
+  PlacementCells,
+  bandEnd,
+  distanceBand,
+  lodBand,
+  lodBandCode,
+  placementOf,
+  rowBandCode,
+} from './textured-cells.js';
 
 declare const GPUBufferUsage: { UNIFORM: number; STORAGE: number; COPY_DST: number };
 type Context = Extract<PassContext, { backend: 'webgpu' }>;
@@ -86,7 +101,9 @@ export function nearFadeShader(code: string, copies: number): string {
     })
     .replace(
       nearHead,
-      index === 'scatterN' ? '@vertex fn vertex(i:Input,k:Instance,@builtin(instance_index) scatterN:u32)->Out {' : nearHead,
+      index === 'scatterN'
+        ? '@vertex fn vertex(i:Input,k:Instance,@builtin(instance_index) scatterN:u32)->Out {'
+        : nearHead,
     )
     .replace(
       'o.mirror=margoS;',
@@ -241,12 +258,15 @@ export class TexturedLod {
     const d = options.distance;
     if (d !== undefined) {
       if (!Array.isArray(d) || d.length !== 2 || !(d[0] >= 0 && d[1] > d[0] && d[1] < Infinity))
-        throw new RangeError('TexturedScatter lod distance is [start, end] with 0 <= start < end; pass two finite metres');
+        throw new RangeError(
+          'TexturedScatter lod distance is [start, end] with 0 <= start < end; pass two finite metres',
+        );
       if (options.pixels !== undefined || options.band !== undefined)
         throw new RangeError('TexturedScatter lod takes distance or pixels and band, not both; pass one of them');
       this.distance = [d[0], d[1]];
     }
-    const root = invertMatrix(host.model.root.matrix) ?? new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    const root =
+      invertMatrix(host.model.root.matrix) ?? new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
     this.radius = plantRadius(host.parts, root);
     this.cells = new PlacementCells(host.matrices);
     this.slots = new CellSlots(this.cells);
@@ -328,7 +348,10 @@ ${fadeCode}${lodBandCode}${rowBandCode}${code}`;
     this.release();
     this.device = device;
     const n = this.host.matrices.length / 16;
-    this.rows = device.createBuffer({ size: Math.max(64, n * 64), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    this.rows = device.createBuffer({
+      size: Math.max(64, n * 64),
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+    });
     device.queue.writeBuffer(this.rows, 0, this.host.matrices as Float32Array<ArrayBuffer>);
     this.rowsUniform = device.createBuffer({ size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.nearUniform = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -392,7 +415,8 @@ ${fadeCode}${lodBandCode}${rowBandCode}${code}`;
     if (!inverse) return;
     const p = c.camera.position,
       e = this.eye;
-    for (let r = 0; r < 3; r++) e[r] = inverse[r] * p[0] + inverse[4 + r] * p[1] + inverse[8 + r] * p[2] + inverse[12 + r];
+    for (let r = 0; r < 3; r++)
+      e[r] = inverse[r] * p[0] + inverse[4 + r] * p[1] + inverse[8 + r] * p[2] + inverse[12 + r];
     this.footprint = pixelFootprint(c.camera.matrix, c.view?.viewport[3] ?? c.height);
     if (this.stale) {
       this.stale = false;
@@ -445,7 +469,17 @@ ${fadeCode}${lodBandCode}${rowBandCode}${code}`;
   }
 
   /** The far copies' imposters into one shadow cascade. */
-  drawShadow({ context: c, pass, matrix, cascade }: { context: Context; pass: GPURenderPassEncoder; matrix: Float32Array; cascade: number }): void {
+  drawShadow({
+    context: c,
+    pass,
+    matrix,
+    cascade,
+  }: {
+    context: Context;
+    pass: GPURenderPassEncoder;
+    matrix: Float32Array;
+    cascade: number;
+  }): void {
     const imp = this.imposter;
     if (!this.active || !imp?.ready() || !this.rows) return;
     const device = c.device;

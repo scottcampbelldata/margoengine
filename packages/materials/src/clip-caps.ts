@@ -57,7 +57,8 @@ export interface ClipCapsOptions {
 }
 
 function unitPlane(plane: ClipPlane): [number, number, number, number] {
-  const ok = Array.isArray(plane) && plane.length === 4 && plane.every((v) => typeof v === 'number' && Number.isFinite(v));
+  const ok =
+    Array.isArray(plane) && plane.length === 4 && plane.every((v) => typeof v === 'number' && Number.isFinite(v));
   const length = ok ? Math.hypot(plane[0], plane[1], plane[2]) : 0;
   if (!(length > 0))
     throw new RangeError('Invalid clip cap plane; pass four finite numbers [a, b, c, d] with a nonzero normal' + HELP);
@@ -176,7 +177,9 @@ export function sectionArea(geometry: MeshGeometry, plane: ClipPlane, matrix?: A
     // Green's theorem on the plane: half of n . (u x w), summed over the oriented boundary.
     area +=
       0.5 *
-      (nx * (u[1]! * w[2]! - u[2]! * w[1]!) + ny * (u[2]! * w[0]! - u[0]! * w[2]!) + nz * (u[0]! * w[1]! - u[1]! * w[0]!));
+      (nx * (u[1]! * w[2]! - u[2]! * w[1]!) +
+        ny * (u[2]! * w[0]! - u[0]! * w[2]!) +
+        nz * (u[0]! * w[1]! - u[1]! * w[0]!));
   }
   return Math.abs(area);
 }
@@ -244,7 +247,13 @@ export class ClipCap {
     this.others = clip;
     this.extent = extent;
     if (mesh) this.savedPlanes = mesh.material.clippingPlanes;
-    const hidden = { shading: 'basic', side: 'double', colorWrite: false, depthWrite: false, depthTest: false } as const;
+    const hidden = {
+      shading: 'basic',
+      side: 'double',
+      colorWrite: false,
+      depthWrite: false,
+      depthTest: false,
+    } as const;
     // The counter: both faces, the depth test off, each fragment inverting the bit.
     this.counter = createMesh(
       engine,

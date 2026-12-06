@@ -101,7 +101,10 @@ function whitewater(surface: DeckWaterSurface, wet: number, front: number, step:
  * crosses `wet`, with the sheet's thickness and whitewater in UV1. Undefined when the deck is dry.
  * @throws RangeError for a grid that is not one or a wet depth that is not positive.
  */
-export function deckWaterSheet(surface: DeckWaterSurface, options: DeckWaterSheetOptions = {}): DeckWaterSheet | undefined {
+export function deckWaterSheet(
+  surface: DeckWaterSurface,
+  options: DeckWaterSheetOptions = {},
+): DeckWaterSheet | undefined {
   const { wet = 0.001, front = 1, step = 1 } = options;
   check(surface, wet);
   const { nx, nz, x0, z0, dx, dz, height, depth } = surface,
@@ -200,7 +203,10 @@ export const DECK_RUNOFF_WORDS = 7;
  * beyond, at the face's middle on the surface, leaving outward at sqrt(g 2h/3) with the weir's flow
  * sqrt(g) (2h/3)^1.5 times the face's length. For the spray (`ShipSplash`, `VFX`); seven words a source.
  */
-export function deckRunoff(surface: DeckWaterSurface, options: { readonly wet?: number; readonly gravity?: number } = {}): Float32Array {
+export function deckRunoff(
+  surface: DeckWaterSurface,
+  options: { readonly wet?: number; readonly gravity?: number } = {},
+): Float32Array {
   const { wet = 0.001, gravity = 9.81 } = options;
   check(surface, wet);
   const { nx, nz, x0, z0, dx, dz, height, depth } = surface,
@@ -275,7 +281,10 @@ export class DeckWater {
    */
   update(
     surface: DeckWaterSurface | undefined,
-    pose: { readonly position: readonly [number, number, number]; readonly rotation: readonly [number, number, number, number] },
+    pose: {
+      readonly position: readonly [number, number, number];
+      readonly rotation: readonly [number, number, number, number];
+    },
   ): DeckWaterSheet | undefined {
     const sheet = surface ? deckWaterSheet(surface, this.sheet) : undefined;
     if (!sheet) {

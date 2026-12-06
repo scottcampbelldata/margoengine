@@ -3,23 +3,88 @@
 // contact decisions, joint limits and support checks; a film names the action and the surfaces
 // (`applyGLTFPhysics`, `bindGLTFCollisionSurfaces`). Ordinary film code and local modules are fine. There is no
 // exemption flag: a "very good reason" is Scott's call, made by moving the code into its owning package.
-const physicsEntries = /^@margoengine\/(?:physics\/(?:[\w-]*kernel[\w/-]*|joints|character)|gltf\/physics-(?:shapes|joints))$/;
+const physicsEntries =
+  /^@margoengine\/(?:physics\/(?:[\w-]*kernel[\w/-]*|joints|character)|gltf\/physics-(?:shapes|joints))$/;
 // Collider construction, geometric queries and joint construction on a physics world or kernel.
 const bannedCalls = new Set([
-  'addBody', 'addCollider', 'addFreeCollider', 'addCompound', 'addHull', 'addTrimesh', 'addHeightfield', 'addVoxels',
-  'addJoint', 'addMultibody', 'addJointTree', 'addCoupling',
-  'raycast', 'raycastAll', 'raycastCollider', 'shapeCast', 'shapeCastAll', 'shapeCastNonlinear', 'shapeCastTurning',
-  'castCollider', 'castColliderOnto', 'castShapeAtCollider', 'projectPoint', 'projectPointAll', 'projectPointOnCollider',
-  'intersectPoint', 'intersectShape', 'intersectAabb', 'intersectionPair', 'intersectionPairsWith']);
+  'addBody',
+  'addCollider',
+  'addFreeCollider',
+  'addCompound',
+  'addHull',
+  'addTrimesh',
+  'addHeightfield',
+  'addVoxels',
+  'addJoint',
+  'addMultibody',
+  'addJointTree',
+  'addCoupling',
+  'raycast',
+  'raycastAll',
+  'raycastCollider',
+  'shapeCast',
+  'shapeCastAll',
+  'shapeCastNonlinear',
+  'shapeCastTurning',
+  'castCollider',
+  'castColliderOnto',
+  'castShapeAtCollider',
+  'projectPoint',
+  'projectPointAll',
+  'projectPointOnCollider',
+  'intersectPoint',
+  'intersectShape',
+  'intersectAabb',
+  'intersectionPair',
+  'intersectionPairsWith',
+]);
 // The kernel's contact list is a method; a plain `contacts` property of a film's own data is not a query.
 const bannedMethods = new Set([...bannedCalls, 'contacts']);
 // Names of film-written contact decisions and manual pass flags, as keys, declarations or assignments.
-const decisions = new Set(['clearance', 'acceptPose', 'validateContact', 'supportCheck', 'contactCheck', 'penetrationTest']);
-const manualFlags = new Set(['handChecked', 'manuallyVerified', 'contactPassed', 'collisionPassed', 'skipCollision', 'skipContacts']);
-const physicalShapes = new Set(['box', 'sphere', 'capsule', 'trimesh', 'convexHull', 'compound', 'heightfield', 'cylinder', 'ball', 'cuboid', 'halfspace']);
+const decisions = new Set([
+  'clearance',
+  'acceptPose',
+  'validateContact',
+  'supportCheck',
+  'contactCheck',
+  'penetrationTest',
+]);
+const manualFlags = new Set([
+  'handChecked',
+  'manuallyVerified',
+  'contactPassed',
+  'collisionPassed',
+  'skipCollision',
+  'skipContacts',
+]);
+const physicalShapes = new Set([
+  'box',
+  'sphere',
+  'capsule',
+  'trimesh',
+  'convexHull',
+  'compound',
+  'heightfield',
+  'cylinder',
+  'ball',
+  'cuboid',
+  'halfspace',
+]);
 // Reviewed binding entries only; building colliders from their parts bypasses the model-owned boundaries.
 const bypassImports = new Set(['shapeCollider', 'jointOptions', 'filterMasks']);
-const colliderParts = new Set(['halfExtents', 'radius', 'halfHeight', 'vertices', 'indices', 'mass', 'friction', 'restitution', 'sensor', 'isSensor', 'collisionGroups']);
+const colliderParts = new Set([
+  'halfExtents',
+  'radius',
+  'halfHeight',
+  'vertices',
+  'indices',
+  'mass',
+  'friction',
+  'restitution',
+  'sensor',
+  'isSensor',
+  'collisionGroups',
+]);
 const escapes = new Set(['constructor', 'prototype', '__proto__']);
 const functionLike = new Set(['FunctionExpression', 'ArrowFunctionExpression']);
 const name = (n) => n?.name ?? n?.value;
@@ -57,7 +122,8 @@ function fold(n) {
     }
     case 'BinaryExpression': {
       if (n.operator !== '+') return undefined;
-      const a = fold(n.left), b = fold(n.right);
+      const a = fold(n.left),
+        b = fold(n.right);
       return a === undefined || b === undefined ? undefined : a + b;
     }
     case 'CallExpression': {
@@ -85,14 +151,19 @@ function fold(n) {
 // would hide the key, so each is refused.
 const registryLookups = new Set(['for', 'keyFor']);
 const memberName = (n) => (n.computed ? fold(n.property) : n.property.name);
-const isSymbolMember = (n) => n?.type === 'MemberExpression' && n.object?.type === 'Identifier' && n.object.name === 'Symbol';
+const isSymbolMember = (n) =>
+  n?.type === 'MemberExpression' && n.object?.type === 'Identifier' && n.object.name === 'Symbol';
 
 export function checkPackagePicture(program, reject, asset) {
   const loaders = new Set();
-  const allowedSymbol = new WeakSet(), allowedLookup = new WeakSet();
+  const allowedSymbol = new WeakSet(),
+    allowedLookup = new WeakSet();
   function visit(n) {
     if (!n || typeof n !== 'object') return;
-    if (Array.isArray(n)) { for (const c of n) visit(c); return; }
+    if (Array.isArray(n)) {
+      for (const c of n) visit(c);
+      return;
+    }
     switch (n.type) {
       case 'ImportDeclaration':
       case 'ImportExpression':
@@ -100,13 +171,17 @@ export function checkPackagePicture(program, reject, asset) {
       case 'ExportAllDeclaration': {
         const src = n.type === 'ImportExpression' ? fold(n.source) : n.source?.value;
         if (n.type === 'ImportExpression' && src === undefined) reject(n, 'Cannot verify a computed module import');
-        if (typeof src === 'string' && physicsEntries.test(src)) reject(n, 'Film-local collision geometry (physics kernel or joint entry)');
-        if (typeof src === 'string' && internalModules.test(src)) reject(n, 'Film-local contact registry (package-internal module ' + src + ')');
-        if (typeof src === 'string' && engineOnlyImport.test(src)) reject(n, 'Film-local contact registry (' + src + ')');
+        if (typeof src === 'string' && physicsEntries.test(src))
+          reject(n, 'Film-local collision geometry (physics kernel or joint entry)');
+        if (typeof src === 'string' && internalModules.test(src))
+          reject(n, 'Film-local contact registry (package-internal module ' + src + ')');
+        if (typeof src === 'string' && engineOnlyImport.test(src))
+          reject(n, 'Film-local contact registry (' + src + ')');
         for (const s of n.specifiers ?? []) {
           const imported = name(s.imported ?? s.local);
           if (src === '@margoengine/gltf/pbr' && imported === 'loadGLTF') loaders.add(s.local.name);
-          if (bypassImports.has(imported)) reject(s, 'Film-local collision geometry (' + imported + ' bypasses the reviewed binding)');
+          if (bypassImports.has(imported))
+            reject(s, 'Film-local collision geometry (' + imported + ' bypasses the reviewed binding)');
         }
         break;
       }
@@ -114,7 +189,8 @@ export function checkPackagePicture(program, reject, asset) {
         const key = name(n.key);
         if (key === 'colliders' || key === 'halfExtents') reject(n, 'Film-local collision geometry');
         if (manualFlags.has(key)) reject(n, 'Film-local physical pass flag');
-        if (decisions.has(key) && (n.method || functionLike.has(n.value?.type))) reject(n, 'Film-local contact decision ' + key);
+        if (decisions.has(key) && (n.method || functionLike.has(n.value?.type)))
+          reject(n, 'Film-local contact decision ' + key);
         break;
       }
       case 'ObjectExpression': {
@@ -126,15 +202,19 @@ export function checkPackagePicture(program, reject, asset) {
         break;
       }
       case 'NewExpression':
-        if (n.callee?.type === 'Identifier' && workers.has(n.callee.name)) reject(n, 'Cannot verify film code run in a ' + n.callee.name);
+        if (n.callee?.type === 'Identifier' && workers.has(n.callee.name))
+          reject(n, 'Cannot verify film code run in a ' + n.callee.name);
         break;
       case 'Identifier':
-        if (n.name === 'importScripts' || n.name === 'serviceWorker') reject(n, 'Cannot verify film code run in a worker');
-        if (n.name === 'Symbol' && !allowedSymbol.has(n)) reject(n, 'Cannot verify a computed registry key (Symbol used as a value)');
+        if (n.name === 'importScripts' || n.name === 'serviceWorker')
+          reject(n, 'Cannot verify film code run in a worker');
+        if (n.name === 'Symbol' && !allowedSymbol.has(n))
+          reject(n, 'Cannot verify a computed registry key (Symbol used as a value)');
         break;
       case 'VariableDeclarator':
         if (n.id.type === 'Identifier' && manualFlags.has(n.id.name)) reject(n, 'Film-local physical pass flag');
-        if (n.id.type === 'Identifier' && decisions.has(n.id.name)) reject(n, 'Film-local contact decision ' + n.id.name);
+        if (n.id.type === 'Identifier' && decisions.has(n.id.name))
+          reject(n, 'Film-local contact decision ' + n.id.name);
         break;
       case 'FunctionDeclaration':
         if (decisions.has(n.id?.name)) reject(n, 'Film-local contact decision ' + n.id.name);
@@ -154,36 +234,48 @@ export function checkPackagePicture(program, reject, asset) {
         if (isSymbolMember(n)) {
           allowedSymbol.add(n.object);
           const key = memberName(n);
-          if (n.computed || key === undefined) reject(n, 'Cannot verify a computed registry key (computed Symbol member)');
-          else if (registryLookups.has(key) && !allowedLookup.has(n)) reject(n, 'Cannot verify a computed registry key (Symbol.' + key + ' not called directly)');
-        } else if (memberName(n) === 'Symbol') reject(n, 'Cannot verify a computed registry key (Symbol reached through an object)');
+          if (n.computed || key === undefined)
+            reject(n, 'Cannot verify a computed registry key (computed Symbol member)');
+          else if (registryLookups.has(key) && !allowedLookup.has(n))
+            reject(n, 'Cannot verify a computed registry key (Symbol.' + key + ' not called directly)');
+        } else if (memberName(n) === 'Symbol')
+          reject(n, 'Cannot verify a computed registry key (Symbol reached through an object)');
         const prop = n.computed ? (n.property.type === 'Literal' ? n.property.value : null) : n.property.name;
         if (escapes.has(prop)) reject(n, 'Cannot verify dynamically executed film source');
         if (bannedCalls.has(prop)) reject(n, 'Film-local contact query or collider construction (' + prop + ')');
         break;
       }
-      case 'CallExpression': {
-        const text = fold(n);
-        if (text !== undefined && registryKeys.test(text)) reject(n, 'Film-local contact registry (' + text + ')');
-        if (n.callee.type === 'Identifier' && n.callee.name === 'Symbol') allowedSymbol.add(n.callee);
-        if (isSymbolMember(n.callee) && registryLookups.has(memberName(n.callee))) {
-          if (n.callee.computed || n.arguments.length !== 1 || fold(n.arguments[0]) === undefined)
-            reject(n, 'Cannot verify a computed registry key');
-          else if (fold(n.arguments[0]).startsWith(registryPrefix)) reject(n, 'Film-local contact registry (' + fold(n.arguments[0]) + ')');
-          else allowedLookup.add(n.callee);
+      case 'CallExpression':
+        {
+          const text = fold(n);
+          if (text !== undefined && registryKeys.test(text)) reject(n, 'Film-local contact registry (' + text + ')');
+          if (n.callee.type === 'Identifier' && n.callee.name === 'Symbol') allowedSymbol.add(n.callee);
+          if (isSymbolMember(n.callee) && registryLookups.has(memberName(n.callee))) {
+            if (n.callee.computed || n.arguments.length !== 1 || fold(n.arguments[0]) === undefined)
+              reject(n, 'Cannot verify a computed registry key');
+            else if (fold(n.arguments[0]).startsWith(registryPrefix))
+              reject(n, 'Film-local contact registry (' + fold(n.arguments[0]) + ')');
+            else allowedLookup.add(n.callee);
+          }
+          if (
+            n.callee.type === 'MemberExpression' &&
+            symbolReflection.has(n.callee.computed ? fold(n.callee.property) : n.callee.property.name)
+          )
+            reject(n, 'Film-local contact registry (symbol reflection)');
         }
-        if (n.callee.type === 'MemberExpression' && symbolReflection.has(n.callee.computed ? fold(n.callee.property) : n.callee.property.name))
-          reject(n, 'Film-local contact registry (symbol reflection)');
-      }
         if (n.callee.type === 'MemberExpression' && !n.callee.computed && bannedMethods.has(n.callee.property.name))
           reject(n, 'Film-local contact query or collider construction (' + n.callee.property.name + ')');
         if (n.callee.type === 'Identifier' && (bannedCalls.has(n.callee.name) || decisions.has(n.callee.name)))
           reject(n, 'Film-local contact query or decision (' + n.callee.name + ')');
         if (n.callee.type === 'Identifier' && loaders.has(n.callee.name)) {
-          const url = n.arguments[1], options = n.arguments[2];
+          const url = n.arguments[1],
+            options = n.arguments[2];
           // A computed path cannot be pinned here; its bytes are hashed from the files the render loads (hashInputs).
           if (url?.type === 'Literal' && typeof url.value === 'string')
-            asset(url.value, options?.type === 'ObjectExpression' && options.properties.some((p) => name(p.key) === 'decoders'));
+            asset(
+              url.value,
+              options?.type === 'ObjectExpression' && options.properties.some((p) => name(p.key) === 'decoders'),
+            );
         }
         break;
     }
@@ -196,8 +288,22 @@ export function checkPackagePicture(program, reject, asset) {
 // passes. A hook names a function of the checked page module (a dotted globalThis name that shot-file.mjs validates),
 // so the module's source is scanned for film-local contact work above; the hook itself runs nothing else.
 const pageKeys = new Set([
-  'path', 'query', 'css', 'ready', 'canvas', 'engine',
-  'apply', 'settings', 'aovs', 'hour', 'film', 'shutter', 'overlay', 'ground', 'sea', 'ships',
+  'path',
+  'query',
+  'css',
+  'ready',
+  'canvas',
+  'engine',
+  'apply',
+  'settings',
+  'aovs',
+  'hour',
+  'film',
+  'shutter',
+  'overlay',
+  'ground',
+  'sea',
+  'ships',
 ]);
 
 /** Bind the capture and its settings to the stage exposed by the checked module; unknown page keys fail. */

@@ -10,14 +10,18 @@ import { compareBakes } from '../tools/shot/compare-bakes.mjs';
 test('compareBakes sorts each file into same, geometry, light, new and gone', () => {
   const root = mkdtempSync(join(tmpdir(), 'margo-bakes-'));
   try {
-    const a = join(root, 'a'), b = join(root, 'b');
+    const a = join(root, 'a'),
+      b = join(root, 'b');
     mkdirSync(a);
     mkdirSync(b);
     // A file is "<fingerprint>:<light>" here; the fingerprint reader takes the part before the colon.
     const put = (dir, file, text) => writeFileSync(join(dir, file), text);
-    put(a, 'hall.mglm', 'f1:x'); put(b, 'hall.mglm', 'f1:x');
-    put(a, 'roof.mglm', 'f2:x'); put(b, 'roof.mglm', 'f3:x');
-    put(a, 'wall.mglm', 'f4:x'); put(b, 'wall.mglm', 'f4:y');
+    put(a, 'hall.mglm', 'f1:x');
+    put(b, 'hall.mglm', 'f1:x');
+    put(a, 'roof.mglm', 'f2:x');
+    put(b, 'roof.mglm', 'f3:x');
+    put(a, 'wall.mglm', 'f4:x');
+    put(b, 'wall.mglm', 'f4:y');
     put(b, 'shed.mglm', 'f5:x');
     put(a, 'old.mglm', 'f6:x');
     put(a, 'manifest.json', '{}');

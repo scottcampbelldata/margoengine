@@ -66,7 +66,11 @@ await runSuite(
       };
       const green = (p) => p[1] > p[0] * 2 && p[1] > p[2] * 2;
       for (const h of [1, 2, 3])
-        assert.equal(await runs(await draw(kind, 'repeat', 'close'), [0, h, 0], green), 3, `${kind}: repeat green runs at ${h} m`);
+        assert.equal(
+          await runs(await draw(kind, 'repeat', 'close'), [0, h, 0], green),
+          3,
+          `${kind}: repeat green runs at ${h} m`,
+        );
       const above = await draw(kind, 'repeat', 'top');
       for (const x of [-1.5, -2.5])
         assert.equal(
@@ -76,7 +80,9 @@ await runSuite(
         );
     }
     assert.deepEqual(errors, []);
-    console.log('scatter maps: colour cut-out, normal map and cut-out shadows and repeated regions hold for Scatter and ScatterTiles');
+    console.log(
+      'scatter maps: colour cut-out, normal map and cut-out shadows and repeated regions hold for Scatter and ScatterTiles',
+    );
   },
   () => browser.close(),
 );

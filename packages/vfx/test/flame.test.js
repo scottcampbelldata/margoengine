@@ -671,7 +671,12 @@ test('Flame colour: the ray integrates emission per metre with no division by it
   near(flame.values[43], 2.5, 1e-6, 'absorption per metre reaches the march (was 18 per flame length)');
   near(thick.values[43], 7, 1e-6);
   const surface = flameCoreRadiance({ heat: flame.heatRelease, area: flameArea(1, [0.5, 0.5]), kelvin: 2200 });
-  near(flame.values[36], Math.fround((FLAME_PEAK * surface) / flameEmissivity(2.5, 1, [0.5, 0.5])), 1e-5, 'gas radiance');
+  near(
+    flame.values[36],
+    Math.fround((FLAME_PEAK * surface) / flameEmissivity(2.5, 1, [0.5, 0.5])),
+    1e-5,
+    'gas radiance',
+  );
   assert.ok(thick.values[36] < flame.values[36], 'a denser flame needs less radiance per unit gas');
   applyFlameSettings(flame, { 'flames.absorption': 2 });
   h.frame();
@@ -999,7 +1004,10 @@ test('Flame core radiance comes from its heat release, as the smoke glow does, i
   // metre of soot, peakRadiance is the gas's, the surface's over the flame's emissivity (a thin hearth's gas is brighter
   // than the surface it shows).
   assert.ok(hearth.surfaceRadiance > 0.5 && hearth.surfaceRadiance < 2, `hearth core ${hearth.surfaceRadiance}`);
-  assert.ok(house.surfaceRadiance > 2 * hearth.surfaceRadiance, `a 20 MW house fire is brighter: ${house.surfaceRadiance}`);
+  assert.ok(
+    house.surfaceRadiance > 2 * hearth.surfaceRadiance,
+    `a 20 MW house fire is brighter: ${house.surfaceRadiance}`,
+  );
   near(
     hearth.peakRadiance,
     hearth.surfaceRadiance / flameEmissivity(FLAME_ABSORPTION, 0.25, [0.62, 0.37]),
@@ -1159,7 +1167,10 @@ test("KB-VFX-FLAMECHECK1: torching trees stand apart as wide as their crowns and
   assert.equal(surface.values[47], 0);
   const code = h.pipelines.findLast((p) => p.fragment?.entryPoint === 'fragment').fragment.module.code;
   assert.match(code, /let r=mix\(u\.look\.y,0\.34\*pow/, "each tree's column narrows to its crown under the merge");
-  assert.throws(() => Flame.attach(h.engine, { position: [0, 0, 0], length: 22, footprint: [44, 10], crowns: 8, crownWidth: 9 }), RangeError);
+  assert.throws(
+    () => Flame.attach(h.engine, { position: [0, 0, 0], length: 22, footprint: [44, 10], crowns: 8, crownWidth: 9 }),
+    RangeError,
+  );
   for (const f of [crown, wide, surface]) f.dispose();
 });
 
@@ -1205,9 +1216,16 @@ test('regression KB-VFX-FLAMESMEAR1: each pixel draws the flame at its own time 
   });
   assert.equal(front.setFlameShutter(0.25), front, 'set before the volumes are made');
   await front.ready;
-  assert.deepEqual(front.flameVolumes.map((f) => f.options.shutter), [0.25, 0.25], 'volumes made later take it');
+  assert.deepEqual(
+    front.flameVolumes.map((f) => f.options.shutter),
+    [0.25, 0.25],
+    'volumes made later take it',
+  );
   front.setFlameShutter(0.5);
-  assert.deepEqual(front.flameVolumes.map((f) => f.options.shutter), [0.5, 0.5]);
+  assert.deepEqual(
+    front.flameVolumes.map((f) => f.options.shutter),
+    [0.5, 0.5],
+  );
   assert.throws(() => front.setFlameShutter(-1), RangeError);
 });
 
@@ -1241,8 +1259,16 @@ test('Flame box: its margin holds all the flame zone reaches, so its faces never
       for (let i = 0; i < 400; i++) {
         const y = ((i % 40) / 40) * 1.6 * L,
           across = (((i * 37) % 400) / 400 - 0.5) * fp[1];
-        assert.equal(zone([fp[0] / 2 + u[40], y, across], z).density, 0, `L ${L}: flame on the x face at t ${t}, y ${y}`);
-        assert.equal(zone([(((i * 53) % 400) / 400 - 0.5) * fp[0], y, fp[1] / 2 + u[40]], z).density, 0, `L ${L}: z face`);
+        assert.equal(
+          zone([fp[0] / 2 + u[40], y, across], z).density,
+          0,
+          `L ${L}: flame on the x face at t ${t}, y ${y}`,
+        );
+        assert.equal(
+          zone([(((i * 53) % 400) / 400 - 0.5) * fp[0], y, fp[1] / 2 + u[40]], z).density,
+          0,
+          `L ${L}: z face`,
+        );
       }
     }
   }
@@ -1250,6 +1276,9 @@ test('Flame box: its margin holds all the flame zone reaches, so its faces never
   let cut = 0;
   for (let t = 0; t < 6; t += 0.5)
     for (let i = 0; i < 400; i++)
-      cut += zone([0.5 + 0.2 * 2 + 0.3 * 1, ((i % 40) / 40) * 3.2, (((i * 37) % 400) / 400 - 0.5)], surfaceFlame({ L: 2, fp: [1, 1], time: t, seed: 3 })).density;
+      cut += zone(
+        [0.5 + 0.2 * 2 + 0.3 * 1, ((i % 40) / 40) * 3.2, ((i * 37) % 400) / 400 - 0.5],
+        surfaceFlame({ L: 2, fp: [1, 1], time: t, seed: 3 }),
+      ).density;
   assert.ok(cut > 0, 'the old margin cut the flame');
 });

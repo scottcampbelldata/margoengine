@@ -411,7 +411,10 @@ try {
   const early = await render(earlyFrame);
   const late = await render(lateFrame);
   assert(early.whitecaps > 0 && early.budget.supplied > 0);
-  assert(early.newbornsAtCrests + late.newbornsAtCrests > 0, 'new large drops are born on the same accepted foam phase the shot shows');
+  assert(
+    early.newbornsAtCrests + late.newbornsAtCrests > 0,
+    'new large drops are born on the same accepted foam phase the shot shows',
+  );
   assert.equal(early.diameters, 3);
   assert(early.largestDiameter > 200e-6);
   const earlyPositions = new Map(early.parcels.map((p) => [p[0], p[1]]));

@@ -44,13 +44,24 @@ export function standOpenness(
     radius = options?.radius ?? 12,
     edge = options?.edge ?? 15,
     gap = options?.gap ?? 0.2;
-  if (!(Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0 && cover?.length === width * height))
+  if (
+    !(
+      Number.isInteger(width) &&
+      Number.isInteger(height) &&
+      width > 0 &&
+      height > 0 &&
+      cover?.length === width * height
+    )
+  )
     throw new RangeError('standOpenness: cover must hold width x height cells.');
-  for (const [name, v] of [['cell', cell], ['radius', radius], ['edge', edge]] as const)
+  for (const [name, v] of [
+    ['cell', cell],
+    ['radius', radius],
+    ['edge', edge],
+  ] as const)
     if (!(typeof v === 'number' && v > 0 && Number.isFinite(v)))
       throw new RangeError(`standOpenness: ${name} must be a positive number of metres.`);
-  if (!(typeof gap === 'number' && gap >= 0 && gap <= 1))
-    throw new RangeError('standOpenness: gap must be 0 to 1.');
+  if (!(typeof gap === 'number' && gap >= 0 && gap <= 1)) throw new RangeError('standOpenness: gap must be 0 to 1.');
   const W = width + 1,
     sum = new Float64Array(W * (height + 1));
   for (let z = 0; z < height; z++)
@@ -65,7 +76,8 @@ export function standOpenness(
   const pass = (z: number, x: number, dz: number, dx: number, w: number) => {
     const zz = z + dz,
       xx = x + dx;
-    if (zz >= 0 && zz < height && xx >= 0 && xx < width) d[z * width + x] = Math.min(d[z * width + x], d[zz * width + xx] + w);
+    if (zz >= 0 && zz < height && xx >= 0 && xx < width)
+      d[z * width + x] = Math.min(d[z * width + x], d[zz * width + xx] + w);
   };
   for (let z = 0; z < height; z++)
     for (let x = 0; x < width; x++) {
@@ -121,7 +133,13 @@ export function opennessBands(
 ): OpennessBands {
   if (!(cover?.length === openness?.length))
     throw new RangeError('opennessBands: cover and openness must be the same size.');
-  if (!(Array.isArray(levels) && levels.length >= 1 && levels.every((v, i) => v >= 0 && v <= 1 && (i === 0 || v > levels[i - 1]))))
+  if (
+    !(
+      Array.isArray(levels) &&
+      levels.length >= 1 &&
+      levels.every((v, i) => v >= 0 && v <= 1 && (i === 0 || v > levels[i - 1]))
+    )
+  )
     throw new RangeError('opennessBands: levels must ascend within 0 to 1.');
   const maps = levels.map(() => new Uint8Array(cover.length)),
     n = levels.length;

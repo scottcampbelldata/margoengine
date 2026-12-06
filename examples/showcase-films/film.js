@@ -216,7 +216,18 @@ export function shotAt(shots, time) {
   return { position: blend(from, to, t), target: blend(target, targetEnd, t), fov };
 }
 
-export async function openFilm({ title, build, night = false, far = 75, camera, look = {}, duration = 90, prelude, subscribe = true, closingCard = true }) {
+export async function openFilm({
+  title,
+  build,
+  night = false,
+  far = 75,
+  camera,
+  look = {},
+  duration = 90,
+  prelude,
+  subscribe = true,
+  closingCard = true,
+}) {
   const viewport = document.querySelector('#viewport');
   const status = document.querySelector('#status');
   const page = demoStatus(viewport, status);
@@ -269,8 +280,12 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
       if (performance.now() > 20 * 60_000) clearInterval(heartbeat);
       console.info(`load: still after "${step}"`);
     }, 30_000);
-    engine.gpu.addEventListener?.('uncapturederror', (event) => console.warn(`load: GPU error after "${step}": ${event.error?.message}`));
-    engine.gpu.lost?.then((info) => console.warn(`load: GPU device lost after "${step}": ${info.reason} ${info.message}`));
+    engine.gpu.addEventListener?.('uncapturederror', (event) =>
+      console.warn(`load: GPU error after "${step}": ${event.error?.message}`),
+    );
+    engine.gpu.lost?.then((info) =>
+      console.warn(`load: GPU device lost after "${step}": ${info.reason} ${info.message}`),
+    );
     const workshopScene = workshop(engine);
     const light = await EnvironmentLighting.load(engine, panorama(night, look.sky), {
       size: 128,
@@ -422,7 +437,10 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
       // One frame's work, once (a warm-up frame under the shot tool): triangles, draws and instances drawn.
       if (frames === 1)
         gpuMemory.capture().then(
-          ({ totals }) => console.info(`load: one frame draws ${totals.triangles} triangles in ${totals.draws} draws (${totals.instances} instances)`),
+          ({ totals }) =>
+            console.info(
+              `load: one frame draws ${totals.triangles} triangles in ${totals.draws} draws (${totals.instances} instances)`,
+            ),
           (error) => console.warn(`load: frame capture failed: ${error.message}`),
         );
       // Memory through the render, every 480 frames (20 s of a 24 fps film): a heap that grows is a leak.

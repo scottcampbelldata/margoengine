@@ -37,7 +37,11 @@ try {
   await page.waitForFunction(() => typeof window.dfsphFrame === 'function', null, { timeout: 20000 });
   const releaseFrame = 12;
   const sample = async (frame, options = {}) => {
-    const { image: png, ...state } = await page.evaluate((take) => window.dfsphFrame(take), { frame, releaseFrame, ...options });
+    const { image: png, ...state } = await page.evaluate((take) => window.dfsphFrame(take), {
+      frame,
+      releaseFrame,
+      ...options,
+    });
     const image = Buffer.from(png, 'base64');
     const pixels = await decodePNG(image);
     assert.deepEqual([pixels.width, pixels.height], [720, 405]);
@@ -92,12 +96,22 @@ try {
     writeFile(out + '/' + backend + '-closed.png', closed.image),
   ]);
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({
-    backend, changed, controlDifference, releaseFrame,
-    front32: originalWindow.state.front, front44: released.state.front, closedFront: closed.state.front,
-    beyondGauge: released.state.beyondGauge, closedBeyondGauge: closed.state.beyondGauge,
-    mass: released.state.mass, snapshot: released.state.snapshot, snapshotBytes: released.state.snapshotBytes,
-  }));
+  console.log(
+    JSON.stringify({
+      backend,
+      changed,
+      controlDifference,
+      releaseFrame,
+      front32: originalWindow.state.front,
+      front44: released.state.front,
+      closedFront: closed.state.front,
+      beyondGauge: released.state.beyondGauge,
+      closedBeyondGauge: closed.state.beyondGauge,
+      mass: released.state.mass,
+      snapshot: released.state.snapshot,
+      snapshotBytes: released.state.snapshotBytes,
+    }),
+  );
   await page.evaluate(() => window.closeDfsph());
 } finally {
   await close();

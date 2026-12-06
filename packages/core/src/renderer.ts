@@ -466,16 +466,20 @@ export class GPURenderer implements Renderer {
       listening.abort();
       destroy();
     };
-    device.addEventListener('uncapturederror', ({ error }) => {
-      // An allocation made outside an error scope failed (KB6434a): the object is unusable and every frame that uses
-      // it fails, so the device is rebuilt as after a loss, and the failure is reported once.
-      if (this.memory) return;
-      if (error instanceof GPUOutOfMemoryError) {
-        this.memory = fault('failed', `GPU out of memory: ${error.message}`, 'gpu-lost');
-        this.deviceLost = true;
-        device.destroy();
-      } else this.failure ??= fault('failed', error.message, 'gpu-lost');
-    }, listening);
+    device.addEventListener(
+      'uncapturederror',
+      ({ error }) => {
+        // An allocation made outside an error scope failed (KB6434a): the object is unusable and every frame that uses
+        // it fails, so the device is rebuilt as after a loss, and the failure is reported once.
+        if (this.memory) return;
+        if (error instanceof GPUOutOfMemoryError) {
+          this.memory = fault('failed', `GPU out of memory: ${error.message}`, 'gpu-lost');
+          this.deviceLost = true;
+          device.destroy();
+        } else this.failure ??= fault('failed', error.message, 'gpu-lost');
+      },
+      listening,
+    );
   }
 
   /** Moves the canvas to this device. It has no way back, so a restore does it after everything that can fail. */

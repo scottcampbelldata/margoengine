@@ -1,5 +1,5 @@
 // The parts an Imposter bakes when its source is given as parts, and the glTF document it bakes them through.
-import { Geometry, PbrMaterial } from "@margoengine/core";
+import { Geometry, PbrMaterial } from '@margoengine/core';
 
 /**
  * One part of an `ImposterSource` given as parts: a core Geometry with its material, its transform relative to
@@ -41,26 +41,18 @@ export interface Part {
 }
 /** Checks parts given as an `ImposterSource` and copies them into bake parts. */
 export function imposterParts(parts: readonly ImposterPart[]): Part[] {
-  if (!parts.length)
-    throw new TypeError("Imposter parts need at least one part");
+  if (!parts.length) throw new TypeError('Imposter parts need at least one part');
   return parts.map((p, i) => {
-    if (!(p?.geometry instanceof Geometry))
-      throw new TypeError(`Imposter part ${i} needs a core Geometry`);
+    if (!(p?.geometry instanceof Geometry)) throw new TypeError(`Imposter part ${i} needs a core Geometry`);
     if (p.material !== undefined && !(p.material instanceof PbrMaterial))
-      throw new TypeError(
-        `Imposter part ${i} material must be a core PbrMaterial`,
-      );
+      throw new TypeError(`Imposter part ${i} material must be a core PbrMaterial`);
     const count = p.geometry.vertices.length / 6,
       matrix = p.matrix === undefined ? undefined : Float32Array.from(p.matrix);
     if (matrix && (matrix.length !== 16 || !matrix.every(Number.isFinite)))
-      throw new RangeError(
-        `Imposter part ${i} matrix must be 16 finite numbers`,
-      );
+      throw new RangeError(`Imposter part ${i} matrix must be 16 finite numbers`);
     const uvs = p.uvs === undefined ? undefined : Float32Array.from(p.uvs);
     if (uvs && (uvs.length !== count * 2 || !uvs.every(Number.isFinite)))
-      throw new RangeError(
-        `Imposter part ${i} uvs must be two finite numbers a vertex (${count} vertices)`,
-      );
+      throw new RangeError(`Imposter part ${i} uvs must be two finite numbers a vertex (${count} vertices)`);
     const b = p.baseColor;
     if (b !== undefined) {
       if (!uvs) throw new TypeError(`Imposter part ${i} baseColor needs uvs`);
@@ -71,15 +63,12 @@ export function imposterParts(parts: readonly ImposterPart[]): Part[] {
         b.height < 1 ||
         b.data?.length !== b.width * b.height * 4
       )
-        throw new RangeError(
-          `Imposter part ${i} baseColor must hold width x height RGBA8 texels`,
-        );
+        throw new RangeError(`Imposter part ${i} baseColor must hold width x height RGBA8 texels`);
     }
-    if (p.leafTransmission !== undefined && typeof p.leafTransmission !== "boolean")
+    if (p.leafTransmission !== undefined && typeof p.leafTransmission !== 'boolean')
       throw new TypeError(`Imposter part ${i} leafTransmission must be true or false`);
     const cut = p.alphaCutoff ?? 0.5;
-    if (!(cut >= 0 && cut <= 1))
-      throw new RangeError(`Imposter part ${i} alphaCutoff must be 0 to 1`);
+    if (!(cut >= 0 && cut <= 1)) throw new RangeError(`Imposter part ${i} alphaCutoff must be 0 to 1`);
     return {
       geometry: p.geometry,
       material: p.material ?? new PbrMaterial(),
@@ -126,15 +115,13 @@ export function coreDoc(parts: readonly Part[]): {
         metallicFactor: d[5],
         ...(texture >= 0 ? { baseColorTexture: { index: texture } } : {}),
       },
-      ...(texture >= 0
-        ? { alphaMode: "MASK", alphaCutoff: alphaCutoff ?? 0.5 }
-        : {}),
+      ...(texture >= 0 ? { alphaMode: 'MASK', alphaCutoff: alphaCutoff ?? 0.5 } : {}),
       doubleSided: d[6] === 1,
     };
   });
   return {
     doc: {
-      asset: { version: "2.0" },
+      asset: { version: '2.0' },
       nodes: [{ mesh: 0 }],
       meshes: [{ primitives: parts.map((_, material) => ({ material })) }],
       materials,
@@ -142,10 +129,8 @@ export function coreDoc(parts: readonly Part[]): {
         ? {
             textures: images.map((_, source) => ({ source, sampler: 0 })),
             // Linear, mipmapped (trilinear) and repeating, as scatter samples its maps.
-            samplers: [
-              { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 },
-            ],
-            images: images.map(() => ({ mimeType: "image/png" })),
+            samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }],
+            images: images.map(() => ({ mimeType: 'image/png' })),
           }
         : {}),
     },

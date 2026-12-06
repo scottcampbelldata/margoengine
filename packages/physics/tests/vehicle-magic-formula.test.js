@@ -163,7 +163,10 @@ test('MF 6.1 curves keep their closed-form landmarks: the slope K at zero slip, 
     want = reference(0, 0, Fz, 0),
     shift = set.pHx1 + set.pHx2 * ((Fz - Fz0) / Fz0),
     h = 1e-6,
-    slope = (evaluate({ slipRatio: -shift + h, slipAngle: 0, load: Fz }).fx0 - evaluate({ slipRatio: -shift - h, slipAngle: 0, load: Fz }).fx0) / (2 * h);
+    slope =
+      (evaluate({ slipRatio: -shift + h, slipAngle: 0, load: Fz }).fx0 -
+        evaluate({ slipRatio: -shift - h, slipAngle: 0, load: Fz }).fx0) /
+      (2 * h);
   close(slope, want.Kx, 1e-6, 'the longitudinal slip stiffness is the slope at the shifted origin');
   let peak = 0;
   for (let k = 0; k < 0.5; k += 1e-4) peak = Math.max(peak, evaluate({ slipRatio: k, slipAngle: 0, load: Fz }).fx0);
@@ -229,7 +232,11 @@ test('relaxation lengths are the slip stiffnesses over the contact stiffnesses (
     nominal = tyre.relaxationLength({ slipRatio: 0, slipAngle: 0, load: 4000 });
   close(nominal.longitudinal, (25.08 * 4000) / 400000, 1e-12, 'sigma_kappa = K_x / c_x');
   close(nominal.lateral, (11.7 * 4000) / 104000, 1e-12, 'sigma_alpha = K_y / c_y');
-  const stiffer = magicFormulaTyre({ coefficients: { pcfy1: 0.5 } }).relaxationLength({ slipRatio: 0, slipAngle: 0, load: 8000 }),
+  const stiffer = magicFormulaTyre({ coefficients: { pcfy1: 0.5 } }).relaxationLength({
+      slipRatio: 0,
+      slipAngle: 0,
+      load: 8000,
+    }),
     base = magicFormulaTyre().relaxationLength({ slipRatio: 0, slipAngle: 0, load: 8000 });
   close(stiffer.lateral, base.lateral / 1.5, 1e-12, 'c_y grows by pcfy1 dfz');
   assert.deepEqual(tyre.relaxationLength({ slipRatio: 0, slipAngle: 0, load: 0 }), { longitudinal: 0, lateral: 0 });
@@ -237,7 +244,10 @@ test('relaxation lengths are the slip stiffnesses over the contact stiffnesses (
 
 test('a coefficient, size or stiffness that cannot be used is refused with a coded error naming it', () => {
   const refused = (make, name) =>
-    assert.throws(make, (error) => error instanceof MargoError && error.code === 'unsupported' && error.message.includes(name));
+    assert.throws(
+      make,
+      (error) => error instanceof MargoError && error.code === 'unsupported' && error.message.includes(name),
+    );
   refused(() => magicFormulaTyre({ coefficients: { pKy1: Number.NaN } }), 'pKy1');
   refused(() => magicFormulaTyre({ nominalLoad: 0 }), 'nominalLoad');
   refused(() => magicFormulaTyre({ radius: -1 }), 'radius');

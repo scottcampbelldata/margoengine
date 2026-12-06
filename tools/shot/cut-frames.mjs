@@ -12,8 +12,10 @@ export const toFrames = (seconds, fps) => Math.round(seconds * fps);
  * @throws RangeError for frames that are not a whole number from 0, or weights that are not positive.
  */
 export function splitFrames(frames, weights) {
-  if (!Number.isInteger(frames) || frames < 0) throw new RangeError(`splitFrames needs whole frames from 0, not ${frames}`);
-  if (!weights.length || !weights.every((w) => w > 0)) throw new RangeError('splitFrames needs at least one positive weight');
+  if (!Number.isInteger(frames) || frames < 0)
+    throw new RangeError(`splitFrames needs whole frames from 0, not ${frames}`);
+  if (!weights.length || !weights.every((w) => w > 0))
+    throw new RangeError('splitFrames needs at least one positive weight');
   const total = weights.reduce((a, b) => a + b, 0),
     parts = weights.map((w) => Math.floor((frames * w) / total));
   parts[parts.length - 1] = frames - parts.slice(0, -1).reduce((a, b) => a + b, 0);
@@ -22,5 +24,7 @@ export function splitFrames(frames, weights) {
 
 /** Every value of `seconds` (named by `label`) that is not a whole number of frames at `fps`, one line each. */
 export function frameFaults(seconds, fps, label = (i) => `#${i}`) {
-  return seconds.flatMap((s, i) => (Math.abs(s * fps - Math.round(s * fps)) > 1e-6 ? [`${label(i)}: ${s} s is ${s * fps} frames at ${fps} fps`] : []));
+  return seconds.flatMap((s, i) =>
+    Math.abs(s * fps - Math.round(s * fps)) > 1e-6 ? [`${label(i)}: ${s} s is ${s * fps} frames at ${fps} fps`] : [],
+  );
 }

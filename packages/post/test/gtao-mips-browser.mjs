@@ -26,7 +26,11 @@ await postBrowser(
         engine.gpu.addEventListener('uncapturederror', (event) => errors.push(event.error.message));
         const grey = new PbrMaterial({ color: '#c0c0c0', roughness: 1 });
         const add = (size, position) =>
-          engine.createMesh().setGeometry(box(...size)).setPosition(position).setMaterial(grey);
+          engine
+            .createMesh()
+            .setGeometry(box(...size))
+            .setPosition(position)
+            .setMaterial(grey);
         add([6, 0.1, 6], [0, -0.05, 0]);
         add([6, 3, 0.1], [0, 1.5, -1.5]);
         add([0.1, 3, 6], [-1.5, 1.5, 0]);
@@ -92,7 +96,13 @@ await postBrowser(
     const measured = { occlusion, occlusionMips, mean, p99 };
     console.log(JSON.stringify(measured));
     assert.ok(occlusion > 0.05, `the corner occludes (${occlusion})`);
-    assert.ok(Math.abs(occlusionMips - occlusion) < 0.01, `the mip chain finds the same occlusion (${occlusionMips} against ${occlusion})`);
-    assert.ok(mean < 0.01 && p99 < 0.06, `visibility within a small difference of the full depth (mean ${mean}, 99th percentile ${p99})`);
+    assert.ok(
+      Math.abs(occlusionMips - occlusion) < 0.01,
+      `the mip chain finds the same occlusion (${occlusionMips} against ${occlusion})`,
+    );
+    assert.ok(
+      mean < 0.01 && p99 < 0.06,
+      `visibility within a small difference of the full depth (mean ${mean}, 99th percentile ${p99})`,
+    );
   },
 );

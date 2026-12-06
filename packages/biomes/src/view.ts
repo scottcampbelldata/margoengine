@@ -2352,7 +2352,10 @@ export class BiomeView implements Disposable {
             got = fate(x, z, species, scale);
           if (typeof got === 'string' || got.fate === 'standing') continue;
           if (!got.settle)
-            throw typeError(`BiomeView setBlastFate settle: the fate felled ${species} at (${x}, ${z}) without its settle`, 'biomes');
+            throw typeError(
+              `BiomeView setBlastFate settle: the fate felled ${species} at (${x}, ${z}) without its settle`,
+              'biomes',
+            );
           const key = felledKey(x, z);
           trees.push({
             id: key,

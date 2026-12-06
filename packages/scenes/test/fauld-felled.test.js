@@ -25,7 +25,10 @@ test('the baked felled trees decode to one pose each, lying where they stood, wi
         [-40, 10],
         [55, -15],
       ].map(([rx, rz]) => (dx * (x - rx) + dz * (z - rz)) / (moved * Math.hypot(x - rx, z - rz)));
-    assert.ok(moved < 40 || Math.max(...from) > 0.85, `${p.key} came to rest near its stump or was thrown away from the blast`);
+    assert.ok(
+      moved < 40 || Math.max(...from) > 0.85,
+      `${p.key} came to rest near its stump or was thrown away from the blast`,
+    );
     // On the ground (the land round Fauld stands above 60 m), never fallen through it.
     assert.ok(p.position[1] > 60, `${p.key} at ${p.position[1]} m`);
     assert.ok(Math.abs(x) <= 1500 && Math.abs(z) <= 1500);

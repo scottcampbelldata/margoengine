@@ -550,7 +550,7 @@ test('firefox-native drives a shipped Firefox over the moz-firefox channel, and 
   const own = pick({ MARGO_BROWSER: 'firefox', BROWSER_EXECUTABLE: '/Users/u/Local/ff/firefox.exe' });
   const ownOptions = firefoxLaunchOptions(own, {}, { launcher, realpath: real });
   assert.equal(ownOptions.executablePath, '/Users/u/Packages/App/LocalCache/Local/ff/firefox.exe');
-  assert.equal(ownOptions.channel, undefined, 'plain firefox keeps Playwright\'s own protocol');
+  assert.equal(ownOptions.channel, undefined, "plain firefox keeps Playwright's own protocol");
 });
 
 test("Firefox on Windows keeps its launcher as the browser's parent, so a tree kill ends the browser (regression: KB-FF-ORPHAN1, a timed-out suite left Firefox running)", () => {

@@ -109,23 +109,36 @@ function componentMetadata(node: Json, bad: (key: string, need: string) => never
   for (const [key, value] of flat) {
     if (Object.hasOwn(properties, key)) {
       const other = properties[key];
-      const identical = value === other || (
-        Array.isArray(value) && Array.isArray(other) && value.length === other.length &&
-        value.every((item, i) => item === other[i])
-      );
+      const identical =
+        value === other ||
+        (Array.isArray(value) &&
+          Array.isArray(other) &&
+          value.length === other.length &&
+          value.every((item, i) => item === other[i]));
       if (!identical) bad(key, 'in agreement with the copy in extras.margo.properties');
     }
     properties[key] = value;
     delete extras[key];
   }
-  return extras.margo = { ...metadata, properties };
+  return (extras.margo = { ...metadata, properties });
 }
 
 /** The tags a level-of-detail member takes from its group when it has no `margo:contact` of its own. */
 const lodInherited = [
-  'margo:collider', 'margo:contact', 'margo:contactTarget', 'margo:contactTargetModel', 'margo:contactTargetInstance',
-  'margo:contactTargetSurface', 'margo:contactCount', 'margo:joint', 'margo:jointAxis', 'margo:jointRange',
-  'margo:jointGuide', 'margo:contactSurface', 'margo:treads', 'margo:axle',
+  'margo:collider',
+  'margo:contact',
+  'margo:contactTarget',
+  'margo:contactTargetModel',
+  'margo:contactTargetInstance',
+  'margo:contactTargetSurface',
+  'margo:contactCount',
+  'margo:joint',
+  'margo:jointAxis',
+  'margo:jointRange',
+  'margo:jointGuide',
+  'margo:contactSurface',
+  'margo:treads',
+  'margo:axle',
 ];
 /**
  * Level-of-detail members (`<name>_lod1`, `<name>_lod2`, ...) with no `margo:contact` of their own take their group's
@@ -138,22 +151,30 @@ function inheritLodIntent(nodes: Json[]): void {
     if (!node) return undefined;
     const name = typeof node.name === 'string' ? node.name : 'a node';
     const margo = componentMetadata(node, (key, need) => {
-      throw Object.assign(new TypeError(`Object '${name}': '${key}' must be ${need}; fix the custom property in Blender and re-export`), { code: 'margo-tag' });
+      throw Object.assign(
+        new TypeError(`Object '${name}': '${key}' must be ${need}; fix the custom property in Blender and re-export`),
+        { code: 'margo-tag' },
+      );
     });
     return record(margo?.properties) ? margo.properties : undefined;
   };
-  const byName = new Map<string, number>(), parentOf = new Map<number, number>();
+  const byName = new Map<string, number>(),
+    parentOf = new Map<number, number>();
   for (const [index, node] of nodes.entries()) {
-    if (typeof node.name === 'string' && typeof node.mesh === 'number') byName.set(node.name, byName.has(node.name) ? -1 : index);
-    if (Array.isArray(node.children)) for (const child of node.children) if (Number.isSafeInteger(child)) parentOf.set(child as number, index);
+    if (typeof node.name === 'string' && typeof node.mesh === 'number')
+      byName.set(node.name, byName.has(node.name) ? -1 : index);
+    if (Array.isArray(node.children))
+      for (const child of node.children) if (Number.isSafeInteger(child)) parentOf.set(child as number, index);
   }
   const holders = new Set<Json>();
   for (const [index, node] of nodes.entries()) {
-    const match = typeof node.name === 'string' && typeof node.mesh === 'number' ? /^(.+)_lod(\d+)$/.exec(node.name) : null;
+    const match =
+      typeof node.name === 'string' && typeof node.mesh === 'number' ? /^(.+)_lod(\d+)$/.exec(node.name) : null;
     if (!match) continue;
     const own = propsOf(node) ?? {};
     if (own['margo:contact'] !== undefined) continue;
-    const first = byName.get(match[1] + '_lod0'), holder = nodes[parentOf.get(index) ?? -1];
+    const first = byName.get(match[1] + '_lod0'),
+      holder = nodes[parentOf.get(index) ?? -1];
     let source = first !== undefined && first >= 0 && first !== index ? propsOf(nodes[first]) : undefined;
     if (source?.['margo:contact'] === undefined) {
       source = holder && holder.mesh === undefined ? propsOf(holder) : undefined;
@@ -165,7 +186,8 @@ function inheritLodIntent(nodes: Json[]): void {
     const points = source['margo:contactPoints'];
     if (Array.isArray(points) && points.length && own['margo:contactCount'] === undefined)
       taken['margo:contactCount'] = Math.min(Math.floor(points.length / 6), MAX_CONTACT_POINTS);
-    const extras: Json = record(node.extras) ? node.extras : {}, margo = record(extras.margo) ? extras.margo : {};
+    const extras: Json = record(node.extras) ? node.extras : {},
+      margo = record(extras.margo) ? extras.margo : {};
     node.extras = { ...extras, margo: { ...margo, properties: { ...own, ...taken } } };
   }
   for (const holder of holders) {
@@ -206,7 +228,11 @@ function meshBounds(geometry: readonly MargoTagPrimitive[]): [Vec3, Vec3] {
  * resolveMargoTags(doc, () => [{ vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0], stride: 3 }]);
  * console.log(doc.extensionsUsed); // ['KHR_physics_rigid_bodies']
  */
-export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeometry, signal?: AbortSignal): MargoTagResult {
+export function resolveMargoTags(
+  document: GLTFDocument,
+  geometry: MargoTagGeometry,
+  signal?: AbortSignal,
+): MargoTagResult {
   const doc = document as GLTFDocument & Json,
     nodes = (doc.nodes ?? []) as Json[],
     count = nodes.length,
@@ -235,8 +261,11 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
     if (!record(holder?.extras) || !('margo:contactModel' in holder.extras)) continue;
     const name = holder.extras['margo:contactModel'];
     if (typeof name !== 'string' || !name.trim() || name === 'terrain')
-      throw new TypeError("Scene: 'margo:contactModel' must be a model name other than 'terrain' (reserved for the drawn terrain); fix the custom property in Blender and re-export");
-    const extras = record(doc.extras) ? doc.extras : {}, metadata = record(extras.margo) ? extras.margo : {};
+      throw new TypeError(
+        "Scene: 'margo:contactModel' must be a model name other than 'terrain' (reserved for the drawn terrain); fix the custom property in Blender and re-export",
+      );
+    const extras = record(doc.extras) ? doc.extras : {},
+      metadata = record(extras.margo) ? extras.margo : {};
     if (metadata.contactModel !== undefined && metadata.contactModel !== name)
       throw new TypeError("Scene: 'margo:contactModel' must be one name for the whole model");
     delete holder.extras['margo:contactModel'];
@@ -306,7 +335,11 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
       if (value === undefined) return undefined;
       if ((body !== 'dynamic' && body !== 'kinematic') || trigger === true)
         bad(key, 'on a dynamic or kinematic body with a solid collider');
-      if (!Array.isArray(value) || value.length !== 3 || !value.every(v => typeof v === 'number' && Number.isFinite(Math.fround(v))))
+      if (
+        !Array.isArray(value) ||
+        value.length !== 3 ||
+        !value.every((v) => typeof v === 'number' && Number.isFinite(Math.fround(v)))
+      )
         bad(key, 'three finite components in Blender world axes');
       const [x, y, z] = value as Vec3;
       return [x, z, -y];
@@ -321,10 +354,16 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
     let shape = text('margo:collider', shapes);
     if (!shape && (body || trigger)) shape = 'box';
     const convexParts = margo?.convexParts;
-    if (convexParts !== undefined &&
-        (shape !== 'decomposition' || trigger || !Array.isArray(convexParts) ||
-          !convexParts.length || convexParts.length > 1024 || new Set(convexParts).size !== convexParts.length ||
-          convexParts.some(mesh => !Number.isSafeInteger(mesh) || !geometry(mesh) || mesh === node.mesh)))
+    if (
+      convexParts !== undefined &&
+      (shape !== 'decomposition' ||
+        trigger ||
+        !Array.isArray(convexParts) ||
+        !convexParts.length ||
+        convexParts.length > 1024 ||
+        new Set(convexParts).size !== convexParts.length ||
+        convexParts.some((mesh) => !Number.isSafeInteger(mesh) || !geometry(mesh) || mesh === node.mesh))
+    )
       bad('margo:convexPartOf', 'hidden mesh cells of a solid decomposition collider');
     if (shape) {
       if (typeof node.mesh !== 'number') bad('margo:collider', 'on a mesh object (the collider is sized by the mesh)');
@@ -409,15 +448,19 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
         physicsData.motion = {
           ...(linearVelocity === undefined ? {} : { linearVelocity }),
           ...(angularVelocity === undefined ? {} : { angularVelocity }),
-          ...(body === 'kinematic' ? { isKinematic: true } : {
-              ...(mass === undefined ? {} : { mass }),
-              ...(ccd === undefined ? {} : {
-                extras: { margo: { ccd, ...(ccdEveryStep === undefined ? {} : { ccdEveryStep }) } },
+          ...(body === 'kinematic'
+            ? { isKinematic: true }
+            : {
+                ...(mass === undefined ? {} : { mass }),
+                ...(ccd === undefined
+                  ? {}
+                  : {
+                      extras: { margo: { ccd, ...(ccdEveryStep === undefined ? {} : { ccdEveryStep }) } },
+                    }),
               }),
-            }),
         };
       } else if (props['margo:mass'] !== undefined) bad('margo:mass', 'on a dynamic body (margo:body = dynamic)');
-    if (Object.keys(physicsData).length) extensions.KHR_physics_rigid_bodies = physicsData;
+      if (Object.keys(physicsData).length) extensions.KHR_physics_rigid_bodies = physicsData;
     } else
       for (const key of ['margo:mass', 'margo:density', 'margo:friction', 'margo:restitution', 'margo:size'])
         if (props[key] !== undefined) bad(key, 'on an object with margo:collider or margo:body');
@@ -498,29 +541,53 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
         if (one.trim()) scripts.push({ name: one.trim(), nodeIndex: i, properties: props });
     }
     const role = text('margo:contact', contactRoles);
-    const target = props['margo:contactTarget'], points = props['margo:contactPoints'],
-      targetModel = props['margo:contactTargetModel'], targetInstance = props['margo:contactTargetInstance'];
+    const target = props['margo:contactTarget'],
+      points = props['margo:contactPoints'],
+      targetModel = props['margo:contactTargetModel'],
+      targetInstance = props['margo:contactTargetInstance'];
     if (role) {
       const ownBoundary = role === 'dynamic' ? shape === 'hull' || shape === 'decomposition' : shape === 'mesh';
       if (trigger || node.mesh === undefined || !margo || !ownBoundary)
-        bad('margo:contact', role === 'dynamic' ? 'on an object with its own hull or decomposition collider' : 'on an object with its own mesh collider');
+        bad(
+          'margo:contact',
+          role === 'dynamic'
+            ? 'on an object with its own hull or decomposition collider'
+            : 'on an object with its own mesh collider',
+        );
       if (role === 'rolling') {
         // A wheelset rolls on any drawn receiver of a surface class (a train crosses many rail objects); each tread
         // circle is its centre (mesh-local glTF coordinates) and rolling radius, the axle a mesh-local unit vector.
-        const surfaceClass = props['margo:contactSurface'], treads = props['margo:treads'], axle = props['margo:axle'] ?? [1, 0, 0];
+        const surfaceClass = props['margo:contactSurface'],
+          treads = props['margo:treads'],
+          axle = props['margo:axle'] ?? [1, 0, 0];
         if (typeof surfaceClass !== 'string' || !surfaceClass.trim())
           bad('margo:contactSurface', 'the surface class the object rolls on, such as rail');
-        if (targetModel !== undefined && (typeof targetModel !== 'string' || !targetModel.trim() || targetModel === 'terrain'))
+        if (
+          targetModel !== undefined &&
+          (typeof targetModel !== 'string' || !targetModel.trim() || targetModel === 'terrain')
+        )
           bad('margo:contactTargetModel', 'the contact name of the model holding the rolling surfaces');
         if (Array.isArray(treads) && treads.length / 4 > MAX_CONTACT_POINTS)
           throw Object.assign(
-            new RangeError(`Object '${name}': 'margo:treads' holds ${Math.ceil(treads.length / 4)} treads, more than ${MAX_CONTACT_POINTS}; author fewer tread circles`),
+            new RangeError(
+              `Object '${name}': 'margo:treads' holds ${Math.ceil(treads.length / 4)} treads, more than ${MAX_CONTACT_POINTS}; author fewer tread circles`,
+            ),
             { code: 'margo-tag-limit' },
           );
-        if (!Array.isArray(treads) || !treads.length || treads.length % 4 || !treads.every(Number.isFinite) ||
-          treads.some((v, k) => k % 4 === 3 && !(v > 0 && v < 2)))
+        if (
+          !Array.isArray(treads) ||
+          !treads.length ||
+          treads.length % 4 ||
+          !treads.every(Number.isFinite) ||
+          treads.some((v, k) => k % 4 === 3 && !(v > 0 && v < 2))
+        )
           bad('margo:treads', 'one or more groups of a tread centre and a rolling radius above 0 and below 2 m');
-        if (!Array.isArray(axle) || axle.length !== 3 || !axle.every(Number.isFinite) || Math.abs(Math.hypot(...axle) - 1) > 1e-5)
+        if (
+          !Array.isArray(axle) ||
+          axle.length !== 3 ||
+          !axle.every(Number.isFinite) ||
+          Math.abs(Math.hypot(...axle) - 1) > 1e-5
+        )
           bad('margo:axle', 'a unit axle direction');
         if (points !== undefined || target !== undefined || targetInstance !== undefined)
           bad('margo:contactTarget', 'unset on a rolling object (it rolls on a surface class)');
@@ -548,20 +615,33 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
         // Points to samples: `points`, `target`, `targetModel` and `targetInstance` as the flat tags hold them; `row`
         // names an instance row in errors.
         const badTag = bad;
-        const decode = (points: unknown, target: unknown, targetModel: unknown, targetInstance: unknown, row: string) => {
+        const decode = (
+          points: unknown,
+          target: unknown,
+          targetModel: unknown,
+          targetInstance: unknown,
+          row: string,
+        ) => {
           const bad = (key: string, need: string): never => badTag(key, need + row);
           if (!Array.isArray(points) || !points.length || points.length % 6 || !points.every(Number.isFinite))
-            bad('margo:contactPoints', 'one or more position and direction triples' +
-              (row ? '' : ', or per-row tags in extras.margo.contact.instances on an instanced object'));
-          const values = points as readonly number[], count = values.length / 6;
+            bad(
+              'margo:contactPoints',
+              'one or more position and direction triples' +
+                (row ? '' : ', or per-row tags in extras.margo.contact.instances on an instanced object'),
+            );
+          const values = points as readonly number[],
+            count = values.length / 6;
           if (count > MAX_CONTACT_POINTS)
             throw Object.assign(
-              new RangeError(`Object '${name}'${row}: 'margo:contactPoints' holds ${count} points, more than ${MAX_CONTACT_POINTS}; author fewer bearing points`),
+              new RangeError(
+                `Object '${name}'${row}: 'margo:contactPoints' holds ${count} points, more than ${MAX_CONTACT_POINTS}; author fewer bearing points`,
+              ),
               { code: 'margo-tag-limit' },
             );
           // A target tag is one value for every point, or a list with one entry per point (a body on two bogies).
           const each = (key: string, value: unknown) => {
-            if (Array.isArray(value) && value.length !== count) bad(key, `one value, or a list of ${count} (one per contact point)`);
+            if (Array.isArray(value) && value.length !== count)
+              bad(key, `one value, or a list of ${count} (one per contact point)`);
             return (p: number) => (Array.isArray(value) ? value[p] : value);
           };
           const nameAt = each('margo:contactTarget', target),
@@ -569,7 +649,10 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
             instanceAt = each('margo:contactTargetInstance', targetInstance);
           const samples = [];
           for (let k = 0; k < values.length; k += 6) {
-            const p = k / 6, name = nameAt(p), model = modelAt(p), instance = instanceAt(p);
+            const p = k / 6,
+              name = nameAt(p),
+              model = modelAt(p),
+              instance = instanceAt(p);
             if (model !== undefined && (typeof model !== 'string' || !model.trim()))
               bad('margo:contactTargetModel', 'the contact name of another loaded model');
             if (instance !== undefined && !(Number.isSafeInteger(instance) && (instance as number) >= 0))
@@ -577,8 +660,14 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
             let goal: Json;
             // An embedded object (a buried boulder base, a footing) is rooted in the drawn terrain at its ground-line
             // vertices, met straight down within the engine's one embed band (GROUND_EMBED_MAX), never a per-asset depth.
-            if (role === 'embedded' && (model !== 'terrain' || values[k + 3] !== 0 || values[k + 4] !== -1 || values[k + 5] !== 0))
-              bad('margo:contactPoints', 'ground-line vertices with the direction [0, -1, 0] and margo:contactTargetModel = terrain on an embedded object');
+            if (
+              role === 'embedded' &&
+              (model !== 'terrain' || values[k + 3] !== 0 || values[k + 4] !== -1 || values[k + 5] !== 0)
+            )
+              bad(
+                'margo:contactPoints',
+                'ground-line vertices with the direction [0, -1, 0] and margo:contactTargetModel = terrain on an embedded object',
+              );
             if (model === 'terrain') {
               if (name !== undefined || instance !== undefined)
                 bad('margo:contactTarget', 'unset on a contact with the terrain (it has no objects)');
@@ -606,21 +695,34 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
         // EXT_mesh_gpu_instancing accessor order: each row is checked on its own receiver (film-contact-coverage.md).
         // Intent without points (FORMAT.md, Contact intent): the receiver only, one or a list (a body on two bogies);
         // the engine derives the points. `row` names an instance row in errors.
-        const intentGoal = (target: unknown, targetModel: unknown, targetInstance: unknown, surfaceTag: unknown, row: string): Json | Json[] => {
+        const intentGoal = (
+          target: unknown,
+          targetModel: unknown,
+          targetInstance: unknown,
+          surfaceTag: unknown,
+          row: string,
+        ): Json | Json[] => {
           const bad = (key: string, need: string): never => badTag(key, need + row);
           const lists = [target, targetModel, targetInstance].filter(Array.isArray) as unknown[][];
           if (lists.length) {
             const n = lists[0].length;
             if (!n || lists.some((l) => l.length !== n)) bad('margo:contactTarget', 'lists of one length');
             const at = (v: unknown, k: number) => (Array.isArray(v) ? v[k] : v);
-            const goals = Array.from({ length: n }, (_, k) => intentGoal(at(target, k), at(targetModel, k), at(targetInstance, k), surfaceTag, row) as Json);
+            const goals = Array.from(
+              { length: n },
+              (_, k) => intentGoal(at(target, k), at(targetModel, k), at(targetInstance, k), surfaceTag, row) as Json,
+            );
             return [...new Map(goals.map((g) => [JSON.stringify(g), g])).values()];
           }
-          if (targetInstance !== undefined && !(Number.isSafeInteger(targetInstance) && (targetInstance as number) >= 0))
+          if (
+            targetInstance !== undefined &&
+            !(Number.isSafeInteger(targetInstance) && (targetInstance as number) >= 0)
+          )
             bad('margo:contactTargetInstance', 'an instance index of at least 0');
           let goal: Json;
           if (role === 'embedded' || targetModel === 'terrain') {
-            if (targetModel !== undefined && targetModel !== 'terrain') bad('margo:contactTargetModel', 'terrain, or unset, on an embedded object');
+            if (targetModel !== undefined && targetModel !== 'terrain')
+              bad('margo:contactTargetModel', 'terrain, or unset, on an embedded object');
             if (target !== undefined || surfaceTag !== undefined || targetInstance !== undefined)
               bad('margo:contactTarget', 'unset on a contact with the terrain (it has no objects)');
             return { model: 'terrain' };
@@ -629,11 +731,17 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
             bad('margo:contactTargetModel', 'the contact name of another loaded model');
           if (surfaceTag !== undefined) {
             if (typeof surfaceTag !== 'string' || !surfaceTag.trim() || target !== undefined)
-              bad('margo:contactTargetSurface', 'a surface class name (margo:surface of the receivers), without margo:contactTarget');
+              bad(
+                'margo:contactTargetSurface',
+                'a surface class name (margo:surface of the receivers), without margo:contactTarget',
+              );
             return { surface: surfaceTag, ...(targetModel === undefined ? {} : { model: targetModel }) };
           }
           if (typeof target !== 'string' || !target.trim())
-            bad('margo:contactTarget', 'the unique name of the receiving mesh object, a margo:contactTargetSurface, or margo:contactTargetModel = terrain');
+            bad(
+              'margo:contactTarget',
+              'the unique name of the receiving mesh object, a margo:contactTargetSurface, or margo:contactTargetModel = terrain',
+            );
           const index = targetModel === undefined ? namedMeshes.get(target as string) : undefined;
           if (targetModel !== undefined) goal = { model: targetModel, name: target };
           else if (index != null && index !== i) goal = { node: index };
@@ -646,59 +754,112 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
         if (listed !== undefined) {
           const gpu = record(extensions.EXT_mesh_gpu_instancing) ? extensions.EXT_mesh_gpu_instancing : undefined;
           const attributes = record(gpu?.attributes) ? Object.values(gpu!.attributes as Json) : [];
-          const rows = attributes.length ? (doc.accessors as Json[] | undefined)?.[attributes[0] as number]?.count : undefined;
+          const rows = attributes.length
+            ? (doc.accessors as Json[] | undefined)?.[attributes[0] as number]?.count
+            : undefined;
           if (!Array.isArray(listed) || !Number.isSafeInteger(rows) || listed.length !== rows)
-            bad('extras.margo.contact.instances', `one entry per EXT_mesh_gpu_instancing row (${rows ?? 'the object is not instanced'})`);
+            bad(
+              'extras.margo.contact.instances',
+              `one entry per EXT_mesh_gpu_instancing row (${rows ?? 'the object is not instanced'})`,
+            );
           const entries = listed as unknown[];
-          const own = (entry: unknown) => (record(entry) && record((entry as Json).properties) ? (entry as Json).properties as Json : undefined);
-          if (props['margo:contactPoints'] === undefined && entries.every((entry) => own(entry) && own(entry)!['margo:contactPoints'] === undefined)) {
+          const own = (entry: unknown) =>
+            record(entry) && record((entry as Json).properties) ? ((entry as Json).properties as Json) : undefined;
+          if (
+            props['margo:contactPoints'] === undefined &&
+            entries.every((entry) => own(entry) && own(entry)!['margo:contactPoints'] === undefined)
+          ) {
             // Rows of intent: each row's receiver; the engine derives each row's points at its own pose.
             const rowTargets = entries.map((entry, at) => {
               const p = own(entry)!;
               if ((entry as Json).instance !== at || p['margo:contact'] !== role)
-                bad('extras.margo.contact.instances', `rows in instance order, each with its index and margo:contact = ${role} (row ${at})`);
-              return intentGoal(p['margo:contactTarget'], p['margo:contactTargetModel'], p['margo:contactTargetInstance'], p['margo:contactTargetSurface'], ` on instance ${at}`);
+                bad(
+                  'extras.margo.contact.instances',
+                  `rows in instance order, each with its index and margo:contact = ${role} (row ${at})`,
+                );
+              return intentGoal(
+                p['margo:contactTarget'],
+                p['margo:contactTargetModel'],
+                p['margo:contactTargetInstance'],
+                p['margo:contactTargetSurface'],
+                ` on instance ${at}`,
+              );
             });
             margo!.contact = { mode: role, rowTargets };
           } else {
-          const instances = entries.map((entry, at) => {
-            const own = record(entry) && record(entry.properties) ? entry.properties : undefined;
-            if (!own || (entry as Json).instance !== at || own['margo:contact'] !== role)
-              bad('extras.margo.contact.instances', `rows in instance order, each with its index and margo:contact = ${role} (row ${at})`);
-            return decode(own!['margo:contactPoints'], own!['margo:contactTarget'], own!['margo:contactTargetModel'],
-              own!['margo:contactTargetInstance'], ` on instance ${at}`);
-          });
-          // Flat contact tags kept from the first merged object must agree with instance 0.
-          const first = (entries[0] as Json).properties as Json;
-          for (const key of ['margo:contactPoints', 'margo:contactTarget', 'margo:contactTargetModel', 'margo:contactTargetInstance'])
-            if (props[key] !== undefined && JSON.stringify(props[key]) !== JSON.stringify(first[key]))
-              bad(key, 'unset, or in agreement with instance 0 of extras.margo.contact.instances');
-          margo!.contact = { mode: role, instances };
+            const instances = entries.map((entry, at) => {
+              const own = record(entry) && record(entry.properties) ? entry.properties : undefined;
+              if (!own || (entry as Json).instance !== at || own['margo:contact'] !== role)
+                bad(
+                  'extras.margo.contact.instances',
+                  `rows in instance order, each with its index and margo:contact = ${role} (row ${at})`,
+                );
+              return decode(
+                own!['margo:contactPoints'],
+                own!['margo:contactTarget'],
+                own!['margo:contactTargetModel'],
+                own!['margo:contactTargetInstance'],
+                ` on instance ${at}`,
+              );
+            });
+            // Flat contact tags kept from the first merged object must agree with instance 0.
+            const first = (entries[0] as Json).properties as Json;
+            for (const key of [
+              'margo:contactPoints',
+              'margo:contactTarget',
+              'margo:contactTargetModel',
+              'margo:contactTargetInstance',
+            ])
+              if (props[key] !== undefined && JSON.stringify(props[key]) !== JSON.stringify(first[key]))
+                bad(key, 'unset, or in agreement with instance 0 of extras.margo.contact.instances');
+            margo!.contact = { mode: role, instances };
           }
         } else if (points === undefined) {
           const count = props['margo:contactCount'];
-          if (count !== undefined && !(Number.isSafeInteger(count) && (count as number) >= 1 && (count as number) <= MAX_CONTACT_POINTS))
+          if (
+            count !== undefined &&
+            !(Number.isSafeInteger(count) && (count as number) >= 1 && (count as number) <= MAX_CONTACT_POINTS)
+          )
             bad('margo:contactCount', `a whole number of contact points from 1 to ${MAX_CONTACT_POINTS}`);
-          margo!.contact = { mode: role, target: intentGoal(target, targetModel, targetInstance, props['margo:contactTargetSurface'], ''), ...(count === undefined ? {} : { count }) };
+          margo!.contact = {
+            mode: role,
+            target: intentGoal(target, targetModel, targetInstance, props['margo:contactTargetSurface'], ''),
+            ...(count === undefined ? {} : { count }),
+          };
         } else margo!.contact = { mode: role, samples: decode(points, target, targetModel, targetInstance, '') };
       }
     }
     // A moving part's travel (FORMAT.md, Contact intent): the KHR/OMI joint-limit vocabulary, one local axis and a range.
     const joint = props['margo:joint'];
-    if (joint !== undefined || props['margo:jointAxis'] !== undefined || props['margo:jointRange'] !== undefined || props['margo:jointGuide'] !== undefined) {
-      const axis = props['margo:jointAxis'] ?? 0, range = props['margo:jointRange'], guide = props['margo:jointGuide'];
-      if (!record(margo?.contact) || (joint !== 'slide' && joint !== 'hinge')) bad('margo:joint', 'slide or hinge, on an object with margo:contact');
+    if (
+      joint !== undefined ||
+      props['margo:jointAxis'] !== undefined ||
+      props['margo:jointRange'] !== undefined ||
+      props['margo:jointGuide'] !== undefined
+    ) {
+      const axis = props['margo:jointAxis'] ?? 0,
+        range = props['margo:jointRange'],
+        guide = props['margo:jointGuide'];
+      if (!record(margo?.contact) || (joint !== 'slide' && joint !== 'hinge'))
+        bad('margo:joint', 'slide or hinge, on an object with margo:contact');
       if (axis !== 0 && axis !== 1 && axis !== 2) bad('margo:jointAxis', '0, 1 or 2 (the local X, Y or Z axis)');
       if (!Array.isArray(range) || range.length !== 2 || !range.every(Number.isFinite) || !(range[0] < range[1]))
         bad('margo:jointRange', 'a [min, max] pair, min below max (metres for slide, radians for hinge)');
-      if (guide !== undefined && (typeof guide !== 'string' || !guide.trim())) bad('margo:jointGuide', 'the name of the guide the part keeps its contact with');
+      if (guide !== undefined && (typeof guide !== 'string' || !guide.trim()))
+        bad('margo:jointGuide', 'the name of the guide the part keeps its contact with');
       const [min, max] = range as number[];
       (margo!.contact as Json).travel = { type: joint, axis, min, max, ...(guide === undefined ? {} : { guide }) };
     }
     // No asset carries its own embed depth: an embedded object is met within the engine's one band (GROUND_EMBED_MAX).
-    if (props['margo:embed'] !== undefined) bad('margo:embed', "unset: the engine's one embed band applies to every embedded object");
-    if (role !== 'supported' && role !== 'attached' && role !== 'rolling' && role !== 'embedded' &&
-      (points !== undefined || target !== undefined || targetModel !== undefined || targetInstance !== undefined))
+    if (props['margo:embed'] !== undefined)
+      bad('margo:embed', "unset: the engine's one embed band applies to every embedded object");
+    if (
+      role !== 'supported' &&
+      role !== 'attached' &&
+      role !== 'rolling' &&
+      role !== 'embedded' &&
+      (points !== undefined || target !== undefined || targetModel !== undefined || targetInstance !== undefined)
+    )
       bad('margo:contactTarget', 'on a supported, attached or embedded object');
     if (role !== 'rolling')
       for (const key of ['margo:contactSurface', 'margo:treads', 'margo:axle'])
@@ -719,7 +880,10 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
   }
   const hasPhysics = nodes.some((node) => record(node.extensions) && node.extensions.KHR_physics_rigid_bodies);
   if (hasPhysics) {
-    root.KHR_physics_rigid_bodies = { ...physicsRoot, ...(materialList.length ? { physicsMaterials: materialList } : {}) };
+    root.KHR_physics_rigid_bodies = {
+      ...physicsRoot,
+      ...(materialList.length ? { physicsMaterials: materialList } : {}),
+    };
     used.push('KHR_physics_rigid_bodies');
   }
   if (lightList.length) {
@@ -746,12 +910,39 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
  * colliders and physical properties, lamps, and export hints. Every other `margo:` tag fails.
  */
 export const ASSET_ALLOWED_TAGS: readonly string[] = Object.freeze([
-  'margo:collider', 'margo:contact', 'margo:contactTarget', 'margo:contactTargetModel', 'margo:contactTargetInstance',
-  'margo:contactTargetSurface', 'margo:contactCount', 'margo:contactFaces', 'margo:contactSurface', 'margo:treads',
-  'margo:axle', 'margo:surface', 'margo:cloth', 'margo:joint', 'margo:jointAxis', 'margo:jointRange', 'margo:jointGuide',
-  'margo:body', 'margo:trigger', 'margo:mass', 'margo:density', 'margo:friction', 'margo:restitution', 'margo:size',
-  'margo:light', 'margo:color', 'margo:intensity', 'margo:range', 'margo:inner_cone', 'margo:outer_cone',
-  'margo:lod_coverage', 'margo:lightmapSize', 'margo:convexPartOf',
+  'margo:collider',
+  'margo:contact',
+  'margo:contactTarget',
+  'margo:contactTargetModel',
+  'margo:contactTargetInstance',
+  'margo:contactTargetSurface',
+  'margo:contactCount',
+  'margo:contactFaces',
+  'margo:contactSurface',
+  'margo:treads',
+  'margo:axle',
+  'margo:surface',
+  'margo:cloth',
+  'margo:joint',
+  'margo:jointAxis',
+  'margo:jointRange',
+  'margo:jointGuide',
+  'margo:body',
+  'margo:trigger',
+  'margo:mass',
+  'margo:density',
+  'margo:friction',
+  'margo:restitution',
+  'margo:size',
+  'margo:light',
+  'margo:color',
+  'margo:intensity',
+  'margo:range',
+  'margo:inner_cone',
+  'margo:outer_cone',
+  'margo:lod_coverage',
+  'margo:lightmapSize',
+  'margo:convexPartOf',
 ]);
 /** The tags a library asset must not hold, each with the finding code it raises (FORMAT.md, as above). */
 export const ASSET_FORBIDDEN_TAGS: Readonly<Record<string, AssetRuleCode>> = Object.freeze({
@@ -796,10 +987,11 @@ const ruleReason: Record<AssetRuleCode, string> = {
   'asset-seating-nudge': 'nudges the seating; the engine seats every part along gravity with one embed band',
   'asset-solver-tuning': 'tunes the solver; solver settings belong to the scene, not the asset',
   'asset-per-film-value': "is one film's value (a shot, a start state or a script); the film's data sets it",
-  'asset-keyframed-motion': 'moves a part by keyframes; declare a joint and the engine drives it from the vehicle state',
+  'asset-keyframed-motion':
+    'moves a part by keyframes; declare a joint and the engine drives it from the vehicle state',
   'asset-sim-bake': 'is a baked simulation; the engine simulates it',
   'asset-lod-receiver':
-    "is a receiver drawn at one level of detail only, named from outside that level: whenever the two parts draw different levels it is not drawn; name its levels <name>_lod0, <name>_lod1, ... and target <name>",
+    'is a receiver drawn at one level of detail only, named from outside that level: whenever the two parts draw different levels it is not drawn; name its levels <name>_lod0, <name>_lod1, ... and target <name>',
 };
 
 /**
@@ -828,7 +1020,11 @@ export function assetRuleFindings(document: GLTFDocument): AssetRuleFinding[] {
     const extras = record(holder.extras) ? holder.extras : {};
     const margo = record(extras.margo) ? extras.margo : {};
     const rows = record(margo.contact) && Array.isArray(margo.contact.instances) ? margo.contact.instances : [];
-    const sets = [extras, record(margo.properties) ? margo.properties : {}, ...rows.map((r) => (record(r) && record(r.properties) ? r.properties : {}))];
+    const sets = [
+      extras,
+      record(margo.properties) ? margo.properties : {},
+      ...rows.map((r) => (record(r) && record(r.properties) ? r.properties : {})),
+    ];
     const seen = new Set<string>();
     for (const set of sets)
       for (const key of Object.keys(set)) {
@@ -856,7 +1052,9 @@ export function assetRuleFindings(document: GLTFDocument): AssetRuleFinding[] {
   // a time), named by a contact from outside that member (a wire of one track part on a mast of the next): unresolved
   // whenever the two draw different levels (FORMAT.md, Receivers across levels). A target naming the group, `{ name }`,
   // follows the drawn level and passes.
-  const parentOf = new Map<number, number>(), byName = new Map<string, number>(), levels = new Map<string, Set<number>>();
+  const parentOf = new Map<number, number>(),
+    byName = new Map<string, number>(),
+    levels = new Map<string, Set<number>>();
   for (const [i, node] of nodes.entries()) {
     for (const c of Array.isArray(node.children) ? node.children : []) if (typeof c === 'number') parentOf.set(c, i);
     if (typeof node.name !== 'string') continue;
@@ -882,9 +1080,13 @@ export function assetRuleFindings(document: GLTFDocument): AssetRuleFinding[] {
     return into;
   };
   for (const [i, node] of nodes.entries()) {
-    const extras = record(node.extras) ? node.extras : {}, margo = record(extras.margo) ? extras.margo : {};
-    const flat = extras['margo:contactTarget'], models = extras['margo:contactTargetModel'];
-    const named = (Array.isArray(flat) ? flat : [flat]).filter((n, k) => (Array.isArray(models) ? models[k] : models) === undefined);
+    const extras = record(node.extras) ? node.extras : {},
+      margo = record(extras.margo) ? extras.margo : {};
+    const flat = extras['margo:contactTarget'],
+      models = extras['margo:contactTargetModel'];
+    const named = (Array.isArray(flat) ? flat : [flat]).filter(
+      (n, k) => (Array.isArray(models) ? models[k] : models) === undefined,
+    );
     const seen = new Set<number>();
     for (const ref of [...named, ...receivers(margo.contact, [])]) {
       const t = typeof ref === 'number' ? ref : typeof ref === 'string' ? (byName.get(ref) ?? -1) : -1;
@@ -901,11 +1103,17 @@ export function assetRuleFindings(document: GLTFDocument): AssetRuleFinding[] {
   for (const animation of (Array.isArray(doc.animations) ? doc.animations : []) as Json[])
     for (const channel of (Array.isArray(animation.channels) ? animation.channels : []) as Json[]) {
       const target = record(channel.target) ? channel.target : {};
-      const i = target.node, path = String(target.path);
+      const i = target.node,
+        path = String(target.path);
       if (typeof i !== 'number') continue;
       const code: AssetRuleCode | undefined =
-        path === 'weights' ? (typeof nodes[i]?.skin === 'number' ? undefined : 'asset-sim-bake')
-        : skinJoints.has(i) ? undefined : 'asset-keyframed-motion';
+        path === 'weights'
+          ? typeof nodes[i]?.skin === 'number'
+            ? undefined
+            : 'asset-sim-bake'
+          : skinJoints.has(i)
+            ? undefined
+            : 'asset-keyframed-motion';
       const key = `${code} ${i} ${path}`;
       if (code && !reported.has(key)) reported.add(key), add(code, nameOf(i), path);
     }

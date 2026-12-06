@@ -106,7 +106,10 @@ try {
       assert.equal(latest.threads, 4);
       assert.equal(latest.bodies, 303);
       assert.equal(latest.simdStatePairs, 28 * latest.rk4Evaluations);
-      assert.deepEqual(latest.workers.map(({ bodies }) => bodies), [75, 76, 76, 76]);
+      assert.deepEqual(
+        latest.workers.map(({ bodies }) => bodies),
+        [75, 76, 76, 76],
+      );
       assert.ok(latest.workers.every(({ bodies, rk4Evaluations }) => rk4Evaluations > 3 * bodies));
       console.log('AERO-05 packaged mixed falling work', state.snapshot.hash, latest);
     } finally {

@@ -10,15 +10,33 @@ import { pageShotFile, renderPageShot } from '../../tools/shot/page-shot.mjs';
 /** The shot file of one graphic or explainer (its page, query, length and warm-up are the film's). */
 export async function graphicShot(name, { chapter = null, seconds = null, draft = false } = {}) {
   // Lengths and stills as in last-train-graphics.js GRAPHICS.
-  const LENGTHS = { 'c3-map': 75, 'c1-gradient': 40, 'c2-gauge': 34, 'c6-spiral': 50, 'c11-planting': 14, 'c13-coal': 23, title: 6, chapter: 5, 'lower-third': 5, count: 10, end: 10 };
+  const LENGTHS = {
+    'c3-map': 75,
+    'c1-gradient': 40,
+    'c2-gauge': 34,
+    'c6-spiral': 50,
+    'c11-planting': 14,
+    'c13-coal': 23,
+    title: 6,
+    chapter: 5,
+    'lower-third': 5,
+    count: 10,
+    end: 10,
+  };
   const { EXPLAINERS } = await import('./last-train-explainers.js');
-  const explainer = name in EXPLAINERS, valley = EXPLAINERS[name]?.where === 'valley';
+  const explainer = name in EXPLAINERS,
+    valley = EXPLAINERS[name]?.where === 'valley';
   if (explainer) LENGTHS[name] = EXPLAINERS[name].seconds;
   if (!(name in LENGTHS)) throw new RangeError(`--shot must be one of ${Object.keys(LENGTHS).join(', ')}`);
   return pageShotFile({
     id: `last-train-${name}${chapter ? '-' + chapter : ''}${draft ? '-draft' : ''}`,
     path: `examples/showcase-films/last-train${valley ? '' : explainer ? '-explainers' : '-graphics'}.html`,
-    query: { capture: 1, ...(valley ? { tier: 'film' } : {}), ...(explainer ? { explainer: name } : { shot: name }), ...(chapter ? { chapter: Number(chapter) } : {}) },
+    query: {
+      capture: 1,
+      ...(valley ? { tier: 'film' } : {}),
+      ...(explainer ? { explainer: name } : { shot: name }),
+      ...(chapter ? { chapter: Number(chapter) } : {}),
+    },
     seconds: Number(seconds ?? LENGTHS[name]),
     draft,
     warmup: valley ? 240 : 8,
@@ -27,8 +45,13 @@ export async function graphicShot(name, { chapter = null, seconds = null, draft 
 }
 
 if (import.meta.main) {
-  const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
-  const shot = await graphicShot(arg('shot', null), { chapter: arg('chapter', null), seconds: arg('seconds', null), draft: process.argv.includes('--draft') });
+  const arg = (name, fallback) =>
+    process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
+  const shot = await graphicShot(arg('shot', null), {
+    chapter: arg('chapter', null),
+    seconds: arg('seconds', null),
+    draft: process.argv.includes('--draft'),
+  });
   const rest = process.argv.includes('--') ? process.argv.slice(process.argv.indexOf('--') + 1) : [];
   process.exit(renderPageShot(shot, { folder: 'test-results/last-train-graphics', args: rest }));
 }

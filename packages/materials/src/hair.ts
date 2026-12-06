@@ -121,7 +121,7 @@ export function hairScattering(
 ): [number, number, number] {
   const { shift = 0.09, width = 0.12, roughness = 0.3 } = options,
     sigma = options.absorption ?? colorAbsorption(Math.min(...color) > 0.995 ? WHITE_HAIR : color, roughness),
-    dot =(a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+    dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
     si = Math.min(1, Math.max(-1, dot(l, tangent))),
     sr = Math.min(1, Math.max(-1, dot(v, tangent))),
     x = Math.asin(si) + Math.asin(sr),

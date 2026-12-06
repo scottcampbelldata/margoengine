@@ -104,8 +104,11 @@ test('the real solver drops the crate and the ball onto the floor and holds the 
 
 test('hidden decomposition meshes keep their indices and the nested dynamic contact tag', () => {
   const source = tagged('Crate', {
-    'margo:body': 'dynamic', 'margo:collider': 'decomposition',
-    'margo:contact': 'dynamic', 'margo:ccd': true, 'margo:ccdEveryStep': true,
+    'margo:body': 'dynamic',
+    'margo:collider': 'decomposition',
+    'margo:contact': 'dynamic',
+    'margo:ccd': true,
+    'margo:ccdEveryStep': true,
   });
   const i = byName(source.document, 'Crate');
   const owner = source.document.nodes[i];
@@ -114,21 +117,25 @@ test('hidden decomposition meshes keep their indices and the nested dynamic cont
   owner.extras.margo.convexParts = [part];
   const { document } = margoComponents(fixture);
   const { extras, extensions } = document.nodes[i];
-  assert.deepEqual(extras.margo.contact, {mode: 'dynamic'});
-  assert.deepEqual(extensions.KHR_physics_rigid_bodies.collider.extras.margo,
-    { decomposition: true, convexParts: [part] });
-  assert.ok(document.nodes.every(node => node.mesh !== part));
+  assert.deepEqual(extras.margo.contact, { mode: 'dynamic' });
+  assert.deepEqual(extensions.KHR_physics_rigid_bodies.collider.extras.margo, {
+    decomposition: true,
+    convexParts: [part],
+  });
+  assert.ok(document.nodes.every((node) => node.mesh !== part));
   owner.extras.margo.convexParts = [part + 1];
   assert.throws(() => margoComponents(fixture), /hidden mesh cells/);
 });
 
 test('an authored continuous-collision body is swept through a fast impact', async () => {
   for (const ccd of [true, false, undefined]) {
-    const { document } = margoComponents(tagged('Crate', {
-      'margo:body': 'dynamic',
-      'margo:mass': 2,
-      ...(ccd === undefined ? {} : { 'margo:ccd': ccd }),
-    }));
+    const { document } = margoComponents(
+      tagged('Crate', {
+        'margo:body': 'dynamic',
+        'margo:mass': 2,
+        ...(ccd === undefined ? {} : { 'margo:ccd': ccd }),
+      }),
+    );
     const index = byName(document, 'Crate'),
       node = document.nodes[index],
       { motion } = node.extensions.KHR_physics_rigid_bodies;
@@ -145,7 +152,10 @@ test('an authored continuous-collision body is swept through a fast impact', asy
       assert.equal(body.ccd, ccd === true);
       physics.step();
       assert.equal(body.ccdActive, ccd === true);
-      assert.ok(body.position[1] >= 0.49 && body.position[1] <= 0.51, `The crate missed the floor: ${body.position[1]}`);
+      assert.ok(
+        body.position[1] >= 0.49 && body.position[1] <= 0.51,
+        `The crate missed the floor: ${body.position[1]}`,
+      );
     } finally {
       gltf.dispose();
     }
@@ -158,12 +168,17 @@ test('continuous-collision metadata rejects invalid and nonsimulated bodies', as
     { 'margo:body': 'kinematic', 'margo:ccd': true },
     { 'margo:body': 'dynamic', 'margo:trigger': true, 'margo:ccd': true },
     { 'margo:ccd': true },
-  ]) rejects('Crate', properties, "'margo:ccd' must be");
+  ])
+    rejects('Crate', properties, "'margo:ccd' must be");
   rejects('Crate', { 'margo:body': 'dynamic', 'margo:ccdEveryStep': true }, "'margo:ccdEveryStep' must be");
-  for (const [ccd, isKinematic] of [['yes', false], [true, true]]) {
+  for (const [ccd, isKinematic] of [
+    ['yes', false],
+    [true, true],
+  ]) {
     const { document } = margoComponents(tagged('Crate', { 'margo:body': 'dynamic' }));
     document.nodes[byName(document, 'Crate')].extensions.KHR_physics_rigid_bodies.motion = {
-      isKinematic, extras: { margo: { ccd } },
+      isKinematic,
+      extras: { margo: { ccd } },
     };
     using physics = new Physics(null);
     await assert.rejects(
@@ -174,9 +189,13 @@ test('continuous-collision metadata rejects invalid and nonsimulated bodies', as
 });
 
 test('Blender every-step CCD metadata reaches the solver for a slow body', async () => {
-  const { document } = margoComponents(tagged('Crate', {
-    'margo:body': 'dynamic', 'margo:ccd': true, 'margo:ccdEveryStep': true,
-  }));
+  const { document } = margoComponents(
+    tagged('Crate', {
+      'margo:body': 'dynamic',
+      'margo:ccd': true,
+      'margo:ccdEveryStep': true,
+    }),
+  );
   const node = byName(document, 'Crate');
   const { motion } = document.nodes[node].extensions.KHR_physics_rigid_bodies;
   assert.deepEqual(motion.extras.margo, { ccd: true, ccdEveryStep: true });
@@ -335,8 +354,13 @@ test('sizes, capsules and cylinders follow the tags, and an untagged scene is un
 });
 
 test('a decomposed Blender mesh keeps its dynamic contact and continuous collision metadata', () => {
-  const tags = { 'margo:body': 'dynamic', 'margo:collider': 'decomposition', 'margo:contact': 'dynamic',
-    'margo:ccd': true, 'margo:ccdEveryStep': true };
+  const tags = {
+    'margo:body': 'dynamic',
+    'margo:collider': 'decomposition',
+    'margo:contact': 'dynamic',
+    'margo:ccd': true,
+    'margo:ccdEveryStep': true,
+  };
   const { document } = margoComponents(tagged('Crate', tags));
   const crate = document.nodes[byName(document, 'Crate')];
   const { collider, motion } = crate.extensions.KHR_physics_rigid_bodies;
@@ -346,8 +370,11 @@ test('a decomposed Blender mesh keeps its dynamic contact and continuous collisi
   assert.equal(motion.extras.margo.ccdEveryStep, true);
   rejects('Crate', { ...tags, 'margo:ccdEveryStep': false }, 'with CCD on every step');
   rejects('Crate', { ...tags, 'margo:collider': 'box' }, 'with its own hull');
-  rejects('Crate', { 'margo:body': 'static', 'margo:collider': 'decomposition', 'margo:contact': 'fixed' },
-    'with its own mesh collider');
+  rejects(
+    'Crate',
+    { 'margo:body': 'static', 'margo:collider': 'decomposition', 'margo:contact': 'fixed' },
+    'with its own mesh collider',
+  );
 });
 
 test('a script the scene names but the caller did not register fails before any GPU work', async () => {

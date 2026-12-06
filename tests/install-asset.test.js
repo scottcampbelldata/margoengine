@@ -12,11 +12,20 @@ test('install-asset copies into the library with a matching SHA-256 and queues t
   try {
     const file = join(root, 'train-intent.glb');
     writeFileSync(file, Buffer.from(Array.from({ length: 4096 }, (_, i) => (i * 31) & 255)));
-    const library = join(root, 'library'), outbox = join(root, 'outbox');
-    const done = await installAsset(file, 'alpine-railway/train/train-film', { library, nas: 'YouTube Assets/Blender/blender-library/alpine-railway/train/train-film', outbox });
+    const library = join(root, 'library'),
+      outbox = join(root, 'outbox');
+    const done = await installAsset(file, 'alpine-railway/train/train-film', {
+      library,
+      nas: 'YouTube Assets/Blender/blender-library/alpine-railway/train/train-film',
+      outbox,
+    });
     assert.equal(done.sha256, await sha256File(file));
     assert.deepEqual(readFileSync(done.path), readFileSync(file));
-    assert.deepEqual(readdirSync(join(library, 'alpine-railway/train/train-film')), ['train-intent.glb'], 'no hidden file left');
+    assert.deepEqual(
+      readdirSync(join(library, 'alpine-railway/train/train-film')),
+      ['train-intent.glb'],
+      'no hidden file left',
+    );
     assert.deepEqual(readFileSync(done.queued), readFileSync(file));
     await assert.rejects(installAsset(join(root, 'none.glb'), 'x', { library }), /no file at/);
     await assert.rejects(installAsset(file, '../outside', { library }), /inside the library/);

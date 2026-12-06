@@ -296,10 +296,19 @@ const smooth = (a: number, b: number, x: number): number => {
  */
 export function gridLayerWeights(options: GridWeightOptions): Uint8Array[] {
   const { width, height, heights, size, layers } = options;
-  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 2 || height < 2 || width > 65536 || height > 65536)
+  if (
+    !Number.isInteger(width) ||
+    !Number.isInteger(height) ||
+    width < 2 ||
+    height < 2 ||
+    width > 65536 ||
+    height > 65536
+  )
     throw new RangeError('Invalid grid layer weights; width and height are integers from 2 to 65536.');
   if (heights?.length !== width * height)
-    throw new RangeError(`Invalid grid layer weights; heights needs ${width * height} numbers, got ${heights?.length}.`);
+    throw new RangeError(
+      `Invalid grid layer weights; heights needs ${width * height} numbers, got ${heights?.length}.`,
+    );
   if (size?.length !== 2 || !(size[0] > 0 && size[0] <= SPAN && size[1] > 0 && size[1] <= SPAN))
     throw new RangeError('Invalid grid layer weights; size is [x, z], each above 0 to 10000000.');
   if (!Array.isArray(layers) || layers.length < 1 || layers.length > 16)
@@ -309,7 +318,9 @@ export function gridLayerWeights(options: GridWeightOptions): Uint8Array[] {
       !(l?.height?.length === 2 && l.height[0] < l.height[1]) ||
       !(l.slope?.length === 2 && l.slope[0] >= 0 && l.slope[0] < l.slope[1] && l.slope[1] <= 1)
     )
-      throw new RangeError('Invalid grid layer weights; each rule has height [min, max) and slope 0 <= min < max <= 1.');
+      throw new RangeError(
+        'Invalid grid layer weights; each rule has height [min, max) and slope 0 <= min < max <= 1.',
+      );
   for (let k = 0; k < heights.length; k++)
     if (!Number.isFinite(heights[k])) throw new RangeError('Invalid grid layer weights; every height must be finite.');
   const n = layers.length,

@@ -25,27 +25,37 @@ function checkWork(work, columns, threads) {
   }
 }
 
-for (const [width, depth] of [[17, 13], [19, 15]]) {
-  test('ICE-01 ordered drift and paired thermal solves replay exactly on ' + width + '×' + depth + ' signed columns', async () => {
-    const baseline = await followSnowpack(width, depth, 1);
-    const { state, work } = baseline.accepted;
-    assert.deepEqual(baseline.replay, baseline.accepted);
-    assert.ok(state.wet.runoff > 0 && state.wet.runoffHeat > 0);
-    assert.ok(state.cliff.corniceMass > 0);
-    for (const port of Object.values(state.fields)) assert.deepEqual(port.cell, expectedCell);
-    for (const [threads, shared] of [[1, true], [2, true], [4, true]]) {
-      const result = await followSnowpack(width, depth, threads, shared);
-      assert.deepEqual(result.accepted.state, state);
-      assert.deepEqual(result.replay, result.accepted);
-      for (const [frame, receipt] of result.accepted.work.entries()) {
-        checkWork(receipt, width * depth, threads);
-        const { threads: _one, workers: _serial, ...counts } = work[frame];
-        const { threads: _many, workers: _parallel, ...sameCounts } = receipt;
-        assert.deepEqual(sameCounts, counts);
+for (const [width, depth] of [
+  [17, 13],
+  [19, 15],
+]) {
+  test(
+    'ICE-01 ordered drift and paired thermal solves replay exactly on ' + width + '×' + depth + ' signed columns',
+    async () => {
+      const baseline = await followSnowpack(width, depth, 1);
+      const { state, work } = baseline.accepted;
+      assert.deepEqual(baseline.replay, baseline.accepted);
+      assert.ok(state.wet.runoff > 0 && state.wet.runoffHeat > 0);
+      assert.ok(state.cliff.corniceMass > 0);
+      for (const port of Object.values(state.fields)) assert.deepEqual(port.cell, expectedCell);
+      for (const [threads, shared] of [
+        [1, true],
+        [2, true],
+        [4, true],
+      ]) {
+        const result = await followSnowpack(width, depth, threads, shared);
+        assert.deepEqual(result.accepted.state, state);
+        assert.deepEqual(result.replay, result.accepted);
+        for (const [frame, receipt] of result.accepted.work.entries()) {
+          checkWork(receipt, width * depth, threads);
+          const { threads: _one, workers: _serial, ...counts } = work[frame];
+          const { threads: _many, workers: _parallel, ...sameCounts } = receipt;
+          assert.deepEqual(sameCounts, counts);
+        }
       }
-    }
-    checkWork(work.at(-1), width * depth, 1);
-  });
+      checkWork(work.at(-1), width * depth, 1);
+    },
+  );
 }
 
 test('ICE-01 validates native options and closes helpers that cannot attach to a plain world', async () => {

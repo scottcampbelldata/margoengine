@@ -126,5 +126,6 @@ test("furrows fade by a pixel's footprint across them on the ground, so a low vi
     assert.ok(furrowFade(0.35, 30, pixel, e, 1) <= furrowFade(0.35, 30, pixel, e + 0.05, 1) + 1e-12);
   for (let a = 0; a < 1.5; a += 0.05)
     assert.ok(furrowFade(0.35, 30, pixel, 0.2, a + 0.05) <= furrowFade(0.35, 30, pixel, 0.2, a) + 1e-12);
-  for (let d = 5; d < 300; d += 5) assert.ok(furrowFade(0.35, d + 5, pixel, 0.3, 0.7) <= furrowFade(0.35, d, pixel, 0.3, 0.7));
+  for (let d = 5; d < 300; d += 5)
+    assert.ok(furrowFade(0.35, d + 5, pixel, 0.3, 0.7) <= furrowFade(0.35, d, pixel, 0.3, 0.7));
 });

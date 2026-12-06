@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { largestRemnant } from '../dist/crater.js';
 
-test('a slow small fragment lands whole; a fast large one as a heap; the threshold is Benz and Asphaug\'s', () => {
+test("a slow small fragment lands whole; a fast large one as a heap; the threshold is Benz and Asphaug's", () => {
   // At Q = Q*_D the largest remnant is half the mass (their definition): Q*_D = 3,500 (R / 1 cm)^-0.38 J/kg.
   for (const size of [0.25, 1, 4, 12]) {
     const q = 3500 * (50 * size) ** -0.38,
@@ -20,7 +20,13 @@ test('a slow small fragment lands whole; a fast large one as a heap; the thresho
   // 22 m/s) a 12 m block lands mostly whole.
   for (const size of [1, 4, 12]) assert.equal(largestRemnant(size, Math.sqrt(9.81 * 550)), 0, `${size} m far out`);
   assert.ok(largestRemnant(12, 22) > 0.5);
-  for (const bad of [[0, 10], [-1, 10], [1, -1], [1, Number.NaN], [Infinity, 1]])
+  for (const bad of [
+    [0, 10],
+    [-1, 10],
+    [1, -1],
+    [1, Number.NaN],
+    [Infinity, 1],
+  ])
     assert.throws(() => largestRemnant(...bad), /largestRemnant/);
   assert.throws(() => largestRemnant(1, 1, { exponent: 0.2 }), /largestRemnant/);
 });

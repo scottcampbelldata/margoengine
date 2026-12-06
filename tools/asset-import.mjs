@@ -17,7 +17,16 @@
 //    accepted assets, and --notices appends the new ones to that file (the library's notices).
 // Exit 0 when every input got a verdict (accepted or rejected), 2 when there was no input, Blender could not run, or an
 // input got no verdict (fails closed). The staging folder is deleted before it reports.
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+  appendFileSync,
+} from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -29,7 +38,11 @@ export const MODEL_FILES = /\.(glb|gltf|fbx|obj)$/i;
 const FORWARDS = ['+z', '-z', '+x', '-x'];
 
 /** A library id from a file or record name: lower case, other characters as one dash. */
-export const slug = (text) => String(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+export const slug = (text) =>
+  String(text)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
 
 /** The model files under `folder` (any depth), sorted. */
 export function modelFiles(folder) {
@@ -41,16 +54,24 @@ export function modelFiles(folder) {
 
 /** The problems of one licence record, empty when the library can take the model under it. */
 export function licenceProblems(record) {
-  const p = [], text = (v) => typeof v === 'string' && v.trim() !== '';
+  const p = [],
+    text = (v) => typeof v === 'string' && v.trim() !== '';
   if (typeof record !== 'object' || record === null) return ['the licence record is not a JSON object'];
   for (const f of ['title', 'author', 'url']) if (!text(record[f])) p.push(`no ${f}`);
-  if (!ASSET_LICENCES.includes(record.licence)) p.push(`licence ${JSON.stringify(record.licence)} is not one the library accepts (${ASSET_LICENCES.join(', ')})`);
-  if (record.height !== undefined && !(typeof record.height === 'number' && record.height > 0)) p.push('height must be metres above 0');
-  if (record.generated === true && record.height === undefined) p.push('a generated model has no real size: give its height in metres');
-  if (record.forward !== undefined && !FORWARDS.includes(record.forward)) p.push(`forward must be one of ${FORWARDS.join(', ')}`);
-  if (record.maintenance !== undefined && !MAINTENANCE_PRESETS.includes(record.maintenance)) p.push(`maintenance must be one of ${MAINTENANCE_PRESETS.join(', ')}`);
-  if (record.kind !== undefined && !(text(record.kind) && record.kind === record.kind.toLowerCase())) p.push('kind must be a lower-case word');
-  if (record.tags !== undefined && !(Array.isArray(record.tags) && record.tags.every(text))) p.push('tags must be a list of words');
+  if (!ASSET_LICENCES.includes(record.licence))
+    p.push(`licence ${JSON.stringify(record.licence)} is not one the library accepts (${ASSET_LICENCES.join(', ')})`);
+  if (record.height !== undefined && !(typeof record.height === 'number' && record.height > 0))
+    p.push('height must be metres above 0');
+  if (record.generated === true && record.height === undefined)
+    p.push('a generated model has no real size: give its height in metres');
+  if (record.forward !== undefined && !FORWARDS.includes(record.forward))
+    p.push(`forward must be one of ${FORWARDS.join(', ')}`);
+  if (record.maintenance !== undefined && !MAINTENANCE_PRESETS.includes(record.maintenance))
+    p.push(`maintenance must be one of ${MAINTENANCE_PRESETS.join(', ')}`);
+  if (record.kind !== undefined && !(text(record.kind) && record.kind === record.kind.toLowerCase()))
+    p.push('kind must be a lower-case word');
+  if (record.tags !== undefined && !(Array.isArray(record.tags) && record.tags.every(text)))
+    p.push('tags must be a list of words');
   return p;
 }
 
@@ -59,9 +80,12 @@ export function licenceProblems(record) {
  * source, hints), each rejection `{ file, reason }`.
  */
 export function planImport(folder, { triangles } = {}) {
-  const items = [], rejected = [], ids = new Set();
+  const items = [],
+    rejected = [],
+    ids = new Set();
   for (const file of modelFiles(folder)) {
-    const own = file.replace(/\.[^.]+$/, '.licence.json'), shared = join(dirname(file), 'licence.json');
+    const own = file.replace(/\.[^.]+$/, '.licence.json'),
+      shared = join(dirname(file), 'licence.json');
     const at = existsSync(own) ? own : existsSync(shared) ? shared : null;
     if (!at) {
       rejected.push({ file, reason: `no licence record (${basename(own)} or licence.json beside it)` });
@@ -91,7 +115,11 @@ export function planImport(folder, { triangles } = {}) {
       file: resolve(file),
       id,
       source: { title: record.title, author: record.author, url: record.url, licence: record.licence },
-      ...Object.fromEntries(['kind', 'tags', 'height', 'forward', 'maintenance'].filter((k) => record[k] !== undefined).map((k) => [k, record[k]])),
+      ...Object.fromEntries(
+        ['kind', 'tags', 'height', 'forward', 'maintenance']
+          .filter((k) => record[k] !== undefined)
+          .map((k) => [k, record[k]]),
+      ),
       bakedLight: record.bakedLight ?? record.generated === true,
       ...(triangles ? { triangles } : {}),
     });
@@ -110,21 +138,30 @@ export async function importFolder({ input, out, notices, triangles, minutes = 2
   if (!existsSync(input)) throw Object.assign(new Error(`no input folder ${input}`), { code: 2 });
   const inside = relative(input, out);
   if (inside === '' || (!inside.startsWith('..') && !isAbsolute(inside)))
-    throw Object.assign(new Error(`the output folder ${out} is inside the input ${input}; put it elsewhere`), { code: 2 });
+    throw Object.assign(new Error(`the output folder ${out} is inside the input ${input}; put it elsewhere`), {
+      code: 2,
+    });
   const plan = planImport(input, { triangles });
-  if (!plan.items.length && !plan.rejected.length) throw Object.assign(new Error(`no model files under ${input}`), { code: 2 });
+  if (!plan.items.length && !plan.rejected.length)
+    throw Object.assign(new Error(`no model files under ${input}`), { code: 2 });
   const staging = join(out, '.staging');
   rmSync(staging, { recursive: true, force: true });
   mkdirSync(staging, { recursive: true });
   for (const sub of ['accepted', 'rejected']) mkdirSync(join(out, sub), { recursive: true });
-  const accepted = [], rejected = plan.rejected.map((r) => ({ ...r, id: null })), unjudged = [];
+  const accepted = [],
+    rejected = plan.rejected.map((r) => ({ ...r, id: null })),
+    unjudged = [];
   try {
     if (plan.items.length) {
       writeFileSync(join(staging, 'plan.json'), JSON.stringify({ items: plan.items }, null, 2));
-      await (blender ?? ((p, s) => runBlender('tools/blender-addon/cleanup.py', [p, s], { minutes })))(join(staging, 'plan.json'), staging);
+      await (blender ?? ((p, s) => runBlender('tools/blender-addon/cleanup.py', [p, s], { minutes })))(
+        join(staging, 'plan.json'),
+        staging,
+      );
     }
     for (const item of plan.items) {
-      const folder = join(staging, item.id), error = join(staging, `${item.id}.error.txt`);
+      const folder = join(staging, item.id),
+        error = join(staging, `${item.id}.error.txt`);
       if (existsSync(error)) {
         const reason = readFileSync(error, 'utf8').trim().split('\n').at(-1);
         rejected.push({ file: item.file, id: item.id, reason: `cleanup failed: ${reason}` });
@@ -142,41 +179,77 @@ export async function importFolder({ input, out, notices, triangles, minutes = 2
       rmSync(where, { recursive: true, force: true });
       renameSync(folder, where);
       if (report.result === 'pass') {
-        writeFileSync(join(where, 'NOTICE.md'), `${item.source.title} by ${item.source.author}, ${item.source.licence}, ${item.source.url}. Cleaned for the Margo library from ${basename(item.file)}.\n`);
+        writeFileSync(
+          join(where, 'NOTICE.md'),
+          `${item.source.title} by ${item.source.author}, ${item.source.licence}, ${item.source.url}. Cleaned for the Margo library from ${basename(item.file)}.\n`,
+        );
         accepted.push({ ...item, folder: where });
-      } else rejected.push({ file: item.file, id: item.id, reason: `export gate ${report.result}: ${report.checks.filter((c) => c.result !== 'pass').map((c) => c.name).join(', ')}` });
+      } else
+        rejected.push({
+          file: item.file,
+          id: item.id,
+          reason: `export gate ${report.result}: ${report.checks
+            .filter((c) => c.result !== 'pass')
+            .map((c) => c.name)
+            .join(', ')}`,
+        });
     }
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
   const rows = accepted.map((a) => noticeRow(a.id, a.source));
-  writeFileSync(join(out, 'notices.md'), ['| Asset | Source | Licence | URL |', '| --- | --- | --- | --- |', ...rows, ''].join('\n'));
+  writeFileSync(
+    join(out, 'notices.md'),
+    ['| Asset | Source | Licence | URL |', '| --- | --- | --- | --- |', ...rows, ''].join('\n'),
+  );
   if (notices && rows.length) {
     const have = existsSync(notices) ? readFileSync(notices, 'utf8') : '';
     const fresh = rows.filter((r) => !have.includes(r.split(' | ')[0]));
     if (fresh.length) appendFileSync(notices, (have && !have.endsWith('\n') ? '\n' : '') + fresh.join('\n') + '\n');
   }
-  const line = (r, verdict) => `- ${verdict} ${r.id ?? '-'}: ${relative(input, r.file)}${r.reason ? ` (${r.reason})` : ''}`;
-  writeFileSync(join(out, 'report.md'), [
-    `# Import of ${input}`, '',
-    `${accepted.length} accepted, ${rejected.length} rejected, ${unjudged.length} without a verdict.`, '',
-    ...accepted.map((a) => line(a, 'ACCEPTED')), ...rejected.map((r) => line(r, 'REJECTED')), ...unjudged.map((u) => line(u, 'NO VERDICT')), '',
-  ].join('\n'));
-  log(`asset-import: ${accepted.length} accepted, ${rejected.length} rejected, ${unjudged.length} without a verdict; report in ${join(out, 'report.md')}`);
+  const line = (r, verdict) =>
+    `- ${verdict} ${r.id ?? '-'}: ${relative(input, r.file)}${r.reason ? ` (${r.reason})` : ''}`;
+  writeFileSync(
+    join(out, 'report.md'),
+    [
+      `# Import of ${input}`,
+      '',
+      `${accepted.length} accepted, ${rejected.length} rejected, ${unjudged.length} without a verdict.`,
+      '',
+      ...accepted.map((a) => line(a, 'ACCEPTED')),
+      ...rejected.map((r) => line(r, 'REJECTED')),
+      ...unjudged.map((u) => line(u, 'NO VERDICT')),
+      '',
+    ].join('\n'),
+  );
+  log(
+    `asset-import: ${accepted.length} accepted, ${rejected.length} rejected, ${unjudged.length} without a verdict; report in ${join(out, 'report.md')}`,
+  );
   return { accepted, rejected, unjudged };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({
-    options: { in: { type: 'string' }, out: { type: 'string' }, notices: { type: 'string' }, triangles: { type: 'string' }, minutes: { type: 'string' } },
+    options: {
+      in: { type: 'string' },
+      out: { type: 'string' },
+      notices: { type: 'string' },
+      triangles: { type: 'string' },
+      minutes: { type: 'string' },
+    },
   });
   if (!values.in || !values.out) {
-    console.error('usage: node tools/asset-import.mjs --in <download folder> --out <folder> [--notices <file>] [--triangles <n>] [--minutes <n>]');
+    console.error(
+      'usage: node tools/asset-import.mjs --in <download folder> --out <folder> [--notices <file>] [--triangles <n>] [--minutes <n>]',
+    );
     process.exitCode = 2;
   } else
     await importFolder({
-      input: resolve(values.in), out: resolve(values.out), notices: values.notices && resolve(values.notices),
-      triangles: values.triangles && Number(values.triangles), minutes: values.minutes ? Number(values.minutes) : undefined,
+      input: resolve(values.in),
+      out: resolve(values.out),
+      notices: values.notices && resolve(values.notices),
+      triangles: values.triangles && Number(values.triangles),
+      minutes: values.minutes ? Number(values.minutes) : undefined,
     }).then(
       ({ unjudged }) => (process.exitCode = unjudged.length ? 2 : 0),
       (error) => {

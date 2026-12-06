@@ -168,7 +168,12 @@ export function step(incident: Gas, alpha: number, ambient: number, rho: number)
  * 2025): the overpressure behind the shock it sends into the duct beyond, over the incident's. 1 for a whole opening;
  * 4 s / (1 + s)^2 for a weak shock.
  */
-export function apertureTransmission(overpressure: number, share: number, ambient = 101325, temperature = 288.15): number {
+export function apertureTransmission(
+  overpressure: number,
+  share: number,
+  ambient = 101325,
+  temperature = 288.15,
+): number {
   if (!(overpressure > 0) || !(share > 0)) return share >= 1 ? 1 : 0;
   if (share >= 1) return 1;
   const rho = ambient / (287.05 * temperature),

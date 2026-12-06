@@ -337,7 +337,8 @@ export function magicFormula(options: MagicFormulaOptions = {}): (sample: TyreSa
     pi = options.pressure ?? pi0,
     combined = options.combined ?? true;
   for (const [key, value] of Object.entries(p))
-    if (!Number.isFinite(value)) throw invalid(`Magic Formula coefficient ${key} must be a finite number; got ${value}.`);
+    if (!Number.isFinite(value))
+      throw invalid(`Magic Formula coefficient ${key} must be a finite number; got ${value}.`);
   for (const [name, value] of [
     ['nominalLoad', Fz0],
     ['radius', R0],

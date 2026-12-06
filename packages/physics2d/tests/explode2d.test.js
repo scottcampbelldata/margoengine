@@ -19,7 +19,11 @@ test('an explosion pushes each shape by impulsePerLength times the width it show
       gone = at(0, -4.5, { shape: 'circle', radius: 0.25 * ppm, mass: 1 }),
       pushed = physics.explode({ position: [0, 0], radius: 2 * ppm, falloff: 2 * ppm, impulsePerLength: 3 });
     assert.equal(pushed.length, 3);
-    const near = (got, want, what) => assert.ok(Math.abs(got - want) < 1e-4 * Math.max(1, Math.abs(want)), `${ppm} px/m ${what}: ${got} against ${want}`);
+    const near = (got, want, what) =>
+      assert.ok(
+        Math.abs(got - want) < 1e-4 * Math.max(1, Math.abs(want)),
+        `${ppm} px/m ${what}: ${got} against ${want}`,
+      );
     near(box.linearVelocity[0] / ppm, (3 * 2) / 4, 'box');
     near(box.angularVelocity, 0, 'box spin (pushed through its face centre)');
     near(disc.linearVelocity[1] / ppm, 3 * 0.5, 'disc');
@@ -33,9 +37,17 @@ test('an explosion inside a shape pushes it through its centre of mass, and the 
   const physics = new Physics2D(null, { pixelsPerMeter: 1, gravity: [0, 0] }),
     box = physics.addBody(null, { position: [0.2, 0], colliders: { shape: 'box', width: 1, height: 1, mass: 1 } }),
     spared = physics.addBody(null, { position: [-1, 0], colliders: { shape: 'circle', radius: 0.25, mass: 1 } });
-  physics.explode({ position: [0, 0], radius: 2, impulsePerLength: 1, filter: { predicate: (body) => body !== spared } });
+  physics.explode({
+    position: [0, 0],
+    radius: 2,
+    impulsePerLength: 1,
+    filter: { predicate: (body) => body !== spared },
+  });
   // The centre sits inside the box: pushed along +x from it through the box's centre, which shows 1 m.
-  assert.ok(Math.abs(box.linearVelocity[0] - 1) < 1e-5 && Math.abs(box.linearVelocity[1]) < 1e-6, `${box.linearVelocity}`);
+  assert.ok(
+    Math.abs(box.linearVelocity[0] - 1) < 1e-5 && Math.abs(box.linearVelocity[1]) < 1e-6,
+    `${box.linearVelocity}`,
+  );
   assert.equal(Math.hypot(...spared.linearVelocity), 0);
   assert.throws(() => physics.explode({ position: [0, 0], radius: -1, impulsePerLength: 1 }), RangeError);
   physics.dispose();

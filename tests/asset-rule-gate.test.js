@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-const gate = (...args) => spawnSync(process.execPath, ['tools/asset-rule.mjs', ...args], { encoding: 'utf8', timeout: 60_000 });
+const gate = (...args) =>
+  spawnSync(process.execPath, ['tools/asset-rule.mjs', ...args], { encoding: 'utf8', timeout: 60_000 });
 function glb(doc) {
   const json = Buffer.from(JSON.stringify(doc).padEnd(Math.ceil(JSON.stringify(doc).length / 4) * 4, ' '));
   const head = Buffer.alloc(20);
@@ -28,11 +29,18 @@ test('asset rule gate: pass, findings, declared exceptions, stale exceptions and
     assert.equal(run.status, 0, run.stderr);
     run = gate(join(root, 'marked.gltf'));
     assert.equal(run.status, 1);
-    assert.match(run.stdout, /FAIL .*marked\.gltf: body: 'margo:uv1' is not in the asset vocabulary.*\(asset-unknown-tag\)/);
+    assert.match(
+      run.stdout,
+      /FAIL .*marked\.gltf: body: 'margo:uv1' is not in the asset vocabulary.*\(asset-unknown-tag\)/,
+    );
     const folder = join(root, 'coach');
     mkdirSync(folder);
     writeFileSync(join(folder, 'coach.gltf'), JSON.stringify(marked));
-    const manifest = (exceptions) => writeFileSync(join(folder, 'asset.json'), JSON.stringify({ format: 'margo-asset', version: 1, id: 'coach', parts: ['coach.gltf'], exceptions }));
+    const manifest = (exceptions) =>
+      writeFileSync(
+        join(folder, 'asset.json'),
+        JSON.stringify({ format: 'margo-asset', version: 1, id: 'coach', parts: ['coach.gltf'], exceptions }),
+      );
     manifest([{ code: 'asset-unknown-tag', what: 'margo:uv1', gap: 'KB-ASSET-BUILD-MARKERS1' }]);
     assert.equal(gate(folder).status, 0);
     writeFileSync(join(folder, 'coach.gltf'), JSON.stringify(asset));
@@ -42,7 +50,13 @@ test('asset rule gate: pass, findings, declared exceptions, stale exceptions and
     // Fail closed: nothing given, a missing file, a file of another kind, a corrupt glb.
     writeFileSync(join(root, 'notes.txt'), 'x');
     writeFileSync(join(root, 'bad.glb'), Buffer.alloc(24));
-    for (const args of [[], [join(root, 'missing.glb')], [join(root, 'notes.txt')], [join(root, 'bad.glb')], [join(root, 'clean.glb'), join(root, 'missing.glb')]]) {
+    for (const args of [
+      [],
+      [join(root, 'missing.glb')],
+      [join(root, 'notes.txt')],
+      [join(root, 'bad.glb')],
+      [join(root, 'clean.glb'), join(root, 'missing.glb')],
+    ]) {
       run = gate(...args);
       assert.equal(run.status, 2, `${args.join(' ')}: ${run.stdout}`);
       assert.match(run.stderr, /NOT CHECKED/);

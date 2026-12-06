@@ -7,7 +7,8 @@ import { editSpanSeconds } from './edit-clock.mjs';
  */
 export function guestSeconds(edit) {
   let seconds = 0;
-  for (const span of edit.picture) if (span.explainer !== undefined || span.graphic) seconds += editSpanSeconds(span, edit.fps);
+  for (const span of edit.picture)
+    if (span.explainer !== undefined || span.graphic) seconds += editSpanSeconds(span, edit.fps);
   return seconds;
 }
 
@@ -17,9 +18,12 @@ export function guestSeconds(edit) {
  * @throws RangeError with the total and the cap.
  */
 export function checkGuestSeconds(edit, max = 300) {
-  if (typeof max !== 'number' || !(max > 0) || !Number.isFinite(max)) throw new RangeError('Invalid guest-seconds cap; pass a positive number of seconds');
+  if (typeof max !== 'number' || !(max > 0) || !Number.isFinite(max))
+    throw new RangeError('Invalid guest-seconds cap; pass a positive number of seconds');
   const total = guestSeconds(edit);
   if (!(total <= max))
-    throw new RangeError(`Explainers and graphics run ${total.toFixed(1)} s, over the ${max} s cap; cut them back or raise --max-guest-seconds on purpose`);
+    throw new RangeError(
+      `Explainers and graphics run ${total.toFixed(1)} s, over the ${max} s cap; cut them back or raise --max-guest-seconds on purpose`,
+    );
   return total;
 }

@@ -46,7 +46,16 @@ async function seaAir({ spume, spumePlacement, uniform = false, withinDomain = t
       capacity: 4096,
       wind,
       cellSize,
-      spray: { columns: cells, rows: cells, centre: [0, 0], elevation, spacing, releaseHeight: 0.5, spume, spumePlacement },
+      spray: {
+        columns: cells,
+        rows: cells,
+        centre: [0, 0],
+        elevation,
+        spacing,
+        releaseHeight: 0.5,
+        spume,
+        spumePlacement,
+      },
     });
   return { world, foam, airborne };
 }
@@ -144,7 +153,7 @@ test('SEA-13 crest placement follows accepted foam cells and preserves the Andre
   for (let frame = 1; frame <= ticks; frame++) {
     for (const { world } of [crests, area, legacy]) world.advance(frame);
     const coverage = Array.from({ length: cells ** 2 }, (_, i) => {
-      const x = (i % cells + 0.5 - cells / 2) * spacing;
+      const x = ((i % cells) + 0.5 - cells / 2) * spacing;
       const z = (Math.floor(i / cells) + 0.5 - cells / 2) * spacing;
       return crests.foam.activeCoverage(x, z);
     });
@@ -199,7 +208,14 @@ test('SEA-13 crest placement follows accepted foam cells and preserves the Andre
   assert.deepEqual(crests.airborne.budget, continued.budget);
 });
 
-async function scriptedCrests({ coverage, rightWind, spume = true, placement = 'crests', capacity = 32, full = false }) {
+async function scriptedCrests({
+  coverage,
+  rightWind,
+  spume = true,
+  placement = 'crests',
+  capacity = 32,
+  full = false,
+}) {
   const world = new PhysicsWorld({ rate: { num: stepsPerSecond, den: 1 } });
   let host;
   let region;
@@ -231,8 +247,15 @@ async function scriptedCrests({ coverage, rightWind, spume = true, placement = '
   const airborne = await AirborneParticles.load({ whitecaps: true });
   world.add(airborne, {
     capacity,
-    initial: full ? [{ kind: 'freshwater-mist', diameter: 0.0005, mass: 0.001, position: [-8, 1, 0], velocity: [-2, 0, 0] }] : undefined,
-    bounds: full ? [[-8, 0, -4], [8, 1.5, 4]] : undefined,
+    initial: full
+      ? [{ kind: 'freshwater-mist', diameter: 0.0005, mass: 0.001, position: [-8, 1, 0], velocity: [-2, 0, 0] }]
+      : undefined,
+    bounds: full
+      ? [
+          [-8, 0, -4],
+          [8, 1.5, 4],
+        ]
+      : undefined,
     wind: {
       medium: 'air',
       cell: [0, 0, 0],
@@ -272,7 +295,7 @@ test('SEA-13 crest spume requires locally eligible wind and keeps held mass off 
   assert.ok(Math.abs(left / total - (0.25 * leftFlux) / (0.25 * leftFlux + 0.75 * rightFlux)) < 1e-7);
 
   const held = await scriptedCrests({
-    coverage: (tick) => tick <= 1 ? [0.75, 0] : [0, 0],
+    coverage: (tick) => (tick <= 1 ? [0.75, 0] : [0, 0]),
     rightWind: 25,
     capacity: 1,
     full: true,
@@ -282,10 +305,18 @@ test('SEA-13 crest spume requires locally eligible wind and keeps held mass off 
   held.world.advance(5);
   const waiting = held.airborne.budget.waiting;
   assert.ok(waiting > 0, 'large spray mass is waiting in the inactive source cell');
-  assert.equal(held.airborne.readParticles().length, 0, 'the initial parcel and released short-lived mist left the bounds');
+  assert.equal(
+    held.airborne.readParticles().length,
+    0,
+    'the initial parcel and released short-lived mist left the bounds',
+  );
   const saved = held.world.takeSnapshot();
   held.world.advance(10);
-  assert.equal(held.airborne.budget.waiting, waiting, 'vacant capacity cannot release old spray away from a live crest');
+  assert.equal(
+    held.airborne.budget.waiting,
+    waiting,
+    'vacant capacity cannot release old spray away from a live crest',
+  );
   assertMassLedger(held.airborne);
   const continued = held.airborne.budget;
   held.world.restoreSnapshot(saved.bytes);

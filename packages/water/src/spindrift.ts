@@ -347,7 +347,10 @@ export class Spindrift implements EnginePlugin {
     const dir = o.wind?.direction,
       length = dir ? Math.hypot(dir[0], dir[1]) : 0;
     if (!(length > 0)) throw new MargoError('unsupported', 'Spindrift wind needs a direction [x, z] other than 0');
-    if (o.lamps !== undefined && (typeof o.lamps !== 'object' || o.lamps === null || typeof o.lamps.lamps !== 'function'))
+    if (
+      o.lamps !== undefined &&
+      (typeof o.lamps !== 'object' || o.lamps === null || typeof o.lamps.lamps !== 'function')
+    )
       throw new MargoError('unsupported', 'Spindrift lamps must be a Clustered (@margoengine/clustered)');
     if (o.lampPhase !== undefined && (typeof o.lampPhase !== 'object' || o.lampPhase === null))
       throw new MargoError('unsupported', 'Spindrift lampPhase must be {forward, back, backWeight}');
@@ -576,7 +579,11 @@ export class Spindrift implements EnginePlugin {
       });
       this.pipelines.set(key, pipeline);
     }
-    this.blankSky ??= device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING });
+    this.blankSky ??= device.createTexture({
+      size: [1, 1],
+      format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING,
+    });
     this.skySampler ??= device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'repeat' });
     const skyMap = sky ?? this.blankSky;
     const lampEntries = lamps?.bindings();

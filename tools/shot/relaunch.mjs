@@ -42,7 +42,9 @@ export async function withRelaunch({ run, close, log = () => {}, limit = RELAUNC
     } catch (error) {
       const code = relaunchCode(error);
       if (!code || attempt >= limit) throw code && !error.code ? Object.assign(error, { code }) : error;
-      log(`${code}: ${error.message.split(/\r?\n/)[0]}; a new browser in ${wait / 1000} s (${attempt + 1} of ${limit})`);
+      log(
+        `${code}: ${error.message.split(/\r?\n/)[0]}; a new browser in ${wait / 1000} s (${attempt + 1} of ${limit})`,
+      );
       await close();
       await new Promise((resolve) => setTimeout(resolve, wait));
     }
@@ -63,7 +65,11 @@ const alive = (pid) => {
  * there. On Windows that is the process object signalled (the kernel has finished with it, waitSignaled), not just its
  * exit code set; elsewhere the pid no longer answers.
  */
-export async function reapTree(pids, waitMs = REAP_WAIT_MS, { sinceMs = Date.now(), signaled = waitSignaled, platform = process.platform } = {}) {
+export async function reapTree(
+  pids,
+  waitMs = REAP_WAIT_MS,
+  { sinceMs = Date.now(), signaled = waitSignaled, platform = process.platform } = {},
+) {
   if (!pids.length) return [];
   if (platform === 'win32') return signaled(pids, waitMs, sinceMs);
   const end = Date.now() + waitMs;
@@ -82,13 +88,19 @@ export async function reapTree(pids, waitMs = REAP_WAIT_MS, { sinceMs = Date.now
  */
 export async function closeAndReap(
   opened,
-  { list = (o) => browserProcessIds(o.page?.context().browser()), reap = reapTree, log = () => {}, waitMs = REAP_WAIT_MS } = {},
+  {
+    list = (o) => browserProcessIds(o.page?.context().browser()),
+    reap = reapTree,
+    log = () => {},
+    waitMs = REAP_WAIT_MS,
+  } = {},
 ) {
   if (!opened) return [];
   const pids = await list(opened),
     sinceMs = Date.now();
   await opened.close();
   const left = await reap(pids, waitMs, { sinceMs });
-  if (left.length) log(`browser processes ${left.join(', ')} were still being torn down ${waitMs / 1000} s after the close`);
+  if (left.length)
+    log(`browser processes ${left.join(', ')} were still being torn down ${waitMs / 1000} s after the close`);
   return left;
 }

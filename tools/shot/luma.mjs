@@ -30,13 +30,22 @@ export function lumaStats(data, channels = 4) {
     for (let v = 0; v < 256; v++) if ((acc += hist[v]) >= p * n) return v / 255;
     return 1;
   };
-  return { mean: round(sum / n / 255), p5: round(pct(0.05)), p50: round(pct(0.5)), p95: round(pct(0.95)), crushed: round(crushed / n), clipped: round(clipped / n) };
+  return {
+    mean: round(sum / n / 255),
+    p5: round(pct(0.05)),
+    p50: round(pct(0.5)),
+    p95: round(pct(0.95)),
+    crushed: round(crushed / n),
+    clipped: round(clipped / n),
+  };
 }
 
 /** Measures every PNG in `folder` whose name `match` takes, writes <folder>/luma.json; resolves the rows by name. */
 export async function lumaFolder(folder, { match = /\.png$/i } = {}) {
   const rows = {};
-  for (const file of readdirSync(folder).filter((f) => /\.png$/i.test(f) && match.test(f)).sort()) {
+  for (const file of readdirSync(folder)
+    .filter((f) => /\.png$/i.test(f) && match.test(f))
+    .sort()) {
     const { data, width, height } = await decodePNG(new Uint8Array(readFileSync(join(folder, file))));
     rows[file.replace(/\.png$/i, '')] = lumaStats(data, data.length / (width * height));
   }
@@ -55,6 +64,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const rows = await lumaFolder(folder, match ? { match: new RegExp(match) } : {});
     console.log(folder);
     for (const [name, v] of Object.entries(rows))
-      console.log(`${name.padEnd(18)} mean ${v.mean}  p5 ${v.p5}  p50 ${v.p50}  p95 ${v.p95}  crushed ${v.crushed}  clipped ${v.clipped}`);
+      console.log(
+        `${name.padEnd(18)} mean ${v.mean}  p5 ${v.p5}  p50 ${v.p50}  p95 ${v.p95}  crushed ${v.crushed}  clipped ${v.clipped}`,
+      );
   }
 }

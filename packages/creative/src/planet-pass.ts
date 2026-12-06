@@ -165,7 +165,12 @@ export class PlanetPass {
         this.textures.push(resource);
         if (image) {
           if ('data' in image) {
-            device.queue.writeTexture({ texture: resource }, image.data as Uint8Array<ArrayBuffer>, { bytesPerRow: width * 4 }, [width, height]);
+            device.queue.writeTexture(
+              { texture: resource },
+              image.data as Uint8Array<ArrayBuffer>,
+              { bytesPerRow: width * 4 },
+              [width, height],
+            );
           } else {
             device.queue.copyExternalImageToTexture({ source: image }, { texture: resource }, [width, height]);
           }
@@ -227,7 +232,11 @@ export class PlanetPass {
     return this.finish(key, surface, shell);
   }
 
-  private descriptors(target: GPUTextureFormat, count: number, depthFormat: GPUTextureFormat): GPURenderPipelineDescriptor[] {
+  private descriptors(
+    target: GPUTextureFormat,
+    count: number,
+    depthFormat: GPUTextureFormat,
+  ): GPURenderPipelineDescriptor[] {
     if (
       (target !== this.format &&
         target !== 'rgba8unorm' &&
@@ -241,32 +250,32 @@ export class PlanetPass {
         'Unsupported planet target or device; draw into rgba8unorm, bgra8unorm or rgba16float on the attached device',
       );
     const pipeline = (module: GPUShaderModule, shell: boolean): GPURenderPipelineDescriptor => ({
-        layout: 'auto',
-        vertex: {
-          module,
-          entryPoint: 'vs_main',
-          buffers: [{ arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }],
-        },
-        fragment: {
-          module,
-          entryPoint: 'fs_main',
-          constants: { outputHdr: +linearHdr(target) },
-          targets: [
-            {
-              format: target,
-              blend: shell
-                ? {
-                    color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
-                    alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
-                  }
-                : undefined,
-            },
-          ],
-        },
-        primitive: { topology: 'triangle-list', cullMode: 'back' },
-        multisample: { count },
-        depthStencil: { format: depthFormat, depthWriteEnabled: !shell, depthCompare: 'greater-equal' },
-      });
+      layout: 'auto',
+      vertex: {
+        module,
+        entryPoint: 'vs_main',
+        buffers: [{ arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }],
+      },
+      fragment: {
+        module,
+        entryPoint: 'fs_main',
+        constants: { outputHdr: +linearHdr(target) },
+        targets: [
+          {
+            format: target,
+            blend: shell
+              ? {
+                  color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+                  alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+                }
+              : undefined,
+          },
+        ],
+      },
+      primitive: { topology: 'triangle-list', cullMode: 'back' },
+      multisample: { count },
+      depthStencil: { format: depthFormat, depthWriteEnabled: !shell, depthCompare: 'greater-equal' },
+    });
     return [pipeline(this.surfaceModule!, false), pipeline(this.shellModule!, true)];
   }
 

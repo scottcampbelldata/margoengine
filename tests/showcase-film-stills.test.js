@@ -67,5 +67,9 @@ test('the Solar Field draws its open desert at the preset creosote density, with
   assert.doesNotMatch(source, /lod: false/, 'the cover scatters draw every copy whole again');
   assert.match(source, /shadows\.add\(scatter\); \/\/ the imposters/);
   assert.match(source, /ready: Promise\.all\(scatters\.map\(\(scatter\) => scatter\.ready\)\)/);
-  assert.match(page, /if \(\+\+frames >= 5 && settled && !shown && !page\.failed\)/, 'the page is ready before the film settles');
+  assert.match(
+    page,
+    /if \(\+\+frames >= 5 && settled && !shown && !page\.failed\)/,
+    'the page is ready before the film settles',
+  );
 });

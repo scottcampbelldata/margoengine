@@ -68,13 +68,41 @@ try {
       walls: [0.16, 0.15, 0.16],
       ceiling: [0.28, 0.27, 0.29],
       lights: [
-        { direction: [-0.56, 0.56, 0.78], width: 0.42, height: 0.44, intensity: 11.5, color: [1, 0.98, 0.95], softness: 0.52 },
-        { direction: [-0.18, 0.68, 0.72], width: 0.92, height: 0.58, intensity: 2.8, color: [0.92, 0.96, 1], softness: 0.62 },
-        { direction: [0.62, 0.34, 0.78], width: 0.16, height: 0.18, intensity: 5.5, color: [0.9, 0.95, 1], softness: 0.48 },
+        {
+          direction: [-0.56, 0.56, 0.78],
+          width: 0.42,
+          height: 0.44,
+          intensity: 11.5,
+          color: [1, 0.98, 0.95],
+          softness: 0.52,
+        },
+        {
+          direction: [-0.18, 0.68, 0.72],
+          width: 0.92,
+          height: 0.58,
+          intensity: 2.8,
+          color: [0.92, 0.96, 1],
+          softness: 0.62,
+        },
+        {
+          direction: [0.62, 0.34, 0.78],
+          width: 0.16,
+          height: 0.18,
+          intensity: 5.5,
+          color: [0.9, 0.95, 1],
+          softness: 0.48,
+        },
         // The bounce is a broad, dim glow fading in from its edges: a bright card with a hard top edge stood in the
         // cornea as a grey slab across the pupil whenever the eye looked down.
         { direction: [0.06, -0.8, 0.6], width: 1.4, height: 0.8, intensity: 1.7, color: [1, 0.86, 0.75], softness: 1 },
-        { direction: [0.88, 0.35, -0.35], width: 0.42, height: 0.85, intensity: 2.2, color: [1, 0.92, 0.84], softness: 0.48 },
+        {
+          direction: [0.88, 0.35, -0.35],
+          width: 0.42,
+          height: 0.85,
+          intensity: 2.2,
+          color: [1, 0.92, 0.84],
+          softness: 0.48,
+        },
       ],
     }),
   );
@@ -95,7 +123,9 @@ try {
       subsurfaceColor: [1, 0.2, 0.1],
       subsurfaceThickness: 1,
       subsurfaceThicknessMap: maps.thicknessMap,
-      features: [skin({ ...physiology, thickness: 0.0024, micro: 1, microSpace: 'uv1', poreMap: maps.poreMap, fuzz: 0.5 })],
+      features: [
+        skin({ ...physiology, thickness: 0.0024, micro: 1, microSpace: 'uv1', poreMap: maps.poreMap, fuzz: 0.5 }),
+      ],
     }),
     caruncle = new PbrMaterial({
       color: [0.42, 0.14, 0.13, 1],
@@ -123,7 +153,15 @@ try {
       transparent: true,
       ior: 1.337,
     }),
-    strands = hair({ direction: 'v', absorption: melaninAbsorption(4.2, 0.25), shift: 0.08, width: 0.14, roughness: 0.3, specular: 0.65, strands: 220 }),
+    strands = hair({
+      direction: 'v',
+      absorption: melaninAbsorption(4.2, 0.25),
+      shift: 0.08,
+      width: 0.14,
+      roughness: 0.3,
+      specular: 0.65,
+      strands: 220,
+    }),
     lashMaterial = new PbrMaterial({ color: [0.022, 0.016, 0.012, 1], roughness: 0.34, features: [strands] }),
     browMaterial = new PbrMaterial({ color: [0.085, 0.056, 0.036, 1], roughness: 0.36, features: [strands] });
   let yaw = 0,

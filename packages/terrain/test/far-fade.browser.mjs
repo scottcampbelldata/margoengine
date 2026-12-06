@@ -30,7 +30,10 @@ await runSuite(
     for (const [name] of shots) stats[name] = await page.evaluate((n) => window.check.stats(n), name);
     assert.deepEqual(pageErrors, []);
     for (const name of ['tile', 'tileWeighted', 'tileSurface'])
-      assert.ok(stats[name].deviation < 0.75, `${name}: far tiles fade to the layer mean, deviation ${stats[name].deviation.toFixed(2)}`);
+      assert.ok(
+        stats[name].deviation < 0.75,
+        `${name}: far tiles fade to the layer mean, deviation ${stats[name].deviation.toFixed(2)}`,
+      );
     assert.ok(stats.near.deviation > 8, `near ground keeps its texture: deviation ${stats.near.deviation.toFixed(2)}`);
     console.log(
       `ok terrain far fade: deviation ${shots.map(([n]) => `${n} ${stats[n].deviation.toFixed(2)}`).join(', ')}`,

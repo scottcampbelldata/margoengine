@@ -12,11 +12,7 @@ const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
   add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
   mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k],
   dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
-  cross = (a, b) => [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ],
+  cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
   unit = (v) => mul(v, 1 / (Math.hypot(...v) || 1));
 
 // scatterPerturb (packages/scatter/src/maps.ts).
@@ -33,11 +29,7 @@ export function perturb(n, dp1, dp2, duv1, duv2, t) {
 }
 
 export function litView(parts, az, el, extent, cy, sun) {
-  const d = [
-      Math.cos(el) * Math.sin(az),
-      Math.sin(el),
-      Math.cos(el) * Math.cos(az),
-    ],
+  const d = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)],
     u = unit([Math.cos(az), 0, -Math.sin(az)]),
     v = cross(d, u),
     s = surfaceView(parts, d, u, v, [0, cy, 0], extent / 200, 400, 400),
@@ -46,13 +38,7 @@ export function litView(parts, az, el, extent, cy, sun) {
   for (let i = 0; i < lum.length; i++)
     if (s.kind[i])
       lum[i] =
-        s.albedo[i] *
-        Math.max(
-          0,
-          s.normal[i * 3] * L[0] +
-            s.normal[i * 3 + 1] * L[1] +
-            s.normal[i * 3 + 2] * L[2],
-        );
+        s.albedo[i] * Math.max(0, s.normal[i * 3] * L[0] + s.normal[i * 3 + 1] * L[1] + s.normal[i * 3 + 2] * L[2]);
   return { W: s.W, H: s.H, kind: s.kind, lum };
 }
 
@@ -64,12 +50,7 @@ export function surfaceView(parts, d, u, v, origin, cell, W, H) {
     depth = new Float32Array(W * H).fill(-Infinity),
     albedoOut = new Float32Array(W * H),
     normalOut = new Float32Array(W * H * 3);
-  for (const {
-    geometry: g,
-    atlas,
-    normal,
-    albedo = [0.09, 0.075, 0.06],
-  } of parts) {
+  for (const { geometry: g, atlas, normal, albedo = [0.09, 0.075, 0.06] } of parts) {
     const P = g.positions,
       N = g.normals,
       I = g.indices,
@@ -77,11 +58,7 @@ export function surfaceView(parts, d, u, v, origin, cell, W, H) {
       n = P.length / 3,
       q = new Float64Array(n * 3);
     for (let i = 0; i < n; i++) {
-      const p = [
-        P[i * 3] - origin[0],
-        P[i * 3 + 1] - origin[1],
-        P[i * 3 + 2] - origin[2],
-      ];
+      const p = [P[i * 3] - origin[0], P[i * 3 + 1] - origin[1], P[i * 3 + 2] - origin[2]];
       q[i * 3] = W / 2 + dot(p, u) / cell;
       q[i * 3 + 1] = H / 2 - dot(p, v) / cell;
       q[i * 3 + 2] = dot(p, d);
@@ -117,8 +94,7 @@ export function surfaceView(parts, d, u, v, origin, cell, W, H) {
             be = (r2 * g11 - r1 * g12) / det;
           return [
             al * (UV[b * 2] - UV[a * 2]) + be * (UV[c * 2] - UV[a * 2]),
-            al * (UV[b * 2 + 1] - UV[a * 2 + 1]) +
-              be * (UV[c * 2 + 1] - UV[a * 2 + 1]),
+            al * (UV[b * 2 + 1] - UV[a * 2 + 1]) + be * (UV[c * 2 + 1] - UV[a * 2 + 1]),
           ];
         },
         duv1 = normal ? uvOf(dp1) : null,
@@ -147,26 +123,13 @@ export function surfaceView(parts, d, u, v, origin, cell, W, H) {
               ty = Math.min(atlas.height - 1, Math.floor(tv * atlas.height));
             k = (ty * atlas.width + tx) * 4;
             if (atlas.data[k + 3] < 128) continue;
-            albedoLum =
-              0.2126 * lin(atlas.data[k]) +
-              0.7152 * lin(atlas.data[k + 1]) +
-              0.0722 * lin(atlas.data[k + 2]);
-          } else
-            albedoLum =
-              0.2126 * albedo[0] + 0.7152 * albedo[1] + 0.0722 * albedo[2];
-          let sn = unit(
-            [0, 1, 2].map(
-              (j) => w0 * N[a * 3 + j] + w1 * N[b * 3 + j] + w2 * N[c * 3 + j],
-            ),
-          );
+            albedoLum = 0.2126 * lin(atlas.data[k]) + 0.7152 * lin(atlas.data[k + 1]) + 0.0722 * lin(atlas.data[k + 2]);
+          } else albedoLum = 0.2126 * albedo[0] + 0.7152 * albedo[1] + 0.0722 * albedo[2];
+          let sn = unit([0, 1, 2].map((j) => w0 * N[a * 3 + j] + w1 * N[b * 3 + j] + w2 * N[c * 3 + j]));
           if (!front) sn = mul(sn, -1);
           if (normal && k >= 0) {
             const m = [0, 1, 2].map((j) => (normal.data[k + j] / 255) * 2 - 1);
-            sn = perturb(sn, dp1, dp2, duv1, duv2, [
-              m[0],
-              m[1],
-              Math.max(m[2], 0),
-            ]);
+            sn = perturb(sn, dp1, dp2, duv1, duv2, [m[0], m[1], Math.max(m[2], 0)]);
           }
           albedoOut[i] = albedoLum;
           normalOut.set(sn, i * 3);

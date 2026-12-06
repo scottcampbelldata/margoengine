@@ -130,7 +130,8 @@ export class HangingStraps {
    * @throws RangeError for an index that is not a strap's.
    */
   rotationAt(i: number, out: number[] = [0, 0, 0, 1]): number[] {
-    if (!(Number.isInteger(i) && i >= 0 && i < this.count)) throw new RangeError('Invalid strap index; pass 0 to count - 1');
+    if (!(Number.isInteger(i) && i >= 0 && i < this.count))
+      throw new RangeError('Invalid strap index; pass 0 to count - 1');
     const fore = axisAngleToQuaternion([1, 0, 0], -this.angles[i * 2]),
       side = axisAngleToQuaternion([0, 0, 1], this.angles[i * 2 + 1]),
       q = multiplyQuaternions(side, fore);
@@ -203,7 +204,10 @@ export class LooseObject {
   /** @throws RangeError for friction that is negative, kinetic above static, or stops that do not hold 0. */
   constructor(options: LooseObjectOptions = {}) {
     const { staticFriction = 0.15, kineticFriction = 0.12, stops = [-Infinity, Infinity] } = options ?? {};
-    if (!(staticFriction >= 0 && kineticFriction >= 0 && kineticFriction <= staticFriction) || !(stops[0] <= 0 && stops[1] >= 0))
+    if (
+      !(staticFriction >= 0 && kineticFriction >= 0 && kineticFriction <= staticFriction) ||
+      !(stops[0] <= 0 && stops[1] >= 0)
+    )
       throw new RangeError('Invalid loose object; pass friction 0 or more (kinetic at most static) and stops round 0');
     this.staticFriction = staticFriction;
     this.kineticFriction = kineticFriction;
@@ -214,7 +218,8 @@ export class LooseObject {
    * axis, `VehicleRide.gravity[2]` for a forward axis), with `g` the felt gravity's size.
    */
   step(delta: number, along: number, g = 9.80665): void {
-    if (!(delta >= 0 && Number.isFinite(along) && g > 0)) throw new RangeError('Invalid slide step; pass a delta of 0 or more and a finite pull');
+    if (!(delta >= 0 && Number.isFinite(along) && g > 0))
+      throw new RangeError('Invalid slide step; pass a delta of 0 or more and a finite pull');
     if (this.speed === 0 && Math.abs(along) <= this.staticFriction * g) return;
     const friction = -Math.sign(this.speed || along) * this.kineticFriction * g;
     this.speed += (along + friction) * delta;

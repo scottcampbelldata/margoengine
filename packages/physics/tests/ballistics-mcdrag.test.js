@@ -3,15 +3,7 @@
 // from the G7 outline, and for its refusals.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  G6_ESTIMATE,
-  G7,
-  G7_SHAPE,
-  G8_ESTIMATE,
-  MCDRAG_MACH,
-  dragCoefficient,
-  mcDrag,
-} from '../dist/ballistics.js';
+import { G6_ESTIMATE, G7, G7_SHAPE, G8_ESTIMATE, MCDRAG_MACH, dragCoefficient, mcDrag } from '../dist/ballistics.js';
 
 // The report's printed total drag coefficients at its 24 Mach numbers (to 0.001).
 const BRL1 = [
@@ -22,7 +14,14 @@ const M549 = [
   0.129, 0.131, 0.133, 0.137, 0.139, 0.147, 0.162, 0.187, 0.225, 0.309, 0.336, 0.327, 0.319, 0.309, 0.298, 0.288, 0.279,
   0.27, 0.254, 0.239, 0.22, 0.192, 0.169, 0.152,
 ];
-const brl1 = { diameter: 0.0057, length: 5.48, noseLength: 3, ogiveRadius: 18.55, boattailLength: 1, baseDiameter: 0.754 };
+const brl1 = {
+  diameter: 0.0057,
+  length: 5.48,
+  noseLength: 3,
+  ogiveRadius: 18.55,
+  boattailLength: 1,
+  baseDiameter: 0.754,
+};
 const m549 = {
   diameter: 0.155,
   length: 5.645,
@@ -90,7 +89,18 @@ const RANGE = [
   [
     brl1,
     BRL1,
-    { 1.2: 0.331, 1.3: 0.319, 1.4: 0.308, 1.5: 0.298, 1.6: 0.289, 1.7: 0.281, 1.8: 0.273, 2: 0.258, 2.2: 0.246, 2.5: 0.229 },
+    {
+      1.2: 0.331,
+      1.3: 0.319,
+      1.4: 0.308,
+      1.5: 0.298,
+      1.6: 0.289,
+      1.7: 0.281,
+      1.8: 0.273,
+      2: 0.258,
+      2.2: 0.246,
+      2.5: 0.229,
+    },
   ],
   [
     m549,

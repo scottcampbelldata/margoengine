@@ -49,25 +49,38 @@ export interface TreeStrength {
  */
 export const BLAST_TREES: Readonly<Record<'oak' | 'ash', TreeStrength>> = Object.freeze({
   oak: Object.freeze({ mor: 61.6e6, dbh: 0.54, height: 19 }),
-  ash: Object.freeze({ mor: (103.6e6 * 66000) / 106000, anchorage: Object.freeze({ y0: 600e3, a: 0.054 }), dbh: 0.34, height: 25 }),
+  ash: Object.freeze({
+    mor: (103.6e6 * 66000) / 106000,
+    anchorage: Object.freeze({ y0: 600e3, a: 0.054 }),
+    dbh: 0.34,
+    height: 25,
+  }),
 });
 
 /** The turning moment, N m, a steady wind of dynamic pressure `q` Pa puts at the base of a tree `dbh` m thick and `height` m tall. */
 export function blastTurningMoment(dbh: number, height: number, q: number): number {
   check(dbh, height);
-  if (!(q >= 0 && Number.isFinite(q))) throw rangeError(`A blast's dynamic pressure is 0 or more Pa; got ${q}.`, 'biomes');
+  if (!(q >= 0 && Number.isFinite(q)))
+    throw rangeError(`A blast's dynamic pressure is 0 or more Pa; got ${q}.`, 'biomes');
   return OVERHANG * TMC * dbh * dbh * height * ((2 * q) / AIR);
 }
 
 /** The moment, N m, that breaks a stem `dbh` m thick of green modulus of rupture `mor` Pa: (pi / 32) MOR f_knot dbh^3. */
 export function breakingMoment(mor: number, dbh: number, knot = 0.9): number {
   if (!(mor > 0) || !(knot >= 0.8 && knot <= 1) || !(dbh > 0))
-    throw rangeError('A breaking moment needs a modulus of rupture above 0, a dbh above 0 and f_knot 0.8 to 1.', 'biomes');
+    throw rangeError(
+      'A breaking moment needs a modulus of rupture above 0, a dbh above 0 and f_knot 0.8 to 1.',
+      'biomes',
+    );
   return (Math.PI / 32) * mor * knot * dbh * dbh * dbh;
 }
 
 /** The moment, N m, that tears out a root plate of anchorage `y0` N m and `a` m^-3 under a tree `dbh` by `height` m. */
-export function anchorageMoment(anchorage: { readonly y0: number; readonly a: number }, dbh: number, height: number): number {
+export function anchorageMoment(
+  anchorage: { readonly y0: number; readonly a: number },
+  dbh: number,
+  height: number,
+): number {
   check(dbh, height);
   return anchorage.y0 * (1 - Math.exp(-anchorage.a * dbh * dbh * height));
 }

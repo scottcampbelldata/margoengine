@@ -387,7 +387,8 @@ export interface IrisBakeOptions extends IrisOptions {
  */
 export async function irisTextureAsync(options: IrisBakeOptions = {}): Promise<IrisTexture> {
   const { slice = 8, signal, ...iris } = options;
-  if (typeof slice !== 'number' || !(slice > 0)) throw new RangeError('irisTextureAsync slice must be above 0 milliseconds');
+  if (typeof slice !== 'number' || !(slice > 0))
+    throw new RangeError('irisTextureAsync slice must be above 0 milliseconds');
   signal?.throwIfAborted();
   const bake = irisBake(iris);
   let step = bake.next();

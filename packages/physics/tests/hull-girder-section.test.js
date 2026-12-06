@@ -13,12 +13,24 @@ import {
 } from '../dist/hull-girder.js';
 
 const close = (got, want, relative, label) =>
-  assert.ok(Math.abs(got - want) <= relative * Math.abs(want), `${label}: ${got} differs from ${want} by more than ${relative}`);
+  assert.ok(
+    Math.abs(got - want) <= relative * Math.abs(want),
+    `${label}: ${got} differs from ${want} by more than ${relative}`,
+  );
 
 const stated = { kind: 'stated', note: 'test geometry' };
 
 /** A square box of four panels, counter-clockwise so stiffeners (side 1) stand inward. */
-function box({ half, t, yieldStress = 287.3e6, young = 207e9, poisson = 0.3, stiffener, spacing, frameSpacing = 0.54 }) {
+function box({
+  half,
+  t,
+  yieldStress = 287.3e6,
+  young = 207e9,
+  poisson = 0.3,
+  stiffener,
+  spacing,
+  frameSpacing = 0.54,
+}) {
   return {
     young,
     poisson,
@@ -68,7 +80,15 @@ test('stiffeners add their own area and second moment, and an unsymmetric sectio
     frameSpacing: 2,
     yield: 300e6,
     panels: [
-      { name: 'flange', start: [-0.5, 0], end: [0.5, 0], thickness: t, stiffener: { webHeight: hw, webThickness: tw }, spacing: 0.5, source: stated },
+      {
+        name: 'flange',
+        start: [-0.5, 0],
+        end: [0.5, 0],
+        thickness: t,
+        stiffener: { webHeight: hw, webThickness: tw },
+        spacing: 0.5,
+        source: stated,
+      },
     ],
   };
   const p = sectionProperties(section);
@@ -187,7 +207,11 @@ test('the vertical and horizontal interaction envelope passes through the princi
 test('every panel carries its provenance', () => {
   const section = box({ half: 1, t: 0.01 });
   assert.throws(
-    () => sectionProperties({ ...section, panels: [{ ...section.panels[0], source: undefined }, ...section.panels.slice(1)] }),
+    () =>
+      sectionProperties({
+        ...section,
+        panels: [{ ...section.panels[0], source: undefined }, ...section.panels.slice(1)],
+      }),
     /source/,
   );
   assert.throws(() => sectionProperties({ ...section, mirror: true }), /port half/);

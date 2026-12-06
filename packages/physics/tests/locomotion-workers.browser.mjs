@@ -109,7 +109,10 @@ try {
       assert.equal(latest.torsoRows, 164);
       assert.equal(latest.contactRows, latest.snakeLinks + latest.feet + latest.torsoRows);
       assert.ok(latest.pairedContactDots > 205);
-      assert.deepEqual(latest.workers.map(({ bodies }) => bodies), [51, 51, 51, 52]);
+      assert.deepEqual(
+        latest.workers.map(({ bodies }) => bodies),
+        [51, 51, 51, 52],
+      );
       assert.ok(latest.workers.every(({ stanceRows, pairedContactDots }) => stanceRows > 0 && pairedContactDots > 0));
       console.log('LIFE-02 packaged animal contact work', state.snapshot.hash, latest);
     } finally {

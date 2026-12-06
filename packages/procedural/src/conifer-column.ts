@@ -1,6 +1,6 @@
 // The near fronds' keys solved against the crown's gap band by band (KB-PROCEDURAL-ALPSCROWN1): the outer fronds' one
 // key for the whole cone and each band's inner key for its column. Type imports only, so the tests load it as source.
-import type { CrownGap } from "./conifer-gap.js";
+import type { CrownGap } from './conifer-gap.js';
 
 /** The passes `fitColumn` (conifers.ts) solves the keys in. */
 export const COLUMN_PASSES = 5;
@@ -48,13 +48,7 @@ export function columnKeys(
     growing = false;
   // Open cells of band b (its column's only) with the outer fronds of key at most xo and its inner at most xi drawn,
   // view by view: a band's cells run view after view, the same count each.
-  const open = (
-      b: number,
-      xo: number,
-      xi: number,
-      only: boolean,
-      by: number[],
-    ) => {
+  const open = (b: number, xo: number, xi: number, only: boolean, by: number[]) => {
       const { outer: o, inner: i, column: c } = bands[b],
         each = o.length / views;
       let n = 0;
@@ -69,16 +63,9 @@ export function columnKeys(
     error = (by: number[]) => {
       if (views < 2) return 0;
       const m = by.reduce((s, c) => s + c, 0) / views;
-      return Math.sqrt(
-        (views * by.reduce((s, c) => s + (c - m) ** 2, 0)) / (views - 1),
-      );
+      return Math.sqrt((views * by.reduce((s, c) => s + (c - m) ** 2, 0)) / (views - 1));
     },
-    solve = (
-      f: (x: number, by?: number[]) => number,
-      want: number,
-      cells: number,
-      before: number | undefined,
-    ) => {
+    solve = (f: (x: number, by?: number[]) => number, want: number, cells: number, before: number | undefined) => {
       let hi = most;
       growing = false;
       const by = new Array<number>(views).fill(0),
@@ -105,8 +92,7 @@ export function columnKeys(
         bands.forEach((band, b) => {
           if (!columns[b]) return;
           const r = solve(
-            (x, by = new Array<number>(views).fill(0)) =>
-              open(b, outer, x, true, by),
+            (x, by = new Array<number>(views).fill(0)) => open(b, outer, x, true, by),
             band.columnBeer ** mu * columns[b],
             columns[b],
             previous?.inner[b],

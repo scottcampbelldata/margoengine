@@ -18,12 +18,18 @@ const adapterWith = (device) => ({ info: { vendor: 'test' }, requestDevice: asyn
 const code = (expected) => (error) => error instanceof NativeFailure && error.code === expected;
 
 test('no binding fails native-no-binding', async () => {
-  await assert.rejects(openNativeGPU({ load: async () => Promise.reject(new Error('Cannot find package')) }), code('native-no-binding'));
+  await assert.rejects(
+    openNativeGPU({ load: async () => Promise.reject(new Error('Cannot find package')) }),
+    code('native-no-binding'),
+  );
   await assert.rejects(openNativeGPU({ load: async () => ({}) }), code('native-no-binding'));
 });
 
 test('no adapter fails native-no-adapter: none given, or the named one missing', async () => {
-  await assert.rejects(openNativeGPU({ load: async () => ({ create: () => binding(null) }) }), code('native-no-adapter'));
+  await assert.rejects(
+    openNativeGPU({ load: async () => ({ create: () => binding(null) }) }),
+    code('native-no-adapter'),
+  );
   await assert.rejects(
     openNativeGPU({
       adapter: 'NoSuchGPU',
@@ -43,7 +49,9 @@ test('no adapter fails native-no-adapter: none given, or the named one missing',
       load: async () => ({
         create: () => ({
           requestAdapter: async () => {
-            throw new Error("no suitable backends found\nAvailable adapters:\n * backend: 'd3d12', name: 'NVIDIA RTX A6000'");
+            throw new Error(
+              "no suitable backends found\nAvailable adapters:\n * backend: 'd3d12', name: 'NVIDIA RTX A6000'",
+            );
           },
         }),
       }),
@@ -53,7 +61,9 @@ test('no adapter fails native-no-adapter: none given, or the named one missing',
 });
 
 test('an adapter opens, with its name for the log', async () => {
-  const native = await openNativeGPU({ load: async () => ({ create: () => binding(adapterWith(fakeDevice())), globals: { X: 1 } }) });
+  const native = await openNativeGPU({
+    load: async () => ({ create: () => binding(adapterWith(fakeDevice())), globals: { X: 1 } }),
+  });
   assert.equal(native.info.vendor, 'test');
   assert.deepEqual(native.globals, { X: 1 });
   native.check();
@@ -83,7 +93,10 @@ test('an uncaptured GPU error (validation, a shader that does not compile) fails
   const event = new Event('uncapturederror');
   event.error = { message: 'Error while parsing WGSL: unresolved value undefined_name' };
   device.dispatchEvent(event);
-  assert.throws(() => watched.check(), (error) => code('gpu-error')(error) && /undefined_name/.test(error.message));
+  assert.throws(
+    () => watched.check(),
+    (error) => code('gpu-error')(error) && /undefined_name/.test(error.message),
+  );
 });
 
 test('a device that cannot be watched is refused', async () => {
@@ -106,7 +119,11 @@ test('a failed native render exits non-zero, a finished one with 0', () => {
   const run = (body) =>
     spawnSync(
       process.execPath,
-      ['--input-type=module', '-e', `import { runNative } from './tools/shot/native.mjs'; runNative(async () => { ${body} });`],
+      [
+        '--input-type=module',
+        '-e',
+        `import { runNative } from './tools/shot/native.mjs'; runNative(async () => { ${body} });`,
+      ],
       { encoding: 'utf8', timeout: 30_000 },
     );
   const failed = run("throw Object.assign(new Error('gpu-error: planted'), { code: 'gpu-error' });");
@@ -128,7 +145,11 @@ test('parity: identical frames pass; a planted defect, a missing frame or no fra
   const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs'),
     { join } = await import('node:path'),
     { tmpdir } = await import('node:os');
-  const frame = (fill) => ({ width: 8, height: 8, data: new Uint8Array(8 * 8 * 4).map((_, i) => (i % 4 === 3 ? 255 : (i * 7 + fill) % 256)) });
+  const frame = (fill) => ({
+    width: 8,
+    height: 8,
+    data: new Uint8Array(8 * 8 * 4).map((_, i) => (i % 4 === 3 ? 255 : (i * 7 + fill) % 256)),
+  });
   const same = frameParity(frame(0), frame(0));
   assert.equal(same.bits8.psnr, Infinity);
   assert.equal(same.bits8.mad, 0);
@@ -150,11 +171,18 @@ test('parity: identical frames pass; a planted defect, a missing frame or no fra
       b = render('b', files),
       c = render('c', files.slice(0, 2)),
       e = render('e', []);
-    const pixels = { [a]: [frame(0), frame(1), frame(2)], [b]: [frame(0), frame(1), frame(90)], [c]: [frame(0), frame(1)] },
+    const pixels = {
+        [a]: [frame(0), frame(1), frame(2)],
+        [b]: [frame(0), frame(1), frame(90)],
+        [c]: [frame(0), frame(1)],
+      },
       read = async (dir, file) => pixels[dir][Number(file.split('/')[1])];
     const planted = await compareRenders({ browser: a, native: b, read });
     assert.equal(planted.pass, false);
-    assert.deepEqual(planted.frames.map((f) => f.pass), [true, true, false]);
+    assert.deepEqual(
+      planted.frames.map((f) => f.pass),
+      [true, true, false],
+    );
     assert.equal((await compareRenders({ browser: a, native: a, read })).pass, true);
     assert.match((await compareRenders({ browser: a, native: c, read })).problems[0], /kept 3 frames, the native 2/);
     assert.deepEqual((await compareRenders({ browser: e, native: e, read })).problems, ['no frame was compared']);
@@ -163,8 +191,11 @@ test('parity: identical frames pass; a planted defect, a missing frame or no fra
   }
 });
 
-test('MARGO_NATIVE_CPU_PROFILE turns on the page process\'s CPU profiler, into that folder; unset, none', async () => {
+test("MARGO_NATIVE_CPU_PROFILE turns on the page process's CPU profiler, into that folder; unset, none", async () => {
   const { profileFlags } = await import('../tools/shot/native-browser.mjs');
   assert.deepEqual(profileFlags({}), []);
-  assert.deepEqual(profileFlags({ MARGO_NATIVE_CPU_PROFILE: 'C:/out/profiles' }), ['--cpu-prof', '--cpu-prof-dir=C:/out/profiles']);
+  assert.deepEqual(profileFlags({ MARGO_NATIVE_CPU_PROFILE: 'C:/out/profiles' }), [
+    '--cpu-prof',
+    '--cpu-prof-dir=C:/out/profiles',
+  ]);
 });

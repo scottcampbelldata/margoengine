@@ -137,12 +137,16 @@ export async function ensureBaseline({
   console.log(`change baseline ${folder}/${key}: ${reason}; recording it on ${base.slice(0, 10)}`);
   const { dir, remove } = tree(base, { root });
   try {
-    execFileSync(process.execPath, [script, ...args, '--baseline'], { cwd: dir, stdio: ['ignore', 'inherit', 'inherit'] });
+    execFileSync(process.execPath, [script, ...args, '--baseline'], {
+      cwd: dir,
+      stdio: ['ignore', 'inherit', 'inherit'],
+    });
     const from = join(dir, folder),
       to = join(root, folder);
     mkdirSync(to, { recursive: true });
     const copied = readdirSync(from).filter((name) => files.test(name));
-    if (!copied.length) throw new Error(`change baseline: ${script} on ${base.slice(0, 10)} recorded nothing in ${folder}`);
+    if (!copied.length)
+      throw new Error(`change baseline: ${script} on ${base.slice(0, 10)} recorded nothing in ${folder}`);
     for (const name of copied) cpSync(join(from, name), join(to, name), { recursive: true });
     await stampBaseline(to, key, base, setup);
     return { base, recorded: true, reason, files: copied };

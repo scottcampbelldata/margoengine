@@ -21,7 +21,8 @@ export class Yuv420Pool {
 
   /** `size` workers; default one fewer than the machine's parallelism, at least one. */
   constructor(size = Math.max(1, availableParallelism() - 1)) {
-    if (!Number.isInteger(size) || size < 1) throw rangeError(`Yuv420Pool needs a whole number of workers, got ${size}`, 'headless');
+    if (!Number.isInteger(size) || size < 1)
+      throw rangeError(`Yuv420Pool needs a whole number of workers, got ${size}`, 'headless');
     this.size = size;
   }
 
@@ -102,7 +103,9 @@ parentPort.on('message', async ({ rgba, width, height, options }) => {
  * copied when it is read, so a producer may reuse its buffer.
  */
 export async function* yuv420Frames(
-  frames: AsyncIterable<{ width: number; height: number; data: Uint8Array }> | Iterable<{ width: number; height: number; data: Uint8Array }>,
+  frames:
+    | AsyncIterable<{ width: number; height: number; data: Uint8Array }>
+    | Iterable<{ width: number; height: number; data: Uint8Array }>,
   pool: Yuv420Pool,
   options: Yuv420Options = {},
 ): AsyncGenerator<Uint8Array> {

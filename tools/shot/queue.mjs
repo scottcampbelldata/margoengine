@@ -125,22 +125,37 @@ export function validateJob(job) {
   // The commit the job renders on (snapshot.mjs): a runner with snapshots runs it from a worktree of exactly that commit.
   if ('baseline' in job && !isCommit(job.baseline)) issues.push('baseline must be a commit (7 to 40 hex digits)');
   // The jobs it needs done first (their file names); one that failed or did not run blocks it (NOT RUN, never run).
-  if ('after' in job && !(Array.isArray(job.after) && job.after.every((n) => typeof n === 'string' && /^[\w.-]+$/.test(n))))
+  if (
+    'after' in job &&
+    !(Array.isArray(job.after) && job.after.every((n) => typeof n === 'string' && /^[\w.-]+$/.test(n)))
+  )
     issues.push('after must list the names of the jobs this one needs done first');
   // How often a dead runner or machine interrupted it (recoverInterrupted); the runner keeps the count.
-  if ('interrupted' in job && !(Number.isInteger(job.interrupted) && job.interrupted >= 0)) issues.push('interrupted must be a count');
+  if ('interrupted' in job && !(Number.isInteger(job.interrupted) && job.interrupted >= 0))
+    issues.push('interrupted must be a count');
   // The file it makes: when that is there and current under the job's baseline (verified reuse), the job is done.
-  if ('output' in job && !(typeof job.output === 'string' && job.output.length > 0)) issues.push('output must name the file the job makes');
+  if ('output' in job && !(typeof job.output === 'string' && job.output.length > 0))
+    issues.push('output must name the file the job makes');
   if (job.format !== JOB_FORMAT) issues.push(`format must be '${JOB_FORMAT}'`);
   if (job.version !== 1) issues.push('version must be 1');
   if ('script' in job) {
     // A script job: a production tool of the repository (tools/shot/bake.mjs, review.mjs, ...) or a film's own script
     // under examples/, with its arguments: the steps of a film that are not one shot (a bake, an edit, review copies).
-    if (typeof job.script !== 'string' || !/^(tools|examples)\/[\w./-]+\.mjs$/.test(job.script) || job.script.includes('..'))
+    if (
+      typeof job.script !== 'string' ||
+      !/^(tools|examples)\/[\w./-]+\.mjs$/.test(job.script) ||
+      job.script.includes('..')
+    )
       issues.push('script must be the path of a .mjs file under tools/ or examples/ in the repository');
     if ('args' in job && !(Array.isArray(job.args) && job.args.every((a) => typeof a === 'string' && a.length < 4096)))
       issues.push('args must be a list of strings');
-    for (const key of Object.keys(job)) if (!['after', 'interrupted', 'output', 'format', 'version', 'script', 'args', 'baseline', 'submitted'].includes(key)) issues.push(`${key} is not a script job field`);
+    for (const key of Object.keys(job))
+      if (
+        !['after', 'interrupted', 'output', 'format', 'version', 'script', 'args', 'baseline', 'submitted'].includes(
+          key,
+        )
+      )
+        issues.push(`${key} is not a script job field`);
     return issues;
   }
   if ('film' in job) {
@@ -159,7 +174,21 @@ export function validateJob(job) {
     if ('audio' in job && (job.command !== 'assemble' || typeof job.audio !== 'string' || !/\.wav$/i.test(job.audio)))
       issues.push('audio must be a WAV path on an assemble job');
     if ('draft' in job && typeof job.draft !== 'boolean') issues.push('draft must be true or false');
-    const known = new Set(['after', 'interrupted', 'output', 'format', 'version', 'film', 'command', 'shots', 'block', 'audio', 'draft', 'baseline', 'submitted']);
+    const known = new Set([
+      'after',
+      'interrupted',
+      'output',
+      'format',
+      'version',
+      'film',
+      'command',
+      'shots',
+      'block',
+      'audio',
+      'draft',
+      'baseline',
+      'submitted',
+    ]);
     for (const key of Object.keys(job)) if (!known.has(key)) issues.push(`${key} is not a film job field`);
     return issues;
   }
@@ -176,7 +205,21 @@ export function validateJob(job) {
   if (job.once === true && job.production === true)
     issues.push('once and production: pick one (production renders once and checks its probes)');
   if ('encode' in job && typeof job.encode !== 'boolean') issues.push('encode must be true or false');
-  const known = new Set(['after', 'interrupted', 'output', 'format', 'version', 'shot', 'seconds', 'day', 'once', 'production', 'encode', 'baseline', 'submitted']);
+  const known = new Set([
+    'after',
+    'interrupted',
+    'output',
+    'format',
+    'version',
+    'shot',
+    'seconds',
+    'day',
+    'once',
+    'production',
+    'encode',
+    'baseline',
+    'submitted',
+  ]);
   for (const key of Object.keys(job)) if (!known.has(key)) issues.push(`${key} is not a job field`);
   return issues;
 }
@@ -240,7 +283,15 @@ function killTree(child) {
 export async function runJob(
   queue,
   name,
-  { repo, env = process.env, now = () => new Date(), limitMs = jobLimitMs, quietMs = jobQuietMs, signal, snapshot } = {},
+  {
+    repo,
+    env = process.env,
+    now = () => new Date(),
+    limitMs = jobLimitMs,
+    quietMs = jobQuietMs,
+    signal,
+    snapshot,
+  } = {},
 ) {
   if (signal?.aborted) return null;
   const dirs = Object.fromEntries(['running', 'done', 'failed', 'logs'].map((dir) => [dir, join(queue, dir)]));
@@ -276,26 +327,50 @@ export async function runJob(
     environment = null;
   if (snapshot) {
     if (!job.baseline)
-      return finish('failed', { name, job, error: 'a job must name its baseline commit (submit --baseline <sha>, or <jobs>/baselines/<film>.json)', started: started.toISOString() });
+      return finish('failed', {
+        name,
+        job,
+        error: 'a job must name its baseline commit (submit --baseline <sha>, or <jobs>/baselines/<film>.json)',
+        started: started.toISOString(),
+      });
     try {
       const made = await snapshot(job.baseline);
       ({ dir: cwd, environment = null } = typeof made === 'string' ? { dir: made } : made);
     } catch (error) {
-      return finish('failed', { name, job, error: `no snapshot of ${job.baseline}: ${error.message}`, started: started.toISOString() });
+      return finish('failed', {
+        name,
+        job,
+        error: `no snapshot of ${job.baseline}: ${error.message}`,
+        started: started.toISOString(),
+      });
     }
   }
   // Verified reuse: the file this job makes is there and current under its baseline (its inputs and the shot tool
   // unchanged in the job's code): done, never overwritten.
   if (job.output) {
     const reuse = await currentOutput(job.output, cwd);
-    if (reuse) return finish('done', { name, job, code: 0, skipped: `verified reuse: ${job.output} is current`, started: started.toISOString(), ended: now().toISOString() });
+    if (reuse)
+      return finish('done', {
+        name,
+        job,
+        code: 0,
+        skipped: `verified reuse: ${job.output} is current`,
+        started: started.toISOString(),
+        ended: now().toISOString(),
+      });
   }
   const log = join(dirs.logs, `${base}.log`),
     fd = openSync(log, 'a');
   const child = spawn(process.execPath, jobArguments(job), {
     cwd,
     // The commit and environment the job runs on, for its records (film.mjs runOn): a cut refuses mixed baselines.
-    env: job.baseline ? { ...env, MARGO_BASELINE: job.baseline, ...(environment ? { MARGO_ENVIRONMENT: JSON.stringify(environment) } : {}) } : env,
+    env: job.baseline
+      ? {
+          ...env,
+          MARGO_BASELINE: job.baseline,
+          ...(environment ? { MARGO_ENVIRONMENT: JSON.stringify(environment) } : {}),
+        }
+      : env,
     stdio: ['ignore', fd, fd],
     detached: process.platform !== 'win32',
     windowsHide: true,
@@ -311,19 +386,22 @@ export async function runJob(
     seen = -1,
     lastGrowth = Date.now();
   const quiet = quietMs(job);
-  const watchdog = setInterval(() => {
-    let size = seen;
-    try {
-      size = statSync(log).size;
-    } catch {}
-    if (size !== seen) {
-      seen = size;
-      lastGrowth = Date.now();
-    } else if (Date.now() - lastGrowth >= quiet) {
-      hung = true;
-      killTree(child);
-    }
-  }, Math.max(50, Math.min(60_000, Math.floor(quiet / 4))));
+  const watchdog = setInterval(
+    () => {
+      let size = seen;
+      try {
+        size = statSync(log).size;
+      } catch {}
+      if (size !== seen) {
+        seen = size;
+        lastGrowth = Date.now();
+      } else if (Date.now() - lastGrowth >= quiet) {
+        hung = true;
+        killTree(child);
+      }
+    },
+    Math.max(50, Math.min(60_000, Math.floor(quiet / 4))),
+  );
   let stopped = false;
   const stop = () => {
     stopped = true;
@@ -345,7 +423,9 @@ export async function runJob(
       job,
       code,
       timedOut,
-      ...(hung ? { hung: true, error: `hung: its log gained nothing for ${Math.round(quiet / 60_000)} min, so it was ended` } : {}),
+      ...(hung
+        ? { hung: true, error: `hung: its log gained nothing for ${Math.round(quiet / 60_000)} min, so it was ended` }
+        : {}),
       started: started.toISOString(),
       ended: ended.toISOString(),
       minutes: Math.round(((ended - started) / 60_000) * 100) / 100,
@@ -378,12 +458,17 @@ export function recoverInterrupted(queue, { log = () => {} } = {}) {
       interrupted = (job.interrupted ?? 0) + 1;
     if (interrupted > MAX_INTERRUPTIONS) {
       mkdirSync(join(queue, 'failed'), { recursive: true });
-      writeFileSync(join(queue, 'failed', name), JSON.stringify({ name, job, error: `interrupted ${interrupted - 1} times; not resumed again` }, null, 2) + '\n');
+      writeFileSync(
+        join(queue, 'failed', name),
+        JSON.stringify({ name, job, error: `interrupted ${interrupted - 1} times; not resumed again` }, null, 2) + '\n',
+      );
     } else {
       writeFileSync(join(queue, `.${name}`), JSON.stringify({ ...job, interrupted }, null, 2) + '\n');
       renameSync(join(queue, `.${name}`), join(queue, name));
       recovered.push(name);
-      log(`${new Date().toISOString()} ${name} was interrupted (its runner ended mid-job): queued to run again (${interrupted} of ${MAX_INTERRUPTIONS})`);
+      log(
+        `${new Date().toISOString()} ${name} was interrupted (its runner ended mid-job): queued to run again (${interrupted} of ${MAX_INTERRUPTIONS})`,
+      );
     }
     rmSync(from, { force: true });
   }
@@ -404,7 +489,11 @@ export function dependencyState(queue, job) {
     else if (existsSync(join(queue, file)) || existsSync(join(queue, 'running', file))) waiting.push(dep);
     else blocked.push(`${dep} (never submitted)`);
   }
-  return blocked.length ? { state: 'blocked', on: blocked } : waiting.length ? { state: 'wait', on: waiting } : { state: 'ready', on: [] };
+  return blocked.length
+    ? { state: 'blocked', on: blocked }
+    : waiting.length
+      ? { state: 'wait', on: waiting }
+      : { state: 'ready', on: [] };
 }
 
 /** Whether `output` is there and current under the code in `cwd`: its `<output>.inputs.json` matches (film.mjs staleFootage). */
@@ -414,7 +503,11 @@ export async function currentOutput(output, cwd) {
   // The library the page server serves for this checkout, not only an explicit MARGO_ASSET_LIBRARY (vite.config.mjs).
   const { assetLibraryRoot } = await import('../../vite.config.mjs');
   const library = assetLibraryRoot(process.env, cwd);
-  const stale = staleFootage(new Map([['output', output]]), (paths) => hashInputs(paths, { root: cwd, library }), toolStamp(join(cwd, 'tools', 'shot')));
+  const stale = staleFootage(
+    new Map([['output', output]]),
+    (paths) => hashInputs(paths, { root: cwd, library }),
+    toolStamp(join(cwd, 'tools', 'shot')),
+  );
   return stale.length === 0;
 }
 
@@ -500,7 +593,10 @@ export async function runQueue({
         if (deps.state === 'wait') continue;
         if (deps.state === 'blocked') {
           mkdirSync(join(queue, 'notrun'), { recursive: true });
-          writeFileSync(join(queue, 'notrun', name), JSON.stringify({ name, job: queued, notRun: true, blockedBy: deps.on }, null, 2) + '\n');
+          writeFileSync(
+            join(queue, 'notrun', name),
+            JSON.stringify({ name, job: queued, notRun: true, blockedBy: deps.on }, null, 2) + '\n',
+          );
           rmSync(join(queue, name), { force: true });
           log(`${new Date().toISOString()} ${name}: NOT RUN, blocked by ${deps.on.join(', ')}`);
           continue;
@@ -513,7 +609,9 @@ export async function runQueue({
           state: 'idle',
           job: null,
           since: new Date().toISOString(),
-          last: record ? { name, code: record.code ?? null, minutes: record.minutes ?? null, ended: record.ended ?? null } : status.last,
+          last: record
+            ? { name, code: record.code ?? null, minutes: record.minutes ?? null, ended: record.ended ?? null }
+            : status.last,
         });
         if (record)
           log(
@@ -550,11 +648,16 @@ export async function runQueue({
  */
 export function writeJob(folder, job, { name, baseline, film } = {}) {
   const pinned = job.baseline ?? baseline ?? (film ? readBaseline(folder, film)?.commit : undefined);
-  const stamped = { ...job, ...(pinned ? { baseline: pinned } : {}), submitted: job.submitted ?? new Date().toISOString() };
+  const stamped = {
+    ...job,
+    ...(pinned ? { baseline: pinned } : {}),
+    submitted: job.submitted ?? new Date().toISOString(),
+  };
   const issues = validateJob(stamped);
   if (issues.length) throw new TypeError(`Invalid job: ${issues.join('; ')}`);
   const what = (stamped.shot ?? stamped.film ?? stamped.script).replace(/^.*[\\/]/, '').replace(/\.(json|mjs)$/, '');
-  const file = name ?? `${stamped.submitted.replace(/[-:.]/g, '').replace('T', '-').slice(0, 18)}-${what}-${randomUUID()}.json`;
+  const file =
+    name ?? `${stamped.submitted.replace(/[-:.]/g, '').replace('T', '-').slice(0, 18)}-${what}-${randomUUID()}.json`;
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, `.${file}`), JSON.stringify(stamped, null, 2) + '\n');
   renameSync(join(folder, `.${file}`), join(folder, file));
@@ -567,7 +670,22 @@ export function writeJob(folder, job, { name, baseline, film } = {}) {
  */
 export function submit(
   shot,
-  { seconds, day, once, production, encode, film, command, shots, block, audio, draft, host = 'dev', remote, env = process.env } = {},
+  {
+    seconds,
+    day,
+    once,
+    production,
+    encode,
+    film,
+    command,
+    shots,
+    block,
+    audio,
+    draft,
+    host = 'dev',
+    remote,
+    env = process.env,
+  } = {},
 ) {
   remote ??= env[REMOTE_QUEUE_VARIABLE];
   if (typeof remote !== 'string' || !remote)
@@ -664,8 +782,26 @@ async function main() {
       // A queue folder this machine reaches (the NAS job folder): no SSH.
       const path = positionals[0].replace(/\\/g, '/');
       const job = values.film
-        ? { format: JOB_FORMAT, version: 1, film: path, command: values.command ?? 'render', ...(values.shots ? { shots: values.shots.split(',') } : {}), ...(values.block !== undefined ? { block: Number(values.block) } : {}), ...(values.audio !== undefined ? { audio: values.audio } : {}), ...(values.draft ? { draft: true } : {}) }
-        : { format: JOB_FORMAT, version: 1, shot: path, ...(values.seconds !== undefined ? { seconds: Number(values.seconds) } : {}), ...(values.day ? { day: values.day } : {}), ...(values.once ? { once: true } : {}), ...(values.production ? { production: true } : {}), ...(values.encode ? { encode: true } : {}) };
+        ? {
+            format: JOB_FORMAT,
+            version: 1,
+            film: path,
+            command: values.command ?? 'render',
+            ...(values.shots ? { shots: values.shots.split(',') } : {}),
+            ...(values.block !== undefined ? { block: Number(values.block) } : {}),
+            ...(values.audio !== undefined ? { audio: values.audio } : {}),
+            ...(values.draft ? { draft: true } : {}),
+          }
+        : {
+            format: JOB_FORMAT,
+            version: 1,
+            shot: path,
+            ...(values.seconds !== undefined ? { seconds: Number(values.seconds) } : {}),
+            ...(values.day ? { day: values.day } : {}),
+            ...(values.once ? { once: true } : {}),
+            ...(values.production ? { production: true } : {}),
+            ...(values.encode ? { encode: true } : {}),
+          };
       const file = writeJob(resolve(values.to), job, { baseline: values.baseline, film: values['film-name'] });
       console.log(`queued ${file} in ${values.to}; outcome in done/ or failed/, log in logs/`);
     } else if (command === 'submit' && positionals.length === 1) {

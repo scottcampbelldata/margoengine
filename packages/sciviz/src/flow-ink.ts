@@ -97,7 +97,7 @@ interface Resolved {
   range: readonly [number, number] | undefined;
   color: [number, number, number];
   tint: [string, number] | undefined;
-  pulse: Required<Omit<FlowInkPulse, 'highlight'>> & { highlight: string } | undefined;
+  pulse: (Required<Omit<FlowInkPulse, 'highlight'>> & { highlight: string }) | undefined;
 }
 
 function resolve(options: FlowInkOptions): Resolved {
@@ -132,8 +132,10 @@ function resolve(options: FlowInkOptions): Resolved {
   };
   if (pulse) {
     if (!positive(pulse.length) || !positive(pulse.gap)) fail('Flow ink pulse length and gap must be positive');
-    if (!Number.isFinite(pulse.speed) || !Number.isFinite(pulse.speedPerValue)) fail('Flow ink pulse speeds must be finite');
-    if (!Number.isInteger(pulse.bands) || pulse.bands < 1 || pulse.bands > 32) fail('Flow ink pulse bands must be 1 to 32');
+    if (!Number.isFinite(pulse.speed) || !Number.isFinite(pulse.speedPerValue))
+      fail('Flow ink pulse speeds must be finite');
+    if (!Number.isInteger(pulse.bands) || pulse.bands < 1 || pulse.bands > 32)
+      fail('Flow ink pulse bands must be 1 to 32');
     if (!unit(pulse.opacity) || !unit(pulse.amount)) fail('Flow ink pulse opacity and amount must lie in 0 to 1');
     hex(pulse.highlight, 'Flow ink pulse highlight');
   }
@@ -165,7 +167,8 @@ function runs(stroke: FlowInkStroke, index: number): Polyline[] {
   const stride = stroke?.stride ?? 3,
     p = stroke?.positions;
   if (stride !== 3 && stride !== 4) fail('Flow ink stroke stride must be 3 or 4');
-  if (!p || typeof p.length !== 'number' || p.length % stride) fail(`Flow ink stroke ${index} needs ${stride} numbers per point`);
+  if (!p || typeof p.length !== 'number' || p.length % stride)
+    fail(`Flow ink stroke ${index} needs ${stride} numbers per point`);
   const count = p.length / stride,
     values = stroke.values;
   if (values !== undefined && (typeof values?.length !== 'number' || values.length !== count))
@@ -221,8 +224,7 @@ export function flowInkDraws(strokes: readonly FlowInkStroke[], options: FlowInk
     hi = fixed?.[1] ?? -Infinity;
   if (!fixed)
     for (const stroke of all)
-      for (const run of stroke)
-        for (const v of run.values ?? []) (lo = Math.min(lo, v)), (hi = Math.max(hi, v));
+      for (const run of stroke) for (const v of run.values ?? []) (lo = Math.min(lo, v)), (hi = Math.max(hi, v));
   if (!(lo <= hi)) (lo = 0), (hi = 1);
   const tinted = tint ? blend(tint[0], tint[1]) : null;
   const lit = pulse && pulse.amount > 0 ? blend(pulse.highlight, pulse.amount) : null;
@@ -233,7 +235,9 @@ export function flowInkDraws(strokes: readonly FlowInkStroke[], options: FlowInk
     out[at + 3] = 1;
   };
   const steady = { positions: [] as number[], colors: [] as number[] };
-  const bands = pulse ? Array.from({ length: pulse.bands }, () => ({ positions: [] as number[], colors: [] as number[] })) : [];
+  const bands = pulse
+    ? Array.from({ length: pulse.bands }, () => ({ positions: [] as number[], colors: [] as number[] }))
+    : [];
   const rgba = new Float32Array(8);
   const period = pulse ? pulse.length + pulse.gap : 0;
   all.forEach((stroke, index) => {
@@ -241,7 +245,9 @@ export function flowInkDraws(strokes: readonly FlowInkStroke[], options: FlowInk
       n = 0;
     for (const run of stroke) for (const v of run.values ?? []) (sum += v), n++;
     const mean = n ? sum / n : lo;
-    const band = pulse ? Math.min(pulse.bands - 1, Math.max(0, Math.floor(((mean - lo) / (hi - lo || 1)) * pulse.bands))) : 0;
+    const band = pulse
+      ? Math.min(pulse.bands - 1, Math.max(0, Math.floor(((mean - lo) / (hi - lo || 1)) * pulse.bands)))
+      : 0;
     const target = bands[band];
     if (target && stroke.length) {
       // The spacer: one invisible segment whose length sets this stroke's phase within the dash period.
@@ -339,7 +345,8 @@ export class FlowInk {
       if (draw.speed === null)
         for (let i = 0; i < draw.positions.length; i += 3)
           for (let c = 0; c < 3; c++)
-            (b[2 * c] = Math.min(b[2 * c], draw.positions[i + c])), (b[2 * c + 1] = Math.max(b[2 * c + 1], draw.positions[i + c]));
+            (b[2 * c] = Math.min(b[2 * c], draw.positions[i + c])),
+              (b[2 * c + 1] = Math.max(b[2 * c + 1], draw.positions[i + c]));
       const line = this.#lines.add(
         new this.#Line({
           mode: 'segments',

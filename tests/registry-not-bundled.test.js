@@ -34,8 +34,12 @@ test('no package bundle but math carries its own copy of the registry', () => {
 });
 
 test('two package bundles that use the registry load in one process', () => {
-  const script = "await import('@margoengine/gltf/physics'); await import('@margoengine/studio'); await import('@margoengine/scatter/contact-check'); console.log('LOADED');";
-  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 120_000 });
+  const script =
+    "await import('@margoengine/gltf/physics'); await import('@margoengine/studio'); await import('@margoengine/scatter/contact-check'); console.log('LOADED');";
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    encoding: 'utf8',
+    timeout: 120_000,
+  });
   assert.equal(run.error, undefined);
   assert.equal(run.signal, null);
   assert.equal(run.status, 0, run.stderr);

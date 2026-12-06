@@ -10,10 +10,7 @@ export function hash1(n) {
   x = u32((x >>> 22) ^ x);
   return x / 4294967295;
 }
-export const hash3 = (x, y, z) =>
-  hash1(
-    u32(mul(u32(x), 73856093) ^ mul(u32(y), 19349663) ^ mul(u32(z), 83492791)),
-  );
+export const hash3 = (x, y, z) => hash1(u32(mul(u32(x), 73856093) ^ mul(u32(y), 19349663) ^ mul(u32(z), 83492791)));
 const mix = (a, b, t) => a + (b - a) * t;
 export function vnoise3(x, y, z) {
   const ix = Math.floor(x),
@@ -26,16 +23,8 @@ export function vnoise3(x, y, z) {
     sy = fy * fy * (3 - 2 * fy),
     sz = fz * fz * (3 - 2 * fz);
   const h = (i, j, k) => hash3(ix + i, iy + j, iz + k);
-  const a = mix(
-    mix(h(0, 0, 0), h(1, 0, 0), sx),
-    mix(h(0, 1, 0), h(1, 1, 0), sx),
-    sy,
-  );
-  const b = mix(
-    mix(h(0, 0, 1), h(1, 0, 1), sx),
-    mix(h(0, 1, 1), h(1, 1, 1), sx),
-    sy,
-  );
+  const a = mix(mix(h(0, 0, 0), h(1, 0, 0), sx), mix(h(0, 1, 0), h(1, 1, 0), sx), sy);
+  const b = mix(mix(h(0, 0, 1), h(1, 0, 1), sx), mix(h(0, 1, 1), h(1, 1, 1), sx), sy);
   return mix(a, b, sz);
 }
 export function vnoise1(v) {
@@ -65,23 +54,14 @@ export const FOOT_DEPTH = [0.5, 1.0];
 export function mccaffrey(h) {
   if (h <= 0.4) return 1;
   const z = h * 0.2;
-  return Math.min(
-    1,
-    z <= 0.2 ? (1.9 / 6.8) ** 2 / z : (1.1 / 6.8) ** 2 * z ** (-5 / 3),
-  );
+  return Math.min(1, z <= 0.2 ? (1.9 / 6.8) ** 2 / z : (1.1 / 6.8) ** 2 * z ** (-5 / 3));
 }
 /**
  * The uniforms `zone()` reads for an upright surface flame of length `L` (m) and footprint `fp` (m) at time `time` (s),
  * as Flame writes them with the default look (size, tongues, flicker 1) and seed `seed`, leaning `lean` ([x, z] metres
  * across per metre up, the shader's shape.z and shape.w; q stays the point before the lean).
  */
-export function surfaceFlame({
-  L = 8,
-  fp = [14, 8],
-  time = 0,
-  seed = 0,
-  lean = [0, 0],
-} = {}) {
+export function surfaceFlame({ L = 8, fp = [14, 8], time = 0, seed = 0, lean = [0, 0] } = {}) {
   const rise = 0.5 * Math.sqrt(9.81 * L),
     a = fp[0] * fp[1],
     diameter = Math.sqrt((4 * a) / Math.PI),
@@ -112,11 +92,7 @@ export function flowFrame(q, lean, rise) {
     a = [lx / n, 1 / n, lz / n],
     m = Math.hypot(1, lx),
     b1 = [1 / m, -lx / m, 0],
-    b2 = [
-      b1[1] * a[2] - b1[2] * a[1],
-      b1[2] * a[0] - b1[0] * a[2],
-      b1[0] * a[1] - b1[1] * a[0],
-    ],
+    b2 = [b1[1] * a[2] - b1[2] * a[1], b1[2] * a[0] - b1[0] * a[2], b1[0] * a[1] - b1[1] * a[0]],
     w = [q[0] + lx * q[1], q[1], q[2] + lz * q[1]],
     dot = (x, y) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
   return [dot(w, b1), dot(w, a) - n * rise, dot(w, b2)];
@@ -135,29 +111,15 @@ export function zone(q, u, heatOf) {
     0.6 *
       smoothstep(0.5 * L, 2 * L, Math.max(u.sx, u.sy)) *
       (vnoise1(along / (0.8 * L) + 3.7 * u.seed + 0.15 * u.f * u.time) - 0.5);
-  const puff = Math.sin(
-    2 *
-      Math.PI *
-      (u.f * u.time - q[1] / u.wave + vnoise1(along / u.diameter + u.seed)),
-  );
+  const puff = Math.sin(2 * Math.PI * (u.f * u.time - q[1] / u.wave + vnoise1(along / u.diameter + u.seed)));
   const taper = Math.pow(clamp(1 - h / 1.35, 0, 1), 0.6);
   const narrow = Math.min(u.sx, u.sy) + 0.12 * L;
-  const ex = Math.max(
-      u.sx + 0.12 * L - narrow * (1 - taper) - 0.2 * L * smoothstep(0, 1.3, h),
-      0,
-    ),
-    ez = Math.max(
-      u.sy + 0.12 * L - narrow * (1 - taper) - 0.2 * L * smoothstep(0, 1.3, h),
-      0,
-    );
+  const ex = Math.max(u.sx + 0.12 * L - narrow * (1 - taper) - 0.2 * L * smoothstep(0, 1.3, h), 0),
+    ez = Math.max(u.sy + 0.12 * L - narrow * (1 - taper) - 0.2 * L * smoothstep(0, 1.3, h), 0);
   const dx = Math.abs(q[0]) - ex,
     dz = Math.abs(q[2]) - ez;
   let inner =
-    -(
-      Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) +
-      Math.min(Math.max(dx, dz), 0)
-    ) /
-    (0.35 * L + 0.5 * narrow);
+    -(Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) + Math.min(Math.max(dx, dz), 0)) / (0.35 * L + 0.5 * narrow);
   inner += 0.3 * u.flicker * puff * smoothstep(0.1, 0.9, h);
   if (inner < -1.2) return { density: 0, heat: 0, v: -9, h };
   const s = u.s,
@@ -174,8 +136,7 @@ export function zone(q, u, heatOf) {
     const w = [p[0] * 4 + 2 * wx, p[1] * 1.4, p[2] * 4 + 2 * wz];
     v +=
       (0.24 * (vnoise3(w[0], w[1], w[2]) - 0.5) +
-        0.14 *
-          (vnoise3(w[0] * 2 + 7.3, w[1] * 2 + 1.1, w[2] * 2 + 3.9) - 0.5)) *
+        0.14 * (vnoise3(w[0] * 2 + 7.3, w[1] * 2 + 1.1, w[2] * 2 + 3.9) - 0.5)) *
       2 *
       smoothstep(0, 0.6, h + 0.2);
   }
@@ -199,9 +160,7 @@ export function zone(q, u, heatOf) {
         (1 -
           smoothstep(0.4, 0.8, Math.min(u.sx, u.sy) / Math.max(u.sx, u.sy)) *
             smoothstep(FOOT_DEPTH[0] * lam, FOOT_DEPTH[1] * lam, Math.min(edx, edz)));
-  const density =
-    smoothstep(0, 0.03, v) *
-    smoothstep(0, 0.08, h + 0.3 * (n - 0.5) - lift * trough);
+  const density = smoothstep(0, 0.03, v) * smoothstep(0, 0.08, h + 0.3 * (n - 0.5) - lift * trough);
   const skin =
     0.57 * vnoise3(p[0] + 41.3, p[1] + 5.9, p[2] + 23.7) +
     0.29 * vnoise3(p[0] * 2.03 + 8.1, p[1] * 2.03 + 29.3, p[2] * 2.03 + 3.3) +
@@ -210,10 +169,7 @@ export function zone(q, u, heatOf) {
   const heat = heatOf
     ? heatOf(fields)
     : clamp(
-        2 * v +
-          0.55 -
-          1.56 * (1 - mccaffrey(h)) +
-          spread * mccaffrey(h) * (smoothstep(0.3, 0.7, skin) - 0.5) * 2,
+        2 * v + 0.55 - 1.56 * (1 - mccaffrey(h)) + spread * mccaffrey(h) * (smoothstep(0.3, 0.7, skin) - 0.5) * 2,
         0,
         1,
       );
@@ -226,20 +182,13 @@ export const rampKelvin = (x, edge = 1000, core = 2200, cooling = 1.2) =>
  * Where rays from a camera at `eye` (looking along -z at the flame's middle) first meet the flame: the heat there, for
  * an n by n grid of rays over the flame's face, marched in `step`-metre steps with a bisection to the surface.
  */
-export function skinSamples(
-  u,
-  { n = 48, eye = [0, 0.5 * u.L, 40], step = 0.05, heatOf } = {},
-) {
+export function skinSamples(u, { n = 48, eye = [0, 0.5 * u.L, 40], step = 0.05, heatOf } = {}) {
   const out = [];
   const top = 1.6 * u.L,
     wide = u.sx + 0.4 * u.L;
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
-      const target = [
-        -wide + (2 * wide * (i + 0.5)) / n,
-        (top * (j + 0.5)) / n,
-        0,
-      ];
+      const target = [-wide + (2 * wide * (i + 0.5)) / n, (top * (j + 0.5)) / n, 0];
       const d = [target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]],
         len = Math.hypot(...d);
       for (let k = 0; k < 3; k++) d[k] /= len;
@@ -247,11 +196,7 @@ export function skinSamples(
         t1 = len + (u.sy + 0.4 * u.L) / Math.abs(d[2]);
       let last = t0;
       for (let t = t0; t < t1; t += step) {
-        const at = (s) => [
-          eye[0] + d[0] * s,
-          eye[1] + d[1] * s,
-          eye[2] + d[2] * s,
-        ];
+        const at = (s) => [eye[0] + d[0] * s, eye[1] + d[1] * s, eye[2] + d[2] * s];
         const q = at(t);
         if (q[1] < 0) break;
         if (zone(q, u, heatOf).density > 0) {
@@ -271,8 +216,7 @@ export function skinSamples(
           for (let s = b; s < t1 && trans > 0.004; s += step) {
             const y = zone(at(s), u, heatOf);
             if (at(s)[1] < 0) break;
-            const a =
-              1 - Math.exp(-y.density * (0.2 + 0.8 * y.heat) * 2.5 * step);
+            const a = 1 - Math.exp(-y.density * (0.2 + 0.8 * y.heat) * 2.5 * step);
             seen += trans * a * y.heat;
             weight += trans * a;
             trans *= 1 - a;

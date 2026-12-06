@@ -378,7 +378,9 @@ export class Joint2D {
   }
   private get limited(): boolean {
     if (this.type !== 'revolute' && this.type !== 'prismatic' && this.type !== 'wheel' && this.type !== 'distance')
-      throw new TypeError('Only revolute, prismatic, wheel and distance joints have limits and motors; use one of those types.');
+      throw new TypeError(
+        'Only revolute, prismatic, wheel and distance joints have limits and motors; use one of those types.',
+      );
     if (this.removed) throw new MargoError('state', 'Joint2D was removed; add a new joint with Physics2D.addJoint.');
     return true;
   }

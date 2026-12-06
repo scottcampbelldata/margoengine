@@ -98,8 +98,8 @@ test('no built package carries a copy of a package it declares', () => {
 });
 
 test('creative keeps the optional planet image decoder in its owning package', () => {
-  const built = files(resolve(root, 'packages/creative/dist'), name => name.endsWith('.js'));
+  const built = files(resolve(root, 'packages/creative/dist'), (name) => name.endsWith('.js'));
   assert.ok(built.length, 'build creative first');
-  const imports = built.flatMap(file => [...runtimeSpecifiers(readFileSync(file, 'utf8'), file)]);
+  const imports = built.flatMap((file) => [...runtimeSpecifiers(readFileSync(file, 'utf8'), file)]);
   assert.ok(imports.includes('@margoengine/decoders/image'), 'the planet must import the public decoder entry');
 });

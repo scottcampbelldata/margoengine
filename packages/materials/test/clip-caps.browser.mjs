@@ -45,7 +45,10 @@ function rectangle(im, rgb, depth, [y0, y1], [z0, z1], label) {
     edge = (right - left + bottom - top) * 2;
   assert.equal(wrongIn, 0, `${label}: pixels inside the section without the cap`);
   assert.equal(wrongOut, 0, `${label}: cap pixels outside the section`);
-  assert.ok(Math.abs(count - area) <= edge / 2, `${label}: ${count} cap pixels against ${area.toFixed(0)} (edge ${edge.toFixed(0)})`);
+  assert.ok(
+    Math.abs(count - area) <= edge / 2,
+    `${label}: ${count} cap pixels against ${area.toFixed(0)} (edge ${edge.toFixed(0)})`,
+  );
   return { count, area };
 }
 const count = (im, rgb) => {

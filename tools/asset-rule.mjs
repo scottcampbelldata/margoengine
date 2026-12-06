@@ -36,7 +36,8 @@ export async function readDocument(file) {
  * covers (and each declared exception no finding matches), and the inputs that could not be checked, with the reason.
  */
 export async function checkAssetRule(inputs) {
-  const findings = [], unchecked = [];
+  const findings = [],
+    unchecked = [];
   if (!inputs.length) unchecked.push({ input: '(none)', reason: 'no file or asset folder given' });
   for (const input of inputs) {
     try {
@@ -45,16 +46,25 @@ export async function checkAssetRule(inputs) {
         continue;
       }
       const manifest = parseAssetManifest(JSON.parse(await readFile(join(input, 'asset.json'), 'utf8')), input);
-      const declared = manifest.exceptions ?? [], used = new Set();
+      const declared = manifest.exceptions ?? [],
+        used = new Set();
       for (const part of manifest.parts)
         for (const f of assetRuleFindings(await readDocument(part))) {
-          const e = declared.find((x) => x.code === f.code && (x.node ?? f.node) === f.node && (x.what ?? f.what) === f.what);
+          const e = declared.find(
+            (x) => x.code === f.code && (x.node ?? f.node) === f.node && (x.what ?? f.what) === f.what,
+          );
           if (e) used.add(e);
           else findings.push({ input: part, ...f });
         }
       for (const e of declared)
         if (!used.has(e))
-          findings.push({ input, code: 'asset-stale-exception', node: e.node ?? '*', what: e.what ?? '*', message: `the declared exception ${e.code} (${e.gap}) matches nothing; remove it` });
+          findings.push({
+            input,
+            code: 'asset-stale-exception',
+            node: e.node ?? '*',
+            what: e.what ?? '*',
+            message: `the declared exception ${e.code} (${e.gap}) matches nothing; remove it`,
+          });
     } catch (error) {
       unchecked.push({ input, reason: error?.message ?? String(error) });
     }

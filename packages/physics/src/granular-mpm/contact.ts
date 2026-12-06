@@ -94,7 +94,8 @@ export function hullPlanes(points: ArrayLike<number>): { planes: number[]; centr
     // + 0 turns a negative zero into zero, so a box face's normal has the bits of the box contact's.
     const normal: Vec3 = [n[0]! / length + 0, n[1]! / length + 0, n[2]! / length + 0];
     let offset = -Infinity;
-    for (const i of face) offset = Math.max(offset, normal[0] * local[i]![0] + normal[1] * local[i]![1] + normal[2] * local[i]![2]);
+    for (const i of face)
+      offset = Math.max(offset, normal[0] * local[i]![0] + normal[1] * local[i]![1] + normal[2] * local[i]![2]);
     let axis = 0;
     for (let k = 1; k < 3; k++) if (Math.abs(normal[k]!) > Math.abs(normal[axis]!)) axis = k;
     return { key: 2 * axis + (normal[axis]! < 0 ? 1 : 0), plane: [...normal, offset] };
@@ -119,7 +120,8 @@ export function convexSlices(
 ): number[][] {
   if (!Number.isInteger(count) || count < 1) throw granularMpmError('Choose a whole positive number of slices.');
   const vertices = positions.length / 3;
-  if (!Number.isInteger(vertices) || indices.length % 3) throw granularMpmError('Pass x, y, z positions and triangles.');
+  if (!Number.isInteger(vertices) || indices.length % 3)
+    throw granularMpmError('Pass x, y, z positions and triangles.');
   let low = Infinity,
     high = -Infinity;
   for (let i = 0; i < vertices; i++) {
@@ -199,7 +201,8 @@ export class GranularContacts {
       } else if (kind === 1) {
         finite(contact.halfExtents!, 3, 'box half extents');
         half = contact.halfExtents!.map((v) => positive(v, 'half extent')) as unknown as Vec3;
-      } else half = [positive(contact.radius, 'radius'), kind === 2 ? positive(contact.halfLength, 'half length') : 0, 0];
+      } else
+        half = [positive(contact.radius, 'radius'), kind === 2 ? positive(contact.halfLength, 'half length') : 0, 0];
       const given = contact.offset ?? [0, 0, 0];
       finite(given, 3, 'contact offset');
       const rotation = contact.rotation ?? [0, 0, 0, 1];

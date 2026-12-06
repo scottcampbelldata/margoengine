@@ -1,10 +1,5 @@
 import { RealFft2 } from '@margoengine/math/fft';
-import {
-  ProjectedWakeSource,
-  SUBMERGED_WAKE_WORDS,
-  type WakeSourceGrid,
-  wakePatch,
-} from '../sea/submerged-wake.js';
+import { ProjectedWakeSource, SUBMERGED_WAKE_WORDS, type WakeSourceGrid, wakePatch } from '../sea/submerged-wake.js';
 import { hullError } from './errors.js';
 
 /** The receiving WakeSolver's grid, as in its `WakeParams`. */

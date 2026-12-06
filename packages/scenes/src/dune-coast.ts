@@ -612,8 +612,19 @@ export function attach(engine: EngineKernel, settings: DuneCoastSettings = {}): 
       period = (wavelength: number) => Math.sqrt((2 * Math.PI * wavelength) / 9.81),
       spectrum = sumSpectra(
         grid(),
-        jonswap({ height: height(waves.slice(0, 2)), period: period(72), direction: Math.atan2(0.24, -0.97), spread: { s: 25 } }, grid()),
-        jonswap({ height: height(waves.slice(2)), period: period(11), direction: Math.atan2(windDir[1], windDir[0]) }, grid()),
+        jonswap(
+          {
+            height: height(waves.slice(0, 2)),
+            period: period(72),
+            direction: Math.atan2(0.24, -0.97),
+            spread: { s: 25 },
+          },
+          grid(),
+        ),
+        jonswap(
+          { height: height(waves.slice(2)), period: period(11), direction: Math.atan2(windDir[1], windDir[0]) },
+          grid(),
+        ),
       );
     water = Water.attach(engine, {
       size: [1200, 1200],

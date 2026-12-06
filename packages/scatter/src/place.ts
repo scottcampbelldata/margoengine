@@ -95,7 +95,9 @@ export function scatterPlacements(options: ScatterPlaceOptions, ground: ScatterP
     alignToGround = 0,
   } = options;
   if (options.follow || options.thinning)
-    throw new RangeError('scatterPlacements: a follow or thinning scatter places from the camera or the GPU; leave them out.');
+    throw new RangeError(
+      'scatterPlacements: a follow or thinning scatter places from the camera or the GPU; leave them out.',
+    );
   const exclusions = options.exclusions ?? [],
     segments = pathSegments(options.paths ?? []);
   validateExclusions(exclusions);
@@ -113,7 +115,12 @@ export function scatterPlacements(options: ScatterPlaceOptions, ground: ScatterP
     cosSlope = f32(Math.cos((maxSlope * Math.PI) / 180)),
     reach = (options.reach ?? 0) * (options.wind ? 2 : 1),
     bounds = options.bounds,
-    clearings = (options.clearings ?? []).map((c) => [c.center[0], c.center[1], c.radius, c.inside ? -Math.max(c.falloff ?? 0, 1e-6) : (c.falloff ?? 0)]),
+    clearings = (options.clearings ?? []).map((c) => [
+      c.center[0],
+      c.center[1],
+      c.radius,
+      c.inside ? -Math.max(c.falloff ?? 0, 1e-6) : (c.falloff ?? 0),
+    ]),
     clumps = options.clumps,
     floats = new Float32Array(8),
     out: number[] = [],
@@ -194,7 +201,10 @@ export function scatterPlacements(options: ScatterPlaceOptions, ground: ScatterP
           (second ? 0.35 : 0.65) *
           lerp(lerp(hash(x0 ^ y0), hash(x1 ^ y0), ux), lerp(hash(x0 ^ y1), hash(x1 ^ y1), ux), uz);
       }
-      if (hash((Math.imul(k, 7) + 6) ^ 0x5f356495) >= Math.min(1, Math.max(0, (clumps.cover - clump) / (clumps.edge ?? 0.2) + 0.5)))
+      if (
+        hash((Math.imul(k, 7) + 6) ^ 0x5f356495) >=
+        Math.min(1, Math.max(0, (clumps.cover - clump) / (clumps.edge ?? 0.2) + 0.5))
+      )
         continue;
     }
     const qx = Math.round((n[0] * 0.5 + 0.5) * 4095),

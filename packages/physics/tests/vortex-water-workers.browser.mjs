@@ -110,7 +110,10 @@ try {
       assert.equal(latest.pressureSamples, 4 * latest.wetCells);
       assert.equal(latest.pairedRadiusLanes, latest.pressureSamples);
       assert.equal(latest.windSamples, latest.wetCells);
-      assert.deepEqual(latest.workers.map(({ cells }) => cells), [61, 62, 62, 62]);
+      assert.deepEqual(
+        latest.workers.map(({ cells }) => cells),
+        [61, 62, 62, 62],
+      );
       assert.ok(latest.workers.every(({ cells, wetCells }) => wetCells > 0 && wetCells < cells));
       console.log('ATMO-05 packaged natural vortex water forcing', state.snapshot.hash, latest);
     } finally {

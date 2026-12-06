@@ -14,8 +14,20 @@ test('scatterCullShader: no clearings and no clumps leave the text as it was', (
 test('scatterCullShader: clearings read their rows after the exclusions and path segments', () => {
   const code = scatterCullShader({
     exclusions: [[0, 0, 1, 1]],
-    paths: [{ points: [[0, 0], [1, 0], [2, 0]], width: 1 }],
-    clearings: [{ center: [3, 4], radius: 1, falloff: 2 }, { center: [5, 6], radius: 0.5 }],
+    paths: [
+      {
+        points: [
+          [0, 0],
+          [1, 0],
+          [2, 0],
+        ],
+        width: 1,
+      },
+    ],
+    clearings: [
+      { center: [3, 4], radius: 1, falloff: 2 },
+      { center: [5, 6], radius: 0.5 },
+    ],
   });
   // One exclusion and two segments of two rows each put the clearings at row 5.
   assert.match(code, /for\(var j=0u;j<2u;j\+\+\)\{let c=exclusions\[5u\+j\];/);
@@ -23,7 +35,10 @@ test('scatterCullShader: clearings read their rows after the exclusions and path
   // Before the frustum test.
   assert.ok(code.indexOf('var clear=') < code.indexOf('frame.planes[j]'));
   // With follow, the hash is the world cell's.
-  assert.match(scatterCullShader({ follow: true, clearings: [{ center: [0, 0], radius: 1 }] }), /hash\(\(key\*7u\+6u\)/);
+  assert.match(
+    scatterCullShader({ follow: true, clearings: [{ center: [0, 0], radius: 1 }] }),
+    /hash\(\(key\*7u\+6u\)/,
+  );
 });
 
 test('scatterCullShader: clumps cut two octaves of noise at the cover with a soft rim', () => {
@@ -45,7 +60,12 @@ test('Scatter: clearings fill the exclusions buffer after the paths, and reach w
   });
   assert.deepEqual([...s.exclusionValues.subarray(4, 8)], [3, 4, 1, 2]);
   // An inside circle stores its falloff negative, a hard inside edge as -1e-6.
-  const inside = new Scatter(mesh, { clearings: [{ center: [1, 2], radius: 3, falloff: 4, inside: true }, { center: [0, 0], radius: 1, inside: true }] });
+  const inside = new Scatter(mesh, {
+    clearings: [
+      { center: [1, 2], radius: 3, falloff: 4, inside: true },
+      { center: [0, 0], radius: 1, inside: true },
+    ],
+  });
   assert.deepEqual([...inside.exclusionValues.subarray(0, 8)], [1, 2, 3, -4, 0, 0, 1, Math.fround(-1e-6)]);
 });
 
@@ -61,7 +81,10 @@ test('Scatter: clumps, clearings and reach are checked with messages that say ho
     assert.throws(() => new Scatter(mesh, { clearings }), /Scatter clearings need/, JSON.stringify(clearings));
   assert.throws(() => new Scatter(mesh, { reach: -1 }), /Scatter reach must be/);
   // A count over the limit says the limit and what to do (Last Train's far forest asked for 2,400,000).
-  assert.throws(() => new Scatter(mesh, { count: 2_400_000 }), /count 1 to 1,000,000 \(more: split into several scatters\)/);
+  assert.throws(
+    () => new Scatter(mesh, { count: 2_400_000 }),
+    /count 1 to 1,000,000 \(more: split into several scatters\)/,
+  );
   // The reach replaces the bounding spheres' estimate, so it must still hold every vertex (a box corner here).
   assert.throws(() => new Scatter(mesh, { reach: 0.2 }), /holds every vertex/);
   assert.ok(new Scatter(mesh, { reach: Math.hypot(0.1, 0.2, 0.1) }).values[35] > 0);

@@ -9,10 +9,40 @@ import { resolveMargoTags } from '../dist/model-entry.js';
 const codes = (doc) => assetRuleFindings(doc).map((f) => `${f.code} ${f.node} ${f.what}`);
 const clean = () => ({
   nodes: [
-    { name: 'body', mesh: 0, extras: { 'margo:collider': 'mesh', 'margo:contact': 'supported', 'margo:contactTarget': 'bogie', 'margo:mass': 30000, 'margo:lod_coverage': 1 } },
-    { name: 'door', mesh: 0, extras: { 'margo:collider': 'mesh', 'margo:contact': 'attached', 'margo:contactTarget': 'body', 'margo:joint': 'slide', 'margo:jointAxis': 0, 'margo:jointRange': [-0.6, 0] } },
+    {
+      name: 'body',
+      mesh: 0,
+      extras: {
+        'margo:collider': 'mesh',
+        'margo:contact': 'supported',
+        'margo:contactTarget': 'bogie',
+        'margo:mass': 30000,
+        'margo:lod_coverage': 1,
+      },
+    },
+    {
+      name: 'door',
+      mesh: 0,
+      extras: {
+        'margo:collider': 'mesh',
+        'margo:contact': 'attached',
+        'margo:contactTarget': 'body',
+        'margo:joint': 'slide',
+        'margo:jointAxis': 0,
+        'margo:jointRange': [-0.6, 0],
+      },
+    },
     { name: 'lamp', extras: { 'margo:light': 'spot', 'margo:intensity': 200 } },
-    { name: 'curtain', mesh: 0, extras: { 'margo:collider': 'mesh', 'margo:contact': 'attached', 'margo:contactTarget': 'body', 'margo:cloth': 'woolGabardine' } },
+    {
+      name: 'curtain',
+      mesh: 0,
+      extras: {
+        'margo:collider': 'mesh',
+        'margo:contact': 'attached',
+        'margo:contactTarget': 'body',
+        'margo:cloth': 'woolGabardine',
+      },
+    },
   ],
   scenes: [{ nodes: [0, 1, 2, 3], extras: { 'margo:contactModel': 'coach' } }],
 });
@@ -27,7 +57,11 @@ test('a clean vehicle asset passes: intent, joints, cloth, colliders, mass, lamp
 
 test('each forbidden kind raises its own code naming the node and the tag', () => {
   const doc = clean();
-  Object.assign(doc.nodes[0].extras, { 'margo:contactPoints': [0, 0, 0, 0, -1, 0], 'margo:ccd': true, 'margo:seatOffset': 0.02 });
+  Object.assign(doc.nodes[0].extras, {
+    'margo:contactPoints': [0, 0, 0, 0, -1, 0],
+    'margo:ccd': true,
+    'margo:seatOffset': 0.02,
+  });
   Object.assign(doc.nodes[1].extras, { 'margo:linearVelocity': [1, 0, 0], 'margo:embed': 0.1 });
   doc.nodes.push({ name: 'shotCam', camera: 0 });
   doc.scenes[0].extras['margo:film'] = 'last-train';
@@ -40,21 +74,28 @@ test('each forbidden kind raises its own code naming the node and the tag', () =
     'asset-unknown-tag body margo:seatOffset',
     'asset-unknown-tag scene 0 margo:film',
   ]);
-  assert.match(assetRuleFindings(doc).find((f) => f.code === 'asset-contact-points').message, /^body: 'margo:contactPoints' bakes contact points/);
+  assert.match(
+    assetRuleFindings(doc).find((f) => f.code === 'asset-contact-points').message,
+    /^body: 'margo:contactPoints' bakes contact points/,
+  );
 });
 
 test('keyframes moving a part and morph bakes on unskinned meshes fail; a skin clip and face weights pass', () => {
   const doc = clean();
   doc.nodes.push({ name: 'hips' }, { name: 'face', mesh: 0, skin: 0 }, { name: 'cloth', mesh: 0 });
   doc.skins = [{ joints: [4] }];
-  doc.animations = [{
-    channels: [
-      { target: { node: 1, path: 'translation' } }, { target: { node: 1, path: 'translation' } },
-      { target: { node: 0, path: 'rotation' } },
-      { target: { node: 4, path: 'rotation' } }, { target: { node: 5, path: 'weights' } },
-      { target: { node: 6, path: 'weights' } },
-    ],
-  }];
+  doc.animations = [
+    {
+      channels: [
+        { target: { node: 1, path: 'translation' } },
+        { target: { node: 1, path: 'translation' } },
+        { target: { node: 0, path: 'rotation' } },
+        { target: { node: 4, path: 'rotation' } },
+        { target: { node: 5, path: 'weights' } },
+        { target: { node: 6, path: 'weights' } },
+      ],
+    },
+  ];
   assert.deepEqual(codes(doc), [
     'asset-keyframed-motion door translation',
     'asset-keyframed-motion body rotation',
@@ -66,7 +107,16 @@ test('the rule reads a resolved document: baked points survive resolveMargoTags 
   const doc = {
     nodes: [
       { name: 'ground', mesh: 0, extras: { 'margo:collider': 'mesh' } },
-      { name: 'crate', mesh: 0, extras: { 'margo:collider': 'mesh', 'margo:contact': 'supported', 'margo:contactTarget': 'ground', 'margo:contactPoints': [0, 0, 0, 0, -1, 0] } },
+      {
+        name: 'crate',
+        mesh: 0,
+        extras: {
+          'margo:collider': 'mesh',
+          'margo:contact': 'supported',
+          'margo:contactTarget': 'ground',
+          'margo:contactPoints': [0, 0, 0, 0, -1, 0],
+        },
+      },
     ],
   };
   resolveMargoTags(doc, () => [{ vertices: [0, 0, 0, 1, 0, 0, 0, 0, 1], stride: 3 }]);
@@ -77,7 +127,10 @@ test('the rule reads a resolved document: baked points survive resolveMargoTags 
 test('the allowed and forbidden lists do not overlap and every forbidden tag fails', () => {
   for (const tag of Object.keys(ASSET_FORBIDDEN_TAGS)) {
     assert.ok(!ASSET_ALLOWED_TAGS.includes(tag), tag);
-    assert.equal(assetRuleFindings({ nodes: [{ name: 'n', extras: { [tag]: 1 } }] })[0].code, ASSET_FORBIDDEN_TAGS[tag]);
+    assert.equal(
+      assetRuleFindings({ nodes: [{ name: 'n', extras: { [tag]: 1 } }] })[0].code,
+      ASSET_FORBIDDEN_TAGS[tag],
+    );
   }
 });
 
@@ -88,7 +141,11 @@ test('a receiver drawn at one level only, named from another part, fails; one na
     nodes: [
       { name: 'line_06', children: [1] },
       { name: 'line_06_lod0', children: [2, 3] },
-      { name: 'line_06_wires', mesh: 0, extras: { 'margo:collider': 'mesh', 'margo:contact': 'attached', 'margo:contactTarget': target } },
+      {
+        name: 'line_06_wires',
+        mesh: 0,
+        extras: { 'margo:collider': 'mesh', 'margo:contact': 'attached', 'margo:contactTarget': target },
+      },
       { name: 'line_06_ms049', mesh: 0, extras: { 'margo:collider': 'mesh' } },
       { name: 'line_07', children: [5, 7] },
       { name: 'line_07_lod0', children: [6] },
@@ -98,8 +155,13 @@ test('a receiver drawn at one level only, named from another part, fails; one na
       { name: 'line_06_lod1' },
     ],
   });
-  assert.deepEqual(codes(line('line_07_ms054', 'line_07_ms1_054', 'line_07_ms054')), ['asset-lod-receiver line_06_wires line_07_ms054']);
-  assert.match(assetRuleFindings(line('line_07_ms054', 'line_07_ms1_054', 'line_07_ms054'))[0].message, /name its levels <name>_lod0/);
+  assert.deepEqual(codes(line('line_07_ms054', 'line_07_ms1_054', 'line_07_ms054')), [
+    'asset-lod-receiver line_06_wires line_07_ms054',
+  ]);
+  assert.match(
+    assetRuleFindings(line('line_07_ms054', 'line_07_ms1_054', 'line_07_ms054'))[0].message,
+    /name its levels <name>_lod0/,
+  );
   // The resolved form (a node index) and a list of receivers, one per point, are read alike.
   const resolved = line('line_07_ms054', 'line_07_ms1_054', 'x');
   delete resolved.nodes[2].extras['margo:contactTarget'];

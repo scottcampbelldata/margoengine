@@ -85,8 +85,7 @@ function heights(h, dt) {
       if (last >= 0) {
         H.push(hi - lo);
         C.push(hi);
-      }
-      else first = crossing;
+      } else first = crossing;
       last = crossing;
       lo = Infinity;
       hi = -Infinity;

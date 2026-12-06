@@ -104,13 +104,15 @@ try {
   };
   const frame = async (steepness) => {
     await page.evaluate((s) => window.lodTest.draw(s), steepness);
-    const png = await decodePNG(await page.locator("canvas").screenshot());
+    const png = await decodePNG(await page.locator('canvas').screenshot());
     assert.equal(await page.evaluate(() => window.lodTest.close()), null, `GPU error at steepness ${steepness}`);
     return spread(png);
   };
   const storm = await frame(1),
     flat = await frame(0);
-  console.log(`far band rows ${horizon + 2} to ${near}: storm sea luma spread ${storm.toFixed(2)}, flat ${flat.toFixed(2)}`);
+  console.log(
+    `far band rows ${horizon + 2} to ${near}: storm sea luma spread ${storm.toFixed(2)}, flat ${flat.toFixed(2)}`,
+  );
   assert.ok(near - horizon > 4, `the far band is ${near - horizon} rows`);
   assert.ok(storm >= 3 * Math.max(flat, 0.5), `the far storm sea draws as flat water: ${storm} against ${flat}`);
   assert.deepEqual(errors, []);

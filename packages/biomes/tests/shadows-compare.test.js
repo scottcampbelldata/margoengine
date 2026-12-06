@@ -95,7 +95,7 @@ test('the check page draws single-sampled frames unless asked for 4x MSAA', () =
   const page = readFileSync(join(import.meta.dirname, 'shadows-check.html'), 'utf8');
   assert.match(page, /has\('msaa'\)\?\{\}:\{exactSize:\[320,240\]\}/);
   assert.match(page, /compareShadows\(first,again,shadowed,post\.sceneTexture\.width,depth\)/);
-  assert.match(page, /depth\?\?=await read\(post\.depthTexture,/, 'the mask is the first view\'s scene depth');
+  assert.match(page, /depth\?\?=await read\(post\.depthTexture,/, "the mask is the first view's scene depth");
   const runner = readFileSync(join(import.meta.dirname, 'shadows-check.mjs'), 'utf8');
   assert.match(runner, /assert\.equal\(r\.control, 0,/);
   assert.ok(runner.indexOf('r.control, 0') < runner.indexOf('r.brighter, 0'), 'the control is asserted first');

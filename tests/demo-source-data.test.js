@@ -37,8 +37,10 @@ test('height-streaming source holds the launch file and every survey tile its bu
 export function namedFiles(text) {
   const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1');
   const out = new Set();
-  for (const m of code.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)(['"])(\.{1,2}\/[^'"]+)\1/gm)) out.add(m[2]);
-  for (const m of code.matchAll(/new URL\(\s*(['"`])(\.{1,2}\/[^'"`$]+)\1\s*,\s*import\.meta\.url\s*\)/g)) out.add(m[2]);
+  for (const m of code.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)(['"])(\.{1,2}\/[^'"]+)\1/gm))
+    out.add(m[2]);
+  for (const m of code.matchAll(/new URL\(\s*(['"`])(\.{1,2}\/[^'"`$]+)\1\s*,\s*import\.meta\.url\s*\)/g))
+    out.add(m[2]);
   return [...out].map((spec) => spec.replace(/[?#].*$/, ''));
 }
 
@@ -50,7 +52,7 @@ test('namedFiles reads imports, ?url and ?raw queries and new URL, and skips com
     "const d = new URL('./d.packed', import.meta.url);",
     "const e = await import('./e.js');",
     "// import f from './f.json';",
-    "const g = new URL(`./tiles/${name}.tile`, import.meta.url);",
+    'const g = new URL(`./tiles/${name}.tile`, import.meta.url);',
     "const h = 'https://example.org/x.json';",
   ].join('\n');
   assert.deepEqual(namedFiles(text).sort(), ['../c.wgsl', './a.json', './assets/b.bin', './d.packed', './e.js']);

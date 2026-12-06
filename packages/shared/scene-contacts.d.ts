@@ -38,7 +38,11 @@ export interface MeshContactOptions {
    * The receiver: 'terrain', a mesh tagged with tagMeshContact, any drawn mesh of a surface class `{ surface, model? }`,
    * or a glTF target `{ model, name }`. Rolling: the model holding the surfaces.
    */
-  on?: 'terrain' | object | { surface: string; model?: string } | { model: string; name?: string; node?: number; instance?: number };
+  on?:
+    | 'terrain'
+    | object
+    | { surface: string; model?: string }
+    | { model: string; name?: string; node?: number; instance?: number };
   /** Explicit contact points: mesh-local vertex positions and unit directions, six numbers each. Default: derived by the frame check. */
   points?: readonly number[];
   /** Most contact points the frame check derives, spread over the contact. Default 8. */

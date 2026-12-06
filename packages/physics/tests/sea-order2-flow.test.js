@@ -10,10 +10,10 @@
 //   the cube of the amplitude (8 times per halving; a wrong pair potential leaves a square, 4 times);
 // - the mean vertical load on a submerged box: the mean suction's difference between its top and bottom.
 // The native sea gives every one of these the TypeScript bits.
-import assert from "node:assert/strict";
-import test from "node:test";
-import { SpectralSea } from "../dist/sea.js";
-import { wavenumber } from "../dist/waves.js";
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { SpectralSea } from '../dist/sea.js';
+import { wavenumber } from '../dist/waves.js';
 
 const G = 9.81,
   RHO = 1025;
@@ -96,7 +96,7 @@ test("one wave over a bottom: the velocity, surface velocity and pressure are St
   }
 });
 
-test("one deep wave has no bound potential, and its pressure takes the mean suction -rho w^2 a^2 e^(2ky) / 2", () => {
+test('one deep wave has no bound potential, and its pressure takes the mean suction -rho w^2 a^2 e^(2ky) / 2', () => {
   const f = 0.2,
     a = 0.4,
     w = 2 * Math.PI * f,
@@ -121,7 +121,13 @@ test("two deep collinear waves: the difference potential is Longuet-Higgins and 
       [0.15, 0, 0.4],
       [0.2, 0, 0.3],
     ],
-    lone = (i) => seaOf(waves.map((v, j) => (j === i ? v : [v[0], v[1], 0])), Infinity, [0], 1),
+    lone = (i) =>
+      seaOf(
+        waves.map((v, j) => (j === i ? v : [v[0], v[1], 0])),
+        Infinity,
+        [0],
+        1,
+      ),
     [low, high] = [lone(0), lone(1)],
     one = seaOf(waves, Infinity, [0], 1),
     two = seaOf(waves, Infinity, [0], 2),
@@ -144,7 +150,7 @@ test("two deep collinear waves: the difference potential is Longuet-Higgins and 
   }
 });
 
-test("any directions and depth: the pressure at the second-order surface is 0 to second order", () => {
+test('any directions and depth: the pressure at the second-order surface is 0 to second order', () => {
   const directions = [0, 0.7, 2.2, 4];
   for (const D of [15, Infinity]) {
     const residual = [1, 0.5, 0.25].map((scale) => {
@@ -179,7 +185,7 @@ test("any directions and depth: the pressure at the second-order surface is 0 to
 });
 
 test("the drift force: a submerged box's mean vertical load is the mean suction across it", async () => {
-  const { wettedLoads } = await import("../dist/seakeeping.js");
+  const { wettedLoads } = await import('../dist/seakeeping.js');
   const size = [4, 2, 3],
     vertices = [],
     indices = [];
@@ -211,11 +217,7 @@ test("the drift force: a submerged box's mean vertical load is the mean suction 
           const p = t.map((k) => vertices.slice(3 * k, 3 * k + 3)),
             e1 = [0, 1, 2].map((c) => p[1][c] - p[0][c]),
             e2 = [0, 1, 2].map((c) => p[2][c] - p[0][c]),
-            normal = [
-              e1[1] * e2[2] - e1[2] * e2[1],
-              e1[2] * e2[0] - e1[0] * e2[2],
-              e1[0] * e2[1] - e1[1] * e2[0],
-            ];
+            normal = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
           indices.push(...(normal[axis] * sign > 0 ? t : [t[0], t[2], t[1]]));
         }
   }
@@ -231,7 +233,7 @@ test("the drift force: a submerged box's mean vertical load is the mean suction 
     steps = 48,
     mean = (sea) => {
       let fy = 0;
-      for (let i = 0; i < steps; i++) fy += wettedLoads(hull, pose, sea, (i / steps) / f, [0, 0, 0]).force[1];
+      for (let i = 0; i < steps; i++) fy += wettedLoads(hull, pose, sea, i / steps / f, [0, 0, 0]).force[1];
       return fy / steps;
     },
     drift = mean(two) - mean(one),
@@ -241,7 +243,7 @@ test("the drift force: a submerged box's mean vertical load is the mean suction 
   assert.ok(Math.abs(drift - expected) < 1e-9 * Math.abs(expected), `drift ${drift} N against ${expected} N`);
 });
 
-test("the native sea gives the second-order flow the TypeScript bits, and counts its pair terms", async () => {
+test('the native sea gives the second-order flow the TypeScript bits, and counts its pair terms', async () => {
   const directions = [0, 0.7, 2.2, 4],
     waves = [
       [0.12, 0, 0.5],
@@ -270,7 +272,7 @@ test("the native sea gives the second-order flow the TypeScript bits, and counts
   }
 });
 
-test("an order-2 sea draws its strongest bound waves into the room a renderer gives", () => {
+test('an order-2 sea draws its strongest bound waves into the room a renderer gives', () => {
   const directions = [0, 0.7, 2.2, 4],
     sea = seaOf(
       [
@@ -293,7 +295,8 @@ test("an order-2 sea draws its strongest bound waves into the room a renderer gi
     const x = 4 * m - 15,
       z = 3 * m;
     let h = 0;
-    for (let i = 0; i < drawn; i++) h += all[4 * i + 2] * Math.cos(all[4 * i] * x + all[4 * i + 1] * z + all[4 * i + 3]);
+    for (let i = 0; i < drawn; i++)
+      h += all[4 * i + 2] * Math.cos(all[4 * i] * x + all[4 * i + 1] * z + all[4 * i + 3]);
     // f32 rounding of the numbers drawn.
     assert.ok(Math.abs(h - sea.elevation(x, z, 12.5)) < 2e-7, `drawn height at ${x}, ${z}`);
   }

@@ -3,8 +3,16 @@
 // with no wear data and one whose record no longer matches its file.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { measureWear, refineForWear, solveWear, WEAR_PRESETS, wearFindings, wearLayers, wearSeed } from '../dist/wear.js';
-import { box, merge } from './fixtures/test-caboose.js';
+import {
+  measureWear,
+  refineForWear,
+  solveWear,
+  WEAR_PRESETS,
+  wearFindings,
+  wearLayers,
+  wearSeed,
+} from '../dist/wear.js';
+import { box } from './fixtures/test-caboose.js';
 
 // A shed-like test body: a 6 x 2.4 x 2.4 m box with a roof slab overhanging by 0.25 m, refined to 6 cm.
 const wall = refineForWear(box([-3, 0.6, -1.2], [3, 3.0, 1.2]), 0.06);
@@ -81,13 +89,25 @@ test('wear is deterministic for a seed and differs between instances', () => {
 test('wearLayers builds fade, grime, wear and soot layers weighted by the mask channels', () => {
   const maps = { map: 'm', normalMap: 'n', heightMap: 'h' };
   const layers = wearLayers('painted-wood', { grime: maps, wear: maps, soot: maps, fade: maps });
-  assert.deepEqual(layers.map((l) => l.vertexChannel), ['a', 'r', 'g', 'b']);
+  assert.deepEqual(
+    layers.map((l) => l.vertexChannel),
+    ['a', 'r', 'g', 'b'],
+  );
   assert.ok(layers.every((l) => l.tiling[0] === 0.5));
-  assert.deepEqual(wearLayers('glass', {}).map((l) => l.vertexChannel), ['r', 'b']);
+  assert.deepEqual(
+    wearLayers('glass', {}).map((l) => l.vertexChannel),
+    ['r', 'b'],
+  );
 });
 
 // The gate: planted defects.
-const record = (masks, extra = {}) => ({ format: 'margo-wear', version: 1, masks: 'COLOR_0', stats: measureWear(masks), ...extra });
+const record = (masks, extra = {}) => ({
+  format: 'margo-wear',
+  version: 1,
+  masks: 'COLOR_0',
+  stats: measureWear(masks),
+  ...extra,
+});
 const good = result.masks,
   goodOther = solveWear(meshes, { preset, causes, seed: wearSeed('test-shed', 'Test 1885#2') }).masks;
 
@@ -104,7 +124,10 @@ test('the gate passes two differently worn instances', () => {
 test('the gate refuses a planted clean asset', () => {
   const clean = good.map((m) => new Float32Array(m.length));
   const found = wearFindings([{ id: 'clean', record: record(clean), masks: clean }]);
-  assert.deepEqual(found.map((f) => f.code), ['wear-clean']);
+  assert.deepEqual(
+    found.map((f) => f.code),
+    ['wear-clean'],
+  );
 });
 
 test('the gate refuses a planted identical pair', () => {
@@ -112,13 +135,19 @@ test('the gate refuses a planted identical pair', () => {
     { id: 'a', record: record(good), masks: good },
     { id: 'b', record: record(good), masks: good.map((m) => Float32Array.from(m)) },
   ]);
-  assert.deepEqual(found.map((f) => f.code), ['wear-identical']);
+  assert.deepEqual(
+    found.map((f) => f.code),
+    ['wear-identical'],
+  );
 });
 
 test('the gate refuses a planted over-grimed asset', () => {
   const grimy = good.map((m) => m.map((v, i) => (i % 4 === 0 ? 0.9 : v)));
   const found = wearFindings([{ id: 'grimy', record: record(grimy), masks: grimy }]);
-  assert.deepEqual(found.map((f) => f.code), ['wear-uniform']);
+  assert.deepEqual(
+    found.map((f) => f.code),
+    ['wear-uniform'],
+  );
 });
 
 test('the gate fails closed on missing wear data and on a stale record', () => {
@@ -127,11 +156,14 @@ test('the gate fails closed on missing wear data and on a stale record', () => {
     { id: 'no-masks', record: record(good), masks: [] },
     { id: 'stale', record: record(goodOther), masks: good },
   ]);
-  assert.deepEqual(found.map((f) => [f.code, f.asset]), [
-    ['wear-missing', 'no-record'],
-    ['wear-missing', 'no-masks'],
-    ['wear-stale', 'stale'],
-  ]);
+  assert.deepEqual(
+    found.map((f) => [f.code, f.asset]),
+    [
+      ['wear-missing', 'no-record'],
+      ['wear-missing', 'no-masks'],
+      ['wear-stale', 'stale'],
+    ],
+  );
 });
 
 // Regression (2026-12-06): uniform barycentric splitting cut a long thin triangle by its longest edge in both
@@ -147,7 +179,9 @@ test('refineForWear grows a long strip with its length, keeps every edge in boun
     for (let k = 0; k < 3; k++) {
       const a = strip.indices[t + k],
         b = strip.indices[t + ((k + 1) % 3)];
-      assert.ok(Math.hypot(P[b * 3] - P[a * 3], P[b * 3 + 1] - P[a * 3 + 1], P[b * 3 + 2] - P[a * 3 + 2]) <= 0.08 + 1e-6);
+      assert.ok(
+        Math.hypot(P[b * 3] - P[a * 3], P[b * 3 + 1] - P[a * 3 + 1], P[b * 3 + 2] - P[a * 3 + 2]) <= 0.08 + 1e-6,
+      );
       // Within one face every edge is shared by two triangles in opposite directions, or lies on the face's rim.
       const e = `${key(a)}>${key(b)}`;
       edges.set(e, (edges.get(e) ?? 0) + 1);
@@ -155,7 +189,11 @@ test('refineForWear grows a long strip with its length, keeps every edge in boun
   const rim = (e) => {
     const [a, b] = e.split('>').map((s) => s.split(',').map(Number));
     // A rim edge runs along the box's own edges: the two ends share two of their three box-extreme coordinates.
-    const ext = (p) => [Math.abs(Math.abs(p[0]) - 4.5) < 1e-4, Math.abs(p[1]) < 1e-4 || Math.abs(p[1] - 0.07) < 1e-4, Math.abs(p[2]) < 1e-4 || Math.abs(p[2] - 0.03) < 1e-4];
+    const ext = (p) => [
+      Math.abs(Math.abs(p[0]) - 4.5) < 1e-4,
+      Math.abs(p[1]) < 1e-4 || Math.abs(p[1] - 0.07) < 1e-4,
+      Math.abs(p[2]) < 1e-4 || Math.abs(p[2] - 0.03) < 1e-4,
+    ];
     const ea = ext(a),
       eb = ext(b);
     return [0, 1, 2].filter((c) => ea[c] && eb[c]).length >= 2;

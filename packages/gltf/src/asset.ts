@@ -761,7 +761,10 @@ export class GLTFAsset {
       resolveMargoTags(
         this.doc,
         (mesh) =>
-          this.doc.meshes?.[mesh]?.primitives.map((p) => ({ vertices: this.accessor(p.attributes?.POSITION, 'VEC3'), stride: 3 })),
+          this.doc.meshes?.[mesh]?.primitives.map((p) => ({
+            vertices: this.accessor(p.attributes?.POSITION, 'VEC3'),
+            stride: 3,
+          })),
         signal,
       );
     }

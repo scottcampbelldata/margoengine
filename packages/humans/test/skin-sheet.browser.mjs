@@ -11,21 +11,30 @@ import { openBrowser } from '../../../scripts/browser.js';
 import { prepare } from './glb-prepare.mjs';
 
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
-const modelFile = arg('model'), skinning = arg('skinning'), rows = arg('rows') ?? null,
+const modelFile = arg('model'),
+  skinning = arg('skinning'),
+  rows = arg('rows') ?? null,
   outDir = arg('out') ?? 'test-results/humans';
 assert.ok(modelFile, '--model=<file.glb> is required');
 mkdirSync('test-results/humans', { recursive: true });
 mkdirSync(outDir, { recursive: true });
 const name = basename(modelFile, '.glb');
 writeFileSync('test-results/humans/skin-sheet-model.glb', prepare(new Uint8Array(readFileSync(modelFile))));
-const { page, close, hardware } = await openBrowser({ startPath: '/packages/humans/test/skin-sheet.html', port: 'free' });
+const { page, close, hardware } = await openBrowser({
+  startPath: '/packages/humans/test/skin-sheet.html',
+  port: 'free',
+});
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.message));
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 try {
   await page.waitForFunction(() => window.ready, null, { timeout: 60_000 });
   const backend = hardware.compat ? 'webgl2' : 'webgpu',
-    result = await page.evaluate((o) => window.renderSheet(o), { model: '/test-results/humans/skin-sheet-model.glb', skinning, rows }),
+    result = await page.evaluate((o) => window.renderSheet(o), {
+      model: '/test-results/humans/skin-sheet-model.glb',
+      skinning,
+      rows,
+    }),
     file = join(outDir, `skin-sheet-${name}-${skinning ?? 'default'}-${backend}.png`),
     png = Buffer.from(result.png, 'base64');
   writeFileSync(file, png);

@@ -17,14 +17,30 @@ import { instancedShader } from '../../gltf/src/instanced-shader.ts';
 import { lodBand, bandEnd, distanceBand, lodBandCode } from '../src/textured-cells.ts';
 import { pixelFootprint } from '../src/pose.ts';
 
-globalThis.GPUBufferUsage ??= { COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256 };
-globalThis.GPUTextureUsage ??= { COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, STORAGE_BINDING: 8, RENDER_ATTACHMENT: 16 };
+globalThis.GPUBufferUsage ??= {
+  COPY_SRC: 4,
+  COPY_DST: 8,
+  INDEX: 16,
+  VERTEX: 32,
+  UNIFORM: 64,
+  STORAGE: 128,
+  INDIRECT: 256,
+};
+globalThis.GPUTextureUsage ??= {
+  COPY_SRC: 1,
+  COPY_DST: 2,
+  TEXTURE_BINDING: 4,
+  STORAGE_BINDING: 8,
+  RENDER_ATTACHMENT: 16,
+};
 
 const placement = (x, z, s = 1) => [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, x, 0, z, 1];
 /** A side x side grid of copies 2 m apart, scale 1 (every third 1.5). */
 const grid = (side) =>
   new Float32Array(
-    Array.from({ length: side * side }, (_, k) => placement((k % side) * 2, Math.floor(k / side) * 2, k % 3 ? 1 : 1.5)).flat(),
+    Array.from({ length: side * side }, (_, k) =>
+      placement((k % side) * 2, Math.floor(k / side) * 2, k % 3 ? 1 : 1.5),
+    ).flat(),
   );
 
 async function fixture() {
@@ -124,11 +140,23 @@ test('the near fade, the far rows strip (gltf-shaded, with its shadows) and the 
   const [select, far] = passesOf(scatter),
     { c } = context(engine, [0, 1.5, -2]);
   const groups = [];
-  c.encoder = { ...c.encoder, beginRenderPass: () => ({ ...context(engine, [0, 0, 0]).c.encoder.beginRenderPass(), draw() {}, setBindGroup: (g) => groups.push(g) }) };
+  c.encoder = {
+    ...c.encoder,
+    beginRenderPass: () => ({
+      ...context(engine, [0, 0, 0]).c.encoder.beginRenderPass(),
+      draw() {},
+      setBindGroup: (g) => groups.push(g),
+    }),
+  };
   select.execute(c);
   far.execute(c);
   assert.deepEqual(groups, [0, 1], 'the strip binds its own group and the effects at group 1');
-  scatter.drawShadow({ context: c, pass: context(engine, [0, 0, 0]).c.encoder.beginRenderPass(), matrix: new Float32Array(16), cascade: 0 });
+  scatter.drawShadow({
+    context: c,
+    pass: context(engine, [0, 0, 0]).c.encoder.beginRenderPass(),
+    matrix: new Float32Array(16),
+    cascade: 0,
+  });
   const strip = modules.find((code) => code.includes('fn scatterRowFade(') && code.includes('fakeShadow')),
     caster = modules.find((code) => code.includes('scatter_rows') && code.includes('lod_cast'));
   assert.ok(strip && caster, 'the far strip and caster pipelines');
@@ -141,9 +169,16 @@ test('the near fade, the far rows strip (gltf-shaded, with its shadows) and the 
     near = rows.shader(scatter.lod.effect.shader(pbrShader, 2)),
     copies = rows.copies;
   assert.doesNotThrow(() => checkWGSL(near), 'near fade');
-  assert.equal(rows.shader(pbrShader), instancedShader(pbrShader), 'a pass without the effect keeps the instanced shader');
+  assert.equal(
+    rows.shader(pbrShader),
+    instancedShader(pbrShader),
+    'a pass without the effect keeps the instanced shader',
+  );
   assert.ok(near.includes(`scatter_places[scatterN/${copies}u]`), 'slot = instance / copies');
-  assert.equal(near.split('if(!lodVisible(i.clip.xy,vec2f(i.scatterFade,1.0))){discard;}let s=surface(i,front);').length, 4);
+  assert.equal(
+    near.split('if(!lodVisible(i.clip.xy,vec2f(i.scatterFade,1.0))){discard;}let s=surface(i,front);').length,
+    4,
+  );
   assert.ok(near.includes('if(o.scatterFade>=1.0){o.clip=vec4f(2.0,2.0,2.0,1.0);}'), 'copies past the band collapse');
   // Complementary masks on the same row and function: near keeps t < threshold (mode 1), far t >= threshold (mode 2).
   assert.ok(near.includes('scatterBand(scatter_places['));
@@ -190,7 +225,10 @@ test('near cells keep stable slots, bands match the closed form, the far strip d
   }
   const bands = scatter.bands();
   assert.deepEqual(bands, expect);
-  assert.ok(bands.near > 0 && bands.far > 0, `a split: ${JSON.stringify(bands)} r ${lod.radius} f ${lod.footprint} ${footprint}`);
+  assert.ok(
+    bands.near > 0 && bands.far > 0,
+    `a split: ${JSON.stringify(bands)} r ${lod.radius} f ${lod.footprint} ${footprint}`,
+  );
   assert.ok(rows.count >= bands.near + bands.fade, 'every whole or fading copy has a row');
   assert.ok(rows.count < 400, `fewer rows than copies: ${rows.count}`);
   // Every copy within band end of the eye has a slot.
@@ -198,7 +236,8 @@ test('near cells keep stable slots, bands match the closed form, the far strip d
     const x = matrices[k * 16 + 12],
       z = matrices[k * 16 + 14];
     const d = Math.hypot(x - eye[0], -eye[1], z - eye[2]);
-    if (d < bandEnd(matrices[k * 16], lod.radius, footprint, 64, 0.25)) assert.ok(lod.slots.slotOf[k] >= 0, `copy ${k}`);
+    if (d < bandEnd(matrices[k * 16], lod.radius, footprint, 64, 0.25))
+      assert.ok(lod.slots.slotOf[k] >= 0, `copy ${k}`);
   }
   // The far strip: one four-vertex quad per copy, lit by the scene's shader.
   far.execute(first.c);

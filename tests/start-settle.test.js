@@ -20,7 +20,12 @@ function fakePage() {
   page.mainFrame = () => frame;
   page.goto = async (url) => calls.push(['goto', url]);
   page.reload = async () => calls.push(['reload']);
-  const request = (url, type = 'script') => ({ url: () => url, resourceType: () => type, frame: () => frame, failure: () => null });
+  const request = (url, type = 'script') => ({
+    url: () => url,
+    resourceType: () => type,
+    frame: () => frame,
+    failure: () => null,
+  });
   return { page, calls, request };
 }
 
@@ -48,7 +53,10 @@ test('page.goto waits for an in-flight start-page script, then for the quiet tim
   start.opened();
   page.emit('request', runtime);
   await page.goto('/start.html?n=600');
-  assert.deepEqual(calls, [['goto', '/start.html'], ['goto', '/start.html?n=600']]);
+  assert.deepEqual(calls, [
+    ['goto', '/start.html'],
+    ['goto', '/start.html?n=600'],
+  ]);
   assert.ok(finishedAt >= 1000 && t >= finishedAt + QUIET_MS, `left at ${t} ms, the script finished at ${finishedAt}`);
   assert.deepEqual(start.violations, []);
 });
@@ -84,7 +92,10 @@ test('page.goto waits for an in-flight start-page download, so the page being le
     page.emit('request', model);
     await page.goto('/start.html?tour=0');
     assert.equal(calls.length, 2);
-    assert.ok(finishedAt >= 2000 && t >= finishedAt + QUIET_MS, `left at ${t} ms, the download finished at ${finishedAt}`);
+    assert.ok(
+      finishedAt >= 2000 && t >= finishedAt + QUIET_MS,
+      `left at ${t} ms, the download finished at ${finishedAt}`,
+    );
     assert.ok(t < FETCH_MS);
   }
 });
@@ -128,11 +139,10 @@ const runsScripts = (path) => {
 };
 
 test('every check that navigates before it waits opens its browser on a page with no app', () => {
-  const files = execFileSync(
-    'git',
-    ['grep', '-lF', 'openBrowser(', '--', '*.js', '*.mjs', '*.cjs', '*.ts', '*.tsx'],
-    { cwd: fileURLToPath(root), encoding: 'utf8' },
-  )
+  const files = execFileSync('git', ['grep', '-lF', 'openBrowser(', '--', '*.js', '*.mjs', '*.cjs', '*.ts', '*.tsx'], {
+    cwd: fileURLToPath(root),
+    encoding: 'utf8',
+  })
     .split('\n')
     .filter(Boolean)
     // openBrowser itself, and the suite that drives it against a stand-in browser.

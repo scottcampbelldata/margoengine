@@ -503,7 +503,15 @@ export function ffmpegArguments(
     out =
       args ??
       (own
-        ? ['-vf', TAG_FILTER, ...COLOUR_TAGS, '-pix_fmt', 'yuv420p', ...(webm ? VP9 : H264_CODEC), ...(sound?.codec ?? [])]
+        ? [
+            '-vf',
+            TAG_FILTER,
+            ...COLOUR_TAGS,
+            '-pix_fmt',
+            'yuv420p',
+            ...(webm ? VP9 : H264_CODEC),
+            ...(sound?.codec ?? []),
+          ]
         : [...(webm ? [...colour(alpha ? 'yuva420p' : 'yuv420p'), ...VP9] : H264), ...(sound?.codec ?? [])]);
   if (!boxes.length) return [...frames, ...(sound ? [...sound.input, ...sound.map] : ['-an']), ...out, output];
   // The output's -vf (the colour chain) moves to the end of the layer graph, which replaces it.

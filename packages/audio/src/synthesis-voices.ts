@@ -369,8 +369,7 @@ function bird(event: Bird, rate: number, random: Random): Source {
     const centre = pitch * (0.85 + 0.3 * random());
     for (let k = 0; k < notes && at < event.duration; k++) {
       const length = (0.62 + 0.2 * random()) / pace;
-      const [from, to] =
-        shape < 0.45 ? [1.25, 0.8] : shape < 0.8 ? [0.85, 1.2] : k % 2 ? [1.08, 0.95] : [0.95, 1.08];
+      const [from, to] = shape < 0.45 ? [1.25, 0.8] : shape < 0.8 ? [0.85, 1.2] : k % 2 ? [1.08, 0.95] : [0.95, 1.08];
       syllables.push({ at, length, from: centre * from, to: centre * to, gain: 0.7 + 0.3 * random() });
       at += 1 / pace;
     }
@@ -428,7 +427,11 @@ function step(event: Step, rate: number, random: Random): Source {
   if (surface === 'gravel' || surface === 'snow') {
     const snow = surface === 'snow';
     const grains = [0, 1, 2].map(() =>
-      resonator(rate, Math.min(rate * 0.4, (snow ? 700 : 1500) + (snow ? 1600 : 4200) * random()), snow ? 0.002 : 0.004),
+      resonator(
+        rate,
+        Math.min(rate * 0.4, (snow ? 700 : 1500) + (snow ? 1600 : 4200) * random()),
+        snow ? 0.002 : 0.004,
+      ),
     );
     const hiss = band(rate, snow ? 500 : 1200, Math.min(rate * 0.45, snow ? 3500 : 7500));
     const tau = snow ? 0.06 : 0.035;

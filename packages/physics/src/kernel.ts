@@ -1154,8 +1154,17 @@ export class KernelWorld {
         // The world's block: allocated at the first ask, then resized, moving with one copy when it cannot grow in place.
         region_resize: (base: number, bytes: number) => this.resizeBlock(base, bytes),
         contact_filter: (a: number, b: number) => this.ask(a, b),
-        contact_modify: (row: number, ax: number, ay: number, az: number, aw: number,
-          bx: number, by: number, bz: number, bw: number) => this.modifyRow(row, [ax, ay, az, aw], [bx, by, bz, bw]),
+        contact_modify: (
+          row: number,
+          ax: number,
+          ay: number,
+          az: number,
+          aw: number,
+          bx: number,
+          by: number,
+          bz: number,
+          bw: number,
+        ) => this.modifyRow(row, [ax, ay, az, aw], [bx, by, bz, bw]),
         // Times the phases of a step. Nothing in the world reads it back, so it is not part of a snapshot or the hash.
         clock,
       },

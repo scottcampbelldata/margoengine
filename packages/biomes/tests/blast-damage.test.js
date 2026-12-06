@@ -18,7 +18,8 @@ test("the turning moment coefficient's own critical wind: u = sqrt(M_crit / (1.1
   // the critical wind speed, and the blast that fells the tree is the dynamic pressure of that wind.
   for (const [name, tree] of Object.entries(BLAST_TREES)) {
     const { pressure, fate } = criticalBlast(tree),
-      M = fate === 'broken' ? breakingMoment(tree.mor, tree.dbh) : anchorageMoment(tree.anchorage, tree.dbh, tree.height),
+      M =
+        fate === 'broken' ? breakingMoment(tree.mor, tree.dbh) : anchorageMoment(tree.anchorage, tree.dbh, tree.height),
       u = Math.sqrt(M / (1.136 * 111.7 * tree.dbh ** 2 * tree.height));
     assert.ok(Math.abs(pressure - 0.5 * RHO * u * u) < 1e-9 * pressure, name);
     assert.ok(Math.abs(blastTurningMoment(tree.dbh, tree.height, pressure) - M) < 1e-6 * M, name);

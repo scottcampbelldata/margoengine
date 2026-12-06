@@ -48,7 +48,15 @@ test('density map, exclusions, paths, clearings and clumps', () => {
   const kept = scatterPlacements({
     ...base,
     exclusions: [[-20, -20, 20, 20]],
-    paths: [{ points: [[-100, 60], [100, 60]], width: 10 }],
+    paths: [
+      {
+        points: [
+          [-100, 60],
+          [100, 60],
+        ],
+        width: 10,
+      },
+    ],
     clearings: [{ center: [-60, -60], radius: 15, falloff: 0 }],
   });
   for (const [x, z] of xz(kept.transforms)) {

@@ -17,7 +17,10 @@ export function syncAssets({ host, remote, local, files, exec = execFileSync, lo
     copied = [];
   const exists = (path) => {
     try {
-      exec('ssh', [host, `if (Test-Path '${path.replaceAll("'", "''")}') { exit 0 } else { exit 1 }`], { stdio: 'ignore', timeout: 60000 });
+      exec('ssh', [host, `if (Test-Path '${path.replaceAll("'", "''")}') { exit 0 } else { exit 1 }`], {
+        stdio: 'ignore',
+        timeout: 60000,
+      });
       return true;
     } catch (error) {
       if (error?.status === 1) return false;
@@ -29,7 +32,10 @@ export function syncAssets({ host, remote, local, files, exec = execFileSync, lo
     for (const name of names) {
       const path = `${far}/${folder}/${name}`;
       if (!exists(path)) continue;
-      exec('scp', ['-q', '-r', `${host}:${path}`, join(local, folder) + '/'], { stdio: 'inherit', timeout: 15 * 60 * 1000 });
+      exec('scp', ['-q', '-r', `${host}:${path}`, join(local, folder) + '/'], {
+        stdio: 'inherit',
+        timeout: 15 * 60 * 1000,
+      });
       copied.push(`${folder}/${name}`);
       log(`${folder}/${name}`);
     }

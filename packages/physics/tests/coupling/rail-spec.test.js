@@ -33,7 +33,15 @@ const file = (vehicles = { Coach: coach() }) => ({
   vehicles,
 });
 const refused = (fn, vehicle, field, text) =>
-  assert.throws(fn, (e) => e.name === 'MargoError' && e.code === 'state' && e.vehicle === vehicle && e.field === field && text.test(e.message));
+  assert.throws(
+    fn,
+    (e) =>
+      e.name === 'MargoError' &&
+      e.code === 'state' &&
+      e.vehicle === vehicle &&
+      e.field === field &&
+      text.test(e.message),
+  );
 
 test('readRailSpec builds a RailCarSpec from sourced values and counts the typical ones', () => {
   const spec = readRailSpec(file());
@@ -49,7 +57,13 @@ test('readRailSpec builds a RailCarSpec from sourced values and counts the typic
       [-6, 1600, [0.9, -0.9]],
     ],
   );
-  assert.deepEqual(car.bogies[0].axles[0], { at: 0.9, wheelRadius: 0.35, mass: 1100, driveTorque: 0, brakeTorque: 2000 });
+  assert.deepEqual(car.bogies[0].axles[0], {
+    at: 0.9,
+    wheelRadius: 0.35,
+    mass: 1100,
+    driveTorque: 0,
+    brakeTorque: 2000,
+  });
   // The spec runs on the solver as given.
   const track = railTrack(Array.from({ length: 101 }, (_, i) => ({ centre: [0, 0, 2 * i] })));
   const stand = new RailRun({ start: 0, from: 100, speed: 0 });
@@ -105,7 +119,12 @@ test('readRailSpec refuses a file of another format or version', () => {
 
 test('an assumed value runs when it carries its reasoning, and is counted for upgrading', () => {
   const c = coach();
-  c.values.centreHeight = { value: 1.45, unit: 'm', kind: 'assumed', assumed: 'body 3.6 m tall, heavy floor equipment: 40 % of height' };
+  c.values.centreHeight = {
+    value: 1.45,
+    unit: 'm',
+    kind: 'assumed',
+    assumed: 'body 3.6 m tall, heavy floor equipment: 40 % of height',
+  };
   const spec = readRailSpec(file({ Coach: c }));
   assert.equal(spec.assumed, 1);
   assert.equal(spec.typical, 9);

@@ -155,7 +155,10 @@ export class FieldFurrows implements EnginePlugin, TerrainLighting, Disposable {
       }
     const device = this.#engine?.gpu;
     if (device && this.#texture)
-      device.queue.writeTexture({ texture: this.#texture }, out as Uint8Array<ArrayBuffer>, { bytesPerRow: w * 4 }, [w, h]);
+      device.queue.writeTexture({ texture: this.#texture }, out as Uint8Array<ArrayBuffer>, { bytesPerRow: w * 4 }, [
+        w,
+        h,
+      ]);
   }
 
   /** Attaches the furrows to `terrain` on `engine`. */

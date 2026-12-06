@@ -51,7 +51,9 @@ test('the whole band: sample centres, datum, missing samples, and exact bilinear
 });
 
 test('a window keeps the cells it meets plus one ring, by latitude and longitude', () => {
-  const e = readElevation(raster(Int16Array), geo, { window: { south: 47.017, west: -85.973, north: 47.033, east: -85.957 } });
+  const e = readElevation(raster(Int16Array), geo, {
+    window: { south: 47.017, west: -85.973, north: 47.033, east: -85.957 },
+  });
   // Columns 2 to 4 (centres -85.975 .. -85.955 bracket the box) and rows 1 to 3.
   near(e.west, lonOf(2), 1e-12);
   near(e.east, lonOf(4), 1e-12);
@@ -94,7 +96,12 @@ test('the local frame: east, up, south axes match the ellipsoid radii of curvatu
   near(z0, 0, 1e-6);
   // A step north is M dphi toward -z; a step east is N cos(phi) dlambda toward +x.
   near(frame.toLocal(site.lat + d, site.lon)[2], (-M * d * Math.PI) / 180, 1e-4, 'north');
-  near(frame.toLocal(site.lat, site.lon + d)[0], (N * Math.cos((site.lat * Math.PI) / 180) * d * Math.PI) / 180, 1e-4, 'east');
+  near(
+    frame.toLocal(site.lat, site.lon + d)[0],
+    (N * Math.cos((site.lat * Math.PI) / 180) * d * Math.PI) / 180,
+    1e-4,
+    'east',
+  );
   near(frame.toLocal(site.lat, site.lon, 25)[1], 25, 1e-6, 'up');
   // 10 km north, the ground falls below the plane by about d^2 / 2M.
   const far = frame.toLocal(site.lat + 0.09, site.lon);

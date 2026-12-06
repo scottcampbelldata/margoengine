@@ -16,8 +16,14 @@ test('the Last Train modules load and bind the terrain and models through the pa
   const engine = { store: { hidden: [], parents: [], tick() {} }, scene: { meshes: new Map() } };
   const stream = { drawnHeightAt: () => 0, drawnHoleAt: () => false };
   await explainers.bindContacts(engine, { terrain: stream });
-  assert.ok(globalThis[Symbol.for('margoengine.scene-terrain-contacts.v1')].get(engine), 'the terrain is the contact terrain');
-  assert.throws(() => globalThis[Symbol.for('margoengine.verify-scene-contacts.v1')](engine), /No physical surfaces verified/);
+  assert.ok(
+    globalThis[Symbol.for('margoengine.scene-terrain-contacts.v1')].get(engine),
+    'the terrain is the contact terrain',
+  );
+  assert.throws(
+    () => globalThis[Symbol.for('margoengine.verify-scene-contacts.v1')](engine),
+    /No physical surfaces verified/,
+  );
   // An untagged model stops the page at setup, naming it, rather than drawing unchecked.
   const model = { engine, primitives: [], nodes: [], asset: { doc: {} } };
   await assert.rejects(explainers.bindContacts(engine, { models: [model] }), /No collision surfaces in model/);

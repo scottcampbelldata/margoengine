@@ -19,8 +19,8 @@ export function writeMargo(
     throw new RangeError('.margo exceeds 8 GiB or its 1 MiB manifest after compression; split the scene');
   const out = new Uint8Array(length),
     view = new DataView(out.buffer);
-  [0x4f47524d, version, length % 4294967296, all.length, 64, flags, 80, Math.floor(length / 4294967296)].forEach((v, i) =>
-    view.setUint32(i * 4, v, true),
+  [0x4f47524d, version, length % 4294967296, all.length, 64, flags, 80, Math.floor(length / 4294967296)].forEach(
+    (v, i) => view.setUint32(i * 4, v, true),
   );
   let at = 64 + all.length * entry;
   all.forEach((s, i) => {

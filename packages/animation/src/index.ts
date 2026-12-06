@@ -278,7 +278,7 @@ function modeVertexData(
       };
     });
     data = mode.vertexData!(parts);
-    if (data.length !== parts.length || data.some((d, i) => d.length !== parts[i].positions.length / 3 * 4))
+    if (data.length !== parts.length || data.some((d, i) => d.length !== (parts[i].positions.length / 3) * 4))
       throw new RangeError('Invalid skinning vertexData; the mode must return four numbers per vertex of each part');
     if (at >= 0) byMesh.set(key, data);
   }

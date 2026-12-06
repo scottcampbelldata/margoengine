@@ -71,7 +71,10 @@ test('LIFE-04 scale: 10,000 members measure a bounded neighbourhood and rank the
   }
   let ranked = 0;
   for (const n of zone) ranked += Math.min(n, 7);
-  assert.ok(zone.some((n) => n > 7), 'some members have more than 7 in their zone');
+  assert.ok(
+    zone.some((n) => n > 7),
+    'some members have more than 7 in their zone',
+  );
   assert.equal(first.ranked, ranked);
   assert.ok(last.candidates <= count * PER_MEMBER && last.ranked <= last.candidates);
 });
@@ -124,7 +127,10 @@ test('LIFE-04 threads: 1 to 8 threads give the same bits and the same work count
 
 test('LIFE-04 threads: a thread count outside 1 to 8, or threads on plain world memory, is refused', async () => {
   for (const threads of [0, 9, 1.5, NaN])
-    await assert.rejects(SchoolSolver.load({ threads }), (error) => error.code === 'unsupported' && /errors#physics-schooling/.test(error.message));
+    await assert.rejects(
+      SchoolSolver.load({ threads }),
+      (error) => error.code === 'unsupported' && /errors#physics-schooling/.test(error.message),
+    );
   const school = await SchoolSolver.load({ threads: 2 });
   try {
     const world = new PhysicsWorld({ rate, memory: worldMemory(false) });

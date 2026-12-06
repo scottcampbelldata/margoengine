@@ -296,5 +296,12 @@ test('tobaPeriod: the period of a wind sea of a given height and wind by Toba 3/
   assert.ok(Math.abs((g * 7.1) / ustar ** 2 - 0.062 * ((g * T) / ustar) ** 1.5) < 1e-9 * ((g * 7.1) / ustar ** 2));
   assert.ok(T > 10.4 && T < 10.8, `${T}`);
   assert.ok(tobaPeriod(8, 23.5) > T && tobaPeriod(7.1, 30) < T);
-  for (const [h, u] of [[0, 20], [5, 0], [-1, 10], [5, Number.NaN], [200, 20]]) assert.throws(() => tobaPeriod(h, u), /Toba/);
+  for (const [h, u] of [
+    [0, 20],
+    [5, 0],
+    [-1, 10],
+    [5, Number.NaN],
+    [200, 20],
+  ])
+    assert.throws(() => tobaPeriod(h, u), /Toba/);
 });

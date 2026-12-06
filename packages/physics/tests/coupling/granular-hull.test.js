@@ -26,12 +26,20 @@ function lattice(min, max, pitch) {
 
 const half = [0.31, 0.12, 0.17];
 const corners = [];
-for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) corners.push(x * half[0], y * half[1], z * half[2]);
+for (const x of [-1, 1])
+  for (const y of [-1, 1]) for (const z of [-1, 1]) corners.push(x * half[0], y * half[1], z * half[2]);
 // A bow: a flat-bottomed hull 0.8 m long whose sides close to a raked stem, in the body frame (x forward).
 const bow = [
-  [-0.4, -0.1, -0.15], [-0.4, -0.1, 0.15], [-0.4, 0.12, -0.17], [-0.4, 0.12, 0.17],
-  [0.2, -0.1, -0.15], [0.2, -0.1, 0.15], [0.25, 0.12, -0.17], [0.25, 0.12, 0.17],
-  [0.33, -0.08, 0], [0.42, 0.12, 0],
+  [-0.4, -0.1, -0.15],
+  [-0.4, -0.1, 0.15],
+  [-0.4, 0.12, -0.17],
+  [-0.4, 0.12, 0.17],
+  [0.2, -0.1, -0.15],
+  [0.2, -0.1, 0.15],
+  [0.25, 0.12, -0.17],
+  [0.25, 0.12, 0.17],
+  [0.33, -0.08, 0],
+  [0.42, 0.12, 0],
 ].flat();
 
 async function scene({ contact, shared = false, threads = 1, level = 5, gravity = [0, -9.81, 0] } = {}) {
@@ -72,10 +80,35 @@ test('the hull planes of a box are its six faces, sorted by axis', () => {
   const { planes, centre, radius } = hullPlanes(corners);
   assert.deepEqual(centre, [0, 0, 0]);
   assert.ok(Math.abs(radius - Math.hypot(...half)) < 1e-15, `radius ${radius}`);
-  assert.deepEqual(planes, [1, 0, 0, half[0], -1, 0, 0, half[0], 0, 1, 0, half[1], 0, -1, 0, half[1], 0, 0, 1, half[2], 0, 0, -1, half[2]]);
+  assert.deepEqual(planes, [
+    1,
+    0,
+    0,
+    half[0],
+    -1,
+    0,
+    0,
+    half[0],
+    0,
+    1,
+    0,
+    half[1],
+    0,
+    -1,
+    0,
+    half[1],
+    0,
+    0,
+    1,
+    half[2],
+    0,
+    0,
+    -1,
+    half[2],
+  ]);
 });
 
-test('a convex hull of a box\'s corners lands a body exactly as the box collider does', async () => {
+test("a convex hull of a box's corners lands a body exactly as the box collider does", async () => {
   const box = await scene({ contact: { shape: 'box', halfExtents: half } });
   const hull = await scene({ contact: { shape: 'hull', points: corners } });
   for (const frame of [4, 9]) {
@@ -128,7 +161,14 @@ test('slices of a box mesh are hulls that meet on the cut', () => {
   // A 2 x 1 x 1 box as 8 corners and 12 triangles, cut in two along x.
   const positions = [];
   for (const x of [-1, 1]) for (const y of [-0.5, 0.5]) for (const z of [-0.5, 0.5]) positions.push(x, y, z);
-  const quads = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
+  const quads = [
+    [0, 1, 3, 2],
+    [4, 6, 7, 5],
+    [0, 4, 5, 1],
+    [2, 3, 7, 6],
+    [0, 2, 6, 4],
+    [1, 5, 7, 3],
+  ];
   const indices = quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]);
   const slices = convexSlices(positions, indices, 2, 0);
   assert.equal(slices.length, 2);

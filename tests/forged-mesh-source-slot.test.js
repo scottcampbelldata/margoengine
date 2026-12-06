@@ -22,10 +22,16 @@ try {
 
 // The verifier module itself (no source writer bundled with it) and the published entry.
 for (const entry of [pathToFileURL('packages/shared/scene-contacts.js').href, '@margoengine/gltf/physics'])
-  test('a pre-seeded mesh-source slot with no writer loaded is refused by the scene verifier: ' + entry.split('/').pop(), () => {
-    const run = spawnSync(process.execPath, ['--input-type=module', '-e', script(entry)], { encoding: 'utf8', timeout: 60_000 });
-    assert.equal(run.error, undefined);
-    assert.equal(run.signal, null);
-    assert.equal(run.status, 0, run.stderr);
-    assert.match(run.stdout.trim(), /^REFUSED Forged engine registry margoengine\.mesh-sources\.v1$/);
-  });
+  test(
+    'a pre-seeded mesh-source slot with no writer loaded is refused by the scene verifier: ' + entry.split('/').pop(),
+    () => {
+      const run = spawnSync(process.execPath, ['--input-type=module', '-e', script(entry)], {
+        encoding: 'utf8',
+        timeout: 60_000,
+      });
+      assert.equal(run.error, undefined);
+      assert.equal(run.signal, null);
+      assert.equal(run.status, 0, run.stderr);
+      assert.match(run.stdout.trim(), /^REFUSED Forged engine registry margoengine\.mesh-sources\.v1$/);
+    },
+  );

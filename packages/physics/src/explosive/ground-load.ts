@@ -88,7 +88,9 @@ export function groundLoad(
   const cells = columns * rows,
     load = out ?? new Float64Array(cells * GROUND_LOAD_WORDS);
   if (load.length !== cells * GROUND_LOAD_WORDS)
-    throw invalidExplosive(`A ground load's out holds ${cells * GROUND_LOAD_WORDS} numbers for this grid (got ${load.length}).`);
+    throw invalidExplosive(
+      `A ground load's out holds ${cells * GROUND_LOAD_WORDS} numbers for this grid (got ${load.length}).`,
+    );
   for (const c of charges)
     if (
       !c ||
@@ -118,10 +120,7 @@ export function groundLoad(
         y = height(x, z);
       if (!Number.isFinite(y))
         throw invalidExplosive(`A ground load needs a finite bed height (not at ${x}, ${z}); pass one.`);
-      const distance = Math.max(
-          1e-3,
-          Math.hypot(x - c.position[0], y - c.position[1], z - c.position[2]),
-        ),
+      const distance = Math.max(1e-3, Math.hypot(x - c.position[0], y - c.position[1], z - c.position[2])),
         wave = blastAt(energy, distance, air, surface),
         o = i * GROUND_LOAD_WORDS;
       load[o] = Math.max(load[o]!, wave.overpressure);

@@ -16,8 +16,17 @@ const perez = (theta: number, gamma: number, a: number, b: number, c: number, d:
 // The fit's horizontal illuminance in its own units for the sun `z` radians from the zenith: the luminance of the WGSL
 // below (without the 0.05 scale and the level) integrated over the sky on a 24 x 48 grid.
 function fitIlluminance(z: number, t: number): number {
-  const yz = Math.max(0.001, (4.0453 * t - 4.971) * Math.tan((4 / 9 - t / 120) * (Math.PI - 2 * z)) - 0.2155 * t + 2.4192),
-    a = [0.1787 * t - 1.463, -0.3554 * t + 0.4275, -0.0227 * t + 5.3251, 0.1206 * t - 2.5771, -0.067 * t + 0.3703] as const,
+  const yz = Math.max(
+      0.001,
+      (4.0453 * t - 4.971) * Math.tan((4 / 9 - t / 120) * (Math.PI - 2 * z)) - 0.2155 * t + 2.4192,
+    ),
+    a = [
+      0.1787 * t - 1.463,
+      -0.3554 * t + 0.4275,
+      -0.0227 * t + 5.3251,
+      0.1206 * t - 2.5771,
+      -0.067 * t + 0.3703,
+    ] as const,
     zero = perez(0, z, ...a),
     sz = Math.sin(z),
     cz = Math.cos(z),
@@ -31,7 +40,7 @@ function fitIlluminance(z: number, t: number): number {
     for (let j = 0; j < cols; j++) {
       const phi = ((j + 0.5) / cols) * 2 * Math.PI,
         gamma = Math.acos(Math.max(-1, Math.min(1, st * Math.cos(phi) * sz + ct * cz)));
-      e += (yz * perez(theta, gamma, ...a)) / zero * ct * st;
+      e += ((yz * perez(theta, gamma, ...a)) / zero) * ct * st;
     }
   }
   return e * (Math.PI / 2 / rows) * ((2 * Math.PI) / cols);

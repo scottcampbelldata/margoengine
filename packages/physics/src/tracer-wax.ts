@@ -50,7 +50,7 @@ export function advanceFedWax(
   const feedEnd = Math.min(age, duration);
   let radius = previous;
   if (feedEnd > begin) {
-    const fraction = ((begin + feedEnd) / 2) / duration;
+    const fraction = (begin + feedEnd) / 2 / duration;
     radius = advanceWaxVolume(film, radius, fraction, feedEnd - begin);
   }
   if (age > duration) radius = advanceWaxVolume(film, radius, 1, age - Math.max(duration, begin));

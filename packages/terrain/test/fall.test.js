@@ -44,7 +44,7 @@ test('a fall it cannot lay is refused', () => {
     assert.throws(() => new GroundChange({ grid: grid(40, 4), events: [bad] }), RangeError);
 });
 
-test("a moved layer (from) sinks the ground where it left and raises it where it arrived, its cover only where it grew", () => {
+test('a moved layer (from) sinks the ground where it left and raises it where it arrived, its cover only where it grew', () => {
   // A 4 x 4 cell grid 40 m across (vertex row r, column c at r + 5 c): 3.36 kg/m^2 left the middle vertex (2, 2) and
   // arrived at the next one east (2, 3), both inside the grid.
   const at = (r, c, kg) => Object.assign(new Array(25).fill(0), { [r + 5 * c]: kg }),

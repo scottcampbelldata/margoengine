@@ -95,7 +95,14 @@ export function pupilDiameter(luminance: number, options: PupilSizeOptions = {})
  */
 export function pupil(options: PupilOptions = {}): Pupil {
   const { age, area, both } = sizeOptions(options),
-    { luminance: start = 100, latency = 0.22, constrict = 0.12, dilate = 1.1, hippus: firstHippus = 0.12, seed = 1 } = options;
+    {
+      luminance: start = 100,
+      latency = 0.22,
+      constrict = 0.12,
+      dilate = 1.1,
+      hippus: firstHippus = 0.12,
+      seed = 1,
+    } = options;
   check(Number.isFinite(start) && start > 0, 'pupil luminance must be above 0 cd/m^2');
   check(Number.isFinite(latency) && latency >= 0 && latency <= 1, 'pupil latency must be 0 to 1 s');
   check(Number.isFinite(constrict) && constrict > 0, 'pupil constrict must be above 0 s');

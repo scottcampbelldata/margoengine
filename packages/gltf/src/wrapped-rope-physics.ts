@@ -13,7 +13,7 @@ interface RopeDocument {
 
 const invalid = (message: string) => margoError('unsupported', 'Invalid extras.margo.wrappedRope: ' + message);
 function vector(value: unknown): value is Vec3 {
-  return Array.isArray(value) && value.length === 3 && value.every(component => Number.isFinite(component));
+  return Array.isArray(value) && value.length === 3 && value.every((component) => Number.isFinite(component));
 }
 
 /** @internal Resolve a body rather than creating an unmodeled anchor. */
@@ -22,17 +22,28 @@ export function prepareWrappedRope(input: unknown, nodeCount: number) {
   const { nodes, wraps } = input as RopeDocument;
   const modelNode = (node: unknown) =>
     typeof node === 'number' && Number.isSafeInteger(node) && node >= 0 && node < nodeCount;
-  if (!Array.isArray(nodes) || nodes.length < 2 || nodes.length > 1024 ||
-      nodes.some(item => !item || !modelNode(item.node) || !vector(item.point)))
+  if (
+    !Array.isArray(nodes) ||
+    nodes.length < 2 ||
+    nodes.length > 1024 ||
+    nodes.some((item) => !item || !modelNode(item.node) || !vector(item.point))
+  )
     throw invalid('expected two to 1024 attachment points in rigid glTF node coordinates');
   if (!Array.isArray(wraps) || wraps.length !== nodes.length - 1)
     throw invalid('expected one cylindrical wrap or null for every span');
   for (const wrap of wraps) {
     if (wrap === null) continue;
-    if (!wrap || !modelNode(wrap.node) || !vector(wrap.center) || !vector(wrap.axis) ||
-        Math.abs(Math.hypot(...wrap.axis) - 1) > 1e-5 || !Number.isFinite(wrap.radius) || wrap.radius <= 0 ||
-        (wrap.turn !== 1 && wrap.turn !== -1) ||
-        (wrap.friction !== undefined && !(Number.isFinite(wrap.friction) && wrap.friction >= 0)))
+    if (
+      !wrap ||
+      !modelNode(wrap.node) ||
+      !vector(wrap.center) ||
+      !vector(wrap.axis) ||
+      Math.abs(Math.hypot(...wrap.axis) - 1) > 1e-5 ||
+      !Number.isFinite(wrap.radius) ||
+      wrap.radius <= 0 ||
+      (wrap.turn !== 1 && wrap.turn !== -1) ||
+      (wrap.friction !== undefined && !(Number.isFinite(wrap.friction) && wrap.friction >= 0))
+    )
       throw invalid('each wrap needs a modeled cylinder, center, unit axis, radius, turn and optional friction');
   }
   return { nodes, wraps };
@@ -50,18 +61,24 @@ export function coupleWrappedRope(
     throw invalid('a wrapped rope needs a new, non-interpolating 60 Hz rigid world');
   const body = (index: number) => {
     const anchor = bodies.get(index);
-    if (!anchor?.colliders.some(collider => !collider.isSensor()))
+    if (!anchor?.colliders.some((collider) => !collider.isSensor()))
       throw invalid('missing authored solid boundary on attachment or wrap node ' + index);
     return anchor;
   };
-  const scalePoint = (point: Vec3, scale: Vec3): Vec3 =>
-    [point[0] * scale[0], point[1] * scale[1], point[2] * scale[2]];
-  const nodes = input.nodes.map(({ node, point }) => ({ body: body(node).row, point: scalePoint(point, scaleOf(node)) }));
-  const wraps = input.wraps.map(wrap => {
+  const scalePoint = (point: Vec3, scale: Vec3): Vec3 => [
+    point[0] * scale[0],
+    point[1] * scale[1],
+    point[2] * scale[2],
+  ];
+  const nodes = input.nodes.map(({ node, point }) => ({
+    body: body(node).row,
+    point: scalePoint(point, scaleOf(node)),
+  }));
+  const wraps = input.wraps.map((wrap) => {
     if (!wrap) return null;
     const { node, center, radius, ...parameters } = wrap;
     const scale = scaleOf(node);
-    if (!(scale[0] > 0) || scale.some(component => Math.abs(component - scale[0]) > scale[0] * 1e-6))
+    if (!(scale[0] > 0) || scale.some((component) => Math.abs(component - scale[0]) > scale[0] * 1e-6))
       throw invalid('a circular wrap needs uniform positive scale; apply the model transforms first');
     return { ...parameters, center: scalePoint(center, scale), radius: radius * scale[0], body: body(node).row };
   });

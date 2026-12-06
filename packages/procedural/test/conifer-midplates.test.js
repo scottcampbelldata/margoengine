@@ -42,7 +42,10 @@ test('no middle-ring triangle is a crown-wide plate: the longest stays under hal
       const levels = coniferLevels(species, { age }),
         w = longest(levels.canopy[1]),
         p90 = w[Math.floor(w.length * 0.9)];
-      assert.ok(p90 < 0.5 * levels.form.crownWidth, `${species} ${age}: p90 ${p90} against crown ${levels.form.crownWidth}`);
+      assert.ok(
+        p90 < 0.5 * levels.form.crownWidth,
+        `${species} ${age}: p90 ${p90} against crown ${levels.form.crownWidth}`,
+      );
     }
 });
 
@@ -78,7 +81,8 @@ test('SHOOTSCALE3: the middle boughs repeat a tile of the spray cut-out at the n
         [pa, pb, pc] = [P(a), P(b), P(c)],
         e1 = pb.map((v, i) => v - pa[i]),
         e2 = pc.map((v, i) => v - pa[i]),
-        area = Math.hypot(e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]) / 2,
+        area =
+          Math.hypot(e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]) / 2,
         [ua, ub, uc] = [a, b, c].map((k) => [uv[k * 2], uv[k * 2 + 1]]),
         flat = Math.abs((ub[0] - ua[0]) * (uc[1] - ua[1]) - (ub[1] - ua[1]) * (uc[0] - ua[0])) / 2;
       if (flat > 1e-9 && area > 0) out.push(Math.sqrt(area / flat));
@@ -94,14 +98,20 @@ test('SHOOTSCALE3: the middle boughs repeat a tile of the spray cut-out at the n
       assert.equal(repeat[0], undefined);
       assert.equal(repeat[2], undefined);
       assert.deepEqual(outline[1].copies, levels.sprays.copies);
-      assert.ok(levels.sprays.copies.every((c) => Number.isInteger(c) && c >= 1), `${species} ${age}: whole copies`);
+      assert.ok(
+        levels.sprays.copies.every((c) => Number.isInteger(c) && c >= 1),
+        `${species} ${age}: whole copies`,
+      );
       // The middle ring's uvs are in copies of the tile: metres per image unit is that over the tile's side.
       const near = scale(levels.canopy[0], uvs[0]),
         middle = scale(levels.canopy[1], uvs[1]) / Math.sqrt((r[2] - r[0]) * (r[3] - r[1]));
       // One copy count a ring: the median bough's shoots at the near ring's scale, rounded to whole tiles, so off by
       // at most half a tile in the fewest copies (0.88 at 4 x 6 on a white pine pole; 0.99 to 1.03 from 8 copies).
       const bound = 0.05 + 0.5 / Math.min(...levels.sprays.copies);
-      assert.ok(Math.abs(middle / near - 1) < bound, `${species} ${age}: middle ${middle} m an image unit, near ${near}`);
+      assert.ok(
+        Math.abs(middle / near - 1) < bound,
+        `${species} ${age}: middle ${middle} m an image unit, near ${near}`,
+      );
     }
 });
 
@@ -170,7 +180,7 @@ test('SHOOTSCALE3: each bough reads the cut-out outline once over whole copies o
   assert.ok(filled > drawn * 1.2, `the outline fills the sky between shoots (${filled} vs ${drawn} needle texels)`);
   // Every bough vertex over the copies is its place on the cut-out once: inside 0 to 1, and the ring spans it.
   const mid = uvs[1];
-  let lo = [Infinity, Infinity],
+  const lo = [Infinity, Infinity],
     hi = [-Infinity, -Infinity];
   for (let k = 0; k < mid.length; k += 2)
     for (const j of [0, 1]) {

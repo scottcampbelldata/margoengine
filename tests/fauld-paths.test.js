@@ -38,7 +38,10 @@ test('regression: a worktree finds the Fauld files in the main checkout private 
     // The variable beats the folders, the command line beats the variable; either one missing is an error, not a fallback.
     assert.equal(fauldPath('library', undefined, { env: { FAULD_LIBRARY: main }, roots }), main);
     assert.equal(fauldPath('library', top, { env: { FAULD_LIBRARY: main }, roots }), top);
-    assert.throws(() => fauldPath('library', undefined, { env: { FAULD_LIBRARY: join(top, 'nope') }, roots }), /FAULD_LIBRARY/);
+    assert.throws(
+      () => fauldPath('library', undefined, { env: { FAULD_LIBRARY: join(top, 'nope') }, roots }),
+      /FAULD_LIBRARY/,
+    );
     assert.throws(() => fauldPath('dem', join(top, 'nope.f32'), { env: none, roots }), /--dem=/);
     assert.throws(() => fauldPath('sky', undefined, { env: none, roots }), TypeError);
   } finally {

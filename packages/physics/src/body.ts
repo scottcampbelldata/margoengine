@@ -2,7 +2,14 @@
 // these from `beforestep`: no `Math`, only + - * / on values the kernel then rounds, and the same in every browser.
 import { MargoError } from '@margoengine/math/errors';
 import type { Mesh } from '@margoengine/core';
-import { BODY_CCD, BODY_CCD_EVERY_STEP, BODY_DISABLED, BODY_NO_GYROSCOPIC, BODY_SMOOTH_PATH, type KernelWorld } from './kernel.js';
+import {
+  BODY_CCD,
+  BODY_CCD_EVERY_STEP,
+  BODY_DISABLED,
+  BODY_NO_GYROSCOPIC,
+  BODY_SMOOTH_PATH,
+  type KernelWorld,
+} from './kernel.js';
 import { checkVec, matrixOf, multiplyQuat, quatFromTurn, rotateVec, type Quat, type Vec3 } from './math.js';
 import type { ColliderOptions } from './shapes.js';
 import type { PhysicsCollider } from './collider.js';

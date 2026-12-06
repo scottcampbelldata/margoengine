@@ -47,7 +47,11 @@ test('a near conifer`s whorl is closed round the stem: no sky between its sprays
             return hubGap(mesh, h, r0 + 0.08, 0.6);
           }),
         );
-      assert.equal(worst, 0, `${species} detail ${detail}: ${(worst * 100).toFixed(0)}% of the ring round the stem open`);
+      assert.equal(
+        worst,
+        0,
+        `${species} detail ${detail}: ${(worst * 100).toFixed(0)}% of the ring round the stem open`,
+      );
     }
   }
 });

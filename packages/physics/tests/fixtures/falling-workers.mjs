@@ -15,7 +15,7 @@ function bodiesFor(count) {
     if (kind === 0) {
       const chord = 0.1 + 0.007 * (row % 5);
       const span = 0.25;
-      const mass = (row % 2 ? 1.1 : 1.4) * Math.PI * (chord * chord / 4) * span;
+      const mass = (row % 2 ? 1.1 : 1.4) * Math.PI * ((chord * chord) / 4) * span;
       return {
         kind: 'plate',
         chord,
@@ -41,10 +41,10 @@ function bodiesFor(count) {
         velocity: [0.02, -0.9, -0.13],
         angularVelocity: hand * (23 + (row % 13) * 2),
         sections: Array.from({ length: strips }, (_, i) => ({
-          start: end * i / strips,
-          end: end * (i + 1) / strips,
+          start: (end * i) / strips,
+          end: (end * (i + 1)) / strips,
           chord: 0.0084,
-          pitch: -hand * 7 * Math.PI / 180,
+          pitch: (-hand * 7 * Math.PI) / 180,
         })),
       };
     }

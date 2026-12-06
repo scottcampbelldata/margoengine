@@ -48,7 +48,8 @@ test('snow under a night light is as dark as the light makes it; light "color" k
     else {
       const forward = cameraForward(h.context.camera.matrix),
         want = snowRadiance(h.engine.lighting, forward, SNOW_ALBEDO);
-      for (let i = 0; i < 3; i++) assert.ok(Math.abs(u[28 + i] - want[i]) < 1e-6, `channel ${i}: ${u[28 + i]} vs ${want[i]}`);
+      for (let i = 0; i < 3; i++)
+        assert.ok(Math.abs(u[28 + i] - want[i]) < 1e-6, `channel ${i}: ${u[28 + i]} vs ${want[i]}`);
       assert.ok(u[28] < 0.05, `a moonlit flake under a closed deck is dark: ${u[28]}`);
     }
     weather.dispose();

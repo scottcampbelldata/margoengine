@@ -25,7 +25,14 @@ export interface MacroVariationOptions {
  * a WGSL reserved word).
  */
 export interface MacroVariation
-  extends MaterialPlugin<{ size: number; colour: number; roughness: number; rx: number[]; ry: number[]; rz: number[] }> {
+  extends MaterialPlugin<{
+    size: number;
+    colour: number;
+    roughness: number;
+    rx: number[];
+    ry: number[];
+    rz: number[];
+  }> {
   /**
    * Samples the noise in the space of a node whose world matrix is `world` (16 numbers, column major), so it moves with
    * the node. Call it when the node moves (each frame for a ship at sea). Until then the noise lies in world space.
@@ -103,7 +110,15 @@ export function macroVariation(options: MacroVariationOptions = {}): MacroVariat
       throw new TypeError(`macroVariation follow needs a world matrix of 16 finite numbers, column major${help}`);
     const m = world;
     // M[row][col] = world[col * 4 + row]; the inverse of its 3 x 3 part by cofactors, then minus that times the move.
-    const m00 = m[0], m10 = m[1], m20 = m[2], m01 = m[4], m11 = m[5], m21 = m[6], m02 = m[8], m12 = m[9], m22 = m[10];
+    const m00 = m[0],
+      m10 = m[1],
+      m20 = m[2],
+      m01 = m[4],
+      m11 = m[5],
+      m21 = m[6],
+      m02 = m[8],
+      m12 = m[9],
+      m22 = m[10];
     const c0 = m11 * m22 - m12 * m21,
       c1 = m12 * m20 - m10 * m22,
       c2 = m10 * m21 - m11 * m20,

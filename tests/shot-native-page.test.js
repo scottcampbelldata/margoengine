@@ -54,7 +54,9 @@ function frameSink() {
 const repo = resolve(import.meta.dirname, '..'),
   windows = process.platform === 'win32';
 
-test('the page process loads a film page from disk and answers the shot tool as a browser page does', { skip: !windows && 'the page text uses the Windows UI face' }, async () => {
+test('the page process loads a film page from disk and answers the shot tool as a browser page does', {
+  skip: !windows && 'the page text uses the Windows UI face',
+}, async () => {
   process.env.MARGO_NATIVE_BINDING = 'tests/support/fake-webgpu.mjs';
   const frames = frameSink(),
     browser = await openNativeBrowser({ plugins: [frames.plugin] });
@@ -68,8 +70,20 @@ test('the page process loads a film page from disk and answers the shot tool as 
     page.on('requestfinished', (request) => loaded.push(new URL(request.url()).pathname));
     await page.setViewportSize({ width: 320, height: 180 });
     await page.addInitScript({ content: pixelScript() });
-    await page.addInitScript(installShotDriver, { seed: 7, start: 1000, epoch: Date.UTC(2026, 0, 1), cell: [80, 45], cells: 1, out: [320, 180], msaa: 4, noise: [0], noiseSize: 1 });
-    await page.goto(`http://127.0.0.1:${browser.server.config.server.port}/tools/shot/test/native-page.html?image=/packages/headless/tests/fixtures/pngsuite/basn6a08.png`);
+    await page.addInitScript(installShotDriver, {
+      seed: 7,
+      start: 1000,
+      epoch: Date.UTC(2026, 0, 1),
+      cell: [80, 45],
+      cells: 1,
+      out: [320, 180],
+      msaa: 4,
+      noise: [0],
+      noiseSize: 1,
+    });
+    await page.goto(
+      `http://127.0.0.1:${browser.server.config.server.port}/tools/shot/test/native-page.html?image=/packages/headless/tests/fixtures/pngsuite/basn6a08.png`,
+    );
     await page.waitForFunction(() => globalThis.__margoShot.queued > 0, null, { timeout: 60_000, polling: 50 });
     assert.equal(await page.$('#viewport[data-ready="true"]'), null);
     assert.equal(await page.evaluate((time) => globalThis.__margoShot.frame(time), 1000), 1);
@@ -89,10 +103,16 @@ test('the page process loads a film page from disk and answers the shot tool as 
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     assert.equal(fixture.random, ((t ^ (t >>> 14)) >>> 0) / 4294967296);
     // A frame the page posts reaches the shot tool's frame sink.
-    await page.evaluate(() => fetch('/__margo-shot/frame/f1', { method: 'POST', body: new Blob([new Uint8Array([1, 2, 3])]) }));
+    await page.evaluate(() =>
+      fetch('/__margo-shot/frame/f1', { method: 'POST', body: new Blob([new Uint8Array([1, 2, 3])]) }),
+    );
     assert.deepEqual([...(await frames.take('f1'))], [1, 2, 3]);
     assert.ok(consoleLines.includes('info: fixture loaded'), consoleLines.join('\n'));
-    for (const path of ['/tools/shot/test/native-page.html', '/tools/shot/test/native-page-fixture.js', '/packages/headless/tests/fixtures/pngsuite/basn6a08.png'])
+    for (const path of [
+      '/tools/shot/test/native-page.html',
+      '/tools/shot/test/native-page-fixture.js',
+      '/packages/headless/tests/fixtures/pngsuite/basn6a08.png',
+    ])
       assert.ok(loaded.includes(path), `${path} not in ${loaded.join(', ')}`);
     assert.deepEqual(errors, []);
     assert.equal(browser.hardware.requestedChannel, 'native');
@@ -108,22 +128,34 @@ test('a page error and a page process that ends are reported, never waited out',
   try {
     const errors = [];
     browser.page.on('pageerror', (error) => errors.push(error.message));
-    await assert.rejects(browser.page.evaluate(() => {
-      throw new Error('planted page failure');
-    }), /planted page failure/);
+    await assert.rejects(
+      browser.page.evaluate(() => {
+        throw new Error('planted page failure');
+      }),
+      /planted page failure/,
+    );
     await browser.page.evaluate(() => {
       setTimeout(() => {
         throw new Error('planted uncaught error');
       });
     });
     await new Promise((done) => setTimeout(done, 200));
-    assert.ok(errors.some((e) => /planted uncaught error/.test(e)), errors.join('\n'));
+    assert.ok(
+      errors.some((e) => /planted uncaught error/.test(e)),
+      errors.join('\n'),
+    );
     await browser.page.evaluate(() => {
       setTimeout(() => process.exit(3)); // process.exit: the test ends the page process to see its end reported.
     });
     await new Promise((done) => setTimeout(done, 500));
-    assert.ok(errors.some((e) => /ended \(code 3\)/.test(e)), errors.join('\n'));
-    await assert.rejects(browser.page.evaluate(() => 1), /has ended/);
+    assert.ok(
+      errors.some((e) => /ended \(code 3\)/.test(e)),
+      errors.join('\n'),
+    );
+    await assert.rejects(
+      browser.page.evaluate(() => 1),
+      /has ended/,
+    );
   } finally {
     await browser.close();
     delete process.env.MARGO_NATIVE_BINDING;
@@ -140,7 +172,11 @@ test('no adapter fails the open with no-webgpu-adapter, which the render relaunc
 });
 
 test('inline module scripts import from the page folder; served paths read as the dev server names them', () => {
-  const url = inlineModule("import { a } from './a.js';\nawait import('../b.js');\nimport 'node:fs';\nimport x from 'pkg';", 'file:///C:/repo/pages/p.html', (s) => `file:///resolved/${s}`),
+  const url = inlineModule(
+      "import { a } from './a.js';\nawait import('../b.js');\nimport 'node:fs';\nimport x from 'pkg';",
+      'file:///C:/repo/pages/p.html',
+      (s) => `file:///resolved/${s}`,
+    ),
     code = Buffer.from(url.split(',')[1], 'base64').toString();
   assert.match(code, /from 'file:\/\/\/C:\/repo\/pages\/a\.js'/);
   assert.match(code, /import\('file:\/\/\/C:\/repo\/b\.js'\)/);
@@ -152,7 +188,14 @@ test('inline module scripts import from the page folder; served paths read as th
 
 test('a page fetch serves the checkout, the asset library and the film cache, and refuses paths outside them', async () => {
   const loaded = [],
-    fetch = pageFetch({ origin: 'http://127.0.0.1:5199', root: repo, library: join(repo, 'packages'), cache: join(repo, 'docs'), loaded: (p) => loaded.push(p), real: () => assert.fail('no network') });
+    fetch = pageFetch({
+      origin: 'http://127.0.0.1:5199',
+      root: repo,
+      library: join(repo, 'packages'),
+      cache: join(repo, 'docs'),
+      loaded: (p) => loaded.push(p),
+      real: () => assert.fail('no network'),
+    });
   globalThis.location = new URL('http://127.0.0.1:5199/tools/shot/test/native-page.html');
   try {
     assert.equal((await fetch('native-page-fixture.js')).status, 200);
@@ -161,7 +204,12 @@ test('a page fetch serves the checkout, the asset library and the film cache, an
     assert.equal((await fetch('/asset-library/..%2fpackage.json')).status, 403);
     assert.equal((await fetch('/no/such/file.js')).status, 404);
     assert.equal((await fetch('/package.json', { method: 'HEAD' })).status, 200);
-    assert.deepEqual(loaded, ['/tools/shot/test/native-page-fixture.js', '/asset-library/headless/package.json', '/film-cache/shots.md', '/package.json']);
+    assert.deepEqual(loaded, [
+      '/tools/shot/test/native-page-fixture.js',
+      '/asset-library/headless/package.json',
+      '/film-cache/shots.md',
+      '/package.json',
+    ]);
   } finally {
     delete globalThis.location;
   }
@@ -177,7 +225,11 @@ test('colours, weights and selectors read as CSS reads them', () => {
   assert.equal(matchWeight(650, [400, 700]), 700);
   assert.equal(matchWeight(350, [400, 600]), 400);
   const document = new Document({ __viewport: { width: 10, height: 10 } });
-  parseInto(document, document.body, '<div id="viewport" data-x="1"><section class="a b"><canvas></canvas></section></div><p hidden>t</p>');
+  parseInto(
+    document,
+    document.body,
+    '<div id="viewport" data-x="1"><section class="a b"><canvas></canvas></section></div><p hidden>t</p>',
+  );
   assert.ok(matches(document.querySelector('canvas'), '#viewport canvas'));
   assert.ok(document.querySelector('section.b canvas') instanceof HTMLCanvasElement);
   document.querySelector('#viewport').dataset.ready = 'true';
@@ -208,13 +260,19 @@ test('the 2D canvas puts, gets, fills and draws pixels as the HTML Standard says
   copy.width = 4;
   copy.height = 2;
   copy.getContext('2d').drawImage(canvas, 0, 0);
-  assert.deepEqual([...copy.getContext('2d').getImageData(0, 0, 4, 2).data], [...context.getImageData(0, 0, 4, 2).data]);
+  assert.deepEqual(
+    [...copy.getContext('2d').getImageData(0, 0, 4, 2).data],
+    [...context.getImageData(0, 0, 4, 2).data],
+  );
 });
 
 test('coverage fills a pixel-aligned square exactly and half a half-covered pixel', () => {
   const square = [1, 1, 3, 1, 3, 1, 3, 3, 3, 3, 1, 3, 1, 3, 1, 1],
     cover = coverage(square, 4, 4);
-  assert.deepEqual([...cover].map((v) => Math.round(v * 1000) / 1000), [0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0]);
+  assert.deepEqual(
+    [...cover].map((v) => Math.round(v * 1000) / 1000),
+    [0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0],
+  );
   const half = coverage([0.5, 0, 1, 0, 1, 0, 1, 1, 1, 1, 0.5, 1, 0.5, 1, 0.5, 0], 1, 1);
   assert.ok(Math.abs(half[0] - 0.5) < 1e-6);
 });
@@ -230,18 +288,28 @@ test('copyExternalImageToTexture writes the source as WebGPU says: flipY, BGRA o
   const writes = [],
     queue = { writeTexture: (destination, data, layout, size) => writes.push({ destination, data, layout, size }) },
     source = new ImageData(new Uint8ClampedArray([255, 0, 0, 128, 0, 255, 0, 255]), 1, 2);
-  copyExternalImage(queue, { source, flipY: true }, { texture: { format: 'bgra8unorm' }, premultipliedAlpha: true }, [1, 2]);
+  copyExternalImage(
+    queue,
+    { source, flipY: true },
+    { texture: { format: 'bgra8unorm' }, premultipliedAlpha: true },
+    [1, 2],
+  );
   assert.deepEqual([...writes[0].data], [0, 255, 0, 255, 0, 0, 128, 128]);
   assert.equal(writes[0].layout.bytesPerRow, 4);
   copyExternalImage(queue, { source }, { texture: { format: 'rgba16float' } }, { width: 1, height: 1 });
   assert.deepEqual([...writes[1].data], [toHalf(1), toHalf(0), toHalf(0), toHalf(128 / 255)]);
   assert.equal(toHalf(1), 0x3c00);
   assert.equal(toHalf(0.5), 0x3800);
-  assert.throws(() => copyExternalImage(queue, { source }, { texture: { format: 'rgb9e5ufloat' } }, [1, 1]), /not supported/);
+  assert.throws(
+    () => copyExternalImage(queue, { source }, { texture: { format: 'rgb9e5ufloat' } }, [1, 1]),
+    /not supported/,
+  );
   assert.throws(() => copyExternalImage(queue, { source }, { texture: { format: 'rgba8unorm' } }, [2, 2]), RangeError);
 });
 
-test("a page reads localStorage as a browser's, and Node's own warnings are warnings, not page errors", { skip: !windows && 'the page text uses the Windows UI face' }, async () => {
+test("a page reads localStorage as a browser's, and Node's own warnings are warnings, not page errors", {
+  skip: !windows && 'the page text uses the Windows UI face',
+}, async () => {
   process.env.MARGO_NATIVE_BINDING = 'tests/support/fake-webgpu.mjs';
   const browser = await openNativeBrowser(),
     errors = [],
@@ -249,7 +317,9 @@ test("a page reads localStorage as a browser's, and Node's own warnings are warn
   try {
     browser.page.on('pageerror', (error) => errors.push(error.message));
     browser.page.on('console', (message) => (message.type() === 'error' ? errors : lines).push(message.text()));
-    await browser.page.goto(`http://127.0.0.1:${browser.server.config.server.port}/tools/shot/test/native-page.html?image=/packages/headless/tests/fixtures/pngsuite/basn6a08.png`);
+    await browser.page.goto(
+      `http://127.0.0.1:${browser.server.config.server.port}/tools/shot/test/native-page.html?image=/packages/headless/tests/fixtures/pngsuite/basn6a08.png`,
+    );
     // The determinism check's page read localStorage (@margoengine/quality) and Node's experimental warning failed the
     // render as a page error (runner job 20261202-110000-011a-native-determinism).
     assert.equal(await browser.page.evaluate(() => (localStorage.setItem('a', 1), localStorage.getItem('a'))), '1');
@@ -263,7 +333,7 @@ test("a page reads localStorage as a browser's, and Node's own warnings are warn
   }
 });
 
-test('an ImageBitmap holds its pixels out of sight, as a browser\'s does, and uploads through copyExternalImageToTexture', async () => {
+test("an ImageBitmap holds its pixels out of sight, as a browser's does, and uploads through copyExternalImageToTexture", async () => {
   // The glTF loader takes an image with `data` for raw pixels; the bitmap's public `data` sent Last Train's valley
   // textures down that route and failed its check (runner job 20261202-110000-016a-native-lt-full3).
   const { createImageBitmap, ImageBitmap } = await import('../tools/shot/native-dom.mjs'),
@@ -274,7 +344,12 @@ test('an ImageBitmap holds its pixels out of sight, as a browser\'s does, and up
   assert.equal('data' in bitmap, false);
   assert.deepEqual([bitmap.width, bitmap.height], [32, 32]);
   const writes = [];
-  copyExternalImage({ writeTexture: (d, data) => writes.push(data) }, { source: bitmap }, { texture: { format: 'rgba8unorm' } }, [32, 32]);
+  copyExternalImage(
+    { writeTexture: (d, data) => writes.push(data) },
+    { source: bitmap },
+    { texture: { format: 'rgba8unorm' } },
+    [32, 32],
+  );
   assert.deepEqual([...writes[0]], [...decoded.data]);
 });
 
@@ -284,7 +359,9 @@ test('a scaled-down drawImage is the area mean of what each pixel covers, so a m
   const source = new HTMLCanvasElement(null, 'canvas');
   source.width = source.height = 4;
   const values = Array.from({ length: 16 }, (_, i) => i * 16);
-  source.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(values.flatMap((v) => [v, 255 - v, 7, 255])), 4, 4), 0, 0);
+  source
+    .getContext('2d')
+    .putImageData(new ImageData(new Uint8ClampedArray(values.flatMap((v) => [v, 255 - v, 7, 255])), 4, 4), 0, 0);
   const draw = (side) => {
     const canvas = new HTMLCanvasElement(null, 'canvas');
     canvas.width = canvas.height = side;
@@ -294,11 +371,16 @@ test('a scaled-down drawImage is the area mean of what each pixel covers, so a m
     return [...context.getImageData(0, 0, side, side).data];
   };
   // 2 x 2 blocks: (0, 16, 64, 80) and so on, means 40, 72, 168, 200.
-  assert.deepEqual(draw(2).filter((_, i) => i % 4 === 0), [40, 72, 168, 200]);
+  assert.deepEqual(
+    draw(2).filter((_, i) => i % 4 === 0),
+    [40, 72, 168, 200],
+  );
   assert.deepEqual(draw(1), [120, 135, 7, 255]);
 });
 
-test('a second goto loads a new page, as a navigation does: a fresh clock, modules and globals', { skip: !windows && 'the page text uses the Windows UI face' }, async () => {
+test('a second goto loads a new page, as a navigation does: a fresh clock, modules and globals', {
+  skip: !windows && 'the page text uses the Windows UI face',
+}, async () => {
   // A render's second pass reloads the shot's page in the same browser (render.mjs renderOnce); the native host kept
   // the first page's process, so the driver kept its clock at the first pass's last frame and the engine's frame delta
   // went negative (runner job 20261202-110000-016c-native-determinism).
@@ -309,7 +391,17 @@ test('a second goto loads a new page, as a navigation does: a fresh clock, modul
     const { page } = browser,
       url = `http://127.0.0.1:${browser.server.config.server.port}/tools/shot/test/native-page.html?image=/packages/headless/tests/fixtures/pngsuite/basn6a08.png`;
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.addInitScript(installShotDriver, { seed: 7, start: 1000, epoch: Date.UTC(2026, 0, 1), cell: [80, 45], cells: 1, out: [320, 180], msaa: 4, noise: [0], noiseSize: 1 });
+    await page.addInitScript(installShotDriver, {
+      seed: 7,
+      start: 1000,
+      epoch: Date.UTC(2026, 0, 1),
+      cell: [80, 45],
+      cells: 1,
+      out: [320, 180],
+      msaa: 4,
+      noise: [0],
+      noiseSize: 1,
+    });
     const load = async () => {
       await page.goto(url);
       await page.waitForFunction(() => globalThis.__margoShot.queued > 0, null, { timeout: 60_000, polling: 50 });
@@ -333,7 +425,9 @@ test('a second goto loads a new page, as a navigation does: a fresh clock, modul
   }
 });
 
-test("a film's overlay UI lays out with the host's text and attaches its mirror and input to the canvas", { skip: !windows && 'the page text uses the Windows UI face' }, async () => {
+test("a film's overlay UI lays out with the host's text and attaches its mirror and input to the canvas", {
+  skip: !windows && 'the page text uses the Windows UI face',
+}, async () => {
   // film.js attaches UiRenderer, whose accessibility mirror put its root after the canvas with Element.after, which the
   // host lacked (runner job 20261202-110000-016d-native-lt-full3).
   process.env.MARGO_NATIVE_BINDING = 'tests/support/fake-webgpu.mjs';
@@ -347,7 +441,10 @@ test("a film's overlay UI lays out with the host's text and attaches its mirror 
     await page.waitForFunction(() => globalThis.fixture, null, { timeout: 60_000, polling: 50 });
     const fixture = await page.evaluate(() => globalThis.fixture);
     assert.deepEqual(errors, []);
-    assert.ok(fixture.measured.width > 200 && fixture.measured.width < 600, `the caption measures ${fixture.measured.width}`);
+    assert.ok(
+      fixture.measured.width > 200 && fixture.measured.width < 600,
+      `the caption measures ${fixture.measured.width}`,
+    );
     assert.ok(fixture.mirrored > 0);
   } finally {
     await browser.close();

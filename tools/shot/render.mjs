@@ -51,7 +51,15 @@ export async function jitterOffsets(shot) {
   if (!(width > 0)) return Array.from({ length: shot.subframes }, () => [0, 0]);
   const { subFrames } = await import('@margoengine/headless/accumulate');
   return [
-    ...subFrames({ frames: 1, fps: shot.fps, samples: shot.subframes, shutter: 0, filter, filterWidth: width, seed: shot.seed }),
+    ...subFrames({
+      frames: 1,
+      fps: shot.fps,
+      samples: shot.subframes,
+      shutter: 0,
+      filter,
+      filterWidth: width,
+      seed: shot.seed,
+    }),
   ].map((sub) => [sub.offset[0], sub.offset[1]]);
 }
 
@@ -137,7 +145,7 @@ export function frameSink() {
           signal?.removeEventListener('abort', cancel);
           resolve(bytes);
         });
-        signal?.addEventListener('abort', cancel, { once:true });
+        signal?.addEventListener('abort', cancel, { once: true });
       });
     },
   };
@@ -172,7 +180,9 @@ export async function openShotPage(file) {
     await browser.page.addInitScript(installWorkCount);
     // The frame check holds its own references to the package verifiers, imported by URL in the page (never read off
     // globalThis), and the global each package fixed at load must be that same function.
-    await browser.page.addInitScript({content:`Object.defineProperty(globalThis,'__margoCheckPhysicalFrame',{value:(e,c,t,g)=>(${checkPhysicalFrameOwned.toString()})(${JSON.stringify(packageVerifierUrls())},(${checkPhysicalFrame.toString()}),e,c,t,g)})`});
+    await browser.page.addInitScript({
+      content: `Object.defineProperty(globalThis,'__margoCheckPhysicalFrame',{value:(e,c,t,g)=>(${checkPhysicalFrameOwned.toString()})(${JSON.stringify(packageVerifierUrls())},(${checkPhysicalFrame.toString()}),e,c,t,g)})`,
+    });
     await browser.page.addInitScript(installShotDriver, {
       seed,
       start: CLOCK_START,
@@ -346,12 +356,15 @@ export const shotStep = async ({
       work = counter?.take();
     // The warm-up's frames in the job log: a page that stalls in its first frames shows whether the frame's own code or
     // the GPU's work on it held it (draft-02's chapter 4, 2026-12-02).
-    if (warmup && ran) console.info(`warm-up: frame encoded in ${Math.round(performance.now() - began)} ms, waiting for the GPU`);
+    if (warmup && ran)
+      console.info(`warm-up: frame encoded in ${Math.round(performance.now() - began)} ms, waiting for the GPU`);
     if (!ran) {
       if (warmup) return { idle: true };
       throw new Error('the page stopped asking for frames (its loop ended; see the page errors)');
     }
-    const physicalProof = warmup ? null : globalThis.__margoCheckPhysicalFrame(shot.get(engine), canvas, time.seconds, graphicsOnly);
+    const physicalProof = warmup
+      ? null
+      : globalThis.__margoCheckPhysicalFrame(shot.get(engine), canvas, time.seconds, graphicsOnly);
     if (kept !== null && capture) {
       // capture() starts its copy before its first await, so the frame is read before the browser presents it.
       const [physicalSurfaces, { size, via, render, done }] = await Promise.all([
@@ -399,7 +412,9 @@ export const shotStep = async ({
     if (warmup) console.info(`warm-up: GPU done ${Math.round(performance.now() - began)} ms after the frame began`);
     // A lost device draws nothing true from here: stop before the frame is kept (withRelaunch starts a new browser).
     if (shot.lost?.length)
-      throw new Error(`gpu-device-lost: the page's GPU device was lost (${shot.lost[0]}); its frames would be black or wrong`);
+      throw new Error(
+        `gpu-device-lost: the page's GPU device was lost (${shot.lost[0]}); its frames would be black or wrong`,
+      );
   }
   return result;
 };
@@ -438,7 +453,9 @@ export function watchPage(page, { log = (line) => console.log(line) } = {}) {
   // A resource the page needed and did not get names its URL (Chromium's console text "Failed to load resource" does
   // not), so a missing bake or asset says which one (KB-SHOT-404URL1).
   const onConsole = (message) =>
-    message.type() === 'error' ? add(consoleErrorText(message)) : log(`${new Date().toISOString().slice(11, 19)} page ${message.type()}: ${message.text()}`);
+    message.type() === 'error'
+      ? add(consoleErrorText(message))
+      : log(`${new Date().toISOString().slice(11, 19)} page ${message.type()}: ${message.text()}`);
   const onLoaded = (request) => {
     const url = new URL(request.url()),
       origin = page.url().startsWith('http') ? new URL(page.url()).origin : null;
@@ -461,13 +478,17 @@ export function watchPage(page, { log = (line) => console.log(line) } = {}) {
 
 /** Waits for the page to ask for its next frame; rejects at the page's first error (watchPage) or at the timeout. */
 export async function untilQueued(page, watch, engine = null) {
-  const asked = page.waitForFunction((enginePath) => {
-    const driver = globalThis.__margoShot;
-    return driver.queued > 0 && (enginePath === null || !!driver.get(enginePath)?.camera);
-  }, engine, {
-    timeout: PAGE_TIMEOUT_MS,
-    polling: 250,
-  });
+  const asked = page.waitForFunction(
+    (enginePath) => {
+      const driver = globalThis.__margoShot;
+      return driver.queued > 0 && (enginePath === null || !!driver.get(enginePath)?.camera);
+    },
+    engine,
+    {
+      timeout: PAGE_TIMEOUT_MS,
+      polling: 250,
+    },
+  );
   asked.catch(() => {});
   await Promise.race([asked, watch.failed]);
 }
@@ -567,7 +588,11 @@ export function codeIdentity({ env = process.env, cwd = process.cwd(), run = spa
   return dirty.stdout.trim() ? `dirty ${PROCESS_KEY}` : `commit ${head.stdout.trim()}`;
 }
 
-export async function renderOnce(browser, file, { out, label, write, expect, only = null, progress, log = () => {}, run = {} }) {
+export async function renderOnce(
+  browser,
+  file,
+  { out, label, write, expect, only = null, progress, log = () => {}, run = {} },
+) {
   const authority = captureAuthority();
   const source = write ? renderSourceDigest(recordFilmSources([pictureFile(file.shot.page.path)]), run) : null;
   const { page, hardware } = browser,
@@ -693,9 +718,14 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
       if (!result) continue;
       if (result.size[0] !== shot.size[0] || result.size[1] !== shot.size[1])
         throw new Error(`frame ${kept} is ${result.size.join(' x ')}, not ${shot.size.join(' x ')}`);
-      const record = { index: kept, time: frame.time - shot.from, sha256: result.sha256, physicalSurfaces:result.physicalSurfaces };
+      const record = {
+        index: kept,
+        time: frame.time - shot.from,
+        sha256: result.sha256,
+        physicalSurfaces: result.physicalSurfaces,
+      };
       if (shot.graphicsOnly === true) record.graphicsOnly = true;
-      if (write) record.capture = frameEvidence(authority,source,record);
+      if (write) record.capture = frameEvidence(authority, source, record);
       if (result.viewProjection) record.viewProjection = result.viewProjection;
       if (result.previousViewProjection) record.previousViewProjection = result.previousViewProjection;
       if (result.previousEye) record.previousEye = result.previousEye;
@@ -738,11 +768,14 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
         const file = join(out, record.file);
         if (result.pngSent) {
           // The frame's PNG arrives while the next frame draws; it is written, and the frame recorded, in order.
-          const arrival = browser.frames.take(result.pngSent, { signal:transfers.signal });
+          const arrival = browser.frames.take(result.pngSent, { signal: transfers.signal });
           arrival.catch(() => {});
           let timer;
           const late = new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error(`frame ${kept}'s PNG did not arrive in ${PAGE_TIMEOUT_MS} ms`)), PAGE_TIMEOUT_MS);
+            timer = setTimeout(
+              () => reject(new Error(`frame ${kept}'s PNG did not arrive in ${PAGE_TIMEOUT_MS} ms`)),
+              PAGE_TIMEOUT_MS,
+            );
             transferTimers.add(timer);
           });
           late.catch(() => {});

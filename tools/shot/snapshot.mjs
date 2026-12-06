@@ -18,9 +18,17 @@ export const READY = '.margo-snapshot.json';
 
 /** Runs a command in `cwd`, throwing with its output when it fails. */
 function runCommand(program, args, { cwd, allowFail = false } = {}) {
-  const result = spawnSync(program, args, { cwd, encoding: 'utf8', windowsHide: true, shell: process.platform === 'win32' && program === 'npm', timeout: 3600_000 });
+  const result = spawnSync(program, args, {
+    cwd,
+    encoding: 'utf8',
+    windowsHide: true,
+    shell: process.platform === 'win32' && program === 'npm',
+    timeout: 3600_000,
+  });
   if (result.status !== 0 && !allowFail)
-    throw new Error(`${program} ${args.join(' ')} in ${cwd} failed (${result.status ?? result.signal}): ${(result.stderr || result.stdout || '').slice(-600)}`);
+    throw new Error(
+      `${program} ${args.join(' ')} in ${cwd} failed (${result.status ?? result.signal}): ${(result.stderr || result.stdout || '').slice(-600)}`,
+    );
   return (result.stdout ?? '').trim();
 }
 
@@ -50,7 +58,10 @@ export function listSnapshots(root) {
 }
 
 /** Removes the snapshots beyond `keep` (least recently used first), never `current`; resolves the removed commits. */
-export function pruneSnapshots(root, { repo, keep = SNAPSHOT_KEEP, current = null, protect = new Set(), run = runCommand, log = () => {} } = {}) {
+export function pruneSnapshots(
+  root,
+  { repo, keep = SNAPSHOT_KEEP, current = null, protect = new Set(), run = runCommand, log = () => {} } = {},
+) {
   const removed = [];
   // A snapshot a waiting or running job names is never removed, whatever the limit: past it, one more is kept and said.
   const spare = listSnapshots(root)
@@ -58,7 +69,9 @@ export function pruneSnapshots(root, { repo, keep = SNAPSHOT_KEEP, current = nul
       .slice(Math.max(0, keep - (current ? 1 : 0))),
     kept = spare.filter((s) => namedBy(s.sha, protect));
   if (kept.length)
-    log(`keeping ${kept.length} snapshot(s) over the limit of ${keep}: a queued or running job names ${kept.map((s) => s.sha.slice(0, 10)).join(', ')}`);
+    log(
+      `keeping ${kept.length} snapshot(s) over the limit of ${keep}: a queued or running job names ${kept.map((s) => s.sha.slice(0, 10)).join(', ')}`,
+    );
   for (const s of spare.filter((s) => !namedBy(s.sha, protect))) {
     run('git', ['worktree', 'remove', '--force', s.dir], { cwd: repo, allowFail: true });
     // A folder git no longer knows (a half-made snapshot): removed here; rmSync unlinks a link or junction, never its target.
@@ -76,7 +89,16 @@ export function pruneSnapshots(root, { repo, keep = SNAPSHOT_KEEP, current = nul
  */
 export function ensureSnapshot(
   sha,
-  { root = SNAPSHOT_ROOT, repo, keep = SNAPSHOT_KEEP, protect = new Set(), environment = null, run = runCommand, prepare = prepareSnapshot, log = () => {} } = {},
+  {
+    root = SNAPSHOT_ROOT,
+    repo,
+    keep = SNAPSHOT_KEEP,
+    protect = new Set(),
+    environment = null,
+    run = runCommand,
+    prepare = prepareSnapshot,
+    log = () => {},
+  } = {},
 ) {
   if (!isCommit(sha)) throw new TypeError(`a baseline is a commit (7 to 40 hex digits), not ${sha}`);
   let full = run('git', ['rev-parse', '--verify', '--quiet', `${sha}^{commit}`], { cwd: repo, allowFail: true });
@@ -99,7 +121,14 @@ export function ensureSnapshot(
     run('git', ['worktree', 'add', '--detach', dir, full], { cwd: repo });
     prepare(dir, { run });
     // The environment it was made in (snapshotEnvironment): a later job whose environment has drifted refuses to run.
-    writeFileSync(ready, JSON.stringify({ sha: full, made: new Date().toISOString(), environment: environment ? environment(dir) : null }, null, 1) + '\n');
+    writeFileSync(
+      ready,
+      JSON.stringify(
+        { sha: full, made: new Date().toISOString(), environment: environment ? environment(dir) : null },
+        null,
+        1,
+      ) + '\n',
+    );
   }
   pruneSnapshots(root, { repo, keep, current: full, protect, run, log });
   return dir;
@@ -149,7 +178,9 @@ export function snapshotEnvironment(dir, { tools = {}, assets = {}, assetRoot = 
   // that lists assets is checked against those files or not at all: no root, or a root that is not there, fails.
   const listed = Object.keys(assets).length;
   if (listed && !(assetRoot && existsSync(assetRoot)))
-    throw new Error(`the baseline lists ${listed} asset${listed === 1 ? '' : 's'} but no asset library resolves (${assetRoot ?? 'no root'}); set MARGO_ASSET_LIBRARY to the library the page serves`);
+    throw new Error(
+      `the baseline lists ${listed} asset${listed === 1 ? '' : 's'} but no asset library resolves (${assetRoot ?? 'no root'}); set MARGO_ASSET_LIBRARY to the library the page serves`,
+    );
   const lock = join(dir, 'package-lock.json');
   return {
     lockfile: existsSync(lock) ? sha256(readFileSync(lock)) : null,
@@ -173,7 +204,8 @@ export function snapshotEnvironment(dir, { tools = {}, assets = {}, assetRoot = 
  */
 export function environmentDiff(approved, now) {
   const lines = [];
-  if (approved.lockfile !== undefined && approved.lockfile !== now.lockfile) lines.push(`lockfile ${short(approved.lockfile)} -> ${short(now.lockfile)}`);
+  if (approved.lockfile !== undefined && approved.lockfile !== now.lockfile)
+    lines.push(`lockfile ${short(approved.lockfile)} -> ${short(now.lockfile)}`);
   const keyed = (name, a = {}, b = {}) => {
     for (const key of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort())
       if (a[key] !== b[key]) lines.push(`${name} ${key}: ${short(a[key]) ?? 'none'} -> ${short(b[key]) ?? 'none'}`);
@@ -228,10 +260,17 @@ export function machineTools({ run = runCommand, env = process.env, browser = en
   const tools = { node: process.version };
   const ffmpeg = run(env.MARGO_FFMPEG || 'ffmpeg', ['-version'], { cwd: '.', allowFail: true });
   if (ffmpeg) tools.ffmpeg = first(ffmpeg);
-  const driver = run('nvidia-smi', ['--query-gpu=name,driver_version', '--format=csv,noheader'], { cwd: '.', allowFail: true });
+  const driver = run('nvidia-smi', ['--query-gpu=name,driver_version', '--format=csv,noheader'], {
+    cwd: '.',
+    allowFail: true,
+  });
   if (driver) tools.gpu = first(driver);
   if (browser) {
-    const version = run('powershell', ['-NoProfile', '-Command', `(Get-Item '${browser.replaceAll("'", "''")}').VersionInfo.ProductVersion`], { cwd: '.', allowFail: true });
+    const version = run(
+      'powershell',
+      ['-NoProfile', '-Command', `(Get-Item '${browser.replaceAll("'", "''")}').VersionInfo.ProductVersion`],
+      { cwd: '.', allowFail: true },
+    );
     if (version) tools.browser = first(version);
   }
   if (env.MARGO_BLENDER) {

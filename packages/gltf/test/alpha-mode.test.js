@@ -63,16 +63,22 @@ async function cutOut(t) {
 const chains = (model) => [...model['gpuCache'].keys()].filter((k) => /^0:/.test(k) || /:(mask\d+|blend)$/.test(k));
 const baseView = (model) => model['resources'][0].views[0];
 
-test('setAlphaMode binds the new mode\'s mip chain: MASK keeps coverage, BLEND averages by alpha', async (t) => {
+test("setAlphaMode binds the new mode's mip chain: MASK keeps coverage, BLEND averages by alpha", async (t) => {
   const model = await cutOut(t),
     material = model.primitives[0].material,
     masked = baseView(model);
   assert.ok(masked, 'the base colour map is bound');
-  assert.ok(chains(model).some((k) => /:mask\d+$/.test(k)), 'loaded as a cut-out: the coverage-keeping chain');
+  assert.ok(
+    chains(model).some((k) => /:mask\d+$/.test(k)),
+    'loaded as a cut-out: the coverage-keeping chain',
+  );
   model.setAlphaMode(material, 'BLEND');
   assert.equal(material.settings[0], 2);
   assert.notEqual(baseView(model), masked, 'a BLEND draw samples its own chain, not the scaled MASK one');
-  assert.ok(chains(model).some((k) => k.endsWith(':blend')), 'the alpha-weighted chain was built');
+  assert.ok(
+    chains(model).some((k) => k.endsWith(':blend')),
+    'the alpha-weighted chain was built',
+  );
   const blended = baseView(model);
   model.setAlphaMode(material, 'MASK', 0.5);
   assert.deepEqual(material.settings.slice(0, 2), [1, 0.5]);

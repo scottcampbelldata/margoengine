@@ -237,7 +237,8 @@ function balanceLoads(state: Prepared): void {
     if (weighed < 2) return;
     const e = loads.edges,
       x = new Float64Array(loads.mass.length);
-    for (let b = 0; b < x.length; b++) x[b] = b === 0 ? e[0]! : b === e.length ? e[e.length - 1]! : (e[b - 1]! + e[b]!) / 2;
+    for (let b = 0; b < x.length; b++)
+      x[b] = b === 0 ? e[0]! : b === e.length ? e[e.length - 1]! : (e[b - 1]! + e[b]!) / 2;
     weights = { x, vertical: loads.mass, horizontal: loads.mass };
   } else weights = balance;
   const y = state.capacities[0]!.centroid[0];
@@ -318,7 +319,10 @@ export class HullGirderSolver implements Solver<HullGirderParams> {
     if (typeof balance === 'object') {
       const n = edges.length + 1;
       if (balance.x?.length !== n || balance.vertical?.length !== n || balance.horizontal?.length !== n)
-        throw new MargoError('state', `Give the hull girder balance ${n} words a weight: build it with stationAddedMass.`);
+        throw new MargoError(
+          'state',
+          `Give the hull girder balance ${n} words a weight: build it with stationAddedMass.`,
+        );
     } else if (balance !== 'mass' && balance !== 'none')
       throw new MargoError('state', "Give the hull girder balance as station weights, 'mass' or 'none'.");
     if (typeof params.loads !== 'function')
@@ -327,15 +331,13 @@ export class HullGirderSolver implements Solver<HullGirderParams> {
     for (let k = 0; k < edges.length; k++) {
       const c = params.sections ? params.sections[k] : k === 0 || k === edges.length - 1 ? -1 : 0;
       if (c === undefined || !Number.isInteger(c) || c < -1 || c >= capacities.length)
-        throw new MargoError('state', `Give hull girder edge ${k} a capacity index from -1 to ${capacities.length - 1}.`);
+        throw new MargoError(
+          'state',
+          `Give hull girder edge ${k} a capacity index from -1 to ${capacities.length - 1}.`,
+        );
       sections[k] = c;
     }
-    const seam = host.allocate(
-      'hull-girder-seams',
-      edges.length * GIRDER_SEAM_WORDS * F64,
-      'f64',
-      GIRDER_SEAM_LAYOUT,
-    );
+    const seam = host.allocate('hull-girder-seams', edges.length * GIRDER_SEAM_WORDS * F64, 'f64', GIRDER_SEAM_LAYOUT);
     const station = host.allocate('hull-girder-stations', edges.length * HULL_GIRDER_STATE_WORDS * F64, 'f64', 1);
     const values = regionWords(host.memory, station) as Float64Array;
     for (let k = 0; k < edges.length; k++) {

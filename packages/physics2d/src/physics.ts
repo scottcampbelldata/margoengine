@@ -1278,15 +1278,15 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
       [blast.radius, 'radius'],
       [falloff, 'falloff'],
     ] as const)
-      if (!(value >= 0 && value < Infinity)) throw new RangeError(`An explosion's ${name} is a finite number of 0 or more; got ${value}.`);
+      if (!(value >= 0 && value < Infinity))
+        throw new RangeError(`An explosion's ${name} is a finite number of 0 or more; got ${value}.`);
     if (!Number.isFinite(blast.impulsePerLength))
       throw new RangeError(`impulsePerLength must be a finite number; got ${blast.impulsePerLength}.`);
     this.writeFilter(blast.filter);
     const k = this.scale;
-    this.kernel.io(9).f.set(
-      [blast.position[0] * k, blast.position[1] * k, blast.radius * k, falloff * k, blast.impulsePerLength],
-      4,
-    );
+    this.kernel
+      .io(9)
+      .f.set([blast.position[0] * k, blast.position[1] * k, blast.radius * k, falloff * k, blast.impulsePerLength], 4);
     const count = this.kernel.ok(this.kernel.exports.explosion(this.handle));
     const out = this.kernel.io(5 * count),
       pushes = Array.from({ length: count }, (_, i) => [out.u[5 * i], ...out.f.subarray(5 * i + 1, 5 * i + 5)]);
@@ -1443,28 +1443,32 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
       gear !== undefined
         ? { ...options, anchorA: gear.a.anchor, anchorB: gear.b.anchor }
         : options.type === 'target'
-        ? { ...options, anchorA: localTo(bodyA, options.target[0], options.target[1]) }
-        : options.type === 'distance' && options.length === undefined
-          ? (() => {
-              const [ax, ay] = worldOf(bodyA, options.anchorA?.[0] ?? 0, options.anchorA?.[1] ?? 0),
-                [bx, by] = worldOf(bodyB, options.anchorB?.[0] ?? 0, options.anchorB?.[1] ?? 0);
-              return { ...options, length: Math.hypot(bx - ax, by - ay) };
-            })()
-        : options.type === 'pulley' && options.length === undefined
-          ? {
-              ...options,
-              length:
-                strand(bodyA, options.anchorA, options.groundA) +
-                (options.ratio ?? 1) * strand(bodyB, options.anchorB, options.groundB),
-            }
-          : options;
+          ? { ...options, anchorA: localTo(bodyA, options.target[0], options.target[1]) }
+          : options.type === 'distance' && options.length === undefined
+            ? (() => {
+                const [ax, ay] = worldOf(bodyA, options.anchorA?.[0] ?? 0, options.anchorA?.[1] ?? 0),
+                  [bx, by] = worldOf(bodyB, options.anchorB?.[0] ?? 0, options.anchorB?.[1] ?? 0);
+                return { ...options, length: Math.hypot(bx - ax, by - ay) };
+              })()
+            : options.type === 'pulley' && options.length === undefined
+              ? {
+                  ...options,
+                  length:
+                    strand(bodyA, options.anchorA, options.groundA) +
+                    (options.ratio ?? 1) * strand(bodyB, options.anchorB, options.groundB),
+                }
+              : options;
     const unit = writeJoint(this.kernel, written, this.scale);
     if (gear !== undefined && options.type === 'gear') {
       const ratio = options.ratio ?? 1;
-      if (!Number.isFinite(ratio) || ratio === 0) throw new RangeError(`A gear ratio is a finite number other than 0; got ${ratio}.`);
+      if (!Number.isFinite(ratio) || ratio === 0)
+        throw new RangeError(`A gear ratio is a finite number other than 0; got ${ratio}.`);
       // The ratio in kernel units: a prismatic side's travel is k times its world units.
       const io = this.kernel.io(32);
-      io.f.set([...gear.a.axis, ...gear.b.axis, ...gear.a.anchorC, (ratio * gear.a.unit) / gear.b.unit, ...gear.b.anchorC], 14);
+      io.f.set(
+        [...gear.a.axis, ...gear.b.axis, ...gear.a.anchorC, (ratio * gear.a.unit) / gear.b.unit, ...gear.b.anchorC],
+        14,
+      );
       io.u[23] = gear.a.carrier.handle;
       io.u[24] = gear.b.carrier.handle;
     }
@@ -1530,7 +1534,8 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
       const k = this.scale,
         anchor: Vec2D = spec.anchorB ?? [0, 0],
         [cx, cy] = spec.anchorA ?? [0, 0];
-      if (spec.type === 'revolute') return { anchor, carrier: joint.bodyA, axis: [0, 0], anchorC: [cx * k, cy * k], unit: 1 };
+      if (spec.type === 'revolute')
+        return { anchor, carrier: joint.bodyA, axis: [0, 0], anchorC: [cx * k, cy * k], unit: 1 };
       const [ax, ay] = spec.axis,
         length = Math.hypot(ax, ay);
       return { anchor, carrier: joint.bodyA, axis: [ax / length, ay / length], anchorC: [cx * k, cy * k], unit: k };

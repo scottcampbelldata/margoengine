@@ -110,7 +110,10 @@ try {
       assert.ok(latest.substeps > latest.activeRows);
       assert.equal(latest.wrenchEvaluations, 2 * latest.substeps + latest.activeRows);
       assert.ok(latest.pairedPanelDots >= 12 * latest.wrenchEvaluations);
-      assert.deepEqual(latest.workers.map(({ rows }) => rows), [64, 65, 65, 65]);
+      assert.deepEqual(
+        latest.workers.map(({ rows }) => rows),
+        [64, 65, 65, 65],
+      );
       assert.ok(latest.workers.every(({ pairedPanelDots }) => pairedPanelDots > 0));
       console.log('ICE-03 packaged iceberg wrench work', state.snapshot.hash, latest);
     } finally {

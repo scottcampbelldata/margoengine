@@ -35,7 +35,9 @@ function weakable(value: unknown): value is WeakKey {
 
 function checkWeak(value: unknown): void {
   if (value !== undefined && !weakable(value))
-    throw new TypeError('Invalid weak object field value; pass an object, a function, an unregistered symbol or undefined');
+    throw new TypeError(
+      'Invalid weak object field value; pass an object, a function, an unregistered symbol or undefined',
+    );
 }
 
 /** Declare a weak reference field. Pass a factory for a default per row. */

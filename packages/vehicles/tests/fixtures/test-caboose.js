@@ -9,12 +9,60 @@ export function box([x0, y0, z0], [x1, y1, z1]) {
     normals = [],
     indices = [];
   const faces = [
-    [[1, 0, 0], [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]]],
-    [[-1, 0, 0], [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]]],
-    [[0, 1, 0], [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]]],
-    [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
-    [[0, 0, 1], [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]],
-    [[0, 0, -1], [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]]],
+    [
+      [1, 0, 0],
+      [
+        [x1, y0, z1],
+        [x1, y0, z0],
+        [x1, y1, z0],
+        [x1, y1, z1],
+      ],
+    ],
+    [
+      [-1, 0, 0],
+      [
+        [x0, y0, z0],
+        [x0, y0, z1],
+        [x0, y1, z1],
+        [x0, y1, z0],
+      ],
+    ],
+    [
+      [0, 1, 0],
+      [
+        [x0, y1, z1],
+        [x1, y1, z1],
+        [x1, y1, z0],
+        [x0, y1, z0],
+      ],
+    ],
+    [
+      [0, -1, 0],
+      [
+        [x0, y0, z0],
+        [x1, y0, z0],
+        [x1, y0, z1],
+        [x0, y0, z1],
+      ],
+    ],
+    [
+      [0, 0, 1],
+      [
+        [x0, y0, z1],
+        [x1, y0, z1],
+        [x1, y1, z1],
+        [x0, y1, z1],
+      ],
+    ],
+    [
+      [0, 0, -1],
+      [
+        [x1, y0, z0],
+        [x0, y0, z0],
+        [x0, y1, z0],
+        [x1, y1, z0],
+      ],
+    ],
   ];
   for (const [n, quad] of faces) {
     const b = positions.length / 3;
@@ -48,7 +96,10 @@ export function wheel([cx, cy, cz], r, w, sides = 16) {
     positions.push(...p(a0, cz - w / 2), ...p(a1, cz - w / 2), ...p(a1, cz + w / 2), ...p(a0, cz + w / 2));
     for (let i = 0; i < 4; i++) normals.push(Math.cos(am), Math.sin(am), 0);
     indices.push(b, b + 1, b + 2, b, b + 2, b + 3);
-    for (const [z, nz] of [[cz + w / 2, 1], [cz - w / 2, -1]]) {
+    for (const [z, nz] of [
+      [cz + w / 2, 1],
+      [cz - w / 2, -1],
+    ]) {
       const c = positions.length / 3;
       positions.push(cx, cy, z, ...p(a0, z), ...p(a1, z));
       for (let i = 0; i < 3; i++) normals.push(0, 0, nz);
@@ -67,7 +118,12 @@ export function testParts() {
   const parts = [
     parsePart(
       {
-        format: 'margo-part', version: 1, id: 'arch-bar-truck', footprint: [2.3, 0.95, 2.2], detail: 'body', substrate: 'bare-iron',
+        format: 'margo-part',
+        version: 1,
+        id: 'arch-bar-truck',
+        footprint: [2.3, 0.95, 2.2],
+        detail: 'body',
+        substrate: 'bare-iron',
         material: { color: 'ironwork', roughness: 0.75, metalness: 0.2 },
         sockets: { mount: { at: [0, 0.9, 0] } },
         wear: { wheels: truckWheels.map((at) => ({ at, radius: WHEEL })) },
@@ -87,25 +143,52 @@ export function testParts() {
     ),
     parsePart(
       {
-        format: 'margo-part', version: 1, id: 'grab-iron', footprint: [0.04, 0.7, 0.08], detail: 'detail', substrate: 'bare-iron',
+        format: 'margo-part',
+        version: 1,
+        id: 'grab-iron',
+        footprint: [0.04, 0.7, 0.08],
+        detail: 'detail',
+        substrate: 'bare-iron',
         material: { color: 'ironwork', roughness: 0.6, metalness: 0.4 },
         sockets: { mount: { at: [0, 0, 0] } },
         wear: { touch: [{ at: [0, 0, 0.05], radius: 0.3 }] },
       },
-      [merge(box([-0.015, -0.35, 0.04], [0.015, 0.35, 0.07]), box([-0.015, 0.32, 0], [0.015, 0.35, 0.07]), box([-0.015, -0.35, 0], [0.015, -0.32, 0.07]))],
+      [
+        merge(
+          box([-0.015, -0.35, 0.04], [0.015, 0.35, 0.07]),
+          box([-0.015, 0.32, 0], [0.015, 0.35, 0.07]),
+          box([-0.015, -0.35, 0], [0.015, -0.32, 0.07]),
+        ),
+      ],
     ),
     parsePart(
       {
-        format: 'margo-part', version: 1, id: 'step', footprint: [0.45, 0.35, 0.3], detail: 'detail', substrate: 'bare-iron',
+        format: 'margo-part',
+        version: 1,
+        id: 'step',
+        footprint: [0.45, 0.35, 0.3],
+        detail: 'detail',
+        substrate: 'bare-iron',
         material: { color: 'ironwork', roughness: 0.7, metalness: 0.3 },
         sockets: { mount: { at: [0, 0, 0] } },
         wear: { touch: [{ at: [0, -0.33, 0.12], radius: 0.25 }] },
       },
-      [merge(box([-0.22, -0.35, 0.0], [0.22, -0.32, 0.28]), box([-0.22, -0.35, 0.0], [-0.2, 0, 0.03]), box([0.2, -0.35, 0], [0.22, 0, 0.03]))],
+      [
+        merge(
+          box([-0.22, -0.35, 0.0], [0.22, -0.32, 0.28]),
+          box([-0.22, -0.35, 0.0], [-0.2, 0, 0.03]),
+          box([0.2, -0.35, 0], [0.22, 0, 0.03]),
+        ),
+      ],
     ),
     parsePart(
       {
-        format: 'margo-part', version: 1, id: 'smokejack', footprint: [0.2, 0.65, 0.2], detail: 'detail', substrate: 'bare-iron',
+        format: 'margo-part',
+        version: 1,
+        id: 'smokejack',
+        footprint: [0.2, 0.65, 0.2],
+        detail: 'detail',
+        substrate: 'bare-iron',
         material: { color: 'ironwork', roughness: 0.85, metalness: 0.1 },
         sockets: { mount: { at: [0, 0, 0] } },
         wear: { stacks: [{ at: [0, 0.62, 0], width: 0.18 }] },
@@ -114,7 +197,12 @@ export function testParts() {
     ),
     parsePart(
       {
-        format: 'margo-part', version: 1, id: 'rivet', footprint: [0.025, 0.025, 0.012], detail: 'fine', substrate: 'bare-iron',
+        format: 'margo-part',
+        version: 1,
+        id: 'rivet',
+        footprint: [0.025, 0.025, 0.012],
+        detail: 'fine',
+        substrate: 'bare-iron',
         material: { color: 'ironwork', roughness: 0.6, metalness: 0.3 },
         sockets: { mount: { at: [0, 0, 0] } },
       },
@@ -147,26 +235,53 @@ export function testBody() {
     trim.push(box([-L, 1.95, s > 0 ? z : z - 0.03], [L, 2.02, s > 0 ? z + 0.03 : z])); // belt rail
     trim.push(box([-L, FLOOR, s > 0 ? z : z - 0.04], [L, FLOOR + 0.12, s > 0 ? z + 0.04 : z])); // side sill
   }
-  for (const x of [-L, L]) for (const z of [-W, W]) trim.push(box([x - 0.04, FLOOR, z - 0.04], [x + 0.04, EAVE, z + 0.04])); // corner posts
+  for (const x of [-L, L])
+    for (const z of [-W, W]) trim.push(box([x - 0.04, FLOOR, z - 0.04], [x + 0.04, EAVE, z + 0.04])); // corner posts
   const pieces = [
-    { name: 'carbody', geometry: box([-L, FLOOR, -W], [L, EAVE, W]), material: { color: 'base', roughness: 0.55 }, substrate: wood },
-    { name: 'trim', geometry: merge(...trim, ...windows), material: { color: 'trim', roughness: 0.5 }, substrate: wood, detail: 'detail' },
-    { name: 'glass', geometry: merge(...glass), material: { color: 'glass', roughness: 0.08 }, substrate: 'glass', detail: 'detail' },
+    {
+      name: 'carbody',
+      geometry: box([-L, FLOOR, -W], [L, EAVE, W]),
+      material: { color: 'base', roughness: 0.55 },
+      substrate: wood,
+    },
+    {
+      name: 'trim',
+      geometry: merge(...trim, ...windows),
+      material: { color: 'trim', roughness: 0.5 },
+      substrate: wood,
+      detail: 'detail',
+    },
+    {
+      name: 'glass',
+      geometry: merge(...glass),
+      material: { color: 'glass', roughness: 0.08 },
+      substrate: 'glass',
+      detail: 'detail',
+    },
     {
       name: 'roof',
-      geometry: merge(box([-L - 0.12, EAVE, -W - 0.12], [L + 0.12, EAVE + 0.1, W + 0.12]), box([-0.25, EAVE + 0.1, -W + 0.05], [0.25, EAVE + 0.14, W - 0.05])),
+      geometry: merge(
+        box([-L - 0.12, EAVE, -W - 0.12], [L + 0.12, EAVE + 0.1, W + 0.12]),
+        box([-0.25, EAVE + 0.1, -W + 0.05], [0.25, EAVE + 0.14, W - 0.05]),
+      ),
       material: { color: 'roof', roughness: 0.9 },
       substrate: 'canvas',
     },
     {
       name: 'cupola',
-      geometry: merge(box([-1.0, EAVE + 0.1, -1.05], [1.0, EAVE + 0.95, 1.05]), box([-1.1, EAVE + 0.95, -1.15], [1.1, EAVE + 1.03, 1.15])),
+      geometry: merge(
+        box([-1.0, EAVE + 0.1, -1.05], [1.0, EAVE + 0.95, 1.05]),
+        box([-1.1, EAVE + 0.95, -1.15], [1.1, EAVE + 1.03, 1.15]),
+      ),
       material: { color: 'base', roughness: 0.55 },
       substrate: wood,
     },
     {
       name: 'underframe',
-      geometry: merge(box([-L - 0.2, FLOOR - 0.22, -W + 0.1], [L + 0.2, FLOOR, W - 0.1]), box([-L - 0.75, FLOOR - 0.06, -W + 0.15], [L + 0.75, FLOOR, W - 0.15])),
+      geometry: merge(
+        box([-L - 0.2, FLOOR - 0.22, -W + 0.1], [L + 0.2, FLOOR, W - 0.1]),
+        box([-L - 0.75, FLOOR - 0.06, -W + 0.15], [L + 0.75, FLOOR, W - 0.15]),
+      ),
       material: { color: 'ironwork', roughness: 0.8, metalness: 0.15 },
       substrate: 'bare-iron',
       flex: true,
@@ -188,7 +303,13 @@ export function testBody() {
     lower_left: { origin: [-L + 0.1, FLOOR + 0.14, W], u: [2 * L - 0.2, 0, 0], v: [0, 0.75, 0] },
     lower_right: { origin: [L - 0.1, FLOOR + 0.14, -W], u: [-(2 * L - 0.2), 0, 0], v: [0, 0.75, 0] },
   };
-  return { pieces, sockets, panels, causes: { forward: [1, 0, 0], up: [0, 1, 0] }, spec: { format: 'test-spec', note: 'the rail generator writes margo-rail-spec here' } };
+  return {
+    pieces,
+    sockets,
+    panels,
+    causes: { forward: [1, 0, 0], up: [0, 1, 0] },
+    spec: { format: 'test-spec', note: 'the rail generator writes margo-rail-spec here' },
+  };
 }
 
 /** The test vehicle's spec, numbered `number`. */
@@ -202,10 +323,20 @@ export function testSpec(number = '17', maintenance = 'average') {
     modelledOn: 'a generic 1880s American four-wheel-truck wooden cupola caboose',
     era: [1880, 1895],
     region: 'North America',
-    sources: { cbd: { title: "Master Car Builders' Association, Car Builder's Dictionary, 1895", url: 'https://archive.org/details/cu31924032183513' } },
+    sources: {
+      cbd: {
+        title: "Master Car Builders' Association, Car Builder's Dictionary, 1895",
+        url: 'https://archive.org/details/cu31924032183513',
+      },
+    },
     dims: {
       gauge: { value: 1.435, unit: 'm', kind: 'measured', source: 'cbd' },
-      bodyLength: { value: 9.0, unit: 'm', kind: 'assumed', assumed: 'a short caboose body, to be read from the dictionary plates' },
+      bodyLength: {
+        value: 9.0,
+        unit: 'm',
+        kind: 'assumed',
+        assumed: 'a short caboose body, to be read from the dictionary plates',
+      },
       wheelRadius: { value: 0.42, unit: 'm', kind: 'typical', source: 'cbd' },
     },
     parts: [
@@ -216,12 +347,28 @@ export function testSpec(number = '17', maintenance = 'average') {
       { part: 'step', at: 'step_front', mirror: true, name: 'step-front' },
       { part: 'step', at: 'step_rear', mirror: true, name: 'step-rear' },
       { part: 'smokejack', at: 'smokejack', name: 'smokejack' },
-      { part: 'rivet', along: [[-L - 0.15, FLOOR - 0.12, W - 0.1], [L + 0.15, FLOOR - 0.12, W - 0.1]], spacing: 0.3, mirror: true, name: 'rivets' },
+      {
+        part: 'rivet',
+        along: [
+          [-L - 0.15, FLOOR - 0.12, W - 0.1],
+          [L + 0.15, FLOOR - 0.12, W - 0.1],
+        ],
+        spacing: 0.3,
+        mirror: true,
+        name: 'rivets',
+      },
     ],
     livery: {
       name: 'Test Railroad 1885',
       number,
-      colors: { base: '#7a2e1f', trim: '#4a2a1c', roof: '#1e1c1a', ironwork: '#161514', lettering: '#e6d5a2', glass: '#1d2326' },
+      colors: {
+        base: '#7a2e1f',
+        trim: '#4a2a1c',
+        roof: '#1e1c1a',
+        ironwork: '#161514',
+        lettering: '#e6d5a2',
+        glass: '#1d2326',
+      },
       lettering: [
         { text: 'TEST RAILROAD', panel: 'letterboard_left', height: 0.24 },
         { text: 'TEST RAILROAD', panel: 'letterboard_right', height: 0.24 },

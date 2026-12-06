@@ -46,7 +46,11 @@ test('settle returns once a tile that failed once loads on its retry', async () 
 
 test('settle fails closed after its time limit, naming the tiles it still waits on', async () => {
   let never;
-  const stream = rig(async (x, z) => (x === never[0] && z === never[1] ? new Promise(() => {}) : { heights: new Float32Array(256).fill(1) }), { settleTimeout: 200 });
+  const stream = rig(
+    async (x, z) =>
+      x === never[0] && z === never[1] ? new Promise(() => {}) : { heights: new Float32Array(256).fill(1) },
+    { settleTimeout: 200 },
+  );
   never = [...stream.tile];
   await assert.rejects(within(stream.settle(), 2000), (error) => {
     assert.equal(error.code, 'timeout');
@@ -66,7 +70,11 @@ test('the time limit fires while the page clock stands still', async () => {
   Date.now = () => 1_000_000;
   try {
     let never;
-    const stream = rig(async (x, z) => (x === never[0] && z === never[1] ? new Promise(() => {}) : { heights: new Float32Array(256).fill(1) }), { settleTimeout: 150 });
+    const stream = rig(
+      async (x, z) =>
+        x === never[0] && z === never[1] ? new Promise(() => {}) : { heights: new Float32Array(256).fill(1) },
+      { settleTimeout: 150 },
+    );
     never = [...stream.tile];
     await assert.rejects(within(stream.settle(), 2000), (error) => error.code === 'timeout');
     stream.dispose();
@@ -82,8 +90,12 @@ test('the time limit fires while the page clock stands still', async () => {
 // 1,3 queued; ... 4,6 queued" once settle failed closed).
 test('settle uploads the near window of a stream with a far ring', async () => {
   const heights = (n) => ({ heights: new Float32Array(n).fill(1) }),
-    stream = rig(async () => heights(256), { far: terrainFar({ load: async () => heights(256), scale: 4, tileTexels: 16, window: 4 }), settleTimeout: 1000 });
+    stream = rig(async () => heights(256), {
+      far: terrainFar({ load: async () => heights(256), scale: 4, tileTexels: 16, window: 4 }),
+      settleTimeout: 1000,
+    });
   await within(stream.settle(), 2000);
-  for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) assert.ok(stream.resident(stream.tile[0] + i, stream.tile[1] + j));
+  for (let j = 0; j < 2; j++)
+    for (let i = 0; i < 2; i++) assert.ok(stream.resident(stream.tile[0] + i, stream.tile[1] + j));
   stream.dispose();
 });

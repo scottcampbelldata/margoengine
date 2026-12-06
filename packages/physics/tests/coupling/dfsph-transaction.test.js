@@ -17,7 +17,10 @@ const PARTICLE_MASS = 1000 * 0.5 ** 3;
 const params = {
   capacity: 2,
   spacing: 0.5,
-  bounds: [[-8, 0, -8], [8, 8, 8]],
+  bounds: [
+    [-8, 0, -8],
+    [8, 8, 8],
+  ],
   wallPressure: false,
   viscosity: 0,
   particles: [{ position: [0, 0.26, 0], velocity: [0, -1, 0] }],
@@ -107,7 +110,15 @@ test('a native travel rejection preserves DFSPH particles, warm start, impacts a
     world.advance(2);
     assert.equal(liquid.statistics.particles, 2);
     assert.deepEqual(numbers(world, liquid.parcelFields.receipts), [
-      1, 1, 4, 4, 4, liquid.particleVolume, PARTICLE_MASS * RETRY_SPEED, 0, 0,
+      1,
+      1,
+      4,
+      4,
+      4,
+      liquid.particleVolume,
+      PARTICLE_MASS * RETRY_SPEED,
+      0,
+      0,
     ]);
     assert.deepEqual(liquid.sample(1).position, [4 + DT * RETRY_SPEED, 4, 4]);
     assert.deepEqual(liquid.sample(1).velocity, [RETRY_SPEED, 0, 0]);
@@ -135,10 +146,14 @@ test('a malformed rigid body layout cannot commit a prepared DFSPH parcel', asyn
     world.add(rigid, { physics, capacity: physics.kernel.capacity }, CELL);
     const liquid = await DfsphSolver.load(world.memory, { rigid: true, parcelCapacity: 1, impacts: true });
     const request = parcelWriter(liquid, () => RETRY_SPEED);
-    world.add(request, {}, WRITER_CELL).add(liquid, {
-      ...params,
-      boundaries: [{ body: plate.row, halfExtents: [0.1, 0.5, 0.5] }],
-    }, CELL);
+    world.add(request, {}, WRITER_CELL).add(
+      liquid,
+      {
+        ...params,
+        boundaries: [{ body: plate.row, halfExtents: [0.1, 0.5, 0.5] }],
+      },
+      CELL,
+    );
     world.couple([request.id, rigid.id, liquid.id], 'staggered');
     world.advance(1);
 
@@ -146,7 +161,10 @@ test('a malformed rigid body layout cannot commit a prepared DFSPH parcel', asyn
     const [requestPort] = request.exportPorts(1);
     const live = world.fields.port(BODIES_FIELD.name);
     const bad = { ...live, region: { ...live.region, layout: live.region.layout + 1 } };
-    const inputs = new Map([[requestPort.field, requestPort], [live.field, bad]]);
+    const inputs = new Map([
+      [requestPort.field, requestPort],
+      [live.field, bad],
+    ]);
     const context = { tick: 1, level: 0, seed: 0, inputs, cell: CELL };
     const before = acceptedBanks(world, liquid);
     const published = acceptedPorts(world, liquid);
@@ -157,7 +175,15 @@ test('a malformed rigid body layout cannot commit a prepared DFSPH parcel', asyn
     world.advance(2);
     assert.equal(liquid.statistics.particles, 2);
     assert.deepEqual(numbers(world, liquid.parcelFields.receipts), [
-      1, 1, 4, 4, 4, liquid.particleVolume, PARTICLE_MASS * RETRY_SPEED, 0, 0,
+      1,
+      1,
+      4,
+      4,
+      4,
+      liquid.particleVolume,
+      PARTICLE_MASS * RETRY_SPEED,
+      0,
+      0,
     ]);
     assert.equal(world.fields.port(liquid.parcelFields.receipts.name).tick, 1);
   } finally {

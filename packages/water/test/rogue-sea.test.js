@@ -55,5 +55,8 @@ test('an offset moves the grid in the sea; bad grids are refused', () => {
   assert.equal(source.sample(1, 1, out).surface, sea.elevation(101, -49, 2));
   for (const bad of [{ cells: [1, 4] }, { size: [0, 8] }, { depth: -1 }, { origin: [NaN, 0] }])
     assert.throws(() => rogueSource(sea, { cells: [4, 4], origin: [0, 0], size: [8, 8], ...bad }), RangeError);
-  assert.throws(() => rogueSource({}, { cells: [4, 4], origin: [0, 0], size: [8, 8] }), (e) => e.code === 'state');
+  assert.throws(
+    () => rogueSource({}, { cells: [4, 4], origin: [0, 0], size: [8, 8] }),
+    (e) => e.code === 'state',
+  );
 });

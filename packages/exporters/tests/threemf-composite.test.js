@@ -245,10 +245,13 @@ test('a white factor over a textured mixture adds no colour group', async () => 
 test('the node material display properties go on the composite group, one entry a mixture', async () => {
   const mixes = { a: [1, 0], b: [0, 1] },
     shiny = { name: 'Shiny', metalness: 1, roughness: 0.25 };
-  const { file, text } = await exported([node('a'), node('b', 2)].map((n) => ({ ...n, material: shiny })), {
-    assembly: false,
-    objectInfo: (source) => ({ composite: { materials: [red, white], ratios: mixes[source.name] } }),
-  });
+  const { file, text } = await exported(
+    [node('a'), node('b', 2)].map((n) => ({ ...n, material: shiny })),
+    {
+      assembly: false,
+      objectInfo: (source) => ({ composite: { materials: [red, white], ratios: mixes[source.name] } }),
+    },
+  );
   const [group] = elements(text, 'm:compositematerials'),
     [display] = elements(text, 'm:pbmetallicdisplayproperties');
   assert.equal(group.displaypropertiesid, display.id);

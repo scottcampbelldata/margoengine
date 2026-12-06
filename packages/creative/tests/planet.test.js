@@ -711,7 +711,10 @@ test('Planet uploads decoded RGBA maps without a browser image decoder', async (
   const { engine, state } = fixture(t);
   globalThis.createImageBitmap = undefined;
   // An opaque 2×1 RGBA8 PNG, red in the first texel and blue in the second.
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8AAQv8BD/kD/YURmXYAAAAASUVORK5CYII=', 'base64');
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8AAQv8BD/kD/YURmXYAAAAASUVORK5CYII=',
+    'base64',
+  );
   const planet = await Planet.attach(engine, {
     dayMap: 'https://planet.test/day.png',
     clouds: 'https://planet.test/clouds.png',
@@ -726,6 +729,9 @@ test('Planet uploads decoded RGBA maps without a browser image decoder', async (
     assert.deepEqual(layout, { bytesPerRow: 8 });
     assert.deepEqual(size, [2, 1]);
   }
-  assert.deepEqual(maps.map(({ target }) => target.texture.descriptor.format), ['rgba8unorm-srgb', 'rgba8unorm']);
+  assert.deepEqual(
+    maps.map(({ target }) => target.texture.descriptor.format),
+    ['rgba8unorm-srgb', 'rgba8unorm'],
+  );
   planet.dispose();
 });

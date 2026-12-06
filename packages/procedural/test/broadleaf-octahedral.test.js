@@ -26,16 +26,12 @@
 // their measured size). The bake keeps a third moment, the mean max(0, n_y), and the lobe adds back its error under
 // an overhead sun as the sun rises: 7.71, 8.21 and 8.35 against 11.04, 17.90 and 12.19, no ceiling, and the mean of
 // seeds 2 and 3 inside the bias bound below, which the two moments miss.
-import test from "node:test";
-import assert from "node:assert/strict";
-import { BROADLEAF_SPECIES, broadleafLevels } from "../dist/broadleaves.js";
-import { AZIMUTHS, ELEVATIONS, view } from "./fixtures/crown-view.js";
-import { litView } from "./fixtures/lit-view.js";
-import {
-  boundingSphere,
-  octahedralAtlas,
-  octahedralView,
-} from "./fixtures/octahedral-view.js";
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { BROADLEAF_SPECIES, broadleafLevels } from '../dist/broadleaves.js';
+import { AZIMUTHS, ELEVATIONS, view } from './fixtures/crown-view.js';
+import { litView } from './fixtures/lit-view.js';
+import { boundingSphere, octahedralAtlas, octahedralView } from './fixtures/octahedral-view.js';
 
 const FRAMES = 22,
   SIZE = 64,
@@ -114,20 +110,12 @@ function worst(rows) {
     out.own[key] = out.worst[key] = 0;
     for (const row of rows)
       row.forEach((e, k) => {
-        out.own[key] = Math.max(
-          out.own[key],
-          Math.abs(row[(k + 1) % 8][0][key] / e[0][key] - 1),
-        );
-        out.worst[key] = Math.max(
-          out.worst[key],
-          Math.abs(e[1][key] / e[0][key] - 1),
-        );
+        out.own[key] = Math.max(out.own[key], Math.abs(row[(k + 1) % 8][0][key] / e[0][key] - 1));
+        out.worst[key] = Math.max(out.worst[key], Math.abs(e[1][key] / e[0][key] - 1));
       });
     const change = rows.flat().map((e) => e[1][key] / e[0][key] - 1),
       mean = change.reduce((a, b) => a + b, 0) / change.length,
-      sd = Math.sqrt(
-        change.reduce((a, b) => a + (b - mean) ** 2, 0) / (change.length - 1),
-      );
+      sd = Math.sqrt(change.reduce((a, b) => a + (b - mean) ** 2, 0) / (change.length - 1));
     out.bias[key] = { mean, bound: (3 * sd) / Math.sqrt(change.length) };
   }
   return out;
@@ -160,10 +148,7 @@ function lit(t, atlas, sun, draw) {
     ELEVATIONS.map((el) =>
       AZIMUTHS.map((az) => {
         const nb = blocks(litView(t.near, az, el, t.extent, t.cy, sun));
-        return [
-          { luminance: measure(nb, nb).luminance },
-          { luminance: measure(blocks(draw(az, el)), nb).luminance },
-        ];
+        return [{ luminance: measure(nb, nb).luminance }, { luminance: measure(blocks(draw(az, el)), nb).luminance }];
       }),
     ),
   );
@@ -172,8 +157,8 @@ const pct = (x) => (x * 100).toFixed(2);
 const SUNS = { overhead: [0, 1, 0], side: [0.5, 0.6, 0.62], low: [1, 0.15, 0] };
 
 for (const [species, seed] of [
-  ["english-oak", 1],
-  ["black-alder", 1],
+  ['english-oak', 1],
+  ['black-alder', 1],
 ]) {
   test(`${species} seed ${seed}: the octahedral far ring keeps the near tree's coverage and colour from every side, lit or not`, () => {
     const t = tree(species, seed),
@@ -203,24 +188,19 @@ for (const [species, seed] of [
         `${name} sun: worst ${pct(imposter.worst.luminance)} against ${pct(bar)}`,
       );
       // The crossed boards it replaced miss the bar under a high sun and are worse than it under every sun.
-      const boards = lit(t, atlas, sun, (az, el) =>
-        litView(t.boards, az, el, t.extent, t.cy, sun),
-      );
+      const boards = lit(t, atlas, sun, (az, el) => litView(t.boards, az, el, t.extent, t.cy, sun));
       assert.ok(
         boards.worst.luminance > imposter.worst.luminance,
         `${name} sun: boards ${pct(boards.worst.luminance)} not worse than ${pct(imposter.worst.luminance)}`,
       );
-      if (name === "overhead")
-        assert.ok(
-          boards.worst.luminance > bar,
-          `boards ${pct(boards.worst.luminance)} pass the overhead bar`,
-        );
+      if (name === 'overhead')
+        assert.ok(boards.worst.luminance > bar, `boards ${pct(boards.worst.luminance)} pass the overhead bar`);
     }
   });
 }
 
-test("english-oak seed 1: the far-ring measure fails a mean normal lit by Lambert under an overhead sun", () => {
-  const t = tree("english-oak", 1),
+test('english-oak seed 1: the far-ring measure fails a mean normal lit by Lambert under an overhead sun', () => {
+  const t = tree('english-oak', 1),
     atlas = octahedralAtlas(t.near, {
       frames: FRAMES,
       frameSize: SIZE,
@@ -256,7 +236,7 @@ function alderAtlas(t, options = {}) {
 // KB-LOD-OCTFOLIAGE1: the see-through black alder crown keeps its coverage on every seed.
 for (const seed of [2, 3])
   test(`black-alder seed ${seed}: the octahedral far ring keeps the near tree's coverage from every side`, () => {
-    const t = tree("black-alder", seed),
+    const t = tree('black-alder', seed),
       m = unlit(t, alderAtlas(t));
     assert.ok(
       m.worst.coverage <= m.own.coverage,
@@ -264,9 +244,9 @@ for (const seed of [2, 3])
     );
   });
 
-test("black-alder seed 1: the far-ring measure fails bilinear coverage over centre-plane holes", () => {
-  const t = tree("black-alder", 1),
-    m = unlit(t, alderAtlas(t, { dilate: false }), { coverage: "bilinear" });
+test('black-alder seed 1: the far-ring measure fails bilinear coverage over centre-plane holes', () => {
+  const t = tree('black-alder', 1),
+    m = unlit(t, alderAtlas(t, { dilate: false }), { coverage: 'bilinear' });
   assert.ok(
     m.worst.coverage > m.own.coverage,
     `the old draw's coverage ${pct(m.worst.coverage)} passes ${pct(m.own.coverage)}`,
@@ -278,7 +258,7 @@ test("black-alder seed 1: the far-ring measure fails bilinear coverage over cent
 // three moments, where the lobe is exact overhead (KB-LOD-OCTALDER1).
 for (const seed of [2, 3])
   test(`black-alder seed ${seed}: the octahedral far ring keeps the near tree's colour and its mean under an overhead sun`, () => {
-    const t = tree("black-alder", seed),
+    const t = tree('black-alder', seed),
       atlas = alderAtlas(t),
       sun = SUNS.overhead,
       draw = (moments) => (az, el) =>
@@ -293,15 +273,9 @@ for (const seed of [2, 3])
       m.worst.luminance <= m.own.luminance,
       `overhead sun: worst ${pct(m.worst.luminance)} against ${pct(m.own.luminance)}`,
     );
-    assert.ok(
-      Math.abs(b.mean) <= b.bound,
-      `overhead sun: mean ${pct(b.mean)} against ${pct(b.bound)}`,
-    );
+    assert.ok(Math.abs(b.mean) <= b.bound, `overhead sun: mean ${pct(b.mean)} against ${pct(b.bound)}`);
     if (seed === 3) {
       const two = lit(t, atlas, sun, draw(2)).bias.luminance;
-      assert.ok(
-        Math.abs(two.mean) > two.bound,
-        `the two-moment lobe's mean ${pct(two.mean)} inside ${pct(two.bound)}`,
-      );
+      assert.ok(Math.abs(two.mean) > two.bound, `the two-moment lobe's mean ${pct(two.mean)} inside ${pct(two.bound)}`);
     }
   });

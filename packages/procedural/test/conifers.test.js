@@ -170,7 +170,10 @@ test('levels: near, middle and far fall in triangles; the far ring is an imposte
     assert.ok(tris[0] < 70000, `${sp}: near tree ${tris[0]} triangles`);
     // The far cards read the imposter's square: the top half of an image grown to twice its height (KB-PROCEDURAL-SHOOTSCALE3).
     const k = l.textures.baseColor.width / l.textures.baseColor.height;
-    assert.deepEqual([...l.textures.uvs[2]], [...l.canopy[2].uvs].map((v, i) => (i & 1 ? v * k : v)));
+    assert.deepEqual(
+      [...l.textures.uvs[2]],
+      [...l.canopy[2].uvs].map((v, i) => (i & 1 ? v * k : v)),
+    );
     for (let r = 0; r < 3; r++) assert.equal(l.textures.uvs[r].length, (l.canopy[r].positions.length / 3) * 2);
     const near = generateConiferMesh(sp, { age: 'pole' }),
       imp = generateConiferImposter(near, { size: 128 }),
@@ -189,14 +192,19 @@ test('levels: near, middle and far fall in triangles; the far ring is an imposte
     // 8 cm texels to the sky), the left half's bottom row is covered on the axis.
     let reach = 0;
     for (const g of [near.trunk, near.canopy])
-      for (let k = 0; k < g.positions.length; k += 3) reach = Math.max(reach, Math.hypot(g.positions[k], g.positions[k + 2]));
+      for (let k = 0; k < g.positions.length; k += 3)
+        reach = Math.max(reach, Math.hypot(g.positions[k], g.positions[k + 2]));
     const butt = near.form.dbh * species.CONIFER_SPECIES[sp].flare,
       // A texel of the left half is 2 reach / (size / 2) wide.
       fine = 2 ** Math.ceil(Math.log2(Math.max(128, (2 * 4 * reach) / butt)));
     assert.ok(fine <= 1024, `${sp}: a ${butt} m stem needs a ${fine} image`);
     const ground = fine === 128 ? imp : generateConiferImposter(near, { size: fine }),
       g = ground.image;
-    assert.equal(g.data[((g.height - 1) * g.width + g.width / 4) * 4 + 3], 255, `${sp}: the stem at the ground is drawn`);
+    assert.equal(
+      g.data[((g.height - 1) * g.width + g.width / 4) * 4 + 3],
+      255,
+      `${sp}: the stem at the ground is drawn`,
+    );
   }
 });
 
@@ -350,11 +358,46 @@ const LB = 0.45359237;
 const BROWN = {
   // Table 1 live crown weight (lb, d.b.h. in), its range top; Table 16 P1; Table 3 (height ft) and its range top;
   // Table 15 foliage share.
-  'western-white-pine': [(d) => Math.exp(0.7276 + 1.5497 * Math.log(d)), 43, (d) => 0.55 * Math.exp(-0.0345 * d), (h) => 0.3292 * h, 11.5, 0.52],
-  'western-larch': [(d) => Math.exp(0.4373 + 1.6786 * Math.log(d)), 35, (d) => 0.347 * Math.exp(-0.0434 * d), (h) => 0.1128 * h + 0.00813 * h * h, 18, 0.4],
-  'western-red-cedar': [(d) => Math.exp(0.8815 + 1.6389 * Math.log(d)), 37, (d) => 0.617 * Math.exp(-0.0233 * d), (h) => 0.04833 * h * h, 10.1, 0.62],
-  'douglas-fir': [(d) => (d < 17 ? Math.exp(1.1368 + 1.5819 * Math.log(d)) : 1.0237 * d * d - 20.74), 34, (d) => (d > 36 ? 0.227 : 0.484 * Math.exp(-0.021 * d)), (h) => Math.exp(-4.212 + 2.7168 * Math.log(h)), 11.4, 0.52],
-  'grand-fir': [(d) => Math.exp(1.3094 + 1.6076 * Math.log(d)), 40, (d) => (d > 36 ? 0.286 : 1 / (1.592 + 0.0529 * d)), (h) => 0.4284 * h, 14, 0.62],
+  'western-white-pine': [
+    (d) => Math.exp(0.7276 + 1.5497 * Math.log(d)),
+    43,
+    (d) => 0.55 * Math.exp(-0.0345 * d),
+    (h) => 0.3292 * h,
+    11.5,
+    0.52,
+  ],
+  'western-larch': [
+    (d) => Math.exp(0.4373 + 1.6786 * Math.log(d)),
+    35,
+    (d) => 0.347 * Math.exp(-0.0434 * d),
+    (h) => 0.1128 * h + 0.00813 * h * h,
+    18,
+    0.4,
+  ],
+  'western-red-cedar': [
+    (d) => Math.exp(0.8815 + 1.6389 * Math.log(d)),
+    37,
+    (d) => 0.617 * Math.exp(-0.0233 * d),
+    (h) => 0.04833 * h * h,
+    10.1,
+    0.62,
+  ],
+  'douglas-fir': [
+    (d) => (d < 17 ? Math.exp(1.1368 + 1.5819 * Math.log(d)) : 1.0237 * d * d - 20.74),
+    34,
+    (d) => (d > 36 ? 0.227 : 0.484 * Math.exp(-0.021 * d)),
+    (h) => Math.exp(-4.212 + 2.7168 * Math.log(h)),
+    11.4,
+    0.52,
+  ],
+  'grand-fir': [
+    (d) => Math.exp(1.3094 + 1.6076 * Math.log(d)),
+    40,
+    (d) => (d > 36 ? 0.286 : 1 / (1.592 + 0.0529 * d)),
+    (h) => 0.4284 * h,
+    14,
+    0.62,
+  ],
 };
 // Total needle area a kilogram: projected x hemi-surface coefficient x 2 (Marshall and Monserud), or hemi-surface a gram
 // of carbon x carbon share x 2 (Berner and Law).
@@ -377,7 +420,11 @@ test("a tree's needle area is its species' measured foliage weight at its size t
     }
     // Past the sample's range the tree takes its end: no extrapolation of Brown's curves.
     const edge = coniferFoliageWeight({ species: id, dbh: top * IN, height: 30 });
-    assert.equal(coniferFoliageWeight({ species: id, dbh: (top + 20) * IN, height: 45 }), edge, `${id}: past ${top} in`);
+    assert.equal(
+      coniferFoliageWeight({ species: id, dbh: (top + 20) * IN, height: 45 }),
+      edge,
+      `${id}: past ${top} in`,
+    );
     // Under 1 inch the height table and the small crowns' foliage share; past its range its end.
     for (const h of [5, 8]) {
       const kg = coniferFoliageWeight({ species: id, dbh: 0.5 * IN, height: h * FT });
@@ -430,12 +477,16 @@ function expectedCone(id, form, bottom, V) {
 // measured trees', the 5 cm trees of the crown inventory (a smaller tree holds its 5 cm tree's density,
 // test/conifer-alps.test.js), the densest of every tree species' (a Swiss stone pine's 9.1; the krummholz shrub has no
 // 5 cm tree).
-const densest = () => Math.max(
-  ...CONIFER_SPECIES_IDS.filter((id) => !species.CONIFER_SPECIES[id].krummholz).map((id) => {
-    const f = coniferForm(id, { height: species.coniferHeight(id, 0.05) });
-    return (coniferFoliageWeight({ ...f, dbh: 0.05 }) * coniferNeedleSurface(id)) / ((Math.PI / 3) * (f.crownWidth / 2) ** 2 * f.crownLength);
-  }),
-);
+const densest = () =>
+  Math.max(
+    ...CONIFER_SPECIES_IDS.filter((id) => !species.CONIFER_SPECIES[id].krummholz).map((id) => {
+      const f = coniferForm(id, { height: species.coniferHeight(id, 0.05) });
+      return (
+        (coniferFoliageWeight({ ...f, dbh: 0.05 }) * coniferNeedleSurface(id)) /
+        ((Math.PI / 3) * (f.crownWidth / 2) ** 2 * f.crownLength)
+      );
+    }),
+  );
 
 test("a live conifer's cone holds its sprays and dims the sun by its genus's shoots and its own needle density", () => {
   const densities = new Set(),
@@ -490,7 +541,10 @@ test("a live conifer's cone holds its sprays and dims the sun by its genus's sho
       // The cone runs from the lowest spray outline to the top, fitted to the crown profile (blunter with age), so most
       // sprays are in: a pointed cone held under half of an old crown's. The near ring's fronds stand inside the
       // outlines (KB-PROCEDURAL-SHOOTSCALE1), so its lowest frond is at or a little above the cone's base.
-      assert.ok(bottom > height - V - 1e-6 && bottom - (height - V) < 0.05 * V, `${id} ${age}: cone base ${height - V}, sprays ${bottom}`);
+      assert.ok(
+        bottom > height - V - 1e-6 && bottom - (height - V) < 0.05 * V,
+        `${id} ${age}: cone base ${height - V}, sprays ${bottom}`,
+      );
       assert.ok(Math.abs(height + V - m.form.height) < 1e-6, `${id} ${age}: cone tip ${height + V}`);
       assert.ok(top <= m.form.height + 0.3, `${id} ${age}: sprays top ${top}`);
       assert.ok(inside / (p.length / 3) > 0.8, `${id} ${age}: ${inside} of ${p.length / 3} spray corners inside`);
@@ -503,7 +557,8 @@ test("a live conifer's cone holds its sprays and dims the sun by its genus's sho
       assert.ok(Math.abs(R - cone.radius) < 1e-9 * R, `${id} ${age}: radius ${R}, the branches' ${cone.radius}`);
       assert.ok(Math.abs(tip - cone.tip) < 1e-9, `${id} ${age}: tip ${tip}, the line's ${cone.tip}`);
       assert.ok(tip >= 0 && tip < 1, `${id} ${age}: tip ${tip}`);
-      if (age === 'old') assert.ok(tip > generateConiferMesh(id, { age: 'pole' }).crown.tip, `${id}: an old crown is blunter`);
+      if (age === 'old')
+        assert.ok(tip > generateConiferMesh(id, { age: 'pole' }).crown.tip, `${id}: an old crown is blunter`);
       assert.equal(clump, Math.max(0.05, m.form.whorlSpacing), `${id} ${age}: clump ${clump}`);
     }
   }
@@ -632,7 +687,12 @@ test("far conifer cards keep the near crown's cover from every side: whole-crown
       top = Math.max(top, g.positions[k + 1]);
     }
   const alphaAt = (u, v) =>
-    img.data[(Math.min(img.height - 1, Math.floor(v * img.height)) * img.width + Math.min(img.width - 1, Math.floor(u * img.width))) * 4 + 3] / 255;
+    img.data[
+      (Math.min(img.height - 1, Math.floor(v * img.height)) * img.width +
+        Math.min(img.width - 1, Math.floor(u * img.width))) *
+        4 +
+        3
+    ] / 255;
   const draw = (parts, th, soft) => {
     const c = Math.cos(th),
       s = Math.sin(th),
@@ -653,7 +713,12 @@ test("far conifer cards keep the near crown's cover from every side: whole-crown
         if (Math.abs(area) < 1e-9) continue;
         // The card's share toward a viewer along (-s, 0, c), its normal at phi about the axis, as scatterCardWeight.
         const w = soft
-          ? Math.max(0, 1 - (Math.acos(Math.min(1, Math.abs(Math.cos(Math.atan2(Nm[I[t] * 3], Nm[I[t] * 3 + 2]) + th)))) * N) / Math.PI)
+          ? Math.max(
+              0,
+              1 -
+                (Math.acos(Math.min(1, Math.abs(Math.cos(Math.atan2(Nm[I[t] * 3], Nm[I[t] * 3 + 2]) + th)))) * N) /
+                  Math.PI,
+            )
           : 1;
         for (let y = Math.max(0, Math.floor(Math.min(...Y))); y <= Math.min(H - 1, Math.ceil(Math.max(...Y))); y++)
           for (let x = Math.max(0, Math.floor(Math.min(...X))); x <= Math.min(G - 1, Math.ceil(Math.max(...X))); x++) {
@@ -666,7 +731,10 @@ test("far conifer cards keep the near crown's cover from every side: whole-crown
             let a = 1;
             if (uv) {
               const [p, q, r] = [I[t], I[t + 1], I[t + 2]];
-              a = alphaAt(w0 * uv[p * 2] + w1 * uv[q * 2] + w2 * uv[r * 2], w0 * uv[p * 2 + 1] + w1 * uv[q * 2 + 1] + w2 * uv[r * 2 + 1]);
+              a = alphaAt(
+                w0 * uv[p * 2] + w1 * uv[q * 2] + w2 * uv[r * 2],
+                w0 * uv[p * 2 + 1] + w1 * uv[q * 2 + 1] + w2 * uv[r * 2 + 1],
+              );
             }
             const o = y * G + x;
             open[o] = soft ? Math.max(0, open[o] - w * a) : a >= 0.5 ? 0 : open[o];
@@ -714,7 +782,10 @@ test("a conifer bake's texel length is the spread of the needle normals it avera
   assert.ok(lengths.length > 100, `covered texels ${lengths.length}`);
   assert.ok(Math.max(...lengths) < 1.01, `longest texel ${Math.max(...lengths)}`);
   assert.ok(mean > 0.5 && mean < 0.97, `mean texel length ${mean}`);
-  assert.ok(lengths.some((x) => x > 0.99), 'a texel whose samples agree stays unit');
+  assert.ok(
+    lengths.some((x) => x > 0.99),
+    'a texel whose samples agree stays unit',
+  );
   // The solid right half stays flat and unit.
   const q = ((n.height - 1) * n.width + n.width - 1) * 4;
   assert.ok(Math.abs(Math.hypot(...[0, 1, 2].map((j) => n.data[q + j] / 127.5 - 1)) - 1) < 0.01);
@@ -745,5 +816,8 @@ test('a conifer bake shades a needle seen from behind as the near ring does, its
   const q = (Math.floor(n.height / 4) * W + Math.floor((3 * W) / 8)) * 4,
     v = [0, 1, 2].map((j) => n.data[q + j] / 127.5 - 1);
   assert.ok(imp.image.data[q + 3] >= 128, 'the plate covers the texel');
-  assert.ok(Math.abs(v[0] - s) < 0.03 && Math.abs(v[1]) < 0.03 && Math.abs(v[2] - s) < 0.03, `texel normal ${v.map((x) => x.toFixed(3))}`);
+  assert.ok(
+    Math.abs(v[0] - s) < 0.03 && Math.abs(v[1]) < 0.03 && Math.abs(v[2] - s) < 0.03,
+    `texel normal ${v.map((x) => x.toFixed(3))}`,
+  );
 });

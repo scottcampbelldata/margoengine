@@ -26,9 +26,11 @@ export function readShips({ ships: shipsName, sea: seaName }) {
   if (typeof list === 'function') list = list();
   if (!Array.isArray(list)) throw new TypeError(`${shipsName} is not an array of { name, floater } in the page`);
   const sea = seaName ? driver.get(seaName) : null;
-  if (seaName && typeof sea !== 'function') throw new TypeError(`${seaName} is not a function (x, z) => metres in the page`);
+  if (seaName && typeof sea !== 'function')
+    throw new TypeError(`${seaName} is not a function (x, z) => metres in the page`);
   const num = (v, what, name) => {
-    if (typeof v !== 'number' || !Number.isFinite(v)) throw new TypeError(`${shipsName}: ${name}'s ${what} is not a finite number`);
+    if (typeof v !== 'number' || !Number.isFinite(v))
+      throw new TypeError(`${shipsName}: ${name}'s ${what} is not a finite number`);
     return v;
   };
   return list.map((entry, i) => {
@@ -50,9 +52,14 @@ export function readShips({ ships: shipsName, sea: seaName }) {
     const keel = stations.map((share) => {
       const along = share * length,
         horizontal = along * Math.cos(pitch) + draft * Math.sin(pitch) * Math.cos(roll),
-        point = [x + fx * horizontal, y + along * Math.sin(pitch) - draft * Math.cos(pitch) * Math.cos(roll), z + fz * horizontal];
+        point = [
+          x + fx * horizontal,
+          y + along * Math.sin(pitch) - draft * Math.cos(pitch) * Math.cos(roll),
+          z + fz * horizontal,
+        ];
       const h = sea ? sea(point[0], point[2]) : null;
-      if (sea && !Number.isFinite(h)) throw new TypeError(`${seaName} gave ${h} under ${name}'s keel; it must give metres`);
+      if (sea && !Number.isFinite(h))
+        throw new TypeError(`${seaName} gave ${h} under ${name}'s keel; it must give metres`);
       return { along, point, sea: sea ? h : null };
     });
     // A baked ride's key (a physics ride bake, `RideBake.data.key`), when the page gives one: a still depends on it.

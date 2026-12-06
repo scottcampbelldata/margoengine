@@ -30,7 +30,10 @@ test('flameReliefAt: bilinear between the grid points, the corners on the footpr
   assert.equal(flameReliefAt(relief, -1, -1), 0, 'first point on the -x, -z corner');
   assert.equal(flameReliefAt(relief, 1, -1), N - 1, 'a row runs along x');
   assert.equal(flameReliefAt(relief, -1, 1), 10 * (N - 1), 'rows run along z');
-  assert.ok(Math.abs(flameReliefAt(relief, 0, 0) - (0.5 * (N - 1) + 5 * (N - 1))) < 1e-5, 'a plane through the grid is exact between points');
+  assert.ok(
+    Math.abs(flameReliefAt(relief, 0, 0) - (0.5 * (N - 1) + 5 * (N - 1))) < 1e-5,
+    'a plane through the grid is exact between points',
+  );
   assert.equal(flameReliefAt(relief, 3, -3), N - 1, 'clamped outside the footprint');
   assert.equal(flameReliefAt(undefined, 0.3, 0.2), 0, 'no relief: the plane');
 });
@@ -47,7 +50,10 @@ test('Flame relief: its range, the footprint it spans and its heights reach the 
   assert.deepEqual([v[SPAN + 2], v[SPAN + 3]], [20, 3], 'the grid spans the footprint');
   for (let k = 0; k < N * N; k++) assert.equal(v[GRID + k], Math.fround(relief[k]));
   assert.deepEqual([...flat.values.slice(SPAN, SPAN + 2)], [0, 0], 'no relief: no range');
-  assert.ok(flat.values.slice(GRID, GRID + N * N).every((g) => g === 0), 'and a flat grid');
+  assert.ok(
+    flat.values.slice(GRID, GRID + N * N).every((g) => g === 0),
+    'and a flat grid',
+  );
   for (const bad of [new Float32Array(N * N - 1), Float32Array.from({ length: N * N }, (_, k) => (k === 5 ? NaN : 0))])
     assert.throws(() => Flame.attach(h.engine, { position: [0, 0, 0], length: 10, relief: bad }), RangeError);
 
@@ -64,7 +70,10 @@ test('Flame relief: its range, the footprint it spans and its heights reach the 
   for (const l of lit.lights.filter((p) => p.intensity > 0)) {
     // The ground rises 0.5 m a grid step along x, 3.5 m over the 12 m footprint: 3.5 / 12 m a metre.
     const want = 2 + 0.35 * 4 + (3.5 / 12) * (l.position[0] - 10);
-    assert.ok(Math.abs(l.position[1] - want) < 1e-6, `a light point stands on the ground: ${l.position[1]} against ${want}`);
+    assert.ok(
+      Math.abs(l.position[1] - want) < 1e-6,
+      `a light point stands on the ground: ${l.position[1]} against ${want}`,
+    );
   }
 });
 
@@ -155,7 +164,14 @@ test("FireFront: a burning building's flames stand on the ground under its lot, 
       s = Math.sin(o.yaw),
       [hx, hz] = [o.footprint[0] / 2, o.footprint[1] / 2];
     let planeOff = 0;
-    for (const [u, w] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0], [1, 0]]) {
+    for (const [u, w] of [
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+      [0, 0],
+      [1, 0],
+    ]) {
       const dx = c * u * hx + s * w * hz,
         dz = -s * u * hx + c * w * hz,
         plane = o.position[1] + o.slope[0] * dx + o.slope[1] * dz,

@@ -20,7 +20,13 @@ for (const s0 of SHOTS) {
   for (let k = 0; k <= steps; k++) {
     const u = (s.length * k) / steps,
       c = s.camera(s.start + u, u, s.length);
-    keys.push({ time: k === steps ? s.length : +u.toFixed(4), position: round(c.position), target: round(c.target), fov: fov(s.mm), ...(k ? { ease: 'linear' } : {}) });
+    keys.push({
+      time: k === steps ? s.length : +u.toFixed(4),
+      position: round(c.position),
+      target: round(c.target),
+      fov: fov(s.mm),
+      ...(k ? { ease: 'linear' } : {}),
+    });
   }
   for (const k of keys) if (k.ease === 'linear') delete k.ease;
   const file = {

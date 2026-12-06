@@ -550,7 +550,11 @@ export function mixPCM(options: PCMMixOptions): PCMMix {
     const stem = stems.get(name)!,
       loudness = bus.loudness === undefined ? undefined : number(bus.loudness, -70, 0, `Bus "${name}" loudness`);
     if (bus.highpass !== undefined)
-      highpass(stem, number(bus.highpass, 1, Math.min(20000, sampleRate / 2 - 1), `Bus "${name}" highpass`), sampleRate);
+      highpass(
+        stem,
+        number(bus.highpass, 1, Math.min(20000, sampleRate / 2 - 1), `Bus "${name}" highpass`),
+        sampleRate,
+      );
     if (bus.compressor) {
       if (loudness !== undefined) toLoudness(stem, loudness, sampleRate);
       compressPCM(stem, sampleRate, bus.compressor);

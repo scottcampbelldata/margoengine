@@ -256,7 +256,10 @@ test("ambient 'occlude' multiplies the live ambient by the bake's sky visibility
   const app = applyLightmap(model, meshBake, { ambient: 'occlude' }),
     extension = primitive.material.extension;
   assert.equal(extension.textures.length, 2, 'the lightmap and its sky visibility');
-  assert.match(extension.ambient, /materialAmbient\*=lmFetch\(materialTexture1,i\.uv\.zw\)\.r\*materialFactors\[0\]\.z;/);
+  assert.match(
+    extension.ambient,
+    /materialAmbient\*=lmFetch\(materialTexture1,i\.uv\.zw\)\.r\*materialFactors\[0\]\.z;/,
+  );
   const lit = extension.factors[0];
   assert.equal(extension.factors[2], 1);
   app.intensity = 0.25;

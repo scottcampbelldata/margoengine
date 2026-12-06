@@ -25,57 +25,54 @@ const vendor = hardware.webgpu?.vendor ?? 'gpu',
   tag = `${vendor}${compat ? '-compat' : ''}`;
 try {
   const setup = async (stack) =>
-    page.evaluate(
-      async (stack) => {
-        const { EngineKernel, box, PbrMaterial } = await import('/packages/core/dist/index.js'),
-          { Water } = await import('/packages/water/dist/index.js'),
-          { Bloom } = await import('/packages/post/dist/bloom.js');
-        window.seeThrough?.engine.dispose();
-        document.querySelector('canvas')?.remove();
-        const canvas = document.createElement('canvas');
-        canvas.style.cssText = 'width:384px;height:256px';
-        document.body.append(canvas);
-        const engine = await EngineKernel.create(canvas, {
-          backend: 'webgpu',
-          capacity: 16,
-          camera: { position: [0, 6, 6], target: [0, 0, 0], near: 0.1, far: 200 },
-        });
-        const mesh = (geometry, color, at) =>
-          engine
-            .createMesh()
-            .setGeometry(geometry)
-            .setMaterial(new PbrMaterial({ color, roughness: 0.9 }))
-            .setPosition(at);
-        mesh(box(200, 0.2, 200), '#000000', [0, -6.1, 0]);
-        mesh(box(2, 0.5, 2), '#ff2020', [0, -0.5, 0]); // its top 0.25 m under the surface
-        const post = stack ? Bloom.attach(engine, { strength: 0, exposure: 0 }) : undefined;
-        const water = Water.attach(engine, {
-          size: [60, 60],
-          segments: 96,
-          height: 0,
-          color: [0.02, 0.16, 0.22],
-          ...(post ? { depth: () => post.depthTexture } : {}),
-          lights: [],
-          waves: [{ direction: [1, 0.3], amplitude: 0.0001, wavelength: 9, steepness: 0.01 }],
-        });
-        engine.gpu.pushErrorScope('validation');
-        const frame = async () => {
-          engine.render({ delta: 0 });
-          await engine.gpu.queue.onSubmittedWorkDone();
-        };
-        await frame();
-        const project = (p) => {
-          const m = engine.camera.matrix,
-            x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
-            y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
-            w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
-          return [Math.round(((x / w) * 0.5 + 0.5) * 384), Math.round((0.5 - (y / w) * 0.5) * 256)];
-        };
-        window.seeThrough = { engine, water, post, frame };
-        return { box: project([0, 0, 0]), deep: project([5, 0, 0]) };
-      },
-      stack,
-    );
+    page.evaluate(async (stack) => {
+      const { EngineKernel, box, PbrMaterial } = await import('/packages/core/dist/index.js'),
+        { Water } = await import('/packages/water/dist/index.js'),
+        { Bloom } = await import('/packages/post/dist/bloom.js');
+      window.seeThrough?.engine.dispose();
+      document.querySelector('canvas')?.remove();
+      const canvas = document.createElement('canvas');
+      canvas.style.cssText = 'width:384px;height:256px';
+      document.body.append(canvas);
+      const engine = await EngineKernel.create(canvas, {
+        backend: 'webgpu',
+        capacity: 16,
+        camera: { position: [0, 6, 6], target: [0, 0, 0], near: 0.1, far: 200 },
+      });
+      const mesh = (geometry, color, at) =>
+        engine
+          .createMesh()
+          .setGeometry(geometry)
+          .setMaterial(new PbrMaterial({ color, roughness: 0.9 }))
+          .setPosition(at);
+      mesh(box(200, 0.2, 200), '#000000', [0, -6.1, 0]);
+      mesh(box(2, 0.5, 2), '#ff2020', [0, -0.5, 0]); // its top 0.25 m under the surface
+      const post = stack ? Bloom.attach(engine, { strength: 0, exposure: 0 }) : undefined;
+      const water = Water.attach(engine, {
+        size: [60, 60],
+        segments: 96,
+        height: 0,
+        color: [0.02, 0.16, 0.22],
+        ...(post ? { depth: () => post.depthTexture } : {}),
+        lights: [],
+        waves: [{ direction: [1, 0.3], amplitude: 0.0001, wavelength: 9, steepness: 0.01 }],
+      });
+      engine.gpu.pushErrorScope('validation');
+      const frame = async () => {
+        engine.render({ delta: 0 });
+        await engine.gpu.queue.onSubmittedWorkDone();
+      };
+      await frame();
+      const project = (p) => {
+        const m = engine.camera.matrix,
+          x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
+          y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+          w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+        return [Math.round(((x / w) * 0.5 + 0.5) * 384), Math.round((0.5 - (y / w) * 0.5) * 256)];
+      };
+      window.seeThrough = { engine, water, post, frame };
+      return { box: project([0, 0, 0]), deep: project([5, 0, 0]) };
+    }, stack);
   const shot = async (name) =>
     decodePNG(await page.locator('canvas').screenshot({ path: `test-results/water-see-through-${tag}-${name}.png` }));
   const at = (image, [cx, cy], r = 3) => {

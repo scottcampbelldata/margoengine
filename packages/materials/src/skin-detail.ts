@@ -156,7 +156,7 @@ function valueNoise(n: number, random: () => number) {
       y0 = Math.floor(fy),
       tx = fade(fx - x0),
       ty = fade(fy - y0),
-      at = (i: number, j: number) => lattice[(((y0 + j) % n) + n) % n * n + ((((x0 + i) % n) + n) % n)],
+      at = (i: number, j: number) => lattice[((((y0 + j) % n) + n) % n) * n + ((((x0 + i) % n) + n) % n)],
       a = at(0, 0) + (at(1, 0) - at(0, 0)) * tx,
       b = at(0, 1) + (at(1, 1) - at(0, 1)) * tx;
     return a + (b - a) * ty;
@@ -198,7 +198,12 @@ export function skinDetailHeights(options: SkinDetailOptions = {}): SkinDetailHe
   finite(stretch, 1, 10, 'stretch');
   finite(mottle, 0, 0.5, 'mottle');
   finite(cavity, 0, 0.5, 'cavity');
-  if (!Array.isArray(poreRadius) || poreRadius.length !== 2 || !(poreRadius[0] > 0) || !(poreRadius[1] >= poreRadius[0]))
+  if (
+    !Array.isArray(poreRadius) ||
+    poreRadius.length !== 2 ||
+    !(poreRadius[0] > 0) ||
+    !(poreRadius[1] >= poreRadius[0])
+  )
     throw new RangeError('skinDetail poreRadius must be [smallest, largest] millimetres, above 0, smallest first');
   if (!Number.isInteger(seed)) throw new TypeError('skinDetail seed must be an integer');
   const tile = (size * 1000) / unitsPerMeter,
@@ -352,7 +357,6 @@ export function skinDetailHeights(options: SkinDetailOptions = {}): SkinDetailHe
   for (let k = 0; k < n * n; k++) for (let c = 0; c < 3; c++) color[k * 3 + c] /= sum[c];
   return { resolution: n, texel, heights, cavity: cave, color };
 }
-
 
 /**
  * Tileable skin microstructure maps for a PbrMaterial with `skin()`: furrows, plateaus and pores as a normal map, their

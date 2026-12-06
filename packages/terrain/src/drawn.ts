@@ -36,7 +36,13 @@ function morph(gx: number, gz: number, resolution: number): Morphed {
 }
 
 /** Barycentric weights of (x, z) in triangle p, q, r (XZ pairs), or undefined outside it (or for a degenerate one). */
-function barycentric(x: number, z: number, p: number[], q: number[], r: number[]): [number, number, number] | undefined {
+function barycentric(
+  x: number,
+  z: number,
+  p: number[],
+  q: number[],
+  r: number[],
+): [number, number, number] | undefined {
   const area = (q[0] - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (q[1] - p[1]);
   const scale = Math.max(Math.abs(q[0] - p[0]), Math.abs(r[0] - p[0]), Math.abs(q[1] - p[1]), Math.abs(r[1] - p[1]));
   if (!(Math.abs(area) > 1e-12 * scale * scale)) return undefined;
@@ -85,7 +91,14 @@ export function clipmapHeightAt(
           pb = at(b),
           pc = at(c),
           pd = at(d);
-        if (!(barycentric(x, z, pa, pb, pd) || barycentric(x, z, pa, pd, pc) || barycentric(x, z, pa, pb, pc) || barycentric(x, z, pb, pd, pc)))
+        if (
+          !(
+            barycentric(x, z, pa, pb, pd) ||
+            barycentric(x, z, pa, pd, pc) ||
+            barycentric(x, z, pa, pb, pc) ||
+            barycentric(x, z, pb, pd, pc)
+          )
+        )
           continue;
         // This cell is drawn over (x, z): from here on a missing height is no answer, not a reason to look elsewhere.
         const ha = height(pa[0], pa[1]),
@@ -93,7 +106,11 @@ export function clipmapHeightAt(
           hc = height(pc[0], pc[1]),
           hd = height(pd[0], pd[1]);
         if (ha === undefined || hb === undefined || hc === undefined || hd === undefined) return undefined;
-        const mid = at([(a[0] + b[0] + c[0] + d[0]) / 4, (a[1] + b[1] + c[1] + d[1]) / 4, (a[2] + b[2] + c[2] + d[2]) / 4]),
+        const mid = at([
+            (a[0] + b[0] + c[0] + d[0]) / 4,
+            (a[1] + b[1] + c[1] + d[1]) / 4,
+            (a[2] + b[2] + c[2] + d[2]) / 4,
+          ]),
           r = cubic(mid[0], mid[1]);
         if (r === undefined) return undefined;
         const ad = (ha + hd) * 0.5,

@@ -34,7 +34,7 @@ import { degrees, compassDirection, compassRight, compassToAzimuth } from '@marg
 const near = (a, b) => a.every((x, i) => Math.abs(x - b[i]) < 1e-12);
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
-test('the Fitzgerald course frame is the sky\'s: north -Z, east +X, the noon sun to the south', () => {
+test("the Fitzgerald course frame is the sky's: north -Z, east +X, the noon sun to the south", () => {
   assert.ok(near(forward(0), [0, 0, -1]), 'compass 0 is -Z, north');
   assert.ok(near(forward(90), [1, 0, 0]), 'compass 90 is +X, east');
   const noon = sunPosition(new Date('1975-11-10T17:40:00Z'), { latitude: degrees(47), longitude: degrees(-85.1) });
@@ -59,7 +59,7 @@ test("the course's compass helpers are the sky's, so the page cannot map a headi
   assert.equal(shipAngle, compassToAzimuth);
 });
 
-test('the page takes the sun and moon in astro\'s frame, unturned, now that its course frame is the same', () => {
+test("the page takes the sun and moon in astro's frame, unturned, now that its course frame is the same", () => {
   assert.doesNotMatch(page, /-b\.direction\[2\]/, 'no z turned over');
   assert.match(page, /sun = sunPosition\(when, observer\),/);
 });
@@ -70,13 +70,22 @@ test('the page takes the sun and moon in astro\'s frame, unturned, now that its 
 test('dusk is metered on the drawn scene light by the package meter, not a daylight table', () => {
   assert.doesNotMatch(page, /groundIlluminance|duskEv|duskLux/);
   assert.match(page, /const DUSK_STOPS = Number\(q\.get\('duskStops'\) \?\? -2\);/);
-  assert.match(page, /isNight \? \{ compensation: NIGHT_COMPENSATION, nightVision: [^}]+\} : \{ compensation: DUSK_STOPS \}/);
+  assert.match(
+    page,
+    /isNight \? \{ compensation: NIGHT_COMPENSATION, nightVision: [^}]+\} : \{ compensation: DUSK_STOPS \}/,
+  );
   assert.match(page, /const meter = q\.has\('ev'\)\s+\? null\s+: ExposureMeter\.attach\(/);
-  assert.match(page, /await sky\.ready;\s+engine\.render\(\{ delta: 0 \}\);\s+const stops = await meter\.meter\(\);[\s\S]*window\.fitz = \{/);
+  assert.match(
+    page,
+    /await sky\.ready;\s+engine\.render\(\{ delta: 0 \}\);\s+const stops = await meter\.meter\(\);[\s\S]*window\.fitz = \{/,
+  );
 });
 
 test('the night is metered from the light under the deck, two under, with no sky gain or hand-set nits', () => {
-  assert.match(page, /isNight \? \{ compensation: NIGHT_COMPENSATION, nightVision: q\.has\('nits'\) \? undefined : nightVision \}/);
+  assert.match(
+    page,
+    /isNight \? \{ compensation: NIGHT_COMPENSATION, nightVision: q\.has\('nits'\) \? undefined : nightVision \}/,
+  );
   assert.match(page, /const meter = q\.has\('ev'\)\s+\? null/);
   assert.match(page, /luminance: Number\(q\.get\('nits'\) \?\? 1\)/);
   assert.doesNotMatch(page, /isNight \? 1\.5/);

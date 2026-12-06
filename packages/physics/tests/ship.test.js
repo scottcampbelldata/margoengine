@@ -1046,7 +1046,15 @@ test("a bank alongside draws a ship in and turns its bow away, and pushes it off
   }
   // Just outside the range it is the hull at its edge: L/B 5.99 gives what L/B 6.0 gives.
   const edge = (lb) =>
-    bankLoads({ length: 4, beam: 4 / lb, draught: 4 / lb / 3, block: 0.7, diameter: 0.12 }, 0.5, 2 / lb, 0, 20, 1000, 9.81);
+    bankLoads(
+      { length: 4, beam: 4 / lb, draught: 4 / lb / 3, block: 0.7, diameter: 0.12 },
+      0.5,
+      2 / lb,
+      0,
+      20,
+      1000,
+      9.81,
+    );
   assert.ok(Math.abs(edge(5.99).Y / edge(6.0).Y - 1) < 0.01 && Math.abs(edge(5.99).N / edge(6.0).N - 1) < 0.01);
   // The boundary layer (Lataire's delta_BLI) eats into the aft attraction at model scale in a thin under-keel gap; at full
   // scale (x 50) the same h/T keeps more of it.

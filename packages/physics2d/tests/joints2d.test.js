@@ -235,7 +235,10 @@ test('a pulley is an Atwood machine: the heavier side falls at (m2 - m1) g / (m1
     const g = 9.81,
       physics = new Physics2D(null, { pixelsPerMeter: 1, gravity: [0, g] }),
       ball = (x, mass) =>
-        physics.addBody(null, { position: [x, 2], colliders: { shape: 'circle', radius: 0.1, mass, collisionGroups: 0 } }),
+        physics.addBody(null, {
+          position: [x, 2],
+          colliders: { shape: 'circle', radius: 0.1, mass, collisionGroups: 0 },
+        }),
       a = ball(-1, mA),
       b = ball(1, mB),
       joint = physics.addJoint(a, b, { type: 'pulley', groundA: [-1, 0], groundB: [1, 0], ratio });
@@ -250,7 +253,10 @@ test('a pulley is an Atwood machine: the heavier side falls at (m2 - m1) g / (m1
     const length = Math.hypot(a.position[0] + 1, a.position[1]) + ratio * Math.hypot(b.position[0] - 1, b.position[1]);
     assert.ok(Math.abs(length - (2 + 2 * ratio)) < 1e-3, `ratio ${ratio}: length ${length}`);
     // B's strand pulls it up by ratio times the tension.
-    assert.ok(Math.abs(-joint.force[1] - ratio * tension) < 1e-2 * tension, `ratio ${ratio}: ${joint.force} against ${ratio * tension} N`);
+    assert.ok(
+      Math.abs(-joint.force[1] - ratio * tension) < 1e-2 * tension,
+      `ratio ${ratio}: ${joint.force} against ${ratio * tension} N`,
+    );
     physics.dispose();
   }
 });
@@ -315,12 +321,15 @@ test('a gear on a rack and pinion: a hanging rack falls at m g / (m + I / r^2), 
       exact = (2 * g) / (2 + (0.5 * 1 * r * r) / (r * r));
     assert.ok(Math.abs(accel / exact - 1) < 1e-3, `${ppm} px/m: ${accel} against ${exact} m/s^2`);
     // The pinion rolls along the rack: its rim keeps the rack's speed.
-    assert.ok(Math.abs(pinion.angularVelocity * r * ppm - rack.linearVelocity[1]) < 1e-3 * rack.linearVelocity[1], `${spin}`);
+    assert.ok(
+      Math.abs(pinion.angularVelocity * r * ppm - rack.linearVelocity[1]) < 1e-3 * rack.linearVelocity[1],
+      `${spin}`,
+    );
     physics.dispose();
   }
 });
 
-test("a soft weld is a spring of its hertz: a twisted disc rings at angularHertz, a hung one sags g / (2 pi linearHertz)^2", () => {
+test('a soft weld is a spring of its hertz: a twisted disc rings at angularHertz, a hung one sags g / (2 pi linearHertz)^2', () => {
   // Box2D's soft weld: a hertz is the natural frequency of the spring on that part's own effective mass. The disc's anchor
   // is its centre, so the angle and the point are apart: it rings at 2 Hz undamped (within 0.5 percent, the implicit
   // spring's (w h)^2 / 12 shift and the crossings' interpolation) and sags to g / w^2 critically damped (within 0.1 percent).
@@ -357,7 +366,10 @@ test("a distance joint holds its length rigidly, rings as a spring at its hertz,
   const physics = new Physics2D(null, { pixelsPerMeter: 1, gravity: [0, 0] }),
     anchor = physics.addBody(null, { type: 'fixed', position: [0, 0], colliders: [] }),
     ball = (x, y) =>
-      physics.addBody(null, { position: [x, y], colliders: { shape: 'circle', radius: 0.05, mass: 1, collisionGroups: 0 } }),
+      physics.addBody(null, {
+        position: [x, y],
+        colliders: { shape: 'circle', radius: 0.05, mass: 1, collisionGroups: 0 },
+      }),
     length = (body) => Math.hypot(...body.position);
   // Rigid: a ball whirled round at 3 m/s keeps its 1 m as closely as the soft step holds any joint. Each substep h its
   // swing lengthens the rod by (v h)^2 / (2 L), which the joint spring takes back at its bias rate w / (2 zeta + w h) per
@@ -401,7 +413,10 @@ test("a distance joint holds its length rigidly, rings as a spring at its hertz,
   const period = (crossings.at(-1) - crossings[0]) / ((crossings.length - 1) / 2);
   assert.ok(Math.abs(period / 0.5 - 1) < 5e-3, `${period} s against 0.5 s`);
   assert.ok(longest < 2 + 1e-3 && shortest > 1 - 1e-3 && longest > 1.99, `${shortest} to ${longest} m`);
-  assert.ok(Math.abs(Math.hypot(...winched.linearVelocity) - 0.5) < 1e-3 && Math.abs(length(winched) - 2) < 0.01, `${length(winched)} m`);
+  assert.ok(
+    Math.abs(Math.hypot(...winched.linearVelocity) - 0.5) < 1e-3 && Math.abs(length(winched) - 2) < 0.01,
+    `${length(winched)} m`,
+  );
   // The limits and the motor change as other joints' do.
   winch.setLimits(0.5, 2.1);
   for (let f = 0; f < 60; f++) physics.step();
@@ -415,9 +430,15 @@ test('a gear runs on moving carriers: gears on a free body keep their ratio to i
   // Two gears (radii 1 and 2) on axles in a free, weightless frame, ratio 2: (thetaA - thetaF) + 2 (thetaB - thetaF) holds.
   // A torque T on gear A alone is the only push on the system: its angular momentum about the frame's axis grows as T t.
   const physics = new Physics2D(null, { pixelsPerMeter: 1, gravity: [0, 0] }),
-    frame = physics.addBody(null, { position: [1.5, 0], colliders: { shape: 'box', width: 4, height: 0.2, mass: 3, collisionGroups: 0 } }),
+    frame = physics.addBody(null, {
+      position: [1.5, 0],
+      colliders: { shape: 'box', width: 4, height: 0.2, mass: 3, collisionGroups: 0 },
+    }),
     disc = (x, radius, mass) => {
-      const body = physics.addBody(null, { position: [x, 0], colliders: { shape: 'circle', radius, mass, collisionGroups: 0 } });
+      const body = physics.addBody(null, {
+        position: [x, 0],
+        colliders: { shape: 'circle', radius, mass, collisionGroups: 0 },
+      });
       return [body, physics.addJoint(frame, body, { type: 'revolute', anchorA: [x - 1.5, 0] })];
     },
     [a, axleA] = disc(0, 1, 2),
@@ -435,8 +456,14 @@ test('a gear runs on moving carriers: gears on a free body keep their ratio to i
   }
   // The gear holds the turns' relation (the wrapped rotations read it modulo a full turn).
   const drift = a.rotation - frame.rotation + 2 * (b.rotation - frame.rotation);
-  assert.ok(Math.abs(Math.sin(drift)) < 1e-3 && Math.cos(drift) > 0, `(thetaA - thetaF) + 2 (thetaB - thetaF) drifted to ${drift} rad`);
-  assert.ok(Math.abs(turned.a - turned.f) > 4 * Math.PI, `gear A turned ${(turned.a - turned.f) / (2 * Math.PI)} times in the frame`);
+  assert.ok(
+    Math.abs(Math.sin(drift)) < 1e-3 && Math.cos(drift) > 0,
+    `(thetaA - thetaF) + 2 (thetaB - thetaF) drifted to ${drift} rad`,
+  );
+  assert.ok(
+    Math.abs(turned.a - turned.f) > 4 * Math.PI,
+    `gear A turned ${(turned.a - turned.f) / (2 * Math.PI)} times in the frame`,
+  );
   // Angular momentum about the origin: each body's spin plus its centre's motion.
   let momentum = 0;
   for (const body of [frame, a, b]) {

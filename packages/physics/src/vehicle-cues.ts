@@ -23,7 +23,9 @@ export type VehicleCue = { at: number } & (
       impulse: Vec3;
       point?: Vec3;
     }
-  | { /** Hands every control back to the program: the director sets nothing from `at` until a later cue, track or path. */ release: true }
+  | {
+      /** Hands every control back to the program: the director sets nothing from `at` until a later cue, track or path. */ release: true;
+    }
 );
 
 /**
@@ -84,7 +86,8 @@ export class VehicleDirector {
   private disposed = false;
   /** @internal */
   constructor(private readonly vehicle: Vehicle) {
-    if (vehicle['directed']) throw invalidVehicle('This vehicle already has a director; use it, or dispose it first.', 'state');
+    if (vehicle['directed'])
+      throw invalidVehicle('This vehicle already has a director; use it, or dispose it first.', 'state');
     vehicle['directed'] = (dt) => this.step(dt);
   }
   /** The world's clock in seconds: the start of the next step. */
@@ -102,7 +105,9 @@ export class VehicleDirector {
     const at = this.startOf((cue as { at?: unknown })?.at, 'A vehicle cue');
     const actions = ACTIONS.filter((key) => key in cue);
     if (actions.length !== 1)
-      throw invalidVehicle(`A vehicle cue holds one action: ${ACTIONS.join(', ')} (got ${actions.join(', ') || 'none'}).`);
+      throw invalidVehicle(
+        `A vehicle cue holds one action: ${ACTIONS.join(', ')} (got ${actions.join(', ') || 'none'}).`,
+      );
     if ('input' in cue) {
       const input = cue.input ?? {};
       for (const axis of AXES) {
@@ -165,7 +170,8 @@ export class VehicleDirector {
    */
   follow(path: readonly Vec3[], options: VehicleFollowOptions): this {
     this.live();
-    if (!Array.isArray(path) || path.length < 2) throw invalidVehicle('A vehicle path is two or more [x, y, z] points.');
+    if (!Array.isArray(path) || path.length < 2)
+      throw invalidVehicle('A vehicle path is two or more [x, y, z] points.');
     const points = path.map((p, i) => finite3(p, `Vehicle path point ${i}`));
     const ring = options?.loop === true;
     const lengths = [0];
@@ -249,7 +255,10 @@ export class VehicleDirector {
       }
       if (w.kind === 'input') input[axis] = w.input[axis]!;
       else if (w.kind === 'track')
-        input[axis] = clampTo(axis, sampleKeys(w.track.times, w.track.values, t, w.track.interpolation === 'linear')[0]);
+        input[axis] = clampTo(
+          axis,
+          sampleKeys(w.track.times, w.track.values, t, w.track.interpolation === 'linear')[0],
+        );
       else input[axis] = (followed ??= this.pursue(w))[axis]!;
     });
     vehicle.setInput(input);
@@ -262,7 +271,11 @@ export class VehicleDirector {
       { path, lengths, options } = source,
       q = vehicle.chassis.rotation,
       // The chassis's up axis; the pursuit works in the plane across it.
-      up: Vec3 = [2 * (q[0] * q[1] - q[3] * q[2]), 1 - 2 * (q[0] * q[0] + q[2] * q[2]), 2 * (q[1] * q[2] + q[3] * q[0])],
+      up: Vec3 = [
+        2 * (q[0] * q[1] - q[3] * q[2]),
+        1 - 2 * (q[0] * q[0] + q[2] * q[2]),
+        2 * (q[1] * q[2] + q[3] * q[0]),
+      ],
       flat = (v: Vec3): Vec3 => {
         const d = v[0] * up[0] + v[1] * up[1] + v[2] * up[2];
         return [v[0] - d * up[0], v[1] - d * up[1], v[2] - d * up[2]];
@@ -310,7 +323,11 @@ export class VehicleDirector {
       b = corner(k + 1),
       span = lengths[k + 1]! - lengths[k]!,
       s = span > 0 ? (along - lengths[k]!) / span : 0,
-      goal = flat([a[0] + (b[0] - a[0]) * s - rear[0], a[1] + (b[1] - a[1]) * s - rear[1], a[2] + (b[2] - a[2]) * s - rear[2]]),
+      goal = flat([
+        a[0] + (b[0] - a[0]) * s - rear[0],
+        a[1] + (b[1] - a[1]) * s - rear[1],
+        a[2] + (b[2] - a[2]) * s - rear[2],
+      ]),
       distance = hypot(goal[0], goal[1], goal[2]);
     let steer = 0;
     if (distance > 1e-9) {
@@ -335,7 +352,8 @@ export class VehicleDirector {
     return Math.ceil(at / this.vehicle.physics.fixedTimestep - 1e-9);
   }
   private live(): void {
-    if (this.disposed) throw invalidVehicle('This vehicle director was disposed; make a new one with directVehicle(vehicle).', 'state');
+    if (this.disposed)
+      throw invalidVehicle('This vehicle director was disposed; make a new one with directVehicle(vehicle).', 'state');
   }
 }
 

@@ -117,8 +117,7 @@ try {
   await inMedia(
     { page, hardware },
     { reducedMotion: 'reduce' },
-    (media) =>
-      openBrowser({ startPath: '/examples/storm-light/index.html', openPath: BLANK, port: 'free', media }),
+    (media) => openBrowser({ startPath: '/examples/storm-light/index.html', openPath: BLANK, port: 'free', media }),
     async (p) => {
       await p.goto(new URL('/examples/storm-light/index.html', p.url()).href);
       await p.waitForSelector('#viewport[data-ready="true"]', { timeout: 180000 });

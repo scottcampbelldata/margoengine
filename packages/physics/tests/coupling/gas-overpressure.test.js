@@ -77,7 +77,7 @@ test('a linear pressure field gives the body its whole load, -grad p V, and noth
     v = shell.particleVelocities();
   let kinetic = 0;
   for (let i = 0; i < shell.masses.length; i++) kinetic += 0.5 * shell.masses[i] * v[3 * i] ** 2;
-  assert.ok(kinetic >= (p[0] * p[0]) / (2 * total) * (1 - 1e-5), 'no less than the mean motion carries');
+  assert.ok(kinetic >= ((p[0] * p[0]) / (2 * total)) * (1 - 1e-5), 'no less than the mean motion carries');
   // Uniform along y and z, the field pulls the body only along x; the gas's ambient reads the field's mean on its faces.
   assert.ok(Math.abs(shell.gasState().ambientPressure - 101_325) < 40 * 1.5, 'the mean within the ball');
 });
@@ -113,7 +113,8 @@ test('a balloon near a charge reads the blast, is squeezed as the shock passes a
       const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
         w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]],
         twice = Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]);
-      sum += twice * blast.pressureAt([(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3], time);
+      sum +=
+        twice * blast.pressureAt([(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3], time);
       area += twice;
     }
     world.advance(k + 1);

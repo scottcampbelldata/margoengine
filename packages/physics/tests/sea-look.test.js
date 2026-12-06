@@ -10,29 +10,23 @@
 // - a look steeper than DNV-RP-C205's limiting average steepness (2 pi Hs / (g Tp^2): 1/15 at 8 s or less, 1/25 at 15 s
 //   or more, linear between; times tanh(k_p D) over a bottom, Miche 1944) is refused, the message naming the largest
 //   steepness that passes, and a refused setLook leaves the sea as it was.
-import assert from "node:assert/strict";
-import test from "node:test";
-import { SpectralSea } from "../dist/sea.js";
-import { jonswap, peakFrequency, wavenumber } from "../dist/waves.js";
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { SpectralSea } from '../dist/sea.js';
+import { jonswap, peakFrequency, wavenumber } from '../dist/waves.js';
 
 const G = 9.81;
 const coded = {
-  name: "MargoError",
-  code: "state",
+  name: 'MargoError',
+  code: 'state',
   message: /errors#physics-sea/,
 };
 
 function sea(height = 2, period = 10, depth = Infinity, nd = 24) {
   const nf = 34,
     s = {
-      frequencies: Float64Array.from(
-        { length: nf },
-        (_, i) => 0.04 * (1 / 0.04) ** (i / (nf - 1)),
-      ),
-      directions: Float64Array.from(
-        { length: nd },
-        (_, j) => (2 * Math.PI * j) / nd,
-      ),
+      frequencies: Float64Array.from({ length: nf }, (_, i) => 0.04 * (1 / 0.04) ** (i / (nf - 1))),
+      directions: Float64Array.from({ length: nd }, (_, j) => (2 * Math.PI * j) / nd),
       energy: new Float64Array(nf * nd),
       depth,
       density: 1025,
@@ -55,17 +49,9 @@ const variance = (s) => {
 
 // DNV-RP-C205's limit as a significant height at a peak period, m, over water `depth` deep.
 function steepestHeight(tp, depth) {
-  const limit =
-      tp <= 8
-        ? 1 / 15
-        : tp >= 15
-          ? 1 / 25
-          : 1 / 15 + ((tp - 8) / 7) * (1 / 25 - 1 / 15),
+  const limit = tp <= 8 ? 1 / 15 : tp >= 15 ? 1 / 25 : 1 / 15 + ((tp - 8) / 7) * (1 / 25 - 1 / 15),
     k = wavenumber(1 / tp, depth, G);
-  return (
-    (limit * Math.tanh(depth < Infinity ? k * depth : Infinity) * 2 * Math.PI) /
-    k
-  );
+  return (limit * Math.tanh(depth < Infinity ? k * depth : Infinity) * 2 * Math.PI) / k;
 }
 
 test("look steepness multiplies every wave's height and keeps its length, direction and phase", () => {
@@ -83,22 +69,15 @@ test("look steepness multiplies every wave's height and keeps its length, direct
     assert.equal(b[4 * n + 1], a[4 * n + 1]);
     assert.equal(b[4 * n + 3], a[4 * n + 3]);
     // f32 output: the factor holds to the rounding of one f32 (6e-8) of each amplitude.
-    assert.ok(
-      Math.abs(b[4 * n + 2] - 1.3 * a[4 * n + 2]) <= 1.2e-7 * b[4 * n + 2],
-    );
+    assert.ok(Math.abs(b[4 * n + 2] - 1.3 * a[4 * n + 2]) <= 1.2e-7 * b[4 * n + 2]);
   }
   const x = 7.5,
     t = 3.25;
-  assert.ok(
-    Math.abs(steep.elevation(x, 2, t) - 1.3 * plain.elevation(x, 2, t)) < 1e-12,
-  );
-  assert.equal(
-    new SpectralSea({ waves: sea(), look: { steepness: 0 } }).waveCount,
-    0,
-  );
+  assert.ok(Math.abs(steep.elevation(x, 2, t) - 1.3 * plain.elevation(x, 2, t)) < 1e-12);
+  assert.equal(new SpectralSea({ waves: sea(), look: { steepness: 0 } }).waveCount, 0);
 });
 
-test("a swell takes its share of the variance, keeps m0, and spreads with mean cosine s / (s + 1)", () => {
+test('a swell takes its share of the variance, keeps m0, and spreads with mean cosine s / (s + 1)', () => {
   const nd = 72,
     direction = (2 * Math.PI * 9) / nd,
     share = 0.3,
@@ -117,9 +96,7 @@ test("a swell takes its share of the variance, keeps m0, and spreads with mean c
     w.set(f);
     const v = new Float64Array(nd);
     for (let n = 0; n < s.waveCount; n++) {
-      const j = Math.round(
-        Math.atan2(w[4 * n + 1], w[4 * n]) / ((2 * Math.PI) / nd),
-      );
+      const j = Math.round(Math.atan2(w[4 * n + 1], w[4 * n]) / ((2 * Math.PI) / nd));
       v[(j + nd) % nd] += (w[4 * n + 2] * w[4 * n + 2]) / 2;
     }
     return v;
@@ -142,7 +119,7 @@ test("a swell takes its share of the variance, keeps m0, and spreads with mean c
   assert.ok(Math.abs(cosine / swell - spread / (spread + 1)) <= 1.6e-6);
 });
 
-test("a look steeper than a real sea breaks at is refused, naming the largest that passes", () => {
+test('a look steeper than a real sea breaks at is refused, naming the largest that passes', () => {
   const s = sea(2, 10),
     tp = 1 / peakFrequency(s),
     allowed = steepestHeight(tp, Infinity) / 2;
@@ -160,7 +137,7 @@ test("a look steeper than a real sea breaks at is refused, naming the largest th
         look: { steepness: allowed * 1.001 },
       }),
     (e) =>
-      e.code === "state" &&
+      e.code === 'state' &&
       /errors#physics-sea/.test(e.message) &&
       e.message.includes(`${Math.floor(allowed * 1000) / 1000}`),
   );
@@ -191,22 +168,19 @@ test("a look steeper than a real sea breaks at is refused, naming the largest th
         gravity: G,
         look: { swell: { share: 1, period: 5, direction: 0 } },
       }),
-    (e) =>
-      e.code === "state" &&
-      e.message.includes(`${Math.floor(swellAllowed * 1000) / 1000}`),
+    (e) => e.code === 'state' && e.message.includes(`${Math.floor(swellAllowed * 1000) / 1000}`),
   );
   // A calmer look than the spectrum is never refused, whatever the spectrum.
   new SpectralSea({ waves: sea(30, 6), gravity: G, look: { steepness: 0.5 } });
 });
 
-test("setLook steers live, keeps phases, and a refused look changes nothing", () => {
+test('setLook steers live, keeps phases, and a refused look changes nothing', () => {
   const s = new SpectralSea({ waves: sea(), gravity: G }),
     before = waves(s);
   s.setLook({ steepness: 0.5 });
   assert.equal(s.look.steepness, 0.5);
   const half = waves(s);
-  for (let n = 0; n < s.waveCount; n++)
-    assert.equal(half[4 * n + 3], before[4 * n + 3]);
+  for (let n = 0; n < s.waveCount; n++) assert.equal(half[4 * n + 3], before[4 * n + 3]);
   assert.throws(() => s.setLook({ steepness: 100 }), coded);
   assert.deepEqual(waves(s), half);
   assert.equal(s.look.steepness, 0.5);
@@ -214,7 +188,7 @@ test("setLook steers live, keeps phases, and a refused look changes nothing", ()
   assert.deepEqual(waves(s), before);
 });
 
-test("look numbers out of range are refused with a coded error", () => {
+test('look numbers out of range are refused with a coded error', () => {
   const w = sea();
   for (const look of [
     { steepness: -1 },
@@ -229,9 +203,5 @@ test("look numbers out of range are refused with a coded error", () => {
     { swell: { share: 0.3, period: 40, direction: 0 } },
     5,
   ])
-    assert.throws(
-      () => new SpectralSea({ waves: w, gravity: G, look }),
-      coded,
-      JSON.stringify(look),
-    );
+    assert.throws(() => new SpectralSea({ waves: w, gravity: G, look }), coded, JSON.stringify(look));
 });

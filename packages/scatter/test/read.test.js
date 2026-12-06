@@ -127,7 +127,14 @@ test('readScatter rings: only the rings asked for are copied from the GPU, the o
   globalThis.GPUBufferUsage ??= { COPY_DST: 8, COPY_SRC: 4, MAP_READ: 1, STORAGE: 128, UNIFORM: 64 };
   globalThis.GPUMapMode ??= { READ: 1 };
   const copied = [];
-  const buffer = (bytes) => ({ size: bytes.byteLength, bytes, mapAsync: async () => {}, getMappedRange: () => bytes.buffer, unmap() {}, destroy() {} });
+  const buffer = (bytes) => ({
+    size: bytes.byteLength,
+    bytes,
+    mapAsync: async () => {},
+    getMappedRange: () => bytes.buffer,
+    unmap() {},
+    destroy() {},
+  });
   const device = {
     createBuffer: ({ size }) => buffer(new Uint8Array(size)),
     createCommandEncoder: () => ({
@@ -157,7 +164,17 @@ test('readScatter rings: only the rings asked for are copied from the GPU, the o
       values,
       windBefore: new Float32Array(4),
       swayBefore: new Float32Array(4),
-      cull: { instances: [ring([[1, 2, 3]]), ring([]), ring([[5, 0, 0], [6, 0, 0]])], commands: buffer(new Uint8Array(words.buffer)) },
+      cull: {
+        instances: [
+          ring([[1, 2, 3]]),
+          ring([]),
+          ring([
+            [5, 0, 0],
+            [6, 0, 0],
+          ]),
+        ],
+        commands: buffer(new Uint8Array(words.buffer)),
+      },
       geometries: [geometry, geometry, geometry],
     }),
     options: {},

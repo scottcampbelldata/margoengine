@@ -21,7 +21,9 @@ function loggingContext(log) {
       getExtension: (name) => (name === 'EXT_color_buffer_float' ? {} : null),
       getParameter: (p) => values.get(p) ?? '',
       getShaderPrecisionFormat: (_shader, type) =>
-        type === 0x8df2 ? { precision: 23, rangeMin: 127, rangeMax: 127 } : { precision: 0, rangeMin: 31, rangeMax: 30 },
+        type === 0x8df2
+          ? { precision: 23, rangeMin: 127, rangeMax: 127 }
+          : { precision: 0, rangeMin: 31, rangeMax: 30 },
       getProgramParameter: () => true,
       getUniformBlockIndex: () => 0xffffffff,
       getUniformLocation: () => ({}),
@@ -73,8 +75,7 @@ async function scene(dynamic) {
       .createTexture({ size: [8, 8], format: 'rgba8unorm', sampleCount: 4, usage: USAGE.RENDER_ATTACHMENT })
       .createView();
   device.queue.writeBuffer(buffer, 0, new Float32Array(64));
-  const pass = (encoder, loadOp) =>
-    encoder.beginRenderPass({ colorAttachments: [{ view, loadOp, storeOp: 'store' }] });
+  const pass = (encoder, loadOp) => encoder.beginRenderPass({ colorAttachments: [{ view, loadOp, storeOp: 'store' }] });
   const draw = (target) => {
     target.setPipeline(pipeline);
     target.setBindGroup(0, group, dynamic ? [0] : undefined);
@@ -112,12 +113,18 @@ for (const dynamic of [false, true]) {
       second.end();
     };
     const first = await submit(twoPasses);
-    assert.ok(first.some((c) => c === 'texSubImage2D'), 'the first submission fills the data texture');
+    assert.ok(
+      first.some((c) => c === 'texSubImage2D'),
+      'the first submission fills the data texture',
+    );
     assert.deepEqual(fillsAfterClear(first), []);
     // New contents before the next frame: the same order.
     device.queue.writeBuffer(buffer, 0, new Float32Array(64).fill(1));
     const next = await submit(twoPasses);
-    assert.ok(next.some((c) => c === 'texSubImage2D'), 'the changed buffer is copied again');
+    assert.ok(
+      next.some((c) => c === 'texSubImage2D'),
+      'the changed buffer is copied again',
+    );
     assert.deepEqual(fillsAfterClear(next), []);
     device.destroy();
   });

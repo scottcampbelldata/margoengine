@@ -5,10 +5,11 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 /** Run the exact private entry approved on this workstation, inside the queue's engine snapshot. */
-export async function runPrivateProduction(name, digest, {
-  records = join(homedir(), '.margo', 'productions'),
-  snapshot = resolve(import.meta.dirname, '../..'),
-} = {}) {
+export async function runPrivateProduction(
+  name,
+  digest,
+  { records = join(homedir(), '.margo', 'productions'), snapshot = resolve(import.meta.dirname, '../..') } = {},
+) {
   if (!/^[a-z][a-z0-9-]{0,63}$/.test(name ?? '') || !/^[0-9a-f]{64}$/.test(digest ?? ''))
     throw new Error('Expected a production name and a lowercase SHA-256 digest');
   const record = JSON.parse(await readFile(join(records, name + '.json'), 'utf8'));

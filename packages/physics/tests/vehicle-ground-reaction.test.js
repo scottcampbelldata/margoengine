@@ -9,7 +9,8 @@ import { Physics, Vehicle } from '../dist/index.js';
 await Physics.load();
 
 const speed = (b) => Math.hypot(...b.linearVelocity),
-  finite = (...bodies) => bodies.every((b) => [...b.position, ...b.linearVelocity, ...b.angularVelocity].every(Number.isFinite));
+  finite = (...bodies) =>
+    bodies.every((b) => [...b.position, ...b.linearVelocity, ...b.angularVelocity].every(Number.isFinite));
 
 /** A 1200 kg car on a `mass` kg deck lying on a floor that takes no push along it. */
 function onDeck(mass, options = {}) {
@@ -51,7 +52,9 @@ test('a parked car on a free deck from 1/10 to 10 times its mass comes to rest a
   for (const mass of [12000, 1200, 120]) {
     const { physics, deck, chassis } = onDeck(mass),
       energy = () =>
-        0.5 * chassis.mass * speed(chassis) ** 2 + 0.5 * deck.mass * speed(deck) ** 2 + chassis.mass * 9.81 * chassis.position[1];
+        0.5 * chassis.mass * speed(chassis) ** 2 +
+        0.5 * deck.mass * speed(deck) ** 2 +
+        chassis.mass * 9.81 * chassis.position[1];
     for (let i = 0; i < 240; i++) physics.step();
     const settled = energy(),
       at = chassis.position;
@@ -60,7 +63,10 @@ test('a parked car on a free deck from 1/10 to 10 times its mass comes to rest a
     assert.ok(finite(deck, chassis));
     // Nothing above the settled energy beyond f32 rounding of the chassis's 1200 kg m g h. (A chassis held by its wheels
     // reads 7/16 g dt down at 8 substeps while it stands still, KB-PHYS-VEHICLEREST1, the same at both ends.)
-    assert.ok(most - settled < 1e-5 * chassis.mass * 9.81 * chassis.position[1] + 1e-3, `${mass} kg deck: rose ${most - settled} J`);
+    assert.ok(
+      most - settled < 1e-5 * chassis.mass * 9.81 * chassis.position[1] + 1e-3,
+      `${mass} kg deck: rose ${most - settled} J`,
+    );
     const moved = Math.hypot(...chassis.position.map((v, i) => v - at[i]));
     assert.ok(speed(deck) < 1e-3 && moved < 1e-4, `${mass} kg deck: ${speed(deck)} m/s, the car moved ${moved} m`);
   }
@@ -69,7 +75,11 @@ test('a parked car on a free deck from 1/10 to 10 times its mass comes to rest a
 test('a car parked on a plank of 1.2 kg to 12 t on the road rests as it would on the road, and drives off it', () => {
   const rest = (plank) => {
     const physics = new Physics(null);
-    physics.addBody(null, { type: 'fixed', position: [0, -0.5, 0], colliders: { shape: 'box', halfExtents: [200, 0.5, 200] } });
+    physics.addBody(null, {
+      type: 'fixed',
+      position: [0, -0.5, 0],
+      colliders: { shape: 'box', halfExtents: [200, 0.5, 200] },
+    });
     const board =
         plank &&
         physics.addBody(null, {

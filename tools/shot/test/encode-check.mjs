@@ -33,7 +33,7 @@ writeFileSync(
     format: 'margo-shot-frames',
     version: 1,
     id: 'encode-test',
-    pictureSources: recordFilmSources([join(import.meta.dirname,'../colour.mjs')]),
+    pictureSources: recordFilmSources([join(import.meta.dirname, '../colour.mjs')]),
     size: [width, height],
     fps: 60,
     seconds: count / 60,
@@ -74,7 +74,7 @@ assert.equal(report.checks.detailKept, undefined, 'a natural shot only flags: no
     join(frames, 'manifest.json'),
     JSON.stringify({ ...manifest, header: { lookFamily: 'animatedFeature' } }),
   );
-  const family = await encodeShot(frames, {out: join(day, 'family-test.mp4')});
+  const family = await encodeShot(frames, { out: join(day, 'family-test.mp4') });
   assert.equal(family.checks.detailKept.floor, 0.6);
   assert.equal(family.checks.detailKept.family, 'animatedFeature');
   assert.equal(family.checks.detailKept.pass, false, 'the sparks keep under 0.6 of their detail at 3 Mbps');
@@ -95,17 +95,21 @@ assert.equal(report.checks.detailKept, undefined, 'a natural shot only flags: no
   const mix = join(day, 'mix.wav');
   writeFileSync(mix, encodeWav({ sampleRate: rate, channels: [tone(440), tone(660)] }, { format: 'pcm24' }));
   const withSound = await encodeShot(frames, { out: join(day, 'encode-test-sound.mp4'), proxy: false, audio: mix });
-  for (const name of ['stream', 'frames', 'gop', 'audio']) assert.ok(withSound.checks[name].pass, `${name}: ${JSON.stringify(withSound.checks[name])}`);
+  for (const name of ['stream', 'frames', 'gop', 'audio'])
+    assert.ok(withSound.checks[name].pass, `${name}: ${JSON.stringify(withSound.checks[name])}`);
   assert.equal(withSound.checks.stream.streams, 2);
-  await assert.rejects(encodeEdit({
-    spans: [
-      { file: join(day, 'encode-test.mp4'), from: 0, to: 0.5 },
-      { file: join(day, 'encode-test.mp4'), from: 0.75, to: 1 },
-    ],
-    size: [540, 960],
-    fps: 60,
-    out: join(day, 'edit-test.mp4'),
-    audio: mix,
-  }),/calibration.*film footage/);
+  await assert.rejects(
+    encodeEdit({
+      spans: [
+        { file: join(day, 'encode-test.mp4'), from: 0, to: 0.5 },
+        { file: join(day, 'encode-test.mp4'), from: 0.75, to: 1 },
+      ],
+      size: [540, 960],
+      fps: 60,
+      out: join(day, 'edit-test.mp4'),
+      audio: mix,
+    }),
+    /calibration.*film footage/,
+  );
   console.log('ok: the mix is present and codec calibration is ineligible as film footage');
 }

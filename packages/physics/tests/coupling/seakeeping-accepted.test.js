@@ -207,10 +207,10 @@ test('invalid hull inputs use coded errors before force allocation', () => {
       message: explanation,
     });
   }
-  assert.throws(
-    () => world.add(new HullSolver(), { sea, hulls: [{ ...hulls[0], panelRadiation: 'passive' }] }),
-    { code: 'state', message: /Use panelRadiation: passive with a baked Hull.panels table.+#ship-seakeeping/ },
-  );
+  assert.throws(() => world.add(new HullSolver(), { sea, hulls: [{ ...hulls[0], panelRadiation: 'passive' }] }), {
+    code: 'state',
+    message: /Use panelRadiation: passive with a baked Hull.panels table.+#ship-seakeeping/,
+  });
 });
 
 test('green-water inflow on a rasterized tapered deck uses the receiving wet cell height', () => {
@@ -274,7 +274,10 @@ test('slamming rejects open hulls, invalid density and unsupported table dimensi
   const open = { ...mesh, indices: mesh.indices.slice(0, -3) };
   assert.throws(() => slamStations(open, 1025), { code: 'unsupported', message: /Close every edge.+#ship-seakeeping/ });
   const sameWinding = { ...mesh, indices: Uint32Array.from([...mesh.indices, ...mesh.indices.slice(0, 3)]) };
-  assert.throws(() => slamStations(sameWinding, 1025), { code: 'unsupported', message: /Close every edge.+#ship-seakeeping/ });
+  assert.throws(() => slamStations(sameWinding, 1025), {
+    code: 'unsupported',
+    message: /Close every edge.+#ship-seakeeping/,
+  });
   assert.throws(() => slamStations(mesh, Infinity), {
     code: 'unsupported',
     message: /finite positive kilograms.+#ship-seakeeping/,

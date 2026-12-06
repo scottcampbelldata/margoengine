@@ -11,9 +11,15 @@ import { parseArgs } from 'node:util';
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { shot: { type: 'string' }, from: { type: 'string', default: '0' }, seconds: { type: 'string', default: '10' }, out: { type: 'string' } },
+    options: {
+      shot: { type: 'string' },
+      from: { type: 'string', default: '0' },
+      seconds: { type: 'string', default: '10' },
+      out: { type: 'string' },
+    },
   });
-  if (positionals.length !== 1 || !values.shot || !values.out) throw new TypeError('usage: native-profile.mjs <film.json> --shot <name> [--from s] [--seconds s] --out <dir>');
+  if (positionals.length !== 1 || !values.shot || !values.out)
+    throw new TypeError('usage: native-profile.mjs <film.json> --shot <name> [--from s] [--seconds s] --out <dir>');
   const repo = resolve(import.meta.dirname, '../..'),
     out = resolve(values.out),
     { filmShotFile, parseFilm } = await import('./film.mjs'),
@@ -27,9 +33,13 @@ async function main() {
   process.env.MARGO_BROWSER = 'native';
   process.env.MARGO_NATIVE_CPU_PROFILE = join(out, 'profiles');
   const { shoot } = await import('./render.mjs'),
-    file = parseShot(filmShotFile(film, master, shot, 'draft', { from: Number(values.from), seconds: Number(values.seconds) })),
+    file = parseShot(
+      filmShotFile(film, master, shot, 'draft', { from: Number(values.from), seconds: Number(values.seconds) }),
+    ),
     manifest = await shoot(file, { out: join(out, 'frames'), runs: 1 });
-  console.log(`native profile: ${manifest.frames} frames of ${shot.name} from ${values.from} s; profiles in ${process.env.MARGO_NATIVE_CPU_PROFILE}`);
+  console.log(
+    `native profile: ${manifest.frames} frames of ${shot.name} from ${values.from} s; profiles in ${process.env.MARGO_NATIVE_CPU_PROFILE}`,
+  );
 }
 
 const { runNative } = await import('./native.mjs');

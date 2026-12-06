@@ -21,7 +21,10 @@ test('an edge tree is open, an interior one closed, and an edge tree gets the de
   assert.ok(at(13) < edge && at(13) > interior, `12 m in: ${at(13)}`);
   const deep = coniferForm('norway-spruce', { age: 'old', open: edge }),
     shallow = coniferForm('norway-spruce', { age: 'old', open: interior });
-  assert.ok(deep.crownLength > shallow.crownLength * 1.2, `edge crown ${deep.crownLength} m, interior ${shallow.crownLength} m`);
+  assert.ok(
+    deep.crownLength > shallow.crownLength * 1.2,
+    `edge crown ${deep.crownLength} m, interior ${shallow.crownLength} m`,
+  );
 });
 
 test('the bands give back the cover and route each cell by its openness', () => {

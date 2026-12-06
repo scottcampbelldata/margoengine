@@ -57,7 +57,8 @@ type Phase = (job: number, part: number, parts: number) => number;
 function compile(url: URL, signal?: AbortSignal): Promise<WebAssembly.Module> {
   return compileWasm(url, {
     signal,
-    httpError: (status) => growthError(`Plant growth Wasm returned HTTP ${status}. Serve the optional growth kernel assets.`, 'failed'),
+    httpError: (status) =>
+      growthError(`Plant growth Wasm returned HTTP ${status}. Serve the optional growth kernel assets.`, 'failed'),
     loadError: (cause) => growthError('Load the plant growth Wasm assets on a SIMD-capable runtime.', 'failed', cause),
   });
 }

@@ -84,7 +84,11 @@ export async function curveTake(canvas, stock) {
       bogies: bogieCentres.map((at, i) => ({
         ...RAIL_EXAMPLE_CAR.bogies[i],
         at: at - (bogieCentres[0] + bogieCentres[1]) * 0.5,
-        axles: [0, 1].map((k) => ({ ...RAIL_EXAMPLE_CAR.bogies[i].axles[k], at: stock.wheels[2 * i + k].x - at, wheelRadius })),
+        axles: [0, 1].map((k) => ({
+          ...RAIL_EXAMPLE_CAR.bogies[i].axles[k],
+          at: stock.wheels[2 * i + k].x - at,
+          wheelRadius,
+        })),
       })),
     })),
   });

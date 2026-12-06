@@ -28,7 +28,8 @@ async function save() {
     { page } = ctx,
     opened = performance.now();
   // --console: every console line of the page, with the seconds since the browser opened.
-  if ('console' in flags) page.on('console', (m) => console.log(`[${((performance.now() - opened) / 1000).toFixed(1)} s] ${m.text()}`));
+  if ('console' in flags)
+    page.on('console', (m) => console.log(`[${((performance.now() - opened) / 1000).toFixed(1)} s] ${m.text()}`));
   try {
     await page.context().addInitScript(() => {
       const P = WebGL2RenderingContext.prototype,
@@ -107,10 +108,21 @@ async function save() {
     }
     writeFileSync(
       `${outDir}/waits.json`,
-      JSON.stringify({ result, seconds, waits: run.waits, programs: run.programs.map(({ id, outputs, glsl }) => ({ id, outputs, chars: glsl.length })) }, null, 1),
+      JSON.stringify(
+        {
+          result,
+          seconds,
+          waits: run.waits,
+          programs: run.programs.map(({ id, outputs, glsl }) => ({ id, outputs, chars: glsl.length })),
+        },
+        null,
+        1,
+      ),
     );
     console.log(JSON.stringify(result).slice(0, 300));
-    console.log(`the check took ${seconds.toFixed(1)} s; first draws waited ${(run.waits.reduce((n, w) => n + w.ms, 0) / 1000).toFixed(1)} s in all`);
+    console.log(
+      `the check took ${seconds.toFixed(1)} s; first draws waited ${(run.waits.reduce((n, w) => n + w.ms, 0) / 1000).toFixed(1)} s in all`,
+    );
     for (const w of run.waits) if (w.ms > 20) console.log(`p${w.program} first draw waited ${w.ms} ms`);
     if (result.thrown) process.exitCode = 1;
   } finally {

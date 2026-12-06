@@ -340,25 +340,28 @@ function onMaterials(
       for (const m of materials) if (m.lightMap === texture) m.lightMapIntensity = own * next;
     },
   };
-  return application(texture, response === 'lambertian' ? value / Math.PI : value, () =>
-    materials.forEach((m, i) => {
-      const stack = layers.get(m)!,
-        layer = mine[i],
-        at = stack.indexOf(layer);
-      if (at < 0) return;
-      stack.splice(at, 1);
-      // A later application is still on: it restores what this one found, so this one's lightmap never returns.
-      if (at < stack.length) {
-        stack[at].before = layer.before;
-        return;
-      }
-      if (m.lightMap !== texture) return;
-      const [map, previous, kind] = layer.before;
-      m.lightMap = map;
-      m.lightMapResponse = 'multiply';
-      m.lightMapIntensity = previous;
-      m.lightMapResponse = kind;
-    }),
+  return application(
+    texture,
+    response === 'lambertian' ? value / Math.PI : value,
+    () =>
+      materials.forEach((m, i) => {
+        const stack = layers.get(m)!,
+          layer = mine[i],
+          at = stack.indexOf(layer);
+        if (at < 0) return;
+        stack.splice(at, 1);
+        // A later application is still on: it restores what this one found, so this one's lightmap never returns.
+        if (at < stack.length) {
+          stack[at].before = layer.before;
+          return;
+        }
+        if (m.lightMap !== texture) return;
+        const [map, previous, kind] = layer.before;
+        m.lightMap = map;
+        m.lightMapResponse = 'multiply';
+        m.lightMapIntensity = previous;
+        m.lightMapResponse = kind;
+      }),
     undefined,
     false,
     live,
@@ -376,7 +379,8 @@ const fetchWGSL =
   'let a=textureLoad(t,clamp(b,vec2i(0),h),0);let c=textureLoad(t,clamp(b+vec2i(1,0),vec2i(0),h),0);' +
   'let d=textureLoad(t,clamp(b+vec2i(0,1),vec2i(0),h),0);let e=textureLoad(t,clamp(b+vec2i(1,1),vec2i(0),h),0);' +
   'return mix(mix(a,c,f.x),mix(d,e,f.x),f.y);}';
-const lightWGSL = 's.emissive+=s.base.rgb*(1-s.metal)*s.occlusion*lmFetch(materialTexture0,i.uv.zw).rgb*materialFactors[0].x;';
+const lightWGSL =
+  's.emissive+=s.base.rgb*(1-s.metal)*s.occlusion*lmFetch(materialTexture0,i.uv.zw).rgb*materialFactors[0].x;';
 // A directional bake (bakeDirectionalLightmap): directionalIrradiance on the GPU. Texture 1 is the main light direction
 // (xyz * 0.5 + 0.5), texture 2 the directional colour (times factor y). `n` is the mapped normal and `n0` the vertex
 // normal, both on the vertex normal's side (surface() turns them to face the viewer on a back face; the bake lit the
@@ -894,7 +898,8 @@ export function lightmapFingerprint(source: FingerprintModel | LightmapMesh, pri
     const list = primitives ?? source.primitives.map((_, i) => i);
     for (const i of list) {
       const p = source.primitives[i];
-      if (!Number.isInteger(i) || !p) throw new RangeError(`lightmapFingerprint primitive ${i} is not one of the model's`);
+      if (!Number.isInteger(i) || !p)
+        throw new RangeError(`lightmapFingerprint primitive ${i} is not one of the model's`);
       const count = p.vertices.length / 20;
       word(count);
       for (let v = 0; v < count; v++) for (const k of [0, 1, 2, 14, 15]) value(p.vertices[v * 20 + k]);
@@ -994,7 +999,8 @@ export function decodeLightmap(bytes: ArrayBuffer | ArrayBufferView): BakedLight
     lightmapScale = view.getFloat64(20, true),
     directional = (flags & 2) !== 0,
     texels = width * height * 4;
-  if (!(width >= 1 && height >= 1 && width <= 16384 && height <= 16384)) refuse(`its size ${width} x ${height} is out of range`);
+  if (!(width >= 1 && height >= 1 && width <= 16384 && height <= 16384))
+    refuse(`its size ${width} x ${height} is out of range`);
   if (!(lightmapScale > 0 && Number.isFinite(lightmapScale))) refuse('its scale is not a positive number');
   const withAO = (flags & 4) !== 0;
   if (u8.length !== FILE_HEADER + texels * ((directional ? 3 : 1) + (withAO ? 1 : 0)))

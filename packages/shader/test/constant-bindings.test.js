@@ -3,7 +3,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ComputePass, float, storage, vec3, uniform } from '../dist/index.js';
-import { normalMap } from '../dist/utils.js';
 import { wgslConstLetReads } from '../../../scripts/support/wgsl-guard.js';
 
 const compute = (body) => new ComputePass(4, (i) => storage(4, 'f32').store(i, body(i))).code;

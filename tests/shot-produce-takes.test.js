@@ -6,8 +6,10 @@ test('only a checked take is encoded and its encode overlaps the next render', a
   const state = [];
   let encoders = 0;
   let nextRender;
-  const nextStarted = new Promise(resolve => { nextRender = resolve; });
-  await produceTakes(['a','b','c'], {
+  const nextStarted = new Promise((resolve) => {
+    nextRender = resolve;
+  });
+  await produceTakes(['a', 'b', 'c'], {
     async render(id) {
       state.push('render ' + id);
       if (id === 'b') nextRender();
@@ -25,7 +27,7 @@ test('only a checked take is encoded and its encode overlaps the next render', a
       state.push(take + ' ' + stage + ' ' + (error?.message ?? output));
     },
   });
-  assert.deepEqual(state.slice(0,3), ['render a','encode a','render b']);
+  assert.deepEqual(state.slice(0, 3), ['render a', 'encode a', 'render b']);
   assert.ok(state.includes('a encode a.mp4'));
   assert.ok(state.includes('b encode invalid pixels'));
   assert.ok(state.includes('c render intersecting body'));
@@ -33,9 +35,14 @@ test('only a checked take is encoded and its encode overlaps the next render', a
 });
 
 test('a broken evidence writer propagates through the production lane', async () => {
-  await assert.rejects(produceTakes([1,2], {
-    render() {},
-    encode() {},
-    report() { throw Error('failed record'); },
-  }), /failed record/);
+  await assert.rejects(
+    produceTakes([1, 2], {
+      render() {},
+      encode() {},
+      report() {
+        throw Error('failed record');
+      },
+    }),
+    /failed record/,
+  );
 });

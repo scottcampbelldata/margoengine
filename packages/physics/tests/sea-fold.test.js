@@ -122,7 +122,7 @@ test('at choppiness 0 the fold is the identity: J is 1 and the squeeze has no ax
   assert.equal(plain.sampleMany(Float64Array.from([1, 2, 3, 4]), 5).length, 14);
 });
 
-test("J matches a central difference of the displaced surface, for one Gerstner wave and for a mixed sea", () => {
+test('J matches a central difference of the displaced surface, for one Gerstner wave and for a mixed sea', () => {
   const cases = [
     { sea: new SpectralSea({ waves: oneWave(9), gravity: G, choppiness: 1, fold: true }), l: 1 },
     { sea: new SpectralSea({ waves: mixed(), gravity: G, choppiness: 0.8, fold: true }), l: 0.8 },
@@ -150,7 +150,7 @@ test("J matches a central difference of the displaced surface, for one Gerstner 
     }
 });
 
-test("one Gerstner wave folds at its crest exactly when lambda k A passes 1, with J = 1 - lambda k A", () => {
+test('one Gerstner wave folds at its crest exactly when lambda k A passes 1, with J = 1 - lambda k A', () => {
   const k = (2 * Math.PI * 0.1) ** 2 / G;
   for (const [l, steep] of [
     [1, 0.9],
@@ -163,7 +163,10 @@ test("one Gerstner wave folds at its crest exactly when lambda k A passes 1, wit
       s = sea.sample(crest, 0, 0),
       expected = 1 - l * kx * a;
     // The f32 wave data (6e-8 of k and A) and the f32 phase's half ulp, which moves the crest to second order only.
-    assert.ok(Math.abs(s.jacobian - expected) <= 2e-7 * l * kx * a, `crest J ${s.jacobian}, 1 - lambda k A ${expected}`);
+    assert.ok(
+      Math.abs(s.jacobian - expected) <= 2e-7 * l * kx * a,
+      `crest J ${s.jacobian}, 1 - lambda k A ${expected}`,
+    );
     assert.deepEqual(s.foldDirection, [1, 0]);
     // Below the onset no place over a wavelength folds; above it the crest does.
     if (l * steep < 1) {

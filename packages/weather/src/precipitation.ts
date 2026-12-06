@@ -403,7 +403,10 @@ export function rainCellRate(distance: number, rate: number, radius: number, cor
   let r: number;
   if (core > 0) {
     const r1 = (core * core) / (2 * radius);
-    r = distance <= r1 ? rate * exp(-(distance * distance) / (core * core)) : rate * exp(-(r1 * r1) / (core * core) - (distance - r1) / radius);
+    r =
+      distance <= r1
+        ? rate * exp(-(distance * distance) / (core * core))
+        : rate * exp(-(r1 * r1) / (core * core) - (distance - r1) / radius);
   } else r = rate * exp(-distance / radius);
   if (!(edge > 0)) return r;
   if (!(spread > 0)) return r < edge ? 0 : r;
@@ -641,7 +644,8 @@ export class PrecipitationField implements Precipitation {
     this.driftRate = this.cells.reduce((largest, cell) => Math.max(largest, cell.rate), rate);
     // A cell's edge spreads as the water falls (mixing), so a field with one transports even in still air.
     this.advects =
-      !!source || this.cells.some((c) => !!wind || c.velocity[0] !== 0 || c.velocity[1] !== 0 || (mixing > 0 && c.edge > 0));
+      !!source ||
+      this.cells.some((c) => !!wind || c.velocity[0] !== 0 || c.velocity[1] !== 0 || (mixing > 0 && c.edge > 0));
   }
 
   /**
@@ -848,7 +852,12 @@ export class PrecipitationField implements Precipitation {
         // A bin with zero or upward net velocity cannot reach this level along a descending midpoint ray.
         if (speed > drift[1]!) {
           const travel = fall / (speed - drift[1]!);
-          rate = this.sourceRate(x - travel * drift[0]!, z - travel * drift[2]!, t - travel, Math.sqrt(2 * this.mixing * travel));
+          rate = this.sourceRate(
+            x - travel * drift[0]!,
+            z - travel * drift[2]!,
+            t - travel,
+            Math.sqrt(2 * this.mixing * travel),
+          );
         }
       }
       firstRate ??= rate;

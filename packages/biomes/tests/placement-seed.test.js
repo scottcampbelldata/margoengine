@@ -14,7 +14,14 @@ const biomes = [
   }),
 ];
 const flat = (seed) =>
-  BiomeWorld.create({ workers: 0, seed, size: [256, 256], height: { field: () => 100 }, climate: { coldAir: 0 }, biomes });
+  BiomeWorld.create({
+    workers: 0,
+    seed,
+    size: [256, 256],
+    height: { field: () => 100 },
+    climate: { coldAir: 0 },
+    biomes,
+  });
 
 async function points(world, options) {
   const p = BiomePlacement.attach(world, options),

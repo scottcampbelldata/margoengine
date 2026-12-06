@@ -14,7 +14,10 @@ import { assetLibraryRoot } from '../../vite.config.mjs';
 export function sha256File(file) {
   return new Promise((done, fail) => {
     const hash = createHash('sha256');
-    createReadStream(file).on('data', (b) => hash.update(b)).on('error', fail).on('end', () => done(hash.digest('hex')));
+    createReadStream(file)
+      .on('data', (b) => hash.update(b))
+      .on('error', fail)
+      .on('end', () => done(hash.digest('hex')));
   });
 }
 
@@ -26,8 +29,11 @@ export function sha256File(file) {
 export async function installAsset(file, folder, { library = assetLibraryRoot(), nas, outbox } = {}) {
   const source = resolve(file);
   if (!existsSync(source)) throw new Error(`no file at ${source}`);
-  if (!folder || folder.split(/[\\/]/).includes('..') || /^[A-Za-z]:|^[\\/]/.test(folder)) throw new RangeError(`the folder must be inside the library, not ${folder}`);
-  const dir = join(library, folder), path = join(dir, basename(source)), hidden = join(dir, `.${basename(source)}.installing`);
+  if (!folder || folder.split(/[\\/]/).includes('..') || /^[A-Za-z]:|^[\\/]/.test(folder))
+    throw new RangeError(`the folder must be inside the library, not ${folder}`);
+  const dir = join(library, folder),
+    path = join(dir, basename(source)),
+    hidden = join(dir, `.${basename(source)}.installing`);
   mkdirSync(dir, { recursive: true });
   const want = await sha256File(source);
   copyFileSync(source, hidden);
@@ -46,10 +52,13 @@ if (import.meta.main) {
     const at = args.indexOf(name);
     return at >= 0 ? args.splice(at, 2)[1] : undefined;
   };
-  const library = option('--library') ?? assetLibraryRoot(), nas = option('--nas');
+  const library = option('--library') ?? assetLibraryRoot(),
+    nas = option('--nas');
   const [file, folder] = args;
   if (!file || !folder) {
-    console.error('usage: node tools/shot/install-asset.mjs <file> <folder in the library> [--library <dir>] [--nas <NAS folder>]');
+    console.error(
+      'usage: node tools/shot/install-asset.mjs <file> <folder in the library> [--library <dir>] [--nas <NAS folder>]',
+    );
     process.exit(2);
   }
   try {

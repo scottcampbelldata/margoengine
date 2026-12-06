@@ -83,7 +83,10 @@ export const OFFSHORE_BEAM_ATTENUATION_660 = 0.45;
 export const OFFSHORE_CDOM_441 = 0.059;
 // Particle beam attenuation at 660 nm: the measured total less pure water (Pope and Fry 0.41, Morel 0.00088) and CDOM.
 const particles660 =
-  OFFSHORE_BEAM_ATTENUATION_660 - PURE_WATER_ABSORPTION_660 - 0.00288 * Math.pow(660 / 500, -4.32) - OFFSHORE_CDOM_441 * Math.exp(-0.014 * (660 - 441));
+  OFFSHORE_BEAM_ATTENUATION_660 -
+  PURE_WATER_ABSORPTION_660 -
+  0.00288 * Math.pow(660 / 500, -4.32) -
+  OFFSHORE_CDOM_441 * Math.exp(-0.014 * (660 - 441));
 // At 441 nm by the (441 / lambda)^1 particle slope; split into absorption and scattering by the Mouw et al. mid-depth
 // mean ratio a_p / c_p = 0.071 / (0.680 - 0.102).
 const particles441 = (particles660 * 660) / 441,
@@ -105,7 +108,11 @@ const particles441 = (particles660 * 660) / 441,
 export const lakeSuperiorOffshore: WaterOptics = Object.freeze({
   absorption: each((lambda) => {
     const k = PURE_WATER_ABSORPTION[CHANNEL_WAVELENGTHS.indexOf(lambda)]!;
-    return k + OFFSHORE_CDOM_441 * Math.exp(-0.014 * (lambda - 441)) + particleAbsorption441 * Math.exp(-0.0123 * (lambda - 441));
+    return (
+      k +
+      OFFSHORE_CDOM_441 * Math.exp(-0.014 * (lambda - 441)) +
+      particleAbsorption441 * Math.exp(-0.0123 * (lambda - 441))
+    );
   }),
   waterScattering: each(morel),
   particleScattering: each((lambda) => particleScattering441 * (441 / lambda)),
@@ -137,7 +144,10 @@ const forandB = (n: number, mu: number): number => {
  */
 export function forandFor(fraction: number): ForandParameters {
   if (!(fraction >= 0.001 && fraction <= 0.2))
-    throw rangeError('A particle backscatter fraction must be in 0.001..0.2; Petzold average particles are 0.0183', 'geometry');
+    throw rangeError(
+      'A particle backscatter fraction must be in 0.001..0.2; Petzold average particles are 0.0183',
+      'geometry',
+    );
   const n = 1.1;
   let lo = 3.0001,
     hi = 5.5;
@@ -190,7 +200,8 @@ export function attenuation(optics: WaterOptics): Channels {
 
 /** Validates a WaterOptics record. @throws RangeError naming the field. */
 export function validateOptics(o: WaterOptics, owner: string): void {
-  if (!o || typeof o !== 'object') throw rangeError(`${owner} water needs a WaterOptics record, e.g. lakeSuperior`, 'geometry');
+  if (!o || typeof o !== 'object')
+    throw rangeError(`${owner} water needs a WaterOptics record, e.g. lakeSuperior`, 'geometry');
   for (const name of ['absorption', 'waterScattering', 'particleScattering'] as const) {
     const v = o[name];
     if (!v || v.length !== 3 || !Array.from(v).every((x) => Number.isFinite(x) && x >= 0 && x <= 100))

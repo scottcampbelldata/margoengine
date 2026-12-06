@@ -21,8 +21,17 @@
 // <MARGO_RENDERS>/<film.folder>/cache (filmCache), MARGO_RENDERS the films' Renders folder on the NAS (a UNC path on
 // Windows).
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import {
+  copyFileSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { frameName, parseShot } from './shot-file.mjs';
@@ -36,7 +45,12 @@ import { checkGuestSeconds } from './guest-cap.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
 /** What a film file's `draft` leaves out: a 1080p frame of one sub-frame, the tier's own anti-aliasing. */
-export const FILM_DRAFT = Object.freeze({ size: Object.freeze([1920, 1080]), supersample: 1, subframes: 1, jitter: null });
+export const FILM_DRAFT = Object.freeze({
+  size: Object.freeze([1920, 1080]),
+  supersample: 1,
+  subframes: 1,
+  jitter: null,
+});
 /** Seconds a master frame and a draft frame take when a shot has no measured rate yet (RTX A6000, docs/limits.md). */
 export const DEFAULT_RATES = Object.freeze({ master: 1.6, draft: 0.25 });
 
@@ -57,7 +71,10 @@ export function parseFilm(input) {
   if (film.version !== 1) fail('version', 'must be 1');
   if (typeof film.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(film.id)) fail('id', 'must be a lower-case name');
   if (typeof film.master !== 'string') fail('master', 'must name the shot file every shot renders with');
-  if (film.folder !== undefined && (typeof film.folder !== 'string' || !film.folder.trim() || /[\\/:*?"<>|]/.test(film.folder)))
+  if (
+    film.folder !== undefined &&
+    (typeof film.folder !== 'string' || !film.folder.trim() || /[\\/:*?"<>|]/.test(film.folder))
+  )
     fail('folder', "must be the film's folder name under Renders, with no slashes");
   if (film.draft !== undefined && (typeof film.draft !== 'object' || film.draft === null || Array.isArray(film.draft)))
     fail('draft', 'must be shot header fields the draft overrides');
@@ -70,7 +87,10 @@ export function parseFilm(input) {
     if (!(Number.isFinite(shot.seconds) && shot.seconds > 0)) fail(`shots[${i}].seconds`, 'must be above 0');
     if (shot.query !== undefined && (typeof shot.query !== 'object' || shot.query === null))
       fail(`shots[${i}].query`, 'must be page query values');
-    if (shot.proofAt !== undefined && !(Number.isFinite(shot.proofAt) && shot.proofAt >= 0 && shot.proofAt < shot.seconds))
+    if (
+      shot.proofAt !== undefined &&
+      !(Number.isFinite(shot.proofAt) && shot.proofAt >= 0 && shot.proofAt < shot.seconds)
+    )
       fail(`shots[${i}].proofAt`, 'must be a time inside the shot');
   });
   if (!Array.isArray(film.cut)) fail('cut', 'must list the spans of the edit');
@@ -152,7 +172,11 @@ export const PIXEL_TOOL_FILES = Object.freeze([
 /** A SHA-256 of the shot tool's pixel code (PIXEL_TOOL_FILES). */
 export function toolStamp(dir = import.meta.dirname) {
   const hash = createHash('sha256');
-  for (const name of PIXEL_TOOL_FILES) hash.update(`${name}\0`).update(readFileSync(join(dir, name))).update('\0');
+  for (const name of PIXEL_TOOL_FILES)
+    hash
+      .update(`${name}\0`)
+      .update(readFileSync(join(dir, name)))
+      .update('\0');
   return hash.digest('hex');
 }
 
@@ -171,7 +195,8 @@ export function shotStatus(state, { shotFile, inputs, tool, renderer = 'browser'
   const changed = Object.keys({ ...state.inputs, ...inputs }).filter((path) => state.inputs[path] !== inputs[path]);
   if (JSON.stringify(state.shotFile) !== JSON.stringify(shotFile)) changed.unshift('(the shot file)');
   if (state.tool !== tool) changed.unshift('(the shot tool)');
-  if ((state.renderer ?? 'browser') !== renderer) changed.unshift(`(the renderer: ${state.renderer ?? 'browser'}, not ${renderer})`);
+  if ((state.renderer ?? 'browser') !== renderer)
+    changed.unshift(`(the renderer: ${state.renderer ?? 'browser'}, not ${renderer})`);
   if (state.key === shotKey({ shotFile, inputs, tool, browser: state.browser }) && !changed.length)
     return { status: 'cached', changed };
   return { status: 'changed', changed };
@@ -210,8 +235,11 @@ export function staleShots(film, kind, readState, now) {
       const status = draftStatus(state, current);
       if (status !== 'cached') {
         const recorded = state?.draft?.inputs ?? {};
-        const changed = Object.keys({ ...recorded, ...current.inputs }).filter((path) => recorded[path] !== current.inputs[path]);
-        if (state?.draft && JSON.stringify(state.draft.shotFile) !== JSON.stringify(current.shotFile)) changed.unshift('(the shot file)');
+        const changed = Object.keys({ ...recorded, ...current.inputs }).filter(
+          (path) => recorded[path] !== current.inputs[path],
+        );
+        if (state?.draft && JSON.stringify(state.draft.shotFile) !== JSON.stringify(current.shotFile))
+          changed.unshift('(the shot file)');
         if (state?.draft && state.draft.tool !== current.tool) changed.unshift('(the shot tool)');
         if (state?.draft && (state.draft.renderer ?? 'browser') !== (current.renderer ?? 'browser'))
           changed.unshift(`(the renderer: ${state.draft.renderer ?? 'browser'}, not ${current.renderer ?? 'browser'})`);
@@ -334,7 +362,8 @@ export function parseEdit(input) {
  * @throws RangeError naming the nearest boundaries when `to` falls inside a span.
  */
 export function editUntil(edit, to) {
-  if (!(to > 0 && to <= edit.seconds + 1e-6)) throw new RangeError(`--to must be above 0 and at most the edit's ${edit.seconds} s, not ${to}`);
+  if (!(to > 0 && to <= edit.seconds + 1e-6))
+    throw new RangeError(`--to must be above 0 and at most the edit's ${edit.seconds} s, not ${to}`);
   let at = 0;
   const picture = [];
   for (const span of edit.picture) {
@@ -360,17 +389,22 @@ export function editUntil(edit, to) {
 export function editSources(edit, has, { suffix = '' } = {}) {
   const placeholders = [];
   const source = ({ footage, from, to, sourceFps }) => ({
-    footage: footage + suffix, from, to, ...(sourceFps === undefined ? {} : { sourceFps }),
+    footage: footage + suffix,
+    from,
+    to,
+    ...(sourceFps === undefined ? {} : { sourceFps }),
   });
   const spans = edit.picture.map((span) => {
     const id = span.footage + suffix;
     if (has(id)) return source(span);
     const stand = span.placeholder;
     if (!stand) throw new Error(`No footage ${id}.mp4`);
-    const duration = editSpanSeconds(span, edit.fps), replacement = editSpanSeconds(stand, edit.fps);
+    const duration = editSpanSeconds(span, edit.fps),
+      replacement = editSpanSeconds(stand, edit.fps);
     if (Math.abs(replacement - duration) > 1e-6)
       throw new RangeError(`The placeholder for ${id} at ${span.from} s runs ${replacement} s, not ${duration} s`);
-    if (!has(stand.footage + suffix)) throw new Error(`No footage ${id}.mp4, nor its placeholder ${stand.footage + suffix}.mp4`);
+    if (!has(stand.footage + suffix))
+      throw new Error(`No footage ${id}.mp4, nor its placeholder ${stand.footage + suffix}.mp4`);
     placeholders.push(`${id} ${span.from}-${span.to} s`);
     return source(stand);
   });
@@ -434,22 +468,29 @@ export function reviewBlocks(film, fps) {
 export function shotsInReviewOrder(film) {
   const order = new Map();
   for (const { shot } of film.cut) if (!order.has(shot)) order.set(shot, order.size);
-  return [...film.shots].sort((a, b) =>
-    (order.get(a.name) ?? order.size) - (order.get(b.name) ?? order.size));
+  return [...film.shots].sort((a, b) => (order.get(a.name) ?? order.size) - (order.get(b.name) ?? order.size));
 }
 
 const reviewClock = (frame, fps) => {
   const seconds = Math.floor(frame / fps);
-  const milliseconds = Math.round((frame % fps) * 1000 / fps);
+  const milliseconds = Math.round(((frame % fps) * 1000) / fps);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}${milliseconds ? '.' + String(milliseconds).padStart(3, '0') : ''}`;
 };
 
 function printProductionWorkflow(blocks, fps) {
   console.log('Film production workflow (tools/shot/README.md)');
-  console.log('1. Certify new assets. Read back Blender export tags, check texture samplers and verify contacts in the assembled scene.');
-  console.log('2. Check the opening, middle and closing before the full render. Prove critical action in motion at full and phone sizes.');
-  console.log('3. Freeze the verified public-main baseline and asset hashes. Fix defects in the owning package and re-render affected shots.');
-  console.log('4. Time narration early and deliver each checked review block. Overlap its encode with the next capture.');
+  console.log(
+    '1. Certify new assets. Read back Blender export tags, check texture samplers and verify contacts in the assembled scene.',
+  );
+  console.log(
+    '2. Check the opening, middle and closing before the full render. Prove critical action in motion at full and phone sizes.',
+  );
+  console.log(
+    '3. Freeze the verified public-main baseline and asset hashes. Fix defects in the owning package and re-render affected shots.',
+  );
+  console.log(
+    '4. Time narration early and deliver each checked review block. Overlap its encode with the next capture.',
+  );
   for (const { number, from, to } of blocks)
     console.log(`   --block ${number}  ${reviewClock(from, fps)} to ${reviewClock(to, fps)}  ${to - from} frames`);
 }
@@ -462,7 +503,9 @@ function printProductionWorkflow(blocks, fps) {
  */
 export function filmCache(film, env = process.env) {
   if (!env.MARGO_RENDERS)
-    throw new Error("set MARGO_RENDERS to the films' Renders folder (the cache goes to <Renders>/<folder>/cache) or pass --cache");
+    throw new Error(
+      "set MARGO_RENDERS to the films' Renders folder (the cache goes to <Renders>/<folder>/cache) or pass --cache",
+    );
   return join(env.MARGO_RENDERS, film.folder ?? film.id, 'cache');
 }
 
@@ -494,7 +537,12 @@ async function main() {
     },
   });
   const [command, source] = positionals;
-  if (!['plan', 'render', 'assemble', 'edit', 'affected'].includes(command) || !source || (command === 'edit' && (!values.footage || !values.out)) || (command === 'affected' && !values.snapshot)) {
+  if (
+    !['plan', 'render', 'assemble', 'edit', 'affected'].includes(command) ||
+    !source ||
+    (command === 'edit' && (!values.footage || !values.out)) ||
+    (command === 'affected' && !values.snapshot)
+  ) {
     console.error(
       'usage: node tools/shot/film.mjs plan|render|assemble <film.json> [--cache <dir>] [--shots a,b] [--block <n>] [--draft] [--out <mp4>] [--audio <mix.wav>]\n' +
         '       node tools/shot/film.mjs edit <edit.json> --footage <folder> --out <mp4> [--audio <mix.wav>] [--draft] [--to <seconds>]\n' +
@@ -503,8 +551,10 @@ async function main() {
     return 2;
   }
   const blockNumber = values.block === undefined ? undefined : Number(values.block);
-  if (blockNumber !== undefined && (!Number.isSafeInteger(blockNumber) || blockNumber < 1 ||
-      !['plan', 'render', 'assemble'].includes(command)))
+  if (
+    blockNumber !== undefined &&
+    (!Number.isSafeInteger(blockNumber) || blockNumber < 1 || !['plan', 'render', 'assemble'].includes(command))
+  )
     throw new Error('--block needs a positive review block number and plan, render, or assemble');
   const audio = values.audio ? resolve(values.audio) : undefined;
   if (audio && !existsSync(audio)) throw new Error(`no mix at ${audio}`);
@@ -513,9 +563,12 @@ async function main() {
     const whole = parseEdit(readFileSync(resolve(source), 'utf8')),
       edit = values.to ? editUntil(whole, Number(values.to)) : whole;
     checkGuestSeconds(whole, values['max-guest-seconds'] === undefined ? 300 : Number(values['max-guest-seconds']));
-    const
-      suffix = values.draft ? '-draft' : '',
-      ids = new Set(edit.picture.flatMap(({ footage, placeholder }) => placeholder ? [footage + suffix, placeholder.footage + suffix] : [footage + suffix])),
+    const suffix = values.draft ? '-draft' : '',
+      ids = new Set(
+        edit.picture.flatMap(({ footage, placeholder }) =>
+          placeholder ? [footage + suffix, placeholder.footage + suffix] : [footage + suffix],
+        ),
+      ),
       files = footageFiles(resolve(values.footage), ids),
       { spans, placeholders } = editSources(edit, (id) => files.has(id), { suffix });
     for (const p of placeholders) console.log(`placeholder for ${p}`);
@@ -526,7 +579,13 @@ async function main() {
       stale = staleFootage(used, (paths) => hashInputs(paths, { library }), toolStamp());
     if (stale.length) throw new Error(staleMessage(`Footage of ${source}`, stale));
     const { encodeEdit } = await import('./encode.mjs');
-    const report = await encodeEdit({ spans: spans.map((s) => ({ ...s, file: files.get(s.footage) })), size: edit.size, fps: edit.fps, out: values.out, audio });
+    const report = await encodeEdit({
+      spans: spans.map((s) => ({ ...s, file: files.get(s.footage) })),
+      size: edit.size,
+      fps: edit.fps,
+      out: values.out,
+      audio,
+    });
     console.log(`${report.master}: ${report.pass ? 'every check passed' : 'a check failed, see its .encode.json'}`);
     return report.pass ? 0 : 1;
   }
@@ -540,7 +599,8 @@ async function main() {
     fps = parseShot(master).shot.fps,
     blocks = reviewBlocks(fullFilm, fps),
     block = blockNumber === undefined ? undefined : blocks[blockNumber - 1];
-  if (blockNumber !== undefined && !block) throw new Error(`Review block ${blockNumber} is outside the ${blocks.length}-block cut`);
+  if (blockNumber !== undefined && !block)
+    throw new Error(`Review block ${blockNumber} is outside the ${blocks.length}-block cut`);
   const film = block ? { ...fullFilm, cut: block.cut } : fullFilm,
     cache = resolve(values.cache ?? filmCache(film)),
     inBlock = block ? new Set(block.cut.map(({ shot }) => shot)) : undefined,
@@ -557,7 +617,12 @@ async function main() {
     readState = (shot) => (existsSync(stateFile(shot)) ? JSON.parse(readFileSync(stateFile(shot), 'utf8')) : null),
     current = (shot, state) => {
       const shotFile = filmShotFile(film, master, shot, 'master');
-      return { shotFile, inputs: hashInputs(state?.inputs ? Object.keys(state.inputs) : [], { library }), tool, renderer };
+      return {
+        shotFile,
+        inputs: hashInputs(state?.inputs ? Object.keys(state.inputs) : [], { library }),
+        tool,
+        renderer,
+      };
     };
 
   if (command === 'affected') {
@@ -569,11 +634,20 @@ async function main() {
       records = shots.flatMap((shot) => {
         const state = readState(shot),
           record = kind === 'draft' ? state?.draft : state?.master ? state : null;
-        return record?.inputs ? [{ shot: shot.name, inputs: record.inputs, environment: record.environment ?? null }] : [];
+        return record?.inputs
+          ? [{ shot: shot.name, inputs: record.inputs, environment: record.environment ?? null }]
+          : [];
       });
-    const { reuse, rerender } = reusableShots(records, (paths) => hashInputs(paths, { root, library }), snapshotEnvironmentRecord(root));
+    const { reuse, rerender } = reusableShots(
+      records,
+      (paths) => hashInputs(paths, { root, library }),
+      snapshotEnvironmentRecord(root),
+    );
     for (const name of reuse) console.log(`${name.padEnd(28)} reused: every file it loaded is the same`);
-    for (const { shot, changed } of rerender) console.log(`${shot.padEnd(28)} re-render: ${changed.slice(0, 4).join(', ')}${changed.length > 4 ? ` and ${changed.length - 4} more` : ''}`);
+    for (const { shot, changed } of rerender)
+      console.log(
+        `${shot.padEnd(28)} re-render: ${changed.slice(0, 4).join(', ')}${changed.length > 4 ? ` and ${changed.length - 4} more` : ''}`,
+      );
     const never = shots.filter((s) => !records.some((r) => r.shot === s.name)).map((s) => s.name);
     if (never.length) console.log(`never rendered (${kind}): ${never.join(', ')}`);
     return 0;
@@ -596,7 +670,9 @@ async function main() {
       for (const path of changed.slice(0, 5)) console.log(`    changed: ${path}`);
       if (changed.length > 5) console.log(`    and ${changed.length - 5} more`);
     }
-    console.log(`at most ${fmt(total)} on this machine; a shot whose draft shows no changed pixel costs its draft only`);
+    console.log(
+      `at most ${fmt(total)} on this machine; a shot whose draft shows no changed pixel costs its draft only`,
+    );
     return 0;
   }
 
@@ -632,7 +708,14 @@ async function main() {
       const begin = Date.now(),
         draft = await shoot(parseShot(shotFile), { out: join(dir, 'draft'), runs: 1 });
       requireFrames(draft, shot.name);
-      const record = { shotFile, inputs: hashInputs(draft.loaded, { library }), tool, browser: draft.browser?.version ?? null, renderer, ...runOn() };
+      const record = {
+        shotFile,
+        inputs: hashInputs(draft.loaded, { library }),
+        tool,
+        browser: draft.browser?.version ?? null,
+        renderer,
+        ...runOn(),
+      };
       const rates = { ...(state?.rates ?? DEFAULT_RATES), draft: (Date.now() - begin) / 1000 / draft.frames };
       writeFileSync(stateFile(shot), JSON.stringify({ ...(state ?? {}), draft: record, rates }, null, 1) + '\n');
       console.log(`${shot.name}: draft rendered, ${draft.frames} frames`);
@@ -661,7 +744,10 @@ async function main() {
         browser = draft.browser?.version ?? null,
         // A new master header or shot tool changes master frames a draft need not show: the whole shot renders again.
         whole =
-          !state?.master || state.tool !== tool || (state.renderer ?? 'browser') !== renderer || JSON.stringify(state.shotFile) !== JSON.stringify(now.shotFile),
+          !state?.master ||
+          state.tool !== tool ||
+          (state.renderer ?? 'browser') !== renderer ||
+          JSON.stringify(state.shotFile) !== JSON.stringify(now.shotFile),
         changed = whole ? fingerprint.map((_, i) => i) : changedFrames(state.fingerprint, fingerprint);
       let masterRate = state?.rates?.master ?? DEFAULT_RATES.master;
       if (changed.length) {
@@ -670,10 +756,15 @@ async function main() {
           all = whole || (first === 0 && last === fingerprint.length - 1),
           span = { from: first / fps, seconds: (last - first + 1) / fps },
           out = all ? masterDir : join(dir, 'span');
-        console.log(`${shot.name}: ${changed.length} of ${fingerprint.length} frames changed; master frames ${first} to ${last}`);
+        console.log(
+          `${shot.name}: ${changed.length} of ${fingerprint.length} frames changed; master frames ${first} to ${last}`,
+        );
         rmSync(join(dir, 'span'), { recursive: true, force: true });
         begin = Date.now();
-        const rendered = await shoot(parseShot(filmShotFile(film, master, shot, 'master', all ? {} : span)), { out, runs: 1 });
+        const rendered = await shoot(parseShot(filmShotFile(film, master, shot, 'master', all ? {} : span)), {
+          out,
+          runs: 1,
+        });
         masterRate = (Date.now() - begin) / 1000 / rendered.frames;
         if (!all) {
           // The span's frames replace the cached ones, the master's manifest records their hashes.
@@ -681,7 +772,13 @@ async function main() {
           for (const record of rendered.files) {
             const index = first + record.index;
             copyFileSync(join(out, record.file), join(masterDir, 'frames', frameName(index)));
-            manifest.files[index] = { ...manifest.files[index], sha256: record.sha256, physicalSurfaces: record.physicalSurfaces, ...(record.graphicsOnly === true ? { graphicsOnly: true } : {}), capture: record.capture };
+            manifest.files[index] = {
+              ...manifest.files[index],
+              sha256: record.sha256,
+              physicalSurfaces: record.physicalSurfaces,
+              ...(record.graphicsOnly === true ? { graphicsOnly: true } : {}),
+              capture: record.capture,
+            };
           }
           writeFileSync(join(masterDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
           rmSync(out, { recursive: true, force: true });
@@ -719,7 +816,12 @@ async function main() {
     out = join(cache, `assembly-${kind}${block ? '-block-' + block.number : ''}`);
   const stale = staleShots(film, kind, readState, (shot, state, k) => {
     const recorded = k === 'draft' ? state?.draft?.inputs : state?.inputs;
-    return { shotFile: filmShotFile(film, master, shot, k), inputs: hashInputs(recorded ? Object.keys(recorded) : [], { library }), tool, renderer };
+    return {
+      shotFile: filmShotFile(film, master, shot, k),
+      inputs: hashInputs(recorded ? Object.keys(recorded) : [], { library }),
+      tool,
+      renderer,
+    };
   });
   if (stale.length) throw new Error(staleMessage(`Shots of ${film.id}'s cut`, stale));
   const mixed = mixedBaselines(film, kind, readState);
@@ -736,21 +838,49 @@ async function main() {
     files = frames.map(({ shot, frame }, index) => {
       const dir = join(cache, shot, kind);
       if (!manifests.has(shot)) {
-        if (!existsSync(join(dir, 'manifest.json'))) throw new Error(`shot ${shot} has no ${kind} render; run render first`);
+        if (!existsSync(join(dir, 'manifest.json')))
+          throw new Error(`shot ${shot} has no ${kind} render; run render first`);
         manifests.set(shot, JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')));
       }
       const record = manifests.get(shot).files[frame];
       if (!record) throw new Error(`shot ${shot} has no ${kind} frame ${frame}`);
       const file = `frames/${frameName(index)}`;
       linkSync(join(dir, record.file), join(out, file));
-      return { index, time: index / fps, file, sha256: record.sha256, physicalSurfaces:record.physicalSurfaces, ...(record.graphicsOnly === true ? { graphicsOnly: true } : {}), capture:record.capture, shot, frame };
+      return {
+        index,
+        time: index / fps,
+        file,
+        sha256: record.sha256,
+        physicalSurfaces: record.physicalSurfaces,
+        ...(record.graphicsOnly === true ? { graphicsOnly: true } : {}),
+        capture: record.capture,
+        shot,
+        frame,
+      };
     }),
     first = manifests.values().next().value;
-  const pictureSources = recordFilmSources([...manifests.values()].flatMap(m => verifyFilmSources(m.pictureSources).entries));
+  const pictureSources = recordFilmSources(
+    [...manifests.values()].flatMap((m) => verifyFilmSources(m.pictureSources).entries),
+  );
   writeFileSync(
     join(out, 'manifest.json'),
     JSON.stringify(
-      { ...first, pictureSources, id: editName, frames: files.length, seconds: files.length / fps, probes: {}, files, inputs, tool, output: { master: `${editName}.mp4`, audio: audio ?? false, ...(block && audio ? { audioFrom: block.from / fps } : {}) } },
+      {
+        ...first,
+        pictureSources,
+        id: editName,
+        frames: files.length,
+        seconds: files.length / fps,
+        probes: {},
+        files,
+        inputs,
+        tool,
+        output: {
+          master: `${editName}.mp4`,
+          audio: audio ?? false,
+          ...(block && audio ? { audioFrom: block.from / fps } : {}),
+        },
+      },
       null,
       2,
     ) + '\n',

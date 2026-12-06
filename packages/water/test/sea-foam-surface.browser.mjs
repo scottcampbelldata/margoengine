@@ -63,7 +63,11 @@ try {
   const drawLayers = (split) => page.evaluate((split) => window.coastalFoam.drawLayers(split), split);
   assert.equal(await drawLayers(false), crest.hash);
   const flattened = await capture('first-crest-total-only');
-  assert.notDeepEqual(flattened.data, crestImage.data, 'The active field changes the roller appearance at fixed coverage.');
+  assert.notDeepEqual(
+    flattened.data,
+    crestImage.data,
+    'The active field changes the roller appearance at fixed coverage.',
+  );
   assert.equal(await drawLayers(true), crest.hash);
   assert.deepEqual((await capture('first-crest-layers-restored')).data, crestImage.data);
   const firstControl = await show(crestFrame, 'clear');

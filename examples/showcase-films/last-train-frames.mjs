@@ -8,14 +8,17 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openPageFrames } from '../../tools/shot/page-frames.mjs';
 
-const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
+const arg = (name, fallback) =>
+  process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const out = arg('out', 'test-results/last-tram-2/film');
 const only = arg('only', null);
 const shotFile = JSON.parse(readFileSync('examples/showcase-films/last-train.shot.json', 'utf8')).shot;
 // --size=7680x4320 renders the master's canvas (3840 x 2160 at supersample 2) for a frame time at film size.
 const [width, height] = arg('size', null)?.split('x').map(Number) ?? shotFile.size;
 // --times=name:seconds,... renders those story moments instead of the shot file's probes (before/after pairs).
-const times = arg('times', null)?.split(',').map((pair) => [pair.split(':')[0], Number(pair.split(':')[1])]);
+const times = arg('times', null)
+  ?.split(',')
+  .map((pair) => [pair.split(':')[0], Number(pair.split(':')[1])]);
 if (times?.some(([name, t]) => !name || !Number.isFinite(t))) throw new RangeError('Pass --times as name:seconds,...');
 const probes = times ?? Object.entries(shotFile.probes).filter(([name]) => !only || only.split(',').includes(name));
 mkdirSync(out, { recursive: true });

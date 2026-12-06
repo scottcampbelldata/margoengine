@@ -19,7 +19,17 @@ function bone(axis, degrees, pivot = [0, 0, 0], scale = 1) {
     s = Math.sin(h),
     t = 1 - c,
     [x, y, z] = axis,
-    r = [t * x * x + c, t * x * y - s * z, t * x * z + s * y, t * x * y + s * z, t * y * y + c, t * y * z - s * x, t * x * z - s * y, t * y * z + s * x, t * z * z + c],
+    r = [
+      t * x * x + c,
+      t * x * y - s * z,
+      t * x * z + s * y,
+      t * x * y + s * z,
+      t * y * y + c,
+      t * y * z - s * x,
+      t * x * z - s * y,
+      t * y * z + s * x,
+      t * z * z + c,
+    ],
     out = new Float32Array(16);
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) out[j * 4 + i] = r[i * 3 + j] * scale;
   // M p = R S (p - pivot) + pivot
@@ -71,7 +81,13 @@ function radii(points, palette1, radius) {
     let best = Infinity;
     for (const [a, b] of segments) {
       const d = b.map((v, i) => v - a[i]),
-        t = Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1] + (p[2] - a[2]) * d[2]) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2)));
+        t = Math.max(
+          0,
+          Math.min(
+            1,
+            ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1] + (p[2] - a[2]) * d[2]) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2),
+          ),
+        );
       best = Math.min(best, Math.hypot(p[0] - a[0] - t * d[0], p[1] - a[1] - t * d[1], p[2] - a[2] - t * d[2]));
     }
     low = Math.min(low, best / radius);
@@ -91,7 +107,12 @@ function pose(mesh, palette, method, centres) {
       const q = [0, 0, 0];
       for (let k = 0; k < 2; k++)
         for (let i = 0; i < 3; i++)
-          q[i] += w[k] * (palette[j[k] * 16 + i] * p[0] + palette[j[k] * 16 + 4 + i] * p[1] + palette[j[k] * 16 + 8 + i] * p[2] + palette[j[k] * 16 + 12 + i]);
+          q[i] +=
+            w[k] *
+            (palette[j[k] * 16 + i] * p[0] +
+              palette[j[k] * 16 + 4 + i] * p[1] +
+              palette[j[k] * 16 + 8 + i] * p[2] +
+              palette[j[k] * 16 + 12 + i]);
       out.push(q);
     } else if (method === 'dq') out.push(skinDualQuaternion(encoded, j, w, p).position);
     else out.push(skinCenterOfRotation(encoded, j, w, p, [0, 0, 1], centres.subarray(v * 4, v * 4 + 3)).position);
@@ -140,7 +161,10 @@ test('cloth weighed half on a turning bone keeps its size and stays in, where li
   // Every vertex has the same weights: one centre, the panel's middle.
   for (let v = 0; v < count; v++) {
     assert.equal(centres[v * 4 + 3], 1);
-    assert.ok(Math.abs(centres[v * 4]) < 1e-6 && Math.abs(centres[v * 4 + 1] + 0.75) < 1e-6, `${centres.subarray(v * 4, v * 4 + 3)}`);
+    assert.ok(
+      Math.abs(centres[v * 4]) < 1e-6 && Math.abs(centres[v * 4 + 1] + 0.75) < 1e-6,
+      `${centres.subarray(v * 4, v * 4 + 3)}`,
+    );
   }
   for (const degrees of [45, 90, 140]) {
     const palette = new Float32Array(32);
@@ -153,7 +177,10 @@ test('cloth weighed half on a turning bone keeps its size and stays in, where li
     assert.ok(Math.abs(area(cor, mesh.triangles) / restArea - 1) < 1e-3, `${degrees}: the cloth keeps its size`);
     assert.ok(area(linear, mesh.triangles) / restArea < 1 - 0.5 * (1 - half), `${degrees}: a linear blend shrinks it`);
     // The panel's middle goes where the linear blend takes it, half the way round the turn's chord.
-    assert.ok(reach(cor) < reach(dq) - 0.6 * (1 - half), `${degrees}: no swing out (${reach(cor).toFixed(3)} against ${reach(dq).toFixed(3)})`);
+    assert.ok(
+      reach(cor) < reach(dq) - 0.6 * (1 - half),
+      `${degrees}: no swing out (${reach(cor).toFixed(3)} against ${reach(dq).toFixed(3)})`,
+    );
   }
 });
 
@@ -170,14 +197,20 @@ test('a twist keeps its radius where a linear blend pinches', () => {
 });
 
 test('one bone moves a vertex exactly as its matrix, scaled or not, wherever its centre is', () => {
-  const m = bone([0.3, 0.8, 0.52].map((v) => v / Math.hypot(0.3, 0.8, 0.52)), 73, [0.4, -1, 2], 1.7);
+  const m = bone(
+    [0.3, 0.8, 0.52].map((v) => v / Math.hypot(0.3, 0.8, 0.52)),
+    73,
+    [0.4, -1, 2],
+    1.7,
+  );
   m[12] += 0.5;
   const slots = encodeDualQuaternions(m.slice()),
     p = [0.3, -0.7, 1.1],
     expected = [0, 1, 2].map((i) => m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i]);
   for (const centre of [p, [5, 5, 5], [0, 0, 0]]) {
     const got = skinCenterOfRotation(slots, [0], [1], p, [0, 0, 1], centre).position;
-    for (let i = 0; i < 3; i++) assert.ok(Math.abs(got[i] - expected[i]) < 1e-5, `centre ${centre}: ${got} against ${expected}`);
+    for (let i = 0; i < 3; i++)
+      assert.ok(Math.abs(got[i] - expected[i]) < 1e-5, `centre ${centre}: ${got} against ${expected}`);
   }
 });
 
@@ -190,7 +223,10 @@ test('rotationCentres: one bone keeps the vertex, like weights share the middle 
   // The middle ring (x = 1, half and half) centres on the tube's axis at x = 1.
   const mid = 20 * sides * 4;
   assert.equal(centres[mid + 3], 1);
-  assert.ok(Math.abs(centres[mid] - 1) < 0.02 && Math.hypot(centres[mid + 1], centres[mid + 2]) < 1e-3, `${centres.subarray(mid, mid + 3)}`);
+  assert.ok(
+    Math.abs(centres[mid] - 1) < 0.02 && Math.hypot(centres[mid + 1], centres[mid + 2]) < 1e-3,
+    `${centres.subarray(mid, mid + 3)}`,
+  );
   // Two parts of one surface agree with the surface in one part.
   const half = mesh.triangles.length / 2,
     split = rotationCentres([
@@ -227,7 +263,10 @@ test('Animation packs each vertex centre after its weights, once per mesh, and n
     strip = model(e, skinnedStrip());
   e.use(strip);
   let calls = 0;
-  const mode = { ...centerOfRotationSkinning, vertexData: (parts) => (calls++, centerOfRotationSkinning.vertexData(parts)) },
+  const mode = {
+      ...centerOfRotationSkinning,
+      vertexData: (parts) => (calls++, centerOfRotationSkinning.vertexData(parts)),
+    },
     animation = Animation.attach(strip, { skinning: mode }),
     clone = await cloneModel(strip),
     second = Animation.attach(clone, { skinning: mode }),
@@ -246,9 +285,13 @@ test('Animation packs each vertex centre after its weights, once per mesh, and n
   assert.notEqual(linear['slots'][0].influences, animation['slots'][0].influences, 'linear slots keep their own');
   const plain = model(e, skinnedStrip());
   e.use(plain);
-  assert.throws(() => new Animation(plain, { skinning: { ...centerOfRotationSkinning, vertexData: 1 } }), /dualQuaternionSkinning/);
   assert.throws(
-    () => Animation.attach(plain, { skinning: { ...centerOfRotationSkinning, vertexData: () => [new Float32Array(1)] } }),
+    () => new Animation(plain, { skinning: { ...centerOfRotationSkinning, vertexData: 1 } }),
+    /dualQuaternionSkinning/,
+  );
+  assert.throws(
+    () =>
+      Animation.attach(plain, { skinning: { ...centerOfRotationSkinning, vertexData: () => [new Float32Array(1)] } }),
     /four numbers per vertex/,
   );
 });

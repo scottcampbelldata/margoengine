@@ -262,7 +262,10 @@ try {
         for (const [k, end] of ends.entries()) {
           const inside = await ringAt(end * 0.98),
             past = await ringAt(end * 1.02);
-          check(inside === k && past === k + 1, `Ring ${k} at ${height} px, ${fov} degrees, scale ${scale}: ${inside}, ${past} around ${end}`);
+          check(
+            inside === k && past === k + 1,
+            `Ring ${k} at ${height} px, ${fov} degrees, scale ${scale}: ${inside}, ${past} around ${end}`,
+          );
           // The feature as drawn just inside the ring end is a pixel or more.
           check((scale * sizes[k]) / (footprint * end * 0.98) >= 1, 'A drawn feature projected under a pixel');
         }
@@ -286,9 +289,17 @@ try {
         'Screen ring ends do not scale with resolution, scale and field of view',
       );
       // Without lodSize the rings stay at their distances.
-      const plain = Scatter.attach(engine, geometriesOf(), { count: 1, area: [0.001, 0.001], scale: [1, 1], lod: [5, 10, 20] });
+      const plain = Scatter.attach(engine, geometriesOf(), {
+        count: 1,
+        area: [0.001, 0.001],
+        scale: [1, 1],
+        lod: [5, 10, 20],
+      });
       await frame();
-      check(plain.values[81] === Math.fround(1e30) && plain.values[82] === Math.fround(1e30), 'Rings bound without lodSize');
+      check(
+        plain.values[81] === Math.fround(1e30) && plain.values[82] === Math.fround(1e30),
+        'Rings bound without lodSize',
+      );
       plain.dispose();
       summaries.push({ screenSteps });
       engine.camera.position = [0, 0, 3];

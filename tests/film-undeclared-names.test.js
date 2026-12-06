@@ -17,17 +17,40 @@ import { existsSync } from 'node:fs';
  */
 export function undeclaredNames(files, { tsc = 'node_modules/typescript/bin/tsc' } = {}) {
   // The check must never pass without having run: no checker, or one that did not finish, is an error.
-  if (!existsSync(tsc)) throw new Error(`the TypeScript checker is missing at ${tsc}: run npm ci, then this check again`);
+  if (!existsSync(tsc))
+    throw new Error(`the TypeScript checker is missing at ${tsc}: run npm ci, then this check again`);
   const run = spawnSync(
     process.execPath,
-    [tsc, 'node_modules/@webgpu/types/dist/index.d.ts', 'tests/fixtures/node-globals.d.ts', 'vite-defines.d.ts', '--noEmit', '--allowJs', '--checkJs', '--noResolve', '--target', 'es2023', '--module', 'esnext', '--lib', 'es2023,dom,dom.iterable', '--types', '', '--pretty', 'false', ...files],
+    [
+      tsc,
+      'node_modules/@webgpu/types/dist/index.d.ts',
+      'tests/fixtures/node-globals.d.ts',
+      'vite-defines.d.ts',
+      '--noEmit',
+      '--allowJs',
+      '--checkJs',
+      '--noResolve',
+      '--target',
+      'es2023',
+      '--module',
+      'esnext',
+      '--lib',
+      'es2023,dom,dom.iterable',
+      '--types',
+      '',
+      '--pretty',
+      'false',
+      ...files,
+    ],
     { encoding: 'utf8', timeout: 240_000 },
   );
   if (run.error) throw run.error;
   // tsc exits 0 with no errors, or 1 or 2 with the errors it found listed; a signal, another exit or a failing exit
   // with no error listed means it did not check.
   if (run.signal || ![0, 1, 2].includes(run.status) || (run.status !== 0 && !/error TS\d+:/.test(run.stdout)))
-    throw new Error(`the TypeScript checker did not finish (${run.signal ?? `exit ${run.status}`}): ${(run.stderr || run.stdout).slice(-400)}`);
+    throw new Error(
+      `the TypeScript checker did not finish (${run.signal ?? `exit ${run.status}`}): ${(run.stderr || run.stdout).slice(-400)}`,
+    );
   return run.stdout
     .split('\n')
     .map((line) => line.trimEnd())
@@ -36,22 +59,35 @@ export function undeclaredNames(files, { tsc = 'node_modules/typescript/bin/tsc'
 }
 
 test('undeclaredNames throws when the checker is missing, so it never passes unchecked', () => {
-  assert.throws(() => undeclaredNames(['tests/fixtures/undeclared-name.fixture.js'], { tsc: 'node_modules/typescript/bin/no-such-tsc' }), /checker is missing/);
+  assert.throws(
+    () =>
+      undeclaredNames(['tests/fixtures/undeclared-name.fixture.js'], {
+        tsc: 'node_modules/typescript/bin/no-such-tsc',
+      }),
+    /checker is missing/,
+  );
 });
 
 test('undeclaredNames finds a name a module uses but never declares', () => {
   const dir = 'tests/fixtures';
-  assert.deepEqual(undeclaredNames([join(dir, 'undeclared-name.fixture.js')]).map((l) => l.replace(/^.*:(\d+) /, '$1 ')), ["4 Cannot find name 'centreA'.", "7 Cannot find name 'clamp'."]);
+  assert.deepEqual(
+    undeclaredNames([join(dir, 'undeclared-name.fixture.js')]).map((l) => l.replace(/^.*:(\d+) /, '$1 ')),
+    ["4 Cannot find name 'centreA'.", "7 Cannot find name 'clamp'."],
+  );
 });
 
 test('no film module uses a name it does not declare', () => {
   const folder = 'examples/showcase-films';
-  const files = readdirSync(folder).filter((f) => /\.(m?js)$/.test(f)).map((f) => `${folder}/${f}`);
+  const files = readdirSync(folder)
+    .filter((f) => /\.(m?js)$/.test(f))
+    .map((f) => `${folder}/${f}`);
   assert.deepEqual(undeclaredNames(files), []);
 });
 
 test('no production tool module uses a name it does not declare', () => {
   const folder = 'tools/shot';
-  const files = readdirSync(folder).filter((f) => /\.(m?js)$/.test(f)).map((f) => `${folder}/${f}`);
+  const files = readdirSync(folder)
+    .filter((f) => /\.(m?js)$/.test(f))
+    .map((f) => `${folder}/${f}`);
   assert.deepEqual(undeclaredNames(files), []);
 });

@@ -550,9 +550,7 @@ for (const [name, attach] of cases)
       tracer = await attach(h.engine);
     try {
       await tracer.ready;
-      const copies = (label) =>
-        inlinedCopies(pipelineOf(h.pipelines, label).fragment.module.code, 'stage')
-          .copies;
+      const copies = (label) => inlinedCopies(pipelineOf(h.pipelines, label).fragment.module.code, 'stage').copies;
       for (const label of ['sample', 'post']) {
         const c = copies(label);
         assert.equal(c.get('worldX') ?? 0, 0, `${name} ${label}: ${c.get('worldX')} worldX copies`);
@@ -750,7 +748,10 @@ const iterationPasses = (s) =>
   ['hit', 'vertex', 'shading', 'material', 'surface', 'post'].reduce((n, k) => n + (s.writes[k]?.length ?? 0), 0) +
   s.steps.reduce(
     (n, q) =>
-      n + s.writes.sample.length + s.writes.shadow.length + s.writes.gather.length +
+      n +
+      s.writes.sample.length +
+      s.writes.shadow.length +
+      s.writes.gather.length +
       (s.emits.includes(q) ? s.writes.emit.length : 0),
     0,
   );
@@ -774,7 +775,8 @@ test('a stage of PAGE_PROGRAMS is compiled once for each page it writes (KB-COMP
         Object.keys(s.modules).filter((k) => PAGE_PROGRAMS.has(k)),
         name,
       );
-      for (const stage of ['vertex', 'surface', 'shadow', 'gather']) assert.ok(s.paged.includes(stage), `${name} ${stage}`);
+      for (const stage of ['vertex', 'surface', 'shadow', 'gather'])
+        assert.ok(s.paged.includes(stage), `${name} ${stage}`);
       for (const stage of ['start', 'hit', 'post', 'sample', 'finish'])
         assert.ok(!s.paged.includes(stage), `${name} ${stage}: one program`);
       for (const stage of Object.keys(s.modules)) {
@@ -794,7 +796,10 @@ test('a stage of PAGE_PROGRAMS is compiled once for each page it writes (KB-COMP
           s.writes[stage].map((page) => `voxel-pathtracer ${stage} ${page}`),
         );
         const code = ps[0].fragment.module.code;
-        assert.ok(ps.every((x) => x.fragment.module === ps[0].fragment.module), `${name} ${stage}: one module`);
+        assert.ok(
+          ps.every((x) => x.fragment.module === ps[0].fragment.module),
+          `${name} ${stage}: one module`,
+        );
         assert.match(code, /\boverride ZPAGE:u32=0u;/, `${name} ${stage}`);
         assert.doesNotMatch(code, /zstep\.page/, `${name} ${stage}: the page is a constant`);
         assert.doesNotThrow(() => checkWGSL(code), `${name} ${stage}`);

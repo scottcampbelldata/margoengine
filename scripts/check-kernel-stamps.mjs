@@ -41,7 +41,8 @@ export function staleStamps(source, files) {
   const stale = [];
   for (const [path, text, fix] of files) {
     const stamp = stampOf(path, text);
-    if (stamp !== source) stale.push(`${path}: records ${stamp ?? 'no source hash'}, the sources hash to ${source} (fix: ${fix})`);
+    if (stamp !== source)
+      stale.push(`${path}: records ${stamp ?? 'no source hash'}, the sources hash to ${source} (fix: ${fix})`);
   }
   return stale;
 }

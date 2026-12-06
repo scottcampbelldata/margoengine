@@ -23,7 +23,10 @@ function checkWork(work, active, count, threads) {
   }
 }
 
-for (const [active, slots] of [[233, 26], [349, 36]]) {
+for (const [active, slots] of [
+  [233, 26],
+  [349, 36],
+]) {
   const count = active + slots;
   test('ICE-03 native adaptive work and signed replay agree on ' + count + ' mixed body rows', async () => {
     const baseline = await followIcebergs(active, slots, 1);
@@ -36,7 +39,11 @@ for (const [active, slots] of [[233, 26], [349, 36]]) {
     assert.ok(state.ports['iceberg.waveVolume'].words.some((x) => x < 0));
     assert.ok(state.ports['iceberg.waveVolume'].words.some((x) => x > 0));
     for (const port of Object.values(state.ports)) assert.deepEqual(port.cell, expectedCell);
-    for (const [threads, shared] of [[1, true], [2, true], [4, true]]) {
+    for (const [threads, shared] of [
+      [1, true],
+      [2, true],
+      [4, true],
+    ]) {
       const result = await followIcebergs(active, slots, threads, shared);
       assert.deepEqual(result.accepted.state, state);
       assert.deepEqual(result.replay, result.accepted);

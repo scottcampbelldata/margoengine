@@ -13,7 +13,9 @@ import sharp from 'sharp';
 import { parseShot } from '../tools/shot/shot-file.mjs';
 import { shootStills } from '../tools/shot/stills.mjs';
 
-const film = JSON.parse(readFileSync(new URL('../examples/showcase-films/last-tram.shot.json', import.meta.url), 'utf8'));
+const film = JSON.parse(
+  readFileSync(new URL('../examples/showcase-films/last-tram.shot.json', import.meta.url), 'utf8'),
+);
 // At 4x MSAA, as the other films render, whatever the shot file holds.
 const file = parseShot({ ...film, shot: { ...film.shot, msaa: 4, probes: { roof: film.shot.probes.roof } } });
 // The dev server serves the repository, and the shot's page path is from its top.

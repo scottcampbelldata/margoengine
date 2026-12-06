@@ -179,7 +179,8 @@ export function attachMorphs(ctx: SceneContext, mesh: MeshBinding): MorphBinding
         // zero position and normal deltas does not move (exporters list them), so it takes no row.
         const moves = (source: number) => {
           if (source === -1) return false;
-          for (let k = 0; k < 3; k++) if (positions[source * 3 + k] || (normals && normals[source * 3 + k])) return true;
+          for (let k = 0; k < 3; k++)
+            if (positions[source * 3 + k] || (normals && normals[source * 3 + k])) return true;
           return false;
         };
         ctx.budget.work(mesh.controlPoints.length);

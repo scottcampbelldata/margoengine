@@ -18,7 +18,10 @@ test('production imports use only the selected engine workspace', (t) => {
   const owner = join(checkout, 'packages/sample');
   const put = (folder, value) => {
     mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, 'package.json'), JSON.stringify({ name:'@margoengine/sample', exports:'./index.mjs' }));
+    writeFileSync(
+      join(folder, 'package.json'),
+      JSON.stringify({ name: '@margoengine/sample', exports: './index.mjs' }),
+    );
     writeFileSync(join(folder, 'index.mjs'), 'export default ' + JSON.stringify(value));
   };
   put(owner, 'from engine');
@@ -27,7 +30,7 @@ test('production imports use only the selected engine workspace', (t) => {
   mkdirSync(scope, { recursive: true });
   const entry = join(production, 'entry.mjs');
   writeFileSync(entry, "import value from '@margoengine/sample'; console.log(value)");
-  const run = () => spawnSync(process.execPath, ['--import', pathToFileURL(loader).href, entry], { encoding:'utf8' });
+  const run = () => spawnSync(process.execPath, ['--import', pathToFileURL(loader).href, entry], { encoding: 'utf8' });
   assert.notEqual(run().status, 0);
 
   const link = join(scope, 'sample');

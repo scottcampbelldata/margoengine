@@ -22,7 +22,10 @@ test('the WebGL2 preview refuses TexturedScatter with unsupported before it touc
       () => new TexturedScatter(engine, model, placements),
       () => TexturedScatter.attach(engine, model, placements, { lod: false }),
     ])
-      assert.throws(make, (e) => e.code === 'unsupported' && e.message.includes('https://margoengine.com/errors#webgpu'));
+      assert.throws(
+        make,
+        (e) => e.code === 'unsupported' && e.message.includes('https://margoengine.com/errors#webgpu'),
+      );
     assert.equal(primitive.instances, instances, 'the model keeps its own instances');
     assert.equal(engine.hasPlugin?.('textured-scatter') ?? false, false);
   } finally {

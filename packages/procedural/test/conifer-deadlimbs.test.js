@@ -46,7 +46,10 @@ test('open: a tree grown in the open keeps its crown further down; validated', (
   const stand = coniferForm('norway-spruce', { age: 'old' }),
     edge = coniferForm('norway-spruce', { age: 'old', open: 0.5 }),
     alone = coniferForm('norway-spruce', { age: 'old', open: 1 });
-  assert.ok(alone.crownBase < edge.crownBase && edge.crownBase < stand.crownBase, `${alone.crownBase} ${edge.crownBase} ${stand.crownBase}`);
+  assert.ok(
+    alone.crownBase < edge.crownBase && edge.crownBase < stand.crownBase,
+    `${alone.crownBase} ${edge.crownBase} ${stand.crownBase}`,
+  );
   assert.ok(alone.crownWidth >= stand.crownWidth, 'a longer crown is no narrower');
   assert.throws(() => coniferForm('norway-spruce', { open: 1.5 }), RangeError);
   assert.throws(() => coniferForm('norway-spruce', { open: Number.NaN }), RangeError);

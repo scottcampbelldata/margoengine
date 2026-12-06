@@ -228,7 +228,13 @@ test('compass bearings in the right-handed world: north -Z, east +X, starboard f
     assert.ok(near([Math.sin(a), 0, Math.cos(a)], compassDirection(b)), `azimuth of ${b}`);
     const s = sunDirectionFrom(degrees(compassToAzimuth(b)), degrees(0)),
       k = Math.hypot(...s);
-    assert.ok(near(s.map((v) => v / k), compassDirection(b)), `sun frame at ${b}`);
+    assert.ok(
+      near(
+        s.map((v) => v / k),
+        compassDirection(b),
+      ),
+      `sun frame at ${b}`,
+    );
   }
   assert.equal(compassToAzimuth(141), 39);
   assert.equal(compassToAzimuth(270), 270);

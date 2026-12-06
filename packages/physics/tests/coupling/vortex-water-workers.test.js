@@ -40,7 +40,12 @@ for (const [kind, nx, nz, windStress] of [
     assert.deepEqual(Array.from(state.dryForcing), [0, 0, 0, 0, 0]);
     assert.ok(state.water.some((value, index) => index % 3 !== 0 && value !== 0));
     let ordinary;
-    for (const [threads, shared] of [[1, false], [1, true], [2, true], [4, true]]) {
+    for (const [threads, shared] of [
+      [1, false],
+      [1, true],
+      [2, true],
+      [4, true],
+    ]) {
       const actual = await followVortexWater(kind, nx, nz, threads, windStress, shared);
       assert.equal(actual.accepted.state.snapshot.hash, state.snapshot.hash);
       assert.deepEqual(actual.accepted.state, state);

@@ -115,7 +115,15 @@ async function contactTimes(ratios, law = () => (desc) => desc) {
     });
     const finish = law(material, nu);
     const body = soft.create(
-      finish(SoftBodyDesc.volume(sphere(R, 48, 24), { tier: 'cells', cellSize: (2 * R) / 8, material, density: RHO, radius: 1e-6 }))
+      finish(
+        SoftBodyDesc.volume(sphere(R, 48, 24), {
+          tier: 'cells',
+          cellSize: (2 * R) / 8,
+          material,
+          density: RHO,
+          radius: 1e-6,
+        }),
+      )
         .setGravityScale(0)
         .setCanSleep(false)
         .setLinearDamping(0)
@@ -213,10 +221,16 @@ async function landing(threads, steps, restoreAt = -1) {
     position: [0, -0.5, 0],
     colliders: { shape: 'box', halfExtents: [20, 0.5, 20], friction: 1 },
   });
-  const material = Object.assign(new CellMaterial(), { youngsModulus: 2e5, poissonRatio: 0.4998, deformationDamping: 0.01 });
+  const material = Object.assign(new CellMaterial(), {
+    youngsModulus: 2e5,
+    poissonRatio: 0.4998,
+    deformationDamping: 0.01,
+  });
   for (let k = 0; k < 4; k++)
     soft.create(
-      SoftBodyDesc.box([k * 0.9 - 1.8, 0.3 + 0.2 * k, 0], [0.4, 0.4, 0.4], [3, 3, 3], material).setSolver('vertex-block'),
+      SoftBodyDesc.box([k * 0.9 - 1.8, 0.3 + 0.2 * k, 0], [0.4, 0.4, 0.4], [3, 3, 3], material).setSolver(
+        'vertex-block',
+      ),
     );
   const hashes = [];
   let saved = null;
@@ -248,7 +262,11 @@ test('cells that hold their bulk at the particles step to the same bits on 1 and
 async function nudged(substeps, iterations, steps) {
   const physics = new Physics(null, { gravity: [0, 0, 0] });
   const soft = await SoftBodies.attach(physics, { substeps, iterations, threads: 1 });
-  const material = Object.assign(new CellMaterial(), { youngsModulus: 2e5, poissonRatio: 0.4998, deformationDamping: 0 });
+  const material = Object.assign(new CellMaterial(), {
+    youngsModulus: 2e5,
+    poissonRatio: 0.4998,
+    deformationDamping: 0,
+  });
   const body = soft.create(SoftBodyDesc.box([0, 0, 0], [0.4, 0.4, 0.4], [3, 3, 3], material).setSolver('vertex-block'));
   const [x, y, z] = body.particlePosition(0);
   body.setParticlePosition(0, [x + 0.05, y + 0.05, z + 0.05]);
@@ -277,6 +295,9 @@ test('a free nearly incompressible block nudged at a corner loses energy at any 
   ]) {
     const energies = await nudged(substeps, iterations, 60);
     assert.ok(energies.every(Number.isFinite), `${substeps} pieces of ${iterations} passes: finite`);
-    assert.ok(energies[59] < energies[0], `${substeps} pieces of ${iterations} passes: ${energies[59]} after ${energies[0]}`);
+    assert.ok(
+      energies[59] < energies[0],
+      `${substeps} pieces of ${iterations} passes: ${energies[59]} after ${energies[0]}`,
+    );
   }
 });

@@ -209,7 +209,20 @@ export interface DetailGrass {
   readonly yellow?: number;
 }
 
-const DETAIL_GRASS = ['height', 'heightVariance', 'width', 'blades', 'radius', 'lean', 'round', 'tussock', 'dry', 'tone', 'hue', 'yellow'];
+const DETAIL_GRASS = [
+  'height',
+  'heightVariance',
+  'width',
+  'blades',
+  'radius',
+  'lean',
+  'round',
+  'tussock',
+  'dry',
+  'tone',
+  'hue',
+  'yellow',
+];
 
 /** A biome as plain, JSON-serialisable data. */
 export interface BiomeDefinition {
@@ -366,8 +379,14 @@ function species(list: unknown, what: string): void {
       throw rangeError('A species stands rule needs scale 50..2000 metres and cover 0.1..1', 'biomes');
     if (
       s.lod !== undefined &&
-      !(Array.isArray(s.lod) && s.lod.length === 3 && s.lod[0] > 0 && s.lod[1] > s.lod[0] && s.lod[2] > s.lod[1] &&
-        Number.isFinite(s.lod[2]))
+      !(
+        Array.isArray(s.lod) &&
+        s.lod.length === 3 &&
+        s.lod[0] > 0 &&
+        s.lod[1] > s.lod[0] &&
+        s.lod[2] > s.lod[1] &&
+        Number.isFinite(s.lod[2])
+      )
     )
       throw rangeError('A species lod is three ascending distances in metres above 0: [near, mid, far]', 'biomes');
     if (s.fuel !== undefined && !(typeof s.fuel === 'string' && FUEL.test(s.fuel)))
@@ -432,7 +451,11 @@ export function defineBiome(definition: BiomeDefinition): BiomeDefinition {
     if (typeof g !== 'object' || g === null || Array.isArray(g))
       throw typeError(`Biome detail ${rule.id} grass must be an object of GrassShape numbers`, 'biomes');
     for (const [k, v] of Object.entries(g))
-      if (k === 'dryColor' ? !(Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)) : !DETAIL_GRASS.includes(k) || !Number.isFinite(v))
+      if (
+        k === 'dryColor'
+          ? !(Array.isArray(v) && v.length === 3 && v.every(Number.isFinite))
+          : !DETAIL_GRASS.includes(k) || !Number.isFinite(v)
+      )
         throw typeError(`Biome detail ${rule.id} grass.${k} is not a GrassShape number (or dryColor, three)`, 'biomes');
   }
   if (d.openFuel !== undefined && !(typeof d.openFuel === 'string' && FUEL.test(d.openFuel)))

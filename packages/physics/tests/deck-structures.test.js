@@ -88,7 +88,15 @@ test("J1 deck water: the edges' ledger closes, what came aboard less what went o
     ledger = { aboard: 0, overboard: 0 };
   let returned = 0;
   for (let s = 0; s < 240; s++)
-    returned += stepDeck(deck, w, [0.4, -g, 0], (_x, z) => (z < 1e-9 && s < 120 ? [0.3, 0, 1] : [0, 0, 0]), 1 / 120, undefined, ledger);
+    returned += stepDeck(
+      deck,
+      w,
+      [0.4, -g, 0],
+      (_x, z) => (z < 1e-9 && s < 120 ? [0.3, 0, 1] : [0, 0, 0]),
+      1 / 120,
+      undefined,
+      ledger,
+    );
   const on = volume(deck, w);
   assert.ok(ledger.aboard > 0.1 && ledger.overboard > 0.05, `aboard ${ledger.aboard}, overboard ${ledger.overboard}`);
   assert.ok(Math.abs(returned - ledger.aboard) <= 1e-12 * ledger.aboard, 'the step reports the same inflow');
@@ -292,7 +300,10 @@ test('J1 deck water: a long hull diving bow first, its bow 50 m down and its ste
     // cos(theta) deep along the normal. The sheet stands in the hull's frame, which still rises and turns at 3 s, so it
     // is a little shallower: measured 3 to 6 percent, most at the aft end; held within 10 percent.
     const head = -y / (1 - 2 * (q[0] * q[0] + q[2] * q[2]));
-    assert.ok(Math.abs(deck.depth[c] - head) < 0.1 * head, `x ${x}: ${deck.depth[c]} m of water under ${head} m of head`);
+    assert.ok(
+      Math.abs(deck.depth[c] - head) < 0.1 * head,
+      `x ${x}: ${deck.depth[c]} m of water under ${head} m of head`,
+    );
   }
   assert.ok(checked > 10, `${checked} cells checked`);
 });
@@ -338,7 +349,10 @@ test('J1 deck water: a hull given no deck structures runs exactly as one given a
     empty.advance(f);
   }
   assert.equal(empty.hash(), plain.hash());
-  assert.ok(plain.hull.deckSurface(plain.body.row).depth.some((h) => h > 0), 'the sea came aboard');
+  assert.ok(
+    plain.hull.deckSurface(plain.body.row).depth.some((h) => h > 0),
+    'the sea came aboard',
+  );
 });
 
 /** A box mesh with its corner ranges, wound outward (boxMesh about its own centre, moved). */
@@ -376,7 +390,10 @@ test('J1 deck water: a deck hidden under a mast in a joined mesh still takes the
   const displaced = SEA_WATER * 9.81 * 8;
   assert.ok(Math.abs(whole.force[1] - displaced - mast) < 0.01 * displaced, `${whole.force[1]} N`);
   // Some deck cells stand under the mast's top, and patches of the hidden deck stay in the rest.
-  assert.ok(deck.height.some((y) => y > 0), 'the mast top is the deck over its foot');
+  assert.ok(
+    deck.height.some((y) => y > 0),
+    'the mast top is the deck over its foot',
+  );
   assert.ok(wet.vertices.length > mesh.vertices.length, 'the hidden deck is kept');
 });
 

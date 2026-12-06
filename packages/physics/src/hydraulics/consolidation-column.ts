@@ -46,13 +46,19 @@ export function consolidationColumn(input: ConsolidationColumnInput): readonly C
     bottom = nonNegative('bottom drawdown', input.bottomDrawdown ?? 0);
   const cells = input.cells ?? 48;
   const times = input.times;
-  if (!Number.isSafeInteger(cells) || cells < 2 || cells > 4096 || times.length < 2 || times[0] !== 0 ||
+  if (
+    !Number.isSafeInteger(cells) ||
+    cells < 2 ||
+    cells > 4096 ||
+    times.length < 2 ||
+    times[0] !== 0 ||
     times.length * (cells + 1) > 4_000_000 ||
-    times.some((time, i) => !Number.isFinite(time) || (i > 0 && time <= times[i - 1]!)))
+    times.some((time, i) => !Number.isFinite(time) || (i > 0 && time <= times[i - 1]!))
+  )
     throw hydraulicsError('Use 2 to 4096 cells and a strictly increasing finite schedule starting at zero.');
   const dz = thickness / cells;
-  const multiplier = density * GRAVITY * compressibility * dz / 2;
-  if (!Number.isFinite(multiplier) || multiplier * Math.max(top, bottom) * 2 / dz > 0.1)
+  const multiplier = (density * GRAVITY * compressibility * dz) / 2;
+  if (!Number.isFinite(multiplier) || (multiplier * Math.max(top, bottom) * 2) / dz > 0.1)
     throw hydraulicsError('Prescribed load exceeds a small-strain column.');
   const profile = new Float64Array(cells + 1);
   const forward = new Float64Array(cells);
@@ -61,7 +67,8 @@ export function consolidationColumn(input: ConsolidationColumnInput): readonly C
   for (const [index, time] of times.entries()) {
     input.signal?.throwIfAborted();
     if (index > 0) {
-      const step = time - times[index - 1]!, stiffness = diffusivity * step / (dz * dz);
+      const step = time - times[index - 1]!,
+        stiffness = (diffusivity * step) / (dz * dz);
       if (!Number.isFinite(stiffness)) throw hydraulicsError('The pressure step exceeds numeric range.');
       forward[0] = 0;
       rhs[0] = top;

@@ -16,14 +16,26 @@ function tile(height, { slope = 15, curvature = 0, margin = 2, x = 0 } = {}) {
       curvature: curvature * 10000,
       treeline: margin * 100,
     };
-  return { x, z: 0, cells, resolution: 4, layer: (name) => ({ data: new Int32Array(cells * cells).fill(layers[name]) }) };
+  return {
+    x,
+    z: 0,
+    cells,
+    resolution: 4,
+    layer: (name) => ({ data: new Int32Array(cells * cells).fill(layers[name]) }),
+  };
 }
 const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length / 255;
 
 test('alps-subalpine places its species by elevation as the bands specify', () => {
   const graph = alpsSubalpineGraph({ treeline: 2250, seed: 3 }),
     at = (node, h, o) => mean(evaluateGraph(graph, node, tile(h, o)));
-  assert.deepEqual(Object.values(graph.outputs).sort(), ['high-spruce', 'larch', 'mountain-pine', 'spruce', 'stone-pine']);
+  assert.deepEqual(Object.values(graph.outputs).sort(), [
+    'high-spruce',
+    'larch',
+    'mountain-pine',
+    'spruce',
+    'stone-pine',
+  ]);
   // Montane spruce forest low, gone near the tree line.
   assert.ok(at('spruce', 1400) > 0.4);
   assert.equal(at('spruce', 2150), 0);
@@ -55,7 +67,8 @@ test('alps-subalpine: aspect through the thermal tree line, glades between clump
   // An avalanche track (a 38 degree concave gully) carries mountain pine and no upright tree.
   const track = { slope: 38, curvature: -0.02 };
   // (under 1 percent: the track's slope and curvature bands feather).
-  for (const node of ['spruce', 'high-spruce', 'larch', 'stone-pine']) assert.ok(mean(grid(node, 1900, track)) < 0.01, node);
+  for (const node of ['spruce', 'high-spruce', 'larch', 'stone-pine'])
+    assert.ok(mean(grid(node, 1900, track)) < 0.01, node);
   assert.ok(mean(grid('mountain-pine', 1900, track)) > 0.9);
   // A steep but convex rib is no track: its forest stands.
   assert.ok(mean(grid('larch', 1900, { slope: 38, curvature: 0.02 })) > 0.3);

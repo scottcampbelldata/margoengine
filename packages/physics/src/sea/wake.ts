@@ -868,20 +868,26 @@ export class WakeSolver implements Solver<WakeParams> {
       stride = options.stride ?? Math.max(1, Math.round(Math.max(nx, nz) / 64)),
       lift = options.exaggeration ?? 1;
     if (!(Number.isInteger(stride) && stride >= 1 && stride <= 64))
-      throw wakeFailure(`A wake debug stride is a whole number of cells, 1 to 64 (got ${stride}); pass one or leave it out.`);
+      throw wakeFailure(
+        `A wake debug stride is a whole number of cells, 1 to 64 (got ${stride}); pass one or leave it out.`,
+      );
     if (!(lift >= 1 && lift <= 1000))
       throw wakeFailure(`A wake debug exaggeration is 1 to 1000 (got ${lift}); pass one or leave it out.`);
     const h = regionWords(this.host.memory, this.height) as Float64Array,
       out = new LineSink(),
       point = (i: number, j: number) => [x0 + (i + 0.5) * dx, lift * h[i + nx * j]!, z0 + (j + 0.5) * dx],
       line = (i: number, j: number, k: number, l: number) => {
-        const a = point(i, j), b = point(k, l);
+        const a = point(i, j),
+          b = point(k, l);
         out.segment(a, b, a[1]! + b[1]! >= 0 ? CREST : TROUGH);
       };
     for (let j = 0; j < nz; j += stride) for (let i = 0; i + stride < nx; i += stride) line(i, j, i + stride, j);
     for (let i = 0; i < nx; i += stride) for (let j = 0; j + stride < nz; j += stride) line(i, j, i, j + stride);
     const box = (inset: number, colour: readonly [number, number, number, number]) => {
-      const a = x0 + inset, b = x0 + nx * dx - inset, c = z0 + inset, d = z0 + nz * dx - inset;
+      const a = x0 + inset,
+        b = x0 + nx * dx - inset,
+        c = z0 + inset,
+        d = z0 + nz * dx - inset;
       out.segment([a, 0, c], [b, 0, c], colour);
       out.segment([b, 0, c], [b, 0, d], colour);
       out.segment([b, 0, d], [a, 0, d], colour);

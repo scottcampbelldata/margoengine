@@ -175,7 +175,7 @@ try {
   }
   // If enough haze hides the distant solid, drawing its real depth must not reintroduce the black horizon stripe.
   for (const coverage of [0.36, 0.7, 1]) {
-    const c = await page.evaluate(v => window.check.coveredHorizon(v), coverage);
+    const c = await page.evaluate((v) => window.check.coveredHorizon(v), coverage);
     assert.equal(c.error, null);
     assert.deepEqual(c.errors, []);
     const eyeForward = norm(sub(c.target, c.eye));
@@ -183,20 +183,30 @@ try {
     const eyeUp = cross(eyeRight, eyeForward);
     let horizon = 0;
     while (eyeForward[1] + eyeUp[1] * (1 - ((horizon + 0.5) / height) * 2) * t >= 0) horizon++;
-    let bare = 0, solid = 0, clear = 0, samples = 0;
+    let bare = 0,
+      solid = 0,
+      clear = 0,
+      samples = 0;
     for (let row = horizon + 1; row <= horizon + 2; row++)
-      for (let column = width / 4; column < 3 * width / 4; column++) {
+      for (let column = width / 4; column < (3 * width) / 4; column++) {
         const channel = 4 * (row * width + column) + 1;
         bare += c.bare[channel];
         solid += c.covered[channel];
         clear += c.clear[channel];
         samples++;
       }
-    assert.ok(samples > 200 && bare > samples * .001, 'missing horizon color readback');
+    assert.ok(samples > 200 && bare > samples * 0.001, 'missing horizon color readback');
     const relief = Math.abs(solid / bare - 1);
-    assert.ok(Math.abs(clear / bare - 1) > .15, 'missing independently visible solid depth in the control');
-    console.log('covered cloudy horizon',coverage,'solids / sky fill',solid / bare,'clear / sky fill',clear / bare);
-    assert.ok(relief < .04, 'opaque grazing haze reintroduces the horizon discontinuity: ' + relief);
+    assert.ok(Math.abs(clear / bare - 1) > 0.15, 'missing independently visible solid depth in the control');
+    console.log(
+      'covered cloudy horizon',
+      coverage,
+      'solids / sky fill',
+      solid / bare,
+      'clear / sky fill',
+      clear / bare,
+    );
+    assert.ok(relief < 0.04, 'opaque grazing haze reintroduces the horizon discontinuity: ' + relief);
   }
   assert.deepEqual(pageErrors, []);
   console.log('sky fog below the horizon check passed');

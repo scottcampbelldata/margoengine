@@ -20,7 +20,7 @@ test('an outdoor sky has no workshop panels: every azimuth of a row reflects the
 
 test('the workshop panorama keeps its panels for the films shot on the set', () => {
   const map = panorama(true);
-  const row = 256 * (0.5 - 0.32 / Math.PI) | 0,
+  const row = (256 * (0.5 - 0.32 / Math.PI)) | 0,
     values = Array.from({ length: map.width }, (_, x) => at(map, x, row)[2]);
   assert.ok(Math.max(...values) > 4 * Math.min(...values));
 });

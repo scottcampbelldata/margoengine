@@ -60,9 +60,27 @@ test('the CPU reference chromaticity at the zenith is the paper zenith value', (
 // Read off the printed table of the SIGGRAPH 1999 paper; with these and the zenith values above, the fit alone puts a
 // clear sky's horizon warm (x 0.3285 at a sun 21 degrees up, turbidity 2.8, 90 degrees from the sun).
 const PAPER_DISTRIBUTION = {
-  luminance: [[0.1787, -1.463], [-0.3554, 0.4275], [-0.0227, 5.3251], [0.1206, -2.5771], [-0.067, 0.3703]],
-  x: [[-0.0193, -0.2592], [-0.0665, 0.0008], [-0.0004, 0.2125], [-0.0641, -0.8989], [-0.0033, 0.0452]],
-  y: [[-0.0167, -0.2608], [-0.095, 0.0092], [-0.0079, 0.2102], [-0.0441, -1.6537], [-0.0109, 0.0529]],
+  luminance: [
+    [0.1787, -1.463],
+    [-0.3554, 0.4275],
+    [-0.0227, 5.3251],
+    [0.1206, -2.5771],
+    [-0.067, 0.3703],
+  ],
+  x: [
+    [-0.0193, -0.2592],
+    [-0.0665, 0.0008],
+    [-0.0004, 0.2125],
+    [-0.0641, -0.8989],
+    [-0.0033, 0.0452],
+  ],
+  y: [
+    [-0.0167, -0.2608],
+    [-0.095, 0.0092],
+    [-0.0079, 0.2102],
+    [-0.0441, -1.6537],
+    [-0.0109, 0.0529],
+  ],
 };
 
 test("the sky shader's Perez distribution coefficients are the paper's, for Y, x and y", () => {

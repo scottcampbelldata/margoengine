@@ -28,29 +28,38 @@ export function memoryFigures(gpuBytes) {
 /** The ceiling a thrown or recorded failure names: `array-buffer`, `gpu-out-of-memory`, `gpu-error` or `gpu-device-lost`. */
 export function ceilingOf(error) {
   const text = `${error?.code ?? ''} ${error?.message ?? error}`;
-  if (error instanceof RangeError || /Array buffer allocation failed|Invalid typed array length/i.test(text)) return 'array-buffer';
+  if (error instanceof RangeError || /Array buffer allocation failed|Invalid typed array length/i.test(text))
+    return 'array-buffer';
   if (/out of memory|OutOfMemory|GPUOutOfMemoryError/i.test(text)) return 'gpu-out-of-memory';
   if (/gpu-device-lost/.test(text)) return 'gpu-device-lost';
   return 'gpu-error';
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { out: { type: 'string' }, 'target-gib': { type: 'string', default: '24' } } });
+  const { values } = parseArgs({
+    options: { out: { type: 'string' }, 'target-gib': { type: 'string', default: '24' } },
+  });
   if (!values.out) throw new TypeError('--out <dir> is required');
   const target = Number(values['target-gib']) * GIB,
     out = resolve(values.out);
   mkdirSync(out, { recursive: true });
   const native = await openNativeGPU();
   console.log(`native: Dawn on ${describeNative(native.info)}`);
-  const [{ Camera, Engine, Geometry, PbrMaterial }, { createHeadlessCanvas, installGPU }, { FrameDebugger }, { coniferLevels }, { coniferHero }, { heroGeometryBytes }] =
-    await Promise.all([
-      import('@margoengine/core'),
-      import('@margoengine/headless'),
-      import('@margoengine/inspector/frame'),
-      import('@margoengine/procedural/conifers'),
-      import('@margoengine/procedural/conifer-hero'),
-      import('@margoengine/biomes/conifer-stands'),
-    ]);
+  const [
+    { Camera, Engine, Geometry, PbrMaterial },
+    { createHeadlessCanvas, installGPU },
+    { FrameDebugger },
+    { coniferLevels },
+    { coniferHero },
+    { heroGeometryBytes },
+  ] = await Promise.all([
+    import('@margoengine/core'),
+    import('@margoengine/headless'),
+    import('@margoengine/inspector/frame'),
+    import('@margoengine/procedural/conifers'),
+    import('@margoengine/procedural/conifer-hero'),
+    import('@margoengine/biomes/conifer-stands'),
+  ]);
   using installed = installGPU({ gpu: native.gpu, globals: native.globals });
   const engine = await Engine.create(createHeadlessCanvas({ width: 1280, height: 720 }), { backend: 'webgpu' }),
     gpuMemory = FrameDebugger.attach(engine, { parent: null });
@@ -63,7 +72,11 @@ async function main() {
       format: 'margo-native-memory',
       version: 1,
       adapter: native.info,
-      machine: { totalMemory: totalmem(), freeMemoryAtStart: freemem(), heapLimit: getHeapStatistics().heap_size_limit },
+      machine: {
+        totalMemory: totalmem(),
+        freeMemoryAtStart: freemem(),
+        heapLimit: getHeapStatistics().heap_size_limit,
+      },
       hero: 'mountain-pine mature, lens through the crown at eye height (radius 2.5 m)',
       start: memoryFigures(0),
       steps,
@@ -98,12 +111,19 @@ async function main() {
     }
     record.ceiling = { reached: 'target', heroBytes: bytes };
   } catch (error) {
-    record.ceiling = { reached: ceilingOf(error), message: String(error?.message ?? error).slice(0, 400), atHero: heroes + 1, last: steps.at(-1) ?? null };
+    record.ceiling = {
+      reached: ceilingOf(error),
+      message: String(error?.message ?? error).slice(0, 400),
+      atHero: heroes + 1,
+      last: steps.at(-1) ?? null,
+    };
     console.log(`ceiling: ${record.ceiling.reached} building hero ${heroes + 1}: ${record.ceiling.message}`);
   }
   if (!steps.length) throw new Error(`no hero fitted: ${record.ceiling?.message}`);
   writeFileSync(join(out, 'native-memory.json'), JSON.stringify(record, null, 1) + '\n');
-  console.log(`native memory: ${heroes} heroes, ${(bytes / GIB).toFixed(2)} GiB of hero geometry; ceiling ${record.ceiling.reached}`);
+  console.log(
+    `native memory: ${heroes} heroes, ${(bytes / GIB).toFixed(2)} GiB of hero geometry; ceiling ${record.ceiling.reached}`,
+  );
   engine.dispose();
 }
 

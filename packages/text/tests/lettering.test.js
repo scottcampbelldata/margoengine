@@ -21,13 +21,17 @@ test('letterPanel lays front-facing glyphs a paint film above the panel and insi
   }
   // Every triangle winds to face outward (+z).
   for (let t = 0; t < l.indices.length; t += 3) {
-    const [a, b, c] = [l.indices[t], l.indices[t + 1], l.indices[t + 2]].map((k) => l.positions.subarray(k * 3, k * 3 + 3));
+    const [a, b, c] = [l.indices[t], l.indices[t + 1], l.indices[t + 2]].map((k) =>
+      l.positions.subarray(k * 3, k * 3 + 3),
+    );
     const cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
     assert.ok(cross >= -1e-9, 'outward winding');
   }
   // Centred: equal gaps left and right.
-  let lo = Infinity, hi = -Infinity;
-  for (let i = 0; i < l.positions.length; i += 3) (lo = Math.min(lo, l.positions[i])), (hi = Math.max(hi, l.positions[i]));
+  let lo = Infinity,
+    hi = -Infinity;
+  for (let i = 0; i < l.positions.length; i += 3)
+    (lo = Math.min(lo, l.positions[i])), (hi = Math.max(hi, l.positions[i]));
   assert.ok(Math.abs(lo + 2 - (2 - hi)) < 1e-4);
 });
 

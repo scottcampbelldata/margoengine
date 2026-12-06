@@ -4,7 +4,10 @@ import { Cleanup } from './cleanup.js';
 // Each chunk is held once, as it arrived, and the result is built with one copy (KB-LOADBYTES1). With `expected`
 // (a declared length within the budget) the bytes go straight into one buffer of that size, returned as is when the
 // stream delivers exactly that many: no copy, and never more than the file plus one chunk held.
-export async function readBytes(stream, { maxBytes, signal, label = 'Asset', output = null, expected = 0, onProgress = undefined }) {
+export async function readBytes(
+  stream,
+  { maxBytes, signal, label = 'Asset', output = null, expected = 0, onProgress = undefined },
+) {
   if (
     !Number.isSafeInteger(maxBytes) ||
     maxBytes < 0 ||

@@ -39,7 +39,10 @@ export function evaporationRates(
   initialVolume: number,
 ): EvaporationRates {
   if (typeof options !== 'object' || options === null)
-    throw new MargoError('unsupported', 'Oil evaporation requires a settings object. Supply exposure or Fingas options.');
+    throw new MargoError(
+      'unsupported',
+      'Oil evaporation requires a settings object. Supply exposure or Fingas options.',
+    );
   if ('model' in options) {
     const { model, temperature, distilledMassFractionAt180C } = options;
     if (

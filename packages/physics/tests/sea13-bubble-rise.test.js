@@ -45,21 +45,25 @@ function publishedSpeed(diameter, nu) {
 function measuredLimit({ nu, observations }) {
   const residuals = observations.map(({ diameter, velocity }) => publishedSpeed(diameter, nu) - velocity);
   const average = mean(residuals);
-  const scatter = Math.sqrt(rms(residuals.map((v) => v - average)) ** 2 * residuals.length / (residuals.length - 1));
+  const scatter = Math.sqrt((rms(residuals.map((v) => v - average)) ** 2 * residuals.length) / (residuals.length - 1));
   // Partly overlapping marker centres are uncertain to about 3 pixels. Propagate this
   // in both chart axes, separately from the spread of the measured velocity residuals.
   const diameterError = (3 * 0.0008) / 1068;
   const velocityError = (3 * 0.2) / (761 - 72);
   const diameterEffect = Math.max(
     ...observations.map(
-      ({ diameter }) => (publishedSpeed(diameter + diameterError, nu) - publishedSpeed(diameter - diameterError, nu)) / 2,
+      ({ diameter }) =>
+        (publishedSpeed(diameter + diameterError, nu) - publishedSpeed(diameter - diameterError, nu)) / 2,
     ),
   );
   return rms(residuals) + Math.hypot(scatter, velocityError, diameterEffect);
 }
 
 test('SEA-13 terminal rise matches independently imaged immobile air bubbles', () => {
-  assert.deepEqual(groups.map((g) => g.observations.length), [4, 7]);
+  assert.deepEqual(
+    groups.map((g) => g.observations.length),
+    [4, 7],
+  );
   for (const [index, group] of groups.entries()) {
     const { observations, nu } = group;
     const error = rms(observations.map(({ diameter, velocity }) => riseSpeed(diameter / 2, gravity, nu) - velocity));
@@ -73,25 +77,27 @@ test('SEA-13 world bubble parcels rise at the measured immobile-interface speeds
   // (1.050 mm²/s). The first liquid's viscosity cannot be chosen through this solver entry.
   const group = groups[1];
   assert.ok(Math.abs(group.nu - SEA_VISCOSITY_KINEMATIC) < 3e-9);
-  const error = rms(group.observations.map(({ diameter, velocity }) => {
-    const radius = diameter / 2;
-    const bubbles = new BubbleSolver();
-    const world = new PhysicsWorld({ rate: { num: 120, den: 1 }, gravity: [0, -gravity, 0] }).add(bubbles, {
-      rate: 1,
-      radii: [radius, radius * 2],
-      density: group.density,
-      sources: (time) => time < 1 / 120 ? [{ position: [0, -0.2, 0], width: 0.01, depth: 0.01, rate: 1e-7 }] : [],
-    });
-    world.advance(1);
-    const initial = bubbles.parcelData();
-    assert.equal(initial.length, 2 * PARCEL_WORDS);
-    const y = initial[1];
-    world.advance(2);
-    const second = bubbles.parcelData();
-    assert.equal(second.length, initial.length);
-    const speed = (second[1] - y) * 120;
-    return speed - velocity;
-  }));
+  const error = rms(
+    group.observations.map(({ diameter, velocity }) => {
+      const radius = diameter / 2;
+      const bubbles = new BubbleSolver();
+      const world = new PhysicsWorld({ rate: { num: 120, den: 1 }, gravity: [0, -gravity, 0] }).add(bubbles, {
+        rate: 1,
+        radii: [radius, radius * 2],
+        density: group.density,
+        sources: (time) => (time < 1 / 120 ? [{ position: [0, -0.2, 0], width: 0.01, depth: 0.01, rate: 1e-7 }] : []),
+      });
+      world.advance(1);
+      const initial = bubbles.parcelData();
+      assert.equal(initial.length, 2 * PARCEL_WORDS);
+      const y = initial[1];
+      world.advance(2);
+      const second = bubbles.parcelData();
+      assert.equal(second.length, initial.length);
+      const speed = (second[1] - y) * 120;
+      return speed - velocity;
+    }),
+  );
   const limit = measuredLimit(group);
   assert.ok(error <= limit, `live parcel RMSE ${error} m/s, measured limit ${limit} m/s`);
 });

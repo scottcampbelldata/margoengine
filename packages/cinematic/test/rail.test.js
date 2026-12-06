@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { RailConsist } from '../dist/rail.js';
 import { RailRun, RailTimetable, RailTrack } from '@margoengine/physics/rail';
 
-const near = (a, b, limit, what = '') => assert.ok(Math.abs(a - b) <= limit, `${what} ${a} is not ${b} within ${limit}`);
+const near = (a, b, limit, what = '') =>
+  assert.ok(Math.abs(a - b) <= limit, `${what} ${a} is not ${b} within ${limit}`);
 const rotate = (v, q) => {
   const [x, y, z, w] = q,
     t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];
@@ -115,7 +116,9 @@ test('every wheelset of every vehicle stays on the rail tops over the whole run 
             rail = track.at(s),
             axle = rotate([1, 0, 0], w.quaternion),
             // The wheel turns about its axle, so its lowest point is down the rail normal square to the axle.
-            square = [0, 1, 2].map((n) => rail.up[n] - (rail.up[0] * axle[0] + rail.up[1] * axle[1] + rail.up[2] * axle[2]) * axle[n]),
+            square = [0, 1, 2].map(
+              (n) => rail.up[n] - (rail.up[0] * axle[0] + rail.up[1] * axle[1] + rail.up[2] * axle[2]) * axle[n],
+            ),
             down = square.map((v) => (-vehicles[k].wheelRadius * v) / Math.hypot(...square)),
             left = rotate([0.5, 0, 0], w.quaternion);
           for (const side of [1, -1]) {
@@ -140,8 +143,15 @@ test('every wheelset of every vehicle stays on the rail tops over the whole run 
 
 test('the bogies follow the wheelsets, not the body, and the local poses rebuild the world ones', () => {
   const track = new RailTrack({ points, cant }),
-    consist = new RailConsist({ track, vehicles, run: new RailRun({ start: 0, from: 60, speed: 15 }), ride: { comfort: 6, seed: 1 } }).at(18),
-    still = new RailConsist({ track, vehicles, run: new RailRun({ start: 0, from: 60, speed: 15 }), ride: null }).at(18);
+    consist = new RailConsist({
+      track,
+      vehicles,
+      run: new RailRun({ start: 0, from: 60, speed: 15 }),
+      ride: { comfort: 6, seed: 1 },
+    }).at(18),
+    still = new RailConsist({ track, vehicles, run: new RailRun({ start: 0, from: 60, speed: 15 }), ride: null }).at(
+      18,
+    );
   consist.vehicles.forEach((vehicle, k) => {
     vehicle.bogies.forEach((bogie, i) => {
       for (let n = 0; n < 3; n++) near(bogie.position[n], still.vehicles[k].bogies[i].position[n], 1e-9, 'bogie');
@@ -178,7 +188,12 @@ test('uneven point spacing gives no lurch: constant speed on a straight level tr
 });
 
 test('wheelsets turn by the distance rolled over their radius', () => {
-  const consist = new RailConsist({ track: new RailTrack({ points }), vehicles, run: new RailRun({ start: 0, from: 10, speed: 1 }), ride: null });
+  const consist = new RailConsist({
+    track: new RailTrack({ points }),
+    vehicles,
+    run: new RailRun({ start: 0, from: 10, speed: 1 }),
+    ride: null,
+  });
   const turn = (t) => {
     const q = consist.at(t).vehicles[1].wheelsets[0][0].local.quaternion;
     return 2 * Math.atan2(q[0], q[3]);
@@ -189,13 +204,36 @@ test('wheelsets turn by the distance rolled over their radius', () => {
 
 test('bad input is refused', () => {
   assert.throws(() => new RailTrack({ points: [[0, 0, 0]] }), RangeError);
-  assert.throws(() => new RailTrack({ points: [[0, 0, 0], [0, 0, 0]] }), RangeError);
+  assert.throws(
+    () =>
+      new RailTrack({
+        points: [
+          [0, 0, 0],
+          [0, 0, 0],
+        ],
+      }),
+    RangeError,
+  );
   assert.throws(() => new RailTrack({ points, cant: points.map(() => 1) }), RangeError);
   const track = new RailTrack({ points });
-  assert.throws(() => new RailConsist({ track, vehicles: [{ bogies: [0] }], run: new RailRun({ start: 0, from: 0, speed: 0 }) }), RangeError);
-  assert.throws(() => new RailConsist({ track, vehicles: [{ bogies: [-5, 5] }], run: new RailRun({ start: 0, from: 0, speed: 0 }) }), RangeError);
-  assert.throws(() => new RailConsist({ track, vehicles: [], run: new RailRun({ start: 0, from: 0, speed: 0 }) }), RangeError);
-  assert.throws(() => new RailConsist({ track, vehicles, run: { distance: () => NaN, speed: () => 0, acceleration: () => 0 } }).at(0), RangeError);
+  assert.throws(
+    () => new RailConsist({ track, vehicles: [{ bogies: [0] }], run: new RailRun({ start: 0, from: 0, speed: 0 }) }),
+    RangeError,
+  );
+  assert.throws(
+    () =>
+      new RailConsist({ track, vehicles: [{ bogies: [-5, 5] }], run: new RailRun({ start: 0, from: 0, speed: 0 }) }),
+    RangeError,
+  );
+  assert.throws(
+    () => new RailConsist({ track, vehicles: [], run: new RailRun({ start: 0, from: 0, speed: 0 }) }),
+    RangeError,
+  );
+  assert.throws(
+    () =>
+      new RailConsist({ track, vehicles, run: { distance: () => NaN, speed: () => 0, acceleration: () => 0 } }).at(0),
+    RangeError,
+  );
   assert.throws(() => track.at(Infinity), RangeError);
 });
 
@@ -214,7 +252,8 @@ const surveyed = () =>
 
 test('chainage maps to distance along the curve and back, across a survey gap and past either end', () => {
   const track = surveyed();
-  for (const i of [0, 40, 41, 150, 152, 399]) near(track.distanceAt(chainage[i]), track.distances[i], 1e-9, `point ${i}`);
+  for (const i of [0, 40, 41, 150, 152, 399])
+    near(track.distanceAt(chainage[i]), track.distances[i], 1e-9, `point ${i}`);
   // Point 40 to 41 is a 2.9 m gap in 2 m of chainage: half its chainage is half its length.
   near(track.distanceAt(81), (track.distances[40] + track.distances[41]) / 2, 1e-9, 'inside the gap');
   for (const c of [-5, 0, 81, 333.3, 798, 805]) near(track.chainageAt(track.distanceAt(c)), c, 1e-9, `round trip ${c}`);
@@ -228,7 +267,10 @@ test('structures are looked up by distance from their chainage, and cover fades 
     tunnel = track.structureAt(track.distanceAt(450));
   assert.deepEqual([tunnel.type, tunnel.from, tunnel.to], ['tunnel', 400, 500]);
   near(tunnel.start, track.distanceAt(400), 1e-12, 'start');
-  assert.deepEqual(track.structures.map((s) => s.type), ['viaduct', 'tunnel', 'station']);
+  assert.deepEqual(
+    track.structures.map((s) => s.type),
+    ['viaduct', 'tunnel', 'station'],
+  );
   assert.equal(track.structureAt(track.distanceAt(730)).type, 'station');
   assert.equal(track.structureAt(track.distanceAt(300)), null);
   assert.equal(track.structureAt(track.distanceAt(450), 'viaduct'), null);
@@ -268,7 +310,8 @@ test('a run brakes with no step in acceleration and its distance is the integral
   near(run.distance(130), 3378 + 24 + 60, 1e-9, 'stands');
   const h = 1e-4,
     accel = (t) => (run.speed(t + 1e-6) - run.speed(t - 1e-6)) / 2e-6;
-  for (const t of [100.5, 102, 107, 112, 115]) near((run.distance(t + h) - run.distance(t - h)) / (2 * h), run.speed(t), 1e-6, `v at ${t}`);
+  for (const t of [100.5, 102, 107, 112, 115])
+    near((run.distance(t + h) - run.distance(t - h)) / (2 * h), run.speed(t), 1e-6, `v at ${t}`);
   near(accel(102), 0, 1e-6, 'eases in');
   near(accel(112), 0, 1e-6, 'eases out');
   near(accel(107), (-1.5 * 12) / 10, 1e-6, 'peak deceleration 1.5 by / over');
@@ -332,11 +375,16 @@ test('one query by time: the train, every part with its velocity and acceleratio
   near(Math.hypot(...body.velocity), 12, 1e-9, 'speed');
 });
 
-test('the ride reads the run: a braking body feels the run\'s deceleration, and a coasting one none', () => {
+test("the ride reads the run: a braking body feels the run's deceleration, and a coasting one none", () => {
   const straight = [];
   for (let i = 0; i < 400; i++) straight.push([0, 500, 2 * i]);
   const run = new RailRun({ start: 0, from: 100, speed: 15, changes: [{ at: 10, over: 10, by: -15 }] }),
-    consist = new RailConsist({ track: new RailTrack({ points: straight }), vehicles, run, ride: { rider: 'seated', comfort: 0 } });
+    consist = new RailConsist({
+      track: new RailTrack({ points: straight }),
+      vehicles,
+      run,
+      ride: { rider: 'seated', comfort: 0 },
+    });
   consist.at(5);
   near(consist.vehicles[1].felt[2], 0, 1e-9, 'coasting: nothing slides');
   consist.at(15);
@@ -351,7 +399,8 @@ test('designed cant balances a curve at its speed: no lateral push and a plumb c
     canted = new RailTrack({ points, designCant: { speed: v } }),
     flat = new RailTrack({ points }),
     run = new RailRun({ start: 0, from: 260, speed: v }),
-    sample = (track) => new RailConsist({ track, vehicles, run, ride: { rider: 'seated', comfort: 0 } }).at(14).vehicles[1];
+    sample = (track) =>
+      new RailConsist({ track, vehicles, run, ride: { rider: 'seated', comfort: 0 } }).at(14).vehicles[1];
   const balanced = sample(canted),
     unbalanced = sample(flat),
     // Equilibrium cant: atan(v^2 / (g R)) = 0.0822 rad, under EN 13803's 0.107 limit.
@@ -367,16 +416,32 @@ test('designed cant balances a curve at its speed: no lateral push and a plumb c
   near(unbalanced.lateral, ((v * v) / 150) * 1.225, 0.03, 'flat curve');
   assert.ok(Math.abs(Math.atan2(unbalanced.felt[0], -unbalanced.felt[1])) > 0.07);
   // A limit caps it: at 20 m/s the curve wants 0.265 rad.
-  near(new RailTrack({ points, designCant: { speed: 20, max: 0.095 } }).at(500).right[1], -Math.sin(0.095), 1e-6, 'capped');
+  near(
+    new RailTrack({ points, designCant: { speed: 20, max: 0.095 } }).at(500).right[1],
+    -Math.sin(0.095),
+    1e-6,
+    'capped',
+  );
   assert.throws(() => new RailTrack({ points, designCant: { speed: -1 } }), RangeError);
 });
 
 test('stands lists where a run and a timetable stand still', () => {
-  const arrive = new RailRun({ start: 100, from: 0, speed: 12, changes: [{ at: 102, over: 10, by: -12 }, { at: 158, over: 22, by: 11 }] });
+  const arrive = new RailRun({
+    start: 100,
+    from: 0,
+    speed: 12,
+    changes: [
+      { at: 102, over: 10, by: -12 },
+      { at: 158, over: 22, by: 11 },
+    ],
+  });
   assert.deepEqual(arrive.stands(), [{ from: 112, to: 158 }]);
   const parked = new RailRun({ start: 1000, from: 0, speed: 0 });
   assert.deepEqual(parked.stands(), [{ from: 1000, to: Infinity }]);
-  assert.deepEqual(new RailTimetable([arrive, parked]).stands(), [{ from: 112, to: 158 }, { from: 1000, to: Infinity }]);
+  assert.deepEqual(new RailTimetable([arrive, parked]).stands(), [
+    { from: 112, to: 158 },
+    { from: 1000, to: Infinity },
+  ]);
   near(arrive.acceleration(107), -1.8, 1e-12, 'mid-brake');
   assert.equal(new RailTimetable([arrive]).start, 100);
 });
@@ -405,9 +470,17 @@ test('R-c: a consist posed from the rail solver bake: bodies carry the solved ro
   );
   const run = new RailRun({ start: 0, from: 60, speed: 10, changes: [{ at: 0.5, over: 3, by: -4 }] });
   // The example car with 8 kN m of brake on each axle, enough for the stop on dry rail.
-  const bogies = RAIL_EXAMPLE_CAR.bogies.map((b) => ({ ...b, axles: b.axles.map((a) => ({ ...a, brakeTorque: 8000 })) }));
+  const bogies = RAIL_EXAMPLE_CAR.bogies.map((b) => ({
+    ...b,
+    axles: b.axles.map((a) => ({ ...a, brakeTorque: 8000 })),
+  }));
   const cars = [60, 45].map((distance) => ({ ...RAIL_EXAMPLE_CAR, bogies, track, distance }));
-  const bake = await loadRailBake({ cars, couplers: [{ front: 0, rear: 1, restDistance: 15 }], timetable: run, end: 4 });
+  const bake = await loadRailBake({
+    cars,
+    couplers: [{ front: 0, rear: 1, restDistance: 15 }],
+    timetable: run,
+    end: 4,
+  });
   const consist = new RailConsist({ bake });
   assert.throws(() => new RailConsist({ bake, run }), /pass no vehicles, run or ride/);
   for (const t of [0.5, 2, 3.7]) {
@@ -438,12 +511,16 @@ test('TrackCamera stands beside the line in its level frame, paces a train by ti
   const track = new RailTrack({ points, cant });
   // Beside the line on the 150 m curve (canted 0.05 rad): 4 m to its right and 1.7 m up, square to the flattened
   // forward direction, never tipped by the cant.
-  const d = 400, f = track.at(d), flat = Math.hypot(f.forward[0], f.forward[2]);
+  const d = 400,
+    f = track.at(d),
+    flat = Math.hypot(f.forward[0], f.forward[2]);
   const right = [-f.forward[2] / flat, 0, f.forward[0] / flat];
   const aim = (t) => track.at(100 + 5 * t).position;
   const side = new TrackCamera({ track, at: d, offset: [4, 1.7, 0], aim });
   side.at(3);
-  [0, 1, 2].forEach((i) => near(side.position[i], f.position[i] + 4 * right[i] + (i === 1 ? 1.7 : 0), 1e-9, `position ${i}`));
+  [0, 1, 2].forEach((i) =>
+    near(side.position[i], f.position[i] + 4 * right[i] + (i === 1 ? 1.7 : 0), 1e-9, `position ${i}`),
+  );
   assert.deepEqual(Array.from(side.target), Array.from(aim(3)));
   // Right of travel: the cross product of forward and up (+x is the left of a vehicle facing +z).
   near(right[0] * f.forward[2] - right[2] * f.forward[0], -flat, 1e-9, 'right of forward');
@@ -456,9 +533,22 @@ test('TrackCamera stands beside the line in its level frame, paces a train by ti
   assert.equal(pace.apply(pose, 7), pose);
   assert.deepEqual(Array.from(pose.position), first);
   // The ground keeps it at least its clearance up; off the track, a bad offset or aim fails.
-  const low = new TrackCamera({ track, at: d, offset: [4, 0, 0], aim, ground: () => f.position[1] + 10, clearance: 2 }).at(0);
+  const low = new TrackCamera({
+    track,
+    at: d,
+    offset: [4, 0, 0],
+    aim,
+    ground: () => f.position[1] + 10,
+    clearance: 2,
+  }).at(0);
   near(low.position[1], f.position[1] + 12, 1e-9, 'clearance');
-  assert.throws(() => new TrackCamera({ track, at: track.length + 1, offset: [0, 1, 0], aim }).at(0), /keep it on the track/);
+  assert.throws(
+    () => new TrackCamera({ track, at: track.length + 1, offset: [0, 1, 0], aim }).at(0),
+    /keep it on the track/,
+  );
   assert.throws(() => new TrackCamera({ track, at: 0, offset: [0, 1], aim }), /Invalid track camera/);
-  assert.throws(() => new TrackCamera({ track, at: 0, offset: [0, 1, 0], aim: () => [NaN, 0, 0] }).at(0), /finite world point/);
+  assert.throws(
+    () => new TrackCamera({ track, at: 0, offset: [0, 1, 0], aim: () => [NaN, 0, 0] }).at(0),
+    /finite world point/,
+  );
 });

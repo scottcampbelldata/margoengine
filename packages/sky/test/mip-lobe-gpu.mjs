@@ -42,7 +42,11 @@ const map = device.createTexture({
   size: [64, 32],
   format: 'rgba16float',
   mipLevelCount: 4,
-  usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
+  usage:
+    GPUTextureUsage.TEXTURE_BINDING |
+    GPUTextureUsage.STORAGE_BINDING |
+    GPUTextureUsage.COPY_DST |
+    GPUTextureUsage.COPY_SRC,
 });
 // One lit texel at (32, 15), next to the equator. float16 1.0 = 0x3c00.
 const top = new Uint16Array(64 * 32 * 4);
@@ -72,7 +76,10 @@ for (let i = 1; i <= 3; i++) {
 }
 pass.end();
 for (let i = 1; i <= 3; i++) {
-  const buffer = device.createBuffer({ size: 256 * sizes[i][1], usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  const buffer = device.createBuffer({
+    size: 256 * sizes[i][1],
+    usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+  });
   encoder.copyTextureToBuffer({ texture: map, mipLevel: i }, { buffer, bytesPerRow: 256 }, sizes[i]);
   reads.push(buffer);
 }
@@ -102,8 +109,13 @@ for (let i = 1; i <= 3; i++) {
   buffer.unmap();
   const measured = Math.sqrt(second / sum) * (180 / Math.PI),
     expected = lobe(i / 3) * (180 / Math.PI);
-  console.log(`level ${i} (roughness ${(i / 3).toFixed(3)}): kernel ${measured.toFixed(1)} deg RMS, GGX lobe ${expected.toFixed(1)}`);
-  assert.ok(Math.abs(measured / expected - 1) < 0.15, `level ${i} blurs as its lobe (${measured.toFixed(1)} vs ${expected.toFixed(1)} deg)`);
+  console.log(
+    `level ${i} (roughness ${(i / 3).toFixed(3)}): kernel ${measured.toFixed(1)} deg RMS, GGX lobe ${expected.toFixed(1)}`,
+  );
+  assert.ok(
+    Math.abs(measured / expected - 1) < 0.15,
+    `level ${i} blurs as its lobe (${measured.toFixed(1)} vs ${expected.toFixed(1)} deg)`,
+  );
 }
 device.destroy();
 console.log('mip-lobe-gpu: every level blurs as far as its GGX lobe');

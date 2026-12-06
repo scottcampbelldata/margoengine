@@ -2320,7 +2320,11 @@ export class FireFront implements EnginePlugin {
       fo.slope = f.slope;
       // A building's flames stand on the ground under its lot as a front's do: on its centre's height alone a lot on a
       // slope buried their foot uphill and floated it downhill, its foot showing past a rise as a strip (town-street).
-      fo.relief = this.reliefOf(f, share, (fo.relief as Float32Array | undefined) ?? new Float32Array(RELIEF_POINTS ** 2));
+      fo.relief = this.reliefOf(
+        f,
+        share,
+        (fo.relief as Float32Array | undefined) ?? new Float32Array(RELIEF_POINTS ** 2),
+      );
       // Burning crowns draw as torching trees (the flame's `crowns` tree spacing) unless the scene set its own spacing.
       if (f.kind === 'front') fo.crowns = this.options.flame?.crowns ?? (f.crown >= 0.25 ? CROWN_SPACING : 0);
       this.windAt(f.x, f.z, this.midflame);

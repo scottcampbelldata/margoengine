@@ -3369,7 +3369,10 @@ export class PBRModel implements EnginePlugin {
     retire(device, r.packedBase);
     r.packedBase = undefined;
     const baseSources: BaseTextureSource[] = [];
-    const maxAnisotropy = Math.max(assetAnisotropy.get(this.asset) ?? 1, materialAnisotropy.get(r.primitive.material) ?? 1);
+    const maxAnisotropy = Math.max(
+      assetAnisotropy.get(this.asset) ?? 1,
+      materialAnisotropy.get(r.primitive.material) ?? 1,
+    );
     const m = r.primitive.material,
       floats =
         !(r.primitive.extension ?? m.extension)?.replacesPhysical && (m.extendedFrame || m.physical || m.ext?.[0])
@@ -3958,7 +3961,9 @@ export class PBRModel implements EnginePlugin {
    * @throws MargoError when disposed; RangeError for a foreign primitive, repeated primitive, invalid material index, or
    * a material object whose maps read a UV set the primitive was not loaded with.
    */
-  setPrimitiveMaterials(changes: readonly { primitive: PBRPrimitive; material: number | PBRMaterial | undefined }[]): void {
+  setPrimitiveMaterials(
+    changes: readonly { primitive: PBRPrimitive; material: number | PBRMaterial | undefined }[],
+  ): void {
     if (this.disposed)
       throw margoError('disposed', 'The model is disposed; load a new model before changing materials.');
     const seen = new Set<PBRPrimitive>(),
@@ -3983,7 +3988,9 @@ export class PBRModel implements EnginePlugin {
           ? (this.defaults.get(p) ?? p.material)
           : fit(this.asset, p.definition, this.materials[index], !!p.topology, index, this.warnings));
       if (given && !p.uvs && m.maps.some((map) => map && (map.texCoord ?? 0) > 1))
-        throw new RangeError('A material object may read TEXCOORD_2 or 3 only on a primitive loaded with them; pass a material index');
+        throw new RangeError(
+          'A material object may read TEXCOORD_2 or 3 only on a primitive loaded with them; pass a material index',
+        );
       const uvs =
         !p.uvs && m.maps.some((map) => map && (map.texCoord ?? 0) > 1)
           ? p.part
@@ -4028,7 +4035,9 @@ export class PBRModel implements EnginePlugin {
       throw margoError('disposed', 'The model is disposed; load a new model before changing its materials.');
     const index = ['OPAQUE', 'MASK', 'BLEND'].indexOf(mode);
     if (!this.primitives.some((p) => p.material === material))
-      throw new RangeError('setAlphaMode needs a material one of this model\'s primitives draws with; pick it from model.primitives');
+      throw new RangeError(
+        "setAlphaMode needs a material one of this model's primitives draws with; pick it from model.primitives",
+      );
     if (index < 0) throw new RangeError("setAlphaMode mode must be 'OPAQUE', 'MASK' or 'BLEND'");
     if (mode === 'MASK' && !(cutoff >= 0 && cutoff <= 1))
       throw new RangeError('setAlphaMode cutoff must be from 0 to 1; pass 0.5 for the glTF default');
@@ -4054,7 +4063,9 @@ export class PBRModel implements EnginePlugin {
     if (this.disposed)
       throw margoError('disposed', 'The model is disposed; load a new model before changing its materials.');
     if (!this.primitives.some((p) => p.material === material))
-      throw new RangeError("setAnisotropy needs a material one of this model's primitives draws with; pick it from model.primitives");
+      throw new RangeError(
+        "setAnisotropy needs a material one of this model's primitives draws with; pick it from model.primitives",
+      );
     materialAnisotropy.set(material, checkMaxAnisotropy(maxAnisotropy));
     const device = this.engine.gpu;
     if (device) for (const r of this.resources) if (r.primitive.material === material) this.bindMaterial(r, device);
@@ -4096,7 +4107,9 @@ export class PBRModel implements EnginePlugin {
         record.alpha = m.base[3];
       }
       record.tint =
-        ghost > 0 ? [1 - ghost, 1 - ghost, 1 - ghost] : (m.tint ?? [0, 1, 2].map((k) => 1 - m.base[3] * (1 - m.base[k])));
+        ghost > 0
+          ? [1 - ghost, 1 - ghost, 1 - ghost]
+          : (m.tint ?? [0, 1, 2].map((k) => 1 - m.base[3] * (1 - m.base[k])));
       out.push(record);
     }
     return out;
@@ -6331,7 +6344,11 @@ export function parseGLTF(
   buffers: Array<ArrayBuffer | ArrayBufferView> = [],
   images: readonly GLTFImage[] = [],
   decoders: Pick<GLTFDecoderHooks, 'instancing' | 'materials' | 'meshopt' | 'transmission'> = {},
-  { maxNodes, maxPartVertices, maxAnisotropy }: Pick<AssetOptions, 'maxNodes' | 'maxPartVertices' | 'maxAnisotropy'> = {},
+  {
+    maxNodes,
+    maxPartVertices,
+    maxAnisotropy,
+  }: Pick<AssetOptions, 'maxNodes' | 'maxPartVertices' | 'maxAnisotropy'> = {},
 ): PBRModel {
   let model: PBRModel | undefined;
   try {
@@ -6376,9 +6393,13 @@ export function parsePreparedPBR(
     asset.partVertices = partVertices;
     // Keep referenced collision geometry available to the physics reader without adding it to the draw list.
     for (const node of doc.nodes ?? []) {
-      const parts = (node.extensions?.KHR_physics_rigid_bodies as {
-        collider?: { extras?: { margo?: { convexParts?: unknown } } };
-      } | undefined)?.collider?.extras?.margo?.convexParts;
+      const parts = (
+        node.extensions?.KHR_physics_rigid_bodies as
+          | {
+              collider?: { extras?: { margo?: { convexParts?: unknown } } };
+            }
+          | undefined
+      )?.collider?.extras?.margo?.convexParts;
       if (!Array.isArray(parts) || parts.length > 1024) continue;
       for (const index of new Set(parts)) {
         if (!Number.isSafeInteger(index) || index < 0) continue;
@@ -6387,7 +6408,7 @@ export function parsePreparedPBR(
         for (const [i, primitive] of mesh.primitives.entries()) {
           if (packed.has(primitive)) continue;
           const given = geometry[index][i];
-          const cells = Array.isArray(given) ? given as readonly PreparedGeometry[] : [given as PreparedGeometry];
+          const cells = Array.isArray(given) ? (given as readonly PreparedGeometry[]) : [given as PreparedGeometry];
           for (const cell of cells) validatePreparedGeometry(cell);
           packed.set(primitive, cells);
         }
@@ -6472,7 +6493,9 @@ export async function parseGLTFAsync(
     );
   }
   const buffers = buffersOrOptions;
-  return inCallOrder(instance, options.signal, (turn) => parsePositional(instance, input, buffers, images, options, scope, turn));
+  return inCallOrder(instance, options.signal, (turn) =>
+    parsePositional(instance, input, buffers, images, options, scope, turn),
+  );
 }
 /** `parseGLTFAsync`'s positional buffers/images overload, in its call-order turn. */
 async function parsePositional(

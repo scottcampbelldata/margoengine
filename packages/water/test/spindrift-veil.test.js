@@ -34,7 +34,9 @@ test('a veil stretches along the wind as its shear spreads it, more near the sea
   assert.equal(spindriftVeilStretch(24, 0.2, 3), spindriftVeilStretch(24, 1, 3), 'the height is floored at 1 m');
   assert.ok(spindriftVeilStretch(40, 2, 3) > spindriftVeilStretch(24, 2, 3));
   // The drag coefficient saturates at 2.5e-3 past about 26 m/s.
-  assert.ok(Math.abs(spindriftVeilStretch(50, 2, 1) - Math.sqrt(1 + ((Math.sqrt(2.5e-3) * 50) / 0.8) ** 2 / 3)) < 1e-12);
+  assert.ok(
+    Math.abs(spindriftVeilStretch(50, 2, 1) - Math.sqrt(1 + ((Math.sqrt(2.5e-3) * 50) / 0.8) ** 2 / 3)) < 1e-12,
+  );
 });
 
 test('the spray shader draws the zero-rim profile and the wind-stretched veil', () => {

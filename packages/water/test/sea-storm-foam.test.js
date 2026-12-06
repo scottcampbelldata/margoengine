@@ -87,7 +87,7 @@ test('the roller is a band of the first SEA_ROLLER_TIME of the foam, on the forw
   assert.ok(a / b > 0.04 && a / b < 0.25, `stage A to stage B ${a / b}`);
 });
 
-test('Spindrift breaks on Water\'s calibrated threshold', () => {
+test("Spindrift breaks on Water's calibrated threshold", () => {
   const rows = new Float64Array(STORM.length * 4);
   seaOf(STORM).waveComponents(0, rows);
   let variance = 0.025 ** 2;
@@ -100,7 +100,11 @@ test('Spindrift breaks on Water\'s calibrated threshold', () => {
   // A single steep wave (ak 0.3) never passes Water's threshold (its slope sum peaks at 1.9 standard deviations), so
   // Water draws no caps on it and Spindrift must throw no spray; at mix(0.42, 0.16, 0.9) = 0.186 it threw spray off every crest.
   const k = (2 * Math.PI) / 60;
-  const lone = new Spindrift({ sea: seaOf([[-k, 0, 0.3 / k, 0]]), wind: { speed: 28, direction: [-1, 0] }, whitecaps: 0.9 });
+  const lone = new Spindrift({
+    sea: seaOf([[-k, 0, 0.3 / k, 0]]),
+    wind: { speed: 28, direction: [-1, 0] },
+    whitecaps: 0.9,
+  });
   const storm = new Spindrift({ sea: seaOf(STORM), wind: { speed: 28, direction: [-1, 0] }, whitecaps: 0.9 });
   let loneDrops = 0,
     stormDrops = 0;
@@ -113,5 +117,5 @@ test('Spindrift breaks on Water\'s calibrated threshold', () => {
     }
   }
   assert.equal(loneDrops, 0, 'spray off a wave Water draws unbroken');
-  assert.ok(stormDrops > 0, 'the storm sea\'s breaking crests throw spray');
+  assert.ok(stormDrops > 0, "the storm sea's breaking crests throw spray");
 });

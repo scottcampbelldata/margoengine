@@ -20,7 +20,17 @@ export const PAGE_HOOKS = Object.freeze({
  * A shot file (margo-cutscene with its margo-shot header) for `seconds` of the page at `path` with `query`.
  * @param {{ id: string, path: string, query?: object, seconds: number, draft?: boolean, warmup?: number, seed?: number, fps?: number, hooks?: object }} options
  */
-export function pageShotFile({ id, path, query = {}, seconds, draft = false, warmup = 8, seed = 1, fps = 24, hooks = PAGE_HOOKS }) {
+export function pageShotFile({
+  id,
+  path,
+  query = {},
+  seconds,
+  draft = false,
+  warmup = 8,
+  seed = 1,
+  fps = 24,
+  hooks = PAGE_HOOKS,
+}) {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(id ?? '')) throw new TypeError(`id must be a lower-case name, not ${id}`);
   if (!(seconds > 0)) throw new RangeError(`seconds must be above 0, not ${seconds}`);
   if (typeof path !== 'string' || !path) throw new TypeError('path must name the page, from the repository root');
@@ -54,7 +64,10 @@ export function pageShotFile({ id, path, query = {}, seconds, draft = false, war
 }
 
 /** Writes `shot` to `<folder>/<id>.shot.json` and renders it with tools/shot/cli.mjs and `args`; resolves its exit code. */
-export function renderPageShot(shot, { folder = 'test-results/page-shots', args = [], cwd = resolve(import.meta.dirname, '../..') } = {}) {
+export function renderPageShot(
+  shot,
+  { folder = 'test-results/page-shots', args = [], cwd = resolve(import.meta.dirname, '../..') } = {},
+) {
   mkdirSync(join(cwd, folder), { recursive: true });
   const file = join(folder, `${shot.shot.id}.shot.json`);
   writeFileSync(join(cwd, file), JSON.stringify(shot, null, 2) + '\n');

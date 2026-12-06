@@ -16,16 +16,28 @@ const raw = (g) => new Uint16Array(readFileSync(join(folder, g.file)).buffer.sli
 
 // ---- the film's former sampler (last-train.js before 2026-12-01 23:00)
 function oldGrid(g) {
-  const r = raw(g), heights = new Float32Array(r.length);
+  const r = raw(g),
+    heights = new Float32Array(r.length);
   for (let i = 0; i < r.length; i++) heights[i] = 500 + r[i] / 16;
   const { width, height, spacing, origin } = g;
   return {
-    inside: (x, z) => x >= origin[0] && z >= origin[1] && x <= origin[0] + (width - 1) * spacing && z <= origin[1] + (height - 1) * spacing,
+    inside: (x, z) =>
+      x >= origin[0] &&
+      z >= origin[1] &&
+      x <= origin[0] + (width - 1) * spacing &&
+      z <= origin[1] + (height - 1) * spacing,
     sample(x, z) {
       const fx = Math.min(Math.max((x - origin[0]) / spacing, 0), width - 1.000001);
       const fz = Math.min(Math.max((z - origin[1]) / spacing, 0), height - 1.000001);
-      const i = Math.floor(fx), j = Math.floor(fz), s = fx - i, t = fz - j, k = j * width + i;
-      return (heights[k] * (1 - s) + heights[k + 1] * s) * (1 - t) + (heights[k + width] * (1 - s) + heights[k + width + 1] * s) * t;
+      const i = Math.floor(fx),
+        j = Math.floor(fz),
+        s = fx - i,
+        t = fz - j,
+        k = j * width + i;
+      return (
+        (heights[k] * (1 - s) + heights[k + 1] * s) * (1 - t) +
+        (heights[k + width] * (1 - s) + heights[k + width + 1] * s) * t
+      );
     },
   };
 }
@@ -41,7 +53,8 @@ function oldWeights(heights, n, spacing) {
       const k = j * n + i;
       const dx = (heights[j * n + Math.min(n - 1, i + 1)] - heights[j * n + Math.max(0, i - 1)]) / (2 * spacing);
       const dz = (heights[Math.min(n - 1, j + 1) * n + i] - heights[Math.max(0, j - 1) * n + i]) / (2 * spacing);
-      const ny = 1 / Math.hypot(dx, 1, dz), slope = 1 - ny;
+      const ny = 1 / Math.hypot(dx, 1, dz),
+        slope = 1 - ny;
       const north = (dz * ny) / Math.max(1e-6, Math.hypot(dx, dz) * ny + 1e-6);
       const h = heights[k] + 260 * north * Math.min(1, Math.hypot(dx, dz) * 3);
       const rock = smoothstep(0.32, 0.5, slope);
@@ -59,34 +72,63 @@ function oldWeights(heights, n, spacing) {
 
 const names = ['corridor', 'near', 'mid', 'far'].filter((n) => info.grids[n]);
 const old = names.map((n) => oldGrid(info.grids[n]));
-const oldHeight = (x, z) => (old.find((g, i) => i === old.length - 1 || g.inside(x, z))).sample(x, z);
+const oldHeight = (x, z) => old.find((g, i) => i === old.length - 1 || g.inside(x, z)).sample(x, z);
 const engine = nestedHeightField(
   names.map((n) => {
     const g = info.grids[n];
-    return gridHeightField({ width: g.width, height: g.height, heights: raw(g), exaggeration: 1 / 16, base: 500, size: [(g.width - 1) * g.spacing, (g.height - 1) * g.spacing], origin: g.origin });
+    return gridHeightField({
+      width: g.width,
+      height: g.height,
+      heights: raw(g),
+      exaggeration: 1 / 16,
+      base: 500,
+      size: [(g.width - 1) * g.spacing, (g.height - 1) * g.spacing],
+      origin: g.origin,
+    });
   }),
 );
 
-let heightWorst = 0, interior = 0, edges = 0, texels = 0, byteWorst = 0, wrapped = 0;
-const tiles = Number(arg('tiles', '4')), origin = info.grids.near.origin, n = 1024, size = 512, spacing = size / n;
+let heightWorst = 0,
+  interior = 0,
+  edges = 0,
+  texels = 0,
+  byteWorst = 0,
+  wrapped = 0;
+const tiles = Number(arg('tiles', '4')),
+  origin = info.grids.near.origin,
+  n = 1024,
+  size = 512,
+  spacing = size / n;
 for (let t = 0; t < tiles; t++) {
   // Tiles along the line's corridor and beyond it: (2, 4), (3, 4), (5, 2) and (1, 6) of the near square's 512 m lattice.
-  const [tx, tz] = [[2, 4], [3, 4], [5, 2], [1, 6]][t % 4];
-  const a = new Float32Array(n * n), b = new Float32Array(n * n);
+  const [tx, tz] = [
+    [2, 4],
+    [3, 4],
+    [5, 2],
+    [1, 6],
+  ][t % 4];
+  const a = new Float32Array(n * n),
+    b = new Float32Array(n * n);
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
-      const x = origin[0] + tx * size + i * spacing, z = origin[1] + tz * size + j * spacing, k = j * n + i;
+      const x = origin[0] + tx * size + i * spacing,
+        z = origin[1] + tz * size + j * spacing,
+        k = j * n + i;
       a[k] = oldHeight(x, z);
       b[k] = engine(x, z);
       heightWorst = Math.max(heightWorst, Math.abs(a[k] - b[k]));
     }
-  const was = oldWeights(a, n, spacing), [now, floor] = alpineGroundWeights({ width: n, height: n, heights: b, spacing, ...GROUND });
+  const was = oldWeights(a, n, spacing),
+    [now, floor] = alpineGroundWeights({ width: n, height: n, heights: b, spacing, ...GROUND });
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
-      const k = j * n + i, edge = i === 0 || j === 0 || i === n - 1 || j === n - 1;
+      const k = j * n + i,
+        edge = i === 0 || j === 0 || i === n - 1 || j === n - 1;
       let differs = floor[k * 4] !== 0;
       const wraps = was[k * 4] + was[k * 4 + 1] + was[k * 4 + 2] > 255;
-      for (let c = 0; c < 4; c++) (differs ||= was[k * 4 + c] !== now[k * 4 + c]), edge || wraps || (byteWorst = Math.max(byteWorst, Math.abs(was[k * 4 + c] - now[k * 4 + c])));
+      for (let c = 0; c < 4; c++)
+        (differs ||= was[k * 4 + c] !== now[k * 4 + c]),
+          edge || wraps || (byteWorst = Math.max(byteWorst, Math.abs(was[k * 4 + c] - now[k * 4 + c])));
       texels++;
       // The former code wrote 255 - (more than 255) into the snow byte, which wrapped to a full snow weight.
       const wrap = was[k * 4] + was[k * 4 + 1] + was[k * 4 + 2] > 255;
@@ -95,5 +137,7 @@ for (let t = 0; t < tiles; t++) {
     }
 }
 console.log(`heights: ${tiles} tiles of ${n * n} samples, largest difference ${heightWorst} m`);
-console.log(`weights: ${texels} texels; ${wrapped} the former code wrapped to full snow (KB-TERRAIN-WEIGHTWRAP1, fixed); of the rest ${interior} interior differ (by at most ${byteWorst} of 255) and ${edges} edge texels differ (the former code halved the one-sided gradient at a tile's edge)`);
+console.log(
+  `weights: ${texels} texels; ${wrapped} the former code wrapped to full snow (KB-TERRAIN-WEIGHTWRAP1, fixed); of the rest ${interior} interior differ (by at most ${byteWorst} of 255) and ${edges} edge texels differ (the former code halved the one-sided gradient at a tile's edge)`,
+);
 process.exitCode = heightWorst > 1e-3 || interior > 0 ? 1 : 0;

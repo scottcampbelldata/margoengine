@@ -308,7 +308,11 @@ export class TileWindow implements TerrainTiles {
           z = this.tile[1] + j,
           slot = this.#slots.get(x + ',' + z);
         if (slot?.state === 'resident') continue;
-        out.push({ tile: [x, z], state: slot?.state ?? 'not started', ...(slot && 'error' in slot ? { error: slot.error } : {}) });
+        out.push({
+          tile: [x, z],
+          state: slot?.state ?? 'not started',
+          ...(slot && 'error' in slot ? { error: slot.error } : {}),
+        });
       }
     return out;
   }
@@ -430,7 +434,12 @@ export class TileWindow implements TerrainTiles {
     this.loading++;
     let loading: Promise<TerrainStreamTile | null | undefined>;
     try {
-      loading = Promise.resolve(this.#c.load(x, z, signal, [this.#c.lattice[0] + x * this.#c.tileSize, this.#c.lattice[1] + z * this.#c.tileSize]));
+      loading = Promise.resolve(
+        this.#c.load(x, z, signal, [
+          this.#c.lattice[0] + x * this.#c.tileSize,
+          this.#c.lattice[1] + z * this.#c.tileSize,
+        ]),
+      );
     } catch (error) {
       loading = Promise.reject(error);
     }
@@ -505,10 +514,10 @@ export class TileWindow implements TerrainTiles {
       throw new RangeError(
         `Invalid terrain stream tile; give ${texels} finite float32 heights, ${weights} weight arrays of ${texels * 4} bytes` +
           (this.normals ? `, normals of ${texels * 4} bytes` : '') +
-          (this.tint
-            ? ` and, if any, a tint of ${texels * 4} bytes`
-            : ' and no tint (the stream has no tint option)') +
-          (this.holes ? `, and if any, holes of ${texels * 4} bytes.` : ', and no holes (the stream has no holes option).'),
+          (this.tint ? ` and, if any, a tint of ${texels * 4} bytes` : ' and no tint (the stream has no tint option)') +
+          (this.holes
+            ? `, and if any, holes of ${texels * 4} bytes.`
+            : ', and no holes (the stream has no holes option).'),
       );
     return tile;
   }

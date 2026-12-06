@@ -2,7 +2,14 @@
 // low lens and its subject, leaves across the lens) each fail it, and the choice that clears them is picked.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clearestShot, frameTone, shotClearance, sightClearance, sightCorridor, thinFromMesh } from '../dist/clearance.js';
+import {
+  clearestShot,
+  frameTone,
+  shotClearance,
+  sightClearance,
+  sightCorridor,
+  thinFromMesh,
+} from '../dist/clearance.js';
 
 const view = (position = [0, 1.7, 200], fov = 20) => ({
   position,
@@ -84,7 +91,12 @@ test('a subject that slides out of frame part way through fails the moving shot 
   // A pan that leaves its subject: the train 40 m off, the camera turning 30 degrees away over the shot.
   const views = [0, 15, 30].map((deg) => {
     const a = (deg * Math.PI) / 180;
-    return { position: [0, 2, 40], target: [40 * Math.sin(a), 2, 40 - 40 * Math.cos(a)], fov: 30, subject: { centre: [0, 0, 0], width: 6, height: 4 } };
+    return {
+      position: [0, 2, 40],
+      target: [40 * Math.sin(a), 2, 40 - 40 * Math.cos(a)],
+      fov: 30,
+      subject: { centre: [0, 0, 0], width: 6, height: 4 },
+    };
   });
   const shot = shotClearance(views, { ground: () => 0 }, { onScreen: 0.6 });
   assert.equal(shot.views[0].onScreen, 1);
@@ -101,15 +113,29 @@ test('a lens under the ground or barely over it, and a tilted horizon, fail the 
   assert.ok(Math.abs(low.height - 0.1) < 1e-9);
   assert.equal(low.clear, false);
   assert.equal(sightClearance({ position: [0, 1.6, 50], target: [0, 1, 0], fov: 30 }, ground).clear, true);
-  const rolled = sightClearance({ position: [0, 1.6, 50], target: [0, 1, 0], fov: 30, up: [Math.sin(0.1), Math.cos(0.1), 0] }, ground);
+  const rolled = sightClearance(
+    { position: [0, 1.6, 50], target: [0, 1, 0], fov: 30, up: [Math.sin(0.1), Math.cos(0.1), 0] },
+    ground,
+  );
   assert.ok(Math.abs(rolled.tilt - (0.1 * 180) / Math.PI) < 0.05, `${rolled.tilt}`);
   assert.equal(rolled.clear, false);
   assert.equal(sightClearance({ position: [0, 1.6, 50], target: [0, 1, 0], fov: 30, up: [0, 1, 0] }, ground).tilt, 0);
 });
 
 test('sightCorridor runs from the lens to the near side of the subject, as wide as it', () => {
-  const corridor = sightCorridor({ position: [0, 2, 80], target: [0, 2, 0], fov: 30, subject: { centre: [0, 0, 0], width: 10, height: 4 } });
-  assert.deepEqual(corridor, { points: [[0, 80], [0, 5]], width: 10 });
+  const corridor = sightCorridor({
+    position: [0, 2, 80],
+    target: [0, 2, 0],
+    fov: 30,
+    subject: { centre: [0, 0, 0], width: 10, height: 4 },
+  });
+  assert.deepEqual(corridor, {
+    points: [
+      [0, 80],
+      [0, 5],
+    ],
+    width: 10,
+  });
   assert.equal(sightCorridor({ position: [3, 2, 0], target: [0, 1, 0], fov: 30 }).width, 2);
 });
 
@@ -121,10 +147,13 @@ test('a catenary mast by the lens and a wire across the frame are seen as thin o
   assert.ok(Math.abs(masted.lens - 1.85) < 0.1, `lens ${masted.lens}`);
   assert.equal(masted.clear, false);
   // A level wire across the view 20 m off hides a sliver of the subject, and nothing near the lens.
-  const wired = sightClearance({ ...view, subject: { centre: [0, 0, -30], width: 10, height: 4 } }, {
-    ground: () => 0,
-    thin: [{ a: [-20, 1.2, -20], b: [20, 1.2, -20], radius: 0.05 }],
-  });
+  const wired = sightClearance(
+    { ...view, subject: { centre: [0, 0, -30], width: 10, height: 4 } },
+    {
+      ground: () => 0,
+      thin: [{ a: [-20, 1.2, -20], b: [20, 1.2, -20], radius: 0.05 }],
+    },
+  );
   assert.equal(wired.lens, Infinity);
   assert.equal(sightClearance(view, { ground: () => 0 }).clear, true);
   assert.throws(() => sightClearance(view, { thin: [{ a: [0, 0, 0], b: [0, 1, 0], radius: 0 }] }), RangeError);
@@ -132,7 +161,9 @@ test('a catenary mast by the lens and a wire across the frame are seen as thin o
 
 test('frameTone: a frame whose lower third is a dark mass fails; a lit one passes (Last Train B3, 2026-12-01)', () => {
   const frame = (fill) => {
-    const width = 30, height = 30, data = new Uint8Array(width * height * 4);
+    const width = 30,
+      height = 30,
+      data = new Uint8Array(width * height * 4);
     for (let y = 0; y < height; y++)
       for (let x = 0; x < width; x++) data.set([...fill(x, y), 255], (y * width + x) * 4);
     return { width, height, data };
@@ -154,7 +185,15 @@ test('thinFromMesh: a wire ribbon becomes capsules along it; a broad panel gives
   const panel = thinFromMesh([0, 0, 0, 2, 0, 0, 2, 2, 0, 0, 2, 0], [0, 1, 2, 0, 2, 3]);
   assert.equal(panel.length, 0);
   // The wire hides a sightline across it.
-  const seen = sightClearance({ position: [10, 6.01, 5], target: [10, 6.01, -5], fov: 20, subject: { centre: [10, 5.5, -5], width: 0.2, height: 1 } }, { thin: wire });
+  const seen = sightClearance(
+    {
+      position: [10, 6.01, 5],
+      target: [10, 6.01, -5],
+      fov: 20,
+      subject: { centre: [10, 5.5, -5], width: 0.2, height: 1 },
+    },
+    { thin: wire },
+  );
   assert.ok(seen.subject < 1);
 });
 
@@ -165,8 +204,9 @@ test('a wire passing 3 m from the lens is seen past, not counted as covering it;
   assert.ok(sightClearance(view, { thin: [{ a: [0.2, 0, -3], b: [0.2, 6, -3], radius: 0.15 }] }).lens < 3);
 });
 
-test('frameTone judges by the shot\'s lighting intent: a night storm reads under night and fails under day', () => {
-  const W = 60, H = 40;
+test("frameTone judges by the shot's lighting intent: a night storm reads under night and fails under day", () => {
+  const W = 60,
+    H = 40;
   const frame = (fill) => {
     const data = new Uint8Array(W * H * 4);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) data.set([...fill(x, y), 255], (y * W + x) * 4);
@@ -187,11 +227,17 @@ test('frameTone judges by the shot\'s lighting intent: a night storm reads under
   // The same night with the ship gone into the black: it fails under night as well.
   const lost = frame(() => [5, 6, 8]);
   const gone = frameTone(lost, { intent: 'night' });
-  assert.ok(gone.faults.some((f) => f.startsWith('subject')), gone.faults.join('; '));
+  assert.ok(
+    gone.faults.some((f) => f.startsWith('subject')),
+    gone.faults.join('; '),
+  );
   // A deck light that should be on but renders dark.
-  assert.ok(frameTone(storm, { intent: 'storm-night', lights: [[0, 0, 0.2, 0.2]] }).faults.some((f) => f.startsWith('light 0')));
+  assert.ok(
+    frameTone(storm, { intent: 'storm-night', lights: [[0, 0, 0.2, 0.2]] }).faults.some((f) => f.startsWith('light 0')),
+  );
   // An underexposed day: the railway at a fifth of its light fails its exposure.
-  const day = (k) => frame((x, y) => (y < 15 ? [170, 180, 190] : [((x * 7) % 90) + 60, 100, 80]).map((v) => Math.round(v * k)));
+  const day = (k) =>
+    frame((x, y) => (y < 15 ? [170, 180, 190] : [((x * 7) % 90) + 60, 100, 80]).map((v) => Math.round(v * k)));
   assert.equal(frameTone(day(1)).clear, true, frameTone(day(1)).faults.join('; '));
   assert.ok(frameTone(day(0.2)).faults.some((f) => f.startsWith('exposure')));
   assert.throws(() => frameTone(storm, { intent: 'moonlight' }), RangeError);
@@ -200,7 +246,11 @@ test('frameTone judges by the shot\'s lighting intent: a night storm reads under
 test('treeOccluders: each planted tree a solid stem and a see-through crown, near ones only', async () => {
   const { treeOccluders } = await import('../dist/clearance.js');
   const at = (x, z, s = 1) => [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, x, 0, z, 1];
-  const trees = treeOccluders([...at(5, -3), ...at(500, 0, 2)], { top: 20, crown: 6, spread: 3 }, { centre: [0, 0], radius: 100 });
+  const trees = treeOccluders(
+    [...at(5, -3), ...at(500, 0, 2)],
+    { top: 20, crown: 6, spread: 3 },
+    { centre: [0, 0], radius: 100 },
+  );
   assert.equal(trees.length, 2);
   assert.equal(trees[0].opacity, undefined);
   assert.equal(trees[1].opacity, 0.85);

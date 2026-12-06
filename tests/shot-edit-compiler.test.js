@@ -10,7 +10,13 @@ const WINDOWS = { bridge: [0, 40], sky: [1000, 1600] };
 const plan = {
   fps: 24,
   chapters: [
-    { name: 'One', rows: [[1, ['W', 'P', 'W']], [2, ['P*2', 'S']]] },
+    {
+      name: 'One',
+      rows: [
+        [1, ['W', 'P', 'W']],
+        [2, ['P*2', 'S']],
+      ],
+    },
     { name: 'Two', lead: 'W', rows: [[3, ['P', 'W']]] },
   ],
   slotOf: (cue) => [7.3, 9.1, 8.6][cue - 1],
@@ -32,7 +38,13 @@ const plan = {
 test('compileCut: whole frames, a forward story in each chapter, the timeless shot marked', () => {
   const cut = compileCut(plan);
   for (const ch of cut.chapters) assert.deepEqual(storyClockFaults(ch.spans), [], ch.name);
-  assert.deepEqual(frameFaults(cut.pieces.flatMap((p) => [p.from, p.to]), 24), []);
+  assert.deepEqual(
+    frameFaults(
+      cut.pieces.flatMap((p) => [p.from, p.to]),
+      24,
+    ),
+    [],
+  );
   const sky = cut.chapters[0].spans.find(([, , c]) => c === 'S');
   assert.deepEqual(sky[3], { timeless: true });
   assert.ok(sky[0] >= 1000);

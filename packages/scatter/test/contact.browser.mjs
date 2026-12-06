@@ -82,12 +82,18 @@ await runSuite(
       const foot = await draw({ kind, look: { base: { height: 1, shade: 0.6 } } }),
         low = ratio(foot.image, 0.03),
         high = ratio(foot.image, 2);
-      assert.ok(Math.abs(low - 0.4) < 0.03, `${kind}: the ground line keeps 0.4 of the sky's light (${low.toFixed(3)})`);
+      assert.ok(
+        Math.abs(low - 0.4) < 0.03,
+        `${kind}: the ground line keeps 0.4 of the sky's light (${low.toFixed(3)})`,
+      );
       assert.ok(Math.abs(high - 1) < 0.01, `${kind}: above the band nothing changes (${high.toFixed(3)})`);
       const red = await draw({ kind, look: { base: { height: 1, shade: 0, tint: [0.5, 0.05, 0.05], amount: 1 } } }),
         [r, g] = linear(red.image, c.x, c.rowAt(0.03)),
         [r2, g2] = linear(red.image, c.x, c.rowAt(2.5));
-      assert.ok(r > 4 * g && Math.abs(r2 / g2 - 1) < 0.02, `${kind}: the foot turns to the tint (${(r / g).toFixed(1)})`);
+      assert.ok(
+        r > 4 * g && Math.abs(r2 / g2 - 1) < 0.02,
+        `${kind}: the foot turns to the tint (${(r / g).toFixed(1)})`,
+      );
       const crowned = await draw({
           kind,
           look: { skyOcclusion: { depth: 0, height: 1, crown: { depth: 1.5, radius: 1, top: 8 } } },

@@ -16,9 +16,15 @@ test("Chromium forces each of the platform's ANGLE back ends; Firefox runs the o
   );
   assert.equal(angleBackends('win32', 'chromium')[1][1], ANGLE_BACKENDS.win32[1][1]);
   const firefox = angleBackends('win32', 'firefox');
-  assert.deepEqual(firefox.map(([b, , args]) => [b, args]), [['d3d11', []]]);
+  assert.deepEqual(
+    firefox.map(([b, , args]) => [b, args]),
+    [['d3d11', []]],
+  );
   assert.match('ANGLE (NVIDIA, NVIDIA GeForce 8800 GTX Direct3D11 vs_5_0 ps_5_0), or similar', firefox[0][1]);
-  assert.deepEqual(angleBackends('linux', 'firefox').map(([b, , args]) => [b, args]), [['default', []]]);
+  assert.deepEqual(
+    angleBackends('linux', 'firefox').map(([b, , args]) => [b, args]),
+    [['default', []]],
+  );
   assert.throws(() => angleBackends('aix', 'chromium'), /No ANGLE backends listed for aix/);
   for (const f of ['bias-browser.mjs', 'd3d11-control-flow-browser.mjs']) {
     const source = readFileSync(new URL(f, import.meta.url), 'utf8');
@@ -26,4 +32,3 @@ test("Chromium forces each of the platform's ANGLE back ends; Firefox runs the o
     assert.doesNotMatch(source, /--use-angle=\$\{backend\}/);
   }
 });
-

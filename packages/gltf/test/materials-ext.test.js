@@ -372,7 +372,9 @@ test('PBR sampler anisotropy is opt-in and requires trilinear filtering with mul
       },
     });
     try {
-      const authored = descriptors.find((s) => s.addressModeU === 'clamp-to-edge' && s.addressModeV === 'mirror-repeat');
+      const authored = descriptors.find(
+        (s) => s.addressModeU === 'clamp-to-edge' && s.addressModeV === 'mirror-repeat',
+      );
       assert.ok(authored, label);
       assert.equal(authored.maxAnisotropy ?? 1, expected, label);
       assert.equal(authored.minFilter, min ?? 'linear', label);
@@ -408,7 +410,8 @@ test("setAnisotropy raises one material's sampler anisotropy above its asset's, 
     },
   });
   try {
-    const authored = () => descriptors.findLast((s) => s.addressModeU === 'clamp-to-edge' && s.addressModeV === 'mirror-repeat');
+    const authored = () =>
+      descriptors.findLast((s) => s.addressModeU === 'clamp-to-edge' && s.addressModeV === 'mirror-repeat');
     assert.equal(authored().maxAnisotropy ?? 1, 1, 'the asset default');
     const material = model.primitives[0].material;
     model.setAnisotropy(material, 16);
@@ -886,7 +889,9 @@ test('transmission: tint multiply then lit add (no blend constant); ambient hook
   assert.equal(
     log.find((e) => e[0] === 'module')[2].code,
     // The device compiles the shader with its constant default reads as consts (constantReads, b45f204806).
-    constantReads(viewShader(surfaceTintPBR(transmissiveShader(sparsePhysicalShader(model.primitives[0].material.maps))))),
+    constantReads(
+      viewShader(surfaceTintPBR(transmissiveShader(sparsePhysicalShader(model.primitives[0].material.maps)))),
+    ),
   );
   assert.deepEqual(
     pipelines.map((e) => [e[2].fragment.entryPoint, e[2].fragment.targets[0].blend.color]),

@@ -12,7 +12,18 @@ test('no package or tool imports from examples/', () => {
     found = execFileSync(
       'git',
       // Package sources and production tools; their own tests may use shared fixtures kept under examples/.
-      ['grep', '-n', '-I', '-E', IMPORT, '--', ':(glob)packages/*/src/**', ':(glob)tools/**', ':(exclude,glob)tools/**/test/**', ':(exclude,glob)tools/**/tests/**'],
+      [
+        'grep',
+        '-n',
+        '-I',
+        '-E',
+        IMPORT,
+        '--',
+        ':(glob)packages/*/src/**',
+        ':(glob)tools/**',
+        ':(exclude,glob)tools/**/test/**',
+        ':(exclude,glob)tools/**/tests/**',
+      ],
       { cwd: new URL('..', import.meta.url), encoding: 'utf8' },
     );
   } catch (err) {

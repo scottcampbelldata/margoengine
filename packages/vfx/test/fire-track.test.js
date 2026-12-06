@@ -40,7 +40,11 @@ test("a burning bed's fire: its flames over its diameter while it has any, its s
   // 20,000 4 lb incendiaries over 700 m^2, catching over 6 s.
   const bed = burningBed({ ...INCENDIARY_4LB, fuel: 20000 * INCENDIARY_4LB.itemMass, area: 700, spread: 6 });
   assert.equal(bedFire(bed, { position: [0, 90, 0], since: -1 }), undefined, 'nothing before it caught');
-  assert.equal(bedFire(bed, { position: [0, 90, 0], since: bed.duration }), undefined, 'out once the last piece burned');
+  assert.equal(
+    bedFire(bed, { position: [0, 90, 0], since: bed.duration }),
+    undefined,
+    'out once the last piece burned',
+  );
   const o = bedFire(bed, {
     position: [1, 90, 2],
     since: 300,
@@ -63,8 +67,7 @@ test("a burning bed's fire: its flames over its diameter while it has any, its s
   // A track keeps it: made as the flames rise, gone as they die.
   const log = [],
     track = new FireTrack(fake(log));
-  for (const since of [-1, 30, 300, bed.duration + 1, 300])
-    track.step(bedFire(bed, { position: [0, 0, 0], since }));
+  for (const since of [-1, 30, 300, bed.duration + 1, 300]) track.step(bedFire(bed, { position: [0, 0, 0], since }));
   assert.equal(log.length, 2, 'made at 30 s, out after the burn, made again on the seek back to 300 s');
   assert.ok(log[0].out && !log[1].out);
 });

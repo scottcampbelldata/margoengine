@@ -26,7 +26,8 @@ export function findBlender(env = process.env, roots = BLENDER_ROOTS) {
   const version = (name) => (name.match(/\d+/g) ?? []).map(Number);
   const newer = (a, b) => {
     const [x, y] = [version(a), version(b)];
-    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0);
+    for (let i = 0; i < Math.max(x.length, y.length); i++)
+      if ((x[i] ?? 0) !== (y[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0);
     return 0;
   };
   for (const root of roots) {
@@ -46,21 +47,33 @@ export function findBlender(env = process.env, roots = BLENDER_ROOTS) {
  * with an Error whose `.code` is one of EXIT. Output streams to `write` (so the runner's quiet-log watchdog sees
  * progress).
  */
-export function runBlender(script, args = [], { minutes = 120, env = process.env, roots = BLENDER_ROOTS, write = (t) => process.stdout.write(t) } = {}) {
+export function runBlender(
+  script,
+  args = [],
+  { minutes = 120, env = process.env, roots = BLENDER_ROOTS, write = (t) => process.stdout.write(t) } = {},
+) {
   const fail = (code, message) => Promise.reject(Object.assign(new Error(message), { code }));
-  const file = resolve(repo, script), rel = relative(repo, file);
+  const file = resolve(repo, script),
+    rel = relative(repo, file);
   if (!/\.py$/.test(file) || rel.startsWith('..') || isAbsolute(rel) || !existsSync(file))
     return fail(EXIT.usage, `${script} is not a .py file of this repository`);
   const blender = findBlender(env, roots);
   if (!blender)
-    return fail(EXIT.noBlender, `no Blender: MARGO_BLENDER is ${env.MARGO_BLENDER ? `${env.MARGO_BLENDER}, which does not exist` : `unset and none is installed under ${roots.join(' or ')}`}`);
+    return fail(
+      EXIT.noBlender,
+      `no Blender: MARGO_BLENDER is ${env.MARGO_BLENDER ? `${env.MARGO_BLENDER}, which does not exist` : `unset and none is installed under ${roots.join(' or ')}`}`,
+    );
   return new Promise((done, reject) => {
-    const child = spawn(blender, ['--background', '--factory-startup', '--python-exit-code', '1', '--python', file, '--', ...args], {
-      cwd: repo,
-      env: { ...env, MARGO_REPO: repo, MARGO_NODE: process.execPath },
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const child = spawn(
+      blender,
+      ['--background', '--factory-startup', '--python-exit-code', '1', '--python', file, '--', ...args],
+      {
+        cwd: repo,
+        env: { ...env, MARGO_REPO: repo, MARGO_NODE: process.execPath },
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
     child.stdout.on('data', (d) => write(String(d)));
     child.stderr.on('data', (d) => write(String(d)));
     let timedOut = false;
@@ -74,15 +87,22 @@ export function runBlender(script, args = [], { minutes = 120, env = process.env
     });
     child.on('close', (code, signal) => {
       clearTimeout(timer);
-      if (timedOut) reject(Object.assign(new Error(`${rel} did not finish within ${minutes} min`), { code: EXIT.timeout }));
+      if (timedOut)
+        reject(Object.assign(new Error(`${rel} did not finish within ${minutes} min`), { code: EXIT.timeout }));
       else if (code === 0) done();
-      else reject(Object.assign(new Error(`${rel} ended ${signal ? `by ${signal}` : `with exit code ${code}`}`), { code: EXIT.failed }));
+      else
+        reject(
+          Object.assign(new Error(`${rel} ended ${signal ? `by ${signal}` : `with exit code ${code}`}`), {
+            code: EXIT.failed,
+          }),
+        );
     });
   });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const argv = process.argv.slice(2), at = argv.indexOf('--minutes');
+  const argv = process.argv.slice(2),
+    at = argv.indexOf('--minutes');
   const minutes = at < 0 ? 120 : Number(argv[at + 1]);
   const rest = at < 0 ? argv : [...argv.slice(0, at), ...argv.slice(at + 2)];
   if (!rest.length || !(minutes > 0)) {

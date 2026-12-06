@@ -205,9 +205,14 @@ function smallDensity(species: ConiferSpecies, elevation?: number): number {
   let d = small.get(id);
   if (d === undefined) {
     // The 5 cm tree: its form at the height the Wykoff curve gives 5 cm, its d.b.h. exactly 5 cm.
-    const at = coniferForm(species, { height: coniferHeight(species, SMALLEST), ...(elevation === undefined ? {} : { elevation }) }),
+    const at = coniferForm(species, {
+        height: coniferHeight(species, SMALLEST),
+        ...(elevation === undefined ? {} : { elevation }),
+      }),
       tree = { ...at, dbh: SMALLEST };
-    d = (coniferFoliageWeight(tree) * coniferNeedleSurface(species)) / cone(coniferCrownWidth(species, SMALLEST, at.height, at.crownLength, 34.4, elevation), at.crownLength);
+    d =
+      (coniferFoliageWeight(tree) * coniferNeedleSurface(species)) /
+      cone(coniferCrownWidth(species, SMALLEST, at.height, at.crownLength, 34.4, elevation), at.crownLength);
     small.set(id, d);
   }
   return d;

@@ -148,7 +148,13 @@ export async function writeMoving({
     writeMotion(
       out,
       `probes/${name}.velocity.f32`,
-      velocityInPixels(out, velocity, width, height, cameraOf(ndc, previousViewProjection, previousEye, viewProjection, eye, motion)),
+      velocityInPixels(
+        out,
+        velocity,
+        width,
+        height,
+        cameraOf(ndc, previousViewProjection, previousEye, viewProjection, eye, motion),
+      ),
     );
     moved.velocity = `probes/${name}.velocity.f32`;
   }

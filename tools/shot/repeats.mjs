@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url';
 export function dhash(grey) {
   if (!(grey?.length >= 72)) throw new RangeError('dhash needs 9 x 8 grey bytes');
   let h = 0n;
-  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) h = (h << 1n) | (grey[y * 9 + x + 1] > grey[y * 9 + x] ? 1n : 0n);
+  for (let y = 0; y < 8; y++)
+    for (let x = 0; x < 8; x++) h = (h << 1n) | (grey[y * 9 + x + 1] > grey[y * 9 + x] ? 1n : 0n);
   return h;
 }
 
@@ -68,10 +69,14 @@ export function findRepeats(hashes, { fps = 5, min = 1, bits = 6, allow = [] } =
 
 /** The hashes of a video, `fps` a second, by ffmpeg (grey 9 x 8 frames on its standard output). */
 export function videoHashes(file, { fps = 5, ffmpeg = process.env.MARGO_FFMPEG || 'ffmpeg', timeout = 600000 } = {}) {
-  const raw = execFileSync(ffmpeg, ['-loglevel', 'error', '-i', file, '-vf', `fps=${fps},scale=9:8:flags=area,format=gray`, '-f', 'rawvideo', '-'], {
-    maxBuffer: 1 << 30,
-    timeout,
-  });
+  const raw = execFileSync(
+    ffmpeg,
+    ['-loglevel', 'error', '-i', file, '-vf', `fps=${fps},scale=9:8:flags=area,format=gray`, '-f', 'rawvideo', '-'],
+    {
+      maxBuffer: 1 << 30,
+      timeout,
+    },
+  );
   const hashes = [];
   for (let at = 0; at + 72 <= raw.length; at += 72) hashes.push(dhash(raw.subarray(at, at + 72)));
   return hashes;

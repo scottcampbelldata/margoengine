@@ -1239,8 +1239,12 @@ export function fitAnatomy(rig: RigPose | readonly RigJoint[], options: FitOptio
           // The rest direction against the measured one at the side, or the drop the rig's own motion shows, whichever
           // is larger, never past the rhythm.
           shown = options.drop?.[spec.id] ?? [0, 0],
-          lifted = Math.max(share(elevation / RAD, side[0], raised[0] - side[0]), share(shown[0], 0, raised[0] - side[0])) * RAD,
-          drawn = Math.max(share(retraction / RAD, side[1], raised[1] - side[1]), share(shown[1], 0, raised[1] - side[1])) * RAD;
+          lifted =
+            Math.max(share(elevation / RAD, side[0], raised[0] - side[0]), share(shown[0], 0, raised[0] - side[0])) *
+            RAD,
+          drawn =
+            Math.max(share(retraction / RAD, side[1], raised[1] - side[1]), share(shown[1], 0, raised[1] - side[1])) *
+            RAD;
         if ((lifted > 0 || drawn > 0) && shape.dofs) {
           // The zero is the rest direction turned back by the swing that reads `lifted` up and `drawn` back in the
           // joint's own axes (which hang on the zero, so a few rounds settle it).
@@ -1653,7 +1657,9 @@ export function rhythmDrops(body: AnatomicalRig, poses: Iterable<ArrayLike<numbe
   for (const rider of riders) {
     const r = rider.joint.reference,
       w = r < 0 ? -1 : worldOf(body, work, body.rest, r);
-    restUp.push(w < 0 ? [...up] : qrot([-work.world[w], -work.world[w + 1], -work.world[w + 2], work.world[w + 3]], up));
+    restUp.push(
+      w < 0 ? [...up] : qrot([-work.world[w], -work.world[w + 1], -work.world[w + 2], work.world[w + 3]], up),
+    );
   }
   for (const pose of poses) {
     checkPose(body, pose, 'rhythmDrops');

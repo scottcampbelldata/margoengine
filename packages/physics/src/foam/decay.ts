@@ -13,6 +13,9 @@ const FILTERED_WATER_RATIO = 1.820444659918974;
 export function whitecapDecayTime(growthSeconds: number): number {
   const decay = growthSeconds * FILTERED_WATER_RATIO;
   if (!(decay > 0 && Number.isFinite(decay) && Number.isFinite(1 / decay)))
-    throw foamError('unsupported', "Whitecap growth time is outside the supported range. Pass positive finite seconds.");
+    throw foamError(
+      'unsupported',
+      'Whitecap growth time is outside the supported range. Pass positive finite seconds.',
+    );
   return decay;
 }

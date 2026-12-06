@@ -19,7 +19,8 @@ export function checkShot(spans, { id, path, cut, query = {} }) {
   const probes = {};
   let at = 0;
   spans.forEach(([from, to, camera = 'story'], i) => {
-    for (const [k, u] of samples(to - from).entries()) probes[`${String(i).padStart(2, '0')}-${camera.toLowerCase()}-${'sme'[k]}`] = at + u;
+    for (const [k, u] of samples(to - from).entries())
+      probes[`${String(i).padStart(2, '0')}-${camera.toLowerCase()}-${'sme'[k]}`] = at + u;
     at += to - from;
   });
   // One frame more: a frame's measures are taken as the next one is applied.
@@ -50,7 +51,15 @@ export function checkShot(spans, { id, path, cut, query = {} }) {
       probes,
       page: {
         path,
-        query: { capture: 1, ...query, cut, qa: Object.entries(probes).filter(([n]) => n !== 'zz-end').map(([, t]) => Math.ceil(t * FPS - 1e-9) / FPS).join(',') },
+        query: {
+          capture: 1,
+          ...query,
+          cut,
+          qa: Object.entries(probes)
+            .filter(([n]) => n !== 'zz-end')
+            .map(([, t]) => Math.ceil(t * FPS - 1e-9) / FPS)
+            .join(','),
+        },
         css: '#controls,#status{display:none!important}',
         engine: 'showcase.engine',
         apply: 'showcase.apply',
@@ -72,7 +81,18 @@ export function judge(file, measures, tones = {}) {
     if (!m) throw new Error(`no measure for ${name} at ${at} s`);
     // Outside, the rendered still's tone too (frameTone): no frame mostly dark, no dark mass across its lower third.
     const tone = tones[name] ?? null;
-    const row = { probe: name, ...m, ...(tone ? { dark: tone.dark, lowerDark: tone.lowerDark, toneFaults: tone.faults, clear: (m.inside || m.clear) && tone.clear } : {}) };
+    const row = {
+      probe: name,
+      ...m,
+      ...(tone
+        ? {
+            dark: tone.dark,
+            lowerDark: tone.lowerDark,
+            toneFaults: tone.faults,
+            clear: (m.inside || m.clear) && tone.clear,
+          }
+        : {}),
+    };
     rows.push(row);
     if (!row.clear && (!row.inside || tone)) failures.push(row);
   }
@@ -92,7 +112,13 @@ export async function runCameraCheck(file, { out, record = null }) {
   const browser = await openShotPage(file);
   let measures, frames;
   try {
-    ({ frames } = await renderOnce(browser, file, { out: join(out, 'frames'), label: 'cameras', write: true, only, log: console.error }));
+    ({ frames } = await renderOnce(browser, file, {
+      out: join(out, 'frames'),
+      label: 'cameras',
+      write: true,
+      only,
+      log: console.error,
+    }));
     measures = await browser.page.evaluate(() => window.showcase.qaReport());
   } finally {
     await browser.close();
@@ -108,7 +134,10 @@ export async function runCameraCheck(file, { out, record = null }) {
     tones[name] = { dark: +t.dark.toFixed(3), lowerDark: +t.lowerDark.toFixed(3), clear: t.clear, faults: t.faults };
   }
   const { rows, failures } = judge(file, measures, tones);
-  writeFileSync(join(out, 'cameras.json'), `${JSON.stringify({ rows, failures: failures.map((f) => f.probe) }, null, 1)}\n`);
+  writeFileSync(
+    join(out, 'cameras.json'),
+    `${JSON.stringify({ rows, failures: failures.map((f) => f.probe) }, null, 1)}\n`,
+  );
   // The contact sheet: each still labelled with its probe and its measures (red when it fails), three a row (start,
   // middle, end of one camera), one ffmpeg run a still and one to tile them (a single command line would be too long).
   // ffmpeg's filter syntax takes the drive's colon escaped.
@@ -117,13 +146,50 @@ export async function runCameraCheck(file, { out, record = null }) {
   mkdirSync(labelled, { recursive: true });
   rows.forEach((row, i) => {
     const kept = frames.find((f) => f.index === probes[row.probe]);
-    const text = `${row.probe}  seen ${row.subject} on ${row.onScreen} fg ${row.foreground} lens ${row.lens ?? '-'} dark ${row.lowerDark ?? '-'}${row.clear || row.inside ? '' : '  FAIL'}`.replace(/[:']/g, ' ');
+    const text =
+      `${row.probe}  seen ${row.subject} on ${row.onScreen} fg ${row.foreground} lens ${row.lens ?? '-'} dark ${row.lowerDark ?? '-'}${row.clear || row.inside ? '' : '  FAIL'}`.replace(
+        /[:']/g,
+        ' ',
+      );
     const colour = row.clear || row.inside ? 'white' : 'red';
-    execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', join(out, 'frames', kept.file), '-vf', `scale=640:360,drawbox=y=0:w=640:h=22:color=black@0.6:t=fill,drawtext=fontfile='${font}':text='${text}':x=6:y=4:fontsize=13:fontcolor=${colour}`, join(labelled, `${String(i).padStart(3, '0')}.png`)], { timeout: 60000 });
+    execFileSync(
+      'ffmpeg',
+      [
+        '-loglevel',
+        'error',
+        '-y',
+        '-i',
+        join(out, 'frames', kept.file),
+        '-vf',
+        `scale=640:360,drawbox=y=0:w=640:h=22:color=black@0.6:t=fill,drawtext=fontfile='${font}':text='${text}':x=6:y=4:fontsize=13:fontcolor=${colour}`,
+        join(labelled, `${String(i).padStart(3, '0')}.png`),
+      ],
+      { timeout: 60000 },
+    );
   });
-  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', join(labelled, '%03d.png'), '-vf', `tile=3x${Math.ceil(rows.length / 3)}`, '-frames:v', '1', join(out, 'check-sheet.png')], { timeout: 300000 });
+  execFileSync(
+    'ffmpeg',
+    [
+      '-loglevel',
+      'error',
+      '-y',
+      '-i',
+      join(labelled, '%03d.png'),
+      '-vf',
+      `tile=3x${Math.ceil(rows.length / 3)}`,
+      '-frames:v',
+      '1',
+      join(out, 'check-sheet.png'),
+    ],
+    { timeout: 300000 },
+  );
   if (record)
-    writeFileSync(record, `${JSON.stringify({ rows: rows.map(({ probe, camera, aim, subject, inside, clear, onScreen, foreground, centre, lens, height, tilt, intent, dark, lowerDark, toneFaults }) => ({ probe, camera, aim, subject, inside, clear, onScreen, foreground, centre, lens, height, tilt, intent, dark, lowerDark, toneFaults })) }, null, 1)}\n`);
-  console.log(`${rows.length} views, ${failures.length} failing:\n${failures.map((f) => `  ${f.probe}: seen ${f.subject} on ${f.onScreen} fg ${f.foreground} centre ${f.centre} lens ${f.lens} height ${f.height}`).join('\n')}`);
+    writeFileSync(
+      record,
+      `${JSON.stringify({ rows: rows.map(({ probe, camera, aim, subject, inside, clear, onScreen, foreground, centre, lens, height, tilt, intent, dark, lowerDark, toneFaults }) => ({ probe, camera, aim, subject, inside, clear, onScreen, foreground, centre, lens, height, tilt, intent, dark, lowerDark, toneFaults })) }, null, 1)}\n`,
+    );
+  console.log(
+    `${rows.length} views, ${failures.length} failing:\n${failures.map((f) => `  ${f.probe}: seen ${f.subject} on ${f.onScreen} fg ${f.foreground} centre ${f.centre} lens ${f.lens} height ${f.height}`).join('\n')}`,
+  );
   return { rows, failures };
 }

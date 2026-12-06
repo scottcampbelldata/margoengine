@@ -55,7 +55,13 @@ export class FireTrack<F extends TrackableFire, O extends FireMoment = FireMomen
       this.#fire = undefined;
       return undefined;
     }
-    if (!(Number.isFinite(options.flameLength) && options.position?.length === 3 && options.position.every(Number.isFinite)))
+    if (
+      !(
+        Number.isFinite(options.flameLength) &&
+        options.position?.length === 3 &&
+        options.position.every(Number.isFinite)
+      )
+    )
       throw new MargoError('unsupported', 'A fire moment needs a finite flameLength and a finite [x, y, z] position.');
     if (!this.#fire) this.#fire = this.make(options);
     else {

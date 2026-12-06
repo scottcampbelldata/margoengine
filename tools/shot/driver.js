@@ -636,7 +636,8 @@ fn srgb(v:f32)->f32{return select(1.055*pow(v,1.0/2.4)-0.055,v*12.92,v<=0.003130
   const gpuResolve = async (device, subs, overlayBytes, wantPrecise) => {
     const sums = gpuSum(device),
       sized = sums.sized;
-    if (!sized || sized.count !== subs) throw new Error(`the frame summed ${sized?.count ?? 0} sub-frames, not ${subs}`);
+    if (!sized || sized.count !== subs)
+      throw new Error(`the frame summed ${sized?.count ?? 0} sub-frames, not ${subs}`);
     const [w, h] = out;
     if (overlayBytes)
       device.queue.writeTexture({ texture: sized.overlay }, overlayBytes, { bytesPerRow: w * 4 }, [w, h]);
@@ -657,7 +658,10 @@ fn srgb(v:f32)->f32{return select(1.055*pow(v,1.0/2.4)-0.055,v*12.92,v<=0.003130
       preciseBuffer = wantPrecise ? device.createBuffer({ size: preciseRow * h, usage: 0x01 | 0x08 }) : null;
     encoder.copyTextureToBuffer({ texture: sized.frame }, { buffer: frameBuffer, bytesPerRow: rowBytes }, [w, h]);
     if (preciseBuffer)
-      encoder.copyTextureToBuffer({ texture: sized.precise }, { buffer: preciseBuffer, bytesPerRow: preciseRow }, [w, h]);
+      encoder.copyTextureToBuffer({ texture: sized.precise }, { buffer: preciseBuffer, bytesPerRow: preciseRow }, [
+        w,
+        h,
+      ]);
     device.queue.submit([encoder.finish()]);
     const error = await device.popErrorScope();
     if (error) throw new Error(`the GPU resolve of the frame failed: ${error.message}`);

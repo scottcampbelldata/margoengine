@@ -68,14 +68,24 @@ export function bindTerrainContacts(
   surface: TerrainContactSurface,
   { name = 'terrain', spacing = 0.05, holes = true }: TerrainContactOptions = {},
 ): TerrainContacts {
-  if (typeof surface?.drawnHeightAt !== 'function' || typeof name !== 'string' || !name.trim() || !(spacing > 0 && Number.isFinite(spacing)))
-    throw new TypeError('Invalid terrain contacts; pass a surface with drawnHeightAt(x, z), a non-empty name and a spacing above 0');
+  if (
+    typeof surface?.drawnHeightAt !== 'function' ||
+    typeof name !== 'string' ||
+    !name.trim() ||
+    !(spacing > 0 && Number.isFinite(spacing))
+  )
+    throw new TypeError(
+      'Invalid terrain contacts; pass a surface with drawnHeightAt(x, z), a non-empty name and a spacing above 0',
+    );
   if (holes !== false && typeof surface.drawnHoleAt !== 'function')
-    throw new TypeError('Invalid terrain contacts; the surface has no drawnHoleAt(x, z): give one, or pass holes: false for ground without holes');
+    throw new TypeError(
+      'Invalid terrain contacts; the surface has no drawnHoleAt(x, z): give one, or pass holes: false for ground without holes',
+    );
   const map = registry();
   if (map.has(engine)) throw new MargoError('state', 'This engine already has a contact terrain; dispose it first');
   /** The drawn height at (x, z); undefined in a hole (any answer but false) or where none is known. */
-  const ground = (x: number, z: number) => (holes !== false && surface.drawnHoleAt!(x, z) !== false ? undefined : surface.drawnHeightAt(x, z));
+  const ground = (x: number, z: number) =>
+    holes !== false && surface.drawnHoleAt!(x, z) !== false ? undefined : surface.drawnHeightAt(x, z);
   /** The drawn ground's upward normal at (x, z) from central differences `spacing` apart; undefined off drawn ground. */
   const normal = (x: number, z: number): [number, number, number] | undefined => {
     const hx0 = ground(x - spacing, z),

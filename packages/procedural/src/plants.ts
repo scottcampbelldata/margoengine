@@ -189,7 +189,12 @@ export function generateStumpMesh(): TreeMesh {
   const wood = [trunk(STUMP, 0.28, 0.3, 0, 1, 9)];
   for (let i = 0; i < 5; i++)
     wood.push(
-      placed(coneGeometry(0.05 + 0.02 * (i % 2), 0.35 - 0.05 * i, 4, 1), 0.2 * Math.cos(i * 1.3), STUMP + 0.12, 0.2 * Math.sin(i * 1.3)),
+      placed(
+        coneGeometry(0.05 + 0.02 * (i % 2), 0.35 - 0.05 * i, 4, 1),
+        0.2 * Math.cos(i * 1.3),
+        STUMP + 0.12,
+        0.2 * Math.sin(i * 1.3),
+      ),
     );
   return {
     trunk: computeTangents(computeVertexNormals(toNonIndexed(mergeGeometries(wood)))),
@@ -207,7 +212,11 @@ export function generateStumpMesh(): TreeMesh {
  * @throws RangeError for a radius or thickness not above 0, or a seed that is not a whole number.
  */
 export function generateRootPlateMesh(radius = 1.4, thickness = 0.35, seed = 1): GeometryData {
-  if (!(radius > 0 && Number.isFinite(radius)) || !(thickness > 0 && Number.isFinite(thickness)) || !Number.isInteger(seed))
+  if (
+    !(radius > 0 && Number.isFinite(radius)) ||
+    !(thickness > 0 && Number.isFinite(thickness)) ||
+    !Number.isInteger(seed)
+  )
     throw new RangeError('generateRootPlateMesh: radius and thickness above 0 m, and a whole-number seed.');
   // A fixed hash of (seed, k) in [0, 1): the same plate for the same seed.
   const rand = (k: number) => {
@@ -216,7 +225,8 @@ export function generateRootPlateMesh(radius = 1.4, thickness = 0.35, seed = 1):
     },
     phase = [rand(1), rand(2), rand(3)].map((u) => u * 2 * Math.PI),
     // The rim: torn by three waves round the disc.
-    rim = (a: number) => 1 + 0.12 * Math.sin(3 * a + phase[0]!) + 0.07 * Math.sin(7 * a + phase[1]!) + 0.04 * Math.sin(13 * a + phase[2]!),
+    rim = (a: number) =>
+      1 + 0.12 * Math.sin(3 * a + phase[0]!) + 0.07 * Math.sin(7 * a + phase[1]!) + 0.04 * Math.sin(13 * a + phase[2]!),
     disc = cylinderGeometry(radius, radius, thickness, 32, 3),
     q = disc.positions;
   // Rag the rim and lump the faces (the cylinder's axis is +Y here, its faces at y = +-thickness / 2).
@@ -239,7 +249,17 @@ export function generateRootPlateMesh(radius = 1.4, thickness = 0.35, seed = 1):
       thick = radius * (0.02 + 0.03 * rand(70 + i)),
       at = radius * rim(a) * 0.95;
     parts.push(
-      placed(coneGeometry(thick, length, 5, 1), -0.2 * thickness, up + at * Math.sin(a), at * Math.cos(a), 1, 1, 1, a, Math.PI / 2 + 0.5),
+      placed(
+        coneGeometry(thick, length, 5, 1),
+        -0.2 * thickness,
+        up + at * Math.sin(a),
+        at * Math.cos(a),
+        1,
+        1,
+        1,
+        a,
+        Math.PI / 2 + 0.5,
+      ),
     );
   }
   for (let i = 0; i < 10; i++) {
@@ -264,7 +284,9 @@ export function generateRootPlateMesh(radius = 1.4, thickness = 0.35, seed = 1):
     const a = 2 * Math.PI * rand(220 + i),
       r = radius * 0.75 * Math.sqrt(rand(250 + i)),
       size = radius * (0.06 + 0.08 * rand(280 + i));
-    parts.push(placed(icosahedronGeometry(size, 0), -0.5 * thickness - 0.4 * size, up + r * Math.sin(a), r * Math.cos(a)));
+    parts.push(
+      placed(icosahedronGeometry(size, 0), -0.5 * thickness - 0.4 * size, up + r * Math.sin(a), r * Math.cos(a)),
+    );
   }
   return computeTangents(computeVertexNormals(toNonIndexed(mergeGeometries(parts))));
 }

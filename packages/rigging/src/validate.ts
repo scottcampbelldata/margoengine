@@ -503,7 +503,12 @@ function placeIssues(
     for (const [a, b] of fit.pairs) {
       const va = fit.volumes.get(a)!,
         vb = fit.volumes.get(b)!,
-        [s, t, d2] = closestSegments(at(position, va.near), at(position, va.far), at(position, vb.near), at(position, vb.far)),
+        [s, t, d2] = closestSegments(
+          at(position, va.near),
+          at(position, va.far),
+          at(position, vb.near),
+          at(position, vb.far),
+        ),
         reach = shrink * (va.r0 + (va.r1 - va.r0) * s + vb.r0 + (vb.r1 - vb.r0) * t),
         distance = Math.sqrt(d2);
       if (distance < reach)

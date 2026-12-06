@@ -84,9 +84,18 @@ function deriv([A, B, D1, D2, b1, b2, phi], [t1, t2, w1, w2]) {
 }
 function rk4(p, s, h) {
   const k1 = deriv(p, s),
-    k2 = deriv(p, s.map((v, i) => v + (h / 2) * k1[i])),
-    k3 = deriv(p, s.map((v, i) => v + (h / 2) * k2[i])),
-    k4 = deriv(p, s.map((v, i) => v + h * k3[i]));
+    k2 = deriv(
+      p,
+      s.map((v, i) => v + (h / 2) * k1[i]),
+    ),
+    k3 = deriv(
+      p,
+      s.map((v, i) => v + (h / 2) * k2[i]),
+    ),
+    k4 = deriv(
+      p,
+      s.map((v, i) => v + h * k3[i]),
+    );
   return s.map((v, i) => v + (h / 6) * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
 }
 const state = (t1, t2, i) => {
@@ -139,7 +148,8 @@ const q = solve(AtA, Atb),
 const LEN = 40,
   windows = [];
 train.forEach(([t1, t2]) => {
-  for (let i = M + 200; i + LEN < t1.length - M; i += 997) windows.push({ s: state(t1, t2, i), t1: t1.slice(i, i + LEN + 1), t2: t2.slice(i, i + LEN + 1) });
+  for (let i = M + 200; i + LEN < t1.length - M; i += 997)
+    windows.push({ s: state(t1, t2, i), t1: t1.slice(i, i + LEN + 1), t2: t2.slice(i, i + LEN + 1) });
 });
 function cost(p) {
   let c = 0;
@@ -154,7 +164,9 @@ function cost(p) {
 }
 function nelderMead(f, x0, steps) {
   const n = x0.length;
-  let S = [x0, ...x0.map((_, i) => x0.map((v, j) => (j === i ? v + Math.max(Math.abs(v) * 0.05, 0.005) : v)))].map((x) => ({ x, f: f(x) }));
+  let S = [x0, ...x0.map((_, i) => x0.map((v, j) => (j === i ? v + Math.max(Math.abs(v) * 0.05, 0.005) : v)))].map(
+    (x) => ({ x, f: f(x) }),
+  );
   for (let it = 0; it < steps; it++) {
     S.sort((a, b) => a.f - b.f);
     const c = Array(n).fill(0);
@@ -171,7 +183,10 @@ function nelderMead(f, x0, steps) {
     else {
       const k = at(r.f < S[n].f ? -0.5 : 0.5);
       if (k.f < Math.min(r.f, S[n].f)) S[n] = k;
-      else S = S.map((s, i) => (i === 0 ? s : ((x) => ({ x, f: f(x) }))(s.x.map((v, j) => S[0].x[j] + 0.5 * (v - S[0].x[j])))));
+      else
+        S = S.map((s, i) =>
+          i === 0 ? s : ((x) => ({ x, f: f(x) }))(s.x.map((v, j) => S[0].x[j] + 0.5 * (v - S[0].x[j]))),
+        );
     }
   }
   S.sort((a, b) => a.f - b.f);
@@ -222,10 +237,22 @@ const fixture = {
   smoothing: M,
   train: TRAIN,
   heldOut: HELD_OUT,
-  fit: { A: params[0], B: params[1], D1: params[2], D2: params[3], b1: params[4], b2: params[5], phi: params[6], rms: Math.sqrt(best.f) },
+  fit: {
+    A: params[0],
+    B: params[1],
+    D1: params[2],
+    D2: params[3],
+    b1: params[4],
+    b2: params[5],
+    phi: params[6],
+    rms: Math.sqrt(best.f),
+  },
   lambda,
   frames,
   windows: out,
 };
-fs.writeFileSync(new URL('../tests/data/ibm-double-pendulum-heldout.json', import.meta.url), JSON.stringify(fixture) + '\n');
+fs.writeFileSync(
+  new URL('../tests/data/ibm-double-pendulum-heldout.json', import.meta.url),
+  JSON.stringify(fixture) + '\n',
+);
 console.log(JSON.stringify({ linear, fit: fixture.fit, lambda, frames, windows: out.length }));

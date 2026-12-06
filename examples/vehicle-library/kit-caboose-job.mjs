@@ -36,7 +36,8 @@ const log = (...a) => console.log('[kit-caboose]', ...a);
 const run = (label, args, env = {}) => {
   log(label, args.join(' '));
   const r = spawnSync(process.execPath, args, { cwd: repo, stdio: 'inherit', env: { ...process.env, ...env } });
-  if (r.error || r.signal || r.status === null) throw new Error(`${label} could not run: ${r.error?.message ?? r.signal}`);
+  if (r.error || r.signal || r.status === null)
+    throw new Error(`${label} could not run: ${r.error?.message ?? r.signal}`);
   log(label, 'exit', r.status);
   return r.status;
 };
@@ -52,17 +53,25 @@ function library(id, file, options = {}) {
 }
 // The arch-bar truck's wheels (its axle sockets, the wheel radius from its footprint: 1.04 m to the rail less the axle
 // height of 0.595 m) throw spray; a truck is kept at every LOD.
-const axle = 0.787, wheelY = -0.595, gaugeHalf = 1.435 / 2;
+const axle = 0.787,
+  wheelY = -0.595,
+  gaugeHalf = 1.435 / 2;
 const truck = library('arch_bar_truck', 'arch_bar_truck.glb', {
   detail: 'body',
-  wear: { wheels: [-axle, axle].flatMap((x) => [-gaugeHalf, gaugeHalf].map((z) => ({ at: [x, wheelY, z], radius: 1.04 + wheelY }))) },
+  wear: {
+    wheels: [-axle, axle].flatMap((x) =>
+      [-gaugeHalf, gaugeHalf].map((z) => ({ at: [x, wheelY, z], radius: 1.04 + wheelY })),
+    ),
+  },
 });
 const made = testParts();
 const real = {
   'arch-bar-truck': truck,
   'grab-iron': library('grab_iron', 'grab_iron.glb'),
   step: library('step_set', 'step_set.glb'),
-  smokejack: library('stove_chimney_jack', 'stove_chimney_jack.glb', { wear: { stacks: [{ at: [0, 0.4, 0], width: 0.2 }] } }),
+  smokejack: library('stove_chimney_jack', 'stove_chimney_jack.glb', {
+    wear: { stacks: [{ at: [0, 0.4, 0], width: 0.2 }] },
+  }),
 };
 const font = readFileSync(join(repo, 'packages/text/tests/fixtures/fonts/SourceSans3-Regular.ttf'));
 
@@ -71,14 +80,28 @@ const outputs = [];
 try {
   rmSync(work, { recursive: true, force: true });
   const built = buildVehicle(testSpec('17', 'worn'), { body: testBody(), parts: (id) => real[id] ?? made(id), font });
-  log('built', built.id, 'triangles', built.report.triangles.join('/'), 'materials by substrate', JSON.stringify(Object.groupBy(built.scene.nodes[0].children.filter((n) => n.name.endsWith('_lod0')), (n) => n.material.extras?.substrate ?? 'none'), (k, v) => (Array.isArray(v) ? v.length : v)));
+  log(
+    'built',
+    built.id,
+    'triangles',
+    built.report.triangles.join('/'),
+    'materials by substrate',
+    JSON.stringify(
+      Object.groupBy(
+        built.scene.nodes[0].children.filter((n) => n.name.endsWith('_lod0')),
+        (n) => n.material.extras?.substrate ?? 'none',
+      ),
+      (k, v) => (Array.isArray(v) ? v.length : v),
+    ),
+  );
   const asset = join(work, 'film-cache', built.id);
   mkdirSync(asset, { recursive: true });
   for (const [name, bytes] of Object.entries(built.files)) writeFileSync(join(asset, name), bytes);
   // The wheel bottoms (lowest LOD0 vertex of the vehicle frame) stand on the grade.
   let rail = Infinity;
   for (const n of built.scene.nodes[0].children)
-    if (n.name.endsWith('_lod0') && !n.matrix) for (let i = 1; i < n.geometry.positions.length; i += 3) rail = Math.min(rail, n.geometry.positions[i]);
+    if (n.name.endsWith('_lod0') && !n.matrix)
+      for (let i = 1; i < n.geometry.positions.length; i += 3) rail = Math.min(rail, n.geometry.positions[i]);
   log('wheel bottoms at', rail.toFixed(3), 'm');
   const rule = run('asset rule', ['tools/asset-rule.mjs', asset]);
   const clean = run('too-clean gate', ['tools/too-clean.mjs', asset]);
@@ -118,13 +141,32 @@ try {
   const shotFile = join(work, 'kit-caboose-valley.json'),
     out = join(work, 'render');
   writeFileSync(shotFile, JSON.stringify(shot, null, 2) + '\n');
-  const render = run('render', ['tools/shot/cli.mjs', shotFile, '--out', out, ...(values['no-render'] ? ['--check'] : ['--production', '--encode'])], {
-    MARGO_FILM_CACHE: join(work, 'film-cache'),
-  });
+  const render = run(
+    'render',
+    [
+      'tools/shot/cli.mjs',
+      shotFile,
+      '--out',
+      out,
+      ...(values['no-render'] ? ['--check'] : ['--production', '--encode']),
+    ],
+    {
+      MARGO_FILM_CACHE: join(work, 'film-cache'),
+    },
+  );
   if (render !== 0) code = 1;
   const id = join(out, 'kit-caboose-valley');
   const look = (dir) => (existsSync(dir) ? readdirSync(dir).map((f) => join(dir, f)) : []);
-  outputs.push(...look(join(id, 'probes')), ...[join(id, 'contact.png'), join(id, 'look.md'), join(id, 'manifest.json'), join(out, 'kit-caboose-valley.mp4'), join(id, 'kit-caboose-valley.mp4')].filter(existsSync));
+  outputs.push(
+    ...look(join(id, 'probes')),
+    ...[
+      join(id, 'contact.png'),
+      join(id, 'look.md'),
+      join(id, 'manifest.json'),
+      join(out, 'kit-caboose-valley.mp4'),
+      join(id, 'kit-caboose-valley.mp4'),
+    ].filter(existsSync),
+  );
 } catch (error) {
   console.error('[kit-caboose] could not run:', error?.stack ?? error);
   code = 2;

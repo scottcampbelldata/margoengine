@@ -80,7 +80,10 @@ export const FORB_SPECIES = {
   bistort: { height: 0.4, leaf: 0.16, width: 0.025, heads: 1, ray: 0.035, disc: 0.008 },
   /** Silene acaulis: cushions 3-8 cm tall and to 30 cm or more across; flowers 1 cm (Flora of North America 5). */
   campion: { height: 0.06, leaf: 0.12, width: 0, heads: 110, ray: 0.006, disc: 0 },
-} as const satisfies Record<ForbSpecies, { height: number; leaf: number; width: number; heads: number; ray: number; disc: number }>;
+} as const satisfies Record<
+  ForbSpecies,
+  { height: number; leaf: number; width: number; heads: number; ray: number; disc: number }
+>;
 
 type V3 = [number, number, number];
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
@@ -176,7 +179,16 @@ function strip(
  * A tapering stem from `base` up to its top, leaning `lean` metres sideways along `azimuth` at the top (a quadratic
  * bow), `radial` sides; returns the top and the direction there.
  */
-function stem(b: Builder, base: V3, height: number, radius: number, azimuth: number, lean: number, segments: number, radial: number): { top: V3; at: (t: number) => V3 } {
+function stem(
+  b: Builder,
+  base: V3,
+  height: number,
+  radius: number,
+  azimuth: number,
+  lean: number,
+  segments: number,
+  radial: number,
+): { top: V3; at: (t: number) => V3 } {
   const at = (t: number): V3 => [
     base[0] + Math.cos(azimuth) * lean * t * t,
     base[1] + height * t,
@@ -192,7 +204,8 @@ function stem(b: Builder, base: V3, height: number, radius: number, azimuth: num
       const a = (k / radial) * Math.PI * 2;
       row.push(b.vertex([c[0] + Math.cos(a) * r, c[1], c[2] + Math.sin(a) * r]));
     }
-    if (previous) for (let k = 0; k < radial; k++) b.quad(previous[k], previous[(k + 1) % radial], row[(k + 1) % radial], row[k]);
+    if (previous)
+      for (let k = 0; k < radial; k++) b.quad(previous[k], previous[(k + 1) % radial], row[(k + 1) % radial], row[k]);
     previous = row;
   }
   return { top: at(1), at };
@@ -210,7 +223,13 @@ function dome(b: Builder, base: V3, r: number, h: number, rings: number, sides: 
     for (let k = 0; k < sides; k++) {
       const turn = (k / sides) * Math.PI * 2,
         j = s < rings ? jitter[s * sides + k] : 1;
-      row.push(b.vertex([base[0] + Math.cos(turn) * Math.sin(a) * r * j, base[1] + Math.cos(a) * h * j, base[2] + Math.sin(turn) * Math.sin(a) * r * j]));
+      row.push(
+        b.vertex([
+          base[0] + Math.cos(turn) * Math.sin(a) * r * j,
+          base[1] + Math.cos(a) * h * j,
+          base[2] + Math.sin(turn) * Math.sin(a) * r * j,
+        ]),
+      );
     }
     for (let k = 0; k < sides; k++)
       if (previous) b.quad(previous[k], previous[(k + 1) % sides], row[(k + 1) % sides], row[k]);
@@ -237,7 +256,8 @@ function spike(b: Builder, base: V3, length: number, r: number, sides: number, r
   }
   for (let k = 0; k < sides; k++) b.i.push(bottom, rows[0][k], rows[0][(k + 1) % sides]);
   for (let s = 1; s < rows.length; s++)
-    for (let k = 0; k < sides; k++) b.quad(rows[s - 1][k], rows[s - 1][(k + 1) % sides], rows[s][(k + 1) % sides], rows[s][k]);
+    for (let k = 0; k < sides; k++)
+      b.quad(rows[s - 1][k], rows[s - 1][(k + 1) % sides], rows[s][(k + 1) % sides], rows[s][k]);
   const last = rows[rows.length - 1];
   for (let k = 0; k < sides; k++) b.i.push(apex, last[(k + 1) % sides], last[k]);
 }
@@ -259,7 +279,8 @@ function bell(b: Builder, base: V3, length: number, r0: number, r1: number, side
         y = length * t * (1 + 0.18 * rim * (lobe - 0.5));
       row.push(b.vertex([base[0] + Math.cos(a) * r, base[1] + y, base[2] + Math.sin(a) * r]));
     }
-    if (previous) for (let k = 0; k < sides; k++) b.quad(previous[k], previous[(k + 1) % sides], row[(k + 1) % sides], row[k]);
+    if (previous)
+      for (let k = 0; k < sides; k++) b.quad(previous[k], previous[(k + 1) % sides], row[(k + 1) % sides], row[k]);
     previous = row;
   }
 }
@@ -276,7 +297,13 @@ function star(b: Builder, c: V3, n: V3, r: number): void {
   for (let k = 0; k < 10; k++) {
     const a = (k / 10) * Math.PI * 2,
       d = k % 2 ? r * 0.45 : r;
-    rim.push(b.vertex([c[0] + (e1[0] * Math.cos(a) + e2[0] * Math.sin(a)) * d, c[1] + (e1[1] * Math.cos(a) + e2[1] * Math.sin(a)) * d, c[2] + (e1[2] * Math.cos(a) + e2[2] * Math.sin(a)) * d]));
+    rim.push(
+      b.vertex([
+        c[0] + (e1[0] * Math.cos(a) + e2[0] * Math.sin(a)) * d,
+        c[1] + (e1[1] * Math.cos(a) + e2[1] * Math.sin(a)) * d,
+        c[2] + (e1[2] * Math.cos(a) + e2[2] * Math.sin(a)) * d,
+      ]),
+    );
   }
   for (let k = 0; k < 10; k++) b.i.push(centre, rim[k], rim[(k + 1) % 10]);
 }
@@ -308,7 +335,11 @@ function place(dst: Builder, src: Builder, at: V3, n: V3): void {
 }
 
 /** A unit direction `tilt` radians off +Y toward azimuth `az`. */
-const nod = (az: number, tilt: number): V3 => [Math.sin(tilt) * Math.cos(az), Math.cos(tilt), Math.sin(tilt) * Math.sin(az)];
+const nod = (az: number, tilt: number): V3 => [
+  Math.sin(tilt) * Math.cos(az),
+  Math.cos(tilt),
+  Math.sin(tilt) * Math.sin(az),
+];
 
 /**
  * A composite head (arnica, aster) at `top`, facing `n`: a domed disc and `rays` ray florets on the golden angle, each
@@ -316,7 +347,18 @@ const nod = (az: number, tilt: number): V3 => [Math.sin(tilt) * Math.cos(az), Ma
  * side too, not a flat disc. In the far ring (`d` under 0.5) the rays are 1.3 times as long and 1.4 times as wide,
  * so the head keeps its coloured area when the camera sees it at a few pixels.
  */
-function head(petals: Builder, centres: Builder, top: V3, n: V3, disc: number, rays: number, ray: number, width: number, d: number, next: () => number): void {
+function head(
+  petals: Builder,
+  centres: Builder,
+  top: V3,
+  n: V3,
+  disc: number,
+  rays: number,
+  ray: number,
+  width: number,
+  d: number,
+  next: () => number,
+): void {
   const p = new Builder(),
     c = new Builder(),
     far = d < 0.5,
@@ -325,7 +367,18 @@ function head(petals: Builder, centres: Builder, top: V3, n: V3, disc: number, r
   dome(c, [0, -disc * 0.2, 0], disc, disc * 0.8, Math.max(1, Math.round(3 * d)), Math.max(5, Math.round(10 * d)));
   for (let k = 0; k < rays; k++) {
     const az = k * GOLDEN * 2.0 + next() * 0.15;
-    strip(p, [Math.cos(az) * disc * 0.85, 0, Math.sin(az) * disc * 0.85], az, 0.32 + next() * 0.2, length * (0.85 + 0.3 * next()), wide * (0.8 + 0.4 * next()), 'strap', Math.max(2, Math.round(4 * d)), 0.55, 0.22);
+    strip(
+      p,
+      [Math.cos(az) * disc * 0.85, 0, Math.sin(az) * disc * 0.85],
+      az,
+      0.32 + next() * 0.2,
+      length * (0.85 + 0.3 * next()),
+      wide * (0.8 + 0.4 * next()),
+      'strap',
+      Math.max(2, Math.round(4 * d)),
+      0.55,
+      0.22,
+    );
   }
   place(petals, p, top, n);
   place(centres, c, top, n);
@@ -342,9 +395,18 @@ const DETAIL = [1, 0.5, 0.2] as const;
  */
 export function forb(species: ForbSpecies, options: ForbOptions = {}): Forb {
   const spec = FORB_SPECIES[species];
-  if (!spec) throw new RangeError(`Unknown forb species "${String(species)}"; use one of ${Object.keys(FORB_SPECIES).join(', ')}`);
+  if (!spec)
+    throw new RangeError(
+      `Unknown forb species "${String(species)}"; use one of ${Object.keys(FORB_SPECIES).join(', ')}`,
+    );
   const { seed = 1, scale = 1, heads = spec.heads } = options;
-  if (!Number.isInteger(seed) || !(scale >= 0.2 && scale <= 5) || !Number.isInteger(heads) || heads < 0 || heads > (species === 'campion' ? 400 : 12))
+  if (
+    !Number.isInteger(seed) ||
+    !(scale >= 0.2 && scale <= 5) ||
+    !Number.isInteger(heads) ||
+    heads < 0 ||
+    heads > (species === 'campion' ? 400 : 12)
+  )
     throw new RangeError('forb needs an integer seed, scale 0.2-5 and heads an integer 0-12 (0-400 for campion)');
   const rings = DETAIL.map((d) => build(species, spec, seed, scale, heads, d));
   const names = ['foliage', 'petals', 'centres'] as const;
@@ -376,7 +438,14 @@ export function forb(species: ForbSpecies, options: ForbOptions = {}): Forb {
   return { species, top, reach, parts };
 }
 
-function build(species: ForbSpecies, spec: (typeof FORB_SPECIES)[ForbSpecies], seed: number, scale: number, heads: number, d: number): [GeometryData, GeometryData, GeometryData] {
+function build(
+  species: ForbSpecies,
+  spec: (typeof FORB_SPECIES)[ForbSpecies],
+  seed: number,
+  scale: number,
+  heads: number,
+  d: number,
+): [GeometryData, GeometryData, GeometryData] {
   const next = random(seed * 2654435761 + 1013904223),
     foliage = new Builder(),
     petals = new Builder(),
@@ -403,7 +472,11 @@ function build(species: ForbSpecies, spec: (typeof FORB_SPECIES)[ForbSpecies], s
       const x = Math.cos(a) * Math.sin(polar) * r,
         y = Math.cos(polar) * tall,
         z = Math.sin(a) * Math.sin(polar) * r;
-      return 1 + 0.06 * Math.sin(x * k + phase[0]) * Math.sin(y * k * 1.3 + phase[1]) * Math.sin(z * k + phase[2]) + 0.03 * Math.sin((x + z) * k * 1.9 + phase[3]);
+      return (
+        1 +
+        0.06 * Math.sin(x * k + phase[0]) * Math.sin(y * k * 1.3 + phase[1]) * Math.sin(z * k + phase[2]) +
+        0.03 * Math.sin((x + z) * k * 1.9 + phase[3])
+      );
     };
     const rings = seg(16),
       sides = seg(56),
@@ -415,7 +488,13 @@ function build(species: ForbSpecies, spec: (typeof FORB_SPECIES)[ForbSpecies], s
       for (let k = 0; k < sides; k++) {
         const a = (k / sides) * Math.PI * 2,
           j = s < rings ? lump(a, polar) : 1;
-        row.push(foliage.vertex([Math.cos(a) * Math.sin(polar) * r * j, Math.cos(polar) * tall * j - 0.005 * scale, Math.sin(a) * Math.sin(polar) * r * j]));
+        row.push(
+          foliage.vertex([
+            Math.cos(a) * Math.sin(polar) * r * j,
+            Math.cos(polar) * tall * j - 0.005 * scale,
+            Math.sin(a) * Math.sin(polar) * r * j,
+          ]),
+        );
       }
       for (let k = 0; k < sides; k++)
         if (previous) foliage.quad(previous[k], previous[(k + 1) % sides], row[(k + 1) % sides], row[k]);
@@ -426,11 +505,20 @@ function build(species: ForbSpecies, spec: (typeof FORB_SPECIES)[ForbSpecies], s
       const a = k * GOLDEN + turn,
         q = Math.sqrt((k + 0.5) / heads) * 0.95,
         polar = q * (Math.PI / 2),
-        n: V3 = [Math.cos(a) * Math.sin(polar) / r, Math.cos(polar) / tall, Math.sin(a) * Math.sin(polar) / r],
+        n: V3 = [(Math.cos(a) * Math.sin(polar)) / r, Math.cos(polar) / tall, (Math.sin(a) * Math.sin(polar)) / r],
         nl = Math.hypot(...n),
         lift = 1.11 * lump(a, polar);
       // Just above the lumps so no flower sinks into the cushion.
-      star(petals, [Math.cos(a) * Math.sin(polar) * r * lift, Math.cos(polar) * tall * lift - 0.005 * scale, Math.sin(a) * Math.sin(polar) * r * lift], [n[0] / nl, n[1] / nl, n[2] / nl], ray * (d < 0.5 ? 1.6 : 1.15));
+      star(
+        petals,
+        [
+          Math.cos(a) * Math.sin(polar) * r * lift,
+          Math.cos(polar) * tall * lift - 0.005 * scale,
+          Math.sin(a) * Math.sin(polar) * r * lift,
+        ],
+        [n[0] / nl, n[1] / nl, n[2] / nl],
+        ray * (d < 0.5 ? 1.6 : 1.15),
+      );
     }
     return [foliage.done(), petals.done(), centres.done()];
   }
@@ -458,7 +546,16 @@ function build(species: ForbSpecies, spec: (typeof FORB_SPECIES)[ForbSpecies], s
     const az = turn + s * GOLDEN + 0.4,
       height = h * (0.8 + 0.35 * next()),
       lean = height * (heads > 1 ? 0.25 + 0.15 * next() : 0.08 * next()),
-      { top, at } = stem(foliage, [0, 0, 0], height, (species === 'bistort' ? 0.0018 : 0.0022) * scale, az, lean, seg(6), radial);
+      { top, at } = stem(
+        foliage,
+        [0, 0, 0],
+        height,
+        (species === 'bistort' ? 0.0018 : 0.0022) * scale,
+        az,
+        lean,
+        seg(6),
+        radial,
+      );
     // Stem leaves: opposite pairs (arnica, gentian) or alternate narrow ones (aster, bistort).
     const pairs = species === 'gentian' ? 4 : species === 'arnica' ? 1 : 2;
     for (let p = 0; p < pairs; p++) {
@@ -467,7 +564,18 @@ function build(species: ForbSpecies, spec: (typeof FORB_SPECIES)[ForbSpecies], s
         a = az + p * (species === 'gentian' || species === 'arnica' ? Math.PI / 2 : GOLDEN),
         size = species === 'gentian' ? leaf * (0.7 + 0.4 * t) : leaf * 0.45 * (1 - 0.5 * t);
       for (const side of species === 'gentian' || species === 'arnica' ? [0, Math.PI] : [0])
-        strip(foliage, c, a + side, 0.45, size, (species === 'gentian' ? width : width * 0.5), 'lanceolate', seg(3), 0.35, 0.3);
+        strip(
+          foliage,
+          c,
+          a + side,
+          0.45,
+          size,
+          species === 'gentian' ? width : width * 0.5,
+          'lanceolate',
+          seg(3),
+          0.35,
+          0.3,
+        );
     }
     if (species === 'arnica' || species === 'aster')
       // Heads nod 15 to 40 degrees toward the stem's lean (heliotropic heads face the low sun, not the zenith).
@@ -494,7 +602,16 @@ function build(species: ForbSpecies, spec: (typeof FORB_SPECIES)[ForbSpecies], s
           a = az + k * 2.3 + next() * 0.5,
           below = k ? ray * (0.35 + 0.25 * next()) : 0;
         bell(one, [0, 0, 0], ray * (k ? 0.85 : 1), mouth * 0.45, mouth, sides, seg(5));
-        place(petals, one, [top[0] + (k ? Math.cos(a) * disc * 0.6 : 0), top[1] - ray * 0.3 - below, top[2] + (k ? Math.sin(a) * disc * 0.6 : 0)], k ? nod(a, 0.45 + 0.35 * next()) : nod(az, 0.1 * next()));
+        place(
+          petals,
+          one,
+          [
+            top[0] + (k ? Math.cos(a) * disc * 0.6 : 0),
+            top[1] - ray * 0.3 - below,
+            top[2] + (k ? Math.sin(a) * disc * 0.6 : 0),
+          ],
+          k ? nod(a, 0.45 + 0.35 * next()) : nod(az, 0.1 * next()),
+        );
       }
     } else {
       // Bistort: a dense, fluffy spike, a smooth oblong core with small open florets standing out of it at random,
@@ -509,7 +626,12 @@ function build(species: ForbSpecies, spec: (typeof FORB_SPECIES)[ForbSpecies], s
           r = core * Math.sqrt(Math.max(0, 1 - (2 * y - 1) ** 2)) * (1.0 + 0.25 * next()),
           out: V3 = [Math.cos(a) * 0.9, 0.3 * (2 * y - 1) + 0.15, Math.sin(a) * 0.9],
           ol = Math.hypot(...out);
-        star(petals, [top[0] + Math.cos(a) * r, top[1] + y * length, top[2] + Math.sin(a) * r], [out[0] / ol, out[1] / ol, out[2] / ol], 0.0022 * scale * (0.8 + 0.5 * next()));
+        star(
+          petals,
+          [top[0] + Math.cos(a) * r, top[1] + y * length, top[2] + Math.sin(a) * r],
+          [out[0] / ol, out[1] / ol, out[2] / ol],
+          0.0022 * scale * (0.8 + 0.5 * next()),
+        );
       }
     }
   }

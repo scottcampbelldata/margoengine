@@ -35,12 +35,33 @@ export function gyreCurrent({
   mixedLayerDepth = 50,
   cell = [0, 0, 0],
 }: GyreCurrentOptions = {}): FlowField {
-  if (!Array.isArray(center) || center.length !== 2 || ![...center].every(Number.isFinite) ||
-      !Array.isArray(cell) || cell.length !== 3 || ![...cell].every(Number.isSafeInteger))
-    throw fault('unsupported', 'Invalid gyre centre or cell. Use a finite [x, z] and three integer cell coordinates.', 'ocean');
-  if (!Number.isFinite(radius) || radius <= 0 || !Number.isFinite(mixedLayerDepth) || mixedLayerDepth <= 0 ||
-      !Number.isFinite(surfaceY) || convergence < 0 || !Number.isFinite(Math.hypot(swirl, convergence)))
-    throw fault('unsupported', 'Invalid gyre settings. Use positive finite sizes, finite speeds and nonnegative convergence.', 'ocean');
+  if (
+    !Array.isArray(center) ||
+    center.length !== 2 ||
+    ![...center].every(Number.isFinite) ||
+    !Array.isArray(cell) ||
+    cell.length !== 3 ||
+    ![...cell].every(Number.isSafeInteger)
+  )
+    throw fault(
+      'unsupported',
+      'Invalid gyre centre or cell. Use a finite [x, z] and three integer cell coordinates.',
+      'ocean',
+    );
+  if (
+    !Number.isFinite(radius) ||
+    radius <= 0 ||
+    !Number.isFinite(mixedLayerDepth) ||
+    mixedLayerDepth <= 0 ||
+    !Number.isFinite(surfaceY) ||
+    convergence < 0 ||
+    !Number.isFinite(Math.hypot(swirl, convergence))
+  )
+    throw fault(
+      'unsupported',
+      'Invalid gyre settings. Use positive finite sizes, finite speeds and nonnegative convergence.',
+      'ocean',
+    );
   const [cx, cz] = center;
   const origin = Object.freeze([...cell] as [number, number, number]);
   const sample = (
@@ -50,10 +71,12 @@ export function gyreCurrent({
     _time: number,
     out: FlowSample = { velocity: [0, 0, 0], density: 1025, temperature: 293.15 },
   ): FlowSample => {
-    const dx = (x - cx) / radius, dz = (z - cz) / radius;
+    const dx = (x - cx) / radius,
+      dz = (z - cz) / radius;
     const squared = dx * dx + dz * dz;
     const layer = Math.max(0, 1 + Math.min(0, (y - surfaceY) / mixedLayerDepth));
-    let vx = 0, vz = 0;
+    let vx = 0,
+      vz = 0;
     if (squared < 1 && layer > 0) {
       const taper = peakNormalizer * (1 - squared) ** 2 * layer ** 2;
       vx = (-convergence * dx - swirl * dz) * taper;

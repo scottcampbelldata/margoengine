@@ -65,7 +65,13 @@ test("Hudson's relief held out on Tyas et al.'s finite target: nearer the measur
     for (const g of ['G1', 'G2']) {
       // The relief at the gauge: each edge's step relief at its distance, added and held at -1, summed over the incident
       // history's steps (Duhamel).
-      const step = (x) => (x > 0 ? Math.max(-1, EDGES[g].reduce((s, d) => s + edgeRelief(d / (c0 * x)), 0)) : 0);
+      const step = (x) =>
+        x > 0
+          ? Math.max(
+              -1,
+              EDGES[g].reduce((s, d) => s + edgeRelief(d / (c0 * x)), 0),
+            )
+          : 0;
       const relief = (x) => {
         let r = incident(0) * step(x);
         const n = 400,

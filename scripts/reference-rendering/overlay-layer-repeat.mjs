@@ -10,7 +10,10 @@ import { runSuite } from '../support/shutdown.mjs';
 
 const frames = Number(process.argv.find((a) => a.startsWith('--frames='))?.split('=')[1] ?? 24);
 if (!Number.isInteger(frames) || frames < 2 || frames > 512) throw new RangeError('--frames must be 2..512');
-const context = await openBrowser({ startPath: '/scripts/reference-rendering/overlay-layer-repeat.html', port: 'free' });
+const context = await openBrowser({
+  startPath: '/scripts/reference-rendering/overlay-layer-repeat.html',
+  port: 'free',
+});
 await runSuite(
   async () => {
     await context.page.waitForFunction(() => window.repeatLayer, null, { timeout: 30000 });

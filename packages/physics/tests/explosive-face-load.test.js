@@ -55,7 +55,10 @@ test("a face square on: the whole reflected pulse where its edges' relief cannot
   const small = faceWave(point, 1, 1, 1, 0, ambient, c0);
   assert.ok(Math.abs(facePressure(small, 0) - point.reflected) < 1e-9 * point.reflected);
   const cleared = faceImpulse(small, point.duration);
-  assert.ok(cleared < reflectedImpulse && cleared > point.impulse, `${point.impulse} < ${cleared} < ${reflectedImpulse}`);
+  assert.ok(
+    cleared < reflectedImpulse && cleared > point.impulse,
+    `${point.impulse} < ${cleared} < ${reflectedImpulse}`,
+  );
 });
 
 test("a face along the wave: the span's average keeps the impulse and lowers the peak, as UFC's equivalent load factor does", () => {
@@ -108,11 +111,15 @@ test('the relief takes the negative phase too: a wide face keeps the reflected o
   // A face too small to hold its reflection relieves at once to the reflected pressure less the incident one (the relief's
   // acoustic limit, -1 times the incident pressure): its net is the reflected pulse's excess over the incident pulse.
   const excess = reflectedImpulse - point.impulse - (point.reflectedNegativeImpulse - point.negativeImpulse);
-  assert.ok(Math.abs(faceImpulse(tiny, 10) - excess) < 1e-3 * reflectedImpulse, `${faceImpulse(tiny, 10)} against ${excess}`);
+  assert.ok(
+    Math.abs(faceImpulse(tiny, 10) - excess) < 1e-3 * reflectedImpulse,
+    `${faceImpulse(tiny, 10)} against ${excess}`,
+  );
   // A sealed front never relieves: the whole reflected pulse and the reflected negative phase.
   const sealed = faceWave(point, 1, 1, 1, 0, ambient, c0, true);
   assert.equal(sealed.edges.length, 0);
   assert.ok(
-    Math.abs(faceImpulse(sealed, 10) - (point.reflectedImpulse - point.reflectedNegativeImpulse)) < 1e-3 * reflectedImpulse,
+    Math.abs(faceImpulse(sealed, 10) - (point.reflectedImpulse - point.reflectedNegativeImpulse)) <
+      1e-3 * reflectedImpulse,
   );
 });

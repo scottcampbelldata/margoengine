@@ -91,7 +91,10 @@ export const shipAngle = compassToAzimuth;
 export function shipAt(ship, T) {
   const f = forward(ship.heading),
     s = starboard(ship.heading);
-  const base = ship === ANDERSON ? [-f[0] * ANDERSON.astern + s[0] * ANDERSON.starboard, 0, -f[2] * ANDERSON.astern + s[2] * ANDERSON.starboard] : FITZ.start;
+  const base =
+    ship === ANDERSON
+      ? [-f[0] * ANDERSON.astern + s[0] * ANDERSON.starboard, 0, -f[2] * ANDERSON.astern + s[2] * ANDERSON.starboard]
+      : FITZ.start;
   return [base[0] + f[0] * ship.speed * T, 0, base[2] + f[2] * ship.speed * T];
 }
 
@@ -113,30 +116,60 @@ export const fov = (mm) => +((2 * Math.atan(7 / mm) * 180) / Math.PI).toFixed(2)
  */
 export const SHOTS = [
   {
-    id: 'fz001', start: 0.0, length: 5.4, state: 'dusk', mm: 24,
-    about: 'Fitzgerald from astern, low over the water, a following sea lifting her stern; tracking at her speed, rise 3 to 8 m',
+    id: 'fz001',
+    start: 0.0,
+    length: 5.4,
+    state: 'dusk',
+    mm: 24,
+    about:
+      'Fitzgerald from astern, low over the water, a following sea lifting her stern; tracking at her speed, rise 3 to 8 m',
     camera: (T, u, n) => ({ position: inShip(FITZ, T, -175, 18, 3 + (5 * u) / n), target: inShip(FITZ, T, -20, 0, 9) }),
   },
   {
-    id: 'fz002', start: 5.4, length: 5.4, state: 'dusk', mm: 35, ride: true,
+    id: 'fz002',
+    start: 5.4,
+    length: 5.4,
+    state: 'dusk',
+    mm: 35,
+    ride: true,
     about: 'Green water sweeping her spar deck between the hatches; dolly forward along the starboard rail at 1 m/s',
     camera: (T, u) => ({ position: inShip(FITZ, T, -30 + u, 12.6, 10.2), target: inShip(FITZ, T, 10 + u, 2, 6.8) }),
   },
   {
-    id: 'fz003', start: 10.8, length: 5.4, state: 'dusk', mm: 50,
-    about: 'Her deck and cabin lights through blowing snow, the pilothouse dark, from abeam; slow pan 10 degrees with her',
-    camera: (T, u, n) => ({ position: inShip(FITZ, 10.8 + n / 2, 0, 520, 7), target: inShip(FITZ, T, -25 + (90 * u) / n, 0, 8) }),
+    id: 'fz003',
+    start: 10.8,
+    length: 5.4,
+    state: 'dusk',
+    mm: 50,
+    about:
+      'Her deck and cabin lights through blowing snow, the pilothouse dark, from abeam; slow pan 10 degrees with her',
+    camera: (T, u, n) => ({
+      position: inShip(FITZ, 10.8 + n / 2, 0, 520, 7),
+      target: inShip(FITZ, T, -25 + (90 * u) / n, 0, 8),
+    }),
   },
   {
-    id: 'fz004', start: 16.2, length: 4.1, state: 'dusk', mm: 35,
-    about: 'The Arthur M. Anderson pitching into the seas, her masthead lights (lights only); crane up from wave level to deck level beside her',
+    id: 'fz004',
+    start: 16.2,
+    length: 4.1,
+    state: 'dusk',
+    mm: 35,
+    about:
+      'The Arthur M. Anderson pitching into the seas, her masthead lights (lights only); crane up from wave level to deck level beside her',
     // From 420 m off her starboard beam the 35 mm frame holds her whole length (lights 100 m fore and aft of amidships,
     // 13 degrees either side of centre); at 150 m they fell outside the frame and it held only sea.
     focus: 420,
-    camera: (T, u, n) => ({ position: inShip(ANDERSON, T, 0, 420, 3 + (9 * u) / n), target: inShip(ANDERSON, T, 0, 0, 12 + (3 * u) / n) }),
+    camera: (T, u, n) => ({
+      position: inShip(ANDERSON, T, 0, 420, 3 + (9 * u) / n),
+      target: inShip(ANDERSON, T, 0, 0, 12 + (3 * u) / n),
+    }),
   },
   {
-    id: 'fz005', start: 20.3, length: 4.1, state: 'dusk', mm: 85,
+    id: 'fz005',
+    start: 20.3,
+    length: 4.1,
+    state: 'dusk',
+    mm: 85,
     about: "The Fitzgerald's stern lights small and far ahead through snow, from the Anderson's bow; slow push in",
     // A lull between squalls (the Anderson's crew saw the Fitzgerald's lights between the snow showers that afternoon):
     // 6 km of sight, so her stern lights carry over the 6 km between the ships. Focused on her.
@@ -145,12 +178,21 @@ export const SHOTS = [
     camera: (T, u) => ({ position: inShip(ANDERSON, T, 112 + 0.8 * u, 0, 13), target: inShip(FITZ, T, -60, 0, 14) }),
   },
   {
-    id: 'fz006', start: 24.4, length: 4.1, state: 'dusk', mm: 28,
+    id: 'fz006',
+    start: 24.4,
+    length: 4.1,
+    state: 'dusk',
+    mm: 28,
     about: 'The Fitzgerald close, a sea breaking over her bow, lights steady; tracking alongside 3 m above the water',
     camera: (T, u) => ({ position: inShip(FITZ, T, 30, 75, 3), target: inShip(FITZ, T, 95, 0, 7) }),
   },
   {
-    id: 'fz007', start: 44.5, length: 5.3, state: 'night', mm: 35, fitz: false,
+    id: 'fz007',
+    start: 44.5,
+    length: 5.3,
+    state: 'night',
+    mm: 35,
+    fitz: false,
     // No far lights: at 7:10 pm the squall hid the lake, and the record puts no light in sight of a camera at wave level
     // looking down the lake. The Anderson was 10 to 17 miles astern, behind this view; the ship and shore lights her
     // crew saw after the snow cleared (NTSB MAR-78/03, p. 5) were about 19 miles off and more, below the horizon of a
@@ -159,8 +201,16 @@ export const SHOTS = [
     camera: (T, u) => ({ position: inShip(FITZ, 44.5, -80 + u, 0, 5), target: inShip(FITZ, 44.5, 3000 + u, 400, 3) }),
   },
   {
-    id: 'fz008', start: 49.8, length: 5.3, state: 'night', mm: 24, fitz: false,
+    id: 'fz008',
+    start: 49.8,
+    length: 5.3,
+    state: 'night',
+    mm: 24,
+    fitz: false,
     about: 'Empty heaving water where her lights had been; slow crane down toward the surface',
-    camera: (T, u, n) => ({ position: inShip(FITZ, 49.8, -60, 20, 14 - (8 * u) / n), target: inShip(FITZ, 49.8, 120, 0, -2) }),
+    camera: (T, u, n) => ({
+      position: inShip(FITZ, 49.8, -60, 20, 14 - (8 * u) / n),
+      target: inShip(FITZ, 49.8, 120, 0, -2),
+    }),
   },
 ];

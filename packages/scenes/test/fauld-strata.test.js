@@ -17,16 +17,20 @@ const dig = await fauldDig(FAULD_BLASTS, 9.80665, { height: () => 0 }),
     return out[0];
   };
 
-test('the settled spoil heaps at the walls\' feet as a talus, no column taller than repose lets it stand', () => {
+test("the settled spoil heaps at the walls' feet as a talus, no column taller than repose lets it stand", () => {
   const settled = settleSpoil(dig.spoil, ground(crater), LOW_SPEED_GROUNDS.wetClay.repose),
     c = dig.event.center,
     { columns, cell, origin } = dig.spoil,
-    at = (field, x) => field.mass[Math.floor((c[0] + x - origin[0]) / cell) + Math.floor((c[1] - origin[1]) / cell) * columns];
+    at = (field, x) =>
+      field.mass[Math.floor((c[0] + x - origin[0]) / cell) + Math.floor((c[1] - origin[1]) / cell) * columns];
   // The upper walls shed their spoil; the ground below them, at the foot of the steep wall, gathered it.
   const wall = 0.9 * dig.radius,
     foot = 0.6 * dig.radius;
   assert.ok(at(settled, wall) < 0.1 * at(dig.spoil, wall), 'the upper wall shed its spoil');
-  assert.ok(at(settled, -foot) > at(dig.spoil, -foot) || at(settled, foot) > at(dig.spoil, foot), 'the foot gathered it');
+  assert.ok(
+    at(settled, -foot) > at(dig.spoil, -foot) || at(settled, foot) > at(dig.spoil, foot),
+    'the foot gathered it',
+  );
   // Heaped at repose: the deepest spoil is metres, not the 50 m column one cell once held.
   const deepest = Math.max(...settled.mass) / settled.bulk;
   assert.ok(deepest < 20, `deepest talus ${deepest} m`);

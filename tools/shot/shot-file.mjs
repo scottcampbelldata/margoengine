@@ -122,7 +122,8 @@ export function validateShot(input) {
     );
   if ('fps' in shot && !(whole(shot.fps, 1) && shot.fps <= 240)) add(at('fps'), 'must be a whole number from 1 to 240');
   // A graphics-only shot (a title or chapter card) draws nothing in the world; the frame check confirms it each frame.
-  if ('graphicsOnly' in shot && typeof shot.graphicsOnly !== 'boolean') add(at('graphicsOnly'), 'must be true or false');
+  if ('graphicsOnly' in shot && typeof shot.graphicsOnly !== 'boolean')
+    add(at('graphicsOnly'), 'must be true or false');
   if ('kind' in shot && !Object.hasOwn(SHOT_KINDS, shot.kind))
     add(
       at('kind'),
@@ -166,7 +167,10 @@ export function validateShot(input) {
         `must be null or {filter, width}: filter one of ${SHOT_JITTER_FILTERS.join(', ')}, width the filter's width in canvas pixels from 0 to 4 (0: no offsets)`,
       );
     else if (shot.moving)
-      add(at('jitter'), 'cannot go with shot.moving: its look checks read velocity and depth of one unjittered sub-frame');
+      add(
+        at('jitter'),
+        'cannot go with shot.moving: its look checks read velocity and depth of one unjittered sub-frame',
+      );
   }
   if ('grade' in shot && shot.grade !== null && typeof shot.grade !== 'string' && !isRecord(shot.grade))
     add(at('grade'), 'must be a grade name, a grade object, or null');

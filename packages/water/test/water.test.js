@@ -406,8 +406,10 @@ for (const [samples, kind] of [
         sampled = water.view.groups[0].entries.find((e) => e.binding === 6).resource.texture;
       const surface = h.pipelines.find((pipeline) => pipeline.fragment?.targets?.length === 4);
       assert.ok(surface, 'Water must build its color and mask pipeline');
-      assert.ok(surface.fragment.targets.every((target) => !!target.blend === (samples === 1)),
-        'multisampled HDR refraction already resolves transmission and must write without blending');
+      assert.ok(
+        surface.fragment.targets.every((target) => !!target.blend === (samples === 1)),
+        'multisampled HDR refraction already resolves transmission and must write without blending',
+      );
       assert.equal(sampled, borrow ? scene : water.captured);
       assert.notEqual(
         sampled,
@@ -776,11 +778,13 @@ test('the surface code WaveQuery cuts at struct Output defines every function it
 });
 
 test('horizon refraction edge fade can fall back to a depth-checked real bed', () => {
-  const h = optionalGPU(), water = new Water({ segments: 4, horizon: true, refractionEdgeFade: 0.04 });
+  const h = optionalGPU(),
+    water = new Water({ segments: 4, horizon: true, refractionEdgeFade: 0.04 });
   try {
     h.engine.use(water);
     h.frame();
-    const code = h.pipelines.find(p => p.fragment?.module.code.includes('fn refractionCrossing('))?.fragment.module.code;
+    const code = h.pipelines.find((p) => p.fragment?.module.code.includes('fn refractionCrossing('))?.fragment.module
+      .code;
     assert.ok(code, 'the Water fragment shader was submitted');
     assert.match(code, /const HORIZON=true;/);
     assert.match(code, /if\(HORIZON&&REFRACTION_EDGE_FADE>0\.0\)\{openRefractionWeight=0\.0;\}/);
@@ -795,7 +799,8 @@ test('horizon refraction edge fade can fall back to a depth-checked real bed', (
 });
 
 test('water captures material data with and without offscreen refraction fade', () => {
-  const declaration = 'struct MargoSSR { @location(0) specular:vec4f, @location(1) weight:vec4f, @location(2) normal:vec4f }';
+  const declaration =
+    'struct MargoSSR { @location(0) specular:vec4f, @location(1) weight:vec4f, @location(2) normal:vec4f }';
   for (const refractionEdgeFade of [0, 0.04]) {
     const h = optionalGPU();
     const water = new Water({ segments: 4, refractionEdgeFade });

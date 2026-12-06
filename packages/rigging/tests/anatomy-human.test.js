@@ -367,7 +367,11 @@ const CITED = {
   kim2015: [
     ['tibial external rotation over the last 20 degrees of extension, as the introduction states it', 15, o],
     ['knee flexion over which the screw-home turn happens, degrees', 20, o],
-    ['tibial rotation range in active extension by RSA (Karrholm et al.: 9.9 internal to 1.6 external), as the discussion reports it', 11.5, o],
+    [
+      'tibial rotation range in active extension by RSA (Karrholm et al.: 9.9 internal to 1.6 external), as the discussion reports it',
+      11.5,
+      o,
+    ],
     ['tibial external rotation reaching full extension in late swing of gait', 17, o],
   ],
   kapandji: [

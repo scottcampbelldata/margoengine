@@ -59,12 +59,14 @@ const mean = (bodies: readonly Body2D[]): [number, number] => {
 };
 
 const count = (value: number, what: string): number => {
-  if (!Number.isInteger(value) || value < 1) throw new RangeError(`${what} is a whole number of 1 or more; got ${value}.`);
+  if (!Number.isInteger(value) || value < 1)
+    throw new RangeError(`${what} is a whole number of 1 or more; got ${value}.`);
   return value;
 };
 
 const size = (value: number, what: string, least = 0): number => {
-  if (!(value > least && value < Infinity)) throw new RangeError(`${what} is a finite number above ${least}; got ${value}.`);
+  if (!(value > least && value < Infinity))
+    throw new RangeError(`${what} is a finite number above ${least}; got ${value}.`);
   return value;
 };
 
@@ -173,7 +175,11 @@ export interface ChainOptions2D {
  * Joins each body to the next (Matter.js's `Composites.chain`): body i's `anchorA` to body i + 1's `anchorB`, by
  * `link`. Returns a group of the same bodies with the new joints.
  */
-export function chain(physics: Physics2D, group: Composite2D | readonly Body2D[], options: ChainOptions2D): Composite2D {
+export function chain(
+  physics: Physics2D,
+  group: Composite2D | readonly Body2D[],
+  options: ChainOptions2D,
+): Composite2D {
   const bodies = [...(group instanceof Composite2D ? group.bodies : group)],
     link = options.link ?? { type: 'revolute' },
     joints: Joint2D[] = [];
@@ -241,7 +247,11 @@ export function newtonsCradle(physics: Physics2D, options: NewtonsCradleOptions2
     r = size(options.radius, 'radius'),
     length = size(options.length, 'length'),
     spacing = 2 * r + (options.gap ?? 0.03 / physics.scale),
-    pivot = physics.addBody(null, { type: 'fixed', position: [options.position[0], options.position[1]], colliders: [] }),
+    pivot = physics.addBody(null, {
+      type: 'fixed',
+      position: [options.position[0], options.position[1]],
+      colliders: [],
+    }),
     bodies: Body2D[] = [],
     joints: Joint2D[] = [];
   for (let i = 0; i < n; i++) {
@@ -250,9 +260,7 @@ export function newtonsCradle(physics: Physics2D, options: NewtonsCradleOptions2
         position: [x, options.position[1] + length],
         colliders: { shape: 'circle', radius: r, density: 7850, restitution: 1, friction: 0 },
       });
-    joints.push(
-      physics.addJoint(pivot, ball, { type: 'revolute', anchorA: [spacing * i, 0], anchorB: [0, -length] }),
-    );
+    joints.push(physics.addJoint(pivot, ball, { type: 'revolute', anchorA: [spacing * i, 0], anchorB: [0, -length] }));
     bodies.push(ball);
   }
   return new Composite2D(physics, [pivot, ...bodies], joints);

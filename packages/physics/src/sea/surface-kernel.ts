@@ -203,9 +203,7 @@ export async function loadSeaKernel({
         3 * bound * (bound + 1) +
         (grid > 0 ? 6 + grid : 0) +
         (ride === 1 ? 1 + waves : ride > 1 ? 8 + 3 * ride + 3 * waves + 3 * ride * waves : 0) +
-        (2 * bound +
-          (grid > 0 || ride > 1 ? 4 * waves : 0) +
-          (ride === 1 ? waves : ride > 1 ? 7 * waves : 0)) *
+        (2 * bound + (grid > 0 || ride > 1 ? 4 * waves : 0) + (ride === 1 ? waves : ride > 1 ? 7 * waves : 0)) *
           threads);
   const kernel: SeaKernel = {
     reserve(waves, bound, grid = 0, ride = 0) {
@@ -252,7 +250,10 @@ export async function loadSeaKernel({
       numbers[job] = 0;
       numbers[job + 1] = state.chop;
       numbers[job + 2] = state.depth;
-      words.set([wavesAt, pairsAt, pointsAt, outAt, scratchAt, WORK, n, b, 0, 0, across ? gridAt : 0, rideAt], JOB / 4 + 6);
+      words.set(
+        [wavesAt, pairsAt, pointsAt, outAt, scratchAt, WORK, n, b, 0, 0, across ? gridAt : 0, rideAt],
+        JOB / 4 + 6,
+      );
       if ((prepare as (job: number) => number)(JOB) !== 0)
         throw fault('failed', 'Use the matching native sea Wasm and staging layout.');
       staged = true;

@@ -70,26 +70,43 @@ test('a collider that did not ask is not shown, and the modifier can set frictio
 test('observing a continuous strike preserves solver motion and does not invoke a modifier', () => {
   let modified = 0;
   const simulate = (observe) => {
-    using physics = new Physics(null, { interpolate: false, contactModifier: () => { modified++; } });
-    const floor = physics.addBody(null, { type: 'fixed', position: [0, -.1, 0],
-      colliders: { shape: 'box', halfExtents: [1, .1, 1], restitution: .85 } });
-    const hammer = physics.addBody(null, { type: 'dynamic', position: [0, .25, 0], linearVelocity: [0, -12, 0],
-      ccd: true, ccdEveryStep: true, colliders: { shape: 'box', halfExtents: [.1, .1, .1], restitution: .85, contactSkin: .001 } });
+    using physics = new Physics(null, {
+      interpolate: false,
+      contactModifier: () => {
+        modified++;
+      },
+    });
+    const floor = physics.addBody(null, {
+      type: 'fixed',
+      position: [0, -0.1, 0],
+      colliders: { shape: 'box', halfExtents: [1, 0.1, 1], restitution: 0.85 },
+    });
+    const hammer = physics.addBody(null, {
+      type: 'dynamic',
+      position: [0, 0.25, 0],
+      linearVelocity: [0, -12, 0],
+      ccd: true,
+      ccdEveryStep: true,
+      colliders: { shape: 'box', halfExtents: [0.1, 0.1, 0.1], restitution: 0.85, contactSkin: 0.001 },
+    });
     const [moving, ground] = [hammer.colliders[0], floor.colliders[0]];
     const samples = [];
-    const unsubscribe = observe ? physics.observeContactGeometry(moving, sample => samples.push(sample)) : undefined;
+    const unsubscribe = observe ? physics.observeContactGeometry(moving, (sample) => samples.push(sample)) : undefined;
     physics.step();
     assert.ok(hammer.linearVelocity[1] > 0);
-    assert.equal(physics.contactPair(moving, ground, .005).length, 0);
+    assert.equal(physics.contactPair(moving, ground, 0.005).length, 0);
     const observed = samples.length;
     if (observe) {
       assert.ok(observed > 1);
-      const strike = samples.find(sample => sample.points.some(point => point.distance < .005));
+      const strike = samples.find((sample) => sample.points.some((point) => point.distance < 0.005));
       assert.ok(strike, 'the observer captured an actual solver manifold during the strike');
       const first = strike.first === moving;
       assert.equal(first ? strike.second.handle : strike.first.handle, ground.handle);
-      const anchors = strike.points.map(point => first ? point.anchorA : point.anchorB);
-      assert.ok(anchors.some(point => Math.abs(point[1] + .1) < 1e-5), 'the point is on the mesh, inside the skin');
+      const anchors = strike.points.map((point) => (first ? point.anchorA : point.anchorB));
+      assert.ok(
+        anchors.some((point) => Math.abs(point[1] + 0.1) < 1e-5),
+        'the point is on the mesh, inside the skin',
+      );
       unsubscribe();
     }
     physics.step();

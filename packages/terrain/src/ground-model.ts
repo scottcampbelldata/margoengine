@@ -917,7 +917,8 @@ export function resolveEvent(event: GroundEvent, order: number, top: number): Re
         heaps = new Float64Array(n * 6);
       for (let i = 0; i < n; i++) {
         const h = list[i] as Record<string, unknown>;
-        if (typeof h !== 'object' || h === null || !point(h.center)) bad(kind, `heaps[${i}].center must be an [x, z] point.`);
+        if (typeof h !== 'object' || h === null || !point(h.center))
+          bad(kind, `heaps[${i}].center must be an [x, z] point.`);
         const begin = h.start ?? start,
           take = h.duration ?? 0.5,
           volume = h.volume;
@@ -926,7 +927,10 @@ export function resolveEvent(event: GroundEvent, order: number, top: number): Re
         if (!finite(take) || take <= 0) bad(kind, `heaps[${i}].duration must be above 0.`);
         // A cone of the volume at repose: V = pi r^2 h / 3 with h = r tan(repose).
         const radius = Math.cbrt((3 * volume) / (Math.PI * slope));
-        heaps.set([(h.center as GroundPoint)[0], (h.center as GroundPoint)[1], begin, radius, radius * slope, take], i * 6);
+        heaps.set(
+          [(h.center as GroundPoint)[0], (h.center as GroundPoint)[1], begin, radius, radius * slope, take],
+          i * 6,
+        );
       }
       // Each reaches a little past its toe, where its lumps spill.
       return bucketed(kind, heaps, (i) => 1.15 * heaps[i * 6 + 3]!, order, event, o);

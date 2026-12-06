@@ -32,7 +32,13 @@ const glb = exportGLB({
         positions,
         normals,
         indices,
-        morphs: [shape('mouthSmile', [[8, 4, 28]]), shape('browRaise', [[24, 6, 10], [24, 22, 26]])],
+        morphs: [
+          shape('mouthSmile', [[8, 4, 28]]),
+          shape('browRaise', [
+            [24, 6, 10],
+            [24, 22, 26],
+          ]),
+        ],
       },
       morphWeights: [0, 0],
     },

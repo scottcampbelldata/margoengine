@@ -195,7 +195,8 @@ test('an overcast casts soft, weak shadows: the beam falls with cover, the scatt
     },
     covers = [0, 0.3, 0.6, 0.8, 0.95, 1],
     each = covers.map(contrast);
-  for (let k = 1; k < each.length; k++) assert.ok(each[k] < each[k - 1], `cover ${covers[k]}: ${each.map((c) => c.toFixed(2))}`);
+  for (let k = 1; k < each.length; k++)
+    assert.ok(each[k] < each[k - 1], `cover ${covers[k]}: ${each.map((c) => c.toFixed(2))}`);
   assert.ok(each[0] > 5 && each[4] < 1.5 && each[5] < 1.01, each.map((c) => c.toFixed(2)).join(' '));
   // The beam is never more than the deck passes, and all of it with no cover.
   for (const coverage of covers) {

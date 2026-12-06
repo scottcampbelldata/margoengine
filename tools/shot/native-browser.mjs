@@ -15,7 +15,8 @@ export const NATIVE_HEAP_MB = Number(process.env.MARGO_NATIVE_HEAP_MB) || 65536;
 /** The origin the page's URLs carry; nothing listens there, its paths are served from disk in the page process. */
 export const NATIVE_ORIGIN_PORT = 5199;
 /** V8's CPU profiler for the page process when MARGO_NATIVE_CPU_PROFILE names a folder (tools/shot/native-profile.mjs). */
-export const profileFlags = (env = process.env) => (env.MARGO_NATIVE_CPU_PROFILE ? ['--cpu-prof', `--cpu-prof-dir=${env.MARGO_NATIVE_CPU_PROFILE}`] : []);
+export const profileFlags = (env = process.env) =>
+  env.MARGO_NATIVE_CPU_PROFILE ? ['--cpu-prof', `--cpu-prof-dir=${env.MARGO_NATIVE_CPU_PROFILE}`] : [];
 /** How long a close waits for the page process to end before it is killed, ms. */
 export const CLOSE_WAIT_MS = 30_000;
 
@@ -34,7 +35,12 @@ const bindingVersion = () => {
  * routes (render.mjs frameSink's frame posts). Each `goto` after the first starts a new page process, as a browser's
  * navigation starts a new document: nothing of the last page (its modules, its clock, its engine) carries over.
  */
-export async function openNativeBrowser({ plugins = [], adapter = process.env.MARGO_NATIVE_ADAPTER, heapMb = NATIVE_HEAP_MB, log = () => {} } = {}) {
+export async function openNativeBrowser({
+  plugins = [],
+  adapter = process.env.MARGO_NATIVE_ADAPTER,
+  heapMb = NATIVE_HEAP_MB,
+  log = () => {},
+} = {}) {
   const events = new EventEmitter(),
     handlers = [],
     origin = `http://127.0.0.1:${NATIVE_ORIGIN_PORT}`;
@@ -46,7 +52,8 @@ export async function openNativeBrowser({ plugins = [], adapter = process.env.MA
     const request = Object.assign(new EventEmitter(), { method: 'POST', url: path }),
       response = { statusCode: 200, setHeader() {}, end() {} };
     let i = 0;
-    const run = () => (i < handlers.length ? handlers[i++](request, response, run) : log(`native page: nothing took ${path}`));
+    const run = () =>
+      i < handlers.length ? handlers[i++](request, response, run) : log(`native page: nothing took ${path}`);
     run();
     request.emit('data', Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
     request.emit('end');
@@ -55,7 +62,8 @@ export async function openNativeBrowser({ plugins = [], adapter = process.env.MA
     if (message.event === 'console')
       events.emit('console', { type: () => message.type, text: () => message.text, location: () => ({ url }) });
     else if (message.event === 'pageerror') events.emit('pageerror', new Error(message.message));
-    else if (message.event === 'request') events.emit('requestfinished', { url: () => new URL(message.path, origin).href });
+    else if (message.event === 'request')
+      events.emit('requestfinished', { url: () => new URL(message.path, origin).href });
     else if (message.event === 'frame') deliver(`/__margo-shot/frame/${message.id}`, message.bytes);
   };
   /** One page process: forked, its GPU opened; resolves its `call`, `close` and adapter `info`. */
@@ -79,7 +87,13 @@ export async function openNativeBrowser({ plugins = [], adapter = process.env.MA
         if (!pending) return;
         waiting.delete(message.id);
         if (message.ok) pending.resolve(message.value);
-        else pending.reject(Object.assign(new Error(message.message), { stack: message.stack, ...(message.code ? { code: message.code } : {}) }));
+        else
+          pending.reject(
+            Object.assign(new Error(message.message), {
+              stack: message.stack,
+              ...(message.code ? { code: message.code } : {}),
+            }),
+          );
       });
     });
     child.once('exit', (code, signal) => {
@@ -127,7 +141,9 @@ export async function openNativeBrowser({ plugins = [], adapter = process.env.MA
       size = { width: viewport.width, height: viewport.height };
     },
     addInitScript: async (script, arg) => {
-      scripts.push(typeof script === 'function' ? { source: String(script), arg } : { content: script.content ?? String(script) });
+      scripts.push(
+        typeof script === 'function' ? { source: String(script), arg } : { content: script.content ?? String(script) },
+      );
     },
     goto: async (target) => {
       if (process_.loaded) {

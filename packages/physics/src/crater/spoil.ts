@@ -51,7 +51,9 @@ export function largestRemnant(size: number, speed: number, options: RemnantOpti
   if (!(size > 0 && Number.isFinite(size)) || !(speed >= 0 && Number.isFinite(speed)))
     throw craterError('largestRemnant needs a size above 0 m and a speed of 0 or more m/s.');
   if (!(q0 > 0 && Number.isFinite(q0)) || !(a < 0 && a > -2) || !(s > 0 && s < 10))
-    throw craterError('largestRemnant needs a strength above 0 J/kg, an exponent between -2 and 0 and a slope above 0.');
+    throw craterError(
+      'largestRemnant needs a strength above 0 J/kg, an exponent between -2 and 0 and a slope above 0.',
+    );
   const dispersing = q0 * pow(50 * size, a),
     remnant = 0.5 - s * ((0.5 * speed * speed) / dispersing - 1);
   return Math.min(1, Math.max(0, remnant));
@@ -189,13 +191,21 @@ export function ejectaSpoil(crater: CraterSize, ground: CraterGround, options: E
         // back into the crater, every size, spread evenly over its floor. The rest is thrown from outside the vent
         // (ventShare) by the launch law, less what the coherent missiles take.
         fell = draw < back,
-        from = fell ? R * pow((vent * draw) / back, 1 / 3) : R * pow(vent + ((draw - back) / (1 - back)) * (1 - vent), 1 / 3),
+        from = fell
+          ? R * pow((vent * draw) / back, 1 / 3)
+          : R * pow(vent + ((draw - back) / (1 - back)) * (1 - vent), 1 / 3),
         source = [centre[0] + from * cos(azimuth), centre[1] + from * sin(azimuth)] as const,
         weight = fell ? 1 : 1 - Math.min(1, coherent * pow(size / largest, beta));
       if (fell) {
         const r = R * Math.sqrt(random.uniform(0, i, 3)),
           turn = 2 * Math.PI * random.uniform(0, i, 4);
-        drawn.push({ at: [centre[0] + r * cos(turn), centre[1] + r * sin(turn)], size, weight, from: source, back: fell });
+        drawn.push({
+          at: [centre[0] + r * cos(turn), centre[1] + r * sin(turn)],
+          size,
+          weight,
+          from: source,
+          back: fell,
+        });
         fallen += weight;
       } else {
         const speed = Math.min(ejectaSpeed(from, R, ground, gravity), (rim * largest) / size),
@@ -270,7 +280,9 @@ export function settleSpoil(
   if (!(repose > 0 && repose < Math.PI / 2))
     throw craterError(`settleSpoil repose is an angle in (0, pi/2) radians (got ${repose}); pass the ground's.`);
   if (bulk !== undefined && !(bulk > 0 && Number.isFinite(bulk)))
-    throw craterError(`settleSpoil bulk is the loose spoil's density, kg/m^3 above 0 (got ${bulk}); pass the ground's.`);
+    throw craterError(
+      `settleSpoil bulk is the loose spoil's density, kg/m^3 above 0 (got ${bulk}); pass the ground's.`,
+    );
   const { columns, rows, cell, origin } = field,
     cells = columns * rows,
     bins = field.sizes.length - 1,
@@ -425,7 +437,9 @@ function spreadHeaps(
     const depth = mass[i]! / bulk;
     if (!(depth > 0)) continue;
     if (++work > budget)
-      throw craterError(`settleSpoil's heaps did not settle within ${budget} steps; the grid or its heights are faulty.`);
+      throw craterError(
+        `settleSpoil's heaps did not settle within ${budget} steps; the grid or its heights are faulty.`,
+      );
     const c = i % columns,
       r = (i - c) / columns,
       surface = ground[i]! + depth;
@@ -447,7 +461,9 @@ function spreadHeaps(
           if (g === undefined) {
             g = height(origin[0] + (cc + 0.5) * cell, origin[1] + (rr + 0.5) * cell);
             if (!Number.isFinite(g))
-              throw craterError(`settleSpoil needs a finite ground height round the grid (not at column ${cc}, row ${rr}); pass one.`);
+              throw craterError(
+                `settleSpoil needs a finite ground height round the grid (not at column ${cc}, row ${rr}); pass one.`,
+              );
             outside.set(key, g);
           }
           level = g;

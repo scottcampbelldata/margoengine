@@ -98,6 +98,9 @@ test('a near conifer`s column round the stem is as open as Beer-Lambert puts it,
   for (const species of CONIFER_SPECIES_IDS)
     for (const age of ['pole', 'mature']) {
       const c = columnGap(coniferLevels(species, { age }));
-      assert.ok(Math.abs(c.gap - c.beer) < 0.1, `${species} ${age}: column gap ${c.gap.toFixed(3)} against ${c.beer.toFixed(3)}`);
+      assert.ok(
+        Math.abs(c.gap - c.beer) < 0.1,
+        `${species} ${age}: column gap ${c.gap.toFixed(3)} against ${c.beer.toFixed(3)}`,
+      );
     }
 });

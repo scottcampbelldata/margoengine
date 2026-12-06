@@ -27,9 +27,7 @@ const sun = [0.72, 0.36, -0.6];
 // had (1, 0.86, 0.67) ramping to (1, 0.82, 0.60), 7.5 to 12 percent short in green and 13.5 to 23 percent in blue at
 // this 21 degree sun, which read the granite boulders pink, KB-TREELINE-ROCKCAST1).
 const turbidity = 2.8;
-export const sunColor = Object.freeze(
-  Array.from(sunlight(sun[1] / Math.hypot(...sun), altitude / 1000, turbidity)),
-);
+export const sunColor = Object.freeze(Array.from(sunlight(sun[1] / Math.hypot(...sun), altitude / 1000, turbidity)));
 /** The engine light at `t` seconds: the sun's colour from the sky, and its strength rising as the deck opens. */
 export function sunAt(t, lighting) {
   for (let i = 0; i < 3; i++) lighting.radiance[i] = sunColor[i];
@@ -291,7 +289,18 @@ export async function buildRidge(engine, shop, _cluster, shadows) {
     patches: { size: 23, contrast: 0.6, warp: 0.65 },
     // Front Range granite and gneiss: no sedimentary beds, but sheeting joints that step the faces into ragged
     // ledges, jointed blocks and buttresses, couloirs down the drainage and talus fans of the same granite below.
-    rock: { debris: 'gravel', slope: [30, 46], strata: 11, dip: [0.12, -0.07], ledges: 0.55, facets: 16, relief: 0.5, gullies: 14, tone: 0.34, undulation: 2.5 },
+    rock: {
+      debris: 'gravel',
+      slope: [30, 46],
+      strata: 11,
+      dip: [0.12, -0.07],
+      ledges: 0.55,
+      facets: 16,
+      relief: 0.5,
+      gullies: 14,
+      tone: 0.34,
+      undulation: 2.5,
+    },
     canopy: 0.35,
     maxSteps: Infinity,
     lookahead: 0,
@@ -362,9 +371,39 @@ export async function buildRidge(engine, shop, _cluster, shadows) {
   // Each blade differs in hue, some yellow, tips die back and the low sun glows through them (measured leaf colour and
   // transmittance, GrassShape hue, yellow, tipBrown and transmittance); living leaves have a waxy sheen.
   const grasses = [
-    { color: '#5f6a3a', count: 90000, height: 0.2, width: 0.011, radius: 0.09, seed: 113, blades: 12, dry: 0.15, gloss: 0.5 },
-    { color: '#737847', count: 12500, height: 0.56, width: 0.016, radius: 0.11, seed: 279, blades: 14, dry: 0.2, gloss: 0.52 },
-    { color: '#ac9060', count: 4200, height: 0.7, width: 0.012, radius: 0.13, seed: 721, blades: 10, dry: 0.55, gloss: 0.7 },
+    {
+      color: '#5f6a3a',
+      count: 90000,
+      height: 0.2,
+      width: 0.011,
+      radius: 0.09,
+      seed: 113,
+      blades: 12,
+      dry: 0.15,
+      gloss: 0.5,
+    },
+    {
+      color: '#737847',
+      count: 12500,
+      height: 0.56,
+      width: 0.016,
+      radius: 0.11,
+      seed: 279,
+      blades: 14,
+      dry: 0.2,
+      gloss: 0.52,
+    },
+    {
+      color: '#ac9060',
+      count: 4200,
+      height: 0.7,
+      width: 0.012,
+      radius: 0.13,
+      seed: 721,
+      blades: 10,
+      dry: 0.55,
+      gloss: 0.7,
+    },
   ];
   for (const { color, count, height, width, radius, seed, blades, dry, gloss } of grasses) {
     GrassScatter.attach(engine, {
@@ -401,7 +440,11 @@ export async function buildRidge(engine, shop, _cluster, shadows) {
   }
   // Litter: last season's cured leaves lying in mats between the tussocks and dead flowering stalks standing in them.
   const dead = [
-    { count: 9000, seed: 433, grass: { height: 0.32, width: 0.009, blades: 12, radius: 0.13, lean: 0.93, tussock: 0.15 } },
+    {
+      count: 9000,
+      seed: 433,
+      grass: { height: 0.32, width: 0.009, blades: 12, radius: 0.13, lean: 0.93, tussock: 0.15 },
+    },
     { count: 2600, seed: 571, grass: { height: 0.45, width: 0.0035, blades: 3, radius: 0.05, lean: 0.14, tussock: 0 } },
   ];
   for (const { count, seed, grass } of dead)
@@ -430,7 +473,8 @@ export async function buildRidge(engine, shop, _cluster, shadows) {
   for (const [k, seed] of [4242, 5171, 6093].entries())
     Scatter.attach(
       engine,
-      buildBoulder({ kind: 'boulder', position: [0, 0, 0], radius: 0.12, cliff: 0 }, { seed, cell: 0.05, embed: 0.3 }).geometry,
+      buildBoulder({ kind: 'boulder', position: [0, 0, 0], radius: 0.12, cliff: 0 }, { seed, cell: 0.05, embed: 0.3 })
+        .geometry,
       {
         center,
         area,
@@ -452,23 +496,27 @@ export async function buildRidge(engine, shop, _cluster, shadows) {
   // sit in the ground.
   const moss = forb('campion', { heads: 0, seed: 7, scale: 0.42 }).parts[0];
   for (const [i, [, x, z, scale]] of heroes.entries())
-    Scatter.attach(engine, moss.rings.map((g) => new Geometry(g.positions, g.normals, g.indices)), {
-      center: [x, 0, z],
-      area: [3.4 * scale + 1, 3.4 * scale + 1],
-      bounds: fineBounds,
-      heightmap: () => fine.texture,
-      count: 420,
-      seed: 61 + i,
-      lod: [9, 20, 45],
-      lodFade: 2,
-      scale: [0.5, 1.3],
-      alignToGround: 0.7,
-      sink: 0.015,
-      clearings: [{ center: [x, z], radius: 0.6 * scale, falloff: 0.55 * scale + 0.25, inside: true }],
-      clumps: { size: 0.5, cover: 0.62 },
-      material: new PbrMaterial({ color: FORB_COLORS.leaf.map((v) => v * 0.7), roughness: 0.8 }),
-      variation: { hue: 0.05, value: 0.35 },
-    });
+    Scatter.attach(
+      engine,
+      moss.rings.map((g) => new Geometry(g.positions, g.normals, g.indices)),
+      {
+        center: [x, 0, z],
+        area: [3.4 * scale + 1, 3.4 * scale + 1],
+        bounds: fineBounds,
+        heightmap: () => fine.texture,
+        count: 420,
+        seed: 61 + i,
+        lod: [9, 20, 45],
+        lodFade: 2,
+        scale: [0.5, 1.3],
+        alignToGround: 0.7,
+        sink: 0.015,
+        clearings: [{ center: [x, z], radius: 0.6 * scale, falloff: 0.55 * scale + 0.25, inside: true }],
+        clumps: { size: 0.5, cover: 0.62 },
+        material: new PbrMaterial({ color: FORB_COLORS.leaf.map((v) => v * 0.7), roughness: 0.8 }),
+        variation: { hue: 0.05, value: 0.35 },
+      },
+    );
 
   // Alpine wildflowers over the meadow, each kind in its own drifts (procedural forbs, measured petal colours): American
   // bistort, heartleaf arnica, alpine aster, Parry's gentian and moss campion cushions.

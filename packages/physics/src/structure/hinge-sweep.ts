@@ -17,7 +17,11 @@ const fail = (reason: string) => margoError('unsupported', 'Invalid fixed-axis s
  * It covers every angle in the closed interval, regardless of the speed between samples.
  */
 export function fixedAxisSweepBounds({
-  positions, pivot, axis, from, to,
+  positions,
+  pivot,
+  axis,
+  from,
+  to,
 }: {
   readonly positions: ArrayLike<number>;
   readonly pivot: readonly [number, number, number];
@@ -25,15 +29,27 @@ export function fixedAxisSweepBounds({
   readonly from: number;
   readonly to: number;
 }): FixedAxisBounds {
-  if (positions.length < 3 || positions.length % 3 || ![0, 1, 2].includes(axis) ||
-      pivot.length !== 3 || !pivot.every(Number.isFinite) || !Number.isFinite(from + to) ||
-      Math.abs(from) > 2 * Math.PI || Math.abs(to) > 2 * Math.PI ||
-      to < from || to - from > 2 * Math.PI)
+  if (
+    positions.length < 3 ||
+    positions.length % 3 ||
+    ![0, 1, 2].includes(axis) ||
+    pivot.length !== 3 ||
+    !pivot.every(Number.isFinite) ||
+    !Number.isFinite(from + to) ||
+    Math.abs(from) > 2 * Math.PI ||
+    Math.abs(to) > 2 * Math.PI ||
+    to < from ||
+    to - from > 2 * Math.PI
+  )
     throw fail('use complete XYZ triples, a finite pivot and an ordered interval of at most one turn');
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  const j = (axis + 1) % 3, k = (axis + 2) % 3;
-  const c0 = cos(from), s0 = sin(from), c1 = cos(to), s1 = sin(to);
+  const j = (axis + 1) % 3,
+    k = (axis + 2) % 3;
+  const c0 = cos(from),
+    s0 = sin(from),
+    c1 = cos(to),
+    s1 = sin(to);
   const check = (dimension: number, value: number) => {
     min[dimension] = Math.min(min[dimension]!, value);
     max[dimension] = Math.max(max[dimension]!, value);
@@ -51,7 +67,9 @@ export function fixedAxisSweepBounds({
     }
   };
   for (let i = 0; i < positions.length; i += 3) {
-    const along = positions[i + axis]!, a = positions[i + j]!, b = positions[i + k]!;
+    const along = positions[i + axis]!,
+      a = positions[i + j]!,
+      b = positions[i + k]!;
     if (![along, a, b].every(Number.isFinite)) throw fail('every source vertex must be finite');
     check(axis, pivot[axis] + along);
     projection(j, a, -b);
@@ -66,8 +84,11 @@ export function fixedAxisSweepBounds({
  */
 export function axisSeparation(a: FixedAxisBounds, b: FixedAxisBounds): number {
   for (const bounds of [a, b]) {
-    if (bounds.min.length !== 3 || bounds.max.length !== 3 ||
-      bounds.min.some((v, i) => !Number.isFinite(v) || !Number.isFinite(bounds.max[i]!) || v > bounds.max[i]!))
+    if (
+      bounds.min.length !== 3 ||
+      bounds.max.length !== 3 ||
+      bounds.min.some((v, i) => !Number.isFinite(v) || !Number.isFinite(bounds.max[i]!) || v > bounds.max[i]!)
+    )
       throw fail('both bounds must be finite ordered world intervals');
   }
   return Math.max(...a.min.map((v, i) => Math.max(v - b.max[i]!, b.min[i]! - a.max[i]!)));

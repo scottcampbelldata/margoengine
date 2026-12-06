@@ -15,7 +15,9 @@ const page = {
   async goto(url) {
     visits.push(new URL(url).pathname);
   },
-  async reload() { throw new Error('Opening the shot must not reload the page'); },
+  async reload() {
+    throw new Error('Opening the shot must not reload the page');
+  },
   async waitForLoadState() {},
   async waitForFunction() {},
   async evaluate() {

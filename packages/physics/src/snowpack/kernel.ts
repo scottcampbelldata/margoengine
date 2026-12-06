@@ -152,7 +152,6 @@ export function bindSnowpackKernel(host: SolverHost, builds: SnowpackBuilds): Sn
   }
 }
 
-
 function bind(host: SolverHost, builds: SnowpackBuilds): SnowpackKernel {
   const pool = builds.pool;
   const wasm = isShared(host.memory) ? builds.shared : builds.plain;

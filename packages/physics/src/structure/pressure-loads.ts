@@ -22,7 +22,10 @@ export function uniformPressure(pressure: number): LateralPressure {
 }
 
 /** A pressure rising from `start` Pa at `rate` Pa/s from time `from` s (default 0): the slow push a collapse test takes. */
-export function rampPressure(rate: number, options: { readonly start?: number; readonly from?: number } = {}): LateralPressure {
+export function rampPressure(
+  rate: number,
+  options: { readonly start?: number; readonly from?: number } = {},
+): LateralPressure {
   const start = options.start ?? 0,
     from = options.from ?? 0;
   if (!(Number.isFinite(rate) && Number.isFinite(start) && Number.isFinite(from)))

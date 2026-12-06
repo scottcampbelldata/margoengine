@@ -73,7 +73,8 @@ test('the limit measures read a known swing and twist, and a joint 10 percent pa
     near(read.swingZ, 0, 1e-6, 'no swing across Z');
   }
   const past = swingTwist(times(about(1, 0.33), about(0, 0.33)));
-  for (const measure of [past.twist, past.swingY]) assert.ok(Math.abs(measure - 0.3) > STOP, `0.33 rad must miss the stop: ${measure}`);
+  for (const measure of [past.twist, past.swingY])
+    assert.ok(Math.abs(measure - 0.3) > STOP, `0.33 rad must miss the stop: ${measure}`);
 });
 
 test('limits on two axes hold both at once, and a free third turns freely', async () => {

@@ -1,21 +1,15 @@
 /// <reference lib="esnext.disposable" preserve="true" />
-import { requireWebGPU } from "../../shared/require-webgpu.js";
-import type { EngineKernel } from "@margoengine/core";
-import { Geometry, type Mesh } from "@margoengine/core";
+import { requireWebGPU } from '../../shared/require-webgpu.js';
+import type { EngineKernel } from '@margoengine/core';
+import { Geometry, type Mesh } from '@margoengine/core';
 import {
   meshRuntime,
   type Engine,
   type EnginePlugin,
   type FrameGraph,
   type PassContext,
-} from "@margoengine/core/extension";
-import {
-  Imposter,
-  ImposterFrames,
-  imposterMaskShader,
-  imposterShader,
-  imposterShadowShader,
-} from "./imposter.js";
+} from '@margoengine/core/extension';
+import { Imposter, ImposterFrames, imposterMaskShader, imposterShader, imposterShadowShader } from './imposter.js';
 export {
   Imposter,
   ImposterFrames,
@@ -34,32 +28,25 @@ export {
   type ImposterOptions,
   type ImposterPart,
   type ImposterSource,
-} from "./imposter.js";
-export { normalMatrix } from "./attributes.js";
-import { MargoError } from "@margoengine/math/errors";
-import { overlayDepthPass } from "../../shared/pass.js";
-import { hiddenInTree } from "../../shared/visibility.js";
-import { worldRadius } from "../../shared/sphere.js";
-import { meshTriangles } from "../../shared/mesh-source.js";
-import { unitLight } from "../../shared/unit-light.js";
-import { linearHdr } from "../../shared/hdr-format.js";
-import { pickLevel } from "../../shared/lod-pick.js";
+} from './imposter.js';
+export { normalMatrix } from './attributes.js';
+import { MargoError } from '@margoengine/math/errors';
+import { overlayDepthPass } from '../../shared/pass.js';
+import { hiddenInTree } from '../../shared/visibility.js';
+import { worldRadius } from '../../shared/sphere.js';
+import { meshTriangles } from '../../shared/mesh-source.js';
+import { unitLight } from '../../shared/unit-light.js';
+import { linearHdr } from '../../shared/hdr-format.js';
+import { pickLevel } from '../../shared/lod-pick.js';
 declare const GPUBufferUsage: {
   UNIFORM: number;
   STORAGE: number;
   COPY_DST: number;
 };
-type Context = Extract<PassContext, { backend: "webgpu" }>;
+type Context = Extract<PassContext, { backend: 'webgpu' }>;
 
 /** What a level shows: a core Mesh or a model with a `root` Mesh (gltf/pbr, materials), toggled through `visible`; a core Geometry swapped onto the anchor; an Imposter or ImposterFrames; or null (nothing). */
-export type LODObject =
-  | Mesh
-  | { readonly root: Mesh }
-  | Geometry
-  | Imposter
-  | ImposterFrames
-  | DeferredLevel
-  | null;
+export type LODObject = Mesh | { readonly root: Mesh } | Geometry | Imposter | ImposterFrames | DeferredLevel | null;
 /** A level that is not always there (`@margoengine/lod/stream`): while `request` says no, the system keeps showing what it has. */
 export interface DeferredLevel {
   visible: boolean;
@@ -86,9 +73,7 @@ export interface LODOptions {
 }
 /** Hooks of a lighting effect an imposter takes, as `Shadows` gives them; only `direct` applies. */
 export interface ImposterLighting {
-  pbr?(
-    group: number,
-  ): { declarations: string; direct?(direct: string): string } | undefined;
+  pbr?(group: number): { declarations: string; direct?(direct: string): string } | undefined;
   bindings(): GPUBindGroupEntry[];
 }
 /**
@@ -98,25 +83,20 @@ export interface ImposterLighting {
  * and the draw binds no group 1.
  * @throws TypeError when a `direct` hook is given and `code` has no `lod:direct` comment.
  */
-export function imposterLighting(
-  effects: Iterable<ImposterLighting>,
-  code: string = imposterShader,
-): string {
-  let declarations = "",
-    direct = "";
+export function imposterLighting(effects: Iterable<ImposterLighting>, code: string = imposterShader): string {
+  let declarations = '',
+    direct = '';
   for (const effect of effects) {
     const hooks = effect.pbr?.(1);
     if (!hooks) continue;
-    declarations += hooks.declarations + "\n";
+    declarations += hooks.declarations + '\n';
     if (hooks.direct)
-      direct += `direct=${hooks.direct("direct").replaceAll("i.position", "world").replaceAll("s.n", "nn")};`;
+      direct += `direct=${hooks.direct('direct').replaceAll('i.position', 'world').replaceAll('s.n', 'nn')};`;
   }
   if (!direct) return code;
-  if (!code.includes("/*lod:direct*/"))
-    throw new TypeError(
-      "imposterLighting takes lod's imposterShader or a strip that keeps its lod:direct comment",
-    );
-  return declarations + code.replace("/*lod:direct*/", direct);
+  if (!code.includes('/*lod:direct*/'))
+    throw new TypeError("imposterLighting takes lod's imposterShader or a strip that keeps its lod:direct comment");
+  return declarations + code.replace('/*lod:direct*/', direct);
 }
 /** `LODSystem` settings shared by every object it manages. */
 export interface LODSystemOptions {
@@ -153,9 +133,7 @@ export class LOD {
   ) {
     this.model =
       (levels.find(
-        (l) =>
-          (l.object as { root?: Mesh } | null)?.root &&
-          (l.object as { primitives?: unknown }).primitives,
+        (l) => (l.object as { root?: Mesh } | null)?.root && (l.object as { primitives?: unknown }).primitives,
       )?.object as { root: Mesh }) ?? null;
   }
   get level(): number {
@@ -166,31 +144,21 @@ export class LOD {
    * (default 0.25, halved per level). An extra last coverage entry adds an empty level, which hides the object.
    * @throws as {@link LODSystem.add}.
    */
-  static fromModel(
-    system: LODSystem,
-    model: { readonly lods: readonly LODModelEntry[] },
-  ): LOD[] {
+  static fromModel(system: LODSystem, model: { readonly lods: readonly LODModelEntry[] }): LOD[] {
     return model.lods.map(({ node, levels, screenCoverage: coverage }) => {
       const out: LODLevel[] = levels.map((object, i) =>
-        i
-          ? { object, screen: coverage?.[i - 1] ?? 0.25 * 0.5 ** (i - 1) }
-          : { object },
+        i ? { object, screen: coverage?.[i - 1] ?? 0.25 * 0.5 ** (i - 1) } : { object },
       );
-      if (coverage?.length === levels.length)
-        out.push({ object: null, screen: coverage[levels.length - 1] });
+      if (coverage?.length === levels.length) out.push({ object: null, screen: coverage[levels.length - 1] });
       let radius = 0;
       const source = node as unknown as { readonly geometry?: Geometry };
       for (const level of levels) {
         const triangles = meshTriangles(level),
-          box = triangles?.kind === "pbr" ? triangles.source.bounds : undefined;
+          box = triangles?.kind === 'pbr' ? triangles.source.bounds : undefined;
         if (box)
           radius = Math.max(
             radius,
-            Math.hypot(
-              Math.max(-box[0], box[3]),
-              Math.max(-box[1], box[4]),
-              Math.max(-box[2], box[5]),
-            ),
+            Math.hypot(Math.max(-box[0], box[3]), Math.max(-box[1], box[4]), Math.max(-box[2], box[5])),
           );
       }
       return system.add(node, out, {
@@ -232,8 +200,7 @@ interface Atlas {
 const STRIDE = 24;
 const isImposter = (o: LODObject): o is Imposter | ImposterFrames =>
   o instanceof Imposter || o instanceof ImposterFrames;
-const target = (o: Mesh | { readonly root: Mesh } | DeferredLevel) =>
-  "root" in o ? o.root : o;
+const target = (o: Mesh | { readonly root: Mesh } | DeferredLevel) => ('root' in o ? o.root : o);
 let serial = 0;
 
 /**
@@ -244,7 +211,7 @@ let serial = 0;
  * @throws MargoError `'state'` from `add` before the system is used on an engine.
  */
 export class LODSystem implements EnginePlugin {
-  readonly name = "lod:" + serial++;
+  readonly name = 'lod:' + serial++;
   hysteresis: number;
   bias: number;
   private engine?: Engine;
@@ -296,9 +263,7 @@ export class LODSystem implements EnginePlugin {
   }
   constructor({ hysteresis = 0.1, bias = 1 }: LODSystemOptions = {}) {
     if (!(hysteresis >= 0 && hysteresis < 1) || !(bias > 0 && bias < Infinity))
-      throw new RangeError(
-        "Invalid LOD options; pass the documented option types",
-      );
+      throw new RangeError('Invalid LOD options; pass the documented option types');
     this.hysteresis = hysteresis;
     this.bias = bias;
   }
@@ -310,7 +275,7 @@ export class LODSystem implements EnginePlugin {
       name: this.name,
       order: 1.5,
       execute: (c) => {
-        if (c.backend === "webgpu") this.draw(c);
+        if (c.backend === 'webgpu') this.draw(c);
       },
     });
   }
@@ -338,62 +303,43 @@ export class LODSystem implements EnginePlugin {
   }
 
   /** Registers an object. `anchor` gives the world transform (and receives Geometry levels); level objects are usually its children. */
-  add(
-    anchor: Mesh,
-    levels: readonly LODLevel[],
-    { radius, color, emissive, frame = 0 }: LODOptions = {},
-  ): LOD {
+  add(anchor: Mesh, levels: readonly LODLevel[], { radius, color, emissive, frame = 0 }: LODOptions = {}): LOD {
     const e = this.engine;
-    if (!e)
-      throw new MargoError("state", "Use the LOD system on an engine first");
+    if (!e) throw new MargoError('state', 'Use the LOD system on an engine first');
     const mesh = meshRuntime(anchor);
     mesh.check();
-    if (mesh.engine !== e)
-      throw new TypeError(
-        "Anchor belongs to another engine; use an anchor from this engine",
-      );
+    if (mesh.engine !== e) throw new TypeError('Anchor belongs to another engine; use an anchor from this engine');
     const n = levels?.length,
       screen = levels?.[1]?.screen !== undefined;
-    if (!Number.isInteger(n) || n < 1 || n > MAX_LEVELS)
-      throw new RangeError("LOD needs 1-8 levels");
-    if (levels.some(({ object }) => isImposter(object)))
-      requireWebGPU(e, "LOD imposters");
+    if (!Number.isInteger(n) || n < 1 || n > MAX_LEVELS) throw new RangeError('LOD needs 1-8 levels');
+    if (levels.some(({ object }) => isImposter(object))) requireWebGPU(e, 'LOD imposters');
     if (this.count === this.ids.length) this.grow(Math.max(16, this.count * 2));
     const i = this.count,
       b = i * MAX_LEVELS;
     let previous = 0,
       swap = false;
     for (let l = 0; l < n; l++) {
-      const {
-        object,
-        distance,
-        screen: size,
-        hysteresis = this.hysteresis,
-      } = levels[l];
-      if (!(
-        object === null ||
-        object instanceof Geometry ||
-        isImposter(object) ||
-        typeof (object as Mesh)?.visible === "boolean" ||
-        typeof (object as { root: Mesh })?.root?.visible === "boolean"
-      ))
-        throw new TypeError(
-          "Invalid LOD level object; pass a mesh or a function that builds one",
-        );
-      const value =
-        l === 0 ? 0 : screen ? 1 / (size as number) : (distance as number);
+      const { object, distance, screen: size, hysteresis = this.hysteresis } = levels[l];
+      if (
+        !(
+          object === null ||
+          object instanceof Geometry ||
+          isImposter(object) ||
+          typeof (object as Mesh)?.visible === 'boolean' ||
+          typeof (object as { root: Mesh })?.root?.visible === 'boolean'
+        )
+      )
+        throw new TypeError('Invalid LOD level object; pass a mesh or a function that builds one');
+      const value = l === 0 ? 0 : screen ? 1 / (size as number) : (distance as number);
       if (
         (l > 0 &&
           (screen
             ? distance !== undefined || !(size! > 0 && size! <= 1e6)
-            : size !== undefined ||
-              !(distance! >= 0 && distance! < Infinity))) ||
+            : size !== undefined || !(distance! >= 0 && distance! < Infinity))) ||
         !(value >= previous) ||
         !(hysteresis >= 0 && hysteresis < 1)
       )
-        throw new RangeError(
-          "LOD levels need increasing distances or decreasing screen sizes",
-        );
+        throw new RangeError('LOD levels need increasing distances or decreasing screen sizes');
       previous = value;
       this.thresholds[b + l] = value;
       this.bands[b + l] = hysteresis;
@@ -405,21 +351,14 @@ export class LODSystem implements EnginePlugin {
           keeper.visible = false;
           this.keepers.set(object, keeper);
         }
-      } else if (object && !isImposter(object))
-        target(object as Mesh).visible = false;
+      } else if (object && !isImposter(object)) target(object as Mesh).visible = false;
     }
     const sized = levels.find(
       (l) =>
         l.object instanceof Geometry ||
         isImposter(l.object) ||
-        (l.object as { geometry?: Geometry } | null)?.geometry instanceof
-          Geometry,
-    )?.object as
-      | Geometry
-      | Imposter
-      | ImposterFrames
-      | { geometry?: Geometry }
-      | undefined;
+        (l.object as { geometry?: Geometry } | null)?.geometry instanceof Geometry,
+    )?.object as Geometry | Imposter | ImposterFrames | { geometry?: Geometry } | undefined;
     const r =
       radius ??
       (sized instanceof Imposter || sized instanceof ImposterFrames
@@ -427,8 +366,7 @@ export class LODSystem implements EnginePlugin {
         : sized instanceof Geometry
           ? sized.bounds[3]
           : (sized?.geometry?.bounds[3] ?? mesh.geometry?.bounds[3] ?? 1));
-    if (!(r > 0 && r < Infinity))
-      throw new RangeError("Invalid LOD radius; pass a finite radius above 0");
+    if (!(r > 0 && r < Infinity)) throw new RangeError('Invalid LOD radius; pass a finite radius above 0');
     this.ids[i] = mesh.id;
     this.counts[i] = n;
     this.current[i] = -1;
@@ -491,21 +429,11 @@ export class LODSystem implements EnginePlugin {
     for (let l = 0; l < this.counts[i]; l++) {
       const slot = this.levelSlots[b + l];
       if (slot >= 0)
-        for (let k = this.atlases[slot].frames?.imposters.length ?? 1; k-- > 0;)
-          this.atlases[slot + k].users--;
+        for (let k = this.atlases[slot].frames?.imposters.length ?? 1; k-- > 0; ) this.atlases[slot + k].users--;
     }
-    for (const a of [
-      this.ids,
-      this.counts,
-      this.current,
-      this.screen,
-      this.swaps,
-      this.radius,
-      this.slots,
-    ])
+    for (const a of [this.ids, this.counts, this.current, this.screen, this.swaps, this.radius, this.slots])
       a[i] = a[last];
-    for (const a of [this.thresholds, this.bands, this.levelSlots])
-      a.copyWithin(b, lb, lb + MAX_LEVELS);
+    for (const a of [this.thresholds, this.bands, this.levelSlots]) a.copyWithin(b, lb, lb + MAX_LEVELS);
     this.anchors[i] = this.anchors[last];
     this.objects[i] = this.objects[last];
     this.handles[i] = this.handles[last];
@@ -514,21 +442,11 @@ export class LODSystem implements EnginePlugin {
     lod.index = -1;
   }
   private grow(size: number): void {
-    const copy = <
-      T extends
-        | Int32Array
-        | Uint8Array
-        | Int8Array
-        | Float32Array
-        | Float64Array
-        | Int16Array,
-    >(
+    const copy = <T extends Int32Array | Uint8Array | Int8Array | Float32Array | Float64Array | Int16Array>(
       a: T,
       stride = 1,
     ): T => {
-      const out = new (a.constructor as { new (length: number): T })(
-        size * stride,
-      );
+      const out = new (a.constructor as { new (length: number): T })(size * stride);
       out.set(a);
       return out;
     };
@@ -548,9 +466,7 @@ export class LODSystem implements EnginePlugin {
     // A frame sequence owns its contiguous range and playback settings. Sharing only its first image with a
     // static level or another sequence would use a missing range or the other sequence's frame count/fps.
     let s = this.atlases.findIndex(
-      (a) =>
-        a.imposter === list[0] &&
-        (object instanceof ImposterFrames ? a.frames === object : !a.frames),
+      (a) => a.imposter === list[0] && (object instanceof ImposterFrames ? a.frames === object : !a.frames),
     );
     if (s < 0) {
       s = this.atlases.length;
@@ -590,14 +506,7 @@ export class LODSystem implements EnginePlugin {
     return s + (((at % n) + n) % n);
   }
   /** Writes object `i`'s instance record: world matrix `m` at `o`, then its colour and emissive. */
-  private record(
-    data: Float32Array,
-    at: number,
-    m: Float32Array,
-    o: number,
-    i: number,
-    fade = 0,
-  ): void {
+  private record(data: Float32Array, at: number, m: Float32Array, o: number, i: number, fade = 0): void {
     const h = this.handles[i];
     for (let j = 0; j < 16; j++) data[at + j] = m[o + j];
     for (let j = 0; j < 3; j++) {
@@ -622,10 +531,8 @@ export class LODSystem implements EnginePlugin {
     )
       return false;
     if (value === undefined) return true;
-    if (!(value >= -1 && value <= 1) || typeof value !== "number")
-      throw new RangeError(
-        "Invalid imposter fade; pass a finite signed threshold in [-1,1], or zero to clear it.",
-      );
+    if (!(value >= -1 && value <= 1) || typeof value !== 'number')
+      throw new RangeError('Invalid imposter fade; pass a finite signed threshold in [-1,1], or zero to clear it.');
     let levels = this.fading.get(lod);
     if (value === 0) {
       levels?.delete(level);
@@ -642,14 +549,8 @@ export class LODSystem implements EnginePlugin {
    * and shows the new level itself, false to leave it to the system. One at a time. Returns the remover.
    * @throws MargoError `'state'` when another transition is set.
    */
-  setTransition(
-    transition: (lod: LOD, from: number, to: number) => boolean,
-  ): () => void {
-    if (this.transition)
-      throw new MargoError(
-        "state",
-        "LODSystem has a transition; remove it first",
-      );
+  setTransition(transition: (lod: LOD, from: number, to: number) => boolean): () => void {
+    if (this.transition) throw new MargoError('state', 'LODSystem has a transition; remove it first');
     this.transition = transition;
     return () => {
       if (this.transition === transition) this.transition = undefined;
@@ -663,18 +564,14 @@ export class LODSystem implements EnginePlugin {
       e.store.tick(false);
       this.dirty = false;
     }
-    for (let s = 0; s < this.atlases.length; s++)
-      this.atlases[s].imposter.ready();
+    for (let s = 0; s < this.atlases.length; s++) this.atlases[s].imposter.ready();
     // Screen levels use the camera's clip matrix: w is view depth in perspective and 1 in orthographic, and the y row's
     // length is the projection's y scale, so orthographic zoom (e.g. @margoengine/cameras) changes levels as expected.
     // Levels are picked in onPreUpdate, before core updates the camera for the frame (KB-LOD-SCREENLAG1): the matrix is
     // rebuilt here from the camera's fields as they stand, so a cut or a seek picks for the view it draws, not the last.
     for (let i = 0; i < this.count; i++)
       if (this.screen[i]) {
-        e.camera.update(
-          e.canvas.width / e.canvas.height,
-          e.backend === "webgpu",
-        );
+        e.camera.update(e.canvas.width / e.canvas.height, e.backend === 'webgpu');
         break;
       }
     const m = e.store.matrices,
@@ -683,9 +580,7 @@ export class LODSystem implements EnginePlugin {
       ey = p[1],
       ez = p[2],
       c = e.camera.matrix,
-      yScale =
-        Math.hypot(c[1], c[5], c[9]) ||
-        1 / Math.tan((e.camera.fov * Math.PI) / 360),
+      yScale = Math.hypot(c[1], c[5], c[9]) || 1 / Math.tan((e.camera.fov * Math.PI) / 360),
       bias = this.bias,
       ids = this.ids,
       counts = this.counts,
@@ -701,28 +596,16 @@ export class LODSystem implements EnginePlugin {
       if (this.screen[i]) {
         const sx = m[o] * m[o] + m[o + 1] * m[o + 1] + m[o + 2] * m[o + 2],
           sy = m[o + 4] * m[o + 4] + m[o + 5] * m[o + 5] + m[o + 6] * m[o + 6],
-          sz =
-            m[o + 8] * m[o + 8] + m[o + 9] * m[o + 9] + m[o + 10] * m[o + 10];
+          sz = m[o + 8] * m[o + 8] + m[o + 9] * m[o + 9] + m[o + 10] * m[o + 10];
         const w =
           c[3] || c[7] || c[11] || c[15]
-            ? Math.abs(
-                c[3] * m[o + 12] + c[7] * m[o + 13] + c[11] * m[o + 14] + c[15],
-              )
+            ? Math.abs(c[3] * m[o + 12] + c[7] * m[o + 13] + c[11] * m[o + 14] + c[15])
             : v / bias;
-        v =
-          (bias * w) /
-          (yScale * this.radius[i] * Math.sqrt(Math.max(sx, sy, sz)));
+        v = (bias * w) / (yScale * this.radius[i] * Math.sqrt(Math.max(sx, sy, sz)));
       }
       // Level choice with a dead band around each switch point (shared/lod-pick.js, also the batched items' pick).
       const shown = current[i];
-      let next = pickLevel(
-        thresholds,
-        bands,
-        i * MAX_LEVELS,
-        counts[i],
-        shown,
-        v,
-      );
+      let next = pickLevel(thresholds, bands, i * MAX_LEVELS, counts[i], shown, v);
       if (next !== shown) next = this.reachable(i, next, shown);
       if (next !== shown) this.show(i, shown, next);
     }
@@ -750,8 +633,7 @@ export class LODSystem implements EnginePlugin {
       a = from < 0 ? null : objects[from],
       b = objects[to],
       anchor = this.anchors[i];
-    if (a && !(a instanceof Geometry) && !isImposter(a))
-      target(a).visible = false;
+    if (a && !(a instanceof Geometry) && !isImposter(a)) target(a).visible = false;
     if (b instanceof Geometry) anchor.setGeometry(b);
     else {
       if (this.swaps[i] && anchor.geometry) anchor.setGeometry(null);
@@ -762,12 +644,7 @@ export class LODSystem implements EnginePlugin {
   }
 
   /** Adds one live imposter level, with the same visibility and sphere culling as an unfaded instance. */
-  private appendImposter(
-    i: number,
-    slot: number,
-    fade: number,
-    planes: Float32Array,
-  ): number {
+  private appendImposter(i: number, slot: number, fade: number, planes: Float32Array): number {
     const store = this.engine!.store,
       m = store.matrices;
     if (hiddenInTree(store, this.ids[i])) return 0;
@@ -780,11 +657,7 @@ export class LODSystem implements EnginePlugin {
       z = m[o + 2] * k[0] + m[o + 6] * k[1] + m[o + 10] * k[2] + m[o + 14];
     const r = worldRadius(m, o, imp.radius, x, y, z);
     for (let q = 0; q < 24; q += 4)
-      if (
-        planes[q] * x + planes[q + 1] * y + planes[q + 2] * z + planes[q + 3] <
-        -r
-      )
-        return 0;
+      if (planes[q] * x + planes[q + 1] * y + planes[q + 2] * z + planes[q + 3] < -r) return 0;
     this.record(a.data, a.count++ * STRIDE, m, o, i, fade);
     return 1;
   }
@@ -799,19 +672,12 @@ export class LODSystem implements EnginePlugin {
       const levels = this.fading.get(this.handles[i]),
         current = this.current[i],
         slot = this.slots[i];
-      if (slot >= 0)
-        total += this.appendImposter(
-          i,
-          slot,
-          levels?.get(current) ?? 0,
-          c.camera.planes,
-        );
+      if (slot >= 0) total += this.appendImposter(i, slot, levels?.get(current) ?? 0, c.camera.planes);
       if (levels)
         for (const [level, value] of levels)
           if (level !== current) {
             const extra = this.levelSlots[i * MAX_LEVELS + level];
-            if (extra >= 0)
-              total += this.appendImposter(i, extra, value, c.camera.planes);
+            if (extra >= 0) total += this.appendImposter(i, extra, value, c.camera.planes);
           }
     }
     if (!total) return;
@@ -823,9 +689,9 @@ export class LODSystem implements EnginePlugin {
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       });
       this.sampler = device.createSampler({
-        minFilter: "linear",
-        magFilter: "linear",
-        mipmapFilter: "linear",
+        minFilter: 'linear',
+        magFilter: 'linear',
+        mipmapFilter: 'linear',
       });
     }
     const f = this.frame;
@@ -851,18 +717,18 @@ export class LODSystem implements EnginePlugin {
       this.samples = samples;
       this.depthFormat = depthFormat;
       this.pipeline = device.createRenderPipeline({
-        layout: "auto",
-        vertex: { module, entryPoint: "vertex" },
+        layout: 'auto',
+        vertex: { module, entryPoint: 'vertex' },
         fragment: {
           module,
-          entryPoint: "fragment",
+          entryPoint: 'fragment',
           targets: [{ format: c.format }],
         },
-        primitive: { topology: "triangle-strip" },
+        primitive: { topology: 'triangle-strip' },
         depthStencil: {
           format: depthFormat,
           depthWriteEnabled: true,
-          depthCompare: "greater-equal",
+          depthCompare: 'greater-equal',
         },
         multisample: { count: samples, alphaToCoverageEnabled: samples > 1 },
       });
@@ -922,10 +788,8 @@ export class LODSystem implements EnginePlugin {
   }
   /** Lets `@margoengine/shadows` shade imposters: `shadows.add(lods)` calls it. Returns the remover. */
   addLighting(effect: ImposterLighting): () => void {
-    if (typeof effect?.bindings !== "function")
-      throw new TypeError(
-        "Imposter lighting needs an effect with bindings(); pass a Shadows",
-      );
+    if (typeof effect?.bindings !== 'function')
+      throw new TypeError('Imposter lighting needs an effect with bindings(); pass a Shadows');
     this.effects.add(effect);
     return () => {
       this.effects.delete(effect);
@@ -944,8 +808,7 @@ export class LODSystem implements EnginePlugin {
     for (let i = 0; i < this.count; i++) {
       if (this.slots[i] < 0) continue;
       let shown = true;
-      for (let p = this.ids[i]; p >= 0 && shown; p = parents[p])
-        shown = !hidden[p];
+      for (let p = this.ids[i]; p >= 0 && shown; p = parents[p]) shown = !hidden[p];
       if (!shown) continue;
       const a = atlases[this.slotOf(i)];
       this.record(a.cast, a.castCount++ * STRIDE, m, this.ids[i] * 16, i);
@@ -960,13 +823,7 @@ export class LODSystem implements EnginePlugin {
         });
         a.castGroups = [];
       }
-      device.queue.writeBuffer(
-        a.castBuffer,
-        0,
-        a.cast,
-        0,
-        a.castCount * STRIDE,
-      );
+      device.queue.writeBuffer(a.castBuffer, 0, a.cast, 0, a.castCount * STRIDE);
     }
   }
   /** Draws the imposters into one cascade's depth map. */
@@ -986,14 +843,14 @@ export class LODSystem implements EnginePlugin {
     if (!this.castPipeline) {
       const module = device.createShaderModule({ code: imposterShadowShader });
       this.castPipeline = device.createRenderPipeline({
-        layout: "auto",
-        vertex: { module, entryPoint: "vertex" },
-        fragment: { module, entryPoint: "fragment", targets: [] },
-        primitive: { topology: "triangle-strip" },
+        layout: 'auto',
+        vertex: { module, entryPoint: 'vertex' },
+        fragment: { module, entryPoint: 'fragment', targets: [] },
+        primitive: { topology: 'triangle-strip' },
         depthStencil: {
-          format: "depth32float",
+          format: 'depth32float',
           depthWriteEnabled: true,
-          depthCompare: "less-equal",
+          depthCompare: 'less-equal',
         },
       });
       this.castUniform = device.createBuffer({
@@ -1002,9 +859,9 @@ export class LODSystem implements EnginePlugin {
       });
     }
     this.sampler ??= device.createSampler({
-      minFilter: "linear",
-      magFilter: "linear",
-      mipmapFilter: "linear",
+      minFilter: 'linear',
+      magFilter: 'linear',
+      mipmapFilter: 'linear',
     });
     const v = this.castValues;
     v.set(matrix);
@@ -1076,12 +933,10 @@ export class LODSystem implements EnginePlugin {
     for (let i = 0; i < this.count; i++) {
       if (this.slots[i] < 0 || !this.marked(i, selected)) continue;
       let shown = true;
-      for (let p = this.ids[i]; p >= 0 && shown; p = parents[p])
-        shown = !hidden[p];
+      for (let p = this.ids[i]; p >= 0 && shown; p = parents[p]) shown = !hidden[p];
       if (!shown) continue;
       const a = atlases[this.slotOf(i)];
-      if (a.mask.length < a.data.length)
-        a.mask = new Float32Array(a.data.length);
+      if (a.mask.length < a.data.length) a.mask = new Float32Array(a.data.length);
       this.record(a.mask, a.maskCount++ * STRIDE, m, this.ids[i] * 16, i);
       total++;
     }
@@ -1094,18 +949,18 @@ export class LODSystem implements EnginePlugin {
     if (!pipeline) {
       const module = device.createShaderModule({ code: imposterMaskShader });
       pipeline = device.createRenderPipeline({
-        layout: "auto",
-        vertex: { module, entryPoint: "vertex" },
+        layout: 'auto',
+        vertex: { module, entryPoint: 'vertex' },
         fragment: {
           module,
-          entryPoint: "fragment",
-          targets: [{ format: "r8unorm" }],
+          entryPoint: 'fragment',
+          targets: [{ format: 'r8unorm' }],
         },
-        primitive: { topology: "triangle-strip" },
+        primitive: { topology: 'triangle-strip' },
         depthStencil: {
           format,
           depthWriteEnabled: false,
-          depthCompare: xray ? "always" : "greater-equal",
+          depthCompare: xray ? 'always' : 'greater-equal',
         },
         multisample: { count: samples },
       });
@@ -1124,11 +979,7 @@ export class LODSystem implements EnginePlugin {
         });
         a.maskGroup = undefined;
       }
-      if (
-        !a.maskGroup ||
-        a.maskTexture !== imp.color ||
-        a.maskPipeline !== pipeline
-      ) {
+      if (!a.maskGroup || a.maskTexture !== imp.color || a.maskPipeline !== pipeline) {
         a.maskTexture = imp.color;
         a.maskPipeline = pipeline;
         a.maskGroup = device.createBindGroup({
@@ -1147,13 +998,7 @@ export class LODSystem implements EnginePlugin {
           ],
         });
       }
-      device.queue.writeBuffer(
-        a.maskBuffer,
-        0,
-        a.mask,
-        0,
-        a.maskCount * STRIDE,
-      );
+      device.queue.writeBuffer(a.maskBuffer, 0, a.mask, 0, a.maskCount * STRIDE);
       pass.setBindGroup(0, a.maskGroup);
       pass.draw(4, a.maskCount);
     }
@@ -1166,24 +1011,13 @@ export class LODSystem implements EnginePlugin {
       a.buffer?.destroy();
       a.castBuffer?.destroy();
       a.maskBuffer?.destroy();
-      a.buffer =
-        a.group =
-        a.texture =
-        a.pipeline =
-        a.castBuffer =
-        a.castTexture =
-          undefined;
+      a.buffer = a.group = a.texture = a.pipeline = a.castBuffer = a.castTexture = undefined;
       a.maskBuffer = a.maskGroup = a.maskTexture = a.maskPipeline = undefined;
       a.castGroups = [];
       a.castCount = 0;
     }
     this.maskPipelines.clear();
-    this.uniform =
-      this.sampler =
-      this.pipeline =
-      this.castPipeline =
-      this.castUniform =
-        undefined;
+    this.uniform = this.sampler = this.pipeline = this.castPipeline = this.castUniform = undefined;
   }
   onDeviceRestored(): void {
     this.release();

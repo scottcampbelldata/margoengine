@@ -25,7 +25,10 @@ function fixture(floorExtras, crateExtras) {
 
 test('stock Blender contact tags produce the same solver metadata as add-on tags', () => {
   const floor = { ...baseTags, author: 'Workshop' };
-  const crate = { ...propTags, margo: { custom: 'keep', properties: { 'margo:contactPoints': [...propTags['margo:contactPoints']] } } };
+  const crate = {
+    ...propTags,
+    margo: { custom: 'keep', properties: { 'margo:contactPoints': [...propTags['margo:contactPoints']] } },
+  };
   const raw = fixture(floor, crate);
   const converted = margoComponents(raw).document;
   const addon = fixture(

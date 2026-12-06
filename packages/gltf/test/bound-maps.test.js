@@ -28,10 +28,7 @@ test('each map slot of a draw names the texture it binds, colour maps sRGB and d
     d.uri = uri(buffers[i], 'application/octet-stream');
   });
   // texture 0 is the normal map and texture 1 the base colour: the opposite of the slot order
-  doc.images = [
-    { uri: uri(normal, 'image/png') },
-    { uri: uri(base, 'image/png') },
-  ];
+  doc.images = [{ uri: uri(normal, 'image/png') }, { uri: uri(base, 'image/png') }];
   doc.textures = [{ source: 0 }, { source: 1 }];
   doc.materials[0].pbrMetallicRoughness.baseColorTexture = { index: 1 };
   doc.materials[0].normalTexture = { index: 0 };
@@ -42,21 +39,9 @@ test('each map slot of a draw names the texture it binds, colour maps sRGB and d
     model = await parseGLTFAsync(engine, doc);
     const [r] = model['resources'];
     assert.equal(r.maps.length, r.views.length, 'one entry per view');
-    assert.deepEqual(
-      [r.maps[0].width, r.maps[0].format],
-      [2, 'rgba8unorm-srgb'],
-      'base colour: its own image, sRGB',
-    );
-    assert.deepEqual(
-      [r.maps[2].width, r.maps[2].format],
-      [4, 'rgba8unorm'],
-      'normal: its own image, linear',
-    );
-    assert.deepEqual(
-      [r.maps[1].width, r.maps[1].height],
-      [1, 1],
-      'metallic-roughness: the 1 x 1 stand-in',
-    );
+    assert.deepEqual([r.maps[0].width, r.maps[0].format], [2, 'rgba8unorm-srgb'], 'base colour: its own image, sRGB');
+    assert.deepEqual([r.maps[2].width, r.maps[2].format], [4, 'rgba8unorm'], 'normal: its own image, linear');
+    assert.deepEqual([r.maps[1].width, r.maps[1].height], [1, 1], 'metallic-roughness: the 1 x 1 stand-in');
   } finally {
     model?.dispose();
     engine.dispose();

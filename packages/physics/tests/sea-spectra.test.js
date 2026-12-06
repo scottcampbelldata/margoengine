@@ -110,7 +110,11 @@ test('Pierson-Moskowitz and Bretschneider are JONSWAP at peakedness 1, with DNV-
     // m0 = alpha g^2 / (5 (2 pi)^4 fp^4) for PM, so Hs = 4 sqrt(m0): the wind sea alpha belongs to.
     hs = 4 * Math.sqrt((alpha * G * G) / (5 * (2 * Math.PI) ** 4 * fp ** 4)),
     run = (n) => {
-      const s = jonswap({ height: hs, period: tp, direction: 0, peakedness: 1 }, make(logGrid(fp / 5, 1000 * fp, n), dirs(8)), G);
+      const s = jonswap(
+        { height: hs, period: tp, direction: 0, peakedness: 1 },
+        make(logGrid(fp / 5, 1000 * fp, n), dirs(8)),
+        G,
+      );
       return [s.frequencies, oneD(s)];
     },
     [fs, e] = run(6000),
@@ -127,7 +131,12 @@ test('Pierson-Moskowitz and Bretschneider are JONSWAP at peakedness 1, with DNV-
     assert.ok(Math.abs(e[i] / pm(fs[i]) / r0 - 1) < tol(fs[i]) + tol(fs[ref]), `PM shape at ${fs[i]} Hz`);
   }
   // The constant: the spectrum's grid m0 is Hs^2 / 16, PM's m0 over all frequencies, to the sum's rounding (n EPS).
-  assert.ok(Math.abs((r0 * moments(fs, Float64Array.from(fs, pm))[0]) / ((alpha * G * G) / (5 * (2 * Math.PI) ** 4 * fp ** 4)) - 1) < 2 * fs.length * EPS);
+  assert.ok(
+    Math.abs(
+      (r0 * moments(fs, Float64Array.from(fs, pm))[0]) / ((alpha * G * G) / (5 * (2 * Math.PI) ** 4 * fp ** 4)) - 1,
+    ) <
+      2 * fs.length * EPS,
+  );
   // Moments (Gamma integrals): m_n / m0 = fp^n Gamma(1 - n/4) 1.25^(n/4).
   const t1 = 1 / (gamma(0.75) * 1.25 ** 0.25),
     t2 = 1 / Math.sqrt(Math.sqrt(Math.PI) * Math.sqrt(1.25)),
@@ -154,11 +163,11 @@ test('Pierson-Moskowitz and Bretschneider are JONSWAP at peakedness 1, with DNV-
   // DNV-RP-C205 3.5.5.4 publishes T1 = 0.7718 Tp and Tz = 0.7104 Tp for the PM spectrum: four digits, half a unit.
   assert.ok(Math.abs(a[0] - 0.7718) < 5e-5);
   assert.ok(Math.abs(a[1] - 0.7104) < 5e-5);
-  assert.ok(Math.abs(4 * Math.sqrt(moments(fs, e)[0]) / hs - 1) < 64 * EPS);
-  assert.ok(Math.abs(fs[argmax(e)] / fp - 1) < (fs[1] / fs[0] - 1));
+  assert.ok(Math.abs((4 * Math.sqrt(moments(fs, e)[0])) / hs - 1) < 64 * EPS);
+  assert.ok(Math.abs(fs[argmax(e)] / fp - 1) < fs[1] / fs[0] - 1);
 });
 
-test('TMA is JONSWAP times Kitaigorodskii\'s depth factor, the definition by differences of the wavenumber', () => {
+test("TMA is JONSWAP times Kitaigorodskii's depth factor, the definition by differences of the wavenumber", () => {
   const tp = 9,
     fp = 1 / tp,
     fs = logGrid(fp / 3, 8 * fp, 400),
@@ -185,7 +194,7 @@ test('TMA is JONSWAP times Kitaigorodskii\'s depth factor, the definition by dif
       assert.ok(Math.abs(got / want - 1) < 1e-9, `depth ${depth}, f ${fs[i]}: ${got} against ${want}`);
     }
     // The height is the one asked for, on the grid.
-    assert.ok(Math.abs(4 * Math.sqrt(moments(fs, e)[0]) / 1.5 - 1) < 64 * EPS);
+    assert.ok(Math.abs((4 * Math.sqrt(moments(fs, e)[0])) / 1.5 - 1) < 64 * EPS);
     // The peak moves up in shallow water (phi grows with f), never down.
     assert.ok(fs[argmax(e)] >= fs[argmax(ej)]);
   }
@@ -213,7 +222,9 @@ test('Ochi-Hubble: shape 1 is Bretschneider, each system holds H^2 / 16 and peak
   // normalising sum n EPS.
   for (let i = 0; i < fs.length; i++) {
     const x = fs[i] / fm,
-      tol = (32 + 4 * (5 * Math.abs(Math.log(x)) + 5 * Math.abs(Math.log(fs[i])) + 3.75 * x ** -4 + 2) + 4 * fs.length) * EPS;
+      tol =
+        (32 + 4 * (5 * Math.abs(Math.log(x)) + 5 * Math.abs(Math.log(fs[i])) + 3.75 * x ** -4 + 2) + 4 * fs.length) *
+        EPS;
     assert.ok(Math.abs(one[i] - jon[i]) <= tol * jon[i] + 1e-300, `f ${fs[i]}`);
   }
   // Two systems travelling opposite ways (cos^2 over disjoint half planes): each half holds its own H^2 / 16.
@@ -229,9 +240,9 @@ test('Ochi-Hubble: shape 1 is Bretschneider, each system holds H^2 / 16 and peak
     away = (j) => Math.cos(s.directions[j]) < -1e-9,
     swell = oneD(s, toward),
     sea = oneD(s, away);
-  assert.ok(Math.abs(4 * Math.sqrt(moments(s.frequencies, swell)[0]) / 2.4 - 1) < 64 * EPS);
-  assert.ok(Math.abs(4 * Math.sqrt(moments(s.frequencies, sea)[0]) / 1.3 - 1) < 64 * EPS);
-  assert.ok(Math.abs(4 * Math.sqrt(moments(s.frequencies, oneD(s))[0]) / Math.hypot(2.4, 1.3) - 1) < 64 * EPS);
+  assert.ok(Math.abs((4 * Math.sqrt(moments(s.frequencies, swell)[0])) / 2.4 - 1) < 64 * EPS);
+  assert.ok(Math.abs((4 * Math.sqrt(moments(s.frequencies, sea)[0])) / 1.3 - 1) < 64 * EPS);
+  assert.ok(Math.abs((4 * Math.sqrt(moments(s.frequencies, oneD(s))[0])) / Math.hypot(2.4, 1.3) - 1) < 64 * EPS);
   // Moments of each system: m_n / m0 = f_m^n ((4 lambda + 1) / 4)^(n / 4) Gamma(lambda - n / 4) / Gamma(lambda), less
   // the share above 30 Hz, gamma(lambda - n/4, q (f_m / 30)^4) / Gamma(lambda - n/4) with q = (4 lambda + 1) / 4 (the
   // share below 1/60 Hz is under exp(-50)); the band rule's error is bounded by twice the change on halving the step.
@@ -253,7 +264,10 @@ test('Ochi-Hubble: shape 1 is Bretschneider, each system holds H^2 / 16 and peak
       [2, a[1], b[1]],
     ]) {
       const want =
-          (1 / t) ** n * q ** (n / 4) * (gamma(lambda - n / 4) / gamma(lambda)) * ((1 - lowerShare(lambda - n / 4, xu)) / (1 - lowerShare(lambda, xu))),
+          (1 / t) ** n *
+          q ** (n / 4) *
+          (gamma(lambda - n / 4) / gamma(lambda)) *
+          ((1 - lowerShare(lambda - n / 4, xu)) / (1 - lowerShare(lambda, xu))),
         bound = 2 * Math.abs(got - other) + 1e-12 * want;
       assert.ok(Math.abs(got - want) < bound, `m${n} ${got} against ${want} (bound ${bound})`);
     }
@@ -399,7 +413,13 @@ test('spreads: cos-2s, cos^n, Poisson and Donelan-Banner give their closed-form 
     const nd = 72,
       out = jonswap({ ...base, spread: 'donelan' }, make(fs, dirs(nd)), G),
       beta = (r) =>
-        r > 0.56 && r < 0.95 ? 2.61 * r ** 1.3 : r >= 0.95 && r < 1.6 ? 2.28 * r ** -1.3 : r >= 1.6 ? 10 ** (-0.4 + 0.8393 * Math.exp(-0.567 * Math.log(r * r))) : 1.24,
+        r > 0.56 && r < 0.95
+          ? 2.61 * r ** 1.3
+          : r >= 0.95 && r < 1.6
+            ? 2.28 * r ** -1.3
+            : r >= 1.6
+              ? 10 ** (-0.4 + 0.8393 * Math.exp(-0.567 * Math.log(r * r)))
+              : 1.24,
       sech2 = (x) => 1 / Math.cosh(x) ** 2;
     keeps(out);
     for (let i = 0; i < fs.length; i += 3) {
@@ -419,14 +439,20 @@ test('spreads: cos-2s, cos^n, Poisson and Donelan-Banner give their closed-form 
         hh = (2 * Math.PI) / nd,
         // r1 = num / den: num's slope jumps by -J, den's by J, so r1 is off by (1 + r1) h^2 / 12 J / den (the next
         // Euler-Maclaurin term is (2 beta h)^2 / 60, under 1 % of it).
-        bound = 1.01 * (1 + num / den) * ((hh * hh) / 12) * 4 * b * sech2(b * Math.PI) * Math.tanh(b * Math.PI) / ((den * h) / 3) + 1e-12;
+        bound =
+          (1.01 * (1 + num / den) * ((hh * hh) / 12) * 4 * b * sech2(b * Math.PI) * Math.tanh(b * Math.PI)) /
+            ((den * h) / 3) +
+          1e-12;
       assert.ok(Math.abs(resultant(out, i) - want) < bound, `beta ${b}: ${resultant(out, i)} against ${want}`);
     }
     // Banner's branch meets Donelan's at 1.6 to the three digits Donelan's 1.24 carries.
     assert.ok(Math.abs(beta(1.6) - 2.28 * 1.6 ** -1.3) < 5e-3);
   }
   // The default cos^2 is the bits it always was: spread 'cos2' and no spread agree.
-  assert.deepEqual(jonswap({ ...base, spread: 'cos2' }, make(fs, dirs(36)), G).energy, jonswap(base, make(fs, dirs(36)), G).energy);
+  assert.deepEqual(
+    jonswap({ ...base, spread: 'cos2' }, make(fs, dirs(36)), G).energy,
+    jonswap(base, make(fs, dirs(36)), G).energy,
+  );
 });
 
 test('spectrum families: the native kernel sums them to the TypeScript bits', async () => {
@@ -466,20 +492,49 @@ test('spectrum families: out-of-range seas, spreads and grids are refused with c
   const s = () => make(logGrid(0.05, 0.5, 20), dirs(12));
   assert.throws(() => tma({ height: 1, period: 8, direction: 0 }, make(logGrid(0.05, 0.5, 20), dirs(12), 0)), coded);
   assert.throws(() => tma({ height: 1, period: 8, direction: 0 }, make(logGrid(0.05, 0.5, 20), dirs(12), NaN)), coded);
-  for (const spread of [{ s: -1 }, { s: NaN }, { n: 0 }, { poisson: 1 }, { poisson: -0.1 }, 'cos3', { s: 2, constant: 1 }, null])
+  for (const spread of [
+    { s: -1 },
+    { s: NaN },
+    { n: 0 },
+    { poisson: 1 },
+    { poisson: -0.1 },
+    'cos3',
+    { s: 2, constant: 1 },
+    null,
+  ])
     assert.throws(() => jonswap({ height: 1, period: 8, direction: 0, spread }, s()), coded, JSON.stringify(spread));
-  assert.throws(() => jonswap({ height: 1, period: 8, direction: 0, spread: { s: 1e6, constant: true } }, make(logGrid(0.05, 0.5, 20), dirs(12, 0.2))), coded);
+  assert.throws(
+    () =>
+      jonswap(
+        { height: 1, period: 8, direction: 0, spread: { s: 1e6, constant: true } },
+        make(logGrid(0.05, 0.5, 20), dirs(12, 0.2)),
+      ),
+    coded,
+  );
   assert.throws(() => ochiHubble([], s()), coded);
   assert.throws(() => ochiHubble([{ height: 1, period: 8, shape: 0, direction: 0 }], s()), coded);
   assert.throws(() => ochiHubble([{ height: -1, period: 8, shape: 1, direction: 0 }], s()), coded);
   assert.throws(() => torsethaugen({ height: 60, period: 12, direction: 0 }, s()), coded);
   assert.throws(() => torsethaugen({ height: 2, period: 0, direction: 0 }, s()), coded);
   assert.throws(() => torsethaugen({ height: 2, period: 8, direction: 0, swellDirection: NaN }, s()), coded);
-  assert.throws(() => torsethaugen({ height: 2, period: 8, direction: 0 }, make(Float64Array.of(0.2, 0.1), dirs(4))), coded);
+  assert.throws(
+    () => torsethaugen({ height: 2, period: 8, direction: 0 }, make(Float64Array.of(0.2, 0.1), dirs(4))),
+    coded,
+  );
   // A refused spectrum leaves the buffer as it was.
   const kept = s();
   kept.energy.fill(7);
-  assert.throws(() => ochiHubble([{ height: 1, period: 8, shape: 1, direction: 0 }, { height: 1, period: 8, shape: -1, direction: 0 }], kept), coded);
+  assert.throws(
+    () =>
+      ochiHubble(
+        [
+          { height: 1, period: 8, shape: 1, direction: 0 },
+          { height: 1, period: 8, shape: -1, direction: 0 },
+        ],
+        kept,
+      ),
+    coded,
+  );
   assert.ok(kept.energy.every((v) => v === 7));
 });
 
@@ -509,7 +564,10 @@ test("Hasselmann's s(f) and the blend toward every direction give their closed-f
         mixed = jonswap({ ...base, spread, blend }, make(fs, dirs(36)), G),
         e = oneD(mixed);
       for (let i = 0; i < fs.length; i += 4) {
-        assert.ok(Math.abs(resultant(mixed, i) - (1 - blend) * resultant(plain, i)) < 64 * EPS, `${JSON.stringify(spread)} ${blend}`);
+        assert.ok(
+          Math.abs(resultant(mixed, i) - (1 - blend) * resultant(plain, i)) < 64 * EPS,
+          `${JSON.stringify(spread)} ${blend}`,
+        );
         assert.ok(Math.abs(e[i] / jon[i] - 1) < 256 * EPS);
       }
     }
@@ -580,10 +638,11 @@ test('sumSpectra: a wind sea and swells sum into one sea, the moments adding', (
       ochiHubble([{ height: 0.9, period: 18, shape: 4, direction: -2, spread: { poisson: 0.8 } }], grid()),
     ],
     sea = sumSpectra(grid(), ...parts);
-  for (let k = 0; k < sea.energy.length; k++) assert.equal(sea.energy[k], parts[0].energy[k] + parts[1].energy[k] + parts[2].energy[k]);
+  for (let k = 0; k < sea.energy.length; k++)
+    assert.equal(sea.energy[k], parts[0].energy[k] + parts[1].energy[k] + parts[2].energy[k]);
   const m0 = (s) => moments(fs, oneD(s))[0];
   assert.ok(Math.abs(m0(sea) / (m0(parts[0]) + m0(parts[1]) + m0(parts[2])) - 1) < 64 * EPS);
-  assert.ok(Math.abs(4 * Math.sqrt(m0(sea)) / Math.hypot(2.2, 1.4, 0.9) - 1) < 64 * EPS);
+  assert.ok(Math.abs((4 * Math.sqrt(m0(sea))) / Math.hypot(2.2, 1.4, 0.9) - 1) < 64 * EPS);
   // The output may be one of the parts.
   const into = jonswap({ height: 2.2, period: 7, direction: 0, spread: 'donelan' }, grid(), G);
   assert.deepEqual(sumSpectra(into, into, parts[1], parts[2]).energy, sea.energy);
@@ -594,7 +653,8 @@ test('sumSpectra: a wind sea and swells sum into one sea, the moments adding', (
     shifted = make(logGrid(0.031, 0.6, 50), dirs(24)),
     bad = grid();
   bad.energy[5] = -1;
-  for (const part of [other, shifted, bad, make(fs, dirs(12)), null]) assert.throws(() => sumSpectra(kept, parts[0], part), coded);
+  for (const part of [other, shifted, bad, make(fs, dirs(12)), null])
+    assert.throws(() => sumSpectra(kept, parts[0], part), coded);
   assert.throws(() => sumSpectra(kept), coded);
   assert.ok(kept.energy.every((v) => v === 3));
   assert.throws(() => phillips({ wind: 0, direction: 0, height: 1 }, grid()), coded);

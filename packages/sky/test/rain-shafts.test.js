@@ -43,7 +43,12 @@ test('extinction is the Marshall-Palmer integral at extinction efficiency 2', ()
 });
 
 test('the fall speed is that of the strongest cell, as Weather rainFall', () => {
-  const o = deck({ cells: [{ x: 0, z: 0, radius: 500, rate: 4 }, { x: 900, z: 0, radius: 500, rate: 30 }] });
+  const o = deck({
+    cells: [
+      { x: 0, z: 0, radius: 500, rate: 4 },
+      { x: 900, z: 0, radius: 500, rate: 30 },
+    ],
+  });
   assert.ok(Math.abs(cloudRainFall(o) - rainFall(30)) < 1e-12);
   assert.equal(cloudRainFall(deck({ cells: [] })), 9);
 });
@@ -151,9 +156,13 @@ test('snow shaft options are checked', () => {
 // KB-SKY-SHAFTFIBRE1: the fall streaks were read in the ground's frame at the wind's drift, so a snow squall riding a 22
 // m/s wind drew its streaks 22 to 1 off the vertical, flat bands across the sky, never a hanging curtain.
 test('a cell riding the wind hangs its streaks upright and carries them with it (KB-SKY-SHAFTFIBRE1)', () => {
-  const o = deck({ cells: [{ x: 300, z: -200, radius: 500, rate: 2, velocity: [22, 0] }], precipitation: 'snow' }, [22, 0]);
+  const o = deck(
+    { cells: [{ x: 300, z: -200, radius: 500, rate: 2, velocity: [22, 0] }], precipitation: 'snow' },
+    [22, 0],
+  );
   const top = cloudRainStreakPoint(o, 1000, 600, 50, 0);
-  for (const h of [0, 100, 300, 500]) assert.deepEqual(cloudRainStreakPoint(o, 1000, h, 50, 0), top, `upright at ${h} m`);
+  for (const h of [0, 100, 300, 500])
+    assert.deepEqual(cloudRainStreakPoint(o, 1000, h, 50, 0), top, `upright at ${h} m`);
   // Ten seconds on, the pattern stands 220 m further down the wind with its cell.
   assert.deepEqual(cloudRainStreakPoint(o, 1220, 300, 50, 10), top);
   // A still cell in the gale: the streaks trail as the flakes do, (wind - 0) tau, the rate's own trail.
@@ -164,7 +173,10 @@ test('a cell riding the wind hangs its streaks upright and carries them with it 
 });
 test('the rain march reads its streaks and its beam as the CPU twins do (KB-SKY-SHAFTFIBRE1, KB-SKY-SHAFTMOON1)', async () => {
   const { fns } = await loadRainShafts();
-  assert.ok(fns.includes('p.xz-clouds.rainCells[0].xy-(clouds.rain[1].xy-clouds.rainCells[1].xy)*tau'), 'streaks in cell 0 frame');
+  assert.ok(
+    fns.includes('p.xz-clouds.rainCells[0].xy-(clouds.rain[1].xy-clouds.rainCells[1].xy)*tau'),
+    'streaks in cell 0 frame',
+  );
   assert.ok(!fns.includes('p.xz-clouds.rain[1].xy*tau'), 'not in the ground frame');
   assert.ok(fns.includes('cloudHG(dot(d,clouds.moon.xyz),g)') && fns.includes('cloudHG(dot(d,clouds.sun.xyz),g)'));
 });
@@ -184,11 +196,14 @@ test('a shaft scatters the beam through the gaps of the deck forward, the diffus
   let sum = 0;
   const n = 4000;
   for (let i = 0; i < n; i++) {
-    const zz = 1 - (2 * (i + 0.5)) / n, r = Math.sqrt(1 - zz * zz), a = i * 2.399963229728653;
+    const zz = 1 - (2 * (i + 0.5)) / n,
+      r = Math.sqrt(1 - zz * zz),
+      a = i * 2.399963229728653;
     sum += cloudShaftLight(o, [r * Math.cos(a), zz, r * Math.sin(a)], moon, 0.5);
   }
   // Square to the moon (nu 0) the beam's phase is (1 - g^2) / (1 + g^2)^1.5: take it back out for the whole.
-  const g = CLOUD_SNOW_ASYMMETRY, beam = 1 - o.coverage;
+  const g = CLOUD_SNOW_ASYMMETRY,
+    beam = 1 - o.coverage;
   const whole = cloudShaftLight(o, [1, 0, 0], moon, 0.5) - beam * ((1 - g * g) / (1 + g * g) ** 1.5) + beam;
   assert.ok(Math.abs(sum / n - whole) < 0.01 * whole, `mean ${sum / n}, whole ${whole}`);
   // A closed deck passes no beam: the light is the same every way.
@@ -209,7 +224,12 @@ test('HYCELL cells end at their edge rate, so the lake between snow squalls stay
         [6000, -2200, 600, 2],
       ].map(([x, z, radius, rate]) => ({ x, z, radius, rate, ...shape })),
     // mixing 0 keeps the edge a step at every height (KB-SKY-SQUALLWALL1 below has the default's mixed edge)
-    options = (shape) => ({ bottom: 420, top: 2400, wind: [0, 0], rain: { precipitation: 'snow', cells: cells(shape), mixing: 0 } }),
+    options = (shape) => ({
+      bottom: 420,
+      top: 2400,
+      wind: [0, 0],
+      rain: { precipitation: 'snow', cells: cells(shape), mixing: 0 },
+    }),
     // optical depth of snow along a level ray 5 m up from the origin toward +x, offset sideways by `side`
     depth = (o, side) => {
       let tau = 0;
@@ -232,7 +252,10 @@ test('HYCELL cells end at their edge rate, so the lake between snow squalls stay
   // the edge: 3 exp(-r1^2 / g^2 - (r - r1) / a) falls to 1 mm/h at r1 + a (ln 3 - r1^2 / g^2), 365 m
   const edgeAt = r1 + 250 * (Math.log(3) - (r1 * r1) / 300 ** 2);
   assert.ok(at(edgeAt - 1) > 0.99 && at(edgeAt + 1) === 0);
-  assert.throws(() => new VolumetricClouds({ rain: { cells: [{ x: 0, z: 0, radius: 100, rate: 1, edge: -1 }] } }), /edge/);
+  assert.throws(
+    () => new VolumetricClouds({ rain: { cells: [{ x: 0, z: 0, radius: 100, rate: 1, edge: -1 }] } }),
+    /edge/,
+  );
 });
 
 // KB-SKY-SQUALLWALL1: with the edge a step at every height, the Fitzgerald's fz001 (fog off) drew its nearest squall as a

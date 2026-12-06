@@ -81,8 +81,7 @@ test('with no sky mask, skyClip reads the sky package coverage and says so; grai
   assert.equal(row(covered, 'skyClip').detail.pixels, 144, 'measured inside the 12 x 12 window of sky');
   assert.equal(row(covered, 'skyClip').mask, 'sky-coverage');
   // Grain, speckle and crush still read the same pixels as on an unmasked frame.
-  for (const check of ['grain', 'speckle', 'crush'])
-    assert.deepEqual(row(covered, check), row(bare, check), check);
+  for (const check of ['grain', 'speckle', 'crush']) assert.deepEqual(row(covered, check), row(bare, check), check);
   assert.ok(!covered.some((r) => r.check === 'horizonSeam'));
   // A page sky mask wins over the coverage.
   const page = checkProbe({ name: 'mid', frame, masks: { sky: mask(40, 40, () => false), 'sky-coverage': coverage } });
@@ -110,14 +109,20 @@ test('light discs use actual sky coverage and exclude reflected diffuse surfaces
     const scene = { name: 'sky and stone', frame, masks: { 'sky-coverage': coverage } };
     return checkProbe(scene).find((row) => row.check === 'lights');
   };
-  const stones = [[30, 57, 220], [88, 57, 214]];
+  const stones = [
+    [30, 57, 220],
+    [88, 57, 214],
+  ];
   const single = check([[28, 15, 223], ...stones]);
   assert.equal(single.value, 1);
   assert.ok(single.pass);
   const double = check([[28, 15, 223], [88, 15, 222], ...stones]);
   assert.equal(double.value, 2);
   assert.equal(double.pass, false);
-  const clippedGeometry = check([[30, 57, 255], [88, 57, 255]]);
+  const clippedGeometry = check([
+    [30, 57, 255],
+    [88, 57, 255],
+  ]);
   assert.equal(clippedGeometry.value, 2);
   assert.equal(clippedGeometry.pass, false);
 });

@@ -3,7 +3,12 @@
 export const toSrgb = (v: number): number => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
 const byte = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)));
 // Internal: mip levels of n x n vec3 or scalar data by 2 x 2 box filtering; `finish` writes RGBA8 bytes per level.
-export function boxChain(n: number, channels: number, data: Float32Array, finish: (v: Float32Array, i: number) => number[]) {
+export function boxChain(
+  n: number,
+  channels: number,
+  data: Float32Array,
+  finish: (v: Float32Array, i: number) => number[],
+) {
   const chain = boxChainRows(n, channels, data, finish);
   let step = chain.next();
   while (!step.done) step = chain.next();
@@ -45,4 +50,3 @@ export function* boxChainRows(
   }
   return levels;
 }
-

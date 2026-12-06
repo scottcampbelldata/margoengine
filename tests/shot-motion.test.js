@@ -226,7 +226,10 @@ test('shot.moving needs a depth scale, the depth mask, probes and a frame after 
 test('moving.velocity is true or false and needs an open shutter with sub-frames (KB-LOOK-TV-SHIMMER2)', () => {
   const paths = (input) => validateShot(input).map((issue) => issue.path);
   assert.deepEqual(validateShot(header({ moving: { depthScale: 200, velocity: true } })), []);
-  assert.deepEqual(validateShot(header({ moving: { depthScale: 200, velocity: true }, subframes: 8, shutter: 180 })), []);
+  assert.deepEqual(
+    validateShot(header({ moving: { depthScale: 200, velocity: true }, subframes: 8, shutter: 180 })),
+    [],
+  );
   assert.deepEqual(paths(header({ moving: { depthScale: 200, velocity: 1 } })), ['shot.moving.velocity']);
   assert.deepEqual(paths(header({ moving: { depthScale: 200, velocity: true }, subframes: 8, shutter: 0 })), [
     'shot.moving.velocity',

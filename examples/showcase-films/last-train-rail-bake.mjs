@@ -27,7 +27,15 @@ export const RAIL_BAKE_FILES = {
 export async function lastTrainRailBake({ library = assetLibraryRoot(), commit = engineCommit() } = {}) {
   const json = (path) => JSON.parse(readFileSync(join(library, path), 'utf8'));
   const track = line(json(RAIL_BAKE_FILES.track));
-  return { ...(await railBake({ specFile: json(RAIL_BAKE_FILES.spec), consist: json(RAIL_BAKE_FILES.consist), track, commit })), track };
+  return {
+    ...(await railBake({
+      specFile: json(RAIL_BAKE_FILES.spec),
+      consist: json(RAIL_BAKE_FILES.consist),
+      track,
+      commit,
+    })),
+    track,
+  };
 }
 
 if (import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/').replace(/^\//, '')}`) {
@@ -35,5 +43,7 @@ if (import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/').replace(
   const dir = join(cacheRoot(), 'rail'),
     started = Date.now();
   const { path, cached } = await bakeRailToCache({ dir, key, options });
-  console.log(`rail bake ${key} ${cached ? 'already cached' : 'baked'} in ${Math.round((Date.now() - started) / 1000)} s: ${path}`);
+  console.log(
+    `rail bake ${key} ${cached ? 'already cached' : 'baked'} in ${Math.round((Date.now() - started) / 1000)} s: ${path}`,
+  );
 }

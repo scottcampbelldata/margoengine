@@ -54,7 +54,10 @@ test('a body that comes to rest raises sleep, and one woken raises wake, once ea
   assert.ok(box.sleeping);
   box.applyImpulse([0, -1]);
   physics.step();
-  assert.deepEqual(seen, [['sleep', box], ['wake', box]]);
+  assert.deepEqual(seen, [
+    ['sleep', box],
+    ['wake', box],
+  ]);
   // With no listener left for either, nothing is watched or raised.
   offSleep();
   offWake();

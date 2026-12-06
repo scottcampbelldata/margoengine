@@ -14,7 +14,12 @@ test('gyre current reaches authored speeds, fades at its boundaries and reuses t
   close(sample.velocity[0], -0.1);
   close(sample.velocity[2], -0.5);
   close(field.sample(x, -15, 20, 0).velocity[2], -0.125);
-  for (const [a, y, z] of [[10, 0, 20], [110, 0, 20], [x, -30, 20], [1e307, 0, 20]])
+  for (const [a, y, z] of [
+    [10, 0, 20],
+    [110, 0, 20],
+    [x, -30, 20],
+    [1e307, 0, 20],
+  ])
     for (const velocity of field.sample(a, y, z, 0).velocity) close(velocity, 0);
   assert.throws(() => gyreCurrent({ radius: 0 }), /Invalid gyre settings/);
   assert.throws(() => gyreCurrent({ convergence: -1 }), /Invalid gyre settings/);
@@ -27,10 +32,15 @@ test('gyre current advects a floating tracer toward its centre across origin cel
   const water = gyreCurrent({ cell, radius: 10, swirl: 0.8, convergence: 0.35 });
   const tracer = new TracerSolver();
   const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, cellSize: 64 });
-  world.add(tracer, {
-    water, cellSize: 64, horizontalDiffusivity: 0, verticalDiffusivity: 0,
-    sources: [{ material: 'oil', position: [4 - 64, 0, 0], rate: 60, stop: 1 / 60 }],
-  }).setCell('tracers', [8, 0, -2]);
+  world
+    .add(tracer, {
+      water,
+      cellSize: 64,
+      horizontalDiffusivity: 0,
+      verticalDiffusivity: 0,
+      sources: [{ material: 'oil', position: [4 - 64, 0, 0], rate: 60, stop: 1 / 60 }],
+    })
+    .setCell('tracers', [8, 0, -2]);
   world.advance(60);
   const { region } = tracer.exportPorts(60).find((port) => port.field === TRACER_FIELD.name);
   const [x, y, z] = regionWords(world.arena.memory, region);

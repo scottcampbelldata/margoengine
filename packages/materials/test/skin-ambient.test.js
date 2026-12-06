@@ -17,7 +17,10 @@ test("one Gaussian's band scales match the closed form on the sphere: coth a - 1
       g1 = a > 50 ? 1 - 1 / a : 1 / Math.tanh(a) - 1 / a,
       g2 = 1 - (3 * g1) / a;
     for (let c = 0; c < 3; c++) {
-      assert.ok(Math.abs(bands[column * 4 + c] - g1) < 1e-3, `column ${column} g1 ${bands[column * 4 + c]} against ${g1}`);
+      assert.ok(
+        Math.abs(bands[column * 4 + c] - g1) < 1e-3,
+        `column ${column} g1 ${bands[column * 4 + c]} against ${g1}`,
+      );
       assert.ok(
         Math.abs(bands[(size + column) * 4 + c] - g2) < 1e-3,
         `column ${column} g2 ${bands[(size + column) * 4 + c]} against ${g2}`,

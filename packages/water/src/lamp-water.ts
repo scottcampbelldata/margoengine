@@ -16,7 +16,15 @@ import { fault, rangeError } from '../../shared/errors.js';
 import { applyView, viewLoadOp } from '../../shared/view-rect.js';
 import { fullscreen, group, render } from '../../shared/gpu.js';
 import { lampOptics } from './lamp-optics.js';
-import { attenuation, forandFor, lakeSuperiorOffshore, validateOptics, volumeScattering, type Channels, type WaterOptics } from './lake-optics.js';
+import {
+  attenuation,
+  forandFor,
+  lakeSuperiorOffshore,
+  validateOptics,
+  volumeScattering,
+  type Channels,
+  type WaterOptics,
+} from './lake-optics.js';
 import { TurbidVolume, turbidSampling } from './turbid-volume.js';
 import { MarineSnow, snowFlake } from './marine-snow.js';
 
@@ -133,7 +141,12 @@ const normalize = (v: Vec3): [number, number, number] => {
  * water.options.lamps = lampRig(camera.position, camera.forward, [0, 1, 0]);
  * ```
  */
-export function lampRig(position: Vec3, forward: Vec3, up: Vec3 = [0, 1, 0], options: LampRigOptions = {}): WaterLamp[] {
+export function lampRig(
+  position: Vec3,
+  forward: Vec3,
+  up: Vec3 = [0, 1, 0],
+  options: LampRigOptions = {},
+): WaterLamp[] {
   const f = normalize(forward),
     u0 = normalize(up),
     r = normalize([f[1] * u0[2] - f[2] * u0[1], f[2] * u0[0] - f[0] * u0[2], f[0] * u0[1] - f[1] * u0[0]]),
@@ -187,7 +200,12 @@ const coneOf = (l: WaterLamp, w: readonly number[]): number => {
  * ```
  * @throws RangeError for an option out of range, or when no lamp light reaches the subject.
  */
-export function meterExposure(lamps: readonly WaterLamp[], position: Vec3, forward: Vec3, options: MeterOptions = {}): number {
+export function meterExposure(
+  lamps: readonly WaterLamp[],
+  position: Vec3,
+  forward: Vec3,
+  options: MeterOptions = {},
+): number {
   const distance = options.distance ?? 8,
     albedo = options.albedo ?? 0.18,
     key = options.key ?? 0.18,
@@ -208,7 +226,8 @@ export function meterExposure(lamps: readonly WaterLamp[], position: Vec3, forwa
       cone = coneOf(l, [-to[0]! / d, -to[1]! / d, -to[2]! / d]),
       color = l.color ?? [1, 0.93, 0.8];
     for (let k = 0; k < 3; k++)
-      radiance[k] += ((albedo / Math.PI) * l.intensity * color[k]! * cone * lit * Math.exp(-c[k]! * (d + distance))) / (d * d);
+      radiance[k] +=
+        ((albedo / Math.PI) * l.intensity * color[k]! * cone * lit * Math.exp(-c[k]! * (d + distance))) / (d * d);
   }
   if (options.veil) {
     const n = 4096,
@@ -225,7 +244,8 @@ export function meterExposure(lamps: readonly WaterLamp[], position: Vec3, forwa
         volumeScattering(water, Math.acos(Math.min(Math.max(cosine, -1), 1)) || 5e-4, beta);
         const cone = coneOf(l, u),
           color = l.color ?? [1, 0.93, 0.8];
-        for (let k = 0; k < 3; k++) radiance[k] += (beta[k]! * l.intensity * color[k]! * cone * Math.exp(-c[k]! * (d + t)) * dt) / (d * d);
+        for (let k = 0; k < 3; k++)
+          radiance[k] += (beta[k]! * l.intensity * color[k]! * cone * Math.exp(-c[k]! * (d + t)) * dt) / (d * d);
       }
     }
   }
@@ -430,7 +450,10 @@ export class LampWater implements EnginePlugin {
     ] as const) {
       const v = o[name];
       if (v !== undefined && (!Number.isFinite(v) || v < min || v > max || (integer && !Number.isInteger(v))))
-        throw rangeError(`LampWater ${name} must be ${integer ? 'a whole number' : 'finite'} in ${min}..${max}`, 'geometry');
+        throw rangeError(
+          `LampWater ${name} must be ${integer ? 'a whole number' : 'finite'} in ${min}..${max}`,
+          'geometry',
+        );
     }
     validateOptics(o.water ?? lakeSuperiorOffshore, 'LampWater');
     const lamps = o.lamps ?? [];
@@ -439,22 +462,30 @@ export class LampWater implements EnginePlugin {
     const vector = (v: unknown, lo: number, hi: number) =>
       Array.isArray(v) && v.length === 3 && v.every((x) => Number.isFinite(x) && x >= lo && x <= hi);
     for (const l of lamps) {
-      if (!l || !vector(l.position, -1e7, 1e7)) throw rangeError('A LampWater lamp needs a finite position', 'geometry');
-      if (!(l.intensity >= 0 && l.intensity <= 1e9)) throw rangeError('A LampWater lamp intensity is in 0..1e9', 'geometry');
-      if (l.color !== undefined && !vector(l.color, 0, 10)) throw rangeError('A LampWater lamp colour is three channels in 0..10', 'geometry');
+      if (!l || !vector(l.position, -1e7, 1e7))
+        throw rangeError('A LampWater lamp needs a finite position', 'geometry');
+      if (!(l.intensity >= 0 && l.intensity <= 1e9))
+        throw rangeError('A LampWater lamp intensity is in 0..1e9', 'geometry');
+      if (l.color !== undefined && !vector(l.color, 0, 10))
+        throw rangeError('A LampWater lamp colour is three channels in 0..10', 'geometry');
       if (l.direction !== undefined && (!vector(l.direction, -1e7, 1e7) || Math.hypot(...l.direction) === 0))
         throw rangeError('A LampWater lamp direction is a finite non-zero vector', 'geometry');
-      if (l.cone !== undefined && !(l.cone.length === 2 && l.cone[0] >= 0 && l.cone[0] <= l.cone[1] && l.cone[1] <= 180))
+      if (
+        l.cone !== undefined &&
+        !(l.cone.length === 2 && l.cone[0] >= 0 && l.cone[0] <= l.cone[1] && l.cone[1] <= 180)
+      )
         throw rangeError('A LampWater lamp cone is [inner, outer] degrees with 0 <= inner <= outer <= 180', 'geometry');
     }
     if (o.ambient !== undefined && !vector(o.ambient, 0, 100))
       throw rangeError('LampWater ambient is three channels in 0..100', 'geometry');
     if (o.volume !== undefined && !(o.volume instanceof TurbidVolume))
       throw rangeError('LampWater volume must be a TurbidVolume', 'geometry');
-    if (o.snow !== undefined && !(o.snow instanceof MarineSnow)) throw rangeError('LampWater snow must be a MarineSnow', 'geometry');
+    if (o.snow !== undefined && !(o.snow instanceof MarineSnow))
+      throw rangeError('LampWater snow must be a MarineSnow', 'geometry');
     o.snow?.validate();
     for (const name of ['lampPath', 'jitter', 'enabled'] as const)
-      if (o[name] !== undefined && typeof o[name] !== 'boolean') throw rangeError(`LampWater ${name} must be true or false`, 'geometry');
+      if (o[name] !== undefined && typeof o[name] !== 'boolean')
+        throw rangeError(`LampWater ${name} must be true or false`, 'geometry');
   }
 
   private joinStack(host: StackHost): StackStage {
@@ -537,7 +568,10 @@ export class LampWater implements EnginePlugin {
       v.set([...(s.current ?? [0.01, 0.004]), 0, 0], 84);
       snow.layers.forEach((layer, i) => {
         const size = snow.cellSize(layer);
-        v.set([Number.isFinite(size) ? size : 1, layer.sinking / 86400, layer.diameter / 2000, +Number.isFinite(size)], 88 + 4 * i);
+        v.set(
+          [Number.isFinite(size) ? size : 1, layer.sinking / 86400, layer.diameter / 2000, +Number.isFinite(size)],
+          88 + 4 * i,
+        );
       });
     }
     c.device.queue.writeBuffer(this.uniform!, 0, v);
@@ -549,7 +583,19 @@ export class LampWater implements EnginePlugin {
         cone = l.cone,
         outer = cone ? Math.cos((cone[1] * Math.PI) / 180) : -2,
         inner = cone ? Math.cos((cone[0] * Math.PI) / 180) : -2;
-      lv.set([...l.position, 0, ...dir, outer, color[0] * l.intensity, color[1] * l.intensity, color[2] * l.intensity, inner], i * 12);
+      lv.set(
+        [
+          ...l.position,
+          0,
+          ...dir,
+          outer,
+          color[0] * l.intensity,
+          color[1] * l.intensity,
+          color[2] * l.intensity,
+          inner,
+        ],
+        i * 12,
+      );
     });
     c.device.queue.writeBuffer(this.lampBuffer!, 0, lv);
     this.uploadVolume(c.device, volume);
@@ -573,7 +619,8 @@ export class LampWater implements EnginePlugin {
       });
       this.volumeOwner = volume;
       this.volumeRevision = -1;
-      if (!volume) device.queue.writeTexture({ texture: this.volumeTexture }, new Float32Array(1), { bytesPerRow: 4 }, size);
+      if (!volume)
+        device.queue.writeTexture({ texture: this.volumeTexture }, new Float32Array(1), { bytesPerRow: 4 }, size);
     }
     if (volume && volume.revision !== this.volumeRevision) {
       device.queue.writeTexture(

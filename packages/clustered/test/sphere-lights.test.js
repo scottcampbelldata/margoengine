@@ -267,8 +267,14 @@ test('sphere light diffuse: the cap form factor needs no GPU-accurate acos or at
   const f = Math.fround,
     fn = sized.slice(sized.indexOf('fn clusterAtan01'), sized.indexOf('fn clusterAtan2')),
     num = (s) => f(Number(s)),
-    [lim, s3, , p6] = fn.match(/t>([\d.]+)\)\{t=\(t\*([\d.]+)-1\.0\)\/\(t\+([\d.]+)\);o=([\d.]+);/).slice(1).map(num),
-    coef = fn.match(/\(t\+t\*z\*\(([-\d.]+)\+z\*\(([-\d.]+)\+z\*\(([-\d.]+)\+z\*([-\d.]+)\)\)\)\)/).slice(1).map(num),
+    [lim, s3, , p6] = fn
+      .match(/t>([\d.]+)\)\{t=\(t\*([\d.]+)-1\.0\)\/\(t\+([\d.]+)\);o=([\d.]+);/)
+      .slice(1)
+      .map(num),
+    coef = fn
+      .match(/\(t\+t\*z\*\(([-\d.]+)\+z\*\(([-\d.]+)\+z\*\(([-\d.]+)\+z\*([-\d.]+)\)\)\)\)/)
+      .slice(1)
+      .map(num),
     half = num(sized.match(/else\{r=([\d.]+)-clusterAtan01/)[1]),
     pi = num(sized.match(/select\(r,([\d.]+)-r,b<0\.0\)/)[1]);
   const at01 = (t0) => {
@@ -291,7 +297,8 @@ test('sphere light diffuse: the cap form factor needs no GPU-accurate acos or at
   for (let i = 0; i <= 20000; i++) {
     const y = f(-1 + i / 10000);
     if (y < 1) worst = Math.max(worst, ulps(acos(y), Math.acos(y)));
-    for (const b of [-7, -1, -0.3, 0.3, 1, 7].map(f)) worst = Math.max(worst, ulps(atan2(f(i / 4000), b), Math.atan2(f(i / 4000), b)));
+    for (const b of [-7, -1, -0.3, 0.3, 1, 7].map(f))
+      worst = Math.max(worst, ulps(atan2(f(i / 4000), b), Math.atan2(f(i / 4000), b)));
   }
   assert.ok(worst <= 3, `clusterAtan2 and its acos within 3 ulps, got ${worst}`);
   // The shader's cap in float32 over the GPU check's diffuse rows, measured as the check measures it.
@@ -327,7 +334,10 @@ test('sphere light diffuse: the cap form factor needs no GPU-accurate acos or at
   const off = (v, k) => f(v + k * 2 ** (Math.floor(Math.log2(Math.abs(v) || 1)) - 23));
   assert.ok(rowsError(acos, atan2) <= 1e-4, `the shader's own atan2: ${rowsError(acos, atan2)}`);
   assert.ok(
-    rowsError((y) => off(f(Math.acos(y)), 16), (a, b) => off(f(Math.atan2(a, b)), 16)) > 1e-4,
+    rowsError(
+      (y) => off(f(Math.acos(y)), 16),
+      (a, b) => off(f(Math.atan2(a, b)), 16),
+    ) > 1e-4,
     'built-ins 16 ulps off miss the bar',
   );
 });

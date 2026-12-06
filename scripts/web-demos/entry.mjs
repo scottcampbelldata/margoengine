@@ -24,4 +24,3 @@ export function entryOf(dir) {
   if (roots.length === 1) return roots[0];
   throw new Error(`${path.basename(dir)}: cannot tell the entry module among ${roots.join(', ') || 'none'}`);
 }
-

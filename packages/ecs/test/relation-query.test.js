@@ -163,10 +163,13 @@ test('negated and optional pair terms and the relation wildcard (KB-ECS-RELQUERY
     toStation.forEach((source, rows, targets, targetRows, relations) => seen.push([source, relations[0]])),
     2,
   );
-  assert.deepEqual(seen.sort((x, y) => x[0] - y[0]), [
-    [s1, dockedAt],
-    [s3, orbits],
-  ]);
+  assert.deepEqual(
+    seen.sort((x, y) => x[0] - y[0]),
+    [
+      [s1, dockedAt],
+      [s3, orbits],
+    ],
+  );
   // Optional pair terms: every pair enumerated, absent ones give NO_TARGET and target rows -1.
   const docking = new RelationQuery(w, { with: [position], optionalRelations: [{ relation: dockedAt, with: [port] }] });
   const columns = [new Uint32Array(16)];

@@ -10,13 +10,26 @@ test('without the pinned toolchain the wasm proof is NOT RUN, never a pass; with
   const lines = [];
   const before = process.exitCode;
   try {
-    assert.equal(whereToolchain([], { pinned: () => ({ channel: null, reason: 'no rustup' }), build: () => assert.fail('no rebuild'), log: (l) => lines.push(l) }), NOT_RUN);
+    assert.equal(
+      whereToolchain([], {
+        pinned: () => ({ channel: null, reason: 'no rustup' }),
+        build: () => assert.fail('no rebuild'),
+        log: (l) => lines.push(l),
+      }),
+      NOT_RUN,
+    );
     assert.equal(process.exitCode, NOT_RUN);
     assert.match(lines[0], /^NOT RUN: wasm blueprints not rebuilt: no rustup/);
   } finally {
     process.exitCode = before;
   }
   let built = 0;
-  assert.equal(whereToolchain(['x'], { pinned: () => ({ channel: '1.91.0' }), build: (e, compare) => (built += e.length + (compare ? 1 : 0)) }), 0);
+  assert.equal(
+    whereToolchain(['x'], {
+      pinned: () => ({ channel: '1.91.0' }),
+      build: (e, compare) => (built += e.length + (compare ? 1 : 0)),
+    }),
+    0,
+  );
   assert.equal(built, 2);
 });

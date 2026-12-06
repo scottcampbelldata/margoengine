@@ -95,7 +95,11 @@ test('nodeOrigin gives an empty marker its world position after the model moved'
   model.root.setPosition([10, 0, 0]);
   assert.deepEqual(nodeOrigin(engine, marker), [10 - 2 + 1, 2, 3], 'root, parent and own translation, ticked now');
   assert.throws(() => getSceneBounds(engine, [marker]), /No geometry/, 'why bounds could not place it');
-  assert.deepEqual([...getSceneExtent(engine, [marker])], [9, 2, 3, 9, 2, 3], 'getSceneExtent takes a marker as its origin');
+  assert.deepEqual(
+    [...getSceneExtent(engine, [marker])],
+    [9, 2, 3, 9, 2, 3],
+    'getSceneExtent takes a marker as its origin',
+  );
   const withMesh = getSceneBounds(engine, [model.root]);
   const both = getSceneExtent(engine, [model.root]);
   assert.ok(both[0] <= withMesh[0] && both[3] >= withMesh[3], 'geometry still counts, the marker only adds its point');

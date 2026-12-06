@@ -305,7 +305,8 @@ const spoilClods = (spoil, [x, z], size) => {
     bins = spoil.sizes.length - 1;
   if (c < 0 || r < 0 || c >= spoil.columns || r >= spoil.rows) return 0;
   let n = 0;
-  for (let b = 0; b < bins; b++) if (spoil.sizes[b] * 0.5 >= size) n += 8 * spoil.counts[(c + r * spoil.columns) * bins + b];
+  for (let b = 0; b < bins; b++)
+    if (spoil.sizes[b] * 0.5 >= size) n += 8 * spoil.counts[(c + r * spoil.columns) * bins + b];
   return n / spoil.cell ** 2;
 };
 const REAL = {

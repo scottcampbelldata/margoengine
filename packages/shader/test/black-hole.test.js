@@ -253,7 +253,6 @@ test('a step ending exactly on the disk plane still crosses it once (regression:
   assert.equal(crossesEquator(h - 0.02, h - 0.01), false);
 });
 
-
 test('external disk emission packs ordered flux and phase and rejects incomplete frames', () => {
   const hole = new BlackHole(new RawShaders());
   try {
@@ -269,10 +268,22 @@ test('external disk emission packs ordered flux and phase and rejects incomplete
     assert.deepEqual(committed.slice(0, 12), [1.25, 0.25, 0.5, 0, 2.5, 1, 0, 0, 5, 0, 0, 0]);
     for (const invalid of [
       [{ radius: 1, relativeFlux: 0 }],
-      [{ radius: 1, relativeFlux: 0 }, { radius: 1 + Number.EPSILON, relativeFlux: 0 }],
-      [{ radius: 2, relativeFlux: 0 }, { radius: Infinity, relativeFlux: 1 }],
-      [{ radius: 2, relativeFlux: 0 }, { radius: 3, relativeFlux: 101 }],
-      [{ radius: 2, relativeFlux: 0 }, { radius: 3, relativeFlux: 1, phase: NaN }],
+      [
+        { radius: 1, relativeFlux: 0 },
+        { radius: 1 + Number.EPSILON, relativeFlux: 0 },
+      ],
+      [
+        { radius: 2, relativeFlux: 0 },
+        { radius: Infinity, relativeFlux: 1 },
+      ],
+      [
+        { radius: 2, relativeFlux: 0 },
+        { radius: 3, relativeFlux: 101 },
+      ],
+      [
+        { radius: 2, relativeFlux: 0 },
+        { radius: 3, relativeFlux: 1, phase: NaN },
+      ],
     ]) {
       assert.throws(() => hole.setDiskEmission(invalid), RangeError);
       assert.equal(uniforms.emissionCount.value, 3);

@@ -54,11 +54,14 @@ test("the needles cover what the replaced cards' cut-outs covered, so the crown'
     P = spruce.canopy[0].positions,
     I = spruce.canopy[0].indices,
     kept = new Set();
-  for (let t = 0; t < hero.canopyIndices.length; t += 3) kept.add(hero.canopyIndices[t] + ',' + hero.canopyIndices[t + 1]);
+  for (let t = 0; t < hero.canopyIndices.length; t += 3)
+    kept.add(hero.canopyIndices[t] + ',' + hero.canopyIndices[t + 1]);
   let cards = 0;
   for (let t = 0; t < I.length; t += 3) {
     if (kept.has(I[t] + ',' + I[t + 1])) continue;
-    const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3,
+    const a = I[t] * 3,
+      b = I[t + 1] * 3,
+      c = I[t + 2] * 3,
       u = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]],
       v = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]];
     cards += 0.5 * Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]);
@@ -99,10 +102,20 @@ test('heroStand picks the trees a camera path passes and clears them from their 
     one = [...at(0), ...at(10, 1.5), ...at(40)],
     transforms = Float32Array.from([...one, ...one]),
     // A lens path at 1.6 m height passing 4 m from the first tree's axis and 3 m from the middle one's.
-    path = [[0, 1.6, 4], [5, 1.6, 4], [10, 1.6, 3]],
+    path = [
+      [0, 1.6, 4],
+      [5, 1.6, 4],
+      [10, 1.6, 3],
+    ],
     { heroes, clearings } = heroStand(transforms, path, { reach: 2, height: 20, radius: 2.5 });
   assert.equal(heroes.length, 2, 'the trees at 0 and 10, each once; not the one at 40');
-  assert.deepEqual(clearings.map((c) => c.center), [[0, 0], [10, 0]]);
+  assert.deepEqual(
+    clearings.map((c) => c.center),
+    [
+      [0, 0],
+      [10, 0],
+    ],
+  );
   // The middle tree (scale 1.5) sees its path points in its own frame: 3 m off is 2 in its units.
   const mid = heroes[1].focus.find((p) => Math.abs(p[0]) < 1e-6);
   assert.ok(mid && Math.abs(mid[2] - 2) < 1e-6 && Math.abs(mid[1] - 1.6 / 1.5) < 1e-6, `${heroes[1].focus}`);
@@ -117,12 +130,19 @@ test('heroStand max keeps the trees the lens passes nearest, and no more', () =>
   const at = (x) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1],
     transforms = Float32Array.from([...at(0), ...at(10)]),
     // 4 m from the tree at 0, 1 m from the tree at 10.
-    path = [[0, 1.6, 4], [10, 1.6, 1]];
+    path = [
+      [0, 1.6, 4],
+      [10, 1.6, 1],
+    ];
   assert.equal(heroStand(transforms, path, { reach: 2, height: 20 }).heroes.length, 2);
   const one = heroStand(transforms, path, { reach: 2, height: 20, max: 1 });
   assert.equal(one.heroes.length, 1);
   assert.equal(one.heroes[0].matrix[12], 10, 'the nearer tree');
-  assert.deepEqual(one.clearings.map((c) => c.center), [[10, 0]], 'its clearing, and only its');
+  assert.deepEqual(
+    one.clearings.map((c) => c.center),
+    [[10, 0]],
+    'its clearing, and only its',
+  );
   assert.equal(heroStand(transforms, path, { reach: 2, height: 20, max: 0 }).heroes.length, 0);
   assert.throws(() => heroStand(transforms, path, { reach: 2, height: 20, max: 1.5 }), RangeError);
 });

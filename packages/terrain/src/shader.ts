@@ -552,28 +552,28 @@ fn terrainPatchNoise(p:vec2f,layer:u32)->f32 {
 fn terrainPatch(xz:vec2f,layer:u32,footprint:f32)->f32 {
   var p=xz*${(1 / size).toPrecision(9)};var cell=${size.toPrecision(9)};var amp=0.5;var sum=0.0;var norm=0.0;
   for(var k=0u;k<3u;k++){let fade=1.0-smoothstep(0.25,0.5,footprint/cell);sum+=amp*mix(0.5,terrainPatchNoise(p,layer*3u+k),fade);norm+=amp;p=p*2.03+vec2f(19.1,7.3);cell/=2.03;amp*=0.5;}${
-  warp > 0
-    ? `
+    warp > 0
+      ? `
   let broad=1.0-smoothstep(0.25,0.5,footprint/${(size * 3.3).toPrecision(9)});sum+=0.75*mix(0.5,terrainPatchNoise(xz*${(1 / (size * 3.3)).toPrecision(9)}+vec2f(3.7,8.1),layer*3u+48u),broad);norm+=0.75;`
-    : ''
-}
+      : ''
+  }
   return sum/norm;
 }
 fn terrainPatchBlend(packed:ptr<function,array<vec4f,4>>,position:vec2f,height:f32,up:f32,footprint:f32) {
   var xz=position;${
-  warp > 0
-    ? `
+    warp > 0
+      ? `
   let wp=position*${(1 / (size * 2.6)).toPrecision(9)};
   xz+=${(warp * size * 2.2).toPrecision(9)}*(vec2f(terrainPatchNoise(wp,61u),terrainPatchNoise(wp+vec2f(5.2,1.3),62u))-0.5);`
-    : ''
-}${
-  terraces > 0
-    ? `
+      : ''
+  }${
+    terraces > 0
+      ? `
   let phase=height*${(1 / terraces).toPrecision(9)}+1.3*terrainPatchNoise(position*${(1 / (terraces * 7)).toPrecision(9)},63u);
   let tilt=degrees(acos(clamp(up,0.0,1.0)));
   let bands=${(0.22 * contrast).toPrecision(9)}*(1.0-smoothstep(0.12,0.35,fwidth(phase)))*smoothstep(8.0,14.0,tilt)*(1.0-smoothstep(30.0,38.0,tilt))*smoothstep(0.42,0.68,terrainPatchNoise(position*${(1 / (terraces * 14)).toPrecision(9)},64u));`
-    : ''
-}
+      : ''
+  }
   var top=-1.0;var plain=0.0;
   for(var layer=0u;layer<u32(frame.heights.z);layer++){
     let w=(*packed)[layer/4u][layer%4u];terrainPatchWeights[layer]=-1.0;if(w<=0.0){continue;}

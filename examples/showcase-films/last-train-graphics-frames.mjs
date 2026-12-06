@@ -7,14 +7,19 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openPageFrames } from '../../tools/shot/page-frames.mjs';
 
-const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
+const arg = (name, fallback) =>
+  process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const out = arg('out', 'test-results/last-train-graphics');
 const only = arg('only', null)?.split(',');
 const [width, height] = arg('size', '1920x1080').split('x').map(Number);
 mkdirSync(out, { recursive: true });
 
-const frames = await openPageFrames({ path: 'examples/showcase-films/last-train-graphics.html', size: [width, height] });
-const stills = [], numbers = {};
+const frames = await openPageFrames({
+  path: 'examples/showcase-films/last-train-graphics.html',
+  size: [width, height],
+});
+const stills = [],
+  numbers = {};
 try {
   // The page lists the graphics (last-train-graphics.js GRAPHICS); the first load reads it.
   await frames.load({ capture: 1, shot: 'title' });

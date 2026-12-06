@@ -90,7 +90,7 @@ export function fauldSlumps(dig: FauldDig): SlideEvent[] {
   if (!(ring > 0)) return [];
   return Array.from({ length: FAULD_SLUMPS }, (_, k) => {
     // Seeded round the rim: equal sectors, each slump somewhere in its own (a fixed hash, not a random stream).
-    const jitter = ((Math.sin((k + 1) * 12.9898) * 43758.5453) % 1 + 1) % 1,
+    const jitter = (((Math.sin((k + 1) * 12.9898) * 43758.5453) % 1) + 1) % 1,
       angle = (2 * Math.PI * (k + 0.2 + 0.6 * jitter)) / FAULD_SLUMPS,
       dx = Math.cos(angle),
       dz = Math.sin(angle);
@@ -166,7 +166,12 @@ const SMALLEST_PIT = 0.75;
  */
 export async function fauldGroundLoad(
   height: (x: number, z: number) => number,
-  grid: { readonly origin: readonly [number, number]; readonly cell: number; readonly columns: number; readonly rows: number },
+  grid: {
+    readonly origin: readonly [number, number];
+    readonly cell: number;
+    readonly columns: number;
+    readonly rows: number;
+  },
 ): Promise<Float64Array> {
   const { airborneFraction, groundLoad, scaledDepth } = await import('@margoengine/physics/explosive');
   return groundLoad(
@@ -186,7 +191,12 @@ export async function fauldGroundLoad(
 }
 
 /** The cells the Fauld ground load is gathered on by default: 3 km square round the dump, 25 m cells. */
-export const FAULD_LOAD_GRID = Object.freeze({ origin: Object.freeze([-1500, -1500] as const), cell: 25, columns: 120, rows: 120 });
+export const FAULD_LOAD_GRID = Object.freeze({
+  origin: Object.freeze([-1500, -1500] as const),
+  cell: 25,
+  columns: 120,
+  rows: 120,
+});
 
 /**
  * What the 1944 blast did to each Fauld tree (`@margoengine/biomes` `blastFate` on {@link fauldGroundLoad}'s peak dynamic
@@ -198,7 +208,12 @@ export const FAULD_LOAD_GRID = Object.freeze({ origin: Object.freeze([-1500, -15
  */
 export async function fauldTreeFate(
   height: (x: number, z: number) => number,
-  grid: { readonly origin: readonly [number, number]; readonly cell: number; readonly columns: number; readonly rows: number } = FAULD_LOAD_GRID,
+  grid: {
+    readonly origin: readonly [number, number];
+    readonly cell: number;
+    readonly columns: number;
+    readonly rows: number;
+  } = FAULD_LOAD_GRID,
 ): Promise<
   (
     x: number,
@@ -212,12 +227,14 @@ export async function fauldTreeFate(
     settle?: { height: number; dbh: number; mor: number; impulse: number };
   }
 > {
-  const [load, { BLAST_TREES, blastFate, criticalBlast }, { GROUND_LOAD_WORDS }, { excessImpulse }] = await Promise.all([
-      fauldGroundLoad(height, grid),
-      import('@margoengine/biomes/view'),
-      import('@margoengine/physics/explosive'),
-      import('@margoengine/biomes/felled'),
-    ]),
+  const [load, { BLAST_TREES, blastFate, criticalBlast }, { GROUND_LOAD_WORDS }, { excessImpulse }] = await Promise.all(
+      [
+        fauldGroundLoad(height, grid),
+        import('@margoengine/biomes/view'),
+        import('@margoengine/physics/explosive'),
+        import('@margoengine/biomes/felled'),
+      ],
+    ),
     { origin, cell, columns, rows } = grid,
     // Word w of the field at (x, z), bilinear between cell centres, 0 off the grid.
     at = (x: number, z: number, w: number): number => {
@@ -285,7 +302,11 @@ export function fauldFelledPoses(data: { readonly keys: string; readonly poses: 
     return {
       key,
       // The foot: its offset from where it stood and its height, cm.
-      position: [x + view.getInt16(o, true) / 100, view.getUint16(o + 4, true) / 100, z + view.getInt16(o + 2, true) / 100],
+      position: [
+        x + view.getInt16(o, true) / 100,
+        view.getUint16(o + 4, true) / 100,
+        z + view.getInt16(o + 2, true) / 100,
+      ],
       rotation: [0, 1, 2, 3].map((k) => view.getInt16(o + 6 + 2 * k, true) / 32767) as [number, number, number, number],
     };
   });
@@ -316,8 +337,7 @@ export async function fauldDig(
     blockLanding,
     lowSpeedCrater,
     LOW_SPEED_GROUNDS,
-  } =
-    await import('@margoengine/physics/crater');
+  } = await import('@margoengine/physics/crater');
   const ground = CRATER_GROUNDS[FAULD_STORE.ground],
     tnt = releases.reduce((s, r) => s + r.tnt, 0),
     centre: [number, number] = [

@@ -207,7 +207,10 @@ test("a crater's spoil: what its missiles leave of the fragments lands as broken
   // The fallback (the mound's ground, in place) lies inside the crater, on the grid too.
   const { fallback } = spoil.ledger;
   assert.ok(Math.abs(onGrid + offGrid - broken - fallback) < 1e-9 * broken);
-  assert.ok(Math.abs(fallback - (fauld.volume / (1 - fauld.fallback)) * (fauld.fallback / ground.bulking) * ground.density) < 1e-9 * fallback);
+  assert.ok(
+    Math.abs(fallback - (fauld.volume / (1 - fauld.fallback)) * (fauld.fallback / ground.bulking) * ground.density) <
+      1e-9 * fallback,
+  );
   assert.equal(
     coherent,
     ejectaBlocks(fauld, ground, options).reduce((a, b) => a + b.mass, 0),
@@ -333,7 +336,10 @@ test('the spoil settles: none rests on ground steeper than its repose, and what 
       const x = -60 + ((i % columns) + 0.5) * cell,
         z = -60 + (Math.floor(i / columns) + 0.5) * cell,
         h = cell / 2;
-      return Math.hypot((bowl(x + h, z) - bowl(x - h, z)) / cell, (bowl(x, z + h) - bowl(x, z - h)) / cell) > Math.tan(repose);
+      return (
+        Math.hypot((bowl(x + h, z) - bowl(x - h, z)) / cell, (bowl(x, z + h) - bowl(x, z - h)) / cell) >
+        Math.tan(repose)
+      );
     },
     kg = (f, keep) => f.mass.reduce((a, m, i) => a + (keep(i) ? m * cell * cell : 0), 0);
   // No spoil rests on a steep cell; what left the steep cells is what the ledger says moved, and it all landed on the
@@ -341,11 +347,18 @@ test('the spoil settles: none rests on ground steeper than its repose, and what 
   assert.equal(kg(settled, steep), 0);
   const left = kg(field, steep),
     gained = kg(settled, (i) => !steep(i)) - kg(field, (i) => !steep(i));
-  assert.ok(left > 0 && Math.abs(settled.ledger.settled - left) < 1e-9 * left, `${settled.ledger.settled} against ${left}`);
+  assert.ok(
+    left > 0 && Math.abs(settled.ledger.settled - left) < 1e-9 * left,
+    `${settled.ledger.settled} against ${left}`,
+  );
   assert.ok(Math.abs(gained - left) < 1e-9 * left && settled.ledger.offGrid === 0);
-  assert.equal(settled.counts.reduce((a, n) => a + n, 0), field.counts.reduce((a, n) => a + n, 0));
+  assert.equal(
+    settled.counts.reduce((a, n) => a + n, 0),
+    field.counts.reduce((a, n) => a + n, 0),
+  );
   // The floor (within 15 m of the centre) holds more than it was given: the walls' spoil reached it.
-  const floor = (i) => Math.hypot(-60 + ((i % columns) + 0.5) * cell, -60 + (Math.floor(i / columns) + 0.5) * cell) < 15;
+  const floor = (i) =>
+    Math.hypot(-60 + ((i % columns) + 0.5) * cell, -60 + (Math.floor(i / columns) + 0.5) * cell) < 15;
   assert.ok(kg(settled, floor) > 2 * kg(field, floor));
   // The field given is left as it was; a repose out of range is refused.
   assert.ok(field.mass.every((m) => m === 10));
@@ -391,7 +404,12 @@ test('settled spoil heaps no steeper than its repose, mass and fragments kept', 
     depth = (i) => settled.mass[i] / 2000;
   // No neighbouring pair stands steeper than repose (to the 1 mm tolerance).
   for (let i = 0; i < cells; i++)
-    for (const [dc, dr] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+    for (const [dc, dr] of [
+      [1, 0],
+      [0, 1],
+      [1, 1],
+      [1, -1],
+    ]) {
       const c = (i % columns) + dc,
         r = Math.floor(i / columns) + dr;
       if (c < 0 || c >= columns || r < 0 || r >= columns) continue;
@@ -406,11 +424,15 @@ test('settled spoil heaps no steeper than its repose, mass and fragments kept', 
   assert.ok(Math.abs(settled.counts.reduce((a, n, k) => a + (k % bins === 0 ? n : 0), 0) - 300) < 1e-9);
   assert.ok(Math.abs(settled.counts.reduce((a, n, k) => a + (k % bins === 1 ? n : 0), 0) - 12) < 1e-9);
   for (let i = 0; i < cells; i++)
-    if (settled.mass[i] > 0) assert.ok(Math.abs(settled.launch[2 * i] - 5) < 1e-9 && Math.abs(settled.launch[2 * i + 1] + 3) < 1e-9);
+    if (settled.mass[i] > 0)
+      assert.ok(Math.abs(settled.launch[2 * i] - 5) < 1e-9 && Math.abs(settled.launch[2 * i + 1] + 3) < 1e-9);
   assert.ok(settled.ledger.settled > 0, 'the ledger counts what spread');
   // Without a bulk density the spoil is a thin cover: flat ground keeps it where it lay.
   assert.equal(settleSpoil(field, flat, repose).mass[centre], 40000);
-  assert.throws(() => settleSpoil(field, flat, repose, 0), (e) => e.code === 'unsupported');
+  assert.throws(
+    () => settleSpoil(field, flat, repose, 0),
+    (e) => e.code === 'unsupported',
+  );
 });
 
 test("ejectaSpoil's field carries its loose bulk density: the ground's over its bulking", () => {

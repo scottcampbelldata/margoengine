@@ -371,7 +371,10 @@ export class Whitewater {
   groupsMade = 0;
   bytes = 0;
 
-  constructor(private readonly device: GPUDevice, probe?: Float32Array) {
+  constructor(
+    private readonly device: GPUDevice,
+    probe?: Float32Array,
+  ) {
     this.uniform = device.createBuffer({ size: 160, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.slotSteps = Array.from({ length: SLOTS }, (_, k) => {
       const b = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -780,7 +783,10 @@ export class Whitewater {
           total += count;
         }
         if (!Number.isSafeInteger(total))
-          throw fault('state', 'The whitewater spray total exceeds the exact integer range. Rebuild the particle pool for a new receipt.');
+          throw fault(
+            'state',
+            'The whitewater spray total exceeds the exact integer range. Rebuild the particle pool for a new receipt.',
+          );
         out.sprayCrossings = total;
       }
       return out;

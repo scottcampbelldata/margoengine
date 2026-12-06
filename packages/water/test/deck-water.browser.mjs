@@ -31,11 +31,12 @@ for (let f = 1; f <= 180; f++) {
 }
 frames.flooded = surface();
 // The front at 0.5 s: the solver's own depths, dry over the -x half.
-const reach = Math.min(
-  ...frames.front.depth.flatMap((h, c) => (h > 0 ? [deck.x0 + ((c % nx) + 0.5) * deck.dx] : [])),
-);
+const reach = Math.min(...frames.front.depth.flatMap((h, c) => (h > 0 ? [deck.x0 + ((c % nx) + 0.5) * deck.dx] : [])));
 assert.ok(reach > 0, `the front reached x = ${reach} m at 0.5 s; the test needs the -x half dry`);
-assert.ok(frames.flooded.depth.every((h) => h > 0.001), 'the deck floods in 3 s');
+assert.ok(
+  frames.flooded.depth.every((h) => h > 0.001),
+  'the deck floods in 3 s',
+);
 frames.drained = { ...frames.flooded, depth: frames.flooded.depth.map(() => 0) };
 frames.film = { ...frames.flooded, depth: frames.flooded.depth.map(() => 0.0005) };
 
@@ -48,7 +49,9 @@ page.on('console', (m) => {
 });
 const shot = async (name) =>
   decodePNG(
-    await page.locator('canvas').screenshot({ path: `test-results/water-deck-water-${hardware.webgpu.vendor}-${name}.png` }),
+    await page
+      .locator('canvas')
+      .screenshot({ path: `test-results/water-deck-water-${hardware.webgpu.vendor}-${name}.png` }),
   );
 try {
   await page.evaluate(

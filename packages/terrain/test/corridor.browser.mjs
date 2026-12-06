@@ -30,7 +30,10 @@ await runSuite(
         spacing = tileSize / T,
         N = 4 * T;
       const ground = (x, z) => 6 * Math.sin(x / 37) * Math.cos(z / 29) + 3 * Math.sin((x + z) / 17);
-      const line = [[-120, -40], [120, 60]];
+      const line = [
+        [-120, -40],
+        [120, 60],
+      ];
       const lineDistance = (x, z) => {
         const [[ax, az], [bx, bz]] = line,
           dx = bx - ax,
@@ -45,8 +48,18 @@ await runSuite(
         return a;
       };
       const colors = (device) => {
-        const texture = device.createTexture({ size: [1, 1, 4], format: 'rgba8unorm-srgb', usage: 6, textureBindingViewDimension: '2d-array' });
-        device.queue.writeTexture({ texture }, new Uint8Array(16).fill(150), { bytesPerRow: 4, rowsPerImage: 1 }, [1, 1, 4]);
+        const texture = device.createTexture({
+          size: [1, 1, 4],
+          format: 'rgba8unorm-srgb',
+          usage: 6,
+          textureBindingViewDimension: '2d-array',
+        });
+        device.queue.writeTexture(
+          { texture },
+          new Uint8Array(16).fill(150),
+          { bytesPerRow: 4, rowsPerImage: 1 },
+          [1, 1, 4],
+        );
         return texture;
       };
       const errors = [];
@@ -75,7 +88,14 @@ await runSuite(
           concurrency: 32,
           corridor: band,
           load: async (x, z) => ({ heights: tile(ground, x * tileSize, z * tileSize, spacing) }),
-          ...(withFar ? { far: terrainFar({ scale: 4, load: async (x, z) => ({ heights: tile(ground, x * tileSize * 4, z * tileSize * 4, spacing * 4) }) }) } : {}),
+          ...(withFar
+            ? {
+                far: terrainFar({
+                  scale: 4,
+                  load: async (x, z) => ({ heights: tile(ground, x * tileSize * 4, z * tileSize * 4, spacing * 4) }),
+                }),
+              }
+            : {}),
         });
         const shadows = effects ? Shadows.attach(engine, { distance: 1500, cascades: 2 }) : undefined,
           reflections = effects ? SSR.attach(engine, {}) : undefined;

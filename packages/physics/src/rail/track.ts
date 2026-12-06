@@ -165,8 +165,12 @@ export class RailTrack {
     for (let i = 0; i < n; i++) {
       for (let k = 0; k < 3; k++) p[i * 3 + k] = Number(points[i]?.[k]);
       cant[i] = options.cant ? Number(options.cant[i]) : 0;
-      if (i > 0) d[i] = d[i - 1] + Math.hypot(p[i * 3] - p[i * 3 - 3], p[i * 3 + 1] - p[i * 3 - 2], p[i * 3 + 2] - p[i * 3 - 1]);
-      if (!(Number.isFinite(d[i]) && p.subarray(i * 3, i * 3 + 3).every(Number.isFinite)) || (i > 0 && !(d[i] > d[i - 1])))
+      if (i > 0)
+        d[i] = d[i - 1] + Math.hypot(p[i * 3] - p[i * 3 - 3], p[i * 3 + 1] - p[i * 3 - 2], p[i * 3 + 2] - p[i * 3 - 1]);
+      if (
+        !(Number.isFinite(d[i]) && p.subarray(i * 3, i * 3 + 3).every(Number.isFinite)) ||
+        (i > 0 && !(d[i] > d[i - 1]))
+      )
         throw new RangeError('Invalid rail track; pass finite [x, y, z] points, each apart from the one before');
       if (!(Math.abs(cant[i]) < 0.7)) throw new RangeError('Invalid rail cant; pass radians below 0.7 in size');
     }
@@ -176,7 +180,8 @@ export class RailTrack {
       if (values === undefined) return out;
       if (values.length !== n) throw new RangeError(`Invalid ${side} rail heights; pass one per point`);
       for (let i = 0; i < n; i++)
-        if (!Number.isFinite((out[i] = Number(values[i])))) throw new RangeError(`Invalid ${side} rail height; pass finite metres`);
+        if (!Number.isFinite((out[i] = Number(values[i]))))
+          throw new RangeError(`Invalid ${side} rail height; pass finite metres`);
       return out;
     };
     this.left = heights(options.leftHeight, 'left');
@@ -196,7 +201,8 @@ export class RailTrack {
       .sort((a, b) => a.from - b.from);
     const joins = new Set(options.joins ?? []);
     for (const j of joins)
-      if (!(Number.isInteger(j) && j > 0 && j < n - 1)) throw new RangeError('Invalid rail join; pass inner point indices');
+      if (!(Number.isInteger(j) && j > 0 && j < n - 1))
+        throw new RangeError('Invalid rail join; pass inner point indices');
     // Slopes per metre at the knots: one-sided at the ends and joins, Bessel inside (de Boor 1978).
     const m = (this.m = new Float64Array(n * 3));
     for (let i = 0; i < n; i++)
@@ -204,13 +210,19 @@ export class RailTrack {
         const a = i > 0 ? (p[i * 3 + k] - p[i * 3 - 3 + k]) / (d[i] - d[i - 1]) : NaN,
           b = i < n - 1 ? (p[i * 3 + 3 + k] - p[i * 3 + k]) / (d[i + 1] - d[i]) : NaN;
         m[i * 3 + k] =
-          i === 0 ? b : i === n - 1 || joins.has(i) ? a : ((d[i + 1] - d[i]) * a + (d[i] - d[i - 1]) * b) / (d[i + 1] - d[i - 1]);
+          i === 0
+            ? b
+            : i === n - 1 || joins.has(i)
+              ? a
+              : ((d[i + 1] - d[i]) * a + (d[i] - d[i - 1]) * b) / (d[i + 1] - d[i - 1]);
       }
     const design = options.designCant;
     if (design && !options.cant) {
       const { speed, max = 0.107, window = 20 } = design;
       if (!(speed >= 0 && speed < Infinity && max >= 0 && max < 0.7 && window > 0 && window < Infinity))
-        throw new RangeError('Invalid designCant; pass a speed of 0 or more m/s, a max below 0.7 rad and a window above 0 m');
+        throw new RangeError(
+          'Invalid designCant; pass a speed of 0 or more m/s, a max below 0.7 rad and a window above 0 m',
+        );
       // Equilibrium cant tan(c) = v^2 k / g, the outer rail raised (a right-hand curve, k < 0, raises the left rail),
       // limited to max; read over the curvature window, so it ramps in and out over the transitions.
       for (let i = 0; i < n; i++) {
@@ -255,7 +267,8 @@ export class RailTrack {
         b = p[hi * 3 + k],
         ma = m[lo * 3 + k] * h,
         mb = m[hi * 3 + k] * h;
-      forward[k] = ((6 * u2 - 6 * u) * a + (3 * u2 - 4 * u + 1) * ma + (6 * u - 6 * u2) * b + (3 * u2 - 2 * u) * mb) / h;
+      forward[k] =
+        ((6 * u2 - 6 * u) * a + (3 * u2 - 4 * u + 1) * ma + (6 * u - 6 * u2) * b + (3 * u2 - 2 * u) * mb) / h;
       position[k] = (2 * u3 - 3 * u2 + 1) * a + (u3 - 2 * u2 + u) * ma + (3 * u2 - 2 * u3) * b + (u3 - u2) * mb;
     }
     const f = Math.hypot(forward[0], forward[1], forward[2]);
@@ -295,13 +308,17 @@ export class RailTrack {
     if (distance >= 0 && distance <= this.length) {
       // Plan curvature of the Hermite piece: (z' x'' - x' z'') / (x'^2 + z'^2)^(3/2), derivatives in u.
       const first = [0, 2].map((k) => {
-        const a = p[lo * 3 + k], b = p[lo * 3 + 3 + k], ma = m[lo * 3 + k] * h, mb = m[lo * 3 + 3 + k] * h;
+        const a = p[lo * 3 + k],
+          b = p[lo * 3 + 3 + k],
+          ma = m[lo * 3 + k] * h,
+          mb = m[lo * 3 + 3 + k] * h;
         return [
           (6 * u * u - 6 * u) * a + (3 * u * u - 4 * u + 1) * ma + (6 * u - 6 * u * u) * b + (3 * u * u - 2 * u) * mb,
           (12 * u - 6) * a + (6 * u - 4) * ma + (6 - 12 * u) * b + (6 * u - 2) * mb,
         ];
       });
-      const [[x1, x2], [z1, z2]] = first, plan = x1 * x1 + z1 * z1;
+      const [[x1, x2], [z1, z2]] = first,
+        plan = x1 * x1 + z1 * z1;
       if (plan > 0) curvature = (z1 * x2 - x1 * z2) / (plan * Math.sqrt(plan));
     }
     const vec = (v: Float64Array): RailPoint => [v[0], v[1], v[2]];
@@ -387,7 +404,11 @@ export class RailTrack {
   /** The structure at `distance` along the track (of `type`, when given), the first by chainage; null for none. */
   structureAt(distance: number, type?: string): RailStructure | null {
     if (!Number.isFinite(distance)) throw new RangeError('Invalid rail distance; pass finite metres');
-    return this.structures.find((s) => distance >= s.start && distance <= s.end && (type === undefined || s.type === type)) ?? null;
+    return (
+      this.structures.find(
+        (s) => distance >= s.start && distance <= s.end && (type === undefined || s.type === type),
+      ) ?? null
+    );
   }
   /**
    * How far a point at `distance` is inside a structure of `type`, 0 to 1: 0 more than `fade` metres outside, 1 more
@@ -403,13 +424,13 @@ export class RailTrack {
       const inside =
         fade === 0
           ? +(distance >= s.start && distance <= s.end)
-          : smoothstep((distance - s.start + fade) / (2 * fade)) * (1 - smoothstep((distance - s.end + fade) / (2 * fade)));
+          : smoothstep((distance - s.start + fade) / (2 * fade)) *
+            (1 - smoothstep((distance - s.end + fade) / (2 * fade)));
       most = Math.max(most, inside);
     }
     return most;
   }
 }
-
 
 /**
  * The track through a network of named sections at the chosen turnouts: from `start`, each section's stations, then
@@ -433,7 +454,14 @@ export function railTrackAtSwitches(
       throw new MargoError('state', 'Use a finite route through known rail sections with two or more stations.');
     const previous = result.at(-1);
     const entrance = section.stations[0]!;
-    if (previous && Math.hypot(previous.centre[0] - entrance.centre[0], previous.centre[1] - entrance.centre[1], previous.centre[2] - entrance.centre[2]) > 1e-8)
+    if (
+      previous &&
+      Math.hypot(
+        previous.centre[0] - entrance.centre[0],
+        previous.centre[1] - entrance.centre[1],
+        previous.centre[2] - entrance.centre[2],
+      ) > 1e-8
+    )
       throw new MargoError('state', 'You must join turnout sections at a common centreline station.');
     if (previous) joins.push(result.length - 1);
     result.push(...section.stations.slice(previous ? 1 : 0));
@@ -448,9 +476,11 @@ export function railTrackAtSwitches(
 
 /** A {@link RailTrack} from stations ({@link RailStation}: centre, cant, rail heights) and optional joins. */
 export function railTrack(stations: readonly RailStation[], joins?: readonly number[]): RailTrack {
-  if (!Array.isArray(stations) || stations.length < 2) throw new MargoError('state', 'Provide an array of two or more rail stations.');
+  if (!Array.isArray(stations) || stations.length < 2)
+    throw new MargoError('state', 'Provide an array of two or more rail stations.');
   for (const station of stations)
-    if (station?.centre?.length !== 3) throw new MargoError('state', 'Give each rail station three centre coordinates [x, y, z] in metres.');
+    if (station?.centre?.length !== 3)
+      throw new MargoError('state', 'Give each rail station three centre coordinates [x, y, z] in metres.');
   return new RailTrack({
     points: stations.map((s) => s.centre),
     cant: stations.map((s) => s.cant ?? 0),

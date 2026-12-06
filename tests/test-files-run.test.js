@@ -10,7 +10,10 @@ import { globRegExp, nodeTestGlobs, unrunTestFiles } from '../scripts/support/te
 const root = resolve(import.meta.dirname, '..');
 
 test('the glob reader takes node --test globs and matches them as the shell does', () => {
-  assert.deepEqual(nodeTestGlobs('npm run build && node --test tests/*.test.js test/a.test.mjs', 'packages/x'), ['packages/x/tests/*.test.js', 'packages/x/test/a.test.mjs']);
+  assert.deepEqual(nodeTestGlobs('npm run build && node --test tests/*.test.js test/a.test.mjs', 'packages/x'), [
+    'packages/x/tests/*.test.js',
+    'packages/x/test/a.test.mjs',
+  ]);
   assert.deepEqual(nodeTestGlobs('node scripts/run.mjs tests/a.test.js'), [], 'only node --test runs count');
   assert.ok(globRegExp('tests/*.test.js').test('tests/a.test.js'));
   assert.ok(!globRegExp('tests/*.test.js').test('tests/sub/a.test.js'));
@@ -18,7 +21,9 @@ test('the glob reader takes node --test globs and matches them as the shell does
 });
 
 test('a planted test file no gate runs is found', () => {
-  assert.deepEqual(unrunTestFiles(root, { files: ['tests/a.test.js', 'examples/nowhere/zz.test.mjs'] }), ['examples/nowhere/zz.test.mjs']);
+  assert.deepEqual(unrunTestFiles(root, { files: ['tests/a.test.js', 'examples/nowhere/zz.test.mjs'] }), [
+    'examples/nowhere/zz.test.mjs',
+  ]);
   assert.throws(() => unrunTestFiles(root, { files: [] }), /no test files found/);
 });
 

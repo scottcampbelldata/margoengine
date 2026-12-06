@@ -52,7 +52,10 @@ test('the collarbone follows arm elevation by the bone-pin curve, and the arm ke
         const angles = jointAngles(body, pose),
           clavicle = angles[`${side}_sternoclavicular`],
           what = `${name} ${side} at ${lift}`;
-        assert.ok(issues.some((issue) => issue.follower === `${side}_sternoclavicular`), what);
+        assert.ok(
+          issues.some((issue) => issue.follower === `${side}_sternoclavicular`),
+          what,
+        );
         close(clavicle.flexion, elevation, 1e-6, `${what} elevation`);
         close(clavicle.abduction, -retraction, 1e-6, `${what} retraction`);
         close(clavicle.rotation, rotation, 1e-6, `${what} posterior rotation`);
@@ -83,10 +86,14 @@ test('from an A-pose rest, lowering the arm lowers the collarbone by the curve b
     at = (x, c) => {
       if (x <= sc[0][0]) return sc[0][c];
       for (let k = 1; k < sc.length; k++)
-        if (x <= sc[k][0]) return sc[k - 1][c] + ((x - sc[k - 1][0]) / (sc[k][0] - sc[k - 1][0])) * (sc[k][c] - sc[k - 1][c]);
+        if (x <= sc[k][0])
+          return sc[k - 1][c] + ((x - sc[k - 1][0]) / (sc[k][0] - sc[k - 1][0])) * (sc[k][c] - sc[k - 1][c]);
       return sc.at(-1)[c];
     },
-    restLift = Math.hypot(body.joints[body.index.get('l_shoulder')].rest.flexion, body.joints[body.index.get('l_shoulder')].rest.abduction),
+    restLift = Math.hypot(
+      body.joints[body.index.get('l_shoulder')].rest.flexion,
+      body.joints[body.index.get('l_shoulder')].rest.abduction,
+    ),
     pose = poseFromAngles(body, { l_shoulder: { abduction: 0, flexion: 0 } }, body.rest);
   couplePose(body, pose);
   const clavicle = jointAngles(body, pose).l_sternoclavicular,
@@ -144,7 +151,10 @@ test('a trunk bend held by one level is shared by every level, and the chest kee
     assert.ok(Math.abs(Math.abs(d[3]) - 1) < 1e-9, `${name}: the chest turned`);
     const angles = jointAngles(body, pose),
       shares = trunk.joints.map((k) => angles[body.joints[k].id].flexion);
-    assert.ok(shares.every((share) => share > 1), `${name}: ${shares}`);
+    assert.ok(
+      shares.every((share) => share > 1),
+      `${name}: ${shares}`,
+    );
     close(regionAngles(body, pose).trunk.flexion, total.flexion, 1e-6, `${name} total`);
   }
 });
@@ -160,14 +170,20 @@ function twistRig() {
     ]) {
       const a = joints[at(`${side}${segment}`)].position,
         b = joints[at(`${side}${end}`)].position;
-      joints.push({ name: `${side}${segment}Twist`, parent: at(`${side}${segment}`), position: add(a, mul(sub(b, a), 0.5)) });
+      joints.push({
+        name: `${side}${segment}Twist`,
+        parent: at(`${side}${segment}`),
+        position: add(a, mul(sub(b, a), 0.5)),
+      });
     }
   return joints;
 }
 
 test('twist bones carry the share of their place: half the hand on a forearm, half the arm on an upper arm', () => {
   const body = fitAnatomy(twistRig(), { species: human }),
-    names = twistBones(body).map((t) => `${t.bone} ${t.driver} ${t.share.toFixed(2)}`).sort();
+    names = twistBones(body)
+      .map((t) => `${t.bone} ${t.driver} ${t.share.toFixed(2)}`)
+      .sort();
   assert.deepEqual(names, [
     'LeftArmTwist l_shoulder -0.50',
     'LeftForeArmTwist l_radiocarpal 0.50',
@@ -179,7 +195,10 @@ test('twist bones carry the share of their place: half the hand on a forearm, ha
       const { rot, pos } = forward(body.parents, pose),
         axis = sub(pos[axisTo], pos[axisFrom]),
         l = Math.hypot(...axis),
-        d = qmul(qconj(qmul(qconj(forward(body.parents, body.rest).rot[parent]), forward(body.parents, body.rest).rot[child])), qmul(qconj(rot[parent]), rot[child])),
+        d = qmul(
+          qconj(qmul(qconj(forward(body.parents, body.rest).rot[parent]), forward(body.parents, body.rest).rot[child])),
+          qmul(qconj(rot[parent]), rot[child]),
+        ),
         restAxis = (() => {
           const r = forward(body.parents, body.rest);
           return qmul(qmul(qconj(r.rot[child]), [...mul(axis, 1 / l), 0]), r.rot[child]).slice(0, 3);

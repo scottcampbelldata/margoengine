@@ -27,9 +27,17 @@ await runSuite(
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.waitForFunction(() => window.ready, null, { timeout: 60000 });
     const chosen = await page.evaluate(() => window.check.show(false));
-    if (process.env.TEETH_PNG) (await import('node:fs')).writeFileSync(process.env.TEETH_PNG + '-chosen.png', Buffer.from((await page.evaluate(() => window.lastPng)).split(',')[1], 'base64'));
+    if (process.env.TEETH_PNG)
+      (await import('node:fs')).writeFileSync(
+        process.env.TEETH_PNG + '-chosen.png',
+        Buffer.from((await page.evaluate(() => window.lastPng)).split(',')[1], 'base64'),
+      );
     const fixed = await page.evaluate(() => window.check.show(true));
-    if (process.env.TEETH_PNG) (await import('node:fs')).writeFileSync(process.env.TEETH_PNG + '-fixed.png', Buffer.from((await page.evaluate(() => window.lastPng)).split(',')[1], 'base64'));
+    if (process.env.TEETH_PNG)
+      (await import('node:fs')).writeFileSync(
+        process.env.TEETH_PNG + '-fixed.png',
+        Buffer.from((await page.evaluate(() => window.lastPng)).split(',')[1], 'base64'),
+      );
     const spread = await page.evaluate(() => window.check.show(false, true));
     console.log(JSON.stringify({ chosen, fixed, spread }));
     assert.deepEqual(chosen.errors, []);
@@ -38,11 +46,21 @@ await runSuite(
     assert.deepEqual(pageErrors, []);
     assert.ok(fixed.patched, 'the fixed split replaced the diagonal choice');
     assert.ok(spread.patched, 'the spread ring offset replaced the inner-edge offset');
-    for (const r of [chosen, fixed, spread]) assert.equal(r.columns, 640, 'the crest spans the middle half of the frame');
+    for (const r of [chosen, fixed, spread])
+      assert.equal(r.columns, 640, 'the crest spans the middle half of the frame');
     assert.ok(fixed.variation > 600, `the old fixed split draws teeth (silhouette variation ${fixed.variation} px)`);
-    assert.ok(chosen.variation < 120, `the crest has no teeth (silhouette variation ${chosen.variation} px, under 120)`);
-    assert.ok(spread.bottom - spread.top > 30, `the spread ring offset sags the crest (rows ${spread.top} to ${spread.bottom})`);
-    assert.ok(chosen.bottom - chosen.top <= 4, `the crest is level (rows ${chosen.top} to ${chosen.bottom}, at most 4 apart)`);
+    assert.ok(
+      chosen.variation < 120,
+      `the crest has no teeth (silhouette variation ${chosen.variation} px, under 120)`,
+    );
+    assert.ok(
+      spread.bottom - spread.top > 30,
+      `the spread ring offset sags the crest (rows ${spread.top} to ${spread.bottom})`,
+    );
+    assert.ok(
+      chosen.bottom - chosen.top <= 4,
+      `the crest is level (rows ${chosen.top} to ${chosen.bottom}, at most 4 apart)`,
+    );
     console.log(
       `ok terrain crest teeth: silhouette variation ${chosen.variation} px, fixed split ${fixed.variation} px; crest rows ${chosen.top} to ${chosen.bottom}, spread offset ${spread.top} to ${spread.bottom}`,
     );

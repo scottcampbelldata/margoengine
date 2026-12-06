@@ -43,7 +43,6 @@ export interface RailBakeOptions {
 
 const MAGIC = 0x3142_524d; // 'MRB1', little-endian
 
-
 /**
  * A scheduled train baked run by run on first read; made by `loadRailBake` (this module and the physics world it steps
  * on load only when a bake is made). `read(car, time)` is the car's full state at any timetable time
@@ -66,13 +65,19 @@ export class RailBake {
 
   /** @throws MargoError for a missing timetable, cars or end. */
   constructor(options: RailBakeOptions) {
-    const { timetable, end, rate = { num: 60, den: 1 }, gravity = [0, -9.80665, 0] } = options ?? ({} as RailBakeOptions);
+    const {
+      timetable,
+      end,
+      rate = { num: 60, den: 1 },
+      gravity = [0, -9.80665, 0],
+    } = options ?? ({} as RailBakeOptions);
     if (!(timetable instanceof RailRun || timetable instanceof RailTimetable))
       throw new MargoError('state', 'Give a rail bake a RailRun or RailTimetable.');
     this.timetable = timetable instanceof RailRun ? new RailTimetable([timetable]) : timetable;
     if (!(Number.isFinite(end) && end >= this.timetable.start))
       throw new MargoError('state', "Give a rail bake a finite end at or after its timetable's start.");
-    if (!Array.isArray(options.cars) || !options.cars.length) throw new MargoError('state', 'Give a rail bake its cars.');
+    if (!Array.isArray(options.cars) || !options.cars.length)
+      throw new MargoError('state', 'Give a rail bake its cars.');
     this.end = end;
     this.rate = rate;
     this.options = { ...options, rate, gravity };
@@ -82,24 +87,39 @@ export class RailBake {
     this.records = this.built.map((c) => (words += c.words) - c.words);
     const lead = this.timetable.distance(this.timetable.start);
     this.offsets = this.built.map((c) => c.distance - lead);
-    poseBake({ key: '0'.repeat(16), rate, first: 0, frames: 1, bodies: 1, words: POSE_WORDS, names: [], data: new Float64Array(POSE_WORDS) });
+    poseBake({
+      key: '0'.repeat(16),
+      rate,
+      first: 0,
+      frames: 1,
+      bodies: 1,
+      words: POSE_WORDS,
+      names: [],
+      data: new Float64Array(POSE_WORDS),
+    });
     if (options.baked !== undefined) this.adopt(options.baked);
   }
 
   private adopt(bytes: Uint8Array) {
-    if (!(bytes instanceof Uint8Array) || bytes.length < 8) throw new MargoError('state', 'Give a rail bake its baked bytes from RailBake.encode.');
+    if (!(bytes instanceof Uint8Array) || bytes.length < 8)
+      throw new MargoError('state', 'Give a rail bake its baked bytes from RailBake.encode.');
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    if (view.getUint32(0, true) !== MAGIC) throw new MargoError('state', 'These bytes are not a rail bake (no MRB1 magic).');
+    if (view.getUint32(0, true) !== MAGIC)
+      throw new MargoError('state', 'These bytes are not a rail bake (no MRB1 magic).');
     const count = view.getUint32(4, true);
     if (count !== this.timetable.runs.length)
-      throw new MargoError('state', `The rail bake holds ${count} runs; this timetable has ${this.timetable.runs.length}. Bake it again.`);
+      throw new MargoError(
+        'state',
+        `The rail bake holds ${count} runs; this timetable has ${this.timetable.runs.length}. Bake it again.`,
+      );
     let at = 8;
     for (let i = 0; i < count; i++) {
       if (at + 8 > bytes.length) throw new MargoError('state', 'The rail bake ends inside its runs.');
       const length = view.getUint32(at, true);
       const run = decodePoseBake(bytes.subarray(at + 8, at + 8 + length));
       const key = this.runKey(i);
-      if (run.key !== key) throw new MargoError('state', `Rail bake run ${i} is stale: its key ${run.key} is not ${key}. Bake it again.`);
+      if (run.key !== key)
+        throw new MargoError('state', `Rail bake run ${i} is stale: its key ${run.key} is not ${key}. Bake it again.`);
       this.runs.set(i, run);
       at += 8 + length + ((8 - (length % 8)) % 8);
     }

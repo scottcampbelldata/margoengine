@@ -35,7 +35,10 @@ test('KB-SKY-NIGHTGAIN1: the band and the aurora take the measured star under a 
     backdrop = { options: {}, nightFactor: 1 };
   const band = new MilkyWay({ ...observer, date, sky: lit });
   run(band);
-  assert.ok(Math.abs(band.values[32] / ((MAGNITUDE_ZERO_LUX * 10 ** (-0.4 * 20.5)) / arcsec2) - 1) < 1e-5, 'band in cd/m2');
+  assert.ok(
+    Math.abs(band.values[32] / ((MAGNITUDE_ZERO_LUX * 10 ** (-0.4 * 20.5)) / arcsec2) - 1) < 1e-5,
+    'band in cd/m2',
+  );
   const old = new MilkyWay({ ...observer, date, sky: backdrop });
   run(old);
   assert.ok(Math.abs(old.values[32] / ((4 * 10 ** (-0.4 * 20.5)) / arcsec2) - 1) < 1e-5, 'a backdrop keeps 4');
@@ -67,7 +70,13 @@ test('KB-SKY-NIGHTGAIN1: AstroSky points carry the measured star over a centre p
   const own = new AstroSky({ ...observer, date, timeScale: 0, sky: lit, horizon: false, brightness: 5 });
   run(own);
   assert.equal(own.values[35], 5);
-  const backdrop = new AstroSky({ ...observer, date, timeScale: 0, sky: { options: {}, nightFactor: 1 }, horizon: false });
+  const backdrop = new AstroSky({
+    ...observer,
+    date,
+    timeScale: 0,
+    sky: { options: {}, nightFactor: 1 },
+    horizon: false,
+  });
   run(backdrop);
   assert.equal(backdrop.values[35], 4);
 });

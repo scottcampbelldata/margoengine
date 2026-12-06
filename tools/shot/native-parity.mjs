@@ -28,7 +28,8 @@ const psnr = (mse, peak) => (mse === 0 ? Infinity : 10 * Math.log10((peak * peak
 
 /** Parity figures of two RGBA frames of one size: `bits8` and `linear` ({ mad, psnr }), `max` (levels). */
 export function frameParity(a, b) {
-  if (a.width !== b.width || a.height !== b.height) throw new RangeError(`the frames are ${a.width} x ${a.height} and ${b.width} x ${b.height}`);
+  if (a.width !== b.width || a.height !== b.height)
+    throw new RangeError(`the frames are ${a.width} x ${a.height} and ${b.width} x ${b.height}`);
   let abs = 0,
     sq = 0,
     max = 0,
@@ -68,8 +69,18 @@ export async function compareRenders({ browser, native, read }) {
   const manifest = (dir) => JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')),
     a = manifest(browser),
     b = manifest(native);
-  const report = { format: 'margo-native-parity', version: 1, browser, native, thresholds: { psnrDb: PARITY_PSNR_DB, mad: PARITY_MAD }, frames: [], pass: false, problems: [] };
-  if (a.files.length !== b.files.length) report.problems.push(`the browser render kept ${a.files.length} frames, the native ${b.files.length}`);
+  const report = {
+    format: 'margo-native-parity',
+    version: 1,
+    browser,
+    native,
+    thresholds: { psnrDb: PARITY_PSNR_DB, mad: PARITY_MAD },
+    frames: [],
+    pass: false,
+    problems: [],
+  };
+  if (a.files.length !== b.files.length)
+    report.problems.push(`the browser render kept ${a.files.length} frames, the native ${b.files.length}`);
   const count = Math.min(a.files.length, b.files.length);
   for (let i = 0; i < count; i++) {
     const fa = a.files[i],
@@ -83,7 +94,8 @@ export async function compareRenders({ browser, native, read }) {
   }
   if (!report.frames.length) report.problems.push('no frame was compared');
   const failed = report.frames.filter((f) => !f.pass);
-  if (failed.length) report.problems.push(`${failed.length} of ${report.frames.length} frames fail (first ${failed[0].index})`);
+  if (failed.length)
+    report.problems.push(`${failed.length} of ${report.frames.length} frames fail (first ${failed[0].index})`);
   const by = (key) => report.frames.reduce((worst, f) => (worst === null || key(f) > key(worst) ? f : worst), null);
   report.summary = report.frames.length
     ? {
@@ -101,8 +113,11 @@ export async function compareRenders({ browser, native, read }) {
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { browser: { type: 'string' }, native: { type: 'string' }, out: { type: 'string' } } });
-  if (!values.browser || !values.native || !values.out) throw new TypeError('usage: native-parity.mjs --browser <frames> --native <frames> --out <dir>');
+  const { values } = parseArgs({
+    options: { browser: { type: 'string' }, native: { type: 'string' }, out: { type: 'string' } },
+  });
+  if (!values.browser || !values.native || !values.out)
+    throw new TypeError('usage: native-parity.mjs --browser <frames> --native <frames> --out <dir>');
   const { decodePNG } = await import('@margoengine/headless/compare'),
     out = resolve(values.out),
     read = async (dir, file) => decodePNG(new Uint8Array(readFileSync(join(dir, file))));
@@ -113,7 +128,10 @@ async function main() {
   for (const f of worst) {
     const a = await read(report.browser, manifest(report.browser).files.find((x) => x.index === f.index).file),
       b = await read(report.native, manifest(report.native).files.find((x) => x.index === f.index).file);
-    writeFileSync(join(out, `difference-${String(f.index).padStart(4, '0')}.png`), await pngFile(a.width, a.height, difference(a, b)));
+    writeFileSync(
+      join(out, `difference-${String(f.index).padStart(4, '0')}.png`),
+      await pngFile(a.width, a.height, difference(a, b)),
+    );
   }
   writeFileSync(join(out, 'parity.json'), JSON.stringify(report, null, 1) + '\n');
   const s = report.summary;

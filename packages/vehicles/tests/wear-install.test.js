@@ -6,7 +6,8 @@ import { Texture } from '@margoengine/materials/texture';
 import { installWear, polyHavenScans, wearScanIds } from '../dist/wear-install.js';
 import { WEAR_SCANS } from '../dist/wear.js';
 
-const texture = () => new Texture({ data: new Uint8Array(4), width: 1, height: 1 }, { wrapS: 'repeat', wrapT: 'repeat', mipmaps: false });
+const texture = () =>
+  new Texture({ data: new Uint8Array(4), width: 1, height: 1 }, { wrapS: 'repeat', wrapT: 'repeat', mipmaps: false });
 function scans() {
   const asked = [],
     made = new Map();
@@ -19,8 +20,20 @@ function scans() {
   return { source, asked, made };
 }
 // A loaded kit model as gltf/pbr gives it: each primitive's material record keeps its glTF extras.
-const record = (name, substrate) => ({ name, extras: substrate ? { substrate } : undefined, base: [1, 1, 1, 1], factors: [1, 0, 1, 1], emission: [0, 0, 0], settings: [0, 0.5, 0, 0], maps: [] });
-const model = (...records) => ({ primitives: records.map((material) => ({ material })), root: { engine: {} }, disposed: false });
+const record = (name, substrate) => ({
+  name,
+  extras: substrate ? { substrate } : undefined,
+  base: [1, 1, 1, 1],
+  factors: [1, 0, 1, 1],
+  emission: [0, 0, 0],
+  settings: [0, 0.5, 0, 0],
+  maps: [],
+});
+const model = (...records) => ({
+  primitives: records.map((material) => ({ material })),
+  root: { engine: {} },
+  disposed: false,
+});
 
 test('installWear gives each material the scan layers of its own substrate, loading each scan once', async () => {
   const wood = record('painted-wood-0', 'painted-wood'),
@@ -31,18 +44,35 @@ test('installWear gives each material the scan layers of its own substrate, load
   const installed = await installWear(m, { scans: s.source });
   assert.deepEqual(installed.materials, { 'painted-wood': 1, 'bare-iron': 1, glass: 1 });
   assert.equal(new Set(s.asked).size, s.asked.length, 'each scan is asked for once');
-  assert.deepEqual(new Set(s.asked), new Set([WEAR_SCANS.grime, WEAR_SCANS.fade, WEAR_SCANS['wear:wood'], WEAR_SCANS['wear:metal']]));
+  assert.deepEqual(
+    new Set(s.asked),
+    new Set([WEAR_SCANS.grime, WEAR_SCANS.fade, WEAR_SCANS['wear:wood'], WEAR_SCANS['wear:metal']]),
+  );
   const layersOf = (r) => r.shading.features[0].layers;
   // Wood: fade, grime, wear (peeling paint scan), soot. Bare iron: no fade, its wear is the rust scan. Glass: grime and soot only.
-  assert.deepEqual(layersOf(wood).map((l) => l.vertexChannel), ['a', 'r', 'g', 'b']);
-  assert.deepEqual(layersOf(iron).map((l) => l.vertexChannel), ['r', 'g', 'b']);
-  assert.deepEqual(layersOf(glass).map((l) => l.vertexChannel), ['r', 'b']);
+  assert.deepEqual(
+    layersOf(wood).map((l) => l.vertexChannel),
+    ['a', 'r', 'g', 'b'],
+  );
+  assert.deepEqual(
+    layersOf(iron).map((l) => l.vertexChannel),
+    ['r', 'g', 'b'],
+  );
+  assert.deepEqual(
+    layersOf(glass).map((l) => l.vertexChannel),
+    ['r', 'b'],
+  );
   assert.equal(layersOf(wood)[2].map, s.made.get(WEAR_SCANS['wear:wood']).map);
   assert.equal(layersOf(iron)[1].map, s.made.get(WEAR_SCANS['wear:metal']).map);
   for (const r of [wood, iron, glass]) {
-    const used = new Set(layersOf(r).flatMap((l) => [l.map, l.normalMap, l.heightMap, l.metalRoughnessMap].filter(Boolean)));
+    const used = new Set(
+      layersOf(r).flatMap((l) => [l.map, l.normalMap, l.heightMap, l.metalRoughnessMap].filter(Boolean)),
+    );
     assert.ok(used.size <= 9, `${r.name} reads ${used.size} textures, within layered()'s 9`);
-    assert.ok(layersOf(r).every((l) => l.tiling[0] === 0.5), 'one repeat every 2 m of metre UVs');
+    assert.ok(
+      layersOf(r).every((l) => l.tiling[0] === 0.5),
+      'one repeat every 2 m of metre UVs',
+    );
   }
   installed.dispose();
   assert.equal(wood.shading, undefined, 'dispose gives the material back its own shading');
@@ -54,7 +84,14 @@ test('installWear fails closed, changing nothing, on a material without a substr
   await assert.rejects(installWear(model(wood, record('proxy')), { scans: s.source }), /"proxy" has no wear substrate/);
   assert.equal(wood.shading, undefined);
   assert.equal(s.asked.length, 0, 'nothing loads before every material is checked');
-  await assert.rejects(installWear(model(wood), { scans: async () => { throw new Error('404'); } }), /did not load: 404/);
+  await assert.rejects(
+    installWear(model(wood), {
+      scans: async () => {
+        throw new Error('404');
+      },
+    }),
+    /did not load: 404/,
+  );
   await assert.rejects(installWear(model(wood), { scans: async () => ({}) }), /has no colour map/);
   assert.equal(wood.shading, undefined);
   const aborted = AbortSignal.abort();
@@ -72,6 +109,9 @@ test('wearScanIds and polyHavenScans resolve the library files', async () => {
     },
   });
   await assert.rejects(source('polyhaven:dirt'), /offline/);
-  assert.deepEqual(urls.sort(), ['diff', 'disp', 'nor_gl'].map((k) => `https://library.test/big-burn-1910/textures/dirt/dirt_${k}_2k.jpg`));
+  assert.deepEqual(
+    urls.sort(),
+    ['diff', 'disp', 'nor_gl'].map((k) => `https://library.test/big-burn-1910/textures/dirt/dirt_${k}_2k.jpg`),
+  );
   await assert.rejects(source('dirt'), /not a Poly Haven id/);
 });

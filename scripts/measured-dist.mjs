@@ -216,7 +216,11 @@ export function frozenFilesHash(folder) {
       else paths.push(`${path}/${entry.name}`);
   };
   walk('dist');
-  for (const path of paths) hash.update(`${path}\0`).update(readFileSync(join(folder, path))).update('\0');
+  for (const path of paths)
+    hash
+      .update(`${path}\0`)
+      .update(readFileSync(join(folder, path)))
+      .update('\0');
   return hash.digest('hex');
 }
 
@@ -250,7 +254,9 @@ async function staleFrozenCopy(folder, frozen) {
       `${refreeze}, from a checkout whose sources are committed`,
     );
   if (typeof frozen.root !== 'string' || !existsSync(resolve(frozen.root, 'package.json')))
-    return refused(`${folder} is a frozen copy of ${frozen.root}, which is gone, so nothing says what it was built from`);
+    return refused(
+      `${folder} is a frozen copy of ${frozen.root}, which is gone, so nothing says what it was built from`,
+    );
   const files = frozenFilesHash(folder);
   if (files !== frozen.files)
     return refused(
@@ -260,9 +266,12 @@ async function staleFrozenCopy(folder, frozen) {
   try {
     tree = commitTree(frozen.root, frozen.commit);
   } catch (error) {
-    return refused(`${copy} names commit ${frozen.commit}, which git in ${frozen.root} cannot read (${String(error.stderr ?? error.message).trim()})`);
+    return refused(
+      `${copy} names commit ${frozen.commit}, which git in ${frozen.root} cannot read (${String(error.stderr ?? error.message).trim()})`,
+    );
   }
-  if (tree.commit !== frozen.commit) return refused(`${copy} names commit ${frozen.commit}, which git reads as ${tree.commit}`);
+  if (tree.commit !== frozen.commit)
+    return refused(`${copy} names commit ${frozen.commit}, which git reads as ${tree.commit}`);
   const found = await staleMeasuredDists(tree, [dir], () => frozen.sources);
   return {
     problems: found.problems.map((problem) => problem.replace(`packages/${dir}/dist`, copy)),

@@ -16,7 +16,9 @@ export function contactWitnessFacesSource(normal, direction) {
 // renormalised: the image of the local ray under any non-degenerate affine pose (rotation, scale, mirror) is the world
 // ray from the posed vertex. Undefined when the map is degenerate or the result is not finite.
 export function contactDirection(matrix, direction) {
-  const d = [0, 1, 2].map((a) => matrix[a] * direction[0] + matrix[4 + a] * direction[1] + matrix[8 + a] * direction[2]);
+  const d = [0, 1, 2].map(
+    (a) => matrix[a] * direction[0] + matrix[4 + a] * direction[1] + matrix[8 + a] * direction[2],
+  );
   const length = Math.hypot(...d);
   return length > 1e-9 && Number.isFinite(length) ? d.map((v) => v / length) : undefined;
 }
@@ -26,7 +28,9 @@ export function contactDirection(matrix, direction) {
 export function localContactDirection(matrix, direction) {
   const [a, b, c, , d, e, f, , g, h, i] = matrix;
   // Columns (a b c), (d e f), (g h i) of the linear part; the inverse's rows are the cross products of its columns.
-  const r0 = [e * i - f * h, f * g - d * i, d * h - e * g], r1 = [h * c - i * b, i * a - g * c, g * b - h * a], r2 = [b * f - c * e, c * d - a * f, a * e - b * d];
+  const r0 = [e * i - f * h, f * g - d * i, d * h - e * g],
+    r1 = [h * c - i * b, i * a - g * c, g * b - h * a],
+    r2 = [b * f - c * e, c * d - a * f, a * e - b * d];
   const det = a * r0[0] + b * r0[1] + c * r0[2];
   if (!(Math.abs(det) > 1e-12)) return undefined;
   const v = [r0, r1, r2].map((r) => (r[0] * direction[0] + r[1] * direction[1] + r[2] * direction[2]) / det);

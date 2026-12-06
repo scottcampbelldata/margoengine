@@ -39,24 +39,40 @@ test('shot.jitter is null or a filter and a width in canvas pixels, and stays ou
   ])
     assert.deepEqual(paths(shot({ jitter })), ['shot.jitter'], JSON.stringify(jitter));
   // Its look checks read one unjittered sub-frame's velocity and depth.
-  assert.deepEqual(paths(shot({ jitter: { filter: 'box', width: 1 }, moving: { depthScale: 40 } })).includes('shot.jitter'), true);
+  assert.deepEqual(
+    paths(shot({ jitter: { filter: 'box', width: 1 }, moving: { depthScale: 40 } })).includes('shot.jitter'),
+    true,
+  );
   // A shot without the field parses as before, so its hash (resume files, caches) does not change.
   assert.equal('jitter' in parseShot(shot()).shot, false);
 });
 
 test("jitterOffsets: the subFrames pattern of the shot's filter, seed and sub-frames, the same every call; width 0 none", async () => {
-  const header = parseShot(shot({ subframes: 8, seed: 71180, fps: 24, jitter: { filter: 'blackman-harris', width: 2 } })).shot;
+  const header = parseShot(
+    shot({ subframes: 8, seed: 71180, fps: 24, jitter: { filter: 'blackman-harris', width: 2 } }),
+  ).shot;
   const offsets = await jitterOffsets(header);
   assert.equal(offsets.length, 8);
   const expected = [
-    ...subFrames({ frames: 1, fps: 24, samples: 8, shutter: 0, filter: 'blackman-harris', filterWidth: 2, seed: 71180 }),
+    ...subFrames({
+      frames: 1,
+      fps: 24,
+      samples: 8,
+      shutter: 0,
+      filter: 'blackman-harris',
+      filterWidth: 2,
+      seed: 71180,
+    }),
   ].map((sub) => [...sub.offset]);
   assert.deepEqual(offsets, expected);
   assert.deepEqual(await jitterOffsets(header), offsets);
   assert.equal(new Set(offsets.map(String)).size, 8, 'every sub-frame has its own offset');
   for (const [x, y] of offsets) assert.ok(Math.abs(x) < 1 && Math.abs(y) < 1, `${x}, ${y} inside the filter's width`);
   const none = await jitterOffsets({ ...header, jitter: { filter: 'box', width: 0 } });
-  assert.deepEqual(none, Array.from({ length: 8 }, () => [0, 0]));
+  assert.deepEqual(
+    none,
+    Array.from({ length: 8 }, () => [0, 0]),
+  );
 });
 
 test("shotStep jitters each sub-frame before it is drawn, sums it on the GPU and records the probe's camera unshifted", async () => {
@@ -110,7 +126,11 @@ test("shotStep jitters each sub-frame before it is drawn, sums it on the GPU and
     assert.deepEqual(calls[3][1], { sub: 0, subs: 2, overlay: undefined, gpu: true, precise: true });
     assert.equal(result.physicalSurfaces, 2);
     assert.equal(result.precise, 'floats');
-    assert.deepEqual(result.viewProjection, Array.from({ length: 16 }, (_, i) => i), 'the unjittered matrix');
+    assert.deepEqual(
+      result.viewProjection,
+      Array.from({ length: 16 }, (_, i) => i),
+      'the unjittered matrix',
+    );
   } finally {
     delete globalThis.__margoShot;
     delete globalThis.__margoCheckPhysicalFrame;

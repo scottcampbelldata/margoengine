@@ -687,7 +687,8 @@ export class ShipWakes implements EnginePlugin {
     this.setLook(options.look ?? {});
     this.lamps = checkLamps(options.lamps ?? [], 'fixed lamps');
     const clock = options.clock ?? 'own';
-    if (clock !== 'own' && clock !== 'surface') throw typeError("ShipWakes clock must be 'own' or 'surface'", 'geometry');
+    if (clock !== 'own' && clock !== 'surface')
+      throw typeError("ShipWakes clock must be 'own' or 'surface'", 'geometry');
     this.clock = clock;
     for (const ship of options.ships ?? []) this.add(ship);
   }
@@ -735,7 +736,10 @@ export class ShipWakes implements EnginePlugin {
    */
   setTime(seconds: number): this {
     if (this.clock === 'surface')
-      throw fault('state', "These ShipWakes read their surface's clock (clock: 'surface'); seek the Water with setTime");
+      throw fault(
+        'state',
+        "These ShipWakes read their surface's clock (clock: 'surface'); seek the Water with setTime",
+      );
     this.seconds = finite(seconds, -1e9, 1e9, 'time');
     this.builtAt = NaN;
     return this;
@@ -1473,7 +1477,15 @@ export interface SplashParticles {
     /** A per-tick hook the emitter calls under a film clock (`VFXOptions.tick`); ShipSplash sets it when given `hullAt`. */
     tick?: (time: number) => void;
   };
-  burst(count: number, spawn?: { position?: ArrayLike<number>; velocity?: ArrayLike<number>; spread?: number; emissionExtent?: ArrayLike<number> }): unknown;
+  burst(
+    count: number,
+    spawn?: {
+      position?: ArrayLike<number>;
+      velocity?: ArrayLike<number>;
+      spread?: number;
+      emissionExtent?: ArrayLike<number>;
+    },
+  ): unknown;
 }
 /**
  * The hull ShipSplash reads: a {@link Floater}, or a ship ridden by the physics (`@margoengine/physics/ship-ride`'s
@@ -1681,7 +1693,11 @@ export class ShipSplash {
           const tx = 2 * (y * v[2] - z * v[1]),
             ty = 2 * (z * v[0] - x * v[2]),
             tz = 2 * (x * v[1] - y * v[0]);
-          return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
+          return [
+            v[0] + w * tx + (y * tz - z * ty),
+            v[1] + w * ty + (z * tx - x * tz),
+            v[2] + w * tz + (x * ty - y * tx),
+          ];
         };
       const r = rot([along, 0, out]),
         n = rot([0, 0, side]),
@@ -1695,7 +1711,11 @@ export class ShipSplash {
       sx = -fz,
       sz = fx;
     return {
-      p: [f.position[0]! + fx * along + sx * out, f.position[1]! + Math.sin(f.pitch) * along, f.position[2]! + fz * along + sz * out],
+      p: [
+        f.position[0]! + fx * along + sx * out,
+        f.position[1]! + Math.sin(f.pitch) * along,
+        f.position[2]! + fz * along + sz * out,
+      ],
       n: [sx * side, sz * side],
     };
   }

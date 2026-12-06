@@ -327,8 +327,7 @@ function stack(
   });
   if (material && top >= 0) {
     // Mix layers over opaque colours keep the alpha at 1, so the material never shows.
-    const hidden =
-      over.every((c) => c?.[3] === 1) && layers.slice(top).every((layer) => layer.blend !== 'multiply');
+    const hidden = over.every((c) => c?.[3] === 1) && layers.slice(top).every((layer) => layer.blend !== 'multiply');
     if (hidden) vertices.forEach((v, i) => colors.set([...over[i]!.slice(0, 3), below[i]![3]], v * 4));
     else if (!over[0]) {
       under = 'vertex';

@@ -117,27 +117,28 @@ test('a failed physical frame aborts pending PNG work and clears its deadline', 
   };
   const evaluate = browser.page.evaluate;
   browser.page.evaluate = async (fn, args) => {
-    if (typeof args === 'string') return [64,36];
+    if (typeof args === 'string') return [64, 36];
     if (fn !== shotStep) return evaluate(fn, args);
     if (args.warmup) return {};
     if (args.kept > 0) throw Error('Missing swept solver contact');
-    return { size:[64,36], pngSent:args.sendPng, sha256:'a'.repeat(64), physicalSurfaces:1, samples:1 };
+    return { size: [64, 36], pngSent: args.sendPng, sha256: 'a'.repeat(64), physicalSurfaces: 1, samples: 1 };
   };
-  const file = shotFile({ path:'tools/shot/test/physical-stage.html' }, { supersample:1 });
+  const file = shotFile({ path: 'tools/shot/test/physical-stage.html' }, { supersample: 1 });
   const realTimer = globalThis.setTimeout;
   const realClear = globalThis.clearTimeout;
   const deadline = {};
   const set = t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) =>
-    ms === PAGE_TIMEOUT_MS ? deadline : realTimer(fn, ms, ...args));
+    ms === PAGE_TIMEOUT_MS ? deadline : realTimer(fn, ms, ...args),
+  );
   const clear = t.mock.method(globalThis, 'clearTimeout', (id) => {
     if (id !== deadline) realClear(id);
   });
-  const out = mkdtempSync(join(tmpdir(),'margo-aborted-frame-'));
-  t.after(() => rmSync(out, { recursive:true, force:true }));
-  await assert.rejects(renderOnce(browser, file, { out, label:'a', write:true }), /Missing swept solver contact/);
-  assert.ok(set.mock.calls.some(call => call.result === deadline));
+  const out = mkdtempSync(join(tmpdir(), 'margo-aborted-frame-'));
+  t.after(() => rmSync(out, { recursive: true, force: true }));
+  await assert.rejects(renderOnce(browser, file, { out, label: 'a', write: true }), /Missing swept solver contact/);
+  assert.ok(set.mock.calls.some((call) => call.result === deadline));
   assert.ok(signal?.aborted);
-  assert.ok(clear.mock.calls.some(call => call.arguments[0] === deadline));
+  assert.ok(clear.mock.calls.some((call) => call.arguments[0] === deadline));
 });
 
 test('a measure fails at once with the page error, the same way', { timeout: 5000 }, async () => {
@@ -225,10 +226,18 @@ import { consoleErrorText } from '../tools/shot/render.mjs';
 test('a missing resource fails with its URL', () => {
   const message = (text, url) => ({ text: () => text, location: () => ({ url }) });
   assert.equal(
-    consoleErrorText(message('Failed to load resource: the server responded with a status of 404 (Not Found)', 'http://127.0.0.1:5173/film-cache/bakes/film/manifest.json')),
+    consoleErrorText(
+      message(
+        'Failed to load resource: the server responded with a status of 404 (Not Found)',
+        'http://127.0.0.1:5173/film-cache/bakes/film/manifest.json',
+      ),
+    ),
     'Failed to load resource: the server responded with a status of 404 (Not Found): http://127.0.0.1:5173/film-cache/bakes/film/manifest.json',
   );
-  assert.equal(consoleErrorText(message('TypeError: x is undefined', 'http://127.0.0.1/a.js')), 'TypeError: x is undefined');
+  assert.equal(
+    consoleErrorText(message('TypeError: x is undefined', 'http://127.0.0.1/a.js')),
+    'TypeError: x is undefined',
+  );
   assert.equal(consoleErrorText({ text: () => 'Failed to load resource' }), 'Failed to load resource');
 });
 

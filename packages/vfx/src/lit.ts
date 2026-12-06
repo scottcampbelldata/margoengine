@@ -185,7 +185,9 @@ export const lit: VFXExtension<VFXLit> = {
     source(l.shadows, 'shadows');
     if (l.lamps !== undefined) {
       if (!l.lamps || typeof l.lamps.lamps !== 'function')
-        throw new TypeError('VFX lit lamps must be a Clustered (@margoengine/clustered); pass the lamps the scene uses');
+        throw new TypeError(
+          'VFX lit lamps must be a Clustered (@margoengine/clustered); pass the lamps the scene uses',
+        );
       if (l.lights)
         throw new TypeError(
           'VFX lit takes its clustered lights as lights (shaded as balls) or lamps (scattered), not both',

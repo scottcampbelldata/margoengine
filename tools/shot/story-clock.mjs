@@ -33,7 +33,9 @@ export function storyClockFaults(spans) {
       const [lastFrom, lastTo, lastCamera = 'story'] = spans[last],
         floor = mark.overlap ? lastFrom : lastTo;
       if (from < floor - EPSILON)
-        faults.push(`span ${i} (${camera}): starts at ${from}, before ${floor} where span ${last} (${lastCamera}) ${mark.overlap ? 'started' : 'ended'}`);
+        faults.push(
+          `span ${i} (${camera}): starts at ${from}, before ${floor} where span ${last} (${lastCamera}) ${mark.overlap ? 'started' : 'ended'}`,
+        );
     }
     last = i;
   }
@@ -108,13 +110,24 @@ export function editSegments(edit, film) {
     // Walk the cut's spans in footage time, keeping the parts inside [from, to].
     let local = 0;
     for (const [a, b, camera = null] of spans) {
-      const from = Math.max(piece.from, local), to = Math.min(piece.to, local + b - a);
-      if (to > from) out.push({ at: at + from - piece.from, length: to - from, kind: 'film', footage: piece.footage, story: a + from - local, camera, u: from - local });
+      const from = Math.max(piece.from, local),
+        to = Math.min(piece.to, local + b - a);
+      if (to > from)
+        out.push({
+          at: at + from - piece.from,
+          length: to - from,
+          kind: 'film',
+          footage: piece.footage,
+          story: a + from - local,
+          camera,
+          u: from - local,
+        });
       local += b - a;
     }
     at += piece.to - piece.from;
   }
-  if (Math.abs(at - edit.seconds) > 1e-6) throw new RangeError(`The edit's pieces run ${at} s, it says ${edit.seconds} s`);
+  if (Math.abs(at - edit.seconds) > 1e-6)
+    throw new RangeError(`The edit's pieces run ${at} s, it says ${edit.seconds} s`);
   return out;
 }
 
@@ -126,7 +139,11 @@ export function editCards(edit, film) {
   for (const piece of edit.picture) {
     for (const card of footageSpans(piece.footage, film)?.cards ?? [])
       if (card.to > piece.from && card.from < piece.to)
-        cards.push({ ...card, from: at + Math.max(card.from, piece.from) - piece.from, to: at + Math.min(card.to, piece.to) - piece.from });
+        cards.push({
+          ...card,
+          from: at + Math.max(card.from, piece.from) - piece.from,
+          to: at + Math.min(card.to, piece.to) - piece.from,
+        });
     at += piece.to - piece.from;
   }
   return cards;

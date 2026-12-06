@@ -104,7 +104,9 @@ function trilinearLum(atlas, u, v, rate) {
       ax = fx - x0,
       ay = fy - y0,
       g = (X, Y) => m.a[Math.max(0, Math.min(m.h - 1, Y)) * m.w + Math.max(0, Math.min(m.w - 1, X))];
-    return (1 - ay) * ((1 - ax) * g(x0, y0) + ax * g(x0 + 1, y0)) + ay * ((1 - ax) * g(x0, y0 + 1) + ax * g(x0 + 1, y0 + 1));
+    return (
+      (1 - ay) * ((1 - ax) * g(x0, y0) + ax * g(x0 + 1, y0)) + ay * ((1 - ax) * g(x0, y0 + 1) + ax * g(x0 + 1, y0 + 1))
+    );
   };
   const trilinear = (levels) =>
       f > 0 && l0 + 1 <= top ? (1 - f) * bil(levels[l0]) + f * bil(levels[l0 + 1]) : bil(levels[l0]),
@@ -141,8 +143,14 @@ function spanAlpha(atlas, u, v, rate, ru, rv) {
     s = 2 ** level,
     pu = Math.min(1, Math.max(0, 2 - ru / s)),
     pv = Math.min(1, Math.max(0, 2 - rv / s)),
-    xs = pcg(((bx >>> 1) + 0x51ed27) >>> 0, ((by >>> 1) ^ Math.imul(level, 0x9e3779b9)) >>> 0) < pu ? [x] : [bx, Math.min(m.w - 1, bx + 1)],
-    ys = pcg(((bx >>> 1) + 0x3c6ef3) >>> 0, ((by >>> 1) ^ Math.imul(level + 64, 0x9e3779b9)) >>> 0) < pv ? [y] : [by, Math.min(m.h - 1, by + 1)];
+    xs =
+      pcg(((bx >>> 1) + 0x51ed27) >>> 0, ((by >>> 1) ^ Math.imul(level, 0x9e3779b9)) >>> 0) < pu
+        ? [x]
+        : [bx, Math.min(m.w - 1, bx + 1)],
+    ys =
+      pcg(((bx >>> 1) + 0x3c6ef3) >>> 0, ((by >>> 1) ^ Math.imul(level + 64, 0x9e3779b9)) >>> 0) < pv
+        ? [y]
+        : [by, Math.min(m.h - 1, by + 1)];
   let sum = 0;
   for (const Y of ys) for (const X of xs) sum += m.a[Y * m.w + X];
   return Math.round(sum / (xs.length * ys.length));
@@ -274,7 +282,8 @@ export function view(parts, az, el, extent, cy, radius = extent, samples = 1) {
               sv = v0 * UV[a * 2 + 1] + v1 * UV[b * 2 + 1] + v2 * UV[c * 2 + 1];
             }
             let alpha = atlas.data[(ty * atlas.width + tx) * 4 + 3];
-            if (soft && samples > 1) alpha = rate > 1 ? spanAlpha(atlas, su, sv, rate, ru, rv) : bilinearAlpha(atlas, su, sv);
+            if (soft && samples > 1)
+              alpha = rate > 1 ? spanAlpha(atlas, su, sv, rate, ru, rv) : bilinearAlpha(atlas, su, sv);
             if (fade < 1) {
               const s = 2 ** lod,
                 kx = Math.max(0, Math.min(keep.width - 1, Math.floor((su * keep.width) / s) * s)),

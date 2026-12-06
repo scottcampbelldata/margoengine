@@ -129,7 +129,9 @@ export function readElevation(
   options: ElevationOptions = {},
 ): Elevation {
   if (georeference.transform && georeference.crs.model !== 'geographic')
-    throw bad(`the raster is ${georeference.crs.model}; pass a geographic (latitude and longitude) raster, or use readProjectedElevation`);
+    throw bad(
+      `the raster is ${georeference.crs.model}; pass a geographic (latitude and longitude) raster, or use readProjectedElevation`,
+    );
   return readGrid(raster, georeference, options, 1);
 }
 
@@ -340,7 +342,22 @@ export function mosaicElevation(tiles: readonly ProjectedElevation[]): Projected
       (heights[k + width] + (heights[k + width + 1] - heights[k + width]) * fx) * fz
     );
   };
-  return { width, height, heights, west, north, east, south, step: first.step, datum: first.datum, crs: first.crs, missing, min, max, at };
+  return {
+    width,
+    height,
+    heights,
+    west,
+    north,
+    east,
+    south,
+    step: first.step,
+    datum: first.datum,
+    crs: first.crs,
+    missing,
+    min,
+    max,
+    at,
+  };
 }
 
 /** An ellipsoid: semi-major axis `a`, metres, and flattening `f`. */
@@ -517,7 +534,8 @@ export function elevationField(elevation: Elevation, options: ElevationFieldOpti
     // Whole texels each side, so the site is a texel and keeps its own height (a shoal top is not averaged away).
     const nx = Math.floor(halfX / spacing),
       nz = Math.floor(halfZ / spacing);
-    if (!(nx >= 1 && nz >= 1)) throw bad('the site is outside the elevation (or within a spacing of its edge); pass size and origin');
+    if (!(nx >= 1 && nz >= 1))
+      throw bad('the site is outside the elevation (or within a spacing of its edge); pass size and origin');
     size = [2 * nx * spacing, 2 * nz * spacing];
   }
   const origin = options.origin ?? ([-size[0] / 2, -size[1] / 2] as const),
@@ -629,7 +647,10 @@ export function projectedElevationField(
     datum: elevation.datum,
     surveyed: elevation.step,
     spacing,
-    toWorld: (easting: number, northing: number): [number, number] => [easting - site.easting, site.northing - northing],
+    toWorld: (easting: number, northing: number): [number, number] => [
+      easting - site.easting,
+      site.northing - northing,
+    ],
     toProjected: (x: number, z: number): [number, number] => [site.easting + x, site.northing - z],
   });
 }

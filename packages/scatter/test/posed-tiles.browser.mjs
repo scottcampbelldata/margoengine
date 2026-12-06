@@ -53,7 +53,13 @@ await runSuite(
     const [c, t] = [covered(posedSide, bare), covered(turned, bare)];
     assert.ok(c > 1000 && Math.abs(c - t) <= 0.01 * t, `coverage on its side: posed ${c} pixels, turned ${t}`);
     assert.deepEqual(errors, []);
-    console.log('posed tiles: upright', (up * 100).toFixed(3), '% and side', (side * 100).toFixed(3), '% of pixels apart');
+    console.log(
+      'posed tiles: upright',
+      (up * 100).toFixed(3),
+      '% and side',
+      (side * 100).toFixed(3),
+      '% of pixels apart',
+    );
   },
   () => browser.close(),
 );

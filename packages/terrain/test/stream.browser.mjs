@@ -66,11 +66,19 @@ await runSuite(
           const holes =
             i === 1 && j === 1
               ? new Uint8Array(T * T * 4).map((_, k) => {
-                  const t = k >> 2, u = (t % T) / T - 0.5, v = Math.floor(t / T) / T - 0.5;
+                  const t = k >> 2,
+                    u = (t % T) / T - 0.5,
+                    v = Math.floor(t / T) / T - 0.5;
                   return u * u + v * v < 1 / 36 ? 0 : 255;
                 })
               : undefined;
-          tiles.set(`${i},${j}`, { heights, weights: [weights], normals, ...(tint ? { tint } : {}), ...(holes ? { holes } : {}) });
+          tiles.set(`${i},${j}`, {
+            heights,
+            weights: [weights],
+            normals,
+            ...(tint ? { tint } : {}),
+            ...(holes ? { holes } : {}),
+          });
         }
       // The window the stream should hold for minimum tile (x, z): the mosaic, empty tiles at fill 0 and no weight.
       const expected = (x, z) => {
@@ -404,7 +412,10 @@ await runSuite(
       assert.equal(stop.pictureWorst, 0, `${at}: streamed picture equals the whole terrain's`);
     }
     // A window over the middle tile holds its tunnel mouth: the cut cells stream with the heights and draw as holes.
-    assert.ok(result.out.some((stop) => stop.cut > 0), 'a window holds the cut tile');
+    assert.ok(
+      result.out.some((stop) => stop.cut > 0),
+      'a window holds the cut tile',
+    );
     // Real relief in view at the stops over the data (the teleport stop is flat empty ground).
     assert.ok(result.out[0].ground > 1000, `ground drawn: ${result.out[0].ground} pixels`);
     assert.ok(result.worstFrame <= result.budget, `frame uploads within the budget: ${result.worstFrame}`);

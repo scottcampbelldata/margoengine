@@ -251,9 +251,12 @@ export class Tonemap implements EnginePlugin {
   static attach(instance: EngineKernel, options: TonemapOptions = {}): Tonemap {
     const effect = new Tonemap(options);
     const engine = engineRuntime(instance);
-    const stack = engine.plugins?.get('post:stack') as (EnginePlugin & { addEffect?: (effect: EnginePlugin) => unknown }) | undefined;
+    const stack = engine.plugins?.get('post:stack') as
+      | (EnginePlugin & { addEffect?: (effect: EnginePlugin) => unknown })
+      | undefined;
     if (stack && !options.source) {
-      if (typeof stack.addEffect !== 'function') throw new MargoError('state', 'The active PostStack does not accept a display effect');
+      if (typeof stack.addEffect !== 'function')
+        throw new MargoError('state', 'The active PostStack does not accept a display effect');
       stack.addEffect(effect);
     } else engine.use(effect);
     return effect;

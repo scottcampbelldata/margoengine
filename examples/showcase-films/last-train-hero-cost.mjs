@@ -25,7 +25,10 @@ const bytesOf = (g) => g.positions.byteLength + g.normals.byteLength + g.indices
 for (const [species, age] of TREES) {
   const levels = coniferLevels(species, { age, seed: 300, season: 'winter', open: 0 }),
     r = levels.form.crownWidth / 2;
-  for (const [what, offset] of [['through the crown', 0], ['past the crown edge', r]]) {
+  for (const [what, offset] of [
+    ['through the crown', 0],
+    ['past the crown edge', r],
+  ]) {
     // 40 lens points 0.5 m apart: a line across the tree at eye height, `offset` from the trunk.
     const focus = Array.from({ length: 40 }, (_, i) => [offset, 1.6, -10 + i * 0.5]);
     const t = performance.now(),

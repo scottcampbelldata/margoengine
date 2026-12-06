@@ -15,7 +15,11 @@ const edit = {
     { footage: 'c1', from: 3, to: 7 },
     { footage: 'film', from: 10, to: 16 },
   ],
-  narration: [['N001.wav', 0.5], ['N002.wav', 12], ['N003.wav', 15]],
+  narration: [
+    ['N001.wav', 0.5],
+    ['N002.wav', 12],
+    ['N003.wav', 15],
+  ],
 };
 
 test('spanMiddles takes the middle frame of each span of the cut, in cut time', () => {
@@ -47,8 +51,14 @@ test('phoneSettings fits the size limit: 720p while the picture keeps 800 kb/s, 
 test('editUntil takes an edit up to a span boundary, with the narration that starts before it', () => {
   const opening = editUntil(edit, 14);
   assert.equal(opening.seconds, 14);
-  assert.deepEqual(opening.picture.map((s) => s.footage), ['film', 'c1']);
-  assert.deepEqual(opening.narration, [['N001.wav', 0.5], ['N002.wav', 12]]);
+  assert.deepEqual(
+    opening.picture.map((s) => s.footage),
+    ['film', 'c1'],
+  );
+  assert.deepEqual(opening.narration, [
+    ['N001.wav', 0.5],
+    ['N002.wav', 12],
+  ]);
   assert.throws(() => editUntil(edit, 12), /falls inside a span; take 10 s or 14 s/);
   assert.throws(() => editUntil(edit, 0), /above 0/);
   assert.equal(editUntil(edit, 20).picture.length, 3);
@@ -61,7 +71,10 @@ test('a measuring pass writes to the platform null device, never `-` (ffmpeg 9 o
 
 test('a review step whose input is missing stops at once and names it', async () => {
   const { writeDarkest, writePhone } = await import('../tools/shot/review.mjs');
-  assert.throws(() => writeDarkest('C:/no/such/render', 'C:/no/out.png'), (e) => e.code === 'INPUT_MISSING' && /no render \(its manifest\.json\) at/.test(e.message));
+  assert.throws(
+    () => writeDarkest('C:/no/such/render', 'C:/no/out.png'),
+    (e) => e.code === 'INPUT_MISSING' && /no render \(its manifest\.json\) at/.test(e.message),
+  );
   assert.throws(() => writePhone('C:/no/such/cut.mp4', 'C:/no/p.mp4'), /input missing: no cut at/);
 });
 

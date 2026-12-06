@@ -37,8 +37,7 @@ const clusteredLamps = () => {
     entries,
     groups,
     lamps: (group) => (
-      groups.push(group),
-      { declarations: `// lamps in group ${group}\nfn lampScatter(){}\n`, bindings: () => entries }
+      groups.push(group), { declarations: `// lamps in group ${group}\nfn lampScatter(){}\n`, bindings: () => entries }
     ),
   };
 };

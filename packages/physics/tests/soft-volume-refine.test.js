@@ -44,9 +44,18 @@ function cells(desc, at) {
   for (let t = 0; t < c.length; t += 4) {
     const [a, b, d, e] = [c[t], c[t + 1], c[t + 2], c[t + 3]].map(v);
     const [u, w, z] = [sub(b, a), sub(d, a), sub(e, a)];
-    const volume = (u[0] * (w[1] * z[2] - w[2] * z[1]) - u[1] * (w[0] * z[2] - w[2] * z[0]) + u[2] * (w[0] * z[1] - w[1] * z[0])) / 6;
+    const volume =
+      (u[0] * (w[1] * z[2] - w[2] * z[1]) - u[1] * (w[0] * z[2] - w[2] * z[0]) + u[2] * (w[0] * z[1] - w[1] * z[0])) /
+      6;
     const centre = [0, 1, 2].map((k) => (a[k] + b[k] + d[k] + e[k]) / 4);
-    const pairs = [[a, b], [a, d], [a, e], [b, d], [b, e], [d, e]];
+    const pairs = [
+      [a, b],
+      [a, d],
+      [a, e],
+      [b, d],
+      [b, e],
+      [d, e],
+    ];
     const edge = pairs.reduce((s, [x, y]) => s + Math.hypot(...sub(x, y)), 0) / 6;
     out.push({ volume, distance: Math.hypot(...sub(centre, at)), edge });
   }
@@ -62,7 +71,10 @@ test('a ball refined at its lowest point has quarter-size cells there and still 
     SoftBodyDesc.volume(sphere(R, 192, 96), { tier: 'cells', cellSize: SIZE, refine: { at: AT, cellSize: SIZE / 4 } }),
     AT,
   );
-  assert.ok(graded.every((cell) => cell.volume > 0), 'every cell keeps its handedness');
+  assert.ok(
+    graded.every((cell) => cell.volume > 0),
+    'every cell keeps its handedness',
+  );
   const mean = (list) => list.reduce((s, cell) => s + cell.edge, 0) / list.length;
   const near = mean(graded.filter((cell) => cell.distance < SIZE / 6)) / mean(uniform);
   assert.ok(Math.abs(near / 0.25 - 1) < 0.2, `cell edge near the point over the uniform mesh's: ${near.toFixed(3)}`);

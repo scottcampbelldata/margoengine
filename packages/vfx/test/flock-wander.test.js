@@ -33,12 +33,18 @@ test('GPUFlock wander: the PCG hash and the WGSL use the same constants', () => 
 
 test('GPUFlock wander: the field is bounded, smooth at its scale and differs between boids', () => {
   const p = resolveFlockParams({ wander: 1, wanderScale: 5 });
-  const a = [0, 0, 0], b = [0, 0, 0];
+  const a = [0, 0, 0],
+    b = [0, 0, 0];
   let differ = 0;
   for (let k = 0; k < 200; k++) {
-    const x = Math.sin(k) * 15, y = Math.cos(k * 1.3) * 8, z = Math.sin(k * 0.7) * 15;
+    const x = Math.sin(k) * 15,
+      y = Math.cos(k * 1.3) * 8,
+      z = Math.sin(k * 0.7) * 15;
     flockWanderAt(p, k, x, y, z, a);
-    assert.ok(a.every((c) => c >= -1 && c <= 1), 'each component in [-1, 1]');
+    assert.ok(
+      a.every((c) => c >= -1 && c <= 1),
+      'each component in [-1, 1]',
+    );
     // Lipschitz: a wave's slope is at most 6 a period, each direction is unit, so a step of d moves it 6 d / scale.
     const d = 1e-3;
     flockWanderAt(p, k, x + d, y, z, b);
@@ -75,7 +81,8 @@ test('GPUFlock wander: the same seed gives the same flock, another seed another;
   assert.equal(run(3), run(3));
   // Another seed moves both the start and the wander; the wander alone differs too.
   const base = { count: 256, seed: 3, wander: 0.8 };
-  const s1 = createFlockState(base), s2 = createFlockState(base);
+  const s1 = createFlockState(base),
+    s2 = createFlockState(base);
   const p2 = { ...base, wanderScale: 3 };
   for (let i = 0; i < 30; i++) {
     stepFlockCPU(s1, base, 1 / 60);

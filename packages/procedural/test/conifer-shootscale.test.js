@@ -58,8 +58,12 @@ test('the near fronds are flat and a size in metres: their needles reach the spe
         r = reach(levels);
       assert.ok(all.length > 50, `${species} ${age}: ${all.length} fronds`);
       // One flat triangle of the cut-out: as long from its base's width as from base to tip.
-      for (const f of all) assert.ok(Math.abs(f.across / f.along - 1) < 0.05, `${species} ${age}: ${f.across} / ${f.along}`);
-      assert.ok(r >= lo && r <= hi, `${species} ${age}: needles reach ${(r * 1000).toFixed(1)} mm, measured ${lo} to ${hi} m`);
+      for (const f of all)
+        assert.ok(Math.abs(f.across / f.along - 1) < 0.05, `${species} ${age}: ${f.across} / ${f.along}`);
+      assert.ok(
+        r >= lo && r <= hi,
+        `${species} ${age}: needles reach ${(r * 1000).toFixed(1)} mm, measured ${lo} to ${hi} m`,
+      );
     }
   }
   // The same size at every age (KB-PROCEDURAL-SHOOTSCALE2: no triangle budget grows them): a pole, a mature and an old
@@ -86,7 +90,7 @@ function frameTriangles(levels, rows = 2160, fov = 45) {
     stems = Math.min(120 / ((Math.PI * f.dbh ** 2) / 4) / 1e4, 1 / (Math.PI * (f.crownWidth / 2) ** 2)),
     reachOut = levels.shoot / ((fov * Math.PI) / 180 / rows),
     wide = 2 * Math.atan((Math.tan((fov * Math.PI) / 360) * 16) / 9);
-  return { tris, frame: (stems * reachOut * reachOut * wide) / 2 * tris + tris };
+  return { tris, frame: ((stems * reachOut * reachOut * wide) / 2) * tris + tris };
 }
 
 // The near ring's triangle bound, derived from its crown (KB-PROCEDURAL-ALPSCROWN1). It catches a runaway solve, never
@@ -117,7 +121,10 @@ test('life-size near fronds meet Beer-Lambert within the derived per-frame cost 
         { tris, frame } = frameTriangles(levels),
         { bound } = nearBound(levels),
         { beer, gap, fronds: count } = levels.sprays;
-      assert.ok(tris <= bound, `${species} ${age}: near ${tris} triangles against the crown's bound ${Math.round(bound)}`);
+      assert.ok(
+        tris <= bound,
+        `${species} ${age}: near ${tris} triangles against the crown's bound ${Math.round(bound)}`,
+      );
       assert.ok(frame < 300000, `${species} ${age}: a 2160-row frame's near ring ${Math.round(frame)} triangles`);
       assert.ok(Math.abs(gap[0] - beer) < 0.02, `${species} ${age}: near gap ${gap[0]} against ${beer}`);
       assert.equal(count, fronds(levels).length, `${species} ${age}: fronds`);
@@ -144,7 +151,10 @@ test('the near ring bound is exceeded by a broken solve that runs its fronds awa
       const v = [g.indices[t], g.indices[t + 1], g.indices[t + 2]];
       if (v.some((i) => u[i * 2] > 0.999)) for (let d = 1; d < depth; d++) extra.push(...v);
     }
-    return { ...levels, canopy: [{ ...g, indices: Uint32Array.from([...g.indices, ...extra]) }, ...levels.canopy.slice(1)] };
+    return {
+      ...levels,
+      canopy: [{ ...g, indices: Uint32Array.from([...g.indices, ...extra]) }, ...levels.canopy.slice(1)],
+    };
   };
   for (const [species, age, depth] of [
     ['norway-spruce', 'old', 27],
@@ -154,6 +164,9 @@ test('the near ring bound is exceeded by a broken solve that runs its fronds awa
     const levels = coniferLevels(species, { age }),
       { bound } = nearBound(levels),
       broken = nearBound(stacked(levels, depth));
-    assert.ok(broken.tris > bound, `${species} ${age} x${depth}: ${broken.tris} triangles inside the bound ${Math.round(bound)}`);
+    assert.ok(
+      broken.tris > bound,
+      `${species} ${age} x${depth}: ${broken.tris} triangles inside the bound ${Math.round(bound)}`,
+    );
   }
 });

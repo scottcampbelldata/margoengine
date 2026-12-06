@@ -617,7 +617,14 @@ test('ShipSplash with hullAt places the spray per film-clock tick, the same at 2
     const clock = new FilmClock({ fps }),
       h = optionalGPU(),
       vfx = new VFX({ capacity: 60000, rate: 0, lifetime: [1, 2], clock }),
-      splash = new ShipSplash({ hullAt, speed: 7, particles: vfx, sprayRate: 6000, slamBurst: 300, slamThreshold: 0.2 }),
+      splash = new ShipSplash({
+        hullAt,
+        speed: 7,
+        particles: vfx,
+        sprayRate: 6000,
+        slamBurst: 300,
+        slamThreshold: 0.2,
+      }),
       steps = [];
     h.context.delta = 1 / fps;
     h.engine.stats = { drawCalls: 0 };
@@ -626,7 +633,8 @@ test('ShipSplash with hullAt places the spray per film-clock tick, the same at 2
     const simulateStep = vfx['simulateStep'];
     vfx['simulateStep'] = function (c, tick) {
       simulateStep.call(this, c, tick);
-      if (tick.delta > 0) steps.push({ time: tick.time, budget: tick.budget, here: Array.from(this.values.subarray(28, 31)) });
+      if (tick.delta > 0)
+        steps.push({ time: tick.time, budget: tick.budget, here: Array.from(this.values.subarray(28, 31)) });
     };
     const frames = seek ? [0, 6 * fps, 2 * fps, ...Array.from({ length: 4 * fps + 1 }, (_, i) => 2 * fps + i)] : null;
     for (const frame of frames ?? Array.from({ length: 6 * fps + 1 }, (_, i) => i)) {
@@ -644,7 +652,10 @@ test('ShipSplash with hullAt places the spray per film-clock tick, the same at 2
   assert.deepEqual(c.steps.slice(-a.steps.length), a.steps, 'a seek forward and back gives the played ticks');
   for (const s of a.steps) {
     const p = hullAt(s.time),
-      bow = [p.position[0] + Math.sin((78 * Math.PI) / 180) * 111, p.position[2] + Math.cos((78 * Math.PI) / 180) * 111];
+      bow = [
+        p.position[0] + Math.sin((78 * Math.PI) / 180) * 111,
+        p.position[2] + Math.cos((78 * Math.PI) / 180) * 111,
+      ];
     assert.ok(Math.abs(s.here[0] - bow[0]) < 1e-3 && Math.abs(s.here[2] - bow[1]) < 1e-3, `bow at ${s.time} s`);
   }
   // The bow re-enters once in 9 s faster than the threshold: one slam tick in 4 s at most, its burst in that tick's budget.
@@ -675,6 +686,9 @@ test("clock: 'surface' reads the Water's wave clock, so a seek of the sea seeks 
   // Frame deltas do not move it away from the sea, and a seek of the wakes themselves is refused.
   follow.advanceTime(1);
   assert.equal(follow.time, 3600);
-  assert.throws(() => follow.setTime(0), (e) => e.name === 'MargoError' && e.code === 'state');
+  assert.throws(
+    () => follow.setTime(0),
+    (e) => e.name === 'MargoError' && e.code === 'state',
+  );
   assert.throws(() => new ShipWakes({ surface: sea, clock: 'film' }), TypeError);
 });

@@ -43,8 +43,7 @@ export class TurbidVolume {
   constructor(options: TurbidVolumeOptions) {
     const o = options;
     if (!o || typeof o !== 'object') throw rangeError('TurbidVolume needs min, max and cells', 'geometry');
-    const vector = (v: readonly number[] | undefined) =>
-      !!v && v.length === 3 && Array.from(v).every(Number.isFinite);
+    const vector = (v: readonly number[] | undefined) => !!v && v.length === 3 && Array.from(v).every(Number.isFinite);
     if (!vector(o.min) || !vector(o.max) || o.max.some((v, i) => !(v > o.min[i]!)))
       throw rangeError('TurbidVolume min and max are finite corners with max above min on every axis', 'geometry');
     if (!vector(o.cells) || o.cells.some((n) => !Number.isInteger(n) || n < 1 || n > 512))
@@ -115,7 +114,8 @@ export class TurbidVolume {
     const dt = length / steps;
     for (let i = 0; i < steps; i++) {
       const t = (i + 0.5) * dt;
-      column += this.sample(origin[0] + direction[0] * t, origin[1] + direction[1] * t, origin[2] + direction[2] * t) * dt;
+      column +=
+        this.sample(origin[0] + direction[0] * t, origin[1] + direction[1] * t, origin[2] + direction[2] * t) * dt;
     }
     const a = this.options.absorption,
       b = this.options.scattering;

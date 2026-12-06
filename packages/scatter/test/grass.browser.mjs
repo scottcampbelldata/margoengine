@@ -89,9 +89,18 @@ await runSuite(
           yellow: hue(yellowing.image),
           turned: hue(turned.image),
         };
-        assert.ok(results.leaves.tips > results.leaves.base + 0.05, `brown tips redden: ${JSON.stringify(results.leaves)}`);
-        assert.ok(results.leaves.yellow > results.leaves.base + 0.05, `yellow leaves: ${JSON.stringify(results.leaves)}`);
-        assert.ok(Math.abs(results.leaves.turned - results.leaves.base) > 0.02, `hue turns: ${JSON.stringify(results.leaves)}`);
+        assert.ok(
+          results.leaves.tips > results.leaves.base + 0.05,
+          `brown tips redden: ${JSON.stringify(results.leaves)}`,
+        );
+        assert.ok(
+          results.leaves.yellow > results.leaves.base + 0.05,
+          `yellow leaves: ${JSON.stringify(results.leaves)}`,
+        );
+        assert.ok(
+          Math.abs(results.leaves.turned - results.leaves.base) > 0.02,
+          `hue turns: ${JSON.stringify(results.leaves)}`,
+        );
       }
       // 6. Clearings and clumps (plants round 1): instances thin around a boulder to none at its centre and gather in
       //    patches; the counts come from the distribute pass, so they hold on both shaders.

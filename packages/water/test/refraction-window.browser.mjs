@@ -72,7 +72,9 @@ try {
     };
     let edgeBed;
     window.windowTest = {
-      engine, water, frame,
+      engine,
+      water,
+      frame,
       async edge(color) {
         edgeBed?.dispose();
         water.options.sceneColor = () => post.sceneTexture;

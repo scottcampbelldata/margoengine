@@ -24,7 +24,13 @@ const W = 96,
     bounds: [-192, -192, 192, 192],
   };
 const STANDS = [
-  { species: 'norway-spruce', ages: [{ age: 'mature', share: 0.55, clumps: { size: 38, cover: 0.72 } }, { age: 'pole', share: 0.45, scale: [0.8, 1.25] }] },
+  {
+    species: 'norway-spruce',
+    ages: [
+      { age: 'mature', share: 0.55, clumps: { size: 38, cover: 0.72 } },
+      { age: 'pole', share: 0.45, scale: [0.8, 1.25] },
+    ],
+  },
   { species: 'silver-fir', ages: [{ age: 'mature', share: 1 }] },
 ];
 
@@ -48,7 +54,15 @@ function filmPlans(density, weighOf, candidatesAt) {
       opennessBands(data, openness, OPEN).maps.forEach((band, b) => {
         const count = Math.round(candidates * share);
         if (count < 1) return;
-        out.push({ species, age, open: OPEN[b], density: band, count, meshSeed: 300 + k * 7 + a, scatterSeed: 4471 + k * 131 + a * 17 + b * 7919 });
+        out.push({
+          species,
+          age,
+          open: OPEN[b],
+          density: band,
+          count,
+          meshSeed: 300 + k * 7 + a,
+          scatterSeed: 4471 + k * 131 + a * 17 + b * 7919,
+        });
       }),
     );
   });
@@ -65,7 +79,8 @@ test('the plans are the ones the film computed before the move: same bands, coun
   assert.equal(plans.length, oracle.length);
   plans.forEach((p, i) => {
     const o = oracle[i];
-    for (const key of ['species', 'age', 'open', 'count', 'meshSeed', 'scatterSeed']) assert.equal(p[key], o[key], `${i} ${key}`);
+    for (const key of ['species', 'age', 'open', 'count', 'meshSeed', 'scatterSeed'])
+      assert.equal(p[key], o[key], `${i} ${key}`);
     assert.deepEqual([...p.density], [...o.density], `${i}: density band`);
   });
 });
@@ -90,15 +105,29 @@ test("the Alps shares are the film's formula over the alps-subalpine graph", asy
     out = (name) => evaluateGraph(graph, name, tile);
   world[Symbol.dispose]?.();
   // The film's formula (5c61c9c2ca), cell by cell.
-  const o = Object.fromEntries(['spruce-band', 'high-band', 'larch-band', 'pine-band', 'warm-weight', 'cool-weight', 'mountain-pine'].map((n) => [n, out(n)]));
+  const o = Object.fromEntries(
+    ['spruce-band', 'high-band', 'larch-band', 'pine-band', 'warm-weight', 'cool-weight', 'mountain-pine'].map((n) => [
+      n,
+      out(n),
+    ]),
+  );
   let any = 0;
   for (let k = 0; k < 128 * 128; k++) {
     const w = (n) => o[n][k] / 255,
       cool = Math.max(0, (w('cool-weight') - 0.55) / 0.45),
-      RAW = [w('spruce-band') * (1 - 0.45 * cool), w('spruce-band') * 0.45 * cool, w('high-band'), w('larch-band') * w('warm-weight'), w('pine-band') * w('cool-weight'), w('mountain-pine')];
+      RAW = [
+        w('spruce-band') * (1 - 0.45 * cool),
+        w('spruce-band') * 0.45 * cool,
+        w('high-band'),
+        w('larch-band') * w('warm-weight'),
+        w('pine-band') * w('cool-weight'),
+        w('mountain-pine'),
+      ];
     let sum = 0;
     for (const r of RAW) sum += r;
-    ALPS_STAND_SPECIES.forEach((s, i) => assert.equal(shares[s][k], sum > 0 ? (255 * RAW[i]) / sum : 0, `${s} at ${k}`));
+    ALPS_STAND_SPECIES.forEach((s, i) =>
+      assert.equal(shares[s][k], sum > 0 ? (255 * RAW[i]) / sum : 0, `${s} at ${k}`),
+    );
     if (sum > 0) any++;
   }
   assert.ok(any > 1000, `${any} cells hold trees`);
@@ -106,28 +135,42 @@ test("the Alps shares are the film's formula over the alps-subalpine graph", asy
 
 test('a made-up forest with nothing of a film: trees where the cover is, the edge trees grown open', async () => {
   const shares = { 'norway-spruce': new Float64Array(W * W).fill(255) },
-    plans = await coniferStandPlans(cover, shares, [{ species: 'norway-spruce', ages: [{ age: 'mature', share: 1 }] }], {
-      candidates: 40000,
-    }),
+    plans = await coniferStandPlans(
+      cover,
+      shares,
+      [{ species: 'norway-spruce', ages: [{ age: 'mature', share: 1 }] }],
+      {
+        candidates: 40000,
+      },
+    ),
     area = [cover.bounds[2] - cover.bounds[0], cover.bounds[3] - cover.bounds[1]],
     at = (x, z) => cover.data[Math.floor((z + 192) / 4) * W + Math.floor((x + 192) / 4)];
-  assert.deepEqual(plans.map((p) => p.open), [0, 0.5, 1]);
-  const trees = plans.map((p) =>
-    scatterPlacements(
-      { count: p.count, area, center: [0, 0, 0], bounds: cover.bounds, seed: p.scatterSeed, scale: p.scale },
-      { densityMap: { data: p.density, width: W, height: W } },
-    ).transforms,
+  assert.deepEqual(
+    plans.map((p) => p.open),
+    [0, 0.5, 1],
+  );
+  const trees = plans.map(
+    (p) =>
+      scatterPlacements(
+        { count: p.count, area, center: [0, 0, 0], bounds: cover.bounds, seed: p.scatterSeed, scale: p.scale },
+        { densityMap: { data: p.density, width: W, height: W } },
+      ).transforms,
   );
   for (const t of trees)
-    for (let k = 0; k < t.length; k += 16) assert.ok(at(t[k + 12], t[k + 14]) > 0, `a tree off the cover at ${t[k + 12]}, ${t[k + 14]}`);
+    for (let k = 0; k < t.length; k += 16)
+      assert.ok(at(t[k + 12], t[k + 14]) > 0, `a tree off the cover at ${t[k + 12]}, ${t[k + 14]}`);
   // Open-grown trees stand at the forest edge and round the clearing; closed-stand trees deep inside.
   const meanEdge = (t) => {
     let d = 0;
-    for (let k = 0; k < t.length; k += 16) d += Math.min(t[k + 12] + 192 - 80, Math.abs(Math.hypot(t[k + 12] - 50, t[k + 14] - 0) - 32));
+    for (let k = 0; k < t.length; k += 16)
+      d += Math.min(t[k + 12] + 192 - 80, Math.abs(Math.hypot(t[k + 12] - 50, t[k + 14] - 0) - 32));
     return d / (t.length / 16);
   };
   assert.ok(trees[0].length > 0 && trees[2].length > 0);
-  assert.ok(meanEdge(trees[2]) < meanEdge(trees[0]), `open trees nearer the edges: ${meanEdge(trees[2])} against ${meanEdge(trees[0])}`);
+  assert.ok(
+    meanEdge(trees[2]) < meanEdge(trees[0]),
+    `open trees nearer the edges: ${meanEdge(trees[2])} against ${meanEdge(trees[0])}`,
+  );
   await assert.rejects(coniferStandPlans({ ...cover, width: 3 }, shares, [], { candidates: 1 }), RangeError);
 });
 
@@ -145,7 +188,8 @@ test('a stand near the line places on the CPU with the same options and reach as
   assert.equal(placed.exclusions, o.exclusions);
   const { transforms } = scatterPlacements(placed, { height: () => 0 });
   assert.ok(transforms.length > 0 && transforms.length % 16 === 0);
-  for (let i = 0; i < transforms.length; i += 16) assert.ok(Math.abs(transforms[i + 12]) >= 5 || Math.abs(transforms[i + 14]) >= 5, 'no tree inside the exclusion');
+  for (let i = 0; i < transforms.length; i += 16)
+    assert.ok(Math.abs(transforms[i + 12]) >= 5 || Math.abs(transforms[i + 14]) >= 5, 'no tree inside the exclusion');
   assert.throws(() => standPlacementOptions(o, 0), /reach must be above 0/);
 });
 
@@ -154,14 +198,22 @@ test('a stand near the line places on the CPU with the same options and reach as
 import { heroGeometryBytes, matrixQuaternion, spendNearestFirst } from '../dist/conifer-stands.js';
 test('a hero budget is spent nearest first and never exceeded', () => {
   let seed = 7;
-  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
   for (let round = 0; round < 50; round++) {
-    const items = Array.from({ length: 40 }, (_, i) => ({ nearest: random() * 30, size: Math.floor(random() * 1000), i })),
+    const items = Array.from({ length: 40 }, (_, i) => ({
+        nearest: random() * 30,
+        size: Math.floor(random() * 1000),
+        i,
+      })),
       budget = Math.floor(random() * 8000),
       costed = [],
       kept = spendNearestFirst(items, budget, (item) => (costed.push(item.nearest), { cost: item.size }));
     assert.ok(kept.reduce((s, k) => s + k.cost, 0) <= budget);
-    assert.deepEqual(costed, [...costed].sort((a, b) => a - b), 'costed nearest first');
+    assert.deepEqual(
+      costed,
+      [...costed].sort((a, b) => a - b),
+      'costed nearest first',
+    );
     // Nothing dropped would have fitted in what was left when it came.
     let spent = 0;
     for (const item of [...items].sort((a, b) => a.nearest - b.nearest)) {
@@ -176,11 +228,20 @@ test('a hero budget is spent nearest first and never exceeded', () => {
 });
 
 test('a hero is placed by its instance transform: the quaternion of a scaled rotation', () => {
-  const a = 1.1, sc = 1.3, c = Math.cos(a), s = Math.sin(a);
+  const a = 1.1,
+    sc = 1.3,
+    c = Math.cos(a),
+    s = Math.sin(a);
   // Column-major: a rotation by `a` about y, scaled by `sc`.
   const m = [c * sc, 0, -s * sc, 0, 0, sc, 0, 0, s * sc, 0, c * sc, 0, 4, 5, 6, 1];
   const q = matrixQuaternion(m, sc);
-  assert.ok(Math.abs(q[1] - Math.sin(a / 2)) < 1e-6 && Math.abs(q[3] - Math.cos(a / 2)) < 1e-6 && Math.abs(q[0]) < 1e-9 && Math.abs(q[2]) < 1e-9, `${q}`);
+  assert.ok(
+    Math.abs(q[1] - Math.sin(a / 2)) < 1e-6 &&
+      Math.abs(q[3] - Math.cos(a / 2)) < 1e-6 &&
+      Math.abs(q[0]) < 1e-9 &&
+      Math.abs(q[2]) < 1e-9,
+    `${q}`,
+  );
   const flip = matrixQuaternion([-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1], 1);
   assert.ok(Math.abs(Math.abs(flip[1]) - 1) < 1e-9, `${flip}`);
 });
@@ -188,16 +249,30 @@ test('a hero is placed by its instance transform: the quaternion of a scaled rot
 // Criterion 9: a hero placed by its mesh's position, rotation and scale stands where the old world-space copy of its
 // geometry did (the scatter's instance transform applied to every vertex), for the CPU placement's own transforms.
 test('a hero placed by position, quaternion and scale matches its instance transform', () => {
-  const { transforms } = scatterPlacements({ count: 200, area: [100, 100], seed: 5, scale: [0.7, 1.3], alignToGround: 0.6 }, { height: (x, z) => 0.3 * x + 0.1 * z });
+  const { transforms } = scatterPlacements(
+    { count: 200, area: [100, 100], seed: 5, scale: [0.7, 1.3], alignToGround: 0.6 },
+    { height: (x, z) => 0.3 * x + 0.1 * z },
+  );
   const rotate = ([x, y, z, w], [a, b, c]) => {
-    const tx = 2 * (y * c - z * b), ty = 2 * (z * a - x * c), tz = 2 * (x * b - y * a);
+    const tx = 2 * (y * c - z * b),
+      ty = 2 * (z * a - x * c),
+      tz = 2 * (x * b - y * a);
     return [a + w * tx + y * tz - z * ty, b + w * ty + z * tx - x * tz, c + w * tz + x * ty - y * tx];
   };
   for (let k = 0; k < transforms.length; k += 16 * 20) {
-    const m = transforms.subarray(k, k + 16), sc = Math.hypot(m[0], m[1], m[2]), q = matrixQuaternion(m, sc);
-    for (const v of [[1, 0, 0], [0, 2, 0], [0.3, -0.4, 1.5]]) {
+    const m = transforms.subarray(k, k + 16),
+      sc = Math.hypot(m[0], m[1], m[2]),
+      q = matrixQuaternion(m, sc);
+    for (const v of [
+      [1, 0, 0],
+      [0, 2, 0],
+      [0.3, -0.4, 1.5],
+    ]) {
       const byMatrix = [0, 1, 2].map((i) => m[i] * v[0] + m[4 + i] * v[1] + m[8 + i] * v[2] + m[12 + i]),
-        byMesh = rotate(q, v.map((c) => c * sc)).map((c, i) => c + m[12 + i]);
+        byMesh = rotate(
+          q,
+          v.map((c) => c * sc),
+        ).map((c, i) => c + m[12 + i]);
       for (let i = 0; i < 3; i++) assert.ok(Math.abs(byMatrix[i] - byMesh[i]) < 1e-4, `${byMatrix} vs ${byMesh}`);
     }
   }

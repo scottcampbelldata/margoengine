@@ -78,7 +78,10 @@ export class MarineSnow {
         !(l.density >= 0 && l.density <= 100000) ||
         !(l.sinking >= 0 && l.sinking <= 1000)
       )
-        throw rangeError('A MarineSnow layer has diameter 0.1..50 mm, density 0..100000 per m^3, sinking 0..1000 m/day', 'geometry');
+        throw rangeError(
+          'A MarineSnow layer has diameter 0.1..50 mm, density 0..100000 per m^3, sinking 0..1000 m/day',
+          'geometry',
+        );
     const c = o.current;
     if (c !== undefined && (c.length !== 2 || !c.every((v) => v >= -5 && v <= 5)))
       throw rangeError('MarineSnow current is [x, z] in -5..5 m/s', 'geometry');
@@ -89,7 +92,8 @@ export class MarineSnow {
       ['swayPeriod', 0.1, 1000],
     ] as const) {
       const v = o[name];
-      if (v !== undefined && !(v >= lo && v <= hi)) throw rangeError(`MarineSnow ${name} must be in ${lo}..${hi}`, 'geometry');
+      if (v !== undefined && !(v >= lo && v <= hi))
+        throw rangeError(`MarineSnow ${name} must be in ${lo}..${hi}`, 'geometry');
     }
   }
 
@@ -120,7 +124,11 @@ export class MarineSnow {
         0.2 + 0.6 * unit(h1) + sway * Math.sin(phase * 0.71 + 1.3),
         0.2 + 0.6 * unit(h2) + sway * Math.cos(phase * 0.83),
       ];
-    return [s * (cell[0] + off[0]!) + dx * time, s * (cell[1] + off[1]!) - w * time, s * (cell[2] + off[2]!) + dz * time];
+    return [
+      s * (cell[0] + off[0]!) + dx * time,
+      s * (cell[1] + off[1]!) - w * time,
+      s * (cell[2] + off[2]!) + dz * time,
+    ];
   }
 }
 

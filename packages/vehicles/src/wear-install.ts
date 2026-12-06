@@ -12,7 +12,15 @@ import { MargoError } from '@margoengine/math/errors';
 import { WEAR_SCANS, wearLayers, type WearScanMaps, type WearSubstrate } from './wear.js';
 
 const HELP = 'See https://margoengine.com/errors#vehicle-wear';
-const SUBSTRATES: readonly WearSubstrate[] = ['painted-wood', 'painted-steel', 'bare-iron', 'canvas', 'glass', 'brass', 'rubber'];
+const SUBSTRATES: readonly WearSubstrate[] = [
+  'painted-wood',
+  'painted-steel',
+  'bare-iron',
+  'canvas',
+  'glass',
+  'brass',
+  'rubber',
+];
 
 /** Loads one scanned set (`polyhaven:<id>`, as `WEAR_SCANS` names them) as repeating textures. */
 export type WearScanSource = (scan: string, signal?: AbortSignal) => Promise<WearScanMaps<Texture>>;
@@ -38,7 +46,11 @@ export interface WearInstallation {
 /** The scan ids one substrate's layers show: grime and soot share one scan, so a substrate needs at most three sets. */
 export function wearScanIds(substrate: WearSubstrate): { grime: string; wear: string; soot: string; fade: string } {
   const wear =
-    substrate === 'painted-wood' ? WEAR_SCANS['wear:wood'] : substrate === 'canvas' ? WEAR_SCANS['wear:canvas'] : WEAR_SCANS['wear:metal'];
+    substrate === 'painted-wood'
+      ? WEAR_SCANS['wear:wood']
+      : substrate === 'canvas'
+        ? WEAR_SCANS['wear:canvas']
+        : WEAR_SCANS['wear:metal'];
   return { grime: WEAR_SCANS.grime, wear, soot: WEAR_SCANS.soot, fade: WEAR_SCANS.fade };
 }
 
@@ -48,11 +60,16 @@ export function wearScanIds(substrate: WearSubstrate): { grime: string; wear: st
  * @throws MargoError when a material has no substrate, or a scan does not load; AbortError on `signal`.
  */
 export async function installWear(model: WearModel, options: InstallWearOptions): Promise<WearInstallation> {
-  if (!model || !Array.isArray(model.primitives)) throw new TypeError('installWear needs a loaded glTF PBR model; pass the model gltf/pbr loaded');
-  if (!options || typeof options.scans !== 'function') throw new TypeError('installWear needs scans: (id) => Promise<{ map, normalMap, heightMap }>; pass polyHavenScans(...)');
+  if (!model || !Array.isArray(model.primitives))
+    throw new TypeError('installWear needs a loaded glTF PBR model; pass the model gltf/pbr loaded');
+  if (!options || typeof options.scans !== 'function')
+    throw new TypeError(
+      'installWear needs scans: (id) => Promise<{ map, normalMap, heightMap }>; pass polyHavenScans(...)',
+    );
   const { signal } = options,
     tiling = options.tiling ?? 0.5;
-  if (!(tiling > 0 && Number.isFinite(tiling))) throw new RangeError('installWear tiling must be above 0; pass repeats per metre such as 0.5');
+  if (!(tiling > 0 && Number.isFinite(tiling)))
+    throw new RangeError('installWear tiling must be above 0; pass repeats per metre such as 0.5');
   signal?.throwIfAborted();
   const records = [...new Set(model.primitives.map((p) => p.material))];
   const substrates = records.map((record) => {
@@ -79,15 +96,26 @@ export async function installWear(model: WearModel, options: InstallWearOptions)
     const r = settled[k];
     if (r.status === 'rejected') {
       if ((r.reason as Error)?.name === 'AbortError') throw r.reason;
-      throw new MargoError('unsupported', `Wear scan ${id} did not load: ${(r.reason as Error)?.message ?? r.reason}. ${HELP}`);
+      throw new MargoError(
+        'unsupported',
+        `Wear scan ${id} did not load: ${(r.reason as Error)?.message ?? r.reason}. ${HELP}`,
+      );
     }
-    if (!r.value?.map) throw new MargoError('unsupported', `Wear scan ${id} has no colour map; the layers need its map, normalMap and heightMap. ${HELP}`);
+    if (!r.value?.map)
+      throw new MargoError(
+        'unsupported',
+        `Wear scan ${id} has no colour map; the layers need its map, normalMap and heightMap. ${HELP}`,
+      );
     loaded.set(id, r.value);
   });
   signal?.throwIfAborted();
   const count: Partial<Record<WearSubstrate, number>> = {};
   // Only map, normal and height: grime and soot share their scan, so four layers read 8 textures, within layered()'s 9.
-  const pick = (m: WearScanMaps<Texture>): WearScanMaps<Texture> => ({ map: m.map, normalMap: m.normalMap, heightMap: m.heightMap });
+  const pick = (m: WearScanMaps<Texture>): WearScanMaps<Texture> => ({
+    map: m.map,
+    normalMap: m.normalMap,
+    heightMap: m.heightMap,
+  });
   const entries = records.map((record, i) => {
     const s = substrates[i],
       set = ids[i];
@@ -120,16 +148,30 @@ export interface PolyHavenScanOptions {
  * `<id>_nor_gl_<size>.jpg` (OpenGL tangent normals) and `<id>_disp_<size>.jpg` (height), all repeating. `folder(id)`
  * gives each scan's folder URL (the library keeps them under its subjects' `textures/<id>/`).
  */
-export function polyHavenScans(folder: (id: string) => string | URL, options: PolyHavenScanOptions = {}): WearScanSource {
-  if (typeof folder !== 'function') throw new TypeError("polyHavenScans needs folder: (id) => the scan's folder URL; pass one");
+export function polyHavenScans(
+  folder: (id: string) => string | URL,
+  options: PolyHavenScanOptions = {},
+): WearScanSource {
+  if (typeof folder !== 'function')
+    throw new TypeError("polyHavenScans needs folder: (id) => the scan's folder URL; pass one");
   const size = options.size ?? '2k';
   return async (scan, signal) => {
     const id = /^polyhaven:([a-z0-9_]+)$/.exec(scan)?.[1];
     if (!id) throw new MargoError('unsupported', `Wear scan ${scan} is not a Poly Haven id (polyhaven:<id>). ${HELP}`);
     const base = String(folder(id)).replace(/\/?$/, '/'),
       get = (kind: string, colorSpace: 'srgb' | 'linear') =>
-        loadTexture(`${base}${id}_${kind}_${size}.jpg`, { signal, colorSpace, wrapS: 'repeat', wrapT: 'repeat', ...(options.fetch ? { fetch: options.fetch } : {}) });
-    const [map, normalMap, heightMap] = await Promise.all([get('diff', 'srgb'), get('nor_gl', 'linear'), get('disp', 'linear')]);
+        loadTexture(`${base}${id}_${kind}_${size}.jpg`, {
+          signal,
+          colorSpace,
+          wrapS: 'repeat',
+          wrapT: 'repeat',
+          ...(options.fetch ? { fetch: options.fetch } : {}),
+        });
+    const [map, normalMap, heightMap] = await Promise.all([
+      get('diff', 'srgb'),
+      get('nor_gl', 'linear'),
+      get('disp', 'linear'),
+    ]);
     return { map, normalMap, heightMap };
   };
 }

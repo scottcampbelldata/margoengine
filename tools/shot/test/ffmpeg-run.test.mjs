@@ -16,7 +16,13 @@ test('an encode reports progress well inside the runner quiet limit', () => {
 test('progressReader logs advancing frames at most once per interval, and nothing when frames stop', () => {
   let clock = 0;
   const lines = [],
-    read = progressReader({ label: 'encode film.mp4', total: 1000, every: 100, log: (l) => lines.push(l), now: () => clock });
+    read = progressReader({
+      label: 'encode film.mp4',
+      total: 1000,
+      every: 100,
+      log: (l) => lines.push(l),
+      now: () => clock,
+    });
   read('frame=10\nfps=3.0\nprogress=continue\n');
   assert.deepEqual(lines, ['encode film.mp4: frame 10 of 1000 (1.0 %)']);
   clock = 50;
@@ -41,7 +47,22 @@ test('runFfmpeg reports ffmpeg frames from piped and file-fed encodes', async ()
       out = join(dir, 'piped.mkv');
     await runFfmpeg(
       ffmpeg,
-      ['-hide_banner', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '64x48', '-r', '24', '-i', '-', '-c:v', 'ffv1', out],
+      [
+        '-hide_banner',
+        '-f',
+        'rawvideo',
+        '-pix_fmt',
+        'rgb24',
+        '-s',
+        '64x48',
+        '-r',
+        '24',
+        '-i',
+        '-',
+        '-c:v',
+        'ffv1',
+        out,
+      ],
       Array.from({ length: frames }, (_, i) => Buffer.alloc(size, i)),
       { timeout: 60_000, progress: { label: 'encode piped', total: frames, every: 0, log: (l) => piped.push(l) } },
     );

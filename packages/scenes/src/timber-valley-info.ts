@@ -53,7 +53,8 @@ export const timberValleyInfo: SceneInfo = {
     standSeed: {
       default: 0,
       range: [0, 4294967295],
-      about: 'restocks the forest on the same valley: 1 or more reseeds where trees stand and their meshes; 0 the valley own',
+      about:
+        'restocks the forest on the same valley: 1 or more reseeds where trees stand and their meshes; 0 the valley own',
     },
   },
   presets: {

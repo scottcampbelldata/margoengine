@@ -16,11 +16,20 @@ test('forb: every species builds valid parts in three rings, lighter further out
     assert.equal(plant.parts[0].name, 'foliage');
     for (const part of plant.parts) {
       const triangles = part.rings.map((g) => g.indices.length / 3);
-      assert.ok(triangles[0] >= triangles[1] && triangles[1] >= triangles[2] && triangles[2] > 0, `${species} ${part.name}: ${triangles}`);
+      assert.ok(
+        triangles[0] >= triangles[1] && triangles[1] >= triangles[2] && triangles[2] > 0,
+        `${species} ${part.name}: ${triangles}`,
+      );
       for (const g of part.rings) {
         const vertices = g.positions.length / 3;
-        assert.ok(g.positions.every(Number.isFinite) && g.normals.every(Number.isFinite), `${species} ${part.name} finite`);
-        assert.ok(g.indices.every((i) => i < vertices), `${species} ${part.name} indices in range`);
+        assert.ok(
+          g.positions.every(Number.isFinite) && g.normals.every(Number.isFinite),
+          `${species} ${part.name} finite`,
+        );
+        assert.ok(
+          g.indices.every((i) => i < vertices),
+          `${species} ${part.name} indices in range`,
+        );
         for (let i = 0; i < g.positions.length; i += 3) {
           assert.ok(Math.hypot(g.positions[i], g.positions[i + 1], g.positions[i + 2]) <= plant.reach + 1e-6);
           assert.ok(g.positions[i + 1] <= plant.top + 1e-6 && g.positions[i + 1] >= -0.02);
@@ -74,7 +83,10 @@ test('FORB_COLORS: the measured FReD spectra integrated under a 6504 K black bod
   }
   // Each part takes its colour: arnica's rays yellow, gentian blue over red, campion pink.
   const arnica = forb('arnica');
-  assert.deepEqual(arnica.parts.map((p) => p.name), ['foliage', 'petals', 'centres']);
+  assert.deepEqual(
+    arnica.parts.map((p) => p.name),
+    ['foliage', 'petals', 'centres'],
+  );
   assert.deepEqual(arnica.parts[1].color, FORB_COLORS.arnicaRay);
   assert.ok(forb('gentian').parts[1].color[2] > 1.5 * forb('gentian').parts[1].color[0]);
 });
@@ -129,6 +141,9 @@ test('forb heads nod and stand up from the stem; cushions are lumpy mounds; the 
   assert.ok(lumpy > 0.03, `campion: the cushion is lumpy (${lumpy.toFixed(3)})`);
   for (const species of ['arnica', 'aster', 'bistort', 'gentian', 'campion']) {
     const petals = forb(species, { seed: 4 }).parts.find((p) => p.name === 'petals').rings;
-    assert.ok(area(petals[2]) > 0.9 * area(petals[0]), `${species}: far ring keeps the area seen from above (${area(petals[2])} of ${area(petals[0])})`);
+    assert.ok(
+      area(petals[2]) > 0.9 * area(petals[0]),
+      `${species}: far ring keeps the area seen from above (${area(petals[2])} of ${area(petals[0])})`,
+    );
   }
 });

@@ -28,7 +28,10 @@ test("a contact takes away only the light's direct share: none on a face turned 
   assert.equal(CONTACT_CLEAR_SHARE, 0.85);
   assert.equal(contactLightShare(5, -0.5), 0);
   // It falls as the ambient rises.
-  assert.ok(contactLightShare(5, 0.5, 0.1) > contactLightShare(5, 0.5, 1) && contactLightShare(5, 0.5, 1) > contactLightShare(5, 0.5, 10));
+  assert.ok(
+    contactLightShare(5, 0.5, 0.1) > contactLightShare(5, 0.5, 1) &&
+      contactLightShare(5, 0.5, 1) > contactLightShare(5, 0.5, 10),
+  );
   for (const ambient of [-1, Number.NaN, Infinity]) assert.throws(() => new ContactShadows({ ambient }), RangeError);
   assert.doesNotThrow(() => new ContactShadows({ ambient: () => 0.4 }));
 });

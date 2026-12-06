@@ -103,8 +103,15 @@ function posedCull(code: string): string {
       'let q=round((normal.xz*0.5+0.5)*4095.0);\n var instance=Instance(vec4f(p,scale*shrink),vec4f(angle,q.x+q.y*4096.0,0,0));',
       'let up=normalize(posed.yzw);let q=round((up.xz*0.5+0.5)*4095.0);\n var instance=Instance(vec4f(p,scale*shrink),vec4f(angle,(q.x+q.y*4096.0)*select(1.0,-1.0,up.y<0.0),0,0));',
     );
-  if (!out.includes('poses[i]') || !out.includes('vec3f(world.x,posed.x,world.y)') || !out.includes('normalize(posed.yzw)'))
-    throw new MargoError('failed', 'The posed scatter tiles shader lost a pose term; update posedCull to the record cull');
+  if (
+    !out.includes('poses[i]') ||
+    !out.includes('vec3f(world.x,posed.x,world.y)') ||
+    !out.includes('normalize(posed.yzw)')
+  )
+    throw new MargoError(
+      'failed',
+      'The posed scatter tiles shader lost a pose term; update posedCull to the record cull',
+    );
   return out;
 }
 
@@ -206,7 +213,8 @@ export class ScatterTiles extends Scatter {
     if (share !== undefined && (!(share instanceof ScatterTiles) || share.#leader))
       throw new TypeError('ScatterTiles share must be another ScatterTiles that does not share one itself');
     if (posed !== false && posed !== true) throw new TypeError('ScatterTiles posed must be true or false');
-    if (posed && share) throw new TypeError('ScatterTiles posed takes no share: a sharing mesh draws its leader\'s poses');
+    if (posed && share)
+      throw new TypeError("ScatterTiles posed takes no share: a sharing mesh draws its leader's poses");
     super(geometry, {
       ...input,
       // A sharing mesh draws its leader's instances, so a posed leader's sharers swing to the poses' up as well.

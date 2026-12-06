@@ -6,7 +6,12 @@ import { checkBake } from '../tools/shot/bake.mjs';
 
 test('checkBake takes files the manifest names and refuses a path, a missing file or a shape it cannot read', () => {
   const files = { 'station-Hall.mglm': 'AAAA', 'train-CarA_Body.mglm': 'BBBB' };
-  const manifest = { entries: [{ model: 'station', file: 'station-Hall.mglm' }, { model: 'train', file: 'train-CarA_Body.mglm' }] };
+  const manifest = {
+    entries: [
+      { model: 'station', file: 'station-Hall.mglm' },
+      { model: 'train', file: 'train-CarA_Body.mglm' },
+    ],
+  };
   assert.equal(checkBake({ files, manifest }).length, 2);
   assert.throws(() => checkBake({ files: { '../x.mglm': 'A' }, manifest: { entries: [] } }), /plain file name/);
   assert.throws(() => checkBake({ files: { 'manifest.json': 'A' }, manifest: { entries: [] } }), /plain file name/);

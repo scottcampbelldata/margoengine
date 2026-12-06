@@ -22,7 +22,8 @@ export function engineRegistry<V>(key: symbol): WeakMap<object, V> {
 export function engineFunction<F extends (...args: never[]) => unknown>(key: symbol, fn: F): F {
   const mine = owned.get(key);
   if (mine === fn) return fn;
-  if (mine !== undefined || Object.getOwnPropertyDescriptor(globalThis, key)) throw Error('Forged engine verifier ' + key.description);
+  if (mine !== undefined || Object.getOwnPropertyDescriptor(globalThis, key))
+    throw Error('Forged engine verifier ' + key.description);
   Object.defineProperty(globalThis, key, { value: Object.freeze(fn) });
   owned.set(key, fn);
   return fn;

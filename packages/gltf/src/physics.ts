@@ -212,7 +212,6 @@ const invalid = (what: string) =>
 // The defaults of the extension's schema.
 const shapeDefaults = { box: [1, 1, 1], sphere: 0.5, height: 0.5, radius: 0.25 };
 
-
 function localMatrix(node: NodeDoc): Matrix {
   if (node.matrix) return Float64Array.from(node.matrix);
   return composeMatrix(
@@ -501,7 +500,8 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
   if (!options.physics) await World.load();
   const doc = model.asset.doc as GLTFDocument & Record<string, any>;
   const nodes = (doc.nodes ?? []) as NodeDoc[];
-  const metadata = (doc.extras as { margo?: { granular?: unknown; clay?: unknown; wrappedRope?: unknown } } | undefined)?.margo;
+  const metadata = (doc.extras as { margo?: { granular?: unknown; clay?: unknown; wrappedRope?: unknown } } | undefined)
+    ?.margo;
   const granularData = metadata?.granular;
   const clayData = metadata?.clay;
   const ropeData = metadata?.wrappedRope;
@@ -511,34 +511,54 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
     throw invalid('extras.margo.wrappedRope needs its own rigid world without granular metadata');
   if (clayData !== undefined && (options.physics || granularData !== undefined || ropeData !== undefined))
     throw invalid('extras.margo.clay needs its own rigid world without granular or wrapped rope metadata');
-  const colliderMetadata = nodes.map(node => node.extensions?.KHR_physics_rigid_bodies?.collider?.extras?.margo);
+  const colliderMetadata = nodes.map((node) => node.extensions?.KHR_physics_rigid_bodies?.collider?.extras?.margo);
   const authoredMeshes = colliderMetadata.map((margo, i) => {
     const meshes = margo?.convexParts;
     if (meshes === undefined) return undefined;
     const geometry = nodes[i].extensions?.KHR_physics_rigid_bodies?.collider?.geometry;
-    if (margo?.decomposition !== true || !geometry || geometry.mesh === undefined || geometry.mesh !== nodes[i].mesh ||
-        geometry.shape !== undefined || geometry.node !== undefined || geometry.convexHull ||
-        !Array.isArray(meshes) || !meshes.length || meshes.length > 1024 || new Set(meshes).size !== meshes.length ||
-        meshes.some(mesh => !Number.isSafeInteger(mesh) || mesh < 0 || mesh === geometry.mesh || !doc.meshes?.[mesh]))
-      throw invalid('extras.margo.convexParts needs 1 to 1024 distinct cell meshes and an own-mesh decomposition collider');
+    if (
+      margo?.decomposition !== true ||
+      !geometry ||
+      geometry.mesh === undefined ||
+      geometry.mesh !== nodes[i].mesh ||
+      geometry.shape !== undefined ||
+      geometry.node !== undefined ||
+      geometry.convexHull ||
+      !Array.isArray(meshes) ||
+      !meshes.length ||
+      meshes.length > 1024 ||
+      new Set(meshes).size !== meshes.length ||
+      meshes.some((mesh) => !Number.isSafeInteger(mesh) || mesh < 0 || mesh === geometry.mesh || !doc.meshes?.[mesh])
+    )
+      throw invalid(
+        'extras.margo.convexParts needs 1 to 1024 distinct cell meshes and an own-mesh decomposition collider',
+      );
     return meshes as number[];
   });
   // The approximate and authored paths load only the implementation each model needs.
-  const wantsSplit = colliderMetadata.some(margo => margo?.decomposition === true && margo.convexParts === undefined);
+  const wantsSplit = colliderMetadata.some((margo) => margo?.decomposition === true && margo.convexParts === undefined);
   const decompose = wantsSplit ? (await import('@margoengine/physics/decomposition')).convexDecomposition : null;
   const authoredParts = authoredMeshes.some(Boolean)
-    ? (await import('./authored-convex-parts.js')).authoredConvexParts : null;
+    ? (await import('./authored-convex-parts.js')).authoredConvexParts
+    : null;
   const granularModule = granularData === undefined ? undefined : await import('./granular-physics.js');
-  const granular = granularModule && await granularModule.prepareGranularPhysics(model, granularData);
+  const granular = granularModule && (await granularModule.prepareGranularPhysics(model, granularData));
   const clayModule = clayData === undefined ? undefined : await import('./clay-physics.js');
   const clay = clayModule?.prepareClayPhysics(model, clayData);
   const ropeModule = ropeData === undefined ? undefined : await import('./wrapped-rope-physics.js');
   const rope = ropeModule?.prepareWrappedRope(ropeData, doc.nodes?.length ?? 0);
   const own = !options.physics,
-    committedPoses = nodes.some((node) => node.extensions?.KHR_physics_rigid_bodies?.motion?.extras?.margo?.ccdEveryStep === true),
-    physics = options.physics ?? (granular || clay || rope
-      ? new World(null, { fixedTimestep: granular?.fixedTimestep ?? clay?.fixedTimestep ?? 1/60, interpolate: false })
-      : scope.run(() => World.attach(engine, { interpolate: !committedPoses }))),
+    committedPoses = nodes.some(
+      (node) => node.extensions?.KHR_physics_rigid_bodies?.motion?.extras?.margo?.ccdEveryStep === true,
+    ),
+    physics =
+      options.physics ??
+      (granular || clay || rope
+        ? new World(null, {
+            fixedTimestep: granular?.fixedTimestep ?? clay?.fixedTimestep ?? 1 / 60,
+            interpolate: false,
+          })
+        : scope.run(() => World.attach(engine, { interpolate: !committedPoses }))),
     root = ((doc.extensions as any)?.KHR_physics_rigid_bodies ?? {}) as {
       physicsMaterials?: Material[];
       collisionFilters?: Filter[];
@@ -681,8 +701,10 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
       { position, rotation, scale } = split(relative(world(part.base), world(nodeIndex))),
       size = scale.map(Math.abs) as Vec3;
     part.size = size;
-    if (part.convexParts && (scale.some(value => !(value > 0)) ||
-        split(world(nodeIndex)).scale.some(value => !(value > 0))))
+    if (
+      part.convexParts &&
+      (scale.some((value) => !(value > 0)) || split(world(nodeIndex)).scale.some((value) => !(value > 0)))
+    )
       throw invalid('extras.margo.convexParts requires a positive, nonzero scale');
     if (size.some((s) => s === 0)) return undefined;
     if ((geometry.shape === undefined) === (geometry.node === undefined && geometry.mesh === undefined))
@@ -698,13 +720,14 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
       const { points, indices } = triangles(geometry, size);
       if (!points.length && !part.convexParts) return undefined;
       if (part.convexParts)
-        collider = authoredParts!({ points, indices }, part.convexParts.map(mesh => triangles({ mesh }, size)));
-      else if (geometry.convexHull)
-        collider = { shape: 'convexHull', points: Float32Array.from(points) };
+        collider = authoredParts!(
+          { points, indices },
+          part.convexParts.map((mesh) => triangles({ mesh }, size)),
+        );
+      else if (geometry.convexHull) collider = { shape: 'convexHull', points: Float32Array.from(points) };
       else if (part.decompose && decompose)
         collider = decompose({ vertices: Float32Array.from(points), indices: Uint32Array.from(indices) });
-      else
-        collider = { shape: 'trimesh', vertices: Float32Array.from(points), indices: Uint32Array.from(indices) };
+      else collider = { shape: 'trimesh', vertices: Float32Array.from(points), indices: Uint32Array.from(indices) };
     }
     const own = collider as { offset?: Vec3; rotation?: Quat };
     return {
@@ -732,7 +755,12 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
   // Every collider and trigger, by the node whose body carries it.
   const parts = new Map<number, Part[]>(),
     triggerOf = new Map<number, number>();
-  const attach = (node: number, geometry: Geometry | undefined, extra: object, authored?: Pick<Part, 'decompose' | 'convexParts'>) => {
+  const attach = (
+    node: number,
+    geometry: Geometry | undefined,
+    extra: object,
+    authored?: Pick<Part, 'decompose' | 'convexParts'>,
+  ) => {
     if (!geometry) throw invalid('KHR_physics_rigid_bodies geometry');
     const owner = carrier(node),
       base = owner >= 0 ? owner : node;
@@ -795,8 +823,13 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
     });
     const part = present[0]?.part;
     if (
-      type === 'dynamic' && mesh && !follows && present.length === 1 && part?.node === i &&
-      part.geometry.mesh === nodes[i].mesh && (part.geometry.convexHull || part.decompose) &&
+      type === 'dynamic' &&
+      mesh &&
+      !follows &&
+      present.length === 1 &&
+      part?.node === i &&
+      part.geometry.mesh === nodes[i].mesh &&
+      (part.geometry.convexHull || part.decompose) &&
       data(i)?.collider?.collisionFilter === undefined
     ) {
       const { scale } = split(world(i));
@@ -886,10 +919,17 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
     if (granular && granularModule) {
       const driver = granularModule.coupleGranularPhysics(model.name, physics, bodies, granular);
       scope.run(() => engine.use(driver));
-      stopCoupledSolver = () => { scope.run(() => engine.removePlugin(driver.name)); };
+      stopCoupledSolver = () => {
+        scope.run(() => engine.removePlugin(driver.name));
+      };
     }
     if (clay && clayModule) {
-      const { bed, clay: soil, sound, driver } = await clayModule.coupleClayPhysics(model.name, physics, bodies, clay, options.signal);
+      const {
+        bed,
+        clay: soil,
+        sound,
+        driver,
+      } = await clayModule.coupleClayPhysics(model.name, physics, bodies, clay, options.signal);
       clayWorld = { bed, soil };
       claySound = sound;
       scope.run(() => engine.use(driver));
@@ -899,13 +939,23 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
         activeContactSound.set(engine, active);
         removers.push(() => active.delete(sound));
       }
-      stopCoupledSolver = () => { scope.run(() => engine.removePlugin(driver.name)); };
+      stopCoupledSolver = () => {
+        scope.run(() => engine.removePlugin(driver.name));
+      };
     }
     if (rope && ropeModule) {
-      const coupled = ropeModule.coupleWrappedRope(model.name, physics, bodies, rope, node => split(world(node)).scale);
+      const coupled = ropeModule.coupleWrappedRope(
+        model.name,
+        physics,
+        bodies,
+        rope,
+        (node) => split(world(node)).scale,
+      );
       wrappedRope = coupled.rope;
       scope.run(() => engine.use(coupled.driver));
-      stopCoupledSolver = () => { scope.run(() => engine.removePlugin(coupled.driver.name)); };
+      stopCoupledSolver = () => {
+        scope.run(() => engine.removePlugin(coupled.driver.name));
+      };
     }
   } catch (error) {
     dispose();
@@ -1029,4 +1079,12 @@ export async function applyGLTFPhysics(model: PBRModel, options: GLTFPhysicsOpti
 }
 export { bindGLTFCollisionSurfaces, type GLTFCollisionSurfaces } from './collision-surfaces.js';
 export { placeGLTFOnSupport, verifyGLTFSupport, type GLTFSupportOptions } from './support-placement.js';
-export { verifyGLTFSceneContacts, auditGLTFSceneContacts, terrainContactRegion, tagMeshContact, deriveSceneContacts, type SceneContactMiss, type MeshContactOptions } from '../../shared/scene-contacts.js';
+export {
+  verifyGLTFSceneContacts,
+  auditGLTFSceneContacts,
+  terrainContactRegion,
+  tagMeshContact,
+  deriveSceneContacts,
+  type SceneContactMiss,
+  type MeshContactOptions,
+} from '../../shared/scene-contacts.js';

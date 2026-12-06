@@ -1527,7 +1527,11 @@ function rebuild(entries, compare) {
  */
 export function whereToolchain(entries, { pinned = pinnedToolchain, build = rebuild, log } = {}) {
   const { channel, reason } = pinned();
-  if (!channel) return notRun(`wasm blueprints not rebuilt: ${reason}; install the pinned Rust toolchain to prove them here`, log ? { log } : {});
+  if (!channel)
+    return notRun(
+      `wasm blueprints not rebuilt: ${reason}; install the pinned Rust toolchain to prove them here`,
+      log ? { log } : {},
+    );
   build(entries, true);
   return 0;
 }

@@ -262,7 +262,10 @@ export function crownLightStage(code: string, location: number, slot: number, ba
         '@location(3) material:vec4f',
         `@location(3) material:vec4f,@location(${location}) crownOut:vec3f,@location(${location + 1}) @interpolate(flat) crownCard:vec4f,@location(${location + 2}) crownAt:vec3f,@location(${location + 3}) @interpolate(flat) crownTurn:vec4f`,
       )
-      .replace(/material:array<vec4f,(\d+)>/, (_, n: string) => `material:array<vec4f,${Math.max(Number(n), slot + 2)}>`) +
+      .replace(
+        /material:array<vec4f,(\d+)>/,
+        (_, n: string) => `material:array<vec4f,${Math.max(Number(n), slot + 2)}>`,
+      ) +
     code.slice(start, at).replace(end, line + 'return o;\n}') +
     code
       .slice(at)

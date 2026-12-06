@@ -10,8 +10,20 @@ import { lumaFolder, lumaStats } from '../tools/shot/luma.mjs';
 
 test('lumaStats measures mean, percentiles, crushed and clipped pixels', () => {
   // 10 pixels: 2 black, 3 mid grey (128), 4 light grey (200), 1 white.
-  const px = [...Array(2).fill([0, 0, 0, 255]), ...Array(3).fill([128, 128, 128, 255]), ...Array(4).fill([200, 200, 200, 255]), [255, 255, 255, 255]].flat();
-  assert.deepEqual(lumaStats(new Uint8Array(px)), { mean: 0.564, p5: 0, p50: 0.502, p95: 1, crushed: 0.2, clipped: 0.1 });
+  const px = [
+    ...Array(2).fill([0, 0, 0, 255]),
+    ...Array(3).fill([128, 128, 128, 255]),
+    ...Array(4).fill([200, 200, 200, 255]),
+    [255, 255, 255, 255],
+  ].flat();
+  assert.deepEqual(lumaStats(new Uint8Array(px)), {
+    mean: 0.564,
+    p5: 0,
+    p50: 0.502,
+    p95: 1,
+    crushed: 0.2,
+    clipped: 0.1,
+  });
 });
 
 test('lumaFolder decodes the PNGs it is asked for and writes luma.json', async () => {

@@ -42,22 +42,37 @@ function school(n, fidelity, { length = 42, width = 24, seconds = 300, settle = 
   };
   const r0 = Math.sqrt(n) * BL;
   for (let i = 0; i < n; i++) {
-    const r = r0 * Math.sqrt(rnd()), t = 2 * Math.PI * rnd(), h = 2 * Math.PI * rnd();
+    const r = r0 * Math.sqrt(rnd()),
+      t = 2 * Math.PI * rnd(),
+      h = 2 * Math.PI * rnd();
     b.set([r * Math.cos(t), 0, r * Math.sin(t), 0, CRUISE * Math.cos(h), 0, CRUISE * Math.sin(h), 0], i * F);
   }
-  const op = [], or = [];
-  let nnd = 0, speed = 0, samples = 0;
+  const op = [],
+    or = [];
+  let nnd = 0,
+    speed = 0,
+    samples = 0;
   for (let k = 1; k <= (settle + seconds) * 60; k++) {
     stepFlockCPU(state, options, 1 / 60);
     if (k % 2 || k <= settle * 60) continue;
-    let cx = 0, cz = 0, px = 0, pz = 0, rot = 0;
+    let cx = 0,
+      cz = 0,
+      px = 0,
+      pz = 0,
+      rot = 0;
     for (let i = 0; i < n; i++) {
       cx += b[i * F] / n;
       cz += b[i * F + 2] / n;
     }
     for (let i = 0; i < n; i++) {
-      const vx = b[i * F + 4], vz = b[i * F + 6], l = Math.hypot(vx, vz) || 1;
-      const ux = vx / l, uz = vz / l, rx = b[i * F] - cx, rz = b[i * F + 2] - cz, rl = Math.hypot(rx, rz) || 1;
+      const vx = b[i * F + 4],
+        vz = b[i * F + 6],
+        l = Math.hypot(vx, vz) || 1;
+      const ux = vx / l,
+        uz = vz / l,
+        rx = b[i * F] - cx,
+        rz = b[i * F + 2] - cz,
+        rl = Math.hypot(rx, rz) || 1;
       px += ux;
       pz += uz;
       rot += (rx * uz - rz * ux) / rl;
@@ -68,7 +83,11 @@ function school(n, fidelity, { length = 42, width = 24, seconds = 300, settle = 
       for (let i = 0; i < n; i++) {
         let best = Infinity;
         for (let j = 0; j < n; j++) {
-          if (j !== i) best = Math.min(best, Math.hypot(b[j * F] - b[i * F], b[j * F + 1] - b[i * F + 1], b[j * F + 2] - b[i * F + 2]));
+          if (j !== i)
+            best = Math.min(
+              best,
+              Math.hypot(b[j * F] - b[i * F], b[j * F + 1] - b[i * F + 1], b[j * F + 2] - b[i * F + 2]),
+            );
         }
         nnd += best;
         speed += Math.hypot(b[i * F + 4], b[i * F + 5], b[i * F + 6]);
@@ -78,13 +97,18 @@ function school(n, fidelity, { length = 42, width = 24, seconds = 300, settle = 
   }
   const smooth = (x) =>
     x.map((_, i) => {
-      const lo = Math.max(0, i - 15), hi = Math.min(x.length, i + 15);
+      const lo = Math.max(0, i - 15),
+        hi = Math.min(x.length, i + 15);
       let s = 0;
       for (let j = lo; j < hi; j++) s += x[j];
       return s / (hi - lo);
     });
-  const P = smooth(op), R = smooth(or);
-  let polar = 0, milling = 0, swarm = 0, pol = 0;
+  const P = smooth(op),
+    R = smooth(or);
+  let polar = 0,
+    milling = 0,
+    swarm = 0,
+    pol = 0;
   for (let i = 0; i < P.length; i++) {
     pol += P[i];
     if (P[i] > 0.65 && R[i] < 0.35) polar++;
@@ -92,10 +116,20 @@ function school(n, fidelity, { length = 42, width = 24, seconds = 300, settle = 
     else if (P[i] < 0.35 && R[i] < 0.35) swarm++;
   }
   const m = P.length;
-  return { polar: polar / m, milling: milling / m, swarm: swarm / m, pol: pol / m, speed: speed / samples / BL, nnd: nnd / samples / BL };
+  return {
+    polar: polar / m,
+    milling: milling / m,
+    swarm: swarm / m,
+    pol: pol / m,
+    speed: speed / samples / BL,
+    nnd: nnd / samples / BL,
+  };
 }
 
-const band = (d, k) => [d.mean[k] - 2 * d.sd[k] - DATA.tunstrom2013.readingError, d.mean[k] + 2 * d.sd[k] + DATA.tunstrom2013.readingError];
+const band = (d, k) => [
+  d.mean[k] - 2 * d.sd[k] - DATA.tunstrom2013.readingError,
+  d.mean[k] + 2 * d.sd[k] + DATA.tunstrom2013.readingError,
+];
 
 // Across seeds 7, 8 and 9 the high tier holds these fractions; it misses milling in the smallest and largest schools
 // and the polar and swarm fractions of 300 fish (docs/limits.md, GPUFlock fish row, KB-FLOCK-FISHMILL1).
@@ -108,7 +142,10 @@ test('GPUFlock fish held out: the high tier against the states of 30 to 150 gold
     seen.push(s.polar);
     const inside = (name, d) => {
       const [lo, hi] = band(d, k);
-      assert.ok(s[name] >= lo && s[name] <= hi, `${n} fish: ${name} ${s[name].toFixed(3)} outside [${lo.toFixed(3)}, ${hi.toFixed(3)}]`);
+      assert.ok(
+        s[name] >= lo && s[name] <= hi,
+        `${n} fish: ${name} ${s[name].toFixed(3)} outside [${lo.toFixed(3)}, ${hi.toFixed(3)}]`,
+      );
     };
     inside('polar', T.polar);
     inside('swarm', T.swarm);
@@ -124,9 +161,16 @@ test('GPUFlock fish held out: every measured group in groupMeasures.rows (speed,
   // Row: { source, groupSize, arenaBL, speed: {mean, sd} BL/s, nnd: {mean, sd} BL, polarization: {mean, sd} }.
   for (const row of rows) {
     const s = school(row.groupSize, 'high', { length: row.arenaBL, width: row.arenaBL });
-    for (const [name, d] of [['speed', row.speed], ['nnd', row.nnd], ['pol', row.polarization]]) {
+    for (const [name, d] of [
+      ['speed', row.speed],
+      ['nnd', row.nnd],
+      ['pol', row.polarization],
+    ]) {
       const v = s[name];
-      assert.ok(Math.abs(v - d.mean) <= 2 * d.sd, `${row.source} ${row.groupSize} fish: ${name} ${v.toFixed(3)} vs ${d.mean} +- 2 x ${d.sd}`);
+      assert.ok(
+        Math.abs(v - d.mean) <= 2 * d.sd,
+        `${row.source} ${row.groupSize} fish: ${name} ${v.toFixed(3)} vs ${d.mean} +- 2 x ${d.sd}`,
+      );
     }
   }
 });

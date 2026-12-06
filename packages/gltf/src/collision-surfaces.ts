@@ -39,7 +39,9 @@ export interface BoundCollisionSurface {
 }
 
 // Both are fixed on globalThis when this module loads (@margoengine/math/registry), before any film code runs.
-const collisionSurfaces = engineRegistry<readonly BoundCollisionSurface[]>(Symbol.for('margoengine.model-collision-surfaces.v2'));
+const collisionSurfaces = engineRegistry<readonly BoundCollisionSurface[]>(
+  Symbol.for('margoengine.model-collision-surfaces.v2'),
+);
 engineFunction(Symbol.for('margoengine.verify-scene-contacts.v1'), verifyGLTFSceneContacts);
 /** @internal Keep the renderer and physics entry points on the same live model bindings. */
 export function collisionSurfaceRegistry(): WeakMap<object, readonly BoundCollisionSurface[]> {
@@ -77,7 +79,8 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
   };
   type Registration = { surfaces: BoundCollisionSurface[]; instances: PBRPrimitive['instances'] };
   const records: SurfaceRecord[] = [];
-  const bodies: PhysicsBody[] = [], owned: PhysicsBody[] = [];
+  const bodies: PhysicsBody[] = [],
+    owned: PhysicsBody[] = [];
   const registry = collisionSurfaceRegistry();
   const registered = new Map<PBRPrimitive, Registration>();
   const world = new Float64Array(16);
@@ -86,8 +89,7 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
   const dispose = () => {
     if (disposed) return;
     disposed = true;
-    for (const [part, entry] of registered)
-      if (registry.get(part) === entry.surfaces) registry.delete(part);
+    for (const [part, entry] of registered) if (registry.get(part) === entry.surfaces) registry.delete(part);
     for (const row of records) row.live?.dispose();
     for (const body of owned) physics.removeBody(body);
   };
@@ -168,8 +170,10 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
       const node = doc.nodes?.[part.nodeIndex];
       if (!node) throw margoError('state', 'Missing document node for ' + part.node.name);
       const author = node.extensions?.KHR_physics_rigid_bodies as Author | undefined;
-      const geometry = author?.collider?.geometry, motion = author?.motion;
-      const simulated = !!motion && (geometry?.convexHull === true || author!.collider?.extras?.margo?.decomposition === true);
+      const geometry = author?.collider?.geometry,
+        motion = author?.motion;
+      const simulated =
+        !!motion && (geometry?.convexHull === true || author!.collider?.extras?.margo?.decomposition === true);
       // A kinematic body has infinite mass and follows its animated node (KHR_physics_rigid_bodies, Motions), so a
       // triangle mesh is a valid collider for it: the surface is refit from the node's current world pose each sync.
       // Authored velocities would move it apart from the drawn node, so only an animation-driven kinematic body binds.
@@ -182,14 +186,21 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
           : !simulated && geometry.convexHull
             ? 'a convex hull without a simulated motion'
             : !simulated && motion && !kinematic
-              ? motion.isKinematic === true ? 'a kinematic motion with an authored velocity' : 'a dynamic motion with a triangle-mesh collider'
+              ? motion.isKinematic === true
+                ? 'a kinematic motion with an authored velocity'
+                : 'a dynamic motion with a triangle-mesh collider'
               : !simulated && author!.collider?.extras
                 ? 'collider extras without a simulated motion'
-                : author!.trigger ? 'a trigger'
-                  : author!.joint ? 'a joint'
-                    : author!.collider?.collisionFilter !== undefined ? 'a collision filter'
-                      : part.topology ? `a ${part.topology} primitive (not triangles)`
-                        : !part.indices.length ? 'a primitive with no triangles'
+                : author!.trigger
+                  ? 'a trigger'
+                  : author!.joint
+                    ? 'a joint'
+                    : author!.collider?.collisionFilter !== undefined
+                      ? 'a collision filter'
+                      : part.topology
+                        ? `a ${part.topology} primitive (not triangles)`
+                        : !part.indices.length
+                          ? 'a primitive with no triangles'
                           : '';
       return { node, author, simulated, why };
     };
@@ -214,13 +225,17 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
       if (instances && (!node.extensions?.EXT_mesh_gpu_instancing || simulated || pose || !instances.count))
         throw margoError('unsupported', 'Expected a static authored glTF instance transform on ' + part.node.name);
       const materialIndex = author!.collider!.physicsMaterial;
-      const materialRoot = doc.extensions?.KHR_physics_rigid_bodies as { physicsMaterials?: PhysicsMaterialDocument[] } | undefined;
-      const material = materialIndex === undefined ? {} : physicsMaterial(materialRoot?.physicsMaterials ?? [], materialIndex);
+      const materialRoot = doc.extensions?.KHR_physics_rigid_bodies as
+        | { physicsMaterials?: PhysicsMaterialDocument[] }
+        | undefined;
+      const material =
+        materialIndex === undefined ? {} : physicsMaterial(materialRoot?.physicsMaterials ?? [], materialIndex);
       const surfaces: BoundCollisionSurface[] = [];
       registered.set(part, { instances, surfaces });
       // Authored contact samples name glTF primitives and vertices; a primitive split into parts keeps its vertex map.
       const authored = doc.meshes?.[node.mesh as number]?.primitives.indexOf(part.definition) ?? -1;
-      const primitive = authored >= 0 ? authored : model.primitives.filter((p) => p.nodeIndex === part.nodeIndex).indexOf(part);
+      const primitive =
+        authored >= 0 ? authored : model.primitives.filter((p) => p.nodeIndex === part.nodeIndex).indexOf(part);
       const map = part.part?.vertexMap;
       let inverse: Int32Array | undefined;
       const vertexAt = (vertex: number) => {
@@ -236,7 +251,9 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
       registry.set(part, surfaces);
       for (let index = 0; index < (instances?.count ?? 1); index++) {
         const matrix = instances ? instanceMatrix(part.node.matrix, instances.data, index, world) : part.node.matrix;
-        const instance = instances ? { index, local: instances.getMatrixAt(index), mirrored: mirrored(world, part) } : undefined;
+        const instance = instances
+          ? { index, local: instances.getMatrixAt(index), mirrored: mirrored(world, part) }
+          : undefined;
         const xyz = new Float32Array((part.vertices.length / 20) * 3);
         fill(xyz, pose?.vertices ?? part.vertices, matrix);
         // Seam-split render vertices can describe one closed shell. Keep the render index order for refits.
@@ -248,27 +265,63 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
           : instance?.mirrored;
         if (flip) {
           indices = indices.slice();
-          for (let i = 0; i < indices.length; i += 3) [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]];
+          for (let i = 0; i < indices.length; i += 3)
+            [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]];
         }
-        if (simulated && (!closed || pose || model.primitives.filter((p) => p.nodeIndex === part.nodeIndex).length !== 1))
-          throw margoError('unsupported', 'A live rigid hull needs one closed undeformed render primitive: ' + part.node.name);
+        if (
+          simulated &&
+          (!closed || pose || model.primitives.filter((p) => p.nodeIndex === part.nodeIndex).length !== 1)
+        )
+          throw margoError(
+            'unsupported',
+            'A live rigid hull needs one closed undeformed render primitive: ' + part.node.name,
+          );
         const live = simulated ? observeAuthoredHull(model, part, physics) : undefined;
-        const body = live?.body ?? physics.addBody(null, {
-          type: 'fixed',
-          colliders: { ...material, shape: 'trimesh', vertices: xyz, indices, oriented: closed, deformable: true, fixInternalEdges: true },
-        });
+        const body =
+          live?.body ??
+          physics.addBody(null, {
+            type: 'fixed',
+            colliders: {
+              ...material,
+              shape: 'trimesh',
+              vertices: xyz,
+              indices,
+              oriented: closed,
+              deformable: true,
+              fixInternalEdges: true,
+            },
+          });
         bodies.push(body);
         if (!live) {
           owned.push(body);
           body.enabled = !hiddenInTree(engine.store, part.node.id);
         }
         const row = {
-          part, body, xyz, last: Float64Array.from(matrix), revision: pose?.revision, live, instance, moved: false, poseVersion: 0,
+          part,
+          body,
+          xyz,
+          last: Float64Array.from(matrix),
+          revision: pose?.revision,
+          live,
+          instance,
+          moved: false,
+          poseVersion: 0,
         };
         records.push(row);
         surfaces.push({
-          sync, body, physics, positions: xyz, indices, closed, version: () => row.poseVersion, changed: () => row.moved, simulated,
-          primitive, vertexAt, vertexOf: (local: number) => (map ? map[local] : local), matrix: row.last,
+          sync,
+          body,
+          physics,
+          positions: xyz,
+          indices,
+          closed,
+          version: () => row.poseVersion,
+          changed: () => row.moved,
+          simulated,
+          primitive,
+          vertexAt,
+          vertexOf: (local: number) => (map ? map[local] : local),
+          matrix: row.last,
           witnessedContact: live?.witnessedContact,
         });
       }

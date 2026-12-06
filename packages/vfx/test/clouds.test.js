@@ -355,10 +355,16 @@ test('softness samples the scene depth with the contrast curve; it needs a depth
 test("detail: octaves from 8 cycles a quad, each faded out by the pixel's Nyquist limit, so a small puff takes only what it can show", () => {
   // A puff under 2 pixels across takes none; one 24 pixels across only the first octave (8 cycles: a third of a cycle a
   // pixel, two thirds kept) and none of the 16-cycle one (two thirds of a cycle a pixel, past Nyquist).
-  for (const [u, v] of [[0.13, 0.71], [0.5, 0.5], [0.92, 0.04]]) assert.equal(puffDetail(u, v, 0.5, 7), 0);
+  for (const [u, v] of [
+    [0.13, 0.71],
+    [0.5, 0.5],
+    [0.92, 0.04],
+  ])
+    assert.equal(puffDetail(u, v, 0.5, 7), 0);
   const sample = (footprint, seed = 3) => {
     const out = [];
-    for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) out.push(puffDetail((i + 0.5) / 64, (j + 0.5) / 64, footprint, seed));
+    for (let j = 0; j < 64; j++)
+      for (let i = 0; i < 64; i++) out.push(puffDetail((i + 0.5) / 64, (j + 0.5) / 64, footprint, seed));
     return out;
   };
   const rough = (xs) => {
@@ -369,9 +375,18 @@ test("detail: octaves from 8 cycles a quad, each faded out by the pixel's Nyquis
     },
     small = sample(1 / 24),
     big = sample(1 / 1024);
-  assert.ok(small.every((x) => Math.abs(x) <= 0.5 * (2 / 3) + 1e-12), 'one octave, two thirds kept, at 24 pixels');
-  assert.ok(big.some((x) => Math.abs(x) > 0.3), 'every octave at 1024 pixels');
-  assert.ok(rough(big) > 4 * rough(small), `finer octaves drawn large: ${rough(big).toExponential(2)} against ${rough(small).toExponential(2)}`);
+  assert.ok(
+    small.every((x) => Math.abs(x) <= 0.5 * (2 / 3) + 1e-12),
+    'one octave, two thirds kept, at 24 pixels',
+  );
+  assert.ok(
+    big.some((x) => Math.abs(x) > 0.3),
+    'every octave at 1024 pixels',
+  );
+  assert.ok(
+    rough(big) > 4 * rough(small),
+    `finer octaves drawn large: ${rough(big).toExponential(2)} against ${rough(small).toExponential(2)}`,
+  );
   const mean = big.reduce((a, b) => a + b, 0) / big.length;
   assert.ok(Math.abs(mean) < 0.1, `about zero on average (${mean.toFixed(3)}), so a puff keeps its size`);
   assert.deepEqual(sample(1 / 1024), big, 'the same every time');
@@ -390,13 +405,19 @@ test('detail: the shader erodes only the soft edge by the same noise, seeded per
   assert.match(code, /var f=8\.0;var amp=0\.5;/);
   assert.match(code, /k<6u/);
   assert.match(code, /keep=clamp\(2\.0-4\.0\*f\*footprint,0\.0,1\.0\)/);
-  assert.match(code, /cover=clamp\(t\.a\+frame\.up\.w\*puffDetail\(i\.uv,footprint,i\.seed\)\*4\.0\*t\.a\*\(1\.0-t\.a\),0\.0,1\.0\)/);
+  assert.match(
+    code,
+    /cover=clamp\(t\.a\+frame\.up\.w\*puffDetail\(i\.uv,footprint,i\.seed\)\*4\.0\*t\.a\*\(1\.0-t\.a\),0\.0,1\.0\)/,
+  );
   // Each puff's seed rides in its instance (float 15) and is fixed by its layout, not its draw order.
   const seeds = clouds.puffs().map((p) => p.seed);
   assert.equal(new Set(seeds).size, 3);
   assert.ok(seeds.every((x) => Number.isInteger(x) && x >= 0 && x < 65536));
   h.frame();
-  assert.deepEqual(clouds.puffs().map((p) => p.seed), seeds);
+  assert.deepEqual(
+    clouds.puffs().map((p) => p.seed),
+    seeds,
+  );
   clouds.dispose();
   h.cleanup();
 });

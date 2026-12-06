@@ -22,17 +22,13 @@
 // sun the albedo takes lod's `lod_leaf_up` (`leafShade` with the third moment; `moments: 2` the two-moment lobe
 // alone), or with `lambert` max(0, n . l) of the blended direction; with
 // `occlude` crown-view's occlusion term at the reconstructed depth.
-import { surfaceView } from "./lit-view.js";
+import { surfaceView } from './lit-view.js';
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
   sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
   add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
   mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k],
-  cross = (a, b) => [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ],
+  cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
   unit = (v) => mul(v, 1 / (Math.hypot(...v) || 1)),
   sgn = (v) => (v >= 0 ? 1 : -1),
   clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -40,19 +36,13 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
 // lod's octDecode, octEncode and frameBasis.
 export function octDecode(x, y) {
   const h = 1 - Math.abs(x) - Math.abs(y);
-  return unit(
-    h < 0
-      ? [(1 - Math.abs(y)) * sgn(x), h, (1 - Math.abs(x)) * sgn(y)]
-      : [x, h, y],
-  );
+  return unit(h < 0 ? [(1 - Math.abs(y)) * sgn(x), h, (1 - Math.abs(x)) * sgn(y)] : [x, h, y]);
 }
 export function octEncode(d) {
   const s = Math.abs(d[0]) + Math.abs(d[1]) + Math.abs(d[2]),
     x = d[0] / s,
     y = d[2] / s;
-  return d[1] < 0
-    ? [(1 - Math.abs(y)) * sgn(x), (1 - Math.abs(x)) * sgn(y)]
-    : [x, y];
+  return d[1] < 0 ? [(1 - Math.abs(y)) * sgn(x), (1 - Math.abs(x)) * sgn(y)] : [x, y];
 }
 // lod's hemi-octahedral pair (the upper hemisphere over the whole square; a direction below the horizon reads as the
 // horizon).
@@ -76,15 +66,7 @@ function frameBasis(d) {
 // The bake of `parts` (as litView takes them) over the sphere (center, radius).
 export function octahedralAtlas(
   parts,
-  {
-    frames = 22,
-    frameSize = 64,
-    samples = 4,
-    hemisphere = true,
-    center,
-    radius,
-    dilate = true,
-  },
+  { frames = 22, frameSize = 64, samples = 4, hemisphere = true, center, radius, dilate = true },
 ) {
   const decode = hemisphere ? hemiDecode : octDecode;
   const tiles = new Map(),
@@ -120,11 +102,7 @@ export function octahedralAtlas(
             covered++;
             l += view.albedo[k];
             z += view.depth[k];
-            m = add(m, [
-              view.normal[k * 3],
-              view.normal[k * 3 + 1],
-              view.normal[k * 3 + 2],
-            ]);
+            m = add(m, [view.normal[k * 3], view.normal[k * 3 + 1], view.normal[k * 3 + 2]]);
             yy += view.normal[k * 3 + 1] ** 2;
             up += Math.max(0, view.normal[k * 3 + 1]);
           }
@@ -136,10 +114,7 @@ export function octahedralAtlas(
         depth[t] = z / covered / radius;
         second[t] = Math.round((yy / covered) * 255) / 255;
         third[t] = Math.round((up / covered) * 255) / 255;
-        normal.set(
-          mul(unit(m), Math.round((Math.hypot(...m) / covered) * 31) / 31),
-          t * 3,
-        );
+        normal.set(mul(unit(m), Math.round((Math.hypot(...m) / covered) * 31) / 31), t * 3);
       }
     // lod's resolve: an empty texel takes its 8 neighbours' covered subsamples' mean depth.
     if (dilate) {
@@ -183,22 +158,15 @@ export function octahedralAtlas(
 // horizontal axes (two moments as LEAN mapping keeps them, Olano and Baker 2010); the rectified mean is
 // mu Phi(mu / s) + s phi(mu / s), Phi in Page's (1977) tanh form. With `up`, the mean max(0, n_y), lod's `lod_leaf_up`:
 // the lobe's error under an overhead sun, up less the lobe there, added back weighted by max(0, l_y)^2.
-const Phi = (z) =>
-  0.5 * (1 + Math.tanh(0.7978845608 * (z + 0.044715 * z * z * z)));
+const Phi = (z) => 0.5 * (1 + Math.tanh(0.7978845608 * (z + 0.044715 * z * z * z)));
 export function leafShade(mean, yy, l, up) {
   if (up !== undefined)
-    return Math.max(
-      0,
-      leafShade(mean, yy, l) +
-        (up - leafShade(mean, yy, [0, 1, 0])) * Math.max(0, l[1]) ** 2,
-    );
+    return Math.max(0, leafShade(mean, yy, l) + (up - leafShade(mean, yy, [0, 1, 0])) * Math.max(0, l[1]) ** 2);
   const r = Math.min(1, Math.hypot(...mean)),
     vy = Math.max(0, yy - mean[1] * mean[1]),
     h = Math.max(0, (1 - r * r - vy) / 2),
     mu = dot(mean, l),
-    s = Math.sqrt(
-      Math.max(1e-8, vy * l[1] * l[1] + h * (l[0] * l[0] + l[2] * l[2])),
-    ),
+    s = Math.sqrt(Math.max(1e-8, vy * l[1] * l[1] + h * (l[0] * l[0] + l[2] * l[2]))),
     z = clamp(mu / s, -8, 8);
   return mu * Phi(z) + (s * Math.exp(-0.5 * z * z)) / Math.sqrt(2 * Math.PI);
 }
@@ -213,14 +181,10 @@ export function octahedralView(atlas, az, el, extent, cy, options = {}) {
       steps = 4,
       lambert = false,
       moments = 3,
-      coverage: read = "cubic",
+      coverage: read = 'cubic',
     } = options,
     soft = options.soft ?? atlas.samples > 1,
-    d = [
-      Math.cos(el) * Math.sin(az),
-      Math.sin(el),
-      Math.cos(el) * Math.cos(az),
-    ],
+    d = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)],
     u = unit([Math.cos(az), 0, -Math.sin(az)]),
     v = cross(d, u),
     origin = [0, cy, 0],
@@ -233,9 +197,7 @@ export function octahedralView(atlas, az, el, extent, cy, options = {}) {
     ray = mul(d, -1);
   // The vertex stage's three views and weights.
   const decode = atlas.hemisphere ? hemiDecode : octDecode,
-    g = (atlas.hemisphere ? hemiEncode : octEncode)(d).map((e) =>
-      clamp((e * 0.5 + 0.5) * (n - 1), 0, n - 1),
-    ),
+    g = (atlas.hemisphere ? hemiEncode : octEncode)(d).map((e) => clamp((e * 0.5 + 0.5) * (n - 1), 0, n - 1)),
     base = g.map((e) => Math.min(Math.floor(e), n - 2)),
     f = [g[0] - base[0], g[1] - base[1]],
     views =
@@ -269,9 +231,7 @@ export function octahedralView(atlas, az, el, extent, cy, options = {}) {
       return [dot(l, k.rk) * 0.5 + 0.5, -dot(l, k.uk) * 0.5 + 0.5];
     },
     inner = (cc) => cc.map((e) => clamp(e, half, 1 - half)),
-    nearest = (cc) =>
-      clamp(Math.floor(cc[1] * fs), 0, fs - 1) * fs +
-      clamp(Math.floor(cc[0] * fs), 0, fs - 1),
+    nearest = (cc) => clamp(Math.floor(cc[1] * fs), 0, fs - 1) * fs + clamp(Math.floor(cc[0] * fs), 0, fs - 1),
     bilinear = (arr, cc) => {
       const fx = cc[0] * fs - 0.5,
         fy = cc[1] * fs - 0.5,
@@ -302,22 +262,13 @@ export function octahedralView(atlas, az, el, extent, cy, options = {}) {
       let sum = 0;
       for (let j = 0; j < 4; j++)
         for (let i = 0; i < 4; i++)
-          sum +=
-            wy[j] *
-            wx[i] *
-            arr[
-              clamp(y0 - 1 + j, 0, fs - 1) * fs + clamp(x0 - 1 + i, 0, fs - 1)
-            ];
+          sum += wy[j] * wx[i] * arr[clamp(y0 - 1 + j, 0, fs - 1) * fs + clamp(x0 - 1 + i, 0, fs - 1)];
       return clamp(sum, 0, 1);
     };
-  if (read !== "cubic" && read !== "bilinear")
-    throw new RangeError("octahedralView coverage is 'cubic' or 'bilinear'");
+  if (read !== 'cubic' && read !== 'bilinear') throw new RangeError("octahedralView coverage is 'cubic' or 'bilinear'");
   for (let y = 0; y < cells; y++)
     for (let x = 0; x < cells; x++) {
-      const p0 = add(
-        add(origin, mul(u, (x + 0.5 - cells / 2) * pixel)),
-        mul(v, (cells / 2 - y - 0.5) * pixel),
-      );
+      const p0 = add(add(origin, mul(u, (x + 0.5 - cells / 2) * pixel)), mul(v, (cells / 2 - y - 0.5) * pixel));
       let a = 0,
         l = 0,
         along = 0,
@@ -331,47 +282,23 @@ export function octahedralView(atlas, az, el, extent, cy, options = {}) {
         const start = dot(sub(c, p0), k.dk) / k.denom;
         let cell = cellOf(add(p0, mul(ray, start)), k);
         for (let step = 0; step < steps; step++)
-          cell = cellOf(
-            add(
-              p0,
-              mul(
-                ray,
-                start + (k.data.depth[nearest(inner(cell))] * R) / k.denom,
-              ),
-            ),
-            k,
-          );
-        if (!(Math.abs(cell[0] - 0.5) < 0.5 && Math.abs(cell[1] - 0.5) < 0.5))
-          continue;
+          cell = cellOf(add(p0, mul(ray, start + (k.data.depth[nearest(inner(cell))] * R) / k.denom)), k);
+        if (!(Math.abs(cell[0] - 0.5) < 0.5 && Math.abs(cell[1] - 0.5) < 0.5)) continue;
         const at = inner(cell),
           t = nearest(at),
           weight = k.w * bilinear(k.data.alpha, at),
           texel = k.w * k.data.alpha[t];
         a += weight;
-        if (soft && read === "cubic") cover += k.w * catmullRom(k.data.alpha, at);
+        if (soft && read === 'cubic') cover += k.w * catmullRom(k.data.alpha, at);
         l += k.w * bilinear(k.data.lum, at);
         along += (start + (k.data.depth[t] * R) / k.denom) * weight;
         own += texel;
-        m = add(
-          m,
-          mul(
-            [
-              k.data.normal[t * 3],
-              k.data.normal[t * 3 + 1],
-              k.data.normal[t * 3 + 2],
-            ],
-            texel,
-          ),
-        );
+        m = add(m, mul([k.data.normal[t * 3], k.data.normal[t * 3 + 1], k.data.normal[t * 3 + 2]], texel));
         yy += k.data.second[t] * texel;
         up += k.data.third[t] * texel;
       }
       if (a <= 1e-6) continue;
-      const coverage = soft
-        ? read === "cubic"
-          ? cover
-          : a
-        : clamp(2 * a - 0.5, 0, 1);
+      const coverage = soft ? (read === 'cubic' ? cover : a) : clamp(2 * a - 0.5, 0, 1);
       let value = l / a;
       if (L)
         value *=
@@ -379,26 +306,14 @@ export function octahedralView(atlas, az, el, extent, cy, options = {}) {
             ? leafShade([0, 0, 0], 1 / 3, L)
             : lambert
               ? Math.max(0, dot(unit(m), L))
-              : leafShade(
-                  mul(m, 1 / own),
-                  yy / own,
-                  L,
-                  moments === 3 ? up / own : undefined,
-                );
+              : leafShade(mul(m, 1 / own), yy / own, L, moments === 3 ? up / own : undefined);
       if (occlude) {
         const z = dot(sub(add(p0, mul(ray, along / a)), origin), d);
-        value *=
-          0.45 +
-          0.55 *
-            Math.min(
-              1,
-              Math.max(0, (z + crownRadius) / (2 * crownRadius)) * 1.3,
-            );
+        value *= 0.45 + 0.55 * Math.min(1, Math.max(0, (z + crownRadius) / (2 * crownRadius)) * 1.3);
       }
       for (let sy = 0; sy < samples; sy++)
         for (let sx = 0; sx < samples; sx++) {
-          if (coverage <= (sy * samples + sx + 0.5) / (samples * samples))
-            continue;
+          if (coverage <= (sy * samples + sx + 0.5) / (samples * samples)) continue;
           const i = (y * samples + sy) * W + x * samples + sx;
           kind[i] = 1;
           lum[i] = value;
@@ -423,11 +338,7 @@ export function boundingSphere(parts) {
     for (let i = 0; i < g.positions.length; i += 3)
       radius = Math.max(
         radius,
-        Math.hypot(
-          g.positions[i] - center[0],
-          g.positions[i + 1] - center[1],
-          g.positions[i + 2] - center[2],
-        ),
+        Math.hypot(g.positions[i] - center[0], g.positions[i + 1] - center[1], g.positions[i + 2] - center[2]),
       );
   return { center, radius: radius * 1.01 };
 }

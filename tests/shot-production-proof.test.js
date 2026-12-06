@@ -5,10 +5,20 @@ import { productionPreflight, productionProof, verifyProductionPreflight } from 
 import { parseShot, shotFrames } from '../tools/shot/shot-file.mjs';
 
 const source = {
-  format: 'margo-cutscene', version: 1, duration: 9, tracks: [],
+  format: 'margo-cutscene',
+  version: 1,
+  duration: 9,
+  tracks: [],
   shot: {
-    format: 'margo-shot', version: 1, id: 'spring-load', kind: 'long', from: 2, seconds: 6, fps: 30,
-    size: [1920, 1080], page: { path: 'tools/shot/blank.html', engine: 'showcase.engine' },
+    format: 'margo-shot',
+    version: 1,
+    id: 'spring-load',
+    kind: 'long',
+    from: 2,
+    seconds: 6,
+    fps: 30,
+    size: [1920, 1080],
+    page: { path: 'tools/shot/blank.html', engine: 'showcase.engine' },
   },
 };
 
@@ -17,10 +27,15 @@ test('a moving production proof keeps the exact late-shot clock and physics pre-
   assert.equal(proof.first, 156);
   assert.equal(proof.count, 24);
   assert.equal(source.shot.from, 2);
-  const full = shotFrames(parseShot(source)).filter(frame => frame.kept !== null).slice(156);
+  const full = shotFrames(parseShot(source))
+    .filter((frame) => frame.kept !== null)
+    .slice(156);
   const checked = shotFrames(parseShot(proof.file));
-  assert.equal(checked.filter(frame => frame.kept === null).length, 216);
-  assert.deepEqual(checked.filter(frame => frame.kept !== null).map(frame => frame.time), full.map(frame => frame.time));
+  assert.equal(checked.filter((frame) => frame.kept === null).length, 216);
+  assert.deepEqual(
+    checked.filter((frame) => frame.kept !== null).map((frame) => frame.time),
+    full.map((frame) => frame.time),
+  );
   assert.deepEqual(Object.keys(proof.file.shot.probes), ['before', 'during', 'after']);
 });
 
@@ -33,13 +48,22 @@ test('a production proof cannot select a missing moment or fewer than three fram
 test('preflight covers the original opening, middle and closing without rendering a full shot', () => {
   const plan = productionPreflight(source, { at: 3, seconds: 0.6 });
   assert.deepEqual(plan.reviewFrames, { opening: 0, middle: 90, closing: 179 });
-  assert.deepEqual(plan.pictures.map(({ name, frame }) => [name, frame]), [['opening', 0], ['closing', 179]]);
-  const original = shotFrames(parseShot(source)).filter(frame => frame.kept !== null);
+  assert.deepEqual(
+    plan.pictures.map(({ name, frame }) => [name, frame]),
+    [
+      ['opening', 0],
+      ['closing', 179],
+    ],
+  );
+  const original = shotFrames(parseShot(source)).filter((frame) => frame.kept !== null);
   for (const { name, frame, file } of plan.pictures) {
     assert.deepEqual(file.shot.probes, { [name]: 0 });
     const window = shotFrames(parseShot(file));
-    assert.equal(window.filter(item => item.kept === null).length, 60 + frame);
-    assert.deepEqual(window.filter(item => item.kept !== null).map(item => item.time), [original[frame].time]);
+    assert.equal(window.filter((item) => item.kept === null).length, 60 + frame);
+    assert.deepEqual(
+      window.filter((item) => item.kept !== null).map((item) => item.time),
+      [original[frame].time],
+    );
     assert.deepEqual(file.shot.size, source.shot.size);
     assert.deepEqual(file.shot.page, source.shot.page);
   }
@@ -64,13 +88,19 @@ test('film preflight checks the required stills together and replays the authore
       const plan = parseShot(file);
       assert.deepEqual(plan.shot.probes, { opening: 0, middle: 3, closing: 179 / 30 });
       assert.equal(plan.shot.from, 2);
-      return { look: { pass: true }, stills: { opening: { frame: 0 }, middle: { frame: 90 }, closing: { frame: 179 } } };
+      return {
+        look: { pass: true },
+        stills: { opening: { frame: 0 }, middle: { frame: 90 }, closing: { frame: 179 } },
+      };
     },
     async captureMotion(file) {
       captures.push('motion');
       const plan = parseShot(file);
       assert.equal(Math.round((plan.shot.from + plan.shot.probes.during) * plan.shot.fps), 192);
-      return { look: { pass: true }, manifest: { frames: 18, determinism: { runs: 2, identical: true, checked: [0, 9, 17] } } };
+      return {
+        look: { pass: true },
+        manifest: { frames: 18, determinism: { runs: 2, identical: true, checked: [0, 9, 17] } },
+      };
     },
   });
   assert.deepEqual(captures, ['stills', 'motion']);
@@ -78,14 +108,23 @@ test('film preflight checks the required stills together and replays the authore
 
 test('film preflight refuses a missing picture or an unchecked replay', async () => {
   const stills = { look: { pass: true }, stills: { opening: { frame: 0 }, closing: { frame: 179 } } };
-  await assert.rejects(verifyProductionPreflight(source, {
-    captureStills: async () => ({ ...stills, stills: {} }),
-    captureMotion: async () => assert.fail('Motion must wait for the stills to pass'),
-  }), /preflight stills did not pass/);
-  await assert.rejects(verifyProductionPreflight(source, {
-    captureStills: async () => stills,
-    captureMotion: async () => ({ look: { pass: true }, manifest: { frames: 18, determinism: { runs: 2, identical: true, checked: [] } } }),
-  }), /preflight motion did not pass/);
+  await assert.rejects(
+    verifyProductionPreflight(source, {
+      captureStills: async () => ({ ...stills, stills: {} }),
+      captureMotion: async () => assert.fail('Motion must wait for the stills to pass'),
+    }),
+    /preflight stills did not pass/,
+  );
+  await assert.rejects(
+    verifyProductionPreflight(source, {
+      captureStills: async () => stills,
+      captureMotion: async () => ({
+        look: { pass: true },
+        manifest: { frames: 18, determinism: { runs: 2, identical: true, checked: [] } },
+      }),
+    }),
+    /preflight motion did not pass/,
+  );
 });
 
 test('film preflight checks the picture even for a single-frame insert', async () => {
@@ -100,8 +139,14 @@ test('film preflight checks the picture even for a single-frame insert', async (
 });
 
 test('film shot proof times must be inside the authored shot', () => {
-  const film = { format: 'margo-film', version: 1, id: 'spring', master: 'spring.json', cut: [],
-    shots: [{ name: 'load', seconds: 6, proofAt: 4.4 }] };
+  const film = {
+    format: 'margo-film',
+    version: 1,
+    id: 'spring',
+    master: 'spring.json',
+    cut: [],
+    shots: [{ name: 'load', seconds: 6, proofAt: 4.4 }],
+  };
   assert.equal(parseFilm(film).shots[0].proofAt, 4.4);
   film.shots[0].proofAt = 6;
   assert.throws(() => parseFilm(film), /shots\[0\]\.proofAt/);

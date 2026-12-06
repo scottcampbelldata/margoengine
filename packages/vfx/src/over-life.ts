@@ -123,10 +123,15 @@ export const overLife: VFXExtension<VFXOverLife> = {
     if (value.expand !== undefined && typeof value.expand !== 'boolean')
       throw new TypeError('VFX overLife expand must be true or false');
     if (value.expand && !value.size) throw new TypeError('VFX overLife expand needs a size curve; pass {size, expand}');
-    if (value.spacing !== undefined && (typeof value.spacing !== 'number' || !(value.spacing >= 1 && value.spacing <= 8)))
+    if (
+      value.spacing !== undefined &&
+      (typeof value.spacing !== 'number' || !(value.spacing >= 1 && value.spacing <= 8))
+    )
       throw new RangeError('VFX overLife spacing must be 1..8; pass 2 to crowd the samples toward birth');
     if (value.follow !== undefined) {
-      if (typeof value.follow === 'number' ? !(value.follow >= 0 && value.follow <= 1000) : !Array.isArray(value.follow))
+      if (
+        typeof value.follow === 'number' ? !(value.follow >= 0 && value.follow <= 1000) : !Array.isArray(value.follow)
+      )
         throw new RangeError('VFX overLife follow must be 0..1000 per second, or a curve of such rates');
       const rates: readonly number[] = typeof value.follow === 'number' ? [value.follow] : value.follow;
       if (rates.some((r) => r > 0) && !value.speed)
@@ -171,7 +176,9 @@ export const overLife: VFXExtension<VFXOverLife> = {
       code = once(
         code,
         'var frequency=f.physics.y;',
-        along ? 'var frequency=f.physics.y*lifeValue(5u,churnAge);let churnBase=max(frequency,1e-30);' : 'var frequency=f.physics.y;',
+        along
+          ? 'var frequency=f.physics.y*lifeValue(5u,churnAge);let churnBase=max(frequency,1e-30);'
+          : 'var frequency=f.physics.y;',
       );
       if (value.turbulence)
         code = once(code, 'return curl*f.physics.x;', 'return curl*f.physics.x*lifeValue(4u,churnAge);');
@@ -202,14 +209,18 @@ fn curlNoise(`,
       load +
         `var coldLife=particles[cold+1].z;var birthNow=${at};` +
         (expand ? 'var birthOffset=lifeBirth[2u*i+1u];' : '') +
-        (churn ? 'churnAt(select(0.0,clamp(1.0-p.positionLife.w/coldLife,0.0,1.0),coldLife>0.0),birthNow.xyz,coldLife);' : ''),
+        (churn
+          ? 'churnAt(select(0.0,clamp(1.0-p.positionLife.w/coldLife,0.0,1.0),coldLife>0.0),birthNow.xyz,coldLife);'
+          : ''),
     );
     if (code.includes('var<uniform> space:Space;'))
       code = once(
         code,
         '  p.positionLife.w-=dt;',
         `  if(p.positionLife.w>0 && space.births.w>0){birthNow=vec4f((space.delta*vec4f(birthNow.xyz,0)).xyz,birthNow.w);${at}=birthNow;${
-          expand ? 'birthOffset=vec4f((space.delta*vec4f(birthOffset.xyz,0)).xyz,0);lifeBirth[2u*i+1u]=birthOffset;' : ''
+          expand
+            ? 'birthOffset=vec4f((space.delta*vec4f(birthOffset.xyz,0)).xyz,0);lifeBirth[2u*i+1u]=birthOffset;'
+            : ''
         }}
   p.positionLife.w-=dt;`,
       );
@@ -219,11 +230,7 @@ fn curlNoise(`,
       '    particles[cold]=p.color;particles[cold+1]=p.rotation;',
       `    ${at}=p.velocitySize;birthNow=p.velocitySize;coldLife=p.rotation.z;${
         churn ? 'churnAt(0.0,p.velocitySize.xyz,coldLife);' : ''
-      }${
-        expand
-          ? 'birthOffset=vec4f(p.positionLife.xyz-f.emitterTime.xyz,0);lifeBirth[2u*i+1u]=birthOffset;'
-          : ''
-      }
+      }${expand ? 'birthOffset=vec4f(p.positionLife.xyz-f.emitterTime.xyz,0);lifeBirth[2u*i+1u]=birthOffset;' : ''}
     p.velocitySize=vec4f(p.velocitySize.xyz*lifeValue(1u,0.0),p.velocitySize.w);
     particles[cold]=p.color;particles[cold+1]=p.rotation;`,
     );
@@ -236,8 +243,8 @@ fn curlNoise(`,
     follow > 0
       ? `
   let launch=length(birth.xyz);if(launch>0.0){let along=birth.xyz/launch;velocity-=along*dot(velocity-birth.xyz*lifeValue(1u,age),along)*(1.0-exp(-${
-        typeof value.follow === 'number' ? wgslFloat(follow) : 'lifeValue(6u,age)'
-      }*dt));}`
+    typeof value.follow === 'number' ? wgslFloat(follow) : 'lifeValue(6u,age)'
+  }*dt));}`
       : ''
   }
   let cap=lifeValue(3u,age);let speed=length(velocity);

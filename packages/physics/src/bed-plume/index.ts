@@ -182,7 +182,8 @@ export class BedPlume {
    * left the bed: those of one call make one event at their mass-weighted centre and are never counted again.
    */
   fromPoints(source: MudPointSource, count: number, time: number, bed: (x: number, z: number) => number): void {
-    if (!Number.isInteger(count) || count < 1) throw plumeError('Pass the number of mud points, a whole number from 1.');
+    if (!Number.isInteger(count) || count < 1)
+      throw plumeError('Pass the number of mud points, a whole number from 1.');
     const { displaced, lift, mud } = this.params,
       { bulkDensity = 1547, grainDensity = 2650, waterDensity = 1000 } = mud,
       dry = ((bulkDensity - waterDensity) * grainDensity) / ((grainDensity - waterDensity) * bulkDensity);

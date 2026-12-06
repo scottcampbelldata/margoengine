@@ -373,7 +373,9 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     latin: 'Picea abies',
     wykoff: [5.03768, -7.77576] as const,
     // Pure spruce stand: intercept 0.052386 - 0.1657646 (sqrt PS_1), elevation 0.0112108 (sqrt PS_1 x ELEV).
-    crownWidthAustria: [-0.1133786, 0.486831, -0.0031566, 0, 0, 0.6153011, -0.2123078, 0, 0.0112108, -0.0014439, 0.0003257, -0.0000151],
+    crownWidthAustria: [
+      -0.1133786, 0.486831, -0.0031566, 0, 0, 0.6153011, -0.2123078, 0, 0.0112108, -0.0014439, 0.0003257, -0.0000151,
+    ],
     elevation: 1300,
     // The Alps species' bark ratios are ours: thin scaly spruce, fir and pines, thick fissured larch.
     barkRatio: 0.92,
@@ -410,7 +412,9 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     latin: 'Picea abies (subalpine narrow-crowned form)',
     // The 746 trees at 1,500 to 1,880 m.
     wykoff: [4.65044, -7.72054] as const,
-    crownWidthAustria: [-0.1133786, 0.486831, -0.0031566, 0, 0, 0.6153011, -0.2123078, 0, 0.0112108, -0.0014439, 0.0003257, -0.0000151],
+    crownWidthAustria: [
+      -0.1133786, 0.486831, -0.0031566, 0, 0, 0.6153011, -0.2123078, 0, 0.0112108, -0.0014439, 0.0003257, -0.0000151,
+    ],
     elevation: 1850,
     barkRatio: 0.92,
     growth: [19.0354, 0.0312, 2.2331] as const,

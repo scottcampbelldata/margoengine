@@ -359,7 +359,8 @@ export function expandInstances(
 ): { positions: Float32Array; indices: Uint32Array } {
   if (positions.length % 3 || indices.length % 3 || (instances && instances.length % 16))
     throw new RangeError('expandInstances needs xyz positions, whole triangles and 16 floats an instance');
-  if (!instances || !instances.length) return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) };
+  if (!instances || !instances.length)
+    return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) };
   const count = instances.length / 16,
     n = positions.length / 3,
     out = new Float32Array(positions.length * count),

@@ -56,7 +56,13 @@ test('ShipSolver on a track while gathering way beside a quay: a seek equals a c
         })
         .couple(['ship', 'rigid'], 'staggered');
     ships.control(0).revolutions = 14;
-    ships.control(0).track = { waypoints: [[0, 0], [40, 6], [80, 0]] };
+    ships.control(0).track = {
+      waypoints: [
+        [0, 0],
+        [40, 6],
+        [80, 0],
+      ],
+    };
     return world;
   };
   seekEqualsContinuous(gathering, { frames: 240, at: 24 });

@@ -86,7 +86,11 @@ function findCSharp() {
 
 test('the C# PNG reader applies an RGB tRNS key and refuses a misplaced or disallowed tRNS', () => {
   assert.match(reader, /kind=="tRNS"/);
-  const sharp = requireTool(findCSharp(), 'the C# compiler (csc)', 'install the .NET SDK or the .NET Framework developer pack, which provide csc');
+  const sharp = requireTool(
+    findCSharp(),
+    'the C# compiler (csc)',
+    'install the .NET SDK or the .NET Framework developer pack, which provide csc',
+  );
   const dir = mkdtempSync(join(tmpdir(), 'margo-unity-png-'));
   try {
     const files = {

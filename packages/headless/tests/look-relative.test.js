@@ -10,7 +10,13 @@ import { Camera } from '../../core/dist/camera.js';
 const width = 64,
   height = 36;
 const camera = (position, direction) => {
-  const c = new Camera({ fov: 45, near: 0.1, far: 5000, position, target: position.map((x, i) => x + direction[i] * 400) });
+  const c = new Camera({
+    fov: 45,
+    near: 0.1,
+    far: 5000,
+    position,
+    target: position.map((x, i) => x + direction[i] * 400),
+  });
   c.update(width / height, true);
   return c;
 };

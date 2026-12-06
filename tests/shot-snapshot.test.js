@@ -5,7 +5,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -34,7 +43,10 @@ function repoWithCommits(root, n) {
   git(repo, 'config', 'user.name', 'test');
   const commits = [];
   for (let i = 1; i <= n; i++) {
-    writeFileSync(join(repo, 'tools', 'version.mjs'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(process.argv[2], 'v${i} ' + process.cwd());\n`);
+    writeFileSync(
+      join(repo, 'tools', 'version.mjs'),
+      `import { writeFileSync } from 'node:fs';\nwriteFileSync(process.argv[2], 'v${i} ' + process.cwd());\n`,
+    );
     git(repo, 'add', '-A');
     git(repo, 'commit', '-q', '-m', `v${i}`);
     commits.push(git(repo, 'rev-parse', 'HEAD'));
@@ -57,14 +69,20 @@ test('standalone frame evidence and direct edits retain the rendering baseline',
   frame.capture = frameEvidence(authority, renderSourceDigest(sources, recorded), frame);
   verifyFrameEvidence(authority, new Set([renderSourceDigest(sources, same)]), frame);
   for (const different of [other, drifted, {}]) {
-    assert.throws(() => verifyFrameEvidence(authority, new Set([renderSourceDigest(sources, different)]), frame), /Missing solver capture evidence/);
-    assert.throws(() => commonFootageRun([recorded, different], recorded.baseline), /different render baselines or environments/);
+    assert.throws(
+      () => verifyFrameEvidence(authority, new Set([renderSourceDigest(sources, different)]), frame),
+      /Missing solver capture evidence/,
+    );
+    assert.throws(
+      () => commonFootageRun([recorded, different], recorded.baseline),
+      /different render baselines or environments/,
+    );
   }
   assert.deepEqual(commonFootageRun([recorded, same], recorded.baseline), recorded);
   assert.throws(() => commonFootageRun([recorded], other.baseline), /not rendered on the edit baseline/);
 });
 
-test('a job pinned to a baseline runs that commit\'s code from its snapshot, made once and reused', async () => {
+test("a job pinned to a baseline runs that commit's code from its snapshot, made once and reused", async () => {
   const root = mkdtempSync(join(tmpdir(), 'margo-snap-'));
   try {
     const { repo, commits } = repoWithCommits(root, 3);
@@ -74,14 +92,39 @@ test('a job pinned to a baseline runs that commit\'s code from its snapshot, mad
     const queue = join(root, 'queue'),
       out = join(root, 'out.txt');
     mkdirSync(queue);
-    writeFileSync(join(queue, 'a.json'), JSON.stringify({ format: 'margo-shot-job', version: 1, script: 'tools/version.mjs', args: [out], baseline: commits[0] }));
+    writeFileSync(
+      join(queue, 'a.json'),
+      JSON.stringify({
+        format: 'margo-shot-job',
+        version: 1,
+        script: 'tools/version.mjs',
+        args: [out],
+        baseline: commits[0],
+      }),
+    );
     const record = await runJob(queue, 'a.json', { repo, snapshot });
     assert.equal(record.code, 0);
-    assert.match(readFileSync(out, 'utf8'), new RegExp(`^v1 .*${commits[0]}$`), 'the first commit\'s code ran, in its snapshot, while main is at v3');
-    writeFileSync(join(queue, 'b.json'), JSON.stringify({ format: 'margo-shot-job', version: 1, script: 'tools/version.mjs', args: [out], baseline: commits[0].slice(0, 10) }));
+    assert.match(
+      readFileSync(out, 'utf8'),
+      new RegExp(`^v1 .*${commits[0]}$`),
+      "the first commit's code ran, in its snapshot, while main is at v3",
+    );
+    writeFileSync(
+      join(queue, 'b.json'),
+      JSON.stringify({
+        format: 'margo-shot-job',
+        version: 1,
+        script: 'tools/version.mjs',
+        args: [out],
+        baseline: commits[0].slice(0, 10),
+      }),
+    );
     assert.equal((await runJob(queue, 'b.json', { repo, snapshot })).code, 0);
     assert.equal(prepared, 1, 'the snapshot is installed and built once, then reused');
-    writeFileSync(join(queue, 'c.json'), JSON.stringify({ format: 'margo-shot-job', version: 1, script: 'tools/version.mjs', args: [out] }));
+    writeFileSync(
+      join(queue, 'c.json'),
+      JSON.stringify({ format: 'margo-shot-job', version: 1, script: 'tools/version.mjs', args: [out] }),
+    );
     assert.match((await runJob(queue, 'c.json', { repo, snapshot })).error, /must name its baseline/);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -101,15 +144,27 @@ test('at most three snapshots stay, the least recently used removed first, never
     use(commits[1], new Date(2000));
     use(commits[2], new Date(3000));
     use(commits[3], new Date(4000));
-    assert.deepEqual(listSnapshots(snapshots).map((s) => s.sha).sort(), [commits[1], commits[2], commits[3]].sort(), 'the oldest went');
+    assert.deepEqual(
+      listSnapshots(snapshots)
+        .map((s) => s.sha)
+        .sort(),
+      [commits[1], commits[2], commits[3]].sort(),
+      'the oldest went',
+    );
     // Every one of the three named by a waiting job: a fourth baseline removes none of them, and is kept too.
     const queue = join(root, 'queue');
     mkdirSync(join(queue, 'running'), { recursive: true });
-    for (const [i, sha] of [commits[1], commits[2]].entries()) writeFileSync(join(queue, `${i}.json`), JSON.stringify({ baseline: sha.slice(0, 12) }));
+    for (const [i, sha] of [commits[1], commits[2]].entries())
+      writeFileSync(join(queue, `${i}.json`), JSON.stringify({ baseline: sha.slice(0, 12) }));
     writeFileSync(join(queue, 'running', 'r.json'), JSON.stringify({ baseline: commits[3] }));
     const protect = activeBaselines(queue);
     ensureSnapshot(commits[4], { root: snapshots, repo, prepare: noPrepare, protect });
-    assert.deepEqual(listSnapshots(snapshots).map((s) => s.sha).sort(), [commits[1], commits[2], commits[3], commits[4]].sort());
+    assert.deepEqual(
+      listSnapshots(snapshots)
+        .map((s) => s.sha)
+        .sort(),
+      [commits[1], commits[2], commits[3], commits[4]].sort(),
+    );
     assert.ok(!readdirSync(snapshots).some((n) => n === commits[0]));
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -134,13 +189,23 @@ test('a changed lockfile, wasm binary, tool version or asset makes the environme
     const change = (fn, pattern) => {
       fn();
       const drift = snapshotDrift(dir, env(), approved);
-      assert.ok(drift.some((line) => pattern.test(line)), `${pattern} in ${drift.join('; ')}`);
+      assert.ok(
+        drift.some((line) => pattern.test(line)),
+        `${pattern} in ${drift.join('; ')}`,
+      );
     };
     change(() => writeFileSync(join(dir, 'package-lock.json'), '{"v":2}'), /^lockfile /);
-    change(() => writeFileSync(join(dir, 'packages', 'physics', 'dist', 'kernel.wasm'), 'wasm2'), /^wasm physics\/dist\/kernel\.wasm/);
+    change(
+      () => writeFileSync(join(dir, 'packages', 'physics', 'dist', 'kernel.wasm'), 'wasm2'),
+      /^wasm physics\/dist\/kernel\.wasm/,
+    );
     change(() => (tools.ffmpeg = 'ffmpeg version n9.1'), /^tool ffmpeg: ffmpeg version n9\.0 -> ffmpeg version n9\.1/);
     change(() => writeFileSync(join(assets, 'train.glb'), 'glb2'), /^asset train\.glb/);
-    assert.deepEqual(environmentDiff({ tools: { node: 'v1' } }, { tools: { node: 'v1' }, lockfile: 'z' }), [], 'a part the baseline does not record is not compared');
+    assert.deepEqual(
+      environmentDiff({ tools: { node: 'v1' } }, { tools: { node: 'v1' }, lockfile: 'z' }),
+      [],
+      'a part the baseline does not record is not compared',
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -160,18 +225,37 @@ test('promoting a baseline that changes one package reuses a shot that never loa
     rerender: [{ shot: 'full-5', changed: ['/packages/gltf/dist/index.js'] }],
   });
   // An environment part a shot used (its ffmpeg) changed: it re-renders too.
-  const withEnv = [{ shot: 'full-6', inputs: { '/examples/film/scene.js': 's1' }, environment: { tools: { ffmpeg: 'n9.0' } } }];
+  const withEnv = [
+    { shot: 'full-6', inputs: { '/examples/film/scene.js': 's1' }, environment: { tools: { ffmpeg: 'n9.0' } } },
+  ];
   assert.match(reusableShots(withEnv, hashNow, { tools: { ffmpeg: 'n9.1' } }).rerender[0].changed[0], /^tool ffmpeg/);
 });
 
 test('a cut whose shots were rendered on different baselines is refused', () => {
-  const film = { id: 'harbour', shots: [{ name: 'a' }, { name: 'b' }, { name: 'c' }], cut: [{ shot: 'a' }, { shot: 'b' }, { shot: 'c' }] };
-  const states = { a: { draft: { baseline: 'aaaaaaaaaa1' } }, b: { draft: { baseline: 'aaaaaaaaaa1' } }, c: { draft: { baseline: 'bbbbbbbbbb2' } } };
-  assert.match(mixedBaselines(film, 'draft', (s) => states[s.name]), /rendered on 2 baselines.*aaaaaaaaaa: a, b; bbbbbbbbbb: c/);
+  const film = {
+    id: 'harbour',
+    shots: [{ name: 'a' }, { name: 'b' }, { name: 'c' }],
+    cut: [{ shot: 'a' }, { shot: 'b' }, { shot: 'c' }],
+  };
+  const states = {
+    a: { draft: { baseline: 'aaaaaaaaaa1' } },
+    b: { draft: { baseline: 'aaaaaaaaaa1' } },
+    c: { draft: { baseline: 'bbbbbbbbbb2' } },
+  };
+  assert.match(
+    mixedBaselines(film, 'draft', (s) => states[s.name]),
+    /rendered on 2 baselines.*aaaaaaaaaa: a, b; bbbbbbbbbb: c/,
+  );
   states.c.draft.baseline = 'aaaaaaaaaa1';
-  assert.equal(mixedBaselines(film, 'draft', (s) => states[s.name]), null);
+  assert.equal(
+    mixedBaselines(film, 'draft', (s) => states[s.name]),
+    null,
+  );
   delete states.c.draft.baseline;
-  assert.match(mixedBaselines(film, 'draft', (s) => states[s.name]), /\(unrecorde: c/);
+  assert.match(
+    mixedBaselines(film, 'draft', (s) => states[s.name]),
+    /\(unrecorde: c/,
+  );
   assert.ok(existsSync('tools/shot/snapshot.mjs'));
 });
 
@@ -192,9 +276,15 @@ test('a snapshot whose build fails fails the job, never marked ready; empty rend
           if (args.includes('scripts/build-modern.js')) throw new Error('build-modern.js failed (1)');
         },
       });
-    assert.throws(() => ensureSnapshot(commits[0], { root: snapshots, repo, prepare: failingBuild }), /build-modern\.js failed/);
+    assert.throws(
+      () => ensureSnapshot(commits[0], { root: snapshots, repo, prepare: failingBuild }),
+      /build-modern\.js failed/,
+    );
     assert.ok(!existsSync(join(snapshots, commits[0], READY)), 'a failed build is not marked ready');
-    assert.throws(() => requireFrames({ frames: 0 }, 'full-4'), (e) => e.code === 'NO_FRAMES');
+    assert.throws(
+      () => requireFrames({ frames: 0 }, 'full-4'),
+      (e) => e.code === 'NO_FRAMES',
+    );
     requireFrames({ frames: 4704 }, 'full-4');
     assert.throws(() => checkBake({ files: {}, manifest: { entries: [] } }), /baked no lightmap/);
   } finally {
@@ -209,7 +299,10 @@ test("an assembly refuses a cut rendered on another commit than its own job's ba
     states = { a: { draft: { baseline: '5be7322ac4f0ede0' } }, b: { draft: { baseline: '5be7322ac4f0ede0' } } },
     read = (s) => states[s.name];
   assert.equal(mixedBaselines(film, 'draft', read, '5be7322ac4'), null);
-  assert.match(mixedBaselines(film, 'draft', read, '45a88c07b03e14e8'), /rendered on 5be7322ac4, but this job runs on 45a88c07b0/);
+  assert.match(
+    mixedBaselines(film, 'draft', read, '45a88c07b03e14e8'),
+    /rendered on 5be7322ac4, but this job runs on 45a88c07b0/,
+  );
   assert.equal(mixedBaselines(film, 'draft', read, undefined), null);
 });
 
@@ -219,9 +312,19 @@ test('a baseline that lists assets fails closed without the library the page ser
   const root = mkdtempSync(join(tmpdir(), 'margo-env-root-'));
   try {
     const assets = { 'train.glb': 'x' };
-    assert.throws(() => snapshotEnvironment(root, { assets }), /lists 1 asset but no asset library resolves \(no root\)/);
-    assert.throws(() => snapshotEnvironment(root, { assets, assetRoot: join(root, 'absent') }), /no asset library resolves .*absent/);
-    assert.deepEqual(snapshotEnvironment(root, { assets: {} }).assets, {}, 'a baseline with no assets needs no library');
+    assert.throws(
+      () => snapshotEnvironment(root, { assets }),
+      /lists 1 asset but no asset library resolves \(no root\)/,
+    );
+    assert.throws(
+      () => snapshotEnvironment(root, { assets, assetRoot: join(root, 'absent') }),
+      /no asset library resolves .*absent/,
+    );
+    assert.deepEqual(
+      snapshotEnvironment(root, { assets: {} }).assets,
+      {},
+      'a baseline with no assets needs no library',
+    );
     writeFileSync(join(root, 'train.glb'), 'glb');
     assert.notEqual(snapshotEnvironment(root, { assets, assetRoot: root }).assets['train.glb'], 'missing');
     const runner = readFileSync(new URL('../tools/shot/runner.mjs', import.meta.url), 'utf8');
@@ -242,15 +345,31 @@ test('verified reuse hashes library inputs in the default library the page serve
   delete process.env.MARGO_ASSET_LIBRARY;
   try {
     // vite.config.mjs default: <main checkout>/../../Assets/blender-library.
-    const cwd = join(root, 'Development', 'Projects', 'runner'), library = join(root, 'Development', 'Assets', 'blender-library');
+    const cwd = join(root, 'Development', 'Projects', 'runner'),
+      library = join(root, 'Development', 'Assets', 'blender-library');
     mkdirSync(join(cwd, 'tools', 'shot'), { recursive: true });
-    for (const file of PIXEL_TOOL_FILES) copyFileSync(new URL(`../tools/shot/${file}`, import.meta.url), join(cwd, 'tools', 'shot', file));
+    for (const file of PIXEL_TOOL_FILES)
+      copyFileSync(new URL(`../tools/shot/${file}`, import.meta.url), join(cwd, 'tools', 'shot', file));
     mkdirSync(library, { recursive: true });
     writeFileSync(join(library, 'train.glb'), 'v1');
     const output = join(root, 'shot.mp4');
     writeFileSync(output, 'mp4');
-    const sha = (text) => execFileSync(process.execPath, ['-e', `process.stdout.write(require('crypto').createHash('sha256').update(${JSON.stringify(text)}).digest('hex'))`], { encoding: 'utf8' });
-    writeFileSync(`${output}.inputs.json`, JSON.stringify({ inputs: { '/asset-library/train.glb': sha('v1') }, tool: toolStamp(join(cwd, 'tools', 'shot')) }));
+    const sha = (text) =>
+      execFileSync(
+        process.execPath,
+        [
+          '-e',
+          `process.stdout.write(require('crypto').createHash('sha256').update(${JSON.stringify(text)}).digest('hex'))`,
+        ],
+        { encoding: 'utf8' },
+      );
+    writeFileSync(
+      `${output}.inputs.json`,
+      JSON.stringify({
+        inputs: { '/asset-library/train.glb': sha('v1') },
+        tool: toolStamp(join(cwd, 'tools', 'shot')),
+      }),
+    );
     assert.equal(await currentOutput(output, cwd), true);
     writeFileSync(join(library, 'train.glb'), 'v2');
     assert.equal(await currentOutput(output, cwd), false, 'the changed library file makes the shot stale');

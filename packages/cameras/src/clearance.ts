@@ -166,7 +166,7 @@ function enterThin(o: Vec3, d: Vec3, c: ThinOccluder): number {
   // The ray's parameter t and the segment's u at closest approach (a ray parallel to the segment takes u = 0).
   let u = denom > 1e-12 ? (er - de * dr) / denom : 0;
   u = Math.min(1, Math.max(0, ee > 1e-12 ? u : 0));
-  let t = Math.max(0, de * u - dr);
+  const t = Math.max(0, de * u - dr);
   // With t clamped to the ray's start, the segment's nearest point moves too.
   if (ee > 1e-12) u = Math.min(1, Math.max(0, (er + t * de) / ee));
   const px = rx + d[0] * t - ex * u,
@@ -234,7 +234,10 @@ export function sightClearance(view: SightView, scene: SightScene = {}, limits: 
     seen: Occluder[] = [];
   const thin = scene.thin ?? [];
   for (const c of thin)
-    check(finite3(c.a) && finite3(c.b) && c.radius > 0, 'a thin occluder needs two finite end points and a radius above 0');
+    check(
+      finite3(c.a) && finite3(c.b) && c.radius > 0,
+      'a thin occluder needs two finite end points and a radius above 0',
+    );
   for (const c of scene.occluders ?? []) {
     check(c.radius > 0 && c.top > c.bottom, 'an occluder needs a radius above 0 and top above bottom');
     const dx = c.x - o[0],
@@ -408,7 +411,11 @@ export interface ShotClearance {
  * );
  * console.log(shot.clear, shot.worst.onScreen);
  */
-export function shotClearance(views: readonly SightView[], scene: SightScene = {}, limits: ClearanceLimits = {}): ShotClearance {
+export function shotClearance(
+  views: readonly SightView[],
+  scene: SightScene = {},
+  limits: ClearanceLimits = {},
+): ShotClearance {
   check(views.length > 0, 'a shot needs at least one view');
   const measured = views.map((view) => sightClearance(view, scene, limits));
   let worstAt = 0;
@@ -444,11 +451,25 @@ export function sightCorridor(view: SightView, width?: number): SightCorridor {
     away = Math.hypot(dx, dz);
   check(away > 1e-6, 'the view must not be empty or straight up or down');
   const stop = Math.max(0, away - subject.width / 2) / away;
-  return { points: [[o[0], o[2]], [o[0] + dx * stop, o[2] + dz * stop]], width: wide };
+  return {
+    points: [
+      [o[0], o[2]],
+      [o[0] + dx * stop, o[2] + dz * stop],
+    ],
+    width: wide,
+  };
 }
 
 /** A shot's intended lighting, which sets what tone its frames may have. */
-export type LightingIntent = 'day' | 'overcast' | 'dusk' | 'night' | 'storm-night' | 'underwater' | 'interior-lit' | 'low-light';
+export type LightingIntent =
+  | 'day'
+  | 'overcast'
+  | 'dusk'
+  | 'night'
+  | 'storm-night'
+  | 'underwater'
+  | 'interior-lit'
+  | 'low-light';
 
 /** What a frame's tone may be under one lighting intent. Shares and lumas are 0 to 1 (display luma, Rec. 709). */
 export interface ToneProfile {
@@ -540,26 +561,42 @@ export function frameTone(
 ): FrameTone {
   const { width, height, data } = image ?? ({} as never);
   check(
-    Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0 && data?.length >= width * height * 4,
+    Number.isInteger(width) &&
+      Number.isInteger(height) &&
+      width > 0 &&
+      height > 0 &&
+      data?.length >= width * height * 4,
     'frameTone needs {width, height, data} with 4 bytes a pixel',
   );
   const intent = limits.intent ?? 'day';
   check(Object.hasOwn(TONE_INTENTS, intent), `frameTone knows the intents ${Object.keys(TONE_INTENTS).join(', ')}`);
-  const p = { ...TONE_INTENTS[intent], ...Object.fromEntries(Object.entries(limits).filter(([, v]) => v !== undefined)) } as ToneProfile &
-      ToneLimits,
+  const p = {
+      ...TONE_INTENTS[intent],
+      ...Object.fromEntries(Object.entries(limits).filter(([, v]) => v !== undefined)),
+    } as ToneProfile & ToneLimits,
     subjectRegion = limits.subject ?? ([0.25, 0.25, 0.75, 0.75] as const),
     minContrast = limits.subjectContrast ?? 0.025,
     minSeparation = limits.subjectSeparation ?? 0.04,
     region = (r: FrameRegion) => {
-      check(r.length === 4 && r.every((v) => v >= 0 && v <= 1) && r[2] > r[0] && r[3] > r[1], 'a frame region is [x0, y0, x1, y1] in 0..1');
-      return [Math.floor(r[0] * width), Math.floor(r[1] * height), Math.max(Math.floor(r[0] * width) + 1, Math.ceil(r[2] * width)), Math.max(Math.floor(r[1] * height) + 1, Math.ceil(r[3] * height))];
+      check(
+        r.length === 4 && r.every((v) => v >= 0 && v <= 1) && r[2] > r[0] && r[3] > r[1],
+        'a frame region is [x0, y0, x1, y1] in 0..1',
+      );
+      return [
+        Math.floor(r[0] * width),
+        Math.floor(r[1] * height),
+        Math.max(Math.floor(r[0] * width) + 1, Math.ceil(r[2] * width)),
+        Math.max(Math.floor(r[1] * height) + 1, Math.ceil(r[3] * height)),
+      ];
     };
   check(
-    [p.threshold, p.dark, p.lowerDark, p.blackClip, p.whiteClip, p.luma[0], p.luma[1]].every((v) => v >= 0 && v <= 1) && p.luma[1] > p.luma[0],
+    [p.threshold, p.dark, p.lowerDark, p.blackClip, p.whiteClip, p.luma[0], p.luma[1]].every((v) => v >= 0 && v <= 1) &&
+      p.luma[1] > p.luma[0],
     'tone limits must lie in 0..1, the luma range low to high',
   );
   const L = new Float32Array(width * height);
-  for (let k = 0; k < width * height; k++) L[k] = (0.2126 * data[k * 4] + 0.7152 * data[k * 4 + 1] + 0.0722 * data[k * 4 + 2]) / 255;
+  for (let k = 0; k < width * height; k++)
+    L[k] = (0.2126 * data[k * 4] + 0.7152 * data[k * 4 + 1] + 0.0722 * data[k * 4 + 2]) / 255;
   const lowerFrom = Math.floor((height * 2) / 3);
   let dark = 0,
     lower = 0,
@@ -593,7 +630,12 @@ export function frameTone(
       return { mean, spread: c ? Math.sqrt(Math.max(0, s2 / c - mean * mean)) : 0, top, count: c };
     };
   const sr = region(subjectRegion),
-    pad = [Math.max(0, sr[0] - (sr[2] - sr[0]) / 2), Math.max(0, sr[1] - (sr[3] - sr[1]) / 2), Math.min(width, sr[2] + (sr[2] - sr[0]) / 2), Math.min(height, sr[3] + (sr[3] - sr[1]) / 2)].map(Math.round),
+    pad = [
+      Math.max(0, sr[0] - (sr[2] - sr[0]) / 2),
+      Math.max(0, sr[1] - (sr[3] - sr[1]) / 2),
+      Math.min(width, sr[2] + (sr[2] - sr[0]) / 2),
+      Math.min(height, sr[3] + (sr[3] - sr[1]) / 2),
+    ].map(Math.round),
     inside = stats(sr),
     around = stats(pad, sr);
   const result = {
@@ -609,14 +651,20 @@ export function frameTone(
   if (result.luma < p.luma[0] || result.luma > p.luma[1])
     faults.push(`exposure: mean luma ${result.luma.toFixed(3)} outside ${intent}'s ${p.luma[0]} to ${p.luma[1]}`);
   if (result.dark > p.dark) faults.push(`dark: ${pct(result.dark)} of the frame, ${intent} allows ${pct(p.dark)}`);
-  if (result.lowerDark > p.lowerDark) faults.push(`lower third: ${pct(result.lowerDark)} dark, ${intent} allows ${pct(p.lowerDark)}`);
-  if (result.blackClip > p.blackClip) faults.push(`crushed blacks: ${pct(result.blackClip)}, ${intent} allows ${pct(p.blackClip)}`);
-  if (result.whiteClip > p.whiteClip) faults.push(`clipped whites: ${pct(result.whiteClip)}, ${intent} allows ${pct(p.whiteClip)}`);
+  if (result.lowerDark > p.lowerDark)
+    faults.push(`lower third: ${pct(result.lowerDark)} dark, ${intent} allows ${pct(p.lowerDark)}`);
+  if (result.blackClip > p.blackClip)
+    faults.push(`crushed blacks: ${pct(result.blackClip)}, ${intent} allows ${pct(p.blackClip)}`);
+  if (result.whiteClip > p.whiteClip)
+    faults.push(`clipped whites: ${pct(result.whiteClip)}, ${intent} allows ${pct(p.whiteClip)}`);
   if (inside.spread < minContrast && Math.abs(result.subject.luma - result.subject.around) < minSeparation)
-    faults.push(`subject: no contrast (${inside.spread.toFixed(3)}) and no separation from its surroundings, it cannot be read`);
+    faults.push(
+      `subject: no contrast (${inside.spread.toFixed(3)}) and no separation from its surroundings, it cannot be read`,
+    );
   for (const [i, light] of (limits.lights ?? []).entries()) {
     const s = stats(region(light));
-    if (s.top < 0.5) faults.push(`light ${i}: brightest luma ${s.top.toFixed(3)}, a light that should be on renders dark`);
+    if (s.top < 0.5)
+      faults.push(`light ${i}: brightest luma ${s.top.toFixed(3)}, a light that should be on renders dark`);
   }
   return { ...result, faults, clear: faults.length === 0 };
 }
@@ -645,7 +693,10 @@ export function thinFromMesh(
   options: ThinMeshOptions = {},
 ): ThinOccluder[] {
   const { maxRadius = 0.1, opacity = 1 } = options;
-  check(positions.length % 3 === 0 && indices.length % 3 === 0 && maxRadius > 0, 'thinFromMesh needs xyz positions, whole triangles and a maxRadius above 0');
+  check(
+    positions.length % 3 === 0 && indices.length % 3 === 0 && maxRadius > 0,
+    'thinFromMesh needs xyz positions, whole triangles and a maxRadius above 0',
+  );
   const out: ThinOccluder[] = [],
     at = (k: number): Vec3 => [positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]] as unknown as Vec3;
   for (let t = 0; t < indices.length; t += 3) {
@@ -706,7 +757,10 @@ export function treeOccluders(
   within?: { readonly centre: readonly [number, number]; readonly radius: number },
 ): Occluder[] {
   check(transforms.length % 16 === 0, 'treeOccluders needs 16 floats a transform');
-  check(shape?.top > 0 && shape.crown >= 0 && shape.crown < shape.top && shape.spread > 0, 'a tree shape needs a top over its crown and a spread above 0');
+  check(
+    shape?.top > 0 && shape.crown >= 0 && shape.crown < shape.top && shape.spread > 0,
+    'a tree shape needs a top over its crown and a spread above 0',
+  );
   const out: Occluder[] = [],
     opacity = shape.opacity ?? 0.85,
     stem = shape.stem ?? 0.012;
@@ -717,7 +771,14 @@ export function treeOccluders(
       scale = Math.hypot(transforms[k], transforms[k + 1], transforms[k + 2]);
     if (within && Math.hypot(x - within.centre[0], z - within.centre[1]) > within.radius) continue;
     out.push({ x, z, bottom: y - 0.5, top: y + shape.top * scale, radius: Math.max(0.12, stem * shape.top * scale) });
-    out.push({ x, z, bottom: y + shape.crown * scale, top: y + shape.top * scale, radius: Math.max(0.3, 0.75 * shape.spread * scale), opacity });
+    out.push({
+      x,
+      z,
+      bottom: y + shape.crown * scale,
+      top: y + shape.top * scale,
+      radius: Math.max(0.3, 0.75 * shape.spread * scale),
+      opacity,
+    });
   }
   return out;
 }

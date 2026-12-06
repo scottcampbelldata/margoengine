@@ -155,7 +155,13 @@ test('the result is a height function for heightfieldGeometry, at the grid size'
 });
 
 test('a whole-country grid (350 km by 220 km) is a valid ground size', () => {
-  const g = gridHeightField({ width: 2, height: 2, heights: [0, 0, 100, 100], size: [350_000, 220_000], origin: [2_485_000, 1_075_000] });
+  const g = gridHeightField({
+    width: 2,
+    height: 2,
+    heights: [0, 0, 100, 100],
+    size: [350_000, 220_000],
+    origin: [2_485_000, 1_075_000],
+  });
   assert.deepEqual([...g.size], [350_000, 220_000]);
   near(g(2_485_000, 1_295_000), 100);
 });

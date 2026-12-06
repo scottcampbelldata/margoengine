@@ -33,9 +33,12 @@ export interface OklabRamp {
 /** Stops are `#rrggbb` or sRGB `[r, g, b]` in 0 to 1; `what` names the caller in the error. */
 export function oklabRamp(colors: readonly (string | readonly number[])[], what: string): OklabRamp {
   const stops = (colors ?? []).map((c) => {
-    const rgb = typeof c === 'string' && /^#[\da-f]{6}$/i.test(c)
-      ? [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16) / 255)
-      : Array.isArray(c) && c.length === 3 && c.every((v) => Number.isFinite(v) && v >= 0 && v <= 1) ? c : null;
+    const rgb =
+      typeof c === 'string' && /^#[\da-f]{6}$/i.test(c)
+        ? [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16) / 255)
+        : Array.isArray(c) && c.length === 3 && c.every((v) => Number.isFinite(v) && v >= 0 && v <= 1)
+          ? c
+          : null;
     if (!rgb) throw rangeError(`${what} colours must be #rrggbb or [r, g, b] in 0 to 1`, 'sciviz');
     return linearToOklab(srgbToLinear(rgb[0]), srgbToLinear(rgb[1]), srgbToLinear(rgb[2]));
   });

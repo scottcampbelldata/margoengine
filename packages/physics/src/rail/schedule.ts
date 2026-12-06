@@ -131,7 +131,10 @@ export class RailTimetable {
   stands(): { from: number; to: number }[] {
     return this.runs.flatMap((r, i) => {
       const end = this.runs[i + 1]?.start ?? Infinity;
-      return r.stands().filter((w) => w.from < end).map((w) => ({ from: w.from, to: Math.min(w.to, end) }));
+      return r
+        .stands()
+        .filter((w) => w.from < end)
+        .map((w) => ({ from: w.from, to: Math.min(w.to, end) }));
     });
   }
 }
@@ -167,7 +170,8 @@ export interface RailScheduleFile {
 }
 
 const RUN_KEYS = new Set(['name', 'note', 'start', 'chainage', 'speed', 'changes', 'film']);
-const refuseSchedule = (where: string, problem: string) => new MargoError('state', `Rail schedule ${where}: ${problem}`);
+const refuseSchedule = (where: string, problem: string) =>
+  new MargoError('state', `Rail schedule ${where}: ${problem}`);
 
 /**
  * Reads a `margo-rail-schedule` file onto `track`: each run starts with the reference at its chainage (read once as a
@@ -177,31 +181,46 @@ const refuseSchedule = (where: string, problem: string) => new MargoError('state
  */
 export function readRailSchedule(json: unknown, track: RailTrack): RailScheduleFile {
   const file = json as RailScheduleJSON;
-  if (file?.format !== 'margo-rail-schedule' || file.version !== 1) throw refuseSchedule('file', 'give format "margo-rail-schedule", version 1.');
-  if (typeof file.reference !== 'string' || !file.reference.trim()) throw refuseSchedule('file', 'say what a run\'s chainage places ("reference").');
+  if (file?.format !== 'margo-rail-schedule' || file.version !== 1)
+    throw refuseSchedule('file', 'give format "margo-rail-schedule", version 1.');
+  if (typeof file.reference !== 'string' || !file.reference.trim())
+    throw refuseSchedule('file', 'say what a run\'s chainage places ("reference").');
   if (!Array.isArray(file.runs) || !file.runs.length) throw refuseSchedule('file', 'give one or more runs.');
   const marks: Record<string, number> = {};
   for (const [name, mark] of Object.entries(file.marks ?? {})) {
     const p = mark?.nearest;
-    if (!Array.isArray(p) || p.length !== 3 || !p.every(Number.isFinite)) throw refuseSchedule(`mark "${name}"`, 'give "nearest" as a finite [x, y, z].');
+    if (!Array.isArray(p) || p.length !== 3 || !p.every(Number.isFinite))
+      throw refuseSchedule(`mark "${name}"`, 'give "nearest" as a finite [x, y, z].');
     marks[name] = track.chainageAt(track.nearest(p));
   }
   const starts = new Set<number>();
   const runs = file.runs.map((r, i) => {
     const where = `run ${i}${typeof r?.name === 'string' ? ` "${r.name}"` : ''}`;
-    for (const key of Object.keys(r ?? {})) if (!RUN_KEYS.has(key)) throw refuseSchedule(where, `unknown key "${key}".`);
+    for (const key of Object.keys(r ?? {}))
+      if (!RUN_KEYS.has(key)) throw refuseSchedule(where, `unknown key "${key}".`);
     if (r.name !== undefined && typeof r.name !== 'string') throw refuseSchedule(where, 'a name is a string.');
     let chainage = r.chainage;
     if (typeof chainage === 'object' && chainage !== null) {
-      if (!Object.hasOwn(marks, chainage.mark)) throw refuseSchedule(where, `no mark "${String(chainage.mark)}" in the file's marks.`);
-      if (chainage.plus !== undefined && !Number.isFinite(chainage.plus)) throw refuseSchedule(where, '"plus" is finite metres.');
+      if (!Object.hasOwn(marks, chainage.mark))
+        throw refuseSchedule(where, `no mark "${String(chainage.mark)}" in the file's marks.`);
+      if (chainage.plus !== undefined && !Number.isFinite(chainage.plus))
+        throw refuseSchedule(where, '"plus" is finite metres.');
       chainage = marks[chainage.mark]! + (chainage.plus ?? 0);
     }
-    if (![r.start, chainage, r.speed].every(Number.isFinite)) throw refuseSchedule(where, 'give a finite start, chainage and speed.');
+    if (![r.start, chainage, r.speed].every(Number.isFinite))
+      throw refuseSchedule(where, 'give a finite start, chainage and speed.');
     if (starts.has(r.start)) throw refuseSchedule(where, `another run also starts at ${r.start} s.`);
     starts.add(r.start);
     try {
-      return { name: r.name ?? null, run: new RailRun({ start: r.start, from: track.distanceAt(chainage as number), speed: r.speed, changes: r.changes ?? [] }) };
+      return {
+        name: r.name ?? null,
+        run: new RailRun({
+          start: r.start,
+          from: track.distanceAt(chainage as number),
+          speed: r.speed,
+          changes: r.changes ?? [],
+        }),
+      };
     } catch (error) {
       throw refuseSchedule(where, (error as Error).message);
     }

@@ -96,7 +96,10 @@ rtest('the floor supports the full ragdoll weight through its feet after push re
     }
     const loads = [...footImpulses.values()];
     const reaction = loads.reduce((sum, load) => sum + load, 0) / (sampleSteps * timestep);
-    assert.ok(loads.every((load) => load > 0), 'both feet carry weight');
+    assert.ok(
+      loads.every((load) => load > 0),
+      'both feet carry weight',
+    );
     assert.ok(Math.abs(reaction - weight) < 0.02 * weight, reaction + ' N reaction for ' + weight + ' N weight');
     t.diagnostic('Floor reaction ' + reaction.toFixed(2) + ' N for ' + weight.toFixed(2) + ' N body weight');
   } finally {
@@ -570,13 +573,17 @@ rtest('Knight gathers its feet after a step catches a 1 m/s push', async () => {
       [foot] = ragdoll.bones.filter((part) => part.body === feet[0]),
       shin = bone(foot),
       thigh = bone(shin),
-      trigger = 0.2 * (length(thigh.body.position, shin.body.position) + length(shin.body.position, foot.body.position));
+      trigger =
+        0.2 * (length(thigh.body.position, shin.body.position) + length(shin.body.position, foot.body.position));
     push();
     rig.frames(240);
     const now = apart(),
       off = Math.hypot(now[0] - rest[0], now[1] - rest[1]);
     assert.notEqual(keeper.state, 'fallen', `${direction}: stands`);
-    assert.ok(off <= trigger, `${direction}: the feet stand ${off} m from their rest stance, past stepTrigger ${trigger} m`);
+    assert.ok(
+      off <= trigger,
+      `${direction}: the feet stand ${off} m from their rest stance, past stepTrigger ${trigger} m`,
+    );
     rig.dispose();
   }
 });
@@ -691,7 +698,10 @@ test('Seed-san brings its feet together straight after a forward step and stands
       );
       assert.notEqual(keeper.state, 'fallen', `${label}: stands at frame 600`);
       const off = offRest(keeper);
-      assert.ok(off <= keeper.trigger, `${label}: the feet stand ${off} m from their rest stance, past stepTrigger ${keeper.trigger} m`);
+      assert.ok(
+        off <= keeper.trigger,
+        `${label}: the feet stand ${off} m from their rest stance, past stepTrigger ${keeper.trigger} m`,
+      );
       rig.dispose();
     }
 });
@@ -699,7 +709,9 @@ test('Seed-san brings its feet together straight after a forward step and stands
 // The gate on that carry (KB-RAGDOLL-FOLLOWTHROUGH1): it acts only on a heel shorter than a quarter of its sole. Given to every
 // figure it cost the others steps and falls: pushed forward at 1 m/s Ranger took 15, 4 and 17 steps on seeds 1, 7 and 11 and fell
 // on 11, Knight 4, and RiggedFigure 5, 9 and 8 and fell on 7 and 11. Main takes 1, 1 and 2 on every seed and stands.
-test('Ranger, Knight and RiggedFigure step after a 1 m/s forward push as before and stand', { timeout: 120_000 }, async () => {
+test('Ranger, Knight and RiggedFigure step after a 1 m/s forward push as before and stand', {
+  timeout: 120_000,
+}, async () => {
   for (const [name, entry, want] of [
     ['Ranger', figures.Ranger, 1],
     ['Knight', kin('Knight'), 1],
@@ -738,7 +750,13 @@ test('Seed-san first forward step lands when and past where the trace says', { t
         if (i < 0) continue;
         const stance = legs[1 - i],
           at = stance.plant[2];
-        plan = { f, at, time: legs[i].swing.time, to: legs[i].swing.to[2] - at, half: (stance.sole.front + stance.sole.back) / 2 };
+        plan = {
+          f,
+          at,
+          time: legs[i].swing.time,
+          to: legs[i].swing.to[2] - at,
+          half: (stance.sole.front + stance.sole.back) / 2,
+        };
       }
       const foot = legs[i].foot.body;
       if (!legs[i].swing && foot.position[1] - keeper.floor < 0.004 && f - plan.f > 2)
@@ -746,8 +764,14 @@ test('Seed-san first forward step lands when and past where the trace says', { t
     }
     assert.ok(down, `${speed} m/s: the first step is down within 60 frames`);
     const want = Math.ceil(plan.time / dt) + 1;
-    assert.ok(Math.abs(down.frames - want) <= 1, `${speed} m/s: down ${down.frames} frames after the trigger, not ${want}`);
-    assert.ok(down.landed > plan.to, `${speed} m/s: landed ${down.landed} m out, short of the ${plan.to} m it was sent`);
+    assert.ok(
+      Math.abs(down.frames - want) <= 1,
+      `${speed} m/s: down ${down.frames} frames after the trigger, not ${want}`,
+    );
+    assert.ok(
+      down.landed > plan.to,
+      `${speed} m/s: landed ${down.landed} m out, short of the ${plan.to} m it was sent`,
+    );
     assert.ok(
       Math.abs(down.capture - traced[speed]) <= plan.half,
       `${speed} m/s: the capture point is ${down.capture} m ahead at touchdown, past half a sole (${plan.half} m) from ${traced[speed]} m`,
@@ -792,7 +816,9 @@ const offSupport = (keeper) => {
 // heels from the first frame, outside the base of support, where no pressure point under the feet stops the fall, yet the
 // step waited for `stepTrigger` from the line between the feet: frame 35, 24 and 16 at 0.4, 0.5 and 0.6 m/s on seed 1, the
 // trunk let go meanwhile. The step now starts once the capture point leaves the hull of both soles.
-test('Seed-san steps as soon as a backward push takes the capture point out of both soles', { timeout: 180_000 }, async () => {
+test('Seed-san steps as soon as a backward push takes the capture point out of both soles', {
+  timeout: 180_000,
+}, async () => {
   for (const seed of [1, 7, 11])
     for (const speed of [0.4, 0.5, 0.6]) {
       const { rig, keeper, push } = await pushed(seedSan, 'backward', speed, seed),
@@ -834,7 +860,11 @@ test('Seed-san pushed sideways at 1 m/s steps the outer foot first', { timeout: 
         if (keeper.steps !== before) leg = keeper.legs.findIndex((one) => one.swing);
       }
       assert.ok(leg >= 0, `${direction}, seed ${seed}: it steps within 30 frames`);
-      assert.equal(leg, outer, `${direction}, seed ${seed}: the first step is the ${leg === outer ? 'outer' : 'inner'} foot`);
+      assert.equal(
+        leg,
+        outer,
+        `${direction}, seed ${seed}: the first step is the ${leg === outer ? 'outer' : 'inner'} foot`,
+      );
       rig.dispose();
     }
 });

@@ -72,7 +72,9 @@ export function parseLibrary(data: unknown, root = ''): Library {
       return path;
     };
     if (a.parts !== undefined && (!Array.isArray(a.parts) || !a.parts.length || a.parts[0] !== file))
-      throw new RangeError(`Library asset ${id} has parts that do not start with its file; list every part, file first.`);
+      throw new RangeError(
+        `Library asset ${id} has parts that do not start with its file; list every part, file first.`,
+      );
     byId.set(id, {
       id,
       subject: String(a.subject ?? ''),
@@ -194,8 +196,22 @@ export interface AssetImperfection {
 }
 /** The kinds that are rail vehicles: they need `gauge`, `coupler` and a rail `spec`. */
 export const RAIL_KINDS: readonly string[] = Object.freeze([
-  'locomotive', 'tender', 'railcar', 'tram', 'coach', 'sleeper', 'dining', 'baggage', 'mail', 'caboose', 'boxcar',
-  'hopper', 'gondola', 'flatcar', 'tank-car', 'stock-car',
+  'locomotive',
+  'tender',
+  'railcar',
+  'tram',
+  'coach',
+  'sleeper',
+  'dining',
+  'baggage',
+  'mail',
+  'caboose',
+  'boxcar',
+  'hopper',
+  'gondola',
+  'flatcar',
+  'tank-car',
+  'stock-car',
 ]);
 /** The maintenance presets an imperfection block may name, from neglected to museum-kept. */
 export const MAINTENANCE_PRESETS: readonly string[] = Object.freeze(['derelict', 'poor', 'fair', 'good', 'museum']);
@@ -220,7 +236,15 @@ export interface AssetRuleException {
  * not a plain file name or relative path inside the folder. The message names the asset.
  */
 export function parseAssetManifest(data: unknown, folder = ''): AssetManifest {
-  const d = data as { format?: unknown; version?: unknown; id?: unknown; parts?: unknown; data?: unknown; exceptions?: unknown; meta?: unknown };
+  const d = data as {
+    format?: unknown;
+    version?: unknown;
+    id?: unknown;
+    parts?: unknown;
+    data?: unknown;
+    exceptions?: unknown;
+    meta?: unknown;
+  };
   if (typeof d !== 'object' || d === null || d.format !== 'margo-asset' || d.version !== 1)
     throw new TypeError(
       `An asset manifest is { format: 'margo-asset', version: 1, id, parts, data? }; write ${ASSET_MANIFEST} in the asset's folder.`,
@@ -248,44 +272,98 @@ function metaOf(id: string, data: unknown, inside: (path: unknown) => string): A
   const bad = (field: string, want: string): never => {
     throw new RangeError(`Asset ${id}: meta.${field} ${JSON.stringify(m?.[field])} is not ${want}.`);
   };
-  if (typeof m !== 'object' || m === null || Array.isArray(m)) throw new RangeError(`Asset ${id}: meta must be an object.`);
-  const known = ['kind', 'class', 'power', 'era', 'region', 'owner', 'gauge', 'coupler', 'skins', 'tags', 'spec', 'source', 'imperfection', 'certification'];
-  for (const key of Object.keys(m)) if (!known.includes(key)) throw new RangeError(`Asset ${id}: meta.${key} is not a metadata field (${known.join(', ')}).`);
+  if (typeof m !== 'object' || m === null || Array.isArray(m))
+    throw new RangeError(`Asset ${id}: meta must be an object.`);
+  const known = [
+    'kind',
+    'class',
+    'power',
+    'era',
+    'region',
+    'owner',
+    'gauge',
+    'coupler',
+    'skins',
+    'tags',
+    'spec',
+    'source',
+    'imperfection',
+    'certification',
+  ];
+  for (const key of Object.keys(m))
+    if (!known.includes(key))
+      throw new RangeError(`Asset ${id}: meta.${key} is not a metadata field (${known.join(', ')}).`);
   const text = (v: unknown) => typeof v === 'string' && v.trim() !== '' && v === v.trim();
   const year = (v: unknown) => Number.isInteger(v) && (v as number) >= 1000 && (v as number) <= 3000;
   if (!text(m.kind) || m.kind !== (m.kind as string).toLowerCase()) bad('kind', 'a lower-case word');
-  for (const f of ['class', 'power', 'region', 'owner', 'coupler']) if (m[f] !== undefined && !text(m[f])) bad(f, 'a non-empty string');
+  for (const f of ['class', 'power', 'region', 'owner', 'coupler'])
+    if (m[f] !== undefined && !text(m[f])) bad(f, 'a non-empty string');
   const era = m.era;
-  if (era !== undefined && !year(era) && !(Array.isArray(era) && era.length === 2 && era.every(year) && era[0] <= era[1]))
+  if (
+    era !== undefined &&
+    !year(era) &&
+    !(Array.isArray(era) && era.length === 2 && era.every(year) && era[0] <= era[1])
+  )
     bad('era', 'a year or [from, to] years');
-  if (m.gauge !== undefined && !text(m.gauge) && !(typeof m.gauge === 'number' && m.gauge > 0 && Number.isFinite(m.gauge)))
+  if (
+    m.gauge !== undefined &&
+    !text(m.gauge) &&
+    !(typeof m.gauge === 'number' && m.gauge > 0 && Number.isFinite(m.gauge))
+  )
     bad('gauge', 'a named gauge or metres above 0');
   for (const f of ['skins', 'tags']) {
     const list = m[f];
-    if (list !== undefined && !(Array.isArray(list) && list.every(text) && new Set(list).size === list.length)) bad(f, 'a list of distinct names');
+    if (list !== undefined && !(Array.isArray(list) && list.every(text) && new Set(list).size === list.length))
+      bad(f, 'a list of distinct names');
   }
   if (Array.isArray(m.tags) && m.tags.some((t: string) => t !== t.toLowerCase())) bad('tags', 'lower case');
   const rail = RAIL_KINDS.includes(m.kind as string);
-  if (rail) for (const f of ['gauge', 'coupler', 'spec']) if (m[f] === undefined) bad(f, `given: a rail vehicle (${m.kind as string}) needs its gauge, coupler and spec`);
+  if (rail)
+    for (const f of ['gauge', 'coupler', 'spec'])
+      if (m[f] === undefined) bad(f, `given: a rail vehicle (${m.kind as string}) needs its gauge, coupler and spec`);
   const source = m.source as Record<string, unknown> | undefined;
   if (source !== undefined) {
-    if (typeof source !== 'object' || source === null || !['title', 'author', 'url', 'licence'].every((f) => text(source[f])))
+    if (
+      typeof source !== 'object' ||
+      source === null ||
+      !['title', 'author', 'url', 'licence'].every((f) => text(source[f]))
+    )
       bad('source', 'a { title, author, url, licence }');
-    if (!ASSET_LICENCES.includes(source.licence as string)) bad('source', `under a licence the library accepts (${ASSET_LICENCES.join(', ')})`);
+    if (!ASSET_LICENCES.includes(source.licence as string))
+      bad('source', `under a licence the library accepts (${ASSET_LICENCES.join(', ')})`);
   }
   const imp = m.imperfection as Record<string, unknown> | undefined;
   if (imp !== undefined) {
     if (typeof imp !== 'object' || imp === null) bad('imperfection', 'an object');
-    for (const key of Object.keys(imp)) if (!['seed', 'maintenance', 'serviceYears'].includes(key)) bad('imperfection', 'only { seed, maintenance, serviceYears }');
-    if (!Number.isInteger(imp.seed) || (imp.seed as number) < 0 || (imp.seed as number) > 0xffffffff) bad('imperfection', 'given a 32-bit unsigned seed');
-    if (!MAINTENANCE_PRESETS.includes(imp.maintenance as string)) bad('imperfection', `given a maintenance preset (${MAINTENANCE_PRESETS.join(', ')})`);
-    if (imp.serviceYears !== undefined && !(typeof imp.serviceYears === 'number' && imp.serviceYears >= 0 && Number.isFinite(imp.serviceYears)))
+    for (const key of Object.keys(imp))
+      if (!['seed', 'maintenance', 'serviceYears'].includes(key))
+        bad('imperfection', 'only { seed, maintenance, serviceYears }');
+    if (!Number.isInteger(imp.seed) || (imp.seed as number) < 0 || (imp.seed as number) > 0xffffffff)
+      bad('imperfection', 'given a 32-bit unsigned seed');
+    if (!MAINTENANCE_PRESETS.includes(imp.maintenance as string))
+      bad('imperfection', `given a maintenance preset (${MAINTENANCE_PRESETS.join(', ')})`);
+    if (
+      imp.serviceYears !== undefined &&
+      !(typeof imp.serviceYears === 'number' && imp.serviceYears >= 0 && Number.isFinite(imp.serviceYears))
+    )
       bad('imperfection', 'given serviceYears of 0 or more');
   }
   const cert = m.certification as Record<string, unknown> | undefined;
-  if (cert !== undefined && !(cert?.result === 'pass' && typeof cert.engine === 'string' && /^[0-9a-f]{7,40}$/.test(cert.engine) && text(cert.date)))
-    bad('certification', "a { result: 'pass', engine: <commit>, date } record (written by tools/asset-gate.mjs --certify)");
-  const freeze = (v: unknown) => (Array.isArray(v) ? Object.freeze([...v]) : v && typeof v === 'object' ? Object.freeze({ ...v }) : v);
+  if (
+    cert !== undefined &&
+    !(
+      cert?.result === 'pass' &&
+      typeof cert.engine === 'string' &&
+      /^[0-9a-f]{7,40}$/.test(cert.engine) &&
+      text(cert.date)
+    )
+  )
+    bad(
+      'certification',
+      "a { result: 'pass', engine: <commit>, date } record (written by tools/asset-gate.mjs --certify)",
+    );
+  const freeze = (v: unknown) =>
+    Array.isArray(v) ? Object.freeze([...v]) : v && typeof v === 'object' ? Object.freeze({ ...v }) : v;
   const out: Record<string, unknown> = {};
   for (const key of known) if (m[key] !== undefined) out[key] = key === 'spec' ? inside(m.spec) : freeze(m[key]);
   return Object.freeze(out) as unknown as AssetMetadata;
@@ -298,7 +376,9 @@ function exceptionsOf(id: string, list: unknown): AssetRuleException[] {
   return list.map((e: { code?: unknown; node?: unknown; what?: unknown; gap?: unknown }, i) => {
     const bad = (field: unknown) => field !== undefined && !text(field);
     if (!text(e?.code) || !text(e?.gap) || (!text(e?.node) && !text(e?.what)) || bad(e?.node) || bad(e?.what))
-      throw new RangeError(`Asset ${id}: exception ${i} needs a code, a node or a what, and the gap row that tracks its fix.`);
+      throw new RangeError(
+        `Asset ${id}: exception ${i} needs a code, a node or a what, and the gap row that tracks its fix.`,
+      );
     return Object.freeze({
       code: e.code as string,
       ...(e.node === undefined ? {} : { node: e.node as string }),
@@ -357,7 +437,8 @@ export async function loadLibraryAsset<M>(
   load: (url: string, options: { signal?: AbortSignal }) => Promise<M>,
   options: { signal?: AbortSignal; fetch?: typeof fetch } = {},
 ): Promise<LoadedLibraryAsset<M>> {
-  if (typeof load !== 'function') throw new TypeError('loadLibraryAsset needs a loader of one part: (url, { signal }) => model');
+  if (typeof load !== 'function')
+    throw new TypeError('loadLibraryAsset needs a loader of one part: (url, { signal }) => model');
   const get = options.fetch ?? fetch;
   const manifest = await fetchAssetManifest(folder, options);
   const [models, data] = await Promise.all([
@@ -366,32 +447,44 @@ export async function loadLibraryAsset<M>(
       ? undefined
       : get(manifest.data, { signal: options.signal }).then((r) => {
           if (!r.ok)
-            throw new RangeError(`Asset ${manifest.id}: its data ${manifest.data} answered ${r.status}; export it again.`);
+            throw new RangeError(
+              `Asset ${manifest.id}: its data ${manifest.data} answered ${r.status}; export it again.`,
+            );
           return r.json() as Promise<unknown>;
         }),
   ]);
   const { assetRuleFindings } = await import('@margoengine/gltf/asset');
-  const declared = manifest.exceptions ?? [], used = new Set<AssetRuleException>(), problems: string[] = [];
+  const declared = manifest.exceptions ?? [],
+    used = new Set<AssetRuleException>(),
+    problems: string[] = [];
   for (const [i, model] of models.entries()) {
     const doc = (model as { asset?: { doc?: unknown } } | null)?.asset?.doc;
     if (typeof doc !== 'object' || doc === null)
       throw Object.assign(
-        new RangeError(`Asset ${manifest.id}: part ${manifest.parts[i]} has no glTF document (model.asset.doc) to check against the asset rule; load it with loadGLTF or loadMargo.`),
+        new RangeError(
+          `Asset ${manifest.id}: part ${manifest.parts[i]} has no glTF document (model.asset.doc) to check against the asset rule; load it with loadGLTF or loadMargo.`,
+        ),
         { code: 'asset-rule-unchecked' },
       );
     for (const finding of assetRuleFindings(doc as Parameters<typeof assetRuleFindings>[0])) {
       const excused = declared.find(
-        (e) => e.code === finding.code && (e.node ?? finding.node) === finding.node && (e.what ?? finding.what) === finding.what,
+        (e) =>
+          e.code === finding.code &&
+          (e.node ?? finding.node) === finding.node &&
+          (e.what ?? finding.what) === finding.what,
       );
       if (excused) used.add(excused);
       else problems.push(`${manifest.parts[i]}: ${finding.message} (${finding.code})`);
     }
   }
   for (const e of declared)
-    if (!used.has(e)) problems.push(`the declared exception ${e.code} on ${e.node ?? e.what} (${e.gap}) matches nothing; remove it`);
+    if (!used.has(e))
+      problems.push(`the declared exception ${e.code} on ${e.node ?? e.what} (${e.gap}) matches nothing; remove it`);
   if (problems.length)
     throw Object.assign(
-      new RangeError(`Asset ${manifest.id} breaks the library asset rule (FORMAT.md of @margoengine/blender, "Library assets"):\n${problems.join('\n')}`),
+      new RangeError(
+        `Asset ${manifest.id} breaks the library asset rule (FORMAT.md of @margoengine/blender, "Library assets"):\n${problems.join('\n')}`,
+      ),
       { code: 'asset-rule' },
     );
   return Object.freeze({ id: manifest.id, models, data, exceptions: Object.freeze([...declared]) });

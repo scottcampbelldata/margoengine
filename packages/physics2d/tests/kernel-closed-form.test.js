@@ -5,7 +5,6 @@
 // of the shipped ones (how the tests were shown to fail on the old bytes).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const index = new URL('../dist/index.js', import.meta.url).href;
@@ -147,7 +146,13 @@ const script = (simd) => `
 
 const measure = (simd) =>
   JSON.parse(
-    execFileSync(process.execPath, ['--input-type=module', '-e', script(simd)], { encoding: 'utf8', maxBuffer: 1 << 26 }).trim().split('\n').pop(),
+    execFileSync(process.execPath, ['--input-type=module', '-e', script(simd)], {
+      encoding: 'utf8',
+      maxBuffer: 1 << 26,
+    })
+      .trim()
+      .split('\n')
+      .pop(),
   );
 
 const builds = [
@@ -157,7 +162,10 @@ const builds = [
 const results = new Map(builds.map(([name, simd]) => [name, measure(simd)]));
 
 const near = (actual, expected, relative, what) =>
-  assert.ok(Math.abs(actual - expected) <= relative * Math.abs(expected), `${what}: ${actual}, expected ${expected} within ${relative * 100}%`);
+  assert.ok(
+    Math.abs(actual - expected) <= relative * Math.abs(expected),
+    `${what}: ${actual}, expected ${expected} within ${relative * 100}%`,
+  );
 
 for (const [name] of builds) {
   const m = () => results.get(name);
@@ -180,7 +188,12 @@ for (const [name] of builds) {
     assert.equal(m().carried.error, undefined, 'a gear on a moving carrier is in the loaded Wasm');
     const g = m().carried;
     near(g.wa, -g.ratio * g.wb, 0.01, 'wA = -ratio * wB, relative to the carrier');
-    near(g.wa, (g.w0 * g.ratio ** 2 * g.ia) / (g.ib + g.ratio ** 2 * g.ia), 0.01, 'the relative speed the impulse leaves A at');
+    near(
+      g.wa,
+      (g.w0 * g.ratio ** 2 * g.ia) / (g.ib + g.ratio ** 2 * g.ia),
+      0.01,
+      'the relative speed the impulse leaves A at',
+    );
   });
 
   test(`${name}: a distance joint's spring rings at 1 / (2 pi sqrt(m / k)) and decays as exp(-zeta omega t)`, () => {
@@ -191,14 +204,19 @@ for (const [name] of builds) {
     // per unit of mass), so T = 2 pi sqrt(m / k) = 1 / hertz whatever the mass.
     const peaks = (x) => {
       const out = [];
-      for (let i = 1; i < x.length - 1; i++) if (x[i] > x[i - 1] && x[i] >= x[i + 1] && x[i] > 1e-3) {
-        // Parabolic peak position and height.
-        const a = x[i - 1], b = x[i], c = x[i + 1], shift = (0.5 * (a - c)) / (a - 2 * b + c);
-        out.push({ t: (i + shift) * dt, height: b - 0.25 * (a - c) * shift });
-      }
+      for (let i = 1; i < x.length - 1; i++)
+        if (x[i] > x[i - 1] && x[i] >= x[i + 1] && x[i] > 1e-3) {
+          // Parabolic peak position and height.
+          const a = x[i - 1],
+            b = x[i],
+            c = x[i + 1],
+            shift = (0.5 * (a - c)) / (a - 2 * b + c);
+          out.push({ t: (i + shift) * dt, height: b - 0.25 * (a - c) * shift });
+        }
       return out;
     };
-    const hertz = 1.5, omega = 2 * Math.PI * hertz;
+    const hertz = 1.5,
+      omega = 2 * Math.PI * hertz;
     for (const kind of ['distance', 'spring']) {
       for (const mass of [1, 4]) {
         const p = peaks(m().spring[`${kind}:${mass}:0`]);
@@ -207,7 +225,10 @@ for (const [name] of builds) {
         near(period, 2 * Math.PI * Math.sqrt(mass / (mass * omega * omega)), 0.02, `${kind}, ${mass} kg: the period`);
         const kept = (p[p.length - 1].height / p[0].height) ** (1 / (p.length - 1));
         // The exact map's eigenvalues have modulus 1, so only float rounding is left: a tenth of a percent a cycle.
-        assert.ok(Math.abs(kept - 1) < 1e-3, `${kind}, ${mass} kg: an undamped spring keeps its amplitude a cycle (kept ${kept})`);
+        assert.ok(
+          Math.abs(kept - 1) < 1e-3,
+          `${kind}, ${mass} kg: an undamped spring keeps its amplitude a cycle (kept ${kept})`,
+        );
         near(period, 1 / hertz, 1e-3, `${kind}, ${mass} kg: the period to a tenth of a percent`);
       }
       const zeta = 0.1;
@@ -219,7 +240,12 @@ for (const [name] of builds) {
       const undamped = peaks(m().spring[`${kind}:1:0`]);
       const factor = Math.exp((-2 * Math.PI * zeta) / Math.sqrt(1 - zeta * zeta));
       for (let i = 1; i < p.length; i++)
-        near(p[i].height / p[i - 1].height / (undamped[i].height / undamped[i - 1].height), factor, 0.02, `${kind}: peak ${i} over the one before`);
+        near(
+          p[i].height / p[i - 1].height / (undamped[i].height / undamped[i - 1].height),
+          factor,
+          0.02,
+          `${kind}: peak ${i} over the one before`,
+        );
     }
   });
 
@@ -228,7 +254,10 @@ for (const [name] of builds) {
     for (const c of m().stiffChain) {
       // From rest its kinetic and gravitational energy can never pass 0 (the springs' own is never negative): 1 J against
       // the 9.8 kJ the end ball gives up falling 10 m. Before the fix it ran to 1e8 m/s.
-      assert.ok(Number.isFinite(c.most) && c.most < 1, `${c.hertz} Hz, ${c.substeps} substeps: energy rose to ${c.most} J`);
+      assert.ok(
+        Number.isFinite(c.most) && c.most < 1,
+        `${c.hertz} Hz, ${c.substeps} substeps: energy rose to ${c.most} J`,
+      );
       assert.ok(c.fastest < 30, `${c.hertz} Hz, ${c.substeps} substeps: a ball reached ${c.fastest} m/s`);
     }
   });
@@ -240,8 +269,13 @@ for (const [name] of builds) {
     near(speed.none[479][0], 5, 0.01, 'a disc with none keeps its speed');
     // The contact holds a torque of at most mu m g R against the roll. With no slip a = alpha R and I alpha = tau + f R,
     // m a = -f give alpha = tau / (I + m R^2), so a = mu g / (1 + I / (m R^2)); a disc has I = m R^2 / 2: a = 2 mu g / 3.
-    const mu = 0.1, g = 9.81, expected = (2 * mu * g) / 3;
-    for (const [from, to] of [[30, 150], [150, 390]]) {
+    const mu = 0.1,
+      g = 9.81,
+      expected = (2 * mu * g) / 3;
+    for (const [from, to] of [
+      [30, 150],
+      [150, 390],
+    ]) {
       const rate = (speed.mu[from][0] - speed.mu[to][0]) / ((to - from) / 60);
       near(rate, expected, 0.03, `deceleration between steps ${from} and ${to}`);
     }

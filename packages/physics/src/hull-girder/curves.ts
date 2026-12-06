@@ -199,8 +199,7 @@ export function stiffenerStress(p: HullStiffenerProfile, relative: number, young
   const beam = (phi * critical(euler, yieldB, relative) * (as + bE * p.t)) / (as + ap); // float division
   // 2.3.4 flexural-torsional buckling.
   const cp = p.plateYield * breadth(beta);
-  const torsional =
-    (phi * (as * critical(trippingStress(p, young), p.stiffenerYield, relative) + ap * cp)) / (as + ap); // float division
+  const torsional = (phi * (as * critical(trippingStress(p, young), p.stiffenerYield, relative) + ap * cp)) / (as + ap); // float division
   // 2.3.5 / 2.3.6 web local buckling.
   let web: number;
   if (p.kind === 'flat') {
@@ -441,7 +440,10 @@ export interface HullUltimate {
 }
 
 /** Hogging, sagging and horizontal ultimate moments (magnitudes, N m) with the section properties. */
-export function ultimateMoments(section: HullSection, options: HullCurveOptions & { steps?: number } = {}): HullUltimate {
+export function ultimateMoments(
+  section: HullSection,
+  options: HullCurveOptions & { steps?: number } = {},
+): HullUltimate {
   const elements = hullElements(section, options);
   const run = (direction: HullCollapseOptions['direction']) =>
     hullCollapse(section, { ...options, elements, direction }).ultimate.moment;

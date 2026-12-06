@@ -10,7 +10,14 @@ import { Scatter } from '@margoengine/scatter';
 import { Sky } from '@margoengine/sky';
 import { TerrainHeightmap } from '@margoengine/terrain';
 
-const SPECIES = ['norway-spruce', 'norway-spruce-high', 'silver-fir', 'european-larch', 'swiss-stone-pine', 'mountain-pine'];
+const SPECIES = [
+  'norway-spruce',
+  'norway-spruce-high',
+  'silver-fir',
+  'european-larch',
+  'swiss-stone-pine',
+  'mountain-pine',
+];
 const AGES = ['pole', 'mature', 'old'];
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 const sun = [-0.42, 0.62, 0.66];
@@ -33,7 +40,8 @@ function plant(engine, species, options, place) {
   const leaf = coniferSeasonLeaf(species, options.season);
   let reach = 0;
   for (const g of [...levels.trunk, ...levels.canopy])
-    for (let i = 0; i < g.positions.length; i += 3) reach = Math.max(reach, Math.hypot(g.positions[i], g.positions[i + 1], g.positions[i + 2]));
+    for (let i = 0; i < g.positions.length; i += 3)
+      reach = Math.max(reach, Math.hypot(g.positions[i], g.positions[i + 1], g.positions[i + 2]));
   Scatter.attach(engine, levels.trunk.map(geometryOf), {
     ...place,
     reach,
@@ -52,7 +60,14 @@ function plant(engine, species, options, place) {
 }
 
 // One tree standing at a point (a scatter of one candidate on a tiny square), its near ring out to 400 m.
-const single = (x, z, y = 0) => ({ center: [x, y, z], area: [0.02, 0.02], count: 1, seed: 1, lod: [400, 800, 2000], lodFade: 0 });
+const single = (x, z, y = 0) => ({
+  center: [x, y, z],
+  area: [0.02, 0.02],
+  count: 1,
+  seed: 1,
+  lod: [400, 800, 2000],
+  lodFade: 0,
+});
 
 function ground(engine, f, x0, z0, size, cells, color) {
   const n = cells + 1,
@@ -125,7 +140,9 @@ export async function buildAlps(engine) {
   models.push(ground(engine, () => 0, -90, -80, 180, 90, [0.16, 0.2, 0.09]));
   const forms = [];
   SPECIES.forEach((species, i) =>
-    AGES.forEach((age, j) => forms.push([species, age, plant(engine, species, { age }, single(-42 + i * 16, -j * 22))])),
+    AGES.forEach((age, j) =>
+      forms.push([species, age, plant(engine, species, { age }, single(-42 + i * 16, -j * 22))]),
+    ),
   );
   // The larch's year, a mature tree in each season.
   SEASONS.forEach((season, i) => plant(engine, 'european-larch', { age: 'pole', season }, single(-30 + i * 20, 40)));
@@ -135,7 +152,11 @@ export async function buildAlps(engine) {
     tile = hillTile(256),
     gpu = engine.gpu,
     bounds = [HILL.origin[0], HILL.origin[1] - HILL.size, HILL.origin[0] + HILL.size, HILL.origin[1]],
-    terrain = TerrainHeightmap.attach(engine, hill, { size: [HILL.size, HILL.size], origin: [bounds[0], bounds[1]], resolution: 1024 });
+    terrain = TerrainHeightmap.attach(engine, hill, {
+      size: [HILL.size, HILL.size],
+      origin: [bounds[0], bounds[1]],
+      resolution: 1024,
+    });
   const STANDS = [
     ['norway-spruce', 'spruce', 'mature', 9000],
     ['norway-spruce-high', 'high-spruce', 'mature', 9000],
@@ -147,23 +168,32 @@ export async function buildAlps(engine) {
   for (const [species, node, age, count] of STANDS) {
     const mask = evaluateGraph(graph, node, tile);
     counts[species] = mask.reduce((s, v) => s + v, 0) / 255 / mask.length;
-    const texture = gpu.createTexture({ size: [256, 256], format: 'r8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-    gpu.queue.writeTexture({ texture }, mask, { bytesPerRow: 256 }, [256, 256]);
-    plant(engine, species, { age }, {
-      center: [(bounds[0] + bounds[2]) / 2, 0, (bounds[1] + bounds[3]) / 2],
-      area: [HILL.size, HILL.size],
-      bounds,
-      heightmap: () => terrain.texture,
-      densityMap: () => texture,
-      count,
-      seed: 91 + count,
-      clumps: { size: 26, cover: 0.65 },
-      lod: [140, 600, 4000],
-      lodFade: 4,
-      scale: [0.75, 1.2],
-      sink: 0.12,
-      variation: { hue: 0.04, value: 0.2 },
+    const texture = gpu.createTexture({
+      size: [256, 256],
+      format: 'r8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     });
+    gpu.queue.writeTexture({ texture }, mask, { bytesPerRow: 256 }, [256, 256]);
+    plant(
+      engine,
+      species,
+      { age },
+      {
+        center: [(bounds[0] + bounds[2]) / 2, 0, (bounds[1] + bounds[3]) / 2],
+        area: [HILL.size, HILL.size],
+        bounds,
+        heightmap: () => terrain.texture,
+        densityMap: () => texture,
+        count,
+        seed: 91 + count,
+        clumps: { size: 26, cover: 0.65 },
+        lod: [140, 600, 4000],
+        lodFade: 4,
+        scale: [0.75, 1.2],
+        sink: 0.12,
+        variation: { hue: 0.04, value: 0.2 },
+      },
+    );
   }
   const views = [
     { position: [0, 16, 58], target: [0, 9, -18], fov: 48 },
@@ -178,5 +208,10 @@ export async function buildAlps(engine) {
   };
 }
 
-export const alpsLook = { direction: [...sun, 3.0], exposure: 0.1, environment: 0.5, shadows: { distance: 160, resolution: 2048, normalBias: 0.05 } };
+export const alpsLook = {
+  direction: [...sun, 3.0],
+  exposure: 0.1,
+  environment: 0.5,
+  shadows: { distance: 160, resolution: 2048, normalBias: 0.05 },
+};
 export const alpsCamera = { position: [0, 16, 58], target: [0, 9, -18], near: 0.2, far: 30000 };

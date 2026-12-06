@@ -218,7 +218,9 @@ export function walkableGround(
     }
     if (best > -Infinity) return fallback ? Math.max(best, Math.min(fallback(x, z), cap)) : best;
     if (fallback) return fallback(x, z);
-    throw new RangeError(`No walkable surface under (${x.toFixed(2)}, ${z.toFixed(2)}); give walkableGround a fallback`);
+    throw new RangeError(
+      `No walkable surface under (${x.toFixed(2)}, ${z.toFixed(2)}); give walkableGround a fallback`,
+    );
   };
 }
 
@@ -275,8 +277,14 @@ export const SEATED_EYE = 0.458;
  */
 export function postureEye(options: PostureOptions = {}): number {
   const { posture = 'standing', stature = 1.75, seat = 0.45 } = options;
-  if ((posture !== 'standing' && posture !== 'seated') || !(stature >= 1 && stature <= 2.3) || !(seat >= 0.2 && seat <= 1))
-    throw new RangeError("Invalid posture; pass 'standing' or 'seated', a stature from 1 to 2.3 m and a seat from 0.2 to 1 m");
+  if (
+    (posture !== 'standing' && posture !== 'seated') ||
+    !(stature >= 1 && stature <= 2.3) ||
+    !(seat >= 0.2 && seat <= 1)
+  )
+    throw new RangeError(
+      "Invalid posture; pass 'standing' or 'seated', a stature from 1 to 2.3 m and a seat from 0.2 to 1 m",
+    );
   return posture === 'seated' ? seat + SEATED_EYE * stature : STANDING_EYE * stature;
 }
 
@@ -382,7 +390,9 @@ export class GaitCamera {
       (walls !== undefined && (typeof walls?.length !== 'number' || walls.length % 4 !== 0)) ||
       !(radius > 0 && radius <= 1)
     )
-      throw new RangeError('Invalid gait body; pass walls as [x0, z0, x1, z1, ...] segments and a radius above 0 up to 1 m');
+      throw new RangeError(
+        'Invalid gait body; pass walls as [x0, z0, x1, z1, ...] segments and a radius above 0 up to 1 m',
+      );
     if (walls) {
       this.walls = Float64Array.from(walls);
       if (!this.walls.every(Number.isFinite)) throw new RangeError('Invalid gait walls; pass finite coordinates');
@@ -625,7 +635,13 @@ export class GaitCamera {
     }
     const count = w.length / 4;
     // Cells of half the radius, at most about a million of them (a wide plan then has coarser cells).
-    this.cell = Math.max(this.radius / 2, Math.sqrt(((x1 - x0) * (z1 - z0)) / 2 ** 20), (x1 - x0) / 4096, (z1 - z0) / 4096, 1e-6);
+    this.cell = Math.max(
+      this.radius / 2,
+      Math.sqrt(((x1 - x0) * (z1 - z0)) / 2 ** 20),
+      (x1 - x0) / 4096,
+      (z1 - z0) / 4096,
+      1e-6,
+    );
     this.gridX = x0;
     this.gridZ = z0;
     this.gridW = count ? Math.floor((x1 - x0) / this.cell) + 1 : 1;

@@ -285,7 +285,9 @@ function windSamples({ top, stiffness, time, detail, position, axis }) {
   step[axis] = delta;
   const out = new Float32Array(24);
   runComputeOnCPU({
-    source: functions + `
+    source:
+      functions +
+      `
       @group(0) @binding(0) var<storage, read_write> out: array<vec4f, 6>;
       fn probe(i: u32, point: vec3f) {
         let wind = vec4f(1, 0, 1, ${time});

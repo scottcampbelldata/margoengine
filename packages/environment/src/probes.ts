@@ -751,7 +751,9 @@ export class LightProbes extends ShaderEffect {
     if (options.follow !== undefined) {
       const m = options.follow?.matrix;
       if (!m || typeof m.length !== 'number' || m.length < 16)
-        throw new TypeError('LightProbes follow must be a scene node with a world matrix (16 numbers); pass a mesh or glTF node');
+        throw new TypeError(
+          'LightProbes follow must be a scene node with a world matrix (16 numbers); pass a mesh or glTF node',
+        );
       this.follow = options.follow;
     }
     this.near = options.near ?? 0.05;
@@ -1096,7 +1098,8 @@ export class LightProbes extends ShaderEffect {
    */
   override add(model: LightingTarget, options: { capture?: boolean } = {}): () => void {
     const capture = options.capture ?? true;
-    if (typeof capture !== 'boolean') throw new TypeError('LightProbes add capture must be a boolean; pass true, false or omit it');
+    if (typeof capture !== 'boolean')
+      throw new TypeError('LightProbes add capture must be a boolean; pass true, false or omit it');
     const release = super.add(model),
       drawable = model as unknown as Partial<CaptureModel>;
     // `capture: false`: lit by the probes (or their fallback) but never drawn into a capture, so a bake of one vehicle's
@@ -1207,7 +1210,10 @@ export class LightProbes extends ShaderEffect {
     for (let i = 0; i < 16; i++) if (this.toWorld[i] !== m[i]) same = false;
     if (same) return;
     if (!invertMatrix(m, this.toLocal))
-      throw new MargoError('state', `${this.name} follows a node whose world matrix cannot be inverted (a zero scale); give it a rigid transform`);
+      throw new MargoError(
+        'state',
+        `${this.name} follows a node whose world matrix cannot be inverted (a zero scale); give it a rigid transform`,
+      );
     for (let i = 0; i < 16; i++) {
       this.toWorld[i] = m[i];
       this.headerView.setFloat32(FRAME_OFFSET + i * 4, this.toLocal[i], true);
@@ -1746,7 +1752,11 @@ export class LightProbes extends ShaderEffect {
   // A world point (w 1) or direction (w 0) in the probes' frame.
   private local(p: ArrayLike<number>, w: number): [number, number, number] {
     const m = this.toLocal;
-    return [0, 1, 2].map((a) => m[a] * p[0] + m[4 + a] * p[1] + m[8 + a] * p[2] + m[12 + a] * w) as [number, number, number];
+    return [0, 1, 2].map((a) => m[a] * p[0] + m[4 + a] * p[1] + m[8 + a] * p[2] + m[12 + a] * w) as [
+      number,
+      number,
+      number,
+    ];
   }
   private nextJob(camera: Camera): boolean {
     let next = this.refreshQueue.length ? this.refreshQueue.shift()! : -1;

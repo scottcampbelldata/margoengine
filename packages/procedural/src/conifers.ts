@@ -41,7 +41,6 @@ import {
   FROND_BASE,
   SPRAY_HALF,
   SPRAY_TILE,
-  SPRAY_TILE_SIZE,
   sprayAcross,
   sprayDensityCap,
   sprayNeedleReach,
@@ -159,7 +158,8 @@ function crownLightOf(
   const length = Math.max(1e-6, form.crownLength),
     band = ((height - bottom) / GAP_BANDS - (form.crownBase - bottom)) / length;
   let a = 0;
-  for (let k = 0; k <= 64; k++) a = Math.max(a, BRANCH_REACH * Math.min(1, reach((k / 64) * Math.max(0, Math.min(1, band)))));
+  for (let k = 0; k <= 64; k++)
+    a = Math.max(a, BRANCH_REACH * Math.min(1, reach((k / 64) * Math.max(0, Math.min(1, band)))));
   let sz = 0,
     szz = 0,
     szr = 0;
@@ -448,13 +448,28 @@ function deadLimbs(
         ],
         rb = Math.max(0.005, Math.min(r0 * 0.3, 0.008 + length * 0.008)),
         steps = detail === 2 ? 2 : 1;
-      tube(m, Array.from({ length: steps + 1 }, (_, i) => at(i / steps)), rb, stub ? rb * 0.7 : rb * 0.2, 3);
+      tube(
+        m,
+        Array.from({ length: steps + 1 }, (_, i) => at(i / steps)),
+        rb,
+        stub ? rb * 0.7 : rb * 0.2,
+        3,
+      );
       if (detail === 2 && !stub && length > 0.6) {
         // A dry side twig from the branch's middle, forward and to one side.
         const [x, y, z] = at(0.5),
           side = rand() < 0.5 ? 1 : -1,
           l = length * (0.2 + 0.15 * rand());
-        tube(m, [[x, y, z], [x + (dx * 0.6 - dz * side * 0.8) * l, y - 0.1 * l, z + (dz * 0.6 + dx * side * 0.8) * l]], rb * 0.45, rb * 0.1, 3);
+        tube(
+          m,
+          [
+            [x, y, z],
+            [x + (dx * 0.6 - dz * side * 0.8) * l, y - 0.1 * l, z + (dz * 0.6 + dx * side * 0.8) * l],
+          ],
+          rb * 0.45,
+          rb * 0.1,
+          3,
+        );
       }
     }
   }
@@ -691,13 +706,18 @@ function fronds(
           dir = [0, 1, 2].map((c) => ca * ea[c] + sa * ey[c]),
           wing = [0, 1, 2].map((c) => (cr * (-sa * ea[c] + ca * ey[c]) + sr * nrm[c]) * side),
           centre = [p[0] + ey[0] * y, p[1] + ey[1] * y + sag, p[2] + ey[2] * y],
-          corner = (a: number, w: number) => [0, 1, 2].map((c) => centre[c] + dir[c] * length * (a - mid) + wing[c] * w),
+          corner = (a: number, w: number) =>
+            [0, 1, 2].map((c) => centre[c] + dir[c] * length * (a - mid) + wing[c] * w),
           corners = [corner(FROND_BASE, 1), corner(FROND_BASE, -1), corner(1, 0)],
           // A frond on a ground-lying limb rests on the ground rather than passing under it: a krummholz limb's foliage
           // is ascending shoots above the prostrate stem (KB-PROCEDURAL-ALPSCROWN1).
           lift = m.floor - Math.min(corners[0][1], corners[1][1], corners[2][1]);
         if (lift > 0) for (const c of corners) c[1] += lift;
-        if (Math.min(corners[0][1], corners[1][1], corners[2][1]) < bottom || Math.max(corners[0][1], corners[1][1], corners[2][1]) > top) continue;
+        if (
+          Math.min(corners[0][1], corners[1][1], corners[2][1]) < bottom ||
+          Math.max(corners[0][1], corners[1][1], corners[2][1]) > top
+        )
+          continue;
         if (corners.some(([x, , z]) => Math.hypot(x, z) > outer || Math.hypot(x, z) < inner)) continue;
         const [cx, cy, cz] = job.centre,
           first = m.p.length / 3;
@@ -937,7 +957,8 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
       // A merged whorl's sprays stand at its own height. Spread over the annual whorls it replaced, each at a random one's
       // height, they left single-pixel sky between them near the horizon: speckle 36.3 / 24.2 ppm on the rail stills
       // against 29.0 / 10.2 standing together (KB-PROCEDURAL-CROWNGAP1).
-      const perWhorl = (m: number) => (s.whorled ? s.branchesPerWhorl : Math.min(6, Math.max(1, Math.round(s.branchesPerWhorl * m)))),
+      const perWhorl = (m: number) =>
+          s.whorled ? s.branchesPerWhorl : Math.min(6, Math.max(1, Math.round(s.branchesPerWhorl * m))),
         // A growth unit standing alone (no merge) takes its species' measured young branches a metre of its internode,
         // the whorl's at its top and the rest between (KB-PROCEDURAL-SAPLINGFILL1); a merged one keeps its whorl's.
         internode = (k + 1 < whorls.length ? whorls[k + 1] : H) - whorls[k],
@@ -950,7 +971,10 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
         phase = s.whorled ? k * golden + rand() * 0.6 : 0;
       for (let b = 0; b < count; b++) {
         // How ragged the crown is here: an irregular species' old crown, most in its upper half.
-        const ragged = (s.irregular ?? 0) * Math.min(1, Math.max(0, (form.age - 60) / 140)) * (0.5 + 0.5 * Math.min(1, ((whorls[k] - form.crownBase) / form.crownLength) * 2));
+        const ragged =
+          (s.irregular ?? 0) *
+          Math.min(1, Math.max(0, (form.age - 60) / 140)) *
+          (0.5 + 0.5 * Math.min(1, ((whorls[k] - form.crownBase) / form.crownLength) * 2));
         // Interwhorl branches stand evenly up the internode, on the golden angle from the whorl's.
         const between = b >= ring,
           h = between ? whorls[k] + ((b - ring + 1) / (count - ring + 1)) * internode : whorls[k],
@@ -980,7 +1004,14 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
         // An irregular old crown (Swiss stone pine) has lost some branches.
         if (ragged > 0 && rand() < 0.6 * ragged) continue;
         if (live) {
-          const half = length * 0.34 * s.fill * Math.sqrt(form.foliage ?? 1) * Math.min(2.2, Math.sqrt(nearMerged)) * widen * breadth;
+          const half =
+            length *
+            0.34 *
+            s.fill *
+            Math.sqrt(form.foliage ?? 1) *
+            Math.min(2.2, Math.sqrt(nearMerged)) *
+            widen *
+            breadth;
           if (!jobs) built.push([length, half]);
           spray(
             canopy,
@@ -1092,7 +1123,9 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
         kites += a * l * l;
       }
       const kite = 0.5 * (1 - FROND_BASE) * SPRAY_HALF * (outline > 0 ? kites / outline : size * size),
-        volume = light ? ((2 * Math.PI * light.radius[1]) / 3) * light.radius[0] ** 2 * (1 + light.tip + light.tip ** 2) : 0,
+        volume = light
+          ? ((2 * Math.PI * light.radius[1]) / 3) * light.radius[0] ** 2 * (1 + light.tip + light.tip ** 2)
+          : 0,
         count = light ? (2 * light.extinction * volume) / (kite * 0.645) : 0;
       key = ((plan?.over ?? 1) * count) / Math.max(1e-9, outline * OUTLINE_SHARE);
     }
@@ -1305,8 +1338,7 @@ export function generateConiferImposter(
   if (!(Number.isInteger(Math.log2(size)) && size >= 32 && size <= 1024))
     throw new RangeError('size must be a power of two from 32 to 1024.');
   if (!(Number.isInteger(cards) && cards >= 2 && cards <= 6)) throw new RangeError('cards must be 2 to 6.');
-  if (!(options.density === undefined || options.density > 0))
-    throw new RangeError('density must be above 0.');
+  if (!(options.density === undefined || options.density > 0)) throw new RangeError('density must be above 0.');
   const species = mesh.form ? CONIFER_SPECIES[mesh.form.species] : undefined,
     needles = options.needles ?? mesh.needles ?? species?.needles ?? [0.04, 0.13, 0.06],
     bark = options.bark ?? species?.bark ?? [0.2, 0.15, 0.1];
@@ -1729,7 +1761,12 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
     tiles = fit && imp.sprayRegion ? tilesOf.get(fit.middle) : undefined,
     grown = tiles && fit ? outlinedImage(imp, size, fit.sprays.density) : undefined,
     k = grown ? 0.5 : 1,
-    halve = (r: readonly [number, number, number, number]): [number, number, number, number] => [r[0], r[1] * k, r[2], r[3] * k],
+    halve = (r: readonly [number, number, number, number]): [number, number, number, number] => [
+      r[0],
+      r[1] * k,
+      r[2],
+      r[3] * k,
+    ],
     region = imp.sprayRegion && halve(imp.sprayRegion),
     // A nearer ring's uvs in the shared image: its mesh uvs (along, across) on the spray cut-out (solid without one).
     sprays = (g: GeometryData) => {
@@ -1928,7 +1965,8 @@ function fitFronds(
       // mountain pine sapling's middle ring, 108 of them) one bough is half a percent of its crown. The key one frond
       // short of it stands when that lands nearer the target (KB-PROCEDURAL-ALPSCROWN1).
       let below = -Infinity;
-      for (let k = cut.solid; k < cut.keys.length; k++) if (cut.keys[k] < key && cut.keys[k] > below) below = cut.keys[k];
+      for (let k = cut.solid; k < cut.keys.length; k++)
+        if (cut.keys[k] < key && cut.keys[k] > below) below = cut.keys[k];
       const aim = target(gap);
       if (below > -Infinity && Math.abs(gap.at(below) - aim) < Math.abs(gap.at(key) - aim)) key = below;
     }
@@ -2031,11 +2069,20 @@ function fitSprays(
       (plan) => conifer(species, { ...options, detail: 2 }, 1, plan),
       (mesh) => {
         const cut = frondsOf.get(mesh);
-        return crownGap(mesh.canopy, cone, texels, rows, cut?.keys, density, undefined, cut?.inner && {
-          inner: cut.inner,
-          half: COLUMN * cone.radius[0],
-          trunk: mesh.trunk,
-        });
+        return crownGap(
+          mesh.canopy,
+          cone,
+          texels,
+          rows,
+          cut?.keys,
+          density,
+          undefined,
+          cut?.inner && {
+            inner: cut.inner,
+            half: COLUMN * cone.radius[0],
+            trunk: mesh.trunk,
+          },
+        );
       },
       (gap) => gap.beer,
       NEAR_TRIANGLES,
@@ -2058,7 +2105,12 @@ function fitSprays(
     // (KB-PROCEDURAL-SHOOTSCALE3): a texel is drawn where both are.
     middle = fitFronds(
       (plan) =>
-        conifer(species, { ...options, detail: 1 }, 1, { ...plan, boughs: true, frame: frameOf.get(near.mesh), near: median }),
+        conifer(species, { ...options, detail: 1 }, 1, {
+          ...plan,
+          boughs: true,
+          frame: frameOf.get(near.mesh),
+          near: median,
+        }),
       (mesh) => crownGap(mesh.canopy, cone, texels, rows, frondsOf.get(mesh)?.keys, density, tilesOf.get(mesh)),
       () => nearGap,
       room,

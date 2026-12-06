@@ -47,7 +47,8 @@ function polygons(n, tr) {
     const a0 = Math.PI - (i * Math.PI) / n,
       a1 = Math.PI - ((i + 1) * Math.PI) / n,
       poly = [[ri * Math.cos(a0), ri * Math.sin(a0)]];
-    for (let k = 0; k <= 4; k++) poly.push([ro * Math.cos(a0 + ((a1 - a0) * k) / 4), ro * Math.sin(a0 + ((a1 - a0) * k) / 4)]);
+    for (let k = 0; k <= 4; k++)
+      poly.push([ro * Math.cos(a0 + ((a1 - a0) * k) / 4), ro * Math.sin(a0 + ((a1 - a0) * k) / 4)]);
     poly.push([ri * Math.cos(a1), ri * Math.sin(a1)]);
     out.push(poly.reverse()); // counter-clockwise
   }
@@ -116,7 +117,8 @@ function arch(tr, { seconds = 20, seed = 1, omit, centring = true } = {}) {
   for (let s = 0; s < seconds * 60; s++) {
     physics.step();
     // The mechanism as it forms: the joints open once the crown has dropped 2 percent of the radius.
-    if (!hinges.length && built.voussoirs[k] && start[k][1] - built.voussoirs[k].position[1] > 0.02 * R) hinges = built.hinges();
+    if (!hinges.length && built.voussoirs[k] && start[k][1] - built.voussoirs[k].position[1] > 0.02 * R)
+      hinges = built.hinges();
     if (s === 35 * 60) struck = built.voussoirs.map((v) => v && [...v.position]);
   }
   return { physics, built, moved: away(start), since: struck && away(struck), hinges };
@@ -152,9 +154,15 @@ test('5 percent under its least thickness it fails as Heyman’s mechanism of hi
   assert.equal(at(N), 'extrados', JSON.stringify(hinges));
   for (const side of [-1, 1]) {
     const haunch = hinges.filter((h) => h.side === 'intrados' && Math.sign(h.joint - N / 2) === side);
-    assert.ok(haunch.some((h) => Math.abs(fromCrown(h) - 54.5) <= 180 / N), JSON.stringify(hinges));
+    assert.ok(
+      haunch.some((h) => Math.abs(fromCrown(h) - 54.5) <= 180 / N),
+      JSON.stringify(hinges),
+    );
   }
-  assert.ok(hinges.some((h) => h.side === 'extrados' && fromCrown(h) <= 180 / N), JSON.stringify(hinges));
+  assert.ok(
+    hinges.some((h) => h.side === 'extrados' && fromCrown(h) <= 180 / N),
+    JSON.stringify(hinges),
+  );
 });
 
 test('without its keystone, and with no centring, the two halves fall into the gap', () => {
@@ -165,7 +173,8 @@ test('without its keystone, and with no centring, the two halves fall into the g
 });
 
 test('one seed is one arch: the same seed replays exactly, another builds it differently', () => {
-  const pose = (seed) => arch(0.95 * least, { seconds: 2, seed }).built.voussoirs.flatMap((v) => [...v.position, ...v.rotation]);
+  const pose = (seed) =>
+    arch(0.95 * least, { seconds: 2, seed }).built.voussoirs.flatMap((v) => [...v.position, ...v.rotation]);
   assert.deepEqual(pose(3), pose(3));
   assert.notDeepEqual(pose(3), pose(4));
 });

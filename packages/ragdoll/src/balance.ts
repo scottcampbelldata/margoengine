@@ -410,7 +410,8 @@ export class RagdollBalance {
     // A step is called for once the capture point lies `stepTrigger` from the line between the feet, or once it has left the
     // base of support, the hull of both soles, whichever comes first: outside it no pressure point under the feet stops the
     // fall (KB-RAGDOLL-SEEDSANLOW1, see `offSupport`).
-    if (!swinging && (this.outside(a.plant, b.plant, STANCE_INSET) > this.trigger || this.offSupport())) this.startStep();
+    if (!swinging && (this.outside(a.plant, b.plant, STANCE_INSET) > this.trigger || this.offSupport()))
+      this.startStep();
     else if (!swinging) this.gather();
     const moving = a.swing ? a : b.swing ? b : null;
     let support = centre;
@@ -1126,8 +1127,6 @@ export function addRagdollBalance(
   options: RagdollBalanceOptions,
 ): RagdollBalance {
   if (!ragdoll?.bones || typeof motors?.setTarget !== 'function')
-    throw ragdollError(
-      'addRagdollBalance needs a Ragdoll and its motors: addRagdollBalance(ragdoll, motors, {feet}).',
-    );
+    throw ragdollError('addRagdollBalance needs a Ragdoll and its motors: addRagdollBalance(ragdoll, motors, {feet}).');
   return new RagdollBalance(ragdoll, motors, options);
 }

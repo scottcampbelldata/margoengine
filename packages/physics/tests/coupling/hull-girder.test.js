@@ -221,7 +221,12 @@ test('grounding and soil reactions reach the girder as point loads, and the hull
   close(girder.read(35).vertical, 450 * w(t), 1e-9, 'hog over the rock');
   // The shear jumps by each reaction across its point: the soil's at x = -40, the rock's at x = 20.
   close(girder.read(6).shearVertical - girder.read(4).shearVertical, (w(t) * L) / 3 - 4 * w(t), 1e-9, 'soil jump');
-  close(girder.read(36).shearVertical - girder.read(35).shearVertical, (2 * w(t) * L) / 3 - 2 * w(t), 1e-9, 'rock jump');
+  close(
+    girder.read(36).shearVertical - girder.read(35).shearVertical,
+    (2 * w(t) * L) / 3 - 2 * w(t),
+    1e-9,
+    'rock jump',
+  );
   assert.ok(Math.abs(girder.read(EDGES.length - 1).vertical) < 1e-9 * 450 * w(t), 'balanced at the bow');
   world.advance(37);
   const breaks = girder.breaks();

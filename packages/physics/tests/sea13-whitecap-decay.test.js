@@ -73,7 +73,10 @@ test('the lab-derived whitecap lifetime improves matched-window SPACE08 decay fr
   assert.ok(Math.abs(whitecapDecayTime(1) - median) <= 4 * Number.EPSILON * median);
 
   const dates = [...new Set(field.map(({ date }) => date))].sort();
-  assert.deepEqual(dates.map((date) => field.filter((row) => row.date === date).length), [183, 203, 122]);
+  assert.deepEqual(
+    dates.map((date) => field.filter((row) => row.date === date).length),
+    [183, 203, 122],
+  );
   const receipt = [];
   for (const excluded of [null, ...dates]) {
     const rows = field.filter(({ date }) => date !== excluded);
@@ -124,12 +127,16 @@ test('Ekofisk tracks the storm breaker through its independently observed format
   const observed = residual(peak);
   assert.equal(growth, 3.73993); // Source onset metadata and the maximum sample's camera timestamp.
   assert.equal(observed.toFixed(2), '14.75');
-  context.diagnostic(JSON.stringify({
-    observed, window, growth,
-    neighboringFrames: [residual(peak + 1), residual(peak - 1)],
-    fromLocalPeriod: modeledIntegral(whitecapDecayTime(ACTIVE_PERIODS * 8), window),
-    fromObservedGrowth: modeledIntegral(whitecapDecayTime(growth), window),
-  }));
+  context.diagnostic(
+    JSON.stringify({
+      observed,
+      window,
+      growth,
+      neighboringFrames: [residual(peak + 1), residual(peak - 1)],
+      fromLocalPeriod: modeledIntegral(whitecapDecayTime(ACTIVE_PERIODS * 8), window),
+      fromObservedGrowth: modeledIntegral(whitecapDecayTime(growth), window),
+    }),
+  );
 });
 
 test('spectral foam uses each breaker formation time and preserves its own integrated residual coverage', () => {
@@ -142,7 +149,10 @@ test('spectral foam uses each breaker formation time and preserves its own integ
     density: 1025,
   };
   const region = (foam, world, name) =>
-    regionWords(world.memory, foam.stateRegions().find((candidate) => candidate.name === name));
+    regionWords(
+      world.memory,
+      foam.stateRegions().find((candidate) => candidate.name === name),
+    );
   for (const fixed of [undefined, 3.8]) {
     const foam = new FoamSolver();
     const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, seed: 42 }).add(foam, {

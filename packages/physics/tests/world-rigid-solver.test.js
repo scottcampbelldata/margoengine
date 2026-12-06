@@ -319,7 +319,11 @@ test("a snapshot taken before a joint's first step restores after the step grew 
       position: [0.6 * i, 2, 0],
       colliders: { shape: 'sphere', radius: 0.2, mass: 1 + i },
     });
-    physics.addJoint(last, link, { type: 'spherical', anchorA: i === 1 ? [0, 2, 0] : [0.3, 0, 0], anchorB: [-0.3, 0, 0] });
+    physics.addJoint(last, link, {
+      type: 'spherical',
+      anchorA: i === 1 ? [0, 2, 0] : [0.3, 0, 0],
+      anchorB: [-0.3, 0, 0],
+    });
     last = link;
   }
   const solver = new RigidSolver(),

@@ -241,9 +241,13 @@ function checkEnvelopes(name: string, words: Float64Array): void {
       row = words[r + 3]!,
       size = [0, 1, 2].map((i) => words[r + 7 + i]! - words[r + 4 + i]!);
     if (!Number.isInteger(count) || count < 0 || !Number.isInteger(row) || row < -1)
-      throw invalidExplosive(`Room ${r / ENVELOPE_WORDS} of ${name} needs a whole vent count and a body row of -1 or more; got ${count} and ${row}.`);
+      throw invalidExplosive(
+        `Room ${r / ENVELOPE_WORDS} of ${name} needs a whole vent count and a body row of -1 or more; got ${count} and ${row}.`,
+      );
     if (size.some((d) => !Number.isFinite(d)) || (size.some((d) => d > 0) && !size.every((d) => d > 0)))
-      throw invalidExplosive(`Room ${r / ENVELOPE_WORDS} of ${name} needs a box with extent on all three axes, or none (all six corner words equal); got sizes ${size.join(', ')}.`);
+      throw invalidExplosive(
+        `Room ${r / ENVELOPE_WORDS} of ${name} needs a box with extent on all three axes, or none (all six corner words equal); got sizes ${size.join(', ')}.`,
+      );
   }
 }
 
@@ -321,7 +325,8 @@ function roomEchoes(
         for (const [z, oz] of along[2]!) {
           if (ox! + oy! + oz! !== order) continue;
           const p: Vec3 = [x!, y!, z!];
-          if (seen.some((s) => Math.abs(s[0] - p[0]) + Math.abs(s[1] - p[1]) + Math.abs(s[2] - p[2]) < 1e-9 * size)) continue;
+          if (seen.some((s) => Math.abs(s[0] - p[0]) + Math.abs(s[1] - p[1]) + Math.abs(s[2] - p[2]) < 1e-9 * size))
+            continue;
           seen.push(p);
           const sign: Vec3 = [ox! % 2 ? -1 : 1, oy! % 2 ? -1 : 1, oz! % 2 ? -1 : 1];
           out.push({
@@ -871,7 +876,11 @@ export class BlastSolver implements Solver<BlastParams> {
     };
     for (const [i, field] of this.envelopeFields.entries()) {
       const region = inputs.get(field.name)?.region;
-      if (region) checkEnvelopes(field.name, new Float64Array((region.memory ?? host.memory).buffer, region.byteOffset, region.byteLength / 8));
+      if (region)
+        checkEnvelopes(
+          field.name,
+          new Float64Array((region.memory ?? host.memory).buffer, region.byteOffset, region.byteLength / 8),
+        );
       const room = read(field, ENVELOPE_WORDS);
       for (let r = 0; r < room.length; r += ENVELOPE_WORDS) {
         const row = room[r + 3]!,
@@ -1093,16 +1102,7 @@ export class BlastSolver implements Solver<BlastParams> {
             const d = echo.flip ? echo.flip(b) : b;
             // Into the room: the face's normal points in, so it faces the wave where the normal leans back toward it.
             const cos = -(n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) / lb,
-              wave = faceWave(
-                point,
-                cos,
-                0,
-                0,
-                0,
-                ambient,
-                c0,
-                true,
-              );
+              wave = faceWave(point, cos, 0, 0, 0, ambient, c0, true);
             waves.push({ wave, at: point.arrival });
           }
           if (waves.length === 0) continue;

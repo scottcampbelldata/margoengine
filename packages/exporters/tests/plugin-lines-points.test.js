@@ -551,7 +551,10 @@ test('clipping planes, stroke progress and dither fade travel in extras and gltf
   lines.add(new Line({ positions: [0, 0, 0, 3, 0, 0], width: 13, clippingPlanes: planes, clipIntersection: true }));
   lines.add(new Stroke({ positions: [0, 0, 0, 0, 3, 0], width: 17, progress: 0.25 }));
   points.add(
-    new PointCloud({ positions: [0, 0, 0], material: { size: 11, clippingPlanes: [planes[0]], ditherFade: [0.2, 0.7] } }),
+    new PointCloud({
+      positions: [0, 0, 0],
+      material: { size: 11, clippingPlanes: [planes[0]], ditherFade: [0.2, 0.7] },
+    }),
   );
   const glb = exportGLB(engine),
     report = await validate(glb),

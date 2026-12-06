@@ -15,7 +15,7 @@ test('the asset library root is MARGO_ASSET_LIBRARY, else Assets/blender-library
   assert.match(assetLibraryRoot({}).replaceAll(sep, '/'), /\/Assets\/blender-library$/);
 });
 
-test('a film cache is MARGO_FILM_CACHE, else the checkout\'s test-results/film-cache, and is served at /film-cache/', {
+test("a film cache is MARGO_FILM_CACHE, else the checkout's test-results/film-cache, and is served at /film-cache/", {
   timeout: 120_000,
 }, async () => {
   // Last Train's bakes and renders go to the film's own folder (D:/Margo/Movies/Last Train/cache on the dev PC), not

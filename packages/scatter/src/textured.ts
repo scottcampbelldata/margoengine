@@ -1,6 +1,12 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 import type { EngineKernel } from '@margoengine/core';
-import { engineRuntime, type Engine, type EnginePlugin, type FrameGraph, type PassContext } from '@margoengine/core/extension';
+import {
+  engineRuntime,
+  type Engine,
+  type EnginePlugin,
+  type FrameGraph,
+  type PassContext,
+} from '@margoengine/core/extension';
 import type { PBRModel, PBRPrimitive, PBRRenderState } from '@margoengine/gltf/pbr-model';
 import { PBRInstances } from '@margoengine/gltf/pbr-instancing';
 import { invertMatrix, multiplyMatrices } from '@margoengine/math/mat4';

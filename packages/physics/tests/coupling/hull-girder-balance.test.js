@@ -153,9 +153,15 @@ function barge(balance, seconds = 6) {
       q = body.rotation;
     if (prev)
       motion = {
-        acceleration: unrotate(q, v.map((c, i) => (c - prev.v[i]) * 60)),
+        acceleration: unrotate(
+          q,
+          v.map((c, i) => (c - prev.v[i]) * 60),
+        ),
         angularVelocity: unrotate(q, w),
-        angularAcceleration: unrotate(q, w.map((c, i) => (c - prev.w[i]) * 60)),
+        angularAcceleration: unrotate(
+          q,
+          w.map((c, i) => (c - prev.w[i]) * 60),
+        ),
       };
     prev = { v: [...v], w: [...w] };
     if (tick < 3) continue;

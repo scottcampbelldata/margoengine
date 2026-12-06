@@ -92,10 +92,14 @@ export async function addLights(
     throw typeError('Lights: pass an array with type point, spot, area or directional', 'arguments');
   if (options.autoReceivers !== undefined && typeof options.autoReceivers !== 'boolean')
     throw typeError('autoReceivers: pass a boolean', 'arguments');
-  if (options.sunShadows !== undefined && (!options.sunShadows || typeof options.sunShadows !== 'object' ||
+  if (
+    options.sunShadows !== undefined &&
+    (!options.sunShadows ||
+      typeof options.sunShadows !== 'object' ||
       Array.isArray(options.sunShadows) ||
-      Object.keys(options.sunShadows).some(key => !sunShadowOptions.has(key)) ||
-      (options.sunShadows.filter !== undefined && !['soft', 'pcf', 'hard'].includes(options.sunShadows.filter))))
+      Object.keys(options.sunShadows).some((key) => !sunShadowOptions.has(key)) ||
+      (options.sunShadows.filter !== undefined && !['soft', 'pcf', 'hard'].includes(options.sunShadows.filter)))
+  )
     throw typeError('sunShadows: give the built-in filter and shadow map settings', 'arguments');
   const abort = stageSignal(stage, options.signal);
   abort.throwIfAborted();

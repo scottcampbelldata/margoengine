@@ -142,7 +142,13 @@ try {
       for (let i = 0; i + 1 < points.length; i++) {
         const [a, b] = [points[i], points[i + 1]],
           d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
-          t = Math.max(0, Math.min(1, ((x - a[0]) * d[0] + (y - a[1]) * d[1] + (z - a[2]) * d[2]) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2)));
+          t = Math.max(
+            0,
+            Math.min(
+              1,
+              ((x - a[0]) * d[0] + (y - a[1]) * d[1] + (z - a[2]) * d[2]) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2),
+            ),
+          );
         best = Math.min(best, Math.hypot(x - a[0] - t * d[0], y - a[1] - t * d[1], z - a[2] - t * d[2]));
       }
       return best;
@@ -172,7 +178,11 @@ try {
         engine.render({ culling: false });
         const key = `${eight ? 8 : 4}:${pose.bend}/${pose.twist}`;
         report.radius[key] = {};
-        for (const [name, model] of [['cor', corModel], ['linear', linearModel], ['dq', dqModel]]) {
+        for (const [name, model] of [
+          ['cor', corModel],
+          ['linear', linearModel],
+          ['dq', dqModel],
+        ]) {
           const p = model.primitives[0],
             gpu = await read(p),
             joints = [1, 2, 3, 4, 5].map((n) => Array.from(model.nodes[n].matrix.subarray(12, 15)));
@@ -210,7 +220,8 @@ try {
     const [low, high] = r.cor;
     // Distances to the posed bone polyline over the radius. A twist keeps the radius; a bend reaches no farther out
     // than dual quaternions and no nearer in than a linear blend (the panel test in cor.test.js measures the bulge).
-    if (key.includes(':0/')) assert.ok(low > 0.999 && high < 1.001, `${key}: the twist keeps the radius (${low} to ${high})`);
+    if (key.includes(':0/'))
+      assert.ok(low > 0.999 && high < 1.001, `${key}: the twist keeps the radius (${low} to ${high})`);
     else {
       assert.ok(high <= r.dq[1] + 1e-6, `${key}: no farther out than dual quaternions (${high} against ${r.dq[1]})`);
       assert.ok(low >= r.linear[0] - 1e-6, `${key}: no nearer in than a linear blend (${low} against ${r.linear[0]})`);

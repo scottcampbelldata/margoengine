@@ -69,9 +69,13 @@ test('codes never make flat or banding looser: a frame flat or banded on its own
   assert.equal(flat(frame).value, 25);
   const steps = { width, height, data: new Uint8Array(width * height * 4) };
   for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++) steps.data.set([1, 1, 1].map(() => 100 + 2 * Math.floor(x / 16)).concat(255), (y * width + x) * 4);
+    for (let x = 0; x < width; x++)
+      steps.data.set([1, 1, 1].map(() => 100 + 2 * Math.floor(x / 16)).concat(255), (y * width + x) * 4);
   assert.equal(banding(steps, { codes: noisy }).value, banding(steps).value);
-  assert.throws(() => flat(frame, { codes: { width: 64, height: 128, data: new Float32Array(64 * 128 * 3) } }), RangeError);
+  assert.throws(
+    () => flat(frame, { codes: { width: 64, height: 128, data: new Float32Array(64 * 128 * 3) } }),
+    RangeError,
+  );
 });
 
 test('checkProbe runs flat and banding on the pre-dither codes when the probe has its precise frame', () => {

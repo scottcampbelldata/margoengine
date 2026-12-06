@@ -88,8 +88,7 @@ function closestSupport(
     if (hit && (!best || hit.distance < best.distance)) best = hit;
   }
   const alignment = best ? best.normal[0] * down[0] + best.normal[1] * down[1] + best.normal[2] * down[2] : 0;
-  if (!best || !(alignment < -0.5))
-    throw margoError('state', 'No load-bearing contact on the requested support');
+  if (!best || !(alignment < -0.5)) throw margoError('state', 'No load-bearing contact on the requested support');
   return best;
 }
 
@@ -102,7 +101,9 @@ function checkSupport(
   const scene = supportScene(model);
   const { physics, subject, bodies } = scene;
   if (
-    !receiver?.valid || !bodies.has(receiver.body) || subject.has(receiver.body) ||
+    !receiver?.valid ||
+    !bodies.has(receiver.body) ||
+    subject.has(receiver.body) ||
     receiver.body.colliders[0] !== receiver
   )
     throw typeError('Support must be a visible solver boundary on another model in this scene', 'state');
@@ -138,7 +139,10 @@ function checkSupport(
           stopAtPenetration: false,
         });
         if (blocked && blocked.distance < hit.distance)
-          throw margoError('state', 'Support placement blocked by ' + (bodies.get(candidate)?.name ?? 'a solver collider'));
+          throw margoError(
+            'state',
+            'Support placement blocked by ' + (bodies.get(candidate)?.name ?? 'a solver collider'),
+          );
       }
     }
   }
@@ -174,7 +178,11 @@ function checkSupport(
  * Settle a posed glTF model onto a designated support using its world-space collision surfaces. Returns the support hit;
  * its distance is the root's travel in metres. An obstruction or invalid final placement leaves the root unchanged.
  */
-export function placeGLTFOnSupport(model: PBRModel, receiver: PhysicsCollider, options: GLTFSupportOptions): ShapeCastHit {
+export function placeGLTFOnSupport(
+  model: PBRModel,
+  receiver: PhysicsCollider,
+  options: GLTFSupportOptions,
+): ShapeCastHit {
   return checkSupport(model, receiver, options, true);
 }
 
@@ -182,6 +190,10 @@ export function placeGLTFOnSupport(model: PBRModel, receiver: PhysicsCollider, o
  * Verify an existing pose, without moving it. Throws for missing support or interpenetration with other model surfaces.
  * The returned support hit must be within half a millimetre of the selected load-bearing geometry.
  */
-export function verifyGLTFSupport(model: PBRModel, receiver: PhysicsCollider, options: GLTFSupportOptions): ShapeCastHit {
+export function verifyGLTFSupport(
+  model: PBRModel,
+  receiver: PhysicsCollider,
+  options: GLTFSupportOptions,
+): ShapeCastHit {
   return checkSupport(model, receiver, options, false);
 }

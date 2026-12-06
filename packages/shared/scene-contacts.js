@@ -1,5 +1,18 @@
-import { closestSurfacePoint, hitsDrawnSolverContact, hitsPosedSurface, verifyPosedOverlap, witnessTouchesFacingSurface } from './posed-overlap.js';
-import { contactDirection, contactWitnessBack, contactWitnessDistance, contactWitnessFacesSource, contactWitnessOrigin, localContactDirection } from './contact-witness.js';
+import {
+  closestSurfacePoint,
+  hitsDrawnSolverContact,
+  hitsPosedSurface,
+  verifyPosedOverlap,
+  witnessTouchesFacingSurface,
+} from './posed-overlap.js';
+import {
+  contactDirection,
+  contactWitnessBack,
+  contactWitnessDistance,
+  contactWitnessFacesSource,
+  contactWitnessOrigin,
+  localContactDirection,
+} from './contact-witness.js';
 import { GROUND_EMBED_MAX, groundClaim } from './ground-claim.js';
 import { engineRegistry, isEngineRecord } from '@margoengine/math/registry';
 import { composeMatrix, invertMatrix, multiplyMatrices } from '@margoengine/math/mat4';
@@ -18,7 +31,8 @@ function receiverOf(drawn, model, target) {
   const nodes = model.asset.doc.nodes ?? [];
   const prefix = target.name + '_lod';
   const lod = { test: (name) => name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length)) };
-  let exact = [], members = [];
+  const exact = [],
+    members = [];
   for (const [index, node] of nodes.entries()) {
     if (node?.name === target.name) exact.push(index);
     else if (typeof node?.name === 'string' && lod.test(node.name)) members.push(index);
@@ -50,7 +64,8 @@ const AUDIT_REACH = 1;
 function gapAlong(point, direction, hitWithin) {
   const start = point.map((v, i) => v - AUDIT_REACH * direction[i]);
   if (!hitWithin(start, 2 * AUDIT_REACH)) return null;
-  let lo = 0, hi = 2 * AUDIT_REACH;
+  let lo = 0,
+    hi = 2 * AUDIT_REACH;
   for (let k = 0; k < 24; k++) {
     const mid = (lo + hi) / 2;
     if (hitWithin(start, mid)) hi = mid;
@@ -58,15 +73,17 @@ function gapAlong(point, direction, hitWithin) {
   }
   return hi - AUDIT_REACH;
 }
-const formatGap = (gap) => gap === null ? 'no receiver within 1 m' : `gap ${gap.toFixed(4)} m`;
+const formatGap = (gap) => (gap === null ? 'no receiver within 1 m' : `gap ${gap.toFixed(4)} m`);
 /**
  * A terrain miss's reason: the gap, or, where the drawn ground under the point is steeper than the 60 degrees a downward
  * witness can prove contact on (its normal must face the cast within 60 degrees), that slope.
  */
 function groundGap(terrain, point, gap) {
   const slope = terrain.slopeAt?.(point[0], point[2]);
-  return slope > 60 ? `the ground there is ${slope.toFixed(1)} degrees steep, past the 60 degrees a contact can be proven on; put the sample on gentler ground` +
-    (gap === null ? '' : ` (gap ${gap.toFixed(4)} m)`) : formatGap(gap);
+  return slope > 60
+    ? `the ground there is ${slope.toFixed(1)} degrees steep, past the 60 degrees a contact can be proven on; put the sample on gentler ground` +
+        (gap === null ? '' : ` (gap ${gap.toFixed(4)} m)`)
+    : formatGap(gap);
 }
 const formatVector = (v) => `[${Array.from(v, (x) => +x.toFixed(4)).join(', ')}]`;
 /**
@@ -85,11 +102,26 @@ export function missFamilies(misses) {
 /** One error for every contact that missed on this frame: the first 20, each with its gap, a count and every miss by node family. */
 function missesError(misses) {
   const families = missFamilies(misses);
-  const more = misses.length > 20 ? `; and ${misses.length - 20} more. By node: ` +
-    families.slice(0, 60).map(([family, count]) => `${count} ${family}`).join(', ') +
-    (families.length > 60 ? `, and ${families.length - 60} more families` : '') : '';
-  return Object.assign(Error(`${misses.length} contact${misses.length === 1 ? '' : 's'} missed on this frame: ` +
-    misses.slice(0, 20).map((m) => m.message).join('; ') + more), { misses });
+  const more =
+    misses.length > 20
+      ? `; and ${misses.length - 20} more. By node: ` +
+        families
+          .slice(0, 60)
+          .map(([family, count]) => `${count} ${family}`)
+          .join(', ') +
+        (families.length > 60 ? `, and ${families.length - 60} more families` : '')
+      : '';
+  return Object.assign(
+    Error(
+      `${misses.length} contact${misses.length === 1 ? '' : 's'} missed on this frame: ` +
+        misses
+          .slice(0, 20)
+          .map((m) => m.message)
+          .join('; ') +
+        more,
+    ),
+    { misses },
+  );
 }
 
 export function verifyGLTFSceneContacts(engine, elapsed) {
@@ -130,13 +162,17 @@ function meshNodeOf(model, what) {
   const doc = model?.asset?.doc;
   const indices = (doc?.nodes ?? []).flatMap((node, i) => (node?.mesh === undefined ? [] : [i]));
   if (!model?.primitives?.length || indices.length !== 1)
-    throw new TypeError(`Invalid ${what}; pass a mesh with one mesh node, such as a @margoengine/materials createMesh mesh`);
+    throw new TypeError(
+      `Invalid ${what}; pass a mesh with one mesh node, such as a @margoengine/materials createMesh mesh`,
+    );
   const node = indices[0];
-  const parts = model.primitives.filter((p) => p.nodeIndex === node).map((part) => ({
-    part,
-    primitive: doc.meshes[doc.nodes[node].mesh].primitives.indexOf(part.definition),
-    vertex: (local) => part.part?.vertexMap?.[local] ?? local,
-  }));
+  const parts = model.primitives
+    .filter((p) => p.nodeIndex === node)
+    .map((part) => ({
+      part,
+      primitive: doc.meshes[doc.nodes[node].mesh].primitives.indexOf(part.definition),
+      vertex: (local) => part.part?.vertexMap?.[local] ?? local,
+    }));
   return { doc, node, parts };
 }
 /** Up to `count` of `points` ({ at: [x, y, z] }) spread over their extent: farthest-point sampling, duplicates folded. */
@@ -146,7 +182,8 @@ function spread(points, count) {
   const d2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
   const centre = [0, 1, 2].map((a) => unique.reduce((s, p) => s + p.at[a], 0) / unique.length);
   let next = unique.reduce((best, p) => (d2(p.at, centre) > d2(best.at, centre) ? p : best));
-  const chosen = [], gap = unique.map(() => Infinity);
+  const chosen = [],
+    gap = unique.map(() => Infinity);
   while (chosen.length < count) {
     chosen.push(next);
     let far = -1;
@@ -165,7 +202,9 @@ function targetOf(on) {
   if (typeof named === 'string') return { model: named, node: meshNodeOf(on, 'contact receiver').node };
   if (on && typeof on === 'object' && typeof on.surface === 'string' && on.surface.trim()) return { ...on };
   if (on && typeof on === 'object' && typeof on.model === 'string' && on.model.trim()) return { ...on };
-  throw new TypeError("Invalid contact receiver; pass 'terrain', a mesh tagged with tagMeshContact, { surface } or { model, name }");
+  throw new TypeError(
+    "Invalid contact receiver; pass 'terrain', a mesh tagged with tagMeshContact, { surface } or { model, name }",
+  );
 }
 
 /**
@@ -179,26 +218,46 @@ function targetOf(on) {
  * `bindGLTFCollisionSurfaces(mesh, world)`.
  * @returns the mesh.
  */
-export function tagMeshContact(mesh, { name, mode, on, points, count = 8, surface, rollsOn, treads, axle = [1, 0, 0] } = {}) {
+export function tagMeshContact(
+  mesh,
+  { name, mode, on, points, count = 8, surface, rollsOn, treads, axle = [1, 0, 0] } = {},
+) {
   const { doc, node, parts } = meshNodeOf(mesh, 'contact mesh');
   if (typeof name !== 'string' || !name.trim() || name === 'terrain')
     throw new TypeError("Invalid contact name; pass a name other than 'terrain', unique in the scene");
-  if (!CONTACT_MODES.includes(mode)) throw new TypeError(`Invalid contact mode; pass one of ${CONTACT_MODES.join(', ')}`);
-  if (!Number.isInteger(count) || count < 1 || count > 4096) throw new RangeError('A contact point count must be 1 to 4096');
+  if (!CONTACT_MODES.includes(mode))
+    throw new TypeError(`Invalid contact mode; pass one of ${CONTACT_MODES.join(', ')}`);
+  if (!Number.isInteger(count) || count < 1 || count > 4096)
+    throw new RangeError('A contact point count must be 1 to 4096');
   const bindings = engineRegistry(Symbol.for('margoengine.model-collision-surfaces.v2'));
-  if (parts.some(({ part }) => bindings.get(part))) throw new TypeError('Tag a contact mesh before binding its collision surfaces');
-  if (surface !== undefined && (typeof surface !== 'string' || !surface.trim())) throw new TypeError('Invalid surface class; pass a name such as rail');
+  if (parts.some(({ part }) => bindings.get(part)))
+    throw new TypeError('Tag a contact mesh before binding its collision surfaces');
+  if (surface !== undefined && (typeof surface !== 'string' || !surface.trim()))
+    throw new TypeError('Invalid surface class; pass a name such as rail');
   let contact;
   if (mode === 'fixed') contact = { mode };
   else if (mode === 'rolling') {
-    if (typeof rollsOn !== 'string' || !rollsOn.trim()) throw new TypeError('A rolling contact needs rollsOn, the surface class it rolls on');
-    if (!Array.isArray(treads) || !treads.length || treads.some((t) => !Array.isArray(t) || t.length !== 4 || !t.every(Number.isFinite) || !(t[3] > 0)))
+    if (typeof rollsOn !== 'string' || !rollsOn.trim())
+      throw new TypeError('A rolling contact needs rollsOn, the surface class it rolls on');
+    if (
+      !Array.isArray(treads) ||
+      !treads.length ||
+      treads.some((t) => !Array.isArray(t) || t.length !== 4 || !t.every(Number.isFinite) || !(t[3] > 0))
+    )
       throw new TypeError('A rolling contact needs treads: [x, y, z, radius] mesh-local circles');
     const model = on === undefined ? undefined : targetOf(on).model;
-    contact = { mode, surface: rollsOn, ...(model === undefined ? {} : { model }), treads: treads.map((t) => [...t]), axle: [...axle] };
+    contact = {
+      mode,
+      surface: rollsOn,
+      ...(model === undefined ? {} : { model }),
+      treads: treads.map((t) => [...t]),
+      axle: [...axle],
+    };
   } else {
-    const target = Array.isArray(on) && mode !== 'embedded' ? on.map(targetOf) : targetOf(mode === 'embedded' ? 'terrain' : on);
-    if (mode === 'embedded' && on !== undefined && on !== 'terrain') throw new TypeError('An embedded contact is rooted in the terrain; leave on unset');
+    const target =
+      Array.isArray(on) && mode !== 'embedded' ? on.map(targetOf) : targetOf(mode === 'embedded' ? 'terrain' : on);
+    if (mode === 'embedded' && on !== undefined && on !== 'terrain')
+      throw new TypeError('An embedded contact is rooted in the terrain; leave on unset');
     if ([target].flat().some((t) => t.model === name)) throw new TypeError('A contact mesh cannot rest on itself');
     let found;
     if (points !== undefined) {
@@ -207,12 +266,17 @@ export function tagMeshContact(mesh, { name, mode, on, points, count = 8, surfac
       found = [];
       for (let k = 0; k < points.length; k += 6) {
         const direction = points.slice(k + 3, k + 6);
-        if (Math.abs(Math.hypot(...direction) - 1) > 1e-5) throw new TypeError('Invalid contact points; directions must be unit vectors');
+        if (Math.abs(Math.hypot(...direction) - 1) > 1e-5)
+          throw new TypeError('Invalid contact points; directions must be unit vectors');
         let hit;
         for (const p of parts) {
           const v = p.part.vertices;
           for (let i = 0; i < v.length && !hit; i += 20)
-            if (Math.abs(v[i] - points[k]) <= 1e-6 && Math.abs(v[i + 1] - points[k + 1]) <= 1e-6 && Math.abs(v[i + 2] - points[k + 2]) <= 1e-6)
+            if (
+              Math.abs(v[i] - points[k]) <= 1e-6 &&
+              Math.abs(v[i + 1] - points[k + 1]) <= 1e-6 &&
+              Math.abs(v[i + 2] - points[k + 2]) <= 1e-6
+            )
               hit = { primitive: p.primitive, vertex: p.vertex(i / 20) };
           if (hit) break;
         }
@@ -220,11 +284,22 @@ export function tagMeshContact(mesh, { name, mode, on, points, count = 8, surfac
         found.push({ ...hit, direction });
       }
       if (Array.isArray(target)) throw new TypeError('Explicit contact points name one receiver');
-      contact = { mode, samples: found.map(({ primitive, vertex, direction }) => ({ primitive, vertex, target: { ...target }, direction: direction.map((x) => x + 0) })) };
+      contact = {
+        mode,
+        samples: found.map(({ primitive, vertex, direction }) => ({
+          primitive,
+          vertex,
+          target: { ...target },
+          direction: direction.map((x) => x + 0),
+        })),
+      };
     } else contact = { mode, target, ...(count === 8 ? {} : { count }) };
   }
   const nodeDoc = doc.nodes[node];
-  nodeDoc.extensions = { ...nodeDoc.extensions, KHR_physics_rigid_bodies: { collider: { geometry: { mesh: nodeDoc.mesh } } } };
+  nodeDoc.extensions = {
+    ...nodeDoc.extensions,
+    KHR_physics_rigid_bodies: { collider: { geometry: { mesh: nodeDoc.mesh } } },
+  };
   const own = nodeDoc.extras?.margo ?? {};
   nodeDoc.extras = { ...nodeDoc.extras, margo: { ...own, contact, ...(surface === undefined ? {} : { surface }) } };
   const margo = { ...doc.extras?.margo, contactModel: name };
@@ -235,7 +310,8 @@ export function tagMeshContact(mesh, { name, mode, on, points, count = 8, surfac
 }
 
 // Points derived from intent, per bound surface (its first record), with the generation of its engine they were derived in.
-const derivedSamples = new WeakMap(), generations = new WeakMap();
+const derivedSamples = new WeakMap(),
+  generations = new WeakMap();
 /**
  * Drops the contact points derived from intent for `engine`'s meshes, so the next frame check derives them again at the
  * current pose and terrain: call it after placing or moving an object, changing its receiver or rebuilding the ground.
@@ -244,7 +320,9 @@ export function deriveSceneContacts(engine) {
   generations.set(engine, (generations.get(engine) ?? 0) + 1);
 }
 /** Seating windows (packages/blender/FORMAT.md): each derived point lies 2 mm inside its check's window. */
-const SEAT = 0.001, EMBED_SEAT = 0.002, STEEPEST = 0.5; // cos 60 degrees
+const SEAT = 0.001,
+  EMBED_SEAT = 0.002,
+  STEEPEST = 0.5; // cos 60 degrees
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 /**
  * The direction of the witness cast from world point `p` to the drawn surface of `record`, or undefined: toward the
@@ -256,17 +334,29 @@ const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 function castToSurface(p, record) {
   const near = closestSurfacePoint(record, p, contactWitnessDistance - contactWitnessBack);
   if (!near) return undefined;
-  const I = record.indices, Q = record.positions, f = 3 * near.faceIndex;
+  const I = record.indices,
+    Q = record.positions,
+    f = 3 * near.faceIndex;
   const [a, b, c] = [0, 1, 2].map((k) => [0, 1, 2].map((j) => Q[3 * I[f + k] + j]));
-  const u = b.map((x, k) => x - a[k]), w = c.map((x, k) => x - a[k]);
-  const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], area = Math.hypot(...n);
+  const u = b.map((x, k) => x - a[k]),
+    w = c.map((x, k) => x - a[k]);
+  const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]],
+    area = Math.hypot(...n);
   if (!(area > 0)) return undefined;
-  const toward = [0, 1, 2].map((k) => near.point[k] - p[k]), d = Math.hypot(...toward);
+  const toward = [0, 1, 2].map((k) => near.point[k] - p[k]),
+    d = Math.hypot(...toward);
   // Inside the receiver the cast runs on inward, away from the closest point, and no deeper than the band allows.
   const outside = dot3(toward, n) <= 0;
   if (!outside && d > contactWitnessBack) return undefined;
   const dir = d > 1e-9 ? toward.map((x) => (outside ? x : -x) / d) : n.map((x) => -x / area);
-  return witnessTouchesFacingSurface(record, p.map((x, k) => x - contactWitnessBack * dir[k]), dir, contactWitnessDistance) ? dir : undefined;
+  return witnessTouchesFacingSurface(
+    record,
+    p.map((x, k) => x - contactWitnessBack * dir[k]),
+    dir,
+    contactWitnessDistance,
+  )
+    ? dir
+    : undefined;
 }
 /** The vertices of `points` (world xyz triples, by vertex) in contact with `record`'s drawn surface (castToSurface), each with the contact's outward direction: [[vertex, outward], ...]. */
 function onFaces(points, record) {
@@ -288,7 +378,8 @@ function receiversOf({ model, target: named }, scene) {
     }
     return all.length ? all : 'it names no receiver';
   }
-  const { models, names, keys } = scene, target = named ?? {};
+  const { models, names, keys } = scene,
+    target = named ?? {};
   if (typeof target.surface === 'string') {
     const owners = target.model === undefined ? [...models.keys()] : [names.get(target.model)].filter(Boolean);
     const found = [];
@@ -296,15 +387,27 @@ function receiversOf({ model, target: named }, scene) {
       for (const [node, entry] of models.get(owner) ?? [])
         if (owner.asset.doc.nodes[node]?.extras?.margo?.surface === target.surface)
           for (const [instance, records] of entry.groups.entries())
-            found.push({ target: { ...(owner === model ? {} : { model: keys.get(owner) }), node, ...(entry.instanced ? { instance } : {}) }, records });
+            found.push({
+              target: {
+                ...(owner === model ? {} : { model: keys.get(owner) }),
+                node,
+                ...(entry.instanced ? { instance } : {}),
+              },
+              records,
+            });
     return found.length ? found : `no drawn ${target.surface} surface${target.model ? ' in ' + target.model : ''}`;
   }
   const other = target.model === undefined ? model : names.get(target.model);
   const receiver = receiverOf(models.get(other), other, target);
   if (!receiver) return `its receiver ${JSON.stringify(target)} is not drawn`;
-  if (!receiver.instanced) return target.instance === undefined || target.instance === 0 ? [{ target, records: receiver.groups[0] }] : `its receiver has no instance ${target.instance}`;
+  if (!receiver.instanced)
+    return target.instance === undefined || target.instance === 0
+      ? [{ target, records: receiver.groups[0] }]
+      : `its receiver has no instance ${target.instance}`;
   const rows = target.instance === undefined ? [...receiver.groups.keys()] : [target.instance];
-  return rows.filter((i) => receiver.groups[i]).map((instance) => ({ target: { ...target, instance }, records: receiver.groups[instance] }));
+  return rows
+    .filter((i) => receiver.groups[i])
+    .map((instance) => ({ target: { ...target, instance }, records: receiver.groups[instance] }));
 }
 /**
  * The candidates of a moving part (`intent.travel`: a `slide` in metres or `hinge` in radians about one local axis, from
@@ -315,29 +418,49 @@ function receiversOf({ model, target: named }, scene) {
  * seating window on a face no steeper than 60 degrees; attached, a point on a face of the guide. A string is the reason.
  */
 function sweepTravel({ model, records, intent, mesh, node, instanced }, scene, candidates, receivers, down) {
-  const { type, axis, min, max, guide } = intent.travel, mode = intent.mode;
+  const { type, axis, min, max, guide } = intent.travel,
+    mode = intent.mode;
   if (instanced) return 'a moving part must not be instanced';
-  if (!(type === 'slide' || type === 'hinge') || ![0, 1, 2].includes(axis) || !Number.isFinite(min) || !Number.isFinite(max) || !(min <= max))
+  if (
+    !(type === 'slide' || type === 'hinge') ||
+    ![0, 1, 2].includes(axis) ||
+    !Number.isFinite(min) ||
+    !Number.isFinite(max) ||
+    !(min <= max)
+  )
     return 'its travel is not a slide or hinge with an axis 0 to 2 and a range';
   if (mode !== 'supported' && mode !== 'attached') return `a ${mode} part cannot travel`;
   const guides = guide === undefined ? receivers : receiversOf({ model, target: { name: guide } }, scene);
   if (typeof guides === 'string') return `its travel guide ${guide}: ${guides}`;
-  const { engine } = scene, parentId = engine.store.parents?.[mesh.id] ?? -1;
-  const parent = parentId < 0 ? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] : engine.scene.meshes.get(parentId)?.matrix;
+  const { engine } = scene,
+    parentId = engine.store.parents?.[mesh.id] ?? -1;
+  const parent =
+    parentId < 0 ? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] : engine.scene.meshes.get(parentId)?.matrix;
   if (!parent) return 'its parent pose is not drawn, so its rest pose is unknown';
   const authored = model.asset.doc.nodes[node];
-  const local = authored.matrix ??
-    composeMatrix(authored.translation ?? [0, 0, 0], authored.rotation ?? [0, 0, 0, 1], authored.scale ?? [1, 1, 1], new Float64Array(16));
-  const rest = multiplyMatrices(parent, local), now = invertMatrix(records[0].matrix);
+  const local =
+    authored.matrix ??
+    composeMatrix(
+      authored.translation ?? [0, 0, 0],
+      authored.rotation ?? [0, 0, 0, 1],
+      authored.scale ?? [1, 1, 1],
+      new Float64Array(16),
+    );
+  const rest = multiplyMatrices(parent, local),
+    now = invertMatrix(records[0].matrix);
   if (!now) return 'its pose is singular';
   const steps = Math.max(1, Math.ceil((max - min) / (type === 'slide' ? 0.01 : Math.PI / 180)));
   const poses = [];
   for (let k = 0; k <= steps; k++) {
-    const v = min + ((max - min) * k) / steps, joint = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const v = min + ((max - min) * k) / steps,
+      joint = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     if (type === 'slide') joint[12 + axis] = v;
     else {
       // A right-handed turn by v about the local axis (column-major).
-      const a = (axis + 1) % 3, b = (axis + 2) % 3, c = Math.cos(v), sn = Math.sin(v);
+      const a = (axis + 1) % 3,
+        b = (axis + 2) % 3,
+        c = Math.cos(v),
+        sn = Math.sin(v);
       joint[5 * a] = c;
       joint[4 * a + b] = sn;
       joint[4 * b + a] = -sn;
@@ -350,13 +473,27 @@ function sweepTravel({ model, records, intent, mesh, node, instanced }, scene, c
   const holds = (c, m) => {
     const q = apply(m, c.at, 1);
     if (mode === 'attached') return guides.some(({ records: rs }) => rs.some((rr) => onFaces(q, rr).length));
-    const d = apply(m, apply(c.record.matrix, c.direction, 0), 0), len = Math.hypot(...d);
+    const d = apply(m, apply(c.record.matrix, c.direction, 0), 0),
+      len = Math.hypot(...d);
     if (!(len > 0)) return false;
-    const dir = d.map((x) => x / len), origin = q.map((v, k) => v - contactWitnessBack * dir[k]);
-    return guides.some(({ records: rs }) => rs.some((rr) => rr.body.colliders.some((col) => {
-      const hit = c.record.physics.raycastCollider(col, origin, dir, { maxDistance: contactWitnessDistance, solid: false });
-      return hit && contactWitnessFacesSource(hit.normal, dir) && -dot3(hit.normal, down) >= STEEPEST && hitsPosedSurface(rr, origin, dir, contactWitnessDistance);
-    })));
+    const dir = d.map((x) => x / len),
+      origin = q.map((v, k) => v - contactWitnessBack * dir[k]);
+    return guides.some(({ records: rs }) =>
+      rs.some((rr) =>
+        rr.body.colliders.some((col) => {
+          const hit = c.record.physics.raycastCollider(col, origin, dir, {
+            maxDistance: contactWitnessDistance,
+            solid: false,
+          });
+          return (
+            hit &&
+            contactWitnessFacesSource(hit.normal, dir) &&
+            -dot3(hit.normal, down) >= STEEPEST &&
+            hitsPosedSurface(rr, origin, dir, contactWitnessDistance)
+          );
+        }),
+      ),
+    );
   };
   return candidates.filter((c) => poses.every((m) => holds(c, m)));
 }
@@ -370,42 +507,84 @@ function sweepTravel({ model, records, intent, mesh, node, instanced }, scene, c
  * sampling. A string is the reason none was found.
  */
 function deriveSamples(obligation, scene) {
-  const { records, intent } = obligation, { terrain } = scene, mode = intent.mode;
+  const { records, intent } = obligation,
+    { terrain } = scene,
+    mode = intent.mode;
   const count = intent.count ?? 8;
   if (!Number.isInteger(count) || count < 1 || count > 4096) return 'its point count is not 1 to 4096';
   const aim = obligation.target;
-  const onTerrain = mode === 'embedded' || (terrain && !Array.isArray(aim) && aim?.model === terrain.name) || (!terrain && aim?.model === 'terrain');
+  const onTerrain =
+    mode === 'embedded' ||
+    (terrain && !Array.isArray(aim) && aim?.model === terrain.name) ||
+    (!terrain && aim?.model === 'terrain');
   if (onTerrain && !terrain) return 'the scene has no contact terrain';
   if (mode === 'embedded' && aim?.model !== terrain.name) return 'an embedded contact must target the terrain';
   const receivers = onTerrain ? [] : receiversOf(obligation, scene);
   if (typeof receivers === 'string') return receivers;
-  const g = records[0].physics.gravity, glen = Math.hypot(...g);
+  const g = records[0].physics.gravity,
+    glen = Math.hypot(...g);
   const down = glen > 0 ? g.map((v) => v / glen) : [0, -1, 0];
   const candidates = [];
   for (const r of records) {
-    const P = r.positions, add = (local, direction, target) => {
-      const local3 = mode === 'embedded' ? direction : localContactDirection(r.matrix, direction);
-      if (local3) candidates.push({ record: r, at: [P[3 * local], P[3 * local + 1], P[3 * local + 2]], primitive: r.primitive, vertex: r.vertexOf ? r.vertexOf(local) : local, direction: local3, target });
-    };
+    const P = r.positions,
+      add = (local, direction, target) => {
+        const local3 = mode === 'embedded' ? direction : localContactDirection(r.matrix, direction);
+        if (local3)
+          candidates.push({
+            record: r,
+            at: [P[3 * local], P[3 * local + 1], P[3 * local + 2]],
+            primitive: r.primitive,
+            vertex: r.vertexOf ? r.vertexOf(local) : local,
+            direction: local3,
+            target,
+          });
+      };
     if (mode === 'attached') {
-      for (const { target, records: rs } of receivers) for (const rr of rs) for (const [local, normal] of onFaces(P, rr)) add(local, normal.map((x) => -x), target);
+      for (const { target, records: rs } of receivers)
+        for (const rr of rs)
+          for (const [local, normal] of onFaces(P, rr))
+            add(
+              local,
+              normal.map((x) => -x),
+              target,
+            );
       continue;
     }
     for (let local = 0; local < P.length / 3; local++) {
       const p = [P[3 * local], P[3 * local + 1], P[3 * local + 2]];
       if (mode === 'embedded') {
-        if (terrain.witness([p[0], p[1] + GROUND_EMBED_MAX - EMBED_SEAT, p[2]], [0, -1, 0], GROUND_EMBED_MAX - 2 * EMBED_SEAT)) add(local, [0, -1, 0], { model: terrain.name });
+        if (
+          terrain.witness(
+            [p[0], p[1] + GROUND_EMBED_MAX - EMBED_SEAT, p[2]],
+            [0, -1, 0],
+            GROUND_EMBED_MAX - 2 * EMBED_SEAT,
+          )
+        )
+          add(local, [0, -1, 0], { model: terrain.name });
         continue;
       }
       const origin = p.map((v, k) => v - (onTerrain ? SEAT : contactWitnessBack) * down[k]);
       if (onTerrain) {
-        if (terrain.witness(origin, down, 2 * SEAT) && !(terrain.slopeAt?.(p[0], p[2]) > 60)) add(local, down, { model: terrain.name });
+        if (terrain.witness(origin, down, 2 * SEAT) && !(terrain.slopeAt?.(p[0], p[2]) > 60))
+          add(local, down, { model: terrain.name });
         continue;
       }
-      const target = receivers.find(({ records: rs }) => rs.some((rr) => rr.body.colliders.some((c) => {
-        const hit = r.physics.raycastCollider(c, origin, down, { maxDistance: contactWitnessDistance, solid: false });
-        return hit && contactWitnessFacesSource(hit.normal, down) && -dot3(hit.normal, down) >= STEEPEST && hitsPosedSurface(rr, origin, down, contactWitnessDistance);
-      })))?.target;
+      const target = receivers.find(({ records: rs }) =>
+        rs.some((rr) =>
+          rr.body.colliders.some((c) => {
+            const hit = r.physics.raycastCollider(c, origin, down, {
+              maxDistance: contactWitnessDistance,
+              solid: false,
+            });
+            return (
+              hit &&
+              contactWitnessFacesSource(hit.normal, down) &&
+              -dot3(hit.normal, down) >= STEEPEST &&
+              hitsPosedSurface(rr, origin, down, contactWitnessDistance)
+            );
+          }),
+        ),
+      )?.target;
       if (target) {
         add(local, down, target);
         continue;
@@ -425,11 +604,20 @@ function deriveSamples(obligation, scene) {
   const swept = intent.travel ? sweepTravel(obligation, scene, candidates, receivers, down) : candidates;
   if (typeof swept === 'string') return swept;
   const found = spread(swept, count);
-  if (!found.length && candidates.length) return `no point holds its contact over the whole ${intent.travel.type} travel ${intent.travel.min} to ${intent.travel.max}`;
+  if (!found.length && candidates.length)
+    return `no point holds its contact over the whole ${intent.travel.type} travel ${intent.travel.min} to ${intent.travel.max}`;
   if (!found.length)
-    return mode === 'attached' ? 'no vertex lies on a face of its receiver within the contact band (2 mm into it to 3 mm off it)' : mode === 'embedded' ? 'the drawn terrain stands 2 to 498 mm above none of its vertices'
-      : 'no vertex rests on its receiver within the contact band (2 mm into it to 3 mm above) on ground no steeper than 60 degrees';
-  return found.map(({ primitive, vertex, direction, target }) => ({ primitive, vertex, target: { ...target }, direction: direction.map((x) => x + 0) }));
+    return mode === 'attached'
+      ? 'no vertex lies on a face of its receiver within the contact band (2 mm into it to 3 mm off it)'
+      : mode === 'embedded'
+        ? 'the drawn terrain stands 2 to 498 mm above none of its vertices'
+        : 'no vertex rests on its receiver within the contact band (2 mm into it to 3 mm above) on ground no steeper than 60 degrees';
+  return found.map(({ primitive, vertex, direction, target }) => ({
+    primitive,
+    vertex,
+    target: { ...target },
+    direction: direction.map((x) => x + 0),
+  }));
 }
 
 /** A receiver target's name for a miss message: its node's name, else its surface class, model or node index. */
@@ -451,12 +639,19 @@ function receiverLabel({ model }, { names }, target) {
 function nearestReceiverGap(obligation, scene) {
   const receivers = receiversOf(obligation, scene);
   if (typeof receivers === 'string') return null;
-  const band = contactWitnessDistance - contactWitnessBack, supported = obligation.intent.mode === 'supported';
-  const g = obligation.records[0].physics.gravity, glen = Math.hypot(...g), down = glen > 0 ? g.map((v) => v / glen) : [0, -1, 0];
-  const drawn = receivers.flatMap(({ records: rs }) => rs), why = [0, 0, 0, 0, 0];
-  let best = null, near = 0;
+  const band = contactWitnessDistance - contactWitnessBack,
+    supported = obligation.intent.mode === 'supported';
+  const g = obligation.records[0].physics.gravity,
+    glen = Math.hypot(...g),
+    down = glen > 0 ? g.map((v) => v / glen) : [0, -1, 0];
+  const drawn = receivers.flatMap(({ records: rs }) => rs),
+    why = [0, 0, 0, 0, 0];
+  let best = null,
+    near = 0;
   for (const r of obligation.records) {
-    const P = r.positions, n = P.length / 3, step = Math.max(1, Math.ceil(n / 4096));
+    const P = r.positions,
+      n = P.length / 3,
+      step = Math.max(1, Math.ceil(n / 4096));
     for (let v = 0; v < n; v += step) {
       const p = [P[3 * v], P[3 * v + 1], P[3 * v + 2]];
       let close = false;
@@ -465,7 +660,8 @@ function nearestReceiverGap(obligation, scene) {
           for (const c of rr.body.colliders) {
             const hit = r.physics.projectPointOnCollider(c, p, { solid: false });
             if (hit && hit.distance <= band) close = true;
-            if (hit && (!best || hit.distance < best.gap)) best = { gap: hit.distance, receiver: receiverLabel(obligation, scene, target) };
+            if (hit && (!best || hit.distance < best.gap))
+              best = { gap: hit.distance, receiver: receiverLabel(obligation, scene, target) };
           }
       if (!close) continue;
       near++;
@@ -480,14 +676,26 @@ function nearestReceiverGap(obligation, scene) {
       for (const rr of drawn)
         for (const c of rr.body.colliders) {
           const hit = r.physics.raycastCollider(c, origin, down, { maxDistance: contactWitnessDistance, solid: false });
-          stage = Math.max(stage, !hit ? 0 : !contactWitnessFacesSource(hit.normal, down) ? 1 : !(-dot3(hit.normal, down) >= STEEPEST) ? 2
-            : !hitsPosedSurface(rr, origin, down, contactWitnessDistance) ? 3 : 4);
+          stage = Math.max(
+            stage,
+            !hit
+              ? 0
+              : !contactWitnessFacesSource(hit.normal, down)
+                ? 1
+                : !(-dot3(hit.normal, down) >= STEEPEST)
+                  ? 2
+                  : !hitsPosedSurface(rr, origin, down, contactWitnessDistance)
+                    ? 3
+                    : 4,
+          );
         }
       why[stage]++;
     }
   }
-  const text = !near ? 'no vertex lies within 3 mm of it'
-    : supported ? `of ${near} vertices within 3 mm of it, the cast along gravity misses it for ${why[0]}, meets its underside for ${why[1]}, a face steeper than 60 degrees for ${why[2]} and a collider face that is not drawn for ${why[3]}`
+  const text = !near
+    ? 'no vertex lies within 3 mm of it'
+    : supported
+      ? `of ${near} vertices within 3 mm of it, the cast along gravity misses it for ${why[0]}, meets its underside for ${why[1]}, a face steeper than 60 degrees for ${why[2]} and a collider face that is not drawn for ${why[3]}`
       : `${why[4]} of ${near} vertices within 3 mm of it lie on a drawn face of it`;
   return best && { gap: +best.gap.toFixed(5), receiver: best.receiver, why: text };
 }
@@ -527,7 +735,8 @@ function checkSceneContacts(engine, elapsed, audit) {
     const attached = scatterAttachments.get(mesh);
     if (attached) {
       if (!isEngineRecord(attached)) throw Error('An attachment was not issued by its package: ' + mesh.name);
-      if (source || groundClaim(mesh)) throw Error('An attached mesh also has a model mesh source or ground claim: ' + mesh.name);
+      if (source || groundClaim(mesh))
+        throw Error('An attached mesh also has a model mesh source or ground claim: ' + mesh.name);
       if (typeof globalThis[Symbol.for('margoengine.verify-scatter-contacts.v1')] !== 'function')
         throw Error('An attached mesh needs the scatter contact verifier: ' + mesh.name);
       continue;
@@ -556,7 +765,7 @@ function checkSceneContacts(engine, elapsed, audit) {
     const intent = model.asset.doc.nodes[node].extras?.margo?.contact;
     const groups = [];
     const instanced = source.primitives.some((part) => part.instances);
-    const nameAt = (index) => instanced ? `${mesh.name} instance ${index}` : mesh.name;
+    const nameAt = (index) => (instanced ? `${mesh.name} instance ${index}` : mesh.name);
     for (const part of source.primitives) {
       const bound = bindings?.get(part);
       if (!bound?.length) throw Error('Missing solver boundary for ' + mesh.name);
@@ -585,36 +794,69 @@ function checkSceneContacts(engine, elapsed, audit) {
       if (instanced || doc.extras?.margo?.worldAnchor !== node || fixed.size)
         throw Error('A fixed object must be the model-authored reference for this physics world: ' + mesh.name);
       const [records] = groups;
-      if (records.some((r) => r.simulated || r.changed())) throw Error('A declared fixed structure moved or is dynamic: ' + mesh.name);
+      if (records.some((r) => r.simulated || r.changed()))
+        throw Error('A declared fixed structure moved or is dynamic: ' + mesh.name);
       fixed.add(records);
     } else if (intent?.mode === 'dynamic') {
       const [records] = groups;
-      if (instanced || records.length !== 1 || intent.samples !== undefined || !records[0].simulated ||
-        !records[0].body.ccdEveryStep)
+      if (
+        instanced ||
+        records.length !== 1 ||
+        intent.samples !== undefined ||
+        !records[0].simulated ||
+        !records[0].body.ccdEveryStep
+      )
         throw Error('Expected a committed swept dynamic body for ' + mesh.name);
       const { fixedTimestep, stepCount } = records[0].physics;
       // The time-zero pose has no elapsed interval. The binding still checks the authored collider and rendered pose.
       // Later frames must prove every expected step, including steps between capture times and during pre-roll.
       const expected = elapsed === undefined ? null : Math.floor(elapsed / fixedTimestep + 1e-6);
       if (expected === null ? stepCount === 0 : stepCount !== expected)
-        throw Error(`Missing committed sweep coverage at ${mesh.name}: got ${stepCount} steps, expected ${expected ?? 'at least 1'}`);
+        throw Error(
+          `Missing committed sweep coverage at ${mesh.name}: got ${stepCount} steps, expected ${expected ?? 'at least 1'}`,
+        );
       dynamic.push({ records, name: mesh.name });
-    } else if (['supported', 'attached', 'embedded'].includes(intent?.mode) && intent.samples === undefined && intent.instances === undefined) {
+    } else if (
+      ['supported', 'attached', 'embedded'].includes(intent?.mode) &&
+      intent.samples === undefined &&
+      intent.instances === undefined
+    ) {
       // Intent without points (packages/blender/FORMAT.md, Contact intent): the points are derived below.
-      if (intent.rowTargets !== undefined && (!instanced || !Array.isArray(intent.rowTargets) || intent.rowTargets.length !== groups.length))
+      if (
+        intent.rowTargets !== undefined &&
+        (!instanced || !Array.isArray(intent.rowTargets) || intent.rowTargets.length !== groups.length)
+      )
         throw Error('Expected one contact receiver per instance row of ' + mesh.name);
       for (const [index, records] of groups.entries())
-        obligations.push({ model, records, intent, target: intent.rowTargets?.[index] ?? intent.target, samples: null, name: nameAt(index), mesh, node, instanced });
+        obligations.push({
+          model,
+          records,
+          intent,
+          target: intent.rowTargets?.[index] ?? intent.target,
+          samples: null,
+          name: nameAt(index),
+          mesh,
+          node,
+          instanced,
+        });
     } else if (
       ['supported', 'attached', 'embedded'].includes(intent?.mode) &&
       (Array.isArray(intent.instances)
-        // Per-instance contacts (an instanced fitting, each on its own receiver): one non-empty list per drawn row.
-        ? instanced && intent.samples === undefined && intent.instances.length === groups.length &&
+        ? // Per-instance contacts (an instanced fitting, each on its own receiver): one non-empty list per drawn row.
+          instanced &&
+          intent.samples === undefined &&
+          intent.instances.length === groups.length &&
           intent.instances.every((list) => Array.isArray(list) && list.length)
         : Array.isArray(intent.samples) && intent.samples.length)
     ) {
       for (const [index, records] of groups.entries())
-        obligations.push({ model, records, intent, samples: intent.instances?.[index] ?? intent.samples, name: nameAt(index) });
+        obligations.push({
+          model,
+          records,
+          intent,
+          samples: intent.instances?.[index] ?? intent.samples,
+          name: nameAt(index),
+        });
     } else if (intent?.mode === 'rolling') {
       if (instanced) throw Error('A rolling object must not be instanced: ' + mesh.name);
       rolling.push({ model, records: groups[0], intent, name: mesh.name, matrix: source.primitives[0].node.matrix });
@@ -625,12 +867,17 @@ function checkSceneContacts(engine, elapsed, audit) {
   // GROUND_EMBED_MAX above the point. A floating mesh misses, as does a buried one. Each counts only once met.
   for (const { mesh, claim } of claimed) {
     if (!terrain) throw Error('Unresolved ground claim for ' + mesh.name + ': the scene has no contact terrain');
-    const box = localBox(mesh.geometry), m = mesh.matrix, ring = claim.ring, down = [0, -1, 0];
+    const box = localBox(mesh.geometry),
+      m = mesh.matrix,
+      ring = claim.ring,
+      down = [0, -1, 0];
     const scale = Math.hypot(m[4], m[5], m[6]);
     if (!(scale > 0) || Math.abs(m[4]) > 1e-4 * scale || Math.abs(m[6]) > 1e-4 * scale || m[5] <= 0)
       throw Error('A ground-claimed mesh is not upright: ' + mesh.name);
     for (let k = 0; k < ring.length; k += 3) {
-      const x = ring[k], y = ring[k + 1], z = ring[k + 2];
+      const x = ring[k],
+        y = ring[k + 1],
+        z = ring[k + 2];
       const slack = 1e-5 * Math.max(box[3] - box[0], box[4] - box[1], box[5] - box[2], 1e-6);
       if (y > box[1] + slack || x < box[0] - slack || x > box[3] + slack || z < box[2] - slack || z > box[5] + slack)
         throw Error('A ground claim point lies off the bottom of ' + mesh.name + ': point ' + k / 3);
@@ -648,7 +895,7 @@ function checkSceneContacts(engine, elapsed, audit) {
   if (ground) fixed.add(ground);
   function connect(receiver, dependent) {
     let dependents = supportedBy.get(receiver);
-    if (!dependents) supportedBy.set(receiver, dependents = new Set());
+    if (!dependents) supportedBy.set(receiver, (dependents = new Set()));
     dependents.add(dependent);
   }
   for (const obligation of obligations)
@@ -660,9 +907,18 @@ function checkSceneContacts(engine, elapsed, audit) {
         const found = deriveSamples(obligation, { models, names, keys, terrain, engine });
         if (typeof found === 'string') {
           if (!audit) throw Error(`No ${intent.mode} contact for ${name}: ${found}`);
-          const near = intent.mode === 'embedded' || (obligation.target?.model !== undefined && obligation.target.model === (terrain?.name ?? 'terrain')) ? null : nearestReceiverGap(obligation, { models, names, keys });
-          miss({ name, mode: intent.mode, target: obligation.target, gap: near?.gap ?? null,
-            message: `No ${intent.mode} contact for ${name}: ${found}${near ? ` (${near.why}); its nearest vertex is ${near.gap} m from ${near.receiver}` : ''}` });
+          const near =
+            intent.mode === 'embedded' ||
+            (obligation.target?.model !== undefined && obligation.target.model === (terrain?.name ?? 'terrain'))
+              ? null
+              : nearestReceiverGap(obligation, { models, names, keys });
+          miss({
+            name,
+            mode: intent.mode,
+            target: obligation.target,
+            gap: near?.gap ?? null,
+            message: `No ${intent.mode} contact for ${name}: ${found}${near ? ` (${near.why}); its nearest vertex is ${near.gap} m from ${near.receiver}` : ''}`,
+          });
           obligation.samples = [];
           continue;
         }
@@ -674,38 +930,80 @@ function checkSceneContacts(engine, elapsed, audit) {
     for (const sample of samples) {
       const { primitive, vertex, target, direction } = sample;
       // Samples name the glTF primitive and its vertex; a split primitive's part holds the vertex under a local index.
-      let record, local = -1;
+      let record,
+        local = -1;
       if (Number.isInteger(vertex) && vertex >= 0)
         for (const [at, r] of records.entries())
           if ((r.primitive ?? at) === primitive && (local = r.vertexAt ? r.vertexAt(vertex) : vertex) >= 0) {
             record = r;
             break;
           }
-      const valid = Number.isInteger(primitive) && record && 3 * local + 2 < record.positions.length &&
-        Array.isArray(direction) && direction.length === 3 && direction.every(Number.isFinite) &&
+      const valid =
+        Number.isInteger(primitive) &&
+        record &&
+        3 * local + 2 < record.positions.length &&
+        Array.isArray(direction) &&
+        direction.length === 3 &&
+        direction.every(Number.isFinite) &&
         Math.abs(Math.hypot(...direction) - 1) <= 1e-5;
       // Authored directions are mesh-local, like the vertex they start from; the cast runs along the mesh's current
       // posed world direction (contactDirection). An embedded sample is the one exception: rooted straight down in the
       // world, whatever the pose, as its ground claim is.
-      const world = valid && intent.mode !== 'embedded' ? (record.matrix ? contactDirection(record.matrix, direction) : undefined) : direction;
+      const world =
+        valid && intent.mode !== 'embedded'
+          ? record.matrix
+            ? contactDirection(record.matrix, direction)
+            : undefined
+          : direction;
       if (intent.mode === 'embedded') {
         // Rooted in the drawn ground at a ground-line vertex, each instance at its own posed vertex: the ground stands
         // 0 to GROUND_EMBED_MAX above it, as for a package's ground claim. Only the terrain receives an embedded object.
         if (!terrain && audit) {
-          if (valid) miss({ name, vertex, mode: intent.mode, target: 'terrain', point: Array.from(record.positions.slice(3 * local, 3 * local + 3)),
-            direction, gap: null, message: `Unresolved embedded contact at ${name} vertex ${vertex}: the scene has no contact terrain` });
+          if (valid)
+            miss({
+              name,
+              vertex,
+              mode: intent.mode,
+              target: 'terrain',
+              point: Array.from(record.positions.slice(3 * local, 3 * local + 3)),
+              direction,
+              gap: null,
+              message: `Unresolved embedded contact at ${name} vertex ${vertex}: the scene has no contact terrain`,
+            });
           continue;
         }
         if (!terrain) throw Error('Unresolved ground claim for ' + name + ': the scene has no contact terrain');
-        if (!valid || target?.model !== terrain.name || target.node !== undefined || target.name !== undefined ||
-          target.instance !== undefined || direction[0] !== 0 || direction[1] !== -1 || direction[2] !== 0)
+        if (
+          !valid ||
+          target?.model !== terrain.name ||
+          target.node !== undefined ||
+          target.name !== undefined ||
+          target.instance !== undefined ||
+          direction[0] !== 0 ||
+          direction[1] !== -1 ||
+          direction[2] !== 0
+        )
           throw Error('Unresolved physical contact for ' + name);
         const p = record.positions;
-        if (!terrain.witness([p[3 * local], p[3 * local + 1] + GROUND_EMBED_MAX, p[3 * local + 2]], direction, GROUND_EMBED_MAX)) {
+        if (
+          !terrain.witness(
+            [p[3 * local], p[3 * local + 1] + GROUND_EMBED_MAX, p[3 * local + 2]],
+            direction,
+            GROUND_EMBED_MAX,
+          )
+        ) {
           const point = Array.from(p.slice(3 * local, 3 * local + 3));
           const gap = gapAlong(point, direction, (start, d) => terrain.witness(start, direction, d));
-          miss({ name, vertex, mode: intent.mode, target: 'terrain', point, direction, gap,
-            message: `Missing embedded contact with the terrain at ${name} vertex ${vertex} (${groundGap(terrain, point, gap)}; the band is 0 to -${GROUND_EMBED_MAX} m)` });
+          miss({
+            name,
+            vertex,
+            mode: intent.mode,
+            target: 'terrain',
+            point,
+            direction,
+            gap,
+            message: `Missing embedded contact with the terrain at ${name} vertex ${vertex} (${groundGap(terrain, point, gap)}; the band is 0 to -${GROUND_EMBED_MAX} m)`,
+          });
           continue;
         }
         connect(ground, records);
@@ -717,8 +1015,16 @@ function checkSceneContacts(engine, elapsed, audit) {
         if (!terrain.witness(contactWitnessOrigin(record.positions, local, world), world, contactWitnessDistance)) {
           const point = Array.from(record.positions.slice(3 * local, 3 * local + 3));
           const gap = gapAlong(point, world, (start, d) => terrain.witness(start, world, d));
-          miss({ name, vertex, mode: intent.mode, target: 'terrain', point, direction: world, gap,
-            message: `Missing ${intent.mode} contact with the terrain at ${name} vertex ${vertex} (${groundGap(terrain, point, gap)})` });
+          miss({
+            name,
+            vertex,
+            mode: intent.mode,
+            target: 'terrain',
+            point,
+            direction: world,
+            gap,
+            message: `Missing ${intent.mode} contact with the terrain at ${name} vertex ${vertex} (${groundGap(terrain, point, gap)})`,
+          });
           continue;
         }
         connect(ground, records);
@@ -741,34 +1047,61 @@ function checkSceneContacts(engine, elapsed, audit) {
         // detail while its dependent is drawn names every such contact at once); the frame still fails.
         if (record && 3 * local + 2 < record.positions.length && (audit || (valid && world && !receivers?.length))) {
           const called = target?.node !== undefined && other ? other.asset.doc.nodes?.[target.node]?.name : undefined;
-          miss({ name, vertex, mode: intent.mode, target, point: Array.from(record.positions.slice(3 * local, 3 * local + 3)), direction: world ?? direction, gap: null,
-            message: `Unresolved ${intent.mode} contact at ${name} vertex ${vertex}: target ${JSON.stringify(target)}${called ? ` (${called})` : ''} is not a drawn receiver` });
+          miss({
+            name,
+            vertex,
+            mode: intent.mode,
+            target,
+            point: Array.from(record.positions.slice(3 * local, 3 * local + 3)),
+            direction: world ?? direction,
+            gap: null,
+            message: `Unresolved ${intent.mode} contact at ${name} vertex ${vertex}: target ${JSON.stringify(target)}${called ? ` (${called})` : ''} is not a drawn receiver`,
+          });
           continue;
         }
         throw Error('Unresolved physical contact for ' + name);
       }
       const origin = contactWitnessOrigin(record.positions, local, world);
-      const touching = receivers.some((r) =>
-        r.body.colliders.some((c) => {
-          const hit = record.physics.raycastCollider(c, origin, world, { maxDistance: contactWitnessDistance, solid: false });
-          // Ray queries return a normal facing the ray when they leave a solid. The modeled outward face must also
-          // face the origin, otherwise a plank could claim bearing from the underside of a board above it.
-          return hit && contactWitnessFacesSource(hit.normal, world) &&
-            hitsPosedSurface(r, origin, world, contactWitnessDistance);
-        }),
-      ) ||
+      const touching =
+        receivers.some((r) =>
+          r.body.colliders.some((c) => {
+            const hit = record.physics.raycastCollider(c, origin, world, {
+              maxDistance: contactWitnessDistance,
+              solid: false,
+            });
+            // Ray queries return a normal facing the ray when they leave a solid. The modeled outward face must also
+            // face the origin, otherwise a plank could claim bearing from the underside of a board above it.
+            return (
+              hit &&
+              contactWitnessFacesSource(hit.normal, world) &&
+              hitsPosedSurface(r, origin, world, contactWitnessDistance)
+            );
+          }),
+        ) ||
         // A vertex on its receiver's edge or corner, or a cast that meets the receiver on an edge between a facing face
         // and one turned away: rounding sends the ray to either side, so the verdict is taken from the faces the
         // witness segment passes within the float32 tolerance of, facing the source (KB-CONTACT-EDGE1, KB-CONTACT-KERNELFAR1).
         receivers.some((r) => witnessTouchesFacingSurface(r, origin, world, contactWitnessDistance));
       if (!touching) {
         const point = Array.from(record.positions.slice(3 * local, 3 * local + 3));
-        const gap = gapAlong(point, world, (start, d) => receivers.some((r) => r.body.colliders.some((c) => {
-          const hit = record.physics.raycastCollider(c, start, world, { maxDistance: d, solid: false });
-          return hit && contactWitnessFacesSource(hit.normal, world);
-        })));
-        miss({ name, vertex, mode: intent.mode, target, point, direction: world, gap,
-          message: `Missing ${intent.mode} contact at ${name} vertex ${vertex} (point ${formatVector(point)}, direction ${formatVector(world)}, ${formatGap(gap)})` });
+        const gap = gapAlong(point, world, (start, d) =>
+          receivers.some((r) =>
+            r.body.colliders.some((c) => {
+              const hit = record.physics.raycastCollider(c, start, world, { maxDistance: d, solid: false });
+              return hit && contactWitnessFacesSource(hit.normal, world);
+            }),
+          ),
+        );
+        miss({
+          name,
+          vertex,
+          mode: intent.mode,
+          target,
+          point,
+          direction: world,
+          gap,
+          message: `Missing ${intent.mode} contact at ${name} vertex ${vertex} (point ${formatVector(point)}, direction ${formatVector(world)}, ${formatGap(gap)})`,
+        });
         continue;
       }
       connect(receivers, records);
@@ -786,15 +1119,29 @@ function checkSceneContacts(engine, elapsed, audit) {
       return length > 1e-9 && Number.isFinite(length) ? v.map((x) => x / length) : undefined;
     };
     const { physics: world } = records[0];
-    const a = Array.isArray(axle) && axle.length === 3 ? unit([0, 1, 2].map((i) => matrix[i] * axle[0] + matrix[4 + i] * axle[1] + matrix[8 + i] * axle[2])) : undefined;
+    const a =
+      Array.isArray(axle) && axle.length === 3
+        ? unit([0, 1, 2].map((i) => matrix[i] * axle[0] + matrix[4 + i] * axle[1] + matrix[8 + i] * axle[2]))
+        : undefined;
     const g = unit(world.gravity);
     const along = a && g ? g.reduce((sum, v, i) => sum + v * a[i], 0) : 0;
     const down = a && g ? unit(g.map((v, i) => v - along * a[i])) : undefined;
-    if (typeof surface !== 'string' || !rails.length || !down || !Array.isArray(treads) || !treads.length ||
-      treads.some((t) => !Array.isArray(t) || t.length !== 4 || !t.every(Number.isFinite) || !(t[3] > 0))) {
+    if (
+      typeof surface !== 'string' ||
+      !rails.length ||
+      !down ||
+      !Array.isArray(treads) ||
+      !treads.length ||
+      treads.some((t) => !Array.isArray(t) || t.length !== 4 || !t.every(Number.isFinite) || !(t[3] > 0))
+    ) {
       if (audit) {
-        miss({ name, mode: 'rolling', target: { model: intent.model, surface }, gap: null,
-          message: `Unresolved rolling contact for ${name}: no drawn ${surface} surface${intent.model ? ' in ' + intent.model : ''}` });
+        miss({
+          name,
+          mode: 'rolling',
+          target: { model: intent.model, surface },
+          gap: null,
+          message: `Unresolved rolling contact for ${name}: no drawn ${surface} surface${intent.model ? ' in ' + intent.model : ''}`,
+        });
         continue;
       }
       throw Error('Unresolved rolling contact for ' + name);
@@ -804,25 +1151,59 @@ function checkSceneContacts(engine, elapsed, audit) {
       const outside = c.map((v, i) => v + (r + 0.002) * down[i]);
       const up = down.map((v) => -v);
       if (!records.some((record) => hitsPosedSurface(record, outside, up, contactWitnessDistance))) {
-        miss({ name, tread: k, mode: 'rolling', point: c, direction: down, gap: null,
-          message: `Rolling radius does not meet the drawn tread of ${name} tread ${k}` });
+        miss({
+          name,
+          tread: k,
+          mode: 'rolling',
+          point: c,
+          direction: down,
+          gap: null,
+          message: `Rolling radius does not meet the drawn tread of ${name} tread ${k}`,
+        });
         continue;
       }
       const origin = c.map((v, i) => v + (r - 0.002) * down[i]);
-      const group = rails.find((receivers) => receivers.some((rail) => rail.physics === world &&
-        rail.body.colliders.some((collider) => {
-          const hit = world.raycastCollider(collider, origin, down, { maxDistance: contactWitnessDistance, solid: false });
-          return hit && contactWitnessFacesSource(hit.normal, down) && hitsPosedSurface(rail, origin, down, contactWitnessDistance);
-        })));
+      const group = rails.find((receivers) =>
+        receivers.some(
+          (rail) =>
+            rail.physics === world &&
+            rail.body.colliders.some((collider) => {
+              const hit = world.raycastCollider(collider, origin, down, {
+                maxDistance: contactWitnessDistance,
+                solid: false,
+              });
+              return (
+                hit &&
+                contactWitnessFacesSource(hit.normal, down) &&
+                hitsPosedSurface(rail, origin, down, contactWitnessDistance)
+              );
+            }),
+        ),
+      );
       if (!group) {
         const point = c.map((v, i) => v + r * down[i]);
-        const gap = gapAlong(point, down, (start, d) => rails.some((receivers) => receivers.some((rail) => rail.physics === world &&
-          rail.body.colliders.some((collider) => {
-            const hit = world.raycastCollider(collider, start, down, { maxDistance: d, solid: false });
-            return hit && contactWitnessFacesSource(hit.normal, down);
-          }))));
-        miss({ name, tread: k, mode: 'rolling', target: { surface }, point, direction: down, gap,
-          message: `Missing rolling contact on ${surface} at ${name} tread ${k} (${formatGap(gap)})` });
+        const gap = gapAlong(point, down, (start, d) =>
+          rails.some((receivers) =>
+            receivers.some(
+              (rail) =>
+                rail.physics === world &&
+                rail.body.colliders.some((collider) => {
+                  const hit = world.raycastCollider(collider, start, down, { maxDistance: d, solid: false });
+                  return hit && contactWitnessFacesSource(hit.normal, down);
+                }),
+            ),
+          ),
+        );
+        miss({
+          name,
+          tread: k,
+          mode: 'rolling',
+          target: { surface },
+          point,
+          direction: down,
+          gap,
+          message: `Missing rolling contact on ${surface} at ${name} tread ${k} (${formatGap(gap)})`,
+        });
         continue;
       }
       connect(group, records);
@@ -832,19 +1213,22 @@ function checkSceneContacts(engine, elapsed, audit) {
     const [record] = records;
     const gravity = record.physics.gravity;
     const length = Math.hypot(...gravity);
-    const down = length > 0 ? gravity.map(v => v / length) : [0, 0, 0];
+    const down = length > 0 ? gravity.map((v) => v / length) : [0, 0, 0];
     const collider = record.body.colliders[0];
     for (const contact of record.physics.contactPairsWith(collider)) {
       const receivers = visibleGroups.get(contact.body);
       if (!receivers || receivers === records) throw Error('Unverified solver contact for ' + name);
-      const receiver = receivers.find(r => r.body === contact.body);
+      const receiver = receivers.find((r) => r.body === contact.body);
       let onSurface = false;
       let bears = false;
       for (const { normal, points } of record.physics.contactPair(collider, contact, contactWitnessDistance)) {
-        const reverse = normal.map(v => -v);
+        const reverse = normal.map((v) => -v);
         for (const { pointA, pointB } of points) {
-          if (!hitsDrawnSolverContact(record, records, pointA, reverse, contactWitnessDistance) ||
-            !hitsDrawnSolverContact(receiver, receivers, pointB, normal, contactWitnessDistance)) continue;
+          if (
+            !hitsDrawnSolverContact(record, records, pointA, reverse, contactWitnessDistance) ||
+            !hitsDrawnSolverContact(receiver, receivers, pointB, normal, contactWitnessDistance)
+          )
+            continue;
           onSurface = true;
           bears ||= contactWitnessFacesSource(reverse, down);
         }
@@ -852,8 +1236,14 @@ function checkSceneContacts(engine, elapsed, audit) {
       // A strike can end before this frame, so a query at the committed pose can find no manifold. Require the same
       // authored faces to witness that solver event. Earlier contact never supplies present support.
       if (!onSurface && !record.witnessedContact?.(record, records, receiver, receivers, contact))
-        throw Error('Solver contact does not meet the drawn surfaces of ' + name + ' against ' + bodies.get(contact.body).name +
-          ' at rigid step ' + record.physics.stepCount);
+        throw Error(
+          'Solver contact does not meet the drawn surfaces of ' +
+            name +
+            ' against ' +
+            bodies.get(contact.body).name +
+            ' at rigid step ' +
+            record.physics.stepCount,
+        );
       if (bears) connect(receivers, records);
     }
   }
@@ -866,8 +1256,13 @@ function checkSceneContacts(engine, elapsed, audit) {
     throw Error('An assembly has no verified contact path to its world anchor');
   for (const { records, name } of dynamic) {
     const [{ body, physics }] = records;
-    if (!reached.has(records) && (body.sleeping || !(body.gravityScale > 0) ||
-      !(Math.hypot(...physics.gravity) > 0) || !body.linearVelocity.every(Number.isFinite)))
+    if (
+      !reached.has(records) &&
+      (body.sleeping ||
+        !(body.gravityScale > 0) ||
+        !(Math.hypot(...physics.gravity) > 0) ||
+        !body.linearVelocity.every(Number.isFinite))
+    )
       throw Error('A dynamic body has neither active flight nor verified support: ' + name);
   }
   verifyPosedOverlap(bodies);

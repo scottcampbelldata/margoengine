@@ -54,7 +54,11 @@ const finite = (v: unknown, n: number) =>
  */
 export function rogueSource(sea: RogueSurface, options: RogueSourceOptions): ShallowWaterSurfaceSource {
   if (typeof sea?.elevation !== 'function')
-    throw fault('state', 'Rogue sea needs elevation(x, z, t); pass a NonlinearSea from @margoengine/physics/rogue', 'ocean');
+    throw fault(
+      'state',
+      'Rogue sea needs elevation(x, z, t); pass a NonlinearSea from @margoengine/physics/rogue',
+      'ocean',
+    );
   const { cells, origin, size, offset = [0, 0], time = () => 0 } = options ?? ({} as RogueSourceOptions);
   const depth = options?.depth ?? (Number.isFinite(sea.depth) ? sea.depth! : 50);
   if (

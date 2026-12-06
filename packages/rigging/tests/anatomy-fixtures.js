@@ -121,7 +121,10 @@ export function bodyRig({ arms = 90, elbow = 0, knee = 0, mirror = false, finger
       fore = add(mul(d, Math.cos(e)), mul([0, 0, 1], Math.sin(e))),
       [up, back] = clavicle.map((deg) => (deg * Math.PI) / 180),
       // The collarbone from the sternum, `clavicle` degrees up and back from straight out.
-      shoulder = add([0.03 * s, 1.44, 0], mul([Math.cos(up) * Math.cos(back) * s, Math.sin(up), -Math.cos(up) * Math.sin(back)], 0.15)),
+      shoulder = add(
+        [0.03 * s, 1.44, 0],
+        mul([Math.cos(up) * Math.cos(back) * s, Math.sin(up), -Math.cos(up) * Math.sin(back)], 0.15),
+      ),
       elbowAt = add(shoulder, mul(d, 0.28));
     put(joints, `${side}Shoulder`, 'Spine2', [0.03 * s, 1.44, 0]);
     put(joints, `${side}Arm`, `${side}Shoulder`, shoulder);

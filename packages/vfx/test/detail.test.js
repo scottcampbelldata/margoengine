@@ -49,7 +49,10 @@ test("detail: each particle's soft edge moves by the clouds' noise, seeded by it
     // The shape's own coverage (the disc's, or the sprite's alpha) moves by 0.6 x noise x 4 a (1 - a): an opaque centre
     // and a clear rim stay; the particle's fade and its far-size alpha scale the result as before.
     assert.match(code, /let a=clamp\(c\.a\/max\(i\.color\.a,1e-6\),0\.0,1\.0\);/);
-    assert.match(code, /moved=clamp\(a\+0\.6\*puffDetail\(i\.uv\*0\.5\+0\.5,footprint,i\.detailSeed\)\*4\.0\*a\*\(1\.0-a\),0\.0,1\.0\)/);
+    assert.match(
+      code,
+      /moved=clamp\(a\+0\.6\*puffDetail\(i\.uv\*0\.5\+0\.5,footprint,i\.detailSeed\)\*4\.0\*a\*\(1\.0-a\),0\.0,1\.0\)/,
+    );
     assert.match(code, /return vec4f\(c\.rgb,select\(c\.a\*moved\/a,0\.0,a<=0\.0\)\);/);
     if (options.texture) assert.match(code, /textureSample\(sprite/);
     if (options.lit) assert.match(code, /fn undetailed\(i:Out\)->vec4f \{return lit\(i,unlit\(i\)\);\}/, 'lit inside');
@@ -70,7 +73,10 @@ test("detail: each particle's soft edge moves by the clouds' noise, seeded by it
 
 test('detail: checks its value, refuses mesh, names its entry and is fixed at attach', () => {
   for (const bad of [-0.1, 1.5, NaN, '0.5']) assert.throws(() => new VFX({ detail: bad }), /VFX detail must be 0\.\.1/);
-  assert.throws(() => new VFX({ detail: 0.5, mesh: { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]) } }), /drop mesh or detail/);
+  assert.throws(
+    () => new VFX({ detail: 0.5, mesh: { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]) } }),
+    /drop mesh or detail/,
+  );
   assert.throws(() => new Base({ detail: 0.5 }, {}), /needs detail from @margoengine\/vfx\/detail: pass \{detail\}/);
   assert.doesNotThrow(() => new Base({ detail: 0.5 }, { detail }));
   const { h, effect } = draw({ detail: 0.6 });
@@ -86,7 +92,11 @@ test('Smoke: its puffs take detail 0.6 by default; detail 0 draws plain discs; t
   const h = optionalGPU();
   h.engine.stats = { drawCalls: 0 };
   const smoke = (o) => Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false, ...o });
-  for (const [o, want] of [[{}, 0.6], [{ detail: 0 }, 0], [{ detail: 1 }, 1]]) {
+  for (const [o, want] of [
+    [{}, 0.6],
+    [{ detail: 0 }, 0],
+    [{ detail: 1 }, 1],
+  ]) {
     const s = smoke(o);
     assert.equal(s.effect.options.detail, want);
     s.dispose();

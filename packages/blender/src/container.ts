@@ -8,7 +8,8 @@ export const v1MaxBytes = 256 * 1024 * 1024;
 export const maxDecodedBytes = 2 * 1024 ** 3;
 /** Size of the 4-byte padded section, without 32-bit bit operations (offsets pass 2 GiB). */
 export const padded = (n: number): number => Math.ceil(n / 4) * 4;
-const u64 = (view: DataView, at: number): number => view.getUint32(at, true) + view.getUint32(at + 4, true) * 4294967296;
+const u64 = (view: DataView, at: number): number =>
+  view.getUint32(at, true) + view.getUint32(at + 4, true) * 4294967296;
 const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 /** Header flag of a file with skins, morph targets or animations (FORMAT.md, "Animated files"). */
 export const animatedFlag = 1;
@@ -83,7 +84,12 @@ export function readContainer(
       'Meshopt .margo geometry; expand it with expandMargoMeshopt or load it with loadMargoMeshopt from @margoengine/blender/meshopt',
     );
   for (let at = 20; at < 64; at += 4)
-    if (at !== 24 && !(at === 28 && version === 2) && view.getUint32(at, true) !== 0 && !(at === 20 && flags === accept))
+    if (
+      at !== 24 &&
+      !(at === 28 && version === 2) &&
+      view.getUint32(at, true) !== 0 &&
+      !(at === 20 && flags === accept)
+    )
       throw new TypeError(
         'Unsupported .margo flags; the file was written by a newer exporter, so update @margoengine/blender or re-export it',
       );
@@ -218,14 +224,14 @@ export async function decodeImages(
       signal?.throwIfAborted();
       const jpeg = bytes[0] === 0xff,
         image = await createImageBitmap(new Blob([bytes], { type: jpeg ? 'image/jpeg' : 'image/png' }), {
-        colorSpaceConversion: 'none',
-        premultiplyAlpha: 'none',
-      }).catch((error) => {
-        // The browser rejects undecodable bytes with a DOMException: report it as the loader's own error.
-        throw new TypeError(
-          `.margo image ${images.length} could not be decoded (${error?.message ?? error}); re-export it as a valid PNG or JPEG`,
-        );
-      });
+          colorSpaceConversion: 'none',
+          premultiplyAlpha: 'none',
+        }).catch((error) => {
+          // The browser rejects undecodable bytes with a DOMException: report it as the loader's own error.
+          throw new TypeError(
+            `.margo image ${images.length} could not be decoded (${error?.message ?? error}); re-export it as a valid PNG or JPEG`,
+          );
+        });
       images.push(image);
       const [width, height] = imageSize(bytes, jpeg ? 'image/jpeg' : 'image/png');
       if (image.width !== width || image.height !== height)

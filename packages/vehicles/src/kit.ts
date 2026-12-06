@@ -32,7 +32,6 @@ import {
   wearRandom,
   wearSeed,
   type Maintenance,
-  type WearCauses,
   type WearClass,
   type WearMesh,
   type WearRecord,
@@ -91,8 +90,20 @@ export interface VehicleWearSpec {
 }
 /** How a part is used: at a socket, repeated along a path, or over an area. */
 export type PartUse =
-  | { readonly part: string; readonly at: string; readonly mount?: string; readonly mirror?: boolean; readonly name?: string }
-  | { readonly part: string; readonly along: readonly Vec3[]; readonly spacing: number; readonly mirror?: boolean; readonly name?: string }
+  | {
+      readonly part: string;
+      readonly at: string;
+      readonly mount?: string;
+      readonly mirror?: boolean;
+      readonly name?: string;
+    }
+  | {
+      readonly part: string;
+      readonly along: readonly Vec3[];
+      readonly spacing: number;
+      readonly mirror?: boolean;
+      readonly name?: string;
+    }
   | {
       readonly part: string;
       readonly fill: { readonly from: Vec3; readonly to: Vec3 };
@@ -127,7 +138,8 @@ const MAINTENANCE: readonly Maintenance[] = ['well-kept', 'average', 'worn'];
 const SAFE_ID = /^[A-Za-z0-9._-]+$/;
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const obj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const vec3 = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
+const vec3 = (v: unknown): v is Vec3 =>
+  Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
 const text = (v: unknown) => typeof v === 'string' && v.trim() !== '';
 
 /**
@@ -147,7 +159,8 @@ export function parseVehicleSpec(json: unknown): VehicleSpec {
   const era = s.era;
   if (!Array.isArray(era) || era.length !== 2 || !era.every(Number.isInteger) || era[0] > era[1])
     bad('era', 'must be [first year, last year]');
-  if (!obj(s.sources) || !Object.keys(s.sources).length) bad('sources', 'must list at least one source { title, url? }');
+  if (!obj(s.sources) || !Object.keys(s.sources).length)
+    bad('sources', 'must list at least one source { title, url? }');
   for (const [k, src] of Object.entries(s.sources as Record<string, unknown>))
     if (!obj(src) || !text(src.title)) bad(`sources.${k}`, 'needs a title');
   if (!obj(s.dims)) bad('dims', 'must be an object of { value, unit, kind, source | from | assumed }');
@@ -156,10 +169,14 @@ export function parseVehicleSpec(json: unknown): VehicleSpec {
     const d = raw as Record<string, unknown>;
     const value = d.value;
     const finite = (n: unknown) => typeof n === 'number' && Number.isFinite(n);
-    if (!(finite(value) || (Array.isArray(value) && value.length && value.every(finite)))) bad(`dims.${k}.value`, 'must be a number or numbers');
+    if (!(finite(value) || (Array.isArray(value) && value.length && value.every(finite))))
+      bad(`dims.${k}.value`, 'must be a number or numbers');
     if (!text(d.unit)) bad(`dims.${k}.unit`, 'is missing');
     if (!KINDS.includes(d.kind as SpecKind)) bad(`dims.${k}.kind`, `must be one of ${KINDS.join(', ')}`);
-    if ((d.kind === 'measured' || d.kind === 'typical') && !(text(d.source) && Object.hasOwn(s.sources as object, d.source as string)))
+    if (
+      (d.kind === 'measured' || d.kind === 'typical') &&
+      !(text(d.source) && Object.hasOwn(s.sources as object, d.source as string))
+    )
       bad(`dims.${k}.source`, 'must name an entry of sources');
     if (d.kind === 'geometry' && !text(d.from)) bad(`dims.${k}.from`, 'must name the drawing or part it was read off');
     if (d.kind === 'assumed' && !text(d.assumed)) bad(`dims.${k}.assumed`, 'must give the reasoning');
@@ -171,21 +188,37 @@ export function parseVehicleSpec(json: unknown): VehicleSpec {
     if (rules.length !== 1) bad(`parts[${i}]`, 'must use exactly one of at, along, fill');
     const use = u as Record<string, unknown>;
     if (use.at !== undefined && !text(use.at)) bad(`parts[${i}].at`, 'must name a body socket');
-    if (use.along !== undefined && (!Array.isArray(use.along) || use.along.length < 2 || !use.along.every(vec3) || !(Number(use.spacing) > 0)))
+    if (
+      use.along !== undefined &&
+      (!Array.isArray(use.along) || use.along.length < 2 || !use.along.every(vec3) || !(Number(use.spacing) > 0))
+    )
       bad(`parts[${i}].along`, 'must be two or more points with a spacing above 0');
-    if (use.fill !== undefined && (!obj(use.fill) || !vec3(use.fill.from) || !vec3(use.fill.to) || !Array.isArray(use.spacing) || use.spacing.length !== 2 || !use.spacing.every((n) => n > 0)))
+    if (
+      use.fill !== undefined &&
+      (!obj(use.fill) ||
+        !vec3(use.fill.from) ||
+        !vec3(use.fill.to) ||
+        !Array.isArray(use.spacing) ||
+        use.spacing.length !== 2 ||
+        !use.spacing.every((n) => n > 0))
+    )
       bad(`parts[${i}].fill`, 'must be { from, to } with spacing [a, b] above 0');
   }
   const livery = s.livery;
-  if (!obj(livery) || !text(livery.name) || !obj(livery.colors)) bad('livery', 'must be { name, colors: { base, ... } }');
+  if (!obj(livery) || !text(livery.name) || !obj(livery.colors))
+    bad('livery', 'must be { name, colors: { base, ... } }');
   const colors = (livery as Record<string, unknown>).colors as Record<string, unknown>;
   if (!HEX.test(String(colors.base))) bad('livery.colors.base', 'must be #rrggbb');
   for (const [k, c] of Object.entries(colors)) if (!HEX.test(String(c))) bad(`livery.colors.${k}`, 'must be #rrggbb');
   const lettering = (livery as Record<string, unknown>).lettering;
-  if (lettering !== undefined && (!Array.isArray(lettering) || !lettering.every((l) => obj(l) && typeof l.text === 'string' && text(l.panel))))
+  if (
+    lettering !== undefined &&
+    (!Array.isArray(lettering) || !lettering.every((l) => obj(l) && typeof l.text === 'string' && text(l.panel)))
+  )
     bad('livery.lettering', 'must be a list of { text, panel }');
   const wear = s.wear;
-  if (!obj(wear) || !Object.hasOwn(WEAR_PRESETS, wear.class as string)) bad('wear.class', `must be one of ${Object.keys(WEAR_PRESETS).join(', ')}`);
+  if (!obj(wear) || !Object.hasOwn(WEAR_PRESETS, wear.class as string))
+    bad('wear.class', `must be one of ${Object.keys(WEAR_PRESETS).join(', ')}`);
   if (!MAINTENANCE.includes((wear as Record<string, unknown>).maintenance as Maintenance))
     bad('wear.maintenance', `must be one of ${MAINTENANCE.join(', ')}`);
   if (s.seed !== undefined && !Number.isInteger(s.seed)) bad('seed', 'must be an integer');
@@ -247,11 +280,24 @@ export interface PartMaterial {
   readonly material: KitMaterial;
   readonly lods: readonly KitGeometry[];
 }
-const SUBSTRATES: readonly WearSubstrate[] = ['painted-wood', 'painted-steel', 'bare-iron', 'canvas', 'glass', 'brass', 'rubber'];
+const SUBSTRATES: readonly WearSubstrate[] = [
+  'painted-wood',
+  'painted-steel',
+  'bare-iron',
+  'canvas',
+  'glass',
+  'brass',
+  'rubber',
+];
 const goodMaterial = (m: unknown): m is KitMaterial =>
-  obj(m) && typeof m.color === 'string' && typeof m.roughness === 'number' && m.roughness >= 0 && m.roughness <= 1 &&
+  obj(m) &&
+  typeof m.color === 'string' &&
+  typeof m.roughness === 'number' &&
+  m.roughness >= 0 &&
+  m.roughness <= 1 &&
   (m.metalness === undefined || (typeof m.metalness === 'number' && m.metalness >= 0 && m.metalness <= 1));
-const goodGeometry = (g: KitGeometry) => !!g && g.positions.length % 3 === 0 && g.normals.length === g.positions.length && g.indices.length % 3 === 0;
+const goodGeometry = (g: KitGeometry) =>
+  !!g && g.positions.length % 3 === 0 && g.normals.length === g.positions.length && g.indices.length % 3 === 0;
 /**
  * Reads a part's `part.json` (`{ format: 'margo-part', version: 1, id, sockets, footprint, detail, substrate, material,
  * wear?, intent? }`) and joins its geometry (loaded from its glTF by the caller, LOD0 first).
@@ -261,29 +307,40 @@ export function parsePart(json: unknown, lods: readonly KitGeometry[]): PartDefi
   const bad = (field: string, need: string): never => {
     throw kitError(`Part ${obj(json) ? String(json.id) : '?'} ${field} ${need}.`);
   };
-  if (!obj(json) || json.format !== 'margo-part' || json.version !== 1) bad('format', "must be { format: 'margo-part', version: 1 }");
+  if (!obj(json) || json.format !== 'margo-part' || json.version !== 1)
+    bad('format', "must be { format: 'margo-part', version: 1 }");
   const p = json as Record<string, unknown>;
   if (typeof p.id !== 'string' || !SAFE_ID.test(p.id)) bad('id', 'must be letters, digits, dot, dash and underscore');
   if (!obj(p.sockets) || !Object.keys(p.sockets).length) bad('sockets', 'must name at least one socket (mount)');
   for (const [k, so] of Object.entries(p.sockets as Record<string, unknown>))
-    if (!obj(so) || !vec3(so.at) || (so.forward !== undefined && !vec3(so.forward)) || (so.up !== undefined && !vec3(so.up)))
+    if (
+      !obj(so) ||
+      !vec3(so.at) ||
+      (so.forward !== undefined && !vec3(so.forward)) ||
+      (so.up !== undefined && !vec3(so.up))
+    )
       bad(`sockets.${k}`, 'must be { at: [x, y, z], forward?, up? }');
-  if (!vec3(p.footprint) || !(p.footprint as Vec3).every((n) => n > 0)) bad('footprint', 'must be [length, height, width] above 0');
+  if (!vec3(p.footprint) || !(p.footprint as Vec3).every((n) => n > 0))
+    bad('footprint', 'must be [length, height, width] above 0');
   if (!['body', 'detail', 'fine'].includes(p.detail as string)) bad('detail', 'must be body, detail or fine');
   if (!SUBSTRATES.includes(p.substrate as WearSubstrate)) bad('substrate', 'must be a wear substrate');
   if (!goodMaterial(p.material)) bad('material', 'must be { color, roughness, metalness? }');
   if (p.intent !== undefined && (!obj(p.intent) || Object.keys(p.intent).some((k) => !k.startsWith('margo:'))))
     bad('intent', "must hold only 'margo:' tags");
   if (!Array.isArray(lods) || !lods.length) bad('geometry', 'is missing; pass its LOD0 geometry');
-  for (const g of lods) if (!goodGeometry(g)) bad('geometry', 'must have positions and normals of equal length and whole triangles');
+  for (const g of lods)
+    if (!goodGeometry(g)) bad('geometry', 'must have positions and normals of equal length and whole triangles');
   if (p.materials !== undefined) {
     const list = p.materials as PartMaterial[];
     if (!Array.isArray(list) || !list.length) bad('materials', 'must list at least one material when given');
     list.forEach((m, k) => {
-      if (!obj(m) || !SUBSTRATES.includes(m.substrate) || !goodMaterial(m.material)) bad(`materials[${k}]`, 'must be { substrate, material, lods }');
-      if (!Array.isArray(m.lods) || !m.lods.length || !m.lods.every(goodGeometry)) bad(`materials[${k}].lods`, 'must be geometry per LOD, LOD0 first');
+      if (!obj(m) || !SUBSTRATES.includes(m.substrate) || !goodMaterial(m.material))
+        bad(`materials[${k}]`, 'must be { substrate, material, lods }');
+      if (!Array.isArray(m.lods) || !m.lods.length || !m.lods.every(goodGeometry))
+        bad(`materials[${k}].lods`, 'must be geometry per LOD, LOD0 first');
       if (!m.lods[0].indices.length) bad(`materials[${k}].lods`, 'must have triangles at LOD0');
-      if (list.findIndex((o) => o.substrate === m.substrate) !== k) bad(`materials[${k}]`, `repeats substrate ${m.substrate}; merge them`);
+      if (list.findIndex((o) => o.substrate === m.substrate) !== k)
+        bad(`materials[${k}]`, `repeats substrate ${m.substrate}; merge them`);
     });
     if (list[0].substrate !== p.substrate) bad('materials[0]', "must be the part's own substrate");
   }
@@ -338,19 +395,25 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
   if (!obj(json)) bad('part.json is not an object');
   const p = json as Record<string, unknown>;
   const fp = p.footprint;
-  if (!obj(fp) || !vec3(fp.min) || !vec3(fp.max) || (fp.units !== undefined && fp.units !== 'm')) bad('footprint must be { min, max } in metres');
+  if (!obj(fp) || !vec3(fp.min) || !vec3(fp.max) || (fp.units !== undefined && fp.units !== 'm'))
+    bad('footprint must be { min, max } in metres');
   const size = [0, 1, 2].map((k) => (fp as { max: Vec3 }).max[k] - (fp as { min: Vec3 }).min[k]) as unknown as Vec3;
   if (!obj(p.sockets)) bad('sockets are missing');
   const sockets: Record<string, Socket> = {};
   for (const [name, s] of Object.entries(p.sockets as Record<string, unknown>)) {
-    const q = obj(s) && Array.isArray(s.orientation) && s.orientation.length === 4 ? (s.orientation as number[]) : [0, 0, 0, 1];
+    const q =
+      obj(s) && Array.isArray(s.orientation) && s.orientation.length === 4 ? (s.orientation as number[]) : [0, 0, 0, 1];
     if (!obj(s) || !vec3(s.position) || !q.every(Number.isFinite) || Math.abs(Math.hypot(...q) - 1) > 1e-3)
       bad(`socket ${name} must be { position: [x, y, z], orientation: unit [x, y, z, w] }`);
     const [x, y, z, w] = q,
       turn = (v: Vec3): Vec3 => {
         // v + 2w (q x v) + 2 q x (q x v)
         const t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];
-        return [v[0] + w * t[0] + (y * t[2] - z * t[1]), v[1] + w * t[1] + (z * t[0] - x * t[2]), v[2] + w * t[2] + (x * t[1] - y * t[0])];
+        return [
+          v[0] + w * t[0] + (y * t[2] - z * t[1]),
+          v[1] + w * t[1] + (z * t[0] - x * t[2]),
+          v[2] + w * t[2] + (x * t[1] - y * t[0]),
+        ];
       };
     sockets[name] = { at: (s as { position: Vec3 }).position, forward: turn([1, 0, 0]), up: turn([0, 1, 0]) };
   }
@@ -359,26 +422,40 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
   sockets.mount ??= sockets[source];
   // The glb: JSON and BIN chunks, then each `_lod<n>` root node's mesh, merged.
   const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
-  if (glb.length < 20 || view.getUint32(0, true) !== 0x46546c67 || view.getUint32(16, true) !== 0x4e4f534a) bad('its .glb is not a binary glTF');
+  if (glb.length < 20 || view.getUint32(0, true) !== 0x46546c67 || view.getUint32(16, true) !== 0x4e4f534a)
+    bad('its .glb is not a binary glTF');
   const jsonLength = view.getUint32(12, true),
     doc = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLength))) as Record<string, any>,
     at = 20 + jsonLength,
-    bin = at + 8 <= glb.length && view.getUint32(at + 4, true) === 0x004e4942 ? glb.subarray(at + 8, at + 8 + view.getUint32(at, true)) : bad('its .glb has no BIN chunk');
-  if (doc.extensionsRequired?.length) bad(`its .glb requires ${doc.extensionsRequired.join(', ')}; export it uncompressed`);
+    bin =
+      at + 8 <= glb.length && view.getUint32(at + 4, true) === 0x004e4942
+        ? glb.subarray(at + 8, at + 8 + view.getUint32(at, true))
+        : bad('its .glb has no BIN chunk');
+  if (doc.extensionsRequired?.length)
+    bad(`its .glb requires ${doc.extensionsRequired.join(', ')}; export it uncompressed`);
   const read = (index: number, width: number, float: boolean): number[] => {
     const a = doc.accessors?.[index],
       v = doc.bufferViews?.[a?.bufferView];
     if (!a || !v || a.sparse) bad(`accessor ${index} cannot be read (missing, sparse or without a buffer view)`);
     const sizes: Record<number, number> = { 5121: 1, 5123: 2, 5125: 4, 5126: 4 },
       bytes = sizes[a.componentType];
-    if (!bytes || (float && a.componentType !== 5126) || (!float && a.componentType === 5126)) bad(`accessor ${index} has component type ${a.componentType}`);
+    if (!bytes || (float && a.componentType !== 5126) || (!float && a.componentType === 5126))
+      bad(`accessor ${index} has component type ${a.componentType}`);
     const data = new DataView(bin.buffer, bin.byteOffset + (v.byteOffset ?? 0) + (a.byteOffset ?? 0)),
       stride = v.byteStride ?? width * bytes,
       out: number[] = [];
     for (let i = 0; i < a.count; i++)
       for (let c = 0; c < width; c++) {
         const o = i * stride + c * bytes;
-        out.push(bytes === 4 ? (float ? data.getFloat32(o, true) : data.getUint32(o, true)) : bytes === 2 ? data.getUint16(o, true) : data.getUint8(o));
+        out.push(
+          bytes === 4
+            ? float
+              ? data.getFloat32(o, true)
+              : data.getUint32(o, true)
+            : bytes === 2
+              ? data.getUint16(o, true)
+              : data.getUint8(o),
+        );
       }
     return out;
   };
@@ -389,7 +466,9 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
     grouped: Map<WearSubstrate | '', Group>[] = [];
   let intent: Record<string, string | number | boolean | readonly number[]> | undefined;
   for (let level = 0; level < 4; level++) {
-    const node = (doc.nodes ?? []).find((n: { name?: string; mesh?: number }) => n.mesh !== undefined && new RegExp(`_lod${level}$`).test(n.name ?? ''));
+    const node = (doc.nodes ?? []).find(
+      (n: { name?: string; mesh?: number }) => n.mesh !== undefined && new RegExp(`_lod${level}$`).test(n.name ?? ''),
+    );
     if (!node) {
       if (level === 0) bad('its .glb has no node named <name>_lod0 with a mesh');
       break;
@@ -400,7 +479,11 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
       [qx, qy, qz, qw] = node.rotation ?? [0, 0, 0, 1];
     const rot = (v: number[]) => {
       const t = [2 * (qy * v[2] - qz * v[1]), 2 * (qz * v[0] - qx * v[2]), 2 * (qx * v[1] - qy * v[0])];
-      return [v[0] + qw * t[0] + (qy * t[2] - qz * t[1]), v[1] + qw * t[1] + (qz * t[0] - qx * t[2]), v[2] + qw * t[2] + (qx * t[1] - qy * t[0])];
+      return [
+        v[0] + qw * t[0] + (qy * t[2] - qz * t[1]),
+        v[1] + qw * t[1] + (qz * t[0] - qx * t[2]),
+        v[2] + qw * t[2] + (qx * t[1] - qy * t[0]),
+      ];
     };
     const positions: number[] = [],
       normals: number[] = [],
@@ -409,10 +492,14 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
     grouped.push(groups);
     for (const prim of doc.meshes?.[node.mesh]?.primitives ?? []) {
       if ((prim.mode ?? 4) !== 4) bad(`a primitive of ${node.name} is not triangles`);
-      if (prim.attributes?.POSITION === undefined || prim.attributes?.NORMAL === undefined) bad(`a primitive of ${node.name} has no POSITION or NORMAL`);
+      if (prim.attributes?.POSITION === undefined || prim.attributes?.NORMAL === undefined)
+        bad(`a primitive of ${node.name} has no POSITION or NORMAL`);
       const pos = read(prim.attributes.POSITION, 3, true),
         nrm = read(prim.attributes.NORMAL, 3, true),
-        idx = prim.indices === undefined ? Array.from({ length: pos.length / 3 }, (_, i) => i) : read(prim.indices, 1, false),
+        idx =
+          prim.indices === undefined
+            ? Array.from({ length: pos.length / 3 }, (_, i) => i)
+            : read(prim.indices, 1, false),
         name = String(doc.materials?.[prim.material]?.name ?? ''),
         found = SUBSTRATE_WORDS.find(([re]) => re.test(name))?.[1] ?? '';
       let group = groups.get(found);
@@ -438,7 +525,8 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
   }
   const ranked = [...weight].sort((a, b) => b[1] - a[1]).map(([s]) => s),
     given = options.substrate ?? (p.substrate as WearSubstrate | undefined);
-  const substrate = given ?? ranked[0] ?? bad('no substrate: none in part.json, none in its material names; pass options.substrate');
+  const substrate =
+    given ?? ranked[0] ?? bad('no substrate: none in part.json, none in its material names; pass options.substrate');
   const material = options.material ?? (p.material as KitMaterial | undefined) ?? ROLE[substrate];
   // Several substrates by name and none given: each wears as its own (names that name none go with the main one).
   let materials: PartMaterial[] | undefined;
@@ -448,19 +536,28 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
         out: Group = { positions: [], normals: [], indices: [] };
       for (const g of own) {
         const base = out.positions.length / 3;
-        out.positions.push(...g.positions), out.normals.push(...g.normals), out.indices.push(...g.indices.map((i) => i + base));
+        out.positions.push(...g.positions),
+          out.normals.push(...g.normals),
+          out.indices.push(...g.indices.map((i) => i + base));
       }
       return out;
     };
     // A level's substrate that LOD0 does not have goes with the main one.
     for (const groups of grouped.slice(1))
-      for (const [s, g] of [...groups]) if (s && !ranked.includes(s)) {
-        const into = groups.get('') ?? { positions: [], normals: [], indices: [] },
-          base = into.positions.length / 3;
-        into.positions.push(...g.positions), into.normals.push(...g.normals), into.indices.push(...g.indices.map((i) => i + base));
-        groups.set('', into), groups.delete(s);
-      }
-    materials = ranked.map((s) => ({ substrate: s, material: s === substrate ? material : ROLE[s], lods: grouped.map((g) => pick(g, s)) }));
+      for (const [s, g] of [...groups])
+        if (s && !ranked.includes(s)) {
+          const into = groups.get('') ?? { positions: [], normals: [], indices: [] },
+            base = into.positions.length / 3;
+          into.positions.push(...g.positions),
+            into.normals.push(...g.normals),
+            into.indices.push(...g.indices.map((i) => i + base));
+          groups.set('', into), groups.delete(s);
+        }
+    materials = ranked.map((s) => ({
+      substrate: s,
+      material: s === substrate ? material : ROLE[s],
+      lods: grouped.map((g) => pick(g, s)),
+    }));
   }
   const touch = Object.entries(sockets)
     .filter(([name]) => name !== 'mount' && /grip|handle|step|tread/i.test(name))
@@ -475,7 +572,7 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
       detail: options.detail ?? p.detail ?? (Math.max(...size) < 0.05 ? 'fine' : 'detail'),
       substrate,
       material,
-      ...(options.wear ?? p.wear ? { wear: options.wear ?? p.wear } : touch.length ? { wear: { touch } } : {}),
+      ...((options.wear ?? p.wear) ? { wear: options.wear ?? p.wear } : touch.length ? { wear: { touch } } : {}),
       ...(intent ? { intent } : {}),
       ...(materials ? { materials } : {}),
     },
@@ -539,7 +636,11 @@ export interface VehicleBuild {
 
 // --- small maths -------------------------------------------------------------------------------------------------
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const crs = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const crs = (a: Vec3, b: Vec3): Vec3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
 const unit = (a: Vec3): Vec3 => {
   const l = Math.hypot(a[0], a[1], a[2]);
   if (!(l > 0)) throw kitError('A socket direction is zero; give forward and up as non-zero vectors.');
@@ -556,7 +657,8 @@ function frame(s: Socket): Mat {
 }
 const mul = (a: Mat, b: Mat): Mat => {
   const o = new Array(9).fill(0);
-  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) o[r * 3 + c] += a[r * 3 + k] * b[k * 3 + c];
+  for (let r = 0; r < 3; r++)
+    for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) o[r * 3 + c] += a[r * 3 + k] * b[k * 3 + c];
   return o;
 };
 const transpose = (a: Mat): Mat => [a[0], a[3], a[6], a[1], a[4], a[7], a[2], a[5], a[8]];
@@ -571,7 +673,17 @@ const rotAbout = (axis: Vec3, deg: number): Mat => {
     c = Math.cos(a),
     s = Math.sin(a),
     t = 1 - c;
-  return [t * x * x + c, t * x * y - s * z, t * x * z + s * y, t * x * y + s * z, t * y * y + c, t * y * z - s * x, t * x * z - s * y, t * y * z + s * x, t * z * z + c];
+  return [
+    t * x * x + c,
+    t * x * y - s * z,
+    t * x * z + s * y,
+    t * x * y + s * z,
+    t * y * y + c,
+    t * y * z - s * x,
+    t * x * z - s * y,
+    t * y * z + s * x,
+    t * z * z + c,
+  ];
 };
 const MIRROR: Mat = [1, 0, 0, 0, 1, 0, 0, 0, -1];
 /** One placed part: rotation (with any mirror) and translation, vehicle space. */
@@ -581,7 +693,11 @@ interface Placement {
   readonly r: Mat;
   readonly t: Vec3;
 }
-function transformGeometry(g: KitGeometry, r: Mat, t: Vec3): { positions: Float32Array; normals: Float32Array; indices: Uint32Array } {
+function transformGeometry(
+  g: KitGeometry,
+  r: Mat,
+  t: Vec3,
+): { positions: Float32Array; normals: Float32Array; indices: Uint32Array } {
   const n = g.positions.length / 3,
     positions = new Float32Array(n * 3),
     normals = new Float32Array(n * 3),
@@ -593,7 +709,8 @@ function transformGeometry(g: KitGeometry, r: Mat, t: Vec3): { positions: Float3
     normals.set(q, i * 3);
   }
   const indices = Uint32Array.from(g.indices);
-  if (det < 0) for (let i = 0; i < indices.length; i += 3) [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]];
+  if (det < 0)
+    for (let i = 0; i < indices.length; i += 3) [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]];
   return { positions, normals, indices };
 }
 
@@ -616,7 +733,10 @@ export function placeParts(
     const part = parts(use.part);
     if (!part) throw kitError(`Part ${use.part} (parts[${i}]) is not in the part library; add it or fix the id.`);
     const mount = part.sockets[('mount' in use && use.mount) || 'mount'];
-    if (!mount) throw kitError(`Part ${part.id} has no socket '${('mount' in use && use.mount) || 'mount'}'; declare it in its part.json.`);
+    if (!mount)
+      throw kitError(
+        `Part ${part.id} has no socket '${('mount' in use && use.mount) || 'mount'}'; declare it in its part.json.`,
+      );
     const local = frame(mount),
       base = use.name ?? `${part.id}-${i}`;
     const put = (host: Socket, suffix: string) => {
@@ -631,11 +751,14 @@ export function placeParts(
     };
     if ('at' in use) {
       const host = body.sockets[use.at];
-      if (!host) throw kitError(`Body socket '${use.at}' (parts[${i}]) does not exist; the class module declares its sockets.`);
+      if (!host)
+        throw kitError(`Body socket '${use.at}' (parts[${i}]) does not exist; the class module declares its sockets.`);
       put(host, '');
     } else if ('along' in use) {
       if (use.spacing < part.footprint[0])
-        throw kitError(`parts[${i}] spaces ${part.id} every ${use.spacing} m, closer than its ${part.footprint[0]} m footprint.`);
+        throw kitError(
+          `parts[${i}] spaces ${part.id} every ${use.spacing} m, closer than its ${part.footprint[0]} m footprint.`,
+        );
       let k = 0,
         carry = 0;
       for (let s = 0; s + 1 < use.along.length; s++) {
@@ -652,11 +775,17 @@ export function placeParts(
     } else {
       const [sa, sb] = use.spacing;
       if (sa < part.footprint[0] || sb < part.footprint[2])
-        throw kitError(`parts[${i}] fills ${part.id} at ${sa} by ${sb} m, closer than its ${part.footprint[0]} by ${part.footprint[2]} m footprint.`);
+        throw kitError(
+          `parts[${i}] fills ${part.id} at ${sa} by ${sb} m, closer than its ${part.footprint[0]} by ${part.footprint[2]} m footprint.`,
+        );
       const { from, to } = use.fill;
       let k = 0;
       for (let x = from[0]; x <= to[0] + 1e-9; x += sa)
-        for (let z = from[2]; z <= to[2] + 1e-9; z += sb) put({ at: [x, from[1] + ((to[1] - from[1]) * (x - from[0])) / Math.max(1e-9, to[0] - from[0]), z] }, `-${k++}`);
+        for (let z = from[2]; z <= to[2] + 1e-9; z += sb)
+          put(
+            { at: [x, from[1] + ((to[1] - from[1]) * (x - from[0])) / Math.max(1e-9, to[0] - from[0]), z] },
+            `-${k++}`,
+          );
     }
   }
   return out;
@@ -668,7 +797,7 @@ const srgb = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) **
 // dark pane (assumed: the interior behind it is unlit at the scale the kit works).
 const NATURAL: Readonly<Record<string, string>> = { brass: '#f5e4ae', glass: '#1d2326' };
 function colourOf(color: string, livery: Livery): [number, number, number] {
-  const hex = HEX.test(color) ? color : livery.colors[color] ?? NATURAL[color];
+  const hex = HEX.test(color) ? color : (livery.colors[color] ?? NATURAL[color]);
   if (!hex) throw kitError(`Livery '${livery.name}' has no colour for role '${color}'; add it to livery.colors.`);
   return [1, 3, 5].map((i) => srgb(parseInt(hex.slice(i, i + 2), 16) / 255)) as [number, number, number];
 }
@@ -688,7 +817,8 @@ function metreUVs(positions: ArrayLike<number>, normals: ArrayLike<number>): Flo
 /** Nearest-vertex lookup of masks from a finer mesh set (for LOD1, LOD2 and the proxy). */
 function maskSampler(sources: { positions: ArrayLike<number>; masks: Float32Array }[], cell = 0.15) {
   const map = new Map<string, number[]>(),
-    key = (x: number, y: number, z: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
+    key = (x: number, y: number, z: number) =>
+      `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
   sources.forEach((s, si) => {
     for (let i = 0; i < s.positions.length; i += 3) {
       const k = key(s.positions[i], s.positions[i + 1], s.positions[i + 2]);
@@ -709,7 +839,8 @@ function maskSampler(sources: { positions: ArrayLike<number>; masks: Float32Arra
             for (let j = 0; j < list.length; j += 2) {
               const s = sources[list[j]],
                 v = list[j + 1],
-                d = (s.positions[v * 3] - x) ** 2 + (s.positions[v * 3 + 1] - y) ** 2 + (s.positions[v * 3 + 2] - z) ** 2;
+                d =
+                  (s.positions[v * 3] - x) ** 2 + (s.positions[v * 3 + 1] - y) ** 2 + (s.positions[v * 3 + 2] - z) ** 2;
               if (d < best) {
                 best = d;
                 out = [s.masks[v * 4], s.masks[v * 4 + 1], s.masks[v * 4 + 2], s.masks[v * 4 + 3]];
@@ -745,8 +876,10 @@ interface Drawn {
 export function buildVehicle(json: unknown, options: BuildVehicleOptions): VehicleBuild {
   const spec = parseVehicleSpec(json),
     { body, signal } = options;
-  if (!body || !Array.isArray(body.pieces) || !body.pieces.length) throw kitError('buildVehicle needs a body with pieces from a class module.');
-  if (typeof options.parts !== 'function') throw new TypeError('buildVehicle parts must look up a part by id; pass (id) => PartDefinition');
+  if (!body || !Array.isArray(body.pieces) || !body.pieces.length)
+    throw kitError('buildVehicle needs a body with pieces from a class module.');
+  if (typeof options.parts !== 'function')
+    throw new TypeError('buildVehicle parts must look up a part by id; pass (id) => PartDefinition');
   signal?.throwIfAborted();
   const livery = spec.livery,
     seed = spec.seed ?? wearSeed(spec.id, `${livery.name}#${livery.number ?? ''}`),
@@ -764,7 +897,9 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     const cls = p.detail ?? 'body';
     drawn.push({
       name: p.name,
-      lods: lodsOf(p.geometry, p.lods, cls).map((g) => (g ? transformGeometry(g, [1, 0, 0, 0, 1, 0, 0, 0, 1], [0, 0, 0]) : null)),
+      lods: lodsOf(p.geometry, p.lods, cls).map((g) =>
+        g ? transformGeometry(g, [1, 0, 0, 0, 1, 0, 0, 0, 1], [0, 0, 0]) : null,
+      ),
       colour: colourOf(p.material.color, livery),
       roughness: p.material.roughness,
       metalness: p.material.metalness ?? 0,
@@ -818,7 +953,10 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
   const condensed: { panel: string; factor: number }[] = [];
   for (const [i, line] of (livery.lettering ?? []).entries()) {
     const panel = body.panels[line.panel];
-    if (!panel) throw kitError(`Lettering panel '${line.panel}' does not exist on this body; use one of ${Object.keys(body.panels).join(', ')}.`);
+    if (!panel)
+      throw kitError(
+        `Lettering panel '${line.panel}' does not exist on this body; use one of ${Object.keys(body.panels).join(', ')}.`,
+      );
     if (!options.font) throw kitError('The livery has lettering; pass the font to paint it in (options.font).');
     const words = line.text.replaceAll('{number}', livery.number ?? '');
     const l = letterPanel(words, panel, { font: options.font, height: line.height, align: line.align });
@@ -851,9 +989,15 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
       ue = p.u.map((c) => c / w) as unknown as Vec3,
       ve = p.v.map((c) => c / h) as unknown as Vec3,
       n = unit(crs(ue, ve)),
-      corner = (a: number, b: number): number[] => [0, 1, 2].map((c) => p.origin[c] + ue[c] * a + ve[c] * b + n[c] * 0.0005);
+      corner = (a: number, b: number): number[] =>
+        [0, 1, 2].map((c) => p.origin[c] + ue[c] * a + ve[c] * b + n[c] * 0.0005);
     const g = {
-      positions: Float32Array.from([...corner(s, t), ...corner(s + pw, t), ...corner(s + pw, t + ph), ...corner(s, t + ph)]),
+      positions: Float32Array.from([
+        ...corner(s, t),
+        ...corner(s + pw, t),
+        ...corner(s + pw, t + ph),
+        ...corner(s, t + ph),
+      ]),
       normals: Float32Array.from([...n, ...n, ...n, ...n]),
       indices: Uint32Array.from([0, 1, 2, 0, 2, 3]),
     };
@@ -883,7 +1027,12 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     forward = body.causes?.forward ?? [1, 0, 0];
   const lod0 = drawn.filter((d) => d.lods[0]);
   const { dents } = deformForWear(
-    lod0.map((d) => ({ positions: (d.lods[0] as { positions: Float32Array }).positions, normals: (d.lods[0] as { normals: Float32Array }).normals, substrate: d.substrate, flex: d.flex })),
+    lod0.map((d) => ({
+      positions: (d.lods[0] as { positions: Float32Array }).positions,
+      normals: (d.lods[0] as { normals: Float32Array }).normals,
+      substrate: d.substrate,
+      flex: d.flex,
+    })),
     preset,
     seed,
     { up, forward },
@@ -892,7 +1041,12 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     for (const level of [1, 2]) {
       const g = d.lods[level];
       if (g && d.flex && preset.sag > 0)
-        deformForWear([{ positions: g.positions, normals: g.normals, substrate: 'canvas', flex: true }], { ...preset, dents: 0 }, seed, { up, forward });
+        deformForWear(
+          [{ positions: g.positions, normals: g.normals, substrate: 'canvas', flex: true }],
+          { ...preset, dents: 0 },
+          seed,
+          { up, forward },
+        );
     }
   const wearMeshes: WearMesh[] = lod0.map((d) => ({
     name: d.name,
@@ -915,7 +1069,9 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     const m = solved.masks[i];
     for (let k = 0; k < m.length; k += 4) (m[k] *= 0.35), (m[k + 1] *= 0.3), (m[k + 3] *= 0.2);
   });
-  const sample = maskSampler(lod0.map((d, i) => ({ positions: (d.lods[0] as { positions: Float32Array }).positions, masks: solved.masks[i] })));
+  const sample = maskSampler(
+    lod0.map((d, i) => ({ positions: (d.lods[0] as { positions: Float32Array }).positions, masks: solved.masks[i] })),
+  );
   signal?.throwIfAborted();
   // Materials: one per substrate, colour, roughness and metalness (the substrate decides how the material wears).
   const materials = new Map<string, MaterialData>(),
@@ -923,7 +1079,13 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
       const key = `${d.substrate}|${d.colour.map((c) => c.toFixed(4))}|${d.roughness}|${d.metalness}`;
       let m = materials.get(key);
       if (!m) {
-        m = { name: `${d.substrate}-${materials.size}`, color: [...d.colour, 1], roughness: d.roughness, metalness: d.metalness, extras: { substrate: d.substrate } };
+        m = {
+          name: `${d.substrate}-${materials.size}`,
+          color: [...d.colour, 1],
+          roughness: d.roughness,
+          metalness: d.metalness,
+          extras: { substrate: d.substrate },
+        };
         materials.set(key, m);
       }
       return m;
@@ -936,14 +1098,19 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
   for (const d of lod0) {
     const g = d.lods[0] as { positions: Float32Array };
     for (let k = 0; k < g.positions.length; k += 3)
-      for (let c = 0; c < 3; c++) (lo[c] = Math.min(lo[c], g.positions[k + c])), (hi[c] = Math.max(hi[c], g.positions[k + c]));
+      for (let c = 0; c < 3; c++)
+        (lo[c] = Math.min(lo[c], g.positions[k + c])), (hi[c] = Math.max(hi[c], g.positions[k + c]));
   }
   // The proxy wears as the body's main substrate: the one with most LOD0 triangles.
   const area = new Map<WearSubstrate, number>();
-  for (const d of lod0) area.set(d.substrate, (area.get(d.substrate) ?? 0) + (d.lods[0] as { indices: Uint32Array }).indices.length);
+  for (const d of lod0)
+    area.set(d.substrate, (area.get(d.substrate) ?? 0) + (d.lods[0] as { indices: Uint32Array }).indices.length);
   const bodySubstrate = [...area].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'painted-wood';
   const seen = new Set<string>();
-  for (const d of [...drawn.map((x) => x.name), ...fine.flatMap((x) => materialsOf(x.part).map((m) => x.name + m.suffix))]) {
+  for (const d of [
+    ...drawn.map((x) => x.name),
+    ...fine.flatMap((x) => materialsOf(x.part).map((m) => x.name + m.suffix)),
+  ]) {
     if (seen.has(d)) throw kitError(`Two pieces or parts are named '${d}'; give each a unique name.`);
     seen.add(d);
   }
@@ -955,65 +1122,117 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
       if (level === 0) lod0Colors.push((colors = solved.masks[lod0.indexOf(d)]));
       else {
         colors = new Float32Array((g.positions.length / 3) * 4);
-        for (let k = 0, j = 0; k < g.positions.length; k += 3, j += 4) colors.set(sample(g.positions[k], g.positions[k + 1], g.positions[k + 2]), j);
+        for (let k = 0, j = 0; k < g.positions.length; k += 3, j += 4)
+          colors.set(sample(g.positions[k], g.positions[k + 1], g.positions[k + 2]), j);
       }
       triangles[level] += g.indices.length / 3;
       const extras: Record<string, unknown> = {};
       if (level === 0 && d.intent) Object.assign(extras, d.intent);
       nodes.push({
         name: `${d.name}_lod${level}`,
-        geometry: { positions: g.positions, normals: g.normals, uvs: metreUVs(g.positions, g.normals), colors, indices: g.indices },
+        geometry: {
+          positions: g.positions,
+          normals: g.normals,
+          uvs: metreUVs(g.positions, g.normals),
+          colors,
+          indices: g.indices,
+        },
         material: materialOf(d),
         ...(Object.keys(extras).length ? { extras } : {}),
       });
     }
   }
   // Fine parts: one shared LOD0 mesh per part and material, its masks the vehicle's wear averaged where its instances sit.
-  const shared = new Map<KitGeometry, { positions: Float32Array; normals: Float32Array; uvs: Float32Array; colors: Float32Array; indices: Uint32Array }>();
-  for (const pl of fine) for (const m of materialsOf(pl.part)) {
-    let g = shared.get(m.lods[0]);
-    if (!g) {
-      const local = refineForWear(transformGeometry(m.lods[0], identity, [0, 0, 0]), detail),
-        mean = [0, 0, 0, 0],
-        mine = fine.filter((f) => f.part === pl.part);
-      for (const f of mine) sample(f.t[0], f.t[1], f.t[2]).forEach((x, c) => (mean[c] += x / mine.length));
-      const colors = new Float32Array((local.positions.length / 3) * 4);
-      for (let k = 0; k < colors.length; k += 4) colors.set(mean, k);
-      g = { positions: local.positions, normals: local.normals, uvs: metreUVs(local.positions, local.normals), colors, indices: local.indices };
-      shared.set(m.lods[0], g);
+  const shared = new Map<
+    KitGeometry,
+    { positions: Float32Array; normals: Float32Array; uvs: Float32Array; colors: Float32Array; indices: Uint32Array }
+  >();
+  for (const pl of fine)
+    for (const m of materialsOf(pl.part)) {
+      let g = shared.get(m.lods[0]);
+      if (!g) {
+        const local = refineForWear(transformGeometry(m.lods[0], identity, [0, 0, 0]), detail),
+          mean = [0, 0, 0, 0],
+          mine = fine.filter((f) => f.part === pl.part);
+        for (const f of mine) sample(f.t[0], f.t[1], f.t[2]).forEach((x, c) => (mean[c] += x / mine.length));
+        const colors = new Float32Array((local.positions.length / 3) * 4);
+        for (let k = 0; k < colors.length; k += 4) colors.set(mean, k);
+        g = {
+          positions: local.positions,
+          normals: local.normals,
+          uvs: metreUVs(local.positions, local.normals),
+          colors,
+          indices: local.indices,
+        };
+        shared.set(m.lods[0], g);
+      }
+      triangles[0] += g.indices.length / 3;
+      lod0Colors.push(g.colors);
+      const r = pl.r;
+      nodes.push({
+        name: `${pl.name + m.suffix}_lod0`,
+        matrix: [r[0], r[3], r[6], 0, r[1], r[4], r[7], 0, r[2], r[5], r[8], 0, pl.t[0], pl.t[1], pl.t[2], 1],
+        geometry: g,
+        material: materialOf({
+          name: pl.name,
+          lods: [],
+          colour: colourOf(m.material.color, livery),
+          roughness: m.material.roughness,
+          metalness: m.material.metalness ?? 0,
+          substrate: m.substrate,
+          flex: false,
+          occluder: false,
+        }),
+        ...(pl.part.intent && !m.suffix ? { extras: { ...pl.part.intent } } : {}),
+      });
     }
-    triangles[0] += g.indices.length / 3;
-    lod0Colors.push(g.colors);
-    const r = pl.r;
-    nodes.push({
-      name: `${pl.name + m.suffix}_lod0`,
-      matrix: [r[0], r[3], r[6], 0, r[1], r[4], r[7], 0, r[2], r[5], r[8], 0, pl.t[0], pl.t[1], pl.t[2], 1],
-      geometry: g,
-      material: materialOf({
-        name: pl.name, lods: [], colour: colourOf(m.material.color, livery), roughness: m.material.roughness,
-        metalness: m.material.metalness ?? 0, substrate: m.substrate, flex: false, occluder: false,
-      }),
-      ...(pl.part.intent && !m.suffix ? { extras: { ...pl.part.intent } } : {}),
-    });
-  }
   // LOD3: one proxy box in the base colour with the wear averaged over each face's neighbourhood.
   {
     const b: number[] = [],
       nrm: number[] = [],
       ix: number[] = [];
     const faces: [Vec3, Vec3, Vec3][] = [
-      [[1, 0, 0], [0, 0, -1], [0, 1, 0]],
-      [[-1, 0, 0], [0, 0, 1], [0, 1, 0]],
-      [[0, 1, 0], [1, 0, 0], [0, 0, -1]],
-      [[0, -1, 0], [1, 0, 0], [0, 0, 1]],
-      [[0, 0, 1], [1, 0, 0], [0, 1, 0]],
-      [[0, 0, -1], [-1, 0, 0], [0, 1, 0]],
+      [
+        [1, 0, 0],
+        [0, 0, -1],
+        [0, 1, 0],
+      ],
+      [
+        [-1, 0, 0],
+        [0, 0, 1],
+        [0, 1, 0],
+      ],
+      [
+        [0, 1, 0],
+        [1, 0, 0],
+        [0, 0, -1],
+      ],
+      [
+        [0, -1, 0],
+        [1, 0, 0],
+        [0, 0, 1],
+      ],
+      [
+        [0, 0, 1],
+        [1, 0, 0],
+        [0, 1, 0],
+      ],
+      [
+        [0, 0, -1],
+        [-1, 0, 0],
+        [0, 1, 0],
+      ],
     ];
     const c = [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2),
       e = [0, 1, 2].map((k) => (hi[k] - lo[k]) / 2);
     for (const [n, u, v] of faces) {
       const base = b.length / 3;
-      for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]])
+      for (const [su, sv] of [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ])
         for (let k = 0; k < 3; k++) {
           b.push(c[k] + e[k] * (n[k] + u[k] * su + v[k] * sv));
           nrm.push(n[k]);
@@ -1023,12 +1242,19 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     const positions = Float32Array.from(b),
       normals = Float32Array.from(nrm),
       colors = new Float32Array(24 * 4);
-    for (let k = 0; k < 24; k++) colors.set(sample(positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]), k * 4);
+    for (let k = 0; k < 24; k++)
+      colors.set(sample(positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]), k * 4);
     triangles[3] = 12;
     nodes.push({
       name: 'proxy_lod3',
       geometry: { positions, normals, uvs: metreUVs(positions, normals), colors, indices: Uint32Array.from(ix) },
-      material: { name: 'proxy', color: [...colourOf('base', livery), 1], roughness: 0.8, metalness: 0, extras: { substrate: bodySubstrate } },
+      material: {
+        name: 'proxy',
+        color: [...colourOf('base', livery), 1],
+        roughness: 0.8,
+        metalness: 0,
+        extras: { substrate: bodySubstrate },
+      },
     });
   }
   const wear: WearRecord = {
@@ -1051,7 +1277,11 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     nodes: [{ name: spec.id, children: nodes }],
     asset: { extras: { generator: '@margoengine/vehicles/kit', vehicle: spec.id } },
   };
-  const glb = exportGLB(scene, { onWarning: (w) => { throw kitError(`Exporting ${spec.id} warned: ${w.message}`); } });
+  const glb = exportGLB(scene, {
+    onWarning: (w) => {
+      throw kitError(`Exporting ${spec.id} warned: ${w.message}`);
+    },
+  });
   const files: Record<string, Uint8Array | string> = {};
   const asset: Record<string, unknown> = {
     format: 'margo-asset',

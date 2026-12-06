@@ -512,8 +512,7 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
     // the active order are the same at any page size, so growing never changes a result.
     this.slots = 64;
     while (this.slots < 2 * this.pointCount) this.slots *= 2;
-    const bytes =
-      this.slots * ((GRID_WORDS + 2) * 8 + 2) + this.pointCount * POINT_BYTES * 2;
+    const bytes = this.slots * ((GRID_WORDS + 2) * 8 + 2) + this.pointCount * POINT_BYTES * 2;
     if (!Number.isSafeInteger(bytes) || bytes + STACK_BYTES >= MAX_MEMORY_PAGES * 65536)
       invalid('Reduce the number of points or partition the granular domain into cells.');
     const wave = data.reduce((max, value) => Math.max(max, value.speed), 0);
@@ -819,7 +818,11 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
   importPorts(): void {}
 
   stateRegions(): readonly Region[] {
-    return [this.points, this.work, ...(this.layer?.regions() ?? []), ...(this.wake ? [this.wake.ledger] : []),
+    return [
+      this.points,
+      this.work,
+      ...(this.layer?.regions() ?? []),
+      ...(this.wake ? [this.wake.ledger] : []),
       ...(this.contacts?.regions() ?? []),
     ];
   }

@@ -19,7 +19,10 @@ const RADIUS = 0.35;
 const MASS = 24000 + 2 * 2000 + 4 * 650;
 // The example car with each axle's drive and brake torque limits set.
 const torques = (driveTorque, brakeTorque) => ({
-  bogies: RAIL_EXAMPLE_CAR.bogies.map((b) => ({ ...b, axles: b.axles.map((a) => ({ ...a, driveTorque, brakeTorque })) })),
+  bogies: RAIL_EXAMPLE_CAR.bogies.map((b) => ({
+    ...b,
+    axles: b.axles.map((a) => ({ ...a, driveTorque, brakeTorque })),
+  })),
 });
 const close = (actual, expected, bound) =>
   assert.ok(Math.abs(actual - expected) <= bound, `${actual} differs from ${expected} by more than ${bound}`);
@@ -148,7 +151,8 @@ test('forward and reverse wheelsets produce the same outer-rail acceleration at 
     assert.equal(a.roll, b.roll);
     assert.deepEqual(a.bogieSway, b.bogieSway);
     // Sway is + to the left of travel: the track's right (forward x up) turned round.
-    const { tangent, right: trackRight, curvature } = track.sample(arclength), right = trackRight.map((v) => -v);
+    const { tangent, right: trackRight, curvature } = track.sample(arclength),
+      right = trackRight.map((v) => -v);
     const bankProjection = right[0] * tangent[2] - right[2] * tangent[0];
     const acceleration = GRAVITY[1] * right[1] - speed * speed * curvature * bankProjection;
     close(a.sway / (dt * dt), acceleration, 128 * Number.EPSILON);
@@ -236,7 +240,10 @@ test('the wheel supports release and the sprung car drops when its surveyed rout
 });
 
 function wireParams(track, energized = true) {
-  return { cars: [{ ...RAIL_EXAMPLE_CAR, track, distance: 42, speed: 10 }], wire: { track, pantographs: [{ car: 0, energized }] } };
+  return {
+    cars: [{ ...RAIL_EXAMPLE_CAR, track, distance: 42, speed: 10 }],
+    wire: { track, pantographs: [{ car: 0, energized }] },
+  };
 }
 
 async function wireSetup(track, shared = false, energized = true) {
@@ -289,7 +296,10 @@ test('plain and shared wire state match through a snapshot and an exact replay',
 test('invalid surveyed geometry and contact inputs report coded actions', () => {
   const coded = (message) => ({ name: 'MargoError', code: 'state', message });
   assert.throws(() => railTrack([null, { centre: [0, 0, 10] }]), coded(/three centre coordinates/));
-  assert.throws(() => railTrack([{ centre: [-Number.MAX_VALUE, 0, 0] }, { centre: [Number.MAX_VALUE, 0, 0] }]), /Invalid rail track/);
+  assert.throws(
+    () => railTrack([{ centre: [-Number.MAX_VALUE, 0, 0] }, { centre: [Number.MAX_VALUE, 0, 0] }]),
+    /Invalid rail track/,
+  );
   assert.throws(() => railCreepForce({ slip: [1] }), coded(/two rail slip velocities/));
   assert.throws(() => setup(route(), { mass: Number.MAX_VALUE }), coded(/finite static wheel reaction/));
 });
@@ -345,14 +355,16 @@ test('one rail track: the solver samples the same C1 curve the posing reads, cur
     return { centre: [radius * (1 - Math.cos(a)), 0, radius * Math.sin(a)], leftHeight: 0.002 * i, rightHeight: 0 };
   });
   const track = railTrack(stations);
-  const s = track.sample(41), f = track.at(41);
+  const s = track.sample(41),
+    f = track.at(41);
   assert.deepEqual(s.centre, [...f.position]);
   assert.deepEqual(s.right, [...f.right]);
   close(s.curvature, 1 / radius, 2e-5);
   close(s.leftHeight, 0.041, 1e-3);
   assert.equal(s.rightHeight, 0);
   // C1: the tangent has no step at a knot (the replaced RailRoute's centre line was straight between stations).
-  const before = track.sample(40 - 1e-6).tangent, after = track.sample(40 + 1e-6).tangent;
+  const before = track.sample(40 - 1e-6).tangent,
+    after = track.sample(40 + 1e-6).tangent;
   for (let k = 0; k < 3; k++) close(before[k], after[k], 1e-6);
   assert.equal(track.sample(track.length + 1).supported, false);
 });

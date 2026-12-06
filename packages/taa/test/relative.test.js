@@ -35,11 +35,27 @@ const exact = (camera) => {
   const view = [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x), -dot(y), -dot(z), 1];
   const g = 1 / Math.tan((camera.fov * Math.PI) / 360),
     d = camera.near - camera.far,
-    projection = [g / (width / height), 0, 0, 0, 0, g, 0, 0, 0, 0, -camera.near / d, -1, 0, 0, (-camera.far * camera.near) / d, 0];
+    projection = [
+      g / (width / height),
+      0,
+      0,
+      0,
+      0,
+      g,
+      0,
+      0,
+      0,
+      0,
+      -camera.near / d,
+      -1,
+      0,
+      0,
+      (-camera.far * camera.near) / d,
+      0,
+    ];
   const m = new Float64Array(16);
   for (let c = 0; c < 4; c++)
-    for (let r = 0; r < 4; r++)
-      for (let k = 0; k < 4; k++) m[c * 4 + r] += projection[k * 4 + r] * view[c * 4 + k];
+    for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) m[c * 4 + r] += projection[k * 4 + r] * view[c * 4 + k];
   // Rounded, it is the camera's own matrix.
   for (let i = 0; i < 16; i++) assert.equal(Math.fround(m[i]), camera.matrix[i]);
   return m;

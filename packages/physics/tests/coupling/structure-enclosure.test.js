@@ -86,7 +86,10 @@ test("a house publishes its walls' inner faces as its room's, its volume and its
   // Fixed in the world (-1), with its interior box: what the blast's echoes and opening share read (FIRE-04's layout).
   assert.equal(envelope[3], -1);
   const box = [0, 1, 2].map((i) => envelope[7 + i] - envelope[4 + i]).sort((x, y) => x - y);
-  assert.ok(Math.abs(box[0] - 2.7) < 1e-9 && Math.abs(box[1] - 3.55) < 1e-9 && Math.abs(box[2] - 4.55) < 1e-9, `box ${box}`);
+  assert.ok(
+    Math.abs(box[0] - 2.7) < 1e-9 && Math.abs(box[1] - 3.55) < 1e-9 && Math.abs(box[2] - 4.55) < 1e-9,
+    `box ${box}`,
+  );
   assert.equal(STRUCTURE_ENVELOPE_WORDS, ENVELOPE_WORDS);
   assert.ok(count > 4 + 20, `${count} vents`);
   assert.equal(open(vents), 0, 'nothing open while the panes and walls stand');

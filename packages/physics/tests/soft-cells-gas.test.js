@@ -233,11 +233,16 @@ test('a shell of vertex-block cells with rigid edges never gains energy, at any 
       count = masses.length,
       energy = () => {
         let sum = 0;
-        for (let i = 0; i < count; i++) sum += 0.5 * masses[i] * body.particleVelocity(i).reduce((s, v) => s + v * v, 0);
+        for (let i = 0; i < count; i++)
+          sum += 0.5 * masses[i] * body.particleVelocity(i).reduce((s, v) => s + v * v, 0);
         return sum;
       };
     // A breathing kick: every particle moves out at a tenth of its distance from the centre per second.
-    for (let i = 0; i < count; i++) body.setParticleVelocity(i, body.particlePosition(i).map((v) => 0.1 * v));
+    for (let i = 0; i < count; i++)
+      body.setParticleVelocity(
+        i,
+        body.particlePosition(i).map((v) => 0.1 * v),
+      );
     const given = energy();
     let most = 0;
     for (let step = 0; step < 200; step++) {

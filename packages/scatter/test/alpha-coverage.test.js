@@ -287,8 +287,12 @@ test('KB-SCATTER-A2CLAYERS1: on WebGPU a coverage ring writes its own sample mas
         one += bits(m);
         for (let b = 0; b < n; b++) if (m & (1 << b)) each[b]++;
       }
-      assert.ok(Math.abs(one / (salts.length * n) - a) < 0.003, `n ${n}, a ${a}: one layer ${one / (salts.length * n)}`);
-      for (const c of each) assert.ok(Math.abs(c / salts.length - a) < 0.02, `n ${n}, a ${a}: a sample ${c / salts.length}`);
+      assert.ok(
+        Math.abs(one / (salts.length * n) - a) < 0.003,
+        `n ${n}, a ${a}: one layer ${one / (salts.length * n)}`,
+      );
+      for (const c of each)
+        assert.ok(Math.abs(c / salts.length - a) < 0.02, `n ${n}, a ${a}: a sample ${c / salts.length}`);
       let two = 0,
         pairs = 0;
       for (let i = 0; i < salts.length; i += 3)
@@ -297,6 +301,9 @@ test('KB-SCATTER-A2CLAYERS1: on WebGPU a coverage ring writes its own sample mas
           pairs++;
         }
       const want = 1 - (1 - a) ** 2;
-      assert.ok(Math.abs(two / (pairs * n) - want) < 0.01, `n ${n}, a ${a}: two layers ${two / (pairs * n)}, want ${want}`);
+      assert.ok(
+        Math.abs(two / (pairs * n) - want) < 0.01,
+        `n ${n}, a ${a}: two layers ${two / (pairs * n)}, want ${want}`,
+      );
     }
 });

@@ -20,7 +20,10 @@ test('the bake splits a transmissive surface: albedo base x (1 - factor), a fift
   );
   assert.ok(extended.includes('fn lod_dt(s:Surface)->vec4f {return s.dt;}'), 'an extended surface reads its dt');
   assert.ok(extended.includes('if(lod_bake.x>3.5){return vec4f(dt.rgb*dt.w,1.0);}'), 'mode 4: the light through it');
-  assert.ok(extended.includes('if(lod_bake.x<0.5){return vec4f(s.base.rgb*(1.0-dt.w),1.0);}'), 'mode 0: the reflected share');
+  assert.ok(
+    extended.includes('if(lod_bake.x<0.5){return vec4f(s.base.rgb*(1.0-dt.w),1.0);}'),
+    'mode 0: the reflected share',
+  );
   assert.ok(extended.includes('if(lod_bake.x<5.0){return lod_bake_out('), 'every pass returns early');
   const plain = bakeShader(
     `struct Surface {base:vec4f, n:vec3f, roughness:f32, metal:f32, occlusion:f32, emissive:vec3f}\n${fragment}`,
@@ -31,8 +34,13 @@ test('the bake splits a transmissive surface: albedo base x (1 - factor), a fift
 
 test('the draw lights the transmission colour from behind, in the direct light and the sky fill', () => {
   assert.ok(imposterShader.includes('@group(0) @binding(11) var transmitMap:texture_2d<f32>;'));
-  assert.ok(imposterShader.includes('(albedo*lobe+through*back)/3.14159265'), 'direct: max(-n.l, 0) on the transmission colour');
-  assert.ok(imposterShader.includes('through*(1.0-metal)*mix(vec3f(0.35,0.3,0.25),vec3f(1.0),clamp(-spread*nn.y*0.5+0.5'));
+  assert.ok(
+    imposterShader.includes('(albedo*lobe+through*back)/3.14159265'),
+    'direct: max(-n.l, 0) on the transmission colour',
+  );
+  assert.ok(
+    imposterShader.includes('through*(1.0-metal)*mix(vec3f(0.35,0.3,0.25),vec3f(1.0),clamp(-spread*nn.y*0.5+0.5'),
+  );
   assert.doesNotThrow(() => checkWGSL(imposterShader));
   // An effect's direct hook still wraps the whole direct term, the light through included.
   const lit = imposterLighting([

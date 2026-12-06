@@ -9,7 +9,8 @@ import { kernelSourceHash } from '../packages/physics/scripts/build-kernel.mjs';
 
 const now = 'a'.repeat(64),
   old = 'b'.repeat(64);
-const blueprint = (hash) => `// Generated\nexport const kernelSource: string = '${hash}';\nexport const wasmBase64 = '';\n`;
+const blueprint = (hash) =>
+  `// Generated\nexport const kernelSource: string = '${hash}';\nexport const wasmBase64 = '';\n`;
 const fixture = (hash) => JSON.stringify({ kernelSource: hash, steps: 600, kernel: [1, 2] });
 
 test('a replay fixture left on the old kernel sources is stale, and the fix names how to make it again', () => {
@@ -18,7 +19,10 @@ test('a replay fixture left on the old kernel sources is stale, and the fix name
     ['packages/physics/tests/fixtures/replay-hash.json', fixture(old), 'regenerate'],
   ]);
   assert.equal(stale.length, 1);
-  assert.match(stale[0], /^packages\/physics\/tests\/fixtures\/replay-hash\.json: records b{64}, the sources hash to a{64} \(fix: regenerate\)$/);
+  assert.match(
+    stale[0],
+    /^packages\/physics\/tests\/fixtures\/replay-hash\.json: records b{64}, the sources hash to a{64} \(fix: regenerate\)$/,
+  );
 });
 
 test('a stale blueprint, and a file that records no hash, are stale too', () => {
@@ -36,15 +40,12 @@ test('a stale blueprint, and a file that records no hash, are stale too', () => 
 
 test('every committed blueprint and the replay fixture record the current kernel sources', () => {
   const source = kernelSourceHash();
-  assert.deepEqual(
-    STAMPED.map(([path]) => path).sort(),
-    [
-      'packages/physics/src/wasm-scalar.ts',
-      'packages/physics/src/wasm-threads.ts',
-      'packages/physics/src/wasm.ts',
-      'packages/physics/tests/fixtures/replay-hash.json',
-    ],
-  );
+  assert.deepEqual(STAMPED.map(([path]) => path).sort(), [
+    'packages/physics/src/wasm-scalar.ts',
+    'packages/physics/src/wasm-threads.ts',
+    'packages/physics/src/wasm.ts',
+    'packages/physics/tests/fixtures/replay-hash.json',
+  ]);
   assert.deepEqual(
     staleStamps(
       source,

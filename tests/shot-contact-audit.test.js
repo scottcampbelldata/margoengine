@@ -14,25 +14,38 @@ async function stack(lift, flipTop = false) {
   new Float32Array(bin.buffer, 0, 12).set([-2, 0, -2, -2, 0, 2, 2, 0, -2, 2, 0, 2]);
   new Uint16Array(bin.buffer, 48, 6).set([0, 1, 2, 1, 3, 2]);
   new Float32Array(bin.buffer, 60, 24).set([
-    -0.5, 0, -0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0, 0.5, -0.5, 0.5, -0.5, -0.5, 0.5, 0.5, 0.5, 0.5, -0.5, 0.5, 0.5, 0.5,
+    -0.5, 0, -0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0, 0.5, -0.5, 0.5, -0.5, -0.5, 0.5, 0.5, 0.5, 0.5, -0.5, 0.5, 0.5,
+    0.5,
   ]);
-  new Uint16Array(bin.buffer, 156, 36).set([0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]);
+  new Uint16Array(bin.buffer, 156, 36).set([
+    0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5,
+  ]);
   const json = {
     asset: { version: '2.0' },
     buffers: [{ byteLength: bin.byteLength }],
-    bufferViews: [[0, 48], [48, 12], [60, 96], [156, 72]].map(([byteOffset, byteLength]) => ({ buffer: 0, byteOffset, byteLength })),
+    bufferViews: [
+      [0, 48],
+      [48, 12],
+      [60, 96],
+      [156, 72],
+    ].map(([byteOffset, byteLength]) => ({ buffer: 0, byteOffset, byteLength })),
     accessors: [
       { bufferView: 0, componentType: 5126, count: 4, type: 'VEC3', min: [-2, 0, -2], max: [2, 0, 2] },
       { bufferView: 1, componentType: 5123, count: 6, type: 'SCALAR' },
       { bufferView: 2, componentType: 5126, count: 8, type: 'VEC3', min: [-0.5, 0, -0.5], max: [0.5, 0.5, 0.5] },
       { bufferView: 3, componentType: 5123, count: 36, type: 'SCALAR' },
     ],
-    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }, { primitives: [{ attributes: { POSITION: 2 }, indices: 3 }] }],
+    meshes: [
+      { primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] },
+      { primitives: [{ attributes: { POSITION: 2 }, indices: 3 }] },
+    ],
     nodes: [
       { name: 'Set', children: [1, 2, 3] },
       { name: 'Floor', mesh: 0 },
       { name: 'Base', mesh: 1 },
-      flipTop ? { name: 'Top', mesh: 1, translation: [0, 1, 0], rotation: [0, 0, 1, 0] } : { name: 'Top', mesh: 1, translation: [0, 0.5, 0] },
+      flipTop
+        ? { name: 'Top', mesh: 1, translation: [0, 1, 0], rotation: [0, 0, 1, 0] }
+        : { name: 'Top', mesh: 1, translation: [0, 0.5, 0] },
     ],
     scenes: [{ nodes: [0] }],
     scene: 0,
@@ -45,7 +58,8 @@ async function stack(lift, flipTop = false) {
 test('the contact audit loads a GLB on the CPU and lists every missed contact with its gap', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'contact-audit-'));
   try {
-    const seated = join(dir, 'seated.glb'), lifted = join(dir, 'lifted.glb');
+    const seated = join(dir, 'seated.glb'),
+      lifted = join(dir, 'lifted.glb');
     writeFileSync(seated, await stack(0));
     writeFileSync(lifted, await stack(0.04));
     const ok = await auditContacts([seated]);
@@ -66,22 +80,40 @@ test('the contact audit loads a GLB on the CPU and lists every missed contact wi
 function glb(nodes, sceneExtras) {
   const parts = nodes.map(({ positions, indices }) => [Float32Array.from(positions), Uint16Array.from(indices)]);
   const length = parts.reduce((n, [p, i]) => n + p.byteLength + ((i.byteLength + 3) & ~3), 0);
-  const bin = new Uint8Array(length), json = {
-    asset: { version: '2.0' }, buffers: [{ byteLength: length }], bufferViews: [], accessors: [], meshes: [],
-    nodes: [{ name: 'Root', children: nodes.map((_, i) => i + 1) }], scenes: [{ nodes: [0], ...(sceneExtras && { extras: sceneExtras }) }], scene: 0,
-  };
+  const bin = new Uint8Array(length),
+    json = {
+      asset: { version: '2.0' },
+      buffers: [{ byteLength: length }],
+      bufferViews: [],
+      accessors: [],
+      meshes: [],
+      nodes: [{ name: 'Root', children: nodes.map((_, i) => i + 1) }],
+      scenes: [{ nodes: [0], ...(sceneExtras && { extras: sceneExtras }) }],
+      scene: 0,
+    };
   let at = 0;
   for (const [k, [p, i]] of parts.entries()) {
     bin.set(new Uint8Array(p.buffer), at);
     bin.set(new Uint8Array(i.buffer), at + p.byteLength);
-    json.bufferViews.push({ buffer: 0, byteOffset: at, byteLength: p.byteLength }, { buffer: 0, byteOffset: at + p.byteLength, byteLength: i.byteLength });
+    json.bufferViews.push(
+      { buffer: 0, byteOffset: at, byteLength: p.byteLength },
+      { buffer: 0, byteOffset: at + p.byteLength, byteLength: i.byteLength },
+    );
     at += p.byteLength + ((i.byteLength + 3) & ~3);
-    const min = [0, 1, 2].map((a) => Math.min(...p.filter((_, n) => n % 3 === a))), max = [0, 1, 2].map((a) => Math.max(...p.filter((_, n) => n % 3 === a)));
-    json.accessors.push({ bufferView: 2 * k, componentType: 5126, count: p.length / 3, type: 'VEC3', min, max },
-      { bufferView: 2 * k + 1, componentType: 5123, count: i.length, type: 'SCALAR' });
+    const min = [0, 1, 2].map((a) => Math.min(...p.filter((_, n) => n % 3 === a))),
+      max = [0, 1, 2].map((a) => Math.max(...p.filter((_, n) => n % 3 === a)));
+    json.accessors.push(
+      { bufferView: 2 * k, componentType: 5126, count: p.length / 3, type: 'VEC3', min, max },
+      { bufferView: 2 * k + 1, componentType: 5123, count: i.length, type: 'SCALAR' },
+    );
     json.meshes.push({ primitives: [{ attributes: { POSITION: 2 * k }, indices: 2 * k + 1 }] });
     const { name, extras, translation } = nodes[k];
-    json.nodes.push({ name, mesh: k, extras: { 'margo:collider': 'mesh', ...extras }, ...(translation && { translation }) });
+    json.nodes.push({
+      name,
+      mesh: k,
+      extras: { 'margo:collider': 'mesh', ...extras },
+      ...(translation && { translation }),
+    });
   }
   return joinGLB({ json, bin, chunks: [] });
 }
@@ -89,16 +121,26 @@ function glb(nodes, sceneExtras) {
 function box(lo, hi) {
   const positions = [];
   for (let i = 0; i < 8; i++) positions.push(i & 4 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 1 ? hi[2] : lo[2]);
-  return { positions, indices: [0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6] };
+  return {
+    positions,
+    indices: [
+      0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6,
+    ],
+  };
 }
 
 test('contact tagging writes mesh-local directions, so a turned node keeps its contacts', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'contact-audit-'));
   try {
     // The top box is turned half a turn about Z: its local +Y faces world down, so world down is local [0, 1, 0].
-    const bytes = await stack(0, true), file = join(dir, 'flipped.glb');
+    const bytes = await stack(0, true),
+      file = join(dir, 'flipped.glb');
     const top = splitGLB(bytes).json.nodes[3].extras.margo.contact;
-    assert.ok(top.samples.every((sample) => sample.direction.every((v, a) => Math.abs(v - [0, 1, 0][a]) < 1e-6) && sample.vertex >= 4));
+    assert.ok(
+      top.samples.every(
+        (sample) => sample.direction.every((v, a) => Math.abs(v - [0, 1, 0][a]) < 1e-6) && sample.vertex >= 4,
+      ),
+    );
     writeFileSync(file, bytes);
     assert.deepEqual((await auditContacts([file])).misses, []);
   } finally {
@@ -109,32 +151,71 @@ test('contact tagging writes mesh-local directions, so a turned node keeps its c
 test('rolling treads are not checkable at rest until the model is placed on its track, and never pass silently', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'contact-audit-'));
   try {
-    const line = join(dir, 'line.glb'), train = join(dir, 'train.glb');
+    const line = join(dir, 'line.glb'),
+      train = join(dir, 'train.glb');
     // The rail's head is at y 0 around x = 100; the train's wheel (radius 0.375, axle along x) stands at its own origin.
-    writeFileSync(line, glb([{ name: 'Rail', ...box([99, -0.2, -1], [101, 0, 1]), extras: { 'margo:contact': 'fixed', 'margo:surface': 'rail' } }],
-      { 'margo:contactModel': 'line' }));
-    const sides = 32, positions = [], indices = [];
+    writeFileSync(
+      line,
+      glb(
+        [
+          {
+            name: 'Rail',
+            ...box([99, -0.2, -1], [101, 0, 1]),
+            extras: { 'margo:contact': 'fixed', 'margo:surface': 'rail' },
+          },
+        ],
+        { 'margo:contactModel': 'line' },
+      ),
+    );
+    const sides = 32,
+      positions = [],
+      indices = [];
     for (const x of [-0.07, 0.07])
-      for (let k = 0; k < sides; k++) positions.push(x, 0.375 * Math.sin((2 * Math.PI * k) / sides), 0.375 * Math.cos((2 * Math.PI * k) / sides));
+      for (let k = 0; k < sides; k++)
+        positions.push(x, 0.375 * Math.sin((2 * Math.PI * k) / sides), 0.375 * Math.cos((2 * Math.PI * k) / sides));
     positions.push(-0.07, 0, 0, 0.07, 0, 0);
     for (let k = 0; k < sides; k++) {
       const n = (k + 1) % sides;
       indices.push(k, n, sides + k, n, sides + n, sides + k, 2 * sides, n, k, 2 * sides + 1, sides + k, sides + n);
     }
-    writeFileSync(train, glb([{ name: 'Wheelset1', positions, indices, translation: [0, 0.375, 0], extras: {
-      'margo:contact': 'rolling', 'margo:contactSurface': 'rail', 'margo:contactTargetModel': 'line', 'margo:treads': [0, 0, 0, 0.375] } }],
-      { 'margo:contactModel': 'train' }));
+    writeFileSync(
+      train,
+      glb(
+        [
+          {
+            name: 'Wheelset1',
+            positions,
+            indices,
+            translation: [0, 0.375, 0],
+            extras: {
+              'margo:contact': 'rolling',
+              'margo:contactSurface': 'rail',
+              'margo:contactTargetModel': 'line',
+              'margo:treads': [0, 0, 0, 0.375],
+            },
+          },
+        ],
+        { 'margo:contactModel': 'train' },
+      ),
+    );
     const rest = await auditContacts([train, line]);
     assert.deepEqual(rest.misses, []);
-    assert.deepEqual(rest.notAtRest.map((m) => m.name), ['Wheelset1']);
+    assert.deepEqual(
+      rest.notAtRest.map((m) => m.name),
+      ['Wheelset1'],
+    );
     const onTrack = await auditContacts([train, line], { place: { [train]: '100,0,0,90' } });
     assert.deepEqual([onTrack.misses, onTrack.notAtRest], [[], []]);
     const off = await auditContacts([train, line], { place: { [train]: [100, 0.03, 0, 0] } });
     assert.equal(off.misses.length, 1);
     assert.match(off.misses[0].message, /Missing rolling contact on rail at Wheelset1 tread 0 \(gap 0\.03/);
-    await assert.rejects(auditContacts([train], { place: { [line]: '0,0,0,0' } }), /placement names a model not audited/);
+    await assert.rejects(
+      auditContacts([train], { place: { [line]: '0,0,0,0' } }),
+      /placement names a model not audited/,
+    );
 
-    const cli = (...args) => spawnSync(process.execPath, ['tools/shot/contact-audit.mjs', ...args], { encoding: 'utf8' });
+    const cli = (...args) =>
+      spawnSync(process.execPath, ['tools/shot/contact-audit.mjs', ...args], { encoding: 'utf8' });
     const atRest = cli(train, line);
     assert.equal(atRest.status, 3, atRest.stderr);
     assert.match(atRest.stdout, /1 rolling contact not checkable at rest/);
@@ -149,26 +230,61 @@ test('a placed model turned on a curve and a grade keeps its contacts: direction
   try {
     /** A car floor, a seat on it and a plate on the seat's +z side, each contact 2.9 mm (or `plate`) off along its own direction. */
     const car = (plate) => {
-      const file = join(dir, `car-${plate}.glb`), seat = box([-0.5, 0.0029, -0.5], [0.5, 0.5, 0.5]), face = box([-0.3, 0.1, 0.5 + plate], [0.3, 0.4, 0.6]);
-      const points = (b, vertices, direction) => vertices.flatMap((v) => [...b.positions.slice(3 * v, 3 * v + 3), ...direction]);
-      writeFileSync(file, glb([
-        { name: 'Floor', ...box([-1, -0.2, -1], [1, 0, 1]), extras: { 'margo:contact': 'fixed' } },
-        { name: 'Seat', ...seat, extras: { 'margo:contact': 'supported', 'margo:contactTarget': 'Floor', 'margo:contactPoints': points(seat, [0, 1, 4, 5], [0, -1, 0]) } },
-        { name: 'Plate', ...face, extras: { 'margo:contact': 'attached', 'margo:contactTarget': 'Seat', 'margo:contactPoints': points(face, [0, 2, 4, 6], [0, 0, -1]) } },
-      ]));
+      const file = join(dir, `car-${plate}.glb`),
+        seat = box([-0.5, 0.0029, -0.5], [0.5, 0.5, 0.5]),
+        face = box([-0.3, 0.1, 0.5 + plate], [0.3, 0.4, 0.6]);
+      const points = (b, vertices, direction) =>
+        vertices.flatMap((v) => [...b.positions.slice(3 * v, 3 * v + 3), ...direction]);
+      writeFileSync(
+        file,
+        glb([
+          { name: 'Floor', ...box([-1, -0.2, -1], [1, 0, 1]), extras: { 'margo:contact': 'fixed' } },
+          {
+            name: 'Seat',
+            ...seat,
+            extras: {
+              'margo:contact': 'supported',
+              'margo:contactTarget': 'Floor',
+              'margo:contactPoints': points(seat, [0, 1, 4, 5], [0, -1, 0]),
+            },
+          },
+          {
+            name: 'Plate',
+            ...face,
+            extras: {
+              'margo:contact': 'attached',
+              'margo:contactTarget': 'Seat',
+              'margo:contactPoints': points(face, [0, 2, 4, 6], [0, 0, -1]),
+            },
+          },
+        ]),
+      );
       return file;
     };
     // Yaw 120 degrees about +Y after a 2 degree pitch about +X, as a column-major 4x4 at (40, 3, -12).
-    const [cy, sy, cp, sp] = [Math.cos((2 * Math.PI) / 3), Math.sin((2 * Math.PI) / 3), Math.cos(Math.PI / 90), Math.sin(Math.PI / 90)];
+    const [cy, sy, cp, sp] = [
+      Math.cos((2 * Math.PI) / 3),
+      Math.sin((2 * Math.PI) / 3),
+      Math.cos(Math.PI / 90),
+      Math.sin(Math.PI / 90),
+    ];
     const turned = [cy, 0, -sy, 0, sy * sp, cp, cy * sp, 0, sy * cp, -sp, cy * cp, 0, 40, 3, -12, 1];
     const seated = car(0.0029);
     assert.deepEqual((await auditContacts([seated])).misses, []);
     assert.deepEqual((await auditContacts([seated], { place: { [seated]: turned } })).misses, []);
     assert.deepEqual((await auditContacts([seated], { place: { [seated]: '40,3,-12,30' } })).misses, []);
-    const loose = car(0.006), { misses } = await auditContacts([loose], { place: { [loose]: turned } });
-    assert.deepEqual(misses.map((m) => m.name), ['Plate', 'Plate', 'Plate', 'Plate']);
+    const loose = car(0.006),
+      { misses } = await auditContacts([loose], { place: { [loose]: turned } });
+    assert.deepEqual(
+      misses.map((m) => m.name),
+      ['Plate', 'Plate', 'Plate', 'Plate'],
+    );
     // The cast runs along the plate's posed -z, the third column of the placement turned back.
-    for (const m of misses) assert.ok(m.direction.every((v, a) => Math.abs(v + turned[8 + a]) < 1e-6), String(m.direction));
+    for (const m of misses)
+      assert.ok(
+        m.direction.every((v, a) => Math.abs(v + turned[8 + a]) < 1e-6),
+        String(m.direction),
+      );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -179,22 +295,42 @@ test('terrain contacts need the film terrain: listed apart without it, met again
   try {
     const rock = join(dir, 'rock.glb');
     // A tetrahedron rock whose ground-line vertex at (2, 501, 3) must be 0 to 0.5 m into the ground.
-    writeFileSync(rock, glb([{ name: 'Rock', positions: [0, 0, 0, 0.3, 0.2, 0, 0, 0.2, 0.3, -0.2, -0.3, -0.2], indices: [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3],
-      translation: [2, 501, 3], extras: { 'margo:contact': 'embedded', 'margo:contactTargetModel': 'terrain', 'margo:contactPoints': [0, 0, 0, 0, -1, 0] } }]));
+    writeFileSync(
+      rock,
+      glb([
+        {
+          name: 'Rock',
+          positions: [0, 0, 0, 0.3, 0.2, 0, 0, 0.2, 0.3, -0.2, -0.3, -0.2],
+          indices: [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3],
+          translation: [2, 501, 3],
+          extras: {
+            'margo:contact': 'embedded',
+            'margo:contactTargetModel': 'terrain',
+            'margo:contactPoints': [0, 0, 0, 0, -1, 0],
+          },
+        },
+      ]),
+    );
     /** A film terrain manifest: a 1 m near grid rising 0.125 m a column from `base` metres, inside a flat 10 m mid grid at 600 m. */
     const manifest = (name, base, extra = {}) => {
       const u16 = (values) => Buffer.from(Uint16Array.from(values).buffer);
-      writeFileSync(join(dir, name + '-near.u16'), u16(Array.from({ length: 25 }, (_, n) => (base - 500 + 0.125 * (n % 5)) * 16)));
+      writeFileSync(
+        join(dir, name + '-near.u16'),
+        u16(Array.from({ length: 25 }, (_, n) => (base - 500 + 0.125 * (n % 5)) * 16)),
+      );
       writeFileSync(join(dir, name + '-mid.u16'), u16(new Array(9).fill(100 * 16)));
       const file = join(dir, name + '.json');
-      writeFileSync(file, JSON.stringify({
-        encoding: { format: 'little-endian u16, row-major', metres: '500 + sample / 16' },
-        grids: {
-          near: { file: name + '-near.u16', width: 5, height: 5, spacing: 1, origin: [0, 0], size: [4, 4] },
-          mid: { file: name + '-mid.u16', width: 3, height: 3, spacing: 10, origin: [-10, -10], size: [20, 20] },
-        },
-        ...extra,
-      }));
+      writeFileSync(
+        file,
+        JSON.stringify({
+          encoding: { format: 'little-endian u16, row-major', metres: '500 + sample / 16' },
+          grids: {
+            near: { file: name + '-near.u16', width: 5, height: 5, spacing: 1, origin: [0, 0], size: [4, 4] },
+            mid: { file: name + '-mid.u16', width: 3, height: 3, spacing: 10, origin: [-10, -10], size: [20, 20] },
+          },
+          ...extra,
+        }),
+      );
       return file;
     };
     const none = await auditContacts([rock]);
@@ -206,12 +342,26 @@ test('terrain contacts need the film terrain: listed apart without it, met again
     assert.equal(below.misses.length, 1);
     assert.match(below.misses[0].message, /Missing embedded contact with the terrain at Rock vertex 0 \(gap 0\.25/);
     // A tunnel mouth cut around the point leaves no ground to meet.
-    const holed = manifest('holed', 500.875, { holes: { polygons: [[[1.5, 2.5], [2.6, 2.5], [2.6, 3.6], [1.5, 3.6]]] } });
+    const holed = manifest('holed', 500.875, {
+      holes: {
+        polygons: [
+          [
+            [1.5, 2.5],
+            [2.6, 2.5],
+            [2.6, 3.6],
+            [1.5, 3.6],
+          ],
+        ],
+      },
+    });
     assert.equal((await auditContacts([rock], { terrain: holed })).misses.length, 1);
-    const strange = manifest('strange', 500.875, { encoding: { format: 'little-endian u16, row-major', metres: 'sample / 10' } });
+    const strange = manifest('strange', 500.875, {
+      encoding: { format: 'little-endian u16, row-major', metres: 'sample / 10' },
+    });
     await assert.rejects(auditContacts([rock], { terrain: strange }), /unknown terrain encoding/);
 
-    const cli = (...args) => spawnSync(process.execPath, ['tools/shot/contact-audit.mjs', ...args], { encoding: 'utf8' });
+    const cli = (...args) =>
+      spawnSync(process.execPath, ['tools/shot/contact-audit.mjs', ...args], { encoding: 'utf8' });
     const without = cli(rock);
     assert.equal(without.status, 4, without.stderr);
     assert.match(without.stdout, /1 contact need the film terrain/);
@@ -221,7 +371,10 @@ test('terrain contacts need the film terrain: listed apart without it, met again
     assert.equal(drawn.status, 0, drawn.stderr);
     assert.match(drawn.stdout, /drawn ground for a camera at 2, 3/);
     assert.notEqual(cli(rock, '--terrain', seated, '--camera', '2,3').status, 0);
-    assert.notEqual(cli(rock, '--terrain', seated, '--camera', '2,3', '--clipmap', '0.5,64,4', '--corridor', seated).status, 0);
+    assert.notEqual(
+      cli(rock, '--terrain', seated, '--camera', '2,3', '--clipmap', '0.5,64,4', '--corridor', seated).status,
+      0,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -235,16 +388,42 @@ test('terrain contacts meet the ground drawn for a camera: coarse far rings miss
     const survey = (x, z) => 500 + 3 * Math.max(0, 1 - Math.abs(z - 37) / 2);
     const surface = { drawnHeightAt: survey, drawnHoleAt: () => false, origin: [-64, -64] };
     const rock = join(dir, 'rock.glb');
-    writeFileSync(rock, glb([{ name: 'Rock', positions: [0, 0, 0, 0.3, 0.2, 0, 0, 0.2, 0.3, -0.2, -0.3, -0.2], indices: [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3],
-      translation: [2, 502.9, 37], extras: { 'margo:contact': 'embedded', 'margo:contactTargetModel': 'terrain', 'margo:contactPoints': [0, 0, 0, 0, -1, 0] } }]));
+    writeFileSync(
+      rock,
+      glb([
+        {
+          name: 'Rock',
+          positions: [0, 0, 0, 0.3, 0.2, 0, 0, 0.2, 0.3, -0.2, -0.3, -0.2],
+          indices: [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3],
+          translation: [2, 502.9, 37],
+          extras: {
+            'margo:contact': 'embedded',
+            'margo:contactTargetModel': 'terrain',
+            'margo:contactPoints': [0, 0, 0, 0, -1, 0],
+          },
+        },
+      ]),
+    );
     assert.deepEqual((await auditContacts([rock], { terrain: surface })).misses, []);
     const rings = { cell: 0.5, resolution: 64, rings: 12 };
     // Beside the camera ring 0's half-metre cells hold the crest; 3 km away the rings' cells are wider than the embankment.
-    assert.deepEqual((await auditContacts([rock], { terrain: drawnTerrain(surface, { camera: [0, 47], ...rings }) })).misses, []);
+    assert.deepEqual(
+      (await auditContacts([rock], { terrain: drawnTerrain(surface, { camera: [0, 47], ...rings }) })).misses,
+      [],
+    );
     const far = await auditContacts([rock], { terrain: drawnTerrain(surface, { camera: [3000, 37], ...rings }) });
     assert.equal(far.misses.length, 1);
-    assert.match(far.misses[0].message, /Missing embedded contact with the terrain at Rock vertex 0 \(no receiver within 1 m/);
-    const corridor = { centreline: [[-50, 500, 37], [50, 500, 37]], halfWidth: 8 };
+    assert.match(
+      far.misses[0].message,
+      /Missing embedded contact with the terrain at Rock vertex 0 \(no receiver within 1 m/,
+    );
+    const corridor = {
+      centreline: [
+        [-50, 500, 37],
+        [50, 500, 37],
+      ],
+      halfWidth: 8,
+    };
     const banded = drawnTerrain(surface, { camera: [3000, 37], ...rings, corridor });
     assert.ok(banded.band.contains(2, 37) && !banded.band.contains(2, 67));
     assert.deepEqual((await auditContacts([rock], { terrain: banded })).misses, []);
@@ -273,22 +452,55 @@ test('a placement is a position and yaw, or a rigid 4x4', () => {
  */
 function sections(named) {
   const nodes = [{ name: 'Floor', ...box([-10, -0.2, -2], [10, 0, 2]), extras: { 'margo:contact': 'fixed' } }];
-  const onFloor = (x) => ({ 'margo:contact': 'supported', 'margo:contactTarget': 'Floor',
-    'margo:contactPoints': [[-0.2, -0.2], [-0.2, 0.2], [0.2, -0.2], [0.2, 0.2]].flatMap(([dx, dz]) => [x + dx, 0, dz, 0, -1, 0]) });
-  for (const [section, x] of [['A', -5], ['B', 5]]) {
+  const onFloor = (x) => ({
+    'margo:contact': 'supported',
+    'margo:contactTarget': 'Floor',
+    'margo:contactPoints': [
+      [-0.2, -0.2],
+      [-0.2, 0.2],
+      [0.2, -0.2],
+      [0.2, 0.2],
+    ].flatMap(([dx, dz]) => [x + dx, 0, dz, 0, -1, 0]),
+  });
+  for (const [section, x] of [
+    ['A', -5],
+    ['B', 5],
+  ]) {
     const [mast0, mast1] = named(section);
-    nodes.push({ name: section }, { name: `${section}_lod0`, parent: section }, { name: `${section}_lod1`, parent: section },
+    nodes.push(
+      { name: section },
+      { name: `${section}_lod0`, parent: section },
+      { name: `${section}_lod1`, parent: section },
       { name: mast0, parent: `${section}_lod0`, ...box([x - 0.2, 0, -0.2], [x + 0.2, 2, 0.2]), extras: onFloor(x) },
-      { name: mast1, parent: `${section}_lod1`, ...box([x - 0.2, 0, -0.2], [x + 0.2, 2, 0.2]), extras: onFloor(x) });
+      { name: mast1, parent: `${section}_lod1`, ...box([x - 0.2, 0, -0.2], [x + 0.2, 2, 0.2]), extras: onFloor(x) },
+    );
   }
   const mast = (section) => named(section)[0].replace(/_lod0$/, '');
-  nodes.push({ name: 'A_wire', parent: 'A_lod0', ...box([-5, 2, -0.05], [5, 2.05, 0.05]), extras: {
-    'margo:contact': 'supported', 'margo:contactTarget': [mast('A'), mast('A'), mast('B'), mast('B')],
-    'margo:contactPoints': [[-5, -0.05], [-5, 0.05], [5, -0.05], [5, 0.05]].flatMap(([x, z]) => [x, 2, z, 0, -1, 0]) } });
+  nodes.push({
+    name: 'A_wire',
+    parent: 'A_lod0',
+    ...box([-5, 2, -0.05], [5, 2.05, 0.05]),
+    extras: {
+      'margo:contact': 'supported',
+      'margo:contactTarget': [mast('A'), mast('A'), mast('B'), mast('B')],
+      'margo:contactPoints': [
+        [-5, -0.05],
+        [-5, 0.05],
+        [5, -0.05],
+        [5, 0.05],
+      ].flatMap(([x, z]) => [x, 2, z, 0, -1, 0]),
+    },
+  });
   // One GLB, each mesh node with its own mesh collider, empties for the groups, parents by name.
   const json = {
-    asset: { version: '2.0' }, buffers: [], bufferViews: [], accessors: [], meshes: [],
-    nodes: [{ name: 'Root', children: [] }, ...nodes.map(({ name }) => ({ name, children: [] }))], scenes: [{ nodes: [0] }], scene: 0,
+    asset: { version: '2.0' },
+    buffers: [],
+    bufferViews: [],
+    accessors: [],
+    meshes: [],
+    nodes: [{ name: 'Root', children: [] }, ...nodes.map(({ name }) => ({ name, children: [] }))],
+    scenes: [{ nodes: [0] }],
+    scene: 0,
   };
   const chunks = [];
   let at = 0;
@@ -296,13 +508,21 @@ function sections(named) {
     const node = json.nodes[k + 1];
     json.nodes[n.parent ? 1 + nodes.findIndex((p) => p.name === n.parent) : 0].children.push(k + 1);
     if (!n.positions) continue;
-    const p = Float32Array.from(n.positions), i = Uint16Array.from(n.indices), m = json.meshes.length;
+    const p = Float32Array.from(n.positions),
+      i = Uint16Array.from(n.indices),
+      m = json.meshes.length;
     chunks.push(new Uint8Array(p.buffer), new Uint8Array(i.buffer), new Uint8Array((4 - (i.byteLength & 3)) & 3));
-    json.bufferViews.push({ buffer: 0, byteOffset: at, byteLength: p.byteLength }, { buffer: 0, byteOffset: at + p.byteLength, byteLength: i.byteLength });
+    json.bufferViews.push(
+      { buffer: 0, byteOffset: at, byteLength: p.byteLength },
+      { buffer: 0, byteOffset: at + p.byteLength, byteLength: i.byteLength },
+    );
     at += p.byteLength + ((i.byteLength + 3) & ~3);
-    const min = [0, 1, 2].map((a) => Math.min(...p.filter((_, q) => q % 3 === a))), max = [0, 1, 2].map((a) => Math.max(...p.filter((_, q) => q % 3 === a)));
-    json.accessors.push({ bufferView: 2 * m, componentType: 5126, count: p.length / 3, type: 'VEC3', min, max },
-      { bufferView: 2 * m + 1, componentType: 5123, count: i.length, type: 'SCALAR' });
+    const min = [0, 1, 2].map((a) => Math.min(...p.filter((_, q) => q % 3 === a))),
+      max = [0, 1, 2].map((a) => Math.max(...p.filter((_, q) => q % 3 === a)));
+    json.accessors.push(
+      { bufferView: 2 * m, componentType: 5126, count: p.length / 3, type: 'VEC3', min, max },
+      { bufferView: 2 * m + 1, componentType: 5123, count: i.length, type: 'SCALAR' },
+    );
     json.meshes.push({ primitives: [{ attributes: { POSITION: 2 * m }, indices: 2 * m + 1 }] });
     Object.assign(node, { mesh: m, extras: { 'margo:collider': 'mesh', ...n.extras } });
   }
@@ -319,14 +539,32 @@ test('the audit visits every level state lodSwitch can show: a receiver hidden a
   try {
     // The valley line's defect: section A's wire hangs on B's level-0 mast by its own name, so with A at level 0 and B
     // at level 1 its receiver is not drawn. All levels drawn at once (the old audit) met it and passed.
-    const crossed = join(dir, 'crossed.glb'), followed = join(dir, 'followed.glb');
-    writeFileSync(crossed, sections((s) => [`${s}_mast`, `${s}_mast1`]));
+    const crossed = join(dir, 'crossed.glb'),
+      followed = join(dir, 'followed.glb');
+    writeFileSync(
+      crossed,
+      sections((s) => [`${s}_mast`, `${s}_mast1`]),
+    );
     const { misses } = await auditContacts([crossed]);
-    assert.ok(misses.length >= 2 && misses.every((m) => m.name === 'A_wire'), JSON.stringify(misses.map((m) => m.message)));
-    assert.ok(misses.some((m) => /Unresolved supported contact at A_wire vertex \d+: target .*\(B_mast\) is not a drawn receiver/.test(m.message) &&
-      m.levels.includes('A_lod0') && m.levels.includes('B_lod1')));
+    assert.ok(
+      misses.length >= 2 && misses.every((m) => m.name === 'A_wire'),
+      JSON.stringify(misses.map((m) => m.message)),
+    );
+    assert.ok(
+      misses.some(
+        (m) =>
+          /Unresolved supported contact at A_wire vertex \d+: target .*\(B_mast\) is not a drawn receiver/.test(
+            m.message,
+          ) &&
+          m.levels.includes('A_lod0') &&
+          m.levels.includes('B_lod1'),
+      ),
+    );
     // The masts named as one object's levels: the target `B_mast` follows B's drawn level in every state.
-    writeFileSync(followed, sections((s) => [`${s}_mast_lod0`, `${s}_mast_lod1`]));
+    writeFileSync(
+      followed,
+      sections((s) => [`${s}_mast_lod0`, `${s}_mast_lod1`]),
+    );
     assert.deepEqual((await auditContacts([followed])).misses, []);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -340,6 +578,10 @@ test('lodStates meets every pair of groups in every pair of levels', async () =>
     for (let a = 0; a < counts.length; a++)
       for (let b = a + 1; b < counts.length; b++)
         for (let p = 0; p < counts[a]; p++)
-          for (let q = 0; q < counts[b]; q++) assert.ok(states.some((s) => s[a] === p && s[b] === q), `${a}:${p} ${b}:${q}`);
+          for (let q = 0; q < counts[b]; q++)
+            assert.ok(
+              states.some((s) => s[a] === p && s[b] === q),
+              `${a}:${p} ${b}:${q}`,
+            );
   }
 });

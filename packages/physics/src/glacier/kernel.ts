@@ -167,7 +167,14 @@ function bind(host: SolverHost, builds: GlacierBuilds): GlacierKernel {
   const job = region.byteOffset;
   const work = job + JOB_BYTES;
   const { exports } = new WebAssembly.Instance(wasm, { env: { memory: host.memory } });
-  const { __stack_pointer: pointer, glacier_step, glacier_prepare, glacier_solve, glacier_thread_phase, glacier_finish } = exports;
+  const {
+    __stack_pointer: pointer,
+    glacier_step,
+    glacier_prepare,
+    glacier_solve,
+    glacier_thread_phase,
+    glacier_finish,
+  } = exports;
   if (
     !(pointer instanceof WebAssembly.Global) ||
     typeof glacier_step !== 'function' ||

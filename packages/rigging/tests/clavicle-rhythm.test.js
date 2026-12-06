@@ -11,19 +11,31 @@ import { bodyRig, sub } from './anatomy-fixtures.js';
 
 const rawRig = (options) => {
   const joints = bodyRig({ fingers: false, ...options }),
-    rig = { names: joints.map((j) => j.name), parents: joints.map((j) => j.parent), rest: new Float64Array(joints.length * 10) };
-  joints.forEach((j, i) => rig.rest.set([...sub(j.position, j.parent < 0 ? [0, 0, 0] : joints[j.parent].position), 0, 0, 0, 1, 1, 1, 1], i * 10));
+    rig = {
+      names: joints.map((j) => j.name),
+      parents: joints.map((j) => j.parent),
+      rest: new Float64Array(joints.length * 10),
+    };
+  joints.forEach((j, i) =>
+    rig.rest.set(
+      [...sub(j.position, j.parent < 0 ? [0, 0, 0] : joints[j.parent].position), 0, 0, 0, 1, 1, 1, 1],
+      i * 10,
+    ),
+  );
   return rig;
 };
 const rigOf = (options, fit = {}) => fitAnatomy(rawRig(options), { species: human, ...fit });
 // The rhythm between Ludewig's rows: elevation and retraction at a lift of 0, 30 or 120 degrees and straight between.
 const ludewig = (lift) =>
-  lift <= 30 ? [5.9 + (lift / 30) * 5.1, 19.2 + (lift / 30) * 3.8] : [11 + ((lift - 30) / 90) * 6, 23 + ((lift - 30) / 90) * 16];
+  lift <= 30
+    ? [5.9 + (lift / 30) * 5.1, 19.2 + (lift / 30) * 3.8]
+    : [11 + ((lift - 30) / 90) * 6, 23 + ((lift - 30) / 90) * 16];
 const reads = (body) => {
   const a = jointAngles(body, body.rest);
   return ['l', 'r'].map((s) => a[`${s}_sternoclavicular`]);
 };
-const near = (got, want, what) => assert.ok(Math.abs(got - want) < 0.05, `${what}: ${got.toFixed(3)}, want ${want.toFixed(3)}`);
+const near = (got, want, what) =>
+  assert.ok(Math.abs(got - want) < 0.05, `${what}: ${got.toFixed(3)}, want ${want.toFixed(3)}`);
 
 test('an A pose rest whose collarbone rose with the arm reads that rise, with no twist', () => {
   const [e, r] = ludewig(45),
@@ -42,12 +54,14 @@ test('a collarbone raised past the rhythm reads only the rhythm, and a rest at t
     near(sc.abduction, -(r - 19.2), 'protraction');
     near(sc.rotation, 0, 'twist');
   }
-  for (const sc of reads(rigOf({ arms: 0, clavicle: [12, 30] }))) for (const v of [sc.flexion, sc.abduction, sc.rotation]) near(v, 0, 'at the side');
+  for (const sc of reads(rigOf({ arms: 0, clavicle: [12, 30] })))
+    for (const v of [sc.flexion, sc.abduction, sc.rotation]) near(v, 0, 'at the side');
 });
 
 test('a rig whose collarbone does not rise with its arm keeps its rest as zero, T pose or A pose', () => {
   for (const arms of [0, 45, 90])
-    for (const sc of reads(rigOf({ arms }))) for (const v of [sc.flexion, sc.abduction, sc.rotation]) near(v, 0, `${arms} degree arms`);
+    for (const sc of reads(rigOf({ arms })))
+      for (const v of [sc.flexion, sc.abduction, sc.rotation]) near(v, 0, `${arms} degree arms`);
 });
 
 test('the same collarbone posture reads the same whichever pose the rig rests in', () => {
@@ -95,7 +109,9 @@ test('a rest whose clips drop the collarbone takes its zero back by the drop, ne
     near(sc.abduction, -2, 'retraction within the rhythm');
     near(sc.rotation, 0, 'twist');
   }
-  for (const sc of reads(rigOf({ arms: 60 }, { drop: { l_sternoclavicular: [30, 30], r_sternoclavicular: [30, 30] } }))) {
+  for (const sc of reads(
+    rigOf({ arms: 60 }, { drop: { l_sternoclavicular: [30, 30], r_sternoclavicular: [30, 30] } }),
+  )) {
     near(sc.flexion, e60 - 5.9, 'elevation capped by the rhythm');
     near(sc.abduction, -(r60 - 19.2), 'retraction capped by the rhythm');
   }

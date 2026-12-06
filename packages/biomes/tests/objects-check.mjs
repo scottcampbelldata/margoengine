@@ -83,7 +83,10 @@ await runSuite(
     // With the sun behind the trees, the leaf light reaches a leaf only through its own crown (KB-SCATTER-LEAFBACKLIT1:
     // the shadow map's texels are wider than a crown, so every leaf on a crown's near side glowed, 0.0600).
     assert.ok(behind.length >= 40, `trees measured backlit: ${behind.length}`);
-    assert.ok(backlit > 0.062, `median tree luma texture backlit ${backlit.toFixed(4)}: the leaf light flattens the crowns`);
+    assert.ok(
+      backlit > 0.062,
+      `median tree luma texture backlit ${backlit.toFixed(4)}: the leaf light flattens the crowns`,
+    );
     assert.ok(spread > 3 * 0.0044, `hue spread over the trees ${spread.toFixed(4)}: the trees share one colour`);
     console.log(
       'ok biomes objects look:',
@@ -124,8 +127,14 @@ await runSuite(
     assert.ok(fir.crowns > 0, 'the conifer canopy takes crownLight');
     assert.ok(fir.crown.trees >= 15, `backlit conifers measured: ${fir.crown.trees}`);
     assert.ok(open > 0.01, `leaf light without the crown ${open.toFixed(4)}: the sprays pass no sun`);
-    assert.ok(added < 0.85 * open, `leaf light ${added.toFixed(4)} of ${open.toFixed(4)}: the crown's shoots do not dim it`);
-    assert.ok(added > 0.2 * open, `leaf light ${added.toFixed(4)} of ${open.toFixed(4)}: the crown passes no sun at all`);
+    assert.ok(
+      added < 0.85 * open,
+      `leaf light ${added.toFixed(4)} of ${open.toFixed(4)}: the crown's shoots do not dim it`,
+    );
+    assert.ok(
+      added > 0.2 * open,
+      `leaf light ${added.toFixed(4)} of ${open.toFixed(4)}: the crown passes no sun at all`,
+    );
     console.log('ok biomes conifers backlit: leaf light', (added / open).toFixed(3), 'of the crownless');
   },
   () => context.close(),

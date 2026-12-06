@@ -102,13 +102,7 @@ export function frameEvidence(authority, source, frame) {
 }
 export function verifyFrameEvidence(authority, allowed, frame) {
   const proof = frame.capture;
-  if (
-    !proof ||
-    !allowed.has(proof.source) ||
-    !Number.isSafeInteger(proof.index) ||
-    proof.index < 0 ||
-    !covered(frame)
-  )
+  if (!proof || !allowed.has(proof.source) || !Number.isSafeInteger(proof.index) || proof.index < 0 || !covered(frame))
     throw Error('Missing solver capture evidence for ' + frame.file);
   authority.verify('frame', sealed(proof.source, proof.index, frame), proof.signature);
 }

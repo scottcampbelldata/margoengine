@@ -185,7 +185,8 @@ export async function buildSolarField(engine, shop, _cluster, shadows) {
     return u > 1.6 && u < 6.92 - 1.6;
   };
   const scrubSets = [[], [], [], []];
-  const bush = (x, z, size) => scrubSets[Math.floor(random() * 4) % 4].push(...place(x, z, size, random() * Math.PI * 2, 0.05));
+  const bush = (x, z, size) =>
+    scrubSets[Math.floor(random() * 4) % 4].push(...place(x, z, size, random() * Math.PI * 2, 0.05));
   // Outside the fence: the open desert at the desert preset's measured creosote stand, 959 a hectare (Rock Valley,
   // Nevada; @margoengine/biomes/presets), over the ground less the array: 144,777 bushes. Far ones draw as imposters
   // (TexturedScatter's distance LOD, KB-SCATTER-TEXTUREDLOD1).

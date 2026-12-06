@@ -33,14 +33,18 @@ export function lumaSpread(data) {
 export function requireShown(frame, index) {
   const spread = lumaSpread(frame.data);
   if (!(spread >= MIN_LUMA_SPREAD))
-    throw Object.assign(new Error(`blank-frame: frame ${index} is uniform (luma spread ${spread.toFixed(1)} of 255)`), { code: 'blank-frame' });
+    throw Object.assign(new Error(`blank-frame: frame ${index} is uniform (luma spread ${spread.toFixed(1)} of 255)`), {
+      code: 'blank-frame',
+    });
 }
 
 /** Plants a known GPU defect on `device` (see the header). */
 export function plant(device, kind) {
   if (kind === 'validation') device.createBuffer({ size: 256, usage: 1 | 128 });
   else if (kind === 'shader') {
-    const module = device.createShaderModule({ code: '@fragment fn fs() -> @location(0) vec4f { return undefined_name; }' });
+    const module = device.createShaderModule({
+      code: '@fragment fn fs() -> @location(0) vec4f { return undefined_name; }',
+    });
     device.createRenderPipeline({
       layout: 'auto',
       vertex: { module, entryPoint: 'fs' },
@@ -68,22 +72,35 @@ async function main() {
   const started = performance.now(),
     native = await openNativeGPU({ adapter: values.adapter });
   console.log(`native: Dawn on ${describeNative(native.info)}`);
-  const [{ Camera, Engine, PbrMaterial, box }, { createHeadlessCanvas, installGPU }, { createFrameReader }, { encodeWithFFmpeg }] =
-    await Promise.all([
-      import('@margoengine/core'),
-      import('@margoengine/headless'),
-      import('@margoengine/headless/frames'),
-      import('@margoengine/headless/ffmpeg'),
-    ]);
+  const [
+    { Camera, Engine, PbrMaterial, box },
+    { createHeadlessCanvas, installGPU },
+    { createFrameReader },
+    { encodeWithFFmpeg },
+  ] = await Promise.all([
+    import('@margoengine/core'),
+    import('@margoengine/headless'),
+    import('@margoengine/headless/frames'),
+    import('@margoengine/headless/ffmpeg'),
+  ]);
   using installed = installGPU({ gpu: native.gpu, globals: native.globals });
   const engine = await Engine.create(createHeadlessCanvas({ width, height }), { backend: 'webgpu' });
   engine.onError = (error) => native.failures.push(error);
   try {
     native.check();
-    const ground = engine.createMesh().setGeometry(box()).setMaterial(new PbrMaterial({ color: '#7c8a6e', roughness: 0.9 }));
+    const ground = engine
+      .createMesh()
+      .setGeometry(box())
+      .setMaterial(new PbrMaterial({ color: '#7c8a6e', roughness: 0.9 }));
     ground.setScale([8, 0.1, 8]).setPosition([0, -0.55, 0]);
-    const cube = engine.createMesh().setGeometry(box()).setMaterial(new PbrMaterial({ color: '#d0663c', roughness: 0.35, metallic: 0.2 }));
-    const tall = engine.createMesh().setGeometry(box()).setMaterial(new PbrMaterial({ color: '#4e86c6', roughness: 0.5 }));
+    const cube = engine
+      .createMesh()
+      .setGeometry(box())
+      .setMaterial(new PbrMaterial({ color: '#d0663c', roughness: 0.35, metallic: 0.2 }));
+    const tall = engine
+      .createMesh()
+      .setGeometry(box())
+      .setMaterial(new PbrMaterial({ color: '#4e86c6', roughness: 0.5 }));
     tall.setScale([0.5, 1.6, 0.5]).setPosition([1.4, 0.3, -0.6]);
     if (values.plant) plant(engine.gpu, values.plant);
     const reader = createFrameReader(engine);
@@ -94,7 +111,9 @@ async function main() {
         const t = i / 24;
         cube.setRotation([0.3, t * 1.4, 0.1]);
         const angle = 0.6 + t * 0.5;
-        engine.render({ camera: new Camera({ position: [Math.sin(angle) * 4, 2.2, Math.cos(angle) * 4], target: [0, 0, 0] }) });
+        engine.render({
+          camera: new Camera({ position: [Math.sin(angle) * 4, 2.2, Math.cos(angle) * 4], target: [0, 0, 0] }),
+        });
         native.check();
         const ready = await reader.push();
         firstFrame ??= ready ? performance.now() : null;
@@ -111,7 +130,12 @@ async function main() {
       }
     };
     const output = join(out, 'native-smoke.mp4'),
-      result = await encodeWithFFmpeg(rendered(), { output, fps: 24, ffmpeg: process.env.MARGO_FFMPEG || 'ffmpeg', chroma: 'scaler' });
+      result = await encodeWithFFmpeg(rendered(), {
+        output,
+        fps: 24,
+        ffmpeg: process.env.MARGO_FFMPEG || 'ffmpeg',
+        chroma: 'scaler',
+      });
     await engine.gpu.queue.onSubmittedWorkDone();
     native.check();
     if (result.frames !== frames) throw new Error(`the MP4 holds ${result.frames} frames, not the ${frames} rendered`);

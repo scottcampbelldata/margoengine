@@ -171,7 +171,11 @@ export function bindVortexWaterKernel(host: SolverHost, builds: VortexWaterBuild
   } catch (cause) {
     builds[Symbol.dispose]();
     if (cause instanceof MargoError && cause.message.endsWith('#vortex')) throw cause;
-    throw vortexError('Bind the vortex water Wasm and helpers in a compatible world, or choose threads: 1.', 'failed', cause);
+    throw vortexError(
+      'Bind the vortex water Wasm and helpers in a compatible world, or choose threads: 1.',
+      'failed',
+      cause,
+    );
   }
 }
 
@@ -218,23 +222,59 @@ function bind(host: SolverHost, builds: VortexWaterBuilds, cells: number): Vorte
   const accepted = new Float64Array(threads * WORK_WORDS);
   return {
     apply(water, profile, geometry, out) {
-      if (geometry.width * geometry.depth !== cells || water.length !== 3 * cells || out.length !== FORCING_WORDS * cells)
+      if (
+        geometry.width * geometry.depth !== cells ||
+        water.length !== 3 * cells ||
+        out.length !== FORCING_WORDS * cells
+      )
         throw vortexError('Match the native vortex water grid and layout-1 field sizes.');
       const buffer = host.memory.buffer;
       const height = new Float32Array(buffer, depths, cells);
       for (let i = 0; i < cells; i++) height[i] = water[3 * i]!;
       new Float64Array(buffer, profileWords, 22).set([
-        profile.family, profile.cx, profile.cz, profile.vx, profile.vz, profile.radius, profile.deficit,
-        profile.shape, profile.density, profile.coriolis, profile.spin, profile.radial, profile.tangential,
-        profile.surface, profile.height, profile.roughness, profile.ground, profile.decay, profile.peak,
-        profile.secondaryRadius, profile.secondaryWidth, profile.secondaryStrength,
+        profile.family,
+        profile.cx,
+        profile.cz,
+        profile.vx,
+        profile.vz,
+        profile.radius,
+        profile.deficit,
+        profile.shape,
+        profile.density,
+        profile.coriolis,
+        profile.spin,
+        profile.radial,
+        profile.tangential,
+        profile.surface,
+        profile.height,
+        profile.roughness,
+        profile.ground,
+        profile.decay,
+        profile.peak,
+        profile.secondaryRadius,
+        profile.secondaryWidth,
+        profile.secondaryStrength,
       ]);
       new Float64Array(buffer, geometryWords, 9).set([
-        geometry.dx, geometry.dz, geometry.originX, geometry.originZ, geometry.offsetX, geometry.offsetZ,
-        geometry.sampleY, geometry.density, geometry.time,
+        geometry.dx,
+        geometry.dz,
+        geometry.originX,
+        geometry.originZ,
+        geometry.offsetX,
+        geometry.offsetZ,
+        geometry.sampleY,
+        geometry.density,
+        geometry.time,
       ]);
       new Uint32Array(buffer, job, 8).set([
-        depths, profileWords, geometryWords, result, work, geometry.width, geometry.depth, Number(geometry.windStress),
+        depths,
+        profileWords,
+        geometryWords,
+        result,
+        work,
+        geometry.width,
+        geometry.depth,
+        Number(geometry.windStress),
       ]);
       const leader = () => phase(job, 0, 0, threads);
       let status: number;
@@ -244,7 +284,10 @@ function bind(host: SolverHost, builds: VortexWaterBuilds, cells: number): Vorte
         throw vortexError('Run matching vortex water helpers and Wasm, or choose threads: 1.', 'failed', cause);
       }
       if (status !== 0)
-        throw vortexError('Vortex water forcing exceeded its finite range. Use local coordinates and finite physical inputs.', 'failed');
+        throw vortexError(
+          'Vortex water forcing exceeded its finite range. Use local coordinates and finite physical inputs.',
+          'failed',
+        );
       out.set(new Float64Array(buffer, result, out.length));
       accepted.set(new Float64Array(buffer, work, accepted.length));
     },

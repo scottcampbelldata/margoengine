@@ -89,8 +89,10 @@ export function sandBox(options: SandBoxOptions = {}): SandBox {
     perSecond = check(options.grainsPerSecond ?? 400, 'grainsPerSecond'),
     seed = options.seed ?? 1,
     De = D - k * d;
-  if (!(k >= 0) || !(De > 0)) throw invalidStructure(`sandBox: the hole ${D} m must be wider than ${k} grains of ${d} m.`);
-  if (!(D < fill) || !(D < bore)) throw invalidStructure('sandBox: the hole must be narrower than the bore and the fill.');
+  if (!(k >= 0) || !(De > 0))
+    throw invalidStructure(`sandBox: the hole ${D} m must be wider than ${k} grains of ${d} m.`);
+  if (!(D < fill) || !(D < bore))
+    throw invalidStructure('sandBox: the hole must be narrower than the bore and the fill.');
   if (!Number.isFinite(open)) throw invalidStructure('sandBox: open must be a finite time.');
   const rate = C * rho * Math.sqrt(g) * De * De * Math.sqrt(De),
     area = (Math.PI * bore * bore) / 4,

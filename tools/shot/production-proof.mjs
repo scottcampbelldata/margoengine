@@ -46,8 +46,9 @@ export function productionPreflight(input, options) {
     shot.from = from + frame / fps;
     shot.seconds = 1 / fps;
     shot.probes = { [name]: 0 };
-    const own = Object.entries(input.shot.probes ?? {})
-      .find(([label, time]) => Math.round(time * fps) === frame && shot.probeLookBounds?.[label]);
+    const own = Object.entries(input.shot.probes ?? {}).find(
+      ([label, time]) => Math.round(time * fps) === frame && shot.probeLookBounds?.[label],
+    );
     const bounds = own && shot.probeLookBounds[own[0]];
     delete shot.probeLookBounds;
     if (bounds) shot.probeLookBounds = { [name]: bounds };
@@ -80,9 +81,14 @@ export async function verifyProductionPreflight(input, { at, captureStills, capt
     const result = await captureMotion(file);
     const replay = result?.manifest?.determinism;
     const required = Object.values(probeFrames(file));
-    if (result?.look?.pass !== true || result.manifest?.frames !== count ||
-        replay?.identical !== true || replay.runs !== 2 || !Array.isArray(replay.checked) ||
-        required.some((frame) => !replay.checked.includes(frame)))
+    if (
+      result?.look?.pass !== true ||
+      result.manifest?.frames !== count ||
+      replay?.identical !== true ||
+      replay.runs !== 2 ||
+      !Array.isArray(replay.checked) ||
+      required.some((frame) => !replay.checked.includes(frame))
+    )
       throw new Error(`${input.shot.id}: preflight motion did not pass; see preflight-motion/look.md`);
   }
 }

@@ -47,12 +47,30 @@ export const CUTS = {
   // (C1, C2, C3) between them and lays narration N001 to N014 over the whole (225 s).
   'preview-02': [
     // Cold open: onto the viaduct, the arches, the drone rising; the title over it.
-    [3, 8.5, 'B3'], [6, 11, 'A1'], [8, 14, 'B2'], [1, 6, 'A2'], [6, 11, 'A2b'], [11, 15, 'A2'], [0, 9, 'B1'], [9, 16, 'B1'],
+    [3, 8.5, 'B3'],
+    [6, 11, 'A1'],
+    [8, 14, 'B2'],
+    [1, 6, 'A2'],
+    [6, 11, 'A2b'],
+    [11, 15, 'A2'],
+    [0, 9, 'B1'],
+    [9, 16, 'B1'],
     // Chapter one, its card over the first broadside, the lower third over the next.
-    [17, 22.5, 'A4'], [22.5, 28, 'A4'], [40, 46, 'A5'], [46, 52, 'A4w'], [52, 56, 'A5'],
-    [19, 24, 'A3'], [24, 28, 'A3'], [30, 36, 'A6'],
+    [17, 22.5, 'A4'],
+    [22.5, 28, 'A4'],
+    [40, 46, 'A5'],
+    [46, 52, 'A4w'],
+    [52, 56, 'A5'],
+    [19, 24, 'A3'],
+    [24, 28, 'A3'],
+    [30, 36, 'A6'],
     // (C1) the wheel again, (C3) the saloon, (C3, C2, C1) the window over the valley, (C1).
-    [36, 39, 'A6'], [40, 47, 'A10'], [47, 53, 'A10'], [40, 46, 'A14'], [46, 52, 'A14'], [52, 56.5, 'A14'],
+    [36, 39, 'A6'],
+    [40, 47, 'A10'],
+    [47, 53, 'A10'],
+    [40, 46, 'A14'],
+    [46, 52, 'A14'],
+    [52, 56.5, 'A14'],
   ],
 };
 /** The house cards over a cut's own pictures (last-train-graphics.js houseCards), at the cut's seconds. */

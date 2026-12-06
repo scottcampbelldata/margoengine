@@ -115,7 +115,12 @@ test('a smooth strip footing on weightless Tresca clay bears Nc = 2 + pi times s
     floor: -1,
     groundFriction: 100,
     contacts: [
-      { shape: 'box', offset: [0, 0.5, length / 2], halfExtents: [width / 2, 0.5, length + 1], velocity: [0, -0.05, 0] },
+      {
+        shape: 'box',
+        offset: [0, 0.5, length / 2],
+        halfExtents: [width / 2, 0.5, length + 1],
+        velocity: [0, -0.05, 0],
+      },
       wall([0, -0.6, -0.5], [3, 3, 0.5]),
       wall([0, -0.6, length + 0.5], [3, 3, 0.5]),
       wall([-2.1, -0.6, 0.5], [0.5, 3, 3]),
@@ -154,7 +159,12 @@ test('the strip footing on stiffer clay converges to Nc = 2 + pi as the grid ref
       floor: -1,
       groundFriction: 100,
       contacts: [
-        { shape: 'box', offset: [0, 0.5, length / 2], halfExtents: [width / 2, 0.5, length + 1], velocity: [0, -0.05, 0] },
+        {
+          shape: 'box',
+          offset: [0, 0.5, length / 2],
+          halfExtents: [width / 2, 0.5, length + 1],
+          velocity: [0, -0.05, 0],
+        },
         wall([0, -0.6, -0.5], [3, 3, 0.5]),
         wall([0, -0.6, length + 0.5], [3, 3, 0.5]),
         wall([-2.1, -0.6, 0.5], [0.5, 3, 3]),

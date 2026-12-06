@@ -163,7 +163,12 @@ export function resolvePanels(section: HullSection): ResolvedPanel[] {
   finite(section.frameSpacing, 'frame spacing');
   if (!section.panels?.length) throw new MargoError('state', 'Give a hull section at least one panel.');
   const out: ResolvedPanel[] = [];
-  const add = (panel: HullPanel, start: readonly [number, number], end: readonly [number, number], mirrored: boolean) => {
+  const add = (
+    panel: HullPanel,
+    start: readonly [number, number],
+    end: readonly [number, number],
+    mirrored: boolean,
+  ) => {
     const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
     finite(length, `${panel.name} length`);
     const thickness = finite(panel.thickness, `${panel.name} thickness`);
@@ -181,7 +186,8 @@ export function resolvePanels(section: HullSection): ResolvedPanel[] {
         webHeight: finite(s.webHeight, `${panel.name} web height`),
         webThickness: finite(s.webThickness, `${panel.name} web thickness`),
         flangeWidth: kind === 'flat' ? 0 : finite(s.flangeWidth ?? Number.NaN, `${panel.name} flange width`),
-        flangeThickness: kind === 'flat' ? 0 : finite(s.flangeThickness ?? Number.NaN, `${panel.name} flange thickness`),
+        flangeThickness:
+          kind === 'flat' ? 0 : finite(s.flangeThickness ?? Number.NaN, `${panel.name} flange thickness`),
         yield: finite(s.yield ?? plateYield, `${panel.name} stiffener yield`),
       };
       const spacing = finite(panel.spacing ?? Number.NaN, `${panel.name} stiffener spacing`);
@@ -213,8 +219,7 @@ export function resolvePanels(section: HullSection): ResolvedPanel[] {
     if (section.mirror && (start[0] < 0 || end[0] < 0))
       throw new MargoError('state', `Give mirrored hull panel ${panel.name} on the port half, z >= 0.`);
     add(panel, start, end, false);
-    if (section.mirror && !(start[0] === 0 && end[0] === 0))
-      add(panel, [-start[0], start[1]], [-end[0], end[1]], true);
+    if (section.mirror && !(start[0] === 0 && end[0] === 0)) add(panel, [-start[0], start[1]], [-end[0], end[1]], true);
   }
   return out;
 }
@@ -321,10 +326,7 @@ function plasticTerm(s: HullSegment, axis: 0 | 1, c: number): number {
   const length = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]);
   const u = s.a[axis] - c;
   const v = s.b[axis] - c;
-  const mean =
-    u * v >= 0
-      ? Math.abs(u + v) / 2
-      : (u * u + v * v) / (2 * Math.abs(v - u)); // float division: |x| averaged over a line through zero
+  const mean = u * v >= 0 ? Math.abs(u + v) / 2 : (u * u + v * v) / (2 * Math.abs(v - u)); // float division: |x| averaged over a line through zero
   return mean * length * s.thickness * s.yield;
 }
 

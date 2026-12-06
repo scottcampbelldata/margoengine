@@ -66,7 +66,9 @@ function shoe() {
     joints.push(FOOT, TOES, 0, 0);
     weights.push(1 - toes, toes, 0, 0);
   }
-  const indices = [0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3];
+  const indices = [
+    0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3,
+  ];
   return { name: 'Shoes', positions, indices, joints, weights };
 }
 
@@ -98,7 +100,8 @@ function toeOffThrow({ positions, joints, weights }) {
   let worst = 0;
   for (let v = 0; v < positions.length / 3; v++) {
     let foot = 0;
-    for (let i = 0; i < 4; i++) if (joints[4 * v + i] === FOOT || joints[4 * v + i] === TOES) foot += weights[4 * v + i];
+    for (let i = 0; i < 4; i++)
+      if (joints[4 * v + i] === FOOT || joints[4 * v + i] === TOES) foot += weights[4 * v + i];
     // A turn about the x axis through the ankle moves a point at distance d from that axis by 2 d sin(turn / 2).
     const d = Math.hypot(positions[3 * v + 1] - ANKLE[1], positions[3 * v + 2] - ANKLE[2]);
     worst = Math.max(worst, foot * 2 * d * Math.sin(turn / 2));

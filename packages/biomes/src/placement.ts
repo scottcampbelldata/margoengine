@@ -1454,7 +1454,10 @@ export class BiomePlacement implements Disposable {
       throw typeError('BiomePlacement.attach takes a BiomeWorld', 'biomes');
     if (typeof options !== 'object' || options === null)
       throw typeError('BiomePlacement options must be an object; pass {} for the defaults', 'biomes');
-    if (options.seed !== undefined && !(Number.isInteger(options.seed) && options.seed >= 0 && options.seed <= 0xffffffff))
+    if (
+      options.seed !== undefined &&
+      !(Number.isInteger(options.seed) && options.seed >= 0 && options.seed <= 0xffffffff)
+    )
       throw rangeError('BiomePlacement seed must be an integer in 0..2^32-1', 'biomes');
     return new BiomePlacement(world, options);
   }
@@ -1482,7 +1485,12 @@ export class BiomePlacement implements Disposable {
     /** The blades' clump shape (`DetailRule.grass`), where the rule gives one. */
     readonly grass?: import('./define.js').DetailGrass;
   }[] {
-    return this.#plan.details.map((d) => ({ id: d.id, mesh: d.mesh, density: d.density, ...(d.grass ? { grass: d.grass } : {}) }));
+    return this.#plan.details.map((d) => ({
+      id: d.id,
+      mesh: d.mesh,
+      density: d.density,
+      ...(d.grass ? { grass: d.grass } : {}),
+    }));
   }
 
   /** How far (metres) an input change can move or change objects: an edit can change the tiles this far around it. */

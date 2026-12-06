@@ -49,7 +49,8 @@ type Phase = (job: number, part: number, parts: number) => number;
 function compile(url: URL, signal?: AbortSignal): Promise<WebAssembly.Module> {
   return compileWasm(url, {
     signal,
-    httpError: (status) => forestError(`Forest Wasm returned HTTP ${status}. Serve its optional kernel assets.`, 'failed'),
+    httpError: (status) =>
+      forestError(`Forest Wasm returned HTTP ${status}. Serve its optional kernel assets.`, 'failed'),
     loadError: (cause) => forestError('Load the forest Wasm assets on a SIMD-capable runtime.', 'failed', cause),
   });
 }

@@ -49,7 +49,10 @@ test('KB-PHYS-TYRECREEP1: a braked car on any tyre model holds still on 20 and 3
       const z = world.chassis.position[2];
       braked(world, 300);
       // Before the fix it crept down 20 degrees at 0.05 m/s: 0.25 m over these 5 s. Now f32 rounding of the pose at most.
-      assert.ok(Math.abs(world.chassis.position[2] - z) < 1e-5, `${name}, ${slope} degrees: crept ${world.chassis.position[2] - z} m`);
+      assert.ok(
+        Math.abs(world.chassis.position[2] - z) < 1e-5,
+        `${name}, ${slope} degrees: crept ${world.chassis.position[2] - z} m`,
+      );
       assert.ok(world.chassis.sleeping, `${name}, ${slope} degrees: asleep`);
       world.physics.dispose();
     }
@@ -70,7 +73,10 @@ test('a braked car on the Magic Formula tyre holds on grades of 12 and 15 per ce
     braked(world, 300);
     const z = world.chassis.position[2];
     braked(world, 300);
-    assert.ok(Math.abs(world.chassis.position[2] - z) < 1e-5, `${grade * 100} %: crept ${world.chassis.position[2] - z} m`);
+    assert.ok(
+      Math.abs(world.chassis.position[2] - z) < 1e-5,
+      `${grade * 100} %: crept ${world.chassis.position[2] - z} m`,
+    );
     // Released from rest, it settles onto its tread deflection and suspension within a few centimetres of where it stood.
     assert.ok(Math.abs(z - start) < 0.05, `${grade * 100} %: settled ${z - start} m along the slope`);
     assert.ok(world.chassis.sleeping, `${grade * 100} %: asleep`);
@@ -102,7 +108,11 @@ test('the side slip a tyre is given follows the first-order lag of its relaxatio
   // deflection the step starts with is what the last settled plus its weight of the side speed the chassis really ended it with,
   // tan(alpha_n) = (e_n + Vs dt) / (sigma + V dt), e settles to sigma e / (sigma + V dt), the weight sigma dt / (sigma + V dt).
   const dt = 1 / 60,
-    tyre = magicFormulaTyre({ combined: false, coefficients: { pKy1: -0.01 }, lateralStiffness: (0.01 * 0.8 * 4000) / 0.45 }),
+    tyre = magicFormulaTyre({
+      combined: false,
+      coefficients: { pKy1: -0.01 },
+      lateralStiffness: (0.01 * 0.8 * 4000) / 0.45,
+    }),
     world = scene(0, tyre, 1200, 1, 0.552);
   for (let i = 0; i < 120; i++) world.physics.step();
   world.chassis.setLinearVelocity([0, 0, 10]);

@@ -12,7 +12,10 @@ import { BLANK, openBrowser } from '../../scripts/browser.js';
 
 const arg = (name, fallback) =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
-const library = arg('library', process.env.MARGO_ASSET_LIBRARY ?? resolve(process.cwd(), '../../Assets/blender-library')),
+const library = arg(
+    'library',
+    process.env.MARGO_ASSET_LIBRARY ?? resolve(process.cwd(), '../../Assets/blender-library'),
+  ),
   port = Number(arg('port', 5322)),
   context = await openBrowser({ startPath: '/packages/scenes/test/fauld-still.html', openPath: BLANK, port }),
   { page } = context;
@@ -30,7 +33,9 @@ await page.route(
 );
 try {
   const started = Date.now();
-  await page.goto(`http://127.0.0.1:${port}/packages/scenes/test/fauld-still.html?shot=fr005&w=320&h=180&frames=1&felled=settle`);
+  await page.goto(
+    `http://127.0.0.1:${port}/packages/scenes/test/fauld-still.html?shot=fr005&w=320&h=180&frames=1&felled=settle`,
+  );
   await page.waitForFunction(() => window.ready, null, { timeout: 1_800_000 });
   const felled = await page.evaluate(() =>
     window.fauldStill.scene.view.felled.map((f) => [f.key, ...f.position, ...f.rotation]),

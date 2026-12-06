@@ -220,15 +220,28 @@ window.runPlanetTests = async () => {
     `Night-side cloud is not moonlit: ${nightCloud} against ${unlitCloud} without the moon`,
   );
   // City lights under a full cloud are dimmed by its opacity, not left shining through or blacked out.
-  const underCloud = await render({ maps: { day: images.black, night: images.night, clouds: images.white }, format: 'rgba16float', moon: fullMoon }),
-    clearNight = await render({ maps: { day: images.black, night: images.night }, format: 'rgba16float', moon: fullMoon });
+  const underCloud = await render({
+      maps: { day: images.black, night: images.night, clouds: images.white },
+      format: 'rgba16float',
+      moon: fullMoon,
+    }),
+    clearNight = await render({
+      maps: { day: images.black, night: images.night },
+      format: 'rgba16float',
+      moon: fullMoon,
+    });
   assert(
     underCloud.at(85, 128)[0] < clearNight.at(85, 128)[0] * 0.75,
     `City lights not dimmed under cloud: ${underCloud.at(85, 128)} vs ${clearNight.at(85, 128)}`,
   );
   // Cloud shadows: the sunlit ground under the cloud half is darker than under the clear half (surface only).
   // A quarter-turn drift puts the cloud edge across the visible hemisphere.
-  const shaded = await render({ maps: { day: images.day, clouds: images.clouds }, sun: [0, 0, 1], offset: 0.25, shell: false }),
+  const shaded = await render({
+      maps: { day: images.day, clouds: images.clouds },
+      sun: [0, 0, 1],
+      offset: 0.25,
+      shell: false,
+    }),
     unshaded = await render({ maps: { day: images.day }, sun: [0, 0, 1], shell: false });
   assert(difference(shaded.pixels, unshaded.pixels) > 1000, 'Clouds cast no shadow on the sunlit ground');
   const ocean = await render({ maps: { day: images.black, specular: images.white }, sun: [0, 0, 1] }),

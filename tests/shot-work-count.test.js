@@ -22,8 +22,9 @@ var GPUComputePassEncoder = class {dispatchWorkgroups(){log.push('dispatch');}di
 test('the work count adds each draw, its instances, vertices and bound texels; bundles count as executed; take() resets', () => {
   const context = vm.createContext({});
   vm.runInContext(`${stand};\n(${installWorkCount})();\n(${installWorkCount})();`, context);
-  const result = JSON.parse(vm.runInContext(
-    `(() => {
+  const result = JSON.parse(
+    vm.runInContext(
+      `(() => {
   const device=new GPUDevice(),pass=new GPURenderPassEncoder();
   const map=new GPUTexture(256,128),mipped=new GPUTexture(256,256),array=new GPUTexture(64,64,4);
   const group=device.createBindGroup({entries:[{binding:0,resource:map.createView()},{binding:1,resource:{buffer:{}}}]});
@@ -42,8 +43,9 @@ test('the work count adds each draw, its instances, vertices and bound texels; b
   const first=__margoWork.take(),second=__margoWork.take();
   return JSON.stringify({first,second,log});
 })()`,
-    context,
-  ));
+      context,
+    ),
+  );
   const both = 256 * 128 + 64 * 64 + 64 * 64 * 4;
   assert.deepEqual(result.first, {
     draws: 2 + 1 + 4 + 1,

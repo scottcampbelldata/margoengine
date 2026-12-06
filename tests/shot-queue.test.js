@@ -320,7 +320,9 @@ test('runQueue rechecks name order when a priority job is submitted during a ren
 // main moves many times a day; a runner that restarted (reinstall and rebuild) on every move while idle never settled
 // (2026-12-01, 32 pushes in 40 minutes). An idle runner keeps watching however often its code moves, and goes to the
 // new code only when a job is waiting, without claiming it.
-test('runQueue --watch: an idle runner keeps watching while its code moves, and exits for new code only when a job waits', { timeout: 20_000 }, async () => {
+test('runQueue --watch: an idle runner keeps watching while its code moves, and exits for new code only when a job waits', {
+  timeout: 20_000,
+}, async () => {
   const s = scratch();
   try {
     let stamp = 'a';
@@ -441,7 +443,12 @@ c.stdout.resume(); c.stderr.resume(); setInterval(() => {}, 1000);`,
 // The runner in Scott's desktop session (tools/shot/runner-start.cmd) is where lanes' renders run now (session 0 over
 // SSH gets no WebGPU adapter now and then, and cannot reach the NAS): a lane submits a film job and reads runner.status.
 test('film jobs: film.mjs on a film file with its command, shots and draft; a job names a shot or a film', () => {
-  const film = { format: JOB_FORMAT, version: 1, film: 'examples/showcase-films/last-train.film.json', command: 'render' };
+  const film = {
+    format: JOB_FORMAT,
+    version: 1,
+    film: 'examples/showcase-films/last-train.film.json',
+    command: 'render',
+  };
   assert.deepEqual(validateJob(film), []);
   assert.deepEqual(jobArguments(film), ['tools/shot/film.mjs', 'render', film.film]);
   assert.deepEqual(jobArguments({ ...film, command: 'assemble', shots: ['viaduct', 'forest'], draft: true }), [
@@ -501,21 +508,36 @@ test('runner-start.cmd resets its own checkout to main instead of pulling (a bui
   const { readFile } = await import('node:fs/promises');
   const text = await readFile(new URL('../tools/shot/runner-start.cmd', import.meta.url), 'utf8');
   const commands = text.split(/\r?\n/).filter((line) => !/^\s*rem\b/i.test(line));
-  assert.ok(!commands.some((line) => /\bgit\b.*\bpull\b/.test(line)), 'no git pull: the build rewrites generated files in the checkout');
+  assert.ok(
+    !commands.some((line) => /\bgit\b.*\bpull\b/.test(line)),
+    'no git pull: the build rewrites generated files in the checkout',
+  );
   assert.ok(commands.some((line) => /git fetch -q origin main/.test(line)));
   assert.ok(commands.some((line) => /git reset -q --hard FETCH_HEAD/.test(line)));
 });
 
 // Script jobs and jobs written straight into a reachable queue folder (the NAS job folder), so a film's whole draft
 // (bake, chapters, footage, edit, review copies, the NAS copy) runs through the runner with no SSH (2026-12-02).
-import { mkdtempSync as mkdtempScript, readdirSync as readdirScript, readFileSync as readScript, rmSync as rmScript, writeFileSync as writeScript, statSync as statScript } from 'node:fs';
+import {
+  mkdtempSync as mkdtempScript,
+  readdirSync as readdirScript,
+  readFileSync as readScript,
+  rmSync as rmScript,
+  writeFileSync as writeScript,
+  statSync as statScript,
+} from 'node:fs';
 import { tmpdir as tmpdirScript } from 'node:os';
 import { join as joinScript } from 'node:path';
 import { jobArguments as scriptArguments, validateJob as validateScript, writeJob } from '../tools/shot/queue.mjs';
 import { sendToNas } from '../tools/shot/outbox.mjs';
 
 test('a script job runs a repository tool with its arguments, and nothing outside tools/ or examples/', () => {
-  const job = { format: 'margo-shot-job', version: 1, script: 'tools/shot/review.mjs', args: ['phone', 'C:/r/cut.mp4', '--out', 'C:/r/p.mp4'] };
+  const job = {
+    format: 'margo-shot-job',
+    version: 1,
+    script: 'tools/shot/review.mjs',
+    args: ['phone', 'C:/r/cut.mp4', '--out', 'C:/r/p.mp4'],
+  };
   assert.deepEqual(validateScript(job), []);
   assert.deepEqual(scriptArguments(job), ['tools/shot/review.mjs', 'phone', 'C:/r/cut.mp4', '--out', 'C:/r/p.mp4']);
   assert.match(validateScript({ ...job, script: 'scripts/x.mjs' }).join(), /under tools\/ or examples\//);
@@ -527,7 +549,11 @@ test('a script job runs a repository tool with its arguments, and nothing outsid
 test('writeJob puts a valid job in a folder under a hidden name, then its own', () => {
   const dir = mkdtempScript(joinScript(tmpdirScript(), 'margo-jobs-'));
   try {
-    const name = writeJob(dir, { format: 'margo-shot-job', version: 1, script: 'tools/shot/bake.mjs', args: ['p.html', '--out', 'C:/b'] }, { name: '01-bake.json' });
+    const name = writeJob(
+      dir,
+      { format: 'margo-shot-job', version: 1, script: 'tools/shot/bake.mjs', args: ['p.html', '--out', 'C:/b'] },
+      { name: '01-bake.json' },
+    );
     assert.equal(name, '01-bake.json');
     assert.deepEqual(readdirScript(dir), ['01-bake.json']);
     assert.equal(JSON.parse(readScript(joinScript(dir, name), 'utf8')).script, 'tools/shot/bake.mjs');
@@ -546,7 +572,10 @@ test('sendToNas links a finished file into the outbox under its NAS folder, and 
     const link = sendToNas(file, 'Channel-Films/Content/Film/previews', { outbox: joinScript(dir, 'outbox') });
     assert.equal(readScript(link, 'utf8'), 'mp4');
     assert.equal(statScript(link).nlink, 2);
-    assert.throws(() => sendToNas(file, '../elsewhere', { outbox: joinScript(dir, 'outbox') }), /relative to the NAS root/);
+    assert.throws(
+      () => sendToNas(file, '../elsewhere', { outbox: joinScript(dir, 'outbox') }),
+      /relative to the NAS root/,
+    );
     assert.throws(() => sendToNas(file, 'Y:/x', { outbox: joinScript(dir, 'outbox') }), /relative to the NAS root/);
   } finally {
     rmScript(dir, { recursive: true, force: true });
@@ -571,20 +600,42 @@ test('runJob: a job whose log stops growing is ended as hung and fails, long bef
 test('simultaneous submissions of the same production entry preserve both jobs', () => {
   const dir = mkdtempSync(join(tmpdir(), 'margo-queue-name-'));
   try {
-    const input = {format:'margo-shot-job',version:1,script:'tools/shot/bake.mjs',submitted:'2026-01-01T00:00:00.000Z'};
-    const names = ['first','second'].map(id => writeJob(dir,{...input,args:[id]}));
+    const input = {
+      format: 'margo-shot-job',
+      version: 1,
+      script: 'tools/shot/bake.mjs',
+      submitted: '2026-01-01T00:00:00.000Z',
+    };
+    const names = ['first', 'second'].map((id) => writeJob(dir, { ...input, args: [id] }));
     assert.notEqual(names[0], names[1]);
-    assert.deepEqual(names.map(name=>JSON.parse(readFileSync(join(dir,name))).args[0]), ['first','second']);
+    assert.deepEqual(
+      names.map((name) => JSON.parse(readFileSync(join(dir, name))).args[0]),
+      ['first', 'second'],
+    );
   } finally {
-    rmSync(dir,{recursive:true,force:true});
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('queued film jobs preserve the review block and the authored mix', () => {
-  const job = { format: JOB_FORMAT, version: 1, film: 'examples/documentary/film.json', command: 'assemble',
-    block: 2, audio: 'Y:/documentary/sound/full mix.wav' };
+  const job = {
+    format: JOB_FORMAT,
+    version: 1,
+    film: 'examples/documentary/film.json',
+    command: 'assemble',
+    block: 2,
+    audio: 'Y:/documentary/sound/full mix.wav',
+  };
   assert.deepEqual(validateJob(job), []);
-  assert.deepEqual(jobArguments(job), ['tools/shot/film.mjs', 'assemble', job.film, '--block', '2', '--audio', job.audio]);
+  assert.deepEqual(jobArguments(job), [
+    'tools/shot/film.mjs',
+    'assemble',
+    job.film,
+    '--block',
+    '2',
+    '--audio',
+    job.audio,
+  ]);
   assert.match(validateJob({ ...job, block: 0 }).join(';'), /positive review block/);
   assert.match(validateJob({ ...job, command: 'render' }).join(';'), /WAV path on an assemble job/);
 });

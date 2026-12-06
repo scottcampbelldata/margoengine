@@ -20,9 +20,17 @@ export { railBakeKey } from './rail-bake-key.mjs';
  * guess.
  */
 export function engineCommit(repo = resolve(import.meta.dirname, '../..')) {
-  const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8', timeout: 10_000, windowsHide: true });
+  const head = spawnSync('git', ['rev-parse', 'HEAD'], {
+    cwd: repo,
+    encoding: 'utf8',
+    timeout: 10_000,
+    windowsHide: true,
+  });
   const commit = head.status === 0 ? head.stdout.trim() : '';
-  if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error(`No engine commit in ${repo}: git rev-parse HEAD ${head.error?.message ?? `exited ${head.status}`}`);
+  if (!/^[0-9a-f]{40}$/.test(commit))
+    throw new Error(
+      `No engine commit in ${repo}: git rev-parse HEAD ${head.error?.message ?? `exited ${head.status}`}`,
+    );
   return commit;
 }
 
@@ -51,9 +59,12 @@ export async function bakeRailToCache({ dir, key, options, signal }) {
 export async function readRailBakeCache({ dir, key, options, signal }) {
   const path = railBakePath(dir, key);
   if (!existsSync(path))
-    throw Object.assign(new Error(`No rail bake ${key} in ${dir}: run the film's rail bake job (tools/shot/queue.mjs submit) first`), {
-      code: 'rail-bake-missing',
-      key,
-    });
+    throw Object.assign(
+      new Error(`No rail bake ${key} in ${dir}: run the film's rail bake job (tools/shot/queue.mjs submit) first`),
+      {
+        code: 'rail-bake-missing',
+        key,
+      },
+    );
   return loadRailBake({ ...options, baked: new Uint8Array(readFileSync(path)) }, signal);
 }

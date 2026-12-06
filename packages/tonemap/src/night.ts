@@ -167,7 +167,10 @@ fn nightVision${b}(input:vec3f,at:vec2i)->vec3f {
 
 function number(value: unknown, name: string, lo: number, hi: number): number {
   if (typeof value !== 'number' || !(value >= lo && value <= hi))
-    throw rangeError(`NightVision ${name} must be a number from ${lo} to ${hi}, not ${String(value)}; pass a value in that range`, 'arguments');
+    throw rangeError(
+      `NightVision ${name} must be a number from ${lo} to ${hi}, not ${String(value)}; pass a value in that range`,
+      'arguments',
+    );
   return value;
 }
 
@@ -189,23 +192,31 @@ export class NightVision implements TonemapExtension {
     const output = shader.includes('if(p.settings.z==1.0){'),
       at = output ? 'if(p.settings.z==1.0){' : 'var color:vec3f;';
     if (!shader.includes(at))
-      throw rangeError('NightVision found no display curve to run before; use it only in Tonemap extensions', 'arguments');
+      throw rangeError(
+        'NightVision found no display curve to run before; use it only in Tonemap extensions',
+        'arguments',
+      );
     const call = `hdr=nightVision${binding}(hdr,vec2i(pos.xy));`;
     // One log10 helper for every NightVision in the shader.
-    const body = shader.includes('fn log10(') ? code(binding).replace(/\nfn log10\(x:f32\)->f32 \{[^\n]*\}/, '') : code(binding);
+    const body = shader.includes('fn log10(')
+      ? code(binding).replace(/\nfn log10\(x:f32\)->f32 \{[^\n]*\}/, '')
+      : code(binding);
     return shader.replace(at, `${call}\n  ${at}`) + body;
   }
   values(): Float32Array {
     const o = this.options;
-    if (typeof o !== 'object' || o === null) throw typeError('NightVision options must be an object; pass {} for the defaults', 'arguments');
+    if (typeof o !== 'object' || o === null)
+      throw typeError('NightVision options must be an object; pass {} for the defaults', 'arguments');
     const blue = o.blue ?? [0.25, 0.25];
-    if (!Array.isArray(blue) || blue.length !== 2) throw typeError('NightVision blue must be an [x, y] chromaticity', 'arguments');
+    if (!Array.isArray(blue) || blue.length !== 2)
+      throw typeError('NightVision blue must be an [x, y] chromaticity', 'arguments');
     const fov = typeof o.fov === 'function' ? o.fov() : (o.fov ?? 45),
       v = this.buffer;
     v[0] = number(o.luminance ?? 1e4, 'luminance', 1e-9, 1e9);
     v[1] = number(blue[0], 'blue x', 0.01, 0.6);
     v[2] = number(blue[1], 'blue y', 0.01, 0.6);
-    if (o.acuity !== undefined && typeof o.acuity !== 'boolean') throw typeError('NightVision acuity must be true or false', 'arguments');
+    if (o.acuity !== undefined && typeof o.acuity !== 'boolean')
+      throw typeError('NightVision acuity must be true or false', 'arguments');
     v[3] = o.acuity === false ? 0 : 1;
     v[4] = number(fov, 'fov', 1, 179);
     v[5] = number(o.edge ?? 0.1, 'edge', 0.001, 10);

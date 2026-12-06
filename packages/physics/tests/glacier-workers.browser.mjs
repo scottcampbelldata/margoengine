@@ -110,7 +110,10 @@ try {
       assert.ok(latest.faceWeights > 699);
       assert.ok(latest.pairedFaceWeights > 0.85 * latest.faceWeights);
       assert.equal(latest.pairedFaceWeights % 2, 0);
-      assert.deepEqual(latest.workers.map(({ fractureRows }) => fractureRows), [109, 109, 109, 110]);
+      assert.deepEqual(
+        latest.workers.map(({ fractureRows }) => fractureRows),
+        [109, 109, 109, 110],
+      );
       assert.ok(latest.workers.every(({ crevasseRoots }) => crevasseRoots > 0));
       console.log('ICE-02 packaged glacier flow and fracture work', state.snapshot.hash, latest);
     } finally {

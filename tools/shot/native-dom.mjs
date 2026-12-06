@@ -15,13 +15,23 @@ import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
 
 const unsupported = (what) => {
-  throw Object.assign(new Error(`native page: ${what} is not supported by the native render host (tools/shot/native-dom.mjs)`), {
-    code: 'native-unsupported',
-  });
+  throw Object.assign(
+    new Error(`native page: ${what} is not supported by the native render host (tools/shot/native-dom.mjs)`),
+    {
+      code: 'native-unsupported',
+    },
+  );
 };
 
 // ------------------------------------------------------------------------------------------------ colours
-const NAMED = { black: '#000000', white: '#ffffff', transparent: '#00000000', red: '#ff0000', green: '#008000', blue: '#0000ff' };
+const NAMED = {
+  black: '#000000',
+  white: '#ffffff',
+  transparent: '#00000000',
+  red: '#ff0000',
+  green: '#008000',
+  blue: '#0000ff',
+};
 /** A CSS colour (#rgb, #rgba, #rrggbb, #rrggbbaa, rgb(), rgba(), a few names) as [r, g, b, a] bytes. */
 export function cssColour(text) {
   const value = String(text).trim().toLowerCase(),
@@ -40,7 +50,10 @@ export function cssColour(text) {
     const parts = m[1].split(/[\s,/]+/).filter(Boolean),
       channel = (p) => (p.endsWith('%') ? (parseFloat(p) * 255) / 100 : parseFloat(p)),
       alpha = parts[3] === undefined ? 1 : parts[3].endsWith('%') ? parseFloat(parts[3]) / 100 : parseFloat(parts[3]);
-    return [...parts.slice(0, 3).map((p) => Math.round(Math.min(255, Math.max(0, channel(p))))), Math.round(Math.min(1, Math.max(0, alpha)) * 255)];
+    return [
+      ...parts.slice(0, 3).map((p) => Math.round(Math.min(255, Math.max(0, channel(p))))),
+      Math.round(Math.min(1, Math.max(0, alpha)) * 255),
+    ];
   }
   return unsupported(`the colour ${text}`);
 }
@@ -51,7 +64,14 @@ export function cssColour(text) {
  * browser's `system-ui` and `sans-serif` give there), read from MARGO_NATIVE_FONTS or the Windows fonts folder. Text is
  * rasterised by Margo from the outlines (@margoengine/text/outline), never by a library.
  */
-const FACES = { 300: 'segoeuil.ttf', 350: 'segoeuisl.ttf', 400: 'segoeui.ttf', 600: 'seguisb.ttf', 700: 'segoeuib.ttf', 900: 'seguibl.ttf' };
+const FACES = {
+  300: 'segoeuil.ttf',
+  350: 'segoeuisl.ttf',
+  400: 'segoeui.ttf',
+  600: 'seguisb.ttf',
+  700: 'segoeuib.ttf',
+  900: 'seguibl.ttf',
+};
 const ITALIC = { 400: 'segoeuii.ttf', 600: 'seguisbi.ttf', 700: 'segoeuiz.ttf' };
 const fontDir = () => process.env.MARGO_NATIVE_FONTS || join(process.env.WINDIR || 'C:\\Windows', 'Fonts');
 const faces = new Map();
@@ -92,10 +112,22 @@ function face(style, weight) {
 }
 /** A CSS font shorthand's style, weight and pixel size (the family is matched to the system face). */
 export function parseFont(css) {
-  const m = /^\s*(?:(normal|italic|oblique)\s+)?(?:(normal|bold|bolder|lighter|\d{1,4})\s+)?(?:(normal|italic|oblique)\s+)?([\d.]+)px\b/.exec(css);
+  const m =
+    /^\s*(?:(normal|italic|oblique)\s+)?(?:(normal|bold|bolder|lighter|\d{1,4})\s+)?(?:(normal|italic|oblique)\s+)?([\d.]+)px\b/.exec(
+      css,
+    );
   if (!m) unsupported(`the font ${css}`);
   const style = m[1] ?? m[3] ?? 'normal',
-    weight = m[2] === 'bold' ? 700 : !m[2] || m[2] === 'normal' ? 400 : m[2] === 'bolder' ? 700 : m[2] === 'lighter' ? 300 : Number(m[2]);
+    weight =
+      m[2] === 'bold'
+        ? 700
+        : !m[2] || m[2] === 'normal'
+          ? 400
+          : m[2] === 'bolder'
+            ? 700
+            : m[2] === 'lighter'
+              ? 300
+              : Number(m[2]);
   return { style: style === 'normal' ? 'normal' : 'italic', weight, size: Number(m[4]) };
 }
 /** Pixel pieces ([ax, ay, bx, by], y down) of `text` at `size` px from a pen at 0, and its advance in pixels. */
@@ -274,7 +306,8 @@ export class Context2D {
     return this.#canvas[PIXELS]().data;
   }
   #check() {
-    if (this.globalCompositeOperation !== 'source-over') unsupported(`globalCompositeOperation ${this.globalCompositeOperation}`);
+    if (this.globalCompositeOperation !== 'source-over')
+      unsupported(`globalCompositeOperation ${this.globalCompositeOperation}`);
   }
   save() {
     this.#stack.push(Object.fromEntries(Object.keys(Context2D.defaults()).map((k) => [k, this[k]])));
@@ -307,13 +340,18 @@ export class Context2D {
       y0 = Math.max(0, Math.round(y)),
       x1 = Math.min(width, Math.round(x + w)),
       y1 = Math.min(height, Math.round(y + h));
-    for (let py = y0; py < y1; py++) for (let px = x0; px < x1; px++) this.#blend((py * width + px) * 4, rgba, this.globalAlpha);
+    for (let py = y0; py < y1; py++)
+      for (let px = x0; px < x1; px++) this.#blend((py * width + px) * 4, rgba, this.globalAlpha);
   }
   clearRect(x, y, w, h) {
     const { width, height } = this.#canvas,
       data = this.#data;
     for (let py = Math.max(0, Math.round(y)); py < Math.min(height, Math.round(y + h)); py++)
-      data.fill(0, (py * width + Math.max(0, Math.round(x))) * 4, (py * width + Math.min(width, Math.round(x + w))) * 4);
+      data.fill(
+        0,
+        (py * width + Math.max(0, Math.round(x))) * 4,
+        (py * width + Math.min(width, Math.round(x + w))) * 4,
+      );
   }
   createImageData(w, h) {
     return typeof w === 'object' ? new ImageData(w.width, w.height) : new ImageData(w, h);
@@ -327,7 +365,8 @@ export class Context2D {
       if (sy < 0 || sy >= height) continue;
       const sx0 = Math.max(0, x),
         sx1 = Math.min(width, x + w);
-      if (sx1 > sx0) out.data.set(data.subarray((sy * width + sx0) * 4, (sy * width + sx1) * 4), (row * w + (sx0 - x)) * 4);
+      if (sx1 > sx0)
+        out.data.set(data.subarray((sy * width + sx0) * 4, (sy * width + sx1) * 4), (row * w + (sx0 - x)) * 4);
     }
     return out;
   }
@@ -339,20 +378,30 @@ export class Context2D {
       if (y < 0 || y >= height) continue;
       const x0 = Math.max(0, dx),
         x1 = Math.min(width, dx + image.width);
-      if (x1 > x0) data.set(image.data.subarray((row * image.width + (x0 - dx)) * 4, (row * image.width + (x1 - dx)) * 4), (y * width + x0) * 4);
+      if (x1 > x0)
+        data.set(
+          image.data.subarray((row * image.width + (x0 - dx)) * 4, (row * image.width + (x1 - dx)) * 4),
+          (y * width + x0) * 4,
+        );
     }
   }
   drawImage(source, ...args) {
     this.#check();
     const image = pixelsOf(source);
-    let [sx, sy, sw, sh, dx, dy, dw, dh] =
+    const [sx, sy, sw, sh, dx, dy, dw, dh] =
       args.length === 2
         ? [0, 0, image.width, image.height, args[0], args[1], image.width, image.height]
         : args.length === 4
           ? [0, 0, image.width, image.height, ...args]
           : args;
     const { width, height } = this.#canvas,
-      same = sw === dw && sh === dh && Number.isInteger(dx) && Number.isInteger(dy) && Number.isInteger(sx) && Number.isInteger(sy),
+      same =
+        sw === dw &&
+        sh === dh &&
+        Number.isInteger(dx) &&
+        Number.isInteger(dy) &&
+        Number.isInteger(sx) &&
+        Number.isInteger(sy),
       // Scaled down, each destination pixel is the area mean of the source it covers (a box filter: at a whole ratio
       // the mip level a browser's smoothed drawImage reads, so a mip chain's top keeps the image's mean); scaled up,
       // bilinear at the pixel centre.
@@ -366,8 +415,7 @@ export class Context2D {
           const at = ((y - dy + sy) * image.width + (x - dx + sx)) * 4;
           rgba = image.data.subarray(at, at + 4);
         } else if (area) rgba = areaMean(image, columns[x - Math.floor(dx)], rows[y - Math.floor(dy)]);
-        else
-          rgba = bilinear(image, sx + ((x + 0.5 - dx) / dw) * sw - 0.5, sy + ((y + 0.5 - dy) / dh) * sh - 0.5);
+        else rgba = bilinear(image, sx + ((x + 0.5 - dx) / dw) * sw - 0.5, sy + ((y + 0.5 - dy) / dh) * sh - 0.5);
         this.#blend((y * width + x) * 4, rgba, this.globalAlpha);
       }
   }
@@ -401,7 +449,14 @@ export class Context2D {
       descent = (-font.outlines.descender / font.unitsPerEm) * size,
       align = this.textAlign,
       left = align === 'center' ? x - advance / 2 : align === 'right' || align === 'end' ? x - advance : x,
-      base = { alphabetic: y, top: y + ascent, hanging: y + ascent * 0.8, middle: y + (ascent - descent) / 2, bottom: y - descent, ideographic: y - descent }[this.textBaseline];
+      base = {
+        alphabetic: y,
+        top: y + ascent,
+        hanging: y + ascent * 0.8,
+        middle: y + (ascent - descent) / 2,
+        bottom: y - descent,
+        ideographic: y - descent,
+      }[this.textBaseline];
     if (base === undefined) unsupported(`textBaseline ${this.textBaseline}`);
     const { width, height } = this.#canvas,
       placed = pieces.map((v, k) => (k % 2 ? v + base : v + left)),
@@ -413,10 +468,19 @@ export class Context2D {
       y1 = Math.min(height, Math.ceil(b[3]) + 1);
     if (x1 <= x0 || y1 <= y0) return;
     const w = x1 - x0,
-      cover = coverage(placed.map((v, k) => (k % 2 ? v - y0 : v - x0)), w, y1 - y0),
+      cover = coverage(
+        placed.map((v, k) => (k % 2 ? v - y0 : v - x0)),
+        w,
+        y1 - y0,
+      ),
       rgba = cssColour(this.fillStyle);
     for (let i = 0; i < cover.length; i++)
-      if (cover[i] > 0) this.#blend(((y0 + Math.floor(i / w)) * width + x0 + (i % w)) * 4, rgba, this.globalAlpha * Math.min(1, cover[i]));
+      if (cover[i] > 0)
+        this.#blend(
+          ((y0 + Math.floor(i / w)) * width + x0 + (i % w)) * 4,
+          rgba,
+          this.globalAlpha * Math.min(1, cover[i]),
+        );
   }
   strokeRect() {
     unsupported('strokeRect');
@@ -491,7 +555,12 @@ export async function pngFile(width, height, data) {
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
   ihdr.set([8, 6, 0, 0, 0], 8);
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib), chunk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', zlib),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
 }
 let crcTable;
 function crc32(bytes) {
@@ -526,17 +595,29 @@ export class HTMLElement extends EventTarget {
     this.dataset = new Proxy(
       {},
       {
-        get: (_, key) => (typeof key === 'string' ? element.getAttribute(dataName(key)) ?? undefined : undefined),
+        get: (_, key) => (typeof key === 'string' ? (element.getAttribute(dataName(key)) ?? undefined) : undefined),
         set: (_, key, value) => (element.setAttribute(dataName(key), String(value)), true),
         deleteProperty: (_, key) => (element.removeAttribute(dataName(key)), true),
         has: (_, key) => element.hasAttribute(dataName(key)),
-        ownKeys: () => [...element.attributes.keys()].filter((n) => n.startsWith('data-')).map((n) => n.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())),
-        getOwnPropertyDescriptor: (_, key) => (element.hasAttribute(dataName(key)) ? { enumerable: true, configurable: true, value: element.getAttribute(dataName(key)) } : undefined),
+        ownKeys: () =>
+          [...element.attributes.keys()]
+            .filter((n) => n.startsWith('data-'))
+            .map((n) => n.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())),
+        getOwnPropertyDescriptor: (_, key) =>
+          element.hasAttribute(dataName(key))
+            ? { enumerable: true, configurable: true, value: element.getAttribute(dataName(key)) }
+            : undefined,
       },
     );
     this.classList = {
       add: (...names) => this.setAttribute('class', [...new Set([...this.#classes(), ...names])].join(' ')),
-      remove: (...names) => this.setAttribute('class', this.#classes().filter((n) => !names.includes(n)).join(' ')),
+      remove: (...names) =>
+        this.setAttribute(
+          'class',
+          this.#classes()
+            .filter((n) => !names.includes(n))
+            .join(' '),
+        ),
       contains: (name) => this.#classes().includes(name),
       toggle: (name, force) => {
         const on = force ?? !this.#classes().includes(name);
@@ -624,7 +705,8 @@ export class HTMLElement extends EventTarget {
     for (const node of nodes) typeof node === 'string' ? (this._text += node) : this.appendChild(node);
   }
   prepend(...nodes) {
-    for (const node of nodes.reverse()) typeof node === 'string' ? (this._text = node + this._text) : this.insertBefore(node, this.children[0] ?? null);
+    for (const node of nodes.reverse())
+      typeof node === 'string' ? (this._text = node + this._text) : this.insertBefore(node, this.children[0] ?? null);
   }
   insertBefore(child, before) {
     child.remove?.();
@@ -650,7 +732,7 @@ export class HTMLElement extends EventTarget {
   after(...nodes) {
     const parent = this.parentNode;
     if (!parent) return;
-    let at = parent.children[parent.children.indexOf(this) + 1] ?? null;
+    const at = parent.children[parent.children.indexOf(this) + 1] ?? null;
     for (const node of nodes) parent.insertBefore(node, at);
   }
   before(...nodes) {
@@ -740,8 +822,10 @@ export class HTMLCanvasElement extends HTMLElement {
     this.#pixels = null;
   }
   [PIXELS]() {
-    if (this.#context && !(this.#context instanceof Context2D)) unsupported('reading a WebGPU canvas on the CPU (drawImage of it)');
-    if (!this.#pixels || this.#pixels.data.length !== this.#width * this.#height * 4) this.#pixels = new ImageData(this.#width, this.#height);
+    if (this.#context && !(this.#context instanceof Context2D))
+      unsupported('reading a WebGPU canvas on the CPU (drawImage of it)');
+    if (!this.#pixels || this.#pixels.data.length !== this.#width * this.#height * 4)
+      this.#pixels = new ImageData(this.#width, this.#height);
     return this.#pixels;
   }
   getContext(type) {
@@ -774,7 +858,9 @@ export class OffscreenCanvas extends HTMLCanvasElement {
     this.height = height;
   }
   convertToBlob({ type = 'image/png' } = {}) {
-    return new Promise((resolve, reject) => this.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('encode failed'))), type));
+    return new Promise((resolve, reject) =>
+      this.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('encode failed'))), type),
+    );
   }
   transferToImageBitmap() {
     const { width, height, data } = this[PIXELS]();
@@ -788,7 +874,10 @@ export function matches(el, selector) {
   return String(selector)
     .split(',')
     .some((group) => {
-      const parts = group.trim().split(/\s+(?![^[]*\])/).filter(Boolean);
+      const parts = group
+        .trim()
+        .split(/\s+(?![^[]*\])/)
+        .filter(Boolean);
       if (!parts.length || !simple(el, parts.at(-1))) return false;
       let at = el.parentNode;
       for (let i = parts.length - 2; i >= 0; i--) {
@@ -813,23 +902,48 @@ function simple(el, part) {
         if (m[4] && m[4] !== '=') unsupported(`the selector ${part}`);
         return false;
       }
-    } else if (m[1] === '#' ? el.id !== m[2] : m[1] === '.' ? !el.classList.contains(m[2]) : el.localName !== m[2].toLowerCase()) return false;
+    } else if (
+      m[1] === '#' ? el.id !== m[2] : m[1] === '.' ? !el.classList.contains(m[2]) : el.localName !== m[2].toLowerCase()
+    )
+      return false;
   }
   if (used !== part.length) unsupported(`the selector ${part}`);
   return true;
 }
 
 // ------------------------------------------------------------------------------------------------ HTML
-const VOID = new Set(['meta', 'link', 'input', 'br', 'img', 'hr', 'source', 'area', 'base', 'col', 'embed', 'param', 'track', 'wbr']);
+const VOID = new Set([
+  'meta',
+  'link',
+  'input',
+  'br',
+  'img',
+  'hr',
+  'source',
+  'area',
+  'base',
+  'col',
+  'embed',
+  'param',
+  'track',
+  'wbr',
+]);
 /** Parses simple HTML into `parent`'s children: elements, their attributes and text; scripts and styles keep their text. */
 export function parseInto(document, parent, html) {
   const stack = [parent],
-    re = /<!--[\s\S]*?-->|<!doctype[^>]*>|<(\/?)([a-zA-Z][\w-]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)/gi;
+    re =
+      /<!--[\s\S]*?-->|<!doctype[^>]*>|<(\/?)([a-zA-Z][\w-]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)/gi;
   let m;
   while ((m = re.exec(html))) {
     const top = stack.at(-1);
     if (m[5] !== undefined) {
-      if (m[5].trim()) top._text += m[5].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&hellip;/g, '…');
+      if (m[5].trim())
+        top._text += m[5]
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/&quot;/g, '"')
+          .replace(/&amp;/g, '&')
+          .replace(/&hellip;/g, '…');
       continue;
     }
     if (!m[2]) continue;
@@ -840,7 +954,8 @@ export function parseInto(document, parent, html) {
       continue;
     }
     const el = document.createElement(tag);
-    for (const a of m[3].matchAll(/([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) el.setAttribute(a[1], a[2] ?? a[3] ?? a[4] ?? '');
+    for (const a of m[3].matchAll(/([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g))
+      el.setAttribute(a[1], a[2] ?? a[3] ?? a[4] ?? '');
     if (el.hasAttribute('hidden')) el.hidden = true;
     top.appendChild(el);
     if (tag === 'script' || tag === 'style') {
@@ -865,7 +980,15 @@ export class Document extends EventTarget {
     this.hidden = false;
     this.currentScript = null;
     this.activeElement = this.body;
-    this.fonts = { ready: Promise.resolve(), load: async () => [], add() {}, has: () => false, check: () => true, addEventListener() {}, removeEventListener() {} };
+    this.fonts = {
+      ready: Promise.resolve(),
+      load: async () => [],
+      add() {},
+      has: () => false,
+      check: () => true,
+      addEventListener() {},
+      removeEventListener() {},
+    };
   }
   get ownerDocument() {
     return null;
@@ -889,10 +1012,15 @@ export class Document extends EventTarget {
     return this.documentElement.querySelector(`#${id}`);
   }
   querySelector(selector) {
-    return matches(this.documentElement, selector) ? this.documentElement : this.documentElement.querySelector(selector);
+    return matches(this.documentElement, selector)
+      ? this.documentElement
+      : this.documentElement.querySelector(selector);
   }
   querySelectorAll(selector) {
-    return [...(matches(this.documentElement, selector) ? [this.documentElement] : []), ...this.documentElement.querySelectorAll(selector)];
+    return [
+      ...(matches(this.documentElement, selector) ? [this.documentElement] : []),
+      ...this.documentElement.querySelectorAll(selector),
+    ];
   }
   getElementsByTagName(tag) {
     return this.querySelectorAll(tag);
@@ -944,7 +1072,11 @@ export async function createImageBitmap(source, a, b, c, d, options) {
   let image;
   if (source instanceof Blob) {
     const decoded = await decodePool(new Uint8Array(await source.arrayBuffer()));
-    image = { width: decoded.width, height: decoded.height, data: new Uint8ClampedArray(decoded.data.buffer, decoded.data.byteOffset, decoded.data.byteLength) };
+    image = {
+      width: decoded.width,
+      height: decoded.height,
+      data: new Uint8ClampedArray(decoded.data.buffer, decoded.data.byteOffset, decoded.data.byteLength),
+    };
   } else {
     const p = pixelsOf(source);
     image = { width: p.width, height: p.height, data: new Uint8ClampedArray(p.data) };
@@ -953,12 +1085,14 @@ export async function createImageBitmap(source, a, b, c, d, options) {
   if (options?.imageOrientation === 'flipY') {
     const flipped = new Uint8ClampedArray(data.length),
       stride = image.width * 4;
-    for (let y = 0; y < image.height; y++) flipped.set(data.subarray(y * stride, (y + 1) * stride), (image.height - 1 - y) * stride);
+    for (let y = 0; y < image.height; y++)
+      flipped.set(data.subarray(y * stride, (y + 1) * stride), (image.height - 1 - y) * stride);
     data = flipped;
   }
   if (options?.premultiplyAlpha === 'premultiply') {
     data = data === image.data ? new Uint8ClampedArray(data) : data;
-    for (let i = 0; i < data.length; i += 4) for (let k = 0; k < 3; k++) data[i + k] = Math.round((data[i + k] * data[i + 3]) / 255);
+    for (let i = 0; i < data.length; i += 4)
+      for (let k = 0; k < 3; k++) data[i + k] = Math.round((data[i + k] * data[i + 3]) / 255);
   }
   return new ImageBitmap(image.width, image.height, data);
 }
@@ -997,13 +1131,33 @@ export function copyExternalImage(queue, { source, origin = [0, 0], flipY = fals
     { texture } = destination,
     format = texture.format,
     premultiply = destination.premultipliedAlpha === true;
-  if (ox + w > image.width || oy + h > image.height) throw new RangeError(`copyExternalImageToTexture: ${w} x ${h} at ${ox}, ${oy} is outside the ${image.width} x ${image.height} source`);
-  const channels = { r8unorm: 1, rg8unorm: 2, rgba8unorm: 4, 'rgba8unorm-srgb': 4, bgra8unorm: 4, 'bgra8unorm-srgb': 4, r16float: 1, rg16float: 2, rgba16float: 4, r32float: 1, rg32float: 2, rgba32float: 4 }[format];
+  if (ox + w > image.width || oy + h > image.height)
+    throw new RangeError(
+      `copyExternalImageToTexture: ${w} x ${h} at ${ox}, ${oy} is outside the ${image.width} x ${image.height} source`,
+    );
+  const channels = {
+    r8unorm: 1,
+    rg8unorm: 2,
+    rgba8unorm: 4,
+    'rgba8unorm-srgb': 4,
+    bgra8unorm: 4,
+    'bgra8unorm-srgb': 4,
+    r16float: 1,
+    rg16float: 2,
+    rgba16float: 4,
+    r32float: 1,
+    rg32float: 2,
+    rgba32float: 4,
+  }[format];
   if (!channels) unsupported(`copyExternalImageToTexture into ${format}`);
   const half = format.endsWith('16float'),
     float = format.endsWith('32float'),
     bgra = format.startsWith('bgra'),
-    out = float ? new Float32Array(w * h * channels) : half ? new Uint16Array(w * h * channels) : new Uint8Array(w * h * channels),
+    out = float
+      ? new Float32Array(w * h * channels)
+      : half
+        ? new Uint16Array(w * h * channels)
+        : new Uint8Array(w * h * channels),
     src = image.data;
   for (let y = 0; y < h; y++) {
     const sy = flipY ? oy + h - 1 - y : oy + y;
@@ -1023,7 +1177,12 @@ export function copyExternalImage(queue, { source, origin = [0, 0], flipY = fals
   }
   const bytesPerTexel = channels * (float ? 4 : half ? 2 : 1);
   queue.writeTexture(
-    { texture, mipLevel: destination.mipLevel ?? 0, origin: destination.origin ?? [0, 0, 0], aspect: destination.aspect ?? 'all' },
+    {
+      texture,
+      mipLevel: destination.mipLevel ?? 0,
+      origin: destination.origin ?? [0, 0, 0],
+      aspect: destination.aspect ?? 'all',
+    },
     out,
     { bytesPerRow: w * bytesPerTexel, rowsPerImage: h },
     [w, h, 1],
@@ -1031,7 +1190,30 @@ export function copyExternalImage(queue, { source, origin = [0, 0], flipY = fals
 }
 
 // ------------------------------------------------------------------------------------------------ fetch
-const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ktx2': 'image/ktx2', '.hdr': 'image/vnd.radiance', '.exr': 'image/x-exr', '.wasm': 'application/wasm', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream', '.wav': 'audio/wav', '.txt': 'text/plain', '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff2': 'font/woff2' };
+const TYPES = {
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.json': 'application/json',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ktx2': 'image/ktx2',
+  '.hdr': 'image/vnd.radiance',
+  '.exr': 'image/x-exr',
+  '.wasm': 'application/wasm',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.bin': 'application/octet-stream',
+  '.wav': 'audio/wav',
+  '.txt': 'text/plain',
+  '.html': 'text/html',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+  '.woff2': 'font/woff2',
+};
 /** Inside `root` (no `..` out of it), or null. */
 const within = (root, name) => {
   const file = resolve(root, name),
@@ -1054,7 +1236,10 @@ export function pageFetch({ origin, root, library, cache, loaded = () => {}, spe
     }
     if (!stat.isFile()) return new Response(`not a file: ${path}`, { status: 404, statusText: 'Not Found' });
     loaded(path);
-    const headers = { 'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', 'content-length': String(stat.size) };
+    const headers = {
+      'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
+      'content-length': String(stat.size),
+    };
     return new Response(method === 'HEAD' ? null : readFileSync(file), { status: 200, headers });
   };
   return async function fetch(input, init = {}) {
@@ -1065,11 +1250,14 @@ export function pageFetch({ origin, root, library, cache, loaded = () => {}, spe
     if (url.protocol === 'file:') return serve(fileURLToPath(url), method, url.pathname);
     if (url.protocol === 'blob:') {
       const blob = resolveObjectURL(url.href);
-      return blob ? new Response(blob, { status: 200, headers: { 'content-type': blob.type } }) : new Response('no blob', { status: 404 });
+      return blob
+        ? new Response(blob, { status: 200, headers: { 'content-type': blob.type } })
+        : new Response('no blob', { status: 404 });
     }
     if (url.origin !== origin) return real(input, init);
     const path = decodeURIComponent(url.pathname);
-    for (const [prefix, handler] of Object.entries(special)) if (path.startsWith(prefix)) return handler(path.slice(prefix.length), init, request);
+    for (const [prefix, handler] of Object.entries(special))
+      if (path.startsWith(prefix)) return handler(path.slice(prefix.length), init, request);
     if (method !== 'GET' && method !== 'HEAD') return new Response('read only', { status: 405 });
     for (const [prefix, base] of [
       ['/asset-library/', library],
@@ -1079,7 +1267,8 @@ export function pageFetch({ origin, root, library, cache, loaded = () => {}, spe
         const file = base && within(base, path.slice(prefix.length));
         return file ? serve(file, method, path) : new Response(`outside ${prefix}`, { status: 403 });
       }
-    if (path.startsWith('/@fs/')) return serve(path.slice('/@fs/'.length).replace(/^\/?([A-Za-z]:)/, '$1'), method, path);
+    if (path.startsWith('/@fs/'))
+      return serve(path.slice('/@fs/'.length).replace(/^\/?([A-Za-z]:)/, '$1'), method, path);
     const file = within(root, path.slice(1));
     return file ? serve(file, method, path) : new Response('outside the checkout', { status: 403 });
   };
@@ -1106,7 +1295,10 @@ export class FileReader extends EventTarget {
     );
   }
   readAsDataURL(blob) {
-    this.#read(blob, (buffer) => `data:${blob.type || 'application/octet-stream'};base64,${Buffer.from(buffer).toString('base64')}`);
+    this.#read(
+      blob,
+      (buffer) => `data:${blob.type || 'application/octet-stream'};base64,${Buffer.from(buffer).toString('base64')}`,
+    );
   }
   readAsArrayBuffer(blob) {
     this.#read(blob, (buffer) => buffer);
@@ -1151,35 +1343,80 @@ class Observer {
  * navigator, the elements' classes, the 2D canvas, images, fetch (`fetch` options as pageFetch takes), and the window
  * size every element reports (`viewport`). Returns the document.
  */
-export function installPage({ url, viewport, html = '', fetch: fetchOptions, userAgent = 'Mozilla/5.0 (Margo native render; Node; Dawn)' }) {
+export function installPage({
+  url,
+  viewport,
+  html = '',
+  fetch: fetchOptions,
+  userAgent = 'Mozilla/5.0 (Margo native render; Node; Dawn)',
+}) {
   const g = globalThis,
     events = new EventTarget(),
     define = (name, value) => Object.defineProperty(g, name, { value, configurable: true, writable: true });
   define('window', g);
   define('self', g);
   define('__viewport', { ...viewport });
-  for (const name of ['addEventListener', 'removeEventListener', 'dispatchEvent']) define(name, events[name].bind(events));
+  for (const name of ['addEventListener', 'removeEventListener', 'dispatchEvent'])
+    define(name, events[name].bind(events));
   define('location', new URL(url));
   // The navigator installGPU put `gpu` on, with a browser's members as own properties over Node's getters.
   if (!g.navigator) define('navigator', {});
-  for (const [name, value] of Object.entries({ userAgent, language: 'en-US', languages: ['en-US'], platform: process.platform, onLine: true, maxTouchPoints: 0 }))
+  for (const [name, value] of Object.entries({
+    userAgent,
+    language: 'en-US',
+    languages: ['en-US'],
+    platform: process.platform,
+    onLine: true,
+    maxTouchPoints: 0,
+  }))
     Object.defineProperty(g.navigator, name, { value, configurable: true });
   define('innerWidth', viewport.width);
   define('innerHeight', viewport.height);
   define('outerWidth', viewport.width);
   define('outerHeight', viewport.height);
   define('devicePixelRatio', 1);
-  define('screen', { width: viewport.width, height: viewport.height, availWidth: viewport.width, availHeight: viewport.height });
-  define('matchMedia', (query) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+  define('screen', {
+    width: viewport.width,
+    height: viewport.height,
+    availWidth: viewport.width,
+    availHeight: viewport.height,
+  });
+  define('matchMedia', (query) => ({
+    matches: false,
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+  }));
   define('getComputedStyle', () => ({ getPropertyValue: () => '' }));
-  define('requestIdleCallback', (callback) => setTimeout(() => callback({ didTimeout: false, timeRemaining: () => 50 }), 1));
+  define('requestIdleCallback', (callback) =>
+    setTimeout(() => callback({ didTimeout: false, timeRemaining: () => 50 }), 1),
+  );
   define('cancelIdleCallback', clearTimeout);
   // A display's frames at 60 Hz until the shot driver puts the page on the shot's clock.
   define('requestAnimationFrame', (callback) => setTimeout(() => callback(performance.now()), 16));
   define('cancelAnimationFrame', clearTimeout);
-  for (const [name, value] of Object.entries({ ResizeObserver: Observer, IntersectionObserver: Observer, MutationObserver: Observer, PerformanceObserver: Observer }))
+  for (const [name, value] of Object.entries({
+    ResizeObserver: Observer,
+    IntersectionObserver: Observer,
+    MutationObserver: Observer,
+    PerformanceObserver: Observer,
+  }))
     define(name, value);
-  for (const [name, value] of Object.entries({ HTMLElement, Element: HTMLElement, Node: HTMLElement, HTMLCanvasElement, OffscreenCanvas, ImageData, ImageBitmap, FileReader, Document, CanvasRenderingContext2D: Context2D, OffscreenCanvasRenderingContext2D: Context2D }))
+  for (const [name, value] of Object.entries({
+    HTMLElement,
+    Element: HTMLElement,
+    Node: HTMLElement,
+    HTMLCanvasElement,
+    OffscreenCanvas,
+    ImageData,
+    ImageBitmap,
+    FileReader,
+    Document,
+    CanvasRenderingContext2D: Context2D,
+    OffscreenCanvasRenderingContext2D: Context2D,
+  }))
     define(name, value);
   define('HTMLImageElement', class HTMLImageElement extends HTMLElement {});
   define('HTMLVideoElement', class HTMLVideoElement extends HTMLElement {});
@@ -1193,7 +1430,13 @@ export function installPage({ url, viewport, html = '', fetch: fetchOptions, use
     configurable: true,
     get: () => {
       const m = process.memoryUsage();
-      return { usedJSHeapSize: m.heapUsed, totalJSHeapSize: m.heapTotal, jsHeapSizeLimit: m.heapTotal, arrayBuffers: m.arrayBuffers, rss: m.rss };
+      return {
+        usedJSHeapSize: m.heapUsed,
+        totalJSHeapSize: m.heapTotal,
+        jsHeapSizeLimit: m.heapTotal,
+        arrayBuffers: m.arrayBuffers,
+        rss: m.rss,
+      };
     },
   });
   define('fetch', pageFetch({ origin: new URL(url).origin, ...fetchOptions }));
@@ -1204,8 +1447,9 @@ export function installPage({ url, viewport, html = '', fetch: fetchOptions, use
   if (head) parseInto(document, document.head, head);
   parseInto(document, document.body, body ?? html);
   const queue = g.GPUQueue?.prototype;
-  if (queue) queue.copyExternalImageToTexture = function (source, destination, size) {
-    copyExternalImage(this, source, destination, size);
-  };
+  if (queue)
+    queue.copyExternalImageToTexture = function (source, destination, size) {
+      copyExternalImage(this, source, destination, size);
+    };
   return document;
 }

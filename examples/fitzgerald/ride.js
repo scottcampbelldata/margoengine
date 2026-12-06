@@ -28,7 +28,10 @@ export function lakeSea({ SpectralSea, jonswap, tobaPeriod }, when) {
     depth: 200,
     density: 1000,
   };
-  jonswap({ height, period: tobaPeriod(height, wind), direction: Math.atan2(toward[2], toward[0]), spread: 'donelan' }, spectrum);
+  jonswap(
+    { height, period: tobaPeriod(height, wind), direction: Math.atan2(toward[2], toward[0]), spread: 'donelan' },
+    spectrum,
+  );
   return new SpectralSea({ waves: spectrum, seed: 1975 });
 }
 

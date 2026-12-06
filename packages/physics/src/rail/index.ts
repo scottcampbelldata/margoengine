@@ -180,7 +180,8 @@ function makeCoupler(spec: RailCoupler, cars: readonly Car[]): Required<RailCoup
     throw new MargoError('state', 'Use a leading and trailing car on the same surveyed route for a coupler.');
   const type = spec.type ?? 'buffers-and-chain';
   const limits = COUPLER_LIMITS[type];
-  if (!limits) throw new MargoError('state', "Choose a coupler type of 'buffers-and-chain', 'knuckle' or 'link-and-pin'.");
+  if (!limits)
+    throw new MargoError('state', "Choose a coupler type of 'buffers-and-chain', 'knuckle' or 'link-and-pin'.");
   const given = (value: number | undefined, fallback: number | undefined, what: string) => {
     if (value === undefined && fallback === undefined)
       throw new MargoError('state', `Give a ${type} coupler its ${what}; it has no standard value.`);
@@ -323,7 +324,13 @@ export class RailSolver implements Solver<RailSolverParams> {
     if (this.threads > 1 && !params.wire)
       throw new MargoError('state', 'Configure a catenary to use railway workers or choose threads: 1.');
     const schedule = params.schedule;
-    const start = schedule && makePlan(schedule, params.cars.map((c) => c?.distance), []);
+    const start =
+      schedule &&
+      makePlan(
+        schedule,
+        params.cars.map((c) => c?.distance),
+        [],
+      );
     let words = 0;
     const cars = params.cars.map((spec) => {
       let car: Car;
@@ -338,19 +345,20 @@ export class RailSolver implements Solver<RailSolverParams> {
       return car;
     });
     const couplers = params.couplers?.map((spec) => makeCoupler(spec, cars)) ?? [];
-    const plan = schedule && makePlan(schedule, cars.map((c) => c.distance), couplers);
+    const plan =
+      schedule &&
+      makePlan(
+        schedule,
+        cars.map((c) => c.distance),
+        couplers,
+      );
     const all = new Set<string>();
     for (const { front, rear } of couplers) {
       const pair = `${front}:${rear}`;
       if (all.has(pair)) throw new MargoError('state', 'Use one coupler for each car connection.');
       all.add(pair);
     }
-    const region = host.allocate(
-      'cars',
-      words * Float64Array.BYTES_PER_ELEMENT,
-      'f64',
-      RAIL_CAR_LAYOUT,
-    );
+    const region = host.allocate('cars', words * Float64Array.BYTES_PER_ELEMENT, 'f64', RAIL_CAR_LAYOUT);
     try {
       const wire = params.wire && makeWire(host, params.wire, cars, bindWireKernel(host, this.compiled!, this.pool));
       const rate = stableLevel(cars, couplers, wire);
@@ -431,7 +439,10 @@ export class RailSolver implements Solver<RailSolverParams> {
     const state = this.running();
     this.car(state, index);
     if (state.plan)
-      throw new MargoError('state', 'A scheduled rail solver sets its own drive and brake; change the timetable instead.');
+      throw new MargoError(
+        'state',
+        'A scheduled rail solver sets its own drive and brake; change the timetable instead.',
+      );
     const torque = railNumber(drive, 'rail drive command', -1, 1);
     const braking = railNumber(brake, 'rail brake command', 0, 1);
     const row = carRow(this.table(state), this.car(state, index));
@@ -449,7 +460,12 @@ export class RailSolver implements Solver<RailSolverParams> {
    * Where car `index`'s record lies in {@link carField}'s f64 words: its first word, its length and its bogie and axle
    * counts (layout {@link RAIL_CAR_LAYOUT}: a 20-word header, then 6 words per bogie, then 6 per axle).
    */
-  record(index: number): { readonly offset: number; readonly words: number; readonly bogies: number; readonly axles: number } {
+  record(index: number): {
+    readonly offset: number;
+    readonly words: number;
+    readonly bogies: number;
+    readonly axles: number;
+  } {
     const car = this.car(this.running(), index);
     return { offset: car.offset, words: car.words, bogies: car.bogies.length, axles: car.axles.length };
   }

@@ -9,7 +9,8 @@ import { tracedGPU } from '../../../tests/support/gpu-trace.js';
 
 const deg = Math.PI / 180;
 // The fit's horizontal illuminance, written out independently (Preetham, Shirley and Smits 1999, A.2), fine grid.
-const perez = (th, g, a, b, c, d, e) => (1 + a * Math.exp(b / Math.max(0.01, Math.cos(th)))) * (1 + c * Math.exp(d * g) + e * Math.cos(g) ** 2);
+const perez = (th, g, a, b, c, d, e) =>
+  (1 + a * Math.exp(b / Math.max(0.01, Math.cos(th)))) * (1 + c * Math.exp(d * g) + e * Math.cos(g) ** 2);
 function fit(h, t = 2) {
   const z = Math.PI / 2 - h,
     yz = Math.max(0.001, (4.0453 * t - 4.971) * Math.tan((4 / 9 - t / 120) * (Math.PI - 2 * z)) - 0.2155 * t + 2.4192),
@@ -33,7 +34,10 @@ test('the Preetham sky keeps its zenith-sun light and falls with the sun as the 
   for (const h of [2, 5, 10, 30, 60]) {
     const measured = twilightIlluminance(h * deg) / twilightIlluminance(Math.PI / 2),
       drawn = (preethamLevel(h * deg) * fit(h * deg)) / fit(Math.PI / 2);
-    assert.ok(Math.abs(drawn / measured - 1) < 0.01, `${h} degrees: the lit sky's fall ${drawn} against the measured ${measured}`);
+    assert.ok(
+      Math.abs(drawn / measured - 1) < 0.01,
+      `${h} degrees: the lit sky's fall ${drawn} against the measured ${measured}`,
+    );
   }
   // Before the fix the 2 degree sun's sky gave 58 percent of the zenith sun's light; the measured sky gives 11.
   assert.ok(fit(2 * deg) / fit(Math.PI / 2) > 0.5, 'the fit alone holds its light nearly level');
@@ -49,9 +53,15 @@ test('KB-SKY-TURBIDLEVEL1: every turbidity draws the one measured level-ground l
     for (const h of [2.1, 10, 45, 90]) {
       const clear = preethamLevel(h * deg, 2) * fit(h * deg, 2),
         hazy = preethamLevel(h * deg, t) * fit(h * deg, t);
-      assert.ok(Math.abs(hazy / clear - 1) < 0.01, `turbidity ${t}, ${h} degrees: ${hazy / clear} of the clear sky's light`);
+      assert.ok(
+        Math.abs(hazy / clear - 1) < 0.01,
+        `turbidity ${t}, ${h} degrees: ${hazy / clear} of the clear sky's light`,
+      );
     }
-  assert.ok(Math.abs(preethamLevel(Math.PI / 2, 8) - fit(Math.PI / 2, 2) / fit(Math.PI / 2, 8)) < 0.01, 'turbidity 8 overhead');
+  assert.ok(
+    Math.abs(preethamLevel(Math.PI / 2, 8) - fit(Math.PI / 2, 2) / fit(Math.PI / 2, 8)) < 0.01,
+    'turbidity 8 overhead',
+  );
 });
 
 test('the sky writes the level into its frame and the fit draws with it', () => {

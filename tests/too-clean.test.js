@@ -38,7 +38,11 @@ function planted(build, id, edit) {
   for (const node of json.nodes.filter((n) => /_lod0$/.test(n.name ?? '') && n.mesh !== undefined)) {
     const accessor = json.accessors[json.meshes[node.mesh].primitives[0].attributes.COLOR_0],
       view = json.bufferViews[accessor.bufferView],
-      floats = new Float32Array(bin.buffer, bin.byteOffset + (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0), accessor.count * 4);
+      floats = new Float32Array(
+        bin.buffer,
+        bin.byteOffset + (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0),
+        accessor.count * 4,
+      );
     for (let i = 0; i < floats.length; i++) floats[i] = edit(floats[i], i % 4);
   }
   const asset = JSON.parse(build.files['asset.json']);
@@ -46,7 +50,11 @@ function planted(build, id, edit) {
   asset.parts = [`${id}.glb`];
   asset.data = `${id}.vehicle.json`;
   asset.imperfections = { ...asset.imperfections, stats: measureWear(lod0Masks(splitGlb(glb))) };
-  return { 'asset.json': JSON.stringify(asset), [`${id}.glb`]: glb, [`${id}.vehicle.json`]: build.files[`${build.id}.vehicle.json`] };
+  return {
+    'asset.json': JSON.stringify(asset),
+    [`${id}.glb`]: glb,
+    [`${id}.vehicle.json`]: build.files[`${build.id}.vehicle.json`],
+  };
 }
 const codes = (result) => result.findings.map((f) => f.code).sort();
 
@@ -58,19 +66,31 @@ test('two differently numbered kit-built instances pass, read from their files',
 });
 
 test('a planted clean asset is refused', async () => {
-  const folder = write(join(work, 'clean', 'clean-car'), planted(a, 'clean-car', () => 0));
+  const folder = write(
+    join(work, 'clean', 'clean-car'),
+    planted(a, 'clean-car', () => 0),
+  );
   assert.deepEqual(codes(await checkTooClean([folder])), ['wear-clean']);
 });
 
 test('a planted identical pair is refused', async () => {
   const fleet = join(work, 'pair');
-  write(join(fleet, 'car-a'), planted(a, 'car-a', (v) => v));
-  write(join(fleet, 'car-b'), planted(a, 'car-b', (v) => v));
+  write(
+    join(fleet, 'car-a'),
+    planted(a, 'car-a', (v) => v),
+  );
+  write(
+    join(fleet, 'car-b'),
+    planted(a, 'car-b', (v) => v),
+  );
   assert.deepEqual(codes(await checkTooClean([fleet])), ['wear-identical']);
 });
 
 test('a planted over-grimed asset is refused', async () => {
-  const folder = write(join(work, 'grimy', 'grimy-car'), planted(a, 'grimy-car', (v, c) => (c === 0 ? 0.92 : v)));
+  const folder = write(
+    join(work, 'grimy', 'grimy-car'),
+    planted(a, 'grimy-car', (v, c) => (c === 0 ? 0.92 : v)),
+  );
   assert.deepEqual(codes(await checkTooClean([folder])), ['wear-uniform']);
 });
 

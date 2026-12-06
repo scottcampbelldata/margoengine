@@ -183,7 +183,10 @@ test('the sweep refuses a frozen physics copy whose recorded commit does not hol
   writeFileSync(file, JSON.stringify({ ...frozen, commit: later }));
   const why = refusesFrozen(root, 'a frozen copy that names a commit of other sources');
   assert.match(why, /the frozen copy .*physics was built from other sources/);
-  assert.match(why, /Fix: .*build-modern\.js --precompiled --only=physics, then node scripts\/freeze-dist\.mjs physics /);
+  assert.match(
+    why,
+    /Fix: .*build-modern\.js --precompiled --only=physics, then node scripts\/freeze-dist\.mjs physics /,
+  );
   await freezeDist(root, 'physics', join(root, FROZEN));
   runs(root);
 });
@@ -242,7 +245,11 @@ test('freezing refuses a build of sources that are not committed', async (t) => 
   const root = await tree(t);
   for (const [path, text, why] of [
     ['packages/physics/src/index.ts', 'export const step = 2;\n', /packages\/physics\/src\/index\.ts \(changed\)/],
-    ['packages/physics/src/added.ts', 'export const added = 1;\n', /packages\/physics\/src\/added\.ts \(not committed\)/],
+    [
+      'packages/physics/src/added.ts',
+      'export const added = 1;\n',
+      /packages\/physics\/src\/added\.ts \(not committed\)/,
+    ],
   ]) {
     put(root, path, text);
     build(root);

@@ -13,16 +13,27 @@ test('syncAssets copies what the host has, skips what it lacks, and stops on a f
     const calls = [];
     const exec = (program, args) => {
       calls.push([program, ...args].join(' '));
-      if (program === 'ssh' && args[1].includes('missing.json')) throw Object.assign(new Error('exit 1'), { status: 1 });
+      if (program === 'ssh' && args[1].includes('missing.json'))
+        throw Object.assign(new Error('exit 1'), { status: 1 });
     };
-    const copied = syncAssets({ host: 'dev', remote: ['C:', 'Assets', 'lib'].join(String.fromCharCode(92)), local, files: { 'scene/models': ['a.glb', 'missing.json'] }, exec, log: () => {} });
+    const copied = syncAssets({
+      host: 'dev',
+      remote: ['C:', 'Assets', 'lib'].join(String.fromCharCode(92)),
+      local,
+      files: { 'scene/models': ['a.glb', 'missing.json'] },
+      exec,
+      log: () => {},
+    });
     assert.deepEqual(copied, ['scene/models/a.glb']);
     assert.equal(calls.filter((c) => c.startsWith('scp')).length, 1);
     assert.match(calls[1], /^scp -q -r dev:C:\/Assets\/lib\/scene\/models\/a\.glb /);
     const down = () => {
       throw Object.assign(new Error('Connection reset'), { status: 255 });
     };
-    assert.throws(() => syncAssets({ host: 'dev', remote: 'C:/lib', local, files: { x: ['y'] }, exec: down, log: () => {} }), /Connection reset/);
+    assert.throws(
+      () => syncAssets({ host: 'dev', remote: 'C:/lib', local, files: { x: ['y'] }, exec: down, log: () => {} }),
+      /Connection reset/,
+    );
   } finally {
     rmSync(local, { recursive: true, force: true });
   }

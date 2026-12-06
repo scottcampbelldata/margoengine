@@ -103,7 +103,9 @@ export function letterPanel(text: string, panel: LetteringPanel, options: Letter
   let condensed = 1;
   if (lineWidth > room) {
     if (options.fit === 'error')
-      throw new RangeError(`letterPanel '${text}' is ${lineWidth.toFixed(3)} m wide; the panel holds ${room.toFixed(3)} m`);
+      throw new RangeError(
+        `letterPanel '${text}' is ${lineWidth.toFixed(3)} m wide; the panel holds ${room.toFixed(3)} m`,
+      );
     condensed = room / lineWidth;
   }
   const laid = lineWidth * condensed,

@@ -13,12 +13,22 @@ import { existsSync, readdirSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { runQueue, runnerCodeStamp } from './queue.mjs';
 import { assetLibraryRoot } from '../../vite.config.mjs';
-import { activeBaselines, ensureSnapshot, machineTools, readBaseline, snapshotDrift, snapshotEnvironment } from './snapshot.mjs';
+import {
+  activeBaselines,
+  ensureSnapshot,
+  machineTools,
+  readBaseline,
+  snapshotDrift,
+  snapshotEnvironment,
+} from './snapshot.mjs';
 
 const { values } = parseArgs({ options: { queue: { type: 'string' }, 'follow-origin': { type: 'boolean' } } });
 const repo = resolve(import.meta.dirname, '../..');
 for (const name of ['MARGO_RENDERS', 'MARGO_SHOT_OUT'])
-  if (!process.env[name]) console.log(`${name} is not set: ${name === 'MARGO_RENDERS' ? 'film jobs stop' : 'shots go to test-results/shots'} (set it in %USERPROFILE%\\margo-runner-env.cmd)`);
+  if (!process.env[name])
+    console.log(
+      `${name} is not set: ${name === 'MARGO_RENDERS' ? 'film jobs stop' : 'shots go to test-results/shots'} (set it in %USERPROFILE%\\margo-runner-env.cmd)`,
+    );
 process.stdout.on('error', (error) => {
   if (error.code !== 'EPIPE') throw error;
 });
@@ -32,7 +42,12 @@ console.log(`${new Date().toISOString()} the render runner watches ${queue}`);
 // a move.
 let lastOrigin = 'origin not reached';
 const originMain = () => {
-  const head = spawnSync('git', ['ls-remote', 'origin', 'refs/heads/main'], { cwd: repo, encoding: 'utf8', timeout: 30_000, windowsHide: true });
+  const head = spawnSync('git', ['ls-remote', 'origin', 'refs/heads/main'], {
+    cwd: repo,
+    encoding: 'utf8',
+    timeout: 30_000,
+    windowsHide: true,
+  });
   if (head.status === 0 && head.stdout.trim()) lastOrigin = head.stdout.split(/\s/)[0];
   return lastOrigin;
 };
@@ -53,7 +68,8 @@ const snapshot = (sha) => {
   const baseline = baselineFor(sha),
     assets = baseline?.environment?.assets ?? {},
     // The files the page loads: the root its server serves (vite.config.mjs), for this snapshot and this environment.
-    environment = (dir) => snapshotEnvironment(dir, { tools: machineTools(), assets, assetRoot: assetLibraryRoot(process.env, dir) });
+    environment = (dir) =>
+      snapshotEnvironment(dir, { tools: machineTools(), assets, assetRoot: assetLibraryRoot(process.env, dir) });
   const dir = ensureSnapshot(sha, { repo, protect: activeBaselines(queue), environment, log: console.log });
   const now = environment(dir),
     drift = snapshotDrift(dir, now, baseline?.environment ?? null);
@@ -61,7 +77,10 @@ const snapshot = (sha) => {
   return { dir, environment: now };
 };
 // The film cache (bakes the page reads at /film-cache/) stays in this checkout's folder unless set: the same for every snapshot.
-const env = { ...process.env, MARGO_FILM_CACHE: process.env.MARGO_FILM_CACHE ?? join(repo, 'test-results', 'film-cache') };
+const env = {
+  ...process.env,
+  MARGO_FILM_CACHE: process.env.MARGO_FILM_CACHE ?? join(repo, 'test-results', 'film-cache'),
+};
 if ((await runQueue({ queue, repo, watch: true, codeStamp, snapshot, env })) === undefined) {
   console.log(`another runner already serves ${queue}; this one stops`);
   process.exitCode = 3;

@@ -55,7 +55,8 @@ export function diskTree(root) {
     root,
     commit: undefined,
     kind: (path) => (existsSync(full(path)) ? kindOf(statSync(full(path))) : undefined),
-    list: (path) => readdirSync(full(path), { withFileTypes: true }).map((entry) => ({ name: entry.name, kind: kindOf(entry) })),
+    list: (path) =>
+      readdirSync(full(path), { withFileTypes: true }).map((entry) => ({ name: entry.name, kind: kindOf(entry) })),
     read: (path) => readFileSync(full(path)),
     prefetch() {},
   };
@@ -141,7 +142,9 @@ export const treeOf = (root) => (typeof root === 'string' ? diskTree(root) : roo
 export function workspaceManifests(root) {
   const tree = treeOf(root),
     manifests = new Map();
-  const dirs = JSON.parse(tree.read('package.json').toString('utf8')).workspaces.filter((dir) => dir.startsWith('packages/'));
+  const dirs = JSON.parse(tree.read('package.json').toString('utf8')).workspaces.filter((dir) =>
+    dir.startsWith('packages/'),
+  );
   tree.prefetch(dirs.map((dir) => `${dir}/package.json`));
   for (const dir of dirs)
     manifests.set(dir.slice('packages/'.length), JSON.parse(tree.read(`${dir}/package.json`).toString('utf8')));
@@ -210,7 +213,10 @@ function tsconfigChain(tree, dir) {
   const chain = [];
   for (let path = `packages/${dir}/tsconfig.json`; isFile(tree, path) && !chain.includes(path); ) {
     chain.push(path);
-    const extended = tree.read(path).toString('utf8').match(/"extends"\s*:\s*"(\.{1,2}\/[^"]+)"/)?.[1];
+    const extended = tree
+      .read(path)
+      .toString('utf8')
+      .match(/"extends"\s*:\s*"(\.{1,2}\/[^"]+)"/)?.[1];
     const next = extended && inRepository(posix.normalize(posix.join(posix.dirname(path), extended)));
     if (!next) break;
     path = next.endsWith('.json') ? next : `${next}.json`;

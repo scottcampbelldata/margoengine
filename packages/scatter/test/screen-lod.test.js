@@ -27,6 +27,12 @@ test('screen rings: the candidate kernel (WebGL2 route) and ScatterTiles carry t
 });
 
 test('screen rings: lodSize and lodPixels are validated', () => {
-  for (const bad of [{ lodSize: [0.3, 0.1] }, { lodSize: [0, 1] }, { lodSize: [1] }, { lodPixels: 0 }, { lodPixels: 65 }])
+  for (const bad of [
+    { lodSize: [0.3, 0.1] },
+    { lodSize: [0, 1] },
+    { lodSize: [1] },
+    { lodPixels: 0 },
+    { lodPixels: 65 },
+  ])
     assert.throws(() => new Scatter(box(), bad), /lodSize/);
 });

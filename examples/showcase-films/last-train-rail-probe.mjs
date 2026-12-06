@@ -36,8 +36,12 @@ export function probeRailBake(bake, couplers, samples = 24) {
       consist.at(t);
       consist.vehicles.forEach((v, c) => {
         const at = `run ${i} t ${t.toFixed(2)} car ${c}`;
-        const values = [v.body.position, v.body.quaternion, ...v.bogies.flatMap((b) => [b.local.position, b.local.quaternion]),
-          ...v.wheelsets.flat().flatMap((w) => [w.local.position, w.local.quaternion])].flatMap((a) => [...a]);
+        const values = [
+          v.body.position,
+          v.body.quaternion,
+          ...v.bogies.flatMap((b) => [b.local.position, b.local.quaternion]),
+          ...v.wheelsets.flat().flatMap((w) => [w.local.position, w.local.quaternion]),
+        ].flatMap((a) => [...a]);
         if (!values.every(Number.isFinite)) return failures.push(`${at}: a pose is not finite`);
         v.bogies.forEach((b, j) => {
           const world = add(v.body.position, v.body.quaternion, b.local.position);
@@ -47,14 +51,16 @@ export function probeRailBake(bake, couplers, samples = 24) {
           v.wheelsets[j].forEach((w, a) => {
             const radius = bake.cars[c].bogies[j].axles[a].wheelRadius;
             const lift = w.local.position[1];
-            if (Math.abs(lift - radius) > PROBE_LIMITS.axle) failures.push(`${at} bogie ${j} axle ${a}: axle ${lift.toFixed(3)} m up, wheel radius ${radius}`);
+            if (Math.abs(lift - radius) > PROBE_LIMITS.axle)
+              failures.push(`${at} bogie ${j} axle ${a}: axle ${lift.toFixed(3)} m up, wheel radius ${radius}`);
           });
         });
         poses++;
       });
       for (const { front, rear, restDistance } of couplers) {
         const gap = consist.vehicles[front].distance - consist.vehicles[rear].distance - restDistance;
-        if (Math.abs(gap) > PROBE_LIMITS.coupler) failures.push(`run ${i} t ${t.toFixed(2)} coupler ${front}-${rear}: ${gap.toFixed(3)} m off rest`);
+        if (Math.abs(gap) > PROBE_LIMITS.coupler)
+          failures.push(`run ${i} t ${t.toFixed(2)} coupler ${front}-${rear}: ${gap.toFixed(3)} m off rest`);
       }
     }
   });

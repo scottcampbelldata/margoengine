@@ -62,14 +62,17 @@ export function phoneSettings(seconds, maxBytes = 30e6) {
     audioKbps = totalKbps >= 1000 ? 96 : 48,
     videoKbps = Math.floor(totalKbps - audioKbps);
   if (videoKbps < 100) throw new RangeError(`${seconds} s cannot fit ${maxBytes} bytes with a watchable picture`);
-  return videoKbps >= 800 ? { width: 1280, height: 720, videoKbps, audioKbps } : { width: 854, height: 480, videoKbps, audioKbps };
+  return videoKbps >= 800
+    ? { width: 1280, height: 720, videoKbps, audioKbps }
+    : { width: 854, height: 480, videoKbps, audioKbps };
 }
 
 const ffmpegPath = () => process.env.MARGO_FFMPEG || 'ffmpeg';
 const ffprobePath = () => join(dirname(ffmpegPath()), basename(ffmpegPath()).replace(/ffmpeg/i, 'ffprobe'));
 /** The null device a measuring pass writes to: ffmpeg 9 on Windows refused `-` there ("Error opening output file -"). */
 export const nullOutput = (platform = process.platform) => (platform === 'win32' ? 'NUL' : '/dev/null');
-const ff = (args, cwd) => execFileSync(ffmpegPath(), ['-v', 'error', '-y', ...args], { cwd, maxBuffer: 1 << 26, timeout: 4 * 3600_000 });
+const ff = (args, cwd) =>
+  execFileSync(ffmpegPath(), ['-v', 'error', '-y', ...args], { cwd, maxBuffer: 1 << 26, timeout: 4 * 3600_000 });
 const probeSeconds = (file) => {
   return Number(
     execFileSync(ffprobePath(), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file])
@@ -83,7 +86,10 @@ const probeSeconds = (file) => {
  * clearer than ffmpeg's "No such file or directory" from inside a filter graph.
  */
 export function requireInput(path, what) {
-  if (!existsSync(path)) throw Object.assign(new Error(`input missing: no ${what} at ${path} (did the step that makes it fail?)`), { code: 'INPUT_MISSING' });
+  if (!existsSync(path))
+    throw Object.assign(new Error(`input missing: no ${what} at ${path} (did the step that makes it fail?)`), {
+      code: 'INPUT_MISSING',
+    });
 }
 
 /**
@@ -102,7 +108,17 @@ export function writeSheet(edit, cut, out, { columns = 10, width = 320 } = {}) {
   const frames = spanMiddles(edit),
     rows = Math.ceil(frames.length / columns),
     select = frames.map((f) => `eq(n\\,${f})`).join('+');
-  ff(['-i', cut, '-vf', `select='${select}',scale=${width}:-2,tile=${columns}x${rows}`, '-frames:v', '1', '-fps_mode', 'passthrough', out]);
+  ff([
+    '-i',
+    cut,
+    '-vf',
+    `select='${select}',scale=${width}:-2,tile=${columns}x${rows}`,
+    '-frames:v',
+    '1',
+    '-fps_mode',
+    'passthrough',
+    out,
+  ]);
   return frames.length;
 }
 
@@ -114,15 +130,37 @@ export function writeDarkest(frames, out, { count = 5, gap = 2, fps = 24 } = {})
   try {
     // The measures go to yavg.txt in the work folder, named relative to it: a drive letter's colon would need two levels
     // of filtergraph escaping (ffmpeg read `C\:/...` as an option name).
-    ff(['-framerate', String(fps), '-i', resolve(frames, 'frames', 'frame_%04d.png'), '-vf',
-      'scale=192:-2,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=yavg.txt', '-f', 'null', nullOutput()], work);
+    ff(
+      [
+        '-framerate',
+        String(fps),
+        '-i',
+        resolve(frames, 'frames', 'frame_%04d.png'),
+        '-vf',
+        'scale=192:-2,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=yavg.txt',
+        '-f',
+        'null',
+        nullOutput(),
+      ],
+      work,
+    );
     const stats = join(work, 'yavg.txt');
     const lumas = [...readFileSync(stats, 'utf8').matchAll(/YAVG=([\d.]+)/g)].map((m) => Number(m[1]));
     const picked = darkestFrames(lumas, { count, gap: Math.round(gap * fps) });
     const inputs = picked.flatMap((p) => ['-i', join(frames, 'frames', frameName(p.frame))]);
     const scaled = picked.map((_, i) => `[${i}:v]scale=640:-2[t${i}]`).join(';');
-    ff([...inputs, '-filter_complex', `${scaled};${picked.map((_, i) => `[t${i}]`).join('')}hstack=inputs=${picked.length}`, '-frames:v', '1', out]);
-    const text = picked.map((p) => `frame ${p.frame} at ${timecode(p.frame, fps)}, mean luma ${p.luma.toFixed(1)} of 255`).join('\n') + '\n';
+    ff([
+      ...inputs,
+      '-filter_complex',
+      `${scaled};${picked.map((_, i) => `[t${i}]`).join('')}hstack=inputs=${picked.length}`,
+      '-frames:v',
+      '1',
+      out,
+    ]);
+    const text =
+      picked
+        .map((p) => `frame ${p.frame} at ${timecode(p.frame, fps)}, mean luma ${p.luma.toFixed(1)} of 255`)
+        .join('\n') + '\n';
     writeFileSync(out.replace(/\.png$/i, '') + '.txt', text);
     return picked;
   } finally {
@@ -137,11 +175,40 @@ export function writePhone(cut, out, { maxBytes = 30e6 } = {}) {
   const settings = phoneSettings(probeSeconds(cut), maxBytes),
     work = mkdtempSync(join(tmpdir(), 'margo-phone-')),
     log = join(work, 'pass');
-  const video = ['-i', cut, '-vf', `scale=${settings.width}:${settings.height}`, '-c:v', 'libx264', '-preset', 'slow', '-b:v', `${settings.videoKbps}k`, '-passlogfile', log];
+  const video = [
+    '-i',
+    cut,
+    '-vf',
+    `scale=${settings.width}:${settings.height}`,
+    '-c:v',
+    'libx264',
+    '-preset',
+    'slow',
+    '-b:v',
+    `${settings.videoKbps}k`,
+    '-passlogfile',
+    log,
+  ];
   try {
     ff([...video, '-pass', '1', '-an', '-f', 'mp4', nullOutput()]);
-    ff([...video, '-pass', '2', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', `${settings.audioKbps}k`,
-      '-map_metadata', '-1', '-map_chapters', '-1', '-movflags', '+faststart', out]);
+    ff([
+      ...video,
+      '-pass',
+      '2',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      '-b:a',
+      `${settings.audioKbps}k`,
+      '-map_metadata',
+      '-1',
+      '-map_chapters',
+      '-1',
+      '-movflags',
+      '+faststart',
+      out,
+    ]);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -168,8 +235,19 @@ export async function writeVerifiedPhone(cut, out, options) {
     rmSync(receipt, { force: true });
   });
   const { signature, footageSha256, ...evidence } = source;
-  writeFileSync(receipt, JSON.stringify(sealFootage({ ...evidence, derivative: 'phone',
-    masterSha256: footageSha256, footageSha256: await footageDigest(out) }), null, 2) + '\n');
+  writeFileSync(
+    receipt,
+    JSON.stringify(
+      sealFootage({
+        ...evidence,
+        derivative: 'phone',
+        masterSha256: footageSha256,
+        footageSha256: await footageDigest(out),
+      }),
+      null,
+      2,
+    ) + '\n',
+  );
   await verifiedDelivery(out);
   return settings;
 }
@@ -177,17 +255,33 @@ export async function writeVerifiedPhone(cut, out, options) {
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { out: { type: 'string' }, columns: { type: 'string' }, count: { type: 'string' }, gap: { type: 'string' }, fps: { type: 'string' }, 'max-mb': { type: 'string' } },
+    options: {
+      out: { type: 'string' },
+      columns: { type: 'string' },
+      count: { type: 'string' },
+      gap: { type: 'string' },
+      fps: { type: 'string' },
+      'max-mb': { type: 'string' },
+    },
   });
   const [command, a, b] = positionals;
   if (!values.out || !['sheet', 'darkest', 'phone'].includes(command) || !a || (command === 'sheet' && !b)) {
-    console.error('usage: node tools/shot/review.mjs sheet <edit.json> <cut.mp4> --out <png> | darkest <frames folder> --out <png> | phone <cut.mp4> --out <mp4>');
+    console.error(
+      'usage: node tools/shot/review.mjs sheet <edit.json> <cut.mp4> --out <png> | darkest <frames folder> --out <png> | phone <cut.mp4> --out <mp4>',
+    );
     return 2;
   }
   const out = resolve(values.out);
-  if (command === 'sheet') console.log(`${writeSheet(JSON.parse(readFileSync(a, 'utf8')), resolve(b), out, { columns: Number(values.columns ?? 10) })} spans -> ${out}`);
+  if (command === 'sheet')
+    console.log(
+      `${writeSheet(JSON.parse(readFileSync(a, 'utf8')), resolve(b), out, { columns: Number(values.columns ?? 10) })} spans -> ${out}`,
+    );
   if (command === 'darkest')
-    for (const p of writeDarkest(resolve(a), out, { count: Number(values.count ?? 5), gap: Number(values.gap ?? 2), fps: Number(values.fps ?? 24) }))
+    for (const p of writeDarkest(resolve(a), out, {
+      count: Number(values.count ?? 5),
+      gap: Number(values.gap ?? 2),
+      fps: Number(values.fps ?? 24),
+    }))
       console.log(`frame ${p.frame} at ${timecode(p.frame, Number(values.fps ?? 24))}, mean luma ${p.luma.toFixed(1)}`);
   if (command === 'phone') {
     const r = await writeVerifiedPhone(resolve(a), out, { maxBytes: Number(values['max-mb'] ?? 30) * 1e6 });

@@ -29,8 +29,14 @@ const legsOf = (f) =>
   }));
 
 test('the travel bone is the root bone on a root-keyed walk and the hips on a hips-keyed one', async (t) => {
-  const cc = await animatorRun(animatorDocument(BIPED, { Walk: rootKeyed() }), { initial: 'walk', states: { walk: 'Walk' } }),
-    mixamo = await animatorRun(animatorDocument(BIPED, { Walk: bipedWalk() }), { initial: 'walk', states: { walk: 'Walk' } }),
+  const cc = await animatorRun(animatorDocument(BIPED, { Walk: rootKeyed() }), {
+      initial: 'walk',
+      states: { walk: 'Walk' },
+    }),
+    mixamo = await animatorRun(animatorDocument(BIPED, { Walk: bipedWalk() }), {
+      initial: 'walk',
+      states: { walk: 'Walk' },
+    }),
     still = await animatorRun(
       animatorDocument(BIPED, { Stand: { duration: 1, tracks: { 'Hips.translation': () => [0, 1, 0] } } }),
       { initial: 'stand', states: { stand: 'Stand' } },
@@ -43,7 +49,10 @@ test('the travel bone is the root bone on a root-keyed walk and the hips on a hi
 });
 
 test('root motion with no joint keeps a root-keyed walk in place through the whole clip and moves the character', async (t) => {
-  const f = await animatorRun(animatorDocument(BIPED, { Walk: rootKeyed() }), { initial: 'walk', states: { walk: 'Walk' } });
+  const f = await animatorRun(animatorDocument(BIPED, { Walk: rootKeyed() }), {
+    initial: 'walk',
+    states: { walk: 'Walk' },
+  });
   t.after(() => f.release());
   const motion = addRootMotion(f.animator);
   let moved = 0;
@@ -58,7 +67,10 @@ test('root motion with no joint keeps a root-keyed walk in place through the who
 });
 
 test('warping with no speed joint measures a root-keyed walk at its real speed', async (t) => {
-  const f = await animatorRun(animatorDocument(BIPED, { Walk: rootKeyed() }), { initial: 'walk', states: { walk: 'Walk' } });
+  const f = await animatorRun(animatorDocument(BIPED, { Walk: rootKeyed() }), {
+    initial: 'walk',
+    states: { walk: 'Walk' },
+  });
   t.after(() => f.release());
   const warp = addWarping(f.animator, { pelvis: f.index.get('Hips'), legs: legsOf(f), velocity: [0, 0, 1.3] });
   f.step(1 / 60, 30);

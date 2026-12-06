@@ -52,7 +52,9 @@ export function missingInputs(root, paths) {
 /** Every film source's library paths, keyed by path, with the films that name each. */
 export function filmInputs(folder = dirname(fileURLToPath(import.meta.url))) {
   const all = new Map();
-  for (const name of readdirSync(folder).filter((n) => n.endsWith('.js')).sort())
+  for (const name of readdirSync(folder)
+    .filter((n) => n.endsWith('.js'))
+    .sort())
     for (const p of libraryPaths(readFileSync(join(folder, name), 'utf8'))) {
       const entry = all.get(p.path) ?? { ...p, films: [] };
       entry.films.push(name);

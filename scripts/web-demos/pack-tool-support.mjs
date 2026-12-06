@@ -29,7 +29,8 @@ export async function pinnedPython(checkout, revision, missing) {
 /** Make `@margoengine/<package>[/<entry>]` imports resolve to the built packages of `checkout`. */
 export function resolveMargoPackages(checkout) {
   const { registerHooks } = nodeModule;
-  if (typeof registerHooks !== 'function') throw new Error('This tool needs Node 22.15 or newer (module.registerHooks).');
+  if (typeof registerHooks !== 'function')
+    throw new Error('This tool needs Node 22.15 or newer (module.registerHooks).');
   registerHooks({
     resolve(specifier, context, next) {
       if (!specifier.startsWith('@margoengine/')) return next(specifier, context);
@@ -38,7 +39,10 @@ export function resolveMargoPackages(checkout) {
       const manifest = JSON.parse(readFileSync(resolve(folder, 'package.json'), 'utf8'));
       const entry = manifest.exports[pieces.length ? './' + pieces.join('/') : '.'];
       if (!entry) throw new Error(`${specifier} is not exported by packages/${name}.`);
-      return { url: pathToFileURL(resolve(folder, typeof entry === 'string' ? entry : entry.import)).href, shortCircuit: true };
+      return {
+        url: pathToFileURL(resolve(folder, typeof entry === 'string' ? entry : entry.import)).href,
+        shortCircuit: true,
+      };
     },
   });
 }

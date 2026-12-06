@@ -28,7 +28,14 @@ function rig(tints) {
       resolution: 8,
       levels: 2,
       size: [32, 32],
-      layers: tints.map((tint) => ({ height: [-10, 10], slope: [0, 1], scale: 1, bump: 0.3, tint: typeof tint === 'string' ? true : tint, tintDetail: tint === 'detail' })),
+      layers: tints.map((tint) => ({
+        height: [-10, 10],
+        slope: [0, 1],
+        scale: 1,
+        bump: 0.3,
+        tint: typeof tint === 'string' ? true : tint,
+        tintDetail: tint === 'detail',
+      })),
       textures: (device) => ({
         heightmap: device.createTexture({ size: [4, 4, 1], format: 'r32float', usage: 7 }),
         layers: texture(device, 'rgba8unorm', tints.length),
@@ -77,5 +84,8 @@ test("a stream's finest ring samples every height texel (KB-TERRAIN-STREAMCELL1)
   // 0.5 m tiles drew on the terrain's default 1 m cells, every other height skipped.
   assert.equal(new TerrainStream(engine, { ...base, tileSize: 512, tileTexels: 1024 }).terrain.options.cellSize, 0.5);
   assert.equal(new TerrainStream(engine, { ...base, tileSize: 512, tileTexels: 128 }).terrain.options.cellSize, 1);
-  assert.equal(new TerrainStream(engine, { ...base, tileSize: 512, tileTexels: 1024, cellSize: 2 }).terrain.options.cellSize, 2);
+  assert.equal(
+    new TerrainStream(engine, { ...base, tileSize: 512, tileTexels: 1024, cellSize: 2 }).terrain.options.cellSize,
+    2,
+  );
 });

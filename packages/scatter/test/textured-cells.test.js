@@ -26,7 +26,10 @@ test('lodBand: whole up to the pixel threshold, imposter past the band, linear b
 test('PlacementCells bins every copy once, in placement order within a cell, with its height and scale range', () => {
   const cells = new PlacementCells(grid((i) => 1 + (i % 3)));
   assert.equal(cells.copies.length, 400);
-  assert.deepEqual([...cells.copies].sort((a, b) => a - b), Array.from({ length: 400 }, (_, i) => i));
+  assert.deepEqual(
+    [...cells.copies].sort((a, b) => a - b),
+    Array.from({ length: 400 }, (_, i) => i),
+  );
   assert.ok(cells.nx * cells.nz >= 25 && cells.nx <= 256 && cells.nz <= 256);
   for (let c = 0; c < cells.nx * cells.nz; c++)
     for (let k = cells.start[c]; k < cells.start[c + 1]; k++) {
@@ -60,7 +63,8 @@ test('near cells hold every copy that is not past its band, and the slots count 
   }
   // Whole within 15.625 m of the eye (1.5 m up): copies on the 2 m lattice within sqrt(15.625^2 - 1.5^2) = 15.55 m.
   let closed = 0;
-  for (let i = 0; i < 400; i++) if (Math.hypot((i % 20) * 2 - 19, Math.floor(i / 20) * 2 - 19) <= Math.sqrt(15.625 ** 2 - 2.25)) closed++;
+  for (let i = 0; i < 400; i++)
+    if (Math.hypot((i % 20) * 2 - 19, Math.floor(i / 20) * 2 - 19) <= Math.sqrt(15.625 ** 2 - 2.25)) closed++;
   assert.equal(whole, closed);
   assert.ok(fade > 0 && far > 0 && whole + fade + far === 400);
   assert.ok(inside.size < 400);

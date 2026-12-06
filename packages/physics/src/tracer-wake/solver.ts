@@ -63,7 +63,10 @@ export class SwimVortexWake implements Solver<SwimVortexWakeParams>, FlowField {
   private readonly induced: [number, number] = [0, 0];
   private readonly ambient: FlowSample = { velocity: [0, 0, 0], density: 1025, temperature: 288 };
 
-  constructor(readonly id = 'swimVortexWake', private readonly field: FieldDescriptor = SWIM_WAKE_FIELD) {}
+  constructor(
+    readonly id = 'swimVortexWake',
+    private readonly field: FieldDescriptor = SWIM_WAKE_FIELD,
+  ) {}
 
   get cell(): Cell {
     return this.host?.cell ?? STILL_CELL;
@@ -75,15 +78,42 @@ export class SwimVortexWake implements Solver<SwimVortexWakeParams>, FlowField {
   }
 
   init(host: SolverHost, params: SwimVortexWakeParams): void {
-    if (this.host) throw new MargoError('state', 'The wake already belongs to a world. Create a new SwimVortexWake for another world.');
-    const { swim, body = 0, coreRatio, water, density = 1025, viscosity = 1e-6, capacity = 32,
-      cellSize = 4096, rate = 0 } = params ?? {};
-    if (!swim || !Number.isSafeInteger(body) || body < 0 ||
-      !swim.describe().fields.some(({ access, field }) => access === 'write' && field.name === this.field.name))
+    if (this.host)
+      throw new MargoError(
+        'state',
+        'The wake already belongs to a world. Create a new SwimVortexWake for another world.',
+      );
+    const {
+      swim,
+      body = 0,
+      coreRatio,
+      water,
+      density = 1025,
+      viscosity = 1e-6,
+      capacity = 32,
+      cellSize = 4096,
+      rate = 0,
+    } = params ?? {};
+    if (
+      !swim ||
+      !Number.isSafeInteger(body) ||
+      body < 0 ||
+      !swim.describe().fields.some(({ access, field }) => access === 'write' && field.name === this.field.name)
+    )
       throw wakeError('Give the tail wake a SwimSolver already in the world and a valid swimmer body row.');
-    if (!(coreRatio >= 0.125 && coreRatio <= 1 && density > 0 && Number.isFinite(density) &&
-      viscosity > 0 && Number.isFinite(viscosity)))
-      throw wakeError('Use a Gaussian wake core ratio from 0.125 to 1 and finite positive water density and viscosity.');
+    if (
+      !(
+        coreRatio >= 0.125 &&
+        coreRatio <= 1 &&
+        density > 0 &&
+        Number.isFinite(density) &&
+        viscosity > 0 &&
+        Number.isFinite(viscosity)
+      )
+    )
+      throw wakeError(
+        'Use a Gaussian wake core ratio from 0.125 to 1 and finite positive water density and viscosity.',
+      );
     if (!Number.isSafeInteger(capacity) || capacity < 1 || capacity > 256 || !isRateLevel(rate))
       throw wakeError('Supply a whole ring capacity from 1 to 256 and the same clock level as the swimmer.');
     if (!(cellSize > 0 && Number.isFinite(cellSize)))
@@ -100,7 +130,8 @@ export class SwimVortexWake implements Solver<SwimVortexWakeParams>, FlowField {
   }
 
   private accepted(): Float64Array {
-    if (!this.host || !this.state) throw wakeError('Add the tail wake to a PhysicsWorld before reading or stepping it.');
+    if (!this.host || !this.state)
+      throw wakeError('Add the tail wake to a PhysicsWorld before reading or stepping it.');
     return regionWords(this.host.memory, this.state) as Float64Array;
   }
 
@@ -112,8 +143,12 @@ export class SwimVortexWake implements Solver<SwimVortexWakeParams>, FlowField {
       const [wx, wy, wz] = water.cell;
       const span = this.params!.cellSize;
       const sample = water.sample(x + (cx - wx) * span, y + (cy - wy) * span, z + (cz - wz) * span, t, out);
-      if (!sample?.velocity ||
-        ![sample.velocity[0], sample.velocity[1], sample.velocity[2], sample.density, sample.temperature].every(Number.isFinite))
+      if (
+        !sample?.velocity ||
+        ![sample.velocity[0], sample.velocity[1], sample.velocity[2], sample.density, sample.temperature].every(
+          Number.isFinite,
+        )
+      )
         throw wakeError('Return finite velocity, density and temperature from the ambient water flow.');
       return sample;
     }
@@ -132,9 +167,18 @@ export class SwimVortexWake implements Solver<SwimVortexWakeParams>, FlowField {
     const packet = inputs.get(this.field.name);
     const region = packet?.region;
     const offset = 2 * SWIM_WAKE_WORDS * body;
-    if (!packet || !region || packet.tick !== tick || region.type !== 'f64' || region.layout !== SWIM_WAKE_LAYOUT ||
-      region.byteLength % (2 * SWIM_WAKE_WORDS * 8) !== 0 || region.byteLength < 8 * (offset + 2 * SWIM_WAKE_WORDS))
-      throw wakeError('Connect the active swimmer wake and stagger the swimmer before its vortex receiver at the same rate.');
+    if (
+      !packet ||
+      !region ||
+      packet.tick !== tick ||
+      region.type !== 'f64' ||
+      region.layout !== SWIM_WAKE_LAYOUT ||
+      region.byteLength % (2 * SWIM_WAKE_WORDS * 8) !== 0 ||
+      region.byteLength < 8 * (offset + 2 * SWIM_WAKE_WORDS)
+    )
+      throw wakeError(
+        'Connect the active swimmer wake and stagger the swimmer before its vortex receiver at the same rate.',
+      );
     const rows = regionWords(region.memory ?? this.host!.memory, region) as Float64Array;
     const row = rows.subarray(offset, offset + SWIM_WAKE_WORDS);
     if (!row.every(Number.isFinite) || row[7]! < 0 || row[7]! > 1)
@@ -145,8 +189,12 @@ export class SwimVortexWake implements Solver<SwimVortexWakeParams>, FlowField {
     const count = next[0]!;
     for (let ring = 0; ring < count; ring++) {
       const at = HEADER + RING * ring;
-      const rx = next[at]!, ry = next[at + 1]!, rz = next[at + 2]!;
-      const vx = next[at + 3]!, vy = next[at + 4]!, vz = next[at + 5]!;
+      const rx = next[at]!,
+        ry = next[at + 1]!,
+        rz = next[at + 2]!;
+      const vx = next[at + 3]!,
+        vy = next[at + 4]!,
+        vz = next[at + 5]!;
       const impulse = hypot(vx, vy, vz);
       const loop = next[at + 6]!;
       const oldCore = next[at + 7]!;
@@ -161,7 +209,7 @@ export class SwimVortexWake implements Solver<SwimVortexWakeParams>, FlowField {
     }
     // The water packet is already wet-weighted. Release one ring when the source enters the next half stroke.
     const previousPhase = next[2]!;
-    const cross = (phase < 0.5) !== (previousPhase < 0.5);
+    const cross = phase < 0.5 !== previousPhase < 0.5;
     const share = cross
       ? phase < previousPhase
         ? (1 - previousPhase) / (1 + phase - previousPhase)
@@ -177,7 +225,8 @@ export class SwimVortexWake implements Solver<SwimVortexWakeParams>, FlowField {
       const [cx, cy, cz] = cell;
       const [px, py, pz] = packet.cell;
       const core = radius! * coreRatio;
-      if (!(radius! > 0 && core * core > 0)) throw wakeError('Supply wakes with positive, representable loop and core radii.');
+      if (!(radius! > 0 && core * core > 0))
+        throw wakeError('Supply wakes with positive, representable loop and core radii.');
       if (count === capacity) for (let axis = 0; axis < 3; axis++) next[6 + axis]! += next[at + 3 + axis]!;
       next[at] = x! + (px - cx) * cellSize;
       next[at + 1] = y! + (py - cy) * cellSize;
@@ -220,12 +269,20 @@ export class SwimVortexWake implements Solver<SwimVortexWakeParams>, FlowField {
     const { density } = this.params!;
     for (let ring = 0; ring < state[0]!; ring++) {
       const at = HEADER + RING * ring;
-      const vx = state[at + 3]!, vy = state[at + 4]!, vz = state[at + 5]!;
+      const vx = state[at + 3]!,
+        vy = state[at + 4]!,
+        vz = state[at + 5]!;
       const impulse = hypot(vx, vy, vz);
-      const nx = vx / impulse, ny = vy / impulse, nz = vz / impulse;
-      const dx = x - state[at]!, dy = y - state[at + 1]!, dz = z - state[at + 2]!;
+      const nx = vx / impulse,
+        ny = vy / impulse,
+        nz = vz / impulse;
+      const dx = x - state[at]!,
+        dy = y - state[at + 1]!,
+        dz = z - state[at + 2]!;
       const axial = nx * dx + ny * dy + nz * dz;
-      const rx = dx - nx * axial, ry = dy - ny * axial, rz = dz - nz * axial;
+      const rx = dx - nx * axial,
+        ry = dy - ny * axial,
+        rz = dz - nz * axial;
       const radial = hypot(rx, ry, rz);
       const radius = state[at + 6]!;
       const circulation = impulse / (density * Math.PI * radius * radius);
@@ -237,7 +294,9 @@ export class SwimVortexWake implements Solver<SwimVortexWakeParams>, FlowField {
       out.velocity[2] += nz * along + rz * scale;
     }
     if (!out.velocity.every(Number.isFinite))
-      throw wakeError('Tail wake velocity exceeds numeric range. Use finite query positions and physical source values.');
+      throw wakeError(
+        'Tail wake velocity exceeds numeric range. Use finite query positions and physical source values.',
+      );
     return out;
   }
 

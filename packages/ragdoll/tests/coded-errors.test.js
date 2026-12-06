@@ -20,6 +20,9 @@ test('no ragdoll source throws a plain Error, TypeError or RangeError', () => {
 
 test('bad ragdoll input throws a MargoError that links its help entry', () => {
   for (const call of [() => addRagdollMotors({}), () => saveRagdollProfile({}), () => ragdollOptions(null, [])]) {
-    assert.throws(call, (error) => error.name === 'MargoError' && /margoengine\.com\/errors#ragdolls/.test(error.message));
+    assert.throws(
+      call,
+      (error) => error.name === 'MargoError' && /margoengine\.com\/errors#ragdolls/.test(error.message),
+    );
   }
 });

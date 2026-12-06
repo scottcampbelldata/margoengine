@@ -160,23 +160,38 @@ function within(stem: Scatter, stemMesh: Measure, part: Measure, extent: number)
  * @throws Error naming the scatter, instance and ring point that failed; MargoError `'state'` from `readScatter` when a
  * scatter has not drawn on a WebGPU device.
  */
-export async function verifyScatterContacts(engine: EngineKernel, { signal }: { signal?: AbortSignal } = {}): Promise<number> {
-  const scene = (engine as unknown as { scene?: { plugins?: ReadonlyMap<string, unknown>; meshes?: ReadonlyMap<number, SceneMesh> } })?.scene,
-    store = (engine as unknown as { store?: { hidden: ArrayLike<boolean | number>; parents?: ArrayLike<number> } })?.store;
-  if (!scene?.plugins || !scene.meshes || !store?.hidden) throw Error('No Margo scene for scatter contact verification');
+export async function verifyScatterContacts(
+  engine: EngineKernel,
+  { signal }: { signal?: AbortSignal } = {},
+): Promise<number> {
+  const scene = (
+      engine as unknown as {
+        scene?: { plugins?: ReadonlyMap<string, unknown>; meshes?: ReadonlyMap<number, SceneMesh> };
+      }
+    )?.scene,
+    store = (engine as unknown as { store?: { hidden: ArrayLike<boolean | number>; parents?: ArrayLike<number> } })
+      ?.store;
+  if (!scene?.plugins || !scene.meshes || !store?.hidden)
+    throw Error('No Margo scene for scatter contact verification');
   const terrain = terrains.get(engine),
     drawn: [string, Scatter][] = [];
   for (const [name, plugin] of scene.plugins)
     if (plugin instanceof Scatter) {
       const bound = bindings.get(plugin);
-      if (!isEngineRecord(bound) || bound!.engine !== engine) throw Error('A drawn scatter has no ground contact binding: ' + name);
+      if (!isEngineRecord(bound) || bound!.engine !== engine)
+        throw Error('A drawn scatter has no ground contact binding: ' + name);
       drawn.push([name, plugin]);
     }
   // Grounded scatters first, so an attached one finds its stem's passed instances.
   drawn.sort((a, b) => +!!bindings.get(a[1])!.on - +!!bindings.get(b[1])!.on);
   const passed = new Map<
       Scatter,
-      { rings: readonly ScatterReadRing[]; sizes: Measure[]; roots: Map<string, { ring: ScatterReadRing; at: number; size: Measure }>; extent: number }
+      {
+        rings: readonly ScatterReadRing[];
+        sizes: Measure[];
+        roots: Map<string, { ring: ScatterReadRing; at: number; size: Measure }>;
+        extent: number;
+      }
     >(),
     down = [0, -1, 0],
     origin = [0, 0, 0];
@@ -197,19 +212,30 @@ export async function verifyScatterContacts(engine: EngineKernel, { signal }: { 
         kept++;
         if (on) {
           const hit = stemOf ? stemOf.roots.get(m[o + 12] + ',' + m[o + 13] + ',' + m[o + 14]) : undefined;
-          if (!hit || !same(m.subarray(o, o + 16), hit.ring.transforms, hit.at) || !within(on, hit.size, sizes[r], stemOf!.extent))
+          if (
+            !hit ||
+            !same(m.subarray(o, o + 16), hit.ring.transforms, hit.at) ||
+            !within(on, hit.size, sizes[r], stemOf!.extent)
+          )
             throw Error('An attached scatter instance does not hang inside a drawn grounded stem: ' + at);
           continue;
         }
-        if (!terrain) throw Error('Unresolved ground contact for scatter ' + name + ': the scene has no contact terrain');
+        if (!terrain)
+          throw Error('Unresolved ground contact for scatter ' + name + ': the scene has no contact terrain');
         // Upright unless the scatter lays its instances along the ground (alignToGround): the tilt it declares is in
         // the read-back transform, which poses the ring exactly.
         const scale = Math.hypot(m[o + 4], m[o + 5], m[o + 6]);
-        if (!(scale > 0) || m[o + 5] <= 0 || (!tilts && (Math.abs(m[o + 4]) > 1e-4 * scale || Math.abs(m[o + 6]) > 1e-4 * scale)))
+        if (
+          !(scale > 0) ||
+          m[o + 5] <= 0 ||
+          (!tilts && (Math.abs(m[o + 4]) > 1e-4 * scale || Math.abs(m[o + 6]) > 1e-4 * scale))
+        )
           throw Error('A scatter instance is not upright: ' + at);
         const ring = scatter instanceof GrassScatter ? grassBladeRoots(scatter.grass, yaw[o / 16]) : sizes[r].ring;
         for (let k = 0; k < ring.length; k += 3) {
-          const x = ring[k], y = ring[k + 1], z = ring[k + 2];
+          const x = ring[k],
+            y = ring[k + 1],
+            z = ring[k + 2];
           for (let a = 0; a < 3; a++) origin[a] = m[o + a] * x + m[o + 4 + a] * y + m[o + 8 + a] * z + m[o + 12 + a];
           origin[1] += GROUND_EMBED_MAX;
           if (!terrain.witness(origin, down, GROUND_EMBED_MAX))
@@ -224,7 +250,11 @@ export async function verifyScatterContacts(engine: EngineKernel, { signal }: { 
       const roots = new Map<string, { ring: ScatterReadRing; at: number; size: Measure }>();
       for (const [r, ring] of rings.entries())
         for (let at = 0; at < ring.transforms.length; at += 16)
-          roots.set(ring.transforms[at + 12] + ',' + ring.transforms[at + 13] + ',' + ring.transforms[at + 14], { ring, at, size: sizes[r] });
+          roots.set(ring.transforms[at + 12] + ',' + ring.transforms[at + 13] + ',' + ring.transforms[at + 14], {
+            ring,
+            at,
+            size: sizes[r],
+          });
       // The stem's extent, from its own rings as measured with its readback; what hangs on it never widens it.
       passed.set(scatter, { rings, sizes, roots, extent: sizes.reduce((e, size) => Math.max(e, size.far), 0) });
     }
@@ -238,7 +268,8 @@ export async function verifyScatterContacts(engine: EngineKernel, { signal }: { 
     while (index >= 0 && !store.hidden[index]) index = store.parents?.[index] ?? -1;
     if (index >= 0) continue;
     const label = mesh.name ?? 'mesh ' + mesh.id;
-    if (!isEngineRecord(attached) || !mesh.geometry) throw Error('An attachment was not issued by its package: ' + label);
+    if (!isEngineRecord(attached) || !mesh.geometry)
+      throw Error('An attachment was not issued by its package: ' + label);
     const stem = passed.get(attached.scatter),
       found = stem?.rings.filter((r) => r.transforms.length),
       part = measure(mesh.geometry);
@@ -250,7 +281,9 @@ export async function verifyScatterContacts(engine: EngineKernel, { signal }: { 
         m = mesh.matrix;
       const outside = [0, 1, 2, 3, 4, 5].some((p) => {
         for (let c = 0; c < 8; c++) {
-          const x = box[c & 1 ? 3 : 0], y = box[c & 2 ? 4 : 1], z = box[c & 4 ? 5 : 2];
+          const x = box[c & 1 ? 3 : 0],
+            y = box[c & 2 ? 4 : 1],
+            z = box[c & 4 ? 5 : 2];
           let d = planes[p * 4 + 3];
           for (let a = 0; a < 3; a++) d += planes[p * 4 + a] * (m[a] * x + m[4 + a] * y + m[8 + a] * z + m[12 + a]);
           if (d >= 0) return false;
@@ -262,7 +295,8 @@ export async function verifyScatterContacts(engine: EngineKernel, { signal }: { 
     }
     if (found!.length !== 1 || found![0].transforms.length !== 16)
       throw Error('An attached mesh names a scatter of more than one drawn instance: ' + label);
-    if (!same(mesh.matrix, found![0].transforms)) throw Error('An attached mesh does not stand at its stem instance: ' + label);
+    if (!same(mesh.matrix, found![0].transforms))
+      throw Error('An attached mesh does not stand at its stem instance: ' + label);
     if (!within(attached.scatter, stem.sizes[stem.rings.indexOf(found![0])], part, stem.extent))
       throw Error('An attached mesh reaches outside its stem instance: ' + label);
     checked++;

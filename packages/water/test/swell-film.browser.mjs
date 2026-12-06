@@ -20,12 +20,14 @@ function changed(a, b) {
 }
 
 try {
-  const { cue, crestFrame, duration, windUntil, stationDistance, frequencies, interval } = await page.evaluate(async () => {
-    const { setupSwellFilm } = await import('/packages/water/test/swell-film.fixture.js');
-    window.swellFilm = await setupSwellFilm();
-    const { cue, crestFrame, duration, windUntil, stationDistance, frequencies, interval } = window.swellFilm;
-    return { cue, crestFrame, duration, windUntil, stationDistance, frequencies, interval };
-  });
+  const { cue, crestFrame, duration, windUntil, stationDistance, frequencies, interval } = await page.evaluate(
+    async () => {
+      const { setupSwellFilm } = await import('/packages/water/test/swell-film.fixture.js');
+      window.swellFilm = await setupSwellFilm();
+      const { cue, crestFrame, duration, windUntil, stationDistance, frequencies, interval } = window.swellFilm;
+      return { cue, crestFrame, duration, windUntil, stationDistance, frequencies, interval };
+    },
+  );
   async function sample(editFrame, options = {}) {
     const { image, ...state } = await page.evaluate((input) => window.swellFilm.sample(input), {
       editFrame,

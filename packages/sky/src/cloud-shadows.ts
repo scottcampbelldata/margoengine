@@ -83,7 +83,10 @@ export function volumetricCloudShadows(
       built = !!storm;
       builtScud = !!scud;
       const field = withStorm(cloudField, storm, scud)
-        .replace(/\bcloud(Remap|Altitude|DensityAt|LightDepth|Base|Storm[A-Za-z]*|Scud[A-Za-z]*)\b/g, `shadowFxCloud$1${at}`)
+        .replace(
+          /\bcloud(Remap|Altitude|DensityAt|LightDepth|Base|Storm[A-Za-z]*|Scud[A-Za-z]*)\b/g,
+          `shadowFxCloud$1${at}`,
+        )
         .replace(/\bClouds\b/g, `ShadowFxClouds${at}`);
       // Distance from p to the shell at height h along the unit direction s, for p inside it: the positive root of
       // |o + t s| = R + h, written without cancellation (as the clouds' own shell roots).

@@ -25,7 +25,8 @@ test('0-surface frame evidence exists only for a declared graphics-only frame, a
   const authority = {
     seal: (kind, value) => JSON.stringify([kind, value]),
     verify(kind, value, signature) {
-      if (JSON.stringify([kind, value]) !== signature) throw Error('Missing or invalid render account evidence for ' + kind);
+      if (JSON.stringify([kind, value]) !== signature)
+        throw Error('Missing or invalid render account evidence for ' + kind);
     },
   };
   const frame = { index: 0, sha256: 'a'.repeat(64), physicalSurfaces: 0 };
@@ -33,10 +34,25 @@ test('0-surface frame evidence exists only for a declared graphics-only frame, a
   const card = { ...frame, graphicsOnly: true, file: 'f0.png' };
   card.capture = frameEvidence(authority, 'src', card);
   verifyFrameEvidence(authority, new Set(['src']), card);
-  assert.throws(() => verifyFrameEvidence(authority, new Set(['src']), { ...card, graphicsOnly: undefined }), /Missing solver capture evidence/);
+  assert.throws(
+    () => verifyFrameEvidence(authority, new Set(['src']), { ...card, graphicsOnly: undefined }),
+    /Missing solver capture evidence/,
+  );
   const physical = { ...frame, physicalSurfaces: 3, file: 'f1.png' };
   physical.capture = frameEvidence(authority, 'src', physical);
-  assert.throws(() => verifyFrameEvidence(authority, new Set(['src']), { ...physical, graphicsOnly: true }), /invalid render account/);
-  const issues = validateShot({ format: 'margo-cutscene', version: 1, duration: 1, tracks: [], shot: { format: 'margo-shot', version: 1, id: 'x', graphicsOnly: 'yes' } });
-  assert.ok(issues.some((i) => i.path === 'shot.graphicsOnly'), JSON.stringify(issues));
+  assert.throws(
+    () => verifyFrameEvidence(authority, new Set(['src']), { ...physical, graphicsOnly: true }),
+    /invalid render account/,
+  );
+  const issues = validateShot({
+    format: 'margo-cutscene',
+    version: 1,
+    duration: 1,
+    tracks: [],
+    shot: { format: 'margo-shot', version: 1, id: 'x', graphicsOnly: 'yes' },
+  });
+  assert.ok(
+    issues.some((i) => i.path === 'shot.graphicsOnly'),
+    JSON.stringify(issues),
+  );
 });

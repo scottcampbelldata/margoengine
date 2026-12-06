@@ -108,7 +108,10 @@ try {
       assert.equal(latest.cells, 221);
       assert.equal(latest.faceConductances, 412);
       assert.equal(latest.pairedFaceConductances, 384);
-      assert.deepEqual(latest.workers.map(({ cells }) => cells), [55, 55, 55, 56]);
+      assert.deepEqual(
+        latest.workers.map(({ cells }) => cells),
+        [55, 55, 55, 56],
+      );
       assert.ok(latest.workers.every(({ initialActiveSprings }) => initialActiveSprings > 0));
       console.log('HYDRO-06 packaged groundwater conductance work', state.snapshot.hash, latest);
     } finally {

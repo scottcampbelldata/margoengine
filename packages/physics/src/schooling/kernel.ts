@@ -61,7 +61,10 @@ export interface SchoolKernelBuilds {
 export async function loadSchoolKernel(signal?: AbortSignal, threads = 1): Promise<SchoolKernelBuilds> {
   signal?.throwIfAborted();
   if (!(Number.isInteger(threads) && threads >= 1 && threads <= 8))
-    throw new MargoError('unsupported', 'School threads must be a whole number from 1 to 8 (got ' + threads + ').' + ERRORS);
+    throw new MargoError(
+      'unsupported',
+      'School threads must be a whole number from 1 to 8 (got ' + threads + ').' + ERRORS,
+    );
   if (threads > 1 && !canShareMemory())
     throw new MargoError(
       'unsupported',

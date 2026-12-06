@@ -48,7 +48,12 @@ test('a bed mesh patch update equals a full rebuild and rewrites only the one-ri
     first = mesh.geometry();
   // A heap 0.8 m high on three vertices, as a slide would push up.
   const at = (r, c) => r + (shape.rows + 1) * c;
-  for (const [r, c] of [[5, 7], [5, 8], [6, 7]]) elevations[at(r, c)] += 0.8;
+  for (const [r, c] of [
+    [5, 7],
+    [5, 8],
+    [6, 7],
+  ])
+    elevations[at(r, c)] += 0.8;
   const patch = mesh.update(bedSurface(shape, elevations));
   assert.equal(patch.changed, 3);
   assert.ok(patch.rewritten <= 3 * 9 && patch.rewritten >= 9);

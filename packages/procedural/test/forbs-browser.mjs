@@ -49,7 +49,8 @@ await runSuite(
         const { parts, counts, errors } = await page.evaluate(([s, o]) => window.check.make(s, o), [species, options]);
         assert.deepEqual(errors, [], species);
         assert.ok(parts.length >= 2, `${species}: ${parts}`);
-        for (const c of counts) assert.deepEqual(c, counts[0], `${species} parts keep the same instances: ${JSON.stringify(counts)}`);
+        for (const c of counts)
+          assert.deepEqual(c, counts[0], `${species} parts keep the same instances: ${JSON.stringify(counts)}`);
         assert.ok(counts[0].reduce((a, b) => a + b) > 20, `${species}: ${counts[0]} instances`);
         if (options) continue;
         const png = await page.locator('canvas').screenshot();

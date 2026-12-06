@@ -75,12 +75,9 @@ function skinOf(model: SkinnedModel, root: Mesh): RagdollSkin {
   const { doc } = model.asset,
     id = (doc.skins ?? []).findIndex((skin) => skin.joints.some((joint) => model.nodes[joint] === root));
   if (id < 0)
-    throw ragdollError(
-      "No skin of this model holds the ragdoll's root bone; pass the model the skeleton belongs to.",
-    );
+    throw ragdollError("No skin of this model holds the ragdoll's root bone; pass the model the skeleton belongs to.");
   const primitives = model.primitives.filter((p) => doc.nodes?.[p.nodeIndex]?.skin === id);
-  if (!primitives.length)
-    throw ragdollError('No mesh of this model uses the skin; there is nothing to fit shapes to.');
+  if (!primitives.length) throw ragdollError('No mesh of this model uses the skin; there is nothing to fit shapes to.');
   const { joints: ids, inverseBindMatrices } = doc.skins![id],
     sets = primitives.some((p) => p.definition.attributes?.JOINTS_1 !== undefined) ? 2 : 1,
     influences = sets * 4,

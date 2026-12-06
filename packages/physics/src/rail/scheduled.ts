@@ -92,13 +92,21 @@ export function makePlan(schedule: RailSchedule, distances: readonly number[], c
     const cars = members.sort((a, b) => distances[b]! - distances[a]!);
     const links = cars.slice(1).map((rear, k) => couplers.findIndex((c) => c.front === cars[k] && c.rear === rear));
     if (links.includes(-1) || links.length !== couplers.filter((c) => members.includes(c.front)).length)
-      throw new MargoError('state', 'In a scheduled train, couple each car only to the cars next to it along the train.');
+      throw new MargoError(
+        'state',
+        'In a scheduled train, couple each car only to the cars next to it along the train.',
+      );
     return { cars, couplers: links };
   });
   return { timetable, at, offsets, trains, findings: [], open: new Map(), share: new Float64Array(distances.length) };
 }
 
-function report(plan: Plan, key: string, bad: boolean, f: Omit<Open, 'run' | 'runStart' | 'until' | 'shortfall'>): void {
+function report(
+  plan: Plan,
+  key: string,
+  bad: boolean,
+  f: Omit<Open, 'run' | 'runStart' | 'until' | 'shortfall'>,
+): void {
   const open = plan.open.get(key);
   if (!bad) {
     if (open) plan.open.delete(key);
@@ -121,7 +129,8 @@ function railCapacity(car: Car, braking: boolean, distance: number): number {
   let force = 0;
   for (const a of car.axles) {
     const torque = braking ? a.brakeTorque : a.driveTorque;
-    if (a.pinionRadius === 0) force += torque / a.wheelRadius; // float division: torque to rim force
+    if (a.pinionRadius === 0)
+      force += torque / a.wheelRadius; // float division: torque to rim force
     else if (inRack(car, a, distance)) force += torque / a.pinionRadius; // float division: torque to tooth force
   }
   return force;
@@ -151,7 +160,13 @@ export function planSchedule(
     for (const i of train.cars) {
       const car = cars[i]!,
         d = s + offsets[i]!;
-      report(plan, `end:${i}`, d < 0 || d > car.track.length, { code: 'rail-track-end', time, car: i, required: d, available: car.track.length });
+      report(plan, `end:${i}`, d < 0 || d > car.track.length, {
+        code: 'rail-track-end',
+        time,
+        car: i,
+        required: d,
+        available: car.track.length,
+      });
     }
     // The force each car needs along the track (m a less gravity's pull down the grade), and the train's total.
     const need = train.cars.map((i) => {

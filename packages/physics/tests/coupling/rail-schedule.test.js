@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadRailBake, RAIL_EXAMPLE_CAR, RailRun, RailSolver, RailTimetable, railTrack, readRailSchedule } from '@margoengine/physics/rail';
+import {
+  loadRailBake,
+  RAIL_EXAMPLE_CAR,
+  RailRun,
+  RailSolver,
+  RailTimetable,
+  railTrack,
+  readRailSchedule,
+} from '@margoengine/physics/rail';
 import { PhysicsWorld } from '@margoengine/physics/world';
 
 const RATE = { num: 60, den: 1 };
@@ -8,7 +16,10 @@ const GRAVITY = [0, -9.80665, 0];
 const track = railTrack(Array.from({ length: 301 }, (_, i) => ({ centre: [0, 0, 2 * i] })));
 // A car with brakes strong enough that only the rail limits the stop (12 kN m on each of four 0.35 m wheels).
 const torques = (driveTorque, brakeTorque = 12000) => ({
-  bogies: RAIL_EXAMPLE_CAR.bogies.map((b) => ({ ...b, axles: b.axles.map((a) => ({ ...a, driveTorque, brakeTorque })) })),
+  bogies: RAIL_EXAMPLE_CAR.bogies.map((b) => ({
+    ...b,
+    axles: b.axles.map((a) => ({ ...a, driveTorque, brakeTorque })),
+  })),
 });
 const car = (distance, extra = {}) => ({ ...RAIL_EXAMPLE_CAR, ...torques(6000), track, distance, ...extra });
 // 15 m/s, then braking to a stand over 12 s: peak deceleration 1.5 * 15 / 12 = 1.875 m/s^2.
@@ -52,8 +63,17 @@ test('R-b: a schedule that runs a car past the end of its track is a rail-track-
   const findings = off.findings();
   assert.equal(findings[0]?.code, 'rail-track-end');
   assert.equal(findings[0].available, track.length);
-  assert.ok(findings[0].time > 2.6 && findings[0].time < 2.8 && findings[0].required > track.length);  return loadRailBake({ cars: [car(560)], timetable: new RailRun({ start: 0, from: 560, speed: 15 }), end: 4, rate: RATE }).then((bake) =>
-    assert.throws(() => bake.read(0, 1), /rail-track-end on car 0 at 2\.[67]\d\d s, at 6\d\d\.\d m on a 600\.0 m track/),
+  assert.ok(findings[0].time > 2.6 && findings[0].time < 2.8 && findings[0].required > track.length);
+  return loadRailBake({
+    cars: [car(560)],
+    timetable: new RailRun({ start: 0, from: 560, speed: 15 }),
+    end: 4,
+    rate: RATE,
+  }).then((bake) =>
+    assert.throws(
+      () => bake.read(0, 1),
+      /rail-track-end on car 0 at 2\.[67]\d\d s, at 6\d\d\.\d m on a 600\.0 m track/,
+    ),
   );
 });
 
@@ -75,44 +95,89 @@ test('R-b: couplers carry the traction to unpowered cars and a weak coupler is a
 });
 
 test('R-b: the per-run bake reads any time in any order, exact along the track, and refuses a schedule it cannot run', async () => {
-  const timetable = new RailTimetable([stop, new RailRun({ start: 20, from: 400, speed: 0, changes: [{ at: 21, over: 8, by: 8 }] })]);
-  const bake = await loadRailBake({ cars: [car(60), car(45)], couplers: [{ front: 0, rear: 1, restDistance: 15 }], timetable, end: 26 });
+  const timetable = new RailTimetable([
+    stop,
+    new RailRun({ start: 20, from: 400, speed: 0, changes: [{ at: 21, over: 8, by: 8 }] }),
+  ]);
+  const bake = await loadRailBake({
+    cars: [car(60), car(45)],
+    couplers: [{ front: 0, rear: 1, restDistance: 15 }],
+    timetable,
+    end: 26,
+  });
   const late = bake.read(1, 24.31);
   const early = bake.read(0, 5.017);
   assert.deepEqual(bake.read(1, 24.31), late);
   assert.equal(early.distance, timetable.distance(5.017));
   assert.equal(late.distance, timetable.distance(24.31) - 15);
   assert.equal(late.speed, timetable.speed(24.31));
-  const again = await loadRailBake({ cars: [car(60), car(45)], couplers: [{ front: 0, rear: 1, restDistance: 15 }], timetable, end: 26 });
+  const again = await loadRailBake({
+    cars: [car(60), car(45)],
+    couplers: [{ front: 0, rear: 1, restDistance: 15 }],
+    timetable,
+    end: 26,
+  });
   assert.deepEqual(again.read(0, 5.017), early);
   const wet = await loadRailBake({ cars: [car(60, { wetness: 1 })], timetable: stop, end: 14 });
-  assert.throws(() => wet.read(0, 1), (e) => e.code === 'failed' && e.findings.some((f) => f.code === 'rail-adhesion'));
+  assert.throws(
+    () => wet.read(0, 1),
+    (e) => e.code === 'failed' && e.findings.some((f) => f.code === 'rail-adhesion'),
+  );
 });
 
 test('R-c2: a rail bake is keyed by the track content, not its length: two surveys of one length bake apart', async () => {
   // Straight, and the same 600 m bent into a gentle S: one length, two tracks.
-  const bent = railTrack(Array.from({ length: 301 }, (_, i) => ({ centre: [i > 150 ? 0.5 : 0, 0, 0] })).map((p, i) => ({ centre: [p.centre[0] * Math.sin(i / 30), 0, 2 * i] })));
+  const bent = railTrack(
+    Array.from({ length: 301 }, (_, i) => ({ centre: [i > 150 ? 0.5 : 0, 0, 0] })).map((p, i) => ({
+      centre: [p.centre[0] * Math.sin(i / 30), 0, 2 * i],
+    })),
+  );
   assert.notEqual(bent.key, track.key);
-  assert.equal(railTrack(Array.from({ length: 301 }, (_, i) => ({ centre: [0, 0, 2 * i] }))).key, track.key, 'the same survey keys the same');
+  assert.equal(
+    railTrack(Array.from({ length: 301 }, (_, i) => ({ centre: [0, 0, 2 * i] }))).key,
+    track.key,
+    'the same survey keys the same',
+  );
   const cruise = new RailRun({ start: 0, from: 60, speed: 5 });
-  const bakeOn = async (t) => (await loadRailBake({ cars: [{ ...RAIL_EXAMPLE_CAR, track: t, distance: 60 }], timetable: cruise, end: 0.5 })).bake(0).key;
-  const shorter = railTrack(Array.from({ length: 301 }, (_, i) => ({ centre: [0, 0, 2 * i] })).map((p, i) => ({ centre: [p.centre[0], i === 150 ? 1e-9 : 0, p.centre[2]] })));
+  const bakeOn = async (t) =>
+    (await loadRailBake({ cars: [{ ...RAIL_EXAMPLE_CAR, track: t, distance: 60 }], timetable: cruise, end: 0.5 })).bake(
+      0,
+    ).key;
+  const shorter = railTrack(
+    Array.from({ length: 301 }, (_, i) => ({ centre: [0, 0, 2 * i] })).map((p, i) => ({
+      centre: [p.centre[0], i === 150 ? 1e-9 : 0, p.centre[2]],
+    })),
+  );
   assert.equal(Math.abs(shorter.length - track.length) < 1e-6, true, 'one length to the micrometre');
   assert.notEqual(await bakeOn(shorter), await bakeOn(track));
 });
 
 test('R-c2: a rail bake encodes to bytes and reads back bit for bit without simulating; a stale bake is refused', async () => {
-  const timetable = new RailTimetable([stop, new RailRun({ start: 20, from: 400, speed: 0, changes: [{ at: 21, over: 8, by: 8 }] })]);
+  const timetable = new RailTimetable([
+    stop,
+    new RailRun({ start: 20, from: 400, speed: 0, changes: [{ at: 21, over: 8, by: 8 }] }),
+  ]);
   const options = { cars: [car(60), car(45)], couplers: [{ front: 0, rear: 1, restDistance: 15 }], timetable, end: 26 };
   const bake = await loadRailBake(options);
   const bytes = bake.encode();
   const read = await loadRailBake({ ...options, baked: bytes });
-  for (const [c, t] of [[0, 5.017], [1, 24.31], [0, 19.99]]) assert.deepEqual(read.read(c, t), bake.read(c, t));
+  for (const [c, t] of [
+    [0, 5.017],
+    [1, 24.31],
+    [0, 19.99],
+  ])
+    assert.deepEqual(read.read(c, t), bake.read(c, t));
   assert.equal(read.bake(1).key, bake.runKey(1));
   // Anything the bake depends on changed (here the second car's brakes) makes it stale: refused, never read.
   const changed = { ...options, cars: [car(60), car(45, torques(6000, 11000))] };
-  assert.throws(() => new (Object.getPrototypeOf(read).constructor)({ ...changed, baked: bytes }), (e) => e.code === 'state' && /run 0 is stale/.test(e.message));
-  await assert.rejects(loadRailBake({ ...options, timetable: stop, end: 14, baked: bytes }), /holds 2 runs; this timetable has 1/);
+  assert.throws(
+    () => new (Object.getPrototypeOf(read).constructor)({ ...changed, baked: bytes }),
+    (e) => e.code === 'state' && /run 0 is stale/.test(e.message),
+  );
+  await assert.rejects(
+    loadRailBake({ ...options, timetable: stop, end: 14, baked: bytes }),
+    /holds 2 runs; this timetable has 1/,
+  );
   await assert.rejects(loadRailBake({ ...options, baked: new Uint8Array(16) }), /not a rail bake/);
 });
 

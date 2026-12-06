@@ -33,7 +33,10 @@ test('guest cap: editFile marks graphic spans so the cap sees them', () => {
     slotOf: () => 8,
     lead: 0,
     cardLead: 0,
-    parse: (t) => (t === 'G' ? { kind: 'graphic', graphic: 'g', at: 0, weight: 1 } : { kind: 'film', camera: 'W', window: null, weight: 1 }),
+    parse: (t) =>
+      t === 'G'
+        ? { kind: 'graphic', graphic: 'g', at: 0, weight: 1 }
+        : { kind: 'film', camera: 'W', window: null, weight: 1 },
     windowOf: () => ({ name: 'w', key: 'w', range: [0, 100] }),
     timeless: () => false,
     footageId: () => 'g-footage',

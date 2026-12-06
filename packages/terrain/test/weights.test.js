@@ -204,7 +204,10 @@ test('patches compiles the patch blend into the weighted shader only when asked,
     r = rig(two, 5, undefined, undefined, { patches: { size: 20, contrast: 0.5 } }),
     code = modules(r.frame()).find((c) => c.includes('@fragment'));
   assert.doesNotMatch(plain, /terrainPatch/);
-  assert.match(code, /terrainPatchBlend\(&packed,terrainPatchXZ\(position\),position\.y,normal\.y,max\(length\(dx\),length\(dy\)\)\);/);
+  assert.match(
+    code,
+    /terrainPatchBlend\(&packed,terrainPatchXZ\(position\),position\.y,normal\.y,max\(length\(dx\),length\(dy\)\)\);/,
+  );
   assert.doesNotMatch(code, /terrainPatchNoise\(wp|let phase=/);
   assert.match(code, /let weight=terrainPatchWeights\[layer\];/);
   assert.match(code, /var p=xz\*0\.0500000000;var cell=20\.0000000;/);

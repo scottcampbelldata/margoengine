@@ -30,7 +30,11 @@ const lit = (vendor) => {
 test('a covered ring draws every stage and its depth in a solid share, then the band share through the slot list', () => {
   const draw = (lodFade) => {
     const h = lit(),
-      grass = new GrassScatter({ count: 64, material: new PbrMaterial(), ...(lodFade === undefined ? {} : { lodFade }) });
+      grass = new GrassScatter({
+        count: 64,
+        material: new PbrMaterial(),
+        ...(lodFade === undefined ? {} : { lodFade }),
+      });
     h.engine.use(grass);
     h.engine.frameGraph.execute(h.context);
     const stages = h.pipelines.filter((p) => p.fragment).map((p) => p.vertex.module.code),
@@ -43,11 +47,18 @@ test('a covered ring draws every stage and its depth in a solid share, then the 
     shares = split.stages.map(shareOf);
   assert.ok(!shares.includes('all'), `no stage draws every instance dithered: ${shares}`);
   assert.ok(!shares.includes('mark'), 'the colour pass has its slot list: no marked share');
-  assert.equal(shares.filter((s) => s === 'solid').length, shares.filter((s) => s === 'band').length, 'a band twin a stage');
+  assert.equal(
+    shares.filter((s) => s === 'solid').length,
+    shares.filter((s) => s === 'band').length,
+    'a band twin a stage',
+  );
   // The band's twin reads every instance through the list: none of its reads is left on the plain index.
   for (const code of split.stages.filter((c) => shareOf(c) === 'band')) assert.ok(!code.includes(READ));
   // Every stage of the unsplit grass doubles: cover, tip, body and the covered depths.
-  assert.ok(whole.stages.every((c) => shareOf(c) === 'all'), 'lodFade 0 keeps one share');
+  assert.ok(
+    whole.stages.every((c) => shareOf(c) === 'all'),
+    'lodFade 0 keeps one share',
+  );
   assert.equal(split.stages.length, 2 * whole.stages.length);
   assert.equal(split.indirect, 2 * whole.indirect, 'each ring drawn once a share');
 });

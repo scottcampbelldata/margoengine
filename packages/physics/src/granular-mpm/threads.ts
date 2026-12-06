@@ -99,19 +99,22 @@ export class GranularThreads {
    * Runs one pass over all points on every thread (this one as thread 0) and returns the status of the lowest failing
    * point, which is the status the one-thread loop stops on, or 0.
    */
-  run(pass: 1 | 2 | 3 | 4 | 5, args: {
-    points: number;
-    next: number;
-    count: number;
-    models: number;
-    modelCount: number;
-    nodes: number;
-    slots: number;
-    control: number;
-    dt: number;
-    kicks: number;
-    driven: number;
-  }): number {
+  run(
+    pass: 1 | 2 | 3 | 4 | 5,
+    args: {
+      points: number;
+      next: number;
+      count: number;
+      models: number;
+      modelCount: number;
+      nodes: number;
+      slots: number;
+      control: number;
+      dt: number;
+      kicks: number;
+      driven: number;
+    },
+  ): number {
     const words = new Float64Array(this.host.memory.buffer, this.job.byteOffset, JOB_WORDS);
     words.set([
       pass,

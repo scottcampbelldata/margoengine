@@ -153,7 +153,11 @@ test('replaced instance buffers are bound in the next capture, not the destroyed
   r.scatter.setCapture(hook);
   const buffer = (group) => group.descriptor.entries[0].resource.buffer;
   r.capture();
-  assert.deepEqual(bound.map(buffer), [...r.scatter.instances, ...r.scatter.instances], 'each ring group binds its ring, once a share');
+  assert.deepEqual(
+    bound.map(buffer),
+    [...r.scatter.instances, ...r.scatter.instances],
+    'each ring group binds its ring, once a share',
+  );
   const old = r.scatter.instances[0];
   r.scatter.instances[0] = device.createBuffer({ size: old.size, usage: old.usage });
   old.destroy();

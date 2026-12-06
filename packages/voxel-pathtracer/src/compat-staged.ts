@@ -46,7 +46,8 @@ export function packOrder(
         const g = groups[i];
         if (g.size) {
           let pages = 0;
-          for (let p = Math.floor(at / PAGE_WORDS); p <= Math.floor((at + g.size - 1) / PAGE_WORDS); p++) pages |= 1 << p;
+          for (let p = Math.floor(at / PAGE_WORDS); p <= Math.floor((at + g.size - 1) / PAGE_WORDS); p++)
+            pages |= 1 << p;
           for (let s = 0; s < stages.length; s++) if (writes[i][s]) touched[s] |= pages;
         }
         at += g.size;
@@ -850,7 +851,8 @@ export function stagedTrace(source: string): StagedTrace {
     const wi = unique(code, 'fn march('),
       bi = code.indexOf('if(sm!=0u){', wi),
       be = code.indexOf('if(vn.x<vn.y&&vn.x<vn.z){va=0u;', bi);
-    if (bi < 0 || be < 0 || code.slice(bi, be).replace(/\s+/g, '') !== SHAPE_WALK.from.replace(/\s+/g, '')) throw stale('march');
+    if (bi < 0 || be < 0 || code.slice(bi, be).replace(/\s+/g, '') !== SHAPE_WALK.from.replace(/\s+/g, ''))
+      throw stale('march');
     code = code.slice(0, bi) + SHAPE_WALK.to + '\n' + code.slice(be);
     const si = unique(code, SHAPE_WALK.edits[0][0]);
     let fn = code.slice(si, matching(code, si + SHAPE_WALK.edits[0][0].length - 1) + 1);

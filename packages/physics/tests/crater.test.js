@@ -214,7 +214,7 @@ test("the ejecta blanket spreads as Sedan's did, and Fauld's crater throws over 
   assert.ok(thrown > 1e9 && thrown < 2e9, `${thrown / 1000} t`);
 });
 
-test("the fallback: the mound over the charge falls back, fitted to Danny Boy and Cabriolet, Schooner and Teapot ESS held out", () => {
+test('the fallback: the mound over the charge falls back, fitted to Danny Boy and Cabriolet, Schooner and Teapot ESS held out', () => {
   // Toman (1970, Table IV): the true crater less the apparent one over the true crater, [burial m, apparent radius m,
   // measured share]. Danny Boy and Cabriolet fit MOUND_SLOPE, the one constant; Schooner is held out. Cabriolet's and
   // Schooner's true craters are Toman's TENSOR estimates; Danny Boy's was dug out.
@@ -229,7 +229,10 @@ test("the fallback: the mound over the charge falls back, fitted to Danny Boy an
   // same two craters fit (0.523, their mean).
   const schooner = moundFallback(108, 130),
     flat = fitted.reduce((a, [, , m]) => a + m, 0) / fitted.length;
-  assert.ok(Math.abs(schooner - 156 / 384) < Math.abs(flat - 156 / 384), `Schooner ${schooner} against 0.406; flat ${flat}`);
+  assert.ok(
+    Math.abs(schooner - 156 / 384) < Math.abs(flat - 156 / 384),
+    `Schooner ${schooner} against 0.406; flat ${flat}`,
+  );
   // Held out in alluvium, Teapot ESS (20.4 m down, 44.5 m radius): Nordyke 1961's Fig. 22b, drawn from its sand columns,
   // shows the true crater about 1.4 times the apparent one deep, a fallback of about 0.29 read from a sketch (+-0.1).
   assert.ok(Math.abs(moundFallback(20.4, 44.5) - 0.29) < 0.1, `Teapot ESS ${moundFallback(20.4, 44.5)}`);

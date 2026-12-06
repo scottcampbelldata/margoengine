@@ -14,8 +14,12 @@ registerHooks({
     if (!enginePackage && !hostDependencies.has(specifier)) return next(specifier, context);
     const result = next(specifier, { ...context, parentURL: import.meta.url });
     const path = relative(root, realpathSync(fileURLToPath(result.url)));
-    if (isAbsolute(path) || path === '..' || path.startsWith('..' + sep) ||
-        (enginePackage && !path.startsWith('packages' + sep))) {
+    if (
+      isAbsolute(path) ||
+      path === '..' ||
+      path.startsWith('..' + sep) ||
+      (enginePackage && !path.startsWith('packages' + sep))
+    ) {
       throw new Error('Production dependency resolved outside its engine workspace: ' + specifier);
     }
     return result;

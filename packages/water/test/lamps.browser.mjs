@@ -40,7 +40,17 @@ try {
       const { TurbidVolume, turbidSampling } = await import('/packages/water/dist/turbid-volume.js');
       const { MarineSnow } = await import('/packages/water/dist/marine-snow.js');
       const { PostStack } = await import('/packages/post/dist/stack.js');
-      const { LampWater, lampRig, lampLights, lakeSuperior, lakeSuperiorOffshore, meterExposure, attenuation, forandFor, lampOptics } = water;
+      const {
+        LampWater,
+        lampRig,
+        lampLights,
+        lakeSuperior,
+        lakeSuperiorOffshore,
+        meterExposure,
+        attenuation,
+        forandFor,
+        lampOptics,
+      } = water;
       const size = frames ? [640, 360] : [160, 96];
       const canvas = document.createElement('canvas');
       canvas.style.cssText = `width:${size[0]}px;height:${size[1]}px`;
@@ -74,10 +84,19 @@ struct Case {origin:vec4f,ray:vec4f,span:vec4f,c:vec4f,bw:vec4f,bp:vec4f,f:vec4f
       const runCases = async (cases) => {
         const data = new Float32Array(cases.length * 40);
         cases.forEach((k, i) => data.set(k, i * 40));
-        const input = d.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+        const input = d.createBuffer({
+          size: data.byteLength,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+        });
         d.queue.writeBuffer(input, 0, data);
-        const output = d.createBuffer({ size: cases.length * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
-        const staging = d.createBuffer({ size: cases.length * 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+        const output = d.createBuffer({
+          size: cases.length * 16,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+        });
+        const staging = d.createBuffer({
+          size: cases.length * 16,
+          usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+        });
         const e = d.createCommandEncoder(),
           pass = e.beginComputePass();
         pass.setPipeline(oracle);
@@ -105,15 +124,34 @@ struct Case {origin:vec4f,ray:vec4f,span:vec4f,c:vec4f,bw:vec4f,bp:vec4f,f:vec4f
         ff = forandFor(optics.backscatterFraction),
         fvec = [ff.nu, ff.k, ff.tail, 0];
       const caseOf = (origin, ray, ta, tb, n, lamp, scale = 1) => [
-        ...origin, 0, ...ray, 0, ta, tb, n, 0,
-        ...c.map((v, i) => v + (scale - 1) * optics.particleScattering[i]), 0,
-        ...optics.waterScattering, 0, ...optics.particleScattering.map((v) => v * scale), 0, ...fvec,
-        ...lamp.position, 0, ...(lamp.direction ?? [0, -1, 0]), lamp.outer ?? -2, ...lamp.intensity, lamp.inner ?? -2,
+        ...origin,
+        0,
+        ...ray,
+        0,
+        ta,
+        tb,
+        n,
+        0,
+        ...c.map((v, i) => v + (scale - 1) * optics.particleScattering[i]),
+        0,
+        ...optics.waterScattering,
+        0,
+        ...optics.particleScattering.map((v) => v * scale),
+        0,
+        ...fvec,
+        ...lamp.position,
+        0,
+        ...(lamp.direction ?? [0, -1, 0]),
+        lamp.outer ?? -2,
+        ...lamp.intensity,
+        lamp.inner ?? -2,
       ];
       const beta = (cosine, scale = 1) => {
         const psi = Math.acos(Math.max(-1, Math.min(1, cosine)));
         return [0, 1, 2].map(
-          (i) => optics.waterScattering[i] * water.waterPhase(psi) + optics.particleScattering[i] * scale * water.forandPhase(ff, Math.max(psi, 5e-4)),
+          (i) =>
+            optics.waterScattering[i] * water.waterPhase(psi) +
+            optics.particleScattering[i] * scale * water.forandPhase(ff, Math.max(psi, 5e-4)),
         );
       };
       const smooth = (lo, hi, x) => {
@@ -136,7 +174,8 @@ struct Case {origin:vec4f,ray:vec4f,span:vec4f,c:vec4f,bw:vec4f,bp:vec4f,f:vec4f
             along = lamp.direction ? w[0] * lamp.direction[0] + w[1] * lamp.direction[1] + w[2] * lamp.direction[2] : 1,
             cone = lamp.direction ? smooth(lamp.outer, lamp.inner, along) : 1,
             b = beta(cosine, scale);
-          for (let k = 0; k < 3; k++) sum[k] += (b[k] * lamp.intensity[k] * cone * Math.exp(-cc[k] * (dl + t)) * dt) / (dl * dl);
+          for (let k = 0; k < 3; k++)
+            sum[k] += (b[k] * lamp.intensity[k] * cone * Math.exp(-cc[k] * (dl + t)) * dt) / (dl * dl);
         }
         return sum;
       };
@@ -149,14 +188,29 @@ struct Case {origin:vec4f,ray:vec4f,span:vec4f,c:vec4f,bw:vec4f,bp:vec4f,f:vec4f
       const cos = (deg) => Math.cos((deg * Math.PI) / 180);
       const general = [
         [[0, 0, 0], [0, 0, -1], 0, 15, { position: [0.6, 0.2, 0], intensity: [900, 800, 700] }],
-        [[0, 0, 0], [0.6, 0, -0.8], 0.2, 20, { position: [-0.8, 0.3, -0.5], intensity: [500, 500, 500], direction: [0.3, -0.2, -0.93], outer: cos(40), inner: cos(25) }],
+        [
+          [0, 0, 0],
+          [0.6, 0, -0.8],
+          0.2,
+          20,
+          {
+            position: [-0.8, 0.3, -0.5],
+            intensity: [500, 500, 500],
+            direction: [0.3, -0.2, -0.93],
+            outer: cos(40),
+            inner: cos(25),
+          },
+        ],
         [[1, -2, 3], [0, -0.6, -0.8], 0, 8, { position: [1.5, -2, 1], intensity: [2000, 1500, 1000] }],
       ].map(([o, r, ta, tb, lamp]) => {
         const l = Math.hypot(...r);
         return [o, r.map((v) => v / l), ta, tb, lamp];
       });
-      const cases = [caseOf([0, 0, 0], [0, 0, -1], 0, T, 64, collinear), ...general.map((g) => caseOf(g[0], g[1], g[2], g[3], 64, g[4])),
-        ...general.map((g) => caseOf(g[0], g[1], g[2], g[3], 24, g[4]))];
+      const cases = [
+        caseOf([0, 0, 0], [0, 0, -1], 0, T, 64, collinear),
+        ...general.map((g) => caseOf(g[0], g[1], g[2], g[3], 64, g[4])),
+        ...general.map((g) => caseOf(g[0], g[1], g[2], g[3], 24, g[4])),
+      ];
       // c. Turbidity: particle scattering times 0.25, 1, 4 and 16, a lamp 0.6 m beside the camera.
       const side = { position: [0.6, 0.1, 0], intensity: [1000, 1000, 1000] };
       for (const scale of [0.25, 1, 4, 16]) cases.push(caseOf([0, 0, 0], [0, 0, -1], 0, 30, 64, side, scale));
@@ -204,14 +258,23 @@ struct Case {origin:vec4f,ray:vec4f,span:vec4f,c:vec4f,bw:vec4f,bp:vec4f,f:vec4f
                 if (!r.buffer || r.size[0] !== c.width || r.size[1] !== c.height) {
                   r.buffer?.destroy();
                   r.size = [c.width, c.height];
-                  r.buffer = d.createBuffer({ size: c.width * c.height * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+                  r.buffer = d.createBuffer({
+                    size: c.width * c.height * 16,
+                    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+                  });
                 }
                 const pass = c.encoder.beginComputePass();
                 pass.setPipeline(recordPipeline);
-                pass.setBindGroup(0, d.createBindGroup({
-                  layout: recordPipeline.getBindGroupLayout(0),
-                  entries: [{ binding: 0, resource: input }, { binding: 1, resource: { buffer: r.buffer } }],
-                }));
+                pass.setBindGroup(
+                  0,
+                  d.createBindGroup({
+                    layout: recordPipeline.getBindGroupLayout(0),
+                    entries: [
+                      { binding: 0, resource: input },
+                      { binding: 1, resource: { buffer: r.buffer } },
+                    ],
+                  }),
+                );
                 pass.dispatchWorkgroups(Math.ceil(c.width / 8), Math.ceil(c.height / 8));
                 pass.end();
                 return input;
@@ -221,7 +284,10 @@ struct Case {origin:vec4f,ray:vec4f,span:vec4f,c:vec4f,bw:vec4f,bp:vec4f,f:vec4f
         };
       };
       const read = async (r) => {
-        const staging = d.createBuffer({ size: r.buffer.size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+        const staging = d.createBuffer({
+          size: r.buffer.size,
+          usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+        });
         const e = d.createCommandEncoder();
         e.copyBufferToBuffer(r.buffer, 0, staging, 0, r.buffer.size);
         d.queue.submit([e.finish()]);
@@ -252,14 +318,19 @@ struct Case {origin:vec4f,ray:vec4f,span:vec4f,c:vec4f,bw:vec4f,bp:vec4f,f:vec4f
       const R = 10 / Math.cos(0);
       out.direct = [0, 1, 2].map((k) => {
         const expected = at(input, cx, cy)[k] * Math.exp(-c[k] * R);
-        return { expected, got: at(output, cx, cy)[k], error: Math.abs(at(output, cx, cy)[k] - expected) / Math.max(expected, 1e-9) };
+        return {
+          expected,
+          got: at(output, cx, cy)[k],
+          error: Math.abs(at(output, cx, cy)[k] - expected) / Math.max(expected, 1e-9),
+        };
       });
       // b. True darkness: no sunlight and no lamps at 161 m gives a black frame.
       engine.lighting.radiance.fill(0);
       engine.lighting.ambient.fill(0);
       [input, output] = await frame();
       out.darkness = 0;
-      for (let i = 0; i < output.data.length; i++) if (i % 4 !== 3) out.darkness = Math.max(out.darkness, output.data[i]);
+      for (let i = 0; i < output.data.length; i++)
+        if (i % 4 !== 3) out.darkness = Math.max(out.darkness, output.data[i]);
       // c. The plume's optical depth: a uniform 0.004 kg/m^3 box 2 m deep in front of the camera, sunlit box behind.
       // Bright enough that the result stays a normal half float (the HDR chain is rgba16float).
       engine.lighting.radiance.fill(300);
@@ -272,7 +343,11 @@ struct Case {origin:vec4f,ray:vec4f,span:vec4f,c:vec4f,bw:vec4f,bp:vec4f,f:vec4f
       out.plume = [0, 1, 2].map((k) => {
         const kv = plume.options.absorption[k] + plume.options.scattering[k];
         const expected = at(input, cx, cy)[k] * Math.exp(-c[k] * R - kv * 0.004 * 2);
-        return { expected, got: at(output, cx, cy)[k], error: Math.abs(at(output, cx, cy)[k] - expected) / Math.max(expected, 1e-12) };
+        return {
+          expected,
+          got: at(output, cx, cy)[k],
+          error: Math.abs(at(output, cx, cy)[k] - expected) / Math.max(expected, 1e-12),
+        };
       });
       // d. Backscatter grows with turbidity: no surface, a lamp rig, the plume at 0, 0.0005, 0.002 and 0.008 kg/m^3 (optical depth 0 to about 10 across it).
       engine.lighting.radiance.fill(0);
@@ -290,7 +365,12 @@ struct Case {origin:vec4f,ray:vec4f,span:vec4f,c:vec4f,bw:vec4f,bp:vec4f,f:vec4f
       }
       // e. Seek and replay with marine snow: time 10 s reached directly and by playing 0 to 10 s at 24 fps.
       options.volume = undefined;
-      options.snow = new MarineSnow({ layers: [{ diameter: 3, density: 3000, sinking: 300 }, { diameter: 1, density: 20000, sinking: 60 }] });
+      options.snow = new MarineSnow({
+        layers: [
+          { diameter: 3, density: 3000, sinking: 300 },
+          { diameter: 1, density: 20000, sinking: 60 },
+        ],
+      });
       options.time = 10;
       const seek = (await frame())[1].data.slice();
       for (let f = 0; f <= 240; f++) {
@@ -347,15 +427,30 @@ struct Case {origin:vec4f,ray:vec4f,span:vec4f,c:vec4f,bw:vec4f,bp:vec4f,f:vec4f
               0.8 * Math.exp(-((hullAt(x, z) - 1.5) ** 2) / 3);
           }
         const bed = new BedMesh(bedSurface(shape, elevations));
-        engine.createMesh().setGeometry(bed.geometry()).setMaterial(new PbrMaterial({ color: '#6e604c', roughness: 0.95 }));
+        engine
+          .createMesh()
+          .setGeometry(bed.geometry())
+          .setMaterial(new PbrMaterial({ color: '#6e604c', roughness: 0.95 }));
         // The hull side: 40 m of a 222 m hull, 11 m deep, sunk 2 m into the clay, its plane 7.2 m from the camera.
-        engine.createMesh().setGeometry(box(40, 11, 0.6)).setMaterial(new PbrMaterial({ color: '#8c6a58', roughness: 0.8, metalness: 0.2 }))
-          .setPosition([4, -157.5, -10]).setRotation([0, 0.46, 0]);
+        engine
+          .createMesh()
+          .setGeometry(box(40, 11, 0.6))
+          .setMaterial(new PbrMaterial({ color: '#8c6a58', roughness: 0.8, metalness: 0.2 }))
+          .setPosition([4, -157.5, -10])
+          .setRotation([0, 0.46, 0]);
         // Debris on the bed at 4 to 6 m: a plate and a frame.
-        engine.createMesh().setGeometry(box(1.6, 0.15, 1.1)).setMaterial(new PbrMaterial({ color: '#7a5040', roughness: 0.9 }))
-          .setPosition([-1.2, -160.95, -4.5]).setRotation([0.08, 0.6, 0.05]);
-        engine.createMesh().setGeometry(box(0.2, 1.4, 0.2)).setMaterial(new PbrMaterial({ color: '#6a5a50', roughness: 0.9 }))
-          .setPosition([1.4, -160.4, -6]).setRotation([0.3, 0, 0.4]);
+        engine
+          .createMesh()
+          .setGeometry(box(1.6, 0.15, 1.1))
+          .setMaterial(new PbrMaterial({ color: '#7a5040', roughness: 0.9 }))
+          .setPosition([-1.2, -160.95, -4.5])
+          .setRotation([0.08, 0.6, 0.05]);
+        engine
+          .createMesh()
+          .setGeometry(box(0.2, 1.4, 0.2))
+          .setMaterial(new PbrMaterial({ color: '#6a5a50', roughness: 0.9 }))
+          .setPosition([1.4, -160.4, -6])
+          .setRotation([0.3, 0, 0.4]);
         const eye = [0, -158.6, 0],
           ahead = [0.2, -0.17, -1];
         engine.camera.position = eye;
@@ -378,14 +473,24 @@ struct Case {origin:vec4f,ray:vec4f,span:vec4f,c:vec4f,bw:vec4f,bp:vec4f,f:vec4f
           // The hull at the frame's centre against the open water at the top left corner, green channel.
           const hull = at(image, cx, cy)[1],
             open = at(image, 8, 8)[1];
-          out.stills[name] = { exposure: options.exposure, hull, water: open, contrast: (hull - open) / Math.max(hull + open, 1e-9) };
+          out.stills[name] = {
+            exposure: options.exposure,
+            hull,
+            water: open,
+            contrast: (hull - open) / Math.max(hull + open, 1e-9),
+          };
         };
         // The J3 frame as first landed: the lake-wide mean water, 600 per sr lamps 1.6 m apart, exposure 1.
         await shoot('j3-1-mean-water-unmetered', lakeSuperior, { intensity: 600, separation: 1.6 }, false);
         await shoot('j3-2-mean-water-metered', lakeSuperior, {}, true);
         await shoot('j3-3-offshore-metered', lakeSuperiorOffshore, {}, true);
         await shoot('j3-4-offshore-lamps-0.5m-metered', lakeSuperiorOffshore, { separation: 0.5 }, true);
-        await shoot('j3-5-offshore-lamps-3m-narrow-metered', lakeSuperiorOffshore, { separation: 3, toe: 0, cone: [15, 30] }, true);
+        await shoot(
+          'j3-5-offshore-lamps-3m-narrow-metered',
+          lakeSuperiorOffshore,
+          { separation: 3, toe: 0, cone: [15, 30] },
+          true,
+        );
         await shoot('j3-0-no-water', lakeSuperiorOffshore, {}, true, false);
         options.enabled = true;
       }
@@ -413,7 +518,8 @@ struct Case {origin:vec4f,ray:vec4f,span:vec4f,c:vec4f,bw:vec4f,bp:vec4f,f:vec4f
   console.log(JSON.stringify(report, null, 1));
   assert.deepEqual(errors, []);
   assert.equal(result.validation, null);
-  for (const k of result.collinear) assert.ok(k.error < 0.01, `collinear backscatter off its closed form by ${k.error}`);
+  for (const k of result.collinear)
+    assert.ok(k.error < 0.01, `collinear backscatter off its closed form by ${k.error}`);
   for (const g of result.general) {
     assert.ok(g.error64 < 0.01, `64-sample lamp scatter off the double integral by ${g.error64}`);
     assert.ok(g.error24 < 0.03, `24-sample lamp scatter off the double integral by ${g.error24}`);
@@ -421,24 +527,38 @@ struct Case {origin:vec4f,ray:vec4f,span:vec4f,c:vec4f,bw:vec4f,bp:vec4f,f:vec4f
   // Backscatter grows with turbidity while the lamp light still reaches the view axis 0.6 m away; at 16 times the
   // particles (c about 8.6 per metre) the side lamps can no longer reach it, which is why survey lamps sit apart from
   // the camera (Jaffe 1990).
-  for (let i = 1; i < 3; i++) assert.ok(result.turbidity[i] > result.turbidity[i - 1], 'backscatter grows with particle scattering');
-  assert.ok(result.turbidity[3] < result.turbidity[2], 'very turbid water no longer carries the side lamps to the view axis');
+  for (let i = 1; i < 3; i++)
+    assert.ok(result.turbidity[i] > result.turbidity[i - 1], 'backscatter grows with particle scattering');
+  assert.ok(
+    result.turbidity[3] < result.turbidity[2],
+    'very turbid water no longer carries the side lamps to the view axis',
+  );
   assert.ok(result.backscatter[3] > 1.1 * result.backscatter[0], 'the plume adds a visible veil');
   for (const k of result.direct) assert.ok(k.error < 2e-3, `direct image off exp(-cR) by ${k.error}`);
   assert.equal(result.darkness, 0, 'no light at 161 m is a black frame');
   for (const k of result.plume) assert.ok(k.error < 2e-3, `plume transmittance off its column by ${k.error}`);
   for (let i = 1; i < result.backscatter.length; i++)
-    assert.ok(result.backscatter[i] > result.backscatter[i - 1], `plume backscatter does not grow: ${result.backscatter}`);
+    assert.ok(
+      result.backscatter[i] > result.backscatter[i - 1],
+      `plume backscatter does not grow: ${result.backscatter}`,
+    );
   assert.equal(result.seekDiffer, 0, 'a seek and a replay to the same time differ');
   for (let i = 1; i < result.separation.length; i++) {
-    assert.ok(result.separation[i].mean < result.separation[i - 1].mean, `the veil does not fall as the lamps spread: ${JSON.stringify(result.separation)}`);
-    assert.ok(result.separation[i].axis < result.separation[i - 1].axis, `the axis veil does not fall as the lamps spread: ${JSON.stringify(result.separation)}`);
+    assert.ok(
+      result.separation[i].mean < result.separation[i - 1].mean,
+      `the veil does not fall as the lamps spread: ${JSON.stringify(result.separation)}`,
+    );
+    assert.ok(
+      result.separation[i].axis < result.separation[i - 1].axis,
+      `the axis veil does not fall as the lamps spread: ${JSON.stringify(result.separation)}`,
+    );
   }
   assert.equal(result.exposureOff, 0, 'exposure 2 is not exactly twice exposure 1');
   assert.ok(result.snowMoved > 0, 'the snow did not move in a second');
   if (framesAt && stills) {
     await mkdir(framesAt, { recursive: true });
-    for (const [name, data] of Object.entries(stills.stills)) await writeFile(`${framesAt}/${name}.png`, png(data, stills.width, stills.height));
+    for (const [name, data] of Object.entries(stills.stills))
+      await writeFile(`${framesAt}/${name}.png`, png(data, stills.width, stills.height));
   }
 } finally {
   await browser.close();
@@ -473,5 +593,10 @@ function png(data, width, height) {
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
   header.set([8, 2, 0, 0, 0], 8);
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
 }

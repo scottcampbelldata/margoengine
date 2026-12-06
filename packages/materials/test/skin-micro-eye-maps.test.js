@@ -476,7 +476,7 @@ test('pores and furrows take their share of the highlight (cavity), and plain sk
 
 // A furrow's floor lost 0.44 of its highlight and a pore's 0.28, as deep cavities: every 13 micrometre furrow drew as a
 // dark crack and the face read as crackle glaze beside real photographs. Their floors see most of the sky.
-test("a furrow or pore hides only the sky its measured walls block", () => {
+test('a furrow or pore hides only the sky its measured walls block', () => {
   const code = skin({ micro: 1 }).shader(source, 2),
     [, pore, line] = /let hidden=c\.y\*([0-9.]+)\+c\.z\*([0-9.]+);/.exec(code) ?? [];
   // The relief's shares are (0, pore, line): margoDermal puts the pore share third and the line share fourth. The
@@ -495,8 +495,7 @@ test("a furrow or pore hides only the sky its measured walls block", () => {
 // grooves a few hundredths of a millimetre wide.
 test('the diffuse light sees the fine relief blurred by the profile; the highlight sees all of it', () => {
   const shares = skinReliefShares();
-  for (const key of ['pore', 'line', 'primary'])
-    for (const v of shares[key]) assert.ok(v > 0 && v < 1, `${key} ${v}`);
+  for (const key of ['pore', 'line', 'primary']) for (const v of shares[key]) assert.ok(v > 0 && v < 1, `${key} ${v}`);
   for (const key of ['pore', 'line', 'primary'])
     assert.ok(shares[key][0] < shares[key][1] && shares[key][1] < shares[key][2], `${key}: red blurs most, blue least`);
   // Secondary lines 0.028 mm wide under d'Eon and Luebke's profile, whose narrowest term spreads 0.08 mm: a few percent.
@@ -515,7 +514,13 @@ test('the diffuse light sees the fine relief blurred by the profile; the highlig
   const code = skin({ micro: 1 }).shader(source, 2);
   assert.ok(code.includes('margoSkinUnder=s.n;') && code.includes('s.n=normalize(s.n-slope*'));
   const [, rl] = /let rl=vec3f\(([^)]*)\)/.exec(code) ?? [];
-  assert.deepEqual(rl.split(',').map(Number).map((v) => v.toFixed(4)), shares.line.map((v) => v.toFixed(4)));
+  assert.deepEqual(
+    rl
+      .split(',')
+      .map(Number)
+      .map((v) => v.toFixed(4)),
+    shares.line.map((v) => v.toFixed(4)),
+  );
   assert.ok(code.includes('let scattered=vec3f(margoSkinRead(margoSkinDiffuseN(n,0),l).r'));
   assert.ok(code.includes('normalize(mix(m,under,array<f32,3>(0.25,0.6,1.0)[c])-margoSkinDiff[c])'));
   // Without micro the diffuse normal is the shading normal, as before.

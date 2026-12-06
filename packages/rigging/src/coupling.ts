@@ -181,7 +181,8 @@ function planOf(body: AnatomicalRig): Plan {
       const side = joints[shoulder].id === girdle.joints[0] ? (id: string) => id : (id: string) => mirrorOf(body, id),
         clavicle = body.index.get(side(girdle.joints[1])),
         scapula = girdle.joints[2] === undefined ? undefined : body.index.get(side(girdle.joints[2]));
-      if (clavicle === undefined || joints[clavicle].id !== side(girdle.joints[1]) || !joints[clavicle].limited) continue;
+      if (clavicle === undefined || joints[clavicle].id !== side(girdle.joints[1]) || !joints[clavicle].limited)
+        continue;
       const curve = joints[clavicle].spec.rhythm?.curve;
       if (!curve) continue;
       girdles.push({
@@ -224,7 +225,8 @@ function planOf(body: AnatomicalRig): Plan {
           const r: V3 = [P(b)[0] - a[0], P(b)[1] - a[1], P(b)[2] - a[2]],
             t = (r[0] * d[0] + r[1] * d[1] + r[2] * d[2]) / length2,
             off: V3 = [r[0] - d[0] * t, r[1] - d[1] * t, r[2] - d[2] * t];
-          if (!(t > 0.02 && t < 0.98) || off[0] * off[0] + off[1] * off[1] + off[2] * off[2] > 0.0225 * length2) continue;
+          if (!(t > 0.02 && t < 0.98) || off[0] * off[0] + off[1] * off[1] + off[2] * off[2] > 0.0225 * length2)
+            continue;
           // A twist bone carries its share of the hand's twist when the hand turns on a still forearm; otherwise it
           // undoes the share of the segment's own twist that its place does not have.
           const distal = spills,
@@ -348,8 +350,7 @@ export function couplePose(
         was = base === 'rest' ? Math.hypot(shoulder.rest.flexion, shoulder.rest.abduction) : 0;
       if (Math.abs(now - was) < 1e-6) continue;
       const v = g.values,
-        roll = (x: number) =>
-          (v.clavicleRoll ?? 0) * ramp(x, v.clavicleRollFrom ?? 90, v.clavicleRollTo ?? 180),
+        roll = (x: number) => (v.clavicleRoll ?? 0) * ramp(x, v.clavicleRollFrom ?? 90, v.clavicleRollTo ?? 180),
         b = baseAngles(clavicle, base);
       set(g.clavicle, [
         b[0] + curveAt(g.curve, now, 1) - curveAt(g.curve, was, 1),
@@ -415,7 +416,9 @@ export function couplePose(
       if (moved.length !== 1) continue;
       const bases = run.map((k) => baseOf(body, out, joints[k].bone) ?? 'rest'),
         now = readJointAngles(body, out, plan.base),
-        weight = [0, 1, 2].map((s) => run.reduce((sum, k) => sum + joints[k].normal[s * 2 + 1] - joints[k].normal[s * 2], 0)),
+        weight = [0, 1, 2].map((s) =>
+          run.reduce((sum, k) => sum + joints[k].normal[s * 2 + 1] - joints[k].normal[s * 2], 0),
+        ),
         total = [0, 1, 2].map((s) =>
           run.reduce((sum, k, i) => sum + now[k * 3 + s] - baseAngles(joints[k], bases[i])[s], 0),
         );
@@ -428,12 +431,17 @@ export function couplePose(
         if (k === run.at(-1)) return;
         const b = baseAngles(joints[k], bases[i]),
           w = (s: number) => (weight[s] > 0 ? (joints[k].normal[s * 2 + 1] - joints[k].normal[s * 2]) / weight[s] : 0);
-        shares[joints[k].id] = { flexion: b[0] + w(0) * total[0], abduction: b[1] + w(1) * total[1], rotation: b[2] + w(2) * total[2] };
+        shares[joints[k].id] = {
+          flexion: b[0] + w(0) * total[0],
+          abduction: b[1] + w(1) * total[1],
+          rotation: b[2] + w(2) * total[2],
+        };
         note('spine-share', joints[k].id, joints[moved[0]].id);
       });
       out = poseFromAngles(body, shares, out);
       const parent = body.parents[top.bone],
-        above = parent < 0 ? [0, 0, 0, 1] : worldFrames(body.parents, out, order).rotation.slice(parent * 4, parent * 4 + 4);
+        above =
+          parent < 0 ? [0, 0, 0, 1] : worldFrames(body.parents, out, order).rotation.slice(parent * 4, parent * 4 + 4);
       out.set(qmul(qconj(above), kept), top.bone * 10 + 3);
       if (top !== joints[moved[0]]) note('spine-share', top.id, joints[moved[0]].id);
     }
@@ -441,7 +449,12 @@ export function couplePose(
   // Twist bones carry their share of their segment's twist, measured from the rest.
   if (options.twist !== false && plan.twists.length) {
     const rotation = worldFrames(body.parents, out, parentOrder(body.parents, 'Rig')).rotation,
-      world = (bone: number): Q4 => [rotation[bone * 4], rotation[bone * 4 + 1], rotation[bone * 4 + 2], rotation[bone * 4 + 3]];
+      world = (bone: number): Q4 => [
+        rotation[bone * 4],
+        rotation[bone * 4 + 1],
+        rotation[bone * 4 + 2],
+        rotation[bone * 4 + 3],
+      ];
     for (const t of plan.twists) {
       if (!same(out, body.rest, t.bone)) continue;
       const turn = qmul(qconj(t.rest), qmul(qconj(world(t.against)), world(t.turned))),

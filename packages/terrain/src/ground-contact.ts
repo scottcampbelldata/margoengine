@@ -388,7 +388,10 @@ ${fragmentColor}
       own +
       source
         .replace(fragmentColor, `fn terrainColorBare${s}(position:vec3f,normal:vec3f)->vec3f {`)
-        .replace(lit, `let contactSky${s}=1.0-contactAt${s}(i.position.xz-frame.map.xy).y*contactLook${s}[1].w;let linear=`)
+        .replace(
+          lit,
+          `let contactSky${s}=1.0-contactAt${s}(i.position.xz-frame.map.xy).y*contactLook${s}[1].w;let linear=`,
+        )
         .replace(ambient, `${ambient}*contactSky${s}`) +
       color;
     if (this.#shaders.size >= 16) this.#shaders.clear();

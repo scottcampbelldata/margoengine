@@ -150,7 +150,8 @@ test('HiWinGS paired UTC dates bound the wind-only whitecap accuracy comparison'
   const waveHours = rows.filter(windSeaDomain);
   assert.equal(waveHours.length, 101);
   assert.equal(new Set(waveHours.map(({ dayOfYear }) => Math.floor(dayOfYear))).size, 15);
-  const waveModel = ({ wind, density, height, period }) => 100 * windSeaCoverage(wind, density, height, period, gravity);
+  const waveModel = ({ wind, density, height, period }) =>
+    100 * windSeaCoverage(wind, density, height, period, gravity);
   const brumerHours = waveHours.filter(soGasExDomain);
   const pacificHours = waveHours.filter(pacificDomain);
   const common = brumerHours.filter(pacificDomain);
@@ -170,7 +171,12 @@ test('HiWinGS paired UTC dates bound the wind-only whitecap accuracy comparison'
   const { waveMinusSOGasEx, waveMinusNorthPacific, SOGasExMinusNorthPacific, legacyMinusSOGasEx } = comparisons;
   assert.deepEqual(
     Object.values(comparisons).map(({ hours, dates }) => [hours, dates]),
-    [[66, 13], [68, 13], [66, 13], [73, 14]],
+    [
+      [66, 13],
+      [68, 13],
+      [66, 13],
+      [73, 14],
+    ],
   );
   for (const paired of [waveMinusSOGasEx, waveMinusNorthPacific]) {
     assert.ok(paired.difference > 0 && paired.leaveOneDateOut[0] > 0, 'the wind-only fit has the lower point estimate');
@@ -182,15 +188,17 @@ test('HiWinGS paired UTC dates bound the wind-only whitecap accuracy comparison'
   assert.ok(legacyMinusSOGasEx.central95[0] > 0, 'the SO GasEx law improves on the legacy wind-only target here');
   // The intervals reflect between-date sampling variation on this one cruise. They establish neither
   // equivalence nor accuracy in shallow water, outside the measured wind range or without measured wind.
-  context.diagnostic(JSON.stringify({
-    comparisons,
-    commonSupport: {
-      observedSampleScatter: sampleScatter(common.map(({ observed }) => observed)),
-      hwangSletten: score(common, waveModel),
-      soGasEx: score(common, soGasExWind),
-      northPacific: score(common, pacificWind),
-    },
-  }));
+  context.diagnostic(
+    JSON.stringify({
+      comparisons,
+      commonSupport: {
+        observedSampleScatter: sampleScatter(common.map(({ observed }) => observed)),
+        hwangSletten: score(common, waveModel),
+        soGasEx: score(common, soGasExWind),
+        northPacific: score(common, pacificWind),
+      },
+    }),
+  );
 });
 
 test('wind-sea coverage matches the untuned Hwang–Sletten model on independent HiWinGS hours', (context) => {

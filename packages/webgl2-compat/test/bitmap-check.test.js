@@ -23,7 +23,9 @@ test('a rounded reference passes, and a truncating one fails', () => {
   const held = checkRounded(copy(Math.round));
   assert.ok(held > 100 && held < 140, `${held} bytes held to one value`);
   // Direct3D may store the lower neighbour of a value just over a half (an NVIDIA GPU does at 0.502).
-  assert.ok(checkRounded(copy((v) => (Math.abs(v - Math.floor(v) - 0.5) < 0.1 ? Math.floor(v) : Math.round(v)))) === held);
+  assert.ok(
+    checkRounded(copy((v) => (Math.abs(v - Math.floor(v) - 0.5) < 0.1 ? Math.floor(v) : Math.round(v)))) === held,
+  );
   assert.throws(() => checkRounded(copy(Math.floor)), /premultiplied reference at/);
   assert.throws(() => checkRounded(copy(Math.ceil)), /premultiplied reference at/);
 });

@@ -27,7 +27,13 @@ test('Water answers for the choppy sea particle the sea itself answers for', () 
     water = new Water({ sea, size: [200, 200], segments: 400 });
   assert.equal(water.choppiness, 1, 'the sea’s own choppiness is drawn by default');
   let worst = 0;
-  for (const [x, z, t] of [[0, 0, 3], [17, -9, 11.5], [-41, 23, 40], [63, 5, 7.25], [-12, -70, 22]]) {
+  for (const [x, z, t] of [
+    [0, 0, 3],
+    [17, -9, 11.5],
+    [-41, 23, 40],
+    [63, 5, 7.25],
+    [-12, -70, 22],
+  ]) {
     const ours = water.sample(x, z, t).height,
       theirs = sea.sample(x, z, t).height;
     worst = Math.max(worst, Math.abs(ours - theirs));
@@ -42,7 +48,10 @@ test('choppiness 0 draws heights alone; 1 lowers the mean level by sum k A^2 / 2
     choppy = new Water({ sea, size: [200, 200], segments: 400 }),
     flat = stormSea(0);
   // With choppiness 0 Water is the linear sea, point for point.
-  for (const [x, z, t] of [[3, 4, 5], [-80, 31, 17]])
+  for (const [x, z, t] of [
+    [3, 4, 5],
+    [-80, 31, 17],
+  ])
     assert.ok(Math.abs(linear.sample(x, z, t).height - flat.sample(x, z, t).height) < 2e-3);
   // A deep-water Gerstner surface's Eulerian mean sits lambda sum k A^2 / 2 under the still level (the particles
   // crowd under the crests, so a fixed point spends longer in the broad troughs; Fournier and Reeves 1986).

@@ -101,7 +101,10 @@ test('a stale or missing change baseline is re-recorded on the base build, so th
     });
     assert.equal(await recordedCommit(folder, 'baseline'), base);
     assert.equal(
-      r.sh('worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).length,
+      r
+        .sh('worktree', 'list', '--porcelain')
+        .split('\n')
+        .filter((l) => l.startsWith('worktree ')).length,
       1,
       'the base tree is removed after recording',
     );

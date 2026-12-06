@@ -31,7 +31,18 @@ const ride = async (sea, ship = {}, extra = {}) =>
   ShipRide.create({
     physics: new Physics(null, { fixedTimestep: 1 / 60 }),
     sea,
-    ships: [{ model, forward: [-1, 0, 0], draft: LAKER.draft, heading: 90, speed: 0, position: [0, 0], metacentricHeight: GM, ...ship }],
+    ships: [
+      {
+        model,
+        forward: [-1, 0, 0],
+        draft: LAKER.draft,
+        heading: 90,
+        speed: 0,
+        position: [0, 0],
+        metacentricHeight: GM,
+        ...ship,
+      },
+    ],
     hullSolver: { slamming: false, greenWater: false },
     ...extra,
   });
@@ -96,7 +107,10 @@ test('the hull read off the model: the laker’s particulars, a closed outward m
         key = a < b ? `${a},${b}` : `${b},${a}`;
       edges.set(key, (edges.get(key) ?? 0) + 1);
     }
-  assert.ok([...edges.values()].every((n) => n === 2), 'closed');
+  assert.ok(
+    [...edges.values()].every((n) => n === 2),
+    'closed',
+  );
 });
 
 test('a stern aperture and a raked bow: the hull mesh stays closed, with no face on the centre plane, and slams', () => {
@@ -119,7 +133,10 @@ test('a stern aperture and a raked bow: the hull mesh stays closed, with no face
   const { vertices: v, indices: ix } = h.mesh,
     edges = new Map();
   for (let t = 0; t < ix.length; t += 3) {
-    assert.ok([0, 1, 2].some((e) => v[ix[t + e] * 3 + 2] !== 0), `face ${t / 3} on the centre plane`);
+    assert.ok(
+      [0, 1, 2].some((e) => v[ix[t + e] * 3 + 2] !== 0),
+      `face ${t / 3} on the centre plane`,
+    );
     for (let e = 0; e < 3; e++) {
       const a = ix[t + e],
         b = ix[t + ((e + 1) % 3)],
@@ -130,14 +147,20 @@ test('a stern aperture and a raked bow: the hull mesh stays closed, with no face
       edges.set(key, edge);
     }
   }
-  assert.ok([...edges.values()].every(({ count, turn }) => count === 2 && turn === 0), 'closed and wound one way');
+  assert.ok(
+    [...edges.values()].every(({ count, turn }) => count === 2 && turn === 0),
+    'closed and wound one way',
+  );
   // No face crosses the design waterline, so the hydrostatics stay exact; the box and its tapered ends displace near 210 m of box.
   for (let t = 0; t < ix.length; t += 3) {
     const ys = [0, 1, 2].map((e) => v[ix[t + e] * 3 + 1]);
     assert.ok(Math.min(...ys) >= 0 || Math.max(...ys) <= 0, `face ${t / 3} crosses the waterline`);
   }
   const box = 210 * 22.9 * LAKER.draft;
-  assert.ok(h.hydrostatics.volume > 0.95 * box && h.hydrostatics.volume < 1.02 * box, `volume ${h.hydrostatics.volume}`);
+  assert.ok(
+    h.hydrostatics.volume > 0.95 * box && h.hydrostatics.volume < 1.02 * box,
+    `volume ${h.hydrostatics.volume}`,
+  );
   // The slam solver's seam check takes it: its tables are built at every station.
   assert.equal(slamStations(h.mesh, 1025, 24, 48).length, 24);
 });
@@ -166,7 +189,10 @@ test('at rest she floats at her draught, level; her roll and heave decay at the 
   const dryHeave = 2 * Math.PI * Math.sqrt(mass / (1025 * G * h.hydrostatics.waterplaneArea)),
     hx = crossings(heave, 1 / 60),
     heavePeriod = (hx.at(-1) - hx[1]) / ((hx.length - 2) / 2);
-  assert.ok(heavePeriod > dryHeave * 1.1 && heavePeriod < dryHeave * Math.SQRT2 * 1.1, `heave ${heavePeriod} s, dry ${dryHeave} s`);
+  assert.ok(
+    heavePeriod > dryHeave * 1.1 && heavePeriod < dryHeave * Math.SQRT2 * 1.1,
+    `heave ${heavePeriod} s, dry ${dryHeave} s`,
+  );
   // And she settles back to her draught: the last 10 s of heave stay within centimetres of it.
   assert.ok(Math.max(...heave.slice(-600).map(Math.abs)) < 0.05, 'back at her draught');
 });
@@ -222,7 +248,11 @@ test('long waves: heave follows the surface in head seas and roll follows the wa
 
 test('a bake on the film clock replays bit for bit at its frames, seeks, round-trips its bytes and keys its inputs', async () => {
   const wave = regularSea(SpectralSea, { amplitude: 1.5, frequency: 0.08, direction: 0.6 }).sea;
-  const make = async (rate, extra = {}) => bakeRide(await ride(wave, { heading: 141, speed: 7, position: [100, -40] }, { start: 12, seaOffset: 3600, ...extra }), { rate, frames: rate.num * 4 });
+  const make = async (rate, extra = {}) =>
+    bakeRide(
+      await ride(wave, { heading: 141, speed: 7, position: [100, -40] }, { start: 12, seaOffset: 3600, ...extra }),
+      { rate, frames: rate.num * 4 },
+    );
   const a = await make({ num: 24, den: 1 }),
     again = await make({ num: 24, den: 1 }),
     b = await make({ num: 60, den: 1 });
@@ -275,14 +305,23 @@ test('a stored ride bake: its key is known before any step, its deck water is th
   // drawn frame for the deck water; at about 0.7 s a 60 Hz step on the real model, a still waited out the shot tool's
   // timeout. A bake now carries the deck water and is filed by a key known without stepping, so a film bakes once.
   const wave = regularSea(SpectralSea, { amplitude: 3, frequency: 0.09, direction: 0.3 }).sea;
-  const fresh = () => ride(wave, { heading: 120, speed: 6, position: [0, 0], draft: LAKER.draft }, { start: 5, seaOffset: 3600, hullSolver: { slamming: false } });
+  const fresh = () =>
+    ride(
+      wave,
+      { heading: 120, speed: 6, position: [0, 0], draft: LAKER.draft },
+      { start: 5, seaOffset: 3600, hullSolver: { slamming: false } },
+    );
   const options = { rate: { num: 24, den: 1 }, frames: 49, deck: true };
   const live = await fresh(),
     key = rideBakeKey(live, options);
   assert.equal(live.time, 0, 'the key steps nothing');
   const bake = bakeRide(live, options);
   assert.equal(bake.data.key, key);
-  assert.equal(bakeRide(await fresh(), { ...options, deck: false }).data.key, key, 'the deck does not change the poses or their key');
+  assert.equal(
+    bakeRide(await fresh(), { ...options, deck: false }).data.key,
+    key,
+    'the deck does not change the poses or their key',
+  );
   // Each frame's deck is what a live ride advanced to that frame's time reads.
   const check = await fresh();
   let decks = 0;
@@ -294,7 +333,10 @@ test('a stored ride bake: its key is known before any step, its deck water is th
     assert.equal(got === undefined, want === undefined, `frame ${f}`);
     if (!want) continue;
     decks++;
-    assert.deepEqual([got.nx, got.nz, got.x0, got.z0, got.dx, got.dz], [want.nx, want.nz, want.x0, want.z0, want.dx, want.dz]);
+    assert.deepEqual(
+      [got.nx, got.nz, got.x0, got.z0, got.dx, got.dz],
+      [want.nx, want.nz, want.x0, want.z0, want.dx, want.dz],
+    );
     assert.deepEqual(got.height, want.height);
     assert.deepEqual(got.depth, Float64Array.from(Float32Array.from(want.depth)), 'depths kept as f32');
   }
@@ -304,7 +346,11 @@ test('a stored ride bake: its key is known before any step, its deck water is th
   assert.deepEqual(back.data, bake.data);
   for (const t of [5.5, 6.2, 7]) assert.deepEqual(back.deck(0, t), bake.deck(0, t));
   assert.deepEqual(back.hullAt(0, 6.1), bake.hullAt(0, 6.1));
-  const other = await ride(wave, { heading: 121, speed: 6, position: [0, 0], draft: LAKER.draft }, { start: 5, seaOffset: 3600 });
+  const other = await ride(
+    wave,
+    { heading: 121, speed: 6, position: [0, 0], draft: LAKER.draft },
+    { start: 5, seaOffset: 3600 },
+  );
   assert.throws(() => decodeRideBake(encodeRideBake(bake), other), /other inputs/);
   assert.throws(() => decodeRideBake(new Uint8Array(16), other), /MRB1/);
   // A bake without decks stores none.
@@ -320,8 +366,16 @@ test('KB-RIDE-FITTINGKEY1: a ride read from its hull parts keys only the hull, s
     // A thin primitive (20 floats a vertex, as gltf/pbr lays it out) from min to max, named `name`.
     fitting = (name, min, max) => {
       const v = [];
-      for (let c = 0; c < 8; c++) v.push(c & 1 ? max[0] : min[0], c & 2 ? max[1] : min[1], c & 4 ? max[2] : min[2], ...new Array(17).fill(0));
-      const quads = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]];
+      for (let c = 0; c < 8; c++)
+        v.push(c & 1 ? max[0] : min[0], c & 2 ? max[1] : min[1], c & 4 ? max[2] : min[2], ...new Array(17).fill(0));
+      const quads = [
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+      ];
       return {
         vertices: Float32Array.from(v),
         indices: Uint32Array.from(quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d])),
@@ -329,7 +383,13 @@ test('KB-RIDE-FITTINGKEY1: a ride read from its hull parts keys only the hull, s
       };
     },
     bow = -LAKER.length / 2,
-    withPole = (reach) => ({ primitives: [hull, fitting('Bow pole', [bow - reach, 10, -0.1], [bow, 10.4, 0.1]), fitting('Name', [0, 9, 11.45], [8, 10, 11.47])] }),
+    withPole = (reach) => ({
+      primitives: [
+        hull,
+        fitting('Bow pole', [bow - reach, 10, -0.1], [bow, 10.4, 0.1]),
+        fitting('Name', [0, 9, 11.45], [8, 10, 11.47]),
+      ],
+    }),
     sea = regularSea(SpectralSea, { amplitude: 0.5, frequency: 0.1 }).sea,
     options = { rate: { num: 24, den: 1 }, frames: 4 },
     key = async (m, ship = {}) => rideBakeKey(await ride(sea, { model: m, ...ship }), options),
@@ -340,7 +400,9 @@ test('KB-RIDE-FITTINGKEY1: a ride read from its hull parts keys only the hull, s
   assert.equal(await key(withPole(6), { parts }), kept, 'a fitting outside the hull parts keeps the key');
   assert.equal(await key(model, { parts }), kept, 'with no fittings at all, the same key');
   // The ride's real inputs still move it: the hull's breadth, and her mass (her draught and her loading's GM).
-  const wider = { primitives: [{ ...hull, vertices: Float32Array.from(hull.vertices, (x, i) => (i % 20 === 2 ? x * 1.01 : x)) }] };
+  const wider = {
+    primitives: [{ ...hull, vertices: Float32Array.from(hull.vertices, (x, i) => (i % 20 === 2 ? x * 1.01 : x)) }],
+  };
   assert.notEqual(await key(wider, { parts }), kept, 'a wider hull');
   assert.notEqual(await key(withPole(4), { parts, draft: LAKER.draft + 0.1 }), kept, 'more mass: a deeper draught');
   assert.notEqual(await key(withPole(4), { parts, metacentricHeight: GM + 0.2 }), kept, 'another loading');

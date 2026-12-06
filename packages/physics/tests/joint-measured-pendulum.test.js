@@ -55,7 +55,8 @@ const windows = DATA.windows.map((w) => {
   // Model angles are from straight down; the camera's +x is gravity turned by the fitted tilt.
   const start = [a[0] - PHI, b[0] - PHI, a[1] * FPS, b[1] * FPS],
     [p1, p2, w1, w2] = start,
-    energy = 0.5 * A * w1 * w1 + 0.5 * B * w2 * w2 + Math.cos(p1 - p2) * w1 * w2 - D1 * Math.cos(p1) - D2 * Math.cos(p2);
+    energy =
+      0.5 * A * w1 * w1 + 0.5 * B * w2 * w2 + Math.cos(p1 - p2) * w1 * w2 - D1 * Math.cos(p1) - D2 * Math.cos(p2);
   return { run: w.run, t1: t1.map((v) => v - PHI), t2: t2.map((v) => v - PHI), start, energy };
 });
 
@@ -130,10 +131,26 @@ function margo([p1, p2, w1, w2], tier, friction = true) {
       body.setMassProperties({ mass, centerOfMass: [0, 0, 0], inertia: [inertia, inertia, inertia] });
       return body;
     },
-    v1 = cross(w1, d1.map((v) => v * C1)),
-    e = cross(w1, d1.map((v) => v * L1)),
-    v2 = cross(w2, d2.map((v) => v * C2)),
-    one = arm(d1.map((v) => v * C1), turn(p1), v1, w1, M1, I1),
+    v1 = cross(
+      w1,
+      d1.map((v) => v * C1),
+    ),
+    e = cross(
+      w1,
+      d1.map((v) => v * L1),
+    ),
+    v2 = cross(
+      w2,
+      d2.map((v) => v * C2),
+    ),
+    one = arm(
+      d1.map((v) => v * C1),
+      turn(p1),
+      v1,
+      w1,
+      M1,
+      I1,
+    ),
     two = arm(
       d1.map((v, i) => v * L1 + d2[i] * C2),
       turn(p2),
@@ -193,16 +210,23 @@ const ranked = [...windows].sort((x, y) => x.energy - y.energy),
   root = (set, f) => Math.sqrt(set.reduce((s, w) => s + f(w), 0) / set.length);
 
 test('the fixture holds the held-out runs only, one Lyapunov time long, and the fitted bodies are real', () => {
-  assert.deepEqual(DATA.heldOut.filter((r) => DATA.train.includes(r)), []);
+  assert.deepEqual(
+    DATA.heldOut.filter((r) => DATA.train.includes(r)),
+    [],
+  );
   assert.ok(windows.every((w) => DATA.heldOut.includes(w.run)) && windows.length === 40);
   assert.equal(FRAMES, Math.round(FPS / LAMBDA));
   assert.ok(LAMBDA > 1 && LAMBDA < 10, `lambda ${LAMBDA}`);
   // Positive masses and inertias, and an arm one of 0.1 to 0.2 m at the film's 400 Hz.
   assert.ok(M1 > 0 && I1 > 0 && I2 > 0 && L1 > 0.1 && L1 < 0.2, JSON.stringify({ M1, I1, I2, L1 }));
   // The camera resolves an arm's angle to a few milliradians.
-  assert.ok(sigma.every((s) => s > 1e-4 && s < 5e-3), `sigma ${sigma}`);
+  assert.ok(
+    sigma.every((s) => s > 1e-4 && s < 5e-3),
+    `sigma ${sigma}`,
+  );
   // The floor is a floor: the best model does not beat it on either half.
-  for (const set of Object.values(halves)) assert.ok(root(set, (w) => apart(w.best, film(w))) > root(set, (w) => w.floor));
+  for (const set of Object.values(halves))
+    assert.ok(root(set, (w) => apart(w.best, film(w))) > root(set, (w) => w.floor));
 });
 
 for (const tier of ['impulse', 'multibody'])

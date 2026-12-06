@@ -166,7 +166,8 @@ const absoluteMomentum = (body) => {
  * velocity once. The centre then moves at most one last place of the largest coordinate a step, and the momentum by 2^-24 of
  * the particles' summed absolute momentum.
  */
-const roundingBound = (body, n, t, coordinate, absolute) => (body.mass() * n * ulp(coordinate)) / t + n * 2 ** -24 * absolute;
+const roundingBound = (body, n, t, coordinate, absolute) =>
+  (body.mass() * n * ulp(coordinate)) / t + n * 2 ** -24 * absolute;
 
 test('an impulse moves a soft volume at J / M, and its own forces, gas included, move it nowhere', async () => {
   // Momentum is read from the centre of mass; the bound is float32 rounding of the positions and velocities (roundingBound).
@@ -222,7 +223,9 @@ test('a free soft volume keeps its momentum to the rounding of its velocities wh
     const physics = new Physics(null, { gravity: [0, 0, 0], fixedTimestep: 1 / 60 });
     const soft = await SoftBodies.attach(physics);
     const ball = soft.create(
-      SoftBodyDesc.volume(sphereGeometry(0.4, 16, 12), { density: 100 }).setTranslation([0, height, 0]).setAirDrag(false),
+      SoftBodyDesc.volume(sphereGeometry(0.4, 16, 12), { density: 100 })
+        .setTranslation([0, height, 0])
+        .setAirDrag(false),
     );
     const J = [1.7, -2.2, 0.9];
     ball.applyImpulse(J);

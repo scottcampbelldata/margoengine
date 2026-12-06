@@ -27,7 +27,8 @@ export function unresolvedAssetFolders(root, folders) {
     try {
       const manifest = parseAssetManifest(JSON.parse(readFileSync(file, 'utf8')), at);
       const missing = [...manifest.parts, ...(manifest.data ? [manifest.data] : [])].filter((p) => !existsSync(p));
-      if (missing.length) out.push({ folder, why: `the manifest names files that are not there: ${missing.join(', ')}` });
+      if (missing.length)
+        out.push({ folder, why: `the manifest names files that are not there: ${missing.join(', ')}` });
     } catch (error) {
       out.push({ folder, why: error.message });
     }
@@ -56,8 +57,16 @@ export function indexLibrary(root) {
   const manifests = (folder, rel) => {
     if (existsSync(join(folder, 'asset.json'))) {
       const m = JSON.parse(readFileSync(join(folder, 'asset.json'), 'utf8'));
-      if (m?.format !== 'margo-asset' || m.version !== 1 || typeof m.id !== 'string' || !Array.isArray(m.parts) || !m.parts.length)
-        throw new RangeError(`${rel}/asset.json is not an asset manifest; write { format: 'margo-asset', version: 1, id, parts }`);
+      if (
+        m?.format !== 'margo-asset' ||
+        m.version !== 1 ||
+        typeof m.id !== 'string' ||
+        !Array.isArray(m.parts) ||
+        !m.parts.length
+      )
+        throw new RangeError(
+          `${rel}/asset.json is not an asset manifest; write { format: 'margo-asset', version: 1, id, parts }`,
+        );
       const [subject = '', kind = ''] = rel.split('/');
       const parts = m.parts.map((p) => `${rel}/${p}`);
       add({

@@ -409,7 +409,8 @@ export function flameBeamLength(length: number, footprint: readonly [number, num
  */
 export function flameEmissivity(absorption: number, length: number, footprint: readonly [number, number]): number {
   rampIn(absorption, 'absorption', 0, 1000);
-  if (!(Number.isFinite(length) && length > 0)) throw new RangeError('Flame length must be a finite number of metres above 0');
+  if (!(Number.isFinite(length) && length > 0))
+    throw new RangeError('Flame length must be a finite number of metres above 0');
   if (!(footprint[0] > 0 && footprint[1] > 0 && Number.isFinite(footprint[0]) && Number.isFinite(footprint[1])))
     throw new RangeError('Flame footprint must be two finite numbers of metres above 0');
   return 1 - Math.exp(-absorption * flameBeamLength(length, footprint));
@@ -1747,7 +1748,9 @@ export class Flame implements EnginePlugin {
     if (!set) {
       const module = device.createShaderModule({ code: shader(samples, !!fog, encode, !!depth, !!depth, display) }),
         // The depth pass's own: over a scene depth it must not sample it (it writes the depth).
-        written = depth ? device.createShaderModule({ code: shader(samples, !!fog, encode, true, false, display) }) : module,
+        written = depth
+          ? device.createShaderModule({ code: shader(samples, !!fog, encode, true, false, display) })
+          : module,
         // Premultiplied over (Porter and Duff 1984): the flame covers what is behind it by its opacity; the glow (alpha 0) adds.
         blend: GPUBlendState = {
           color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },

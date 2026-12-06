@@ -24,7 +24,16 @@ export function wheelFrame(track: RailTrack, distance: number): RailSample {
  * 1520 mm, `irish` 1600 mm, `iberian` 1668 mm and `indian` 1676 mm (broad), `cape` 1067 mm, `metre` 1000 mm,
  * `three-foot` 914 mm (the US narrow gauge of the Denver and Rio Grande) and `two-foot` 610 mm (narrow).
  */
-export type RailGauge = 'standard' | 'russian' | 'irish' | 'iberian' | 'indian' | 'cape' | 'metre' | 'three-foot' | 'two-foot';
+export type RailGauge =
+  | 'standard'
+  | 'russian'
+  | 'irish'
+  | 'iberian'
+  | 'indian'
+  | 'cape'
+  | 'metre'
+  | 'three-foot'
+  | 'two-foot';
 export const RAIL_GAUGES: Readonly<Record<RailGauge, number>> = Object.freeze({
   standard: 1.435,
   russian: 1.52,
@@ -260,7 +269,10 @@ const along = (p: RailPoint, a: RailPoint, x: number, b: RailPoint, y: number): 
 /** A vehicle value the spec must give: a missing one fails by name, never defaulted. */
 function given<T>(value: T | undefined, name: string): T {
   if (value === undefined || value === null)
-    throw new MargoError('state', `Give the rail car its ${name}; a vehicle spec has no default (tests spread RAIL_EXAMPLE_CAR).`);
+    throw new MargoError(
+      'state',
+      `Give the rail car its ${name}; a vehicle spec has no default (tests spread RAIL_EXAMPLE_CAR).`,
+    );
   return value;
 }
 
@@ -286,8 +298,7 @@ function shares(x: readonly number[], weight: number): number[] {
 }
 
 export function carOf(spec: RailCarSpec, gravity: RailPoint, offset = 0): Car {
-  if (!(spec?.track instanceof RailTrack))
-    throw new MargoError('state', 'Give each rail car a surveyed RailTrack.');
+  if (!(spec?.track instanceof RailTrack)) throw new MargoError('state', 'Give each rail car a surveyed RailTrack.');
   const mass = positive(given(spec.mass, 'carbody mass'), 'rail carbody mass');
   const named = given(spec.gauge, 'gauge');
   if (typeof named === 'string' && !Object.hasOwn(RAIL_GAUGES, named))
@@ -296,11 +307,17 @@ export function carOf(spec: RailCarSpec, gravity: RailPoint, offset = 0): Car {
     typeof named === 'string' ? RAIL_GAUGES[named] + RAIL_HEAD_OFFSET : named,
     'distance between wheel contact centres',
   );
-  const centreHeight = positive(given(spec.centreHeight, 'centre height'), 'carbody centre height above the rail plane');
+  const centreHeight = positive(
+    given(spec.centreHeight, 'centre height'),
+    'carbody centre height above the rail plane',
+  );
   const contactStiffness = positive(spec.contactStiffness ?? 1e8, 'wheel Hertz stiffness');
   const primaryStiffness = positive(given(spec.primaryStiffness, 'primary stiffness'), 'primary spring stiffness');
   const primaryDamping = railNumber(given(spec.primaryDamping, 'primary damping'), 'primary damping', 0);
-  const secondaryStiffness = positive(given(spec.secondaryStiffness, 'secondary stiffness'), 'secondary spring stiffness');
+  const secondaryStiffness = positive(
+    given(spec.secondaryStiffness, 'secondary stiffness'),
+    'secondary spring stiffness',
+  );
   const secondaryDamping = railNumber(given(spec.secondaryDamping, 'secondary damping'), 'secondary damping', 0);
   const bogieSpecs = given(spec.bogies, 'bogies');
   if (!Array.isArray(bogieSpecs) || bogieSpecs.length < 2)
@@ -311,7 +328,8 @@ export function carOf(spec: RailCarSpec, gravity: RailPoint, offset = 0): Car {
   const speed = railNumber(spec.speed ?? 0, 'initial rail speed');
   const g = Math.max(0, -dot(gravity, wheelFrame(spec.track, distance).up));
   const bogieAt = bogieSpecs.map((b, i) => railNumber(b?.at, `bogie ${i} position`));
-  if (bogieAt.every((x) => x === bogieAt[0])) throw new MargoError('state', 'Place a rail car\'s bogies at different positions.');
+  if (bogieAt.every((x) => x === bogieAt[0]))
+    throw new MargoError('state', "Place a rail car's bogies at different positions.");
   const secondary = shares(bogieAt, mass * g);
   const bogies: Bogie[] = [],
     axles: Axle[] = [];
@@ -320,7 +338,8 @@ export function carOf(spec: RailCarSpec, gravity: RailPoint, offset = 0): Car {
     const bogieMass = positive(given(b.mass, `bogie ${k} mass`), 'bogie mass');
     totalMass += bogieMass;
     const axleSpecs: readonly RailAxleSpec[] = b.axles;
-    if (!Array.isArray(axleSpecs) || !axleSpecs.length) throw new MargoError('state', `Give bogie ${k} one or more axles.`);
+    if (!Array.isArray(axleSpecs) || !axleSpecs.length)
+      throw new MargoError('state', `Give bogie ${k} one or more axles.`);
     const local = axleSpecs.map((a, j) => railNumber(a?.at, `bogie ${k} axle ${j} position`));
     const spread = Math.max(...local) - Math.min(...local);
     const primary = shares(local, secondary[k]! + bogieMass * g);
@@ -331,7 +350,7 @@ export function carOf(spec: RailCarSpec, gravity: RailPoint, offset = 0): Car {
       const axleMass = positive(given(a.mass, `${what} mass`), 'wheelset mass');
       totalMass += axleMass;
       railNumber(speed / wheelRadius, 'representable initial wheel angular speed'); // float division: pure rolling
-      const load = railNumber(((primary[j]! + axleMass * g) * 0.5), 'finite static wheel reaction', 0);
+      const load = railNumber((primary[j]! + axleMass * g) * 0.5, 'finite static wheel reaction', 0);
       axles.push({
         at: bogieAt[k]! + local[j]!,
         wheelRadius,

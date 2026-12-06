@@ -69,10 +69,7 @@ test('sharp chroma brings dark needles over fire glow back; the plain filter lea
   // Dense needles (one every 9 columns) share most blocks with the glow; the search more than halves them (46 to 20
   // percent when written), not to zero: one chroma sample cannot be both colours.
   assert.ok(over(sharp) < over(plain) / 2, `sharp ${over(sharp)} against plain ${over(plain)}`);
-  assert.ok(
-    sharp.reduce((a, b) => a + b) < plain.reduce((a, b) => a + b),
-    'the sum of differences falls too',
-  );
+  assert.ok(sharp.reduce((a, b) => a + b) < plain.reduce((a, b) => a + b), 'the sum of differences falls too');
 });
 
 test('chromaSmear judges the sharp encode that ships, and the plain filter on the same frame still fails', async () => {
@@ -104,7 +101,12 @@ test('three channel input, centre siting and bad input', () => {
   const rgb = new Uint8Array(4 * 2 * 3).fill(90),
     centre = toYuv420(rgb, 4, 2, { siting: 'center' }, 3);
   assert.equal(centre.siting, 'center');
-  assert.ok(differences(new Uint8Array(4 * 2 * 4).fill(90).map((v, i) => (i % 4 === 3 ? 255 : v)), fromYuv420(centre)).every((d) => d < 1));
+  assert.ok(
+    differences(
+      new Uint8Array(4 * 2 * 4).fill(90).map((v, i) => (i % 4 === 3 ? 255 : v)),
+      fromYuv420(centre),
+    ).every((d) => d < 1),
+  );
   for (const bad of [
     () => toYuv420(new Uint8Array(3 * 2 * 4), 3, 2),
     () => toYuv420(new Uint8Array(4), 2, 2),

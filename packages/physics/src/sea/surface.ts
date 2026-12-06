@@ -366,7 +366,8 @@ function checkSpectrum(s: WaveSpectrumSample): void {
         `A spectrum's frequencies are finite, above 0 and increasing (frequency ${i} is ${fs[i]} Hz); pass the wave solver's grid.`,
       );
   for (let j = 0; j < nd; j++)
-    if (!Number.isFinite(ds[j])) throw seaError(`A spectrum's directions are finite radians (direction ${j} is ${ds[j]}).`);
+    if (!Number.isFinite(ds[j]))
+      throw seaError(`A spectrum's directions are finite radians (direction ${j} is ${ds[j]}).`);
   for (let i = 0; i < nf * nd; i++)
     if (!(Number.isFinite(energy[i]) && energy[i]! >= 0))
       throw seaError(
@@ -576,12 +577,16 @@ export class SpectralSea implements SeaSurface {
     if (typeof ride !== 'boolean' && !(ride !== null && typeof ride === 'object'))
       throw seaError(`A sea's ride is true, false or a SeaRide (got ${ride}); pass a boolean or {stations}.`);
     if (ride !== false && current === undefined)
-      throw seaError('A sea rides the current it is given; pass `current` (a flow field of water), or leave out `ride`.');
+      throw seaError(
+        'A sea rides the current it is given; pass `current` (a flow field of water), or leave out `ride`.',
+      );
     if (typeof ride === 'object') {
       const { direction = [1, 0], stations } = ride,
         length = Math.hypot(direction?.[0], direction?.[1]);
       if (!(length > 0 && length < Infinity))
-        throw seaError('A varying current runs along a finite direction [x, z] of length above 0; pass one, such as [1, 0].');
+        throw seaError(
+          'A varying current runs along a finite direction [x, z] of length above 0; pass one, such as [1, 0].',
+        );
       const m = stations?.length;
       if (!(Number.isInteger(m) && m >= 2 && m <= MAX_STATIONS))
         throw seaError(
@@ -645,7 +650,9 @@ export class SpectralSea implements SeaSurface {
         );
       const far = (v: number | undefined): boolean => Math.abs(v as number) <= FARTHEST;
       if (!(far(min?.[0]) && far(min?.[1]) && far(max?.[0]) && far(max?.[1])))
-        throw seaError(`A sea's grid has a finite min and max [x, z] within ${FARTHEST} m of the cell; pass them in m.`);
+        throw seaError(
+          `A sea's grid has a finite min and max [x, z] within ${FARTHEST} m of the cell; pass them in m.`,
+        );
       const dx = (max[0] - min[0]) / (nx! - 1),
         dz = (max[1] - min[1]) / (nz! - 1);
       if (!(dx >= 1e-3 && dz >= 1e-3))
@@ -1006,12 +1013,21 @@ export class SpectralSea implements SeaSurface {
 
   /** {@link SpectralSea.pressure} from a native point's answers at `at` (the place localized). */
   private nativePressure(x: number, y: number, z: number, o: Float64Array, at: number): number {
-    const second = this.bound > 0 ? this.secondPressure(y, o[at + 14]!, o[at + 15]!, o[at + 16]!, o[at + 17]!, o[at + 18]!) : 0;
+    const second =
+      this.bound > 0 ? this.secondPressure(y, o[at + 14]!, o[at + 15]!, o[at + 16]!, o[at + 17]!, o[at + 18]!) : 0;
     return this.pressureAt(x, y, z, o[at + 2]!, o[at + 3]!, o[at + 11]!, second);
   }
 
   /** The pressure under the surface from its sums: the height, the dynamic part, the bound height and the second order. */
-  private pressureAt(x: number, y: number, z: number, h: number, dynamic: number, bound: number, second: number): number {
+  private pressureAt(
+    x: number,
+    y: number,
+    z: number,
+    h: number,
+    dynamic: number,
+    bound: number,
+    second: number,
+  ): number {
     // A patch (a wake) raises the surface over the point: its height adds to the pressure as water above, the first order
     // of its own dynamic pressure at depths small next to its wavelengths.
     let local = 0;
@@ -1671,7 +1687,8 @@ export class SpectralSea implements SeaSurface {
       }
     }
     const dtheta = TWO_PI / nd,
-      capillarity = (this.capillarity = this.tension > 0 && this.waterDensity > 0 ? this.tension / this.waterDensity : 0),
+      capillarity = (this.capillarity =
+        this.tension > 0 && this.waterDensity > 0 ? this.tension / this.waterDensity : 0),
       random = new Uint32Array(4),
       lots = this.lots.length >= nd ? this.lots : (this.lots = new Float64Array(nd)),
       order = this.ranks.length >= nd ? this.ranks : (this.ranks = new Int32Array(nd));
@@ -1770,8 +1787,7 @@ export class SpectralSea implements SeaSurface {
   private localize(x: number, z: number, t: number): void {
     // Riding a current, each wave's phase at t: its seeded phase less its Doppler shift's turn, so kx x + kz z - sigma t +
     // phase is the wave's phase at the absolute frequency (the native kernel's `ride` does the same sums).
-    if (this.doppler)
-      for (let i = 0; i < this.count; i++) this.phase[i] = this.basePhase[i]! - this.doppler[i]! * t;
+    if (this.doppler) for (let i = 0; i < this.count; i++) this.phase[i] = this.basePhase[i]! - this.doppler[i]! * t;
     const g = this.grid;
     if (!g) {
       if (this.varying) this.rideAt(x, z, t, false);

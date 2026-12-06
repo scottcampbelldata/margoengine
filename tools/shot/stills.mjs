@@ -53,26 +53,33 @@ const describeAdapter = (hardware) =>
 
 function requireStillLook(shot) {
   if (shot.moving || Object.keys(shot.probePool ?? {}).length)
-    throw new TypeError('Look stills require a shot without moving or pooled look checks. Render the full shot for those checks.');
+    throw new TypeError(
+      'Look stills require a shot without moving or pooled look checks. Render the full shot for those checks.',
+    );
 }
 
 /** Run the production image checks on probe stills and their captured masks. Motion needs a full render. */
 export async function lookStills(out, input, file, frames) {
   const shot = file.shot;
   requireStillLook(shot);
-  const probes = Object.fromEntries(Object.entries(probeFrames(file)).map(([name, index]) => {
-    const frame = frames.find((record) => record.index === index);
-    if (!frame?.file) throw new Error(`Look stills have no captured frame ${index} for ${name}`);
-    const aovs = Object.fromEntries(Object.entries(frame.aovs ?? {}).map(([key, value]) => [key, value.file]));
-    return [name, {
-      frame: index,
-      file: frame.file,
-      aovs,
-      ...(frame.precise ? { precise: frame.precise } : {}),
-      ...(frame.aovs?.radiance?.exact ? { radiance: frame.aovs.radiance.exact } : {}),
-      ...(shot.probeLookBounds?.[name] ? { lookBounds: shot.probeLookBounds[name] } : {}),
-    }];
-  }));
+  const probes = Object.fromEntries(
+    Object.entries(probeFrames(file)).map(([name, index]) => {
+      const frame = frames.find((record) => record.index === index);
+      if (!frame?.file) throw new Error(`Look stills have no captured frame ${index} for ${name}`);
+      const aovs = Object.fromEntries(Object.entries(frame.aovs ?? {}).map(([key, value]) => [key, value.file]));
+      return [
+        name,
+        {
+          frame: index,
+          file: frame.file,
+          aovs,
+          ...(frame.precise ? { precise: frame.precise } : {}),
+          ...(frame.aovs?.radiance?.exact ? { radiance: frame.aovs.radiance.exact } : {}),
+          ...(shot.probeLookBounds?.[name] ? { lookBounds: shot.probeLookBounds[name] } : {}),
+        },
+      ];
+    }),
+  );
   const { subframes, shutter } = shot;
   return lookShot(out, { id: shot.id, header: shot, render: { subframes, shutter }, probes }, { input });
 }

@@ -73,7 +73,9 @@ export function bakeKey(parts: readonly (number | string | ArrayLike<number>)[])
 export function poseBake(bake: Omit<PoseBakeData, 'version'> & { version?: number }): PoseBakeData {
   const version = bake.version ?? POSE_BAKE_VERSION;
   if (version !== POSE_BAKE_VERSION)
-    throw bakeError(`This bake is format version ${version}; this build reads version ${POSE_BAKE_VERSION}. Bake again.`);
+    throw bakeError(
+      `This bake is format version ${version}; this build reads version ${POSE_BAKE_VERSION}. Bake again.`,
+    );
   checkRate(bake.rate);
   if (!/^[0-9a-f]{16}$/.test(bake.key)) throw bakeError('A bake key is 16 hex digits (bakeKey of its inputs).');
   for (const [name, value, min] of [
@@ -82,7 +84,8 @@ export function poseBake(bake: Omit<PoseBakeData, 'version'> & { version?: numbe
     ['bodies', bake.bodies, 1],
     ['words', bake.words, POSE_WORDS],
   ] as const)
-    if (!(Number.isSafeInteger(value) && value >= min)) throw bakeError(`A bake's ${name} is a whole number of ${min} or more.`);
+    if (!(Number.isSafeInteger(value) && value >= min))
+      throw bakeError(`A bake's ${name} is a whole number of ${min} or more.`);
   if (bake.names.length !== bake.words - POSE_WORDS)
     throw bakeError(`A bake of ${bake.words} words a body names ${bake.words - POSE_WORDS} extra words.`);
   if (!(bake.data instanceof Float64Array) || bake.data.length !== bake.frames * bake.bodies * bake.words)
@@ -93,7 +96,15 @@ export function poseBake(bake: Omit<PoseBakeData, 'version'> & { version?: numbe
 /** The bytes of a bake (the layout at the top of this file), for a file or a cache. */
 export function encodePoseBake(bake: PoseBakeData): Uint8Array {
   const b = poseBake(bake);
-  let header = JSON.stringify({ key: b.key, rate: b.rate, first: b.first, frames: b.frames, bodies: b.bodies, words: b.words, names: b.names });
+  let header = JSON.stringify({
+    key: b.key,
+    rate: b.rate,
+    first: b.first,
+    frames: b.frames,
+    bodies: b.bodies,
+    words: b.words,
+    names: b.names,
+  });
   while ((12 + new TextEncoder().encode(header).length) % 8) header += ' ';
   const head = new TextEncoder().encode(header),
     out = new Uint8Array(12 + head.length + b.data.byteLength),
@@ -115,7 +126,10 @@ export function decodePoseBake(bytes: Uint8Array): PoseBakeData {
   const version = view.getUint32(4, true),
     length = view.getUint32(8, true);
   if (12 + length > bytes.length) throw bakeError('The pose bake header runs past its bytes.');
-  const header = JSON.parse(new TextDecoder().decode(bytes.subarray(12, 12 + length))) as Omit<PoseBakeData, 'version' | 'data'>;
+  const header = JSON.parse(new TextDecoder().decode(bytes.subarray(12, 12 + length))) as Omit<
+    PoseBakeData,
+    'version' | 'data'
+  >;
   const at = 12 + length,
     count = (bytes.length - at) / 8;
   if (!Number.isInteger(count)) throw bakeError('A pose bake holds whole f64 words.');
@@ -137,7 +151,8 @@ export interface BakedPose {
  * normalised linear interpolation on the shorter arc). Outside the bake it holds the first or last frame.
  */
 export function bakedPose(bake: PoseBakeData, body: number, t: number, out?: BakedPose): BakedPose {
-  if (!(Number.isInteger(body) && body >= 0 && body < bake.bodies)) throw bakeError(`A bake body is 0 to ${bake.bodies - 1}.`);
+  if (!(Number.isInteger(body) && body >= 0 && body < bake.bodies))
+    throw bakeError(`A bake body is 0 to ${bake.bodies - 1}.`);
   if (!Number.isFinite(t)) throw bakeError('A bake is read at a finite film time in seconds.');
   const frame = (t * bake.rate.num) / bake.rate.den - bake.first,
     near = Math.round(frame),
@@ -158,7 +173,8 @@ export function bakedPose(bake: PoseBakeData, body: number, t: number, out?: Bak
     return o;
   }
   for (let k = 0; k < 3; k++) o.position[k] = d[a + k]! + w * (d[b + k]! - d[a + k]!);
-  const sign = d[a + 3]! * d[b + 3]! + d[a + 4]! * d[b + 4]! + d[a + 5]! * d[b + 5]! + d[a + 6]! * d[b + 6]! < 0 ? -1 : 1;
+  const sign =
+    d[a + 3]! * d[b + 3]! + d[a + 4]! * d[b + 4]! + d[a + 5]! * d[b + 5]! + d[a + 6]! * d[b + 6]! < 0 ? -1 : 1;
   let n = 0;
   for (let k = 0; k < 4; k++) {
     o.rotation[k] = d[a + 3 + k]! + w * (sign * d[b + 3 + k]! - d[a + 3 + k]!);

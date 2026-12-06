@@ -28,7 +28,11 @@ for (const count of [205, 275]) {
     assert.notEqual(state.snakeContact.force[0], 0);
     assert.ok(state.snake.phase > 0 && state.lizard.phase > 0);
     for (const port of Object.values(state.ports)) assert.deepEqual(port.cell, expectedCell);
-    for (const [threads, shared] of [[1, true], [2, true], [4, true]]) {
+    for (const [threads, shared] of [
+      [1, true],
+      [2, true],
+      [4, true],
+    ]) {
       const result = await followLocomotion(count, threads, shared);
       assert.equal(result.accepted.state.snapshot.hash, state.snapshot.hash);
       assert.deepEqual(result.accepted.state, state);

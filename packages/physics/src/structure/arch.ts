@@ -201,7 +201,8 @@ export function masonryArch(physics: Physics, options: MasonryArchOptions): Maso
         [ri * cos(a0), ri * sin(a0)],
         [ri * cos(a1), ri * sin(a1)],
       ];
-    for (let k = 0; k <= arc; k++) ring.push([ro * cos(a0 + ((a1 - a0) * k) / arc), ro * sin(a0 + ((a1 - a0) * k) / arc)]);
+    for (let k = 0; k <= arc; k++)
+      ring.push([ro * cos(a0 + ((a1 - a0) * k) / arc), ro * sin(a0 + ((a1 - a0) * k) / arc)]);
     let cx = 0,
       cy = 0;
     for (const p of ring) (cx += p[0] / ring.length), (cy += p[1] / ring.length);

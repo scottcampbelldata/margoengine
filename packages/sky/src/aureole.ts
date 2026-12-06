@@ -41,8 +41,7 @@ const NODES = 16;
  */
 export function miePhase(nu: number, g: number): number {
   return (
-    ((3 / (8 * Math.PI)) * (1 - g * g) * (1 + nu * nu)) /
-    ((2 + g * g) * Math.max(0.01, 1 + g * g - 2 * g * nu) ** 1.5)
+    ((3 / (8 * Math.PI)) * (1 - g * g) * (1 + nu * nu)) / ((2 + g * g) * Math.max(0.01, 1 + g * g - 2 * g * nu) ** 1.5)
   );
 }
 /**

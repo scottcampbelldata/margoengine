@@ -72,9 +72,21 @@ export interface WearPreset {
   readonly misalign: number;
 }
 const row = (
-  grime: number, streaks: number, spray: number, chips: number, touch: number, rust: number, soot: number,
-  fade: number, years: number, patches: number, dents: number, sag: number, misalign: number,
-): WearPreset => Object.freeze({ grime, streaks, spray, chips, touch, rust, soot, fade, years, patches, dents, sag, misalign });
+  grime: number,
+  streaks: number,
+  spray: number,
+  chips: number,
+  touch: number,
+  rust: number,
+  soot: number,
+  fade: number,
+  years: number,
+  patches: number,
+  dents: number,
+  sag: number,
+  misalign: number,
+): WearPreset =>
+  Object.freeze({ grime, streaks, spray, chips, touch, rust, soot, fade, years, patches, dents, sag, misalign });
 /**
  * The preset table. Rail steam rows follow period painting practice for American rolling stock 1870-1930: coaches
  * re-varnished every 12 to 18 months and repainted every 4 to 5 years, head-end and freight cars on longer cycles,
@@ -206,7 +218,11 @@ const norm = (a: Vec3): Vec3 => {
   if (!(l > 0)) throw new RangeError('A wear direction must not be zero; pass a vector');
   return [a[0] / l, a[1] / l, a[2] / l];
 };
-const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const cross = (a: Vec3, b: Vec3): Vec3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const smooth = (a: number, b: number, x: number) => {
   const t = clamp01((x - a) / (b - a));
@@ -224,7 +240,11 @@ class Grid {
   readonly lo: Vec3;
   readonly n: [number, number, number];
   readonly bits: Uint8Array;
-  constructor(lo: Vec3, hi: Vec3, readonly v: number) {
+  constructor(
+    lo: Vec3,
+    hi: Vec3,
+    readonly v: number,
+  ) {
     this.lo = lo;
     this.n = [0, 1, 2].map((c) => Math.max(1, Math.ceil((hi[c] - lo[c]) / v))) as [number, number, number];
     this.bits = new Uint8Array(this.n[0] * this.n[1] * this.n[2]);
@@ -308,10 +328,16 @@ function voxelize(meshes: readonly WearMesh[], v: number): Grid {
  * its diagonal. Positions on a split edge lie exactly on the original edge.
  */
 export function refineForWear(
-  mesh: { positions: ArrayLike<number>; normals: ArrayLike<number>; uvs?: ArrayLike<number>; indices: ArrayLike<number> },
+  mesh: {
+    positions: ArrayLike<number>;
+    normals: ArrayLike<number>;
+    uvs?: ArrayLike<number>;
+    indices: ArrayLike<number>;
+  },
   maxEdge: number,
 ): { positions: Float32Array; normals: Float32Array; uvs?: Float32Array; indices: Uint32Array } {
-  if (!(maxEdge > 0 && Number.isFinite(maxEdge))) throw new RangeError('refineForWear maxEdge must be above 0; pass metres');
+  if (!(maxEdge > 0 && Number.isFinite(maxEdge)))
+    throw new RangeError('refineForWear maxEdge must be above 0; pass metres');
   const U = mesh.uvs,
     pos = Array.from(mesh.positions),
     nor = Array.from(mesh.normals),
@@ -326,7 +352,8 @@ export function refineForWear(
     let m = mids.get(key);
     if (m === undefined) {
       m = pos.length / 3;
-      for (let c = 0; c < 3; c++) pos.push((pos[a * 3 + c] + pos[b * 3 + c]) / 2), nor.push((nor[a * 3 + c] + nor[b * 3 + c]) / 2);
+      for (let c = 0; c < 3; c++)
+        pos.push((pos[a * 3 + c] + pos[b * 3 + c]) / 2), nor.push((nor[a * 3 + c] + nor[b * 3 + c]) / 2);
       if (U) for (let c = 0; c < 2; c++) uv.push((uv[a * 2 + c] + uv[b * 2 + c]) / 2);
       mids.set(key, m);
     }
@@ -344,8 +371,16 @@ export function refineForWear(
       if (list) list.push(t);
       else edgeUse.set(key, [t]);
     }
-  const sub = (a: number, b: number) => [pos[a * 3] - pos[b * 3], pos[a * 3 + 1] - pos[b * 3 + 1], pos[a * 3 + 2] - pos[b * 3 + 2]],
-    cross = (u: number[], v: number[]) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]],
+  const sub = (a: number, b: number) => [
+      pos[a * 3] - pos[b * 3],
+      pos[a * 3 + 1] - pos[b * 3 + 1],
+      pos[a * 3 + 2] - pos[b * 3 + 2],
+    ],
+    cross = (u: number[], v: number[]) => [
+      u[1] * v[2] - u[2] * v[1],
+      u[2] * v[0] - u[0] * v[2],
+      u[0] * v[1] - u[1] * v[0],
+    ],
     dot3 = (u: number[], v: number[]) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
   const paired = new Uint8Array(triangles),
     quads: number[][] = [];
@@ -360,7 +395,8 @@ export function refineForWear(
       const u = users[0] === t ? users[1] : users[0];
       if (paired[u]) continue;
       let ou = -1;
-      for (let j = 0; j < 3; j++) if (I[u * 3 + j] === b && I[u * 3 + ((j + 1) % 3)] === a) ou = I[u * 3 + ((j + 2) % 3)];
+      for (let j = 0; j < 3; j++)
+        if (I[u * 3 + j] === b && I[u * 3 + ((j + 1) % 3)] === a) ou = I[u * 3 + ((j + 2) % 3)];
       if (ou < 0) continue; // the neighbour runs the other way round: not one surface
       const nt = cross(sub(b, a), sub(ot, a)),
         nu = cross(sub(a, b), sub(ou, b)),
@@ -384,7 +420,16 @@ export function refineForWear(
       grid: number[] = [];
     for (let j = 0; j <= nv; j++)
       for (let i = 0; i <= nu; i++) {
-        const corner = i === 0 && j === 0 ? q0 : i === nu && j === 0 ? q1 : i === nu && j === nv ? q2 : i === 0 && j === nv ? q3 : -1;
+        const corner =
+          i === 0 && j === 0
+            ? q0
+            : i === nu && j === 0
+              ? q1
+              : i === nu && j === nv
+                ? q2
+                : i === 0 && j === nv
+                  ? q3
+                  : -1;
         if (corner >= 0) {
           grid.push(corner);
           continue;
@@ -402,7 +447,8 @@ export function refineForWear(
       }
     const g = (i: number, j: number) => grid[j * (nu + 1) + i];
     for (let j = 0; j < nv; j++)
-      for (let i = 0; i < nu; i++) idx.push(g(i, j), g(i + 1, j), g(i + 1, j + 1), g(i, j), g(i + 1, j + 1), g(i, j + 1));
+      for (let i = 0; i < nu; i++)
+        idx.push(g(i, j), g(i + 1, j), g(i + 1, j + 1), g(i, j), g(i + 1, j + 1), g(i, j + 1));
   }
   const stack: number[] = [];
   for (let t = triangles - 1; t >= 0; t--) if (!paired[t]) stack.push(I[t * 3], I[t * 3 + 1], I[t * 3 + 2]);
@@ -446,11 +492,15 @@ export function solveWear(meshes: readonly WearMesh[], options: WearOptions): We
   const given = options?.preset;
   if (!given || typeof given !== 'object') throw new TypeError('solveWear needs a preset; pass a WEAR_PRESETS row');
   for (const [k, v] of Object.entries(given))
-    if (!(typeof v === 'number' && Number.isFinite(v) && v >= 0)) throw new RangeError(`solveWear preset ${k} must be 0 or more`);
-  if (!Number.isInteger(options.seed)) throw new TypeError('solveWear seed must be an integer; pass wearSeed(id, livery)');
+    if (!(typeof v === 'number' && Number.isFinite(v) && v >= 0))
+      throw new RangeError(`solveWear preset ${k} must be 0 or more`);
+  if (!Number.isInteger(options.seed))
+    throw new TypeError('solveWear seed must be an integer; pass wearSeed(id, livery)');
   for (const m of meshes)
     if (!m || m.positions.length % 3 || m.normals.length !== m.positions.length || m.indices.length % 3)
-      throw new RangeError(`solveWear mesh ${m?.name ?? '?'} needs positions and normals of equal length and whole triangles`);
+      throw new RangeError(
+        `solveWear mesh ${m?.name ?? '?'} needs positions and normals of equal length and whole triangles`,
+      );
   // Each instance has its own service history: every amount varies by up to a quarter either way, seeded.
   const history = wearRandom(options.seed ^ 0x3c6ef372),
     vary = (x: number) => x * (0.75 + 0.5 * history()),
@@ -472,7 +522,12 @@ export function solveWear(meshes: readonly WearMesh[], options: WearOptions): We
     corrosion = firstYear * Math.pow(Math.max(preset.years, 0), 0.523),
     rustLevel = preset.rust * (1 - Math.exp(-corrosion / 60));
   const wheels = causes.wheels ?? [],
-    stacks = (causes.stacks ?? []).map((s) => ({ fire: s.at, width: s.width, strength: s.strength ?? 0.9, spread: 0.12 })),
+    stacks = (causes.stacks ?? []).map((s) => ({
+      fire: s.at,
+      width: s.width,
+      strength: s.strength ?? 0.9,
+      spread: 0.12,
+    })),
     touch = causes.touch ?? [],
     lean = Math.max(0.5, Math.min(6, speed / 3)); // metres back per metre of rise: travel speed over a plume rise speed (~3 m/s)
   const masks: Float32Array[] = [];
@@ -557,7 +612,11 @@ export function solveWear(meshes: readonly WearMesh[], options: WearOptions): We
         const d: Vec3 = [p[0] - s.fire[0], p[1] - s.fire[1], p[2] - s.fire[2]],
           back = -dot(d, forward),
           h = back > 0 ? back / lean : Math.max(0, dot(d, up)),
-          axis: Vec3 = [-forward[0] * Math.max(0, back) + up[0] * h, -forward[1] * Math.max(0, back) + up[1] * h, -forward[2] * Math.max(0, back) + up[2] * h],
+          axis: Vec3 = [
+            -forward[0] * Math.max(0, back) + up[0] * h,
+            -forward[1] * Math.max(0, back) + up[1] * h,
+            -forward[2] * Math.max(0, back) + up[2] * h,
+          ],
           off: Vec3 = [d[0] - axis[0], d[1] - axis[1], d[2] - axis[2]],
           // Behind a moving body its wake mixes the plume down onto the roof (downwash): vertical distance counts a
           // quarter, so the plume's trail reaches the roof below it.
@@ -566,21 +625,34 @@ export function solveWear(meshes: readonly WearMesh[], options: WearOptions): We
           // The wake also widens the trail (about 0.2 m per metre back): read the still-air plume at a radius scaled
           // down by its width over the wake's.
           r = (Math.hypot(dot(off, side), dot(off, forward), dot(off, up) * (back > 0 ? 0.25 : 1)) * b) / (b + wake);
-        const q: Vec3 = [s.fire[0] + side[0] * r + up[0] * h, s.fire[1] + side[1] * r + up[1] * h, s.fire[2] + side[2] * r + up[2] * h];
-        soot = Math.max(soot, sootDensity(s, q) * Math.exp(-Math.max(0, back) / 12) * (0.35 + 0.65 * clamp01(0.5 + 0.5 * nu)));
+        const q: Vec3 = [
+          s.fire[0] + side[0] * r + up[0] * h,
+          s.fire[1] + side[1] * r + up[1] * h,
+          s.fire[2] + side[2] * r + up[2] * h,
+        ];
+        soot = Math.max(
+          soot,
+          sootDensity(s, q) * Math.exp(-Math.max(0, back) / 12) * (0.35 + 0.65 * clamp01(0.5 + 0.5 * nu)),
+        );
       }
       const occluded = 1 - access,
         low = Math.exp(-Math.max(0, height) / 1.2),
-        variation = 0.75 + 0.5 * hash2(seed ^ 0x5bd1e995, Math.floor(p[0] / 0.6) + 7919 * Math.floor(p[2] / 0.6), Math.floor(p[1] / 0.6));
+        variation =
+          0.75 +
+          0.5 *
+            hash2(seed ^ 0x5bd1e995, Math.floor(p[0] / 0.6) + 7919 * Math.floor(p[2] / 0.6), Math.floor(p[1] / 0.6));
       // Uneven washing: grime held over a panel-sized patch varies by instance (seeded per 0.8 m cell).
-      const washed = 0.75 + 0.5 * hash2(seed ^ 0x27220a95, Math.floor(p[0] / 0.8) + 4099 * Math.floor(p[2] / 0.8), Math.floor(p[1] / 0.8));
+      const washed =
+        0.75 +
+        0.5 * hash2(seed ^ 0x27220a95, Math.floor(p[0] / 0.8) + 4099 * Math.floor(p[2] / 0.8), Math.floor(p[1] / 0.8));
       const grime = clamp01(
         (preset.grime * Math.pow(occluded, 1.3) * 1.6 + preset.streaks * streak + preset.spray * spray * 0.8) * washed,
       );
       const metalSurface = metal(m.substrate);
       const chip = preset.chips * convex * (0.55 + 0.9 * low) * variation;
       const rust = metalSurface ? rustLevel * clamp01(0.5 * convex + 0.6 * streak + 0.5 * occluded * low + 0.25) : 0;
-      const wear = m.substrate === 'glass' || m.substrate === 'rubber' ? 0 : clamp01(chip + preset.touch * touched + rust);
+      const wear =
+        m.substrate === 'glass' || m.substrate === 'rubber' ? 0 : clamp01(chip + preset.touch * touched + rust);
       const fade =
         m.substrate === 'glass' || m.substrate === 'rubber' || m.substrate === 'bare-iron'
           ? 0
@@ -751,13 +823,31 @@ export function wearLayers<T>(
     tiling: [number, number] = [tile, tile],
     wood = substrate === 'painted-wood' || substrate === 'canvas';
   const layer = (s: WearScanMaps<T> | undefined, channel: WearLayer<T>['vertexChannel'], rest: Partial<WearLayer<T>>) =>
-    ({ ...s, vertexChannel: channel, tiling, opacity: 1, heightContrast: 0.08, roughness: 1, metalness: 0, color: [1, 1, 1], ...rest }) as WearLayer<T>;
+    ({
+      ...s,
+      vertexChannel: channel,
+      tiling,
+      opacity: 1,
+      heightContrast: 0.08,
+      roughness: 1,
+      metalness: 0,
+      color: [1, 1, 1],
+      ...rest,
+    }) as WearLayer<T>;
   const out: WearLayer<T>[] = [];
   if (substrate !== 'glass' && substrate !== 'bare-iron')
-    out.push(layer(scans.fade, 'a', { color: [0.78, 0.74, 0.68], roughness: 0.85, opacity: 0.55, heightMap: undefined }));
+    out.push(
+      layer(scans.fade, 'a', { color: [0.78, 0.74, 0.68], roughness: 0.85, opacity: 0.55, heightMap: undefined }),
+    );
   out.push(layer(scans.grime, 'r', { color: [0.32, 0.27, 0.21], roughness: 0.95 }));
   if (substrate !== 'glass' && substrate !== 'rubber')
-    out.push(layer(scans.wear, 'g', wood ? { roughness: 0.9 } : { roughness: 0.8, metalness: substrate === 'brass' ? 1 : 0.1 }));
+    out.push(
+      layer(
+        scans.wear,
+        'g',
+        wood ? { roughness: 0.9 } : { roughness: 0.8, metalness: substrate === 'brass' ? 1 : 0.1 },
+      ),
+    );
   out.push(layer(scans.soot, 'b', { color: [0.035, 0.032, 0.03], roughness: 0.95 }));
   return out;
 }
@@ -789,7 +879,11 @@ export function wearFindings(assets: readonly WearGateInput[]): WearFinding[] {
   for (const a of assets) {
     const vertices = a.masks?.reduce((n, m) => n + Math.floor(m.length / 4), 0) ?? 0;
     if (!a.record || a.record.format !== 'margo-wear') {
-      add('wear-missing', a.id, 'has no imperfection record in its asset.json; weather it with @margoengine/vehicles/wear');
+      add(
+        'wear-missing',
+        a.id,
+        'has no imperfection record in its asset.json; weather it with @margoengine/vehicles/wear',
+      );
       continue;
     }
     if (!vertices) {
@@ -799,13 +893,25 @@ export function wearFindings(assets: readonly WearGateInput[]): WearFinding[] {
     const stats = measureWear(a.masks as readonly ArrayLike<number>[]);
     measured.push({ id: a.id, masks: a.masks as readonly ArrayLike<number>[], stats });
     if (stats.fingerprint !== a.record.stats?.fingerprint)
-      add('wear-stale', a.id, `its masks (${stats.fingerprint}) are not the ones its record describes (${a.record.stats?.fingerprint}); re-export`);
+      add(
+        'wear-stale',
+        a.id,
+        `its masks (${stats.fingerprint}) are not the ones its record describes (${a.record.stats?.fingerprint}); re-export`,
+      );
     const [g, w, s, f] = stats.mean;
     if (g < 0.04 && w < 0.03 && s < 0.03 && f < 0.03)
-      add('wear-clean', a.id, `is too clean (mean grime ${g.toFixed(3)}, wear ${w.toFixed(3)}); every library asset shows its service`);
+      add(
+        'wear-clean',
+        a.id,
+        `is too clean (mean grime ${g.toFixed(3)}, wear ${w.toFixed(3)}); every library asset shows its service`,
+      );
     const cv = stats.std[0] / Math.max(stats.mean[0], 1e-9);
     if (stats.coverage[0] > 0.85 && cv < 0.25)
-      add('wear-uniform', a.id, `has grime over ${(stats.coverage[0] * 100).toFixed(0)} % of it, evenly (spread ${cv.toFixed(2)}); grime follows its causes`);
+      add(
+        'wear-uniform',
+        a.id,
+        `has grime over ${(stats.coverage[0] * 100).toFixed(0)} % of it, evenly (spread ${cv.toFixed(2)}); grime follows its causes`,
+      );
   }
   for (let i = 0; i < measured.length; i++)
     for (let j = i + 1; j < measured.length; j++) {
@@ -819,7 +925,11 @@ export function wearFindings(assets: readonly WearGateInput[]): WearFinding[] {
         for (let k = 0; k < x.length && k < y.length; k++) diff += Math.abs(x[k] - y[k]);
       }
       if (diff / (a.stats.vertices * 4) < 0.003)
-        add('wear-identical', `${a.id} and ${b.id}`, 'wear the same; seed each instance by its id and livery (wearSeed)');
+        add(
+          'wear-identical',
+          `${a.id} and ${b.id}`,
+          'wear the same; seed each instance by its id and livery (wearSeed)',
+        );
     }
   return out;
 }

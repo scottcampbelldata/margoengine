@@ -429,7 +429,10 @@ test('a buried burst heaves up a dark dome and hides its fire until it vents, th
   assert.equal(under.fire.length, 0, 'no fire shows before the vent');
   assert.ok(above.fire.length > 0, 'the same burst at the surface shows its fire');
   assert.ok(under.smoke.length > 0, 'the dome is drawn');
-  assert.ok(under.smoke.every((p) => p.glow.every((g) => g === 0)), 'the dome carries no fire light');
+  assert.ok(
+    under.smoke.every((p) => p.glow.every((g) => g === 0)),
+    'the dome carries no fire light',
+  );
   const top = Math.max(...under.smoke.map((p) => p.at[1] - 100)),
     reach = Math.max(...under.smoke.map((p) => Math.hypot(p.at[0], p.at[2])));
   assert.ok(Math.abs(top - 32 * 0.5) < 2, `the dome stands ${top.toFixed(1)} m high, 16 m at 32 m/s`);
@@ -440,21 +443,28 @@ test('a buried burst heaves up a dark dome and hides its fire until it vents, th
   open.seek(1);
   const [b] = buried.thermals(),
     [o] = open.thermals();
-  assert.ok(Math.abs(b.height - o.height) < 1e-9 && Math.abs(b.fire - o.fire) < 1e-12, 'the vented cloud is the surface cloud, late');
+  assert.ok(
+    Math.abs(b.height - o.height) < 1e-9 && Math.abs(b.fire - o.fire) < 1e-12,
+    'the vented cloud is the surface cloud, late',
+  );
   // The dome breaks up over as long again and is gone.
   buried.seek(2 * v.vent + 0.01);
   open.seek(v.vent + 0.01);
   const late = drawn(buried).smoke,
     same = drawn(open).smoke;
   assert.equal(late.length, same.length, 'only the vented cloud is left');
-  assert.ok(late.every((p, i) => Math.hypot(...p.at.map((x, n) => x - same[i].at[n])) < 1e-6), 'where the surface cloud is');
+  assert.ok(
+    late.every((p, i) => Math.hypot(...p.at.map((x, n) => x - same[i].at[n])) < 1e-6),
+    'where the surface cloud is',
+  );
 });
 
 // KB-SCENES-FAULDSTILLS1: once a buried burst vents, its gas carries the crater's fine earth; at Fauld's load the
 // optical depth through the column is in the tens of thousands, yet the vented cloud drew a bare white fireball.
 test('the fire is seen through the cloud dust by Beer-Lambert, so a dusty buried burst shows no fire (KB-SCENES-FAULDSTILLS1)', () => {
   assert.equal(fireSeen(0, 100), 1);
-  const m = 1000, b = 100;
+  const m = 1000,
+    b = 100;
   assert.ok(Math.abs(fireSeen(m, b) - Math.exp((-DUST_EXTINCTION * m * 3) / (4 * Math.PI * b * b))) < 1e-15);
   assert.ok(fireSeen(m, 2 * b) > fireSeen(m, b), 'a wider cloud spreads its dust thinner');
   assert.throws(() => fireSeen(-1, 1), RangeError);
@@ -464,7 +474,10 @@ test('the fire is seen through the cloud dust by Beer-Lambert, so a dusty buried
   dusty.seek(2.5);
   clear.seek(2.5);
   assert.equal(drawn(dusty).fire.length, 0, 'no fire puffs through ten thousand tonnes of earth');
-  assert.ok(drawn(dusty).smoke.every((p) => p.glow.every((g) => g === 0)), 'and no fire light in the smoke');
+  assert.ok(
+    drawn(dusty).smoke.every((p) => p.glow.every((g) => g === 0)),
+    'and no fire light in the smoke',
+  );
   assert.ok(drawn(clear).fire.length > 0, 'the same burst in clear gas shows its fire');
 });
 
@@ -472,17 +485,26 @@ test('the fire is seen through the cloud dust by Beer-Lambert, so a dusty buried
 // the fire at the cloud's centre wherever it was, so the fire at the foot stayed hidden behind the cap's earth after the
 // cap had risen off it. The light leaves along the half chord at the fire's own height under the centre.
 test("the fire at a column's foot is seen once the dusty cloud has risen off it (KB-SCENES-FAULDSTILLS1)", () => {
-  const m = 1000, b = 100;
+  const m = 1000,
+    b = 100;
   assert.equal(fireSeen(m, b, 0), fireSeen(m, b), 'at the centre: the mass per area along a radius');
   assert.ok(fireSeen(m, b, 60) > fireSeen(m, b, 0) && fireSeen(m, b, -60) === fireSeen(m, b, 60), 'thinner off centre');
-  assert.ok(Math.abs(fireSeen(m, b, 60) - Math.exp((-DUST_EXTINCTION * m * 80) / ((4 * Math.PI * b ** 3) / 3))) < 1e-15);
+  assert.ok(
+    Math.abs(fireSeen(m, b, 60) - Math.exp((-DUST_EXTINCTION * m * 80) / ((4 * Math.PI * b ** 3) / 3))) < 1e-15,
+  );
   assert.equal(fireSeen(1e9, b, b), 1, 'a radius under the centre, in front of none of its earth');
   assert.throws(() => fireSeen(m, b, Number.NaN), RangeError);
-  const column = new BlastCloud({ sources: [{ tnt: 2.2e6, depth: 35, dust: 6.6e5, position: [0, 100, 0] }], fireDuration: 30 });
+  const column = new BlastCloud({
+    sources: [{ tnt: 2.2e6, depth: 35, dust: 6.6e5, position: [0, 100, 0] }],
+    fireDuration: 30,
+  });
   column.seek(2);
   assert.equal(drawn(column).fire.length, 0, 'the cloud still sits on its fire');
   column.seek(10);
   const [th] = column.thermals();
-  assert.ok(th.centre[1] - 100 > th.radius && th.fire > 0, `the cloud has risen off its burning foot (${th.centre[1] - 100} m)`);
+  assert.ok(
+    th.centre[1] - 100 > th.radius && th.fire > 0,
+    `the cloud has risen off its burning foot (${th.centre[1] - 100} m)`,
+  );
   assert.ok(drawn(column).fire.length > 0, 'the blaze at the foot shows');
 });

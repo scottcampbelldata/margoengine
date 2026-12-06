@@ -132,7 +132,9 @@ test('exportSparseGLB with sparse: false keeps every morph target dense', async 
 /** `morph` with only the rows that move in any of its arrays (plus `extra`, an unmoved row), as sparse MorphData. */
 function sparseOf(morph, extra) {
   const rows = [],
-    moved = (a, v) => a && new Uint32Array(a.buffer)[v * 3] | new Uint32Array(a.buffer)[v * 3 + 1] | new Uint32Array(a.buffer)[v * 3 + 2];
+    moved = (a, v) =>
+      a &&
+      new Uint32Array(a.buffer)[v * 3] | new Uint32Array(a.buffer)[v * 3 + 1] | new Uint32Array(a.buffer)[v * 3 + 2];
   for (let v = 0; v < count; v++)
     if (v === extra || moved(morph.positions, v) || moved(morph.normals, v) || moved(morph.tangents, v)) rows.push(v);
   const pick = (a) => a && Float32Array.from(rows.flatMap((v) => [a[v * 3], a[v * 3 + 1], a[v * 3 + 2]]));
@@ -149,7 +151,11 @@ test('sparse MorphData (moved rows and their indices) writes the same GLB bytes 
   given.morphs = given.morphs.map((m, t) => (m.name === 'everything' ? m : sparseOf(m, t === 3 ? 4000 : -1)));
   const sparseSource = { nodes: [{ geometry: given, morphWeights: new Array(targets + 1).fill(0) }] };
   for (const sparseMorphs of [true, false])
-    assert.deepEqual(exportGLB(sparseSource, { sparseMorphs }), exportGLB(source(), { sparseMorphs }), `sparseMorphs ${sparseMorphs}`);
+    assert.deepEqual(
+      exportGLB(sparseSource, { sparseMorphs }),
+      exportGLB(source(), { sparseMorphs }),
+      `sparseMorphs ${sparseMorphs}`,
+    );
   const bad = (indices) => ({
     nodes: [{ geometry: { ...face(), morphs: [{ positions: new Float32Array(indices.length * 3), indices }] } }],
   });
@@ -157,7 +163,10 @@ test('sparse MorphData (moved rows and their indices) writes the same GLB bytes 
   assert.throws(() => exportGLB(bad([count])), /strictly increasing/);
   assert.throws(() => exportGLB(bad([0.5])), /strictly increasing/);
   assert.throws(
-    () => exportGLB({ nodes: [{ geometry: { ...face(), morphs: [{ positions: new Float32Array(3), indices: [0, 1] }] } }] }),
+    () =>
+      exportGLB({
+        nodes: [{ geometry: { ...face(), morphs: [{ positions: new Float32Array(3), indices: [0, 1] }] } }],
+      }),
     /needs 6 values/,
   );
 });

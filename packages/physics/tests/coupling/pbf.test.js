@@ -137,9 +137,17 @@ test('a tall resting column keeps its height without the clamps and never gains 
   const particles = [];
   for (let i = 0; i < nx; i++)
     for (let j = 0; j < ny; j++)
-      for (let k = 0; k < nz; k++) particles.push({ position: [(i + 0.5) * spacing, (j + 0.5) * spacing, (k + 0.5) * spacing] });
+      for (let k = 0; k < nz; k++)
+        particles.push({ position: [(i + 0.5) * spacing, (j + 0.5) * spacing, (k + 0.5) * spacing] });
   const { world, pbf } = await solve(
-    { particles, spacing, bounds: [[0, 0, 0], [nx * spacing, 1, nz * spacing]] },
+    {
+      particles,
+      spacing,
+      bounds: [
+        [0, 0, 0],
+        [nx * spacing, 1, nz * spacing],
+      ],
+    },
     { gravity: [0, -gravity, 0] },
   );
   const rest = ny * spacing;

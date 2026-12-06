@@ -49,7 +49,9 @@ await runSuite(
     await mkdir('test-results/terrain-crest', { recursive: true });
     await writeFile('test-results/terrain-crest/result.json', JSON.stringify({ hardware, result }, null, 1));
     const specks = Object.fromEntries(Object.entries(result).map(([k, v]) => [k, v.specks])),
-      counts = Object.fromEntries(Object.keys(shots).map((k) => [k, Object.keys(views).reduce((t, v) => t + specks[`${v}.${k}`], 0)]));
+      counts = Object.fromEntries(
+        Object.keys(shots).map((k) => [k, Object.keys(views).reduce((t, v) => t + specks[`${v}.${k}`], 0)]),
+      );
     console.log(JSON.stringify(specks));
     assert.deepEqual(pageErrors, []);
     for (const [name, r] of Object.entries(result))

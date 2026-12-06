@@ -16,7 +16,9 @@ test('no static import from the stage root reaches @margoengine/math/registry', 
     if (seen.has(file)) continue;
     seen.add(file);
     const text = readFileSync(file, 'utf8');
-    for (const [, spec] of text.matchAll(/(?:^|\n)\s*(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|(?:^|\n)\s*import\s*['"]([^'"]+)['"]/g)) {
+    for (const [, spec] of text.matchAll(
+      /(?:^|\n)\s*(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|(?:^|\n)\s*import\s*['"]([^'"]+)['"]/g,
+    )) {
       if (!spec) continue;
       if (/math\/registry/.test(spec)) found.push(relative('.', file) + ' -> ' + spec);
       if (!spec.startsWith('.')) continue;

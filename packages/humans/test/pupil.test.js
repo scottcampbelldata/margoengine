@@ -9,10 +9,14 @@ test('pupilDiameter follows the unified formula: wide in the dark, narrow in bri
     const f = ((l * Math.PI * 900 * 1) / 846) ** 0.41;
     return 7.75 - (5.75 * f) / (f + 2);
   };
-  for (const l of [0.001, 0.1, 10, 1000, 100000]) assert.ok(Math.abs(pupilDiameter(l) - hand(l)) < 1e-9, `at ${l} cd/m2`);
+  for (const l of [0.001, 0.1, 10, 1000, 100000])
+    assert.ok(Math.abs(pupilDiameter(l) - hand(l)) < 1e-9, `at ${l} cd/m2`);
   assert.ok(pupilDiameter(0.01) > 6.5 && pupilDiameter(0.01) < 7.5, 'about 7 mm in the dark');
   assert.ok(pupilDiameter(5000) > 2 && pupilDiameter(5000) < 2.6, 'about 2 mm in bright light');
-  assert.ok(pupilDiameter(0.01, { age: 70 }) < pupilDiameter(0.01, { age: 25 }) - 0.5, 'older pupils open less in the dark');
+  assert.ok(
+    pupilDiameter(0.01, { age: 70 }) < pupilDiameter(0.01, { age: 25 }) - 0.5,
+    'older pupils open less in the dark',
+  );
   assert.ok(pupilDiameter(10, { eyes: 1 }) > pupilDiameter(10), 'one eye lit opens wider');
   for (const bad of [0, -1, Number.NaN]) assert.throws(() => pupilDiameter(bad), RangeError);
   assert.throws(() => pupilDiameter(1, { age: 0 }), RangeError);

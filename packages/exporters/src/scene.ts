@@ -992,7 +992,10 @@ function linePart(line: PluginLine): Part | null {
  * each `[a, b, c, d]` in the exporting scene's world space as the material holds them, and `<prefix>ClipIntersection`
  * when only what is behind every plane is cut. gltf/strokes reads them back as world planes.
  */
-function clipExtras(prefix: string, m: { clippingPlanes?: unknown; clipIntersection?: unknown }): Record<string, unknown> {
+function clipExtras(
+  prefix: string,
+  m: { clippingPlanes?: unknown; clipIntersection?: unknown },
+): Record<string, unknown> {
   const planes = m.clippingPlanes;
   if (!Array.isArray(planes) || !planes.length) return {};
   return {

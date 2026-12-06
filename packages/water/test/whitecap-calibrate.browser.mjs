@@ -49,12 +49,15 @@ async function share(speed, z) {
   let foam = 0,
     total = 0;
   for (let f = 0; f < FRAMES; f++) {
-    await page.evaluate(async ({ f }) => {
-      const { engine, water } = window.capsTest;
-      water.setTime(13.7 * f + 5);
-      engine.render({ delta: 0 });
-      await engine.gpu.queue.onSubmittedWorkDone();
-    }, { f });
+    await page.evaluate(
+      async ({ f }) => {
+        const { engine, water } = window.capsTest;
+        water.setTime(13.7 * f + 5);
+        engine.render({ delta: 0 });
+        await engine.gpu.queue.onSubmittedWorkDone();
+      },
+      { f },
+    );
     const png = await decodePNG(await page.locator('canvas').screenshot());
     for (let i = 0; i < SIZE * SIZE; i++) {
       total++;

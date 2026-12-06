@@ -269,7 +269,12 @@ try {
         dilate: 0,
       });
     // direct: false drops the sky at the texel too: an open floor with nothing to bounce from bakes no light.
-    const skyIndirect = await bakeMeshLightmapGPU(device, floor, { ...skyScene, occluders: [], direct: false, passes: 8 });
+    const skyIndirect = await bakeMeshLightmapGPU(device, floor, {
+      ...skyScene,
+      occluders: [],
+      direct: false,
+      passes: 8,
+    });
     let indirectMean = 0;
     for (let i = 0; i < 64; i++) indirectMean += (indirect.irradiance[i * 3] - bounce.irradiance[i * 3]) / 64;
     out.sky = {
@@ -330,7 +335,10 @@ try {
   // The sky the plate hides is missing under it (a dome-wide ambient left every texel at pi L), within Monte Carlo error.
   assert.ok(Math.abs(r.sky.mean) < 0.01 && r.sky.worst < 0.04 && r.sky.shaded < 0.9, JSON.stringify(r.sky));
   // direct: false keeps the wall's bounce on the floor (case 4's) and leaves out the light falling on it directly.
-  assert.ok(Math.abs(r.sky.indirectMean) < 0.01 && r.sky.litOnly === 0 && r.sky.skyIndirect === 0, JSON.stringify(r.sky));
+  assert.ok(
+    Math.abs(r.sky.indirectMean) < 0.01 && r.sky.litOnly === 0 && r.sky.skyIndirect === 0,
+    JSON.stringify(r.sky),
+  );
   assert.equal(r.sky.refused, 'TypeError');
   assert.equal(r.refused, 'TypeError');
   assert.match(r.disposed, /disposed/);
@@ -622,8 +630,14 @@ try {
     assert.ok(drawn[k][0] < 1 && drawn[k][1] < 1, `${k} is dark: ${drawn[k]}`);
   // The lit left half shows, the dark right half adds nothing.
   // The sky visibility occludes the live ambient where the bake saw none, and the live ambient scale takes it all.
-  assert.ok(drawn.ambientOff[0] > 20 && Math.abs(drawn.ambientOff[0] - drawn.ambientOff[1]) <= 1, `${drawn.ambientOff}`);
-  assert.ok(drawn.ambientOccluded[0] < 2 && Math.abs(drawn.ambientOccluded[1] - drawn.ambientOff[1]) <= 2, `${drawn.ambientOccluded}`);
+  assert.ok(
+    drawn.ambientOff[0] > 20 && Math.abs(drawn.ambientOff[0] - drawn.ambientOff[1]) <= 1,
+    `${drawn.ambientOff}`,
+  );
+  assert.ok(
+    drawn.ambientOccluded[0] < 2 && Math.abs(drawn.ambientOccluded[1] - drawn.ambientOff[1]) <= 2,
+    `${drawn.ambientOccluded}`,
+  );
   assert.ok(drawn.ambientDark[0] < 2 && drawn.ambientDark[1] < 2, `${drawn.ambientDark}`);
   for (const k of ['meshOn', 'modelOn', 'coreOn']) {
     assert.ok(drawn[k][0] > 40, `${k} shows the lightmap: ${drawn[k]}`);

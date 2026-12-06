@@ -64,6 +64,9 @@ for (const compat of [false, true])
         }
       console.log(JSON.stringify({ backend: compat ? 'webgl2-compat' : 'webgpu', drop, low, high }));
       assert.ok(high - low > 20, `${compat ? 'compat' : 'webgpu'}: the step is not seen (${low} to ${high})`);
-      assert.ok(drop <= 1, `${compat ? 'compat' : 'webgpu'}: the step draws a rim, a fall of ${drop} code values beside it`);
+      assert.ok(
+        drop <= 1,
+        `${compat ? 'compat' : 'webgpu'}: the step draws a rim, a fall of ${drop} code values beside it`,
+      );
     },
   );

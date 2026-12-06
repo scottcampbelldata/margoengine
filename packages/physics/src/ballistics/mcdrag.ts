@@ -89,7 +89,9 @@ export interface McDrag extends DragLaw {
 
 function check(name: string, v: number, lo: number, hi: number, unit: string): void {
   if (!(Number.isFinite(v) && v >= lo && v <= hi))
-    throw ballisticsError(`McDrag: ${name} ${v} is out of range; pass ${lo} to ${hi} ${unit} (McCoy's method holds there).`);
+    throw ballisticsError(
+      `McDrag: ${name} ${v} is out of range; pass ${lo} to ${hi} ${unit} (McCoy's method holds there).`,
+    );
 }
 
 /**
@@ -134,7 +136,9 @@ export function mcDrag(shape: BulletShape, name = 'McDrag'): McDrag {
         h = Math.sqrt(LN * LN + dy * dy),
         need = h / 2;
       if (!(Number.isFinite(R) && R >= need))
-        throw ballisticsError(`McDrag: ogiveRadius ${R} cannot span the nose; pass at least ${need.toFixed(3)} calibers, or Infinity for a cone.`);
+        throw ballisticsError(
+          `McDrag: ogiveRadius ${R} cannot span the nose; pass at least ${need.toFixed(3)} calibers, or Infinity for a cone.`,
+        );
       const mx = LN / 2,
         my = (0.5 + dM / 2) / 2,
         k = Math.sqrt(R * R - need * need) / h,
@@ -145,7 +149,9 @@ export function mcDrag(shape: BulletShape, name = 'McDrag'): McDrag {
       const Lp = cx + Math.sqrt(R * R - cy * cy),
         RT = Lp * Lp + 0.25;
       if (RT > R * (1 + 1e-9))
-        throw ballisticsError(`McDrag: ogiveRadius ${R} is under the tangent ogive's ${RT.toFixed(3)}; pass that or more (a secant ogive), or Infinity for a cone.`);
+        throw ballisticsError(
+          `McDrag: ogiveRadius ${R} is under the tangent ogive's ${RT.toFixed(3)}; pass that or more (a secant ogive), or Infinity for a cone.`,
+        );
       r = RT / R;
     }
   }
@@ -182,7 +188,9 @@ export function mcDrag(shape: BulletShape, name = 'McDrag'): McDrag {
     if (M > 1) {
       const b = Math.sqrt(M2 - 1);
       // Rayleigh's pitot formula: the stagnation pressure behind a normal shock over the static pressure.
-      const p02 = ((GAMMA + 1) * M2 / 2) ** (GAMMA / (GAMMA - 1)) / ((2 * GAMMA * M2 - (GAMMA - 1)) / (GAMMA + 1)) ** (1 / (GAMMA - 1));
+      const p02 =
+        (((GAMMA + 1) * M2) / 2) ** (GAMMA / (GAMMA - 1)) /
+        ((2 * GAMMA * M2 - (GAMMA - 1)) / (GAMMA + 1)) ** (1 / (GAMMA - 1));
       const cps = (2 / (GAMMA * M2)) * (p02 - 1);
       H = ((C1 - C2 * tau * tau) / (M2 - 1)) * (tau * b) ** (C3 + C4 * tau) + (Math.PI / 4) * 0.75 * dM * dM * cps;
     } else if (M > Mc) H = 0.368 * tau ** 1.8 + (1.6 * tau * (M2 - 1)) / ((GAMMA + 1) * M2);

@@ -24,7 +24,10 @@ function checkWork(work, n, threads) {
   }
 }
 
-for (const [nx, nz] of [[23, 19], [27, 21]]) {
+for (const [nx, nz] of [
+  [23, 19],
+  [27, 21],
+]) {
   test('ICE-02 native face conductance, fracture and signed replay agree on ' + nx + '×' + nz + ' cells', async () => {
     const baseline = await followGlacier(nx, nz, 1);
     const { state, work } = baseline.accepted;
@@ -38,7 +41,11 @@ for (const [nx, nz] of [[23, 19], [27, 21]]) {
     assert.ok(Math.abs(observed - expected) <= rounding);
     assert.ok(state.ports['glacier.meltwater'].words.some((discharge) => discharge > 0));
     for (const port of Object.values(state.ports)) assert.deepEqual(port.cell, expectedCell);
-    for (const [threads, shared] of [[1, true], [2, true], [4, true]]) {
+    for (const [threads, shared] of [
+      [1, true],
+      [2, true],
+      [4, true],
+    ]) {
       const result = await followGlacier(nx, nz, threads, shared);
       assert.deepEqual(result.accepted.state, state);
       assert.deepEqual(result.replay, result.accepted);

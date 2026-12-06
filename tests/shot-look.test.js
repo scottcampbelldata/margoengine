@@ -210,7 +210,8 @@ test('with no sky mask, skyClip measures inside the sky coverage and look.md say
 });
 
 test('a check that could not run for want of what the frame holds is listed as not run, not as a failure (KB-LOOK-TV-POOLFAILS1)', () => {
-  const missing = '30 each of lit and shadowed ground pixels, the shadowed in full umbra: counted 11 umbra and 9000 lit',
+  const missing =
+      '30 each of lit and shadowed ground pixels, the shadowed in full umbra: counted 11 umbra and 9000 lit',
     report = {
       json: {
         probes: [

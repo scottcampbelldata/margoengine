@@ -359,7 +359,11 @@ test('setPosition moves the flames, embers, smoke source and firelight to the ne
   assert.equal(large.setPosition([5, 5.7, -3]), large);
   assert.deepEqual([...large.flame.options.position], [5, 5.7, -3]);
   assert.deepEqual([...large.smoke.options.position], [...largeTwin.smoke.options.position], 'the source on the tips');
-  assert.deepEqual(large.particles.embers.options.position, [5, 5.7 + lift, -3], 'the embers as high over it as before');
+  assert.deepEqual(
+    large.particles.embers.options.position,
+    [5, 5.7 + lift, -3],
+    'the embers as high over it as before',
+  );
   assert.deepEqual(large.particles.flames, undefined, 'a flame volume, no particle flames');
   const hearth = Fire.attach(e, { position: [1, 0.3, -2], lights: groups, steam: [1, 1, -2] }),
     hearthTwin = Fire.attach(e, { position: [1, 3.3, -1], lights: groups });

@@ -218,7 +218,8 @@ export function manoeuvringFor(particulars: {
   const M = KVLCC2_L7,
     { length, beam, draught, volume, centre } = particulars;
   for (const [k, v] of Object.entries(particulars))
-    if (!(Number.isFinite(v) && (k === 'centre' || v > 0))) throw rideError(`A ship's ${k} must be a finite number above 0.`);
+    if (!(Number.isFinite(v) && (k === 'centre' || v > 0)))
+      throw rideError(`A ship's ${k} must be a finite number above 0.`);
   const area = (length * draught) / (M.length * M.draught);
   return {
     ...M,
@@ -266,7 +267,8 @@ export class ShipRide {
 
   private constructor(options: ShipRideOptions) {
     const { physics, sea, ships } = options;
-    if (!physics || typeof physics.addBody !== 'function') throw rideError('A ShipRide needs a Physics made after Physics.load().');
+    if (!physics || typeof physics.addBody !== 'function')
+      throw rideError('A ShipRide needs a Physics made after Physics.load().');
     if (!sea || typeof sea.elevation !== 'function' || typeof sea.waveComponents !== 'function')
       throw rideError('A ShipRide needs a sea with waves, such as the SpectralSea a Water draws.');
     if (!Array.isArray(ships) || !ships.length) throw rideError('A ShipRide needs at least one ship.');
@@ -285,7 +287,8 @@ export class ShipRide {
         L = offsets.length,
         B = offsets.beam,
         gm = ship.metacentricHeight ?? 0.05 * B;
-      if (!(gm > 0 && Number.isFinite(gm))) throw rideError('A metacentric height is a finite number of metres above 0.');
+      if (!(gm > 0 && Number.isFinite(gm)))
+        throw rideError('A metacentric height is a finite number of metres above 0.');
       const mass = rho * hs.volume,
         // The centre of gravity: over the centre of buoyancy, at KG = KB + BM - GM.
         centre: Vec3 = [hs.buoyancy[0], hs.buoyancy[1] + hs.metacentricRadius - gm, 0],
@@ -607,7 +610,8 @@ export function bakeRide(ride: ShipRide, options: BakeRideOptions): RideBake {
         continue;
       }
       for (const j of [0, 1, 2, 7, 8]) data[o + a + j] = lo[a + j]! + w * (next[a + j]! - lo[a + j]!);
-      const dot = lo[a + 3]! * next[a + 3]! + lo[a + 4]! * next[a + 4]! + lo[a + 5]! * next[a + 5]! + lo[a + 6]! * next[a + 6]!,
+      const dot =
+          lo[a + 3]! * next[a + 3]! + lo[a + 4]! * next[a + 4]! + lo[a + 5]! * next[a + 5]! + lo[a + 6]! * next[a + 6]!,
         sign = dot < 0 ? -1 : 1;
       let norm = 0;
       for (let j = 3; j < 7; j++) {
@@ -634,14 +638,25 @@ export function encodeRideBake(bake: RideBake): Uint8Array {
   const pose = encodePoseBake(bake.data),
     tracks = bake.decks ?? [];
   const decks = tracks.map((t) =>
-    t ? { nx: t.deck.nx, nz: t.deck.nz, x0: t.deck.x0, z0: t.deck.z0, dx: t.deck.dx, dz: t.deck.dz, edges: !!t.deck.edges } : null,
+    t
+      ? {
+          nx: t.deck.nx,
+          nz: t.deck.nz,
+          x0: t.deck.x0,
+          z0: t.deck.z0,
+          dx: t.deck.dx,
+          dz: t.deck.dz,
+          edges: !!t.deck.edges,
+        }
+      : null,
   );
   let header = JSON.stringify({ pose: pose.length, deck: !!bake.decks, decks });
   while ((8 + new TextEncoder().encode(header).length) % 8) header += ' ';
   const head = new TextEncoder().encode(header);
   let size = 8 + head.length + pad8(pose.length);
   for (const t of tracks)
-    if (t) size += t.deck.height.length * 8 + (t.deck.edges ? 64 * t.deck.nx * t.deck.nz : 0) + pad8(t.depth.length * 4);
+    if (t)
+      size += t.deck.height.length * 8 + (t.deck.edges ? 64 * t.deck.nx * t.deck.nz : 0) + pad8(t.depth.length * 4);
   const out = new Uint8Array(size),
     view = new DataView(out.buffer);
   view.setUint32(0, RIDE_MAGIC, true);
@@ -687,7 +702,9 @@ export function decodeRideBake(bytes: Uint8Array, ride: ShipRide): RideBake {
   at += pad8(header.pose);
   const want = rideBakeKey(ride, { rate: data.rate, first: data.first, frames: data.frames });
   if (data.key !== want)
-    throw rideError(`This ride bake was made from other inputs (key ${data.key}, this ride's ${want}); bake the ride again.`);
+    throw rideError(
+      `This ride bake was made from other inputs (key ${data.key}, this ride's ${want}); bake the ride again.`,
+    );
   const f64 = (count: number) => {
     const out = new Float64Array(count);
     for (let i = 0; i < count; i++, at += 8) out[i] = view.getFloat64(at, true);
@@ -701,7 +718,16 @@ export function decodeRideBake(bytes: Uint8Array, ride: ShipRide): RideBake {
       depth = new Float32Array(data.frames * cells);
     for (let i = 0; i < depth.length; i++, at += 4) depth[i] = view.getFloat32(at, true);
     at = pad8(at);
-    const deck: Deck = { nx: d.nx, nz: d.nz, x0: d.x0, z0: d.z0, dx: d.dx, dz: d.dz, height, ...(edges ? { edges } : {}) };
+    const deck: Deck = {
+      nx: d.nx,
+      nz: d.nz,
+      x0: d.x0,
+      z0: d.z0,
+      dx: d.dx,
+      dz: d.dz,
+      height,
+      ...(edges ? { edges } : {}),
+    };
     return { deck, depth };
   });
   return new RideBake(data, ride, header.deck ? tracks : undefined);

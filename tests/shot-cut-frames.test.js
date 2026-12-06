@@ -6,7 +6,10 @@ test('splitFrames: whole frames by weight that sum to the total', () => {
   assert.deepEqual(splitFrames(2764, [1, 1, 1]), [921, 921, 922]);
   assert.deepEqual(splitFrames(100, [3, 1]), [75, 25]);
   for (const frames of [0, 1, 7, 2763, 2764])
-    assert.equal(splitFrames(frames, [1, 2, 3, 0.5]).reduce((a, b) => a + b, 0), frames);
+    assert.equal(
+      splitFrames(frames, [1, 2, 3, 0.5]).reduce((a, b) => a + b, 0),
+      frames,
+    );
   assert.throws(() => splitFrames(10.5, [1]), RangeError);
   assert.throws(() => splitFrames(10, [1, 0]), RangeError);
 });

@@ -7,7 +7,11 @@
 export type LinearRGB = readonly [number, number, number];
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-const mix = (a: LinearRGB, b: LinearRGB, t: number): LinearRGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const mix = (a: LinearRGB, b: LinearRGB, t: number): LinearRGB => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+  a[2] + (b[2] - a[2]) * t,
+];
 
 /** Relative luminance (Rec. 709 weights) of a linear colour. */
 export function relativeLuminance(c: LinearRGB): number {
@@ -83,7 +87,11 @@ export function legibleStyle(fill: LinearRGB, options: LegibleOptions = {}): Leg
  * over a picture whose brightest part behind the text is `background`, to `min`. 0 when it already holds; 1 when even
  * an opaque scrim cannot (the fill is too dark for it).
  */
-export function scrimOpacity(fill: LinearRGB, background: LinearRGB, { min = 4.5, scrim = [0.004, 0.006, 0.009] as LinearRGB } = {}): number {
+export function scrimOpacity(
+  fill: LinearRGB,
+  background: LinearRGB,
+  { min = 4.5, scrim = [0.004, 0.006, 0.009] as LinearRGB } = {},
+): number {
   if (contrastRatio(fill, background) >= min) return 0;
   if (contrastRatio(fill, scrim) < min) return 1;
   let lo = 0,

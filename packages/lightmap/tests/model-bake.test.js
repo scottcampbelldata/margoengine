@@ -45,8 +45,18 @@ const model = {
     },
   },
   primitives: [
-    { nodeIndex: 1, vertices: vertices(floorPoints, quadUV), indices: new Uint32Array([0, 1, 2]), definition: { attributes: { POSITION: 0, TEXCOORD_1: 1 } } },
-    { nodeIndex: 1, vertices: vertices(floorPoints, quadUV), indices: new Uint32Array([0, 2, 3]), definition: { attributes: { POSITION: 0, TEXCOORD_1: 1 } } },
+    {
+      nodeIndex: 1,
+      vertices: vertices(floorPoints, quadUV),
+      indices: new Uint32Array([0, 1, 2]),
+      definition: { attributes: { POSITION: 0, TEXCOORD_1: 1 } },
+    },
+    {
+      nodeIndex: 1,
+      vertices: vertices(floorPoints, quadUV),
+      indices: new Uint32Array([0, 2, 3]),
+      definition: { attributes: { POSITION: 0, TEXCOORD_1: 1 } },
+    },
     {
       nodeIndex: 2,
       vertices: vertices(floorPoints, quadUV),
@@ -54,13 +64,30 @@ const model = {
       definition: { attributes: { POSITION: 0, TEXCOORD_1: 1 } },
       instances: {
         count: 2,
-        data: Float32Array.from({ length: 48 }, (_, i) => (i % 24 < 16 ? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1][i % 24] : 0)).map((v, i) => (i === 24 + 12 ? 3 : v)),
+        data: Float32Array.from({ length: 48 }, (_, i) =>
+          i % 24 < 16 ? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1][i % 24] : 0,
+        ).map((v, i) => (i === 24 + 12 ? 3 : v)),
       },
     },
-    { nodeIndex: 3, vertices: vertices(floorPoints, quadUV), indices: new Uint32Array([0, 1, 2]), definition: { attributes: { POSITION: 0 } } },
+    {
+      nodeIndex: 3,
+      vertices: vertices(floorPoints, quadUV),
+      indices: new Uint32Array([0, 1, 2]),
+      definition: { attributes: { POSITION: 0 } },
+    },
     // Window glass on the floor node, blended and transmissive: light passes it, so neither bakes nor blocks.
-    { nodeIndex: 1, vertices: vertices(floorPoints, quadUV), indices: new Uint32Array([0, 1, 2]), definition: { attributes: { POSITION: 0, TEXCOORD_1: 1 }, material: 1 } },
-    { nodeIndex: 1, vertices: vertices(floorPoints, quadUV), indices: new Uint32Array([0, 1, 2]), definition: { attributes: { POSITION: 0, TEXCOORD_1: 1 }, material: 2 } },
+    {
+      nodeIndex: 1,
+      vertices: vertices(floorPoints, quadUV),
+      indices: new Uint32Array([0, 1, 2]),
+      definition: { attributes: { POSITION: 0, TEXCOORD_1: 1 }, material: 1 },
+    },
+    {
+      nodeIndex: 1,
+      vertices: vertices(floorPoints, quadUV),
+      indices: new Uint32Array([0, 1, 2]),
+      definition: { attributes: { POSITION: 0, TEXCOORD_1: 1 }, material: 2 },
+    },
   ],
 };
 
@@ -75,7 +102,10 @@ test('a node’s opaque primitives bake together at their UV1, placed by the fil
   );
   const floor = meshes[0];
   // Turned a quarter round y (x to -z) and moved 10 m along x: (4, 0, 0) lands at (10, 0, -4).
-  assert.deepEqual(Array.from(floor.mesh.positions.subarray(3, 6), (v) => Math.round(v * 1e5) / 1e5), [10, 0, -4]);
+  assert.deepEqual(
+    Array.from(floor.mesh.positions.subarray(3, 6), (v) => Math.round(v * 1e5) / 1e5),
+    [10, 0, -4],
+  );
   assert.deepEqual(Array.from(floor.mesh.indices), [0, 1, 2, 4, 6, 7]);
   assert.deepEqual(Array.from(floor.mesh.uv1.subarray(0, 4)), [0, 0, 1, 0]);
   assert.deepEqual(Array.from(floor.mesh.normals.subarray(0, 3), Math.round), [0, 1, 0]);
@@ -109,7 +139,10 @@ test('a bake keeps in a file and comes back drawing the same texture, directiona
     await bakeDirectionalLightmap(floor, { width: 8, lights, radiometry: 'physical', aoRays: 4 }),
   ]) {
     const back = decodeLightmap(encodeLightmap({ ...bake, fingerprint: lightmapFingerprint(floor) }));
-    assert.deepEqual([back.width, back.height, back.lightmapScale, back.radiometry], [bake.width, bake.height, bake.lightmapScale, 'physical']);
+    assert.deepEqual(
+      [back.width, back.height, back.lightmapScale, back.radiometry],
+      [bake.width, bake.height, bake.lightmapScale, 'physical'],
+    );
     assert.deepEqual(back.lightmap, bake.lightmap);
     assert.deepEqual(back.directionMap, bake.directionMap);
     assert.deepEqual(back.directionalMap, bake.directionalMap);

@@ -13,7 +13,10 @@ test('the verifier URLs are the ones the render server serves a film page', asyn
   mkdirSync('test-results', { recursive: true });
   const dir = mkdtempSync(join('test-results', 'verifier-urls-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(join(dir, 'page.js'), "export { verifyGLTFSceneContacts } from '@margoengine/gltf/physics';\nexport { verifyProductionWater } from '@margoengine/water/production';\nexport { verifyScatterContacts } from '@margoengine/scatter/contact-check';\n");
+  writeFileSync(
+    join(dir, 'page.js'),
+    "export { verifyGLTFSceneContacts } from '@margoengine/gltf/physics';\nexport { verifyProductionWater } from '@margoengine/water/production';\nexport { verifyScatterContacts } from '@margoengine/scatter/contact-check';\n",
+  );
   const { server, close } = await startDevServer({ startPath: '/tools/shot/blank.html', port: 'free' });
   try {
     const url = `http://127.0.0.1:${server.httpServer.address().port}/${relative('.', dir).split('\\').join('/')}/page.js`;
@@ -22,7 +25,8 @@ test('the verifier URLs are the ones the render server serves a film page', asyn
     const served = [...(await response.text()).matchAll(/from\s*["']([^"']+)["']/g)].map((m) => m[1]);
     const own = packageVerifierUrls();
     assert.deepEqual(served, [own.scene, own.water, own.scatter]);
-    for (const path of served) assert.equal((await fetch(new URL(path, url), { signal: AbortSignal.timeout(60_000) })).status, 200);
+    for (const path of served)
+      assert.equal((await fetch(new URL(path, url), { signal: AbortSignal.timeout(60_000) })).status, 200);
   } finally {
     await close();
   }

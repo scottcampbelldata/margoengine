@@ -19,7 +19,9 @@ const send = (message) => process.send?.(message);
 /** A path as the dev server names it: `/<path in the checkout>`, or `/@fs/<absolute path>` outside it. */
 export function servedPath(file, root = repo) {
   const rel = relative(root, file);
-  return !rel.startsWith('..') && !isAbsolute(rel) ? `/${rel.replaceAll('\\', '/')}` : `/@fs/${file.replaceAll('\\', '/')}`;
+  return !rel.startsWith('..') && !isAbsolute(rel)
+    ? `/${rel.replaceAll('\\', '/')}`
+    : `/@fs/${file.replaceAll('\\', '/')}`;
 }
 
 /**
@@ -28,9 +30,15 @@ export function servedPath(file, root = repo) {
  */
 export function inlineModule(code, pageURL, resolveBare = (specifier) => import.meta.resolve(specifier)) {
   const absolute = (specifier) =>
-    /^(\.\.?\/|\/)/.test(specifier) ? new URL(specifier, pageURL).href : /^[a-z][\w+.-]*:/i.test(specifier) ? specifier : resolveBare(specifier);
-  const rewritten = code
-    .replace(/(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])([^'"]+)\2/g, (_, head, quote, specifier) => `${head}${quote}${absolute(specifier)}${quote}`);
+    /^(\.\.?\/|\/)/.test(specifier)
+      ? new URL(specifier, pageURL).href
+      : /^[a-z][\w+.-]*:/i.test(specifier)
+        ? specifier
+        : resolveBare(specifier);
+  const rewritten = code.replace(
+    /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])([^'"]+)\2/g,
+    (_, head, quote, specifier) => `${head}${quote}${absolute(specifier)}${quote}`,
+  );
   return `data:text/javascript;base64,${Buffer.from(rewritten).toString('base64')}`;
 }
 
@@ -39,8 +47,8 @@ let recording = false;
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (process.env.MARGO_PRODUCTION_ROOT && specifier.startsWith('@margoengine/'))
-      return nextResolve(specifier,{...context,parentURL:import.meta.url});
-    return nextResolve(specifier,context);
+      return nextResolve(specifier, { ...context, parentURL: import.meta.url });
+    return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {
     if (recording && url.startsWith('file:')) send({ event: 'request', path: servedPath(fileURLToPath(url)) });
@@ -48,14 +56,26 @@ registerHooks({
   },
 });
 
-const forward = (type) => (...args) => send({ event: 'console', type, text: format(...args) });
-Object.assign(console, { log: forward('log'), info: forward('info'), debug: forward('debug'), warn: forward('warning'), error: forward('error'), trace: forward('trace') });
+const forward =
+  (type) =>
+  (...args) =>
+    send({ event: 'console', type, text: format(...args) });
+Object.assign(console, {
+  log: forward('log'),
+  info: forward('info'),
+  debug: forward('debug'),
+  warn: forward('warning'),
+  error: forward('error'),
+  trace: forward('trace'),
+});
 const pageError = (error) => send({ event: 'pageerror', message: error?.stack ?? error?.message ?? String(error) });
 process.on('uncaughtException', pageError);
 process.on('unhandledRejection', pageError);
 // Node's own process warnings are the host's, not the page's errors (a browser has none): logged as warnings
 // (the page process runs with --no-warnings, so Node prints none through the console).
-process.on('warning', (warning) => send({ event: 'console', type: 'warning', text: `node: ${warning.name}: ${warning.message}` }));
+process.on('warning', (warning) =>
+  send({ event: 'console', type: 'warning', text: `node: ${warning.name}: ${warning.message}` }),
+);
 
 let viewport = { width: 1280, height: 720 };
 const ops = {
@@ -100,7 +120,9 @@ const ops = {
     const mb = (bytes) => Math.round(bytes / 1048576);
     setInterval(() => {
       const m = process.memoryUsage();
-      console.info(`native memory: heap ${mb(m.heapUsed)} MB, array buffers ${mb(m.arrayBuffers)} MB, external ${mb(m.external)} MB, resident ${mb(m.rss)} MB`);
+      console.info(
+        `native memory: heap ${mb(m.heapUsed)} MB, array buffers ${mb(m.arrayBuffers)} MB, external ${mb(m.external)} MB, resident ${mb(m.rss)} MB`,
+      );
     }, 60_000).unref();
     for (const script of scripts) (0, eval)(script.content ?? `(${script.source})(${JSON.stringify(script.arg)})`);
     recording = true;
