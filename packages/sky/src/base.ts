@@ -133,8 +133,19 @@ export interface SkyLightingOptions {
    * `night: 'measured'` is the moonless clear night's own light: the dark sky's zenith luminance, 2.5147e-4 cd/m2
    * (Krisciunas and Schaefer 1991, eq. 2), in the night's blue at the sky's lux scale ({@link Sky.luxScale}), so it
    * follows an `'auto'` intensity and the moon, not the floor, lights a moonlit night.
+   *
+   * `skyglow` (with `night: 'measured'`, default 0) adds a lit region's artificial sky brightness: the ratio of the
+   * artificial zenith brightness to the natural, as the world atlas of Falchi et al. grades it (F. Falchi et al., "The
+   * new world atlas of artificial night sky brightness", Science Advances 2(6) e1600377, 2016, Table 1: the natural sky
+   * 174 ucd/m2, 22.0 mag/arcsec2; pristine under 0.01, the Milky Way lost from about 4, cone vision from about 17, the
+   * top class over 41). The floor is then the dark sky's luminance plus `skyglow` times 174 ucd/m2, in the same hue. A
+   * page that draws its own night dome (`night.zenithColor`, cd/m2) gives the skyglow of that zenith, so its ground
+   * and sky agree.
+   * @example
+   * // A city centre's night, 100 times the natural sky's brightness (about 17 mag/arcsec2):
+   * const ambient = { day: [0.3, 0.35, 0.45], night: 'measured', skyglow: 100 } as const;
    */
-  ambient?: { day: Vec3; night: Vec3 | 'measured' };
+  ambient?: { day: Vec3; night: Vec3 | 'measured'; skyglow?: number };
   /**
    * Albedo of the ground under the sky, 0 to 1, for the light it reflects onto surfaces facing down (with `ambient`):
    * a level Lambertian ground lit by the sky and the sun. Default 0.2, the daylight models' standard ground; about 0.3
@@ -499,7 +510,10 @@ const FALLBACK_NIGHT_HORIZON = [0.012, 0.019, 0.038] as const,
   MEASURED_NIGHT_ZENITH = 2.5147e-4,
   MEASURED_NIGHT_HORIZON = 6.6719e-4,
   // The night floor's blue (day-presets.ts NIGHT_FLOOR_HUE), for `ambient.night: 'measured'`.
-  NIGHT_FLOOR_HUE: Vec3 = [0.01, 0.015, 0.03];
+  NIGHT_FLOOR_HUE: Vec3 = [0.01, 0.015, 0.03],
+  // The natural night sky's zenith brightness that `ambient.skyglow` is a ratio to, cd/m2: 174 ucd/m2, 22.0
+  // mag/arcsec2 (Falchi et al. 2016, Science Advances 2(6) e1600377, Table 1).
+  SKYGLOW_NATURAL = 1.74e-4;
 // Where the stylized night draws its moon when it does not place one: the default in night.ts write (Margo choice).
 const NIGHT_MOON_DIRECTION: Vec3 = [0.4, 0.7, 0.5];
 /** Least diffuse light (linear RGB) the `environment` fallback gives any side, by day and by night. */
@@ -1115,8 +1129,10 @@ export class Sky implements EnginePlugin {
       a = o.lighting?.ambient;
     if (a) {
       if (a.night !== 'measured') return a as { readonly day: Vec3; readonly night: Vec3 };
-      // The dark night sky's light at this frame's scale (KB-SKY-NIGHTFLOOR1), in the day presets' night hue.
-      const s = (MEASURED_NIGHT_ZENITH * this.luxScale) / luminance(NIGHT_FLOOR_HUE);
+      // The dark night sky's light at this frame's scale (KB-SKY-NIGHTFLOOR1), in the day presets' night hue, with a
+      // lit region's skyglow over it (KB-SKY-CITYFLOOR1).
+      const s =
+        ((MEASURED_NIGHT_ZENITH + (a.skyglow ?? 0) * SKYGLOW_NATURAL) * this.luxScale) / luminance(NIGHT_FLOOR_HUE);
       for (let i = 0; i < 3; i++) this.measuredAmbient.night[i] = NIGHT_FLOOR_HUE[i]! * s;
       this.measuredAmbient.day = a.day;
       return this.measuredAmbient;

@@ -136,6 +136,11 @@ export const lighting: NonNullable<SkyFeatures['lighting']> = {
       throw new RangeError('Invalid sky ambient colors; give both ambient.day and ambient.night.');
     if (typeof l.ambient?.night === 'string' && l.ambient.night !== 'measured')
       throw new RangeError("Invalid sky ambient night; give linear RGB or 'measured'.");
+    const glow = l.ambient?.skyglow;
+    if (glow !== undefined && (l.ambient!.night !== 'measured' || !(glow >= 0 && glow <= 1e5)))
+      throw new RangeError(
+        "Invalid sky ambient skyglow; give a ratio to the natural sky from 0 to 100000, with night: 'measured'.",
+      );
   },
   create(d, code, entries, owned) {
     // The buffer is a copy source for Sky.irradiance(), which reads its first ten rows back.

@@ -168,9 +168,9 @@ function assemble(created) {
       moonSize:.006,moonPhase:'waxingGibbous',starTwinkleIntensity:0},
     look:{zenithColor:[.26,.41,.71],zenithStrength:.39,horizonColor:[.76,.44,.48],horizonStrength:.37,
       glowColor:[.88,.35,.23],glowStrength:.30,glowWidth:11.5,glowSunward:.43},
-    // The day at 1.9, the night on the lux scale (KB-SKY-AUTOSCALE1): the measured twilight and the sky's own moon.
+    // Day 1.9, night on the lux scale (KB-SKY-AUTOSCALE1); the floor is its dome's skyglow (KB-SKY-CITYFLOOR1).
     lighting:{intensity:'auto',dayIntensity:1.9,moon:{},
-      ambient:{day:[.32,.37,.46],night:[.075,.10,.17]},ground:.16},
+      ambient:{day:[.32,.37,.46],night:'measured',skyglow:156},ground:.16},
     fog:{density:.00105,start:152,scaleHeight:290,falloff:'exp2'},
   },{preetham,night,lighting,fog,look});
   reflect=new SSR({enabled:true,steps:preset.ssr?.steps??56,maxRoughness:.59,thickness:1.35,maxDistance:187});

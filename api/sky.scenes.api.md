@@ -328,6 +328,7 @@ interface SkyLightingOptions {
     ambient?: {
         day: Vec3;
         night: Vec3 | 'measured';
+        skyglow?: number;
     };
     ground?: number;
 }

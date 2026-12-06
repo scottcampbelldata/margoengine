@@ -196,6 +196,14 @@ const checks = {
         name !== 'windy-meadow' || sum(p['auto 23'].ground) > 10 * sum(p.moonless.ground),
         `${name}: the moon does not light the ground over the floor (${show(p['auto 23'].ground)} against ${show(p.moonless.ground)})`,
       );
+      // KB-SKY-CITYFLOOR1: the-night-city's floor was a blue set by eye, a few tenths of a lux over its moon. On the
+      // measured floor with its dome's skyglow (156 times the natural sky, Falchi et al. 2016) the moonless ground is lit
+      // by the city sky it draws, and the gibbous moon adds over it: 1.27 times, measured 2026-12-06 (1.155 on the old
+      // floor).
+      assert.ok(
+        name !== 'the-night-city' || sum(p['auto 23'].ground) > 1.2 * sum(p.moonless.ground),
+        `${name}: the moon does not light the city's ground over its skyglow (${show(p['auto 23'].ground)} against ${show(p.moonless.ground)})`,
+      );
       for (const hours of [18.5, 18.55, 18.6, 18.65])
         assert.ok(
           name !== 'windy-meadow' || sum(p[`auto ${hours}`].dome) > 10 * sum(p['auto 23'].dome),

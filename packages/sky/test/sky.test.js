@@ -674,6 +674,47 @@ test("KB-SKY-NIGHTFLOOR1: ambient night 'measured' is the dark sky's zenith lumi
   sky.dispose();
 });
 
+// KB-SKY-CITYFLOOR1: the-night-city's night floor was a blue set by eye ([0.075, 0.10, 0.17], a few tenths of a lux on
+// the lux scale, over its moon). `ambient.skyglow` adds a lit region's artificial sky to the measured floor, as the
+// ratio to the natural 174 ucd/m2 of Falchi et al. 2016's atlas (Table 1).
+test("KB-SKY-CITYFLOOR1: ambient skyglow adds Falchi's artificial sky to the measured night floor", () => {
+  const h = optionalGPU();
+  h.engine.lighting = { direction: new Float32Array(4), radiance: new Float32Array([1, 1, 1, 0.18]) };
+  const sky = new Sky({
+    hours: 23,
+    timeScale: 0,
+    lighting: {
+      intensity: 'auto',
+      moon: {},
+      ambient: { day: [0.14, 0.19, 0.24], night: 'measured', skyglow: 41 },
+    },
+  });
+  h.engine.use(sky);
+  h.frame = () => {
+    sky.onPreUpdate(h.context.delta);
+    h.context.shader = wgsl;
+    h.context.bindings = [];
+    h.engine.frameGraph.execute(h.context);
+  };
+  h.frame();
+  const floor = () => new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 176).data).subarray(36, 39);
+  assert.equal(sky.luxScale, 1, 'the night on the lux scale');
+  // 2.5147e-4 + 41 x 1.74e-4 cd/m2, Falchi's top class, in the hue [0.01, 0.015, 0.03].
+  const y = 0.2126 * 0.01 + 0.7152 * 0.015 + 0.0722 * 0.03,
+    glow = (k) => [0.01, 0.015, 0.03].map((c) => (c * (2.5147e-4 + k * 1.74e-4)) / y);
+  floor().forEach((v, i) => assert.ok(Math.abs(v / glow(41)[i] - 1) < 1e-5, `floor ${i}: ${v}`));
+  sky.options.lighting.ambient.skyglow = 0;
+  h.frame();
+  floor().forEach((v, i) => assert.ok(Math.abs(v / glow(0)[i] - 1) < 1e-5, `no skyglow ${i}: ${v}`));
+  for (const bad of [-1, Number.NaN, 2e5]) {
+    sky.options.lighting.ambient.skyglow = bad;
+    assert.throws(() => h.frame(), /ambient skyglow/, String(bad));
+  }
+  sky.options.lighting.ambient = { day: [0.1, 0.1, 0.1], night: [0.01, 0.01, 0.01], skyglow: 4 };
+  assert.throws(() => h.frame(), /with night: 'measured'/, 'a skyglow needs the measured floor');
+  sky.dispose();
+});
+
 // KB-SKY-CLOUDFLOOR1: the cloud sheet and the overcast deck added (0.006, 0.01, 0.02) in the sky's units at every hour,
 // which on a sky lit at the lux scale is about 5,000 times the dark night: windy-meadow's moonless ground read 0.28
 // lux under its clouds against 2.6e-4 from the clear dome. The floor takes the fallback horizon's scale (twilight.w).

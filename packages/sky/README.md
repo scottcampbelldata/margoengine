@@ -1632,6 +1632,23 @@ Sky.attach(engine, {hours: 23, clouds: {coverage: 0.38}, lighting: {
 The clouds' own floor of light, half the fallback night's horizon, takes the same scale, so night clouds on such a
 sky draw and light at the measured night's level (on any other sky it is unchanged).
 
+Under a lit region's sky, give `ambient.skyglow` (default 0) as well: the artificial zenith brightness as a ratio to the
+natural sky's 174 ucd/m2 (22.0 mag/arcsec2), the scale of the world atlas of Falchi et al. 2016 (Science Advances 2(6)
+e1600377, Table 1: pristine under 0.01, the Milky Way lost from about 4, cone vision from about 17, its top class over
+41). The floor is the dark sky's light plus that skyglow, in the same hue. A page that draws its own night dome gives
+the skyglow of its dome's zenith luminance, so its ground and sky agree: the-night-city's zenith of 0.0274 cd/m2 is a
+skyglow of 156, a large city centre's 16.5 mag/arcsec2.
+
+```ts
+import {Engine} from 'margoengine/core';
+import {Sky} from 'margoengine/sky';
+const engine = await Engine.create(document.querySelector('canvas')!, {backend: 'webgpu'});
+Sky.attach(engine, {hours: 23, lighting: {
+  intensity: 'auto', moon: {},
+  ambient: {day: [0.32, 0.37, 0.46], night: 'measured', skyglow: 156},
+}});
+```
+
 Give `moon: {}` and the moonlight follows the moon the sky draws, with no numbers to choose ([moonlight from the
 drawn moon](#moonlight-from-the-drawn-moon)); the example's `intensity` and `color` replace it, and `brightness` and
 `cloudCover` adjust either. Its visual preset
