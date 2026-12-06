@@ -65,6 +65,26 @@ export type AssetType = 'model' | 'sky' | 'texture';
 
 export type AssetVariantSelection = Readonly<Record<string, string | number>>;
 
+export type FleetEntry = string | (ShipQuery & {
+    readonly find?: ShipQuery;
+    readonly count?: number;
+    readonly role?: 'guide' | 'main' | 'screen';
+    readonly skin?: string;
+});
+
+export type FleetQuery = {
+    readonly fleet: readonly FleetEntry[];
+} | readonly FleetEntry[];
+
+export interface FleetShip {
+    readonly manifest: AssetManifest;
+    readonly meta: AssetMetadata;
+    readonly entry: number;
+    readonly copy: number;
+    readonly role: 'guide' | 'main' | 'screen';
+    readonly skin?: string;
+}
+
 export interface Library {
     readonly root: string;
     readonly assets: readonly LibraryAsset[];
@@ -144,6 +164,17 @@ export const MAINTENANCE_PRESETS: readonly string[];
 
 export const RAIL_KINDS: readonly string[];
 
+export const SHIP_KINDS: readonly string[];
+
+export interface ShipQuery {
+    readonly kind?: string;
+    readonly navy?: string;
+    readonly class?: string;
+    readonly region?: string;
+    readonly era?: number | readonly [number, number];
+    readonly tags?: readonly string[];
+}
+
 export function assetUrl(library: Library, id: string): string;
 
 export function assetVariant(manifest: AssetManifest, name: string): AssetVariantSelection;
@@ -178,4 +209,6 @@ export function loadLibraryAsset<M>(folder: string, load: (url: string, options:
 export function parseAssetManifest(data: unknown, folder?: string): AssetManifest;
 
 export function parseLibrary(data: unknown, root?: string): Library;
+
+export function resolveFleet(query: FleetQuery, manifests: readonly AssetManifest[]): FleetShip[];
 ```

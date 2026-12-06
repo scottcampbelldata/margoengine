@@ -7976,6 +7976,51 @@ world.advance(1);
 console.log(ship.water.sample(2, -0.45, -0.7, 1 / 60).velocity[2] < 0); // true, toward port
 ```
 
+#### A fleet under orders (`Fleet`)
+
+`new Fleet(ships, { members, course, speed, orders, gain })` steams the ships of a `ShipSolver` (a `ShipRide`'s `ride.ships` too) as one fleet from orders and times alone. Call `fleet.update(time)` before each world step: it sets each member's autopilot `heading` and telegraph `speed`, and never moves a ship, so her own rudder rate, power and turning circle limit how she answers. A member is `{ index, length, maxSpeed, role }` (`role` `guide`, `main` or `screen`; the guide is the first member unless one is named). Orders, each at a time `at` in seconds:
+
+- `{ formation: 'column' | 'line' | 'screen', spacing, radius }`: a column (each ship `spacing` astern of the one ahead in the guide's wake), a line abreast (alternately to starboard and port, `spacing` apart) or a screen (screen ships on an arc `radius` ahead of the guide, from 100 degrees to port to 100 degrees to starboard; the others in column astern). `spacing` defaults to 2.5 times the longest ship, `radius` to 2 spacings;
+- `{ speed }`: the fleet speed, m/s;
+- `{ turn: 'together' | 'succession', course | by }`: together, every ship turns at once and keeps her bearing and distance from the guide (a column becomes a line of bearing); in succession, the guide turns and each ship turns where the guide put her rudder over;
+- `{ zigzag: { amplitude, leg } | null }`: all ships turn together `amplitude` rad either side of the course for `leg` seconds each; null returns to the base course.
+
+Each ship keeps her station by the guided leader-follower scheme of Breivik, Hovstein and Fossen ("Ship formation control: a guided leader-follower approach", IFAC World Congress 2008): her course is the guide's path's plus `atan(-e / 5 L)` for her cross-track error `e` (their eqs. 31, 34 and, for a ship steered by her heading, 59), and her speed `U_l (1 - gain x / sqrt(x^2 + (2 L)^2))` for her distance `x` ahead of her station (eqs. 50 to 52; `gain` default 0.5), held between 0 and her `maxSpeed`. `fleet.stations()` gives each member's `along` and `cross` errors and what she was ordered.
+
+```js
+import { Physics } from '@margoengine/physics';
+import { Fleet, KVLCC2_L7, ShipSolver } from '@margoengine/physics/ship';
+import { PhysicsWorld, RigidSolver } from '@margoengine/physics/world';
+
+await Physics.load();
+const physics = new Physics(null, { fixedTimestep: 1 / 60, gravity: [0, 0, 0] });
+const L = KVLCC2_L7.length;
+// Three 7 m KVLCC2 models abreast, nowhere near a column.
+const bodies = [0, 15, -12].map((z, i) =>
+  physics.addBody(null, {
+    position: [-5 * i, 0, z],
+    linearVelocity: [1, 0, 0],
+    colliders: { shape: 'box', halfExtents: [L / 2, KVLCC2_L7.draught, KVLCC2_L7.beam / 2], mass: 1025 * KVLCC2_L7.volume },
+  }),
+);
+const ships = new ShipSolver();
+const world = new PhysicsWorld({ rate: { num: 30, den: 1 } })
+  .add(new RigidSolver(), { physics })
+  .add(ships, { ships: bodies.map((b) => ({ row: b.row, model: KVLCC2_L7 })) })
+  .couple(['ship', 'rigid'], 'staggered');
+const fleet = new Fleet(ships, {
+  members: bodies.map((_, index) => ({ index, length: L, maxSpeed: 1.6 })),
+  course: 0,
+  speed: 1,
+  orders: [{ at: 0, formation: 'column', spacing: 3 * L }],
+});
+for (let frame = 0; frame < 30 * 240; ) {
+  fleet.update(frame / 30);
+  world.advance(++frame);
+}
+console.log(fleet.stations().every((s) => Math.abs(s.along) < 0.3 * L)); // true: in column, each on her station
+```
+
 ### A model riding the sea under way (`@margoengine/physics/ship-ride`)
 
 `ShipRide` puts a ship model on a sea through the physics (SEA-08 and SEA-09), where `Floater` in

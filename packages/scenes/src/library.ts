@@ -553,3 +553,11 @@ export {
   type LibraryPartsOptions,
   type LibraryTexturedPart,
 } from './library-parts.js';
+export {
+  resolveFleet,
+  SHIP_KINDS,
+  type FleetEntry,
+  type FleetQuery,
+  type FleetShip,
+  type ShipQuery,
+} from './fleet.js';

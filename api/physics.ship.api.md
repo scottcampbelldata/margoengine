@@ -69,6 +69,60 @@ export interface EmpiricalRange {
     outside: string[];
 }
 
+export class Fleet {
+    constructor(ships: ShipSolver, options: FleetOptions);
+    get speed(): number;
+    get heading(): number;
+    stations(): FleetStation[];
+    update(time: number): void;
+}
+
+export type FleetFormation = 'column' | 'line' | 'screen';
+
+export interface FleetMember {
+    readonly index: number;
+    readonly length: number;
+    readonly maxSpeed: number;
+    readonly role?: 'guide' | 'main' | 'screen';
+}
+
+export interface FleetOptions {
+    readonly members: readonly FleetMember[];
+    readonly course: number;
+    readonly speed: number;
+    readonly orders?: readonly FleetOrder[];
+    readonly gain?: number;
+}
+
+export type FleetOrder = {
+    readonly at: number;
+    readonly formation: FleetFormation;
+    readonly spacing?: number;
+    readonly radius?: number;
+} | {
+    readonly at: number;
+    readonly speed: number;
+} | {
+    readonly at: number;
+    readonly turn: 'together' | 'succession';
+    readonly course?: number;
+    readonly by?: number;
+} | {
+    readonly at: number;
+    readonly zigzag: {
+        readonly amplitude: number;
+        readonly leg: number;
+    } | null;
+};
+
+export interface FleetStation {
+    readonly index: number;
+    readonly along: number;
+    readonly cross: number;
+    readonly heading: number;
+    readonly speed: number;
+}
+
 export interface FourQuadrant {
     readonly thrust: readonly [readonly number[], readonly number[]];
     readonly torque: readonly [readonly number[], readonly number[]];

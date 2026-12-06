@@ -71,6 +71,9 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
 
 1. Cross-group LOD contacts: a part whose contact receiver is in another LOD group resolves at every LOD state the
    runtime can show, and the audit and export gate test mixed LOD states.
+   Status (2026-12-06): done. A target `<name>` follows its `<name>_lodN` group's drawn level, the contact audit visits
+   every level state (c90b8eaf9, tests/shot-contact-audit.test.js), the asset rule refuses a receiver drawn at one level
+   only (90cefdbcf, packages/gltf/test/asset-rule.test.js), and the export gate runs that audit (`tools/asset-gate.mjs`).
 2. Contact intent, the rest (KB-CONTACT-INTENT-REST1): travel sweep for moving parts, LOD members inherit from LOD0,
    contact face sets, seating on the ground before sampling, `terrainContactRegion` reads intent.
    Status (2026-12-06): done. Face sets are read from `_MARGO_CONTACT`, `seatSceneContacts` seats a part along gravity
@@ -398,6 +401,11 @@ from fixture assets runs a schedule with no film code; a missing spec value fail
   opens declared compartments and openings, feeding `Flooding`, list and trim, fire and smoke, and `HullGirderSolver`
   break-up and sinking.
 - A carrier's aircraft are deck props reading the carrier's state until aircraft are built.
+
+Status (2026-12-06): `@margoengine/scenes/library` `resolveFleet` resolves the query from manifest metadata
+(packages/scenes/test/fleet-query.test.js), and `@margoengine/physics/ship` `Fleet` steams a `ShipSolver`'s ships by
+formation, speed, turn and zigzag orders through each ship's own autopilot and telegraph (packages/physics/tests/fleet.test.js).
+`loadFleet` joins the two once `loadShip` (work list item 7) gives each ship her spec, length and top speed.
 
 Test: a fixture fleet query forms a column, turns together and keeps station from orders alone; a torpedo hit on one
 fixture ship floods it, lists it and sinks it through the solvers, with no film code.
