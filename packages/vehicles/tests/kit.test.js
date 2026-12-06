@@ -360,13 +360,19 @@ test('parsePart checks a part split by material, and a material with no livery r
     () => parsePart({ ...base, materials: [{ ...steel, lods: [{ positions: [], normals: [], indices: [] }] }] }, [g]),
     /triangles at LOD0/,
   );
+  // Fitted on the wall, as a plate whose back face is on its mount (a cube mounted by its corner has no face to seat
+  // on, and the kit refuses a part it cannot seat clear of the body: KB-KIT-OVERLAP1).
+  const plate = merge(box([-0.05, -0.05, 0], [0.05, 0.05, 0.02]));
   const brassy = parsePart(
     {
       ...base,
       id: 'grab-iron',
-      materials: [steel, { substrate: 'brass', material: { color: 'brass', roughness: 0.3, metalness: 1 }, lods: [g] }],
+      materials: [
+        { ...steel, lods: [plate] },
+        { substrate: 'brass', material: { color: 'brass', roughness: 0.3, metalness: 1 }, lods: [plate] },
+      ],
     },
-    [g],
+    [plate],
   );
   assert.equal(brassy.materials.length, 2);
   // The test livery names no brass: brass is drawn in its measured specular colour (RTR4 table 9.2), not refused.

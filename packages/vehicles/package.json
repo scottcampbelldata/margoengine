@@ -67,6 +67,7 @@
     "prepack": "npm run build"
   },
   "dependencies": {
+    "@margoengine/bvh": "^1.0.0",
     "@margoengine/exporters": "^1.0.0",
     "@margoengine/materials": "^1.0.0",
     "@margoengine/math": "^1.0.0",

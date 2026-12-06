@@ -22,6 +22,7 @@
 import { MargoError } from '@margoengine/math/errors';
 import type { ExportNode, ExportScene, MaterialData } from '@margoengine/exporters';
 import { exportGLB } from '@margoengine/exporters/gltf';
+import { MeshBVH } from '@margoengine/bvh';
 import { letterPanel, type LetteringOptions, type LetteringPanel } from '@margoengine/text/lettering';
 import {
   deformForWear,
@@ -234,6 +235,13 @@ export interface Socket {
   readonly forward?: Vec3;
   /** Default [0, 1, 0]. */
   readonly up?: Vec3;
+  /**
+   * The outward normal of the body face the part mounts on (a wall's, a roof's [0, 1, 0], a floor underside's
+   * [0, -1, 0]). The kit slides the part along it, up to {@link FACE_REACH}, until it meets the body face to face:
+   * touching, never passing into it. Without it a part is seated along the axis its mount lies on the edge of, up to
+   * {@link SEAT_REACH}.
+   */
+  readonly face?: Vec3;
 }
 /** Plain triangle geometry in metres. */
 export interface KitGeometry {
@@ -685,7 +693,12 @@ export interface BodyPiece {
   readonly material: KitMaterial;
   readonly substrate: WearSubstrate;
   readonly detail?: DetailClass;
-  /** Sags with the body. Default true for `body` pieces. */
+  /**
+   * Sags with the body, each vertex by the sag where it is. Default true: a piece's trim, glass, doors and ironwork sit
+   * on the shell along the whole car, so dropping one by the sag at its centre moved the car-end details by the
+   * mid-span sag into the walls and frame they sit on (KB-KIT-OVERLAP1). `false` keeps a piece rigid, dropped by the sag
+   * at its centre, as parts are.
+   */
   readonly flex?: boolean;
   /**
    * Bears on the trucks: supported on their `bogie` surface (the frame of a car whose truss rods hang lower). Default:
@@ -795,6 +808,8 @@ interface Placement {
   readonly t: Vec3;
   /** The part's mount point, in its own frame. */
   readonly mount: Vec3;
+  /** Its socket's face normal, in vehicle space. */
+  readonly face?: Vec3;
 }
 /**
  * The axis a part's mount sits on the edge of (a grab iron's feet plane, a smokejack's base): the axis, how far in from
@@ -814,93 +829,192 @@ function mountAxis(p: PartDefinition, mount: Vec3): { axis: number; edge: number
   }
   return { axis, edge, side: (lo[axis] + hi[axis]) / 2 >= mount[axis] ? 1 : -1 };
 }
-/** How far a fitted part is moved onto the body face it mounts to, at most, metres. */
+/** How far a fitted part with no socket face is moved onto the body face it mounts to, at most, metres. */
 export const SEAT_REACH = 0.05;
+/** How far a part on a socket with a `face` is moved along it to meet the body, at most, metres. */
+export const FACE_REACH = 0.3;
 /** A mount within this share of its part's extent from the part's edge is a mounting face the part is seated on. */
 const SEAT_EDGE = 0.1;
-/**
- * Seats each fitted part on the body face it mounts to (KB-RAILBODY-SOCKETS1). A part's mount point is where it meets its
- * host, but its own geometry need not start there: a hand brake's foot plate stands 7 mm over its mount, a drawhead's
- * draft plate reaches 41 mm behind its. Placed at a socket on the face, such a part stood off the face or sank into it,
- * and its attached contact failed. Each part attached to the body (declared so or by default) whose mount lies on the
- * edge of its geometry (SEAT_EDGE) is moved along that mounting axis: out of the body by the deepest of its vertices
- * that lie behind a body face that faces it (cast outward, meeting the face from behind), or else onto the body by the least distance
- * from its vertices to a face that faces them, each only within SEAT_REACH. A part farther off is left where its socket
- * put it, so the contact check still refuses a wrong socket. Ray against triangle: Moller and Trumbore, "Fast, Minimum
- * Storage Ray/Triangle Intersection", JGT 2(1), 1997. Fine and rolling parts are not moved.
- */
-function seatParts(placements: Placement[], pieces: readonly BodyPiece[]): Placement[] {
-  // Each body triangle: its corners, then its unit normal (the mean of its vertex normals).
-  const tris: number[] = [];
-  for (const piece of pieces) {
-    const { positions: P, normals: N, indices: I } = piece.geometry;
-    for (let k = 0; k < I.length; k += 3) {
-      const n = [0, 1, 2].map((c) => N[I[k] * 3 + c] + N[I[k + 1] * 3 + c] + N[I[k + 2] * 3 + c]);
-      const l = Math.hypot(n[0], n[1], n[2]) || 1;
-      for (let j = 0; j < 3; j++) for (let c = 0; c < 3; c++) tris.push(P[I[k + j] * 3 + c]);
-      tris.push(n[0] / l, n[1] / l, n[2] / l);
+/** Whether triangles a and b (corners as 9 numbers) pass through each other, not merely touch (Moller 1997 interval test). */
+function trianglesCross(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
+  const corner = (t: ArrayLike<number>, i: number): Vec3 => [t[3 * i], t[3 * i + 1], t[3 * i + 2]];
+  const A = [0, 1, 2].map((i) => corner(a, i)),
+    B = [0, 1, 2].map((i) => corner(b, i));
+  const sub3 = (p: Vec3, q: Vec3): Vec3 => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+  const na = crs(sub3(A[1], A[0]), sub3(A[2], A[0])),
+    nb = crs(sub3(B[1], B[0]), sub3(B[2], B[0]));
+  const span = (face: Vec3[], plane: Vec3, n: Vec3, axis: number): [number, number] | null => {
+    const d = face.map((p) => dot(sub3(p, plane), n));
+    if (Math.min(...d) >= 0 || Math.max(...d) <= 0) return null;
+    const hits: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const j = (i + 1) % 3;
+      if (d[i] === 0) hits.push(face[i][axis]);
+      if (d[i] * d[j] < 0) hits.push(face[i][axis] + ((face[j][axis] - face[i][axis]) * d[i]) / (d[i] - d[j]));
     }
-  }
-  return placements.map((pl) => {
+    return [Math.min(...hits), Math.max(...hits)];
+  };
+  const line = crs(na, nb).map(Math.abs),
+    largest = Math.max(...line);
+  if (!(largest > 0)) return false;
+  const axis = line.indexOf(largest),
+    s = span(A, B[0], nb, axis),
+    t = span(B, A[0], na, axis);
+  return !!s && !!t && Math.min(s[1], t[1]) > Math.max(s[0], t[0]);
+}
+/**
+ * Seats each fitted part on the body face to face (KB-RAILBODY-SOCKETS1, KB-KIT-OVERLAP1): along its socket's `face`
+ * (up to FACE_REACH), else along the axis its mount lies on the edge of (SEAT_EDGE, up to SEAT_REACH), the part is
+ * slid to where its geometry meets the body's without passing into it: the boundary between passing in and standing
+ * clear, found by bisection on the exact triangle test (Moller, "A Fast Triangle-Triangle Intersection Test", JGT 2(2),
+ * 1997) over a bounding volume hierarchy. A part that meets nothing within its reach is left where its socket put it,
+ * so the contact check still refuses a wrong socket; one that cannot be cleared of the body within its reach throws.
+ * Fine and rolling parts are not moved. `body` is the sagged body (its pieces, lettering and patches), `parts` each
+ * placement's drawn geometry in vehicle space, moved in place. Returns each placement's move.
+ */
+function seatParts(
+  placements: readonly Placement[],
+  body: readonly { positions: ArrayLike<number>; indices: ArrayLike<number> }[],
+  parts: readonly (readonly { positions: Float32Array; indices: ArrayLike<number> }[])[],
+): Vec3[] {
+  const merge = (list: readonly { positions: ArrayLike<number>; indices: ArrayLike<number> }[]) => {
+    let n = 0,
+      m = 0;
+    for (const g of list) (n += g.positions.length), (m += g.indices.length);
+    const positions = new Float32Array(n),
+      indices = new Uint32Array(m);
+    n = m = 0;
+    for (const g of list) {
+      positions.set(g.positions, n);
+      for (let k = 0; k < g.indices.length; k++) indices[m + k] = g.indices[k] + n / 3;
+      (n += g.positions.length), (m += g.indices.length);
+    }
+    return { positions, indices };
+  };
+  const shell = merge(body),
+    tree = MeshBVH.build(shell);
+  const tri = (g: { positions: ArrayLike<number>; indices: ArrayLike<number> }, f: number, o: Vec3, out: Float64Array) => {
+    for (let j = 0; j < 3; j++)
+      for (let c = 0; c < 3; c++) out[3 * j + c] = g.positions[3 * g.indices[3 * f + j] + c] + o[c];
+  };
+  return placements.map((pl, i) => {
     const part = pl.part,
       contact = part.intent?.['margo:contact'];
-    if (part.detail === 'fine' || (contact !== undefined && contact !== 'attached')) return pl;
-    const { axis, edge, side } = mountAxis(part, pl.mount);
-    if (edge > SEAT_EDGE) return pl;
-    // d: the seating direction in vehicle space, from the part's bulk towards its mount and on into the body.
-    const d = unit(apply(pl.r, [0, 1, 2].map((c) => (c === axis ? -side : 0)))),
-      out: Vec3 = [-d[0], -d[1], -d[2]];
-    const g = part.lods[0].positions,
-      lo = [Infinity, Infinity, Infinity],
-      hi = [-Infinity, -Infinity, -Infinity],
-      points: Vec3[] = [];
-    for (let k = 0; k < g.length; k += 3) {
-      const q = apply(pl.r, g, k),
-        w: Vec3 = [q[0] + pl.t[0], q[1] + pl.t[1], q[2] + pl.t[2]];
-      points.push(w);
-      for (let c = 0; c < 3; c++)
-        (lo[c] = Math.min(lo[c], w[c] - SEAT_REACH)), (hi[c] = Math.max(hi[c], w[c] + SEAT_REACH));
+    const none: Vec3 = [0, 0, 0];
+    if (part.detail === 'fine' || (contact !== undefined && contact !== 'attached') || !parts[i].length) return none;
+    let d: Vec3, reach: number;
+    if (pl.face) (d = [-pl.face[0], -pl.face[1], -pl.face[2]]), (reach = FACE_REACH);
+    else {
+      const { axis, edge, side } = mountAxis(part, pl.mount);
+      if (edge > SEAT_EDGE) return none;
+      // d: the seating direction in vehicle space, from the part's bulk towards its mount and on into the body.
+      d = unit(apply(pl.r, [0, 1, 2].map((c) => (c === axis ? -side : 0))));
+      reach = SEAT_REACH;
     }
-    /** The least distance along `ray` from any vertex to triangle k, within SEAT_REACH; Infinity for none. */
-    const cast = (k: number, ray: Vec3) => {
-      const a: Vec3 = [tris[k], tris[k + 1], tris[k + 2]],
-        e1: Vec3 = [tris[k + 3] - a[0], tris[k + 4] - a[1], tris[k + 5] - a[2]],
-        e2: Vec3 = [tris[k + 6] - a[0], tris[k + 7] - a[1], tris[k + 8] - a[2]],
-        h = crs(ray, e2),
-        det = dot(e1, h);
-      let best = Infinity;
-      if (Math.abs(det) < 1e-12) return best;
-      for (const o of points) {
-        const sv: Vec3 = [o[0] - a[0], o[1] - a[1], o[2] - a[2]],
-          u = dot(sv, h) / det;
-        if (u < 0 || u > 1) continue;
-        const qv = crs(sv, e1),
-          v = dot(ray, qv) / det;
-        if (v < 0 || u + v > 1) continue;
-        const t = dot(e2, qv) / det;
-        if (t >= 0 && t <= SEAT_REACH && t < best) best = t;
-      }
-      return best;
+    const mine = merge(parts[i]),
+      own = MeshBVH.build(mine),
+      a = new Float64Array(9),
+      b = new Float64Array(9);
+    // Whether the part, moved s metres along d, passes into the body.
+    const crosses = (s: number) => {
+      const o: Vec3 = [d[0] * s, d[1] * s, d[2] * s];
+      return tree.intersectsBVH(own, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, o[0], o[1], o[2], 1], (fa, fb) => {
+        tri(shell, fa, none, a);
+        tri(mine, fb, o, b);
+        return trianglesCross(a, b);
+      });
     };
-    let gap = Infinity,
-      depth = 0;
-    for (let k = 0; k < tris.length; k += 12) {
-      let outside = false;
-      for (let c = 0; c < 3 && !outside; c++)
-        outside =
-          Math.max(tris[k + c], tris[k + 3 + c], tris[k + 6 + c]) < lo[c] ||
-          Math.min(tris[k + c], tris[k + 3 + c], tris[k + 6 + c]) > hi[c];
-      if (outside) continue;
-      // Only a face that faces the part across its mount: how far the part stands off it, and how deep in behind it
-      // the part's vertices reach (met from behind, casting outward).
-      if (tris[k + 9] * d[0] + tris[k + 10] * d[1] + tris[k + 11] * d[2] > -0.5) continue;
-      gap = Math.min(gap, cast(k, d));
-      const t = cast(k, out);
-      if (t < Infinity) depth = Math.max(depth, t);
+    // Stepping from the socket: out to the nearest place it stands clear (it may pass into the body there), or in to
+    // the first place it meets the body (a hollow body can lie behind its face); then the boundary between the two.
+    const step = reach / 60;
+    let clear = NaN,
+      into = NaN;
+    if (crosses(0)) {
+      for (let k = 1; k <= 60 && !(clear === clear); k++) if (!crosses(-step * k)) (clear = -step * k), (into = clear + step);
+      if (!(clear === clear))
+        throw kitError(
+          `Part ${part.id} (${pl.name}) passes into the body wherever it is slid within ${reach} m out from its socket; move the socket.`,
+        );
+    } else {
+      for (let k = 1; k <= 60 && !(into === into); k++) if (crosses(step * k)) (into = step * k), (clear = into - step);
+      if (!(into === into)) return none; // meets nothing within reach
     }
-    const move = depth > 0 ? -depth : gap < Infinity ? gap : 0;
-    return move ? { ...pl, t: [pl.t[0] + d[0] * move, pl.t[1] + d[1] * move, pl.t[2] + d[2] * move] } : pl;
+    for (let k = 0; k < 24; k++) {
+      const mid = (clear + into) / 2;
+      if (crosses(mid)) into = mid;
+      else clear = mid;
+    }
+    const s = clear - 1e-5;
+    const move: Vec3 = [d[0] * s, d[1] * s, d[2] * s];
+    for (const g of parts[i])
+      for (let k = 0; k < g.positions.length; k += 3) for (let c = 0; c < 3; c++) g.positions[k + c] += move[c];
+    return move;
   });
+}
+/**
+ * Splits a mesh's triangles at the planes `forward . p = origin + k h` (every integer k), so no triangle spans one: each
+ * triangle's part in each slab, in its boundary order and winding, fanned (it is convex). A cut point is made once per
+ * edge and plane and shared by the triangles on that edge, so the result has no T-junctions. Normals and UVs are
+ * interpolated along the cut edge.
+ */
+function sliceAlong<G extends { positions: ArrayLike<number>; normals: ArrayLike<number>; uvs?: ArrayLike<number>; indices: ArrayLike<number> }>(
+  g: G,
+  forward: Vec3,
+  origin: number,
+  h: number,
+): G {
+  const pos = Array.from(g.positions),
+    nor = Array.from(g.normals),
+    U = g.uvs,
+    uv = U ? Array.from(U) : [],
+    idx: number[] = [],
+    cuts = new Map<string, number>();
+  const at = (v: number) => (pos[3 * v] * forward[0] + pos[3 * v + 1] * forward[1] + pos[3 * v + 2] * forward[2] - origin) / h; // float division: in slab widths
+  const cut = (a: number, b: number, plane: number) => {
+    const key = a < b ? `${a},${b},${plane}` : `${b},${a},${plane}`;
+    let m = cuts.get(key);
+    if (m === undefined) {
+      const sa = at(a),
+        t = (plane - sa) / (at(b) - sa); // float division: edge parameter
+      m = pos.length / 3;
+      for (let c = 0; c < 3; c++)
+        pos.push(pos[3 * a + c] + (pos[3 * b + c] - pos[3 * a + c]) * t), nor.push(nor[3 * a + c] + (nor[3 * b + c] - nor[3 * a + c]) * t);
+      if (U) for (let c = 0; c < 2; c++) uv.push(uv[2 * a + c] + (uv[2 * b + c] - uv[2 * a + c]) * t);
+      cuts.set(key, m);
+    }
+    return m;
+  };
+  for (let f = 0; f < g.indices.length; f += 3) {
+    const v = [g.indices[f], g.indices[f + 1], g.indices[f + 2]],
+      s = v.map(at),
+      lo = Math.floor(Math.min(...s)),
+      hi = Math.ceil(Math.max(...s));
+    if (hi - lo <= 1) {
+      idx.push(...v);
+      continue;
+    }
+    for (let k = lo; k < hi; k++) {
+      const ring: number[] = [];
+      for (let e = 0; e < 3; e++) {
+        const a = v[e],
+          b = v[(e + 1) % 3],
+          sa = s[e],
+          sb = s[(e + 1) % 3];
+        if (sa >= k && sa <= k + 1) ring.push(a);
+        // The slab's planes this edge passes strictly through, in order from a to b.
+        const planes = (sb > sa ? [k, k + 1] : [k + 1, k]).filter((q) => (q - sa) * (q - sb) < 0);
+        for (const q of planes) ring.push(cut(a, b, q));
+      }
+      for (let i = 1; i + 1 < ring.length; i++) if (ring[0] !== ring[i] && ring[i] !== ring[i + 1] && ring[0] !== ring[i + 1]) idx.push(ring[0], ring[i], ring[i + 1]);
+    }
+  }
+  return {
+    ...g,
+    positions: Float32Array.from(pos),
+    normals: Float32Array.from(nor),
+    ...(U ? { uvs: Float32Array.from(uv) } : {}),
+    indices: Uint32Array.from(idx),
+  };
 }
 function transformGeometry(
   g: KitGeometry,
@@ -960,9 +1074,17 @@ export function placeParts(
       const r = jitter(part, mul(hf, transpose(local)), mount.at),
         m = apply(r, mount.at),
         t: Vec3 = [host.at[0] - m[0], host.at[1] - m[1], host.at[2] - m[2]];
-      out.push({ part, name: base + suffix, r, t, mount: mount.at });
+      const face = host.face && unit(host.face);
+      out.push({ part, name: base + suffix, r, t, mount: mount.at, ...(face ? { face } : {}) });
       if (use.mirror)
-        out.push({ part, name: `${base + suffix}-mirror`, r: mul(MIRROR, r), t: [t[0], t[1], -t[2]], mount: mount.at });
+        out.push({
+          part,
+          name: `${base + suffix}-mirror`,
+          r: mul(MIRROR, r),
+          t: [t[0], t[1], -t[2]],
+          mount: mount.at,
+          ...(face ? { face: [face[0], face[1], -face[2]] as Vec3 } : {}),
+        });
     };
     if ('at' in use) {
       const host = body.sockets[use.at];
@@ -1140,13 +1262,15 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
       roughness: p.material.roughness,
       metalness: p.material.metalness ?? 0,
       substrate: p.substrate,
-      flex: p.flex ?? cls === 'body',
+      flex: p.flex ?? true,
       occluder: true,
       ...(p.intent ? { intent: p.intent } : {}),
     });
   }
   // Parts, and the causes they carry, moved into vehicle space.
-  const placements = seatParts(placeParts(spec, body, options.parts, { seed, misalign: preset.misalign }), body.pieces),
+  const placements = placeParts(spec, body, options.parts, { seed, misalign: preset.misalign }),
+    // Each placement's drawn entries (one per material), seated on the sagged body below.
+    owned: Drawn[][] = placements.map(() => []),
     causes = {
       wheels: [] as { at: Vec3; radius: number }[],
       stacks: [] as { at: Vec3; width: number; strength?: number }[],
@@ -1161,7 +1285,7 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
   for (const c of body.causes?.wheels ?? []) causes.wheels.push({ at: c.at, radius: c.radius });
   for (const c of body.causes?.stacks ?? []) causes.stacks.push({ ...c, at: move(identity, [0, 0, 0], c.at) });
   const fine: Placement[] = [];
-  for (const pl of placements) {
+  for (const [pi, pl] of placements.entries()) {
     signal?.throwIfAborted();
     const part = pl.part;
     for (const c of part.wear?.touch ?? []) causes.touch.push({ at: move(pl.r, pl.t, c.at), radius: c.radius });
@@ -1173,7 +1297,8 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
       continue;
     }
     for (const m of materialsOf(part))
-      drawn.push({
+    {
+      const entry: Drawn = {
         name: pl.name + m.suffix,
         lods: lodsOf(m.lods[0], m.lods.slice(1), part.detail).map((g) => (g ? transformGeometry(g, pl.r, pl.t) : null)),
         colour: colourOf(m.material.color, livery),
@@ -1183,7 +1308,10 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
         flex: false,
         occluder: true,
         ...(m.suffix ? { host: pl.name } : part.intent ? { intent: placedIntent(part.intent, pl.r, pl.t) } : {}),
-      });
+      };
+      drawn.push(entry);
+      owned[pi].push(entry);
+    }
   }
   // Lettering and numbers.
   const condensed: { panel: string; factor: number }[] = [];
@@ -1281,29 +1409,55 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     d.intent = { ...COLLIDER, ...intent };
   }
   // Refine LOD0 for the masks, deform, then weather. The piece bearing on the trucks keeps LOD1's density at LOD2, so a
-  // vertex still stands over each bolster.
+  // vertex still stands over each bolster. The body (not its rigid parts) is then split at the sag's knots, every level
+  // the same, so every level bends by the same piecewise-affine sag (deformForWear `knots`); split after refining, so a
+  // panel is still gridded rather than halved into slivers.
+  const up = body.causes?.up ?? [0, 1, 0],
+    forward = body.causes?.forward ?? [1, 0, 0];
+  // The body bears on its trucks and sags between them, level over each: from the inner end of the rearmost rolling
+  // part to the inner end of the frontmost, over every level of each (a truck's frame is stiff over its length, so the
+  // bolster and frame on it stay seated on it; KB-KIT-OVERLAP1: a span ending at the inner wheelsets let the body sag
+  // into a coarser level's frame reaching past them). With one rolling part, its centre.
+  const spans = drawn
+    .filter((d) => d.intent?.['margo:contact'] === 'rolling')
+    .map((d) => {
+      let lo = Infinity,
+        hi = -Infinity;
+      for (const g of d.lods)
+        if (g)
+          for (let k = 0; k < g.positions.length; k += 3) {
+            const along = g.positions[k] * forward[0] + g.positions[k + 1] * forward[1] + g.positions[k + 2] * forward[2];
+            (lo = Math.min(lo, along)), (hi = Math.max(hi, along));
+          }
+      return { lo, hi, mid: (lo + hi) / 2 }; // float division: centre
+    })
+    .sort((a, b) => a.mid - b.mid);
+  const supports =
+    spans.length >= 2 && spans[0].hi < spans[spans.length - 1].lo
+      ? [spans[0].hi, spans[spans.length - 1].lo]
+      : spans.map((x) => x.mid);
+  // Knots on the supports, about the far level's edge apart, so the sag is exactly none beyond them.
+  const knots =
+    supports.length >= 2 && Math.max(...supports) > Math.min(...supports)
+      ? {
+          origin: Math.min(...supports),
+          step: (Math.max(...supports) - Math.min(...supports)) / Math.ceil((Math.max(...supports) - Math.min(...supports)) / steps[2]), // float division: even steps
+        }
+      : { origin: 0, step: steps[2] };
+  const partOf = new Set(owned.flat());
   for (const d of drawn) {
     for (let level = 0; level < 3; level++) {
       const g = d.lods[level];
-      if (g) d.lods[level] = refineForWear(g, steps[d === base && level === 2 ? 1 : level]) as typeof g;
+      if (!g) continue;
+      const fine = refineForWear(g, steps[d === base && level === 2 ? 1 : level]) as typeof g;
+      d.lods[level] = !partOf.has(d) && preset.sag > 0 ? sliceAlong(fine, unit(forward), knots.origin, knots.step) : fine;
     }
   }
   signal?.throwIfAborted();
-  const up = body.causes?.up ?? [0, 1, 0],
-    forward = body.causes?.forward ?? [1, 0, 0];
   const lod0 = drawn.filter((d) => d.lods[0]);
-  // The body bears on its trucks: each rolling part's centre along the body (the mean of its treads).
-  const supports = drawn
-    .filter((d) => d.intent?.['margo:contact'] === 'rolling')
-    .map((d) => {
-      const t = d.intent!['margo:treads'] as number[];
-      let sum = 0;
-      for (let k = 0; k < t.length; k += 4)
-        sum += (t[k] * forward[0] + t[k + 1] * forward[1] + t[k + 2] * forward[2]) / (t.length / 4);
-      return sum;
-    });
+  // Parts are rigid: each rides the sagged body at its socket and is then seated on it (below), so the body alone sags.
   const { dents, drop } = deformForWear(
-    lod0.map((d) => ({
+    lod0.filter((d) => !partOf.has(d)).map((d) => ({
       positions: (d.lods[0] as { positions: Float32Array }).positions,
       normals: (d.lods[0] as { normals: Float32Array }).normals,
       substrate: d.substrate,
@@ -1311,7 +1465,7 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     })),
     preset,
     seed,
-    { up, forward, supports },
+    { up, forward, supports, knots },
   );
   // LOD1 and LOD2 take the same sag, so the hand-over between levels does not jump; a geometry two levels share (or
   // LOD0's, sagged above) moves once.
@@ -1319,7 +1473,7 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
   for (const d of drawn)
     for (const level of [1, 2]) {
       const g = d.lods[level];
-      if (!g || moved.has(g.positions) || !(d.flex || supports.length >= 2)) continue;
+      if (!g || partOf.has(d) || moved.has(g.positions) || !(d.flex || supports.length >= 2)) continue;
       moved.add(g.positions);
       const p = g.positions,
         centre: [number, number, number] = [0, 0, 0];
@@ -1329,6 +1483,24 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
         for (let c = 0; c < 3; c++) p[k + c] += up[c] * dy;
       }
     }
+  // Each part rides the sagged body at its socket, at every level, then is seated on the sagged body face to face.
+  placements.forEach((pl, i) => {
+    const at = apply(pl.r, pl.mount),
+      dy = supports.length >= 2 ? drop([at[0] + pl.t[0], at[1] + pl.t[1], at[2] + pl.t[2]]) : 0;
+    if (dy && pl.part.intent?.['margo:contact'] !== 'rolling')
+      for (const d of owned[i])
+        for (const g of new Set(d.lods)) if (g) for (let k = 0; k < g.positions.length; k += 3) for (let c = 0; c < 3; c++) (g.positions as Float32Array)[k + c] += up[c] * dy;
+  });
+  const seated = seatParts(
+    placements,
+    lod0.filter((d) => !partOf.has(d)).map((d) => d.lods[0]!),
+    owned.map((list) => list.flatMap((d) => (d.lods[0] ? [d.lods[0] as { positions: Float32Array; indices: Uint32Array }] : []))),
+  );
+  seated.forEach((move, i) => {
+    if (move.every((v) => v === 0)) return;
+    for (const d of owned[i])
+      for (const g of new Set(d.lods.slice(1))) if (g && g !== d.lods[0]) for (let k = 0; k < g.positions.length; k += 3) for (let c = 0; c < 3; c++) (g.positions as Float32Array)[k + c] += move[c];
+  });
   // Fine parts ride on the sagged body, each at its own place.
   fine.forEach((f, i) => {
     const dy = drop(f.t);

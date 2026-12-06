@@ -23,9 +23,12 @@ wear causes and its physical spec) and:
   `geometry` with what it was derived from, or `assumed` with the reason);
 - places parts by library id on their sockets, along paths (spacing checked against the part's footprint) or over a
   grid, mirrored across the centreline when asked, with a small seeded misalignment of fitted detail, and seats each
-  fitted part on the body face it mounts to: a part whose geometry starts a few millimetres off its mount point (a foot
-  plate over it, a draft plate behind it) is moved along its mounting axis onto the face, up to `SEAT_REACH` (5 cm); a
-  part farther off is left, so the contact check refuses a wrong socket;
+  fitted part on the body face it mounts to, touching it and never passing into it (an exact triangle test over a
+  bounding volume hierarchy, the boundary found by bisection): along its socket's `face` (the body face's outward
+  normal, up to `FACE_REACH`, 0.3 m), else along the axis its mount lies on the edge of (a foot plate over it, a draft
+  plate behind it), up to `SEAT_REACH` (5 cm). A part that meets nothing within its reach is left, so the contact check
+  refuses a wrong socket; one that passes into the body wherever it slides throws (move the socket). Separate rigid
+  parts may touch but never cross;
 - applies the livery's role colours, lettering and numbers (`@margoengine/text/lettering`) and a few seeded patched
   panels in mismatched paint;
 - builds LOD0 to LOD2 for every piece (`<name>_lod<n>`, so contact intent on `_lod0` reaches every level) and an LOD3
@@ -45,7 +48,9 @@ wear causes and its physical spec) and:
 - weathers the vehicle (below) and writes the library asset: `<id>.glb`, `asset.json` with its `imperfections` record,
   `<id>.vehicle.json` and the class's `<id>.spec.json` when the body carries one. Fitted detail is misaligned by a turn
   on its mounting face (never lifted off it), and the sag of a body on trucks spans the trucks, none over them, with the
-  parts on the body riding down with it at every level of detail.
+  parts on the body riding down with it at every level of detail. The sag is linear between knots on the trucks (about
+  the far level's edge apart) and every level of the body is split at them, so all levels bend by one piecewise-affine
+  map: pieces that touch still touch, and none passes into another, at any level (`deformForWear` `knots`).
 
 The same spec builds the same bytes. A different number or livery seeds different wear.
 
@@ -119,7 +124,15 @@ sourced `dims` and its `body` description and hands `buildVehicle` the pieces, s
 - **Sockets** for library parts: `truck_front`/`truck_rear` (at `truckHeight`, the truck part's rail-to-bolster
   height), `coupler_*`, `step_*`, `grab_*`, `brake_*`, `lamp_*` (left side, mirror them), `brake_rigging`,
   `roof_walk` (the middle of an 8 ft end walk section, `WALK_SECTION`, ending flush with the running board, which is
-  `RUNNING_BOARD` 0.64 m wide so a 24 in library section bears on it), `smokejack`.
+  `RUNNING_BOARD` 0.64 m wide so a 24 in library section bears on it), `smokejack`; each names its body face (`face`)
+  so the kit seats the part against it.
+- **Lettering panels** lie on bare wall: a passenger car's letterboard between the window heads and the plate, a freight
+  car's band and the number panels in the longest stretch of wall no side door (shut or slid along its track) or
+  window trim covers. Window heads that leave no letterboard, a side door whose track would run into the plate, and a
+  wall with no bare stretch for lettering are refused with the numbers.
+- **Fit**: pieces meet face to face and never pass into each other at any level (glass on its trim, doors on the side
+  sill, the running board on the ridge with saddles down to the slopes, the cupola 0.5 mm over the roof, the belt rail
+  stopping at side doors).
 - **Rail spec**: masses, truck centres, wheelbase and wheel radius keep their dims' kind and source; `sprungMass` is the
   tare less the trucks and wheelsets. Suspension, damping, brake torque, conicity and centre height the spec does not
   give are `assumed` with their reasoning: the body bounces at `RAIL_RIDE` (passenger 1.2 Hz, freight 2.5 Hz) with the

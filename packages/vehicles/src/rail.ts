@@ -217,10 +217,12 @@ function dirOf(p: Plane, da: number, db: number): V3 {
     q = p.at(da, db);
   return norm([q[0] - o[0], q[1] - o[1], q[2] - o[2]]);
 }
-/** Vertical boards on [xa, xb] x [ya, yb], on a grid from `origin`, each joint a V bead 8 mm wide and 4 mm deep. */
+/** How deep a board joint's V bead cuts into the wall's face. */
+const BEAD = 0.004;
+/** Vertical boards on [xa, xb] x [ya, yb], on a grid from `origin`, each joint a V bead 8 mm wide and BEAD deep. */
 function boards(m: Mesh, p: Plane, origin: number, xa: number, xb: number, ya: number, yb: number, w: number) {
   const g = 0.004,
-    d = 0.004,
+    d = BEAD,
     tilt = Math.SQRT1_2;
   const first = origin + Math.ceil((xa - origin) / w - 1e-9) * w; // float division: the board grid
   const joints: number[] = [];
@@ -267,6 +269,23 @@ function extrude(m: Mesh, half: Profile, x0: number, x1: number, base: number, c
     const ring = full.filter((p, i) => i === 0 || Math.hypot(p[0] - full[i - 1][0], p[1] - full[i - 1][1]) > 1e-9);
     m.poly([[x, base, 0], ...ring.map(([z, y]) => [x, y, z] as V3)], [e, 0, 0]);
   }
+}
+/** A prism along [x0, x1] over a (z, y) cross-section ring, either winding; its caps fan from the ring's first point. */
+function prism(m: Mesh, ring: readonly (readonly [number, number])[], x0: number, x1: number) {
+  let area = 0;
+  for (let k = 0; k < ring.length; k++) {
+    const [za, ya] = ring[k],
+      [zb, yb] = ring[(k + 1) % ring.length];
+    area += za * yb - zb * ya;
+  }
+  for (let k = 0; k < ring.length; k++) {
+    const [za, ya] = ring[k],
+      [zb, yb] = ring[(k + 1) % ring.length];
+    if (Math.hypot(zb - za, yb - ya) < 1e-9) continue;
+    const n = norm(area > 0 ? [0, za - zb, yb - ya] : [0, zb - za, ya - yb]);
+    m.poly([[x0, ya, za], [x1, ya, za], [x1, yb, zb], [x0, yb, zb]], n);
+  }
+  for (const [x, e] of [[x1, 1], [x0, -1]] as const) m.poly(ring.map(([z, y]) => [x, y, z] as V3), [e, 0, 0]);
 }
 /** Height of a mirrored half profile at |z| (linear between points). */
 function heightAt(half: Profile, z: number): number {
@@ -361,6 +380,8 @@ export function railBody(json: unknown): VehicleBody & { readonly report: RailBo
     doorTop = floor + (spec.dims.doorHeight ? v('doorHeight') : 0);
   const holes: Hole[] = openings.map((o) => (o.kind === 'window' ? { a0: o.x0, a1: o.x1, b0: sillY, b1: headY } : { a0: o.x0, a1: o.x1, b0: floor, b1: doorTop }));
   const passenger = openings.some((o) => o.kind === 'window');
+  if (openings.some((o) => o.kind === 'door') && !(doorTop + 0.09 <= eaves - 0.12))
+    throw railError(`Spec ${spec.id}: a ${(doorTop - floor).toFixed(3)} m side door's top track would run into the plate under the ${eaves} m eaves; lower doorHeight to ${(eaves - 0.21 - floor).toFixed(3)} m or less.`);
   const flatAbove = passenger ? headY + 0.02 : Infinity;
 
   // Roof half profiles, eaves edge to centre line. The eaves run level from the overhang's edge in to the wall's face,
@@ -407,23 +428,34 @@ export function railBody(json: unknown): VehicleBody & { readonly report: RailBo
     const p = sidePlane(s, W);
     for (const o of openings) {
       if (o.kind === 'window') {
-        planeBox(glass, p, o.x0 + 0.04, o.x1 - 0.04, sillY + 0.04, headY - 0.04, -0.034, -0.03);
-        planeBox(trim, p, o.x0 + 0.01, o.x1 - 0.01, (sillY + headY) / 2 - 0.02, (sillY + headY) / 2 + 0.02, -0.04, -0.01); // meeting rail
+        // Two sashes meeting at the meeting rail, each pane up to the rail's face (KB-KIT-OVERLAP1: one pane ran through it).
+        const meet = (sillY + headY) / 2; // float division: mid height
+        planeBox(glass, p, o.x0 + 0.04, o.x1 - 0.04, sillY + 0.04, meet - 0.02, -0.034, -0.03);
+        planeBox(glass, p, o.x0 + 0.04, o.x1 - 0.04, meet + 0.02, headY - 0.04, -0.034, -0.03);
+        planeBox(trim, p, o.x0 + 0.01, o.x1 - 0.01, meet - 0.02, meet + 0.02, -0.04, -0.01); // meeting rail
         planeBox(trim, p, o.x0 - 0.05, o.x1 + 0.05, sillY - 0.05, sillY, 0, 0.035); // sill
         planeBox(trim, p, o.x0 - 0.05, o.x1 + 0.05, headY, headY + 0.07, 0, 0.03); // head
         for (const x of [o.x0, o.x1]) planeBox(trim, p, x - 0.035, x + 0.035, sillY, headY, 0, 0.02); // casings
       } else {
         // A sliding door hung outside the wall on a top track, shut over its opening.
+        // It stands on the side sill facing's top (KB-KIT-OVERLAP1: it hung 60 mm down through the facing).
         const dp: Plane = { at: (a, y, off = 0) => p.at(a, y, 0.035 + off), n: p.n };
-        wall(doors, dp, o.x0 - 0.04, o.x1 + 0.04, floor - 0.02, doorTop + 0.03, [], board);
-        planeBox(doors, p, o.x0 - 0.04, o.x1 + 0.04, floor - 0.02, doorTop + 0.03, 0, 0.035);
+        wall(doors, dp, o.x0 - 0.04, o.x1 + 0.04, floor + 0.04, doorTop + 0.03, [], board);
+        planeBox(doors, p, o.x0 - 0.04, o.x1 + 0.04, floor + 0.04, doorTop + 0.03, 0, 0.035);
         planeBox(iron, p, o.x0 - 0.1, o.x1 + o.x1 - o.x0 + 0.1, doorTop + 0.03, doorTop + 0.09, 0, 0.06); // track
-        for (const x of [o.x0 + 0.1, o.x1 - 0.1]) planeBox(iron, p, x - 0.03, x + 0.03, floor - 0.02, doorTop + 0.03, 0.035, 0.05); // straps
+        for (const x of [o.x0 + 0.1, o.x1 - 0.1]) planeBox(iron, p, x - 0.03, x + 0.03, floor + 0.04, doorTop + 0.03, 0.035, 0.05); // straps
       }
     }
     planeBox(trim, p, -L, L, floor - 0.12, floor + 0.04, 0, 0.04); // side sill facing
     planeBox(trim, p, -L, L, eaves - 0.12, eaves, 0, 0.025); // plate (eaves moulding)
-    if (passenger) planeBox(trim, p, -L, L, sillY - 0.11, sillY - 0.05, 0, 0.03); // belt rail
+    if (passenger) {
+      // The belt rail stops at each side door's edges (KB-KIT-OVERLAP1: it ran through the doors).
+      let x = -L;
+      for (const o of [...openings.filter((k) => k.kind === 'door' && k.x0 - 0.04 < L), { x0: L + 0.04, x1: L }].sort((a, b) => a.x0 - b.x0)) {
+        if (o.x0 - 0.04 > x) planeBox(trim, p, x, o.x0 - 0.04, sillY - 0.11, sillY - 0.05, 0, 0.03);
+        x = Math.max(x, o.x1 + 0.04);
+      }
+    }
     for (const e of [1, -1]) planeBox(trim, p, e * L - 0.05, e * L + 0.05, floor - 0.12, eaves, 0, 0.05); // corner posts
   }
   // Roof, with the hood over the platforms, soffits and fascia.
@@ -436,7 +468,7 @@ export function railBody(json: unknown): VehicleBody & { readonly report: RailBo
       const p = sidePlane(s, clerestory.z);
       for (const o of openings.filter((k) => k.kind === 'window')) {
         const c = (o.x0 + o.x1) / 2; // float division: centred over the window below
-        planeBox(glass, p, c - 0.2, c + 0.2, clerestory.y0 + 0.05, clerestory.y1 - 0.05, 0.001, 0.006);
+        planeBox(glass, p, c - 0.2, c + 0.2, clerestory.y0 + 0.05, clerestory.y1 - 0.05, 0.002, 0.006); // on the trim's face
         planeBox(trim, p, c - 0.24, c + 0.24, clerestory.y0 + 0.02, clerestory.y1 - 0.02, 0, 0.002);
       }
     }
@@ -444,8 +476,13 @@ export function railBody(json: unknown): VehicleBody & { readonly report: RailBo
   if (b.runningBoard ?? b.roof === 'gable') {
     // RUNNING_BOARD wide, so a library walk section (2 ft wide, its saddles at its edges) bears on it end to end.
     const h = RUNNING_BOARD / 2;
-    trim.box([-L - 0.05, top - 0.005, -h], [L + 0.05, top + 0.035, h]);
-    for (let x = -L + 0.4; x < L; x += 1.2) trim.box([x - 0.04, roofAt(h) - 0.02, 0.03 - h], [x + 0.04, top, h - 0.03]); // saddles
+    // The board lies on the ridge and its saddles fill down to the roof's slope, touching it (KB-KIT-OVERLAP1: the
+    // board sat 5 mm into the ridge and the saddles' square feet stood 20 mm into the slopes).
+    trim.box([-L - 0.05, top, -h], [L + 0.05, top + 0.04, h]);
+    const reach = h - 0.03,
+      foot = [...half.map(([z]) => z).filter((z) => z < reach && z > 0), 0].map((z) => [z, roofAt(z)] as [number, number]);
+    for (let x = -L + 0.4; x < L; x += 1.2)
+      for (const s of [1, -1] as const) prism(trim, [[s * reach, top], [s * reach, roofAt(reach)], ...foot.map(([z, y]) => [s * z, y] as [number, number])], x - 0.04, x + 0.04); // saddles
   }
   // Cupola: a boarded box on the roof with windows on all sides and its own bow roof.
   if (b.cupola) {
@@ -454,7 +491,14 @@ export function railBody(json: unknown): VehicleBody & { readonly report: RailBo
       cx = b.cupola.at,
       ctop = v('cupolaHeight'),
       ceaves = ctop - 0.18,
-      cbase = roofAt(cwid) - 0.02;
+      // The cupola stands on the roof: its side walls from the roof line at their foot, its end walls down to the
+      // roof's curve, touching it and never passing into it (KB-KIT-OVERLAP1: walls 20 mm into the roof). The foot is
+      // the roof's height at the board beads' roots, the wall's innermost line, since the roof rises inward. The whole
+      // cupola stands `seat` clear of the roof: its end walls cross the bow roof's crown where the roof is level, so an
+      // edge laid on it would graze it over centimetres once float rounding moves it a few micrometres (a car placed
+      // hundreds of metres from the origin).
+      seat = 0.0005,
+      cbase = roofAt(cwid - BEAD) + seat;
     if (!(ceaves > top + 0.5)) throw railError(`Spec ${spec.id}: cupolaHeight ${ctop} m leaves no cupola over the roof at ${top} m.`);
     const n = b.cupola.windows ?? 2,
       cwin = Math.min(0.5, (2 * cl - 0.1 * (n + 1)) / n), // float division: windows share the side
@@ -469,7 +513,12 @@ export function railBody(json: unknown): VehicleBody & { readonly report: RailBo
       for (const s of [1, -1] as const) wall(m, sidePlane(s, cwid), cx - cl, cx + cl, cbase, ceaves, sideHoles, lod ? undefined : board, wy1 + 0.02);
       for (const e of [1, -1] as const) {
         const p: Plane = { at: (a, y, off = 0) => [cx + e * (cl + off), y, a], n: [e, 0, 0] };
-        wall(m, p, -cwid, cwid, cbase, ceaves, endHole, lod ? undefined : board, wy1 + 0.02);
+        wall(m, p, -cwid, cwid, top + seat, ceaves, endHole, lod ? undefined : board, wy1 + 0.02);
+        // The skirt from the roof's curve up to the crown, where the boarded end wall starts.
+        const zs = [cwid, ...half.map(([z]) => z).filter((z) => z < cwid && z > 0), 0];
+        // Fanned from its top outer corner: every chord from there stays above the roof's curve, which falls away
+        // outward (a fan from a point on the curve cut under it).
+        for (const sign of [1, -1] as const) m.poly([p.at(sign * cwid, top + seat), ...zs.map((z) => p.at(sign * z, roofAt(z) + seat))], p.n);
       }
     }
     for (const s of [1, -1] as const) for (const h of sideHoles) planeBox(glass, sidePlane(s, cwid), h.a0 + 0.03, h.a1 - 0.03, h.b0 + 0.03, h.b1 - 0.03, -0.034, -0.03);
@@ -481,11 +530,23 @@ export function railBody(json: unknown): VehicleBody & { readonly report: RailBo
   }
   // Floor, platforms and the underframe.
   const under = floor - 0.05;
+  // Truss rods: across the car, their radius (the bolsters are slotted for them).
+  const rods = b.trussRods ?? 4,
+    ROD = 0.019,
+    rodZ = Array.from({ length: rods }, (_, k) => -W + 0.25 + ((2 * W - 0.5) * k) / Math.max(1, rods - 1)); // float division: even spacing
   frame.box([-L - P, under, -W], [L + P, floor, W]); // floor (and platform decks)
   for (const z of [W - 0.06, -W + 0.06, 0.2, -0.2]) frame.box([-L - P, truck, z - 0.06], [L + P, under, z + 0.06]); // side and centre sills
   for (const e of [1, -1]) {
     frame.box([e * L - 0.08, truck, -W], [e * L + 0.08, under, W]); // end sills
-    frame.box([e * centres - 0.15, truck - 0.02, -W + 0.1], [e * centres + 0.15, under, W - 0.1]); // body bolsters
+    // Body bolsters, their underside on the truck's (KB-KIT-OVERLAP1: 20 mm into it), slotted where the truss rods pass.
+    const slots = rodZ.map((z) => [z - ROD - 0.002, z + ROD + 0.002]).filter(([a, b]) => b > -W + 0.1 && a < W - 0.1);
+    let z0 = -W + 0.1;
+    for (const [a, b] of [...slots, [W - 0.1, W - 0.1]]) {
+      if (a > z0) frame.box([e * centres - 0.15, truck, z0], [e * centres + 0.15, under, a]);
+      if (a < W - 0.1) frame.box([e * centres - 0.15, truck, a], [e * centres + 0.15, truck + 0.06 - ROD - 0.002, b]);
+      if (a < W - 0.1) frame.box([e * centres - 0.15, truck + 0.06 + ROD + 0.002, a], [e * centres + 0.15, under, b]);
+      z0 = b;
+    }
     if (P) {
       frame.box([e * (L + P) - 0.12 * Math.max(e, 0), truck - 0.05, -W + 0.05], [e * (L + P) + 0.12 * Math.max(-e, 0), floor, W - 0.05]); // platform end beam
       for (const z of [W - 0.1, -W + 0.1]) iron.rod([e * L, floor + 0.95, z], [e * (L + P - 0.05), floor + 0.95, z], 0.016); // platform rails
@@ -494,16 +555,15 @@ export function railBody(json: unknown): VehicleBody & { readonly report: RailBo
       iron.rod([e * (L + P - 0.05), floor + 0.95, -W + 0.1], [e * (L + P - 0.05), floor + 0.95, -0.45], 0.016);
     }
   }
-  const rods = b.trussRods ?? 4;
   if (rods) {
     const needle = Math.max(0.6, centres * 0.32),
       low = truck - 0.42;
     if (!(low > 0.3)) throw railError(`Spec ${spec.id}: the truss rods would hang ${low.toFixed(3)} m over the rail; raise truckHeight.`);
     for (const e of [1, -1]) frame.box([e * needle - 0.07, truck - 0.18, -W + 0.1], [e * needle + 0.07, truck, W - 0.1]); // needle beams
     for (let k = 0; k < rods; k++) {
-      const z = -W + 0.25 + ((2 * W - 0.5) * k) / Math.max(1, rods - 1); // float division: even spacing
+      const z = rodZ[k];
       const pts: V3[] = [[-L + 0.1, truck + 0.06, z], [-centres + 0.35, truck + 0.06, z], [-needle, low, z], [needle, low, z], [centres - 0.35, truck + 0.06, z], [L - 0.1, truck + 0.06, z]];
-      for (let i = 0; i + 1 < pts.length; i++) iron.rod(pts[i], pts[i + 1], 0.019);
+      for (let i = 0; i + 1 < pts.length; i++) iron.rod(pts[i], pts[i + 1], ROD);
       for (const e of [1, -1]) iron.box([e * needle - 0.03, low, z - 0.03], [e * needle + 0.03, truck - 0.18, z + 0.03]); // queen posts
       iron.box([-0.18, low - 0.03, z - 0.03], [0.18, low + 0.03, z + 0.03]); // turnbuckle
     }
@@ -525,32 +585,62 @@ export function railBody(json: unknown): VehicleBody & { readonly report: RailBo
   const sockets: Record<string, Socket> = {
     truck_front: { at: [centres, truck, 0] },
     truck_rear: { at: [-centres, truck, 0] },
-    brake_rigging: { at: [0, truck - 0.05, 0] },
+    // Hung under the frame: seated up onto its underside (KB-KIT-OVERLAP1: its hangers stood 50 mm into the floor).
+    brake_rigging: { at: [0, truck - 0.05, 0], face: [0, -1, 0] },
   };
   for (const [name, e] of Object.entries(ends)) {
     const xEnd = e * (L + P);
-    sockets[`coupler_${name}`] = { at: [xEnd, truck - 0.02, 0], forward: [e, 0, 0] };
+    sockets[`coupler_${name}`] = { at: [xEnd, truck - 0.02, 0], forward: [e, 0, 0], face: [e, 0, 0] };
     // A step hangs from the floor's underside by the side, as under a platform, so its hangers bear on the floor
     // (KB-RAILBODY-SOCKETS1: a closed end's stood 20 mm out from the side and 20 mm under the sills, touching nothing).
-    sockets[`step_${name}`] = { at: [e * (L + P - 0.35), under, W - 0.05], forward: [e, 0, 0] };
+    sockets[`step_${name}`] = { at: [e * (L + P - 0.35), under, W - 0.05], forward: [e, 0, 0], face: [0, -1, 0] };
     // On the side wall's face (KB-RAILBODY-SOCKETS1: it stood 40 mm out, and across the corner post): clear of the
     // corner post, and on a car with windows below the belt rail, so both feet bear on the boards.
-    sockets[`grab_${name}`] = { at: [e * (L - 0.45), passenger ? sillY - 0.11 - 0.3 : floor + 1.0, W], forward: [1, 0, 0] };
+    sockets[`grab_${name}`] = { at: [e * (L - 0.45), passenger ? sillY - 0.11 - 0.3 : floor + 1.0, W], forward: [1, 0, 0], face: [0, 0, 1] };
     // A platform brake staff stands on the platform; a closed end's on the end wall, its wheel at the roof.
-    sockets[`brake_${name}`] = P ? { at: [xEnd - e * 0.12, floor, W - 0.35], forward: [e, 0, 0] } : { at: [e * (L + 0.08), eaves - 1.0, W - 0.35], forward: [e, 0, 0] };
-    sockets[`lamp_${name}`] = { at: [e * (L + 0.02), eaves - 0.25, W - 0.12], forward: [e, 0, 0] };
+    sockets[`brake_${name}`] = P
+      ? { at: [xEnd - e * 0.12, floor, W - 0.35], forward: [e, 0, 0], face: [0, 1, 0] }
+      : { at: [e * (L + 0.08), eaves - 1.0, W - 0.35], forward: [e, 0, 0], face: [e, 0, 0] };
+    // A marker lamp hangs on the end wall's face below the eaves, clear of the roof's hood over a platform
+    // (KB-KIT-OVERLAP1: at 0.25 m under the eaves a 0.35 m lamp stood into the roof and 0.13 m into the wall).
+    sockets[`lamp_${name}`] = { at: [e * (L + 0.02), eaves - 0.5, W - 0.12], forward: [e, 0, 0], face: [e, 0, 0] };
   }
   // The centre of the end walk section on the board (KB-RAILBODY-ROOFWALK1): an 8 ft section ending flush with the
   // board's end, so its ladder drops past the end of the car; before, it stood 0.3 m in and hung its ladder 1 m out.
   if (b.runningBoard ?? b.roof === 'gable')
-    sockets.roof_walk = { at: [L + 0.05 - WALK_SECTION / 2, top + 0.035, 0], forward: [1, 0, 0] };
-  if (b.smokejack !== undefined) sockets.smokejack = { at: [b.smokejack, roofAt(0.35), 0.35] };
-  const band = passenger ? { y: headY + 0.12, h: Math.max(0.2, eaves - 0.14 - headY - 0.12) } : { y: floor + (eaves - floor) * 0.55, h: 0.45 };
+    sockets.roof_walk = { at: [L + 0.05 - WALK_SECTION / 2, top + 0.04, 0], forward: [1, 0, 0], face: [0, 1, 0] };
+  // On the curved roof the jack's flat base meets the roof's high side (KB-KIT-OVERLAP1: its low side stood in it).
+  if (b.smokejack !== undefined) sockets.smokejack = { at: [b.smokejack, roofAt(0.35), 0.35], face: [0, 1, 0] };
+  // Lettering panels lie on the bare wall: a passenger car's letterboard between the window heads and the plate, a
+  // freight car's band and every number panel in the longest stretch of wall no door (shut or slid open along its
+  // track) or window trim covers at that height. KB-KIT-OVERLAP1: the letterboard was forced 0.2 m tall over the
+  // plate and roof, and the freight band and numbers ran behind the side doors, so trim, doors and roof crossed paint.
+  const band = passenger ? { y: headY + 0.12, h: eaves - 0.14 - headY - 0.12 } : { y: floor + (eaves - floor) * 0.55, h: 0.45 };
+  if (!(band.h > 0)) throw railError(`Spec ${spec.id}: the window heads at ${headY.toFixed(3)} m leave no letterboard under the ${eaves} m eaves; lower windowSill or windowHeight.`);
+  const covers = openings.map((o) =>
+    o.kind === 'door' ? { x0: o.x0 - 0.1, x1: 2 * o.x1 - o.x0 + 0.1, y0: floor - 0.12, y1: doorTop + 0.09 } : { x0: o.x0 - 0.05, x1: o.x1 + 0.05, y0: sillY - 0.05, y1: headY + 0.07 },
+  );
+  const clear = (y0: number, y1: number): [number, number] => {
+    let best: [number, number] = [0, 0],
+      at = -L + 0.4;
+    for (const c of [...covers.filter((k) => k.y0 < y1 && k.y1 > y0).sort((a, b) => a.x0 - b.x0), { x0: L - 0.4, x1: Infinity }]) {
+      const end = c.x1 === Infinity ? L - 0.4 : Math.min(c.x0 - 0.05, L - 0.4);
+      if (end - at > best[1] - best[0]) best = [at, end];
+      at = Math.max(at, c.x1 + 0.05);
+    }
+    if (!(best[1] - best[0] > 0.5)) throw railError(`Spec ${spec.id}: no stretch of bare wall for lettering between ${y0.toFixed(3)} and ${y1.toFixed(3)} m.`);
+    return best;
+  };
+  const [b0, b1] = clear(band.y, band.y + band.h),
+    numY = floor + 0.15,
+    [n0, n1] = clear(numY, numY + 0.35),
+    nw = Math.min(1.4, n1 - n0),
+    nc = (n0 + n1) / 2; // float division: centred
   const panels = {
-    letterboard_left: { origin: [-L + 0.4, band.y, W] as V3, u: [2 * L - 0.8, 0, 0] as V3, v: [0, band.h, 0] as V3 },
-    letterboard_right: { origin: [L - 0.4, band.y, -W] as V3, u: [-(2 * L - 0.8), 0, 0] as V3, v: [0, band.h, 0] as V3 },
-    number_left: { origin: [-0.7, floor + 0.15, W] as V3, u: [1.4, 0, 0] as V3, v: [0, 0.35, 0] as V3 },
-    number_right: { origin: [0.7, floor + 0.15, -W] as V3, u: [-1.4, 0, 0] as V3, v: [0, 0.35, 0] as V3 },
+    letterboard_left: { origin: [b0, band.y, W] as V3, u: [b1 - b0, 0, 0] as V3, v: [0, band.h, 0] as V3 },
+    letterboard_right: { origin: [b1, band.y, -W] as V3, u: [b0 - b1, 0, 0] as V3, v: [0, band.h, 0] as V3 },
+    number_left: { origin: [nc - nw / 2, numY, W] as V3, u: [nw, 0, 0] as V3, v: [0, 0.35, 0] as V3 },
+    number_right: { origin: [nc + nw / 2, numY, -W] as V3, u: [-nw, 0, 0] as V3, v: [0, 0.35, 0] as V3 },
   };
   return {
     pieces,

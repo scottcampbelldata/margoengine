@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { railTrack } from '@margoengine/physics/rail';
-import { buildTrack, trackGround, TRACK_ERAS } from '@margoengine/vehicles/track';
+import { buildTrack, trackGround, trackSection, TRACK_ERAS } from '@margoengine/vehicles/track';
 import { auditContacts } from '../tools/shot/contact-audit.mjs';
 
 const stations = [];
@@ -120,6 +120,18 @@ for (const era of Object.keys(TRACK_ERAS))
     for (const seed of [1, 2, 3])
       assert.deepEqual(await overlaps(buildTrack(reverse, { era, seed, ground: trackGround(reverse, era, rolling) })), [], `seed ${seed}`);
   });
+
+// KB-TRACK-CRIBSEAM1: beyond the sleeper ends neighbouring crib cells met on the line square to the track through a
+// sleeper's middle, while a cell whose own sleepers reached nearly to the trough kept to the turned sleeper's face out
+// there; on this straight 416 m run (16 m stations, as a scene's rail polyline gives) a turned sleeper's face crossed
+// that line and two cells passed 1 mm into each other at a chunk seam.
+test('a long straight run: the crib cells either side of every sleeper meet and never cross', async () => {
+  const era = 'us-1880-standard-light',
+    stations = [];
+  for (let x = 192; x <= 608; x += 16) stations.push({ centre: [x, 100 + trackSection(era).formation, 5] });
+  const straight = railTrack(stations);
+  assert.deepEqual(await overlaps(buildTrack(straight, { era, ground: () => 100, id: 'rail_track' })), []);
+});
 
 // KB-TRACK-CONTACTMODEL1: a kit truck rolls on `margo:contactTargetModel` (the track's id), so the track's scene names
 // itself with `margo:contactModel`, and every level of its rails carries the rail running surface: otherwise the frame

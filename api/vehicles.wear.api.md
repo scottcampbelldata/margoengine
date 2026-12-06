@@ -145,6 +145,10 @@ export function deformForWear(meshes: readonly {
     flex?: boolean;
 }[], preset: WearPreset, seed: number, causes?: Pick<WearCauses, 'up' | 'forward'> & {
     readonly supports?: readonly number[];
+    readonly knots?: {
+        readonly origin: number;
+        readonly step: number;
+    };
 }): {
     dents: number;
     drop(point: Vec3): number;

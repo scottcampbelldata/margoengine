@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { exportGLB } from '@margoengine/exporters/gltf';
 import { buildVehicle, parsePart } from '../packages/vehicles/dist/kit.js';
+import { railBody } from '../packages/vehicles/dist/rail.js';
 import { box, merge, testBody, testParts, testSpec, wheel } from '../packages/vehicles/tests/fixtures/test-caboose.js';
 import { auditContacts } from '../tools/shot/contact-audit.mjs';
 
@@ -44,6 +45,11 @@ test('a kit vehicle on its rails holds every contact at every level of detail, a
         [],
       );
       assert.deepEqual(s.notAtRest, []);
+      // KB-KIT-OVERLAP1: no piece, part, lettering or patch passes into another at any level.
+      assert.deepEqual(
+        s.overlaps.map((o) => o.message),
+        [],
+      );
     }
     // Lifted 5 cm off the rails, the wheels no longer roll on them.
     const off = await auditContacts([car, track], { place: { [car]: [0, 0.05, 0, 0] } });
@@ -57,7 +63,18 @@ test('a kit vehicle on its rails holds every contact at every level of detail, a
 });
 
 /** Writes the car and a plain two-rail track (tops at `top`, rails at z = +-gauge) and audits them; the misses of every LOD state. */
-async function audit(built, { top = 0, gauge = 0.7475 } = {}) {
+async function audit(built, options) {
+  return (await states(built, options)).flatMap((s) => s.misses);
+}
+/** The rail top and half gauge under a built car's treads. */
+function treadsOf(built) {
+  const glb = Buffer.from(built.glb.buffer, built.glb.byteOffset, built.glb.byteLength),
+    doc = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString()),
+    t = doc.nodes.find((n) => n.extras?.['margo:treads']).extras['margo:treads'];
+  return { top: t[1] - t[3], gauge: Math.abs(t[2]) };
+}
+/** As audit, every LOD state whole (misses, overlaps). */
+async function states(built, { top = 0, gauge = 0.7475 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'kit-contacts-'));
   try {
     const car = join(dir, `${built.id}.glb`);
@@ -78,7 +95,7 @@ async function audit(built, { top = 0, gauge = 0.7475 } = {}) {
         ],
       }),
     );
-    return [await auditContacts([car, track], { place: { [car]: [0, 0, 0, 0] } })].flat().flatMap((s) => s.misses);
+    return [await auditContacts([car, track], { place: { [car]: [0, 0, 0, 0] } })].flat();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -161,3 +178,67 @@ test('the far proxy of a car on flanged wheels stands on the rails at its treads
     [],
   );
 });
+
+test('pieces that touch pass; a piece planted through the wall fails (KB-KIT-OVERLAP1)', async () => {
+  const W = 1.35;
+  const withPlank = (z0, z1) => {
+    const body = testBody();
+    body.pieces.push({
+      name: 'plank',
+      geometry: box([-0.5, 1.4, z0], [0.5, 1.5, z1]),
+      material: { color: 'trim', roughness: 0.5 },
+      substrate: 'painted-wood',
+    });
+    return buildVehicle(testSpec('17', 'worn'), { body, parts: testParts(), font });
+  };
+  const overlaps = async (built) => (await states(built)).flatMap((s) => s.overlaps.map((o) => [o.a, o.b].sort().join('~')));
+  // On the wall's face: it touches the wall and crosses nothing, at every level.
+  assert.deepEqual(await overlaps(withPlank(W, W + 0.03)), []);
+  // Through the wall: refused at every level.
+  const through = await overlaps(withPlank(W - 0.02, W + 0.03));
+  for (const level of [0, 1, 2]) assert.ok(through.includes(`carbody_lod${level}~plank_lod${level}`), `level ${level}: ${through}`);
+});
+
+test('a fitted part that passes into the body wherever it can slide is refused (KB-KIT-OVERLAP1)', () => {
+  const made = testParts();
+  // A bar right across the car, through both side walls, on the grab socket: sliding it out along its mount axis never
+  // clears it.
+  const bar = parsePart(
+    {
+      format: 'margo-part',
+      version: 1,
+      id: 'grab-iron',
+      footprint: [0.04, 0.04, 3.2],
+      detail: 'detail',
+      substrate: 'bare-iron',
+      material: { color: 'ironwork', roughness: 0.6, metalness: 0.4 },
+      sockets: { mount: { at: [0, 0, 0] } },
+    },
+    [box([-0.02, -0.02, -3.1], [0.02, 0.02, 0.1])],
+  );
+  assert.throws(
+    () => buildVehicle(testSpec('17', 'worn'), { body: testBody(), parts: (id) => (id === 'grab-iron' ? bar : made(id)), font }),
+    /passes into the body wherever it is slid within 0\.05 m out from its socket/,
+  );
+});
+
+// The Old West cars' own pieces, lettering and patches at every level, with the fixture's stand-in parts (the library
+// parts' fit is checked with the real library on the render runner). KB-KIT-OVERLAP1: lettering ran over the plate and
+// behind doors, doors through the sill, glass through trim, the cupola into the roof, the running board into the ridge,
+// and lower levels sagged along their own chords into each other.
+const made = testParts();
+const alias = { arch_bar_truck: 'arch-bar-truck', grab_iron: 'grab-iron', step_set: 'step', stove_chimney_jack: 'smokejack' };
+const standIn = (id) => made(alias[id] ?? (id in alias ? undefined : 'rivet'));
+for (const id of ['oldwest-caboose', 'oldwest-coach', 'oldwest-baggage', 'oldwest-boxcar'])
+  test(`${id}: no piece of its body, lettering or patches passes into another at any level (KB-KIT-OVERLAP1)`, async () => {
+    const spec = JSON.parse(readFileSync(new URL(`../packages/vehicles/specs/rail/${id}.vehicle.json`, import.meta.url), 'utf8')),
+      body = railBody(spec),
+      built = buildVehicle(spec, { body, parts: standIn, font }),
+      own = new Set(body.pieces.map((p) => p.name)),
+      mine = (name) => own.has(name.replace(/_lod\d$/, '')) || /^(lettering|patch)-\d+_lod\d$/.test(name);
+    const found = (await states(built, treadsOf(built))).flatMap((s) => s.overlaps).filter((o) => mine(o.a) && mine(o.b));
+    assert.deepEqual(
+      found.map((o) => o.message),
+      [],
+    );
+  });

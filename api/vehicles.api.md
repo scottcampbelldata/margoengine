@@ -29,6 +29,8 @@ export interface BuildVehicleOptions {
 
 export type DetailClass = 'body' | 'detail' | 'fine';
 
+export const FACE_REACH = 0.3;
+
 export interface KitGeometry {
     readonly positions: ArrayLike<number>;
     readonly normals: ArrayLike<number>;
@@ -129,6 +131,7 @@ export interface Socket {
     readonly at: Vec3;
     readonly forward?: Vec3;
     readonly up?: Vec3;
+    readonly face?: Vec3;
 }
 
 export type SpecKind = 'measured' | 'geometry' | 'typical' | 'assumed';
@@ -350,6 +353,10 @@ export function deformForWear(meshes: readonly {
     flex?: boolean;
 }[], preset: WearPreset, seed: number, causes?: Pick<WearCauses, 'up' | 'forward'> & {
     readonly supports?: readonly number[];
+    readonly knots?: {
+        readonly origin: number;
+        readonly step: number;
+    };
 }): {
     dents: number;
     drop(point: Vec3): number;
@@ -407,6 +414,7 @@ interface Placement {
     readonly r: Mat;
     readonly t: Vec3;
     readonly mount: Vec3;
+    readonly face?: Vec3;
 }
 
 type Vec3 = readonly [number, number, number];

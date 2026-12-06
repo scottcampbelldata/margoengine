@@ -1491,7 +1491,9 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
     const cribMesh = () => {
       // Stone fill between the sleepers: one cell per gap, from CRIB_CLEAR off one sleeper's face to CRIB_CLEAR off the
       // next one's, a lumpy top at the crib level and walls down to SEAT_GAP over the bed; beyond the sleeper ends the
-      // cells meet at the sleeper centres, so the fill runs on to CRIB_CLEAR inside the ballast trough. A cell belongs
+      // cells meet on the sleeper's centre line (turned with it: KB-TRACK-CRIBSEAM1, where the cells met on the line
+      // through its middle square to the track, a turned sleeper's face crossed that line near the trough and the two
+      // cells beside it passed 1 mm into each other), so the fill runs on to CRIB_CLEAR inside the trough. A cell belongs
       // to the chunk of the sleeper in front of it (the first cell to the first chunk) and may run on past the chunk's
       // end, so the fill is whole across chunk seams (KB-TRACK-OVERLAP1).
       const mesh = new Mesh();
@@ -1509,8 +1511,8 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
           .filter((x) => Math.abs(x) <= E || Math.abs(x) === B)
           .sort((p, q) => p - q)
           .filter((x, i, l) => i === 0 || x - l[i - 1] > 1e-3);
-        const front = (x: number) => (!prev ? from : Math.abs(x) > E ? prev.at : face(prev, 1, x) + CRIB_CLEAR),
-          back = (x: number) => (!next ? to : Math.abs(x) > E ? next.at : face(next, -1, x) - CRIB_CLEAR);
+        const front = (x: number) => (!prev ? from : Math.abs(x) > E ? face(prev, 0, x) : face(prev, 1, x) + CRIB_CLEAR),
+          back = (x: number) => (!next ? to : Math.abs(x) > E ? face(next, 0, x) : face(next, -1, x) - CRIB_CLEAR);
         if (xs.some((x) => back(x) - front(x) < 0.01)) return;
         const ts = [0, 0.5, 1];
         const point = (x: number, t: number, y: number) => {

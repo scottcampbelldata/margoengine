@@ -716,17 +716,22 @@ export function measureWear(masks: readonly ArrayLike<number>[]): WearStats {
 /**
  * Sags a long body and dents its sheet metal, in place, from the preset (seeded): mid-span sag along the forward axis
  * for meshes flagged `flex`, and round dents on low steel panels. With `supports` (where the body bears, metres along
- * `forward`: a car's two bolsters over its trucks) the body sags between the outermost two as a simply supported span,
+ * `forward`: the inner ends of a car's two trucks) the body sags between the outermost two, level at them,
  * none at them or beyond them, so it stays seated on its trucks; every mesh not flagged `flex` (a part on the body) then
  * moves with the body at its centre, so a grab iron mid-span keeps its mounting. Without supports the sag spans the
- * whole length and only `flex` meshes move. Returns how many dents landed on a mesh dense enough to show them, and the
- * sag at a point (`drop`, metres along `up`, negative down) for what is placed afterwards.
+ * whole length and only `flex` meshes move. With `knots` the sag is sampled at `origin + k step` (metres along
+ * `forward`, every integer k) and is linear between; put the knots on the supports (origin at one, the span a whole
+ * number of steps) so it is still none beyond them. Meshes split at those planes (no triangle spanning one) bend by one
+ * piecewise-affine map of space, so surfaces that touched still touch and none passes into another, at any tessellation
+ * (KB-KIT-OVERLAP1: a coarse level of detail sagged along its own chords and its roof and trim crossed by 2 mm).
+ * Returns how many dents landed on a mesh dense enough to show them, and the sag at a point (`drop`, metres along `up`,
+ * negative down) for what is placed afterwards.
  */
 export function deformForWear(
   meshes: readonly { positions: Float32Array; normals: ArrayLike<number>; substrate: WearSubstrate; flex?: boolean }[],
   preset: WearPreset,
   seed: number,
-  causes: Pick<WearCauses, 'up' | 'forward'> & { readonly supports?: readonly number[] } = {},
+  causes: Pick<WearCauses, 'up' | 'forward'> & { readonly supports?: readonly number[]; readonly knots?: { readonly origin: number; readonly step: number } } = {},
 ): { dents: number; drop(point: Vec3): number } {
   const up = norm(causes.up ?? [0, 1, 0]),
     forward = norm(causes.forward ?? [1, 0, 0]),
@@ -746,11 +751,26 @@ export function deformForWear(
     a = supported ? Math.min(...supports) : lo,
     b = supported ? Math.max(...supports) : hi;
   const half = (b - a) / 2,
-    mid = (b + a) / 2;
+    mid = (b + a) / 2,
+    knots = causes.knots;
+  if (knots !== undefined && !(knots.step > 0 && Number.isFinite(knots.step) && Number.isFinite(knots.origin)))
+    throw new RangeError('deformForWear knots need a finite origin and a step above 0, metres along forward');
+  const smooth = (along: number): number => {
+    const x = (along - mid) / half;
+    // (1 - x^2)^2: level (zero slope) where the span meets its supports, so a mesh tessellated differently on either
+    // side of a support does not fold across it, and two meshes that touched still touch to well under 0.1 mm once
+    // their faces are split along the span (KB-KIT-OVERLAP1: the parabola's kink at a bolster put chords of the roof
+    // and the trim 0.25 mm into each other).
+    return Math.abs(x) >= 1 ? 0 : -preset.sag * (1 - x * x) ** 2;
+  };
   const drop = (p: Vec3): number => {
     if (!(preset.sag > 0 && half > 0)) return 0;
-    const x = (dot(p, forward) - mid) / half;
-    return Math.abs(x) >= 1 ? 0 : -preset.sag * (1 - x * x);
+    const along = dot(p, forward);
+    if (knots === undefined) return smooth(along);
+    const u = (along - knots.origin) / knots.step, // float division: in steps
+      k = Math.floor(u),
+      t = u - k;
+    return smooth(knots.origin + k * knots.step) * (1 - t) + smooth(knots.origin + (k + 1) * knots.step) * t;
   };
   if (preset.sag > 0 && half > 0)
     for (const m of meshes) {

@@ -149,6 +149,7 @@ interface Socket {
     readonly at: Vec3;
     readonly forward?: Vec3;
     readonly up?: Vec3;
+    readonly face?: Vec3;
 }
 
 type SpecKind = 'measured' | 'geometry' | 'typical' | 'assumed';

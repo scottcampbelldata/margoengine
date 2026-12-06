@@ -15352,5 +15352,14 @@
     "reason": "deformForWear takes supports (where the body bears on its trucks) so the sag is zero there and parts on the body move with it, and returns drop(point) for what is placed afterwards. Calls without supports sag as before.",
     "date": "2026-12-06",
     "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/vehicles/wear",
+    "symbol": "deformForWear",
+    "change": "signature",
+    "was": "21868ef7",
+    "reason": "deformForWear takes knots ({ origin, step } along forward): the sag is linear between them, so meshes split at those planes bend by one piecewise-affine map and pieces that touched still touch at every level of detail (KB-KIT-OVERLAP1). Calls without knots sag as before.",
+    "date": "2026-12-06",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
   }
 ]

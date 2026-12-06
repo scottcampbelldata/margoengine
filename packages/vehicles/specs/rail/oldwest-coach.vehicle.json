@@ -129,10 +129,10 @@
       "assumed": "a 24 in single sash; 15 windows a side (measured, psrm) then leave piers of about 0.3 m"
     },
     "windowHeight": {
-      "value": 0.86,
+      "value": 0.69,
       "unit": "m",
       "kind": "assumed",
-      "assumed": "a 34 in sash opening, proportioned to the 10 ft 5 in side"
+      "assumed": "a 27 in sash opening: the tallest that leaves a 0.2 m letterboard between the window heads and the plate under the measured 10 ft 5 5/8 in eaves"
     },
     "windowSill": {
       "value": 0.76,

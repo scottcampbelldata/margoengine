@@ -245,8 +245,15 @@ export function testBody() {
     trim.push(box([-L, 1.95, s > 0 ? z : z - 0.03], [L, 2.02, s > 0 ? z + 0.03 : z])); // belt rail
     trim.push(box([-L, FLOOR, s > 0 ? z : z - 0.04], [L, FLOOR + 0.12, s > 0 ? z + 0.04 : z])); // side sill
   }
-  for (const x of [-L, L])
-    for (const z of [-W, W]) trim.push(box([x - 0.04, FLOOR, z - 0.04], [x + 0.04, EAVE, z + 0.04])); // corner posts
+  // Corner posts wrap the corner outside the walls, on both faces (KB-KIT-OVERLAP1: centred on it, half of each stood
+  // inside the body).
+  for (const sx of [-1, 1])
+    for (const sz of [-1, 1]) {
+      const x = sx * L,
+        z = sz * W;
+      trim.push(box([Math.min(x, x - sx * 0.08), FLOOR, Math.min(z, z + sz * 0.04)], [Math.max(x, x - sx * 0.08), EAVE, Math.max(z, z + sz * 0.04)]));
+      trim.push(box([Math.min(x, x + sx * 0.04), FLOOR, Math.min(z + sz * 0.04, z - sz * 0.08)], [Math.max(x, x + sx * 0.04), EAVE, Math.max(z + sz * 0.04, z - sz * 0.08)]));
+    }
   const pieces = [
     {
       name: 'carbody',
@@ -270,10 +277,7 @@ export function testBody() {
     },
     {
       name: 'roof',
-      geometry: merge(
-        box([-L - 0.12, EAVE, -W - 0.12], [L + 0.12, EAVE + 0.1, W + 0.12]),
-        box([-0.25, EAVE + 0.1, -W + 0.05], [0.25, EAVE + 0.14, W - 0.05]),
-      ),
+      geometry: box([-L - 0.12, EAVE, -W - 0.12], [L + 0.12, EAVE + 0.1, W + 0.12]),
       material: { color: 'roof', roughness: 0.9 },
       substrate: 'canvas',
     },
@@ -303,16 +307,19 @@ export function testBody() {
     // On the side wall's face, clear of the corner posts and below the belt rail: a grab iron's feet bear on the wall.
     grab_front: { at: [L - 0.45, 1.6, W], forward: [1, 0, 0] },
     grab_rear: { at: [-L + 0.45, 1.6, W], forward: [1, 0, 0] },
-    step_front: { at: [L + 0.45, FLOOR - 0.06, W - 0.4] },
-    step_rear: { at: [-L - 0.45, FLOOR - 0.06, W - 0.4] },
+    // The steps hang from the platform deck's underside (`face`, outward): a library step's hanger bracket stands
+    // above its mount, so the step is slid down until the bracket meets the deck rather than passing into it.
+    step_front: { at: [L + 0.45, FLOOR - 0.06, W - 0.4], face: [0, -1, 0] },
+    step_rear: { at: [-L - 0.45, FLOOR - 0.06, W - 0.4], face: [0, -1, 0] },
     smokejack: { at: [-2.4, EAVE + 0.1, 0.5] },
   };
   const panels = {
     letterboard_left: { origin: [-3.4, 3.02, W], u: [6.8, 0, 0], v: [0, 0.38, 0] },
     letterboard_right: { origin: [3.4, 3.02, -W], u: [-6.8, 0, 0], v: [0, 0.38, 0] },
     number_left: { origin: [-0.6, 2.3, W], u: [1.2, 0, 0], v: [0, 0.4, 0] },
-    lower_left: { origin: [-L + 0.1, FLOOR + 0.14, W], u: [2 * L - 0.2, 0, 0], v: [0, 0.75, 0] },
-    lower_right: { origin: [L - 0.1, FLOOR + 0.14, -W], u: [-(2 * L - 0.2), 0, 0], v: [0, 0.75, 0] },
+    // Between the side sill and the belt rail, so a patch never runs under the rail's trim.
+    lower_left: { origin: [-L + 0.1, FLOOR + 0.14, W], u: [2 * L - 0.2, 0, 0], v: [0, 0.68, 0] },
+    lower_right: { origin: [L - 0.1, FLOOR + 0.14, -W], u: [-(2 * L - 0.2), 0, 0], v: [0, 0.68, 0] },
   };
   return {
     pieces,

@@ -36023,20 +36023,44 @@ carries `margo:surface = rail`, and the LOD1 rail's crown, chamfered 3 mm below 
 `tests/track-contacts.test.js` (a wheel rolling on the track by its id at every LOD state),
 `packages/vehicles/tests/track.test.js`, `packages/gltf/test/margo-tags.test.js`.
 
-## KB-KIT-OVERLAP1: kit and rail-generator vehicles interpenetrate, so every frame of them fails the overlap check (2026-12-06)
+## Fixed 2026-12-06: kit and rail-generator vehicles interpenetrate, so every frame of them fails the overlap check (KB-KIT-OVERLAP1, vehicles)
 
 Repro: build any Old West car (`railBody` + the 2026-12-06 rail parts batch) or the kit test caboose and audit it on a
 track (`tools/shot/contact-audit.mjs`): the caboose lists 71 interpenetrating pairs, and the production frame check
-(`verifyPosedOverlap`, packages/shared/scene-contacts.js) throws on the first. Pair families: body pieces with each other
-(carbody with roof, doors, marker lamps; roof with smokejack and lamps; frame with ironwork, doors, trucks, brake
-rigging, couplers and steps; glass with trim); a library part's own meshes with each other (a part split by substrate
-into several bodies: truck, steps, brake rigging, hand brake, smokejack, marker); and the wheel treads with the rails
-(the flange's root inside the rail head's gauge corner). Cause: the body generator overlaps its pieces where they meet
-(the roof extruded from inside the walls, the frame's sills through the truck bolsters), parts are seated against the
-body only by their contact (KB-RAILBODY-SOCKETS1) with no clearance test, and a part's substrate meshes are separate
-colliders. The contact audit only began listing overlaps with 192ece3ed4. Needs a decision on how parts welded into one
-rigid vehicle are judged (one collider per rigid part, touching but never crossing faces), then a fix in
-`@margoengine/vehicles` (kit, rail) with the audit as its regression test.
+(`verifyPosedOverlap`, packages/shared/scene-contacts.js) throws on the first.
+
+Causes, each fixed where it lives:
+
+- A part's substrate meshes were separate colliders (one collider per rigid part, b64e4fc547).
+- Parts were seated by their contact only: `seatParts` (kit.ts) now slides each fitted part along its socket's `face`
+  (new, outward normal of the body face, up to `FACE_REACH` 0.3 m) or its mount axis (up to `SEAT_REACH`) to the
+  boundary between passing into the sagged body and standing clear (exact triangle test over a BVH, bisection), and
+  throws when no position within reach is clear. The rail generator's sockets name their faces.
+- The body generator overlapped its pieces: glass through the meeting rail and the clerestory trim, the side doors and
+  their straps 60 mm down through the side sill, the belt rail through side doors, the running board 5 mm into the
+  ridge and the saddles' square feet into the slopes, the cupola's walls into the roof (and an end wall tangent to the
+  bow roof's crown, which float rounding crossed once the car stood far from the origin: the cupola now stands 0.5 mm
+  over the roof), and the bolsters through the truss rods.
+- Lettering and patches lay under trim, doors and the roof: the letterboard was forced 0.2 m tall over the plate and
+  eaves, and the freight band and number panels ran behind the side doors. Panels now lie on bare wall (between the
+  window heads and the plate, or in the longest stretch no door, door travel or window trim covers), and the generator
+  refuses a spec with no letterboard, a door whose track meets the plate, or no bare wall. The coach's windows (27 in)
+  and the baggage car's windows (sill 0.94 m, 20 in) and doors (5 ft 7 in) were assumed values that left no
+  letterboard under the measured eaves; they are re-assumed to fit, with their reasoning.
+- The sag kinked at the supports (a parabola), and each level of detail sagged along its own chords, so pieces that
+  touched at LOD0 crossed by up to 2 mm at LOD1 and LOD2. The sag is now (1 - x^2)^2, level at the supports; the
+  supports are the inner ends of the trucks over every level (not the inner wheelsets); and with `deformForWear`
+  `knots` it is linear between knots on the supports, every level of the body split at them (`sliceAlong`), so every
+  level bends by one piecewise-affine map and touching pieces stay touching.
+- Doors, trim and glass did not flex: they dropped by their centre's sag while the walls bent under them. Every body
+  piece now flexes by default (`BodyPiece.flex` default true).
+
+Regression: `tests/vehicle-kit-contacts.test.js` (the kit caboose's audit has no overlaps in any state; a plank on the
+wall passes and one through it fails at every level; a part that crosses the body wherever it slides is refused; each
+Old West body's pieces, lettering and patches cross nothing at any level), `packages/vehicles/tests/wear.test.js`
+(knots: linear between them, none beyond the supports, a coarse and a fine piece still touching), and
+`packages/vehicles/tests/kit.test.js`. With the real rail parts the four Old West cars and the kit caboose audit with
+no overlaps at any level on the generated track (lane D5, 2026-12-06).
 
 ## KB-PHYS-CCDPIECES1: a CCD strike cuts the whole island into pieces and every piece re-solves every pair (DYN-01, lane P, 2026-12-06)
 
@@ -36063,3 +36087,46 @@ Owner: SOFT-01, laptop lane. Repro: `node --experimental-test-module-mocks --tes
 Owner: SOFT-06, laptop lane. Repro: `node --experimental-test-module-mocks --test packages/physics/tests/coupling/gas-pressure.test.js`,
 test "the SoftSolver gas state replays across frames and restores fill and ambient pressure": hash 7b0d40ab6659a4be where
 d12a75c2dd11494c is expected. Cause not found by the dev lane.
+
+## Fixed 2026-12-06: neighbouring crib cells passed 1 mm into each other at a turned sleeper (KB-TRACK-CRIBSEAM1, vehicles/track)
+
+- **Repro:** `buildTrack` over a straight 416 m route of 16 m stations (the valley shot's), era
+  `us-1880-standard-light`: `verifyPosedOverlap` refuses c4_crib and c5_crib at levels 0 and 1.
+- **Cause:** beyond the sleeper ends two crib cells meet at a sleeper. Each cell keeps to the sleeper's face out to its
+  own reach (the farther of its two sleepers'), then meets the other on the line square to the track through the
+  sleeper's middle. A turned sleeper's face lies behind that line near the trough, so where one cell still followed
+  the face and the other had gone to the line, they crossed.
+- **Fix:** past the sleeper ends the cells meet on the sleeper's own centre line, turned with it, which lies between its
+  two faces everywhere.
+- **Regression:** `tests/track-contacts.test.js`, "a long straight run: the crib cells either side of every sleeper
+  meet and never cross" (fails without the fix).
+
+## Open 2026-12-06: a kit car's far proxy names a track level the frame does not draw (KB-CONTACT-PROXYTARGET1, shared)
+
+- **Repro:** the Old West cars (or the kit caboose) on `buildTrack` output, `auditContacts` (lane D5's track audit):
+  eight `Unresolved supported contact at proxy_lod3 vertex ...: target {"model":"rail_track","node":64}
+  (c3_rails_lod2) is not a drawn receiver`.
+- **Cause (as far as traced):** the proxy's contact is a class target (`margo:contactTargetSurface: rail`,
+  `margo:contactTargetModel`), resolved by `receiversOf` among the drawn receivers; the derived target then names one
+  level's node (c3_rails_lod2), which the state checked does not draw. Owner: packages/shared/scene-contacts.js (lane
+  A5); not changed by lane D5.
+
+## Open 2026-12-06: the overlap check misses a surface split exactly along the other's plane (KB-OVERLAP-SPLITPLANE1, shared)
+
+- **Repro:** the kit test caboose's corner posts before lane D5's fixture fix (boxes centred on the body's corners, half
+  inside the carbody): at LOD0 the post's faces were refined with a vertex row on the carbody's side plane, so every
+  post triangle only touches that plane, and `verifyPosedOverlap` reported nothing; at LOD1 (no row there) it reported
+  carbody~trim.
+- **Cause:** the pair test is per triangle pair and treats a triangle with an edge on the other's plane as touching;
+  a surface that passes through another along such an edge is never seen. Owner: packages/shared/posed-overlap.js
+  (lane A5); the kit's own seating test (`seatParts`) shares the limit.
+
+## Open 2026-12-06: the generated track's gauge faces stand 8.6 mm wide on 1880s light rail (KB-TRACK-GAUGEFACE1, vehicles/track)
+
+- **Repro:** `trackSection('us-1880-standard-light')`: the rail-head centres stand at (1.435 + 0.065) / 2 = 0.750 m, so
+  the 56.4 mm heads' gauge faces are 1.4436 m apart, not the era's 1.435 m.
+- **Cause:** the rail-head centres follow the rail solver's contact base, `RAIL_GAUGES[gauge] + RAIL_HEAD_OFFSET`, a
+  fixed 65 mm for every era, not the era's head width. With the library arch-bar truck (flange faces about 1.432 m
+  apart) this leaves 11.6 mm of lateral play, inside period flangeway practice, and no flange reaches a rail head (the
+  2026-12-06 audits); a narrower head would leave less. Fix: the era's contact base, gauge plus its head width, in both
+  the track and the rail solver's cars (`@margoengine/physics/rail`), one source.

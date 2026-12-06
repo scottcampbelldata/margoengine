@@ -276,4 +276,42 @@ test('a body on supports sags only between them, and a part on it moves with it'
   assert.equal(y(-4), 1, 'none beyond the supports');
   assert.ok(Math.abs(y(0) - (1 - preset.sag)) < 1e-6, 'the full sag mid-span');
   assert.ok(Math.abs(part[1] - (1.2 + drop([0.5, 1.2, 0]))) < 1e-6 && drop([0.5, 1.2, 0]) < 0, 'the part rides down');
+  // Level where it meets a support (KB-KIT-OVERLAP1): a parabola's kink there folded differently split meshes into
+  // each other; 10 mm inside a support the body has dropped under a ten-thousandth of the sag.
+  assert.ok(Math.abs(drop([2.99, 1, 0])) < 1e-4 * preset.sag, String(drop([2.99, 1, 0])));
+});
+
+test('with knots the sag is linear between them, so pieces split there bend as one map and still touch', () => {
+  const preset = { ...WEAR_PRESETS['rail-steam'].worn, dents: 0 };
+  const sag = (knots) =>
+    deformForWear([{ positions: new Float32Array([-3, 1, 0, 3, 1, 0]), normals: new Float32Array(6), substrate: 'painted-wood', flex: true }], preset, 1, {
+      supports: [-3, 3],
+      ...(knots ? { knots } : {}),
+    }).drop;
+  const smooth = sag(),
+    knots = { origin: -3, step: 1.5 },
+    linear = sag(knots);
+  // At each knot the smooth sag; between two, the straight line through them; none beyond the supports.
+  for (const x of [-3, -1.5, 0, 1.5, 3]) assert.ok(Math.abs(linear([x, 0, 0]) - smooth([x, 0, 0])) < 1e-12, `knot ${x}`);
+  assert.ok(Math.abs(linear([0.6, 0, 0]) - 0.6 * smooth([0, 0, 0]) - 0.4 * smooth([1.5, 0, 0])) < 1e-12);
+  assert.ok(Math.abs(linear([-0.6, 0, 0]) - (0.6 * smooth([0, 0, 0]) + 0.4 * smooth([-1.5, 0, 0]))) < 1e-12);
+  assert.equal(linear([3.4, 0, 0]), 0);
+  assert.equal(linear([-4, 0, 0]), 0);
+  // KB-KIT-OVERLAP1: a coarse plank and a fine one lying on it (both split at the knots) still touch everywhere once
+  // sagged; the smooth sag along the coarse one's chords leaves the fine one up to a few tenths of a millimetre into it.
+  const coarse = [-3, -1.5, 0, 1.5, 3],
+    fine = Array.from({ length: 61 }, (_, k) => -3 + k * 0.1);
+  const on = (drop) => {
+    let worst = 0;
+    for (const x of fine) {
+      const k = Math.min(coarse.length - 2, Math.max(0, Math.floor((x + 3) / 1.5))),
+        t = (x - coarse[k]) / 1.5,
+        chord = drop([coarse[k], 0, 0]) * (1 - t) + drop([coarse[k + 1], 0, 0]) * t;
+      worst = Math.max(worst, Math.abs(drop([x, 0, 0]) - chord));
+    }
+    return worst;
+  };
+  assert.ok(on(linear) < 1e-12, String(on(linear)));
+  assert.ok(on(smooth) > 1e-4, 'the smooth sag does not keep them together');
+  assert.throws(() => sag({ origin: 0, step: 0 }), /knots need a finite origin and a step above 0/);
 });
