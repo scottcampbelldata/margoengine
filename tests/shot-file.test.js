@@ -888,3 +888,31 @@ test("every shot file's page exists and imports nothing from a root-absolute /sr
     assert.doesNotMatch(html, /import\(\s*['"]\/src\/|src=["']\/src\//, `${name}: ${page} imports from /src/`);
   }
 });
+
+test('cli --check refuses a page the capture would refuse: its source and its stage engine are checked without a browser', () => {
+  // The vehicle-library jobs passed --check and then failed at capture ("requires the package stage engine").
+  const dir = mkdtempSync(join(tmpdir(), 'margo-shot-check-'));
+  try {
+    const cli = join(root, 'tools/shot/cli.mjs');
+    const run = (page) => {
+      const path = join(dir, 'shot.json');
+      writeFileSync(
+        path,
+        JSON.stringify(shot({ page: { path: 'examples/vehicle-library/kit-caboose-shot.html', ...page } })),
+      );
+      return execFileSync(process.execPath, [cli, path, '--check'], {
+        cwd: root,
+        encoding: 'utf8',
+        timeout: 60_000,
+        stdio: 'pipe',
+      });
+    };
+    assert.match(run({ engine: 'showcase.engine' }), /valid shot/);
+    assert.throws(
+      () => run({ engine: 'kitCaboose.engine' }),
+      (error) => error.status === 2 && /requires the package stage engine/.test(String(error.stderr)),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

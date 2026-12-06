@@ -7,12 +7,11 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { Cutscene } from '@margoengine/cutscene';
-import { checkFilmContactSource, recordFilmSources, verifyFilmSources } from './film-contact-source.mjs';
+import { checkShotPage, recordFilmSources, verifyFilmSources } from './film-contact-source.mjs';
 import { openBrowser } from '../../scripts/browser.js';
 import { installShotDriver } from './driver.js';
 import { checkPhysicalFrame, checkPhysicalFrameOwned, packageVerifierUrls } from './physical-frame.mjs';
 import { pictureFile, pictureRoute, privatePictureServer } from './production-page.mjs';
-import { checkPackagePage } from './package-picture.mjs';
 import { captureAuthority, frameEvidence, verifyFrameEvidence } from './capture-record.mjs';
 import { renderSourceDigest, runOn } from './render-provenance.mjs';
 import { installWorkCount } from './work-count.js';
@@ -155,8 +154,7 @@ export function frameSink() {
  * Opens the shot's page in a browser with the shot driver installed. The caller closes it.
  */
 export async function openShotPage(file) {
-  checkFilmContactSource(pictureFile(file.shot.page.path));
-  checkPackagePage(file.shot.page);
+  checkShotPage(file.shot.page);
   const { size, seed, msaa, page: target } = file.shot,
     render = renderSize(file.shot),
     cells = sheetFrames(file).size,

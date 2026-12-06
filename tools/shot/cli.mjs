@@ -91,6 +91,13 @@ async function main() {
     return 0;
   }
   if (values.check) {
+    // The page gates the capture applies (render.mjs openShotPage), without a browser.
+    try {
+      (await import('./film-contact-source.mjs')).checkShotPage(file.shot.page);
+    } catch (error) {
+      console.error(`${relative(root, source)}: ${error.message}`);
+      return 2;
+    }
     console.log(
       `${relative(root, source)}: valid shot ${file.shot.id}, ${Math.round(file.shot.seconds * file.shot.fps)} frames`,
     );

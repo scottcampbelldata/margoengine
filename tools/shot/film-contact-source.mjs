@@ -4,7 +4,8 @@ import { readFileSync, realpathSync, existsSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { checkPackagePicture } from './package-picture.mjs';
+import { checkPackagePage, checkPackagePicture } from './package-picture.mjs';
+import { pictureFile } from './production-page.mjs';
 import { checkPictureHold } from './picture-hold.mjs';
 import { parseSync } from 'rolldown/utils';
 import { parse as parseHTML } from 'parse5';
@@ -263,6 +264,16 @@ function inspect(entry, hashes) {
   if (!existsSync(entry)) throw Error('Cannot check missing film source ' + entry);
   check(entry);
   return checked.size;
+}
+
+/**
+ * The gates a shot's page passes before it is opened: its source (checkFilmContactSource) and its capture keys
+ * (checkPackagePage). Shared by the capture (render.mjs openShotPage) and the shot tool's --check, so a dry run refuses
+ * what the render would.
+ */
+export function checkShotPage(page) {
+  checkFilmContactSource(pictureFile(page.path));
+  checkPackagePage(page);
 }
 
 export function checkFilmContactSource(entry) {

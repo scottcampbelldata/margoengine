@@ -47,7 +47,7 @@ const subject=[x,ground+2.2,z];
 const brain=CameraBrain.attach(engine);
 brain.add({name:'dolly',fov:35,stages:[new DollyTrack(new Spline([at(-22,14),at(-6,15),at(10,14)]),{target:subject,position:0,damping:0.22}),new FramingComposer(subject,{screen:[0.42,0.55],deadZone:[0.05,0.05]})]});
 await scene.settle();
-globalThis.kitCaboose={
+globalThis.showcase={
   engine,scene,car,wear,
   shutter(share){const blur=scene.parts.motionBlur;if(blur)blur.options.shutter=share;},
 };
