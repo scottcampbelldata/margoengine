@@ -13,6 +13,7 @@ refusal, never a pass (AGENTS.md, "Every mandatory gate fails closed").
 import json
 import os
 import re
+import struct
 import subprocess
 
 CONTACT_MODES = ("fixed", "supported", "attached", "embedded", "rolling", "dynamic")
@@ -196,3 +197,41 @@ def write_json(path, data):
     with open(path, "w", encoding="utf-8", newline="\n") as file:
         json.dump(data, file, indent=2)
         file.write("\n")
+
+
+def strip_extras(glb_path, keys):
+    """Removes `keys` from every extras object of the .glb at `glb_path` (nodes, meshes, materials, scenes, the file):
+    the add-on's own settings, which the glTF exporter writes with export_extras because Blender keeps them as ID
+    properties. Returns how many it removed. The binary chunk is kept byte for byte."""
+    data = bytearray(open(glb_path, "rb").read())
+    magic, version, _ = struct.unpack_from("<4sII", data, 0)
+    length, kind = struct.unpack_from("<I4s", data, 12)
+    if magic != b"glTF" or version != 2 or kind != b"JSON":
+        raise ValueError(f"{glb_path} is not a glTF 2.0 binary")
+    doc = json.loads(data[20:20 + length])
+    removed = 0
+
+    def walk(value):
+        nonlocal removed
+        if isinstance(value, dict):
+            extras = value.get("extras")
+            if isinstance(extras, dict):
+                for key in keys:
+                    removed += extras.pop(key, None) is not None
+                if not extras:
+                    del value["extras"]
+            for child in value.values():
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+
+    walk(doc)
+    if removed:
+        text = json.dumps(doc, separators=(",", ":")).encode("utf-8")
+        text += b" " * (-len(text) % 4)
+        rest = bytes(data[20 + length:])
+        out = struct.pack("<4sII", b"glTF", 2, 12 + 8 + len(text) + len(rest)) + struct.pack("<I4s", len(text), b"JSON") + text + rest
+        with open(glb_path, "wb") as file:
+            file.write(out)
+    return removed

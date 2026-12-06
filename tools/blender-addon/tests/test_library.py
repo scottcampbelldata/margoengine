@@ -1,5 +1,7 @@
 import importlib.util
+import json
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -97,6 +99,31 @@ class Gate(unittest.TestCase):
             self.assertIn("not found", library.run_gate(repo, "x", run=answer(error=FileNotFoundError()))[1])
             self.assertIn("did not finish", library.run_gate(repo, "x", run=answer(error=subprocess.TimeoutExpired("node", 1)))[1])
             self.assertEqual(library.gate_command(repo, "f", "n")[-2:], ["f", "--certify"])
+
+
+class StripExtras(unittest.TestCase):
+    def test_the_add_ons_settings_leave_the_glb_and_nothing_else_does(self):
+        doc = {"asset": {"version": "2.0"}, "scenes": [{"nodes": [0], "extras": {"margo_asset": {"kind": "prop"}}}],
+               "nodes": [{"name": "crate_lod0", "extras": {"margo:contact": "supported", "margo_intent": {"mode": 2}}}]}
+        text = json.dumps(doc).encode() + b"  "
+        text += b" " * (-len(text) % 4)
+        binary = struct.pack("<I4s", 8, b"BIN\0") + bytes(range(8))
+        glb = struct.pack("<4sII", b"glTF", 2, 20 + len(text) + len(binary)) + struct.pack("<I4s", len(text), b"JSON") + text + binary
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "a.glb"
+            path.write_bytes(glb)
+            self.assertEqual(library.strip_extras(path, ("margo_intent", "margo_asset")), 2)
+            data = path.read_bytes()
+            total, length = struct.unpack_from("<I", data, 8)[0], struct.unpack_from("<I", data, 12)[0]
+            self.assertEqual((total, length % 4), (len(data), 0))
+            out = json.loads(data[20:20 + length])
+            self.assertEqual(out["nodes"][0]["extras"], {"margo:contact": "supported"})
+            self.assertNotIn("extras", out["scenes"][0])
+            self.assertEqual(data[20 + length:], binary)
+            self.assertEqual(library.strip_extras(path, ("margo_intent",)), 0)
+            path.write_bytes(b"not a glb at all, twenty+ bytes")
+            with self.assertRaises(ValueError):
+                library.strip_extras(path, ("margo_intent",))
 
 
 if __name__ == "__main__":
