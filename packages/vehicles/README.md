@@ -318,13 +318,15 @@ placed (`sleepers`, `joints`, `chunks`, `section`):
 - sleepers at the era's spacing, each seeded (yaw, offsets, a hewn top, rotted ends, a crack along the top, wear in the
   masks), and the fastenings on them: cut spikes, tie plates, cast chairs with keys or clips on pads, now and then one
   missing;
-- the ballast bed, shoulder and side slope down to `ground`, a skirt buried 0.2 m in it, and the crib between the
-  sleepers, with seeded irregularity off the bed;
+- the ballast bed, shoulder and side slope down to `ground`, a skirt buried 0.2 m in it, and the crib as cells between
+  the sleepers, 5 mm clear of each sleeper face and on the ballast's stations, with seeded irregularity off the bed;
 - per chunk (default 60 m) three levels `c<i>_lod0` (everything), `c<i>_lod1` (plain sleepers, a simple rail on them,
   no fastenings) and `c<i>_lod2` (coarse ballast, boxes and bars), for `lodSwitch` of `@margoengine/gltf/scene`;
 - contact intent on every part: the ballast `embedded` in the terrain, crib and sleepers `supported` on the ballast,
   fastenings on the sleepers, rails on their seats with `margo:surface = rail`, each `margo:collider = mesh`, so the
-  frame check, the wheels' rolling contacts and the collision-ownership check accept it like any library asset.
+  frame check, the wheels' rolling contacts and the collision-ownership check accept it like any library asset. Parts
+  that bear on one another touch on flat seats 0.5 mm apart and never pass into each other, so the frame check's
+  interpenetration test passes in every era and level.
 
 `trackGround(route, era, natural, { cess = 0.5, sideSlope = 1.5 })` grades the terrain to the era's formation under
 the track and cuts or fills back to `natural` at the side slope; draw the terrain from it and pass it as `ground`, so

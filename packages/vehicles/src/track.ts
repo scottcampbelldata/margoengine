@@ -729,6 +729,14 @@ const material = (key: string): MaterialData => {
 // ---- the generator ----------------------------------------------------------------------------------------------
 
 const SCALE: Record<Maintenance, number> = { 'well-kept': 0.6, average: 1, worn: 1.5 };
+/**
+ * The clearance between a part and the part it rests on (sleeper on ballast, plate on sleeper, rail on its seat): 0.5 mm,
+ * inside the 1 mm a `supported` contact allows and above what the route's cant and grade change across one seat (well
+ * under 0.2 mm on any laid curve), so a part bears on its support and never passes into it (KB-TRACK-OVERLAP1).
+ */
+const SEAT_GAP = 0.0005,
+  /** The plan clearance of the crib's stone fill from each sleeper face and from the ballast trough. */
+  CRIB_CLEAR = 0.005;
 
 /**
  * Builds the visible track along `route` (the same {@link RailTrack} the rail solver runs on) for an era: rails swept
@@ -776,15 +784,20 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
   const sleepers: TrackSleeper[] = [];
   const count = Math.floor((to - from - sleeperWidth) / spacing) + 1;
   const fastenings = e.fastening.kind === 'spike' ? 4 : e.fastening.kind === 'clip' ? 4 : 2;
+  // A sleeper's end stays 10 mm inside the ballast bed's trough (bed half-width sleeperLength / 2 + 0.06), whatever its
+  // seeded turn and shift, so no part passes into another (KB-TRACK-OVERLAP1).
+  const reach = (yaw: number) => (sleeperLength / 2) * Math.cos(yaw) + (sleeperWidth / 2) * Math.abs(Math.sin(yaw));
   for (let i = 0; i < count; i++) {
     const g = (k: number) => gauss(seed, i, k);
     const along = Math.max(-0.3, Math.min(0.3, g(1) * offset)) * spacing;
+    const yaw = Math.max(-3, Math.min(3, g(2))) * twist,
+      room = Math.max(0, sleeperLength / 2 + 0.05 - reach(yaw));
     let missing = 0;
     for (let k = 0; k < fastenings; k++) if (hash(seed, i, 100 + k) < missingShare) missing |= 1 << k;
     sleepers.push({
       at: from + sleeperWidth / 2 + i * spacing + Math.max(-spacing * 0.2, Math.min(spacing * 0.2, along)),
-      yaw: Math.max(-3, Math.min(3, g(2))) * twist,
-      lateral: Math.max(-3, Math.min(3, g(3))) * offset,
+      yaw,
+      lateral: Math.max(-room, Math.min(room, Math.max(-3, Math.min(3, g(3))) * offset)),
       wear: clamp01(wearMean + (hash(seed, i, 4) - 0.5) * 0.6),
       rot: clamp01(rotMean * (0.3 + 1.4 * hash(seed, i, 5) ** 1.5)),
       cracked: hash(seed, i, 6) < cracked,
@@ -826,6 +839,67 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
   const formY = -sec.formation;
   const sideSign = (side: 'left' | 'right') => (side === 'left' ? -1 : 1);
 
+  // A rail's section as swept: inclined toward the track centre about the crown, its foot bottom kept flat; lower levels
+  // have no fastenings, so their foot reaches down to the sleeper top.
+  const railOutline = (level: 0 | 1 | 2, sg: number): [number, number][] => {
+    const drop = level === 0 ? 0 : sec.seat;
+    return railSection(e, level).map(([x, y]) => {
+      const yy = y <= -sec.railHeight + 1e-9 ? y - drop : y;
+      const ang = -sg * incline,
+        cx = x * Math.cos(ang) - yy * Math.sin(ang),
+        cy = x * Math.sin(ang) + yy * Math.cos(ang);
+      return [cx, yy <= -sec.railHeight - drop + 1e-9 ? yy : cy] as [number, number];
+    });
+  };
+  // How far the LOD0 rail reaches across from its centre toward side `s` (+1 right) within heights y0..y1, and its
+  // highest point within x0..x1 (rail-centre coordinates): what a fastening beside or over the foot must clear.
+  const railReach = (sg: number, s: number, y0: number, y1: number) => {
+    const o = railOutline(0, sg);
+    let best = -Infinity;
+    for (let i = 0; i < o.length; i++) {
+      const [ax, ay] = o[i],
+        [bx, by] = o[(i + 1) % o.length];
+      for (const t of [0, 1, (y0 - ay) / (by - ay || 1e-12), (y1 - ay) / (by - ay || 1e-12)]) {
+        if (!(t >= 0 && t <= 1)) continue;
+        const x = ax + (bx - ax) * t,
+          y = ay + (by - ay) * t;
+        if (y >= y0 - 1e-9 && y <= y1 + 1e-9) best = Math.max(best, s * x);
+      }
+    }
+    return best;
+  };
+  const railTop = (sg: number, x0: number, x1: number) => {
+    const o = railOutline(0, sg);
+    let best = -Infinity;
+    for (let i = 0; i < o.length; i++) {
+      const [ax, ay] = o[i],
+        [bx, by] = o[(i + 1) % o.length];
+      for (const t of [0, 1, (x0 - ax) / (bx - ax || 1e-12), (x1 - ax) / (bx - ax || 1e-12)]) {
+        if (!(t >= 0 && t <= 1)) continue;
+        const x = ax + (bx - ax) * t,
+          y = ay + (by - ay) * t;
+        if (x >= Math.min(x0, x1) - 1e-9 && x <= Math.max(x0, x1) + 1e-9) best = Math.max(best, y);
+      }
+    }
+    return best;
+  };
+  // Where a sleeper crosses rail `sg`: its own across coordinate there, and the route station (a turned sleeper meets
+  // the two rails at different stations).
+  const crossing = (sl: TrackSleeper, sg: number) => {
+    const x = (sg * half - sl.lateral) / Math.cos(sl.yaw);
+    return { x, at: sl.at - x * Math.sin(sl.yaw) };
+  };
+  // The across reach of everything a rail seat carries, from the rail centre: the plate or chair base, or the spikes,
+  // clips and jaws beside the foot; the sleeper top is flat over it, so whatever rests there bears on a plane.
+  const seatReach = Math.max(val(e.fastening.baseLength, 'fastening.baseLength') / 2, e.rail.footWidth.value / 2 + 0.07),
+    seatAlong = Math.max(val(e.fastening.baseWidth, 'fastening.baseWidth') / 2, sleeperWidth / 2);
+  // Where a sleeper face (side `z` = +1 forward) stands along the route at across `x`.
+  const face = (sl: TrackSleeper, z: number, x: number) => {
+    const zz = (z * sleeperWidth) / 2,
+      xl = (x - sl.lateral - zz * Math.sin(sl.yaw)) / Math.cos(sl.yaw);
+    return sl.at - xl * Math.sin(sl.yaw) + zz * Math.cos(sl.yaw);
+  };
+
   for (const [ci, ch] of chunks.entries()) {
     const o0 = route.at(ch.from).position;
     const origin: V3 = [o0[0], o0[1], o0[2]];
@@ -842,6 +916,7 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
     if (st.length > 1 && st[st.length - 1] - st[st.length - 2] <= 0.02 && st.length > 2) st.splice(st.length - 2, 1);
     const frames = st.map((s) => frameAt(route, s, origin));
     const sleeperStations = [ch.from, ...mine.map((s) => s.at), ch.to];
+    const rowStations = sleeperStations.filter((s, i, a) => i === 0 || i === a.length - 1 || (s - a[i - 1] > 0.02 && a[a.length - 1] - s > 0.02));
     const sleeperFrames = sleeperStations.map((s) => frameAt(route, s, origin));
 
     // ---- rails -------------------------------------------------------------------------------------------------
@@ -851,16 +926,7 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
       const ss = level === 0 ? st : sleeperStations;
       for (const side of ['left', 'right'] as const) {
         const sg = sideSign(side);
-        // Lower levels have no fastenings: their foot reaches down to the sleeper top.
-        const drop = level === 0 ? 0 : sec.seat;
-        const section = railSection(e, level).map(([x, y]) => {
-          const yy = y <= -sec.railHeight + 1e-9 ? y - drop : y;
-          // Inclined toward the track centre about the crown.
-          const ang = -sg * incline,
-            cx = x * Math.cos(ang) - yy * Math.sin(ang),
-            cy = x * Math.sin(ang) + yy * Math.cos(ang);
-          return [cx, yy <= -sec.railHeight - drop + 1e-9 ? yy : cy] as [number, number];
-        });
+        const section = railOutline(level, sg);
         const nearJoint = (s: number) => joints.some((j) => j.side === side && Math.abs(j.at - s) < 0.004);
         sweep(
           mesh,
@@ -896,24 +962,26 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
         // Joint bars and bolts (or weld collars), straight pieces in the joint's frame.
         for (const jt of myJoints.filter((j) => j.side === side)) {
           const F = frameAt(route, jt.at, origin);
-          const w = e.rail.web.value / 2,
-            hd = e.rail.headDepth.value,
+          const hd = e.rail.headDepth.value,
             fd = e.rail.footDepth.value,
             yTop = -hd - 0.004,
-            yBot = -sec.railHeight + fd + 0.004;
+            yBot = -sec.railHeight + fd + 0.004,
+            // The bar's inner face clears the inclined rail between its top and foot by a seat gap, so a bar that runs
+            // on past a chunk seam stays out of the next chunk's rail.
+            w = (s: number) => railReach(sg, s, yBot, yTop) + SEAT_GAP;
           if (jt.welded) {
             // A thermite weld collar: a band round the web and foot, 40 mm long, proud of the rail by a few mm.
             for (const s of [-1, 1])
               mesh.box(
                 [
-                  at(F, sg * half + s * w, yBot, -0.02),
-                  at(F, sg * half + s * (w + 0.01), yBot, -0.02),
-                  at(F, sg * half + s * (w + 0.01), yBot, 0.02),
-                  at(F, sg * half + s * w, yBot, 0.02),
-                  at(F, sg * half + s * w, yTop, -0.02),
-                  at(F, sg * half + s * (w + 0.008), yTop, -0.02),
-                  at(F, sg * half + s * (w + 0.008), yTop, 0.02),
-                  at(F, sg * half + s * w, yTop, 0.02),
+                  at(F, sg * half + s * w(s), yBot, -0.02),
+                  at(F, sg * half + s * (w(s) + 0.01), yBot, -0.02),
+                  at(F, sg * half + s * (w(s) + 0.01), yBot, 0.02),
+                  at(F, sg * half + s * w(s), yBot, 0.02),
+                  at(F, sg * half + s * w(s), yTop, -0.02),
+                  at(F, sg * half + s * (w(s) + 0.008), yTop, -0.02),
+                  at(F, sg * half + s * (w(s) + 0.008), yTop, 0.02),
+                  at(F, sg * half + s * w(s), yTop, 0.02),
                 ],
                 col(0.5, 0.3, 0, 0.2),
               );
@@ -922,8 +990,8 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
           const L = val(e.rail.barLength, 'rail.barLength') / 2,
             th = 0.018;
           for (const s of [-1, 1]) {
-            const x0 = sg * half + s * w,
-              x1 = sg * half + s * (w + th);
+            const x0 = sg * half + s * w(s),
+              x1 = sg * half + s * (w(s) + th);
             const k: V3[] = [
               at(F, x0, yBot, -L),
               at(F, x1, yBot, -L),
@@ -989,16 +1057,19 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
             (e.sleeper.material === 'concrete' ? 0.15 : 0.35) + 0.55 * sl.rot,
           );
         };
+        // A sleeper stands SEAT_GAP above the ballast bed, and its top SEAT_GAP below what rests on it.
+        const sBot = bedY + SEAT_GAP,
+          sTop = topY - SEAT_GAP;
         if (level > 0) {
           const k: V3[] = [
-            at(F, -L, bedY, -W),
-            at(F, L, bedY, -W),
-            at(F, L, bedY, W),
-            at(F, -L, bedY, W),
-            at(F, -L, topY, -W),
-            at(F, L, topY, -W),
-            at(F, L, topY, W),
-            at(F, -L, topY, W),
+            at(F, -L, sBot, -W),
+            at(F, L, sBot, -W),
+            at(F, L, sBot, W),
+            at(F, -L, sBot, W),
+            at(F, -L, sTop, -W),
+            at(F, L, sTop, -W),
+            at(F, L, sTop, W),
+            at(F, -L, sTop, W),
           ];
           mesh.box([k[0], k[3], k[2], k[1], k[4], k[7], k[6], k[5]], masks(0, topY), level === 1);
           continue;
@@ -1007,12 +1078,24 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
         // ends, cracked along the middle and, for concrete, thinner between the rail seats.
         const hewn = e.sleeper.material === 'hewn-timber',
           concrete = e.sleeper.material === 'concrete';
-        const xs: number[] = [];
+        // The rail seats: flat at sTop over everything a seat carries, the seat turned with the sleeper.
+        const seats = [-1, 1].map((sg) => crossing(sl, sg).x),
+          zone = seatReach + seatAlong * Math.abs(Math.sin(sl.yaw)) + 0.01,
+          inSeat = (x: number) => seats.some((c) => Math.abs(x - c) <= zone + 1e-9);
         const segs = 6;
-        for (let q = 0; q <= segs; q++) xs.push(-L + (2 * L * q) / segs);
+        // The seat edges always stay; an even section within 2 mm of one gives way to it (a dropped edge would let the
+        // hewn top slope up into the seat).
+        const edges = seats.flatMap((c) => [c - zone, c + zone]).filter((x) => x > -L && x < L);
+        const xs = [
+          ...Array.from({ length: segs + 1 }, (_, q) => -L + (2 * L * q) / segs).filter(
+            (x, q) => q === 0 || q === segs || edges.every((g) => Math.abs(x - g) > 0.002),
+          ),
+          ...edges,
+        ].sort((a, b) => a - b);
         const cham = concrete ? 0.012 : 0.008;
         const top = (x: number, z: number, q: number) => {
-          let y = topY;
+          let y = sTop;
+          if (inSeat(x)) return sl.cracked && Math.abs(z) < 0.2 * W && (sl.variant & 1 ? x > -L * 0.2 : x < L * 0.3) ? y - 0.012 : y;
           if (hewn) y += (hash(seed, gi, 30 + q, z > 0 ? 1 : 0) - 0.5) * 0.012;
           if (concrete) y -= 0.035 * Math.max(0, 1 - Math.abs(x) / (half - 0.25)) ** 0.5;
           // Rot rounds and lowers the ends.
@@ -1026,9 +1109,9 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
         const sectionAt = (x: number, q: number): V3[] => {
           const w = hewn ? W * (0.92 + 0.08 * hash(seed, gi, 60 + q)) : W;
           return [
-            at(F, x, bedY, -W),
+            at(F, x, sBot, -W),
             ...zs.map((z) => at(F, x, top(x, z, q) - (Math.abs(z) > w - cham ? cham : 0), Math.max(-w, Math.min(w, z)))),
-            at(F, x, bedY, W),
+            at(F, x, sBot, W),
           ];
         };
         const sections = xs.map((x, q) => sectionAt(x, q));
@@ -1056,19 +1139,26 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
       const mesh = new Mesh();
       const fw = e.rail.footWidth.value / 2,
         fd = e.rail.footDepth.value;
+      // Seats rest SEAT_GAP above the sleeper top and SEAT_GAP below the rail foot; anything beside the rail clears its
+      // inclined section by 2 mm, and a chair's jaws stop under a joint bar that spans the sleeper.
+      const seatTop = footY - SEAT_GAP;
       for (const sl of mine) {
         const gi = indexOf.get(sl)!;
-        const F = frameAt(route, sl.at, origin);
         const m0 = col(0.45 + 0.3 * sl.wear, 0.3, steam ? 0.2 : 0, 0.3);
         let slot = 0;
         for (const side of ['left', 'right'] as const) {
           const sg = sideSign(side),
             xr = sg * half;
+          // Each seat sits where this sleeper crosses this rail, square to the rail.
+          const F = frameAt(route, crossing(sl, sg).at, origin);
+          const barred = joints.some(
+            (j) => j.side === side && !j.welded && Math.abs(j.at - crossing(sl, sg).at) < val(e.rail.barLength, 'rail.barLength') / 2 + seatAlong + 0.02,
+          );
           // A seat block (plate, chair base, pad) from the sleeper top up to the rail seat.
           if (e.fastening.kind !== 'spike') {
             const bl = val(e.fastening.baseLength, 'fastening.baseLength') / 2,
               bw = val(e.fastening.baseWidth, 'fastening.baseWidth') / 2;
-            const ytop = e.fastening.kind === 'chair' ? footY : footY;
+            const ytop = seatTop;
             const k: V3[] = [
               at(F, xr - bl, topY, -bw),
               at(F, xr + bl, topY, -bw),
@@ -1089,21 +1179,23 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
                 at(F, xr + ps, topY + 0.02, -pz),
                 at(F, xr + ps, topY + 0.02, pz),
                 at(F, xr - ps, topY + 0.02, pz),
-                at(F, xr - ps, footY, -pz),
-                at(F, xr + ps, footY, -pz),
-                at(F, xr + ps, footY, pz),
-                at(F, xr - ps, footY, pz),
+                at(F, xr - ps, seatTop, -pz),
+                at(F, xr + ps, seatTop, -pz),
+                at(F, xr + ps, seatTop, pz),
+                at(F, xr - ps, seatTop, pz),
               ];
               mesh.box([ped[0], ped[3], ped[2], ped[1], ped[4], ped[7], ped[6], ped[5]], m0);
               for (const s of [-1, 1]) {
-                const x0 = xr + s * (fw + 0.002),
-                  x1 = xr + s * (fw + (s === sg ? 0.045 : 0.02)),
-                  y1 = footY + fd + 0.04;
+                // Under a joint bar the jaws stop below the bar's foot.
+                const y1 = barred ? footY + fd + 0.002 : footY + fd + 0.04,
+                  inner = railReach(sg, s, seatTop, y1) + 0.002,
+                  x0 = xr + s * inner,
+                  x1 = xr + s * (inner + (s === sg ? 0.043 : 0.018));
                 const j: V3[] = [
-                  at(F, x0, footY, -pz),
-                  at(F, x1, footY, -pz),
-                  at(F, x1, footY, pz),
-                  at(F, x0, footY, pz),
+                  at(F, x0, seatTop, -pz),
+                  at(F, x1, seatTop, -pz),
+                  at(F, x1, seatTop, pz),
+                  at(F, x0, seatTop, pz),
                   at(F, x0, y1, -pz),
                   at(F, x1, y1, -pz),
                   at(F, x1, y1, pz),
@@ -1122,11 +1214,14 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
           for (const s of [-1, 1]) {
             const k = slot++;
             if ((sl.missing >> k) & 1) continue;
-            const x = xr + s * (fw + 0.008),
+            const footReach = railReach(sg, s, footY, footY + fd + 0.02);
+            const x = xr + s * (footReach + 0.008 + 0.002),
               z = (s * sg > 0 ? 1 : -1) * sleeperWidth * 0.22 + (hash(seed, gi, 70 + k) - 0.5) * 0.01;
             if (e.fastening.kind === 'clip') {
               // A clip: a toe on the foot, a heel in its cast-in shoulder, the shoulder housing on the sleeper top.
-              const hx = xr + s * (fw + 0.04);
+              const hx = xr + s * Math.max(fw + 0.04, footReach + 0.027);
+              // The toe rests SEAT_GAP over the highest point of the foot it spans.
+              const toeY = Math.max(railTop(sg, s * (fw - 0.02), hx - xr), footY + fd) + SEAT_GAP;
               const housing: V3[] = [
                 at(F, hx - 0.025, topY, z - 0.03),
                 at(F, hx + 0.025, topY, z - 0.03),
@@ -1139,35 +1234,38 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
               ];
               mesh.box([housing[0], housing[3], housing[2], housing[1], housing[4], housing[7], housing[6], housing[5]], m0);
               const toe: V3[] = [
-                at(F, xr + s * (fw - 0.02), footY + fd, z - 0.008),
-                at(F, hx, footY + fd, z - 0.008),
-                at(F, hx, footY + fd, z + 0.008),
-                at(F, xr + s * (fw - 0.02), footY + fd, z + 0.008),
-                at(F, xr + s * (fw - 0.02), footY + fd + 0.016, z - 0.008),
-                at(F, hx, footY + fd + 0.03, z - 0.008),
-                at(F, hx, footY + fd + 0.03, z + 0.008),
-                at(F, xr + s * (fw - 0.02), footY + fd + 0.016, z + 0.008),
+                at(F, xr + s * (fw - 0.02), toeY, z - 0.008),
+                at(F, hx, toeY, z - 0.008),
+                at(F, hx, toeY, z + 0.008),
+                at(F, xr + s * (fw - 0.02), toeY, z + 0.008),
+                at(F, xr + s * (fw - 0.02), toeY + 0.016, z - 0.008),
+                at(F, hx, toeY + 0.03, z - 0.008),
+                at(F, hx, toeY + 0.03, z + 0.008),
+                at(F, xr + s * (fw - 0.02), toeY + 0.016, z + 0.008),
               ];
               mesh.box(s > 0 ? [toe[0], toe[3], toe[2], toe[1], toe[4], toe[7], toe[6], toe[5]] : [toe[1], toe[2], toe[3], toe[0], toe[5], toe[6], toe[7], toe[4]], col(0.3, 0.45, 0, 0.2));
               continue;
             }
             // A cut spike: square shank from 0.12 m into the tie, with a ring at the tie top, up to its head over the
             // rail foot (the head overhangs the foot edge toward the rail).
+            // Beside a joint bar the head stops 2 mm short of the bar's bolts (its inner face + 18 mm bar + 12 mm nut).
             const r = 0.008,
-              headY = footY + fd + 0.003;
+              barOuter = railReach(sg, s, footY + fd + 0.004, -e.rail.headDepth.value - 0.004) + SEAT_GAP + 0.03,
+              overhang = barred ? Math.min(0.02, Math.abs(x - xr) - barOuter - 0.002) : 0.02,
+              hx0 = x - s * overhang,
+              hx1 = x + s * 0.012,
+              headY = Math.max(footY + fd + 0.003, railTop(sg, hx0 - xr, hx1 - xr) + SEAT_GAP);
             const ring = (y: number): V3[] => [
               at(F, x - r, y, z - r),
               at(F, x + r, y, z - r),
               at(F, x + r, y, z + r),
               at(F, x - r, y, z + r),
             ];
-            const lo = ring(topY - 0.12),
-              mid = ring(topY),
+            // Only what shows: the shank from the tie top (the part driven into the wood is not drawn, so it never
+            // passes into the sleeper) up to the head.
+            const mid = ring(topY),
               hi = ring(headY);
-            mesh.box([...lo, ...mid].map((p) => p) as V3[], m0);
             mesh.box([...mid, ...hi], m0, false);
-            const hx0 = x - s * 0.02,
-              hx1 = x + s * 0.012;
             const head: V3[] = [
               at(F, Math.min(hx0, hx1), headY, z - 0.012),
               at(F, Math.max(hx0, hx1), headY, z - 0.012),
@@ -1188,10 +1286,10 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
     // ---- ballast and crib ----------------------------------------------------------------------------------------
     const ballastMesh = (level: 0 | 1 | 2) => {
       const mesh = new Mesh();
-      const step = [1, 3, 8][level];
-      const bs: number[] = [ch.from];
-      for (let s = ch.from + step; s < ch.to - 0.25; s += step) bs.push(s);
-      bs.push(ch.to);
+      // Rows at the chunk ends and every sleeper centre, the stations the rails and the crib use too, so the bed under
+      // each sleeper and crib cell is no chord away from the route (every level: a coarse chord sags millimetres on a
+      // vertical curve).
+      const bs = rowStations;
       const bf = bs.map((s) => frameAt(route, s, origin));
       const bed = sleeperLength / 2 + 0.06,
         sh = sleeperLength / 2 + shoulder;
@@ -1267,55 +1365,77 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
       return mesh;
     };
     const cribMesh = () => {
-      // Stone fill between the sleepers: a surface at the crib level with seeded lumps, and walls down to the bed.
+      // Stone fill between the sleepers: one cell per gap, from CRIB_CLEAR off one sleeper's face to CRIB_CLEAR off the
+      // next one's, a lumpy top at the crib level and walls down to SEAT_GAP over the bed; beyond the sleeper ends the
+      // cells meet at the sleeper centres, so the fill runs on to CRIB_CLEAR inside the ballast trough. A cell belongs
+      // to the chunk of the sleeper in front of it (the first cell to the first chunk) and may run on past the chunk's
+      // end, so the fill is whole across chunk seams (KB-TRACK-OVERLAP1).
       const mesh = new Mesh();
-      const bed = sleeperLength / 2 + 0.06;
-      const cs: number[] = [];
-      for (let s = ch.from; s < ch.to; s += 0.25) cs.push(s);
-      cs.push(ch.to);
-      const xs = [-bed, -half - 0.12, -half + 0.12, -0.25, 0, 0.25, half - 0.12, half + 0.12, bed];
-      const cf = cs.map((s) => frameAt(route, s, origin));
-      const grid = cf.map((F, j) =>
-        xs.map((x, k) => {
-          const edge = k === 0 || k === xs.length - 1;
-          const y = cribTop + (edge ? 0 : (hash(seed, Math.round(cs[j] * 4), k, 33) - 0.6) * 0.035);
-          return at(F, x, y);
-        }),
-      );
-      for (let j = 0; j + 1 < grid.length; j++)
-        for (let k = 0; k + 1 < xs.length; k++) {
-          const centre = Math.abs(xs[k] + xs[k + 1]) / 2 < half - 0.15;
-          // Oil and brake dust drop between the rails; the field sides stay cleaner.
-          const cc = col(
-            centre ? 0.15 + 0.45 * hash(seed, j, k, 34) ** 2 : 0.05 + 0.1 * hash(seed, j, k, 35),
-            0,
-            steam && centre ? 0.45 : 0.02,
-            0.35,
-          );
-          const A = grid[j][k],
-            B = grid[j][k + 1],
-            C = grid[j + 1][k + 1],
-            D = grid[j + 1][k];
-          mesh.facing([A, B, C, D], [0, 1, 0], [cc, cc, cc, cc]);
-        }
-      for (const sg of [-1, 1]) {
-        const x = sg * bed;
-        sweep(
-          mesh,
-          sg > 0
-            ? [
-                [x, bedY],
-                [x, cribTop],
-              ]
-            : [
-                [x, cribTop],
-                [x, bedY],
-              ],
-          cf,
-          () => col(0.1, 0, 0, 0.4),
-          undefined,
-          false,
-        );
+      const bed = sleeperLength / 2 + 0.06,
+        B = bed - CRIB_CLEAR,
+        bottom = bedY + SEAT_GAP,
+        // Lumps stay under the sleeper top less a seat gap, where a plate or chair base may overhang the cell.
+        lump = Math.min(0.035, 0.8 * (topY - SEAT_GAP - cribTop));
+      const extent = (sl: TrackSleeper) => Math.abs(sl.lateral) + reach(sl.yaw) + CRIB_CLEAR;
+      const cell = (prev: TrackSleeper | undefined, next: TrackSleeper | undefined, key: number) => {
+        // Within 1 cm of the trough the cell keeps to the sleeper faces right out to its side walls.
+        let E = Math.min(B, Math.max(prev ? extent(prev) : 0, next ? extent(next) : 0));
+        if (B - E < 0.01) E = B;
+        const xs = [-B, -E, -half - 0.12, -half + 0.12, -0.25, 0, 0.25, half - 0.12, half + 0.12, E, B]
+          .filter((x) => Math.abs(x) <= E || Math.abs(x) === B)
+          .sort((p, q) => p - q)
+          .filter((x, i, l) => i === 0 || x - l[i - 1] > 1e-3);
+        const front = (x: number) => (!prev ? from : Math.abs(x) > E ? prev.at : face(prev, 1, x) + CRIB_CLEAR),
+          back = (x: number) => (!next ? to : Math.abs(x) > E ? next.at : face(next, -1, x) - CRIB_CLEAR);
+        if (xs.some((x) => back(x) - front(x) < 0.01)) return;
+        const ts = [0, 0.5, 1];
+        const point = (x: number, t: number, y: number) => {
+          const sAt = front(x) + (back(x) - front(x)) * t;
+          return at(frameAt(route, Math.min(route.length, Math.max(0, sAt)), origin), x, y);
+        };
+        const topAt = (k: number, t: number) =>
+          k === 0 || k === xs.length - 1 || t !== 0.5 ? cribTop : cribTop + (hash(seed, key, k, 33) - 0.6) * lump;
+        const grid = ts.map((t) => xs.map((x, k) => point(x, t, topAt(k, t))));
+        for (let j = 0; j + 1 < ts.length; j++)
+          for (let k = 0; k + 1 < xs.length; k++) {
+            const centre = Math.abs(xs[k] + xs[k + 1]) / 2 < half - 0.15;
+            // Oil and brake dust drop between the rails; the field sides stay cleaner.
+            const cc = col(
+              centre ? 0.15 + 0.45 * hash(seed, key * 4 + j, k, 34) ** 2 : 0.05 + 0.1 * hash(seed, key * 4 + j, k, 35),
+              0,
+              steam && centre ? 0.45 : 0.02,
+              0.35,
+            );
+            mesh.facing([grid[j][k], grid[j][k + 1], grid[j + 1][k + 1], grid[j + 1][k]], [0, 1, 0], [cc, cc, cc, cc]);
+          }
+        const wall = col(0.1, 0, 0, 0.4);
+        const F0 = frameAt(route, Math.min(route.length, Math.max(0, (front(0) + back(0)) / 2)), origin);
+        // Front and back walls, then the two side walls inside the trough.
+        for (const [t, z] of [
+          [0, -1],
+          [1, 1],
+        ] as const)
+          for (let k = 0; k + 1 < xs.length; k++)
+            mesh.facing(
+              [point(xs[k], t, bottom), point(xs[k + 1], t, bottom), point(xs[k + 1], t, topAt(k + 1, t)), point(xs[k], t, topAt(k, t))],
+              dir(F0, 0, 0, z),
+              [wall, wall, wall, wall],
+            );
+        for (const [k, x] of [
+          [0, -1],
+          [xs.length - 1, 1],
+        ] as const)
+          for (let j = 0; j + 1 < ts.length; j++)
+            mesh.facing(
+              [point(xs[k], ts[j], bottom), point(xs[k], ts[j + 1], bottom), point(xs[k], ts[j + 1], cribTop), point(xs[k], ts[j], cribTop)],
+              dir(F0, x, 0, 0),
+              [wall, wall, wall, wall],
+            );
+      };
+      if (ci === 0) cell(undefined, sleepers[0], 0);
+      for (const sl of mine) {
+        const gi = indexOf.get(sl)!;
+        cell(sl, sleepers[gi + 1], gi + 1);
       }
       return mesh;
     };

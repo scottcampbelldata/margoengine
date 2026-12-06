@@ -6,7 +6,7 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-12-06: the generated track's parts interpenetrate, so a page that binds it stops at its first frame (KB-TRACK-OVERLAP1, vehicles/track)
+### Fixed 2026-12-06: the generated track's parts interpenetrated, so a page that binds it stops at its first frame (KB-TRACK-OVERLAP1, vehicles/track)
 
 - **Repro:** render job shot-0eaf9fc3 (`examples/track-check`) stopped at its first frame with "Posed surfaces
   interpenetrate: c0_ballast_lod0 and c0_crib_lod0". In Node, `verifyPosedOverlap` (`packages/shared/posed-overlap.js`)
@@ -19,8 +19,10 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   stations) bed walls meet on different chords. `auditContacts` (`tests/track-contacts.test.js`) checks only that each
   part reaches its receiver, not that it stays out of it, so the CPU tests passed.
 - **Fix:** seats that touch and never cross: the crib as cells between the sleepers with a clearance, crib and ballast on
-  shared stations, fastenings and rails seated on exact plane seats (no shank below the seat), and a regression test
-  that runs `verifyPosedOverlap` on every pair of every era and level.
+  shared stations, fastenings and rails seated on flat seats 0.5 mm apart (`SEAT_GAP`, no shank below the seat), the
+  crib 5 mm clear of each sleeper face (`CRIB_CLEAR`), and bars, jaws and spike heads cleared of the inclined rail
+  section. Regression: `tests/track-contacts.test.js` runs `verifyPosedOverlap` on every pair of parts in neighbouring
+  chunks, every era, levels 0 to 2, on the test route and the curved, canted track-check route (seeds 1 to 3).
 
 ### Fixed 2026-12-06: the white-water light check held thin whitecaps to a deep foam layer's brightness (KB-WATER-WHITECAPDEEP1, water)
 
