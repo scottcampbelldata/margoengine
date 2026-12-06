@@ -71,6 +71,13 @@ export interface ScheduleJSON {
   readonly limits?: { readonly accel?: number; readonly decel?: number; readonly jerk?: number };
   /** Named places: metres along the route, the route's point nearest a world point, or (rail) a chainage. */
   readonly marks?: Readonly<Record<string, { readonly at: number } | { readonly nearest: readonly [number, number, number] } | { readonly chainage: number }>>;
+  /** The one place the whole run is in, by the id a place library knows (shorthand for one leg from 0). Not with `places`. */
+  readonly place?: string;
+  /**
+   * The places the run passes through, in route order: each leg's place id from metres along the route or a mark (and
+   * metres), and optionally the era it is dressed in. They never change the motion; `placeRun` reads them.
+   */
+  readonly places?: readonly { readonly place: string; readonly from?: number | { readonly mark: string; readonly plus?: number }; readonly era?: string }[];
   readonly entries: readonly ScheduleEntryJSON[];
 }
 
@@ -154,7 +161,7 @@ const PAYLOAD_KEYS: Record<(typeof VERBS)[number], readonly string[]> = {
   action: ['who', 'do', 'at', 'until', 'where'],
   damage: ['what', 'at', 'cause', 'where'],
 };
-const FILE_KEYS = new Set(['format', 'version', 'reference', 'vehicle', 'limits', 'marks', 'entries']);
+const FILE_KEYS = new Set(['format', 'version', 'reference', 'vehicle', 'limits', 'marks', 'place', 'places', 'entries']);
 const ENTRY_KEYS = new Set(['name', 'note', 'film', ...VERBS]);
 
 const refuse = (where: string, problem: string) => new MargoError('state', `Schedule ${where}: ${problem}`);
@@ -191,6 +198,8 @@ export class Schedule implements VehicleStateSource {
   readonly groups: readonly string[];
   /** What the file says the position places on the vehicle. */
   readonly reference: string;
+  /** The place legs the file names (`place` or `places`), starts resolved to metres along the route; empty when it names none. */
+  readonly places: readonly { readonly place: string; readonly from: number; readonly era: string | null }[];
   private readonly source: string;
 
   /** @internal Use {@link readSchedule}. */
@@ -201,6 +210,7 @@ export class Schedule implements VehicleStateSource {
     marks: Record<string, number>;
     events: ScheduleEvent[];
     reference: string;
+    places?: { place: string; from: number; era: string | null }[];
     source: string;
   }) {
     this.route = parts.route;
@@ -209,6 +219,7 @@ export class Schedule implements VehicleStateSource {
     this.marks = parts.marks;
     this.timeline = parts.events;
     this.reference = parts.reference;
+    this.places = Object.freeze((parts.places ?? []).map((l) => Object.freeze({ ...l })));
     this.source = parts.source;
     this.groups = [...new Set(parts.events.flatMap((e) => (e.kind === 'intent' ? [e.group] : [])))];
   }
@@ -514,6 +525,7 @@ export function readSchedule(json: unknown, route: Route): Schedule {
     }
   }
   events.sort((a, b) => a.time - b.time || a.order - b.order);
+  const places = readPlaces(file, marks, route.length);
   const names = timetable.runs.map((r) => runs[built.indexOf(r)]!.name);
   return new Schedule({
     route,
@@ -522,6 +534,7 @@ export function readSchedule(json: unknown, route: Route): Schedule {
     marks,
     events: events.map(({ order: _order, ...e }) => e as ScheduleEvent),
     reference: file.reference,
+    places,
     source: JSON.stringify(stripFilm(file)),
   });
 }
@@ -591,7 +604,37 @@ function checkSpeedLimits(route: Route, built: RailRun[], runs: Building[]): voi
 
 /** The file without its `film` slots, which never change the motion (a bake's key ignores them). */
 function stripFilm(file: ScheduleJSON): unknown {
-  return { ...file, entries: file.entries.map(({ film: _film, note: _note, ...rest }) => rest) };
+  const { place: _place, places: _places, ...rest } = file;
+  return { ...rest, entries: file.entries.map(({ film: _film, note: _note, ...r }) => r) };
+}
+
+/** The place legs of a file (`place` or `places`), starts in metres; refuses what cannot be a run through places. */
+function readPlaces(file: ScheduleJSON, marks: Record<string, number>, length: number): { place: string; from: number; era: string | null }[] {
+  if (file.place !== undefined && file.places !== undefined) throw refuse('places', 'give "place" or "places", not both.');
+  const id = (v: unknown, where: string): string => {
+    if (typeof v !== 'string' || !v.trim()) throw refuse(where, 'a place is the id of a place in the library (a non-empty string).');
+    return v;
+  };
+  if (file.place !== undefined) return [{ place: id(file.place, 'place'), from: 0, era: null }];
+  if (file.places === undefined) return [];
+  if (!Array.isArray(file.places) || !file.places.length) throw refuse('places', 'give one or more legs { place, from?, era? }.');
+  const legs = file.places.map((leg: unknown, i: number) => {
+    const where = `places[${i}]`;
+    if (!isObject(leg)) throw refuse(where, 'a leg is { place, from?, era? }.');
+    checkKeys(leg, ['place', 'from', 'era'], where);
+    const place = id(leg.place, where);
+    if (leg.era !== undefined && (typeof leg.era !== 'string' || !leg.era)) throw refuse(where, 'an era is a non-empty string (the era key of the place).');
+    let from: number;
+    if (leg.from === undefined) from = 0;
+    else if (finite(leg.from)) from = leg.from;
+    else if (isObject(leg.from)) from = markPlus(leg.from, marks, `${where}.from`);
+    else throw refuse(where, '"from" is metres along the route or { mark, plus? }.');
+    if (!finite(from) || from < 0 || from > length) throw refuse(where, `"from" ${String(from)} m is outside the route (0 to ${length} m).`);
+    return { place, from, era: (leg.era as string | undefined) ?? null };
+  });
+  if (legs[0]!.from !== 0) throw refuse('places', `the first leg starts at ${legs[0]!.from} m; it starts at 0 so every distance has a place.`);
+  for (let i = 1; i < legs.length; i++) if (!(legs[i]!.from > legs[i - 1]!.from)) throw refuse(`places[${i}]`, `starts at ${legs[i]!.from} m, not after the leg before at ${legs[i - 1]!.from} m.`);
+  return legs;
 }
 
 function checkKeys(body: Record<string, unknown>, allowed: readonly string[], where: string): void {

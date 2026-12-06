@@ -145,3 +145,21 @@ test('a run refuses unknown places, marks and eras, and legs that do not cover t
   assert.throws(() => run.at(NaN), /finite number of seconds/);
   assert.throws(() => run.legAt(Infinity), /finite number of metres/);
 });
+
+test('a run through places reads the legs from the schedule file; explicit legs override them', () => {
+  const named = readSchedule(
+    { format: 'margo-schedule', version: 1, reference: 'midship', marks: { breakwater: { at: 1500 }, offing: { at: 3500 } },
+      places: [{ place: 'quay' }, { place: 'bay', from: { mark: 'breakwater' } }, { place: 'sea', from: { mark: 'offing' } }],
+      entries: [{ name: 'out', start: { time: 0, at: 0, speed: 0 } }, { depart: { speed: 6, at: 2 } }] },
+    lane,
+  );
+  const lib = PlaceLibrary.from(pairs());
+  const fromFile = placeRun(named, lib, undefined, { dress });
+  assert.deepEqual(fromFile.legs.map((l) => [l.place.id, l.start]), [['quay', 0], ['bay', 1500], ['sea', 3500]]);
+  assert.equal(fromFile.at(300).place, placeRun(schedule, lib, legs, { dress }).at(300).place);
+  const override = placeRun(named, lib, [{ place: 'quay', from: 0 }, { place: 'sea', from: 2000 }], { dress });
+  assert.deepEqual(override.legs.map((l) => l.start), [0, 2000]);
+  assert.throws(() => placeRun(schedule, lib, undefined, { dress }), /names its "places"/);
+  const ghost = readSchedule({ format: 'margo-schedule', version: 1, reference: 'midship', places: [{ place: 'nowhere' }], entries: [{ start: { time: 0, at: 0, speed: 0 } }] }, lane);
+  assert.throws(() => placeRun(ghost, lib, undefined, { dress }), /nowhere/);
+});

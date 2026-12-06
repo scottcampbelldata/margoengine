@@ -351,7 +351,7 @@ asset untouched:
   assumed (8 values, each with its reasoning). 66 values are typical.
 - The shared schedule file (version 1, 2026-12-06), read onto any route by `@margoengine/physics/schedule`
   `readSchedule` (JSON Schema: `MARGO_SCHEDULE_SCHEMA`, draft 2020-12):
-  `{ "format": "margo-schedule", "version": 1, "reference", "vehicle"?, "limits"?: { "accel", "decel", "jerk" }, "marks"?: { name: { "at" } | { "nearest": [x, y, z] } | { "chainage" } }, "entries": [ { "name"?, "note"?, "film"?, <one verb> } ] }`.
+  `{ "format": "margo-schedule", "version": 1, "reference", "vehicle"?, "limits"?: { "accel", "decel", "jerk" }, "marks"?: { name: { "at" } | { "nearest": [x, y, z] } | { "chainage" } }, "place"? | "places"?: [ { "place", "from"?: metres | { "mark", "plus"? }, "era"? } ], "entries": [ { "name"?, "note"?, "film"?, <one verb> } ] }`.
   Verbs: `start { time, at, speed }` (a later start is a new run), `change { at, over, by }`, `speed { to, at, over? }`,
   `stop { at, dwell?, over? }`, `depart { speed, at?, over? }`, `intent { group, open, to?, at }`,
   `action { who, do, at, until?, where? }`, `damage { what, at, cause?, where? }`. A time is seconds,

@@ -199,7 +199,7 @@ test('the JSON Schema names every verb and file key the reader takes', () => {
   const entry = MARGO_SCHEDULE_SCHEMA.properties.entries.items;
   assert.deepEqual(Object.keys(entry.properties).sort(), ['action', 'change', 'damage', 'depart', 'film', 'intent', 'name', 'note', 'speed', 'start', 'stop']);
   assert.deepEqual(entry.oneOf.map((o) => o.required[0]).sort(), ['action', 'change', 'damage', 'depart', 'intent', 'speed', 'start', 'stop']);
-  assert.deepEqual(Object.keys(MARGO_SCHEDULE_SCHEMA.properties).sort(), ['entries', 'format', 'limits', 'marks', 'reference', 'vehicle', 'version']);
+  assert.deepEqual(Object.keys(MARGO_SCHEDULE_SCHEMA.properties).sort(), ['entries', 'format', 'limits', 'marks', 'place', 'places', 'reference', 'vehicle', 'version']);
   assert.doesNotThrow(() => JSON.parse(JSON.stringify(MARGO_SCHEDULE_SCHEMA)));
 });
 
@@ -353,4 +353,29 @@ test('a network route carries each road\'s limit the way it is driven, from OSM 
   assert.doesNotThrow(() => readSchedule(go(13), out));
   assert.throws(() => readSchedule(go(15), out), /over the 13\.41 m\/s limit/);
   assert.throws(() => networkPath({ nodes: [[0, 0, 0], [1, 0, 0]], roads: [{ from: 0, to: 1, speedLimit: -3 }] }, 0, 1), /speedLimit is m\/s above 0/);
+});
+
+test('a schedule names its places: legs resolve to metres, the motion and its key are unchanged, bad legs refuse', () => {
+  const base = { format: 'margo-schedule', version: 1, reference: 'midship', marks: { gate: { at: 600 } }, entries: [{ start: { time: 0, at: 0, speed: 0 } }, { depart: { speed: 6, at: 2 } }] };
+  const plain = readSchedule(base, straight);
+  assert.deepEqual(plain.places, [], 'a file that names no places has none');
+  const placed = readSchedule({ ...base, places: [{ place: 'quay' }, { place: 'bay', from: { mark: 'gate', plus: 100 }, era: '1910' }, { place: 'sea', from: 1500 }] }, straight);
+  assert.deepEqual(placed.places.map((l) => [l.place, l.from, l.era]), [['quay', 0, null], ['bay', 700, '1910'], ['sea', 1500, null]]);
+  assert.equal(placed.distance(40), plain.distance(40), 'places never change the motion');
+  assert.equal(placed.key(), plain.key(), 'nor a bake key');
+  assert.deepEqual(readSchedule({ ...base, place: 'quay' }, straight).places.map((l) => [l.place, l.from]), [['quay', 0]]);
+  const bad = [
+    [{ place: 'a', places: [{ place: 'a' }] }, /not both/],
+    [{ places: [] }, /one or more legs/],
+    [{ places: [{ place: 'a' }, { place: 'b', from: 0 }] }, /not after the leg before/],
+    [{ places: [{ place: 'a', from: 10 }] }, /first leg starts at 10 m/],
+    [{ places: [{ place: 'a' }, { place: 'b', from: 9000 }] }, /outside the route/],
+    [{ places: [{ place: 'a' }, { place: 'b', from: { mark: 'nope' } }] }, /no mark "nope"/],
+    [{ places: [{ place: '' }] }, /id of a place/],
+    [{ places: [{ place: 'a', extra: 1 }] }, /unknown key "extra"/],
+    [{ places: [{ place: 'a', era: 3 }] }, /era is a non-empty string/],
+    [{ place: 7 }, /id of a place/],
+  ];
+  for (const [extra, message] of bad) assert.throws(() => readSchedule({ ...base, ...extra }, straight), message);
+  assert.ok(MARGO_SCHEDULE_SCHEMA.properties.places && MARGO_SCHEDULE_SCHEMA.properties.place, 'the schema lists them');
 });

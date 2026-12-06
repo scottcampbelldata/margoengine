@@ -98,6 +98,11 @@ export class Schedule implements VehicleStateSource {
     readonly timeline: readonly ScheduleEvent[];
     readonly groups: readonly string[];
     readonly reference: string;
+    readonly places: readonly {
+        readonly place: string;
+        readonly from: number;
+        readonly era: string | null;
+    }[];
     constructor(parts: {
         route: Route;
         timetable: RailTimetable;
@@ -105,6 +110,11 @@ export class Schedule implements VehicleStateSource {
         marks: Record<string, number>;
         events: ScheduleEvent[];
         reference: string;
+        places?: {
+            place: string;
+            from: number;
+            era: string | null;
+        }[];
         source: string;
     });
     distance(time: number): number;
@@ -231,6 +241,15 @@ export interface ScheduleJSON {
     } | {
         readonly chainage: number;
     }>>;
+    readonly place?: string;
+    readonly places?: readonly {
+        readonly place: string;
+        readonly from?: number | {
+            readonly mark: string;
+            readonly plus?: number;
+        };
+        readonly era?: string;
+    }[];
     readonly entries: readonly ScheduleEntryJSON[];
 }
 

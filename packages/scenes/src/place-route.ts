@@ -241,16 +241,22 @@ const smooth = (e0: number, e1: number, x: number): number => {
 
 /**
  * Divides a schedule's route into places. `legs` lists the places in route order, each from a distance or a mark of the
- * schedule (`schedule.marks`, read through the public field); the first starts at 0. Every place must have the leg's era.
+ * schedule (`schedule.marks`, read through the public field); the first starts at 0. Pass `undefined` for `legs` to use
+ * the places the schedule file itself names (`place` or `places`, `schedule.places`); `legs` given overrides them. Every place must have the leg's era.
  * @throws RangeError for an unknown place, a mark the schedule does not name, legs not strictly increasing or not starting
  * at 0, a leg beyond the route's length, a place without the era asked, or a negative blend; TypeError for no legs.
  * @example
  * const run = placeRun(schedule, library, [{ place: 'quay', from: 0 }, { place: 'bay', from: { mark: 'breakwater' } }], { dress });
  * const { dressed, vehicle } = run.at(120);
  */
-export function placeRun(schedule: Schedule, library: PlaceLibrary, legs: readonly PlaceLeg[], options: PlaceRunOptions): PlaceRun {
+export function placeRun(schedule: Schedule, library: PlaceLibrary, legs: readonly PlaceLeg[] | undefined, options: PlaceRunOptions): PlaceRun {
   if (!schedule || typeof schedule.state !== 'function' || !schedule.route || !isObject(schedule.marks)) throw new TypeError('placeRun needs a Schedule (readSchedule).');
   if (!(library instanceof PlaceLibrary)) throw new TypeError('placeRun needs a PlaceLibrary.');
+  if (legs === undefined) {
+    // The schedule's own `place` / `places` (margo-schedule v1); an explicit `legs` argument overrides them.
+    if (!Array.isArray(schedule.places) || !schedule.places.length) throw new TypeError('placeRun needs legs { place, from }, or a schedule file that names its "places".');
+    legs = schedule.places.map((l) => ({ place: l.place, from: l.from, ...(l.era === null ? {} : { era: l.era }) }));
+  }
   if (!Array.isArray(legs) || !legs.length) throw new TypeError('placeRun needs one or more legs { place, from }.');
   if (!isObject(options) || !isObject(options.dress)) throw new TypeError('placeRun needs { dress } (era, season, weather, time).');
   if (options.blend !== undefined && !(finite(options.blend) && options.blend >= 0)) throw new RangeError('blend is a number of metres, 0 or more.');

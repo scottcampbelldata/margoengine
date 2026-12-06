@@ -78,7 +78,7 @@ export interface PlaceState {
 
 export function parsePlaceData(data: unknown): Place;
 
-export function placeRun(schedule: Schedule, library: PlaceLibrary, legs: readonly PlaceLeg[], options: PlaceRunOptions): PlaceRun;
+export function placeRun(schedule: Schedule, library: PlaceLibrary, legs: readonly PlaceLeg[] | undefined, options: PlaceRunOptions): PlaceRun;
 
 // Not exported from this entry, but used by the exports above:
 

@@ -81,6 +81,21 @@ export const MARGO_SCHEDULE_SCHEMA: JSONSchema = Object.freeze({
         ],
       },
     },
+    place: { type: 'string', minLength: 1 },
+    places: {
+      type: 'array',
+      minItems: 1,
+      items: {
+        type: 'object',
+        properties: {
+          place: { type: 'string', minLength: 1 },
+          from: { oneOf: [finite, { type: 'object', properties: { mark: name, plus: finite }, required: ['mark'], additionalProperties: false }] },
+          era: { type: 'string', minLength: 1 },
+        },
+        required: ['place'],
+        additionalProperties: false,
+      },
+    },
     entries: {
       type: 'array',
       minItems: 1,

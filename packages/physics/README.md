@@ -14075,7 +14075,10 @@ schedule, as data.
   shortest span the file's `limits` allow (default `SCHEDULE_LIMITS`: 1 m/s^2 either way and 1.5 m/s^3 jerk, Powell
   and Palacin 2015); a timed change past them, a stop too near to brake for, a depart while under way, an unknown key,
   mark or name, and two runs at one start refuse the file with a `state` MargoError naming the entry.
-  `MARGO_SCHEDULE_SCHEMA` is the file's JSON Schema (draft 2020-12).
+  `MARGO_SCHEDULE_SCHEMA` is the file's JSON Schema (draft 2020-12). A file may also name the places it runs through,
+  `place: "quay"` or `places: [{ place, from?, era? }]` (`from` in metres or `{ mark, plus? }`, the first at 0, then
+  strictly increasing, inside the route; refused otherwise); `schedule.places` gives them in metres. They never change
+  the motion or the bake key, and `placeRun` (`@margoengine/scenes/place-route`) reads them.
 - The motion is the rail system's own `RailTimetable` (`schedule.timetable`, which `RailSolver` takes as is), so
   `fromRailSchedule(json)` turns a `margo-rail-schedule` file into a `margo-schedule` with the very same numbers.
 - The state: `schedule.state(t)` (distance, speed, acceleration, the route frame, the run, whether it stands),
