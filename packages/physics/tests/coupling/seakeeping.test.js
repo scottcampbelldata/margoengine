@@ -2762,9 +2762,13 @@ test("HullSolver: held with its deck under still water, a box's deck fills to th
     whole = SEA_WATER * GRAVITY * d * l * b,
     sides = SEA_WATER * GRAVITY * (d + sink) * l * b;
   assert.ok(Math.abs(open.held - whole) <= 1e-4 * whole, `the hull holds ${open.held} N against ${whole} N`);
-  assert.ok(open.row === open.row0, 'the inflow names the hull');
+  // A hull wholly under the sea has no green water of its own (f4fffc145): its deck takes the sea's pressure and nothing
+  // comes aboard. A liquid solver that claims the deck is what brings the sea over the edges, so the inflow is the claimed
+  // run's.
+  assert.equal(open.came, 0, 'a hull wholly under the sea takes no green water of its own');
+  assert.ok(owned.row === owned.row0, 'the inflow names the hull');
   // The port counts what came over the edges, and some ran back out before the deck settled: at least what it holds.
-  assert.ok(open.came >= 0.999 * sink * l * b, `${open.came} m^3 came aboard, the deck holds ${sink * l * b}`);
+  assert.ok(owned.came >= 0.999 * sink * l * b, `${owned.came} m^3 came aboard, the deck holds ${sink * l * b}`);
   assert.ok(Math.abs(owned.held - sides) <= 1e-4 * sides, `claimed: the hull holds ${owned.held} N against ${sides} N`);
 });
 
