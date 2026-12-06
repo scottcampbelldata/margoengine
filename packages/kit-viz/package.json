@@ -2475,6 +2475,10 @@
       "types": "./dist/terrain/elevation.d.ts",
       "import": "./dist/terrain/elevation.js"
     },
+    "./terrain/projection": {
+      "types": "./dist/terrain/projection.d.ts",
+      "import": "./dist/terrain/projection.js"
+    },
     "./terrain/planet-recipes": {
       "types": "./dist/terrain/planet-recipes.d.ts",
       "import": "./dist/terrain/planet-recipes.js"

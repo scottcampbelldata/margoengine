@@ -1657,6 +1657,24 @@ console.log(valley.width, valley.step[0], ground.toWorld(2600003, 1200001.5)); /
 Sources: OGC GeoTIFF Standard 1.1, OGC 19-008r4 (2019), section 7 and annex B (ProjLinearUnitsGeoKey 3076); EPSG:2056,
 "CH1903+ / LV95", https://epsg.io/2056. Our own code from those descriptions.
 
+### UTM and transverse Mercator: `@margoengine/terrain/projection`
+
+A UTM DEM (EPSG 326xx and the like) is read by `readProjectedElevation`; a place is given by latitude and longitude. `utm(zone, hemisphere)` converts between them: `forward(lat, lon)` gives `{easting, northing, scale, convergence}` (the grid scale and the turn of grid north, degrees), `inverse(easting, northing)` gives the latitude and longitude back. `utmZone(lon, lat)` picks the zone with the Norway and Svalbard exceptions, and `transverseMercator({centralMeridian, scale, falseEasting, falseNorthing, ellipsoid})` is the projection itself for any other grid. The series is Kruger's to n^4 in Karney's form (2011); round trips return to well under a millimetre across a zone, and the central meridian northing equals the integrated meridian arc times 0.9996. UTM is refused outside latitudes -80 to 84, and any point more than 20 degrees off the central meridian is refused. With `localFrame` (east-north-up at a site) and `readGeoTIFF` this is the geospatial set: import, grid, and conversion. A real DEM (the Rockies, Lake Superior) still needs its source file, which is not in the repository.
+
+```ts
+import {utm, utmZone} from 'margoengine/terrain/projection';
+import {localFrame} from 'margoengine/terrain/elevation';
+
+const site = {lat: 47.5, lon: 14.2};
+const grid = utm(utmZone(site.lon, site.lat), 'north'); // zone 33
+const at = grid.forward(site.lat, site.lon);
+const east = localFrame(site).toGeographic(1000, 0); // 1 km east on the tangent plane
+const next = grid.forward(east[0], east[1]);
+console.log(utmZone(site.lon, site.lat), Math.round(next.easting - at.easting), at.scale.toFixed(4)); // 33 1000 0.9996
+```
+
+Sources: Karney, "Transverse Mercator with an accuracy of a few nanometers", J. Geodesy 85(8), 2011, https://arxiv.org/abs/1002.1417; Wikipedia, "Universal Transverse Mercator coordinate system" (zones, scale, false origin). Our own code from those formulas.
+
 ## Footprints, tracks and trails: `@margoengine/terrain/deform`
 
 `TerrainDeformation.attach(engine, terrain, options)` presses footprints, tyre tracks and trails into snow, mud and sand.

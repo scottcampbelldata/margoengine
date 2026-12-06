@@ -112,6 +112,10 @@
       "types": "./dist/elevation.d.ts",
       "import": "./dist/elevation.js"
     },
+    "./projection": {
+      "types": "./dist/projection.d.ts",
+      "import": "./dist/projection.js"
+    },
     "./planet-recipes": {
       "types": "./dist/planet-recipes.d.ts",
       "import": "./dist/planet-recipes.js"

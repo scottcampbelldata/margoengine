@@ -440,6 +440,7 @@ fixture ship floods it, lists it and sinks it through the solvers, with no film 
 - Routes laid by the engine: a rail route from survey points or a rough line is laid on the terrain within the era's
   grade and curve limits, with cuttings, embankments, bridges, trestles and tunnels (`RailTrack` structures) and the
   corridor band under it; a sea lane through a harbour or along a coast likewise, with depth from the place's data.
+- Status (geospatial, 2026-12-06): the set already existed in pieces, `decoders/geotiff` (georeference, no-data), `terrain/elevation` (geographic and projected grids, `localFrame` east-north-up) and now `@margoengine/terrain/projection` (`utm`, `utmZone`, `transverseMercator`: grid scale and convergence, Karney 2011 Kruger series). Real survey data is not in the repository; what a Lake Superior or Rockies place would need is listed in the coordinator's reply, and none is downloaded without Scott's yes.
 - A reusable geospatial package: GeoTIFF or DEM import and coordinate conversion, so a real place (the Rockies, Lake
   Superior) comes from real survey data.
 
