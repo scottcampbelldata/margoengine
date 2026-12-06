@@ -179,12 +179,21 @@ interface DressedPlace {
     };
     readonly weather: Readonly<WeatherState>;
     readonly weatherPreset: WeatherPresetName;
-    readonly sea: SeaState;
+    readonly sea: SeaState | null;
     readonly seaStateCode: {
         readonly code: number;
         readonly name: string;
-    };
+    } | null;
     readonly depth: number | null;
+    readonly land: {
+        readonly roughness: number;
+        readonly trackHeight: number;
+        readonly height: number;
+        readonly wind: {
+            readonly speed: number;
+            readonly gust: number;
+        };
+    } | null;
     readonly ground: {
         readonly wetness: number;
         readonly snow: number;
@@ -217,7 +226,7 @@ const NAMED_TIMES: readonly ['dawn', 'noon', 'dusk', 'midnight'];
 
 type NamedTime = (typeof NAMED_TIMES)[number];
 
-const PLACE_KINDS: readonly ['open-sea', 'coast', 'harbour'];
+const PLACE_KINDS: readonly ['open-sea', 'coast', 'harbour', 'station', 'rail-line', 'town'];
 
 interface Place {
     readonly id: string;
@@ -228,6 +237,8 @@ interface Place {
     };
     readonly fetch?: number;
     readonly depth?: number;
+    readonly surface?: Surface | number;
+    readonly trackHeight?: number;
     readonly eras: Readonly<Record<string, PlaceEra>>;
 }
 
@@ -241,6 +252,7 @@ interface PlaceDress {
         readonly longitude: number;
     };
     readonly windDirection?: number;
+    readonly windHeight?: number;
 }
 
 interface PlaceEra {
@@ -250,9 +262,22 @@ interface PlaceEra {
 
 type PlaceKind = (typeof PLACE_KINDS)[number];
 
+const ROUGHNESS: Readonly<{
+    readonly 'open-sea': 0.0002;
+    readonly 'mud-flats': 0.005;
+    readonly 'open-flat': 0.03;
+    readonly 'low-crops': 0.1;
+    readonly 'high-crops': 0.25;
+    readonly parkland: 0.5;
+    readonly suburb: 1;
+    readonly 'city-centre': 2;
+}>;
+
 const SEASONS: readonly ['spring', 'summer', 'autumn', 'winter'];
 
 type Season = (typeof SEASONS)[number];
+
+type Surface = keyof typeof ROUGHNESS;
 
 type TimeInput = NamedTime | {
     readonly hour: number;

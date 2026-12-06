@@ -13,7 +13,7 @@
 //   sea changes smoothly from a sheltered harbour to open water. The sun and moon move with the run's clock.
 // Every refusal is a thrown RangeError or TypeError that names the choices; nothing is guessed.
 import type { Schedule, VehicleState } from '@margoengine/physics/schedule';
-import { dressPlace, PLACE_KINDS, type DressedPlace, type Place, type PlaceDress, type PlaceEra, type PlaceKind, type WeatherInput } from './place.js';
+import { dressPlace, isLandKind, PLACE_KINDS, roughnessOf, ROUGHNESS, type DressedPlace, type Place, type PlaceDress, type PlaceEra, type PlaceKind, type WeatherInput } from './place.js';
 import { parseAssetManifest, fetchAssetManifest, type AssetManifest } from './library.js';
 
 /** The format name of a place's data file. */
@@ -31,7 +31,7 @@ const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 export function parsePlaceData(data: unknown): Place {
   if (!isObject(data) || data.format !== PLACE_FORMAT || data.version !== 1)
     throw new TypeError(`A place file is { format: '${PLACE_FORMAT}', version: 1, id, kind, eras }.`);
-  const known = new Set(['format', 'version', 'id', 'kind', 'location', 'fetch', 'depth', 'eras']);
+  const known = new Set(['format', 'version', 'id', 'kind', 'location', 'fetch', 'depth', 'surface', 'trackHeight', 'eras']);
   for (const key of Object.keys(data)) if (!known.has(key)) throw new RangeError(`A place file has no key "${key}"; use ${[...known].join(', ')}.`);
   if (typeof data.id !== 'string' || !data.id) throw new RangeError('A place file needs an id.');
   const id = data.id;
@@ -46,6 +46,13 @@ export function parsePlaceData(data: unknown): Place {
   for (const [key, lo, hi] of [['fetch', 1, 1e7], ['depth', 0, 12000]] as const)
     if (data[key] !== undefined && !(finite(data[key]) && (data[key] as number) >= lo && (data[key] as number) <= hi))
       throw new RangeError(`Place ${id}: ${key} must be a number from ${lo} to ${hi}.`);
+  const land = isLandKind(data.kind as PlaceKind);
+  for (const key of land ? (['fetch', 'depth'] as const) : (['surface', 'trackHeight'] as const))
+    if (data[key] !== undefined) throw new RangeError(`Place ${id}: a ${data.kind} place has no ${key}${land ? ' (it is on land)' : ' (that is for station, rail-line and town)'}.`);
+  if (data.surface !== undefined && !(typeof data.surface === 'string' ? Object.hasOwn(ROUGHNESS, data.surface) : finite(data.surface) && data.surface >= 1e-4 && data.surface <= 5))
+    throw new RangeError(`Place ${id}: surface is one of ${Object.keys(ROUGHNESS).join(', ')} or a roughness length from 0.0001 to 5 m.`);
+  if (data.trackHeight !== undefined && !(finite(data.trackHeight) && data.trackHeight >= -30 && data.trackHeight <= 100))
+    throw new RangeError(`Place ${id}: trackHeight is metres from -30 (a cutting) to 100 (a viaduct).`);
   if (!isObject(data.eras) || !Object.keys(data.eras).length) throw new RangeError(`Place ${id}: give one or more eras { <name>: { year, built } }.`);
   const eras: Record<string, PlaceEra> = {};
   for (const [name, era] of Object.entries(data.eras)) {
@@ -57,6 +64,8 @@ export function parsePlaceData(data: unknown): Place {
     id, kind: data.kind as PlaceKind, ...(location ? { location } : {}),
     ...(data.fetch === undefined ? {} : { fetch: data.fetch as number }),
     ...(data.depth === undefined ? {} : { depth: data.depth as number }),
+    ...(data.surface === undefined ? {} : { surface: data.surface as Place['surface'] }),
+    ...(data.trackHeight === undefined ? {} : { trackHeight: data.trackHeight as number }),
     eras: Object.freeze(eras),
   });
 }
@@ -215,11 +224,19 @@ export class PlaceRun {
     let a = leg, b = leg, w = 0;
     if (i > 0 && distance < edge(i) + this.#half) a = this.legs[i - 1]!, b = leg, w = smooth(edge(i) - this.#half, edge(i) + this.#half, distance);
     else if (i + 1 < this.legs.length && distance > edge(i + 1) - this.#half) a = leg, b = this.legs[i + 1]!, w = smooth(edge(i + 1) - this.#half, edge(i + 1) + this.#half, distance);
+    const landBlend = isLandKind(a.place.kind) && isLandKind(b.place.kind);
     const fetchOf = (p: Place) => p.fetch ?? (p.kind === 'open-sea' ? 500000 : 100000);
     const fetch = Math.exp((1 - w) * Math.log(fetchOf(a.place)) + w * Math.log(fetchOf(b.place)));
     const depth = a.place.depth === undefined || b.place.depth === undefined ? (w < 0.5 ? a.place.depth : b.place.depth) : (1 - w) * a.place.depth + w * b.place.depth;
     const here = w < 0.5 ? a : b;
-    const place: Place = { ...here.place, fetch, ...(depth === undefined ? {} : { depth }) };
+    // Water places blend fetch and depth; land places blend the track's height (linearly) and the roughness (geometrically).
+    let place: Place;
+    if (isLandKind(here.place.kind)) {
+      const z0 = roughnessOf;
+      place = landBlend
+        ? { ...here.place, surface: Math.exp((1 - w) * Math.log(z0(a.place)) + w * Math.log(z0(b.place))), trackHeight: (1 - w) * (a.place.trackHeight ?? 0) + w * (b.place.trackHeight ?? 0) }
+        : here.place;
+    } else place = { ...here.place, fetch, ...(depth === undefined ? {} : { depth }) };
     const dress = this.#options.dress;
     const start = (this.#t0 ??= dressPlace(this.legs[0]!.place, { ...dress, era: this.legs[0]!.era, weather: weatherAt(dress.weather, 0) }).date);
     const dressed = dressPlace(place, {

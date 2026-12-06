@@ -35,6 +35,14 @@
 //   https://doi.org/10.1029/2008GL033295: half of it snow at about 1.2 C over land and 1.9 C over ocean, the change
 //   spread over about -2 to +4 C (land). The tanh shape and its 1.5 K width are fitted here to that range, not taken
 //   from the paper's coefficients, which were not read.
+// - Rail places (station, rail-line, town): the wind at the vehicle follows the logarithmic wind profile, u(z) = (u*/k)
+//   ln(z/z0) for neutral air, as printed in Wikipedia, "Roughness length", https://en.wikipedia.org/wiki/Roughness_length,
+//   with its z0 table (open flat terrain 0.03 m, parkland and bushes 0.5 m, suburb or forest 1 m, city centre 2 m or more,
+//   from WMO-No. 8, page I.5-13, read there, 2026-12-06). The Beaufort wind is the 10 m wind over z0 0.03 m; the winds over
+//   every surface are taken as equal at 100 m (an authored choice) so a rougher place is slower near the track. The
+//   speed-up over an embankment's own slope and the lee of a cutting are NOT modelled: a number for them was searched for
+//   (Baker's embankment wind tunnel work is reported to match ESDU speed-up at a 27 degree slope) but no page giving one
+//   could be read, so a track's height only changes its height in the log law, with an authored 1 m floor in a cutting.
 // - Season: the astronomical season of the latitude's hemisphere, on its solstice or equinox day, unless a day is given.
 import { WEATHER_PRESETS, resolveState, type WeatherPresetName, type WeatherState } from '@margoengine/weather';
 import { seaState, type SeaState } from '@margoengine/water/sea-state';
@@ -42,8 +50,26 @@ import { moonPosition, sunPosition, type MoonPosition } from '@margoengine/sky/a
 import { degrees } from '@margoengine/sky/sun';
 
 /** The kinds of place this layer dresses (the ship side of the location library). */
-export const PLACE_KINDS = ['open-sea', 'coast', 'harbour'] as const;
+export const PLACE_KINDS = ['open-sea', 'coast', 'harbour', 'station', 'rail-line', 'town'] as const;
 export type PlaceKind = (typeof PLACE_KINDS)[number];
+/** The kinds on land (the rail side): they have no sea and read the shared wind, ground and light. */
+export const LAND_KINDS = ['station', 'rail-line', 'town'] as const;
+export const isLandKind = (kind: PlaceKind): boolean => (LAND_KINDS as readonly string[]).includes(kind);
+/**
+ * Roughness length z0 in metres by terrain, the rows of the WMO terrain table (WMO-No. 8, Guide to Meteorological
+ * Instruments and Methods of Observation, p. I.5-13, as printed in Wikipedia "Roughness length",
+ * https://en.wikipedia.org/wiki/Roughness_length, read 2026-12-06). The keys are short names of those rows.
+ */
+export const ROUGHNESS = Object.freeze({
+  'open-sea': 0.0002, 'mud-flats': 0.005, 'open-flat': 0.03, 'low-crops': 0.1, 'high-crops': 0.25, parkland: 0.5, suburb: 1, 'city-centre': 2,
+} as const);
+export type Surface = keyof typeof ROUGHNESS;
+/** The reference of every Beaufort wind: 10 m over open flat terrain (z0 0.03 m), the WMO standard exposure. */
+const REFERENCE_Z0 = ROUGHNESS['open-flat'];
+/** Height at which the winds over every surface are taken as equal, 100 m. An authored choice, not a cited figure. */
+const BLENDING_HEIGHT = 100;
+/** Authored defaults per land kind, each a WMO row: a rail line crosses open flat country, a station sits among parkland and bushes, a town is regular large obstacles. */
+const KIND_SURFACE: Record<string, Surface> = { 'rail-line': 'open-flat', station: 'parkland', town: 'suburb' };
 export const SEASONS = ['spring', 'summer', 'autumn', 'winter'] as const;
 export type Season = (typeof SEASONS)[number];
 export const NAMED_TIMES = ['dawn', 'noon', 'dusk', 'midnight'] as const;
@@ -66,6 +92,10 @@ export interface Place {
   readonly fetch?: number;
   /** Water depth in metres at the place, for the vehicles that need it (a harbour's depth). */
   readonly depth?: number;
+  /** Land kinds: the terrain around the track, a {@link ROUGHNESS} row or a roughness length in metres (0.0001 to 5). Default by kind. */
+  readonly surface?: Surface | number;
+  /** Land kinds: the track's height above the ground around it, metres: positive on an embankment or viaduct, negative in a cutting (-30 to 100). Default 0. */
+  readonly trackHeight?: number;
   readonly eras: Readonly<Record<string, PlaceEra>>;
 }
 
@@ -86,6 +116,8 @@ export interface PlaceDress {
   readonly location?: { readonly latitude: number; readonly longitude: number };
   /** Direction the wind blows toward, radians (0 is +Z, pi/2 is +X, as `WeatherState.windDirection`). Default pi/2. */
   readonly windDirection?: number;
+  /** Land kinds: metres above the track at which the wind is read (the vehicle's side, roof or pantograph). Default 4, 0 to 40. */
+  readonly windHeight?: number;
 }
 
 /**
@@ -186,9 +218,21 @@ export interface DressedPlace {
   readonly weather: Readonly<WeatherState>;
   readonly weatherPreset: WeatherPresetName;
   /** The wave field for `Water`'s `waves` (`sea.waves`) and the heights vehicles' seakeeping reads. */
-  readonly sea: SeaState;
-  readonly seaStateCode: { readonly code: number; readonly name: string };
+  readonly sea: SeaState | null;
+  readonly seaStateCode: { readonly code: number; readonly name: string } | null;
   readonly depth: number | null;
+  /**
+   * Land kinds (`null` for water places): the wind where the vehicle runs. The Beaufort wind is the 10 m wind over open
+   * flat terrain; over this place's roughness z0, with the winds equal at 100 m, the wind at `height` m above the
+   * surrounding ground (the track's height plus `windHeight`, default 4 m) is the log-law ratio of the two profiles.
+   * A first-order model: no speed-up over the embankment's own slope, no lee recirculation in a cutting.
+   */
+  readonly land: {
+    readonly roughness: number;
+    readonly trackHeight: number;
+    readonly height: number;
+    readonly wind: { readonly speed: number; readonly gust: number };
+  } | null;
   /**
    * The ground, as the values `BiomeSeasons.set` and `WetGround.setLook` take (see {@link applyGround}): wetness and snow
    * 0 to 1, the air temperature, and the share of the precipitation that falls as snow.
@@ -306,7 +350,10 @@ export function dressPlace(place: Place, dress: PlaceDress): DressedPlace {
   const where = dress.location ?? place.location;
   if (!where) throw new RangeError(`place ${place.id} has no location; give dress.location { latitude, longitude }`);
   const lat = finite(where.latitude, 'latitude', -90, 90), lon = finite(where.longitude, 'longitude', -180, 180);
-  const fetch = finite(place.fetch ?? (place.kind === 'open-sea' ? 500000 : 100000), 'place.fetch', 1, 1e7);
+  const land = isLandKind(place.kind);
+  if (land && (place.fetch !== undefined || place.depth !== undefined)) throw new RangeError(`place ${place.id} is on land (${place.kind}); it has no fetch or depth`);
+  if (!land && (place.surface !== undefined || place.trackHeight !== undefined)) throw new RangeError(`place ${place.id} is on water (${place.kind}); surface and trackHeight are for land kinds`);
+  const fetch = land ? 0 : finite(place.fetch ?? (place.kind === 'open-sea' ? 500000 : 100000), 'place.fetch', 1, 1e7);
   const depth = place.depth === undefined ? null : finite(place.depth, 'place.depth', 0, 12000);
   const windDirection = finite(dress.windDirection ?? Math.PI / 2, 'windDirection', -Math.PI * 4, Math.PI * 4);
 
@@ -328,7 +375,8 @@ export function dressPlace(place: Place, dress: PlaceDress): DressedPlace {
   const observer = { latitude: degrees(lat), longitude: degrees(lon) };
   const sun = sunPosition(date, observer), moon: MoonPosition = moonPosition(date, observer);
   const elevation = sun.elevation.degrees;
-  const sea = seaState(speed, { fetch, direction: [Math.sin(windDirection), Math.cos(windDirection)] });
+  const sea = land ? null : seaState(speed, { fetch, direction: [Math.sin(windDirection), Math.cos(windDirection)] });
+  const landWind = land ? landWindAt(place, speed, gust, dress.windHeight) : null;
   const wetness = Math.min(1, Math.max(0, weather.rain * 1.1, weather.hail * 0.8, weather.snow * 0.3));
   const snowfall = snowShare(weather.temperature, place.kind === 'open-sea' ? 'ocean' : 'land');
   const dayOfYear = Math.min(365, Math.max(1, Math.floor((+date - Date.UTC(date.getUTCFullYear(), 0, 1)) / MS_DAY) + 1));
@@ -358,9 +406,32 @@ export function dressPlace(place: Place, dress: PlaceDress): DressedPlace {
     dayPart: elevation > 0 ? 'day' : elevation > -6 ? 'twilight' : 'night',
     beaufort: beaufort.row, wind: Object.freeze({ speed, gust, direction: windDirection }),
     weather: Object.freeze(weather), weatherPreset: preset,
-    sea: Object.freeze(sea), seaStateCode: Object.freeze(seaStateCode(sea.significantHeight)),
+    sea: sea && Object.freeze(sea), seaStateCode: sea && Object.freeze(seaStateCode(sea.significantHeight)), land: landWind,
     depth, ground: Object.freeze(ground), visibility: visibilityFor(weather),
   });
+}
+
+/** The roughness length in metres of a land place: its `surface` (a row name or a length), else its kind's default. @throws RangeError for an unknown row or an out-of-range length. */
+export function roughnessOf(place: Pick<Place, 'kind' | 'surface'>): number {
+  const surface = place.surface ?? KIND_SURFACE[place.kind];
+  if (surface === undefined) throw new RangeError(`a ${place.kind} place has no roughness; roughness is for station, rail-line and town`);
+  if (typeof surface === 'string') {
+    if (!Object.hasOwn(ROUGHNESS, surface)) throw new RangeError(`unknown surface ${JSON.stringify(surface)}; use one of ${Object.keys(ROUGHNESS).join(', ')} or a roughness length in metres`);
+    return ROUGHNESS[surface];
+  }
+  return finite(surface, 'place.surface', 1e-4, 5);
+}
+
+/** The wind a vehicle on a land place feels; see {@link DressedPlace.land}. */
+function landWindAt(place: Place, speed: number, gust: number, windHeight: number | undefined): NonNullable<DressedPlace['land']> {
+  const z0 = roughnessOf(place);
+  const trackHeight = finite(place.trackHeight ?? 0, 'place.trackHeight', -30, 100);
+  const above = finite(windHeight ?? 4, 'windHeight', 0, 40);
+  // Never below 1 m or 1.5 z0 (an authored floor): the log law is not defined at or under the roughness length, and a deep
+  // cutting is not modelled as dead calm, which nothing here proves.
+  const height = Math.max(trackHeight + above, 1.5 * z0, 1);
+  const ratio = (Math.log(BLENDING_HEIGHT / REFERENCE_Z0) / Math.log(10 / REFERENCE_Z0)) * (Math.log(height / z0) / Math.log(BLENDING_HEIGHT / z0));
+  return Object.freeze({ roughness: z0, trackHeight, height, wind: Object.freeze({ speed: speed * ratio, gust: gust }) });
 }
 
 /**

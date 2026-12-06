@@ -51,12 +51,21 @@ export interface DressedPlace {
     };
     readonly weather: Readonly<WeatherState>;
     readonly weatherPreset: WeatherPresetName;
-    readonly sea: SeaState;
+    readonly sea: SeaState | null;
     readonly seaStateCode: {
         readonly code: number;
         readonly name: string;
-    };
+    } | null;
     readonly depth: number | null;
+    readonly land: {
+        readonly roughness: number;
+        readonly trackHeight: number;
+        readonly height: number;
+        readonly wind: {
+            readonly speed: number;
+            readonly gust: number;
+        };
+    } | null;
     readonly ground: {
         readonly wetness: number;
         readonly snow: number;
@@ -104,11 +113,13 @@ export interface GroundTargets {
     };
 }
 
+export const LAND_KINDS: readonly ['station', 'rail-line', 'town'];
+
 export const NAMED_TIMES: readonly ['dawn', 'noon', 'dusk', 'midnight'];
 
 export type NamedTime = (typeof NAMED_TIMES)[number];
 
-export const PLACE_KINDS: readonly ['open-sea', 'coast', 'harbour'];
+export const PLACE_KINDS: readonly ['open-sea', 'coast', 'harbour', 'station', 'rail-line', 'town'];
 
 export interface Place {
     readonly id: string;
@@ -119,6 +130,8 @@ export interface Place {
     };
     readonly fetch?: number;
     readonly depth?: number;
+    readonly surface?: Surface | number;
+    readonly trackHeight?: number;
     readonly eras: Readonly<Record<string, PlaceEra>>;
 }
 
@@ -132,6 +145,7 @@ export interface PlaceDress {
         readonly longitude: number;
     };
     readonly windDirection?: number;
+    readonly windHeight?: number;
 }
 
 export interface PlaceEra {
@@ -141,9 +155,22 @@ export interface PlaceEra {
 
 export type PlaceKind = (typeof PLACE_KINDS)[number];
 
+export const ROUGHNESS: Readonly<{
+    readonly 'open-sea': 0.0002;
+    readonly 'mud-flats': 0.005;
+    readonly 'open-flat': 0.03;
+    readonly 'low-crops': 0.1;
+    readonly 'high-crops': 0.25;
+    readonly parkland: 0.5;
+    readonly suburb: 1;
+    readonly 'city-centre': 2;
+}>;
+
 export const SEASONS: readonly ['spring', 'summer', 'autumn', 'winter'];
 
 export type Season = (typeof SEASONS)[number];
+
+export type Surface = keyof typeof ROUGHNESS;
 
 export type TimeInput = NamedTime | {
     readonly hour: number;
@@ -170,6 +197,10 @@ export function beaufortWind(force: number): {
 export function dressPlace(place: Place, dress: PlaceDress): DressedPlace;
 
 export function eraLighting(year: number): EraLighting;
+
+export const isLandKind: (kind: PlaceKind) => boolean;
+
+export function roughnessOf(place: Pick<Place, 'kind' | 'surface'>): number;
 
 export function seaStateCode(significantHeight: number): {
     code: number;

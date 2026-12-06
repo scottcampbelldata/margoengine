@@ -427,9 +427,16 @@ fixture ship floods it, lists it and sinks it through the solvers, with no film 
   `Schedule`'s route (read through `@margoengine/physics/schedule`'s public exports) into places by metres or marks;
   `run.at(time)` gives the vehicle state and the dressed place. The weather is one input for the run, so the wind is
   one value in every place; fetch and depth blend by smoothstep over `blend` metres (Khronos OpenGL smoothstep), so
-  the sea does not jump at a boundary. Not yet: places named inside the schedule file itself (the schema refuses
-  unknown keys and `film` is never read, so legs are given to `placeRun`), rail and highway places, and engine-laid
-  routes by depth (cuttings, bridges, sea lanes through charted water).
+  the sea does not jump at a boundary. Not yet: highway places, and engine-laid routes by depth (cuttings, bridges,
+  sea lanes through charted water).
+- Status (places in the schedule, rail places, 2026-12-06): a `margo-schedule` file may carry `place` or
+  `places: [{place, from?, era?}]` (`schedule.places`; the motion and bake key never change), and `placeRun(schedule,
+  library, undefined, {dress})` reads them, an explicit `legs` overriding. Rail kinds `station`, `rail-line` and `town`
+  are dressed by `dressPlace` (era, season, weather, time) with `sea` null and `land.wind`, the wind where the train
+  runs, from the log wind profile over the place's `surface` (WMO roughness rows) and `trackHeight` (embankment,
+  viaduct, cutting); wind, wet ground and snow are one value across every place. Not yet: the speed-up over an
+  embankment's slope and the lee of a cutting (no source with a number could be read), station or town models
+  (Last Train's place files are lane A2's).
 - Routes laid by the engine: a rail route from survey points or a rough line is laid on the terrain within the era's
   grade and curve limits, with cuttings, embankments, bridges, trestles and tunnels (`RailTrack` structures) and the
   corridor band under it; a sea lane through a harbour or along a coast likewise, with depth from the place's data.

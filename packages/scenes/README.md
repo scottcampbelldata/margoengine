@@ -68,7 +68,7 @@ import {WeatherMachine} from 'margoengine/weather';
 const harbour = {id: 'made-up-quay', kind: 'harbour' as const, location: {latitude: 47.3, longitude: -4.5}, fetch: 200000, depth: 9, eras: {1910: {year: 1910, built: ['quay', 'gaslamps']}}};
 const dressed = dressPlace(harbour, {era: '1910', season: 'autumn', weather: 8, time: 'dusk'});
 const weather = new WeatherMachine(dressed.weather); // the same wind as dressed.sea and every vehicle
-console.log(dressed.beaufort.name, dressed.seaStateCode.name, dressed.dayPart, dressed.era.lighting.kind, weather.state.wind === dressed.wind.speed); // gale rough twilight incandescent true
+console.log(dressed.beaufort.name, dressed.seaStateCode!.name, dressed.dayPart, dressed.era.lighting.kind, weather.state.wind === dressed.wind.speed); // gale rough twilight incandescent true
 ```
 
 ## Places in a library and routes through them: `@margoengine/scenes/place-route`
@@ -91,7 +91,36 @@ const schedule = readSchedule(
 );
 const run = placeRun(schedule, library, [{place: 'quay', from: 0}, {place: 'offing', from: {mark: 'breakwater'}}], {dress: {era: '1910', season: 'autumn', weather: 8, time: 'dusk'}});
 const harbour = run.at(30), sea = run.at(800);
-console.log(library.find({kind: 'harbour'}).length, harbour.place, sea.place, harbour.dressed.wind.speed === sea.dressed.wind.speed, sea.dressed.sea.significantHeight > harbour.dressed.sea.significantHeight); // 1 quay offing true true
+console.log(library.find({kind: 'harbour'}).length, harbour.place, sea.place, harbour.dressed.wind.speed === sea.dressed.wind.speed, sea.dressed.sea!.significantHeight > harbour.dressed.sea!.significantHeight); // 1 quay offing true true
+```
+
+### Rail places
+
+`station`, `rail-line` and `town` are places on land, dressed by the same `dressPlace` (era, season, weather, time, location) and read through the same `PlaceLibrary` and `placeRun`; their `sea` is `null`. A place file gives `surface` (a row of `ROUGHNESS`, the WMO terrain table, or a roughness length in metres; default by kind: rail-line open flat 0.03, station parkland 0.5, town suburb 1) and `trackHeight` (metres above the ground around it: positive on an embankment or viaduct, negative in a cutting). `dressed.land.wind` is the wind where the train runs, from the logarithmic wind profile at `windHeight` (default 4 m) above the track: slower among houses, faster on a viaduct, a little sheltered in a cutting. The Beaufort wind, the weather, the wet ground and the snow are still one value in every place, so `applyGround` drives the biomes and the wet ground the same way. The model is first order: the speed-up over an embankment's slope and the lee of a cutting are not modelled (no readable source gave a number; see the header of `place.ts`), and a cutting is floored at a 1 m height. A schedule on `railRoute(track)` names its places in the file (`places`), and `placeRun(schedule, library, undefined, {dress})` reads them; the track height and the roughness blend across each boundary.
+
+```ts
+import {PlaceLibrary} from 'margoengine/scenes/place-route';
+import {placeRun} from 'margoengine/scenes/place-route';
+import {railTrack} from 'margoengine/physics/rail';
+import {railRoute, readSchedule} from 'margoengine/physics/schedule';
+
+const track = railTrack(Array.from({length: 501}, (_, i) => ({centre: [10 * i, 0, 40 * Math.sin(i / 30)] as [number, number, number], chainage: 100 + 10 * i})));
+const eras = {1903: {year: 1903, built: ['gaslamps']}};
+const at = {latitude: 51.5, longitude: -0.1};
+const entry = (id: string, kind: string, extra = {}) => ({
+  manifest: {format: 'margo-asset', version: 1, id, parts: [`${id}.margo`], data: 'place.json', meta: {kind}},
+  place: {format: 'margo-place', version: 1, id, kind, location: at, eras, ...extra},
+});
+const library = PlaceLibrary.from([entry('terminus', 'station'), entry('cutting', 'rail-line', {trackHeight: -9}), entry('viaduct', 'rail-line', {trackHeight: 22}), entry('town', 'town')]);
+const schedule = readSchedule(
+  {format: 'margo-schedule', version: 1, reference: 'front buffer', marks: {cut: {at: 1800}, viaduct: {at: 3200}},
+   places: [{place: 'terminus'}, {place: 'cutting', from: {mark: 'cut'}}, {place: 'viaduct', from: {mark: 'viaduct'}}, {place: 'town', from: 4400}],
+   entries: [{start: {time: 0, at: 0, speed: 0}}, {depart: {speed: 20, at: 2}}]},
+  railRoute(track),
+);
+const run = placeRun(schedule, library, undefined, {dress: {era: '1903', season: 'winter', weather: 7, time: {hour: 8, dayOfYear: 20}}});
+const onViaduct = run.at(200), inTown = run.at(245);
+console.log(onViaduct.place, inTown.place, onViaduct.dressed.wind.speed === inTown.dressed.wind.speed, onViaduct.dressed.land!.wind.speed > inTown.dressed.land!.wind.speed); // viaduct town true true
 ```
 
 ## Dune coast: `@margoengine/scenes/dune-coast`
