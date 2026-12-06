@@ -59,6 +59,7 @@ test('film builds reject local geometry, contact decisions and pass flags throug
     ["export const m=await import('blob:http://127.0.0.1/1');", /module outside the repository/],
     ["export * from 'file:///C:/x.js';", /module outside the repository/],
     ["export * from 'lodash';", /module outside the repository/],
+    ["export * from 'margoengine-evil';", /module outside the repository/],
     ["export * from '//example.com/x.js';", /module outside the repository/],
     ["import {engineRegistry} from '@margoengine/math/registry';", /contact registry \(@margoengine\/math\/registry\)/],
     ["import {engineRecord} from 'margoengine/math/registry';", /contact registry/],
@@ -84,7 +85,7 @@ test('film builds reject local geometry, contact decisions and pass flags throug
   writeFileSync(join(root, 'room.gltf'), JSON.stringify({ asset: { version: '2.0' } }));
   writeFileSync(
     file,
-    "import {createStage} from '@margoengine/stage'; import {loadGLTF} from '@margoengine/gltf/pbr'; import {applyGLTFPhysics} from '@margoengine/gltf/physics'; const stage=await createStage('#viewport'); const model=await loadGLTF(stage.engine,'./room.gltf'); await applyGLTFPhysics(model); globalThis.showcase=stage;",
+    "import {createStage} from 'margoengine'; import {Sky} from 'margoengine/sky'; import {loadGLTF} from '@margoengine/gltf/pbr'; import {applyGLTFPhysics} from '@margoengine/gltf/physics'; const stage=await createStage('#viewport'); const model=await loadGLTF(stage.engine,'./room.gltf'); await applyGLTFPhysics(model); globalThis.showcase=stage;",
   );
   assert.equal(checkFilmContactSource(page), 2);
 });

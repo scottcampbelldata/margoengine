@@ -40,7 +40,9 @@ const _manualFlags = new Set([
   'skipCollision',
   'skipContacts',
 ]);
-const builtin = /^(?:node:|@margoengine\/)/;
+// Engine packages: node builtins, the scoped @margoengine/* packages and the one-install `margoengine` package that
+// re-exports them (packages/margoengine, `margoengine/<name>`), which pages import as their stage.
+const builtin = /^(?:node:|@margoengine\/|margoengine(?:\/|$))/;
 const scripts = /\.(?:[cm]?[jt]sx?|html?)$/i;
 const badCss = /url\s*\(|@import|image-set|\\/i;
 const inside = (root, path) => {
