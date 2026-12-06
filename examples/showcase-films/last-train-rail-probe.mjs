@@ -64,7 +64,7 @@ export function probeRailBake(bake, couplers, samples = 24) {
 if (import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/').replace(/^\//, '')}`) {
   let bake, couplers;
   try {
-    const { options, key } = lastTrainRailBake();
+    const { options, key } = await lastTrainRailBake();
     couplers = options.couplers;
     bake = await readRailBakeCache({ dir: join(cacheRoot(), 'rail'), key, options });
   } catch (error) {

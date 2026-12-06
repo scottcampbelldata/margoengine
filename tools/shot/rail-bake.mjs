@@ -4,7 +4,6 @@
 // `script` a film's bake script that calls bakeRailToCache); picture and sound read it with readRailBakeCache. A missing
 // bake, a bake of another key or a run whose inputs changed fails with its key (AGENTS.md: every gate fails closed),
 // never bakes on the spot and never reads a stale one. Engine-only, no GPU: runs in Node.
-import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -13,16 +12,8 @@ import { loadRailBake } from '@margoengine/physics/rail';
 /** The file a bake of `key` lives in under `dir`. */
 export const railBakePath = (dir, key) => join(dir, `${key}.railbake`);
 
-/**
- * The cache key: SHA-256 (first 32 hex digits) of the track's content key, the spec and schedule as JSON and the commit.
- * @throws TypeError for a part that is missing.
- */
-export function railBakeKey({ track, spec, schedule, commit }) {
-  if (typeof track?.key !== 'string') throw new TypeError('railBakeKey needs the RailTrack (its content key)');
-  if (spec === undefined || schedule === undefined) throw new TypeError('railBakeKey needs the consist spec and the schedule');
-  if (typeof commit !== 'string' || !/^[0-9a-f]{7,40}$/.test(commit)) throw new TypeError('railBakeKey needs the engine commit (hex)');
-  return createHash('sha256').update(JSON.stringify([track.key, spec, schedule, commit])).digest('hex').slice(0, 32);
-}
+/** The cache key (rail-bake-key.mjs, browser-safe, the one implementation a page uses too). */
+export { railBakeKey } from './rail-bake-key.mjs';
 
 /**
  * The commit `repo` stands on (`git rev-parse HEAD`). @throws Error when git cannot say: a bake is never keyed by a

@@ -11,6 +11,7 @@ import { NodeRig, getSceneBounds, lodSwitch, nodeBounds } from '@margoengine/glt
 import { terrainContactRegion } from '@margoengine/gltf/physics';
 import { applyLightmap, decodeLightmap } from '@margoengine/lightmap/apply';
 import { HangingStraps, LooseObject } from '@margoengine/physics/straps';
+import { loadRailBake } from '@margoengine/physics/rail';
 import { GTAO } from '@margoengine/post/gtao';
 import { Scatter } from '@margoengine/scatter';
 import { GrassScatter } from '@margoengine/scatter/grass';
@@ -38,7 +39,7 @@ import { TerrainStream } from '@margoengine/terrain/stream';
 import { clamp, ease, mix, ramp } from './film.js';
 import { EXPLAINER, EXPLAINERS, bindContacts, mountExplainer } from './last-train-explainers.js';
 import { CUTS, CUT_CARDS, SHOT_LIBRARY } from './last-train-cuts.js';
-import { CAR_A_OFFSET, FOREST_CAMERA, SHOWN_AGAIN, STOP, carACentre, line, timetable, trainState, vehicles } from './last-train-line.js';
+import { CAR_A_OFFSET, FOREST_CAMERA, SHOWN_AGAIN, STOP, bakedTrainState, carACentre, line, railBake, timetable, vehicles } from './last-train-line.js';
 import { cutSeconds, spanAt as cutSpanAt } from '../../tools/shot/story-clock.mjs';
 
 export { CUTS, CUT_CARDS, SHOT_LIBRARY };
@@ -85,14 +86,16 @@ const QUALITY = { trees: 900000, treeRings: [90, 420, 4500], gtaoSteps: 10, clou
 /** Sun shadows: four cascades of 4096 texels; each shot sets how far they reach. */
 export const SHADOWS = { resolution: 4096, distance: 600, cascades: 4, normalBias: 0.02 };
 // Every asset path of the film starts here, as folders of the asset library (served at /asset-library/): the valley
-// lives in the reusable alpine-railway library; the train moves there when its lane has finished the consist.
+// and the train live in the reusable alpine-railway library.
 const FOLDERS = {
-  train: 'showcase-films/last-tram-2/train/train-film',
+  train: 'alpine-railway/train/train-film',
   valley: 'alpine-railway/valley/valley-film',
   layers: 'alpine-railway/valley/textures',
 };
 const LIBRARY = new URL('/asset-library/', globalThis.location?.href ?? 'http://localhost/');
-// The film's own bakes, in its cache folder (MARGO_FILM_CACHE, served at /film-cache/; last-train-bake.mjs writes them).
+// The film's own bakes, in its cache folder (MARGO_FILM_CACHE, served at /film-cache/; last-train-bake.mjs writes them),
+// and its rail bake (last-train-rail-bake.mjs) in the cache's rail folder.
+const RAIL_CACHE = new URL('/film-cache/rail/', globalThis.location?.href ?? 'http://localhost/');
 const CACHE = new URL('/film-cache/bakes/film/', globalThis.location?.href ?? 'http://localhost/');
 const asset = (path) => {
   const [lane, ...rest] = path.split('/');
@@ -362,12 +365,13 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     if (!response.ok) throw new Error('Cannot load ' + path);
     return response.json();
   };
-  const [trackData, terrainInfo, consist] = await Promise.all([
+  const [trackData, terrainInfo, consist, railSpec] = await Promise.all([
     json('valley/track-centreline.json'),
     json('valley/terrain/terrain.json'),
     // The Train lane's consist (vehicles, centres, bogies); a train copy from before it carries the first two-carriage
     // train, whose layout this is.
     fetch(asset('train/consist.json'), { method: 'HEAD', signal }).then((r) => (r.ok ? json('train/consist.json') : TWO_CARRIAGES)),
+    json('train/rail-spec.json'),
   ]);
   const VEHICLES = vehicles(consist);
   // Car A's centre: the walk's carriages and car A's own body stand from it (last-train-line.js, one source).
@@ -389,7 +393,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   const [train, ...valleyModels] = await Promise.all([
     // The full Blender outputs: a 507 MB train with 71 maps up to 4K, so the download budget (and the decoded-images
     // budget, four times it) is raised for them.
-    loadGLTF(engine, asset('train/train-lod0.glb'), { decoders: { instancing }, signal, maxDownloadBytes: 2 ** 31 }),
+    loadGLTF(engine, asset('train/train-intent.glb'), { decoders: { instancing }, signal, maxDownloadBytes: 2 ** 31 }),
     ...VALLEY_FILES.map((name) =>
       loadGLTF(engine, asset(`valley/gltf/${name}.gltf`), { decoders: { instancing }, signal, maxDownloadBytes: 2 ** 31 }),
     ),
@@ -422,13 +426,18 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   const forestCamera = FOREST_CAMERA;
   const times = timetable(track), RUNS = times.runs;
   const runAt = (t) => times.run(t);
-  const trainNow = trainState(track, VEHICLES, times);
+  // The train poses from its rail bake (@margoengine/physics/rail, the one source of its motion), cached by the bake
+  // job under the key of these same inputs and this engine's commit; a missing or stale bake fails with its key.
+  const { options: railOptions, key: railKey } = await railBake({ specFile: railSpec, consist, track, commit: __MARGO_ENGINE_COMMIT__ });
+  const railFile = await fetch(new URL(railKey + '.railbake', RAIL_CACHE), { signal });
+  if (!railFile.ok) throw new Error(`No rail bake ${railKey} in /film-cache/rail/: run the film's rail bake job (last-train-rail-bake.mjs) on this commit first`);
+  const trainNow = bakedTrainState(await loadRailBake({ ...railOptions, baked: new Uint8Array(await railFile.arrayBuffer()) }, signal));
 
   const left = [0, 0, 0];
   const placeTrain = (t) => {
     const consist = trainNow.at(t);
     const frames = VEHICLES.map((vehicle, k) => {
-      const ride = consist.vehicles[k].ride;
+      const ride = trainNow.frame(consist.vehicles[k]);
       return { vehicle, ride, x: [-ride.right[0], -ride.right[1], -ride.right[2]] };
     });
     const set = (node, pose) => node?.setPosition(Array.from(pose.position)).setQuaternion(Array.from(pose.quaternion));

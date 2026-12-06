@@ -3,7 +3,9 @@
 // the track, its structures, the runs and the timetable are @margoengine/physics/rail's. Engine-only, no GPU, so the
 // sound and its tests run it in Node.
 import { RailConsist } from '@margoengine/cinematic/rail';
-import { RailTrack, readRailSchedule } from '@margoengine/physics/rail';
+import { RailTrack, readRailSchedule, readRailSpec } from '@margoengine/physics/rail';
+import { rotateByQuaternion } from '@margoengine/math/quat';
+import { railBakeKey } from '../../tools/shot/rail-bake-key.mjs';
 import SCHEDULE from './last-train-timetable.json' with { type: 'json' };
 
 export { SCHEDULE };
@@ -151,21 +153,51 @@ export function timetable(track) {
   };
 }
 
+/** Frames a second the rail bake keeps: the film's 24. */
+export const RAIL_BAKE_RATE = { num: 24, den: 1 };
+
 /**
- * The train's state, the one source for the picture and the sound: a RailConsist per run (each run's bodies ride
- * from its start; vehicle k of run i rides with seed 31 i + k), and `at(t)` the consist of the run at story time t,
- * placed: speed, acceleration, braking and deceleration, and every car's, bogie's and wheelset's pose and motion.
- * `ride` null for the sound, which needs no body sway.
+ * The rail bake (@margoengine/physics/rail loadRailBake) of the film's train: its options and its cache key
+ * (tools/shot/rail-bake-key.mjs), the same in the bake job (last-train-rail-bake.mjs) and the page that reads it. Each
+ * car is its library spec (`specFile`, rail-spec.json, readRailSpec) placed by `consist` (consist.json) on `track`
+ * (`line` of track-centreline.json); the bake covers the timetable to the end of its last shown run. `commit` is the
+ * engine commit the bake runs on (a page's __MARGO_ENGINE_COMMIT__). Resolves `{ options, key }`.
  */
-export function trainState(track, train, times, ride = { rider: 'seated', ratedSpeed: 15 }) {
-  const consists = times.runs.map(
-    (run, i) => new RailConsist({ track, vehicles: train.map((v) => v.rail), run, ride: ride && { ...ride, seed: (ride.seed ?? 0) + 31 * i } }),
-  );
+export async function railBake({ specFile, consist, track, commit }) {
+  const spec = readRailSpec(specFile),
+    times = timetable(track),
+    lead = times.table.distance(times.table.start);
+  const train = vehicles(consist);
+  const cars = consist.vehicles.map((v, i) => ({ ...spec.car(v.node), track, distance: lead + train[i].rail.origin }));
+  // consist.json's coupling, a screw coupling and buffers: the European buffers-and-chain type, coupled at rest.
+  if (!/screw coupling/.test(consist.coupling?.type ?? '')) throw new Error(`No coupler type for consist coupling ${JSON.stringify(consist.coupling)}`);
+  const couplers = cars.slice(1).map((c, i) => ({ front: i, rear: i + 1, restDistance: cars[i].distance - c.distance, type: 'buffers-and-chain' }));
+  const last = SCHEDULE.runs.at(-1),
+    end = last.start + (last.film?.seconds ?? 0);
+  const options = { cars, couplers, timetable: times.table, end, rate: RAIL_BAKE_RATE };
+  return { options, key: await railBakeKey({ track, spec: { spec: specFile, consist }, schedule: SCHEDULE, commit }) };
+}
+
+/**
+ * The train's state from its rail bake, the one source for the picture and the sound: `at(t)` the consist placed at
+ * story time t (the bake's start at the earliest), and `frame(placed)` a placed vehicle's body frame as the picture
+ * reads it: `origin` (rail level under the body), `right`, `gravity` (felt, on the body's left, up and forward) and
+ * `toWorld(local)` (body axes +x left, +y up, +z forward to the world).
+ */
+export function bakedTrainState(bake) {
+  const consist = new RailConsist({ bake }),
+    start = bake.timetable.start;
   return {
-    consists,
-    at(t) {
-      const run = times.run(t);
-      return consists[times.runs.indexOf(run)].at(Math.max(t, run.start));
+    consist,
+    at: (t) => consist.at(Math.max(t, start)),
+    frame(placed) {
+      const { position, quaternion } = placed.body;
+      const toWorld = (local) => {
+        const r = rotateByQuaternion(local, quaternion, new Float64Array(3));
+        return Float64Array.of(position[0] + r[0], position[1] + r[1], position[2] + r[2]);
+      };
+      const left = rotateByQuaternion([1, 0, 0], quaternion, new Float64Array(3));
+      return { origin: position, right: Float64Array.of(-left[0], -left[1], -left[2]), gravity: placed.felt, toWorld };
     },
   };
 }

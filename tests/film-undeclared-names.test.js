@@ -20,7 +20,7 @@ export function undeclaredNames(files, { tsc = 'node_modules/typescript/bin/tsc'
   if (!existsSync(tsc)) throw new Error(`the TypeScript checker is missing at ${tsc}: run npm ci, then this check again`);
   const run = spawnSync(
     process.execPath,
-    [tsc, 'node_modules/@webgpu/types/dist/index.d.ts', 'tests/fixtures/node-globals.d.ts', '--noEmit', '--allowJs', '--checkJs', '--noResolve', '--target', 'es2023', '--module', 'esnext', '--lib', 'es2023,dom,dom.iterable', '--types', '', '--pretty', 'false', ...files],
+    [tsc, 'node_modules/@webgpu/types/dist/index.d.ts', 'tests/fixtures/node-globals.d.ts', 'vite-defines.d.ts', '--noEmit', '--allowJs', '--checkJs', '--noResolve', '--target', 'es2023', '--module', 'esnext', '--lib', 'es2023,dom,dom.iterable', '--types', '', '--pretty', 'false', ...files],
     { encoding: 'utf8', timeout: 240_000 },
   );
   if (run.error) throw run.error;

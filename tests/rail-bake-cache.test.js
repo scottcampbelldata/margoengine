@@ -11,10 +11,14 @@ const schedule = { runs: [{ start: 0, from: 60, speed: 5 }] };
 const options = (speed = 5) => ({ cars: [{ ...RAIL_EXAMPLE_CAR, track, distance: 60 }], timetable: new RailRun({ start: 0, from: 60, speed }), end: 0.5 });
 const commit = 'abcdef1234567';
 
-test('R-c2: the rail bake cache key covers track content, spec, schedule and engine commit', () => {
-  const key = railBakeKey({ track, spec: { a: 1 }, schedule, commit });
+test('R-c2: the rail bake cache key covers track content, spec, schedule and engine commit', async () => {
+  const key = await railBakeKey({ track, spec: { a: 1 }, schedule, commit });
   assert.match(key, /^[0-9a-f]{32}$/);
-  assert.equal(railBakeKey({ track, spec: { a: 1 }, schedule, commit }), key);
+  assert.equal(await railBakeKey({ track, spec: { a: 1 }, schedule, commit }), key);
+  // The browser-safe key (Web Crypto) is node's SHA-256 of the same JSON: a page finds the bake a job wrote, and the
+  // bake keys written before it (988d5306) still name their files.
+  const { createHash } = await import('node:crypto');
+  assert.equal(key, createHash('sha256').update(JSON.stringify([track.key, { a: 1 }, schedule, commit])).digest('hex').slice(0, 32));
   const bent = railTrack(Array.from({ length: 101 }, (_, i) => ({ centre: [i > 50 ? 0.1 : 0, 0, 2 * i] })));
   for (const other of [
     { track: bent, spec: { a: 1 }, schedule, commit },
@@ -22,8 +26,8 @@ test('R-c2: the rail bake cache key covers track content, spec, schedule and eng
     { track, spec: { a: 1 }, schedule: { runs: [] }, commit },
     { track, spec: { a: 1 }, schedule, commit: 'abcdef1234568' },
   ])
-    assert.notEqual(railBakeKey(other), key);
-  assert.throws(() => railBakeKey({ track, spec: { a: 1 }, schedule }), /engine commit/);
+    assert.notEqual(await railBakeKey(other), key);
+  await assert.rejects(railBakeKey({ track, spec: { a: 1 }, schedule }), /engine commit/);
   assert.match(engineCommit(), /^[0-9a-f]{40}$/);
   assert.throws(() => engineCommit(tmpdir()), /No engine commit/);
 });
@@ -31,7 +35,7 @@ test('R-c2: the rail bake cache key covers track content, spec, schedule and eng
 test('R-c2: a bake is made once, read back exactly, and a missing or stale bake fails with its key', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'rail-bake-'));
   try {
-    const key = railBakeKey({ track, spec: { a: 1 }, schedule, commit });
+    const key = await railBakeKey({ track, spec: { a: 1 }, schedule, commit });
     await assert.rejects(readRailBakeCache({ dir, key, options: options() }), (e) => e.code === 'rail-bake-missing' && e.key === key && e.message.includes(key));
     assert.deepEqual(await bakeRailToCache({ dir, key, options: options() }), { path: railBakePath(dir, key), cached: false });
     assert.deepEqual(readdirSync(dir), [`${key}.railbake`], 'no half-written file left');
