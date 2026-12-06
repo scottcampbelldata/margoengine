@@ -218,6 +218,31 @@ test('a changed lockfile, wasm binary, tool version or asset makes the environme
   }
 });
 
+test('a snapshot made before a baseline named its commit runs that baseline\'s jobs, and the baseline\'s assets still hold', () => {
+  const root = mkdtempSync(join(tmpdir(), 'margo-env-'));
+  try {
+    const dir = join(root, 'snap'),
+      assets = join(root, 'assets');
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(assets);
+    writeFileSync(join(assets, 'line.gltf'), 'gltf1');
+    const env = (listed) => snapshotEnvironment(dir, { tools: { node: 'v26' }, assets: listed, assetRoot: assets });
+    // Made for another lane's job while no baseline named the commit: no assets recorded.
+    writeFileSync(join(dir, READY), JSON.stringify({ sha: 'b'.repeat(40), environment: env({}) }));
+    // A film's baseline then adopts the commit with its approved assets.
+    const approved = { assets: env({ 'line.gltf': 'x' }).assets };
+    assert.deepEqual(snapshotDrift(dir, env({ 'line.gltf': 'x' }), approved), []);
+    // A baseline that moves on leaves the snapshot's other jobs free to run.
+    writeFileSync(join(dir, READY), JSON.stringify({ sha: 'b'.repeat(40), environment: env({ 'line.gltf': 'x' }) }));
+    assert.deepEqual(snapshotDrift(dir, env({}), null), []);
+    // The approved checksums still bind: a changed file refuses.
+    writeFileSync(join(assets, 'line.gltf'), 'gltf2');
+    assert.ok(snapshotDrift(dir, env({ 'line.gltf': 'x' }), approved).some((l) => /^asset line\.gltf/.test(l)));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('promoting a baseline that changes one package reuses a shot that never loaded it and re-renders one that did', () => {
   const recorded = { '/packages/gltf/dist/index.js': 'g1', '/examples/film/scene.js': 's1' };
   const records = [

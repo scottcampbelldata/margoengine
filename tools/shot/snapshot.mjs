@@ -286,11 +286,18 @@ export function machineTools({ run = runCommand, env = process.env, browser = en
  * Whether a snapshot may run a job: the environment it was made in (its ready file), and the approved one of its
  * baseline when given (`approved`: a baseline file's `environment`), against the environment now. Returns the
  * differences (environmentDiff lines); a job refuses to run on any.
+ * The assets are held to the baseline's approved checksums only, never to the ones recorded when the snapshot was made:
+ * a snapshot holds code, not the library, and which assets a job checks follows from the baseline that names the
+ * commit now. A snapshot made for one lane's job before a film's baseline adopted its commit recorded no assets, and
+ * every later job on it refused for "none -> <sha>" on each asset the baseline lists (2026-12-06, d4dcb87ae6).
  */
 export function snapshotDrift(dir, now, approved = null) {
   const ready = join(dir, READY),
     made = existsSync(ready) ? JSON.parse(readFileSync(ready, 'utf8')).environment : null;
-  return [...(made ? environmentDiff(made, now) : []), ...(approved ? environmentDiff(approved, now) : [])];
+  return [
+    ...(made ? environmentDiff({ ...made, assets: undefined }, now) : []),
+    ...(approved ? environmentDiff(approved, now) : []),
+  ];
 }
 
 /** The environment a snapshot was made in (its ready file's), or an empty one for a folder that records none. */
