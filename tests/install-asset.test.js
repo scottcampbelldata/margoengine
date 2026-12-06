@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { installAsset, sha256File } from '../tools/shot/install-asset.mjs';
+import { installAsset, installAssets, sha256File } from '../tools/shot/install-asset.mjs';
 
 test('install-asset copies into the library with a matching SHA-256 and queues the NAS copy', async () => {
   const root = mkdtempSync(join(tmpdir(), 'install-asset-'));
@@ -29,6 +29,26 @@ test('install-asset copies into the library with a matching SHA-256 and queues t
     assert.deepEqual(readFileSync(done.queued), readFileSync(file));
     await assert.rejects(installAsset(join(root, 'none.glb'), 'x', { library }), /no file at/);
     await assert.rejects(installAsset(file, '../outside', { library }), /inside the library/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("install-asset installs an asset folder's files together, and none when one is missing", async () => {
+  const root = mkdtempSync(join(tmpdir(), 'install-assets-'));
+  try {
+    const a = join(root, 'asset.json'),
+      b = join(root, 'part.glb');
+    writeFileSync(a, '{"format":"margo-asset"}');
+    writeFileSync(b, Buffer.from([1, 2, 3]));
+    const library = join(root, 'library');
+    const done = await installAssets([a, b], 'track/kit/sleeper/x', { library });
+    assert.deepEqual(
+      done.map((d) => d.path),
+      [join(library, 'track/kit/sleeper/x/asset.json'), join(library, 'track/kit/sleeper/x/part.glb')],
+    );
+    await assert.rejects(installAssets([a, join(root, 'gone.glb')], 'track/kit/sleeper/y', { library }), /no file at/);
+    assert.throws(() => readdirSync(join(library, 'track/kit/sleeper/y')), /ENOENT/, 'nothing installed');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

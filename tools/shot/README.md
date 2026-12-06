@@ -503,7 +503,9 @@ down`: one instanced object has one mode, so move those rows to an object of the
 Once it passes, install it on the render machine as a job: `node tools/shot/install-asset.mjs train-intent.glb
 alpine-railway/train/train-film --nas "YouTube Assets/Blender/blender-library/alpine-railway/train/train-film"` copies it
 into the local library (default the served one, `MARGO_ASSET_LIBRARY`), checks the copy's SHA-256 and queues the NAS
-copy (tools/nas, size and SHA-256 checked there); it prints the SHA-256 to check the NAS file against.
+copy (tools/nas, size and SHA-256 checked there); it prints the SHA-256 to check the NAS file against. Name several
+files before the folder to install an asset folder in one job (`asset.json part.json part.glb track/kit/sleeper/<id>`):
+all must exist or none is copied.
 
 ### Compile a shot list from CSV
 
