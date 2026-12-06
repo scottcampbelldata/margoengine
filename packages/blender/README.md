@@ -407,7 +407,7 @@ licence, or generated with no real height is rejected before Blender. `cleanup.p
 (`tools/blender-run.mjs`, `MARGO_BLENDER`): one mesh, duplicate vertices merged, real scale, facing glTF +Z, origin at
 the bottom centre, a triangle budget (default 100,000), UVs where there are none, baked light divided out of the colour
 maps where the record says the source bakes it (`grade.remove_baked_light`: the light a normal explains, fitted as nine
-spherical harmonics; cast shadows and bake noise, which no normal explains, stay in the map), Principled materials with plausible metal and roughness and no stray emission, `<id>_lod1` and
+spherical harmonics; cast shadows, bake noise, emission and one part lighting another, which no normal explains, stay in the map, and `cleanup.json` says how much of the light the normals explain and flags a map where it is under half), Principled materials with plausible metal and roughness and no stray emission, `<id>_lod1` and
 `<id>_lod2`, and contact intent (supported on the terrain). Every result goes through the export gate: passes land in
 `<out>/accepted/<id>` with a `NOTICE.md`, failures in `<out>/rejected/<id>` with their gate report, `<out>/report.md`
 gives every input's verdict and `<out>/notices.md` the THIRD-PARTY-NOTICES rows of what was accepted (`--notices`

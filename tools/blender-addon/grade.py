@@ -156,8 +156,11 @@ def remove_baked_light(pixels, normals, mask, floor=0.25):
     removed and the mean brightness and the texture's own detail are kept. The fit is held at ``floor`` times its mean
     at least, so a texel the bake left black is not blown up. ``pixels`` is RGBA float in Blender's order (colour sRGB
     encoded), ``normals`` the unit normal at each texel (a Cycles normal bake, decoded), ``mask`` the covered texels
-    (``uv_coverage``). Returns (new pixels, strength), strength the fitted light's brightest over its darkest covered
-    texel (1 when there was none to remove). Gutters are left as they are.
+    (``uv_coverage``). Returns (new pixels, strength, explained): strength the fitted light's brightest over its darkest
+    covered texel (1 when there was none to remove), explained the share of the covered luminance's variance the fit
+    accounts for (R^2, 0 to 1; 1 for an evenly lit map). Light that does not follow the normal (one part lighting
+    another, emission, cast shadow) stays in the map and shows as a low ``explained``, so a caller can say so instead
+    of reporting the light removed (KB-ADDON-DELIGHT1). Gutters are left as they are.
     """
     px = np.array(pixels, dtype=np.float32).reshape(-1, 4)
     mask = np.asarray(mask, dtype=bool).ravel()
@@ -170,12 +173,15 @@ def remove_baked_light(pixels, normals, mask, floor=0.25):
     basis = sh9(n[mask])
     coef, *_ = np.linalg.lstsq(basis, lin @ LUMA, rcond=None)
     light = basis @ coef
+    lum = lin @ LUMA
+    total = ((lum - lum.mean()) ** 2).sum()
+    explained = 1.0 if total <= 1e-12 * max(len(lum), 1) else float(max(0.0, 1 - ((lum - light) ** 2).sum() / total))
     mean = light.mean()
     if not mean > 0:
         raise ValueError("remove_baked_light: the covered texels are black")
     shade = np.maximum(light / mean, floor)
     px[mask, :3] = to_srgb(lin / shade[:, None])
-    return px, float(shade.max() / shade.min())
+    return px, float(shade.max() / shade.min()), explained
 
 
 def covered_mean(pixels, mask):

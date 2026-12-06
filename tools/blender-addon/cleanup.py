@@ -55,6 +55,7 @@ library, grade = load("library"), load("grade")
 TRIANGLES = 100_000  # LOD0 budget of a prop when the plan gives none
 LOD_RATIOS = (0.4, 0.12)  # LOD1 and LOD2 as shares of LOD0's triangles
 LOD_MIN = 5_000  # below this LOD0 is light enough alone
+EXPLAINED_MIN = 0.5  # below this share the baked-light fit is reported as leaving most of the light in the map
 EMISSIVE = re.compile(r"lamp|light|glow|emiss|neon|screen|fire", re.I)
 # The file's forward axis (glTF axes) as a Blender XY direction; glTF +Z forward is Blender -Y.
 FORWARD = {"+z": (0, -1), "-z": (0, 1), "+x": (1, 0), "-x": (-1, 0)}
@@ -276,12 +277,16 @@ def remove_baked_light(obj, log):
         normals[i][0].pixels.foreach_get(nrm)
         n = nrm.reshape(-1, 4)[:, :3] * 2 - 1
         n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
-        out, strength = grade.remove_baked_light(px, n, mask)
+        out, strength, explained = grade.remove_baked_light(px, n, mask)
         delit = bpy.data.images.new(f"{node.image.name}-delit", w, h, alpha=True)
         delit.pixels.foreach_set(out.ravel())
         delit.pack()
         node.image = delit
-        log.append(f"{mat.name}: baked light removed from {w}x{h} colour map (light varied {strength:.2f}:1)")
+        log.append(f"{mat.name}: baked light removed from {w}x{h} colour map (light varied {strength:.2f}:1; the normals "
+                   f"explain {explained:.0%} of its light)")
+        if explained < EXPLAINED_MIN:
+            log.append(f"{mat.name}: most of the map's light does not follow its normals (parts lighting each other, "
+                       "emission or cast shadow in the bake): that light is still in the map; rebake the source without it")
     for image, node in normals.values():
         node.id_data.nodes.remove(node)
         bpy.data.images.remove(image)

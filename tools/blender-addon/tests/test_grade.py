@@ -124,13 +124,14 @@ class BakedLightTests(unittest.TestCase):
         mask = np.ones(4096, dtype=bool)
         mask[:64] = False  # gutter
         px[:64, :3] = 0
-        out, strength = grade.remove_baked_light(px, n, mask)
+        out, strength, explained = grade.remove_baked_light(px, n, mask)
         lum = grade.to_linear(out[mask, :3]) @ grade.LUMA
         before = grade.to_linear(px[mask, :3]) @ grade.LUMA
         corr = lambda a: abs(np.corrcoef(a, n[mask] @ np.array([0.3, 0.4, 0.866]))[0, 1])  # noqa: E731
         self.assertGreater(corr(before), 0.8)
         self.assertLess(corr(lum), 0.15)
         self.assertGreater(strength, 3)
+        self.assertGreater(explained, 0.9)
         # The grain survives: what is left is the albedo times one constant, up to the clamp at the dark side.
         ratio = lum / albedo[mask]
         self.assertLess(np.median(np.abs(ratio / np.median(ratio) - 1)), 0.08)
@@ -142,13 +143,26 @@ class BakedLightTests(unittest.TestCase):
         n = rng.normal(size=(512, 3))
         n /= np.linalg.norm(n, axis=1, keepdims=True)
         px = np.full((512, 4), 0.5, dtype=np.float32)
-        out, strength = grade.remove_baked_light(px, n, np.ones(512, dtype=bool))
+        out, strength, explained = grade.remove_baked_light(px, n, np.ones(512, dtype=bool))
         self.assertAlmostEqual(strength, 1, places=5)
+        self.assertEqual(explained, 1)
         np.testing.assert_allclose(out, px, atol=1e-5)
         with self.assertRaisesRegex(ValueError, "one entry per texel"):
             grade.remove_baked_light(px, n[:10], np.ones(512, dtype=bool))
         with self.assertRaisesRegex(ValueError, "fewer than 9"):
             grade.remove_baked_light(px, n, np.zeros(512, dtype=bool))
+
+    def test_light_that_does_not_follow_the_normal_is_reported_as_left_in(self):
+        # KB-ADDON-DELIGHT1: a glowing part lit its neighbour in the bake; the fit explained 23% of the light and the
+        # cleanup still reported it removed. Light varying with position, not the normal, must show as unexplained.
+        rng = np.random.default_rng(7)
+        n = rng.normal(size=(4096, 3))
+        n /= np.linalg.norm(n, axis=1, keepdims=True)
+        glow = np.repeat(rng.uniform(0.2, 1.0, 64), 64)  # 64 patches, each lit by what is beside it
+        px = np.ones((4096, 4), dtype=np.float32)
+        px[:, :3] = grade.to_srgb((0.3 * glow)[:, None] * np.ones(3))
+        _, _, explained = grade.remove_baked_light(px, n, np.ones(4096, dtype=bool))
+        self.assertLess(explained, 0.1)
 
 
 if __name__ == "__main__":
