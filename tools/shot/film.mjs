@@ -29,6 +29,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -93,6 +94,15 @@ export function parseFilm(input) {
     )
       fail(`shots[${i}].proofAt`, 'must be a time inside the shot');
   });
+  if (
+    film.library !== undefined &&
+    (!Array.isArray(film.library) ||
+      !film.library.length ||
+      film.library.some(
+        (p) => typeof p !== 'string' || !p || p.startsWith('/') || p.includes('\\') || p.split('/').includes('..'),
+      ))
+  )
+    fail('library', "must list the asset library's files (and folders, ending in /) the page loads, as library paths");
   if (!Array.isArray(film.cut)) fail('cut', 'must list the spans of the edit');
   film.cut.forEach((span, i) => {
     const shot = film.shots.find((s) => s.name === span?.shot);
@@ -138,6 +148,36 @@ export function loadedFile(path, { root = repo, library } = {}) {
 }
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+/**
+ * The film's declared library files (`library`) that the asset library at `library` lacks: a file entry must be a
+ * file, a folder entry (ending in /) a folder. Checked before a render takes any GPU time, so a page that would 404
+ * on a missing asset never starts.
+ */
+export function missingLibraryFiles(film, library) {
+  return (film.library ?? []).filter((entry) => {
+    const file = join(library, entry);
+    if (!existsSync(file)) return true;
+    return entry.endsWith('/') ? !statSync(file).isDirectory() : !statSync(file).isFile();
+  });
+}
+
+/** The library files a render loaded (URL paths) that the film's `library` list leaves out: the list stays whole. */
+export function undeclaredLibraryFiles(film, loaded) {
+  if (!film.library) return [];
+  const prefix = '/asset-library/';
+  return [...loaded]
+    .filter((path) => path.startsWith(prefix))
+    .map((path) => decodeURIComponent(path.slice(prefix.length)))
+    .filter((path) => !film.library.some((entry) => (entry.endsWith('/') ? path.startsWith(entry) : path === entry)));
+}
+
+/** Throws when a shot's render loaded a library file the film's `library` list leaves out. */
+function requireDeclared(film, loaded, name) {
+  const extra = undeclaredLibraryFiles(film, loaded);
+  if (extra.length)
+    throw new Error(`${name} loaded library files the film's library list leaves out; add them: ${extra.join(', ')}`);
+}
 
 /** Each loaded file's SHA-256 now: `missing` for one that is gone, `server` for a dev server module. */
 export function hashInputs(loaded, options) {
@@ -613,6 +653,12 @@ async function main() {
     checkFilmContactSource(pictureFile(master.shot.page.path));
     checkPackagePage(master.shot.page);
   }
+  if (command === 'render') {
+    // Before any GPU time: every library file the film declares is in the library this machine serves.
+    const missing = missingLibraryFiles(film, library);
+    if (missing.length)
+      throw new Error(`${source}: the asset library at ${library} lacks what the film loads: ${missing.join(', ')}`);
+  }
   const stateFile = (shot) => join(cache, shot.name, 'state.json'),
     readState = (shot) => (existsSync(stateFile(shot)) ? JSON.parse(readFileSync(stateFile(shot), 'utf8')) : null),
     current = (shot, state) => {
@@ -708,6 +754,7 @@ async function main() {
       const begin = Date.now(),
         draft = await shoot(parseShot(shotFile), { out: join(dir, 'draft'), runs: 1 });
       requireFrames(draft, shot.name);
+      requireDeclared(film, draft.loaded, shot.name);
       const record = {
         shotFile,
         inputs: hashInputs(draft.loaded, { library }),
@@ -737,8 +784,9 @@ async function main() {
       await preflight(shot, now.shotFile, dir);
       // The draft: every frame hashed, the review copy of the shot.
       let begin = Date.now();
-      const draft = await shoot(parseShot(filmShotFile(film, master, shot, 'draft')), { out: draftDir, runs: 1 }),
-        draftRate = (Date.now() - begin) / 1000 / draft.frames,
+      const draft = await shoot(parseShot(filmShotFile(film, master, shot, 'draft')), { out: draftDir, runs: 1 });
+      requireDeclared(film, draft.loaded, shot.name);
+      const draftRate = (Date.now() - begin) / 1000 / draft.frames,
         fingerprint = draft.files.map((file) => file.sha256),
         inputs = hashInputs(draft.loaded, { library }),
         browser = draft.browser?.version ?? null,

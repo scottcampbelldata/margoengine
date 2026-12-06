@@ -454,7 +454,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   const [train, ...valleyModels] = await Promise.all([
     // The full Blender outputs: a 507 MB train with 71 maps up to 4K, so the download budget (and the decoded-images
     // budget, four times it) is raised for them.
-    loadGLTF(engine, asset('train/train-intent.glb'), { decoders: { instancing }, signal, maxDownloadBytes: 2 ** 31 }),
+    loadGLTF(engine, asset('train/train-lod0.glb'), { decoders: { instancing }, signal, maxDownloadBytes: 2 ** 31 }),
     ...VALLEY_FILES.map((name) =>
       loadGLTF(engine, asset(`valley/gltf/${name}.gltf`), {
         decoders: { instancing },

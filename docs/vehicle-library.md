@@ -132,7 +132,7 @@ using no film files (`tests/no-film-imports.test.js`).
 1. Last Train's train and every car converted and working: the contact-intent converter turns `margo:moving` and
    `margo:cloth` into joints and cloth intent; the audit's missing contacts (bogies, floors, linen, trunks) and the
    rolling contacts that need `--place` fixed at their root cause (in the converter or engine, or a Codex brief where
-   the asset itself is wrong); `train-intent.glb` passes the contact audit and the asset rule; installed in the NAS and
+   the asset itself is wrong); `train-lod0.glb` (contact intent since the 2026-12-06 conversion) passes the contact audit and the asset rule; installed in the NAS and
    dev-PC libraries with SHA-256 checks; baked from `readRailSpec` as a dev-PC job, and a probe job poses every car
    from that bake.
 2. The Blender add-on (item 13): authoring and the export gate that writes asset.json metadata, the spec, contact

@@ -298,7 +298,7 @@ full mix and the same source verification as the complete assembly.
 A long film is many shots. `tools/shot/film.mjs` renders each shot of a film once into a cache folder and builds the
 master from the cache, so a change renders only the shots, and inside a shot only the frames, it changed.
 
-**The film file** (`margo-film`, version 1): `id`; `folder`, the film's folder under Renders (default `id`); `master`, the shot file whose header every shot renders with (size,
+**The film file** (`margo-film`, version 1): `id`; `folder`, the film's folder under Renders (default `id`); `library` (optional), the asset-library files the page loads, a folder ending in `/` covering what is inside it: `film.mjs render` refuses before any GPU time when one is missing from the library the machine serves, and fails a shot that loaded a library file the list leaves out; `master`, the shot file whose header every shot renders with (size,
 `supersample`, `msaa`, `subframes`, `shutter`, `jitter`, tier, seed, page); `draft`, header fields the draft overrides
 (default `{"size": [1920, 1080], "supersample": 1, "subframes": 1}`, one sub-frame, no jitter); `shots`, each
 `{name, seconds, query}`, the page with `query` added (a film page's `?shot=<name>`) from its own 0 to `seconds`; and
@@ -785,7 +785,7 @@ frame is kept), closes the browser, waits 30 s and goes on in a new one from its
   `queue.mjs submit <shot.json>` for a shot, or
   `queue.mjs submit <film.json> --film [--command plan|render|assemble] [--shots a,b] [--draft]` for a film job
   (`film.mjs` on that film, docs/shots.md, Films). The runner keeps `runner.status` in the queue folder (JSON: its pid,
-  `state` idle, running or stopped, the job it runs, the last job's outcome and a heartbeat), so `ssh dev "type
+  `state` idle, running or stopped, the job it runs, the last job's outcome, a heartbeat and, once stopped, its `reason`: `code changed` is the normal restart, runner-start.cmd bringing its checkout to main and starting it again within minutes), so `ssh dev "type
   <queue>\runner.status"` says what it does; outcomes and logs are in `done/`, `failed/` and `logs/` as before.
   The relaunch guard above stays as a safety net for a render started anywhere else.
 

@@ -18,6 +18,7 @@ import {
   filmShotFile,
   hashInputs,
   loadedFile,
+  missingLibraryFiles,
   parseFilm,
   reviewBlocks,
   shotsInReviewOrder,
@@ -26,6 +27,7 @@ import {
   staleFootage,
   staleMessage,
   staleShots,
+  undeclaredLibraryFiles,
 } from '../tools/shot/film.mjs';
 import { parseShot } from '../tools/shot/shot-file.mjs';
 
@@ -365,5 +367,43 @@ test('staleFootage refuses footage with no record of its inputs, or whose inputs
     assert.deepEqual(staleFootage(new Map([['c4d', recorded]]), hash, 'tool-1'), []);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a film whose declared library file is missing is refused before any GPU time (job 888d8be5)', () => {
+  const library = mkdtempSync(join(tmpdir(), 'film-library-'));
+  try {
+    mkdirSync(join(library, 'rail/train'), { recursive: true });
+    mkdirSync(join(library, 'rail/valley'), { recursive: true });
+    writeFileSync(join(library, 'rail/train/train-lod0.glb'), 'glb');
+    const declared = parseFilm({
+      ...film,
+      library: [
+        'rail/train/train-intent.glb',
+        'rail/train/train-lod0.glb',
+        'rail/valley/',
+        'rail/train/train-lod0.glb/',
+      ],
+    });
+    // The 2026-12-06 render loaded train-intent.glb, a name only the converter's output had: it 404ed after the
+    // browser and GPU were up. Declared, it is caught here; a file where a folder is declared is missing too.
+    assert.deepEqual(missingLibraryFiles(declared, library), [
+      'rail/train/train-intent.glb',
+      'rail/train/train-lod0.glb/',
+    ]);
+    assert.deepEqual(missingLibraryFiles(film, library), [], 'a film with no library list declares nothing');
+    // The list stays whole: a loaded library file it leaves out is named; folder entries cover what is inside them.
+    const loaded = [
+      '/asset-library/rail/train/train-lod0.glb',
+      '/asset-library/rail/valley/a%20b.gltf',
+      '/asset-library/rail/x.json',
+      '/src/a.js',
+    ];
+    assert.deepEqual(undeclaredLibraryFiles(declared, loaded), ['rail/x.json']);
+    assert.deepEqual(undeclaredLibraryFiles(film, loaded), []);
+    for (const library of [[], ['/abs.glb'], ['a/../b.glb'], ['a\\b.glb'], 'x'])
+      assert.throws(() => parseFilm({ ...film, library }), /fix library/);
+  } finally {
+    rmSync(library, { recursive: true, force: true });
   }
 });

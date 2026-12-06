@@ -4,6 +4,13 @@
  "id": "last-train-physics-test",
  "folder": "Last Train",
  "master": "examples/showcase-films/last-train-master.shot.json",
+ "library": [
+  "alpine-railway/train/train-film/train-lod0.glb",
+  "alpine-railway/train/train-film/consist.json",
+  "alpine-railway/train/train-film/rail-spec.json",
+  "alpine-railway/valley/valley-film/",
+  "alpine-railway/valley/textures/"
+ ],
  "shots": [
   {
    "name": "physics-test",
