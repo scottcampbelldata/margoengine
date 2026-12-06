@@ -46,7 +46,7 @@ export const CHAINAGE_RUNS = [
   { start: 0, chainage: 830, speed: 12 },
   { start: 16, chainage: FOREST_CHAINAGE - 12 * 4.6, speed: 12 },
   { start: 28, chainage: 1070 - 17 * 34, speed: 17 },
-  { start: 100, chainage: STOP - 84, speed: 12, stopAt: STOP },
+  { start: 100, chainage: STOP - 64, speed: 8, stopAt: STOP },
   { start: 200, chainage: 884, speed: 5.4 },
   { start: 300, chainage: FOREST_CHAINAGE - 7.2, speed: 6 },
   { start: 600, chainage: 1098, speed: 6.3 },

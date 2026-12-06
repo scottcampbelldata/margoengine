@@ -119,12 +119,14 @@ using no film files (`tests/no-film-imports.test.js`).
    naming and contact intent, then run the asset rule, the contact audit and certification. Failures are rejected
    automatically with a report, so a person only sees what a script cannot judge. It checks each file's licence and
    writes its `THIRD-PARTY-NOTICES.md` entry.
-3. Then the rest in order: the rest of the rail merge below (c2, d), the no-keyframes gate (G-b), items 2b to 2d,
+3. The parametric rolling-stock generator (Scott, 2026-12-06: "let's build a generator and see how it goes but make it
+   the best there is that we can build"): library assets built from a spec beside the existing
+   `@margoengine/procedural/vehicles` `generateLocomotive` (coaches, sleepers, diners, cabooses, wagons by type; ship
+   hulls from lines plans and principal dimensions later, for item 7), each carrying asset.json, spec and intent and
+   passing certification, placed by `loadTrain` and `loadShip`.
+4. Then the rest in order: the rest of the rail merge below (c2, d), the no-keyframes gate (G-b), items 2b to 2d,
    joints as data (item 3), the route, schedule and state layer (item 4), `loadTrain` with reskinning, library
-   metadata and search, the physical spec, consist by query and certification (item 6), with parametric generators
-   that build library assets from a spec beside the existing `@margoengine/procedural/vehicles` `generateLocomotive`
-   (coaches, sleepers, diners, cabooses, wagons by type; ship hulls from lines plans and principal dimensions for item
-   7), each carrying asset.json, spec and intent and passing certification, placed by `loadTrain` and `loadShip`; places (11a, 11b), then
+   metadata and search, the physical spec, consist by query and certification (item 6), places (11a, 11b), then
    boats: ship damage intent (item 5) and `loadShip` as one ship state (item 7). Items 8, 9 and 12 (beyond crews and
    passengers) are later.
 
