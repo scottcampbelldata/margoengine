@@ -249,7 +249,7 @@ scan's folder. `wearScanIds(substrate)` names the scans a substrate shows, for s
 
 ```ts
 import { Engine } from 'margoengine/core';
-import { loadGLTF } from 'margoengine/gltf/pbr';
+import { parseGLTFAsync } from 'margoengine/gltf/pbr';
 import { exportGLB } from 'margoengine/exporters/gltf';
 import { Texture } from 'margoengine/materials/texture';
 import { installWear } from 'margoengine/vehicles/wear-install';
@@ -269,7 +269,7 @@ const glb = exportGLB({
     material: { name: 'painted-wood-0', color: [0.48, 0.1, 0.06, 1], roughness: 0.55, metalness: 0, extras: { substrate: 'painted-wood' } },
   }],
 });
-const panel = await loadGLTF(engine, URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' })));
+const panel = await parseGLTFAsync(engine, glb); // a .glb in memory: its bytes, never a blob: URL
 // From the library this is polyHavenScans((id) => `/library/textures/${id}`); here one grey texel stands in for each map.
 const grey = () => new Texture({ data: new Uint8Array([128, 128, 128, 255]), width: 1, height: 1 }, { wrapS: 'repeat', wrapT: 'repeat' });
 const wear = await installWear(panel, { scans: async () => ({ map: grey(), normalMap: grey(), heightMap: grey() }) });
@@ -350,7 +350,7 @@ const ground = trackGround(route, 'us-1880-standard-light', natural); // draw th
 const track = buildTrack(route, { era: 'us-1880-standard-light', ground });
 console.log(trackFindings(track, route)); // []
 console.log(track.sleepers.length, track.joints.length, track.report.triangles);
-// In a page: loadGLTF(engine, URL.createObjectURL(new Blob([track.glb]))), then lodSwitch and installWear.
+// In a page: parseGLTFAsync(engine, track.glb) (gltf/pbr), then lodSwitch and installWear.
 ```
 
 In a page, `installWear(model, { scans: polyHavenScans((id) => root + id + '/', { size: '1k' }) })` shows the scans;

@@ -4,7 +4,7 @@ The whole-scene check of `@margoengine/vehicles/track`: a 420 m reverse curve (r
 1 in 90 with cant through each curve, the `RailTrack` the rail physics would run, built as an 1880s American railway
 (`?era=`, default `us-1880-standard-light`; `?seed=` varies every sleeper). `trackGround` grades the rolling natural
 ground into a formation with cut and fill slopes, `heightfieldTerrain` draws that same ground, and `buildTrack` builds
-the track on it; `trackFindings` must return nothing before anything draws. The track loads through
+the track on it; `trackFindings` must return nothing before anything draws. The track is parsed in memory by
 `@margoengine/gltf/pbr`, `installWear` shows each material's scanned base (CC0 Poly Haven scans, `TRACK_SCANS`) with
 its wear masks over it, `lodSwitch` switches its levels and `bindGLTFCollisionSurfaces` gives it collision.
 

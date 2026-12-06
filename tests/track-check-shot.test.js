@@ -15,3 +15,13 @@ test('the track-check shot passes the production page and film source gates and 
   const ready = Number(/\+\+frames === (\d+)/.exec(readFileSync(join(root, 'examples/track-check/main.ts'), 'utf8'))?.[1]);
   assert.ok(shot.warmup > ready, `warm-up ${shot.warmup} frames, ready on frame ${ready}`);
 });
+
+// Jobs shot-30337b7b and shot-1f3d8ed2 failed at load: the terrain asked for more than heightfieldTerrain's 1024 cells
+// a side, and the in-memory track went to loadGLTF as a blob: URL, which takes only HTTP(S).
+test('the track-check page stays within the loaders it calls', () => {
+  const page = readFileSync(join(import.meta.dirname, '..', 'examples/track-check/main.ts'), 'utf8');
+  const resolution = Number(/resolution: (\d+)/.exec(page)?.[1]);
+  assert.ok(resolution >= 1 && resolution <= 1024, `terrain resolution ${resolution}`);
+  assert.doesNotMatch(page, /createObjectURL|loadGLTF\(/, 'the glb in memory goes to parseGLTFAsync');
+  assert.match(page, /parseGLTFAsync\(engine, track\.glb/);
+});

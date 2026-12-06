@@ -1,12 +1,12 @@
 // Track check: the whole-scene check of @margoengine/vehicles/track. One curved, climbing, canted route (the RailTrack
 // the rail physics would run) is graded into rolling ground with trackGround, the track is built on it with buildTrack,
-// loaded through gltf/pbr, weathered with its scanned materials (installWear, scans from the asset library's
+// parsed in memory by gltf/pbr, weathered with its scanned materials (installWear, scans from the asset library's
 // track/textures folder, ?scans=), switched by lodSwitch and bound as collision. The camera follows the route itself:
 // rail level, three-quarter and wide (?capture=1, examples/track-check/shot.json).
 import { createStage } from 'margoengine';
 import { PbrMaterial } from '@margoengine/core';
 import { bindGLTFCollisionSurfaces } from '@margoengine/gltf/physics';
-import { loadGLTF } from '@margoengine/gltf/pbr';
+import { parseGLTFAsync } from '@margoengine/gltf/pbr';
 import { lodSwitch } from '@margoengine/gltf/scene';
 import { Physics } from '@margoengine/physics';
 import { railTrack } from '@margoengine/physics/rail';
@@ -65,9 +65,8 @@ async function start() {
   const track = buildTrack(route, { era, ground, seed: Number(query.get('seed') ?? 1) });
   const findings = trackFindings(track, route);
   if (findings.length) throw new Error(findings.map((f) => f.message).join('; '));
-  const url = URL.createObjectURL(new Blob([track.glb.slice()], { type: 'model/gltf-binary' }));
-  const model = await loadGLTF(engine, url, { signal: stage.signal });
-  URL.revokeObjectURL(url);
+  // The glb is in memory: its bytes go to the parser (the URL loader takes only HTTP(S)).
+  const model = await parseGLTFAsync(engine, track.glb, { signal: stage.signal });
   await installWear(model, {
     scans: polyHavenScans((id) => new URL(`${id}/`, scans), { size: '1k' }),
     signal: stage.signal,
