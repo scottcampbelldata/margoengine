@@ -225,7 +225,8 @@ test('an audited intent miss on a receiver named without a model (a surface clas
   try {
     const miss = auditGLTFSceneContacts(engine).misses.find((m) => m.name === 'mesh 1');
     assert.ok(Math.abs(miss.gap - 0.02) < 1e-4, `gap ${miss.gap}`);
-    assert.match(miss.message, /its nearest vertex is 0\.0[12]\d* m from/);
+    // The receiver is named (its node, else its model), never `undefined`: a surface class resolves to `{ model, node }`.
+    assert.match(miss.message, /its nearest vertex is 0\.0[12]\d* m from slab$/);
   } finally {
     for (const b of bound) b.dispose();
   }

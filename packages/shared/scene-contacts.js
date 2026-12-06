@@ -412,6 +412,14 @@ function deriveSamples(obligation, scene) {
   return found.map(({ primitive, vertex, direction, target }) => ({ primitive, vertex, target: { ...target }, direction: direction.map((x) => x + 0) }));
 }
 
+/** A receiver target's name for a miss message: its node's name, else its surface class, model or node index. */
+function receiverLabel({ model }, { names }, target) {
+  const owner = target.model === undefined ? model : names.get(target.model);
+  const node = target.node === undefined ? undefined : owner?.asset.doc.nodes[target.node]?.name;
+  const name = target.name ?? node ?? target.surface ?? target.model ?? `node ${target.node}`;
+  return target.instance === undefined ? name : `${name} instance ${target.instance}`;
+}
+
 /**
  * For an audit of an intent that found no points: the smallest distance from any of its drawn vertices to a drawn
  * receiver (`{ gap, receiver }` in metres, or null for a terrain or unresolved receiver), so a miss says how far the
@@ -429,7 +437,7 @@ function nearestReceiverGap(obligation, scene) {
         for (const rr of rs)
           for (const c of rr.body.colliders) {
             const hit = r.physics.projectPointOnCollider(c, p, { solid: false });
-            if (hit && (!best || hit.distance < best.gap)) best = { gap: hit.distance, receiver: target.name ?? target.surface ?? target.model };
+            if (hit && (!best || hit.distance < best.gap)) best = { gap: hit.distance, receiver: receiverLabel(obligation, scene, target) };
           }
     }
   }
