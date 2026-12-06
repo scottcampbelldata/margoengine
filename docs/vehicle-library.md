@@ -30,8 +30,8 @@ already on main; the load-and-drive layer is what each class still needs.
 | Trains, trams | `@margoengine/cinematic/rail` `loadTrain` | `@margoengine/physics/rail` | track centreline | being built from Last Train |
 | Ships, boats | `loadShip` | `physics/ship`, `seakeeping`, `buoyancy`, `ship-waves`, `hull-girder` | sea lane plus sea state | next: Edmund Fitzgerald |
 | Cars, trucks, buses | `loadRoadVehicle` | `physics/vehicles`, `terramechanics`; `@margoengine/road` | road graph or GeoJSON | after the ship |
-| Aircraft | `loadAircraft` | `physics/flight`, `airborne`, `boundary-layer` | flight path | after road vehicles |
-| People inside any of these | `@margoengine/humans` riders | `physics/rider-seat` | seats and walk paths from the vehicle's intent | with each class |
+| Aircraft | `loadAircraft` | `physics/flight`, `turbomachinery`, `boundary-layer` | flight path | after road vehicles |
+| People inside any of these | `@margoengine/humans` riders | `physics/rider-seat` (a horse saddle today), `physics/pedestrians` | seats and walk paths from the vehicle's intent | with each class |
 
 Air, wind, water and ground are environment packages (`weather`, `water`, `terrain`, `biomes`, `sky`), set per film
 by data and shared by every vehicle in the scene. Every vehicle reads the same wind, sea state and ground.
@@ -68,7 +68,7 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
    volume, with flooding, listing, breaking up and sinking.
 8. Cars, trucks and buses: `loadRoadVehicle`, on `physics/vehicles`, `terramechanics` and `@margoengine/road`, with
    suspension, tyres on any ground, trailers, and crash crumple.
-9. Aircraft: `loadAircraft`, on `physics/flight`, `airborne` and `boundary-layer`, with control surfaces, gear,
+9. Aircraft: `loadAircraft`, on `physics/flight`, `turbomachinery` and `boundary-layer` (`airborne` is sea spray), with control surfaces, gear,
    propellers or jets, and structural failure.
 10. Families and variants: one base asset plus declared variant parameters (length, superstructure, era parts,
     livery), so a named historical vehicle is a variant, not a new build.
@@ -78,6 +78,20 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
     intent (`physics/rider-seat`), reading the vehicle's one state.
 13. The Blender add-on authors all of the above (contact, joints, damage, variants) and runs the engine's checks as
     its export gate.
+
+### What main has and what each item still needs (2026-12-05)
+
+| Item | On main | Gap |
+| --- | --- | --- |
+| 4 Route, schedule, state | `@margoengine/splines`; `@margoengine/road` graphs, `importGeoJSON`, `importOSM`, `RoadDriver`; `cinematic/rail` `RailTrack`, `RailRun`, `RailTimetable`; `physics/rail` `RailRoute`; `physics/ship` `steerTrack` | no sea lane or flight path, no shared schedule or speed-profile type, `steerTrack` not linked to `ShipRide` |
+| 5 Damage | `fracture`/`breakable`, `structure`, `explosions`, `crush`, `hull-girder`, `crater` | no damage tags in margo-tags or FORMAT.md, no pre-damaged swap |
+| 6 Trains | `cinematic/rail` `RailConsist`, `RailVehiclePose`; `physics/rail` `RailSolver` | the two rail states are not linked (one source of truth: `RailSolver` must be the authority `cinematic/rail` poses from); no glTF nodes, doors, interiors or riders |
+| 7 Ships | `physics/ship` `ShipSolver`, MMG, `ship-ride` `ShipRide` + `readHull`, `seakeeping` `Flooding` + `splitHull`, `hull-girder` | `ShipRide` has no route and is not coupled to `Flooding`, `HullGirderSolver` or `splitHull`; sinking is a Blender bake |
+| 8 Road vehicles | `physics/vehicles` `Vehicle`, tyres, `Drivetrain`, `TrackedVehicle`; `terramechanics`; `crush`; `road/driving` `addRoadVehicle` | no trailers, crush not coupled to `Vehicle`, a single box chassis, no traffic |
+| 9 Aircraft | `physics/flight` `WingForce`, `RotorForce`; `turbomachinery`; `boundary-layer` | no aircraft assembly, control surfaces, gear, thrust on a body or flight path |
+| 10 Variants | KHR_materials_variants (`model.selectVariant`), `humans/cast` `castVariants`, `scenes/library` | material variants only: no geometry, visibility or parameter variants |
+| 11 Locations | `scenes`, `sky` day presets, `weather` `WeatherMachine`, `biomes` seasons, `terrain` `WetGround` | no single re-dress call, no era outside outfits |
+| 12 People in vehicles | `humans` `addPerson`, `castCrowd`; `physics/pedestrians`; `cinematic/ride` `VehicleRide` | no seated, driver or passenger rig, no boarding; `rider-seat` is a horse saddle |
 
 A class is done when a README example drives the library vehicle along a made-up route with a made-up schedule,
 using no film files (`tests/no-film-imports.test.js`).
