@@ -14053,7 +14053,12 @@ full state at any timetable time, between frames by linear interpolation of its 
 exactly the timetable's. The same inputs give the same numbers in any read order. A run with findings throws a
 `failed` MargoError carrying `findings`, so a schedule that cannot be run is never baked. The bake and the world it
 steps on load only when `loadRailBake` is called. `bake.bake(run)` is the run's pose bake (the physics pose-bake
-format: position and rotation, then the car's state words), keyed by everything it depends on: the run, the rate, each car's spec, the couplers and the track's `key`, a content hash of its points, chainages, cant, rail heights, joins and structures (two surveys of one length key apart).
+format: position and rotation, then the car's state words), keyed by everything it depends on: the run, the rate, each car's spec, the couplers, gravity and the track's `key`, a content hash of its points, chainages, cant, rail heights, joins and structures (two surveys of one length key apart).
+`bake.encode()` bakes every run and returns the bytes for a file or cache; `loadRailBake({ ...options, baked })` reads
+them back bit for bit without simulating, and refuses (a `state` MargoError) bytes that are not a rail bake, hold
+another number of runs, or hold a run whose key (`bake.runKey(run)`) these options no longer give: a stale bake is
+never read. The production tool `tools/shot/rail-bake.mjs` caches it on disk under a key of the track content, the
+consist spec, the schedule and the engine commit, baked once by a render-runner script job.
 
 ```ts
 import { loadRailBake, RAIL_EXAMPLE_CAR, railTrack, RailRun, RailSolver } from '@margoengine/physics/rail';

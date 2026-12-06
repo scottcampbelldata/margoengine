@@ -4,7 +4,16 @@
 // bake-format: position and rotation, then the car's state words), read back with its interpolation.
 import { MargoError } from '@margoengine/math/errors';
 import { rotationToQuaternion } from '@margoengine/math/quat';
-import { bakedPose, bakeKey, poseBake, POSE_WORDS, type BakeRate, type PoseBakeData } from '../ship-ride/bake-format.js';
+import {
+  bakedPose,
+  bakeKey,
+  decodePoseBake,
+  encodePoseBake,
+  poseBake,
+  POSE_WORDS,
+  type BakeRate,
+  type PoseBakeData,
+} from '../ship-ride/bake-format.js';
 import { regionWords } from '../world/memory.js';
 import { PhysicsWorld } from '../world/world.js';
 import { carOf, DISTANCE, readCar, SPEED, type Car, type RailCarSpec, type RailCarState } from './car.js';
@@ -24,7 +33,15 @@ export interface RailBakeOptions {
   readonly rate?: BakeRate;
   /** World gravity, m/s^2. Default [0, -9.80665, 0]. */
   readonly gravity?: readonly [number, number, number];
+  /**
+   * A finished bake's bytes ({@link RailBake.encode}, for example from a disk cache): its runs are read instead of
+   * simulated. Each run's key must equal the key these options give it ({@link RailBake.runKey}); a stale or foreign
+   * bake is refused, never read.
+   */
+  readonly baked?: Uint8Array;
 }
+
+const MAGIC = 0x3142_524d; // 'MRB1', little-endian
 
 
 /**
@@ -66,6 +83,63 @@ export class RailBake {
     const lead = this.timetable.distance(this.timetable.start);
     this.offsets = this.built.map((c) => c.distance - lead);
     poseBake({ key: '0'.repeat(16), rate, first: 0, frames: 1, bodies: 1, words: POSE_WORDS, names: [], data: new Float64Array(POSE_WORDS) });
+    if (options.baked !== undefined) this.adopt(options.baked);
+  }
+
+  private adopt(bytes: Uint8Array) {
+    if (!(bytes instanceof Uint8Array) || bytes.length < 8) throw new MargoError('state', 'Give a rail bake its baked bytes from RailBake.encode.');
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (view.getUint32(0, true) !== MAGIC) throw new MargoError('state', 'These bytes are not a rail bake (no MRB1 magic).');
+    const count = view.getUint32(4, true);
+    if (count !== this.timetable.runs.length)
+      throw new MargoError('state', `The rail bake holds ${count} runs; this timetable has ${this.timetable.runs.length}. Bake it again.`);
+    let at = 8;
+    for (let i = 0; i < count; i++) {
+      if (at + 8 > bytes.length) throw new MargoError('state', 'The rail bake ends inside its runs.');
+      const length = view.getUint32(at, true);
+      const run = decodePoseBake(bytes.subarray(at + 8, at + 8 + length));
+      const key = this.runKey(i);
+      if (run.key !== key) throw new MargoError('state', `Rail bake run ${i} is stale: its key ${run.key} is not ${key}. Bake it again.`);
+      this.runs.set(i, run);
+      at += 8 + length + ((8 - (length % 8)) % 8);
+    }
+  }
+
+  /** Every run baked, as bytes for a file or cache; read back with the `baked` option. */
+  encode(): Uint8Array {
+    const parts = this.timetable.runs.map((_, i) => encodePoseBake(this.bake(i)));
+    const out = new Uint8Array(8 + parts.reduce((n, p) => n + 8 + p.length + ((8 - (p.length % 8)) % 8), 0));
+    const view = new DataView(out.buffer);
+    view.setUint32(0, MAGIC, true);
+    view.setUint32(4, parts.length, true);
+    let at = 8;
+    for (const p of parts) {
+      view.setUint32(at, p.length, true);
+      out.set(p, at + 8);
+      at += 8 + p.length + ((8 - (p.length % 8)) % 8);
+    }
+    return out;
+  }
+
+  /** Run `index`'s key: everything its bake depends on (its run, span, rate, the cars by track key, the couplers). */
+  runKey(index: number): string {
+    const runs = this.timetable.runs,
+      run = runs[index];
+    if (!run) throw new MargoError('state', 'Choose a run of the bake timetable.');
+    const span = Math.min(runs[index + 1]?.start ?? this.end, this.end) - run.start;
+    return bakeKey([
+      index,
+      run.start,
+      run.from,
+      run.initialSpeed,
+      ...run.changes.flatMap((c) => [c.at, c.over, c.by]),
+      span,
+      this.rate.num,
+      this.rate.den,
+      JSON.stringify(this.options.cars.map(({ track, ...rest }) => ({ ...rest, track: track.key }))),
+      JSON.stringify(this.options.couplers ?? []),
+      JSON.stringify(this.options.gravity),
+    ]);
   }
 
   /** Car `car`'s state at timetable time `time`, from the bake of the run the train is on then. */
@@ -134,18 +208,7 @@ export class RailBake {
         { findings },
       );
     }
-    const key = bakeKey([
-      index,
-      run.start,
-      run.from,
-      run.initialSpeed,
-      ...run.changes.flatMap((c) => [c.at, c.over, c.by]),
-      span,
-      rate.num,
-      rate.den,
-      JSON.stringify(this.options.cars.map(({ track, ...rest }) => ({ ...rest, track: track.key }))),
-      JSON.stringify(couplers ?? []),
-    ]);
+    const key = this.runKey(index);
     const names = Array.from({ length: most }, (_, i) => `rail${i}`);
     const bake = poseBake({ key, rate, first: 0, frames, bodies: n, words: W, names, data });
     this.runs.set(index, bake);

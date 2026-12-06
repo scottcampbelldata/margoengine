@@ -89,3 +89,18 @@ test('R-c2: a rail bake is keyed by the track content, not its length: two surve
   assert.equal(Math.abs(shorter.length - track.length) < 1e-6, true, 'one length to the micrometre');
   assert.notEqual(await bakeOn(shorter), await bakeOn(track));
 });
+
+test('R-c2: a rail bake encodes to bytes and reads back bit for bit without simulating; a stale bake is refused', async () => {
+  const timetable = new RailTimetable([stop, new RailRun({ start: 20, from: 400, speed: 0, changes: [{ at: 21, over: 8, by: 8 }] })]);
+  const options = { cars: [car(60), car(45)], couplers: [{ front: 0, rear: 1, restDistance: 15 }], timetable, end: 26 };
+  const bake = await loadRailBake(options);
+  const bytes = bake.encode();
+  const read = await loadRailBake({ ...options, baked: bytes });
+  for (const [c, t] of [[0, 5.017], [1, 24.31], [0, 19.99]]) assert.deepEqual(read.read(c, t), bake.read(c, t));
+  assert.equal(read.bake(1).key, bake.runKey(1));
+  // Anything the bake depends on changed (here the second car's brakes) makes it stale: refused, never read.
+  const changed = { ...options, cars: [car(60), car(45, torques(6000, 11000))] };
+  assert.throws(() => new (Object.getPrototypeOf(read).constructor)({ ...changed, baked: bytes }), (e) => e.code === 'state' && /run 0 is stale/.test(e.message));
+  await assert.rejects(loadRailBake({ ...options, timetable: stop, end: 14, baked: bytes }), /holds 2 runs; this timetable has 1/);
+  await assert.rejects(loadRailBake({ ...options, baked: new Uint8Array(16) }), /not a rail bake/);
+});

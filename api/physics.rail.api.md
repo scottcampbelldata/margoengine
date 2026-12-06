@@ -67,6 +67,8 @@ export class RailBake {
     readonly rate: BakeRate;
     readonly cars: readonly RailCarSpec[];
     constructor(options: RailBakeOptions);
+    encode(): Uint8Array;
+    runKey(index: number): string;
     read(car: number, time: number): RailCarState;
     bake(index: number): PoseBakeData;
 }
@@ -78,6 +80,7 @@ export interface RailBakeOptions {
     readonly end: number;
     readonly rate?: BakeRate;
     readonly gravity?: readonly [number, number, number];
+    readonly baked?: Uint8Array;
 }
 
 export interface RailBogieSpec {
