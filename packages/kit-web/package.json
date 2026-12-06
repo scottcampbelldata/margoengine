@@ -1027,6 +1027,10 @@
       "types": "./dist/gltf/report.d.ts",
       "import": "./dist/gltf/report.js"
     },
+    "./gltf/require-maps": {
+      "types": "./dist/gltf/require-maps.d.ts",
+      "import": "./dist/gltf/require-maps.js"
+    },
     "./gltf/metadata": {
       "types": "./dist/gltf/metadata.d.ts",
       "import": "./dist/gltf/metadata.js"

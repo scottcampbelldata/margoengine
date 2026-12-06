@@ -519,15 +519,7 @@ test('regression: every block and clod the 1944 places draw is a textured mesh w
   assert.ok(
     ![models.mudstone, ...models.gypsum, ...models.clods].includes('margo-library/fauld/crater/crater_gypsum_1.gltf'),
   );
-  // The guard every loaded block and clod passes through refuses a primitive without its base colour or normal map.
-  const map = { index: 0 },
-    textured = { primitives: [{ material: { maps: [map, undefined, map] } }] };
-  assert.doesNotThrow(() => countryside.fauldRequireTextured(textured, 'clod'));
-  for (const bare of [
-    { primitives: [{ material: { maps: [] } }] },
-    { primitives: [{ material: { maps: [map] } }] },
-    { primitives: [{ material: { maps: [undefined, undefined, map] } }] },
-    { primitives: [] },
-  ])
-    assert.throws(() => countryside.fauldRequireTextured(bare, 'slab'), /without a base colour map or a normal map/);
+  // Every loaded block and clod passes requireMaps of @margoengine/gltf/require-maps (its tests are in the gltf package).
+  const world = readFileSync(new URL('../src/fauld-world.ts', import.meta.url), 'utf8');
+  assert.match(world, /requireMaps\(model, \['baseColor', 'normal'\], file\)/);
 });

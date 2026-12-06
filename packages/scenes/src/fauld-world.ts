@@ -33,6 +33,7 @@ import { VolumetricClouds } from '@margoengine/sky/volumetric-clouds';
 import { WeatherMachine, WEATHER_PRESETS, type WeatherState } from '@margoengine/weather';
 import { WeatherDrive } from '@margoengine/weather/drive';
 import { loadGLTF, type Model } from '@margoengine/gltf';
+import { requireMaps } from '@margoengine/gltf/require-maps';
 import { textured } from '@margoengine/gltf/textured';
 import { Shadows } from '@margoengine/shadows';
 import { GTAO } from '@margoengine/post/gtao';
@@ -433,25 +434,14 @@ function dustFootprint(mass: readonly number[], columns: number, rows: number): 
 /**
  * The models the 1944 places draw the blast's rock with, under the asset library: the thrown mudstone (rock_07's rough
  * variant, examples/assets/blender-library/fauld/rough_rock.py), the store's gypsum (bake_gypsum.py) and the spoil's clods
- * of broken marl (bake_marl.py). Each is a textured mesh with a normal map; `fauldRequireTextured` refuses one that is not.
+ * of broken marl (bake_marl.py). Each is a textured mesh with a normal map; `requireMaps` of @margoengine/gltf refuses
+ * one that is not.
  */
 export const FAULD_ROCK_MODELS = Object.freeze({
   mudstone: 'big-burn-1910/rocks/rock_07/rock_07_mudstone.gltf',
   gypsum: Object.freeze([1, 2, 3, 4].map((n) => `margo-library/fauld/crater/crater_gypsum_${n}_textured.gltf`)),
   clods: Object.freeze(Array.from({ length: 12 }, (_, i) => `margo-library/fauld/marl/marl_${i + 1}.gltf`)),
 });
-
-/**
- * Throws unless every primitive of the loaded model `model` (from `file`) has a base colour map and a normal map: a
- * block or clod drawn without them reads as a flat-shaded slab at film distance.
- */
-export function fauldRequireTextured(model: object, file: string): void {
-  const primitives = (model as { primitives?: { material?: { maps?: readonly unknown[] } }[] }).primitives ?? [];
-  if (!primitives.length || primitives.some((p) => !p.material?.maps?.[0] || !p.material.maps[2]))
-    throw new TypeError(
-      `fauld: ${file} has a primitive without a base colour map or a normal map; draw the blast's rock with a textured model (FAULD_ROCK_MODELS).`,
-    );
-}
 
 /**
  * Clods the 1944 crater's spoil is drawn with at most: its fragments from 0.25 m, broken in half, each drawn when it is
@@ -870,7 +860,7 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
         ]),
         open = async (file: string) => {
           const model = await loadPBR(engine, join(library, file), signal ? { signal } : {});
-          fauldRequireTextured(model, file);
+          requireMaps(model, ['baseColor', 'normal'], file);
           return model;
         },
         [rock, ...gypsums] = await Promise.all([

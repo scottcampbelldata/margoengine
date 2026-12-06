@@ -155,8 +155,6 @@ export function attach(engine: EngineKernel, settings?: FauldCountrysideSettings
 
 export function fauldDem(meta: FauldDemMeta, data: Float32Array): (easting: number, northing: number) => number;
 
-export function fauldRequireTextured(model: object, file: string): void;
-
 export function layFauldGround(options: FauldGroundOptions): Promise<FauldGround>;
 
 // Not exported from this entry, but used by the exports above:

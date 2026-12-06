@@ -1587,6 +1587,10 @@
       "types": "./dist/gltf/report.d.ts",
       "import": "./dist/gltf/report.js"
     },
+    "./gltf/require-maps": {
+      "types": "./dist/gltf/require-maps.d.ts",
+      "import": "./dist/gltf/require-maps.js"
+    },
     "./gltf/metadata": {
       "types": "./dist/gltf/metadata.d.ts",
       "import": "./dist/gltf/metadata.js"
@@ -2538,6 +2542,10 @@
     "./physics/seakeeping": {
       "types": "./dist/physics/seakeeping.d.ts",
       "import": "./dist/physics/seakeeping.js"
+    },
+    "./physics/detonation": {
+      "types": "./dist/physics/detonation.d.ts",
+      "import": "./dist/physics/detonation.js"
     },
     "./physics/hull-girder": {
       "types": "./dist/physics/hull-girder.d.ts",

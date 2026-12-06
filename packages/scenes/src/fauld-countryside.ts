@@ -20,7 +20,6 @@ export {
   FAULD_ROCK_MODELS,
   FAULD_THROWN_SOIL,
   FAULD_WET_SOIL,
-  fauldRequireTextured,
   FAULD_PLANT_MODELS,
   fauldDem,
   layFauldGround,

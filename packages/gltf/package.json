@@ -152,6 +152,10 @@
       "types": "./dist/report.d.ts",
       "import": "./dist/report.js"
     },
+    "./require-maps": {
+      "types": "./dist/require-maps.d.ts",
+      "import": "./dist/require-maps.js"
+    },
     "./metadata": {
       "types": "./dist/metadata.d.ts",
       "import": "./dist/metadata.js"

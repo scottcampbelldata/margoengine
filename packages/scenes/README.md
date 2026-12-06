@@ -327,7 +327,7 @@ spoil's clods are twelve angular lumps of broken Mercia Mudstone (`examples/asse
 a block cut by seven to eleven fracture planes, flattened along its bedding by a random share, its faces pitted and
 crumbled, with faint bedding bands and pale reduction spots, baked to base colour, normal and roughness maps on about two
 thousand triangles), dealt round in turn and tinted by the ground each was thrown from. `FAULD_ROCK_MODELS` names every rock
-model, and `fauldRequireTextured` refuses one whose primitives lack a base colour or normal map, so no block or clod
+model, and `requireMaps` of `@margoengine/gltf/require-maps` refuses one whose primitives lack a base colour or normal map, so no block or clod
 draws as a bare slab. A short screen-space contact shadow (`ContactShadows` of `@margoengine/post`, half a metre toward
 the sun) seats them on the ground where the shadow map's texels miss the last centimetres. In 1944 the clipmap has
 twice its default vertices, so the rim seen from the bowl is not cut into straight segments. Every 1944 shot is

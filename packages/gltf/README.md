@@ -437,6 +437,30 @@ for (const problem of report.problems) console.log(problem.code, problem.detail)
 for (const {where, mesh, zeroArea} of report.zeroAreaByNode) console.log(`${where} (mesh ${mesh}): ${zeroArea} zero-area triangles`);
 ```
 
+### Refusing an untextured model (`@margoengine/gltf/require-maps`)
+
+`requireMaps(model, maps = ['baseColor', 'normal'], label = 'model')` throws a `TypeError` unless the loaded model has
+primitives and every primitive's material binds each named map, so rock, rubble or props that need their texture
+detail never draw as flat-shaded slabs because a file was exported without it. Slots are the glTF 2.0 property names
+without `Texture` (`'baseColor'`, `'metallicRoughness'`, `'normal'`, `'occlusion'`, `'emissive'`, then the KHR and
+extended maps); `GLTF_MAP_SLOTS` lists them in `PBRMaterial.maps` order. The message names the label, the first
+primitive that fails and the maps it lacks. The entry imports nothing, so it adds a few hundred bytes to a page.
+
+```ts
+import {GLTF_MAP_SLOTS, requireMaps} from '@margoengine/gltf/require-maps';
+
+// A loaded model from loadGLTF of @margoengine/gltf/pbr has this shape; the maps are its material slots.
+const map = {index: 0};
+const rock = {primitives: [{material: {maps: [map, undefined, map]}}]};
+requireMaps(rock, ['baseColor', 'normal'], 'rock.glb'); // passes
+try {
+  requireMaps({primitives: [{material: {maps: [map]}}]}, ['baseColor', 'normal'], 'slab.glb');
+} catch (error) {
+  console.log((error as Error).message); // slab.glb primitive 0 has no normal map; ...
+}
+console.log(GLTF_MAP_SLOTS.indexOf('normal')); // 2
+```
+
 ### Drawing a soft body (`@margoengine/gltf/soft-mesh`)
 
 `margoengine/gltf/soft-mesh` draws a cloth, a closed surface or a skinned solid of `margoengine/physics/soft` with one call, as a PBR model that follows the body every frame; the cloth examples of other web engines do this by hand (copy the positions, recompute the normals). It reads the body through its public API, so `margoengine/physics` stays an optional peer of this package and the entry carries no physics code.
