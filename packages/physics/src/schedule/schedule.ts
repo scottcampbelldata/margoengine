@@ -48,8 +48,11 @@ export interface ScheduleEntryJSON {
   readonly stop?: { readonly at: SchedulePosition; readonly dwell?: number; readonly over?: number };
   /** Leaves a stand for `speed` m/s at `at` (default the stop's arrival plus its dwell). */
   readonly depart?: { readonly speed: number; readonly at?: ScheduleWhen; readonly over?: number };
-  /** Opens (`open` true) or closes an intent group of the vehicle's asset (doors, hatches, ramps) at `at`. */
-  readonly intent?: { readonly group: string; readonly open: boolean; readonly at: ScheduleWhen };
+  /**
+   * Opens (`open` true) or closes an intent group of the vehicle's asset (doors, hatches, ramps) at `at`; `to` is how far
+   * open, 0 to 1 (default 1 when opening; a partly lowered window is 0.4). How fast it travels is the asset's joint data.
+   */
+  readonly intent?: { readonly group: string; readonly open: boolean; readonly to?: number; readonly at: ScheduleWhen };
   /** A crew or passenger action: `who` does `do` from `at` until `until`, optionally at a place on the route. */
   readonly action?: { readonly who: string; readonly do: string; readonly at: ScheduleWhen; readonly until?: ScheduleWhen; readonly where?: SchedulePosition };
   /** A damage trigger: `what` (a damage intent of the asset) at `at`, its `cause` and place. */
@@ -80,7 +83,7 @@ export type ScheduleEvent =
   | { readonly kind: 'speed'; readonly time: number; readonly name: string | null; readonly to: number; readonly over: number }
   | { readonly kind: 'arrive'; readonly time: number; readonly name: string | null; readonly distance: number }
   | { readonly kind: 'depart'; readonly time: number; readonly name: string | null; readonly speed: number }
-  | { readonly kind: 'intent'; readonly time: number; readonly name: string | null; readonly group: string; readonly open: boolean }
+  | { readonly kind: 'intent'; readonly time: number; readonly name: string | null; readonly group: string; readonly open: boolean; readonly to: number }
   | {
       readonly kind: 'action';
       readonly time: number;
@@ -92,9 +95,14 @@ export type ScheduleEvent =
     }
   | { readonly kind: 'damage'; readonly time: number; readonly name: string | null; readonly what: string; readonly cause: string | null; readonly where: number | null };
 
-/** An intent group's state at a time: open or closed, since when (-Infinity if never changed) and how many changes so far. */
+/**
+ * An intent group's state at a time: open or closed, how far open it is ordered (`to`, 0 to 1: 1 when fully open, 0 when
+ * closed), since when (-Infinity if never changed) and how many changes so far. A joint runtime drives the group's joints
+ * toward `to` at their own travel speed (the joints lane's `JointActuator` reads any source with this shape).
+ */
 export interface IntentState {
   readonly open: boolean;
+  readonly to: number;
   readonly since: number;
   readonly changes: number;
 }
@@ -142,7 +150,7 @@ const PAYLOAD_KEYS: Record<(typeof VERBS)[number], readonly string[]> = {
   speed: ['to', 'at', 'over'],
   stop: ['at', 'dwell', 'over'],
   depart: ['speed', 'at', 'over'],
-  intent: ['group', 'open', 'at'],
+  intent: ['group', 'open', 'to', 'at'],
   action: ['who', 'do', 'at', 'until', 'where'],
   damage: ['what', 'at', 'cause', 'where'],
 };
@@ -233,17 +241,19 @@ export class Schedule implements VehicleStateSource {
   intent(group: string, time: number): IntentState {
     if (!finite(time)) throw new RangeError('Invalid schedule time; pass finite seconds');
     let open = false,
+      to = 0,
       since = -Infinity,
       changes = 0;
     for (const e of this.timeline) {
       if (e.time > time) break;
       if (e.kind === 'intent' && e.group === group) {
         open = e.open;
+        to = e.to;
         since = e.time;
         changes++;
       }
     }
-    return { open, since, changes };
+    return { open, to, since, changes };
   }
   /** The events with `from <= time < to`, in time order: for one-shots such as a door's sound or a damage's burst. */
   events(from: number, to: number): ScheduleEvent[] {
@@ -479,9 +489,12 @@ export function readSchedule(json: unknown, route: Route): Schedule {
       const i = entry.intent!;
       if (typeof i.group !== 'string' || !i.group) throw refuse(where, 'an intent names its group.');
       if (typeof i.open !== 'boolean') throw refuse(where, '"open" is true or false.');
+      const to = i.to ?? (i.open ? 1 : 0);
+      if (!(finite(to) && to >= 0 && to <= 1)) throw refuse(where, '"to" is how far open, 0 to 1.');
+      if (i.open ? to === 0 : to !== 0) throw refuse(where, i.open ? 'an opening goes "to" above 0; close the group instead.' : 'a closing goes "to" 0.');
       const time = eventWhen(i.at, run, where);
       named(name, time, where);
-      events.push({ kind: 'intent', time, name, group: i.group, open: i.open, order });
+      events.push({ kind: 'intent', time, name, group: i.group, open: i.open, to, order });
     } else if (verb === 'action') {
       const a = entry.action!;
       if (typeof a.who !== 'string' || !a.who || typeof a.do !== 'string' || !a.do) throw refuse(where, 'an action names "who" and what they "do".');

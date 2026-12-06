@@ -5,10 +5,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { railTrack, readRailSchedule } from '@margoengine/physics/rail';
+import { importGeoJSON } from '@margoengine/road/geojson';
 import {
   MARGO_SCHEDULE_SCHEMA,
   SCHEDULE_LIMITS,
   fromRailSchedule,
+  networkPath,
+  networkRoute,
   pathRoute,
   railRoute,
   readSchedule,
@@ -78,7 +81,8 @@ test('a schedule stops exactly at its mark within the limits, dwells, departs an
   near(leave.time, arrive.time + 30, 1e-9, 'departs after the dwell');
   // Intents: closed before, open from arrival + 2 s, closed 3 s before leaving.
   assert.equal(s.intent('doors-left', arrive.time + 1).open, false);
-  assert.deepEqual(s.intent('doors-left', arrive.time + 2), { open: true, since: arrive.time + 2, changes: 1 });
+  assert.deepEqual(s.intent('doors-left', arrive.time + 2), { open: true, to: 1, since: arrive.time + 2, changes: 1 });
+  assert.deepEqual(s.intent('never', 1e6), { open: false, to: 0, since: -Infinity, changes: 0 });
   assert.equal(s.intent('doors-left', leave.time - 2).open, false);
   assert.deepEqual(s.groups, ['doors-left']);
   assert.deepEqual(s.actions(leave.time - 1).map((a) => a.who), ['guard']);
@@ -117,6 +121,10 @@ test('the schedule refuses what it cannot run, the entry named (fail closed)', (
     [base([go, { depart: { speed: 4, at: 3 } }]), /under way; stop before/],
     [base([go, { speed: { to: 0, at: 1 } }, { speed: { to: 5, at: 2 } }]), /starts before the one before ends/],
     [base([go, { intent: { group: 'door', at: 1 } }]), /"open" is true or false/],
+    [base([go, { intent: { group: 'window', open: true, to: 1.5, at: 1 } }]), /"to" is how far open, 0 to 1/],
+    [base([go, { intent: { group: 'window', open: true, to: 0, at: 1 } }]), /close the group instead/],
+    [base([go, { intent: { group: 'window', open: false, to: 0.3, at: 1 } }]), /a closing goes "to" 0/],
+    [base([go, { intent: { group: 'window', open: true, at: 1, over: 4 } }]), /unknown key "over"/],
     [base([go, { speed: { to: 1, at: 1 }, stop: { at: 9 } }]), /exactly one of/],
     [base([go, { stop: { at: { chainage: 300 } } }]), /chainage needs a rail route/],
     [base([go, { damage: { what: 'hull', at: { passes: -50 } } }]), /never passes/],
@@ -192,4 +200,99 @@ test('the JSON Schema names every verb and file key the reader takes', () => {
   assert.deepEqual(entry.oneOf.map((o) => o.required[0]).sort(), ['action', 'change', 'damage', 'depart', 'intent', 'speed', 'start', 'stop']);
   assert.deepEqual(Object.keys(MARGO_SCHEDULE_SCHEMA.properties).sort(), ['entries', 'format', 'limits', 'marks', 'reference', 'vehicle', 'version']);
   assert.doesNotThrow(() => JSON.parse(JSON.stringify(MARGO_SCHEDULE_SCHEMA)));
+});
+
+test('an intent opens partly: `to` is how far open, the state gives it, and closing returns it to 0', () => {
+  const s = readSchedule(
+    {
+      format: 'margo-schedule',
+      version: 1,
+      reference: 'front',
+      entries: [
+        { start: { time: 0, at: 0, speed: 0 } },
+        { intent: { group: 'window-3', open: true, to: 0.4, at: 10 } },
+        { intent: { group: 'window-3', open: true, at: 20 } },
+        { intent: { group: 'window-3', open: false, at: 30 } },
+      ],
+    },
+    straight,
+  );
+  assert.deepEqual(s.intent('window-3', 5), { open: false, to: 0, since: -Infinity, changes: 0 });
+  assert.deepEqual(s.intent('window-3', 12), { open: true, to: 0.4, since: 10, changes: 1 });
+  assert.deepEqual(s.intent('window-3', 25), { open: true, to: 1, since: 20, changes: 2 });
+  assert.deepEqual(s.intent('window-3', 31), { open: false, to: 0, since: 30, changes: 3 });
+  assert.deepEqual(s.events(0, 100).filter((e) => e.kind === 'intent').map((e) => e.to), [0.4, 1, 0]);
+});
+
+test('a network route: the shortest way through a graph, one-way roads kept, via places, and refusals', () => {
+  // A square block, 100 m sides, with a long detour; the east side (1 -> 2) is one-way northward.
+  const network = {
+    nodes: [
+      [0, 0, 0],
+      [100, 0, 0],
+      [100, 0, 100],
+      [0, 0, 100],
+      [50, 0, -300],
+    ],
+    roads: [
+      { from: 0, to: 1 },
+      { from: 1, to: 2, direction: 'forward' },
+      { from: 2, to: 3 },
+      { from: 3, to: 0 },
+      { from: 0, to: 4 },
+      { from: 4, to: 1 },
+    ],
+  };
+  const path = networkPath(network, 0, 2);
+  assert.ok([[0, 1, 2], [0, 3, 2]].some((n) => n.join() === path.nodes.join()), path.nodes.join());
+  near(path.length, 200, 1e-9, 'two sides');
+  // Against the one-way: 2 -> 1 goes round by 3, 0 (300 m), not down the east side.
+  assert.deepEqual(networkPath(network, 2, 1).nodes, [2, 3, 0, 1]);
+  assert.deepEqual(networkPath(network, 2, 1, { anyDirection: true }).nodes, [2, 1]);
+  // Via a far place, and from a world point (its nearest node).
+  assert.deepEqual(networkPath(network, [1, 0, 2], 1, { via: [4] }).nodes, [0, 4, 1]);
+  const route = networkRoute(network, 0, 2, { radius: 10, via: [1] });
+  assert.equal(route.kind, 'road');
+  assert.deepEqual(route.nodes, [0, 1, 2]);
+  near(route.length, 180 + (Math.PI / 2) * 10, 1e-9, 'rounded corner');
+  const s = readSchedule({ format: 'margo-schedule', version: 1, reference: 'front axle', entries: [{ start: { time: 0, at: 0, speed: 5 } }] }, route);
+  near(s.state(10).frame.position[0], 50, 1e-9, 'runs on the road');
+  assert.throws(() => networkPath({ nodes: network.nodes, roads: [{ from: 0, to: 1, direction: 'reverse' }] }, 0, 1), /no way from node 0 to node 1 keeping one-way roads/);
+  assert.throws(() => networkPath(network, 0, 9), /node 9, not in the network/);
+  assert.throws(() => networkPath({ nodes: network.nodes, roads: [{ from: 0, to: 7 }] }, 0, 1), /road 0 joins nodes that are not in the network/);
+  assert.throws(() => networkPath(network, 0, 0), /one place/);
+});
+
+test('a GeoJSON road through @margoengine/road importGeoJSON becomes a route a schedule stops on', () => {
+  // Three streets in local metres; Back Street is the long way round (a custom projection); Main Street is one-way eastward.
+  const doc = {
+    type: 'FeatureCollection',
+    features: [
+      { type: 'Feature', id: 'main', properties: { highway: 'residential', oneway: 'yes' }, geometry: { type: 'LineString', coordinates: [[0, 0], [300, 0], [600, 0]] } },
+      { type: 'Feature', id: 'mill', properties: { highway: 'residential' }, geometry: { type: 'LineString', coordinates: [[600, 0], [600, 400]] } },
+      { type: 'Feature', id: 'back', properties: { highway: 'residential' }, geometry: { type: 'LineString', coordinates: [[0, 0], [-100, 0], [-100, 400], [600, 400]] } },
+    ],
+  };
+  const network = importGeoJSON(doc, { project: ([x, z]) => [x, 0, z] });
+  const route = networkRoute(network, [0, 0, 0], [600, 0, 400], { radius: 20 });
+  // East along Main Street (one-way, the short way), then up Mill Lane: 1000 m less the corner's cut.
+  near(route.length, 1000 - 40 + Math.PI * 10, 1e-6, 'Main Street and Mill Lane');
+  // Back the other way the one-way sends it the long way, by Back Street (1200 m).
+  const back = networkPath(network, [600, 0, 400], [0, 0, 0]);
+  near(back.length, 1200, 1e-6, 'Back Street');
+  assert.ok(back.points.every((p) => !(p[2] === 0 && p[0] > 0)), 'never down Main Street against its one-way');
+  const s = readSchedule(
+    {
+      format: 'margo-schedule',
+      version: 1,
+      reference: 'the bus front',
+      marks: { mill: { nearest: [600, 0, 200] } },
+      entries: [{ start: { time: 0, at: 0, speed: 10 } }, { stop: { at: { mark: 'mill' }, dwell: 20 } }],
+    },
+    route,
+  );
+  const stand = s.state(200);
+  assert.equal(stand.stopped, true);
+  near(stand.frame.position[0], 600, 1e-6, 'at the Mill Lane stop, x');
+  near(stand.frame.position[2], 200, 1e-6, 'at the Mill Lane stop, z');
 });

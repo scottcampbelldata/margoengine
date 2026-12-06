@@ -45,7 +45,7 @@ const VERB_SCHEMAS = {
   speed: verb({ to: finite, at: W, over }, ['to', 'at']),
   stop: verb({ at: P, dwell: { type: 'number', minimum: 0 }, over }, ['at']),
   depart: verb({ speed: finite, at: W, over }, ['speed']),
-  intent: verb({ group: name, open: { type: 'boolean' }, at: W }, ['group', 'open', 'at']),
+  intent: verb({ group: name, open: { type: 'boolean' }, to: { type: 'number', minimum: 0, maximum: 1 }, at: W }, ['group', 'open', 'at']),
   action: verb({ who: name, do: name, at: W, until: W, where: P }, ['who', 'do', 'at']),
   damage: verb({ what: name, at: W, cause: { type: 'string' }, where: P }, ['what', 'at']),
 };

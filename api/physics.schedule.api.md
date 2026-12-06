@@ -5,6 +5,7 @@
 ```ts
 export interface IntentState {
     readonly open: boolean;
+    readonly to: number;
     readonly since: number;
     readonly changes: number;
 }
@@ -14,6 +15,21 @@ export type JSONSchema = {
 };
 
 export const MARGO_SCHEDULE_SCHEMA: JSONSchema;
+
+export interface NetworkPath {
+    readonly nodes: readonly number[];
+    readonly points: readonly (readonly [number, number, number])[];
+    readonly length: number;
+}
+
+export type NetworkPlace = number | readonly [number, number, number];
+
+export interface NetworkRouteOptions {
+    readonly via?: readonly NetworkPlace[];
+    readonly anyDirection?: boolean;
+    readonly kind?: string;
+    readonly radius?: number;
+}
 
 export interface PathRouteOptions {
     readonly kind?: string;
@@ -35,6 +51,18 @@ export interface RouteFrame {
     readonly forward: Float64Array;
     readonly up: Float64Array;
     readonly right: Float64Array;
+}
+
+export interface RouteNetwork {
+    readonly nodes: readonly (readonly number[])[];
+    readonly roads: readonly RouteNetworkEdge[];
+}
+
+export interface RouteNetworkEdge {
+    readonly from: number;
+    readonly to: number;
+    readonly direction?: 'both' | 'forward' | 'reverse';
+    readonly points?: readonly (readonly number[])[];
 }
 
 export const SCHEDULE_LIMITS: Readonly<{
@@ -103,6 +131,7 @@ export interface ScheduleEntryJSON {
     readonly intent?: {
         readonly group: string;
         readonly open: boolean;
+        readonly to?: number;
         readonly at: ScheduleWhen;
     };
     readonly action?: {
@@ -148,6 +177,7 @@ export type ScheduleEvent = {
     readonly name: string | null;
     readonly group: string;
     readonly open: boolean;
+    readonly to: number;
 } | {
     readonly kind: 'action';
     readonly time: number;
@@ -274,6 +304,12 @@ export interface VehicleStateSource {
 }
 
 export function fromRailSchedule(json: RailScheduleJSON): ScheduleJSON;
+
+export function networkPath(network: RouteNetwork, from: NetworkPlace, to: NetworkPlace, options?: NetworkRouteOptions): NetworkPath;
+
+export function networkRoute(network: RouteNetwork, from: NetworkPlace, to: NetworkPlace, options?: NetworkRouteOptions): Route & {
+    readonly nodes: readonly number[];
+};
 
 export function pathRoute(points: readonly (readonly number[])[], options?: PathRouteOptions): Route;
 

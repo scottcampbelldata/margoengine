@@ -1580,6 +1580,8 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 - `shipState` measures a ship's distance as her midship's nearest point on the route and her acceleration over her last
   step; a laker's autopilot (ShipSolver's reference model) turns slowly, about 0.004 rad in the first 60 s for a 30 m
   offset with a 300 m lookahead.
+- `networkRoute` costs an edge by its length only (no speed limits, turns or traffic) and, between equally short ways,
+  takes the one Dijkstra settles first; give `via` places to pick one. A world point snaps to its nearest node in plan.
 - No flight path yet; it is built with the first aircraft (docs/vehicle-library.md).
 
 ## Scatter contact check (`@margoengine/scatter/contact-check`, 2026-12-05)

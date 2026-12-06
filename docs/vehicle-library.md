@@ -101,7 +101,7 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
 
 | Item | On main | Gap |
 | --- | --- | --- |
-| 4 Route, schedule, state | `physics/schedule` (2026-12-06): `railRoute`, `pathRoute`, `seaLane`; the `margo-schedule` file (`readSchedule`, `MARGO_SCHEDULE_SCHEMA`, `fromRailSchedule`); the one state (`Schedule.state`, `intent`, `events`, `actions`, `damage`; `shipState` for a ship); `ShipRide` ships take `route` (steerTrack) and `schedule` (telegraph). Also `@margoengine/splines`, `@margoengine/road` graphs, `importGeoJSON`, `importOSM`, `RoadDriver`; `physics/rail` `RailTrack`, `RailRun`, `RailTimetable` | no flight path (built with aircraft); no road-graph or GeoJSON adapter beyond `pathRoute` of a path's points; `RailSolver` and `cinematic/rail` do not yet take a `Schedule`'s events (doors) |
+| 4 Route, schedule, state | `physics/schedule` (2026-12-06): `railRoute`, `pathRoute`, `seaLane`, `networkRoute` (road graphs, GeoJSON and OSM through `@margoengine/road/geojson`); the `margo-schedule` file (`readSchedule`, `MARGO_SCHEDULE_SCHEMA`, `fromRailSchedule`); the one state (`Schedule.state`, `intent`, `events`, `actions`, `damage`; `shipState` for a ship); `ShipRide` ships take `route` (steerTrack) and `schedule` (telegraph). Also `@margoengine/splines`, `@margoengine/road` graphs, `importGeoJSON`, `importOSM`, `RoadDriver`; `physics/rail` `RailTrack`, `RailRun`, `RailTimetable` | no flight path (built with aircraft); road speed limits from OSM `maxspeed` not yet read into a schedule; `RailSolver` and `cinematic/rail` do not yet take a `Schedule`'s events (doors) |
 | 5 Damage | `fracture`/`breakable`, `structure`, `explosions`, `crush`, `hull-girder`, `crater` | no damage tags in margo-tags or FORMAT.md, no pre-damaged swap |
 | 6 Trains | `cinematic/rail` `RailConsist`, `RailVehiclePose`; `physics/rail` `RailSolver` | the two rail states are not linked (one source of truth: `RailSolver` must be the authority `cinematic/rail` poses from); no glTF nodes, doors, interiors or riders |
 | 7 Ships | `physics/ship` `ShipSolver`, MMG, `ship-ride` `ShipRide` + `readHull`, `seakeeping` `Flooding` + `splitHull`, `hull-girder` | `ShipRide` has no route and is not coupled to `Flooding`, `HullGirderSolver` or `splitHull`; sinking is a Blender bake |
@@ -325,7 +325,7 @@ asset untouched:
   `readSchedule` (JSON Schema: `MARGO_SCHEDULE_SCHEMA`, draft 2020-12):
   `{ "format": "margo-schedule", "version": 1, "reference", "vehicle"?, "limits"?: { "accel", "decel", "jerk" }, "marks"?: { name: { "at" } | { "nearest": [x, y, z] } | { "chainage" } }, "entries": [ { "name"?, "note"?, "film"?, <one verb> } ] }`.
   Verbs: `start { time, at, speed }` (a later start is a new run), `change { at, over, by }`, `speed { to, at, over? }`,
-  `stop { at, dwell?, over? }`, `depart { speed, at?, over? }`, `intent { group, open, at }`,
+  `stop { at, dwell?, over? }`, `depart { speed, at?, over? }`, `intent { group, open, to?, at }`,
   `action { who, do, at, until?, where? }`, `damage { what, at, cause?, where? }`. A time is seconds,
   `{ "after": name, "plus"? }` or `{ "passes": place, "plus"? }`; a place is metres along the route, `{ "mark", "plus"? }`
   or `{ "chainage": metres | { "mark", "plus"? } }` on a rail route. Untimed changes take the shortest smoothstep within
@@ -333,10 +333,12 @@ asset untouched:
   brakes so its distance v T / 2 ends exactly at the place. The motion is the rail system's `RailTimetable`, so
   `fromRailSchedule` turns a `margo-rail-schedule` into this format with the same numbers (Last Train's timetable: 0 m and
   0 m/s at every 0.37 s, `packages/physics/tests/coupling/schedule.test.js`).
-- How a schedule opens an intent group (agreed with the joints lane through the dev coordinator, 2026-12-06): an
-  `intent` entry names the asset's intent group as a plain string; `intent(group, t)` gives `{ open, since, changes }`
-  and `events(from, to)` the one-shots. The joints runtime reads that and drives each joint's travel from the asset's
-  own joint data; a schedule never carries joint angles or travel.
+- How a schedule opens an intent group (the dev coordinator's ruling, 2026-12-06, merging the schedule and joints
+  lanes' proposals): an `intent` entry names the asset's intent group as a plain string, with an optional `to`, how far
+  open (0 to 1, for a window lowered part way); `intent(group, t)` gives `{ open, to, since, changes }` (`to` 1 when
+  open by default, 0 when closed) and `events(from, to)` the one-shots for sound and effects. The joints lane's
+  `JointActuator(rig, source, { groups })` reads any source with `intent(group, t)` and drives each joint's travel from
+  the asset's own joint data; a schedule never carries a duration, speed, angle or travel.
 - Consist by query, no code:
   `[{ "find": { "kind": "locomotive", "power": "steam", "era": [1935, 1945], "region": "US" }, "count": 2 }, { "kind": "coach", "count": 7 }, "sleeper", "dining", "caboose"]`,
   each entry with an optional skin. `loadTrain` resolves it, joins couplers (failing closed on incompatible coupler

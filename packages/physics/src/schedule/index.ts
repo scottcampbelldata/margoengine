@@ -5,3 +5,4 @@ export * from './route.js';
 export * from './schedule.js';
 export * from './schema.js';
 export * from './ship.js';
+export * from './network.js';

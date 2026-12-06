@@ -71,7 +71,7 @@ export function shipState(ride: ShipRideSource, options: ShipStateOptions = {}):
       return out;
     },
     intent(group: string, time: number): IntentState {
-      return schedule ? schedule.intent(group, time) : { open: false, since: -Infinity, changes: 0 };
+      return schedule ? schedule.intent(group, time) : { open: false, to: 0, since: -Infinity, changes: 0 };
     },
     events(from: number, to: number): ScheduleEvent[] {
       return schedule ? schedule.events(from, to) : [];

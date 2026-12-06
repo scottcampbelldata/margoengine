@@ -13890,14 +13890,18 @@ schedule, as data.
 - Routes: `railRoute(track)` (a `RailTrack`, its distances and chainage unchanged), `pathRoute(points, { radius })`
   (straight legs with each corner rounded by a circular arc tangent to both, for a road, a path or a road graph's
   route) and `seaLane({ waypoints, radius, width, depth, legs })` (legs with width, least depth and speed limit,
-  `track()` for a ship's autopilot and `check({ draught, beam })` for her keel and beam). Each gives `length`,
-  `at(distance)` (position, forward, up, right), `nearest(point)` and `key()`.
+  `track()` for a ship's autopilot and `check({ draught, beam })` for her keel and beam). `networkRoute(network, from,
+  to, { via, radius })` takes the shortest way through a road network, one-way roads kept (Dijkstra 1959): the
+  `RoadNetwork` that `@margoengine/road/geojson` `importGeoJSON` and `importOSM` give, or any `{ nodes, roads }`; places
+  are node indices or world points (`networkPath` gives the nodes and points alone, for a sea lane's waypoints). Each
+  route gives `length`, `at(distance)` (position, forward, up, right), `nearest(point)` and `key()`.
 - The schedule (`readSchedule(json, route)`): entries, each one verb. `start` (time, place, speed; a later start is a
   new run), `speed` (ease to a speed at a time or as a place is passed), `stop` (brake to a stand exactly at a place,
   `dwell` seconds there), `depart`, `change` (a raw speed change), `intent` (open or close an intent group of the
   asset: doors, hatches, ramps), `action` (crew and passengers: who does what, from when until when, where) and
   `damage` (a damage intent of the asset, its cause and place). Times are seconds, `{ after: name, plus }` or
-  `{ passes: place, plus }`; places are metres, `{ mark, plus }` or (rail) `{ chainage }`. Untimed changes take the
+  `{ passes: place, plus }`. An `intent` may carry `to`, how far open (0 to 1, default 1 when opening: a window
+  lowered part way); how fast it travels is the asset's joint data, never the schedule's. Places are metres, `{ mark, plus }` or (rail) `{ chainage }`. Untimed changes take the
   shortest span the file's `limits` allow (default `SCHEDULE_LIMITS`: 1 m/s^2 either way and 1.5 m/s^3 jerk, Powell
   and Palacin 2015); a timed change past them, a stop too near to brake for, a depart while under way, an unknown key,
   mark or name, and two runs at one start refuse the file with a `state` MargoError naming the entry.
@@ -13905,12 +13909,13 @@ schedule, as data.
 - The motion is the rail system's own `RailTimetable` (`schedule.timetable`, which `RailSolver` takes as is), so
   `fromRailSchedule(json)` turns a `margo-rail-schedule` file into a `margo-schedule` with the very same numbers.
 - The state: `schedule.state(t)` (distance, speed, acceleration, the route frame, the run, whether it stands),
-  `intent(group, t)` (open, since, changes), `events(from, to)` for one-shots, `actions(t)` and `damage(t)`. A ship's
+  `intent(group, t)` (`{ open, to, since, changes }`, what a joint runtime reads), `events(from, to)` for one-shots, `actions(t)` and `damage(t)`. A ship's
   state comes from her physics instead: `shipState(ride, { schedule })` reads a `ShipRide` whose ship has
   `route: lane` (her autopilot follows its waypoints by `steerTrack`) and `schedule` (her telegraph takes its speeds).
 
 ```ts
-import { pathRoute, readSchedule, seaLane } from '@margoengine/physics/schedule';
+import { networkRoute, pathRoute, readSchedule, seaLane } from '@margoengine/physics/schedule';
+import { importGeoJSON } from '@margoengine/road/geojson';
 
 // A made-up tram line: 1.2 km with one bend, a halt at 600 m.
 const line = pathRoute(
@@ -13932,6 +13937,7 @@ const tram = readSchedule(
       { depart: { speed: 12, at: 2 } },
       { name: 'halt', stop: { at: { mark: 'halt' }, dwell: 25 } },
       { intent: { group: 'doors-right', open: true, at: { after: 'halt', plus: 1 } } },
+      { intent: { group: 'window-2', open: true, to: 0.4, at: { after: 'halt' } } },
       { intent: { group: 'doors-right', open: false, at: { after: 'leave', plus: -4 } } },
       { action: { who: 'passenger', do: 'board', at: { after: 'halt', plus: 3 }, until: { after: 'leave', plus: -5 } } },
       { name: 'leave', depart: { speed: 10 } },
@@ -13943,7 +13949,22 @@ const tram = readSchedule(
 const halt = tram.timeline.find((e) => e.kind === 'arrive')!;
 const now = tram.state(halt.time + 10); // the one state every consumer reads
 console.log(now.stopped, Math.round(now.distance), tram.intent('doors-right', halt.time + 10).open); // true 600 true
-console.log(tram.events(0, 200).map((e) => e.kind).join(' ')); // start depart arrive intent action intent depart damage
+console.log(tram.intent('window-2', halt.time + 10).to); // 0.4
+console.log(tram.events(0, 200).map((e) => e.kind).join(' ')); // start depart arrive intent intent action intent depart damage
+
+// A made-up GeoJSON street map: the bus takes the shortest way, keeping Main Street's one-way.
+const streets = importGeoJSON(
+  {
+    type: 'FeatureCollection',
+    features: [
+      { type: 'Feature', properties: { highway: 'residential', oneway: 'yes' }, geometry: { type: 'LineString', coordinates: [[0, 0], [600, 0]] } },
+      { type: 'Feature', properties: { highway: 'residential' }, geometry: { type: 'LineString', coordinates: [[600, 0], [600, 400]] } },
+    ],
+  },
+  { project: ([x, z]) => [x, 0, z] }, // local metres here; WGS84 longitude and latitude by default
+);
+const bus = networkRoute(streets, [0, 0, 0], [600, 0, 400], { radius: 15 });
+console.log(Math.round(bus.length), bus.nodes); // 994 [ 0, 1, 2 ]
 
 // A made-up sea lane round a headland: give a ShipRide ship `route: lane` and `schedule` to sail it.
 const lane = seaLane({ waypoints: [[0, 0], [4000, 0], [4000, 3000]], radius: 600, width: 800, legs: [{ depth: 12 }, { depth: 7.5, speedLimit: 4 }] });
