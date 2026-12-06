@@ -728,17 +728,26 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   preliminary run on an earlier version of it cracked 62 percent of the faces at D (K 56) by 0.8 s after the charge, so
   the category check may yet find the blast loading too destructive at the far categories.
 
-### Open 2026-11-30: storm-light draws white from dusk on: its cloud deck and weather are overbright on a lux-scale night (KB-SKY-STORMWHITE1, sky volumetric clouds and weather; found by lane A)
+### Fixed 2026-12-06: storm-light drew white from dusk on: its cloud deck drew the moon and the flash in engine units on a lux-scale night (KB-SKY-STORMWHITE1, sky volumetric clouds; found by lane A)
 
 - **Repro:** `node tools/shot/cli.mjs tools/shot/shots/storm-light-hours.json --stills --hour 21` (any hour from
   18.6 h, the page's whole 20.1 to 22.5 h range): mean luma 0.97, a white frame; at 12 h 0.39. In the live page at
   21 h (`stormLight` on the window, frames read with a screenshot): 0.954 as built, 0.956 with the `VolumetricFog`
   disposed, 0.428 with the `VolumetricClouds` deck disposed too, 0.106 with the `Weather` disposed too.
-- **Cause (traced, not fixed):** the page took `lighting.intensity: 'auto'` (KB-SKY-AUTOSCALE1), so from dusk the
-  scene is on the lux scale (`Sky.intensity` 1.084e5 against 3 by day) under a fixed tonemap exposure. The deck and
-  the weather's rain and lightning still draw something in day units on that scale, as the cloud sheet's floor did
-  (KB-SKY-CLOUDFLOOR1). Which terms: still to find in `VolumetricClouds` (its sky light and ambient) and `Weather`
-  (precipitation brightness, lightning).
+- **Cause:** the page took `lighting.intensity: 'auto'` (KB-SKY-AUTOSCALE1), so from dusk the scene is on the lux
+  scale (`Sky.intensity` 1.084e5 against 3 by day, `pictureScale` 15,690 against 0.434). `VolumetricClouds` drew the
+  moon's light on itself with `Sky.lights[1]`'s strength and its lightning flash with the flash's candela, both engine
+  units, inside the march, whose light is in the sky's units and is drawn times the sky's `pictureScale`. That matched
+  near a scale of 1 only: on the lux scale the moonlit deck drew about 30,000 times too bright (1.885 x
+  `pictureScale`). Its scene light already took the moon into the sky's units. With the lightning held off, the live
+  page at 21 h read 0.959 with the fog and the weather disposed and 0.105 with the deck disposed too, so the deck was
+  the whole of it; the rain's brightness and the flash overlay moved the frame by under 0.003.
+- **Fix:** the deck takes the moon's and the flash's strength into the sky's units over `pictureScale`, as the sky's own
+  cloud sheet takes its moon (`values[31]`), and its scene light takes the picture scale back out, so the scene's moon is
+  unchanged. Live page (lightning held off): 12 h 0.382, 18.6 h 0.184, 20.2 h 0.144, 21 h 0.145, 22.5 h 0.145, a dark
+  storm with the moon in a rift; was 0.95 from 18.6 h. Regression: `packages/sky/test/volumetric-clouds.test.js` (the
+  deck's moon and flash are in the sky's units at a night's lux scale). Weak spot: the deck shows little form away
+  from the moon at 21 h.
 
 ### Open 2026-11-30: the-night-city's moonless ground at 23 h is its page's hand night floor, brighter than its moon (KB-SKY-CITYFLOOR1, sky; found by lane A)
 

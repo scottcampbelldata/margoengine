@@ -115,7 +115,9 @@ test('the deck lights the scene once: a light-only map, and the sun and moon onl
   // Under dimLight the engine sun and moon carry only the beam the deck passes (cloudDeckBeam), so the map takes what
   // the deck scatters of them, matched as without dimLight; leaving it out drew an overcast's shadows black.
   assert.ok(Math.abs(v[61] - 1) < 1e-6, 'dimLight: the deck scatters the sun into the map');
-  assert.ok(Math.abs(v[62] - Math.fround(0.55 / (0.15 * 2))) < 1e-6, 'dimLight: and the moon');
+  // The moon (v[47]) rides in sky units at the picture's scale (KB-SKY-STORMWHITE1), so v[62] takes the picture's
+  // scale back out: the scene's moon v[47] v[62] is the engine moon over 4 pi 0.15 over lightScale, as before.
+  assert.ok(Math.abs(v[62] - Math.fround(sky.pictureScale * (0.55 / (0.15 * 2)))) < 1e-6, 'dimLight: and the moon');
   assert.ok(
     Math.abs(v[63] - 0.2 * cloudDeckTransmittance(layerOf(clouds.options), sky.sun[1])) < 1e-6,
     'albedo x share',
@@ -130,7 +132,7 @@ test('the deck lights the scene once: a light-only map, and the sun and moon onl
   assert.ok(Math.abs(sky.lightScale - 2 / (4 * Math.PI * 0.55)) < 1e-9, 'the sky scale');
   assert.ok(Math.abs(v[61] - 1) < 1e-6, 'the sun matched to the engine light, in sky units');
   assert.ok(
-    Math.abs(v[62] - Math.fround(0.55 / (0.15 * 2))) < 1e-6,
+    Math.abs(v[62] - Math.fround(sky.pictureScale * (0.55 / (0.15 * 2)))) < 1e-6,
     'the moon matched to the engine moon, in sky units',
   );
   assert.ok(Math.abs(v[63] - 0.8 * cloudDeckTransmittance(layerOf(clouds.options), sky.sun[1])) < 1e-6);
@@ -139,6 +141,36 @@ test('the deck lights the scene once: a light-only map, and the sun and moon onl
   clouds.dispose();
   assert.equal(sky.environmentLayer, undefined);
   assert.equal(sky.environmentLightLayer, undefined, 'dispose takes the light map back');
+  sky.dispose();
+});
+
+// KB-SKY-STORMWHITE1 (2026-11-30): the deck drew its moonlight and its lightning flash with their engine-unit strengths
+// (Sky.lights[1], the flash's candela) in its own sky units, which the picture then took by Sky.pictureScale. That held
+// near a scale of 1; on an 'auto' sky at night (the lux scale, pictureScale about 15,700) the moonlit deck drew about
+// 30,000 times too bright and storm-light read white from dusk on. Both now take 1 / pictureScale, as the sky's own
+// cloud sheet takes its moon, and the scene's light of the moon stays the engine moon over 4 pi 0.15 over lightScale.
+test("the deck's moon and flash are in the sky's units at a night's lux scale", () => {
+  const h = tracedGPU();
+  h.engine.lighting = { direction: new Float32Array(4), radiance: new Float32Array([1, 1, 1, 0.15]) };
+  const sky = new Sky({
+      hours: 23,
+      timeScale: 0,
+      night: { moonDirection: [-0.3, 0.5, -1], moonPhase: 0.7 },
+      lighting: { intensity: 'auto', moon: {} },
+    }),
+    clouds = new VolumetricClouds({ sky, weather: { cloud: 1 }, flash: { position: [0, 2000, 0], intensity: 2e6 } });
+  h.engine.use(sky);
+  h.engine.use(clouds);
+  frame(h, sky, clouds);
+  const v = clouds['values'],
+    moon = sky.lights[1].direction[3],
+    near = (a, b, what) => assert.ok(Math.abs(a / b - 1) < 1e-5, `${what}: ${a} against ${b}`);
+  assert.ok(sky.pictureScale > 1000, `the night is on the lux scale (pictureScale ${sky.pictureScale})`);
+  assert.ok(moon > 0, 'the moon lights the night');
+  near(v[47], moon / sky.pictureScale, "the drawn moon in the sky's units");
+  near(v[55], 2e6 / sky.pictureScale, "the flash in the sky's units");
+  near(v[47] * v[62], moon / (4 * Math.PI * 0.15) / sky.lightScale, "the scene's moon as before");
+  clouds.dispose();
   sky.dispose();
 });
 

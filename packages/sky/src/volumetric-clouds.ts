@@ -434,7 +434,10 @@ export interface CloudMist {
 export interface VolumetricCloudFlash {
   /** World position of the flash, usually inside the layer. */
   position: Vec3;
-  /** Brightness, 0 to 1e12; 0 turns it off. */
+  /**
+   * Luminous intensity in the engine's light units, 0 to 1e12 (candela on a sky lit at the lux scale, as
+   * `Weather.cloudFlash` gives it); the deck takes it into the sky's units by the sky's `pictureScale`. 0 turns it off.
+   */
   intensity: number;
   /** Linear RGB, each 0 or more. Default a cool white [0.75, 0.82, 1]. */
   color?: Vec3;
@@ -1731,13 +1734,20 @@ export class VolumetricClouds implements EnginePlugin {
     this.pending = false;
     const temporal = o.temporal === true || (o.temporal !== false && !!this.engine?.hasPlugin('taa'));
     v[41] = temporal ? (((this.frames + this.extra + 1023) % 1024) * 0.6180339887498949) % 1 : 0;
-    const moon = sky?.lights?.[1];
-    for (let i = 0; i < 4; i++) v[44 + i] = moon ? moon.direction[i] : 0;
+    // The moon's and the flash's strength in the sky's units (KB-SKY-STORMWHITE1): lights[1] and the flash are in
+    // engine units, and the deck is drawn at the sky's pictureScale, so each takes 1 / pictureScale as the sky's own
+    // cloud sheet takes its moon (Sky values[31]). They went in unconverted, which matched only near a pictureScale of 1:
+    // on a night at the lux scale (pictureScale about 15,700) the moonlit deck drew about 30,000 times too bright, a
+    // white frame (storm-light from dusk on), and a flash in candela as many times its scene light.
+    const moon = sky?.lights?.[1],
+      picture = sky?.pictureScale || 1;
+    for (let i = 0; i < 3; i++) v[44 + i] = moon ? moon.direction[i] : 0;
+    v[47] = moon ? moon.direction[3] / picture : 0;
     for (let i = 0; i < 3; i++) v[48 + i] = moon ? moon.radiance[i] : 0;
     v[51] = o.stepCap ?? defaults.stepCap;
     const flash = o.flash;
     v.set(flash?.position ?? [0, 0, 0], 52);
-    v[55] = flash?.intensity ?? 0;
+    v[55] = (flash?.intensity ?? 0) / picture;
     v.set(flash?.color ?? [0.75, 0.82, 1], 56);
     v[59] = flash?.radius ?? 200;
     // The deck's light as the scene takes it (Sky.environmentLightLayer): its sun and moon part, what it scatters of
@@ -1752,7 +1762,8 @@ export class VolumetricClouds implements EnginePlugin {
       given = sky?.options.lighting?.intensity,
       intensity = sky?.options.lighting ? (sky.intensity ?? (typeof given === 'number' ? given : 1)) : 0;
     v[61] = !(k > 0) || !(scale > 0) ? 0 : intensity / scale / (4 * Math.PI * k);
-    v[62] = !(scale > 0) ? 0 : 1 / (4 * Math.PI * 0.15) / scale;
+    // The moon (v[47]) is in sky units at the picture's scale: back to engine units, then into the light map's.
+    v[62] = !(scale > 0) ? 0 : picture / (4 * Math.PI * 0.15) / scale;
     // The ground's albedo times the share of the light the deck passes to it (cloudDeckTransmittance at the sun's height).
     v[63] = (o.groundAlbedo ?? defaults.groundAlbedo) * cloudDeckTransmittance(layer, Math.max(v[21], 0.1));
     writeVeil(v, sky);

@@ -515,7 +515,7 @@ over the empty sky.
 | `groundAlbedo` | 0.2 | albedo of the ground under the clouds (fresh snow 0.8, grass 0.25, forest 0.1): it sends the share of the sun and sky the deck passes back up into the base; live (the sky's own `groundAlbedo` feeds only its Bruneton tables) |
 | `sunDirection`, `ambient` | [0.3, 0.6, 0.4]; a clear day's above a dark ground | the light without a sky: `ambient` is the light from above and from below (the ground) |
 | `depth` | active scene capture | optional callback that selects another reversed-Z depth source each frame |
-| `flash` | none | a lightning flash lighting the clouds from inside: `{position, intensity, color?, radius?}` |
+| `flash` | none | a lightning flash lighting the clouds from inside: `{position, intensity, color?, radius?}`, the intensity in the engine's light units (candela on a sky lit at the lux scale, as `Weather.cloudFlash` gives it); the deck takes it and the moon into the sky's units by the sky's `pictureScale` |
 
 **Cloud types from the weather.** `cloudLayerFor(weather)` gives the layer of a weather state, three types blended by
 `cloudTypeWeights(weather)` (they add up to 1): fair-weather cumulus (cover up to half the sky, 1,000 to 2,500 m,
