@@ -45,6 +45,34 @@ export function stillLumaFaults(stills, range) {
     .map(([name, still]) => `${name}: mean luma ${Number(still.luma).toFixed(3)} outside [${low}, ${high}]`);
 }
 
+/**
+ * The drawn-sea guard over a shot's stills (sea-waterline.js, shot.page.seaDepth): the faults, one line each, and the
+ * gate's result. A still whose drawn sea stands under the physics sea at a ship's waterline fails; so does one with no
+ * evidence (no report, or the page gave no depth): a missing check is never a pass. A still with no ship or no
+ * waterline in view is NOT RUN, legitimately, and counts for nothing. The gate is PASS only when some still passed
+ * and none failed, FAIL when any failed, and NOT RUN when no still could be checked: NOT RUN never satisfies it.
+ * @param {Record<string, { seaWaterline?: object }>} stills The manifest's stills.
+ * @returns {{ result: 'PASS' | 'FAIL' | 'NOT RUN', faults: string[] }}
+ */
+export function seaWaterlineGate(stills) {
+  const faults = [];
+  let passed = 0;
+  for (const [name, still] of Object.entries(stills)) {
+    const report = still.seaWaterline;
+    if (!report) faults.push(`${name}: no drawn-sea evidence for this still (the guard did not run)`);
+    else if (report.result === 'FAIL') {
+      const w = report.worst;
+      faults.push(
+        `${name}: the drawn sea stands ${w.below} m under the physics sea at ${w.ship}'s waterline (${w.what} pixel ` +
+          `${w.pixel.join(', ')}, tolerance ${w.tolerance} m; ${report.failed} of ${report.checked} points)`,
+      );
+    } else if (report.result === 'NOT RUN' && /^no scene depth/.test(report.reason))
+      faults.push(`${name}: drawn-sea guard NOT RUN, ${report.reason}`);
+    else if (report.result === 'PASS') passed++;
+  }
+  return { result: faults.length ? 'FAIL' : passed ? 'PASS' : 'NOT RUN', faults };
+}
+
 const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 const describeAdapter = (hardware) =>
   hardware?.webgpu
@@ -129,6 +157,8 @@ export async function shootStills(file, { out, source, look = false, log = conso
         ...(record.camera ? { camera: record.camera } : {}),
         // The GPU work of drawing it (tools/shot/work-count.js): draws, instances, vertices, bound texels.
         ...(record.work ? { work: record.work } : {}),
+        // The drawn sea at each ship's waterline against the physics sea (sea-waterline.js), when the page floats ships.
+        ...(record.seaWaterline ? { seaWaterline: record.seaWaterline } : {}),
       };
     }
     const manifest = {
@@ -147,6 +177,11 @@ export async function shootStills(file, { out, source, look = false, log = conso
     };
     // The guards a still must pass before anyone judges it; the stills stay on disk to look at when one fails.
     const faults = stillLumaFaults(stills, file.shot.stillLuma);
+    if (file.shot.page.seaDepth) {
+      const sea = seaWaterlineGate(stills);
+      manifest.guards = { seaWaterline: sea.result };
+      faults.push(...sea.faults);
+    }
     if (faults.length) manifest.faults = faults;
     if (look) {
       const report = await lookStills(out, work, file, a.frames);

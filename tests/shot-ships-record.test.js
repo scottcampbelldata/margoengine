@@ -93,7 +93,14 @@ test('shot.page.sea and shot.page.ships are dotted page names, and sea never sit
       page: { path: 'a/b.html', engine: 'x.engine', ...page },
     },
   });
-  parseShot(file({ sea: 'fitz.sea', ships: 'fitz.ships' }));
+  parseShot(file({ sea: 'fitz.sea', ships: 'fitz.ships', seaDepth: 'fitz.seaDepth' }));
+  // Ships on open water need the depths the drawn-sea guard reads (tools/shot/sea-waterline.js), or none is checked.
+  assert.throws(() => parseShot(file({ sea: 'fitz.sea', ships: 'fitz.ships' })), /shot\.page\.seaDepth.*required/);
+  assert.throws(() => parseShot(file({ seaDepth: 'fitz.seaDepth' })), /shot\.page\.seaDepth/);
+  assert.throws(
+    () => parseShot(file({ sea: 'fitz.sea', ships: 'fitz.ships', seaDepth: 'x => 0' })),
+    /shot\.page\.seaDepth/,
+  );
   assert.throws(() => parseShot(file({ sea: 'x => 0' })), /shot\.page\.sea/);
   assert.throws(() => parseShot(file({ ships: 4 })), /shot\.page\.ships/);
   assert.throws(() => parseShot(file({ sea: 'fitz.sea', ground: 'fitz.ground' })), /shot\.page\.sea/);

@@ -2614,6 +2614,21 @@ A body with `ccd` set (`BodyDef::ccd`, `set_body_params`) that travels more than
   her ends: 7 m at 3.8 degrees on a 222 m hull (KB-WATER-WAKECRAB1).
 - The wake has no transom flow: a counter lifted clear of the sea by pitch shows dry underneath, as the ride puts it.
 
+## Drawn sea at a ship's waterline (tools/shot, 2026-12-06)
+
+- The drawn-sea guard (`tools/shot/sea-waterline.js`) fails a still where the water drawn at a ship's waterline, or a
+  hull point it leaves showing, stands below the physics sea by more than `f (1 + |grad eta|) + (h^2 / 4) M` at that
+  point: `f` one pixel's world size there (a depth sample stands anywhere in its pixel; Igehy 1999), `|grad eta|` the
+  sea's slope, `h` the drawn sea's vertex spacing (`shot.page.seaDepth` `spacing`) and `M` the sea's largest second
+  difference over `h` there (the linear-interpolation bound on a grid triangle, Waldron 1998). Measured at fz001 frame 0
+  (1920 x 1080, a 2.7 m grid): 0.075 to 0.135 m along her waterline, up to 0.67 m where the sea is seen far past her
+  silhouette; a fault under it cannot show as a pixel. The physics sea there is `page.sea` plus the height the Water's
+  ship wakes add (`seaDepth` `wake`): her wake's drawdown, about 0.26 m along her quarter at fz001, is drawn on purpose.
+- It checks one direction: a sea drawn above the physics sea is not failed here (the keel record of the measure judges
+  her draft). A hull pixel is any opaque pixel inside her Floater hull box widened by 2 m, up to a quarter of her
+  length above her waterline; a dry volume (`WaterExclusions`) at her waterline is not modelled.
+- A multisampled surface depth is read at sample 0, which stands within its pixel (inside the tolerance above).
+
 ## SEA-13 wind-sea coverage and hull shape
 
 The default [Hwang and Sletten (2008) wind-sea coverage closure](https://doi.org/10.1029/2007JC004277)

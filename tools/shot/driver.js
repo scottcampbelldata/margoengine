@@ -233,9 +233,9 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
     // `sum` makes the shutter's pipeline: the value as grey reads it (NaN and below 0 as 0, above 1 as 1) added into
     // an r16float target with the blend constant 1 / sub-frames, so the target ends as the shutter's mean.
     // `clamp` false (a light image's luminance) keeps a sum's values above 1.
-    const make = (sampleType, type, load, sum = false, vector = false, clamp = true) => {
+    const make = (sampleType, type, load, sum = false, vector = false, clamp = true, multisampled = false) => {
       const layout = device.createBindGroupLayout({
-          entries: [{ binding: 0, visibility: 2, texture: { sampleType } }],
+          entries: [{ binding: 0, visibility: 2, texture: { sampleType, multisampled } }],
         }),
         value = sum ? (clamp ? `min(select(0.0,v,v>0.0),1.0)` : 'select(0.0,v,v>0.0)') : 'v',
         module = device.createShaderModule({
@@ -277,6 +277,17 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
       sumDepth: make(...depth, true),
       // Two signed channels as they are (a velocity texture): nothing clamped.
       vector: make('unfilterable-float', 'texture_2d<f32>', 'textureLoad(source,vec2i(p.xy),0).rg', false, true),
+      // A depth texture's NDC depth as it is (the drawn-sea guard): single-sample, or a multisampled one's sample 0.
+      depthValue: make(...depth),
+      depthSample: make(
+        'depth',
+        'texture_depth_multisampled_2d',
+        'textureLoad(source,vec2i(p.xy),0)',
+        false,
+        false,
+        true,
+        true,
+      ),
     };
     readers.set(device, found);
     return found;
@@ -398,6 +409,47 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
     buffer.destroy();
     target.destroy();
     return value ? { width, height, grey, value, format: texture.format } : { width, height, grey };
+  };
+  // A depth texture's NDC depth at each pixel, row 0 at the top, as floats (a multisampled one's sample 0, which
+  // stands within its pixel): the drawn-sea guard's opaque and surface depth. Resolves a Float32Array of width x height.
+  const readDepth = async (device, name, texture) => {
+    if (!texture || typeof texture.createView !== 'function' || !texture.format?.startsWith('depth'))
+      throw new Error(`the page gave no depth texture for the ${name} depth`);
+    if (!(texture.usage & 4)) throw new Error(`the ${name} depth texture needs TEXTURE_BINDING usage to be read`);
+    const { layout, pipeline } = reader(device)[texture.sampleCount > 1 ? 'depthSample' : 'depthValue'],
+      { width, height } = texture,
+      bytesPerRow = Math.ceil((width * 4) / 256) * 256;
+    device.pushErrorScope('validation');
+    const target = device.createTexture({ size: [width, height], format: 'r32float', usage: 0x10 | 0x01 }),
+      buffer = device.createBuffer({ size: bytesPerRow * height, usage: 0x01 | 0x08 }),
+      view = texture.createView({ dimension: '2d', mipLevelCount: 1, arrayLayerCount: 1, aspect: 'depth-only' }),
+      encoder = device.createCommandEncoder(),
+      pass = encoder.beginRenderPass({
+        colorAttachments: [
+          { view: target.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 0 } },
+        ],
+      });
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, device.createBindGroup({ layout, entries: [{ binding: 0, resource: view }] }));
+    pass.draw(3);
+    pass.end();
+    encoder.copyTextureToBuffer({ texture: target }, { buffer, bytesPerRow }, [width, height]);
+    device.queue.submit([encoder.finish()]);
+    const error = await device.popErrorScope();
+    if (error) {
+      target.destroy();
+      buffer.destroy();
+      throw new Error(`the ${name} depth (${texture.format}) cannot be read: ${error.message}`);
+    }
+    await buffer.mapAsync(1);
+    const data = new Float32Array(buffer.getMappedRange()),
+      value = new Float32Array(width * height),
+      stride = bytesPerRow / 4;
+    for (let y = 0; y < height; y++) value.set(data.subarray(y * stride, y * stride + width), y * width);
+    buffer.unmap();
+    buffer.destroy();
+    target.destroy();
+    return value;
   };
   // A two-channel float texture (TAA's rg16float velocity) read exactly: x then y of each pixel as floats, signed and
   // unclamped, row 0 at the top. Resolves {width, height, vector, format}.
@@ -1116,6 +1168,58 @@ fn srgb(v:f32)->f32{return select(1.055*pow(v,1.0/2.4)-0.055,v*12.92,v<=0.003130
         };
       }
       return packed;
+    },
+    /**
+     * The drawn-sea guard of a kept frame (tools/shot/sea-waterline.js, installed as globalThis.__margoSeaWaterline):
+     * `hook` (shot.page.seaDepth) gives {device, opaque, surface, spacing}, the scene's depth before the water, the
+     * depth with the water surface drawn in, and the drawn sea's vertex spacing in metres; `ships` and `sea` name the
+     * page's floating ships and sea height (shot.page.ships and shot.page.sea), read now, at the frame's own wave time.
+     * Resolves the guard's report: PASS, FAIL or NOT RUN with its reason. A page that gives no depth is NOT RUN.
+     */
+    async seaWaterline({ hook, engine, ships, sea }) {
+      const give = get(hook);
+      if (typeof give !== 'function') throw new Error(`${hook} is not a function in the page`);
+      const given = (await give()) ?? {},
+        camera = get(engine)?.camera;
+      if (camera?.matrix?.length !== 16) throw new Error(`no engine camera at ${engine} for the drawn-sea guard`);
+      const present = given.device && given.opaque && given.surface,
+        opaque = present ? await readDepth(given.device, 'opaque', given.opaque) : null,
+        surface = present ? await readDepth(given.device, 'surface', given.surface) : null;
+      if (present && (given.opaque.width !== given.surface.width || given.opaque.height !== given.surface.height))
+        throw new Error(`${hook} gave opaque and surface depths of different sizes`);
+      let list = get(ships);
+      if (typeof list === 'function') list = list();
+      if (!Array.isArray(list)) throw new Error(`${ships} is not an array of { name, floater } in the page`);
+      const level = get(sea);
+      if (typeof level !== 'function') throw new Error(`${sea} is not a function (x, z) => metres in the page`);
+      // What the water draws on that sea on purpose (a ship's wake and the drawdown along her side, ShipWakes.sample):
+      // the drawn water is checked against the sea with it, so a wake is never failed and a wake drawn wrong is.
+      const { wake } = given;
+      if (wake !== undefined && typeof wake !== 'function')
+        throw new Error(`${hook} gave a wake that is not a function (x, z) => metres`);
+      return globalThis.__margoSeaWaterline({
+        width: present ? given.opaque.width : 2,
+        height: present ? given.opaque.height : 2,
+        opaque,
+        surface,
+        matrix: Array.from(camera.matrix),
+        ships: list.map((entry, i) => {
+          const f = entry?.floater;
+          if (!f?.hull || !f.position) throw new Error(`${ships}[${i}] has no Floater (floater)`);
+          return {
+            name: typeof entry.name === 'string' && entry.name ? entry.name : `ship ${i}`,
+            length: f.hull.length,
+            beam: f.hull.beam,
+            draft: f.hull.draft,
+            position: Array.from(f.position),
+            heading: f.heading,
+            pitch: f.pitch,
+            roll: f.roll,
+          };
+        }),
+        sea: wake ? (x, z) => level(x, z) + wake(x, z) : level,
+        spacing: given.spacing,
+      });
     },
     /**
      * The light the engine shaded a kept frame with, for the look checks' T6 limits (@margoengine/headless/look

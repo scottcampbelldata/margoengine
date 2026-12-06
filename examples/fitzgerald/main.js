@@ -235,10 +235,13 @@ try {
   // cuts the horizon from a 5 m camera is what that sea does.
   const hindcast = hindcastAt(state.date),
     lake = lakeSea({ SpectralSea, jonswap, tobaPeriod }, state.date);
+  // The drawn sea's grid: 1400 m square in 512 cells a side, 2.7 m between its vertices (the drawn-sea guard's spacing).
+  const SEA_SIZE = 1400,
+    SEA_SEGMENTS = 512;
   const water = Water.attach(engine, {
     sea: lake,
-    size: [1400, 1400],
-    segments: 512,
+    size: [SEA_SIZE, SEA_SIZE],
+    segments: SEA_SEGMENTS,
     horizon: true,
     height: 0,
     // Lake Superior's storm water reads grey-green in the gale photographs (R1, R2): the deep colour of open water with
@@ -392,7 +395,7 @@ try {
   // The wakes read the sea's wave clock (clock 'surface'), the time their paths are written on (film time plus SEA0), so
   // a seek of the water seeks them: until round 13 the page stepped their own clock by film deltas from 0 and her wake,
   // waterline foam and turbulent trail were drawn an hour behind her (KB-FITZ-WAKECLOCK1).
-  const _wakes = ShipWakes.attach(engine, {
+  const wakes = ShipWakes.attach(engine, {
     surface: water,
     clock: 'surface',
     ships: [
@@ -615,6 +618,15 @@ try {
     // and every piece (shot.page.sea), and the ships it floats (shot.page.ships).
     sea: (x, z) => water.sample(x, z).height,
     ships: () => (bake ? [{ name: 'Edmund Fitzgerald', floater: bake.hullAt(0, filmTime), key: bake.data.key }] : []),
+    // The drawn-sea guard's depths (shot.page.seaDepth, tools/shot/sea-waterline.js): the scene before the water, the
+    // scene with the water drawn in, the drawn sea's vertex spacing, and the wakes the Water draws on the sea.
+    seaDepth: () => ({
+      device: engine.gpu,
+      opaque: stack.depthTexture,
+      surface: water.depthTexture,
+      spacing: SEA_SIZE / SEA_SEGMENTS,
+      wake: (x, z) => wakes.sample(x, z).height,
+    }),
     // The ride bake's key (MPB1 header, FNV-1a of its inputs): what the shot's still depends on.
     rideKey: () => bake?.data.key ?? null,
     async still(frames = 30) {

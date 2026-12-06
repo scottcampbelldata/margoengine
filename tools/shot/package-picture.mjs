@@ -304,6 +304,7 @@ const pageKeys = new Set([
   'ground',
   'sea',
   'ships',
+  'seaDepth',
 ]);
 
 /** Bind the capture and its settings to the stage exposed by the checked module; unknown page keys fail. */

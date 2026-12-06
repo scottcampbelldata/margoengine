@@ -3182,8 +3182,22 @@ plugin texture under clustered shadows and picking has no GPU run of its own.
   `water.sample`, and `WaveQuery` against `SpectralSea.elevation`) shows the drawn sea, the CPU sample and the physics
   sea agree to 0.000 m, and the water covers the hull at or above its sampled waterline. `ShipWakes` takes a path ship's
   heading from `heading` when given (KB-WATER-WAKECRAB1, `packages/water/test/ships.test.js`).
-- Missing: no GPU suite reads a hull's drawn waterline against the sea yet; a frame check of it must tell a hull lifted
-  clear by the ride (real) from a sea drawn under it (a fault), which needs the scene depth of the still.
+- Evidence (2026-12-06): the drawn-sea guard (`tools/shot/sea-waterline.js`) runs on every still and probe frame of a
+  shot with ships on open water (`shot.page.seaDepth` beside `ships` and `sea`). It unprojects the scene depth before
+  and after the water, takes each hull pixel next to a water pixel, and fails where the hull point or the drawn water
+  stands below the physics sea by more than a measured tolerance (one pixel's footprint on the sea's slope plus the
+  grid's linear-interpolation bound, Igehy 1999, Waldron 1998). A hull lifted clear by the ride passes. PASS, FAIL and
+  NOT RUN are separate, and NOT RUN (no depth, no ship or no waterline in view) never satisfies the stills gate.
+  Proof: `tests/shot-sea-waterline.test.js` (ray-cast frames: a lifted stern passes, a sea drawn 1 m low fails) and
+  `tools/shot/test/sea-waterline-check.mjs` on the real fz001 frame 0 (the RTX A6000, 2026-12-06): PASS, 0 of 1,372
+  waterline points failed; the same frame against a sea raised 1 m FAILs, 1,290 of 1,364. The first real run failed
+  122 points 0.15 to 0.34 m under the bare sea: her wake's drawdown, drawn on purpose, and under a choppy sea drawn
+  where the sea's orbit had carried the vertex rather than where ShipWakes puts it (KB-WATER-WAKEORBIT1, fixed in
+  `@margoengine/water/ships`: the wake is evaluated at the drawn point, and `packages/water/test/ships.browser.mjs`
+  holds the drawn wake to ShipWakes.sample on a choppy sea to 1.4e-5 m, 0.455 m before).
+- Missing: the guard checks only a drawn sea below the physics sea; a sea drawn too high over a hull (her draft looks
+  too deep) is the measure's keel record's to judge (`ships-record.mjs`). A ship inside a dry volume
+  (`WaterExclusions`) at her waterline is not modelled: a hull point in it below the sea would fail.
 
 ## GPU work runs directly (Scott, 2026-11-16)
 

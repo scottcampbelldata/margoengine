@@ -10,6 +10,7 @@ import { Cutscene } from '@margoengine/cutscene';
 import { checkShotPage, recordFilmSources, verifyFilmSources } from './film-contact-source.mjs';
 import { openBrowser } from '../../scripts/browser.js';
 import { installShotDriver } from './driver.js';
+import { seaWaterline } from './sea-waterline.js';
 import { checkPhysicalFrame, checkPhysicalFrameOwned, packageVerifierUrls } from './physical-frame.mjs';
 import { pictureFile, pictureRoute, privatePictureServer } from './production-page.mjs';
 import { captureAuthority, frameEvidence, verifyFrameEvidence } from './capture-record.mjs';
@@ -181,6 +182,10 @@ export async function openShotPage(file) {
     await browser.page.addInitScript({
       content: `Object.defineProperty(globalThis,'__margoCheckPhysicalFrame',{value:(e,c,t,g)=>(${checkPhysicalFrameOwned.toString()})(${JSON.stringify(packageVerifierUrls())},(${checkPhysicalFrame.toString()}),e,c,t,g)})`,
     });
+    // The drawn-sea guard (sea-waterline.js), run in the page where the sea is sampled at the frame's own wave time.
+    await browser.page.addInitScript({
+      content: `Object.defineProperty(globalThis,'__margoSeaWaterline',{value:(${seaWaterline.toString()})})`,
+    });
     await browser.page.addInitScript(installShotDriver, {
       seed,
       start: CLOCK_START,
@@ -258,6 +263,7 @@ export const shotStep = async ({
   gpu = false,
   sendPng,
   graphicsOnly = false,
+  seaGuard = null,
 }) => {
   const shot = globalThis.__margoShot;
   let result = null,
@@ -401,6 +407,8 @@ export const shotStep = async ({
         }
         // The light the frame was shaded with, for the T6 limits that follow it (KB-LOOK-TV-PALL1).
         if (light) result.light = await shot.light(engine);
+        // The drawn sea at each ship's waterline against the physics sea (sea-waterline.js), on a probe's frame.
+        if (seaGuard) result.seaWaterline = await shot.seaWaterline({ ...seaGuard, engine });
         // The camera as drawn (heights above sea level, the ground added), for the stills' record.
         if (drawn) result.camera = { position: [...drawn.position], target: [...drawn.target], fov: drawn.fov };
       }
@@ -647,6 +655,10 @@ export async function renderOnce(
             horizon: shot.horizon,
           }
         : null;
+    // The drawn-sea guard's page hooks (shot.page.seaDepth with ships and sea), run on each probe frame.
+    const seaGuard = shot.page.seaDepth
+      ? { hook: shot.page.seaDepth, ships: shot.page.ships, sea: shot.page.sea }
+      : null;
     if (write) mkdirSync(join(out, 'frames'), { recursive: true });
     // Frames up to the last one a resumed render had captured are drawn again, one sub-frame each, not captured.
     const passed = done.length ? done.at(-1).index : -1;
@@ -714,6 +726,7 @@ export async function renderOnce(
         light: write && !skip && !pass && probes.has(kept),
         skyCoverage: recordSky && !skip && !pass && probes.has(kept),
         precise: write && !skip && !pass && (probes.has(kept) || pooled.has(kept)),
+        seaGuard: seaGuard && write && !skip && !pass && probes.has(kept) ? seaGuard : null,
       });
       if (!result) continue;
       if (result.size[0] !== shot.size[0] || result.size[1] !== shot.size[1])
@@ -730,6 +743,7 @@ export async function renderOnce(
       if (result.previousViewProjection) record.previousViewProjection = result.previousViewProjection;
       if (result.previousEye) record.previousEye = result.previousEye;
       if (result.light) record.light = result.light;
+      if (result.seaWaterline) record.seaWaterline = result.seaWaterline;
       // The eye of the last sub-frame, the one the view-projection above is of.
       if (result.viewProjection && result.camera) record.eye = [...result.camera.position];
       if (result.camera) record.camera = result.camera;

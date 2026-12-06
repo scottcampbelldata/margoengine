@@ -416,6 +416,20 @@ export function validateShot(input) {
         'shot.page.ships',
         'must name the page value [{ name, floater }] (or a function returning it) from globalThis, for example fitz.ships',
       );
+    if ('seaDepth' in page && (typeof page.seaDepth !== 'string' || !DOTTED.test(page.seaDepth)))
+      add(
+        'shot.page.seaDepth',
+        'must name the page function () => { device, opaque, surface, spacing } from globalThis, for example fitz.seaDepth',
+      );
+    // A ship floated on open water has her waterline checked on every still (sea-waterline.js), which needs the depth
+    // before and after the water: a page that floats ships on its sea names where it keeps them, or nothing is checked.
+    if ('ships' in page && 'sea' in page && !('seaDepth' in page))
+      add(
+        'shot.page.seaDepth',
+        'is required with shot.page.ships and shot.page.sea: name the page function giving the opaque and surface depth for the drawn-sea guard',
+      );
+    if ('seaDepth' in page && !('ships' in page && 'sea' in page))
+      add('shot.page.seaDepth', 'checks ships on open water; name shot.page.ships and shot.page.sea with it');
     for (const key of ['ready', 'canvas'])
       if (key in page && (typeof page[key] !== 'string' || !page[key].trim()))
         add(`shot.page.${key}`, 'must be a CSS selector');

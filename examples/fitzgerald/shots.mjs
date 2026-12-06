@@ -49,6 +49,7 @@ for (const s0 of SHOTS) {
         apply: 'fitz.apply',
         sea: 'fitz.sea',
         ships: 'fitz.ships',
+        seaDepth: 'fitz.seaDepth',
         canvas: 'canvas',
         ready: '#viewport[data-ready="true"]',
       },

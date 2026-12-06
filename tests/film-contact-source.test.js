@@ -128,7 +128,7 @@ test('encoder refuses missing or changed render-time evidence before opening ffm
 test('production rejects executable hooks, unchecked nested scripts, event attributes and remapped packages', async (t) => {
   const { checkPackagePage } = await import('../tools/shot/package-picture.mjs');
   assert.doesNotThrow(() => checkPackagePage({ engine: 'showcase.engine' }));
-  for (const key of ['apply', 'overlay', 'settings', 'ground', 'hour', 'film', 'aovs', 'ships', 'sea', 'shutter'])
+  for (const key of ['apply', 'overlay', 'settings', 'ground', 'hour', 'film', 'aovs', 'ships', 'sea', 'seaDepth', 'shutter'])
     assert.doesNotThrow(() => checkPackagePage({ engine: 'showcase.engine', path: 'a.html', [key]: 'showcase.hook' }));
   assert.doesNotThrow(() =>
     checkPackagePage({ engine: 'showcase.engine', apply: 'showcase.apply', overlay: 'showcase.overlay' }),

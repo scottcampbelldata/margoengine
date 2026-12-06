@@ -247,6 +247,54 @@ For any page that follows the shot contract (`showcase.engine`, `showcase.apply(
 
 Tests: tests/shot-page-frames.test.js, tests/shot-luma.test.js, tests/shot-sync-assets.test.js.
 
+## Drawn sea at a ship's waterline
+
+A ship on open water has her waterline checked on every still and probe frame (`sea-waterline.js`). A shot whose page
+names `shot.page.ships` and `shot.page.sea` must also name `shot.page.seaDepth`, a page function giving
+`{ device, opaque, surface, spacing, wake? }`: the scene's depth before the water (`PostStack.depthTexture`), the depth
+with the water surface drawn in (`Water.depthTexture`), the drawn sea's vertex spacing in metres (Water `size` over
+`segments`) and, where the Water draws ship wakes, `wake(x, z)`, the height they add (`ShipWakes.sample(x, z).height`).
+The drawn water is checked against `page.sea` plus `wake`, so a wake's drawdown along her side is never failed and a
+wake drawn away from where ShipWakes puts it is. The Fitzgerald page gives `fitz.seaDepth`.
+
+The guard never fails a hull for standing out of the sea: her ride may lift her stern clear on a following sea, and
+that is real. It fails when the water drawn at her waterline stands below the physics sea there. Each pixel of both
+depths is unprojected through the frame's view-projection; a pixel whose surface point is nearer than its opaque point
+shows water, and one whose opaque point lies in a ship's hull box (`shot.page.ships`) shows her hull. Every hull pixel
+next to a water pixel is a waterline pair. The hull point fails when it stands below the physics sea at its own place
+(the drawn water there must be lower, or it would hide it), and the water point fails when it stands below the physics
+sea at its place. The tolerance at a point is measured from the frame and stated in each failed point:
+`f (1 + |grad eta|) + (h^2 / 4) M`, one pixel's world size `f` on the sea's slope, plus the largest gap a triangle grid
+of spacing `h` can leave over a sea whose largest second difference there is `M` (Igehy 1999, ray footprints; Waldron
+1998, linear interpolation on a simplex). Sources and the method are at the head of `sea-waterline.js`.
+
+`stills.json` holds each still's report (`seaWaterline`: `result`, `hull` pixels, waterline `pairs`, points
+`checked`, `failed`, the `worst` and up to 20 failed `points`) and the shot's `guards.seaWaterline`. A FAIL is a
+fault and the stills command exits 1. NOT RUN is legitimate only with no ship or no waterline in view; a page that
+gives no depth, or a still with no report, is a fault. `guards.seaWaterline` is PASS only when a still passed and none
+failed, and NOT RUN (no still could be checked) never satisfies it.
+
+```js
+import { seaWaterline } from './tools/shot/sea-waterline.js';
+
+// A 2 x 2 frame looking at nothing: no hull pixel, so the guard did not run.
+const report = seaWaterline({
+  width: 2,
+  height: 2,
+  opaque: new Float32Array(4),
+  surface: new Float32Array(4),
+  matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, -1, 0, 0, 0.3, 0],
+  ships: [{ name: 'laker', length: 60, beam: 10, draft: 4, position: [0, 0, 50], heading: 0, pitch: 0, roll: 0 }],
+  sea: () => 0,
+  spacing: 2.7,
+});
+console.log(report.result, report.reason); // NOT RUN no ship in the frame
+```
+
+Tests: tests/shot-sea-waterline.test.js (frames ray cast in Node: a lifted stern passes, a sea drawn 1 m low fails, no
+depth, no ship and no ship in view are NOT RUN), tests/shot-ships-record.test.js (`seaDepth` is required beside ships
+and sea). Real frames: `node tools/shot/test/sea-waterline-check.mjs [fz001] [0]` on the Fitzgerald page.
+
 ## Review copies
 
 `tools/shot/review.mjs` makes what a reviewer looks at, from a finished cut or render (ffmpeg on the CPU, no GPU):
