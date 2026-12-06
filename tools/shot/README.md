@@ -447,6 +447,11 @@ An asset with baked `margo:contactPoints` becomes contact intent (packages/blend
 Blender rebuild: `node tools/shot/contact-intent.mjs train-lod0.glb train-intent.glb [--joints joints.json]`. Only the
 JSON changes (the binary chunk is copied byte for byte); then audit the converted file with `contact-audit.mjs` as above.
 
+Once it passes, install it on the render machine as a job: `node tools/shot/install-asset.mjs train-intent.glb
+alpine-railway/train/train-film --nas "YouTube Assets/Blender/blender-library/alpine-railway/train/train-film"` copies it
+into the local library (default the served one, `MARGO_ASSET_LIBRARY`), checks the copy's SHA-256 and queues the NAS
+copy (tools/nas, size and SHA-256 checked there); it prints the SHA-256 to check the NAS file against.
+
 ### Compile a shot list from CSV
 
 Save the shot list as UTF-8. Put dialogue with commas, quotes or line breaks in double quotes and double any quote inside the field. An empty narration line leaves that shot silent. [Yakov Shafranovich, RFC 4180 (2005)](https://www.rfc-editor.org/rfc/rfc4180) · [W3C, Model for Tabular Data and Metadata on the Web (2015)](https://www.w3.org/TR/tabular-data-model/)
