@@ -169,6 +169,7 @@ export {
   type RoomStep,
   type RoomVent,
   VENT_WORDS,
+  orificeCoefficient,
   ventMassFlow,
   ventsField,
 } from './room.js';

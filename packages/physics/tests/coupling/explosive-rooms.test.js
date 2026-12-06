@@ -15,6 +15,7 @@ import {
   fillRoom,
   INTERIOR_WORDS,
   VENT_WORDS,
+  orificeCoefficient,
   ventMassFlow,
   ventsField,
 } from '../../dist/explosive.js';
@@ -27,8 +28,9 @@ const zero = [0, 0, 0],
   psi = 6894.757;
 
 test("UFC 3-340-02's worked example: 9 ft^2 into 1,000 ft^3 under 3.5 psi falling to nothing in 55 ms", () => {
-  // Example 2A-12 reads 1.41 psi inside at 27.5 to 33 ms by its leakage chart; nozzle flow at Kirchhoff's 0.611 gives
-  // 1.51 psi at 31 ms (the chart itself, stepped finely, 1.26 psi at 35 ms).
+  // Example 2A-12 reads 1.41 psi inside at 27.5 to 33 ms by its leakage chart; nozzle flow at the measured sharp-edged
+  // coefficient gives 1.45 psi at 32 ms (at Kirchhoff's constant 0.611, before 2026-12-05, 1.51 at 31 ms; the chart itself,
+  // stepped finely, 1.26 psi at 35 ms).
   const area = 9 * 0.09290304,
     volume = 1000 * 0.028316847,
     outside = (t) => (t < 0.055 ? 3.5 * psi * (1 - t / 0.055) : 0),
@@ -214,4 +216,24 @@ test("the fill's energy balances: the energy the inflow brings is the room's ris
   const stored = (volume * p) / 0.4;
   assert.ok(Math.abs(brought / stored - 1) < 1e-6, `${brought} J brought against ${stored} J stored`);
   assert.ok(p > 0 && p < push);
+});
+
+test("the vent's flow coefficient is the one measured for sharp-edged orifices (NACA TN 1947), not a constant", () => {
+  // Callaghan and Bowden (1949) measured thin-plate orifices from pressure ratio 1.15 to 3.2 at jet Reynolds numbers
+  // 60,000 to 350,000, the flow over the isentropic: C = theta (0.948 + 4.83 / (Re 1e-4 + 53.8)), theta = 0.151 r + 0.44
+  // to 2.09 and 0.060 r + 0.636 past it.
+  const measured = (r, re) => (r <= 2.09 ? 0.151 * r + 0.44 : 0.06 * r + 0.636) * (0.948 + 4.83 / (re * 1e-4 + 53.8));
+  for (const r of [1.15, 1.5, 1.89, 2.09, 2.5, 3.2])
+    for (const re of [6e4, 1.5e5, 3.5e5]) assert.ok(Math.abs(orificeCoefficient(r, re) - measured(r, re)) < 1e-12);
+  // It rises with the pressure ratio, a quarter above Kirchhoff's incompressible 0.611 by 3.2, and is held past it.
+  assert.ok(orificeCoefficient(3.2, 3.5e5) > 1.3 * DISCHARGE_COEFFICIENT);
+  assert.equal(orificeCoefficient(5, 3.5e5), orificeCoefficient(3.2, 3.5e5));
+  // The vent flow takes it at its own jet's Reynolds number (a 1 cm^2 opening: about 60,000 and up), so its coefficient lies
+  // between the measured range's low end and the large-Reynolds limit, theta times 0.948.
+  const T = 288.15;
+  for (const r of [1.15, 1.89, 3.2]) {
+    const c = ventMassFlow(r * 1e5, 1e5, T, 1e-4) / ventMassFlow(r * 1e5, 1e5, T, 1e-4, 1),
+      floor = (orificeCoefficient(r, 1e12) * 0.948) / (0.948 + 4.83 / (1e8 + 53.8));
+    assert.ok(c >= floor - 1e-9 && c <= orificeCoefficient(r, 6e4) + 1e-9, `${r}: ${c}`);
+  }
 });
