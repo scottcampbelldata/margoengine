@@ -271,10 +271,13 @@ export function bandBuffers(
   return { cells, cover, corner: [i0, j0], blocks: [bw, bh] };
 }
 
-/** Distance from (x, z) to the polyline `line`. */
-function distance(line: readonly (readonly [number, number])[], x: number, z: number): number {
+/**
+ * Distance from (x, z) to the polyline `line`, from the segments listed in `near`'s bucket of the point: Infinity
+ * when none is listed there (every segment is farther than the buckets' reach).
+ */
+function distance(line: readonly (readonly [number, number])[], near: (x: number, z: number) => readonly number[], x: number, z: number): number {
   let best = Infinity;
-  for (let k = 0; k + 1 < line.length; k++) {
+  for (const k of near(x, z)) {
     const [ax, az] = line[k],
       [bx, bz] = line[k + 1],
       dx = bx - ax,
@@ -305,10 +308,29 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
     );
   const [ox, oz] = origin,
     margin = blend * s;
+  // A centreline's segments in square buckets as wide as the band's reach: a point reads only its bucket's segments, and
+  // a segment is listed in every bucket within that reach of it, so the distance is exact up to the reach. A line
+  // kilometres long tested every cell of its bounds against every segment (KB-CONTACT-CORRIDORBUILD1).
+  const reach = (halfWidth ?? 0) + margin + s,
+    buckets = new Map<string, number[]>(),
+    none: number[] = [];
+  if (line)
+    for (let k = 0; k + 1 < centreline!.length; k++) {
+      const [ax, az] = centreline![k],
+        [bx, bz] = centreline![k + 1];
+      for (let u = Math.floor((Math.min(ax, bx) - reach) / reach); u <= Math.floor((Math.max(ax, bx) + reach) / reach); u++)
+        for (let v = Math.floor((Math.min(az, bz) - reach) / reach); v <= Math.floor((Math.max(az, bz) + reach) / reach); v++) {
+          const key = u + ',' + v,
+            list = buckets.get(key);
+          if (list) list.push(k);
+          else buckets.set(key, [k]);
+        }
+    }
+  const near = (x: number, z: number) => buckets.get(Math.floor(x / reach) + ',' + Math.floor(z / reach)) ?? none;
   // The core test and the distance outside it, in world units (the mask's outside distance is counted in cells).
-  const inCore = line ? (x: number, z: number) => distance(centreline!, x, z) <= halfWidth! : mask!;
+  const inCore = line ? (x: number, z: number) => distance(centreline!, near, x, z) <= halfWidth! : mask!;
   const outside = (x: number, z: number): number => {
-    if (line) return Math.max(0, distance(centreline!, x, z) - halfWidth!);
+    if (line) return Math.max(0, distance(centreline!, near, x, z) - halfWidth!);
     if (inCore(x, z)) return 0;
     for (let r = 1; r <= blend; r++)
       for (let k = -r; k <= r; k++)
@@ -334,9 +356,26 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
   const cells: number[] = [],
     drawn = new Set<number>(),
     columns = i1 - i0 + 1;
+  // Candidates: with a centreline, the cells near each segment (row by row); with a mask, every cell of its bounds.
+  let candidates: Iterable<number>;
+  if (line) {
+    const seen = new Set<number>(),
+      cover = halfWidth! + margin + s;
+    for (let k = 0; k + 1 < centreline!.length; k++) {
+      const [ax, az] = centreline![k],
+        [bx, bz] = centreline![k + 1];
+      for (let j = Math.max(j0, Math.floor((Math.min(az, bz) - cover - oz) / s)); j <= Math.min(j1 - 1, Math.ceil((Math.max(az, bz) + cover - oz) / s)); j++)
+        for (let i = Math.max(i0, Math.floor((Math.min(ax, bx) - cover - ox) / s)); i <= Math.min(i1 - 1, Math.ceil((Math.max(ax, bx) + cover - ox) / s)); i++)
+          seen.add((j - j0) * columns + (i - i0));
+    }
+    candidates = [...seen].sort((a, b) => a - b);
+  } else candidates = (function* () {
+    for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) yield (j - j0) * columns + (i - i0);
+  })();
   // A cell is drawn when its centre is within the blend of the core and the grid has all four corners.
-  for (let j = j0; j < j1; j++)
-    for (let i = i0; i < i1; i++) {
+  for (const key of candidates) {
+      const i = (key % columns) + i0,
+        j = Math.floor(key / columns) + j0;
       const cx = ox + (i + 0.5) * s,
         cz = oz + (j + 0.5) * s;
       if (!(outside(cx, cz) < margin)) continue;

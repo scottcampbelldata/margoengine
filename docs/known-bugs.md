@@ -6,6 +6,15 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-05: a corridor band along a long line took hours to build (KB-CONTACT-CORRIDORBUILD1, terrain)
+
+- **Repro:** `corridorBand` with Last Train's 4.2 km centreline (2,088 points 2 m apart over about 3 km by 3 km) at
+  0.5 m: it never finished.
+- **Cause:** every cell of the line's bounding box (36 million) was tested against every segment of the line, about
+  150 billion point reads, for a band of 340,000 cells. The segments now sit in buckets as wide as the band's reach and
+  only the cells near each segment are candidates: 1.3 s for that line, the same cells as the exhaustive test.
+- **Fix:** packages/terrain/src/corridor.ts; regression test/corridor.test.js (the point reads are counted and capped).
+
 ### Open 2026-12-05: ground contacts far out are met against the far ring's 16 m ground (KB-CONTACT-FARRING1, terrain, gltf)
 
 - **Repro:** Last Train probe `probe-s1-grade` on 066983d148 (job 20261205-221623244, 1732 misses): every listed

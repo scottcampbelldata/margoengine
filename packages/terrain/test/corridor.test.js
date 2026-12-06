@@ -153,3 +153,33 @@ test('a line graded on the 0.5 m corridor, 3 km out: its footings miss the drawn
   assert.ok(source.shader('fn height(position:vec2f)->f32 {' + BAND_VERTEX + BAND_POSITION + 'o.material=vec4f(0.9,0,1,1);return o;', 20).includes('@binding(20) var<uniform> terrainBand'));
   await assert.rejects(streamRig(coarseGround, { bind: 1 }), TypeError);
 });
+
+test('a line kilometres long builds from the cells near its segments, the same cells as testing every one (KB-CONTACT-CORRIDORBUILD1)', () => {
+  // A zigzag small enough to test every cell of its bounds against every segment: the same cells and weights.
+  const zig = [[0, 0], [30, 12], [55, -6], [80, 20]], small = corridorBand({ heights: lattice, spacing: s, centreline: zig, halfWidth: 3, blend: 2 });
+  const seg = (x, z) => Math.min(...zig.slice(1).map(([bx, bz], k) => {
+    const [ax, az] = zig[k], dx = bx - ax, dz = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+    return Math.hypot(x - ax - t * dx, z - az - t * dz);
+  }));
+  const expected = [];
+  for (let j = Math.floor(-11 / s); j < Math.ceil(26 / s); j++)
+    for (let i = Math.floor(-6 / s); i < Math.ceil(86 / s); i++) if (Math.max(0, seg((i + 0.5) * s, (j + 0.5) * s) - 3) < 2 * s) expected.push(i, j);
+  assert.deepEqual([...small.cells], expected);
+  // A 4.2 km line of 2 m segments over 3 km x 3 km bounds (the Last Train valley's shape): the old builder read every
+  // segment for each of its 36 million candidate cells; now each cell reads its bucket's few. Counted, not timed:
+  // the centreline's point reads stay within 1,000 a drawn cell (about 150 billion before).
+  const points = Array.from({ length: 2101 }, (_, k) => [k * 2 * 0.7071 + 30 * Math.sin(k / 150), k * 2 * 0.7071]);
+  let reads = 0, limit = Infinity;
+  const counted = new Proxy(points, {
+    get(target, key) {
+      if (typeof key === 'string' && /^\d+$/.test(key) && ++reads > limit) throw new Error(`more than ${limit} centreline reads`);
+      return target[key];
+    },
+  });
+  limit = 1000 * 4300 * 2 * 10.5 / s / s;
+  const long = corridorBand({ heights: (x, z) => 500 + x / 40 + z / 90, spacing: s, centreline: counted, halfWidth: 8 });
+  const cells = long.cells.length / 2;
+  assert.ok(cells > 2 * 4200 * 2 * 8 && cells < 4300 * 2 * 10.5 / s / s, `${cells} cells`);
+  assert.ok(reads <= 1000 * cells, `${reads} reads for ${cells} cells`);
+  assert.equal(long.bytes, cells * 28);
+});
