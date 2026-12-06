@@ -7987,6 +7987,8 @@ console.log(ship.water.sample(2, -0.45, -0.7, 1 / 60).velocity[2] < 0); // true,
 
 Each ship keeps her station by the guided leader-follower scheme of Breivik, Hovstein and Fossen ("Ship formation control: a guided leader-follower approach", IFAC World Congress 2008): her course is the guide's path's plus `atan(-e / 5 L)` for her cross-track error `e` (their eqs. 31, 34 and, for a ship steered by her heading, 59), and her speed `U_l (1 - gain x / sqrt(x^2 + (2 L)^2))` for her distance `x` ahead of her station (eqs. 50 to 52; `gain` default 0.5), held between 0 and her `maxSpeed`. `fleet.stations()` gives each member's `along` and `cross` errors and what she was ordered.
 
+The guide steers the ordered course itself and is never pulled back onto her path: her advance and transfer in a turn carry her off it, and steering her onto the new leg overshot a 90 degree turn by 57 degrees (KB-FLEET-GUIDE-OVERSHOOT1). How far off each leg she ran is sampled along it, and every ship astern keeps that much off it too, so a column turning in succession runs in her wake: in the tests each ship puts her rudder over within 0.1 m of where the guide did and is half way round within 1.3 m of the guide's half-way point. A ship astern in column measures her station by how far the guide had run where she is, so while the guide runs round a turn the ships astern keep their speed. A follower is ordered her course less her drift angle (eq. 59), so her course over the ground is the line's; the guide is ordered her course as a compass course.
+
 ```js
 import { Physics } from '@margoengine/physics';
 import { Fleet, KVLCC2_L7, ShipSolver } from '@margoengine/physics/ship';
@@ -8019,6 +8021,57 @@ for (let frame = 0; frame < 30 * 240; ) {
   world.advance(++frame);
 }
 console.log(fleet.stations().every((s) => Math.abs(s.along) < 0.3 * L)); // true: in column, each on her station
+```
+
+#### A library ship's spec (`margo-ship-spec`, `readShipSpec`)
+
+A library ship carries her physical spec beside her model, as a rail vehicle carries its `margo-rail-spec`:
+`{ format: 'margo-ship-spec', version: 1, ship, fictional, sources, values }`, one ship a file. Every value is
+`{ value, unit, kind, source }` under the rail spec's rule (`kind` `measured`, `geometry`, `typical` or `assumed`; an
+assumption gives its reasoning in `assumed`, a value `from` several sources its `derived` working). She needs
+`length` (between perpendiculars), `beam`, `draught` and `depth` in m, `block`, `displacement` in t, `waterDensity`
+in kg/m^3, `metacentricHeight` in m (corrected for free surface), `propellerDiameter` in m, `rudderArea` in m^2,
+`rudderSpan` in m, and `serviceSpeed` and `topSpeed` in kn (`SHIP_SPEC_VALUES`); `centre` and `gyrationRoll`,
+`gyrationPitch`, `gyrationYaw` in m are optional.
+
+`readShipSpec(json)` checks every value and that they agree: displacement within 3 percent of rho C_B L B T, the
+draught under the depth, a positive GM and at least `SHIP_LEAST_GM` (0.15 m, the 2008 IS Code's Part A, 2.2.4, IMO
+resolution MSC.267(85)) at 24 m or more, the propeller under the waterline, and the service speed no more than the top
+speed. It refuses with a `MargoError` naming the value, and gives her particulars in SI units (speeds in m/s), counts of
+`typical` and `assumed` values, and her MMG model (`empiricalModel` of her dimensions, propeller and rudder, with its
+`range`). `spec.rideOptions(model)` reads her hull from the model at her draught and refuses a model whose hull is not
+the spec's ship (displaced mass off by more than 5 percent, beam by more than 2 percent, or shorter than 0.98 of her
+length: `SHIP_MODEL_TOLERANCE`); it gives the ShipRide options her spec sets, to spread with her `position`.
+`@margoengine/scenes/library` `loadShip` does all of it from her asset folder, damage intent included.
+
+```js
+import { readShipSpec } from '@margoengine/physics/ship-ride';
+
+const v = (value, unit, kind = 'geometry') => ({ value, unit, kind, ...(kind === 'assumed' ? { assumed: 'a made-up barge' } : { source: 'model' }) });
+// A made-up 60 m barge: 10 m wide, drawing 4 m of her 6 m, her bow and stern 10 m wedges, so C_B is 2000 / 2400.
+const file = {
+  format: 'margo-ship-spec', version: 1, ship: 'made-up barge', fictional: true,
+  sources: { model: { title: 'her model' } },
+  values: {
+    length: v(60, 'm'), beam: v(10, 'm'), draught: v(4, 'm'), depth: v(6, 'm'), block: v(0.8333, ''), displacement: v(2050, 't'),
+    waterDensity: v(1025, 'kg/m^3', 'assumed'), metacentricHeight: v(0.58, 'm', 'assumed'), propellerDiameter: v(2.4, 'm', 'assumed'),
+    rudderArea: v(4, 'm^2', 'assumed'), rudderSpan: v(2, 'm', 'assumed'), serviceSpeed: v(8, 'kn', 'assumed'), topSpeed: v(10, 'kn', 'assumed'),
+  },
+};
+const spec = readShipSpec(file);
+console.log(spec.assumed, spec.serviceSpeed.toFixed(2)); // 7 4.12: seven values to upgrade, 8 kn in m/s
+// Her model, keel at -4 m: the hexagon of her waterplane from keel to deck. The hull read from it agrees with her spec.
+const plan = [[-30, 0], [-20, -5], [20, -5], [30, 0], [20, 5], [-20, 5]];
+const vertices = [-4, 2].flatMap((y) => plan.flatMap(([x, z]) => [x, y, z]));
+const indices = [0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 6, 8, 7, 6, 9, 8, 6, 10, 9, 6, 11, 10,
+  ...plan.flatMap((_, a) => { const b = (a + 1) % 6; return [a, a + 6, b + 6, a, b + 6, b]; })];
+const ride = spec.rideOptions([{ vertices, indices }]);
+console.log(ride.draft, ride.depth, ride.metacentricHeight); // 4 6 0.58: spread with a position into ShipRide.create's ships
+try {
+  readShipSpec({ ...file, values: { ...file.values, metacentricHeight: v(0.1, 'm', 'assumed') } });
+} catch (e) {
+  console.log(e.message); // Ship spec "made-up barge" value "metacentricHeight": 0.1 m is under the 0.15 m the 2008 IS Code ...
+}
 ```
 
 ### A model riding the sea under way (`@margoengine/physics/ship-ride`)

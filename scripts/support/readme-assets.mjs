@@ -89,6 +89,10 @@ export const README_FILES = {
   '/assets/nurbs-plane.fbx': 'packages/fbx/test/fixtures/real/maya_nurbs_surface_plane_7500_ascii.fbx',
   '/assets/route.fbx': 'packages/fbx/test/fixtures/real/max_nurbs_curve_rational_7500_binary.fbx',
   '/assets/hero.fbx': 'packages/fbx/test/fixtures/real/maya_dq_weights_7500_binary.fbx',
+  // The made-up destroyer of scenes' loadShip and loadFleet (packages/scenes/test/fixtures/made-up-ship/make.mjs).
+  '/asset-library/ships/made-up-destroyer/asset.json': 'packages/scenes/test/fixtures/made-up-ship/asset.json',
+  '/asset-library/ships/made-up-destroyer/made-up-ship.gltf': 'packages/scenes/test/fixtures/made-up-ship/made-up-ship.gltf',
+  '/asset-library/ships/made-up-destroyer/ship-spec.json': 'packages/scenes/test/fixtures/made-up-ship/ship-spec.json',
 };
 export const README_DOWNLOADS = {
   '/scans/plant-room.e57': 'e57-room/room-scan-two-stations.e57',

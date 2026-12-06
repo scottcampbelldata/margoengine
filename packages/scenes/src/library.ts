@@ -7,6 +7,8 @@
 // scene asks for an asset by id and the page loads the file with the package that owns the format (`@margoengine/gltf`
 // for models, `@margoengine/environment` for skies). With no library a scene draws its procedural pieces and fetches nothing.
 
+import { SHIP_KINDS } from './fleet.js';
+
 /** What an asset is: a `model` (glTF), a `sky` (an HDR panorama) or a `texture`. */
 export type AssetType = 'model' | 'sky' | 'texture';
 /** One asset of the library. */
@@ -183,6 +185,8 @@ export interface AssetMetadata {
   readonly region?: string;
   /** The original railway, navy or owner. */
   readonly owner?: string;
+  /** A ship's hull number or pennant (`BB-61`, `D 23`), or a vehicle's running number: what tells one of a class from another. */
+  readonly hull?: string;
   /** Rail vehicles: a named gauge (`standard`, `metre` ...) or metres between the wheel contact centres. */
   readonly gauge?: string | number;
   /** Rail vehicles: the coupler type (`knuckle`, `buffers-chain`, `link-pin` ...). */
@@ -191,7 +195,7 @@ export interface AssetMetadata {
   readonly skins?: readonly string[];
   /** Search words, lower case. */
   readonly tags?: readonly string[];
-  /** The physical spec file in the asset's folder (for a rail vehicle its `margo-rail-spec`), joined to the folder. */
+  /** The physical spec file in the asset's folder (a rail vehicle's `margo-rail-spec`, a ship's `margo-ship-spec`), joined to the folder. */
   readonly spec?: string;
   /** Where the asset came from and its licence; absent for an asset built for Margo. */
   readonly source?: AssetSource;
@@ -305,6 +309,7 @@ function metaOf(id: string, data: unknown, inside: (path: unknown) => string): A
     'era',
     'region',
     'owner',
+    'hull',
     'gauge',
     'coupler',
     'skins',
@@ -320,7 +325,7 @@ function metaOf(id: string, data: unknown, inside: (path: unknown) => string): A
   const text = (v: unknown) => typeof v === 'string' && v.trim() !== '' && v === v.trim();
   const year = (v: unknown) => Number.isInteger(v) && (v as number) >= 1000 && (v as number) <= 3000;
   if (!text(m.kind) || m.kind !== (m.kind as string).toLowerCase()) bad('kind', 'a lower-case word');
-  for (const f of ['class', 'power', 'region', 'owner', 'coupler'])
+  for (const f of ['class', 'power', 'region', 'owner', 'hull', 'coupler'])
     if (m[f] !== undefined && !text(m[f])) bad(f, 'a non-empty string');
   const era = m.era;
   if (
@@ -345,6 +350,8 @@ function metaOf(id: string, data: unknown, inside: (path: unknown) => string): A
   if (rail)
     for (const f of ['gauge', 'coupler', 'spec'])
       if (m[f] === undefined) bad(f, `given: a rail vehicle (${m.kind as string}) needs its gauge, coupler and spec`);
+  if (SHIP_KINDS.includes(m.kind as string) && m.spec === undefined)
+    bad('spec', `given: a ship (${m.kind as string}) needs her margo-ship-spec`);
   const source = m.source as Record<string, unknown> | undefined;
   if (source !== undefined) {
     if (
@@ -454,6 +461,8 @@ export async function fetchAssetManifest(
 /** An asset {@link loadLibraryAsset} loaded: its parts' models in the manifest's order and its data JSON. */
 export interface LoadedLibraryAsset<M> {
   readonly id: string;
+  /** The manifest's library metadata, when it has some. */
+  readonly meta?: AssetMetadata;
   readonly models: readonly M[];
   /** The lane's data JSON, or undefined when the manifest names none. */
   readonly data: unknown;
@@ -462,7 +471,7 @@ export interface LoadedLibraryAsset<M> {
 }
 
 /**
- * Loads the asset in `folder` (a URL) by its manifest: every part through `load` (the format's own loader, picked by the
+ * Loads the asset in `folder` (a URL, or its manifest as {@link parseAssetManifest} read it) by its manifest: every part through `load` (the format's own loader, picked by the
  * caller: a `.margo` through `@margoengine/blender` `loadMargo`, a glTF through `@margoengine/gltf/pbr` `loadGLTF`), all
  * together, and the data JSON the manifest names. The requests abort with `signal`. Each loaded part is then held to the
  * library asset rule (FORMAT.md of @margoengine/blender, "Library assets"; `@margoengine/gltf/asset`
@@ -476,14 +485,14 @@ export interface LoadedLibraryAsset<M> {
  * console.log(hydro.models.length); // its three parts
  */
 export async function loadLibraryAsset<M>(
-  folder: string,
+  folder: string | AssetManifest,
   load: (url: string, options: { signal?: AbortSignal }) => Promise<M>,
   options: { signal?: AbortSignal; fetch?: typeof fetch } = {},
 ): Promise<LoadedLibraryAsset<M>> {
   if (typeof load !== 'function')
     throw new TypeError('loadLibraryAsset needs a loader of one part: (url, { signal }) => model');
   const get = options.fetch ?? fetch;
-  const manifest = await fetchAssetManifest(folder, options);
+  const manifest = typeof folder === 'string' ? await fetchAssetManifest(folder, options) : folder;
   const [models, data] = await Promise.all([
     Promise.all(manifest.parts.map((url) => load(url, { signal: options.signal }))),
     manifest.data === undefined
@@ -530,7 +539,13 @@ export async function loadLibraryAsset<M>(
       ),
       { code: 'asset-rule' },
     );
-  return Object.freeze({ id: manifest.id, models, data, exceptions: Object.freeze([...declared]) });
+  return Object.freeze({
+    id: manifest.id,
+    ...(manifest.meta ? { meta: manifest.meta } : {}),
+    models,
+    data,
+    exceptions: Object.freeze([...declared]),
+  });
 }
 
 /** The assets of a subject and/or kind and/or type, in index order. */
@@ -561,3 +576,12 @@ export {
   type FleetShip,
   type ShipQuery,
 } from './fleet.js';
+export {
+  loadFleet,
+  loadShip,
+  type LoadedFleet,
+  type LoadedShip,
+  type LoadFleetOptions,
+  type LoadShipOptions,
+  type ShipPartModel,
+} from './ship.js';

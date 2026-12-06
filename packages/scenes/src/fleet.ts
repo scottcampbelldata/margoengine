@@ -22,6 +22,8 @@ export interface ShipQuery {
   readonly kind?: string;
   readonly navy?: string;
   readonly class?: string;
+  /** Her hull number or pennant (the manifest's `hull`). */
+  readonly hull?: string;
   readonly region?: string;
   /** A year or [from, to]: the ship's era must overlap it. */
   readonly era?: number | readonly [number, number];
@@ -53,7 +55,7 @@ export interface FleetShip {
   readonly skin?: string;
 }
 
-const KEYS = new Set(['find', 'count', 'role', 'skin', 'kind', 'navy', 'class', 'region', 'era', 'tags']);
+const KEYS = new Set(['find', 'count', 'role', 'skin', 'kind', 'navy', 'class', 'hull', 'region', 'era', 'tags']);
 const yearsOf = (era: number | readonly [number, number]): [number, number] =>
   typeof era === 'number' ? [era, era] : [era[0], era[1]];
 
@@ -61,6 +63,7 @@ function matches(meta: AssetMetadata, q: ShipQuery): boolean {
   if (q.kind !== undefined && meta.kind !== q.kind) return false;
   if (q.navy !== undefined && meta.owner !== q.navy) return false;
   if (q.class !== undefined && meta.class !== q.class) return false;
+  if (q.hull !== undefined && meta.hull !== q.hull) return false;
   if (q.region !== undefined && meta.region !== q.region) return false;
   if (q.tags !== undefined && !q.tags.every((t) => meta.tags?.includes(t))) return false;
   if (q.era !== undefined) {

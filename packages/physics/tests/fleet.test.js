@@ -189,3 +189,31 @@ test('the fleet never orders more than a ship can make, nor astern, and refuses 
   assert.throws(make([{ at: -1, speed: 1 }]), /time `at`/);
   assert.throws(make([{ at: 0, zigzag: { amplitude: 2, leg: 60 } }]), /amplitude in \(0, pi\/2\)/);
 });
+
+test('the guide steers the ordered course and is never pulled past it (KB-FLEET-GUIDE-OVERSHOOT1)', () => {
+  // A guide steered back onto a line drawn from her wheel-over point along the new course, which her advance and
+  // transfer had carried her off, was ordered 0.93 rad past a 90 degree turn and swung 1.0 rad past it.
+  const turn = Math.PI / 2,
+    f = fleetOf(
+      [
+        [0, 0],
+        [-spacing, 0],
+        [-2 * spacing, 0],
+      ],
+      [
+        { at: 0, formation: 'column', spacing },
+        { at: 200, turn: 'together', by: turn },
+      ],
+    );
+  let swung = -Infinity,
+    ordered = -Infinity;
+  f.run(460, (t) => {
+    if (t <= 200) return;
+    swung = Math.max(swung, f.ships.status(0).heading);
+    ordered = Math.max(ordered, f.ships.control(0).heading);
+  });
+  assert.ok(ordered <= turn + 1e-12, `ordered ${ordered - turn} rad past the course`);
+  // What is left is her own autopilot's step response (0.146 rad on this model).
+  assert.ok(swung - turn < 0.2, `swung ${swung - turn} rad past the course`);
+  assert.ok(Math.abs(f.ships.status(0).heading - turn) < 0.01, `${f.ships.status(0).heading}`);
+});

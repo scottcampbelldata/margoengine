@@ -183,6 +183,7 @@ interface AssetMetadata {
     readonly era?: number | readonly [number, number];
     readonly region?: string;
     readonly owner?: string;
+    readonly hull?: string;
     readonly gauge?: string | number;
     readonly coupler?: string;
     readonly skins?: readonly string[];

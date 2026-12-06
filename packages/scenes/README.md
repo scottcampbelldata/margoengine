@@ -42,12 +42,13 @@ const family = parseAssetManifest({format: 'margo-asset', version: 1, id: 'made-
 console.log(assetVariant(family, 'Short brake coach')); // { length: -1.2 }
 ```
 
-A fleet comes from the library by query, never a list of files: `resolveFleet(query, manifests)` takes `{ fleet: [entries] }` (or the entries alone), each `{ find: { kind, navy, class, region, era, tags }, count, role, skin }` or the same fields inline, or a bare kind, and returns the ships in the query's order (`{ manifest, meta, entry, copy, role, skin }`). `navy` matches the manifest's `owner`, an `era` year or `[from, to]` must overlap the ship's, and every tag must be the ship's. `count` ships of an entry take the matching assets in turn. The first ship is the guide unless one entry has the `guide` role; `screen` ships form the screen of a `@margoengine/physics/ship` `Fleet`. An entry that matches nothing, or matches an asset whose kind is not in `SHIP_KINDS`, a skin a match lacks or an unknown key throws `RangeError` naming the entry.
+A fleet comes from the library by query, never a list of files: `resolveFleet(query, manifests)` takes `{ fleet: [entries] }` (or the entries alone), each `{ find: { kind, navy, class, hull, region, era, tags }, count, role, skin }` or the same fields inline, or a bare kind, and returns the ships in the query's order (`{ manifest, meta, entry, copy, role, skin }`). `navy` matches the manifest's `owner`, an `era` year or `[from, to]` must overlap the ship's, and every tag must be the ship's. `count` ships of an entry take the matching assets in turn. The first ship is the guide unless one entry has the `guide` role; `screen` ships form the screen of a `@margoengine/physics/ship` `Fleet`. An entry that matches nothing, or matches an asset whose kind is not in `SHIP_KINDS`, a skin a match lacks or an unknown key throws `RangeError` naming the entry.
 
 ```js
 import { parseAssetManifest, resolveFleet } from '@margoengine/scenes/library';
 
-const ship = (id, meta) => parseAssetManifest({ format: 'margo-asset', version: 1, id, parts: [id + '.glb'], meta }, 'ships/' + id + '/');
+// Each ship's manifest names her margo-ship-spec, as a ship's must.
+const ship = (id, meta) => parseAssetManifest({ format: 'margo-asset', version: 1, id, parts: [id + '.glb'], meta: { spec: 'ship-spec.json', ...meta } }, 'ships/' + id + '/');
 const library = [
   ship('north-carolina', { kind: 'battleship', owner: 'US', era: [1941, 1947] }),
   ship('yorktown', { kind: 'carrier', owner: 'US', era: [1937, 1942] }),
@@ -58,7 +59,39 @@ console.log(fleet.map((s) => s.manifest.id + ' ' + s.role).join(', '));
 // north-carolina guide, yorktown main, fletcher screen, fletcher screen, fletcher screen, fletcher screen
 ```
 
-`loadLibraryAsset(folder, load, {signal})` loads such an asset whole: every part through `load(url, {signal})` (the format's own loader, which the caller picks: `loadMargo` for a `.margo`, `loadGLTF` for a glTF), all together, and the data JSON; it gives `{id, models, data, exceptions}`. Every loaded part is held to the library asset rule (`@margoengine/gltf/asset` `assetRuleFindings`, FORMAT.md of `@margoengine/blender`, "Library assets") on its `model.asset.doc`: a finding fails the load (`RangeError`, code `asset-rule`) unless the manifest declares it in `exceptions` (`[{ code, node or what, gap }]`, each naming the gap row that tracks its fix, and each matching a finding), and a part with no document fails closed (`asset-rule-unchecked`). `node tools/library-index.mjs`'s `unresolvedAssetFolders(root, folders)` names each referenced folder a loader cannot load (no manifest, a refused one, a part or data file missing), for a check before a render.
+`loadLibraryAsset(folder, load, {signal})` loads such an asset whole: every part through `load(url, {signal})` (the format's own loader, which the caller picks: `loadMargo` for a `.margo`, `loadGLTF` for a glTF), all together, and the data JSON; it gives `{id, meta, models, data, exceptions}`. It takes a manifest `parseAssetManifest` already read in place of the folder. Every loaded part is held to the library asset rule (`@margoengine/gltf/asset` `assetRuleFindings`, FORMAT.md of `@margoengine/blender`, "Library assets") on its `model.asset.doc`: a finding fails the load (`RangeError`, code `asset-rule`) unless the manifest declares it in `exceptions` (`[{ code, node or what, gap }]`, each naming the gap row that tracks its fix, and each matching a finding), and a part with no document fails closed (`asset-rule-unchecked`). `node tools/library-index.mjs`'s `unresolvedAssetFolders(root, folders)` names each referenced folder a loader cannot load (no manifest, a refused one, a part or data file missing), for a check before a render.
+
+A library ship loads ready to ride with `loadShip(folder or manifest, load, {signal, fetch, materials, read})`: her asset through `loadLibraryAsset` (held to the asset rule), her `margo-ship-spec` (the manifest's `meta.spec`, read by `@margoengine/physics/ship-ride` `readShipSpec`, which fails closed naming the value), her hull read from the parts she draws (the data objects her damage intent hides are left out) and held to the spec by `spec.rideOptions`, and her compartments, openings and hatch covers from `@margoengine/gltf/scene` `AssetDamage.ship(materials)` (`materials` default `STRUCTURAL_MATERIALS`). It gives `{id, meta, models, spec, damage, ship}`; `ship` is her ShipRide options but a `position`. A manifest whose kind is not a ship, or a ship with no spec, is refused. Ship metadata may give her `hull` number (searchable in a fleet query), and a ship kind needs her `spec`, as a rail vehicle does.
+
+`loadFleet(query, manifests, load, {physics, sea, position, course, speed, formation, spacing, radius, orders, start})` resolves the query, loads each asset once however many ships it serves, starts the ships on the stations of `formation` (default `column`; `@margoengine/physics/ship` `formationStations`, the layout `Fleet` keeps) on `course` (rad, from +X toward +Z) at `speed` (default the slowest ship's service speed), and rides them under `orders` (the `Fleet` orders, at film times). It gives `{ships, ride, fleet, advance(t)}`; `advance` steps the ride at 60 Hz, the fleet giving its orders before each step. Each ship's top speed is her spec's, and her own rudder, propeller and hull decide how she answers.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { Physics } from 'margoengine/physics';
+import { SpectralSea } from 'margoengine/physics/sea';
+import { fetchAssetManifest, loadFleet, loadShip } from 'margoengine/scenes/library';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
+const load = (url: string, o: { signal?: AbortSignal }) => loadGLTF(engine, url, o);
+// A made-up destroyer: her model, her margo-ship-spec and her damage intent, in one folder.
+const folder = '/asset-library/ships/made-up-destroyer/';
+const kestrel = await loadShip(folder, load);
+console.log(kestrel.meta.hull, kestrel.spec.length, kestrel.ship.compartments.map((c) => c.name)); // MU-1 100 ['fore', 'aft']
+await Physics.load();
+const sea = new SpectralSea({ waves: { frequencies: Float64Array.of(0.05), directions: Float64Array.of(0), energy: Float64Array.of(0), depth: Infinity, density: 1025 } });
+// Three of her by query, in column on course 0, turning together 30 degrees to starboard at 2 s.
+const fleet = await loadFleet({ fleet: [{ kind: 'destroyer', hull: 'MU-1', count: 3 }] }, [await fetchAssetManifest(folder)], load, {
+  physics: new Physics(null, { fixedTimestep: 1 / 60 }),
+  sea,
+  position: [0, 0],
+  course: 0,
+  orders: [{ at: 2, turn: 'together', by: Math.PI / 6 }],
+});
+fleet.advance(4);
+console.log(fleet.fleet.stations().map((s) => s.heading.toFixed(2))); // ['0.52', '0.53', '0.53']: each ordered round (a follower less her drift angle)
+engine.start();
+```
 
 `checkShotSettings(block, tables, seconds)` and `shotSettingsAt(block, tables, seconds)` give each shot its own settings. A block is `{target: {row: value | {keys: [{time, value, ease}]}}}`; `tables` maps each target to a package settings table (`WEATHER_SETTINGS`, `SKY_SETTINGS`, `TONEMAP_SETTINGS`, ...), so the packages stay the only source of rows. A plain value holds for the whole shot; keys move a number through each key's ease (`linear`, `in`, `out`, `inOut`), a colour per channel in linear RGB, a gradient stop by stop when both keys have the same stops; a choice, a null and a gradient with other stops step at each key; before the first key and after the last the nearest holds. Only `live` rows can be keyed; a held row that is not live (`shotHeldRebuilds`) is written once before the warm-up. The check names the target and row for an unknown name, a value out of range (the package's own rule), a null on a row that is not nullable, a keyed row that is not live, or key times that do not rise or leave `[0, seconds]`. `SceneInfo` gains optional `looks`, `shots` (each with `settings`) and `targets` (target name to package entry).
 

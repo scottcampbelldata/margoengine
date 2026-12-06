@@ -123,6 +123,11 @@ export interface FleetStation {
     readonly speed: number;
 }
 
+export interface FormationStation {
+    readonly lag: number;
+    readonly across: number;
+}
+
 export interface FourQuadrant {
     readonly thrust: readonly [readonly number[], readonly number[]];
     readonly torque: readonly [readonly number[], readonly number[]];
@@ -972,6 +977,11 @@ export function driftLoads(hull: WaveHull, waves: RegularWaves, heading: number,
 export function empiricalModel(hull: EmpiricalHull): ManoeuvringModel & {
     readonly range: EmpiricalRange;
 };
+
+export function formationStations(members: readonly Pick<FleetMember, 'length' | 'role'>[], formation: FleetFormation, options?: {
+    readonly spacing?: number;
+    readonly radius?: number;
+}): FormationStation[];
 
 export function fourQuadrantCoefficients(table: FourQuadrant, beta: number): [number, number];
 

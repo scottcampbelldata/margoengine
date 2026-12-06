@@ -5,6 +5,7 @@
 ```ts
 import { EngineKernel, EnginePlugin, Geometry, Mesh } from "@margoengine/core";
 import { Mesh } from "@margoengine/core/extension";
+import { MargoError } from "@margoengine/math";
 import { FilmClock, FrameOffset, FrameRate } from "@margoengine/math/clock";
 import { FlowField, SeaSource, SeaSurface } from "@margoengine/math/fields";
 
@@ -79,6 +80,8 @@ export interface Hydrostatics {
     readonly metacentricRadius: number;
     readonly longitudinalRadius: number;
 }
+
+export const KNOT: number;
 
 export interface MassModel {
     readonly items: readonly WeightItem[];
@@ -398,6 +401,17 @@ export interface RideSplit {
     readonly ledger: HullSplitLedger;
 }
 
+export const SHIP_LEAST_GM = 0.15;
+
+export const SHIP_MODEL_TOLERANCE: Readonly<{
+    displacement: 0.05;
+    beam: 0.02;
+}>;
+
+export const SHIP_SPEC_OPTIONAL: Readonly<Record<string, string>>;
+
+export const SHIP_SPEC_VALUES: Readonly<Record<string, string>>;
+
 export class ShipRide {
     readonly world: PhysicsWorld;
     readonly ships: ShipSolver;
@@ -445,6 +459,71 @@ export interface ShipRideOptions {
     readonly seaOffset?: number;
     readonly hullSolver?: Partial<Omit<HullParams, 'hulls' | 'sea'>>;
 }
+
+export interface ShipSpec {
+    readonly file: ShipSpecFile;
+    readonly typical: number;
+    readonly assumed: number;
+    readonly length: number;
+    readonly beam: number;
+    readonly draught: number;
+    readonly depth: number;
+    readonly block: number;
+    readonly displacement: number;
+    readonly waterDensity: number;
+    readonly metacentricHeight: number;
+    readonly serviceSpeed: number;
+    readonly topSpeed: number;
+    readonly gyration: {
+        readonly roll?: number;
+        readonly pitch?: number;
+        readonly yaw?: number;
+    };
+    readonly manoeuvring: ManoeuvringModel & {
+        readonly range: EmpiricalRange;
+    };
+    rideOptions(model: RideModel, read?: Omit<HullReadOptions, 'draft' | 'depth'>): ShipSpecRide;
+}
+
+export type ShipSpecError = MargoError & {
+    readonly field: string;
+};
+
+export interface ShipSpecFile {
+    readonly format: 'margo-ship-spec';
+    readonly version: 1;
+    readonly ship?: string;
+    readonly fictional?: boolean;
+    readonly statement?: string;
+    readonly sources: Readonly<Record<string, ShipSpecSource>>;
+    readonly values: Readonly<Record<string, ShipSpecValue>>;
+    readonly missing?: readonly string[];
+}
+
+export type ShipSpecKind = SpecKind;
+
+export interface ShipSpecRide extends Omit<HullReadOptions, 'draft' | 'depth'> {
+    readonly model: RideModel;
+    readonly draft: number;
+    readonly depth: number;
+    readonly speed: number;
+    readonly metacentricHeight: number;
+    readonly gyration: {
+        readonly roll?: number;
+        readonly pitch?: number;
+        readonly yaw?: number;
+    };
+    readonly manoeuvring: ManoeuvringModel;
+}
+
+export interface ShipSpecSource {
+    readonly title: string;
+    readonly publisher?: string;
+    readonly url?: string;
+    readonly read?: string;
+}
+
+export type ShipSpecValue = SpecValue;
 
 export type Vec3 = [number, number, number];
 
@@ -520,6 +599,8 @@ export function principalAxes(tensor: readonly number[]): {
 };
 
 export function readHull(model: RideModel, options: HullReadOptions): HullOffsets;
+
+export function readShipSpec(json: unknown): ShipSpec;
 
 export function rideBakeKey(ride: ShipRide, options: BakeRideOptions): string;
 
@@ -1060,6 +1141,12 @@ interface DynamicCharacterOptions {
 }
 
 type ElementType = 'f32' | 'f64' | 'i32' | 'u32' | 'u8';
+
+interface EmpiricalRange {
+    kijima: boolean;
+    yoshimura: boolean;
+    outside: string[];
+}
 
 type FeatureType = 'vertex' | 'edge' | 'face' | 'unknown';
 
@@ -3454,6 +3541,19 @@ interface SolverHost {
     bodyRows(atLeast?: number): number;
     port(field: string): Port | undefined;
     publishedPort?(field: string): Port | undefined;
+}
+
+type SpecKind = 'measured' | 'geometry' | 'typical' | 'assumed';
+
+interface SpecValue {
+    readonly value: number | string | readonly number[];
+    readonly unit: string;
+    readonly kind: SpecKind;
+    readonly source?: string;
+    readonly from?: readonly string[];
+    readonly derived?: string;
+    readonly assumed?: string;
+    readonly note?: string;
 }
 
 class StationLoads {

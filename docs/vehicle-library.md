@@ -50,7 +50,7 @@ already on main; the load-and-drive layer is what each class still needs.
 | Class | Runtime entry (to build) | Solver already on main | Route | Status |
 | --- | --- | --- | --- | --- |
 | Trains, trams | `@margoengine/cinematic/rail` `loadTrain` | `@margoengine/physics/rail` | track centreline | being built from Last Train |
-| Ships, boats | `loadShip` | `physics/ship`, `seakeeping`, `buoyancy`, `ship-waves`, `hull-girder` | sea lane plus sea state | next: Edmund Fitzgerald |
+| Ships, boats | `@margoengine/scenes/library` `loadShip`, `loadFleet` | `physics/ship`, `seakeeping`, `buoyancy`, `ship-waves`, `hull-girder` | sea lane plus sea state | loader and `margo-ship-spec` built (2026-12-06, on a made-up destroyer); next: Edmund Fitzgerald |
 | Cars, trucks, buses | `loadRoadVehicle` | `physics/vehicles`, `terramechanics`; `@margoengine/road` | road graph or GeoJSON | after the ship |
 | Aircraft | `loadAircraft` | `physics/flight`, `turbomachinery`, `boundary-layer` | flight path | later (Scott, 2026-12-05): built when the first aircraft film is planned |
 | People inside any of these | `@margoengine/humans` riders | `physics/rider-seat` (a horse saddle today), `physics/pedestrians` | seats and walk paths from the vehicle's intent | with each class |
@@ -112,7 +112,8 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
 6. Trains: `loadTrain` in `@margoengine/cinematic/rail`. The Last Train consist is converted and becomes the first
    library vehicle, giving the same numbers and frames as the film code it replaces.
 7. Ships and boats: `loadShip`, on `physics/ship`, `seakeeping`, `buoyancy`, `ship-waves`, `hull-girder` and flood
-   volume, with flooding, listing, breaking up and sinking.
+   volume, with flooding, listing, breaking up and sinking. Built 2026-12-06: `loadShip` and `loadFleet` in
+   `@margoengine/scenes/library` and `readShipSpec` in `@margoengine/physics/ship-ride` (see "Ships and fleets").
 8. Later (Scott, 2026-12-05): Cars, trucks and buses: `loadRoadVehicle`, on `physics/vehicles`, `terramechanics` and `@margoengine/road`, with
    suspension, tyres on any ground, trailers, and crash crumple.
 9. Later (Scott, 2026-12-05): built when the first aircraft film is planned. Aircraft: `loadAircraft`, on `physics/flight`, `turbomachinery` and `boundary-layer` (`airborne` is sea spray), with control surfaces, gear,
@@ -413,7 +414,14 @@ from fixture assets runs a schedule with no film code; a missing spec value fail
 Status (2026-12-06): `@margoengine/scenes/library` `resolveFleet` resolves the query from manifest metadata
 (packages/scenes/test/fleet-query.test.js), and `@margoengine/physics/ship` `Fleet` steams a `ShipSolver`'s ships by
 formation, speed, turn and zigzag orders through each ship's own autopilot and telegraph (packages/physics/tests/fleet.test.js).
-`loadFleet` joins the two once `loadShip` (work list item 7) gives each ship her spec, length and top speed.
+`loadShip` (scenes/library) loads a library ship by her manifest: the asset, held to the asset rule; her
+`margo-ship-spec` (physics/ship-ride `readShipSpec`, every value sourced as a rail spec's, failing closed on a missing
+value, a wrong unit, values that disagree with each other, a GM under the 2008 IS Code's 0.15 m, or a model whose hull is
+not the spec's ship); and her compartments, openings and hatch covers (gltf `AssetDamage.ship(materials)`). `loadFleet`
+resolves the query, loads each ship once per asset, starts them on the stations of the first formation and rides them
+under `Fleet`'s orders. Ship metadata gains `hull` (the hull number), searchable in a fleet query, and a ship kind now
+needs her `spec`. Tests: packages/scenes/test/load-ship.test.js on a made-up destroyer (fixtures/made-up-ship); armour
+belt, turning circle and power are not in the spec yet.
 
 Test: a fixture fleet query forms a column, turns together and keeps station from orders alone; a torpedo hit on one
 fixture ship floods it, lists it and sinks it through the solvers, with no film code.

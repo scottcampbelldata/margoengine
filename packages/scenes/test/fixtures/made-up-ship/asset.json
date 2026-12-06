@@ -1,0 +1,16 @@
+{
+  "format": "margo-asset",
+  "version": 1,
+  "id": "made-up-destroyer",
+  "parts": ["made-up-ship.gltf"],
+  "meta": {
+    "kind": "destroyer",
+    "class": "Kestrel",
+    "owner": "Made-up Navy",
+    "hull": "MU-1",
+    "era": [1950, 1965],
+    "region": "nowhere",
+    "tags": ["made-up", "test"],
+    "spec": "ship-spec.json"
+  }
+}

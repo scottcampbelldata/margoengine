@@ -1,0 +1,96 @@
+{
+  "format": "margo-ship-spec",
+  "version": 1,
+  "ship": "Kestrel (made up)",
+  "fictional": true,
+  "statement": "A ship that never existed, for the loadShip tests and README. Her dimensions are her model's; the rest is assumed, each with its reasoning.",
+  "sources": {
+    "model": {
+      "title": "made-up-ship.gltf, her own model (make.mjs in this folder)"
+    }
+  },
+  "values": {
+    "length": {
+      "value": 100,
+      "unit": "m",
+      "kind": "geometry",
+      "source": "model"
+    },
+    "beam": {
+      "value": 14.5,
+      "unit": "m",
+      "kind": "geometry",
+      "source": "model"
+    },
+    "draught": {
+      "value": 5,
+      "unit": "m",
+      "kind": "geometry",
+      "source": "model"
+    },
+    "depth": {
+      "value": 9,
+      "unit": "m",
+      "kind": "geometry",
+      "source": "model"
+    },
+    "block": {
+      "value": 0.5333,
+      "unit": "",
+      "kind": "geometry",
+      "source": "model",
+      "note": "8/15: the mean of 1 - (2x/L)^4 over her length times that of 1 - (z/T)^2 over her draught"
+    },
+    "waterDensity": {
+      "value": 1025,
+      "unit": "kg/m^3",
+      "kind": "assumed",
+      "assumed": "sea water, at the 1025 kg/m^3 ShipSolver and the resistance model take"
+    },
+    "displacement": {
+      "value": 3963.3,
+      "unit": "t",
+      "kind": "geometry",
+      "from": [
+        "model"
+      ],
+      "derived": "1025 kg/m^3 x 8/15 x 100 m x 14.5 m x 5 m"
+    },
+    "metacentricHeight": {
+      "value": 1.4,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "KM 7.44 m from her hull (KB 3.13 m, 3/8 of the draught under the waterline; BM 4.31 m, the waterplane's second moment over her volume) less a KG of 6.04 m, 0.67 of her depth"
+    },
+    "propellerDiameter": {
+      "value": 3.2,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "0.64 of her draught, so the tips stay under water"
+    },
+    "rudderArea": {
+      "value": 8,
+      "unit": "m^2",
+      "kind": "assumed",
+      "assumed": "1.6 percent of her length times draught"
+    },
+    "rudderSpan": {
+      "value": 3.75,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "three quarters of her draught"
+    },
+    "serviceSpeed": {
+      "value": 18,
+      "unit": "kn",
+      "kind": "assumed",
+      "assumed": "a cruising speed a little over half her top speed"
+    },
+    "topSpeed": {
+      "value": 30,
+      "unit": "kn",
+      "kind": "assumed",
+      "assumed": "Froude number 0.49 on her 100 m"
+    }
+  }
+}

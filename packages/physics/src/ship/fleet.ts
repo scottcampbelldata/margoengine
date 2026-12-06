@@ -7,13 +7,15 @@
 // leader-follower approach", Proc. 17th IFAC World Congress, Seoul, 2008, pp. 16008-16014 (read): each member keeps an
 // assigned path-relative position against the guide's path, its errors decomposed in the path-tangential frame
 // (eq. 18); its course is the path's plus the helmsman-like lookahead correction atan(-e / Δe) (eqs. 31 and 34), and for
-// an underactuated ship the heading ordered is that course (eq. 59, here less the drift angle atan2(v, u), as the
-// ShipSolver autopilot's track does); its speed synchronises it with the guide along the path,
+// an underactuated ship the heading ordered is that course (eq. 59); its speed synchronises it with the guide along the path,
 // U = U_l (1 - κ ϖ / sqrt(ϖ^2 + Δϖ^2)) with κ in (0, 1] (eqs. 50 to 52 on an arc-length path, |p'| = 1), so it is never
 // ordered astern and closes up only as fast as its own top speed allows. The guide's path is made of its own wheel-over
-// points: where it stood when each course order came, so a column following that path turns where its guide turned.
+// points: where it stood when each course order came, so a column following that path turns where its guide turned. The
+// guide herself steers the ordered course: her advance and transfer carry her off the new segment's line, and steering
+// her back onto it overshot a 90 degree turn by 57 degrees (KB-FLEET-GUIDE-OVERSHOOT1). How far off it she runs is kept
+// for each segment, and every other ship keeps that much off it too, so the column stays in her wake.
 
-import { atan, atan2, cos, sin } from '@margoengine/math/pinned';
+import { atan, atan2, cos, hypot, sin } from '@margoengine/math/pinned';
 import { wrap } from './autopilot.js';
 import type { ShipSolver } from './solver.js';
 
@@ -115,6 +117,14 @@ export class Fleet {
   private readonly vz: number[] = [];
   private readonly dir: number[] = [];
   private readonly arc: number[] = [];
+  /**
+   * The guide's track against each segment: her distance off its line to starboard, m, sampled every sixteenth of her
+   * length along it (`along` from the segment's start, rising), so a ship behind keeps off it what the guide kept there.
+   */
+  private readonly off: { along: number[]; cross: number[]; run: number[] }[] = [];
+  /** How far the guide has run over the ground since the fleet started, m, and where she was when it was last added to. */
+  private run = 0;
+  private last: [number, number] = [0, 0];
   private zig: { base: number; amplitude: number; leg: number; start: number; legs: number } | null = null;
   private started = false;
 
@@ -197,6 +207,8 @@ export class Fleet {
       this.vz.push(g.midship[2]);
       this.dir.push(this.course);
       this.arc.push(0);
+      this.last = [g.midship[0], g.midship[2]];
+      this.off.push({ along: [], cross: [], run: [] });
     }
     while (this.next < this.orders.length && this.orders[this.next]!.at <= time) this.apply(this.orders[this.next++]!);
     if (this.zig) {
@@ -206,18 +218,34 @@ export class Fleet {
         this.alter(this.zig.base + (legs % 2 ? -1 : 1) * this.zig.amplitude);
       }
     }
+    this.run += hypot(g.midship[0] - this.last[0], g.midship[2] - this.last[1]);
+    this.last = [g.midship[0], g.midship[2]];
     const sg = this.locate(this.guide);
+    this.record(sg);
+    this.guide.cross = 0;
     for (const s of this.slots) {
-      const st = this.ships.status(s.member.index),
-        L = s.member.length,
+      const L = s.member.length,
         own = s === this.guide ? sg : this.locate(s),
         lookahead = 5 * L;
-      const course = this.dir[s.segment]! + atan(-s.cross / lookahead);
-      s.heading = wrap(course - atan2(st.v, st.u));
+      // The guide steers the fleet's course. A ship astern in column steers the guide's path where she is on it (turning
+      // at the guide's wheel-over point); one on a fixed offset (abreast, or after a turn together) steers the fleet's
+      // course, so she turns when the guide does. Both close by the lookahead law on the guide's own distance off the line.
+      if (s !== this.guide) s.cross -= this.offAt(s.segment, own - this.arc[s.segment]!);
+      const course =
+        s === this.guide
+          ? this.course
+          : (s.lag ? this.dir[s.segment]! : this.course) + atan(-s.cross / lookahead);
+      // Eq. 59: the heading ordered is the course; a follower's less her drift angle, so her course over the ground is the
+      // line's. The guide steers her course as a compass course: less her drift, which is large only while she turns, she
+      // was ordered past every turn.
+      const st = this.ships.status(s.member.index);
+      s.heading = wrap(s === this.guide ? course : course - atan2(st.v, st.u));
       if (s === this.guide) s.speed = Math.min(this.fleetSpeed, s.member.maxSpeed);
       else {
-        // Breivik et al. 2008, eq. 52 on an arc-length path: ahead of her station she slows, astern she closes up.
-        const lead = own - (sg - s.lag),
+        // Breivik et al. 2008, eq. 52 on an arc-length path: ahead of her station she slows, astern she closes up. A ship
+        // astern in column measures her station along the guide's own track (how far the guide had run where she is), so
+        // while the guide runs round a turn, her arc length on the path hardly growing, the ships astern keep their speed.
+        const lead = s.lag ? this.runAt(s.segment, own - this.arc[s.segment]!) - (this.run - s.lag) : own - (sg - s.lag),
           window = 2 * L;
         s.along = lead;
         s.speed = Math.min(
@@ -233,20 +261,67 @@ export class Fleet {
     this.guide.along = 0;
   }
 
+  /**
+   * Samples the guide's distance off her segment at arc length `sg`: every L/16 of along, and more often where her
+   * distance off changes faster than her along (in a turn she runs nearly across the new segment, so along hardly grows),
+   * every L/64 of distance off; only forward, so the samples stay in order of along.
+   */
+  private record(sg: number): void {
+    const k = this.guide.segment,
+      o = this.off[k]!,
+      along = sg - this.arc[k]!,
+      n = o.along.length;
+    const L = this.guide.member.length;
+    if (n && !(along > o.along[n - 1]! && (along - o.along[n - 1]! >= L / 16 || Math.abs(this.guide.cross - o.cross[n - 1]!) >= L / 64)))
+      return;
+    o.along.push(along);
+    o.cross.push(this.guide.cross);
+    o.run.push(this.run);
+  }
+
+  /** The guide's distance off segment `k` where she was `along` m along it (0 before her first sample, her last after it). */
+  private offAt(k: number, along: number): number {
+    const { along: a, cross: c } = this.off[k]!,
+      n = a.length;
+    if (!n || along <= a[0]!) return n ? c[0]! : 0;
+    if (along >= a[n - 1]!) return c[n - 1]!;
+    let i = 1;
+    while (a[i]! < along) i++;
+    const t = (along - a[i - 1]!) / (a[i]! - a[i - 1]!); // float division: linear between samples
+    return c[i - 1]! + t * (c[i]! - c[i - 1]!);
+  }
+
+  /** How far the guide had run when she was `along` m along segment `k` (a straight run before and after her samples). */
+  private runAt(k: number, along: number): number {
+    const { along: a, run: r } = this.off[k]!,
+      n = a.length;
+    if (!n) return this.arc[k]! + along;
+    if (along <= a[0]!) return r[0]! + along - a[0]!;
+    if (along >= a[n - 1]!) return r[n - 1]! + along - a[n - 1]!;
+    let i = 1;
+    while (a[i]! < along) i++;
+    const t = (along - a[i - 1]!) / (a[i]! - a[i - 1]!); // float division: linear between samples
+    return r[i - 1]! + t * (r[i]! - r[i - 1]!);
+  }
+
   /** Projects member `s` onto the guide's path shifted by her offset; returns her arc length and sets her cross error. */
   private locate(s: Slot): number {
     const st = this.ships.status(s.member.index),
       x = st.midship[0] - s.dx,
       z = st.midship[2] - s.dz,
       last = this.vx.length - 1;
+    const on = (k: number) => (x - this.vx[k]!) * cos(this.dir[k]!) + (z - this.vz[k]!) * sin(this.dir[k]!);
     let k = Math.min(s.segment, last),
-      along = 0;
-    for (let guard = 0; guard <= 2 * (last + 1); guard++) {
-      const a = this.dir[k]!;
-      along = (x - this.vx[k]!) * cos(a) + (z - this.vz[k]!) * sin(a);
-      if (k < last && along >= this.arc[k + 1]! - this.arc[k]!) k++;
-      else if (k > 0 && along < 0) k--;
-      else break;
+      along = on(k);
+    // On past each segment she has run beyond, then back only onto one she is still within: outside a turn's corner she
+    // is past the old segment's end and before the new one's start, and stays on the new one (along below 0) rather than
+    // swinging between the two (KB-FLEET-GUIDE-OVERSHOOT1).
+    while (k < last && along >= this.arc[k + 1]! - this.arc[k]!) along = on(++k);
+    while (k > 0 && along < 0) {
+      const before = on(k - 1);
+      if (before >= this.arc[k]! - this.arc[k - 1]!) break;
+      along = before;
+      k--;
     }
     const a = this.dir[k]!;
     s.segment = k;
@@ -276,6 +351,7 @@ export class Fleet {
       this.vz.push(z);
       this.dir.push(course);
       this.arc.push(s);
+      this.off.push({ along: [], cross: [], run: [] });
     }
     this.course = course;
   }
@@ -316,35 +392,62 @@ export class Fleet {
   }
 
   private form(o: Extract<FleetOrder, { formation: FleetFormation }>): void {
-    const longest = Math.max(...this.slots.map((s) => s.member.length)),
-      spacing = o.spacing ?? 2.5 * longest,
-      radius = o.radius ?? 2 * spacing,
-      a = this.dir[this.guide.segment]!,
+    const a = this.dir[this.guide.segment]!,
       // Starboard of the axis on the ground plane (+Z is starboard of +X).
       [nx, nz] = [-sin(a), cos(a)];
-    const set = (s: Slot, lag: number, across: number): void => {
+    formationStations(
+      this.slots.map((s) => s.member),
+      o.formation,
+      o,
+    ).forEach(({ lag, across }, k) => {
+      const s = this.slots[k]!;
+      if (s === this.guide) return;
       s.lag = lag;
       s.dx = across * nx;
       s.dz = across * nz;
       s.segment = this.guide.segment;
-    };
-    const rest = this.slots.slice(1);
-    if (o.formation === 'column') rest.forEach((s, k) => set(s, (k + 1) * spacing, 0));
-    else if (o.formation === 'line')
-      // Abreast of the guide, alternately to starboard and to port.
-      rest.forEach((s, k) => set(s, 0, (k % 2 ? -1 : 1) * Math.ceil((k + 1) / 2) * spacing));
-    else {
-      const screen = rest.filter((s) => s.member.role === 'screen'),
-        heavy = rest.filter((s) => s.member.role !== 'screen');
-      heavy.forEach((s, k) => set(s, (k + 1) * spacing, 0));
-      // The screen on an arc ahead of the guide, from 100 degrees to port to 100 degrees to starboard.
-      const span = (100 * Math.PI) / 180;
-      screen.forEach((s, k) => {
-        const bearing = screen.length === 1 ? 0 : -span + (2 * span * k) / (screen.length - 1);
-        set(s, -radius * cos(bearing), radius * sin(bearing));
-      });
-    }
+    });
   }
+}
+
+/** A member's station in a formation: distance astern of the guide along its path (negative ahead) and to starboard of it, m. */
+export interface FormationStation {
+  readonly lag: number;
+  readonly across: number;
+}
+
+/**
+ * Where each member stands in a formation, in the members' order (the guide, the member with the `guide` role or else
+ * the first, at 0, 0): a `column` astern of the guide `spacing` apart; a `line` abreast of her, alternately to
+ * starboard and to port; a `screen`, its heavy ships in column and its screen ships on an arc `radius` ahead from 100
+ * degrees to port to 100 degrees to starboard. `spacing` defaults to 2.5 times the longest member, `radius` to 2 spacings.
+ * The one layout a {@link Fleet} takes up and a loader places ships on at the start.
+ */
+export function formationStations(
+  members: readonly Pick<FleetMember, 'length' | 'role'>[],
+  formation: FleetFormation,
+  options: { readonly spacing?: number; readonly radius?: number } = {},
+): FormationStation[] {
+  const longest = Math.max(...members.map((m) => m.length)),
+    spacing = options.spacing ?? 2.5 * longest,
+    radius = options.radius ?? 2 * spacing,
+    guide = members.find((m) => m.role === 'guide') ?? members[0],
+    out = members.map(() => ({ lag: 0, across: 0 })),
+    rest = members.map((m, i) => ({ m, i })).filter((r) => r.m !== guide),
+    set = (i: number, lag: number, across: number) => (out[i] = { lag, across });
+  if (formation === 'column') rest.forEach((r, k) => set(r.i, (k + 1) * spacing, 0));
+  else if (formation === 'line') rest.forEach((r, k) => set(r.i, 0, (k % 2 ? -1 : 1) * Math.ceil((k + 1) / 2) * spacing));
+  else if (formation === 'screen') {
+    const screen = rest.filter((r) => r.m.role === 'screen'),
+      heavy = rest.filter((r) => r.m.role !== 'screen');
+    heavy.forEach((r, k) => set(r.i, (k + 1) * spacing, 0));
+    const span = (100 * Math.PI) / 180; // float division: degrees to radians
+    screen.forEach((r, k) => {
+      const bearing = screen.length === 1 ? 0 : -span + (2 * span * k) / (screen.length - 1); // float division: even arc
+      set(r.i, -radius * cos(bearing), radius * sin(bearing));
+    });
+  } else throw fleetError('formation must be column, line or screen.');
+  return out;
 }
 
 function checkOrder(o: FleetOrder): void {

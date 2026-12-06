@@ -4,6 +4,7 @@
 // the solver needs that is absent, or values that break a consistency check (mass sum, axle load, body bounce
 // frequency) refuse the vehicle by name. Nothing is ever defaulted. Format: docs/vehicle-library.md.
 import { MargoError } from '@margoengine/math/errors';
+import { checkSpecValue } from '../spec-value.js';
 import { RAIL_GAUGES, type RailCarSpec, type RailGauge } from './car.js';
 
 /**
@@ -14,7 +15,6 @@ import { RAIL_GAUGES, type RailCarSpec, type RailGauge } from './car.js';
  * checked for consistency with the other values. Typical and assumed values are counted, to be upgraded.
  */
 export type RailSpecKind = 'measured' | 'geometry' | 'typical' | 'assumed';
-const KINDS: readonly RailSpecKind[] = ['measured', 'geometry', 'typical', 'assumed'];
 
 /**
  * One value: its number (or numbers), unit and kind, and a `source` id, or `from` ids with the `derived` working; an
@@ -103,31 +103,8 @@ export interface RailSpec {
   car(vehicle: string): Omit<RailCarSpec, 'track' | 'distance'>;
 }
 
-function checkValue(file: RailSpecFile, vehicle: string, field: string, v: RailSpecValue | undefined): RailSpecValue {
-  if (!v || typeof v !== 'object') throw refuse(vehicle, field, 'give it as { value, unit, kind, source }.');
-  if (!KINDS.includes(v.kind))
-    throw refuse(
-      vehicle,
-      field,
-      `no source kind; give "kind" as ${KINDS.join(', ')} (a value with none is never used).`,
-    );
-  if (v.kind === 'assumed' && !(typeof v.assumed === 'string' && v.assumed.trim()))
-    throw refuse(
-      vehicle,
-      field,
-      'an assumed value needs its reasoning in "assumed" (what it is scaled or derived from).',
-    );
-  const ids = v.source !== undefined ? [v.source] : (v.from ?? (v.kind === 'assumed' ? [] : undefined));
-  if (!Array.isArray(ids) || (!ids.length && v.kind !== 'assumed'))
-    throw refuse(vehicle, field, 'no source; name a "source" id, or "from" ids with the "derived" working.');
-  if (v.source === undefined && v.kind !== 'assumed' && !(typeof v.derived === 'string' && v.derived))
-    throw refuse(vehicle, field, 'a value "from" sources needs its "derived" working.');
-  for (const id of ids)
-    if (typeof id !== 'string' || !Object.hasOwn(file.sources, id))
-      throw refuse(vehicle, field, `source "${String(id)}" is not in the file's sources.`);
-  if (typeof v.unit !== 'string') throw refuse(vehicle, field, 'give its unit ("" for none).');
-  return v;
-}
+const checkValue = (file: RailSpecFile, vehicle: string, field: string, v: RailSpecValue | undefined): RailSpecValue =>
+  checkSpecValue(file.sources, v, (problem) => refuse(vehicle, field, problem));
 
 const finite = (x: unknown) => typeof x === 'number' && Number.isFinite(x);
 
