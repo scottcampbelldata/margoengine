@@ -113,3 +113,16 @@ export const bakeOptions = (shot) => ({ rate: RATE, frames: Math.ceil((shot.leng
 
 /** Where a shot's bake is filed in the asset library, by its key. */
 export const bakePath = (key) => `edmund-fitzgerald/bakes/ride-${key}.mrb`;
+
+/**
+ * A baked ride's ship for `@margoengine/water/ships` ShipWakes on the sea's own clock (`clock: 'surface'`): the wakes
+ * read the wave clock, film time plus SEA0, and the bake is written on film time, so her path and heading are read
+ * SEA0 back (KB-FITZ-WAKECLOCK1). Her heading is the ride's, not her track's: in a gale she crabs off her course over
+ * the ground, and the wake's hull outline and waterline foam follow her hull (KB-WATER-WAKECRAB1).
+ * @param {object} hull The ship's hull (course.js FITZ.hull).
+ * @param {{ path(index: number): (t: number) => number[], hullAt(index: number, t: number): { heading: number } }} bake
+ */
+export function wakeShip(hull, bake) {
+  const track = bake.path(0);
+  return { hull, path: (t) => track(t - SEA0), heading: (t) => bake.hullAt(0, t - SEA0).heading };
+}

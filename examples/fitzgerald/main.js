@@ -51,7 +51,8 @@ import {
   shipAngle,
   starboard,
 } from './course.js';
-import { SEA0, bakeOptions, bakePath, lakeSea, rideOptions } from './ride.js';
+import { SEA0, bakeOptions, bakePath, lakeSea, rideOptions, wakeShip } from './ride.js';
+import { duskStops, meterOptions } from './exposure.js';
 import { demoStatus } from '../demo-status.ts';
 
 const q = new URLSearchParams(location.search),
@@ -89,7 +90,7 @@ const isNight = sun.elevation.degrees < -6;
 // overcast dusk to a mid grey, so the film's dusk is printed DUSK_STOPS under it, as dusk and night exteriors are shot
 // under the meter so they read dark and keep their shapes (American Cinematographer Manual, day-for-night; the night's
 // NIGHT_COMPENSATION is the same practice): a stated choice, judged on fz001 to fz006 (round 15).
-const DUSK_STOPS = Number(q.get('duskStops') ?? -2);
+const DUSK_STOPS = duskStops(q);
 const lampScale = Number(q.get('lamps') ?? 1);
 // Stage marks on the console (`fitz stage <name>`): the shot driver holds the page's clock still, so whoever reads the
 // console stamps them with the wall clock (where a slow load spends its time).
@@ -171,9 +172,13 @@ try {
         engine,
         sky,
         tonemap,
-        isNight
-          ? { compensation: NIGHT_COMPENSATION, nightVision: q.has('nits') ? undefined : nightVision }
-          : { compensation: DUSK_STOPS },
+        meterOptions({
+          isNight,
+          nightCompensation: NIGHT_COMPENSATION,
+          nightVision,
+          nits: q.has('nits'),
+          dusk: DUSK_STOPS,
+        }),
       );
   // Squall cells round the shot's opening view, 1.5 to 6 km out, 2 to 3 mm/h of melted snow at their cores (heavy snow, 260
   // to 400 m visibility inside them), each falling off over 250 to 600 m and ending at 1 mm/h, riding the 22 m/s wind of the deck.
@@ -393,16 +398,9 @@ try {
     ships: [
       ...(bake
         ? [
-            {
-              hull: FITZ.hull,
-              path: (
-                (track) => (t) =>
-                  track(t - SEA0)
-              )(bake.path(0)),
-              // Her heading is the ride's, not her track's: in the gale she crabs a few degrees off her course over the
-              // ground, and the wake's hull outline and waterline foam follow her hull (KB-WATER-WAKECRAB1).
-              heading: (t) => bake.hullAt(0, t - SEA0).heading,
-            },
+            // Her path and heading on the wave clock; her heading is the ride's, not her track's: in the gale she
+            // crabs a few degrees off her course over the ground (KB-WATER-WAKECRAB1).
+            wakeShip(FITZ.hull, bake),
           ]
         : []),
       {
