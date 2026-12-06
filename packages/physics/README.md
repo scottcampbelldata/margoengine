@@ -12799,6 +12799,23 @@ const kg = (f: typeof spoil) => f.mass.reduce((a, m) => a + m, 0) * f.cell * f.c
 console.log(Math.round(spoil.bulk!), settled.ledger.settled > 0, Math.abs(kg(settled) / kg(spoil) - 1) < 1e-9); // 1927 true true
 ```
 
+`largestRemnant(size, speed, options)` says whether a fragment `size` m across that strikes the ground at `speed` m/s
+lands whole or as a heap of its debris: its largest piece's share of its mass, 0 to 1. Its kinetic energy per mass
+v^2 / 2 against the energy that disperses a body of its radius, Q*_D = Q0 (R / 1 cm)^a, the largest remnant
+0.5 - s (Q / Q*_D - 1), clamped (W. Benz and E. Asphaug, "Catastrophic Disruptions Revisited", Icarus 142, 5-20, 1999,
+eqs. 6 and 8, Table 3: basalt at 3 km/s, `strength` Q0 3,500 J/kg, `exponent` a -0.38, `slope` s 0.5). Their fits are
+for bodies struck by smaller projectiles at 0.5 to 5 km/s, so a clod striking the ground at tens of metres a second is
+a model choice, and basalt is stronger than wet mudstone: it errs toward fragments landing whole. Large fragments far
+out shatter; near the rim, where they land slowly, they stay whole. `spoilHeaps` and `drawSpoil`'s `shatter` of
+`@margoengine/vfx/debris` take it to lay shattered fragments as heaps:
+
+```ts
+import { largestRemnant } from '@margoengine/physics/crater';
+
+// A 12 m clod 550 m out (about 73 m/s at 45 degrees) and near the rim (22 m/s).
+console.log(largestRemnant(12, Math.sqrt(9.81 * 550)), largestRemnant(12, 22) > 0.5); // 0 true
+```
+
 ```ts
 import { CRATER_GROUNDS, craterSize, ejectaSpoil } from '@margoengine/physics/crater';
 

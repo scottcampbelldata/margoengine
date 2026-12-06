@@ -183,6 +183,12 @@ export interface LowSpeedGround {
 
 export const MOUND_SLOPE = 4.52;
 
+export interface RemnantOptions {
+    readonly strength?: number;
+    readonly exponent?: number;
+    readonly slope?: number;
+}
+
 export interface SpoilField {
     readonly columns: number;
     readonly rows: number;
@@ -223,6 +229,8 @@ export function ejectaSpeed(x: number, R: number, ground: CraterGround, gravity:
 export function ejectaSpoil(crater: CraterSize, ground: CraterGround, options?: EjectaSpoilOptions): SpoilField;
 
 export function impactCrater(mass: number, speed: number, angle: number, ground: ImpactGround, density?: number, gravity?: number): ImpactCrater;
+
+export function largestRemnant(size: number, speed: number, options?: RemnantOptions): number;
 
 export function lowSpeedCrater(diameter: number, density: number, speed: number, angle: number, ground: LowSpeedGround, gravity?: number): LowSpeedCrater;
 

@@ -21,6 +21,42 @@ import {
 import { craterError } from './errors.js';
 import { type CraterGround, type CraterSize, craterBudget, EJECTA_LAUNCH, ejectaSpeed, ventShare } from './law.js';
 
+/** Options of {@link largestRemnant}. */
+export interface RemnantOptions {
+  /**
+   * Q0 of the strength term, J/kg: the specific energy that disperses a body 1 cm in radius. Default 3,500 (Benz and
+   * Asphaug's basalt at 3 km/s, 3.5e7 erg/g).
+   */
+  readonly strength?: number;
+  /** a, how the dispersing energy falls with size, (R / 1 cm)^a, below 0. Default -0.38 (the same fit). */
+  readonly exponent?: number;
+  /** s, how fast the largest remnant shrinks past the threshold, above 0. Default 0.5 (the same impacts). */
+  readonly slope?: number;
+}
+
+/**
+ * The largest piece left of a fragment `size` m across that strikes the ground at `speed` m/s, as a share of its mass,
+ * 0 to 1: 1 lands whole, 0 lands as a heap of debris. Its kinetic energy per mass Q = v^2 / 2 against the energy that
+ * disperses a body of its radius, Q*_D = Q0 (R / 1 cm)^a (the strength term of W. Benz and E. Asphaug, "Catastrophic
+ * Disruptions Revisited", Icarus 142, 5-20, 1999, eq. 6, Table 3), the largest remnant 0.5 - s (Q / Q*_D - 1) (their
+ * eq. 8), clamped. Their fits are for bodies struck by smaller projectiles at 0.5 to 5 km/s; a clod striking the
+ * ground at tens of metres a second is a model choice, and basalt is stronger than wet mudstone, so it errs toward
+ * fragments landing whole.
+ * @throws MargoError `'unsupported'` for a size not above 0, a speed below 0 or an option out of range.
+ */
+export function largestRemnant(size: number, speed: number, options: RemnantOptions = {}): number {
+  const q0 = options.strength ?? 3500,
+    a = options.exponent ?? -0.38,
+    s = options.slope ?? 0.5;
+  if (!(size > 0 && Number.isFinite(size)) || !(speed >= 0 && Number.isFinite(speed)))
+    throw craterError('largestRemnant needs a size above 0 m and a speed of 0 or more m/s.');
+  if (!(q0 > 0 && Number.isFinite(q0)) || !(a < 0 && a > -2) || !(s > 0 && s < 10))
+    throw craterError('largestRemnant needs a strength above 0 J/kg, an exponent between -2 and 0 and a slope above 0.');
+  const dispersing = q0 * pow(50 * size, a),
+    remnant = 0.5 - s * ((0.5 * speed * speed) / dispersing - 1);
+  return Math.min(1, Math.max(0, remnant));
+}
+
 /** Options of {@link ejectaSpoil}: those of `ejectaBlocks`, and the grid's and the sampling's. */
 export interface EjectaSpoilOptions extends EjectaBlockOptions {
   /** The crater's centre, [x, z] m. Default [0, 0]. */
