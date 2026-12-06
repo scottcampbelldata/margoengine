@@ -1,0 +1,64 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Old West consist: whole-scene shot</title>
+<style>html,body{height:100%;margin:0;background:#000}#viewport{display:block;width:640px;height:360px}</style></head><body>
+<canvas id="viewport" aria-label="A generated Old West consist on the rail grade of the timber valley, for the shot tool"></canvas>
+<script type="module">
+// The rail generator's whole-scene page (docs/vehicle-library.md): cars built by @margoengine/vehicles/rail from their
+// specs, weathered by @margoengine/vehicles/wear-install over the library's CC0 scans, standing one behind another on
+// the rail grade of @margoengine/scenes/timber-valley and filmed by a @margoengine/cinematic DollyTrack beside the line
+// with a FramingComposer, no camera keys. Written by examples/vehicle-library/oldwest-consist-job.mjs.
+// URL: cars (JSON list of { glb, rail, length }, front first: the .glb under /film-cache/, the height of its wheel
+// bottoms in its own frame and its length over couplers, m), along (metres up the grade of the front car, default
+// 560), hour (default 10).
+import {Engine} from '/packages/core/dist/index.js';
+import {attach} from '/packages/scenes/dist/timber-valley.js';
+import {loadGLTF} from '/packages/gltf/dist/pbr.js';
+import {lodSwitch} from '/packages/gltf/dist/scene.js';
+import '/packages/gltf/dist/physics.js';
+import {installWear,polyHavenScans} from '/packages/vehicles/dist/wear-install.js';
+import {CameraBrain} from '/packages/cinematic/dist/brain.js';
+import {DollyTrack} from '/packages/cinematic/dist/dolly.js';
+import {FramingComposer} from '/packages/cinematic/dist/composer.js';
+import {Spline} from '/packages/splines/dist/index.js';
+const q=new URLSearchParams(location.search),canvas=document.querySelector('#viewport');
+const cars=JSON.parse(q.get('cars')??'[]'),along=Number(q.get('along')??'560');
+if(!cars.length)throw new Error('oldwest-consist-shot needs ?cars=[{"glb":"/film-cache/...glb","rail":0,"length":12}]');
+const engine=await Engine.create(canvas,{backend:'webgpu',camera:{position:[0,1000,0],target:[100,900,0],fov:40,near:0.3,far:30000}});
+const scene=await attach(engine,{weather:'calm',fire:'none',houses:0,hour:Number(q.get('hour')??'10'),look:'natural'});
+// A point `s` metres along the rail line's polyline and its direction.
+const line=scene.layout.rail;
+const pointAt=(s)=>{let left=s;for(let k=0;k+1<line.length;k++){const [ax,az]=line[k],[bx,bz]=line[k+1],l=Math.hypot(bx-ax,bz-az);if(left<=l||k+2===line.length){const t=Math.min(1,left/l);return{x:ax+(bx-ax)*t,z:az+(bz-az)*t,fx:(bx-ax)/l,fz:(bz-az)/l};}left-=l;}};
+const folders={dirt:'big-burn-1910',rust_coarse_01:'japan-2011-coast',wood_peeling_paint_weathered:'big-burn-1910',distressed_painted_planks:'big-burn-1910',brown_mud_dry:'big-burn-1910'};
+const scans=polyHavenScans((id)=>`/asset-library/${folders[id]}/textures/${id}`);
+const models=[],wear=[];
+let s=along;
+for(const c of cars){
+  // Each car centred half its length behind the one in front; its +x along the line.
+  s-=c.length/2;
+  const {x,z,fx,fz}=pointAt(s),yaw=Math.atan2(-fz,fx);
+  const car=await loadGLTF(engine,c.glb);
+  car.root.position.set(x,scene.height(x,z)-c.rail,z);
+  car.root.setQuaternion([0,Math.sin(yaw/2),0,Math.cos(yaw/2)]);
+  for(const n of car.nodes)if(n.name==='proxy_lod3')n.visible=false; // docs/known-bugs.md KB-KIT-PROXYLOD1
+  scene.parts.shadows.add(car.root,{});
+  scene.parts.occlusion?.add(car);
+  wear.push(await installWear(car,{scans}));
+  models.push(car);
+  s-=c.length/2;
+}
+const lods=lodSwitch(engine,models,{distances:[40,120]});
+engine.onFrame(()=>lods.update(engine.camera.position));
+// The camera: a dolly 12 m off the line's left side, walking from beside the rear car up to the front one at eye
+// height, framing the middle of the train.
+const mid=pointAt((along+s)/2),side=[-mid.fz,mid.fx];
+const at=(d,o)=>{const p=pointAt(Math.max(0,(along+s)/2+d));const px=p.x+side[0]*o,pz=p.z+side[1]*o;return[px,scene.height(px,pz)+1.7,pz];};
+const span=(along-s)/2,subject=[mid.x,scene.height(mid.x,mid.z)+2.4,mid.z];
+const brain=CameraBrain.attach(engine);
+brain.add({name:'dolly',fov:35,stages:[new DollyTrack(new Spline([at(-span,14),at(0,16),at(span,13)]),{target:subject,position:0,damping:0.22}),new FramingComposer(subject,{screen:[0.5,0.55],deadZone:[0.08,0.06]})]});
+await scene.settle();
+globalThis.oldwestConsist={
+  engine,scene,models,wear,
+  shutter(share){const blur=scene.parts.motionBlur;if(blur)blur.options.shutter=share;},
+};
+engine.start();
+canvas.dataset.ready='true';
+</script></body></html>
