@@ -250,23 +250,42 @@ interface FogHazeOptions {
 }
 
 /**
- * The fog uniform's aerosol row (fog[20]) for `fog` and the zenith sun `zenithSun` in sky units (`Sky.zenithSun`): the
- * asymmetry g, D (1 - albedo ambient), D albedo zenithSun and the air's green Rayleigh scattering per unit density, with
- * D = e^(-density H) the share of single-scattered light (H the `scaleHeight`, or 1,200 m). All 0 for a fixed `color`
- * or `airlight: 'horizon'`, which draw the horizon's colour as before.
+ * The air mass of the sun's beam at sine of elevation `sunUp`: F. Kasten and A. T. Young, "Revised optical air mass
+ * tables and approximation formula", Applied Optics 28, 1989, https://doi.org/10.1364/AO.28.004735, m = 1 / (sin h +
+ * 0.50572 (h + 6.07995)^-1.6364) with h in degrees; 1 overhead, about 2.8 at 21 degrees and 37.92 at the horizon, where it is held for a sun below it (the formula fits
+ * h >= 0 only; the sky's own zenith sun takes the light away below the horizon).
+ */
+function airMass(sunUp: number): number {
+  const h = Math.max((Math.asin(Math.min(1, Math.max(-1, sunUp))) * 180) / Math.PI, 0);
+  return 1 / (Math.sin((h * Math.PI) / 180) + 0.50572 * (h + 6.07995) ** -1.6364);
+}
+/** The diffusivity factor: diffuse light crosses a layer of vertical optical depth tau as e^(-1.66 tau). */
+const DIFFUSIVITY = 1.66;
+
+/**
+ * The fog uniform's aerosol row (fog[20]) for `fog`, the zenith sun `zenithSun` in sky units (`Sky.zenithSun`) and the
+ * sun at sine of elevation `sunUp`: the asymmetry g, Td (1 - albedo ambient), Ts albedo zenithSun and the air's green
+ * Rayleigh scattering per unit density. The haze above the eye has vertical optical depth tau = density H (exact for an
+ * exponential layer of scale height H, the `scaleHeight` or 1,200 m). The sun's beam crosses it on a slant, Ts =
+ * e^(-tau m) (Beer-Lambert, m the Kasten-Young air mass); the sky's and the ground's diffuse light as Td = e^(-1.66 tau)
+ * (the diffusivity factor: W. M. Elsasser, "Heat transfer by infrared radiation in the atmosphere", Harvard
+ * Meteorological Studies 6, 1942; K. N. Liou, "An Introduction to Atmospheric Radiation", 2002, section 4.6). What
+ * either loses becomes the thick fog's diffused light, the horizon's. All 0 for a fixed `color` or `airlight:
+ * 'horizon'`, which draw the horizon's colour as before.
  */
 function fogHazeUniform(
   fog: { density?: number; scaleHeight?: number; color?: unknown; rayleigh?: readonly number[] } & FogHazeOptions,
   zenithSun: number,
+  sunUp = 1,
 ): [number, number, number, number] {
   if (fog.color || fog.airlight === 'horizon') return [0, 0, 0, 0];
   const density = fog.density ?? 0.01,
-    D = Math.exp(-density * (fog.scaleHeight || HAZE_HEIGHT)),
+    tau = density * (fog.scaleHeight || HAZE_HEIGHT),
     albedo = fog.albedo ?? 0.9;
   return [
     fog.asymmetry ?? 0.8,
-    D * (1 - albedo * (fog.ambient ?? 0.45)),
-    D * albedo * zenithSun,
+    Math.exp(-DIFFUSIVITY * tau) * (1 - albedo * (fog.ambient ?? 0.45)),
+    Math.exp(-tau * airMass(sunUp)) * albedo * zenithSun,
     (fog.rayleigh ?? FOG_RAYLEIGH)[1] / Math.max(density, 1e-9), // float division: per unit of the haze's density
   ];
 }
@@ -275,7 +294,8 @@ function fogHazeUniform(
  * The sky fog's colour along a ray, red, green and blue in sky units before the exposure, as the fog shader computes it
  * before its cloud, tint and below-the-eye factors (KB-FILMS-TREELINESTILLS1): `horizon` is the sky's colour toward the
  * ray at the horizon (`skyRadiance`), `sun` the sun in sky units (the sky's sunlight times `Sky.zenithSun`), `nu` the
- * cosine from the ray to the sun, `eyeY` the eye's height and `x` the fog's exponent (opacity 1 - e^(-x)).
+ * cosine from the ray to the sun, `eyeY` the eye's height, `x` the fog's exponent (opacity 1 - e^(-x)) and `sunUp` the
+ * sine of the sun's elevation (default 1, overhead).
  *
  * The haze's extinction is `density`; the clear air's green Rayleigh scattering at the eye's height is its share a and
  * keeps the horizon's light, as Koschmieder's law has it (H. Koschmieder, "Theorie der horizontalen Sichtweite", 1924).
@@ -285,10 +305,17 @@ function fogHazeUniform(
  * N. Hoffman and A. J. Preetham's in-scatter takes it ("Rendering Outdoor Light Scattering in Real Time", GDC 2002; A. J.
  * Preetham, P. Shirley and B. Smits, SIGGRAPH 1999, https://doi.org/10.1145/311535.311545), plus the sky's light
  * scattered more than once, `ambient` times albedo of the horizon's (the isotropic multiple-scattering term of S.
- * Hillaire, EGSR 2020, https://doi.org/10.1111/cgf.14050). D = e^(-density H) weighs it against a thick fog, whose
- * light is diffused to the horizon's (H the `scaleHeight` or 1,200 m). Along the ray the source rises linearly in
- * optical depth to the value at which an unblocked ray is the horizon sky (E. Bruneton and F. Neyret's boundary, EGSR
- * 2008, https://doi.org/10.1111/j.1467-8659.2008.01245.x), so the haze colour is horizon - m w max(horizon - S, 0) with
+ * Hillaire, EGSR 2020, https://doi.org/10.1111/cgf.14050). For a level ray every phase function symmetric about it
+ * takes half its ambient light from the sky above and half from the ground below; the sky's half is the mean of the
+ * CIE clear sky's gradation over its hemisphere relative to the horizon, 1 - (e^(-b) - b E1(b)) = 0.5485 for type 12
+ * (b = 0.32, CIE S 011/E:2003), and the ground's, 0.35 of the horizon, is judged on frames: so the default `ambient`
+ * 0.45. The haze above the eye (vertical optical depth density H, H the `scaleHeight` or 1,200 m) dims the sun's beam
+ * on its slant path and the diffuse light by the diffusivity factor (see fogHazeUniform); what they lose is the thick
+ * fog's diffused light, the horizon's. Along the ray the source rises linearly in optical depth to the value at which an
+ * unblocked ray is the horizon sky (E. Bruneton and F. Neyret's boundary, EGSR 2008,
+ * https://doi.org/10.1111/j.1467-8659.2008.01245.x). Physics alone keeps the source constant along a level ray in a
+ * level layer, which is the horizon's law; the rise is the closure that lets fully hazed ground meet the unhazed sky
+ * above the horizon, judged on frames. So the haze colour is horizon - m w max(horizon - S, 0) with
  * w = x e^(-x) / (1 - e^(-x)): the local source for a short ray, the horizon exactly at full opacity, and never brighter
  * than the horizon. A fixed `color` or `airlight: 'horizon'` returns `horizon`.
  * @example fogHazeLight({ density: 6e-5 }, [0.45, 0.8, 1.1], [3, 3, 2.8], -0.93, 3870, 0.46); // darker than the horizon away from the sun
@@ -300,8 +327,9 @@ export function fogHazeLight(
   nu: number,
   eyeY: number,
   x: number,
+  sunUp = 1,
 ): [number, number, number] {
-  const [g, keep, lit, air] = fogHazeUniform(fog, 1);
+  const [g, keep, lit, air] = fogHazeUniform(fog, 1, sunUp);
   if (!(keep + lit > 0)) return [horizon[0], horizon[1], horizon[2]];
   const q = Math.max(1 + g * g - 2 * g * nu, 0.01),
     phase = ((3 / (8 * Math.PI)) * (1 - g * g) * (1 + nu * nu)) / ((2 + g * g) * q * Math.sqrt(q)),
@@ -378,7 +406,7 @@ export const fog: NonNullable<SkyFeatures['fog']> = {
       bound: GPUTextureView | GPUTexture | undefined,
       key = '';
     return {
-      draw(c, fog, entries, zenithSun = 0) {
+      draw(c, fog, entries, zenithSun = 0, sunUp = 1) {
         const target = sceneTarget(c);
         fog.keepInput?.keep(c);
         const depth = fog.depth ? fog.depth() : target?.resolvedDepth;
@@ -469,7 +497,7 @@ export const fog: NonNullable<SkyFeatures['fog']> = {
         values[11] = (air[2] - air[1]) * per;
         writeFireSpots(values, 12, fog.fireSpots);
         values.set(fog.lightDecay ?? [0, 0, 0], 76);
-        values.set(fogHazeUniform(fog, zenithSun), 80);
+        values.set(fogHazeUniform(fog, zenithSun, sunUp), 80);
         c.device.queue.writeBuffer(uniform, 0, values as Float32Array<ArrayBuffer>);
         attachment.view = c.color;
         const pass = c.encoder.beginRenderPass(descriptor);

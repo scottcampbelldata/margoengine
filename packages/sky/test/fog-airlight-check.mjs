@@ -90,6 +90,7 @@ try {
           nu,
           camera.eye[1],
           xx,
+          r.sun[1],
         );
       for (let c = 0; c < 3; c++) worst = Math.max(worst, Math.abs(haze[p + c] - sheen[c] - want[c]) / want[c]);
       // The plain 7 to 8.4 km out, as the credit's: its haze light (the pixel over its opacity) against the sky above.

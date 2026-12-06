@@ -1537,15 +1537,19 @@ console.log(far[2] < far[0], near[1] > 0.99);
 `density` (its green Rayleigh scattering at the eye's height) keeps the horizon sky's light, as Koschmieder's law has
 it. The rest is aerosol with its own light: the sun times `albedo` (default 0.9) times the Cornette-Shanks phase at
 `asymmetry` (default 0.8), plus `ambient` (default 0.45) times `albedo` of the horizon's light for the sky and ground
-around it (Duntley 1948; Hoffman and Preetham 2002; Hillaire 2020). That source rises along the ray to the value at
+around it (Duntley 1948; Hoffman and Preetham 2002; Hillaire 2020). A level ray takes half its ambient light from the
+sky, whose mean over the hemisphere is 0.5485 of the horizon for the CIE clear sky (CIE S 011/E:2003 type 12), and half
+from the ground, judged at 0.35: so 0.45. The haze above the eye (optical depth `density` times `scaleHeight`, or
+1,200 m) dims the sun's beam on its slant path (the Kasten and Young 1989 air mass, so a low sun lights the haze less)
+and the diffuse light by the diffusivity factor 1.66 (Liou 2002). That source rises along the ray to the value at
 which an unblocked ray is the horizon sky (Bruneton and Neyret 2008), so the haze colour is
 `horizon - m w max(horizon - S, 0)` with `w = x e^(-x) / (1 - e^(-x))`. A thin haze looking away from the sun is
 darker than the sky behind the ridge it veils, and toward the sun it is no brighter than the horizon. Full opacity
 (and every pixel nothing was drawn on) gives the horizon exactly. A thick fog (density times its `scaleHeight`, or
 1,200 m, of several) keeps the horizon's light as before. `'horizon'` gives every distance the horizon's light, the
 law before 2026-11-30 (KB-FILMS-TREELINESTILLS1). A fixed `color` ignores all four options. `fogHazeLight(fog,
-horizon, sun, nu, eyeY, x)` returns the colour on the CPU, `sun` in sky units (the sky's sunlight times
-`Sky.zenithSun`) and `nu` the cosine from the ray to the sun:
+horizon, sun, nu, eyeY, x, sunUp)` returns the colour on the CPU, `sun` in sky units (the sky's sunlight times
+`Sky.zenithSun`), `nu` the cosine from the ray to the sun and `sunUp` the sine of the sun's elevation (default 1):
 
 ```ts
 import { fogHazeLight } from 'margoengine/sky';

@@ -485,7 +485,7 @@ try {
             singleDepth = await render(4, { singleDepth: true });
           const frame = sky.values.slice(),
             options = { ...sky.options.fog },
-            uniform = reference.fogUniform(options, FOG_RAYLEIGH, sky.zenithSun);
+            uniform = reference.fogUniform(options, FOG_RAYLEIGH, sky.zenithSun, frame[21]);
           // The samples: per-sample depth for the 4x render, each pixel's deepest sample for the 1x depth renders.
           const uvAt = (x, s) => [covered.probe[(x * 4 + s) * 4], covered.probe[(x * 4 + s) * 4 + 1]],
             depthAt = (x, s) => covered.probe[(x * 4 + s) * 4 + 2],
@@ -554,7 +554,8 @@ try {
             'Fog-start fixture did not exercise distinct near/far layers',
           );
           // Guards: each wrong model must put some sample outside its bound, or the bound could not see it.
-          const wrong = (change) => reference.fogUniform({ ...options, ...change }, FOG_RAYLEIGH, sky.zenithSun);
+          const wrong = (change) =>
+            reference.fogUniform({ ...options, ...change }, FOG_RAYLEIGH, sky.zenithSun, frame[21]);
           const guards = {
             density: run(expect(wrong({ density: options.density * 1.01 })), 'density +1%'),
             ...(fog.scaleHeight

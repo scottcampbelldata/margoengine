@@ -620,7 +620,13 @@ export interface SkyFeatures {
   fog?: {
     validate(fog: SkyFogOptions): void;
     create(code: string): {
-      draw(c: SkyPassContext, fog: SkyFogOptions, entries: GPUBindGroupEntry[], zenithSun?: number): void;
+      draw(
+        c: SkyPassContext,
+        fog: SkyFogOptions,
+        entries: GPUBindGroupEntry[],
+        zenithSun?: number,
+        sunUp?: number,
+      ): void;
       release(): void;
     };
   };
@@ -1276,6 +1282,7 @@ export class Sky implements EnginePlugin {
               this.options.fog,
               this.entries,
               this.zenithSun,
+              this.sun[1],
             );
         },
       });
@@ -1458,10 +1465,7 @@ export class Sky implements EnginePlugin {
     if (dome) {
       const below = -Math.asin(Math.max(-1, Math.min(1, this.sun[1]))),
         sheet = this.options.clouds && !this.features.clouds ? (this.options.clouds.coverage ?? 0.45) : 0,
-        lux =
-          twilightIlluminance(-below) *
-          (tw.brightness ?? 1) *
-          cloudTransmittance(tw.cloudCover ?? sheet),
+        lux = twilightIlluminance(-below) * (tw.brightness ?? 1) * cloudTransmittance(tw.cloudCover ?? sheet),
         c = tw.color ?? twilightLightColor(below, lux, this.domeColor),
         shape = twilightSkyShape(below, this.domeShape),
         level = (lux * shape[4] * this.nightScale) / (luminance(c) || 1);

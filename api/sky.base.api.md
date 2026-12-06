@@ -160,7 +160,7 @@ export interface SkyFeatures {
     fog?: {
         validate(fog: SkyFogOptions): void;
         create(code: string): {
-            draw(c: SkyPassContext, fog: SkyFogOptions, entries: GPUBindGroupEntry[], zenithSun?: number): void;
+            draw(c: SkyPassContext, fog: SkyFogOptions, entries: GPUBindGroupEntry[], zenithSun?: number, sunUp?: number): void;
             release(): void;
         };
     };

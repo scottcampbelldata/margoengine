@@ -134,11 +134,12 @@ const branch = (decision, yes, no, merge = union) =>
 /**
  * The fog uniform's values the pass writes (fog.ts draw), as f32: density, start, exp flag, height, colour, colour
  * flag, scaleHeight, base, the two rayleigh tints, light decay and the aerosol row (fog[20]: asymmetry, D (1 - albedo
- * ambient), D albedo zenithSun and the air's green Rayleigh per density, D = e^(-density H) with H the scaleHeight or
- * 1,200 m; all 0 for a fixed colour or airlight 'horizon'). `zenithSun` is the sky's (Sky.zenithSun). Fire spots are
+ * ambient) with Td = e^(-1.66 tau), Ts albedo zenithSun with Ts = e^(-tau m) and m the Kasten-Young air mass at sine
+ * of elevation `sunUp`, and the air's green Rayleigh per density; tau = density H with H the scaleHeight or 1,200 m;
+ * all 0 for a fixed colour or airlight 'horizon'). `zenithSun` is the sky's (Sky.zenithSun). Fire spots are
  * not modelled (the test has none).
  */
-export function fogUniform(fog, FOG_RAYLEIGH, zenithSun = 0) {
+export function fogUniform(fog, FOG_RAYLEIGH, zenithSun = 0, sunUp = 1) {
   const density = Math.fround(fog.density ?? 0.01),
     air = fog.color ? [0, 0, 0] : (fog.rayleigh ?? FOG_RAYLEIGH),
     per = 1 / Math.max(density, 1e-9);
@@ -154,19 +155,25 @@ export function fogUniform(fog, FOG_RAYLEIGH, zenithSun = 0) {
     base: Math.fround(fog.base ?? 0),
     tint: [Math.fround((air[0] - air[1]) * per), Math.fround((air[2] - air[1]) * per)],
     decay: (fog.lightDecay ?? [0, 0, 0]).map(Math.fround),
-    haze: hazeRow(fog, FOG_RAYLEIGH, zenithSun).map(Math.fround),
+    haze: hazeRow(fog, FOG_RAYLEIGH, zenithSun, sunUp).map(Math.fround),
   };
 }
 
-function hazeRow(fog, FOG_RAYLEIGH, zenithSun) {
+// Kasten and Young's air mass (Applied Optics 1989) at sine of elevation sunUp, held at the horizon's below it.
+function airMass(sunUp) {
+  const h = Math.max((Math.asin(Math.min(1, Math.max(-1, sunUp))) * 180) / Math.PI, 0);
+  return 1 / (Math.sin((h * Math.PI) / 180) + 0.50572 * (h + 6.07995) ** -1.6364);
+}
+
+function hazeRow(fog, FOG_RAYLEIGH, zenithSun, sunUp) {
   if (fog.color || fog.airlight === 'horizon') return [0, 0, 0, 0];
   const density = fog.density ?? 0.01,
-    D = Math.exp(-density * (fog.scaleHeight || 1200)),
+    tau = density * (fog.scaleHeight || 1200),
     albedo = fog.albedo ?? 0.9;
   return [
     fog.asymmetry ?? 0.8,
-    D * (1 - albedo * (fog.ambient ?? 0.45)),
-    D * albedo * zenithSun,
+    Math.exp(-1.66 * tau) * (1 - albedo * (fog.ambient ?? 0.45)),
+    Math.exp(-tau * airMass(sunUp)) * albedo * zenithSun,
     (fog.rayleigh ?? FOG_RAYLEIGH)[1] / Math.max(density, 1e-9),
   ];
 }

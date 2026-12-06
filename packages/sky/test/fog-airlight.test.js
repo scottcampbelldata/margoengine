@@ -21,6 +21,14 @@ const credit = { density: 6e-5, start: 145, falloff: 'exp' },
   nu = -0.93,
   x = fogOpticalDepth(credit, 7870, eyeY, eyeY - 300),
   horizon = [0.45, 0.81, 1.13];
+// Kasten and Young's relative air mass (Applied Optics 28(22), 1989) at elevation h degrees: 37.92 at the horizon.
+const kastenYoung = (h) => 1 / (Math.sin((h * Math.PI) / 180) + 0.50572 * (h + 6.07995) ** -1.6364);
+// The haze above the eye: optical depth tau = density H straight up (H 1,200 m), the sun's beam on its slant path
+// and the diffuse light by Elsasser's diffusivity factor 1.66 (Liou 2002, section 4.6).
+const tau = credit.density * 1200,
+  sunUp = Math.sin((21 * Math.PI) / 180),
+  Ts = Math.exp(-tau * kastenYoung(21)),
+  Td = Math.exp(-1.66 * tau);
 // A sun whose single-scattered light at this angle is 5 percent of the green horizon through the full aerosol share.
 const sunFor = (share) => horizon.map(() => (share * horizon[1]) / (0.93 * 0.9 * miePhase(nu, 0.8)));
 
@@ -44,6 +52,20 @@ test('the haze meets the horizon sky exactly at full opacity and never outshines
       }
 });
 
+test("the sun's beam reaches the haze on its slant path: a low sun lights it less", () => {
+  // The overhead sun's air mass is 1 (Kasten and Young give 0.9997); at 21 degrees it is 2.78, so the credit's haze
+  // takes e^(-tau 2.78) of the sun where the old weighting took e^(-tau).
+  assert.ok(Math.abs(kastenYoung(90) - 1) < 1e-3 && Math.abs(kastenYoung(0) - 37.92) < 0.01);
+  const high = fogHazeLight(credit, horizon, sunFor(0.3), nu, eyeY, x, 1),
+    low = fogHazeLight(credit, horizon, sunFor(0.3), nu, eyeY, x, sunUp),
+    set = fogHazeLight(credit, horizon, sunFor(0.3), nu, eyeY, x, Math.sin((2 * Math.PI) / 180)),
+    below = fogHazeLight(credit, horizon, sunFor(0.3), nu, eyeY, x, -0.1),
+    edge = fogHazeLight(credit, horizon, sunFor(0.3), nu, eyeY, x, 0);
+  for (let i = 0; i < 3; i++) assert.ok(edge[i] < set[i] && set[i] < low[i] && low[i] < high[i], `channel ${i}`);
+  // Below the horizon the air mass holds at the horizon's (the formula fits h >= 0 only), never shrinking again.
+  assert.deepEqual(below, edge);
+});
+
 test("a thick fog keeps the horizon's light, so dense fogs look as before", () => {
   const a = fogHazeLight({ density: 0.01 }, horizon, sunFor(0.05), nu, 0, 0.3);
   for (let i = 0; i < 3; i++) assert.ok(Math.abs(a[i] - horizon[i]) < 1e-5 * horizon[i], `${a[i]}`);
@@ -51,15 +73,14 @@ test("a thick fog keeps the horizon's light, so dense fogs look as before", () =
 
 test('the closed form is the in-scatter of a source rising linearly to the horizon sky', () => {
   // J(tau) = J0 + (L - J0) tau integrates to L along an unblocked ray; the haze colour is its in-scatter over the
-  // opacity. Checked by the midpoint rule on 200,000 steps.
+  // opacity. Checked by the midpoint rule on 200,000 steps, with the sun 21 degrees up as in the credit.
   const sun = sunFor(0.05),
     air = Math.min(1, (FOG_RAYLEIGH[1] / credit.density) * Math.exp(-eyeY / 8000)),
-    D = Math.exp(-credit.density * 1200),
     phase = miePhase(nu, 0.8);
   for (const xx of [0.05, 0.46, 3]) {
-    const a = fogHazeLight(credit, horizon, sun, nu, eyeY, xx);
+    const a = fogHazeLight(credit, horizon, sun, nu, eyeY, xx, sunUp);
     for (let i = 0; i < 3; i++) {
-      const own = horizon[i] * (1 - D * (1 - 0.9 * 0.45)) + D * 0.9 * sun[i] * phase,
+      const own = horizon[i] * (1 - Td * (1 - 0.9 * 0.45)) + Ts * 0.9 * sun[i] * phase,
         J0 = air * horizon[i] + (1 - air) * Math.min(own, horizon[i]),
         steps = 200000;
       let sum = 0;
@@ -125,9 +146,15 @@ test('the fog pass writes the aerosol row with the sky zenith sun, and its shade
   h.engine.frameGraph.execute(h.context);
   assert.equal(writes.length, 1, 'one fog upload');
   const row = writes[0].subarray(80),
-    D = Math.exp(-credit.density * 1200);
+    elevation = (Math.asin(sky.sun[1]) * 180) / Math.PI;
   assert.ok(sky.zenithSun > 10, `zenith sun ${sky.zenithSun}`);
-  const want = [0.8, D * (1 - 0.9 * 0.45), D * 0.9 * sky.zenithSun, FOG_RAYLEIGH[1] / credit.density];
+  assert.ok(elevation > 5 && elevation < 60, `sun ${elevation} degrees up`);
+  const want = [
+    0.8,
+    Td * (1 - 0.9 * 0.45),
+    Math.exp(-tau * kastenYoung(elevation)) * 0.9 * sky.zenithSun,
+    FOG_RAYLEIGH[1] / credit.density,
+  ];
   for (let i = 0; i < 4; i++) assert.ok(Math.abs(row[i] - Math.fround(want[i])) <= 1e-6 * Math.abs(want[i]), `${i}`);
   const code = [...h.shaders.values()].join('\n');
   assert.match(code, /array<vec4f,21>/);

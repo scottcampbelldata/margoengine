@@ -103,7 +103,7 @@ export interface SkyFeatures {
     fog?: {
         validate(fog: SkyFogOptions): void;
         create(code: string): {
-            draw(c: SkyPassContext, fog: SkyFogOptions, entries: GPUBindGroupEntry[], zenithSun?: number): void;
+            draw(c: SkyPassContext, fog: SkyFogOptions, entries: GPUBindGroupEntry[], zenithSun?: number, sunUp?: number): void;
             release(): void;
         };
     };
@@ -278,7 +278,7 @@ export function fogHazeLight(fog: {
     scaleHeight?: number;
     color?: unknown;
     rayleigh?: readonly number[];
-} & FogHazeOptions, horizon: readonly number[], sun: readonly number[], nu: number, eyeY: number, x: number): [number, number, number];
+} & FogHazeOptions, horizon: readonly number[], sun: readonly number[], nu: number, eyeY: number, x: number, sunUp?: number): [number, number, number];
 
 export function fogOpticalDepth(fog: {
     density?: number;

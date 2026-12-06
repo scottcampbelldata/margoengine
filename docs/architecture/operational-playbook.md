@@ -331,15 +331,22 @@ against their antiderivatives, their sum against the whole ray, and a steep desc
 A sky-coloured haze no longer takes the horizon sky's light at every distance. The clear air's share of its
 extinction (green Rayleigh scattering at the eye's height over `density`) keeps the horizon's light (Koschmieder 1924);
 the rest is aerosol whose source is the sun times albedo times the Cornette-Shanks phase plus an ambient share of the
-horizon's light (Duntley 1948; Hoffman and Preetham 2002; Hillaire 2020), weighed by D = e^(-density H) against a thick
-fog. Along the ray that source rises linearly in optical depth to the value at which an unblocked ray is the horizon sky
+horizon's light (Duntley 1948; Hoffman and Preetham 2002; Hillaire 2020). The haze above the eye (vertical optical
+depth tau = density H) dims the sun's beam on its slant path, e^(-tau m) with m the Kasten-Young air mass (Kasten and
+Young 1989), and the diffuse light by the diffusivity factor, e^(-1.66 tau) (Elsasser 1942; Liou 2002); what they lose
+is the thick fog's diffused light, the horizon's. Since 2026-12-06 these replace one D = e^(-tau) for both, which lit
+the credit's haze from a 21 degree sun with 0.93 of its beam where the slant path passes 0.82. Along the ray that source rises linearly in optical depth to the value at which an unblocked ray is the horizon sky
 (Bruneton and Neyret 2008), so the colour is `horizon - m w max(horizon - S, 0)`, w = x e^-x / (1 - e^-x): exact at full
 opacity and bare pixels, never above the horizon. One closed form a pixel, one more uniform vec4 (fog[20]); the
-extinction and the 65 km visual range are untouched. The linear rise, D and the 0.45 ambient are Margo's closures, not
-a paper's, and are judged on frames. Evidence: the closed form against a 200,000-step integral, the limits and the
+extinction and the 65 km visual range are untouched. The 0.45 ambient is half sky, half ground, exact for a level ray;
+its sky half is the CIE clear sky's gradation (CIE S 011/E:2003 type 12, b = 0.32) averaged over the upper hemisphere,
+1 - (e^-b - b E1(b)) = 0.5485 of the horizon. Three parts have no source and are judged on frames: the ground half
+(0.35 of the horizon), the linear rise (physics keeps the source constant along a level ray in a level layer, which is
+the horizon law; the rise only lets fully hazed ground meet the unhazed sky above the horizon) and the thick-fog limit
+taking the horizon's light. Evidence: the closed form against a 200,000-step integral, the limits and the
 extinction ([CPU tests](../../packages/sky/test/fog-airlight.test.js)); on an RTX A6000, native WebGPU and the WebGL2
-layer, every ground pixel of the credit geometry within 1.9e-3 of the CPU mirror `fogHazeLight` and the plain's haze
-0.66 to 0.72 of the clear sky 2 degrees up (0.98 to 1.10 before) ([GPU check](../../packages/sky/test/fog-airlight-check.mjs));
+layer, every ground pixel of the credit geometry within 1.8e-3 of the CPU mirror `fogHazeLight` and the plain's haze
+0.68 to 0.73 of the clear sky 2 degrees up (0.98 to 1.10 before the aerosol light) ([GPU check](../../packages/sky/test/fog-airlight-check.mjs));
 the float64 reference with derived error bounds holds every sample and sees the old law in all 45 samples of its
 height-fog case (`npm run modern:test:sky`). Missing: the fog does not see `VolumetricClouds`, so haze under a deck is
 unshaded (KB-SKY-HAZEUNDERDECK1).
