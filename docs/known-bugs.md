@@ -6,6 +6,19 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-06: every BiomeView.attach baked each broadleaf again, so root-tests passed its watchdog (KB-BIOMES-BROADLEAFREBAKE1, biomes)
+
+- **Repro:** `node --test --test-name-pattern="plant states and wet ground" packages/biomes/tests/view-attach-abort.test.js`.
+  Local CI's root-tests step went from 18.8 s (b14cc43c21) to over its 360 s watchdog; one attach of that config took
+  4.5 s at b14cc43c21, 9.2 s at 190cd6eb38^ and 32.3 s at 190cd6eb38.
+- **Cause:** `partsOf` in `packages/biomes/src/objects.ts` called `broadleafLevels` on every attach, once per placement
+  species: the default world's oak, beech and alder all use `procedural:broadleaf`, so one attach baked the same pole oak
+  three times and the test's eight attaches 24 times. 190cd6eb38 (KB-PROCEDURAL-OAKBLOB1) made each bake seconds long by
+  design (the far ring's size solve).
+- **Fix:** biomes keeps the baked levels by species, age and condition (least recently used out after 8). The bake is a
+  pure function of them and every consumer copies what it reads, so the output is the same. The abort test now takes
+  19 s. Regression: `packages/biomes/tests/objects.test.js`, "a broadleaf is baked once for every species and attach
+  that uses it, and draws what a fresh bake draws" (9 bakes without the fix, 1 with it).
 ### Fixed 2026-12-06: a flame's box cut its flames along its faces, so crown fires from the air lay as straight-edged patches (KB-VFX-FLAMEBOX1, vfx)
 
 - **Repro:** timber-valley valley-aerial mid (1.1 s render, 2026-11-30): the front fires read as flat patches, the

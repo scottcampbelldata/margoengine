@@ -547,6 +547,37 @@ type Modules = {
 const isBladeGrass = (key: string, own: Readonly<Record<string, unknown>>): boolean =>
   key === 'procedural:grass' && !Object.hasOwn(own, key);
 
+/**
+ * Baked broadleaf levels by `species/age/condition`, the arguments {@link partsOf} passes. `broadleafLevels` is a pure
+ * function of them and every consumer copies what it reads (core's Geometry, scatter's textures, lod's imposter), so
+ * one bake serves every placement species and every attach. A mature oak's far ring solve takes seconds
+ * (KB-PROCEDURAL-OAKBLOB1); before this cache each attach baked it once per species that used it
+ * (KB-BIOMES-BROADLEAFREBAKE1). The key space is closed (3 species, 4 ages, bare); 8 entries of about 5 MiB each.
+ */
+const BROADLEAF_LEVELS = new Map<string, ReturnType<Broadleaves['broadleafLevels']>>();
+const BROADLEAF_LEVELS_KEPT = 8;
+
+/** The baked levels of a broadleaf, from {@link BROADLEAF_LEVELS} or baked now and kept (least recently used first out). */
+function broadleafLevelsOf(
+  broadleaves: Broadleaves,
+  species: Parameters<Broadleaves['broadleafLevels']>[0],
+  age: NonNullable<Parameters<Broadleaves['broadleafLevels']>[1]>['age'],
+  condition: NonNullable<Parameters<Broadleaves['broadleafLevels']>[1]>['condition'],
+): ReturnType<Broadleaves['broadleafLevels']> {
+  const key = `${species}/${age}/${condition}`,
+    kept = BROADLEAF_LEVELS.get(key);
+  if (kept) {
+    BROADLEAF_LEVELS.delete(key);
+    BROADLEAF_LEVELS.set(key, kept);
+    return kept;
+  }
+  // Kept only once the bake returns: it is synchronous and takes no signal, so an abort never leaves a partial entry.
+  const levels = broadleaves.broadleafLevels(species, { age, condition });
+  BROADLEAF_LEVELS.set(key, levels);
+  if (BROADLEAF_LEVELS.size > BROADLEAF_LEVELS_KEPT) BROADLEAF_LEVELS.delete(BROADLEAF_LEVELS.keys().next().value!);
+  return levels;
+}
+
 /** Charred bark, linear RGB: a burnt conifer's stem. */
 const CHAR = [0.035, 0.03, 0.028] as const;
 
@@ -652,10 +683,7 @@ function partsOf(
   if (broadleaves && broadleaf) {
     // An oak, beech or alder grown with limbs and leaf-spray cards (KB-PROCEDURAL-OAKBLOB1): near and middle meshes and,
     // for a leafed tree, the imposter in the far ring. The canopy draws white: its leaf colour is in the atlas image.
-    const levels = broadleaves.broadleafLevels(broadleaf.species, {
-        age: broadleaf.age,
-        condition: broadleaf.condition,
-      }),
+    const levels = broadleafLevelsOf(broadleaves, broadleaf.species, broadleaf.age, broadleaf.condition),
       all = (list: readonly [Data, Data, Data]) => list.map(make) as unknown as [Geometry, Geometry, Geometry];
     return [
       { geometry: all(levels.trunk), color: broadleaves.BROADLEAF_SPECIES[broadleaf.species].bark, kind: 'bark' },
@@ -880,7 +908,8 @@ function standingPlate(form: Part[], p: Procedural, make: (data: Data) => Geomet
     height = Math.max(0, ...form.map((part) => meshTop(part.geometry))),
     [lo, hi] = height > 3 ? [1.2, 1.4] : [0.09 * height, 0.11 * height];
   let r = 0;
-  for (let i = 0; i < v.length; i += 6) if (v[i + 1]! >= lo && v[i + 1]! <= hi) r = Math.max(r, Math.hypot(v[i]!, v[i + 2]!));
+  for (let i = 0; i < v.length; i += 6)
+    if (v[i + 1]! >= lo && v[i + 1]! <= hi) r = Math.max(r, Math.hypot(v[i]!, v[i + 2]!));
   const plate = rootPlateSize(Math.max(0.05, 2 * r), soil),
     data = p.generateRootPlateMesh(plate.radius, plate.thickness),
     n = data.positions.length / 3,
@@ -888,7 +917,10 @@ function standingPlate(form: Part[], p: Procedural, make: (data: Data) => Geomet
     normals = new Float32Array(n * 3);
   // Laid frame to standing: up was +X, so (x, y) -> (-(y - 0.8 radius), x): the plate's centre (0.8 radius up) under the foot.
   for (let i = 0; i < n; i++) {
-    positions.set([-(data.positions[i * 3 + 1]! - 0.8 * plate.radius), data.positions[i * 3]!, data.positions[i * 3 + 2]!], i * 3);
+    positions.set(
+      [-(data.positions[i * 3 + 1]! - 0.8 * plate.radius), data.positions[i * 3]!, data.positions[i * 3 + 2]!],
+      i * 3,
+    );
     normals.set([-data.normals[i * 3 + 1]!, data.normals[i * 3]!, data.normals[i * 3 + 2]!], i * 3);
   }
   const indices = data.indices.length ? data.indices : Uint32Array.from({ length: n }, (_, i) => i);
@@ -918,7 +950,13 @@ function cutGeometry(g: Geometry, cut: number, make: (data: Data) => Geometry): 
  * less what stands under the break (the stump the tiles draw), an uprooted tree with its root plate under its foot.
  * Every part keeps its maps, cut-out and rings.
  */
-function felledForm(form: Part[], fate: 'broken' | 'uprooted', p: Procedural, make: (data: Data) => Geometry, soil: RootSoil): Part[] {
+function felledForm(
+  form: Part[],
+  fate: 'broken' | 'uprooted',
+  p: Procedural,
+  make: (data: Data) => Geometry,
+  soil: RootSoil,
+): Part[] {
   if (fate === 'uprooted') {
     const plate = standingPlate(form, p, make, soil);
     return plate ? [...form, plate] : form;
@@ -926,7 +964,11 @@ function felledForm(form: Part[], fate: 'broken' | 'uprooted', p: Procedural, ma
   return form.map((part) => ({
     ...part,
     geometry: Array.isArray(part.geometry)
-      ? ((part.geometry as readonly Geometry[]).map((g) => cutGeometry(g, STUMP_HEIGHT, make)) as unknown as [Geometry, Geometry, Geometry])
+      ? ((part.geometry as readonly Geometry[]).map((g) => cutGeometry(g, STUMP_HEIGHT, make)) as unknown as [
+          Geometry,
+          Geometry,
+          Geometry,
+        ])
       : cutGeometry(part.geometry as Geometry, STUMP_HEIGHT, make),
   }));
 }
@@ -1034,7 +1076,12 @@ export type ObjectFate =
        * diameter, m, its green wood's modulus of rupture, Pa, and the blast's drag impulse beyond what it resisted, Pa s
        * (`excessImpulse` of @margoengine/biomes/felled).
        */
-      readonly settle?: { readonly height: number; readonly dbh: number; readonly mor: number; readonly impulse?: number };
+      readonly settle?: {
+        readonly height: number;
+        readonly dbh: number;
+        readonly mor: number;
+        readonly impulse?: number;
+      };
     };
 
 /** A felled tree where it came to rest (`BiomeObjects.setFelled`): its record's key, its species and scale, and its pose. */
@@ -1154,7 +1201,8 @@ export class BiomeObjects implements Disposable {
    * const off = objects.addCasters((caster) => shadows.add(caster));
    */
   addCasters(add: (caster: ScatterTiles) => () => void): () => void {
-    if (typeof add !== 'function') throw typeError('BiomeObjects addCasters takes a function (caster) => remover', 'biomes');
+    if (typeof add !== 'function')
+      throw typeError('BiomeObjects addCasters takes a function (caster) => remover', 'biomes');
     const offs = new Map<ScatterTiles, () => void>();
     this.#casterOffs.set(add, offs);
     this.#cast(this.casters);
@@ -1385,8 +1433,7 @@ export class BiomeObjects implements Disposable {
    */
   get gpuBytes(): number {
     let n = 0;
-    for (const entry of this.#entries())
-      for (const t of entry.tiles) n += t.gpuBytes;
+    for (const entry of this.#entries()) for (const t of entry.tiles) n += t.gpuBytes;
     return n;
   }
 
@@ -1626,7 +1673,12 @@ export class BiomeObjects implements Disposable {
         cured = this.#options.grass?.cured,
         grass =
           own || cured !== undefined
-            ? { grass: { ...(cured !== undefined ? { dry: cured } : {}), ...own } as import('@margoengine/scatter/grass').GrassShape }
+            ? {
+                grass: {
+                  ...(cured !== undefined ? { dry: cured } : {}),
+                  ...own,
+                } as import('@margoengine/scatter/grass').GrassShape,
+              }
             : {};
       entry.scatter = blades
         ? this.#modules.grass!.GrassScatter.attach(this.#engine, {
@@ -2076,8 +2128,7 @@ export class BiomeObjects implements Disposable {
   remove(key: string): void {
     this.#held.delete(key);
     this.#options.ground?.remove(key);
-    for (const entry of this.#entries())
-      for (const t of entry.heads) t.removeTile(key);
+    for (const entry of this.#entries()) for (const t of entry.heads) t.removeTile(key);
   }
 
   /** Frees every scatter and texture. */
@@ -2096,8 +2147,7 @@ export class BiomeObjects implements Disposable {
     this.#offSeasons?.();
     this.#far?.dispose();
     // Sharing parts first, then the part whose buffers they read.
-    for (const entry of this.#entries())
-      for (const t of [...entry.tiles].reverse()) t.dispose();
+    for (const entry of this.#entries()) for (const t of [...entry.tiles].reverse()) t.dispose();
     for (const imposter of this.#imposters.values()) imposter.dispose();
     this.#imposters.clear();
     for (const d of this.#details) {

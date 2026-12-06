@@ -405,6 +405,11 @@ in a forest preset), so presets name a species at pole age (`procedural:douglas-
 `procedural:broadleaf` is the pole English oak, 9.9 m tall (KB-BIOMES-BROADLEAFSIZE1: a mature oak there grew a
 forest's largest oaks to 45 m and ran their crowns together). `tests/tree-reference-size.test.js` checks every preset.
 
+A broadleaf's levels are baked once per species, age and condition and shared by every placement species and every
+`attach` in the page (the last 8 kept, about 5 MiB each). The geometry, textures and imposters each view draws are its
+own copies, so the shared bake is never written. Before this an attach baked the oak again for each species using it, and
+eight attaches of the default world took over 6 minutes (KB-BIOMES-BROADLEAFREBAKE1).
+
 ```js
 import { foliageWidth } from '@margoengine/biomes/objects';
 import { coniferLevels } from '@margoengine/procedural/conifers';

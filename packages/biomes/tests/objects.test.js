@@ -182,6 +182,52 @@ test('each tree, shrub and rock part gets its LOD mesh chain, per-instance tint 
   objects.dispose();
 });
 
+// KB-BIOMES-BROADLEAFREBAKE1: every attach baked each broadleaf again, once per placement species that used it, and a
+// mature oak's far ring solve takes seconds (KB-PROCEDURAL-OAKBLOB1), so view-attach-abort's eight attaches of the
+// default world passed the root-tests watchdog. One bake serves every species and attach: each bake makes a new
+// textures object, so nine canopies over three attaches sharing one is the work count, and the draw data is the same as
+// a fresh bake's.
+test('a broadleaf is baked once for every species and attach that uses it, and draws what a fresh bake draws', async () => {
+  const engine = { camera: { position: [0, 0, 0] }, use() {} },
+    species = ['a', 'b', 'c'].map((key) => ({ key, mesh: 'procedural:broadleaf', layer: 1 })),
+    placement = { tile() {}, species, details: [], tileSize: 256 },
+    attach = () =>
+      BiomeObjects.attach(engine, placement, { heightmap: () => undefined, bounds: [-512, -512, 512, 512] }),
+    // Each species' trunk then canopy, then the snags.
+    canopies = (objects) => [1, 3, 5].map((i) => objects.casters[i]);
+  const first = await attach(),
+    second = await attach();
+  first.dispose();
+  const third = await attach(),
+    all = [first, second, third].flatMap(canopies);
+  assert.equal(new Set(all.map((c) => c.options.textures)).size, 1, 'one bake for nine canopies over three attaches');
+  const { broadleafLevels } = await import('@margoengine/procedural/broadleaves'),
+    { Geometry } = await import('@margoengine/core'),
+    fresh = broadleafLevels('english-oak', { age: 'pole' }),
+    expected = (list) => list.map((d) => new Geometry(d.positions, d.normals, d.indices)),
+    draw = (geometries) => geometries.map((g) => [[...g.vertices], [...g.indices]]);
+  for (const [i, objects] of [second, third].entries()) {
+    assert.deepEqual(draw(objects.casters[0].geometries), draw(expected(fresh.trunk)), `attach ${i + 2}: the trunk`);
+    for (const canopy of canopies(objects))
+      assert.deepEqual(draw(canopy.geometries), draw(expected(fresh.canopy)), `attach ${i + 2}: the canopy`);
+  }
+  assert.deepEqual(all[0].options.textures, fresh.textures, 'the same atlas, uvs, cut-out and coverage');
+  assert.deepEqual(all[0].options.crownLight, fresh.crown, 'the same crown light');
+  second.dispose();
+  third.dispose();
+  // Another key bakes its own levels: a bare (mature, leafless) oak has no canopy.
+  const bare = await BiomeObjects.attach(
+    engine,
+    { ...placement, species: [{ key: 'bare', mesh: 'procedural:english-oak/bare', layer: 1 }] },
+    {
+      heightmap: () => undefined,
+      bounds: [-512, -512, 512, 512],
+    },
+  );
+  assert.equal(bare.casters[1]?.options.textures, undefined, 'the bare oak draws no leaf atlas');
+  bare.dispose();
+});
+
 test('seasons tint the foliage of seasonal species only, follow seasons.set, and leave the rest as it was', async () => {
   const { BiomeWorld } = await import('../dist/index.js'),
     { presets } = await import('../dist/presets.js'),
@@ -873,7 +919,11 @@ test('every felled tree lies where it stood, turned the way it fell: stump and s
             : 'broken'
     ),
     engine = { camera: { position: [0, 0, 0] }, use() {} },
-    objects = await BiomeObjects.attach(engine, placement, { heightmap: () => undefined, bounds: [0, 0, 512, 512], fate }),
+    objects = await BiomeObjects.attach(engine, placement, {
+      heightmap: () => undefined,
+      bounds: [0, 0, 512, 512],
+      fate,
+    }),
     tile = { x: 0, z: 0, origin: [0, 0], size: 256, count: 5, instances, species: ['oak'], density: [] };
   // The stump is made with the fate; the oak's lying trees the first time one falls.
   assert.equal(objects.casters.length, 4);
@@ -900,18 +950,30 @@ test('every felled tree lies where it stood, turned the way it fell: stump and s
   for (const part of [trunk, snag, stump, stem, thrown]) {
     const setTile = part.setTile.bind(part),
       removeTile = part.removeTile.bind(part);
-    part.setTile = (key, origin, side, records) => (setTile(key, origin, side, records), held.set(part, Uint8Array.from(records)));
+    part.setTile = (key, origin, side, records) => (
+      setTile(key, origin, side, records), held.set(part, Uint8Array.from(records))
+    );
     part.removeTile = (key) => (held.delete(part), removeTile(key));
   }
   const check = () => {
     const n = (part) => (held.get(part)?.length ?? 0) / 8;
-    assert.deepEqual([trunk, snag, stump, stem, thrown].map(n), [1, 1, 2, 2, 1], 'standing, dead, stumps, stems, uprooted');
+    assert.deepEqual(
+      [trunk, snag, stump, stem, thrown].map(n),
+      [1, 1, 2, 2, 1],
+      'standing, dead, stumps, stems, uprooted',
+    );
     // Every felled tree has its fallen instance where it stood: none vanished.
     const stems = held.get(stem),
       lying = held.get(thrown);
-    assert.deepEqual([x(stems, 0), x(stems, 1)].sort((a, b) => a - b), [64 << 8, 192 << 8]);
+    assert.deepEqual(
+      [x(stems, 0), x(stems, 1)].sort((a, b) => a - b),
+      [64 << 8, 192 << 8],
+    );
     assert.equal(x(lying, 0), 128 << 8);
-    assert.deepEqual([x(held.get(stump), 0), x(held.get(stump), 1)].sort((a, b) => a - b), [64 << 8, 192 << 8]);
+    assert.deepEqual(
+      [x(held.get(stump), 0), x(held.get(stump), 1)].sort((a, b) => a - b),
+      [64 << 8, 192 << 8],
+    );
     // Turned the way it fell: scatter turns +X to (cos a, -sin a) by the yaw byte's angle a, so +X (toward 0) is byte 0
     // and +Z (toward pi/2) is byte 192; with no way given a stem keeps its own turn.
     const yaw = (r, at) => r[[0, 1].find((i) => x(r, i) === at << 8) * 8 + 6];
@@ -924,13 +986,19 @@ test('every felled tree lies where it stood, turned the way it fell: stump and s
   seen.length = 0;
   objects.add(tile, 10);
   check();
-  assert.deepEqual(seen.map(([x, z, key, scale]) => [x, z, key, scale]), [
-    [0, 0, 'oak', 1],
-    [64, 0, 'oak', 1],
-    [128, 0, 'oak', 1],
-    [192, 0, 'oak', 1],
-  ]);
-  for (const step of objects.steps({ ...tile, groups: [{ species: 0, dead: false, records: instances.slice(0, 32) }] }, 10))
+  assert.deepEqual(
+    seen.map(([x, z, key, scale]) => [x, z, key, scale]),
+    [
+      [0, 0, 'oak', 1],
+      [64, 0, 'oak', 1],
+      [128, 0, 'oak', 1],
+      [192, 0, 'oak', 1],
+    ],
+  );
+  for (const step of objects.steps(
+    { ...tile, groups: [{ species: 0, dead: false, records: instances.slice(0, 32) }] },
+    10,
+  ))
     step();
   check();
   objects.setFate();
@@ -952,7 +1020,11 @@ test('posed felled trees draw their species form with its cut-outs where they ca
   instances[5] = instances[13] = 128;
   const fate = (x) => (x < 96 ? { fate: 'broken', toward: 0 } : { fate: 'uprooted', toward: 0 }),
     engine = { camera: { position: [0, 0, 0] }, use() {} },
-    objects = await BiomeObjects.attach(engine, placement, { heightmap: () => undefined, bounds: [0, 0, 512, 512], fate }),
+    objects = await BiomeObjects.attach(engine, placement, {
+      heightmap: () => undefined,
+      bounds: [0, 0, 512, 512],
+      fate,
+    }),
     tile = { x: 0, z: 0, origin: [0, 0], size: 256, count: 2, instances, species: ['oak'], density: [] },
     // Turned a quarter about -Z: its +Y (up the stem) points along +X.
     lying = { rotation: [0, 0, -Math.SQRT1_2, Math.SQRT1_2], scale: 1, species: 'oak' },
@@ -980,7 +1052,11 @@ test('posed felled trees draw their species form with its cut-outs where they ca
   assert.equal(more.length, 0);
   assert.equal(shadowed.size, 9, 'the posed trees cast shadows as they come');
   for (const head of [stem, thrown]) assert.equal(head.options.posed, true);
-  for (const [part, head] of [[stemCrown, stem], [thrownCrown, thrown], [plate, thrown]]) {
+  for (const [part, head] of [
+    [stemCrown, stem],
+    [thrownCrown, thrown],
+    [plate, thrown],
+  ]) {
     assert.equal(part.options.share, head, 'each part draws with its stem');
     assert.equal(part.options.alignToGround, 1, 'and swings to the poses as it does');
   }
@@ -1004,7 +1080,13 @@ test('posed felled trees draw their species form with its cut-outs where they ca
   // turn about its own stem none: the yaw byte 0.
   assert.deepEqual(
     set.map(({ tiles, key, origin, side, records, poses }) => [
-      tiles, key, origin, side, records[0] | (records[1] << 8), records[5], records[6],
+      tiles,
+      key,
+      origin,
+      side,
+      records[0] | (records[1] << 8),
+      records[5],
+      records[6],
       poses.map((v) => Math.round(v * 1e9) / 1e9 + 0),
     ]),
     [
@@ -1052,7 +1134,11 @@ test('felledTurn splits a turn into the up scatter swings to and the yaw before 
       { up, yaw } = felledTurn(unit),
       m = mat(unit);
     assert.ok(Number.isInteger(yaw) && yaw >= 0 && yaw < 256);
-    for (const v of [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) {
+    for (const v of [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ]) {
       const want = apply(m, v),
         got = scatter(up, (yaw * 2 * Math.PI) / 256, v);
       assert.ok(Math.hypot(...want.map((w, i) => w - got[i])) < 0.013, `turn ${n}: ${want} against ${got}`);
