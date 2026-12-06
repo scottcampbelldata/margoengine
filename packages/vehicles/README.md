@@ -1,7 +1,7 @@
 # @margoengine/vehicles
 
-Import `margoengine/vehicles/kit` and `margoengine/vehicles/wear` from the `margoengine` package, or the same entries from
-this package alone. Neither is on npm yet: the [Install](../../README.md#install) section lists the two routes that work
+Import `margoengine/vehicles/kit`, `margoengine/vehicles/wear` and `margoengine/vehicles/wear-install` from the
+`margoengine` package, or the same entries from this package alone. None is on npm yet: the [Install](../../README.md#install) section lists the two routes that work
 today.
 
 Library vehicles built from a spec, with the wear of a working life. A class generator (rail, ship, road, air) builds a
@@ -9,9 +9,10 @@ vehicle's body; this package does the rest every class shares, then weathers the
 
 | Entry | What it holds |
 | --- | --- |
-| `@margoengine/vehicles` | Both entries below |
+| `@margoengine/vehicles` | The kit and wear entries below |
 | `@margoengine/vehicles/kit` | `parseVehicleSpec`, `parsePart`, `libraryPart`, `placeParts`, `buildVehicle`, `WEAR_PRESETS`, `wearSeed` |
 | `@margoengine/vehicles/wear` | `solveWear`, `refineForWear`, `deformForWear`, `measureWear`, `wearLayers`, `wearFindings`, `WEAR_PRESETS`, `WEAR_SCANS`, `wearSeed`, `wearRandom` |
+| `@margoengine/vehicles/wear-install` | `installWear`, `polyHavenScans`, `wearScanIds` (the load step that shows the wear) |
 
 `buildVehicle(spec, { body, parts, font?, detail?, signal? })` takes the class body (pieces, sockets, lettering panels,
 wear causes and its physical spec) and:
@@ -90,9 +91,16 @@ mounts by in `placement.source`, and a `.glb` whose root nodes `<name>_lod0` to 
 merged per level with node transforms applied, and the `margo:` tags on `_lod0` (contact, collider) become its intent.
 What part.json leaves out has a default you can override:
 
-- `substrate`: read from the glTF material names (iron, forge, steel, brass, glass, wood, paint...), the one with most
-  triangles; when no name says, it throws and asks for `options.substrate`;
-- `material`: a livery role by substrate (`ironwork` for metal, `base` for painted wood);
+- `substrate`: read from the glTF material names, first match wins: wood names (oak, pine, mahogany, `paint_red_wood`)
+  are painted wood, glass names glass, other paint (`paint_cast`, `paint_black`) painted steel, iron, forge, cast,
+  spring and tyre bare iron, steel painted steel, brass and copper brass, canvas, rubber. When no name says, it throws
+  and asks for `options.substrate`;
+- `materials`: when the names give several substrates and none is given, the part is split by material, each worn as
+  its own (a wooden tread on iron hangers shows peeling paint on the wood and rust on the iron). The one with most
+  triangles is the part's own `substrate`, `material` and intent; names that name none (`void`) go with it. The kit
+  draws each material as its own node, `<part>_lod<n>` for the main one and `<part>-<substrate>_lod<n>` for the rest;
+- `material`: a livery role by substrate (`ironwork` for metal, `base` for painted wood, `brass`, `glass`; brass and
+  glass fall back to their natural colour when the livery names no such role);
 - `detail`: `fine` under 5 cm, `detail` otherwise;
 - `wear`: a 15 cm touch zone at each socket named grip, handle, step or tread.
 
@@ -155,6 +163,49 @@ const { masks, stats } = solveWear([{ name: 'wall', ...wall, substrate: 'painted
 console.log(masks[0].length / 4, stats.mean, stats.fingerprint);
 ```
 
+## Showing the wear when a vehicle loads
+
+A kit `.glb` keeps its masks in COLOR_0 and each material's substrate in its `extras`. A glTF viewer multiplies the base
+colour by COLOR_0, so without the load step the masks show as a tint. `installWear(model, { scans, tiling?, signal? })`
+gives every material of a loaded model (`@margoengine/gltf/pbr`) the `layered()` stack of its own substrate:
+`wearLayers(substrate, maps)` over the scans `WEAR_SCANS` names, each loaded once however many materials show it. With
+the layers installed the masks pick where each scan shows and stop tinting the paint. It checks every material and
+loads every scan before it changes anything: a material with no substrate, or a scan that does not load, throws.
+`dispose()` gives the materials back their own shading.
+
+`polyHavenScans(folder, { size?, fetch? })` loads the scans as the asset library stores them,
+`<folder>/<id>_{diff,nor_gl,disp}_2k.jpg`, repeating, the colour map sRGB and the others linear; `folder(id)` gives each
+scan's folder. `wearScanIds(substrate)` names the scans a substrate shows, for staging them on a render machine.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { exportGLB } from 'margoengine/exporters/gltf';
+import { Texture } from 'margoengine/materials/texture';
+import { installWear } from 'margoengine/vehicles/wear-install';
+
+const engine = await Engine.create(document.querySelector('canvas')!);
+// A one-panel kit vehicle: COLOR_0 holds the masks (r grime, g wear, b soot, a fade), the material its substrate.
+const glb = exportGLB({
+  nodes: [{
+    name: 'panel_lod0',
+    geometry: {
+      positions: [-1, 0, 0, 1, 0, 0, 1, 2, 0, -1, 2, 0],
+      normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+      uvs: [-1, 0, 1, 0, 1, -2, -1, -2],
+      colors: [0.6, 0.2, 0, 0.3, 0.1, 0.8, 0, 0.3, 0, 0.1, 0.5, 0.6, 0.2, 0, 0, 0.9],
+      indices: [0, 1, 2, 0, 2, 3],
+    },
+    material: { name: 'painted-wood-0', color: [0.48, 0.1, 0.06, 1], roughness: 0.55, metalness: 0, extras: { substrate: 'painted-wood' } },
+  }],
+});
+const panel = await loadGLTF(engine, URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' })));
+// From the library this is polyHavenScans((id) => `/library/textures/${id}`); here one grey texel stands in for each map.
+const grey = () => new Texture({ data: new Uint8Array([128, 128, 128, 255]), width: 1, height: 1 }, { wrapS: 'repeat', wrapT: 'repeat' });
+const wear = await installWear(panel, { scans: async () => ({ map: grey(), normalMap: grey(), heightMap: grey() }) });
+console.log(wear.materials); // { 'painted-wood': 1 }
+```
+
 ## The too-clean gate
 
 `wearFindings(assets)` refuses, with a coded finding each:
@@ -185,13 +236,9 @@ console.log(findings.map((f) => f.code)); // ['wear-clean']
 - The occlusion grid holds up to 2 million cells (5 cm by default); a larger vehicle coarsens it.
 - `refineForWear` grids planar quads (box faces, panels, strips) and halves other triangles across their longest edge
   (Rivara 1984), sharing each midpoint, so it leaves no T-junction; the test caboose's LOD0 is about 236,000 triangles.
-- `libraryPart` gives a part one substrate (the one with most triangles), so a part of wood and iron wears as its main
-  material; split such a part in the library to wear each material on its own.
-- COLOR_0 holds masks, not colour. Nothing applies the scan layers at load yet: until a material carries
-  `layered({ layers: wearLayers(substrate, maps) })` (the substrate is in each material's `extras`), Margo, like any
-  glTF viewer, multiplies the base colour by COLOR_0 and shows the masks as a tint. With the layers installed,
-  `layered()` stops the tint. Pass each scan's `map`, `normalMap` and `heightMap` only: grime and soot share one scan,
-  so the four layers use 8 textures, within `layered()`'s 9.
+- COLOR_0 holds masks, not colour: a viewer without `installWear` shows them as a tint. The four layers read the
+  scans' `map`, `normalMap` and `heightMap` only (grime and soot share one scan, fade has no height), 8 textures,
+  within `layered()`'s 9, so the scans' roughness maps are not used: each layer's roughness is one number.
 
 ## Sources
 

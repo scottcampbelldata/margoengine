@@ -35628,6 +35628,7 @@ Repro: build a vehicle with `@margoengine/vehicles/kit` `buildVehicle`, load its
 it: the base colour is multiplied by COLOR_0, so grime (red channel) tints the paint red and fade (alpha) is ignored.
 Cause: COLOR_0 carries the wear masks (r grime, g wear, b soot, a fade), and no load step installs the scan layers that
 read them; `wearLayers(substrate, maps)` builds them and `layered()` stops the tint once a layer reads a vertex channel,
-but nothing calls it for a loaded asset. Fix: a load-time step in `@margoengine/vehicles` that reads each material's
-`extras.substrate`, loads the `WEAR_SCANS` maps (map, normal, height) and installs `layered({ layers })`, checked on real
-frames on the dev PC in the whole-scene integration job.
+but nothing calls it for a loaded asset. Fixed in code: `@margoengine/vehicles/wear-install` `installWear` reads each
+material's `extras.substrate`, loads the `WEAR_SCANS` maps (map, normal, height) and installs `layered({ layers })`, and
+`libraryPart` splits a part of several materials so each wears as its own (tests/wear-install.test.js,
+tests/kit.test.js). Open until the whole-scene integration job on the dev PC shows the wear on real frames.

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { buildVehicle, libraryPart, parseVehicleSpec, placeParts } from '../dist/kit.js';
+import { buildVehicle, libraryPart, parsePart, parseVehicleSpec, placeParts } from '../dist/kit.js';
 import { exportGLB } from '@margoengine/exporters/gltf';
 import { box, merge } from './fixtures/test-caboose.js';
 import { assetRuleFindings } from '@margoengine/gltf/asset';
@@ -154,4 +154,68 @@ test('libraryPart fails closed and a kit build takes the library part in place o
     node = doc.nodes.find((n) => n.name === 'grab-front_lod0');
   assert.equal(node.extras['margo:contact'], 'attached', 'its contact intent reaches the vehicle');
   assert.deepEqual(assetRuleFindings(doc), []);
+});
+
+// KB-WEAR-LOAD1: a library part of wood and iron wore as its main material only (the substrate with most triangles), so
+// the oak tread of a step set got rust and the iron hangers peeling paint. Now each material wears as its own.
+function twoMaterialGlb() {
+  const iron = merge(box([-0.26, -0.02, 0.05], [0.26, 0.02, 0.07]), box([-0.18, -0.02, 0], [-0.16, 0.02, 0.07])),
+    oak = merge(box([-0.2, 0.02, 0], [0.2, 0.05, 0.07]));
+  const level = (n) => ({
+    name: `grab_iron_lod${n}`,
+    ...(n === 0 ? { extras: { 'margo:contact': 'attached' } } : {}),
+    primitives: [
+      { geometry: iron, material: { name: n ? 'forge.001' : 'forge', color: [0.2, 0.2, 0.2, 1], roughness: 0.7, metalness: 0.5 } },
+      // LOD2 and LOD3 drop the oak; a nameless 'void' material goes with the main one.
+      ...(n < 2 ? [{ geometry: oak, material: { name: 'oak', color: [0.4, 0.3, 0.2, 1], roughness: 0.8, metalness: 0 } }] : []),
+      ...(n === 0 ? [{ geometry: merge(box([0.2, 0, 0], [0.22, 0.01, 0.01])), material: { name: 'void', color: [0, 0, 0, 1], roughness: 1, metalness: 0 } }] : []),
+    ],
+  });
+  return exportGLB({ nodes: [0, 1, 2, 3].map(level) });
+}
+
+test('libraryPart splits a part by material and buildVehicle wears each material as its own substrate', () => {
+  const part = libraryPart(codexJson, twoMaterialGlb());
+  assert.equal(part.substrate, 'bare-iron', 'the main material');
+  assert.deepEqual(part.materials.map((m) => m.substrate), ['bare-iron', 'painted-wood']);
+  assert.equal(part.materials[0].lods[0].indices.length / 3, 3 * 12, 'two iron boxes and the void box');
+  assert.equal(part.materials[1].lods[0].indices.length / 3, 12, 'the oak box');
+  assert.equal(part.materials[1].lods[2].indices.length, 0, 'no oak at LOD2');
+  assert.equal(part.lods[0].indices.length / 3, 4 * 12, 'the whole part is still in lods');
+  // A given substrate keeps the part one material.
+  assert.equal(libraryPart(codexJson, twoMaterialGlb(), { substrate: 'brass' }).materials, undefined);
+  // Paint names before metal names: painted cast iron is painted steel, a painted wood panel painted wood.
+  const named = (name) => libraryPart(codexJson, codexGlb({ names: [name] })).substrate;
+  assert.deepEqual(['paint_red_wood', 'paint_cast', 'mahogany', 'spring', 'tire_steel', 'glass_amber'].map(named), [
+    'painted-wood', 'painted-steel', 'painted-wood', 'bare-iron', 'bare-iron', 'glass',
+  ]);
+  const lookup = (id) => (id === 'grab-iron' ? part : parts(id)),
+    built = buildVehicle(testSpec(), { body: testBody(), parts: lookup, font }),
+    doc = glbJson(built.glb),
+    node = (name) => doc.nodes.find((n) => n.name === name),
+    substrateOf = (name) => doc.materials[doc.meshes[node(name).mesh].primitives[0].material].extras.substrate;
+  assert.equal(substrateOf('grab-front_lod0'), 'bare-iron');
+  assert.equal(substrateOf('grab-front-painted-wood_lod0'), 'painted-wood');
+  assert.equal(node('grab-front-painted-wood_lod2'), undefined, 'a level without the material draws nothing');
+  assert.equal(node('grab-front_lod0').extras['margo:contact'], 'attached', 'intent on the main material only');
+  assert.equal(node('grab-front-painted-wood_lod0').extras, undefined);
+  // Every material carries the substrate the load step needs, the proxy included.
+  assert.ok(doc.materials.every((m) => typeof m.extras?.substrate === 'string'), 'every material has a substrate');
+  assert.deepEqual(assetRuleFindings(doc), []);
+});
+
+test('parsePart checks a part split by material, and a material with no livery role falls back to its natural colour', () => {
+  const g = merge(box([0, 0, 0], [0.1, 0.1, 0.1])),
+    base = { format: 'margo-part', version: 1, id: 'p', sockets: { mount: { at: [0, 0, 0] } }, footprint: [0.1, 0.1, 0.1], detail: 'detail', substrate: 'bare-iron', material: { color: 'ironwork', roughness: 0.7 } };
+  const steel = { substrate: 'bare-iron', material: { color: 'ironwork', roughness: 0.7 }, lods: [g] };
+  assert.throws(() => parsePart({ ...base, materials: [] }, [g]), /materials must list/);
+  assert.throws(() => parsePart({ ...base, materials: [{ ...steel, substrate: 'brass' }] }, [g]), /own substrate/);
+  assert.throws(() => parsePart({ ...base, materials: [steel, steel] }, [g]), /repeats substrate/);
+  assert.throws(() => parsePart({ ...base, materials: [{ ...steel, lods: [{ positions: [], normals: [], indices: [] }] }] }, [g]), /triangles at LOD0/);
+  const brassy = parsePart({ ...base, id: 'grab-iron', materials: [steel, { substrate: 'brass', material: { color: 'brass', roughness: 0.3, metalness: 1 }, lods: [g] }] }, [g]);
+  assert.equal(brassy.materials.length, 2);
+  // The test livery names no brass: brass is drawn in its measured specular colour (RTR4 table 9.2), not refused.
+  const doc = glbJson(buildVehicle(testSpec(), { body: testBody(), parts: (id) => (id === 'grab-iron' ? brassy : parts(id)), font }).glb),
+    brass = doc.materials.find((m) => m.extras?.substrate === 'brass');
+  assert.deepEqual(brass.pbrMetallicRoughness.baseColorFactor.slice(0, 3).map((c) => +c.toFixed(2)), [0.91, 0.78, 0.42]);
 });

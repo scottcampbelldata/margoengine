@@ -89,6 +89,13 @@ export interface PartDefinition {
     readonly wear?: PartCauses;
     readonly intent?: Readonly<Record<string, string | number | boolean | readonly number[]>>;
     readonly lods: readonly KitGeometry[];
+    readonly materials?: readonly PartMaterial[];
+}
+
+export interface PartMaterial {
+    readonly substrate: WearSubstrate;
+    readonly material: KitMaterial;
+    readonly lods: readonly KitGeometry[];
 }
 
 export type PartUse = {

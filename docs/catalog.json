@@ -2338,6 +2338,7 @@
       "WEAR_SCANS",
       "buildVehicle",
       "deformForWear",
+      "libraryPart",
       "measureWear",
       "parsePart",
       "parseVehicleSpec",

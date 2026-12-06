@@ -38,6 +38,10 @@
     "./wear": {
       "types": "./dist/wear.d.ts",
       "import": "./dist/wear.js"
+    },
+    "./wear-install": {
+      "types": "./dist/wear-install.d.ts",
+      "import": "./dist/wear-install.js"
     }
   },
   "files": [

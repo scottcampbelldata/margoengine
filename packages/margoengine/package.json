@@ -6475,6 +6475,10 @@
       "types": "./dist/vehicles/wear.d.ts",
       "import": "./dist/vehicles/wear.js"
     },
+    "./vehicles/wear-install": {
+      "types": "./dist/vehicles/wear-install.d.ts",
+      "import": "./dist/vehicles/wear-install.js"
+    },
     "./vfx": {
       "types": "./dist/vfx.d.ts",
       "import": "./dist/vfx.js"

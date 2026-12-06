@@ -234,7 +234,24 @@ export interface PartDefinition {
   /** Contact intent and joints: `margo:` tags for the part's LOD0 node. */
   readonly intent?: Readonly<Record<string, string | number | boolean | readonly number[]>>;
   readonly lods: readonly KitGeometry[];
+  /**
+   * A part of several materials (a wooden step on iron hangers, a brass lamp with glass) split by material, each worn as
+   * its own substrate. The first is the part's own `substrate` and `material` and carries its intent; together they
+   * cover `lods`. A level a material is absent from has empty geometry. Absent: the whole part is one material.
+   */
+  readonly materials?: readonly PartMaterial[];
 }
+/** One material of a part: its substrate, how it is drawn, and its geometry per LOD (LOD0 first). */
+export interface PartMaterial {
+  readonly substrate: WearSubstrate;
+  readonly material: KitMaterial;
+  readonly lods: readonly KitGeometry[];
+}
+const SUBSTRATES: readonly WearSubstrate[] = ['painted-wood', 'painted-steel', 'bare-iron', 'canvas', 'glass', 'brass', 'rubber'];
+const goodMaterial = (m: unknown): m is KitMaterial =>
+  obj(m) && typeof m.color === 'string' && typeof m.roughness === 'number' && m.roughness >= 0 && m.roughness <= 1 &&
+  (m.metalness === undefined || (typeof m.metalness === 'number' && m.metalness >= 0 && m.metalness <= 1));
+const goodGeometry = (g: KitGeometry) => !!g && g.positions.length % 3 === 0 && g.normals.length === g.positions.length && g.indices.length % 3 === 0;
 /**
  * Reads a part's `part.json` (`{ format: 'margo-part', version: 1, id, sockets, footprint, detail, substrate, material,
  * wear?, intent? }`) and joins its geometry (loaded from its glTF by the caller, LOD0 first).
@@ -253,17 +270,23 @@ export function parsePart(json: unknown, lods: readonly KitGeometry[]): PartDefi
       bad(`sockets.${k}`, 'must be { at: [x, y, z], forward?, up? }');
   if (!vec3(p.footprint) || !(p.footprint as Vec3).every((n) => n > 0)) bad('footprint', 'must be [length, height, width] above 0');
   if (!['body', 'detail', 'fine'].includes(p.detail as string)) bad('detail', 'must be body, detail or fine');
-  if (!['painted-wood', 'painted-steel', 'bare-iron', 'canvas', 'glass', 'brass', 'rubber'].includes(p.substrate as string))
-    bad('substrate', 'must be a wear substrate');
-  const m = p.material;
-  if (!obj(m) || typeof m.color !== 'string' || !(typeof m.roughness === 'number' && m.roughness >= 0 && m.roughness <= 1))
-    bad('material', 'must be { color, roughness, metalness? }');
+  if (!SUBSTRATES.includes(p.substrate as WearSubstrate)) bad('substrate', 'must be a wear substrate');
+  if (!goodMaterial(p.material)) bad('material', 'must be { color, roughness, metalness? }');
   if (p.intent !== undefined && (!obj(p.intent) || Object.keys(p.intent).some((k) => !k.startsWith('margo:'))))
     bad('intent', "must hold only 'margo:' tags");
   if (!Array.isArray(lods) || !lods.length) bad('geometry', 'is missing; pass its LOD0 geometry');
-  for (const g of lods)
-    if (!g || g.positions.length % 3 || g.normals.length !== g.positions.length || g.indices.length % 3)
-      bad('geometry', 'must have positions and normals of equal length and whole triangles');
+  for (const g of lods) if (!goodGeometry(g)) bad('geometry', 'must have positions and normals of equal length and whole triangles');
+  if (p.materials !== undefined) {
+    const list = p.materials as PartMaterial[];
+    if (!Array.isArray(list) || !list.length) bad('materials', 'must list at least one material when given');
+    list.forEach((m, k) => {
+      if (!obj(m) || !SUBSTRATES.includes(m.substrate) || !goodMaterial(m.material)) bad(`materials[${k}]`, 'must be { substrate, material, lods }');
+      if (!Array.isArray(m.lods) || !m.lods.length || !m.lods.every(goodGeometry)) bad(`materials[${k}].lods`, 'must be geometry per LOD, LOD0 first');
+      if (!m.lods[0].indices.length) bad(`materials[${k}].lods`, 'must have triangles at LOD0');
+      if (list.findIndex((o) => o.substrate === m.substrate) !== k) bad(`materials[${k}]`, `repeats substrate ${m.substrate}; merge them`);
+    });
+    if (list[0].substrate !== p.substrate) bad('materials[0]', "must be the part's own substrate");
+  }
   return { ...(p as unknown as Omit<PartDefinition, 'lods'>), lods };
 }
 
@@ -278,14 +301,17 @@ export interface LibraryPartOptions {
   /** Default: the part's `wear`, else a 15 cm touch zone at each socket named grip, handle, step or tread. */
   readonly wear?: PartCauses;
 }
+// First match wins: wood names before paint (paint_red_wood is painted wood), paint before metal (paint_cast is painted
+// cast iron), bare metal names (spring, tyre) before steel. A name that matches none wears as the part's main material.
 const SUBSTRATE_WORDS: readonly [RegExp, WearSubstrate][] = [
-  [/iron|forge|cast/i, 'bare-iron'],
+  [/wood|oak|pine|mahogany|walnut|ash|plank|timber/i, 'painted-wood'],
+  [/glass|lens|pane/i, 'glass'],
+  [/paint/i, 'painted-steel'],
+  [/iron|forge|cast|spring|tire|tyre/i, 'bare-iron'],
   [/steel|sheet/i, 'painted-steel'],
   [/brass|bronze|copper/i, 'brass'],
-  [/glass|lens|pane/i, 'glass'],
   [/canvas|tarp/i, 'canvas'],
   [/rubber|hose/i, 'rubber'],
-  [/wood|oak|pine|plank|timber|paint/i, 'painted-wood'],
 ];
 const ROLE: Record<WearSubstrate, KitMaterial> = {
   'painted-wood': { color: 'base', roughness: 0.55 },
@@ -356,8 +382,11 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
       }
     return out;
   };
+  type Group = { positions: number[]; normals: number[]; indices: number[] };
   const levels: KitGeometry[] = [],
-    weight = new Map<WearSubstrate, number>();
+    weight = new Map<WearSubstrate, number>(),
+    // Per level, the geometry of each substrate its material names name ('' for names that name none).
+    grouped: Map<WearSubstrate | '', Group>[] = [];
   let intent: Record<string, string | number | boolean | readonly number[]> | undefined;
   for (let level = 0; level < 4; level++) {
     const node = (doc.nodes ?? []).find((n: { name?: string; mesh?: number }) => n.mesh !== undefined && new RegExp(`_lod${level}$`).test(n.name ?? ''));
@@ -375,27 +404,30 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
     };
     const positions: number[] = [],
       normals: number[] = [],
-      indices: number[] = [];
+      indices: number[] = [],
+      groups = new Map<WearSubstrate | '', Group>();
+    grouped.push(groups);
     for (const prim of doc.meshes?.[node.mesh]?.primitives ?? []) {
       if ((prim.mode ?? 4) !== 4) bad(`a primitive of ${node.name} is not triangles`);
       if (prim.attributes?.POSITION === undefined || prim.attributes?.NORMAL === undefined) bad(`a primitive of ${node.name} has no POSITION or NORMAL`);
       const pos = read(prim.attributes.POSITION, 3, true),
         nrm = read(prim.attributes.NORMAL, 3, true),
-        base = positions.length / 3,
-        idx = prim.indices === undefined ? Array.from({ length: pos.length / 3 }, (_, i) => i) : read(prim.indices, 1, false);
+        idx = prim.indices === undefined ? Array.from({ length: pos.length / 3 }, (_, i) => i) : read(prim.indices, 1, false),
+        name = String(doc.materials?.[prim.material]?.name ?? ''),
+        found = SUBSTRATE_WORDS.find(([re]) => re.test(name))?.[1] ?? '';
+      let group = groups.get(found);
+      if (!group) groups.set(found, (group = { positions: [], normals: [], indices: [] }));
+      const base = positions.length / 3,
+        local = group.positions.length / 3;
       for (let i = 0; i < pos.length; i += 3) {
         const r = rot([pos[i] * s0, pos[i + 1] * s1, pos[i + 2] * s2]);
-        positions.push(r[0] + tx, r[1] + ty, r[2] + tz);
         const n = rot([nrm[i] / s0, nrm[i + 1] / s1, nrm[i + 2] / s2]),
           l = Math.hypot(n[0], n[1], n[2]) || 1;
-        normals.push(n[0] / l, n[1] / l, n[2] / l);
+        for (const g of [positions, group.positions]) g.push(r[0] + tx, r[1] + ty, r[2] + tz);
+        for (const g of [normals, group.normals]) g.push(n[0] / l, n[1] / l, n[2] / l);
       }
-      for (const i of idx) indices.push(i + base);
-      if (level === 0) {
-        const name = String(doc.materials?.[prim.material]?.name ?? ''),
-          found = SUBSTRATE_WORDS.find(([re]) => re.test(name))?.[1];
-        if (found) weight.set(found, (weight.get(found) ?? 0) + idx.length / 3);
-      }
+      for (const i of idx) indices.push(i + base), group.indices.push(i + local);
+      if (level === 0 && found) weight.set(found, (weight.get(found) ?? 0) + idx.length / 3);
     }
     if (!indices.length) bad(`${node.name} has no triangles`);
     levels.push({ positions, normals, indices });
@@ -404,8 +436,32 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
       if (tags.length) intent = Object.fromEntries(tags) as typeof intent;
     }
   }
-  const named = [...weight].sort((a, b) => b[1] - a[1])[0]?.[0];
-  const substrate = options.substrate ?? (p.substrate as WearSubstrate | undefined) ?? named ?? bad('no substrate: none in part.json, none in its material names; pass options.substrate');
+  const ranked = [...weight].sort((a, b) => b[1] - a[1]).map(([s]) => s),
+    given = options.substrate ?? (p.substrate as WearSubstrate | undefined);
+  const substrate = given ?? ranked[0] ?? bad('no substrate: none in part.json, none in its material names; pass options.substrate');
+  const material = options.material ?? (p.material as KitMaterial | undefined) ?? ROLE[substrate];
+  // Several substrates by name and none given: each wears as its own (names that name none go with the main one).
+  let materials: PartMaterial[] | undefined;
+  if (!given && ranked.length > 1) {
+    const pick = (groups: Map<WearSubstrate | '', Group>, s: WearSubstrate): KitGeometry => {
+      const own = [groups.get(s), ...(s === substrate ? [groups.get('')] : [])].filter((g): g is Group => !!g),
+        out: Group = { positions: [], normals: [], indices: [] };
+      for (const g of own) {
+        const base = out.positions.length / 3;
+        out.positions.push(...g.positions), out.normals.push(...g.normals), out.indices.push(...g.indices.map((i) => i + base));
+      }
+      return out;
+    };
+    // A level's substrate that LOD0 does not have goes with the main one.
+    for (const groups of grouped.slice(1))
+      for (const [s, g] of [...groups]) if (s && !ranked.includes(s)) {
+        const into = groups.get('') ?? { positions: [], normals: [], indices: [] },
+          base = into.positions.length / 3;
+        into.positions.push(...g.positions), into.normals.push(...g.normals), into.indices.push(...g.indices.map((i) => i + base));
+        groups.set('', into), groups.delete(s);
+      }
+    materials = ranked.map((s) => ({ substrate: s, material: s === substrate ? material : ROLE[s], lods: grouped.map((g) => pick(g, s)) }));
+  }
   const touch = Object.entries(sockets)
     .filter(([name]) => name !== 'mount' && /grip|handle|step|tread/i.test(name))
     .map(([, s]) => ({ at: s.at, radius: 0.15 }));
@@ -418,9 +474,10 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
       footprint: size.map((n) => Math.max(n, 0.001)),
       detail: options.detail ?? p.detail ?? (Math.max(...size) < 0.05 ? 'fine' : 'detail'),
       substrate,
-      material: options.material ?? p.material ?? ROLE[substrate],
+      material,
       ...(options.wear ?? p.wear ? { wear: options.wear ?? p.wear } : touch.length ? { wear: { touch } } : {}),
       ...(intent ? { intent } : {}),
+      ...(materials ? { materials } : {}),
     },
     levels,
   );
@@ -606,8 +663,12 @@ export function placeParts(
 }
 
 const srgb = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+// Roles a livery need not name because the material is not painted: brass as its measured specular colour (linear F0
+// 0.910, 0.778, 0.423: Akenine-Moller, Haines, Hoffman et al., Real-Time Rendering 4th ed., 2018, table 9.2), glass as a
+// dark pane (assumed: the interior behind it is unlit at the scale the kit works).
+const NATURAL: Readonly<Record<string, string>> = { brass: '#f5e4ae', glass: '#1d2326' };
 function colourOf(color: string, livery: Livery): [number, number, number] {
-  const hex = HEX.test(color) ? color : livery.colors[color];
+  const hex = HEX.test(color) ? color : livery.colors[color] ?? NATURAL[color];
   if (!hex) throw kitError(`Livery '${livery.name}' has no colour for role '${color}'; add it to livery.colors.`);
   return [1, 3, 5].map((i) => srgb(parseInt(hex.slice(i, i + 2), 16) / 255)) as [number, number, number];
 }
@@ -659,6 +720,11 @@ function maskSampler(sources: { positions: ArrayLike<number>; masks: Float32Arra
   };
 }
 
+/** A part's materials, each with the node-name suffix it is drawn under (none for the part's own). */
+const materialsOf = (part: PartDefinition) =>
+  part.materials?.length
+    ? part.materials.map((m, k) => ({ ...m, suffix: k ? `-${m.substrate}` : '' }))
+    : [{ substrate: part.substrate, material: part.material, lods: part.lods, suffix: '' }];
 interface Drawn {
   name: string;
   lods: ({ positions: Float32Array; normals: Float32Array; indices: Uint32Array } | null)[];
@@ -689,9 +755,10 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     detail = options.detail ?? 0.08,
     steps = [detail, Math.max(detail, 0.3), Math.max(detail, 0.9)];
   const drawn: Drawn[] = [];
+  // A level with no triangles (a material absent from a part's lower level) is not drawn.
   const lodsOf = (g: KitGeometry, lower: readonly KitGeometry[] | undefined, cls: DetailClass) =>
     [g, lower?.[0] ?? g, lower?.[1] ?? lower?.[0] ?? g].map((x, level) =>
-      (cls === 'fine' && level > 0) || (cls === 'detail' && level > 1) ? null : x,
+      (cls === 'fine' && level > 0) || (cls === 'detail' && level > 1) || !x.indices.length ? null : x,
     );
   for (const p of body.pieces) {
     const cls = p.detail ?? 'body';
@@ -734,17 +801,18 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
       fine.push(pl);
       continue;
     }
-    drawn.push({
-      name: pl.name,
-      lods: lodsOf(part.lods[0], part.lods.slice(1), part.detail).map((g) => (g ? transformGeometry(g, pl.r, pl.t) : null)),
-      colour: colourOf(part.material.color, livery),
-      roughness: part.material.roughness,
-      metalness: part.material.metalness ?? 0,
-      substrate: part.substrate,
-      flex: false,
-      occluder: true,
-      ...(part.intent ? { intent: part.intent } : {}),
-    });
+    for (const m of materialsOf(part))
+      drawn.push({
+        name: pl.name + m.suffix,
+        lods: lodsOf(m.lods[0], m.lods.slice(1), part.detail).map((g) => (g ? transformGeometry(g, pl.r, pl.t) : null)),
+        colour: colourOf(m.material.color, livery),
+        roughness: m.material.roughness,
+        metalness: m.material.metalness ?? 0,
+        substrate: m.substrate,
+        flex: false,
+        occluder: true,
+        ...(part.intent && !m.suffix ? { intent: part.intent } : {}),
+      });
   }
   // Lettering and numbers.
   const condensed: { panel: string; factor: number }[] = [];
@@ -849,10 +917,10 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
   });
   const sample = maskSampler(lod0.map((d, i) => ({ positions: (d.lods[0] as { positions: Float32Array }).positions, masks: solved.masks[i] })));
   signal?.throwIfAborted();
-  // Materials: one per colour, roughness and metalness.
+  // Materials: one per substrate, colour, roughness and metalness (the substrate decides how the material wears).
   const materials = new Map<string, MaterialData>(),
     materialOf = (d: Drawn): MaterialData => {
-      const key = `${d.colour.map((c) => c.toFixed(4))}|${d.roughness}|${d.metalness}`;
+      const key = `${d.substrate}|${d.colour.map((c) => c.toFixed(4))}|${d.roughness}|${d.metalness}`;
       let m = materials.get(key);
       if (!m) {
         m = { name: `${d.substrate}-${materials.size}`, color: [...d.colour, 1], roughness: d.roughness, metalness: d.metalness, extras: { substrate: d.substrate } };
@@ -870,8 +938,12 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     for (let k = 0; k < g.positions.length; k += 3)
       for (let c = 0; c < 3; c++) (lo[c] = Math.min(lo[c], g.positions[k + c])), (hi[c] = Math.max(hi[c], g.positions[k + c]));
   }
+  // The proxy wears as the body's main substrate: the one with most LOD0 triangles.
+  const area = new Map<WearSubstrate, number>();
+  for (const d of lod0) area.set(d.substrate, (area.get(d.substrate) ?? 0) + (d.lods[0] as { indices: Uint32Array }).indices.length);
+  const bodySubstrate = [...area].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'painted-wood';
   const seen = new Set<string>();
-  for (const d of [...drawn.map((x) => x.name), ...fine.map((x) => x.name)]) {
+  for (const d of [...drawn.map((x) => x.name), ...fine.flatMap((x) => materialsOf(x.part).map((m) => x.name + m.suffix))]) {
     if (seen.has(d)) throw kitError(`Two pieces or parts are named '${d}'; give each a unique name.`);
     seen.add(d);
   }
@@ -896,32 +968,32 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
       });
     }
   }
-  // Fine parts: one shared LOD0 mesh per part, its masks the vehicle's wear averaged where its instances sit.
-  const shared = new Map<PartDefinition, { positions: Float32Array; normals: Float32Array; uvs: Float32Array; colors: Float32Array; indices: Uint32Array }>();
-  for (const pl of fine) {
-    let g = shared.get(pl.part);
+  // Fine parts: one shared LOD0 mesh per part and material, its masks the vehicle's wear averaged where its instances sit.
+  const shared = new Map<KitGeometry, { positions: Float32Array; normals: Float32Array; uvs: Float32Array; colors: Float32Array; indices: Uint32Array }>();
+  for (const pl of fine) for (const m of materialsOf(pl.part)) {
+    let g = shared.get(m.lods[0]);
     if (!g) {
-      const local = refineForWear(transformGeometry(pl.part.lods[0], identity, [0, 0, 0]), detail),
+      const local = refineForWear(transformGeometry(m.lods[0], identity, [0, 0, 0]), detail),
         mean = [0, 0, 0, 0],
         mine = fine.filter((f) => f.part === pl.part);
       for (const f of mine) sample(f.t[0], f.t[1], f.t[2]).forEach((x, c) => (mean[c] += x / mine.length));
       const colors = new Float32Array((local.positions.length / 3) * 4);
       for (let k = 0; k < colors.length; k += 4) colors.set(mean, k);
       g = { positions: local.positions, normals: local.normals, uvs: metreUVs(local.positions, local.normals), colors, indices: local.indices };
-      shared.set(pl.part, g);
+      shared.set(m.lods[0], g);
     }
     triangles[0] += g.indices.length / 3;
     lod0Colors.push(g.colors);
     const r = pl.r;
     nodes.push({
-      name: `${pl.name}_lod0`,
+      name: `${pl.name + m.suffix}_lod0`,
       matrix: [r[0], r[3], r[6], 0, r[1], r[4], r[7], 0, r[2], r[5], r[8], 0, pl.t[0], pl.t[1], pl.t[2], 1],
       geometry: g,
       material: materialOf({
-        name: pl.name, lods: [], colour: colourOf(pl.part.material.color, livery), roughness: pl.part.material.roughness,
-        metalness: pl.part.material.metalness ?? 0, substrate: pl.part.substrate, flex: false, occluder: false,
+        name: pl.name, lods: [], colour: colourOf(m.material.color, livery), roughness: m.material.roughness,
+        metalness: m.material.metalness ?? 0, substrate: m.substrate, flex: false, occluder: false,
       }),
-      ...(pl.part.intent ? { extras: { ...pl.part.intent } } : {}),
+      ...(pl.part.intent && !m.suffix ? { extras: { ...pl.part.intent } } : {}),
     });
   }
   // LOD3: one proxy box in the base colour with the wear averaged over each face's neighbourhood.
@@ -956,7 +1028,7 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     nodes.push({
       name: 'proxy_lod3',
       geometry: { positions, normals, uvs: metreUVs(positions, normals), colors, indices: Uint32Array.from(ix) },
-      material: { name: 'proxy', color: [...colourOf('base', livery), 1], roughness: 0.8, metalness: 0 },
+      material: { name: 'proxy', color: [...colourOf('base', livery), 1], roughness: 0.8, metalness: 0, extras: { substrate: bodySubstrate } },
     });
   }
   const wear: WearRecord = {
