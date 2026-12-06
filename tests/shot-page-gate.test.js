@@ -52,6 +52,21 @@ globalThis.showcase = { engine: [heightfieldGeometry, noSuchExport] };`,
   assert.throws(() => checkPageModules(bad), /not exported: noSuchExport from @margoengine\/terrain/);
 });
 
+test('the page gate leaves out type-only imports of a TypeScript page, which have no runtime export', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'page-gate-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(
+    join(root, 'typed.ts'),
+    `${VERIFIERS} import { type OnlyAType, heightfieldGeometry } from '@margoengine/terrain';
+import type { AlsoOnlyAType } from '@margoengine/terrain';
+const keep: OnlyAType | AlsoOnlyAType | null = null;
+globalThis.showcase = { engine: [heightfieldGeometry, keep] };`,
+  );
+  writeFileSync(join(root, 'typed.html'), '<script type="module">import "./typed.ts";</script>');
+  const page = { path: join(root, 'typed.html'), engine: 'showcase.engine', canvas: '#viewport' };
+  assert.deepEqual(checkPageModules(page), ['verify-scene-contacts', 'verify-scatter-contacts']);
+});
+
 test('the page gate refuses a shot hook the page never defines (showcase.apply is not a function)', (t) => {
   const bad = pages(t)('nohook', `${VERIFIERS} globalThis.showcase = { engine: 1 };`, { apply: 'showcase.apply' });
   assert.throws(() => checkPageModules(bad), /hooks the page never defines: apply \(showcase\.apply\)/);

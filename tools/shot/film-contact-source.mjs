@@ -124,9 +124,12 @@ function inspect(entry, hashes, engineImports, info) {
           if (typeof node.source.value !== 'string') reject(node, 'Cannot verify a computed module import');
           dependencies.push(node.source.value);
           // The names the page takes from an engine module, checked against its exports (checkPageModules).
-          if (info && builtin.test(node.source.value) && node.type !== 'ImportExpression') {
+          // A TypeScript type-only import or export (`import type`, `{ type T }`) has no runtime export to check.
+          const typeOnly = (n) => n.importKind === 'type' || n.exportKind === 'type';
+          if (info && builtin.test(node.source.value) && node.type !== 'ImportExpression' && !typeOnly(node)) {
             const names = info.names.get(node.source.value) ?? new Set();
             for (const s of node.specifiers ?? []) {
+              if (typeOnly(s)) continue;
               const name =
                 node.type === 'ImportDeclaration'
                   ? s.type === 'ImportSpecifier' && valueOf(s.imported)
