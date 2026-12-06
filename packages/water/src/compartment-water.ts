@@ -52,6 +52,52 @@ function checkMesh(mesh: CompartmentMesh): void {
     );
 }
 
+/**
+ * The compartment's closed mesh as a stencil counter's geometry: each triangle its own three vertices with the
+ * triangle's unit face normal. A mesh geometry needs a non-zero normal at every vertex (`@margoengine/materials`
+ * refuses zeros), and the counter, drawn with colour and depth writes off, never shades with them; zeros made every
+ * CompartmentWater fail at attach (KB-WATER-COMPNORMALS1). A triangle of zero area has no normal and covers no
+ * fragment, so leaving it out changes no stencil count. ClipCaps welds equal positions before its closure check, so
+ * the unwelded triangles are the same closed solid.
+ */
+function counterGeometry(mesh: CompartmentMesh): {
+  positions: Float32Array;
+  normals: Float32Array;
+  indices: Uint32Array;
+} {
+  const v = mesh.vertices,
+    i = mesh.indices,
+    positions: number[] = [],
+    normals: number[] = [];
+  for (let t = 0; t < i.length; t += 3) {
+    const a = i[t]! * 3,
+      b = i[t + 1]! * 3,
+      c = i[t + 2]! * 3,
+      ux = v[b]! - v[a]!,
+      uy = v[b + 1]! - v[a + 1]!,
+      uz = v[b + 2]! - v[a + 2]!,
+      wx = v[c]! - v[a]!,
+      wy = v[c + 1]! - v[a + 1]!,
+      wz = v[c + 2]! - v[a + 2]!,
+      nx = uy * wz - uz * wy,
+      ny = uz * wx - ux * wz,
+      nz = ux * wy - uy * wx,
+      length = Math.hypot(nx, ny, nz);
+    if (!(length > 0)) continue;
+    for (const k of [a, b, c]) {
+      positions.push(v[k]!, v[k + 1]!, v[k + 2]!);
+      normals.push(nx / length, ny / length, nz / length);
+    }
+  }
+  if (!positions.length)
+    throw rangeError('A compartment mesh has no triangle of any area; pass the closed mesh of its space', 'ocean');
+  return {
+    positions: Float32Array.from(positions),
+    normals: Float32Array.from(normals),
+    indices: Uint32Array.from({ length: positions.length / 3 }, (_, k) => k),
+  };
+}
+
 function worldHeights(mesh: CompartmentMesh, pose: CompartmentPose): Float64Array {
   const { position: p, rotation: q } = pose ?? ({} as CompartmentPose);
   if (
@@ -181,11 +227,7 @@ export class CompartmentWater {
     this.heights = compartments.map(() => NaN);
     const start = waterPlane(0);
     this.caps = compartments.map((mesh) => {
-      const geometry = {
-        positions: Float32Array.from(mesh.vertices),
-        normals: new Float32Array(mesh.vertices.length),
-        indices: Uint32Array.from(mesh.indices),
-      };
+      const geometry = counterGeometry(mesh);
       const list = [
         caps.add({ geometry, parent: options.hull, plane: start, clip: sections, material: new Material(look) }),
         ...sections.map((section, i) =>

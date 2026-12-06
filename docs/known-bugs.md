@@ -6,6 +6,21 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-06: every CompartmentWater failed at attach, "Mesh normals must be non-zero" (KB-WATER-COMPNORMALS1, water)
+
+- **Repro:** the water README's flooded compartments example (`npm run check:readme-run -- --packages=water`), or any
+  `CompartmentWater.attach(engine, { compartments: [hold] })`: RangeError "Mesh normals must be non-zero".
+- **Cause:** CompartmentWater gave each compartment's closed mesh to ClipCaps as a mesh geometry with every normal zero.
+  The stencil counter never shades, but `@margoengine/materials` refuses a mesh vertex with no normal, so no hold could
+  be drawn.
+- **Fix:** the counter's geometry is the mesh's triangles, each with its own unit face normal; a triangle of zero area
+  (no normal, no fragments) is left out, and a mesh with no triangle of any area is refused by name. ClipCaps welds
+  equal positions before its closure check, so it is the same closed solid. Regression:
+  `packages/water/test/compartment-water.test.js`, "CompartmentWater attaches to an engine and shows the hold it was
+  given".
+- **Also found:** the README's production capture example used an `engine` and a `bed` it never made; it now builds a
+  one-node bed in memory and runs as written.
+
 ### Fixed 2026-12-06: an animation channel with no node (KHR_animation_pointer) passed the library asset rule unread (KB-ASSET-POINTERKEY1, gltf)
 
 - **Repro:** a document whose animation channel is `{ target: { path: 'pointer', extensions: { KHR_animation_pointer: { pointer: '/nodes/1/translation' } } } }`: `assetRuleFindings` returned nothing.

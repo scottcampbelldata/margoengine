@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Flooding } from '@margoengine/physics/seakeeping';
-import { compartmentLevel, waterPlane } from '../dist/compartment-water.js';
+import { Engine, TransformStore } from '@margoengine/core/extension';
+import { mockGPU } from '../../../examples/package-benchmarks/proofs/gpu-recorder.js';
+import { CompartmentWater, compartmentLevel, waterPlane } from '../dist/compartment-water.js';
 
 /** A box from (x0, y0, z0) to (x1, y1, z1), its twelve triangles wound outward (the physics compartment form). */
 function cuboid([x0, y0, z0], [x1, y1, z1]) {
@@ -58,4 +60,39 @@ test('bad input is refused with a range error', () => {
   assert.throws(() => compartmentLevel(hold, { position: [0, 0, 0], rotation: [0, 0, 0, 2] }, 1), RangeError);
   assert.throws(() => compartmentLevel({ vertices: [0, 0, 0], indices: [0, 0, 0] }, upright, 1), RangeError);
   assert.throws(() => waterPlane(NaN), RangeError);
+});
+
+// KB-WATER-COMPNORMALS1: CompartmentWater gave ClipCaps its compartment meshes with every normal zero, which a mesh
+// geometry may not have, so attach threw "Mesh normals must be non-zero" for every hold (the README example included).
+test('CompartmentWater attaches to an engine and shows the hold it was given', async () => {
+  const { device } = mockGPU();
+  const engine = new Engine(
+    { width: 64, height: 36, clientWidth: 64, clientHeight: 36 },
+    await TransformStore.create(32),
+    { backend: 'webgpu', gpu: device, add() {}, remove() {}, render() {}, dispose() {} },
+    { position: [4, 3, 5], target: [0, 0, 0] },
+    null,
+  );
+  try {
+    const hold = cuboid([-2, -1, -1], [2, 1, 1]);
+    const water = CompartmentWater.attach(engine, { compartments: [hold], sections: [[0, 0, -1, 0]] });
+    assert.equal(water.caps.length, 1);
+    assert.equal(water.caps[0].length, 2, 'the free surface and the face on the section plane');
+    water.setLevels([compartmentLevel(hold, upright, 4.5)]);
+    assert.ok(Math.abs(water.levels[0] - (-1 + 4.5 / (8 * 0.95))) < 1e-9);
+    water.dispose();
+    // A zero-area triangle (three corners on one line) has no normal and covers no fragment: it is left out, not refused.
+    const sliver = { vertices: [...hold.vertices, 0, -1, -1], indices: [...hold.indices, 0, 8, 1] };
+    CompartmentWater.attach(engine, { compartments: [sliver] }).dispose();
+    // A mesh with no triangle of any area holds no water to draw.
+    assert.throws(
+      () =>
+        CompartmentWater.attach(engine, {
+          compartments: [{ vertices: [0, 0, 0, 1, 0, 0, 2, 0, 0], indices: [0, 1, 2] }],
+        }),
+      /no triangle of any area/,
+    );
+  } finally {
+    engine.dispose();
+  }
 });

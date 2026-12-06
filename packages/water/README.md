@@ -1286,7 +1286,7 @@ between live 24, 30 and 60 fps playback, a cold cut, a held frame and a rewind.
 
 ### Production capture
 
-Load the glTF bed and bind its solid boundaries as shown in the [production picture guide](../../tools/shot/README.md). Tag submerged, upward-facing triangles in the glTF document's `extras.margo.waterBed`. With an attached `engine` and that loaded `bed`, attach the registered Water package.
+Load the glTF bed and bind its solid boundaries as shown in the [production picture guide](../../tools/shot/README.md). Tag submerged, upward-facing triangles in the glTF document's `extras.margo.waterBed`. With an engine and that loaded bed, attach the registered Water package. The example builds a one-node bed in memory, a 40 m square floor 3 m under still water whose first triangle is the witness; a production bed is a loaded model with its colliders bound.
 
 Pass the attached Sky as the fourth argument. For `horizon: true`, the
 production attachment supplies the Water draw's depth to the Sky's configured
@@ -1294,11 +1294,36 @@ fog, so the air fades to the visible surface rather than the seabed behind it.
 An explicitly configured fog depth source takes precedence.
 
 ```ts
+import { Engine } from '@margoengine/core';
+import { parseGLTFAsync } from '@margoengine/gltf/pbr';
 import { addProductionWater } from '@margoengine/water/production';
 
+const canvas = document.body.appendChild(document.createElement('canvas'));
+const engine = await Engine.create(canvas, { camera: { position: [0, 6, 30], target: [0, 0, 0] } });
+// The floor's corners, then its two triangles wound counter-clockwise seen from above, so they face up.
+const positions = new Float32Array([-20, -3, -20, 20, -3, -20, 20, -3, 20, -20, -3, 20]);
+const indices = new Uint16Array([0, 3, 2, 0, 2, 1]);
+const bed = await parseGLTFAsync(
+  engine,
+  {
+    asset: { version: '2.0' },
+    extras: { margo: { waterBed: [{ node: 0, primitive: 0, triangle: 0 }] } },
+    buffers: [{ byteLength: 48 }, { byteLength: 12 }],
+    bufferViews: [{ buffer: 0, byteLength: 48 }, { buffer: 1, byteLength: 12 }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 4, type: 'VEC3', min: [-20, -3, -20], max: [20, -3, 20] },
+      { bufferView: 1, componentType: 5123, count: 6, type: 'SCALAR' },
+    ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    nodes: [{ mesh: 0 }],
+    scenes: [{ nodes: [0] }],
+  },
+  [positions.buffer, indices.buffer],
+);
 addProductionWater(engine, bed, {
   height: 0, size: [80, 120], screenSpaceReflection: {}, refractionEdgeFade: 0.04,
 });
+engine.start();
 ```
 
 The shot tool checks the current wave draw and the solver's bed contact in every subframe. `screenSpaceReflection` installs the built-in SSR and HDR refraction stack. For a horizon view, the regular grid covers the authored contact witnesses and the curved far grid continues the view beyond it.
