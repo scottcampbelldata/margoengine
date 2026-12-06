@@ -48,7 +48,7 @@ test("the asset's hold and breach flood her through ShipRide when the schedule's
     physics: new Physics(null, { fixedTimestep: 1 / 60 }),
     sea: calm(),
     hullSolver: { slamming: false, greenWater: false },
-    ships: [{ model: [hull], draft: 4, depth: 6, heading: 90, speed: 0, position: [0, 0], metacentricHeight: 1, schedule, ...damage.ship() }],
+    ships: [{ model: [hull], draft: 4, depth: 6, heading: 90, speed: 0, position: [0, 0], metacentricHeight: 1, schedule, ...damage.ship(STRUCTURAL_MATERIALS) }],
   });
   const state = shipState(ride, { schedule });
   const before = state.state(1.9).ship;

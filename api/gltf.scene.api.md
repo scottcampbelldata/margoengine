@@ -13,9 +13,10 @@ import { HatchCoverOptions, StructuralConnection, StructuralElement, StructuralM
 export class AssetDamage {
     constructor(models: readonly DamageModel[]);
     intents(): string[];
-    ship(): {
+    ship(materials?: Readonly<Record<string, StructuralMaterial>>): {
         compartments: RideCompartment[];
         openings: RideOpening[];
+        hatchCovers?: DamageHatchCover[];
     };
     hatchCovers(materials: Readonly<Record<string, StructuralMaterial>>): DamageHatchCover[];
     fractures(): DamageFracture[];

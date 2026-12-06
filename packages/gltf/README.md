@@ -420,7 +420,7 @@ the intent, its time and its cause. The asset never holds an event's size or tim
 - `margo:swap` `["damage", "intact" | "damaged"]` on a part shown only before, or only after, a damage.
 
 `new AssetDamage(models)` from `@margoengine/gltf/scene` reads them, in the model's frame, into the inputs of each
-solver: `ship()` gives the `compartments` and `openings` `ShipRide` floods (progressive flooding, Ruponen 2007; the
+solver: `ship(materials)` gives the `compartments`, `openings` and steel `hatchCovers` `ShipRide` floods (progressive flooding, Ruponen 2007; the
 NTSB found collapsed hatch covers flooded the Edmund Fitzgerald's hold, NTSB-MAR-78-3), `fractures()` each breakable
 part's position, rotation and `BreakableBody` options (a break line's sites come in pairs mirrored across it, so the
 face between each pair's cells is the plane; Mueller, Chentanez and Kim 2013), `crushPatches(body)` the crush solver's
@@ -430,8 +430,9 @@ clear opening and bearings from the opening it lies on, its steel resolved in `m
 the model-frame directions of the solver's x and z. The cover then gives way when its plate and stiffeners yield under
 the green water and head on it (8 M_p / L^2 resting on its bearings; Neal 1977), not at a head written into the asset;
 give the hull opening it closes `girderJoint: index` with the cover solver's `coversField` as the HullSolver's girder
-seams. `ship()` leaves out an opening a steel cover closes unless it also has a damage or a collapse head, since
-`ShipRide` would take it as open from the start.
+seams. `ship(materials)` lists every opening, covered ones too, with each cover (`hatchCovers(materials)`), so the ride
+keeps a covered opening shut until its cover's steel gives way; an asset with steel covers refuses `ship()` without
+`materials` (`RangeError` naming the cover), since a ride without the cover would take its opening as open from the start.
 `fire(schedule.damage(t))` lists what each damage fires and where (give a breakable part to `breakAt` with the event's
 own impulse), and `apply(schedule.damage(t))` swaps the pre-damaged parts in, from the intact asset each call. A damage
 the asset does not declare throws `RangeError` naming those it does; a tag it cannot read throws `TypeError` naming the
@@ -448,7 +449,8 @@ const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('ca
 // a deckhouse in two pieces, a bow crumple zone, a lifeboat on the deck and a hull plate with a dented double.
 const barge = await loadGLTF(engine, '/made-up-hull.gltf');
 const damage = new AssetDamage([barge]);
-const { compartments, openings } = damage.ship(); // spread into a ShipRide ship: { model, draft, schedule, ...damage.ship() }
+const { compartments, openings, hatchCovers } = damage.ship(STRUCTURAL_MATERIALS); // spread into a ShipRide ship: { model, draft, schedule, ...damage.ship(STRUCTURAL_MATERIALS) }
+console.log(hatchCovers.map((c) => c.opening.name)); // ['Hatch_2'], in openings too, shut until the cover gives way
 console.log(compartments.map((c) => c.name), openings.map((o) => `${o.name}: ${o.from} to ${o.to}`));
 console.log(damage.fire([{ what: 'torpedo', time: 2 }]).map((f) => `${f.kind} ${f.name}`)); // opening Breach, detach Lifeboat, ...
 damage.apply([{ what: 'torpedo' }]); // the dented plate in, the intact one out

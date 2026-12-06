@@ -162,7 +162,7 @@ const apply = (m: ArrayLike<number>, p: readonly number[]): Vec3 => [
  * @example
  * const ship = await loadGLTF(engine, '/made-up-hull.gltf');
  * const damage = new AssetDamage([ship]);
- * const ride = await ShipRide.create({ physics, sea, ships: [{ model, draft: 4, schedule, ...damage.ship() }] });
+ * const ride = await ShipRide.create({ physics, sea, ships: [{ model, draft: 4, schedule, ...damage.ship(STRUCTURAL_MATERIALS) }] });
  * damage.apply(schedule.damage(time)); // the dented plates of every damage fired so far
  */
 export class AssetDamage {
@@ -209,14 +209,27 @@ export class AssetDamage {
   intents(): string[] {
     return [...this.fired.keys()];
   }
-  /** The compartments and openings in `ShipRide`'s shape, in the model's frame: spread them into the ship's options. */
-  ship(): { compartments: RideCompartment[]; openings: RideOpening[] } {
-    // An opening a steel cover closes, with no damage or head of its own, stays shut here: `ShipRide` would take it as
-    // open from the start. Its cover's steel opens it (`hatchCovers`).
-    const covered = new Set(this.coverList.map((c) => c.opening));
+  /**
+   * The compartments, openings and steel hatch covers in `ShipRide`'s shape, in the model's frame: spread them into the
+   * ship's options. Every opening is listed, covered ones too, and each cover (`hatchCovers(materials)`) keeps its
+   * opening shut in the ride until its own steel gives way. An asset with covers needs `materials` (`STRUCTURAL_MATERIALS`,
+   * with your own added): without its cover, the ride would take a covered opening as open from the start.
+   * @throws RangeError naming the cover when the asset has covers and no `materials` are given, or a steel they lack.
+   */
+  ship(materials?: Readonly<Record<string, StructuralMaterial>>): {
+    compartments: RideCompartment[];
+    openings: RideOpening[];
+    hatchCovers?: DamageHatchCover[];
+  } {
+    const first = this.coverList[0];
+    if (first && !materials)
+      throw new RangeError(
+        `ship: opening '${first.opening}' is closed by the steel hatch cover '${first.name}'; pass ship(STRUCTURAL_MATERIALS) (@margoengine/physics/structure) so the cover rides with it`,
+      );
     return {
       compartments: [...this.compartmentList],
-      openings: this.openingList.filter((o) => !covered.has(o.name ?? '') || o.damage !== undefined || o.collapse !== undefined),
+      openings: [...this.openingList],
+      ...(first ? { hatchCovers: this.hatchCovers(materials!) } : {}),
     };
   }
   /**

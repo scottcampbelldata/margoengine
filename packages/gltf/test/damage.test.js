@@ -19,14 +19,14 @@ const near = (a, b, eps = 1e-6) =>
   [a].flat(Infinity).forEach((v, i) => assert.ok(Math.abs(v - [b].flat(Infinity)[i]) < eps, `${JSON.stringify(a)} != ${JSON.stringify(b)}`));
 
 test("the hold and its openings come out in ShipRide's shape, in the model's frame", () => {
-  const { compartments, openings } = new AssetDamage([load()]).ship();
+  const { compartments, openings } = new AssetDamage([load()]).ship({ shipGradeA: {} });
   assert.equal(compartments.length, 1);
   assert.equal(compartments[0].name, 'hold');
   const v = compartments[0].mesh.vertices;
   near([Math.min(...v.filter((_, i) => i % 3 === 0)), Math.max(...v.filter((_, i) => i % 3 === 1)), Math.max(...v.filter((_, i) => i % 3 === 2))], [-28, 1.9, 4.8]);
   assert.equal(compartments[0].mesh.indices.length, 36);
   const by = Object.fromEntries(openings.map((o) => [o.name, o]));
-  assert.deepEqual(Object.keys(by), ['Breach', 'Vent_fore', 'Vent_aft', 'Hatch_1']);
+  assert.deepEqual(Object.keys(by), ['Breach', 'Vent_fore', 'Vent_aft', 'Hatch_1', 'Hatch_2']);
   // The breach: low on her starboard side, its face outward, 3 m long and 1.5 m high, shut until the torpedo.
   const b = by.Breach;
   assert.equal(b.from, 'hold');
@@ -157,9 +157,16 @@ test('a steel hatch cover comes out in HatchCoverSolver terms, and its opening s
   near(c.centre, [-5, 1.9, 0.5]);
   near(c.span.map(Math.abs), [1, 0, 0]);
   near(cross(c.span, [0, 1, 0]), c.along, 1e-9);
-  // ShipRide would take an opening with no damage or head as open from the start: the cover's steel opens it instead.
-  const names = damage.ship().openings.map((o) => o.name);
-  assert.ok(names.includes('Hatch_1') && !names.includes('Hatch_2'));
+  // ship() lists the covered opening with its cover, which keeps it shut in ShipRide until the cover's steel gives way;
+  // it once left the opening out, so a ride spread from ship() lost the hold's hatch (review of 2026-12-06).
+  const ride = damage.ship({ shipGradeA: steel }),
+    names = ride.openings.map((o) => o.name);
+  assert.ok(names.includes('Hatch_1') && names.includes('Hatch_2'), names.join(', '));
+  assert.deepEqual(ride.hatchCovers, damage.hatchCovers({ shipGradeA: steel }));
+  assert.equal(ride.hatchCovers[0].opening, ride.openings.find((o) => o.name === 'Hatch_2'));
+  // Without its steel the cover cannot ride, and the ride would take the hatch as open from the start: refused.
+  assert.throws(() => damage.ship(), /ship: opening 'Hatch_2' is closed by the steel hatch cover 'Hatch_2_cover'; pass ship\(STRUCTURAL_MATERIALS\)/);
+  assert.throws(() => damage.ship({}), /which materials does not hold/);
   assert.throws(() => damage.hatchCovers({}), /hatchCovers: 'Hatch_2_cover' is of 'shipGradeA', which materials does not hold/);
   const broken = (edit) => {
     const doc = fixture();
@@ -208,7 +215,7 @@ test('after loading resolves the flat tags (GLTFAsset.decode), the reader finds 
   await asset.decode();
   assert.equal(doc.nodes.find((n) => n.name === 'Breach').extras['margo:opening'], undefined, 'decode moved the tags');
   const loaded = new AssetDamage([{ nodes: doc.nodes.map((n) => ({ name: n.name, visible: true })), asset }]);
-  assert.deepEqual(loaded.ship(), flat.ship());
+  assert.deepEqual(loaded.ship({ shipGradeA: {} }), flat.ship({ shipGradeA: {} }));
   assert.deepEqual(loaded.intents(), flat.intents());
   assert.deepEqual(loaded.crumples(), flat.crumples());
   assert.deepEqual(loaded.detachable(), flat.detachable());

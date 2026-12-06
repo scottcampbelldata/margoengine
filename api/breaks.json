@@ -15334,5 +15334,14 @@
     "reason": "The library asset rule gains the code asset-lod-receiver: a contact receiver inside one level-of-detail member named from outside it (GAP-LOD-RECEIVER1). The union only widens; a switch over the codes gains one case.",
     "date": "2026-12-06",
     "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/gltf/scene",
+    "symbol": "AssetDamage.ship",
+    "change": "signature",
+    "was": "4a52d2c6",
+    "reason": "ship(materials) lists every opening, covered ones too, with the steel hatch covers that keep them shut in ShipRide; an asset with steel covers refuses ship() without materials, since a ride without the cover would take its opening as open from the start. An asset without covers is unchanged.",
+    "date": "2026-12-06",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
   }
 ]

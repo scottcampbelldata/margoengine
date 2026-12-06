@@ -8315,7 +8315,7 @@ its own, the wider-holed aft half first.
 
 A ship's `hatchCovers` (each `{opening, cover, centre}`: the opening it closes, by name or whole, the cover's
 `HatchCoverOptions` and its underside's middle in the model's frame; `AssetDamage.hatchCovers(materials)` gives them
-from an asset, and a cover that gives its opening whole brings it into her openings, which `damage.ship()` leaves out)
+from an asset, `damage.ship(materials)` gives both, and a cover that gives its opening whole brings it into her openings when she does not list it)
 keep their openings shut until their own steel gives way (`HatchCoverSolver`: a joint of the plate tears, an end slides
 off its bearing, its middle sinks its coaming's height or an edge lifts past its gasket), then the hold floods through
 the opening. Nothing sets the head it fails at: each step the cover is loaded by the water over it, the deck's green
