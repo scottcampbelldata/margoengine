@@ -32,3 +32,18 @@ test("Last Train's timetable asks no more of the train than its brakes and adhes
   }
   assert.ok(-brake <= 0.8 && pull <= 0.55, `peak braking ${-brake} and pull ${pull} m/s^2`);
 });
+
+test('the rail probe poses every car of a bake and fails closed on a coupler off its rest spacing', async () => {
+  const { RAIL_EXAMPLE_CAR, RailRun, railTrack } = await import('@margoengine/physics/rail');
+  const { probeRailBake } = await import('../last-train-rail-probe.mjs');
+  const track = railTrack(Array.from({ length: 101 }, (_, i) => ({ centre: [0, 0, 2 * i] })));
+  const cars = [60, 45].map((distance) => ({ ...RAIL_EXAMPLE_CAR, track, distance }));
+  const couplers = [{ front: 0, rear: 1, restDistance: 15 }];
+  const bake = await loadRailBake({ cars, couplers, timetable: new RailRun({ start: 0, from: 60, speed: 4 }), end: 1, rate: { num: 24, den: 1 } });
+  const clean = probeRailBake(bake, couplers, 4);
+  assert.deepEqual(clean.failures, []);
+  assert.equal(clean.poses, 8);
+  const planted = probeRailBake(bake, [{ ...couplers[0], restDistance: 16 }], 4);
+  assert.equal(planted.failures.length, 4);
+  assert.match(planted.failures[0], /coupler 0-1: -1\.000 m off rest/);
+});
