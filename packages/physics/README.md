@@ -12509,8 +12509,9 @@ room's envelope id, volume m^3, vent count, the body row it rides or -1 and its 
 body's frame, all 0 for none; `ENVELOPE_WORDS` 10) and `ventsField(id)` (each opening's envelope id, the
 body row it rides or -1, its centre offset and outward normal in that body's frame, and its open area, 0 until a pane
 breaks; `VENT_WORDS` 9), and marks its inner faces in the faces field with word 8 = -(envelope id + 1), the normal into the
-room. The air through each opening is isentropic nozzle flow, choked past the critical ratio (`ventMassFlow`, discharge
-coefficient pi / (pi + 2) of a sharp-edged opening), driven by the outside load at the opening; the room compresses
+room. The air through each opening is isentropic nozzle flow, choked past the critical ratio (`ventMassFlow`, its flow
+coefficient the one Callaghan and Bowden measured for sharp-edged orifices, NACA TN 1947: `orificeCoefficient`, about 0.6
+near equal pressures rising to 0.8 at a pressure ratio of 3.2), driven by the outside load at the opening; the room compresses
 adiabatically (`fillRoom`); each inner face is pushed out of the room by its overpressure. The blast's shock reaches
 the inner faces through the openings first: the charge's wave along the shortest path through each opening's centre to
 the face, weakened by its turn there as a wave bent round an edge, and by the opening's share of the wall it is cut in

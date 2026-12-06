@@ -735,6 +735,8 @@ export function negativeImpulseSoFar(point: BlastPoint, t: number, reflected?: b
 
 export function newtonDragCorrection(shape: FragmentShape, densityRatio: number): number;
 
+export function orificeCoefficient(ratio: number, reynolds: number): number;
+
 export function overpressureAt(point: BlastPoint, t: number, reflected?: boolean): number;
 
 export function pathOverGround(a: Vec3, b: Vec3, ground: (x: number, z: number) => number, samples?: number): BentPath | null;
