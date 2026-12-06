@@ -1,0 +1,27 @@
+{
+  "format": "margo-rail-schedule",
+  "version": 1,
+  "reference": "the locomotive's front buffer",
+  "marks": { "forest": { "nearest": [-1087.39, 1311.83, 2091.69] } },
+  "runs": [
+    { "name": "gorge", "note": "Shot 1 over the gorge viaduct", "start": 0, "chainage": 830, "speed": 12 },
+    { "name": "forest", "note": "Shot 2 past the forest edge (its camera's nearest point on the line)", "start": 16, "chainage": { "mark": "forest", "plus": -55.2 }, "speed": 12 },
+    { "name": "tunnel", "note": "Shots 3 and 4 into the train and through the tunnel", "start": 28, "chainage": 492, "speed": 17 },
+    { "name": "station", "note": "Shots 5 to 7: braking from 102 s over 10 s (60 m) to the stop at 112 s (chainage 3462), standing, away from 158 s", "start": 100, "chainage": 3378, "speed": 12, "changes": [{ "at": 102, "over": 10, "by": -12 }, { "at": 158, "over": 22, "by": 11 }] },
+    { "name": "cold-open", "note": "Car A's centre onto the gorge viaduct (849) at 200 s, the tail at the lower portal (1070) at 253 s", "start": 200, "chainage": 884, "speed": 5.4 },
+    { "name": "chapter-one", "note": "From the forest edge as shot 2 sees the train pass it, out onto the gorge viaduct", "start": 300, "chainage": { "mark": "forest", "plus": -7.2 }, "speed": 6 },
+    { "name": "bore-full", "note": "Chapter four through the tunnel (600 to 680 s)", "start": 600, "chainage": 1098, "speed": 6.3 },
+    { "name": "viaducts", "note": "Chapters two and seven past the upper portal over the second and third viaducts (700 to 840 s)", "start": 700, "chainage": 1600, "speed": 12 },
+    { "name": "hidden", "note": "The free window: the train stands hidden at the far end", "start": 1000, "chainage": 4000, "speed": 0 },
+    { "name": "grade", "start": 2000, "chainage": 3570, "speed": 5.8, "film": { "seconds": 100 } },
+    { "name": "climb36", "start": 2100, "chainage": 100, "speed": 6.3, "film": { "seconds": 100 } },
+    { "name": "air", "start": 2300, "chainage": 700, "speed": 8, "film": { "seconds": 46.25 } },
+    { "name": "upper", "start": 2400, "chainage": 1600, "speed": 8, "film": { "seconds": 100 } },
+    { "name": "v2", "start": 2500, "chainage": 2400, "speed": 5, "film": { "seconds": 100 } },
+    { "name": "v3", "start": 2600, "chainage": 2780, "speed": 5, "film": { "seconds": 100 } },
+    { "name": "plain", "start": 2700, "chainage": 3040, "speed": 5.4, "film": { "seconds": 80 } },
+    { "name": "span", "start": 2780, "chainage": 880, "speed": 8, "film": { "seconds": 23.75 } },
+    { "name": "bore", "start": 2850, "chainage": 1090, "speed": 6.3, "film": { "seconds": 82 } },
+    { "name": "bore2", "start": 2950, "chainage": 1090, "speed": 6.3, "film": { "seconds": 82 } }
+  ]
+}

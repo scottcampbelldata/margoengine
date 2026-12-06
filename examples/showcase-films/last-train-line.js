@@ -3,7 +3,10 @@
 // the track, its structures, the runs and the timetable are @margoengine/physics/rail's. Engine-only, no GPU, so the
 // sound and its tests run it in Node.
 import { RailConsist } from '@margoengine/cinematic/rail';
-import { RailRun, RailTimetable, RailTrack } from '@margoengine/physics/rail';
+import { RailTrack, readRailSchedule } from '@margoengine/physics/rail';
+import SCHEDULE from './last-train-timetable.json' with { type: 'json' };
+
+export { SCHEDULE };
 
 /** The locomotive's front buffer stops at this chainage, by the station platform. */
 export const STOP = 3462;
@@ -24,25 +27,14 @@ export const gradeAt = (chainage) => {
 };
 
 /**
- * Runs the full cut's added windows play (last-train-full.js WINDOWS), each a train in daylight outside the tunnel at a
- * steady speed from a front-buffer chainage at the run's start, for a stretch of the line no other window shows:
- * `grade` the 34 per mille climb above the station, `climb36` the 36.5 per mille climb through the forest edge, `air`
- * onto the first viaduct and `span` its approach to the tunnel's lower portal, `upper` the open slope above the tunnel,
- * `v2` the second viaduct and the start of the third, `v3` the third, `plain` the level run into the station. They run
- * after the free window's end (the train stands hidden from 1000 to 1999 s; last-train.js shows it again from 2000 s).
+ * Runs the full cut's added windows play (last-train-full.js WINDOWS): the timetable's runs (last-train-timetable.json)
+ * whose `film.seconds` says how long a window shows them, each a train in daylight outside the tunnel at a steady speed
+ * from a front-buffer chainage for a stretch of the line no other window shows. They run after the free window's end
+ * (the train stands hidden from 1000 to 1999 s; last-train.js shows it again from 2000 s).
  */
-export const STORY_RUNS = [
-  { name: 'grade', start: 2000, chainage: 3570, speed: 5.8, seconds: 100 },
-  { name: 'climb36', start: 2100, chainage: 100, speed: 6.3, seconds: 100 },
-  { name: 'air', start: 2300, chainage: 700, speed: 8, seconds: 46.25 },
-  { name: 'upper', start: 2400, chainage: 1600, speed: 8, seconds: 100 },
-  { name: 'v2', start: 2500, chainage: 2400, speed: 5, seconds: 100 },
-  { name: 'v3', start: 2600, chainage: 2780, speed: 5, seconds: 100 },
-  { name: 'plain', start: 2700, chainage: 3040, speed: 5.4, seconds: 80 },
-  { name: 'span', start: 2780, chainage: 880, speed: 8, seconds: 23.75 },
-  { name: 'bore', start: 2850, chainage: 1090, speed: 6.3, seconds: 82 },
-  { name: 'bore2', start: 2950, chainage: 1090, speed: 6.3, seconds: 82 },
-];
+export const STORY_RUNS = SCHEDULE.runs
+  .filter((r) => r.film?.seconds)
+  .map(({ name, start, chainage, speed, film }) => ({ name, start, chainage, speed, seconds: film.seconds }));
 /** The chainage of the forest edge (the forest camera's nearest point on the line, measured on the survey's centreline). */
 export const FOREST_CHAINAGE = 710;
 /**
@@ -139,38 +131,13 @@ export function vehicles(consist) {
 }
 
 /**
- * The film's timetable on `track`: each run starts with the front buffer at a chainage (read as a distance once,
- * so the train moves by the curve's own length), at a speed, with its speed changes. `front(t)`, `centre(vehicle, t)`
- * (a vehicle's centre, placed by distance along the train) and `forest` are chainages, `distance(t)` metres along the
- * track.
+ * The film's timetable (last-train-timetable.json, read onto `track` by readRailSchedule): each run starts with the
+ * front buffer at a chainage, at a speed, with its speed changes. `front(t)`, `centre(vehicle, t)` (a vehicle's centre,
+ * placed by distance along the train) and `forest` are chainages, `distance(t)` metres along the track.
  */
 export function timetable(track) {
-  const forest = track.chainageAt(track.nearest(FOREST_CAMERA));
-  const run = (start, chainage, speed, changes = []) =>
-    new RailRun({ start, from: track.distanceAt(chainage), speed, changes: changes.map(([at, over, by]) => ({ at, over, by })) });
-  const table = new RailTimetable([
-    // Shot 1 over the gorge viaduct, shot 2 past the forest edge, shots 3 and 4 into the train and through the tunnel.
-    run(0, 830, 12),
-    run(16, forest - 12 * 4.6, 12),
-    run(28, 1070 - 17 * 34, 17),
-    // Shots 5 to 7: 12 m/s, braking from 102 s over 10 s (60 m) to the stop at 112 s, standing, away from 158 s.
-    run(100, STOP - 84, 12, [
-      [102, 10, -12],
-      [158, 22, 11],
-    ]),
-    // The full cut's continuous sequences. The cold open: car A's centre rolls onto the gorge viaduct (chainage 849)
-    // at 200 s and the last carriage's tail reaches the tunnel's lower portal (1070) at 253 s, 5.4 m/s. Chapter one:
-    // from the forest edge as shot 2 sees the train pass it (its 20 s at 300 s), at 6 m/s out onto the gorge viaduct.
-    run(200, 884, 5.4),
-    run(300, forest - 7.2, 6),
-    // Chapter four through the tunnel at 6.3 m/s (600 to 680 s); chapters two and seven past the upper portal over the
-    // second and third viaducts (700 to 840 s); from 1000 s (the free window) the train stands hidden at the far end.
-    run(600, 1098, 6.3),
-    run(700, 1600, 12),
-    run(1000, 4000, 0),
-    // The added windows (STORY_RUNS): a steady climb or run each, in daylight.
-    ...STORY_RUNS.map((r) => run(r.start, r.chainage, r.speed)),
-  ]);
+  const { timetable: table, marks } = readRailSchedule(SCHEDULE, track),
+    forest = marks.forest;
   return {
     table,
     runs: table.runs,

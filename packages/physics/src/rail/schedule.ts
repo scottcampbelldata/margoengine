@@ -2,6 +2,9 @@
 // blends by a smoothstep (a cubic Hermite ease), so acceleration is continuous and jerk bounded: the jerk-limited
 // profile of ride-comfort practice (EN 12299:2009 ride comfort; Powell and Palacin, "Passenger stability within moving
 // railway vehicles", Urban Rail Transit 1, 2015, give 1.0 to 1.5 m/s^3 as tolerable jerk).
+import { MargoError } from '@margoengine/math/errors';
+import type { RailTrack } from './track.js';
+
 const smoothstep = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
 /** A change of speed in a {@link RailRun}: `by` m/s over `over` seconds from time `at`. */
@@ -131,4 +134,78 @@ export class RailTimetable {
       return r.stands().filter((w) => w.from < end).map((w) => ({ from: w.from, to: Math.min(w.to, end) }));
     });
   }
+}
+
+/** A run in a `margo-rail-schedule` file: its start chainage is a number or a named mark plus metres. */
+export interface RailScheduleRunJSON {
+  readonly name?: string;
+  readonly note?: string;
+  readonly start: number;
+  readonly chainage: number | { readonly mark: string; readonly plus?: number };
+  readonly speed: number;
+  readonly changes?: readonly RailSpeedChange[];
+  /** The production's own data about the run (for example how long a film shows it); never read here. */
+  readonly film?: unknown;
+}
+
+/** A `margo-rail-schedule` file, version 1. Format: docs/vehicle-library.md. */
+export interface RailScheduleJSON {
+  readonly format: 'margo-rail-schedule';
+  readonly version: 1;
+  /** What a run's chainage places on the track, for example "the leading vehicle's front buffer". */
+  readonly reference: string;
+  /** Named chainages: the track's point nearest a world point `[x, y, z]` (in plan). */
+  readonly marks?: Readonly<Record<string, { readonly nearest: readonly [number, number, number] }>>;
+  readonly runs: readonly RailScheduleRunJSON[];
+}
+
+/** A read schedule: its timetable, each run's name (or null) in timetable order, and each mark's chainage. */
+export interface RailScheduleFile {
+  readonly timetable: RailTimetable;
+  readonly names: readonly (string | null)[];
+  readonly marks: Readonly<Record<string, number>>;
+}
+
+const RUN_KEYS = new Set(['name', 'note', 'start', 'chainage', 'speed', 'changes', 'film']);
+const refuseSchedule = (where: string, problem: string) => new MargoError('state', `Rail schedule ${where}: ${problem}`);
+
+/**
+ * Reads a `margo-rail-schedule` file onto `track`: each run starts with the reference at its chainage (read once as a
+ * distance, so the train then moves by the curve's own length). Fail closed: a wrong format or version, an unknown
+ * key, a missing or non-finite value, an unknown mark or two runs at one start refuse the file with the run named.
+ * @throws MargoError ('state').
+ */
+export function readRailSchedule(json: unknown, track: RailTrack): RailScheduleFile {
+  const file = json as RailScheduleJSON;
+  if (file?.format !== 'margo-rail-schedule' || file.version !== 1) throw refuseSchedule('file', 'give format "margo-rail-schedule", version 1.');
+  if (typeof file.reference !== 'string' || !file.reference.trim()) throw refuseSchedule('file', 'say what a run\'s chainage places ("reference").');
+  if (!Array.isArray(file.runs) || !file.runs.length) throw refuseSchedule('file', 'give one or more runs.');
+  const marks: Record<string, number> = {};
+  for (const [name, mark] of Object.entries(file.marks ?? {})) {
+    const p = mark?.nearest;
+    if (!Array.isArray(p) || p.length !== 3 || !p.every(Number.isFinite)) throw refuseSchedule(`mark "${name}"`, 'give "nearest" as a finite [x, y, z].');
+    marks[name] = track.chainageAt(track.nearest(p));
+  }
+  const starts = new Set<number>();
+  const runs = file.runs.map((r, i) => {
+    const where = `run ${i}${typeof r?.name === 'string' ? ` "${r.name}"` : ''}`;
+    for (const key of Object.keys(r ?? {})) if (!RUN_KEYS.has(key)) throw refuseSchedule(where, `unknown key "${key}".`);
+    if (r.name !== undefined && typeof r.name !== 'string') throw refuseSchedule(where, 'a name is a string.');
+    let chainage = r.chainage;
+    if (typeof chainage === 'object' && chainage !== null) {
+      if (!Object.hasOwn(marks, chainage.mark)) throw refuseSchedule(where, `no mark "${String(chainage.mark)}" in the file's marks.`);
+      if (chainage.plus !== undefined && !Number.isFinite(chainage.plus)) throw refuseSchedule(where, '"plus" is finite metres.');
+      chainage = marks[chainage.mark]! + (chainage.plus ?? 0);
+    }
+    if (![r.start, chainage, r.speed].every(Number.isFinite)) throw refuseSchedule(where, 'give a finite start, chainage and speed.');
+    if (starts.has(r.start)) throw refuseSchedule(where, `another run also starts at ${r.start} s.`);
+    starts.add(r.start);
+    try {
+      return { name: r.name ?? null, run: new RailRun({ start: r.start, from: track.distanceAt(chainage as number), speed: r.speed, changes: r.changes ?? [] }) };
+    } catch (error) {
+      throw refuseSchedule(where, (error as Error).message);
+    }
+  });
+  const timetable = new RailTimetable(runs.map((r) => r.run));
+  return { timetable, names: timetable.runs.map((run) => runs.find((r) => r.run === run)!.name), marks };
 }

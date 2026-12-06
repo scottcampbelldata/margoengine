@@ -231,6 +231,35 @@ export interface RailSchedule {
     readonly at?: number;
 }
 
+export interface RailScheduleFile {
+    readonly timetable: RailTimetable;
+    readonly names: readonly (string | null)[];
+    readonly marks: Readonly<Record<string, number>>;
+}
+
+export interface RailScheduleJSON {
+    readonly format: 'margo-rail-schedule';
+    readonly version: 1;
+    readonly reference: string;
+    readonly marks?: Readonly<Record<string, {
+        readonly nearest: readonly [number, number, number];
+    }>>;
+    readonly runs: readonly RailScheduleRunJSON[];
+}
+
+export interface RailScheduleRunJSON {
+    readonly name?: string;
+    readonly note?: string;
+    readonly start: number;
+    readonly chainage: number | {
+        readonly mark: string;
+        readonly plus?: number;
+    };
+    readonly speed: number;
+    readonly changes?: readonly RailSpeedChange[];
+    readonly film?: unknown;
+}
+
 export interface RailSection {
     readonly name: string;
     readonly stations: readonly RailStation[];
@@ -446,6 +475,8 @@ export function railCreepForce({ slip, rollingSpeed, normal, creepStiffness, adh
 export function railTrack(stations: readonly RailStation[], joins?: readonly number[]): RailTrack;
 
 export function railTrackAtSwitches(sections: readonly RailSection[], start: string, switches?: Readonly<Record<string, string>>): RailTrack;
+
+export function readRailSchedule(json: unknown, track: RailTrack): RailScheduleFile;
 
 export function readRailSpec(json: unknown): RailSpec;
 

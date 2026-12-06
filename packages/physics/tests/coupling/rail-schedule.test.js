@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadRailBake, RAIL_EXAMPLE_CAR, RailRun, RailSolver, RailTimetable, railTrack } from '@margoengine/physics/rail';
+import { loadRailBake, RAIL_EXAMPLE_CAR, RailRun, RailSolver, RailTimetable, railTrack, readRailSchedule } from '@margoengine/physics/rail';
 import { PhysicsWorld } from '@margoengine/physics/world';
 
 const RATE = { num: 60, den: 1 };
@@ -103,4 +103,30 @@ test('R-c2: a rail bake encodes to bytes and reads back bit for bit without simu
   assert.throws(() => new (Object.getPrototypeOf(read).constructor)({ ...changed, baked: bytes }), (e) => e.code === 'state' && /run 0 is stale/.test(e.message));
   await assert.rejects(loadRailBake({ ...options, timetable: stop, end: 14, baked: bytes }), /holds 2 runs; this timetable has 1/);
   await assert.rejects(loadRailBake({ ...options, baked: new Uint8Array(16) }), /not a rail bake/);
+});
+
+test('readRailSchedule reads a margo-rail-schedule file onto a track and refuses a bad one by run', () => {
+  const file = {
+    format: 'margo-rail-schedule',
+    version: 1,
+    reference: 'the front buffer',
+    marks: { gate: { nearest: [3, 50, 101] } },
+    runs: [
+      { name: 'late', start: 40, chainage: { mark: 'gate', plus: -10 }, speed: 5, film: { seconds: 30 } },
+      { name: 'stop', start: 0, chainage: 60, speed: 15, changes: [{ at: 2, over: 12, by: -15 }] },
+    ],
+  };
+  const read = readRailSchedule(file, track);
+  assert.deepEqual(read.names, ['stop', 'late']);
+  assert.ok(Math.abs(read.marks.gate - 101) < 1e-6);
+  assert.equal(read.timetable.runs[0].distance(20), stop.distance(20));
+  assert.ok(Math.abs(read.timetable.distance(40) - 91) < 1e-6);
+  const bad = (change, pattern) => assert.throws(() => readRailSchedule(change(structuredClone(file)), track), pattern);
+  bad((f) => ((f.version = 2), f), /version 1/);
+  bad((f) => (delete f.reference, f), /reference/);
+  bad((f) => ((f.runs[0].chainage.mark = 'nowhere'), f), /run 0 "late": no mark "nowhere"/);
+  bad((f) => ((f.runs[1].speed = undefined), f), /run 1 "stop": give a finite/);
+  bad((f) => ((f.runs[1].seconds = 3), f), /unknown key "seconds"/);
+  bad((f) => ((f.runs[1].start = 40), f), /also starts at 40/);
+  bad((f) => ((f.runs[1].changes[0].over = 0), f), /run 1 "stop": Invalid speed change/);
 });

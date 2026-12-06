@@ -56,7 +56,16 @@ export {
   type RailStructure,
   type RailTrackOptions,
 } from './track.js';
-export { RailRun, RailTimetable, type RailRunOptions, type RailSpeedChange } from './schedule.js';
+export {
+  RailRun,
+  RailTimetable,
+  readRailSchedule,
+  type RailRunOptions,
+  type RailScheduleFile,
+  type RailScheduleJSON,
+  type RailScheduleRunJSON,
+  type RailSpeedChange,
+} from './schedule.js';
 export type { RailFinding, RailFindingCode, RailSchedule } from './scheduled.js';
 export type { RailBake, RailBakeOptions } from './bake.js';
 export { RAIL_EXAMPLE_CAR, RAIL_GAUGES, RAIL_HEAD_OFFSET } from './car.js';

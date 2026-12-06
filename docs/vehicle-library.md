@@ -102,17 +102,22 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
 A class is done when a README example drives the library vehicle along a made-up route with a made-up schedule,
 using no film files (`tests/no-film-imports.test.js`).
 
-### Order now (Scott, 2026-12-05: trains and boats only; a train film and the Edmund Fitzgerald are waiting)
+### Order now (Scott, 2026-12-05: "Let's make getting the train and all its cars converted and working the number one priority once that's done make the add on the priority then once it's done continue the rest of the list")
 
-Trains: (1) the rail merge below; (2) joints as data (item 3) for doors, windows, curtains, steam rods and valve gear;
-(3) the route, schedule and state layer (item 4) for rail and sea lanes; (4) `loadTrain` with reskinning (item 10),
-library metadata and search, the physical spec in the asset, consist by query and certification. Boats: (5) the ship side
-of damage intent (item 5): flood compartments, openings, hull break lines, detachable parts, wired to seakeeping
-`Flooding`, `splitHull`, `HullGirderSolver` and the flood-volume kernel; (6) `loadShip` as one ship state (`ShipRide`,
-`ShipSolver`, MMG, `Flooding`, `HullGirderSolver`): sea-lane route and schedule driving `steerTrack`, flooding, list and
-trim in the motion, break-up and sinking simulated, per-ship MMG coefficients from the asset's spec, wakes and splash
-from the same state, reskinning, metadata and certification. Both: (7) the Blender add-on authors and gates all of it
-(item 13). Items 8, 9 and 12 (beyond crews and passengers) are later.
+1. Last Train's train and every car converted and working: the contact-intent converter turns `margo:moving` and
+   `margo:cloth` into joints and cloth intent; the audit's missing contacts (bogies, floors, linen, trunks) and the
+   rolling contacts that need `--place` fixed at their root cause (in the converter or engine, or a Codex brief where
+   the asset itself is wrong); `train-intent.glb` passes the contact audit and the asset rule; installed in the NAS and
+   dev-PC libraries with SHA-256 checks; baked from `readRailSpec` as a dev-PC job, and a probe job poses every car
+   from that bake.
+2. The Blender add-on (item 13): authoring and the export gate that writes asset.json metadata, the spec, contact
+   intent and joints, and runs the asset rule, the contact audit and certification at export. It comes before
+   `loadTrain`.
+3. Then the rest in order: the rest of the rail merge below (c2, d), the no-keyframes gate (G-b), items 2b to 2d,
+   joints as data (item 3), the route, schedule and state layer (item 4), `loadTrain` with reskinning, library
+   metadata and search, the physical spec, consist by query and certification (item 6), places (11a, 11b), then
+   boats: ship damage intent (item 5) and `loadShip` as one ship state (item 7). Items 8, 9 and 12 (beyond crews and
+   passengers) are later.
 
 ## Trains: one rail system (Scott, 2026-12-05: "Merge all the train stuff into 1")
 
@@ -136,7 +141,7 @@ the track or schedule internals, films do not import the run maths, and a patter
 | (b1) scheduled `RailSolver` (`schedule`), coded findings (`rail-adhesion`, `rail-traction`, `rail-brake`, `rail-coupler-tension`, `rail-coupler-compression`), coupler types with standard limits, `loadRailBake` per-run bake | done |
 | (b2) general running gear: any number of bogies and axles, per-axle drive and brake, coupled drivers (side rods), gauge presets, rack drive, articulated units; library specs fail closed on a missing value (`RAIL_EXAMPLE_CAR` for tests and examples) | done |
 | (c1) `RailConsist` poses from the solver's bake (`new RailConsist({ bake })`): bodies, bogies and wheelsets from each car's solved state, geometry from its spec, no procedural `VehicleRide` | done |
-| (c2) Last Train on the API: its consist as cited `RailCarSpec`s, its timetable as JSON, `CHAINAGE_RUNS`/`frontChainage` deleted, the sound's crossings, walks, doors and squeal on the API (KB-SOUND-ONESOURCE1), the `run` and `ride` mode of `RailConsist` removed | in progress: bake key by track content done (2f3371acc8); spec reader `readRailSpec` with source kinds and consistency checks done, Last Train's `rail-spec.json` at version 2 with every vehicle complete (66 typical, 8 assumed values); the bake's disk cache done (`RailBake.encode` and `baked`, `tools/shot/rail-bake.mjs`, keyed by track content, spec, schedule and engine commit; a missing or stale bake fails with its key); next Last Train's bake script job and timetable JSON, then the sound |
+| (c2) Last Train on the API: its consist as cited `RailCarSpec`s, its timetable as JSON, `CHAINAGE_RUNS`/`frontChainage` deleted, the sound's crossings, walks, doors and squeal on the API (KB-SOUND-ONESOURCE1), the `run` and `ride` mode of `RailConsist` removed | in progress: bake key by track content done (2f3371acc8); spec reader `readRailSpec` with source kinds and consistency checks done, Last Train's `rail-spec.json` at version 2 with every vehicle complete (66 typical, 8 assumed values); the bake's disk cache done (`RailBake.encode` and `baked`, `tools/shot/rail-bake.mjs`, keyed by track content, spec, schedule and engine commit; a missing or stale bake fails with its key); the schedule file `margo-rail-schedule` read by `readRailSchedule`, Last Train's timetable as `last-train-timetable.json` (the same numbers as the old code, checked to 0 m); next Last Train's bake script job, then the sound |
 | (d) `check:merge` gate and pattern scan | todo |
 
 ### What the rail system must cover (Scott, 2026-12-05: Orient Express, Old West, the Rockies), as data with tests
@@ -183,6 +188,11 @@ asset untouched:
   The reader refuses a value with no kind or unknown source, an assumption without reasoning, a needed value absent or
   in the wrong unit, and values that break its consistency checks (parts summing to the stated total mass, axle load
   within the stated limit, body bounce 0.5 to 4 Hz); it counts `typical` and `assumed` values for certification.
+- The schedule file (version 1, 2026-12-05), read onto a `RailTrack` by `@margoengine/physics/rail` `readRailSchedule`:
+  `{ "format": "margo-rail-schedule", "version": 1, "reference", "marks": { name: { "nearest": [x, y, z] } }, "runs": [ { "name"?, "note"?, "start", "chainage": metres | { "mark", "plus"? }, "speed", "changes"?: [ { "at", "over", "by" } ], "film"? } ] }`.
+  A run's chainage places the `reference` (for example the leading vehicle's front buffer) and is read once as a
+  distance; `film` is the production's own data and is never read by the engine. Unknown keys, unknown marks,
+  non-finite values and two runs at one start refuse the file with the run named.
   Last Train's spec (the fictional Sorvetta-Bahn, modelled on the Rhaetian Railway Ge 4/4 I and the RhB heavy steel
   stock of 1929-32) is the first: geometry from train-lod0.glb and consist.json; mass splits, centre heights and
   suspension of the carriages from the Manchester Benchmarks coach (Bezin and Palsson 2023, Vehicle System Dynamics

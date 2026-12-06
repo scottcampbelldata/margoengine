@@ -13943,6 +13943,35 @@ const coach = spec.car('Coach'); // a RailCarSpec: spread it with a track and di
 console.log(coach.mass, spec.typical, spec.assumed); // 17000 9 1
 ```
 
+#### A timetable from a schedule file
+
+`readRailSchedule(json, track)` reads a `margo-rail-schedule` file (version 1, the format in `docs/vehicle-library.md`)
+onto a `RailTrack`: each run starts with the train's `reference` point at a chainage (a number, or a named mark, the
+track's point nearest a world point, `plus` metres), at a speed, with its speed changes. It returns the
+`RailTimetable`, each run's name in timetable order and each mark's chainage, and fails closed with a `state`
+MargoError naming the run for an unknown key or mark, a value that is not finite, or two runs at one start. A run's
+`film` object is the production's own data and is never read.
+
+```ts
+import { railTrack, readRailSchedule } from '@margoengine/physics/rail';
+
+const track = railTrack(Array.from({ length: 101 }, (_, i) => ({ centre: [0, 0, 5 * i] })));
+const { timetable, names, marks } = readRailSchedule(
+  {
+    format: 'margo-rail-schedule',
+    version: 1,
+    reference: 'the front buffer',
+    marks: { signal: { nearest: [2, 0, 300] } },
+    runs: [
+      { name: 'arrive', start: 0, chainage: 20, speed: 12, changes: [{ at: 10, over: 12, by: -12 }] },
+      { name: 'depart', start: 60, chainage: { mark: 'signal', plus: 10 }, speed: 0, changes: [{ at: 61, over: 20, by: 10 }] },
+    ],
+  },
+  track,
+);
+console.log(names, marks.signal, timetable.distance(30)); // [ 'arrive', 'depart' ] 300 ...
+```
+
 | Wheel-rail contact constant | Default |
 | --- | --- |
 | Hertz and creep stiffness | 100 MN/m^(3/2), 600 kN per unit creepage |
