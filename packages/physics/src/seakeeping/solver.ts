@@ -586,7 +586,14 @@ export class HullSolver implements Solver<HullParams> {
       if (slamming && hull.slammingTable)
         bakedSlams.set(hull, copySlammingTable(hull.slammingTable, hull.mesh, sea.density ?? SEA_WATER, stationCount));
     }
-    const capacity = bodyRowsOf(host, 'Hull', [...seen], params.capacity);
+    let capacity: number;
+    try {
+      capacity = bodyRowsOf(host, 'Hull', [...seen], params.capacity);
+    } catch (cause) {
+      // One message for every solver (bodyRowsOf); the hull adds its error code, its help link and the capacity hint.
+      const text = (cause as Error).message;
+      throw Object.assign(hullError('unsupported', params.capacity === undefined ? text : `${text} Omit capacity or match the world.`), { cause });
+    }
     this.capacity = capacity;
     this.hulls = hulls;
     this.courseLimits.clear();
