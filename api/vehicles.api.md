@@ -15,6 +15,7 @@ export interface BodyPiece {
     readonly substrate: WearSubstrate;
     readonly detail?: DetailClass;
     readonly flex?: boolean;
+    readonly bears?: boolean;
     readonly intent?: Readonly<Record<string, string | number | boolean | readonly number[]>>;
 }
 
@@ -345,8 +346,11 @@ export function deformForWear(meshes: readonly {
     normals: ArrayLike<number>;
     substrate: WearSubstrate;
     flex?: boolean;
-}[], preset: WearPreset, seed: number, causes?: Pick<WearCauses, 'up' | 'forward'>): {
+}[], preset: WearPreset, seed: number, causes?: Pick<WearCauses, 'up' | 'forward'> & {
+    readonly supports?: readonly number[];
+}): {
     dents: number;
+    drop(point: Vec3): number;
 };
 
 export function libraryPart(json: unknown, glb: Uint8Array, options?: LibraryPartOptions): PartDefinition;

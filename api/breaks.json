@@ -15343,5 +15343,14 @@
     "reason": "ship(materials) lists every opening, covered ones too, with the steel hatch covers that keep them shut in ShipRide; an asset with steel covers refuses ship() without materials, since a ride without the cover would take its opening as open from the start. An asset without covers is unchanged.",
     "date": "2026-12-06",
     "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/vehicles/wear",
+    "symbol": "deformForWear",
+    "change": "signature",
+    "was": "8f160f6b",
+    "reason": "deformForWear takes supports (where the body bears on its trucks) so the sag is zero there and parts on the body move with it, and returns drop(point) for what is placed afterwards. Calls without supports sag as before.",
+    "date": "2026-12-06",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
   }
 ]

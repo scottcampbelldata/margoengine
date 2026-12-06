@@ -143,8 +143,11 @@ export function deformForWear(meshes: readonly {
     normals: ArrayLike<number>;
     substrate: WearSubstrate;
     flex?: boolean;
-}[], preset: WearPreset, seed: number, causes?: Pick<WearCauses, 'up' | 'forward'>): {
+}[], preset: WearPreset, seed: number, causes?: Pick<WearCauses, 'up' | 'forward'> & {
+    readonly supports?: readonly number[];
+}): {
     dents: number;
+    drop(point: Vec3): number;
 };
 
 export function measureWear(masks: readonly ArrayLike<number>[]): WearStats;

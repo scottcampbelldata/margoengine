@@ -122,7 +122,11 @@ test('buildVehicle is deterministic and writes a library asset the rule and the 
   const truck0 = doc.nodes.find((n) => n.name === 'truck-front_lod0'),
     truck1 = doc.nodes.find((n) => n.name === 'truck-front_lod1');
   assert.equal(truck0.extras['margo:mass'], 1800, 'intent on LOD0');
-  assert.equal(truck1.extras, undefined, 'LOD members inherit intent from LOD0');
+  assert.deepEqual(
+    truck1.extras,
+    { 'margo:collider': 'mesh', 'margo:body': 'kinematic', 'margo:surface': 'bogie' },
+    'LOD members inherit the contact from LOD0, each its own collider offering its own surface',
+  );
   const rivets = doc.nodes.filter((n) => n.name.startsWith('rivets'));
   assert.equal(new Set(rivets.map((n) => n.mesh)).size, 1, 'every rivet instances one mesh');
   for (const n of doc.nodes.filter((x) => x.mesh !== undefined))
@@ -322,12 +326,12 @@ test('libraryPart splits a part by material and buildVehicle wears each material
     built = buildVehicle(testSpec(), { body: testBody(), parts: lookup, font }),
     doc = glbJson(built.glb),
     node = (name) => doc.nodes.find((n) => n.name === name),
-    substrateOf = (name) => doc.materials[doc.meshes[node(name).mesh].primitives[0].material].extras.substrate;
-  assert.equal(substrateOf('grab-front_lod0'), 'bare-iron');
-  assert.equal(substrateOf('grab-front-painted-wood_lod0'), 'painted-wood');
-  assert.equal(node('grab-front-painted-wood_lod2'), undefined, 'a level without the material draws nothing');
-  assert.equal(node('grab-front_lod0').extras['margo:contact'], 'attached', 'intent on the main material only');
-  assert.equal(node('grab-front-painted-wood_lod0').extras, undefined);
+    substratesOf = (name) =>
+      doc.meshes[node(name).mesh].primitives.map((p) => doc.materials[p.material].extras.substrate);
+  // One part, one node: its other material is a second primitive, so it has one collider and one contact.
+  assert.deepEqual(substratesOf('grab-front_lod0'), ['bare-iron', 'painted-wood']);
+  assert.equal(node('grab-front-painted-wood_lod0'), undefined);
+  assert.equal(node('grab-front_lod0').extras['margo:contact'], 'attached', 'intent on the part');
   // Every material carries the substrate the load step needs, the proxy included.
   assert.ok(
     doc.materials.every((m) => typeof m.extras?.substrate === 'string'),

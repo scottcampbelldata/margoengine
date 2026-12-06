@@ -273,6 +273,14 @@ Class PF), baggage (PRR Class BD), caboose (CB&Q 14073) and boxcar (V&T 1011/101
   so the rhythm is its own small split-rule solver (Wonka 2003, Müller 2006).
 - **Not yet**: the period wood-beam passenger truck (the coach rides the arch-bar truck), door and window joints,
   interiors, steel cars, vestibules and locomotives.
+- **Physics-ready by default** (lane D2, 2026-12-06): every kit vehicle's nodes are kinematic triangle-mesh colliders
+  with contact intent (packages/vehicles/README.md): the trucks roll on `rail` of the model their wheelsets name
+  (`rail_track` for the Codex arch-bar truck), the bearing piece (`bears`, the generator's frame) sits on the trucks'
+  `bogie`, and everything else is attached to a `rail_mount`. On a plain two-rail track the test caboose holds every
+  contact at every LOD (`tests/vehicle-kit-contacts.test.js`). Open: the track the pages stand on draws no rails until
+  lane D3's track generator lands, so both vehicle pages fail their per-frame contact check until then; the Old West
+  cars' generator sockets hold some parts off the body (KB-RAILBODY-SOCKETS1); and the trucks are welded to the body
+  (they roll, but neither pivot nor spin): binding them to `RailConsist` needs the wheelsets as their own nodes.
 
 ## Trains: one rail system (Scott, 2026-12-05: "Merge all the train stuff into 1")
 

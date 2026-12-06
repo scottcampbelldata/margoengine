@@ -466,7 +466,11 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
     weight = new Map<WearSubstrate, number>(),
     // Per level, the geometry of each substrate its material names name ('' for names that name none).
     grouped: Map<WearSubstrate | '', Group>[] = [];
-  let intent: Record<string, string | number | boolean | readonly number[]> | undefined;
+  let intent: Record<string, string | number | boolean | readonly number[]> | undefined,
+    main: string | undefined,
+    rolling: Record<string, unknown> | undefined,
+    axle: number[] | undefined;
+  const treads: number[] = [];
   // Each node's transform in the file's frame (its parents' applied), column-major. A part is often several nodes per
   // level (a truck's frame and its two wheelsets, a brake staff and its wheel): every `_lod<n>` mesh node is merged.
   const nodes: Record<string, any>[] = doc.nodes ?? [],
@@ -573,8 +577,27 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
         if (level === 0 && found) weight.set(found, (weight.get(found) ?? 0) + idx.length / 3);
       }
       if (level === 0 && obj(node.extras)) {
-        const tags = Object.entries(node.extras).filter(([k]) => k.startsWith('margo:'));
-        if (tags.length) intent = { ...Object.fromEntries(tags), ...intent } as typeof intent;
+        const tags = Object.fromEntries(Object.entries(node.extras).filter(([k]) => k.startsWith('margo:')));
+        if (tags['margo:contact'] === 'rolling') {
+          // A wheelset welded into the part: its treads and axle in the part's frame.
+          const t = tags['margo:treads'] as number[],
+            a = Array.isArray(tags['margo:axle']) ? (tags['margo:axle'] as number[]) : [1, 0, 0];
+          if (!Array.isArray(t) || !t.length || t.length % 4 || !t.every(Number.isFinite))
+            bad(`rolling node ${node.name} needs margo:treads as groups of four numbers`);
+          for (let k = 0; k < t.length; k += 4)
+            treads.push(
+              ...[0, 1, 2].map((r) => m[r] * t[k] + m[4 + r] * t[k + 1] + m[8 + r] * t[k + 2] + m[12 + r]),
+              t[k + 3],
+            );
+          const turned = [0, 1, 2].map((r) => m[r] * a[0] + m[4 + r] * a[1] + m[8 + r] * a[2]),
+            l = Math.hypot(...turned);
+          axle = turned.map((x) => Math.round((x / l) * 1e6) / 1e6);
+          rolling = tags;
+        } else if (!main || String(node.name).length < main.length) {
+          // The part's own node (the shortest name: arch_bar_truck_lod0 before its _front_axle_lod0 and joints).
+          main = String(node.name);
+          intent = Object.keys(tags).length ? (tags as typeof intent) : undefined;
+        }
       }
     }
     if (!indices.length) bad(`${found[0][0].name} has no triangles`);
@@ -615,6 +638,23 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
       lods: grouped.map((g) => pick(g, s)),
     }));
   }
+  // Wheelsets welded into the part (a truck's frame and axles merged): the whole part rolls on their treads, so its
+  // own contact gives way to theirs; its other tags (mass, collider) stay.
+  if (rolling) {
+    const kept = Object.entries(intent ?? {}).filter(([k]) => !/^margo:(contact|treads$|axle$|joint)/.test(k));
+    intent = {
+      ...Object.fromEntries(kept),
+      'margo:collider': 'mesh',
+      'margo:contact': 'rolling',
+      'margo:contactSurface':
+        typeof rolling['margo:contactSurface'] === 'string' ? rolling['margo:contactSurface'] : 'rail',
+      ...(typeof rolling['margo:contactTargetModel'] === 'string'
+        ? { 'margo:contactTargetModel': rolling['margo:contactTargetModel'] }
+        : {}),
+      'margo:treads': treads.map((x) => Math.round(x * 1e6) / 1e6),
+      'margo:axle': axle!,
+    } as typeof intent;
+  }
   const touch = Object.entries(sockets)
     .filter(([name]) => name !== 'mount' && /grip|handle|step|tread/i.test(name))
     .map(([, s]) => ({ at: s.at, radius: 0.15 }));
@@ -647,6 +687,11 @@ export interface BodyPiece {
   readonly detail?: DetailClass;
   /** Sags with the body. Default true for `body` pieces. */
   readonly flex?: boolean;
+  /**
+   * Bears on the trucks: supported on their `bogie` surface (the frame of a car whose truss rods hang lower). Default:
+   * the body's lowest piece.
+   */
+  readonly bears?: boolean;
   readonly intent?: Readonly<Record<string, string | number | boolean | readonly number[]>>;
 }
 /** What a class module hands the kit. */
@@ -779,11 +824,28 @@ export function placeParts(
 ): Placement[] {
   const random = wearRandom(options.seed ^ 0x68e31da4),
     out: Placement[] = [];
-  const jitter = (p: PartDefinition, r: Mat, f: Vec3, u: Vec3): Mat => {
+  // A worn fitting is turned on its mounting face, never lifted off it: the twist is about the face's normal, the part's
+  // axis on which its mount sits at the edge of its geometry (a grab iron's feet plane, a smokejack's base).
+  const jitter = (p: PartDefinition, r: Mat, mount: Vec3): Mat => {
     if (p.detail !== 'detail' || !(options.misalign > 0)) return r;
-    const yaw = (random() * 2 - 1) * options.misalign,
-      roll = (random() * 2 - 1) * options.misalign * 0.5;
-    return mul(rotAbout(f, roll), mul(rotAbout(u, yaw), r));
+    const twist = (random() * 2 - 1) * options.misalign;
+    random(); // the tilt this once drew, kept so later parts draw as before
+    const g = p.lods[0].positions,
+      lo = [Infinity, Infinity, Infinity],
+      hi = [-Infinity, -Infinity, -Infinity];
+    for (let k = 0; k < g.length; k += 3)
+      for (let c = 0; c < 3; c++) (lo[c] = Math.min(lo[c], g[k + c])), (hi[c] = Math.max(hi[c], g[k + c]));
+    let axis = 1,
+      best = Infinity;
+    for (let c = 0; c < 3; c++) {
+      const edge = Math.min(Math.abs(mount[c] - lo[c]), Math.abs(hi[c] - mount[c])) / Math.max(hi[c] - lo[c], 1e-6);
+      if (edge < best) (best = edge), (axis = c);
+    }
+    const normal = apply(
+      r,
+      [0, 1, 2].map((c) => (c === axis ? 1 : 0)),
+    );
+    return mul(rotAbout(normal, twist), r);
   };
   for (const [i, use] of spec.parts.entries()) {
     const part = parts(use.part);
@@ -796,10 +858,8 @@ export function placeParts(
     const local = frame(mount),
       base = use.name ?? `${part.id}-${i}`;
     const put = (host: Socket, suffix: string) => {
-      const hf = frame(host),
-        f: Vec3 = [hf[0], hf[3], hf[6]],
-        u: Vec3 = [hf[1], hf[4], hf[7]];
-      const r = jitter(part, mul(hf, transpose(local)), f, u),
+      const hf = frame(host);
+      const r = jitter(part, mul(hf, transpose(local)), mount.at),
         m = apply(r, mount.at),
         t: Vec3 = [host.at[0] - m[0], host.at[1] - m[1], host.at[2] - m[2]];
       out.push({ part, name: base + suffix, r, t });
@@ -922,6 +982,27 @@ interface Drawn {
   flex: boolean;
   occluder: boolean;
   intent?: Readonly<Record<string, unknown>>;
+  /** The part this is another material of: drawn as one more primitive of the part's node. */
+  host?: string;
+}
+
+const COLLIDER = { 'margo:collider': 'mesh', 'margo:body': 'kinematic' } as const;
+/** A part's intent where it is placed: its treads and axle (in the part's frame) moved into the vehicle's. */
+function placedIntent(intent: Readonly<Record<string, unknown>>, r: Mat, t: Vec3): Record<string, unknown> {
+  if (intent['margo:contact'] !== 'rolling') return { ...intent };
+  const treads = intent['margo:treads'] as number[],
+    out: number[] = [];
+  for (let k = 0; k < treads.length; k += 4) {
+    const c = apply(r, [treads[k], treads[k + 1], treads[k + 2]]);
+    out.push(c[0] + t[0], c[1] + t[1], c[2] + t[2], treads[k + 3]);
+  }
+  const round = (x: number) => Math.round(x * 1e6) / 1e6;
+  return {
+    ...intent,
+    'margo:surface': intent['margo:surface'] ?? 'bogie',
+    'margo:treads': out.map(round),
+    'margo:axle': apply(r, (intent['margo:axle'] as Vec3 | undefined) ?? [1, 0, 0]).map(round),
+  };
 }
 
 /**
@@ -1002,7 +1083,7 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
         substrate: m.substrate,
         flex: false,
         occluder: true,
-        ...(part.intent && !m.suffix ? { intent: part.intent } : {}),
+        ...(m.suffix ? { host: pl.name } : part.intent ? { intent: placedIntent(part.intent, pl.r, pl.t) } : {}),
       });
   }
   // Lettering and numbers.
@@ -1071,18 +1152,58 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     });
     patches++;
   }
-  // Refine LOD0 for the masks, deform, then weather.
+  // Physics-ready by default (docs/vehicle-library.md): every node a kinematic triangle-mesh collider with contact
+  // intent. Wheelsets roll on the track (a truck's welded wheelsets, so the truck rolls) and offer `bogie`; the body's
+  // lowest piece is supported on a `bogie`; every other body piece offers `rail_mount`, and everything else (pieces,
+  // parts, lettering, patches) is attached to a `rail_mount`. Intent a piece or part declares itself is kept.
+  const pieceNames = new Set(body.pieces.map((p) => p.name)),
+    rolls = drawn.find((d) => d.intent?.['margo:contact'] === 'rolling')?.intent;
+  let base: Drawn | undefined,
+    baseY = Infinity;
+  const marked = body.pieces.find((p) => p.bears)?.name;
+  for (const d of drawn) {
+    const g = d.lods[0];
+    if (!g || !pieceNames.has(d.name) || (marked !== undefined && d.name !== marked)) continue;
+    let y = Infinity;
+    for (let k = 1; k < g.positions.length; k += 3) y = Math.min(y, g.positions[k]);
+    if (y < baseY) (baseY = y), (base = d);
+  }
+  for (const d of drawn) {
+    if (d.host) continue;
+    const intent: Record<string, unknown> = { ...d.intent };
+    if (pieceNames.has(d.name)) intent['margo:surface'] ??= 'rail_mount';
+    if (intent['margo:contact'] === undefined)
+      Object.assign(
+        intent,
+        d === base && rolls
+          ? { 'margo:contact': 'supported', 'margo:contactTargetSurface': 'bogie' }
+          : { 'margo:contact': 'attached', 'margo:contactTargetSurface': 'rail_mount' },
+      );
+    d.intent = { ...COLLIDER, ...intent };
+  }
+  // Refine LOD0 for the masks, deform, then weather. The piece bearing on the trucks keeps LOD1's density at LOD2, so a
+  // vertex still stands over each bolster.
   for (const d of drawn) {
     for (let level = 0; level < 3; level++) {
       const g = d.lods[level];
-      if (g) d.lods[level] = refineForWear(g, steps[level]) as typeof g;
+      if (g) d.lods[level] = refineForWear(g, steps[d === base && level === 2 ? 1 : level]) as typeof g;
     }
   }
   signal?.throwIfAborted();
   const up = body.causes?.up ?? [0, 1, 0],
     forward = body.causes?.forward ?? [1, 0, 0];
   const lod0 = drawn.filter((d) => d.lods[0]);
-  const { dents } = deformForWear(
+  // The body bears on its trucks: each rolling part's centre along the body (the mean of its treads).
+  const supports = drawn
+    .filter((d) => d.intent?.['margo:contact'] === 'rolling')
+    .map((d) => {
+      const t = d.intent!['margo:treads'] as number[];
+      let sum = 0;
+      for (let k = 0; k < t.length; k += 4)
+        sum += (t[k] * forward[0] + t[k + 1] * forward[1] + t[k + 2] * forward[2]) / (t.length / 4);
+      return sum;
+    });
+  const { dents, drop } = deformForWear(
     lod0.map((d) => ({
       positions: (d.lods[0] as { positions: Float32Array }).positions,
       normals: (d.lods[0] as { normals: Float32Array }).normals,
@@ -1091,19 +1212,29 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     })),
     preset,
     seed,
-    { up, forward },
+    { up, forward, supports },
   );
+  // LOD1 and LOD2 take the same sag, so the hand-over between levels does not jump; a geometry two levels share (or
+  // LOD0's, sagged above) moves once.
+  const moved = new Set<ArrayLike<number>>(lod0.map((d) => (d.lods[0] as { positions: Float32Array }).positions));
   for (const d of drawn)
     for (const level of [1, 2]) {
       const g = d.lods[level];
-      if (g && d.flex && preset.sag > 0)
-        deformForWear(
-          [{ positions: g.positions, normals: g.normals, substrate: 'canvas', flex: true }],
-          { ...preset, dents: 0 },
-          seed,
-          { up, forward },
-        );
+      if (!g || moved.has(g.positions) || !(d.flex || supports.length >= 2)) continue;
+      moved.add(g.positions);
+      const p = g.positions,
+        centre: [number, number, number] = [0, 0, 0];
+      for (let k = 0; k < p.length; k += 3) for (let c = 0; c < 3; c++) centre[c] += (3 * p[k + c]) / p.length;
+      for (let k = 0; k < p.length; k += 3) {
+        const dy = drop(d.flex ? [p[k], p[k + 1], p[k + 2]] : centre);
+        for (let c = 0; c < 3; c++) p[k + c] += up[c] * dy;
+      }
     }
+  // Fine parts ride on the sagged body, each at its own place.
+  fine.forEach((f, i) => {
+    const dy = drop(f.t);
+    fine[i] = { ...f, t: [f.t[0] + up[0] * dy, f.t[1] + up[1] * dy, f.t[2] + up[2] * dy] };
+  });
   const wearMeshes: WearMesh[] = lod0.map((d) => ({
     name: d.name,
     positions: (d.lods[0] as { positions: Float32Array }).positions,
@@ -1172,6 +1303,7 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     if (seen.has(d)) throw kitError(`Two pieces or parts are named '${d}'; give each a unique name.`);
     seen.add(d);
   }
+  const byName = [new Map<string, ExportNode>(), new Map<string, ExportNode>(), new Map<string, ExportNode>()];
   for (const d of drawn) {
     for (let level = 0; level < 3; level++) {
       const g = d.lods[level];
@@ -1184,10 +1316,12 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
           colors.set(sample(g.positions[k], g.positions[k + 1], g.positions[k + 2]), j);
       }
       triangles[level] += g.indices.length / 3;
-      const extras: Record<string, unknown> = {};
-      if (level === 0 && d.intent) Object.assign(extras, d.intent);
-      levelNodes[level].push({
-        name: `${d.name}_lod${level}`,
+      // LOD1 and LOD2 inherit the contact from LOD0 at load; each level is its own kinematic collider.
+      // (the surface a level offers is its own: a receiver tag, not inherited).
+      const surface = d.intent?.['margo:surface'],
+        extras: Record<string, unknown> =
+          level === 0 ? { ...d.intent } : { ...COLLIDER, ...(surface ? { 'margo:surface': surface } : {}) };
+      const primitive = {
         geometry: {
           positions: g.positions,
           normals: g.normals,
@@ -1196,8 +1330,19 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
           indices: g.indices,
         },
         material: materialOf(d),
-        ...(Object.keys(extras).length ? { extras } : {}),
-      });
+      };
+      // A part's other materials are more primitives of its own node: one part, one collider, one contact.
+      const name = `${d.host ?? d.name}_lod${level}`,
+        into = d.host ? byName[level].get(name) : undefined;
+      if (into) {
+        const node = into as { geometry?: unknown; material?: unknown; primitives?: unknown[] };
+        node.primitives = [...(node.primitives ?? [{ geometry: node.geometry, material: node.material }]), primitive];
+        delete node.geometry, delete node.material;
+        continue;
+      }
+      const node: ExportNode = { name, ...primitive, ...(Object.keys(extras).length ? { extras } : {}) };
+      levelNodes[level].push(node);
+      byName[level].set(name, node);
     }
   }
   // Fine parts: one shared LOD0 mesh per part and material, its masks the vehicle's wear averaged where its instances sit.
@@ -1241,7 +1386,12 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
           flex: false,
           occluder: false,
         }),
-        ...(pl.part.intent && !m.suffix ? { extras: { ...pl.part.intent } } : {}),
+        extras: {
+          ...COLLIDER,
+          ...(pl.part.intent && !m.suffix
+            ? pl.part.intent
+            : { 'margo:contact': 'attached', 'margo:contactTargetSurface': 'rail_mount' }),
+        },
       });
     }
   // LOD3: one proxy box in the base colour with the wear averaged over each face's neighbourhood.
@@ -1283,26 +1433,40 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     ];
     const c = [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2),
       e = [0, 1, 2].map((k) => (hi[k] - lo[k]) / 2);
+    // The bottom face is cut through every tread's contact point, so the proxy has a vertex standing on each rail.
+    const treadAt: number[][] = [[], [], []];
+    for (const d of drawn) {
+      const t = d.intent?.['margo:contact'] === 'rolling' ? (d.intent['margo:treads'] as number[]) : [];
+      for (let k = 0; k < t.length; k += 4) for (const a of [0, 2]) treadAt[a].push((t[k + a] - c[a]) / (e[a] || 1));
+    }
+    const cuts = (axis: Vec3, bottom: boolean) => {
+      const a = axis.findIndex((x) => x !== 0),
+        inner = bottom ? treadAt[a].map((x) => x * axis[a]).filter((x) => x > -1 && x < 1) : [];
+      return [...new Set([-1, ...inner, 1].map((x) => Math.round(x * 1e6) / 1e6))].sort((p, q) => p - q);
+    };
     for (const [n, u, v] of faces) {
-      const base = b.length / 3;
-      for (const [su, sv] of [
-        [-1, -1],
-        [1, -1],
-        [1, 1],
-        [-1, 1],
-      ])
-        for (let k = 0; k < 3; k++) {
-          b.push(c[k] + e[k] * (n[k] + u[k] * su + v[k] * sv));
-          nrm.push(n[k]);
+      const base = b.length / 3,
+        us = cuts(u, n[1] === -1),
+        vs = cuts(v, n[1] === -1);
+      for (const sv of vs)
+        for (const su of us)
+          for (let k = 0; k < 3; k++) {
+            b.push(c[k] + e[k] * (n[k] + u[k] * su + v[k] * sv));
+            nrm.push(n[k]);
+          }
+      for (let j = 0; j + 1 < vs.length; j++)
+        for (let i = 0; i + 1 < us.length; i++) {
+          const a = base + j * us.length + i,
+            next = a + us.length;
+          ix.push(a, a + 1, next + 1, a, next + 1, next);
         }
-      ix.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
     const positions = Float32Array.from(b),
       normals = Float32Array.from(nrm),
-      colors = new Float32Array(24 * 4);
-    for (let k = 0; k < 24; k++)
+      colors = new Float32Array((positions.length / 3) * 4);
+    for (let k = 0; k < positions.length / 3; k++)
       colors.set(sample(positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]), k * 4);
-    triangles[3] = 12;
+    triangles[3] = ix.length / 3;
     levelNodes[3].push({
       name: 'proxy_lod3',
       geometry: { positions, normals, uvs: metreUVs(positions, normals), colors, indices: Uint32Array.from(ix) },
@@ -1313,6 +1477,19 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
         metalness: 0,
         extras: { substrate: bodySubstrate },
       },
+      // The far proxy stands on the rails its wheelsets roll on: its bottom is the wheel bottoms.
+      ...(rolls
+        ? {
+            extras: {
+              ...COLLIDER,
+              'margo:contact': 'supported',
+              'margo:contactTargetSurface': rolls['margo:contactSurface'],
+              ...(rolls['margo:contactTargetModel'] !== undefined
+                ? { 'margo:contactTargetModel': rolls['margo:contactTargetModel'] }
+                : {}),
+            },
+          }
+        : {}),
     });
   }
   const wear: WearRecord = {

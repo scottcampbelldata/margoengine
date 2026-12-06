@@ -35925,6 +35925,17 @@ The [MARIN comparison](limits.md#hydro-01-native-stages-and-marin-dam-break-comp
 - **Fix:** `lit.lamps` takes the `Clustered` and adds `lampScatter` of `shared/lamp-scatter.js` per pixel, the two-lobe Henyey-Greenstein phase and the lamps' falloff and cones used for snow, with `lampPhase` (default `SPRAY_PHASE`) and `lampAlbedo` (default 1) read every frame. Not yet judged on a rendered Fitzgerald frame.
 - **Regression:** `packages/vfx/test/lit-lamps.test.js`, and the lamp rows of `packages/vfx/test/lit-check.mjs` (real GPU).
 
+## KB-RAILBODY-SOCKETS1: `railBody` sockets hold some library parts off the body (2026-12-06)
+
+Repro: build `oldwest-coach` with `@margoengine/vehicles/rail` `railBody` and the 2026-12-06 rail parts batch
+(examples/vehicle-library/oldwest-consist-job.mjs), then `node tools/shot/contact-audit.mjs <oldwest-coach.glb>`: the
+grab irons stand 20 mm off the trim, the couplers 13 mm off the frame and the hand brakes 7 mm off the frame, and the
+roof's LOD2 7.6 cm off the car body's, so their `attached` contacts fail the frame check. Cause: the generator places
+those sockets a fixed offset out from the faces they mount on (sized for made-up parts), not on the faces. Fix: put each
+socket on the face its part mounts to, as the test caboose fixture now does for its grab irons, with an audit test over
+every Old West car. The kit caboose (the fixture body) holds every contact. Until fixed the Old West consist job fails
+its per-frame contact check.
+
 ## KB-WEAR-LOAD1: kit wear masks show as a tint when loaded (2026-12-06)
 
 Repro: build a vehicle with `@margoengine/vehicles/kit` `buildVehicle`, load its `.glb` with `@margoengine/gltf` and draw

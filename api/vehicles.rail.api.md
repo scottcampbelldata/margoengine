@@ -67,6 +67,7 @@ interface BodyPiece {
     readonly substrate: WearSubstrate;
     readonly detail?: DetailClass;
     readonly flex?: boolean;
+    readonly bears?: boolean;
     readonly intent?: Readonly<Record<string, string | number | boolean | readonly number[]>>;
 }
 

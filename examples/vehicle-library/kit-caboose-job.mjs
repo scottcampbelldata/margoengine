@@ -89,7 +89,8 @@ try {
     'materials by substrate',
     JSON.stringify(
       Object.groupBy(
-        built.scene.nodes[0].children[0].children.filter((n) => n.name.endsWith('_lod0')),
+        // A part's materials are the primitives of its node.
+        built.scene.nodes[0].children[0].children.flatMap((n) => n.primitives ?? [n]),
         (n) => n.material.extras?.substrate ?? 'none',
       ),
       (k, v) => (Array.isArray(v) ? v.length : v),
@@ -102,7 +103,8 @@ try {
   let rail = Infinity;
   for (const n of built.scene.nodes[0].children[0].children)
     if (n.name.endsWith('_lod0') && !n.matrix)
-      for (let i = 1; i < n.geometry.positions.length; i += 3) rail = Math.min(rail, n.geometry.positions[i]);
+      for (const { geometry } of n.primitives ?? [n])
+        for (let i = 1; i < geometry.positions.length; i += 3) rail = Math.min(rail, geometry.positions[i]);
   log('wheel bottoms at', rail.toFixed(3), 'm');
   const rule = run('asset rule', ['tools/asset-rule.mjs', asset]);
   const clean = run('too-clean gate', ['tools/too-clean.mjs', asset]);

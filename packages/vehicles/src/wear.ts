@@ -715,15 +715,19 @@ export function measureWear(masks: readonly ArrayLike<number>[]): WearStats {
 
 /**
  * Sags a long body and dents its sheet metal, in place, from the preset (seeded): mid-span sag along the forward axis
- * for meshes flagged `flex`, and round dents on low steel panels. Returns how many dents landed on a mesh dense enough
- * to show them.
+ * for meshes flagged `flex`, and round dents on low steel panels. With `supports` (where the body bears, metres along
+ * `forward`: a car's two bolsters over its trucks) the body sags between the outermost two as a simply supported span,
+ * none at them or beyond them, so it stays seated on its trucks; every mesh not flagged `flex` (a part on the body) then
+ * moves with the body at its centre, so a grab iron mid-span keeps its mounting. Without supports the sag spans the
+ * whole length and only `flex` meshes move. Returns how many dents landed on a mesh dense enough to show them, and the
+ * sag at a point (`drop`, metres along `up`, negative down) for what is placed afterwards.
  */
 export function deformForWear(
   meshes: readonly { positions: Float32Array; normals: ArrayLike<number>; substrate: WearSubstrate; flex?: boolean }[],
   preset: WearPreset,
   seed: number,
-  causes: Pick<WearCauses, 'up' | 'forward'> = {},
-): { dents: number } {
+  causes: Pick<WearCauses, 'up' | 'forward'> & { readonly supports?: readonly number[] } = {},
+): { dents: number; drop(point: Vec3): number } {
   const up = norm(causes.up ?? [0, 1, 0]),
     forward = norm(causes.forward ?? [1, 0, 0]),
     random = wearRandom(seed ^ 0x2545f491);
@@ -737,15 +741,30 @@ export function deformForWear(
       hi = Math.max(hi, dot(p, forward));
       floor = Math.min(floor, dot(p, up));
     }
-  const half = (hi - lo) / 2,
-    mid = (hi + lo) / 2;
+  const supports = (causes.supports ?? []).filter(Number.isFinite),
+    supported = supports.length >= 2 && Math.max(...supports) > Math.min(...supports),
+    a = supported ? Math.min(...supports) : lo,
+    b = supported ? Math.max(...supports) : hi;
+  const half = (b - a) / 2,
+    mid = (b + a) / 2;
+  const drop = (p: Vec3): number => {
+    if (!(preset.sag > 0 && half > 0)) return 0;
+    const x = (dot(p, forward) - mid) / half;
+    return Math.abs(x) >= 1 ? 0 : -preset.sag * (1 - x * x);
+  };
   if (preset.sag > 0 && half > 0)
     for (const m of meshes) {
-      if (!m.flex) continue;
-      for (let i = 0; i < m.positions.length; i += 3) {
-        const x = (dot([m.positions[i], m.positions[i + 1], m.positions[i + 2]], forward) - mid) / half,
-          dy = -preset.sag * (1 - x * x);
-        for (let c = 0; c < 3; c++) m.positions[i + c] += up[c] * dy;
+      if (m.flex)
+        for (let i = 0; i < m.positions.length; i += 3) {
+          const dy = drop([m.positions[i], m.positions[i + 1], m.positions[i + 2]]);
+          for (let c = 0; c < 3; c++) m.positions[i + c] += up[c] * dy;
+        }
+      else if (supported && m.positions.length) {
+        const centre: [number, number, number] = [0, 0, 0],
+          n = m.positions.length / 3;
+        for (let i = 0; i < m.positions.length; i += 3) for (let c = 0; c < 3; c++) centre[c] += m.positions[i + c] / n;
+        const dy = drop(centre);
+        for (let i = 0; i < m.positions.length; i += 3) for (let c = 0; c < 3; c++) m.positions[i + c] += up[c] * dy;
       }
     }
   // Dents: on steel panels in the lower half, a smooth round depression 3 to 12 mm deep, 0.1 to 0.35 m across.
@@ -768,7 +787,7 @@ export function deformForWear(
     }
     if (moved >= 4) dents++;
   }
-  return { dents };
+  return { dents, drop };
 }
 
 /** The asset.json record of an asset's imperfections: what the masks mean, how they were made, and their spread. */

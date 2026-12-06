@@ -29,8 +29,19 @@ wear causes and its physical spec) and:
   proxy, each level under the vehicle's own group `<id>_lod0` to `<id>_lod3`, so `@margoengine/gltf/scene` `lodSwitch`
   (with three distances) hands the whole car over to its proxy, and shares one mesh between all instances of a fine part
   (rivets, bolts);
+- comes out physics-ready: every node is a kinematic triangle-mesh collider (`margo:collider: mesh`,
+  `margo:body: kinematic`) with contact intent the frame check derives its points from (`packages/blender/FORMAT.md`,
+  Contact intent). A part's wheelsets (`margo:contact: rolling` nodes of a library part, welded into it) make the whole
+  part roll on their treads (moved into the vehicle's frame) and offer the surface `bogie`; the piece marked `bears`
+  (default: the body's lowest) is supported on a `bogie`; every other body piece offers `rail_mount`, and every part,
+  lettering panel and patch is attached to a `rail_mount`. A part's other materials are more primitives of its node, so
+  a part is one collider with one contact. The LOD3 proxy stands on the rails its wheels roll on. Intent a piece or part
+  declares itself is kept. Set on a track whose rails carry `margo:surface: rail` (in the model its trucks name), every
+  contact holds at every level (`tests/vehicle-kit-contacts.test.js`);
 - weathers the vehicle (below) and writes the library asset: `<id>.glb`, `asset.json` with its `imperfections` record,
-  `<id>.vehicle.json` and the class's `<id>.spec.json` when the body carries one.
+  `<id>.vehicle.json` and the class's `<id>.spec.json` when the body carries one. Fitted detail is misaligned by a turn
+  on its mounting face (never lifted off it), and the sag of a body on trucks spans the trucks, none over them, with the
+  parts on the body riding down with it at every level of detail.
 
 The same spec builds the same bytes. A different number or livery seeds different wear.
 

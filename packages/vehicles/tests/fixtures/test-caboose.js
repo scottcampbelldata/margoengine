@@ -127,7 +127,16 @@ export function testParts() {
         material: { color: 'ironwork', roughness: 0.75, metalness: 0.2 },
         sockets: { mount: { at: [0, 0.9, 0] } },
         wear: { wheels: truckWheels.map((at) => ({ at, radius: WHEEL })) },
-        intent: { 'margo:mass': 1800 },
+        // Its wheels roll on the rails of the model `rail_track`: each tread's centre and radius, the axles across.
+        intent: {
+          'margo:mass': 1800,
+          'margo:collider': 'mesh',
+          'margo:contact': 'rolling',
+          'margo:contactSurface': 'rail',
+          'margo:contactTargetModel': 'rail_track',
+          'margo:treads': truckWheels.flatMap((c) => [...c, WHEEL]),
+          'margo:axle': [0, 0, 1],
+        },
       },
       [
         merge(
@@ -138,7 +147,8 @@ export function testParts() {
           box([-0.79, WHEEL - 0.04, -0.85], [-0.73, WHEEL + 0.04, 0.85]),
           box([0.73, WHEEL - 0.04, -0.85], [0.79, WHEEL + 0.04, 0.85]),
         ),
-        merge(box([-1.15, 0.2, -1.0], [1.15, 0.9, 1.0])),
+        // Lower down, the side frames as one block and eight-sided wheels: the treads still stand on the rails.
+        merge(box([-1.15, 0.55, -1.0], [1.15, 0.9, 1.0]), ...truckWheels.map((c) => wheel(c, WHEEL, 0.13, 8))),
       ],
     ),
     parsePart(
@@ -290,8 +300,9 @@ export function testBody() {
   const sockets = {
     truck_front: { at: [3.0, FLOOR - 0.22, 0] },
     truck_rear: { at: [-3.0, FLOOR - 0.22, 0] },
-    grab_front: { at: [L - 0.12, 2.0, W + 0.04], forward: [1, 0, 0] },
-    grab_rear: { at: [-L + 0.12, 2.0, W + 0.04], forward: [1, 0, 0] },
+    // On the side wall's face, clear of the corner posts and below the belt rail: a grab iron's feet bear on the wall.
+    grab_front: { at: [L - 0.45, 1.6, W], forward: [1, 0, 0] },
+    grab_rear: { at: [-L + 0.45, 1.6, W], forward: [1, 0, 0] },
     step_front: { at: [L + 0.45, FLOOR - 0.06, W - 0.4] },
     step_rear: { at: [-L - 0.45, FLOOR - 0.06, W - 0.4] },
     smokejack: { at: [-2.4, EAVE + 0.1, 0.5] },

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  deformForWear,
   measureWear,
   refineForWear,
   solveWear,
@@ -253,4 +254,26 @@ test('refineForWear keeps every edge of a skewed quad within maxEdge', () => {
       longest = Math.max(longest, Math.hypot(P[j * 3] - P[i * 3], P[j * 3 + 1] - P[i * 3 + 1]));
     }
   assert.ok(longest <= 1 + 1e-6, `longest edge ${longest.toFixed(3)} m`);
+});
+
+test('a body on supports sags only between them, and a part on it moves with it', () => {
+  const preset = { ...WEAR_PRESETS['rail-steam'].worn, dents: 0 };
+  // A plank along x from -4 to 4 (a vertex every metre) and a small part riding mid-span at x = 0.5.
+  const plank = new Float32Array([-4, -3, -2, -1, 0, 1, 2, 3, 4].flatMap((x) => [x, 1, 0]));
+  const part = new Float32Array([0.4, 1.2, 0, 0.6, 1.2, 0, 0.5, 1.4, 0]);
+  const { drop } = deformForWear(
+    [
+      { positions: plank, normals: new Float32Array(plank.length), substrate: 'painted-wood', flex: true },
+      { positions: part, normals: new Float32Array(part.length), substrate: 'bare-iron', flex: false },
+    ],
+    preset,
+    1,
+    { supports: [-3, 3] },
+  );
+  const y = (x) => plank[3 * (x + 4) + 1];
+  assert.equal(y(-3), 1, 'none at a support');
+  assert.equal(y(3), 1);
+  assert.equal(y(-4), 1, 'none beyond the supports');
+  assert.ok(Math.abs(y(0) - (1 - preset.sag)) < 1e-6, 'the full sag mid-span');
+  assert.ok(Math.abs(part[1] - (1.2 + drop([0.5, 1.2, 0]))) < 1e-6 && drop([0.5, 1.2, 0]) < 0, 'the part rides down');
 });

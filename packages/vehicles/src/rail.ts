@@ -501,7 +501,7 @@ export function railBody(json: unknown): VehicleBody & { readonly report: RailBo
   const pieces: BodyPiece[] = [
     { name: 'carbody', geometry: shell[0].geometry(), lods: [shell[1].geometry()], material: { color: 'base', roughness: 0.55 }, substrate: 'painted-wood' },
     { name: 'roof', geometry: roof[0].geometry(), lods: [roof[1].geometry()], material: { color: 'roof', roughness: 0.9 }, substrate: roofing },
-    { name: 'frame', geometry: frame.geometry(), material: { color: 'trim', roughness: 0.7 }, substrate: 'painted-wood', flex: true },
+    { name: 'frame', geometry: frame.geometry(), material: { color: 'trim', roughness: 0.7 }, substrate: 'painted-wood', flex: true, bears: true },
     { name: 'trim', geometry: trim.geometry(), material: { color: 'trim', roughness: 0.5 }, substrate: 'painted-wood', detail: 'detail' },
     { name: 'glass', geometry: glass.geometry(), material: { color: 'glass', roughness: 0.08 }, substrate: 'glass', detail: 'detail' },
     { name: 'ironwork', geometry: iron.geometry(), material: { color: 'ironwork', roughness: 0.75, metalness: 0.2 }, substrate: 'bare-iron', detail: 'detail' },
