@@ -76,6 +76,26 @@ test('the contact audit loads a GLB on the CPU and lists every missed contact wi
   }
 });
 
+test('the contact audit lists parts that pass into each other, not only parts that miss their support (KB-TRACK-OVERLAP1)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'contact-audit-'));
+  try {
+    const seated = join(dir, 'seated.glb'),
+      sunk = join(dir, 'sunk.glb');
+    writeFileSync(seated, await stack(0));
+    writeFileSync(sunk, await stack(-0.1));
+    assert.deepEqual((await auditContacts([seated])).overlaps, []);
+    const { overlaps } = await auditContacts([sunk]);
+    assert.deepEqual(
+      overlaps.map((o) => [o.a, o.b].sort()),
+      [['Base', 'Top']],
+      'the top box sunk 0.1 m into the base is listed once',
+    );
+    assert.match(overlaps[0].message, /^Posed surfaces interpenetrate: /);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /** One GLB of indexed meshes (its scene extras carry the contact model name), each node `{ name, positions, indices, extras, translation? }` with its own mesh collider. */
 function glb(nodes, sceneExtras) {
   const parts = nodes.map(({ positions, indices }) => [Float32Array.from(positions), Uint16Array.from(indices)]);

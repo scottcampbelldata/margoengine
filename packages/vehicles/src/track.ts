@@ -818,11 +818,6 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
   const indexOf = new Map(sleepers.map((s, i) => [s, i]));
 
   const ground = options.ground;
-  const chunks: TrackChunk[] = [];
-  const nChunks = Math.max(1, Math.round((to - from) / chunkLength));
-  for (let k = 0; k < nChunks; k++)
-    chunks.push({ name: `c${k}`, from: from + ((to - from) * k) / nChunks, to: from + ((to - from) * (k + 1)) / nChunks });
-
   const nodes: ExportNode[] = [];
   const lod0Colors: Float32Array[] = [];
   const triangles: [number, number, number] = [0, 0, 0];
@@ -899,6 +894,31 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
       xl = (x - sl.lateral - zz * Math.sin(sl.yaw)) / Math.cos(sl.yaw);
     return sl.at - xl * Math.sin(sl.yaw) + zz * Math.cos(sl.yaw);
   };
+
+  // Chunks, cut between sleepers: lodSwitch can show two neighbouring chunks at different levels, and a seat (plate,
+  // chair, spikes, clips) or joint bar of one chunk that ran on past the cut would pass into the other chunk's simpler
+  // rail. So each inner cut sits in the middle of the crib gap nearest its even share whose seats, at either rail and
+  // with each sleeper's turn, and joint bars all stay at least 10 mm off it (KB-TRACK-OVERLAP1).
+  const barHalf = welded ? 0.02 : val(e.rail.barLength, 'rail.barLength') / 2;
+  const cut = (b: number) => {
+    // A clear gap is always within a rail length or two; look 10 m either way.
+    const near = joints.filter((j) => Math.abs(j.at - b) < 12);
+    let best = NaN;
+    for (let i = 0; i + 1 < sleepers.length; i++) {
+      const m = (sleepers[i].at + sleepers[i + 1].at) / 2;
+      if (Math.abs(m - b) > 10 || Math.abs(m - b) >= Math.abs(best - b)) continue;
+      const seats = [sleepers[i], sleepers[i + 1]].flatMap((sl) =>
+        [-1, 1].map((sg) => Math.abs(m - crossing(sl, sg).at) - seatAlong - seatReach * Math.abs(Math.sin(sl.yaw))),
+      );
+      if (Math.min(...seats, ...near.map((j) => Math.abs(m - j.at) - barHalf)) >= 0.01) best = m;
+    }
+    if (best !== best) throw trackError('No crib gap within 10 m is clear of every seat and joint bar to cut a chunk at.');
+    return best;
+  };
+  const nChunks = Math.max(1, Math.round((to - from) / chunkLength));
+  const cuts = [from, ...Array.from({ length: nChunks - 1 }, (_, k) => cut(from + ((to - from) * (k + 1)) / nChunks)), to];
+  const chunks: TrackChunk[] = [];
+  for (let k = 0; k < nChunks; k++) chunks.push({ name: `c${k}`, from: cuts[k], to: cuts[k + 1] });
 
   for (const [ci, ch] of chunks.entries()) {
     const o0 = route.at(ch.from).position;
@@ -1297,7 +1317,10 @@ export function buildTrack(route: RailTrack, options: TrackOptions): TrackBuild 
       // frame for the top, then the slope and toe placed on the ground in the level frame.
       const rows = bf.map((F, j) => {
         const sj = bs[j];
-        const noise = (k: number) => (level === 2 ? 0 : (hash(seed, Math.round(sj * 4), k, 77) - 0.5) * 0.05);
+        // No seeded lumps on a chunk's end rows: a neighbouring chunk may be drawn at another level, and both share
+        // the row (KB-TRACK-OVERLAP1).
+        const noise = (k: number) =>
+          level === 2 || j === 0 || j === bf.length - 1 ? 0 : (hash(seed, Math.round(sj * 4), k, 77) - 0.5) * 0.05;
         const pts: { p: V3; c: number[] }[] = [];
         const toe = (sg: number): { p: V3; c: number[] }[] => {
           // The shoulder edge, then down the slope on the level frame to where it meets the ground, then the skirt.

@@ -2336,7 +2336,7 @@ function verifyFrame(engine: Engine, elapsed: number) {
 }
 ```
 
-A frame with missed contacts throws one error that names the first 20, each with its node, instance, vertex, posed point, direction and signed gap to the nearest receiver along the direction (positive: a gap; negative: the point is past the surface; none within 1 m), and counts the rest; `error.misses` holds them all. `auditGLTFSceneContacts(engine)` returns the same `{ surfaces, misses }` list without throwing, so an asset can be checked before any render (`node tools/shot/contact-audit.mjs model.glb`).
+A frame with missed contacts throws one error that names the first 20, each with its node, instance, vertex, posed point, direction and signed gap to the nearest receiver along the direction (positive: a gap; negative: the point is past the surface; none within 1 m), and counts the rest; `error.misses` holds them all. `auditGLTFSceneContacts(engine)` returns the same `{ surfaces, misses }` list without throwing, and `overlaps`, every pair of drawn surfaces that pass into each other (which the frame check stops on), so an asset can be checked before any render (`node tools/shot/contact-audit.mjs model.glb`, which checks every level state and exits 1 on a miss or an overlap).
 
 Each visible primitive needs a live boundary in the same solver world. Use `extras.margo.contact` on its model node for the contact role and receiving mesh. See the [shot tool's production contact contract](../../tools/shot/README.md) for witness data, tolerances and limits. Meshes use the model coordinates and hierarchy defined by the [Khronos glTF specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html).
 

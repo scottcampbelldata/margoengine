@@ -15,9 +15,14 @@ export interface SceneContactMiss {
 }
 /**
  * Every contact that misses on this frame, without stopping at the first and without requiring the world-anchor path:
- * for auditing an asset before a render. Unresolved targets (a model not loaded) are listed too.
+ * for auditing an asset before a render. Unresolved targets (a model not loaded) are listed too, and so is every pair of
+ * drawn surfaces that pass into each other (`overlaps`), which the frame check would stop on.
  */
-export function auditGLTFSceneContacts(engine: Engine): { surfaces: number; misses: SceneContactMiss[] };
+export function auditGLTFSceneContacts(engine: Engine): {
+  surfaces: number;
+  misses: SceneContactMiss[];
+  overlaps: { a: string; b: string; message: string }[];
+};
 /**
  * Where a scene's models meet the terrain, before a terrain is bound: the world [x, z] of every contact sample that
  * targets it (`terrain`, default 'terrain'), one within `merge` (default 0.25 m), as a corridor band region of discs

@@ -98,7 +98,11 @@ export interface SceneContactMiss {
 
 export function applyGLTFPhysics(model: PBRModel, options?: GLTFPhysicsOptions): Promise<GLTFPhysics>;
 
-export function auditGLTFSceneContacts(engine: Engine): { surfaces: number; misses: SceneContactMiss[] };
+export function auditGLTFSceneContacts(engine: Engine): {
+  surfaces: number;
+  misses: SceneContactMiss[];
+  overlaps: { a: string; b: string; message: string }[];
+};
 
 export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GLTFCollisionSurfaces;
 

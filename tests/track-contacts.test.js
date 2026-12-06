@@ -34,10 +34,11 @@ async function audit(era, drawn) {
 }
 
 for (const era of Object.keys(TRACK_ERAS))
-  test(`${era}: every part bears on its receiver at every LOD state`, async () => {
+  test(`${era}: every part bears on its receiver and none passes into another at every LOD state`, async () => {
     const r = await audit(era);
     assert.equal(r.surfaces, 10, 'two chunks of five parts');
     assert.deepEqual(r.misses.map((m) => m.message), []);
+    assert.deepEqual(r.overlaps.map((o) => o.message), []);
   });
 
 test('a track drawn on ground other than the one it was built for misses its terrain contact', async () => {
@@ -73,30 +74,29 @@ async function overlaps(build) {
   const { verifyPosedOverlap } = await import('../packages/shared/posed-overlap.js');
   await Physics.load();
   const chunks = build.scene.nodes[0].children,
-    bad = new Set();
-  // Every part against every other of its own chunk and the next one, at each level.
-  for (let c = 0; c < Math.max(1, chunks.length - 1); c++)
-    for (const level of [0, 1, 2]) {
-      const physics = new Physics(null);
-      const parts = [];
-      for (const chunk of chunks.slice(c, c + 2)) {
-        const o = chunk.translation;
+    found = [];
+  // Every part against every other of its own chunk at the same level, and against every part of the next chunk at
+  // every level (lodSwitch shows neighbouring chunks at different levels across a switch distance).
+  for (let c = 0; c < Math.max(1, chunks.length - 1); c++) {
+    const physics = new Physics(null);
+    const parts = [];
+    for (const [k, chunk] of chunks.slice(c, c + 2).entries()) {
+      const o = chunk.translation;
+      for (const level of [0, 1, 2])
         for (const n of chunk.children[level].children) {
           const positions = Float32Array.from(n.geometry.positions, (v, i) => v + o[i % 3]);
           const indices = Uint32Array.from(n.geometry.indices);
           const body = physics.addBody(null, { type: 'fixed', colliders: { shape: 'trimesh', vertices: positions, indices } });
-          parts.push([body, { name: n.name, record: { body, physics, positions, indices, closed: closed(positions, indices), version: () => 0 } }]);
+          const record = { body, physics, positions, indices, closed: closed(positions, indices), version: () => 0 };
+          parts.push({ k, level, entry: [body, { name: n.name, record }] });
         }
-      }
-      for (let i = 0; i < parts.length; i++)
-        for (let j = i + 1; j < parts.length; j++)
-          try {
-            verifyPosedOverlap(new Map([parts[i], parts[j]]));
-          } catch (error) {
-            bad.add(error.message);
-          }
     }
-  return [...bad];
+    for (let i = 0; i < parts.length; i++)
+      for (let j = i + 1; j < parts.length; j++)
+        if (parts[i].k !== parts[j].k || parts[i].level === parts[j].level)
+          verifyPosedOverlap(new Map([parts[i].entry, parts[j].entry]), undefined, found);
+  }
+  return [...new Set(found.map((o) => o.message))];
 }
 // The examples/track-check route: a 420 m reverse curve of radius about 280 m climbing 1 in 90 with cant, over rolling
 // ground. Joint bars that run on past a chunk seam, and a seat edge an even sleeper section lay within 0.1 mm of, were

@@ -255,7 +255,7 @@ function commonInterior(from, into) {
   return false;
 }
 
-export function verifyPosedOverlap(bodies, subject) {
+export function verifyPosedOverlap(bodies, subject, found) {
   const visited = new Set();
   for (const [body, entry] of bodies) {
     visited.add(body);
@@ -279,8 +279,12 @@ export function verifyPosedOverlap(bodies, subject) {
         insideSurface(target, record) ||
         surfacesCross(record, target) ||
         (record.closed && target.closed && (commonInterior(record, target) || commonInterior(target, record)))
-      )
-        throw Error('Posed surfaces interpenetrate: ' + name + ' and ' + second.name);
+      ) {
+        const message = 'Posed surfaces interpenetrate: ' + name + ' and ' + second.name;
+        if (!found) throw Error(message);
+        found.push({ a: name, b: second.name, message });
+        continue;
+      }
       cache.set(target, [a, b]);
     }
   }

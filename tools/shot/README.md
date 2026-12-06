@@ -446,8 +446,9 @@ node tools/shot/contact-audit.mjs train-lod0.glb line.gltf
 The tool decodes each model with its `margo:` tags, builds it as a film page does (no GPU work), binds its collision
 surfaces in one physics world at rest and lists every missed contact: node, instance, vertex, posed point, direction,
 signed gap to the declared receiver (along the posed world direction) and the nearest other surface the point does meet along its direction, which names
-the receiver a wrong target should be. It prints counts by node family first; `--json` writes the list. It exits 1 when
-anything misses and 2 when the audit cannot run. Load every model the contacts name; a target in a model not given is
+the receiver a wrong target should be. It also lists every pair of parts that pass into each other, in every level
+state `lodSwitch` can show (`overlaps`), which the frame check would stop the render on. It prints counts by node
+family first; `--json` writes the list. It exits 1 when anything misses or overlaps and 2 when the audit cannot run. Load every model the contacts name; a target in a model not given is
 listed as unresolved.
 
 A model with level-of-detail groups (`<name>_lod0`, `<name>_lod1`, ...) is audited in every level state

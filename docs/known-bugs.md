@@ -23,6 +23,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   crib 5 mm clear of each sleeper face (`CRIB_CLEAR`), and bars, jaws and spike heads cleared of the inclined rail
   section. Regression: `tests/track-contacts.test.js` runs `verifyPosedOverlap` on every pair of parts in neighbouring
   chunks, every era, levels 0 to 2, on the test route and the curved, canted track-check route (seeds 1 to 3).
+- **Second cause, found by the audit's new overlap check:** lodSwitch can draw two neighbouring chunks at different
+  levels, and a seat or joint bar near a chunk end ran on into the next chunk's simpler rail, while the ballast's end
+  row carried seeded lumps at lod0 and lod1 but not lod2. Chunks are now cut in the middle of a crib gap clear of every
+  seat and joint bar, and the end rows have no lumps. Regression: the pair test also meets each part of a chunk with
+  every level of the next, and `tests/track-contacts.test.js` asserts the audit's `overlaps` are empty in every
+  level state.
+- **Blind spot closed:** `auditGLTFSceneContacts` (and so `tools/shot/contact-audit.mjs`) returned before the
+  interpenetration check, so an asset whose parts pass into each other passed the CPU audit and stopped only the
+  render. The audit now lists every interpenetrating pair in every level state as `overlaps` and exits 1 on any.
+  Regression: `tests/shot-contact-audit.test.js` "the contact audit lists parts that pass into each other".
 
 ### Fixed 2026-12-06: the white-water light check held thin whitecaps to a deep foam layer's brightness (KB-WATER-WHITECAPDEEP1, water)
 

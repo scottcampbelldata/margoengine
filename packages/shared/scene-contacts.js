@@ -1382,7 +1382,12 @@ function checkSceneContacts(engine, elapsed, audit, collect = false) {
       if (bears) connect(receivers, records);
     }
   }
-  if (audit) return { surfaces, misses };
+  if (audit) {
+    // The audit lists parts that pass into each other too, not only parts that miss their receiver (KB-TRACK-OVERLAP1).
+    const overlaps = [];
+    verifyPosedOverlap(bodies, undefined, overlaps);
+    return { surfaces, misses, overlaps };
+  }
   if (misses.length) throw missesError(misses);
   // Reachability starts at the actual world reference; two floating objects cannot certify one another.
   const reached = new Set(fixed);

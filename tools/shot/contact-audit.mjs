@@ -11,7 +11,8 @@
 // Load every model the contacts name (a train with its line) for complete results; a target in a model not given is
 // listed as unresolved. Two kinds of contact cannot be met at rest and are listed apart, never as misses or a pass:
 // rolling treads of a model that is not placed (`notAtRest`: the train stands at its own origin, not on its rails) and
-// contacts on the film's terrain when no grid is given (`needsTerrain`). Exits 1 when any contact misses, 2 when the
+// contacts on the film's terrain when no grid is given (`needsTerrain`). Parts that pass into each other are listed as
+// `overlaps`, in every level state. Exits 1 when any contact misses or any parts overlap, 2 when the
 // audit cannot run, 3 when nothing misses but rolling contacts were not checkable, 4 when nothing else is left but
 // terrain contacts.
 // With --camera the terrain contacts meet the ground a streamed terrain draws for a camera there, not the survey: the
@@ -223,7 +224,8 @@ export function drawnTerrain(surface, { camera, cell, resolution, rings, corrido
  * @param {{ place?: Record<string, string | number[]>, terrain?: string | import('@margoengine/terrain/contact').TerrainContactSurface }} [options]
  *   placements by file as given, and the film's terrain manifest ({@link manifestTerrain}) for contacts on its terrain, or
  *   a terrain contact surface itself (a coarser drawn ground, say, to audit what a distant clipmap ring draws)
- * @returns {Promise<{ surfaces: number, misses: object[], notAtRest: object[], needsTerrain: object[] }>}
+ * @returns {Promise<{ surfaces: number, misses: object[], overlaps: object[], notAtRest: object[], needsTerrain: object[] }>}
+ *   `overlaps`: every pair of parts that pass into each other in any level state, which the frame check stops on
  */
 export async function auditContacts(files, { place = {}, terrain } = {}) {
   if (!files.length) throw Error('Name at least one model to audit');
@@ -271,12 +273,18 @@ export async function auditContacts(files, { place = {}, terrain } = {}) {
     // every pair of their levels (lodStates), so a contact from one group into another holds whichever two are drawn.
     const lods = lodSwitch(engine, models, { distances: Array.from({ length: 31 }, (_, i) => i + 1) });
     const seen = new Set(),
-      all = [];
+      all = [],
+      overlaps = [];
     let surfaces = 0;
     for (const state of lodStates(lods.members.map((m) => m.length))) {
       lods.members.forEach((members, g) => members.forEach((m, k) => (m.visible = k === state[g])));
       const found = auditGLTFSceneContacts(engine);
       surfaces = Math.max(surfaces, found.surfaces);
+      for (const o of found.overlaps) {
+        if (seen.has(o.message)) continue;
+        seen.add(o.message);
+        overlaps.push(o);
+      }
       for (const m of found.misses) {
         const levels = lods.members.flatMap((members, g) => (members.length ? [members[state[g]].name] : []));
         if (seen.has(m.message)) continue;
@@ -294,7 +302,7 @@ export async function auditContacts(files, { place = {}, terrain } = {}) {
     }
     // What the point does meet along its direction, whatever the declared target: the asset fix names it.
     for (const m of misses) if (m.point && m.direction) m.nearest = nearestAlong(world, labels, m);
-    return { surfaces, misses, notAtRest, needsTerrain };
+    return { surfaces, misses, overlaps, notAtRest, needsTerrain };
   } finally {
     ground?.dispose();
     for (const b of bindings) b.dispose();
@@ -403,11 +411,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         );
     }
     const result = await auditContacts(files, { place, terrain: ground });
-    const { surfaces, misses, notAtRest, needsTerrain } = result;
+    const { surfaces, misses, overlaps, notAtRest, needsTerrain } = result;
     if (json) console.log(JSON.stringify(result, null, 1));
     else {
       console.log(`${surfaces} surfaces, ${misses.length} missed contact${misses.length === 1 ? '' : 's'}`);
       for (const [family, count] of missFamilies(misses)) console.log(`  ${count}\t${family}`);
+      console.log(`${overlaps.length} interpenetrating pair${overlaps.length === 1 ? '' : 's'}`);
+      for (const o of overlaps) console.log(o.message);
       for (const m of misses)
         console.log(
           m.message + (m.nearest ? ` -> nearest ${m.nearest.name} at ${m.nearest.gap} m` : ' -> nothing within 1 m'),
@@ -421,7 +431,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
           `${needsTerrain.length} contact${needsTerrain.length === 1 ? '' : 's'} need the film terrain (${missFamilies(needsTerrain).length} nodes): give its manifest with --terrain <terrain.json>`,
         );
     }
-    process.exitCode = misses.length ? 1 : notAtRest.length ? 3 : needsTerrain.length ? 4 : 0;
+    process.exitCode = misses.length || overlaps.length ? 1 : notAtRest.length ? 3 : needsTerrain.length ? 4 : 0;
   } catch (error) {
     console.error(error?.stack ?? error);
     process.exitCode = 2;
