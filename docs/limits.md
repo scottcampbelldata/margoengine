@@ -1620,8 +1620,8 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
   head over it once her deck is under, less the hold's water head over its underside and the hold's air over the
   atmosphere (Boyle's law, as the flooding has it); no wave slam on it, no pressure varying across it. The covers ride on
   a rig of their own (their own rigid world, 32 substeps, the ride's gravity, stepped once per ride step), not on her
-  moving deck, so her heave, roll and pitch do not shake them; the rig's state is not in the ride world's snapshots or
-  hash, which carry each cover's row only. A cover over an opening on a piece of a broken hull stays on its rig, its
+  moving deck, so her heave, roll and pitch do not shake them; the rig's state rides in the ride world's snapshots
+  and hash as a snapshot of its own, taken every step. A cover over an opening on a piece of a broken hull stays on its rig, its
   load read on the piece that holds the hold.
 
 ## Damage intent (`AssetDamage` in `@margoengine/gltf/scene`, 2026-12-06)

@@ -166,6 +166,20 @@ export interface RideCondition {
     })[];
 }
 
+export class RideCoverSolver implements Solver<Record<string, never>> {
+    readonly id: string;
+    readonly field: FieldDescriptor;
+    constructor(id: string, gravity: readonly [number, number, number], placements: readonly HatchCoverPlacement[]);
+    describe(): SolverDescription;
+    init(host: SolverHost): void;
+    step(_context: StepContext, dt: number): void;
+    read(n: number): HatchCoverState;
+    exportPorts(tick: number): readonly Port[];
+    importPorts(): void;
+    stateRegions(): readonly Region[];
+    extraState(): readonly Region[];
+}
+
 export interface RideCoverState extends HatchCoverState {
     readonly name: string;
     readonly pressure: number;
@@ -1106,6 +1120,12 @@ interface HatchCoverOptions {
     };
     readonly segments?: number;
     readonly strips?: number;
+}
+
+interface HatchCoverPlacement {
+    readonly cover: HatchCoverOptions;
+    readonly centre: Vec3;
+    readonly pressure: LateralPressure;
 }
 
 interface HatchCoverState {
@@ -2058,6 +2078,8 @@ class KernelWorld {
 interface KernelWorldOptions {
     arena?: Arena;
 }
+
+type LateralPressure = (x: number, z: number, t: number) => number;
 
 interface LoadFrame {
     readonly gravity: Vec3;

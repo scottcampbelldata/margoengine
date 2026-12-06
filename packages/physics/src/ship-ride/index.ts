@@ -69,6 +69,7 @@ export {
   type RidePiece,
 } from './flood.js';
 export * from './girder.js';
+export { RideCoverSolver } from './covers.js';
 export { massProperties, principalAxes, type MassModel, type MassProperties, type PointMass } from './split.js';
 
 type Quat = [number, number, number, number];

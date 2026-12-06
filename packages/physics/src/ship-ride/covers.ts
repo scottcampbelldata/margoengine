@@ -22,7 +22,11 @@ export class RideCoverSolver implements Solver<Record<string, never>> {
   private readonly world: PhysicsWorld;
   private host?: SolverHost;
   private rows?: Region;
-  private ticks = 0;
+  /** The seconds it has run (f64), and its rig's world as a snapshot, as `stateRegions` last took it (u8). */
+  private clock?: Region;
+  private saved?: Region;
+  /** The seconds the rig stands at, to tell a restored world (whose clock went back) from one going on. */
+  private ran = 0;
 
   constructor(
     readonly id: string,
@@ -50,12 +54,34 @@ export class RideCoverSolver implements Solver<Record<string, never>> {
   init(host: SolverHost): void {
     this.host = host;
     this.rows = host.allocate(this.field.name, this.covers.covers.length * GIRDER_SEAM_WORDS * F64, 'f64', GIRDER_SEAM_LAYOUT);
+    this.clock = host.allocate(`${this.id}:clock`, F64, 'f64', 1);
+    const bytes = this.world.takeSnapshot().bytes;
+    this.saved = host.allocate(`${this.id}:rig`, bytes.length, 'u8', 1);
+    this.keep(bytes);
+  }
+
+  /** The rig's snapshot into its region (its length never changes: the rig's solvers and fields are fixed). */
+  private keep(bytes: Uint8Array): void {
+    if (bytes.length !== this.saved!.byteLength) throw new RangeError("The hatch covers' rig changed its state size.");
+    new Uint8Array(this.host!.memory.buffer, this.saved!.byteOffset, bytes.length).set(bytes);
+  }
+
+  /** After a restore (the clock is not the rig's), puts the rig back as the restored regions hold it. */
+  private sync(): Float64Array {
+    const clock = new Float64Array(this.host!.memory.buffer, this.clock!.byteOffset, 1);
+    if (clock[0] !== this.ran) {
+      this.world.restoreSnapshot(new Uint8Array(this.host!.memory.buffer, this.saved!.byteOffset, this.saved!.byteLength).slice());
+      this.ran = clock[0]!;
+    }
+    return clock;
   }
 
   step(_context: StepContext, dt: number): void {
-    // The covers' world runs at 60 Hz; the ride's steps are whole multiples or fractions of it, kept in step by count.
-    this.ticks += dt * 60;
-    this.world.advance(Math.round(this.ticks));
+    const clock = this.sync();
+    // The rig runs at 60 Hz whatever the world's rate: to the last of its steps at or before the world's time.
+    this.ran += dt;
+    clock[0] = this.ran;
+    this.world.advance(Math.floor(this.ran * 60 + 1e-6));
     const w = new Float64Array(this.host!.memory.buffer, this.rows!.byteOffset, this.covers.covers.length * GIRDER_SEAM_WORDS);
     this.covers.covers.forEach((_, n) => {
       const s = this.covers.read(n),
@@ -80,8 +106,15 @@ export class RideCoverSolver implements Solver<Record<string, never>> {
 
   importPorts(): void {}
 
+  /**
+   * Its rows, its clock and its rig's state. The rig's snapshot (2.4 MB of kernel columns) is taken here, when the world
+   * asks for its state (a snapshot or a hash), never on a step, and put back on the first step after a restore.
+   */
   stateRegions(): readonly Region[] {
-    return this.rows ? [this.rows] : [];
+    if (!this.rows) return [];
+    this.sync();
+    this.keep(this.world.takeSnapshot().bytes);
+    return [this.rows, this.clock!, this.saved!];
   }
 
   extraState(): readonly Region[] {
