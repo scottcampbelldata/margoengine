@@ -112,6 +112,10 @@
       "types": "./dist/elevation.d.ts",
       "import": "./dist/elevation.js"
     },
+    "./route-lay": {
+      "types": "./dist/route-lay.d.ts",
+      "import": "./dist/route-lay.js"
+    },
     "./projection": {
       "types": "./dist/projection.d.ts",
       "import": "./dist/projection.js"
