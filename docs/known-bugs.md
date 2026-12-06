@@ -6,6 +6,37 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-06: the white-water light check held thin whitecaps to a deep foam layer's brightness (KB-WATER-WHITECAPDEEP1, water)
+
+- **Repro:** `node packages/water/test/whitewater-light.browser.mjs` stopped at "dense whitecap foam's brightest
+  twentieth is 0.674 L, under 0.78 L" from bad8c9a5a (2026-11-30, KB-SEA13-SLABS1) on. A bisect between 73b9cbb53
+  (passes) and 6bcc2bd6b, limited to the water, environment, core, shared, post, terrain, materials, math and
+  webgl2-compat packages, gave bad8c9a5a as the first bad commit; its parent b28a706b2 passes at 0.849 L.
+- **Cause:** the check, not the light or the foam. The test lights everything with a uniform HDR sky of radiance L
+  (no sky package, so KB-SKY-TURBIDLEVEL1, b9d0a8689, is not involved), and the light did not move: the surf foam's
+  brightest twentieth reads 0.856 L at b28a706b2, at bad8c9a5a and at 6bcc2bd6b alike. bad8c9a5a deliberately stopped
+  drawing every dense whitecap as a deep layer (optical depth 8, reflectance about 0.85) and made a whitecap a
+  Kubelka-Munk layer as thick as its foam patch is deep (`seaFoamLayer`, `WHITECAP_TAU` 0.21), as measured whitecaps
+  are thin layers over dark water: fresh dense foam about 0.55 in the visible (Whitlock, Bartlett and Gurganus 1982,
+  "Sea foam reflectance and influence on optimum wavelength for remote sensing of ocean aerosols", Geophys. Res. Lett.
+  9(6), 719-722), about 0.4 on average in the visible, falling into the near infrared (Frouin, Schwindling and
+  Deschamps 1996, "Spectral reflectance of sea foam in the visible and near-infrared", J. Geophys. Res. 101(C6),
+  14361-14371; Dierssen 2019, "Hyperspectral measurements, parameterizations, and atmospheric correction of whitecaps
+  and foam from visible to shortwave infrared for ocean color remote sensing", Front. Earth Sci. 7:14), and 0.22 as an
+  area-averaged effective value (Koepke 1984). Only an optically deep layer reaches Kokhanovsky's 0.84 to 0.87
+  (Kokhanovsky 2004, "Spectral reflectance of whitecaps", J. Geophys. Res. 109, C05021). The test's 0.78 L bar is a
+  deep layer's, and it sat on the whitecaps, which are no longer one; their brightest twentieth is now 0.674 L (mean
+  0.36 L, max 0.78 L, variation 0.53), above the measured fresh whitecap.
+- **Fix:** Scott's ruling (2026-12-06, "Bar on surf"): the 0.78 L bar is unchanged and is checked on the surf foam, a
+  deep layer (optical depth 8 at full foam), with Bloom's neutral display transform undone as on the open sea, never
+  past L; whitecaps are held to measured fresh whitecap reflectance, at least 0.4 L at their brightest twentieth, never
+  past L, still varying lump to hollow (variation at least 0.04). No engine change.
+- **Regression:** `packages/water/test/whitewater-light.browser.mjs` (RTX A6000, WebGPU): passes on main (whitecaps
+  0.674 L, surf 0.856 L, surf max 0.870 L); fails on a deep-foam albedo planted at 0.70 ("dense surf foam's brightest
+  twentieth is 0.700 L, under 0.78 L"), on whitecap light planted at twice its value ("dense whitecap foam returns
+  1.563 L, more than the sky gives"), and at a7a422029, before KB-WATER-WHITEWATERLIGHT1 (whitecaps one flat tone,
+  variation 0.0029; surf black).
+
 ### Fixed 2026-12-06: contact intent ignored its face set, sampled a part where it was dropped, and the terrain region missed it (KB-CONTACT-INTENT-REST1, gltf/shared)
 
 - **Repro:** `node --test packages/gltf/test/mesh-contacts.test.js`. A block whose `margo:contactFaces` (exported as

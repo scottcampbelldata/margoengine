@@ -5,12 +5,18 @@
 // HDR sky of radiance L, with no sun and no ambient, on WebGPU or (MARGO_COMPAT=1) the WebGL2 compatibility layer. The
 // water's own foam buffer says which pixels are dense foam, and the foam's radiance is backed out of each such pixel's
 // colour: F = (pixel - (1 - foam) W) / foam, W being the open water's radiance.
-// (a) Whitecaps on an open sea, drawn with no post effect, so the display transform can be undone: dense foam returns
-//     up to Kokhanovsky's deep-layer reflectance, so its brightest twentieth reaches 0.78 L (the flat sheet held 0.72 L
-//     everywhere), never more than L, and it varies from lump to hollow (coefficient of variation at least 0.04; the
-//     flat sheet's was quantisation, under 0.01).
-// (b) Surf on a 1:50 beach with no whitecaps and no wind: its foam is lit by the sky, many times brighter than the dark
-//     water round it (it was black: no ambient, no sun, no sky).
+// (a) Whitecaps on an open sea, drawn with no post effect, so the display transform can be undone. A whitecap is a thin
+//     bubble layer over dark water (KB-SEA13-SLABS1), so it is held to measured whitecap reflectance, not a deep
+//     layer's: fresh whitecaps reflect about 0.4 in the visible (Frouin, Schwindling and Deschamps 1996; Dierssen 2019)
+//     to 0.55 (Whitlock, Bartlett and Gurganus 1982), so its brightest twentieth reaches at least 0.4 L, never more
+//     than L, and it varies from lump to hollow (coefficient of variation at least 0.04; the flat sheet's was
+//     quantisation, under 0.01).
+// (b) Surf on a 1:50 beach with no whitecaps and no wind: surf foam is a deep layer (optical depth 8 at full foam), lit
+//     by the sky, many times brighter than the dark water round it (it was black: no ambient, no sun, no sky). Bloom at
+//     exposure 0 and strength 0 presents it through the same neutral transform, undone here too. A deep layer returns
+//     up to Kokhanovsky's deep-layer reflectance (0.84 to 0.87), so its brightest twentieth reaches 0.78 L (the flat
+//     sheet held 0.72 L everywhere), never more than L. Until KB-WATER-WHITECAPDEEP1 this 0.78 L bar was put on the
+//     whitecaps of (a), drawn as deep foam until KB-SEA13-SLABS1 made them thin layers (Scott, 2026-12-06, "Bar on surf").
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { openBrowser } from '../../../scripts/browser.js';
@@ -209,7 +215,7 @@ try {
     };
   };
   const a = foamRadiance(samples(result.sea, seaPixels, undoNeutral)),
-    b = foamRadiance(samples(beach.foam, beachPixels));
+    b = foamRadiance(samples(beach.foam, beachPixels, undoNeutral));
   console.log(
     `whitewater light${compat ? ' (WebGL2 layer)' : ''}: sea ${JSON.stringify(a, (k, v) => (typeof v === 'number' ? +v.toFixed(4) : v))}; surf ${JSON.stringify(b, (k, v) => (typeof v === 'number' ? +v.toFixed(4) : v))}`,
   );
@@ -218,19 +224,21 @@ try {
     b.count >= 100 && b.openCount >= 100,
     `the surf shows ${b.count} dense foam and ${b.openCount} open pixels`,
   );
-  // (a) A deep bubble layer under a sky of radiance L: up to about 0.86 L, never past L.
+  // (a) A whitecap is a thin layer: at least fresh whitecaps' measured 0.4, never past L.
   assert.ok(
-    a.p95 >= 0.78 * L,
-    `dense whitecap foam's brightest twentieth is ${(a.p95 / L).toFixed(3)} L, under 0.78 L`,
+    a.p95 >= 0.4 * L,
+    `dense whitecap foam's brightest twentieth is ${(a.p95 / L).toFixed(3)} L, under measured fresh whitecaps' 0.4 L`,
   );
   assert.ok(a.max <= 1.0 * L, `dense whitecap foam returns ${(a.max / L).toFixed(3)} L, more than the sky gives`);
   // Lumps and hollows: not one flat grey.
   assert.ok(a.variation >= 0.04, `dense whitecap foam is one flat tone (variation ${a.variation.toFixed(4)})`);
-  // (b) Surf foam with no whitecaps takes the sky's light.
+  // (b) Surf foam with no whitecaps takes the sky's light, and as a deep bubble layer returns up to about 0.86 L.
   assert.ok(
     b.mean >= 5 * Math.max(b.water, 0.002),
     `surf foam ${b.mean.toFixed(4)} against water ${b.water.toFixed(4)}`,
   );
+  assert.ok(b.p95 >= 0.78 * L, `dense surf foam's brightest twentieth is ${(b.p95 / L).toFixed(3)} L, under 0.78 L`);
+  assert.ok(b.max <= 1.0 * L, `dense surf foam returns ${(b.max / L).toFixed(3)} L, more than the sky gives`);
   assert.ok(b.variation >= 0.04, `dense surf foam is one flat tone (variation ${b.variation.toFixed(4)})`);
 } finally {
   await closeAll({ browser });

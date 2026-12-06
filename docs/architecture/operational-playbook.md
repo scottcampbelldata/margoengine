@@ -580,6 +580,9 @@ sky of radiance L, dense whitecap foam went from one tone at 0.725 L to
 from black to 0.36 (packages/water/test/whitewater-light.browser.mjs,
 RTX A6000, WebGPU and the WebGL2 layer). See the
 [clean-room research](../clean-room.md#white-water-as-a-lit-bubble-layer-2026-11-26-kb-water-whitewaterlight1).
+Since KB-SEA13-SLABS1 (2026-11-30) whitecaps are thin layers, so the deep-layer bar of 0.78 L is checked on the
+surf foam (0.856 L) and whitecaps on measured fresh whitecap reflectance, at least 0.4 L (now 0.674 L); Scott,
+2026-12-06, "Bar on surf" (KB-WATER-WHITECAPDEEP1).
 
 ### Section 5 evidence: near sea detail and the reactive mask (2026-11-26)
 Water's shading normal gains five gravity-capillary octaves (25 cm to 1.8 cm)

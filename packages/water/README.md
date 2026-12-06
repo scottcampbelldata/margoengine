@@ -306,8 +306,10 @@ At 0 both draw exactly as before. Every value `Water` refuses, at construction o
 code `unsupported` and a link to [errors#ocean](https://margoengine.com/errors#ocean) (`disposed` after `dispose()`).
 
 All foam (whitecaps, surf, shoreline and contact foam) is a bright layer of bubbles lit from above by the sky and the
-sun, so it reads at night and under an overcast sky as well as in sun. Dense foam returns up to about 0.85 of the light
-on it, as a deep bubble layer does (Kokhanovsky 2004); thin foam is greyer, the dark water showing through. Its surface
+sun, so it reads at night and under an overcast sky as well as in sun. Dense surf, shoreline and contact foam returns up
+to about 0.85 of the light on it, as a deep bubble layer does (Kokhanovsky 2004); a whitecap is a thinner layer over the
+dark water, about 0.4 to 0.55 when fresh as measured whitecaps are (Whitlock et al. 1982, Dierssen 2019), greyer as it
+ages, and thin foam of any kind is greyer, the dark water showing through. Its surface
 has the lumps and hollows of a broken bore, about 0.5 and 0.2 m across: lumps facing the sky and the sun are brighter
 and hollows see less of the sky. The relief averages out with distance.
 
