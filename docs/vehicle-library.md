@@ -126,14 +126,18 @@ using no film files (`tests/no-film-imports.test.js`).
    passing certification, placed by `loadTrain` and `loadShip`.
    (3b) Imperfections (Scott, 2026-12-06: every library asset has imperfections and must not look too clean, regular
    or identical), built in the generator's shared base, its gate applying to every library asset (converted, cleaned
-   or generated). The bar (Scott, 2026-12-06) is YouTube: it passes on screen, at YouTube viewing distance and
-   framing, without viewers calling it CG; not artist-perfect. Kept lean:
+   or generated). The bar (Scott, 2026-12-06) is the top 10% of YouTube: on par with the CG of history and disaster
+   channels with a million or more subscribers, at YouTube viewing distance and framing, stopping where returns
+   diminish (where a viewer at that framing can no longer tell the difference); not artist-perfect. Hero close-ups
+   (bogies, couplers, handrails, rivets under 3 m) get the full scanned detail; distant LODs carry no more than
+   viewers can see. Kept lean:
    - Physically placed wear, seeded by asset id plus livery, no hand placement: the solver decides where from physical
      causes (sun exposure, water runoff over the actual geometry in the spirit of Dorsey et al. 1996, accessibility,
      touch and step zones, wheel spray, soot downwind of stacks); real CC0 scanned textures (ambientCG, Poly Haven:
      rust, paint chips, grime) decide what it looks like. No pure-noise grime.
    - How much wear comes from a small preset table per class (era, maintenance level), not statistical calibration
-     against reference photos; Scott's eye on real frames of the first asset of each class sets the presets.
+     against reference photos. The presets are tuned until the class's frames hold up side by side with those
+     channels' CG at the same framing; Scott's eye on real frames of the first asset of each class signs them off.
    - Service history is only a few seeded patched or replaced panels (mismatched paint), not a history model.
    - Seeded per-instance variation, so no two instances in a consist or fleet match.
    - Reuse first: `physics/ageing`, `materials` layered and soot, `post/decals` and `post/material-decals`; extend
