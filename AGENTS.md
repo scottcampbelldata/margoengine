@@ -321,3 +321,4 @@ Every physical object and instance in every frame has model-authored boundaries 
 ## Reusable assets (Scott, 2026-12-05)
 
 Every asset (trains, buildings, boats, vehicles, props, sets) is built so it can be reused in any video. Every rule that makes it sit correctly lives in the engine, so every asset gets it automatically. Assets store contact intent (mode, receiver, moving-part joints); the engine derives contact points at placement and checks them; assets are exported only through the Margo Blender add-on, whose export runs the engine's own contact check as a fail-closed gate. The full guide and the rules learned on Last Train are in `docs/asset-authoring.md`; read it before building or briefing any asset.
+Vehicles are built once and reused: one `load*` runtime per vehicle class, a film gives only a route and a schedule, and the work list is `docs/vehicle-library.md`.
