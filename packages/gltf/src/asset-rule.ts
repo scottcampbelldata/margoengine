@@ -49,6 +49,21 @@ export const ASSET_ALLOWED_TAGS: readonly string[] = Object.freeze([
   'margo:option',
   'margo:stretch',
   'margo:shift',
+  'margo:compartment',
+  'margo:permeability',
+  'margo:opening',
+  'margo:collapse',
+  'margo:discharge',
+  'margo:damage',
+  'margo:fracture',
+  'margo:fracturePattern',
+  'margo:fractureMaterial',
+  'margo:bondStrength',
+  'margo:breakLine',
+  'margo:crumple',
+  'margo:detach',
+  'margo:detachFace',
+  'margo:swap',
 ]);
 /** The tags a library asset must not hold, each with the finding code it raises (FORMAT.md, as above). */
 export const ASSET_FORBIDDEN_TAGS: Readonly<Record<string, AssetRuleCode>> = Object.freeze({

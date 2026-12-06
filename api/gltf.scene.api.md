@@ -5,6 +5,39 @@
 ```ts
 import { EngineKernel, Geometry, Mesh } from "@margoengine/core";
 import { GeometryBuffers } from "@margoengine/core/extension";
+import { BreakableBodyOptions } from "@margoengine/physics/breakable";
+import { CrushGroundPatch, CrushMaterial } from "@margoengine/physics/crush";
+import { RideCompartment, RideDamage, RideOpening } from "@margoengine/physics/ship-ride";
+import { StructuralConnection, StructuralElement, StructuralMaterial } from "@margoengine/physics/structure";
+
+export class AssetDamage {
+    constructor(models: readonly DamageModel[]);
+    intents(): string[];
+    ship(): {
+        compartments: RideCompartment[];
+        openings: RideOpening[];
+    };
+    fractures(): DamageFracture[];
+    crumples(): DamageCrumple[];
+    crushPatches(body: number, relativeTo?: string): CrushGroundPatch[];
+    detachable(): DamageDetach[];
+    structure(materials: Readonly<Record<string, StructuralMaterial>>, fixedParents?: boolean): {
+        elements: StructuralElement[];
+        connections: StructuralConnection[];
+        names: string[];
+    };
+    fire(damage: readonly RideDamage[]): DamageFired[];
+    apply(damage: readonly {
+        readonly what: string;
+    }[]): string[];
+    linePlane(l: Placed, inv: ArrayLike<number>): {
+        centre: Vec3;
+        normal: Vec3;
+        axis: Vec3;
+        width: number;
+        height: number;
+    };
+}
 
 export class AssetVariants {
     constructor(models: readonly VariantModel[]);
@@ -55,6 +88,47 @@ export interface CoreSceneBuffers extends SceneBufferBase {
     readonly stride: 24;
     readonly geometry: Geometry;
     readonly instance: GeometryBuffers['instance'];
+}
+
+export interface DamageCrumple {
+    readonly name: string;
+    readonly anchor: Vec3;
+    readonly normal: Vec3;
+    readonly material: CrushMaterial;
+}
+
+export interface DamageDetach {
+    readonly name: string;
+    readonly parent: string;
+    readonly material: string;
+    readonly damage: string | null;
+    readonly point: Vec3;
+    readonly normal: Vec3;
+    readonly size: readonly [number, number];
+}
+
+export interface DamageFired {
+    readonly what: string;
+    readonly time: number;
+    readonly kind: 'opening' | 'fracture' | 'detach' | 'swap';
+    readonly name: string;
+    readonly point: Vec3;
+}
+
+export interface DamageFracture {
+    readonly name: string;
+    readonly damage: string | null;
+    readonly position: Vec3;
+    readonly rotation: Quat;
+    readonly options: BreakableBodyOptions;
+}
+
+export interface DamageModel {
+    readonly nodes: readonly Mesh[];
+    readonly asset?: {
+        readonly doc?: unknown;
+        accessor?(id: unknown, type?: string): ArrayLike<number>;
+    };
 }
 
 export interface IntentSource {
@@ -281,10 +355,27 @@ export function nodeOrigin(instance: EngineKernel, node: Mesh): [number, number,
 
 // Not exported from this entry, but used by the exports above:
 
+type Json = Record<string, unknown>;
+
+interface Placed {
+    readonly node: Json;
+    readonly name: string;
+    readonly index: number;
+    readonly world: Float64Array;
+    readonly model: DamageModel;
+    readonly nodes: readonly Json[];
+    readonly parentOf: (i: number) => number | undefined;
+    readonly worldOf: (i: number) => Float64Array;
+}
+
+type Quat = [number, number, number, number];
+
 interface SceneBufferBase extends Pick<GeometryBuffers, 'vertex' | 'index'> {
     readonly node: Mesh;
     readonly matrix: Float32Array;
     readonly count: number;
     readonly indexFormat: 'uint32';
 }
+
+type Vec3 = [number, number, number];
 ```

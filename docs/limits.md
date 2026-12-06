@@ -1602,6 +1602,20 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
   her (`splitHull`, next). A girder-bound opening opens when the edge nearest it breaks; one ship a ride may have them.
   Making a capacity takes seconds (KB-GIRDER-CAPACITYTIME1).
 
+## Damage intent (`AssetDamage` in `@margoengine/gltf/scene`, 2026-12-06)
+
+- An opening is a rectangle: the bounding rectangle of its plane in the plane, so a round or ragged breach is taken at its
+  bounding box's area. Its height runs along the model's up laid into the plane; a level opening takes its longer side.
+- A breakable part broken into cells must be convex (the breakable solver's `geometry`); a concave part is given as
+  pre-cut pieces (`"pieces"`), each piece taken as its convex hull. A break line is honoured by mirrored Voronoi sites,
+  so cells are a grid on each side of the line; at most 256 sites in all.
+- `fire` lists what a damage strikes; the size of the blow (a breakable part's impulse, a lifeboat torn off) is the
+  event's, given by the caller, never the asset's. A detachable part fails by its join's load in `StructureSolver`; there
+  is no timed release.
+- Crush patches are in the model's frame, or one object's with `relativeTo`: the body's frame must be that one.
+- `STRUCTURAL_MATERIALS` holds no plain structural steel: a join of steel names a material the caller supplies.
+- The tags are read here first; FORMAT.md and the add-on's panels follow (the laptop lane).
+
 ## Families and variants (`AssetVariants` in `@margoengine/gltf/scene`, 2026-12-06)
 
 - A stretch scales one object along one local axis about its origin: a section with details on its sides (windows, doors)

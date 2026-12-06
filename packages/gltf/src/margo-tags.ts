@@ -56,6 +56,21 @@ const bodies = new Set(['static', 'dynamic', 'kinematic']),
     'margo:option',
     'margo:stretch',
     'margo:shift',
+    'margo:compartment',
+    'margo:permeability',
+    'margo:opening',
+    'margo:collapse',
+    'margo:discharge',
+    'margo:damage',
+    'margo:fracture',
+    'margo:fracturePattern',
+    'margo:fractureMaterial',
+    'margo:bondStrength',
+    'margo:breakLine',
+    'margo:crumple',
+    'margo:detach',
+    'margo:detachFace',
+    'margo:swap',
     'margo:surface',
     'margo:contactSurface',
     'margo:treads',
@@ -466,7 +481,9 @@ export function resolveMargoTags(
       if (Object.keys(physicsData).length) extensions.KHR_physics_rigid_bodies = physicsData;
     } else
       for (const key of ['margo:mass', 'margo:density', 'margo:friction', 'margo:restitution', 'margo:size'])
-        if (props[key] !== undefined) bad(key, 'on an object with margo:collider or margo:body');
+        // A breakable part (margo:fracture) is a body of the breakable world, which reads its density (AssetDamage).
+        if (props[key] !== undefined && !(key === 'margo:density' && props['margo:fracture'] !== undefined))
+          bad(key, 'on an object with margo:collider or margo:body, or margo:density on a breakable part (margo:fracture)');
     // Lights: the object's node carries it, pointing down its -Z (Blender's -Z of the object, after Y-up).
     const light = text('margo:light', lights);
     if (light) {

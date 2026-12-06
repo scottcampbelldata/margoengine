@@ -397,6 +397,52 @@ family.select({ preset: 'Series B (1931)', length: 3 }); // the same coach, 3 m 
 engine.start();
 ```
 
+### Damage intent: `AssetDamage`
+
+An asset declares where and how it can be damaged; the engine's solvers do the damage, and a schedule's `damage` names
+the intent, its time and its cause. The asset never holds an event's size or time. Its objects carry the tags:
+
+- `margo:compartment` `"name"` on a closed mesh, a watertight space, with `margo:permeability` (0 to 1, default 0.95);
+- `margo:opening` `["from", "to"]` on a plane whose face points from compartment `from` into another or `"outside"`,
+  with `margo:damage` (the intent that opens it; without one it is open from the start), `margo:collapse` (the head
+  of water, m, at which it gives way: a hatch cover) and `margo:discharge`;
+- `margo:fracture`, a cell count from 2 to 256, or `"pieces"` when its child meshes are the artist's pre-cut pieces,
+  with `margo:fracturePattern`, `margo:fractureMaterial` (a measured material, the energy test) or
+  `margo:bondStrength` (N s, the impulse test), `margo:density` and `margo:damage`;
+- `margo:breakLine` `true` on a plane under a breakable part: its cells part along the plane;
+- `margo:crumple` `[stiffness N/m, yield force N, stroke m]` (and hardening N/m) on a plane facing outward;
+- `margo:detach` `"material"` on a part joined to its parent, with a `margo:detachFace` `true` plane under it facing
+  from the parent into the part, and `margo:damage`;
+- `margo:swap` `["damage", "intact" | "damaged"]` on a part shown only before, or only after, a damage.
+
+`new AssetDamage(models)` from `@margoengine/gltf/scene` reads them, in the model's frame, into the inputs of each
+solver: `ship()` gives the `compartments` and `openings` `ShipRide` floods (progressive flooding, Ruponen 2007; the
+NTSB found collapsed hatch covers flooded the Edmund Fitzgerald's hold, NTSB-MAR-78-3), `fractures()` each breakable
+part's position, rotation and `BreakableBody` options (a break line's sites come in pairs mirrored across it, so the
+face between each pair's cells is the plane; Mueller, Chentanez and Kim 2013), `crushPatches(body)` the crush solver's
+ground patches, and `structure(materials)` the `StructureSolver` elements and connections of the detachable parts.
+`fire(schedule.damage(t))` lists what each damage fires and where (give a breakable part to `breakAt` with the event's
+own impulse), and `apply(schedule.damage(t))` swaps the pre-damaged parts in, from the intact asset each call. A damage
+the asset does not declare throws `RangeError` naming those it does; a tag it cannot read throws `TypeError` naming the
+object. Compartments, openings, break lines and faces are data, never picture: their objects are hidden.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { AssetDamage } from 'margoengine/gltf/scene';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
+// A made-up 60 m barge: a hold with a breach the torpedo opens, two vents and a hatch cover, a mast with a break line,
+// a deckhouse in two pieces, a bow crumple zone, a lifeboat on the deck and a hull plate with a dented double.
+const barge = await loadGLTF(engine, '/made-up-hull.gltf');
+const damage = new AssetDamage([barge]);
+const { compartments, openings } = damage.ship(); // spread into a ShipRide ship: { model, draft, schedule, ...damage.ship() }
+console.log(compartments.map((c) => c.name), openings.map((o) => `${o.name}: ${o.from} to ${o.to}`));
+console.log(damage.fire([{ what: 'torpedo', time: 2 }]).map((f) => `${f.kind} ${f.name}`)); // opening Breach, detach Lifeboat, ...
+damage.apply([{ what: 'torpedo' }]); // the dented plate in, the intact one out
+engine.start();
+```
+
 ### Level-of-detail groups by distance: `lodSwitch`
 
 `lodSwitch(engine, models, { distances })` from `@margoengine/gltf/scene` switches the nodes named `<base>_lod0`,

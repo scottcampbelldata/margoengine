@@ -518,4 +518,6 @@ export class NodeRig {
 export { JointRig, JointActuator, ShipJoints, jointIntents } from './joints.js';
 export { AssetVariants } from './variants.js';
 export type { VariantDeclaration, VariantSelection, VariantConfiguration, VariantModel } from './variants.js';
+export { AssetDamage } from './damage.js';
+export type { DamageModel, DamageFracture, DamageCrumple, DamageDetach, DamageFired } from './damage.js';
 export type { JointModel, JointTravel, JointPhysicsOptions, JointEvent, JointActuatorOptions, ScheduleIntentEvent, IntentState, IntentSource, ShipJointSource, ShipJointsOptions } from './joints.js';

@@ -93,6 +93,13 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
 5. Damage intent in the asset format, with the solvers that drive it: break lines and fracture pieces, crumple
    zones, flood compartments, detachable parts. It is declared in FORMAT.md, exported by the add-on and checked by the
    gate.
+   Status (2026-12-06, reading side and solvers): `@margoengine/gltf/scene` `AssetDamage` reads `margo:compartment`,
+   `margo:opening` (with `margo:damage`, `margo:collapse`), `margo:fracture` (cells or pre-cut pieces, with break lines),
+   `margo:crumple`, `margo:detach` and `margo:swap` into the inputs of `ShipRide` (its `compartments` and `openings`,
+   which a schedule `damage` opens), `BreakableBody`, the crush solver's ground patches and `StructureSolver`, and swaps
+   the pre-damaged parts in; tested by feeding a real ShipRide, StructureSolver and BreakableWorld
+   (`tests/asset-damage.test.js`). Open: the tags in FORMAT.md and the add-on's panels (the laptop lane), splitting the
+   hull at a girder break (`splitHull`, the ship-split lane), and steel among `STRUCTURAL_MATERIALS` (a caller adds its own).
 6. Trains: `loadTrain` in `@margoengine/cinematic/rail`. The Last Train consist is converted and becomes the first
    library vehicle, giving the same numbers and frames as the film code it replaces.
 7. Ships and boats: `loadShip`, on `physics/ship`, `seakeeping`, `buoyancy`, `ship-waves`, `hull-girder` and flood
@@ -120,7 +127,7 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
 | Item | On main | Gap |
 | --- | --- | --- |
 | 4 Route, schedule, state | `physics/schedule` (2026-12-06): `railRoute`, `pathRoute`, `seaLane`, `networkRoute` (road graphs, GeoJSON and OSM through `@margoengine/road/geojson`, with each road's speed limit); the `margo-schedule` file (`readSchedule`, `MARGO_SCHEDULE_SCHEMA`, `fromRailSchedule`); the one state (`Schedule.state`, `intent`, `events`, `actions`, `damage`; `shipState` for a ship); `ShipRide` ships take `route` (steerTrack) and `schedule` (telegraph). Also `@margoengine/splines`, `@margoengine/road` graphs, `importGeoJSON`, `importOSM`, `RoadDriver`; `physics/rail` `RailTrack`, `RailRun`, `RailTimetable` | no flight path (built with aircraft); road limits (OSM `maxspeed`, GeoJSON properties) are checked against a schedule but conditional and per-class limits are not read; `RailSolver` and `cinematic/rail` do not yet take a `Schedule`'s events (doors) |
-| 5 Damage | `fracture`/`breakable`, `structure`, `explosions`, `crush`, `hull-girder`, `crater` | no damage tags in margo-tags or FORMAT.md, no pre-damaged swap |
+| 5 Damage | `fracture`/`breakable`, `structure`, `explosions`, `crush`, `hull-girder`, `crater`; `gltf/scene` `AssetDamage` reads the damage tags into their inputs and swaps pre-damaged parts (2026-12-06) | the tags are not yet in FORMAT.md or the add-on; explosions and craters take no asset tags |
 | 6 Trains | `cinematic/rail` `RailConsist`, `RailVehiclePose`; `physics/rail` `RailSolver` | the two rail states are not linked (one source of truth: `RailSolver` must be the authority `cinematic/rail` poses from); no glTF nodes, doors, interiors or riders |
 | 7 Ships | `physics/ship` `ShipSolver`, MMG, `ship-ride` `ShipRide` + `readHull`, `seakeeping` `Flooding` + `splitHull`, `hull-girder` | `ShipRide` floods, lists and sinks through the hull solver's `Flooding` (compartments and openings in the model's frame, openings bound to schedule `damage`; `condition` and `shipState`'s `ship`, 2026-12-06); her `girder` (`HullGirderSolver`) is loaded by her weight, the sea and her floodwater and breaks once, opening girder-bound openings; not yet split into pieces at the break (`splitHull`) |
 | 8 Road vehicles | `physics/vehicles` `Vehicle`, tyres, `Drivetrain`, `TrackedVehicle`; `terramechanics`; `crush`; `road/driving` `addRoadVehicle` | no trailers, crush not coupled to `Vehicle`, a single box chassis, no traffic |

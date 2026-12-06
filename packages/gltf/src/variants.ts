@@ -20,8 +20,7 @@
 // Every pose is a function of the selection alone, from the file's rest pose.
 import type { Mesh } from '@margoengine/core';
 
-type Json = Record<string, unknown>;
-const record = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+import { record, nodeTag as tag, type Json } from './node-tags.js';
 
 /** The scene-level declaration, the default scene's (or the document's) `extras['margo:variants']`. */
 export interface VariantDeclaration {
@@ -57,13 +56,6 @@ interface Part {
   readonly translation: readonly [number, number, number];
   readonly scale: readonly [number, number, number];
 }
-
-const tag = (node: Json, key: string): unknown => {
-  const extras = record(node.extras) ? node.extras : {};
-  if (key in extras) return extras[key];
-  const margo = record(extras.margo) ? extras.margo : {};
-  return record(margo.properties) ? margo.properties[key] : undefined;
-};
 
 /**
  * One loaded asset's declared variants, applied by selection: `select(selection or preset name)` shows the parts of each
