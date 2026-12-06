@@ -1,5 +1,5 @@
 // Damage intent as data: a made-up 60 m barge (fixtures/made-up-hull.gltf) declares a hold, a breach and two vents, a
-// hatch cover that gives way under 2.5 m of water, a mast that breaks along a line, a deckhouse in two pre-cut pieces, a
+// hatch cover that gives way under 2.5 m of water, a steel hatch cover whose own plate decides when it gives way, a mast that breaks along a line, a deckhouse in two pre-cut pieces, a
 // bow crumple zone, a lifeboat joined to the deck and a hull plate with a dented double. The reader gives each in the
 // shape of the solver that takes it; nothing here is film code, and the asset holds no event's size or time.
 import test from 'node:test';
@@ -140,6 +140,43 @@ test('a schedule fires what the asset declares, in time order, and nothing else'
   assert.throws(() => damage.fire([{ what: 'iceberg', time: 1 }]), /"iceberg" is not declared/);
 });
 
+test('a steel hatch cover comes out in HatchCoverSolver terms, and its opening stays shut in ShipRide', () => {
+  const damage = new AssetDamage([load()]),
+    steel = { density: 7850, youngs: 210e9, yield: 246e6 };
+  const [c, ...rest] = damage.hatchCovers({ shipGradeA: steel });
+  assert.equal(rest.length, 0);
+  assert.equal(c.name, 'Hatch_2_cover');
+  assert.equal(c.index, 0);
+  assert.equal(c.opening.name, 'Hatch_2');
+  // 2.3 by 4.2 m over a 2 by 4 m opening: its span across the short side, bearing on the 0.15 m overlap up to 3 in.
+  near([c.cover.length, c.cover.width, c.cover.opening, c.cover.bearing, c.cover.plate], [2.3, 4.2, 2, 0.0762, 0.008]);
+  assert.deepEqual(c.cover.stiffener, { height: 0.12, thickness: 0.01, spacing: 0.6 });
+  assert.equal(c.cover.edges, 'resting');
+  assert.equal(c.cover.segments, 4);
+  assert.equal(c.cover.material, steel);
+  near(c.centre, [-5, 1.9, 0.5]);
+  near(c.span.map(Math.abs), [1, 0, 0]);
+  near(cross(c.span, [0, 1, 0]), c.along, 1e-9);
+  // ShipRide would take an opening with no damage or head as open from the start: the cover's steel opens it instead.
+  const names = damage.ship().openings.map((o) => o.name);
+  assert.ok(names.includes('Hatch_1') && !names.includes('Hatch_2'));
+  assert.throws(() => damage.hatchCovers({}), /hatchCovers: 'Hatch_2_cover' is of 'shipGradeA', which materials does not hold/);
+  const broken = (edit) => {
+    const doc = fixture();
+    edit(doc.nodes.find((n) => n.name === 'Hatch_2_cover').extras['margo:hatchCover'], doc);
+    return () => new AssetDamage([load(doc)]);
+  };
+  assert.throws(broken((t) => (t.thickness = 1)), /Object 'Hatch_2_cover': 'margo:hatchCover' must be an object of .*'thickness' is not one/);
+  assert.throws(broken((t) => (t.opening = 'Hatch_9')), /an opening the asset declares \('Hatch_9' is not one\)/);
+  assert.throws(broken((t) => (t.opening = 'Breach')), /over a level opening \('Breach' is not level\)/);
+  assert.throws(broken((t) => (t.plate = 0)), /plate: its thickness above 0 m/);
+  assert.throws(broken((t) => (t.segments = 3)), /segments: an even count, 2 or more/);
+  assert.throws(broken((t) => (t.stiffener = [0.1, 0.01])), /stiffener: \[height, thickness, spacing\]/);
+  assert.throws(broken((t) => (t.edges = 'welded')), /edges: 'resting', 'clamped' or 'fixed'/);
+  assert.throws(broken((t, d) => (d.nodes.find((n) => n.name === 'Hatch_2_cover').translation = [0, 0, 1])), /over all of its opening 'Hatch_2', past its edges/);
+  assert.throws(broken((t, d) => (d.nodes.find((n) => n.name === 'Hatch_2_cover').extras['margo:damage'] = 'torpedo')), /on an opening, a breakable part or a detachable part/);
+});
+
 test('tags the reader cannot use are refused, naming the object', () => {
   const broken = (edit) => {
     const doc = fixture();
@@ -175,6 +212,7 @@ test('after loading resolves the flat tags (GLTFAsset.decode), the reader finds 
   assert.deepEqual(loaded.intents(), flat.intents());
   assert.deepEqual(loaded.crumples(), flat.crumples());
   assert.deepEqual(loaded.detachable(), flat.detachable());
+  assert.deepEqual(loaded.hatchCovers({ shipGradeA: {} }), flat.hatchCovers({ shipGradeA: {} }));
 });
 
 test('the library asset rule accepts the damage tags', () => {

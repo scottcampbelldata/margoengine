@@ -8,7 +8,7 @@ import { GeometryBuffers } from "@margoengine/core/extension";
 import { BreakableBodyOptions } from "@margoengine/physics/breakable";
 import { CrushGroundPatch, CrushMaterial } from "@margoengine/physics/crush";
 import { RideCompartment, RideDamage, RideOpening } from "@margoengine/physics/ship-ride";
-import { StructuralConnection, StructuralElement, StructuralMaterial } from "@margoengine/physics/structure";
+import { HatchCoverOptions, StructuralConnection, StructuralElement, StructuralMaterial } from "@margoengine/physics/structure";
 
 export class AssetDamage {
     constructor(models: readonly DamageModel[]);
@@ -17,6 +17,7 @@ export class AssetDamage {
         compartments: RideCompartment[];
         openings: RideOpening[];
     };
+    hatchCovers(materials: Readonly<Record<string, StructuralMaterial>>): DamageHatchCover[];
     fractures(): DamageFracture[];
     crumples(): DamageCrumple[];
     crushPatches(body: number, relativeTo?: string): CrushGroundPatch[];
@@ -354,6 +355,16 @@ export function nodeBounds(doc: BoundsDocument, name: string): {
 export function nodeOrigin(instance: EngineKernel, node: Mesh): [number, number, number];
 
 // Not exported from this entry, but used by the exports above:
+
+interface DamageHatchCover {
+    readonly name: string;
+    readonly opening: RideOpening;
+    readonly index: number;
+    readonly cover: HatchCoverOptions;
+    readonly centre: Vec3;
+    readonly span: Vec3;
+    readonly along: Vec3;
+}
 
 type Json = Record<string, unknown>;
 

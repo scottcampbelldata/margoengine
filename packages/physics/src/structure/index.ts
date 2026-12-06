@@ -129,6 +129,9 @@ export interface StructuralMaterial {
   readonly source: string;
 }
 
+const SHIP_STEEL_SOURCE = (grade: string): string =>
+  `IACS UR W11 Rev.9 (2017) Tables 6 and 7, grade ${grade}; means by the JCSS Probabilistic Model Code Part 3 (2001) Table A, u = -1.75, C = 20 MPa; shear 0.58 f_u; EN 1993-1-1 class 1 rotation`;
+
 /**
  * Materials with their sources. Mean values, not design values: a collapse needs what the material does, not what a code
  * lets it be designed for.
@@ -213,6 +216,121 @@ export const STRUCTURAL_MATERIALS = Object.freeze({
     damping: 0.02,
     source:
       'EN 10025-2 (S275 yield 275 MPa, tensile 430 MPa); EN 1993-1-1 plastic hinge rotation capacity of class 1 sections',
+  }),
+  /**
+   * Hull structural steels: the four normal-strength grades of IACS UR W11 (Rev.9, 2017, Table 6: yield at least 235 MPa,
+   * tensile 400 to 520 MPa) and its higher-strength AH32 (Table 7: 315 MPa, 440 to 570) and AH36 (355 MPa, 490 to 630),
+   * the grades ABS, DNV and the other IACS societies all certify. A, B, D and E differ only in their Charpy test
+   * temperature (+20, 0, -20 and -40 C), which this solver does not model: it has no brittle fracture of cold steel.
+   * Mean values, as this table holds: the JCSS Probabilistic Model Code, Part 3, "Static Properties of Structural Steel
+   * (Rolled Sections)" (2001), Table A, gives the mean yield as f_y,sp exp(-u v) - C, with v = 0.07, u from -1.5 to -2.0
+   * (-1.75 here) and C = 20 MPa from a mill test's rate down to static; the tensile mean is the specified minimum at the
+   * same -1.75 fractile of its own v = 0.04 (Table A). Shear strength 0.58 f_u (von Mises); the plastic hinge's 0.1 rad
+   * is EN 1993-1-1's class 1 section; E = 210 GPa (EN 1993-1-1 3.2.6; JCSS: the mean is the nominal).
+   */
+  shipGradeA: Object.freeze<StructuralMaterial>({
+    name: 'hull steel, IACS normal strength grade A',
+    density: 7850,
+    youngs: 210e9,
+    tensile: 429e6,
+    cohesion: 249e6,
+    friction: 0.4,
+    compressive: 429e6,
+    yield: 246e6,
+    rotationCapacity: 0.1,
+    damping: 0.02,
+    source: SHIP_STEEL_SOURCE('A: yield 235 MPa, tensile 400 to 520 MPa, no Charpy test up to 50 mm'),
+  }),
+  /** Grade B: grade A's strength, Charpy tested at 0 C (IACS UR W11 Table 6). */
+  shipGradeB: Object.freeze<StructuralMaterial>({
+    name: 'hull steel, IACS normal strength grade B',
+    density: 7850,
+    youngs: 210e9,
+    tensile: 429e6,
+    cohesion: 249e6,
+    friction: 0.4,
+    compressive: 429e6,
+    yield: 246e6,
+    rotationCapacity: 0.1,
+    damping: 0.02,
+    source: SHIP_STEEL_SOURCE('B: yield 235 MPa, tensile 400 to 520 MPa, Charpy 27 J at 0 C'),
+  }),
+  /** Grade D: grade A's strength, Charpy tested at -20 C (IACS UR W11 Table 6). */
+  shipGradeD: Object.freeze<StructuralMaterial>({
+    name: 'hull steel, IACS normal strength grade D',
+    density: 7850,
+    youngs: 210e9,
+    tensile: 429e6,
+    cohesion: 249e6,
+    friction: 0.4,
+    compressive: 429e6,
+    yield: 246e6,
+    rotationCapacity: 0.1,
+    damping: 0.02,
+    source: SHIP_STEEL_SOURCE('D: yield 235 MPa, tensile 400 to 520 MPa, Charpy 27 J at -20 C'),
+  }),
+  /** Grade E: grade A's strength, Charpy tested at -40 C (IACS UR W11 Table 6). */
+  shipGradeE: Object.freeze<StructuralMaterial>({
+    name: 'hull steel, IACS normal strength grade E',
+    density: 7850,
+    youngs: 210e9,
+    tensile: 429e6,
+    cohesion: 249e6,
+    friction: 0.4,
+    compressive: 429e6,
+    yield: 246e6,
+    rotationCapacity: 0.1,
+    damping: 0.02,
+    source: SHIP_STEEL_SOURCE('E: yield 235 MPa, tensile 400 to 520 MPa, Charpy 27 J at -40 C'),
+  }),
+  /** Higher-strength AH32 (DH32, EH32 the same strength, colder Charpy tests; IACS UR W11 Table 7). */
+  shipAH32: Object.freeze<StructuralMaterial>({
+    name: 'hull steel, IACS higher strength AH32',
+    density: 7850,
+    youngs: 210e9,
+    tensile: 472e6,
+    cohesion: 274e6,
+    friction: 0.4,
+    compressive: 472e6,
+    yield: 336e6,
+    rotationCapacity: 0.1,
+    damping: 0.02,
+    source: SHIP_STEEL_SOURCE('AH32: yield 315 MPa, tensile 440 to 570 MPa, Charpy 31 J at 0 C'),
+  }),
+  /** Higher-strength AH36 (DH36, EH36 the same strength, colder Charpy tests; IACS UR W11 Table 7). */
+  shipAH36: Object.freeze<StructuralMaterial>({
+    name: 'hull steel, IACS higher strength AH36',
+    density: 7850,
+    youngs: 210e9,
+    tensile: 526e6,
+    cohesion: 305e6,
+    friction: 0.4,
+    compressive: 526e6,
+    yield: 381e6,
+    rotationCapacity: 0.1,
+    damping: 0.02,
+    source: SHIP_STEEL_SOURCE('AH36: yield 355 MPa, tensile 490 to 630 MPa, Charpy 34 J at 0 C'),
+  }),
+  /**
+   * Mild structural steel of the 1940s to the 1960s, ASTM A7: yield at least half the tensile and at least 33 ksi
+   * (227.5 MPa), tensile 60 to 72 ksi (414 to 496 MPa), as the Canadian Institute of Steel Construction's "Historical
+   * Listing of Selected Structural Steels" gives it; ASTM A36 (36 ksi) superseded it from 1960. For the structures, and as
+   * a stand-in for the hulls, of the period whose grade no source names. Mean values as the hull steels above (JCSS,
+   * u = -1.75; North American mill data spread about half as wide again, which this does not take).
+   */
+  steelA7: Object.freeze<StructuralMaterial>({
+    name: 'mild structural steel, ASTM A7 (1940s to 1960s)',
+    density: 7850,
+    youngs: 210e9,
+    tensile: 444e6,
+    cohesion: 258e6,
+    friction: 0.4,
+    compressive: 444e6,
+    yield: 237e6,
+    rotationCapacity: 0.1,
+    damping: 0.02,
+    source:
+      'ASTM A7 (yield at least 33 ksi and half the tensile, tensile 60 to 72 ksi): CISC, Historical Listing of Selected Structural Steels; means by the JCSS Probabilistic Model Code Part 3 (2001) Table A, u = -1.75, C = 20 MPa; shear 0.58 f_u; EN 1993-1-1 class 1 rotation',
   }),
   /**
    * A house's window pane: annealed float glass 4 mm thick (soda-lime, 2,500 kg/m^3, 70 GPa), 1.2 by 1.2 m, breaking at its

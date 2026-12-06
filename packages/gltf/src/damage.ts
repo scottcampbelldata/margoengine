@@ -31,7 +31,7 @@ import type { Mesh } from '@margoengine/core';
 import type { BreakableBodyOptions, BreakableFracturePattern, FractureMaterialName } from '@margoengine/physics/breakable';
 import type { CrushGroundPatch, CrushMaterial } from '@margoengine/physics/crush';
 import type { RideCompartment, RideDamage, RideOpening } from '@margoengine/physics/ship-ride';
-import type { StructuralConnection, StructuralElement, StructuralMaterial } from '@margoengine/physics/structure';
+import type { HatchCoverOptions, StructuralConnection, StructuralElement, StructuralMaterial } from '@margoengine/physics/structure';
 import { record, nodeTag, type Json } from './node-tags.js';
 
 type Vec3 = [number, number, number];
@@ -72,6 +72,26 @@ export interface DamageDetach {
   readonly normal: Vec3;
   readonly size: readonly [number, number];
 }
+/**
+ * A steel hatch cover over a level opening, in `HatchCoverSolver`'s terms: its options (the steel resolved), its
+ * underside's middle in the model's frame, and the model-frame directions of the solver's x (across the span) and z
+ * (along the width). The cover gives way when its own steel fails under the pressure on it, never at a set head.
+ */
+export interface DamageHatchCover {
+  readonly name: string;
+  /** The opening it closes, in `ShipRide`'s shape (from, to, centre, normal, axis, width, height). */
+  readonly opening: RideOpening;
+  /**
+   * Its row in a `HatchCoverSolver` built from `hatchCovers()` in this order, and so the `girderJoint` of the hull
+   * opening it closes, with the cover solver's `coversField` as the HullSolver's girder seams.
+   */
+  readonly index: number;
+  readonly cover: HatchCoverOptions;
+  readonly centre: Vec3;
+  /** Model-frame unit vectors of the cover's span (the solver's x) and its width (the solver's z). */
+  readonly span: Vec3;
+  readonly along: Vec3;
+}
 /** What a damage fires on this asset, from a schedule's damage events. */
 export interface DamageFired {
   readonly what: string;
@@ -103,7 +123,9 @@ const TAGS = [
   'margo:detach',
   'margo:detachFace',
   'margo:swap',
+  'margo:hatchCover',
 ] as const;
+const COVER_KEYS = ['opening', 'plate', 'material', 'stiffener', 'edges', 'clamps', 'bearing', 'coaming', 'gasket', 'mass', 'segments', 'strips'];
 
 const sub = (a: readonly number[], b: readonly number[]): Vec3 => [a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!];
 const dot = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
@@ -152,6 +174,8 @@ export class AssetDamage {
   private readonly crumpleList: DamageCrumple[] = [];
   private readonly detachList: (DamageDetach & { partBox: Box; parentBox: Box })[] = [];
   private readonly swaps: { name: string; what: string; damaged: boolean }[] = [];
+  private readonly coverTags: { p: Placed; tag: Json }[] = [];
+  private readonly coverList: { name: string; opening: string; cover: Omit<HatchCoverOptions, 'material'>; material: string; centre: Vec3; span: Vec3; along: Vec3 }[] = [];
   private readonly fired = new Map<string, { kind: DamageFired['kind']; name: string; point: Vec3 }[]>();
 
   /** @throws TypeError naming the object for a tag it cannot read. */
@@ -174,6 +198,7 @@ export class AssetDamage {
         throw new TypeError(
           `Object '${o.name}': 'margo:opening' must be ["from", "to"], from one of the asset's compartments (${spaces.join(', ') || 'none'}) into another or "outside"; fix the custom property in Blender and re-export`,
         );
+    for (const c of this.coverTags) this.cover(c.p, c.tag);
     // Compartments, openings, break lines and the faces of crumple zones and joins are data, never picture.
     for (const p of this.placed)
       if (['margo:compartment', 'margo:opening', 'margo:breakLine', 'margo:crumple', 'margo:detachFace'].some((t) => nodeTag(p.node, t) !== undefined))
@@ -186,7 +211,27 @@ export class AssetDamage {
   }
   /** The compartments and openings in `ShipRide`'s shape, in the model's frame: spread them into the ship's options. */
   ship(): { compartments: RideCompartment[]; openings: RideOpening[] } {
-    return { compartments: [...this.compartmentList], openings: [...this.openingList] };
+    // An opening a steel cover closes, with no damage or head of its own, stays shut here: `ShipRide` would take it as
+    // open from the start. Its cover's steel opens it (`hatchCovers`).
+    const covered = new Set(this.coverList.map((c) => c.opening));
+    return {
+      compartments: [...this.compartmentList],
+      openings: this.openingList.filter((o) => !covered.has(o.name ?? '') || o.damage !== undefined || o.collapse !== undefined),
+    };
+  }
+  /**
+   * Each steel hatch cover (`margo:hatchCover`), in the order a `HatchCoverSolver`'s covers take: place each as
+   * `{ cover, centre, pressure }`, its pressure in the cover's frame (x along `span`, z along `along`), and give the
+   * hull opening it closes `girderJoint: index`. Its steel's name is resolved in `materials` (`STRUCTURAL_MATERIALS`,
+   * with your own added).
+   * @throws RangeError naming the cover for a steel `materials` does not hold.
+   */
+  hatchCovers(materials: Readonly<Record<string, StructuralMaterial>>): DamageHatchCover[] {
+    return this.coverList.map((c, index) => {
+      const m = materials[c.material];
+      if (!m) throw new RangeError(`hatchCovers: '${c.name}' is of '${c.material}', which materials does not hold (${Object.keys(materials).join(', ')})`);
+      return { name: c.name, opening: this.openingList.find((o) => o.name === c.opening)!, index, cover: { ...c.cover, material: m }, centre: c.centre, span: c.span, along: c.along };
+    });
   }
   /** Each breakable part's transform and `BreakableBody` options. */
   fractures(): DamageFracture[] {
@@ -397,6 +442,10 @@ export class AssetDamage {
         parentBox: this.box(this.at(p, up!), kind),
       });
       mark('detach', face.centre);
+    } else if (kind === 'margo:hatchCover') {
+      const tag = nodeTag(node, kind);
+      if (!record(tag)) bad(kind, '{ opening, plate, material, ... }');
+      this.coverTags.push({ p, tag: tag as Json });
     } else if (kind === 'margo:swap') {
       const s = nodeTag(node, kind) as unknown[];
       if (!Array.isArray(s) || s.length !== 2 || typeof s[0] !== 'string' || !s[0] || (s[1] !== 'intact' && s[1] !== 'damaged'))
@@ -405,6 +454,80 @@ export class AssetDamage {
       mark('swap', apply(p.world, [0, 0, 0]), s[0] as string);
       for (const h of this.handles.get(name) ?? []) h.visible = s[1] === 'intact';
     }
+  }
+
+  /**
+   * A steel hatch cover, read after the openings: it lies on a level opening and past all its edges, its span across
+   * the shorter of its own two sides, its bearings (by default) the overlap beyond the opening's edges, up to 3 in.
+   */
+  private cover(p: Placed, tag: Json): void {
+    const key = 'margo:hatchCover';
+    const bad = (want: string): never => {
+      throw new TypeError(`Object '${p.name}': '${key}' must be ${want}; fix the custom property in Blender and re-export`);
+    };
+    for (const k of Object.keys(tag)) if (!COVER_KEYS.includes(k)) bad(`an object of ${COVER_KEYS.join(', ')} ('${k}' is not one)`);
+    const pos = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
+    const opt = (k: string) => {
+      const v = tag[k];
+      if (v !== undefined && !pos(v)) bad(`{ ${k}: a number above 0 }`);
+      return v as number | undefined;
+    };
+    if (typeof tag.opening !== 'string' || !tag.opening) bad('{ opening: the name of the opening it closes }');
+    if (!pos(tag.plate)) bad('{ plate: its thickness above 0 m }');
+    if (typeof tag.material !== 'string' || !tag.material) bad('{ material: its steel by name }');
+    const s = tag.stiffener, c = tag.clamps, edges = tag.edges;
+    if (s !== undefined && !(Array.isArray(s) && s.length === 3 && s.every(pos))) bad('{ stiffener: [height, thickness, spacing], each above 0 m }');
+    if (c !== undefined && !(Array.isArray(c) && c.length === 2 && Number.isInteger(c[0]) && (c[0] as number) >= 0 && pos(c[1]))) bad('{ clamps: [count, bolt diameter m] }');
+    if (edges !== undefined && edges !== 'resting' && edges !== 'clamped' && edges !== 'fixed') bad("{ edges: 'resting', 'clamped' or 'fixed' }");
+    for (const k of ['segments', 'strips'] as const) {
+      const v = tag[k];
+      if (v !== undefined && !(Number.isInteger(v) && (v as number) >= (k === 'segments' ? 2 : 1) && (k === 'strips' || (v as number) % 2 === 0)))
+        bad(k === 'segments' ? '{ segments: an even count, 2 or more }' : '{ strips: a count, 1 or more }');
+    }
+    const o = this.openingList.find((x) => x.name === tag.opening);
+    if (!o) bad(`{ opening: the name of an opening the asset declares ('${tag.opening}' is not one) }`);
+    if (o!.normal[1]! < 0.999) bad(`over a level opening ('${o!.name}' is not level)`);
+    const n = o!.normal as Vec3, w = o!.axis as Vec3, h = cross(n, w);
+    const { vertices: v } = this.mesh(p, key);
+    const along = (d: Vec3) => {
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < v.length; i += 3) {
+        const x = v[i]! * d[0] + v[i + 1]! * d[1] + v[i + 2]! * d[2];
+        lo = Math.min(lo, x);
+        hi = Math.max(hi, x);
+      }
+      return [lo, hi] as const;
+    };
+    const [wl, wh] = along(w), [hl, hh] = along(h), [nl] = along(n);
+    const ow = dot(o!.centre, w), oh = dot(o!.centre, h), tol = 1e-6;
+    if (wl > ow - o!.width / 2 + tol || wh < ow + o!.width / 2 - tol || hl > oh - o!.height / 2 + tol || hh < oh + o!.height / 2 - tol)
+      bad(`over all of its opening '${o!.name}', past its edges`);
+    if (nl < dot(o!.centre, n) - 0.01) bad(`on its opening '${o!.name}', its underside not below it`);
+    // The span runs across the cover's shorter side.
+    const spanW = wh - wl <= hh - hl;
+    const length = spanW ? wh - wl : hh - hl, width = spanW ? hh - hl : wh - wl, clear = spanW ? o!.width : o!.height;
+    if (!(length > clear)) bad(`longer across its span than its opening '${o!.name}' is`);
+    const span = spanW ? w : h, dir = cross(span, n) as Vec3;
+    const mid = (a: number, b: number) => (a + b) / 2;
+    const centre = [0, 1, 2].map((k) => w[k]! * mid(wl, wh) + h[k]! * mid(hl, hh) + n[k]! * nl) as Vec3;
+    const bearing = opt('bearing') ?? Math.min(0.0762, (length - clear) / 2);
+    const cover: Omit<HatchCoverOptions, 'material'> = {
+      length,
+      width,
+      plate: tag.plate as number,
+      opening: clear,
+      bearing,
+      ...(s !== undefined ? { stiffener: { height: (s as number[])[0]!, thickness: (s as number[])[1]!, spacing: (s as number[])[2]! } } : {}),
+      ...(edges !== undefined ? { edges: edges as 'resting' | 'clamped' | 'fixed' } : {}),
+      ...(c !== undefined ? { clamps: { count: (c as number[])[0]!, diameter: (c as number[])[1]! } } : {}),
+      ...(opt('coaming') !== undefined ? { coaming: tag.coaming as number } : {}),
+      ...(opt('gasket') !== undefined ? { gasket: tag.gasket as number } : {}),
+      ...(opt('mass') !== undefined ? { mass: tag.mass as number } : {}),
+      ...(tag.segments !== undefined ? { segments: tag.segments as number } : {}),
+      ...(tag.strips !== undefined ? { strips: tag.strips as number } : {}),
+    };
+    if (this.coverList.some((x) => x.opening === o!.name)) bad(`the only cover over '${o!.name}'`);
+    this.coverList.push({ name: p.name, opening: o!.name!, cover, material: tag.material as string, centre, span, along: dir });
   }
 
   /** True when an ancestor of `p` (or `p` itself, with `self`) passes `test`. */

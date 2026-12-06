@@ -64,6 +64,7 @@ export const ASSET_ALLOWED_TAGS: readonly string[] = Object.freeze([
   'margo:detach',
   'margo:detachFace',
   'margo:swap',
+  'margo:hatchCover',
 ]);
 /** The tags a library asset must not hold, each with the finding code it raises (FORMAT.md, as above). */
 export const ASSET_FORBIDDEN_TAGS: Readonly<Record<string, AssetRuleCode>> = Object.freeze({

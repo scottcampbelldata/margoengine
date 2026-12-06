@@ -1626,7 +1626,17 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
   event's, given by the caller, never the asset's. A detachable part fails by its join's load in `StructureSolver`; there
   is no timed release.
 - Crush patches are in the model's frame, or one object's with `relativeTo`: the body's frame must be that one.
-- `STRUCTURAL_MATERIALS` holds no plain structural steel: a join of steel names a material the caller supplies.
+- `STRUCTURAL_MATERIALS` holds the rolled hull steels `shipGradeA`, `shipGradeB`, `shipGradeD`, `shipGradeE`,
+  `shipAH32` and `shipAH36` (IACS UR W11 Rev.9 minimums raised to means by the JCSS Probabilistic Model Code Part 3,
+  u = -1.75), and `steelA7`, the mild structural steel of 1940s to 1960s hulls whose grade no source names (ASTM A7, as
+  the CISC historical listing gives it; the listing's PDF could not be fetched and its figures are taken as quoted).
+  A, B, D and E differ only in their Charpy test temperature: the solver has no brittle fracture of cold steel, so they
+  fail alike. The means use the European scatter; North American mill steel scatters about half as much again, not taken.
+- A steel hatch cover (`margo:hatchCover`) gives way by `HatchCoverSolver`, its plate and stiffeners yielding under the
+  pressure on them. It must lie on a level opening and past all its edges, one cover an opening. `ShipRide` has no hook
+  for a cover yet: `ship()` leaves its opening out (shut), and a cover floods a hold through a HullSolver opening's
+  `girderJoint` (the ship-split lane wires it into `ShipRide`). The cover is placed in its own frame and does not ride
+  the hull's motion; the caller maps the water's pressure into that frame.
 - The tags are read here first; FORMAT.md and the add-on's panels follow (the laptop lane).
 
 ## Families and variants (`AssetVariants` in `@margoengine/gltf/scene`, 2026-12-06)

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 27342197,
+  "total": 27343497,
   "history": [
     {
       "date": "2026-10-24",
@@ -17893,6 +17893,12 @@
       "commit": "HEAD",
       "reason": "damage intent (vehicle-library item 5): @margoengine/gltf/scene gains AssetDamage, which reads the margo: damage tags (compartments and openings, fracture parts and break lines, crumple zones, detachable parts, pre-damaged swaps) into the inputs of ShipRide, the breakable, crush and structure solvers, about 9,010 to 13,724 B gzip; its matrix helpers come from @margoengine/math, the physics types are type-only. gltf/asset (15,077 B) and gltf/pbr (100,104 B) grew by the new tag names in the lazy margo: tag resolver (7,448 B) and stay inside their budgets. Measured with this build, the gate method; the budget is its measurement plus the gate headroom. A split would put AssetDamage in an entry every vehicle runtime loads beside AssetVariants and the node rig from the same asset, and every install kit would have to name it.",
       "grew": 4855
+    },
+    {
+      "date": "2026-12-06",
+      "commit": "HEAD",
+      "reason": "steel hatch covers (vehicle-library item 5): @margoengine/gltf/scene AssetDamage reads margo:hatchCover into HatchCoverSolver options (span, clear opening and bearings from the opening it lies on, its steel by name) with its refusals, 13,724 to 14,986 B gzip measured on the workstation. It is the damage reader's own tag, read beside the opening it closes, so a separate entry would duplicate the reader. Ceiling measured + max(3%, 256 B).",
+      "grew": 1300
     }
   ],
   "items": {
@@ -18388,7 +18394,7 @@
     "@margoengine/gltf/progressive": 105020,
     "@margoengine/gltf/quantized": 1331,
     "@margoengine/gltf/report": 12375,
-    "@margoengine/gltf/scene": 14136,
+    "@margoengine/gltf/scene": 15436,
     "@margoengine/gltf/scene-data": 1663,
     "@margoengine/gltf/soft-mesh": 75488,
     "@margoengine/gltf/spec-gloss": 12038,

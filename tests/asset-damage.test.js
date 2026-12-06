@@ -1,7 +1,7 @@
 // Damage read from an asset drives the engine's own solvers, with no film file: the made-up barge of
 // packages/gltf/test/fixtures/made-up-hull.gltf floods through ShipRide from the hold and breach its tags declare, when
 // her schedule's torpedo fires; her lifeboat stands on its join in a StructureSolver and parts from the deck under a pull
-// past the join's strength; and her mast, fractured by the BreakableWorld from the sites its break line gave, splits into
+// past the join's strength; her steel hatch cover holds below its plastic collapse load and gives way above it; and her mast, fractured by the BreakableWorld from the sites its break line gave, splits into
 // cells that each lie on one side of the line.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +10,7 @@ import { Physics } from '@margoengine/physics';
 import { SpectralSea } from '@margoengine/physics/sea';
 import { ShipRide } from '@margoengine/physics/ship-ride';
 import { pathRoute, readSchedule, shipState } from '@margoengine/physics/schedule';
-import { StructureSolver } from '@margoengine/physics/structure';
+import { HatchCoverSolver, hatchCoverCapacity, STRUCTURAL_MATERIALS, StructureSolver } from '@margoengine/physics/structure';
 import { PhysicsWorld, RigidSolver } from '@margoengine/physics/world';
 import { BreakableWorld } from '@margoengine/physics/breakable';
 import { AssetDamage } from '@margoengine/gltf/scene';
@@ -86,6 +86,37 @@ test("the lifeboat stands on its join in a StructureSolver, and a pull past the 
     world.advance(frame);
   }
   assert.ok(parted, 'the join parted');
+});
+
+test('her steel hatch cover holds below its collapse load and gives way above it, from its own steel', () => {
+  // The cover the asset declares, in grade A ship steel: it fails when its plate and stiffeners yield into a mechanism
+  // (8 M_p / L^2 resting on its bearings), not at a head of water written into the asset.
+  const [entry] = new AssetDamage([model]).hatchCovers(STRUCTURAL_MATERIALS);
+  assert.equal(entry.cover.material, STRUCTURAL_MATERIALS.shipGradeA);
+  const capacity = hatchCoverCapacity(entry.cover, 9.81).resting,
+    settle = 0.5;
+  const under = (pressure, seconds) => {
+    const physics = new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60, substeps: 32 }),
+      covers = new HatchCoverSolver('covers'),
+      world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] }).add(new RigidSolver(), { physics });
+    // A step of pressure on its top once it has taken up its weight: green water standing on it.
+    world.add(covers, { physics, settle, covers: [{ cover: entry.cover, centre: entry.centre, pressure: (_x, _z, t) => (t < settle ? 0 : pressure) }] });
+    try {
+      for (let frame = 1; frame <= seconds * 60; frame++) {
+        world.advance(frame);
+        if (covers.read(0).broken) return { at: frame / 60, state: covers.read(0) };
+      }
+      return { at: Infinity, state: covers.read(0) };
+    } finally {
+      physics.dispose();
+    }
+  };
+  const held = under(0.6 * capacity, 3);
+  assert.equal(held.at, Infinity, `it holds 0.6 of its ${capacity} Pa collapse load: ${JSON.stringify(held.state)}`);
+  assert.ok(held.state.utilisation < 1, 'no joint at its plastic moment');
+  const failed = under(1.5 * capacity, 10);
+  assert.ok(failed.at < 10, `it gives way under 1.5 of its collapse load: ${JSON.stringify(failed.state)}`);
+  assert.notEqual(failed.state.mode, 'intact');
 });
 
 test('the mast breaks along its break line: every cell lies on one side of it', () => {

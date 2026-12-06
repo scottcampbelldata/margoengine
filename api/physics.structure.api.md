@@ -208,6 +208,13 @@ export const STRUCTURAL_MATERIALS: Readonly<{
     timberBaltic: Readonly<StructuralMaterial>;
     timberJoint: Readonly<StructuralMaterial>;
     steelS275: Readonly<StructuralMaterial>;
+    shipGradeA: Readonly<StructuralMaterial>;
+    shipGradeB: Readonly<StructuralMaterial>;
+    shipGradeD: Readonly<StructuralMaterial>;
+    shipGradeE: Readonly<StructuralMaterial>;
+    shipAH32: Readonly<StructuralMaterial>;
+    shipAH36: Readonly<StructuralMaterial>;
+    steelA7: Readonly<StructuralMaterial>;
     glassAnnealed: Readonly<StructuralMaterial>;
 }>;
 

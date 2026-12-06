@@ -99,7 +99,10 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
    which a schedule `damage` opens), `BreakableBody`, the crush solver's ground patches and `StructureSolver`, and swaps
    the pre-damaged parts in; tested by feeding a real ShipRide, StructureSolver and BreakableWorld
    (`tests/asset-damage.test.js`). Open: the tags in FORMAT.md and the add-on's panels (the laptop lane), splitting the
-   hull at a girder break (`splitHull`, the ship-split lane), and steel among `STRUCTURAL_MATERIALS` (a caller adds its own).
+   hull at a girder break (`splitHull`, the ship-split lane), and a `ShipRide` hook for steel hatch covers (the
+   ship-split lane). Steel hatch covers (`margo:hatchCover`, `hatchCovers(materials)`) give way by `HatchCoverSolver`
+   when their own steel yields, tested holding below and failing above their collapse load; `STRUCTURAL_MATERIALS` holds
+   the IACS hull grades A, B, D, E, AH32 and AH36 and ASTM A7 mild steel for older hulls.
 6. Trains: `loadTrain` in `@margoengine/cinematic/rail`. The Last Train consist is converted and becomes the first
    library vehicle, giving the same numbers and frames as the film code it replaces.
 7. Ships and boats: `loadShip`, on `physics/ship`, `seakeeping`, `buoyancy`, `ship-waves`, `hull-girder` and flood

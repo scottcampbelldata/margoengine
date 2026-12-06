@@ -405,7 +405,11 @@ the intent, its time and its cause. The asset never holds an event's size or tim
 - `margo:compartment` `"name"` on a closed mesh, a watertight space, with `margo:permeability` (0 to 1, default 0.95);
 - `margo:opening` `["from", "to"]` on a plane whose face points from compartment `from` into another or `"outside"`,
   with `margo:damage` (the intent that opens it; without one it is open from the start), `margo:collapse` (the head
-  of water, m, at which it gives way: a hatch cover) and `margo:discharge`;
+  of water, m, at which it gives way: a stand-in for a cover whose steel is not modelled) and `margo:discharge`;
+- `margo:hatchCover` on a steel cover's mesh lying over a level opening and past all its edges: an object with
+  `opening` (the opening's name), `plate` (m) and `material` (its steel by name, e.g. `"shipGradeA"`), and optionally
+  `stiffener` `[height, thickness, spacing]` (m), `edges` (`"resting"`, `"clamped"` or `"fixed"`), `clamps`
+  `[count, bolt diameter m]`, `bearing`, `coaming`, `gasket` (m), `mass` (kg), `segments` and `strips`;
 - `margo:fracture`, a cell count from 2 to 256, or `"pieces"` when its child meshes are the artist's pre-cut pieces,
   with `margo:fracturePattern`, `margo:fractureMaterial` (a measured material, the energy test) or
   `margo:bondStrength` (N s, the impulse test), `margo:density` and `margo:damage`;
@@ -420,7 +424,14 @@ solver: `ship()` gives the `compartments` and `openings` `ShipRide` floods (prog
 NTSB found collapsed hatch covers flooded the Edmund Fitzgerald's hold, NTSB-MAR-78-3), `fractures()` each breakable
 part's position, rotation and `BreakableBody` options (a break line's sites come in pairs mirrored across it, so the
 face between each pair's cells is the plane; Mueller, Chentanez and Kim 2013), `crushPatches(body)` the crush solver's
-ground patches, and `structure(materials)` the `StructureSolver` elements and connections of the detachable parts.
+ground patches, `structure(materials)` the `StructureSolver` elements and connections of the detachable parts, and
+`hatchCovers(materials)` each steel cover as `HatchCoverSolver` takes it: its options (span across its shorter side,
+clear opening and bearings from the opening it lies on, its steel resolved in `materials`), its underside's middle and
+the model-frame directions of the solver's x and z. The cover then gives way when its plate and stiffeners yield under
+the green water and head on it (8 M_p / L^2 resting on its bearings; Neal 1977), not at a head written into the asset;
+give the hull opening it closes `girderJoint: index` with the cover solver's `coversField` as the HullSolver's girder
+seams. `ship()` leaves out an opening a steel cover closes unless it also has a damage or a collapse head, since
+`ShipRide` would take it as open from the start.
 `fire(schedule.damage(t))` lists what each damage fires and where (give a breakable part to `breakAt` with the event's
 own impulse), and `apply(schedule.damage(t))` swaps the pre-damaged parts in, from the intact asset each call. A damage
 the asset does not declare throws `RangeError` naming those it does; a tag it cannot read throws `TypeError` naming the
@@ -430,9 +441,10 @@ object. Compartments, openings, break lines and faces are data, never picture: t
 import { Engine } from 'margoengine/core';
 import { loadGLTF } from 'margoengine/gltf/pbr';
 import { AssetDamage } from 'margoengine/gltf/scene';
+import { STRUCTURAL_MATERIALS, hatchCoverCapacity } from 'margoengine/physics/structure';
 
 const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
-// A made-up 60 m barge: a hold with a breach the torpedo opens, two vents and a hatch cover, a mast with a break line,
+// A made-up 60 m barge: a hold with a breach the torpedo opens, two vents and two hatch covers (one of steel), a mast with a break line,
 // a deckhouse in two pieces, a bow crumple zone, a lifeboat on the deck and a hull plate with a dented double.
 const barge = await loadGLTF(engine, '/made-up-hull.gltf');
 const damage = new AssetDamage([barge]);
@@ -440,6 +452,9 @@ const { compartments, openings } = damage.ship(); // spread into a ShipRide ship
 console.log(compartments.map((c) => c.name), openings.map((o) => `${o.name}: ${o.from} to ${o.to}`));
 console.log(damage.fire([{ what: 'torpedo', time: 2 }]).map((f) => `${f.kind} ${f.name}`)); // opening Breach, detach Lifeboat, ...
 damage.apply([{ what: 'torpedo' }]); // the dented plate in, the intact one out
+// Its steel hatch cover, in HatchCoverSolver's terms: place it with the pressure of the water on it.
+const [cover] = damage.hatchCovers(STRUCTURAL_MATERIALS);
+console.log(cover.opening.name, hatchCoverCapacity(cover.cover).heads.resting); // Hatch_2, about 6.6 m of water
 engine.start();
 ```
 
