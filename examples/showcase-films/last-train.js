@@ -8,6 +8,7 @@ import { modelLightmapMeshes } from '@margoengine/lightmap/mesh';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { expandInstances, instancing } from '@margoengine/gltf/pbr-instancing';
 import { NodeRig, getSceneBounds, lodSwitch, nodeBounds } from '@margoengine/gltf/scene';
+import { terrainContactRegion } from '@margoengine/gltf/physics';
 import { applyLightmap, decodeLightmap } from '@margoengine/lightmap/apply';
 import { HangingStraps, LooseObject } from '@margoengine/physics/straps';
 import { GTAO } from '@margoengine/post/gtao';
@@ -220,7 +221,7 @@ const smoothstep = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-async function buildTerrain(engine, info, centreline, signal) {
+async function buildTerrain(engine, info, centreline, contacts, signal) {
   const [corridor, near, mid, far, orthoNear, orthoMid, forestNear, forestMid, textures] = await Promise.all([
     info.grids.corridor ? grid(info, 'corridor', signal) : null,
     grid(info, 'near', signal),
@@ -297,7 +298,7 @@ async function buildTerrain(engine, info, centreline, signal) {
     // The line's formation at the survey's 0.5 m at every distance (KB-CONTACT-FARRING1): the band follows the centreline
     // the RailTrack runs on (track-centreline.json), 8 m either side, past the line model's widest ground contact (its
     // retaining walls, 6.43 m; ballast 3.10, drains 3.16, masts 3.25, platforms 4.14).
-    corridor: corridorBand({ heights: height, spacing: finest.spacing, origin: finest.origin, centreline: centreline.map(([x, , z]) => [x, z]), halfWidth: 8 }),
+    corridor: corridorBand({ heights: height, spacing: finest.spacing, origin: finest.origin, centreline: centreline.map(([x, , z]) => [x, z]), halfWidth: 8, regions: [contacts] }),
     budget: 4 * 1024 * 1024,
     layers: LAYERS,
     patches: { size: 9, contrast: 0.55, warp: 0.6 },
@@ -383,8 +384,9 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   for (let i = 0; i < 3; i++) engine.lighting.radiance[i] = sunColor[i];
   engine.lighting.direction.set([...sun, 3.4]);
 
-  const [terrain, train, ...valleyModels] = await Promise.all([
-    buildTerrain(engine, terrainInfo, trackData.centreline, signal),
+  // The models first: where they meet the ground (every terrain contact of the valley's own files, a disc round each,
+  // @margoengine/gltf/physics terrainContactRegion) is kept at the survey's spacing at every distance with the line.
+  const [train, ...valleyModels] = await Promise.all([
     // The full Blender outputs: a 507 MB train with 71 maps up to 4K, so the download budget (and the decoded-images
     // budget, four times it) is raised for them.
     loadGLTF(engine, asset('train/train-lod0.glb'), { decoders: { instancing }, signal, maxDownloadBytes: 2 ** 31 }),
@@ -393,10 +395,12 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
     ),
   ]);
   const valleyByName = Object.fromEntries(VALLEY_FILES.map((name, i) => [name, valleyModels[i]]));
-  const { stream, height } = terrain;
   // Every frame is checked by the engine (film contact coverage): the drawn terrain is the world anchor, and the train
   // and valley models stand on it through their authored collision surfaces.
-  await bindContacts(engine, { terrain: stream, models: [train, ...valleyModels] });
+  await bindContacts(engine, { models: [train, ...valleyModels] });
+  const terrain = await buildTerrain(engine, terrainInfo, trackData.centreline, terrainContactRegion(engine), signal);
+  const { stream, height } = terrain;
+  await bindContacts(engine, { terrain: stream });
 
   // ---- valley models: each `_lod0` / `_lod1` pair switches at 60 m (valley-manifest.json), by the package's switch
   const lods = lodSwitch(engine, valleyModels, { distances: [60] });
