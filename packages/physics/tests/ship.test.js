@@ -2196,3 +2196,30 @@ test('a stern thruster pushes the stern across: with the bow thruster at the sam
   );
   assert.throws(() => plane({ sternThruster: { diameter: -1, power: 10 } }), /stern thruster/);
 });
+
+test("the propeller shaft's angle is the revolutions each step ran, summed and wrapped, and a restore replays it", () => {
+  const { world, ships } = plane();
+  const controls = ships.control(0);
+  assert.equal(ships.status(0).shaft, 0);
+  // 1.5 rev/s for one second at 60 Hz: one and a half turns, so half a turn on the dial.
+  controls.revolutions = 1.5;
+  world.advance(60); // the frame to reach, at the world's 60 Hz
+  assert.ok(Math.abs(ships.status(0).shaft - Math.PI) < 1e-9, `${ships.status(0).shaft}`);
+  const snapshot = world.takeSnapshot();
+  // Astern a quarter turn a second for two seconds: back half a turn, to the start.
+  controls.revolutions = -0.25;
+  world.advance(180);
+  const back = ships.status(0).shaft;
+  assert.ok(back < 1e-9 || 2 * Math.PI - back < 1e-9, `${back}`);
+  // The angle is world state: restored, the same steps give the same angle again.
+  world.restoreSnapshot(snapshot.bytes);
+  world.advance(180);
+  assert.equal(ships.status(0).shaft, back);
+  // Always on the dial, 0 to below a whole turn.
+  controls.revolutions = 7.3;
+  for (let k = 1; k <= 30; k++) {
+    world.advance(180 + k);
+    const shaft = ships.status(0).shaft;
+    assert.ok(shaft >= 0 && shaft < 2 * Math.PI, `${shaft}`);
+  }
+});

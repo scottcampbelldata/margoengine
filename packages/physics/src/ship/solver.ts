@@ -16,7 +16,7 @@
 // - the hull's pressure on the surface as wake sources (`sources(t)`) for a `WakeSolver`, so it makes a bow wave and a Kelvin
 //   wake, and the races' boil where they reach the surface (`wash(t)`) for a `FoamSolver`'s ships.
 //
-// State: each ship's rudder angle. Its controls (revolutions, rudder order, thruster) are inputs, set with `control()`.
+// State: each ship's rudder angle and propeller shaft angle. Its controls (revolutions, rudder order, thruster) are inputs, set with `control()`.
 import type { FlowField, FlowSample, SeaSource, SeaSurface } from '@margoengine/math/fields';
 import { DEFAULT_GRAVITY, gravityMagnitude } from '@margoengine/math/gravity';
 import { atan2, cos, exp, hypot, pow, sin } from '@margoengine/math/pinned';
@@ -261,6 +261,12 @@ export interface ShipStatus {
   r: number;
   /** Rudder angle, rad. */
   rudder: number;
+  /**
+   * The propeller shaft's angle, rad, 0 to below 2 pi: the revolutions each step ran (the telegraph's when it orders a
+   * speed) times the step, summed, turning positive ahead. A drawn propeller or shaft reads it rather than integrating
+   * revolutions itself, so it keeps time with the thrust and the race.
+   */
+  shaft: number;
   /** Heel, rad (starboard down positive), and roll rate, rad/s, of the body. */
   heel: number;
   rollRate: number;
@@ -495,6 +501,7 @@ export class ShipSolver implements Solver<ShipParams> {
           v: 0,
           r: 0,
           rudder: 0,
+          shaft: 0,
           heel: 0,
           rollRate: 0,
           forces: mmg.forces(mmg.state),
@@ -523,6 +530,8 @@ export class ShipSolver implements Solver<ShipParams> {
       params.capacity,
     );
     this.rudders = host.allocate('rudders', ships.length * 8, 'f64', SHIP_LAYOUT);
+    // Per ship: the propeller shaft's angle in turns, 0 to below 1, as world state so a restore replays it.
+    this.shafts = host.allocate('shafts', ships.length * 8, 'f64', SHIP_LAYOUT);
     // Per ship: the autopilot's integral of its heading error, rad s, the track's leg, and its reference heading and turn
     // rate, with a flag that the reference has started.
     this.pilots = host.allocate('pilots', ships.length * PILOT_WORDS * 8, 'f64', SHIP_LAYOUT);
@@ -540,6 +549,8 @@ export class ShipSolver implements Solver<ShipParams> {
   }
 
   private pilots!: Region;
+  /** Per ship, the propeller shaft's angle in turns. */
+  private shafts!: Region;
   /** Per ship, what the next step reads of the last: its sinkage, m, its ice resistance and the waves' surge force, N. */
   private lasts!: Region;
 
@@ -664,6 +675,7 @@ export class ShipSolver implements Solver<ShipParams> {
     this.cell = [context.cell[0], context.cell[1], context.cell[2]];
     const out = regionWords(this.host.memory, this.forces) as Float64Array,
       rudders = regionWords(this.host.memory, this.rudders) as Float64Array,
+      shafts = regionWords(this.host.memory, this.shafts) as Float64Array,
       lasts = regionWords(this.host.memory, this.lasts) as Float64Array,
       dt = 1 / rateOf(context.level);
     out.fill(0);
@@ -732,6 +744,9 @@ export class ShipSolver implements Solver<ShipParams> {
           error = (target - u) / scale;
         mmg.revolutions = target === 0 ? 0 : base * Math.max(0.2, Math.min(2, 1 + 2 * error * Math.sign(target)));
       } else mmg.revolutions = control.revolutions;
+      // The shaft turns at the step's revolutions, held over the step; kept in turns and wrapped so it never loses precision.
+      const turns = shafts[index]! + mmg.revolutions * dt;
+      shafts[index] = turns - Math.floor(turns);
       const heading = atan2(f[2], f[0]),
         ordered = this.autopilot(rt, index, heading, mid, u, v, r, dt),
         order = Math.max(-mmg.rudderLimit, Math.min(mmg.rudderLimit, ordered ?? control.rudder)),
@@ -941,6 +956,7 @@ export class ShipSolver implements Solver<ShipParams> {
       status.v = v;
       status.r = r;
       status.rudder = rudders[index]!;
+      status.shaft = 2 * Math.PI * shafts[index]!;
       status.sinkage = sinkage;
       status.trim = trim;
       lasts[LAST_WORDS * index] = sinkage;
@@ -1222,8 +1238,8 @@ export class ShipSolver implements Solver<ShipParams> {
 
   stateRegions(): readonly Region[] {
     return this.thrusterJets
-      ? [this.rudders, this.pilots, this.lasts, this.thrusterJets]
-      : [this.rudders, this.pilots, this.lasts];
+      ? [this.rudders, this.shafts, this.pilots, this.lasts, this.thrusterJets]
+      : [this.rudders, this.shafts, this.pilots, this.lasts];
   }
 
   extraState(): readonly Region[] {

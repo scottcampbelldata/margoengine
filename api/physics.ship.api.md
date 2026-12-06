@@ -669,6 +669,7 @@ export interface ShipStatus {
     v: number;
     r: number;
     rudder: number;
+    shaft: number;
     heel: number;
     rollRate: number;
     forces: ManoeuvringForces;
