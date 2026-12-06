@@ -748,7 +748,7 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
 export const ASSET_ALLOWED_TAGS: readonly string[] = Object.freeze([
   'margo:collider', 'margo:contact', 'margo:contactTarget', 'margo:contactTargetModel', 'margo:contactTargetInstance',
   'margo:contactTargetSurface', 'margo:contactCount', 'margo:contactFaces', 'margo:contactSurface', 'margo:treads',
-  'margo:axle', 'margo:surface', 'margo:joint', 'margo:jointAxis', 'margo:jointRange', 'margo:jointGuide',
+  'margo:axle', 'margo:surface', 'margo:cloth', 'margo:joint', 'margo:jointAxis', 'margo:jointRange', 'margo:jointGuide',
   'margo:body', 'margo:trigger', 'margo:mass', 'margo:density', 'margo:friction', 'margo:restitution', 'margo:size',
   'margo:light', 'margo:color', 'margo:intensity', 'margo:range', 'margo:inner_cone', 'margo:outer_cone',
   'margo:lod_coverage', 'margo:lightmapSize', 'margo:convexPartOf',

@@ -26,7 +26,7 @@ const parse = (bytes) => JSON.parse(new TextDecoder().decode(bytes.subarray(20, 
 test('baked points become intent; the binary chunk is byte-identical; joints come from data', () => {
   const input = glb(doc());
   const { bytes, report } = convertFile(input, { Window: { joint: 'slide', axis: 1, range: [-0.45, 0], guide: 'Body' } });
-  assert.deepEqual(report, { nodes: 3, rows: 2, joints: 1, problems: [] });
+  assert.deepEqual(report, { nodes: 3, rows: 2, joints: 1, cloth: 0, driven: 0, held: [], problems: [] });
   const tail = (b) => b.subarray(20 + new DataView(b.buffer, b.byteOffset).getUint32(12, true));
   assert.deepEqual(tail(bytes), tail(input));
   const out = parse(bytes).nodes;
@@ -49,4 +49,42 @@ test('known defects: a joint naming no node, a bad joint, an animated part with 
   const run = spawnSync(process.execPath, ['tools/shot/contact-intent.mjs', 'no-such-file.glb', 'out.glb'], { encoding: 'utf8' });
   assert.equal(run.status, 2);
   assert.match(run.stderr, /cannot run/);
+});
+
+test("the builder's margo:moving and margo:cloth markers become joints, cloth, driven or held parts by the parts file", () => {
+  const tagged = (name, extra = {}) => ({ name, extras: { 'margo:collider': 'mesh', 'margo:contact': 'attached', 'margo:contactTarget': 'Body', ...extra } });
+  const json = {
+    asset: { version: '2.0' },
+    accessors: [{ min: [-0.3, 0, -0.03], max: [0.3, 1.98, 0.03] }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    nodes: [
+      { name: 'CarA_Door1', children: [1], extras: { 'margo:moving': 1 } },
+      { ...tagged('CarA_Door1_geo'), mesh: 0, extras: { ...tagged('').extras, margo: { contact: { mode: 'attached', targets: [{ node: 'Body' }], points: [0, 0, 0, 0, -1, 0] } } } },
+      { name: 'CarA_Curtain1', children: [3], extras: { 'margo:moving': 1, 'margo:cloth': 1 } },
+      tagged('CarA_Curtain1_geo'),
+      { name: 'CarA_Bogie_F', children: [5], extras: { 'margo:moving': 1 } },
+      tagged('CarA_Bogie_F_geo'),
+      { name: 'CarA_EntryDoor', children: [7], extras: { 'margo:moving': 1 } },
+      tagged('CarA_EntryDoor_geo'),
+      { name: 'CarA_Lamp', children: [9], extras: { 'margo:moving': 1 } },
+      tagged('CarA_Lamp_geo'),
+    ],
+  };
+  const parts = {
+    '/_Door\\d+$/': { joint: 'slide', axis: 0, range: ['-size', 0] },
+    '/_Curtain\\d+$/': { cloth: 'woolGabardine' },
+    '/_Bogie_[FR]$/': { driven: 'rail' },
+    CarA_EntryDoor: { hold: 'KB-HINGE-PIVOT1' },
+  };
+  const { bytes, report } = convertFile(glb(json), parts, false, ['woolGabardine']);
+  assert.deepEqual(report.problems, ['CarA_Lamp: a moving or cloth part with no entry in the parts file']);
+  assert.deepEqual([report.joints, report.cloth, report.driven, report.held], [1, 1, 1, ['CarA_EntryDoor (KB-HINGE-PIVOT1)']]);
+  const out = parse(bytes).nodes;
+  assert.ok(out.every((n) => n.extras?.['margo:moving'] === undefined && n.extras?.['margo:cloth'] !== 1), 'no builder marker is left');
+  assert.deepEqual(out[1].extras['margo:jointRange'], [-0.6, 0]);
+  assert.equal(out[1].extras.margo, undefined, "the exporter's resolved points are dropped");
+  assert.equal(out[3].extras['margo:cloth'], 'woolGabardine');
+  // A fabric the engine does not have, and two patterns for one part, are problems.
+  const bad = convertFile(glb(json), { ...parts, '/_Curtain/': { cloth: 'velvet' }, CarA_Lamp: { hold: 'x' } }, false, ['woolGabardine']).report.problems;
+  assert.deepEqual(bad, ['CarA_Curtain1: matches /_Curtain\\d+$/ and /_Curtain/ in the parts file; make one pattern specific']);
 });

@@ -12,12 +12,17 @@ const clean = () => ({
     { name: 'body', mesh: 0, extras: { 'margo:collider': 'mesh', 'margo:contact': 'supported', 'margo:contactTarget': 'bogie', 'margo:mass': 30000, 'margo:lod_coverage': 1 } },
     { name: 'door', mesh: 0, extras: { 'margo:collider': 'mesh', 'margo:contact': 'attached', 'margo:contactTarget': 'body', 'margo:joint': 'slide', 'margo:jointAxis': 0, 'margo:jointRange': [-0.6, 0] } },
     { name: 'lamp', extras: { 'margo:light': 'spot', 'margo:intensity': 200 } },
+    { name: 'curtain', mesh: 0, extras: { 'margo:collider': 'mesh', 'margo:contact': 'attached', 'margo:contactTarget': 'body', 'margo:cloth': 'woolGabardine' } },
   ],
-  scenes: [{ nodes: [0, 1, 2], extras: { 'margo:contactModel': 'coach' } }],
+  scenes: [{ nodes: [0, 1, 2, 3], extras: { 'margo:contactModel': 'coach' } }],
 });
 
-test('a clean vehicle asset passes: intent, joints, colliders, mass, lamps and export hints', () => {
+test('a clean vehicle asset passes: intent, joints, cloth, colliders, mass, lamps and export hints', () => {
   assert.deepEqual(codes(clean()), []);
+  // The builder's markers are not asset vocabulary: the converter turns them into joints and cloth.
+  const marked = clean();
+  Object.assign(marked.nodes[1].extras, { 'margo:moving': 1 });
+  assert.deepEqual(codes(marked), ['asset-unknown-tag door margo:moving']);
 });
 
 test('each forbidden kind raises its own code naming the node and the tag', () => {
@@ -41,13 +46,13 @@ test('each forbidden kind raises its own code naming the node and the tag', () =
 test('keyframes moving a part and morph bakes on unskinned meshes fail; a skin clip and face weights pass', () => {
   const doc = clean();
   doc.nodes.push({ name: 'hips' }, { name: 'face', mesh: 0, skin: 0 }, { name: 'cloth', mesh: 0 });
-  doc.skins = [{ joints: [3] }];
+  doc.skins = [{ joints: [4] }];
   doc.animations = [{
     channels: [
       { target: { node: 1, path: 'translation' } }, { target: { node: 1, path: 'translation' } },
       { target: { node: 0, path: 'rotation' } },
-      { target: { node: 3, path: 'rotation' } }, { target: { node: 4, path: 'weights' } },
-      { target: { node: 5, path: 'weights' } },
+      { target: { node: 4, path: 'rotation' } }, { target: { node: 5, path: 'weights' } },
+      { target: { node: 6, path: 'weights' } },
     ],
   }];
   assert.deepEqual(codes(doc), [

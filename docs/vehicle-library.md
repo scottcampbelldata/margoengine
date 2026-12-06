@@ -113,11 +113,26 @@ using no film files (`tests/no-film-imports.test.js`).
 2. The Blender add-on (item 13): authoring and the export gate that writes asset.json metadata, the spec, contact
    intent and joints, and runs the asset rule, the contact audit and certification at export. It comes before
    `loadTrain`.
+   It includes (Scott, 2026-12-06: thousands of assets are needed and cannot be bought) a headless batch import
+   cleanup for Tripo and CC0 files, run as a dev-PC render-runner job over a whole folder: fix scale and facing, remesh
+   or reduce a dense mesh, repair UVs, remove baked lighting where it can, fix materials, generate LODs, apply Margo
+   naming and contact intent, then run the asset rule, the contact audit and certification. Failures are rejected
+   automatically with a report, so a person only sees what a script cannot judge. It checks each file's licence and
+   writes its `THIRD-PARTY-NOTICES.md` entry.
 3. Then the rest in order: the rest of the rail merge below (c2, d), the no-keyframes gate (G-b), items 2b to 2d,
    joints as data (item 3), the route, schedule and state layer (item 4), `loadTrain` with reskinning, library
-   metadata and search, the physical spec, consist by query and certification (item 6), places (11a, 11b), then
+   metadata and search, the physical spec, consist by query and certification (item 6), with parametric generators
+   that build library assets from a spec beside the existing `@margoengine/procedural/vehicles` `generateLocomotive`
+   (coaches, sleepers, diners, cabooses, wagons by type; ship hulls from lines plans and principal dimensions for item
+   7), each carrying asset.json, spec and intent and passing certification, placed by `loadTrain` and `loadShip`; places (11a, 11b), then
    boats: ship damage intent (item 5) and `loadShip` as one ship state (item 7). Items 8, 9 and 12 (beyond crews and
    passengers) are later.
+
+### Bulk free asset sources (Scott, 2026-12-06)
+
+Poly Haven, ambientCG, Smithsonian Open Access 3D (CC0, historical objects), Kenney and Quaternius (CC0); Tripo batch
+generation only for props. Every file goes through the batch import cleanup (item 13) and gets its
+`THIRD-PARTY-NOTICES.md` entry.
 
 ## Trains: one rail system (Scott, 2026-12-05: "Merge all the train stuff into 1")
 

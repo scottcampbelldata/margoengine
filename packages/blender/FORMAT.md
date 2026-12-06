@@ -174,6 +174,7 @@ turns them into intent.
 | `margo:jointAxis` | `travel.axis` | `0`, `1` or `2`: the part's local X, Y or Z (glTF axes), the axis it slides along or turns about. |
 | `margo:jointRange` | `travel.min`, `travel.max` | The declared travel: metres for `slide`, radians for `hinge`, about the rest pose. |
 | `margo:jointGuide` | `travel.guide` | The receiver the part must keep its contact with over the whole travel (its guide or rail); defaults to the receiver. |
+| `margo:cloth` | (the tag) | A cloth part (a curtain, a flag, a tarpaulin): the name of a woven fabric of `@margoengine/physics/soft` `FABRICS` (`cottonShirting`, `woolGabardine`, `silk`, `canvas`, `sailcloth`). Its faces on its receiver (an `attached` contact, the curtain rod) are pinned there and the rest is simulated with that fabric; never a baked cache. |
 
 Exactly one of `margo:contactTarget`, `margo:contactTargetSurface` or `margo:contactTargetModel = terrain` names a
 `supported` or `attached` receiver; `embedded` always bears on the terrain; `fixed` names none; `rolling` keeps
@@ -187,8 +188,15 @@ points are derived on all of them. Per instance row, `extras.margo.contact.insta
 **Converting an existing asset** (no Blender rebuild): `node tools/shot/contact-intent.mjs in.glb out.glb [--joints
 joints.json]` drops `margo:contactPoints` from every node and row, folds per-point receiver lists to their distinct
 receivers, writes travel from a joints file as data (`{ "<node>": { "joint": "slide", "axis": 1, "range": [-0.45, 0] } }`)
-and copies the binary chunk byte for byte. It reports a joint naming no node and an animated part with no joint, and
-fails (exit 2) on a file it cannot read.
+and copies the binary chunk byte for byte. It also drops the exporter's resolved copy (`extras.margo.contact` `mode`,
+`targets`, `points` and each row's `contact`), which the loader rebuilds from the tags. A builder's markers
+(`margo:moving`, `margo:cloth = 1`) are not asset vocabulary: the parts file says what each marked part is, by exact name
+or `/pattern/` key: a joint (`{ "joint", "axis", "range" }`, a range end may be `"size"` or `"-size"`, the part's mesh
+extent along the axis), cloth (`{ "cloth": "<fabric>" }`), moved by a runtime (`{ "driven": "rail" }`, a bogie or wheelset
+the rail runtime poses) or held closed until the asset is fixed (`{ "hold": "<gap id>" }`); the entry's tags go on the
+node with `margo:contact` (the marked node or its one child that has it). It reports a marked part with no entry, two
+patterns matching one part, an unknown fabric, a joint naming no node and an animated part with no joint, and fails
+(exit 2) on a file it cannot read.
 
 ### Alignment with the glTF physics extensions
 
