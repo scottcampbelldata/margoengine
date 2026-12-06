@@ -200,19 +200,21 @@ export function snapshotEnvironment(dir, { tools = {}, assets = {}, assetRoot = 
 /**
  * The differences between the environment a baseline was approved in and the one a job would run in, as lines naming
  * each (`lockfile`, `wasm <file>`, `tool <name>`, `asset <path>`); empty when they match. A part the baseline does not
- * record is not compared.
+ * record is not compared, nor an asset path it does not list.
  */
 export function environmentDiff(approved, now) {
   const lines = [];
   if (approved.lockfile !== undefined && approved.lockfile !== now.lockfile)
     lines.push(`lockfile ${short(approved.lockfile)} -> ${short(now.lockfile)}`);
-  const keyed = (name, a = {}, b = {}) => {
-    for (const key of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort())
+  const keyed = (name, a = {}, b = {}, keys = [...new Set([...Object.keys(a), ...Object.keys(b)])]) => {
+    for (const key of keys.sort())
       if (a[key] !== b[key]) lines.push(`${name} ${key}: ${short(a[key]) ?? 'none'} -> ${short(b[key]) ?? 'none'}`);
   };
   if (approved.wasm) keyed('wasm', approved.wasm, now.wasm);
   if (approved.tools) keyed('tool', approved.tools, now.tools);
-  if (approved.assets) keyed('asset', approved.assets, now.assets);
+  // The asset list is the baseline's, so only the paths the recorded side lists are compared: a snapshot made before
+  // its commit's baseline listed any assets recorded none, and those are checked against the baseline instead.
+  if (approved.assets) keyed('asset', approved.assets, now.assets, Object.keys(approved.assets));
   return lines;
 }
 const short = (v) => (typeof v === 'string' && /^[0-9a-f]{64}$/.test(v) ? v.slice(0, 12) : v);

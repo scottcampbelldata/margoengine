@@ -206,6 +206,13 @@ test('a changed lockfile, wasm binary, tool version or asset makes the environme
       [],
       'a part the baseline does not record is not compared',
     );
+    // Job shot-21272cb2: a snapshot made for a script job before its commit became a film's baseline recorded no
+    // assets; once the baseline listed 228, every one read as "none -> <hash>" and the job refused. An asset the
+    // recorded side never listed is not compared; one it lists that changed or went missing still is.
+    assert.deepEqual(environmentDiff({ assets: {} }, { assets: { 'train.glb': 'h1' } }), []);
+    assert.deepEqual(environmentDiff({ assets: { 'a.glb': 'h1' } }, { assets: { 'a.glb': 'h1', 'b.glb': 'h2' } }), []);
+    assert.match(environmentDiff({ assets: { 'a.glb': 'h1' } }, { assets: { 'a.glb': 'missing' } }).join(), /^asset a\.glb/);
+    assert.match(environmentDiff({ assets: { 'a.glb': 'h1' } }, { assets: {} }).join(), /a\.glb: h1 -> none/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
