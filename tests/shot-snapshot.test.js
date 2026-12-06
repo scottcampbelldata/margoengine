@@ -171,6 +171,58 @@ test('at most three snapshots stay, the least recently used removed first, never
   }
 });
 
+// KB-SHOT-SNAPPRUNE1: job e0a3bfa6 failed with "no snapshot of 3a551fc809: EPERM" though its own snapshot was made,
+// because pruning an old snapshot that something still held threw out of ensureSnapshot. A locked snapshot is now
+// left, reported and removed by a later prune. The lock is real: a process whose working folder is inside the snapshot
+// (Windows refuses to remove it), or a folder whose entries cannot be removed (POSIX).
+test('a snapshot that cannot be removed is kept and reported, the new one is still made, and a later prune removes it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'margo-snap-'));
+  const { spawn } = await import('node:child_process');
+  const { chmodSync } = await import('node:fs');
+  let holder = null;
+  let locked = null;
+  try {
+    const { repo, commits } = repoWithCommits(root, 2);
+    const snapshots = join(root, 'snapshots');
+    const old = ensureSnapshot(commits[0], { root: snapshots, repo, prepare: noPrepare, keep: 1 });
+    utimesSync(join(old, READY), new Date(1000), new Date(1000));
+    locked = join(old, 'tools');
+    if (process.platform === 'win32') {
+      holder = spawn(process.execPath, ['-e', 'process.stdout.write("held\\n"); setInterval(() => {}, 1000)'], {
+        cwd: locked,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      await new Promise((ready) => holder.stdout.once('data', ready));
+    } else chmodSync(locked, 0o555);
+    const said = [];
+    const dir = ensureSnapshot(commits[1], {
+      root: snapshots,
+      repo,
+      prepare: noPrepare,
+      keep: 1,
+      log: (line) => said.push(line),
+    });
+    assert.ok(existsSync(join(dir, READY)), 'the job gets its snapshot');
+    assert.ok(existsSync(old), 'the locked snapshot is still there');
+    assert.ok(
+      said.some((l) => l.startsWith(`could not remove snapshot ${commits[0].slice(0, 10)}`)),
+      said.join('\n'),
+    );
+    if (holder) {
+      const gone = new Promise((done) => holder.once('exit', done));
+      holder.kill();
+      await gone;
+      holder = null;
+    } else chmodSync(locked, 0o755);
+    ensureSnapshot(commits[1], { root: snapshots, repo, prepare: noPrepare, keep: 1 });
+    assert.ok(!existsSync(old), 'the next prune removes it');
+  } finally {
+    holder?.kill();
+    if (locked && process.platform !== 'win32' && existsSync(locked)) chmodSync(locked, 0o755);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('a changed lockfile, wasm binary, tool version or asset makes the environment differ, and the job refuses', () => {
   const root = mkdtempSync(join(tmpdir(), 'margo-env-'));
   try {

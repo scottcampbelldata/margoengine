@@ -75,8 +75,14 @@ export function pruneSnapshots(
   for (const s of spare.filter((s) => !namedBy(s.sha, protect))) {
     run('git', ['worktree', 'remove', '--force', s.dir], { cwd: repo, allowFail: true });
     // A folder git no longer knows (a half-made snapshot): removed here; rmSync unlinks a link or junction, never its target.
-    if (existsSync(s.dir)) rmSync(s.dir, { recursive: true, force: true });
-    removed.push(s.sha);
+    // One that something outside the queue holds open (a reader, a closing browser, a scanner) is left, reported, and
+    // removed by a later prune: pruning never fails the job that needed a new snapshot (KB-SHOT-SNAPPRUNE1).
+    try {
+      if (existsSync(s.dir)) rmSync(s.dir, { recursive: true, force: true });
+      removed.push(s.sha);
+    } catch (error) {
+      log(`could not remove snapshot ${s.sha.slice(0, 10)} (${error.code ?? error.message}): in use; a later prune removes it`);
+    }
   }
   run('git', ['worktree', 'prune'], { cwd: repo, allowFail: true });
   return removed;
