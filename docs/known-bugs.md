@@ -203,6 +203,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Also found:** the README's production capture example used an `engine` and a `bed` it never made; it now builds a
   one-node bed in memory and runs as written.
 
+### Open 2026-12-06: a failed prune of an old snapshot fails the job whose own snapshot was made (KB-SHOT-SNAPPRUNE1, tools/shot)
+
+- **Repro:** job `20261206-154006906-shot-e0a3bfa6` (examples/track-check, baseline 3a551fc809) failed before any
+  frame with `no snapshot of 3a551fc809...: EPERM, Permission denied: 'C:\MargoRenders\snapshots\cdf54d4cd0...'`. The
+  3a551fc809 snapshot was complete (its `.margo-snapshot.json` was written); `pruneSnapshots` then threw while removing
+  the unrelated, unnamed cdf54d4cd0 snapshot, so `ensureSnapshot` threw and the job failed.
+- **Cause:** two parts. (1) `ensureSnapshot` runs the prune of other snapshots inside the call that makes this job's
+  snapshot, so any prune error fails the job. (2) The EPERM itself is not reproduced: `git worktree remove --force` had
+  removed the tracked files and left `node_modules` holding only the workspace junctions (now dangling). An `rmSync`
+  of that same folder a few minutes later, run by hand on the dev PC with Node 26.12, removed it cleanly, and a
+  dangling junction removes cleanly on Node 26 in a test. So something held a handle at prune time, most likely the
+  previous job's processes still closing or a scanner. Not yet traced to one process.
+- **Workaround:** none needed for the next job. The leftover folder was removed and the job was resubmitted.
+  Fix still to do: report a failed prune in the job log and remove the leftover at the next prune. The prune must not
+  fail a job whose own snapshot is complete, and the leftover must still be removed. It also needs a regression test
+  with a stand-in `run` that throws on one snapshot.
+
 ### Open 2026-12-06: a hull girder capacity takes seconds to make (KB-GIRDER-CAPACITYTIME1, physics/hull-girder)
 
 - **Repro:** `hullGirderCapacity` of a 10 x 6 m box section of four unstiffened 8 mm plates (`{ frameSpacing: 0.9 }`, 214
