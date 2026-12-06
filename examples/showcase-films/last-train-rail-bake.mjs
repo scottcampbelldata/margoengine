@@ -34,9 +34,12 @@ export function lastTrainRailBake({ library = assetLibraryRoot(), commit = engin
     lead = times.table.distance(times.table.start);
   const train = vehicles(consist);
   const cars = consist.vehicles.map((v, i) => ({ ...spec.car(v.node), track, distance: lead + train[i].rail.origin }));
+  // consist.json's coupling, a screw coupling and buffers: the European buffers-and-chain type, coupled at rest.
+  if (!/screw coupling/.test(consist.coupling?.type ?? '')) throw new Error(`No coupler type for consist coupling ${JSON.stringify(consist.coupling)}`);
+  const couplers = cars.slice(1).map((c, i) => ({ front: i, rear: i + 1, restDistance: cars[i].distance - c.distance, type: 'buffers-and-chain' }));
   const last = SCHEDULE.runs.at(-1),
     end = last.start + (last.film?.seconds ?? 0);
-  const options = { cars, timetable: times.table, end, rate: RAIL_BAKE_RATE };
+  const options = { cars, couplers, timetable: times.table, end, rate: RAIL_BAKE_RATE };
   return { options, track, key: railBakeKey({ track, spec: { spec: specFile, consist }, schedule: SCHEDULE, commit }) };
 }
 

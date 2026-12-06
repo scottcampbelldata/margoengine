@@ -14,6 +14,8 @@ test('last-train-rail-bake sets up every car from rail-spec.json placed by consi
   // The cars keep consist.json's spacing: each centre a car's offset behind the one before.
   const gaps = options.cars.slice(1).map((c, i) => options.cars[i].distance - c.distance);
   assert.deepEqual(gaps.map((g) => g.toFixed(2)), ['15.41', '17.76', '17.76', '17.76', '17.76', '17.76']);
+  // Coupled at rest, front to rear, so the locomotive hauls the carriages (uncoupled, each needs its own traction).
+  assert.deepEqual(options.couplers.map((c) => [c.front, c.rear, c.restDistance.toFixed(2), c.type]), gaps.map((g, i) => [i, i + 1, g.toFixed(2), 'buffers-and-chain']));
   const bake = await loadRailBake(options);
   assert.match(bake.runKey(0), /^[0-9a-f]{16}$/);
   assert.notEqual(lastTrainRailBake({ commit: 'b'.repeat(40) }).key, key);
