@@ -58,7 +58,7 @@ import {
   type SolverHost,
   type StepContext,
 } from '../world/solver.js';
-import { BODIES_FIELD, BODY_FORCES_FIELD, BODY_WORDS, FORCE_WORDS } from '../world/solvers/rigid.js';
+import { BODIES_FIELD, BODY_FORCES_FIELD, BODY_WORDS, bodyRowsOf, FORCE_WORDS } from '../world/solvers/rigid.js';
 import { DECK_CLAIMS_FIELD, DECK_INFLOW_FIELD, DECK_INFLOW_WORDS } from '../world/deck.js';
 import { addBilgeKeelInertia, bilgeKeelDamping, type RollKeel, rollKeelsOf, validateBilgeKeels } from './bilge-keel.js';
 import { courseLoad, courseSpeedLimit, courseWords, lateralCourseLoad } from './course.js';
@@ -586,18 +586,7 @@ export class HullSolver implements Solver<HullParams> {
       if (slamming && hull.slammingTable)
         bakedSlams.set(hull, copySlammingTable(hull.slammingTable, hull.mesh, sea.density ?? SEA_WATER, stationCount));
     }
-    const capacity = host.bodyRows();
-    if (params.capacity !== undefined && params.capacity !== capacity)
-      throw hullError(
-        'unsupported',
-        `Hull capacity differs from the world's ${capacity} rows. Omit capacity or match the world.`,
-      );
-    for (const row of seen)
-      if (row >= capacity)
-        throw hullError(
-          'unsupported',
-          `Hull body row ${row} exceeds the world's ${capacity} rows. Use a rigid body in this world.`,
-        );
+    const capacity = bodyRowsOf(host, 'Hull', [...seen], params.capacity);
     this.capacity = capacity;
     this.hulls = hulls;
     this.courseLimits.clear();
