@@ -35941,16 +35941,17 @@ The [MARIN comparison](limits.md#hydro-01-native-stages-and-marin-dam-break-comp
 - **Fix:** `lit.lamps` takes the `Clustered` and adds `lampScatter` of `shared/lamp-scatter.js` per pixel, the two-lobe Henyey-Greenstein phase and the lamps' falloff and cones used for snow, with `lampPhase` (default `SPRAY_PHASE`) and `lampAlbedo` (default 1) read every frame. Not yet judged on a rendered Fitzgerald frame.
 - **Regression:** `packages/vfx/test/lit-lamps.test.js`, and the lamp rows of `packages/vfx/test/lit-check.mjs` (real GPU).
 
-## KB-RAILBODY-SOCKETS1: `railBody` sockets hold some library parts off the body (2026-12-06)
+## KB-RAILBODY-ROOFWALK1: the boxcar's roof walk part hangs its ladder past the car end (2026-12-06)
 
-Repro: build `oldwest-coach` with `@margoengine/vehicles/rail` `railBody` and the 2026-12-06 rail parts batch
-(examples/vehicle-library/oldwest-consist-job.mjs), then `node tools/shot/contact-audit.mjs <oldwest-coach.glb>`: the
-grab irons stand 20 mm off the trim, the couplers 13 mm off the frame and the hand brakes 7 mm off the frame, and the
-roof's LOD2 7.6 cm off the car body's, so their `attached` contacts fail the frame check. Cause: the generator places
-those sockets a fixed offset out from the faces they mount on (sized for made-up parts), not on the faces. Fix: put each
-socket on the face its part mounts to, as the test caboose fixture now does for its grab irons, with an audit test over
-every Old West car. The kit caboose (the fixture body) holds every contact. Until fixed the Old West consist job fails
-its per-frame contact check.
+Repro: build `oldwest-boxcar` with `@margoengine/vehicles/rail` `railBody` and the 2026-12-06 rail parts batch, then
+audit it on two rails (`tools/shot/contact-audit.mjs`): `roof-walk_lod0` misses its attached contact (nearest vertex 27 mm
+from the running board). Cause: the library `roof_walk_and_ladder` is a 2.4 m walk section with its ladder 1.2 m along it
+(its `ladder_top` socket) and saddles 0.63 m apart, while `railBody` puts the `roof_walk` socket 0.3 m in from the end on
+top of its own 0.5 m running board: the saddles stand beside the board, not on it, and the ladder hangs 1 m past the
+car's end. Fix: a roof-walk socket that places the part by its ladder at the end wall and its saddles on the roof (the
+body drawing no running board of its own under it), with an audit test. The coach, baggage car and caboose hold every
+contact (KB-RAILBODY-SOCKETS1, fixed); until this is fixed the Old West consist job fails its per-frame contact check on
+the boxcar.
 
 ## KB-WEAR-LOAD1: kit wear masks show as a tint when loaded (2026-12-06)
 

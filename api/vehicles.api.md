@@ -123,6 +123,8 @@ export type PartUse = {
     readonly name?: string;
 };
 
+export const SEAT_REACH = 0.05;
+
 export interface Socket {
     readonly at: Vec3;
     readonly forward?: Vec3;
@@ -404,6 +406,7 @@ interface Placement {
     readonly name: string;
     readonly r: Mat;
     readonly t: Vec3;
+    readonly mount: Vec3;
 }
 
 type Vec3 = readonly [number, number, number];

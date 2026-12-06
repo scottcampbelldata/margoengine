@@ -355,18 +355,20 @@ export function railBody(json: unknown): VehicleBody & { readonly report: RailBo
   const passenger = openings.some((o) => o.kind === 'window');
   const flatAbove = passenger ? headY + 0.02 : Infinity;
 
-  // Roof half profiles, eaves edge to centre line.
+  // Roof half profiles, eaves edge to centre line. The eaves run level from the overhang's edge in to the wall's face,
+  // and the roof rises from there: so the roof bears on the wall plate along its length at every level of detail, not
+  // only where LOD0's soffit boards touch it (KB-RAILBODY-SOCKETS1: a lower level's roof stood the overhang off the car).
   const R = W + overhang,
     rise = top - eaves;
   let half: [number, number][];
   let clerestory: { z: number; y0: number; y1: number } | undefined;
-  if (b.roof === 'gable') half = [[R, eaves], [0, top]];
-  else if (b.roof === 'arch') half = arc(R, eaves, 0, top, 8);
+  if (b.roof === 'gable') half = [[R, eaves], [W, eaves], [0, top]];
+  else if (b.roof === 'arch') half = [[R, eaves], ...arc(W, eaves, 0, top, 8)];
   else {
     const cw = W * 0.62,
       deck = eaves + rise * 0.3,
       wallTop = deck + rise * 0.42;
-    half = [...arc(R, eaves, cw, deck, 4), ...arc(cw, wallTop, 0, top, 6)];
+    half = [[R, eaves], ...arc(W, eaves, cw, deck, 4), ...arc(cw, wallTop, 0, top, 6)];
     clerestory = { z: cw, y0: deck, y1: wallTop };
   }
   const hood = b.ends === 'open-platform' ? P - 0.05 : 0.08;
@@ -518,8 +520,12 @@ export function railBody(json: unknown): VehicleBody & { readonly report: RailBo
   for (const [name, e] of Object.entries(ends)) {
     const xEnd = e * (L + P);
     sockets[`coupler_${name}`] = { at: [xEnd, truck - 0.02, 0], forward: [e, 0, 0] };
-    sockets[`step_${name}`] = P ? { at: [e * (L + P - 0.35), under, W - 0.05], forward: [e, 0, 0] } : { at: [e * (L - 0.3), truck - 0.02, W + 0.02], forward: [e, 0, 0] };
-    sockets[`grab_${name}`] = { at: [e * (L - 0.12), floor + 1.0, W + 0.04], forward: [1, 0, 0] };
+    // A step hangs from the floor's underside by the side, as under a platform, so its hangers bear on the floor
+    // (KB-RAILBODY-SOCKETS1: a closed end's stood 20 mm out from the side and 20 mm under the sills, touching nothing).
+    sockets[`step_${name}`] = { at: [e * (L + P - 0.35), under, W - 0.05], forward: [e, 0, 0] };
+    // On the side wall's face (KB-RAILBODY-SOCKETS1: it stood 40 mm out, and across the corner post): clear of the
+    // corner post, and on a car with windows below the belt rail, so both feet bear on the boards.
+    sockets[`grab_${name}`] = { at: [e * (L - 0.45), passenger ? sillY - 0.11 - 0.3 : floor + 1.0, W], forward: [1, 0, 0] };
     // A platform brake staff stands on the platform; a closed end's on the end wall, its wheel at the roof.
     sockets[`brake_${name}`] = P ? { at: [xEnd - e * 0.12, floor, W - 0.35], forward: [e, 0, 0] } : { at: [e * (L + 0.08), eaves - 1.0, W - 0.35], forward: [e, 0, 0] };
     sockets[`lamp_${name}`] = { at: [e * (L + 0.02), eaves - 0.25, W - 0.12], forward: [e, 0, 0] };

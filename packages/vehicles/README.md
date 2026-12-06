@@ -22,7 +22,10 @@ wear causes and its physical spec) and:
 - parses the spec and fails closed: every dimension says where it came from (`measured` or `typical` with a source,
   `geometry` with what it was derived from, or `assumed` with the reason);
 - places parts by library id on their sockets, along paths (spacing checked against the part's footprint) or over a
-  grid, mirrored across the centreline when asked, with a small seeded misalignment of fitted detail;
+  grid, mirrored across the centreline when asked, with a small seeded misalignment of fitted detail, and seats each
+  fitted part on the body face it mounts to: a part whose geometry starts a few millimetres off its mount point (a foot
+  plate over it, a draft plate behind it) is moved along its mounting axis onto the face, up to `SEAT_REACH` (5 cm); a
+  part farther off is left, so the contact check refuses a wrong socket;
 - applies the livery's role colours, lettering and numbers (`@margoengine/text/lettering`) and a few seeded patched
   panels in mismatched paint;
 - builds LOD0 to LOD2 for every piece (`<name>_lod<n>`, so contact intent on `_lod0` reaches every level) and an LOD3
@@ -35,7 +38,8 @@ wear causes and its physical spec) and:
   part roll on their treads (moved into the vehicle's frame) and offer the surface `bogie`; the piece marked `bears`
   (default: the body's lowest) is supported on a `bogie`; every other body piece offers `rail_mount`, and every part,
   lettering panel and patch is attached to a `rail_mount`. A part's other materials are more primitives of its node, so
-  a part is one collider with one contact. The LOD3 proxy stands on the rails its wheels roll on. Intent a piece or part
+  a part is one collider with one contact. The LOD3 proxy stands on the rails its wheels roll on, its bottom at the
+  treads' contact height (a flange reaches below the rail head). Intent a piece or part
   declares itself is kept. Set on a track whose rails carry `margo:surface: rail` (in the model its trucks name), every
   contact holds at every level (`tests/vehicle-kit-contacts.test.js`);
 - weathers the vehicle (below) and writes the library asset: `<id>.glb`, `asset.json` with its `imperfections` record,

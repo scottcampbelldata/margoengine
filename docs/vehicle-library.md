@@ -279,8 +279,10 @@ Class PF), baggage (PRR Class BD), caboose (CB&Q 14073) and boxcar (V&T 1011/101
   (`rail_track` for the Codex arch-bar truck), the bearing piece (`bears`, the generator's frame) sits on the trucks'
   `bogie`, and everything else is attached to a `rail_mount`. On a plain two-rail track the test caboose holds every
   contact at every LOD (`tests/vehicle-kit-contacts.test.js`). Open: the track the pages stand on draws no rails until
-  lane D3's track generator lands, so both vehicle pages fail their per-frame contact check until then; the Old West
-  cars' generator sockets hold some parts off the body (KB-RAILBODY-SOCKETS1); and the trucks are welded to the body
+  lane D3's track generator lands, so both vehicle pages fail their per-frame contact check until then; the boxcar's
+  roof walk part hangs its ladder past the car end (KB-RAILBODY-ROOFWALK1; the other sockets were fixed by lane D4:
+  grab irons on the wall clear of the corner posts, steps from the floor, parts seated on their faces, the roof bearing
+  on the wall at every level and the proxy on the treads, KB-RAILBODY-SOCKETS1); and the trucks are welded to the body
   (they roll, but neither pivot nor spin): binding them to `RailConsist` needs the wheelsets as their own nodes.
 
 ## Trains: one rail system (Scott, 2026-12-05: "Merge all the train stuff into 1")

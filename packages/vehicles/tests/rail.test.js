@@ -59,3 +59,49 @@ test('a second spec gives a second vehicle with no code change', () => {
   assert.throws(() => railBody({ ...coach, dims: noWidth }), /needs dims\.windowWidth/);
   assert.throws(() => railBody({ ...coach, body: { ...coach.body, roof: 'dome' } }), /roof must be arch, monitor or gable/);
 });
+
+/** The nearest distance along ray (o, d) to any triangle of the body's LOD0 pieces (Moller and Trumbore, 1997). */
+function cast(body, o, d) {
+  let best = Infinity;
+  for (const p of body.pieces) {
+    const { positions: P, indices: I } = p.geometry;
+    for (let k = 0; k < I.length; k += 3) {
+      const v = (j) => [P[I[k + j] * 3], P[I[k + j] * 3 + 1], P[I[k + j] * 3 + 2]];
+      const a = v(0),
+        e1 = v(1).map((x, c) => x - a[c]),
+        e2 = v(2).map((x, c) => x - a[c]);
+      const h = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]];
+      const det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
+      if (Math.abs(det) < 1e-12) continue;
+      const s = o.map((x, c) => x - a[c]),
+        u = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / det;
+      if (u < 0 || u > 1) continue;
+      const q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]];
+      const w = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det;
+      if (w < 0 || u + w > 1) continue;
+      const t = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det;
+      if (t >= 0) best = Math.min(best, t);
+    }
+  }
+  return best;
+}
+
+for (const id of ['oldwest-coach', 'oldwest-baggage', 'oldwest-caboose', 'oldwest-boxcar'])
+  test(`${id}: its grab sockets lie on one face of the side wall, and its roof bears on the wall at every level (KB-RAILBODY-SOCKETS1)`, () => {
+    const body = railBody(spec(id)),
+      W = spec(id).dims.bodyWidth.value / 2;
+    for (const name of ['grab_front', 'grab_rear']) {
+      const [x, y, z] = body.sockets[name].at;
+      assert.equal(z, W, `${name} on the wall's face`);
+      // Both feet of a grab iron (up to 0.25 m either side) land on the same face as the socket: no corner post, belt
+      // rail or window between them.
+      for (const dx of [-0.25, 0, 0.25]) assert.ok(Math.abs(cast(body, [x + dx, y, z + 0.2], [0, 0, -1]) - 0.2) < 1e-9, `${name} at ${dx}`);
+    }
+    // The lower levels' roof has an edge on the wall's face at the eaves, so it bears on the wall there.
+    const eaves = spec(id).dims.eavesHeight.value,
+      roof = body.pieces.find((p) => p.name === 'roof').lods[0].positions;
+    let lip = 0;
+    for (let k = 0; k < roof.length; k += 3)
+      if (Math.abs(Math.abs(roof[k + 2]) - W) < 1e-9 && Math.abs(roof[k + 1] - eaves) < 1e-9) lip++;
+    assert.ok(lip >= 4, `the roof's level edge meets the wall on both sides (${lip} vertices)`);
+  });

@@ -793,6 +793,114 @@ interface Placement {
   readonly name: string;
   readonly r: Mat;
   readonly t: Vec3;
+  /** The part's mount point, in its own frame. */
+  readonly mount: Vec3;
+}
+/**
+ * The axis a part's mount sits on the edge of (a grab iron's feet plane, a smokejack's base): the axis, how far in from
+ * the edge the mount lies as a share of the part's extent on it, and the side of the mount its geometry lies on.
+ */
+function mountAxis(p: PartDefinition, mount: Vec3): { axis: number; edge: number; side: 1 | -1 } {
+  const g = p.lods[0].positions,
+    lo = [Infinity, Infinity, Infinity],
+    hi = [-Infinity, -Infinity, -Infinity];
+  for (let k = 0; k < g.length; k += 3)
+    for (let c = 0; c < 3; c++) (lo[c] = Math.min(lo[c], g[k + c])), (hi[c] = Math.max(hi[c], g[k + c]));
+  let axis = 1,
+    edge = Infinity;
+  for (let c = 0; c < 3; c++) {
+    const e = Math.min(Math.abs(mount[c] - lo[c]), Math.abs(hi[c] - mount[c])) / Math.max(hi[c] - lo[c], 1e-6);
+    if (e < edge) (edge = e), (axis = c);
+  }
+  return { axis, edge, side: (lo[axis] + hi[axis]) / 2 >= mount[axis] ? 1 : -1 };
+}
+/** How far a fitted part is moved onto the body face it mounts to, at most, metres. */
+export const SEAT_REACH = 0.05;
+/** A mount within this share of its part's extent from the part's edge is a mounting face the part is seated on. */
+const SEAT_EDGE = 0.1;
+/**
+ * Seats each fitted part on the body face it mounts to (KB-RAILBODY-SOCKETS1). A part's mount point is where it meets its
+ * host, but its own geometry need not start there: a hand brake's foot plate stands 7 mm over its mount, a drawhead's
+ * draft plate reaches 41 mm behind its. Placed at a socket on the face, such a part stood off the face or sank into it,
+ * and its attached contact failed. Each part attached to the body (declared so or by default) whose mount lies on the
+ * edge of its geometry (SEAT_EDGE) is moved along that mounting axis: out of the body by the deepest of its vertices
+ * that lie behind a body face that faces it (cast outward, meeting the face from behind), or else onto the body by the least distance
+ * from its vertices to a face that faces them, each only within SEAT_REACH. A part farther off is left where its socket
+ * put it, so the contact check still refuses a wrong socket. Ray against triangle: Moller and Trumbore, "Fast, Minimum
+ * Storage Ray/Triangle Intersection", JGT 2(1), 1997. Fine and rolling parts are not moved.
+ */
+function seatParts(placements: Placement[], pieces: readonly BodyPiece[]): Placement[] {
+  // Each body triangle: its corners, then its unit normal (the mean of its vertex normals).
+  const tris: number[] = [];
+  for (const piece of pieces) {
+    const { positions: P, normals: N, indices: I } = piece.geometry;
+    for (let k = 0; k < I.length; k += 3) {
+      const n = [0, 1, 2].map((c) => N[I[k] * 3 + c] + N[I[k + 1] * 3 + c] + N[I[k + 2] * 3 + c]);
+      const l = Math.hypot(n[0], n[1], n[2]) || 1;
+      for (let j = 0; j < 3; j++) for (let c = 0; c < 3; c++) tris.push(P[I[k + j] * 3 + c]);
+      tris.push(n[0] / l, n[1] / l, n[2] / l);
+    }
+  }
+  return placements.map((pl) => {
+    const part = pl.part,
+      contact = part.intent?.['margo:contact'];
+    if (part.detail === 'fine' || (contact !== undefined && contact !== 'attached')) return pl;
+    const { axis, edge, side } = mountAxis(part, pl.mount);
+    if (edge > SEAT_EDGE) return pl;
+    // d: the seating direction in vehicle space, from the part's bulk towards its mount and on into the body.
+    const d = unit(apply(pl.r, [0, 1, 2].map((c) => (c === axis ? -side : 0)))),
+      out: Vec3 = [-d[0], -d[1], -d[2]];
+    const g = part.lods[0].positions,
+      lo = [Infinity, Infinity, Infinity],
+      hi = [-Infinity, -Infinity, -Infinity],
+      points: Vec3[] = [];
+    for (let k = 0; k < g.length; k += 3) {
+      const q = apply(pl.r, g, k),
+        w: Vec3 = [q[0] + pl.t[0], q[1] + pl.t[1], q[2] + pl.t[2]];
+      points.push(w);
+      for (let c = 0; c < 3; c++)
+        (lo[c] = Math.min(lo[c], w[c] - SEAT_REACH)), (hi[c] = Math.max(hi[c], w[c] + SEAT_REACH));
+    }
+    /** The least distance along `ray` from any vertex to triangle k, within SEAT_REACH; Infinity for none. */
+    const cast = (k: number, ray: Vec3) => {
+      const a: Vec3 = [tris[k], tris[k + 1], tris[k + 2]],
+        e1: Vec3 = [tris[k + 3] - a[0], tris[k + 4] - a[1], tris[k + 5] - a[2]],
+        e2: Vec3 = [tris[k + 6] - a[0], tris[k + 7] - a[1], tris[k + 8] - a[2]],
+        h = crs(ray, e2),
+        det = dot(e1, h);
+      let best = Infinity;
+      if (Math.abs(det) < 1e-12) return best;
+      for (const o of points) {
+        const sv: Vec3 = [o[0] - a[0], o[1] - a[1], o[2] - a[2]],
+          u = dot(sv, h) / det;
+        if (u < 0 || u > 1) continue;
+        const qv = crs(sv, e1),
+          v = dot(ray, qv) / det;
+        if (v < 0 || u + v > 1) continue;
+        const t = dot(e2, qv) / det;
+        if (t >= 0 && t <= SEAT_REACH && t < best) best = t;
+      }
+      return best;
+    };
+    let gap = Infinity,
+      depth = 0;
+    for (let k = 0; k < tris.length; k += 12) {
+      let outside = false;
+      for (let c = 0; c < 3 && !outside; c++)
+        outside =
+          Math.max(tris[k + c], tris[k + 3 + c], tris[k + 6 + c]) < lo[c] ||
+          Math.min(tris[k + c], tris[k + 3 + c], tris[k + 6 + c]) > hi[c];
+      if (outside) continue;
+      // Only a face that faces the part across its mount: how far the part stands off it, and how deep in behind it
+      // the part's vertices reach (met from behind, casting outward).
+      if (tris[k + 9] * d[0] + tris[k + 10] * d[1] + tris[k + 11] * d[2] > -0.5) continue;
+      gap = Math.min(gap, cast(k, d));
+      const t = cast(k, out);
+      if (t < Infinity) depth = Math.max(depth, t);
+    }
+    const move = depth > 0 ? -depth : gap < Infinity ? gap : 0;
+    return move ? { ...pl, t: [pl.t[0] + d[0] * move, pl.t[1] + d[1] * move, pl.t[2] + d[2] * move] } : pl;
+  });
 }
 function transformGeometry(
   g: KitGeometry,
@@ -830,17 +938,7 @@ export function placeParts(
     if (p.detail !== 'detail' || !(options.misalign > 0)) return r;
     const twist = (random() * 2 - 1) * options.misalign;
     random(); // the tilt this once drew, kept so later parts draw as before
-    const g = p.lods[0].positions,
-      lo = [Infinity, Infinity, Infinity],
-      hi = [-Infinity, -Infinity, -Infinity];
-    for (let k = 0; k < g.length; k += 3)
-      for (let c = 0; c < 3; c++) (lo[c] = Math.min(lo[c], g[k + c])), (hi[c] = Math.max(hi[c], g[k + c]));
-    let axis = 1,
-      best = Infinity;
-    for (let c = 0; c < 3; c++) {
-      const edge = Math.min(Math.abs(mount[c] - lo[c]), Math.abs(hi[c] - mount[c])) / Math.max(hi[c] - lo[c], 1e-6);
-      if (edge < best) (best = edge), (axis = c);
-    }
+    const { axis } = mountAxis(p, mount);
     const normal = apply(
       r,
       [0, 1, 2].map((c) => (c === axis ? 1 : 0)),
@@ -862,8 +960,9 @@ export function placeParts(
       const r = jitter(part, mul(hf, transpose(local)), mount.at),
         m = apply(r, mount.at),
         t: Vec3 = [host.at[0] - m[0], host.at[1] - m[1], host.at[2] - m[2]];
-      out.push({ part, name: base + suffix, r, t });
-      if (use.mirror) out.push({ part, name: `${base + suffix}-mirror`, r: mul(MIRROR, r), t: [t[0], t[1], -t[2]] });
+      out.push({ part, name: base + suffix, r, t, mount: mount.at });
+      if (use.mirror)
+        out.push({ part, name: `${base + suffix}-mirror`, r: mul(MIRROR, r), t: [t[0], t[1], -t[2]], mount: mount.at });
     };
     if ('at' in use) {
       const host = body.sockets[use.at];
@@ -1047,7 +1146,7 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     });
   }
   // Parts, and the causes they carry, moved into vehicle space.
-  const placements = placeParts(spec, body, options.parts, { seed, misalign: preset.misalign }),
+  const placements = seatParts(placeParts(spec, body, options.parts, { seed, misalign: preset.misalign }), body.pieces),
     causes = {
       wheels: [] as { at: Vec3; radius: number }[],
       stacks: [] as { at: Vec3; width: number; strength?: number }[],
@@ -1431,14 +1530,22 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
         [0, 1, 0],
       ],
     ];
-    const c = [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2),
-      e = [0, 1, 2].map((k) => (hi[k] - lo[k]) / 2);
+    // Its bottom is where the treads meet the rails, not the lowest vertex: a flanged wheel's flange reaches below the
+    // rail head, and a proxy cut there stood that far into the rails (KB-RAILBODY-SOCKETS1, a 27 mm flange).
+    const rolling = drawn.flatMap((d) =>
+      d.intent?.['margo:contact'] === 'rolling' ? [d.intent['margo:treads'] as number[]] : [],
+    );
+    const bottom = [lo[0], lo[1], lo[2]];
+    if (rolling.length) {
+      bottom[1] = Infinity;
+      for (const t of rolling) for (let k = 0; k < t.length; k += 4) bottom[1] = Math.min(bottom[1], t[k + 1] - t[k + 3]);
+    }
+    const c = [0, 1, 2].map((k) => (bottom[k] + hi[k]) / 2),
+      e = [0, 1, 2].map((k) => (hi[k] - bottom[k]) / 2);
     // The bottom face is cut through every tread's contact point, so the proxy has a vertex standing on each rail.
     const treadAt: number[][] = [[], [], []];
-    for (const d of drawn) {
-      const t = d.intent?.['margo:contact'] === 'rolling' ? (d.intent['margo:treads'] as number[]) : [];
+    for (const t of rolling)
       for (let k = 0; k < t.length; k += 4) for (const a of [0, 2]) treadAt[a].push((t[k + a] - c[a]) / (e[a] || 1));
-    }
     const cuts = (axis: Vec3, bottom: boolean) => {
       const a = axis.findIndex((x) => x !== 0),
         inner = bottom ? treadAt[a].map((x) => x * axis[a]).filter((x) => x > -1 && x < 1) : [];
@@ -1477,7 +1584,7 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
         metalness: 0,
         extras: { substrate: bodySubstrate },
       },
-      // The far proxy stands on the rails its wheelsets roll on: its bottom is the wheel bottoms.
+      // The far proxy stands on the rails its wheelsets roll on: its bottom is the treads' contact height.
       ...(rolls
         ? {
             extras: {
