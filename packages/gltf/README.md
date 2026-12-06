@@ -2079,11 +2079,15 @@ console.log(assetRuleFindings(doc).map((f) => f.code)); // ['asset-contact-point
 
 `bindGLTFCollisionSurfaces(model, physics)` binds each rendered triangle primitive whose node specifies its own mesh as a KHR_physics_rigid_bodies collider. Calls to `sync()` update the physics world's query surfaces from the current visible node hierarchy and the skin or morph pose evaluated by the renderer's deformer. An untagged primitive, an unsupported collider mode, or a missing deformation source raises an error. The bound surfaces use the friction, restitution and combination rules from the authored physics material, following the same [KHR_physics_rigid_bodies proposal](https://github.com/KhronosGroup/glTF/pull/2424) reader as ordinary glTF bodies. The returned bodies correspond to `model.primitives` in order. Dispose the binding before disposing the world.
 
-```js
-import { Physics } from '@margoengine/physics';
-import { bindGLTFCollisionSurfaces } from '@margoengine/gltf/physics';
+```ts
+import { Engine } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { bindGLTFCollisionSurfaces } from 'margoengine/gltf/physics';
+import { Physics } from 'margoengine/physics';
 
-// model is a loaded PBR model with own-mesh collider metadata.
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
+// A 4 m slab whose node names its own mesh as its collider (the Blender property margo:collider = "mesh").
+const model = await loadGLTF(engine, '/floor-slab.gltf');
 await Physics.load();
 using physics = new Physics(null, { gravity: [0, -9.81, 0] });
 const boundary = bindGLTFCollisionSurfaces(model, physics);
@@ -2110,15 +2114,19 @@ still need facing drawn surfaces. At a shared edge or vertex the verifier checks
 existing spatial tolerance. This handles rounded ray coordinates and tied nearest faces. [Catto, Continuous Collision, 2013](https://box2d.org/files/ErinCatto_ContinuousCollision_GDC2013.pdf)
 
 ```ts
-import { loadGLTF } from '@margoengine/gltf/pbr';
-import { applyGLTFPhysics, bindGLTFCollisionSurfaces } from '@margoengine/gltf/physics';
-import { Physics } from '@margoengine/physics';
+import { Engine } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { applyGLTFPhysics, bindGLTFCollisionSurfaces } from 'margoengine/gltf/physics';
+import { Physics } from 'margoengine/physics';
 
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
 await Physics.load();
 const world = Physics.attach(engine, { interpolate: false });
-const tool = await loadGLTF(engine, '/rigid-tool.glb');
+// A 0.2 m box: margo:body = "dynamic", margo:collider = "hull", margo:ccd = true.
+const tool = await loadGLTF(engine, '/rigid-tool.gltf');
 const dynamics = await applyGLTFPhysics(tool, { physics: world });
 const surfaces = bindGLTFCollisionSurfaces(tool, world);
+engine.start();
 ```
 
 For short movements, author `motion.extras.margo.ccdEveryStep: true` or the Blender custom property `margo:ccdEveryStep`. With CCD enabled, the solver then sweeps each awake step regardless of travel distance. If `applyGLTFPhysics` creates a physics world for a model with that opt-in, it renders committed solver poses. A caller-supplied world keeps its own interpolation settings.
@@ -2134,10 +2142,13 @@ At a closed edge or vertex, a ray formed by offsetting the solver point can roun
 
 After binding the scene's surfaces, a film runner can verify declared support and attachment contacts on the posed geometry before accepting each frame.
 
-```js
-import { verifyGLTFSceneContacts } from '@margoengine/gltf/physics';
-function verifyFrame(stage, elapsed) {
-  return verifyGLTFSceneContacts(stage.engine, elapsed);
+```ts
+import type { Engine } from 'margoengine/core';
+import { verifyGLTFSceneContacts } from 'margoengine/gltf/physics';
+
+// Call once a frame, after the solver step, with the frame's time in seconds.
+function verifyFrame(engine: Engine, elapsed: number) {
+  return verifyGLTFSceneContacts(engine, elapsed);
 }
 ```
 
@@ -2149,12 +2160,17 @@ The solver ray and the modeled receiving face must both support the witness. The
 
 `terrainContactRegion(engine, { radius, merge, terrain })` lists where the bound models meet the terrain before any terrain is bound: the world [x, z] of every sample that targets it (`terrain`, default `'terrain'`), one within `merge` (default 0.25 m), as discs of `radius` (default 2 m). Pass it to `corridorBand({ regions })` (`@margoengine/terrain/corridor`) and a streamed terrain keeps its source grid's ground at every distance wherever a model stands on it, so far rings never move a contact.
 
-```js
-import { bindGLTFCollisionSurfaces, terrainContactRegion } from '@margoengine/gltf/physics';
-import { corridorBand } from '@margoengine/terrain/corridor';
+```ts
+import type { Engine } from 'margoengine/core';
+import type { PBRModel } from 'margoengine/gltf/pbr';
+import { bindGLTFCollisionSurfaces, terrainContactRegion } from 'margoengine/gltf/physics';
+import type { Physics } from 'margoengine/physics';
+import { corridorBand } from 'margoengine/terrain/corridor';
 
-// models: loaded PBRModels whose contacts target the terrain; world: a Physics; survey(x, z): the 0.5 m grid's heights.
-function contactBand(engine, models, world, survey) {
+// survey(x, z): the source grid's height at a point on its 0.5 m spacing, undefined outside it.
+type Survey = (x: number, z: number) => number | undefined;
+
+function contactBand(engine: Engine, models: PBRModel[], world: Physics, survey: Survey) {
   for (const model of models) bindGLTFCollisionSurfaces(model, world);
   return corridorBand({ heights: survey, spacing: 0.5, regions: [terrainContactRegion(engine)] });
 }
