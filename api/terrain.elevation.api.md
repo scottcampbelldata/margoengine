@@ -150,7 +150,9 @@ export const WGS84: Ellipsoid;
 
 export function elevationField(elevation: Elevation, options: ElevationFieldOptions): ElevationField;
 
-export function joinElevations(parts: readonly Elevation[]): JoinedElevation;
+export function joinElevations(parts: readonly Elevation[], options?: {
+    readonly pick?: (heights: readonly number[], lat: number, lon: number) => number;
+}): JoinedElevation;
 
 export function localFrame(site: Site, ellipsoid?: Ellipsoid): LocalFrame;
 

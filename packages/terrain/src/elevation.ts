@@ -327,13 +327,22 @@ export interface JoinedElevation {
  * Reads several geographic grids as one surface (a shore's land tile over a lake's bathymetry): a point takes the height
  * of the first grid that has a valid sample there. The grids must name the same vertical datum, because a height from
  * one datum next to a height from another is a step in the ground that is not there; state the offset with
- * {@link rebaseElevation} first.
+ * {@link rebaseElevation} first. A land tile often holds the water's surface over a lake (3DEP does), so the first
+ * valid grid is not always the one to show: `options.pick` gets each grid's height at the point (NaN where it has
+ * none) and returns the index of the grid to read; it must return an index whose height is valid, or the point is NaN.
  * @example
- * const shore = joinElevations([land, rebaseElevation(lake, { datum: land.datum, offset: 182.9 })]);
- * shore.at(46.7694, -84.9563); // land where the tile has ground, the lake bed where it has water
+ * const lakeNavd = rebaseElevation(lake, { datum: land.datum, offset }); // offset: stated and cited by the caller
+ * const shore = joinElevations([land, lakeNavd], {
+ *   // The lake bed only where the land tile sits at the water surface (183.6 m NAVD 88 here, read from the tile) and the
+ *   // bed lies below it: a 90 m lake grid is too coarse to overrule the 10 m land tile on the shore itself.
+ *   pick: ([ground, bed]) => (ground < 183.6 && bed < ground - 1 ? 1 : 0),
+ * });
  * @throws RangeError for no grids, grids that name different datums, or a datum that is 'unknown'.
  */
-export function joinElevations(parts: readonly Elevation[]): JoinedElevation {
+export function joinElevations(
+  parts: readonly Elevation[],
+  options: { readonly pick?: (heights: readonly number[], lat: number, lon: number) => number } = {},
+): JoinedElevation {
   if (!parts.length) throw bad('joinElevations needs at least one grid');
   const datum = parts[0]!.datum;
   if (datum === 'unknown')
@@ -347,10 +356,12 @@ export function joinElevations(parts: readonly Elevation[]): JoinedElevation {
     datum,
     parts,
     at(lat, lon) {
-      for (const part of parts) {
-        const h = part.at(lat, lon);
-        if (!Number.isNaN(h)) return h;
+      const heights = parts.map((part) => part.at(lat, lon));
+      if (options.pick) {
+        const h = heights[options.pick(heights, lat, lon)];
+        return h === undefined ? Number.NaN : h;
       }
+      for (const h of heights) if (!Number.isNaN(h)) return h;
       return Number.NaN;
     },
   };

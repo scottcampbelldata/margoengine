@@ -1634,7 +1634,9 @@ A USGS 3DEP 1/3 arc-second tile is 10,812 by 10,812 samples, over the decoder's 
 with `openTIFF(bytes, {maxPixels: 2 ** 27})`; the tile's vertical datum is NAVD 88 and the file does not say so, so pass it
 as `datum`. Land and lake grids carry different datums (a NOAA NCEI Great Lakes grid is metres from the lake's low water
 datum): `rebaseElevation(lake, {datum, offset})` states a grid against another datum by an offset you cite, and
-`joinElevations([land, lake])` reads several grids as one surface, refusing grids that name different datums.
+`joinElevations([land, lake])` reads several grids as one surface, refusing grids that name different datums; its
+`pick` option chooses the grid at each point, because a 3DEP land tile holds the lake's surface over the water and a coarse
+lake grid should only win where the land tile is at that surface. The offset is yours to state and cite; the engine never guesses it.
 
 ```ts
 import {joinElevations, readElevation, rebaseElevation} from 'margoengine/terrain/elevation';

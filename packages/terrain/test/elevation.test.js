@@ -197,3 +197,18 @@ test('a lake grid is rebased by a stated offset and joined to land only on one d
   assert.throws(() => rebaseElevation(lake, { datum: 'NAVD88', offset: Number.NaN }), /offset in metres/);
   assert.throws(() => rebaseElevation(lake, { datum: ' ', offset: 1 }), /datum/);
 });
+
+test('a join can pick the lake bed under a land tile that holds the water surface', async () => {
+  const { rebaseElevation, joinElevations } = await import('@margoengine/terrain/elevation');
+  // Land tile: 190 m everywhere, and a flat 183.5 m "water surface" patch where the lake is. The lake grid: 20 m deep.
+  const bed = readElevation({ ...raster(), samples: new Float32Array(W * H).fill(-20) }, geo, { datum: 'lake datum' });
+  const land = readElevation({ ...raster(), samples: new Float32Array(W * H).fill(183.5) }, geo, { datum: 'NAVD88' });
+  const lake = rebaseElevation(bed, { datum: 'NAVD88', offset: 183 });
+  const first = joinElevations([land, lake]);
+  assert.equal(first.at(47.02, -85.97), 183.5, 'by default the first valid grid wins, the water surface here');
+  const picked = joinElevations([land, lake], { pick: ([ground, deep]) => (deep < ground - 1 ? 1 : 0) });
+  near(picked.at(47.02, -85.97), 163, 1e-9, 'lake bed');
+  assert.ok(Number.isNaN(picked.at(10, 10)));
+  const wrong = joinElevations([land, lake], { pick: () => 5 });
+  assert.ok(Number.isNaN(wrong.at(47.02, -85.97)), 'an index with no grid gives NaN, never a made-up height');
+});
