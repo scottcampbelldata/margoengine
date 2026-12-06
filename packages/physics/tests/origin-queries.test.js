@@ -59,7 +59,7 @@ const POINT = new Set([
 const FREE = new Set(
   `constructor addBody addCollider addCompound addCoupling addHeightfield addHull addJoint addTrimesh addVoxels afterStep
   aimCollider arenaHash ask assertLive awakeCount beforeStep bind bytes capacity cellStatus checkPose checkSize clearEvents
-  colliderCapacity colliderMass colliderVolume combineVoxels contactFilter counts couplingState detect endThreads eventCount
+  adaptiveIslands contactCallbackRotations setCcdEveryStep colliderCapacity colliderMass colliderVolume combineVoxels contactFilter counts couplingState detect endThreads eventCount
   firstPair fixCompoundEdges generationOf gravity handle hash isCcdActive isLive isSleeping islandCount iterations
   maxCcdSubsteps memory modifyRow moveCollider nextPair pairCount pairIntersects pairRows pairs place predictionDistance
   probeCapacity probeDepth propagateVoxel quarantinedBodies quarantinedCount refitCollider removeBody removeCollider
