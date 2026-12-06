@@ -143,9 +143,9 @@ export class RailBake {
       span,
       rate.num,
       rate.den,
-      JSON.stringify(this.options.cars.map(({ track, ...rest }) => ({ ...rest, track: track.length }))),
+      JSON.stringify(this.options.cars.map(({ track, ...rest }) => ({ ...rest, track: track.key }))),
       JSON.stringify(couplers ?? []),
-    ]); // ponytail: the track is keyed by its length only; key its points too before bakes are cached on disk
+    ]);
     const names = Array.from({ length: most }, (_, i) => `rail${i}`);
     const bake = poseBake({ key, rate, first: 0, frames, bodies: n, words: W, names, data });
     this.runs.set(index, bake);

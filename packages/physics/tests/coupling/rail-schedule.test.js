@@ -77,3 +77,15 @@ test('R-b: the per-run bake reads any time in any order, exact along the track, 
   const wet = await loadRailBake({ cars: [car(60, { wetness: 1 })], timetable: stop, end: 14 });
   assert.throws(() => wet.read(0, 1), (e) => e.code === 'failed' && e.findings.some((f) => f.code === 'rail-adhesion'));
 });
+
+test('R-c2: a rail bake is keyed by the track content, not its length: two surveys of one length bake apart', async () => {
+  // Straight, and the same 600 m bent into a gentle S: one length, two tracks.
+  const bent = railTrack(Array.from({ length: 301 }, (_, i) => ({ centre: [i > 150 ? 0.5 : 0, 0, 0] })).map((p, i) => ({ centre: [p.centre[0] * Math.sin(i / 30), 0, 2 * i] })));
+  assert.notEqual(bent.key, track.key);
+  assert.equal(railTrack(Array.from({ length: 301 }, (_, i) => ({ centre: [0, 0, 2 * i] }))).key, track.key, 'the same survey keys the same');
+  const cruise = new RailRun({ start: 0, from: 60, speed: 5 });
+  const bakeOn = async (t) => (await loadRailBake({ cars: [{ ...RAIL_EXAMPLE_CAR, track: t, distance: 60 }], timetable: cruise, end: 0.5 })).bake(0).key;
+  const shorter = railTrack(Array.from({ length: 301 }, (_, i) => ({ centre: [0, 0, 2 * i] })).map((p, i) => ({ centre: [p.centre[0], i === 150 ? 1e-9 : 0, p.centre[2]] })));
+  assert.equal(Math.abs(shorter.length - track.length) < 1e-6, true, 'one length to the micrometre');
+  assert.notEqual(await bakeOn(shorter), await bakeOn(track));
+});

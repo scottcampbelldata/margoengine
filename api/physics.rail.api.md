@@ -311,6 +311,7 @@ export class RailTrack {
     readonly chainages: Float64Array;
     readonly structures: readonly RailStructure[];
     readonly maxHeightOffset: number;
+    readonly key: string;
     constructor(options: RailTrackOptions);
     at(distance: number, out?: RailFrame): RailFrame;
     sample(distance: number): RailSample;

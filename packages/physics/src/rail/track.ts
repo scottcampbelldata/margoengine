@@ -7,6 +7,7 @@
 import { MargoError } from '@margoengine/math/errors';
 import { cos, sin } from '@margoengine/math/pinned';
 import { railNumber } from './contact.js';
+import { bakeKey } from '../ship-ride/bake-format.js';
 
 /** A point or direction on a rail alignment: [x, y, z]. */
 export type RailPoint = readonly [number, number, number];
@@ -139,6 +140,12 @@ export class RailTrack {
   readonly structures: readonly RailStructure[];
   /** Largest absolute roughness offset of either rail, metres. */
   readonly maxHeightOffset: number;
+  /**
+   * A content hash (FNV-1a, 64 bit, hex) of everything that shapes the track: its points, chainages, cant, rail
+   * heights, joins and structures. Two tracks with the same key run every train the same way; a rail bake is keyed by
+   * it, so a bake cached for one survey is never read for another of the same length.
+   */
+  readonly key: string;
   private readonly p: Float64Array;
   private readonly m: Float64Array;
   private readonly cant: Float64Array;
@@ -211,6 +218,15 @@ export class RailTrack {
         cant[i] = Math.max(-max, Math.min(max, c));
       }
     }
+    this.key = bakeKey([
+      p,
+      ch,
+      cant,
+      this.left,
+      this.right,
+      [...joins].sort((a, b) => a - b),
+      JSON.stringify(this.structures.map(({ type, from, to }) => [type, from, to])),
+    ]);
   }
   /**
    * The track at `distance` metres: rail-top centre, forward along increasing distance, and up and right banked by the
