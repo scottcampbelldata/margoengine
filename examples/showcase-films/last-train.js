@@ -19,6 +19,7 @@ import { AerialPerspective } from '@margoengine/sky/aerial';
 import { volumetricCloudShadows } from '@margoengine/sky/cloud-shadows';
 import { VolumetricClouds } from '@margoengine/sky/volumetric-clouds';
 import { TerrainHeightmap } from '@margoengine/terrain';
+import { corridorBand } from '@margoengine/terrain/corridor';
 import { terrainFar } from '@margoengine/terrain/far';
 import { TerrainHoles } from '@margoengine/terrain/holes';
 import { GROUND } from './last-train-ground.js';
@@ -219,7 +220,7 @@ const smoothstep = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-async function buildTerrain(engine, info, signal) {
+async function buildTerrain(engine, info, centreline, signal) {
   const [corridor, near, mid, far, orthoNear, orthoMid, forestNear, forestMid, textures] = await Promise.all([
     info.grids.corridor ? grid(info, 'corridor', signal) : null,
     grid(info, 'near', signal),
@@ -269,7 +270,10 @@ async function buildTerrain(engine, info, signal) {
     const weights = alpineGroundWeights({ width: texels, height: texels, heights, spacing, forest, ...GROUND });
     return { heights, weights, tint, ...(holes ? { holes: holes.rgba() } : {}) };
   };
-  const origin = info.grids.near.origin;
+  // The drawn 0.5 m lattice sits on the corridor survey's samples, whose origin is a quarter-metre off the near grid's:
+  // drawn between them, the formation is smoothed (up to 17 cm) and 660 more line contacts miss the drawn ground.
+  const survey = info.grids.corridor,
+    origin = info.grids.near.origin.map((o, i) => (survey ? survey.origin[i] + Math.floor((o - survey.origin[i]) / survey.spacing) * survey.spacing : o));
   const farRing = terrainFar({
     scale: 8,
     tileTexels: 256,
@@ -291,6 +295,10 @@ async function buildTerrain(engine, info, signal) {
     // height and within 256 m every 2 m, so piers and cuttings meet the ground the valley was built on.
     resolution: 256,
     far: farRing,
+    // The line's formation at the survey's 0.5 m at every distance (KB-CONTACT-FARRING1): the band follows the centreline
+    // the RailTrack runs on (track-centreline.json), 8 m either side, past the line model's widest ground contact (its
+    // retaining walls, 6.43 m; ballast 3.10, drains 3.16, masts 3.25, platforms 4.14).
+    corridor: corridorBand({ heights: height, spacing: 0.5, origin, centreline: centreline.map(([x, , z]) => [x, z]), halfWidth: 8 }),
     budget: 4 * 1024 * 1024,
     layers: LAYERS,
     patches: { size: 9, contrast: 0.55, warp: 0.6 },
@@ -377,7 +385,7 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   engine.lighting.direction.set([...sun, 3.4]);
 
   const [terrain, train, ...valleyModels] = await Promise.all([
-    buildTerrain(engine, terrainInfo, signal),
+    buildTerrain(engine, terrainInfo, trackData.centreline, signal),
     // The full Blender outputs: a 507 MB train with 71 maps up to 4K, so the download budget (and the decoded-images
     // budget, four times it) is raised for them.
     loadGLTF(engine, asset('train/train-lod0.glb'), { decoders: { instancing }, signal, maxDownloadBytes: 2 ** 31 }),
