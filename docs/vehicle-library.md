@@ -445,6 +445,20 @@ fixture ship floods it, lists it and sinks it through the solvers, with no film 
   viaduct, cutting); wind, wet ground and snow are one value across every place. Not yet: the speed-up over an
   embankment's slope and the lee of a cutting (no source with a number could be read), station or town models
   (Last Train's place files are lane A2's).
+- Status (place certification, 2026-12-06): `@margoengine/scenes/place-route` `certifyPlace(place, evidence)`. A place
+  file holds `routes` (rail lines on land kinds, sea lanes on water kinds), `lods` and a `certification` record;
+  `find({route: {kind, id}})` and `library.routes()` search and list the routes. The checks are `contacts` (the contact
+  audit at every LOD state of every era that builds something, each with at least one contact checked and none
+  missed), `corridor` (the terrain corridor band under every rail route meets the formation, top of rail less 0.5 m
+  ballast, within 0.25 m at the centreline and half way to the band's edge; a sea lane's water holds the draught plus the
+  under-keel share across its width) and `headless` (the place dressed in every era, two seasons, three weathers and the
+  four named times, every number finite). PASS, FAIL and NOT RUN are separate; only PASS certifies, and no evidence or
+  nothing checked is NOT RUN. The record carries the engine commit, date, checks run and a fingerprint of the place, so an
+  edit after certifying voids it. `PlaceLibrary.add`, `from`, `load` and `placeRun` refuse a place without a current
+  record that holds every check its content needs. `node tools/place-certify.mjs <folder> [--certify] [--ground
+  module.mjs]` gathers the evidence (contact audit over the glTF parts, one audit applied to every era and level; the
+  ground module's `drawnHeight` and `waterDepth`) and writes the record; exit 0 pass, 1 fail, 2 NOT RUN. Not yet: a
+  per-era, per-level audit (the audit covers all levels of the parts at once), and the fingerprint is not a signature.
 - Status (routes laid, 2026-12-06): `@margoengine/terrain/route-lay`. `layRail` lays a rough line on the ground within a
   standard's radius and grade, rounds each corner with clothoid transitions and an arc, cants it for the design speed
   inside the cant and deficiency limits (transition length from the cant gradient and the rates of change of cant and

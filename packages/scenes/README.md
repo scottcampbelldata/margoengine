@@ -91,11 +91,20 @@ console.log(dressed.beaufort.name, dressed.seaStateCode!.name, dressed.dayPart, 
 
 A place is stored like a library asset: an `asset.json` manifest whose `meta.kind` is the place kind (`harbour`, `coast`, `open-sea`) with `region`, `era` and `tags`, and whose `data` is the place's `margo-place` file (`parsePlaceData`: location, fetch, depth and what each era built). `PlaceLibrary.from(pairs)` or `PlaceLibrary.load(folders)` holds them and `find({kind, region, era, tags})` searches. `placeRun(schedule, library, legs, {dress})` divides a `Schedule`'s route (`@margoengine/physics/schedule`) into places by metres or by the schedule's marks; `run.at(time)` gives the vehicle's one state and the place dressed around it. The weather is one input for the whole run, so the wind is the same value in every place and across every boundary; the fetch and depth blend over `blend` metres (default 200) with a smoothstep, so the sea changes smoothly from a harbour to open water; the sun and moon follow the run's clock. A schedule file can name its own places (optional `place`, or `places: [{place, from?, era?}]` with `from` in metres or `{mark, plus?}`; `schedule.places` holds them resolved, the motion and bake key unchanged), and then `placeRun(schedule, library, undefined, {dress})` reads them; a `legs` argument overrides the file. Unknown places, marks and eras, legs out of order, and a first leg that does not start at 0 are refused.
 
+**Certification.** A place is certified the way a vehicle is: `PlaceLibrary.add`, `from` and `load` and `placeRun` refuse a place without a current record (`place.certification`, `{result: 'pass', engine, date, checks, fingerprint}`). `certifyPlace(place, evidence)` runs the checks and returns the place with its record only when every one passes: `contacts` (the contact audit at every level-of-detail state, `place.lods` of them, of every era that builds something, each with at least one contact checked and none missed; `evidence.contacts`), `corridor` (the terrain corridor band under every rail route the place holds meets the formation, top of rail less 0.5 m ballast, within `tolerance` 0.25 m at the centreline and half way to the band's edge, from `evidence.drawnHeight`; a sea route's water holds the draught plus the under-keel share across the lane, from `evidence.waterDepth`) and `headless` (the place dressed in every era, two seasons, three weathers and the four named times, every number finite, no GPU). A check that cannot run (no evidence, nothing checked) is NOT RUN and certifies nothing. The fingerprint covers the whole place, so an edit after certifying is refused; it detects edits, not forgery. `node tools/place-certify.mjs <folder> [--certify] [--ground module.mjs]` runs it on a place folder (contact audit over its glTF parts; the ground module exports `drawnHeight` and `waterDepth`) and exits 1 on a failure and 2 on NOT RUN. The tool applies one audit of the folder's parts to every era and level, since the audit covers all levels of those parts.
+
+**Routes.** A place file may hold `routes`: rail lines `{id, kind: 'rail', centreline: [[x, y, z], ...], halfWidth?}` (top of rail, on land kinds) and sea lanes `{id, kind: 'sea', waypoints: [[x, z], ...], width, draught, underKeel?}` (on water kinds). `find({route: {kind?, id?}})` finds the places holding one and `library.routes(query?)` lists `{place, id, kind, length}`.
+
 ```ts
-import {PlaceLibrary, placeRun} from 'margoengine/scenes/place-route';
+import {certifyPlace, parsePlaceData, placeFile, PlaceLibrary, placeRun} from 'margoengine/scenes/place-route';
 import {readSchedule, seaLane} from 'margoengine/physics/schedule';
 
-const place = (id: string, kind: string, extra: object) => ({format: 'margo-place', version: 1, id, kind, location: {latitude: 47.3, longitude: -4.5}, eras: {1910: {year: 1910, built: [id]}}, ...extra});
+// The record `tools/place-certify.mjs --certify` writes; here from stand-in audit results (4 contacts, none missing).
+const certified = (data: object) => {
+  const report = certifyPlace(parsePlaceData({format: 'margo-place', version: 1, ...data}), {engine: 'example0', contacts: [{era: '1910', lod: 0, checked: 4, missed: 0}]});
+  return placeFile(report.place!);
+};
+const place = (id: string, kind: string, extra: object) => certified({id, kind, location: {latitude: 47.3, longitude: -4.5}, eras: {1910: {year: 1910, built: [id]}}, ...extra});
 const manifest = (id: string, kind: string, tags: string[]) => ({format: 'margo-asset', version: 1, id, parts: [`${id}.margo`], data: 'place.json', meta: {kind, region: 'Brittany', era: [1850, 1950], tags}});
 const library = PlaceLibrary.from([
   {manifest: manifest('quay', 'harbour', ['stone']), place: place('quay', 'harbour', {fetch: 3000, depth: 8})},
@@ -115,8 +124,7 @@ console.log(library.find({kind: 'harbour'}).length, harbour.place, sea.place, ha
 `station`, `rail-line` and `town` are places on land, dressed by the same `dressPlace` (era, season, weather, time, location) and read through the same `PlaceLibrary` and `placeRun`; their `sea` is `null`. A place file gives `surface` (a row of `ROUGHNESS`, the WMO terrain table, or a roughness length in metres; default by kind: rail-line open flat 0.03, station parkland 0.5, town suburb 1) and `trackHeight` (metres above the ground around it: positive on an embankment or viaduct, negative in a cutting). `dressed.land.wind` is the wind where the train runs, from the logarithmic wind profile at `windHeight` (default 4 m) above the track: slower among houses, faster on a viaduct, a little sheltered in a cutting. The Beaufort wind, the weather, the wet ground and the snow are still one value in every place, so `applyGround` drives the biomes and the wet ground the same way. The model is first order: the speed-up over an embankment's slope and the lee of a cutting are not modelled (no readable source gave a number; see the header of `place.ts`), and a cutting is floored at a 1 m height. A schedule on `railRoute(track)` names its places in the file (`places`), and `placeRun(schedule, library, undefined, {dress})` reads them; the track height and the roughness blend across each boundary.
 
 ```ts
-import {PlaceLibrary} from 'margoengine/scenes/place-route';
-import {placeRun} from 'margoengine/scenes/place-route';
+import {certifyPlace, parsePlaceData, placeFile, PlaceLibrary, placeRun} from 'margoengine/scenes/place-route';
 import {railTrack} from 'margoengine/physics/rail';
 import {railRoute, readSchedule} from 'margoengine/physics/schedule';
 
@@ -125,7 +133,7 @@ const eras = {1903: {year: 1903, built: ['gaslamps']}};
 const at = {latitude: 51.5, longitude: -0.1};
 const entry = (id: string, kind: string, extra = {}) => ({
   manifest: {format: 'margo-asset', version: 1, id, parts: [`${id}.margo`], data: 'place.json', meta: {kind}},
-  place: {format: 'margo-place', version: 1, id, kind, location: at, eras, ...extra},
+  place: placeFile(certifyPlace(parsePlaceData({format: 'margo-place', version: 1, id, kind, location: at, eras, ...extra}), {engine: 'example0', contacts: [{era: '1903', lod: 0, checked: 4, missed: 0}]}).place!),
 });
 const library = PlaceLibrary.from([entry('terminus', 'station'), entry('cutting', 'rail-line', {trackHeight: -9}), entry('viaduct', 'rail-line', {trackHeight: 22}), entry('town', 'town')]);
 const schedule = readSchedule(
@@ -137,6 +145,22 @@ const schedule = readSchedule(
 const run = placeRun(schedule, library, undefined, {dress: {era: '1903', season: 'winter', weather: 7, time: {hour: 8, dayOfYear: 20}}});
 const onViaduct = run.at(200), inTown = run.at(245);
 console.log(onViaduct.place, inTown.place, onViaduct.dressed.wind.speed === inTown.dressed.wind.speed, onViaduct.dressed.land!.wind.speed > inTown.dressed.land!.wind.speed); // viaduct town true true
+```
+
+```ts
+import {certifyPlace, parsePlaceData, PlaceLibrary} from 'margoengine/scenes/place-route';
+
+// A station with a 200 m rail line (top of rail 12 m, so the formation is 11.5 m) and a harbour with a 7 m draught lane.
+const station = parsePlaceData({format: 'margo-place', version: 1, id: 'depot', kind: 'station', location: {latitude: 51.5, longitude: -0.1},
+  eras: {1903: {year: 1903, built: []}}, routes: [{id: 'main', kind: 'rail', centreline: [[0, 12, 0], [200, 12, 0]]}]});
+const harbour = parsePlaceData({format: 'margo-place', version: 1, id: 'quay', kind: 'harbour', location: {latitude: 47.3, longitude: -4.5}, fetch: 3000, depth: 9,
+  eras: {1910: {year: 1910, built: []}}, routes: [{id: 'channel', kind: 'sea', waypoints: [[0, 0], [400, 0]], width: 60, draught: 7}]});
+const ok = certifyPlace(station, {engine: 'example0', drawnHeight: () => 11.5});
+const shoal = certifyPlace(harbour, {engine: 'example0', waterDepth: (x) => (x > 200 ? 6 : 20)}); // 6 m of water, 7.7 m needed
+console.log(ok.result, shoal.result, shoal.checks[1].details[0]);
+// pass fail route channel at 250 m of leg 0, left edge: depth 6.0 m, needs 7.7 m
+const library = PlaceLibrary.from([{manifest: {format: 'margo-asset', version: 1, id: 'depot', parts: ['d.margo'], data: 'place.json', meta: {kind: 'station'}}, place: {format: 'margo-place', version: 1, ...ok.place!}}]);
+console.log(library.find({route: {kind: 'rail'}}).length, library.routes().map((r) => `${r.id} ${r.length}`).join()); // 1 main 200
 ```
 
 ## Dune coast: `@margoengine/scenes/dune-coast`

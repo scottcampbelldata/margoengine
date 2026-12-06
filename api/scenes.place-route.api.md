@@ -7,11 +7,48 @@ import { Schedule, VehicleState } from "@margoengine/physics/schedule";
 import { SeaState } from "@margoengine/water/sea-state";
 import { WeatherPresetName, WeatherState } from "@margoengine/weather";
 
+export interface ContactEvidence {
+    readonly era: string;
+    readonly lod: number;
+    readonly checked: number;
+    readonly missed: number;
+}
+
 export const PLACE_FORMAT = "margo-place";
+
+export interface PlaceCertReport {
+    readonly id: string;
+    readonly result: CheckResult;
+    readonly checks: readonly PlaceCheck[];
+    readonly place?: Place;
+}
+
+export interface PlaceCertification {
+    readonly result: 'pass';
+    readonly engine: string;
+    readonly date: string;
+    readonly checks: readonly string[];
+    readonly fingerprint: string;
+}
+
+export interface PlaceCheck {
+    readonly name: string;
+    readonly result: CheckResult;
+    readonly details: readonly string[];
+}
 
 export interface PlaceEntry {
     readonly manifest: AssetManifest;
     readonly place: Place;
+}
+
+export interface PlaceEvidence {
+    readonly contacts?: readonly ContactEvidence[];
+    readonly drawnHeight?: (x: number, z: number) => number;
+    readonly waterDepth?: (x: number, z: number) => number;
+    readonly tolerance?: number;
+    readonly engine: string;
+    readonly date?: string;
 }
 
 export interface PlaceLeg {
@@ -37,6 +74,7 @@ export class PlaceLibrary {
     get ids(): string[];
     get(id: string): PlaceEntry;
     find(query?: PlaceQuery): PlaceEntry[];
+    routes(query?: PlaceQuery): PlaceRouteEntry[];
 }
 
 export interface PlaceQuery {
@@ -44,6 +82,26 @@ export interface PlaceQuery {
     readonly region?: string;
     readonly era?: number;
     readonly tags?: readonly string[];
+    readonly route?: {
+        readonly kind?: 'rail' | 'sea';
+        readonly id?: string;
+    };
+}
+
+export interface PlaceRailRoute {
+    readonly id: string;
+    readonly kind: 'rail';
+    readonly centreline: readonly (readonly [number, number, number])[];
+    readonly halfWidth?: number;
+}
+
+export type PlaceRoute = PlaceRailRoute | PlaceSeaRoute;
+
+export interface PlaceRouteEntry {
+    readonly place: string;
+    readonly id: string;
+    readonly kind: 'rail' | 'sea';
+    readonly length: number;
 }
 
 export class PlaceRun {
@@ -64,6 +122,15 @@ export interface PlaceRunOptions {
     readonly blend?: number;
 }
 
+export interface PlaceSeaRoute {
+    readonly id: string;
+    readonly kind: 'sea';
+    readonly waypoints: readonly (readonly [number, number])[];
+    readonly width: number;
+    readonly draught: number;
+    readonly underKeel?: number;
+}
+
 export interface PlaceState {
     readonly time: number;
     readonly distance: number;
@@ -76,9 +143,21 @@ export interface PlaceState {
     readonly vehicle: VehicleState;
 }
 
+export function assertCertified(place: Place): void;
+
+export function certifyPlace(place: Place, evidence: PlaceEvidence): PlaceCertReport;
+
 export function parsePlaceData(data: unknown): Place;
 
+export function placeFile(place: Place): Record<string, unknown>;
+
+export function placeFingerprint(place: Place): string;
+
 export function placeRun(schedule: Schedule, library: PlaceLibrary, legs: readonly PlaceLeg[] | undefined, options: PlaceRunOptions): PlaceRun;
+
+export function requiredChecks(place: Place): string[];
+
+export function routeLength(route: PlaceRoute): number;
 
 // Not exported from this entry, but used by the exports above:
 
@@ -143,6 +222,8 @@ const BEAUFORT: readonly Readonly<{
     seaState: readonly [number, number];
     sea: string;
 }>[];
+
+type CheckResult = 'pass' | 'fail' | 'not-run';
 
 interface DressedPlace {
     readonly place: string;
@@ -239,6 +320,9 @@ interface Place {
     readonly depth?: number;
     readonly surface?: Surface | number;
     readonly trackHeight?: number;
+    readonly routes?: readonly PlaceRoute[];
+    readonly lods?: number;
+    readonly certification?: PlaceCertification;
     readonly eras: Readonly<Record<string, PlaceEra>>;
 }
 

@@ -82,6 +82,34 @@ export interface PlaceEra {
   /** The model slots, buildings or props that exist in this era (names the scene's loader resolves). */
   readonly built: readonly string[];
 }
+/** A rail line a place holds: top-of-rail `[x, y, z]` points in the place's frame, and the half width of the terrain corridor band under it. */
+export interface PlaceRailRoute {
+  readonly id: string;
+  readonly kind: 'rail';
+  readonly centreline: readonly (readonly [number, number, number])[];
+  /** Metres either side of the centreline the terrain corridor band keeps flat. Default 6 (4 m formation half width and a 2 m shoulder). */
+  readonly halfWidth?: number;
+}
+/** A sea lane a place holds: `[x, z]` waypoints, the lane's width and the draught of the deepest vessel it is for. */
+export interface PlaceSeaRoute {
+  readonly id: string;
+  readonly kind: 'sea';
+  readonly waypoints: readonly (readonly [number, number])[];
+  readonly width: number;
+  readonly draught: number;
+  /** Under-keel clearance as a share of the draught. Default 0.1. */
+  readonly underKeel?: number;
+}
+export type PlaceRoute = PlaceRailRoute | PlaceSeaRoute;
+/** The record a passing `certifyPlace` writes: the engine commit and date, the checks that ran and the fingerprint of the place it ran on. */
+export interface PlaceCertification {
+  readonly result: 'pass';
+  readonly engine: string;
+  readonly date: string;
+  readonly checks: readonly string[];
+  readonly fingerprint: string;
+}
+
 /** A reusable place: where it is and what each era built. */
 export interface Place {
   readonly id: string;
@@ -96,6 +124,12 @@ export interface Place {
   readonly surface?: Surface | number;
   /** Land kinds: the track's height above the ground around it, metres: positive on an embankment or viaduct, negative in a cutting (-30 to 100). Default 0. */
   readonly trackHeight?: number;
+  /** The rail lines (land kinds) and sea lanes (water kinds) the place holds; searchable, and each is checked at certification. */
+  readonly routes?: readonly PlaceRoute[];
+  /** How many level-of-detail states the place's models have (1 to 8, default 1); the contact audit covers each at every era. */
+  readonly lods?: number;
+  /** Written by `certifyPlace`; a library refuses a place without a current one. */
+  readonly certification?: PlaceCertification;
   readonly eras: Readonly<Record<string, PlaceEra>>;
 }
 

@@ -7,6 +7,7 @@ import { ROUGHNESS, dressPlace, roughnessOf, applyGround, eraLighting } from '..
 import { PlaceLibrary, parsePlaceData, placeRun } from '../dist/place-route.js';
 import { railTrack } from '@margoengine/physics/rail';
 import { railRoute, readSchedule } from '@margoengine/physics/schedule';
+import { certified } from './certified.js';
 
 const eras = { 1903: { year: 1903, built: ['gaslamps'] }, 1985: { year: 1985, built: ['sodium'] } };
 const at = { latitude: 51.5, longitude: -0.1 };
@@ -64,7 +65,7 @@ test('rail places refuse what is not theirs, fail closed', () => {
   assert.deepEqual(Object.values(ROUGHNESS), [0.0002, 0.005, 0.03, 0.1, 0.25, 0.5, 1, 2]);
 });
 
-const file = (id, kind, extra = {}) => ({ format: 'margo-place', version: 1, id, kind, location: at, eras, ...extra });
+const file = (id, kind, extra = {}) => certified({ id, kind, location: at, eras, ...extra });
 test('margo-place files for land kinds', () => {
   const p = parsePlaceData(file('cut', 'rail-line', { trackHeight: -8, surface: 'low-crops' }));
   assert.equal(p.trackHeight, -8); assert.equal(p.surface, 'low-crops');

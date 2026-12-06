@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PlaceLibrary, parsePlaceData, placeRun } from '../dist/place-route.js';
 import { readSchedule, seaLane } from '@margoengine/physics/schedule';
+import { certified } from './certified.js';
 
 const manifest = (id, meta) => ({ format: 'margo-asset', version: 1, id, parts: [`${id}.margo`], data: 'place.json', meta });
-const place = (id, kind, extra = {}) => ({
-  format: 'margo-place', version: 1, id, kind, location: { latitude: 47.3, longitude: -4.5 },
+const place = (id, kind, extra = {}) => certified({
+  id, kind, location: { latitude: 47.3, longitude: -4.5 },
   eras: { 1910: { year: 1910, built: [`${id}-1910`] }, 2020: { year: 2020, built: [`${id}-2020`] } }, ...extra,
 });
 const pairs = () => [

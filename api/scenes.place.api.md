@@ -132,7 +132,18 @@ export interface Place {
     readonly depth?: number;
     readonly surface?: Surface | number;
     readonly trackHeight?: number;
+    readonly routes?: readonly PlaceRoute[];
+    readonly lods?: number;
+    readonly certification?: PlaceCertification;
     readonly eras: Readonly<Record<string, PlaceEra>>;
+}
+
+export interface PlaceCertification {
+    readonly result: 'pass';
+    readonly engine: string;
+    readonly date: string;
+    readonly checks: readonly string[];
+    readonly fingerprint: string;
 }
 
 export interface PlaceDress {
@@ -154,6 +165,24 @@ export interface PlaceEra {
 }
 
 export type PlaceKind = (typeof PLACE_KINDS)[number];
+
+export interface PlaceRailRoute {
+    readonly id: string;
+    readonly kind: 'rail';
+    readonly centreline: readonly (readonly [number, number, number])[];
+    readonly halfWidth?: number;
+}
+
+export type PlaceRoute = PlaceRailRoute | PlaceSeaRoute;
+
+export interface PlaceSeaRoute {
+    readonly id: string;
+    readonly kind: 'sea';
+    readonly waypoints: readonly (readonly [number, number])[];
+    readonly width: number;
+    readonly draught: number;
+    readonly underKeel?: number;
+}
 
 export const ROUGHNESS: Readonly<{
     readonly 'open-sea': 0.0002;

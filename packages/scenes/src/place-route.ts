@@ -14,8 +14,12 @@
 //   sea changes smoothly from a sheltered harbour to open water. The sun and moon move with the run's clock.
 // Every refusal is a thrown RangeError or TypeError that names the choices; nothing is guessed.
 import type { Schedule, VehicleState } from '@margoengine/physics/schedule';
-import { dressPlace, isLandKind, PLACE_KINDS, roughnessOf, ROUGHNESS, type DressedPlace, type Place, type PlaceDress, type PlaceEra, type PlaceKind, type WeatherInput } from './place.js';
+import { dressPlace, isLandKind, PLACE_KINDS, roughnessOf, ROUGHNESS, type DressedPlace, type Place, type PlaceCertification, type PlaceDress, type PlaceEra, type PlaceKind, type PlaceRoute, type WeatherInput } from './place.js';
 import { parseAssetManifest, fetchAssetManifest, type AssetManifest } from './library.js';
+import { assertCertified, routeLength } from './place-certify.js';
+
+export { assertCertified, certifyPlace, placeFingerprint, requiredChecks, routeLength, type ContactEvidence, type PlaceCertReport, type PlaceCheck, type PlaceEvidence } from './place-certify.js';
+export type { PlaceCertification, PlaceRailRoute, PlaceRoute, PlaceSeaRoute } from './place.js';
 
 /** The format name of a place's data file. */
 export const PLACE_FORMAT = 'margo-place';
@@ -32,7 +36,7 @@ const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 export function parsePlaceData(data: unknown): Place {
   if (!isObject(data) || data.format !== PLACE_FORMAT || data.version !== 1)
     throw new TypeError(`A place file is { format: '${PLACE_FORMAT}', version: 1, id, kind, eras }.`);
-  const known = new Set(['format', 'version', 'id', 'kind', 'location', 'fetch', 'depth', 'surface', 'trackHeight', 'eras']);
+  const known = new Set(['format', 'version', 'id', 'kind', 'location', 'fetch', 'depth', 'surface', 'trackHeight', 'routes', 'lods', 'certification', 'eras']);
   for (const key of Object.keys(data)) if (!known.has(key)) throw new RangeError(`A place file has no key "${key}"; use ${[...known].join(', ')}.`);
   if (typeof data.id !== 'string' || !data.id) throw new RangeError('A place file needs an id.');
   const id = data.id;
@@ -54,6 +58,17 @@ export function parsePlaceData(data: unknown): Place {
     throw new RangeError(`Place ${id}: surface is one of ${Object.keys(ROUGHNESS).join(', ')} or a roughness length from 0.0001 to 5 m.`);
   if (data.trackHeight !== undefined && !(finite(data.trackHeight) && data.trackHeight >= -30 && data.trackHeight <= 100))
     throw new RangeError(`Place ${id}: trackHeight is metres from -30 (a cutting) to 100 (a viaduct).`);
+  if (data.lods !== undefined && !(Number.isInteger(data.lods) && (data.lods as number) >= 1 && (data.lods as number) <= 8))
+    throw new RangeError(`Place ${id}: lods is a whole number of level-of-detail states, 1 to 8.`);
+  const routes = data.routes === undefined ? undefined : parseRoutes(id, land, data.routes);
+  let certification: PlaceCertification | undefined;
+  if (data.certification !== undefined) {
+    const c = data.certification;
+    if (!isObject(c) || c.result !== 'pass' || typeof c.engine !== 'string' || !c.engine || typeof c.date !== 'string' || !Number.isFinite(Date.parse(c.date)) ||
+      typeof c.fingerprint !== 'string' || !Array.isArray(c.checks) || !c.checks.every((n) => typeof n === 'string') || Object.keys(c).some((k) => !['result', 'engine', 'date', 'checks', 'fingerprint'].includes(k)))
+      throw new RangeError(`Place ${id}: certification is { result: 'pass', engine, date, checks: [text], fingerprint } as certifyPlace writes it.`);
+    certification = Object.freeze({ result: 'pass', engine: c.engine, date: c.date, checks: Object.freeze([...(c.checks as string[])]), fingerprint: c.fingerprint });
+  }
   if (!isObject(data.eras) || !Object.keys(data.eras).length) throw new RangeError(`Place ${id}: give one or more eras { <name>: { year, built } }.`);
   const eras: Record<string, PlaceEra> = {};
   for (const [name, era] of Object.entries(data.eras)) {
@@ -67,8 +82,43 @@ export function parsePlaceData(data: unknown): Place {
     ...(data.depth === undefined ? {} : { depth: data.depth as number }),
     ...(data.surface === undefined ? {} : { surface: data.surface as Place['surface'] }),
     ...(data.trackHeight === undefined ? {} : { trackHeight: data.trackHeight as number }),
+    ...(routes ? { routes } : {}),
+    ...(data.lods === undefined ? {} : { lods: data.lods as number }),
+    ...(certification ? { certification } : {}),
     eras: Object.freeze(eras),
   });
+}
+
+/** A place as its `margo-place` file object (what {@link parsePlaceData} reads back, certification included). */
+export function placeFile(place: Place): Record<string, unknown> {
+  return { format: PLACE_FORMAT, version: 1, ...JSON.parse(JSON.stringify(place)) };
+}
+
+const point = (p: unknown, n: number): p is number[] => Array.isArray(p) && p.length === n && p.every(finite);
+function parseRoutes(id: string, land: boolean, value: unknown): readonly PlaceRoute[] {
+  if (!Array.isArray(value) || !value.length) throw new RangeError(`Place ${id}: routes is a list of rail lines or sea lanes, or leave it out.`);
+  const seen = new Set<string>(), out: PlaceRoute[] = [];
+  for (const r of value) {
+    if (!isObject(r) || typeof r.id !== 'string' || !r.id) throw new RangeError(`Place ${id}: every route needs an id.`);
+    if (seen.has(r.id)) throw new RangeError(`Place ${id}: route id ${JSON.stringify(r.id)} is used twice.`);
+    seen.add(r.id);
+    const only = (keys: string[]) => { for (const k of Object.keys(r)) if (!keys.includes(k)) throw new RangeError(`Place ${id}, route ${r.id}: no key "${k}"; use ${keys.join(', ')}.`); };
+    if (r.kind === 'rail') {
+      if (!land) throw new RangeError(`Place ${id}, route ${r.id}: a rail line is for a station, rail-line or town place.`);
+      only(['id', 'kind', 'centreline', 'halfWidth']);
+      if (!Array.isArray(r.centreline) || r.centreline.length < 2 || !r.centreline.every((p) => point(p, 3))) throw new RangeError(`Place ${id}, route ${r.id}: centreline is two or more [x, y, z] points.`);
+      if (r.halfWidth !== undefined && !(finite(r.halfWidth) && r.halfWidth > 0)) throw new RangeError(`Place ${id}, route ${r.id}: halfWidth is metres above 0.`);
+      out.push(Object.freeze({ id: r.id, kind: 'rail', centreline: Object.freeze((r.centreline as [number, number, number][]).map((p) => Object.freeze([...p] as [number, number, number]))), ...(r.halfWidth === undefined ? {} : { halfWidth: r.halfWidth as number }) }));
+    } else if (r.kind === 'sea') {
+      if (land) throw new RangeError(`Place ${id}, route ${r.id}: a sea lane is for an open-sea, coast or harbour place.`);
+      only(['id', 'kind', 'waypoints', 'width', 'draught', 'underKeel']);
+      if (!Array.isArray(r.waypoints) || r.waypoints.length < 2 || !r.waypoints.every((p) => point(p, 2))) throw new RangeError(`Place ${id}, route ${r.id}: waypoints is two or more [x, z] points.`);
+      if (!(finite(r.width) && r.width > 0) || !(finite(r.draught) && r.draught > 0)) throw new RangeError(`Place ${id}, route ${r.id}: width and draught are metres above 0.`);
+      if (r.underKeel !== undefined && !(finite(r.underKeel) && r.underKeel >= 0 && r.underKeel <= 1)) throw new RangeError(`Place ${id}, route ${r.id}: underKeel is a share of the draught, 0 to 1.`);
+      out.push(Object.freeze({ id: r.id, kind: 'sea', waypoints: Object.freeze((r.waypoints as [number, number][]).map((p) => Object.freeze([...p] as [number, number]))), width: r.width as number, draught: r.draught as number, ...(r.underKeel === undefined ? {} : { underKeel: r.underKeel as number }) }));
+    } else throw new RangeError(`Place ${id}, route ${r.id}: kind is 'rail' or 'sea'.`);
+  }
+  return Object.freeze(out);
 }
 
 /** What {@link PlaceLibrary.find} matches; every given field must match. */
@@ -79,6 +129,16 @@ export interface PlaceQuery {
   readonly era?: number;
   /** Every tag listed must be among the manifest's `meta.tags`. */
   readonly tags?: readonly string[];
+  /** The place holds a route of this kind (`rail` or `sea`) and, when given, with this id. */
+  readonly route?: { readonly kind?: 'rail' | 'sea'; readonly id?: string };
+}
+/** A route a place holds, as the library lists it. */
+export interface PlaceRouteEntry {
+  readonly place: string;
+  readonly id: string;
+  readonly kind: 'rail' | 'sea';
+  /** Plan length, metres. */
+  readonly length: number;
 }
 /** A place with the manifest it was stored under. */
 export interface PlaceEntry {
@@ -92,10 +152,11 @@ export class PlaceLibrary {
 
   /**
    * Adds a place with its manifest.
-   * @throws RangeError for an id already added, a manifest without `meta`, a manifest and place that disagree on id or kind,
+   * @throws RangeError for a place that is not certified (no current record: see `certifyPlace`), an id already added, a manifest without `meta`, a manifest and place that disagree on id or kind,
    * or an `era` range that holds none of the place's era years.
    */
   add(manifest: AssetManifest, place: Place): this {
+    assertCertified(place);
     if (this.#entries.has(place.id)) throw new RangeError(`The place library already has ${place.id}; ids are unique.`);
     if (manifest.id !== place.id) throw new RangeError(`Manifest ${manifest.id} and place ${place.id} must share one id.`);
     if (!manifest.meta) throw new RangeError(`Place ${place.id}: its manifest has no meta; give { kind, region?, era?, tags? }.`);
@@ -146,7 +207,9 @@ export class PlaceLibrary {
   }
   /** The entries matching `query`, in the order added. An empty query returns all. @throws TypeError for an unknown query key. */
   find(query: PlaceQuery = {}): PlaceEntry[] {
-    for (const key of Object.keys(query)) if (!['kind', 'region', 'era', 'tags'].includes(key)) throw new TypeError(`Unknown place query key "${key}"; use kind, region, era, tags.`);
+    for (const key of Object.keys(query)) if (!['kind', 'region', 'era', 'tags', 'route'].includes(key)) throw new TypeError(`Unknown place query key "${key}"; use kind, region, era, tags, route.`);
+    if (query.route !== undefined && (!isObject(query.route) || (query.route.kind !== undefined && query.route.kind !== 'rail' && query.route.kind !== 'sea') || Object.keys(query.route).some((k) => k !== 'kind' && k !== 'id')))
+      throw new RangeError("A place query route is { kind?: 'rail' | 'sea', id? }.");
     if (query.kind !== undefined && !PLACE_KINDS.includes(query.kind)) throw new RangeError(`Unknown place kind ${JSON.stringify(query.kind)}; use one of ${PLACE_KINDS.join(', ')}.`);
     if (query.era !== undefined && !finite(query.era)) throw new RangeError('A place query era is a year.');
     return [...this.#entries.values()].filter(({ manifest, place }) => {
@@ -158,8 +221,16 @@ export class PlaceLibrary {
         const [from, to] = era === undefined ? [-Infinity, Infinity] : typeof era === 'number' ? [era, era] : era;
         if (query.era < from || query.era > to) return false;
       }
+      if (query.route !== undefined && !(place.routes ?? []).some((r) => (query.route!.kind === undefined || r.kind === query.route!.kind) && (query.route!.id === undefined || r.id === query.route!.id))) return false;
       return (query.tags ?? []).every((t) => meta.tags?.includes(t));
     });
+  }
+  /** The routes (rail lines and sea lanes) the places hold, in the order added, optionally those of one kind or id or in the places `find` matches. */
+  routes(query: PlaceQuery = {}): PlaceRouteEntry[] {
+    const out: PlaceRouteEntry[] = [];
+    for (const { place } of this.find({ ...query, route: undefined })) for (const r of place.routes ?? [])
+      if ((query.route?.kind === undefined || r.kind === query.route.kind) && (query.route?.id === undefined || r.id === query.route.id)) out.push(Object.freeze({ place: place.id, id: r.id, kind: r.kind, length: routeLength(r) }));
+    return out;
   }
 }
 
@@ -281,6 +352,7 @@ export function placeRun(schedule: Schedule, library: PlaceLibrary, legs: readon
   const length = schedule.route.length;
   const resolved = legs.map((leg, i) => {
     const entry = library.get(leg.place);
+    assertCertified(entry.place);
     const era = leg.era ?? options.dress.era;
     if (!Object.hasOwn(entry.place.eras, era)) throw new RangeError(`Place ${leg.place} has no era ${JSON.stringify(era)}; use one of ${Object.keys(entry.place.eras).join(', ')}.`);
     let start: number;
