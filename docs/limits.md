@@ -1612,8 +1612,9 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
   (panel and slamming tables, deck structures, wake geometry and bilge keels belong to the whole's mesh). The stern
   piece keeps her body, so her propeller and rudder drive it with her whole MMG model (hull forces of her full length);
   the other pieces have no manoeuvring forces beyond the hull solver's. A piece whose girder has fewer than three
-  stations is not checked. A given `list` stops at the break. A ride bake refuses a ship that breaks inside it
-  (KB-RIDE-PIECEBAKE1).
+  stations is not checked. A given `list` stops at the break. A ride bake keeps each piece from the frame whose step
+  made it (`RideBake.shipPieces`); a frame between the break's step and the one before already lists the pieces, her
+  stern piece blended from the whole ship's pose and each other piece at its first pose.
 - A ridden ship's steel hatch covers (`ShipRide` `hatchCovers`, 2026-12-06) keep their openings shut until the cover's
   own steel gives way (`HatchCoverSolver`: torn, dislodged, sunk or lifted), then the opening floods whole. Each cover is
   loaded by one pressure, uniform over it: the larger of the deck's green water in the cell under its middle and the sea's

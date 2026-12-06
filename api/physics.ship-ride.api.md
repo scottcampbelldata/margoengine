@@ -120,9 +120,15 @@ export const RIDE_SOLVER_VERSION = 1;
 export class RideBake {
     readonly data: PoseBakeData;
     readonly decks?: readonly (RideDeckTrack | null)[] | undefined;
+    readonly pieces?: RideBakePieces | undefined;
+    readonly deckSegments?: readonly RideDeckSegment[] | undefined;
     constructor(data: PoseBakeData, ride: ShipRide,
-    decks?: readonly (RideDeckTrack | null)[] | undefined);
+    decks?: readonly (RideDeckTrack | null)[] | undefined,
+    pieces?: RideBakePieces | undefined,
+    deckSegments?: readonly RideDeckSegment[] | undefined);
     deck(i: number, t: number): HullDeckSurface | undefined;
+    shipPieces(i: number, t: number): RideBakedPiece[];
+    pieceDeck(i: number, k: number, t: number): HullDeckSurface | undefined;
     at(i: number, t: number): BakedPose;
     hullAt(i: number, t: number): RideHull;
     modelPose(i: number, t: number): {
@@ -130,6 +136,32 @@ export class RideBake {
         rotation: Quat;
     };
     path(i: number): (t: number) => [number, number];
+}
+
+export interface RideBakePieceEvent {
+    readonly frame: number;
+    readonly ship: number;
+    readonly pieces: readonly {
+        readonly body: number;
+        readonly from: number;
+        readonly to: number;
+    }[];
+}
+
+export interface RideBakePieces {
+    readonly data: PoseBakeData;
+    readonly events: readonly RideBakePieceEvent[];
+}
+
+export interface RideBakedPiece {
+    readonly from: number;
+    readonly to: number;
+    readonly position: Vec3;
+    readonly rotation: Quat;
+    readonly model: {
+        readonly position: Vec3;
+        readonly rotation: Quat;
+    };
 }
 
 export interface RideCompartment {
@@ -188,6 +220,13 @@ export interface RideCoverState extends HatchCoverState {
 export interface RideDamage {
     readonly what: string;
     readonly time: number;
+}
+
+export interface RideDeckSegment {
+    readonly body: number;
+    readonly start: number;
+    readonly deck: Deck;
+    readonly depth: Float32Array;
 }
 
 export interface RideDeckTrack {

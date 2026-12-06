@@ -72,14 +72,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (`FloodResult.cellWater`), so the deck and the compartments share one water. Without green water, and for a hull
   wholly under the sea, openings keep the sea. Regression: the test above (hold 0 m^3 without the fix; deck plus hold
   conserved to 1e-9; `over` at the sea's level gives the sea's flow, -Infinity none).
-### Open 2026-12-06: a ride bake cannot keep a broken ship's pieces (KB-RIDE-PIECEBAKE1, physics/ship-ride)
+### Fixed 2026-12-06: a ride bake could not keep a broken ship's pieces (KB-RIDE-PIECEBAKE1, physics/ship-ride)
 
 - **Repro:** `bakeRide` of the barge in `packages/physics/tests/ship-ride-split.test.js` over her break (frames past
   about 63 s) throws "broke into pieces ... a bake does not keep pieces yet".
 - **Cause:** the MPB1 pose bake holds a fixed number of bodies (one a ship) from its first frame, and a broken ship gains
   bodies mid-ride. Refusing is the fail-closed answer; baking her stern alone would draw a ship that never broke.
-- **Workaround:** ride a breaking ship live (`ShipRide.advance`, `condition(i).pieces`), or bake up to her break. The
-  fix is a ride bake format revision that records each piece from its split frame.
+- **Fix:** `bakeRide` keeps each piece's body in a second pose bake from the frame its step made it (`RideBake.pieces`:
+  the pieces' poses and, per ship, the frames her pieces changed), and every body's deck water as segments (a new one
+  where a body's deck grid changes, as her stern piece's does at the break). `RideBake.shipPieces(i, t)` and
+  `pieceDeck(i, k, t)` replay them; MRB1 bytes carry them in an optional `pieces` header and after the decks, so older
+  bytes still read. Regression: `packages/physics/tests/ship-ride-piece-bake.test.js` (threw before; now each piece
+  replays where a live ride has it, bit for bit on the 60 Hz grid, and the bytes give the same replay).
 
 ### Fixed 2026-12-06: a ship's wake drawn where a choppy sea's orbit carried the vertex, not where it is (KB-WATER-WAKEORBIT1, water)
 

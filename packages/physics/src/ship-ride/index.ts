@@ -1252,6 +1252,40 @@ export interface RideDeckTrack {
   readonly depth: Float32Array;
 }
 
+/** A deck's water over a run of frames on one body of a bake: from frame `start`, NaN where the solver had none. */
+export interface RideDeckSegment {
+  /** The bake's body: a ship's own (0 to ships - 1) or a piece's (ships and on, in the order the breaks made them). */
+  readonly body: number;
+  readonly start: number;
+  readonly deck: Deck;
+  /** Frame-major depths over the whole bake, `frames x nx x nz` f32 m; NaN outside the segment. */
+  readonly depth: Float32Array;
+}
+
+/** Where a ship's pieces change in a bake: from frame `frame` on, her pieces stern first, each with its body. */
+export interface RideBakePieceEvent {
+  readonly frame: number;
+  readonly ship: number;
+  readonly pieces: readonly { readonly body: number; readonly from: number; readonly to: number }[];
+}
+
+/** The pieces of the ships that broke inside a bake: each piece body's pose at every frame, and when each ship's pieces changed. */
+export interface RideBakePieces {
+  /** The piece bodies past the ships' own, pose words only (the ships' own bodies are the bake's `data`). */
+  readonly data: PoseBakeData;
+  readonly events: readonly RideBakePieceEvent[];
+}
+
+/** One piece of a baked ship at a film time: her x range, its body's pose, where her model goes for it, and its deck. */
+export interface RideBakedPiece {
+  readonly from: number;
+  readonly to: number;
+  readonly position: Vec3;
+  readonly rotation: Quat;
+  /** The model root's place and quaternion for this piece (draw her model cut to `from`..`to`). */
+  readonly model: { readonly position: Vec3; readonly rotation: Quat };
+}
+
 function bakeFrames(ride: ShipRide, options: BakeRideOptions): { rate: BakeRate; first: number; frames: number } {
   const rate = options.rate ?? { num: 24, den: 1 };
   const first = options.first ?? Math.ceil((ride.start * rate.num) / rate.den - 1e-9),
@@ -1279,8 +1313,9 @@ export function rideBakeKey(ride: ShipRide, options: BakeRideOptions): string {
  * Records a ride on the film's frame rate: ship by ship, the body's pose (position and rotation) and its bow's
  * clearance and vertical speed against the water, at every frame from `first` for `frames` frames, and with `deck` the
  * water on each deck. A frame between two 60 Hz steps takes them linearly (the rotation by normalised interpolation),
- * so the bake depends on the frame times alone. The ride must be fresh (at its start). The result replays with
- * {@link RideBake} and is stored with {@link encodeRideBake}.
+ * so the bake depends on the frame times alone. A ship that breaks keeps her own body as her stern piece, and each other
+ * piece's body is recorded from the frame whose step made it ({@link RideBake.shipPieces}). The ride must be fresh (at
+ * its start). The result replays with {@link RideBake} and is stored with {@link encodeRideBake}.
  */
 export function bakeRide(ride: ShipRide, options: BakeRideOptions): RideBake {
   if (ride.time !== 0) throw rideError('Bake a fresh ride: make a new ShipRide for each bake.');
@@ -1291,23 +1326,52 @@ export function bakeRide(ride: ShipRide, options: BakeRideOptions): RideBake {
     prev = new Float64Array(n * RIDE_WORDS),
     next = new Float64Array(n * RIDE_WORDS);
   for (let i = 0; i < n; i++) ride.words(i, next, i * RIDE_WORDS);
-  // The deck water: each ship's surface now, and the one before the last step (a frame between steps takes that one).
-  const decks = (): (HullDeckSurface | undefined)[] =>
-    Array.from({ length: n }, (_, i) => ride.hulls.deckSurface(ride.body(i).row));
-  const tracks: (RideDeckTrack | null)[] = new Array<RideDeckTrack | null>(n).fill(null);
-  let before: (HullDeckSurface | undefined)[] = [];
-  const keep = (f: number, now: (HullDeckSurface | undefined)[]) => {
-    for (let i = 0; i < n; i++) {
-      const d = now[i];
-      if (!d) continue;
-      const cells = d.nx * d.nz;
-      let track = tracks[i];
-      if (!track) {
-        const { depth: _depth, ...deck } = d;
-        track = tracks[i] = { deck, depth: new Float32Array(frames * cells).fill(NaN) };
+  // Every body the bake keeps: the ships' own (0 to n - 1, each a ship's stern piece once she breaks), then each piece's
+  // own body in the order the breaks made them.
+  const index = new Map<PhysicsBody, number>();
+  for (let i = 0; i < n; i++) index.set(ride.body(i), i);
+  const pieceWords: Float64Array[] = [],
+    born: number[] = [],
+    events: RideBakePieceEvent[] = [],
+    said: string[] = new Array<string>(n).fill('');
+  let prevPieces = new Map<number, Float64Array>(),
+    nextPieces = new Map<number, Float64Array>();
+  const poses = (): Map<number, Float64Array> => {
+    const out = new Map<number, Float64Array>();
+    for (let i = 0; i < n; i++)
+      for (const piece of ride.pieces(i)) {
+        let k = index.get(piece.body);
+        if (k === undefined) index.set(piece.body, (k = index.size));
+        if (k < n) continue;
+        const p = piece.body.position,
+          q = piece.body.rotation;
+        out.set(k, Float64Array.of(p[0], p[1], p[2], q[0], q[1], q[2], q[3]));
       }
-      if (track.deck.nx * track.deck.nz !== cells) throw rideError('A ship deck changed its grid during the bake.');
-      track.depth.set(d.depth, f * cells);
+    return out;
+  };
+  // The deck water of every body with a deck: now, and before the last step (a frame between steps takes that one).
+  const decks = (): Map<number, HullDeckSurface> => {
+    const out = new Map<number, HullDeckSurface>();
+    for (const [body, k] of index) {
+      const d = ride.hulls.deckSurface(body.row);
+      if (d) out.set(k, d);
+    }
+    return out;
+  };
+  const segments: RideDeckSegment[] = [],
+    open = new Map<number, RideDeckSegment>();
+  let before = new Map<number, HullDeckSurface>();
+  const keep = (f: number, now: Map<number, HullDeckSurface>) => {
+    for (const [k, d] of now) {
+      let seg = open.get(k);
+      // A piece's deck is its own grid: a ship's deck that breaks starts a new segment on her stern piece's grid.
+      if (!seg || !sameGrid(seg.deck, d)) {
+        const { depth: _depth, ...deck } = d;
+        seg = { body: k, start: f, deck, depth: new Float32Array(frames * d.nx * d.nz).fill(NaN) };
+        segments.push(seg);
+        open.set(k, seg);
+      }
+      seg.depth.set(d.depth, f * d.nx * d.nz);
     }
   };
   let step = 0;
@@ -1319,16 +1383,12 @@ export function bakeRide(ride: ShipRide, options: BakeRideOptions): RideBake {
       w = Math.abs(s - Math.round(s)) < 1e-9 ? 0 : s - k;
     while (step < k + (w > 0 ? 1 : 0)) {
       prev.set(next);
+      prevPieces = nextPieces;
       if (options.deck) before = decks();
       ride.advance(ride.start + (step + 1) / 60);
       step++;
-      // A bake keeps one body a ship (KB-RIDE-PIECEBAKE1): a ship that breaks into pieces is refused, never baked as her stern alone.
-      for (let i = 0; i < n; i++)
-        if (ride.pieces(i).length)
-          throw rideError(
-            `Ship ${i} broke into pieces at ${ride.splits(i)[0]!.time} s, inside the bake; a bake does not keep pieces yet (KB-RIDE-PIECEBAKE1): ride her live, or bake up to her break.`,
-          );
       for (let i = 0; i < n; i++) ride.words(i, next, i * RIDE_WORDS);
+      nextPieces = poses();
     }
     // After the loop `next` holds step k (w 0) or k + 1, and `prev` step k (so does `before`, the deck).
     if (options.deck) keep(f, step === k ? decks() : before);
@@ -1336,25 +1396,72 @@ export function bakeRide(ride: ShipRide, options: BakeRideOptions): RideBake {
       o = f * n * RIDE_WORDS;
     for (let i = 0; i < n; i++) {
       const a = i * RIDE_WORDS;
-      if (w === 0) {
-        data.set(next.subarray(a, a + RIDE_WORDS), o + a);
-        continue;
+      if (w === 0) data.set(next.subarray(a, a + RIDE_WORDS), o + a);
+      else blend(data, o + a, lo, next, a, w, [0, 1, 2, 7, 8]);
+    }
+    // Each piece's body: born at the first frame whose step holds it (a body made between two steps takes the later).
+    for (const [b, words] of nextPieces) {
+      const j = b - n;
+      if (!pieceWords[j]) {
+        pieceWords[j] = new Float64Array(frames * POSE_WORDS);
+        born[j] = f;
       }
-      for (const j of [0, 1, 2, 7, 8]) data[o + a + j] = lo[a + j]! + w * (next[a + j]! - lo[a + j]!);
-      const dot =
-          lo[a + 3]! * next[a + 3]! + lo[a + 4]! * next[a + 4]! + lo[a + 5]! * next[a + 5]! + lo[a + 6]! * next[a + 6]!,
-        sign = dot < 0 ? -1 : 1;
-      let norm = 0;
-      for (let j = 3; j < 7; j++) {
-        data[o + a + j] = lo[a + j]! + w * (sign * next[a + j]! - lo[a + j]!);
-        norm += data[o + a + j]! ** 2;
+      const old = prevPieces.get(b);
+      if (w === 0 || !old) pieceWords[j]!.set(words, f * POSE_WORDS);
+      else blend(pieceWords[j]!, f * POSE_WORDS, old, words, 0, w, [0, 1, 2]);
+    }
+    // A ship's pieces as this frame's step holds them, kept where they change.
+    for (let i = 0; i < n; i++) {
+      const pieces = ride.pieces(i).map((p) => ({ body: index.get(p.body)!, from: p.from, to: p.to })),
+        text = JSON.stringify(pieces);
+      if (text !== said[i]) {
+        said[i] = text;
+        events.push({ frame: f, ship: i, pieces });
       }
-      norm = Math.sqrt(norm);
-      for (let j = 3; j < 7; j++) data[o + a + j] = data[o + a + j]! / norm;
     }
   }
   const bake = poseBake({ key, rate, first, frames, bodies: n, words: RIDE_WORDS, names: [...RIDE_EXTRA], data });
-  return new RideBake(bake, ride, options.deck ? tracks : undefined);
+  let pieces: RideBakePieces | undefined;
+  if (pieceWords.length) {
+    // Before its birth a piece's body holds its first frame, so a time between that frame and the one before it reads it.
+    const words = new Float64Array(frames * pieceWords.length * POSE_WORDS);
+    pieceWords.forEach((track, j) => {
+      for (let f = 0; f < frames; f++) {
+        const from = Math.max(f, born[j]!) * POSE_WORDS;
+        words.set(track.subarray(from, from + POSE_WORDS), (f * pieceWords.length + j) * POSE_WORDS);
+      }
+    });
+    pieces = {
+      data: poseBake({ key, rate, first, frames, bodies: pieceWords.length, words: POSE_WORDS, names: [], data: words }),
+      events,
+    };
+  }
+  return new RideBake(bake, ride, options.deck ? deckTracks(n, segments) : undefined, pieces, options.deck ? segments : undefined);
+}
+
+/** Interpolates the words `linear` of `lo` and `hi` (at `at`) by `w` into `out` at `o`, and the quaternion at 3 to 6. */
+function blend(out: Float64Array, o: number, lo: Float64Array, hi: Float64Array, at: number, w: number, linear: readonly number[]): void {
+  for (const j of linear) out[o + j] = lo[at + j]! + w * (hi[at + j]! - lo[at + j]!);
+  const dot = lo[at + 3]! * hi[at + 3]! + lo[at + 4]! * hi[at + 4]! + lo[at + 5]! * hi[at + 5]! + lo[at + 6]! * hi[at + 6]!,
+    sign = dot < 0 ? -1 : 1;
+  let norm = 0;
+  for (let j = 3; j < 7; j++) {
+    out[o + j] = lo[at + j]! + w * (sign * hi[at + j]! - lo[at + j]!);
+    norm += out[o + j]! ** 2;
+  }
+  norm = Math.sqrt(norm);
+  for (let j = 3; j < 7; j++) out[o + j] = out[o + j]! / norm;
+}
+
+const sameGrid = (a: Deck, b: Deck): boolean =>
+  a.nx === b.nx && a.nz === b.nz && a.x0 === b.x0 && a.z0 === b.z0 && a.dx === b.dx && a.dz === b.dz;
+
+/** Each ship's first deck segment, on her own body: the deck track a ship that never breaks has. */
+function deckTracks(n: number, segments: readonly RideDeckSegment[]): (RideDeckTrack | null)[] {
+  return Array.from({ length: n }, (_, i) => {
+    const seg = segments.find((s) => s.body === i);
+    return seg ? { deck: seg.deck, depth: seg.depth } : null;
+  });
 }
 
 const RIDE_MAGIC = 0x3142524d; // 'MRB1' read as a little-endian u32
@@ -1367,27 +1474,25 @@ const pad8 = (x: number): number => Math.ceil(x / 8) * 8;
  */
 export function encodeRideBake(bake: RideBake): Uint8Array {
   const pose = encodePoseBake(bake.data),
-    tracks = bake.decks ?? [];
-  const decks = tracks.map((t) =>
-    t
-      ? {
-          nx: t.deck.nx,
-          nz: t.deck.nz,
-          x0: t.deck.x0,
-          z0: t.deck.z0,
-          dx: t.deck.dx,
-          dz: t.deck.dz,
-          edges: !!t.deck.edges,
-        }
-      : null,
-  );
-  let header = JSON.stringify({ pose: pose.length, deck: !!bake.decks, decks });
+    tracks = bake.decks ?? [],
+    grid = (deck: Deck) => ({ nx: deck.nx, nz: deck.nz, x0: deck.x0, z0: deck.z0, dx: deck.dx, dz: deck.dz, edges: !!deck.edges });
+  const decks = tracks.map((t) => (t ? grid(t.deck) : null));
+  // A ship's first deck segment is her deck track; the others (her stern piece's and her pieces') follow the pieces.
+  const firsts = new Set(tracks.map((t) => t?.depth)),
+    more = (bake.deckSegments ?? []).filter((seg) => !firsts.has(seg.depth)),
+    piecePose = bake.pieces ? encodePoseBake(bake.pieces.data) : undefined;
+  const pieces = bake.pieces
+    ? { pose: piecePose!.length, events: bake.pieces.events, segments: more.map((seg) => ({ body: seg.body, start: seg.start, ...grid(seg.deck) })) }
+    : undefined;
+  let header = JSON.stringify({ pose: pose.length, deck: !!bake.decks, decks, ...(pieces ? { pieces } : {}) });
   while ((8 + new TextEncoder().encode(header).length) % 8) header += ' ';
   const head = new TextEncoder().encode(header);
+  const deckBytes = (deck: Deck, depth: Float32Array) =>
+    deck.height.length * 8 + (deck.edges ? 64 * deck.nx * deck.nz : 0) + pad8(depth.length * 4);
   let size = 8 + head.length + pad8(pose.length);
-  for (const t of tracks)
-    if (t)
-      size += t.deck.height.length * 8 + (t.deck.edges ? 64 * t.deck.nx * t.deck.nz : 0) + pad8(t.depth.length * 4);
+  for (const t of tracks) if (t) size += deckBytes(t.deck, t.depth);
+  if (piecePose) size += pad8(piecePose.length);
+  if (pieces) for (const seg of more) size += deckBytes(seg.deck, seg.depth);
   const out = new Uint8Array(size),
     view = new DataView(out.buffer);
   view.setUint32(0, RIDE_MAGIC, true);
@@ -1399,18 +1504,25 @@ export function encodeRideBake(bake: RideBake): Uint8Array {
   const f64 = (a: ArrayLike<number>) => {
     for (let i = 0; i < a.length; i++, at += 8) view.setFloat64(at, a[i]!, true);
   };
-  for (const t of tracks) {
-    if (!t) continue;
-    f64(t.deck.height);
-    if (t.deck.edges) {
-      f64(t.deck.edges.wall);
-      f64(t.deck.edges.open);
+  const deckOut = (deck: Deck, depth: Float32Array) => {
+    f64(deck.height);
+    if (deck.edges) {
+      f64(deck.edges.wall);
+      f64(deck.edges.open);
     }
-    for (let i = 0; i < t.depth.length; i++, at += 4) view.setFloat32(at, t.depth[i]!, true);
+    for (let i = 0; i < depth.length; i++, at += 4) view.setFloat32(at, depth[i]!, true);
     at = pad8(at);
+  };
+  for (const t of tracks) if (t) deckOut(t.deck, t.depth);
+  if (piecePose) {
+    out.set(piecePose, at);
+    at += pad8(piecePose.length);
+    for (const seg of more) deckOut(seg.deck, seg.depth);
   }
   return out;
 }
+
+type DeckGrid = { nx: number; nz: number; x0: number; z0: number; dx: number; dz: number; edges: boolean };
 
 /**
  * A ride bake read back from {@link encodeRideBake}'s bytes for `ride`, a fresh ShipRide of the same inputs (it turns
@@ -1426,7 +1538,8 @@ export function decodeRideBake(bytes: Uint8Array, ride: ShipRide): RideBake {
   const header = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + length))) as {
     pose: number;
     deck: boolean;
-    decks: ({ nx: number; nz: number; x0: number; z0: number; dx: number; dz: number; edges: boolean } | null)[];
+    decks: (DeckGrid | null)[];
+    pieces?: { pose: number; events: RideBakePieceEvent[]; segments: (DeckGrid & { body: number; start: number })[] };
   };
   let at = 8 + length;
   const data = decodePoseBake(bytes.subarray(at, at + header.pose));
@@ -1441,27 +1554,27 @@ export function decodeRideBake(bytes: Uint8Array, ride: ShipRide): RideBake {
     for (let i = 0; i < count; i++, at += 8) out[i] = view.getFloat64(at, true);
     return out;
   };
-  const tracks = header.decks.map((d): RideDeckTrack | null => {
-    if (!d) return null;
+  const deckIn = (d: DeckGrid): RideDeckTrack => {
     const cells = d.nx * d.nz,
       height = f64(cells),
       edges = d.edges ? { wall: f64(4 * cells), open: f64(4 * cells) } : undefined,
       depth = new Float32Array(data.frames * cells);
     for (let i = 0; i < depth.length; i++, at += 4) depth[i] = view.getFloat32(at, true);
     at = pad8(at);
-    const deck: Deck = {
-      nx: d.nx,
-      nz: d.nz,
-      x0: d.x0,
-      z0: d.z0,
-      dx: d.dx,
-      dz: d.dz,
-      height,
-      ...(edges ? { edges } : {}),
-    };
+    const deck: Deck = { nx: d.nx, nz: d.nz, x0: d.x0, z0: d.z0, dx: d.dx, dz: d.dz, height, ...(edges ? { edges } : {}) };
     return { deck, depth };
-  });
-  return new RideBake(data, ride, header.deck ? tracks : undefined);
+  };
+  const tracks = header.decks.map((d): RideDeckTrack | null => (d ? deckIn(d) : null));
+  const segments: RideDeckSegment[] = tracks.flatMap((t, i) => (t ? [{ body: i, start: 0, ...t }] : []));
+  let pieces: RideBakePieces | undefined;
+  if (header.pieces) {
+    const pieceData = decodePoseBake(bytes.subarray(at, at + header.pieces.pose));
+    at += pad8(header.pieces.pose);
+    if (pieceData.key !== data.key) throw rideError("This ride bake's pieces were baked from other inputs; bake the ride again.");
+    for (const seg of header.pieces.segments) segments.push({ body: seg.body, start: seg.start, ...deckIn(seg) });
+    pieces = { data: pieceData, events: header.pieces.events };
+  }
+  return new RideBake(data, ride, header.deck ? tracks : undefined, pieces, header.deck ? segments : undefined);
 }
 
 /**
@@ -1476,20 +1589,56 @@ export class RideBake {
     private readonly ride: ShipRide,
     /** Each ship's deck water track, when the bake recorded it (`deck: true`); null for a ship with no deck. */
     readonly decks?: readonly (RideDeckTrack | null)[],
+    /** The pieces of ships that broke inside the bake; undefined when none did. */
+    readonly pieces?: RideBakePieces,
+    /** Every body's deck segments (a ship's own first, then her stern piece's and each piece's), with `deck: true`. */
+    readonly deckSegments?: readonly RideDeckSegment[],
   ) {}
+  private frame(t: number): number {
+    const { rate, first, frames } = this.data;
+    return Math.min(frames - 1, Math.max(0, Math.floor((t * rate.num) / rate.den - first + 1e-9)));
+  }
+  private bodyDeck(body: number, t: number): HullDeckSurface | undefined {
+    const f = this.frame(t);
+    let seg: RideDeckSegment | undefined;
+    for (const s of this.deckSegments ?? []) if (s.body === body && s.start <= f && (!seg || s.start >= seg.start)) seg = s;
+    if (!seg) return undefined;
+    const cells = seg.deck.nx * seg.deck.nz,
+      depth = Float64Array.from(seg.depth.subarray(f * cells, (f + 1) * cells));
+    if (depth.some((d) => Number.isNaN(d))) return undefined;
+    return { ...seg.deck, height: seg.deck.height.slice(), depth };
+  }
   /**
-   * Ship `i`'s deck water at film time `t`: the deck of the frame at or before t, as `HullSolver.deckSurface` gave it
-   * there; undefined when the bake kept no deck or the solver had none yet at that frame.
+   * Ship `i`'s deck water at film time `t`: the deck of the frame at or before t, as `HullDeckSurface.deckSurface` gave it
+   * there (once she breaks, her stern piece's); undefined when the bake kept no deck or the solver had none yet at that frame.
    */
   deck(i: number, t: number): HullDeckSurface | undefined {
-    const track = this.decks?.[i];
-    if (!track) return undefined;
-    const { rate, first, frames } = this.data,
-      f = Math.min(frames - 1, Math.max(0, Math.floor((t * rate.num) / rate.den - first + 1e-9))),
-      cells = track.deck.nx * track.deck.nz,
-      depth = Float64Array.from(track.depth.subarray(f * cells, (f + 1) * cells));
-    if (depth.some((d) => Number.isNaN(d))) return undefined;
-    return { ...track.deck, height: track.deck.height.slice(), depth };
+    return this.bodyDeck(i, t);
+  }
+  /**
+   * Ship `i`'s pieces at film time `t`, stern first, as the frame at or before t holds them (empty while she is whole):
+   * each piece's x range, its body's pose (between frames as {@link RideBake.at}) and where her model goes for it. The
+   * stern piece is her own body, so `at`, `hullAt` and `modelPose` read it.
+   */
+  shipPieces(i: number, t: number): RideBakedPiece[] {
+    const f = this.frame(t);
+    let event: RideBakePieceEvent | undefined;
+    for (const e of this.pieces?.events ?? []) if (e.ship === i && e.frame <= f) event = e;
+    const n = this.data.bodies;
+    return (event?.pieces ?? []).map((p) => {
+      const pose = p.body < n ? bakedPose(this.data, p.body, t) : bakedPose(this.pieces!.data, p.body - n, t),
+        position = [...pose.position] as Vec3,
+        rotation = [...pose.rotation] as Quat;
+      return { from: p.from, to: p.to, position, rotation, model: this.ride.modelPose(i, position, rotation) };
+    });
+  }
+  /** The deck water of ship `i`'s piece `k` (as {@link RideBake.shipPieces} orders them) at film time `t`. */
+  pieceDeck(i: number, k: number, t: number): HullDeckSurface | undefined {
+    const f = this.frame(t);
+    let event: RideBakePieceEvent | undefined;
+    for (const e of this.pieces?.events ?? []) if (e.ship === i && e.frame <= f) event = e;
+    const piece = event?.pieces[k];
+    return piece ? this.bodyDeck(piece.body, t) : undefined;
   }
   /** Ship `i`'s body pose and bow words at film time `t`. */
   at(i: number, t: number): BakedPose {

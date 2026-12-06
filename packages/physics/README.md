@@ -8272,12 +8272,17 @@ freeboard, reserve, sunk, compartments and girder. A piece's body keeps her body
 `ride.modelPose(i, piece.position, piece.rotation)` places her model for it, drawn cut to `from`..`to`. Her own fields
 then read all the pieces: list and trim are the stern piece's, `freeboard` the lowest, `reserve` the highest (sunk
 once every piece is under) and each compartment sums its parts. `ride.pieces(i)` gives the pieces' bodies. A ride bake
-does not keep pieces yet and refuses a ship that breaks inside it (KB-RIDE-PIECEBAKE1).
+keeps them: `bakeRide` records each piece's body from the frame whose step made it (`bake.pieces`: the pieces' poses
+and the frames each ship's pieces changed), and with `deck: true` every body's deck water, a body whose deck grid
+changes (her stern piece's, at the break) starting a new segment (`bake.deckSegments`). `bake.shipPieces(i, t)` gives
+each piece stern first, its x range, its body's pose (exactly a live ride's at a frame on the 60 Hz grid, between
+frames as `at`) and `model`, where her model goes for it; `bake.pieceDeck(i, k, t)` its deck water. The MRB1 bytes
+carry them in an optional `pieces` header field after the decks, so bytes from before still read.
 
 ```ts
 import {Physics} from 'margoengine/physics';
 import {SpectralSea} from 'margoengine/physics/sea';
-import {ShipRide} from 'margoengine/physics/ship-ride';
+import {ShipRide, bakeRide} from 'margoengine/physics/ship-ride';
 await Physics.load();
 const box = (a: number[], b: number[]) => ({
   vertices: [a[0], a[1], a[2], b[0], a[1], a[2], b[0], b[1], a[2], a[0], b[1], a[2], a[0], a[1], b[2], b[0], a[1], b[2], b[0], b[1], b[2], a[0], b[1], b[2]],
@@ -8303,10 +8308,11 @@ const ride = await ShipRide.create({
     ],
   }],
 });
-ride.advance(15);
+const bake = bakeRide(ride, {frames: 24 * 15}); // 15 s at 24 fps, the ride stepped through it
 const [split] = ride.splits(0), [stern, bow] = ride.condition(0).pieces;
 console.log(split.x, Math.abs(split.ledger.water[1] - split.ledger.water[0]) < 1e-9); // 0 true: broken at midship, water kept
 console.log(stern.to, bow.from, stern.compartments[0].name); // 0 0 hold: each half holds its part of the hold
+console.log(bake.shipPieces(0, 1).length, bake.shipPieces(0, 14.5).length); // 0 2: whole, then two pieces in the bake
 ```
 
 `tests/ship-ride-split.test.js`: a 100 m barge of 12 mm plate breaks at midship after about 63 s into two equal halves
