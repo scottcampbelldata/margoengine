@@ -49,6 +49,9 @@ export interface CorridorDraw {
 }
 
 export type CorridorRegion = {
+    readonly points: readonly (readonly [number, number])[];
+    readonly radius: number;
+} | {
     readonly centreline: readonly (readonly [number, number])[];
     readonly halfWidth: number;
 } | {

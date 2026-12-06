@@ -39,8 +39,12 @@ import { MargoError } from '@margoengine/math/errors';
 declare const GPUBufferUsage: { UNIFORM: number; STORAGE: number; COPY_DST: number };
 declare const GPUShaderStage: { VERTEX: number; FRAGMENT: number };
 
-/** A region a corridor band keeps: within `halfWidth` of a centreline (one point is a disc), or where a mask says. */
+/**
+ * A region a corridor band keeps: within `radius` of any of `points` (discs, as round ground contacts), within
+ * `halfWidth` of a centreline (one point is a disc), or where a mask says.
+ */
 export type CorridorRegion =
+  | { readonly points: readonly (readonly [number, number])[]; readonly radius: number }
   | { readonly centreline: readonly (readonly [number, number])[]; readonly halfWidth: number }
   | { readonly mask: (x: number, z: number) => boolean; readonly bounds: readonly [number, number, number, number] };
 
@@ -332,7 +336,9 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
   if (mask || bounds) given.push({ mask: mask!, bounds: bounds! });
   const finite = (p: readonly number[]) => p.every(Number.isFinite);
   const valid = (r: CorridorRegion) =>
-    'centreline' in r
+    'points' in r
+      ? Array.isArray(r.points) && r.points.length >= 1 && r.points.every((q) => q?.length === 2 && finite(q)) && r.radius > 0 && Number.isFinite(r.radius)
+      : 'centreline' in r
       ? Array.isArray(r.centreline) && r.centreline.length >= 1 && r.centreline.every((q) => q?.length === 2 && finite(q)) && r.halfWidth > 0 && Number.isFinite(r.halfWidth)
       : typeof r.mask === 'function' && r.bounds?.length === 4 && finite(r.bounds) && r.bounds[0] <= r.bounds[2] && r.bounds[1] <= r.bounds[3];
   if (
@@ -363,13 +369,15 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
       const [x0, z0, x1, z1] = r.bounds;
       return { out, box: [x0, z0, x1, z1], segments: [] as number[][] };
     }
-    const line = r.centreline.length === 1 ? [r.centreline[0], r.centreline[0]] : r.centreline,
-      hw = r.halfWidth,
+    // Discs are segments of no length, each point twice; a centreline's segments join its points.
+    const discs = 'points' in r,
+      line = discs ? r.points.flatMap((q) => [q, q]) : r.centreline.length === 1 ? [r.centreline[0], r.centreline[0]] : r.centreline,
+      hw = discs ? r.radius : r.halfWidth,
       reach = hw + margin + s,
       buckets = new Map<string, number[]>(),
       none: number[] = [];
     const segments: number[][] = [];
-    for (let k = 0; k + 1 < line.length; k++) {
+    for (let k = 0; k + 1 < line.length; k += discs ? 2 : 1) {
       const [ax, az] = line[k],
         [bx, bz] = line[k + 1];
       segments.push([ax, az, bx, bz, hw]);

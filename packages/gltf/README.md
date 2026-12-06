@@ -2060,6 +2060,19 @@ Each visible primitive needs a live boundary in the same solver world. Use `extr
 
 The solver ray and the modeled receiving face must both support the witness. The triangle's geometric front face is checked independently because a two-sided physics ray can return a normal facing the ray even when it exits the back of a collider. This distinguishes weight bearing on a board from a ray that starts inside an upper board and exits its underside. An attachment to that underside still works when its witness faces the attachment. The triangle test follows [Möller and Trumbore, 1997](https://doi.org/10.1080/10867651.1997.10487468).
 
+`terrainContactRegion(engine, { radius, merge, terrain })` lists where the bound models meet the terrain before any terrain is bound: the world [x, z] of every sample that targets it (`terrain`, default `'terrain'`), one within `merge` (default 0.25 m), as discs of `radius` (default 2 m). Pass it to `corridorBand({ regions })` (`@margoengine/terrain/corridor`) and a streamed terrain keeps its source grid's ground at every distance wherever a model stands on it, so far rings never move a contact.
+
+```js
+import { bindGLTFCollisionSurfaces, terrainContactRegion } from '@margoengine/gltf/physics';
+import { corridorBand } from '@margoengine/terrain/corridor';
+
+// models: loaded PBRModels whose contacts target the terrain; world: a Physics; survey(x, z): the 0.5 m grid's heights.
+function contactBand(engine, models, world, survey) {
+  for (const model of models) bindGLTFCollisionSurfaces(model, world);
+  return corridorBand({ heights: survey, spacing: 0.5, regions: [terrainContactRegion(engine)] });
+}
+```
+
 The scene and support checks certify the pose they receive. Two certified poses can have an intersecting joint path between them. The [rotating-arm regression](test/support-placement.test.js) places a seated arm clear of a 5 mm wall at both ends of a frame and uses `Physics.shapeCastNonlinear` to find the earlier impact from its rigid convex proxy. That cast is a separate physics query. The glTF checks currently have no automatic sweep over arbitrary skinned bone paths.
 
 ### Authored granular media

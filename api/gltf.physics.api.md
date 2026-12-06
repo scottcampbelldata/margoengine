@@ -102,6 +102,11 @@ export function shapeCollider(shape: ImplicitShape, scale: Vec3): {
     note?: string;
 };
 
+export function terrainContactRegion(
+  engine: Engine,
+  options?: { radius?: number; merge?: number; terrain?: string },
+): { points: [number, number][]; radius: number };
+
 export function verifyGLTFSceneContacts(engine: Engine, elapsed?: number): number;
 
 export function verifyGLTFSupport(model: PBRModel, receiver: PhysicsCollider, options: GLTFSupportOptions): ShapeCastHit;

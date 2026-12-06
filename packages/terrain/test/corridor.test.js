@@ -65,6 +65,11 @@ test('several regions in one band: a line, a disc round a building 35 m off it a
     assert.equal(all.weightAt(x, z), 1, `${x}, ${z}`);
     assert.ok(Math.abs(all.heightAt(x, z, coarse) - bilinear(x, z)) <= all.maxError + 1e-9);
   }
+  // Discs round contact points: one region of many points, each kept to its radius.
+  const posts = corridorBand({ heights: lattice, spacing: s, regions: [{ points: [[0, 40], [30, 40], [30.5, 40]], radius: 1 }] });
+  for (const [x, z] of [[0, 40], [0.9, 40], [30.25, 40], [31.4, 40]]) assert.equal(posts.weightAt(x, z), 1, `${x}, ${z}`);
+  assert.equal(posts.contains(15, 40), false);
+  assert.throws(() => corridorBand({ heights: lattice, spacing: s, regions: [{ points: [], radius: 1 }] }), RangeError);
   // Each region blends out on its own: past the disc's edge and its blend there is no band.
   assert.equal(all.contains(10, 35 + 6 + 4 * s + s), false);
   assert.ok(all.weightAt(10, 35 + 6 + 1) < 1 && all.weightAt(10, 35 + 6 + 1) > 0);

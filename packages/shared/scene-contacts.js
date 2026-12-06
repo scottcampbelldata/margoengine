@@ -105,6 +105,24 @@ export function auditGLTFSceneContacts(engine) {
   return checkSceneContacts(engine, undefined, true);
 }
 
+/**
+ * Where a scene's models meet the terrain, before a terrain is bound: the world [x, z] of every contact sample that
+ * targets it (`terrain`, the contact terrain's name), within `merge` of each other kept once, as a corridor band region
+ * (`@margoengine/terrain/corridor`: discs of `radius`), so a streamed terrain keeps its source grid's ground there at
+ * every distance. Read before `bindTerrainContacts`: with a terrain bound its contacts resolve and are not listed.
+ */
+export function terrainContactRegion(engine, { radius = 2, merge = 0.25, terrain = 'terrain' } = {}) {
+  if (!(radius > 0 && Number.isFinite(radius)) || !(merge > 0 && Number.isFinite(merge)))
+    throw new RangeError('A terrain contact region needs a radius and a merge distance above 0');
+  const points = new Map();
+  for (const m of checkSceneContacts(engine, undefined, true).misses) {
+    if (!(m.target === terrain || m.target?.model === terrain) || !m.point) continue;
+    const key = Math.round(m.point[0] / merge) + ',' + Math.round(m.point[2] / merge);
+    if (!points.has(key)) points.set(key, [m.point[0], m.point[2]]);
+  }
+  return { points: [...points.values()], radius };
+}
+
 function checkSceneContacts(engine, elapsed, audit) {
   if (!engine?.scene?.meshes || !engine.store?.hidden) throw Error('No Margo scene for frame collision verification');
   if (elapsed !== undefined && (!Number.isFinite(elapsed) || elapsed < 0)) throw Error('Invalid physical frame time');

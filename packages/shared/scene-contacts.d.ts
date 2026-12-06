@@ -18,5 +18,14 @@ export interface SceneContactMiss {
  * for auditing an asset before a render. Unresolved targets (a model not loaded) are listed too.
  */
 export function auditGLTFSceneContacts(engine: Engine): { surfaces: number; misses: SceneContactMiss[] };
+/**
+ * Where a scene's models meet the terrain, before a terrain is bound: the world [x, z] of every contact sample that
+ * targets it (`terrain`, default 'terrain'), one within `merge` (default 0.25 m), as a corridor band region of discs
+ * of `radius` (default 2 m) for `corridorBand({ regions })`.
+ */
+export function terrainContactRegion(
+  engine: Engine,
+  options?: { radius?: number; merge?: number; terrain?: string },
+): { points: [number, number][]; radius: number };
 /** Counts of `misses` by node family (instance and numbered segments folded: `line_#_ballast_#_lod1`) and kind, largest first. */
 export function missFamilies(misses: readonly SceneContactMiss[]): [string, number][];

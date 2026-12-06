@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { GLTFAsset } from '../dist/pbr.js';
-import { bindGLTFCollisionSurfaces, verifyGLTFSceneContacts } from '../dist/physics.js';
+import { bindGLTFCollisionSurfaces, terrainContactRegion, verifyGLTFSceneContacts } from '../dist/physics.js';
+import { corridorBand } from '@margoengine/terrain/corridor';
 import { bindTerrainContacts } from '@margoengine/terrain/contact';
 import { Physics } from '@margoengine/physics';
 import { setMeshSource } from '../../shared/mesh-source.js';
@@ -66,5 +67,25 @@ test('a glTF post on the drawn terrain is anchored; floating, sunk, holed or dou
     assert.throws(() => verifyGLTFSceneContacts(engine), /Unresolved physical contact for Post/);
   } finally {
     surfaces.dispose();
+  }
+});
+
+test("a scene's terrain contacts, read before the terrain is bound, are a corridor band region: discs where they stand", async () => {
+  await Physics.load();
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const engine = { store: { hidden: [], parents: [], tick() {} }, scene: { meshes: new Map() } };
+  // Three posts, two of them 0.1 m apart (one point), one 40 m off.
+  const surfaces = [2, 2.1, 40].map((x) => bindGLTFCollisionSurfaces(post(engine, x, 0), world));
+  try {
+    const region = terrainContactRegion(engine, { radius: 1.5 });
+    assert.equal(region.radius, 1.5);
+    assert.deepEqual(region.points.map(([x, z]) => [+x.toFixed(3), z]), [[2, 0], [40, 0]]);
+    // As a band region: survey ground kept round each post, none between them.
+    const band = corridorBand({ heights: (x, z) => 0.1 * x, spacing: 0.5, regions: [region] });
+    for (const x of [2, 2.1, 40, 41.4]) assert.equal(band.weightAt(x, 0), 1, String(x));
+    assert.equal(band.contains(20, 0), false);
+    assert.throws(() => terrainContactRegion(engine, { radius: 0 }), RangeError);
+  } finally {
+    for (const s of surfaces) s.dispose();
   }
 });
