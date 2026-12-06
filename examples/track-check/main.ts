@@ -50,9 +50,9 @@ async function start() {
   const ground = trackGround(route, era, natural);
   const centre = route.at(route.length / 2).position;
   const grid = {
-    size: [640, 640] as [number, number],
-    origin: [centre[0] - 320, centre[2] - 320] as [number, number],
-    resolution: 1280,
+    size: [600, 600] as [number, number],
+    origin: [centre[0] - 300, centre[2] - 300] as [number, number],
+    resolution: 1024, // the heightfield limit: 0.59 m cells
   };
   // The drawn ground is the graded ground the track was built on; its contacts are derived and checked every frame.
   const { mesh: terrain } = heightfieldTerrain(engine, ground, grid);
