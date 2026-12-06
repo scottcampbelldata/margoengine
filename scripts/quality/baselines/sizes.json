@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 27182545,
+  "total": 27188519,
   "history": [
     {
       "date": "2026-10-24",
@@ -17857,6 +17857,12 @@
       "commit": "9bf71e30de",
       "reason": "new package @margoengine/vehicles: the shared vehicle generator kit and the imperfection solver and too-clean gate, three entries (root re-export, kit, wear), no GPU code; and @margoengine/text/lettering, painted lettering on a panel",
       "grew": 9
+    },
+    {
+      "date": "2026-12-06",
+      "commit": "d6ec26ed40",
+      "reason": "@margoengine/vehicles/kit gains libraryPart (reads a library part.json and .glb: quaternion sockets, LODs, margo: tags, substrate) and wear refineForWear gains quad gridding and longest-edge bisection, which cut the test caboose LOD0 from 1,076,372 to 236,482 triangles. Measured gzip: root 11,945 to 14,509 B, /kit 11,065 to 13,650 B, /wear 5,620 to 6,290 B. A split would put the part reader in its own entry that every kit build loads anyway.",
+      "grew": 3
     }
   ],
   "items": {
@@ -19493,9 +19499,9 @@
     "@margoengine/usdz/skel": 4372,
     "@margoengine/usdz/subdiv": 4929,
     "@margoengine/usdz/worker": 16231,
-    "@margoengine/vehicles": 12304,
-    "@margoengine/vehicles/kit": 11397,
-    "@margoengine/vehicles/wear": 5876,
+    "@margoengine/vehicles": 14945,
+    "@margoengine/vehicles/kit": 14060,
+    "@margoengine/vehicles/wear": 6546,
     "@margoengine/vfx": 43401,
     "@margoengine/vfx/base": 14674,
     "@margoengine/vfx/blown-sand": 11393,

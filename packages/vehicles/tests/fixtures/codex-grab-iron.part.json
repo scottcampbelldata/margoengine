@@ -1,0 +1,111 @@
+{
+  "class": "rail",
+  "coordinateFrame": "glTF right-handed, +X forward, +Y up, -Z left",
+  "era": [
+    1870,
+    1899
+  ],
+  "footprint": {
+    "max": [
+      0.2606,
+      0.021,
+      0.0705
+    ],
+    "min": [
+      -0.2606,
+      -0.021,
+      0.0005
+    ],
+    "units": "m"
+  },
+  "group": "car-furniture",
+  "id": "rail.car-furniture.grab_iron.1870s-1890s",
+  "joints": {},
+  "kind": "part",
+  "lodTriangles": {
+    "lod0": 3092,
+    "lod1": 1844,
+    "lod2": 628,
+    "lod3": 436
+  },
+  "parameterDefaults": {
+    "bar_diameter": 0.019,
+    "span": 0.4572,
+    "stand_off": 0.061
+  },
+  "parameters": {
+    "bar_diameter": 0.019,
+    "span": 0.4572,
+    "stand_off": 0.061
+  },
+  "placement": {
+    "mirror": true,
+    "mode": "at socket",
+    "source": "mount",
+    "target": "handhold_mount"
+  },
+  "region": "US",
+  "sockets": {
+    "grip_a": {
+      "orientation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "position": [
+        -0.1686,
+        0.0,
+        0.061
+      ]
+    },
+    "grip_b": {
+      "orientation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "position": [
+        0.1686,
+        0.0,
+        0.061
+      ]
+    },
+    "mount": {
+      "orientation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "sourceDimensions": {
+    "kind": "assumed",
+    "metres": 0.4572,
+    "notes": "18 in handhold centres",
+    "parameter": "span"
+  },
+  "weathering": {
+    "attribute": "_RAIL_WEAR",
+    "channelDomain": "vertex",
+    "channels": [
+      "edgeWear",
+      "recessGrime",
+      "fastenerRust",
+      "reserved"
+    ],
+    "controls": {
+      "edgeWear": 1,
+      "fastenerRust": 1,
+      "recessGrime": 1
+    },
+    "seed": 1879
+  }
+}

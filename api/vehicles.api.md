@@ -48,6 +48,13 @@ export interface LetteringLine {
     readonly color?: string;
 }
 
+export interface LibraryPartOptions {
+    readonly substrate?: WearSubstrate;
+    readonly material?: KitMaterial;
+    readonly detail?: DetailClass;
+    readonly wear?: PartCauses;
+}
+
 export interface Livery {
     readonly name: string;
     readonly number?: string;
@@ -334,6 +341,8 @@ export function deformForWear(meshes: readonly {
 }[], preset: WearPreset, seed: number, causes?: Pick<WearCauses, 'up' | 'forward'>): {
     dents: number;
 };
+
+export function libraryPart(json: unknown, glb: Uint8Array, options?: LibraryPartOptions): PartDefinition;
 
 export function measureWear(masks: readonly ArrayLike<number>[]): WearStats;
 

@@ -267,6 +267,165 @@ export function parsePart(json: unknown, lods: readonly KitGeometry[]): PartDefi
   return { ...(p as unknown as Omit<PartDefinition, 'lods'>), lods };
 }
 
+/** Options of {@link libraryPart}: what a library part.json leaves out. Each wins over what the part says or implies. */
+export interface LibraryPartOptions {
+  /** Default: the part's `substrate`, else read from its glTF material names (iron, forge, steel, brass, glass, wood, paint...), the substrate with most triangles. */
+  readonly substrate?: WearSubstrate;
+  /** Default: the part's `material`, else a livery role by substrate (`ironwork` for metal, `base` for painted wood). */
+  readonly material?: KitMaterial;
+  /** Default: the part's `detail`, else `fine` under 5 cm, `detail` otherwise. */
+  readonly detail?: DetailClass;
+  /** Default: the part's `wear`, else a 15 cm touch zone at each socket named grip, handle, step or tread. */
+  readonly wear?: PartCauses;
+}
+const SUBSTRATE_WORDS: readonly [RegExp, WearSubstrate][] = [
+  [/iron|forge|cast/i, 'bare-iron'],
+  [/steel|sheet/i, 'painted-steel'],
+  [/brass|bronze|copper/i, 'brass'],
+  [/glass|lens|pane/i, 'glass'],
+  [/canvas|tarp/i, 'canvas'],
+  [/rubber|hose/i, 'rubber'],
+  [/wood|oak|pine|plank|timber|paint/i, 'painted-wood'],
+];
+const ROLE: Record<WearSubstrate, KitMaterial> = {
+  'painted-wood': { color: 'base', roughness: 0.55 },
+  'painted-steel': { color: 'base', roughness: 0.5, metalness: 0.1 },
+  'bare-iron': { color: 'ironwork', roughness: 0.7, metalness: 0.3 },
+  canvas: { color: 'roof', roughness: 0.9 },
+  glass: { color: 'glass', roughness: 0.08 },
+  brass: { color: 'brass', roughness: 0.35, metalness: 1 },
+  rubber: { color: 'ironwork', roughness: 0.9 },
+};
+/**
+ * A part from the asset library as the generators write it: its `part.json` (`id`, `footprint: { min, max }` in metres,
+ * `sockets: { name: { position, orientation } }` with orientation a unit quaternion [x, y, z, w], `placement.source`
+ * naming the socket it mounts by) and its `.glb`, whose root nodes `<name>_lod0` to `_lod3` hold its levels. Primitives
+ * are merged per level, node transforms applied; the `margo:` tags on `_lod0` become its intent. The part's own
+ * textures are not taken: the kit paints the livery and weathers it (`@margoengine/vehicles/wear`).
+ * @throws MargoError naming what is missing or cannot be read (compressed or sparse geometry, no `_lod0`, no substrate).
+ */
+export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPartOptions = {}): PartDefinition {
+  const id = obj(json) && typeof json.id === 'string' ? json.id : '?';
+  const bad = (what: string): never => {
+    throw kitError(`Library part ${id}: ${what}.`);
+  };
+  if (!obj(json)) bad('part.json is not an object');
+  const p = json as Record<string, unknown>;
+  const fp = p.footprint;
+  if (!obj(fp) || !vec3(fp.min) || !vec3(fp.max) || (fp.units !== undefined && fp.units !== 'm')) bad('footprint must be { min, max } in metres');
+  const size = [0, 1, 2].map((k) => (fp as { max: Vec3 }).max[k] - (fp as { min: Vec3 }).min[k]) as unknown as Vec3;
+  if (!obj(p.sockets)) bad('sockets are missing');
+  const sockets: Record<string, Socket> = {};
+  for (const [name, s] of Object.entries(p.sockets as Record<string, unknown>)) {
+    const q = obj(s) && Array.isArray(s.orientation) && s.orientation.length === 4 ? (s.orientation as number[]) : [0, 0, 0, 1];
+    if (!obj(s) || !vec3(s.position) || !q.every(Number.isFinite) || Math.abs(Math.hypot(...q) - 1) > 1e-3)
+      bad(`socket ${name} must be { position: [x, y, z], orientation: unit [x, y, z, w] }`);
+    const [x, y, z, w] = q,
+      turn = (v: Vec3): Vec3 => {
+        // v + 2w (q x v) + 2 q x (q x v)
+        const t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];
+        return [v[0] + w * t[0] + (y * t[2] - z * t[1]), v[1] + w * t[1] + (z * t[0] - x * t[2]), v[2] + w * t[2] + (x * t[1] - y * t[0])];
+      };
+    sockets[name] = { at: (s as { position: Vec3 }).position, forward: turn([1, 0, 0]), up: turn([0, 1, 0]) };
+  }
+  const source = obj(p.placement) && typeof p.placement.source === 'string' ? p.placement.source : 'mount';
+  if (!sockets[source]) bad(`it mounts by socket '${source}', which it does not declare`);
+  sockets.mount ??= sockets[source];
+  // The glb: JSON and BIN chunks, then each `_lod<n>` root node's mesh, merged.
+  const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  if (glb.length < 20 || view.getUint32(0, true) !== 0x46546c67 || view.getUint32(16, true) !== 0x4e4f534a) bad('its .glb is not a binary glTF');
+  const jsonLength = view.getUint32(12, true),
+    doc = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLength))) as Record<string, any>,
+    at = 20 + jsonLength,
+    bin = at + 8 <= glb.length && view.getUint32(at + 4, true) === 0x004e4942 ? glb.subarray(at + 8, at + 8 + view.getUint32(at, true)) : bad('its .glb has no BIN chunk');
+  if (doc.extensionsRequired?.length) bad(`its .glb requires ${doc.extensionsRequired.join(', ')}; export it uncompressed`);
+  const read = (index: number, width: number, float: boolean): number[] => {
+    const a = doc.accessors?.[index],
+      v = doc.bufferViews?.[a?.bufferView];
+    if (!a || !v || a.sparse) bad(`accessor ${index} cannot be read (missing, sparse or without a buffer view)`);
+    const sizes: Record<number, number> = { 5121: 1, 5123: 2, 5125: 4, 5126: 4 },
+      bytes = sizes[a.componentType];
+    if (!bytes || (float && a.componentType !== 5126) || (!float && a.componentType === 5126)) bad(`accessor ${index} has component type ${a.componentType}`);
+    const data = new DataView(bin.buffer, bin.byteOffset + (v.byteOffset ?? 0) + (a.byteOffset ?? 0)),
+      stride = v.byteStride ?? width * bytes,
+      out: number[] = [];
+    for (let i = 0; i < a.count; i++)
+      for (let c = 0; c < width; c++) {
+        const o = i * stride + c * bytes;
+        out.push(bytes === 4 ? (float ? data.getFloat32(o, true) : data.getUint32(o, true)) : bytes === 2 ? data.getUint16(o, true) : data.getUint8(o));
+      }
+    return out;
+  };
+  const levels: KitGeometry[] = [],
+    weight = new Map<WearSubstrate, number>();
+  let intent: Record<string, string | number | boolean | readonly number[]> | undefined;
+  for (let level = 0; level < 4; level++) {
+    const node = (doc.nodes ?? []).find((n: { name?: string; mesh?: number }) => n.mesh !== undefined && new RegExp(`_lod${level}$`).test(n.name ?? ''));
+    if (!node) {
+      if (level === 0) bad('its .glb has no node named <name>_lod0 with a mesh');
+      break;
+    }
+    if (node.matrix) bad(`node ${node.name} has a matrix; export it as translation, rotation and scale`);
+    const [tx, ty, tz] = node.translation ?? [0, 0, 0],
+      [s0, s1, s2] = node.scale ?? [1, 1, 1],
+      [qx, qy, qz, qw] = node.rotation ?? [0, 0, 0, 1];
+    const rot = (v: number[]) => {
+      const t = [2 * (qy * v[2] - qz * v[1]), 2 * (qz * v[0] - qx * v[2]), 2 * (qx * v[1] - qy * v[0])];
+      return [v[0] + qw * t[0] + (qy * t[2] - qz * t[1]), v[1] + qw * t[1] + (qz * t[0] - qx * t[2]), v[2] + qw * t[2] + (qx * t[1] - qy * t[0])];
+    };
+    const positions: number[] = [],
+      normals: number[] = [],
+      indices: number[] = [];
+    for (const prim of doc.meshes?.[node.mesh]?.primitives ?? []) {
+      if ((prim.mode ?? 4) !== 4) bad(`a primitive of ${node.name} is not triangles`);
+      if (prim.attributes?.POSITION === undefined || prim.attributes?.NORMAL === undefined) bad(`a primitive of ${node.name} has no POSITION or NORMAL`);
+      const pos = read(prim.attributes.POSITION, 3, true),
+        nrm = read(prim.attributes.NORMAL, 3, true),
+        base = positions.length / 3,
+        idx = prim.indices === undefined ? Array.from({ length: pos.length / 3 }, (_, i) => i) : read(prim.indices, 1, false);
+      for (let i = 0; i < pos.length; i += 3) {
+        const r = rot([pos[i] * s0, pos[i + 1] * s1, pos[i + 2] * s2]);
+        positions.push(r[0] + tx, r[1] + ty, r[2] + tz);
+        const n = rot([nrm[i] / s0, nrm[i + 1] / s1, nrm[i + 2] / s2]),
+          l = Math.hypot(n[0], n[1], n[2]) || 1;
+        normals.push(n[0] / l, n[1] / l, n[2] / l);
+      }
+      for (const i of idx) indices.push(i + base);
+      if (level === 0) {
+        const name = String(doc.materials?.[prim.material]?.name ?? ''),
+          found = SUBSTRATE_WORDS.find(([re]) => re.test(name))?.[1];
+        if (found) weight.set(found, (weight.get(found) ?? 0) + idx.length / 3);
+      }
+    }
+    if (!indices.length) bad(`${node.name} has no triangles`);
+    levels.push({ positions, normals, indices });
+    if (level === 0 && obj(node.extras)) {
+      const tags = Object.entries(node.extras).filter(([k]) => k.startsWith('margo:'));
+      if (tags.length) intent = Object.fromEntries(tags) as typeof intent;
+    }
+  }
+  const named = [...weight].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const substrate = options.substrate ?? (p.substrate as WearSubstrate | undefined) ?? named ?? bad('no substrate: none in part.json, none in its material names; pass options.substrate');
+  const touch = Object.entries(sockets)
+    .filter(([name]) => name !== 'mount' && /grip|handle|step|tread/i.test(name))
+    .map(([, s]) => ({ at: s.at, radius: 0.15 }));
+  return parsePart(
+    {
+      format: 'margo-part',
+      version: 1,
+      id: p.id,
+      sockets,
+      footprint: size.map((n) => Math.max(n, 0.001)),
+      detail: options.detail ?? p.detail ?? (Math.max(...size) < 0.05 ? 'fine' : 'detail'),
+      substrate,
+      material: options.material ?? p.material ?? ROLE[substrate],
+      ...(options.wear ?? p.wear ? { wear: options.wear ?? p.wear } : touch.length ? { wear: { touch } } : {}),
+      ...(intent ? { intent } : {}),
+    },
+    levels,
+  );
+}
+
 /** A body piece from a class module. */
 export interface BodyPiece {
   readonly name: string;

@@ -133,3 +133,36 @@ test('the gate fails closed on missing wear data and on a stale record', () => {
     ['wear-stale', 'stale'],
   ]);
 });
+
+// Regression (2026-12-06): uniform barycentric splitting cut a long thin triangle by its longest edge in both
+// directions, so the test caboose's 9 m x 7 cm trim strips became 453,160 triangles and the whole LOD0 1.08 million
+// (a 42 MB .glb). Longest-edge bisection grows with length, and shares midpoints so no T-junction opens.
+test('refineForWear grows a long strip with its length, keeps every edge in bounds and leaves no T-junction', () => {
+  const strip = refineForWear(box([-4.5, 0, 0], [4.5, 0.07, 0.03]), 0.08);
+  assert.ok(strip.indices.length / 3 < 3000, `a 9 m strip refined to ${strip.indices.length / 3} triangles`);
+  const P = strip.positions,
+    edges = new Map();
+  const key = (i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]].map((x) => x.toFixed(5)).join(',');
+  for (let t = 0; t < strip.indices.length; t += 3)
+    for (let k = 0; k < 3; k++) {
+      const a = strip.indices[t + k],
+        b = strip.indices[t + ((k + 1) % 3)];
+      assert.ok(Math.hypot(P[b * 3] - P[a * 3], P[b * 3 + 1] - P[a * 3 + 1], P[b * 3 + 2] - P[a * 3 + 2]) <= 0.08 + 1e-6);
+      // Within one face every edge is shared by two triangles in opposite directions, or lies on the face's rim.
+      const e = `${key(a)}>${key(b)}`;
+      edges.set(e, (edges.get(e) ?? 0) + 1);
+    }
+  const rim = (e) => {
+    const [a, b] = e.split('>').map((s) => s.split(',').map(Number));
+    // A rim edge runs along the box's own edges: the two ends share two of their three box-extreme coordinates.
+    const ext = (p) => [Math.abs(Math.abs(p[0]) - 4.5) < 1e-4, Math.abs(p[1]) < 1e-4 || Math.abs(p[1] - 0.07) < 1e-4, Math.abs(p[2]) < 1e-4 || Math.abs(p[2] - 0.03) < 1e-4];
+    const ea = ext(a),
+      eb = ext(b);
+    return [0, 1, 2].filter((c) => ea[c] && eb[c]).length >= 2;
+  };
+  for (const [e, n] of edges) {
+    assert.equal(n, 1, `edge ${e} used once each way`);
+    const [a, b] = e.split('>');
+    if (!rim(e)) assert.ok(edges.has(`${b}>${a}`), `interior edge ${e} has its twin (no T-junction)`);
+  }
+});

@@ -299,50 +299,127 @@ function voxelize(meshes: readonly WearMesh[], v: number): Grid {
 
 /**
  * Splits triangles so no edge is longer than `maxEdge` metres: wear masks live on vertices, so a panel needs vertices
- * across it for streaks and chips to have room. Positions on a split edge lie exactly on the original edge.
+ * across it for streaks and chips to have room. Longest-edge bisection (Rivara, "Algorithms for refining triangular
+ * grids suitable for adaptive and multigrid techniques", IJNME 20(4), 1984, doi:10.1002/nme.1620200412): a triangle
+ * is halved across its longest edge until every edge fits, and angles stay bounded. Each edge's midpoint is made once and
+ * shared by both triangles on it, so the result has no T-junctions. Two coplanar triangles that make a convex quad
+ * whose rim edges no other triangle shares (every face of a box, a panel, a strip) are gridded instead, with as many
+ * columns and rows as each side needs, so a 9 m by 7 cm strip gets a 160 by 2 grid rather than a fan of splits across
+ * its diagonal. Positions on a split edge lie exactly on the original edge.
  */
 export function refineForWear(
   mesh: { positions: ArrayLike<number>; normals: ArrayLike<number>; uvs?: ArrayLike<number>; indices: ArrayLike<number> },
   maxEdge: number,
 ): { positions: Float32Array; normals: Float32Array; uvs?: Float32Array; indices: Uint32Array } {
   if (!(maxEdge > 0 && Number.isFinite(maxEdge))) throw new RangeError('refineForWear maxEdge must be above 0; pass metres');
-  const P = mesh.positions,
-    N = mesh.normals,
-    U = mesh.uvs,
-    pos: number[] = [],
-    nor: number[] = [],
-    uv: number[] = [],
-    idx: number[] = [];
-  // ponytail: neighbours with different splits meet at T-junctions; the T vertex lies on the edge, so there is no gap,
-  // only a rare raster pinhole. Shared-edge splitting would remove it.
-  for (let t = 0; t + 2 < mesh.indices.length; t += 3) {
-    const v = [mesh.indices[t], mesh.indices[t + 1], mesh.indices[t + 2]];
-    const e = Math.max(
-      ...[0, 1, 2].map((k) => {
-        const a = v[k] * 3,
-          b = v[(k + 1) % 3] * 3;
-        return Math.hypot(P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]);
-      }),
-    );
-    const n = Math.max(1, Math.ceil(e / maxEdge)),
-      base = pos.length / 3,
-      at = (i: number, j: number) => base + (i * (2 * n + 3 - i)) / 2 + j;
-    for (let i = 0; i <= n; i++)
-      for (let j = 0; j <= n - i; j++) {
-        const wb = i / n,
-          wc = j / n,
-          wa = 1 - wb - wc;
-        for (let c = 0; c < 3; c++) {
-          pos.push(P[v[0] * 3 + c] * wa + P[v[1] * 3 + c] * wb + P[v[2] * 3 + c] * wc);
-          nor.push(N[v[0] * 3 + c] * wa + N[v[1] * 3 + c] * wb + N[v[2] * 3 + c] * wc);
+  const U = mesh.uvs,
+    pos = Array.from(mesh.positions),
+    nor = Array.from(mesh.normals),
+    uv = U ? Array.from(U) : [],
+    idx: number[] = [],
+    mids = new Map<string, number>(),
+    limit = maxEdge * maxEdge;
+  const len2 = (a: number, b: number) =>
+    (pos[b * 3] - pos[a * 3]) ** 2 + (pos[b * 3 + 1] - pos[a * 3 + 1]) ** 2 + (pos[b * 3 + 2] - pos[a * 3 + 2]) ** 2;
+  const mid = (a: number, b: number) => {
+    const key = a < b ? `${a},${b}` : `${b},${a}`;
+    let m = mids.get(key);
+    if (m === undefined) {
+      m = pos.length / 3;
+      for (let c = 0; c < 3; c++) pos.push((pos[a * 3 + c] + pos[b * 3 + c]) / 2), nor.push((nor[a * 3 + c] + nor[b * 3 + c]) / 2);
+      if (U) for (let c = 0; c < 2; c++) uv.push((uv[a * 2 + c] + uv[b * 2 + c]) / 2);
+      mids.set(key, m);
+    }
+    return m;
+  };
+  // Quads: pair two triangles across a shared diagonal when they are coplanar, convex together and alone on their rims.
+  const I = mesh.indices,
+    triangles = I.length / 3,
+    edgeUse = new Map<string, number[]>(),
+    ek = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
+  for (let t = 0; t < triangles; t++)
+    for (let k = 0; k < 3; k++) {
+      const key = ek(I[t * 3 + k], I[t * 3 + ((k + 1) % 3)]);
+      const list = edgeUse.get(key);
+      if (list) list.push(t);
+      else edgeUse.set(key, [t]);
+    }
+  const sub = (a: number, b: number) => [pos[a * 3] - pos[b * 3], pos[a * 3 + 1] - pos[b * 3 + 1], pos[a * 3 + 2] - pos[b * 3 + 2]],
+    cross = (u: number[], v: number[]) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]],
+    dot3 = (u: number[], v: number[]) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  const paired = new Uint8Array(triangles),
+    quads: number[][] = [];
+  for (let t = 0; t < triangles && quads.length < triangles; t++) {
+    if (paired[t]) continue;
+    for (let k = 0; k < 3 && !paired[t]; k++) {
+      const a = I[t * 3 + k],
+        b = I[t * 3 + ((k + 1) % 3)],
+        ot = I[t * 3 + ((k + 2) % 3)],
+        users = edgeUse.get(ek(a, b)) as number[];
+      if (users.length !== 2) continue;
+      const u = users[0] === t ? users[1] : users[0];
+      if (paired[u]) continue;
+      let ou = -1;
+      for (let j = 0; j < 3; j++) if (I[u * 3 + j] === b && I[u * 3 + ((j + 1) % 3)] === a) ou = I[u * 3 + ((j + 2) % 3)];
+      if (ou < 0) continue; // the neighbour runs the other way round: not one surface
+      const nt = cross(sub(b, a), sub(ot, a)),
+        nu = cross(sub(a, b), sub(ou, b)),
+        lt = Math.hypot(...nt),
+        lu = Math.hypot(...nu);
+      if (!(lt > 0 && lu > 0) || dot3(nt, nu) / (lt * lu) < 0.99999) continue;
+      // Convex: a and b lie on opposite sides of the other diagonal (ou, ot).
+      const d = sub(ot, ou);
+      if (dot3(nt, cross(d, sub(a, ou))) * dot3(nt, cross(d, sub(b, ou))) >= 0) continue;
+      const q = [a, ou, b, ot];
+      if ([0, 1, 2, 3].some((i) => (edgeUse.get(ek(q[i], q[(i + 1) % 4])) as number[]).length !== 1)) continue;
+      paired[t] = paired[u] = 1;
+      quads.push(q);
+    }
+  }
+  const step = maxEdge / Math.SQRT2; // a cell's diagonal is an edge too
+  for (const [q0, q1, q2, q3] of quads) {
+    const side = (x: number, y: number) => Math.hypot(...sub(x, y));
+    const nu = Math.max(1, Math.ceil(Math.max(side(q0, q1), side(q3, q2)) / step)),
+      nv = Math.max(1, Math.ceil(Math.max(side(q1, q2), side(q0, q3)) / step)),
+      grid: number[] = [];
+    for (let j = 0; j <= nv; j++)
+      for (let i = 0; i <= nu; i++) {
+        const corner = i === 0 && j === 0 ? q0 : i === nu && j === 0 ? q1 : i === nu && j === nv ? q2 : i === 0 && j === nv ? q3 : -1;
+        if (corner >= 0) {
+          grid.push(corner);
+          continue;
         }
-        if (U) for (let c = 0; c < 2; c++) uv.push(U[v[0] * 2 + c] * wa + U[v[1] * 2 + c] * wb + U[v[2] * 2 + c] * wc);
+        const s1 = i / nu,
+          t1 = j / nv,
+          w = [(1 - s1) * (1 - t1), s1 * (1 - t1), s1 * t1, (1 - s1) * t1],
+          c4 = [q0, q1, q2, q3];
+        grid.push(pos.length / 3);
+        for (let c = 0; c < 3; c++) {
+          pos.push(c4.reduce((sum, v, n) => sum + w[n] * pos[v * 3 + c], 0));
+          nor.push(c4.reduce((sum, v, n) => sum + w[n] * nor[v * 3 + c], 0));
+        }
+        if (U) for (let c = 0; c < 2; c++) uv.push(c4.reduce((sum, v, n) => sum + w[n] * uv[v * 2 + c], 0));
       }
-    for (let i = 0; i < n; i++)
-      for (let j = 0; j < n - i; j++) {
-        idx.push(at(i, j), at(i + 1, j), at(i, j + 1));
-        if (j + 1 < n - i) idx.push(at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
-      }
+    const g = (i: number, j: number) => grid[j * (nu + 1) + i];
+    for (let j = 0; j < nv; j++)
+      for (let i = 0; i < nu; i++) idx.push(g(i, j), g(i + 1, j), g(i + 1, j + 1), g(i, j), g(i + 1, j + 1), g(i, j + 1));
+  }
+  const stack: number[] = [];
+  for (let t = triangles - 1; t >= 0; t--) if (!paired[t]) stack.push(I[t * 3], I[t * 3 + 1], I[t * 3 + 2]);
+  while (stack.length) {
+    const c = stack.pop() as number,
+      b = stack.pop() as number,
+      a = stack.pop() as number;
+    const e = [len2(a, b), len2(b, c), len2(c, a)],
+      k = e[0] >= e[1] && e[0] >= e[2] ? 0 : e[1] >= e[2] ? 1 : 2;
+    if (e[k] <= limit) {
+      idx.push(a, b, c);
+      continue;
+    }
+    // Rotate so the longest edge is (p, q), keep the winding, and halve it; the halves go back on the stack.
+    const [p, q, r] = k === 0 ? [a, b, c] : k === 1 ? [b, c, a] : [c, a, b],
+      m = mid(p, q);
+    stack.push(m, q, r, p, m, r);
   }
   for (let i = 0; i < nor.length; i += 3) {
     const l = Math.hypot(nor[i], nor[i + 1], nor[i + 2]) || 1;

@@ -4,7 +4,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { buildVehicle, parseVehicleSpec, placeParts } from '../dist/kit.js';
+import { buildVehicle, libraryPart, parseVehicleSpec, placeParts } from '../dist/kit.js';
+import { exportGLB } from '@margoengine/exporters/gltf';
+import { box, merge } from './fixtures/test-caboose.js';
 import { assetRuleFindings } from '@margoengine/gltf/asset';
 import { parseAssetManifest } from '@margoengine/scenes/library';
 import { testBody, testParts, testSpec } from './fixtures/test-caboose.js';
@@ -76,6 +78,7 @@ test('buildVehicle is deterministic and writes a library asset the rule and the 
     }
   const [t0, t1, t2, t3] = first.report.triangles;
   assert.ok(t0 > t1 && t1 > t2 && t2 > t3, `LOD triangles fall: ${first.report.triangles}`);
+  assert.ok(t0 < 300000, `LOD0 stays a hero-sized mesh: ${t0} triangles (uniform splitting made 1,076,372)`);
   assert.ok(first.report.patches >= 1, 'average upkeep has patched panels');
   const asset = JSON.parse(first.files['asset.json']);
   assert.equal(asset.imperfections.format, 'margo-wear');
@@ -99,4 +102,56 @@ test('buildVehicle stops on an aborted signal and names a missing lettering pane
   const spec = testSpec();
   spec.livery.lettering = [{ text: 'X', panel: 'tender_side' }];
   assert.throws(() => buildVehicle(spec, { body: testBody(), parts, font }), /Lettering panel 'tender_side'/);
+});
+
+// A part as the library's generators write it (Codex batch 2026-12-06_rail-parts-1): the real grab iron part.json, with a
+// small .glb in the same shape (root nodes <name>_lod0..3, two primitives per level named forge and iron, margo: tags on
+// LOD0; the real file is 1.4 MB of textured mesh and stays in the library).
+const codexJson = JSON.parse(readFileSync(new URL('./fixtures/codex-grab-iron.part.json', import.meta.url), 'utf8'));
+function codexGlb({ names = ['forge', 'iron'], tags = { 'margo:contact': 'attached', 'margo:collider': 'mesh' }, translation } = {}) {
+  const bar = (w) => merge(box([-0.26, -w, 0.05], [0.26, w, 0.07])),
+    legs = (w) => merge(box([-0.18, -w, 0], [-0.16, w, 0.07]), box([0.16, -w, 0], [0.18, w, 0.07]));
+  const level = (n, w) => ({
+    name: `grab_iron_lod${n}`,
+    ...(translation && n === 0 ? { translation } : {}),
+    ...(n === 0 ? { extras: { MSFT_screencoverage: [0.28], ...tags } } : {}),
+    geometry: merge(bar(w), legs(w)),
+    material: { name: names[n % names.length], color: [0.2, 0.2, 0.2, 1], roughness: 0.7, metalness: 0.5 },
+  });
+  return exportGLB({ nodes: [0, 1, 2, 3].map((n) => level(n, 0.0105)) });
+}
+
+test('libraryPart reads a library part.json and .glb: footprint, quaternion sockets, mount, substrate, touch and tags', () => {
+  const part = libraryPart(codexJson, codexGlb());
+  assert.equal(part.id, 'rail.car-furniture.grab_iron.1870s-1890s');
+  assert.deepEqual(part.footprint.map((n) => +n.toFixed(4)), [0.5212, 0.042, 0.07]);
+  assert.equal(part.substrate, 'bare-iron', 'forge and iron materials');
+  assert.equal(part.detail, 'detail');
+  assert.equal(part.lods.length, 4);
+  assert.deepEqual(part.intent, { 'margo:contact': 'attached', 'margo:collider': 'mesh' }, 'only margo: tags');
+  assert.deepEqual(part.wear.touch.map((t) => t.at), [[-0.1686, 0, 0.061], [0.1686, 0, 0.061]], 'a touch zone at each grip');
+  // A socket turned 90 degrees about y: forward (+x) becomes -z, up stays +y.
+  const turned = structuredClone(codexJson);
+  turned.sockets.mount.orientation = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
+  const mount = libraryPart(turned, codexGlb()).sockets.mount;
+  assert.deepEqual(mount.forward.map((n) => +n.toFixed(6) + 0), [0, 0, -1]);
+  assert.deepEqual(mount.up.map((n) => +n.toFixed(6) + 0), [0, 1, 0]);
+  // A node translation is applied to its geometry.
+  const moved = libraryPart(codexJson, codexGlb({ translation: [0, 0.5, 0] })).lods[0].positions;
+  assert.ok(Math.min(...moved.filter((_, i) => i % 3 === 1)) > 0.48);
+});
+
+test('libraryPart fails closed and a kit build takes the library part in place of a hand-made one', () => {
+  assert.throws(() => libraryPart(codexJson, codexGlb({ names: ['mystery'] })), /no substrate.*options.substrate/);
+  assert.equal(libraryPart(codexJson, codexGlb({ names: ['mystery'] }), { substrate: 'brass' }).material.color, 'brass');
+  assert.throws(() => libraryPart({ ...codexJson, footprint: [1, 1, 1] }, codexGlb()), /footprint must be/);
+  assert.throws(() => libraryPart({ ...codexJson, placement: { source: 'hook' } }, codexGlb()), /socket 'hook'/);
+  assert.throws(() => libraryPart(codexJson, new Uint8Array(40)), /not a binary glTF/);
+  const grab = libraryPart(codexJson, codexGlb()),
+    lookup = (id) => (id === 'grab-iron' ? grab : parts(id));
+  const built = buildVehicle(testSpec(), { body: testBody(), parts: lookup, font });
+  const doc = glbJson(built.glb),
+    node = doc.nodes.find((n) => n.name === 'grab-front_lod0');
+  assert.equal(node.extras['margo:contact'], 'attached', 'its contact intent reaches the vehicle');
+  assert.deepEqual(assetRuleFindings(doc), []);
 });

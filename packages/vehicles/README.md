@@ -10,7 +10,7 @@ vehicle's body; this package does the rest every class shares, then weathers the
 | Entry | What it holds |
 | --- | --- |
 | `@margoengine/vehicles` | Both entries below |
-| `@margoengine/vehicles/kit` | `parseVehicleSpec`, `parsePart`, `placeParts`, `buildVehicle`, `WEAR_PRESETS`, `wearSeed` |
+| `@margoengine/vehicles/kit` | `parseVehicleSpec`, `parsePart`, `libraryPart`, `placeParts`, `buildVehicle`, `WEAR_PRESETS`, `wearSeed` |
 | `@margoengine/vehicles/wear` | `solveWear`, `refineForWear`, `deformForWear`, `measureWear`, `wearLayers`, `wearFindings`, `WEAR_PRESETS`, `WEAR_SCANS`, `wearSeed`, `wearRandom` |
 
 `buildVehicle(spec, { body, parts, font?, detail?, signal? })` takes the class body (pieces, sockets, lettering panels,
@@ -82,6 +82,40 @@ const van = buildVehicle(spec, { body, parts: (id) => (id === 'step' ? step : un
 console.log(Object.keys(van.files), van.report.triangles, van.wear.stats.mean);
 ```
 
+## Parts from the asset library
+
+`libraryPart(partJson, glbBytes, options?)` reads a part as the library's generators write it: `footprint: { min, max }`
+in metres, `sockets: { name: { position, orientation } }` (orientation a unit quaternion `[x, y, z, w]`), the socket it
+mounts by in `placement.source`, and a `.glb` whose root nodes `<name>_lod0` to `_lod3` hold its levels. Primitives are
+merged per level with node transforms applied, and the `margo:` tags on `_lod0` (contact, collider) become its intent.
+What part.json leaves out has a default you can override:
+
+- `substrate`: read from the glTF material names (iron, forge, steel, brass, glass, wood, paint...), the one with most
+  triangles; when no name says, it throws and asks for `options.substrate`;
+- `material`: a livery role by substrate (`ironwork` for metal, `base` for painted wood);
+- `detail`: `fine` under 5 cm, `detail` otherwise;
+- `wear`: a 15 cm touch zone at each socket named grip, handle, step or tread.
+
+The part's own textures are not taken: the kit paints the livery and weathers it, so a fleet built from one part never
+shows the same paint twice.
+
+```ts
+import { readFile } from 'node:fs/promises';
+import { libraryPart } from '@margoengine/vehicles/kit';
+
+const folder = 'Parts/rail/car-furniture/rail.car-furniture.grab_iron.1870s-1890s';
+const load = async () => {
+  try {
+    return libraryPart(JSON.parse(await readFile(`${folder}/part.json`, 'utf8')), await readFile(`${folder}/grab_iron.glb`));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; // no library on this machine
+    throw error;
+  }
+};
+const grab = await load();
+console.log(grab ? [grab.substrate, grab.footprint, Object.keys(grab.sockets)] : 'library not found');
+```
+
 ## Imperfections
 
 `solveWear(meshes, { preset, causes, seed, climate?, signal? })` writes four masks per vertex, stored as COLOR_0 RGBA:
@@ -149,13 +183,17 @@ console.log(findings.map((f) => f.code)); // ['wear-clean']
   that is blurred. The scans carry the detail inside a triangle.
 - A fine part's instances share one mesh, so they share one set of masks: the vehicle's wear averaged where they sit.
 - The occlusion grid holds up to 2 million cells (5 cm by default); a larger vehicle coarsens it.
-- Refinement splits each triangle on its own, so a shared edge refined to different counts on its two sides can leave a
-  T-junction. The pieces a body supplies are closed boxes and panels, where this does not show.
+- `refineForWear` grids planar quads (box faces, panels, strips) and halves other triangles across their longest edge
+  (Rivara 1984), sharing each midpoint, so it leaves no T-junction; the test caboose's LOD0 is about 236,000 triangles.
+- `libraryPart` gives a part one substrate (the one with most triangles), so a part of wood and iron wears as its main
+  material; split such a part in the library to wear each material on its own.
 - A plain glTF viewer multiplies the base colour by COLOR_0 and shows the masks as a tint; Margo's loader reads them as
   masks.
 
 ## Sources
 
+- Maria-Cecilia Rivara, "Algorithms for refining triangular grids suitable for adaptive and multigrid techniques",
+  International Journal for Numerical Methods in Engineering 20(4), 1984. https://doi.org/10.1002/nme.1620200412
 - Gavin Miller, "Efficient algorithms for local and global accessibility shading", SIGGRAPH 1994.
   https://doi.org/10.1145/192161.192244
 - Julie Dorsey, Hans Køhling Pedersen, Pat Hanrahan, "Flow and changes in appearance", SIGGRAPH 1996.

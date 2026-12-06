@@ -205,7 +205,7 @@ YouTube environment artists: their quality, not their style, stopping at diminis
   wear-identical, wear-stale) or 2 (could not check). Tests plant a clean asset, an identical pair, an over-grimed asset
   and one with no wear data, and each is refused.
 - **Not modelled yet**: varnish crazing and alligatoring (a scan job, not a mask), cast-iron brake-shoe dust on trucks
-  (today wheel spray stands in), and Codex batch-1 parts read as kit parts (their part.json shape differs; next landing).
+  (today wheel spray stands in). Codex batch-1 parts are read straight from the library by `libraryPart` (part.json plus .glb; checked on the real grab iron, which built into the test caboose and passed the gate); their own textures are replaced by livery plus wear, which is the fix for their too-new, uniform paint.
 
 ## Trains: one rail system (Scott, 2026-12-05: "Merge all the train stuff into 1")
 

@@ -47,6 +47,13 @@ export interface LetteringLine {
     readonly color?: string;
 }
 
+export interface LibraryPartOptions {
+    readonly substrate?: WearSubstrate;
+    readonly material?: KitMaterial;
+    readonly detail?: DetailClass;
+    readonly wear?: PartCauses;
+}
+
 export interface Livery {
     readonly name: string;
     readonly number?: string;
@@ -219,6 +226,8 @@ export interface WearRecord {
 export type WearSubstrate = 'painted-wood' | 'painted-steel' | 'bare-iron' | 'canvas' | 'glass' | 'brass' | 'rubber';
 
 export function buildVehicle(json: unknown, options: BuildVehicleOptions): VehicleBuild;
+
+export function libraryPart(json: unknown, glb: Uint8Array, options?: LibraryPartOptions): PartDefinition;
 
 export function parsePart(json: unknown, lods: readonly KitGeometry[]): PartDefinition;
 

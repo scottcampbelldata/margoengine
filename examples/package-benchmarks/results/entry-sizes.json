@@ -18920,16 +18920,16 @@
     },
     "@margoengine/vehicles": {
       ".": {
-        "raw": 30763,
-        "gzip": 11945
+        "raw": 37316,
+        "gzip": 14509
       },
       "./kit": {
-        "raw": 28578,
-        "gzip": 11065
+        "raw": 35128,
+        "gzip": 13650
       },
       "./wear": {
-        "raw": 12776,
-        "gzip": 5620
+        "raw": 14483,
+        "gzip": 6290
       }
     },
     "@margoengine/vfx": {
