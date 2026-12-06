@@ -35,6 +35,7 @@ import {
   puffingFrequency,
 } from '../dist/flame.js';
 import { Fire } from '../dist/fire.js';
+import { surfaceFlame, zone } from './flame-zone-twin.js';
 import { FireFront, FUEL_MODELS, fireBehaviour } from '../dist/fire-front.js';
 import { FLAME_LOOKS, applyFlameSettings } from '../dist/settings.js';
 import { engine } from '../../../tests/support/review56-engine.js';
@@ -1208,4 +1209,47 @@ test('regression KB-VFX-FLAMESMEAR1: each pixel draws the flame at its own time 
   front.setFlameShutter(0.5);
   assert.deepEqual(front.flameVolumes.map((f) => f.options.shutter), [0.5, 0.5]);
   assert.throws(() => front.setFlameShutter(-1), RangeError);
+});
+
+// KB-VFX-FLAMEBOX1. The flame's box stood 0.2 L plus 0.3 of the footprint's narrow side past the footprint (before
+// `flames.size`), but zone() reaches 0.12 L plus up to 1.2 + 0.3 flicker (+ 0.6 in a crown fire) times (0.35 L plus
+// half the narrow side) past it: the box cut the flames along its faces, so the timber-valley crown fires seen from the
+// air lay as flat patches with straight edges. The margin now is that reach.
+test('Flame box: its margin holds all the flame zone reaches, so its faces never cut the flames (KB-VFX-FLAMEBOX1)', () => {
+  const h = optionalGPU(),
+    cases = [
+      [2, [1, 1], 0],
+      [8, [14, 8], 0],
+      [30, [200, 40], 0],
+      [30, [200, 40], 9],
+      [40, [120, 60], 9],
+    ],
+    flames = cases.map(([length, footprint, crowns]) =>
+      Flame.attach(h.engine, { position: [0, 0, 0], length, footprint, ...(crowns ? { crowns } : {}) }),
+    );
+  h.frame();
+  for (let k = 0; k < cases.length; k++) {
+    const [L, fp, crowns] = cases[k],
+      u = flames[k].values,
+      narrow = Math.min(u[24], u[25]) + 0.12 * L,
+      reach = 0.12 * L + (1.2 + 0.3 * Math.abs(u[34]) + (crowns ? 0.6 : 0)) * (0.35 * L + 0.5 * narrow);
+    assert.ok(u[40] >= reach * (1 - 1e-6), `L ${L} fp ${fp} crowns ${crowns}: margin ${u[40]} against reach ${reach}`);
+    if (crowns) continue;
+    // The surface fire's twin: no density on the box's faces at any height or time.
+    for (let t = 0; t < 6; t += 0.5) {
+      const z = surfaceFlame({ L, fp, time: t, seed: 3 });
+      for (let i = 0; i < 400; i++) {
+        const y = ((i % 40) / 40) * 1.6 * L,
+          across = (((i * 37) % 400) / 400 - 0.5) * fp[1];
+        assert.equal(zone([fp[0] / 2 + u[40], y, across], z).density, 0, `L ${L}: flame on the x face at t ${t}, y ${y}`);
+        assert.equal(zone([(((i * 53) % 400) / 400 - 0.5) * fp[0], y, fp[1] / 2 + u[40]], z).density, 0, `L ${L}: z face`);
+      }
+    }
+  }
+  // The old margin cut a 2 m flame: the twin has flame on its face.
+  let cut = 0;
+  for (let t = 0; t < 6; t += 0.5)
+    for (let i = 0; i < 400; i++)
+      cut += zone([0.5 + 0.2 * 2 + 0.3 * 1, ((i % 40) / 40) * 3.2, (((i * 37) % 400) / 400 - 0.5)], surfaceFlame({ L: 2, fp: [1, 1], time: t, seed: 3 })).density;
+  assert.ok(cut > 0, 'the old margin cut the flame');
 });

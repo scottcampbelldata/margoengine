@@ -6,6 +6,20 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-06: a flame's box cut its flames along its faces, so crown fires from the air lay as straight-edged patches (KB-VFX-FLAMEBOX1, vfx)
+
+- **Repro:** timber-valley valley-aerial mid (1.1 s render, 2026-11-30): the front fires read as flat patches, the
+  near-left one with straight, octagonal edges.
+- **Cause:** the flame volume's box stood 0.2 L plus 0.3 of the footprint's narrow side past the footprint, on the
+  footprint before `flames.size`. `zone()` reaches past the footprint grown by 0.12 L by up to 1.2 plus the puffing's
+  0.3 flicker, plus a crown fire's 0.6, times (0.35 L plus half the narrow side): a crown fire's flame reached about
+  0.44 L past the box, and a small or narrow surface flame past it too (the float64 twin has flame on a 2 m flame's
+  box face). The box faces cut it straight, and the rounded footprint met them in an octagon.
+- **Fix:** the margin is that reach, on the footprint as drawn (flame.ts `u[40]`; the glow box already takes the
+  larger of it and its own). Regression: `packages/vfx/test/flame.test.js` 'Flame box: its margin holds all the flame
+  zone reaches' (the twin's density is 0 on every box face; the old margin's is not, and the test fails on the old
+  build).
+
 ### Open 2026-12-06: the batch import's baked-light removal barely evens a baked map in Blender (KB-ADDON-DELIGHT1, blender add-on)
 
 - **Repro:** on the dev PC, `node tools/blender-run.mjs tools/blender-addon/tests/blender_library.py` (render-runner

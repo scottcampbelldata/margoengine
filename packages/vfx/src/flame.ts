@@ -1545,7 +1545,15 @@ export class Flame implements EnginePlugin {
     u[36] = core;
     u[38] = diameter;
     u[39] = this.seed;
-    u[40] = 0.2 * L + 0.3 * Math.min(fp[0], fp[1]);
+    // The box's margin past the footprint as drawn: as far as zone() can reach. Its field is cut where the footprint's
+    // distance over 0.35 L plus half the narrow side falls below -1.2, less the puffing's 0.3 flicker and a crown fire's
+    // 0.6, past the footprint grown by 0.12 L. The margin of 0.2 L plus 0.3 of the narrow side, on the footprint before
+    // `flames.size`, cut a crown fire's flames along the box's faces, so it lay as a flat, straight-edged patch
+    // (KB-VFX-FLAMEBOX1).
+    u[40] =
+      0.12 * L +
+      (1.2 + 0.3 * Math.abs(l.flicker) + ((o.crowns ?? 0) > 0 ? 0.6 : 0)) *
+        (0.35 * L + 0.5 * (Math.min(u[24]!, u[25]!) + 0.12 * L));
     u[41] = BOX_TOP * L;
     u[42] = (o.crowns ? -0.46 : -0.16) * L;
     // Absorption per metre (the march's steps are metres).
