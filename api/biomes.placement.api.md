@@ -13,6 +13,7 @@ export class BiomePlacement implements Disposable {
         readonly id: string;
         readonly mesh: string;
         readonly density: number;
+        readonly grass?: import('./define.js').DetailGrass;
     }[];
     get reach(): number;
     update(changes: Pick<PlacementOptions, 'exclusions' | 'conflicts' | 'graph'>): void;
@@ -321,6 +322,22 @@ interface ColorVariation {
     readonly seasonal?: boolean;
 }
 
+interface DetailGrass {
+    readonly height?: number;
+    readonly heightVariance?: number;
+    readonly width?: number;
+    readonly blades?: number;
+    readonly radius?: number;
+    readonly lean?: number;
+    readonly round?: number;
+    readonly tussock?: number;
+    readonly dry?: number;
+    readonly dryColor?: readonly [number, number, number];
+    readonly tone?: number;
+    readonly hue?: number;
+    readonly yellow?: number;
+}
+
 interface DetailRule {
     readonly id: string;
     readonly mesh: string;
@@ -328,6 +345,7 @@ interface DetailRule {
     readonly suitability?: SpeciesRule['suitability'];
     readonly light?: Range;
     readonly blades?: boolean;
+    readonly grass?: DetailGrass;
 }
 
 interface ErosionOptions {

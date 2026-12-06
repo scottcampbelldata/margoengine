@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BiomeWorld } from '../dist/index.js';
 import { BiomeEditor } from '../dist/editor.js';
+import { BiomePlacement } from '../dist/placement.js';
 import '../dist/splines.js';
 import {
   FARMLAND_MATERIALS,
@@ -362,4 +363,34 @@ test('no exclusion covers a hedge: its shrubs may stand on it; lanes stay exclud
     for (const e of farm.exclusions)
       assert.ok(segDist(mid, e.points) > e.width / 2 + (e.verge ?? 0) || h.points.length < 2);
   }
+});
+
+// A stubble field draws its cut straw (fr066: without a detail the field was its flat ground scan): the stubble biome's
+// blade detail carries its clump shape through the placement, and a shape that is not GrassShape numbers throws.
+test('the stubble biome draws cured straw stubble, its clump shape carried by the placement', async () => {
+  const stubble = lowlandFarmWorld.biomes.find((b) => b.id === 'stubble'),
+    [detail] = stubble.details;
+  assert.equal(detail.mesh, 'procedural:grass');
+  assert.ok(detail.blades);
+  assert.ok(detail.grass.height > 0.05 && detail.grass.height < 0.3, 'short, cut stems');
+  assert.ok(detail.grass.dry > 0.8, 'straw: nearly every blade cured');
+  const w = await BiomeWorld.create({
+    seed: 3,
+    size: [512, 512],
+    climate: lowlandFarmWorld.climate,
+    biomes: lowlandFarmWorld.biomes,
+    paint: FARMLAND_PAINT,
+  });
+  try {
+    assert.deepEqual(BiomePlacement.attach(w).details.find((d) => d.id === 'stubble')?.grass, detail.grass);
+  } finally {
+    w.dispose();
+  }
+  const bad = (grass) => ({ ...stubble, id: 'bad', details: [{ ...detail, grass }] });
+  for (const grass of [{ height: '0.1' }, { colour: 1 }, { dryColor: [1, 1] }, [0.1]])
+    await assert.rejects(
+      BiomeWorld.create({ size: [256, 256], climate: lowlandFarmWorld.climate, biomes: [...lowlandFarmWorld.biomes, bad(grass)] }),
+      TypeError,
+      JSON.stringify(grass),
+    );
 });

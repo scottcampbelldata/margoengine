@@ -825,6 +825,27 @@ test('grass.cured sets the share of cured blades of the blade grass, field and n
     await assert.rejects(BiomeObjects.attach(engine, placement, { ...options, grass: { cured: bad } }), RangeError);
 });
 
+// A field's stubble (lowlandFarmWorld's stubble biome) is a blade detail with its own clump shape: short, stiff, cured
+// straw. Before, every blade detail drew GrassScatter's 0.6 m green meadow tussock, so a stubble field had no detail
+// and drew as its flat ground scan (fr066). The detail's own cured share stands over the view's season-wide one.
+test('a blade detail draws its own clump shape (a stubble field), its cured share over grass.cured', async () => {
+  const attached = [],
+    engine = { camera: { position: [0, 0, 0] }, use: (effect) => attached.push(effect) },
+    stubble = { height: 0.12, width: 0.004, blades: 6, lean: 0.12, dry: 0.92 },
+    placement = {
+      tile() {},
+      species: [],
+      details: [{ id: 'stubble', mesh: 'procedural:grass', density: 40, grass: stubble }],
+      tileSize: 256,
+    },
+    options = { heightmap: () => undefined, bounds: [0, 0, 512, 512] };
+  const objects = await BiomeObjects.attach(engine, placement, { ...options, grass: { cured: 0.5 } }),
+    grass = attached.filter((e) => e.grass);
+  assert.equal(grass.length, 2, 'the field and its near layer');
+  for (const g of grass) for (const [k, v] of Object.entries(stubble)) assert.equal(g.grass[k], v, k);
+  objects.dispose();
+});
+
 // A blast's fate per object (fate, set by the view's setBlastFate): a standing tree draws as itself; a snapped one
 // leaves its stump and lays its stem down the way it fell; an uprooted one lies with its root plate lifted; dead trees
 // stay snags. No felled tree vanishes, on the direct path and the worker's grouped one.

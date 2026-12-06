@@ -1621,7 +1621,13 @@ export class BiomeObjects implements Disposable {
           ? this.#material(GREEN_GRASS, seasonal, undefined, BLADE_ROUGHNESS)
           : this.#material(parts[0].color, seasonal, undefined, parts[0].roughness),
         nearR = Math.min(NEAR_GRASS.radius, detailRadius / 2);
-      const grass = this.#options.grass?.cured !== undefined ? { grass: { dry: this.#options.grass.cured } } : {};
+      // The detail's own clump shape (a field's stubble), its cured share before the view's season-wide `grass.cured`.
+      const own = (d as { grass?: import('./define.js').DetailGrass }).grass,
+        cured = this.#options.grass?.cured,
+        grass =
+          own || cured !== undefined
+            ? { grass: { ...(cured !== undefined ? { dry: cured } : {}), ...own } as import('@margoengine/scatter/grass').GrassShape }
+            : {};
       entry.scatter = blades
         ? this.#modules.grass!.GrassScatter.attach(this.#engine, {
             ...shared,

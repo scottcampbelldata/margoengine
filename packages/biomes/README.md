@@ -441,6 +441,22 @@ const meadow = defineBiome({
 console.log(meadow.details?.[0].mesh, meadow.rocks?.[0].mesh);
 ```
 
+A blade detail's `grass` shapes its clumps with any of GrassScatter's `GrassShape` numbers (`height`, `width`,
+`blades`, `lean`, `tussock`, `dry`, `dryColor` and the rest; default GrassScatter's own meadow tussock), so one biome
+grows a short cured stubble and another a tall green sward. Its cured share `dry` stands over the view's
+`grass.cured`. The farmland's stubble fields draw cut straw this way:
+
+```js
+import { defineBiome } from '@margoengine/biomes';
+const stubble = defineBiome({
+  id: 'barley-stubble',
+  climate: {},
+  ground: [{ material: 'soil' }],
+  details: [{ id: 'straw', mesh: 'procedural:grass', density: 40, blades: true, grass: { height: 0.12, width: 0.004, lean: 0.12, dry: 0.92 } }],
+});
+console.log(stubble.details?.[0].grass?.height); // 0.12
+```
+
 ## Objects meet the ground, and the relief shades itself
 
 `view.setObjectGround(heightmap)` stands the view's objects and detail plants on other heights than the terrain's own

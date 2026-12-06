@@ -184,7 +184,32 @@ export interface DetailRule {
   /** Canopy light range 0..1 where it grows. */
   readonly light?: Range;
   readonly blades?: boolean;
+  /**
+   * The blades of a `procedural:grass` detail drawn as GrassScatter clumps (@margoengine/scatter/grass): any of its
+   * `GrassShape` numbers, such as a field's cut straw stubble (short, stiff, every blade cured). Default GrassScatter's
+   * own meadow tussock. A detail id that several biomes share takes the first biome's.
+   */
+  readonly grass?: DetailGrass;
 }
+
+/** A blade detail's clump shape: the plain-number fields of GrassScatter's `GrassShape`, each as it documents. */
+export interface DetailGrass {
+  readonly height?: number;
+  readonly heightVariance?: number;
+  readonly width?: number;
+  readonly blades?: number;
+  readonly radius?: number;
+  readonly lean?: number;
+  readonly round?: number;
+  readonly tussock?: number;
+  readonly dry?: number;
+  readonly dryColor?: readonly [number, number, number];
+  readonly tone?: number;
+  readonly hue?: number;
+  readonly yellow?: number;
+}
+
+const DETAIL_GRASS = ['height', 'heightVariance', 'width', 'blades', 'radius', 'lean', 'round', 'tussock', 'dry', 'tone', 'hue', 'yellow'];
 
 /** A biome as plain, JSON-serialisable data. */
 export interface BiomeDefinition {
@@ -400,6 +425,16 @@ export function defineBiome(definition: BiomeDefinition): BiomeDefinition {
   species(d.props, 'props');
   if (d.details !== undefined && !Array.isArray(d.details))
     throw typeError('Biome details must be an array of detail rules', 'biomes');
+  for (const rule of d.details ?? []) {
+    const g = rule?.grass as Record<string, unknown> | undefined;
+    if (g === undefined) continue;
+    // The ranges are GrassScatter's, checked when it draws; here only the kind of each field.
+    if (typeof g !== 'object' || g === null || Array.isArray(g))
+      throw typeError(`Biome detail ${rule.id} grass must be an object of GrassShape numbers`, 'biomes');
+    for (const [k, v] of Object.entries(g))
+      if (k === 'dryColor' ? !(Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)) : !DETAIL_GRASS.includes(k) || !Number.isFinite(v))
+        throw typeError(`Biome detail ${rule.id} grass.${k} is not a GrassShape number (or dryColor, three)`, 'biomes');
+  }
   if (d.openFuel !== undefined && !(typeof d.openFuel === 'string' && FUEL.test(d.openFuel)))
     throw typeError('A biome openFuel is a fuel model name such as "FM1"', 'biomes');
   if (d.priority !== undefined && !Number.isFinite(d.priority))

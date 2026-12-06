@@ -836,6 +836,33 @@ export const FARMLAND_MATERIALS: Readonly<Record<string, MaterialLook>> = Object
 });
 
 const NEVER = [100000, null] as const;
+
+/**
+ * A harvested cereal field's stubble: the cut stems the binder or combine left standing, drawn by GrassScatter as short
+ * stiff clumps of round, cured straw (each clump a plant's tillers about its crown), with a few green blades of weeds
+ * and regrowth among them. Without it a stubble field was its ground scan alone, a flat ochre plane at a low camera
+ * (fr066). The straw is GrassScatter's measured cured colour (wild oat litter, ECOSTRESS VH354 and VH355). The stubble's
+ * height (12 cm, varying by a third), the stems' width (4 mm), six tillers a plant, its lean and the clumps' density
+ * are model choices: no measured stubble height or stem count of the period's binder harvests was found.
+ */
+const STUBBLE = Object.freeze({
+  id: 'stubble',
+  mesh: 'procedural:grass',
+  density: 40,
+  blades: true,
+  grass: Object.freeze({
+    height: 0.12,
+    heightVariance: 0.33,
+    width: 0.004,
+    blades: 6,
+    radius: 0.03,
+    lean: 0.12,
+    round: 0.6,
+    tussock: 0.3,
+    dry: 0.92,
+    yellow: 0,
+  }),
+}) as NonNullable<BiomeDefinition['details']>[number];
 const farmBiome = (id: string, material: string, details: BiomeDefinition['details'] = []): BiomeDefinition =>
   Object.freeze({
     id,
@@ -894,7 +921,7 @@ export const lowlandFarmWorld: PresetWorld & { readonly biomes: readonly BiomeDe
       ground: [{ material: 'winter-pasture' }, { material: 'mud', moisture: [0.85, null] }],
     } as BiomeDefinition),
     farmBiome('plough', 'plough'),
-    farmBiome('stubble', 'stubble'),
+    farmBiome('stubble', 'stubble', [STUBBLE]),
     farmBiome('meadow', 'rough-meadow'),
     farmBiome('farm-lane', 'lane-gravel'),
   ]),

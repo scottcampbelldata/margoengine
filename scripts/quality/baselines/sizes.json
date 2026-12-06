@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25837421,
+  "total": 25838885,
   "history": [
     {
       "date": "2026-10-24",
@@ -17827,7 +17827,8 @@
       "commit": "this commit",
       "reason": "Felled trees, strata, spoil and furrow work (measured on a Mac after a full build:packages): @margoengine/scenes/fauld-blast ceiling 20,877 B to 47,450 B (measured 46,067 B); @margoengine/scenes/fauld-countryside ceiling 13,800 B to 40,448 B (measured 39,269 B); @margoengine/scenes/fauld-crater ceiling 13,717 B to 40,357 B (measured 39,181 B); @margoengine/biomes/view ceiling 19,225 B to 24,161 B (measured 23,457 B); @margoengine/biomes/felled new to 3,838 B (measured 3,582 B); @margoengine/biomes/objects ceiling 8,675 B to 11,363 B (measured 11,032 B); @margoengine/physics/explosive ceiling 41,873 B to 43,191 B (measured 41,933 B); @margoengine/procedural ceiling 20,280 B to 21,143 B (measured 20,527 B); @margoengine/vfx/debris ceiling 3,857 B to 4,891 B (measured 4,635 B); @margoengine/terrain/ground-change ceiling 17,759 B to 21,182 B (measured 20,565 B); @margoengine/terrain/furrows ceiling 2,855 B to 3,513 B (measured 3,257 B); @margoengine/terrain/ground-change-settings ceiling 2,159 B to 2,482 B (measured 2,226 B). Why: the three Fauld places load the baked poses of the 1,122 trees the blast fells (fauld-felled-data, 24 kB gzip as cm offsets and int16 turns, halved from float32; it loads lazily with the 1944 places, and settling them at load instead takes about 12 minutes); biomes/view lazily loads @margoengine/biomes/felled (settleFelled, 3.6 kB) for its settle; biomes/objects draws posed felled trees as instances with their root plates; terrain/ground-change draws dipping, wandering and nodular beds and keeps the cut to 2 mm; the rest are the furrows' anisotropic fade, the spoil clods' blending, repose and clear radius, the stump and root plate meshes and the ground load's wind words. A split would put each in an entry of its own that the same callers load at once, saving nothing. Core and stage unchanged.",
       "grew": 98942
-    }
+    },
+    {"date": "2026-12-05", "commit": "this commit", "reason": "@margoengine/biomes dist/workers/biomes.js ceiling 41,860 B to 43,324 B (measured 42,062 B, a Mac build): the worker bundles defineBiome, which now checks a blade detail's `grass` clump shape (DetailRule.grass, the farmland's straw stubble). A split would move the check out of the definition every caller validates through. Core and stage unchanged.", "grew": 1464}
   ],
   "items": {
     "@margoengine/animation": 27544,
@@ -17909,7 +17910,7 @@
     "@margoengine/biomes dist/workers/biomes-splines.js": 4517,
     "@margoengine/biomes dist/workers/biomes-valley.js": 4192,
     "@margoengine/biomes dist/workers/biomes-zones.js": 2056,
-    "@margoengine/biomes dist/workers/biomes.js": 41860,
+    "@margoengine/biomes dist/workers/biomes.js": 43324,
     "@margoengine/biomes dist/workers/growth-shadow.js": 841,
     "@margoengine/biomes/conifer-stands": 4800,
     "@margoengine/biomes/cover": 3795,

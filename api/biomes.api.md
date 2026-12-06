@@ -188,6 +188,22 @@ export interface ColorVariation {
 
 export const DEFAULT_LAYERS: readonly string[];
 
+export interface DetailGrass {
+    readonly height?: number;
+    readonly heightVariance?: number;
+    readonly width?: number;
+    readonly blades?: number;
+    readonly radius?: number;
+    readonly lean?: number;
+    readonly round?: number;
+    readonly tussock?: number;
+    readonly dry?: number;
+    readonly dryColor?: readonly [number, number, number];
+    readonly tone?: number;
+    readonly hue?: number;
+    readonly yellow?: number;
+}
+
 export interface DetailRule {
     readonly id: string;
     readonly mesh: string;
@@ -195,6 +211,7 @@ export interface DetailRule {
     readonly suitability?: SpeciesRule['suitability'];
     readonly light?: Range;
     readonly blades?: boolean;
+    readonly grass?: DetailGrass;
 }
 
 export interface GroundLayer {

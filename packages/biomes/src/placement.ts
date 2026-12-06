@@ -270,6 +270,7 @@ interface Plan {
     id: string;
     mesh: string;
     density: number;
+    grass?: import('./define.js').DetailGrass;
     parts: { biome: number; dims: readonly Dimension[]; light?: Dimension }[];
   }[];
 }
@@ -520,7 +521,11 @@ function planOf(biomes: readonly BiomeDefinition[], options: PlacementOptions): 
   biomes.forEach((b, biome) => {
     for (const d of b.details ?? []) {
       let entry = details.get(d.id);
-      if (!entry) details.set(d.id, (entry = { id: d.id, mesh: d.mesh, density: d.density, parts: [] }));
+      if (!entry)
+        details.set(
+          d.id,
+          (entry = { id: d.id, mesh: d.mesh, density: d.density, ...(d.grass ? { grass: d.grass } : {}), parts: [] }),
+        );
       entry.parts.push({
         biome,
         dims: Object.entries(d.suitability ?? {}).map(([f, range]) => fieldDimension(f as 'slope', range!, 0.15)),
@@ -1470,8 +1475,14 @@ export class BiomePlacement implements Disposable {
   }
 
   /** Detail species of the world's biomes (grass, flowers, pebbles): drawn per frame from the tiles' density maps. */
-  get details(): readonly { readonly id: string; readonly mesh: string; readonly density: number }[] {
-    return this.#plan.details.map((d) => ({ id: d.id, mesh: d.mesh, density: d.density }));
+  get details(): readonly {
+    readonly id: string;
+    readonly mesh: string;
+    readonly density: number;
+    /** The blades' clump shape (`DetailRule.grass`), where the rule gives one. */
+    readonly grass?: import('./define.js').DetailGrass;
+  }[] {
+    return this.#plan.details.map((d) => ({ id: d.id, mesh: d.mesh, density: d.density, ...(d.grass ? { grass: d.grass } : {}) }));
   }
 
   /** How far (metres) an input change can move or change objects: an edit can change the tiles this far around it. */

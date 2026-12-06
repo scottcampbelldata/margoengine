@@ -36,6 +36,7 @@ export {
   type ColorVariation,
   defineBiome,
   type DetailRule,
+  type DetailGrass,
   type GroundLayer,
   type Range,
   type SizeDistribution,

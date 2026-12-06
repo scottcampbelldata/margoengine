@@ -26,7 +26,10 @@ world.dispose();
 ```
 
 Draw it with `BiomeView` and `materials: FARMLAND_MATERIALS` (winter pasture, ploughed red-brown clay, stubble, rough
-meadow, lane gravel); pass `farm.exclusions` as the view's `exclusions` so no stored tree stands in a lane. `farmlandEdits`
+meadow, lane gravel). The stubble fields also draw their cut straw, a blade detail of short, stiff, cured stems (12 cm
+varying by a third, 4 mm wide, six to a plant, 92 % straw at GrassScatter's measured cured colour, the rest green
+regrowth; height, width and count are model choices, no measured stubble of the period was found), within the view's
+detail radius; pass `farm.exclusions` as the view's `exclusions` so no stored tree stands in a lane. `farmlandEdits`
 paints every hedge as a strip of the `hedgerow` biome (its gates left open), whose plants are hawthorn and blackthorn
 about 1.2 m apart, hedgerow oaks and ashes (about 12 and 6 a kilometre) and holly, the one evergreen: give the view's
 `meshes` the keys `library:hawthorn`, `library:blackthorn`, `library:oak`, `library:ash` and `library:holly`, and the
