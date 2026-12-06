@@ -1,7 +1,7 @@
 /**
  * WGSL that places one GPU scatter vertex. Instances store `position = (x, y, z, scale)` and
  * `rotation = (yaw, packed ground normal, LOD fade, fade mode)`; the ground normal's X and Z take 12 bits each in one
- * float (integers below 2^24 are exact). `ground.x` is the `alignToGround` amount; `blade` is
+ * float (integers below 2^24 are exact), negative for an up below the horizon (a posed instance's). `ground.x` is the `alignToGround` amount; `blade` is
  * `(rootShade, widen / far, 1 / mesh top, 1 / far)`, all 0 without `blades`. `pixel` is the drawing camera's pixel
  * footprint per metre of distance (`pixelFootprint`), which `GrassScatter` floors its blades' width at. `sway` is
  * `(mesh top, reach in metres, calm clock, wind clock rate)`; the plant's top is the mesh top times the instance's scale
@@ -9,8 +9,9 @@
  */
 export const poseShader = /* wgsl */ `
 fn scatterGround(packed:f32)->vec3f {
- let z=floor(packed/4096.0);let xz=vec2f(packed-z*4096.0,z)/2047.5-1.0;
- return vec3f(xz.x,sqrt(max(0.0,1.0-dot(xz,xz))),xz.y);
+ // A posed instance's up below the horizon is packed negative (ScatterTiles' poses); the ground's never is.
+ let a=abs(packed);let z=floor(a/4096.0);let xz=vec2f(a-z*4096.0,z)/2047.5-1.0;
+ return vec3f(xz.x,select(1.0,-1.0,packed<0.0)*sqrt(max(0.0,1.0-dot(xz,xz))),xz.y);
 }
 // Yaw about +Y, then the rotation taking +Y to up (Rodrigues about Y x up, whose length is the sine of the angle).
 fn scatterTurn(v:vec3f,c:f32,s:f32,up:vec3f)->vec3f {

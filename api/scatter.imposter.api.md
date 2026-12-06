@@ -328,7 +328,7 @@ class ScatterTiles extends Scatter {
     get drawnCapacity(): number;
     get size(): number;
     get gpuBytes(): number;
-    setTile(key: string, origin: readonly [number, number], side: number, records: Uint8Array): void;
+    setTile(key: string, origin: readonly [number, number], side: number, records: Uint8Array, poses?: ArrayLike<number>): void;
     removeTile(key: string): boolean;
     protected drawsFar(): boolean;
     protected groupLeafLight(): Scatter['imposterLeaf'];
@@ -353,6 +353,7 @@ interface ScatterTilesOptions extends Omit<ScatterOptions, 'count' | 'area' | 'c
     readonly drawn?: number;
     readonly scale?: number;
     readonly species?: number;
+    readonly posed?: boolean;
     readonly share?: ScatterTiles;
 }
 

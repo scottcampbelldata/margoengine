@@ -1,0 +1,52 @@
+<!doctype html><html><head><meta charset="utf-8"/><title>Posed scatter tiles check</title><style>body{margin:0}canvas{display:block;width:256px;height:256px}</style></head><body>
+<script type="module">
+// Real-GPU proof of ScatterTiles' `posed` records (posed-tiles.browser.mjs reads the canvas): a 4 x 4 m card in the YZ plane
+// (normal +X, toward the camera and the sun) with a cut-out base colour map, alpha 255 and 0 in stripes 8 texels wide
+// with a 128 texel on each edge, 160 by 160 texels at about 1.6 texels a pixel (so its mips and coverage matter), drawn
+// on a 4-sample engine with alpha as coverage, casting its shadow on a floor:
+// - 'standing': one record stood on the flat ground (scatter's own pose);
+// - 'posed-up': the same record posed, its origin at height 0 and its up +Y (the same pose);
+// - 'posed-side': the record posed, its origin 2.5 m up and its up +Z (turned a quarter about +X, in its own plane);
+// - 'turned': the card's geometry turned by that same quarter and lifted 2.5 m, stood as a record.
+import {waitForPipelines} from '/scripts/support/gpu-ready.js';
+import {Engine,Geometry,PbrMaterial,box} from '/packages/core/dist/index.js';
+import {ScatterTiles} from '/packages/scatter/dist/tiles.js';
+import {Shadows} from '/packages/shadows/dist/index.js';
+const corners=[[0,0,-2],[0,0,2],[0,4,2],[0,4,-2]],
+  card=(turn,lift)=>new Geometry(corners.flatMap(([x,y,z])=>{const [a,b,c]=turn([x,y,z]);return [a,b+lift,c];}),[1,0,0,1,0,0,1,0,0,1,0,0],[0,2,1,0,3,2]),
+  // The quarter turn taking +Y to +Z about +X: (x, y, z) -> (x, -z, y).
+  quarter=([x,y,z])=>[x,-z,y],
+  uvs=[0,1,1,1,1,0,0,0],
+  stripes={width:160,height:160,data:new Uint8Array(160*160*4).map((_,k)=>{const x=Math.floor(k/4)%160;return k%4<3?230:x%8===0?128:x%16<8?255:0;})},
+  record=new Uint8Array(new Uint32Array([32768|(32768<<16),128<<8]).buffer);
+let engine,scatter,shadows,canvas;
+window.check={
+  async show(mode){
+    shadows?.dispose();scatter?.dispose();engine?.dispose();canvas?.remove();
+    canvas=document.createElement('canvas');canvas.width=canvas.height=256;document.body.append(canvas);
+    const errors=[];
+    engine=await Engine.create(canvas,{camera:{position:[10,5,3],target:[0,2,0],near:0.5,far:100}});
+    const device=engine.gpu;
+    device.addEventListener('uncapturederror',e=>errors.push(e.error.message));
+    engine.lighting.direction.set([1,0.8,0.4]);
+    device.pushErrorScope('validation');
+    const floor=engine.createMesh().setGeometry(box(40,0.1,40)).setPosition([0,-0.05,0]);
+    shadows=Shadows.attach(engine,{distance:30});
+    shadows.add(floor,{castShadow:false});
+    const material=new PbrMaterial({color:[1,1,1],roughness:0.9}),
+      posed=mode==='posed-up'||mode==='posed-side',
+      geometry=mode==='turned'?card(quarter,2.5):card((v)=>v,0);
+    // 'bare': the floor alone, for what the card covers.
+    if(mode!=='bare'){
+      scatter=ScatterTiles.attach(engine,geometry,{bounds:[-20,-20,20,20],material,lodFade:0,...(posed?{posed:true}:{}),textures:{uvs,baseColor:stripes,alphaCoverage:true}});
+      scatter.setTile('0,0',[-20,-20],40,record,mode==='posed-up'?[0,0,1,0]:mode==='posed-side'?[2.5,0,0,1]:undefined);
+      shadows.add(scatter);
+    }else scatter=undefined;
+    // Shadows draw from the frames before: a few, then the one read.
+    await waitForPipelines(async()=>{for(let k=0;k<3;k++)engine.render({delta:0});await device.queue.onSubmittedWorkDone();});
+    const e=await device.popErrorScope();if(e)errors.push(e.message);
+    return errors;
+  },
+};
+window.ready=true;
+</script></body></html>

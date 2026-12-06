@@ -281,3 +281,30 @@ test('a wind on a mesh that shares culling doubles the shared reach, whichever m
   h.frame();
   assert.equal(trunks.values[35], base);
 });
+
+test('posed records: the cull takes each record\'s height and up from its pose, and setTile checks the poses', async () => {
+  const { tilesCullShader, ScatterTiles } = await import('../dist/tiles.js'),
+    { Geometry } = await import('@margoengine/core'),
+    code = tilesCullShader(false, true);
+  assert.ok(code.includes('@binding(9) var<storage,read> poses:array<vec4f>'));
+  assert.ok(code.includes('let p=vec3f(world.x,posed.x,world.y);'), 'the pose sets the height, no sink');
+  assert.ok(code.includes('normalize(posed.yzw)') && code.includes('select(1.0,-1.0,up.y<0.0)'), 'the up, packed with its sign');
+  assert.ok(!code.includes('normal.y<frame.rules.z'), 'no slope or height rule');
+  assert.ok(!tilesCullShader(false).includes('poses'), 'a standing mesh reads no poses');
+  const quad = new Geometry([0, 0, 0, 1, 0, 0, 0, 1, 0], [0, 0, 1, 0, 0, 1, 0, 0, 1], [0, 1, 2]),
+    record = new Uint8Array(8),
+    posed = new ScatterTiles(quad, { bounds: [0, 0, 10, 10], posed: true }),
+    standing = new ScatterTiles(quad, { bounds: [0, 0, 10, 10] });
+  posed.setTile('0,0', [0, 0], 10, record, [2, 0, 0, 1]);
+  assert.equal(posed.size, 1);
+  assert.throws(() => posed.setTile('0,0', [0, 0], 10, record), TypeError, 'a posed mesh needs poses');
+  assert.throws(() => posed.setTile('0,0', [0, 0], 10, record, [2, 0, 0, 0]), RangeError, 'an up of zero');
+  assert.throws(() => standing.setTile('0,0', [0, 0], 10, record, [2, 0, 1, 0]), TypeError, 'only a posed mesh takes poses');
+  assert.throws(() => new ScatterTiles(quad, { bounds: [0, 0, 10, 10], posed: true, share: standing }), TypeError);
+  // A mesh sharing a posed one (a crown over its trunk) draws its instances swung to their poses' up too: the swing's
+  // amount is the drawing mesh's own alignToGround (left at 0, the crown stood upright over a lying trunk).
+  const crown = new ScatterTiles(quad, { bounds: [0, 0, 10, 10], share: posed });
+  assert.equal(posed.options.alignToGround, 1);
+  assert.equal(crown.options.alignToGround, 1);
+  assert.equal(new ScatterTiles(quad, { bounds: [0, 0, 10, 10], share: standing }).options.alignToGround ?? 0, 0);
+});

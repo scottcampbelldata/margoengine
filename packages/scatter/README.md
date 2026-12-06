@@ -1182,12 +1182,34 @@ oaks.removeTile('3,4');
 | `share` | none | another `ScatterTiles` whose records, culling and rings this mesh draws |
 | `scale` | 1 | multiplier on every record's scale |
 | `species` | all | the record palette index this mesh draws |
+| `posed` | false | each record comes with its pose (`setTile`'s `poses`): drawn at any turn, not stood on the ground |
 
 Memory: 8 bytes per record slot (pages of 64) on the CPU and the GPU, 32 bytes per instance a ring can draw, plus half
 again as headroom, and about 58 bytes per record slot on the GPU for the ordered cull (the culled instance, ring flags
 and slots); `tiles.gpuBytes` reports it from the first frame (0 for a mesh that shares another's). A ring at its
 capacity keeps the first instances in record order. The GPU's `maxStorageBufferBindingSize` holds 32 bytes per record
 slot: 4,194,304 slots at the WebGPU default of 128 MiB.
+
+### Records at any turn: `posed`
+
+A `posed` mesh takes, with each record, four numbers: the world height of the mesh's origin and the way its +Y points
+(a felled tree lying where it came to rest, `BiomeObjects.setFelled` of `@margoengine/biomes/objects`). The record's
+yaw turns it about its own +Y first, then +Y swings to the pose's up. Everything else is a standing record's: the base
+colour, its cut-out and the mips and alpha to coverage that keep it, normal maps, LOD rings and fades, shadows, and the
+meshes that `share` it (a crown over its trunk), which swing with it. A real-GPU check
+(`test/posed-tiles.browser.mjs`) draws a cut-out card posed upright and on its side against the same card stood and
+turned on the CPU: the same coverage and shadow to 1 %. The up is packed to 12 bits a component (0.014 degrees).
+
+```ts
+import { ScatterTiles } from '@margoengine/scatter/tiles';
+import { box, Engine } from '@margoengine/core';
+const engine = await Engine.create(document.querySelector('canvas')!);
+
+const logs = ScatterTiles.attach(engine, box(0.4, 6, 0.4), { bounds: [-512, -512, 512, 512], posed: true });
+// One log at (10, 20) inside the tile, its origin 0.2 m up, lying along +X (its +Y turned to [1, 0, 0]).
+const record = new Uint8Array([10 * 256 & 255, (10 * 256) >> 8, 20 * 256 & 255, (20 * 256) >> 8, 0, 128, 0, 0]);
+logs.setTile('0,0', [0, 0], 256, record, [0.2, 1, 0, 0]);
+```
 
 ## Skipping plants hidden behind hills and buildings: `@margoengine/scatter/occlusion`
 

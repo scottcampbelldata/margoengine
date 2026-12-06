@@ -38,14 +38,24 @@ export interface ScatterTilesOptions
   /** The record palette index this mesh draws; records of other indices are skipped. Default: every record. */
   readonly species?: number;
   /**
+   * Each record comes with its pose (`setTile`'s `poses`): the world height of the mesh's origin and the way its +Y
+   * points, so it is drawn at any turn (a felled tree lying where it came to rest), not stood on the ground. The yaw
+   * byte turns it about its own +Y first. Everything else (maps, cut-outs and their mips, LOD rings, shadows, wind) is as
+   * a standing record's. `alignToGround` is 1, on it and on each mesh that shares it. Default false.
+   */
+  readonly posed?: boolean;
+  /**
    * Another `ScatterTiles` whose objects this mesh also draws (a tree's canopy over its trunk): it shares that one's
    * records, culling and LOD rings, and its own `setTile` and `removeTile` go to it. Default none.
    */
   readonly share?: ScatterTiles;
 }
 
-/** The distribute shader that reads records: scatter's world-rectangle variant with a record prelude. */
-export function tilesCullShader(screen = false): string {
+/**
+ * The distribute shader that reads records: scatter's world-rectangle variant with a record prelude. `posed` reads each
+ * record's pose too (a fourth binding): its origin's height and its up, packed with its sign.
+ */
+export function tilesCullShader(screen = false, posed = false): string {
   const code = scatterCullShader({ bounds: [0, 0, 1, 1], ...(screen ? { lodSize: [1, 1] as const } : {}) })
     .replace(
       '@group(0) @binding(6) var<storage,read> exclusions:array<vec4f>;',
@@ -71,7 +81,31 @@ export function tilesCullShader(screen = false): string {
       'failed',
       'The scatter tiles shader kept a grid term; update tilesCullShader to the distribute shader',
     );
-  return code;
+  return posed ? posedCull(code) : code;
+}
+
+/**
+ * The record cull for posed records: each record's pose (`poses[i]`: the origin's height, then its up) sets its height
+ * and its up in place of the ground's, with no slope or height rule and no sink; the up is packed with its sign.
+ */
+function posedCull(code: string): string {
+  const out = code
+    .replace(
+      '@group(0) @binding(8) var<storage,read> pages:array<vec4u>;',
+      '@group(0) @binding(8) var<storage,read> pages:array<vec4u>;\n@group(0) @binding(9) var<storage,read> poses:array<vec4f>;',
+    )
+    .replace('if(h<frame.rules.x||h>frame.rules.y||normal.y<frame.rules.z){return;}', 'let posed=poses[i];')
+    .replace(
+      'let p=vec3f(world.x,h-frame.ground.y*scale*(1.0+length(normal.xz)/max(normal.y,0.2)),world.y);',
+      'let p=vec3f(world.x,posed.x,world.y);',
+    )
+    .replace(
+      'let q=round((normal.xz*0.5+0.5)*4095.0);\n var instance=Instance(vec4f(p,scale*shrink),vec4f(angle,q.x+q.y*4096.0,0,0));',
+      'let up=normalize(posed.yzw);let q=round((up.xz*0.5+0.5)*4095.0);\n var instance=Instance(vec4f(p,scale*shrink),vec4f(angle,(q.x+q.y*4096.0)*select(1.0,-1.0,up.y<0.0),0,0));',
+    );
+  if (!out.includes('poses[i]') || !out.includes('vec3f(world.x,posed.x,world.y)') || !out.includes('normalize(posed.yzw)'))
+    throw new MargoError('failed', 'The posed scatter tiles shader lost a pose term; update posedCull to the record cull');
+  return out;
 }
 
 /** Records per page, and the pages the pool starts with. */
@@ -110,6 +144,9 @@ export class ScatterTiles extends Scatter {
   readonly #followers: ScatterTiles[] = [];
   /** CPU copies (kept for device restoration): the records by page, and the page table, header first. */
   #records = new Uint32Array(2 * PAGE * FIRST_PAGES);
+  /** With `posed`: each record slot's pose (height, up), four floats, by page as the records. */
+  #poses?: Float32Array;
+  #poseBuffer?: GPUBuffer;
   #table = new Uint32Array(4 * (1 + FIRST_PAGES));
   /** Free pages (taken from the end), the held tiles by key, and pages written since the last upload. */
   #free: number[] = Array.from({ length: FIRST_PAGES }, (_, p) => FIRST_PAGES - 1 - p);
@@ -133,6 +170,7 @@ export class ScatterTiles extends Scatter {
       scale = 1,
       species = -1,
       share,
+      posed = false,
     } = input ?? ({} as ScatterTilesOptions);
     if (
       !Array.isArray(bounds) ||
@@ -167,8 +205,12 @@ export class ScatterTiles extends Scatter {
       );
     if (share !== undefined && (!(share instanceof ScatterTiles) || share.#leader))
       throw new TypeError('ScatterTiles share must be another ScatterTiles that does not share one itself');
+    if (posed !== false && posed !== true) throw new TypeError('ScatterTiles posed must be true or false');
+    if (posed && share) throw new TypeError('ScatterTiles posed takes no share: a sharing mesh draws its leader\'s poses');
     super(geometry, {
       ...input,
+      // A sharing mesh draws its leader's instances, so a posed leader's sharers swing to the poses' up as well.
+      ...(posed || (share && share.#poses) ? { alignToGround: 1 } : {}),
       count: PAGE * FIRST_PAGES,
       area: [bounds[2] - bounds[0], bounds[3] - bounds[1]],
       center: [(bounds[0] + bounds[2]) / 2, 0, (bounds[1] + bounds[3]) / 2],
@@ -177,6 +219,7 @@ export class ScatterTiles extends Scatter {
     });
     this.slots = slots;
     this.slotSize = slotSize;
+    if (posed) this.#poses = new Float32Array(4 * PAGE * FIRST_PAGES);
     this.#species = species;
     this.#drawn = drawn;
     if (share) {
@@ -242,12 +285,30 @@ export class ScatterTiles extends Scatter {
   /**
    * Adds or replaces a tile's records: `origin` is the tile's minimum corner and `side` its size in world units, the
    * records as `@margoengine/biomes/placement` makes them (only this mesh's palette index is kept, when one is set).
+   * A `posed` mesh takes `poses` too, four numbers a record: the world height of its origin and its up (x, y, z, not
+   * zero; normalised on the GPU).
    * @throws RangeError when every slot is taken (remove a tile first) or the tile holds more than `slotSize` records.
    */
-  setTile(key: string, origin: readonly [number, number], side: number, records: Uint8Array): void {
-    if (this.#leader) return this.#leader.setTile(key, origin, side, records);
+  setTile(
+    key: string,
+    origin: readonly [number, number],
+    side: number,
+    records: Uint8Array,
+    poses?: ArrayLike<number>,
+  ): void {
+    if (this.#leader) return this.#leader.setTile(key, origin, side, records, poses);
     if (!(records instanceof Uint8Array) || records.length % 8)
       throw new TypeError('ScatterTiles records must be a Uint8Array of 8-byte records');
+    if (this.#poses) {
+      if (!poses || poses.length !== (records.length / 8) * 4)
+        throw new TypeError('A posed ScatterTiles takes four pose numbers a record: height, then up x, y, z');
+      for (let k = 0; k < poses.length; k += 4)
+        if (
+          ![poses[k], poses[k + 1], poses[k + 2], poses[k + 3]].every((v) => Number.isFinite(Math.fround(v!))) ||
+          !(Math.hypot(poses[k + 1]!, poses[k + 2]!, poses[k + 3]!) > 1e-6)
+        )
+          throw new RangeError('A ScatterTiles pose is a finite height and a finite up that is not zero');
+    } else if (poses !== undefined) throw new TypeError('Only a posed ScatterTiles takes poses');
     if (
       !Array.isArray(origin) ||
       origin.length !== 2 ||
@@ -284,6 +345,7 @@ export class ScatterTiles extends Scatter {
       const slot = pages[at >> 6] * PAGE + (at & 63);
       this.#records[2 * slot] = words[k];
       this.#records[2 * slot + 1] = words[k + 1];
+      if (this.#poses && poses) for (let j = 0; j < 4; j++) this.#poses[4 * slot + j] = poses[2 * k + j]!;
       at++;
     }
     pages.forEach((p, q) => {
@@ -329,6 +391,11 @@ export class ScatterTiles extends Scatter {
     table.set(this.#table);
     this.#records = records;
     this.#table = table;
+    if (this.#poses) {
+      const poses = new Float32Array(4 * PAGE * after);
+      poses.set(this.#poses);
+      this.#poses = poses;
+    }
     for (let p = after - 1; p >= before; p--) this.#free.push(p);
     this.#all = true;
     this.#tableDirty = true;
@@ -355,7 +422,7 @@ export class ScatterTiles extends Scatter {
     return !leader.drawsFar() && !leader.#followers.some((f) => f.drawsFar());
   }
   protected override cullCode(): string {
-    return tilesCullShader(!!this.options.lodSize);
+    return tilesCullShader(!!this.options.lodSize, !!this.#poses);
   }
 
   protected override ringCapacity(): number {
@@ -368,7 +435,11 @@ export class ScatterTiles extends Scatter {
   }
 
   protected override extraEntries(): { buffer: GPUBuffer }[] {
-    return [{ buffer: this.#recordBuffer! }, { buffer: this.#tableBuffer! }];
+    return [
+      { buffer: this.#recordBuffer! },
+      { buffer: this.#tableBuffer! },
+      ...(this.#poses ? [{ buffer: this.#poseBuffer! }] : []),
+    ];
   }
 
   override setup(engine: Engine): void {
@@ -425,6 +496,10 @@ export class ScatterTiles extends Scatter {
         throw new RangeError('ScatterTiles holds more records than the GPU can cull; hold fewer or smaller tiles');
       this.#recordBuffer?.destroy();
       this.#recordBuffer = d.createBuffer({ size: size * 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+      if (this.#poses) {
+        this.#poseBuffer?.destroy();
+        this.#poseBuffer = d.createBuffer({ size: size * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+      }
       this.#capacity = size;
       this.meta[36] = size; // ids.x: threads of the distribute pass
       this.#all = true;
@@ -432,6 +507,7 @@ export class ScatterTiles extends Scatter {
     }
     if (this.#all) {
       d.queue.writeBuffer(this.#recordBuffer!, 0, this.#records as Uint32Array<ArrayBuffer>);
+      if (this.#poses) d.queue.writeBuffer(this.#poseBuffer!, 0, this.#poses as Float32Array<ArrayBuffer>);
       this.#all = false;
     } else if (this.#written.size) {
       // One upload per run of neighbouring pages (a new tile's pages usually are one run).
@@ -446,6 +522,14 @@ export class ScatterTiles extends Scatter {
           2 * PAGE * pages[i],
           2 * PAGE * (j - i),
         );
+        if (this.#poses)
+          d.queue.writeBuffer(
+            this.#poseBuffer!,
+            pages[i] * PAGE * 16,
+            this.#poses as Float32Array<ArrayBuffer>,
+            4 * PAGE * pages[i],
+            4 * PAGE * (j - i),
+          );
         i = j;
       }
     }
@@ -515,7 +599,8 @@ export class ScatterTiles extends Scatter {
     super.release();
     this.#recordBuffer?.destroy();
     this.#tableBuffer?.destroy();
-    this.#recordBuffer = this.#tableBuffer = undefined;
+    this.#poseBuffer?.destroy();
+    this.#recordBuffer = this.#tableBuffer = this.#poseBuffer = undefined;
     this.#capacity = 0;
     this.#rings.fill(0);
     if (this.#leader) return;

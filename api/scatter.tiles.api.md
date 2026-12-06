@@ -17,7 +17,7 @@ export class ScatterTiles extends Scatter {
     get drawnCapacity(): number;
     get size(): number;
     get gpuBytes(): number;
-    setTile(key: string, origin: readonly [number, number], side: number, records: Uint8Array): void;
+    setTile(key: string, origin: readonly [number, number], side: number, records: Uint8Array, poses?: ArrayLike<number>): void;
     removeTile(key: string): boolean;
     protected drawsFar(): boolean;
     protected groupLeafLight(): Scatter['imposterLeaf'];
@@ -42,10 +42,11 @@ export interface ScatterTilesOptions extends Omit<ScatterOptions, 'count' | 'are
     readonly drawn?: number;
     readonly scale?: number;
     readonly species?: number;
+    readonly posed?: boolean;
     readonly share?: ScatterTiles;
 }
 
-export function tilesCullShader(screen?: boolean): string;
+export function tilesCullShader(screen?: boolean, posed?: boolean): string;
 
 // Not exported from this entry, but used by the exports above:
 
