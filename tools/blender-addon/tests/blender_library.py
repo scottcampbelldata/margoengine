@@ -126,6 +126,8 @@ def source_model(path):
     tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
     tex.image = image
     mat.node_tree.nodes.active = tex
+    # The sun was just added and selected: bake the mesh alone.
+    bpy.ops.object.select_all(action="DESELECT")
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
     bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT", "COLOR"}, margin=4)
