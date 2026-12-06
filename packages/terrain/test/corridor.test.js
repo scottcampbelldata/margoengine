@@ -53,6 +53,29 @@ test('a survey in 1/16 m steps: the core draws its bilinear surface within the t
   assert.throws(() => corridorBand({ ...options, tolerance: 0 }), RangeError);
 });
 
+test('several regions in one band: a line, a disc round a building 35 m off it and a yard mask, each kept as the line is', () => {
+  const line = { centreline: [[-60, 0], [60, 0]], halfWidth: 4 },
+    station = { centreline: [[10, 35]], halfWidth: 6 },
+    yard = { mask: (x, z) => x >= -40 && x <= -30 && z >= -30 && z <= -20, bounds: [-40, -30, -30, -20] };
+  const one = corridorBand({ heights: lattice, spacing: s, ...line }),
+    all = corridorBand({ heights: lattice, spacing: s, ...line, regions: [station, yard] });
+  // The building and the yard: drawn at weight 1 on the grid's bilinear surface; the line alone leaves them to the rings.
+  for (const [x, z] of [[10, 35], [14.2, 37.1], [-35, -25], [-39.8, -20.2]]) {
+    assert.equal(one.contains(x, z), false);
+    assert.equal(all.weightAt(x, z), 1, `${x}, ${z}`);
+    assert.ok(Math.abs(all.heightAt(x, z, coarse) - bilinear(x, z)) <= all.maxError + 1e-9);
+  }
+  // Each region blends out on its own: past the disc's edge and its blend there is no band.
+  assert.equal(all.contains(10, 35 + 6 + 4 * s + s), false);
+  assert.ok(all.weightAt(10, 35 + 6 + 1) < 1 && all.weightAt(10, 35 + 6 + 1) > 0);
+  // The line is the same band either way: the same cells near it and the same heights.
+  for (let k = 0; k < 500; k++) {
+    const x = -55 + 110 * ((k * 0.618034) % 1), z = -6 + 12 * ((k * 0.414214) % 1);
+    assert.equal(all.contains(x, z), one.contains(x, z));
+    if (one.contains(x, z)) assert.equal(all.heightAt(x, z, coarse), one.heightAt(x, z, coarse));
+  }
+});
+
 test('the band meets the coarse ground at its outer edge: no crack and no step, and it cuts only where it draws', () => {
   const band = corridorBand({ heights: lattice, spacing: s, centreline: [[-100, 0], [100, 0]], halfWidth: 9, blend: 4 });
   // The outermost drawn cells' outer corners lie on the coarse ground.
@@ -75,7 +98,9 @@ test('a mask instead of a centreline, the cost per cell, and bad options', () =>
   assert.ok(band.contains(0, 5.4) && !band.contains(0, 7));
   assert.equal(band.bytes, (band.cells.length / 2) * 28 + band.pieces * 4);
   assert.equal(band.corners.length, band.cells.length * 2);
-  assert.throws(() => corridorBand({ heights: lattice, spacing: s, centreline: [[0, 0]], halfWidth: 3 }), RangeError);
+  assert.throws(() => corridorBand({ heights: lattice, spacing: s, centreline: [], halfWidth: 3 }), RangeError);
+  assert.throws(() => corridorBand({ heights: lattice, spacing: s }), RangeError);
+  assert.throws(() => corridorBand({ heights: lattice, spacing: s, regions: [{ centreline: [[0, 0]], halfWidth: 0 }] }), RangeError);
   assert.throws(() => corridorBand({ heights: lattice, spacing: 0, centreline: [[0, 0], [1, 0]], halfWidth: 3 }), RangeError);
   assert.throws(() => corridorBand({ heights: lattice, spacing: s, centreline: [[0, 0], [1, 0]], halfWidth: 3, blend: 0 }), RangeError);
 });

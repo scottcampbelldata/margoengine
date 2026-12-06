@@ -39,6 +39,11 @@ import { MargoError } from '@margoengine/math/errors';
 declare const GPUBufferUsage: { UNIFORM: number; STORAGE: number; COPY_DST: number };
 declare const GPUShaderStage: { VERTEX: number; FRAGMENT: number };
 
+/** A region a corridor band keeps: within `halfWidth` of a centreline (one point is a disc), or where a mask says. */
+export type CorridorRegion =
+  | { readonly centreline: readonly (readonly [number, number])[]; readonly halfWidth: number }
+  | { readonly mask: (x: number, z: number) => boolean; readonly bounds: readonly [number, number, number, number] };
+
 /** {@link corridorBand} options. */
 export interface CorridorBandOptions {
   /** The source grid's height at a lattice point (world x, z), undefined where it has none. */
@@ -47,7 +52,12 @@ export interface CorridorBandOptions {
   readonly spacing: number;
   /** World XZ of one lattice point of the source grid. Default [0, 0]. */
   readonly origin?: readonly [number, number];
-  /** The band's centreline, world [x, z] points, two or more. Give this or `mask`. */
+  /**
+   * More regions the band keeps: each a centreline (one point is a disc) with its half-width, or a mask with its bounds.
+   * The core is every region's core; the blend runs from the nearest one. Give these, `centreline` or `mask`, or several.
+   */
+  readonly regions?: readonly CorridorRegion[];
+  /** The band's centreline, world [x, z] points, one (a disc) or more. Give this, `mask` or `regions`. */
   readonly centreline?: readonly (readonly [number, number])[];
   /** World distance from the centreline that the band keeps exact, above 0. Required with `centreline`. */
   readonly halfWidth?: number;
@@ -314,30 +324,55 @@ function distance(line: readonly (readonly [number, number])[], near: (x: number
  * @throws RangeError for a spacing, half-width or blend out of range, or neither a centreline nor a mask.
  */
 export function corridorBand(options: CorridorBandOptions): CorridorBand {
-  const { heights, spacing: s, origin = [0, 0], centreline, halfWidth, mask, bounds, blend = 4, tolerance = 0.001 } = options ?? ({} as CorridorBandOptions);
-  const line = centreline && centreline.length >= 2 && centreline.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+  const { heights, spacing: s, origin = [0, 0], blend = 4, tolerance = 0.001 } = options ?? ({} as CorridorBandOptions);
+  const { centreline, halfWidth, mask, bounds } = options ?? ({} as CorridorBandOptions);
+  // The regions: `regions`, and the top-level centreline or mask as one more.
+  const given: CorridorRegion[] = [...(options?.regions ?? [])];
+  if (centreline || halfWidth !== undefined) given.push({ centreline: centreline!, halfWidth: halfWidth! });
+  if (mask || bounds) given.push({ mask: mask!, bounds: bounds! });
+  const finite = (p: readonly number[]) => p.every(Number.isFinite);
+  const valid = (r: CorridorRegion) =>
+    'centreline' in r
+      ? Array.isArray(r.centreline) && r.centreline.length >= 1 && r.centreline.every((q) => q?.length === 2 && finite(q)) && r.halfWidth > 0 && Number.isFinite(r.halfWidth)
+      : typeof r.mask === 'function' && r.bounds?.length === 4 && finite(r.bounds) && r.bounds[0] <= r.bounds[2] && r.bounds[1] <= r.bounds[3];
   if (
     typeof heights !== 'function' ||
     !(s > 0 && Number.isFinite(s)) ||
     !Number.isInteger(blend) || blend < 1 || blend > 64 ||
     !(tolerance > 0 && Number.isFinite(tolerance)) ||
-    !(line ? halfWidth! > 0 && Number.isFinite(halfWidth) : typeof mask === 'function' && bounds?.length === 4 && bounds.every(Number.isFinite))
+    !given.length || !given.every((r) => r && valid(r))
   )
     throw new RangeError(
-      'Invalid corridor band; pass heights(x, z), a spacing above 0, a blend of 1 to 64 cells, a tolerance above 0, and a centreline of two or more [x, z] points with a halfWidth above 0, or a mask with bounds [x0, z0, x1, z1]',
+      'Invalid corridor band; pass heights(x, z), a spacing above 0, a blend of 1 to 64 cells, a tolerance above 0, and one or more regions: a centreline of [x, z] points (one point is a disc) with a halfWidth above 0, or a mask with bounds [x0, z0, x1, z1]',
     );
   const [ox, oz] = origin,
     margin = blend * s;
-  // A centreline's segments in square buckets as wide as the band's reach: a point reads only its bucket's segments, and
-  // a segment is listed in every bucket within that reach of it, so the distance is exact up to the reach. A line
+  // Each region's distance outside its core (0 inside it) in world units, Infinity past the blend, and its candidate cells.
+  // A centreline's segments sit in square buckets as wide as the band's reach: a point reads only its bucket's segments,
+  // and a segment is listed in every bucket within that reach of it, so the distance is exact up to the reach. A line
   // kilometres long tested every cell of its bounds against every segment (KB-CONTACT-CORRIDORBUILD1).
-  const reach = (halfWidth ?? 0) + margin + s,
-    buckets = new Map<string, number[]>(),
-    none: number[] = [];
-  if (line)
-    for (let k = 0; k + 1 < centreline!.length; k++) {
-      const [ax, az] = centreline![k],
-        [bx, bz] = centreline![k + 1];
+  const regions = given.map((r) => {
+    if ('mask' in r) {
+      const out = (x: number, z: number): number => {
+        if (r.mask(x, z)) return 0;
+        for (let k = 1; k <= blend; k++)
+          for (let t = -k; t <= k; t++)
+            for (const [a, b] of [[t, -k], [t, k], [-k, t], [k, t]]) if (r.mask(x + a * s, z + b * s)) return Math.hypot(a, b) * s;
+        return Infinity;
+      };
+      const [x0, z0, x1, z1] = r.bounds;
+      return { out, box: [x0, z0, x1, z1], segments: [] as number[][] };
+    }
+    const line = r.centreline.length === 1 ? [r.centreline[0], r.centreline[0]] : r.centreline,
+      hw = r.halfWidth,
+      reach = hw + margin + s,
+      buckets = new Map<string, number[]>(),
+      none: number[] = [];
+    const segments: number[][] = [];
+    for (let k = 0; k + 1 < line.length; k++) {
+      const [ax, az] = line[k],
+        [bx, bz] = line[k + 1];
+      segments.push([ax, az, bx, bz, hw]);
       for (let u = Math.floor((Math.min(ax, bx) - reach) / reach); u <= Math.floor((Math.max(ax, bx) + reach) / reach); u++)
         for (let v = Math.floor((Math.min(az, bz) - reach) / reach); v <= Math.floor((Math.max(az, bz) + reach) / reach); v++) {
           const key = u + ',' + v,
@@ -346,52 +381,37 @@ export function corridorBand(options: CorridorBandOptions): CorridorBand {
           else buckets.set(key, [k]);
         }
     }
-  const near = (x: number, z: number) => buckets.get(Math.floor(x / reach) + ',' + Math.floor(z / reach)) ?? none;
-  // The core test and the distance outside it, in world units (the mask's outside distance is counted in cells).
-  const inCore = line ? (x: number, z: number) => distance(centreline!, near, x, z) <= halfWidth! : mask!;
-  const outside = (x: number, z: number): number => {
-    if (line) return Math.max(0, distance(centreline!, near, x, z) - halfWidth!);
-    if (inCore(x, z)) return 0;
-    for (let r = 1; r <= blend; r++)
-      for (let k = -r; k <= r; k++)
-        for (const [a, b] of [[k, -r], [k, r], [-r, k], [r, k]])
-          if (inCore(x + a * s, z + b * s)) return Math.hypot(a, b) * s;
-    return Infinity;
-  };
+    const near = (x: number, z: number) => buckets.get(Math.floor(x / reach) + ',' + Math.floor(z / reach)) ?? none;
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [x, z] of line) [box[0], box[1], box[2], box[3]] = [Math.min(box[0], x - hw), Math.min(box[1], z - hw), Math.max(box[2], x + hw), Math.max(box[3], z + hw)];
+    return { out: (x: number, z: number) => Math.max(0, distance(line, near, x, z) - hw), box, segments };
+  });
+  const outside = (x: number, z: number) => regions.reduce((m, r) => (m > 0 ? Math.min(m, r.out(x, z)) : 0), Infinity);
   // In steps of 1/255: the weight the GPU reads (a byte a vertex), so heightAt is the height drawn.
   const weight = (x: number, z: number) => Math.round(smooth(1 - outside(x, z) / margin) * 255) / 255;
-  // Candidate cells: the band's bounds widened by the blend.
-  let [x0, z0, x1, z1] = line ? [Infinity, Infinity, -Infinity, -Infinity] : bounds!;
-  if (line)
-    for (const [x, z] of centreline!) {
-      x0 = Math.min(x0, x - halfWidth!);
-      z0 = Math.min(z0, z - halfWidth!);
-      x1 = Math.max(x1, x + halfWidth!);
-      z1 = Math.max(z1, z + halfWidth!);
-    }
+  // Candidate cells: the regions' bounds widened by the blend; with a centreline the cells near each segment, with a
+  // mask every cell of its bounds.
+  const x0 = Math.min(...regions.map((r) => r.box[0])),
+    z0 = Math.min(...regions.map((r) => r.box[1])),
+    x1 = Math.max(...regions.map((r) => r.box[2])),
+    z1 = Math.max(...regions.map((r) => r.box[3]));
   const i0 = Math.floor((x0 - margin - ox) / s),
     j0 = Math.floor((z0 - margin - oz) / s),
     i1 = Math.ceil((x1 + margin - ox) / s),
     j1 = Math.ceil((z1 + margin - oz) / s);
   const cells: number[] = [],
     drawn = new Set<number>(),
-    columns = i1 - i0 + 1;
-  // Candidates: with a centreline, the cells near each segment (row by row); with a mask, every cell of its bounds.
-  let candidates: Iterable<number>;
-  if (line) {
-    const seen = new Set<number>(),
-      cover = halfWidth! + margin + s;
-    for (let k = 0; k + 1 < centreline!.length; k++) {
-      const [ax, az] = centreline![k],
-        [bx, bz] = centreline![k + 1];
-      for (let j = Math.max(j0, Math.floor((Math.min(az, bz) - cover - oz) / s)); j <= Math.min(j1 - 1, Math.ceil((Math.max(az, bz) + cover - oz) / s)); j++)
-        for (let i = Math.max(i0, Math.floor((Math.min(ax, bx) - cover - ox) / s)); i <= Math.min(i1 - 1, Math.ceil((Math.max(ax, bx) + cover - ox) / s)); i++)
-          seen.add((j - j0) * columns + (i - i0));
-    }
-    candidates = [...seen].sort((a, b) => a - b);
-  } else candidates = (function* () {
-    for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) yield (j - j0) * columns + (i - i0);
-  })();
+    columns = i1 - i0 + 1,
+    seen = new Set<number>();
+  const sweep = (ax: number, az: number, bx: number, bz: number, cover: number) => {
+    for (let j = Math.max(j0, Math.floor((Math.min(az, bz) - cover - oz) / s)); j <= Math.min(j1 - 1, Math.ceil((Math.max(az, bz) + cover - oz) / s)); j++)
+      for (let i = Math.max(i0, Math.floor((Math.min(ax, bx) - cover - ox) / s)); i <= Math.min(i1 - 1, Math.ceil((Math.max(ax, bx) + cover - ox) / s)); i++)
+        seen.add((j - j0) * columns + (i - i0));
+  };
+  for (const r of regions)
+    if (r.segments.length) for (const [ax, az, bx, bz, hw] of r.segments) sweep(ax, az, bx, bz, hw + margin + s);
+    else sweep(r.box[0], r.box[1], r.box[2], r.box[3], margin + s);
+  const candidates = [...seen].sort((a, b) => a - b);
   // A cell is drawn when its centre is within the blend of the core and the grid has all four corners.
   for (const key of candidates) {
       const i = (key % columns) + i0,

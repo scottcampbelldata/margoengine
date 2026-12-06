@@ -34,6 +34,7 @@ export interface CorridorBandOptions {
     readonly heights: (x: number, z: number) => number | undefined;
     readonly spacing: number;
     readonly origin?: readonly [number, number];
+    readonly regions?: readonly CorridorRegion[];
     readonly centreline?: readonly (readonly [number, number])[];
     readonly halfWidth?: number;
     readonly mask?: (x: number, z: number) => boolean;
@@ -46,6 +47,14 @@ export interface CorridorDraw {
     source(device: GPUDevice): TerrainSource;
     dispose(): void;
 }
+
+export type CorridorRegion = {
+    readonly centreline: readonly (readonly [number, number])[];
+    readonly halfWidth: number;
+} | {
+    readonly mask: (x: number, z: number) => boolean;
+    readonly bounds: readonly [number, number, number, number];
+};
 
 export function bandBuffers(band: Pick<CorridorBand, 'cells' | 'corners' | 'weights' | 'divisions' | 'pieces'>, heightOffset: number): {
     cells: Uint32Array;

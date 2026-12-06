@@ -773,7 +773,8 @@ ground.dispose();
 A clipmap draws ground past its finest ring in cells of 2^i times the finest, so a line graded on a 0.5 m survey is drawn
 on 2 m cells at 200 m and 32 m cells at 3 km, and its ballast, drains, masts, walls and platforms hang or sink tens of
 centimetres off the drawn ground. `corridorBand` keeps a band of ground at its source grid's spacing at every distance:
-the source-grid cells within `halfWidth` of a `centreline` polyline (or where a `mask` says, within `bounds`), each
+the source-grid cells within `halfWidth` of a `centreline` polyline (or where a `mask` says, within `bounds`; or several
+such `regions` in one band and one draw, a line and discs round the buildings off it, a one-point centreline being a disc), each
 drawn as the grid's own cell: a fan of four triangles about its centre, or, in the core, n x n fans on the cell's
 bilinear patch, enough to keep that surface within `tolerance` (default 1 mm; a fan alone is up to a sixteenth of the
 cell's twist off it, centimetres on a survey stored in 1/16 m steps). Its outer `blend` cells (default 4) mix the
@@ -825,6 +826,23 @@ const survey = (x, z) => Math.max(0, 0.6 - Math.max(0, Math.abs(z) - 4) / 1.5);
 const band = corridorBand({ heights: survey, spacing: 0.5, centreline: [[-100, 0], [100, 0]], halfWidth: 9 });
 const rings = () => 0; // the rings' drawn height, e.g. clipmapHeightAt over a ring plan
 console.log(corridorHeightAt(10, 0, rings, band), corridorHeightAt(10, 30, rings, band)); // 0.6 0
+```
+
+```js
+import { corridorBand } from '@margoengine/terrain/corridor';
+
+// One band for a line, a building 35 m off it (a disc) and a yard (a mask): one draw keeps all three.
+const ground = (x, z) => x / 40 + 0.02 * z;
+const band = corridorBand({
+  heights: ground,
+  spacing: 0.5,
+  regions: [
+    { centreline: [[-100, 0], [100, 0]], halfWidth: 8 },
+    { centreline: [[10, 35]], halfWidth: 6 },
+    { mask: (x, z) => x >= -40 && x <= -30 && z >= -30 && z <= -20, bounds: [-40, -30, -30, -20] },
+  ],
+});
+console.log(band.weightAt(10, 35), band.weightAt(-35, -25), band.contains(10, 20)); // 1 1 false
 ```
 
 ## Height streaming: `@margoengine/terrain/stream`

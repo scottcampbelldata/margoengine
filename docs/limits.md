@@ -143,7 +143,8 @@ notes one change's size or behaviour and its evidence. Every number has a row in
   Distances and angles are measured after blending. Standalone joint limits can cover up to 65,536 joints in
   the pose. See [rigging](../packages/rigging/README.md).
 - Terrain corridor bands (2026-12-05). `@margoengine/terrain/corridor` keeps a band of ground at its source grid's
-  spacing at every distance, so objects graded on it meet the drawn ground past the clipmap's finest ring. Accuracy: the
+  spacing at every distance, so objects graded on it meet the drawn ground past the clipmap's finest ring; one band holds
+  any number of regions (centrelines, discs, masks), drawn in one instanced draw. Accuracy: the
   core is within `tolerance` (default 1 mm) of the grid's bilinear surface, each core cell drawn as up to 32 x 32
   pieces (a fan each) as its twist needs (KB-CONTACT-BANDTWIST1); a cell whose twist needs more than 32 keeps
   twist / 16384 (`maxError` reports the worst); no distance LOD inside the band. Cost: 28 bytes a cell and 4 a piece on
