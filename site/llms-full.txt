@@ -6368,6 +6368,21 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 - A `margo:collider` on an object whose mesh has no positions, or non-finite ones, fails with TypeError code
   `margo-tag`.
 
+## Embedding media and sliding contacts (`packages/shared`, 2026-12-06)
+
+- Embedding media (`margo:medium`, `margo:embedsIn`, `margo:embedDepth`; packages/blender/FORMAT.md, "Embedding
+  media"). A declared embedding passes the posed overlap check, the contact audit and the export gate only within its
+  depth; bounds in metres: ground 2.5, ballast 0.7, gravel 0.5, sand 0.5, mud 0.5, snow 2, water 30, foliage 5,
+  upholstery 0.04, cloth 0.005. The depth is sampled on the part's edges every 1/32 of the bound (at least 0.25 mm), so
+  it reads up to half a step shallow, and a face that reaches deeper only in its middle, with no edge there, is
+  under-measured; inside a soft medium a point's side is read from its nearest face, which an open or self-crossing
+  medium mesh can misread. A medium's default from its material names needs every material of the mesh to name the
+  same medium.
+- Sliding contacts. A moving part none of whose points holds over its whole travel is held surface to surface: at each
+  step (1 cm or 1 degree) some triangle of the part comes within 3 mm of a triangle of its guide. A guide feature
+  narrower than a step can fall between steps; such a part's points are derived again at every pose it is drawn at,
+  and the sweep runs once per engine generation.
+
 ## Vehicle routes and schedules (`@margoengine/physics/schedule`, 2026-12-06)
 
 - A speed change, stop or depart must start after the change before it ends: the reader refuses overlaps rather than
@@ -6773,7 +6788,7 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 | Swept collision (`@margoengine/kinematics-constraints/swept`, 2026-11-06) | By method: colliders hold still during a check, so a moving obstacle needs its own stepping. The path checked is the shortest arc per bone for a chain, and the shortest arc about the hull's origin for a hull; if your animation plays another path, this one is certified, not yours. A contact is any gap at or below `minClearance` plus `tolerance` (1e-4), and a motion that starts there stops at time 0, so keep `minClearance` below the gap the pose was solved with. A gap of `d` and a speed bound of `s` give a step of `d / s`, so a motion that grazes a surface for a long way takes many steps: past the budget of 4,096 poses it ends `exhausted`, which is not clear; raise `maxSteps` or `tolerance`. |
 | Robot swept collision (`@margoengine/robot-planning`, `sweepRobot`, 2026-11-06) | By method: as the swept collision row above, on the straight line in joint space between the two poses; if your animation plays another path, this one is certified, not yours. Self collision is checked only with `selfCollision: true`, on the pairs `Robot.selfCollisionPairs` lists. |
 | Physical optics (`@margoengine/optics`, 2026-11-27) | By method: geometric and scalar wave optics of non-absorbing media; complex indices (metals, absorbing films) are not taken. `multilayerReflectance` and `thinFilmReflectance` treat layers as coherent and perfectly flat. `cieXYZ` is the Wyman, Sloan and Shirley fit of the CIE 1931 observer, within about 0.03 of the tabulated functions, not the table. `besselJ` is accurate to about 1e-14 for \|x\| up to a few hundred. `hexagonalHaloProfile` takes rays in the principal section of 60 degree wedges only (no skew rays, no plate or column orientation). `traceGradedRay` is fourth-order Runge-Kutta with the step the caller gives, so the invariant n cos(theta) holds to integration accuracy, not exactly. CPU only; no GPU code yet. |
-| Vehicle kit and imperfections (`@margoengine/vehicles`, 2026-12-06) | Wear masks are per vertex (COLOR_0 RGBA: grime, wear, soot, fade); the kit refines LOD0 to 8 cm edges (LOD1 30 cm, LOD2 90 cm), so a mask feature finer than that is blurred and the CC0 scans carry the detail inside a triangle. Refinement grids planar quads and bisects other triangles on their longest edge with shared midpoints (no T-junctions); the test caboose's LOD0 is about 236,000 triangles. `libraryPart` gives a part one substrate, the one with most triangles. All instances of a fine part share one mesh and one set of masks, the vehicle's wear averaged where they sit. The occlusion grid is capped at 2 million cells (5 cm by default) and coarsens on a larger vehicle. Nothing installs the scan layers at load yet, so a loaded kit asset shows COLOR_0 as a tint (in Margo as in any glTF viewer) until its materials carry `layered({ layers: wearLayers(substrate, maps) })`; the four layers fit `layered()`'s 9 textures only with map, normal and height maps (8). The too-clean gate's floors: clean when grime < 0.04 and wear, soot and fade < 0.03 (means); uniform when grime covers over 85 % with a coefficient of variation under 0.25; identical when two assets' masks differ by a mean absolute 0.003 or less. `letterPanel` lays one line, flat panels only. |
+| Vehicle kit and imperfections (`@margoengine/vehicles`, 2026-12-06) | Wear masks are per vertex (COLOR_0 RGBA: grime, wear, soot, fade); the kit refines LOD0 to 8 cm edges (LOD1 30 cm, LOD2 90 cm), so a mask feature finer than that is blurred and the CC0 scans carry the detail inside a triangle. Refinement grids planar quads and bisects other triangles on their longest edge with shared midpoints (no T-junctions); the test caboose's LOD0 is about 236,000 triangles. `libraryPart` gives a part one substrate, the one with most triangles. All instances of a fine part share one mesh and one set of masks, the vehicle's wear averaged where they sit. The occlusion grid is capped at 2 million cells (5 cm by default) and coarsens on a larger vehicle. Nothing installs the scan layers at load yet, so a loaded kit asset shows COLOR_0 as a tint (in Margo as in any glTF viewer) until its materials carry `layered({ layers: wearLayers(substrate, maps) })`; the four layers fit `layered()`'s 9 textures only with map, normal and height maps (8). The too-clean gate's floors: clean when grime < 0.04 and wear, soot and fade < 0.03 (means); uniform when grime covers over 85 % with a coefficient of variation under 0.25; identical when two assets' masks differ by a mean absolute 0.003 or less. `letterPanel` lays one line, flat panels only. Fitted parts are seated touching the body, never in it, within `FACE_REACH` (0.3 m) along a socket's `face` or `SEAT_REACH` (5 cm) along the mount axis; farther off is left for the contact check. The sag is linear between knots on the trucks about 0.9 m apart (the far level's edge), so its curve is a polyline through the smooth one at the knots, off it between knots by up to the curvature times step^2 / 8: at a 25 mm sag, about 4 mm on the Old West caboose's short span and under 1 mm on the coach. |
 | Joint-limit solver (`@margoengine/robot-planning/limits`, 2026-11-06) | By method: a local solver, so a start behind an obstacle can stall with a way round it; that is reported as `blocked`, and the planner is the way out. Convergence is proved from starts near an answer, not from anywhere. Ranges are per scalar joint: a ball joint is three of them, so a cone limit is a box of angles. Obstacle gradients are finite differences, so each nearby pair costs one pose per joint per iteration, and at most 48 pairs count per iteration, the closest. |
 | Motion planner (`@margoengine/robot-planning/plan`, 2026-11-06) | By method: sampling planners are probabilistically complete, so `no-path` means the budget ran out, not that no path exists, and a narrow passage can need far more samples. Paths are feasible, not optimal: shortcutting only shortens them. A continuous joint plans on the line of its value, not on a circle, and samples stay one turn each way of the start. Colliders hold still during a plan. `planToPose` picks the first clear pose at the target; if that pose cannot be reached it reports `no-path` without trying another. Nearest neighbours are a plain scan, so a tree's cost grows with the square of its nodes. `Roadmap.grow` and `query` run on the calling thread. |
 | URDF import (`@margoengine/robot-planning/urdf`, 2026-11-06) | By method: a mesh collision shape becomes its convex hull, so a concave link reads fatter than it is. A cylinder is a prism drawn round it, 16 sides by default. Only collision meshes are fetched; visuals are data, for your own loader. `<transmission>`, `<gazebo>`, `<material>` and sensors are not read, and `xacro` is not expanded: pass the generated URDF. A floating joint is six plain joints, three of them rotations in a fixed order, so it has the gimbal lock of Euler angles. A package path not listed in `packages` is a guess at the folder above the document. Mesh units are as the file gives them; only `scale` applies. `/urdf` loads `@margoengine/loaders/xml` at once and the rest of the loaders and `@margoengine/geometry` only when a mesh is met. |
@@ -19950,7 +19965,37 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-12-06: the generated track's parts interpenetrate, so a page that binds it stops at its first frame (KB-TRACK-OVERLAP1, vehicles/track)
+### Fixed 2026-12-06: the export gate certified parts that pass into each other, and no asset could declare a real embedding (KB-EMBED-GATE1, tools, shared, gltf)
+
+- **Repro:** Last Train render `20261206-123846463-film-6fb05187` stopped at its first frame on "Posed surfaces
+  interpenetrate"; the CPU audit (jobs `20261206-132019362` and `20261206-132019461`) listed 6,877 and 4,130 pairs,
+  many of them real configurations (mast footings in ballast, sleepers in the crib, cushions on their frames). The same
+  assets could pass `tools/asset-gate.mjs`.
+- **Cause:** the gate's `contacts` check read the audit's misses and ignored its `overlaps`, so certification passed
+  what the render refuses; and the overlap rule had no way to express a part that really sits inside a granular or
+  soft medium, so every such pair was either an asset edit or a refused frame.
+- **Fix:** the gate fails on any overlap; embedding media (`margo:medium`, `margo:embedsIn`, `margo:embedDepth`,
+  packages/shared/embed-media.js) let a part pass into a declared medium to a cited depth, enforced by the one rule in
+  `verifyPosedOverlap` that the frame check, the audit and the gate share.
+- **Regression:** `tests/shot-contact-audit.test.js` (a rigid overlap, a declared embedding within and past its depth,
+  an undeclared one, one into a rigid part, a cushion within and past its compression), `tests/asset-gate.test.js`
+  (two parts passing into each other fail the gate).
+
+### Fixed 2026-12-06: a sliding part had to keep one vertex on its guide over its whole travel (KB-CONTACT-SLIDE1, shared)
+
+- **Repro:** Codex's parts batch (`C:\MargoRenders\Library\2026-12-06_parts-meta`): the link-and-pin coupler and the
+  cylinder steam chest pass at rest and fail `contacts` in `tools/asset-gate.mjs`.
+- **Cause:** `sweepTravel` (packages/shared/scene-contacts.js) kept only the candidate vertices that hold at every
+  step. A pin or rod sliding through its bearing carries different sections of itself through it, so no one vertex
+  stays on it although the surfaces never part.
+- **Fix:** when no vertex holds throughout, the part is held surface to surface: at every step its surface comes within
+  the contact band of its guide's, triangle to triangle (`surfacesWithin`, packages/shared/posed-overlap.js), and its
+  points are derived again at each pose drawn, the guide its surface meets as the witness where no vertex of it lies on
+  the guide.
+- **Regression:** `packages/gltf/test/mesh-contacts.test.js`, "a slider bears surface to surface" (a block sliding over
+  a short pad passes over 1 m of travel and fails at 1.11 m of a 1.5 m travel).
+
+### Fixed 2026-12-06: the generated track's parts interpenetrated, so a page that binds it stops at its first frame (KB-TRACK-OVERLAP1, vehicles/track)
 
 - **Repro:** render job shot-0eaf9fc3 (`examples/track-check`) stopped at its first frame with "Posed surfaces
   interpenetrate: c0_ballast_lod0 and c0_crib_lod0". In Node, `verifyPosedOverlap` (`packages/shared/posed-overlap.js`)
@@ -19963,8 +20008,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   stations) bed walls meet on different chords. `auditContacts` (`tests/track-contacts.test.js`) checks only that each
   part reaches its receiver, not that it stays out of it, so the CPU tests passed.
 - **Fix:** seats that touch and never cross: the crib as cells between the sleepers with a clearance, crib and ballast on
-  shared stations, fastenings and rails seated on exact plane seats (no shank below the seat), and a regression test
-  that runs `verifyPosedOverlap` on every pair of every era and level.
+  shared stations, fastenings and rails seated on flat seats 0.5 mm apart (`SEAT_GAP`, no shank below the seat), the
+  crib 5 mm clear of each sleeper face (`CRIB_CLEAR`), and bars, jaws and spike heads cleared of the inclined rail
+  section. Regression: `tests/track-contacts.test.js` runs `verifyPosedOverlap` on every pair of parts in neighbouring
+  chunks, every era, levels 0 to 2, on the test route and the curved, canted track-check route (seeds 1 to 3).
+- **Second cause, found by the audit's new overlap check:** lodSwitch can draw two neighbouring chunks at different
+  levels, and a seat or joint bar near a chunk end ran on into the next chunk's simpler rail, while the ballast's end
+  row carried seeded lumps at lod0 and lod1 but not lod2. Chunks are now cut in the middle of a crib gap clear of every
+  seat and joint bar, and the end rows have no lumps. Regression: the pair test also meets each part of a chunk with
+  every level of the next, and `tests/track-contacts.test.js` asserts the audit's `overlaps` are empty in every
+  level state.
+- **Blind spot closed:** `auditGLTFSceneContacts` (and so `tools/shot/contact-audit.mjs`) returned before the
+  interpenetration check, so an asset whose parts pass into each other passed the CPU audit and stopped only the
+  render. The audit now lists every interpenetrating pair in every level state as `overlaps` and exits 1 on any.
+  Regression: `tests/shot-contact-audit.test.js` "the contact audit lists parts that pass into each other".
 
 ### Fixed 2026-12-06: the white-water light check held thin whitecaps to a deep foam layer's brightness (KB-WATER-WHITECAPDEEP1, water)
 
@@ -55885,18 +55942,6 @@ The [MARIN comparison](limits.md#hydro-01-native-stages-and-marin-dam-break-comp
 - **Fix:** `lit.lamps` takes the `Clustered` and adds `lampScatter` of `shared/lamp-scatter.js` per pixel, the two-lobe Henyey-Greenstein phase and the lamps' falloff and cones used for snow, with `lampPhase` (default `SPRAY_PHASE`) and `lampAlbedo` (default 1) read every frame. Not yet judged on a rendered Fitzgerald frame.
 - **Regression:** `packages/vfx/test/lit-lamps.test.js`, and the lamp rows of `packages/vfx/test/lit-check.mjs` (real GPU).
 
-## KB-RAILBODY-ROOFWALK1: the boxcar's roof walk part hangs its ladder past the car end (2026-12-06)
-
-Repro: build `oldwest-boxcar` with `@margoengine/vehicles/rail` `railBody` and the 2026-12-06 rail parts batch, then
-audit it on two rails (`tools/shot/contact-audit.mjs`): `roof-walk_lod0` misses its attached contact (nearest vertex 27 mm
-from the running board). Cause: the library `roof_walk_and_ladder` is a 2.4 m walk section with its ladder 1.2 m along it
-(its `ladder_top` socket) and saddles 0.63 m apart, while `railBody` puts the `roof_walk` socket 0.3 m in from the end on
-top of its own 0.5 m running board: the saddles stand beside the board, not on it, and the ladder hangs 1 m past the
-car's end. Fix: a roof-walk socket that places the part by its ladder at the end wall and its saddles on the roof (the
-body drawing no running board of its own under it), with an audit test. The coach, baggage car and caboose hold every
-contact (KB-RAILBODY-SOCKETS1, fixed); until this is fixed the Old West consist job fails its per-frame contact check on
-the boxcar.
-
 ## KB-WEAR-LOAD1: kit wear masks show as a tint when loaded (2026-12-06)
 
 Repro: build a vehicle with `@margoengine/vehicles/kit` `buildVehicle`, load its `.glb` with `@margoengine/gltf` and draw
@@ -55907,6 +55952,143 @@ but nothing calls it for a loaded asset. Fixed in code: `@margoengine/vehicles/w
 material's `extras.substrate`, loads the `WEAR_SCANS` maps (map, normal, height) and installs `layered({ layers })`, and
 `libraryPart` splits a part of several materials so each wears as its own (tests/wear-install.test.js,
 tests/kit.test.js). Open until the whole-scene integration job on the dev PC shows the wear on real frames.
+
+## KB-SCATTER-POSEDCHECK1: the scatter contact check refuses posed (fallen) trees (2026-12-06)
+
+Repro: attach a `BiomeView` with a blast fate that lays trees down (`setBlastFate`, felled or uprooted trees drawn as
+`posed` `ScatterTiles`) and run the per-frame check (`verifyScatterContacts` of `@margoengine/scatter/contact-check`):
+it throws `A scatter instance is not upright` for every posed instance. Cause: the check passes a tilted instance only
+for a scatter with `alignToGround`; a posed tile's transform carries the settled pose (`felled.js` `settleFelled`), so
+its up column is not +y by design, and its ground ring (the mesh's lowest level at scale 1) is not where a lying trunk
+meets the ground. Fix: the check takes a posed scatter's ring from the posed mesh's lowest points in world space and
+meets those with the terrain. `BiomeView` binds posed tiles like any other (`bindContacts`), so the check fails closed
+on them until then; the timber valley draws no fate.
+
+## Fixed 2026-12-06: KB-TRACK-CONTACTMODEL1: a generated track does not name its contact model, so rolling stock cannot target it (2026-12-06)
+
+Repro: `buildTrack(route, { era, id: 'rail_track' })` (`@margoengine/vehicles/track`), load it with a kit car whose trucks
+roll on `{ model: 'rail_track', surface: 'rail' }` and run the frame check: `Unresolved rolling contact for
+truck-front_lod0` (render job 20261206-133001541-kit-caboose-job, baseline 9875a4024c). Cause: the frame check names a
+model by its scene's `margo:contactModel`, else the loaded root's name; buildTrack writes the id only as the top node's
+name and in `asset.extras.track`, not as the scene's `margo:contactModel`, and a loaded model's root has no name. With
+the scene property added (checked on the laptop by rewriting the .glb's scene extras) the trucks resolve and meet the
+LOD0 rail heads; they still miss wherever the chunk under them is drawn at LOD1 or LOD2, whose rails carry no
+`margo:surface`. Fix (owner: the track generator): write `scenes[0].extras['margo:contactModel'] = id`, and give each
+chunk's lower-level rails the rail surface (or keep the rails of every chunk a vehicle stands on at LOD0).
+Fixed: buildTrack writes the scene's `margo:contactModel` (its `id`, `'terrain'` refused), every level of the rails
+carries `margo:surface = rail`, and the LOD1 rail's crown, chamfered 3 mm below the top of rail, now stands at it
+(`packages/vehicles/src/track.ts`); `@margoengine/gltf` level-of-detail members also inherit `margo:surface` from
+`_lod0` (`packages/gltf/src/margo-tags.ts`), so a Blender rail's lower levels stay rails. Regression:
+`tests/track-contacts.test.js` (a wheel rolling on the track by its id at every LOD state),
+`packages/vehicles/tests/track.test.js`, `packages/gltf/test/margo-tags.test.js`.
+
+## Fixed 2026-12-06: kit and rail-generator vehicles interpenetrate, so every frame of them fails the overlap check (KB-KIT-OVERLAP1, vehicles)
+
+Repro: build any Old West car (`railBody` + the 2026-12-06 rail parts batch) or the kit test caboose and audit it on a
+track (`tools/shot/contact-audit.mjs`): the caboose lists 71 interpenetrating pairs, and the production frame check
+(`verifyPosedOverlap`, packages/shared/scene-contacts.js) throws on the first.
+
+Causes, each fixed where it lives:
+
+- A part's substrate meshes were separate colliders (one collider per rigid part, b64e4fc547).
+- Parts were seated by their contact only: `seatParts` (kit.ts) now slides each fitted part along its socket's `face`
+  (new, outward normal of the body face, up to `FACE_REACH` 0.3 m) or its mount axis (up to `SEAT_REACH`) to the
+  boundary between passing into the sagged body and standing clear (exact triangle test over a BVH, bisection), and
+  throws when no position within reach is clear. The rail generator's sockets name their faces.
+- The body generator overlapped its pieces: glass through the meeting rail and the clerestory trim, the side doors and
+  their straps 60 mm down through the side sill, the belt rail through side doors, the running board 5 mm into the
+  ridge and the saddles' square feet into the slopes, the cupola's walls into the roof (and an end wall tangent to the
+  bow roof's crown, which float rounding crossed once the car stood far from the origin: the cupola now stands 0.5 mm
+  over the roof), and the bolsters through the truss rods.
+- Lettering and patches lay under trim, doors and the roof: the letterboard was forced 0.2 m tall over the plate and
+  eaves, and the freight band and number panels ran behind the side doors. Panels now lie on bare wall (between the
+  window heads and the plate, or in the longest stretch no door, door travel or window trim covers), and the generator
+  refuses a spec with no letterboard, a door whose track meets the plate, or no bare wall. The coach's windows (27 in)
+  and the baggage car's windows (sill 0.94 m, 20 in) and doors (5 ft 7 in) were assumed values that left no
+  letterboard under the measured eaves; they are re-assumed to fit, with their reasoning.
+- The sag kinked at the supports (a parabola), and each level of detail sagged along its own chords, so pieces that
+  touched at LOD0 crossed by up to 2 mm at LOD1 and LOD2. The sag is now (1 - x^2)^2, level at the supports; the
+  supports are the inner ends of the trucks over every level (not the inner wheelsets); and with `deformForWear`
+  `knots` it is linear between knots on the supports, every level of the body split at them (`sliceAlong`), so every
+  level bends by one piecewise-affine map and touching pieces stay touching.
+- Doors, trim and glass did not flex: they dropped by their centre's sag while the walls bent under them. Every body
+  piece now flexes by default (`BodyPiece.flex` default true).
+
+Regression: `tests/vehicle-kit-contacts.test.js` (the kit caboose's audit has no overlaps in any state; a plank on the
+wall passes and one through it fails at every level; a part that crosses the body wherever it slides is refused; each
+Old West body's pieces, lettering and patches cross nothing at any level), `packages/vehicles/tests/wear.test.js`
+(knots: linear between them, none beyond the supports, a coarse and a fine piece still touching), and
+`packages/vehicles/tests/kit.test.js`. With the real rail parts the four Old West cars and the kit caboose audit with
+no overlaps at any level on the generated track (lane D5, 2026-12-06).
+
+## KB-PHYS-CCDPIECES1: a CCD strike cuts the whole island into pieces and every piece re-solves every pair (DYN-01, lane P, 2026-12-06)
+
+Owner: DYN-01, lane P. Not fixed by the dev lane that found it. Repro: 1000 bullets over 30 steps; box 11.6 s before
+abaae8575 and 121.4 s on main, capsule 12.5 s and 91.8 s. The repro and a profiling patch are in the NAS
+`coordination/ccd-regression/`. Cause: abaae8575 cuts the whole island into strike pieces. Spun-up boxes and capsules keep
+the pieces 2 to 100 us long, so a 179-body island with 620 pairs (71 touching) runs 604 pieces x 620 pairs = 378k pair
+re-finds in step 2. Proposed fix: cut pieces per group of bodies whose pairs can meet within the piece; the regression
+asserts pair re-finds per step grow linearly in the body count.
+
+## KB-SOFT-CLUSTERPROXY1: a soft-cells cluster proxy does not follow its cluster, and a cut cube's piece moves past its limit (SOFT-04, 2026-12-06)
+
+Owner: SOFT-04, laptop lane. Repro: `node --experimental-test-module-mocks --test packages/physics/tests/soft-cells.test.js`
+(2 failures): the cluster proxy does not follow its cluster, and a cut cube's piece moves 0.181 m against a limit of
+0.152 m. Cause not found by the dev lane.
+
+## KB-SOFT-CLOTHHEAVY1: a body 1000 times heavier falls 84 m through cloth and no tear is reported (SOFT-01, 2026-12-06)
+
+Owner: SOFT-01, laptop lane. Repro: `node --experimental-test-module-mocks --test packages/physics/tests/soft.test.js`
+(the cloth test): the heavy body passes through the cloth, and the solver reports no tear. Cause not found by the dev lane.
+
+## KB-SOFT-GASREPLAY1: the SoftSolver gas state does not replay across frames (SOFT-06, 2026-12-06)
+
+Owner: SOFT-06, laptop lane. Repro: `node --experimental-test-module-mocks --test packages/physics/tests/coupling/gas-pressure.test.js`,
+test "the SoftSolver gas state replays across frames and restores fill and ambient pressure": hash 7b0d40ab6659a4be where
+d12a75c2dd11494c is expected. Cause not found by the dev lane.
+
+## Fixed 2026-12-06: neighbouring crib cells passed 1 mm into each other at a turned sleeper (KB-TRACK-CRIBSEAM1, vehicles/track)
+
+- **Repro:** `buildTrack` over a straight 416 m route of 16 m stations (the valley shot's), era
+  `us-1880-standard-light`: `verifyPosedOverlap` refuses c4_crib and c5_crib at levels 0 and 1.
+- **Cause:** beyond the sleeper ends two crib cells meet at a sleeper. Each cell keeps to the sleeper's face out to its
+  own reach (the farther of its two sleepers'), then meets the other on the line square to the track through the
+  sleeper's middle. A turned sleeper's face lies behind that line near the trough, so where one cell still followed
+  the face and the other had gone to the line, they crossed.
+- **Fix:** past the sleeper ends the cells meet on the sleeper's own centre line, turned with it, which lies between its
+  two faces everywhere.
+- **Regression:** `tests/track-contacts.test.js`, "a long straight run: the crib cells either side of every sleeper
+  meet and never cross" (fails without the fix).
+
+## Open 2026-12-06: a kit car's far proxy names a track level the frame does not draw (KB-CONTACT-PROXYTARGET1, shared)
+
+- **Repro:** the Old West cars (or the kit caboose) on `buildTrack` output, `auditContacts` (lane D5's track audit):
+  eight `Unresolved supported contact at proxy_lod3 vertex ...: target {"model":"rail_track","node":64}
+  (c3_rails_lod2) is not a drawn receiver`.
+- **Cause (as far as traced):** the proxy's contact is a class target (`margo:contactTargetSurface: rail`,
+  `margo:contactTargetModel`), resolved by `receiversOf` among the drawn receivers; the derived target then names one
+  level's node (c3_rails_lod2), which the state checked does not draw. Owner: packages/shared/scene-contacts.js (lane
+  A5); not changed by lane D5.
+
+## Open 2026-12-06: the overlap check misses a surface split exactly along the other's plane (KB-OVERLAP-SPLITPLANE1, shared)
+
+- **Repro:** the kit test caboose's corner posts before lane D5's fixture fix (boxes centred on the body's corners, half
+  inside the carbody): at LOD0 the post's faces were refined with a vertex row on the carbody's side plane, so every
+  post triangle only touches that plane, and `verifyPosedOverlap` reported nothing; at LOD1 (no row there) it reported
+  carbody~trim.
+- **Cause:** the pair test is per triangle pair and treats a triangle with an edge on the other's plane as touching;
+  a surface that passes through another along such an edge is never seen. Owner: packages/shared/posed-overlap.js
+  (lane A5); the kit's own seating test (`seatParts`) shares the limit.
+
+## Open 2026-12-06: the generated track's gauge faces stand 8.6 mm wide on 1880s light rail (KB-TRACK-GAUGEFACE1, vehicles/track)
+
+- **Repro:** `trackSection('us-1880-standard-light')`: the rail-head centres stand at (1.435 + 0.065) / 2 = 0.750 m, so
+  the 56.4 mm heads' gauge faces are 1.4436 m apart, not the era's 1.435 m.
+- **Cause:** the rail-head centres follow the rail solver's contact base, `RAIL_GAUGES[gauge] + RAIL_HEAD_OFFSET`, a
+  fixed 65 mm for every era, not the era's head width. With the library arch-bar truck (flange faces about 1.432 m
+  apart) this leaves 11.6 mm of lateral play, inside period flangeway practice, and no flange reaches a rail head (the
+  2026-12-06 audits); a narrower head would leave less. Fix: the era's contact base, gauge plus its head width, in both
+  the track and the rail solver's cars (`@margoengine/physics/rail`), one source.
 
 === Using Margo with AI tools (docs/ai-tools.md) ===
 
@@ -60333,9 +60515,12 @@ wear causes and its physical spec) and:
   `geometry` with what it was derived from, or `assumed` with the reason);
 - places parts by library id on their sockets, along paths (spacing checked against the part's footprint) or over a
   grid, mirrored across the centreline when asked, with a small seeded misalignment of fitted detail, and seats each
-  fitted part on the body face it mounts to: a part whose geometry starts a few millimetres off its mount point (a foot
-  plate over it, a draft plate behind it) is moved along its mounting axis onto the face, up to `SEAT_REACH` (5 cm); a
-  part farther off is left, so the contact check refuses a wrong socket;
+  fitted part on the body face it mounts to, touching it and never passing into it (an exact triangle test over a
+  bounding volume hierarchy, the boundary found by bisection): along its socket's `face` (the body face's outward
+  normal, up to `FACE_REACH`, 0.3 m), else along the axis its mount lies on the edge of (a foot plate over it, a draft
+  plate behind it), up to `SEAT_REACH` (5 cm). A part that meets nothing within its reach is left, so the contact check
+  refuses a wrong socket; one that passes into the body wherever it slides throws (move the socket). Separate rigid
+  parts may touch but never cross;
 - applies the livery's role colours, lettering and numbers (`@margoengine/text/lettering`) and a few seeded patched
   panels in mismatched paint;
 - builds LOD0 to LOD2 for every piece (`<name>_lod<n>`, so contact intent on `_lod0` reaches every level) and an LOD3
@@ -60355,13 +60540,9 @@ wear causes and its physical spec) and:
 - weathers the vehicle (below) and writes the library asset: `<id>.glb`, `asset.json` with its `imperfections` record,
   `<id>.vehicle.json` and the class's `<id>.spec.json` when the body carries one. Fitted detail is misaligned by a turn
   on its mounting face (never lifted off it), and the sag of a body on trucks spans the trucks, none over them, with the
-  parts on the body riding down with it at every level of detail.
-
-The same spec builds the same bytes. A different number or livery seeds different wear.
-
-```ts
-import { buildVehicle, parsePart } from '@margoengine/vehicles/kit';
-```
+  parts on the body riding down with it at every level of detail. The sag is linear between knots on the trucks (about
+  the far level's edge apart) and every level of the body is split at them, so all levels bend by one piecewise-affine
+  map: pieces that touch still touch, and none passes into another, at any level (`deformForWear` `knots`).
 
 [README continues: https://margoengine.com/llms/packages/vehicles.md]
 
