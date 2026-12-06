@@ -153,7 +153,7 @@ test('the verifier resolves split primitives, named cross-model targets and the 
       // Both members drawn: the name is ambiguous, so the contact is unresolved rather than guessed.
       if (!error) {
         engine.store.hidden[deckNodes[1].id] = false;
-        assert.throws(() => verifyGLTFSceneContacts(engine), /Unresolved physical contact for Post/);
+        assert.throws(() => verifyGLTFSceneContacts(engine), /Unresolved supported contact at Post vertex \d+: target .* is not a drawn receiver/);
       }
     } finally {
       b.dispose();

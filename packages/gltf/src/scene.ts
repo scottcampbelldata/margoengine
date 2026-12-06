@@ -21,8 +21,13 @@ export interface LodSwitchOptions {
 }
 /** The level-of-detail groups {@link lodSwitch} found; `update(eye)` shows one member of each. */
 export interface LodSwitch {
-  /** Groups found, each `<base>_lod0` with at least `<base>_lod1`. */
+  /** Groups switched, each `<base>_lod0` with at least `<base>_lod1` (a group that follows an enclosing one is not counted). */
   readonly groups: number;
+  /**
+   * Each switched group's members, level 0 first: what a check sets `visible` on to visit every level state the switch
+   * can show (tools/shot/contact-audit.mjs).
+   */
+  readonly members: readonly (readonly Mesh[])[];
   /** Shows each group's member for `eye` (world position) and hides the others. */
   update(eye: ArrayLike<number>): void;
 }
@@ -32,7 +37,10 @@ export interface LodSwitch {
  * in one model (the naming of film contact coverage, section 2, which contact targets resolve to the drawn member of).
  * Exactly one member of a group is visible after each `update`, so the contact check meets the drawn one and
  * `bindGLTFCollisionSurfaces` keeps the hidden members' bodies disabled. A group needs `_lod0` and `_lod1`; a `_lod0`
- * alone is left as it is. Distances are to the `_lod0` member's world box at the call (static structures).
+ * alone is left as it is. Distances are to the `_lod0` member's world box at the call (static structures). A group whose
+ * members sit under different members of one enclosing group (`Rail_lod0` in `Track_lod0`, `Rail_lod1` in `Track_lod1`)
+ * is one object's counterparts across the enclosing group's levels: the enclosing group decides which is drawn and its
+ * members stay shown, so a contact target `Rail` follows the drawn level and no rail is lost when the two would switch apart.
  * @throws RangeError for distances that are not ascending, finite and above 0, or fewer than a group's hand-overs.
  * @example
  * const lods = lodSwitch(engine, [valley], { distances: [60] });
@@ -46,16 +54,35 @@ export function lodSwitch(
   if (!Array.isArray(distances) || !distances.every((d, i) => Number.isFinite(d) && d > 0 && (!i || d > distances[i - 1])))
     throw new RangeError('lodSwitch distances must be ascending finite distances above 0, such as [60]');
   const groups: { members: Mesh[]; box: Float32Array }[] = [];
+  const { parents } = engineRuntime(instance).store;
   for (const model of models) {
     const found = new Map<string, Mesh[]>();
     for (const node of model.nodes) {
       const match = /^(.*)_lod(\d+)$/.exec((node as { name?: string }).name ?? '');
       if (match) (found.get(match[1]) ?? found.set(match[1], []).get(match[1])!)[Number(match[2])] = node;
     }
+    const lists: Mesh[][] = [];
     for (const members of found.values()) {
       if (!members[0] || !members[1]) continue;
       const levels = members.findIndex((m) => !m);
-      const list = levels < 0 ? members : members.slice(0, levels);
+      lists.push(levels < 0 ? members : members.slice(0, levels));
+    }
+    const groupOf = new Map<number, number>();
+    lists.forEach((list, g) => list.forEach((m) => groupOf.set(meshRuntime(m).id, g)));
+    for (const [g, list] of lists.entries()) {
+      // Each member's nearest enclosing member of another group: under two or more members of one group, this group is
+      // that group's levels of one object and follows it.
+      const enclosing = list.map((m) => {
+        for (let id = parents[meshRuntime(m).id]; id >= 0; id = parents[id]) {
+          const other = groupOf.get(id);
+          if (other !== undefined && other !== g) return [other, id];
+        }
+        return undefined;
+      });
+      if (enclosing.every((e) => e && e[0] === enclosing[0]![0]) && new Set(enclosing.map((e) => e![1])).size > 1) {
+        for (const m of list) (m as { visible: boolean }).visible = true;
+        continue;
+      }
       if (list.length - 1 > distances.length)
         throw new RangeError(`lodSwitch needs ${list.length - 1} distances for ${(list[0] as { name?: string }).name}`);
       groups.push({ members: list, box: getSceneBounds(instance, [list[0]], { visibleOnly: false }) });
@@ -63,6 +90,7 @@ export function lodSwitch(
   }
   return {
     groups: groups.length,
+    members: groups.map((g) => g.members),
     update(eye) {
       for (const { members, box } of groups) {
         let d = 0;

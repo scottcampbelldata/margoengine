@@ -27,6 +27,7 @@ import { Engine, TransformStore } from '@margoengine/core/extension';
 import { GLTFAsset, PBRModel } from '@margoengine/gltf/pbr-model';
 import { instancing } from '@margoengine/gltf/pbr-instancing';
 import { auditGLTFSceneContacts, bindGLTFCollisionSurfaces } from '@margoengine/gltf/physics';
+import { lodSwitch } from '@margoengine/gltf/scene';
 import { Physics } from '@margoengine/physics';
 import { bindTerrainContacts } from '@margoengine/terrain/contact';
 import { gridHeightField, nestedHeightField } from '@margoengine/terrain/height-grid';
@@ -154,7 +155,7 @@ export async function auditContacts(files, { place = {}, terrain } = {}) {
   const engine = new Engine({ width: 8, height: 8, clientWidth: 8, clientHeight: 8 }, store,
     { backend: 'webgpu', gpu: inertDevice(), add() {}, remove() {}, render() {}, dispose() {} }, { position: [0, 0, 4], target: [0, 0, 0] }, null);
   using world = new Physics(null);
-  const bindings = [], labels = new Map(), placed = new Set();
+  const bindings = [], labels = new Map(), placed = new Set(), models = [];
   let ground;
   try {
     for (const file of files) {
@@ -163,6 +164,7 @@ export async function auditContacts(files, { place = {}, terrain } = {}) {
       const asset = new GLTFAsset(doc, buffers, undefined, { instancing }, 2 ** 31);
       await asset.decode();
       const model = new PBRModel(engine, asset, []);
+      models.push(model);
       if (place[file] !== undefined) {
         const { position, quaternion } = placement(place[file]);
         model.root.setPosition(position).setQuaternion(quaternion);
@@ -177,7 +179,22 @@ export async function auditContacts(files, { place = {}, terrain } = {}) {
         for (let i = 0; i < (p.instances?.count ?? 1); i++) labels.set(binding.bodies[k++], p.instances ? `${p.node.name} instance ${i}` : p.node.name);
     }
     ground = terrain && bindTerrainContacts(engine, typeof terrain === 'string' ? manifestTerrain(terrain) : terrain);
-    const { surfaces, misses: all } = auditGLTFSceneContacts(engine);
+    // Every level state lodSwitch can show, never all levels at once (no runtime state): each pair of groups meets in
+    // every pair of their levels (lodStates), so a contact from one group into another holds whichever two are drawn.
+    const lods = lodSwitch(engine, models, { distances: Array.from({ length: 31 }, (_, i) => i + 1) });
+    const seen = new Set(), all = [];
+    let surfaces = 0;
+    for (const state of lodStates(lods.members.map((m) => m.length))) {
+      lods.members.forEach((members, g) => members.forEach((m, k) => (m.visible = k === state[g])));
+      const found = auditGLTFSceneContacts(engine);
+      surfaces = Math.max(surfaces, found.surfaces);
+      for (const m of found.misses) {
+        const levels = lods.members.flatMap((members, g) => members.length ? [members[state[g]].name] : []);
+        if (seen.has(m.message)) continue;
+        seen.add(m.message);
+        all.push(levels.length ? Object.assign(m, { levels }) : m);
+      }
+    }
     const misses = [], notAtRest = [], needsTerrain = [];
     for (const m of all) {
       if (m.mode === 'rolling' && !placed.has(m.name)) notAtRest.push(m);
@@ -191,6 +208,22 @@ export async function auditContacts(files, { place = {}, terrain } = {}) {
     ground?.dispose();
     for (const b of bindings) b.dispose();
   }
+}
+
+/**
+ * Level states covering every pair of groups in every pair of levels: each uniform level, then for each bit of the group
+ * index and each ordered pair of levels (p, q), groups with that bit set at p and the rest at q (two groups differ in
+ * some bit). `counts` is each group's level count; a group with fewer levels stays at its last. Returns one level per group.
+ */
+export function lodStates(counts) {
+  const top = Math.max(1, ...counts), states = [];
+  const at = (g, level) => Math.min(level, counts[g] - 1);
+  for (let k = 0; k < top; k++) states.push(counts.map((_, g) => at(g, k)));
+  for (let bit = 0; 1 << bit < counts.length; bit++)
+    for (let p = 0; p < top; p++)
+      for (let q = 0; q < top; q++)
+        if (p !== q) states.push(counts.map((_, g) => at(g, (g >> bit) & 1 ? p : q)));
+  return states;
 }
 
 /** The first surface of any bound body other than the missing one along the contact direction, within 1 m each way. */

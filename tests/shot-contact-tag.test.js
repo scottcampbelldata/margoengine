@@ -169,7 +169,7 @@ test('separate certified models share a real foundation and reject a gap or pene
     assert.equal(await checkPhysicalFrame(engine),3);
     const receiver = bindings[0].doc.extras.margo;
     receiver.contactModel = 'changed identity';
-    assert.throws(()=>checkPhysicalFrame(engine),/Unresolved physical contact for Base/);
+    assert.throws(()=>checkPhysicalFrame(engine),/Unresolved \w+ contact at Base vertex \d+: target .* is not a drawn receiver/);
     receiver.contactModel = 'foundation';
     const base = [...engine.scene.meshes.values()].find(node=>node.name==='Base');
     base.matrix[13] += .02;

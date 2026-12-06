@@ -593,9 +593,12 @@ function checkSceneContacts(engine, elapsed, audit) {
         !receivers?.length ||
         receivers.some((r) => r.physics !== record.physics || records.includes(r))
       ) {
-        if (audit && record && 3 * local + 2 < record.positions.length) {
+        // Listed with every other miss of the frame, by node, never only the first (a receiver hidden by its level of
+        // detail while its dependent is drawn names every such contact at once); the frame still fails.
+        if (record && 3 * local + 2 < record.positions.length && (audit || (valid && world && !receivers?.length))) {
+          const called = target?.node !== undefined && other ? other.asset.doc.nodes?.[target.node]?.name : undefined;
           miss({ name, vertex, mode: intent.mode, target, point: Array.from(record.positions.slice(3 * local, 3 * local + 3)), direction: world ?? direction, gap: null,
-            message: `Unresolved ${intent.mode} contact at ${name} vertex ${vertex}: target ${JSON.stringify(target)} is not a drawn receiver` });
+            message: `Unresolved ${intent.mode} contact at ${name} vertex ${vertex}: target ${JSON.stringify(target)}${called ? ` (${called})` : ''} is not a drawn receiver` });
           continue;
         }
         throw Error('Unresolved physical contact for ' + name);

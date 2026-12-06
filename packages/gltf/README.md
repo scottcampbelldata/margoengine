@@ -250,7 +250,11 @@ engine.start();
 `_lod0` member's world box (taken at the call, for static structures) and hides the rest, so exactly one member of a
 group is drawn, the contact check meets that one, and `bindGLTFCollisionSurfaces` keeps the hidden members' bodies
 disabled. `distances` (no default; ascending metres, one per hand-over) must cover every group's members; a `_lod0`
-with no `_lod1` is left alone. `groups` says how many groups it found.
+with no `_lod1` is left alone. `groups` says how many groups it switches and `members` lists them (level 0 first) for
+a check that visits every level state. A group whose members sit under different members of one enclosing group
+(`Rail_lod0` in `Track_lod0`, `Rail_lod1` in `Track_lod1`) is that object's counterparts across the enclosing levels:
+the enclosing group decides and its members stay shown, so the rail is never lost when the two would switch apart, and
+a contact target `Rail` resolves to the drawn level.
 
 ```ts
 import { Engine } from 'margoengine/core';

@@ -209,6 +209,13 @@ fails (exit 2) on a file it cannot read.
   `<name>_lodN` inherits it; a tag on any other member is refused. The engine derives each member's points from that
   member's own geometry at the same pose, and the drawn member is the one checked (as for MSFT_lod, one node drawn at a
   time).
+- **Receivers across levels**: an object that has a counterpart in each level of an enclosing group (a mast in
+  `line_16_lod0` and a coarser one in `line_16_lod1`) is named `<name>_lod0`, `<name>_lod1`, ..., one per level
+  (`line_16_ms110_lod0` in `line_16_lod0`, `line_16_ms110_lod1` in `line_16_lod1`), and a contact on it targets
+  `<name>` (`line_16_ms110`): the target resolves to whichever level is drawn, and `lodSwitch` lets the enclosing group
+  decide that level. A target naming one level's own object from a part outside that level (a wire of `line_15_lod0`
+  on a mast of `line_16_lod0` named `line_16_ms110`) is unresolved whenever the two groups draw different levels; the
+  frame check fails and `tools/shot/contact-audit.mjs`, which checks every level state, lists it.
 
 ### What the engine derives (when the frame check first meets the part, and again after `deriveSceneContacts(engine)`, which a placement calls)
 

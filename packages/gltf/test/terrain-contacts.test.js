@@ -64,7 +64,7 @@ test('a glTF post on the drawn terrain is anchored; floating, sunk, holed or dou
   const engine = { store: { hidden: [], parents: [], tick() {} }, scene: { meshes: new Map() } };
   const surfaces = bindGLTFCollisionSurfaces(post(engine, 2, 0), world);
   try {
-    assert.throws(() => verifyGLTFSceneContacts(engine), /Unresolved physical contact for Post/);
+    assert.throws(() => verifyGLTFSceneContacts(engine), /Unresolved supported contact at Post vertex \d+: target .* is not a drawn receiver/);
   } finally {
     surfaces.dispose();
   }

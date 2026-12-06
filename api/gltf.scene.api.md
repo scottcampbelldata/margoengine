@@ -38,6 +38,7 @@ export interface CoreSceneBuffers extends SceneBufferBase {
 
 export interface LodSwitch {
     readonly groups: number;
+    readonly members: readonly (readonly Mesh[])[];
     update(eye: ArrayLike<number>): void;
 }
 

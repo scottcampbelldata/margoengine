@@ -264,3 +264,82 @@ test('a placement is a position and yaw, or a rigid 4x4', () => {
   assert.throws(() => placement([2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), /rigid/);
   assert.throws(() => placement('1,2,3'), /x,y,z,yawDeg/);
 });
+
+/**
+ * Two line sections, each a `_lod0` / `_lod1` group with a mast on the floor at each level, and a wire drawn only at
+ * section A's level 0, hung from both sections' masts (the valley line's catenary). `named(section)` names the two masts
+ * of a section: `<S>_mast` / `<S>_mast1` (levels that share no name) or `<S>_mast_lod0` / `<S>_mast_lod1` (one object's
+ * levels, the `_lodN` naming a contact target follows).
+ */
+function sections(named) {
+  const nodes = [{ name: 'Floor', ...box([-10, -0.2, -2], [10, 0, 2]), extras: { 'margo:contact': 'fixed' } }];
+  const onFloor = (x) => ({ 'margo:contact': 'supported', 'margo:contactTarget': 'Floor',
+    'margo:contactPoints': [[-0.2, -0.2], [-0.2, 0.2], [0.2, -0.2], [0.2, 0.2]].flatMap(([dx, dz]) => [x + dx, 0, dz, 0, -1, 0]) });
+  for (const [section, x] of [['A', -5], ['B', 5]]) {
+    const [mast0, mast1] = named(section);
+    nodes.push({ name: section }, { name: `${section}_lod0`, parent: section }, { name: `${section}_lod1`, parent: section },
+      { name: mast0, parent: `${section}_lod0`, ...box([x - 0.2, 0, -0.2], [x + 0.2, 2, 0.2]), extras: onFloor(x) },
+      { name: mast1, parent: `${section}_lod1`, ...box([x - 0.2, 0, -0.2], [x + 0.2, 2, 0.2]), extras: onFloor(x) });
+  }
+  const mast = (section) => named(section)[0].replace(/_lod0$/, '');
+  nodes.push({ name: 'A_wire', parent: 'A_lod0', ...box([-5, 2, -0.05], [5, 2.05, 0.05]), extras: {
+    'margo:contact': 'supported', 'margo:contactTarget': [mast('A'), mast('A'), mast('B'), mast('B')],
+    'margo:contactPoints': [[-5, -0.05], [-5, 0.05], [5, -0.05], [5, 0.05]].flatMap(([x, z]) => [x, 2, z, 0, -1, 0]) } });
+  // One GLB, each mesh node with its own mesh collider, empties for the groups, parents by name.
+  const json = {
+    asset: { version: '2.0' }, buffers: [], bufferViews: [], accessors: [], meshes: [],
+    nodes: [{ name: 'Root', children: [] }, ...nodes.map(({ name }) => ({ name, children: [] }))], scenes: [{ nodes: [0] }], scene: 0,
+  };
+  const chunks = [];
+  let at = 0;
+  for (const [k, n] of nodes.entries()) {
+    const node = json.nodes[k + 1];
+    json.nodes[n.parent ? 1 + nodes.findIndex((p) => p.name === n.parent) : 0].children.push(k + 1);
+    if (!n.positions) continue;
+    const p = Float32Array.from(n.positions), i = Uint16Array.from(n.indices), m = json.meshes.length;
+    chunks.push(new Uint8Array(p.buffer), new Uint8Array(i.buffer), new Uint8Array((4 - (i.byteLength & 3)) & 3));
+    json.bufferViews.push({ buffer: 0, byteOffset: at, byteLength: p.byteLength }, { buffer: 0, byteOffset: at + p.byteLength, byteLength: i.byteLength });
+    at += p.byteLength + ((i.byteLength + 3) & ~3);
+    const min = [0, 1, 2].map((a) => Math.min(...p.filter((_, q) => q % 3 === a))), max = [0, 1, 2].map((a) => Math.max(...p.filter((_, q) => q % 3 === a)));
+    json.accessors.push({ bufferView: 2 * m, componentType: 5126, count: p.length / 3, type: 'VEC3', min, max },
+      { bufferView: 2 * m + 1, componentType: 5123, count: i.length, type: 'SCALAR' });
+    json.meshes.push({ primitives: [{ attributes: { POSITION: 2 * m }, indices: 2 * m + 1 }] });
+    Object.assign(node, { mesh: m, extras: { 'margo:collider': 'mesh', ...n.extras } });
+  }
+  for (const node of json.nodes) if (!node.children.length) delete node.children;
+  const bin = new Uint8Array(at);
+  let o = 0;
+  for (const c of chunks) bin.set(c, (o += c.byteLength) - c.byteLength);
+  json.buffers.push({ byteLength: at });
+  return joinGLB({ json, bin, chunks: [] });
+}
+
+test('the audit visits every level state lodSwitch can show: a receiver hidden at a mixed level is a miss', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'contact-audit-'));
+  try {
+    // The valley line's defect: section A's wire hangs on B's level-0 mast by its own name, so with A at level 0 and B
+    // at level 1 its receiver is not drawn. All levels drawn at once (the old audit) met it and passed.
+    const crossed = join(dir, 'crossed.glb'), followed = join(dir, 'followed.glb');
+    writeFileSync(crossed, sections((s) => [`${s}_mast`, `${s}_mast1`]));
+    const { misses } = await auditContacts([crossed]);
+    assert.ok(misses.length >= 2 && misses.every((m) => m.name === 'A_wire'), JSON.stringify(misses.map((m) => m.message)));
+    assert.ok(misses.some((m) => /Unresolved supported contact at A_wire vertex \d+: target .*\(B_mast\) is not a drawn receiver/.test(m.message) &&
+      m.levels.includes('A_lod0') && m.levels.includes('B_lod1')));
+    // The masts named as one object's levels: the target `B_mast` follows B's drawn level in every state.
+    writeFileSync(followed, sections((s) => [`${s}_mast_lod0`, `${s}_mast_lod1`]));
+    assert.deepEqual((await auditContacts([followed])).misses, []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('lodStates meets every pair of groups in every pair of levels', async () => {
+  const { lodStates } = await import('../tools/shot/contact-audit.mjs');
+  for (const counts of [[2], [2, 2], [2, 3, 2, 2, 2], Array(37).fill(2)]) {
+    const states = lodStates(counts);
+    for (let a = 0; a < counts.length; a++)
+      for (let b = a + 1; b < counts.length; b++)
+        for (let p = 0; p < counts[a]; p++)
+          for (let q = 0; q < counts[b]; q++) assert.ok(states.some((s) => s[a] === p && s[b] === q), `${a}:${p} ${b}:${q}`);
+  }
+});

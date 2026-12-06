@@ -402,6 +402,15 @@ the receiver a wrong target should be. It prints counts by node family first; `-
 anything misses and 2 when the audit cannot run. Load every model the contacts name; a target in a model not given is
 listed as unresolved.
 
+A model with level-of-detail groups (`<name>_lod0`, `<name>_lod1`, ...) is audited in every level state
+`lodSwitch` can show, never with every level drawn at once (no runtime state): each pair of switched groups meets in
+every pair of their levels (`lodStates`: each uniform level, then, for each bit of the group index and each ordered pair
+of levels, the groups with that bit at one level and the rest at the other), so a contact from one group into another
+is checked whichever two levels are drawn. Each miss carries `levels`, the group members drawn when it missed. A
+receiver named by one level's own object (`line_16_ms110`, drawn only at level 0 of `line_16`) from a part of another
+group is unresolved at mixed levels; name the receiver's levels `<name>_lod0`, `<name>_lod1` so the target `<name>`
+follows the drawn one ([FORMAT.md](../../packages/blender/FORMAT.md), Levels of detail).
+
 Two kinds of contact cannot be met with the models at rest. They are listed and counted apart, never as misses, and
 never pass silently:
 
