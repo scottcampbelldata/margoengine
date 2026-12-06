@@ -23,6 +23,7 @@ import {
   CODE_CHANGED,
   PARENT_GONE,
   JOB_FORMAT,
+  describeExit,
   MAX_JOB_SECONDS,
   REMOTE_QUEUE_VARIABLE,
   jobArguments,
@@ -179,12 +180,32 @@ test('runJob: a failing job and a malformed one go to failed/; an exit 75 is a f
     assert.match((await runJob(s.queue, 'd.json', { repo: s.repo })).error, /command is not a job field/);
     assert.deepEqual(readdirSync(join(s.queue, 'failed')).sort(), ['b.json', 'c.json', 'd.json']);
     assert.equal((await runJob(s.queue, 'e.json', { repo: s.repo })).code, 75);
+    // A failed job's log ends with how it ended, so one killed from outside (it prints nothing) still says why.
+    const tail = readFileSync(
+      join(
+        s.queue,
+        'logs',
+        readdirSync(join(s.queue, 'logs')).find((f) => f.startsWith('e')),
+      ),
+      'utf8',
+    );
+    assert.match(tail.trimEnd().split(/\r?\n/).at(-1), /^\[runner\] e\.json ended, code 75: its own code$/);
     assert.deepEqual(queuedJobs(s.queue), [], 'nothing is requeued');
     assert.ok(existsSync(join(s.queue, 'failed', 'e.json')));
     assert.equal(await runJob(s.queue, 'gone.json', { repo: s.repo }), null, 'a job someone else claimed');
   } finally {
     s.done();
   }
+});
+
+test('describeExit names the Windows statuses a job dies with silently (kit-caboose job 1a1c5800: 3221225786)', () => {
+  assert.equal(
+    describeExit(3221225786),
+    'code 3221225786 (0xC000013A): ended by a Ctrl+C or Ctrl+Break, or by its console closing (STATUS_CONTROL_C_EXIT)',
+  );
+  assert.match(describeExit(-1073741819), /0xC0000005\): crashed: an access violation/);
+  assert.equal(describeExit(1), 'code 1: its own code');
+  assert.equal(describeExit(null), 'no exit code');
 });
 
 test('runJob: a job past its hard limit is ended and fails as timed out', async () => {

@@ -19,6 +19,7 @@ import { parseArgs } from 'node:util';
 import { buildVehicle, libraryPart } from '@margoengine/vehicles/kit';
 import { testBody, testParts, testSpec } from '../../packages/vehicles/tests/fixtures/test-caboose.js';
 import { sendToNas } from '../../tools/shot/outbox.mjs';
+import { describeExit } from '../../tools/shot/queue.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
 const { values } = parseArgs({
@@ -38,7 +39,7 @@ const run = (label, args, env = {}) => {
   const r = spawnSync(process.execPath, args, { cwd: repo, stdio: 'inherit', env: { ...process.env, ...env } });
   if (r.error || r.signal || r.status === null)
     throw new Error(`${label} could not run: ${r.error?.message ?? r.signal}`);
-  log(label, 'exit', r.status);
+  log(label, 'exit', r.status, r.status === 0 ? '' : `(${describeExit(r.status)})`);
   return r.status;
 };
 

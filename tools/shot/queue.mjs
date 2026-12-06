@@ -19,6 +19,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import {
+  appendFileSync,
   closeSync,
   existsSync,
   mkdirSync,
@@ -57,6 +58,28 @@ export const POLL_MS = 30_000;
 export const CODE_CHANGED = 'code changed';
 /** What `runQueue` resolves when the process that started it is gone (the scheduled task was ended). */
 export const PARENT_GONE = 'parent gone';
+
+/** Windows process exit statuses a job can end with that no line of its own explains (NTSTATUS values). */
+const EXIT_STATUS = {
+  0xc000013a: 'ended by a Ctrl+C or Ctrl+Break, or by its console closing (STATUS_CONTROL_C_EXIT)',
+  0xc0000005: 'crashed: an access violation (STATUS_ACCESS_VIOLATION)',
+  0xc0000409: 'crashed: a fail-fast or stack buffer overrun (STATUS_STACK_BUFFER_OVERRUN)',
+  0xc00000fd: 'crashed: a stack overflow (STATUS_STACK_OVERFLOW)',
+  0xc0000017: 'crashed: out of memory (STATUS_NO_MEMORY)',
+  0xc0000142: 'could not start: a DLL failed to initialise (STATUS_DLL_INIT_FAILED)',
+};
+
+/**
+ * A process exit code in words, for a log line: the code, its hex form when it is a Windows status, and what it means
+ * when known. A job that dies without printing why still says how it ended.
+ */
+export function describeExit(code) {
+  if (code === null || code === undefined) return 'no exit code';
+  const status = code >>> 0,
+    hex = status > 0xffff ? ` (0x${status.toString(16).toUpperCase()})` : '',
+    meaning = EXIT_STATUS[status] ?? (status > 0xffff ? 'an unknown Windows status' : 'its own code');
+  return `code ${code}${hex}: ${meaning}`;
+}
 /** How often the runner checks that the process that started it still runs, ms. */
 export const PARENT_CHECK_MS = 5_000;
 
@@ -417,6 +440,12 @@ export async function runJob(
   clearInterval(watchdog);
   signal?.removeEventListener('abort', stop);
   closeSync(fd);
+  // The job's last log line says how it ended: a job killed from outside writes nothing of its own.
+  if (code !== 0 || timedOut || hung || stopped)
+    appendFileSync(
+      log,
+      `[runner] ${name} ended, ${describeExit(code)}${timedOut ? ', past its hard limit' : ''}${hung ? ', hung' : ''}${stopped ? ', the runner was ended' : ''}\n`,
+    );
   const ended = now(),
     record = {
       name,

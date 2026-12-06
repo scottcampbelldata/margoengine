@@ -120,7 +120,7 @@ async function main() {
       console.log(JSON.stringify(await measureShot(file)));
       return 0;
     } catch (error) {
-      console.error(error.stack ?? String(error));
+      console.error(error?.stack || String(error));
       return 1;
     }
   }
@@ -144,7 +144,7 @@ async function main() {
       }
       return 0;
     } catch (error) {
-      console.error(error.stack ?? String(error));
+      console.error(error?.stack || String(error));
       return 1;
     }
   }
@@ -183,7 +183,7 @@ async function main() {
       if (!report.pass) code = 1;
     }
   } catch (error) {
-    console.error(error.stack ?? String(error));
+    console.error(error?.stack || String(error));
     return 1;
   }
   return code;

@@ -786,7 +786,7 @@ frame is kept), closes the browser, waits 30 s and goes on in a new one from its
   `queue.mjs submit <film.json> --film [--command plan|render|assemble] [--shots a,b] [--draft]` for a film job
   (`film.mjs` on that film, docs/shots.md, Films). The runner keeps `runner.status` in the queue folder (JSON: its pid,
   `state` idle, running or stopped, the job it runs, the last job's outcome, a heartbeat and, once stopped, its `reason`: `code changed` is the normal restart, runner-start.cmd bringing its checkout to main and starting it again within minutes), so `ssh dev "type
-  <queue>\runner.status"` says what it does; outcomes and logs are in `done/`, `failed/` and `logs/` as before.
+  <queue>\runner.status"` says what it does; outcomes and logs are in `done/`, `failed/` and `logs/` as before. A job that fails ends its log with a `[runner]` line saying how it ended (its exit code, and for a Windows status such as 0xC000013A, a Ctrl+C or a closed console, what it means), so a job killed from outside still says why.
   The relaunch guard above stays as a safety net for a render started anywhere else.
 
 `tests/shot-queue.test.js` runs the queue with a stand-in shot tool: done, failed, malformed and timed-out
