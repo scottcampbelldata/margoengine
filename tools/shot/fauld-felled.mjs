@@ -33,7 +33,7 @@ try {
   await page.goto(`http://127.0.0.1:${port}/packages/scenes/test/fauld-still.html?shot=fr005&w=320&h=180&frames=1&felled=settle`);
   await page.waitForFunction(() => window.ready, null, { timeout: 1_800_000 });
   const felled = await page.evaluate(() =>
-    fauldStill.scene.view.felled.map((f) => [f.key, ...f.position, ...f.rotation]),
+    window.fauldStill.scene.view.felled.map((f) => [f.key, ...f.position, ...f.rotation]),
   );
   if (!felled.length) throw new Error('No felled trees: is the crater place the 1944 one?');
   const keys = felled.map((f) => f[0]),
