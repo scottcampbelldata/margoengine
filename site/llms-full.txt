@@ -17731,6 +17731,10 @@ Legacy eased terrain effects, calibrated field runout and additional native part
 
 The optional seakeeping entry is 24,518 B gzip with a 25,254 B ceiling. Core and Stage gain zero bytes.
 
+### Ship ride bake keys (`@margoengine/physics/ship-ride`, KB-RIDE-PAINTKEY1)
+
+`rideBakeKey` hashes only what changes a ride: `RIDE_SOLVER_VERSION`, the sea (its waves at the start, density, depth and `SpectralSea.keyParts()`), the `Physics` settings (gravity, step, substeps, passes, solver), the `hullSolver` settings, and per ship the hull's offsets, mass, centre of gravity, GM, gyradii, manoeuvring model, hull settings, course, speed and the list at each frame. A model's materials, textures, normals and UVs, and fittings outside `parts`, never reach it. Limits: a sea that rides a current, varies across a grid or carries a wake patch cannot be keyed and is refused, as is a custom sea with no `keyParts()`; options holding functions or class instances are refused (`bakeKeyText`). The key reads the hull through its offsets table, so a re-export that moves the hull's vertices (a remesh, another triangulation crossing a station or waterline) changes it, as it changes the ride. `RIDE_SOLVER_VERSION` is bumped by hand with any change to what a ride computes; `tests/ship-ride.test.js` pins a 48-frame ride's words (to a micrometre) per revision so a missed bump fails. Other bodies in the ride's `Physics` are not keyed: the ships carry no colliders, so nothing else touches them.
+
 ### Steady ship waves by panels (`@margoengine/physics/ship-waves`, SEA-04 point 1a)
 
 `steadyShipWaves` has two tiers behind its `surface` option. The default, `'linear'`, linearizes the free surface
@@ -19814,6 +19818,55 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-06: an animation channel with no node (KHR_animation_pointer) passed the library asset rule unread (KB-ASSET-POINTERKEY1, gltf)
+
+- **Repro:** a document whose animation channel is `{ target: { path: 'pointer', extensions: { KHR_animation_pointer: { pointer: '/nodes/1/translation' } } } }`: `assetRuleFindings` returned nothing.
+- **Cause:** the channel loop skipped any channel whose `target.node` was not a number, and a pointer channel has none.
+- **Fix:** such a channel is `asset-keyframed-motion` on `scene`, `what` the pointer (or `pointer`). Regression: `packages/gltf/test/asset-rule.test.js`, "a channel with no node (an animation pointer) fails closed", and `tests/asset-rule-gate.test.js` (the gate exits 1).
+
+### Open 2026-12-06: films move their camera by keyframes (film.js shotAt) (KB-KEYFRAME-CAMERA1, cinematic)
+
+- **Repro:** `node scripts/check-film-keyframes.mjs --json` lists the files (declared in `scripts/film-keyframes-declared.json`).
+- **Cause:** the shot lists are keyframed camera curves; the cinematic camera rigs are to take them (track-relative, orbit, crane).
+- **Fix:** move each to its owner; delete its declaration in the same commit (a declaration that matches nothing fails the gate). Regression: `tests/film-keyframes.test.js`.
+
+### Open 2026-12-06: films move machines by a function of film time (KB-KEYFRAME-MACHINES1, machinery)
+
+- **Repro:** `node scripts/check-film-keyframes.mjs --json` lists the files (declared in `scripts/film-keyframes-declared.json`).
+- **Cause:** cranes, projector parts and section planes are time ramps and sines; they become joints driven by machinery kinematics.
+- **Fix:** move each to its owner; delete its declaration in the same commit (a declaration that matches nothing fails the gate). Regression: `tests/film-keyframes.test.js`.
+
+### Open 2026-12-06: films move vehicles and their doors by a function of film time (KB-KEYFRAME-VEHICLES1, vehicles)
+
+- **Repro:** `node scripts/check-film-keyframes.mjs --json` lists the files (declared in `scripts/film-keyframes-declared.json`).
+- **Cause:** boats by sines, tram doors on a ramp; they become the ship and rail solvers' state and event-driven joints.
+- **Fix:** move each to its owner; delete its declaration in the same commit (a declaration that matches nothing fails the gate). Regression: `tests/film-keyframes.test.js`.
+
+### Open 2026-12-06: films move living things by a function of film time (KB-KEYFRAME-LIVING1, physics)
+
+- **Repro:** `node scripts/check-film-keyframes.mjs --json` lists the files (declared in `scripts/film-keyframes-declared.json`).
+- **Cause:** paper birds by sines; they become the flight solver's state.
+- **Fix:** move each to its owner; delete its declaration in the same commit (a declaration that matches nothing fails the gate). Regression: `tests/film-keyframes.test.js`.
+### Open 2026-12-06: gameplay-sandbox's player is a mannequin of three flat materials, which rule 6 forbids (KB-DEMO-SANDBOXMANNEQUIN1, examples; found by lane A)
+
+- **Repro:** `examples/gameplay-sandbox` at any hour: the player is `createHumanoid` (`@margoengine/procedural`) dressed
+  in three plain `PbrMaterial`s (`examples/gameplay-sandbox/src/scene.ts`, `createCharacter`), a faceless jointed doll.
+- **Cause:** the page was built before `@margoengine/humans` had loadable people. AGENTS.md rule 6: people are
+  realistic humans with faces, hair and clothes, rigged and animated by the engine; a mannequin appears only when Scott
+  asks for one by name. Fix: a proper human from `@margoengine/humans` on the same locomotion (`stepLocomotion`,
+  `poseHumanoid`'s gait), its shadows and its height on the terrain kept; until then the page breaks the rule.
+
+### Open 2026-12-06: storm-light's sea at noon draws as pale mottled cloth (KB-WATER-STORMNOONPALE1, water; found by lane A)
+
+- **Repro:** `examples/storm-light/index.html?tour=0&storm=0.78` with `stormLight.hour(12)` (the page's own range is
+  20.1 to 22.5 h; the shot file `tools/shot/shots/storm-light-hours.json` reaches noon): every wave face is a pale,
+  matte, mottled grey-white like quilted cloth, the troughs only a little darker, under a grey overcast (live page
+  screenshot, 2026-12-06).
+- **Cause:** not traced. The storm sea (swell, `whitecaps`, `Spindrift`, `WaterRain`) is tuned on the page's night,
+  where the moon and the beams light it; by day the whitewater cover and the sky's reflection in a rough sea read as
+  one pale sheet. The water lane's SEA-13 work (whitewater and spray) is the place to look: whitewater cover at the
+  page's wind against measured cover (Monahan's whitecap law) and the sky reflection's roughness.
+
 ### Fixed 2026-12-06: every BiomeView.attach baked each broadleaf again, so root-tests passed its watchdog (KB-BIOMES-BROADLEAFREBAKE1, biomes)
 
 - **Repro:** `node --test --test-name-pattern="plant states and wet ground" packages/biomes/tests/view-attach-abort.test.js`.
@@ -19841,19 +19894,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   zone reaches' (the twin's density is 0 on every box face; the old margin's is not, and the test fails on the old
   build).
 
-### Open 2026-12-06: the batch import's baked-light removal barely evens a baked map in Blender (KB-ADDON-DELIGHT1, blender add-on)
+### Fixed 2026-12-06: the batch import's baked-light removal barely evened a baked map in Blender (KB-ADDON-DELIGHT1, blender add-on)
 
 - **Repro:** on the dev PC, `node tools/blender-run.mjs tools/blender-addon/tests/blender_library.py` (render-runner
-  job 20261206-075927613-blender-run-adcb8663 on 1d616eba56). A lamp post of one grey albedo, baked by Cycles with a
-  shadowless sun and sky at 512 samples onto one non-overlapping atlas, goes through `cleanup.py`: the step reports the
-  fitted light varying 2.00:1 and divides it out, yet the covered texels' luminance spread only falls from 0.580 to
-  0.526 (the test asks for under half). The library export half of the same test passes.
-- **Cause:** not found yet. Ruled out on the dev runs: the bake's cast shadows and noise (removed from the fixture,
-  no change), overlapping UVs (fixed in the fixture: 0.892 to 0.574 before), a black shadowed half (sky light added).
-  `grade.remove_baked_light` itself evens a synthetic normal-lit map in `tools/blender-addon/tests/test_grade.py`, so
-  the suspects are the Blender side: the texel normals `cleanup.py` bakes (OBJECT space, after scaling, turning and
-  decimating) against the colour map's texels, or the image the measure re-reads after the glTF round trip. Until it is
-  fixed, a cleaned asset may keep most of its baked light; every other cleanup step and the gate are unaffected.
+  job 20261206-075927613-blender-run-adcb8663 on 1d616eba56): the cleanup reported the baked light removed, yet the
+  covered texels' luminance spread only fell from 0.580 to 0.526.
+- **Cause:** the test's source model glowed during its bake. It set the stray emission the cleanup must remove before
+  baking, so the sphere lit the post it touches (and the post the sphere): light that follows position, not the normal,
+  which the nine-harmonic fit cannot hold. Job 0f733a47 fitted freshly baked normals after every cleanup step: the
+  normals explained 23% of the light already at import (the cleanup steps, normals, UVs and pixel storage were all
+  sound). With the emission set after the bake (job aeaa18d4) they explain 85% and the spread falls 0.234 to 0.106.
+  The add-on's own flaw was that it reported light removed when the fit explained under a quarter of it.
+- **Fix:** tools/blender-addon/grade.py `remove_baked_light` also returns the share of the light the fit explains
+  (R^2), and cleanup.py logs it and flags a map under half; the fixture bakes before it glows. Regression
+  tools/blender-addon/tests/test_grade.py BakedLightTests ("light that does not follow the normal is reported as left
+  in"), and blender_library.py asserts the flag is absent.
 
 ### Fixed 2026-12-05: a streamed terrain sampled between its corridor survey's points (KB-CONTACT-BANDLATTICE1, terrain)
 
@@ -20651,6 +20706,28 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fixed:** the pose gives each part the model's own instances (none: the part once) and drops the fade; after the
   bake the near rows (or, before the LOD starts, the full rows) go back.
 - **Regression:** `packages/scatter/test/textured-lod.test.js` ("the imposter bakes one plant").
+
+### Fixed 2026-12-06: a ship ride's bake key missed the sea's settings, the solvers' settings and the engine revision, and dropped what it could not read (KB-RIDE-PAINTKEY1, physics ship-ride)
+
+- **Repro (before)**: two rides of one hull on a `SpectralSea` of the same spectrum, one of `order: 2` (or `choppiness:
+  1`, or `look: {steepness: 1.2}`), or with `hullSolver: {slamming: true}`, or on a `Physics` of another gravity or
+  substeps, or after a solver change in the engine: `rideBakeKey` gave the same key, so `decodeRideBake` accepted a bake
+  of another ride. A hull option holding a function or a NaN keyed as if it were left out (`JSON.stringify`). A
+  paint-only re-export of the Fitzgerald GLB (anchor material, transom paint) kept her key only because the film named
+  her hull parts (KB-RIDE-FITTINGKEY1); nothing proved a material split of the hull itself kept it.
+- **Cause**: `ShipRide.keyParts` read the sea through `waveComponents` alone (the linear waves), never the settings
+  that change its surface and pressure past them, nor the `Physics` and `hullSolver` settings, the `manoeuvring` model
+  or the engine revision, and it read option objects with `JSON.stringify`, which drops functions and turns NaN into
+  null.
+- **Fix**: the key reads exactly what changes the ride: `RIDE_SOLVER_VERSION` (bumped with any change to what a ride
+  computes, guarded by a pinned ride digest), the sea's waves, density, depth and `SpectralSea.keyParts()` (order,
+  choppiness, fold, look, gravity, temperature, surface tension), the `Physics` settings, the `hullSolver` settings, and
+  per ship the hull offsets, mass, centre, GM, gyradii, manoeuvring model, hull settings, course and speed. Options are
+  read by `bakeKeyText`, canonical and fail closed: a function, class instance, NaN, cycle, a sea with no `keyParts`, or
+  a sea on a current, across a grid or with a wake patch throws. Materials, textures, normals, UVs and a hull split by
+  material never reach the key. Every stored ride bake keys anew once with this change (the revision joins the key).
+  Tests: `packages/physics/tests/ship-ride.test.js` ("KB-RIDE-PAINTKEY1: a paint-only re-export keeps the ride key ...",
+  "KB-RIDE-PAINTKEY1: the ride a solver revision gives is pinned ...").
 
 ### Fixed 2026-11-30: every cosmetic re-export of the Fitzgerald model threw away her ride bakes (KB-RIDE-FITTINGKEY1, examples, physics)
 
