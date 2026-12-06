@@ -113,10 +113,28 @@ test('a barge that breaks at midship becomes two pieces whose ledger balances, a
   assert.ok(end.pieces[0].compartments[2].water > 1000 && end.pieces[1].compartments[2].water > 300, 'each through its own end tank');
 });
 
-test('a bake refuses a ship that breaks inside it, and pitch and yaw radii are refused with a girder', async () => {
-  const r = await ride();
-  r.advance(0);
-  assert.throws(() => bakeRide(r, { frames: 24 * 90 }), /broke into pieces at [\d.]+ s, inside the bake; a bake does not keep pieces yet/);
+test('a bake keeps a ship that breaks inside it, each piece replaying where a live ride has it, and pitch and yaw radii are refused with a girder', async () => {
+  // A bake once refused this ride ("a bake does not keep pieces yet"); 09f872ed2 (KB-RIDE-PIECEBAKE1) made it keep each
+  // piece instead, so the test asks for that, and for more than the refusal checked: the same ride, live, has the same pieces.
+  const bake = bakeRide(await ride(), { frames: 24 * 90 });
+  assert.ok(bake.pieces, 'she broke inside the bake');
+  const [whole, broken] = bake.pieces.events;
+  assert.deepEqual(whole, { frame: 0, ship: 0, pieces: [] }, 'whole at the start');
+  assert.equal(broken.pieces.length, 2, 'two pieces');
+  assert.equal(broken.pieces[0].body, 0, 'the stern piece keeps her own body');
+  assert.equal(broken.pieces[0].to, broken.pieces[1].from, 'cut at one station');
+  const live = await ride();
+  for (let f = broken.frame + (broken.frame % 2); f < 24 * 90; f += 48) {
+    const t = f / 24;
+    live.advance(t);
+    const want = live.pieces(0),
+      got = bake.shipPieces(0, t);
+    assert.equal(got.length, want.length, `pieces at ${t} s`);
+    got.forEach((piece, k) => {
+      assert.deepEqual(piece.position, [...want[k].body.position], `piece ${k} at ${t} s`);
+      assert.deepEqual(piece.rotation, [...want[k].body.rotation], `piece ${k} turn at ${t} s`);
+    });
+  }
   await assert.rejects(
     ShipRide.create({ physics: new Physics(null, { fixedTimestep: 1 / 60 }), sea: calm(), ships: [{ ...ship, gyration: { pitch: 20 } }] }),
     /with a girder her pitch and yaw inertia come from her weight items/,
