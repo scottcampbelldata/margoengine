@@ -162,3 +162,41 @@ test('a body on two receivers (a list) derives points on both; with one gone it 
     }
   }
 });
+
+test('a moving part keeps only the points that hold over its whole travel, so its open end still bears', async () => {
+  await Physics.load();
+  // A 1 m block on a slab ending at x = 2, sliding 0 to 1.5 m along +x (a drop window in its frame, a drawer):
+  // its vertices at x = 1 leave the slab past 1 m of travel, those at x = 0 stay on it all the way.
+  for (const [travel, error] of [
+    [{ type: 'slide', axis: 0, min: 0, max: 1.5 }, null],
+    [{ type: 'slide', axis: 0, min: 0, max: 3 }, /No supported contact for mesh 1: no point holds its contact over the whole slide travel 0 to 3/],
+    [{ type: 'hinge', axis: 2, min: 0, max: 0.2 }, null],
+  ]) {
+    using world = new Physics(null, { gravity: [0, -9.81, 0] });
+    const engine = scene();
+    const slab = tagMeshContact(block(engine, [4, 0.1, 4], [-2, -0.1, -2]), { name: 'slab', mode: 'fixed' });
+    const box = tagMeshContact(block(engine, [1, 1, 1], [0, 0, 0]), { name: 'block', mode: 'supported', on: slab, count: 8 });
+    box.asset.doc.nodes[0].extras.margo.contact.travel = travel;
+    const bound = bind(world, [slab, box]);
+    try {
+      if (error) {
+        assert.throws(() => verifyGLTFSceneContacts(engine), error);
+        continue;
+      }
+      assert.equal(verifyGLTFSceneContacts(engine), 2);
+      if (travel.type === 'slide') {
+        // At its open end: the points derived at rest are checked where the part now is. Without the sweep the
+        // x = 1 points were kept and now hang 0.5 m past the slab's edge.
+        box.nodes[0].matrix[12] = 1.5;
+        assert.equal(verifyGLTFSceneContacts(engine), 2);
+      } else {
+        // A hinge about z through the block's origin corner lifts its far edge: only the x = 0 edge bears throughout.
+        const c = Math.cos(0.2), s = Math.sin(0.2), m = box.nodes[0].matrix;
+        m.set([c, s, 0, 0, -s, c, 0, 0]);
+        assert.equal(verifyGLTFSceneContacts(engine), 2);
+      }
+    } finally {
+      for (const b of bound) b.dispose();
+    }
+  }
+});

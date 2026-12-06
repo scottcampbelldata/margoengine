@@ -2,6 +2,7 @@ import { hitsDrawnSolverContact, hitsPosedSurface, verifyPosedOverlap, witnessTo
 import { contactDirection, contactWitnessDistance, contactWitnessFacesSource, contactWitnessOrigin, localContactDirection } from './contact-witness.js';
 import { GROUND_EMBED_MAX, groundClaim } from './ground-claim.js';
 import { engineRegistry, isEngineRecord } from '@margoengine/math/registry';
+import { composeMatrix, invertMatrix, multiplyMatrices } from '@margoengine/math/mat4';
 // Scene meshes hung on a one-instance stem scatter (@margoengine/scatter/contact-check attachToScatter): that entry's
 // verifier meets them against the stem instance it reads back; this check defers them to it.
 const scatterAttachments = engineRegistry(Symbol.for('margoengine.scatter-attachments.v1'));
@@ -297,6 +298,60 @@ function receiversOf({ model, target: named }, scene) {
   return rows.filter((i) => receiver.groups[i]).map((instance) => ({ target: { ...target, instance }, records: receiver.groups[instance] }));
 }
 /**
+ * The candidates of a moving part (`intent.travel`: a `slide` in metres or `hinge` in radians about one local axis, from
+ * `min` to `max` about the rest pose; FORMAT.md, Contact intent) that hold their contact at every step of the travel:
+ * both ends and evenly between, no step longer than 1 cm or 1 degree. The part's world pose at travel value v is
+ * parent * authored local * joint(v), whatever pose it is drawn at now; each candidate is moved there and must still
+ * meet its receiver (the guide, `travel.guide`, when named): supported, a cast along its turned direction within the
+ * seating window on a face no steeper than 60 degrees; attached, a point on a face of the guide. A string is the reason.
+ */
+function sweepTravel({ model, records, intent, mesh, node, instanced }, scene, candidates, receivers, down) {
+  const { type, axis, min, max, guide } = intent.travel, mode = intent.mode;
+  if (instanced) return 'a moving part must not be instanced';
+  if (!(type === 'slide' || type === 'hinge') || ![0, 1, 2].includes(axis) || !Number.isFinite(min) || !Number.isFinite(max) || !(min <= max))
+    return 'its travel is not a slide or hinge with an axis 0 to 2 and a range';
+  if (mode !== 'supported' && mode !== 'attached') return `a ${mode} part cannot travel`;
+  const guides = guide === undefined ? receivers : receiversOf({ model, target: { name: guide } }, scene);
+  if (typeof guides === 'string') return `its travel guide ${guide}: ${guides}`;
+  const { engine } = scene, parentId = engine.store.parents?.[mesh.id] ?? -1;
+  const parent = parentId < 0 ? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] : engine.scene.meshes.get(parentId)?.matrix;
+  if (!parent) return 'its parent pose is not drawn, so its rest pose is unknown';
+  const authored = model.asset.doc.nodes[node];
+  const local = authored.matrix ??
+    composeMatrix(authored.translation ?? [0, 0, 0], authored.rotation ?? [0, 0, 0, 1], authored.scale ?? [1, 1, 1], new Float64Array(16));
+  const rest = multiplyMatrices(parent, local), now = invertMatrix(records[0].matrix);
+  if (!now) return 'its pose is singular';
+  const steps = Math.max(1, Math.ceil((max - min) / (type === 'slide' ? 0.01 : Math.PI / 180)));
+  const poses = [];
+  for (let k = 0; k <= steps; k++) {
+    const v = min + ((max - min) * k) / steps, joint = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    if (type === 'slide') joint[12 + axis] = v;
+    else {
+      // A right-handed turn by v about the local axis (column-major).
+      const a = (axis + 1) % 3, b = (axis + 2) % 3, c = Math.cos(v), sn = Math.sin(v);
+      joint[5 * a] = c;
+      joint[4 * a + b] = sn;
+      joint[4 * b + a] = -sn;
+      joint[5 * b] = c;
+    }
+    // From the pose drawn now to the pose at travel value v.
+    poses.push(multiplyMatrices(multiplyMatrices(rest, joint), now));
+  }
+  const apply = (m, p, w) => [0, 1, 2].map((i) => m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + w * m[12 + i]);
+  const holds = (c, m) => {
+    const q = apply(m, c.at, 1);
+    if (mode === 'attached') return guides.some(({ records: rs }) => rs.some((rr) => onFaces(q, rr.positions, rr.indices).length));
+    const d = apply(m, apply(c.record.matrix, c.direction, 0), 0), len = Math.hypot(...d);
+    if (!(len > 0)) return false;
+    const dir = d.map((x) => x / len), origin = q.map((v, k) => v - SEAT * dir[k]);
+    return guides.some(({ records: rs }) => rs.some((rr) => rr.body.colliders.some((col) => {
+      const hit = c.record.physics.raycastCollider(col, origin, dir, { maxDistance: 2 * SEAT, solid: false });
+      return hit && contactWitnessFacesSource(hit.normal, dir) && -dot3(hit.normal, down) >= STEEPEST && hitsPosedSurface(rr, origin, dir, 2 * SEAT);
+    })));
+  };
+  return candidates.filter((c) => poses.every((m) => holds(c, m)));
+}
+/**
  * The contact points of an intent without points, from the drawn geometry, its pose and its receiver (packages/blender/
  * FORMAT.md, Contact intent): supported, the vertices whose cast along gravity meets the receiver within 1 mm on a face
  * no steeper than 60 degrees; attached, the vertices on the receiver's faces, cast into them; embedded, the vertices at
@@ -319,7 +374,7 @@ function deriveSamples(obligation, scene) {
   for (const r of records) {
     const P = r.positions, add = (local, direction, target) => {
       const local3 = mode === 'embedded' ? direction : localContactDirection(r.matrix, direction);
-      if (local3) candidates.push({ at: [P[3 * local], P[3 * local + 1], P[3 * local + 2]], primitive: r.primitive, vertex: r.vertexOf ? r.vertexOf(local) : local, direction: local3, target });
+      if (local3) candidates.push({ record: r, at: [P[3 * local], P[3 * local + 1], P[3 * local + 2]], primitive: r.primitive, vertex: r.vertexOf ? r.vertexOf(local) : local, direction: local3, target });
     };
     if (mode === 'attached') {
       for (const { target, records: rs } of receivers) for (const rr of rs) for (const [local, normal] of onFaces(P, rr.positions, rr.indices)) add(local, normal.map((x) => -x), target);
@@ -343,7 +398,10 @@ function deriveSamples(obligation, scene) {
       if (target) add(local, down, target);
     }
   }
-  const found = spread(candidates, count);
+  const swept = intent.travel ? sweepTravel(obligation, scene, candidates, receivers, down) : candidates;
+  if (typeof swept === 'string') return swept;
+  const found = spread(swept, count);
+  if (!found.length && candidates.length) return `no point holds its contact over the whole ${intent.travel.type} travel ${intent.travel.min} to ${intent.travel.max}`;
   if (!found.length)
     return mode === 'attached' ? 'no vertex lies on a face of its receiver' : mode === 'embedded' ? 'the drawn terrain stands 2 to 498 mm above none of its vertices'
       : 'no vertex rests on its receiver within 1 mm on ground no steeper than 60 degrees';
@@ -462,7 +520,7 @@ function checkSceneContacts(engine, elapsed, audit) {
       if (intent.rowTargets !== undefined && (!instanced || !Array.isArray(intent.rowTargets) || intent.rowTargets.length !== groups.length))
         throw Error('Expected one contact receiver per instance row of ' + mesh.name);
       for (const [index, records] of groups.entries())
-        obligations.push({ model, records, intent, target: intent.rowTargets?.[index] ?? intent.target, samples: null, name: nameAt(index) });
+        obligations.push({ model, records, intent, target: intent.rowTargets?.[index] ?? intent.target, samples: null, name: nameAt(index), mesh, node, instanced });
     } else if (
       ['supported', 'attached', 'embedded'].includes(intent?.mode) &&
       (Array.isArray(intent.instances)
@@ -515,7 +573,7 @@ function checkSceneContacts(engine, elapsed, audit) {
       const cached = derivedSamples.get(records[0]);
       if (cached?.generation === (generations.get(engine) ?? 0)) obligation.samples = cached.samples;
       else {
-        const found = deriveSamples(obligation, { models, names, keys, terrain });
+        const found = deriveSamples(obligation, { models, names, keys, terrain, engine });
         if (typeof found === 'string') {
           if (!audit) throw Error(`No ${intent.mode} contact for ${name}: ${found}`);
           miss({ name, mode: intent.mode, target: obligation.target, gap: null, message: `No ${intent.mode} contact for ${name}: ${found}` });

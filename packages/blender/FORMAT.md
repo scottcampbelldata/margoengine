@@ -228,7 +228,16 @@ fails (exit 2) on a file it cannot read.
 - `embedded`: the ground-line vertices at which the drawn terrain stands 2 mm to 498 mm above (2 mm inside the 0 to 0.5 m
   band), cast straight down.
 - Moving parts: the travel is swept (both ends and evenly between, no step longer than 1 cm or 1 degree), and only the
-  candidates that hold at every step are kept: the edges that stay in their guide.
+  candidates that hold at every step are kept: the edges that stay in their guide. The rest pose is the node's authored
+  glTF transform under its drawn parent, so the points are the same whatever pose the part is drawn at when they are
+  derived (a window already open); each step moves the part to parent x authored local x joint(value). A `supported`
+  point must still meet its guide along its turned direction within the seating window on ground no steeper than 60
+  degrees, an `attached` one must still lie on a guide face. An instanced moving part, a travel on any other mode, or a
+  travel that no point survives fails closed (`no point holds its contact over the whole slide travel 0 to 3`).
+  The sweep is discrete: a guide feature narrower than one step (1 cm, 1 degree) can fall between steps, unlike the
+  continuous rigid-motion tests of Redon, Kheddar and Coquillart, "Fast Continuous Collision Detection between Rigid
+  Bodies", Computer Graphics Forum 21(3), 2002 (https://doi.org/10.1111/1467-8659.t01-1-00587); a guide is a face the
+  part slides on, wider than a step, so the steps meet it.
 - At most `margo:contactCount` points (default 8), spread over the contact by farthest-point sampling.
 - Fail closed: a part whose intent yields no point, names no drawn receiver, or loses its contact anywhere over its travel
   stops the load or placement with an error naming the part, its mode, its receiver and the reason (gap, slope, no face).

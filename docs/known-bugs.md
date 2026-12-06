@@ -28587,10 +28587,10 @@ voxel path tracer is excluded on this hardware (hardware check).
 
 ### Open: contact intent is derived for supported, attached and embedded parts only (KB-CONTACT-INTENT-REST1)
 
-- **Repro:** export a part with `margo:contactFaces`, `margo:joint`/`margo:jointRange`, or intent on one LOD member
-  only (packages/blender/FORMAT.md, Contact intent): the face set and the travel are not read, the part is not seated
-  onto its ground before sampling, and an `_lodN` member without its own tag stops with `Missing supported model
-  contact mode`.
+- **Repro:** export a part with `margo:contactFaces`, or intent on one LOD member only (packages/blender/FORMAT.md,
+  Contact intent): the face set is not read, the part is not seated onto its ground before sampling, and an `_lodN`
+  member without its own tag stops with `Missing supported model contact mode`. (The travel sweep landed: moving parts
+  keep only the points that hold over their whole travel, packages/gltf/test/mesh-contacts.test.js.)
 - **Cause:** the first engine landing derives points from the drawn pose of a part already placed on its receiver
   (packages/shared/scene-contacts.js `deriveSamples`); the face-set vertex attribute, the travel sweep, seating by
   scatter's grounding and LOD inheritance are the next pieces of the same work, with the Blender add-on's intent UI and
