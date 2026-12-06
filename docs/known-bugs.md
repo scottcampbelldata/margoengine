@@ -28928,6 +28928,19 @@ voxel path tracer is excluded on this hardware (hardware check).
 - **Regression:** `packages/scatter/test/imposter.test.js` ("a lit scatter's imposters are shaded by the frame's lit
   shader, a Shadows patch included") and `packages/scatter/test/imposter-light.browser.mjs`.
 
+### Fixed 2026-12-06: gltf/asset loaded the whole margo: tag resolver up front to export the asset rule (KB-GLTF-ASSETRULE-LAZY1, gltf)
+
+- **Repro:** the sizes gate on main: `@margoengine/gltf/asset` 15,004 B gzip against its 6,608 B ceiling; a page that
+  only called `assetRuleFindings` (scenes/library, `tools/asset-rule.mjs`) downloaded the resolver too.
+- **Cause:** 2c2ef4672 put the library asset rule inside `packages/gltf/src/margo-tags.ts`, the module `GLTFAsset.decode`
+  loads with `import()` only for a file with flat `margo:` tags. `gltf/asset` exported the rule statically from it, so
+  the bundler placed the whole resolver in the entry chunk. Bisected by the gate's method: cf10ad12e +4,567 B (the
+  resolver, lazy), the contact-intent commits about +2,300 B, 2c2ef4672 +1,192 B (the static export).
+- **Fixed:** the rule lives in `asset-rule.ts`; the resolver is a lazy chunk of `gltf/asset` and `gltf/pbr` again, and
+  both entries are measured as a base and a lazy part (`scripts/lazy-files.js`, `LAZY_SPLITS`). Budgets with the
+  measurements and their reasons: `scripts/quality/baselines/sizes.json`, 2026-12-06.
+- **Regression:** `tests/gltf-tag-resolver-lazy.test.js`.
+
 ### Fixed 2026-11-29: the sizes gate counted the soft bodies' shared-memory kernel in the base (KB-SIZES-SOFTSPLIT1, scripts)
 
 - **Repro:** `npm run quality -- --gate=sizes` on 64a73f3e05: `@margoengine/physics/soft base (without soft body

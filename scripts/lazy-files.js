@@ -2119,6 +2119,28 @@ export const LAZY_SPLITS = [
     baseLabel: 'everything the entry loads before <code>Physics2D.load()</code>',
     when: '`await Physics2D.load()`, once per app (import() in physics.ts); its Wasm, physics2d.wasm, is a file of its own',
   },
+  {
+    package: 'gltf',
+    entry: './asset',
+    specifier: '@margoengine/gltf/asset',
+    dist: 'packages/gltf/dist/asset-entry.js',
+    chunk: /^margo-tags-/,
+    lazyLabel: 'margo: tag resolver',
+    source: 'packages/gltf/src/margo-tags.ts',
+    baseLabel: 'everything a glTF file without <code>margo:</code> tags loads, with the library asset rule',
+    when: 'the first file whose objects carry flat `margo:` tags (Blender custom properties), before any model is built (import() in asset.ts); tests/gltf-tag-resolver-lazy.test.js keeps the resolver out of the base',
+  },
+  {
+    package: 'gltf',
+    entry: './pbr',
+    specifier: '@margoengine/gltf/pbr',
+    dist: 'packages/gltf/dist/pbr.js',
+    chunk: /^margo-tags-/,
+    lazyLabel: 'margo: tag resolver',
+    source: 'packages/gltf/src/margo-tags.ts',
+    baseLabel: 'everything a PBR model from a file without <code>margo:</code> tags loads',
+    when: 'the first file whose objects carry flat `margo:` tags (Blender custom properties), before any model is built (import() in asset.ts); tests/gltf-tag-resolver-lazy.test.js keeps the resolver out of the base',
+  },
 ];
 
 /** Built files that load on their own at runtime; each must be in LAZY_FILES. Paths relative to the repository root. */

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 27201840,
+  "total": 27337342,
   "history": [
     {
       "date": "2026-10-24",
@@ -17881,6 +17881,12 @@
       "commit": "HEAD",
       "reason": "families and variants (vehicle-library item 10): @margoengine/gltf/scene gains AssetVariants (reads the scene margo:variants declaration and the margo:option, margo:stretch and margo:shift tags, applies a selection), 6,494 to 9,010 B gzip; @margoengine/scenes/library gains the manifest variants and assetVariant, 7,170 to 7,469 B (its budget stood at 5,040 B, below what the entry measured before this change). Measured with this build against its parent, the gate's method; each budget is its measurement plus the gate's headroom. A split would put AssetVariants in an entry every vehicle runtime loads beside the node rig anyway.",
       "grew": 5216
+    },
+    {
+      "date": "2026-12-06",
+      "commit": "HEAD",
+      "reason": "gltf/asset and gltf/pbr over budget, bisected by the gate's method over every gltf and shared commit since the budgets were set (87b32964e, e084f8fcd). Both grew by the margo: tag resolver (packages/gltf/src/margo-tags.ts), which GLTFAsset.decode loads with import() for a file whose objects carry flat margo: tags: cf10ad12e (loadGLTF resolves Blender contact tags) +4,567 B to asset and +4,600 B to pbr, then the contact-intent commits 93f2f3302, 67fa883da, b23910f4a, 09bd79251, e1466a659, 7d4cfff00 and 0326bcbe2 about +2,300 B more as the resolver learned embedded roots, rail wheelsets, per-instance rows, intent receivers, joint travel and level-of-detail inheritance. gltf/asset had one misplaced import on top: 2c2ef4672 put the library asset rule inside margo-tags.ts, so gltf/asset exported it statically and every page or tool that only checks an asset loaded the whole resolver up front (+1,192 B). Fixed at its root: the rule moved to asset-rule.ts, the resolver is a lazy chunk of both entries again, and tests/gltf-tag-resolver-lazy.test.js fails if either entry reaches it statically. Both entries are now measured as a base and a lazy part (scripts/lazy-files.js, LAZY_SPLITS). Measured gzip on the workstation build: @margoengine/gltf/asset 14,952 B (ceiling 6,608 to 15,401), its base 8,310 B (GLTFAsset 6,509 B, of which +125 B is the tag check and its import(), and the asset rule about 1.8 kB; new ceiling 8,566), its lazy resolver 7,326 B (ceiling 7,582); @margoengine/gltf/pbr 99,979 B (ceiling 93,918 to 102,979), its base 92,966 B, held to the old 93,918 B ceiling, its lazy resolver 7,326 B (ceiling 7,582). The resolver bytes are worth it: they turn an artist's Blender custom properties into colliders, bodies, lights, cameras and the contact intent every library asset needs (AGENTS.md, Reusable assets), and only files that carry tags download them. The resolver is already split off; splitting it further (contact intent apart from colliders and lights) would cost a second request on every tagged file, since every library asset carries both. Moving the asset rule to an entry of its own would save about 1.8 kB only for a caller that loads gltf/asset and never checks an asset, at the cost of an API break for scenes/library and tools/asset-rule.mjs, and a bundler drops the unused rule from such an app anyway (its tables are pure).",
+      "grew": 135502
     }
   ],
   "items": {
@@ -18353,7 +18359,9 @@
     "@margoengine/gltf": 7544,
     "@margoengine/gltf dist/workers/gltf.js": 41508,
     "@margoengine/gltf dist/workers/progressive.js": 19435,
-    "@margoengine/gltf/asset": 6608,
+    "@margoengine/gltf/asset": 15401,
+    "@margoengine/gltf/asset base (without margo: tag resolver)": 8566,
+    "@margoengine/gltf/asset lazy margo: tag resolver": 7582,
     "@margoengine/gltf/audio": 4958,
     "@margoengine/gltf/auto": 19030,
     "@margoengine/gltf/dds": 1179,
@@ -18364,7 +18372,9 @@
     "@margoengine/gltf/material-draw": 648,
     "@margoengine/gltf/meshopt": 1132,
     "@margoengine/gltf/metadata": 2432,
-    "@margoengine/gltf/pbr": 93918,
+    "@margoengine/gltf/pbr": 102979,
+    "@margoengine/gltf/pbr base (without margo: tag resolver)": 93918,
+    "@margoengine/gltf/pbr lazy margo: tag resolver": 7582,
     "@margoengine/gltf/pbr-instancing": 3386,
     "@margoengine/gltf/pbr-model": 74034,
     "@margoengine/gltf/physics": 9449,
