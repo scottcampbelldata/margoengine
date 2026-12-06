@@ -410,6 +410,35 @@ formation, speed, turn and zigzag orders through each ship's own autopilot and t
 Test: a fixture fleet query forms a column, turns together and keeps station from orders alone; a torpedo hit on one
 fixture ship floods it, lists it and sinks it through the solvers, with no film code.
 
+## Track (Scott, 2026-12-06: one reusable track generator; no film hand-builds track again)
+
+`@margoengine/vehicles/track` `buildTrack(route, { era, ground })` builds the whole visible railway from the one
+`RailTrack` the rail physics runs (AGENTS.md "One source of truth": the asset records the route's content key, and
+`trackFindings` refuses a track built from another route). Owner: the vehicles package, because the track is a library
+asset built like the kit's (glTF with `margo:` contact intent, COLOR_0 wear masks, LOD groups, `asset.json` with
+`meta` and its imperfection record) and reads the vehicles wear layer and too-clean gate; it depends on
+`@margoengine/physics` already and not on terrain (it takes the ground as a function and gives the corridor band).
+
+- Rails swept along the route's banked frames (curves, grades, cant), rail-head centres on the solver's contact base
+  (`RAIL_GAUGES[gauge] + RAIL_HEAD_OFFSET`), no seam between chunks; jointed (staggered or square, bars and bolts) or
+  welded (weld collars).
+- Sleepers, fastenings (spikes, plates, chairs and keys, clips and pads) and crib per chunk, each sleeper seeded (yaw,
+  offsets, hewn top, rot, cracks, a missing spike now and then); ballast bed, shoulder and slope down to the graded
+  ground (`trackGround`: formation, cut and fill), a skirt buried in it for the `embedded` contact.
+- LODs per 60 m chunk: lod0 full, lod1 plain sleepers and a simple rail, lod2 coarse.
+- Era presets as data (`TRACK_ERAS`), every number `measured`, `typical` (with its source) or `assumed` (with the
+  reason): US narrow gauge 1880s, US standard gauge light rail 1880s, UK 95 lb bullhead 1920s, modern 60E1 CWR on
+  concrete.
+- Checked: `packages/vehicles/tests/track.test.js` (gauge on the canted graded curve, spacing, determinism per seed,
+  repeats, planted defects of every gate code, era provenance) and `tests/track-contacts.test.js` (the engine's contact
+  audit passes for every era at every LOD state, and fails on ground other than the one it was built for).
+- Kit: Codex makes rail profiles per era, sleeper and tie variants, plates, spikes, clips, joint bars and the hero parts
+  (turnouts, crossings, buffer stops) in Blender (brief on the NAS, `codex/2026-12-06_track-kit/brief.md`); until those
+  land the generator draws its own parts from the era numbers.
+- Sources: W. M. Camp, "Notes on Track: Construction and Maintenance", 1903 (https://catalog.hathitrust.org/Record/012296058);
+  ASCE, "Final report of the committee on standard rail sections", 1893; BS 9 bull-headed rails (1905); C. Esveld,
+  "Modern Railway Track", 2001; EN 13674-1:2011; EN 13230-2:2016.
+
 ## Places (item 11; Scott, 2026-12-05: places are part of the train and boat films)
 
 - A place library with metadata and search, like vehicles: kind (mountain valley, gorge, plains, desert, prairie,

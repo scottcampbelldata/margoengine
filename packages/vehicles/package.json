@@ -46,6 +46,10 @@
     "./wear-install": {
       "types": "./dist/wear-install.d.ts",
       "import": "./dist/wear-install.js"
+    },
+    "./track": {
+      "types": "./dist/track.d.ts",
+      "import": "./dist/track.js"
     }
   },
   "files": [

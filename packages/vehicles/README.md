@@ -1,6 +1,6 @@
 # @margoengine/vehicles
 
-Import `margoengine/vehicles/kit`, `margoengine/vehicles/wear` and `margoengine/vehicles/wear-install` from the
+Import `margoengine/vehicles/kit`, `margoengine/vehicles/wear`, `margoengine/vehicles/wear-install` and `margoengine/vehicles/track` from the
 `margoengine` package, or the same entries from this package alone. None is on npm yet: the [Install](../../README.md#install) section lists the two routes that work
 today.
 
@@ -14,6 +14,7 @@ vehicle's body; this package does the rest every class shares, then weathers the
 | `@margoengine/vehicles/rail` | `railBody`, `railSpecOf`, `parseRailSpec`, `solveRhythm`, `RAIL_RIDE` (the rail class generator) |
 | `@margoengine/vehicles/wear` | `solveWear`, `refineForWear`, `deformForWear`, `measureWear`, `wearLayers`, `wearFindings`, `WEAR_PRESETS`, `WEAR_SCANS`, `wearSeed`, `wearRandom` |
 | `@margoengine/vehicles/wear-install` | `installWear`, `polyHavenScans`, `wearScanIds` (the load step that shows the wear) |
+| `@margoengine/vehicles/track` | `buildTrack`, `trackFindings`, `trackGround`, `trackCorridor`, `trackSection`, `TRACK_ERAS`, `TRACK_SCANS` (railway track from the route the rail physics runs) |
 
 `buildVehicle(spec, { body, parts, font?, detail?, signal? })` takes the class body (pieces, sockets, lettering panels,
 wear causes and its physical spec) and:
@@ -283,6 +284,61 @@ const findings = wearFindings([{ id: 'fresh', record: { format: 'margo-wear', ve
 console.log(findings.map((f) => f.code)); // ['wear-clean']
 ```
 
+## Track from a route
+
+`buildTrack(route, { era, id?, seed?, from?, to?, ground?, chunk?, maintenance?, steam? })` builds the visible railway
+along a `RailTrack` of `@margoengine/physics/rail`, the same object the rail solver, the posing, the sound and the
+cameras read, so the picture and the physics never keep two copies of the alignment. It writes a library asset the way
+`buildVehicle` does (`glb`, `asset.json` with `meta` and its `imperfections` record, `files`) and returns what it
+placed (`sleepers`, `joints`, `chunks`, `section`):
+
+- rails: the era's rail section (flat-bottom or bullhead, inclined toward the centre) swept along the route's banked
+  frames, so curves, grades and cant come from the track itself; the rail-head centres stand at `(gauge +
+  RAIL_HEAD_OFFSET) / 2` either side, the wheel contact base the solver uses; chunks share their end vertices, so there
+  is no seam; joints at the era's rail length, square or staggered, with joint bars and bolts, or weld collars on
+  continuous welded rail;
+- sleepers at the era's spacing, each seeded (yaw, offsets, a hewn top, rotted ends, a crack along the top, wear in the
+  masks), and the fastenings on them: cut spikes, tie plates, cast chairs with keys or clips on pads, now and then one
+  missing;
+- the ballast bed, shoulder and side slope down to `ground`, a skirt buried 0.2 m in it, and the crib between the
+  sleepers, with seeded irregularity off the bed;
+- per chunk (default 60 m) three levels `c<i>_lod0` (everything), `c<i>_lod1` (plain sleepers, a simple rail on them,
+  no fastenings) and `c<i>_lod2` (coarse ballast, boxes and bars), for `lodSwitch` of `@margoengine/gltf/scene`;
+- contact intent on every part: the ballast `embedded` in the terrain, crib and sleepers `supported` on the ballast,
+  fastenings on the sleepers, rails on their seats with `margo:surface = rail`, each `margo:collider = mesh`, so the
+  frame check, the wheels' rolling contacts and the collision-ownership check accept it like any library asset.
+
+`trackGround(route, era, natural, { cess = 0.5, sideSlope = 1.5 })` grades the terrain to the era's formation under
+the track and cuts or fills back to `natural` at the side slope; draw the terrain from it and pass it as `ground`, so
+the ballast toe meets the ground that is drawn. `trackCorridor(route, era)` gives the band for
+`@margoengine/terrain/corridor` `corridorBand`. `TRACK_ERAS` holds the presets as data, every number with its kind
+(`measured`, `typical` with a source, `assumed` with the reason): `us-1880-narrow-gauge`, `us-1880-standard-light`,
+`eu-1920-bullhead` and `modern-concrete-cwr`; pass a `TrackEra` of your own for another railway.
+
+`trackFindings(build, route, { window = 50, tolerance = 0.002 })` is the fail-closed gate: `track-route` (built from
+another route, or nothing to check), `track-gauge` (a rail crown off the contact base or the route's banked frame),
+`track-spacing`, `track-repeat` (a sleeper repeating another within `window`), `track-clean` (no seeded variation),
+`track-seam` (chunks whose rails do not meet) and `track-joints` (joints off the rail length). The masks also pass
+`wearFindings`.
+
+```ts
+import { railTrack } from '@margoengine/physics/rail';
+import { buildTrack, trackFindings, trackGround } from '@margoengine/vehicles/track';
+
+const route = railTrack([
+  { centre: [0, 100, 0] },
+  { centre: [60, 100.6, 10], cant: 0.04 },
+  { centre: [110, 101.2, 45], cant: 0.04 },
+  { centre: [140, 101.8, 100] },
+]);
+const natural = (x: number, z: number) => 98 + 0.02 * x + Math.sin(z / 20);
+const ground = trackGround(route, 'us-1880-standard-light', natural); // draw the terrain from this too
+const track = buildTrack(route, { era: 'us-1880-standard-light', ground });
+console.log(trackFindings(track, route)); // []
+console.log(track.sleepers.length, track.joints.length, track.report.triangles);
+// In a page: loadGLTF(engine, URL.createObjectURL(new Blob([track.glb]))), then lodSwitch and the wear install.
+```
+
 ## Limits
 
 - Wear is per vertex: the kit refines LOD0 to 8 cm edges (LOD1 30 cm, LOD2 90 cm), so a mask feature smaller than
@@ -291,6 +347,11 @@ console.log(findings.map((f) => f.code)); // ['wear-clean']
 - The occlusion grid holds up to 2 million cells (5 cm by default); a larger vehicle coarsens it.
 - `refineForWear` grids planar quads (box faces, panels, strips) and halves other triangles across their longest edge
   (Rivara 1984), sharing each midpoint, so it leaves no T-junction; the test caboose's LOD0 is about 236,000 triangles.
+- Track: sleepers, fastenings and crib are merged per chunk with their variation baked into the vertices (no GPU
+  instancing), so contact points are derived on real triangles; a chunk is a few draws. Rail joints are drawn with
+  bars, bolts and a dark seam in the masks, with no gap or dip in the running surface (the physics route has none
+  either). Turnouts, crossings and buffer stops are library parts placed separately, not generated. Gauge widening on
+  tight curves is not modelled.
 - COLOR_0 holds masks, not colour: a viewer without `installWear` shows them as a tint. The four layers read the
   scans' `map`, `normalMap` and `heightMap` only (grime and soot share one scan, fade has no height), 8 textures,
   within `layered()`'s 9, so the scans' roughness maps are not used: each layer's roughness is one number.
@@ -313,4 +374,11 @@ console.log(findings.map((f) => f.code)); // ['wear-clean']
   sources", Proceedings of the Royal Society A 234, 1956. https://doi.org/10.1098/rspa.1956.0011
 - ISO 9223:2012, Corrosion of metals and alloys: corrosivity of atmospheres; ISO 9224:2012, guiding values for the
   corrosivity categories.
+- W. M. Camp, "Notes on Track: Construction and Maintenance", Chicago, 1903. https://catalog.hathitrust.org/Record/012296058
+- ASCE, "Final report of the committee on standard rail sections", Transactions of the ASCE, 1893; sections tabulated at
+  https://kimessteel.com/blog/engineering-6/asce-rail-section-dimensions-data-2
+- British Standards Institution, BS 9, "Bull-headed railway rails", 1905 and revisions.
+- C. Esveld, "Modern Railway Track", 2nd ed., MRT-Productions, 2001, ISBN 90-800324-3-3.
+- EN 13674-1:2011+A1:2017, Railway applications, Track, Rail, Part 1: Vignole railway rails of 46 kg/m and above.
+- EN 13230-2:2016, Railway applications, Track, Concrete sleepers and bearers, Part 2: Prestressed monoblock sleepers.
 - Scans: Poly Haven (CC0), credited in THIRD-PARTY-NOTICES.md.
