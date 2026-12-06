@@ -408,6 +408,15 @@ fixture ship floods it, lists it and sinks it through the solvers, with no film 
   source read (Met Office Beaufort page, the WMO sea state code, Dai 2008; listed in the file header); era lamp years
   and colour temperatures say which are cited and which are typical. Not yet: rail and highway places, the place
   library and search, routes (11b).
+- Status (11b, ship side, places and runs): `@margoengine/scenes/place-route`. A place is a library asset (`asset.json`
+  with `meta.kind` harbour, coast or open-sea, `region`, `era`, `tags`, and `data` the `margo-place` file);
+  `PlaceLibrary` finds places by kind, region, era and tags. `placeRun(schedule, library, legs, {dress})` divides a
+  `Schedule`'s route (read through `@margoengine/physics/schedule`'s public exports) into places by metres or marks;
+  `run.at(time)` gives the vehicle state and the dressed place. The weather is one input for the run, so the wind is
+  one value in every place; fetch and depth blend by smoothstep over `blend` metres (Khronos OpenGL smoothstep), so
+  the sea does not jump at a boundary. Not yet: places named inside the schedule file itself (the schema refuses
+  unknown keys and `film` is never read, so legs are given to `placeRun`), rail and highway places, and engine-laid
+  routes by depth (cuttings, bridges, sea lanes through charted water).
 - Routes laid by the engine: a rail route from survey points or a rough line is laid on the terrain within the era's
   grade and curve limits, with cuttings, embankments, bridges, trestles and tunnels (`RailTrack` structures) and the
   corridor band under it; a sea lane through a harbour or along a coast likewise, with depth from the place's data.

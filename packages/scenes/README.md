@@ -71,6 +71,29 @@ const weather = new WeatherMachine(dressed.weather); // the same wind as dressed
 console.log(dressed.beaufort.name, dressed.seaStateCode.name, dressed.dayPart, dressed.era.lighting.kind, weather.state.wind === dressed.wind.speed); // gale rough twilight incandescent true
 ```
 
+## Places in a library and routes through them: `@margoengine/scenes/place-route`
+
+A place is stored like a library asset: an `asset.json` manifest whose `meta.kind` is the place kind (`harbour`, `coast`, `open-sea`) with `region`, `era` and `tags`, and whose `data` is the place's `margo-place` file (`parsePlaceData`: location, fetch, depth and what each era built). `PlaceLibrary.from(pairs)` or `PlaceLibrary.load(folders)` holds them and `find({kind, region, era, tags})` searches. `placeRun(schedule, library, legs, {dress})` divides a `Schedule`'s route (`@margoengine/physics/schedule`) into places by metres or by the schedule's marks; `run.at(time)` gives the vehicle's one state and the place dressed around it. The weather is one input for the whole run, so the wind is the same value in every place and across every boundary; the fetch and depth blend over `blend` metres (default 200) with a smoothstep, so the sea changes smoothly from a harbour to open water; the sun and moon follow the run's clock. Unknown places, marks and eras, legs out of order, and a first leg that does not start at 0 are refused.
+
+```ts
+import {PlaceLibrary, placeRun} from 'margoengine/scenes/place-route';
+import {readSchedule, seaLane} from 'margoengine/physics/schedule';
+
+const place = (id: string, kind: string, extra: object) => ({format: 'margo-place', version: 1, id, kind, location: {latitude: 47.3, longitude: -4.5}, eras: {1910: {year: 1910, built: [id]}}, ...extra});
+const manifest = (id: string, kind: string, tags: string[]) => ({format: 'margo-asset', version: 1, id, parts: [`${id}.margo`], data: 'place.json', meta: {kind, region: 'Brittany', era: [1850, 1950], tags}});
+const library = PlaceLibrary.from([
+  {manifest: manifest('quay', 'harbour', ['stone']), place: place('quay', 'harbour', {fetch: 3000, depth: 8})},
+  {manifest: manifest('offing', 'open-sea', ['deep']), place: place('offing', 'open-sea', {depth: 3000})},
+]);
+const schedule = readSchedule(
+  {format: 'margo-schedule', version: 1, reference: 'midship', marks: {breakwater: {at: 1500}}, entries: [{start: {time: 0, at: 0, speed: 0}}, {depart: {speed: 6, at: 2}}]},
+  seaLane({waypoints: [[0, 0], [6000, 0]]}),
+);
+const run = placeRun(schedule, library, [{place: 'quay', from: 0}, {place: 'offing', from: {mark: 'breakwater'}}], {dress: {era: '1910', season: 'autumn', weather: 8, time: 'dusk'}});
+const harbour = run.at(30), sea = run.at(800);
+console.log(library.find({kind: 'harbour'}).length, harbour.place, sea.place, harbour.dressed.wind.speed === sea.dressed.wind.speed, sea.dressed.sea.significantHeight > harbour.dressed.sea.significantHeight); // 1 quay offing true true
+```
+
 ## Dune coast: `@margoengine/scenes/dune-coast`
 
 A winter barrier-island coast. The defaults are Kill Devil Hills, North Carolina, on 17 December 1903 at 10:35, the

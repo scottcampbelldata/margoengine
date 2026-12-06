@@ -5019,6 +5019,10 @@
       "types": "./dist/scenes/place.d.ts",
       "import": "./dist/scenes/place.js"
     },
+    "./scenes/place-route": {
+      "types": "./dist/scenes/place-route.d.ts",
+      "import": "./dist/scenes/place-route.js"
+    },
     "./scenes/shot-settings": {
       "types": "./dist/scenes/shot-settings.d.ts",
       "import": "./dist/scenes/shot-settings.js"

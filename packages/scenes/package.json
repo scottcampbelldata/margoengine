@@ -73,6 +73,10 @@
       "types": "./dist/place.d.ts",
       "import": "./dist/place.js"
     },
+    "./place-route": {
+      "types": "./dist/place-route.d.ts",
+      "import": "./dist/place-route.js"
+    },
     "./shot-settings": {
       "types": "./dist/shot-settings.d.ts",
       "import": "./dist/shot-settings.js"
