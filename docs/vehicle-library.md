@@ -136,7 +136,7 @@ the track or schedule internals, films do not import the run maths, and a patter
 | (b1) scheduled `RailSolver` (`schedule`), coded findings (`rail-adhesion`, `rail-traction`, `rail-brake`, `rail-coupler-tension`, `rail-coupler-compression`), coupler types with standard limits, `loadRailBake` per-run bake | done |
 | (b2) general running gear: any number of bogies and axles, per-axle drive and brake, coupled drivers (side rods), gauge presets, rack drive, articulated units; library specs fail closed on a missing value (`RAIL_EXAMPLE_CAR` for tests and examples) | done |
 | (c1) `RailConsist` poses from the solver's bake (`new RailConsist({ bake })`): bodies, bogies and wheelsets from each car's solved state, geometry from its spec, no procedural `VehicleRide` | done |
-| (c2) Last Train on the API: its consist as cited `RailCarSpec`s, its timetable as JSON, `CHAINAGE_RUNS`/`frontChainage` deleted, the sound's crossings, walks, doors and squeal on the API (KB-SOUND-ONESOURCE1), the `run` and `ride` mode of `RailConsist` removed | next: needs a cited physical spec for the film's locomotive and carriages (fail-closed specs refuse made-up masses, suspension and torques) |
+| (c2) Last Train on the API: its consist as cited `RailCarSpec`s, its timetable as JSON, `CHAINAGE_RUNS`/`frontChainage` deleted, the sound's crossings, walks, doors and squeal on the API (KB-SOUND-ONESOURCE1), the `run` and `ride` mode of `RailConsist` removed | in progress: bake key by track content done (2f3371acc8); cited spec written (`rail-spec.json` beside the train's consist.json, format below); blocked on the values no published source gives (listed in its `missing`); then the bake job and disk cache, the timetable JSON and the sound |
 | (d) `check:merge` gate and pattern scan | todo |
 
 ### What the rail system must cover (Scott, 2026-12-05: Orient Express, Old West, the Rockies), as data with tests
@@ -173,6 +173,14 @@ asset untouched:
 - The physical spec travels with the asset, from its cited period source: mass and axle loads, wheel diameters and
   wheelbases, tractive effort and power curve, brake force, adhesion, coupler slack and limits, bogie and suspension
   data, and the item 3 joints. `loadTrain` reads it; a missing value fails closed by name, never defaulted.
+  Proposed spec file (2026-12-05), `rail-spec.json` beside the asset's `consist.json`:
+  `{ "format": "margo-rail-spec", "version": 1, "railway", "fictional", "statement", "gauge", "sources": { id: { title, publisher, url, read } }, "vehicles": { node: { "modelledOn", "values": { name: { value, unit, source, note? } or { value, unit, derived, from } }, "missing": [names] } } }`.
+  Every value names a source id (or a derivation from sourced values); a value no source gives is listed in
+  `missing`, and the reader refuses a vehicle whose `missing` holds a value the solver needs. A fictional vehicle
+  says so in `fictional` and `statement` and names the real class each figure comes from in `modelledOn`. Last
+  Train's spec (the fictional Sorvetta-Bahn, modelled on the Rhaetian Railway Ge 4/4 I and the RhB heavy steel stock
+  of 1929-32) is the first; its asset differs from the classes in length over buffers, bogie spacing and wheel size,
+  recorded in each value's `note`.
 - Consist by query, no code:
   `[{ "find": { "kind": "locomotive", "power": "steam", "era": [1935, 1945], "region": "US" }, "count": 2 }, { "kind": "coach", "count": 7 }, "sleeper", "dining", "caboose"]`,
   each entry with an optional skin. `loadTrain` resolves it, joins couplers (failing closed on incompatible coupler
