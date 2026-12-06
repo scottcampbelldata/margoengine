@@ -5355,6 +5355,38 @@ The check covers the law change, the refit, and what they touched.
 - Sedan's largest secondary is 27 m, nearer the measured 40 to 60 m than point-source scaling's 22.
 - The old 33 m/s rim-spall comparison is removed, with its reason stated: the launch now tapers to zero at the rim.
 
+## Pass 36, 2026-12-05 (`main` at 62c0e1614)
+
+### FIRE-04 explosive blast loading, return check on its new parts (`@margoengine/physics/explosive`, commits e027489c3, bddb5387d, f44ed1bff, 7c3cb4fcd, cd8ab9c3e, c474edbad, 7c6912957 and 62c0e1614), owner Claude: REOPENED on two items
+
+Only the parts added since pass 29 were checked, with their tests and direct consumers. The list is complete.
+
+**Checked.**
+- Every `tests/explosive*.test.js` and `tests/coupling/explosive*.test.js` file, with `coupling/breach-blast`: 129 tests, 129 pass.
+- `tests/coupling/structure.test.js` and `structure-enclosure.test.js`, the structure that publishes faces, rooms and openings: 17 pass, in 6.7 minutes.
+- All on packages built from 62c0e1614. The `math` package's build here was missing `registry.js` and needed its own build first; with it stale, six coupling files fail to load, which is a stale-build artefact, not a test failure.
+
+**The new parts, done.**
+- **Fine-rate stepping (e027489c3).** From a 60th of a second before a wave reaches what it loads until its phases pass, the blast asks for the rate that resolves the shortest positive phase into eight steps, so a wall takes its load as it arrives. The total impulse is unchanged, and the face loads' impulse word is the total so far.
+- **Normal incidence (bddb5387d).** The weak shock is found by its normal Mach number, so a face a hair off square no longer takes up to 70 times its reflected load. It has a regression test, and ordinary angles are unchanged to ten digits.
+- **Faces riding their bodies (f44ed1bff, `FACE_LAYOUT` 2).** Faces are published in the body's frame and placed from the live pose at every step. A sliding wall takes no spin, and a layout-1 field is refused with a coded error.
+- **Sealed fronts (7c3cb4fcd, `unrelieved`).** A face square on takes Kingery and Bulmash's charted reflected impulse (TP 20 Table 2-8) within 2%, and a free wall takes less.
+- **Shock through openings and the aperture law (c474edbad, 7c6912957).**
+  - Quasi-one-dimensional shock theory at an abrupt area change (Rudinger 1960; Salas 1991; Kickliter et al. 2025), with image sources for a room's echoes (Allen and Berkley 1979).
+  - Held out on Sochet, Gault and Hakenholz (2019), nothing fitted. On the eight east-wall gauges UFC 3-340-02 2-15.4.4 covers, the model's RMS log error is a factor of 1.68 against UFC's 2.16, its spread 1.59 against 2.11, and its worst gauge 2.02 against 3.02.
+- **Hudson's clearing over both phases (62c0e1614).** Held out on Tyas et al.'s finite target (Rigby's thesis, Table 3.4), nothing fitted: 4 to 10% over the measured cleared impulse at all eight gauges, where UFC's clearing is 18 to 49% over.
+
+**The judgements asked.**
+- **The criterion change on the openings.** The comparison with UFC was first judged by the geometric mean and every gauge, by which the model loses: mean 0.79 against UFC's 0.83, and 6 of 8 gauges won. It was then judged by RMS log error, spread and worst gauge, by which it wins. The audit records that the criterion changed after the run and why. RMS log error, taking bias and scatter together, is the usual measure of accuracy and fits the pass rule's word "accurate". The change is disclosed with both sets of figures, so I judge it honest. A criterion picked after the result is still weak practice: the queue's pass rule should name RMS log error as the measure of accuracy for every row, so no row chooses it after seeing its numbers.
+- **The rewritten tests (62c0e1614).** Each change follows the physics; none is a loosening.
+  - **Heavy box.** Its momentum was held to 1e−3 of the net impulse. With Hudson's relief, the front's push and the back's nearly cancel at Z 16, as Rigby measured a whole wall's net turning negative near Z 15, so a tolerance relative to a near-zero difference is ill-posed. It is now 1e−3 of the larger face's impulse, the right scale for a bookkeeping check on two nearly equal terms.
+  - **Light box.** It moved from 20 m to 10 m because at 20 m the net is too small to tell the impulse delivered once from twice, which is what the test exists to tell.
+  - **The two clearing unit tests.** They follow the new law: Hudson's acoustic relief settles to the incident pressure, where UFC's settled to the stagnation pressure. The wide face's both-phase tolerance (2e−3) is the rarefaction reaching about 3% of a 100 km face in 10 s. The law itself is held out on the measured cleared impulses above.
+
+**To do before it can be VERIFIED:**
+1. **Twelve held-out gauges are unbounded.** Of Sochet et al.'s twenty receiving-room gauges, the twelve on the floor have no published comparator: UFC 2-15.4.4 covers walls with W/H near 2, and the floor stands at 0.47. The test only reports them. With no published model, the bar is the measurement. Hold those gauges within the scatter Sochet et al. state for their repeat shots, or bring the case to the lane manager for a ruling.
+2. **The room fill has no measured validation.** The fill through the openings is checked against UFC's worked Example 2A-12, which compares a method with a method, and the commit records that no open measured data set of a room filling from outside was found. That is the work queue's exception, a case no published measurement makes possible, which goes to the lane manager for Scott. Until ruled, it stands open.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
