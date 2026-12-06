@@ -8,6 +8,12 @@ the track on it; `trackFindings` must return nothing before anything draws. The 
 `@margoengine/gltf/pbr`, `installWear` shows each material's scanned base (CC0 Poly Haven scans, `TRACK_SCANS`) with
 its wear masks over it, `lodSwitch` switches its levels and `bindGLTFCollisionSurfaces` gives it collision.
 
+Its sleepers are the track kit's library parts (asset library `track/kit/sleeper/<id>/`, installed by the
+track-kit jobs; `?kit=` names another root, `?kit=none` keeps the generated sleepers): `buildTrack` picks one per
+sleeper by its seeded state and `placeTrackKit` draws them as instances. The ground is the graded terrain under a dry
+soil scan (`brown_mud_dry`) with `GrassScatter` grass up to the ballast toe (`trackCorridor` as a kept-clear path),
+lit by the sky's sun and environment with `Shadows`, `GTAO`, an AgX `Tonemap` and `SMAA`, at 4x MSAA.
+
 The camera reads the route: rail level running ahead, three-quarter beside the line, then wide (`?seconds=`, default 12).
 
 The scans live in the asset library, never in git. Fetch them once on the machine whose library the page server serves,
