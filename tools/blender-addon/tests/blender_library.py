@@ -169,6 +169,108 @@ def covered_spread(path, name=None):
     return lum.std() / lum.mean(), obj
 
 
+def stage_fit(obj, stage):
+    """KB-ADDON-DELIGHT1 evidence: bakes `obj`'s object-space normals now and prints how well the order-2 SH of those
+    normals explain the colour map's covered luminance (r2), the fitted light's ratio, and how many covered texels got
+    a unit normal or kept the image's black fill (never written by the bake)."""
+    mat = obj.data.materials[0]
+    node = cleanup.base_image(mat)
+    w, h = node.image.size
+    image = bpy.data.images.new("margo-diag-normals", w, h, float_buffer=True)
+    image.colorspace_settings.name = "Non-Color"
+    bake_node = mat.node_tree.nodes.new("ShaderNodeTexImage")
+    bake_node.image = image
+    mat.node_tree.nodes.active = bake_node
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 1
+    cleanup.activate(obj)
+    bpy.ops.object.bake(type="NORMAL", normal_space="OBJECT", margin=0)
+    obj.data.calc_loop_triangles()
+    uv = np.empty(len(obj.data.loops) * 2)
+    obj.data.uv_layers.active.data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 2)
+    mask = grade.uv_coverage([[uv[i] for i in t.loops] for t in obj.data.loop_triangles], w, h)
+    px = np.empty(w * h * 4, dtype=np.float32)
+    node.image.pixels.foreach_get(px)
+    raw = np.empty(w * h * 4, dtype=np.float32)
+    image.pixels.foreach_get(raw)
+    raw = raw.reshape(-1, 4)[mask, :3]
+    n = raw * 2 - 1
+    length = np.linalg.norm(n, axis=1)
+    unit_share = float(np.mean(np.abs(length - 1) < 0.05))
+    default_share = float(np.mean(np.all(raw == 0, axis=1)))
+    n = n / np.maximum(length, 1e-9)[:, None]
+    lum = grade.to_linear(px.reshape(-1, 4)[mask, :3]) @ grade.LUMA
+    basis = grade.sh9(n)
+    coef, *_ = np.linalg.lstsq(basis, lum, rcond=None)
+    fit = basis @ coef
+    r2 = 1 - ((lum - fit) ** 2).sum() / max(((lum - lum.mean()) ** 2).sum(), 1e-30)
+    shade = np.maximum(fit / fit.mean(), 0.25)
+    print(f"DELIGHT stage={stage} r2={r2:.3f} ratio={shade.max() / shade.min():.2f} covered={int(mask.sum())} "
+          f"uv_layers={[l.name for l in obj.data.uv_layers]} active={obj.data.uv_layers.active.name} "
+          f"render={next((l.name for l in obj.data.uv_layers if l.active_render), None)} "
+          f"smooth_share={np.mean([p.use_smooth for p in obj.data.polygons]):.3f}")
+    print(f"DELIGHT normals stage={stage} unit_share={unit_share:.3f} default_share={default_share:.3f}")
+    mat.node_tree.nodes.remove(bake_node)
+    bpy.data.images.remove(image)
+
+
+def diagnose_delight(source, folder):
+    """Runs cleanup.clean's steps one at a time on `source`, fitting after each (stage_fit), then checks the delit map's
+    pixels at write, after packing and after the glTF round trip (`DELIGHT pixels`)."""
+    log, item = [], {"id": "diag", "height": 2.4, "forward": "+x", "triangles": 6000}
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    cleanup.import_file(Path(source))
+    obj = cleanup.one_mesh(log)
+    stage_fit(obj, "import")
+    cleanup.clean_properties(obj)
+    cleanup.tidy(obj, log)
+    stage_fit(obj, "tidy")
+    cleanup.scale_and_face(obj, item, log)
+    stage_fit(obj, "transform")
+    cleanup.budget(obj, item["triangles"], log)
+    stage_fit(obj, "decimate")
+    cleanup.uvs(obj, log)
+    cleanup.materials(obj, item["id"], log)
+    stage_fit(obj, "materials")
+    captured = {}
+    real = cleanup.grade.remove_baked_light
+
+    def capture(px, n, mask):
+        out, strength = real(px, n, mask)
+        captured.update(out=np.array(out).reshape(-1, 4), mask=np.asarray(mask, dtype=bool).ravel())
+        return out, strength
+
+    cleanup.grade.remove_baked_light = capture
+    try:
+        cleanup.remove_baked_light(obj, log)
+    finally:
+        cleanup.grade.remove_baked_light = real
+    print("DELIGHT log: " + "; ".join(log))
+    stage_fit(obj, "delit")
+    want, mask = captured["out"], captured["mask"]
+    node = cleanup.base_image(obj.data.materials[0])
+
+    def report(where, image):
+        got = np.empty(len(want) * 4, dtype=np.float32)
+        image.pixels.foreach_get(got)
+        err = np.abs(got.reshape(-1, 4)[:, :3] - want[:, :3])
+        print(f"DELIGHT pixels at={where} image={image.name} size={tuple(image.size)} float={image.is_float} "
+              f"colorspace={image.colorspace_settings.name} covered_max_error={err[mask].max():.4f} "
+              f"boundary_max_error={err[~mask].max() if (~mask).any() else 0:.4f}")
+
+    report("write", node.image)
+    node.image.reload()
+    report("pack", node.image)
+    path = Path(folder) / "diag.glb"
+    bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", export_apply=True)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=str(path))
+    obj = next(o for o in bpy.data.objects if o.type == "MESH")
+    report("gltf", cleanup.base_image(obj.data.materials[0]).image)
+
+
 def check_cleanup():
     src = work / "src"
     src.mkdir()
@@ -176,7 +278,8 @@ def check_cleanup():
     staging.mkdir()
     source = source_model(src / "lamp-post.glb")
     before, _ = covered_spread(source)
-    item = {"file": str(source), "id": "lamp-post", "height": 2.4, "forward": "+x", "bakedLight": True, "triangles": 6000,
+    diagnose_delight(source, src)
+    item ={"file": str(source), "id": "lamp-post", "height": 2.4, "forward": "+x", "bakedLight": True, "triangles": 6000,
             "source": {"title": "Lamp post", "author": "Margo tests", "url": "https://margoengine.com", "licence": "CC0-1.0"}}
     cleanup.clean(item, str(staging))
     out = staging / "lamp-post"
