@@ -68,6 +68,11 @@ export interface DebrisPuffTarget {
     remove(cloud: object): boolean;
 }
 
+export interface SpoilHeapAt {
+    readonly center: readonly [number, number];
+    readonly volume: number;
+}
+
 export interface SpoilScatterOptions {
     readonly height?: (x: number, z: number) => number;
     readonly breakup?: number;
@@ -75,11 +80,16 @@ export interface SpoilScatterOptions {
     readonly meshSize?: number;
     readonly colors?: readonly (readonly [number, number, number, number])[];
     readonly color?: (x: number, z: number) => readonly number[];
+    readonly sources?: readonly {
+        readonly color: readonly number[];
+        readonly share: number;
+    }[];
     readonly tone?: number;
     readonly seed?: number;
     readonly camera?: readonly [number, number, number];
     readonly repose?: number;
     readonly clear?: number;
+    readonly shatter?: SpoilShatter;
 }
 
 export interface SpoilScatterResult {
@@ -100,5 +110,13 @@ export interface SpoilScatterSource {
     readonly launch?: ArrayLike<number>;
 }
 
+export interface SpoilShatter {
+    readonly shatters: (size: number, speed: number) => boolean;
+    readonly gravity?: number;
+    readonly least?: number;
+}
+
 export function drawSpoil(target: DebrisInstanceTarget, source: SpoilScatterSource, options?: SpoilScatterOptions): SpoilScatterResult;
+
+export function spoilHeaps(source: SpoilScatterSource, shatter: SpoilShatter, seed?: number): SpoilHeapAt[];
 ```

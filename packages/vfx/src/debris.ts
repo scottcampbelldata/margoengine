@@ -499,6 +499,13 @@ export interface SpoilScatterOptions {
    * the cell's centre): the clods are the ground they were thrown from. Given, it replaces `colors`.
    */
   readonly color?: (x: number, z: number) => readonly number[];
+  /**
+   * The ground the clods came from, each a linear RGB colour and its share (any positive weights), such as the beds a
+   * crater cut through by the volume dug from each (`strataShares` of @margoengine/terrain/ground-change): every clod
+   * takes one of them by a hash, in proportion to its share, so the spoil shows each bed's clods. Given, it replaces
+   * `color` and `colors`.
+   */
+  readonly sources?: readonly { readonly color: readonly number[]; readonly share: number }[];
   /** How much each clod's brightness varies about its colour, 0 to 1 (default 0.15). */
   readonly tone?: number;
   /** The layout seed, a whole number (default 1). */
@@ -523,6 +530,139 @@ export interface SpoilScatterOptions {
    * camera stands on is clear, as a crew stands where it can, and no clod fills the lens.
    */
   readonly clear?: number;
+  /**
+   * Which fragments land shattered, as heaps of their debris rather than clods (`spoilHeaps` gives the heaps): those
+   * are not drawn. Left out, every fragment is drawn as clods.
+   */
+  readonly shatter?: SpoilShatter;
+}
+
+/**
+ * Which of a spoil field's fragments land shattered: as a heap of their debris (`spoilHeaps`), not as the clods
+ * `drawSpoil` draws. Each cell and size bin is judged by its fragments' mean size and their strike speed, sqrt(g d)
+ * for the range d from where the cell's spoil left the ground (the field's `launch`) at 45 degrees; a cell with no
+ * launch point lands whole.
+ */
+export interface SpoilShatter {
+  /**
+   * Whether a fragment `size` m across striking at `speed` m/s lands as a heap, such as
+   * `(size, speed) => largestRemnant(size, speed) < 0.125` (@margoengine/physics/crater: its largest piece smaller
+   * than the eighth `drawSpoil`'s halved clods stand for).
+   */
+  readonly shatters: (size: number, speed: number) => boolean;
+  /** Gravity, m/s^2, above 0. Default 9.80665. */
+  readonly gravity?: number;
+  /**
+   * The smallest heap, m^3: shattered fragments of less (by their mean size) stay clods, the size of their debris.
+   * Default 1.
+   */
+  readonly least?: number;
+}
+
+/** A heap of shattered spoil (`spoilHeaps`): where it lies and its volume, for `GroundChange`'s heaps event. */
+export interface SpoilHeapAt {
+  readonly center: readonly [number, number];
+  readonly volume: number;
+}
+
+/** Per cell and bin (at i * bins + k), 1 where the field's fragments land as heaps under `shatter`. */
+function shattered(source: SpoilScatterSource, shatter: SpoilShatter | undefined): Uint8Array {
+  const bins = source.sizes.length - 1,
+    cells = source.columns * source.rows,
+    out = new Uint8Array(cells * bins);
+  if (!shatter) return out;
+  const g = shatter.gravity ?? 9.80665,
+    least = shatter.least ?? 1;
+  if (typeof shatter.shatters !== 'function' || !(g > 0 && Number.isFinite(g)) || !(least >= 0 && Number.isFinite(least)))
+    throw new RangeError('drawSpoil: shatter needs a shatters function, a gravity above 0 and a least volume of 0 or more.');
+  for (let i = 0; i < cells; i++) {
+    const lx = source.launch?.[2 * i],
+      lz = source.launch?.[2 * i + 1];
+    if (!Number.isFinite(lx) || !Number.isFinite(lz)) continue;
+    const c = i % source.columns,
+      r = (i - c) / source.columns,
+      range = Math.hypot(source.origin[0] + (c + 0.5) * source.cell - lx!, source.origin[1] + (r + 0.5) * source.cell - lz!),
+      speed = Math.sqrt(g * range);
+    for (let k = 0; k < bins; k++) {
+      if (!(source.counts[i * bins + k]! > 0)) continue;
+      const size = Math.sqrt(source.sizes[k]! * source.sizes[k + 1]!);
+      if ((Math.PI / 6) * size * size * size >= least && shatter.shatters(size, speed)) out[i * bins + k] = 1;
+    }
+  }
+  return out;
+}
+
+/**
+ * About a cell's centre with a tent two cells wide, mirrored back from a neighbour holding no spoil: the offset [u, v]
+ * in cells from the cell's minimum corner.
+ */
+function tent(
+  holds: (c: number, r: number) => boolean,
+  c: number,
+  r: number,
+  h: number,
+): [number, number] {
+  let u = hash(h * 5 + 1) + hash(Math.imul(h, 0x27d4eb2d) + 11) - 0.5,
+    v = hash(h * 5 + 2) + hash(Math.imul(h, 0x27d4eb2d) + 13) - 0.5;
+  if (!holds(c + Math.floor(u), r + Math.floor(v))) {
+    if (!holds(c + Math.floor(u), r)) u = u < 0 ? -u : u > 1 ? 2 - u : u;
+    if (!holds(c, r + Math.floor(v))) v = v < 0 ? -v : v > 1 ? 2 - v : v;
+    if (!holds(c + Math.floor(u), r + Math.floor(v))) {
+      u = u < 0 ? -u : u > 1 ? 2 - u : u;
+      v = v < 0 ? -v : v > 1 ? 2 - v : v;
+    }
+  }
+  return [u, v];
+}
+
+/** Whether each cell of a spoil field holds any fragment. */
+function heldCells(source: SpoilScatterSource): (c: number, r: number) => boolean {
+  const bins = source.sizes.length - 1,
+    cells = source.columns * source.rows,
+    held = new Uint8Array(cells);
+  for (let i = 0; i < cells; i++)
+    for (let k = 0; k < bins; k++)
+      if (source.counts[i * bins + k]! > 0) {
+        held[i] = 1;
+        break;
+      }
+  return (c, r) => c >= 0 && c < source.columns && r >= 0 && r < source.rows && held[c + r * source.columns] === 1;
+}
+
+/**
+ * The heaps a crater's shattered spoil lies in (`shatter`, as `drawSpoil` takes it): each fragment the field lands in a
+ * cell and bin that shatters, at a size even in its logarithm across the bin and a place about the cell's centre with
+ * the clods' tent, its volume pi l^3 / 6. Give them to `GroundChange` as a heaps event (@margoengine/terrain) and the
+ * same `shatter` to `drawSpoil`, which then leaves them out. Deterministic in its seed.
+ * @throws RangeError for a source of the wrong shape or a `shatter` out of range.
+ */
+export function spoilHeaps(source: SpoilScatterSource, shatter: SpoilShatter, seed = 1): SpoilHeapAt[] {
+  const bins = source.sizes.length - 1,
+    cells = source.columns * source.rows;
+  if (!(bins >= 1 && source.counts.length === cells * bins && source.cell > 0))
+    throw new RangeError('spoilHeaps: pass a spoil field of counts per cell and bin (ejectaSpoil of @margoengine/physics/crater).');
+  const heaped = shattered(source, shatter),
+    holds = heldCells(source),
+    out: SpoilHeapAt[] = [];
+  for (let i = 0; i < cells; i++)
+    for (let k = 0; k < bins; k++) {
+      if (!heaped[i * bins + k]) continue;
+      const c = i % source.columns,
+        r = (i - c) / source.columns,
+        // Salted apart from the clods' draws, rounded by a hash so the expected number holds over the field.
+        key = (Math.imul(i, 64) + k) ^ Math.imul(seed ^ 0x5bd1e995, 0x9e3779b9),
+        count = Math.floor(source.counts[i * bins + k]! + hash(key));
+      for (let j = 0; j < count; j++) {
+        const h = Math.imul(key, 0x85ebca6b) + j,
+          size = source.sizes[k]! * (source.sizes[k + 1]! / source.sizes[k]!) ** hash(h * 5 + 3),
+          [u, v] = tent(holds, c, r, h);
+        out.push({
+          center: [source.origin[0] + (c + u) * source.cell, source.origin[1] + (r + v) * source.cell],
+          volume: (Math.PI / 6) * size * size * size,
+        });
+      }
+    }
+  return out;
 }
 
 /**
@@ -582,6 +722,18 @@ export function drawSpoil(
     throw new RangeError(
       'drawSpoil: pass a spoil field of counts per cell and bin (ejectaSpoil of @margoengine/physics/crater).',
     );
+  const sources = options.sources;
+  let sourceTotal = 0;
+  if (sources !== undefined) {
+    if (!Array.isArray(sources) || !sources.length)
+      throw new RangeError('drawSpoil: sources is one { color, share } or more; pass them or leave it out.');
+    for (const src of sources) {
+      if (!(src && src.share >= 0 && Number.isFinite(src.share) && src.color?.length >= 3 && [0, 1, 2].every((j) => Number.isFinite(src.color[j]))))
+        throw new RangeError('drawSpoil: each source is a { color: [r, g, b], share: 0 or more }; pass them so.');
+      sourceTotal += src.share;
+    }
+    if (!(sourceTotal > 0)) throw new RangeError('drawSpoil: the sources share nothing; give one a share above 0.');
+  }
   const camera = options.camera;
   if (camera && !(camera.length === 3 && camera.every(Number.isFinite)))
     throw new RangeError('drawSpoil: camera is a finite [x, y, z]; pass one or leave it out.');
@@ -591,6 +743,8 @@ export function drawSpoil(
   const clear = options.clear ?? 0;
   if (!(clear >= 0 && Number.isFinite(clear)))
     throw new RangeError('drawSpoil: clear is a radius of 0 or more m about the camera; pass one or leave it out.');
+  // Fragments that land as heaps (`shatter`, `spoilHeaps`) are not drawn.
+  const heaped = shattered(source, options.shatter);
   const steepest = repose === undefined ? Infinity : Math.tan(repose),
     // Where a clod placed at (x, z) comes to rest: down the ground's slope in metre steps while it is steeper than repose.
     rest = (x: number, z: number): [number, number] => {
@@ -624,7 +778,7 @@ export function drawSpoil(
   let wanted = 0;
   for (let i = 0; i < cells; i++) {
     let any = 0;
-    for (let k = 0; k < bins; k++) any += source.counts[i * bins + k]!;
+    for (let k = 0; k < bins; k++) if (!heaped[i * bins + k]) any += source.counts[i * bins + k]!;
     if (!(any > 0)) continue;
     wanted += any * pieces;
     const c = i % source.columns,
@@ -644,7 +798,7 @@ export function drawSpoil(
       const i = filled[f]!,
         d = quarters[f]!;
       for (let k = 0; k < bins; k++) {
-        const n = source.counts[i * bins + k]!;
+        const n = heaped[i * bins + k] ? 0 : source.counts[i * bins + k]!;
         if (n > 0)
           total +=
             n *
@@ -671,15 +825,7 @@ export function drawSpoil(
   const matrix = new Float32Array(16),
     tint = [0, 0, 0, 1],
     // Whether a cell holds any spoil (none past the field).
-    held = new Uint8Array(cells);
-  for (let i = 0; i < cells; i++)
-    for (let k = 0; k < bins; k++)
-      if (source.counts[i * bins + k]! > 0) {
-        held[i] = 1;
-        break;
-      }
-  const holds = (c: number, r: number) =>
-    c >= 0 && c < source.columns && r >= 0 && r < source.rows && held[c + r * source.columns] === 1;
+    holds = heldCells(source);
   let n = 0,
     smallest = Number.POSITIVE_INFINITY;
   for (let i = 0; i < cells && n < target.capacity; i++) {
@@ -703,10 +849,13 @@ export function drawSpoil(
       lz = source.launch?.[2 * i + 1];
     let ground: readonly number[] | null = null;
     for (let k = bins - 1; k >= 0 && n < target.capacity; k--) {
+      if (heaped[i * bins + k]) continue;
       const share = above(k, floor),
         expected = source.counts[i * bins + k]! * pieces * share;
       if (!(expected > 0)) continue;
-      ground ??= color
+      ground ??= sources
+        ? null
+        : color
         ? color(
             Number.isFinite(lx) ? lx! : x0 + 0.5 * source.cell,
             Number.isFinite(lz) ? lz! : z0 + 0.5 * source.cell,
@@ -723,18 +872,9 @@ export function drawSpoil(
         // landings over the cell, their density continuous across it, so each cell's clods blend into its
         // neighbours' and a cell holding three times its neighbour's draws no edge where they meet. A neighbour
         // holding none (a steep wall the spoil slid off, or past the field) takes none: the clod is mirrored back.
-        const h = Math.imul(key, 0x85ebca6b) + j;
-        let u = hash(h * 5 + 1) + hash(Math.imul(h, 0x27d4eb2d) + 11) - 0.5,
-          v = hash(h * 5 + 2) + hash(Math.imul(h, 0x27d4eb2d) + 13) - 0.5;
-        if (!holds(c + Math.floor(u), r + Math.floor(v))) {
-          if (!holds(c + Math.floor(u), r)) u = u < 0 ? -u : u > 1 ? 2 - u : u;
-          if (!holds(c, r + Math.floor(v))) v = v < 0 ? -v : v > 1 ? 2 - v : v;
-          if (!holds(c + Math.floor(u), r + Math.floor(v))) {
-            u = u < 0 ? -u : u > 1 ? 2 - u : u;
-            v = v < 0 ? -v : v > 1 ? 2 - v : v;
-          }
-        }
-        const size = low * (high / low) ** hash(h * 5 + 3);
+        const h = Math.imul(key, 0x85ebca6b) + j,
+          size = low * (high / low) ** hash(h * 5 + 3);
+        const [u, v] = tent(holds, c, r, h);
         let [x, z] = rest(x0 + u * source.cell, z0 + v * source.cell);
         // Out of the camera's standing ground: its edge at the clear radius, along the line from the camera.
         if (camera && clear > 0) {
@@ -765,7 +905,21 @@ export function drawSpoil(
         matrix[14] = z;
         matrix[15] = 1;
         target.setMatrixAt(n, matrix);
-        if (ground) {
+        if (sources) {
+          // One of the sources by its share, picked by the clod's own hash.
+          let pick = hash(h * 5 + 7) * sourceTotal,
+            from = sources[sources.length - 1]!;
+          for (const src of sources)
+            if ((pick -= src.share) < 0) {
+              from = src;
+              break;
+            }
+          const shade = 1 + tone * (2 * hash(h * 5 + 5) - 1);
+          tint[0] = from.color[0]! * shade;
+          tint[1] = from.color[1]! * shade;
+          tint[2] = from.color[2]! * shade;
+          target.setColorAt?.(n, tint);
+        } else if (ground) {
           const shade = 1 + tone * (2 * hash(h * 5 + 5) - 1);
           tint[0] = ground[0]! * shade;
           tint[1] = ground[1]! * shade;
@@ -789,7 +943,7 @@ export function drawSpoil(
       cut = detail * distance(source.origin[0] + (c + 0.5) * source.cell, source.origin[1] + (r + 0.5) * source.cell);
     let projected = 0;
     for (let k = 0; k < bins; k++) {
-      const n0 = source.counts[i * bins + k]!,
+      const n0 = heaped[i * bins + k] ? 0 : source.counts[i * bins + k]!,
         a = breakup * source.sizes[k]!,
         top = Math.min(breakup * source.sizes[k + 1]!, cut);
       if (!(n0 > 0) || !(top > a)) continue;

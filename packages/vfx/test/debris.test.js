@@ -3,7 +3,7 @@
 // puffs it draws.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Debris, drawSpoil } from '../dist/debris.js';
+import { Debris, drawSpoil, spoilHeaps } from '../dist/debris.js';
 
 const G = 9.80665;
 
@@ -319,4 +319,47 @@ test("spoil: with a camera and a clear radius, no clod's body lies on the camera
   assert.equal(inside(cleared), 0);
   assert.equal(cleared.count, open.count);
   assert.throws(() => drawSpoil(cleared, field, { camera, clear: -1 }), RangeError);
+});
+
+// Shattered spoil (fr066: clods of 6 m standing on the field like smooth wedges): a fragment that strikes fast enough
+// to break into debris lands as a heap (spoilHeaps, for the ground), and drawSpoil leaves it out of the clods.
+test('spoil: fragments that shatter where they strike are heaps, not clods; slow ones stay clods', () => {
+  // Cell 0 launched 2 m away (a slow strike), cell 3 launched 500 m away (about 70 m/s).
+  const field = { ...SPOIL, launch: [-3.5, -3.5, NaN, NaN, NaN, NaN, -500, 0] },
+    // The large bin (2-4 m) shatters past 40 m/s; anything else lands whole.
+    shatter = { shatters: (size, speed) => size > 2 && speed > 40, least: 1 },
+    bigFar = { ...field, counts: [10, 2, 0, 0, 0, 0, 3, 4] };
+  const heaps = spoilHeaps(bigFar, shatter, 7);
+  // Only cell 3's large fragments: 4 of them, each between 2 and 4 m across, about the cell (5 to 10 m by 0 to 5 m in
+  // the tent, which mirrors back off the empty neighbours).
+  assert.equal(heaps.length, 4);
+  for (const { center, volume } of heaps) {
+    assert.ok(volume >= (Math.PI / 6) * 8 && volume <= (Math.PI / 6) * 64);
+    assert.ok(center[0] >= 0 && center[0] <= 5 && center[1] >= 0 && center[1] <= 5, `${center}`);
+  }
+  assert.deepEqual(spoilHeaps(bigFar, shatter, 7), heaps, 'deterministic');
+  const all = drawSpoil(instances(10000), bigFar, { breakup: 0.5 }),
+    left = drawSpoil(instances(10000), bigFar, { breakup: 0.5, shatter });
+  assert.equal(all.drawn - left.drawn, 4 * 8, "the heaped fragments' clods are not drawn");
+  // Nothing shatters near its launch point, nor where the field gives none.
+  assert.equal(spoilHeaps(bigFar, { shatters: () => true, least: 1e9 }).length, 0, 'none as large as least');
+  assert.equal(spoilHeaps(SPOIL, { shatters: () => true }).length, 0, 'no launch points: all land whole');
+  assert.throws(() => spoilHeaps(bigFar, { shatters: 1 }), RangeError);
+  assert.throws(() => drawSpoil(instances(10), bigFar, { shatter: { shatters: () => true, gravity: 0 } }), RangeError);
+});
+
+// Clods take the colour of the bed they came from, by its share (fr066: every clod the mound's soil colour).
+test('spoil: with sources, each clod takes one of their colours, in proportion to its share', () => {
+  const many = { ...SPOIL, counts: [400, 0, 0, 0, 0, 0, 400, 0] },
+    red = [0.5, 0.3, 0.2],
+    pale = [0.8, 0.75, 0.7],
+    target = instances(10000);
+  drawSpoil(target, many, { tone: 0, sources: [{ color: red, share: 0.9 }, { color: pale, share: 0.1 }] });
+  const n = target.count,
+    pales = target.colors.slice(0, n).filter((c) => c[0] === 0.8).length,
+    reds = target.colors.slice(0, n).filter((c) => c[0] === 0.5).length;
+  assert.equal(pales + reds, n, 'only the sources');
+  assert.ok(Math.abs(pales / n - 0.1) < 0.02, `pale share ${pales / n}`);
+  for (const sources of [[], [{ color: red, share: -1 }], [{ color: [1, 1], share: 1 }], [{ color: red, share: 0 }]])
+    assert.throws(() => drawSpoil(instances(10), many, { sources }), RangeError, JSON.stringify(sources));
 });

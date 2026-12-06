@@ -1889,6 +1889,23 @@ const spoil = { columns: 2, rows: 2, cell: 5, origin: [-5, -5], sizes: [1, 2, 4]
 console.log(drawSpoil(instances, spoil).drawn > 100); // true: 15 fragments broken into eight clods each
 ```
 
+Give `sources` (`[{color, share}]`, such as `strataShares` of `@margoengine/terrain/ground-change` gives for the beds a
+crater cut) and every clod takes one of their colours by its share instead of `color`, so the spoil shows each bed's
+clods. A fragment that strikes fast enough to break into debris lands as a heap, not clods: `shatter`
+(`{shatters(size, speed), gravity, least}`) judges each cell and size bin by its fragments' mean size and their strike
+speed, sqrt(g d) for the range d from where the cell's spoil left the ground at 45 degrees, and leaves those of at least
+`least` m^3 (1) out of the clods; `spoilHeaps(spoil, shatter, seed)` gives them as `{center, volume}` for a
+`GroundChange` heaps event. A cell with no launch point lands whole:
+
+```ts
+import { drawSpoil, spoilHeaps } from '@margoengine/vfx/debris';
+
+const instances = { capacity: 1000, count: 0, setMatrixAt() {}, setColorAt() {} };
+const spoil = { columns: 2, rows: 2, cell: 5, origin: [-5, -5], sizes: [1, 2, 4], counts: [10, 2, 0, 0, 0, 0, 3, 4], launch: [-3.5, -3.5, NaN, NaN, NaN, NaN, -500, 0] };
+const shatter = { shatters: (size: number, speed: number) => size > 2 && speed > 40 };
+console.log(spoilHeaps(spoil, shatter).length, drawSpoil(instances, spoil, { shatter }).drawn); // 4 120: four heaps, the rest 15 fragments as clods
+```
+
 ### Dusty ground currents
 
 `DustCurrent` (`@margoengine/vfx/dust-current`) draws a dusty current on the ground (a base surge, a pyroclastic current,
