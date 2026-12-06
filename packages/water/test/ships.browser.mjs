@@ -44,13 +44,13 @@ try {
       // The grid's vertices: a Water of 64 m and 256 segments centred on the origin has one every 0.25 m.
       const points = [];
       for (let j = 0; j <= 256; j += 4) for (let i = 0; i <= 256; i += 4) points.push([-32 + i * 0.25, -32 + j * 0.25]);
-      const compare = async (water, wakes, base) => {
+      const compare = async (water, wakes, base, at = points) => {
         engine.render({ delta: 0 });
         const query = await WaveQuery.capture(water);
         let worst = 0,
           peak = 0,
           missing = 0;
-        for (const [x, z] of points) {
+        for (const [x, z] of at) {
           const hit = query.heightAt(x, z);
           if (hit === undefined) {
             missing++;
@@ -78,6 +78,36 @@ try {
       const early = await compare(sea, wakes, 0);
       wakes.dispose();
       sea.dispose();
+
+      // 1b. A choppy sea (KB-WATER-WAKEORBIT1): its surface particles ride their orbits 0.8 m sideways, so a vertex is
+      // drawn away from its grid point. The wake is the world's (ShipWakes.sample, and the foam reads it at the drawn
+      // point), so the height the Water adds at a drawn vertex is the wake there, not at the grid point it came from.
+      // The swell stands still (its phase does not follow t), so each vertex's drawn point is known exactly: the grid
+      // point less (a / k) k^ sin(theta) (Tessendorf 2001, lambda 1, deep water), and the query is read at those points,
+      // on the vertices, as the flat sea is. The sea is read first without the wake: the wake moves no vertex sideways.
+      const k = (2 * Math.PI) / 16,
+        dir = [0.6, 0.8],
+        swell = {
+          choppiness: 1,
+          waveComponents(_t, out) {
+            out.set([k * dir[0], k * dir[1], 0.8, 0.3]);
+            return 1;
+          },
+        };
+      const drawn = points
+        .map(([x, z]) => {
+          const s = Math.sin(k * (dir[0] * x + dir[1] * z) + 0.3) * 0.8;
+          return [x - dir[0] * s, z - dir[1] * s];
+        })
+        .filter(([x, z]) => Math.max(Math.abs(x), Math.abs(z)) < 31);
+      const choppySea = Water.attach(engine, { sea: swell, size: [64, 64], segments: 256 });
+      engine.render({ delta: 0 });
+      const swellAlone = await WaveQuery.capture(choppySea);
+      const choppyWakes = ShipWakes.attach(engine, { surface: choppySea, ships: [{ hull, path }] });
+      choppyWakes.setTime(10);
+      const choppy = await compare(choppySea, choppyWakes, swellAlone, drawn);
+      choppyWakes.dispose();
+      choppySea.dispose();
 
       // Read fixed 1/8 m grid points around an isolated bow so ambient waves cannot hide the crest's path.
       const bowSea = Water.attach(engine, {
@@ -283,6 +313,7 @@ try {
       return {
         open,
         early,
+        choppy,
         onFlood,
         ride,
         sternFoam,
@@ -368,9 +399,10 @@ try {
   const strip = (r) => ({ worst: r.worst, peak: r.peak, missing: r.missing });
   const open = strip(result.open),
     early = strip(result.early),
+    choppy = strip(result.choppy),
     flood = strip(result.onFlood);
-  console.log(JSON.stringify({ open, early, flood, ride: result.ride }));
-  for (const [name, r] of Object.entries({ open, early, flood })) {
+  console.log(JSON.stringify({ open, early, choppy, flood, ride: result.ride }));
+  for (const [name, r] of Object.entries({ open, early, choppy, flood })) {
     assert.equal(r.missing, 0, `${name}: query found no water at ${r.missing} vertices`);
     assert.ok(r.peak > 0.05, `${name}: the wake is too small to test (${r.peak} m)`);
     assert.ok(r.worst < 1e-3 + r.peak * 1e-3, `${name}: drawn wake ${r.worst} m from the CPU law (peak ${r.peak} m)`);

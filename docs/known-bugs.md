@@ -34,6 +34,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Workaround:** ride a breaking ship live (`ShipRide.advance`, `condition(i).pieces`), or bake up to her break. The
   fix is a ride bake format revision that records each piece from its split frame.
 
+### Fixed 2026-12-06: a ship's wake drawn where a choppy sea's orbit carried the vertex, not where it is (KB-WATER-WAKEORBIT1, water)
+
+- **Repro:** `packages/water/test/ships.browser.mjs`, choppy case: a Water with a choppy sea (`choppiness` 1, a 16 m
+  swell of 0.8 m) and a ShipWakes; at the drawn vertices the drawn wake stood up to 0.455 m (peak wake 0.42 m) from
+  `ShipWakes.sample`. On the Fitzgerald page (fz001 frame 0) the drawn-sea guard saw her quarter's water up to 0.14 m
+  under the sea plus her wake.
+- **Cause:** ShipWakes added the wake's height to each surface vertex at its grid point (`xz`), after the sea's orbits
+  had moved the vertex sideways (`p.xz`), so the wake was drawn up to the orbit's reach (0.8 m) from where
+  `ShipWakes.sample`, the foam (read at the drawn point) and anything riding it put it. On a flat or linear sea the two
+  points are one, so the flat-sea parity test could not see it.
+- **Fix:** the wake's height is read at the drawn point `p.xz`, and its slope is carried onto the surface's tangents by
+  the chain rule (`packages/water/src/ships.ts`). The drawn wake now meets `ShipWakes.sample` to 1.4e-5 m on the choppy
+  sea, as on the flat one.
+
 ### Fixed 2026-12-06: every CompartmentWater failed at attach, "Mesh normals must be non-zero" (KB-WATER-COMPNORMALS1, water)
 
 - **Repro:** the water README's flooded compartments example (`npm run check:readme-run -- --packages=water`), or any

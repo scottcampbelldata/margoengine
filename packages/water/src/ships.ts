@@ -1063,11 +1063,14 @@ ${WAKE_WGSL}`;
     code
       .replace(
         surfaceReturn,
-        // The wake's height and its slope by central differences one tenth of the shortest Kelvin wave apart.
-        `{let sw=shipWake(xz,false);p.y+=sw.height;
+        // The wake's height where the vertex is drawn (p.xz, after a choppy sea's orbits move it: the wake is the
+        // world's, as ShipWakes.sample and the foam read it, KB-WATER-WAKEORBIT1), and its slope by central differences
+        // one tenth of the shortest Kelvin wave apart, carried onto the surface's tangents by the chain rule.
+        `{let wp=p.xz;let sw=shipWake(wp,false);p.y+=sw.height;
  if(u32(shipData.head.x)>0u){let e=0.25;
-  tangent.y+=(shipWake(xz+vec2f(e,0),false).height-shipWake(xz-vec2f(e,0),false).height)/(2.0*e);
-  binormal.y+=(shipWake(xz+vec2f(0,e),false).height-shipWake(xz-vec2f(0,e),false).height)/(2.0*e);}}
+  let g=vec2f(shipWake(wp+vec2f(e,0),false).height-shipWake(wp-vec2f(e,0),false).height,
+   shipWake(wp+vec2f(0,e),false).height-shipWake(wp-vec2f(0,e),false).height)/(2.0*e);
+  tangent.y+=dot(g,tangent.xz);binormal.y+=dot(g,binormal.xz);}}
  ${surfaceReturn}`,
       )
       .replace(
