@@ -88,10 +88,27 @@ test('the export gate refuses each planted defect, naming its check', async () =
       if (options.spec === 'not json') writeFileSync(join(folder, 'rail-spec.json'), 'not json');
       if (options.parts) writeFileSync(join(folder, 'crate.margo'), 'not a margo file');
       const report = await gateAsset(folder, { certify: true, engine: 'abcdef1' });
-      assert.notEqual(report.result, 'pass', `${what}: ${JSON.stringify(report, null, 1)}`);
+      // A defect found makes the asset FAIL even when another check could not run (no metadata: no rail-spec check).
+      assert.equal(report.result, report.checks.some((c) => c.result === 'fail') ? 'fail' : 'not-run', `${what}: ${JSON.stringify(report, null, 1)}`);
       assert.equal(check(report, name).result, result, `${what}: ${JSON.stringify(report.checks, null, 1)}`);
       assert.equal(JSON.parse(readFileSync(join(folder, 'asset.json'), 'utf8')).meta?.certification, undefined, `${what} was certified`);
     }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a part mounts on its host: a contact onto a surface class only the host draws waits for placement', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'asset-gate-'));
+  try {
+    const mount = boxOnFloor({ extra: { 'margo:contact': 'attached', 'margo:contactTarget': undefined, 'margo:contactTargetSurface': 'rail_mount' } });
+    const part = await gateAsset(asset(root, 'part', { glb: mount, meta: { kind: 'part', tags: ['bell'] } }));
+    assert.equal(check(part, 'contacts').result, 'pass', JSON.stringify(part.checks, null, 1));
+    assert.match(check(part, 'contacts').details.join(), /1 host contact\(s\) \(a host drawing rail_mount\)/);
+    // Anything else must draw what it rests on itself.
+    const prop = await gateAsset(asset(root, 'prop', { glb: mount }));
+    assert.equal(prop.result, 'fail');
+    assert.match(check(prop, 'contacts').details.join(), /no drawn rail_mount surface/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

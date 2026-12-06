@@ -43,17 +43,24 @@ export function lodNameFindings(names) {
   return findings;
 }
 
-async function contactCheck(parts) {
+async function contactCheck(parts, meta) {
   if (parts.some((p) => !/\.(glb|gltf)$/i.test(p))) return { result: 'not-run', details: ['the contact audit reads glTF parts only; export the parts as .glb'] };
   const { auditContacts } = await import('./shot/contact-audit.mjs');
   const { surfaces, misses, notAtRest, needsTerrain } = await auditContacts(parts);
   if (!surfaces) return { result: 'fail', details: ['no part declares contact intent (margo:contact): nothing was checked'] };
-  const deferred = { rolling: notAtRest.length, terrain: needsTerrain.length };
+  // A part (meta.kind 'part') mounts on a host: a contact onto a surface class none of its own meshes draws, with no
+  // model named, is met by the host it is placed on, so it is checked at placement like a terrain contact.
+  const hosted = (m) => meta?.kind === 'part' && m.target?.surface && m.target.model === undefined && / no drawn \S+ surface/.test(m.message);
+  const host = misses.filter(hosted), own = misses.filter((m) => !hosted(m));
+  const deferred = { rolling: notAtRest.length, terrain: needsTerrain.length, host: host.length };
+  const surfaceClasses = [...new Set(host.map((m) => m.target.surface))];
   return {
-    result: misses.length ? 'fail' : 'pass',
+    result: own.length ? 'fail' : 'pass',
     details: [
-      ...misses.map((m) => m.message + (m.nearest ? ` (nearest ${m.nearest.name} at ${m.nearest.gap} m)` : '')),
-      ...(deferred.rolling || deferred.terrain ? [`deferred to placement: ${deferred.rolling} rolling, ${deferred.terrain} terrain contact(s)`] : []),
+      ...own.map((m) => m.message + (m.nearest ? ` (nearest ${m.nearest.name} at ${m.nearest.gap} m)` : '')),
+      ...(deferred.rolling || deferred.terrain || deferred.host
+        ? [`deferred to placement: ${deferred.rolling} rolling, ${deferred.terrain} terrain, ${deferred.host} host contact(s)${surfaceClasses.length ? ` (a host drawing ${surfaceClasses.join(', ')})` : ''}`]
+        : []),
     ],
     surfaces,
     deferred,
@@ -111,10 +118,11 @@ export async function gateAsset(folder, { certify = false, engine } = {}) {
       if (unchecked.length) return { result: 'not-run', details: unchecked.map((u) => `${u.input}: ${u.reason}`) };
       return { result: findings.length ? 'fail' : 'pass', details: findings.map((f) => `${f.input}: ${f.message} (${f.code})`) };
     });
-    await run('contacts', () => contactCheck(manifest.parts));
+    await run('contacts', () => contactCheck(manifest.parts, manifest.meta));
     await run('rail-spec', () => (manifest.meta ? railSpecCheck(manifest.meta) : { result: 'not-run', details: ['no meta'] }));
   }
-  report.result = checks.some((c) => c.result === 'not-run') ? 'not-run' : checks.some((c) => c.result === 'fail') ? 'fail' : 'pass';
+  // A defect found is FAIL even when another check could not run: the asset is known bad, not merely unchecked.
+  report.result = checks.some((c) => c.result === 'fail') ? 'fail' : checks.some((c) => c.result === 'not-run') ? 'not-run' : 'pass';
   if (certify && report.result === 'pass') {
     await run('certification', () => {
       const commit = engine ?? execFileSync('git', ['rev-parse', 'HEAD'], { cwd: import.meta.dirname, encoding: 'utf8', timeout: 30_000 }).trim();
