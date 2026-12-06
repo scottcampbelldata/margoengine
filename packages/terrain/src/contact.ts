@@ -38,6 +38,11 @@ export interface TerrainContacts extends Disposable {
    * probes all on drawn ground outside every hole.
    */
   witness(origin: ArrayLike<number>, direction: ArrayLike<number>, distance: number): boolean;
+  /**
+   * The drawn ground's slope at (x, z) in degrees from level, from the same normal probes `witness` reads; undefined in
+   * a hole or where no ground is drawn. A downward witness only proves contact on ground up to 60 degrees.
+   */
+  slopeAt(x: number, z: number): number | undefined;
   dispose(): void;
 }
 
@@ -71,8 +76,25 @@ export function bindTerrainContacts(
   if (map.has(engine)) throw new MargoError('state', 'This engine already has a contact terrain; dispose it first');
   /** The drawn height at (x, z); undefined in a hole (any answer but false) or where none is known. */
   const ground = (x: number, z: number) => (holes !== false && surface.drawnHoleAt!(x, z) !== false ? undefined : surface.drawnHeightAt(x, z));
+  /** The drawn ground's upward normal at (x, z) from central differences `spacing` apart; undefined off drawn ground. */
+  const normal = (x: number, z: number): [number, number, number] | undefined => {
+    const hx0 = ground(x - spacing, z),
+      hx1 = ground(x + spacing, z),
+      hz0 = ground(x, z - spacing),
+      hz1 = ground(x, z + spacing);
+    if (ground(x, z) === undefined || hx0 === undefined || hx1 === undefined || hz0 === undefined || hz1 === undefined)
+      return undefined;
+    const nx = -(hx1 - hx0) / (2 * spacing),
+      nz = -(hz1 - hz0) / (2 * spacing),
+      length = Math.hypot(nx, 1, nz);
+    return [nx / length, 1 / length, nz / length];
+  };
   const contacts: TerrainContacts = {
     name,
+    slopeAt(x, z) {
+      const n = normal(x, z);
+      return n && (Math.acos(Math.min(1, n[1])) * 180) / Math.PI;
+    },
     witness(origin, direction, distance) {
       const [ox, oy, oz] = [origin[0], origin[1], origin[2]],
         [dx, dy, dz] = [direction[0], direction[1], direction[2]];
@@ -90,15 +112,8 @@ export function bindTerrainContacts(
         x = ox + dx * distance * t,
         z = oz + dz * distance * t;
       // The crossing and the normal's probes are on ground too: a hole between the ends is no contact.
-      const hx0 = ground(x - spacing, z),
-        hx1 = ground(x + spacing, z),
-        hz0 = ground(x, z - spacing),
-        hz1 = ground(x, z + spacing);
-      if (ground(x, z) === undefined || [hx0, hx1, hz0, hz1].some((h) => h === undefined)) return false;
-      const nx = -(hx1! - hx0!) / (2 * spacing),
-        nz = -(hz1! - hz0!) / (2 * spacing),
-        length = Math.hypot(nx, 1, nz);
-      return (nx * dx + dy + nz * dz) / length < -0.5;
+      const n = normal(x, z);
+      return !!n && n[0] * dx + n[1] * dy + n[2] * dz < -0.5;
     },
     dispose() {
       if (map.get(engine) === contacts) map.delete(engine);

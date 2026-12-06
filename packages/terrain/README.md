@@ -755,7 +755,7 @@ up) from -Z; AO 0 removes the ambient light (151 to 0); roughness 0.1 draws the 
 
 ## Contact anchor: `@margoengine/terrain/contact`
 
-`bindTerrainContacts(engine, stream)` makes the drawn terrain the world anchor of the per-frame contact check that `bindGLTFCollisionSurfaces` (`@margoengine/gltf/physics`) installs. A glTF object standing on the ground declares samples whose target is the terrain (Blender: `margo:contactTargetModel = terrain`). Each sample must meet the ground the stream drew last frame (`TerrainStream.drawnHeightAt`: the clipmap triangle over the point at its ring's level of detail, the far ring's blend included) from above, within the check's 2 mm behind to 3 mm ahead, with the segment's ends, its crossing and the normal's probes outside every hole (`TerrainStream.drawnHoleAt`, the fragment test's own cell and `HOLE_CUT` threshold). It fails closed: no frame drawn yet, a tile that is not resident, or a surface without `drawnHoleAt` (unless bound with `holes: false`) is no contact. A glTF `fixed` object beside a contact terrain fails as a second anchor. Conventions: [film contact coverage](../../docs/architecture/film-contact-coverage.md).
+`bindTerrainContacts(engine, stream)` makes the drawn terrain the world anchor of the per-frame contact check that `bindGLTFCollisionSurfaces` (`@margoengine/gltf/physics`) installs. A glTF object standing on the ground declares samples whose target is the terrain (Blender: `margo:contactTargetModel = terrain`). Each sample must meet the ground the stream drew last frame (`TerrainStream.drawnHeightAt`: the clipmap triangle over the point at its ring's level of detail, the far ring's blend included) from above, within the check's 2 mm behind to 3 mm ahead, with the segment's ends, its crossing and the normal's probes outside every hole (`TerrainStream.drawnHoleAt`, the fragment test's own cell and `HOLE_CUT` threshold). It fails closed: no frame drawn yet, a tile that is not resident, or a surface without `drawnHoleAt` (unless bound with `holes: false`) is no contact. A glTF `fixed` object beside a contact terrain fails as a second anchor. `ground.slopeAt(x, z)` gives the drawn ground's slope in degrees from the same probes: a cast down proves contact only up to 60 degrees, and a sample missed on steeper ground is reported with that slope, so its author moves it to gentler ground. Conventions: [film contact coverage](../../docs/architecture/film-contact-coverage.md).
 
 ```js
 import { bindTerrainContacts } from '@margoengine/terrain/contact';
@@ -764,6 +764,7 @@ import { bindTerrainContacts } from '@margoengine/terrain/contact';
 const engine = {};
 const ground = bindTerrainContacts(engine, { drawnHeightAt: (x, z) => 0.1 * x }, { holes: false });
 console.log(ground.witness([2, 0.202, 0], [0, -1, 0], 0.005)); // true: the segment meets the slope from above
+console.log(ground.slopeAt(2, 0).toFixed(1)); // '5.7': degrees from level
 ground.dispose();
 ```
 

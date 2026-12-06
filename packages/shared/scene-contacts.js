@@ -58,6 +58,15 @@ function gapAlong(point, direction, hitWithin) {
   return hi - AUDIT_REACH;
 }
 const formatGap = (gap) => gap === null ? 'no receiver within 1 m' : `gap ${gap.toFixed(4)} m`;
+/**
+ * A terrain miss's reason: the gap, or, where the drawn ground under the point is steeper than the 60 degrees a downward
+ * witness can prove contact on (its normal must face the cast within 60 degrees), that slope.
+ */
+function groundGap(terrain, point, gap) {
+  const slope = terrain.slopeAt?.(point[0], point[2]);
+  return slope > 60 ? `the ground there is ${slope.toFixed(1)} degrees steep, past the 60 degrees a contact can be proven on; put the sample on gentler ground` +
+    (gap === null ? '' : ` (gap ${gap.toFixed(4)} m)`) : formatGap(gap);
+}
 const formatVector = (v) => `[${Array.from(v, (x) => +x.toFixed(4)).join(', ')}]`;
 /**
  * Counts of `misses` by node family (instance and numbered segments folded: `line_#_ballast_#_lod1`) and kind, largest
@@ -282,7 +291,7 @@ function checkSceneContacts(engine, elapsed, audit) {
           const point = Array.from(p.slice(3 * local, 3 * local + 3));
           const gap = gapAlong(point, direction, (start, d) => terrain.witness(start, direction, d));
           miss({ name, vertex, mode: intent.mode, target: 'terrain', point, direction, gap,
-            message: `Missing embedded contact with the terrain at ${name} vertex ${vertex} (${formatGap(gap)}; the band is 0 to -${GROUND_EMBED_MAX} m)` });
+            message: `Missing embedded contact with the terrain at ${name} vertex ${vertex} (${groundGap(terrain, point, gap)}; the band is 0 to -${GROUND_EMBED_MAX} m)` });
           continue;
         }
         connect(ground, records);
@@ -295,7 +304,7 @@ function checkSceneContacts(engine, elapsed, audit) {
           const point = Array.from(record.positions.slice(3 * local, 3 * local + 3));
           const gap = gapAlong(point, world, (start, d) => terrain.witness(start, world, d));
           miss({ name, vertex, mode: intent.mode, target: 'terrain', point, direction: world, gap,
-            message: `Missing ${intent.mode} contact with the terrain at ${name} vertex ${vertex} (${formatGap(gap)})` });
+            message: `Missing ${intent.mode} contact with the terrain at ${name} vertex ${vertex} (${groundGap(terrain, point, gap)})` });
           continue;
         }
         connect(ground, records);

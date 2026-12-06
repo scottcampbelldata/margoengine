@@ -19,6 +19,7 @@ export interface TerrainContactSurface {
 export interface TerrainContacts extends Disposable {
     readonly name: string;
     witness(origin: ArrayLike<number>, direction: ArrayLike<number>, distance: number): boolean;
+    slopeAt(x: number, z: number): number | undefined;
     dispose(): void;
 }
 

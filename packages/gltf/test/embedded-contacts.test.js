@@ -180,3 +180,34 @@ test('one frame reports every missed contact with its gap, and the audit lists t
     clearMeshSource(node);
   }
 });
+
+test('a ground sample on ground too steep to prove contact on is reported with its slope, not as no ground', async () => {
+  await Physics.load();
+  const { doc } = await decoded(onGround);
+  doc.nodes[0].extensions.EXT_mesh_gpu_instancing = { attributes: { TRANSLATION: 0 } };
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const engine = { store: { hidden: [false], parents: [-1], tick() {} }, scene: { meshes: new Map() } };
+  const matrix = (x, y) => composeMatrix([x, y, 0], [0, 0, 0, 1], [1, 1, 1], new Float32Array(16));
+  const node = { name: 'Rock', id: 0, check() {}, matrix: matrix(0, 0) };
+  const instances = new PBRInstances(2);
+  // Each rock's vertex 0 exactly on a 3 in 1 face (71.6 degrees): on the ground, but past what a cast down can prove.
+  [1, 3].forEach((x, i) => instances.setMatrixAt(i, matrix(x, 3 * x)));
+  const vertices = new Float32Array(80);
+  for (let i = 0; i < 4; i++) vertices.set([0, 0, 0, 0.3, 0.2, 0, 0, 0.2, 0.3, -0.2, -0.3, -0.2].slice(3 * i, 3 * i + 3), 20 * i);
+  const part = { node, nodeIndex: 0, vertices, indices: Uint32Array.of(0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3), instances, definition: doc.meshes[0].primitives[0] };
+  const model = { asset: { doc }, root: { name: 'rocks' }, nodes: [node], primitives: [part], engine };
+  engine.scene.meshes.set(0, node);
+  setMeshSource(node, { model, primitives: [part] });
+  const surfaces = bindGLTFCollisionSurfaces(model, world);
+  try {
+    using terrain = bindTerrainContacts(engine, { drawnHeightAt: (x) => 3 * x }, { holes: false });
+    assert.ok(Math.abs(terrain.slopeAt(1, 0) - 71.565) < 0.01);
+    const { misses } = auditGLTFSceneContacts(engine);
+    assert.equal(misses.length, 2);
+    for (const m of misses)
+      assert.match(m.message, /the ground there is 71\.6 degrees steep, past the 60 degrees a contact can be proven on/);
+  } finally {
+    surfaces.dispose();
+    clearMeshSource(node);
+  }
+});
