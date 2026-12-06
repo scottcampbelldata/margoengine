@@ -73,10 +73,16 @@ def check_library_export():
     assert manifest["meta"]["tags"] == ["crate", "wood"] and manifest["meta"]["era"] == [1890, 1910], manifest
     assert manifest["meta"]["imperfection"] == {"seed": library.default_seed("test-crate"), "maintenance": "poor"}, manifest
     assert manifest["meta"]["certification"]["result"] == "pass", manifest
-    nodes = {n["name"]: n for n in glb_json(Path(target) / "test-crate.glb")["nodes"]}
+    doc = glb_json(Path(target) / "test-crate.glb")
+    nodes = {n["name"]: n for n in doc["nodes"]}
     assert nodes["crate_lod0"]["extras"]["margo:contactTarget"] == "floor", nodes["crate_lod0"]
-    for n in nodes.values():
-        assert "margo_intent" not in n.get("extras", {}), f"the add-on's settings leaked into the asset: {n}"
+    for n in [*nodes.values(), *doc.get("scenes", [])]:
+        extras = n.get("extras", {})
+        assert "margo_intent" not in extras and "margo_asset" not in extras, f"the add-on's settings leaked into the asset: {n}"
+    # ... and they are back on the scene, unchanged, after the export.
+    crate = bpy.data.objects["crate_lod0"]
+    assert (crate.margo_intent.mode, crate.margo_intent.target) == ("supported", "floor"), library_ui.intent_of(crate.margo_intent)
+    assert (bpy.context.scene.margo_asset.asset_id, bpy.context.scene.margo_asset.maintenance) == ("test-crate", "poor")
     print("library export: PASS through the gate")
 
     library_scene(0.05)

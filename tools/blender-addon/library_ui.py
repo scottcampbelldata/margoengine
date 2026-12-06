@@ -2,6 +2,7 @@
 library export, which writes the .glb, asset.json and the rail spec to a staging folder, runs the engine's export gate
 (tools/asset-gate.mjs) and moves the folder into the library only when the gate passes. The pure parts are
 library.py."""
+import contextlib
 import os
 import shutil
 import tempfile
@@ -116,6 +117,26 @@ def write_intent(objects):
             obj[key] = value
 
 
+SETTINGS = ("margo_intent", "margo_asset")
+
+
+@contextlib.contextmanager
+def settings_hidden(ids):
+    """The add-on's own settings live as ID properties, which the glTF exporter writes into every node's and scene's
+    extras with export_extras: they are taken off `ids` for the export and put back after it, unchanged."""
+    saved = []
+    for block in ids:
+        for key in SETTINGS:
+            if key in block.keys():
+                saved.append((block, key, block[key].to_dict()))
+                del block[key]
+    try:
+        yield
+    finally:
+        for block, key, value in saved:
+            block[key] = value
+
+
 def export_library_asset(context, folder, repo, node="node"):
     """Exports the scene as library asset ``<folder>/<id>`` through the gate. Returns (passed, report, path)."""
     p = context.scene.margo_asset
@@ -132,8 +153,10 @@ def export_library_asset(context, folder, repo, node="node"):
     staging = tempfile.mkdtemp(prefix=f"margo-{p.asset_id}-")
     try:
         # No animation, cameras or lights by film: a library asset holds no keyframed motion or per-film values.
-        bpy.ops.export_scene.gltf(filepath=os.path.join(staging, f"{p.asset_id}.glb"), export_format="GLB",
-                                  export_extras=True, export_apply=True, export_animations=False, export_cameras=False)
+        with settings_hidden([context.scene, *context.scene.objects]):
+            bpy.ops.export_scene.gltf(filepath=os.path.join(staging, f"{p.asset_id}.glb"), export_format="GLB",
+                                      export_extras=True, export_apply=True, export_animations=False, export_cameras=False)
+        p = context.scene.margo_asset  # the settings were taken off and put back: read them anew
         library.write_json(os.path.join(staging, "asset.json"), data)
         if spec:
             with open(os.path.join(staging, spec), "w", encoding="utf-8", newline="\n") as file:
