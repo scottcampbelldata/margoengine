@@ -34,7 +34,7 @@ test('LightningSolver rejects invalid cell, bed, grid, charge, query and timing 
       /bed offset exceeds safe cells/,
     ],
     [{ bed: bed(() => NaN) }, /bed elevation must be finite/],
-    [{ bed: bed(() => 7) }, /Raise the cloud plane/],
+    [{ bed: bed(() => 7) }, /must raise the cloud plane above the terrain/],
     [{ charge: () => NaN }, /space charge must be finite/],
     [{ charge: () => Number.MAX_VALUE }, /space charge exceeds numeric resolution/],
     [{ sweeps: 2 ** 32 }, /relaxation sweeps/],
