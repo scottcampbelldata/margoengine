@@ -237,9 +237,14 @@ test('decode reads per-instance contact rows in instance order and refuses a wro
   await assert.rejects(bin({ ...flat, margo: { contact: { instances: [rows[0], row(1, [5, 5, 5])] } } }).decode(),
     /Object 'Bin': 'margo:contactPoints' must be positions of exported mesh vertices on instance 1/);
   // With no points at all the tags are intent (FORMAT.md, Contact intent): every row inherits mode and receiver.
-  const intent = bin(flat);
+  const intent = bin({ ...flat });
   await intent.decode();
   assert.deepEqual(intent.doc.nodes[1].extras.margo.contact, { mode: 'attached', target: { node: 0 } });
+  // Rows without points: each row's own receiver, its points derived at its own pose.
+  const bare = (instance) => ({ instance, properties: { 'margo:contact': 'attached', 'margo:contactTarget': 'Body' } });
+  const rowIntent = bin({ ...flat, margo: { contact: { instances: [bare(0), bare(1)] } } });
+  await rowIntent.decode();
+  assert.deepEqual(rowIntent.doc.nodes[1].extras.margo.contact, { mode: 'attached', rowTargets: [{ node: 0 }, { node: 0 }] });
 });
 
 test('decode reads contact intent without points: a named receiver, a surface class, the terrain and a point count', async () => {
@@ -257,7 +262,15 @@ test('decode reads contact intent without points: a named receiver, a surface cl
   assert.deepEqual(await read({ 'margo:contactTargetModel': 'terrain' }), { mode: 'supported', target: { model: 'terrain' } });
   assert.deepEqual(await read({ 'margo:contactTarget': 'Rails', 'margo:contactTargetModel': 'line' }), { mode: 'supported', target: { model: 'line', name: 'Rails' } });
   assert.deepEqual(await read({ 'margo:contact': 'embedded' }), { mode: 'embedded', target: { model: 'terrain' } });
+  // A list of receivers (a body on two bogies) folds to its distinct targets.
+  assert.deepEqual(await read({ 'margo:contactTarget': ['Deck', 'Deck'] }), { mode: 'supported', target: [{ node: 1 }] });
+  // Travel for a moving part, in the joint-limit vocabulary.
+  assert.deepEqual((await read({ 'margo:contactTarget': 'Deck', 'margo:joint': 'slide', 'margo:jointAxis': 1, 'margo:jointRange': [-0.4, 0] })).travel,
+    { type: 'slide', axis: 1, min: -0.4, max: 0 });
   const cases = [
+    [{ 'margo:contactTarget': 'Deck', 'margo:joint': 'twist', 'margo:jointRange': [0, 1] }, /Post.*margo:joint.*slide or hinge/],
+    [{ 'margo:contactTarget': 'Deck', 'margo:joint': 'hinge', 'margo:jointRange': [1, 0] }, /Post.*margo:jointRange/],
+    [{ 'margo:contactTarget': ['Deck'], 'margo:contactTargetModel': ['a', 'b'] }, /Post.*lists of one length/],
     [{}, /Post.*margo:contactTarget.*must be the unique name of the receiving mesh object/],
     [{ 'margo:contactTarget': 'Nowhere' }, /Post.*another mesh in the model/],
     [{ 'margo:contactTarget': 'Deck', 'margo:contactTargetSurface': 'deck' }, /Post.*without margo:contactTarget/],

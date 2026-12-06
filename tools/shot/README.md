@@ -434,6 +434,10 @@ writes cross-model witnesses on the source's former world anchor and preserves i
 `extras.margo.contactModel: 'foundation'` on the receiving GLB and bind all assets in the same physics world. They then
 share one fixed world reference. Capture still refuses gaps, penetration, a renamed receiver and missing original support.
 
+An asset with baked `margo:contactPoints` becomes contact intent (packages/blender/FORMAT.md, Contact intent) without a
+Blender rebuild: `node tools/shot/contact-intent.mjs train-lod0.glb train-intent.glb [--joints joints.json]`. Only the
+JSON changes (the binary chunk is copied byte for byte); then audit the converted file with `contact-audit.mjs` as above.
+
 ### Compile a shot list from CSV
 
 Save the shot list as UTF-8. Put dialogue with commas, quotes or line breaks in double quotes and double any quote inside the field. An empty narration line leaves that shot silent. [Yakov Shafranovich, RFC 4180 (2005)](https://www.rfc-editor.org/rfc/rfc4180) · [W3C, Model for Tabular Data and Metadata on the Web (2015)](https://www.w3.org/TR/tabular-data-model/)

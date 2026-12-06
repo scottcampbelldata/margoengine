@@ -141,3 +141,24 @@ test('receivers by surface class, the terrain, embedding and steep ground', asyn
     b3.dispose();
   }
 });
+
+test('a body on two receivers (a list) derives points on both; with one gone it fails closed', async () => {
+  await Physics.load();
+  for (const drop of [false, true]) {
+    using world = new Physics(null, { gravity: [0, -9.81, 0] });
+    const engine = scene();
+    const slab = tagMeshContact(block(engine, [6, 0.1, 2], [-3, -0.1, -1]), { name: 'slab', mode: 'fixed' });
+    const front = tagMeshContact(block(engine, [0.5, 0.5, 0.5], [-2, 0, 0]), { name: 'front', mode: 'supported', on: slab });
+    const rear = tagMeshContact(block(engine, [0.5, 0.5, 0.5], [1.5, 0, 0]), { name: 'rear', mode: 'supported', on: slab });
+    const body = tagMeshContact(block(engine, [4, 0.5, 0.5], [-2, 0.5, 0]), { name: 'body', mode: 'supported', on: [front, rear] });
+    assert.equal(body.asset.doc.nodes[0].extras.margo.contact.target.length, 2);
+    if (drop) engine.store.hidden[2] = true; // the rear block is not drawn
+    const bound = bind(world, [slab, front, rear, body]);
+    try {
+      if (drop) assert.throws(() => verifyGLTFSceneContacts(engine), /No supported contact for mesh 3: its receiver .* is not drawn/);
+      else assert.equal(verifyGLTFSceneContacts(engine), 4);
+    } finally {
+      for (const b of bound) b.dispose();
+    }
+  }
+});

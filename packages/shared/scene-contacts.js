@@ -196,9 +196,9 @@ export function tagMeshContact(mesh, { name, mode, on, points, count = 8, surfac
     const model = on === undefined ? undefined : targetOf(on).model;
     contact = { mode, surface: rollsOn, ...(model === undefined ? {} : { model }), treads: treads.map((t) => [...t]), axle: [...axle] };
   } else {
-    const target = targetOf(mode === 'embedded' ? 'terrain' : on);
+    const target = Array.isArray(on) && mode !== 'embedded' ? on.map(targetOf) : targetOf(mode === 'embedded' ? 'terrain' : on);
     if (mode === 'embedded' && on !== undefined && on !== 'terrain') throw new TypeError('An embedded contact is rooted in the terrain; leave on unset');
-    if (target.model === name) throw new TypeError('A contact mesh cannot rest on itself');
+    if ([target].flat().some((t) => t.model === name)) throw new TypeError('A contact mesh cannot rest on itself');
     let found;
     if (points !== undefined) {
       if (!Array.isArray(points) || !points.length || points.length % 6 || !points.every(Number.isFinite))
@@ -218,6 +218,7 @@ export function tagMeshContact(mesh, { name, mode, on, points, count = 8, surfac
         if (!hit) throw new TypeError(`Contact point ${k / 6} is not a vertex of ${name}`);
         found.push({ ...hit, direction });
       }
+      if (Array.isArray(target)) throw new TypeError('Explicit contact points name one receiver');
       contact = { mode, samples: found.map(({ primitive, vertex, direction }) => ({ primitive, vertex, target: { ...target }, direction: direction.map((x) => x + 0) })) };
     } else contact = { mode, target, ...(count === 8 ? {} : { count }) };
   }
@@ -267,8 +268,17 @@ function onFaces(points, positions, indices) {
   return out;
 }
 /** The drawn receivers an intent names: [{ target, records }], one per receiving instance; or a reason it names none. */
-function receiversOf({ model, intent }, { models, names, keys }) {
-  const target = intent.target ?? {};
+function receiversOf({ model, target: named }, scene) {
+  if (Array.isArray(named)) {
+    const all = [];
+    for (const one of named) {
+      const found = receiversOf({ model, target: one }, scene);
+      if (typeof found === 'string') return found;
+      all.push(...found);
+    }
+    return all.length ? all : 'it names no receiver';
+  }
+  const { models, names, keys } = scene, target = named ?? {};
   if (typeof target.surface === 'string') {
     const owners = target.model === undefined ? [...models.keys()] : [names.get(target.model)].filter(Boolean);
     const found = [];
@@ -297,9 +307,10 @@ function deriveSamples(obligation, scene) {
   const { records, intent } = obligation, { terrain } = scene, mode = intent.mode;
   const count = intent.count ?? 8;
   if (!Number.isInteger(count) || count < 1 || count > 4096) return 'its point count is not 1 to 4096';
-  const onTerrain = mode === 'embedded' || (terrain && intent.target?.model === terrain.name);
+  const aim = obligation.target;
+  const onTerrain = mode === 'embedded' || (terrain && !Array.isArray(aim) && aim?.model === terrain.name) || (!terrain && aim?.model === 'terrain');
   if (onTerrain && !terrain) return 'the scene has no contact terrain';
-  if (mode === 'embedded' && intent.target?.model !== terrain.name) return 'an embedded contact must target the terrain';
+  if (mode === 'embedded' && aim?.model !== terrain.name) return 'an embedded contact must target the terrain';
   const receivers = onTerrain ? [] : receiversOf(obligation, scene);
   if (typeof receivers === 'string') return receivers;
   const g = records[0].physics.gravity, glen = Math.hypot(...g);
@@ -448,7 +459,10 @@ function checkSceneContacts(engine, elapsed, audit) {
       dynamic.push({ records, name: mesh.name });
     } else if (['supported', 'attached', 'embedded'].includes(intent?.mode) && intent.samples === undefined && intent.instances === undefined) {
       // Intent without points (packages/blender/FORMAT.md, Contact intent): the points are derived below.
-      for (const [index, records] of groups.entries()) obligations.push({ model, records, intent, samples: null, name: nameAt(index) });
+      if (intent.rowTargets !== undefined && (!instanced || !Array.isArray(intent.rowTargets) || intent.rowTargets.length !== groups.length))
+        throw Error('Expected one contact receiver per instance row of ' + mesh.name);
+      for (const [index, records] of groups.entries())
+        obligations.push({ model, records, intent, target: intent.rowTargets?.[index] ?? intent.target, samples: null, name: nameAt(index) });
     } else if (
       ['supported', 'attached', 'embedded'].includes(intent?.mode) &&
       (Array.isArray(intent.instances)
@@ -504,7 +518,7 @@ function checkSceneContacts(engine, elapsed, audit) {
         const found = deriveSamples(obligation, { models, names, keys, terrain });
         if (typeof found === 'string') {
           if (!audit) throw Error(`No ${intent.mode} contact for ${name}: ${found}`);
-          miss({ name, mode: intent.mode, target: intent.target, gap: null, message: `No ${intent.mode} contact for ${name}: ${found}` });
+          miss({ name, mode: intent.mode, target: obligation.target, gap: null, message: `No ${intent.mode} contact for ${name}: ${found}` });
           obligation.samples = [];
           continue;
         }

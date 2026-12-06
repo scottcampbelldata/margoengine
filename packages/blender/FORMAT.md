@@ -180,6 +180,16 @@ Exactly one of `margo:contactTarget`, `margo:contactTargetSurface` or `margo:con
 `margo:contactSurface`, `margo:treads` and `margo:axle` as above. A node with intent still needs `margo:collider = mesh`
 (an own-mesh KHR_physics_rigid_bodies collider, a fixed or animation-driven kinematic body).
 
+A receiver tag may be a list with one entry per receiver (a body on two bogies): the part bears on each, and its
+points are derived on all of them. Per instance row, `extras.margo.contact.instances[i].properties` holds that row's
+`margo:contact` and receiver tags (no points); the row's points are derived at its own pose.
+
+**Converting an existing asset** (no Blender rebuild): `node tools/shot/contact-intent.mjs in.glb out.glb [--joints
+joints.json]` drops `margo:contactPoints` from every node and row, folds per-point receiver lists to their distinct
+receivers, writes travel from a joints file as data (`{ "<node>": { "joint": "slide", "axis": 1, "range": [-0.45, 0] } }`)
+and copies the binary chunk byte for byte. It reports a joint naming no node and an animated part with no joint, and
+fails (exit 2) on a file it cannot read.
+
 ### Alignment with the glTF physics extensions
 
 - **Bodies and colliders**: KHR_physics_rigid_bodies (`motion`, `collider.geometry.mesh`, `physicsMaterials`) is
