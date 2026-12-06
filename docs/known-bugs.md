@@ -28604,6 +28604,9 @@ voxel path tracer is excluded on this hardware (hardware check).
   `createMesh` mesh of `examples/showcase-films/last-train-explainers.js`. Any shot of
   `examples/showcase-films/last-train-graphics.js` that draws its plaster maps, model tracks, trees or houses stops the
   same way.
+- **Studio (2026-12-05):** `studio()` now loads the tagged `showcase-films/last-train/studio/studio-set.glb` (plinth
+  fixed, panels supported), scaled uniformly, and fails closed when it is missing; its first frame with the machines is
+  still to be checked on the dev PC (the machines must bear on `studio_set`, not be second anchors).
 - **Cause:** the studio's ink floor and backdrop panels (`studio()`) are physical set pieces the machines stand on, C9's
   sand deposit is the sediment the shallow-water solver laid, drawn by the film from `terrain.elevations()`, and the
   graphics pages build their diagram models with `createMesh`. None of them is exempt: no scene mesh can be marked

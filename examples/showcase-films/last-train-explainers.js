@@ -9,7 +9,6 @@
 // GPU particles, C20's snow cover and snowfall; C15's shell an x-ray (gltf/ghost). The timing is engine-free and
 // tested (last-train-motion.js); the scenes
 // are not yet seen on a render (the dev PC), so each needs its first look.
-import { boxGeometry, applyMatrix4 } from '@margoengine/geometry';
 import { loadMargo } from '@margoengine/blender';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { bindGLTFCollisionSurfaces } from '@margoengine/gltf/physics';
@@ -26,7 +25,8 @@ import { buildSchedule, clockHands, galleryGround, inrushDischarge, picked, root
 const LIBRARY = new URL('/asset-library/', globalThis.location?.href ?? 'http://localhost/');
 const STONE = 'alpine-railway/explainers/stone-timber/',
   MACHINES = 'alpine-railway/explainers/machines/',
-  TRAIN = 'showcase-films/last-tram-2/train/train-film/train-lod0.glb';
+  TRAIN = 'showcase-films/last-tram-2/train/train-film/train-lod0.glb',
+  STUDIO_SET = 'showcase-films/last-train/studio/studio-set.glb';
 const file = (path) => new URL(path, LIBRARY).href;
 
 /** Span 06 of viaduct_0, the arch C4f closes and C5 drops (stone-timber/source/viaduct-fit.json `arch`), metres. */
@@ -197,8 +197,8 @@ export async function mountExplainer(engine, id, film = null, { signal } = {}) {
   const centre = mid(fb),
     radius = Math.max(0.5, Math.hypot(...sub(fb.max, fb.min)) / 2);
   // The loaded assets (and C15's train) are physical: bound before the studio set is added (KB-LT-EXPLAINER-CONTACT1).
+  if (!film) models.push(await studio(engine, bounds(all), centre, signal));
   await bindContacts(engine, { models });
-  if (!film) models.push(...studio(engine, bounds(all), centre));
   const ground = (p) => (film ? Math.max(p[1], film.height(p[0], p[2]) + 1.5) : p[1]);
   const [a0, spin, distance, lift, fov] = spec.orbit ?? [0, 0.02, 2, 0.3, 40];
   const orbit = (t) => {
@@ -249,20 +249,23 @@ function anchorPose(anchor, loaded, film) {
 }
 
 /** The dark house-look studio round C15 and C16: an ink floor and a curved backdrop the orbiting camera slides across. */
-function studio(engine, all, centre) {
+/**
+ * The studio set (asset library showcase-films/last-train/studio/studio-set.glb: its plinth the scene's fixed anchor, the
+ * backdrop panels supported on it), authored at unit scale and scaled uniformly to the machines. A missing set stops the
+ * explainer: there is no untagged stand-in.
+ */
+async function studio(engine, all, centre, signal) {
   engine.scene.background = HOUSE.ink;
-  const size = Math.max(all.max[0] - all.min[0], all.max[2] - all.min[2], 12),
-    floor = all.min[1];
-  const at = (g, x, y, z) => applyMatrix4(g, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1]);
-  const ink = new Material({ color: '#151a1f', roughness: 0.85 });
-  const meshes = [createMesh(engine, at(boxGeometry(6 * size, 0.05, 6 * size), centre[0], floor - 0.025, centre[2]), ink)];
-  // A ring of tall panels in stepped greys: as the camera turns, light and dark bands pass behind the machine.
-  for (let k = 0; k < 24; k++) {
-    const a = (k / 24) * 2 * Math.PI, r = 2.6 * size;
-    const shade = new Material({ color: k % 3 === 0 ? '#2a3138' : '#1b2127', roughness: 0.9 });
-    meshes.push(createMesh(engine, at(boxGeometry(0.7 * size, 2.5 * size, 0.1), centre[0] + r * Math.cos(a), floor + 1.25 * size, centre[2] + r * Math.sin(a)), shade));
+  const s = Math.max(all.max[0] - all.min[0], all.max[2] - all.min[2], 12);
+  const url = file(STUDIO_SET);
+  let set;
+  try {
+    set = await loadGLTF(engine, url, { signal });
+  } catch (error) {
+    throw new Error(`The studio set did not load from ${url}; install ${STUDIO_SET} in the asset library`, { cause: error });
   }
-  return meshes;
+  set.root.setScale([s, s, s]).setPosition([centre[0], all.min[1], centre[2]]);
+  return set;
 }
 
 /** Our tunnel's lower portal, a slow walk up to it. */
