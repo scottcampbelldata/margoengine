@@ -6471,6 +6471,10 @@
       "types": "./dist/vehicles/kit.d.ts",
       "import": "./dist/vehicles/kit.js"
     },
+    "./vehicles/rail": {
+      "types": "./dist/vehicles/rail.d.ts",
+      "import": "./dist/vehicles/rail.js"
+    },
     "./vehicles/wear": {
       "types": "./dist/vehicles/wear.d.ts",
       "import": "./dist/vehicles/wear.js"

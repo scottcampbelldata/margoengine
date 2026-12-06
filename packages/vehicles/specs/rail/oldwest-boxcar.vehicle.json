@@ -1,0 +1,227 @@
+{
+  "format": "margo-vehicle-spec",
+  "version": 1,
+  "class": "rail",
+  "id": "oldwest-boxcar",
+  "name": "Wooden truss-rod boxcar",
+  "modelledOn": "Virginia & Truckee boxcars 1011 and 1013 (Wells, French & Co., 1874)",
+  "era": [
+    1874,
+    1895
+  ],
+  "region": "North America",
+  "seed": 1885,
+  "sources": {
+    "gauge": {
+      "title": "Standard-gauge railway (4 ft 8 1/2 in)",
+      "url": "https://en.wikipedia.org/wiki/Standard-gauge_railway"
+    },
+    "gemini": {
+      "title": "Gemini, research data for the vehicle generators, 2026-12-06 (C:/MargoRenders/gemini-gen-research-out.md on the render PC); its figures not re-read are used as assumptions only"
+    }
+  },
+  "dims": {
+    "gauge": {
+      "value": 1.435,
+      "unit": "m",
+      "kind": "typical",
+      "source": "gauge"
+    },
+    "truckHeight": {
+      "value": 1.041,
+      "unit": "m",
+      "kind": "geometry",
+      "from": "rail.running-gear.arch_bar_truck.1870s-1890s (Codex rail-parts-2, 2026-12-06): rail to bolster top 1.0411 m"
+    },
+    "truckWheelbase": {
+      "value": 1.574,
+      "unit": "m",
+      "kind": "geometry",
+      "from": "rail.running-gear.arch_bar_truck.1870s-1890s (Codex rail-parts-2, 2026-12-06): axle sockets at +-0.787 m"
+    },
+    "wheelRadius": {
+      "value": 0.446,
+      "unit": "m",
+      "kind": "geometry",
+      "from": "rail.running-gear.arch_bar_truck.1870s-1890s (Codex rail-parts-2, 2026-12-06): wheel bottom 1.041 m under the bolster, axle 0.595 m under it"
+    },
+    "bogieMass": {
+      "value": 1600,
+      "unit": "kg",
+      "kind": "assumed",
+      "assumed": "a wood-beam or arch-bar four-wheel truck frame with bolster, springs, brake beams and journal boxes, less its wheelsets; no period weight was found"
+    },
+    "axleMass": {
+      "value": 650,
+      "unit": "kg",
+      "kind": "assumed",
+      "assumed": "a pair of 33-35 in cast-iron wheels (about 250 kg each) on an iron axle (about 150 kg); no period weight was found"
+    },
+    "floorHeight": {
+      "value": 1.27,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "4 ft 2 in rail to floor top: inside the 3 1/2 to 4 1/2 ft Gemini reports from Trautwine's Civil Engineer's Pocket-Book (not re-read), and 0.18 m of sills over the library truck"
+    },
+    "bodyLength": {
+      "value": 10.389,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "34 ft 1 in, Gemini's figure for V&T 1011/1013; its museum page did not load on 2026-12-06 (404), so it is unverified; inside the 30-36 ft Gemini reports from Trautwine"
+    },
+    "bodyWidth": {
+      "value": 2.743,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "9 ft, Gemini's V&T figure, unverified as above"
+    },
+    "eavesHeight": {
+      "value": 3.66,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "eaves under the gable roof: 8 ft inside clear height (MCB, as Gemini reports it) over the 4 ft 2 in floor and a 4 in plate"
+    },
+    "roofHeight": {
+      "value": 4.13,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "the ridge under the running board, which stands at 14 ft (Gemini's V&T figure, unverified)"
+    },
+    "truckCentres": {
+      "value": 6.99,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "trucks about 1.7 m in from each end sill"
+    },
+    "tareMass": {
+      "value": 9525,
+      "unit": "kg",
+      "kind": "assumed",
+      "assumed": "21,000 lb, Gemini's V&T figure, unverified as above"
+    },
+    "doorWidth": {
+      "value": 1.524,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "a 5 ft side door, the earlier of the MCB widths Gemini reports (not re-read)"
+    },
+    "doorHeight": {
+      "value": 1.98,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "a 6 ft 6 in side door"
+    }
+  },
+  "body": {
+    "roof": "gable",
+    "roofing": "painted-wood",
+    "ends": "closed",
+    "rhythm": "pier door pier",
+    "trussRods": 4,
+    "runningBoard": true,
+    "ride": "freight"
+  },
+  "parts": [
+    {
+      "part": "arch_bar_truck",
+      "at": "truck_front",
+      "name": "truck-front"
+    },
+    {
+      "part": "arch_bar_truck",
+      "at": "truck_rear",
+      "name": "truck-rear"
+    },
+    {
+      "part": "brake_rigging",
+      "at": "brake_rigging",
+      "name": "brake-rigging"
+    },
+    {
+      "part": "link_and_pin",
+      "at": "coupler_front",
+      "name": "coupler-front"
+    },
+    {
+      "part": "link_and_pin",
+      "at": "coupler_rear",
+      "name": "coupler-rear"
+    },
+    {
+      "part": "grab_iron",
+      "at": "grab_front",
+      "mirror": true,
+      "name": "grab-front"
+    },
+    {
+      "part": "grab_iron",
+      "at": "grab_rear",
+      "mirror": true,
+      "name": "grab-rear"
+    },
+    {
+      "part": "step_set",
+      "at": "step_front",
+      "mirror": true,
+      "name": "step-front"
+    },
+    {
+      "part": "step_set",
+      "at": "step_rear",
+      "mirror": true,
+      "name": "step-rear"
+    },
+    {
+      "part": "hand_brake",
+      "at": "brake_front",
+      "name": "hand-brake-front"
+    },
+    {
+      "part": "roof_walk_and_ladder",
+      "at": "roof_walk",
+      "name": "roof-walk"
+    }
+  ],
+  "livery": {
+    "name": "Territorial Railroad (fictional) 1885",
+    "number": "1013",
+    "colors": {
+      "base": "#7b3a21",
+      "trim": "#3a2417",
+      "roof": "#2b2927",
+      "ironwork": "#151413",
+      "lettering": "#d9c27a",
+      "glass": "#1d2326"
+    },
+    "lettering": [
+      {
+        "text": "TERRITORIAL R.R.",
+        "panel": "letterboard_left",
+        "height": 0.2
+      },
+      {
+        "text": "TERRITORIAL R.R.",
+        "panel": "letterboard_right",
+        "height": 0.2
+      },
+      {
+        "text": "{number}",
+        "panel": "number_left",
+        "height": 0.24
+      },
+      {
+        "text": "{number}",
+        "panel": "number_right",
+        "height": 0.24
+      }
+    ]
+  },
+  "wear": {
+    "class": "rail-steam",
+    "maintenance": "worn",
+    "climate": {
+      "temperature": 288,
+      "relativeHumidity": 0.45
+    }
+  }
+}

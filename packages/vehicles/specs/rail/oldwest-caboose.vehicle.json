@@ -1,0 +1,287 @@
+{
+  "format": "margo-vehicle-spec",
+  "version": 1,
+  "class": "rail",
+  "id": "oldwest-caboose",
+  "name": "Wooden cupola caboose",
+  "modelledOn": "Chicago, Burlington & Quincy waycar 14073 (1891)",
+  "era": [
+    1885,
+    1900
+  ],
+  "region": "North America",
+  "seed": 1885,
+  "sources": {
+    "gauge": {
+      "title": "Standard-gauge railway (4 ft 8 1/2 in)",
+      "url": "https://en.wikipedia.org/wiki/Standard-gauge_railway"
+    },
+    "gemini": {
+      "title": "Gemini, research data for the vehicle generators, 2026-12-06 (C:/MargoRenders/gemini-gen-research-out.md on the render PC); its figures not re-read are used as assumptions only"
+    },
+    "irm": {
+      "title": "Chicago, Burlington & Quincy 14073 (caboose, 1891), Illinois Railway Museum",
+      "url": "https://www.irm.org/player/cbq14073/",
+      "read": "2026-12-06"
+    }
+  },
+  "dims": {
+    "gauge": {
+      "value": 1.435,
+      "unit": "m",
+      "kind": "typical",
+      "source": "gauge"
+    },
+    "truckHeight": {
+      "value": 1.041,
+      "unit": "m",
+      "kind": "geometry",
+      "from": "rail.running-gear.arch_bar_truck.1870s-1890s (Codex rail-parts-2, 2026-12-06): rail to bolster top 1.0411 m"
+    },
+    "truckWheelbase": {
+      "value": 1.574,
+      "unit": "m",
+      "kind": "geometry",
+      "from": "rail.running-gear.arch_bar_truck.1870s-1890s (Codex rail-parts-2, 2026-12-06): axle sockets at +-0.787 m"
+    },
+    "wheelRadius": {
+      "value": 0.446,
+      "unit": "m",
+      "kind": "geometry",
+      "from": "rail.running-gear.arch_bar_truck.1870s-1890s (Codex rail-parts-2, 2026-12-06): wheel bottom 1.041 m under the bolster, axle 0.595 m under it"
+    },
+    "bogieMass": {
+      "value": 1600,
+      "unit": "kg",
+      "kind": "assumed",
+      "assumed": "a wood-beam or arch-bar four-wheel truck frame with bolster, springs, brake beams and journal boxes, less its wheelsets; no period weight was found"
+    },
+    "axleMass": {
+      "value": 650,
+      "unit": "kg",
+      "kind": "assumed",
+      "assumed": "a pair of 33-35 in cast-iron wheels (about 250 kg each) on an iron axle (about 150 kg); no period weight was found"
+    },
+    "floorHeight": {
+      "value": 1.27,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "4 ft 2 in rail to floor top: inside the 3 1/2 to 4 1/2 ft Gemini reports from Trautwine's Civil Engineer's Pocket-Book (not re-read), and 0.18 m of sills over the library truck"
+    },
+    "bodyLength": {
+      "value": 9.144,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "30 ft, Gemini's figure for the Union Pacific Class CA body (Strack, UtahRails, not re-read); the 14073 page gives only its 38 ft 9 in length"
+    },
+    "platformDepth": {
+      "value": 1.03,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "what the 38 ft 9 in length (measured, irm) leaves after the 30 ft body and 0.3 m of coupler each end, halved"
+    },
+    "bodyWidth": {
+      "value": 2.921,
+      "unit": "m",
+      "kind": "measured",
+      "source": "irm",
+      "note": "\"Width: 9ft 7in\""
+    },
+    "eavesHeight": {
+      "value": 3.43,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "eaves just under the 11 ft 8 in - 11 ft 9 in rail-to-roof Gemini reports for UP CA (not re-read)"
+    },
+    "roofHeight": {
+      "value": 3.57,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "11 ft 8 1/2 in, inside the UP CA figure Gemini reports (not re-read)"
+    },
+    "cupolaHeight": {
+      "value": 4.42,
+      "unit": "m",
+      "kind": "measured",
+      "source": "irm",
+      "note": "\"Height: 14ft 6in\", read as rail to the cupola roof"
+    },
+    "cupolaLength": {
+      "value": 1.867,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "6 ft 1 1/2 in, Gemini's UP CA cupola length (not re-read)"
+    },
+    "cupolaWidth": {
+      "value": 2,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "narrower than the body, so the roof walks pass it; no figure found"
+    },
+    "truckCentres": {
+      "value": 5.54,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "trucks about 1.8 m in from each end sill of the short body"
+    },
+    "tareMass": {
+      "value": 18960,
+      "unit": "kg",
+      "kind": "measured",
+      "source": "irm",
+      "note": "\"Weight: 41800 lbs\""
+    },
+    "windowWidth": {
+      "value": 0.56,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "a 22 in sash; Gemini reports 3 or 4 a side on CB&Q NE-1 cars (not re-read)"
+    },
+    "windowHeight": {
+      "value": 0.66,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "a 26 in sash"
+    },
+    "windowSill": {
+      "value": 0.9,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "a high sill over the lockers and bunks"
+    },
+    "endDoorWidth": {
+      "value": 0.66,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "a 26 in end door"
+    },
+    "endDoorHeight": {
+      "value": 1.88,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "a 6 ft 2 in end door"
+    }
+  },
+  "body": {
+    "roof": "arch",
+    "roofing": "canvas",
+    "ends": "open-platform",
+    "rhythm": "pier 4x{window pier}",
+    "trussRods": 4,
+    "cupola": {
+      "at": 0.3,
+      "windows": 2
+    },
+    "smokejack": -2.6,
+    "ride": "freight"
+  },
+  "parts": [
+    {
+      "part": "arch_bar_truck",
+      "at": "truck_front",
+      "name": "truck-front"
+    },
+    {
+      "part": "arch_bar_truck",
+      "at": "truck_rear",
+      "name": "truck-rear"
+    },
+    {
+      "part": "brake_rigging",
+      "at": "brake_rigging",
+      "name": "brake-rigging"
+    },
+    {
+      "part": "link_and_pin",
+      "at": "coupler_front",
+      "name": "coupler-front"
+    },
+    {
+      "part": "link_and_pin",
+      "at": "coupler_rear",
+      "name": "coupler-rear"
+    },
+    {
+      "part": "grab_iron",
+      "at": "grab_front",
+      "mirror": true,
+      "name": "grab-front"
+    },
+    {
+      "part": "grab_iron",
+      "at": "grab_rear",
+      "mirror": true,
+      "name": "grab-rear"
+    },
+    {
+      "part": "step_set",
+      "at": "step_front",
+      "mirror": true,
+      "name": "step-front"
+    },
+    {
+      "part": "step_set",
+      "at": "step_rear",
+      "mirror": true,
+      "name": "step-rear"
+    },
+    {
+      "part": "hand_brake",
+      "at": "brake_front",
+      "name": "hand-brake-front"
+    },
+    {
+      "part": "stove_chimney_jack",
+      "at": "smokejack",
+      "name": "smokejack"
+    },
+    {
+      "part": "oil_marker_lamp",
+      "at": "lamp_rear",
+      "mirror": true,
+      "name": "marker"
+    }
+  ],
+  "livery": {
+    "name": "Territorial Railroad (fictional) 1885",
+    "number": "0417",
+    "colors": {
+      "base": "#8a2b1a",
+      "trim": "#3a2417",
+      "roof": "#2b2927",
+      "ironwork": "#151413",
+      "lettering": "#d9c27a",
+      "glass": "#1d2326"
+    },
+    "lettering": [
+      {
+        "text": "TERRITORIAL RAILROAD",
+        "panel": "letterboard_left",
+        "height": 0.2
+      },
+      {
+        "text": "TERRITORIAL RAILROAD",
+        "panel": "letterboard_right",
+        "height": 0.2
+      },
+      {
+        "text": "{number}",
+        "panel": "number_left",
+        "height": 0.24
+      },
+      {
+        "text": "{number}",
+        "panel": "number_right",
+        "height": 0.24
+      }
+    ]
+  },
+  "wear": {
+    "class": "rail-steam",
+    "maintenance": "worn",
+    "climate": {
+      "temperature": 288,
+      "relativeHumidity": 0.45
+    }
+  }
+}

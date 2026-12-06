@@ -207,6 +207,27 @@ YouTube environment artists: their quality, not their style, stopping at diminis
 - **Not modelled yet**: varnish crazing and alligatoring (a scan job, not a mask), cast-iron brake-shoe dust on trucks
   (today wheel spray stands in). Codex batch-1 parts are read straight from the library by `libraryPart` (part.json plus .glb; checked on the real grab iron, which built into the test caboose and passed the gate); their own textures are replaced by livery plus wear, which is the fix for their too-new, uniform paint.
 
+## The rail generator (lane C2, 2026-12-06)
+
+`@margoengine/vehicles/rail` `railBody(spec)` builds a wooden car from its spec (generator-design 4.1): profile roofs
+(arch, monitor, gable), V-beaded board sheathing, open-platform or closed ends, cupola, sills, needle beams and truss
+rods, a split-rule window and door rhythm (`pier 15x{window pier}`), part sockets and a margo-rail-spec v2 read back
+through `readRailSpec` before it returns. The first class is four specs in `packages/vehicles/specs/rail`: coach (PRR
+Class PF), baggage (PRR Class BD), caboose (CB&Q 14073) and boxcar (V&T 1011/1013).
+
+- **Sources, spot-checked 2026-12-06** against Gemini's research: the PRR PF figures (46 ft 10 in, 53 ft 6 in over the
+  platforms, 9 ft 4 in, 9 ft 10 in at eaves, 10 ft 5 5/8 in high, 15 windows a side, about 53,000 lb) and CB&Q 14073
+  (38 ft 9 in, 9 ft 7 in, 14 ft 6 in, 41,800 lb) were confirmed on the museum pages and are `measured`; Gemini's links
+  for both were wrong (404) and the specs carry the working URLs. The V&T boxcar page did not load and no other source
+  gave its figures, so every boxcar dimension is `assumed`, as is everything taken from a source not re-read (PRR BD,
+  UP CA, Trautwine, MCB). Truck height, wheelbase and wheel radius are `geometry` from the Codex arch-bar truck.
+- **Physics** the specs do not give (suspension, damping, brakes, conicity, centre of mass) are `assumed` with their
+  reasoning: bounce 1.2 Hz passenger, 2.5 Hz freight, with the Manchester Benchmarks coach's spring ratio.
+- **The building bay solver** (procedural `building-bays.ts`) builds projecting bay windows, not repeats along a length,
+  so the rhythm is its own small split-rule solver (Wonka 2003, Müller 2006).
+- **Not yet**: the period wood-beam passenger truck (the coach rides the arch-bar truck), door and window joints,
+  interiors, steel cars, vestibules and locomotives.
+
 ## Trains: one rail system (Scott, 2026-12-05: "Merge all the train stuff into 1")
 
 `@margoengine/physics/rail` is the only rail simulation: the track (`RailTrack`, the C1 Hermite curve with chainage,

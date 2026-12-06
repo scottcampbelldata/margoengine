@@ -1,0 +1,273 @@
+{
+  "format": "margo-vehicle-spec",
+  "version": 1,
+  "class": "rail",
+  "id": "oldwest-coach",
+  "name": "Wooden open-platform coach",
+  "modelledOn": "Pennsylvania Railroad Class PF coach (Altoona, 1886)",
+  "era": [
+    1880,
+    1895
+  ],
+  "region": "North America",
+  "seed": 1885,
+  "sources": {
+    "gauge": {
+      "title": "Standard-gauge railway (4 ft 8 1/2 in)",
+      "url": "https://en.wikipedia.org/wiki/Standard-gauge_railway"
+    },
+    "gemini": {
+      "title": "Gemini, research data for the vehicle generators, 2026-12-06 (C:/MargoRenders/gemini-gen-research-out.md on the render PC); its figures not re-read are used as assumptions only"
+    },
+    "psrm": {
+      "title": "Rockdale, Sandow & Southern Railroad #3 (ex-PRR Class PF coach 3736, Altoona 1886)",
+      "url": "https://www.psrm.org/?p=387",
+      "read": "2026-12-06"
+    }
+  },
+  "dims": {
+    "gauge": {
+      "value": 1.435,
+      "unit": "m",
+      "kind": "typical",
+      "source": "gauge"
+    },
+    "truckHeight": {
+      "value": 1.041,
+      "unit": "m",
+      "kind": "geometry",
+      "from": "rail.running-gear.arch_bar_truck.1870s-1890s (Codex rail-parts-2, 2026-12-06): rail to bolster top 1.0411 m"
+    },
+    "truckWheelbase": {
+      "value": 1.574,
+      "unit": "m",
+      "kind": "geometry",
+      "from": "rail.running-gear.arch_bar_truck.1870s-1890s (Codex rail-parts-2, 2026-12-06): axle sockets at +-0.787 m"
+    },
+    "wheelRadius": {
+      "value": 0.446,
+      "unit": "m",
+      "kind": "geometry",
+      "from": "rail.running-gear.arch_bar_truck.1870s-1890s (Codex rail-parts-2, 2026-12-06): wheel bottom 1.041 m under the bolster, axle 0.595 m under it"
+    },
+    "bogieMass": {
+      "value": 1600,
+      "unit": "kg",
+      "kind": "assumed",
+      "assumed": "a wood-beam or arch-bar four-wheel truck frame with bolster, springs, brake beams and journal boxes, less its wheelsets; no period weight was found"
+    },
+    "axleMass": {
+      "value": 650,
+      "unit": "kg",
+      "kind": "assumed",
+      "assumed": "a pair of 33-35 in cast-iron wheels (about 250 kg each) on an iron axle (about 150 kg); no period weight was found"
+    },
+    "floorHeight": {
+      "value": 1.27,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "4 ft 2 in rail to floor top: inside the 3 1/2 to 4 1/2 ft Gemini reports from Trautwine's Civil Engineer's Pocket-Book (not re-read), and 0.18 m of sills over the library truck"
+    },
+    "bodyLength": {
+      "value": 14.275,
+      "unit": "m",
+      "kind": "measured",
+      "source": "psrm",
+      "note": "46 ft 10 in long"
+    },
+    "platformDepth": {
+      "value": 1.016,
+      "unit": "m",
+      "kind": "measured",
+      "source": "psrm",
+      "note": "(53 ft 6 in with platforms - 46 ft 10 in) / 2"
+    },
+    "bodyWidth": {
+      "value": 2.845,
+      "unit": "m",
+      "kind": "measured",
+      "source": "psrm",
+      "note": "9 ft 4 in wide"
+    },
+    "roofOverhang": {
+      "value": 0.076,
+      "unit": "m",
+      "kind": "measured",
+      "source": "psrm",
+      "note": "(9 ft 10 in at eaves - 9 ft 4 in) / 2"
+    },
+    "eavesHeight": {
+      "value": 3.191,
+      "unit": "m",
+      "kind": "measured",
+      "source": "psrm",
+      "note": "\"10 ft 5 5/8 in high\", read as rail to eaves: the clerestory alone stands over 13 ft"
+    },
+    "roofHeight": {
+      "value": 4.267,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "14 ft over the clerestory, Gemini's figure for the PRR 1892 standard coach (Paige 1989, NPS Altoona shops study, not re-read); the PF page gives no overall height"
+    },
+    "truckCentres": {
+      "value": 10.06,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "33 ft: the PF truck centres are not published; trucks under body bolsters about 6 ft 11 in in from each end sill"
+    },
+    "tareMass": {
+      "value": 24040,
+      "unit": "kg",
+      "kind": "measured",
+      "source": "psrm",
+      "note": "about 53,000 lb (26.5 tons)"
+    },
+    "windowWidth": {
+      "value": 0.61,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "a 24 in single sash; 15 windows a side (measured, psrm) then leave piers of about 0.3 m"
+    },
+    "windowHeight": {
+      "value": 0.86,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "a 34 in sash opening, proportioned to the 10 ft 5 in side"
+    },
+    "windowSill": {
+      "value": 0.76,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "sill 30 in over the floor, seated-eye height for a coach"
+    },
+    "endDoorWidth": {
+      "value": 0.71,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "a 28 in end door, the platform passage"
+    },
+    "endDoorHeight": {
+      "value": 1.93,
+      "unit": "m",
+      "kind": "assumed",
+      "assumed": "a 6 ft 4 in end door"
+    }
+  },
+  "body": {
+    "roof": "monitor",
+    "roofing": "canvas",
+    "ends": "open-platform",
+    "rhythm": "pier 15x{window pier}",
+    "trussRods": 4,
+    "ride": "passenger"
+  },
+  "parts": [
+    {
+      "part": "arch_bar_truck",
+      "at": "truck_front",
+      "name": "truck-front"
+    },
+    {
+      "part": "arch_bar_truck",
+      "at": "truck_rear",
+      "name": "truck-rear"
+    },
+    {
+      "part": "brake_rigging",
+      "at": "brake_rigging",
+      "name": "brake-rigging"
+    },
+    {
+      "part": "link_and_pin",
+      "at": "coupler_front",
+      "name": "coupler-front"
+    },
+    {
+      "part": "link_and_pin",
+      "at": "coupler_rear",
+      "name": "coupler-rear"
+    },
+    {
+      "part": "grab_iron",
+      "at": "grab_front",
+      "mirror": true,
+      "name": "grab-front"
+    },
+    {
+      "part": "grab_iron",
+      "at": "grab_rear",
+      "mirror": true,
+      "name": "grab-rear"
+    },
+    {
+      "part": "step_set",
+      "at": "step_front",
+      "mirror": true,
+      "name": "step-front"
+    },
+    {
+      "part": "step_set",
+      "at": "step_rear",
+      "mirror": true,
+      "name": "step-rear"
+    },
+    {
+      "part": "hand_brake",
+      "at": "brake_front",
+      "name": "hand-brake-front"
+    },
+    {
+      "part": "hand_brake",
+      "at": "brake_rear",
+      "name": "hand-brake-rear"
+    },
+    {
+      "part": "oil_marker_lamp",
+      "at": "lamp_rear",
+      "mirror": true,
+      "name": "marker"
+    }
+  ],
+  "livery": {
+    "name": "Territorial Railroad (fictional) 1885",
+    "number": "21",
+    "colors": {
+      "base": "#5e2617",
+      "trim": "#3a2417",
+      "roof": "#2b2927",
+      "ironwork": "#151413",
+      "lettering": "#d9c27a",
+      "glass": "#1d2326"
+    },
+    "lettering": [
+      {
+        "text": "TERRITORIAL RAILROAD",
+        "panel": "letterboard_left",
+        "height": 0.2
+      },
+      {
+        "text": "TERRITORIAL RAILROAD",
+        "panel": "letterboard_right",
+        "height": 0.2
+      },
+      {
+        "text": "{number}",
+        "panel": "number_left",
+        "height": 0.24
+      },
+      {
+        "text": "{number}",
+        "panel": "number_right",
+        "height": 0.24
+      }
+    ]
+  },
+  "wear": {
+    "class": "rail-steam",
+    "maintenance": "average",
+    "climate": {
+      "temperature": 288,
+      "relativeHumidity": 0.45
+    }
+  }
+}

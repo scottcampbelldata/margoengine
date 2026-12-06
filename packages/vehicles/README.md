@@ -11,6 +11,7 @@ vehicle's body; this package does the rest every class shares, then weathers the
 | --- | --- |
 | `@margoengine/vehicles` | The kit and wear entries below |
 | `@margoengine/vehicles/kit` | `parseVehicleSpec`, `parsePart`, `libraryPart`, `placeParts`, `buildVehicle`, `WEAR_PRESETS`, `wearSeed` |
+| `@margoengine/vehicles/rail` | `railBody`, `railSpecOf`, `parseRailSpec`, `solveRhythm`, `RAIL_RIDE` (the rail class generator) |
 | `@margoengine/vehicles/wear` | `solveWear`, `refineForWear`, `deformForWear`, `measureWear`, `wearLayers`, `wearFindings`, `WEAR_PRESETS`, `WEAR_SCANS`, `wearSeed`, `wearRandom` |
 | `@margoengine/vehicles/wear-install` | `installWear`, `polyHavenScans`, `wearScanIds` (the load step that shows the wear) |
 
@@ -82,6 +83,58 @@ const spec = {
 const van = buildVehicle(spec, { body, parts: (id) => (id === 'step' ? step : undefined) });
 console.log(Object.keys(van.files), van.report.triangles, van.wear.stats.mean);
 ```
+
+## Rail cars from a spec
+
+`railBody(spec)` (`@margoengine/vehicles/rail`) is the rail class generator: it builds a wooden car body from the spec's
+sourced `dims` and its `body` description and hands `buildVehicle` the pieces, sockets, lettering panels and a
+`margo-rail-spec` v2. A coach, a baggage car, a caboose and a boxcar are four specs, not four code paths
+(`specs/rail/oldwest-*.vehicle.json`).
+
+- **Shell**: roofs `arch`, `monitor` (clerestory with deck lights over each window) and `gable` (with a running board);
+  wood-sheathed sides of vertical V-beaded boards (`board`, default 3 in) at LOD0, flat at the lower levels; ends
+  `open-platform` (deck, end beam, railings, the roof hood over it) or `closed`; end doors; a cupola.
+- **Underframe**: side and centre sills, end sills, body bolsters, needle beams, queen posts and truss rods with
+  turnbuckles (`trussRods`, default 4).
+- **Rhythm**: `body.rhythm` is a split rule, `pier 15x{window pier}`: windows (`windowWidth`) and side doors
+  (`doorWidth`) are fixed, piers share the rest of the length. A rule that does not fit is refused with the numbers.
+- **Sockets** for library parts: `truck_front`/`truck_rear` (at `truckHeight`, the truck part's rail-to-bolster
+  height), `coupler_*`, `step_*`, `grab_*`, `brake_*`, `lamp_*` (left side, mirror them), `brake_rigging`,
+  `roof_walk`, `smokejack`.
+- **Rail spec**: masses, truck centres, wheelbase and wheel radius keep their dims' kind and source; `sprungMass` is the
+  tare less the trucks and wheelsets. Suspension, damping, brake torque, conicity and centre height the spec does not
+  give are `assumed` with their reasoning: the body bounces at `RAIL_RIDE` (passenger 1.2 Hz, freight 2.5 Hz) with the
+  Manchester Benchmarks coach's primary to secondary ratio. The generator reads its own spec back through
+  `readRailSpec` and the car's mass and bounce checks, so a body and its physics never disagree.
+
+```ts
+import { railBody } from '@margoengine/vehicles/rail';
+import { readRailSpec } from '@margoengine/physics/rail';
+
+const m = (value: number, assumed: string, unit = 'm') => ({ value, unit, kind: 'assumed', assumed });
+const spec = {
+  format: 'margo-vehicle-spec', version: 1, class: 'rail', id: 'demo-boxcar', name: 'Demo boxcar',
+  modelledOn: 'a generic 1880s wooden boxcar', era: [1880, 1895], region: 'North America',
+  sources: { gauge: { title: 'Standard-gauge railway', url: 'https://en.wikipedia.org/wiki/Standard-gauge_railway' } },
+  dims: {
+    gauge: { value: 1.435, unit: 'm', kind: 'typical', source: 'gauge' },
+    bodyLength: m(10.4, 'a 34 ft car'), bodyWidth: m(2.74, '9 ft'), floorHeight: m(1.27, '4 ft 2 in'),
+    eavesHeight: m(3.66, 'eaves'), roofHeight: m(4.13, 'ridge'), truckHeight: m(1.04, 'the truck part'),
+    truckCentres: m(7.0, 'trucks 1.7 m in'), truckWheelbase: m(1.57, 'the truck part'), wheelRadius: m(0.446, 'the truck part'),
+    tareMass: m(9500, 'about 21,000 lb', 'kg'), bogieMass: m(1600, 'a truck frame', 'kg'), axleMass: m(650, 'a wheelset', 'kg'),
+    doorWidth: m(1.52, 'a 5 ft door'), doorHeight: m(1.98, 'a 6 ft 6 in door'),
+  },
+  body: { roof: 'gable', roofing: 'painted-wood', ends: 'closed', rhythm: 'pier door pier', ride: 'freight' },
+  parts: [],
+  livery: { name: 'Demo', number: '1013', colors: { base: '#7b3a21' } },
+  wear: { class: 'rail-steam', maintenance: 'worn' },
+};
+const body = railBody(spec);
+const car = readRailSpec(body.spec).car('demo-boxcar');
+console.log(body.pieces.map((p) => p.name), Object.keys(body.sockets), car.mass, body.report.openings);
+```
+
+Pass `body` to `buildVehicle(spec, { body, parts })` with the library parts the spec names for the finished asset.
 
 ## Parts from the asset library
 
