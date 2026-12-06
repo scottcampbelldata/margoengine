@@ -45,7 +45,7 @@ Standing law for every scene, film, picture and asset made with Margo, by any ag
 7. Monetized YouTube quality. Animated-feature detail and lighting, never simple shapes or a school-project look.
 8. New every time. Each film is built new; never stitch or reuse existing demos, shots or footage.
 9. Judge real frames. Look is judged on frames from the real shots against real references, checked before Scott sees them, with the weak spots stated honestly.
-10. Deliver fast. A rough whole film within hours, not days. No GPU locks; full GPU; nothing waits on polish.
+10. Right first, then fast. Every film is made on engine, physics, solvers and assets that work together as built, never on half-built pieces patched per film. The target once the vehicle library is done is one finished film in about 3 days (Scott, 2026-12-06: 'If I can get one out in 3 days, I would be happy. But it needs to be done right and function together the way it's supposed to'). No GPU locks; full GPU.
 
 ## Whole scene first (law)
 

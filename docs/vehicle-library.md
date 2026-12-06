@@ -161,6 +161,12 @@ Poly Haven, ambientCG, Smithsonian Open Access 3D (CC0, historical objects), Ken
 generation only for props. Every file goes through the batch import cleanup (item 13) and gets its
 `THIRD-PARTY-NOTICES.md` entry.
 
+### Rule 10 is now "Right first, then fast" (Scott, 2026-12-06)
+
+AGENTS.md's tenth rule replaced "Deliver fast" (a rough film within hours): films are made only on engine, physics,
+solvers and assets that work together as built, never on pieces patched per film, and the target once this library is
+done is one finished film in about 3 days. No GPU locks; full GPU.
+
 ### Milestones end in a whole-scene integration job (Scott, 2026-12-06: "take whatever time it needs")
 
 The purpose is high-quality YouTube films, which needs the engine, physics, solvers and assets running together as
