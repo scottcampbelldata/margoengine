@@ -125,13 +125,16 @@ def source_model(path):
     bsdf.inputs["Emission Strength"].default_value = 3
     obj.data.materials.append(mat)
     bpy.ops.object.light_add(type="SUN", rotation=(0.6, 0.3, 0))
+    # What remove_baked_light claims to remove is the light a normal explains: no cast shadow, and enough samples that
+    # bake noise does not swamp the measure (both stay in a map; packages/blender README).
+    bpy.context.active_object.data.use_shadow = False
     scene = bpy.context.scene
     # Sky light as well as the sun, as a generator's bake has: no texel is left black, its albedo lost.
     scene.world = bpy.data.worlds.new("sky")
     scene.world.use_nodes = True
     scene.world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.35, 0.4, 0.5, 1)
     scene.render.engine = "CYCLES"
-    scene.cycles.samples = 16
+    scene.cycles.samples = 512
     image = bpy.data.images.new("baked", 256, 256)
     tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
     tex.image = image
