@@ -4,6 +4,7 @@
 // Valley lanes' Blender exports). Every picture is Margo's.
 import { Geometry, PbrMaterial } from '@margoengine/core';
 import { GaitCamera, postureEye, walkableGround, wallsFromTriangles } from '@margoengine/cinematic/gait';
+import { TrackCamera } from '@margoengine/cinematic/rail';
 import { modelLightmapMeshes } from '@margoengine/lightmap/mesh';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { expandInstances, instancing } from '@margoengine/gltf/pbr-instancing';
@@ -967,6 +968,18 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   };
   const GORGE2 = gorgeOf(2415, 2730), GORGE3 = gorgeOf(2806, 3018);
   const onGorge = (g, out, ahead, rise) => addv(g.p, addv(scale(g.side, out), addv(scale(g.along, ahead), [0, rise, 0])));
+  // A TrackCamera for a camera of the cut, made once: on the valley (lower) side of the line where the train stands at
+  // story time `t0` (`make(side)` gives its options, side +1 right of travel or -1 left), kept `clearance` over the ground.
+  const rigs = new Map();
+  const trackRig = (name, t0, make) => {
+    if (!rigs.has(name)) {
+      const d = trainNow.at(t0).vehicles[0].distance, f = track.at(d), p = f.position, n = norm([-f.forward[2], 0, f.forward[0]]);
+      const side = height(p[0] + 30 * n[0], p[2] + 30 * n[2]) < height(p[0] - 30 * n[0], p[2] - 30 * n[2]) ? 1 : -1;
+      rigs.set(name, new TrackCamera({ track, ground: height, ...make(side) }));
+    }
+    return rigs.get(name);
+  };
+  const rigView = (rig, fov, reach) => ({ position: Array.from(rig.position), target: Array.from(rig.target), fov, reach });
   const CAMERAS = {
     // Wide over the gorge (shot 1's push in).
     // In the cold open's crossing (story 200 to 253 s) the same push in, spread over the whole crossing.
@@ -1144,6 +1157,18 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
       const k = clamp(u / 9);
       return { position: above(onGorge(GORGE3, 90 - 20 * k, -40 + 30 * k, 3 + 22 * k), 4), target: addv(GORGE3.p, [0, -8 + 6 * k, 0]), fov: 44, reach: 600 };
     },
+    // The physics test clip (vehicle library milestone, cut 'physics-test'): engine camera rigs only
+    // (@margoengine/cinematic/rail TrackCamera), each a function of the baked train state; no keyframes.
+    // Wide: pacing the fourth vehicle 110 m out on the valley side, 25 m up, the whole consist in frame.
+    PT_WIDE: (t) => rigView(trackRig('PT_WIDE', 2300, (s) => ({ at: (u) => trainNow.at(u).vehicles[3].distance, offset: [110 * s, 25, 0], aim: (u) => trainNow.at(u).vehicles[3].body.position, clearance: 8 })).at(t), 30, 1500),
+    // Close: pacing the third vehicle's leading bogie round the 90 m radius curve, 3.2 m out and 0.9 m up, a little
+    // behind it, so its yaw under the body shows.
+    PT_BOGIE: (t) => rigView(trackRig('PT_BOGIE', 602, (s) => ({
+      at: (u) => trainNow.at(u).vehicles[2].distance + VEHICLES[2].rail.bogies[0] - VEHICLES[2].rail.origin - 2.5,
+      offset: [3.2 * s, 0.9, 0],
+      aim: (u) => { const b = trainNow.at(u).vehicles[2].bogies[0].position; return [b[0], b[1] + 0.45, b[2]]; },
+      clearance: 0.6,
+    })).at(t), 50, 60),
   };
   for (const [name, list] of Object.entries(CUTS))
     for (const [, , camera] of list)

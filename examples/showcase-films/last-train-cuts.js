@@ -29,6 +29,12 @@ export const SHOT_LIBRARY = [
 const FULL = fullCuts();
 export const CUTS = {
   ...FULL.cuts,
+  // The physics test clip (vehicle library milestone, 2026-12-06): the train on its rail bake, through engine camera
+  // rigs only: a wide tracking shot of the whole consist, then a bogie close up round the 90 m curve.
+  'physics-test': [
+    [2300, 2314, 'PT_WIDE'],
+    [602, 614, 'PT_BOGIE'],
+  ],
   'preview-01': [
     [0, 12], // A1: the train crossing the gorge viaduct, wide
     [18, 26], // A3: low at the forest edge, the locomotive, then the wheels and bogies passing

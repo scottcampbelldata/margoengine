@@ -1,0 +1,23 @@
+{
+ "format": "margo-film",
+ "version": 1,
+ "id": "last-train-physics-test",
+ "folder": "Last Train",
+ "master": "examples/showcase-films/last-train-master.shot.json",
+ "shots": [
+  {
+   "name": "physics-test",
+   "seconds": 26,
+   "query": {
+    "cut": "physics-test"
+   }
+  }
+ ],
+ "cut": [
+  {
+   "shot": "physics-test",
+   "from": 0,
+   "to": 26
+  }
+ ]
+}
