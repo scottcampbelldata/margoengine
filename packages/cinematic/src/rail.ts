@@ -442,3 +442,88 @@ export class RailConsist {
     };
   }
 }
+
+/** Settings of a {@link TrackCamera}. Distances are metres along the track (RailTrack distances, not chainages). */
+export interface TrackCameraOptions {
+  /** The track the camera stands by. */
+  track: RailTrack;
+  /**
+   * Where along the track the camera stands: a fixed distance (a camera beside the line) or a function of time (a
+   * camera car pacing the train, for example `(t) => consist.at(t).distance + 20`). Within the track.
+   */
+  at: number | ((time: number) => number);
+  /**
+   * The camera's offset from the centreline there, `[right, up, along]` metres, in the track's level frame: along its
+   * forward direction laid flat, right square to it, up the world's (the cant does not tip the camera).
+   */
+  offset: ArrayLike<number>;
+  /** The world point it looks at, at `time`: a consist part's position, a point of a car's body, a place on the line. */
+  aim: (time: number) => ArrayLike<number>;
+  /** The ground's height under a world point (x, z), so the camera never stands below `clearance` over it. Default none. */
+  ground?: (x: number, z: number) => number;
+  /** The least height over `ground`, metres, 0 or more. Default 1.5 (a camera on a tripod). */
+  clearance?: number;
+}
+
+/**
+ * A camera placed relative to a railway track: beside the line at a distance along it, or pacing a train, with an
+ * offset in the track's level frame and aimed at a point the train's state gives (a body, a bogie, a wheelset). Its
+ * pose is a function of time only (no keyframes and no state carried between calls), so a render seeks to any frame and
+ * gets the same picture, and the camera reads the same train state the picture and sound do. Call {@link TrackCamera.at}
+ * with the time, then read `position` and `target`, or {@link TrackCamera.apply} it to a cinematic `CameraPose`.
+ */
+export class TrackCamera {
+  /** The camera's position after `at`, world metres. */
+  readonly position = new Float64Array(3);
+  /** The point it looks at after `at`, world metres. */
+  readonly target = new Float64Array(3);
+  private readonly options: Required<Omit<TrackCameraOptions, 'ground'>> & Pick<TrackCameraOptions, 'ground'>;
+  private readonly frame: RailFrame;
+  /** @throws RangeError for a missing track or aim, an offset that is not three finite numbers or a negative clearance. */
+  constructor(options: TrackCameraOptions) {
+    const { track, at, offset, aim, ground, clearance = 1.5 } = options ?? ({} as TrackCameraOptions);
+    if (
+      !(track instanceof RailTrack) ||
+      typeof aim !== 'function' ||
+      !(typeof at === 'function' || Number.isFinite(at)) ||
+      offset?.length !== 3 ||
+      !Array.from(offset).every(Number.isFinite) ||
+      !(clearance >= 0 && clearance < Infinity) ||
+      (ground !== undefined && typeof ground !== 'function')
+    )
+      throw new RangeError('Invalid track camera; pass a RailTrack, where along it (metres or a function of time), an offset [right, up, along], an aim function and a clearance of 0 or more');
+    this.options = { track, at, offset: Array.from(offset), aim, ground, clearance };
+    this.frame = track.at(0);
+  }
+  /**
+   * Places the camera at `time` seconds.
+   * @throws RangeError for a distance outside the track, or an aim or ground height that is not finite.
+   */
+  at(time: number): this {
+    const { track, at, offset, aim, ground, clearance } = this.options;
+    const d = typeof at === 'function' ? at(time) : at;
+    if (!(d >= 0 && d <= track.length)) throw new RangeError(`Invalid track camera distance ${d}; keep it on the track, 0 to ${track.length} m`);
+    const { position: o, forward: f } = track.at(d, this.frame);
+    const flat = Math.hypot(f[0], f[2]);
+    const along = [f[0] / flat, 0, f[2] / flat],
+      right = [-along[2], 0, along[0]];
+    for (let i = 0; i < 3; i++) this.position[i] = o[i] + right[i] * offset[0] + along[i] * offset[2];
+    this.position[1] += offset[1];
+    if (ground) {
+      const floor = ground(this.position[0], this.position[2]) + clearance;
+      if (!Number.isFinite(floor)) throw new RangeError('Invalid ground height under the track camera; return finite metres');
+      this.position[1] = Math.max(this.position[1], floor);
+    }
+    const p = aim(time);
+    if (!(Number.isFinite(p?.[0]) && Number.isFinite(p?.[1]) && Number.isFinite(p?.[2]))) throw new RangeError('Invalid track camera aim; return a finite world point');
+    this.target.set([p[0], p[1], p[2]]);
+    return this;
+  }
+  /** Places the camera at `time` and writes it into `pose` (its position and target). Returns the pose. */
+  apply<P extends { position: Float64Array; target: Float64Array }>(pose: P, time: number): P {
+    this.at(time);
+    pose.position.set(this.position);
+    pose.target.set(this.target);
+    return pose;
+  }
+}

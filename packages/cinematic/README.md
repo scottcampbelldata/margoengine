@@ -466,6 +466,24 @@ const train = new RailConsist({bake}).at(2.5);
 console.log(train.vehicles[1].body.position, train.vehicles[1].wheelsets[0][0].spin);
 ```
 
+`TrackCamera` places a camera relative to the track, with no keyframes: beside the line at a distance along it, or
+pacing the train (`at` a function of time), offset `[right, up, along]` in the track's level frame (the cant never tips
+it) and aimed at any point the train's state gives (a body, a bogie, a wheelset). Its pose is a function of time
+alone, so a render can seek to any frame. Give `ground` (height under x, z) to keep it `clearance` (default 1.5 m) up.
+
+```ts
+import {RailConsist, TrackCamera} from 'margoengine/cinematic/rail';
+import {loadRailBake, RAIL_EXAMPLE_CAR, RailRun, railTrack} from 'margoengine/physics/rail';
+const track = railTrack(Array.from({length: 151}, (_, i) => ({centre: [0, 0, 2 * i]})));
+const cars = [60, 45].map((distance) => ({...RAIL_EXAMPLE_CAR, track, distance}));
+const bake = await loadRailBake({cars, couplers: [{front: 0, rear: 1, restDistance: 15}], timetable: new RailRun({start: 0, from: 60, speed: 10}), end: 3});
+const train = new RailConsist({bake});
+// Pacing the train 12 m out on its right, 3 m up, level with the rear car; and a fixed camera low by a bogie.
+const wide = new TrackCamera({track, at: (t) => train.at(t).vehicles[1].distance, offset: [12, 3, 0], aim: (t) => train.at(t).vehicles[1].body.position});
+const bogie = new TrackCamera({track, at: 70, offset: [2.5, 0.6, -3], aim: (t) => train.at(t).vehicles[0].bogies[0].position});
+console.log(wide.at(2).position, bogie.at(2).target);
+```
+
 | `RailTrack` option | Default | Meaning |
 | --- | --- | --- |
 | `points` | required | Top of rail on the centreline, two or more `[x, y, z]` (+y up), any spacing. |

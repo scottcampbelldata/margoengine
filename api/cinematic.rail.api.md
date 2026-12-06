@@ -67,6 +67,26 @@ export interface RailWheelsetPart extends RailPart {
     readonly spinRate: number;
 }
 
+export class TrackCamera {
+    readonly position: Float64Array<ArrayBuffer>;
+    readonly target: Float64Array<ArrayBuffer>;
+    constructor(options: TrackCameraOptions);
+    at(time: number): this;
+    apply<P extends {
+        position: Float64Array;
+        target: Float64Array;
+    }>(pose: P, time: number): P;
+}
+
+export interface TrackCameraOptions {
+    track: RailTrack;
+    at: number | ((time: number) => number);
+    offset: ArrayLike<number>;
+    aim: (time: number) => ArrayLike<number>;
+    ground?: (x: number, z: number) => number;
+    clearance?: number;
+}
+
 // Not exported from this entry, but used by the exports above:
 
 interface RideOptions {

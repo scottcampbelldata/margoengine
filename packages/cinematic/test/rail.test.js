@@ -432,3 +432,33 @@ test('R-c: a consist posed from the rail solver bake: bodies carry the solved ro
   assert.ok(Math.abs(consist.vehicles[0].roll) > 1e-4);
   assert.equal(consist.vehicles[0].ride, null);
 });
+
+test('TrackCamera stands beside the line in its level frame, paces a train by time and aims at what the state gives', async () => {
+  const { TrackCamera } = await import('../dist/rail.js');
+  const track = new RailTrack({ points, cant });
+  // Beside the line on the 150 m curve (canted 0.05 rad): 4 m to its right and 1.7 m up, square to the flattened
+  // forward direction, never tipped by the cant.
+  const d = 400, f = track.at(d), flat = Math.hypot(f.forward[0], f.forward[2]);
+  const right = [-f.forward[2] / flat, 0, f.forward[0] / flat];
+  const aim = (t) => track.at(100 + 5 * t).position;
+  const side = new TrackCamera({ track, at: d, offset: [4, 1.7, 0], aim });
+  side.at(3);
+  [0, 1, 2].forEach((i) => near(side.position[i], f.position[i] + 4 * right[i] + (i === 1 ? 1.7 : 0), 1e-9, `position ${i}`));
+  assert.deepEqual(Array.from(side.target), Array.from(aim(3)));
+  // Right of travel: the cross product of forward and up (+x is the left of a vehicle facing +z).
+  near(right[0] * f.forward[2] - right[2] * f.forward[0], -flat, 1e-9, 'right of forward');
+  // Pacing: a function of time only, so a seek back and forth gives the same pose (no keyframes, no carried state).
+  const pace = new TrackCamera({ track, at: (t) => 100 + 5 * t + 20, offset: [-6, 2, 0], aim });
+  const first = Array.from(pace.at(7).position);
+  pace.at(1);
+  assert.deepEqual(Array.from(pace.at(7).position), first);
+  const pose = { position: new Float64Array(3), target: new Float64Array(3) };
+  assert.equal(pace.apply(pose, 7), pose);
+  assert.deepEqual(Array.from(pose.position), first);
+  // The ground keeps it at least its clearance up; off the track, a bad offset or aim fails.
+  const low = new TrackCamera({ track, at: d, offset: [4, 0, 0], aim, ground: () => f.position[1] + 10, clearance: 2 }).at(0);
+  near(low.position[1], f.position[1] + 12, 1e-9, 'clearance');
+  assert.throws(() => new TrackCamera({ track, at: track.length + 1, offset: [0, 1, 0], aim }).at(0), /keep it on the track/);
+  assert.throws(() => new TrackCamera({ track, at: 0, offset: [0, 1], aim }), /Invalid track camera/);
+  assert.throws(() => new TrackCamera({ track, at: 0, offset: [0, 1, 0], aim: () => [NaN, 0, 0] }).at(0), /finite world point/);
+});
