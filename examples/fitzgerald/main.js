@@ -399,6 +399,9 @@ try {
                 (track) => (t) =>
                   track(t - SEA0)
               )(bake.path(0)),
+              // Her heading is the ride's, not her track's: in the gale she crabs a few degrees off her course over the
+              // ground, and the wake's hull outline and waterline foam follow her hull (KB-WATER-WAKECRAB1).
+              heading: (t) => bake.hullAt(0, t - SEA0).heading,
             },
           ]
         : []),

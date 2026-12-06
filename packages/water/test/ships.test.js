@@ -692,3 +692,34 @@ test("clock: 'surface' reads the Water's wave clock, so a seek of the sea seeks 
   );
   assert.throws(() => new ShipWakes({ surface: sea, clock: 'film' }), TypeError);
 });
+
+// KB-WATER-WAKECRAB1: with a path the wake took the hull's heading from the direction the path moves in, so a ship
+// crabbing in a gale (the Fitzgerald in fz001: heading 3.8 degrees off her course over the ground) had her wake's hull
+// outline, waterline foam and side wash laid along her track, 7 m to one side of her drawn stern. `heading` gives the
+// hull's own heading on the wake clock.
+test('a path ship with a heading lays its hull outline along the heading, not the course (KB-WATER-WAKECRAB1)', () => {
+  const hull = { length: 120, beam: 16, draft: 6 },
+    crab = 12,
+    path = (t) => [0, 6 * t],
+    look = { wakeLife: 3600 };
+  const crabbing = new ShipWakes({ surface: fakeWater(), ships: [{ hull, path, heading: () => crab }], look }),
+    tracking = new ShipWakes({ surface: fakeWater(), ships: [{ hull, path }], look });
+  crabbing.setTime(60);
+  tracking.setTime(60);
+  crabbing.sample(0, 0);
+  tracking.sample(0, 0);
+  assert.equal(crabbing.ships[0].pose.heading, crab, 'the pose takes the heading given');
+  assert.ok(Math.abs(tracking.ships[0].pose.heading) < 1e-9, 'without one the course is the heading');
+  // A point on the crabbed hull's centreline near her stern, 9 m off the track: inside her outline the wake draws no
+  // waterline foam (the hull covers it); the outline laid along the track puts its waterline band there.
+  const mid = path(60),
+    a = (crab * Math.PI) / 180,
+    back = -50,
+    x = mid[0] + back * Math.sin(a),
+    z = mid[1] + back * Math.cos(a);
+  assert.ok(Math.abs(x) > hull.beam / 2, 'the probe lies outside the track outline');
+  assert.equal(crabbing.sample(x, z).height, 0, 'inside the crabbed hull the wake adds nothing');
+  assert.notEqual(tracking.sample(x, z).height, 0, 'the outline along the track leaves this point outside the hull');
+  assert.throws(() => new ShipWakes({ surface: fakeWater(), ships: [{ hull, heading: () => 0 }] }), TypeError);
+  assert.throws(() => new ShipWakes({ surface: fakeWater(), ships: [{ hull, path, heading: 3 }] }), TypeError);
+});

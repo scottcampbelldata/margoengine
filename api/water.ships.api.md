@@ -95,6 +95,7 @@ export interface ShipLamp {
 export interface ShipOptions {
     hull: Hull;
     path?: (time: number) => readonly [number, number];
+    heading?: (time: number) => number;
     pose?: ShipPose;
     lamps?: readonly ShipLamp[];
     wake?: number;
@@ -237,6 +238,7 @@ export const TRAIL_POINTS = 64;
 export class WakeShip {
     readonly hull: Readonly<Required<Hull>>;
     readonly path?: (time: number) => readonly [number, number];
+    readonly heading?: (time: number) => number;
     lamps: readonly ShipLamp[];
     wake: number;
     constructor(options: ShipOptions);

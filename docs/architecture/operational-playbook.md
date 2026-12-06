@@ -3176,6 +3176,15 @@ choice in per-instance rows, so the rules above apply to it. Evidence: `packages
 and `packages/shader/test/deform-check.mjs` (WebGPU and the WebGL2 layer; KB-SHADOW-STALEMOVE1). Missing: a swapped
 plugin texture under clustered shadows and picking has no GPU run of its own.
 
+## Drawn sea against a ship's hull (section 5 evidence, 2026-12-06)
+
+- Evidence: on the RTX A6000, the Fitzgerald fz001 frame 0 read back (scene depth unprojected per pixel against
+  `water.sample`, and `WaveQuery` against `SpectralSea.elevation`) shows the drawn sea, the CPU sample and the physics
+  sea agree to 0.000 m, and the water covers the hull at or above its sampled waterline. `ShipWakes` takes a path ship's
+  heading from `heading` when given (KB-WATER-WAKECRAB1, `packages/water/test/ships.test.js`).
+- Missing: no GPU suite reads a hull's drawn waterline against the sea yet; a frame check of it must tell a hull lifted
+  clear by the ride (real) from a sea drawn under it (a fault), which needs the scene depth of the still.
+
 ## GPU work runs directly (Scott, 2026-11-16)
 
 GPU work runs at once, as many jobs as are started, and every command keeps a hard timeout. `scripts/run-with-timeout.mjs` starts a command and ends its whole process tree after `--max` minutes (default 10), exiting 124. Nothing queues, nothing is refused and nothing records usage, and a shot does not pause: it renders from its first frame to its last. The one pause that remains is the heat pause of `scripts/gpu-package-tests.mjs`, which waits for the machine to cool. Speed measurement stays deferred by `scripts/speed-phase.json` (`bench/cli.mjs` prints SPEED DEFERRED). Proof: `tests/run-with-timeout.test.js` (2, 5 and 20 runs start together; a hung command ends at its timeout).

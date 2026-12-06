@@ -285,6 +285,13 @@ export interface ShipOptions {
    * trail is what it left behind since.
    */
   path?: (time: number) => readonly [number, number];
+  /**
+   * The hull's heading over the wake clock, degrees (0 is +Z, 90 is +X, as `ShipPose.heading`), read with `path`.
+   * Default: the direction the path moves in. A ship crabbing in wind or sea (a drift angle, so her heading is not her
+   * course over the ground) needs it: the wake's hull outline, its waterline foam, side wash and bow wave are laid along
+   * the heading, and read off the track they lay up to beam / 2 to one side of the drawn hull at the ends (KB-WATER-WAKECRAB1).
+   */
+  heading?: (time: number) => number;
   /** Starting pose when there is no path. Default at the origin, heading 0, stopped. */
   pose?: ShipPose;
   /** Up to 16 lamps on the ship. */
@@ -339,6 +346,7 @@ interface TrailPoint {
 export class WakeShip {
   readonly hull: Readonly<Required<Hull>>;
   readonly path?: (time: number) => readonly [number, number];
+  readonly heading?: (time: number) => number;
   lamps: readonly ShipLamp[];
   /** Wake height multiplier, 0..5; read every frame. */
   wake: number;
@@ -353,6 +361,9 @@ export class WakeShip {
     if (options.path !== undefined && typeof options.path !== 'function')
       throw typeError('Ship path must be a function (time) => [x, z]', 'geometry');
     this.path = options.path;
+    if (options.heading !== undefined && (typeof options.heading !== 'function' || !options.path))
+      throw typeError('Ship heading must be a function (time) => degrees, given with a path', 'geometry');
+    this.heading = options.heading;
     this.lamps = checkLamps(options.lamps ?? [], 'ship lamps');
     this.wake = finite(options.wake ?? 1, 0, 5, 'wake');
     this.wakeTint = options.wakeTint ?? null;
@@ -432,7 +443,14 @@ export class WakeShip {
         vz = (b[1] - a[1]) / (2 * h),
         u = Math.hypot(vx, vz),
         here = at(time);
-      const heading = u > 1e-6 ? (Math.atan2(vx, vz) * 180) / Math.PI : this.state.heading;
+      const headingAt = (t: number, fallback: number) => {
+        if (!this.heading) return fallback;
+        const value = this.heading(t);
+        if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 1e6)
+          throw typeError('Ship heading must return finite degrees', 'geometry');
+        return value;
+      };
+      const heading = headingAt(time, u > 1e-6 ? (Math.atan2(vx, vz) * 180) / Math.PI : this.state.heading);
       this.state = {
         ...this.state,
         position: [here[0], this.state.position[1], here[1]],
@@ -451,7 +469,7 @@ export class WakeShip {
           r = at(t + h);
         const speed = Math.hypot(r[0] - q[0], r[1] - q[1]) / (2 * h);
         if (speed > 1e-6) direction = (Math.atan2(r[0] - q[0], r[1] - q[1]) * 180) / Math.PI;
-        const f = this.forward(direction);
+        const f = this.forward(i === 0 ? heading : headingAt(t, direction));
         const dx = (f[0] * l) / 2;
         const dz = (f[1] * l) / 2;
         out.push({ x: p[0] + dx, z: p[1] + dz, sternX: p[0] - dx, sternZ: p[1] - dz, t, u: Math.min(100, speed) });

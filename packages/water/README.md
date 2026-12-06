@@ -2610,6 +2610,28 @@ sea.setTime(3600); // an hour into the film: her wake is drawn where she is then
 console.log(wakes.time); // 3600
 ```
 
+A ship that crabs (wind or sea set her a few degrees off her course over the ground) gives her heading as well, so the
+wake's hull outline, waterline foam, side wash and bow wave lie along her hull and not along her track. Without it the
+heading is the direction the path moves in, which put a 222 m laker's waterline foam 7 m to one side of her drawn stern
+at a 3.8 degree drift (KB-WATER-WAKECRAB1). A physics ride gives both: `path: bake.path(0)`, `heading: (t) =>
+bake.hullAt(0, t).heading`.
+
+```ts
+import {Engine} from 'margoengine/core';
+import {Water} from 'margoengine/water';
+import {ShipWakes} from 'margoengine/water/ships';
+const engine = await Engine.create(document.querySelector('canvas')!, {backend: 'webgpu'});
+const sea = Water.attach(engine, {size: [400, 400], segments: 256, wind: {speed: 18}});
+const wakes = ShipWakes.attach(engine, {
+  surface: sea,
+  // She makes good due north (+Z) at 6 m/s with her bow 4 degrees to starboard of it.
+  ships: [{hull: {length: 120, beam: 16, draft: 6}, path: (t) => [0, -150 + 6 * t], heading: () => 4}],
+});
+wakes.setTime(10);
+wakes.build();
+console.log(wakes.ships[0].pose.heading); // 4
+```
+
 On a Flood, ride `floodSurface(await flood.read(), {origin, size})` (the Water's terrain extent), or `WaveQuery.capture`
 of its Water, which already holds the flood. The GPU check (`test/ships.browser.mjs`, WebGPU and MARGO_COMPAT=1) holds
 the drawn wake to `wakes.sample` within 4e-6 m on the open sea and on a flood, and a Floater's ride to the CPU law within

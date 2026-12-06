@@ -2537,6 +2537,13 @@ The kernel's `World` sets velocities (`set_velocity`), applies impulses at the c
 
 A body with `ccd` set (`BodyDef::ccd`, `set_body_params`) that travels more than twice the speculative margin (0.04 m) in a step is swept after the solve against the shapes of static and kinematic bodies (sensors, filtered pairs and joint-excluded pairs left out) and set back to its earliest time of impact, with its velocity kept (`packages/physics2d/kernel/src/ccd.rs`, conservative advancement, Mirtich 1996). Accepted limits: a dynamic body it meets is swept too (both move through the step, the search bounds their travel together) and is put back to the same time as the ccd body, soft CCD (`softCcd`) widens a body's contact margin to the reach given, so the solver stops a fast body at what it would hit one step ahead with no sweep (the broad phase boxes grow by the same reach; contacts of such a body are not batched in lanes), a kinematic target is tested at its end pose, a pair that already touches when the step begins is swept too, but stopped only where its gap closes by more than four times the linear slop (0.02 m) past the gap it began with, so a body resting on or sliding along a face is left to the contact solver and a long thin body that hits a wall at high speed and spin no longer swings through it after the hit (a 2 m by 0.1 m bar at 150 m/s and 8, -8 or 20 rad/s stays in front of a 0.1 m wall for 60 steps; KB-PHYSICS2D-CCD-SPIN1), and a search that has not converged in 32 iterations stops at the safe time reached. Tests: `packages/physics2d/kernel/tests/ccd.rs`.
 
+## Ship wakes follow a given heading (2026-12-06)
+
+- A `ShipWakes` ship with a `path` and no `heading` lays its hull outline along its course over the ground. A ship
+  with drift (wind or sea setting her sideways) needs `heading`, or the outline sits `L / 2 sin(drift)` to one side at
+  her ends: 7 m at 3.8 degrees on a 222 m hull (KB-WATER-WAKECRAB1).
+- The wake has no transom flow: a counter lifted clear of the sea by pitch shows dry underneath, as the ride puts it.
+
 ## SEA-13 wind-sea coverage and hull shape
 
 The default [Hwang and Sletten (2008) wind-sea coverage closure](https://doi.org/10.1029/2007JC004277)

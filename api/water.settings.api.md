@@ -855,6 +855,7 @@ interface ShipLamp {
 interface ShipOptions {
     hull: Hull;
     path?: (time: number) => readonly [number, number];
+    heading?: (time: number) => number;
     pose?: ShipPose;
     lamps?: readonly ShipLamp[];
     wake?: number;
@@ -961,6 +962,7 @@ type Vec3 = readonly [number, number, number];
 class WakeShip {
     readonly hull: Readonly<Required<Hull>>;
     readonly path?: (time: number) => readonly [number, number];
+    readonly heading?: (time: number) => number;
     lamps: readonly ShipLamp[];
     wake: number;
     constructor(options: ShipOptions);

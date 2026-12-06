@@ -1224,6 +1224,26 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   at 56 floats, stale since the uniform grew to 64 (6269da79db), so two of its tests read nothing; it reads 64 now.
   Regression: `packages/sky/test/weather.test.js` ("a snowfall holds the measured number of flakes").
 
+### Fixed 2026-12-06: a crabbing ship's wake outline lay along her track, not her hull (KB-WATER-WAKECRAB1, water)
+
+- **Found** while measuring the Fitzgerald storm stills (fz001 r14b, "the sea does not cover the hull"). Measured on
+  this machine (RTX A6000) on the real page at film time 0, engine stopped: the drawn sea equals `water.sample` and the
+  ride's `SpectralSea.elevation` to 0.000 m (816 waves, five places, three times); every visible hull pixel
+  reprojected from the scene depth meets the sea where `water.sample` puts it, the drawn sea standing 0.2 to 0.4 m
+  higher at the waterline, never lower. The water covers the hull. The stern reads as floating because the ride
+  lifts it: her transom counter is 0.38 m under the body waterline in the model, the stern waterline stood 1.6 m over
+  the local sea at that instant (the shot's "following sea lifting her stern"), and the counter cleared the sea by
+  1.2 m. Physics, pose and drawn sea agree; no water fault draws it.
+- **Cause found on the way:** `ShipWakes` took a path ship's heading from the direction the path moves in. In a gale she
+  crabs 3.8 degrees off her course over the ground, so the wake's hull outline, waterline foam, side wash and bow wave
+  lay 7 m to one side of her drawn stern and bow.
+- **Fix:** `ShipOptions.heading`, the hull's own heading on the wake clock; the page gives the ride's. The angle
+  between heading and course is the manoeuvring drift angle (E. V. Lewis, ed., Principles of Naval Architecture, Vol.
+  III, Motions in Waves and Controllability, SNAME 1989, ch. 9); the outline's frame is the hull's, as the wake sources
+  of Noblesse et al. (2008) and Rabaud and Moisy (2013) already cited in `ships.ts` are.
+  Regression: `packages/water/test/ships.test.js` (KB-WATER-WAKECRAB1). Frames: the fz001 frame 0 stern before and
+  after, the waterline wash now meeting her quarter.
+
 ### Fixed 2026-11-30: the Fitzgerald page drew her wake where she had been an hour before (KB-FITZ-WAKECLOCK1, examples)
 
 - **Cause:** the page stepped ShipWakes' clock by film deltas from 0 while each ship's path reads it as the wave clock
