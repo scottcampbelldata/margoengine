@@ -147,6 +147,12 @@ export const lighting: NonNullable<SkyFeatures['lighting']> = {
     // Rows 9 and 10 of the light buffer: the ambient floor and the light scale; the sun's light on level ground (E / pi,
     // the sky's units) and the ground's albedo, which the projection (project.ts) reads.
     const floor = new Float32Array(8),
+      // The engine light on level ground, E / pi in the sky's units, for the ground's reflected light. `length` is the
+      // direction's own: core takes a light direction of any length, the sky's are unit vectors.
+      groundLight = (direction: ArrayLike<number>, radiance: ArrayLike<number>, scale: number, length = 1) => {
+        const level = (Math.max(direction[1] / length, 0) * direction[3]) / (Math.PI * (scale || 1));
+        for (let i = 0; i < 3; i++) floor[4 + i] = radiance[i] * level;
+      },
       descriptor: GPUComputePassDescriptor = {},
       sizes = [8, 4, 4, 4, 1, 1, 4, 4, 2, 2, 1, 1];
     let source = '',
@@ -288,8 +294,14 @@ export const lighting: NonNullable<SkyFeatures['lighting']> = {
         if (ambient) for (let i = 0; i < 3; i++) floor[i] = ambient.day[i] * (1 - night) + ambient.night[i] * night;
         floor[4] = floor[5] = floor[6] = 0;
         floor[7] = l?.ground ?? 0.2;
-        // Without `lighting` only the ambient floor moves: the fallback environment never drives the engine light.
-        if (!l) return;
+        // Without `lighting` the fallback environment never drives the engine light, but it lights the scene beside it,
+        // so its ground reflects that light as it is (whatever set it): until 2026-12-06 the ground row stayed 0 here, so
+        // the lower half of the light was the ground lit by the sky alone, about a tenth of the sunlit ground, and every
+        // face turned from the sun (a sleeper's side, a wall in shade) read near black (KB-SKY-ENVGROUND1).
+        if (!l) {
+          groundLight(direction, radiance, scale, Math.hypot(direction[0], direction[1], direction[2]) || 1);
+          return;
+        }
         // shortcut: one directional source shares PCSS, use separate shadow maps for simultaneous sun/moon shadows.
         // The engine light is whichever of sun and moon is stronger above the cloud; the moon's is the light under it
         // (Sky.moonUnderClouds, dimmed by lighting.moon.cloudCover). The sun fades out through its own transmittance
@@ -342,9 +354,7 @@ export const lighting: NonNullable<SkyFeatures['lighting']> = {
           direction[3] = Math.max(l.minimum ?? 0, length / (lum(radiance) || 1));
         }
         if (ambient) radiance[3] = Math.max(floor[0], floor[1], floor[2]);
-        // The engine light on level ground, E / pi in the sky's units, for the ground's reflected light.
-        const level = (Math.max(direction[1], 0) * direction[3]) / (Math.PI * (scale || 1));
-        for (let i = 0; i < 3; i++) floor[4 + i] = radiance[i] * level;
+        groundLight(direction, radiance, scale);
       },
       pass(c, layer) {
         const g = (gpu ??= build()),

@@ -1948,7 +1948,10 @@ fallback environment without driving the sun: metals, which have no diffuse term
 instead of rendering black. It uses the floor `skyEnvironmentFloor` (day `[0.04, 0.04, 0.04]`, night
 `[0.01, 0.015, 0.03]`), gives way to `lighting.ambient` when you set both, and adds nothing while an
 `EnvironmentLighting` (or anything else that patches the scene shader first) has already lit the meshes, so an
-explicit environment always wins. Default false; `@margoengine/react`'s `<Sky>` turns it on.
+explicit environment always wins. Its ground (albedo 0.2) reflects the engine's own light as it is, whatever set it,
+so faces turned from the sun get the ground's bounce as they do with `lighting` (until 2026-12-06 that ground was lit
+by the sky alone and such faces read near black, KB-SKY-ENVGROUND1). Default false; `@margoengine/react`'s `<Sky>`
+turns it on.
 
 ```ts
 import {Engine} from 'margoengine/core';

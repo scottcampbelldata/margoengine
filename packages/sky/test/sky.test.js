@@ -1541,3 +1541,32 @@ test('a sky that lights the scene draws in the engine light units, the light map
   assert.equal(backdrop.exposure, 0);
   assert.throws(() => run({ ...lit, balance: 'yes' }), RangeError);
 });
+
+// KB-SKY-ENVGROUND1: a sky with `environment` and no `lighting` lights the scene beside the engine's own light (the
+// stage's or the page's sun) but never drives it, and its ground row stayed 0, so the lower half of its light was the
+// ground lit by the sky alone and every face turned from the sun read near black (track-check, 2026-12-06: the
+// sleepers' sides). The ground reflects that engine light as it is, its direction of any length (core's rule).
+test("KB-SKY-ENVGROUND1: the fallback environment's ground reflects the engine light beside it", () => {
+  const h = optionalGPU();
+  h.engine.lighting = { direction: new Float32Array([0, 3, 4, 2]), radiance: new Float32Array([1, 0.9, 0.8, 0.18]) };
+  const sky = new Sky({ hours: 12, timeScale: 0, environment: true });
+  h.engine.use(sky);
+  sky.reflectionTexture;
+  h.frame = () => {
+    sky.onPreUpdate(h.context.delta);
+    h.context.shader = wgsl;
+    h.context.bindings = [];
+    h.engine.frameGraph.execute(h.context);
+  };
+  h.frame();
+  const rows = new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 176).data);
+  // Row 10: the light on level ground (height 3 of length 5, strength 2) over pi in the map's units, then the albedo.
+  const level = (0.6 * 2) / (Math.PI * rows[39]);
+  assert.ok(rows[39] > 0, 'the light scale');
+  [1, 0.9, 0.8].forEach((c, i) =>
+    assert.ok(Math.abs(rows[40 + i] / (c * level) - 1) < 1e-5, `ground light ${i}: ${rows[40 + i]}`),
+  );
+  assert.equal(rows[43], Math.fround(0.2), 'the default ground albedo');
+  assert.deepEqual(Array.from(h.engine.lighting.direction), [0, 3, 4, 2], 'the engine light is left as it was');
+  sky.dispose();
+});
