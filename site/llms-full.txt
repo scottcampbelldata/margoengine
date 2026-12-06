@@ -6387,6 +6387,13 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 - `networkRoute` costs an edge by its length only (no turns or traffic; limits do not change the way taken) and, between equally short ways,
   takes the one Dijkstra settles first; give `via` places to pick one. A world point snaps to its nearest node in plan.
 - No flight path yet; it is built with the first aircraft (docs/vehicle-library.md).
+- A ridden ship's flooding (`ShipRide` `compartments` and `openings`, 2026-12-06) is the hull solver's quasi-static
+  progressive flooding (`Flooding`: level free surfaces, no sloshing, isothermal air) and its limits apply. A damage
+  opens an opening whole at its schedule time (no growing breach, no crush). `condition` reads `freeboard` from the hull
+  mesh's highest vertices (the deck edge of the displacement mesh `readHull` closes at `depth`, default 1.5 x draught:
+  pass the real depth for the real deck) and `reserve` from all its vertices, against the sea's surface; it gives no
+  righting-arm curve. A ship wholly under keeps her MMG manoeuvring forces (the propeller and rudder as on the surface).
+  Not yet coupled: `HullGirderSolver` and `splitHull` (break-up), built next.
 
 ## Joints as data (`JointRig`, `JointActuator` in `@margoengine/gltf/scene`, 2026-12-06)
 
