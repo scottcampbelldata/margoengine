@@ -53,6 +53,9 @@ const bodies = new Set(['static', 'dynamic', 'kinematic']),
     'margo:jointAxis',
     'margo:jointRange',
     'margo:jointGuide',
+    'margo:option',
+    'margo:stretch',
+    'margo:shift',
     'margo:surface',
     'margo:contactSurface',
     'margo:treads',
@@ -943,6 +946,9 @@ export const ASSET_ALLOWED_TAGS: readonly string[] = Object.freeze([
   'margo:lod_coverage',
   'margo:lightmapSize',
   'margo:convexPartOf',
+  'margo:option',
+  'margo:stretch',
+  'margo:shift',
 ]);
 /** The tags a library asset must not hold, each with the finding code it raises (FORMAT.md, as above). */
 export const ASSET_FORBIDDEN_TAGS: Readonly<Record<string, AssetRuleCode>> = Object.freeze({
@@ -1032,7 +1038,7 @@ export function assetRuleFindings(document: GLTFDocument): AssetRuleFinding[] {
         seen.add(key);
         const forbidden = ASSET_FORBIDDEN_TAGS[key];
         if (forbidden) add(forbidden, node, key);
-        else if (scene ? key !== 'margo:contactModel' : !ruleAllowed.has(key)) add('asset-unknown-tag', node, key);
+        else if (scene ? key !== 'margo:contactModel' && key !== 'margo:variants' : !ruleAllowed.has(key)) add('asset-unknown-tag', node, key);
       }
     if (!seen.has('margo:contactPoints') && record(margo.contact) && margo.contact.samples !== undefined)
       add('asset-contact-points', node, 'margo:contactPoints');

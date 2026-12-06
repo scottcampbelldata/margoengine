@@ -358,6 +358,45 @@ engine.onFrame((_, delta) => {
 engine.start();
 ```
 
+### Families and variants: `AssetVariants`
+
+One base asset declares what may change, and data chooses: a named historical vehicle is a selection, not a new build.
+The asset's default scene carries `margo:variants` (in Blender, a custom property on the scene): `options` (slots, each
+a list of choices, the first the default: `{ roof: ['flat', 'clerestory'] }`), `parameters` (metres added along an
+`axis` 0, 1 or 2, from `min` to `max`, `default` 0 held in range) and `presets` (named selections, the vehicles that
+were built). Its objects say how they take part: `margo:option` `"slot=choice"` or a list of them (shown when, for each
+slot named, one of its choices is selected; hidden otherwise, so neither drawn nor bound as a collision surface),
+`margo:stretch` `"parameter"` or `["parameter", share]` (the object's extent along the parameter's axis, its own local
+axis, grows by share x value, scaling about its origin), and `margo:shift` `["parameter", fraction]` (its rest
+translation moves by fraction x value along its parent's axis). A body stretched about its centre and two ends shifted
+by -0.5 and 0.5 stay joined at every length; rigid details shift and plain spans stretch, as resizing that keeps
+features rigid does (Kraevoy, Sheffer, Shamir and Cohen-Or 2008). The model is a configurable product (Felfernig, Hotz,
+Bagley and Tiihonen 2014; the slots are a feature model's alternatives, Kang et al. 1990), selected as OpenUSD selects a
+variant set, one choice a slot.
+
+`new AssetVariants(models)` from `@margoengine/gltf/scene` reads it; `select(selection)` takes a preset's name or
+`{ slot: choice, parameter: value }` (with `preset` to refine one), applies it from the file's rest pose and returns the
+whole configuration; `resolve` gives it without applying, and `options()`, `parameters()`, `presets()` and
+`taggedParts()` list what the asset declares. A slot, choice, parameter or preset the asset does not declare, or a value
+outside its range, throws `RangeError` naming what it declares; a tag it cannot read throws `TypeError` naming the
+object. Material variants stay `KHR_materials_variants` (`model.selectVariant`); a manifest's named variants come from
+`@margoengine/scenes/library` `assetVariant`. A part with levels of detail is tagged on its group's parent, and a
+declared joint is moved by tagging its parent group, which carries it.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { AssetVariants } from 'margoengine/gltf/scene';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
+// A made-up coach family: roof flat or clerestory, end lamps off or on, a length parameter of -2 to 4 m, two presets.
+const coach = await loadGLTF(engine, '/variant-coach.gltf');
+const family = new AssetVariants([coach]);
+console.log(family.select('Series B (1931)')); // { options: { roof: 'clerestory', lamps: 'on' }, parameters: { length: 1.5 } }
+family.select({ preset: 'Series B (1931)', length: 3 }); // the same coach, 3 m longer than modelled
+engine.start();
+```
+
 ### Level-of-detail groups by distance: `lodSwitch`
 
 `lodSwitch(engine, models, { distances })` from `@margoengine/gltf/scene` switches the nodes named `<base>_lod0`,

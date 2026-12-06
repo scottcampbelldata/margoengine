@@ -1602,6 +1602,16 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
   her (`splitHull`, next). A girder-bound opening opens when the edge nearest it breaks; one ship a ride may have them.
   Making a capacity takes seconds (KB-GIRDER-CAPACITYTIME1).
 
+## Families and variants (`AssetVariants` in `@margoengine/gltf/scene`, 2026-12-06)
+
+- A stretch scales one object along one local axis about its origin: a section with details on its sides (windows, doors)
+  stretches them too. Keep rigid details as their own objects with `margo:shift`, or the change shows as wider windows.
+  There is no free-form deformation or lattice: the split between stretched and shifted is the asset's, not solved.
+- A parameter adds length along one axis; widths, heights and curves (a longer boiler that also tapers) are not parameters.
+- Option parts are hidden, not unloaded: every choice's geometry is in the file and its memory is paid at load.
+- A part with levels of detail is tagged on its group's parent; a declared joint is stretched or shifted through its
+  parent group only, since JointRig poses it from the file's rest pose.
+
 ## Joints as data (`JointRig`, `JointActuator` in `@margoengine/gltf/scene`, 2026-12-06)
 
 - A hinge turns about its declared local axis through the node's origin, as the contact sweep checks it: a part whose

@@ -23,6 +23,7 @@ export interface AssetManifest {
     readonly data?: string;
     readonly exceptions?: readonly AssetRuleException[];
     readonly meta?: AssetMetadata;
+    readonly variants?: Readonly<Record<string, AssetVariantSelection>>;
 }
 
 export interface AssetMetadata {
@@ -61,6 +62,8 @@ export interface AssetSource {
 }
 
 export type AssetType = 'model' | 'sky' | 'texture';
+
+export type AssetVariantSelection = Readonly<Record<string, string | number>>;
 
 export interface Library {
     readonly root: string;
@@ -142,6 +145,8 @@ export const MAINTENANCE_PRESETS: readonly string[];
 export const RAIL_KINDS: readonly string[];
 
 export function assetUrl(library: Library, id: string): string;
+
+export function assetVariant(manifest: AssetManifest, name: string): AssetVariantSelection;
 
 export function fetchAssetManifest(folder: string, options?: {
     signal?: AbortSignal;

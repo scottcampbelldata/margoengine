@@ -26,6 +26,7 @@ For each physical node, the asset declares:
 | Mode | `fixed` (the scene's anchor), `supported` (rests on something), `attached` (mounted to something), `embedded` (set into the ground: posts, piers, walls, fences, rocks), `rolling` (wheels on rails or ground) |
 | Receiver | what it rests on or is fixed to: a named node, a tag, or the terrain |
 | Contact faces (optional) | a vertex group or face set marking where the contact is, when the geometry alone is ambiguous |
+| Variants (a family) | the scene's `margo:variants` declares option slots, length parameters and presets; an object joins a choice with `margo:option` (`"roof=clerestory"`), lengthens with `margo:stretch` or moves with a length with `margo:shift`; `AssetVariants` in `@margoengine/gltf/scene` applies a selection and the manifest's `variants` name the vehicles that were built, so no film picks parts |
 | Motion (moving parts) | the joint: a slide axis and range (drop windows, sliding doors) or a hinge axis and limits (doors, curtains on a rod): an axis (the part's local X, Y or Z) and a range in metres or radians, as the glTF physics joint limits give them; the engine poses the part from it (`JointRig`, `JointActuator` in `@margoengine/gltf/scene`), so no film passes an axis |
 
 Instances inherit their source's intent (a row may override only its receiver), and LOD members inherit the intent declared once on LOD0. The authoritative format spec is in `packages/blender/FORMAT.md` (the intent section) and aligns with the glTF physics extensions where they fit.

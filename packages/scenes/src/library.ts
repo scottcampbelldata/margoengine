@@ -141,6 +141,28 @@ export interface AssetManifest {
   readonly exceptions?: readonly AssetRuleException[];
   /** What the asset is, for search, the export gate and certification ({@link AssetMetadata}); absent on older assets. */
   readonly meta?: AssetMetadata;
+  /**
+   * Named variants of this asset: each a selection of the options and parameters the asset declares (its glTF scene's
+   * `margo:variants`; `@margoengine/gltf/scene` `AssetVariants` applies them), optionally from one of its presets:
+   * `{ "No. 4014 (1941)": { "preset": "1941", "tender": "coal" } }`. A named historical vehicle is a row here, not a
+   * new build. The names and values are checked here for their shape; `AssetVariants` checks them against the asset.
+   */
+  readonly variants?: Readonly<Record<string, AssetVariantSelection>>;
+}
+/** One named variant of an asset manifest: slot choices (text), parameter values (metres) and an optional `preset`. */
+export type AssetVariantSelection = Readonly<Record<string, string | number>>;
+
+/**
+ * The selection a manifest's named variant stands for, as `AssetVariants.select` takes it.
+ * @throws RangeError for a name the manifest does not list, naming those it does.
+ */
+export function assetVariant(manifest: AssetManifest, name: string): AssetVariantSelection {
+  const selection = manifest.variants?.[name];
+  if (!selection)
+    throw new RangeError(
+      `Asset ${manifest.id} has no variant ${JSON.stringify(name)}; its manifest lists ${Object.keys(manifest.variants ?? {}).join(', ') || 'none'}.`,
+    );
+  return { ...selection };
 }
 /**
  * An asset's library metadata, the manifest's `meta` (written by the Margo Blender add-on's library export, the batch
@@ -244,6 +266,7 @@ export function parseAssetManifest(data: unknown, folder = ''): AssetManifest {
     data?: unknown;
     exceptions?: unknown;
     meta?: unknown;
+    variants?: unknown;
   };
   if (typeof d !== 'object' || d === null || d.format !== 'margo-asset' || d.version !== 1)
     throw new TypeError(
@@ -264,6 +287,7 @@ export function parseAssetManifest(data: unknown, folder = ''): AssetManifest {
     ...(d.data === undefined ? {} : { data: inside(d.data, 'data') }),
     ...(d.exceptions === undefined ? {} : { exceptions: Object.freeze(exceptionsOf(id, d.exceptions)) }),
     ...(d.meta === undefined ? {} : { meta: metaOf(id, d.meta, (p) => inside(p, 'spec')) }),
+    ...(d.variants === undefined ? {} : { variants: variantsOf(id, d.variants) }),
   });
 }
 
@@ -367,6 +391,25 @@ function metaOf(id: string, data: unknown, inside: (path: unknown) => string): A
   const out: Record<string, unknown> = {};
   for (const key of known) if (m[key] !== undefined) out[key] = key === 'spec' ? inside(m.spec) : freeze(m[key]);
   return Object.freeze(out) as unknown as AssetMetadata;
+}
+
+function variantsOf(id: string, data: unknown): Readonly<Record<string, AssetVariantSelection>> {
+  const plain = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+  if (!plain(data) || !Object.keys(data).length)
+    throw new RangeError(`Asset ${id}: variants must be an object of named selections.`);
+  const out: Record<string, AssetVariantSelection> = {};
+  for (const [name, selection] of Object.entries(data)) {
+    if (!name.trim() || name !== name.trim()) throw new RangeError(`Asset ${id}: variant name ${JSON.stringify(name)} must be trimmed text.`);
+    if (!plain(selection) || !Object.keys(selection).length)
+      throw new RangeError(`Asset ${id}: variants.${name} must be an object of slot choices and parameter values.`);
+    for (const [key, value] of Object.entries(selection))
+      if (key === 'preset' ? typeof value !== 'string' || !value.trim() : !(typeof value === 'string' ? value.trim() : Number.isFinite(value)))
+        throw new RangeError(
+          `Asset ${id}: variants.${name}.${key} ${JSON.stringify(value)} must be ${key === 'preset' ? 'a preset name' : 'a choice name or a finite number of metres'}.`,
+        );
+    out[name] = Object.freeze({ ...(selection as Record<string, string | number>) });
+  }
+  return Object.freeze(out);
 }
 
 function exceptionsOf(id: string, list: unknown): AssetRuleException[] {

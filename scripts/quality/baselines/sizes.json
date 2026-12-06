@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 27196624,
+  "total": 27201840,
   "history": [
     {
       "date": "2026-10-24",
@@ -17875,6 +17875,12 @@
       "commit": "HEAD",
       "reason": "joints as data (vehicle-library item 3), recorded for the lane's three landings and this one: @margoengine/gltf/scene gains JointRig, JointActuator (minimum-jerk moves from a vehicle's intent(group, t) source, the jointIntents adapter) and ShipJoints (a ship's rudder and screw read from ShipSolver's status); @margoengine/machinery/mechanisms gains WalschaertsGear and StephensonGear (fdb1720cda). Measured gzip with this build, the gate's method: gltf/scene 6,494 B (the budget stood at 1,680 B, below the 3,350 B the entry already measured before this lane), machinery/mechanisms 3,930 to 6,621 B. Each budget is its measurement plus the gate's headroom. A split would put the joints in an entry of their own that every vehicle runtime loads with the node rig anyway; the valve gears share the linkage solver of the entry. @margoengine/physics/ship (37,603 B, the new shaft angle included) stays within its 38,016 B budget.",
       "grew": 7827
+    },
+    {
+      "date": "2026-12-06",
+      "commit": "HEAD",
+      "reason": "families and variants (vehicle-library item 10): @margoengine/gltf/scene gains AssetVariants (reads the scene margo:variants declaration and the margo:option, margo:stretch and margo:shift tags, applies a selection), 6,494 to 9,010 B gzip; @margoengine/scenes/library gains the manifest variants and assetVariant, 7,170 to 7,469 B (its budget stood at 5,040 B, below what the entry measured before this change). Measured with this build against its parent, the gate's method; each budget is its measurement plus the gate's headroom. A split would put AssetVariants in an entry every vehicle runtime loads beside the node rig anyway.",
+      "grew": 5216
     }
   ],
   "items": {
@@ -18366,7 +18372,7 @@
     "@margoengine/gltf/progressive": 105020,
     "@margoengine/gltf/quantized": 1331,
     "@margoengine/gltf/report": 12375,
-    "@margoengine/gltf/scene": 6750,
+    "@margoengine/gltf/scene": 9281,
     "@margoengine/gltf/scene-data": 1663,
     "@margoengine/gltf/soft-mesh": 75488,
     "@margoengine/gltf/spec-gloss": 12038,
@@ -19137,7 +19143,7 @@
     "@margoengine/scenes/fauld-countryside": 40448,
     "@margoengine/scenes/fauld-crater": 40357,
     "@margoengine/scenes/fauld-tunnels": 14896,
-    "@margoengine/scenes/library": 5040,
+    "@margoengine/scenes/library": 7725,
     "@margoengine/scenes/look-family": 1100,
     "@margoengine/scenes/shot-settings": 1718,
     "@margoengine/scenes/timber-valley": 6406,

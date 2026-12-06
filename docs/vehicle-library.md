@@ -103,6 +103,11 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
    propellers or jets, and structural failure.
 10. Families and variants: one base asset plus declared variant parameters (length, superstructure, era parts,
     livery), so a named historical vehicle is a variant, not a new build.
+    Status (2026-12-06): the asset's scene declares `margo:variants` (option slots, length parameters, presets) and its
+    objects take part by `margo:option`, `margo:stretch` and `margo:shift`; `@margoengine/gltf/scene` `AssetVariants`
+    applies a selection (shown and hidden parts, stretched sections, shifted ends, from the rest pose), and a manifest's
+    `variants` (`@margoengine/scenes/library` `assetVariant`) name the historical vehicles. Liveries stay
+    KHR_materials_variants. Open: the three tags and the scene declaration in FORMAT.md and the add-on's panels.
 11. Location library (Scott, 2026-12-05: part of the train and boat films, built alongside `loadTrain` and `loadShip`, limited to what they need): reusable places (harbour, coast, highway, airfield, rail line, town) re-dressed by data for era,
     season, weather and time of day. Every vehicle in a scene reads the same wind, sea state and ground.
 12. Later (Scott, 2026-12-05): (beyond train and ship crews and passengers) People in vehicles: crews, drivers and passengers from `@margoengine/humans`, seated and walking by the vehicle's

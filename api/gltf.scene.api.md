@@ -6,6 +6,27 @@
 import { EngineKernel, Geometry, Mesh } from "@margoengine/core";
 import { GeometryBuffers } from "@margoengine/core/extension";
 
+export class AssetVariants {
+    constructor(models: readonly VariantModel[]);
+    options(): Record<string, string[]>;
+    parameters(): Record<string, {
+        axis: 0 | 1 | 2;
+        min: number;
+        max: number;
+        default: number;
+    }>;
+    presets(): Record<string, Record<string, string | number>>;
+    taggedParts(): {
+        name: string;
+        options: Record<string, string[]>;
+        stretch?: string;
+        shift?: string;
+    }[];
+    configuration(): VariantConfiguration;
+    resolve(selection: VariantSelection | string): VariantConfiguration;
+    select(selection?: VariantSelection | string): VariantConfiguration;
+}
+
 export interface BoundsDocument {
     readonly nodes?: readonly {
         readonly name?: string;
@@ -209,6 +230,31 @@ export interface ShipJointsOptions {
     readonly rudder?: string | readonly string[];
     readonly propeller?: string | readonly string[];
 }
+
+export interface VariantConfiguration {
+    readonly options: Readonly<Record<string, string>>;
+    readonly parameters: Readonly<Record<string, number>>;
+}
+
+export interface VariantDeclaration {
+    readonly options?: Readonly<Record<string, readonly string[]>>;
+    readonly parameters?: Readonly<Record<string, {
+        readonly axis: 0 | 1 | 2;
+        readonly min: number;
+        readonly max: number;
+        readonly default?: number;
+    }>>;
+    readonly presets?: Readonly<Record<string, VariantSelection>>;
+}
+
+export interface VariantModel {
+    readonly nodes: readonly Mesh[];
+    readonly asset?: {
+        readonly doc?: unknown;
+    };
+}
+
+export type VariantSelection = Readonly<Record<string, string | number>>;
 
 export function fitScene(instance: EngineKernel, roots: Iterable<Mesh>, options?: SceneFitOptions): Float32Array;
 
