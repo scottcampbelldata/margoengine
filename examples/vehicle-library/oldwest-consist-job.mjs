@@ -18,6 +18,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildVehicle, libraryPart } from '@margoengine/vehicles/kit';
 import { railBody } from '@margoengine/vehicles/rail';
+import { checkFilmContactSource } from '../../tools/shot/film-contact-source.mjs';
 import { sendToNas } from '../../tools/shot/outbox.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
@@ -36,7 +37,8 @@ const log = (...a) => console.log('[oldwest-consist]', ...a);
 const run = (label, args, env = {}) => {
   log(label, args.join(' '));
   const r = spawnSync(process.execPath, args, { cwd: repo, stdio: 'inherit', env: { ...process.env, ...env } });
-  if (r.error || r.signal || r.status === null) throw new Error(`${label} could not run: ${r.error?.message ?? r.signal}`);
+  if (r.error || r.signal || r.status === null)
+    throw new Error(`${label} could not run: ${r.error?.message ?? r.signal}`);
   log(label, 'exit', r.status);
   return r.status;
 };
@@ -52,9 +54,18 @@ function library(id, file, options = {}) {
 }
 // The arch-bar truck's wheels (its axle sockets, the wheel radius from its footprint: 1.04 m to the rail less the axle
 // height of 0.595 m) throw spray; a truck is kept at every LOD. Every other part is read as the library gives it.
-const axle = 0.787, wheelY = -0.595, gaugeHalf = 1.435 / 2;
+const axle = 0.787,
+  wheelY = -0.595,
+  gaugeHalf = 1.435 / 2;
 const options = {
-  arch_bar_truck: { detail: 'body', wear: { wheels: [-axle, axle].flatMap((x) => [-gaugeHalf, gaugeHalf].map((z) => ({ at: [x, wheelY, z], radius: 1.04 + wheelY }))) } },
+  arch_bar_truck: {
+    detail: 'body',
+    wear: {
+      wheels: [-axle, axle].flatMap((x) =>
+        [-gaugeHalf, gaugeHalf].map((z) => ({ at: [x, wheelY, z], radius: 1.04 + wheelY })),
+      ),
+    },
+  },
   stove_chimney_jack: { wear: { stacks: [{ at: [0, 0.4, 0], width: 0.2 }] } },
 };
 const loaded = new Map();
@@ -63,7 +74,9 @@ const part = (id) => {
   return loaded.get(id);
 };
 // Front first: a mixed train with the caboose at the rear.
-const specs = ['oldwest-boxcar', 'oldwest-baggage', 'oldwest-coach', 'oldwest-caboose'].map((id) => JSON.parse(readFileSync(join(repo, 'packages/vehicles/specs/rail', `${id}.vehicle.json`), 'utf8')));
+const specs = ['oldwest-boxcar', 'oldwest-baggage', 'oldwest-coach', 'oldwest-caboose'].map((id) =>
+  JSON.parse(readFileSync(join(repo, 'packages/vehicles/specs/rail', `${id}.vehicle.json`), 'utf8')),
+);
 const font = readFileSync(join(repo, 'packages/text/tests/fixtures/fonts/SourceSans3-Regular.ttf'));
 
 let code = 0;
@@ -80,14 +93,19 @@ try {
     // The wheel bottoms (lowest LOD0 vertex of the vehicle frame) stand on the grade.
     let rail = Infinity;
     for (const n of built.scene.nodes[0].children)
-      if (n.name.endsWith('_lod0') && !n.matrix) for (let i = 1; i < n.geometry.positions.length; i += 3) rail = Math.min(rail, n.geometry.positions[i]);
+      if (n.name.endsWith('_lod0') && !n.matrix)
+        for (let i = 1; i < n.geometry.positions.length; i += 3) rail = Math.min(rail, n.geometry.positions[i]);
     log('wheel bottoms at', rail.toFixed(3), 'm');
     const rule = run(`asset rule ${built.id}`, ['tools/asset-rule.mjs', asset]);
     const clean = run(`too-clean gate ${built.id}`, ['tools/too-clean.mjs', asset]);
     if (rule !== 0 || clean !== 0) code = 1;
     // Over couplers: the body, its platforms and 0.3 m of coupler at each end.
     const length = spec.dims.bodyLength.value + 2 * (spec.dims.platformDepth?.value ?? 0) + 0.6;
-    cars.push({ glb: `/film-cache/${built.id}/${built.id}.glb`, rail: Number(rail.toFixed(4)), length: Number(length.toFixed(3)) });
+    cars.push({
+      glb: `/film-cache/${built.id}/${built.id}.glb`,
+      rail: Number(rail.toFixed(4)),
+      length: Number(length.toFixed(3)),
+    });
   }
   // The shot: 1080p long footage, the dolly walking the train.
   const shot = {
@@ -124,13 +142,34 @@ try {
   const shotFile = join(work, 'oldwest-consist-valley.json'),
     out = join(work, 'render');
   writeFileSync(shotFile, JSON.stringify(shot, null, 2) + '\n');
-  const render = run('render', ['tools/shot/cli.mjs', shotFile, '--out', out, ...(values['no-render'] ? ['--check'] : ['--production', '--encode'])], {
-    MARGO_FILM_CACHE: join(work, 'film-cache'),
-  });
+  // The page's source passes the shot tool's picture check before any GPU time is spent (and on a --no-render run).
+  checkFilmContactSource(join(repo, shot.shot.page.path));
+  const render = run(
+    'render',
+    [
+      'tools/shot/cli.mjs',
+      shotFile,
+      '--out',
+      out,
+      ...(values['no-render'] ? ['--check'] : ['--production', '--encode']),
+    ],
+    {
+      MARGO_FILM_CACHE: join(work, 'film-cache'),
+    },
+  );
   if (render !== 0) code = 1;
   const id = join(out, 'oldwest-consist-valley');
   const look = (dir) => (existsSync(dir) ? readdirSync(dir).map((f) => join(dir, f)) : []);
-  outputs.push(...look(join(id, 'probes')), ...[join(id, 'contact.png'), join(id, 'look.md'), join(id, 'manifest.json'), join(out, 'oldwest-consist-valley.mp4'), join(id, 'oldwest-consist-valley.mp4')].filter(existsSync));
+  outputs.push(
+    ...look(join(id, 'probes')),
+    ...[
+      join(id, 'contact.png'),
+      join(id, 'look.md'),
+      join(id, 'manifest.json'),
+      join(out, 'oldwest-consist-valley.mp4'),
+      join(id, 'oldwest-consist-valley.mp4'),
+    ].filter(existsSync),
+  );
 } catch (error) {
   console.error('[oldwest-consist] could not run:', error?.stack ?? error);
   code = 2;

@@ -18,6 +18,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildVehicle, libraryPart } from '@margoengine/vehicles/kit';
 import { testBody, testParts, testSpec } from '../../packages/vehicles/tests/fixtures/test-caboose.js';
+import { checkFilmContactSource } from '../../tools/shot/film-contact-source.mjs';
 import { sendToNas } from '../../tools/shot/outbox.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
@@ -141,6 +142,8 @@ try {
   const shotFile = join(work, 'kit-caboose-valley.json'),
     out = join(work, 'render');
   writeFileSync(shotFile, JSON.stringify(shot, null, 2) + '\n');
+  // The page's source passes the shot tool's picture check before any GPU time is spent (and on a --no-render run).
+  checkFilmContactSource(join(repo, shot.shot.page.path));
   const render = run(
     'render',
     [

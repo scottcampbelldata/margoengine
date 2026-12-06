@@ -369,3 +369,9 @@ test('the real Last Train pages pass the source gate: film code and local module
   for (const n of ['last-train', 'last-train-graphics', 'last-train-explainers'])
     assert.ok(checkFilmContactSource(join(import.meta.dirname, '../examples/showcase-films/' + n + '.html')) > 1, n);
 });
+
+test('the vehicle library whole-scene pages pass the source gate: bare package imports, not /packages/ paths', () => {
+  // Their first dev-PC job failed at render time because the pages imported package internals by path.
+  for (const n of ['kit-caboose-shot', 'oldwest-consist-shot'])
+    assert.ok(checkFilmContactSource(join(import.meta.dirname, '../examples/vehicle-library/' + n + '.html')) >= 1, n);
+});

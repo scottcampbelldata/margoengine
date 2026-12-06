@@ -9,16 +9,16 @@
 // URL: cars (JSON list of { glb, rail, length }, front first: the .glb under /film-cache/, the height of its wheel
 // bottoms in its own frame and its length over couplers, m), along (metres up the grade of the front car, default
 // 560), hour (default 10).
-import {Engine} from '/packages/core/dist/index.js';
-import {attach} from '/packages/scenes/dist/timber-valley.js';
-import {loadGLTF} from '/packages/gltf/dist/pbr.js';
-import {lodSwitch} from '/packages/gltf/dist/scene.js';
-import '/packages/gltf/dist/physics.js';
-import {installWear,polyHavenScans} from '/packages/vehicles/dist/wear-install.js';
-import {CameraBrain} from '/packages/cinematic/dist/brain.js';
-import {DollyTrack} from '/packages/cinematic/dist/dolly.js';
-import {FramingComposer} from '/packages/cinematic/dist/composer.js';
-import {Spline} from '/packages/splines/dist/index.js';
+import {Engine} from '@margoengine/core';
+import {attach} from '@margoengine/scenes/timber-valley';
+import {loadGLTF} from '@margoengine/gltf/pbr';
+import {lodSwitch} from '@margoengine/gltf/scene';
+import '@margoengine/gltf/physics';
+import {installWear,polyHavenScans} from '@margoengine/vehicles/wear-install';
+import {CameraBrain} from '@margoengine/cinematic/brain';
+import {DollyTrack} from '@margoengine/cinematic/dolly';
+import {FramingComposer} from '@margoengine/cinematic/composer';
+import {Spline} from '@margoengine/splines';
 const q=new URLSearchParams(location.search),canvas=document.querySelector('#viewport');
 const cars=JSON.parse(q.get('cars')??'[]'),along=Number(q.get('along')??'560');
 if(!cars.length)throw new Error('oldwest-consist-shot needs ?cars=[{"glb":"/film-cache/...glb","rail":0,"length":12}]');
