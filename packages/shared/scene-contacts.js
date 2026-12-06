@@ -422,26 +422,54 @@ function receiverLabel({ model }, { names }, target) {
 
 /**
  * For an audit of an intent that found no points: the smallest distance from any of its drawn vertices to a drawn
- * receiver (`{ gap, receiver }` in metres, or null for a terrain or unresolved receiver), so a miss says how far the
- * part stands from what it should touch. At most 4,096 vertices a record are tried, evenly spaced.
+ * receiver (`{ gap, receiver, why }` in metres, or null for a terrain or unresolved receiver), so a miss says how far
+ * the part stands from what it should touch, and `why`: which derivation condition its vertices within 3 mm of a
+ * receiver fail (supported: the cast along gravity misses the receiver, meets its underside, meets a face steeper than
+ * 60 degrees or a collider face that is not drawn; attached: how many lie on a drawn face of it). At most 4,096 vertices
+ * a record are tried, evenly spaced.
  */
 function nearestReceiverGap(obligation, scene) {
   const receivers = receiversOf(obligation, scene);
   if (typeof receivers === 'string') return null;
-  let best = null;
+  const band = contactWitnessDistance - contactWitnessBack, supported = obligation.intent.mode === 'supported';
+  const g = obligation.records[0].physics.gravity, glen = Math.hypot(...g), down = glen > 0 ? g.map((v) => v / glen) : [0, -1, 0];
+  const drawn = receivers.flatMap(({ records: rs }) => rs), why = [0, 0, 0, 0, 0];
+  let best = null, near = 0;
   for (const r of obligation.records) {
     const P = r.positions, n = P.length / 3, step = Math.max(1, Math.ceil(n / 4096));
     for (let v = 0; v < n; v += step) {
       const p = [P[3 * v], P[3 * v + 1], P[3 * v + 2]];
+      let close = false;
       for (const { target, records: rs } of receivers)
         for (const rr of rs)
           for (const c of rr.body.colliders) {
             const hit = r.physics.projectPointOnCollider(c, p, { solid: false });
+            if (hit && hit.distance <= band) close = true;
             if (hit && (!best || hit.distance < best.gap)) best = { gap: hit.distance, receiver: receiverLabel(obligation, scene, target) };
           }
+      if (!close) continue;
+      near++;
+      if (!supported) {
+        if (drawn.some((rr) => onFaces(p, rr.positions, rr.indices).length)) why[4]++;
+        continue;
+      }
+      // How far the gravity cast of deriveSamples gets over every receiver collider: 0 misses, 1 meets an underside,
+      // 2 meets a face steeper than 60 degrees, 3 meets a collider face that is not drawn, 4 holds.
+      const origin = p.map((x, k) => x - contactWitnessBack * down[k]);
+      let stage = 0;
+      for (const rr of drawn)
+        for (const c of rr.body.colliders) {
+          const hit = r.physics.raycastCollider(c, origin, down, { maxDistance: contactWitnessDistance, solid: false });
+          stage = Math.max(stage, !hit ? 0 : !contactWitnessFacesSource(hit.normal, down) ? 1 : !(-dot3(hit.normal, down) >= STEEPEST) ? 2
+            : !hitsPosedSurface(rr, origin, down, contactWitnessDistance) ? 3 : 4);
+        }
+      why[stage]++;
     }
   }
-  return best && { gap: +best.gap.toFixed(5), receiver: best.receiver };
+  const text = !near ? 'no vertex lies within 3 mm of it'
+    : supported ? `of ${near} vertices within 3 mm of it, the cast along gravity misses it for ${why[0]}, meets its underside for ${why[1]}, a face steeper than 60 degrees for ${why[2]} and a collider face that is not drawn for ${why[3]}`
+      : `${why[4]} of ${near} vertices within 3 mm of it lie on a drawn face of it`;
+  return best && { gap: +best.gap.toFixed(5), receiver: best.receiver, why: text };
 }
 
 function checkSceneContacts(engine, elapsed, audit) {
@@ -614,7 +642,7 @@ function checkSceneContacts(engine, elapsed, audit) {
           if (!audit) throw Error(`No ${intent.mode} contact for ${name}: ${found}`);
           const near = intent.mode === 'embedded' || (obligation.target?.model !== undefined && obligation.target.model === (terrain?.name ?? 'terrain')) ? null : nearestReceiverGap(obligation, { models, names, keys });
           miss({ name, mode: intent.mode, target: obligation.target, gap: near?.gap ?? null,
-            message: `No ${intent.mode} contact for ${name}: ${found}${near ? `; its nearest vertex is ${near.gap} m from ${near.receiver}` : ''}` });
+            message: `No ${intent.mode} contact for ${name}: ${found}${near ? ` (${near.why}); its nearest vertex is ${near.gap} m from ${near.receiver}` : ''}` });
           obligation.samples = [];
           continue;
         }

@@ -231,3 +231,23 @@ test('an audited intent miss on a receiver named without a model (a surface clas
     for (const b of bound) b.dispose();
   }
 });
+
+test('an audited miss says which derivation condition its vertices near the receiver fail', async () => {
+  // A part marked supported but held against a wall beside it (the Last Train train's bench frames, audit 89fc4bfc):
+  // its four vertices 1 mm off the wall are within the band, and the cast along gravity misses the wall for each.
+  await Physics.load();
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const engine = scene();
+  const wall = tagMeshContact(block(engine, [0.1, 2, 2], [1.001, -0.5, -0.5]), { name: 'wall', mode: 'fixed' });
+  const bracket = tagMeshContact(block(engine, [1, 1, 1], [0, 0, 0]), { name: 'bracket', mode: 'supported', on: wall });
+  const plaque = tagMeshContact(block(engine, [0.05, 0.4, 0.4], [1.111, 0.3, 0.3]), { name: 'plaque', mode: 'attached', on: wall });
+  const bound = bind(world, [wall, bracket, plaque]);
+  try {
+    const { misses } = auditGLTFSceneContacts(engine);
+    assert.match(misses.find((m) => m.name === 'mesh 1').message,
+      /\(of 4 vertices within 3 mm of it, the cast along gravity misses it for 4, meets its underside for 0, a face steeper than 60 degrees for 0 and a collider face that is not drawn for 0\); its nearest vertex is 0\.001 m from wall$/);
+    assert.match(misses.find((m) => m.name === 'mesh 2').message, /\(no vertex lies within 3 mm of it\); its nearest vertex is 0\.01 m from wall$/);
+  } finally {
+    for (const b of bound) b.dispose();
+  }
+});
