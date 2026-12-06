@@ -8104,6 +8104,62 @@ inertia; H. Yasukawa and Y. Yoshimura, "Introduction of MMG standard method for 
 of Marine Science and Technology 20, 2015 (https://doi.org/10.1007/s00773-014-0293-y), for the manoeuvring model; ITTC
 Recommended Procedure 7.5-02-07-02.1, "Seakeeping Experiments", for the decay and regular-wave tests the checks follow.
 
+#### Flooding, listing and sinking from the one state
+
+A ship's `compartments` (each a closed mesh in the model's frame with a `name`, `permeability` default 0.95, starting
+`water` and `cargo`) and `openings` (breaches, doors, hatches, vents: `from` and `to` by compartment name or
+`'outside'`, a centre, normal, `width` and `height` in the model's frame) flood through the hull solver's own progressive
+flooding (`Flooding`: the water's weight at its centre, its free surface level across gravity, the flow through each
+opening by the head and air pressure across it, after Ruponen 2007 and Dankowski 2013). So her list, trim and sinking
+come from the physics, never from a `list` given by hand or a bake made elsewhere. An opening with `damage: 'torpedo'`
+stays shut until her `schedule` fires a `damage` of that `what` (`@margoengine/physics/schedule`), then opens for good;
+`opens` gives a film time instead, and an opening with neither is open from the start. A schedule damage that opens
+nothing on her is refused, as are unknown compartment names. The damage times and the set-up key the ride's bake.
+
+`ride.condition(i)` reads her now: `list` (starboard down) and `trim` (bow down), degrees; `freeboard`, her lowest deck
+edge over the sea (under 0 once it is under, where a wall-sided hull's righting arm falls away: Principles of Naval
+Architecture, vol. I, ch. II); `reserve`, her hull's highest point over the sea (under 0 once she is wholly under:
+`sunk`); and each compartment's `water` (m^3), `air` and `cargo` (kg) and `fill`. `shipState(ride, {schedule})` from
+`@margoengine/physics/schedule` carries the same in its state's `ship`, for picture, sound, effects and cameras.
+
+```ts
+import {Physics} from 'margoengine/physics';
+import {SpectralSea} from 'margoengine/physics/sea';
+import {ShipRide} from 'margoengine/physics/ship-ride';
+import {pathRoute, readSchedule, shipState} from 'margoengine/physics/schedule';
+await Physics.load();
+const sea = new SpectralSea({waves: {frequencies: Float64Array.of(0.03), directions: Float64Array.of(0), energy: Float64Array.of(0), depth: Infinity, density: 1025}});
+const box = (a: number[], b: number[]) => ({
+  vertices: [a[0], a[1], a[2], b[0], a[1], a[2], b[0], b[1], a[2], a[0], b[1], a[2], a[0], a[1], b[2], b[0], a[1], b[2], b[0], b[1], b[2], a[0], b[1], b[2]],
+  indices: [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5],
+});
+// A 60 x 10 m barge, 6 m deep at 4 m draught, with one hold off her centreline; a torpedo at 2 s opens a breach in it.
+const schedule = readSchedule(
+  {format: 'margo-schedule', version: 1, reference: 'midship', entries: [{start: {time: 0, at: 0, speed: 0}}, {damage: {what: 'torpedo', at: 2}}]},
+  pathRoute([[0, 0, 0], [2000, 0, 0]]),
+);
+const ride = await ShipRide.create({
+  physics: new Physics(null, {fixedTimestep: 1 / 60}),
+  sea,
+  hullSolver: {slamming: false, greenWater: false},
+  ships: [{
+    model: [box([-30, -4, -5], [30, 2, 5])], draft: 4, depth: 6, heading: 90, speed: 0, position: [0, 0], schedule,
+    compartments: [{name: 'hold', mesh: box([-28, -3.9, -3.5], [28, 1.9, 4.8])}],
+    openings: [
+      {name: 'breach', from: 'hold', to: 'outside', centre: [0, -3, 4.8], normal: [0, 0, 1], width: 3, height: 1.5, damage: 'torpedo'},
+      {name: 'vent', from: 'hold', to: 'outside', centre: [0, 1.9, -3], normal: [0, 1, 0], width: 1, height: 1},
+    ],
+  }],
+});
+const state = shipState(ride, {schedule});
+const now = state.state(10).ship!;
+console.log(now.compartments[0].water > 100, now.list > 1); // true true: the hold floods and she lists to starboard
+```
+
+`tests/ship-ride-flooding.test.js` runs that barge to the end: she lists 5 degrees within 15 s, her deck edge goes under,
+and with more water in her than her 1,200 m^3 of reserve buoyancy she goes wholly under within 90 s, the hold only
+filling throughout; `shipState`'s `ship` is the ride's own condition at every read.
+
 ### Loads in the water (`@margoengine/physics/loads`)
 
 `LoadSolver` holds rigid bodies in the water through `bodyForces` with the water's loads (SEA-12): divers, debris, buoys, hoses, piles and dolphins. The default `loads` and `rigid` solvers are ordered automatically. If you rename or compose the solvers, put loads before rigid in a staggered group with `world.couple([loadId, rigidId], 'staggered')`.

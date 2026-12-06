@@ -12,6 +12,42 @@ export interface ShipRideSource {
   readonly filmTime: number;
   /** Throws for a ship the ride does not hold. */
   body(index: number): unknown;
+  /** Her flooding and stability now (a `ShipRide` gives it): read into the state's `ship`. */
+  condition?(index: number): ShipCondition;
+}
+
+/** A compartment of a ship's {@link ShipCondition}. */
+export interface ShipCompartmentState {
+  readonly name: string;
+  /** Floodwater, m^3; trapped air, kg; cargo left, kg; and the water's share of the space it can fill, 0 to 1. */
+  readonly water: number;
+  readonly air: number;
+  readonly cargo: number;
+  readonly fill: number;
+}
+
+/**
+ * A ship's flooding and stability from the physics: list (starboard down) and trim (bow down), degrees; `freeboard`, her
+ * lowest deck edge over the sea, m (under 0 once it is under); `reserve`, her hull's highest point over the sea, m
+ * (under 0 once she is wholly under, `sunk`); and each compartment's water.
+ */
+export interface ShipCondition {
+  readonly list: number;
+  readonly trim: number;
+  readonly freeboard: number;
+  readonly reserve: number;
+  readonly sunk: boolean;
+  readonly compartments: readonly ShipCompartmentState[];
+}
+
+/** A ship's {@link VehicleState} with her condition (`ship`; null when her ride gives none). */
+export interface ShipVehicleState extends VehicleState {
+  ship: ShipCondition | null;
+}
+
+/** {@link shipState}'s source: its `state` also fills the ship's condition. */
+export interface ShipStateSource extends VehicleStateSource {
+  state(time: number, out?: VehicleState): ShipVehicleState;
 }
 
 /** Settings of {@link shipState}. */
@@ -27,9 +63,10 @@ export interface ShipStateOptions {
 /**
  * Ship `index` of `ride` as a {@link VehicleStateSource}: `state(t)` advances the ride to film time t and reads her pose,
  * her distance along the route (its point nearest her midship), her surge speed and its rate of change over the last
- * step; intents and events are her schedule's. Times only go forward, as the ride's.
+ * step; her list, trim, freeboard and flooding (`ship`) are her ride's condition; intents, events and damage are her
+ * schedule's. Times only go forward, as the ride's.
  */
-export function shipState(ride: ShipRideSource, options: ShipStateOptions = {}): VehicleStateSource {
+export function shipState(ride: ShipRideSource, options: ShipStateOptions = {}): ShipStateSource {
   const index = options.index ?? 0,
     schedule = options.schedule,
     route = options.route ?? schedule?.route ?? null;
@@ -37,7 +74,8 @@ export function shipState(ride: ShipRideSource, options: ShipStateOptions = {}):
   let lastTime = NaN,
     lastSpeed = 0;
   return {
-    state(time: number, out: VehicleState = vehicleState()): VehicleState {
+    state(time: number, given: VehicleState = vehicleState()): ShipVehicleState {
+      const out = given as ShipVehicleState;
       if (!Number.isFinite(time)) throw new RangeError('Invalid ship state time; pass finite seconds');
       ride.advance(time);
       const pose = ride.pose(index),
@@ -68,6 +106,7 @@ export function shipState(ride: ShipRideSource, options: ShipStateOptions = {}):
       out.distance = route ? route.nearest(pose.position) : 0;
       out.run = schedule ? (schedule.names[schedule.timetable.runs.indexOf(schedule.timetable.run(t))] ?? null) : null;
       out.stopped = Math.abs(out.speed) < 1e-3;
+      out.ship = typeof ride.condition === 'function' ? ride.condition(index) : null;
       return out;
     },
     intent(group: string, time: number): IntentState {

@@ -32,8 +32,11 @@ import {
   type PoseBakeData,
 } from './bake-format.js';
 
+import { hullTops, rideFlood, type RideCompartment, type RideCondition, type RideDamage, type RideFlood, type RideOpening } from './flood.js';
+
 export * from './offsets.js';
 export * from './bake-format.js';
+export * from './flood.js';
 
 type Quat = [number, number, number, number];
 
@@ -101,14 +104,23 @@ export interface RideShipOptions extends HullReadOptions {
    * mass across by GM tan(list), so the hull settles at that heel in still water and rolls about it in waves.
    */
   readonly list?: number | ((t: number) => number);
-  /** More of the hull solver's per-hull settings (bilge keels, panels ...). */
+  /** More of the hull solver's per-hull settings (bilge keels, panels ...); compartments and openings go below. */
   readonly hull?: Partial<Omit<Hull, 'row' | 'mesh'>>;
+  /**
+   * Her watertight spaces, in the model's frame (default none). With them she floods through the hull solver's own
+   * progressive flooding: the water's weight lists, trims and sinks her, and {@link ShipRide.condition} reads it.
+   */
+  readonly compartments?: readonly RideCompartment[];
+  /** Her openings between compartments and to the outside, in the model's frame; one bound to `damage` opens on it. */
+  readonly openings?: readonly RideOpening[];
 }
 
 /** What a ShipRide reads of a schedule: the speed it orders at a film time and a key of what makes it. */
 export interface RideSchedule {
   speed(time: number): number;
   key(): string;
+  /** The damage it fires by `time` (a `Schedule`'s `damage`): each opens the openings bound to its `what`. */
+  damage?(time: number): readonly RideDamage[];
 }
 
 /** Settings of a {@link ShipRide}. */
@@ -174,6 +186,20 @@ const qmul = (p: Quat, r: Quat): Quat => [
   p[3] * r[2] + p[0] * r[1] - p[1] * r[0] + p[2] * r[3],
   p[3] * r[3] - p[0] * r[0] - p[1] * r[1] - p[2] * r[2],
 ];
+/** The volume of a closed, outward-wound triangle mesh (signed tetrahedra from the origin). */
+function meshVolume(v: ArrayLike<number>, ix: ArrayLike<number>): number {
+  let sum = 0;
+  for (let k = 0; k < ix.length; k += 3) {
+    const a = ix[k]! * 3,
+      b = ix[k + 1]! * 3,
+      c = ix[k + 2]! * 3;
+    sum +=
+      v[a]! * (v[b + 1]! * v[c + 2]! - v[b + 2]! * v[c + 1]!) -
+      v[a + 1]! * (v[b]! * v[c + 2]! - v[b + 2]! * v[c]!) +
+      v[a + 2]! * (v[b]! * v[c + 1]! - v[b + 1]! * v[c]!);
+  }
+  return sum / 6;
+}
 /** The quaternion of a rotation matrix given by rows (Shepperd's method). */
 /** The track of a ship's `route` (a ShipTrack, or anything with `track()` such as a sea lane), or null. */
 function rideTrack(route: RideShipOptions['route']): ShipTrack | null {
@@ -301,6 +327,10 @@ interface Riding {
   readonly modelTurn: Quat;
   list: number;
   readonly shape: RideHullShape;
+  /** Her flooding set-up in the hull solver's terms, or null for none. */
+  readonly flood: RideFlood | null;
+  /** Her hull mesh's deck-edge vertices and all its vertices, body frame. */
+  readonly tops: { readonly edge: Float64Array; readonly all: Float64Array };
 }
 
 /**
@@ -347,6 +377,14 @@ export class ShipRide {
       if (!(Number.isFinite(heading) && Number.isFinite(speed) && speed >= 0))
         throw rideError('A ship needs a finite heading in degrees (or a route) and a speed of 0 m/s or more (or a schedule).');
       const offsets = readHull(ship.model, ship),
+        flood = rideFlood(
+          ships.indexOf(ship),
+          offsets,
+          ship.compartments,
+          ship.openings,
+          (ship.schedule?.damage?.(Infinity) ?? []).map((d: RideDamage) => ({ what: d.what, time: d.time })),
+          this.start,
+        ),
         hs = offsets.hydrostatics,
         L = offsets.length,
         B = offsets.beam,
@@ -386,6 +424,8 @@ export class ShipRide {
         modelTurn: quatOfRows([forward, up, starboard]),
         list: 0,
         shape: { length: L, beam: B, draft: offsets.draft, entrance: 30 },
+        flood,
+        tops: hullTops(offsets),
       };
     });
     this.world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
@@ -410,7 +450,17 @@ export class ShipRide {
       })
       .add(this.hulls, {
         ...options.hullSolver,
-        hulls: this.riding.map((r) => ({ course: {}, ...r.options.hull, row: r.body.row, mesh: r.offsets.mesh })),
+        hulls: this.riding.map((r, i) => {
+          if (r.flood && (r.options.hull?.compartments || r.options.hull?.openings))
+            throw rideError(`Ship ${i} gives compartments both as hull settings and as her own: give them once, in the model's frame.`);
+          return {
+            course: {},
+            ...r.options.hull,
+            ...(r.flood ? { compartments: r.flood.compartments, openings: r.flood.openings } : {}),
+            row: r.body.row,
+            mesh: r.offsets.mesh,
+          };
+        }),
         sea: this.solverSea,
       })
       .couple(['ship', 'hull', 'rigid'], 'staggered');
@@ -493,6 +543,52 @@ export class ShipRide {
       this.world.advance(this.steps);
     }
     return this;
+  }
+
+  /**
+   * Ship `i`'s condition now, from the one physics state (the hull solver's accepted flood contents and her body): list
+   * (starboard down) and trim (bow down), degrees; `freeboard`, the lowest deck edge's height over the sea, m (under 0
+   * once it is under, where a wall-sided hull's righting arm falls away); `reserve`, her hull's highest point over the sea,
+   * m (under 0 once she is wholly under: `sunk`); and each compartment's water, air, cargo and fill. Read between steps.
+   */
+  condition(i: number): RideCondition {
+    const r = this.ship(i),
+      b = r.body,
+      q = b.rotation,
+      p = b.position,
+      f = rotate(q, [1, 0, 0]),
+      s = rotate(q, [0, 0, 1]),
+      u = rotate(q, [0, 1, 0]),
+      t = this.time;
+    const over = (v: Float64Array, pick: (h: number, m: number) => number, start: number) => {
+      let m = start;
+      for (let k = 0; k < v.length; k += 3) {
+        const w = rotate(q, [v[k]!, v[k + 1]!, v[k + 2]!]),
+          x = p[0] + w[0],
+          z = p[2] + w[2];
+        m = pick(p[1] + w[1] - this.solverSea.elevation(x, z, t), m);
+      }
+      return m;
+    };
+    const flooded = r.flood ? this.hulls.floodedCompartments(b.row) : undefined;
+    const compartments = r.flood
+      ? r.flood.names.map((name, k) => {
+          const c = flooded?.[k],
+            shape = r.flood!.compartments[k]!,
+            free = (shape.permeability ?? 0.95) * meshVolume(shape.mesh.vertices, shape.mesh.indices),
+            water = c?.waterVolume ?? shape.water ?? 0;
+          return { name, water, air: c?.airMass ?? NaN, cargo: c?.cargoMass ?? shape.cargo?.mass ?? 0, fill: free > 0 ? water / free : 0 };
+        })
+      : [];
+    const reserve = over(r.tops.all, Math.max, -Infinity);
+    return {
+      list: Math.atan2(-s[1], u[1]) / DEG,
+      trim: -Math.asin(Math.max(-1, Math.min(1, f[1]))) / DEG,
+      freeboard: over(r.tops.edge, Math.min, Infinity),
+      reserve,
+      sunk: reserve < 0,
+      compartments,
+    };
   }
 
   /** Ship `i` as it is now, in the terms a Floater gives. */
@@ -595,6 +691,7 @@ export class ShipRide {
       // A route and a schedule key only when given, so a ride without them keeps the key it always had.
       if (r.track) parts.push(`route:${JSON.stringify(r.track)}`);
       if (r.options.schedule) parts.push(`schedule:${r.options.schedule.key()}`);
+      if (r.flood) parts.push(`flood:${r.flood.key}`);
     }
     return parts;
   }

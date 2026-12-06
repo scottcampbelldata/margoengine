@@ -102,9 +102,49 @@ export class RideBake {
     path(i: number): (t: number) => [number, number];
 }
 
+export interface RideCompartment {
+    readonly name: string;
+    readonly mesh: {
+        readonly vertices: ArrayLike<number>;
+        readonly indices: ArrayLike<number>;
+    };
+    readonly permeability?: number;
+    readonly water?: number;
+    readonly cargo?: CompartmentCargo;
+}
+
+export interface RideCompartmentState {
+    readonly name: string;
+    readonly water: number;
+    readonly air: number;
+    readonly cargo: number;
+    readonly fill: number;
+}
+
+export interface RideCondition {
+    readonly list: number;
+    readonly trim: number;
+    readonly freeboard: number;
+    readonly reserve: number;
+    readonly sunk: boolean;
+    readonly compartments: readonly RideCompartmentState[];
+}
+
+export interface RideDamage {
+    readonly what: string;
+    readonly time: number;
+}
+
 export interface RideDeckTrack {
     readonly deck: Deck;
     readonly depth: Float32Array;
+}
+
+export interface RideFlood {
+    readonly compartments: readonly Compartment[];
+    readonly openings: readonly Opening[];
+    readonly names: readonly string[];
+    readonly key: string;
 }
 
 export interface RideHull {
@@ -145,9 +185,26 @@ export interface RideModelPart {
     readonly matrix?: ArrayLike<number>;
 }
 
+export interface RideOpening {
+    readonly name?: string;
+    readonly from: string;
+    readonly to: string;
+    readonly centre: Vec3;
+    readonly normal: Vec3;
+    readonly axis?: Vec3;
+    readonly width: number;
+    readonly height: number;
+    readonly discharge?: number;
+    readonly damage?: string;
+    readonly opens?: number;
+    readonly closes?: number;
+    readonly collapse?: number;
+}
+
 export interface RideSchedule {
     speed(time: number): number;
     key(): string;
+    damage?(time: number): readonly RideDamage[];
 }
 
 export type RideSea = SeaSurface & {
@@ -175,6 +232,8 @@ export interface RideShipOptions extends HullReadOptions {
     readonly manoeuvring?: ManoeuvringModel;
     readonly list?: number | ((t: number) => number);
     readonly hull?: Partial<Omit<Hull, 'row' | 'mesh'>>;
+    readonly compartments?: readonly RideCompartment[];
+    readonly openings?: readonly RideOpening[];
 }
 
 export class ShipRide {
@@ -198,6 +257,7 @@ export class ShipRide {
         metacentricHeight: number;
     };
     advance(t: number): this;
+    condition(i: number): RideCondition;
     pose(i: number): RideHull;
     words(i: number, out: Float64Array, at: number): void;
     keyParts(): (number | string | ArrayLike<number>)[];
@@ -238,6 +298,11 @@ export function encodeRideBake(bake: RideBake): Uint8Array;
 
 export function headingRotation(heading: number): Quat;
 
+export function hullTops(offsets: HullOffsets): {
+    readonly edge: Float64Array;
+    readonly all: Float64Array;
+};
+
 export function hydrostatics(offsets: {
     x: Float64Array;
     y: Float64Array;
@@ -271,6 +336,8 @@ export function poseBake(bake: Omit<PoseBakeData, 'version'> & {
 export function readHull(model: RideModel, options: HullReadOptions): HullOffsets;
 
 export function rideBakeKey(ride: ShipRide, options: BakeRideOptions): string;
+
+export function rideFlood(index: number, offsets: HullOffsets, compartments: readonly RideCompartment[] | undefined, openings: readonly RideOpening[] | undefined, damage: readonly RideDamage[], start: number): RideFlood | null;
 
 export function shiftedSea(sea: RideSea, offset: number): RideSea;
 

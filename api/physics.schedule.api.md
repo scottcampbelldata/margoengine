@@ -285,6 +285,23 @@ export interface SeaLaneOptions {
     readonly acceptance?: number;
 }
 
+export interface ShipCompartmentState {
+    readonly name: string;
+    readonly water: number;
+    readonly air: number;
+    readonly cargo: number;
+    readonly fill: number;
+}
+
+export interface ShipCondition {
+    readonly list: number;
+    readonly trim: number;
+    readonly freeboard: number;
+    readonly reserve: number;
+    readonly sunk: boolean;
+    readonly compartments: readonly ShipCompartmentState[];
+}
+
 export interface ShipRideSource {
     advance(time: number): unknown;
     pose(index: number): {
@@ -298,12 +315,21 @@ export interface ShipRideSource {
     };
     readonly filmTime: number;
     body(index: number): unknown;
+    condition?(index: number): ShipCondition;
 }
 
 export interface ShipStateOptions {
     readonly index?: number;
     readonly schedule?: Schedule;
     readonly route?: Route;
+}
+
+export interface ShipStateSource extends VehicleStateSource {
+    state(time: number, out?: VehicleState): ShipVehicleState;
+}
+
+export interface ShipVehicleState extends VehicleState {
+    ship: ShipCondition | null;
 }
 
 export interface VehicleState {
@@ -342,7 +368,7 @@ export const routeFrame: () => RouteFrame;
 
 export function seaLane(options: SeaLaneOptions): SeaLane;
 
-export function shipState(ride: ShipRideSource, options?: ShipStateOptions): VehicleStateSource;
+export function shipState(ride: ShipRideSource, options?: ShipStateOptions): ShipStateSource;
 
 export function speedLimitAt(route: Route, distance: number): number;
 
