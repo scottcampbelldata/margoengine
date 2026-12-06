@@ -6,11 +6,16 @@
 import { createStage } from 'margoengine';
 import { PbrMaterial } from '@margoengine/core';
 import { toGeometry } from '@margoengine/geometry/utils';
+import { bindGLTFCollisionSurfaces } from '@margoengine/gltf/physics';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { getSceneBounds, lodSwitch } from '@margoengine/gltf/scene';
 import { loadLibraryAsset } from '@margoengine/scenes/library';
+import { Physics } from '@margoengine/physics';
+// Installs the scatter verifier every production frame needs (this page draws no scatter, so it checks none).
+import '@margoengine/scatter/contact-check';
 import { Sky } from '@margoengine/sky';
-import { TerrainColors, heightfieldGeometry } from '@margoengine/terrain';
+import { TerrainColors, heightfieldDrawnHeight, heightfieldGeometry } from '@margoengine/terrain';
+import { bindTerrainContacts } from '@margoengine/terrain/contact';
 
 const query = new URLSearchParams(location.search);
 const status = document.getElementById('status')!;
@@ -31,10 +36,16 @@ async function start() {
     camera: { position: [6, 2, 6], target: [0, 1, 0], fov: 40, near: 0.05, far: 4000 },
   });
   const engine = stage.engine;
+  const grid = { size: [800, 800] as [number, number], origin: [-400, -400] as [number, number], resolution: 256 };
+  // The drawn ground is the contact terrain: the asset's `supported` intent on the terrain is derived and checked
+  // against it every frame, as in a film (packages/terrain README, bindTerrainContacts).
+  bindTerrainContacts(engine, { drawnHeightAt: heightfieldDrawnHeight(height, grid) }, { holes: false });
+  await Physics.load();
+  const physics = new Physics(engine);
   Sky.attach(engine, { hours: 15.5, timeScale: 0, environment: true });
   const ground = engine
     .createMesh()
-    .setGeometry(toGeometry(heightfieldGeometry(height, { size: [800, 800], origin: [-400, -400], resolution: 256 })))
+    .setGeometry(toGeometry(heightfieldGeometry(height, grid)))
     .setMaterial(new PbrMaterial({ color: '#56683f', roughness: 0.95 }));
   ground.name = 'terrain';
   TerrainColors.attach(engine, ground, { shore: [-10, -9] });
@@ -42,6 +53,7 @@ async function start() {
   const asset = await loadLibraryAsset(folder, (url, options) => loadGLTF(engine, url, options), {
     signal: stage.signal,
   });
+  for (const model of asset.models) bindGLTFCollisionSurfaces(model, physics);
   // The asset stands on its own origin (the library's rule), so its box gives the camera its height and reach.
   const [x0, , z0, x1, top, z1] = getSceneBounds(
     engine,

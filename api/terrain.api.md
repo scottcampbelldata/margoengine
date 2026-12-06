@@ -230,6 +230,8 @@ export function clipmapGrid(resolution: number): {
 
 export function heightfield(height: HeightField, options: HeightfieldOptions): Geometry;
 
+export function heightfieldDrawnHeight(height: HeightField, options: HeightfieldOptions): (x: number, z: number) => number;
+
 export function heightfieldGeometry(height: HeightField, options: HeightfieldOptions): GeometryData;
 
 export function planRings(eye: ArrayLike<number>, shift: ArrayLike<number>, cell: number, levels: number, out?: Float64Array<ArrayBuffer>): Float64Array;

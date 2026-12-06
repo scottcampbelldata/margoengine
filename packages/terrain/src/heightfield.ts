@@ -67,6 +67,38 @@ export function heightfieldGeometry(height: HeightField, options: HeightfieldOpt
 }
 
 /**
+ * The height of the surface {@link heightfieldGeometry} draws, at world (x, z): the plane of the drawn triangle there,
+ * which differs from `height` between grid points. Give it to `@margoengine/terrain/contact` `bindTerrainContacts` as
+ * `drawnHeightAt`, so what stands on a heightfield mesh is checked against the ground actually drawn. Same `height` and
+ * options as the mesh; NaN outside the field. Each grid cell is split along the diagonal `planeGeometry` uses.
+ */
+export function heightfieldDrawnHeight(height: HeightField, options: HeightfieldOptions): (x: number, z: number) => number {
+  const { size, resolution = 192, origin = [-size[0] / 2, -size[1] / 2] } = options;
+  validate(height, size, resolution, origin);
+  const n = resolution,
+    grid = new Float64Array((n + 1) * (n + 1));
+  // Row r of the mesh lies at z = origin[1] + size[1] (1 - r / n), column c at x = origin[0] + size[0] c / n.
+  for (let r = 0; r <= n; r++)
+    for (let c = 0; c <= n; c++)
+      grid[r * (n + 1) + c] = Math.fround(sample(height, origin[0] + (size[0] * c) / n, origin[1] + size[1] * (1 - r / n)));
+  return (x, z) => {
+    const u = ((x - origin[0]) / size[0]) * n,
+      v = ((origin[1] + size[1] - z) / size[1]) * n;
+    if (!(u >= 0 && u <= n && v >= 0 && v <= n)) return NaN;
+    const c = Math.min(Math.floor(u), n - 1),
+      r = Math.min(Math.floor(v), n - 1),
+      fu = u - c,
+      fv = v - r;
+    const a = grid[r * (n + 1) + c],
+      b = grid[r * (n + 1) + c + 1],
+      d = grid[(r + 1) * (n + 1) + c],
+      e = grid[(r + 1) * (n + 1) + c + 1];
+    // Lower triangle a b e (fv <= fu), upper a e d.
+    return fv <= fu ? a + fu * (b - a) + fv * (e - b) : a + fv * (d - a) + fu * (e - d);
+  };
+}
+
+/**
  * {@link heightfieldGeometry} as a core `Geometry`, ready for `mesh.setGeometry` (positions and normals; core keeps no
  * UVs). Use `heightfieldGeometry` when you need the UVs or want to edit the arrays first.
  */

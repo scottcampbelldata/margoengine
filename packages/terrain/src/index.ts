@@ -44,6 +44,7 @@ export {
 } from './colors.js';
 export {
   heightfield,
+  heightfieldDrawnHeight,
   heightfieldGeometry,
   TerrainHeightmap,
   type HeightField,

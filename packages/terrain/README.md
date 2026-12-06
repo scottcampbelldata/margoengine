@@ -24,6 +24,21 @@ Import `margoengine/terrain` from the `margoengine` package, or `@margoengine/te
 with recomputed slope normals; `heightfield(height, options)` gives the same grid as a core `Geometry`, ready for
 `mesh.setGeometry`. `origin` is the minimum world XZ corner; it defaults
 to a centered rectangle, and mesh resolution defaults to 192 segments.
+`heightfieldDrawnHeight(height, options)` is the height of the ground that mesh draws at world (x, z): the plane of
+its triangle there (each cell split along the same diagonal), which differs from `height` between grid points, NaN
+outside the field. It is the `drawnHeightAt` to give `bindTerrainContacts` (`@margoengine/terrain/contact`, below) so an
+asset standing on a heightfield mesh is checked against the ground actually drawn:
+
+```js
+import { heightfieldDrawnHeight, heightfieldGeometry } from '@margoengine/terrain';
+
+const hills = (x, z) => 0.5 * Math.sin(x / 7) * Math.cos(z / 9);
+const grid = { size: [64, 64], resolution: 32 };
+const mesh = heightfieldGeometry(hills, grid);
+const drawnHeightAt = heightfieldDrawnHeight(hills, grid);
+console.log(mesh.positions.length / 3, drawnHeightAt(1.3, -2.7).toFixed(3)); // 1089 vertices, the drawn height there
+```
+
 `TerrainHeightmap.attach(engine, height, {size, origin?, resolution?})` owns an
 `r32float` texture sampled at cell centers, exposed as `.texture` for scatter and
 water. `Terrain` and `TerrainQuery` read a heightmap corner-aligned instead (texel 0 at `origin`, the last texel at
