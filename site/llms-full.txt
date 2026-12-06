@@ -6396,10 +6396,23 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 - A ridden ship's `girder` (2026-12-06) is loaded each step by her weight (default her mass spread as her displacement
   at her centre of gravity's height, so a still-water residue of a few percent of the section's strength remains from
   the station steps: 4 percent on the test barge), the sea's pressure on each strip (`addSea`) and her floodwater, and
-  balanced by mass; no green water or slamming yet. Past her first break the whole is not loaded as one girder (a
-  broken hull's loads must come from each part's own motion), so exactly one break is reported until the ride splits
-  her (`splitHull`, next). A girder-bound opening opens when the edge nearest it breaks; one ship a ride may have them.
-  Making a capacity takes seconds (KB-GIRDER-CAPACITYTIME1).
+  balanced by mass; no green water or slamming yet. With a girder her centre of gravity and inertia are her weight
+  items' (each item's own spread is her roll radius, half in y and half in z), so `gyration.pitch` and `yaw` are
+  refused with it. A girder-bound opening opens when the edge nearest it breaks; one ship a ride may have them while
+  she is whole. Making a capacity takes seconds (KB-GIRDER-CAPACITYTIME1).
+- A ridden ship whose girder breaks (2026-12-06) is cut at the broken station into two pieces (`splitHull`), each
+  piece then broken again where its own girder, on its own stations and loaded from its own motion, fails. The cut is
+  a plane across her (no torn plating, bent ends or debris); a space it cuts is cut too, its water parted by the level
+  across gravity (no slosh at the instant), its air by the free space left and its cargo by volume, and each part's
+  torn end is opened to the sea as a rectangle of the cut's height and width. Spaces not modelled as compartments stay
+  watertight on both pieces. The pieces start with no radiation memory, and the hull solver is made again at the
+  break, so every other ship of the ride restarts her radiation memory, deck water and drift there (her flooding
+  carries over). A piece keeps only the whole's `course`, `surgeAddedMass` and `shortWaveResistance` hull settings
+  (panel and slamming tables, deck structures, wake geometry and bilge keels belong to the whole's mesh). The stern
+  piece keeps her body, so her propeller and rudder drive it with her whole MMG model (hull forces of her full length);
+  the other pieces have no manoeuvring forces beyond the hull solver's. A piece whose girder has fewer than three
+  stations is not checked. A given `list` stops at the break. A ride bake refuses a ship that breaks inside it
+  (KB-RIDE-PIECEBAKE1).
 
 ## Damage intent (`AssetDamage` in `@margoengine/gltf/scene`, 2026-12-06)
 
@@ -19897,6 +19910,15 @@ until it is fixed. Entries are newest first. A heading starts with the state (Op
 an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the regression test that keeps it fixed.
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
+
+### Open 2026-12-06: a ride bake cannot keep a broken ship's pieces (KB-RIDE-PIECEBAKE1, physics/ship-ride)
+
+- **Repro:** `bakeRide` of the barge in `packages/physics/tests/ship-ride-split.test.js` over her break (frames past
+  about 63 s) throws "broke into pieces ... a bake does not keep pieces yet".
+- **Cause:** the MPB1 pose bake holds a fixed number of bodies (one a ship) from its first frame, and a broken ship gains
+  bodies mid-ride. Refusing is the fail-closed answer; baking her stern alone would draw a ship that never broke.
+- **Workaround:** ride a breaking ship live (`ShipRide.advance`, `condition(i).pieces`), or bake up to her break. The
+  fix is a ride bake format revision that records each piece from its split frame.
 
 ### Fixed 2026-12-06: every CompartmentWater failed at attach, "Mesh normals must be non-zero" (KB-WATER-COMPNORMALS1, water)
 
