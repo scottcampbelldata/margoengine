@@ -10,6 +10,8 @@ import { box, merge } from './fixtures/test-caboose.js';
 import { assetRuleFindings } from '@margoengine/gltf/asset';
 import { parseAssetManifest } from '@margoengine/scenes/library';
 import { testBody, testParts, testSpec } from './fixtures/test-caboose.js';
+import { measureWear } from '../dist/wear.js';
+import { lod0Masks, splitGlb } from '../../../tools/too-clean.mjs';
 
 const font = readFileSync(new URL('../../text/tests/fixtures/fonts/SourceSans3-Regular.ttf', import.meta.url));
 const parts = testParts();
@@ -137,6 +139,36 @@ test('buildVehicle is deterministic and writes a library asset the rule and the 
   assert.equal(asset.imperfections.stats.fingerprint, first.wear.stats.fingerprint);
 });
 
+test("the levels sit under the vehicle's own levels, so a switch hands the whole car over to its proxy (KB-KIT-PROXYLOD1)", () => {
+  const doc = glbJson(first.glb),
+    parent = new Map();
+  doc.nodes.forEach((n, i) => (n.children ?? []).forEach((c) => parent.set(c, i)));
+  const id = 'test-caboose-17',
+    root = doc.nodes.findIndex((n) => n.name === id);
+  assert.deepEqual(
+    doc.nodes[root].children.map((c) => doc.nodes[c].name),
+    [0, 1, 2, 3].map((l) => `${id}_lod${l}`),
+  );
+  // Each level's group holds exactly that level's meshes, so a group of pieces follows the vehicle's group (the nested
+  // groups of @margoengine/gltf/scene lodSwitch) and the proxy is drawn only when the vehicle's LOD3 is.
+  for (const [i, n] of doc.nodes.entries()) {
+    if (n.mesh === undefined) continue;
+    const level = /_lod(\d)$/.exec(n.name)?.[1];
+    assert.ok(level, `${n.name} is a level`);
+    assert.equal(doc.nodes[parent.get(i)].name, `${id}_lod${level}`, `${n.name} sits under the vehicle's level`);
+  }
+  assert.deepEqual(
+    doc.nodes[doc.nodes.findIndex((n) => n.name === `${id}_lod3`)].children.map((c) => doc.nodes[c].name),
+    ['proxy_lod3'],
+  );
+  // The too-clean gate reads the _lod0 meshes in file order: the same fingerprint as the wear record's.
+  assert.equal(measureWear(lod0Masks(splitGlb(first.glb))).fingerprint, first.wear.stats.fingerprint);
+  assert.throws(
+    () => buildVehicle({ ...testSpec(), id: 'carbody' }, { body: testBody(), parts, font }),
+    /named 'carbody'/,
+    'a piece named as the vehicle would be its level group',
+  );
+});
 test('each numbered instance wears differently, and well-kept is cleaner than worn', () => {
   const other = build(testSpec('18'));
   assert.notEqual(other.wear.stats.fingerprint, first.wear.stats.fingerprint);
@@ -351,11 +383,24 @@ test('parsePart checks a part split by material, and a material with no livery r
 test('libraryPart merges every LOD node with its parents and mirrors without turning inside out', () => {
   const plate = merge(box([-0.1, -0.1, 0], [0.1, 0.1, 0.02]));
   const level = (n) => [
-    { name: `grab_iron_lod${n}`, primitives: [{ geometry: plate, material: { name: 'forge', color: [0.2, 0.2, 0.2, 1], roughness: 0.7, metalness: 0.5 } }] },
+    {
+      name: `grab_iron_lod${n}`,
+      primitives: [
+        { geometry: plate, material: { name: 'forge', color: [0.2, 0.2, 0.2, 1], roughness: 0.7, metalness: 0.5 } },
+      ],
+    },
     {
       name: `rig_${n}`,
       translation: [1, 0, 0],
-      children: [{ name: `grab_iron_axle_lod${n}`, scale: [-1, 1, 1], primitives: [{ geometry: plate, material: { name: 'forge', color: [0.2, 0.2, 0.2, 1], roughness: 0.7, metalness: 0.5 } }] }],
+      children: [
+        {
+          name: `grab_iron_axle_lod${n}`,
+          scale: [-1, 1, 1],
+          primitives: [
+            { geometry: plate, material: { name: 'forge', color: [0.2, 0.2, 0.2, 1], roughness: 0.7, metalness: 0.5 } },
+          ],
+        },
+      ],
     },
   ];
   const part = libraryPart(codexJson, exportGLB({ nodes: [0, 1, 2, 3].flatMap(level) }));
@@ -370,6 +415,9 @@ test('libraryPart merges every LOD node with its parents and mirrors without tur
     const e1 = [0, 1, 2].map((k) => g.positions[b + k] - g.positions[a + k]),
       e2 = [0, 1, 2].map((k) => g.positions[c + k] - g.positions[a + k]);
     const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-    assert.ok(n[0] * g.normals[a] + n[1] * g.normals[a + 1] + n[2] * g.normals[a + 2] > 0, `triangle ${t / 3} faces its normal`);
+    assert.ok(
+      n[0] * g.normals[a] + n[1] * g.normals[a + 1] + n[2] * g.normals[a + 2] > 0,
+      `triangle ${t / 3} faces its normal`,
+    );
   }
 });

@@ -14,6 +14,7 @@ import {attach} from '@margoengine/scenes/timber-valley';
 import {loadGLTF} from '@margoengine/gltf/pbr';
 import {lodSwitch} from '@margoengine/gltf/scene';
 import '@margoengine/gltf/physics';
+import '@margoengine/scatter/contact-check';
 import {installWear,polyHavenScans} from '@margoengine/vehicles/wear-install';
 import {CameraBrain} from '@margoengine/cinematic/brain';
 import {DollyTrack} from '@margoengine/cinematic/dolly';
@@ -38,14 +39,13 @@ for(const c of cars){
   const car=await loadGLTF(engine,c.glb);
   car.root.position.set(x,scene.height(x,z)-c.rail,z);
   car.root.setQuaternion([0,Math.sin(yaw/2),0,Math.cos(yaw/2)]);
-  for(const n of car.nodes)if(n.name==='proxy_lod3')n.visible=false; // docs/known-bugs.md KB-KIT-PROXYLOD1
   scene.parts.shadows.add(car.root,{});
   scene.parts.occlusion?.add(car);
   wear.push(await installWear(car,{scans}));
   models.push(car);
   s-=c.length/2;
 }
-const lods=lodSwitch(engine,models,{distances:[40,120]});
+const lods=lodSwitch(engine,models,{distances:[40,120,400]});
 engine.onFrame(()=>lods.update(engine.camera.position));
 // The camera: a dolly 12 m off the line's left side, walking from beside the rear car up to the front one at eye
 // height, framing the middle of the train.

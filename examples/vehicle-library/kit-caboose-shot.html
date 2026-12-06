@@ -14,6 +14,7 @@ import {attach} from '@margoengine/scenes/timber-valley';
 import {loadGLTF} from '@margoengine/gltf/pbr';
 import {lodSwitch} from '@margoengine/gltf/scene';
 import '@margoengine/gltf/physics';
+import '@margoengine/scatter/contact-check';
 import {installWear,polyHavenScans} from '@margoengine/vehicles/wear-install';
 import {CameraBrain} from '@margoengine/cinematic/brain';
 import {DollyTrack} from '@margoengine/cinematic/dolly';
@@ -31,10 +32,8 @@ const ground=scene.height(x,z),yaw=Math.atan2(-fz,fx);
 const car=await loadGLTF(engine,glb);
 car.root.position.set(x,ground-rail,z);
 car.root.setQuaternion([0,Math.sin(yaw/2),0,Math.cos(yaw/2)]);
-// The kit writes `<piece>_lod0..2`; the whole-car proxy (`proxy_lod3`) is a group of its own that lodSwitch cannot hand
-// over to, so it is hidden here (docs/known-bugs.md KB-KIT-PROXYLOD1).
-for(const n of car.nodes)if(n.name==='proxy_lod3')n.visible=false;
-const lods=lodSwitch(engine,[car],{distances:[40,120]});
+// The kit writes the car's levels under `<id>_lod0..3` (LOD3 the whole-car proxy), so three hand-overs.
+const lods=lodSwitch(engine,[car],{distances:[40,120,400]});
 engine.onFrame(()=>lods.update(engine.camera.position));
 scene.parts.shadows.add(car.root,{});
 scene.parts.occlusion?.add(car);

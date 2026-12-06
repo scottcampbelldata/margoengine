@@ -25,7 +25,9 @@ wear causes and its physical spec) and:
 - applies the livery's role colours, lettering and numbers (`@margoengine/text/lettering`) and a few seeded patched
   panels in mismatched paint;
 - builds LOD0 to LOD2 for every piece (`<name>_lod<n>`, so contact intent on `_lod0` reaches every level) and an LOD3
-  proxy, and shares one mesh between all instances of a fine part (rivets, bolts);
+  proxy, each level under the vehicle's own group `<id>_lod0` to `<id>_lod3`, so `@margoengine/gltf/scene` `lodSwitch`
+  (with three distances) hands the whole car over to its proxy, and shares one mesh between all instances of a fine part
+  (rivets, bolts);
 - weathers the vehicle (below) and writes the library asset: `<id>.glb`, `asset.json` with its `imperfections` record,
   `<id>.vehicle.json` and the class's `<id>.spec.json` when the body carries one.
 

@@ -89,7 +89,7 @@ try {
     'materials by substrate',
     JSON.stringify(
       Object.groupBy(
-        built.scene.nodes[0].children.filter((n) => n.name.endsWith('_lod0')),
+        built.scene.nodes[0].children[0].children.filter((n) => n.name.endsWith('_lod0')),
         (n) => n.material.extras?.substrate ?? 'none',
       ),
       (k, v) => (Array.isArray(v) ? v.length : v),
@@ -100,7 +100,7 @@ try {
   for (const [name, bytes] of Object.entries(built.files)) writeFileSync(join(asset, name), bytes);
   // The wheel bottoms (lowest LOD0 vertex of the vehicle frame) stand on the grade.
   let rail = Infinity;
-  for (const n of built.scene.nodes[0].children)
+  for (const n of built.scene.nodes[0].children[0].children)
     if (n.name.endsWith('_lod0') && !n.matrix)
       for (let i = 1; i < n.geometry.positions.length; i += 3) rail = Math.min(rail, n.geometry.positions[i]);
   log('wheel bottoms at', rail.toFixed(3), 'm');

@@ -10,7 +10,8 @@
 // - applies the livery (colours by role), lettering and numbers (`@margoengine/text/lettering`) and a few patched
 //   panels in mismatched paint;
 // - weathers everything with `./wear` (sag, dents, then the masks) seeded by the asset id plus its livery;
-// - builds LOD0 to LOD2 per part (`<part>_lod<n>`, so contact intent on `_lod0` reaches every level) and an LOD3 proxy;
+// - builds LOD0 to LOD2 per part (`<part>_lod<n>`, so contact intent on `_lod0` reaches every level) and an LOD3 proxy,
+//   each level under the vehicle's group `<id>_lod<n>` so a level switch hands the whole car over;
 // - writes the library output: the glTF (contact intent as `margo:` extras on the nodes, wear masks in COLOR_0, UVs in
 //   metres for the scanned layers), asset.json, the generator input and the class's spec.
 // Deterministic for a spec: the same spec gives the same bytes.
@@ -1145,7 +1146,8 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
       }
       return m;
     };
-  const nodes: ExportNode[] = [],
+  // Each level's nodes, written under the vehicle's own group of that level (`<id>_lod0` to `_lod3`).
+  const levelNodes: ExportNode[][] = [[], [], [], []],
     lod0Colors: Float32Array[] = [],
     triangles: [number, number, number, number] = [0, 0, 0, 0];
   const lo = [Infinity, Infinity, Infinity],
@@ -1161,7 +1163,8 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
   for (const d of lod0)
     area.set(d.substrate, (area.get(d.substrate) ?? 0) + (d.lods[0] as { indices: Uint32Array }).indices.length);
   const bodySubstrate = [...area].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'painted-wood';
-  const seen = new Set<string>();
+  // The vehicle's id names its level groups, so no piece may take it.
+  const seen = new Set<string>([spec.id]);
   for (const d of [
     ...drawn.map((x) => x.name),
     ...fine.flatMap((x) => materialsOf(x.part).map((m) => x.name + m.suffix)),
@@ -1183,7 +1186,7 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
       triangles[level] += g.indices.length / 3;
       const extras: Record<string, unknown> = {};
       if (level === 0 && d.intent) Object.assign(extras, d.intent);
-      nodes.push({
+      levelNodes[level].push({
         name: `${d.name}_lod${level}`,
         geometry: {
           positions: g.positions,
@@ -1224,7 +1227,7 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
       triangles[0] += g.indices.length / 3;
       lod0Colors.push(g.colors);
       const r = pl.r;
-      nodes.push({
+      levelNodes[0].push({
         name: `${pl.name + m.suffix}_lod0`,
         matrix: [r[0], r[3], r[6], 0, r[1], r[4], r[7], 0, r[2], r[5], r[8], 0, pl.t[0], pl.t[1], pl.t[2], 1],
         geometry: g,
@@ -1300,7 +1303,7 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     for (let k = 0; k < 24; k++)
       colors.set(sample(positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]), k * 4);
     triangles[3] = 12;
-    nodes.push({
+    levelNodes[3].push({
       name: 'proxy_lod3',
       geometry: { positions, normals, uvs: metreUVs(positions, normals), colors, indices: Uint32Array.from(ix) },
       material: {
@@ -1329,7 +1332,12 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     stats: measureWear(lod0Colors),
   };
   const scene: ExportScene = {
-    nodes: [{ name: spec.id, children: nodes }],
+    // The pieces' levels sit under the vehicle's levels, the nested groups `lodSwitch` hands over as one: the vehicle's
+    // group decides which level is drawn, so the far proxy replaces the whole car (KB-KIT-PROXYLOD1). The `_lod0` meshes
+    // keep the order of `lod0Colors`, the order the too-clean gate reads them in.
+    nodes: [
+      { name: spec.id, children: levelNodes.map((children, level) => ({ name: `${spec.id}_lod${level}`, children })) },
+    ],
     asset: { extras: { generator: '@margoengine/vehicles/kit', vehicle: spec.id } },
   };
   const glb = exportGLB(scene, {
