@@ -32,6 +32,7 @@ import {
   wearRandom,
   wearSeed,
   type Maintenance,
+  type WearCauses,
   type WearClass,
   type WearMesh,
   type WearRecord,
@@ -465,63 +466,118 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
     // Per level, the geometry of each substrate its material names name ('' for names that name none).
     grouped: Map<WearSubstrate | '', Group>[] = [];
   let intent: Record<string, string | number | boolean | readonly number[]> | undefined;
-  for (let level = 0; level < 4; level++) {
-    const node = (doc.nodes ?? []).find(
-      (n: { name?: string; mesh?: number }) => n.mesh !== undefined && new RegExp(`_lod${level}$`).test(n.name ?? ''),
+  // Each node's transform in the file's frame (its parents' applied), column-major. A part is often several nodes per
+  // level (a truck's frame and its two wheelsets, a brake staff and its wheel): every `_lod<n>` mesh node is merged.
+  const nodes: Record<string, any>[] = doc.nodes ?? [],
+    parent = new Map<number, number>();
+  nodes.forEach((n, i) => (n.children ?? []).forEach((c: number) => parent.set(c, i)));
+  const localOf = (n: Record<string, any>): number[] => {
+    if (Array.isArray(n.matrix)) return n.matrix;
+    const [x, y, z, w] = n.rotation ?? [0, 0, 0, 1],
+      [a, b, c] = n.scale ?? [1, 1, 1],
+      [tx, ty, tz] = n.translation ?? [0, 0, 0];
+    return [
+      (1 - 2 * (y * y + z * z)) * a,
+      2 * (x * y + z * w) * a,
+      2 * (x * z - y * w) * a,
+      0,
+      2 * (x * y - z * w) * b,
+      (1 - 2 * (x * x + z * z)) * b,
+      2 * (y * z + x * w) * b,
+      0,
+      2 * (x * z + y * w) * c,
+      2 * (y * z - x * w) * c,
+      (1 - 2 * (x * x + y * y)) * c,
+      0,
+      tx,
+      ty,
+      tz,
+      1,
+    ];
+  };
+  const mul4 = (p: number[], q: number[]) =>
+    Array.from({ length: 16 }, (_, k) =>
+      [0, 1, 2, 3].reduce((sum, j) => sum + p[j * 4 + (k % 4)] * q[Math.floor(k / 4) * 4 + j], 0),
     );
-    if (!node) {
+  const worldOf = (i: number, seen = 0): number[] => {
+    if (seen > nodes.length) bad('its node hierarchy has a cycle');
+    const up = parent.get(i);
+    return up === undefined ? localOf(nodes[i]) : mul4(worldOf(up, seen + 1), localOf(nodes[i]));
+  };
+  for (let level = 0; level < 4; level++) {
+    const found = nodes
+      .map((n, i) => [n, i] as const)
+      .filter(([n]) => n.mesh !== undefined && new RegExp(`_lod${level}$`).test(n.name ?? ''));
+    if (!found.length) {
       if (level === 0) bad('its .glb has no node named <name>_lod0 with a mesh');
       break;
     }
-    if (node.matrix) bad(`node ${node.name} has a matrix; export it as translation, rotation and scale`);
-    const [tx, ty, tz] = node.translation ?? [0, 0, 0],
-      [s0, s1, s2] = node.scale ?? [1, 1, 1],
-      [qx, qy, qz, qw] = node.rotation ?? [0, 0, 0, 1];
-    const rot = (v: number[]) => {
-      const t = [2 * (qy * v[2] - qz * v[1]), 2 * (qz * v[0] - qx * v[2]), 2 * (qx * v[1] - qy * v[0])];
-      return [
-        v[0] + qw * t[0] + (qy * t[2] - qz * t[1]),
-        v[1] + qw * t[1] + (qz * t[0] - qx * t[2]),
-        v[2] + qw * t[2] + (qx * t[1] - qy * t[0]),
-      ];
-    };
     const positions: number[] = [],
       normals: number[] = [],
       indices: number[] = [],
       groups = new Map<WearSubstrate | '', Group>();
     grouped.push(groups);
-    for (const prim of doc.meshes?.[node.mesh]?.primitives ?? []) {
-      if ((prim.mode ?? 4) !== 4) bad(`a primitive of ${node.name} is not triangles`);
-      if (prim.attributes?.POSITION === undefined || prim.attributes?.NORMAL === undefined)
-        bad(`a primitive of ${node.name} has no POSITION or NORMAL`);
-      const pos = read(prim.attributes.POSITION, 3, true),
-        nrm = read(prim.attributes.NORMAL, 3, true),
-        idx =
-          prim.indices === undefined
-            ? Array.from({ length: pos.length / 3 }, (_, i) => i)
-            : read(prim.indices, 1, false),
-        name = String(doc.materials?.[prim.material]?.name ?? ''),
-        found = SUBSTRATE_WORDS.find(([re]) => re.test(name))?.[1] ?? '';
-      let group = groups.get(found);
-      if (!group) groups.set(found, (group = { positions: [], normals: [], indices: [] }));
-      const base = positions.length / 3,
-        local = group.positions.length / 3;
-      for (let i = 0; i < pos.length; i += 3) {
-        const r = rot([pos[i] * s0, pos[i + 1] * s1, pos[i + 2] * s2]);
-        const n = rot([nrm[i] / s0, nrm[i + 1] / s1, nrm[i + 2] / s2]),
-          l = Math.hypot(n[0], n[1], n[2]) || 1;
-        for (const g of [positions, group.positions]) g.push(r[0] + tx, r[1] + ty, r[2] + tz);
-        for (const g of [normals, group.normals]) g.push(n[0] / l, n[1] / l, n[2] / l);
+    for (const [node, nodeIndex] of found) {
+      const m = worldOf(nodeIndex);
+      if (!m.every(Number.isFinite)) bad(`node ${node.name} has a transform that is not finite`);
+      // Normals by the inverse transpose; a mirroring transform (negative determinant) reverses the winding.
+      const c00 = m[5] * m[10] - m[6] * m[9],
+        c01 = m[6] * m[8] - m[4] * m[10],
+        c02 = m[4] * m[9] - m[5] * m[8];
+      const c10 = m[2] * m[9] - m[1] * m[10],
+        c11 = m[0] * m[10] - m[2] * m[8],
+        c12 = m[1] * m[8] - m[0] * m[9];
+      const c20 = m[1] * m[6] - m[2] * m[5],
+        c21 = m[2] * m[4] - m[0] * m[6],
+        c22 = m[0] * m[5] - m[1] * m[4];
+      const det = m[0] * c00 + m[1] * c01 + m[2] * c02;
+      if (!(Math.abs(det) > 1e-12)) bad(`node ${node.name} has a degenerate (zero-scale) transform`);
+      for (const prim of doc.meshes?.[node.mesh]?.primitives ?? []) {
+        if ((prim.mode ?? 4) !== 4) bad(`a primitive of ${node.name} is not triangles`);
+        if (prim.attributes?.POSITION === undefined || prim.attributes?.NORMAL === undefined)
+          bad(`a primitive of ${node.name} has no POSITION or NORMAL`);
+        const pos = read(prim.attributes.POSITION, 3, true),
+          nrm = read(prim.attributes.NORMAL, 3, true),
+          idx =
+            prim.indices === undefined
+              ? Array.from({ length: pos.length / 3 }, (_, i) => i)
+              : read(prim.indices, 1, false),
+          name = String(doc.materials?.[prim.material]?.name ?? ''),
+          found = SUBSTRATE_WORDS.find(([re]) => re.test(name))?.[1] ?? '';
+        let group = groups.get(found);
+        if (!group) groups.set(found, (group = { positions: [], normals: [], indices: [] }));
+        const base = positions.length / 3,
+          local = group.positions.length / 3;
+        for (let i = 0; i < pos.length; i += 3) {
+          const [x, y, z] = [pos[i], pos[i + 1], pos[i + 2]],
+            [a, b, c] = [nrm[i], nrm[i + 1], nrm[i + 2]];
+          const n = [
+              (c00 * a + c01 * b + c02 * c) / det,
+              (c10 * a + c11 * b + c12 * c) / det,
+              (c20 * a + c21 * b + c22 * c) / det,
+            ], // float division: inverse transpose
+            l = Math.hypot(n[0], n[1], n[2]) || 1;
+          for (const g of [positions, group.positions])
+            g.push(
+              m[0] * x + m[4] * y + m[8] * z + m[12],
+              m[1] * x + m[5] * y + m[9] * z + m[13],
+              m[2] * x + m[6] * y + m[10] * z + m[14],
+            );
+          for (const g of [normals, group.normals]) g.push(n[0] / l, n[1] / l, n[2] / l);
+        }
+        for (let t = 0; t < idx.length; t += 3) {
+          const tri = det < 0 ? [idx[t], idx[t + 2], idx[t + 1]] : [idx[t], idx[t + 1], idx[t + 2]];
+          for (const i of tri) indices.push(i + base), group.indices.push(i + local);
+        }
+        if (level === 0 && found) weight.set(found, (weight.get(found) ?? 0) + idx.length / 3);
       }
-      for (const i of idx) indices.push(i + base), group.indices.push(i + local);
-      if (level === 0 && found) weight.set(found, (weight.get(found) ?? 0) + idx.length / 3);
+      if (level === 0 && obj(node.extras)) {
+        const tags = Object.entries(node.extras).filter(([k]) => k.startsWith('margo:'));
+        if (tags.length) intent = { ...Object.fromEntries(tags), ...intent } as typeof intent;
+      }
     }
-    if (!indices.length) bad(`${node.name} has no triangles`);
+    if (!indices.length) bad(`${found[0][0].name} has no triangles`);
     levels.push({ positions, normals, indices });
-    if (level === 0 && obj(node.extras)) {
-      const tags = Object.entries(node.extras).filter(([k]) => k.startsWith('margo:'));
-      if (tags.length) intent = Object.fromEntries(tags) as typeof intent;
-    }
   }
   const ranked = [...weight].sort((a, b) => b[1] - a[1]).map(([s]) => s),
     given = options.substrate ?? (p.substrate as WearSubstrate | undefined);
@@ -531,26 +587,25 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
   // Several substrates by name and none given: each wears as its own (names that name none go with the main one).
   let materials: PartMaterial[] | undefined;
   if (!given && ranked.length > 1) {
+    // Appends by loop: a spread of a whole truck's arrays overflows the call stack.
+    const append = (into: Group, g: Group) => {
+      const base = into.positions.length / 3;
+      for (const v of g.positions) into.positions.push(v);
+      for (const v of g.normals) into.normals.push(v);
+      for (const i of g.indices) into.indices.push(i + base);
+    };
     const pick = (groups: Map<WearSubstrate | '', Group>, s: WearSubstrate): KitGeometry => {
       const own = [groups.get(s), ...(s === substrate ? [groups.get('')] : [])].filter((g): g is Group => !!g),
         out: Group = { positions: [], normals: [], indices: [] };
-      for (const g of own) {
-        const base = out.positions.length / 3;
-        out.positions.push(...g.positions),
-          out.normals.push(...g.normals),
-          out.indices.push(...g.indices.map((i) => i + base));
-      }
+      for (const g of own) append(out, g);
       return out;
     };
     // A level's substrate that LOD0 does not have goes with the main one.
     for (const groups of grouped.slice(1))
       for (const [s, g] of [...groups])
         if (s && !ranked.includes(s)) {
-          const into = groups.get('') ?? { positions: [], normals: [], indices: [] },
-            base = into.positions.length / 3;
-          into.positions.push(...g.positions),
-            into.normals.push(...g.normals),
-            into.indices.push(...g.indices.map((i) => i + base));
+          const into = groups.get('') ?? { positions: [], normals: [], indices: [] };
+          append(into, g);
           groups.set('', into), groups.delete(s);
         }
     materials = ranked.map((s) => ({

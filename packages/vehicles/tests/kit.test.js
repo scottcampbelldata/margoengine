@@ -344,3 +344,32 @@ test('parsePart checks a part split by material, and a material with no livery r
     [0.91, 0.78, 0.42],
   );
 });
+
+// Review V7 (from-dev 2026-12-06) and the Codex parts: libraryPart read only the first `_lod<n>` node, so a truck's
+// frame lost its wheelsets (arch_bar_truck_front_axle_lod0 came first), parents' transforms were ignored and a mirrored
+// node came in inside out.
+test('libraryPart merges every LOD node with its parents and mirrors without turning inside out', () => {
+  const plate = merge(box([-0.1, -0.1, 0], [0.1, 0.1, 0.02]));
+  const level = (n) => [
+    { name: `grab_iron_lod${n}`, primitives: [{ geometry: plate, material: { name: 'forge', color: [0.2, 0.2, 0.2, 1], roughness: 0.7, metalness: 0.5 } }] },
+    {
+      name: `rig_${n}`,
+      translation: [1, 0, 0],
+      children: [{ name: `grab_iron_axle_lod${n}`, scale: [-1, 1, 1], primitives: [{ geometry: plate, material: { name: 'forge', color: [0.2, 0.2, 0.2, 1], roughness: 0.7, metalness: 0.5 } }] }],
+    },
+  ];
+  const part = libraryPart(codexJson, exportGLB({ nodes: [0, 1, 2, 3].flatMap(level) }));
+  const g = part.lods[0];
+  assert.equal(g.indices.length / 3, 2 * 12, 'both nodes of the level');
+  const xs = [];
+  for (let i = 0; i < g.positions.length; i += 3) xs.push(g.positions[i]);
+  assert.ok(Math.max(...xs) > 1.05, 'the child sits 1 m along, under its parent');
+  // Every triangle's winding agrees with its normal: none inside out.
+  for (let t = 0; t < g.indices.length; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => g.indices[t + k] * 3);
+    const e1 = [0, 1, 2].map((k) => g.positions[b + k] - g.positions[a + k]),
+      e2 = [0, 1, 2].map((k) => g.positions[c + k] - g.positions[a + k]);
+    const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    assert.ok(n[0] * g.normals[a] + n[1] * g.normals[a + 1] + n[2] * g.normals[a + 2] > 0, `triangle ${t / 3} faces its normal`);
+  }
+});

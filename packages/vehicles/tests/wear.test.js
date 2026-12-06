@@ -204,3 +204,13 @@ test('refineForWear grows a long strip with its length, keeps every edge in boun
     if (!rim(e)) assert.ok(edges.has(`${b}>${a}`), `interior edge ${e} has its twin (no T-junction)`);
   }
 });
+
+// Review V5 (from-dev 2026-12-06): a NaN coordinate never gets an edge under the limit, so halving never ended.
+test('refineForWear refuses a non-finite position instead of halving forever', () => {
+  const g = box([0, 0, 0], [1, 1, 1]);
+  const positions = [...g.positions];
+  positions[4] = NaN;
+  assert.throws(() => refineForWear({ ...g, positions }, 0.1), /position 1 is not finite/);
+  positions[4] = Infinity;
+  assert.throws(() => refineForWear({ ...g, positions }, 0.1), /not finite/);
+});

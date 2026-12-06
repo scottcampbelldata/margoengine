@@ -114,3 +114,24 @@ test('an asset without wear data is refused, and inputs it cannot check exit 2',
   assert.equal(run(folder), 1, 'findings');
   assert.equal(run(good), 0, 'a passing fleet');
 });
+
+// Review V1, V2, V3 (from-dev 2026-12-06): NaN masks passed every check, assets two folders down were never read,
+// and a LOD0 primitive without COLOR_0 was dropped, so each let an asset through unchecked.
+test('NaN masks, a primitive without masks and assets at any depth are all caught', async () => {
+  const nan = write(join(work, 'nan', 'nan-car'), planted(a, 'nan-car', () => NaN));
+  assert.deepEqual(codes(await checkTooClean([nan])), ['wear-invalid']);
+  const deep = join(work, 'library');
+  write(join(deep, 'rail', 'cars', 'deep-car'), planted(a, 'deep-car', () => 0));
+  const found = await checkTooClean([deep]);
+  assert.equal(found.checked, 1, 'the asset three folders down is checked');
+  assert.deepEqual(codes(found), ['wear-clean']);
+  const stray = join(work, 'stray');
+  write(join(stray, 'loose'), { 'loose.glb': a.glb });
+  write(join(stray, 'kept', a.id), a.files);
+  const r = await checkTooClean([stray]);
+  assert.match(r.unchecked[0]?.reason ?? '', /\.glb files with no asset\.json/);
+  const { wearFindings } = await import('@margoengine/vehicles/wear');
+  const record = JSON.parse(a.files['asset.json']).imperfections;
+  const masks = lod0Masks(splitGlb(a.glb));
+  assert.deepEqual(wearFindings([{ id: 'part-bare', record, masks: [...masks, new Float32Array(0)] }]).map((f) => f.code), ['wear-missing']);
+});

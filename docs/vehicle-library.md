@@ -201,7 +201,7 @@ YouTube environment artists: their quality, not their style, stopping at diminis
   streaked down below eaves and sills. Its sources are the Car-Builder's Dictionaries (1879, 1895), the Master Car and
   Locomotive Painters' Association proceedings and Dudley's 1897 PRR paint papers (archive.org); its paper DOIs were
   checked against Crossref on 2026-12-06 and one of ours was wrong (Dorsey 1996 is 10.1145/237170.237280).
-- **Gate**: `node tools/too-clean.mjs <library folder>` exits 0, 1 (wear-missing, wear-clean, wear-uniform,
+- **Gate**: `node tools/too-clean.mjs <library folder>` (asset folders at any depth) exits 0, 1 (wear-missing, wear-invalid, wear-clean, wear-uniform,
   wear-identical, wear-stale) or 2 (could not check). Tests plant a clean asset, an identical pair, an over-grimed asset
   and one with no wear data, and each is refused.
 - **Not modelled yet**: varnish crazing and alligatoring (a scan job, not a mask), cast-iron brake-shoe dust on trucks

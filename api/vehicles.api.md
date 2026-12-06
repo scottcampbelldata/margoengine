@@ -238,7 +238,7 @@ export interface WearFinding {
     readonly message: string;
 }
 
-export type WearFindingCode = 'wear-missing' | 'wear-clean' | 'wear-uniform' | 'wear-identical' | 'wear-stale';
+export type WearFindingCode = 'wear-missing' | 'wear-invalid' | 'wear-clean' | 'wear-uniform' | 'wear-identical' | 'wear-stale';
 
 export interface WearGateInput {
     readonly id: string;

@@ -4,10 +4,11 @@
 // LOD0 meshes in its glTF parts, and runs the engine's own rule (`@margoengine/vehicles/wear` `wearFindings`) over the
 // whole set, so identical instances across a consist or fleet are caught too.
 //
-//   node tools/too-clean.mjs <asset folder | folder of asset folders>...
+//   node tools/too-clean.mjs <asset folder | folder holding asset folders at any depth>...
 //
-// Exit 0: every asset passes. Exit 1: findings (each printed with its code). Exit 2: an input could not be checked
-// (missing, unreadable, no asset.json, a part that is not a .glb, or no asset at all); a gate that cannot check never
+// Exit 0: every asset passes. Exit 1: findings (each printed with its code: wear-missing, wear-invalid, wear-clean,
+// wear-uniform, wear-identical, wear-stale). Exit 2: an input could not be checked (missing, unreadable, no
+// asset.json, a .glb with no asset.json, a part that is not a .glb, or no asset at all); a gate that cannot check never
 // passes.
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -73,24 +74,24 @@ export function lod0Masks({ json, bin }) {
   return out;
 }
 
+/**
+ * Every asset folder (one holding asset.json) at or under `input`, at any depth. A folder holding a .glb but no
+ * asset.json makes the input unchecked: a library asset is never skipped for want of its manifest.
+ */
 async function assetFolders(input) {
   if (!(await stat(input)).isDirectory()) throw new TypeError('is not a folder');
-  try {
-    await stat(join(input, 'asset.json'));
-    return [input];
-  } catch {
-    const found = [];
-    for (const entry of await readdir(input, { withFileTypes: true }))
-      if (entry.isDirectory())
-        try {
-          await stat(join(input, entry.name, 'asset.json'));
-          found.push(join(input, entry.name));
-        } catch {
-          // not an asset folder
-        }
-    if (!found.length) throw new TypeError('holds no asset.json and no asset folders');
-    return found;
-  }
+  const found = [],
+    strays = [];
+  const walk = async (dir) => {
+    const entries = await readdir(dir, { withFileTypes: true });
+    if (entries.some((e) => e.isFile() && e.name === 'asset.json')) return void found.push(dir);
+    if (entries.some((e) => e.isFile() && /.glb$/i.test(e.name))) strays.push(dir);
+    for (const e of entries) if (e.isDirectory()) await walk(join(dir, e.name));
+  };
+  await walk(input);
+  if (strays.length) throw new TypeError(`holds .glb files with no asset.json in ${strays.join(', ')}; give each asset its manifest`);
+  if (!found.length) throw new TypeError('holds no asset.json and no asset folders');
+  return found;
 }
 
 /**
@@ -118,7 +119,7 @@ export async function checkTooClean(inputs) {
             throw new TypeError(`part ${part} is not a .glb; the gate reads wear masks from glTF binaries`);
           masks.push(...lod0Masks(splitGlb(new Uint8Array(await readFile(part)))));
         }
-        assets.push({ id: manifest.id, record: raw.imperfections, masks: masks.filter((m) => m.length) });
+        assets.push({ id: manifest.id, record: raw.imperfections, masks });
       } catch (error) {
         unchecked.push({ input: folder, reason: error?.message ?? String(error) });
       }

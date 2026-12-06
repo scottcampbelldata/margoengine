@@ -338,6 +338,12 @@ export function refineForWear(
 ): { positions: Float32Array; normals: Float32Array; uvs?: Float32Array; indices: Uint32Array } {
   if (!(maxEdge > 0 && Number.isFinite(maxEdge)))
     throw new RangeError('refineForWear maxEdge must be above 0; pass metres');
+  // A NaN or infinite coordinate never gets an edge under the limit, so halving would never end.
+  for (let i = 0; i < mesh.positions.length; i++)
+    if (!Number.isFinite(mesh.positions[i]))
+      throw new RangeError(
+        `refineForWear position ${Math.floor(i / 3)} is not finite; fix the geometry before weathering it`,
+      );
   const U = mesh.uvs,
     pos = Array.from(mesh.positions),
     nor = Array.from(mesh.normals),
@@ -853,7 +859,13 @@ export function wearLayers<T>(
 }
 
 /** Why an asset fails the "too clean" gate. */
-export type WearFindingCode = 'wear-missing' | 'wear-clean' | 'wear-uniform' | 'wear-identical' | 'wear-stale';
+export type WearFindingCode =
+  | 'wear-missing'
+  | 'wear-invalid'
+  | 'wear-clean'
+  | 'wear-uniform'
+  | 'wear-identical'
+  | 'wear-stale';
 /** One finding of {@link wearFindings}. */
 export interface WearFinding {
   readonly code: WearFindingCode;
@@ -888,6 +900,22 @@ export function wearFindings(assets: readonly WearGateInput[]): WearFinding[] {
     }
     if (!vertices) {
       add('wear-missing', a.id, 'has no wear masks (COLOR_0) in its file; export the masks with the geometry');
+      continue;
+    }
+    // Less-than against NaN is never true, so a NaN or out-of-range mask would pass every check below.
+    const bad = (a.masks as readonly ArrayLike<number>[]).some((m) =>
+      Array.prototype.some.call(m, (x: number) => !(x >= 0 && x <= 1)),
+    );
+    if (bad) {
+      add(
+        'wear-invalid',
+        a.id,
+        'has wear masks that are not numbers from 0 to 1 (NaN, infinite or out of range); re-export the masks',
+      );
+      continue;
+    }
+    if ((a.masks as readonly ArrayLike<number>[]).some((m) => m.length < 4)) {
+      add('wear-missing', a.id, 'has a LOD0 primitive without wear masks (COLOR_0); export the masks with every piece');
       continue;
     }
     const stats = measureWear(a.masks as readonly ArrayLike<number>[]);
