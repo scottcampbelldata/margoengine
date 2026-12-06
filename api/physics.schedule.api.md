@@ -313,6 +313,26 @@ export interface ShipCondition {
             readonly mode: string;
         }[];
     } | null;
+    readonly pieces?: readonly {
+        readonly from: number;
+        readonly to: number;
+        readonly position: readonly [number, number, number];
+        readonly rotation: readonly [number, number, number, number];
+        readonly mass: number;
+        readonly list: number;
+        readonly trim: number;
+        readonly freeboard: number;
+        readonly reserve: number;
+        readonly sunk: boolean;
+        readonly compartments: readonly ShipCompartmentState[];
+        readonly girder: {
+            readonly utilisation: number;
+            readonly edge: number;
+            readonly x: number;
+            readonly moment: number;
+            readonly shear: number;
+        } | null;
+    }[];
 }
 
 export interface ShipRideSource {

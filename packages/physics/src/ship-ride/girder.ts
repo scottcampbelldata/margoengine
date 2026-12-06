@@ -19,6 +19,7 @@ import {
   type WeightItem,
 } from '../hull-girder/loads.js';
 import type { HullSection } from '../hull-girder/section.js';
+import type { HullMesh } from '../seakeeping/wetted.js';
 import {
   HullGirderSolver,
   hullGirderCapacity,
@@ -106,10 +107,16 @@ export function displacementWeight(offsets: HullOffsets, edges: ArrayLike<number
   return shares.map((v, k) => ({ mass: (mass * v) / total, from: edges[k]!, to: edges[k + 1]!, y }));
 }
 
-/** One ship's girder as the ride runs it. */
+/** One ship's girder (or one piece's, once she has broken) as the ride runs it. */
 export interface RideGirderRun {
   readonly solver: HullGirderSolver;
   readonly edges: Float64Array;
+  /** The whole ship's index of this girder's first edge (0 for the whole; a piece's girder runs on her own stations). */
+  readonly offset: number;
+  /** Her capacity, weight items and balance, which her pieces' girders take their shares of. */
+  readonly capacity: HullGirderCapacity;
+  readonly weight: readonly WeightItem[];
+  readonly balance: 'mass' | 'none';
   params(ship: GirderShip): HullGirderParams;
   /** After each world step: her motion for the next step's d'Alembert loads. */
   track(rotation: readonly number[], velocity: readonly number[], spin: readonly number[], h: number): void;
@@ -166,12 +173,61 @@ export function rideGirder(index: number, girder: RideGirder, offsets: HullOffse
     throw girderError(`ship ${index}: her weight items sum to ${sum} kg, not her mass of ${mass} kg.`);
   const balance = girder.balance ?? 'mass';
   if (balance !== 'mass' && balance !== 'none') throw girderError(`ship ${index}: balance is 'mass' or 'none'.`);
-  const solver = new HullGirderSolver({ id: `ride-girder-${index}` });
+  return girderRun(
+    `ride-girder-${index}`,
+    capacity,
+    edges,
+    strips,
+    weight,
+    balance,
+    0,
+    JSON.stringify({
+      // Revision 2: with a girder her centre of gravity and inertia are her weight items' (so her pieces make her up).
+      revision: 2,
+      capacity: girder.capacity ?? { section: girder.section, directions: girder.directions ?? 24, steps: girder.steps ?? 100 },
+      stations,
+      weight: girder.weight ?? 'displacement',
+      balance,
+    }),
+  );
+}
+
+/**
+ * A piece's girder once she has broken: her capacity on the piece's own stations (`edges`, a run of hers from `offset`),
+ * loaded by the piece's weight items, the sea on its hull and its floodwater, from the piece's own motion.
+ */
+export function pieceGirder(
+  id: string,
+  capacity: HullGirderCapacity,
+  edges: Float64Array,
+  mesh: HullMesh,
+  weight: readonly WeightItem[],
+  balance: 'mass' | 'none',
+  offset: number,
+): RideGirderRun {
+  return girderRun(id, capacity, edges, hullStrips(mesh, edges), weight, balance, offset, '');
+}
+
+function girderRun(
+  id: string,
+  capacity: HullGirderCapacity,
+  edges: Float64Array,
+  strips: ReturnType<typeof hullStrips>,
+  weight: readonly WeightItem[],
+  balance: 'mass' | 'none',
+  offset: number,
+  key: string,
+): RideGirderRun {
+  const solver = new HullGirderSolver({ id });
   let motion: BodyMotion = { acceleration: [0, 0, 0], angularVelocity: [0, 0, 0], angularAcceleration: [0, 0, 0] },
     last: { v: number[]; w: number[] } | null = null;
   return {
     solver,
     edges,
+    offset,
+    capacity,
+    weight,
+    balance,
     params: (ship) => ({
       edges,
       capacities: [capacity],
@@ -210,18 +266,13 @@ export function rideGirder(index: number, girder: RideGirder, offsets: HullOffse
       const at = solver.read(edge);
       return {
         utilisation,
-        edge,
+        edge: edge + offset,
         x: edges[edge]!,
         moment: at.vertical,
         shear: at.shearVertical,
-        broken: breaks.map((b: HullGirderBreak) => ({ edge: b.edge, x: b.x, time: start + b.time, mode: b.mode })),
+        broken: breaks.map((b: HullGirderBreak) => ({ edge: b.edge + offset, x: b.x, time: start + b.time, mode: b.mode })),
       };
     },
-    key: JSON.stringify({
-      capacity: girder.capacity ?? { section: girder.section, directions: girder.directions ?? 24, steps: girder.steps ?? 100 },
-      stations,
-      weight: girder.weight ?? 'displacement',
-      balance,
-    }),
+    key,
   };
 }

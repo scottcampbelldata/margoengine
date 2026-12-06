@@ -88,6 +88,34 @@ export interface RideCondition {
   readonly compartments: readonly RideCompartmentState[];
   /** Her hull girder's state (with a `girder`), or null. */
   readonly girder: RideGirderState | null;
+  /**
+   * Her pieces once her girder has broken (empty while she is whole), stern first. Her own fields then read all of
+   * them: `list` and `trim` are her stern piece's, `freeboard` the lowest and `reserve` the highest of theirs (`sunk`
+   * once every piece is under), each compartment's water, air and cargo summed over the pieces holding a part of it.
+   */
+  readonly pieces: readonly RidePiece[];
+}
+
+/** One piece of a broken ship, from its own body. */
+export interface RidePiece {
+  /** Its x range along her, body frame, m: her model drawn cut to it at the piece's pose is the piece. */
+  readonly from: number;
+  readonly to: number;
+  /** Its body's origin (world, m) and rotation (x, y, z, w), in her body frame: `modelPose` of it places her model. */
+  readonly position: Vec3;
+  readonly rotation: readonly [number, number, number, number];
+  /** Its mass, kg, with its cargo aboard. */
+  readonly mass: number;
+  /** Its list, trim, lowest deck edge and highest point over the sea, as her own condition reads them. */
+  readonly list: number;
+  readonly trim: number;
+  readonly freeboard: number;
+  readonly reserve: number;
+  readonly sunk: boolean;
+  /** The compartments it holds (each a part of hers where the break cut it), by her compartment names. */
+  readonly compartments: readonly RideCompartmentState[];
+  /** Its own girder's most used section (her station numbering), or null when it has too few stations to check. */
+  readonly girder: Omit<RideGirderState, 'broken'> | null;
 }
 
 const floodError = (message: string): RangeError => new RangeError(message);
@@ -215,7 +243,12 @@ export function rideFlood(
 
 /** The deck-edge and top vertices of a hull mesh (body frame): its highest vertices, and all of them for its top. */
 export function hullTops(offsets: HullOffsets): { readonly edge: Float64Array; readonly all: Float64Array } {
-  const v = offsets.mesh.vertices;
+  return meshTops(offsets.mesh);
+}
+
+/** The deck-edge and top vertices of a closed mesh (body frame), as {@link hullTops} takes them. */
+export function meshTops(mesh: { readonly vertices: ArrayLike<number> }): { readonly edge: Float64Array; readonly all: Float64Array } {
+  const v = mesh.vertices;
   let top = -Infinity;
   for (let i = 1; i < v.length; i += 3) top = Math.max(top, v[i]!);
   const edge: number[] = [];

@@ -80,9 +80,26 @@ export interface Hydrostatics {
     readonly longitudinalRadius: number;
 }
 
+export interface MassModel {
+    readonly items: readonly WeightItem[];
+    readonly points: readonly PointMass[];
+    readonly roll: number;
+}
+
+export interface MassProperties {
+    readonly mass: number;
+    readonly centre: [number, number, number];
+    readonly tensor: number[];
+}
+
 export const POSE_BAKE_VERSION = 1;
 
 export const POSE_WORDS = 7;
+
+export interface PointMass {
+    readonly mass: number;
+    readonly at: Vec3;
+}
 
 export interface PoseBakeData {
     readonly version: number;
@@ -142,6 +159,7 @@ export interface RideCondition {
     readonly sunk: boolean;
     readonly compartments: readonly RideCompartmentState[];
     readonly girder: RideGirderState | null;
+    readonly pieces: readonly RidePiece[];
 }
 
 export interface RideDamage {
@@ -174,6 +192,10 @@ export interface RideGirder {
 export interface RideGirderRun {
     readonly solver: HullGirderSolver;
     readonly edges: Float64Array;
+    readonly offset: number;
+    readonly capacity: HullGirderCapacity;
+    readonly weight: readonly WeightItem[];
+    readonly balance: 'mass' | 'none';
     params(ship: GirderShip): HullGirderParams;
     track(rotation: readonly number[], velocity: readonly number[], spin: readonly number[], h: number): void;
     state(start: number): RideGirderState;
@@ -249,6 +271,21 @@ export interface RideOpening {
     readonly girder?: boolean;
 }
 
+export interface RidePiece {
+    readonly from: number;
+    readonly to: number;
+    readonly position: Vec3;
+    readonly rotation: readonly [number, number, number, number];
+    readonly mass: number;
+    readonly list: number;
+    readonly trim: number;
+    readonly freeboard: number;
+    readonly reserve: number;
+    readonly sunk: boolean;
+    readonly compartments: readonly RideCompartmentState[];
+    readonly girder: Omit<RideGirderState, 'broken'> | null;
+}
+
 export interface RideSchedule {
     speed(time: number): number;
     key(): string;
@@ -285,14 +322,20 @@ export interface RideShipOptions extends HullReadOptions {
     readonly girder?: RideGirder;
 }
 
+export interface RideSplit {
+    readonly time: number;
+    readonly x: number;
+    readonly ledger: HullSplitLedger;
+}
+
 export class ShipRide {
     readonly world: PhysicsWorld;
-    readonly hulls: HullSolver;
     readonly ships: ShipSolver;
     readonly sea: RideSea;
     readonly solverSea: RideSea;
     readonly start: number;
     readonly seaOffset: number;
+    get hulls(): HullSolver;
     private constructor();
     static create(options: ShipRideOptions): Promise<ShipRide>;
     get count(): number;
@@ -305,6 +348,12 @@ export class ShipRide {
         centre: Vec3;
         metacentricHeight: number;
     };
+    pieces(i: number): readonly {
+        readonly body: PhysicsBody;
+        readonly from: number;
+        readonly to: number;
+    }[];
+    splits(i: number): readonly RideSplit[];
     advance(t: number): this;
     condition(i: number): RideCondition;
     pose(i: number): RideHull;
@@ -371,6 +420,15 @@ export function manoeuvringFor(particulars: {
     centre: number;
 }): ManoeuvringModel;
 
+export function massProperties(model: MassModel): MassProperties;
+
+export function meshTops(mesh: {
+    readonly vertices: ArrayLike<number>;
+}): {
+    readonly edge: Float64Array;
+    readonly all: Float64Array;
+};
+
 export function offsetMesh(offsets: {
     x: Float64Array;
     y: Float64Array;
@@ -380,9 +438,16 @@ export function offsetMesh(offsets: {
     indices: Uint32Array;
 };
 
+export function pieceGirder(id: string, capacity: HullGirderCapacity, edges: Float64Array, mesh: HullMesh, weight: readonly WeightItem[], balance: 'mass' | 'none', offset: number): RideGirderRun;
+
 export function poseBake(bake: Omit<PoseBakeData, 'version'> & {
     version?: number;
 }): PoseBakeData;
+
+export function principalAxes(tensor: readonly number[]): {
+    moments: [number, number, number];
+    frame: [number, number, number, number];
+};
 
 export function readHull(model: RideModel, options: HullReadOptions): HullOffsets;
 
@@ -1347,6 +1412,15 @@ interface HullSource {
 }
 
 type HullSourceKind = 'measured' | 'stated' | 'derived' | 'proxy';
+
+interface HullSplitLedger {
+    readonly mass: readonly [number, number];
+    readonly water: readonly [number, number];
+    readonly air: readonly [number, number];
+    readonly cargo: readonly [number, number];
+    readonly momentum: readonly [Vec3, Vec3];
+    readonly angularMomentum: readonly [Vec3, Vec3];
+}
 
 interface HullStiffener {
     readonly kind?: 'flat' | 'angle' | 'tee';

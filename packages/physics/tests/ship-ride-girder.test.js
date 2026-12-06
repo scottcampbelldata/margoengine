@@ -3,7 +3,7 @@
 // with no list or trim. Her weight (spread as her displacement), the sea's pressure on each strip and the floodwater load
 // her girder each step: in still water before the damage her midship carries almost nothing, then the sagging moment
 // grows with the water until her midship section reaches its ultimate strength (Smith's method, IACS UR S11A Annex 3)
-// and breaks there in bending, once. The crack bound to her girder then opens, and the duct under the hold floods
+// and breaks there in bending. The crack bound to her girder then opens, and the duct under the hold floods
 // through it. Nothing is given by hand.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -56,7 +56,7 @@ const ride = (ship = {}) =>
     ],
   });
 
-test('a flooded hold sags her girder until her midship breaks in bending, once, and the crack bound to it opens', async () => {
+test('a flooded hold sags her girder until her midship breaks in bending, and the crack bound to it opens', async () => {
   const r = await ride(),
     state = shipState(r);
   const still = state.state(1.9).ship.girder;
@@ -68,16 +68,21 @@ test('a flooded hold sags her girder until her midship breaks in bending, once, 
     const c = state.state(t).ship,
       g = c.girder;
     assert.deepEqual(c, r.condition(0), "shipState carries the ride's condition");
-    assert.ok(Math.abs(c.list) < 0.05 && Math.abs(c.trim) < 0.05, `she floods evenly: list ${c.list}, trim ${c.trim}`);
     if (!broke && g.broken.length) {
       broke = g.broken[0];
       dryAtBreak = c.compartments[1].water;
       continue;
     }
     if (broke) {
-      assert.equal(g.broken.length, 1, 'one break: past it the whole is not loaded as one girder');
+      // Past it she is in pieces, each girder loaded from its own piece's motion: the first break stays as it was, and a
+      // piece's own break (this weak plating breaks the flooded halves again) comes later, at another station.
+      assert.ok(c.pieces.length >= 2, `she is in pieces: ${c.pieces.length}`);
+      assert.deepEqual(g.broken[0], broke);
+      for (const b of g.broken.slice(1)) assert.ok(b.time > broke.time && b.edge !== broke.edge, `a piece's own break: ${JSON.stringify(b)}`);
       continue;
     }
+    assert.ok(Math.abs(c.list) < 0.05 && Math.abs(c.trim) < 0.05, `she floods evenly: list ${c.list}, trim ${c.trim}`);
+    assert.deepEqual(c.pieces, [], 'whole until she breaks');
     // Sagging once the water outweighs the still-water residue (her weight is spread by displacement station by station).
     if (g.utilisation > 0.1) assert.ok(g.moment < 0, `sagging: ${g.moment} N m at ${t} s`);
     assert.ok(g.utilisation >= last - 1e-9 || t < 6, `the moment grows with the water: ${g.utilisation} after ${last} at ${t} s`);

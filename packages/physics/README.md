@@ -8161,11 +8161,66 @@ making one takes seconds: KB-GIRDER-CAPACITYTIME1) runs a `HullGirderSolver` on 
 mass spread as her displacement, or the loading manual's `weight` items), the sea's pressure on each strip and her
 floodwater load it, balanced by her mass, and `condition(i).girder` reads its most used section (`utilisation`, 1
 breaks it, `edge`, `x`, `moment` hogging positive, `shear`) and every break (`broken`: edge, x, film time, mode). An
-opening with `girder: true` opens when the station nearest it breaks. Past her first break the whole is not loaded as
-one girder, since a broken hull's loads come from each part's own motion: one break is reported until the ride splits
-her into pieces (`splitHull`, the next piece). `tests/ship-ride-girder.test.js`: a 100 m barge of 8 mm plate floods a
-midship hold evenly, sags, and breaks once at midship in bending after about 31 s; the crack bound to it then floods the
-duct below, which stays dry until the break.
+opening with `girder: true` opens when the station nearest it breaks. With a girder her centre of gravity and inertia
+are her weight items' (her roll radius each item's own spread), so `gyration.pitch` and `yaw` are refused with it.
+`tests/ship-ride-girder.test.js`: a 100 m barge of 8 mm plate floods a midship hold evenly, sags, and breaks at midship
+in bending after about 31 s; the crack bound to it then floods the duct below, which stays dry until the break.
+
+When her girder breaks the ride splits her there (`splitHull`), so a broken hull's loads come from each part's own
+motion. Her hull, her weight items and every space the break cuts are cut by the plane of the broken station (the
+decomposition's cut and cap): a cut space's water parts by the volume under its level on each side (water stands level
+across gravity, Ruponen 2007), its air by the free space left and its cargo by volume, and each part's torn end opens
+to the sea. Each piece starts as the whole's rigid part at that instant (Goldstein, Poole and Safko 2002, ch. 5): its
+mass, centre and principal inertia (Jacobi rotations, Golub and Van Loan, *Matrix Computations*, 4th ed., 2013,
+section 8.5) are its weight items', so mass, water, air, cargo, momentum and angular momentum balance
+(`ride.splits(i)`: time, x and the ledger). The stern piece keeps her body, so her propeller and rudder stay with it;
+every piece gets its own girder on its own stations, loaded by its weight, the sea on its hull and its floodwater, and
+breaks again where that girder fails (a hull past its ultimate strength parts at that section: Paik and Thayamballi,
+*Ultimate Limit State Design of Steel-Plated Structures*, Wiley, 2003, ch. 8). `condition(i).pieces` (and
+`shipState`'s `ship.pieces`) gives each piece stern first: its x range along her, its body's pose, mass, list, trim,
+freeboard, reserve, sunk, compartments and girder. A piece's body keeps her body frame, so
+`ride.modelPose(i, piece.position, piece.rotation)` places her model for it, drawn cut to `from`..`to`. Her own fields
+then read all the pieces: list and trim are the stern piece's, `freeboard` the lowest, `reserve` the highest (sunk
+once every piece is under) and each compartment sums its parts. `ride.pieces(i)` gives the pieces' bodies. A ride bake
+does not keep pieces yet and refuses a ship that breaks inside it (KB-RIDE-PIECEBAKE1).
+
+```ts
+import {Physics} from 'margoengine/physics';
+import {SpectralSea} from 'margoengine/physics/sea';
+import {ShipRide} from 'margoengine/physics/ship-ride';
+await Physics.load();
+const box = (a: number[], b: number[]) => ({
+  vertices: [a[0], a[1], a[2], b[0], a[1], a[2], b[0], b[1], a[2], a[0], b[1], a[2], a[0], a[1], b[2], b[0], a[1], b[2], b[0], b[1], b[2], a[0], b[1], b[2]],
+  indices: [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5],
+});
+const sea = new SpectralSea({waves: {frequencies: Float64Array.of(0.03), directions: Float64Array.of(0), energy: Float64Array.of(0), depth: Infinity, density: 1025}});
+// A 100 m barge of unstiffened 8 mm plate, holed on both sides of a midship hold at 2 s: it sags until midship breaks.
+const corners = [[5, 0], [-5, 0], [-5, 6], [5, 6]];
+const section = {frameSpacing: 0.9, panels: corners.map((start, i) => ({name: `side ${i}`, start, end: corners[(i + 1) % 4], thickness: 0.008, source: {kind: 'stated' as const, note: 'a made-up barge'}}))};
+const ride = await ShipRide.create({
+  physics: new Physics(null, {fixedTimestep: 1 / 60}),
+  sea,
+  hullSolver: {slamming: false, greenWater: false},
+  ships: [{
+    model: [box([-50, -4, -5], [50, 2, 5])], draft: 4, depth: 6, heading: 90, speed: 0, position: [0, 0], metacentricHeight: 1,
+    girder: {section, directions: 8, steps: 20},
+    compartments: [{name: 'hold', mesh: box([-15, -2.9, -4.8], [15, 1.9, 4.8])}],
+    openings: [
+      {from: 'hold', to: 'outside', centre: [0, -2.5, -4.8], normal: [0, 0, -1], width: 2, height: 0.8, opens: 2},
+      {from: 'hold', to: 'outside', centre: [0, -2.5, 4.8], normal: [0, 0, 1], width: 2, height: 0.8, opens: 2},
+      {from: 'hold', to: 'outside', centre: [5, 1.9, 0], normal: [0, 1, 0], width: 1, height: 1},
+    ],
+  }],
+});
+ride.advance(33);
+const [split] = ride.splits(0), [stern, bow] = ride.condition(0).pieces;
+console.log(split.x, Math.abs(split.ledger.water[1] - split.ledger.water[0]) < 1e-9); // 0 true: broken at midship, water kept
+console.log(stern.to, bow.from, stern.compartments[0].name); // 0 0 hold: each half holds its part of the hold
+```
+
+`tests/ship-ride-split.test.js`: a 100 m barge of 12 mm plate breaks at midship after about 63 s into two equal halves
+whose ledger balances to 1e-6; each half floats on its own body, and once a breach in its own end tank opens it sinks on
+its own, the wider-holed aft half first.
 
 `tests/ship-ride-flooding.test.js` runs that barge to the end: she lists 5 degrees within 15 s, her deck edge goes under,
 and with more water in her than her 1,200 m^3 of reserve buoyancy she goes wholly under within 90 s, the hold only

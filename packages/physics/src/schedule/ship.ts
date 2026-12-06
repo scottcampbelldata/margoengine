@@ -50,6 +50,25 @@ export interface ShipCondition {
     readonly shear: number;
     readonly broken: readonly { readonly edge: number; readonly x: number; readonly time: number; readonly mode: string }[];
   } | null;
+  /**
+   * Her pieces once her girder has broken (empty while she is whole), stern first: each piece's x range along her, its
+   * body's pose (her body frame, so her model drawn cut to that range at it is the piece), mass, list, trim, freeboard,
+   * reserve, sunk, compartments and own girder. Picture, sound and effects of a broken ship read them.
+   */
+  readonly pieces?: readonly {
+    readonly from: number;
+    readonly to: number;
+    readonly position: readonly [number, number, number];
+    readonly rotation: readonly [number, number, number, number];
+    readonly mass: number;
+    readonly list: number;
+    readonly trim: number;
+    readonly freeboard: number;
+    readonly reserve: number;
+    readonly sunk: boolean;
+    readonly compartments: readonly ShipCompartmentState[];
+    readonly girder: { readonly utilisation: number; readonly edge: number; readonly x: number; readonly moment: number; readonly shear: number } | null;
+  }[];
 }
 
 /** A ship's {@link VehicleState} with her condition (`ship`; null when her ride gives none). */

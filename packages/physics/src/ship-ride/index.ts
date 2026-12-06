@@ -32,13 +32,28 @@ import {
   type PoseBakeData,
 } from './bake-format.js';
 
-import { rideGirder, type RideGirder, type RideGirderRun } from './girder.js';
-import { hullTops, rideFlood, type RideCompartment, type RideCondition, type RideDamage, type RideFlood, type RideOpening } from './flood.js';
+import { pieceGirder, rideGirder, type RideGirder, type RideGirderRun, type RideGirderState } from './girder.js';
+import { breakPart, massProperties, principalAxes, scaledItems, type PartShape } from './split.js';
+import { splitHull, type HullSplitLedger } from '../seakeeping/split.js';
+import type { HullFloodedCompartment } from '../seakeeping/hull-params.js';
+import { bodyGravity } from '../hull-girder/loads.js';
+import {
+  hullTops,
+  meshTops,
+  rideFlood,
+  type RideCompartment,
+  type RideCondition,
+  type RideDamage,
+  type RideFlood,
+  type RideOpening,
+  type RidePiece,
+} from './flood.js';
 
 export * from './offsets.js';
 export * from './bake-format.js';
 export * from './flood.js';
 export * from './girder.js';
+export { massProperties, principalAxes, type MassModel, type MassProperties, type PointMass } from './split.js';
 
 type Quat = [number, number, number, number];
 
@@ -340,7 +355,32 @@ interface Riding {
   readonly girder: RideGirderRun | null;
   /** Her hull mesh's deck-edge vertices and all its vertices, body frame. */
   readonly tops: { readonly edge: Float64Array; readonly all: Float64Array };
+  /** Her parts: the whole until her girder breaks, then her pieces, the first the one on her own body (her stern). */
+  parts: RidePart[];
+  /** Every break of her girders so far, and her girder's state at the first (her `condition`'s girder once broken). */
+  readonly breaks: RideGirderState['broken'][number][];
+  first: RideGirderState | null;
+  /** Each split: when, where, and the ledger of what it handed over. */
+  readonly splits: RideSplit[];
 }
+
+/** One part of a ridden ship as the ride holds it: its shape and spaces, its body, its girder and its tops. */
+interface RidePart extends PartShape {
+  readonly body: PhysicsBody;
+  readonly girder: RideGirderRun | null;
+  readonly tops: { readonly edge: Float64Array; readonly all: Float64Array };
+}
+
+/** A ship's split at a break of her girder: film time, where along her (body frame, m), and what it handed over. */
+export interface RideSplit {
+  readonly time: number;
+  readonly x: number;
+  /** Mass, water, air, cargo, momentum and angular momentum before (the whole) and after (the pieces). */
+  readonly ledger: HullSplitLedger;
+}
+
+/** Hull settings a piece keeps: the rest (panel tables, slamming tables, deck structures, wake geometry, bilge keels) belong to the whole's mesh. */
+const PIECE_HULL_KEYS = ['course', 'surgeAddedMass', 'shortWaveResistance'] as const;
 
 /**
  * Ships of models ridden on a sea by the physics: a `PhysicsWorld` of the rigid solver, `HullSolver` and `ShipSolver`
@@ -349,7 +389,8 @@ interface Riding {
  */
 export class ShipRide {
   readonly world: PhysicsWorld;
-  readonly hulls: HullSolver;
+  private hullSolver: HullSolver;
+  private girders = 0;
   readonly ships: ShipSolver;
   readonly sea: RideSea;
   /** The sea as the solvers read it (its clock on the ride's). */
@@ -360,6 +401,11 @@ export class ShipRide {
   private readonly physics: Physics;
   private readonly hullSolverOptions: ShipRideOptions['hullSolver'];
   private steps = 0;
+
+  /** The hull solver that floats and floods every hull of the ride (made again when a ship breaks into pieces). */
+  get hulls(): HullSolver {
+    return this.hullSolver;
+  }
 
   private constructor(options: ShipRideOptions) {
     const { physics, sea, ships } = options;
@@ -415,12 +461,20 @@ export class ShipRide {
       if (!(gm > 0 && Number.isFinite(gm)))
         throw rideError('A metacentric height is a finite number of metres above 0.');
       const mass = rho * hs.volume,
-        // The centre of gravity: over the centre of buoyancy, at KG = KB + BM - GM.
-        centre: Vec3 = [hs.buoyancy[0], hs.buoyancy[1] + hs.metacentricRadius - gm, 0],
         k = ship.gyration ?? {},
         kr = k.roll ?? 0.38 * B,
         kp = k.pitch ?? 0.25 * L,
         ky = k.yaw ?? 0.25 * L;
+      if (girder && (k.pitch !== undefined || k.yaw !== undefined))
+        throw rideError(
+          `Ship ${ships.indexOf(ship)}: with a girder her pitch and yaw inertia come from her weight items (so her pieces make her up when she breaks); give gyration.roll alone.`,
+        );
+      // With a girder her mass lies as her weight items say (her centre of gravity and inertia theirs); without one, the
+      // centre of gravity is over the centre of buoyancy, at KG = KB + BM - GM, and the inertia her radii of gyration.
+      const model = girder ? { items: scaledItems(girder.weight, mass), points: [], roll: kr } : null,
+        props = model ? massProperties(model) : null,
+        axes = props ? principalAxes(props.tensor) : null,
+        centre: Vec3 = props ? [...props.centre] : [hs.buoyancy[0], hs.buoyancy[1] + hs.metacentricRadius - gm, 0];
       // A ship with a list at the start starts heeled to it, so the ride opens where she lies.
       const list0 = typeof ship.list === 'function' ? ship.list(this.start) : (ship.list ?? 0),
         heel = (list0 * DEG) / 2,
@@ -432,8 +486,27 @@ export class ShipRide {
         linearVelocity: [fwd[0] * speed, 0, fwd[2] * speed],
         colliders: [],
       });
-      body.setMassProperties({ mass, centerOfMass: centre, inertia: [mass * kr * kr, mass * ky * ky, mass * kp * kp] });
-      const { forward, up, starboard } = offsets.axes;
+      if (axes) body.setMassProperties({ mass, centerOfMass: centre, inertia: axes.moments, inertiaFrame: axes.frame });
+      else body.setMassProperties({ mass, centerOfMass: centre, inertia: [mass * kr * kr, mass * ky * ky, mass * kp * kp] });
+      const { forward, up, starboard } = offsets.axes,
+        tops = hullTops(offsets),
+        mv = offsets.mesh.vertices;
+      let lo = Infinity,
+        hi = -Infinity;
+      for (let n = 0; n < mv.length; n += 3) (lo = Math.min(lo, mv[n]!)), (hi = Math.max(hi, mv[n]!));
+      const whole: RidePart = {
+        from: lo,
+        to: hi,
+        mesh: offsets.mesh,
+        compartments: flood?.compartments ?? [],
+        origin: (flood?.compartments ?? []).map((_, n) => n),
+        openings: flood?.openings ?? [],
+        bound: (flood?.openings ?? []).map(() => false),
+        mass: model ?? { items: [], points: [], roll: kr },
+        body,
+        girder,
+        tops,
+      };
       return {
         options: ship,
         heading,
@@ -448,15 +521,19 @@ export class ShipRide {
         list: 0,
         shape: { length: L, beam: B, draft: offsets.draft, entrance: 30 },
         flood,
-        tops: hullTops(offsets),
+        tops,
         girder,
+        parts: [whole],
+        breaks: [],
+        first: null,
+        splits: [],
       };
     });
     this.world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
     const seams = this.riding.filter((r) => r.flood?.openings.some((o) => o.girderJoint !== undefined));
     if (seams.length > 1)
       throw rideError('Only one ship of a ride may have openings bound to her girder (the hull solver reads one girder).');
-    this.hulls = new HullSolver('hull', undefined, undefined, seams[0]?.girder?.solver.seamField);
+    this.hullSolver = new HullSolver('hull', undefined, undefined, seams[0]?.girder?.solver.seamField);
     this.ships = new ShipSolver();
     this.world
       .add(new RigidSolver(), { physics })
@@ -475,40 +552,9 @@ export class ShipRide {
         })),
         density: rho,
       })
-      .add(this.hulls, {
-        ...options.hullSolver,
-        hulls: this.riding.map((r, i) => {
-          if (r.flood && (r.options.hull?.compartments || r.options.hull?.openings))
-            throw rideError(`Ship ${i} gives compartments both as hull settings and as her own: give them once, in the model's frame.`);
-          return {
-            course: {},
-            ...r.options.hull,
-            ...(r.flood ? { compartments: r.flood.compartments, openings: r.flood.openings } : {}),
-            row: r.body.row,
-            mesh: r.offsets.mesh,
-          };
-        }),
-        sea: this.solverSea,
-      })
+      .add(this.hullSolver, { ...options.hullSolver, hulls: this.hullEntries(new Map()), sea: this.solverSea })
       .couple(['ship', 'hull', 'rigid'], 'staggered');
-    for (const r of this.riding) {
-      if (!r.girder) continue;
-      const flood = r.flood,
-        hulls = this.hulls,
-        row = r.body.row;
-      this.world.add(
-        r.girder.solver,
-        r.girder.params({
-          body: r.body,
-          sea: this.solverSea,
-          density: rho,
-          flood: () =>
-            flood
-              ? { spaces: flood.compartments, water: (hulls.floodedCompartments(row) ?? []).map((c) => c.waterVolume) }
-              : null,
-        }),
-      );
-    }
+    for (const r of this.riding) for (const part of r.parts) this.addGirder(part);
     this.riding.forEach((r, i) => {
       const control = this.ships.control(i);
       // A ship stopped has her engine stopped and her rudder amidships; under way the autopilot holds her heading.
@@ -551,6 +597,159 @@ export class ShipRide {
     const r = this.ship(i);
     return { mass: r.mass, centre: [...r.centre], metacentricHeight: r.gm };
   }
+  /**
+   * Ship `i`'s pieces once her girder has broken (empty while she is whole): each piece's body, and its x range along her
+   * (body frame, m). A piece's body keeps her body frame, so `modelPose(i, body.position, body.rotation)` places her model
+   * for it, drawn cut to that range. The first piece is on her own body (`body(i)`), her stern.
+   */
+  pieces(i: number): readonly { readonly body: PhysicsBody; readonly from: number; readonly to: number }[] {
+    const r = this.ship(i);
+    return r.parts.length > 1 ? r.parts.map((p) => ({ body: p.body, from: p.from, to: p.to })) : [];
+  }
+
+  /** Ship `i`'s splits so far: each break's film time, x along her and the ledger of what it handed over. */
+  splits(i: number): readonly RideSplit[] {
+    return [...this.ship(i).splits];
+  }
+
+  /** Every hull of the ride as the hull solver takes it, each part's spaces carrying `contents` where given. */
+  private hullEntries(contents: Map<RidePart, readonly HullFloodedCompartment[]>): Hull[] {
+    return this.riding.flatMap((r, i) => {
+      if (r.flood && (r.options.hull?.compartments || r.options.hull?.openings))
+        throw rideError(`Ship ${i} gives compartments both as hull settings and as her own: give them once, in the model's frame.`);
+      const whole = r.parts.length === 1 && !r.splits.length,
+        settings: Partial<Hull> = whole
+          ? { course: {}, ...r.options.hull }
+          : Object.fromEntries(
+              [['course', {}] as const, ...PIECE_HULL_KEYS.map((k) => [k, r.options.hull?.[k]] as const)].filter(([, v]) => v !== undefined),
+            );
+      return r.parts.map((part): Hull => {
+        const now = contents.get(part),
+          spaces = now
+            ? part.compartments.map((c, k) => ({
+                ...c,
+                water: now[k]!.waterVolume,
+                air: now[k]!.airMass,
+                ...(c.cargo ? { cargo: { ...c.cargo, mass: now[k]!.cargoMass } } : {}),
+              }))
+            : part.compartments;
+        return {
+          ...settings,
+          ...(r.flood || part.compartments.length ? { compartments: spaces, openings: part.openings } : {}),
+          row: part.body.row,
+          mesh: part.mesh,
+        };
+      });
+    });
+  }
+
+  /** Adds a part's girder to the world, loaded by its body, the sea and its own spaces' water. */
+  private addGirder(part: RidePart): void {
+    if (!part.girder) return;
+    this.world.add(
+      part.girder.solver,
+      part.girder.params({
+        body: part.body,
+        sea: this.solverSea,
+        density: this.sea.density,
+        flood: () =>
+          part.compartments.length
+            ? { spaces: part.compartments, water: (this.hullSolver.floodedCompartments(part.body.row) ?? []).map((c) => c.waterVolume) }
+            : null,
+      }),
+    );
+  }
+
+  /**
+   * Breaks every part whose girder broke in the last step into two pieces at the break (`breakPart`, `splitHull`): the
+   * stern piece keeps the part's body (so a ship's stern keeps her propeller and rudder), the other gets a new one, each
+   * piece its own girder on its own stations, and the hull solver is made again with every hull's contents carried over.
+   */
+  private splitBroken(): void {
+    const broken: { r: Riding; part: RidePart }[] = [];
+    for (const r of this.riding) for (const part of r.parts) if (part.girder?.solver.breaks().length) broken.push({ r, part });
+    if (!broken.length) return;
+    // Every hull's contents now, before the hull solver is made again.
+    const contents = new Map<RidePart, readonly HullFloodedCompartment[]>();
+    for (const r of this.riding)
+      for (const part of r.parts)
+        if (part.compartments.length) contents.set(part, this.hullSolver.floodedCompartments(part.body.row) ?? []);
+    for (const { r, part } of broken) {
+      const run = part.girder!,
+        at = run.solver.breaks()[0]!,
+        state = run.state(this.start),
+        body = part.body;
+      r.first ??= state;
+      r.breaks.push(state.broken[0]!);
+      this.world.remove(run.solver.id);
+      const nearest = (x: number) => {
+          let best = 0;
+          run.edges.forEach((e, k) => {
+            if (Math.abs(e - x) < Math.abs(run.edges[best]! - x)) best = k;
+          });
+          return best;
+        },
+        g = bodyGravity(body.rotation),
+        gn = Math.hypot(...g),
+        up: Vec3 = [-g[0] / gn, -g[1] / gn, -g[2] / gn],
+        held = contents.get(part) ?? [];
+      const cut = breakPart(
+        part,
+        body.row,
+        at.x,
+        body.centerOfMass,
+        up,
+        held,
+        (k) =>
+          part.openings[k]!.girderJoint !== undefined
+            ? part.openings[k]!.girderJoint === at.edge + run.offset
+            : part.bound[k]! && nearest(part.openings[k]!.centre[0]) === at.edge,
+        (k) => part.bound[k]!,
+      );
+      // A break at an end of the part leaves nothing to cut away: the part stays whole, its girder no longer checked.
+      const index = r.parts.indexOf(part);
+      if (!cut) {
+        r.parts[index] = { ...part, girder: null };
+        continue;
+      }
+      const split = splitHull(cut.hull as Hull, body, cut.contents, cut.pieces);
+      const bodies = split.pieces.map((p, s) => {
+        const b = s === 0 ? body : this.physics.addBody(null, { position: p.position, rotation: p.rotation, colliders: [] });
+        b.setMassProperties({ mass: p.mass, centerOfMass: p.centerOfMass, inertia: p.principalInertia, inertiaFrame: p.inertiaFrame });
+        b.setLinearVelocity(p.linearVelocity);
+        b.setAngularVelocity(p.angularVelocity);
+        return b;
+      });
+      const pieces = cut.shapes.map((shape, s): RidePart => {
+        const edges = s === 0 ? run.edges.slice(0, at.edge + 1) : run.edges.slice(at.edge),
+          offset = run.offset + (s === 0 ? 0 : at.edge),
+          hull = split.pieces[s]!.hull;
+        return {
+          ...shape,
+          // The spaces as the split handed them over, carrying their water, air and cargo.
+          compartments: hull.compartments ?? [],
+          body: bodies[s]!,
+          girder:
+            edges.length >= 3
+              ? pieceGirder(`ride-girder-${this.riding.indexOf(r)}-${++this.girders}`, run.capacity, edges, shape.mesh, shape.mass.items, run.balance, offset)
+              : null,
+          tops: meshTops(shape.mesh),
+        };
+      });
+      r.parts.splice(index, 1, ...pieces);
+      contents.delete(part);
+      for (const piece of pieces) this.addGirder(piece);
+      r.splits.push({ time: this.filmTime, x: at.x, ledger: split.ledger });
+    }
+    // The hull solver again, every hull carrying what it holds; a girder seam only for a ship still whole.
+    const seam = this.riding.find((r) => r.parts.length === 1 && !r.splits.length && r.parts[0]!.openings.some((o) => o.girderJoint !== undefined));
+    this.world.remove('hull');
+    this.hullSolver = new HullSolver('hull', undefined, undefined, seam?.parts[0]!.girder?.solver.seamField);
+    this.world
+      .add(this.hullSolver, { ...this.hullSolverOptions, hulls: this.hullEntries(contents), sea: this.solverSea })
+      .couple(['ship', 'hull', 'rigid'], 'staggered');
+  }
+
   private ship(i: number): Riding {
     const r = this.riding[i];
     if (!r) throw rideError(`Ship ${i} is not in this ride; it has ${this.riding.length}.`);
@@ -558,6 +757,8 @@ export class ShipRide {
   }
   private applyList(t: number): void {
     for (const r of this.riding) {
+      // Once she has broken, her pieces carry their own centres.
+      if (r.splits.length) continue;
       const given = r.options.list,
         list = typeof given === 'function' ? given(t) : (given ?? 0);
       if (!Number.isFinite(list) || Math.abs(list) >= 60) throw rideError('A list is finite degrees under 60.');
@@ -587,7 +788,8 @@ export class ShipRide {
       this.steps++;
       this.world.advance(this.steps);
       for (const r of this.riding)
-        r.girder?.track(r.body.rotation, r.body.linearVelocity, r.body.angularVelocity, 1 / 60);
+        for (const p of r.parts) p.girder?.track(p.body.rotation, p.body.linearVelocity, p.body.angularVelocity, 1 / 60);
+      this.splitBroken();
     }
     return this;
   }
@@ -600,42 +802,105 @@ export class ShipRide {
    */
   condition(i: number): RideCondition {
     const r = this.ship(i),
-      b = r.body,
-      q = b.rotation,
-      p = b.position,
-      f = rotate(q, [1, 0, 0]),
-      s = rotate(q, [0, 0, 1]),
-      u = rotate(q, [0, 1, 0]),
       t = this.time;
-    const over = (v: Float64Array, pick: (h: number, m: number) => number, start: number) => {
-      let m = start;
-      for (let k = 0; k < v.length; k += 3) {
-        const w = rotate(q, [v[k]!, v[k + 1]!, v[k + 2]!]),
-          x = p[0] + w[0],
-          z = p[2] + w[2];
-        m = pick(p[1] + w[1] - this.solverSea.elevation(x, z, t), m);
-      }
-      return m;
+    // List, trim, lowest deck edge and highest point over the sea of a body and its tops.
+    const read = (b: PhysicsBody, tops: Riding['tops']) => {
+      const q = b.rotation,
+        p = b.position,
+        f = rotate(q, [1, 0, 0]),
+        s = rotate(q, [0, 0, 1]),
+        u = rotate(q, [0, 1, 0]);
+      const over = (v: Float64Array, pick: (h: number, m: number) => number, start: number) => {
+        let m = start;
+        for (let k = 0; k < v.length; k += 3) {
+          const w = rotate(q, [v[k]!, v[k + 1]!, v[k + 2]!]),
+            x = p[0] + w[0],
+            z = p[2] + w[2];
+          m = pick(p[1] + w[1] - this.solverSea.elevation(x, z, t), m);
+        }
+        return m;
+      };
+      return {
+        list: Math.atan2(-s[1], u[1]) / DEG,
+        trim: -Math.asin(Math.max(-1, Math.min(1, f[1]))) / DEG,
+        freeboard: over(tops.edge, Math.min, Infinity),
+        reserve: over(tops.all, Math.max, -Infinity),
+      };
     };
-    const flooded = r.flood ? this.hulls.floodedCompartments(b.row) : undefined;
-    const compartments = r.flood
-      ? r.flood.names.map((name, k) => {
-          const c = flooded?.[k],
-            shape = r.flood!.compartments[k]!,
-            free = (shape.permeability ?? 0.95) * meshVolume(shape.mesh.vertices, shape.mesh.indices),
-            water = c?.waterVolume ?? shape.water ?? 0;
-          return { name, water, air: c?.airMass ?? NaN, cargo: c?.cargoMass ?? shape.cargo?.mass ?? 0, fill: free > 0 ? water / free : 0 };
-        })
-      : [];
-    const reserve = over(r.tops.all, Math.max, -Infinity);
+    const free = (shape: { permeability?: number; mesh: { vertices: ArrayLike<number>; indices: ArrayLike<number> } }) =>
+      (shape.permeability ?? 0.95) * meshVolume(shape.mesh.vertices, shape.mesh.indices);
+    if (r.parts.length === 1 && !r.splits.length) {
+      const b = r.body,
+        flooded = r.flood ? this.hullSolver.floodedCompartments(b.row) : undefined;
+      const compartments = r.flood
+        ? r.flood.names.map((name, k) => {
+            const c = flooded?.[k],
+              shape = r.flood!.compartments[k]!,
+              space = free(shape),
+              water = c?.waterVolume ?? shape.water ?? 0;
+            return { name, water, air: c?.airMass ?? NaN, cargo: c?.cargoMass ?? shape.cargo?.mass ?? 0, fill: space > 0 ? water / space : 0 };
+          })
+        : [];
+      const now = read(b, r.tops);
+      return {
+        ...now,
+        sunk: now.reserve < 0,
+        compartments,
+        girder: r.first ? { ...r.first, broken: [...r.breaks] } : r.girder ? r.girder.state(this.start) : null,
+        pieces: [],
+      };
+    }
+    // Broken: each piece from its own body, her own fields from all of them.
+    const names = r.flood?.names ?? [],
+      sums = names.map((name) => ({ name, water: 0, air: 0, cargo: 0 }));
+    const pieces = r.parts.map((part): RidePiece => {
+      const held = part.compartments.length ? (this.hullSolver.floodedCompartments(part.body.row) ?? []) : [],
+        compartments = part.compartments.map((shape, k) => {
+          const c = held[k],
+            name = names[part.origin[k]!]!,
+            water = c?.waterVolume ?? shape.water ?? 0,
+            air = c?.airMass ?? NaN,
+            cargo = c?.cargoMass ?? shape.cargo?.mass ?? 0,
+            space = free(shape),
+            sum = sums[part.origin[k]!]!;
+          sum.water += water;
+          sum.air += air;
+          sum.cargo += cargo;
+          return { name, water, air, cargo, fill: space > 0 ? water / space : 0 };
+        }),
+        now = read(part.body, part.tops),
+        p = part.body.position,
+        q = part.body.rotation;
+      let girder: RidePiece['girder'] = null;
+      if (part.girder) {
+        const { broken: _broken, ...most } = part.girder.state(this.start);
+        girder = most;
+      }
+      return {
+        from: part.from,
+        to: part.to,
+        position: [p[0], p[1], p[2]],
+        rotation: [q[0], q[1], q[2], q[3]],
+        mass: part.body.mass,
+        ...now,
+        sunk: now.reserve < 0,
+        compartments,
+        girder,
+      };
+    });
+    const reserve = Math.max(...pieces.map((p) => p.reserve));
     return {
-      list: Math.atan2(-s[1], u[1]) / DEG,
-      trim: -Math.asin(Math.max(-1, Math.min(1, f[1]))) / DEG,
-      freeboard: over(r.tops.edge, Math.min, Infinity),
+      list: pieces[0]!.list,
+      trim: pieces[0]!.trim,
+      freeboard: Math.min(...pieces.map((p) => p.freeboard)),
       reserve,
       sunk: reserve < 0,
-      compartments,
-      girder: r.girder ? r.girder.state(this.start) : null,
+      compartments: sums.map((c, k) => {
+        const space = free(r.flood!.compartments[k]!);
+        return { ...c, fill: space > 0 ? c.water / space : 0 };
+      }),
+      girder: r.first ? { ...r.first, broken: [...r.breaks] } : null,
+      pieces,
     };
   }
 
@@ -857,6 +1122,12 @@ export function bakeRide(ride: ShipRide, options: BakeRideOptions): RideBake {
       if (options.deck) before = decks();
       ride.advance(ride.start + (step + 1) / 60);
       step++;
+      // A bake keeps one body a ship (KB-RIDE-PIECEBAKE1): a ship that breaks into pieces is refused, never baked as her stern alone.
+      for (let i = 0; i < n; i++)
+        if (ride.pieces(i).length)
+          throw rideError(
+            `Ship ${i} broke into pieces at ${ride.splits(i)[0]!.time} s, inside the bake; a bake does not keep pieces yet (KB-RIDE-PIECEBAKE1): ride her live, or bake up to her break.`,
+          );
       for (let i = 0; i < n; i++) ride.words(i, next, i * RIDE_WORDS);
     }
     // After the loop `next` holds step k (w 0) or k + 1, and `prev` step k (so does `before`, the deck).

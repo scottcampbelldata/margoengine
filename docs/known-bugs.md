@@ -6,6 +6,15 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-12-06: a ride bake cannot keep a broken ship's pieces (KB-RIDE-PIECEBAKE1, physics/ship-ride)
+
+- **Repro:** `bakeRide` of the barge in `packages/physics/tests/ship-ride-split.test.js` over her break (frames past
+  about 63 s) throws "broke into pieces ... a bake does not keep pieces yet".
+- **Cause:** the MPB1 pose bake holds a fixed number of bodies (one a ship) from its first frame, and a broken ship gains
+  bodies mid-ride. Refusing is the fail-closed answer; baking her stern alone would draw a ship that never broke.
+- **Workaround:** ride a breaking ship live (`ShipRide.advance`, `condition(i).pieces`), or bake up to her break. The
+  fix is a ride bake format revision that records each piece from its split frame.
+
 ### Fixed 2026-12-06: every CompartmentWater failed at attach, "Mesh normals must be non-zero" (KB-WATER-COMPNORMALS1, water)
 
 - **Repro:** the water README's flooded compartments example (`npm run check:readme-run -- --packages=water`), or any
