@@ -191,3 +191,17 @@ test('bad events, groups and options are refused when the schedule is read, not 
   assert.throws(make([], { groups: { g: 'Door' } }), /written "\/pattern\/"/);
   assert.throws(make([], { speed: { hinge: 0 } }), /positive finite/);
 });
+
+test("a vehicle schedule's resolved intent events drive the parts as they are; its other events are skipped", () => {
+  const rig = new JointRig([model()]);
+  const a = new JointActuator(rig, [
+    { kind: 'arrive', time: 9, name: 'halt', distance: 600 },
+    { kind: 'intent', time: 10, name: null, group: 'Window', open: true, to: 0.4 },
+    { kind: 'intent', time: 30, name: null, group: 'Window', open: false, to: 0 },
+    { kind: 'action', time: 11, name: null, who: 'guard', do: 'wave', until: 20, where: null },
+  ]);
+  assert.equal(a.valueAt('Window', 9.9), 0);
+  near(a.valueAt('Window', 20), -0.18);
+  assert.equal(a.valueAt('Window', 40), 0);
+  assert.throws(() => new JointActuator(rig, [{ kind: 'intent', time: 0, group: 'Window', open: false, to: 0.5 }]), /closed with "to" 0/);
+});

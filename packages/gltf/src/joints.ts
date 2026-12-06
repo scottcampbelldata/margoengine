@@ -190,6 +190,19 @@ export interface JointEvent {
   readonly duration?: number;
 }
 
+/**
+ * An intent event as a vehicle schedule resolves it (`@margoengine/physics/schedule` `schedule.events(from, to)`): the
+ * group opens to `to` (0 to 1) or closes at `time`. {@link JointActuator} takes these as they are, next to
+ * {@link JointEvent}s; any other kind of schedule event in the list (arrive, depart, action, damage) is skipped.
+ */
+export interface ScheduleIntentEvent {
+  readonly kind: 'intent';
+  readonly time: number;
+  readonly group: string;
+  readonly open: boolean;
+  readonly to: number;
+}
+
 /** Options of {@link JointActuator}. */
 export interface JointActuatorOptions {
   /**
@@ -240,7 +253,8 @@ function sample(s: Segment, t: number): [number, number, number] {
 
 /**
  * Drives a {@link JointRig}'s parts from scheduled events rather than time ramps: `apply(t)` poses every part the events
- * name at the schedule time `t`. Each part moves on a minimum-jerk path to its target, re-planned smoothly when a later
+ * name at the schedule time `t`. Events are {@link JointEvent}s or a vehicle schedule's resolved events as they are
+ * ({@link ScheduleIntentEvent}). Each part moves on a minimum-jerk path to its target, re-planned smoothly when a later
  * event interrupts it, and holds at its declared end stops. The pose is a function of `t` alone, so seeking is exact.
  * @throws TypeError for an event that is not a finite time, a known group, an action and (for `set`) a 0 to 1 target,
  *   and RangeError for a group that names no moving part.
@@ -256,7 +270,11 @@ export class JointActuator {
   private readonly tracks = new Map<string, { travel: JointTravel; start: number; events: JointEvent[] }>();
   private readonly groups: Map<string, string[]>;
   private readonly speed: { hinge: number; slide: number };
-  constructor(rig: JointRig, events: readonly JointEvent[], options: JointActuatorOptions = {}) {
+  constructor(
+    rig: JointRig,
+    events: readonly (JointEvent | ScheduleIntentEvent | { readonly kind: string })[],
+    options: JointActuatorOptions = {},
+  ) {
     this.rig = rig;
     const joints = rig.joints(), names = joints.map((j) => j.name);
     this.groups = new Map();
@@ -296,7 +314,16 @@ export class JointActuator {
         t.start = t.travel.closed + (t.travel.open - t.travel.closed) * fraction;
       }
     }
-    const order = events.map((e, i) => [e, i] as const).sort((a, b) => a[0].at - b[0].at || a[1] - b[1]);
+    // A schedule's intent rows become set events (a close is a set to 0); its other kinds are not joints' business.
+    const own = events.flatMap((e): JointEvent[] => {
+      if (!record(e) || !('kind' in e)) return [e as JointEvent];
+      if (e.kind !== 'intent') return [];
+      const i = e as ScheduleIntentEvent;
+      if (typeof i.open !== 'boolean' || !(i.open ? i.to > 0 && i.to <= 1 : i.to === 0))
+        throw new TypeError(`JointActuator schedule intent at ${i.time}: open with a "to" above 0 up to 1, or closed with "to" 0`);
+      return [{ at: i.time, group: i.group, action: 'set', to: i.to }];
+    });
+    const order = own.map((e, i) => [e, i] as const).sort((a, b) => a[0].at - b[0].at || a[1] - b[1]);
     for (const [e] of order) {
       if (!record(e) || !Number.isFinite(e.at)) throw new TypeError('JointActuator event: a finite time `at` in seconds');
       if (e.action !== 'open' && e.action !== 'close' && e.action !== 'set')

@@ -516,4 +516,4 @@ export class NodeRig {
 }
 
 export { JointRig, JointActuator } from './joints.js';
-export type { JointModel, JointTravel, JointPhysicsOptions, JointEvent, JointActuatorOptions } from './joints.js';
+export type { JointModel, JointTravel, JointPhysicsOptions, JointEvent, JointActuatorOptions, ScheduleIntentEvent } from './joints.js';

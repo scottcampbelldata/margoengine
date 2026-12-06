@@ -264,7 +264,10 @@ section 2.1.5), and held at its end stops. A group is a key of `groups` (a list 
 part's own name, or a LOD base name (`Hatch` moves `Hatch_lod0` and `Hatch_lod1`). Without a `duration` a move takes
 the time its peak speed allows (default 2 rad/s for a hinge and 0.6 m/s for a slide, assumed from a hand-swung door and
 a drop window). `apply(t)` poses every scheduled part at time `t`; it is a function of `t` alone, so seeking is exact.
-Unknown groups and malformed events throw when the schedule is read, not mid-film.
+Unknown groups and malformed events throw when the schedule is read, not mid-film. A vehicle schedule's resolved
+events (`@margoengine/physics/schedule` `schedule.events(from, to)`) go in as they are: each `intent` row (`{ kind:
+'intent', time, group, open, to }`) moves its group to `to`, and the other kinds are skipped, so
+`new JointActuator(rig, tram.events(0, end), { groups })` is the whole binding (`tests/joints-schedule.test.js`).
 
 ```ts
 import { Engine } from 'margoengine/core';

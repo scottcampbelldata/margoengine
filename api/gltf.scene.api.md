@@ -37,7 +37,9 @@ export interface CoreSceneBuffers extends SceneBufferBase {
 }
 
 export class JointActuator {
-    constructor(rig: JointRig, events: readonly JointEvent[], options?: JointActuatorOptions);
+    constructor(rig: JointRig, events: readonly (JointEvent | ScheduleIntentEvent | {
+        readonly kind: string;
+    })[], options?: JointActuatorOptions);
     members(group: string): string[];
     valueAt(name: string, t: number): number;
     apply(t: number): this;
@@ -169,6 +171,14 @@ export interface SceneFitOptions extends SceneQueryOptions {
 
 export interface SceneQueryOptions {
     visibleOnly?: boolean;
+}
+
+export interface ScheduleIntentEvent {
+    readonly kind: 'intent';
+    readonly time: number;
+    readonly group: string;
+    readonly open: boolean;
+    readonly to: number;
 }
 
 export function fitScene(instance: EngineKernel, roots: Iterable<Mesh>, options?: SceneFitOptions): Float32Array;
