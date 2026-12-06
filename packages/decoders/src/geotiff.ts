@@ -6,7 +6,7 @@
 // GDAL, "GDAL GeoTIFF driver" (the GDAL_NODATA TIFF tag as text, `nan` allowed), https://gdal.org/drivers/raster/gtiff.html.
 // Our own code from those descriptions; no part of a GeoTIFF library is read.
 import { decodeFailed } from './errors.js';
-import type { TIFFPage } from './tiff.js';
+import type { TIFFHeader, TIFFRegion } from './tiff.js';
 
 /** What a page says about where its pixels lie on the earth (or in a projected plane). */
 export interface GeoTIFFInfo {
@@ -64,7 +64,7 @@ const VERTICAL = new Map<number, 'metre' | 'foot' | 'us-foot'>([
 ]);
 
 /** Reads the GeoKey directory (tag 34735) into key id to short value, double values and strings. */
-function geoKeys(page: TIFFPage): Map<number, number | string> {
+function geoKeys(page: TIFFHeader): Map<number, number | string> {
   const keys = new Map<number, number | string>(),
     directory = page.tags.get(34735);
   if (!directory) return keys;
@@ -90,21 +90,23 @@ function geoKeys(page: TIFFPage): Map<number, number | string> {
 }
 
 /**
- * Reads the georeference, coordinate system and no-data value of one TIFF page (`openTIFF(bytes).read(0)`). A page with
- * no georeference tags still answers its `noData`, with `transform`, `pixel`, `box` and `sampleBox` null.
+ * Reads the georeference, coordinate system and no-data value of one TIFF page (`openTIFF(bytes).read(0)`) or its
+ * `header(0)`. A page with no georeference tags still answers its `noData`, with `transform`, `pixel`, `box` and
+ * `sampleBox` null. For a page decoded from a {@link TIFFRegion} the georeference is the region's: its `transform`
+ * starts at the region's first sample, and a decimated one (`step` above 1, point samples) reads as `'point'`.
  * @example
  * const info = readGeoTIFF(openTIFF(bytes).read(0));
  * if (info.box) console.log(info.crs.epsg, info.box, info.pixel, info.noData);
  * @throws MargoError with code 'failed' when a GeoTIFF tag is the wrong length or points outside its parameters.
  */
-export function readGeoTIFF(page: TIFFPage): GeoTIFFInfo {
+export function readGeoTIFF(page: TIFFHeader): GeoTIFFInfo {
   const keys = geoKeys(page),
     modelType = keys.get(1024),
     model = modelType === 1 ? 'projected' : modelType === 2 ? 'geographic' : modelType === 3 ? 'geocentric' : 'unknown',
     code = model === 'projected' ? keys.get(3072) : model === 'geographic' ? keys.get(2048) : undefined,
     epsg = typeof code === 'number' && code > 0 && code < 32767 ? code : null,
     named = [3073, 2049, 1026].map((id) => keys.get(id)).find((v) => typeof v === 'string'),
-    raster = keys.get(1025) === 2 ? 'point' : 'area',
+    stored: 'point' | 'area' = keys.get(1025) === 2 ? 'point' : 'area',
     vertical = VERTICAL.get(keys.get(4099) as number) ?? null,
     linear = VERTICAL.get(keys.get(3076) as number) ?? null;
   const scale = page.tags.get(33550),
@@ -126,6 +128,17 @@ export function readGeoTIFF(page: TIFFPage): GeoTIFFInfo {
   } else if (ties && ties.length > 6) {
     // Several tie points and no scale or matrix is a ground control point list, which this reader does not interpolate.
     tiepoints = Array.from({ length: ties.length / 6 }, (_, n) => ties.slice(n * 6, n * 6 + 6));
+  }
+  let raster = stored;
+  if (page.region && transform) {
+    // Output sample (i, j) is stored sample (x + i step, y + j step); a decimated one is a point sample at its centre.
+    const { x, y, step } = page.region,
+      [a, b, c, d, e, f] = transform,
+      centre = step > 1 && stored === 'area' ? 0.5 : 0,
+      px = x + centre,
+      py = y + centre;
+    transform = [a * step, b * step, a * px + b * py + c, d * step, e * step, d * px + e * py + f];
+    if (step > 1) raster = 'point';
   }
   const noText = page.ascii.get(42113)?.trim();
   let noData: number | null = null;
@@ -168,4 +181,65 @@ export function readGeoTIFF(page: TIFFPage): GeoTIFFInfo {
     noData,
     tiepoints,
   };
+}
+
+/** What {@link geoRegion} chooses. */
+export interface GeoRegionOptions {
+  /** Keep every step-th sample, a whole number from 1. Default 1, or what `maxSamples` needs. */
+  readonly step?: number;
+  /** Decimate until neither side of the region holds more than this many samples. Ignored when `step` is given. */
+  readonly maxSamples?: number;
+  /** Samples of margin kept outside the window on each side, so an interpolated lookup reaches its edge. Default 1. */
+  readonly margin?: number;
+}
+
+/**
+ * The rectangle of a north-up GeoTIFF's pixels that covers a window of its model coordinates (degrees of latitude and
+ * longitude for a geographic raster, metres for a projected one), for `openTIFF(bytes).read(0, signal, region)`, so only
+ * those strips or tiles are decoded. `info` is `readGeoTIFF(file.header(0))` of the whole page. Name the window as
+ * `south`, `west`, `north`, `east` (northings and eastings for a projected raster).
+ * @example
+ * const file = openTIFF(bytes, { maxPixels: 2 ** 20 });
+ * const info = readGeoTIFF(file.header(0));
+ * const region = geoRegion(info, { south: 46.75, west: -85.0, north: 46.8, east: -84.9 });
+ * const page = file.read(0, undefined, region); // a few hundred samples of a 117 million sample tile
+ * const grid = readGeoTIFF(page); // its georeference is the region's own
+ * @throws RangeError for a raster that is not georeferenced north-up, a window that is not ordered or misses the raster,
+ * or a step or margin that is not a whole number from 1 (0 for the margin).
+ */
+export function geoRegion(
+  info: GeoTIFFInfo,
+  window: { readonly south: number; readonly west: number; readonly north: number; readonly east: number },
+  options: GeoRegionOptions = {},
+): TIFFRegion {
+  const t = info.transform;
+  if (!t) throw new RangeError('geoRegion needs a georeferenced raster; read a GeoTIFF that carries ModelPixelScale and a tie point');
+  const [a, b, c, d, e, f] = t;
+  if (b !== 0 || d !== 0 || !(a > 0) || !(e < 0))
+    throw new RangeError('geoRegion reads north-up rasters (east to the right, north up); this one is rotated or flipped');
+  const { south, west, north, east } = window;
+  if (![south, west, north, east].every(Number.isFinite) || !(south < north) || !(west < east))
+    throw new RangeError('geoRegion needs a window with south below north and west below east, all finite');
+  const margin = options.margin ?? 1;
+  if (!Number.isSafeInteger(margin) || margin < 0) throw new RangeError('geoRegion margin is a whole number of samples from 0');
+  const first = info.raster === 'area' ? 0.5 : 0,
+    i0 = Math.floor((west - c) / a - first) - margin,
+    i1 = Math.ceil((east - c) / a - first) + margin,
+    j0 = Math.floor((north - f) / e - first) - margin,
+    j1 = Math.ceil((south - f) / e - first) + margin,
+    x = Math.max(0, i0),
+    y = Math.max(0, j0),
+    x1 = Math.min(info.width - 1, i1),
+    y1 = Math.min(info.height - 1, j1);
+  if (x > x1 || y > y1) throw new RangeError('geoRegion: the window misses the raster; pass a window that overlaps its box');
+  const width = x1 - x + 1,
+    height = y1 - y + 1;
+  let step = options.step;
+  if (step === undefined) {
+    const cap = options.maxSamples;
+    if (cap !== undefined && (!Number.isSafeInteger(cap) || cap < 2))
+      throw new RangeError('geoRegion maxSamples is a whole number from 2');
+    step = cap === undefined ? 1 : Math.max(1, Math.ceil(Math.max(width, height) / cap));
+  } else if (!Number.isSafeInteger(step) || step < 1) throw new RangeError('geoRegion step is a whole number from 1');
+  return { x, y, width, height, step };
 }

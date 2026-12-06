@@ -70,6 +70,25 @@ export type TIFFSamples =
   | Int32Array
   | Float32Array
   | Float64Array;
+/**
+ * A rectangle of a page's pixels to decode, in the page's own pixel coordinates (column `x`, row `y` from the top left),
+ * for a window or an overview of a raster too large to hold whole.
+ */
+export interface TIFFRegion {
+  /** First column and first row. */
+  readonly x: number;
+  readonly y: number;
+  /** Columns and rows the rectangle covers, at least 1, inside the page. */
+  readonly width: number;
+  readonly height: number;
+  /**
+   * Keeps every `step`-th column and row from `(x, y)` (default 1: all of them), a decimated overview. The kept
+   * samples are the stored ones, not averages, so a no-data sample is never mixed into a neighbour. The page holds
+   * `ceil(width / step)` by `ceil(height / step)` samples.
+   */
+  readonly step?: number;
+}
+
 /** One decoded IFD, without display colour conversion or integer scaling. */
 export interface TIFFPage {
   readonly width: number;
@@ -86,13 +105,26 @@ export interface TIFFPage {
    * `@margoengine/decoders/geotiff` reads the georeference and the no-data value from these and `tags`.
    */
   readonly ascii: ReadonlyMap<number, string>;
+  /**
+   * Set when only a {@link TIFFRegion} was decoded: `width` and `height` are the region's samples, and these say where
+   * they lie in the stored image (`readGeoTIFF` shifts the georeference by them). Absent for a whole page.
+   */
+  readonly region?: { readonly x: number; readonly y: number; readonly step: number; readonly fullWidth: number; readonly fullHeight: number };
 }
+/** A page's description without its pixels: what {@link TIFFFile.header} gives. */
+export type TIFFHeader = Omit<TIFFPage, 'samples'>;
 /** Bounded, lazy classic TIFF or BigTIFF directory reader. */
 export interface TIFFFile {
   readonly bigTIFF: boolean;
   readonly length: number;
   readonly descriptions: readonly string[];
-  read(index: number, signal?: AbortSignal): TIFFPage;
+  /**
+   * Decodes a page; with `region` only the strips or tiles that meet it are decompressed and only its samples are kept,
+   * so the memory held is the region's, whatever the page's size (the `maxPixels` bound then applies to the region).
+   */
+  read(index: number, signal?: AbortSignal, region?: TIFFRegion): TIFFPage;
+  /** A page's size, sample layout and tags (so its georeference) with no pixel decoded or allocated. */
+  header(index: number): TIFFHeader;
 }
 
 /**
@@ -112,7 +144,7 @@ export function openTIFF(bytes: Uint8Array, options: TIFFOptions = {}): TIFFFile
     bigTIFF,
     length: directories.length,
     descriptions,
-    read(index, signal) {
+    read(index, signal, region) {
       signal?.throwIfAborted();
       if (!Number.isInteger(index) || index < 0 || index >= directories.length)
         throw corrupt('page index is out of range');
@@ -125,7 +157,24 @@ export function openTIFF(bytes: Uint8Array, options: TIFFOptions = {}): TIFFFile
         maxPixels,
         codecs,
         signal,
+        region,
       );
+    },
+    header(index) {
+      if (!Number.isInteger(index) || index < 0 || index >= directories.length)
+        throw corrupt('page index is out of range');
+      const { samples: _samples, ...header } = rawTIFF(
+        bytes,
+        little,
+        directories[index],
+        descriptions[index],
+        asciiTags[index],
+        maxPixels,
+        codecs,
+        undefined,
+        'header',
+      );
+      return header;
     },
   };
 }
@@ -139,6 +188,7 @@ function rawTIFF(
   maxPixels: number,
   codecs: TIFFCodecs,
   signal?: AbortSignal,
+  area?: TIFFRegion | 'header',
 ): TIFFPage {
   const tag = (id: number, fallback?: number): number => {
     const n = tags.get(id)?.[0] ?? fallback;
@@ -153,13 +203,29 @@ function rawTIFF(
     planar = tag(284, 1),
     predictor = tag(317, 1),
     compression = tag(259, 1);
-  if (
-    ![width, height, spp].every((n) => Number.isSafeInteger(n) && n > 0) ||
-    spp > 16 ||
-    width * height > maxPixels ||
-    width * height * spp > maxPixels * 4
-  )
+  if (![width, height, spp].every((n) => Number.isSafeInteger(n) && n > 0) || spp > 16 || !Number.isSafeInteger(width * height))
     throw corrupt('image exceeds sample bound');
+  // The bound is on what is held: the whole image, or only the region asked for (a header holds nothing).
+  if (area !== undefined && area !== 'header' && compression === 6) throw refuse('a region of an old-style JPEG page');
+  let rx = 0,
+    ry = 0,
+    rw = width,
+    rh = height,
+    step = 1;
+  if (area !== undefined && area !== 'header') {
+    ({ x: rx, y: ry, width: rw, height: rh } = area);
+    step = area.step ?? 1;
+    if (![rx, ry, rw, rh, step].every(Number.isSafeInteger) || rx < 0 || ry < 0 || rw < 1 || rh < 1 || step < 1)
+      throw new RangeError(
+        'TIFF region needs whole numbers: x and y from 0, width and height from 1, and a step from 1; pass them in pixels of the page',
+      );
+    if (rx + rw > width || ry + rh > height)
+      throw new RangeError(`TIFF region ${rx},${ry} ${rw} by ${rh} runs outside the ${width} by ${height} page; pass a region inside it`);
+  }
+  const outW = Math.ceil(rw / step),
+    outH = Math.ceil(rh / step),
+    held = area === 'header' ? 0 : outW * outH;
+  if (held > maxPixels || held * spp > maxPixels * 4) throw corrupt('image exceeds sample bound');
   const jpeg = compression === 6 || compression === 7;
   if (
     ![1, 2, 3].includes(format) ||
@@ -222,8 +288,19 @@ function rawTIFF(
           : bits <= 16
             ? Uint16Array
             : Uint32Array;
-  const samples: TIFFSamples = new Ctor(width * height * spp),
+  const samples: TIFFSamples = new Ctor(held * spp),
     tables = tags.get(347);
+  // A source column or row's place in the output, or -1 when the region leaves it out.
+  const outX = (px: number): number => {
+      const d = px - rx;
+      return d >= 0 && d < rw && d % step === 0 ? d / step : -1;
+    },
+    outY = (py: number): number => {
+      const d = py - ry;
+      return d >= 0 && d < rh && d % step === 0 ? d / step : -1;
+    };
+  if (area === 'header')
+    return { width, height, bits, sampleFormat: format, samplesPerPixel: spp, samples, description, tags, ascii };
   if (compression === 6) {
     // Old-style JPEG: the one interchange datastream JPEGInterchangeFormat points at, its components as stored.
     if (!tags.has(513) || planar !== 1)
@@ -241,6 +318,12 @@ function rawTIFF(
     for (let by = 0; by < down; by++)
       for (let bx = 0; bx < across; bx++) {
         signal?.throwIfAborted();
+        // A block with no kept column or row is neither read nor decompressed.
+        const x0 = bx * tw,
+          y0 = by * th,
+          firstX = x0 <= rx ? rx : rx + Math.ceil((x0 - rx) / step) * step,
+          firstY = y0 <= ry ? ry : ry + Math.ceil((y0 - ry) / step) * step;
+        if (firstX >= Math.min(x0 + tw, width, rx + rw) || firstY >= Math.min(y0 + th, height, ry + rh)) continue;
         const index = (plane * down + by) * across + bx,
           rows = tiled ? th : Math.min(th, height - by * th),
           size = rowBytes * rows,
@@ -255,10 +338,15 @@ function rawTIFF(
           const w = Math.min(tw, width - bx * tw),
             h = Math.min(rows, height - by * th),
             at = jpegSegment(jpegStream(tables, raw), maxPixels, bits, channels, w, h, tw, rows);
-          for (let y = 0; y < h; y++)
-            for (let x = 0; x < w; x++)
-              for (let c = 0; c < channels; c++)
-                samples[((by * th + y) * width + bx * tw + x) * spp + (planar === 2 ? plane : c)] = at(x, y, c);
+          for (let y = 0; y < h; y++) {
+            const oy = outY(by * th + y);
+            if (oy < 0) continue;
+            for (let x = 0; x < w; x++) {
+              const ox = outX(bx * tw + x);
+              if (ox < 0) continue;
+              for (let c = 0; c < channels; c++) samples[(oy * outW + ox) * spp + (planar === 2 ? plane : c)] = at(x, y, c);
+            }
+          }
           continue;
         }
         let decoded = decompress(compression, raw, size, tw, rows, channels, tag(292, 0), codecs);
@@ -269,6 +357,9 @@ function rawTIFF(
           row = new Float64Array(tw * channels),
           bps = bits / 8;
         for (let y = 0; y < rows; y++) {
+          if (by * th + y >= height) continue;
+          const oy = outY(by * th + y);
+          if (oy < 0) continue; // every row is predicted and read alone, so a skipped row costs the next nothing
           if (predictor === 3) floatPredictorRow(block, y * rowBytes, tw * channels, channels, bps, little);
           for (let i = 0; i < row.length; i++) {
             const at = y * rowBytes + i * bps;
@@ -285,13 +376,28 @@ function rawTIFF(
             if (predictor === 2 && i >= channels) v = (v + row[i - channels]) % (max + 1);
             row[i] = v;
           }
-          if (by * th + y >= height) continue;
-          for (let x = 0; x < tw && bx * tw + x < width; x++)
+          for (let x = 0; x < tw && bx * tw + x < width; x++) {
+            const ox = outX(bx * tw + x);
+            if (ox < 0) continue;
             for (let c = 0; c < channels; c++)
-              samples[((by * th + y) * width + bx * tw + x) * spp + (planar === 2 ? plane : c)] = row[x * channels + c];
+              samples[(oy * outW + ox) * spp + (planar === 2 ? plane : c)] = row[x * channels + c];
+          }
         }
       }
-  return { width, height, bits, sampleFormat: format, samplesPerPixel: spp, samples, description, tags, ascii };
+  if (area === undefined)
+    return { width, height, bits, sampleFormat: format, samplesPerPixel: spp, samples, description, tags, ascii };
+  return {
+    width: outW,
+    height: outH,
+    bits,
+    sampleFormat: format,
+    samplesPerPixel: spp,
+    samples,
+    description,
+    tags,
+    ascii,
+    region: { x: rx, y: ry, step, fullWidth: width, fullHeight: height },
+  };
 }
 
 /**

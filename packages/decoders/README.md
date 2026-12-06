@@ -566,6 +566,37 @@ A geographic grid (degrees) has to be converted to metres by you before it is a 
 Standard 1.1 (OGC 19-008r4), the tie point, pixel scale and transformation tags and the GeoKey ids; the GDAL GeoTIFF
 driver for the GDAL_NODATA text. `tests/geotiff.test.js` builds each case by hand.
 
+### Reading a window or an overview of a raster too large to decode whole
+
+A USGS 3DEP 1/3 arc-second tile is 10,812 by 10,812 samples, 117 million, about 470 MB as float32, and the route of a
+film can cross eight of them. `file.header(i)` gives a page's size, tags and (through `readGeoTIFF`) georeference with no
+pixel allocated. `geoRegion(info, {south, west, north, east}, {step?, maxSamples?, margin?})` turns a window in model
+coordinates (degrees for a geographic raster, metres for a projected one) into the pixel rectangle that covers it, plus
+a one sample margin so an interpolated lookup reaches the edge, and `file.read(i, signal, region)` decodes only the strips
+or tiles that meet it and holds only its samples, so the memory is the region's however large the page. The
+`maxPixels` bound applies to the region, so the default bound reads any window of a tile that a whole read refuses.
+`step` (or `maxSamples`, which picks it) keeps every step-th stored sample for a distant overview; they are the stored
+values, never averages, so a no-data sample cannot leak into a neighbour. `readGeoTIFF` of a region page gives the
+region's own transform (a decimated one reads as `'point'`). The samples are those of a whole read:
+`tests/tiff-region.test.js` compares them across tiled and striped, plain and Deflate pages, and reads a window of a
+400 million sample page that a whole read refuses. A page with the old-style JPEG compression (6) has one datastream for
+the whole image and refuses a region.
+
+```ts
+import {openTIFF} from 'margoengine/decoders/tiff';
+import {geoRegion, readGeoTIFF} from 'margoengine/decoders/geotiff';
+const bytes = new Uint8Array(await (await fetch('/dem.tif')).arrayBuffer()); // a USGS 3DEP tile, held as bytes only
+const file = openTIFF(bytes);
+const info = readGeoTIFF(file.header(0)); // no pixels decoded
+if (info.sampleBox && !info.rotated) {
+  const [west, south, east, north] = info.sampleBox, w = (east - west) / 10, h = (north - south) / 10;
+  const middle = {south: south + 4 * h, west: west + 4 * w, north: south + 5 * h, east: west + 5 * w};
+  const window = file.read(0, undefined, geoRegion(info, middle)); // only the strips or tiles that meet the window
+  const overview = file.read(0, undefined, geoRegion(info, {south, west, north, east}, {maxSamples: 256})); // decimated
+  console.log(window.width, window.height, overview.width, overview.height, readGeoTIFF(window).box);
+}
+```
+
 ## PCX (`@margoengine/decoders/pcx`)
 
 `parsePCX(bytes, {maxPixels?})` returns `{width, height, data}`, RGBA8 rows top first, like `parseTGA`. It is written from

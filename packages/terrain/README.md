@@ -1630,13 +1630,18 @@ const bed = elevationField(shoal, {site: {lat: 47.41875, lon: -85.79875}, spacin
 console.log(shoal.missing, bed(0, 0).toFixed(1), bed.surveyed[1].toFixed(1), bed.datum); // 1 -12.0 92.6 Lake Superior ...
 ```
 
-A USGS 3DEP 1/3 arc-second tile is 10,812 by 10,812 samples, over the decoder's default `maxPixels` of 2^26, so open it
-with `openTIFF(bytes, {maxPixels: 2 ** 27})`; the tile's vertical datum is NAVD 88 and the file does not say so, so pass it
-as `datum`. Land and lake grids carry different datums (a NOAA NCEI Great Lakes grid is metres from the lake's low water
+A USGS 3DEP 1/3 arc-second tile is 10,812 by 10,812 samples, over the decoder's default `maxPixels` of 2^26, so a whole
+read is refused: read the window you need with `geoRegion` and `file.read(0, undefined, region)` from
+`@margoengine/decoders/geotiff` (see its README), and pass that page to `readElevation`. The tile's vertical datum is
+NAVD 88 and the file does not say so, so pass it as `datum`. Land and lake grids carry different datums (a NOAA NCEI Great Lakes grid is metres from the lake's low water
 datum): `rebaseElevation(lake, {datum, offset})` states a grid against another datum by an offset you cite, and
 `joinElevations([land, lake])` reads several grids as one surface, refusing grids that name different datums; its
 `pick` option chooses the grid at each point, because a 3DEP land tile holds the lake's surface over the water and a coarse
-lake grid should only win where the land tile is at that surface. The offset is yours to state and cite; the engine never guesses it.
+lake grid should only win where the land tile is at that surface. The offset is yours to state and cite; the engine never guesses it. For Lake Superior the low water datum (chart datum) is 183.2 m (601.1 ft) above IGLD 1985, from the NOAA CO-OPS
+Great Lakes datum table (<https://tidesandcurrents.noaa.gov/gldatums.html>, read 2026-12-06); NOAA says IGLD 1985 will be
+revised to IGLD (2020), so check the table again. How IGLD 1985 relates to NAVD 88 at a place such as Whitefish Point: NOT
+FOUND on any NOAA, NGS or Great Lakes Coordinating Committee page read, so the offset from the lake's datum to NAVD 88 is yours
+to state from a source you cite, and the example below uses 183 m only as a stated test value.
 
 ```ts
 import {joinElevations, readElevation, rebaseElevation} from 'margoengine/terrain/elevation';

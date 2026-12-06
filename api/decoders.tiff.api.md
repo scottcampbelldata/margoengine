@@ -35,8 +35,11 @@ export interface TIFFFile {
     readonly bigTIFF: boolean;
     readonly length: number;
     readonly descriptions: readonly string[];
-    read(index: number, signal?: AbortSignal): TIFFPage;
+    read(index: number, signal?: AbortSignal, region?: TIFFRegion): TIFFPage;
+    header(index: number): TIFFHeader;
 }
+
+export type TIFFHeader = Omit<TIFFPage, 'samples'>;
 
 export interface TIFFOptions {
     maxPixels?: number;
@@ -54,6 +57,21 @@ export interface TIFFPage {
     readonly description: string;
     readonly tags: ReadonlyMap<number, readonly number[]>;
     readonly ascii: ReadonlyMap<number, string>;
+    readonly region?: {
+        readonly x: number;
+        readonly y: number;
+        readonly step: number;
+        readonly fullWidth: number;
+        readonly fullHeight: number;
+    };
+}
+
+export interface TIFFRegion {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+    readonly step?: number;
 }
 
 export type TIFFSamples = Uint8Array | Int8Array | Uint16Array | Int16Array | Uint32Array | Int32Array | Float32Array | Float64Array;
