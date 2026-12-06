@@ -291,6 +291,73 @@ engine.onFrame((_, delta) => stop.apply((seconds += delta)));
 engine.start();
 ```
 
+### Ships: `ShipJoints`
+
+A ship's rudder and screw are posed from her physics, never from a value of their own. `new ShipJoints(rig, ships,
+{ index, rudder, propeller })` from `@margoengine/gltf/scene` takes a `JointRig` and the ship solver
+(`@margoengine/physics/ship-ride` `ride.ships`, a `ShipSolver`); `apply()` reads `ships.status(index)` and sets each
+`rudder` part to the solver's rudder angle (radians, positive to starboard, turned at the solver's rudder rate toward
+its order: the MMG standard method, Yasukawa and Yoshimura 2015) and each `propeller` part to the shaft's angle
+(`status.shaft`, the revolutions each solver step ran, summed, 0 to below 2 pi, positive ahead), so the drawn screw
+keeps time with the thrust and the race. Each is a declared `hinge`: the rudder's axis turns its trailing edge to
+starboard for a positive value and its range must hold the solver's rudder limit (a rudder past its declared stops
+throws, naming the part); a propeller's range is a whole turn. A name may be a list, for levels of detail. Hatches,
+doors and ramps are intent groups of her schedule: a `JointActuator` whose source is `shipState(ride, { schedule })`
+from `@margoengine/physics/schedule`. Call `state(t)` first, which advances the ride, then both `apply` calls.
+`tests/ship-joints.test.js` rides a made-up coaster along a lane and checks every part against the solver's state.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { JointActuator, JointRig, ShipJoints } from 'margoengine/gltf/scene';
+import { Physics } from 'margoengine/physics';
+import { readSchedule, seaLane, shipState } from 'margoengine/physics/schedule';
+import { SpectralSea } from 'margoengine/physics/sea';
+import { ShipRide } from 'margoengine/physics/ship-ride';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
+// A made-up 40 m coaster: Rudder, Screw, Hatch_1 and Hatch_2 declared with margo:joint on its Hull.
+const coaster = await loadGLTF(engine, '/made-up-ship.gltf');
+await Physics.load();
+
+const lane = seaLane({ waypoints: [[0, 0], [5000, 0]], width: 400, lookahead: 120 });
+const schedule = readSchedule(
+  {
+    format: 'margo-schedule',
+    version: 1,
+    reference: 'midship',
+    entries: [
+      { start: { time: 0, at: 0, speed: 3 } },
+      { intent: { group: 'hatches', open: true, at: 4 } },
+      { intent: { group: 'hatches', open: false, at: 14 } },
+    ],
+  },
+  lane,
+);
+// The hull the physics floats: the coaster's 40 x 5 x 8 m box, bow toward +x.
+const vertices = [-20, -2.5, -4, 20, -2.5, -4, 20, 2.5, -4, -20, 2.5, -4, -20, -2.5, 4, 20, -2.5, 4, 20, 2.5, 4, -20, 2.5, 4];
+const indices = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5];
+const calm = { frequencies: Float64Array.of(0.1), directions: Float64Array.of(0), energy: new Float64Array(1), depth: Infinity, density: 1025 };
+const ride = await ShipRide.create({
+  physics: new Physics(null, { fixedTimestep: 1 / 60 }),
+  sea: new SpectralSea({ waves: calm, seed: 1 }),
+  ships: [{ model: [{ vertices, indices }], draft: 2, position: [0, 20], route: lane, schedule }],
+});
+
+const state = shipState(ride, { schedule }); // the one state: picture, sound and joints read it
+const rig = new JointRig([coaster]);
+const fittings = new ShipJoints(rig, ride.ships, { rudder: 'Rudder', propeller: 'Screw' });
+const hatches = new JointActuator(rig, state, { groups: { hatches: ['Hatch_1', 'Hatch_2'] } });
+let seconds = 0;
+engine.onFrame((_, delta) => {
+  seconds += delta;
+  state.state(seconds); // advances the ride to the frame
+  fittings.apply();
+  hatches.apply(seconds);
+});
+engine.start();
+```
+
 ### Level-of-detail groups by distance: `lodSwitch`
 
 `lodSwitch(engine, models, { distances })` from `@margoengine/gltf/scene` switches the nodes named `<base>_lod0`,

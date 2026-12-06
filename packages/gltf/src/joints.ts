@@ -442,3 +442,81 @@ export class JointActuator {
     return this;
   }
 }
+
+/**
+ * What {@link ShipJoints} reads of a ship's physics: a `ShipSolver` (`@margoengine/physics/ship`), which a `ShipRide`
+ * (`@margoengine/physics/ship-ride`) holds as `ride.ships`. `rudder` is the rudder's angle, rad, positive to starboard;
+ * `shaft` the propeller shaft's angle, rad, 0 to below 2 pi, turning positive ahead.
+ */
+export interface ShipJointSource {
+  status(index: number): { readonly rudder: number; readonly shaft: number };
+}
+
+/** The parts {@link ShipJoints} drives. A name may be a list: the same part at several levels of detail. */
+export interface ShipJointsOptions {
+  /** The ship's index in the solver (default 0). */
+  readonly index?: number;
+  /** Hinges turned by the rudder angle: the declared axis turns the trailing edge to starboard for a positive value. */
+  readonly rudder?: string | readonly string[];
+  /** Hinges turned by the shaft angle, each with a whole turn of range (2 pi): the axis turns them ahead for a positive value. */
+  readonly propeller?: string | readonly string[];
+}
+
+const TURN = 2 * Math.PI;
+const listOf = (names: string | readonly string[] | undefined): readonly string[] =>
+  names === undefined ? [] : typeof names === 'string' ? [names] : names;
+
+/**
+ * A ship's rudder and propeller posed from her solver's state, never from a value of their own: `apply()` reads
+ * `ships.status(index)` and sets each rudder part to the rudder's angle and each propeller part to the shaft's. The solver
+ * turns the rudder at its rate toward the order (MMG; Yasukawa and Yoshimura, "Introduction of MMG standard method for
+ * ship maneuvering predictions", Journal of Marine Science and Technology 20, 2015, https://doi.org/10.1007/s00773-014-0293-y)
+ * and sums the revolutions each step ran into the shaft's angle, so the drawn screw turns with the thrust and race the
+ * ship feels. Hatches, doors and ramps are intent groups: a {@link JointActuator} whose source is the ship's
+ * `shipState(ride, { schedule })`. Call `apply()` after the ride has advanced to the frame's time.
+ */
+export class ShipJoints {
+  private readonly index: number;
+  private readonly rudders: readonly string[];
+  private readonly propellers: readonly { readonly name: string; readonly min: number }[];
+  /**
+   * @throws RangeError for a part with no declared joint; TypeError for a slide, or a propeller whose range is less than a
+   * whole turn, or no parts at all.
+   */
+  constructor(
+    private readonly rig: JointRig,
+    private readonly ships: ShipJointSource,
+    options: ShipJointsOptions = {},
+  ) {
+    if (typeof ships?.status !== 'function') throw new TypeError('ShipJoints: a ship solver with status(index), such as ride.ships');
+    const index = options.index ?? 0;
+    if (!Number.isInteger(index) || index < 0) throw new TypeError(`ShipJoints: a ship index is a whole number 0 or more; got ${index}`);
+    this.index = index;
+    const hinge = (name: string) => {
+      const travel = rig.travel(name);
+      if (travel.type !== 'hinge') throw new TypeError(`${name}: a rudder or propeller turns, so its joint is a hinge, not a ${travel.type}`);
+      return travel;
+    };
+    this.rudders = listOf(options.rudder);
+    for (const name of this.rudders) hinge(name);
+    this.propellers = listOf(options.propeller).map((name) => {
+      const { min, max } = hinge(name);
+      if (max - min < TURN - 1e-6)
+        throw new TypeError(`${name}: a propeller turns without end, so its range is a whole turn (2 pi), not ${min} to ${max}`);
+      return { name, min };
+    });
+    if (!this.rudders.length && !this.propellers.length) throw new TypeError('ShipJoints: name a rudder or a propeller part');
+  }
+  /** Poses the parts from the solver's last step. @throws RangeError when the rudder's angle is outside a part's declared range. */
+  apply(): this {
+    const { rudder, shaft } = this.ships.status(this.index);
+    if (!Number.isFinite(rudder) || !Number.isFinite(shaft))
+      throw new TypeError(`ShipJoints: ship ${this.index}'s solver gave no finite rudder and shaft angles (a solver without a shaft?)`);
+    for (const name of this.rudders) this.rig.set(name, rudder);
+    for (const { name, min } of this.propellers) {
+      const turn = (shaft - min) % TURN;
+      this.rig.set(name, min + (turn < 0 ? turn + TURN : turn));
+    }
+    return this;
+  }
+}

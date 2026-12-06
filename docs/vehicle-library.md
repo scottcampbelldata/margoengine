@@ -79,9 +79,11 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
    in film code; outside the range throws; `physicsJoint` gives the matching revolute or prismatic joint) and
    `JointActuator` drives parts from any intent source (`intent(group, t)`, a schedule as it is) on minimum-jerk paths,
    seekable. `@margoengine/machinery/mechanisms` `WalschaertsGear` and `StephensonGear` pose a locomotive's valve gear
-   from the driving axle's turn and the reverser. Open: a `margo:jointGroup` tag so intent groups live in the asset
-   (FORMAT.md and the add-on), binding the valve gear poses to a locomotive asset's rod nodes, and rudder, propeller
-   and hatch joints read from the ship state.
+   from the driving axle's turn and the reverser. `ShipJoints` poses a ship's rudder and screw from `ShipSolver`'s
+   status (the rudder angle, and the shaft angle the solver now sums from the revolutions each step ran), and her
+   hatches are intent groups of `shipState(ride, { schedule })` through `JointActuator`. Open: a `margo:jointGroup`
+   tag so intent groups live in the asset (FORMAT.md and the add-on), and binding the valve gear poses to a locomotive
+   asset's rod nodes.
 4. The shared vehicle layer, used by every class:
    - a route: a track, road, sea lane or flight path, made from splines, `@margoengine/road` graphs, GeoJSON or
      survey data;

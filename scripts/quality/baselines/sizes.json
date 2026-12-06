@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 27188797,
+  "total": 27196624,
   "history": [
     {
       "date": "2026-10-24",
@@ -17869,6 +17869,12 @@
       "commit": "HEAD",
       "reason": "sky fog haze weighting derived (item 2 of gap lane E): the sun's beam crosses the haze above the eye on its Kasten-Young slant path and the diffuse light by the diffusivity factor 1.66, in place of one e^(-density H) for both (airMass, fogHazeUniform's sunUp, the sky passing its sun's elevation). Measured with this build against its parent, same method: @margoengine/sky/fog 6,046 to 6,132 B gzip, @margoengine/sky 33,160 to 33,247 B, @margoengine/sky/scenes 34,943 to 35,040 B, sky/base 13,897 to 13,901 B, sky/night-preset 15,384 to 15,388 B; each budget rises by its own growth (+86, +87, +97, +4, +4). The terms are two lines of the fog's uniform row and its CPU mirror; no split could hold them apart from the fog.",
       "grew": 278
+    },
+    {
+      "date": "2026-12-06",
+      "commit": "HEAD",
+      "reason": "joints as data (vehicle-library item 3), recorded for the lane's three landings and this one: @margoengine/gltf/scene gains JointRig, JointActuator (minimum-jerk moves from a vehicle's intent(group, t) source, the jointIntents adapter) and ShipJoints (a ship's rudder and screw read from ShipSolver's status); @margoengine/machinery/mechanisms gains WalschaertsGear and StephensonGear (fdb1720cda). Measured gzip with this build, the gate's method: gltf/scene 6,494 B (the budget stood at 1,680 B, below the 3,350 B the entry already measured before this lane), machinery/mechanisms 3,930 to 6,621 B. Each budget is its measurement plus the gate's headroom. A split would put the joints in an entry of their own that every vehicle runtime loads with the node rig anyway; the valve gears share the linkage solver of the entry. @margoengine/physics/ship (37,603 B, the new shaft angle included) stays within its 38,016 B budget.",
+      "grew": 7827
     }
   ],
   "items": {
@@ -18360,7 +18366,7 @@
     "@margoengine/gltf/progressive": 105020,
     "@margoengine/gltf/quantized": 1331,
     "@margoengine/gltf/report": 12375,
-    "@margoengine/gltf/scene": 1680,
+    "@margoengine/gltf/scene": 6750,
     "@margoengine/gltf/scene-data": 1663,
     "@margoengine/gltf/soft-mesh": 75488,
     "@margoengine/gltf/spec-gloss": 12038,
@@ -18567,7 +18573,7 @@
     "@margoengine/machinery/exploded": 970,
     "@margoengine/machinery/kinematics": 3801,
     "@margoengine/machinery/materials": 648,
-    "@margoengine/machinery/mechanisms": 4120,
+    "@margoengine/machinery/mechanisms": 6877,
     "@margoengine/machinery/metrology": 2911,
     "@margoengine/machinery/overlays": 2296,
     "@margoengine/machinery/react": 4713,

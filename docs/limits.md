@@ -1605,6 +1605,10 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
   A re-planned move that would carry past an end of the travel is held at the end, as a stop holds it.
 - Intent groups are given by the caller (a list or a /pattern/), or a part's own or LOD base name; an asset tag for them
   waits on FORMAT.md and the add-on. The `./scene` entry grew from 3,350 to 5,395 B gzip.
+- `ShipJoints` reads one propeller shaft a ship, as `ShipSolver` models one screw. The shaft turns at the revolutions
+  each step ran, set at once: the solver has no shaft inertia or engine response, so the drawn screw changes speed as
+  sharply as the telegraph does. A screw's blades are not drawn blurred at speed. A rudder whose declared range does not
+  hold the solver's rudder limit throws when the solver turns it past the stop.
 
 ## Scatter contact check (`@margoengine/scatter/contact-check`, 2026-12-05)
 

@@ -192,6 +192,24 @@ export interface ScheduleIntentEvent {
     readonly to: number;
 }
 
+export interface ShipJointSource {
+    status(index: number): {
+        readonly rudder: number;
+        readonly shaft: number;
+    };
+}
+
+export class ShipJoints {
+    constructor(rig: JointRig, ships: ShipJointSource, options?: ShipJointsOptions);
+    apply(): this;
+}
+
+export interface ShipJointsOptions {
+    readonly index?: number;
+    readonly rudder?: string | readonly string[];
+    readonly propeller?: string | readonly string[];
+}
+
 export function fitScene(instance: EngineKernel, roots: Iterable<Mesh>, options?: SceneFitOptions): Float32Array;
 
 export function gatherSceneBuffers(instance: EngineKernel, roots: Iterable<Mesh>, options?: SceneQueryOptions): SceneBuffers[] | null;

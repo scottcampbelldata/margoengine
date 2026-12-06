@@ -2,7 +2,7 @@
 // or a range, and scheduled open and close events drive it on a minimum-jerk path that seeks exactly.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { JointRig, JointActuator, jointIntents } from '../dist/scene.js';
+import { JointRig, JointActuator, ShipJoints, jointIntents } from '../dist/scene.js';
 
 const node = (name) => ({
   name,
@@ -244,4 +244,50 @@ test('a source state out of shape, or one whose changes do not fall going back, 
   assert.throws(() => stuck.valueAt('Door', 3), /do not fall/);
   assert.throws(() => new JointActuator(rig, { intent: () => ({}), groups: ['ramp'] }), /neither an intent group/);
   assert.throws(() => new JointActuator(rig, {}), /intent\(group, time\)/);
+});
+
+// A made-up ship's moving parts: a rudder on its local Y, a screw on its local X with a whole turn of range, and one
+// that may not be a screw, its range short of a turn.
+const shipDoc = {
+  nodes: [
+    { name: 'Rudder', translation: [-20, -2, 0], extras: travel('hinge', 1, -0.62, 0.62) },
+    { name: 'Screw_lod0', translation: [-18, -2.5, 0], extras: travel('hinge', 0, 0, 2 * Math.PI) },
+    { name: 'Screw_lod1', translation: [-18, -2.5, 0], extras: travel('hinge', 0, -Math.PI, Math.PI) },
+    { name: 'Stub', translation: [-18, -2.5, 0], extras: travel('hinge', 0, 0, 3) },
+    { name: 'Gangway', translation: [0, 2, 5], extras: travel('slide', 0, 0, 4) },
+  ],
+};
+const shipModel = () => {
+  const nodes = shipDoc.nodes.map((n) => node(n.name));
+  return { nodes, asset: { doc: shipDoc }, by: Object.fromEntries(nodes.map((n) => [n.name, n])) };
+};
+/** A stand-in for ShipSolver: status(index) as its last step left it. */
+const solver = (rudder, shaft) => ({ calls: [], status(index) { this.calls.push(index); return { rudder, shaft }; } });
+
+test("ShipJoints poses the rudder and screw from the solver's status alone, the screw wrapped into its declared turn", () => {
+  const m = shipModel(), rig = new JointRig([m]);
+  const ships = solver(-0.3, 5.5);
+  new ShipJoints(rig, ships, { index: 2, rudder: 'Rudder', propeller: ['Screw_lod0', 'Screw_lod1'] }).apply();
+  assert.deepEqual(ships.calls, [2]);
+  assert.equal(rig.value('Rudder'), -0.3);
+  assert.equal(rig.value('Screw_lod0'), 5.5);
+  near(rig.value('Screw_lod1'), 5.5 - 2 * Math.PI);
+  // The rudder turns about its local Y: half the angle in the quaternion's Y and W.
+  near(m.by.Rudder.q, [0, Math.sin(-0.15), 0, Math.cos(-0.15)]);
+  // Both levels of detail of the screw show one pose.
+  near(m.by.Screw_lod0.q.map(Math.abs), m.by.Screw_lod1.q.map(Math.abs));
+});
+
+test("ShipJoints refuses parts that cannot follow the ship: a slide, a screw short of a turn, a rudder past its stops, no solver", () => {
+  const rig = new JointRig([shipModel()]);
+  assert.throws(() => new ShipJoints(rig, solver(0, 0), { rudder: 'Gangway' }), /is a hinge, not a slide/);
+  assert.throws(() => new ShipJoints(rig, solver(0, 0), { propeller: 'Stub' }), /range is a whole turn/);
+  assert.throws(() => new ShipJoints(rig, solver(0, 0), { rudder: 'Mast' }), RangeError);
+  assert.throws(() => new ShipJoints(rig, solver(0, 0), {}), /name a rudder or a propeller/);
+  assert.throws(() => new ShipJoints(rig, {}, { rudder: 'Rudder' }), /status\(index\)/);
+  assert.throws(() => new ShipJoints(rig, solver(0, 0), { index: -1, rudder: 'Rudder' }), /whole number/);
+  // The solver's rudder past the part's declared stops is the asset's fault, named, never clamped away.
+  assert.throws(() => new ShipJoints(rig, solver(0.7, 0), { rudder: 'Rudder' }).apply(), /outside its declared hinge range/);
+  // A solver from before the shaft angle (no `shaft`) is refused rather than drawn still.
+  assert.throws(() => new ShipJoints(rig, { status: () => ({ rudder: 0 }) }, { propeller: 'Screw_lod0' }).apply(), /finite rudder and shaft/);
 });
