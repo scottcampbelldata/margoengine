@@ -31,6 +31,7 @@ export const EXAMPLE_FOLDERS = [
   'from-threejs',
   'gallery',
   'kitty-hawk',
+  'library-check',
   'molten-words',
   'orrery',
   'quickstart',

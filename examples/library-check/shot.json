@@ -1,0 +1,33 @@
+{
+  "format": "margo-cutscene",
+  "version": 1,
+  "duration": 8,
+  "tracks": [],
+  "shot": {
+    "format": "margo-shot",
+    "version": 1,
+    "id": "library-check",
+    "kind": "long",
+    "seed": 1306,
+    "size": [1920, 1080],
+    "fps": 24,
+    "seconds": 8,
+    "msaa": 1,
+    "tier": "high",
+    "kit": null,
+    "subframes": 1,
+    "shutter": 180,
+    "grade": null,
+    "endCard": null,
+    "warmup": 4,
+    "probes": { "front": 1, "side": 3, "back": 5, "return": 7 },
+    "page": {
+      "path": "examples/library-check/index.html",
+      "query": { "capture": 1, "seconds": 8, "asset": "/film-cache/library-check/lamp-post/" },
+      "css": "#status{display:none!important}",
+      "engine": "libraryCheck.engine",
+      "apply": "libraryCheck.apply",
+      "ready": "#viewport[data-ready=\"true\"]"
+    }
+  }
+}

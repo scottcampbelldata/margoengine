@@ -9,6 +9,8 @@ the add-on's library export and the batch import cleanup, end to end through the
    emissive non-lamp material and a colour map with light baked in, comes out at its given height, facing +Z, on its
    origin, under its triangle budget, with LODs, no stray properties or emission, the baked light divided out, contact
    intent, and passes the gate.
+With --keep, the cleaned asset is also kept in $MARGO_FILM_CACHE/library-check/lamp-post (the render runner's film
+cache, served at /film-cache/), for the whole-scene check examples/library-check/shot.json renders next.
 Temporary folders are deleted at the end. Exit code 1 on any failure (--python-exit-code 1).
 """
 import importlib.util
@@ -38,6 +40,7 @@ cspec.loader.exec_module(cleanup)
 
 repo, node = os.environ["MARGO_REPO"], os.environ["MARGO_NODE"]
 work = Path(tempfile.mkdtemp(prefix="margo-addon-test-"))
+args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
 
 def glb_json(path):
@@ -182,6 +185,11 @@ def check_cleanup():
     passed, report = library.run_gate(repo, str(out), node)
     assert passed, report
     print("cleanup: the cleaned asset passes the gate")
+    if "--keep" in args:
+        keep = Path(os.environ["MARGO_FILM_CACHE"]) / "library-check" / "lamp-post"
+        shutil.rmtree(keep, ignore_errors=True)
+        shutil.copytree(out, keep)
+        print(f"cleanup: kept in {keep} for examples/library-check")
 
 
 try:

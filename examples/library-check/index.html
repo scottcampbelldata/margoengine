@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Library check | Margo Engine</title>
+  <meta name="description" content="One library asset, as the Blender add-on or the batch import made it, on terrain under a sky.">
+  <style>
+    body { margin: 0; background: #11161a; color: #e6e2da; font: 14px system-ui, sans-serif; }
+    #viewport { position: fixed; inset: 0; }
+    #status { position: fixed; top: 16px; left: 24px; margin: 0; }
+  </style>
+</head>
+<body>
+  <div id="viewport"></div>
+  <p id="status" role="status">Loading the asset…</p>
+  <script type="module">
+    import { needsWebGPU } from '../needs-webgpu.js';
+    needsWebGPU('#viewport').then((ok) => ok && import('./main.ts'));
+  </script>
+</body>
+</html>
