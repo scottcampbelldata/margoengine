@@ -124,6 +124,31 @@ using no film files (`tests/no-film-imports.test.js`).
    `@margoengine/procedural/vehicles` `generateLocomotive` (coaches, sleepers, diners, cabooses, wagons by type; ship
    hulls from lines plans and principal dimensions later, for item 7), each carrying asset.json, spec and intent and
    passing certification, placed by `loadTrain` and `loadShip`.
+   (3b) Imperfections (Scott, 2026-12-06: every library asset has imperfections and must not look too clean, regular
+   or identical), built in the generator's shared base, its gate applying to every library asset (converted, cleaned
+   or generated):
+   - An imperfection solver, data-driven, seeded by asset id plus livery, no hand placement. Geometry: dents, panel
+     sag and misalignment, bowed boards, slightly out-of-true parts. Surface: paint fade by sun exposure, grime by
+     accessibility and rain streaking, rust and chipping at edges, rivets and water traps, wear where people touch and
+     step (handrails, steps, door handles), wheel-spray dirt along the lower body, soot downwind of stacks, patched
+     repairs and replacement parts in mismatched paint. Age and service from the asset's era, service years, climate
+     and maintenance level.
+   - Where versus what: the solver decides where wear goes from physical causes (sun exposure, water flow over the
+     actual geometry in the spirit of Dorsey et al. 1996, accessibility, touch and step zones, wheel-spray and soot
+     paths from the engine's own simulations where they exist); real CC0 scanned material detail (ambientCG, Poly Haven:
+     rust, paint chips, grime, wood grain) decides what it looks like. No pure-noise grime.
+   - Seeded service history: each asset carries a small history (years, climate, repairs, incidents) that the solver
+     turns into specific marks (a patched panel, a replaced door in newer paint), so marks read as caused.
+   - Reuse first: `physics/ageing`, `materials` layered and soot, `post/decals` and `post/material-decals`; extend them.
+   - Research first: Dorsey and Hanrahan, appearance change and weathering (1996 on); Miller 1994, accessibility
+     shading; Chen et al. 2005, gamma-ton tracing; Merillou et al., rust and corrosion; newer surveys. Cited in the
+     change.
+   - A fail-closed "too clean" certification gate, calibrated to references: each asset's wear statistics (coverage by
+     zone, colour and roughness distribution, at each LOD) against reference photos for its class, era and maintenance
+     level. It fails an asset with no imperfection data, too clean, overdone (uniform grime everywhere), with regular
+     repeats, or with two instances of a class rendering identically in a consist or fleet. Planted-defect tests: a
+     clean asset, an identical pair and an over-grimed asset are refused. Scott still judges the first asset of each
+     class on real frames against reference photos. The rule goes into AGENTS.md's ten rules when the gate lands.
 4. Then the rest in order: the rest of the rail merge below (c2, d), the no-keyframes gate (G-b), items 2b to 2d,
    joints as data (item 3), the route, schedule and state layer (item 4), `loadTrain` with reskinning, library
    metadata and search, the physical spec, consist by query and certification (item 6), places (11a, 11b), then

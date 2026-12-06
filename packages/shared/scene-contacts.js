@@ -1,5 +1,5 @@
 import { hitsDrawnSolverContact, hitsPosedSurface, verifyPosedOverlap, witnessTouchesFacingSurface } from './posed-overlap.js';
-import { contactDirection, contactWitnessDistance, contactWitnessFacesSource, contactWitnessOrigin, localContactDirection } from './contact-witness.js';
+import { contactDirection, contactWitnessBack, contactWitnessDistance, contactWitnessFacesSource, contactWitnessOrigin, localContactDirection } from './contact-witness.js';
 import { GROUND_EMBED_MAX, groundClaim } from './ground-claim.js';
 import { engineRegistry, isEngineRecord } from '@margoengine/math/registry';
 import { composeMatrix, invertMatrix, multiplyMatrices } from '@margoengine/math/mat4';
@@ -251,6 +251,7 @@ const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
  * inside the triangle: Ericson 2004, 3.4), each with the face's outward normal: [[vertex, normal], ...].
  */
 function onFaces(points, positions, indices) {
+  const gapMax = contactWitnessDistance - contactWitnessBack;
   const out = [];
   for (let t = 0; t < indices.length; t += 3) {
     const a = [0, 1, 2].map((k) => positions[3 * indices[t] + k]), b = [0, 1, 2].map((k) => positions[3 * indices[t + 1] + k]), c = [0, 1, 2].map((k) => positions[3 * indices[t + 2] + k]);
@@ -261,7 +262,9 @@ function onFaces(points, positions, indices) {
     const normal = n.map((x) => x / area), uu = dot3(u, u), uw = dot3(u, w), ww = dot3(w, w), den = uu * ww - uw * uw;
     for (let i = 0; i < points.length; i += 3) {
       const d = [points[i] - a[0], points[i + 1] - a[1], points[i + 2] - a[2]];
-      if (Math.abs(dot3(d, normal)) > 1e-5) continue;
+      // In the contact band the frame check certifies: 2 mm into the face to 3 mm off it, along its normal.
+      const off = dot3(d, normal);
+      if (off < -contactWitnessBack || off > gapMax) continue;
       const du = dot3(d, u), dw = dot3(d, w), s = (ww * du - uw * dw) / den, r = (uu * dw - uw * du) / den, e = 1e-6;
       if (s >= -e && r >= -e && s + r <= 1 + e) out.push([i / 3, normal]);
     }
@@ -343,18 +346,19 @@ function sweepTravel({ model, records, intent, mesh, node, instanced }, scene, c
     if (mode === 'attached') return guides.some(({ records: rs }) => rs.some((rr) => onFaces(q, rr.positions, rr.indices).length));
     const d = apply(m, apply(c.record.matrix, c.direction, 0), 0), len = Math.hypot(...d);
     if (!(len > 0)) return false;
-    const dir = d.map((x) => x / len), origin = q.map((v, k) => v - SEAT * dir[k]);
+    const dir = d.map((x) => x / len), origin = q.map((v, k) => v - contactWitnessBack * dir[k]);
     return guides.some(({ records: rs }) => rs.some((rr) => rr.body.colliders.some((col) => {
-      const hit = c.record.physics.raycastCollider(col, origin, dir, { maxDistance: 2 * SEAT, solid: false });
-      return hit && contactWitnessFacesSource(hit.normal, dir) && -dot3(hit.normal, down) >= STEEPEST && hitsPosedSurface(rr, origin, dir, 2 * SEAT);
+      const hit = c.record.physics.raycastCollider(col, origin, dir, { maxDistance: contactWitnessDistance, solid: false });
+      return hit && contactWitnessFacesSource(hit.normal, dir) && -dot3(hit.normal, down) >= STEEPEST && hitsPosedSurface(rr, origin, dir, contactWitnessDistance);
     })));
   };
   return candidates.filter((c) => poses.every((m) => holds(c, m)));
 }
 /**
  * The contact points of an intent without points, from the drawn geometry, its pose and its receiver (packages/blender/
- * FORMAT.md, Contact intent): supported, the vertices whose cast along gravity meets the receiver within 1 mm on a face
- * no steeper than 60 degrees; attached, the vertices on the receiver's faces, cast into them; embedded, the vertices at
+ * FORMAT.md, Contact intent): supported, the vertices whose cast along gravity meets the receiver in the contact band the
+ * frame check certifies (2 mm into it to 3 mm off it, contact-witness.js) on a face
+ * no steeper than 60 degrees; attached, the vertices on the receiver's faces within that band, cast into them; embedded, the vertices at
  * which the drawn terrain stands 2 to 498 mm above. At most `intent.count` (default 8), spread by farthest-point
  * sampling. A string is the reason none was found.
  */
@@ -386,14 +390,14 @@ function deriveSamples(obligation, scene) {
         if (terrain.witness([p[0], p[1] + GROUND_EMBED_MAX - EMBED_SEAT, p[2]], [0, -1, 0], GROUND_EMBED_MAX - 2 * EMBED_SEAT)) add(local, [0, -1, 0], { model: terrain.name });
         continue;
       }
-      const origin = p.map((v, k) => v - SEAT * down[k]);
+      const origin = p.map((v, k) => v - (onTerrain ? SEAT : contactWitnessBack) * down[k]);
       if (onTerrain) {
         if (terrain.witness(origin, down, 2 * SEAT) && !(terrain.slopeAt?.(p[0], p[2]) > 60)) add(local, down, { model: terrain.name });
         continue;
       }
       const target = receivers.find(({ records: rs }) => rs.some((rr) => rr.body.colliders.some((c) => {
-        const hit = r.physics.raycastCollider(c, origin, down, { maxDistance: 2 * SEAT, solid: false });
-        return hit && contactWitnessFacesSource(hit.normal, down) && -dot3(hit.normal, down) >= STEEPEST && hitsPosedSurface(rr, origin, down, 2 * SEAT);
+        const hit = r.physics.raycastCollider(c, origin, down, { maxDistance: contactWitnessDistance, solid: false });
+        return hit && contactWitnessFacesSource(hit.normal, down) && -dot3(hit.normal, down) >= STEEPEST && hitsPosedSurface(rr, origin, down, contactWitnessDistance);
       })))?.target;
       if (target) add(local, down, target);
     }
@@ -403,8 +407,8 @@ function deriveSamples(obligation, scene) {
   const found = spread(swept, count);
   if (!found.length && candidates.length) return `no point holds its contact over the whole ${intent.travel.type} travel ${intent.travel.min} to ${intent.travel.max}`;
   if (!found.length)
-    return mode === 'attached' ? 'no vertex lies on a face of its receiver' : mode === 'embedded' ? 'the drawn terrain stands 2 to 498 mm above none of its vertices'
-      : 'no vertex rests on its receiver within 1 mm on ground no steeper than 60 degrees';
+    return mode === 'attached' ? 'no vertex lies on a face of its receiver within the contact band (2 mm into it to 3 mm off it)' : mode === 'embedded' ? 'the drawn terrain stands 2 to 498 mm above none of its vertices'
+      : 'no vertex rests on its receiver within the contact band (2 mm into it to 3 mm above) on ground no steeper than 60 degrees';
   return found.map(({ primitive, vertex, direction, target }) => ({ primitive, vertex, target: { ...target }, direction: direction.map((x) => x + 0) }));
 }
 

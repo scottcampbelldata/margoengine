@@ -269,6 +269,40 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   and fails closed after `settleTimeout` (default 120 s) naming every tile it waits on
   (`packages/terrain/test/stream-settle-retry.test.js`).
 
+### Fixed 2026-12-06: contact intent derived its points in a narrower band than the frame check certifies (KB-CONTACT-BAND1, gltf/physics, shared)
+
+- **Repro:** the Last Train train converted to contact intent (job 20261206-051037434): 1,225 parts missed, every one
+  1 to 3 mm or less off its receiver (audit gaps: 134 under 10 um, 451 under 1 mm, 412 and 107 from 1 to 3 mm).
+- **Cause:** `deriveSamples` took an attached vertex only within 10 um of a receiver face's plane and a supported
+  vertex only within 1 mm along gravity, while the frame check certifies a point from 2 mm into its receiver to 3 mm off
+  it (`contact-witness.js`). Points the check would pass were never derived.
+- **Fix:** derivation and the travel sweep use the witness band (`contactWitnessBack`, `contactWitnessDistance`)
+  (`packages/gltf/test/mesh-contacts.test.js`: 2.5 mm passes, 4 mm and 1 cm fail).
+
+### Open 2026-12-06: the Last Train train's hinged doors turn about their centres (KB-TRAIN-HINGE-PIVOT1, asset)
+
+- **Repro:** `tools/shot/contact-intent.mjs` on `alpine-railway/train/train-film/train-lod0.glb` with its `parts.json`:
+  the entrance, vestibule, end, cab, guard, saloon and galley doors (64 parts) are held, not jointed.
+- **Cause:** each door's node origin is at the door's centre bottom (its mesh spans -w/2 to +w/2), so a `hinge` joint,
+  which turns about the part's own local axis, would swing the door about its middle. The hinge line is asset data.
+- **Fix owed:** the train's builder (Codex brief in the NAS `coordination/codex` folder) moves each hinged door's origin
+  to its hinge edge; then `parts.json` gives them `hinge` joints and the audit sweeps their travel.
+
+### Open 2026-12-06: the Last Train train marks its tail lamps as moving (KB-TRAIN-MARKERS1, asset)
+
+- **Repro:** the same conversion holds the 6 `TailLamp_*` parts: they carry `margo:moving` with no travel to give.
+- **Cause:** a lamp hung on a bracket is lifted off by a person, not moved by a joint; the builder's marker says
+  nothing the engine can run. **Fix owed:** the builder confirms whether the lamps hinge on their brackets (then a
+  hinge joint) or are fixed fittings (then no marker).
+
+### Open 2026-12-06: loose items in a vehicle are not simulated (GAP-LOOSE-LOAD1, physics, cinematic/rail)
+
+- **Repro:** the Last Train conversion holds 26 loose props (suitcases, rucksacks, newspapers, tea cups, a glove) that
+  the builder marked as moving: they stay `supported` on their racks and tables.
+- **Cause:** no runtime moves a loose item from the vehicle's felt gravity (`RailVehiclePose.felt`) yet, and a library
+  asset cannot declare a `dynamic` contact (the loader needs `margo:ccdEveryStep`, which the asset rule refuses as solver
+  tuning). **Fix owed:** a loose-load runtime that simulates supported items on their receivers from the felt gravity.
+
 ### Open 2026-12-02: Last Train's sound keeps its own copies of the walks and doors (KB-SOUND-ONESOURCE1, films, AGENTS.md "One source of truth")
 
 - **Repro:** compare `examples/showcase-films/last-train-sound-timeline.mjs` (`WALK_STARTS`, `COMPARTMENT_DOOR`, the walks)

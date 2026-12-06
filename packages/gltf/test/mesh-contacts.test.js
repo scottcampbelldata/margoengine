@@ -36,7 +36,13 @@ test('intent-tagged code-built meshes: the check derives their points; floating,
   await Physics.load();
   const cases = [
     [0, 0, null],
-    [0.01, 0, /No supported contact for mesh 1: no vertex rests on its receiver within 1 mm/],
+    // Points are derived in the band the frame check certifies, 2 mm into the receiver to 3 mm off it (KB-CONTACT-BAND1):
+    // the Last Train train's 1,225 parts 1 to 3 mm off their receivers were refused by a 1 mm and a 10 um derivation.
+    [0.0025, 0, null],
+    [0, 0.0025, null],
+    [0.004, 0, /No supported contact for mesh 1: no vertex rests on its receiver within the contact band/],
+    [0, 0.004, /No attached contact for mesh 2: no vertex lies on a face of its receiver within the contact band/],
+    [0.01, 0, /No supported contact for mesh 1: no vertex rests on its receiver within the contact band/],
     [-0.01, 0, /No supported contact for mesh 1/],
     [0, 0.01, /No attached contact for mesh 2: no vertex lies on a face of its receiver/],
   ];
@@ -53,10 +59,10 @@ test('intent-tagged code-built meshes: the check derives their points; floating,
       if (error) assert.throws(() => verifyGLTFSceneContacts(engine), error, JSON.stringify({ lift, gap }));
       else assert.equal(verifyGLTFSceneContacts(engine), 3);
       // An audit says how far the detached plaque stands from its receiver (1 cm), not only that it misses.
-      if (gap) {
+      if (error && gap) {
         const miss = auditGLTFSceneContacts(engine).misses.find((m) => m.name === 'mesh 2');
         assert.ok(Math.abs(miss.gap - gap) < 1e-4, `gap ${miss.gap}`);
-        assert.match(miss.message, /its nearest vertex is 0\.01\d* m from block/);
+        assert.ok(miss.message.includes(`its nearest vertex is ${gap}`) && miss.message.endsWith('m from block'), miss.message);
       }
     } finally {
       for (const b of bound) b.dispose();

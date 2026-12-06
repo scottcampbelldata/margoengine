@@ -1,8 +1,10 @@
-// Model contact certificates cast from 2 mm behind the drawn vertex to 3 mm beyond it.
+// Model contact certificates cast from 2 mm behind the drawn vertex to 3 mm beyond it: the one contact band, which
+// the points derived from contact intent are chosen within too (scene-contacts.js deriveSamples).
+export const contactWitnessBack = 0.002;
 export const contactWitnessDistance = 0.005;
 
 export function contactWitnessOrigin(positions, vertex, direction) {
-  return direction.map((component, axis) => positions[3 * vertex + axis] - 0.002 * component);
+  return direction.map((component, axis) => positions[3 * vertex + axis] - contactWitnessBack * component);
 }
 
 export function contactWitnessFacesSource(normal, direction) {
