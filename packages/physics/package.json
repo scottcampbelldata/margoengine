@@ -335,6 +335,10 @@
       "types": "./dist/seakeeping/index.d.ts",
       "import": "./dist/seakeeping.js"
     },
+    "./detonation": {
+      "types": "./dist/detonation/index.d.ts",
+      "import": "./dist/detonation.js"
+    },
     "./hull-girder": {
       "types": "./dist/hull-girder/index.d.ts",
       "import": "./dist/hull-girder.js"

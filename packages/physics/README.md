@@ -12622,6 +12622,65 @@ world.advance(30);
 console.log(shed.linearVelocity, blast.counts, blast.pressureAt([0, 1.5, 30], 0.15));
 ```
 
+## Detonations (`@margoengine/physics/detonation`)
+
+`detonation(options)` runs a ground burst, buried or on the surface, as one physics event on film time.
+- **Charges:** FIRE-05's `ExplosionSolver`, a crater per charge dug in `ground`, its rock thrown at the point-source
+  law's speeds in the rock's Kuz-Ram sizes onto a `TerrainBed` of your `height(x, z)`.
+- **Air blast:** FIRE-04's `BlastSolver`, read by `pressure`, `sound`, `recording` and a camera's `shake`.
+- **Column:** FIRE-03's `PlumeSolver`, the thermal the heat lifts.
+- **Sand (optional, `dust`):** the crater's grains carried up the column and down onto the land by ATMO-06's particles,
+  read by `dustfall()`.
+
+It is one `PhysicsWorld` with snapshots every `keyEvery` film seconds, so `seek(t)` goes back as well as on and gives the
+same state whatever order it is reached in. A film passes its own numbers (charges, depth, ground, rock, grains) and
+calls this; the event itself is not rebuilt per film.
+
+```ts
+import { CRATER_GROUNDS, detonation } from '@margoengine/physics/detonation';
+
+// Two charges 35 m down in wet soft rock under fields falling 2 m in 100, 1.6 s apart.
+const boom = await detonation({
+  height: (x) => 90 - 0.02 * x,
+  charges: [
+    { time: 2, at: [-40, 10], tnt: 2.2e6 },
+    { time: 3.6, at: [55, -15], tnt: 1.8e6 },
+  ],
+  depth: 35,
+  ground: CRATER_GROUNDS.wetSoftRock,
+  pieces: 100,
+});
+boom.seek(60);
+console.log(boom.rocks().every((r) => r.landed)); // true: the thrown rock is all down a minute on
+console.log(boom.column()[0].top > 1000); // true: the column is past a kilometre
+const camera = [2000, 50, 0];
+console.log(Math.max(...boom.sound(camera, 2, 10, 2000)) > 1000); // true: the shock reaches 2 km off above 1 kPa
+```
+
+**Options and defaults:**
+
+| Option | Default | What it sets |
+|---|---|---|
+| `height` | (required) | The ground's height at (x, z), m |
+| `charges` | (required) | `{ time, at: [x, z], tnt }` each: film second, place, TNT equivalent kg |
+| `depth` | 0 | How deep the charges lie, m (0 is a surface burst) |
+| `ground` | `CRATER_GROUNDS.wetSoftRock` | The ground the craters are dug in |
+| `landingGround` | `CRATER_GROUNDS.wetSoil` | The ground a landing piece's puff crater is sized in |
+| `rock` | 'limestone' | The rock's throw law ('granite' or 'limestone') |
+| `rockMass` | FIRE-05's massive dolomite | The rock mass's Kuz-Ram rating, for the pieces' sizes |
+| `rockDensity` | the rock mass's, else 2,600 | kg/m^3 |
+| `pieces` | 600 | Pieces thrown in all, shared by TNT: one a charge to 100,000 |
+| `wind` | [0, 0, 0] | m/s, for the column and its sand |
+| `dust` | none | `{ diameters, fines, share, ring }`: the grains carried (a 240 Hz solver, the slowest part) |
+| `bed`, `fallBed` | 128 cells over 3,200 m, and over 6,400 m | The beds the rock and the sand land on |
+| `rate`, `keyEvery` | 30 frames a second, 10 s | Film rate and snapshot spacing |
+| `name` | 'detonation' | Solver id prefix (`<name>Store`, `Blast`, `Column`, `Sand`) |
+
+`shake(point, t, camera?)` steps a camera on its mount as a damped oscillator under the blast on its face (default
+`TRIPOD_CAMERA`, a 10 kg cine camera on a fluid head). `recording(point, start, seconds, { sampleRate, fullScale })` is the
+blast as a microphone records it, clipped at its full scale (default `STUDIO_MICROPHONE`, 632 Pa), as a mono buffer that a
+cutscene's audio track mixes. Out of range, every option is refused with a coded error (`errors#explosives`).
+
 ## Plumes (`@margoengine/physics/plume`)
 
 The thermal an explosion's heat lifts, as Morton, Taylor and Turner (1956) model it: a buoyant cloud that rises, entrains

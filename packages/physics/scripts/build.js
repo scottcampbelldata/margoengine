@@ -107,6 +107,7 @@ await build({
         dfsph: resolve(root, 'src/dfsph/index.ts'),
         sea: resolve(root, 'src/sea/index.ts'),
         seakeeping: resolve(root, 'src/seakeeping/index.ts'),
+        detonation: resolve(root, 'src/detonation/index.ts'),
         'hull-girder': resolve(root, 'src/hull-girder/index.ts'),
         celestial: resolve(root, 'src/space/index.ts'),
         schooling: resolve(root, 'src/schooling/index.ts'),

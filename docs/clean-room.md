@@ -24387,3 +24387,19 @@ Written from the papers' measurements only; no engine's or companion code read.
 - J. B. Marion and S. T. Thornton, *Classical Dynamics of Particles and Systems* (5th ed., 2004): the plane pendulum,
   the physical pendulum's equivalent length I / (m r), and motion in a non-inertial frame (the pivot's acceleration
   enters as a fictitious force). The damping ratio 0.03 is an assumption: no measured strap decay was found.
+
+## Detonation: physics/detonation (2026-12-05)
+
+`@margoengine/physics/detonation` is the Fauld scene's own `fauldExplosion` composition, moved into the engine unchanged
+in its maths and made generic in its inputs.
+- **Engine models it composes:** FIRE-05 `ExplosionSolver`, FIRE-04 `BlastSolver`, FIRE-03 `PlumeSolver`, ATMO-06
+  `AirborneParticles`, EARTH-06 `craterSize` and the `TerrainBed`. Their sources are in their own records.
+- **The boundary layer's turbulence for the sand:** Panofsky and Dutton, *Atmospheric Turbulence*, 1984 (print), the
+  neutral ratios 2.4, 1.9 and 1.25 of u*; Hanna, "Lagrangian and Eulerian time-scale relations in the daytime boundary
+  layer", J. Appl. Meteor. 20, 1981, the 200 s Lagrangian time.
+- **The camera's shake:** a damped single-degree-of-freedom oscillator, textbook (any vibration text; the free ringdown
+  is the standard closed form).
+- **The landing puff:** the ejecta blanket of four crater radii (Melosh, *Impact Cratering*, 1989, chapter 6, as the crater
+  entry already cites).
+
+No other engine's or library's code was read.
