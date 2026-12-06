@@ -48,7 +48,7 @@ import { writeGroups } from './groups.js';
 import { groupWords } from './shapes.js';
 import { meshRuntime, Mesh as CoreMesh } from '@margoengine/core/extension';
 import { multiplyMatrices } from '@margoengine/math/mat4';
-import { checkVec, multiplyQuat, rotateVec, type Quat, type Vec3 } from './math.js';
+import { abs, checkVec, isPowerOfTwo, multiplyQuat, pow2, rotateVec, round, type Quat, type Vec3 } from './math.js';
 import { matrixRotation, worldMatrix } from './transform.js';
 import type { ModelLike, ModelPrimitiveLike } from '../../shared/model.js';
 import { colliderGeometry } from './mesh-fit.js';
@@ -186,7 +186,7 @@ function recenterOf(
 ): { follow: PhysicsBody | null; radius: number; grain: number } | null {
   if (option === undefined || option === false) return null;
   const { follow = null, radius = 16, grain = 8 } = option === true ? {} : option;
-  if (!(grain > 0 && Number.isFinite(grain) && 2 ** Math.round(Math.log2(grain)) === grain))
+  if (!(grain > 0 && Number.isFinite(grain) && isPowerOfTwo(grain)))
     throw bodyInput(`A recenter grain is a power of two of metres, such as 8 (got ${grain}); pass one.`);
   if (!(radius >= grain && Number.isFinite(radius)))
     throw bodyInput(`A recenter radius is at least its grain of ${grain} m (got ${radius}); pass a larger one.`);
@@ -1214,7 +1214,7 @@ export class Physics implements EnginePlugin, BodyOwner {
     let moved = false;
     for (let k = 0; k < 3; k++) {
       const d = away[k]!;
-      away[k] = Math.abs(d) > radius && Number.isFinite(d) ? Math.round(d / grain) * grain : 0;
+      away[k] = abs(d) > radius && Number.isFinite(d) ? round(d / grain) * grain : 0;
       if (away[k] !== 0) moved = true;
     }
     if (moved) this.shiftOrigin(away);
@@ -2023,8 +2023,8 @@ export class Physics implements EnginePlugin, BodyOwner {
       level = kernel.adaptiveIslands ? columns.substepLevel[body]! : 0,
       extra = columns.substepExtra[body]!;
     return extra === 0
-      ? this.substepLength / 2 ** level
-      : this.fixedTimestep / ((kernel.substeps + extra) * 2 ** level);
+      ? this.substepLength / pow2(level)
+      : this.fixedTimestep / ((kernel.substeps + extra) * pow2(level));
   }
   /** @internal */
   holdsMultibody(joint: PhysicsJoint): boolean {

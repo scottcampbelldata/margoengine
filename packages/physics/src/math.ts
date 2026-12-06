@@ -19,6 +19,8 @@ export function fitsFloat32(value: number): boolean {
   return Number.isFinite(roundFloat32(value));
 }
 
+export { isPowerOfTwo, max, min, pow2, round } from './step-math.js';
+
 /** Absolute value with a positive zero. */
 export function abs(value: number): number {
   return value < 0 ? -value : value + 0;

@@ -3,7 +3,7 @@ import { angleOf, cosineOf, QUARTER_TURN } from './cluster-angle.js';
 import { clock } from './clock.js';
 import { MargoError } from '@margoengine/math/errors';
 import { LoadOnce } from '../../shared/load-once.js';
-import type { Quat, Vec3 } from './math.js';
+import { abs, type Quat, type Vec3 } from './math.js';
 import { Arena, isShared, stackRegion, worldMemory } from './world/memory.js';
 import type { Region } from './world/solver.js';
 import { bodyInput } from './rigid-errors.js';
@@ -1225,7 +1225,7 @@ export class KernelWorld {
     const [dx, dy, dz] = [offset[0]!, offset[1]!, offset[2]!];
     if (offset.length !== 3 || ![dx, dy, dz].every((v) => typeof v === 'number' && Number.isFinite(v)))
       throw bodyInput('shiftOrigin takes three finite numbers of metres, [x, y, z].');
-    if (![this.#ox + dx, this.#oy + dy, this.#oz + dz].every((v) => Math.abs(v) <= 1e15))
+    if (![this.#ox + dx, this.#oy + dy, this.#oz + dz].every((v) => abs(v) <= 1e15))
       throw bodyInput('An origin past 1e15 m leaves no numbers to step with; shift by less.');
     if (this.stepping) throw new MargoError('state', 'shiftOrigin ran inside a step; shift between steps.');
     const inexact = this.api.world_shift_origin(dx, dy, dz) >>> 0;

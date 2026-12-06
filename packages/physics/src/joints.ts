@@ -15,7 +15,7 @@ import {
   JOINT_MOTOR_ON,
   type KernelWorld,
 } from './kernel.js';
-import { checkVec, type Quat, type Vec3 } from './math.js';
+import { checkVec, max, min, type Quat, type Vec3 } from './math.js';
 import type { PhysicsBody } from './body.js';
 
 /** Drives a joint axis toward a target velocity or, as a spring, a target position. */
@@ -458,8 +458,8 @@ export class PhysicsJoint {
     for (let k = 0; k < 6; k++) {
       const a = (LOAD_SIGN * columns[`jointLow${k}`][row]) / h,
         b = (LOAD_SIGN * columns[`jointHigh${k}`][row]) / h;
-      low.push(Math.min(a, b));
-      high.push(Math.max(a, b));
+      low.push(min(a, b));
+      high.push(max(a, b));
     }
     return { low, high };
   }
