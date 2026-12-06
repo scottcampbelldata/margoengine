@@ -91,6 +91,7 @@ export class BiomeView implements Disposable {
     }): Promise<void>;
     get felled(): readonly import('./objects.js').FelledInstance[];
     felledUnbaked: number;
+    drawnHeightAt(x: number, z: number): number | undefined;
     objectGround(): GPUTexture | undefined;
     whenIdle(): Promise<void>;
     get streaming(): {
@@ -139,6 +140,7 @@ export interface BiomeViewOptions {
     readonly meshes?: import('./objects.js').BiomeObjectsOptions['meshes'];
     readonly states?: import('./objects.js').BiomeObjectsOptions['states'];
     readonly contact?: boolean;
+    readonly bindContacts?: boolean;
     readonly groundCover?: import('./objects.js').BiomeObjectsOptions['groundCover'];
     readonly grass?: import('./objects.js').BiomeObjectsOptions['grass'];
     readonly relief?: boolean | TerrainReliefLightingOptions;

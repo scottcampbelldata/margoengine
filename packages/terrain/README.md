@@ -783,6 +783,22 @@ console.log(ground.slopeAt(2, 0).toFixed(1)); // '5.7': degrees from level
 ground.dispose();
 ```
 
+`heightmapDrawnHeightAt(x, z, terrain, map)` is the surface for a `Terrain` whose heightmap you hold on the CPU (as
+`BiomeView` does, `bindContacts`): `map` is `{ heights, columns, rows, origin, size, scale?, offset? }` in world XZ, read
+live, and the result is the plane of the clipmap triangle the terrain drew last frame over scene (x, z), its vertices
+at the shader's bilinear `height()` and its diagonals chosen by `terrainCubic`, shifted by the terrain's floating
+origin. It is undefined before the first frame and off the map.
+
+```js
+import { heightmapDrawnHeightAt } from '@margoengine/terrain/contact';
+
+// A 3 by 3 heightmap over 8 m, its middle texel 2 m up; one ring round the origin, as a frame leaves it.
+const map = { heights: [0, 0, 0, 0, 2, 0, 0, 0, 0], columns: 3, rows: 3, origin: [-4, -4], size: [8, 8] };
+const terrain = { clipmap: { plan: [0, 0], cell: 1, resolution: 8 }, shift: [0, 0, 0] };
+console.log(heightmapDrawnHeightAt(0, 0, terrain, map)); // 2: the vertex over the raised texel
+console.log(heightmapDrawnHeightAt(9, 0, terrain, map)); // undefined: off the map nothing is drawn
+```
+
 `heightfieldTerrain(engine, height, {size, origin?, resolution?, name?, spacing?})` is the one-call ground for a scene
 without a streamed terrain: it draws `height` as a `heightfieldGeometry` mesh (`ground.mesh`, named `'terrain'`) and
 binds the same triangles (`heightfieldDrawnHeight`, no holes) as the contact terrain, so what stands on it is met

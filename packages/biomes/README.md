@@ -493,6 +493,13 @@ On by default in `BiomeView`:
   above, half cured at 0.75, all cured at 0.3 and below), so a late-summer valley is a straw sward:
   `BiomeView.attach(engine, world, { grass: { cured: herbaceousCuring(0.3) } })`. A value outside 0 to 1 throws
   `RangeError`.
+- `bindContacts` (default true): the view is under the per-frame contact check with no page code. Its drawn ground
+  is the engine's contact terrain (`bindTerrainContacts` of `@margoengine/terrain/contact`, no holes) through
+  `view.drawnHeightAt(x, z)`, the clipmap triangle drawn over the point (`heightmapDrawnHeightAt`). Every scatter it
+  draws is bound (`bindScatterContacts` of `@margoengine/scatter/contact-check`): trunks, stones, detail plants, grass
+  and far stand-ins on the ground, and each tree's other parts hung on its trunk. `false` leaves both to you, for an
+  engine that already has a contact terrain (a second one throws). A view whose fate lays trees down (posed, fallen
+  trees) fails the check (KB-SCATTER-POSEDCHECK1).
 - A species' `color: { hue, value }` sets the jitter of its leaf and stone parts.
 - A species' `lod: [near, mid, far]` (metres, ascending) sets where its objects change detail level and stop drawing,
   each capped at their draw radius; default `[0.15, 0.4, 1] * radius`.
@@ -515,6 +522,7 @@ const engine = await Engine.create(document.querySelector('canvas')!, { backend:
 const world = await BiomeWorld.create({ size: [512, 512], biomes: [fell] });
 const view = await BiomeView.attach(engine, world, { contact: true, relief: { softness: 1 } });
 view.groundContact?.set('cairn', [12, -4, 0.7, 1]);
+console.log(view.drawnHeightAt(0, 0)); // undefined until the first frame is drawn, then the ground drawn there
 engine.start();
 ```
 

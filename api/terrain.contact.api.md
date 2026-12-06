@@ -6,11 +6,27 @@
 import { EngineKernel, Mesh } from "@margoengine/core";
 import { HeightField } from "@margoengine/math";
 
+export interface DrawnHeightmap {
+    readonly heights: ArrayLike<number>;
+    readonly columns: number;
+    readonly rows: number;
+    readonly origin: readonly [number, number];
+    readonly size: readonly [number, number];
+    readonly scale?: number;
+    readonly offset?: number;
+}
+
 export interface HeightfieldTerrain extends TerrainContacts {
     readonly mesh: Mesh;
 }
 
 export interface HeightfieldTerrainOptions extends HeightfieldOptions, Omit<TerrainContactOptions, 'holes'> {
+}
+
+export interface TerrainClipmap {
+    readonly plan: ArrayLike<number>;
+    readonly cell: number;
+    readonly resolution: number;
 }
 
 export interface TerrainContactOptions {
@@ -35,6 +51,11 @@ export interface TerrainContacts extends Disposable {
 export function bindTerrainContacts(engine: EngineKernel, surface: TerrainContactSurface, { name, spacing, holes }?: TerrainContactOptions): TerrainContacts;
 
 export function heightfieldTerrain(engine: EngineKernel, height: HeightField, options: HeightfieldTerrainOptions): HeightfieldTerrain;
+
+export function heightmapDrawnHeightAt(x: number, z: number, terrain: {
+    readonly clipmap?: TerrainClipmap;
+    readonly shift: ArrayLike<number>;
+}, map: DrawnHeightmap): number | undefined;
 
 // Not exported from this entry, but used by the exports above:
 

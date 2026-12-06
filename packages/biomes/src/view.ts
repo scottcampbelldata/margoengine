@@ -12,6 +12,7 @@ import type { EngineKernel, EnginePlugin } from '@margoengine/core';
 import type { Terrain, TerrainColorOptions, TerrainOptions } from '@margoengine/terrain';
 import type { WetGround } from '@margoengine/terrain/wet-ground';
 import type { TerrainGroundContact } from '@margoengine/terrain/ground-contact';
+import type { TerrainContacts } from '@margoengine/terrain/contact';
 import type { TerrainReliefLighting } from '@margoengine/terrain/relief-lighting';
 import type { Water, WaterOptions } from '@margoengine/water';
 import { fault, rangeError, typeError } from '../../shared/errors.js';
@@ -869,6 +870,9 @@ export class BiomeView implements Disposable {
   /** The wet ground made for the `wetness` option. */
   #wetGround?: WetGround;
   #groundContact?: TerrainGroundContact;
+  /** With `bindContacts`: the drawn ground bound as the engine's contact terrain, and the CPU twin it reads. */
+  #contacts?: TerrainContacts;
+  #drawnAt?: typeof import('@margoengine/terrain/contact').heightmapDrawnHeightAt;
   #relief?: TerrainReliefLighting;
   /** The horizon ring's own relief shading (KB-BIOMES-HORIZONRELIEF1): the ring is a second terrain. */
   #horizonRelief?: TerrainReliefLighting;
@@ -1234,6 +1238,13 @@ export class BiomeView implements Disposable {
     overview.catch(() => {});
     // Everything built from here on is disposed again if any step fails or the signal aborts, then the error goes on.
     try {
+      if (options.bindContacts !== false) {
+        // The ground drawn is the contact terrain every object standing on it is met against (no holes cut).
+        const { bindTerrainContacts, heightmapDrawnHeightAt } = await import('@margoengine/terrain/contact');
+        if (options.signal?.aborted) throw options.signal.reason;
+        view.#drawnAt = heightmapDrawnHeightAt;
+        if (!view.#disposed) view.#contacts = bindTerrainContacts(engine, view, { holes: false });
+      }
       if ((disturbance || wetness) && (options.objects ?? true)) {
         const { history, cell = 8, ...marks } = disturbance ?? ({ cell: 2 } as Partial<BiomeDisturbanceSettings>);
         const [{ PlantStates }, { disturbanceStates }] = await Promise.all([
@@ -1327,6 +1338,7 @@ export class BiomeView implements Disposable {
             ...(seasons ? { seasons } : {}),
             ...(options.meshes ? { meshes: options.meshes } : {}),
             ...(options.contact !== undefined ? { contact: options.contact } : {}),
+            ...(options.bindContacts !== false ? { bindContacts: true } : {}),
             ...(view.#groundContact ? { ground: view.#groundContact } : {}),
             ...(options.groundCover !== undefined ? { groundCover: options.groundCover } : {}),
             ...(options.grass !== undefined ? { grass: options.grass } : {}),
@@ -2386,6 +2398,22 @@ export class BiomeView implements Disposable {
     });
   }
 
+  /**
+   * The height of the ground the view drew last frame at scene (x, z): the plane of the clipmap triangle over the point
+   * (`heightmapDrawnHeightAt` of `@margoengine/terrain/contact` over the view's heights). Undefined before the first
+   * frame, off the world and without `bindContacts`. The surface the view binds as the engine's contact terrain.
+   */
+  drawnHeightAt(x: number, z: number): number | undefined {
+    const [x0, z0, x1, z1] = this.#world.bounds;
+    return this.#drawnAt?.(x, z, this.terrain, {
+      heights: this.#heights,
+      columns: this.#width,
+      rows: this.#depth,
+      origin: [x0, z0],
+      size: [x1 - x0, z1 - z0],
+    });
+  }
+
   /** The height texture the objects and detail plants stand on this frame (`setObjectGround`, else the terrain's own). */
   objectGround(): GPUTexture | undefined {
     return this.#objectGround?.() ?? this.#textures?.height;
@@ -2423,6 +2451,7 @@ export class BiomeView implements Disposable {
     if (this.#plugin) this.#engine.sceneOf(this.#plugin)?.removePlugin(this.#plugin.name);
     this.#wetGround?.dispose();
     this.#groundContact?.dispose();
+    this.#contacts?.dispose();
     this.#relief?.dispose();
     this.#horizonRelief?.dispose();
     this.terrain.dispose();

@@ -6,6 +6,7 @@
 import type { EngineKernel } from '@margoengine/core';
 import type * as CoreModule from '@margoengine/core';
 import type * as ScatterModule from '@margoengine/scatter';
+import type * as ContactCheckModule from '@margoengine/scatter/contact-check';
 import type { Scatter } from '@margoengine/scatter';
 import { rangeError } from '../../shared/errors.js';
 import { CANOPY_KINDS, type CanopyCover, canopyCover, COVER_STEP } from './cover.js';
@@ -35,7 +36,12 @@ export function farStep(world: BiomeWorld): number {
 }
 
 type Far = { scatter?: Scatter; texture?: GPUTexture; device?: GPUDevice; kind: number };
-type Modules = { readonly scatter: typeof ScatterModule; readonly core: typeof CoreModule };
+type Modules = {
+  readonly scatter: typeof ScatterModule;
+  readonly core: typeof CoreModule;
+  /** Given, every stand-in scatter is bound for the per-frame contact check (`BiomeObjectsOptions.bindContacts`). */
+  readonly contacts?: typeof ContactCheckModule;
+};
 
 /** The stand-ins of one view: one `Scatter` per tree kind the world has. */
 export class FarForest implements Disposable {
@@ -127,6 +133,7 @@ export class FarForest implements Disposable {
             variation: { hue: 0.025, value: 0.09 },
           },
         );
+        modules.contacts?.bindScatterContacts(engine, part.scatter);
         far.#parts.push(part);
       }),
     );

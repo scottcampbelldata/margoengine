@@ -7,6 +7,7 @@ import { EngineKernel } from "@margoengine/core";
 import { Scatter } from "@margoengine/scatter";
 import * as CoreModule from "@margoengine/core";
 import * as ScatterModule from "@margoengine/scatter";
+import * as ContactCheckModule from "@margoengine/scatter/contact-check";
 
 export const FAR_COUNT = 300000;
 
@@ -349,6 +350,7 @@ interface LayerWrite {
 type Modules = {
     readonly scatter: typeof ScatterModule;
     readonly core: typeof CoreModule;
+    readonly contacts?: typeof ContactCheckModule;
 };
 
 interface MountainValleyOptions {

@@ -12,6 +12,9 @@ import { MargoError } from '@margoengine/math/errors';
 import { engineRegistry } from '@margoengine/math/registry';
 import { heightfieldDrawnHeight, heightfieldGeometry, type HeightfieldOptions } from './heightfield.js';
 
+// The drawn height of a `Terrain` over a heightmap its owner holds on the CPU (a view that uploads its own heights).
+export { heightmapDrawnHeightAt, type DrawnHeightmap, type TerrainClipmap } from './drawn.js';
+
 /**
  * What a contact terrain needs, in scene coordinates: the height of the ground drawn at (x, z) this frame, undefined
  * where none is drawn or it cannot be known, and whether (x, z) is in a hole the terrain cuts.

@@ -76,6 +76,7 @@ export interface BiomeObjectsOptions {
     readonly states?: (key: string, kind: 'bark' | 'foliage' | 'stone') => ScatterStateSource | undefined;
     readonly fate?: (x: number, z: number, species: string, scale: number) => ObjectFate;
     readonly contact?: boolean;
+    readonly bindContacts?: boolean;
     readonly ground?: {
         set(key: string, footprints: ArrayLike<number>): void;
         remove(key: string): void;

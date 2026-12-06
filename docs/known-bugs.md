@@ -35975,3 +35975,14 @@ but nothing calls it for a loaded asset. Fixed in code: `@margoengine/vehicles/w
 material's `extras.substrate`, loads the `WEAR_SCANS` maps (map, normal, height) and installs `layered({ layers })`, and
 `libraryPart` splits a part of several materials so each wears as its own (tests/wear-install.test.js,
 tests/kit.test.js). Open until the whole-scene integration job on the dev PC shows the wear on real frames.
+
+## KB-SCATTER-POSEDCHECK1: the scatter contact check refuses posed (fallen) trees (2026-12-06)
+
+Repro: attach a `BiomeView` with a blast fate that lays trees down (`setBlastFate`, felled or uprooted trees drawn as
+`posed` `ScatterTiles`) and run the per-frame check (`verifyScatterContacts` of `@margoengine/scatter/contact-check`):
+it throws `A scatter instance is not upright` for every posed instance. Cause: the check passes a tilted instance only
+for a scatter with `alignToGround`; a posed tile's transform carries the settled pose (`felled.js` `settleFelled`), so
+its up column is not +y by design, and its ground ring (the mesh's lowest level at scale 1) is not where a lying trunk
+meets the ground. Fix: the check takes a posed scatter's ring from the posed mesh's lowest points in world space and
+meets those with the terrain. `BiomeView` binds posed tiles like any other (`bindContacts`), so the check fails closed
+on them until then; the timber valley draws no fate.

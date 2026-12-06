@@ -157,3 +157,29 @@ test('a far ring has no height where it would read a tile that is not resident',
   assert.equal(far.heightAt(1, 1), 7);
   assert.equal(far.heightAt(far.reach - 1, 0), 3);
 });
+
+test('a held heightmap draws the clipmap triangle over its bilinear vertices, shifted, off the map nothing', async () => {
+  const { heightmapDrawnHeightAt } = await import('../dist/contact.js');
+  // 5 by 3 heights over 8 by 4 m from (-4, -2): 2 m texels both ways. A plane through it is drawn exactly.
+  const plane = (x, z) => 0.25 * x - 0.5 * z + 3,
+    heights = new Float32Array(15);
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 5; i++) heights[j * 5 + i] = plane(-4 + 2 * i, -2 + 2 * j);
+  const map = { heights, columns: 5, rows: 3, origin: [-4, -2], size: [8, 4] },
+    terrain = { clipmap: { plan: [0, 0], cell: 1, resolution: 8 }, shift: [0, 0, 0] };
+  for (const [x, z] of [
+    [0.3, 0.1],
+    [-3.5, 1.7],
+    [2.2, -1.9],
+  ])
+    assert.ok(Math.abs(heightmapDrawnHeightAt(x, z, terrain, map) - plane(x, z)) < 1e-5, `${x}, ${z}`);
+  assert.equal(heightmapDrawnHeightAt(4.5, 0, terrain, map), undefined, 'past the map nothing is drawn');
+  assert.equal(heightmapDrawnHeightAt(0, 0, { shift: [0, 0, 0] }, map), undefined, 'no frame yet');
+  // A floating origin: scene = world - shift, heights too.
+  const shifted = { clipmap: { plan: [-1, -1], cell: 1, resolution: 8 }, shift: [1, 10, 1] };
+  assert.ok(Math.abs(heightmapDrawnHeightAt(-0.7, -0.4, shifted, map) - (plane(0.3, 0.6) - 10)) < 1e-5);
+  // Non-square: a bump at one vertex is met where the triangle stands, and the wider row stride is honoured.
+  heights.fill(0);
+  heights[1 * 5 + 2] = 2; // world (0, 0)
+  assert.ok(Math.abs(heightmapDrawnHeightAt(0, 0, terrain, map) - 2) < 1e-6);
+  assert.ok(Math.abs(heightmapDrawnHeightAt(0, 1, terrain, map) - 1) < 1e-6, 'halfway to the next row, 2 m on');
+});

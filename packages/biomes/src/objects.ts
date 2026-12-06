@@ -4,6 +4,7 @@
 // snags; every detail species (grass, ferns, reeds) is a camera-following `Scatter` whose density map is the
 // placement's detail map, so grass is drawn per frame and never stored. Meshes come from `@margoengine/procedural`
 // (the `procedural:<name>` keys of the presets). Scatter, its tiles entry, procedural and core are loaded on attach.
+import type * as ContactCheckModule from '@margoengine/scatter/contact-check';
 import { rootPlateSize, type RootSoil } from './blast-damage.js';
 import type { EngineKernel, Geometry, PbrMaterial } from '@margoengine/core';
 import type { Scatter } from '@margoengine/scatter';
@@ -126,6 +127,13 @@ export interface BiomeObjectsOptions {
    * way.
    */
   readonly contact?: boolean;
+  /**
+   * Binds every scatter the objects draw for the per-frame contact check (`bindScatterContacts` of
+   * `@margoengine/scatter/contact-check`): trunks, stones and plants on the ground, a tree's other parts hung on its
+   * trunk, detail plants and far stand-ins on the ground. The engine needs a contact terrain (`BiomeView` binds its own).
+   * Default false.
+   */
+  readonly bindContacts?: boolean;
   /**
    * Takes the footprints of each held tile's stones and trunks as tiles come and go: `set(key, [x, z, radius, kind,
    * ...])`, world metres, kind 0 a trunk and 1 a stone, and `remove(key)`. A `TerrainGroundContact` of
@@ -487,6 +495,7 @@ type Optional =
   | 'states'
   | 'fate'
   | 'contact'
+  | 'bindContacts'
   | 'ground'
   | 'groundCover'
   | 'grass'
@@ -541,6 +550,8 @@ type Modules = {
     lod: typeof import('@margoengine/lod');
     scatter: typeof import('@margoengine/scatter/imposter');
   };
+  /** Loaded only with `bindContacts`. */
+  contacts?: typeof ContactCheckModule;
 };
 
 /** Whether a detail key draws as GrassScatter blades: `procedural:grass` that the `meshes` registry leaves alone. */
@@ -1376,7 +1387,8 @@ export class BiomeObjects implements Disposable {
           ? await Promise.all([import('@margoengine/lod'), import('@margoengine/scatter/imposter')]).then(
               ([lod, drawing]) => ({ lod, scatter: drawing }),
             )
-          : undefined;
+          : undefined,
+      contacts = options.bindContacts ? await import('@margoengine/scatter/contact-check') : undefined;
     const objects = new BiomeObjects(engine, placement, options, {
       tiles,
       scatter,
@@ -1387,6 +1399,7 @@ export class BiomeObjects implements Disposable {
       ...(grass ? { grass } : {}),
       ...(clearing ? { clearing } : {}),
       ...(imposters ? { imposters } : {}),
+      ...(contacts ? { contacts } : {}),
     });
     held.run(() => objects.#build());
     if (objects.#seasonal.length) {
@@ -1410,7 +1423,7 @@ export class BiomeObjects implements Disposable {
       objects.#far = await held.run(() =>
         FarForest.attach(
           engine,
-          { scatter, core },
+          { scatter, core, ...(contacts ? { contacts } : {}) },
           {
             ...far,
             heightmap: far.heightmap ?? options.heightmap,
@@ -1608,6 +1621,9 @@ export class BiomeObjects implements Disposable {
                 : this.#modules.tiles.ScatterTiles.attach(this.#engine, part.geometry, look),
             );
           }
+          // The trunk (or the one part) stands on the ground; the crown and every other part hang on it.
+          const bind = this.#modules.contacts?.bindScatterContacts;
+          if (bind) list.forEach((t, k) => bind(this.#engine, t, k ? { on: list[0] } : {}));
           heads.push(list[0]);
           feet.push(footOf(form, tree));
           all.push(...list);
@@ -1709,6 +1725,7 @@ export class BiomeObjects implements Disposable {
           material,
           ...this.#states(d.mesh, 'foliage'),
         });
+      for (const s of [entry.scatter, entry.near]) if (s) this.#modules.contacts?.bindScatterContacts(this.#engine, s);
       this.#details.push(entry);
     }
   }

@@ -156,6 +156,14 @@ export interface BiomeViewOptions {
    */
   readonly contact?: boolean;
   /**
+   * Puts the view under the per-frame contact check (`@margoengine/terrain/contact`, `@margoengine/scatter/contact-check`):
+   * its drawn ground becomes the engine's contact terrain (`view.drawnHeightAt`, no holes) and every scatter it draws
+   * (trees, their crowns hung on their trunks, detail plants, grass and far stand-ins) is bound to it, so a scene built
+   * on a view passes the frame check with no page code. `false` leaves both to the caller (an engine that already has a
+   * contact terrain). Default true.
+   */
+  readonly bindContacts?: boolean;
+  /**
    * How grass and ferns open around those feet (`BiomeObjectsOptions.groundCover`; live as
    * `view.objects?.groundCover?.set(...)`). `false` leaves them as they are. Default on with `contact`.
    */

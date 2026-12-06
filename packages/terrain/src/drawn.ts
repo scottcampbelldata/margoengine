@@ -144,24 +144,96 @@ export function catmullRomHeight(
   x: number,
   z: number,
 ): number {
+  return cubic(heights, columns, columns, origin, size, size, x, z);
+}
+
+/** `terrainCubic` over a `columns` by `rows` grid spanning `width` by `depth` from `origin`, indices clamped. */
+function cubic(
+  heights: ArrayLike<number>,
+  columns: number,
+  rows: number,
+  origin: readonly [number, number],
+  width: number,
+  depth: number,
+  x: number,
+  z: number,
+): number {
   const weights = (t: number) => {
     const t2 = t * t,
       t3 = t2 * t;
     return [-0.5 * t3 + t2 - 0.5 * t, 1.5 * t3 - 2.5 * t2 + 1, -1.5 * t3 + 2 * t2 + 0.5 * t, 0.5 * t3 - 0.5 * t2];
   };
-  const px = Math.min(Math.max((x - origin[0]) / size, 0), 1) * (columns - 1),
-    pz = Math.min(Math.max((z - origin[1]) / size, 0), 1) * (columns - 1),
+  const px = Math.min(Math.max((x - origin[0]) / width, 0), 1) * (columns - 1),
+    pz = Math.min(Math.max((z - origin[1]) / depth, 0), 1) * (rows - 1),
     i = Math.floor(px),
     j = Math.floor(pz),
     wx = weights(px - i),
     wz = weights(pz - j),
-    last = columns - 1;
+    lastX = columns - 1,
+    lastZ = rows - 1;
   let h = 0;
   for (let b = 0; b < 4; b++)
     for (let a = 0; a < 4; a++)
       h +=
         wx[a] *
         wz[b] *
-        heights[Math.min(Math.max(j + b - 1, 0), last) * columns + Math.min(Math.max(i + a - 1, 0), last)];
+        heights[Math.min(Math.max(j + b - 1, 0), lastZ) * columns + Math.min(Math.max(i + a - 1, 0), lastX)];
   return h;
+}
+
+/**
+ * A terrain's heightmap as the CPU holds it: `columns` by `rows` heights (row-major, x fastest) spanning `size` from
+ * `origin` in world XZ, drawn as `height * scale + offset` (the terrain's `heightScale`, default 1, and offset, default 0).
+ * The array is read live, so a caller that edits it in place (and uploads the same texels) is followed.
+ */
+export interface DrawnHeightmap {
+  readonly heights: ArrayLike<number>;
+  readonly columns: number;
+  readonly rows: number;
+  readonly origin: readonly [number, number];
+  readonly size: readonly [number, number];
+  readonly scale?: number;
+  readonly offset?: number;
+}
+
+/**
+ * The height a `Terrain` drew last frame at scene (x, z) over a heightmap the caller holds (`DrawnHeightmap`): the plane
+ * of the clipmap triangle there (`clipmapHeightAt`), its vertices at the shader's `height()` (bilinear, clamped into the
+ * map) and its diagonals chosen by `terrainCubic`, all shifted by the terrain's floating origin. Undefined before the
+ * first frame, outside the heightmap (the terrain drops those fragments) and where no ring draws ground. The surface a
+ * view that uploads its own heightmap gives `bindTerrainContacts` (as `TerrainStream.drawnHeightAt` is for a stream).
+ */
+export function heightmapDrawnHeightAt(
+  x: number,
+  z: number,
+  terrain: { readonly clipmap?: TerrainClipmap; readonly shift: ArrayLike<number> },
+  map: DrawnHeightmap,
+): number | undefined {
+  const clipmap = terrain.clipmap;
+  if (!clipmap) return undefined;
+  const { heights, columns: n, rows: m, origin, size, scale = 1, offset = 0 } = map,
+    s = terrain.shift,
+    wx = x + s[0],
+    wz = z + s[2];
+  if (!(wx >= origin[0] && wx <= origin[0] + size[0] && wz >= origin[1] && wz <= origin[1] + size[1])) return undefined;
+  const bilinear = (qx: number, qz: number) => {
+    const u = Math.min(Math.max((qx + s[0] - origin[0]) / size[0], 0), 1) * (n - 1),
+      v = Math.min(Math.max((qz + s[2] - origin[1]) / size[1], 0), 1) * (m - 1),
+      i = Math.floor(u),
+      j = Math.floor(v),
+      i1 = Math.min(i + 1, n - 1),
+      j1 = Math.min(j + 1, m - 1),
+      a = u - i,
+      b = v - j,
+      top = heights[j * n + i] + (heights[j * n + i1] - heights[j * n + i]) * a,
+      bottom = heights[j1 * n + i] + (heights[j1 * n + i1] - heights[j1 * n + i]) * a;
+    return (top + (bottom - top) * b) * scale + offset - s[1];
+  };
+  return clipmapHeightAt(
+    x,
+    z,
+    clipmap,
+    bilinear,
+    (qx, qz) => cubic(heights, n, m, origin, size[0], size[1], qx + s[0], qz + s[2]) * scale + offset - s[1],
+  );
 }
