@@ -446,11 +446,16 @@ fixture ship floods it, lists it and sinks it through the solvers, with no film 
   embankment's slope and the lee of a cutting (no source with a number could be read), station or town models
   (Last Train's place files are lane A2's).
 - Status (routes laid, 2026-12-06): `@margoengine/terrain/route-lay`. `layRail` lays a rough line on the ground within a
-  standard's radius and grade (named standards cited from Wikipedia's rail pages), eases the grade on sharp curves,
-  balances cut and fill, names cutting, embankment, viaduct or trestle, bridge and tunnel structures as `RailTrack`
-  structures, and gives the graded ground and the corridor centreline; `layLane` lays a sea lane by A* through charted
-  water (draught plus 10 percent under the keel). Not yet: transition curves, cant for a speed, haul-cost earthwork,
-  tunnel portals, and the road and highway equivalents.
+  standard's radius and grade, rounds each corner with clothoid transitions and an arc, cants it for the design speed
+  inside the cant and deficiency limits (transition length from the cant gradient and the rates of change of cant and
+  deficiency), eases the grade on sharp curves, balances cut and fill, names cutting, embankment, viaduct or trestle, bridge
+  and tunnel structures as `RailTrack` structures, gives the graded ground and the corridor centreline, and reports the
+  earthwork (average end area volumes, mass-haul, least-haul balance, borrow, waste, priced cost, optional least-cost
+  profile). `fra-class-3/4/5` take their speed from 49 CFR 213.9 and their cant and deficiency from 213.57 (both read on
+  the Cornell LII mirror); the other standards' radii and grades are secondary (Wikipedia); EU TSI, EN 13803 and AREMA were
+  not readable, and the transition rates are authored. `layLane` lays a sea lane by A* through charted water (draught plus
+  10 percent under the keel). Not yet: overhaul pricing, side-hill sections, tunnel portals, and the road and highway
+  equivalents.
 - Routes laid by the engine (the full list): a rail route from survey points or a rough line is laid on the terrain within the era's
   grade and curve limits, with cuttings, embankments, bridges, trestles and tunnels (`RailTrack` structures) and the
   corridor band under it; a sea lane through a harbour or along a coast likewise, with depth from the place's data.

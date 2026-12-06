@@ -1695,7 +1695,13 @@ Sources: Karney, "Transverse Mercator with an accuracy of a few nanometers", J. 
 
 ### Routes laid on the terrain: `@margoengine/terrain/route-lay`
 
-`layRail({line, ground, standard})` turns a rough line into a rail line: corners rounded by arcs of the standard's radius (refused where the legs are too short to hold them), a profile no steeper than the standard's grade (eased by 0.04 percent per degree of curve where the standard says so) that follows `ground` and balances cut against fill, and the structures the cut and fill call for (`cutting`, `embankment`, `viaduct` or `trestle`, `bridge` over `water`, `tunnel`) by chainage. `track` is what `new RailTrack(...)` from `@margoengine/physics/rail` takes; `graded(x, z)` is the ground cut or filled to the formation and its side slopes; `band()` is the centreline for `corridorBand`. Standards are `{minRadius, maxGrade, gradeCompensation?, verticalRadius?}` or a name from `RAIL_STANDARDS` (`na-general`, `na-freight-main`, `secondary-main`, `high-speed-300`), each number read on the page its `source` names. `layLane({waypoints, depth, draught, beam})` lays a sea lane by A* through water of the draught plus the under-keel clearance (10 percent by default), clear of shoals by half the lane's width, and gives each leg's least depth; spread it into `seaLane`. Not modelled: transition curves (the plan is straights and circular arcs), the cant for a speed, an exact vertical curve length, and haul-cost earthwork; formation width, side slope and the structure thresholds are authored defaults (listed in the file header), and a line on a standard it cannot meet is refused, never bent past the limit.
+`layRail({line, ground, standard, radius?, earthwork?})` turns a rough line into a rail line. Each corner becomes a clothoid transition, a circular arc and a clothoid out, refused where the legs are too short to hold them. A standard with a `designSpeed` gets the cant for that speed, `Ea = Eq - maxDeficiency` clamped to `0..maxCant` with `Eq = base v^2 / (g R)`, and the transition length is the longest of the cant over its ramp gradient, the cant times speed over the allowed rate of change of cant, and the deficiency times speed over the allowed rate of change of deficiency. A radius that cannot carry the speed inside the cant and deficiency limits is refused, with the radius or speed that would do. The profile is no steeper than the standard's grade (eased by 0.04 percent per degree of curve where the standard says so), follows `ground` and balances cut against fill. The structures the cut and fill call for (`cutting`, `embankment`, `viaduct` or `trestle`, `bridge` over `water`, `tunnel`) come out by chainage. `track` is what `new RailTrack(...)` from `@margoengine/physics/rail` takes, cant included; `graded(x, z)` is the ground cut or filled to the formation and its side slopes; `band()` is the centreline for `corridorBand`.
+
+`earthwork` on the result is the account: cut, fill, borrow and waste by average end area, the mass-haul ordinate at each point, the balance ordinate of least haul, the haul in cubic metre-metres and the mean distance a cubic metre moves. `earthwork: {rates: {cut, fill, haul, borrow, waste}, fillFactor, optimise: true}` prices it and, with `optimise`, moves the profile between its lowest and highest legal curves to the least cost.
+
+Standards are `{minRadius, maxGrade, gradeCompensation?, verticalRadius?, designSpeed?, maxCant?, maxDeficiency?, comfort?}` or a name from `RAIL_STANDARDS`: `fra-class-3`, `fra-class-4` and `fra-class-5` (the class speed of 49 CFR 213.9 with the 7 inch cant and 3 inch qualified deficiency of 213.57, radius derived from them), and `na-general`, `na-freight-main`, `secondary-main`, `high-speed-300` (secondary figures). Each standard's `source` says which numbers were read in primary text and which are not. `layLane({waypoints, depth, draught, beam})` lays a sea lane by A* through water of the draught plus the under-keel clearance (10 percent by default), clear of shoals by half the lane's width, and gives each leg's least depth; spread it into `seaLane`.
+
+Not modelled: overhaul pricing and free-haul distance, side-hill cross sections (the section is for level cross ground), and an exact vertical curve length. Formation width, side slope, structure thresholds and the transition rates (`comfort`) are authored defaults listed in the file header. A line on a standard it cannot meet is refused, never bent past the limit.
 
 ```ts
 import {layLane, layRail} from 'margoengine/terrain/route-lay';
@@ -1704,9 +1710,14 @@ import {seaLane} from 'margoengine/physics/schedule';
 
 // A made-up ridge 30 m high across the line at x = 1500.
 const ground = (x: number) => 100 + 30 * Math.exp(-(((x - 1500) / 250) ** 2));
-const laid = layRail({line: [[0, 0], [2400, 0], [2400, 1200]], ground, standard: 'na-general'});
+const laid = layRail({
+  line: [[0, 0], [4000, 0], [4000, 3000]], ground, standard: 'fra-class-4', radius: 1500,
+  earthwork: {rates: {cut: 4, fill: 3, haul: 0.02}, optimise: true},
+});
 const track = new RailTrack(laid.track);
-console.log(laid.track.structures.map((s) => s.type).join(','), track.structures.length > 0); // cutting true
+const corner = laid.corners[0];
+console.log(corner.transition > 50, corner.cant > 0, corner.deficiency <= 0.0762 + 1e-9); // true true true
+console.log(laid.track.structures.length > 0, track.structures.length > 0, laid.earthwork.cost > 0); // true true true
 
 // A harbour channel 14 m deep, 300 m wide, with a shoal on the way.
 const depth = (x: number, z: number) => (Math.abs(z) > 150 ? -1 : Math.hypot(x - 2000, z - 60) < 50 ? 4 : 14);
@@ -1715,7 +1726,7 @@ const sea = seaLane({waypoints: lane.waypoints, width: lane.width, depth: lane.d
 console.log(lane.waypoints.length > 2, sea.check({draught: 7, beam: 20}).length); // true 0
 ```
 
-Sources: Wikipedia, "Minimum railway curve radius" and "Ruling gradient" and "Grade (slope)" (the radii, grades, compensation and HS1 vertical radius; the pages are tagged there as needing citations); Port Authority of NSW, Port of Eden, "Drafts and Underkeel Clearance" (10 percent of draught). The profile method (the mean of the two grade-limited envelopes) is our own.
+Sources, each opened and read: 49 CFR 213.57, 213.9 and 213.307 (Cornell LII mirror of the eCFR text; cant, deficiency, the speed formula and the class speeds); Wikipedia, "Track transition curve" (cant and curvature vary linearly with distance); Wikipedia, "Minimum railway curve radius", "Ruling gradient" and "Grade (slope)" (the non-FRA radii, grades, compensation and HS1 vertical radius; tagged there as needing citations, so marked secondary); Port Authority of NSW, Port of Eden, "Drafts and Underkeel Clearance" (10 percent of draught). Not read, so not claimed: EU TSI INF, EN 13803, AREMA. The profile method (the mean of the two grade-limited envelopes) and the least-haul balance (the length-weighted median of the mass ordinate) are our own.
 
 ## Footprints, tracks and trails: `@margoengine/terrain/deform`
 
