@@ -25,7 +25,7 @@ import {
   type Farmland,
 } from '@margoengine/biomes/farmland';
 import { BiomeView, type BiomeViewOptions, type GroundImage, type MaterialLook } from '@margoengine/biomes/view';
-import { SURFACES } from '@margoengine/materials/presets';
+import { SURFACES, wetAlbedo, wetShare } from '@margoengine/materials/presets';
 import { DAY_PRESETS } from '@margoengine/sky/day-presets';
 import { PresetScene, SCENE_PRESETS } from '@margoengine/sky/scenes';
 import { degrees, sunPath } from '@margoengine/sky/sun';
@@ -234,14 +234,11 @@ export const FAULD_PLANT_MODELS: Readonly<Record<string, string>> = Object.freez
 });
 
 /** Ground scans (Poly Haven, CC0) under `margo-library/fauld/ground/`, the repeat in metres and the winter colour. */
-/**
- * November ground at field capacity (English soils return to it in autumn and hold it to spring) keeps 0.62 of its dry
- * albedo: wet grains lose albedo by internal reflection in the water film (Lekner and Dorf 1988; Twomey, Bohren and
- * Mergenthaler 1986), most of the drop coming with the first moisture (Lobell and Asner 2002): the terrain's share
- * (1 - e^-3m) / (1 - e^-3) of its 0.6 at saturation, at m = 0.75.
- */
-export const FAULD_WET_SOIL = 1 - (0.4 * (1 - Math.exp(-3 * 0.75))) / (1 - Math.exp(-3));
-const wet = (c: readonly number[]) => [c[0]! * FAULD_WET_SOIL, c[1]! * FAULD_WET_SOIL, c[2]! * FAULD_WET_SOIL] as const;
+/** November ground's moisture: field capacity (English soils return to it in autumn and hold it to spring). */
+export const FAULD_SOIL_MOISTURE = 0.75;
+/** The share of its dry albedo November's ground keeps (`wetShare`, @margoengine/materials): 0.62. */
+export const FAULD_WET_SOIL = wetShare(FAULD_SOIL_MOISTURE);
+const wet = (c: readonly number[]): readonly [number, number, number] => wetAlbedo(c, FAULD_SOIL_MOISTURE);
 /** The earth a blast throws over the fields, linear RGB: the Mercia Mudstone's reddish soil (red sand), wet. */
 export const FAULD_THROWN_SOIL = wet(SURFACES.redSand.color);
 const mix = (a: readonly number[], b: readonly number[]) =>
@@ -612,8 +609,7 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
     disposers: (() => void)[] = [],
     meshes: Mesh[] = [];
   // The spoil's clods, redrawn for a camera (drawSpoil's level of detail), and where they were last drawn from.
-  let spoilFor: ((eye: readonly [number, number, number]) => void) | undefined,
-    spoilEye: readonly number[] | undefined;
+  let spoilFor: ((eye: readonly [number, number, number]) => void) | undefined, spoilEye: readonly number[] | undefined;
   if (!SKY[skyName]) throw new RangeError(`fauld: unknown sky ${skyName}; pass one of ${Object.keys(SKY).join(', ')}.`);
   if (!['before', '1944', 'today'].includes(era))
     throw new RangeError(`fauld: unknown era ${era}; pass 'before', '1944' or 'today'.`);
@@ -765,14 +761,13 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
     // props stand on the changed ground.
     if (era === '1944') {
       const base = height,
-        [dig, { GroundChange, strataShares }, { FAULD_DUSTFALL_GRID: sand }, { FAULD_DUSTFALL_FINES_GRID: silt }] = await Promise.all(
-          [
+        [dig, { GroundChange, strataShares }, { FAULD_DUSTFALL_GRID: sand }, { FAULD_DUSTFALL_FINES_GRID: silt }] =
+          await Promise.all([
             fauldDig(FAULD_BLASTS, 9.80665, { height: base }),
             import('@margoengine/terrain/ground-change'),
             import('./fauld-dustfall-grid.js'),
             import('./fauld-dustfall-fines-grid.js'),
-          ],
-        ),
+          ]),
         // The column's sand and silt on the fields (tools/shot/fauld-dustfall.mjs: FIRE-05's crater dust up FIRE-03's
         // column and down through ATMO-06's deposit field), each laid over the minutes it fell, the crater's fresh earth
         // where it lies thick (not ash: it drew the fields white-grey, KB-SCENES-FAULDSTILLS1): the sand within twenty
@@ -976,27 +971,27 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
         // The clods under the instances' cut lie on the ground as fine rubble (GroundChange.setRubble), so the ground
         // between the drawn clods reads as broken spoil, not smooth soil.
         const draw = (camera?: readonly [number, number, number]) => {
-            const drawn = drawSpoil(clods, spoil, {
-              height,
-              // A clod on a bench riser steeper than wet clay's repose rolls off it, as the field's spoil did.
-              repose: LOW_SPEED_GROUNDS.wetClay.repose,
-              // The camera stands on clear ground: no clod within 3 m of it fills the lens.
-              clear: 3,
-              meshSize: 1,
-              sources,
-              seed: 1944,
-              shatter,
-              ...(camera ? { camera } : {}),
-            });
-            change.setRubble({
-              origin: spoil.origin,
-              cell: spoil.cell,
-              columns: spoil.columns,
-              rows: spoil.rows,
-              coverage: drawn.ground,
-            });
-            return drawn;
-          };
+          const drawn = drawSpoil(clods, spoil, {
+            height,
+            // A clod on a bench riser steeper than wet clay's repose rolls off it, as the field's spoil did.
+            repose: LOW_SPEED_GROUNDS.wetClay.repose,
+            // The camera stands on clear ground: no clod within 3 m of it fills the lens.
+            clear: 3,
+            meshSize: 1,
+            sources,
+            seed: 1944,
+            shatter,
+            ...(camera ? { camera } : {}),
+          });
+          change.setRubble({
+            origin: spoil.origin,
+            cell: spoil.cell,
+            columns: spoil.columns,
+            rows: spoil.rows,
+            coverage: drawn.ground,
+          });
+          return drawn;
+        };
         draw();
         spoilFor = draw;
       }

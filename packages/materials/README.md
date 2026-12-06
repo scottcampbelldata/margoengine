@@ -2279,6 +2279,18 @@ console.log(20 / (DIELECTRICS.diamond.abbe ?? Infinity)); // the transmission `d
 console.log(materialInfo('gold').provenance, materialInfo('gold').citation);
 ```
 
+Wet ground keeps less of its albedo: `wetShare(moisture, { saturated })` is the share it keeps at a moisture from 0 (dry) to
+1 (saturated), 1 - (1 - saturated)(1 - e^-3m) / (1 - e^-3), with most of the drop in the first water, and saturated
+ground keeping 0.6 by default (terrain's `wetDarkening`). `wetAlbedo(color, moisture, options)` wets a colour by it.
+Ground at field capacity (0.75) keeps 0.62.
+
+```ts
+import { SURFACES, wetAlbedo, wetShare } from '@margoengine/materials/presets';
+
+const plough = wetAlbedo(SURFACES.redSand.color, 0.75); // November clay at field capacity
+console.log(wetShare(0.75).toFixed(4), plough.map((c) => c.toFixed(3)).join(', ')); // 0.6234 0.169, 0.106, 0.069
+```
+
 Spread any of them into `new PbrMaterial({...metal('brass'), map})` or `new Material({...})`. For glass and water add
 transmission, for example `new Material({...dielectric('diamond'), transmission: {factor: 1, dispersion: 20 / 55.3}})`. `materialInfo(name)` returns the
 row, its kind (`metal`, `dielectric` or `surface`), its provenance and its citation; `SOURCES` holds every citation.

@@ -83,6 +83,50 @@ export function surface(name: SurfaceName, options?: PresetOptions): MaterialPre
   return preset(s.color[0], s.color[1], s.color[2], roughnessOf(options, s.roughness), 0, s.ior);
 }
 
+/** Options of {@link wetShare} and {@link wetAlbedo}. */
+export interface WetOptions {
+  /**
+   * The share of its dry albedo the surface keeps when saturated, 0 to 1 (default 0.6, terrain's `wetDarkening`): wet
+   * grains lose albedo by internal reflection in the water film (Lekner and Dorf 1988; Twomey, Bohren and Mergenthaler
+   * 1986), soils and sands to about 0.6 of it.
+   */
+  readonly saturated?: number;
+}
+
+/**
+ * The share of its dry albedo a surface keeps at `moisture` (0 dry to 1 saturated): 1 - (1 - saturated)(1 - e^-3m) /
+ * (1 - e^-3). Most of the drop comes with the first moisture (Lobell and Asner 2002), as terrain's wet sand dries.
+ * Ground at field capacity (moisture about 0.75) keeps 0.62 of its dry albedo.
+ * @throws RangeError for a moisture or `saturated` outside 0 to 1.
+ */
+export function wetShare(moisture: number, options: WetOptions = {}): number {
+  const saturated = options.saturated ?? 0.6;
+  if (!(moisture >= 0 && moisture <= 1))
+    throw new RangeError(`A moisture runs from 0 (dry) to 1 (saturated); got ${moisture}.`);
+  if (!(saturated >= 0 && saturated <= 1))
+    throw new RangeError(`A saturated albedo share runs from 0 to 1; got ${saturated}.`);
+  return 1 - ((1 - saturated) * (1 - Math.exp(-3 * moisture))) / (1 - Math.exp(-3));
+}
+
+/**
+ * A linear RGB albedo wetted to `moisture` (see {@link wetShare}): a library surface's colour at the water it holds.
+ * @example
+ * import { SURFACES, wetAlbedo } from '@margoengine/materials/presets';
+ *
+ * const plough = wetAlbedo(SURFACES.redSand.color, 0.75); // November clay at field capacity
+ * console.log(plough.map((c) => c.toFixed(3)).join(', ')); // 0.169, 0.106, 0.069
+ */
+export function wetAlbedo(
+  color: readonly [number, number, number] | readonly number[],
+  moisture: number,
+  options: WetOptions = {},
+): [number, number, number] {
+  const share = wetShare(moisture, options);
+  if (!(color.length >= 3 && [0, 1, 2].every((i) => Number.isFinite(color[i]))))
+    throw new RangeError('A colour to wet is three finite linear RGB values.');
+  return [color[0]! * share, color[1]! * share, color[2]! * share];
+}
+
 /** What {@link materialInfo} returns: the row, its kind and its citation. */
 export interface MaterialInfo {
   readonly kind: 'metal' | 'dielectric' | 'surface';

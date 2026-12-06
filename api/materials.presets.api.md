@@ -69,6 +69,10 @@ export const SURFACES: Readonly<Record<SurfaceName, MeasuredSurface>>;
 
 export type SurfaceName = 'concrete' | 'asphalt' | 'brick' | 'limestone' | 'granite' | 'sandstone' | 'marble' | 'slate' | 'basalt' | 'gabbro' | 'gypsum' | 'roofTile' | 'pineWood' | 'bark' | 'drySoil' | 'darkSoil' | 'sand' | 'redSand' | 'snow' | 'oldSnow' | 'frost' | 'grass' | 'leaves' | 'dryGrass' | 'leafLitter' | 'conifer' | 'rubber' | 'blackPaint' | 'olivePaint' | 'whiteCoating' | 'cinders' | 'graphite' | 'rust' | 'patina' | 'roofShingle' | 'paper' | 'tire' | 'porcelain' | 'eggShell' | 'bone' | 'skinI' | 'skinII' | 'skinIII' | 'skinIV' | 'skinV' | 'skinVI';
 
+export interface WetOptions {
+    readonly saturated?: number;
+}
+
 export const brick: MaterialPreset;
 
 export const castIron: MaterialPreset;
@@ -94,4 +98,8 @@ export function surface(name: SurfaceName, options?: PresetOptions): MaterialPre
 export const tarnishedCopper: MaterialPreset;
 
 export const weatheredWood: MaterialPreset;
+
+export function wetAlbedo(color: readonly [number, number, number] | readonly number[], moisture: number, options?: WetOptions): [number, number, number];
+
+export function wetShare(moisture: number, options?: WetOptions): number;
 ```
