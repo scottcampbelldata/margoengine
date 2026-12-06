@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { convertFile, writeGLB } from '../tools/shot/contact-intent.mjs';
+import { convertContactPoints, convertFile, writeGLB } from '../tools/shot/contact-intent.mjs';
 
 const doc = () => ({
   asset: { version: '2.0' },
@@ -123,4 +123,18 @@ test('a supported part whose baked directions do not bear down (held sideways) b
   // An instanced row whose rotation cannot be read is a problem, never a guess.
   const { report: unread } = convertFile(writeGLB(json, Uint8Array.from([64, 0, 0, 0, 0x42, 0x49, 0x4e, 0x00])), {});
   assert.ok(unread.problems.some((p) => /Bench: its instance rotation cannot be read/.test(p)), unread.problems.join('; '));
+});
+
+test('receivers that lead back to the part (a glass held by its own wine) are a problem; a chain to an anchor is not', () => {
+  const tag = (target, instance) => ({ 'margo:contact': 'attached', 'margo:contactTarget': target, ...(instance === undefined ? {} : { 'margo:contactTargetInstance': instance }) });
+  const rows = (name, other) => ({ name, extras: { margo: { contact: { instances: [
+    { instance: 0, properties: tag('Table') }, { instance: 1, properties: tag(other, 1) }] } } } });
+  const loops = { nodes: [rows('Glass', 'Wine'), rows('Wine', 'Glass'), { name: 'Table', extras: { 'margo:contact': 'fixed' } },
+    { name: 'A', extras: tag('B') }, { name: 'B', extras: tag('C') }, { name: 'C', extras: tag('A') }, { name: 'D', extras: tag('A') }] };
+  assert.deepEqual(convertContactPoints(loops).problems, [
+    'Glass instance 1 -> Wine instance 1 -> Glass instance 1: each is held by the next, so nothing holds them; give one a receiver outside the loop',
+    'A -> B -> C -> A: each is held by the next, so nothing holds them; give one a receiver outside the loop',
+  ]);
+  const chain = { nodes: [{ name: 'Wine', extras: tag('Glass') }, { name: 'Glass', extras: tag('Table') }, { name: 'Table', extras: { 'margo:contact': 'fixed' } }] };
+  assert.deepEqual(convertContactPoints(chain).problems, []);
 });

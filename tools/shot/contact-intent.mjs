@@ -144,6 +144,26 @@ export function convertContactPoints(doc, parts = {}, fabrics = [], buffers = []
     for (const r of node.extras?.margo?.contact?.instances ?? [])
       if (record(r?.properties)) settle(r.properties, [row(r.instance ?? 0)], `${node.name ?? `node ${index}`} instance ${r.instance ?? 0}`);
   }
+  // A part cannot be held by what it holds: receivers that lead back to the part (a glass held by its own wine) leave the
+  // whole loop with nothing under it, so every one of them misses at the frame check. A loop is a problem, never a guess.
+  const held = new Map(), key = (name, instance) => `${name}${instance === undefined ? '' : ` instance ${instance}`}`;
+  for (const node of nodes) {
+    const rows = (node.extras?.margo?.contact?.instances ?? []).filter((r) => record(r?.properties));
+    const sets = rows.length ? rows.map((r) => [r.properties, r.instance ?? 0]) : tagsOf(node).map((t) => [t, undefined]);
+    for (const [tags, instance] of sets)
+      if (['supported', 'attached'].includes(tags['margo:contact']) && typeof tags['margo:contactTarget'] === 'string' && tags['margo:contactTargetModel'] === undefined)
+        held.set(key(node.name, instance), key(tags['margo:contactTarget'], tags['margo:contactTargetInstance']));
+  }
+  const reported = new Set();
+  for (const start of held.keys()) {
+    const path = [];
+    for (let at = start; held.has(at) && !path.includes(at) && !reported.has(at); at = held.get(at)) path.push(at);
+    const end = held.get(path.at(-1)), loop = path.indexOf(end);
+    if (loop < 0) continue;
+    const cycle = path.slice(loop);
+    cycle.forEach((k) => reported.add(k));
+    report.problems.push(`${cycle.join(' -> ')} -> ${end}: each is held by the next, so nothing holds them; give one a receiver outside the loop`);
+  }
   for (const node of nodes) {
     for (const tags of tagsOf(node)) if (toIntent(tags)) report.nodes++;
     const contact = node.extras?.margo?.contact;

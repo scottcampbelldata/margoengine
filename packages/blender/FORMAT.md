@@ -188,7 +188,7 @@ points are derived on all of them. Per instance row, `extras.margo.contact.insta
 **Converting an existing asset** (no Blender rebuild): `node tools/shot/contact-intent.mjs in.glb out.glb [--joints
 joints.json]` drops `margo:contactPoints` from every node and row, folds per-point receiver lists to their distinct
 receivers, turns a `supported` part none of whose baked directions bears down (within 60 degrees of gravity at its world
-pose and each instance row's) into `attached`, since a part held sideways against its receiver does not rest on it,
+pose and each instance row's) into `attached`, since a part held sideways against its receiver does not rest on it, reports receivers that lead back to the part (a glass held by its own wine: nothing holds the loop) as a problem,
 writes travel from a joints file as data (`{ "<node>": { "joint": "slide", "axis": 1, "range": [-0.45, 0] } }`)
 and copies the binary chunk byte for byte. It also drops the exporter's resolved copy (`extras.margo.contact` `mode`,
 `targets`, `points` and each row's `contact`), which the loader rebuilds from the tags. A builder's markers
