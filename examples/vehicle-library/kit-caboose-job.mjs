@@ -21,6 +21,15 @@ import { testBody, testParts, testSpec } from '../../packages/vehicles/tests/fix
 import { sendToNas } from '../../tools/shot/outbox.mjs';
 import { describeExit } from '../../tools/shot/queue.mjs';
 
+
+/** The height of a kit vehicle's tread contact in its own frame: its first rolling node's treads, centre y less radius. */
+function treadContact(glb) {
+  const view = Buffer.from(glb.buffer, glb.byteOffset, glb.byteLength),
+    doc = JSON.parse(view.subarray(20, 20 + view.readUInt32LE(12)).toString('utf8')),
+    t = doc.nodes?.find((n) => Array.isArray(n.extras?.['margo:treads']))?.extras['margo:treads'];
+  if (!t) throw new Error('The vehicle has no rolling node with margo:treads');
+  return t[1] - t[3];
+}
 const repo = resolve(import.meta.dirname, '../..');
 const { values } = parseArgs({
   options: {
@@ -99,13 +108,10 @@ try {
   const asset = join(work, 'film-cache', built.id);
   mkdirSync(asset, { recursive: true });
   for (const [name, bytes] of Object.entries(built.files)) writeFileSync(join(asset, name), bytes);
-  // The wheel bottoms (lowest LOD0 vertex of the vehicle frame) stand on the grade.
-  let rail = Infinity;
-  for (const n of built.scene.nodes[0].children[0].children)
-    if (n.name.endsWith('_lod0') && !n.matrix)
-      for (const { geometry } of n.primitives ?? [n])
-        for (let i = 1; i < geometry.positions.length; i += 3) rail = Math.min(rail, geometry.positions[i]);
-  log('wheel bottoms at', rail.toFixed(3), 'm');
+  // The tread contact (a rolling truck's margo:treads: centre y less radius, in the vehicle's frame) stands on the
+  // rail heads; the flanges reach below it, between the rails.
+  const rail = treadContact(built.glb);
+  log('tread contact at', rail.toFixed(4), 'm');
   const rule = run('asset rule', ['tools/asset-rule.mjs', asset]);
   const clean = run('too-clean gate', ['tools/too-clean.mjs', asset]);
   if (rule !== 0 || clean !== 0) code = 1;

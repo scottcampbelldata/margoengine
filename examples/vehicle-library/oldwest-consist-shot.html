@@ -6,9 +6,12 @@
 // specs, weathered by @margoengine/vehicles/wear-install over the library's CC0 scans, standing one behind another on
 // the rail grade of @margoengine/scenes/timber-valley and filmed by a @margoengine/cinematic DollyTrack beside the line
 // with a FramingComposer, no camera keys. Written by examples/vehicle-library/oldwest-consist-job.mjs.
-// URL: cars (JSON list of { glb, rail, length }, front first: the .glb under /film-cache/, the height of its wheel
-// bottoms in its own frame and its length over couplers, m), along (metres up the grade of the front car, default
-// 560), hour (default 10).
+// The cars stand on the generated track (@margoengine/vehicles/track, contact model rail_track) laid on the route the
+// rail physics runs along the valley's rail line (./valley-track.js), their trucks rolling on the rail heads.
+// URL: cars (JSON list of { glb, rail, length }, front first: the .glb under /film-cache/, the height of its tread
+// contact in its own frame and its length over couplers, m), along (metres up the grade of the front car, default
+// 560), hour (default 10), era (track era, default us-1880-standard-light), scans (the track scans' folder, default
+// /asset-library/track/textures/).
 import {Engine} from '@margoengine/core';
 import {attach} from '@margoengine/scenes/timber-valley';
 import {loadGLTF} from '@margoengine/gltf/pbr';
@@ -20,6 +23,7 @@ import {CameraBrain} from '@margoengine/cinematic/brain';
 import {DollyTrack} from '@margoengine/cinematic/dolly';
 import {FramingComposer} from '@margoengine/cinematic/composer';
 import {Spline} from '@margoengine/splines';
+import {valleyRoute,layTrack,standOn} from './valley-track.js';
 const q=new URLSearchParams(location.search),canvas=document.querySelector('#viewport');
 const cars=JSON.parse(q.get('cars')??'[]'),along=Number(q.get('along')??'560');
 if(!cars.length)throw new Error('oldwest-consist-shot needs ?cars=[{"glb":"/film-cache/...glb","rail":0,"length":12}]');
@@ -30,15 +34,20 @@ const line=scene.layout.rail;
 const pointAt=(s)=>{let left=s;for(let k=0;k+1<line.length;k++){const [ax,az]=line[k],[bx,bz]=line[k+1],l=Math.hypot(bx-ax,bz-az);if(left<=l||k+2===line.length){const t=Math.min(1,left/l);return{x:ax+(bx-ax)*t,z:az+(bz-az)*t,fx:(bx-ax)/l,fz:(bz-az)/l};}left-=l;}};
 const folders={dirt:'big-burn-1910',rust_coarse_01:'japan-2011-coast',wood_peeling_paint_weathered:'big-burn-1910',distressed_painted_planks:'big-burn-1910',brown_mud_dry:'big-burn-1910'};
 const scans=polyHavenScans((id)=>`/asset-library/${folders[id]}/textures/${id}`);
+// The track: from 300 m behind the train to 300 m ahead of it.
+const era=q.get('era')??'us-1880-standard-light',train=cars.reduce((a,c)=>a+c.length,0),from=Math.max(0,along-train-300);
+const {route,start}=valleyRoute(scene,{from,to:along+300,era});
+const {model:track}=await layTrack(engine,scene,route,{era,scans:new URL(q.get('scans')??'/asset-library/track/textures/',location.href)});
+scene.parts.shadows.add(track.root,{});
+scene.parts.occlusion?.add(track);
 const models=[],wear=[];
 let s=along;
 for(const c of cars){
-  // Each car centred half its length behind the one in front; its +x along the line.
+  // Each car centred half its length behind the one in front, on the route; its +x along it.
   s-=c.length/2;
-  const {x,z,fx,fz}=pointAt(s),yaw=Math.atan2(-fz,fx);
-  const car=await loadGLTF(engine,c.glb);
-  car.root.position.set(x,scene.height(x,z)-c.rail,z);
-  car.root.setQuaternion([0,Math.sin(yaw/2),0,Math.cos(yaw/2)]);
+  const car=await loadGLTF(engine,c.glb),pose=standOn(route,s-start,c.rail);
+  car.root.position.set(...pose.position);
+  car.root.setQuaternion(pose.quaternion);
   scene.parts.shadows.add(car.root,{});
   scene.parts.occlusion?.add(car);
   wear.push(await installWear(car,{scans}));
@@ -46,9 +55,11 @@ for(const c of cars){
   s-=c.length/2;
 }
 // The kit cars are physics-ready (@margoengine/vehicles/kit): their colliders join the scene's one contact world.
-await bindSceneContacts(engine,models);
-const lods=lodSwitch(engine,models,{distances:[40,120,400]});
-engine.onFrame(()=>lods.update(engine.camera.position));
+// So is the track: the frame check meets every truck on the rail heads and the track on the ground.
+await bindSceneContacts(engine,[...models,track]);
+// The track's chunks hand over late: only their LOD0 rails are a rail surface, so the chunks the cars stand on stay LOD0.
+const lods=lodSwitch(engine,models,{distances:[40,120,400]}),trackLods=lodSwitch(engine,[track],{distances:[120,300]});
+engine.onFrame(()=>{lods.update(engine.camera.position);trackLods.update(engine.camera.position);});
 // The camera: a dolly 12 m off the line's left side, walking from beside the rear car up to the front one at eye
 // height, framing the middle of the train.
 const mid=pointAt((along+s)/2),side=[-mid.fz,mid.fx];
@@ -58,7 +69,7 @@ const brain=CameraBrain.attach(engine);
 brain.add({name:'dolly',fov:35,stages:[new DollyTrack(new Spline([at(-span,14),at(0,16),at(span,13)]),{target:subject,position:0,damping:0.22}),new FramingComposer(subject,{screen:[0.5,0.55],deadZone:[0.08,0.06]})]});
 await scene.settle();
 globalThis.showcase={
-  engine,scene,models,wear,
+  engine,scene,models,track,wear,
   shutter(share){const blur=scene.parts.motionBlur;if(blur)blur.options.shutter=share;},
 };
 engine.start();
