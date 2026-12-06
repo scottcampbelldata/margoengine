@@ -237,7 +237,26 @@ export function assetLibrary({ root = assetLibraryRoot(), prefix = ASSET_LIBRARY
 
 const servedOnly = servedFilesWatch();
 
+/**
+ * `define` text for `__MARGO_ENGINE_COMMIT__`, the commit a page's engine stands on (`git rev-parse HEAD` in `repo`),
+ * which a page needs to find a bake keyed by it (tools/shot/rail-bake.mjs). When git cannot answer, the text throws
+ * where a page reads it, so no bake is ever looked up by a guess, and pages that never read it are unaffected.
+ */
+export function engineCommitDefine(repo = fileURLToPath(new URL('.', import.meta.url)), run = execFileSync) {
+  let commit = '',
+    why = '';
+  try {
+    commit = run('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8', timeout: 10_000, windowsHide: true }).trim();
+  } catch (error) {
+    why = error.message;
+  }
+  if (/^[0-9a-f]{40}$/.test(commit)) return JSON.stringify(commit);
+  const message = `No engine commit: git rev-parse HEAD in ${repo} gave ${JSON.stringify(commit || why)}`;
+  return `(() => { throw new Error(${JSON.stringify(message)}); })()`;
+}
+
 export default defineConfig({
+  define: { __MARGO_ENGINE_COMMIT__: engineCommitDefine() },
   plugins: [
     servedOnly.plugin,
     rootToQuickstart,

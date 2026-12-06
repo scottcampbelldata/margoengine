@@ -46,3 +46,12 @@ test('R-c2: a bake is made once, read back exactly, and a missing or stale bake 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the Vite define of the engine commit is the commit, or code that throws when git cannot answer', async () => {
+  const { engineCommitDefine } = await import('../vite.config.mjs');
+  assert.equal(JSON.parse(engineCommitDefine()), engineCommit());
+  for (const run of [() => { throw new Error('git missing'); }, () => 'not a commit\n']) {
+    const text = engineCommitDefine('.', run);
+    assert.throws(() => new Function(`return ${text}`)(), /No engine commit/);
+  }
+});

@@ -1,7 +1,7 @@
 {
   "format": "margo-rail-schedule",
   "version": 1,
-  "reference": "the locomotive's front buffer",
+  "reference": "21.94 m ahead of car A's centre (last-train-line.js CAR_A_OFFSET and FRONT_BUFFER): the locomotive's front buffer in the two-carriage consist the film was timed with; 17.76 m behind it in the seven-vehicle consist",
   "marks": { "forest": { "nearest": [-1087.39, 1311.83, 2091.69] } },
   "runs": [
     { "name": "gorge", "note": "Shot 1 over the gorge viaduct", "start": 0, "chainage": 830, "speed": 12 },
