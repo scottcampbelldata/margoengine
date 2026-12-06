@@ -1,11 +1,11 @@
-// The Fauld explosion as physics on film time (scenes/fauld-explosion.ts over FIRE-05, FIRE-04 and FIRE-03): nothing
-// before the store goes off; then its rock flies and lands on the ground, its blast reaches a camera at the speed the law
-// gives and shakes it, and its column rises as the drawn one does; any film second is the same reached in any order.
+// The Fauld explosion's wiring (scenes/fauld-explosion.ts): Fauld's numbers handed to the engine's detonation
+// (`@margoengine/physics/detonation`, whose own tests check the event), its recording mixed into a cutscene's audio, and
+// the drawn column rising as the physics column does.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Cutscene } from '@margoengine/cutscene';
 import { mixCutsceneAudio } from '@margoengine/cutscene/render';
-import { craterSize, CRATER_GROUNDS } from '@margoengine/physics/crater';
+import { CRATER_GROUNDS, detonation } from '@margoengine/physics/detonation';
 import { BlastCloud } from '@margoengine/weather/eruption';
 import {
   chargeEnergy,
@@ -14,52 +14,33 @@ import {
   fireball,
   tntEquivalent,
 } from '@margoengine/physics/explosive';
-import { FAULD_BLASTS, FAULD_MICROPHONE, FAULD_STORE, fauldExplosion } from '../dist/fauld-blast.js';
+import { FAULD_BLASTS, FAULD_MICROPHONE, FAULD_ROCK, FAULD_STORE, fauldExplosion } from '../dist/fauld-blast.js';
 
 /** Fields falling gently to the east, 2 m in 100. */
 const height = (x) => 90 - 0.02 * x;
 const late = FAULD_BLASTS.map((b) => ({ ...b, at: b.at + 2 }));
 const camera = [2000, height(2000) + 1.5, 0];
 
-test("the store's charges throw their rock, send their blast to a camera 2 km off and lift the column", async () => {
-  const boom = await fauldExplosion({ height, blasts: late, pieces: 300 });
-  boom.seek(1.5);
-  assert.equal(boom.rocks().length, 0, 'nothing before the store goes off');
-  assert.ok(boom.column().every((c) => !c.rising));
-  assert.equal(boom.pressure(camera), 0);
-  // The rock flies, and by a minute it has all come down on the ground, out past the crater.
-  boom.seek(6);
-  assert.ok(
-    boom.rocks().some((r) => !r.landed && r.position[1] > height(r.position[0]) + 50),
-    'rock in the air',
-  );
-  boom.seek(60);
-  const rocks = boom.rocks();
-  assert.equal(rocks.length, 300);
-  assert.ok(
-    rocks.every((r) => r.landed && Math.abs(r.position[1] - height(r.position[0])) < 3),
-    'all down on the ground',
-  );
-  assert.ok(Math.max(...rocks.map((r) => Math.hypot(r.position[0], r.position[2]))) > 300);
-  // The blast: nothing at the camera before its shock arrives, then its overpressure, and the camera shakes on its mount.
-  const sound = boom.sound(camera, 2, 10, 2000);
-  assert.equal(sound.length, 20000);
-  const first = sound.findIndex((p) => p > 0);
-  assert.ok(first > 0 && sound[first - 1] === 0, 'silence, then the shock');
-  assert.ok(Math.max(...sound) > 1000, `peak ${Math.max(...sound)} Pa`);
-  const arrival = 2 + first / 2000;
-  assert.deepEqual(boom.shake(camera, arrival - 0.01), [0, 0, 0]);
-  const shaken = Math.hypot(...boom.shake(camera, arrival + 0.05));
-  assert.ok(shaken > 0 && shaken < 0.05, `shake ${shaken} m`);
-  // The column: each release's thermal rising past 1.5 km in two minutes.
-  boom.seek(122);
-  assert.ok(
-    boom.column().every((c) => c.rising && c.top > 1500),
-    boom
-      .column()
-      .map((c) => c.top)
-      .join(', '),
-  );
+test("the Fauld explosion is the engine's detonation of the store's releases, 35 m down in wet soft rock", async () => {
+  const fauld = await fauldExplosion({ height, blasts: FAULD_BLASTS, pieces: 40 }),
+    direct = await detonation({
+      height,
+      charges: FAULD_BLASTS.map((b) => ({ time: b.at, at: b.at_, tnt: b.tnt })),
+      depth: FAULD_STORE.depth,
+      ground: CRATER_GROUNDS.wetSoftRock,
+      rock: 'limestone',
+      rockMass: FAULD_ROCK,
+      pieces: 40,
+      name: 'fauld',
+    });
+  fauld.seek(12);
+  direct.seek(12);
+  assert.equal(fauld.world.hash(), direct.world.hash());
+  assert.equal(fauld.charges.id, 'fauldStore', 'the solvers keep the scene ids its films were made with');
+  // Rock is sized at the mudstone's density.
+  fauld.seek(20);
+  for (const r of fauld.rocks().slice(0, 5))
+    assert.ok(Math.abs(r.size - Math.cbrt((6 * r.mass) / (Math.PI * 2480))) < 1e-9);
 });
 
 test('the drawn column rises as the physics plume does: within 10 % of its thermals from half a minute to four', async () => {
@@ -91,40 +72,10 @@ test('the drawn column rises as the physics plume does: within 10 % of its therm
   }
 });
 
-test('the explosion at a film second is the same reached in any order', async () => {
-  const a = await fauldExplosion({ height, blasts: FAULD_BLASTS, pieces: 40 }),
-    b = await fauldExplosion({ height, blasts: FAULD_BLASTS, pieces: 40 });
-  a.seek(25);
-  a.seek(12);
-  b.seek(12);
-  assert.equal(a.world.hash(), b.world.hash());
-  assert.ok(Math.abs(a.time - 12) < 1e-12);
-  assert.throws(() => a.seek(-1), RangeError);
-  await assert.rejects(fauldExplosion({ height, blasts: [] }), RangeError);
-});
-
-test("each landing throws up a puff the crater law sizes, and the blast records as the film's sound", async () => {
-  const boom = await fauldExplosion({ height, blasts: late, pieces: 120 });
-  boom.seek(1.5);
-  assert.equal(boom.landings().length, 0);
-  boom.seek(60);
-  const landings = boom.landings();
-  // Every piece that has come down has its first contact, after its charge went off, on the ground; its puff is the
-  // ejecta blanket, 4 crater radii, of the crater its energy digs in wet soil.
-  assert.equal(landings.length, boom.rocks().filter((r) => r.landed).length);
-  for (const l of landings) {
-    assert.ok(l.time >= 2 && l.time <= 60 && Math.abs(l.position[1] - height(l.position[0])) < 3);
-    if (l.energy > 0)
-      assert.ok(Math.abs(l.puff - 4 * craterSize(l.energy, 0, CRATER_GROUNDS.wetSoil).radius) < 1e-9 * l.puff);
-  }
-  // The sound: a microphone 2 km off records silence and then the shock, clipped at its full scale, and a cutscene's
-  // audio track mixes it.
+test("the blast records as the film's sound: a cutscene's audio track mixes it at the film microphone's full scale", async () => {
+  const boom = await fauldExplosion({ height, blasts: late, pieces: 2 });
   const sound = boom.recording(camera, 2, 10, { sampleRate: 8000 });
-  const data = sound.getChannelData(0);
-  assert.equal(sound.length, 80000);
-  assert.ok(data.every((v) => v >= -1 && v <= 1));
-  const peak = Math.max(...data);
-  assert.ok(peak > 0, 'it hears the blast');
+  const peak = Math.max(...sound.getChannelData(0));
   assert.equal(peak, Math.min(1, Math.max(...boom.sound(camera, 2, 10, 8000)) / FAULD_MICROPHONE.fullScale));
   const cutscene = new Cutscene({
     format: 'margo-cutscene',

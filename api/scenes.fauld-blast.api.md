@@ -9,14 +9,13 @@ import { BiomeView } from "@margoengine/biomes/view";
 import { EngineKernel, Mesh, Vec3 } from "@margoengine/core";
 import { DOF } from "@margoengine/dof";
 import { Model } from "@margoengine/gltf";
-import { AirborneParticles } from "@margoengine/physics/airborne";
 import { DamBreach } from "@margoengine/physics/breach";
 import { CraterSolver, SpoilField } from "@margoengine/physics/crater";
+import { Detonation, DetonationRock, DetonationSound } from "@margoengine/physics/detonation";
 import { TerrainBed } from "@margoengine/physics/earth";
-import { BlastSolver, ExplosionSolver, RockMass } from "@margoengine/physics/explosive";
+import { ExplosionSolver, RockMass } from "@margoengine/physics/explosive";
 import { GranularFlowSolver } from "@margoengine/physics/granular-flow";
 import { GravityCurrentSolver } from "@margoengine/physics/gravity-current";
-import { PlumeSolver } from "@margoengine/physics/plume";
 import { PhysicsWorld } from "@margoengine/physics/world";
 import { Shadows } from "@margoengine/shadows";
 import { PresetScene } from "@margoengine/sky/scenes";
@@ -275,37 +274,7 @@ export interface FauldExplosionBlast {
     readonly tnt: number;
 }
 
-export interface FauldExplosionFlow {
-    readonly world: PhysicsWorld;
-    readonly charges: ExplosionSolver;
-    readonly bed: TerrainBed;
-    readonly blast: BlastSolver;
-    readonly plume: PlumeSolver;
-    readonly sand: AirborneParticles | null;
-    readonly time: number;
-    seek(t: number): void;
-    rocks(): FauldRock[];
-    landings(): {
-        time: number;
-        position: Vec3;
-        energy: number;
-        puff: number;
-    }[];
-    column(): {
-        centre: Vec3;
-        radius: number;
-        top: number;
-        rising: boolean;
-    }[];
-    pressure(point: Vec3): number;
-    sound(point: Vec3, start: number, seconds: number, rate?: number): Float32Array;
-    recording(point: Vec3, start: number, seconds: number, options?: {
-        sampleRate?: number;
-        fullScale?: number;
-    }): FauldSound;
-    shake(point: Vec3, t: number, camera?: typeof FAULD_CAMERA): [number, number, number];
-    dustfall(): FauldDustfall | null;
-}
+export type FauldExplosionFlow = Detonation;
 
 export interface FauldMudFlow {
     readonly world: PhysicsWorld;
@@ -346,22 +315,11 @@ export interface FauldMudSurface {
     };
 }
 
-export interface FauldRock {
-    position: [number, number, number];
-    velocity: [number, number, number];
-    mass: number;
-    size: number;
-    landed: boolean;
-}
+export type FauldRock = DetonationRock;
 
 export type FauldSky = 'dawn' | 'lowSun' | 'overcast' | 'grey' | 'dusk' | 'night' | 'snow' | 'rain' | 'mist';
 
-export interface FauldSound {
-    readonly sampleRate: number;
-    readonly numberOfChannels: number;
-    readonly length: number;
-    getChannelData(channel: number): Float32Array;
-}
+export type FauldSound = DetonationSound;
 
 export interface FauldSurgeBlast {
     readonly at: number;
@@ -483,20 +441,6 @@ export function fauldTreeFate(height: (x: number, z: number) => number, grid?: {
 }>;
 
 // Not exported from this entry, but used by the exports above:
-
-interface FauldDustfall {
-    readonly deposited: Float64Array;
-    readonly shape: {
-        columns: number;
-        rows: number;
-        width: number;
-        depth: number;
-        centre: readonly [number, number];
-    };
-    readonly ground: number;
-    readonly airborne: number;
-    readonly outflow: number;
-}
 
 interface FauldMudBlast {
     readonly at: number;

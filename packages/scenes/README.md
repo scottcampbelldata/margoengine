@@ -476,7 +476,9 @@ async function show(canvas: HTMLCanvasElement) {
 console.log(typeof show, FAULD_BLASTS.length, FAULD_CLOUD_DECK.bottom); // function 2 1000
 ```
 
-The explosion (`scene.explosion`, or `fauldExplosion({height, blasts})` alone) is one `PhysicsWorld` at 30 Hz:
+The explosion (`scene.explosion`, or `fauldExplosion({height, blasts})` alone) is the engine's `detonation`
+(`@margoengine/physics/detonation`, documented with the physics package) called with Fauld's numbers: one
+`PhysicsWorld` at 30 Hz. This scene holds only the numbers below and the call:
 
 - **The charges:** each release is a buried charge of FIRE-05's `ExplosionSolver`, `FAULD_STORE.depth` (35 m) down in
   the waterlogged mudstone, its crater the one EARTH-06 digs there. Its rock flies as `pieces` pieces (default 600,
@@ -499,7 +501,8 @@ The explosion (`scene.explosion`, or `fauldExplosion({height, blasts})` alone) i
   spread, stays within 10 % of these thermals from half a minute to four.
 - **Scrubbing:** snapshots every ten film seconds let `seek` go back as well as on.
 
-Measured on a test slope (`test/fauld-explosion.test.js`): nothing before the store goes off; the rock flies and is all
+Measured on a test slope (the engine's `packages/physics/tests/detonation.test.js`, with Fauld's numbers checked to give the
+same world in `test/fauld-explosion.test.js`): nothing before the store goes off; the rock flies and is all
 down on the ground within a minute, out past 300 m; a camera 2 km off hears silence and then the shock, over 1 kPa, and
 shakes by under 5 cm; each landing's puff is the crater law's and the recording mixes in a cutscene's audio track; each release's column passes 1.5 km in two minutes, toward the history's column of about 3 km. Any
 film second is the same reached in any order.
