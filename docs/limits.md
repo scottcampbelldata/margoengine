@@ -1599,8 +1599,8 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
   the station steps: 4 percent on the test barge), the sea's pressure on each strip (`addSea`) and her floodwater, and
   balanced by mass; no green water or slamming yet. With a girder her centre of gravity and inertia are her weight
   items' (each item's own spread is her roll radius, half in y and half in z), so `gyration.pitch` and `yaw` are
-  refused with it. A girder-bound opening opens when the edge nearest it breaks; one ship a ride may have them while
-  she is whole. Making a capacity takes seconds (KB-GIRDER-CAPACITYTIME1).
+  refused with it. A girder-bound opening opens when the edge nearest it breaks, on any ship of the ride. Making a
+  capacity takes seconds (KB-GIRDER-CAPACITYTIME1).
 - A ridden ship whose girder breaks (2026-12-06) is cut at the broken station into two pieces (`splitHull`), each
   piece then broken again where its own girder, on its own stations and loaded from its own motion, fails. The cut is
   a plane across her (no torn plating, bent ends or debris); a space it cuts is cut too, its water parted by the level
@@ -1614,6 +1614,15 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
   the other pieces have no manoeuvring forces beyond the hull solver's. A piece whose girder has fewer than three
   stations is not checked. A given `list` stops at the break. A ride bake refuses a ship that breaks inside it
   (KB-RIDE-PIECEBAKE1).
+- A ridden ship's steel hatch covers (`ShipRide` `hatchCovers`, 2026-12-06) keep their openings shut until the cover's
+  own steel gives way (`HatchCoverSolver`: torn, dislodged, sunk or lifted), then the opening floods whole. Each cover is
+  loaded by one pressure, uniform over it: the larger of the deck's green water in the cell under its middle and the sea's
+  head over it once her deck is under, less the hold's water head over its underside and the hold's air over the
+  atmosphere (Boyle's law, as the flooding has it); no wave slam on it, no pressure varying across it. The covers ride on
+  a rig of their own (their own rigid world, 32 substeps, the ride's gravity, stepped once per ride step), not on her
+  moving deck, so her heave, roll and pitch do not shake them; the rig's state is not in the ride world's snapshots or
+  hash, which carry each cover's row only. A cover over an opening on a piece of a broken hull stays on its rig, its
+  load read on the piece that holds the hold.
 
 ## Damage intent (`AssetDamage` in `@margoengine/gltf/scene`, 2026-12-06)
 

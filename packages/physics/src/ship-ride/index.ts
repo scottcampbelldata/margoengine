@@ -9,6 +9,9 @@
 // runs); ITTC Recommended Procedure 7.5-02-07-02.1, Sea Keeping Experiments (what a seakeeping run reports: RAOs).
 import type { SeaSurface, SeaSurfaceSample } from '@margoengine/math/fields';
 import type { Physics } from '../physics.js';
+import type { HatchCoverOptions, HatchCoverState } from '../structure/hatch-cover.js';
+import { RideCoverSolver } from './covers.js';
+import { ATMOSPHERE, AIR_DENSITY } from '../seakeeping/flooding.js';
 import type { PhysicsBody } from '../body.js';
 import { PhysicsWorld } from '../world/world.js';
 import { RigidSolver } from '../world/solvers/rigid.js';
@@ -36,11 +39,12 @@ import { pieceGirder, rideGirder, type RideGirder, type RideGirderRun, type Ride
 import { breakPart, massProperties, principalAxes, scaledItems, type PartShape } from './split.js';
 import { splitHull, type HullSplitLedger } from '../seakeeping/split.js';
 import type { HullFloodedCompartment } from '../seakeeping/hull-params.js';
-import { bodyGravity } from '../hull-girder/loads.js';
+import { bodyGravity, floodLevel } from '../hull-girder/loads.js';
 import {
   hullTops,
   meshTops,
-  rideFlood,
+  rideFloodWith,
+  type RideBoundFlood,
   type RideCompartment,
   type RideCondition,
   type RideDamage,
@@ -51,7 +55,19 @@ import {
 
 export * from './offsets.js';
 export * from './bake-format.js';
-export * from './flood.js';
+// rideFloodWith is the ride's own (its 'bound' girder openings and covers); the rest is public.
+export {
+  hullTops,
+  meshTops,
+  rideFlood,
+  type RideCompartment,
+  type RideCompartmentState,
+  type RideCondition,
+  type RideDamage,
+  type RideFlood,
+  type RideOpening,
+  type RidePiece,
+} from './flood.js';
 export * from './girder.js';
 export { massProperties, principalAxes, type MassModel, type MassProperties, type PointMass } from './split.js';
 
@@ -135,6 +151,47 @@ export interface RideShipOptions extends HullReadOptions {
    * load it every step, and {@link ShipRide.condition}'s `girder` reads where it is most used and where it broke.
    */
   readonly girder?: RideGirder;
+  /**
+   * Steel hatch covers over her openings (default none; `AssetDamage.hatchCovers(materials)` gives them): each keeps its
+   * opening shut until the cover's own steel gives way (`HatchCoverSolver`) under the water on it, then the hold floods.
+   */
+  readonly hatchCovers?: readonly RideHatchCover[];
+}
+
+/** A steel hatch cover of a ridden ship, closing one of her openings. */
+export interface RideHatchCover {
+  /**
+   * The opening it closes: its name in her `openings`, or the opening itself (a `DamageHatchCover`'s), which she takes
+   * into her openings when they do not hold one of its name.
+   */
+  readonly opening: string | RideOpening;
+  /** The cover and its coaming (`HatchCoverOptions`): span, width, plate, stiffeners, steel, edges and clamps. */
+  readonly cover: HatchCoverOptions;
+  /** Its underside's middle, in the model's frame, m. */
+  readonly centre: Vec3;
+  /** Its name (default the opening's). */
+  readonly name?: string;
+}
+
+/**
+ * Her openings with those her hatch covers bring: a cover that gives its opening whole (`from` and `to`, as
+ * `AssetDamage.hatchCovers` does, whose `ship()` leaves a covered opening out) adds it when she does not list it.
+ */
+function coveredOpenings(ship: RideShipOptions): RideShipOptions['openings'] {
+  const own = ship.openings ?? [],
+    named = new Set(own.map((o) => o?.name)),
+    added = (Array.isArray(ship.hatchCovers) ? ship.hatchCovers : []).flatMap((c) => {
+      const o = c?.opening;
+      return o && typeof o === 'object' && 'from' in o && 'to' in o && o.name && !named.has(o.name) ? [o as RideOpening] : [];
+    });
+  return added.length ? [...own, ...added] : ship.openings;
+}
+
+/** A hatch cover's state now: the pressure on it and how its steel stands. */
+export interface RideCoverState extends HatchCoverState {
+  readonly name: string;
+  /** The net pressure on its top, Pa: the water over it less the hold's water and air under it (negative lifts it). */
+  readonly pressure: number;
 }
 
 /** What a ShipRide reads of a schedule: the speed it orders at a film time and a key of what makes it. */
@@ -350,7 +407,7 @@ interface Riding {
   list: number;
   readonly shape: RideHullShape;
   /** Her flooding set-up in the hull solver's terms, or null for none. */
-  readonly flood: RideFlood | null;
+  readonly flood: RideBoundFlood | null;
   /** Her hull girder as the ride runs it, or null. */
   readonly girder: RideGirderRun | null;
   /** Her hull mesh's deck-edge vertices and all its vertices, body frame. */
@@ -362,6 +419,19 @@ interface Riding {
   first: RideGirderState | null;
   /** Each split: when, where, and the ledger of what it handed over. */
   readonly splits: RideSplit[];
+  /** Her hatch covers' rows in the ride's cover solver. */
+  readonly covers: readonly number[];
+}
+
+/** A hatch cover as the ride holds it: its ship, name, centre in her body frame, and the last two pressures on it. */
+interface RideCover {
+  readonly ship: number;
+  readonly name: string;
+  readonly centre: Vec3;
+  readonly cover: HatchCoverOptions;
+  /** The pressure at the cover solver's last two times (it compares them to wake a cover at rest). */
+  last: { t: number; p: number };
+  prev: { t: number; p: number };
 }
 
 /** One part of a ridden ship as the ride holds it: its shape and spaces, its body, its girder and its tops. */
@@ -391,6 +461,9 @@ export class ShipRide {
   readonly world: PhysicsWorld;
   private hullSolver: HullSolver;
   private girders = 0;
+  /** The ride's steel hatch covers, on their own ship-frame rig, and their solver (null when no ship has one). */
+  private readonly coverList: RideCover[] = [];
+  private readonly coverSolver: RideCoverSolver | null = null;
   readonly ships: ShipSolver;
   readonly sea: RideSea;
   /** The sea as the solvers read it (its clock on the ride's). */
@@ -437,22 +510,15 @@ export class ShipRide {
         girder = ship.girder
           ? rideGirder(ships.indexOf(ship), ship.girder, offsets, rho * hs0.volume, hs0.buoyancy[1] + hs0.metacentricRadius - gm0)
           : null,
-        flood = rideFlood(
+        flood = rideFloodWith(
           ships.indexOf(ship),
           offsets,
           ship.compartments,
-          ship.openings,
+          coveredOpenings(ship),
           (ship.schedule?.damage?.(Infinity) ?? []).map((d: RideDamage) => ({ what: d.what, time: d.time })),
           this.start,
-          girder
-            ? (x: number) => {
-                let best = 0;
-                girder.edges.forEach((e, k) => {
-                  if (Math.abs(e - x) < Math.abs(girder.edges[best]! - x)) best = k;
-                });
-                return best;
-              }
-            : null,
+          girder ? 'bound' : null,
+          this.coverRows(ships.indexOf(ship), ship),
         ),
         hs = offsets.hydrostatics,
         L = offsets.length,
@@ -501,7 +567,7 @@ export class ShipRide {
         compartments: flood?.compartments ?? [],
         origin: (flood?.compartments ?? []).map((_, n) => n),
         openings: flood?.openings ?? [],
-        bound: (flood?.openings ?? []).map(() => false),
+        bound: flood?.bound ?? [],
         mass: model ?? { items: [], points: [], roll: kr },
         body,
         girder,
@@ -527,13 +593,27 @@ export class ShipRide {
         breaks: [],
         first: null,
         splits: [],
+        covers: this.coverList.flatMap((c, n) => (c.ship === ships.indexOf(ship) ? [n] : [])),
       };
     });
     this.world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
-    const seams = this.riding.filter((r) => r.flood?.openings.some((o) => o.girderJoint !== undefined));
-    if (seams.length > 1)
-      throw rideError('Only one ship of a ride may have openings bound to her girder (the hull solver reads one girder).');
-    this.hullSolver = new HullSolver('hull', undefined, undefined, seams[0]?.girder?.solver.seamField);
+    if (this.coverList.length) {
+      // The covers on a rig in the ships' own frame, loaded each step by the water on and under them read from the ride
+      // (`coverPressure`). Their rows are the hull solver's girder seams, so the opening a cover closes (`girderJoint`,
+      // its row) opens when it gives way.
+      this.coverSolver = new RideCoverSolver(
+        'ride-hatch-covers',
+        physics.gravity,
+        this.coverList.map((c, n) => ({
+          cover: c.cover,
+          // Far apart on the rig, so no two covers touch.
+          centre: [1000 * n, 0, 0] as Vec3,
+          pressure: (_x: number, _z: number, t: number) => this.coverPressure(n, t),
+        })),
+      );
+      this.world.add(this.coverSolver, {});
+    }
+    this.hullSolver = new HullSolver('hull', undefined, undefined, this.coverSolver?.field);
     this.ships = new ShipSolver();
     this.world
       .add(new RigidSolver(), { physics })
@@ -700,16 +780,25 @@ export class ShipRide {
         body.centerOfMass,
         up,
         held,
-        (k) =>
-          part.openings[k]!.girderJoint !== undefined
-            ? part.openings[k]!.girderJoint === at.edge + run.offset
-            : part.bound[k]! && nearest(part.openings[k]!.centre[0]) === at.edge,
+        (k) => part.bound[k]! && nearest(part.openings[k]!.centre[0]) === at.edge,
         (k) => part.bound[k]!,
       );
-      // A break at an end of the part leaves nothing to cut away: the part stays whole, its girder no longer checked.
+      // A break at an end of the part leaves nothing to cut away: the part stays whole, its girder no longer checked,
+      // and the openings bound nearest the break open.
       const index = r.parts.indexOf(part);
       if (!cut) {
-        r.parts[index] = { ...part, girder: null };
+        const opening = part.openings.map((o, k) => part.bound[k]! && nearest(o.centre[0]) === at.edge);
+        r.parts[index] = {
+          ...part,
+          girder: null,
+          openings: part.openings.map((o, k) => {
+            if (!opening[k]) return o;
+            const { opens: _opens, ...open } = o;
+            return open;
+          }),
+          bound: part.bound.map((b, k) => b && !opening[k]),
+        };
+        if (held.length) contents.set(r.parts[index]!, held);
         continue;
       }
       const split = splitHull(cut.hull as Hull, body, cut.contents, cut.pieces);
@@ -742,12 +831,110 @@ export class ShipRide {
       r.splits.push({ time: this.filmTime, x: at.x, ledger: split.ledger });
     }
     // The hull solver again, every hull carrying what it holds; a girder seam only for a ship still whole.
-    const seam = this.riding.find((r) => r.parts.length === 1 && !r.splits.length && r.parts[0]!.openings.some((o) => o.girderJoint !== undefined));
     this.world.remove('hull');
-    this.hullSolver = new HullSolver('hull', undefined, undefined, seam?.parts[0]!.girder?.solver.seamField);
+    this.hullSolver = new HullSolver('hull', undefined, undefined, this.coverSolver?.field);
     this.world
       .add(this.hullSolver, { ...this.hullSolverOptions, hulls: this.hullEntries(contents), sea: this.solverSea })
       .couple(['ship', 'hull', 'rigid'], 'staggered');
+  }
+
+  /** Ship `index`'s hatch covers, each given its row in the ride's cover solver: her opening names to rows. */
+  private coverRows(index: number, ship: RideShipOptions): Map<string, number> {
+    const rows = new Map<string, number>();
+    if (ship.hatchCovers === undefined) return rows;
+    if (!Array.isArray(ship.hatchCovers)) throw rideError(`Ship ${index}'s hatchCovers are a list of { opening, cover, centre }.`);
+    const offsets = readHull(ship.model, ship),
+      { forward: f, up: u, starboard: sb } = offsets.axes,
+      o = offsets.origin;
+    for (const c of ship.hatchCovers) {
+      const name = typeof c?.opening === 'string' ? c.opening : c?.opening?.name;
+      if (typeof name !== 'string' || !name) throw rideError(`Ship ${index}: a hatch cover names the opening it closes.`);
+      if (rows.has(name)) throw rideError(`Ship ${index}: two hatch covers close "${name}"; give it one.`);
+      if (!c.cover || !(Array.isArray(c.centre) && c.centre.length === 3 && c.centre.every(Number.isFinite)))
+        throw rideError(`Ship ${index} hatch cover over "${name}": give its cover and its centre, [x, y, z] in the model's frame.`);
+      const d = [c.centre[0] - o[0], c.centre[1] - o[1], c.centre[2] - o[2]],
+        centre: Vec3 = [
+          d[0] * f[0] + d[1] * f[1] + d[2] * f[2],
+          d[0] * u[0] + d[1] * u[1] + d[2] * u[2],
+          d[0] * sb[0] + d[1] * sb[1] + d[2] * sb[2],
+        ];
+      rows.set(name, this.coverList.length);
+      this.coverList.push({
+        ship: index,
+        name: c.name ?? name,
+        centre,
+        cover: c.cover,
+        last: { t: -Infinity, p: 0 },
+        prev: { t: -Infinity, p: 0 },
+      });
+    }
+    return rows;
+  }
+
+  /**
+   * The net pressure on cover `n`'s top at the cover solver's time `t`: the water over it (the deck's green water in the
+   * cell under its middle, or the sea's head once her deck is under, the larger) less what is under it (the hold's air
+   * over the atmosphere, by Boyle's law as the flooding has it, and the hold's water over its underside), read from the
+   * ride's state once a step. Uniform over the cover. The solver also asks the step before's, to wake a cover at rest.
+   */
+  private coverPressure(n: number, t: number): number {
+    const c = this.coverList[n]!;
+    if (Math.abs(t - c.last.t) < 1e-9) return c.last.p;
+    if (t < c.last.t) return Math.abs(t - c.prev.t) < 1e-9 ? c.prev.p : c.last.p;
+    c.prev = c.last;
+    c.last = { t, p: this.coverLoad(n) };
+    return c.last.p;
+  }
+
+  /** Cover `n`'s net pressure now, from the part of her that holds its opening. */
+  private coverLoad(n: number): number {
+    const c = this.coverList[n]!,
+      r = this.riding[c.ship]!;
+    let part: RidePart | undefined, k = -1;
+    for (const p of r.parts) {
+      k = p.openings.findIndex((o) => o.girderJoint === n);
+      if (k >= 0) {
+        part = p;
+        break;
+      }
+    }
+    if (!part) return 0;
+    const rho = this.sea.density,
+      gravity = Math.hypot(...this.physics.gravity),
+      body = part.body,
+      q = body.rotation,
+      w = rotate(q, c.centre),
+      at: Vec3 = [body.position[0] + w[0], body.position[1] + w[1], body.position[2] + w[2]],
+      sea = rho * gravity * Math.max(0, this.solverSea.elevation(at[0], at[2], this.time) - at[1]);
+    let deck = 0;
+    const grid = this.hullSolver.deckSurface(body.row);
+    if (grid) {
+      const i = Math.floor((c.centre[0] - grid.x0) / grid.dx),
+        j = Math.floor((c.centre[2] - grid.z0) / grid.dz);
+      if (i >= 0 && j >= 0 && i < grid.nx && j < grid.nz) deck = rho * gravity * Math.max(0, grid.depth[j * grid.nx + i]!);
+    }
+    // Under it: the hold the opening leads from.
+    const opening = part.openings[k]!,
+      space = part.compartments[opening.from]!,
+      held = this.hullSolver.floodedCompartments(body.row)?.[opening.from];
+    let under = 0;
+    if (held) {
+      const g = bodyGravity(q),
+        gn = Math.hypot(...g),
+        up: Vec3 = [-g[0] / gn, -g[1] / gn, -g[2] / gn],
+        permeability = space.permeability ?? 0.95,
+        level = floodLevel(space.mesh, up, held.waterVolume, permeability),
+        height = up[0] * c.centre[0] + up[1] * c.centre[1] + up[2] * c.centre[2],
+        air = permeability * meshVolume(space.mesh.vertices, space.mesh.indices) - held.waterVolume;
+      under = rho * gravity * Math.max(0, level - height);
+      if (air > 1e-9) under += (held.airMass / air) * (ATMOSPHERE / AIR_DENSITY) - ATMOSPHERE;
+    }
+    return Math.max(sea, deck) - under;
+  }
+
+  /** Ship `i`'s hatch covers now: each one's state in the cover solver and the net pressure on it. */
+  private coverStates(r: Riding): RideCoverState[] {
+    return r.covers.map((n) => ({ name: this.coverList[n]!.name, ...this.coverSolver!.read(n), pressure: this.coverList[n]!.last.p }));
   }
 
   private ship(i: number): Riding {
@@ -848,6 +1035,7 @@ export class ShipRide {
         compartments,
         girder: r.first ? { ...r.first, broken: [...r.breaks] } : r.girder ? r.girder.state(this.start) : null,
         pieces: [],
+        covers: this.coverStates(r),
       };
     }
     // Broken: each piece from its own body, her own fields from all of them.
@@ -901,6 +1089,7 @@ export class ShipRide {
       }),
       girder: r.first ? { ...r.first, broken: [...r.breaks] } : null,
       pieces,
+      covers: this.coverStates(r),
     };
   }
 
@@ -1006,6 +1195,16 @@ export class ShipRide {
       if (r.options.schedule) parts.push(`schedule:${r.options.schedule.key()}`);
       if (r.flood) parts.push(`flood:${r.flood.key}`);
       if (r.girder) parts.push(`girder:${r.girder.key}`);
+      if (r.covers.length)
+        parts.push(
+          bakeKeyText(
+            r.covers.map((n) => {
+              const { last: _last, prev: _prev, ...cover } = this.coverList[n]!;
+              return cover;
+            }),
+            'a ship hatch cover',
+          ),
+        );
     }
     return parts;
   }

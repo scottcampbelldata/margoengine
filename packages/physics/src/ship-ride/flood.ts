@@ -11,6 +11,7 @@
 import type { CompartmentCargo, Compartment, Opening } from '../seakeeping/flooding.js';
 import type { HullOffsets, Vec3 } from './offsets.js';
 import type { RideGirderState } from './girder.js';
+import type { HatchCoverState } from '../structure/hatch-cover.js';
 
 /** A watertight space of a ridden ship, in the model's frame. */
 export interface RideCompartment {
@@ -94,6 +95,8 @@ export interface RideCondition {
    * once every piece is under), each compartment's water, air and cargo summed over the pieces holding a part of it.
    */
   readonly pieces: readonly RidePiece[];
+  /** Her steel hatch covers (`hatchCovers`): each one's state and the net pressure on it; empty without them. */
+  readonly covers: readonly (HatchCoverState & { readonly name: string; readonly pressure: number })[];
 }
 
 /** One piece of a broken ship, from its own body. */
@@ -156,8 +159,36 @@ export function rideFlood(
   start: number,
   girderEdge: ((x: number) => number) | null = null,
 ): RideFlood | null {
+  return rideFloodWith(index, offsets, compartments, openings, damage, start, girderEdge, new Map());
+}
+
+/**
+ * A ride's flooding: an opening closed by a steel hatch cover carries its cover's row as its `girderJoint` (the cover
+ * rows are the hull solver's girder seams); one bound to her girder is shut (`opens` Infinity) and flagged in `bound`.
+ */
+export interface RideBoundFlood extends RideFlood {
+  /** For each opening: shut until her girder breaks at the station nearest it (`girder: true`). */
+  readonly bound: readonly boolean[];
+}
+
+/**
+ * {@link rideFlood} with what the ride gives: `girderEdge` 'bound' shuts a girder-bound opening (`opens` Infinity, flagged
+ * in `bound`) for the ride to open at the break, and `covers` names the openings steel hatch covers close, each with its
+ * cover's row as its `girderJoint`.
+ */
+export function rideFloodWith(
+  index: number,
+  offsets: HullOffsets,
+  compartments: readonly RideCompartment[] | undefined,
+  openings: readonly RideOpening[] | undefined,
+  damage: readonly RideDamage[],
+  start: number,
+  girderEdge: ((x: number) => number) | null | 'bound',
+  covers: ReadonlyMap<string, number>,
+): RideBoundFlood | null {
   const ship = `Ship ${index}`;
   if (compartments === undefined && openings === undefined) {
+    if (covers.size) throw floodError(`${ship} has hatch covers but no openings for them to close.`);
     if (damage.length)
       throw floodError(`${ship}'s schedule fires damage "${damage[0]!.what}", but she has no compartments or openings for it to open.`);
     return null;
@@ -202,6 +233,9 @@ export function rideFlood(
       throw floodError(`${where}: give one of "damage", "opens" and "girder".`);
     if (o.girder !== undefined && typeof o.girder !== 'boolean') throw floodError(`${where}: "girder" is true or false.`);
     if (o.girder && !girderEdge) throw floodError(`${where}: "girder" opens it when her girder breaks; give her a girder.`);
+    const cover = covers.get(name);
+    if (cover !== undefined && (o.damage !== undefined || o.opens !== undefined || o.girder || o.collapse !== undefined))
+      throw floodError(`${where}: a steel hatch cover closes it, so it opens when the cover gives way; give it no "damage", "opens", "girder" or "collapse".`);
     let opens: number | undefined;
     if (o.damage !== undefined) {
       if (typeof o.damage !== 'string' || !o.damage) throw floodError(`${where}: "damage" names a damage intent.`);
@@ -219,17 +253,24 @@ export function rideFlood(
       from,
       to,
       centre,
-      ...(o.girder ? { girderJoint: girderEdge!(centre[0]) } : {}),
+      ...(cover !== undefined
+        ? { girderJoint: cover }
+        : o.girder && girderEdge !== 'bound'
+          ? { girderJoint: girderEdge!(centre[0]) }
+          : {}),
       normal: frame.vector(o.normal),
       ...(o.axis ? { axis: frame.vector(o.axis) } : {}),
       width: o.width,
       height: o.height,
       ...(o.discharge !== undefined ? { discharge: o.discharge } : {}),
-      ...(opens !== undefined ? { opens } : {}),
+      ...(opens !== undefined ? { opens } : o.girder && girderEdge === 'bound' ? { opens: Infinity } : {}),
       ...(o.closes !== undefined ? { closes: o.closes - start } : {}),
       ...(o.collapse !== undefined ? { collapse: o.collapse } : {}),
     };
   });
+  for (const [name] of covers)
+    if (!holes.some((_, k) => ((openings ?? [])[k]?.name ?? `opening ${k}`) === name))
+      throw floodError(`${ship} hatch cover closes "${name}", which is none of her openings.`);
   for (const d of damage)
     if (!used.has(d.what))
       throw floodError(`${ship}'s schedule fires damage "${d.what}" at ${d.time} s, but none of her openings is bound to it.`);
@@ -237,8 +278,9 @@ export function rideFlood(
     names,
     compartments: spaces.map((c) => ({ ...c, mesh: { vertices: Array.from(c.mesh.vertices), indices: Array.from(c.mesh.indices) } })),
     openings: holes.map((o) => ({ ...o, opens: o.opens === Infinity ? 'never' : o.opens })),
+    bound: (openings ?? []).map((o) => !!o.girder && girderEdge === 'bound'),
   });
-  return { compartments: spaces, openings: holes, names, key };
+  return { compartments: spaces, openings: holes, bound: (openings ?? []).map((o) => !!o.girder && girderEdge === 'bound'), names, key };
 }
 
 /** The deck-edge and top vertices of a hull mesh (body frame): its highest vertices, and all of them for its top. */

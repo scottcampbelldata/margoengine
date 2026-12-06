@@ -8268,6 +8268,52 @@ console.log(stern.to, bow.from, stern.compartments[0].name); // 0 0 hold: each h
 whose ledger balances to 1e-6; each half floats on its own body, and once a breach in its own end tank opens it sinks on
 its own, the wider-holed aft half first.
 
+A ship's `hatchCovers` (each `{opening, cover, centre}`: the opening it closes, by name or whole, the cover's
+`HatchCoverOptions` and its underside's middle in the model's frame; `AssetDamage.hatchCovers(materials)` gives them
+from an asset, and a cover that gives its opening whole brings it into her openings, which `damage.ship()` leaves out)
+keep their openings shut until their own steel gives way (`HatchCoverSolver`: a joint of the plate tears, an end slides
+off its bearing, its middle sinks its coaming's height or an edge lifts past its gasket), then the hold floods through
+the opening. Nothing sets the head it fails at: each step the cover is loaded by the water over it, the deck's green
+water in the cell under its middle or the sea's head once her deck is under, the larger, less the hold's water over its
+underside and the hold's air over the atmosphere (Boyle's law, as the flooding has it), all read from the ride's one
+state. `condition(i).covers` (and `shipState`'s `ship.covers`) gives each cover's `pressure` and its steel: `sag`,
+`utilisation`, `hinges`, `slide`, `clampsBroken`, `broken` and `mode`. The covers ride on a rig of their own (their
+own rigid world, 32 substeps), since a world steps one rigid solver.
+
+```ts
+import {Physics} from 'margoengine/physics';
+import {SpectralSea} from 'margoengine/physics/sea';
+import {ShipRide} from 'margoengine/physics/ship-ride';
+import {STRUCTURAL_MATERIALS, hatchCoverCapacity} from 'margoengine/physics/structure';
+await Physics.load();
+const box = (a: number[], b: number[]) => ({
+  vertices: [a[0], a[1], a[2], b[0], a[1], a[2], b[0], b[1], a[2], a[0], b[1], a[2], a[0], a[1], b[2], b[0], a[1], b[2], b[0], b[1], b[2], a[0], b[1], b[2]],
+  indices: [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5],
+});
+const sea = new SpectralSea({waves: {frequencies: Float64Array.of(0.03), directions: Float64Array.of(0), energy: Float64Array.of(0), depth: Infinity, density: 1025}});
+// A 6 x 3 m hatch over a 60 m barge's hold, shut by a 12 mm cover on 100 mm stiffeners of grade A ship steel.
+const cover = {length: 3.4, width: 6.4, plate: 0.012, opening: 3, stiffener: {height: 0.1, thickness: 0.01, spacing: 0.8}, material: STRUCTURAL_MATERIALS.shipGradeA};
+const ride = await ShipRide.create({
+  physics: new Physics(null, {fixedTimestep: 1 / 60}),
+  sea,
+  hullSolver: {slamming: false, greenWater: false},
+  ships: [{
+    model: [box([-30, -4, -5], [30, 2, 5])], draft: 4, depth: 6, heading: 90, speed: 0, position: [0, 0],
+    compartments: [{name: 'hold', mesh: box([1, -3.9, -4.8], [29, 1.9, 4.8])}],
+    openings: [{name: 'hatch', from: 'hold', to: 'outside', centre: [15, 1.9, 0], normal: [0, 1, 0], axis: [0, 0, 1], width: 6, height: 3}],
+    hatchCovers: [{opening: 'hatch', cover, centre: [15, 1.9, 0]}],
+  }],
+});
+ride.advance(1);
+const [hatch] = ride.condition(0).covers;
+console.log(hatch.name, hatch.mode, ride.condition(0).compartments[0].water); // hatch intact 0: shut, the hold dry
+console.log(Math.round(hatchCoverCapacity(cover, 9.81, 1025).resting)); // 20935: the pressure in Pa it can carry at rest
+```
+
+`tests/ship-ride-covers.test.js`: a 60 m barge breached aft trims by the stern until her fore deck goes under; the hold
+under a 12 mm cover stays dry until, at about 41 s, the sea's head over the cover (37 kPa, against the 21 kPa it carries
+at rest) tears its steel, and then floods.
+
 `tests/ship-ride-flooding.test.js` runs that barge to the end: she lists 5 degrees within 15 s, her deck edge goes under,
 and with more water in her than her 1,200 m^3 of reserve buoyancy she goes wholly under within 90 s, the hold only
 filling throughout; `shipState`'s `ship` is the ride's own condition at every read.

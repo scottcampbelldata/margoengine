@@ -160,6 +160,15 @@ export interface RideCondition {
     readonly compartments: readonly RideCompartmentState[];
     readonly girder: RideGirderState | null;
     readonly pieces: readonly RidePiece[];
+    readonly covers: readonly (HatchCoverState & {
+        readonly name: string;
+        readonly pressure: number;
+    })[];
+}
+
+export interface RideCoverState extends HatchCoverState {
+    readonly name: string;
+    readonly pressure: number;
 }
 
 export interface RideDamage {
@@ -214,6 +223,13 @@ export interface RideGirderState {
         readonly time: number;
         readonly mode: 'bending' | 'shear';
     }[];
+}
+
+export interface RideHatchCover {
+    readonly opening: string | RideOpening;
+    readonly cover: HatchCoverOptions;
+    readonly centre: Vec3;
+    readonly name?: string;
 }
 
 export interface RideHull {
@@ -320,6 +336,7 @@ export interface RideShipOptions extends HullReadOptions {
     readonly compartments?: readonly RideCompartment[];
     readonly openings?: readonly RideOpening[];
     readonly girder?: RideGirder;
+    readonly hatchCovers?: readonly RideHatchCover[];
 }
 
 export interface RideSplit {
@@ -1068,6 +1085,43 @@ interface HalfEdgeTopology {
     twin: Uint32Array;
     next: Uint32Array;
     face: Uint32Array;
+}
+
+interface HatchCoverOptions {
+    readonly length: number;
+    readonly width: number;
+    readonly plate: number;
+    readonly opening?: number;
+    readonly bearing?: number;
+    readonly coaming?: number;
+    readonly gasket?: number;
+    readonly stiffener?: HatchCoverStiffener;
+    readonly mass?: number;
+    readonly material?: StructuralMaterial;
+    readonly edges?: 'resting' | 'clamped' | 'fixed';
+    readonly clamps?: {
+        readonly count: number;
+        readonly diameter: number;
+        readonly material?: StructuralMaterial;
+    };
+    readonly segments?: number;
+    readonly strips?: number;
+}
+
+interface HatchCoverState {
+    readonly sag: number;
+    readonly utilisation: number;
+    readonly hinges: number;
+    readonly slide: number;
+    readonly clampsBroken: number;
+    readonly broken: boolean;
+    readonly mode: 'intact' | 'torn' | 'dislodged' | 'sunk' | 'lifted';
+}
+
+interface HatchCoverStiffener {
+    readonly height: number;
+    readonly thickness: number;
+    readonly spacing: number;
 }
 
 interface HoltropHull {
@@ -3403,6 +3457,26 @@ interface StepContext {
     readonly seed: number;
     readonly inputs: ReadonlyMap<string, Port>;
     readonly cell: Cell;
+}
+
+interface StructuralMaterial {
+    readonly name: string;
+    readonly density: number;
+    readonly youngs: number;
+    readonly tensile: number;
+    readonly bending?: number;
+    readonly cohesion: number;
+    readonly friction: number;
+    readonly compressive: number;
+    readonly yield?: number;
+    readonly rotationCapacity?: number;
+    readonly slip?: number;
+    readonly slipModulus?: number;
+    readonly glazing?: {
+        readonly breaks: number;
+    };
+    readonly damping?: number;
+    readonly source: string;
 }
 
 interface SubmergedWakeSource {

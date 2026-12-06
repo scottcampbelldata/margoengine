@@ -214,8 +214,8 @@ export interface PartBreak {
  * frame, against gravity), with the hull solver's contents of its spaces: each space the plane cuts is cut too, its
  * water parted by the volume under its level on each side, its air by the free space left and its cargo by volume, and
  * each part gets the torn end as an opening to the sea. Openings go to the piece their centre is in; one whose space is
- * now in the other piece opens to the sea. `opened(k)` says whether opening k opens at this break (its girder seam
- * broke here); the rest of those bound to the girder stay shut until their piece breaks nearest them.
+ * now in the other piece opens to the sea. `opened(k)` says whether opening k, bound to the girder (`boundOpening(k)`),
+ * opens at this break; the rest of those stay shut until their piece breaks nearest them.
  */
 export function breakPart(
   part: PartShape,
@@ -323,11 +323,12 @@ export function breakPart(
       at = (c: number | 'outside') => (c === 'outside' ? -1 : where[c]![s]!),
       from = at(o.from),
       to = at(o.to);
-    const { girderJoint: _joint, opens: _opens, ...free } = o,
+    const { opens: _opens, ...free } = o,
       open = opened(k),
-      shut = !open && (boundOpening(k) || o.girderJoint !== undefined),
-      // Opened by this break: open from now on. Still bound to a girder: shut until its piece breaks nearest it.
-      rest: Omit<Opening, 'from' | 'to'> = open ? free : shut ? { ...free, opens: Infinity } : o;
+      // Opened by this break: open from now on. Still bound to a girder (shut, `opens` Infinity): shut until its piece
+      // breaks nearest it. A steel cover's opening keeps its cover (`girderJoint`).
+      shut = !open && boundOpening(k),
+      rest: Omit<Opening, 'from' | 'to'> = open ? free : o;
     const own = (c: number) => locals[s]!.get(c)!,
       into = (c: number) => (c < 0 ? ('outside' as const) : own(c));
     if (from >= 0) pieceOpenings[s]!.push({ ...rest, from: own(from), to: into(to) });
