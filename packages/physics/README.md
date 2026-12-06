@@ -8082,7 +8082,9 @@ const spectrum = {
   density: 1025,
 };
 jonswap({height: 3, period: 8, direction: 0}, spectrum);
-const sea = new SpectralSea({waves: spectrum, seed: 1});
+// The native sea (`SpectralSea.load`): the same sums, bit for bit, in Wasm SIMD, about three times as fast for a hull's
+// 8,500 pressure points a step on these 408 waves.
+using sea = await SpectralSea.load({waves: spectrum, seed: 1});
 // A 60 m x 10 m barge 8 m deep, bow toward +x: 8 corners and 12 outward triangles.
 const vertices = [-30, -4, -5, 30, -4, -5, 30, 4, -5, -30, 4, -5, -30, -4, 5, 30, -4, 5, 30, 4, 5, -30, 4, 5];
 const indices = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5];
@@ -8100,13 +8102,13 @@ const ride = await ShipRide.create({
     },
   ],
 });
-const key = rideBakeKey(ride, {rate: {num: 24, den: 1}, frames: 49}); // the file name a film stores the bake under
-const bake = bakeRide(ride, {rate: {num: 24, den: 1}, frames: 49, deck: true});
-const pose = bake.modelPose(0, 2); // the model's place and quaternion at 2 s, the same at any frame rate or after a seek
+const key = rideBakeKey(ride, {rate: {num: 24, den: 1}, frames: 25}); // the file name a film stores the bake under
+const bake = bakeRide(ride, {rate: {num: 24, den: 1}, frames: 25, deck: true}); // one second, 60 steps
+const pose = bake.modelPose(0, 1); // the model's place and quaternion at 1 s, the same at any frame rate or after a seek
 console.log(pose.position.length, pose.rotation.length); // 3 4
-console.log(Math.abs(bake.hullAt(0, 2).heading - 45) < 2); // true: holding its course
+console.log(Math.abs(bake.hullAt(0, 1).heading - 45) < 2); // true: holding its course
 const again = decodePoseBake(encodePoseBake(bake.data));
-console.log(again.key === bake.data.key, again.frames); // true 49
+console.log(again.key === bake.data.key, again.frames); // true 25
 console.log(key === bake.data.key); // true
 // The bake read back for a fresh ride of the same inputs (another ride's bytes are refused).
 const fresh = await ShipRide.create({
@@ -8237,25 +8239,26 @@ const box = (a: number[], b: number[]) => ({
   indices: [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5],
 });
 const sea = new SpectralSea({waves: {frequencies: Float64Array.of(0.03), directions: Float64Array.of(0), energy: Float64Array.of(0), depth: Infinity, density: 1025}});
-// A 100 m barge of unstiffened 8 mm plate, holed on both sides of a midship hold at 2 s: it sags until midship breaks.
+// A 100 m barge of unstiffened 6 mm plate, holed on both sides of a midship hold at 3 s: it sags until midship breaks
+// (after about 13 s). A coarse capacity (4 directions, 10 steps) keeps the example quick; a film gives a fine one, made once.
 const corners = [[5, 0], [-5, 0], [-5, 6], [5, 6]];
-const section = {frameSpacing: 0.9, panels: corners.map((start, i) => ({name: `side ${i}`, start, end: corners[(i + 1) % 4], thickness: 0.008, source: {kind: 'stated' as const, note: 'a made-up barge'}}))};
+const section = {frameSpacing: 0.9, panels: corners.map((start, i) => ({name: `side ${i}`, start, end: corners[(i + 1) % 4], thickness: 0.006, source: {kind: 'stated' as const, note: 'a made-up barge'}}))};
 const ride = await ShipRide.create({
   physics: new Physics(null, {fixedTimestep: 1 / 60}),
   sea,
   hullSolver: {slamming: false, greenWater: false},
   ships: [{
     model: [box([-50, -4, -5], [50, 2, 5])], draft: 4, depth: 6, heading: 90, speed: 0, position: [0, 0], metacentricHeight: 1,
-    girder: {section, directions: 8, steps: 20},
+    girder: {section, directions: 4, steps: 10},
     compartments: [{name: 'hold', mesh: box([-15, -2.9, -4.8], [15, 1.9, 4.8])}],
     openings: [
-      {from: 'hold', to: 'outside', centre: [0, -2.5, -4.8], normal: [0, 0, -1], width: 2, height: 0.8, opens: 2},
-      {from: 'hold', to: 'outside', centre: [0, -2.5, 4.8], normal: [0, 0, 1], width: 2, height: 0.8, opens: 2},
+      {from: 'hold', to: 'outside', centre: [0, -2.5, -4.8], normal: [0, 0, -1], width: 2, height: 1.5, opens: 3},
+      {from: 'hold', to: 'outside', centre: [0, -2.5, 4.8], normal: [0, 0, 1], width: 2, height: 1.5, opens: 3},
       {from: 'hold', to: 'outside', centre: [5, 1.9, 0], normal: [0, 1, 0], width: 1, height: 1},
     ],
   }],
 });
-ride.advance(33);
+ride.advance(15);
 const [split] = ride.splits(0), [stern, bow] = ride.condition(0).pieces;
 console.log(split.x, Math.abs(split.ledger.water[1] - split.ledger.water[0]) < 1e-9); // 0 true: broken at midship, water kept
 console.log(stern.to, bow.from, stern.compartments[0].name); // 0 0 hold: each half holds its part of the hold
