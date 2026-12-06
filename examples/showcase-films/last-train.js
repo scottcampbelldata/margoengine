@@ -248,9 +248,9 @@ async function buildTerrain(engine, info, centreline, signal) {
   const holePolygons = info.holes?.polygons ?? [];
   const photoNear = draped(orthoNear, info.orthophoto.near), photoMid = draped(orthoMid, info.orthophoto.mid);
   const woodNear = draped(forestNear, info.forest.near), woodMid = draped(forestMid, info.forest.mid);
-  const tile = (size, texels, origin, x, z, cut = false) => {
+  // A tile `size` metres square of `texels` samples from world corner [x0, z0] (the stream's `at`).
+  const tile = (size, texels, [x0, z0], cut = false) => {
     const spacing = size / texels, heights = new Float32Array(texels * texels), tint = new Uint8Array(texels * texels * 4);
-    const x0 = origin[0] + x * size, z0 = origin[1] + z * size;
     const cuts = cut
       ? holePolygons.filter((poly) => poly.some(([px, pz]) => px >= x0 - 20 && px <= x0 + size + 20 && pz >= z0 - 20 && pz <= z0 + size + 20))
       : [];
@@ -259,7 +259,7 @@ async function buildTerrain(engine, info, centreline, signal) {
     const colour = [0, 0, 0, 0], forest = new Float32Array(texels * texels);
     for (let j = 0; j < texels; j++)
       for (let i = 0; i < texels; i++) {
-        const wx = origin[0] + x * size + i * spacing, wz = origin[1] + z * size + j * spacing, k = j * texels + i;
+        const wx = x0 + i * spacing, wz = z0 + j * spacing, k = j * texels + i;
         heights[k] = height(wx, wz);
         // The summer orthophoto is the meadow's and the gravel's colour at every distance (tintDetail: the layer
         // photographs keep the close-up detail, the 2 m photo sets only their mean, so its pixels no longer smear).
@@ -270,15 +270,14 @@ async function buildTerrain(engine, info, centreline, signal) {
     const weights = alpineGroundWeights({ width: texels, height: texels, heights, spacing, forest, ...GROUND });
     return { heights, weights, tint, ...(holes ? { holes: holes.rgba() } : {}) };
   };
-  // The drawn 0.5 m lattice sits on the corridor survey's samples, whose origin is a quarter-metre off the near grid's:
-  // drawn between them, the formation is smoothed (up to 17 cm) and 660 more line contacts miss the drawn ground.
-  const survey = info.grids.corridor,
-    origin = info.grids.near.origin.map((o, i) => (survey ? survey.origin[i] + Math.floor((o - survey.origin[i]) / survey.spacing) * survey.spacing : o));
+  // The band's source grid is the finest survey (the 0.5 m corridor); the stream places its tiles on that grid itself.
+  const origin = info.grids.near.origin,
+    finest = info.grids.corridor ?? info.grids.near;
   const farRing = terrainFar({
     scale: 8,
     tileTexels: 256,
     window: 12,
-    load: async (x, z) => tile(512 * 8, 256, origin, x, z),
+    load: async (x, z, signal, at) => tile(512 * 8, 256, at),
   });
   // Near tiles of 512 m at 0.5 m, the corridor survey's spacing (the 2 m square upsampled where it is the finest).
   const NEAR_TEXELS = 1024;
@@ -298,7 +297,7 @@ async function buildTerrain(engine, info, centreline, signal) {
     // The line's formation at the survey's 0.5 m at every distance (KB-CONTACT-FARRING1): the band follows the centreline
     // the RailTrack runs on (track-centreline.json), 8 m either side, past the line model's widest ground contact (its
     // retaining walls, 6.43 m; ballast 3.10, drains 3.16, masts 3.25, platforms 4.14).
-    corridor: corridorBand({ heights: height, spacing: 0.5, origin, centreline: centreline.map(([x, , z]) => [x, z]), halfWidth: 8 }),
+    corridor: corridorBand({ heights: height, spacing: finest.spacing, origin: finest.origin, centreline: centreline.map(([x, , z]) => [x, z]), halfWidth: 8 }),
     budget: 4 * 1024 * 1024,
     layers: LAYERS,
     patches: { size: 9, contrast: 0.55, warp: 0.6 },
@@ -312,12 +311,12 @@ async function buildTerrain(engine, info, centreline, signal) {
         snowCanvas(),
         calibrated(textures[0], GROUND_ALBEDO.needleLitter),
       ]),
-    load: async (x, z) => {
+    load: async (x, z, signal, at) => {
       // Inside the near survey square the 2 m grid; elsewhere the far ring's coarser ground shows.
-      const x0 = origin[0] + x * 512, z0 = origin[1] + z * 512;
+      const [x0, z0] = at;
       const inside = (x, z) => x >= near.origin[0] && z >= near.origin[1] && x <= near.origin[0] + near.size[0] && z <= near.origin[1] + near.size[1];
       if (!inside(x0, z0) || !inside(x0 + 510, z0 + 510)) return null;
-      return tile(512, NEAR_TEXELS, origin, x, z, true);
+      return tile(512, NEAR_TEXELS, at, true);
     },
   });
   return { stream, height, near, info };
