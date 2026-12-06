@@ -110,12 +110,16 @@ test('water: the family reaches the Water and natural gives back the uniform byt
     harnesses.set(water, h);
     return water;
   };
-  // The frame's 15,216 B uniform (the sea's rows after the 864 B of values); index 20 is the wave clock, which every frame
-  // advances.
+  // The frame uniform, its size read from Water's own layout so new rows do not strand the lookup (it was 15,216 B, 15,280 B
+  // after the streak and far-grid rows); index 20 is the wave clock, which every frame advances.
+  const UNIFORM_BYTES = new Water()['values'].byteLength;
+  // The wave phases (every 4th float from 239) move with the wave clock, so each read puts the clock at 0 and draws one frame:
+  // every water is read at the same time however many frames it has drawn, and every row but the clock itself is compared.
   const state = (water) => {
     const h = harnesses.get(water);
+    water.setTime(0);
     h.frame();
-    const v = new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 15216).data).slice();
+    const v = new Float32Array(h.resources.find((r) => !r.destroyed && r.size === UNIFORM_BYTES).data).slice();
     v[20] = 0;
     return Buffer.from(v.buffer).toString('hex');
   };
@@ -209,13 +213,21 @@ test('vfx: the family reaches blown sand, smoke and flames, and natural gives ba
   assert.equal(fire.natural, fire.plain, 'byte-identical flames');
 });
 
-test('tonemap: the family reaches the Tonemap and its Grade, and natural writes every row at its default', () => {
-  reaches({
-    part: 'tonemap',
-    make: () => ({ tonemap: new Tonemap(), grade: new Grade() }),
-    state: (t) => json([t.tonemap.options, t.grade.options]),
-    direct: applyTonemapSettings,
-  });
+test('tonemap: the family reaches the Tonemap and its Grade, keeps the scene exposure, and natural writes every row at its default', () => {
+  // The scene's exposure (0.7) is the display's own: a family is a picture style and puts it back (KB-SCENES-FAMILYEXPOSURE1).
+  const make = () => {
+    const t = { tonemap: new Tonemap(), grade: new Grade() };
+    t.tonemap.options.exposure = 0.7;
+    return t;
+  };
+  const direct = (t, values) => {
+    applyTonemapSettings(t, values);
+    t.tonemap.options.exposure = 0.7;
+  };
+  reaches({ part: 'tonemap', make, state: (t) => json([t.tonemap.options, t.grade.options]), direct });
+  const bare = { tonemap: new Tonemap(), grade: new Grade() };
+  applyLookFamily('animatedFeature', { tonemap: bare });
+  assert.equal('exposure' in bare.tonemap.options, false, 'a display with no exposure of its own is given none');
 });
 
 test('post: the family reaches every effect it names, and natural writes every row at its default', () => {

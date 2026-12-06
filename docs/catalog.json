@@ -1946,6 +1946,7 @@
       "TerrainHeightmap",
       "clipmapGrid",
       "heightfield",
+      "heightfieldDrawnHeight",
       "heightfieldGeometry",
       "planRings",
       "wetSandAfter"

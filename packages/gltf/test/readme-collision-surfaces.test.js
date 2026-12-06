@@ -61,7 +61,7 @@ const loaded = (name) => {
 
 test('every file a collision-surface example loads is a tracked fixture', () => {
   const files = examples.flatMap(({ code }) => [...code.matchAll(/loadGLTF\(engine,\s*'\/([^']+)'/g)].map((m) => m[1]));
-  assert.deepEqual(files.sort(), ['floor-slab.gltf', 'rigid-tool.gltf']);
+  assert.deepEqual(files.sort(), ['crate.gltf', 'floor-slab.gltf', 'floor-slab.gltf', 'rigid-tool.gltf']);
   for (const file of files) assert.ok(tracked.has(`test/fixtures/${file}`), `${file} is tracked`);
 });
 

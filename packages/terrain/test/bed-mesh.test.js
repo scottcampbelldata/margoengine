@@ -63,5 +63,5 @@ test('a bed mesh patch update equals a full rebuild and rewrites only the one-ri
   assert.notEqual(mesh.geometry(), first);
   assert.equal(mesh.update(bedSurface(shape, elevations)).changed, 0);
   assert.throws(() => mesh.update(bedSurface({ ...shape, columns: 12 }, new Float64Array(13 * 17))), RangeError);
-  assert.throws(() => new BedMesh(bedSurface(shape, new Float64Array(3))), RangeError);
+  assert.throws(() => new BedMesh(bedSurface(shape, new Float64Array(3))), { name: 'MargoError', code: 'unsupported', message: /so pass one each/ });
 });

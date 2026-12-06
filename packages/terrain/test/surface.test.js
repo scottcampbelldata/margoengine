@@ -102,7 +102,7 @@ test('the bump height is read from exact texel loads, tinted and under a floatin
   const tinted = rig({ bump: 0.5, tint: true }, { weights: true, tint: true }).code;
   assert.match(
     tinted,
-    /fn terrainReliefTint\(h:f32,layer:u32\)->f32 \{return mix\(h,dot\(terrainTintTexel\.rgb,[^;]*terrainTintTexel\.a\*layerRules\[layer\]\.params\.w\);\}/,
+    /fn terrainReliefTint\(h:f32,layer:u32\)->f32 \{let mode=layerRules\[layer\]\.params\.w;return mix\(h,dot\(terrainTintTexel\.rgb,[^;]*terrainTintTexel\.a\*terrainTintFlat\*select\(mode,0\.0,mode>1\.5\)\);\}/,
   );
   const moving = rig(
     { bump: 0.5 },
@@ -114,7 +114,7 @@ test('the bump height is read from exact texel loads, tinted and under a floatin
     moving.slice(moving.indexOf('fn terrainReliefLuma(')),
     /^[^}]*let p=terrainTexPoint\(position,layer\)\*scale;/,
   );
-  assert.match(moving, /let p=terrainTexPoint\(position,layer\)\*scale;\s*let x=textureSampleGrad/);
+  assert.match(moving, /let p=terrainTexPoint\(position,layer\)\*scale;\s*let x=terrainTap/);
   assert.match(
     moving,
     /terrainTexAt\(p\)\+select\(layerRules\[l\]\.wrap\.xyz,layerRules\[l\]\.eyeWrap\.xyz,terrainEyeOn\)/,
