@@ -93,9 +93,15 @@ Scott's rule (2026-11-16), a hard rule that cannot be ignored or refused: no twe
   once you're done with them and don't leave 100 folders"). At most three agents build at once on the laptop, each in
   its own worktree on files the others do not touch, and each pushes every piece to `main` as soon as its tests pass;
   nothing waits on a branch. A lane's worktree and branch are deleted the day its work is on `main`. The coordinator
-  clears any leftover with `node scripts/worktree-report.mjs`. Other agents only do short read-only lookups. Still no
-  clones on the dev PC (below): parallel lanes once each cloned the engine there and filled its drive.
-- No clones on the dev PC: renders run only in the render runner's own checkout and its pinned snapshots under
+  clears any leftover with `node scripts/worktree-report.mjs`. Other agents only do short read-only lookups.
+- Dev PC lanes (Scott, 2026-12-06, "it could run like 5 lanes and make things go faster"): the dev PC Claude session
+  may run up to three building lanes of its own, so at most six build at once across both machines. They share ONE
+  checkout, `C:\MargoDev\engine`, with a worktree each under `C:\MargoDev\lanes\<lane>` (worktrees, never extra
+  clones: parallel clones once filled that drive), take only tracker items the laptop coordinator assigns in
+  `from-laptop.md` on files no other lane touches, land on `main` by the same flow, and delete each worktree and
+  branch the day its work is on `main`. Render jobs come first: a dev lane yields the GPU and stops a build that
+  slows a running render.
+- No other clones on the dev PC (the lanes' one checkout above is the only one): renders run only in the render runner's own checkout and its pinned snapshots under
   `C:\MargoRenders\snapshots`, submitted as jobs to the NAS job folder (`<NAS root>\Margo Engine\jobs`,
   `tools/shot/queue.mjs submit --to`), never as long processes over SSH. A job's scratch output goes only under
   `C:\MargoRenders\<Film>`, and every folder a job makes is deleted before it reports done.
