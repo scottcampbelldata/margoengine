@@ -94,6 +94,10 @@
       "types": "./dist/view.d.ts",
       "import": "./dist/view.js"
     },
+    "./felled": {
+      "types": "./dist/felled.d.ts",
+      "import": "./dist/felled.js"
+    },
     "./rivers": {
       "types": "./dist/rivers.d.ts",
       "import": "./dist/rivers.js"

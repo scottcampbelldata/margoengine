@@ -79,7 +79,18 @@ export class BiomeView implements Disposable {
     setObjectGround(heightmap?: () => GPUTexture | undefined): void;
     setBlastFate(fate?: (x: number, z: number, species: string, scale: number) => ObjectFate, options?: {
         readonly soil?: import('./blast-damage.js').RootSoil;
-    }): void;
+        readonly settle?: {
+            readonly bounds: readonly [number, number, number, number];
+            readonly height?: (x: number, z: number) => number;
+            readonly baked?: readonly {
+                readonly key: string;
+                readonly position: readonly [number, number, number];
+                readonly rotation: readonly [number, number, number, number];
+            }[];
+        };
+    }): Promise<void>;
+    get felled(): readonly import('./objects.js').FelledInstance[];
+    felledUnbaked: number;
     objectGround(): GPUTexture | undefined;
     whenIdle(): Promise<void>;
     get streaming(): {
@@ -216,6 +227,12 @@ export interface MaterialLook {
 export type ObjectFate = 'standing' | 'broken' | 'uprooted' | {
     readonly fate: 'standing' | 'broken' | 'uprooted';
     readonly toward?: number;
+    readonly settle?: {
+        readonly height: number;
+        readonly dbh: number;
+        readonly mor: number;
+        readonly impulse?: number;
+    };
 };
 
 export type OverviewCorner = (s: BiomeSample, x: number, z: number, weights: Uint8Array, at: number) => void;

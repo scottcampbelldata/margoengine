@@ -721,6 +721,41 @@ console.log(blastFate(BLAST_TREES.oak, 800), blastFate(BLAST_TREES.oak, 700), bl
 The peak pressure is taken as steady, so the fate is an upper bound for a pulse shorter than the tree's sway. The full
 sources and limits are in `src/blast-damage.ts` and docs/limits.md.
 
+## Felled trees fall by physics: `@margoengine/biomes/felled`
+
+`settleFelled(trees, height, options)` drops felled trees through the 3D physics (`@margoengine/physics`) to where they
+come to rest, and returns each one's pose. Each tree is a rigid stem with its main limbs (four leaning out, the leader
+up). A snapped stem starts a degree over on its 0.8 m stump. An uprooted tree turns on its root plate's hinge at the
+plate's leeward edge, from just past its balance.
+
+- **The push:** the blast's drag beyond what the tree resisted, `excessImpulse(impulse, peak, critical)`. That is
+  impulse (1 - critical / peak)^2 for a pulse falling from its peak. It is applied as the drag's impulse on the crown
+  at its centre of pressure (0.6 of its height), giving the wind risk model's turning moment per pascal about the
+  foot.
+- **The landing:** a height field of the ground under it, out as far as the blast can throw it (its ballistic
+  range, the cells coarser as the patch grows), and the trees beside it. A thrown tree falls for its whole flight.
+- **Limbs:** a limb snaps where what it strikes bends it past (pi / 32) MOR d^3, the green wood's breaking moment, the
+  same law the stem broke by (`limbBreakingMoment`). Limbs that strike nothing hold.
+- **Rest:** trees whose reach overlaps settle together; others settle apart, so the result does not depend on the
+  order the trees come in. Deterministic.
+
+Each pose gives the stem's foot and turn, each limb's, whether it came to rest, the deepest it pressed into anything,
+and what it rests on. `BiomeView.setBlastFate(fate, { settle: { bounds, height } })` settles every tree the fate fells
+in the bounds, the fate giving each one's `settle` (height, dbh, MOR, impulse). The view draws them where they came to
+rest (`BiomeObjects.setFelled`), baked once. Give `settle.baked` (`view.felled` from an earlier settle) and only
+the trees it lacks are dropped at load (`view.felledUnbaked` counts them). Posed trees draw as instances without
+texture maps: a textured part takes its image's mean colour, and cut-out parts (leaf cards) are left out:
+
+```ts
+import { excessImpulse, settleFelled } from '@margoengine/biomes/felled';
+
+const [oak] = await settleFelled(
+  [{ id: 'oak', base: [0, 0], fate: 'broken', toward: 0, height: 19, dbh: 0.54, mor: 61.6e6, impulse: excessImpulse(300, 1200, 745) }],
+  () => 0,
+);
+console.log(oak.resting, oak.restsOn.includes('ground'), oak.penetration < 1e-3); // true true true
+```
+
 ## Larger erosion grids in Rust/Wasm
 
 The optional `@margoengine/biomes/erosion-wasm` entry supports up to 4,194,304

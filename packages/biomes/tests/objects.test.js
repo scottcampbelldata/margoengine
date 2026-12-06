@@ -918,3 +918,34 @@ test('every felled tree lies where it stood, turned the way it fell: stump and s
   assert.equal(held.get(stem)?.length ?? 0, 0);
   objects.dispose();
 });
+
+// Felled trees settled by the physics (setFelled, as BiomeView.setBlastFate's settle gives them): each is drawn posed in
+// one set of instances, and the tiles draw only a snapped one's stump, not its laid copy.
+test('posed felled trees are drawn as instances where they came to rest; the tiles draw only their stumps', async () => {
+  const species = [{ key: 'oak', mesh: 'procedural:broadleaf', layer: 1 }],
+    placement = { tile() {}, species, details: [], tileSize: 256 },
+    instances = new Uint8Array(2 * 8);
+  instances[1] = 64; // an oak at 64 m: snapped
+  instances[9] = 128; // and at 128 m: uprooted
+  instances[5] = instances[13] = 128;
+  const fate = (x) => (x < 96 ? { fate: 'broken', toward: 0 } : { fate: 'uprooted', toward: 0 }),
+    used = [],
+    engine = { camera: { position: [0, 0, 0] }, use: (effect) => used.push(effect) },
+    objects = await BiomeObjects.attach(engine, placement, { heightmap: () => undefined, bounds: [0, 0, 512, 512], fate }),
+    tile = { x: 0, z: 0, origin: [0, 0], size: 256, count: 2, instances, species: ['oak'], density: [] },
+    lying = { rotation: [0, 0, -Math.SQRT1_2, Math.SQRT1_2], scale: 1, species: 'oak' };
+  const before = used.length;
+  objects.setFelled([
+    { key: '64.00,0.00', fate: 'broken', position: [64, 0.8, 0], ...lying },
+    { key: '128.00,0.00', fate: 'uprooted', position: [128, 2, 0], ...lying },
+  ]);
+  const posed = used.slice(before).filter((e) => String(e.name).startsWith('scatter:instances'));
+  assert.equal(posed.length, 1, 'one set of instances for every posed tree');
+  objects.add(tile, 10);
+  // The laid copies were never made (no tree fell unposed); the stump was, and holds the snapped oak.
+  const [, , , stump, ...rest] = objects.casters;
+  assert.ok(stump, 'the stump entry');
+  assert.equal(rest.length, 0, 'no laid tree entries');
+  objects.setFelled();
+  objects.dispose();
+});

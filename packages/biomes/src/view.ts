@@ -1346,6 +1346,7 @@ export class BiomeView implements Disposable {
         );
         // A blast's fate set before the objects came takes its root plates' soil now.
         if (view.#fate) view.#objects.setFate(view.#fate, view.#fateOptions);
+        if (view.#felled) view.#objects.setFelled(view.#felled);
         view.#offObjects = placement.onChange((rect) => view.#dirty(rect, 'p'));
       }
       await overview;
@@ -2260,16 +2261,124 @@ export class BiomeView implements Disposable {
    * @example
    * view.setBlastFate((x, z, species, scale) => blastFate(BLAST_TREES.ash, dynamicPressureAt(x, z), scale));
    */
-  setBlastFate(
+  async setBlastFate(
     fate?: (x: number, z: number, species: string, scale: number) => ObjectFate,
-    options: { readonly soil?: import('./blast-damage.js').RootSoil } = {},
-  ): void {
+    options: {
+      readonly soil?: import('./blast-damage.js').RootSoil;
+      /**
+       * Drop the felled trees within `bounds` (world [minX, minZ, maxX, maxZ] m) through the physics to where they come
+       * to rest (`settleFelled` of @margoengine/biomes/felled), on `height` (default the world's), and draw them there:
+       * every tree the fate fells in the bounds must give its `settle` (height, dbh, MOR, impulse). Baked once: the
+       * promise resolves when they all rest.
+       */
+      readonly settle?: {
+        readonly bounds: readonly [number, number, number, number];
+        readonly height?: (x: number, z: number) => number;
+        /**
+         * Poses baked before (a scene's data, from `felled` of an earlier settle): a tree whose key is here takes its
+         * pose as it is; only the felled trees missing from it are dropped through the physics now.
+         */
+        readonly baked?: readonly {
+          readonly key: string;
+          readonly position: readonly [number, number, number];
+          readonly rotation: readonly [number, number, number, number];
+        }[];
+      };
+    } = {},
+  ): Promise<void> {
     if (fate !== undefined && typeof fate !== 'function')
       throw typeError('BiomeView setBlastFate takes a function (x, z, species, scale), or nothing', 'biomes');
+    if (options.settle && !(options.settle.bounds?.length === 4 && options.settle.bounds.every(Number.isFinite)))
+      throw typeError('BiomeView setBlastFate settle takes bounds, a finite [minX, minZ, maxX, maxZ]', 'biomes');
     this.#fate = fate;
     this.#fateOptions = options;
+    this.#felled = fate && options.settle ? await this.#settleFelled(fate, options.settle) : undefined;
+    if (this.#fate !== fate) return;
     this.#objects?.setFate(fate, options);
+    this.#objects?.setFelled(this.#felled);
     if (this.#objects) this.#dirty(this.#world.bounds, 'p');
+  }
+
+  /** The felled trees settled by the physics (`setBlastFate`'s `settle`), as the objects draw them. */
+  #felled?: import('./objects.js').FelledInstance[];
+  /**
+   * The felled trees where they came to rest (`setBlastFate`'s `settle`, baked or dropped now), their record keys,
+   * species, scales and poses: what a scene bakes. Empty without a settle.
+   */
+  get felled(): readonly import('./objects.js').FelledInstance[] {
+    return this.#felled ?? [];
+  }
+  /** How many of the felled trees the last settle dropped through the physics because its `baked` lacked them. */
+  felledUnbaked = 0;
+
+  /** Every tree `fate` fells within `settle.bounds`, dropped through the physics to where it rests. */
+  async #settleFelled(
+    fate: (x: number, z: number, species: string, scale: number) => ObjectFate,
+    settle: {
+      readonly bounds: readonly [number, number, number, number];
+      readonly height?: (x: number, z: number) => number;
+      readonly baked?: readonly {
+        readonly key: string;
+        readonly position: readonly [number, number, number];
+        readonly rotation: readonly [number, number, number, number];
+      }[];
+    },
+  ): Promise<import('./objects.js').FelledInstance[]> {
+    await this.ready;
+    const placement = this.#placement;
+    if (!placement) return [];
+    const w = this.#world,
+      [bx0, bz0] = w.bounds,
+      [x0, z0, x1, z1] = settle.bounds,
+      first = (v: number, origin: number) => Math.max(0, Math.floor((v - origin) / w.tileSize)), // float division: index
+      // Where a record stood, to the centimetre (BiomeObjects' felledKey).
+      felledKey = (x: number, z: number) => `${x.toFixed(2)},${z.toFixed(2)}`,
+      trees: import('./felled.js').FelledTree[] = [],
+      meta = new Map<string, { species: string; scale: number; fate: 'broken' | 'uprooted' }>();
+    for (let iz = first(z0, bz0); iz <= Math.min(w.tilesZ - 1, first(z1, bz0)); iz++)
+      for (let ix = first(x0, bx0); ix <= Math.min(w.tilesX - 1, first(x1, bx0)); ix++) {
+        const tile = await placement.tile(ix, iz),
+          side = tile.size / 65536; // float division: metres per record unit
+        for (let k = 0; k < tile.count; k++) {
+          const r = tile.instances.subarray(k * 8, k * 8 + 8);
+          if (r[7]! >> 4 >= 2) continue;
+          const x = tile.origin[0] + (r[0]! | (r[1]! << 8)) * side,
+            z = tile.origin[1] + (r[2]! | (r[3]! << 8)) * side;
+          if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+          const species = tile.species[r[4]!]!,
+            scale = 2 ** ((r[5]! - 128) / 32), // float: view only
+            got = fate(x, z, species, scale);
+          if (typeof got === 'string' || got.fate === 'standing') continue;
+          if (!got.settle)
+            throw typeError(`BiomeView setBlastFate settle: the fate felled ${species} at (${x}, ${z}) without its settle`, 'biomes');
+          const key = felledKey(x, z);
+          trees.push({
+            id: key,
+            base: [x, z],
+            fate: got.fate,
+            toward: got.toward ?? (r[6]! * 2 * Math.PI) / 256, // float: radians
+            height: got.settle.height,
+            dbh: got.settle.dbh,
+            mor: got.settle.mor,
+            ...(got.settle.impulse !== undefined ? { impulse: got.settle.impulse } : {}),
+          });
+          meta.set(key, { species, scale, fate: got.fate });
+        }
+      }
+    // Baked poses as they are; the trees the bake lacks dropped now.
+    const baked = new Map((settle.baked ?? []).map((b) => [b.key, b])),
+      missing = trees.filter((t) => !baked.has(String(t.id)));
+    this.felledUnbaked = missing.length;
+    if (missing.length) {
+      const { settleFelled } = await import('./felled.js');
+      for (const p of await settleFelled(missing, settle.height ?? ((x, z) => w.heightAt(x, z))))
+        baked.set(String(p.id), { key: String(p.id), position: p.position, rotation: p.rotation });
+    }
+    return trees.map((t) => {
+      const key = String(t.id),
+        pose = baked.get(key)!;
+      return { key, ...meta.get(key)!, position: pose.position, rotation: pose.rotation };
+    });
   }
 
   /** The height texture the objects and detail plants stand on this frame (`setObjectGround`, else the terrain's own). */

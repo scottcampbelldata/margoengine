@@ -28,6 +28,7 @@ export class BiomeObjects implements Disposable {
     setFate(fate?: (x: number, z: number, species: string, scale: number) => ObjectFate, options?: {
         readonly soil?: RootSoil;
     }): void;
+    setFelled(felled?: readonly FelledInstance[]): void;
     private constructor();
     static attach(engine: EngineKernel, placement: BiomePlacement, options: BiomeObjectsOptions): Promise<BiomeObjects>;
     dropped: number;
@@ -87,14 +88,31 @@ export interface BiomeObjectsOptions {
 
 export const DETAIL_BUDGET = 134217728;
 
+export interface FelledInstance {
+    readonly key: string;
+    readonly species: string;
+    readonly scale: number;
+    readonly fate: 'broken' | 'uprooted';
+    readonly position: readonly [number, number, number];
+    readonly rotation: readonly [number, number, number, number];
+}
+
 export type ObjectFate = 'standing' | 'broken' | 'uprooted' | {
     readonly fate: 'standing' | 'broken' | 'uprooted';
     readonly toward?: number;
+    readonly settle?: {
+        readonly height: number;
+        readonly dbh: number;
+        readonly mor: number;
+        readonly impulse?: number;
+    };
 };
 
 export function checkBiomeMeshes(meshes: unknown): asserts meshes is Readonly<Record<string, readonly BiomeMeshPart[]>>;
 
 export function detailFits(bounds: readonly [number, number, number, number], resolution: number, species: number, limit: number, budget?: number): boolean;
+
+export const felledKey: (x: number, z: number) => string;
 
 export function foliageWidth(geometry: {
     readonly vertices: ArrayLike<number>;

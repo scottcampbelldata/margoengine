@@ -867,6 +867,106 @@ function laidForm(
   return laid;
 }
 
+/** The mean linear colour of an sRGB image (a part's base colour map), read at 64 by 64 at most. */
+function textureMean(image: import('@margoengine/scatter').ScatterTextures['baseColor']): [number, number, number] | undefined {
+  let data: ArrayLike<number> | undefined;
+  if (image && 'data' in image && image.data) data = image.data;
+  else if (image && typeof OffscreenCanvas !== 'undefined') {
+    const w = Math.min(64, (image as { width: number }).width),
+      h = Math.min(64, (image as { height: number }).height),
+      g = new OffscreenCanvas(w, h).getContext('2d');
+    if (!g) return undefined;
+    g.drawImage(image as CanvasImageSource, 0, 0, w, h);
+    data = g.getImageData(0, 0, w, h).data;
+  }
+  if (!data?.length) return undefined;
+  // sRGB to linear (IEC 61966-2-1), averaged.
+  const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4),
+    sum = [0, 0, 0];
+  for (let i = 0; i < data.length; i += 4) for (let k = 0; k < 3; k++) sum[k]! += linear(data[i + k]! / 255);
+  return sum.map((v) => v / (data!.length / 4)) as [number, number, number];
+}
+
+/** A geometry as ScatterInstances' 80-byte vertices (position, normal, colour white), less what lies under `cut` m. */
+function packVertices(g: Geometry, cut: number): { vertices: Float32Array; indices: Uint32Array } {
+  const v = g.vertices,
+    n = v.length / 6,
+    vertices = new Float32Array(n * 20);
+  for (let i = 0; i < n; i++) {
+    vertices.set([v[i * 6]!, v[i * 6 + 1]!, v[i * 6 + 2]!], i * 20);
+    vertices.set([v[i * 6 + 3]!, v[i * 6 + 4]!, v[i * 6 + 5]!], i * 20 + 4);
+    vertices.set([1, 1, 1, 1], i * 20 + 16);
+  }
+  if (!(cut > 0)) return { vertices, indices: g.indices };
+  const kept: number[] = [];
+  for (let t = 0; t < g.indices.length; t += 3) {
+    const a = g.indices[t]!,
+      b = g.indices[t + 1]!,
+      c = g.indices[t + 2]!;
+    if (Math.max(v[a * 6 + 1]!, v[b * 6 + 1]!, v[c * 6 + 1]!) > cut) kept.push(a, b, c);
+  }
+  return { vertices, indices: Uint32Array.from(kept) };
+}
+
+/**
+ * The column-major matrix of a felled tree's pose: its foot at `position`, turned by `rotation`, at `scale`; a snapped
+ * stem's mesh moved down `cut` m first, so its break lies at the pose's foot.
+ */
+function poseMatrix(
+  position: readonly [number, number, number],
+  rotation: readonly [number, number, number, number],
+  scale: number,
+  cut: number,
+): Float32Array {
+  const [x, y, z, w] = rotation,
+    m = new Float32Array(16),
+    r = [
+      1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y),
+      2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x),
+      2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y),
+    ];
+  for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) m[c * 4 + k] = r[c * 3 + k]! * scale;
+  // The foot, less the cut along the turned stem (the mesh's +Y).
+  for (let k = 0; k < 3; k++) m[12 + k] = position[k]! - r[3 + k]! * cut * scale;
+  m[15] = 1;
+  return m;
+}
+
+/**
+ * An uprooted tree's root plate in the standing tree's frame: `generateRootPlateMesh` (on edge at the foot of a stem
+ * lying along +X) turned back up, its centre under the foot, sized by `rootPlateSize` of the stem's diameter at breast
+ * height measured on the form, in `soil`. Undefined for a form with no bark.
+ */
+function standingPlate(
+  form: Part[],
+  p: Procedural,
+  soil: RootSoil,
+): { vertices: Float32Array; indices: Uint32Array } | undefined {
+  const bark = form.find((part) => part.kind === 'bark');
+  if (!bark) return undefined;
+  const first = (g: Part['geometry']) => (Array.isArray(g) ? (g as readonly Geometry[])[0]! : (g as Geometry)),
+    v = first(bark.geometry).vertices,
+    height = Math.max(0, ...form.map((part) => meshTop(part.geometry))),
+    [lo, hi] = height > 3 ? [1.2, 1.4] : [0.09 * height, 0.11 * height];
+  let r = 0;
+  for (let i = 0; i < v.length; i += 6) if (v[i + 1]! >= lo && v[i + 1]! <= hi) r = Math.max(r, Math.hypot(v[i]!, v[i + 2]!));
+  const plate = rootPlateSize(Math.max(0.05, 2 * r), soil),
+    data = p.generateRootPlateMesh(plate.radius, plate.thickness),
+    n = data.positions.length / 3,
+    vertices = new Float32Array(n * 20);
+  // Laid frame to standing: up was +X, so (x, y) -> (-(y - 0.8 radius), x): the plate's centre (0.8 radius up) under the foot.
+  for (let i = 0; i < n; i++) {
+    const x = data.positions[i * 3]!,
+      y = data.positions[i * 3 + 1]! - 0.8 * plate.radius,
+      nx = data.normals[i * 3]!,
+      ny = data.normals[i * 3 + 1]!;
+    vertices.set([-y, x, data.positions[i * 3 + 2]!], i * 20);
+    vertices.set([-ny, nx, data.normals[i * 3 + 2]!], i * 20 + 4);
+    vertices.set([1, 1, 1, 1], i * 20 + 16);
+  }
+  return { vertices, indices: data.indices.length ? Uint32Array.from(data.indices) : Uint32Array.from({ length: n }, (_, i) => i) };
+}
+
 function formsOf(
   key: string,
   p: Procedural,
@@ -936,7 +1036,31 @@ export type ObjectFate =
   | 'standing'
   | 'broken'
   | 'uprooted'
-  | { readonly fate: 'standing' | 'broken' | 'uprooted'; readonly toward?: number };
+  | {
+      readonly fate: 'standing' | 'broken' | 'uprooted';
+      readonly toward?: number;
+      /**
+       * For a felled tree dropped through the physics (`BiomeView.setBlastFate`'s `settle`): its height and stem
+       * diameter, m, its green wood's modulus of rupture, Pa, and the blast's drag impulse beyond what it resisted, Pa s
+       * (`excessImpulse` of @margoengine/biomes/felled).
+       */
+      readonly settle?: { readonly height: number; readonly dbh: number; readonly mor: number; readonly impulse?: number };
+    };
+
+/** A felled tree where it came to rest (`BiomeObjects.setFelled`): its record's key, its species and scale, and its pose. */
+export interface FelledInstance {
+  /** Where it stood, `${x.toFixed(2)},${z.toFixed(2)}` (world metres): its record's key. */
+  readonly key: string;
+  readonly species: string;
+  readonly scale: number;
+  readonly fate: 'broken' | 'uprooted';
+  /** Its stem's foot, world m, and its turn from standing (quaternion x, y, z, w), as `settleFelled` gives them. */
+  readonly position: readonly [number, number, number];
+  readonly rotation: readonly [number, number, number, number];
+}
+
+/** A felled record's key: where it stood, to the centimetre. */
+export const felledKey = (x: number, z: number): string => `${x.toFixed(2)},${z.toFixed(2)}`;
 
 /** A turn about +Y, radians from +X toward +Z, as a record's yaw byte (scatter turns +X to (cos a, -sin a) by a). */
 const yawByte = (toward: number): number =>
@@ -961,6 +1085,70 @@ export class BiomeObjects implements Disposable {
     this.#rootSoil = options.soil ?? 'well-drained';
     // The stump a snapped stem leaves, made once a blast first fells anything; each species' lying tree when it does.
     if (fate && !this.#stumps && this.#entry) this.#stumps = this.#entry('procedural:stump', false);
+  }
+  /**
+   * Draws felled trees where they came to rest (`settleFelled` of @margoengine/biomes/felled): each one's species mesh
+   * turned and moved to its pose, an uprooted tree's root plate with it, and the record's own laid tree left undrawn (a
+   * snapped one keeps its stump). Every pose at once, in one set of instances per mesh part; none clears them.
+   */
+  setFelled(felled?: readonly FelledInstance[]): void {
+    this.#posed?.dispose();
+    this.#posed = undefined;
+    this.#felledKeys = new Set((felled ?? []).map((f) => f.key));
+    if (!felled?.length) return;
+    const batches = this.#posedBatches(felled);
+    if (batches.length) this.#posed = this.#modules.scatter.ScatterInstances.attach(this.#engine, () => batches);
+  }
+  #posed?: import('@margoengine/scatter').ScatterInstances;
+  #felledKeys = new Set<string>();
+  /** The posed felled trees' batches: per species and fate, one per mesh part (and the root plate), every instance. */
+  #posedBatches(felled: readonly FelledInstance[]): import('@margoengine/scatter').ScatterBatch[] {
+    const groups = new Map<string, FelledInstance[]>();
+    for (const f of felled) {
+      const key = `${f.species}|${f.fate}`;
+      let list = groups.get(key);
+      if (!list) groups.set(key, (list = []));
+      list.push(f);
+    }
+    const out: import('@margoengine/scatter').ScatterBatch[] = [];
+    for (const [key, list] of groups) {
+      const [speciesKey, fate] = key.split('|') as [string, 'broken' | 'uprooted'],
+        species = this.#placement.species.find((s) => s.key === speciesKey);
+      if (!species) continue;
+      const form = formsOf(species.mesh, this.#modules.procedural, this.#make, this.#options.meshes, this.#modules, this.#options.meshSeed)[0];
+      if (!form) continue;
+      const pick = (g: Part['geometry']) => (Array.isArray(g) ? (g as readonly Geometry[])[Math.min(1, g.length - 1)]! : (g as Geometry)),
+        // A snapped stem lies from its break: what stood below it is the stump, drawn by the tiles.
+        cut = fate === 'broken' ? STUMP_HEIGHT : 0,
+        // Instances draw no texture maps: a textured part takes its image's mean colour (its own `mean`, else measured)
+        // under its own; a cut-out part (leaf cards) would draw as solid cards, so it is left out.
+        parts: { vertices: Float32Array; indices: Uint32Array; color: readonly [number, number, number] }[] = form
+          .filter((part) => !(part.textures?.alphaCutoff && part.textures.alphaCutoff > 0))
+          .map((part) => {
+            const mean = part.mean ?? (part.textures?.baseColor ? textureMean(part.textures.baseColor) : undefined);
+            return {
+              ...packVertices(pick(part.geometry), cut),
+              color: mean ? ([0, 1, 2].map((k) => part.color[k]! * mean[k]!) as [number, number, number]) : part.color,
+            };
+          });
+      if (fate === 'uprooted') {
+        const plate = standingPlate(form, this.#modules.procedural, this.#rootSoil);
+        if (plate) parts.push({ ...plate, color: ROOT_PLATE });
+      }
+      const transforms = new Float32Array(list.length * 16);
+      list.forEach((f, i) => transforms.set(poseMatrix(f.position, f.rotation, f.scale, cut), i * 16));
+      parts.forEach((part, n) => {
+        if (part.indices.length)
+          out.push({
+            name: `felled:${key}:${n}`,
+            vertices: part.vertices,
+            indices: part.indices,
+            transforms,
+            material: this.#material(part.color),
+          });
+      });
+    }
+    return out;
   }
   /** Makes an entry for a mesh key, laid down for a felled tree (kept from the build, for the fallen pieces). */
   #entry?: (key: string, near: boolean, species?: PlacedSpecies, lay?: 'stem' | 'uprooted') => SpeciesEntry;
@@ -1655,10 +1843,20 @@ export class BiomeObjects implements Disposable {
         left = typeof got === 'string' ? got : got.fate,
         toward = typeof got === 'string' ? undefined : got.toward,
         yaw = toward !== undefined && Number.isFinite(toward) ? yawByte(toward) : -1;
-      if (left === 'uprooted') felled(thrown, s, [k, yaw]);
-      else if (left === 'broken') {
+      // A felled tree that came to rest by the physics (setFelled) is drawn posed; the tiles draw only its stump.
+      const posed =
+        left !== 'standing' &&
+        this.#felledKeys.has(
+          felledKey(
+            tile.origin[0] + (tile.instances[k * 8] | (tile.instances[k * 8 + 1] << 8)) * side,
+            tile.origin[1] + (tile.instances[k * 8 + 2] | (tile.instances[k * 8 + 3] << 8)) * side,
+          ),
+        );
+      if (left === 'uprooted') {
+        if (!posed) felled(thrown, s, [k, yaw]);
+      } else if (left === 'broken') {
         stumps.push([k, -1]);
-        felled(stems, s, [k, yaw]);
+        if (!posed) felled(stems, s, [k, yaw]);
       } else if (age >= 2) dead.push(k);
       else {
         let list = bySpecies.get(s);
@@ -1847,6 +2045,8 @@ export class BiomeObjects implements Disposable {
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
+    this.#posed?.dispose();
+    this.#posed = undefined;
     this.#release();
     this.#capture = undefined;
     this.#offSeasons?.();
