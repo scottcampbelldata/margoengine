@@ -128,8 +128,8 @@ the track or schedule internals, films do not import the run maths, and a patter
 | --- | --- |
 | (a) one track: `RailTrack` in physics/rail, `RailRoute` deleted | done, 31b48b0aac |
 | (b1) scheduled `RailSolver` (`schedule`), coded findings (`rail-adhesion`, `rail-traction`, `rail-brake`, `rail-coupler-tension`, `rail-coupler-compression`), coupler types with standard limits, `loadRailBake` per-run bake | done |
-| (b2) general running gear: any number of bogies and axles, per-axle drive and brake, gauge presets, rack drive, articulated units; library specs fail closed on a missing value | next |
-| (c) cinematic readers and the film's copies on the API | todo |
+| (b2) general running gear: any number of bogies and axles, per-axle drive and brake, coupled drivers (side rods), gauge presets, rack drive, articulated units; library specs fail closed on a missing value (`RAIL_EXAMPLE_CAR` for tests and examples) | done |
+| (c) cinematic readers and the film's copies on the API | next |
 | (d) `check:merge` gate and pattern scan | todo |
 
 ### What the rail system must cover (Scott, 2026-12-05: Orient Express, Old West, the Rockies), as data with tests
@@ -144,8 +144,10 @@ the track or schedule internals, films do not import the run maths, and a patter
 - Couplers by type, each with its slack and limits: buffers and chain (European), knuckle (US), link-and-pin.
 - Structures: wooden trestles, snow sheds, tunnels, viaducts, stations (`RailTrack` structures).
 
-The merge's types leave room for all of these (today a car is two bogies of two wheelsets); each is a follow-up inside
-item 6 with its own test.
+Since (b2) a car declares any running gear (bogies, engine units and axles, per-axle drive, brake and rack, coupled
+drivers, named gauges); the visual side rods and valve gear driven from wheelset spin (on `machinery/kinematics`
+`PistonCoupling` and `GearCoupling`) are item 3, and Jacobs bogies shared between two bodies, a geared (Shay) drive,
+sanding, exhaust beats and switchbacks are follow-ups inside item 6, each with its own test.
 
 ### One asset per vehicle type, reused in 100 films (Scott, 2026-12-05)
 

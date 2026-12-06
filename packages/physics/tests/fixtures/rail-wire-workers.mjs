@@ -1,4 +1,4 @@
-import { railTrack, RailSolver } from '../../dist/rail.js';
+import { RAIL_EXAMPLE_CAR, railTrack, RailSolver } from '../../dist/rail.js';
 import { PhysicsWorld, regionWords, worldMemory } from '../../dist/world.js';
 
 export const railWorkerCell = [-955_121_884, 736_221_938, -804_221_539];
@@ -13,7 +13,7 @@ export async function railWireRun(nodes, threads, shared) {
     world.add(
       rail,
       {
-        cars: [{ track, distance: 42, speed: 10 }],
+        cars: [{ ...RAIL_EXAMPLE_CAR, track, distance: 42, speed: 10 }],
         wire: { track, spanLength: 32, nodesPerSpan: intervals, pantographs: [{ car: 0, energized: true }] },
       },
       railWorkerCell,

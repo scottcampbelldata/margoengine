@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   RAIL_CAR_LAYOUT,
-  RAIL_CAR_WORDS,
+  RAIL_EXAMPLE_CAR,
   RailSolver,
   railCreepForce,
   railTrack,
@@ -17,6 +17,10 @@ const RATE = { num: 60, den: 1 };
 const GRAVITY = [0, -9.80665, 0];
 const RADIUS = 0.35;
 const MASS = 24000 + 2 * 2000 + 4 * 650;
+// The example car with each axle's drive and brake torque limits set.
+const torques = (driveTorque, brakeTorque) => ({
+  bogies: RAIL_EXAMPLE_CAR.bogies.map((b) => ({ ...b, axles: b.axles.map((a) => ({ ...a, driveTorque, brakeTorque })) })),
+});
 const close = (actual, expected, bound) =>
   assert.ok(Math.abs(actual - expected) <= bound, `${actual} differs from ${expected} by more than ${bound}`);
 
@@ -39,7 +43,7 @@ function route({ radius = 0, bank = 0, joint = 0, slope = 0, length = 240 } = {}
 function setup(track, car = {}, rate = RATE, shared = false) {
   const world = new PhysicsWorld({ rate, gravity: GRAVITY, memory: worldMemory(shared) });
   const rail = new RailSolver();
-  world.add(rail, { cars: [{ track, distance: 42, speed: 10, ...car }] });
+  world.add(rail, { cars: [{ ...RAIL_EXAMPLE_CAR, track, distance: 42, speed: 10, ...car }] });
   return { world, rail };
 }
 
@@ -104,7 +108,8 @@ test('LAST-TRAM-1: a loaded four-axle car rolls the measured distance at omega =
   }
   const port = world.fields.port(rail.carField.name);
   assert.equal(port.region.layout, RAIL_CAR_LAYOUT);
-  assert.equal(regionWords(world.memory, port.region).length, RAIL_CAR_WORDS);
+  assert.equal(regionWords(world.memory, port.region).length, 56);
+  assert.deepEqual(rail.record(0), { offset: 0, words: 56, bogies: 2, axles: 4 });
 });
 
 test('LAST-TRAM-1/2: curvature turns the bogie and a balanced cant cancels most sprung roll', () => {
@@ -176,7 +181,7 @@ test('LAST-TRAM-6: live weather wetness limits hard braking and produces wheel s
     const weather = new SurfaceEnergySolver();
     const rail = new RailSolver({ wetnessField: weather.wetnessField });
     world.add(weather, { initialWater, waterCapacity: 1 });
-    world.add(rail, { cars: [{ track, distance: 42, speed: 10, maxBrakeTorque: 6000 }] });
+    world.add(rail, { cars: [{ ...RAIL_EXAMPLE_CAR, ...torques(1600, 6000), track, distance: 42, speed: 10 }] });
     rail.setControls(0, { brake: 1 });
     let pitch = 0;
     for (let frame = 1; frame <= 120; frame++) {
@@ -206,8 +211,8 @@ test('coupler slack carries no load and buffer compression gives equal and oppos
     const rail = new RailSolver();
     world.add(rail, {
       cars: [
-        { track, distance: 55 + initialGap },
-        { track, distance: 42 },
+        { ...RAIL_EXAMPLE_CAR, track, distance: 55 + initialGap },
+        { ...RAIL_EXAMPLE_CAR, track, distance: 42 },
       ],
       couplers: [{ front: 0, rear: 1, restDistance: 13 }],
     });
@@ -231,7 +236,7 @@ test('the wheel supports release and the sprung car drops when its surveyed rout
 });
 
 function wireParams(track, energized = true) {
-  return { cars: [{ track, distance: 42, speed: 10 }], wire: { track, pantographs: [{ car: 0, energized }] } };
+  return { cars: [{ ...RAIL_EXAMPLE_CAR, track, distance: 42, speed: 10 }], wire: { track, pantographs: [{ car: 0, energized }] } };
 }
 
 async function wireSetup(track, shared = false, energized = true) {
@@ -309,7 +314,7 @@ test('derived car overflow leaves accepted running gear and native wire data unc
   const world = new PhysicsWorld({ rate: RATE, gravity: GRAVITY, memory: worldMemory(true) });
   using rail = await RailSolver.load(world.memory, { threads: 2 });
   const setup = wireParams(track);
-  world.add(rail, { ...setup, cars: [...setup.cars, { track, distance: 65, speed: 1e190 }] });
+  world.add(rail, { ...setup, cars: [...setup.cars, { ...RAIL_EXAMPLE_CAR, track, distance: 65, speed: 1e190 }] });
   const accepted = world.takeSnapshot();
   assert.equal(rail.wireWorkCounts(), undefined);
   assert.throws(() => rail.step({ tick: 0, level: 7, seed: 0, cell: [0, 0, 0], inputs: new Map() }, 1 / 7680), {

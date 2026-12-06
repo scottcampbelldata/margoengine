@@ -28,9 +28,13 @@ export interface PantographSpec {
     readonly visualArcTime?: number;
 }
 
-export const RAIL_CAR_LAYOUT = 1;
+export const RAIL_CAR_LAYOUT = 2;
 
-export const RAIL_CAR_WORDS = 56;
+export const RAIL_EXAMPLE_CAR: Omit<RailCarSpec, 'track' | 'distance'>;
+
+export const RAIL_GAUGES: Readonly<Record<RailGauge, number>>;
+
+export const RAIL_HEAD_OFFSET = 0.065;
 
 export interface RailAdhesion {
     readonly friction: number;
@@ -38,6 +42,17 @@ export interface RailAdhesion {
     readonly decay: number;
     readonly adhesionFactor: number;
     readonly slipFactor: number;
+}
+
+export interface RailAxleSpec {
+    readonly at: number;
+    readonly wheelRadius: number;
+    readonly mass: number;
+    readonly driveTorque: number;
+    readonly brakeTorque: number;
+    readonly rack?: {
+        readonly pinionRadius: number;
+    };
 }
 
 export class RailBake {
@@ -58,30 +73,31 @@ export interface RailBakeOptions {
     readonly gravity?: readonly [number, number, number];
 }
 
+export interface RailBogieSpec {
+    readonly at: number;
+    readonly mass: number;
+    readonly axles: readonly RailAxleSpec[];
+    readonly coupled?: boolean;
+}
+
 export interface RailCarSpec {
     readonly track: RailTrack;
     readonly distance: number;
     readonly speed?: number;
-    readonly mass?: number;
-    readonly bogieMass?: number;
-    readonly axleMass?: number;
-    readonly gauge?: number;
-    readonly wheelRadius?: number;
-    readonly conicity?: number;
-    readonly bogieSpacing?: number;
-    readonly bogieWheelbase?: number;
-    readonly centreHeight?: number;
-    readonly primaryStiffness?: number;
-    readonly primaryDamping?: number;
-    readonly secondaryStiffness?: number;
-    readonly secondaryDamping?: number;
+    readonly mass: number;
+    readonly gauge: number | RailGauge;
+    readonly centreHeight: number;
+    readonly bogies: readonly RailBogieSpec[];
+    readonly conicity: number;
+    readonly primaryStiffness: number;
+    readonly primaryDamping: number;
+    readonly secondaryStiffness: number;
+    readonly secondaryDamping: number;
     readonly contactStiffness?: number;
     readonly creepStiffness?: number;
     readonly flangeClearance?: number;
     readonly treadHalfWidth?: number;
     readonly flangeStiffness?: number;
-    readonly maxDriveTorque?: number;
-    readonly maxBrakeTorque?: number;
     readonly dry?: RailAdhesion;
     readonly wet?: RailAdhesion;
     readonly wetness?: number;
@@ -99,12 +115,13 @@ export interface RailCarState {
     readonly sway: number;
     readonly roll: number;
     readonly pitch: number;
-    readonly bogieYaw: readonly [number, number];
-    readonly bogieHeave: readonly [number, number];
-    readonly bogieSway: readonly [number, number];
+    readonly bogieYaw: readonly number[];
+    readonly bogieHeave: readonly number[];
+    readonly bogieSway: readonly number[];
     readonly longitudinalForce: number;
     readonly lateralForce: number;
     readonly couplerForce: number;
+    readonly rackForce: number;
     readonly lostSupport: number;
     readonly derailment: boolean;
     readonly wheelsets: readonly RailWheelset[];
@@ -160,6 +177,8 @@ export interface RailFrame {
     readonly up: Float64Array;
     readonly right: Float64Array;
 }
+
+export type RailGauge = 'standard' | 'russian' | 'irish' | 'iberian' | 'indian' | 'cape' | 'metre' | 'three-foot' | 'two-foot';
 
 export type RailPoint = readonly [number, number, number];
 
@@ -223,6 +242,12 @@ export class RailSolver implements Solver<RailSolverParams> {
     extraState(): readonly Region[];
     setControls(index: number, { drive, brake }: RailControls): void;
     read(index: number): RailCarState;
+    record(index: number): {
+        readonly offset: number;
+        readonly words: number;
+        readonly bogies: number;
+        readonly axles: number;
+    };
     findings(): readonly RailFinding[];
     readWire(arclength: number): RailWireReading;
     readPantograph(index: number): PantographReading;

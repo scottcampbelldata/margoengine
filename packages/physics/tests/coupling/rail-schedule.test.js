@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadRailBake, RailRun, RailSolver, RailTimetable, railTrack } from '@margoengine/physics/rail';
+import { loadRailBake, RAIL_EXAMPLE_CAR, RailRun, RailSolver, RailTimetable, railTrack } from '@margoengine/physics/rail';
 import { PhysicsWorld } from '@margoengine/physics/world';
 
 const RATE = { num: 60, den: 1 };
 const GRAVITY = [0, -9.80665, 0];
 const track = railTrack(Array.from({ length: 301 }, (_, i) => ({ centre: [0, 0, 2 * i] })));
 // A car with brakes strong enough that only the rail limits the stop (12 kN m on each of four 0.35 m wheels).
-const car = (distance, extra = {}) => ({ track, distance, maxBrakeTorque: 12000, maxDriveTorque: 6000, ...extra });
+const torques = (driveTorque, brakeTorque = 12000) => ({
+  bogies: RAIL_EXAMPLE_CAR.bogies.map((b) => ({ ...b, axles: b.axles.map((a) => ({ ...a, driveTorque, brakeTorque })) })),
+});
+const car = (distance, extra = {}) => ({ ...RAIL_EXAMPLE_CAR, ...torques(6000), track, distance, ...extra });
 // 15 m/s, then braking to a stand over 12 s: peak deceleration 1.5 * 15 / 12 = 1.875 m/s^2.
 const stop = new RailRun({ start: 0, from: 60, speed: 15, changes: [{ at: 2, over: 12, by: -15 }] });
 
@@ -45,7 +48,7 @@ test('R-b: braking harder than wet rail allows is a coded finding naming run, ti
 
 test('R-b: couplers carry the traction to unpowered cars and a weak coupler is a finding; types set limits', () => {
   const pull = new RailRun({ start: 0, from: 100, speed: 0, changes: [{ at: 0, over: 10, by: 10 }] });
-  const cars = [car(100), car(85, { maxDriveTorque: 0 }), car(70, { maxDriveTorque: 0 })];
+  const cars = [car(100), car(85, torques(0)), car(70, torques(0))];
   const couplers = [
     { front: 0, rear: 1, restDistance: 15, tensionLimit: 30000 },
     { front: 1, rear: 2, restDistance: 15 },

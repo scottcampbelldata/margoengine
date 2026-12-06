@@ -13836,8 +13836,9 @@ console.log(energy);
 
 ### Rail running gear and contact wire
 
-Import `@margoengine/physics/rail` for railway rolling stock with two sprung bogies, four wheelsets,
-wet adhesion, traction, braking and wagon connections. It is Margo's one rail system: the track
+Import `@margoengine/physics/rail` for railway rolling stock with any running gear (two or more sprung
+bogies, trucks or engine units, each with any number of wheelsets, drive, brake or rack per axle), wet adhesion,
+traction, braking and wagon connections. It is Margo's one rail system: the track
 (`RailTrack`, a C1 Hermite curve through surveyed top-of-rail points with chainage, cant and structures; see
 the `@margoengine/cinematic` README, "A train on its track", for its options and queries), the schedule
 (`RailRun`, `RailTimetable`) and the solver all live here, and posing, sound and cameras read them.
@@ -13849,7 +13850,7 @@ train runs; the track keeps the approach's direction at each switch toe (`joins`
 same whichever branch is set. A car's `sway` and `roll` are positive towards the left of travel.
 
 ```ts
-import { railTrack, RailSolver } from '@margoengine/physics/rail';
+import { RAIL_EXAMPLE_CAR, railTrack, RailSolver } from '@margoengine/physics/rail';
 import { PhysicsWorld, worldMemory } from '@margoengine/physics/world';
 
 const track = railTrack([
@@ -13860,7 +13861,7 @@ const world = new PhysicsWorld({
 });
 const rail = await RailSolver.load(world.memory);
 world.add(rail, {
-  cars: [{ track, distance: 12, speed: 6, wetness: 0.65 }],
+  cars: [{ ...RAIL_EXAMPLE_CAR, track, distance: 12, speed: 6, wetness: 0.65 }],
   wire: { track, pantographs: [{ car: 0, energized: true }] },
 });
 world.advance(60);
@@ -13875,7 +13876,7 @@ if (car.distance < 17 || car.wheelsets[0].angle <= 0 || head.headHeight <= 4 || 
 Use `new RailSolver()` for cars without a catenary. For a wire, `RailSolver.load(world.memory, options, signal)`
 fetches the SIMD module for that world's memory mode. `setControls(index, {drive, brake})` updates held
 torque commands in snapshot memory. A consumer can apply `read(index)` to a model using the car's
-position, forward, up, the two bogie deflections, and the four axle angles. `readPantograph` gives the
+position, forward, up, each bogie's deflections and each axle's angle. `readPantograph` gives the
 head height, normal force, gap and a short visual arc pulse on powered separation. A catenary carries
 mechanical waves and contact impulses. The arc pulse is an animation event. On a curve the bogies
 and carbody load the same outer side in either travel direction at the same speed.
@@ -13886,18 +13887,73 @@ browser worker. The count includes the caller. Use one threaded solver per world
 the last step. `wireWorkCounts()` describes the last accepted wire step this instance computed,
 including its velocity rows, position rows and actual f64x2 visits. The report is outside the snapshot.
 
-| Car setting | Default |
+A car's physical spec has no defaults: `mass` (the sprung carbody, without bogies and axles), `gauge`, `centreHeight`,
+`bogies`, `conicity` and the primary (per axle) and secondary (per bogie) `primaryStiffness`, `primaryDamping`,
+`secondaryStiffness` and `secondaryDamping` must all be given, and a missing one fails by name, so a library vehicle
+never runs on a made-up number. `RAIL_EXAMPLE_CAR` is a spec for tests and examples only (a 24 t tram body on two 2 t
+bogies 6.6 m apart, each with two 650 kg wheelsets 1.85 m apart on 0.35 m wheels, 1,600 N·m drive and 2,200 N·m brake
+per axle, conicity 0.045, 750 kN/m and 9 kN·s/m primary, 190 kN/m and 16.5 kN·s/m secondary, centre 1.05 m up on
+a 1.435 m contact base); spread it and override what you need.
+
+| Wheel-rail contact constant | Default |
 | --- | --- |
-| Sprung carbody, each bogie, each wheelset | 24,000 kg, 2,000 kg, 650 kg |
-| Contact gauge, wheel radius, conicity | 1.435 m, 0.35 m, 0.045 |
-| Bogie spacing, axle spacing, body centre height | 6.6 m, 1.85 m, 1.05 m |
-| Primary spring and damper per axle | 750 kN/m, 9 kN·s/m |
-| Secondary spring and damper per bogie | 190 kN/m, 16.5 kN·s/m |
 | Hertz and creep stiffness | 100 MN/m^(3/2), 600 kN per unit creepage |
 | Flange clearance, supported half tread, flange stiffness | 8 mm, 52 mm, 3 MN/m |
-| Drive and brake torque limits per axle | 1,600 and 2,200 N·m |
 | Dry and wet peak adhesion | 0.32 and 0.12, adjustable from measurements |
 | Initial speed and local wetness | 0 m/s and 0 |
+
+#### Running gear: bogies, axles, drivers, rack and gauge
+
+`bogies` lists the car's bogies, trucks, engine units or rigid driving frames, two or more, each
+`{ at, mass, axles, coupled }`: its pivot from the carbody centre (+ forward, m), its mass without its axles, and its
+axles `{ at, wheelRadius, mass, driveTorque, brakeTorque, rack }` (position from the bogie centre, tread radius, mass,
+and the most drive and brake torque, N·m, 0 for none). A four-wheel wagon is two one-axle bogies; an articulated
+locomotive (a Mallet, a Big Boy) is one car with an engine unit per group of drivers, each swivelling under the boiler.
+`coupled: true` joins a bogie's axles by side rods, so they turn as one and slip together, as a steam engine's coupled
+drivers do (R. P. Johnson, The Steam Locomotive, Simmons-Boardman 1942); their wheel radii must match. The weight
+shares between bogies and between each bogie's axles with equal springs (statically, F = a + b x about each centre),
+so a light pony truck and heavy drivers carry what they should. A car has at most 31 axles.
+
+`rack: { pinionRadius }` makes an axle a rack pinion, turning apart from its carrying wheels as in Roman Abt's system
+(US patent 339,831, 1886; [link](https://patents.google.com/patent/US339831)): wherever the track has a `'rack'`
+structure (`new RailTrack({ points, structures: [{ type: 'rack', from, to }] })`) its drive and brake torque act on the
+rack as torque over pinion radius, with no adhesion limit, and off the rack it gives nothing, so a rack engine climbs
+grades adhesion cannot and a mixed engine drives by adhesion between rack sections. `read(i).rackForce` gives the
+rack's pull. A scheduled train counts a pinion only where it is in the rack, and checks adhesion only on wheel-driven
+axles.
+
+`gauge` is a name or metres between the wheel contact centres. `RAIL_GAUGES` gives the nominal gauges: `standard`
+1.435 m; broad `russian` 1.52, `irish` 1.6, `iberian` 1.668 and `indian` 1.676 m; narrow `cape` 1.067, `metre` 1,
+`three-foot` 0.914 (the US narrow gauge of the Denver and Rio Grande) and `two-foot` 0.61 m. A name's contact base is
+the gauge plus `RAIL_HEAD_OFFSET` (65 mm, the rail-head-centre offset of EN 13803's 1500 mm cant base for standard
+gauge); lighter rails on narrow lines differ by a few millimetres, so give metres to set it exactly.
+
+```ts
+import { RailSolver, railTrack } from '@margoengine/physics/rail';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const track = railTrack(Array.from({ length: 201 }, (_, i) => ({ centre: [0, 0, 2 * i] })));
+const axle = (at: number, wheelRadius: number, mass: number, driveTorque = 0, brakeTorque = 0) =>
+  ({ at, wheelRadius, mass, driveTorque, brakeTorque });
+// A 2-8-0: a pony truck ahead of four coupled 1.42 m drivers, on standard gauge.
+const consolidation = {
+  track, distance: 100, mass: 60000, gauge: 'standard' as const, centreHeight: 1.9, conicity: 0.045,
+  primaryStiffness: 2.5e6, primaryDamping: 25000, secondaryStiffness: 1.2e6, secondaryDamping: 60000,
+  bogies: [
+    { at: 4.6, mass: 1500, axles: [axle(0, 0.42, 1200)] },
+    { at: -0.6, mass: 9000, coupled: true, axles: [-2.3, -0.77, 0.77, 2.3].map((at) => axle(at, 0.71, 2600, 60000, 20000)) },
+  ],
+};
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.80665, 0] });
+const rail = new RailSolver();
+world.add(rail, { cars: [consolidation] });
+rail.setControls(0, { drive: 0.4 });
+world.advance(120);
+const engine = rail.read(0);
+if (engine.speed <= 0 || engine.wheelsets.length !== 5 || rail.record(0).bogies !== 2) {
+  throw new Error('Expected the engine to pull away on its coupled drivers');
+}
+```
 
 Draft gear defaults to 30 mm of slack, 450 kN/m tension stiffness, 820 kN/m buffer stiffness and
 21 kN·s/m damping. The wire defaults to 32 m spans, 12 intervals per span, 5.1 m support height,
@@ -13907,12 +13963,12 @@ The head defaults to 4.1 m above the carbody centre, 8 kg, 95 N uplift, 2,300 N/
 The head can be offset longitudinally. Powered arc display is opt-in and defaults to a 12 mm
 gap window and 1/60 s display duration.
 
-`carField` provides layout-1 f64 records with `RAIL_CAR_WORDS` words per car. Words 0–11 contain
-arclength, speed, sway and sway speed, heave and heave speed, roll and roll speed, pitch and pitch
-speed, and longitudinal and lateral wheel loads. Words 12–23 hold two bogies with heave, sway,
-yaw and their rates. Words 24–30 hold controls, support flags, coupler loads and roof reactions.
-Words 32–55 hold the four wheelsets with angle, angular speed, heave, heave speed and left/right
-rail loads. `wireField` holds interleaved lateral/vertical displacement and velocity columns,
+`carField` provides layout-2 (`RAIL_CAR_LAYOUT`) f64 records, one per car one after another; `rail.record(i)` gives
+car `i`'s first word, its length and its bogie and axle counts. Words 0–11 of a record contain arclength, speed, sway
+and sway speed, heave and heave speed, roll and roll speed, pitch and pitch speed, and longitudinal and lateral wheel
+loads. Words 12–19 hold the drive and brake commands, the lost-support axle bits, the coupler load, the derailed
+flag, the roof reaction and lateral load, and the rack force. Then 6 words per bogie (heave, sway, yaw and their
+rates) and 6 per axle (angle, angular speed, heave, heave speed and left/right rail loads), in declared order. `wireField` holds interleaved lateral/vertical displacement and velocity columns,
 followed by seven head words each. Both ports publish in the solver's current signed world cell.
 World snapshots preserve the commands, spring and axle state, wire motion and arc pulse.
 Coded numeric errors leave the previous car and wire state available.
@@ -13923,8 +13979,9 @@ Give `world.add(rail, { cars, couplers, schedule: { timetable } })` a `RailRun` 
 car's distance and speed follow it exactly (each car keeps its offset along the train; leave its `speed` out). The
 solver works out the effort that motion needs, the longitudinal train dynamics of Cole (Iwnicki ed., Handbook of
 Railway Vehicle Dynamics, CRC Press 2006, ch. 8): each car needs `m a` less gravity's pull down the grade, powered
-cars (`maxDriveTorque` above 0) share a traction demand and braked cars a brake demand by their capacity, and the
-couplers carry the rest. Each axle's share reaches the rail through the same Polach contact as the free solver, so
+cars (an axle `driveTorque` above 0) share a traction demand and braked cars a brake demand by their capacity (each
+axle's torque at its wheel, or at its pinion while on a rack), every axle of a car taking the same fraction of its
+limit, and the couplers carry the rest. Each axle's share reaches the rail through the same Polach contact as the free solver, so
 the wheels still creep, slip or slide, and the suspension, sway, roll, pitch, heave, bogies and wheelsets run as
 before. `setControls` is refused while a schedule drives the cars.
 
@@ -13951,15 +14008,19 @@ steps on load only when `loadRailBake` is called. `bake.bake(run)` is the run's 
 format: position and rotation, then the car's state words).
 
 ```ts
-import { loadRailBake, railTrack, RailRun, RailSolver } from '@margoengine/physics/rail';
+import { loadRailBake, RAIL_EXAMPLE_CAR, railTrack, RailRun, RailSolver } from '@margoengine/physics/rail';
 import { PhysicsWorld } from '@margoengine/physics/world';
 
 const track = railTrack(Array.from({ length: 201 }, (_, i) => ({ centre: [0, 0, 2 * i] })));
 // 15 m/s, braking to a stand over 12 s from t = 2 s.
 const stop = new RailRun({ start: 0, from: 60, speed: 15, changes: [{ at: 2, over: 12, by: -15 }] });
+// The example car with 6 kN·m of drive (the leading car only) and 12 kN·m of brake on each axle.
+const gear = (driveTorque: number) => RAIL_EXAMPLE_CAR.bogies.map((b) => ({
+  ...b, axles: b.axles.map((a) => ({ ...a, driveTorque, brakeTorque: 12000 })),
+}));
 const cars = [
-  { track, distance: 60, maxBrakeTorque: 12000, maxDriveTorque: 6000 },
-  { track, distance: 45, maxBrakeTorque: 12000, maxDriveTorque: 0 },
+  { ...RAIL_EXAMPLE_CAR, bogies: gear(6000), track, distance: 60 },
+  { ...RAIL_EXAMPLE_CAR, bogies: gear(0), track, distance: 45 },
 ];
 const couplers = [{ front: 0, rear: 1, restDistance: 15, type: 'buffers-and-chain' as const }];
 

@@ -14,9 +14,9 @@ import {
 } from '../world/solver.js';
 import {
   BRAKE,
-  CAR_WORDS,
   carFrequency,
   carOf,
+  carRow,
   COUPLER,
   DISTANCE,
   DRIVE,
@@ -59,14 +59,16 @@ export {
 export { RailRun, RailTimetable, type RailRunOptions, type RailSpeedChange } from './schedule.js';
 export type { RailFinding, RailFindingCode, RailSchedule } from './scheduled.js';
 export type { RailBake, RailBakeOptions } from './bake.js';
-export type { RailCarSpec, RailCarState, RailWheelset } from './car.js';
+export { RAIL_EXAMPLE_CAR, RAIL_GAUGES, RAIL_HEAD_OFFSET } from './car.js';
+export type { RailAxleSpec, RailBogieSpec, RailCarSpec, RailCarState, RailGauge, RailWheelset } from './car.js';
 export type { RailWireWorkCounts, RailWireWorkerWork } from './kernel.js';
 export type { PantographSpec, PantographReading, RailWireReading, RailWireSpec } from './wire.js';
 
-/** Number of f64 words in each layout-1 car record. */
-export const RAIL_CAR_WORDS = CAR_WORDS;
-/** Layout version of the rail car records the rail solver publishes. */
-export const RAIL_CAR_LAYOUT = 1;
+/**
+ * Layout version of the rail car records the rail solver publishes. Layout 2: each car's record (see
+ * {@link RailSolver.record}) is a 20-word header, then 6 words per bogie, then 6 per axle.
+ */
+export const RAIL_CAR_LAYOUT = 2;
 
 /**
  * How two cars are coupled. Each type gives the coupler's breaking limits, from its standard:
@@ -178,10 +180,10 @@ function makeCoupler(spec: RailCoupler, cars: readonly Car[]): Required<RailCoup
 }
 
 function solveCouplers(state: Running, cars: Float64Array): void {
-  for (let i = 0; i < state.cars.length; i++) cars[i * CAR_WORDS + COUPLER] = 0;
+  for (const car of state.cars) cars[car.offset + COUPLER] = 0;
   for (const spec of state.couplers) {
-    const front = spec.front * CAR_WORDS,
-      rear = spec.rear * CAR_WORDS;
+    const front = state.cars[spec.front]!.offset,
+      rear = state.cars[spec.rear]!.offset;
     const gap = cars[front + DISTANCE]! - cars[rear + DISTANCE]! - spec.restDistance;
     const displacement = Math.max(0, Math.abs(gap) - spec.slack);
     if (displacement === 0) continue;
@@ -301,12 +303,18 @@ export class RailSolver implements Solver<RailSolverParams> {
       throw new MargoError('state', 'Configure a catenary to use railway workers or choose threads: 1.');
     const schedule = params.schedule;
     const start = schedule && makePlan(schedule, params.cars.map((c) => c?.distance), []);
+    let words = 0;
     const cars = params.cars.map((spec) => {
-      if (!start) return carOf(spec, host.gravity);
-      const speed = start.timetable.speed(start.at);
-      if (spec?.speed !== undefined && spec.speed !== speed)
-        throw new MargoError('state', "Leave a scheduled rail car's speed out or set it to the timetable's speed.");
-      return carOf({ ...spec, speed }, host.gravity);
+      let car: Car;
+      if (!start) car = carOf(spec, host.gravity, words);
+      else {
+        const speed = start.timetable.speed(start.at);
+        if (spec?.speed !== undefined && spec.speed !== speed)
+          throw new MargoError('state', "Leave a scheduled rail car's speed out or set it to the timetable's speed.");
+        car = carOf({ ...spec, speed }, host.gravity, words);
+      }
+      words += car.words;
+      return car;
     });
     const couplers = params.couplers?.map((spec) => makeCoupler(spec, cars)) ?? [];
     const plan = schedule && makePlan(schedule, cars.map((c) => c.distance), couplers);
@@ -318,7 +326,7 @@ export class RailSolver implements Solver<RailSolverParams> {
     }
     const region = host.allocate(
       'cars',
-      cars.length * CAR_WORDS * Float64Array.BYTES_PER_ELEMENT,
+      words * Float64Array.BYTES_PER_ELEMENT,
       'f64',
       RAIL_CAR_LAYOUT,
     );
@@ -329,7 +337,7 @@ export class RailSolver implements Solver<RailSolverParams> {
       const candidateWire = wire && host.allocate('candidate-wire', wire.region.byteLength, 'f64', wire.region.layout);
       const state = { host, cars, couplers, region, wire, rate, candidateCars, candidateWire, plan };
       const table = this.table(state);
-      for (let i = 0; i < cars.length; i++) initCar(this.carRow(table, i), cars[i]!);
+      for (const car of cars) initCar(carRow(table, car), car);
       this.work = undefined;
       this.state = state;
     } catch (cause) {
@@ -355,7 +363,7 @@ export class RailSolver implements Solver<RailSolverParams> {
     const table = regionWords(host.memory, candidateCars) as Float64Array;
     table.set(accepted);
     const plan = state.plan;
-    const rows = (i: number) => this.carRow(table, i);
+    const rows = (i: number) => carRow(table, cars[i]!);
     // Timetable seconds at the end of this step.
     const time = plan ? plan.at + (context.tick + 1) / rateOf(context.level) : 0; // float division: tick to seconds
     if (plan) planSchedule(plan, cars, state.couplers, rows, host.gravity, time);
@@ -369,7 +377,7 @@ export class RailSolver implements Solver<RailSolverParams> {
     }
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i]!;
-      stepCar(this.carRow(table, i), car, host.gravity, water ? water[car.wetnessWord]! : car.wetness, dt);
+      stepCar(carRow(table, car), car, host.gravity, water ? water[car.wetnessWord]! : car.wetness, dt);
     }
     if (plan) followSchedule(plan, cars, rows, (car) => (water ? water[car.wetnessWord]! : car.wetness), time);
     if (!table.every(Number.isFinite) || (stagedWire && !stagedWire.every(Number.isFinite)))
@@ -405,14 +413,24 @@ export class RailSolver implements Solver<RailSolverParams> {
       throw new MargoError('state', 'A scheduled rail solver sets its own drive and brake; change the timetable instead.');
     const torque = railNumber(drive, 'rail drive command', -1, 1);
     const braking = railNumber(brake, 'rail brake command', 0, 1);
-    const row = this.carRow(this.table(state), index);
+    const row = carRow(this.table(state), this.car(state, index));
     row[DRIVE] = torque;
     row[BRAKE] = braking;
   }
 
   read(index: number): RailCarState {
     const state = this.running();
-    return readCar(this.carRow(this.table(state), index), this.car(state, index));
+    const car = this.car(state, index);
+    return readCar(carRow(this.table(state), car), car);
+  }
+
+  /**
+   * Where car `index`'s record lies in {@link carField}'s f64 words: its first word, its length and its bogie and axle
+   * counts (layout {@link RAIL_CAR_LAYOUT}: a 20-word header, then 6 words per bogie, then 6 per axle).
+   */
+  record(index: number): { readonly offset: number; readonly words: number; readonly bogies: number; readonly axles: number } {
+    const car = this.car(this.running(), index);
+    return { offset: car.offset, words: car.words, bogies: car.bogies.length, axles: car.axles.length };
   }
 
   /**
@@ -462,10 +480,6 @@ export class RailSolver implements Solver<RailSolverParams> {
 
   private table({ host, region }: Running): Float64Array {
     return regionWords(host.memory, region) as Float64Array;
-  }
-
-  private carRow(table: Float64Array, index: number): Float64Array {
-    return table.subarray(index * CAR_WORDS, (index + 1) * CAR_WORDS);
   }
 
   private car(state: Running, index: number): Car {

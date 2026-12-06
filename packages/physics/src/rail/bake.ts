@@ -7,7 +7,7 @@ import { rotationToQuaternion } from '@margoengine/math/quat';
 import { bakedPose, bakeKey, poseBake, POSE_WORDS, type BakeRate, type PoseBakeData } from '../ship-ride/bake-format.js';
 import { regionWords } from '../world/memory.js';
 import { PhysicsWorld } from '../world/world.js';
-import { CAR_WORDS, carOf, DISTANCE, readCar, SPEED, type Car, type RailCarSpec, type RailCarState } from './car.js';
+import { carOf, DISTANCE, readCar, SPEED, type Car, type RailCarSpec, type RailCarState } from './car.js';
 import { RailRun, RailTimetable } from './schedule.js';
 import type { RailFinding } from './scheduled.js';
 import { RailSolver, type RailCoupler } from './index.js';
@@ -26,7 +26,6 @@ export interface RailBakeOptions {
   readonly gravity?: readonly [number, number, number];
 }
 
-const NAMES = Array.from({ length: CAR_WORDS }, (_, i) => `rail${i}`);
 
 /**
  * A scheduled train baked run by run on first read; made by `loadRailBake` (this module and the physics world it steps
@@ -41,6 +40,8 @@ export class RailBake {
   readonly rate: BakeRate;
   private readonly options: RailBakeOptions;
   private readonly cars: readonly Car[];
+  /** Each car's first word in a solver's car table. */
+  private readonly records: readonly number[];
   private readonly offsets: readonly number[];
   private readonly runs = new Map<number, PoseBakeData>();
 
@@ -57,6 +58,8 @@ export class RailBake {
     this.rate = rate;
     this.options = { ...options, rate, gravity };
     this.cars = options.cars.map((c) => carOf(c, gravity as [number, number, number]));
+    let words = 0;
+    this.records = this.cars.map((c) => (words += c.words) - c.words);
     const lead = this.timetable.distance(this.timetable.start);
     this.offsets = this.cars.map((c) => c.distance - lead);
     poseBake({ key: '0'.repeat(16), rate, first: 0, frames: 1, bodies: 1, words: POSE_WORDS, names: [], data: new Float64Array(POSE_WORDS) });
@@ -96,7 +99,8 @@ export class RailBake {
       schedule: { timetable: this.timetable, at: run.start },
     });
     const n = this.cars.length,
-      W = POSE_WORDS + CAR_WORDS,
+      most = Math.max(...this.cars.map((c) => c.words)),
+      W = POSE_WORDS + most,
       data = new Float64Array(frames * n * W),
       basis = new Array<number>(9);
     for (let f = 0; f < frames; f++) {
@@ -112,7 +116,7 @@ export class RailBake {
           length = Math.hypot(q[0], q[1], q[2], q[3]);
         data.set(state.position, at);
         for (let k = 0; k < 4; k++) data[at + 3 + k] = q[k]! / length; // float division: normalise
-        data.set(table.subarray(i * CAR_WORDS, (i + 1) * CAR_WORDS), at + POSE_WORDS);
+        data.set(table.subarray(this.records[i]!, this.records[i]! + this.cars[i]!.words), at + POSE_WORDS);
       }
     }
     const findings: readonly RailFinding[] = rail.findings();
@@ -139,7 +143,8 @@ export class RailBake {
       JSON.stringify(this.options.cars.map(({ track, ...rest }) => ({ ...rest, track: track.length }))),
       JSON.stringify(couplers ?? []),
     ]); // ponytail: the track is keyed by its length only; key its points too before bakes are cached on disk
-    const bake = poseBake({ key, rate, first: 0, frames, bodies: n, words: W, names: NAMES, data });
+    const names = Array.from({ length: most }, (_, i) => `rail${i}`);
+    const bake = poseBake({ key, rate, first: 0, frames, bodies: n, words: W, names, data });
     this.runs.set(index, bake);
     return bake;
   }

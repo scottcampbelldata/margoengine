@@ -2,14 +2,15 @@
 // and the solver works out the effort that motion needs (inverse dynamics of the train's longitudinal chain, as in
 // Iwnicki ed., Handbook of Railway Vehicle Dynamics, CRC Press 2006, ch. 8 (Cole, "Longitudinal train dynamics"):
 // each car's m a = traction or brake force + coupler forces + grade force). Powered cars share a traction demand and
-// braked cars a brake demand by their capacity; each axle's share goes to the wheels as torque, and the Polach contact
+// braked cars a brake demand by their capacity (each axle's torque limit at its wheel, or at its pinion on a rack); every
+// axle of a car takes the same fraction of its limit, its share goes to the wheels as torque, and the Polach contact
 // then slips or slides the wheels as it would in the free solver. Whatever the cars cannot deliver (more than the
 // wheels' peak adhesion on that rail, more than the motors or brakes give, more than a coupler holds) is a coded
 // finding naming the run, time, car and shortfall. Nothing is clamped: the motion stays on the schedule and the
 // finding says it cannot be run.
 import { MargoError } from '@margoengine/math/errors';
 import { dot } from '@margoengine/math/pinned';
-import { adhesionAt, AXLE_WORDS, BRAKE, COUPLER, DISTANCE, DRIVE, SPEED, WHEELSETS, type Car } from './car.js';
+import { adhesionAt, BRAKE, COUPLER, DISTANCE, DRIVE, inRack, SPEED, type Car } from './car.js';
 import { railPeakAdhesion } from './contact.js';
 import { RailRun, RailTimetable } from './schedule.js';
 import type { RailPoint } from './track.js';
@@ -113,6 +114,17 @@ function report(plan: Plan, key: string, bad: boolean, f: Omit<Open, 'run' | 'ru
   plan.findings.push(finding);
 }
 
+/** The most force a car's axles give along the track at car distance `distance`, braking or driving, N. */
+function railCapacity(car: Car, braking: boolean, distance: number): number {
+  let force = 0;
+  for (const a of car.axles) {
+    const torque = braking ? a.brakeTorque : a.driveTorque;
+    if (a.pinionRadius === 0) force += torque / a.wheelRadius; // float division: torque to rim force
+    else if (inRack(car, a, distance)) force += torque / a.pinionRadius; // float division: torque to tooth force
+  }
+  return force;
+}
+
 const over = (need: number, have: number) => need > have * (1 + 1e-9) + 1e-9;
 
 /**
@@ -140,10 +152,7 @@ export function planSchedule(
     const total = need.reduce((x, y) => x + y, 0);
     const direction = v !== 0 ? Math.sign(v) : Math.sign(total);
     const braking = total * direction < 0;
-    const capacity = train.cars.map((i) => {
-      const car = cars[i]!;
-      return ((braking ? car.maxBrakeTorque : car.maxDriveTorque) * car.axles.length) / car.wheelRadius; // float division: torque to rim force
-    });
+    const capacity = train.cars.map((i) => railCapacity(cars[i]!, braking, s + offsets[i]!));
     const all = capacity.reduce((x, y) => x + y, 0);
     let tension = 0;
     train.cars.forEach((i, k) => {
@@ -158,10 +167,10 @@ export function planSchedule(
         required,
         available: capacity[k]!,
       });
-      // Torque on each axle for its share at the rim; the wheels' contact decides what reaches the rail.
-      const torque = (share[i]! / car.axles.length) * car.wheelRadius; // float division: per-axle share
-      w[DRIVE] = braking || car.maxDriveTorque === 0 ? 0 : torque / car.maxDriveTorque; // float division: normalised command
-      w[BRAKE] = !braking || car.maxBrakeTorque === 0 ? 0 : Math.abs(torque) / car.maxBrakeTorque; // float division: normalised command
+      // Every axle takes the same fraction of its torque limit; the wheels' contact decides what reaches the rail.
+      const fraction = capacity[k]! > 0 ? share[i]! / capacity[k]! : 0; // float division: normalised command
+      w[DRIVE] = braking ? 0 : fraction;
+      w[BRAKE] = braking ? Math.abs(fraction) : 0;
       w[COUPLER] = need[k]! - share[i]!;
       // Tension in the coupler behind this car: what the cars ahead of it deliver beyond their own need.
       tension += share[i]! - need[k]!;
@@ -206,9 +215,12 @@ export function followSchedule(
     const w = rows(i),
       adhesion = adhesionAt(car, wetness(car)),
       rolling = Math.max(0.35, Math.abs(v)),
-      need = Math.abs(share[i]!) / car.axles.length; // float division: per-axle share
-    car.axles.forEach((_, axle) => {
-      const at = WHEELSETS + axle * AXLE_WORDS;
+      sign = Math.sign(share[i]!);
+    car.axles.forEach((a, axle) => {
+      // A rack pinion's wheels only carry; its force is the rack's, with no adhesion limit.
+      if (a.pinionRadius > 0) return;
+      const at = a.base - car.offset;
+      const need = (w[BRAKE]! > 0 ? w[BRAKE]! * a.brakeTorque : Math.abs(w[DRIVE]!) * a.driveTorque) / a.wheelRadius; // float division: torque to rim force
       let available = 0;
       for (const wheel of [4, 5]) available += railPeakAdhesion(w[at + wheel]!, rolling, car.creepStiffness, adhesion);
       report(plan, `adhesion:${i}:${axle}`, over(need, available), {
@@ -216,7 +228,7 @@ export function followSchedule(
         time,
         car: i,
         axle,
-        required: share[i]! / car.axles.length, // float division: per-axle share
+        required: sign * need,
         available,
       });
     });

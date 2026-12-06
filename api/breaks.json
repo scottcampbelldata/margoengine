@@ -15145,5 +15145,185 @@
     "reason": "Moved to @margoengine/physics/rail unchanged: the one rail system (Scott 2026-12-05) holds the track and the schedule, and cinematic/rail only reads them. Import RailTrackOptions from @margoengine/physics/rail.",
     "date": "2026-12-05",
     "approved": "Scott 2026-12-05: \"Merge all the train stuff into 1 so we don't have two packages or solvers fighting each other\"; breaks approved: \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RAIL_CAR_LAYOUT",
+    "change": "signature",
+    "was": "989c434e",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RAIL_CAR_WORDS",
+    "change": "removed",
+    "was": "2804f85d",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarSpec.mass",
+    "change": "signature",
+    "was": "3b2cae49",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarSpec.bogieMass",
+    "change": "removed",
+    "was": "efb9ea34",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarSpec.axleMass",
+    "change": "removed",
+    "was": "79739d75",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarSpec.gauge",
+    "change": "signature",
+    "was": "208ee819",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarSpec.wheelRadius",
+    "change": "removed",
+    "was": "f323639b",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarSpec.conicity",
+    "change": "signature",
+    "was": "0aaf593e",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarSpec.bogieSpacing",
+    "change": "removed",
+    "was": "a207630f",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarSpec.bogieWheelbase",
+    "change": "removed",
+    "was": "4dbb31cb",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarSpec.centreHeight",
+    "change": "signature",
+    "was": "6748ea8a",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarSpec.primaryStiffness",
+    "change": "signature",
+    "was": "6b131a03",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarSpec.primaryDamping",
+    "change": "signature",
+    "was": "21559628",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarSpec.secondaryStiffness",
+    "change": "signature",
+    "was": "fd600ad9",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarSpec.secondaryDamping",
+    "change": "signature",
+    "was": "f5834d88",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarSpec.maxDriveTorque",
+    "change": "removed",
+    "was": "80f37ab1",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarSpec.maxBrakeTorque",
+    "change": "removed",
+    "was": "7870d8fc",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarState.bogieYaw",
+    "change": "signature",
+    "was": "55699bba",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarState.bogieHeave",
+    "change": "signature",
+    "was": "8c1b1aab",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
+  },
+  {
+    "entry": "@margoengine/physics/rail",
+    "symbol": "RailCarState.bogieSway",
+    "change": "signature",
+    "was": "496e9c72",
+    "reason": "R-b2 general running gear: a car declares its bogies and axles (any number, articulated units, per-axle drive, brake and rack, coupled drivers, gauge presets) in place of the fixed two-bogie, four-axle record, and a vehicle spec fails closed on a missing value (spread RAIL_EXAMPLE_CAR in tests and examples). Car records are layout 2 with a per-car length: read RailSolver.record(i). Every in-repo consumer is updated in the same push.",
+    "date": "2026-12-05",
+    "approved": "Scott 2026-12-05: API breaks pre-approved for the vehicle library work, \"No one uses the engine but me if things change it fine\" (relayed by the coordinator)"
   }
 ]

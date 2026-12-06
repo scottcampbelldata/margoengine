@@ -4,7 +4,7 @@ import { Quaternion } from '/packages/math/dist/quaternion.js';
 import { FilmClock } from '/packages/math/dist/clock.js';
 import { Font, Text, TextRenderer } from '/packages/text/dist/index.js';
 import { SurfaceEnergySolver } from '/packages/weather/dist/surface-energy.js';
-import { RAIL_CAR_LAYOUT, RAIL_CAR_WORDS, railTrack, RailSolver } from '/packages/physics/dist/rail.js';
+import { RAIL_CAR_LAYOUT, RAIL_EXAMPLE_CAR, railTrack, RailSolver } from '/packages/physics/dist/rail.js';
 import { PhysicsWorld, regionWords, worldMemory } from '/packages/physics/dist/world.js';
 import { waitForPipelines } from '/scripts/support/gpu-ready.js';
 
@@ -78,11 +78,14 @@ export async function curveTake(canvas, stock) {
       track,
       distance: station - 2 * speed * direction,
       speed: speed * direction,
+      ...RAIL_EXAMPLE_CAR,
       centreHeight: stock.deck,
       gauge: stock.gauge,
-      wheelRadius,
-      bogieWheelbase: stock.wheels[1].x - stock.wheels[0].x,
-      bogieSpacing: bogieCentres[1] - bogieCentres[0],
+      bogies: bogieCentres.map((at, i) => ({
+        ...RAIL_EXAMPLE_CAR.bogies[i],
+        at: at - (bogieCentres[0] + bogieCentres[1]) * 0.5,
+        axles: [0, 1].map((k) => ({ ...RAIL_EXAMPLE_CAR.bogies[i].axles[k], at: stock.wheels[2 * i + k].x - at, wheelRadius })),
+      })),
     })),
   });
 
@@ -244,11 +247,10 @@ export async function curveTake(canvas, stock) {
     const port = world.fields.port(rail.carField.name);
     if (!port || port.region.type !== 'f64' || port.region.layout !== RAIL_CAR_LAYOUT)
       throw new Error('The cutaway requires accepted f64 rail car records.');
-    const row = Array.from(
-      regionWords(world.memory, port.region).subarray(index * RAIL_CAR_WORDS, (index + 1) * RAIL_CAR_WORDS),
-    );
+    const { offset, words } = rail.record(index);
+    const row = Array.from(regionWords(world.memory, port.region).subarray(offset, offset + words));
     const car = rail.read(index);
-    if (row.length !== RAIL_CAR_WORDS || row[0] !== car.distance || row[1] !== car.speed)
+    if (row.length !== words || row[0] !== car.distance || row[1] !== car.speed)
       throw new Error('The displayed car must correspond to its accepted world record.');
     return { car, row };
   }

@@ -3,7 +3,7 @@ import { MargoError } from '@margoengine/math/errors';
 import { regionWords } from '../world/memory.js';
 import type { Region, SolverHost } from '../world/solver.js';
 import {
-  CAR_WORDS,
+  carRow,
   DISTANCE,
   HEIGHT,
   PITCH,
@@ -234,7 +234,7 @@ export function stepWire(
   for (let i = 0; i < wire.pantographs.length; i++) {
     const p = wire.pantographs[i]!;
     const car = cars[p.car]!;
-    const row = carsState.subarray(p.car * CAR_WORDS, (p.car + 1) * CAR_WORDS);
+    const row = carRow(carsState, car);
     const a = 4 * wire.nodes + i * COLLECTOR_WORDS;
     const arclength = row[DISTANCE]! + p.roofOffset;
     const track = wheelFrame(car.track, arclength);
