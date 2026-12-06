@@ -30,7 +30,7 @@ already on main; the load-and-drive layer is what each class still needs.
 | Trains, trams | `@margoengine/cinematic/rail` `loadTrain` | `@margoengine/physics/rail` | track centreline | being built from Last Train |
 | Ships, boats | `loadShip` | `physics/ship`, `seakeeping`, `buoyancy`, `ship-waves`, `hull-girder` | sea lane plus sea state | next: Edmund Fitzgerald |
 | Cars, trucks, buses | `loadRoadVehicle` | `physics/vehicles`, `terramechanics`; `@margoengine/road` | road graph or GeoJSON | after the ship |
-| Aircraft | `loadAircraft` | `physics/flight`, `turbomachinery`, `boundary-layer` | flight path | after road vehicles |
+| Aircraft | `loadAircraft` | `physics/flight`, `turbomachinery`, `boundary-layer` | flight path | later (Scott, 2026-12-05): built when the first aircraft film is planned |
 | People inside any of these | `@margoengine/humans` riders | `physics/rider-seat` (a horse saddle today), `physics/pedestrians` | seats and walk paths from the vehicle's intent | with each class |
 
 Air, wind, water and ground are environment packages (`weather`, `water`, `terrain`, `biomes`, `sky`), set per film
@@ -68,7 +68,7 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
    volume, with flooding, listing, breaking up and sinking.
 8. Cars, trucks and buses: `loadRoadVehicle`, on `physics/vehicles`, `terramechanics` and `@margoengine/road`, with
    suspension, tyres on any ground, trailers, and crash crumple.
-9. Aircraft: `loadAircraft`, on `physics/flight`, `turbomachinery` and `boundary-layer` (`airborne` is sea spray), with control surfaces, gear,
+9. Later (Scott, 2026-12-05): built when the first aircraft film is planned. Aircraft: `loadAircraft`, on `physics/flight`, `turbomachinery` and `boundary-layer` (`airborne` is sea spray), with control surfaces, gear,
    propellers or jets, and structural failure.
 10. Families and variants: one base asset plus declared variant parameters (length, superstructure, era parts,
     livery), so a named historical vehicle is a variant, not a new build.

@@ -280,3 +280,34 @@ test('decode reads contact intent without points: a named receiver, a surface cl
   ];
   for (const [extras, error] of cases) await assert.rejects(one(extras).decode(), error);
 });
+
+test('level-of-detail members without their own contact tags take their group intent (KB-CONTACT-INTENT-REST1)', async () => {
+  // From _lod0: points authored on _lod0 become intent on _lod1 (its receivers and their number), travel included.
+  const fromFirst = tagged([triangle(), triangle(1), triangle(2)], [
+    { name: 'Deck', mesh: 0, extras: { 'margo:collider': 'mesh', 'margo:surface': 'deck' } },
+    { name: 'Door_lod0', mesh: 1, extras: { 'margo:collider': 'mesh', 'margo:contact': 'supported', 'margo:contactTarget': ['Deck', 'Deck'],
+      'margo:contactPoints': [0, 1, 0, 0, -1, 0, 1, 1, 0, 0, -1, 0], 'margo:joint': 'slide', 'margo:jointRange': [0, 0.6] } },
+    { name: 'Door_lod1', mesh: 2 },
+  ]);
+  await fromFirst.decode();
+  assert.deepEqual(fromFirst.doc.nodes[2].extras.margo.contact,
+    { mode: 'supported', target: [{ node: 0 }], count: 2, travel: { type: 'slide', axis: 0, min: 0, max: 0.6 } });
+  // A member with its own tags keeps them.
+  const own = tagged([triangle(), triangle(1), triangle(2)], [
+    { name: 'Deck', mesh: 0, extras: { 'margo:collider': 'mesh' } },
+    { name: 'Post_lod0', mesh: 1, extras: { 'margo:collider': 'mesh', 'margo:contact': 'supported', 'margo:contactTarget': 'Deck' } },
+    { name: 'Post_lod1', mesh: 2, extras: { 'margo:collider': 'mesh', 'margo:contact': 'embedded' } },
+  ]);
+  await own.decode();
+  assert.equal(own.doc.nodes[2].extras.margo.contact.mode, 'embedded');
+  // From a mesh-less parent holding the group: every member takes it, and the parent keeps none.
+  const fromParent = tagged([triangle(), triangle(1), triangle(2)], [
+    { name: 'Deck', mesh: 0, extras: { 'margo:collider': 'mesh' } },
+    { name: 'Crate', children: [2, 3], extras: { 'margo:collider': 'mesh', 'margo:contact': 'supported', 'margo:contactTarget': 'Deck', 'margo:contactCount': 3 } },
+    { name: 'Crate_lod0', mesh: 1 },
+    { name: 'Crate_lod1', mesh: 2 },
+  ]);
+  await fromParent.decode();
+  for (const k of [2, 3]) assert.deepEqual(fromParent.doc.nodes[k].extras.margo.contact, { mode: 'supported', target: { node: 0 }, count: 3 });
+  assert.equal(fromParent.doc.nodes[1].extras.margo.contact, undefined);
+});

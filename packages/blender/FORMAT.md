@@ -205,10 +205,12 @@ fails (exit 2) on a file it cannot read.
 - **Instances**: an `EXT_mesh_gpu_instancing` node's intent applies to every row; each row's points are derived at that
   row's own pose. `extras.margo.contact.instances[i].target` overrides the receiver of row `i` (a fitting row on its own
   sleeper); nothing else varies per row.
-- **Levels of detail**: intent is declared once, on `<name>_lod0` (or on the group's parent empty), and every member
-  `<name>_lodN` inherits it; a tag on any other member is refused. The engine derives each member's points from that
-  member's own geometry at the same pose, and the drawn member is the one checked (as for MSFT_lod, one node drawn at a
-  time).
+- **Levels of detail**: intent is declared once, on `<name>_lod0` (or on the group's mesh-less parent empty, which then
+  keeps none of it), and every member `<name>_lodN` without its own `margo:contact` inherits it at load: the contact,
+  receiver, count, joint and collider tags. Points authored on `_lod0` are vertices of its mesh only, so a member takes
+  them as intent (their receivers, and their number as `margo:contactCount`). A member with its own tags keeps them (files
+  authored per member before intent). The engine derives each member's points from that member's own geometry at the
+  same pose, and the drawn member is the one checked (as for MSFT_lod, one node drawn at a time).
 - **Receivers across levels**: an object that has a counterpart in each level of an enclosing group (a mast in
   `line_16_lod0` and a coarser one in `line_16_lod1`) is named `<name>_lod0`, `<name>_lod1`, ..., one per level
   (`line_16_ms110_lod0` in `line_16_lod0`, `line_16_ms110_lod1` in `line_16_lod1`), and a contact on it targets

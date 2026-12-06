@@ -121,6 +121,59 @@ function componentMetadata(node: Json, bad: (key: string, need: string) => never
   return extras.margo = { ...metadata, properties };
 }
 
+/** The tags a level-of-detail member takes from its group when it has no `margo:contact` of its own. */
+const lodInherited = [
+  'margo:collider', 'margo:contact', 'margo:contactTarget', 'margo:contactTargetModel', 'margo:contactTargetInstance',
+  'margo:contactTargetSurface', 'margo:contactCount', 'margo:joint', 'margo:jointAxis', 'margo:jointRange',
+  'margo:jointGuide', 'margo:contactSurface', 'margo:treads', 'margo:axle',
+];
+/**
+ * Level-of-detail members (`<name>_lod1`, `<name>_lod2`, ...) with no `margo:contact` of their own take their group's
+ * contact intent (KB-CONTACT-INTENT-REST1): from `<name>_lod0`, else from a mesh-less parent holding the group (whose
+ * own contact tags are then removed: it draws nothing to check). Points authored on `_lod0` are vertices of its mesh,
+ * not of a lower level's, so a member takes them as intent: their receivers and their number, its own points derived.
+ */
+function inheritLodIntent(nodes: Json[]): void {
+  const propsOf = (node: Json | undefined): Json | undefined => {
+    if (!node) return undefined;
+    const name = typeof node.name === 'string' ? node.name : 'a node';
+    const margo = componentMetadata(node, (key, need) => {
+      throw Object.assign(new TypeError(`Object '${name}': '${key}' must be ${need}; fix the custom property in Blender and re-export`), { code: 'margo-tag' });
+    });
+    return record(margo?.properties) ? margo.properties : undefined;
+  };
+  const byName = new Map<string, number>(), parentOf = new Map<number, number>();
+  for (const [index, node] of nodes.entries()) {
+    if (typeof node.name === 'string' && typeof node.mesh === 'number') byName.set(node.name, byName.has(node.name) ? -1 : index);
+    if (Array.isArray(node.children)) for (const child of node.children) if (Number.isSafeInteger(child)) parentOf.set(child as number, index);
+  }
+  const holders = new Set<Json>();
+  for (const [index, node] of nodes.entries()) {
+    const match = typeof node.name === 'string' && typeof node.mesh === 'number' ? /^(.+)_lod(\d+)$/.exec(node.name) : null;
+    if (!match) continue;
+    const own = propsOf(node) ?? {};
+    if (own['margo:contact'] !== undefined) continue;
+    const first = byName.get(match[1] + '_lod0'), holder = nodes[parentOf.get(index) ?? -1];
+    let source = first !== undefined && first >= 0 && first !== index ? propsOf(nodes[first]) : undefined;
+    if (source?.['margo:contact'] === undefined) {
+      source = holder && holder.mesh === undefined ? propsOf(holder) : undefined;
+      if (source?.['margo:contact'] === undefined) continue;
+      holders.add(holder);
+    }
+    const taken: Json = {};
+    for (const key of lodInherited) if (source[key] !== undefined && own[key] === undefined) taken[key] = source[key];
+    const points = source['margo:contactPoints'];
+    if (Array.isArray(points) && points.length && own['margo:contactCount'] === undefined)
+      taken['margo:contactCount'] = Math.min(Math.floor(points.length / 6), MAX_CONTACT_POINTS);
+    const extras: Json = record(node.extras) ? node.extras : {}, margo = record(extras.margo) ? extras.margo : {};
+    node.extras = { ...extras, margo: { ...margo, properties: { ...own, ...taken } } };
+  }
+  for (const holder of holders) {
+    const props = ((holder.extras as Json).margo as Json).properties as Json;
+    for (const key of [...lodInherited, 'margo:contactPoints']) delete props[key];
+  }
+}
+
 /** Most contact points (`margo:contactPoints` groups of six) or tread circles (`margo:treads` groups of four) one object may declare. */
 export const MAX_CONTACT_POINTS = 4096;
 /** An exact float32 position as a map key. */
@@ -176,6 +229,7 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
     const base = /^(.+)_lod\d+$/.exec(name)?.[1];
     if (base) lodGroups.add(base);
   }
+  inheritLodIntent(nodes);
   // The model's contact name: a scene custom property (Blender's exporter writes it to the scene's extras).
   for (const holder of [doc, ...((doc.scenes as Json[] | undefined) ?? [])]) {
     if (!record(holder?.extras) || !('margo:contactModel' in holder.extras)) continue;
