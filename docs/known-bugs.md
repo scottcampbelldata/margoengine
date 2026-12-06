@@ -35622,6 +35622,16 @@ The [MARIN comparison](limits.md#hydro-01-native-stages-and-marin-dam-break-comp
 - **Fix:** `lit.lamps` takes the `Clustered` and adds `lampScatter` of `shared/lamp-scatter.js` per pixel, the two-lobe Henyey-Greenstein phase and the lamps' falloff and cones used for snow, with `lampPhase` (default `SPRAY_PHASE`) and `lampAlbedo` (default 1) read every frame. Not yet judged on a rendered Fitzgerald frame.
 - **Regression:** `packages/vfx/test/lit-lamps.test.js`, and the lamp rows of `packages/vfx/test/lit-check.mjs` (real GPU).
 
+## KB-KIT-PROXYLOD1: a kit vehicle's LOD3 proxy is never handed over to (2026-12-06)
+
+Repro: load a `@margoengine/vehicles/kit` `.glb` and switch it with `@margoengine/gltf/scene` `lodSwitch`: the whole-car
+box `proxy_lod3` is drawn at every distance over the car. Cause: the kit names each piece's levels `<piece>_lod0..2`
+and the proxy `proxy_lod3`, a group with no `_lod0`, which `lodSwitch` leaves as it is; nothing groups the vehicle as a
+whole, so no switch can hand the pieces over to the proxy. Fix: write the levels under enclosing vehicle groups
+(`<id>_lod0` holding the pieces' `_lod0`, ... `<id>_lod3` the proxy), the nested-group case `lodSwitch` already
+handles, with the too-clean gate's node order kept equal to the wear record's. Until then
+examples/vehicle-library/kit-caboose-shot.html hides `proxy_lod3`.
+
 ## KB-WEAR-LOAD1: kit wear masks show as a tint when loaded (2026-12-06)
 
 Repro: build a vehicle with `@margoengine/vehicles/kit` `buildVehicle`, load its `.glb` with `@margoengine/gltf` and draw

@@ -1,0 +1,56 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Kit caboose: whole-scene shot</title>
+<style>html,body{height:100%;margin:0;background:#000}#viewport{display:block;width:640px;height:360px}</style></head><body>
+<canvas id="viewport" aria-label="A kit-built caboose on the rail grade of the timber valley, for the shot tool"></canvas>
+<script type="module">
+// The vehicle library's whole-scene integration page (docs/vehicle-library.md, milestone rule): a vehicle built by
+// @margoengine/vehicles/kit, its wear shown by @margoengine/vehicles/wear-install over the library's CC0 scans, standing
+// on the rail grade of @margoengine/scenes/timber-valley (terrain, biomes, sky, clouds, weather, shadows) and filmed by
+// an engine camera rig: a @margoengine/cinematic DollyTrack beside the line that eases towards the car and a
+// FramingComposer that keeps it on a third, no camera keys. Written by examples/vehicle-library/kit-caboose-job.mjs.
+// URL: glb (the vehicle under /film-cache/), rail (the height of the vehicle's wheel bottoms in its own frame, metres),
+// along (metres up the rail grade, default 560), hour (default 10).
+import {Engine} from '/packages/core/dist/index.js';
+import {attach} from '/packages/scenes/dist/timber-valley.js';
+import {loadGLTF} from '/packages/gltf/dist/pbr.js';
+import {lodSwitch} from '/packages/gltf/dist/scene.js';
+import '/packages/gltf/dist/physics.js';
+import {installWear,polyHavenScans} from '/packages/vehicles/dist/wear-install.js';
+import {CameraBrain} from '/packages/cinematic/dist/brain.js';
+import {DollyTrack} from '/packages/cinematic/dist/dolly.js';
+import {FramingComposer} from '/packages/cinematic/dist/composer.js';
+import {Spline} from '/packages/splines/dist/index.js';
+const q=new URLSearchParams(location.search),canvas=document.querySelector('#viewport');
+const glb=q.get('glb'),rail=Number(q.get('rail')??'0'),along=Number(q.get('along')??'560');
+if(!glb)throw new Error('kit-caboose-shot needs ?glb=/film-cache/<vehicle>.glb');
+const engine=await Engine.create(canvas,{backend:'webgpu',camera:{position:[0,1000,0],target:[100,900,0],fov:40,near:0.3,far:30000}});
+const scene=await attach(engine,{weather:'calm',fire:'none',houses:0,hour:Number(q.get('hour')??'10'),look:'natural'});
+// The car on the grade: the rail line's point `along` metres up it, the car's +x along the line.
+const line=scene.layout.rail,k=Math.max(1,Math.min(line.length-2,Math.round(along/16)));
+const [x,z]=line[k],dx=line[k+1][0]-line[k-1][0],dz=line[k+1][1]-line[k-1][1],len=Math.hypot(dx,dz),fx=dx/len,fz=dz/len;
+const ground=scene.height(x,z),yaw=Math.atan2(-fz,fx);
+const car=await loadGLTF(engine,glb);
+car.root.position.set(x,ground-rail,z);
+car.root.setQuaternion([0,Math.sin(yaw/2),0,Math.cos(yaw/2)]);
+// The kit writes `<piece>_lod0..2`; the whole-car proxy (`proxy_lod3`) is a group of its own that lodSwitch cannot hand
+// over to, so it is hidden here (docs/known-bugs.md KB-KIT-PROXYLOD1).
+for(const n of car.nodes)if(n.name==='proxy_lod3')n.visible=false;
+const lods=lodSwitch(engine,[car],{distances:[40,120]});
+engine.onFrame(()=>lods.update(engine.camera.position));
+scene.parts.shadows.add(car.root,{});
+scene.parts.occlusion?.add(car);
+// The scans as the asset library keeps them, each under the subject it was downloaded for.
+const folders={dirt:'big-burn-1910',rust_coarse_01:'japan-2011-coast',wood_peeling_paint_weathered:'big-burn-1910',distressed_painted_planks:'big-burn-1910',brown_mud_dry:'big-burn-1910'};
+const wear=await installWear(car,{scans:polyHavenScans((id)=>`/asset-library/${folders[id]}/textures/${id}`)});
+// The camera: a dolly 14 m off the line's left side, from 22 m behind the car to 10 m ahead of it, eye height.
+const side=[-fz,fx],at=(s,o)=>{const px=x+fx*s+side[0]*o,pz=z+fz*s+side[1]*o;return[px,scene.height(px,pz)+1.7,pz];};
+const subject=[x,ground+2.2,z];
+const brain=CameraBrain.attach(engine);
+brain.add({name:'dolly',fov:35,stages:[new DollyTrack(new Spline([at(-22,14),at(-6,15),at(10,14)]),{target:subject,position:0,damping:0.22}),new FramingComposer(subject,{screen:[0.42,0.55],deadZone:[0.05,0.05]})]});
+await scene.settle();
+globalThis.kitCaboose={
+  engine,scene,car,wear,
+  shutter(share){const blur=scene.parts.motionBlur;if(blur)blur.options.shutter=share;},
+};
+engine.start();
+canvas.dataset.ready='true';
+</script></body></html>
