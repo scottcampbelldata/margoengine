@@ -52,6 +52,12 @@ test('intent-tagged code-built meshes: the check derives their points; floating,
     try {
       if (error) assert.throws(() => verifyGLTFSceneContacts(engine), error, JSON.stringify({ lift, gap }));
       else assert.equal(verifyGLTFSceneContacts(engine), 3);
+      // An audit says how far the detached plaque stands from its receiver (1 cm), not only that it misses.
+      if (gap) {
+        const miss = auditGLTFSceneContacts(engine).misses.find((m) => m.name === 'mesh 2');
+        assert.ok(Math.abs(miss.gap - gap) < 1e-4, `gap ${miss.gap}`);
+        assert.match(miss.message, /its nearest vertex is 0\.01\d* m from block/);
+      }
     } finally {
       for (const b of bound) b.dispose();
     }

@@ -408,6 +408,30 @@ function deriveSamples(obligation, scene) {
   return found.map(({ primitive, vertex, direction, target }) => ({ primitive, vertex, target: { ...target }, direction: direction.map((x) => x + 0) }));
 }
 
+/**
+ * For an audit of an intent that found no points: the smallest distance from any of its drawn vertices to a drawn
+ * receiver (`{ gap, receiver }` in metres, or null for a terrain or unresolved receiver), so a miss says how far the
+ * part stands from what it should touch. At most 4,096 vertices a record are tried, evenly spaced.
+ */
+function nearestReceiverGap(obligation, scene) {
+  const receivers = receiversOf(obligation, scene);
+  if (typeof receivers === 'string') return null;
+  let best = null;
+  for (const r of obligation.records) {
+    const P = r.positions, n = P.length / 3, step = Math.max(1, Math.ceil(n / 4096));
+    for (let v = 0; v < n; v += step) {
+      const p = [P[3 * v], P[3 * v + 1], P[3 * v + 2]];
+      for (const { target, records: rs } of receivers)
+        for (const rr of rs)
+          for (const c of rr.body.colliders) {
+            const hit = r.physics.projectPointOnCollider(c, p, { solid: false });
+            if (hit && (!best || hit.distance < best.gap)) best = { gap: hit.distance, receiver: target.name ?? target.surface ?? target.model };
+          }
+    }
+  }
+  return best && { gap: +best.gap.toFixed(5), receiver: best.receiver };
+}
+
 function checkSceneContacts(engine, elapsed, audit) {
   if (!engine?.scene?.meshes || !engine.store?.hidden) throw Error('No Margo scene for frame collision verification');
   if (elapsed !== undefined && (!Number.isFinite(elapsed) || elapsed < 0)) throw Error('Invalid physical frame time');
@@ -576,7 +600,9 @@ function checkSceneContacts(engine, elapsed, audit) {
         const found = deriveSamples(obligation, { models, names, keys, terrain, engine });
         if (typeof found === 'string') {
           if (!audit) throw Error(`No ${intent.mode} contact for ${name}: ${found}`);
-          miss({ name, mode: intent.mode, target: obligation.target, gap: null, message: `No ${intent.mode} contact for ${name}: ${found}` });
+          const near = obligation.target?.model === terrain?.name ? null : nearestReceiverGap(obligation, { models, names, keys });
+          miss({ name, mode: intent.mode, target: obligation.target, gap: near?.gap ?? null,
+            message: `No ${intent.mode} contact for ${name}: ${found}${near ? `; its nearest vertex is ${near.gap} m from ${near.receiver}` : ''}` });
           obligation.samples = [];
           continue;
         }
