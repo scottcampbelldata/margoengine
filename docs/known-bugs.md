@@ -36130,3 +36130,26 @@ d12a75c2dd11494c is expected. Cause not found by the dev lane.
   apart) this leaves 11.6 mm of lateral play, inside period flangeway practice, and no flange reaches a rail head (the
   2026-12-06 audits); a narrower head would leave less. Fix: the era's contact base, gauge plus its head width, in both
   the track and the rail solver's cars (`@margoengine/physics/rail`), one source.
+
+
+## Open 2026-12-06: a consist placed rigidly on a curve leaves its trucks 9 cm off the rails (KB-KIT-RIGIDCURVE1, vehicle-library jobs)
+
+- **Repro:** render job 20261206-151903393-oldwest-consist-job (baseline 222c8a39c7): the frame check refuses six
+  treads, "Missing rolling contact on rail at truck-front_lod0 tread 0 (gap 0.0950 m)", and one with no rail within 1 m.
+- **Cause:** `examples/vehicle-library/valley-track.js` `standOn` stands each whole car on the route's tangent at one
+  station. On a curve the trucks of a long car sit on the chord, off the tangent by about L^2 / 8R (9 cm for 12 m
+  between trucks on a 200 m curve), and the trucks cannot swivel because the kit welded the wheelsets into them.
+- **Fix (in progress, lane D5):** the kit now draws a truck at its pivot with its wheelsets as child nodes
+  (`libraryPart` `wheelsets`, `buildVehicle` `rig`), and `bindRailPose` poses them from
+  `@margoengine/cinematic/rail` `RailConsist`. The shot pages still have to pose their cars from a RailConsist instead of
+  `standOn`. This waits on the rebuilt library trucks, whose journals cross their boxes today (Codex brief
+  `codex/2026-12-06_last-train-overlaps`, Part 3).
+
+## Open 2026-12-06: the frame check refuses the kit caboose with no path to its world anchor and does not say which part (KB-CONTACT-ANCHORNAME1, shared)
+
+- **Repro:** render job 20261206-151903308-kit-caboose-job (baseline 222c8a39c7): "An assembly has no verified contact
+  path to its world anchor". The CPU contact audit of the same car on rails passes, because `audit` mode returns before
+  the reachability check.
+- **Cause:** not found yet. The error in `packages/shared/scene-contacts.js` (lane A5's file) names no assembly, so the
+  unreached part cannot be identified from the log. The first step is to name the unreached obligations in the error,
+  and to let the audit run the same reachability check.

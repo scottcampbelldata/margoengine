@@ -67,6 +67,11 @@ export interface Livery {
 
 export type Maintenance = 'well-kept' | 'average' | 'worn';
 
+export interface NodePose {
+    readonly translation: [number, number, number];
+    readonly rotation: [number, number, number, number];
+}
+
 export interface PartCauses {
     readonly touch?: readonly {
         readonly at: Vec3;
@@ -94,6 +99,7 @@ export interface PartDefinition {
     readonly intent?: Readonly<Record<string, string | number | boolean | readonly number[]>>;
     readonly lods: readonly KitGeometry[];
     readonly materials?: readonly PartMaterial[];
+    readonly wheelsets?: readonly PartWheelset[];
 }
 
 export interface PartMaterial {
@@ -124,6 +130,33 @@ export type PartUse = {
     readonly mirror?: boolean;
     readonly name?: string;
 };
+
+export interface PartWheelset {
+    readonly name: string;
+    readonly at: Vec3;
+    readonly axle: Vec3;
+    readonly treads: readonly number[];
+    readonly substrate: WearSubstrate;
+    readonly material: KitMaterial;
+    readonly lods: readonly KitGeometry[];
+}
+
+export interface RailPoseInput {
+    readonly body: {
+        readonly position: ArrayLike<number>;
+        readonly quaternion: ArrayLike<number>;
+    };
+    readonly bogies: readonly {
+        readonly local: {
+            readonly quaternion: ArrayLike<number>;
+        };
+    }[];
+    readonly wheelsets: readonly (readonly {
+        readonly local: {
+            readonly quaternion: ArrayLike<number>;
+        };
+    }[])[];
+}
 
 export const SEAT_REACH = 0.05;
 
@@ -175,9 +208,24 @@ export interface VehicleBuild {
         readonly dents: number;
     };
     readonly files: Readonly<Record<string, Uint8Array | string>>;
+    readonly rig?: VehicleRig;
 }
 
 export type VehicleClass = 'rail' | 'ship' | 'road' | 'air' | 'site';
+
+export interface VehicleRig {
+    readonly trucks: readonly {
+        readonly node: string;
+        readonly pivot: Vec3;
+        readonly wheelsets: readonly {
+            readonly node: string;
+            readonly at: Vec3;
+            readonly axle: Vec3;
+            readonly radius: number;
+        }[];
+    }[];
+    readonly origin: Vec3;
+}
 
 export interface VehicleSpec {
     readonly format: 'margo-vehicle-spec';
@@ -343,6 +391,11 @@ export interface WearStats {
 }
 
 export type WearSubstrate = 'painted-wood' | 'painted-steel' | 'bare-iron' | 'canvas' | 'glass' | 'brass' | 'rubber';
+
+export function bindRailPose(rig: VehicleRig, pose: RailPoseInput): {
+    root: NodePose;
+    nodes: Record<string, NodePose>;
+};
 
 export function buildVehicle(json: unknown, options: BuildVehicleOptions): VehicleBuild;
 

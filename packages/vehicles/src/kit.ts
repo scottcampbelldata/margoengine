@@ -283,6 +283,28 @@ export interface PartDefinition {
    * cover `lods`. A level a material is absent from has empty geometry. Absent: the whole part is one material.
    */
   readonly materials?: readonly PartMaterial[];
+  /**
+   * Wheelsets that turn on their own axles (a truck's): each is drawn as a child node of the part's node at its axle
+   * centre, the part's node at the part's origin (its pivot), so the truck swivels and each wheelset spins
+   * ({@link bindRailPose}). Their treads are also in `intent` (the part's frame), so the part still rolls as a whole for
+   * the kit. Absent: the wheels, if any, are welded into `lods`.
+   */
+  readonly wheelsets?: readonly PartWheelset[];
+}
+/** A wheelset of a part: drawn as a child node of the part's node, turning on its axle. */
+export interface PartWheelset {
+  /** Its name (`front_axle`); drawn as `<part name>-<name>`. */
+  readonly name: string;
+  /** The axle's centre in the part's frame, metres: the wheelset node's origin. */
+  readonly at: Vec3;
+  /** The unit axle direction in the part's frame. */
+  readonly axle: Vec3;
+  /** Its treads as groups of four: a tread circle's centre from `at` (the part's axes) and its rolling radius. */
+  readonly treads: readonly number[];
+  readonly substrate: WearSubstrate;
+  readonly material: KitMaterial;
+  /** Geometry per LOD (LOD0 first; missing levels reuse the last), in the part's axes about `at`. */
+  readonly lods: readonly KitGeometry[];
 }
 /** One material of a part: its substrate, how it is drawn, and its geometry per LOD (LOD0 first). */
 export interface PartMaterial {
@@ -353,6 +375,32 @@ export function parsePart(json: unknown, lods: readonly KitGeometry[]): PartDefi
         bad(`materials[${k}]`, `repeats substrate ${m.substrate}; merge them`);
     });
     if (list[0].substrate !== p.substrate) bad('materials[0]', "must be the part's own substrate");
+  }
+  if (p.wheelsets !== undefined) {
+    const list = p.wheelsets as PartWheelset[];
+    if (!Array.isArray(list) || !list.length) bad('wheelsets', 'must list at least one wheelset when given');
+    list.forEach((w, k) => {
+      if (
+        !obj(w) ||
+        typeof w.name !== 'string' ||
+        !SAFE_ID.test(w.name) ||
+        !vec3(w.at) ||
+        !vec3(w.axle) ||
+        Math.abs(Math.hypot(...w.axle) - 1) > 1e-3 ||
+        !Array.isArray(w.treads) ||
+        !w.treads.length ||
+        w.treads.length % 4 !== 0 ||
+        !w.treads.every(Number.isFinite) ||
+        !SUBSTRATES.includes(w.substrate) ||
+        !goodMaterial(w.material) ||
+        !Array.isArray(w.lods) ||
+        !w.lods.length ||
+        !w.lods.every(goodGeometry) ||
+        !w.lods[0].indices.length
+      )
+        bad(`wheelsets[${k}]`, 'must be { name, at, axle (unit), treads (groups of four), substrate, material, lods }');
+      if (list.findIndex((o) => o.name === w.name) !== k) bad(`wheelsets[${k}]`, `repeats the name ${w.name}`);
+    });
   }
   return { ...(p as unknown as Omit<PartDefinition, 'lods'>), lods };
 }
@@ -517,6 +565,17 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
     const up = parent.get(i);
     return up === undefined ? localOf(nodes[i]) : mul4(worldOf(up, seen + 1), localOf(nodes[i]));
   };
+  // Wheelsets beside a frame (a truck's `_front_axle_lod<n>` beside its `_lod<n>`) stay their own geometry, about their
+  // axle centres, so the truck can swivel and each wheelset spin; a part that is only wheelsets stays one piece.
+  const lod0Mesh = nodes.filter((n) => n.mesh !== undefined && /_lod0$/.test(n.name ?? ''));
+  const wheelNames = new Set(
+    lod0Mesh.filter((n) => n.extras?.['margo:contact'] === 'rolling').map((n) => String(n.name).slice(0, -5)),
+  );
+  if (!lod0Mesh.some((n) => !wheelNames.has(String(n.name).slice(0, -5)))) wheelNames.clear();
+  const wheels = new Map<
+    string,
+    { at: Vec3; axle: Vec3; treads: number[]; weight: Map<WearSubstrate, number>; levels: Group[] }
+  >();
   for (let level = 0; level < 4; level++) {
     const found = nodes
       .map((n, i) => [n, i] as const)
@@ -545,6 +604,15 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
         c22 = m[0] * m[5] - m[1] * m[4];
       const det = m[0] * c00 + m[1] * c01 + m[2] * c02;
       if (!(Math.abs(det) > 1e-12)) bad(`node ${node.name} has a degenerate (zero-scale) transform`);
+      const wheelName = String(node.name).replace(/_lod\d+$/, '');
+      let wheel = wheelNames.has(wheelName) ? wheels.get(wheelName) : undefined;
+      if (wheelNames.has(wheelName) && !wheel) {
+        if (level !== 0) bad(`wheelset ${wheelName} has no _lod0`);
+        wheels.set(wheelName, (wheel = { at: [m[12], m[13], m[14]], axle: [1, 0, 0], treads: [], weight: new Map(), levels: [] }));
+      }
+      // A wheelset's geometry is about its axle centre (its LOD0 node's origin), in the part's axes.
+      const own = wheel ? (wheel.levels[level] ??= { positions: [], normals: [], indices: [] }) : undefined,
+        shift = wheel ? wheel.at : [0, 0, 0];
       for (const prim of doc.meshes?.[node.mesh]?.primitives ?? []) {
         if ((prim.mode ?? 4) !== 4) bad(`a primitive of ${node.name} is not triangles`);
         if (prim.attributes?.POSITION === undefined || prim.attributes?.NORMAL === undefined)
@@ -557,10 +625,10 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
               : read(prim.indices, 1, false),
           name = String(doc.materials?.[prim.material]?.name ?? ''),
           found = SUBSTRATE_WORDS.find(([re]) => re.test(name))?.[1] ?? '';
-        let group = groups.get(found);
-        if (!group) groups.set(found, (group = { positions: [], normals: [], indices: [] }));
-        const base = positions.length / 3,
-          local = group.positions.length / 3;
+        let group = own ? undefined : groups.get(found);
+        if (!own && !group) groups.set(found, (group = { positions: [], normals: [], indices: [] }));
+        const outs: Group[] = own ? [own] : [{ positions, normals, indices }, group!],
+          bases = outs.map((o) => o.positions.length / 3);
         for (let i = 0; i < pos.length; i += 3) {
           const [x, y, z] = [pos[i], pos[i + 1], pos[i + 2]],
             [a, b, c] = [nrm[i], nrm[i + 1], nrm[i + 2]];
@@ -570,19 +638,21 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
               (c20 * a + c21 * b + c22 * c) / det,
             ], // float division: inverse transpose
             l = Math.hypot(n[0], n[1], n[2]) || 1;
-          for (const g of [positions, group.positions])
-            g.push(
-              m[0] * x + m[4] * y + m[8] * z + m[12],
-              m[1] * x + m[5] * y + m[9] * z + m[13],
-              m[2] * x + m[6] * y + m[10] * z + m[14],
+          for (const o of outs) {
+            o.positions.push(
+              m[0] * x + m[4] * y + m[8] * z + m[12] - shift[0],
+              m[1] * x + m[5] * y + m[9] * z + m[13] - shift[1],
+              m[2] * x + m[6] * y + m[10] * z + m[14] - shift[2],
             );
-          for (const g of [normals, group.normals]) g.push(n[0] / l, n[1] / l, n[2] / l);
+            o.normals.push(n[0] / l, n[1] / l, n[2] / l);
+          }
         }
         for (let t = 0; t < idx.length; t += 3) {
           const tri = det < 0 ? [idx[t], idx[t + 2], idx[t + 1]] : [idx[t], idx[t + 1], idx[t + 2]];
-          for (const i of tri) indices.push(i + base), group.indices.push(i + local);
+          for (const i of tri) outs.forEach((o, j) => o.indices.push(i + bases[j]));
         }
-        if (level === 0 && found) weight.set(found, (weight.get(found) ?? 0) + idx.length / 3);
+        const tally = wheel ? wheel.weight : weight;
+        if (level === 0 && found) tally.set(found, (tally.get(found) ?? 0) + idx.length / 3);
       }
       if (level === 0 && obj(node.extras)) {
         const tags = Object.fromEntries(Object.entries(node.extras).filter(([k]) => k.startsWith('margo:')));
@@ -601,6 +671,14 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
             l = Math.hypot(...turned);
           axle = turned.map((x) => Math.round((x / l) * 1e6) / 1e6);
           rolling = tags;
+          if (wheel) {
+            wheel.axle = axle as unknown as Vec3;
+            for (let k = 0; k < t.length; k += 4)
+              wheel.treads.push(
+                ...[0, 1, 2].map((r) => Math.round((m[r] * t[k] + m[4 + r] * t[k + 1] + m[8 + r] * t[k + 2]) * 1e6) / 1e6),
+                t[k + 3],
+              );
+          }
         } else if (!main || String(node.name).length < main.length) {
           // The part's own node (the shortest name: arch_bar_truck_lod0 before its _front_axle_lod0 and joints).
           main = String(node.name);
@@ -663,6 +741,20 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
       'margo:axle': axle!,
     } as typeof intent;
   }
+  // Each wheelset wears as the substrate with most of its triangles, named without the part's own prefix.
+  const prefix = main ? main.replace(/_lod0$/, '') + '_' : '';
+  const wheelsets: PartWheelset[] = [...wheels].map(([name, w]) => {
+    const own = [...w.weight].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'bare-iron';
+    return {
+      name: prefix && name.startsWith(prefix) ? name.slice(prefix.length) : name,
+      at: w.at.map((x) => Math.round(x * 1e6) / 1e6) as unknown as Vec3,
+      axle: w.axle,
+      treads: w.treads,
+      substrate: own,
+      material: ROLE[own],
+      lods: w.levels.filter((g): g is Group => !!g),
+    };
+  });
   const touch = Object.entries(sockets)
     .filter(([name]) => name !== 'mount' && /grip|handle|step|tread/i.test(name))
     .map(([, s]) => ({ at: s.at, radius: 0.15 }));
@@ -679,6 +771,7 @@ export function libraryPart(json: unknown, glb: Uint8Array, options: LibraryPart
       ...((options.wear ?? p.wear) ? { wear: options.wear ?? p.wear } : touch.length ? { wear: { touch } } : {}),
       ...(intent ? { intent } : {}),
       ...(materials ? { materials } : {}),
+      ...(wheelsets.length ? { wheelsets } : {}),
     },
     levels,
   );
@@ -746,6 +839,20 @@ export interface VehicleBuild {
   };
   /** The files of the asset's library folder, by name. */
   readonly files: Readonly<Record<string, Uint8Array | string>>;
+  /** The vehicle's running gear, for posing it ({@link bindRailPose}): present when a part has its own wheelsets. */
+  readonly rig?: VehicleRig;
+}
+/** The nodes a pose moves, in the vehicle's frame (metres; the kit's +x forward, +y up, +z right). */
+export interface VehicleRig {
+  /** Each truck, front first: its node name (drawn `<node>_lod0` to `_lod2`), at its pivot. */
+  readonly trucks: readonly {
+    readonly node: string;
+    readonly pivot: Vec3;
+    /** Its wheelsets, children of its node: node name, axle centre (the vehicle's frame), unit axle, wheel radius. */
+    readonly wheelsets: readonly { readonly node: string; readonly at: Vec3; readonly axle: Vec3; readonly radius: number }[];
+  }[];
+  /** The point of the vehicle at rail level midway between its end trucks' pivots: a rail pose's body origin. */
+  readonly origin: Vec3;
 }
 
 // --- small maths -------------------------------------------------------------------------------------------------
@@ -1205,6 +1312,8 @@ interface Drawn {
   intent?: Readonly<Record<string, unknown>>;
   /** The part this is another material of: drawn as one more primitive of the part's node. */
   host?: string;
+  /** A wheelset of the part `host`: drawn as a child of its node, at `at` (the vehicle's frame), with this intent. */
+  wheel?: { host: string; at: Vec3; intent: Record<string, unknown> };
 }
 
 const COLLIDER = { 'margo:collider': 'mesh', 'margo:body': 'kinematic' } as const;
@@ -1312,6 +1421,42 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
       drawn.push(entry);
       owned[pi].push(entry);
     }
+    // Wheelsets on their own axles: drawn in the vehicle's frame like the rest, then written as children of the part's
+    // node at their axle centres (below). Each rolls on the rails itself and offers `journal`, the surface its truck
+    // frame bears on.
+    for (const w of part.wheelsets ?? []) {
+      const at = move(pl.r, pl.t, w.at).map((x) => Math.round(x * 1e6) / 1e6) as unknown as Vec3,
+        treads: number[] = [];
+      for (let k = 0; k < w.treads.length; k += 4)
+        treads.push(...apply(pl.r, w.treads.slice(k, k + 3)).map((x) => Math.round(x * 1e6) / 1e6), w.treads[k + 3]);
+      const entry: Drawn = {
+        name: `${pl.name}-${w.name}`,
+        lods: lodsOf(w.lods[0], w.lods.slice(1), part.detail).map((g) => (g ? transformGeometry(g, pl.r, at) : null)),
+        colour: colourOf(w.material.color, livery),
+        roughness: w.material.roughness,
+        metalness: w.material.metalness ?? 0,
+        substrate: w.substrate,
+        flex: false,
+        occluder: true,
+        wheel: {
+          host: pl.name,
+          at,
+          intent: {
+            ...COLLIDER,
+            'margo:contact': 'rolling',
+            'margo:contactSurface': part.intent?.['margo:contactSurface'] ?? 'rail',
+            ...(part.intent?.['margo:contactTargetModel'] !== undefined
+              ? { 'margo:contactTargetModel': part.intent['margo:contactTargetModel'] }
+              : {}),
+            'margo:treads': treads,
+            'margo:axle': apply(pl.r, w.axle).map((x) => Math.round(x * 1e6) / 1e6),
+            'margo:surface': 'journal',
+          },
+        },
+      };
+      drawn.push(entry);
+      owned[pi].push(entry);
+    }
   }
   // Lettering and numbers.
   const condensed: { panel: string; factor: number }[] = [];
@@ -1396,7 +1541,7 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     if (y < baseY) (baseY = y), (base = d);
   }
   for (const d of drawn) {
-    if (d.host) continue;
+    if (d.host || d.wheel) continue;
     const intent: Record<string, unknown> = { ...d.intent };
     if (pieceNames.has(d.name)) intent['margo:surface'] ??= 'rail_mount';
     if (intent['margo:contact'] === undefined)
@@ -1589,9 +1734,10 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
       triangles[level] += g.indices.length / 3;
       // LOD1 and LOD2 inherit the contact from LOD0 at load; each level is its own kinematic collider.
       // (the surface a level offers is its own: a receiver tag, not inherited).
-      const surface = d.intent?.['margo:surface'],
+      const own = d.wheel?.intent ?? d.intent,
+        surface = own?.['margo:surface'],
         extras: Record<string, unknown> =
-          level === 0 ? { ...d.intent } : { ...COLLIDER, ...(surface ? { 'margo:surface': surface } : {}) };
+          level === 0 ? { ...own } : { ...COLLIDER, ...(surface ? { 'margo:surface': surface } : {}) };
       const primitive = {
         geometry: {
           positions: g.positions,
@@ -1616,6 +1762,71 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
       byName[level].set(name, node);
     }
   }
+  // A part with wheelsets (a truck) is written at its origin, its pivot, with its wheelsets as children at their axle
+  // centres, so a pose can swivel the truck and spin each wheelset (bindRailPose). The wheelsets roll on the rails;
+  // the truck frame bears on their journals and still offers the body its `bogie`.
+  const relative = (node: ExportNode, by: ArrayLike<number>) => {
+    const n = node as { geometry?: { positions: Float32Array }; primitives?: { geometry: { positions: Float32Array } }[] };
+    for (const p of n.primitives ?? [n as { geometry: { positions: Float32Array } }]) {
+      const q = Float32Array.from(p.geometry.positions);
+      for (let k = 0; k < q.length; k += 3) for (let c = 0; c < 3; c++) q[k + c] -= by[c];
+      p.geometry = { ...p.geometry, positions: q };
+    }
+  };
+  const trucks: VehicleRig['trucks'][number][] = [];
+  let railY = Infinity;
+  placements.forEach((pl, i) => {
+    const wheelsOf = owned[i].filter((d) => d.wheel);
+    if (!wheelsOf.length || pl.part.detail === 'fine') return;
+    const pivot = pl.t.map((x) => Math.round(x * 1e6) / 1e6) as unknown as Vec3;
+    for (let level = 0; level < 3; level++) {
+      const node = byName[level].get(`${pl.name}_lod${level}`) as (ExportNode & Record<string, unknown>) | undefined;
+      if (!node) continue;
+      relative(node, pivot);
+      node.translation = pivot;
+      if (level === 0) {
+        const kept = Object.entries((node.extras ?? {}) as Record<string, unknown>).filter(
+          ([k]) => !/^margo:(contact|treads$|axle$)/.test(k),
+        );
+        node.extras = {
+          ...Object.fromEntries(kept),
+          'margo:contact': 'supported',
+          'margo:contactTargetSurface': 'journal',
+        } as ExportNode['extras'];
+      }
+      const children: ExportNode[] = [];
+      for (const d of wheelsOf) {
+        const name = `${d.name}_lod${level}`,
+          child = byName[level].get(name);
+        if (!child) continue;
+        levelNodes[level].splice(levelNodes[level].indexOf(child), 1);
+        relative(child, d.wheel!.at);
+        (child as { translation?: readonly number[] }).translation = d.wheel!.at.map(
+          (x, c) => Math.round((x - pivot[c]) * 1e6) / 1e6,
+        );
+        children.push(child);
+      }
+      (node as { children?: readonly ExportNode[] }).children = children;
+    }
+    trucks.push({
+      node: pl.name,
+      pivot,
+      wheelsets: wheelsOf.map((d) => {
+        const t = d.wheel!.intent['margo:treads'] as number[];
+        for (let k = 0; k < t.length; k += 4) railY = Math.min(railY, d.wheel!.at[1] + t[k + 1] - t[k + 3]);
+        return { node: d.name, at: d.wheel!.at, axle: d.wheel!.intent['margo:axle'] as Vec3, radius: t[3] };
+      }),
+    });
+  });
+  trucks.sort((a, b) => dot(b.pivot, unit(forward)) - dot(a.pivot, unit(forward)));
+  const rig: VehicleRig | undefined = trucks.length
+    ? {
+        trucks,
+        origin: [0, 1, 2].map((c) =>
+          c === 1 ? Math.round(railY * 1e6) / 1e6 : (trucks[0].pivot[c] + trucks[trucks.length - 1].pivot[c]) / 2, // float division: midway
+        ) as unknown as Vec3,
+      }
+    : undefined;
   // Fine parts: one shared LOD0 mesh per part and material, its masks the vehicle's wear averaged where its instances sit.
   const shared = new Map<
     KitGeometry,
@@ -1832,7 +2043,74 @@ export function buildVehicle(json: unknown, options: BuildVehicleOptions): Vehic
     asset,
     wear,
     report: { instances: placements.length, triangles, condensed, patches, dents },
+    ...(rig ? { rig } : {}),
     files,
+  };
+}
+
+/** A vehicle's pose from a rail simulation, as `@margoengine/cinematic/rail` `RailConsist.at` gives it (`RailVehiclePose`). */
+export interface RailPoseInput {
+  /** The body in the world: its origin at rail level, its model axes +x left, +y up, +z forward. */
+  readonly body: { readonly position: ArrayLike<number>; readonly quaternion: ArrayLike<number> };
+  /** Each bogie (truck) frame, front first, turned relative to the body (`local.quaternion`). */
+  readonly bogies: readonly { readonly local: { readonly quaternion: ArrayLike<number> } }[];
+  /** Each bogie's wheelsets, front first, turned relative to their bogie (spin included). */
+  readonly wheelsets: readonly (readonly { readonly local: { readonly quaternion: ArrayLike<number> } }[])[];
+}
+/** A node's local transform: glTF translation and rotation `[x, y, z, w]`. */
+export interface NodePose {
+  readonly translation: [number, number, number];
+  readonly rotation: [number, number, number, number];
+}
+type Quat = [number, number, number, number];
+const qmul = (a: ArrayLike<number>, b: ArrayLike<number>): Quat => [
+  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+];
+const qconj = (q: ArrayLike<number>): Quat => [-q[0], -q[1], -q[2], q[3]];
+const qrot = (q: ArrayLike<number>, v: ArrayLike<number>): Vec3 => {
+  const r = qmul(qmul(q, [v[0], v[1], v[2], 0]), qconj(q));
+  return [r[0], r[1], r[2]];
+};
+/** The rail model's axes (+x left, +z forward) turned onto the kit's (+x forward, +z right): 90 degrees about +y. */
+const RAIL_TO_KIT: Quat = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
+/**
+ * Poses a kit vehicle from its rail simulation, the one source of its motion (`@margoengine/cinematic/rail`
+ * `RailConsist`): the vehicle's root from the body, each truck swivelled on its pivot and each wheelset spun on its
+ * axle, their rotations turned from the rail model's axes into the kit's. Set `root` on the vehicle's top node and each
+ * of `nodes` on `<name>_lod0` to `_lod2`. Trucks and wheelsets keep their built positions: the bogie's millimetre
+ * heave and sway on its springs are not drawn.
+ * @throws MargoError when the pose's bogies or wheelsets do not match the rig's trucks and wheelsets.
+ */
+export function bindRailPose(
+  rig: VehicleRig,
+  pose: RailPoseInput,
+): { root: NodePose; nodes: Record<string, NodePose> } {
+  if (
+    pose.bogies.length !== rig.trucks.length ||
+    rig.trucks.some((t, i) => pose.wheelsets[i]?.length !== t.wheelsets.length)
+  )
+    throw kitError(
+      `The rail pose has ${pose.bogies.length} bogies (${pose.wheelsets.map((w) => w.length).join(', ')} wheelsets) where the vehicle has ${rig.trucks.length} trucks (${rig.trucks.map((t) => t.wheelsets.length).join(', ')}); give the rail vehicle the kit's running gear.`,
+    );
+  const kit = (q: ArrayLike<number>) => qmul(qmul(RAIL_TO_KIT, q), qconj(RAIL_TO_KIT));
+  const rotation = qmul(pose.body.quaternion, qconj(RAIL_TO_KIT)),
+    o = qrot(rotation, rig.origin);
+  const nodes: Record<string, NodePose> = {};
+  rig.trucks.forEach((t, i) => {
+    nodes[t.node] = { translation: [...t.pivot], rotation: kit(pose.bogies[i].local.quaternion) };
+    t.wheelsets.forEach((w, j) => {
+      nodes[w.node] = {
+        translation: [w.at[0] - t.pivot[0], w.at[1] - t.pivot[1], w.at[2] - t.pivot[2]],
+        rotation: kit(pose.wheelsets[i][j].local.quaternion),
+      };
+    });
+  });
+  return {
+    root: { translation: [0, 1, 2].map((c) => pose.body.position[c] - o[c]) as [number, number, number], rotation },
+    nodes,
   };
 }
 

@@ -10,7 +10,7 @@ vehicle's body; this package does the rest every class shares, then weathers the
 | Entry | What it holds |
 | --- | --- |
 | `@margoengine/vehicles` | The kit and wear entries below |
-| `@margoengine/vehicles/kit` | `parseVehicleSpec`, `parsePart`, `libraryPart`, `placeParts`, `buildVehicle`, `WEAR_PRESETS`, `wearSeed` |
+| `@margoengine/vehicles/kit` | `parseVehicleSpec`, `parsePart`, `libraryPart`, `placeParts`, `buildVehicle`, `bindRailPose`, `WEAR_PRESETS`, `wearSeed` |
 | `@margoengine/vehicles/rail` | `railBody`, `railSpecOf`, `parseRailSpec`, `solveRhythm`, `RAIL_RIDE` (the rail class generator) |
 | `@margoengine/vehicles/wear` | `solveWear`, `refineForWear`, `deformForWear`, `measureWear`, `wearLayers`, `wearFindings`, `WEAR_PRESETS`, `WEAR_SCANS`, `wearSeed`, `wearRandom` |
 | `@margoengine/vehicles/track-kit` | `placeTrackKit` (draws a track's library parts as instances) |
@@ -208,6 +208,39 @@ const load = async () => {
 };
 const grab = await load();
 console.log(grab ? [grab.substrate, grab.footprint, Object.keys(grab.sockets)] : 'library not found');
+```
+
+### Trucks that swivel and wheelsets that spin
+
+A part whose `.glb` has wheelsets beside its frame (a truck's `<name>_front_axle_lod<n>` and `_rear_axle_lod<n>`, each
+tagged `margo:contact = rolling` with `margo:treads` and `margo:axle`) keeps them as `wheelsets`: each about its axle
+centre, worn as its own substrate. `buildVehicle` writes the truck node at the part's origin (its pivot) and each
+wheelset as a child node at its axle centre, `<truck>-front_axle_lod<n>`. The wheelsets roll on the rails and offer the
+surface `journal`; the truck frame bears on them (`supported` on `journal`) and still offers the body its `bogie`. A
+part that is only wheelsets stays one piece. The build's `rig` names the nodes a pose moves.
+
+`bindRailPose(rig, pose)` poses the vehicle from its rail simulation, the one source of its motion
+(`@margoengine/cinematic/rail` `RailConsist.at(t).vehicles[k]`): the root from the body, each truck swivelled on its
+pivot and each wheelset spun on its axle, turned from the rail model's axes (+x left, +z forward) into the kit's (+x
+forward, +z right). Its trucks and wheelsets must match the rail vehicle's bogies and axles, front first.
+
+```ts
+import { bindRailPose, type VehicleRig } from '@margoengine/vehicles/kit';
+
+const rig: VehicleRig = {
+  trucks: [
+    { node: 'truck-front', pivot: [3, 0, 0], wheelsets: [{ node: 'truck-front-front_axle', at: [3.76, 0.42, 0], axle: [0, 0, 1], radius: 0.42 }] },
+    { node: 'truck-rear', pivot: [-3, 0, 0], wheelsets: [{ node: 'truck-rear-front_axle', at: [-2.24, 0.42, 0], axle: [0, 0, 1], radius: 0.42 }] },
+  ],
+  origin: [0, 0, 0],
+};
+const still = { local: { quaternion: [0, 0, 0, 1] } };
+const { root, nodes } = bindRailPose(rig, {
+  body: { position: [0, 0, 0], quaternion: [0, 0, 0, 1] },
+  bogies: [still, still],
+  wheelsets: [[still], [still]],
+});
+console.log(root.rotation, nodes['truck-front'].translation); // set nodes[name] on `<name>_lod0` to `_lod2`
 ```
 
 ## Imperfections
@@ -436,6 +469,8 @@ In a page, `installWear(model, { scans: polyHavenScans((id) => root + id + '/', 
   bars, bolts and a dark seam in the masks, with no gap or dip in the running surface (the physics route has none
   either). Turnouts, crossings and buffer stops are library parts placed separately, not generated. Gauge widening on
   tight curves is not modelled.
+- `bindRailPose` keeps each truck and wheelset at its built position: a bogie's millimetre heave and sway on its
+  springs are not drawn, only its swivel, and each wheelset's spin.
 - COLOR_0 holds masks, not colour: a viewer without `installWear` shows them as a tint. The four layers read the
   scans' `map`, `normalMap` and `heightMap` only (grime and soot share one scan, fade has no height), 8 textures,
   within `layered()`'s 9, so the scans' roughness maps are not used: each layer's roughness is one number.

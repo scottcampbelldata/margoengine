@@ -4,12 +4,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { buildVehicle, libraryPart, parsePart, parseVehicleSpec, placeParts } from '../dist/kit.js';
+import { bindRailPose, buildVehicle, libraryPart, parsePart, parseVehicleSpec, placeParts } from '../dist/kit.js';
 import { exportGLB } from '@margoengine/exporters/gltf';
 import { box, merge } from './fixtures/test-caboose.js';
 import { assetRuleFindings } from '@margoengine/gltf/asset';
 import { parseAssetManifest } from '@margoengine/scenes/library';
-import { testBody, testParts, testSpec } from './fixtures/test-caboose.js';
+import { testBody, testLibraryTruck, testParts, testSpec } from './fixtures/test-caboose.js';
 import { measureWear } from '../dist/wear.js';
 import { lod0Masks, splitGlb } from '../../../tools/too-clean.mjs';
 
@@ -430,4 +430,121 @@ test('libraryPart merges every LOD node with its parents and mirrors without tur
       `triangle ${t / 3} faces its normal`,
     );
   }
+});
+
+test("libraryPart keeps a truck's wheelsets on their own axles, and buildVehicle hangs them under the truck at its pivot", () => {
+  const { json, glb } = testLibraryTruck();
+  const truck = libraryPart(json, glb);
+  const treads = [0, 0, -0.7475, 0.42, 0, 0, 0.7475, 0.42];
+  assert.deepEqual(
+    truck.wheelsets.map((w) => [w.name, w.at, w.axle, w.treads, w.lods.length]),
+    [
+      ['front_axle', [0.76, 0.42, 0], [0, 0, 1], treads, 2],
+      ['rear_axle', [-0.76, 0.42, 0], [0, 0, 1], treads, 2],
+    ],
+  );
+  // The frame holds no wheel (nothing of it below the bearing brasses), and each wheelset is about its axle centre.
+  const ys = (g) => Array.from(g.positions).filter((_, k) => k % 3 === 1);
+  assert.ok(Math.min(...ys(truck.lods[0])) > 0.449);
+  assert.ok(Math.abs(Math.min(...ys(truck.wheelsets[0].lods[0])) + 0.42) < 1e-3);
+  // The part still rolls as a whole for the kit: all four treads, in the part's frame.
+  assert.equal(truck.intent['margo:contact'], 'rolling');
+  assert.equal(truck.intent['margo:treads'].length, 16);
+
+  const built = buildVehicle(testSpec(), {
+    body: testBody(),
+    parts: (id) => (id === 'arch-bar-truck' ? truck : parts(id)),
+    font,
+  });
+  assert.deepEqual(
+    built.rig.trucks.map((t) => [t.node, t.pivot, t.wheelsets.map((w) => [w.node, w.at, w.axle, w.radius])]),
+    [
+      [
+        'truck-front',
+        [3, 0, 0],
+        [
+          ['truck-front-front_axle', [3.76, 0.42, 0], [0, 0, 1], 0.42],
+          ['truck-front-rear_axle', [2.24, 0.42, 0], [0, 0, 1], 0.42],
+        ],
+      ],
+      [
+        'truck-rear',
+        [-3, 0, 0],
+        [
+          ['truck-rear-front_axle', [-2.24, 0.42, 0], [0, 0, 1], 0.42],
+          ['truck-rear-rear_axle', [-3.76, 0.42, 0], [0, 0, 1], 0.42],
+        ],
+      ],
+    ],
+  );
+  assert.deepEqual(built.rig.origin, [0, 0, 0]);
+  for (let level = 0; level < 3; level++) {
+    const top = built.scene.nodes[0].children[level].children,
+      node = top.find((n) => n.name === `truck-front_lod${level}`);
+    assert.deepEqual(node.translation, [3, 0, 0]);
+    assert.deepEqual(
+      node.children.map((c) => [c.name, c.translation]),
+      [
+        [`truck-front-front_axle_lod${level}`, [0.76, 0.42, 0]],
+        [`truck-front-rear_axle_lod${level}`, [-0.76, 0.42, 0]],
+      ],
+    );
+    assert.ok(!top.some((n) => n.name.includes('_axle_')), 'no wheelset is left at the top');
+  }
+  // The wheelsets roll on the rails and offer their journals; the truck frame bears on them and offers the body a bogie.
+  const front = built.scene.nodes[0].children[0].children.find((n) => n.name === 'truck-front_lod0');
+  assert.equal(front.extras['margo:contact'], 'supported');
+  assert.equal(front.extras['margo:contactTargetSurface'], 'journal');
+  assert.equal(front.extras['margo:surface'], 'bogie');
+  assert.equal(front.extras['margo:treads'], undefined);
+  assert.equal(front.children[0].extras['margo:contact'], 'rolling');
+  assert.deepEqual(front.children[0].extras['margo:treads'], treads);
+  assert.equal(front.children[0].extras['margo:surface'], 'journal');
+  // The too-clean gate reads the same masks out of the file, children included.
+  assert.equal(measureWear(lod0Masks(splitGlb(built.glb))).fingerprint, built.wear.stats.fingerprint);
+});
+
+test('bindRailPose turns a rail pose into the kit: the truck swivels on its pivot, the wheelset spins on its axle', () => {
+  const rig = {
+    trucks: [
+      { node: 'f', pivot: [3, 0, 0], wheelsets: [{ node: 'f-a', at: [3.76, 0.42, 0], axle: [0, 0, 1], radius: 0.42 }] },
+      { node: 'r', pivot: [-3, 0, 0], wheelsets: [{ node: 'r-a', at: [-2.24, 0.42, 0], axle: [0, 0, 1], radius: 0.42 }] },
+    ],
+    origin: [0, 0.1, 0],
+  };
+  const about = (axis, a) => [...axis.map((c) => c * Math.sin(a / 2)), Math.cos(a / 2)];
+  const turn = ([x, y, z, w], v) => {
+    // v + 2w (q x v) + 2 q x (q x v)
+    const t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];
+    return [
+      v[0] + w * t[0] + (y * t[2] - z * t[1]),
+      v[1] + w * t[1] + (z * t[0] - x * t[2]),
+      v[2] + w * t[2] + (x * t[1] - y * t[0]),
+    ];
+  };
+  const near = (a, b) => a.forEach((x, i) => assert.ok(Math.abs(x - b[i]) < 1e-9, `${a} is not ${b}`));
+  const identity = [0, 0, 0, 1],
+    yaw = 0.05,
+    spin = 0.6;
+  // The rail model's axes: +x left, +y up, +z forward. + yaw turns a bogie's front to the left; a wheelset rolling
+  // forward turns its up towards forward.
+  const pose = {
+    body: { position: [10, 2, 5], quaternion: identity },
+    bogies: [{ local: { quaternion: about([0, 1, 0], yaw) } }, { local: { quaternion: identity } }],
+    wheelsets: [[{ local: { quaternion: about([1, 0, 0], spin) } }], [{ local: { quaternion: identity } }]],
+  };
+  const { root, nodes } = bindRailPose(rig, pose);
+  // The kit's +x forward, +z right: the front truck's front turns towards -z, the wheelset's top towards +x.
+  assert.deepEqual(nodes.f.translation, [3, 0, 0]);
+  near(turn(nodes.f.rotation, [1, 0, 0]), [Math.cos(yaw), 0, -Math.sin(yaw)]);
+  near(nodes['f-a'].translation, [0.76, 0.42, 0]);
+  near(turn(nodes['f-a'].rotation, [0, 1, 0]), [Math.sin(spin), Math.cos(spin), 0]);
+  near(turn(nodes['f-a'].rotation, [0, 0, 1]), [0, 0, 1]);
+  near(nodes.r.rotation, identity);
+  // The root: the kit's forward along the body's forward (world +z here), its right along the body's right (world -x),
+  // and the rig's rail-level origin on the body's origin.
+  near(turn(root.rotation, [1, 0, 0]), [0, 0, 1]);
+  near(turn(root.rotation, [0, 0, 1]), [-1, 0, 0]);
+  near(root.translation, [10, 1.9, 5]);
+  assert.throws(() => bindRailPose(rig, { ...pose, bogies: pose.bogies.slice(0, 1) }), /1 bogies .* 2 trucks/);
 });

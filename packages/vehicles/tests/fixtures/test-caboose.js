@@ -2,6 +2,7 @@
 // irons, steps, a stove smokejack and rivets from a made-up part library. It exists to exercise @margoengine/vehicles
 // (kit, wear, gate) and the whole-scene integration job; the rail class generator replaces its hand-made body.
 import { parsePart } from '../../dist/kit.js';
+import { exportGLB } from '@margoengine/exporters/gltf';
 
 /** An axis-aligned box: 24 vertices with face normals, outward winding. */
 export function box([x0, y0, z0], [x1, y1, z1]) {
@@ -223,6 +224,63 @@ export function testParts() {
   return (id) => byId.get(id);
 }
 
+/**
+ * The test truck as the asset library writes it (part.json and a .glb, `libraryPart`): the frame `fx_truck_lod<n>` and
+ * two wheelsets `fx_truck_front_axle_lod<n>` and `_rear_axle_lod<n>` at their axle centres, rolling on the rails. Each
+ * axle's journal ends carry a bearing brass of the frame, which rests on the journal's top, touching it and never
+ * crossing (a journal in its bearing with clearance), so the wheelsets can be drawn on their own and spin.
+ */
+export function testLibraryTruck({ sink = 0 } = {}) {
+  const iron = { name: 'iron', color: [0.2, 0.2, 0.2, 1], roughness: 0.7, metalness: 0.3 };
+  // `sink` (metres) lowers the brasses into the journals: a planted crossing for the gates.
+  const brass = (x, z) => box([x - 0.04, WHEEL + 0.03 - sink, z - 0.04], [x + 0.04, WHEEL + 0.08, z + 0.04]);
+  const frame = merge(
+    box([-1.15, 0.5, -1.0], [1.15, 0.72, -0.86]),
+    box([-1.15, 0.5, 0.86], [1.15, 0.72, 1.0]),
+    box([-0.25, 0.7, -1.05], [0.25, 0.9, 1.05]),
+    ...[-0.76, 0.76].flatMap((x) => [brass(x, -0.9), brass(x, 0.9)]),
+  );
+  const tread = GAUGE / 2 + 0.03;
+  const wheelset = (sides) =>
+    merge(
+      wheel([0, 0, -tread], WHEEL, 0.13, sides),
+      wheel([0, 0, tread], WHEEL, 0.13, sides),
+      box([-0.06, -0.03, -0.95], [0.06, 0.03, 0.95]),
+    );
+  const axle = (name, x, level) => ({
+    name: `fx_truck_${name}_lod${level}`,
+    translation: [x, WHEEL, 0],
+    geometry: wheelset(level ? 8 : 16),
+    material: iron,
+    ...(level
+      ? {}
+      : {
+          extras: {
+            'margo:collider': 'mesh',
+            'margo:contact': 'rolling',
+            'margo:contactSurface': 'rail',
+            'margo:contactTargetModel': 'rail_track',
+            'margo:treads': [0, 0, -tread, WHEEL, 0, 0, tread, WHEEL],
+            'margo:axle': [0, 0, 1],
+          },
+        }),
+  });
+  const nodes = [0, 1].flatMap((level) => [
+    { name: `fx_truck_lod${level}`, geometry: frame, material: iron, ...(level ? {} : { extras: { 'margo:mass': 1800 } }) },
+    axle('front_axle', 0.76, level),
+    axle('rear_axle', -0.76, level),
+  ]);
+  return {
+    json: {
+      id: 'arch-bar-truck',
+      footprint: { min: [-1.18, 0, -1.05], max: [1.18, 0.9, 1.05], units: 'm' },
+      sockets: { mount: { position: [0, 0.9, 0], orientation: [0, 0, 0, 1] } },
+      placement: { source: 'mount' },
+      detail: 'body',
+    },
+    glb: exportGLB({ nodes }),
+  };
+}
 const L = 4.5, // half length of the car body
   W = 1.35, // half width
   FLOOR = 1.12,

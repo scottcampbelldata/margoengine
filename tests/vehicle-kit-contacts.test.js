@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { exportGLB } from '@margoengine/exporters/gltf';
-import { buildVehicle, parsePart } from '../packages/vehicles/dist/kit.js';
+import { buildVehicle, libraryPart, parsePart } from '../packages/vehicles/dist/kit.js';
 import { railBody } from '../packages/vehicles/dist/rail.js';
-import { box, merge, testBody, testParts, testSpec, wheel } from '../packages/vehicles/tests/fixtures/test-caboose.js';
+import { box, merge, testBody, testLibraryTruck, testParts, testSpec, wheel } from '../packages/vehicles/tests/fixtures/test-caboose.js';
 import { auditContacts } from '../tools/shot/contact-audit.mjs';
 
 const font = readFileSync(new URL('../packages/text/tests/fixtures/fonts/SourceSans3-Regular.ttf', import.meta.url));
@@ -220,6 +220,32 @@ test('a fitted part that passes into the body wherever it can slide is refused (
     () => buildVehicle(testSpec('17', 'worn'), { body: testBody(), parts: (id) => (id === 'grab-iron' ? bar : made(id)), font }),
     /passes into the body wherever it is slid within 0\.05 m out from its socket/,
   );
+});
+
+test('a truck with its own wheelsets: they roll on the rails, its frame bears on their journals, and a brass sunk into a journal fails', async () => {
+  const withTruck = (sink) => {
+    const { json, glb } = testLibraryTruck({ sink }),
+      truck = libraryPart(json, glb),
+      others = testParts();
+    return buildVehicle(testSpec('17', 'worn'), {
+      body: testBody(),
+      parts: (id) => (id === 'arch-bar-truck' ? truck : others(id)),
+      font,
+    });
+  };
+  for (const s of await states(withTruck(0))) {
+    assert.deepEqual(
+      s.misses.map((m) => m.message),
+      [],
+    );
+    assert.deepEqual(
+      s.overlaps.map((o) => o.message),
+      [],
+    );
+  }
+  // Each brass 1 cm into its journal: the truck frame and its wheelset cross.
+  const sunk = (await states(withTruck(0.01))).flatMap((s) => s.overlaps.map((o) => [o.a, o.b].sort().join('~')));
+  assert.ok(sunk.includes('truck-front-front_axle_lod0~truck-front_lod0'), sunk.join(' '));
 });
 
 // The Old West cars' own pieces, lettering and patches at every level, with the fixture's stand-in parts (the library
