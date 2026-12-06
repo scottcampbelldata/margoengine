@@ -2,7 +2,7 @@ import {
   cleanTrimesh,
   meshHalfEdges,
   estimateMeshMassProperties,
-  type Physics,
+  Physics,
   type PhysicsBody,
 } from '@margoengine/physics';
 import { Matrix4 } from '@margoengine/math';
@@ -254,7 +254,8 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
         return inverse[vertex] ?? -1;
       };
       // The face set an exporter wrote as the application-specific attribute _MARGO_CONTACT (glTF 2.0, 3.7.2.1).
-      const facesId = (part.definition as { attributes?: Record<string, unknown> } | undefined)?.attributes?._MARGO_CONTACT;
+      const facesId = (part.definition as { attributes?: Record<string, unknown> } | undefined)?.attributes
+        ?._MARGO_CONTACT;
       let contactFaces: Uint8Array | undefined;
       if (facesId !== undefined) {
         const inside = model.asset.accessor(facesId, 'SCALAR'),
@@ -263,7 +264,10 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
         for (let local = 0; local < count; local++) {
           const source = map ? map[local]! : local;
           if (!(source < inside.length))
-            throw margoError('unsupported', `The _MARGO_CONTACT attribute of ${part.node.name} has fewer values than its vertices; re-export it`);
+            throw margoError(
+              'unsupported',
+              `The _MARGO_CONTACT attribute of ${part.node.name} has fewer values than its vertices; re-export it`,
+            );
           contactFaces[local] = inside[source]! >= 0.5 ? 1 : 0;
         }
       }
@@ -352,4 +356,39 @@ export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GL
     throw error;
   }
   return { bodies, sync, dispose };
+}
+
+// The one contact world of each engine (the frame check refuses surfaces bound in two worlds).
+const sceneWorlds = new WeakMap<object, Promise<Physics>>();
+/**
+ * Binds every model's authored collision surfaces in its engine's one contact world, made on first use (the physics
+ * kernel loads then), so each page, film or package that adds models to a scene binds them where the per-frame contact
+ * check meets them all (docs/architecture/film-contact-coverage.md). The drawn terrain becomes the contact terrain with
+ * `bindTerrainContacts` of `@margoengine/terrain/contact`. A model without authored collision is refused by name.
+ * @throws MargoError (`state`) for a model of another engine, or one with no collision surfaces.
+ * @example
+ * const [track, car] = await Promise.all([loadGLTF(engine, '/track.glb'), loadGLTF(engine, '/car.glb')]);
+ * const bound = await bindSceneContacts(engine, [track, car]);
+ * // later: for (const b of bound) b.dispose();
+ */
+export async function bindSceneContacts(engine: object, models: readonly PBRModel[]): Promise<GLTFCollisionSurfaces[]> {
+  for (const model of models)
+    if (model?.['engine'] !== engine)
+      throw margoError('state', 'Bind each model in the scene contact world of the engine that loaded it');
+  let world = sceneWorlds.get(engine);
+  if (!world) {
+    world = Physics.load().then(() => new Physics(null));
+    sceneWorlds.set(engine, world);
+    // A failed kernel load is tried again by the next call.
+    world.catch(() => sceneWorlds.delete(engine));
+  }
+  const physics = await world;
+  const bound: GLTFCollisionSurfaces[] = [];
+  try {
+    for (const model of models) bound.push(bindGLTFCollisionSurfaces(model, physics));
+  } catch (error) {
+    for (const b of bound) b.dispose();
+    throw error;
+  }
+  return bound;
 }

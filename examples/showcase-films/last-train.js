@@ -9,7 +9,7 @@ import { modelLightmapMeshes } from '@margoengine/lightmap/mesh';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { expandInstances, instancing } from '@margoengine/gltf/pbr-instancing';
 import { NodeRig, getSceneBounds, lodSwitch, nodeBounds } from '@margoengine/gltf/scene';
-import { terrainContactRegion } from '@margoengine/gltf/physics';
+import { bindSceneContacts, terrainContactRegion } from '@margoengine/gltf/physics';
 import { applyLightmap, decodeLightmap } from '@margoengine/lightmap/apply';
 import { HangingStraps, LooseObject } from '@margoengine/physics/straps';
 import { loadRailBake } from '@margoengine/physics/rail';
@@ -37,8 +37,9 @@ import {
 } from '@margoengine/terrain/height-grid';
 import { buildBoulder } from '@margoengine/terrain/rocks';
 import { TerrainStream } from '@margoengine/terrain/stream';
+import { bindTerrainContacts } from '@margoengine/terrain/contact';
 import { clamp, ease, mix, ramp } from './film.js';
-import { EXPLAINER, EXPLAINERS, bindContacts, mountExplainer } from './last-train-explainers.js';
+import { EXPLAINER, EXPLAINERS, mountExplainer } from './last-train-explainers.js';
 import { CUTS, CUT_CARDS, SHOT_LIBRARY } from './last-train-cuts.js';
 import {
   CAR_A_OFFSET,
@@ -466,10 +467,10 @@ export async function buildTrain(engine, shop, clustered, shadows, { sky, clouds
   const valleyByName = Object.fromEntries(VALLEY_FILES.map((name, i) => [name, valleyModels[i]]));
   // Every frame is checked by the engine (film contact coverage): the drawn terrain is the world anchor, and the train
   // and valley models stand on it through their authored collision surfaces.
-  await bindContacts(engine, { models: [train, ...valleyModels] });
+  await bindSceneContacts(engine, [train, ...valleyModels]);
   const terrain = await buildTerrain(engine, terrainInfo, trackData.centreline, terrainContactRegion(engine), signal);
   const { stream, height } = terrain;
-  await bindContacts(engine, { terrain: stream });
+  bindTerrainContacts(engine, stream);
 
   // ---- valley models: each `_lod0` / `_lod1` pair switches at 60 m (valley-manifest.json), by the package's switch
   const lods = lodSwitch(engine, valleyModels, { distances: [60] });

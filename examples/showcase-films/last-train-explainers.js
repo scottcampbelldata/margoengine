@@ -11,9 +11,7 @@
 // are not yet seen on a render (the dev PC), so each needs its first look.
 import { loadMargo } from '@margoengine/blender';
 import { loadGLTF } from '@margoengine/gltf/pbr';
-import { bindGLTFCollisionSurfaces } from '@margoengine/gltf/physics';
-import { Physics } from '@margoengine/physics';
-import { bindTerrainContacts } from '@margoengine/terrain/contact';
+import { bindSceneContacts } from '@margoengine/gltf/physics';
 import { hideInstances, instancing } from '@margoengine/gltf/pbr-instancing';
 import { NodeRig, getSceneBounds, getSceneExtent, nodeOrigin } from '@margoengine/gltf/scene';
 import {
@@ -242,23 +240,6 @@ const scale = (a, s) => a.map((x) => x * s);
 const norm = (a) => scale(a, 1 / (Math.hypot(...a) || 1));
 const mid = ({ min, max }) => min.map((x, i) => (x + max[i]) / 2);
 
-const contactWorlds = new WeakMap();
-/**
- * Hands the scene to the engine's per-frame contact check (docs/architecture/film-contact-coverage.md): `terrain` (a
- * TerrainStream) becomes the contact terrain, and every loaded glTF model's authored collision surfaces are bound in
- * the engine's one contact world. The film names the surfaces; the packages own every check.
- */
-export async function bindContacts(engine, { models = [], terrain = null } = {}) {
-  let world = contactWorlds.get(engine);
-  if (!world) {
-    await Physics.load();
-    world = new Physics(null);
-    contactWorlds.set(engine, world);
-  }
-  if (terrain) bindTerrainContacts(engine, terrain);
-  for (const model of models) bindGLTFCollisionSurfaces(model, world);
-}
-
 /** The library folder of each asset the explainers load, `<lane><id>/` under the asset library, sorted. */
 export function explainerAssetFolders(explainers = EXPLAINERS) {
   return [...new Set(Object.values(explainers).flatMap((e) => e.assets.map(([lane, id]) => `${lane}${id}/`)))].sort();
@@ -344,7 +325,7 @@ export async function mountExplainer(engine, id, film = null, { signal } = {}) {
     radius = Math.max(0.5, Math.hypot(...sub(fb.max, fb.min)) / 2);
   // The loaded assets (and C15's train) are physical: bound before the studio set is added (KB-LT-EXPLAINER-CONTACT1).
   if (!film) models.push(await studio(engine, bounds(all), centre, signal));
-  await bindContacts(engine, { models });
+  await bindSceneContacts(engine, models);
   const ground = (p) => (film ? Math.max(p[1], film.height(p[0], p[2]) + 1.5) : p[1]);
   const [a0, spin, distance, lift, fov] = spec.orbit ?? [0, 0.02, 2, 0.3, 40];
   const orbit = (t) => {

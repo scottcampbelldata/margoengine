@@ -2269,6 +2269,21 @@ try {
 }
 ```
 
+A scene has one contact world: the per-frame contact check refuses surfaces bound in two. `bindSceneContacts(engine, models)` binds every model in its engine's one world, made on first use (the physics kernel loads then), so each page, film or package that adds models to a scene binds them where the check meets them all; it returns each model's binding, refuses a model of another engine, and undoes its own bindings when one model is refused. The drawn terrain becomes the contact terrain with `bindTerrainContacts` of `@margoengine/terrain/contact`.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { bindSceneContacts } from 'margoengine/gltf/physics';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('canvas')!);
+const slab = await loadGLTF(engine, '/floor-slab.gltf');
+const crate = await loadGLTF(engine, '/crate.gltf');
+// Both in the engine's one contact world; a model added later goes into the same one.
+const bound = await bindSceneContacts(engine, [slab, crate]);
+console.log(bound.map((b) => b.bodies.length));
+```
+
 A node with no `motion` is a fixed surface. A node with `motion.isKinematic: true` is an animation-driven kinematic surface: the proposal gives a kinematic body infinite mass and has animated bodies follow their animated transforms, so a triangle mesh is a valid collider for it (a train car, a lift deck). Every `sync()`, and so every frame the scene contact verifier runs, refits it from the node's current world matrix (times each `EXT_mesh_gpu_instancing` row), never from the pose at bind time, so a contact that held when bound fails once the node moves away. A kinematic motion with a non-zero `linearVelocity` or `angularVelocity` is refused, since it would move apart from the drawn node; so are a dynamic (non-kinematic) motion with a triangle mesh, a trigger, a joint and a collision filter. One error names every refused node with its reason, such as `CarA_Body (a dynamic motion with a triangle-mesh collider)` (the first 20 and a count), so an asset is fixed in one pass. The surface carries no surface velocity to dynamic bodies resting on it (docs/limits.md).
 
 The posed triangle route uses fixed deformable meshes. Openings and disconnected components keep their original topology. Synchronisation refits changed surfaces to their current pose immediately for discrete contact queries and stationary support. The node transform, skin and morph conventions follow the [glTF 2.0 geometry specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#geometry).

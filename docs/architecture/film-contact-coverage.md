@@ -280,7 +280,8 @@ refusals (descending distances, a group with more members than hand-overs).
 
 Wiring (2026-12-05): `last-train.js` binds its TerrainStream as the contact terrain and the train and every valley model
 through `bindGLTFCollisionSurfaces`, and `mountExplainer` binds each explainer's loaded assets (and C15's train) before
-its studio set is added, all through `bindContacts` of `last-train-explainers.js`, which only calls the package API. A
+its studio set is added, all through `bindSceneContacts` of `@margoengine/gltf/physics` (the engine's one contact world;
+it lived in the film as `bindContacts` until 2026-12-06) and `bindTerrainContacts` of `@margoengine/terrain/contact`. A
 model without authored collision stops the page at setup, naming it. No shot of `last-train-full.film.json` is
 card-only (every shot films the world under its cards), so none is declared `graphicsOnly`. The stands bind their trunks,
 crowns and hero meshes (`@margoengine/biomes/conifer-stands`) and the film binds its grass and stones
