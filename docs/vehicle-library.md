@@ -101,7 +101,7 @@ Each item is measured against the best web rivals (AGENTS.md, "No partial packag
 
 | Item | On main | Gap |
 | --- | --- | --- |
-| 4 Route, schedule, state | `@margoengine/splines`; `@margoengine/road` graphs, `importGeoJSON`, `importOSM`, `RoadDriver`; `physics/rail` `RailTrack`, `RailRun`, `RailTimetable` (one rail system since 2026-12-05); `physics/ship` `steerTrack` | no sea lane or flight path, no shared schedule or speed-profile type, `steerTrack` not linked to `ShipRide` |
+| 4 Route, schedule, state | `physics/schedule` (2026-12-06): `railRoute`, `pathRoute`, `seaLane`; the `margo-schedule` file (`readSchedule`, `MARGO_SCHEDULE_SCHEMA`, `fromRailSchedule`); the one state (`Schedule.state`, `intent`, `events`, `actions`, `damage`; `shipState` for a ship); `ShipRide` ships take `route` (steerTrack) and `schedule` (telegraph). Also `@margoengine/splines`, `@margoengine/road` graphs, `importGeoJSON`, `importOSM`, `RoadDriver`; `physics/rail` `RailTrack`, `RailRun`, `RailTimetable` | no flight path (built with aircraft); no road-graph or GeoJSON adapter beyond `pathRoute` of a path's points; `RailSolver` and `cinematic/rail` do not yet take a `Schedule`'s events (doors) |
 | 5 Damage | `fracture`/`breakable`, `structure`, `explosions`, `crush`, `hull-girder`, `crater` | no damage tags in margo-tags or FORMAT.md, no pre-damaged swap |
 | 6 Trains | `cinematic/rail` `RailConsist`, `RailVehiclePose`; `physics/rail` `RailSolver` | the two rail states are not linked (one source of truth: `RailSolver` must be the authority `cinematic/rail` poses from); no glTF nodes, doors, interiors or riders |
 | 7 Ships | `physics/ship` `ShipSolver`, MMG, `ship-ride` `ShipRide` + `readHull`, `seakeeping` `Flooding` + `splitHull`, `hull-girder` | `ShipRide` has no route and is not coupled to `Flooding`, `HullGirderSolver` or `splitHull`; sinking is a Blender bake |
@@ -321,6 +321,22 @@ asset untouched:
   45 t; lambda 100 for the carriages, Minde 2007) through the Swiss AB-EBV 52.2 definition (100 lambda is a 252.8 m
   stop from 80 km/h); conicity 0.05 for a 1 in 20 tread; the locomotive's mass split, centre height and suspension
   assumed (8 values, each with its reasoning). 66 values are typical.
+- The shared schedule file (version 1, 2026-12-06), read onto any route by `@margoengine/physics/schedule`
+  `readSchedule` (JSON Schema: `MARGO_SCHEDULE_SCHEMA`, draft 2020-12):
+  `{ "format": "margo-schedule", "version": 1, "reference", "vehicle"?, "limits"?: { "accel", "decel", "jerk" }, "marks"?: { name: { "at" } | { "nearest": [x, y, z] } | { "chainage" } }, "entries": [ { "name"?, "note"?, "film"?, <one verb> } ] }`.
+  Verbs: `start { time, at, speed }` (a later start is a new run), `change { at, over, by }`, `speed { to, at, over? }`,
+  `stop { at, dwell?, over? }`, `depart { speed, at?, over? }`, `intent { group, open, at }`,
+  `action { who, do, at, until?, where? }`, `damage { what, at, cause?, where? }`. A time is seconds,
+  `{ "after": name, "plus"? }` or `{ "passes": place, "plus"? }`; a place is metres along the route, `{ "mark", "plus"? }`
+  or `{ "chainage": metres | { "mark", "plus"? } }` on a rail route. Untimed changes take the shortest smoothstep within
+  the limits, T = max(1.5 |dv| / a, sqrt(6 |dv| / j)) (defaults 1 m/s^2 and 1.5 m/s^3, Powell and Palacin 2015); a stop
+  brakes so its distance v T / 2 ends exactly at the place. The motion is the rail system's `RailTimetable`, so
+  `fromRailSchedule` turns a `margo-rail-schedule` into this format with the same numbers (Last Train's timetable: 0 m and
+  0 m/s at every 0.37 s, `packages/physics/tests/coupling/schedule.test.js`).
+- How a schedule opens an intent group (agreed with the joints lane through the dev coordinator, 2026-12-06): an
+  `intent` entry names the asset's intent group as a plain string; `intent(group, t)` gives `{ open, since, changes }`
+  and `events(from, to)` the one-shots. The joints runtime reads that and drives each joint's travel from the asset's
+  own joint data; a schedule never carries joint angles or travel.
 - Consist by query, no code:
   `[{ "find": { "kind": "locomotive", "power": "steam", "era": [1935, 1945], "region": "US" }, "count": 2 }, { "kind": "coach", "count": 7 }, "sleeper", "dining", "caboose"]`,
   each entry with an optional skin. `loadTrain` resolves it, joins couplers (failing closed on incompatible coupler

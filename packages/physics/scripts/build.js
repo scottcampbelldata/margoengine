@@ -124,6 +124,7 @@ await build({
         rogue: resolve(root, 'src/rogue/index.ts'),
         ship: resolve(root, 'src/ship/index.ts'),
         'ship-ride': resolve(root, 'src/ship-ride/index.ts'),
+        schedule: resolve(root, 'src/schedule/index.ts'),
         loads: resolve(root, 'src/loads/index.ts'),
         surge: resolve(root, 'src/surge/index.ts'),
         runoff: resolve(root, 'src/runoff/index.ts'),

@@ -525,3 +525,40 @@ test('KB-RIDE-PAINTKEY1: the ride a solver revision gives is pinned, so a change
     `the ride changed under RIDE_SOLVER_VERSION ${RIDE_SOLVER_VERSION}: bump it in src/ship-ride/index.ts and pin ${digest} for the new revision`,
   );
 });
+
+test('a ship on a sea lane with a schedule: her autopilot follows the lane (steerTrack), her telegraph the schedule, and her one state is the ride\'s', async () => {
+  const { seaLane, readSchedule, shipState } = await import('../dist/schedule.js');
+  const lane = seaLane({ waypoints: [[0, 0], [20000, 0]], width: 1000, lookahead: 300 });
+  const schedule = readSchedule(
+    {
+      format: 'margo-schedule',
+      version: 1,
+      reference: 'midship',
+      entries: [{ start: { time: 0, at: 0, speed: 5 } }, { name: 'slow', speed: { to: 2, at: 30, over: 20 } }, { intent: { group: 'hatch-1', open: true, at: 40 } }],
+    },
+    lane,
+  );
+  // 30 m off the lane, heading as its first leg (no heading given).
+  const make = (extra) => ride(calm(), { heading: undefined, speed: undefined, position: [0, 30], route: lane, ...extra });
+  const scheduled = await make({ schedule }),
+    held = await make({ speed: 5 });
+  const state = shipState(scheduled, { schedule });
+  const first = state.state(0);
+  assert.ok(Math.abs(first.frame.forward[0] - 1) < 1e-6, 'starts on the first leg\'s heading, toward +X');
+  const now = state.state(60),
+    pose = scheduled.pose(0),
+    status = scheduled.ships.status(0);
+  assert.deepEqual([...now.frame.position], [...pose.position], "the state is the ride's own pose");
+  // Steering for the lane: her autopilot orders the line-of-sight course back to it and she turns toward it.
+  assert.ok(status.track.crossTrack > 29, `30 m to port of the lane's line: ${status.track.crossTrack}`);
+  assert.ok(Math.abs(status.track.course + Math.atan(status.track.crossTrack / 300)) < 1e-9, "the course is steerTrack's");
+  assert.ok(status.rudder < 0 && status.heading < 0, `turning toward the lane: rudder ${status.rudder}, heading ${status.heading}`);
+  const u = scheduled.ships.status(0).u;
+  assert.ok(u < 4.9, `slowing as the schedule orders (held, she keeps 5.00): ${u} m/s`);
+  assert.equal(scheduled.ships.control(0).speed, schedule.speed(scheduled.filmTime - 1 / 60), 'the telegraph takes the speed of the last step');
+  assert.equal(scheduled.ships.status(0).track.leg, 0);
+  assert.ok(Math.abs(now.distance - pose.position[0]) < 1e-6, 'distance along the lane');
+  assert.equal(state.intent('hatch-1', 60).open, true);
+  assert.notEqual(rideBakeKey(scheduled, { frames: 10 }), rideBakeKey(held, { frames: 10 }));
+  await assert.rejects(make({ route: { waypoints: [[0, 0]] } }), /two or more finite waypoints/);
+});

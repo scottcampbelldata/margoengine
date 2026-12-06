@@ -145,6 +145,11 @@ export interface RideModelPart {
     readonly matrix?: ArrayLike<number>;
 }
 
+export interface RideSchedule {
+    speed(time: number): number;
+    key(): string;
+}
+
 export type RideSea = SeaSurface & {
     readonly waveCount: number;
     readonly stillDepth?: number;
@@ -154,8 +159,12 @@ export type RideSea = SeaSurface & {
 
 export interface RideShipOptions extends HullReadOptions {
     readonly model: RideModel;
-    readonly heading: number;
-    readonly speed: number;
+    readonly heading?: number;
+    readonly speed?: number;
+    readonly route?: ShipTrack | {
+        track(): ShipTrack;
+    };
+    readonly schedule?: RideSchedule;
     readonly position: readonly [number, number];
     readonly metacentricHeight?: number;
     readonly gyration?: {

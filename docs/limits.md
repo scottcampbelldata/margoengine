@@ -1569,6 +1569,19 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 - A `margo:collider` on an object whose mesh has no positions, or non-finite ones, fails with TypeError code
   `margo-tag`.
 
+## Vehicle routes and schedules (`@margoengine/physics/schedule`, 2026-12-06)
+
+- A speed change, stop or depart must start after the change before it ends: the reader refuses overlaps rather than
+  summing them (a raw `change`, as in a `margo-rail-schedule`, may still overlap).
+- `{ "passes": place }` inside `speed` and `depart` is solved at the constant speed after the last change; on an event
+  (`intent`, `action`, `damage`) it is searched within that entry's run only, by 32 samples a change and bisection.
+- `pathRoute` rounds each corner by an arc no longer than half the next leg, so a tight radius on short legs is reduced
+  silently to fit; its frame has no cant (a rail route keeps its track's cant).
+- `shipState` measures a ship's distance as her midship's nearest point on the route and her acceleration over her last
+  step; a laker's autopilot (ShipSolver's reference model) turns slowly, about 0.004 rad in the first 60 s for a 30 m
+  offset with a 300 m lookahead.
+- No flight path yet; it is built with the first aircraft (docs/vehicle-library.md).
+
 ## Scatter contact check (`@margoengine/scatter/contact-check`, 2026-12-05)
 
 - Every bound scatter is read back every checked frame (`readScatter`: one copy and map of its three ring buffers, 32

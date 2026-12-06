@@ -2611,6 +2611,10 @@
       "types": "./dist/physics/ship-ride.d.ts",
       "import": "./dist/physics/ship-ride.js"
     },
+    "./physics/schedule": {
+      "types": "./dist/physics/schedule.d.ts",
+      "import": "./dist/physics/schedule.js"
+    },
     "./physics/loads": {
       "types": "./dist/physics/loads.d.ts",
       "import": "./dist/physics/loads.js"

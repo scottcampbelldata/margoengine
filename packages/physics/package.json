@@ -403,6 +403,10 @@
       "types": "./dist/ship-ride/index.d.ts",
       "import": "./dist/ship-ride.js"
     },
+    "./schedule": {
+      "types": "./dist/schedule/index.d.ts",
+      "import": "./dist/schedule.js"
+    },
     "./loads": {
       "types": "./dist/loads/index.d.ts",
       "import": "./dist/loads.js"

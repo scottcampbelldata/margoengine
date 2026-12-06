@@ -17,6 +17,7 @@ import type { Hull, HullDeckSurface, HullParams } from '../seakeeping/hull-param
 import type { Deck } from '../seakeeping/deck.js';
 import { KVLCC2_L7, type ManoeuvringModel } from '../ship/mmg.js';
 import { ShipSolver } from '../ship/solver.js';
+import type { ShipTrack } from '../ship/autopilot.js';
 import { readHull, type HullOffsets, type HullReadOptions, type RideModel, type Vec3 } from './offsets.js';
 import {
   POSE_WORDS,
@@ -66,9 +67,21 @@ export interface RideShipOptions extends HullReadOptions {
    * (`@margoengine/sky/astro`: east +X, north -Z) 0 is south and 90 east, so a true compass heading h is 180 - h; passing
    * h itself mirrors the course and puts her starboard side where her port side should be.
    */
-  readonly heading: number;
-  /** Speed through the water, m/s, held by the propeller's revolutions. */
-  readonly speed: number;
+  readonly heading?: number;
+  /** Speed through the water, m/s, held by the propeller's revolutions (default the schedule's speed at the start). */
+  readonly speed?: number;
+  /**
+   * A route to follow (default none: the heading is held): a `ShipTrack` of waypoints, or a sea lane
+   * (`@margoengine/physics/schedule` `seaLane`), whose waypoints the autopilot follows by line-of-sight steering
+   * (`steerTrack`). Without a `heading` she starts on the first leg's heading.
+   */
+  readonly route?: ShipTrack | { track(): ShipTrack };
+  /**
+   * A schedule of speeds (default none: `speed` is held): each step the engine-room telegraph is set to its speed at that
+   * film time, so she gathers way, slows and stops as the schedule says, as fast as her own propeller and hull allow.
+   * A `@margoengine/physics/schedule` `Schedule` is one; `key()` keys the ride's bake.
+   */
+  readonly schedule?: RideSchedule;
   /** Midship's start on the water, world [x, z], m. */
   readonly position: readonly [number, number];
   /** Metacentric height GM, m (default 0.05 x beam). */
@@ -90,6 +103,12 @@ export interface RideShipOptions extends HullReadOptions {
   readonly list?: number | ((t: number) => number);
   /** More of the hull solver's per-hull settings (bilge keels, panels ...). */
   readonly hull?: Partial<Omit<Hull, 'row' | 'mesh'>>;
+}
+
+/** What a ShipRide reads of a schedule: the speed it orders at a film time and a key of what makes it. */
+export interface RideSchedule {
+  speed(time: number): number;
+  key(): string;
 }
 
 /** Settings of a {@link ShipRide}. */
@@ -156,6 +175,22 @@ const qmul = (p: Quat, r: Quat): Quat => [
   p[3] * r[3] - p[0] * r[0] - p[1] * r[1] - p[2] * r[2],
 ];
 /** The quaternion of a rotation matrix given by rows (Shepperd's method). */
+/** The track of a ship's `route` (a ShipTrack, or anything with `track()` such as a sea lane), or null. */
+function rideTrack(route: RideShipOptions['route']): ShipTrack | null {
+  if (route === undefined) return null;
+  const track = typeof (route as { track?: unknown }).track === 'function' ? (route as { track(): ShipTrack }).track() : (route as ShipTrack);
+  const w = track?.waypoints;
+  if (!Array.isArray(w) || w.length < 2 || !w.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)))
+    throw rideError('A ship route is a ShipTrack {waypoints: [[x, z], ...]} of two or more finite waypoints, or a sea lane.');
+  return track;
+}
+
+/** The compass heading, degrees (0 toward +Z, 90 toward +X), of a track's first leg. */
+function firstLegHeading(track: ShipTrack): number {
+  const [a, b] = track.waypoints as readonly (readonly [number, number])[];
+  return (Math.atan2(b![0] - a![0], b![1] - a![1]) * 180) / Math.PI;
+}
+
 function quatOfRows(r: readonly (readonly number[])[]): Quat {
   const m = (i: number, j: number) => r[i]![j]!;
   const trace = m(0, 0) + m(1, 1) + m(2, 2);
@@ -252,6 +287,11 @@ export function manoeuvringFor(particulars: {
 /** One ship as the ride holds it. */
 interface Riding {
   readonly options: RideShipOptions;
+  /** Her starting heading, degrees, and speed, m/s (given, or from the route's first leg and the schedule). */
+  readonly heading: number;
+  readonly speed: number;
+  /** The track her autopilot follows, or null to hold her heading. */
+  readonly track: ShipTrack | null;
   readonly offsets: HullOffsets;
   readonly body: PhysicsBody;
   readonly mass: number;
@@ -299,8 +339,13 @@ export class ShipRide {
     this.solverSea = shiftedSea(sea, this.start + this.seaOffset);
     const rho = sea.density;
     this.riding = ships.map((ship) => {
-      if (!(Number.isFinite(ship.heading) && Number.isFinite(ship.speed) && ship.speed >= 0))
-        throw rideError('A ship needs a finite heading in degrees and a speed of 0 m/s or more.');
+      const track = rideTrack(ship.route);
+      if (ship.schedule !== undefined && !(typeof ship.schedule.speed === 'function' && typeof ship.schedule.key === 'function'))
+        throw rideError('A ship schedule gives speed(t) and key(), as a Schedule from @margoengine/physics/schedule does.');
+      const heading = ship.heading ?? (track ? firstLegHeading(track) : NaN),
+        speed = ship.speed ?? (ship.schedule ? ship.schedule.speed(this.start) : NaN);
+      if (!(Number.isFinite(heading) && Number.isFinite(speed) && speed >= 0))
+        throw rideError('A ship needs a finite heading in degrees (or a route) and a speed of 0 m/s or more (or a schedule).');
       const offsets = readHull(ship.model, ship),
         hs = offsets.hydrostatics,
         L = offsets.length,
@@ -318,18 +363,21 @@ export class ShipRide {
       // A ship with a list at the start starts heeled to it, so the ride opens where she lies.
       const list0 = typeof ship.list === 'function' ? ship.list(this.start) : (ship.list ?? 0),
         heel = (list0 * DEG) / 2,
-        turn = qmul(headingRotation(ship.heading), [Math.sin(heel), 0, 0, Math.cos(heel)]),
+        turn = qmul(headingRotation(heading), [Math.sin(heel), 0, 0, Math.cos(heel)]),
         fwd = rotate(turn, [1, 0, 0]);
       const body = physics.addBody(null, {
         position: [ship.position[0], 0, ship.position[1]],
         rotation: turn,
-        linearVelocity: [fwd[0] * ship.speed, 0, fwd[2] * ship.speed],
+        linearVelocity: [fwd[0] * speed, 0, fwd[2] * speed],
         colliders: [],
       });
       body.setMassProperties({ mass, centerOfMass: centre, inertia: [mass * kr * kr, mass * ky * ky, mass * kp * kp] });
       const { forward, up, starboard } = offsets.axes;
       return {
         options: ship,
+        heading,
+        speed,
+        track,
         offsets,
         body,
         mass,
@@ -369,8 +417,11 @@ export class ShipRide {
     this.riding.forEach((r, i) => {
       const control = this.ships.control(i);
       // A ship stopped has her engine stopped and her rudder amidships; under way the autopilot holds her heading.
-      control.revolutions = r.options.speed > 0 ? this.ships.revolutionsFor(i, r.options.speed) : 0;
-      control.heading = r.options.speed > 0 ? (90 - r.options.heading) * DEG : null;
+      control.revolutions = r.speed > 0 ? this.ships.revolutionsFor(i, r.speed) : 0;
+      control.heading = r.speed > 0 && !r.track ? (90 - r.heading) * DEG : null;
+      // On a route her autopilot follows its waypoints (steerTrack); with a schedule the telegraph takes its speeds.
+      control.track = r.track;
+      if (r.options.schedule) control.speed = r.options.schedule.speed(this.start);
     });
     this.applyList(this.start);
   }
@@ -421,12 +472,23 @@ export class ShipRide {
     }
   }
 
+  private applySchedules(t: number): void {
+    this.riding.forEach((r, i) => {
+      const schedule = r.options.schedule;
+      if (!schedule) return;
+      const speed = schedule.speed(t);
+      if (!Number.isFinite(speed)) throw rideError(`Ship ${i}'s schedule gave a speed that is not finite at ${t} s.`);
+      this.ships.control(i).speed = speed;
+    });
+  }
+
   /** Steps the ride to film time `t` (s), on its 60 Hz grid: the last step at or before t. Never goes back. */
   advance(t: number): this {
     if (!Number.isFinite(t)) throw rideError('A ride advances to a finite film time.');
     const target = Math.floor((t - this.start) * 60 + 1e-9);
     while (this.steps < target) {
       this.applyList(this.start + this.steps / 60);
+      this.applySchedules(this.start + this.steps / 60);
       this.steps++;
       this.world.advance(this.steps);
     }
@@ -515,7 +577,7 @@ export class ShipRide {
       ),
       bakeKeyText(this.hullSolverOptions ?? {}, 'hullSolver'),
     ];
-    for (const r of this.riding)
+    for (const r of this.riding) {
       parts.push(
         r.offsets.b,
         r.offsets.x,
@@ -523,13 +585,17 @@ export class ShipRide {
         r.mass,
         r.centre,
         r.gm,
-        r.options.heading,
-        r.options.speed,
+        r.heading,
+        r.speed,
         r.options.position,
         bakeKeyText(r.options.gyration ?? {}, 'a ship gyration'),
         bakeKeyText(r.options.manoeuvring ?? null, 'a ship manoeuvring model'),
         bakeKeyText(r.options.hull ?? {}, 'a ship hull'),
       );
+      // A route and a schedule key only when given, so a ride without them keeps the key it always had.
+      if (r.track) parts.push(`route:${JSON.stringify(r.track)}`);
+      if (r.options.schedule) parts.push(`schedule:${r.options.schedule.key()}`);
+    }
     return parts;
   }
 

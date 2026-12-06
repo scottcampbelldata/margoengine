@@ -1,0 +1,80 @@
+// A ship's one state from her ride: where she is and how fast she goes come from the physics (`ShipRide`, ShipSolver's
+// MMG model on the sea), never from the schedule, which only orders her speeds and opens her intent groups. Picture,
+// sound, spray, riders and cameras read this one source, as AGENTS.md's "One source of truth" asks.
+import { vehicleState, type IntentState, type Schedule, type ScheduleEvent, type VehicleState, type VehicleStateSource } from './schedule.js';
+import type { Route } from './route.js';
+
+/** What {@link shipState} reads of a ride: a `ShipRide` from `@margoengine/physics/ship-ride` is one. */
+export interface ShipRideSource {
+  advance(time: number): unknown;
+  pose(index: number): { readonly position: ArrayLike<number>; readonly rotation: readonly [number, number, number, number] };
+  readonly ships: { status(index: number): { readonly u: number } };
+  readonly filmTime: number;
+  /** Throws for a ship the ride does not hold. */
+  body(index: number): unknown;
+}
+
+/** Settings of {@link shipState}. */
+export interface ShipStateOptions {
+  /** The ship's index in the ride (default 0). */
+  readonly index?: number;
+  /** Her schedule: its intents, actions, damage and events (default none: no events, every group closed). */
+  readonly schedule?: Schedule;
+  /** The route her distance is measured along (default the schedule's route; without either, distance is 0). */
+  readonly route?: Route;
+}
+
+/**
+ * Ship `index` of `ride` as a {@link VehicleStateSource}: `state(t)` advances the ride to film time t and reads her pose,
+ * her distance along the route (its point nearest her midship), her surge speed and its rate of change over the last
+ * step; intents and events are her schedule's. Times only go forward, as the ride's.
+ */
+export function shipState(ride: ShipRideSource, options: ShipStateOptions = {}): VehicleStateSource {
+  const index = options.index ?? 0,
+    schedule = options.schedule,
+    route = options.route ?? schedule?.route ?? null;
+  ride.body(index);
+  let lastTime = NaN,
+    lastSpeed = 0;
+  return {
+    state(time: number, out: VehicleState = vehicleState()): VehicleState {
+      if (!Number.isFinite(time)) throw new RangeError('Invalid ship state time; pass finite seconds');
+      ride.advance(time);
+      const pose = ride.pose(index),
+        status = ride.ships.status(index),
+        q = pose.rotation,
+        t = ride.filmTime;
+      // The body frame's axes (x bow, y up, z starboard) from its rotation.
+      const axis = (v: readonly number[], target: Float64Array) => {
+        const [x, y, z, w] = q,
+          tx = 2 * (y * v[2]! - z * v[1]!),
+          ty = 2 * (z * v[0]! - x * v[2]!),
+          tz = 2 * (x * v[1]! - y * v[0]!);
+        target[0] = v[0]! + w * tx + (y * tz - z * ty);
+        target[1] = v[1]! + w * ty + (z * tx - x * tz);
+        target[2] = v[2]! + w * tz + (x * ty - y * tx);
+      };
+      out.frame.position.set(Array.from(pose.position).slice(0, 3));
+      axis([1, 0, 0], out.frame.forward);
+      axis([0, 1, 0], out.frame.up);
+      axis([0, 0, 1], out.frame.right);
+      out.time = t;
+      out.speed = status.u;
+      out.acceleration = t > lastTime ? (status.u - lastSpeed) / (t - lastTime) : Number.isNaN(lastTime) ? 0 : out.acceleration;
+      if (t > lastTime || Number.isNaN(lastTime)) {
+        lastTime = t;
+        lastSpeed = status.u;
+      }
+      out.distance = route ? route.nearest(pose.position) : 0;
+      out.run = schedule ? (schedule.names[schedule.timetable.runs.indexOf(schedule.timetable.run(t))] ?? null) : null;
+      out.stopped = Math.abs(out.speed) < 1e-3;
+      return out;
+    },
+    intent(group: string, time: number): IntentState {
+      return schedule ? schedule.intent(group, time) : { open: false, since: -Infinity, changes: 0 };
+    },
+    events(from: number, to: number): ScheduleEvent[] {
+      return schedule ? schedule.events(from, to) : [];
+    },
+  };
+}
