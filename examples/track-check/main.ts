@@ -23,8 +23,8 @@ import { parseGLTFAsync } from '@margoengine/gltf/pbr';
 import { lodSwitch } from '@margoengine/gltf/scene';
 import { Physics } from '@margoengine/physics';
 import { railTrack } from '@margoengine/physics/rail';
-// Installs the scatter verifier every production frame needs (it checks the grass on the drawn ground).
-import '@margoengine/scatter/contact-check';
+// The scatter verifier every production frame needs: the grass must stand in the drawn ground (heightfieldTerrain).
+import { bindScatterContacts } from '@margoengine/scatter/contact-check';
 import { Sky } from '@margoengine/sky';
 import { TerrainColors } from '@margoengine/terrain';
 import { heightfieldTerrain } from '@margoengine/terrain/contact';
@@ -124,7 +124,7 @@ async function start() {
     grid.origin[0] + grid.size[0],
     grid.origin[1] + grid.size[1],
   ];
-  GrassScatter.attach(engine, {
+  const grass = GrassScatter.attach(engine, {
     area: [150, 150],
     follow: true,
     count: 90000,
@@ -144,6 +144,7 @@ async function start() {
     variation: { hue: 0.07, value: 0.3 },
     grass: { height: 0.42, width: 0.016, radius: 0.12, blades: 7, lean: 0.35, segments: [5, 3, 1] },
   });
+  bindScatterContacts(engine, grass);
 
   const track = buildTrack(route, {
     era,
