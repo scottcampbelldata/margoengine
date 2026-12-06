@@ -112,5 +112,44 @@ class GradeTests(unittest.TestCase):
             grade.grade_albedo(px[:-1], 96, 96, GRANITE, mask)
 
 
+class BakedLightTests(unittest.TestCase):
+    def test_light_that_follows_the_normal_is_removed_and_the_texture_kept(self):
+        rng = np.random.default_rng(3)
+        n = rng.normal(size=(4096, 3))
+        n /= np.linalg.norm(n, axis=1, keepdims=True)
+        albedo = 0.3 * rng.uniform(0.8, 1.2, 4096)  # the material's own grain
+        light = np.clip(0.35 + 0.65 * (n @ np.array([0.3, 0.4, 0.866])), 0, None) + 0.15  # a key light and fill, baked in
+        px = np.ones((4096, 4), dtype=np.float32)
+        px[:, :3] = grade.to_srgb((albedo * light)[:, None] * np.ones(3))
+        mask = np.ones(4096, dtype=bool)
+        mask[:64] = False  # gutter
+        px[:64, :3] = 0
+        out, strength = grade.remove_baked_light(px, n, mask)
+        lum = grade.to_linear(out[mask, :3]) @ grade.LUMA
+        before = grade.to_linear(px[mask, :3]) @ grade.LUMA
+        corr = lambda a: abs(np.corrcoef(a, n[mask] @ np.array([0.3, 0.4, 0.866]))[0, 1])  # noqa: E731
+        self.assertGreater(corr(before), 0.8)
+        self.assertLess(corr(lum), 0.15)
+        self.assertGreater(strength, 3)
+        # The grain survives: what is left is the albedo times one constant, up to the clamp at the dark side.
+        ratio = lum / albedo[mask]
+        self.assertLess(np.median(np.abs(ratio / np.median(ratio) - 1)), 0.08)
+        self.assertAlmostEqual(lum.mean() / before.mean(), 1, delta=0.15)
+        np.testing.assert_array_equal(out[:64], px[:64])
+
+    def test_an_evenly_lit_map_is_left_alone_and_bad_input_refused(self):
+        rng = np.random.default_rng(5)
+        n = rng.normal(size=(512, 3))
+        n /= np.linalg.norm(n, axis=1, keepdims=True)
+        px = np.full((512, 4), 0.5, dtype=np.float32)
+        out, strength = grade.remove_baked_light(px, n, np.ones(512, dtype=bool))
+        self.assertAlmostEqual(strength, 1, places=5)
+        np.testing.assert_allclose(out, px, atol=1e-5)
+        with self.assertRaisesRegex(ValueError, "one entry per texel"):
+            grade.remove_baked_light(px, n[:10], np.ones(512, dtype=bool))
+        with self.assertRaisesRegex(ValueError, "fewer than 9"):
+            grade.remove_baked_light(px, n, np.zeros(512, dtype=bool))
+
+
 if __name__ == "__main__":
     unittest.main()

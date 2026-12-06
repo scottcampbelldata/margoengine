@@ -119,6 +119,10 @@ using no film files (`tests/no-film-imports.test.js`).
    naming and contact intent, then run the asset rule, the contact audit and certification. Failures are rejected
    automatically with a report, so a person only sees what a script cannot judge. It checks each file's licence and
    writes its `THIRD-PARTY-NOTICES.md` entry.
+   Status: asset.json metadata (`meta`, `@margoengine/scenes/library`) and the export gate `tools/asset-gate.mjs`
+   (manifest, LOD names, asset rule, contact audit, `readRailSpec`, `--certify`) done; the add-on's library panels and
+   export through the gate, and the batch import cleanup (`tools/asset-import.mjs`, `cleanup.py`) done, with their
+   Blender run on the dev PC (`tools/blender-addon/tests/blender_library.py`); the whole-scene integration job next.
 3. The parametric rolling-stock generator (Scott, 2026-12-06: "let's build a generator and see how it goes but make it
    the best there is that we can build"): library assets built from a spec beside the existing
    `@margoengine/procedural/vehicles` `generateLocomotive` (coaches, sleepers, diners, cabooses, wagons by type; ship

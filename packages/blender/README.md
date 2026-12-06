@@ -364,6 +364,57 @@ for obj in bpy.context.scene.objects:
 `uv_coverage(triangles, width, height)` and `grade_albedo(pixels, width, height, target, mask, ...)` are the same
 steps on numpy arrays in Blender's pixel order (rows from v = 0 up), with no Blender needed.
 
+## Library assets: authoring, the export gate and the batch import cleanup
+
+A library asset (a vehicle, a place, a prop) is exported as its own folder: `<id>.glb`, `asset.json` (the manifest and
+its `meta`, `@margoengine/scenes/library` `parseAssetManifest`) and, for a rail vehicle, `rail-spec.json`
+(`@margoengine/physics/rail` `readRailSpec`). The add-on's **Margo** sidebar has two panels for it:
+
+- **Margo Library Asset** (the scene): id, kind, class, power, era, region, railway or owner, gauge, coupler, skins and
+  tags; the rail spec as a text block (`library.rail_spec_template(gauge, vehicles)` gives the skeleton: every value
+  carries its value, unit, kind, measured, geometry, typical or assumed, and its source or reasoning); the
+  imperfection seed (default a hash of the id, so no two assets share one), maintenance preset and service years; the
+  library folder and the Margo checkout (default `MARGO_REPO`).
+- **Margo Contact and Joint** (each mesh): the contact mode and its receiver (an object, a surface class or the
+  terrain), the contact faces' vertex group, a slide or hinge joint with its axis, range and guide, and a cloth
+  fabric. They are written as the `margo:` tags of FORMAT.md, "Contact intent"; the engine derives the points.
+
+**Export library asset** exports the glb with no animation or cameras (a library asset holds no keyframed motion or
+per-film values), writes `asset.json` and the spec into a staging folder, and runs the export gate,
+`node tools/asset-gate.mjs <folder> --certify` (FORMAT.md, "Library export gate"). Only a folder that passes moves to
+`<library folder>/<id>`; a refused one leaves nothing there but `<id>.gate-report.txt`, naming each failing check. A
+gate that cannot run (no checkout, no node, a timeout) refuses the export. Name levels of detail `<name>_lod0`,
+`<name>_lod1`, ... (the gate refuses other spellings). The pure Python of all this, `library.py`, runs without
+Blender (`tests/test_library.py`):
+
+```python
+import sys
+sys.path.insert(0, "tools/blender-addon")
+import library
+
+print(library.contact_tags({"mode": "attached", "target": "door_frame", "joint": "hinge", "axis": 1, "range": (0, 1.6)}))
+print(library.manifest("old-west-caboose", ["old-west-caboose.glb"], "caboose", era=(1870, 1900), gauge="standard",
+                       coupler="link-pin", spec="rail-spec.json", tags="old west, wooden")["meta"]["imperfection"])
+```
+
+**Batch import cleanup** turns a folder of downloads (Poly Haven, ambientCG, Smithsonian Open Access, Kenney,
+Quaternius; Tripo for props) into library assets as a dev-PC render-runner job, never by hand:
+`node tools/asset-import.mjs --in <downloads> --out <folder> [--notices <file>] [--triangles <n>]`. Each model needs a
+licence record (`<name>.licence.json` beside it, or one `licence.json` for its folder: `title`, `author`, `url`,
+`licence` CC0-1.0, CC-BY-4.0 or CC-BY-3.0, and optional `kind`, `tags`, `height` in metres, `forward` as `+z`, `-z`, `+x`
+or `-x` in the file's glTF axes, `bakedLight`, `generated`, `maintenance`); a model without one, under another
+licence, or generated with no real height is rejected before Blender. `cleanup.py` then runs in headless Blender
+(`tools/blender-run.mjs`, `MARGO_BLENDER`): one mesh, duplicate vertices merged, real scale, facing glTF +Z, origin at
+the bottom centre, a triangle budget (default 100,000), UVs where there are none, baked light divided out of the colour
+maps where the record says the source bakes it (`grade.remove_baked_light`: the light a normal explains, fitted as nine
+spherical harmonics), Principled materials with plausible metal and roughness and no stray emission, `<id>_lod1` and
+`<id>_lod2`, and contact intent (supported on the terrain). Every result goes through the export gate: passes land in
+`<out>/accepted/<id>` with a `NOTICE.md`, failures in `<out>/rejected/<id>` with their gate report, `<out>/report.md`
+gives every input's verdict and `<out>/notices.md` the THIRD-PARTY-NOTICES rows of what was accepted (`--notices`
+appends new rows to the library's own notices file). It fails closed: no input, Blender failing or an input left with
+no verdict exits 2. Limits: the facing and the size come from the record when a file's own are wrong (a script cannot
+tell a model's front); baked shadows, which no normal explains, stay in the map.
+
 ## Verification
 
 After `npm run build:packages`:

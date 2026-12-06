@@ -18,6 +18,7 @@ import bpy
 from bpy_extras.io_utils import ExportHelper
 from .exporter import export_scene
 from .live import LiveLink
+from . import library_ui
 
 
 class EXPORT_SCENE_OT_margo(bpy.types.Operator, ExportHelper):
@@ -142,9 +143,11 @@ def register():
     bpy.utils.register_class(MARGO_OT_live_link)
     bpy.utils.register_class(MARGO_PT_live_link)
     bpy.types.TOPBAR_MT_file_export.append(menu_export)
+    library_ui.register()
 
 
 def unregister():
+    library_ui.unregister()
     if "link" in links:
         links.pop("link").stop()
     bpy.utils.unregister_class(MARGO_PT_live_link)

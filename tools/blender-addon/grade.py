@@ -16,6 +16,10 @@ Sources:
   (low frequency) part of a product keeps its fine detail; ``flatten`` does that to the capture's uneven light.
 - J. Pineda, "A parallel algorithm for polygon rasterization", SIGGRAPH 1988, https://doi.org/10.1145/54852.378457:
   edge functions at sample centres, the coverage rule used here.
+- R. Ramamoorthi and P. Hanrahan, "An efficient representation for irradiance environment maps", SIGGRAPH 2001,
+  https://doi.org/10.1145/383259.383317, and R. Basri and D. W. Jacobs, "Lambertian reflectance and linear subspaces",
+  IEEE TPAMI 25(2), 218-233 (2003), https://doi.org/10.1109/TPAMI.2003.1177153: diffuse light as nine spherical
+  harmonics of the normal, which ``remove_baked_light`` fits and divides out.
 - IEC 61966-2-1:1999 (sRGB): the transfer function; ITU-R BT.709 luminance weights.
 
 Pixels use Blender's order: RGBA float rows from the bottom (v = 0) up, colour sRGB encoded. Only numpy is needed;
@@ -132,6 +136,46 @@ def grade_albedo(pixels, width, height, target, mask, desaturate=0.0, flatten=0.
     out = px.copy()
     out[mask, :3] = to_srgb(lin * scale)
     return out
+
+
+def sh9(normals):
+    """The nine real spherical harmonics of order 0 to 2 at unit ``normals`` (count, 3), without their constants (the
+    least-squares fit absorbs them): 1, y, z, x, xy, yz, 3z^2 - 1, xz, x^2 - y^2."""
+    n = np.asarray(normals, dtype=np.float64)
+    x, y, z = n[:, 0], n[:, 1], n[:, 2]
+    return np.stack([np.ones_like(x), y, z, x, x * y, y * z, 3 * z * z - 1, x * z, x * x - y * y], axis=1)
+
+
+def remove_baked_light(pixels, normals, mask, floor=0.25):
+    """Divides the lighting a generator or capture baked into a colour map back out of it.
+
+    Diffuse light on a surface is, to within a few percent, a function of its normal alone made of the spherical
+    harmonics up to order 2 (Ramamoorthi and Hanrahan 2001; Basri and Jacobs 2003), while a material's own albedo does
+    not follow the normal. So the covered texels' linear luminance is fitted by least squares to those nine functions of
+    each texel's normal, and each covered texel is divided by the fit over its mean: the shading the normal explains is
+    removed and the mean brightness and the texture's own detail are kept. The fit is held at ``floor`` times its mean
+    at least, so a texel the bake left black is not blown up. ``pixels`` is RGBA float in Blender's order (colour sRGB
+    encoded), ``normals`` the unit normal at each texel (a Cycles normal bake, decoded), ``mask`` the covered texels
+    (``uv_coverage``). Returns (new pixels, strength), strength the fitted light's brightest over its darkest covered
+    texel (1 when there was none to remove). Gutters are left as they are.
+    """
+    px = np.array(pixels, dtype=np.float32).reshape(-1, 4)
+    mask = np.asarray(mask, dtype=bool).ravel()
+    n = np.asarray(normals, dtype=np.float64).reshape(-1, 3)
+    if len(n) != len(px) or len(mask) != len(px):
+        raise ValueError("remove_baked_light: pixels, normals and mask must have one entry per texel")
+    if mask.sum() < 9:
+        raise ValueError("remove_baked_light: fewer than 9 covered texels, nothing to fit")
+    lin = to_linear(px[mask, :3])
+    basis = sh9(n[mask])
+    coef, *_ = np.linalg.lstsq(basis, lin @ LUMA, rcond=None)
+    light = basis @ coef
+    mean = light.mean()
+    if not mean > 0:
+        raise ValueError("remove_baked_light: the covered texels are black")
+    shade = np.maximum(light / mean, floor)
+    px[mask, :3] = to_srgb(lin / shade[:, None])
+    return px, float(shade.max() / shade.min())
 
 
 def covered_mean(pixels, mask):

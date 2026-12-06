@@ -1,0 +1,186 @@
+"""Run only in headless Blender on the dev PC (node tools/blender-run.mjs tools/blender-addon/tests/blender_library.py):
+the add-on's library export and the batch import cleanup, end to end through the engine's export gate.
+
+1. Library export: a floor (fixed) and a crate supported on it, intent set in the panel's properties, export through
+   the gate: the asset folder appears with its .glb, asset.json (metadata, seed) and certification, and the glb holds
+   the intent tags and nothing of the add-on's own settings. The crate lifted 5 cm off the floor is refused: no folder,
+   a report naming the contacts check.
+2. Batch cleanup (cleanup.py): a source file in centimetres, facing +X, too dense, with stray custom properties, an
+   emissive non-lamp material and a colour map with light baked in, comes out at its given height, facing +Z, on its
+   origin, under its triangle budget, with LODs, no stray properties or emission, the baked light divided out, contact
+   intent, and passes the gate.
+Temporary folders are deleted at the end. Exit code 1 on any failure (--python-exit-code 1).
+"""
+import importlib.util
+import json
+import math
+import os
+import shutil
+import struct
+import sys
+import tempfile
+from pathlib import Path
+
+import bpy
+import numpy as np
+
+addon = Path(__file__).parents[1]
+spec = importlib.util.spec_from_file_location("margo_export", addon / "__init__.py", submodule_search_locations=[str(addon)])
+module = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = module
+spec.loader.exec_module(module)
+module.register()
+from margo_export import library, library_ui, grade  # noqa: E402
+
+cspec = importlib.util.spec_from_file_location("margo_cleanup", addon / "cleanup.py")
+cleanup = importlib.util.module_from_spec(cspec)
+cspec.loader.exec_module(cleanup)
+
+repo, node = os.environ["MARGO_REPO"], os.environ["MARGO_NODE"]
+work = Path(tempfile.mkdtemp(prefix="margo-addon-test-"))
+
+
+def glb_json(path):
+    data = Path(path).read_bytes()
+    length = struct.unpack_from("<I", data, 12)[0]
+    return json.loads(data[20:20 + length])
+
+
+def library_scene(lift):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.mesh.primitive_plane_add(size=4)
+    floor = bpy.context.active_object
+    floor.name = "floor"
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.5 + lift))
+    crate = bpy.context.active_object
+    crate.name = "crate_lod0"
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    floor.margo_intent.mode = "fixed"
+    crate.margo_intent.mode = "supported"
+    crate.margo_intent.target = "floor"
+    p = bpy.context.scene.margo_asset
+    p.asset_id, p.kind, p.tags, p.era_from, p.era_to, p.maintenance = "test-crate", "prop", "crate, Wood", 1890, 1910, "poor"
+    return p
+
+
+def check_library_export():
+    lib = work / "library"
+    lib.mkdir()
+    library_scene(0)
+    passed, report, target = library_ui.export_library_asset(bpy.context, str(lib), repo, node)
+    assert passed, report
+    manifest = json.loads((Path(target) / "asset.json").read_text())
+    assert manifest["meta"]["tags"] == ["crate", "wood"] and manifest["meta"]["era"] == [1890, 1910], manifest
+    assert manifest["meta"]["imperfection"] == {"seed": library.default_seed("test-crate"), "maintenance": "poor"}, manifest
+    assert manifest["meta"]["certification"]["result"] == "pass", manifest
+    nodes = {n["name"]: n for n in glb_json(Path(target) / "test-crate.glb")["nodes"]}
+    assert nodes["crate_lod0"]["extras"]["margo:contactTarget"] == "floor", nodes["crate_lod0"]
+    for n in nodes.values():
+        assert "margo_intent" not in n.get("extras", {}), f"the add-on's settings leaked into the asset: {n}"
+    print("library export: PASS through the gate")
+
+    library_scene(0.05)
+    bpy.context.scene.margo_asset.asset_id = "test-crate-floating"
+    passed, report, target = library_ui.export_library_asset(bpy.context, str(lib), repo, node)
+    assert not passed and target is None and "contacts" in report, report
+    assert not (lib / "test-crate-floating").exists()
+    assert "FAIL" in (lib / "test-crate-floating.gate-report.txt").read_text()
+    print("library export: a floating crate is refused")
+
+
+def source_model(path):
+    """A 240 cm tall lamp post facing +X in centimetres, dense, with stray properties, emission and baked light."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=40, segments=128, ring_count=64, location=(0, 0, 200))
+    head = bpy.context.active_object
+    bpy.ops.mesh.primitive_cylinder_add(radius=8, depth=160, location=(0, 0, 80))
+    post = bpy.context.active_object
+    post["margo:uv1"] = 1
+    for o in (head, post):
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = head
+    bpy.ops.object.join()
+    obj = bpy.context.active_object
+    bpy.ops.object.shade_smooth()
+    # A constant grey albedo lit by a sun, baked into the colour map: what a generator hands over.
+    mat = bpy.data.materials.new("paint")
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf.inputs["Base Color"].default_value = (0.4, 0.4, 0.4, 1)
+    bsdf.inputs["Emission Strength"].default_value = 3
+    obj.data.materials.append(mat)
+    bpy.ops.object.light_add(type="SUN", rotation=(0.6, 0.3, 0))
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 16
+    image = bpy.data.images.new("baked", 256, 256)
+    tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
+    tex.image = image
+    mat.node_tree.nodes.active = tex
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT", "COLOR"}, margin=4)
+    mat.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    bsdf.inputs["Emission Strength"].default_value = 3
+    image.pack()
+    bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", export_extras=True, export_yup=True)
+    return path
+
+
+def covered_spread(path, name=None):
+    """The covered texels' linear luminance spread (deviation over mean) of the colour map of `name` in `path`."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=str(path))
+    obj = bpy.data.objects[name] if name else next(o for o in bpy.data.objects if o.type == "MESH")
+    node = cleanup.base_image(obj.data.materials[0])
+    w, h = node.image.size
+    obj.data.calc_loop_triangles()
+    uv = np.empty(len(obj.data.loops) * 2)
+    obj.data.uv_layers.active.data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 2)
+    mask = grade.uv_coverage([[uv[i] for i in t.loops] for t in obj.data.loop_triangles], w, h)
+    px = np.empty(w * h * 4, dtype=np.float32)
+    node.image.pixels.foreach_get(px)
+    lum = grade.to_linear(px.reshape(-1, 4)[mask, :3]) @ grade.LUMA
+    return lum.std() / lum.mean(), obj
+
+
+def check_cleanup():
+    src = work / "src"
+    src.mkdir()
+    staging = work / "staging"
+    staging.mkdir()
+    source = source_model(src / "lamp-post.glb")
+    before, _ = covered_spread(source)
+    item = {"file": str(source), "id": "lamp-post", "height": 2.4, "forward": "+x", "bakedLight": True, "triangles": 6000,
+            "source": {"title": "Lamp post", "author": "Margo tests", "url": "https://margoengine.com", "licence": "CC0-1.0"}}
+    cleanup.clean(item, str(staging))
+    out = staging / "lamp-post"
+    log = json.loads((out / "cleanup.json").read_text())
+    assert log["levels"] == ["lamp-post_lod0", "lamp-post_lod1", "lamp-post_lod2"], log
+    doc = glb_json(out / "lamp-post.glb")
+    names = {n["name"]: n for n in doc["nodes"]}
+    tags = names["lamp-post_lod0"]["extras"]
+    assert tags["margo:contact"] == "supported" and tags["margo:contactTargetModel"] == "terrain", tags
+    assert all("margo:uv1" not in n.get("extras", {}) for n in doc["nodes"]), "a stray property survived"
+    assert all(not m.get("emissiveFactor") or max(m["emissiveFactor"]) == 0 for m in doc.get("materials", [])), doc["materials"]
+    spread, obj = covered_spread(out / "lamp-post.glb", "lamp-post_lod0")
+    dims = obj.dimensions
+    assert abs(dims.z - 2.4) < 0.01, f"height {dims.z}"
+    co = np.array([v.co for v in obj.data.vertices])
+    assert abs(co[:, 2].min()) < 1e-4 and abs(co[:, 0].mean()) < 0.05 and abs(co[:, 1].mean()) < 0.05, "origin not at the bottom centre"
+    assert sum(len(p.vertices) - 2 for p in obj.data.polygons) <= 6000
+    assert any("baked light removed" in s for s in log["steps"]), log["steps"]
+    assert spread < 0.5 * before, f"the baked light was not removed: covered luminance spread {before:.3f} before, {spread:.3f} after"
+    print(f"cleanup: {len(log['steps'])} steps, covered luminance spread {before:.3f} before, {spread:.3f} after")
+    passed, report = library.run_gate(repo, str(out), node)
+    assert passed, report
+    print("cleanup: the cleaned asset passes the gate")
+
+
+try:
+    check_library_export()
+    check_cleanup()
+    print("blender_library: all passed")
+finally:
+    shutil.rmtree(work, ignore_errors=True)

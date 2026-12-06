@@ -42,7 +42,7 @@ Film code only places assets and names actions. It never adds collision, thresho
 
 ## 4. The Margo Blender add-on is the only export route
 
-Assets are exported through the Margo Blender add-on (`tools/blender-addon`). It is where the artist sets intent, and its export runs the engine's own contact check (`tools/shot/contact-audit.mjs`) on a preview placement as a fail-closed gate. An asset that misses, or a check that cannot run, never leaves Blender. Private tagging scripts per asset are not used.
+Assets are exported through the Margo Blender add-on (`tools/blender-addon`). It is where the artist sets the asset's metadata, intent and joints (the **Margo Library Asset** and **Margo Contact and Joint** panels), and its **Export library asset** runs the engine's export gate (`tools/asset-gate.mjs`: the manifest and metadata, LOD names, the asset rule, the contact audit at every LOD state and, for a rail vehicle, `readRailSpec`) and certifies what passes. An asset that misses, or a check that cannot run, never reaches the library. Downloaded assets go through the batch import cleanup (`tools/asset-import.mjs`) and the same gate. Private tagging scripts per asset are not used (`@margoengine/blender` README, "Library assets").
 
 ## 5. Rules learned the hard way
 
