@@ -43,6 +43,7 @@ import {
   FAULD_BLASTS,
   FAULD_STRATA,
   fauldDig,
+  fauldFelledPoses,
   fauldGypsum,
   fauldSlumps,
   fauldTreeFate,
@@ -102,6 +103,12 @@ export type FauldSky = 'dawn' | 'lowSun' | 'overcast' | 'grey' | 'dusk' | 'night
 /** Settings shared by both places. */
 export interface FauldWorldSettings {
   readonly era?: FauldEra;
+  /**
+   * The felled trees of 1944: `'baked'` lie as the scene's baked poses (`FAULD_FELLED`, made by
+   * tools/shot/fauld-felled.mjs), any it lacks dropped through the physics at load; `'settle'` drops every one through
+   * the physics at load (about 12 minutes), for the bake. Default `'baked'`.
+   */
+  readonly felled?: 'baked' | 'settle';
   readonly sky?: FauldSky;
   /** Local solar time, hours. Default by `sky`. */
   readonly hour?: number;
@@ -816,7 +823,7 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
           { rootPlateSize } = await import('@margoengine/biomes/view'),
           pits = new Map<string, { center: [number, number]; start: number; radius: number; depth: number }>(),
           pending: { center: [number, number]; start: number; radius: number; depth: number }[] = [];
-        view.setBlastFate(
+        await view.setBlastFate(
           (x, z, species, scale) => {
             const got = fate(x, z, species, scale),
               key = `${x.toFixed(2)},${z.toFixed(2)}`;
@@ -833,7 +840,19 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
             }
             return got;
           },
-          { soil: 'waterlogged' },
+          {
+            soil: 'waterlogged',
+            // Every felled tree within the ground load's grid drops through the physics onto the ground as it stood
+            // and the trees beside it (they fall within seconds; the ejecta lands on them after, and its blanket buries
+            // them by its depth), and is drawn where it came to rest (baked once, so a shot seeks to it exactly).
+            settle: {
+              bounds: [-1500, -1500, 1500, 1500],
+              height: base,
+              ...(settings.felled === 'settle'
+                ? {}
+                : { baked: fauldFelledPoses((await import('./fauld-felled-data.js')).FAULD_FELLED) }),
+            },
+          },
         );
       }
       disposers.push(() => view.setBlastFate());

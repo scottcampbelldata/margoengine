@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25742669,
+  "total": 25837421,
   "history": [
     {
       "date": "2026-10-24",
@@ -17821,6 +17821,12 @@
       "commit": "HEAD",
       "reason": "physics/explosive 45,885 to 46,063 B gzip budget: the measured sharp-edged orifice coefficient (orificeCoefficient, NACA TN 1947) and the jet Reynolds number it is read at, in the vent flow every room's fill uses (this Mac, rebased tree). Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-12-05",
+      "commit": "this commit",
+      "reason": "Felled trees, strata, spoil and furrow work (measured on a Mac after a full build:packages): @margoengine/scenes/fauld-blast ceiling 20,877 B to 47,450 B (measured 46,067 B); @margoengine/scenes/fauld-countryside ceiling 13,800 B to 40,448 B (measured 39,269 B); @margoengine/scenes/fauld-crater ceiling 13,717 B to 40,357 B (measured 39,181 B); @margoengine/biomes/view ceiling 19,225 B to 24,161 B (measured 23,457 B); @margoengine/biomes/felled new to 3,838 B (measured 3,582 B); @margoengine/biomes/objects ceiling 8,675 B to 11,363 B (measured 11,032 B); @margoengine/physics/explosive ceiling 41,873 B to 43,191 B (measured 41,933 B); @margoengine/procedural ceiling 20,280 B to 21,143 B (measured 20,527 B); @margoengine/vfx/debris ceiling 3,857 B to 4,891 B (measured 4,635 B); @margoengine/terrain/ground-change ceiling 17,759 B to 21,182 B (measured 20,565 B); @margoengine/terrain/furrows ceiling 2,855 B to 3,513 B (measured 3,257 B); @margoengine/terrain/ground-change-settings ceiling 2,159 B to 2,482 B (measured 2,226 B). Why: the three Fauld places load the baked poses of the 1,122 trees the blast fells (fauld-felled-data, 24 kB gzip as cm offsets and int16 turns, halved from float32; it loads lazily with the 1944 places, and settling them at load instead takes about 12 minutes); biomes/view lazily loads @margoengine/biomes/felled (settleFelled, 3.6 kB) for its settle; biomes/objects draws posed felled trees as instances with their root plates; terrain/ground-change draws dipping, wandering and nodular beds and keeps the cut to 2 mm; the rest are the furrows' anisotropic fade, the spoil clods' blending, repose and clear radius, the stump and root plate meshes and the ground load's wind words. A split would put each in an entry of its own that the same callers load at once, saving nothing. Core and stage unchanged.",
+      "grew": 98942
     }
   ],
   "items": {
@@ -17915,6 +17921,7 @@
     "@margoengine/biomes/erosion-wasm": 2649,
     "@margoengine/biomes/far": 4587,
     "@margoengine/biomes/farmland": 5853,
+    "@margoengine/biomes/felled": 3838,
     "@margoengine/biomes/forest": 10690,
     "@margoengine/biomes/fuel": 3860,
     "@margoengine/biomes/gpu": 21566,
@@ -17925,7 +17932,7 @@
     "@margoengine/biomes/koppen": 1231,
     "@margoengine/biomes/landscape": 870,
     "@margoengine/biomes/multinoise": 3748,
-    "@margoengine/biomes/objects": 8675,
+    "@margoengine/biomes/objects": 11363,
     "@margoengine/biomes/placement": 13635,
     "@margoengine/biomes/presets": 3392,
     "@margoengine/biomes/region": 4672,
@@ -17939,7 +17946,7 @@
     "@margoengine/biomes/toolkit": 3176,
     "@margoengine/biomes/treeline": 4663,
     "@margoengine/biomes/valley": 5060,
-    "@margoengine/biomes/view": 19225,
+    "@margoengine/biomes/view": 24161,
     "@margoengine/biomes/workers": 3188,
     "@margoengine/biomes/zones": 3875,
     "@margoengine/blender": 4905,
@@ -18593,6 +18600,7 @@
     "@margoengine/math/quaternion": 1886,
     "@margoengine/math/random": 1200,
     "@margoengine/math/ray": 2468,
+    "@margoengine/math/registry": 672,
     "@margoengine/math/sh": 1614,
     "@margoengine/math/sphere": 2260,
     "@margoengine/math/spherical": 540,
@@ -18726,7 +18734,7 @@
     "@margoengine/physics/earth": 4650,
     "@margoengine/physics/entry": 14608,
     "@margoengine/physics/explosions": 37888,
-    "@margoengine/physics/explosive": 46063,
+    "@margoengine/physics/explosive": 43191,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,
@@ -18890,7 +18898,7 @@
     "@margoengine/post/stylize": 7937,
     "@margoengine/post/trail": 3766,
     "@margoengine/post/upscale": 5366,
-    "@margoengine/procedural": 20280,
+    "@margoengine/procedural": 21143,
     "@margoengine/procedural/broadleaf-settings": 2019,
     "@margoengine/procedural/broadleaf-species": 1564,
     "@margoengine/procedural/broadleaves": 21663,
@@ -19076,9 +19084,9 @@
     "@margoengine/scene/tags": 2932,
     "@margoengine/scenes": 4642,
     "@margoengine/scenes/dune-coast": 7618,
-    "@margoengine/scenes/fauld-blast": 20877,
-    "@margoengine/scenes/fauld-countryside": 13800,
-    "@margoengine/scenes/fauld-crater": 13717,
+    "@margoengine/scenes/fauld-blast": 47450,
+    "@margoengine/scenes/fauld-countryside": 40448,
+    "@margoengine/scenes/fauld-crater": 40357,
     "@margoengine/scenes/fauld-tunnels": 14896,
     "@margoengine/scenes/library": 5040,
     "@margoengine/scenes/look-family": 1100,
@@ -19334,9 +19342,9 @@
     "@margoengine/terrain/dunes": 2250,
     "@margoengine/terrain/elevation": 3719,
     "@margoengine/terrain/far": 3798,
-    "@margoengine/terrain/furrows": 2855,
-    "@margoengine/terrain/ground-change": 17759,
-    "@margoengine/terrain/ground-change-settings": 2159,
+    "@margoengine/terrain/furrows": 3513,
+    "@margoengine/terrain/ground-change": 21182,
+    "@margoengine/terrain/ground-change-settings": 2482,
     "@margoengine/terrain/ground-contact": 3564,
     "@margoengine/terrain/ground-contact-settings": 1438,
     "@margoengine/terrain/height-grid": 4088,
@@ -19458,7 +19466,7 @@
     "@margoengine/vfx/blown-sand": 11393,
     "@margoengine/vfx/clouds": 9804,
     "@margoengine/vfx/curves": 1816,
-    "@margoengine/vfx/debris": 3857,
+    "@margoengine/vfx/debris": 4891,
     "@margoengine/vfx/depth-collide": 2195,
     "@margoengine/vfx/detail": 1710,
     "@margoengine/vfx/dust-current": 1276,
@@ -19934,7 +19942,6 @@
     "margoengine": 308,
     "margoengine/game": 946,
     "margoengine/viz": 800,
-    "margoengine/web": 577,
-    "@margoengine/math/registry": 672
+    "margoengine/web": 577
   }
 }

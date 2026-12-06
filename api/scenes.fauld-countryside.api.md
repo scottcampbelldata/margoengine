@@ -182,6 +182,7 @@ interface FauldWorld extends Disposable {
 
 interface FauldWorldSettings {
     readonly era?: FauldEra;
+    readonly felled?: 'baked' | 'settle';
     readonly sky?: FauldSky;
     readonly hour?: number;
     readonly focus?: readonly [number, number];

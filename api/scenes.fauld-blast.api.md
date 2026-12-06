@@ -444,6 +444,15 @@ export function fauldExplosion({ height, blasts, pieces, wind, dust }: {
     readonly dust?: boolean | 'sand' | 'fines';
 }): Promise<FauldExplosionFlow>;
 
+export function fauldFelledPoses(data: {
+    readonly keys: string;
+    readonly poses: string;
+}): {
+    key: string;
+    position: [number, number, number];
+    rotation: [number, number, number, number];
+}[];
+
 export function fauldFireStep<F extends FauldFireLike, O extends {
     flameLength: number;
     position: Vec3;
@@ -486,6 +495,12 @@ export function fauldTreeFate(height: (x: number, z: number) => number, grid?: {
     fate: 'standing' | 'broken' | 'uprooted';
     toward: number;
     dbh: number;
+    settle?: {
+        height: number;
+        dbh: number;
+        mor: number;
+        impulse: number;
+    };
 }>;
 
 // Not exported from this entry, but used by the exports above:
@@ -531,6 +546,7 @@ interface FauldWorld extends Disposable {
 
 interface FauldWorldSettings {
     readonly era?: FauldEra;
+    readonly felled?: 'baked' | 'settle';
     readonly sky?: FauldSky;
     readonly hour?: number;
     readonly focus?: readonly [number, number];

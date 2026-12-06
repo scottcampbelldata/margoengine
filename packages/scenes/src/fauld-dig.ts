@@ -205,12 +205,18 @@ export async function fauldTreeFate(
     z: number,
     species: string,
     scale: number,
-  ) => { fate: 'standing' | 'broken' | 'uprooted'; toward: number; dbh: number }
+  ) => {
+    fate: 'standing' | 'broken' | 'uprooted';
+    toward: number;
+    dbh: number;
+    settle?: { height: number; dbh: number; mor: number; impulse: number };
+  }
 > {
-  const [load, { BLAST_TREES, blastFate }, { GROUND_LOAD_WORDS }] = await Promise.all([
+  const [load, { BLAST_TREES, blastFate, criticalBlast }, { GROUND_LOAD_WORDS }, { excessImpulse }] = await Promise.all([
       fauldGroundLoad(height, grid),
       import('@margoengine/biomes/view'),
       import('@margoengine/physics/explosive'),
+      import('@margoengine/biomes/felled'),
     ]),
     { origin, cell, columns, rows } = grid,
     // Word w of the field at (x, z), bilinear between cell centres, 0 off the grid.
@@ -231,13 +237,58 @@ export async function fauldTreeFate(
     const id = species.slice(species.lastIndexOf('/') + 1),
       tree = /(^|-)oak$/.test(id) ? BLAST_TREES.oak : /(^|-)ash$/.test(id) ? BLAST_TREES.ash : undefined;
     // It falls the way the strongest wave's wind blew there, away from its charge (the field's words 5 and 6).
+    const fate = blastFate(tree, at(x, z, 1), scale);
     return {
-      fate: blastFate(tree, at(x, z, 1), scale),
+      fate,
       toward: Math.atan2(at(x, z, 6), at(x, z, 5)),
       // The tree's stem diameter, m (its species' reference at its scale; 0 for a species with no data).
       dbh: tree ? tree.dbh * scale : 0,
+      // A felled tree's fall through the physics: its size at its scale, its wood, and the drag it did not resist.
+      ...(tree && fate !== 'standing'
+        ? {
+            settle: {
+              height: tree.height * scale,
+              dbh: tree.dbh * scale,
+              mor: tree.mor,
+              impulse: excessImpulse(at(x, z, 2), at(x, z, 1), criticalBlast(tree, scale).pressure),
+            },
+          }
+        : {}),
     };
   };
+}
+
+/**
+ * Bytes a baked felled tree takes (`FAULD_FELLED`, little endian): its foot's offset from where it stood along x and z
+ * (int16 cm, to 327 m), its height (uint16 cm, to 655 m), and its turn (four int16 over 32,767).
+ */
+export const FELLED_RECORD = 14;
+
+/**
+ * The baked felled trees (`FAULD_FELLED`, tools/shot/fauld-felled.mjs) as `BiomeView.setBlastFate`'s `settle.baked`: each
+ * record's key and its stem foot and turn.
+ */
+export function fauldFelledPoses(data: { readonly keys: string; readonly poses: string }): {
+  key: string;
+  position: [number, number, number];
+  rotation: [number, number, number, number];
+}[] {
+  if (!data.keys) return [];
+  const keys = data.keys.split(';'),
+    bytes = Uint8Array.from(atob(data.poses), (c) => c.charCodeAt(0)),
+    view = new DataView(bytes.buffer);
+  if (bytes.length !== keys.length * FELLED_RECORD)
+    throw new RangeError(`FAULD_FELLED: ${FELLED_RECORD} bytes a key; bake it again.`);
+  return keys.map((key, i) => {
+    const o = i * FELLED_RECORD,
+      [x, z] = key.split(',').map(Number) as [number, number];
+    return {
+      key,
+      // The foot: its offset from where it stood and its height, cm.
+      position: [x + view.getInt16(o, true) / 100, view.getUint16(o + 4, true) / 100, z + view.getInt16(o + 2, true) / 100],
+      rotation: [0, 1, 2, 3].map((k) => view.getInt16(o + 6 + 2 * k, true) / 32767) as [number, number, number, number],
+    };
+  });
 }
 
 /**

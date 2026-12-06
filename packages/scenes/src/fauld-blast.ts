@@ -59,6 +59,7 @@ export {
   type FauldDig,
   type FauldDigOptions,
   fauldDig,
+  fauldFelledPoses,
   fauldGroundLoad,
   fauldGypsum,
   fauldSlumps,

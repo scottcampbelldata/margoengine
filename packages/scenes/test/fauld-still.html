@@ -36,7 +36,7 @@ engine.gpu.addEventListener('uncapturederror',e=>errors.push(e.error.message));
 const focus=(query.get('focus')??'0,0').split(',').map(Number);
 const since=performance.now();
 const place=query.get('place'),blastAt=Number(query.get('blast')??0);
-const common={era:query.get('era')??undefined,sky:query.get('sky')??undefined,focus,radius:Number(query.get('radius')??1200),lens:{stop:Number(query.get('stop')??8),focusDistance:Number(query.get('focusDistance')??1000)}};
+const common={felled:q.get('felled')??undefined,era:query.get('era')??undefined,sky:query.get('sky')??undefined,focus,radius:Number(query.get('radius')??1200),lens:{stop:Number(query.get('stop')??8),focusDistance:Number(query.get('focusDistance')??1000)}};
 const scene=place==='blast'?await blastScene(engine,{...common,time:blastAt+t,mud:query.get('mud')==='1',clock:false}):await (place==='crater'?crater:countryside)(engine,common);
 const built=performance.now()-since;
 // The shot tool's apply hook: the explosion at the film second blast + the shot's own time.

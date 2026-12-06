@@ -601,7 +601,11 @@ bilinear between 25 m cells over 3 km, through `blastFate` of `@margoengine/biom
 and laying its stem down, ash is uprooted or snapped, whichever comes first, and every other species stands. Each
 felled tree falls `toward` the way the strongest wave's wind blew over it, away from its charge. An uprooted tree tore its
 root plate out of the wet clay (`rootPlateSize`, waterlogged), and the 1944 places sink a pit of the plate's size where
-it stood. The result goes to the view's
+it stood. Every felled tree within the ground load's grid lies where it came to rest through the physics
+(`settleFelled` of `@margoengine/biomes/felled`): baked once by `node tools/shot/fauld-felled.mjs` into
+`FAULD_FELLED` (1,122 trees, about 12 minutes), so the places load them as they lie and a shot seeks to them exactly.
+`felled: 'settle'` in the settings drops them all at load instead, as the bake does. `fauldFelledPoses(FAULD_FELLED)`
+decodes the bake. The result goes to the view's
 `setBlastFate`. On flat ground, oak breaks to about 720 m west of the first release and ash is uprooted to about
 1,330 m. The peak pressure is taken as steady, so these reaches are an upper bound (docs/limits.md):
 
