@@ -152,3 +152,77 @@ An object rooted in the ground (a boulder with its base buried, a footing) is `m
 A wheelset rolls on a surface class instead of a named receiver: `margo:collider = mesh`, `margo:contact = rolling`, `margo:contactSurface = rail` (receivers carry `margo:surface = rail`), `margo:contactTargetModel` naming the model with the rails, `margo:treads` as groups of four (a tread circle's centre in mesh-local glTF coordinates and its rolling radius in metres) and `margo:axle`, the mesh-local unit axle direction (default `[1, 0, 0]`). Each frame the point of each tread circle straight down must lie on the drawn tread at that radius and on a drawn rail.
 
 Geometry and coordinate conventions follow [glTF 2.0](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html). Mesh collider references follow the [KHR physics proposal](https://github.com/KhronosGroup/glTF/pull/2424). The contact declarations are Margo metadata in glTF extras.
+
+## Contact intent (`margo:contact` without points)
+
+An asset declares what each part does physically, never where its contact points are: the points depend on the pose,
+the ground and the level of detail the asset is placed with, so they are derived by the engine at load or placement and
+checked every frame. A part keeps the same intent in every video it appears in. Files that still carry
+`margo:contactPoints` keep loading exactly as before (above) until they are rebuilt; the converter in the Blender add-on
+turns them into intent.
+
+### Per-node intent
+
+| Blender custom property | glTF (`node.extras.margo.contact`) | Meaning |
+| --- | --- | --- |
+| `margo:contact` | `mode` | `fixed` (the scene's one world anchor), `supported` (bears down on its receiver), `attached` (held against its receiver's faces), `embedded` (rooted in the terrain), `rolling` (wheel treads on a surface class), `dynamic` (simulated, unchanged). |
+| `margo:contactTarget` | `target.name` | The receiver: the unique name of a mesh object in the same model, or in the model `margo:contactTargetModel` names. |
+| `margo:contactTargetModel` | `target.model` | Another loaded model's contact name (`margo:contactModel`), or `terrain` for the drawn terrain. |
+| `margo:contactTargetSurface` | `target.surface` | A receiver by tag instead of by name: any drawn mesh whose `margo:surface` is this class (`floor`, `deck`, `rail`). With `margo:contactTargetModel`, only that model's meshes. |
+| `margo:contactFaces` | the `_MARGO_CONTACT` vertex attribute | Optional. The name of a Blender vertex group (or a boolean face attribute) holding the faces allowed to bear. The exporter writes it as the application-specific vertex attribute `_MARGO_CONTACT` (1 inside, 0 outside; glTF 2.0, section 3.7.2.1: application-specific attribute names start with an underscore). Without it every vertex may bear. |
+| `margo:joint` | `travel.type` | Moving parts only: `slide` or `hinge`. |
+| `margo:jointAxis` | `travel.axis` | `0`, `1` or `2`: the part's local X, Y or Z (glTF axes), the axis it slides along or turns about. |
+| `margo:jointRange` | `travel.min`, `travel.max` | The declared travel: metres for `slide`, radians for `hinge`, about the rest pose. |
+| `margo:jointGuide` | `travel.guide` | The receiver the part must keep its contact with over the whole travel (its guide or rail); defaults to the receiver. |
+
+Exactly one of `margo:contactTarget`, `margo:contactTargetSurface` or `margo:contactTargetModel = terrain` names a
+`supported` or `attached` receiver; `embedded` always bears on the terrain; `fixed` names none; `rolling` keeps
+`margo:contactSurface`, `margo:treads` and `margo:axle` as above. A node with intent still needs `margo:collider = mesh`
+(an own-mesh KHR_physics_rigid_bodies collider, a fixed or animation-driven kinematic body).
+
+### Alignment with the glTF physics extensions
+
+- **Bodies and colliders**: KHR_physics_rigid_bodies (`motion`, `collider.geometry.mesh`, `physicsMaterials`) is
+  written as before; intent never replaces it. A part's own mesh is its collider (its drawn triangles are what bears).
+  KHR_implicit_shapes primitives (box, sphere, capsule, cylinder) remain valid simulation colliders but never stand in
+  for drawn contact: contact is proven on the drawn surface.
+- **Travel**: `travel` uses the vocabulary of the KHR_physics_rigid_bodies joint limits and OMI_physics_joint: one axis
+  index 0 to 2 in the part's frame, a linear or an angular axis, and a `min`/`max` pair in metres or radians. It is not
+  written as a KHR or OMI joint because those make a solver constraint between dynamic bodies (OMI_physics_joint: a joint
+  needs at least one dynamic body), while a Margo moving part is animation-driven and the travel is what the engine
+  verifies the contact over. An exporter that also wants a simulated joint writes the KHR joint alongside, with the same
+  axis and limits.
+- **Instances**: an `EXT_mesh_gpu_instancing` node's intent applies to every row; each row's points are derived at that
+  row's own pose. `extras.margo.contact.instances[i].target` overrides the receiver of row `i` (a fitting row on its own
+  sleeper); nothing else varies per row.
+- **Levels of detail**: intent is declared once, on `<name>_lod0` (or on the group's parent empty), and every member
+  `<name>_lodN` inherits it; a tag on any other member is refused. The engine derives each member's points from that
+  member's own geometry at the same pose, and the drawn member is the one checked (as for MSFT_lod, one node drawn at a
+  time).
+
+### What the engine derives (at load or placement, again whenever the pose, terrain or drawn LOD changes)
+
+- `supported`: from the candidate vertices (the contact face set, else all), the ground line: those whose cast straight
+  down (gravity) meets the receiver within 1 mm (2 mm inside the 2 mm behind to 3 mm ahead witness window), on receiver
+  faces no steeper than 60 degrees. A placed object is first seated onto its receiver along gravity (the same grounding
+  scatter uses), then sampled.
+- `attached`: the candidate vertices lying on the receiver's faces (within 0.01 mm, inside the triangle), each cast into
+  the face it lies on.
+- `embedded`: the ground-line vertices at which the drawn terrain stands 2 mm to 498 mm above (2 mm inside the 0 to 0.5 m
+  band), cast straight down.
+- Moving parts: the travel is swept (both ends and evenly between, no step longer than 1 cm or 1 degree), and only the
+  candidates that hold at every step are kept: the edges that stay in their guide.
+- At most `margo:contactCount` points (default 8), spread over the contact by farthest-point sampling.
+- Fail closed: a part whose intent yields no point, names no drawn receiver, or loses its contact anywhere over its travel
+  stops the load or placement with an error naming the part, its mode, its receiver and the reason (gap, slope, no face).
+  Nothing falls back to unchecked drawing.
+
+Sources: Khronos, [KHR_physics_rigid_bodies](https://github.com/KhronosGroup/glTF/pull/2424) and the
+[glTF_Physics joint-axis discussion](https://github.com/eoineoineoin/glTF_Physics/issues/15); OMI Group,
+[OMI_physics_joint](https://omigroup.github.io/gltf-extensions/OMI_physics_joint) and OMI_physics_body
+(https://github.com/omigroup/gltf-extensions); Khronos, KHR_implicit_shapes (in the glTF_Physics repository);
+[EXT_mesh_gpu_instancing](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Vendor/EXT_mesh_gpu_instancing);
+[MSFT_lod](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Vendor/MSFT_lod);
+[glTF 2.0, 3.7.2.1 Meshes: attributes](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#meshes-overview);
+Eldar et al., "The farthest point strategy for progressive image sampling", IEEE TIP 6(9), 1997,
+https://doi.org/10.1109/83.623193.
