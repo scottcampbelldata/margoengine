@@ -214,3 +214,43 @@ test('refineForWear refuses a non-finite position instead of halving forever', (
   positions[4] = Infinity;
   assert.throws(() => refineForWear({ ...g, positions }, 0.1), /not finite/);
 });
+
+// Review V4 (from-dev 2026-12-06): the identical-pair check compared only assets of equal vertex totals, so a copied
+// wear with one more piece (other lettering, an extra patch) passed.
+test('the gate refuses an identical pair whose vertex totals differ by one piece', () => {
+  const extra = Float32Array.from({ length: 4 * 40 }, (_, i) => (i % 4 === 1 ? 0.3 : 0.05));
+  const more = [...good.map((m) => Float32Array.from(m)), extra];
+  const found = wearFindings([
+    { id: 'a', record: record(good), masks: good },
+    { id: 'b', record: record(more), masks: more },
+  ]);
+  assert.deepEqual(
+    found.map((f) => f.code),
+    ['wear-identical'],
+  );
+});
+
+// Review V6 (from-dev 2026-12-06): a skewed quad's grid cells were all split on one diagonal, so a 0.7 m rhombus at
+// 20 degrees kept its 1.379 m diagonal against maxEdge 1.
+test('refineForWear keeps every edge of a skewed quad within maxEdge', () => {
+  const a = (20 * Math.PI) / 180,
+    s = 0.7,
+    p = [
+      [0, 0, 0],
+      [s, 0, 0],
+      [s + s * Math.cos(a), s * Math.sin(a), 0],
+      [s * Math.cos(a), s * Math.sin(a), 0],
+    ];
+  // Split across the long diagonal (1 to 3 is short, 0 to 2 is long).
+  const quad = { positions: p.flat(), normals: p.flatMap(() => [0, 0, 1]), indices: [0, 1, 2, 0, 2, 3] };
+  const out = refineForWear(quad, 1),
+    P = out.positions;
+  let longest = 0;
+  for (let t = 0; t < out.indices.length; t += 3)
+    for (let k = 0; k < 3; k++) {
+      const i = out.indices[t + k],
+        j = out.indices[t + ((k + 1) % 3)];
+      longest = Math.max(longest, Math.hypot(P[j * 3] - P[i * 3], P[j * 3 + 1] - P[i * 3 + 1]));
+    }
+  assert.ok(longest <= 1 + 1e-6, `longest edge ${longest.toFixed(3)} m`);
+});

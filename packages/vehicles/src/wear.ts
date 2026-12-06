@@ -452,9 +452,18 @@ export function refineForWear(
         if (U) for (let c = 0; c < 2; c++) uv.push(c4.reduce((sum, v, n) => sum + w[n] * uv[v * 2 + c], 0));
       }
     const g = (i: number, j: number) => grid[j * (nu + 1) + i];
+    // Each cell splits across its shorter diagonal. Its sides are at most `step`, and the diagonals of any quadrilateral
+    // satisfy d1^2 + d2^2 <= the sum of its squared sides (Euler's quadrilateral theorem) <= 4 step^2 = 2 maxEdge^2, so
+    // the shorter is at most maxEdge. A fixed diagonal kept the long one of a skewed cell (a 20 degree rhombus: 1.4x).
     for (let j = 0; j < nv; j++)
-      for (let i = 0; i < nu; i++)
-        idx.push(g(i, j), g(i + 1, j), g(i + 1, j + 1), g(i, j), g(i + 1, j + 1), g(i, j + 1));
+      for (let i = 0; i < nu; i++) {
+        const a = g(i, j),
+          b = g(i + 1, j),
+          c = g(i + 1, j + 1),
+          d = g(i, j + 1);
+        if (len2(a, c) <= len2(b, d)) idx.push(a, b, c, a, c, d);
+        else idx.push(a, b, d, b, c, d);
+      }
   }
   const stack: number[] = [];
   for (let t = triangles - 1; t >= 0; t--) if (!paired[t]) stack.push(I[t * 3], I[t * 3 + 1], I[t * 3 + 2]);
@@ -945,14 +954,22 @@ export function wearFindings(assets: readonly WearGateInput[]): WearFinding[] {
     for (let j = i + 1; j < measured.length; j++) {
       const a = measured[i],
         b = measured[j];
-      if (a.stats.vertices !== b.stats.vertices) continue;
-      let diff = 0;
-      for (let m = 0; m < a.masks.length && m < b.masks.length; m++) {
-        const x = a.masks[m],
-          y = b.masks[m];
-        for (let k = 0; k < x.length && k < y.length; k++) diff += Math.abs(x[k] - y[k]);
+      // Meshes are paired in order by equal length, so one asset's extra piece (other lettering, one more patch) or a
+      // missing one does not hide a copied wear: the pair is the same when the paired meshes, at least half of the
+      // smaller asset, wear the same. Comparing whole assets of equal vertex totals only let any such pair through.
+      let diff = 0,
+        paired = 0,
+        from = 0;
+      for (const x of a.masks) {
+        let n = from;
+        while (n < b.masks.length && b.masks[n].length !== x.length) n++;
+        if (n === b.masks.length) continue;
+        const y = b.masks[n];
+        from = n + 1;
+        paired += x.length / 4;
+        for (let k = 0; k < x.length; k++) diff += Math.abs(x[k] - y[k]);
       }
-      if (diff / (a.stats.vertices * 4) < 0.003)
+      if (paired >= 0.5 * Math.min(a.stats.vertices, b.stats.vertices) && diff / (paired * 4) < 0.003)
         add(
           'wear-identical',
           `${a.id} and ${b.id}`,
