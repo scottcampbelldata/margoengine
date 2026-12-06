@@ -65,3 +65,43 @@ test('asset rule gate: pass, findings, declared exceptions, stale exceptions and
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('keyframed assets: a channel on a part is refused, a declared exception passes, an undeclared or gapless one does not, nothing checked is not a pass (G-b)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'asset-keys-'));
+  try {
+    const doc = (channels) => ({ nodes: [{ name: 'body', mesh: 0 }, { name: 'door', mesh: 0 }], animations: [{ channels }] });
+    const door = { target: { node: 1, path: 'translation' } };
+    const pointer = { target: { path: 'pointer', extensions: { KHR_animation_pointer: { pointer: '/nodes/1/rotation' } } } };
+    writeFileSync(join(root, 'door.glb'), glb(doc([door])));
+    writeFileSync(join(root, 'pointer.gltf'), JSON.stringify(doc([pointer])));
+    let run = gate(join(root, 'door.glb'));
+    assert.equal(run.status, 1);
+    assert.match(run.stdout, /FAIL .*door\.glb: door: 'translation' moves a part by keyframes.*\(asset-keyframed-motion\)/);
+    run = gate(join(root, 'pointer.gltf'));
+    assert.equal(run.status, 1, 'an animation pointer is keyframed motion too');
+    assert.match(run.stdout, /\/nodes\/1\/rotation.*\(asset-keyframed-motion\)/);
+    const folder = join(root, 'tram');
+    mkdirSync(folder);
+    writeFileSync(join(folder, 'tram.glb'), glb(doc([door])));
+    const manifest = (exceptions) => writeFileSync(join(folder, 'asset.json'), JSON.stringify({ format: 'margo-asset', version: 1, id: 'tram', parts: ['tram.glb'], exceptions }));
+    manifest([{ code: 'asset-keyframed-motion', node: 'door', what: 'translation', gap: 'KB-KEYFRAME-VEHICLES1' }]);
+    assert.equal(gate(folder).status, 0, 'a declared exception with its gap row passes');
+    manifest([{ code: 'asset-keyframed-motion', node: 'body', what: 'translation', gap: 'KB-KEYFRAME-VEHICLES1' }]);
+    run = gate(folder);
+    assert.equal(run.status, 1, 'an exception for another node covers nothing');
+    assert.match(run.stdout, /door: 'translation'/);
+    assert.match(run.stdout, /asset-stale-exception/);
+    manifest([]);
+    assert.equal(gate(folder).status, 1, 'no declaration: refused');
+    manifest([{ code: 'asset-keyframed-motion', node: 'door', what: 'translation' }]);
+    assert.equal(gate(folder).status, 2, 'an exception with no gap row is not a declaration, and the gate cannot check the asset');
+    // An empty asset folder (no parts) checked nothing: not a pass.
+    const empty = join(root, 'empty');
+    mkdirSync(empty);
+    writeFileSync(join(empty, 'asset.json'), JSON.stringify({ format: 'margo-asset', version: 1, id: 'empty', parts: [] }));
+    assert.equal(gate(empty).status, 2, 'zero parts checked is not a pass');
+    assert.equal(gate().status, 2, 'zero inputs is not a pass');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

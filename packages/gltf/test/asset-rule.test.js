@@ -103,6 +103,15 @@ test('keyframes moving a part and morph bakes on unskinned meshes fail; a skin c
   ]);
 });
 
+test('a channel with no node (an animation pointer) fails closed instead of passing unread (KB-ASSET-POINTERKEY1)', () => {
+  const doc = clean();
+  doc.animations = [{ channels: [
+    { target: { path: 'pointer', extensions: { KHR_animation_pointer: { pointer: '/nodes/1/translation' } } } },
+    { target: { path: 'pointer' } },
+  ] }];
+  assert.deepEqual(codes(doc), ['asset-keyframed-motion scene /nodes/1/translation', 'asset-keyframed-motion scene pointer']);
+});
+
 test('the rule reads a resolved document: baked points survive resolveMargoTags as findings', () => {
   const doc = {
     nodes: [

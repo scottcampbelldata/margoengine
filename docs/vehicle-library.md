@@ -24,7 +24,14 @@ What an asset may and may not hold is one rule (FORMAT.md of `@margoengine/blend
 contact points, simulation bakes, keyframed part motion, seating nudges, solver tuning or one film's values, and no
 unknown `margo:` tag. `tools/asset-rule.mjs` runs it at certification and export, and `loadLibraryAsset` refuses a part
 that breaks it unless the asset's `asset.json` declares the exception with its gap row. Status: (G-a) the rule and its
-three enforcement points, done; (G-b) the no-keyframes gate over films, with declared exceptions as gap rows, todo.
+three enforcement points, done; (G-b) the no-keyframes gate, done: glb animation channels (a node's translation,
+rotation or scale outside a skin, and any `KHR_animation_pointer` channel, which has no node and used to pass unread)
+fail `asset-keyframed-motion` at the export gate, certification and the loader, and
+`scripts/check-film-keyframes.mjs` (run by `push:main` and `tests/film-keyframes.test.js`) fails any film module that
+moves a part by film time or its camera by keyframes (`shotAt`). The only exception is a declaration with a gap row: an
+asset's `asset.json` `exceptions`, or a film file's entry in `scripts/film-keyframes-declared.json`; a declaration that
+matches nothing, has no gap row or names a gap that is no entry of `docs/known-bugs.md` fails, and so does a run that
+scanned nothing. The films' open declarations are KB-KEYFRAME-CAMERA1, -MACHINES1, -VEHICLES1 and -LIVING1.
 
 ## Vehicle classes
 

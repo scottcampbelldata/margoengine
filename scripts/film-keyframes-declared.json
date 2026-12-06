@@ -1,0 +1,132 @@
+{
+  "examples/first-wake/main.js": {
+    "motion": {
+      "gap": "KB-KEYFRAME-VEHICLES1",
+      "reason": "the screw turned by a function of the vessel clock (vessel.screw(vesselTime)); it moves to the ship solver state"
+    }
+  },
+  "examples/showcase-films/city-to-street.js": {
+    "camera": {
+      "gap": "KB-KEYFRAME-CAMERA1",
+      "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    }
+  },
+  "examples/showcase-films/horse-at-the-ridge.js": {
+    "camera": {
+      "gap": "KB-KEYFRAME-CAMERA1",
+      "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    }
+  },
+  "examples/showcase-films/inside-a-meteorite.js": {
+    "camera": {
+      "gap": "KB-KEYFRAME-CAMERA1",
+      "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    },
+    "motion": {
+      "gap": "KB-KEYFRAME-MACHINES1",
+      "reason": "a cutaway slice plane eased over film time; it moves to a declared section joint"
+    }
+  },
+  "examples/showcase-films/inside-concert-hall.js": {
+    "camera": {
+      "gap": "KB-KEYFRAME-CAMERA1",
+      "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    }
+  },
+  "examples/showcase-films/inside-turbofan.js": {
+    "camera": {
+      "gap": "KB-KEYFRAME-CAMERA1",
+      "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    }
+  },
+  "examples/showcase-films/last-train-explainers.js": {
+    "motion": {
+      "gap": "KB-KEYFRAME-MACHINES1",
+      "reason": "explainer machines (a crane hook) moved by a sine of time; they move to machinery kinematics and joints"
+    }
+  },
+  "examples/showcase-films/last-tram.js": {
+    "camera": {
+      "gap": "KB-KEYFRAME-CAMERA1",
+      "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    },
+    "motion": {
+      "gap": "KB-KEYFRAME-VEHICLES1",
+      "reason": "tram doors and pleats on a time ramp; they move to event-driven joints and the rail solver"
+    }
+  },
+  "examples/showcase-films/opening-night.js": {
+    "camera": {
+      "gap": "KB-KEYFRAME-CAMERA1",
+      "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    }
+  },
+  "examples/showcase-films/robot-cell.js": {
+    "camera": {
+      "gap": "KB-KEYFRAME-CAMERA1",
+      "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    }
+  },
+  "examples/showcase-films/the-kiln-shift.js": {
+    "camera": {
+      "gap": "KB-KEYFRAME-CAMERA1",
+      "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    }
+  },
+  "examples/showcase-films/the-observatory-dome.js": {
+    "camera": {
+      "gap": "KB-KEYFRAME-CAMERA1",
+      "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    }
+  },
+  "examples/showcase-films/the-paper-aviary.js": {
+    "camera": {
+      "gap": "KB-KEYFRAME-CAMERA1",
+      "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    },
+    "motion": {
+      "gap": "KB-KEYFRAME-LIVING1",
+      "reason": "paper birds moved by sines of time; they move to the flight solver"
+    }
+  },
+  "examples/showcase-films/the-projectionist.js": {
+    "camera": {
+      "gap": "KB-KEYFRAME-CAMERA1",
+      "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    },
+    "motion": {
+      "gap": "KB-KEYFRAME-MACHINES1",
+      "reason": "projector gate and toggle on a time ramp; they move to machinery joints"
+    }
+  },
+  "examples/showcase-films/the-scanned-workshop.js": {
+    "camera": {
+      "gap": "KB-KEYFRAME-CAMERA1",
+      "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    }
+  },
+  "examples/showcase-films/the-solar-field.js": {
+    "camera": {
+      "gap": "KB-KEYFRAME-CAMERA1",
+      "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    }
+  },
+  "examples/showcase-films/the-village-that-builds-itself.js": {
+    "camera": {
+      "gap": "KB-KEYFRAME-CAMERA1",
+      "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    }
+  },
+  "examples/showcase-films/the-voxel-night-shop.js": {
+    "camera": {
+      "gap": "KB-KEYFRAME-CAMERA1",
+      "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    }
+  },
+  "examples/underwater-cable/main.js": {
+    "motion": {
+      "gap": "KB-KEYFRAME-VEHICLES1",
+      "reason": "a vessel and a submarine moved by sines of time; they move to ShipRide or Floater"
+    }
+  }
+}

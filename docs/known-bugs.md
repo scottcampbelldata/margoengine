@@ -6,6 +6,35 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-12-06: an animation channel with no node (KHR_animation_pointer) passed the library asset rule unread (KB-ASSET-POINTERKEY1, gltf)
+
+- **Repro:** a document whose animation channel is `{ target: { path: 'pointer', extensions: { KHR_animation_pointer: { pointer: '/nodes/1/translation' } } } }`: `assetRuleFindings` returned nothing.
+- **Cause:** the channel loop skipped any channel whose `target.node` was not a number, and a pointer channel has none.
+- **Fix:** such a channel is `asset-keyframed-motion` on `scene`, `what` the pointer (or `pointer`). Regression: `packages/gltf/test/asset-rule.test.js`, "a channel with no node (an animation pointer) fails closed", and `tests/asset-rule-gate.test.js` (the gate exits 1).
+
+### Open 2026-12-06: films move their camera by keyframes (film.js shotAt) (KB-KEYFRAME-CAMERA1, cinematic)
+
+- **Repro:** `node scripts/check-film-keyframes.mjs --json` lists the files (declared in `scripts/film-keyframes-declared.json`).
+- **Cause:** the shot lists are keyframed camera curves; the cinematic camera rigs are to take them (track-relative, orbit, crane).
+- **Fix:** move each to its owner; delete its declaration in the same commit (a declaration that matches nothing fails the gate). Regression: `tests/film-keyframes.test.js`.
+
+### Open 2026-12-06: films move machines by a function of film time (KB-KEYFRAME-MACHINES1, machinery)
+
+- **Repro:** `node scripts/check-film-keyframes.mjs --json` lists the files (declared in `scripts/film-keyframes-declared.json`).
+- **Cause:** cranes, projector parts and section planes are time ramps and sines; they become joints driven by machinery kinematics.
+- **Fix:** move each to its owner; delete its declaration in the same commit (a declaration that matches nothing fails the gate). Regression: `tests/film-keyframes.test.js`.
+
+### Open 2026-12-06: films move vehicles and their doors by a function of film time (KB-KEYFRAME-VEHICLES1, vehicles)
+
+- **Repro:** `node scripts/check-film-keyframes.mjs --json` lists the files (declared in `scripts/film-keyframes-declared.json`).
+- **Cause:** boats by sines, tram doors on a ramp; they become the ship and rail solvers' state and event-driven joints.
+- **Fix:** move each to its owner; delete its declaration in the same commit (a declaration that matches nothing fails the gate). Regression: `tests/film-keyframes.test.js`.
+
+### Open 2026-12-06: films move living things by a function of film time (KB-KEYFRAME-LIVING1, physics)
+
+- **Repro:** `node scripts/check-film-keyframes.mjs --json` lists the files (declared in `scripts/film-keyframes-declared.json`).
+- **Cause:** paper birds by sines; they become the flight solver's state.
+- **Fix:** move each to its owner; delete its declaration in the same commit (a declaration that matches nothing fails the gate). Regression: `tests/film-keyframes.test.js`.
 ### Open 2026-12-06: gameplay-sandbox's player is a mannequin of three flat materials, which rule 6 forbids (KB-DEMO-SANDBOXMANNEQUIN1, examples; found by lane A)
 
 - **Repro:** `examples/gameplay-sandbox` at any hour: the player is `createHumanoid` (`@margoengine/procedural`) dressed

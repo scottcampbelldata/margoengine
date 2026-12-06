@@ -105,6 +105,8 @@ function main() {
   // A film or production-tool module that names something it never declared (KB-FILM-CENTREA1) or only re-exports
   // (KB-FILM-CLAMPREF1) broke every film page at load, twice in a day, with nothing failing before a render: a second.
   run(process.execPath, ['--test', 'tests/film-undeclared-names.test.js']);
+  // G-b: a film that moves a part by film time or its camera by keyframes, undeclared (docs/vehicle-library.md): under a second.
+  run(process.execPath, [here('check-film-keyframes.mjs')]);
   // A browser test file no package chain runs stops every GPU run at its plan; it did three times on 2026-11-30
   // (terrain hex tiling, water sea detail and LOD). `--list` plans and runs nothing: about a second (Scott, 2026-11-30).
   run(process.execPath, [here('gpu-package-tests.mjs'), '--list']);

@@ -1103,9 +1103,16 @@ export function assetRuleFindings(document: GLTFDocument): AssetRuleFinding[] {
   for (const animation of (Array.isArray(doc.animations) ? doc.animations : []) as Json[])
     for (const channel of (Array.isArray(animation.channels) ? animation.channels : []) as Json[]) {
       const target = record(channel.target) ? channel.target : {};
-      const i = target.node,
-        path = String(target.path);
-      if (typeof i !== 'number') continue;
+      const i = target.node, path = String(target.path);
+      // A channel with no node (KHR_animation_pointer drives any property by a JSON pointer: a transform, a light, a
+      // material) is keyframed motion the node check cannot see; it fails closed rather than passing unread.
+      if (typeof i !== 'number') {
+        const ext = record(target.extensions) && record(target.extensions.KHR_animation_pointer) ? target.extensions.KHR_animation_pointer : {},
+          pointer = typeof ext.pointer === 'string' ? ext.pointer : path,
+          key = `pointer ${pointer}`;
+        if (!reported.has(key)) reported.add(key), add('asset-keyframed-motion', 'scene', pointer);
+        continue;
+      }
       const code: AssetRuleCode | undefined =
         path === 'weights'
           ? typeof nodes[i]?.skin === 'number'
