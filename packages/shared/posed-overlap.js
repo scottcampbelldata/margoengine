@@ -53,6 +53,11 @@ function hierarchy(record) {
   return entry.tree;
 }
 
+/** The closest point of `record`'s drawn surface to `point` within `maxDistance`: { point, distance, faceIndex }, or null. */
+export function closestSurfacePoint(record, point, maxDistance) {
+  return hierarchy(record).closestPointToPoint(point, { maxDistance });
+}
+
 /** Check the drawn front face, even for ray queries that flip a backface normal or use a fitted hull. */
 export function hitsPosedSurface(record, origin, direction, far) {
   const hit = hierarchy(record).raycastFirst({ origin, direction }, { far, side: 'front' });

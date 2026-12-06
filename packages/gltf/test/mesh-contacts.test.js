@@ -251,3 +251,37 @@ test('an audited miss says which derivation condition its vertices near the rece
     for (const b of bound) b.dispose();
   }
 });
+
+test('an attached vertex beside a convex edge of its receiver holds: the cast follows the closest point, not one face', async () => {
+  // A plaque corner 1 mm off a post's vertical edge, turned 45 degrees toward it (the Last Train train's bottle labels on
+  // faceted bottles, lamp collars on chimneys, pantograph heads on their arms; a ship's rails and fittings on curved
+  // plating): the corner lies outside both faces beside the edge, so a test inside one face found no contact at all.
+  await Physics.load();
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const engine = scene(), c = Math.SQRT1_2;
+  const post = tagMeshContact(block(engine, [1, 2, 1], [0, 0, 0], [c, 0, -c, 0, 0, 1, 0, 0, c, 0, c, 0]), { name: 'post', mode: 'fixed' });
+  const plaque = tagMeshContact(block(engine, [0.05, 0.4, 0.4], [-0.051, 0.3, 0]), { name: 'plaque', mode: 'attached', on: post });
+  const bound = bind(world, [post, plaque]);
+  try {
+    assert.equal(verifyGLTFSceneContacts(engine), 2);
+  } finally {
+    for (const b of bound) b.dispose();
+  }
+});
+
+test('a supported vertex beside the top edge of its receiver bears on that edge; one beside a wall does not', async () => {
+  // A block's lower edge 0.5 mm out from and 0.5 mm above a slab's top edge (the Last Train train's seat cushions on
+  // their frames, cases on rack tubes; a ship's cargo on a hatch coaming): the cast along gravity passes the slab, the
+  // cast toward the slab's edge is 45 degrees from gravity and bears. The bracket beside a wall still misses (above).
+  await Physics.load();
+  using world = new Physics(null, { gravity: [0, -9.81, 0] });
+  const engine = scene();
+  const slab = tagMeshContact(block(engine, [1, 0.1, 1], [0, -0.1, 0]), { name: 'slab', mode: 'fixed' });
+  const box = tagMeshContact(block(engine, [0.5, 0.5, 0.5], [-0.5005, 0.0005, 0.25]), { name: 'block', mode: 'supported', on: slab });
+  const bound = bind(world, [slab, box]);
+  try {
+    assert.equal(verifyGLTFSceneContacts(engine), 2);
+  } finally {
+    for (const b of bound) b.dispose();
+  }
+});

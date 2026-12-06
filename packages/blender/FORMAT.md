@@ -233,10 +233,14 @@ patterns matching one part, an unknown fabric, a joint naming no node and an ani
 
 - `supported`: from the candidate vertices (the contact face set, else all), the ground line: those whose cast straight
   down (gravity) meets the receiver within 1 mm (2 mm inside the 2 mm behind to 3 mm ahead witness window), on receiver
-  faces no steeper than 60 degrees. A placed object is first seated onto its receiver along gravity (the same grounding
-  scatter uses), then sampled.
-- `attached`: the candidate vertices lying on the receiver's faces (within 0.01 mm, inside the triangle), each cast into
-  the face it lies on.
+  faces no steeper than 60 degrees; a vertex the cast along gravity passes by (beside the edge it bears on: a cushion's
+  edge on a frame's edge, a case on a rack tube, cargo on a hatch coaming) counts when the cast toward the receiver's
+  closest point is within 60 degrees of gravity. A placed object is first seated onto its receiver along gravity (the
+  same grounding scatter uses), then sampled.
+- `attached`: the candidate vertices whose closest point on the receiver's drawn surface lies in the contact band (2 mm
+  into it to 3 mm off it), each cast toward that point, where it must meet a face turned toward it. A vertex beside a
+  convex edge or corner (a label on a faceted bottle, a collar on a chimney, a fitting on curved plating) holds as well
+  as one over a face's middle.
 - `embedded`: the ground-line vertices at which the drawn terrain stands 2 mm to 498 mm above (2 mm inside the 0 to 0.5 m
   band), cast straight down.
 - Moving parts: the travel is swept (both ends and evenly between, no step longer than 1 cm or 1 degree), and only the

@@ -1,4 +1,4 @@
-import { hitsDrawnSolverContact, hitsPosedSurface, verifyPosedOverlap, witnessTouchesFacingSurface } from './posed-overlap.js';
+import { closestSurfacePoint, hitsDrawnSolverContact, hitsPosedSurface, verifyPosedOverlap, witnessTouchesFacingSurface } from './posed-overlap.js';
 import { contactDirection, contactWitnessBack, contactWitnessDistance, contactWitnessFacesSource, contactWitnessOrigin, localContactDirection } from './contact-witness.js';
 import { GROUND_EMBED_MAX, groundClaim } from './ground-claim.js';
 import { engineRegistry, isEngineRecord } from '@margoengine/math/registry';
@@ -247,27 +247,33 @@ export function deriveSceneContacts(engine) {
 const SEAT = 0.001, EMBED_SEAT = 0.002, STEEPEST = 0.5; // cos 60 degrees
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 /**
- * The vertices of `points` (world xyz triples, by vertex) lying on a face of `positions`/`indices` (within 0.01 mm,
- * inside the triangle: Ericson 2004, 3.4), each with the face's outward normal: [[vertex, normal], ...].
+ * The direction of the witness cast from world point `p` to the drawn surface of `record`, or undefined: toward the
+ * surface's closest point (Ericson 2004, 5.1.5) when that lies in the contact band (2 mm into it to 3 mm off it) and the
+ * cast, the one the frame check makes, meets a drawn face turned toward it (witnessTouchesFacingSurface). The cast
+ * follows the closest point, not one face's normal, so a vertex beside a convex edge or corner of a faceted curve (a
+ * label on a bottle, a collar on a chimney, a cushion edge on a frame's edge) holds as well as one over a face's middle.
  */
-function onFaces(points, positions, indices) {
-  const gapMax = contactWitnessDistance - contactWitnessBack;
+function castToSurface(p, record) {
+  const near = closestSurfacePoint(record, p, contactWitnessDistance - contactWitnessBack);
+  if (!near) return undefined;
+  const I = record.indices, Q = record.positions, f = 3 * near.faceIndex;
+  const [a, b, c] = [0, 1, 2].map((k) => [0, 1, 2].map((j) => Q[3 * I[f + k] + j]));
+  const u = b.map((x, k) => x - a[k]), w = c.map((x, k) => x - a[k]);
+  const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], area = Math.hypot(...n);
+  if (!(area > 0)) return undefined;
+  const toward = [0, 1, 2].map((k) => near.point[k] - p[k]), d = Math.hypot(...toward);
+  // Inside the receiver the cast runs on inward, away from the closest point, and no deeper than the band allows.
+  const outside = dot3(toward, n) <= 0;
+  if (!outside && d > contactWitnessBack) return undefined;
+  const dir = d > 1e-9 ? toward.map((x) => (outside ? x : -x) / d) : n.map((x) => -x / area);
+  return witnessTouchesFacingSurface(record, p.map((x, k) => x - contactWitnessBack * dir[k]), dir, contactWitnessDistance) ? dir : undefined;
+}
+/** The vertices of `points` (world xyz triples, by vertex) in contact with `record`'s drawn surface (castToSurface), each with the contact's outward direction: [[vertex, outward], ...]. */
+function onFaces(points, record) {
   const out = [];
-  for (let t = 0; t < indices.length; t += 3) {
-    const a = [0, 1, 2].map((k) => positions[3 * indices[t] + k]), b = [0, 1, 2].map((k) => positions[3 * indices[t + 1] + k]), c = [0, 1, 2].map((k) => positions[3 * indices[t + 2] + k]);
-    const u = b.map((x, k) => x - a[k]), w = c.map((x, k) => x - a[k]);
-    const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
-    const area = Math.hypot(...n);
-    if (!(area > 0)) continue;
-    const normal = n.map((x) => x / area), uu = dot3(u, u), uw = dot3(u, w), ww = dot3(w, w), den = uu * ww - uw * uw;
-    for (let i = 0; i < points.length; i += 3) {
-      const d = [points[i] - a[0], points[i + 1] - a[1], points[i + 2] - a[2]];
-      // In the contact band the frame check certifies: 2 mm into the face to 3 mm off it, along its normal.
-      const off = dot3(d, normal);
-      if (off < -contactWitnessBack || off > gapMax) continue;
-      const du = dot3(d, u), dw = dot3(d, w), s = (ww * du - uw * dw) / den, r = (uu * dw - uw * du) / den, e = 1e-6;
-      if (s >= -e && r >= -e && s + r <= 1 + e) out.push([i / 3, normal]);
-    }
+  for (let i = 0; i < points.length; i += 3) {
+    const dir = castToSurface([points[i], points[i + 1], points[i + 2]], record);
+    if (dir) out.push([i / 3, dir.map((x) => -x)]);
   }
   return out;
 }
@@ -343,7 +349,7 @@ function sweepTravel({ model, records, intent, mesh, node, instanced }, scene, c
   const apply = (m, p, w) => [0, 1, 2].map((i) => m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + w * m[12 + i]);
   const holds = (c, m) => {
     const q = apply(m, c.at, 1);
-    if (mode === 'attached') return guides.some(({ records: rs }) => rs.some((rr) => onFaces(q, rr.positions, rr.indices).length));
+    if (mode === 'attached') return guides.some(({ records: rs }) => rs.some((rr) => onFaces(q, rr).length));
     const d = apply(m, apply(c.record.matrix, c.direction, 0), 0), len = Math.hypot(...d);
     if (!(len > 0)) return false;
     const dir = d.map((x) => x / len), origin = q.map((v, k) => v - contactWitnessBack * dir[k]);
@@ -358,7 +364,8 @@ function sweepTravel({ model, records, intent, mesh, node, instanced }, scene, c
  * The contact points of an intent without points, from the drawn geometry, its pose and its receiver (packages/blender/
  * FORMAT.md, Contact intent): supported, the vertices whose cast along gravity meets the receiver in the contact band the
  * frame check certifies (2 mm into it to 3 mm off it, contact-witness.js) on a face
- * no steeper than 60 degrees; attached, the vertices on the receiver's faces within that band, cast into them; embedded, the vertices at
+ * no steeper than 60 degrees, or else whose cast toward the receiver's closest point (castToSurface) is within 60 degrees
+ * of gravity; attached, the vertices in contact with the receiver's surface in that band (castToSurface); embedded, the vertices at
  * which the drawn terrain stands 2 to 498 mm above. At most `intent.count` (default 8), spread by farthest-point
  * sampling. A string is the reason none was found.
  */
@@ -381,7 +388,7 @@ function deriveSamples(obligation, scene) {
       if (local3) candidates.push({ record: r, at: [P[3 * local], P[3 * local + 1], P[3 * local + 2]], primitive: r.primitive, vertex: r.vertexOf ? r.vertexOf(local) : local, direction: local3, target });
     };
     if (mode === 'attached') {
-      for (const { target, records: rs } of receivers) for (const rr of rs) for (const [local, normal] of onFaces(P, rr.positions, rr.indices)) add(local, normal.map((x) => -x), target);
+      for (const { target, records: rs } of receivers) for (const rr of rs) for (const [local, normal] of onFaces(P, rr)) add(local, normal.map((x) => -x), target);
       continue;
     }
     for (let local = 0; local < P.length / 3; local++) {
@@ -399,7 +406,20 @@ function deriveSamples(obligation, scene) {
         const hit = r.physics.raycastCollider(c, origin, down, { maxDistance: contactWitnessDistance, solid: false });
         return hit && contactWitnessFacesSource(hit.normal, down) && -dot3(hit.normal, down) >= STEEPEST && hitsPosedSurface(rr, origin, down, contactWitnessDistance);
       })))?.target;
-      if (target) add(local, down, target);
+      if (target) {
+        add(local, down, target);
+        continue;
+      }
+      // A vertex beside the edge of the face it bears on (a cushion's edge on a frame's edge, a case on a rack tube) is
+      // missed by the cast along gravity; it bears there when the cast toward its closest point is within 60 degrees of
+      // gravity.
+      for (const { target: to, records: rs } of receivers) {
+        const dir = rs.map((rr) => castToSurface(p, rr)).find((d) => d && dot3(d, down) >= STEEPEST);
+        if (dir) {
+          add(local, dir, to);
+          break;
+        }
+      }
     }
   }
   const swept = intent.travel ? sweepTravel(obligation, scene, candidates, receivers, down) : candidates;
@@ -450,7 +470,7 @@ function nearestReceiverGap(obligation, scene) {
       if (!close) continue;
       near++;
       if (!supported) {
-        if (drawn.some((rr) => onFaces(p, rr.positions, rr.indices).length)) why[4]++;
+        if (drawn.some((rr) => onFaces(p, rr).length)) why[4]++;
         continue;
       }
       // How far the gravity cast of deriveSamples gets over every receiver collider: 0 misses, 1 meets an underside,
