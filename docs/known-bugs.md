@@ -28585,6 +28585,18 @@ voxel path tracer is excluded on this hardware (hardware check).
 - **Fix:** write generated files only when their normalised content changes, and skip the kernel step in an `--only`
   build that does not name a kernel package.
 
+### Open: contact intent is derived for supported, attached and embedded parts only (KB-CONTACT-INTENT-REST1)
+
+- **Repro:** export a part with `margo:contactFaces`, `margo:joint`/`margo:jointRange`, or intent on one LOD member
+  only (packages/blender/FORMAT.md, Contact intent): the face set and the travel are not read, the part is not seated
+  onto its ground before sampling, and an `_lodN` member without its own tag stops with `Missing supported model
+  contact mode`.
+- **Cause:** the first engine landing derives points from the drawn pose of a part already placed on its receiver
+  (packages/shared/scene-contacts.js `deriveSamples`); the face-set vertex attribute, the travel sweep, seating by
+  scatter's grounding and LOD inheritance are the next pieces of the same work, with the Blender add-on's intent UI and
+  export gate and the `margo:contactPoints` converter.
+- **Fix:** build them in that order in scene-contacts.js and `@margoengine/gltf` margo-tags, each with a known-defect test.
+
 ### Open: Last Train explainer and graphics-page meshes have no physical owner yet (KB-LT-EXPLAINER-CONTACT1)
 
 - **Repro:** render `last-train-explainers.html?explainer=c15-machine-room` (or `c16-articulated`), or

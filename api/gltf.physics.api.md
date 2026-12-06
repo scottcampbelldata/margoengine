@@ -71,7 +71,7 @@ export interface GLTFTriggerEvent {
 export interface MeshContactOptions {
   name: string;
   mode: 'fixed' | 'supported' | 'attached' | 'embedded' | 'rolling';
-  on?: 'terrain' | object | { model: string; name?: string; node?: number; instance?: number };
+  on?: 'terrain' | object | { surface: string; model?: string } | { model: string; name?: string; node?: number; instance?: number };
   points?: readonly number[];
   count?: number;
   surface?: string;
@@ -99,6 +99,8 @@ export function auditGLTFSceneContacts(engine: Engine): { surfaces: number; miss
 export function bindGLTFCollisionSurfaces(model: PBRModel, physics: Physics): GLTFCollisionSurfaces;
 
 export function clayContactSounds(engine: EngineKernel): readonly ModalSoundSolver[];
+
+export function deriveSceneContacts(engine: Engine): void;
 
 export function filterMasks(filters: readonly Filter[]): {
     memberships: number;

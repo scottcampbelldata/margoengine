@@ -47,6 +47,8 @@ const bodies = new Set(['static', 'dynamic', 'kinematic']),
     'margo:contactPoints',
     'margo:contactTargetModel',
     'margo:contactTargetInstance',
+    'margo:contactTargetSurface',
+    'margo:contactCount',
     'margo:surface',
     'margo:contactSurface',
     'margo:treads',
@@ -565,6 +567,38 @@ export function resolveMargoTags(document: GLTFDocument, geometry: MargoTagGeome
             if (props[key] !== undefined && JSON.stringify(props[key]) !== JSON.stringify(first[key]))
               bad(key, 'unset, or in agreement with instance 0 of extras.margo.contact.instances');
           margo!.contact = { mode: role, instances };
+        } else if (points === undefined) {
+          // Intent without points (FORMAT.md, Contact intent): the receiver only; the engine derives the points.
+          const surfaceTag = props['margo:contactTargetSurface'], count = props['margo:contactCount'];
+          if (count !== undefined && !(Number.isSafeInteger(count) && (count as number) >= 1 && (count as number) <= MAX_CONTACT_POINTS))
+            bad('margo:contactCount', `a whole number of contact points from 1 to ${MAX_CONTACT_POINTS}`);
+          if (targetInstance !== undefined && !(Number.isSafeInteger(targetInstance) && (targetInstance as number) >= 0))
+            bad('margo:contactTargetInstance', 'an instance index of at least 0');
+          let goal: Json;
+          if (role === 'embedded' || targetModel === 'terrain') {
+            if (targetModel !== undefined && targetModel !== 'terrain') bad('margo:contactTargetModel', 'terrain, or unset, on an embedded object');
+            if (target !== undefined || surfaceTag !== undefined || targetInstance !== undefined)
+              bad('margo:contactTarget', 'unset on a contact with the terrain (it has no objects)');
+            goal = { model: 'terrain' };
+          } else if (surfaceTag !== undefined) {
+            if (typeof surfaceTag !== 'string' || !surfaceTag.trim() || target !== undefined)
+              bad('margo:contactTargetSurface', 'a surface class name (margo:surface of the receivers), without margo:contactTarget');
+            if (targetModel !== undefined && (typeof targetModel !== 'string' || !targetModel.trim()))
+              bad('margo:contactTargetModel', 'the contact name of another loaded model');
+            goal = { surface: surfaceTag, ...(targetModel === undefined ? {} : { model: targetModel }) };
+          } else {
+            if (typeof target !== 'string' || !target.trim())
+              bad('margo:contactTarget', 'the unique name of the receiving mesh object, a margo:contactTargetSurface, or margo:contactTargetModel = terrain');
+            if (targetModel !== undefined && (typeof targetModel !== 'string' || !targetModel.trim()))
+              bad('margo:contactTargetModel', 'the contact name of another loaded model');
+            const index = targetModel === undefined ? namedMeshes.get(target as string) : undefined;
+            if (targetModel !== undefined) goal = { model: targetModel, name: target };
+            else if (index != null && index !== i) goal = { node: index };
+            else if (index === undefined && lodGroups.has(target as string)) goal = { name: target };
+            else return bad('margo:contactTarget', 'the unique name of another mesh in the model');
+            if (targetInstance !== undefined) goal.instance = targetInstance;
+          }
+          margo!.contact = { mode: role, target: goal, ...(count === undefined ? {} : { count }) };
         } else margo!.contact = { mode: role, samples: decode(points, target, targetModel, targetInstance, '') };
       }
     }

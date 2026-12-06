@@ -124,21 +124,18 @@ export function terrainContactRegion(engine, { radius = 2, merge = 0.25, terrain
 }
 
 const CONTACT_MODES = ['fixed', 'supported', 'attached', 'embedded', 'rolling'];
-/** The one mesh node of a code-built model (a materials `createMesh` mesh): [index, its parts, their world vertices]. */
+/** The one mesh node of a code-built model (a materials `createMesh` mesh): its document, node index and parts. */
 function meshNodeOf(model, what) {
   const doc = model?.asset?.doc;
   const indices = (doc?.nodes ?? []).flatMap((node, i) => (node?.mesh === undefined ? [] : [i]));
   if (!model?.primitives?.length || indices.length !== 1)
     throw new TypeError(`Invalid ${what}; pass a mesh with one mesh node, such as a @margoengine/materials createMesh mesh`);
   const node = indices[0];
-  model.engine?.store?.tick?.(false);
-  const parts = model.primitives.filter((p) => p.nodeIndex === node).map((part) => {
-    const m = part.node.matrix, v = part.vertices, world = new Float64Array((v.length / 20) * 3);
-    for (let i = 0, o = 0; i < v.length; i += 20, o += 3)
-      for (let a = 0; a < 3; a++) world[o + a] = m[a] * v[i] + m[4 + a] * v[i + 1] + m[8 + a] * v[i + 2] + m[12 + a];
-    const primitive = doc.meshes[doc.nodes[node].mesh].primitives.indexOf(part.definition);
-    return { part, world, matrix: Float64Array.from(m), primitive, vertex: (local) => part.part?.vertexMap?.[local] ?? local };
-  });
+  const parts = model.primitives.filter((p) => p.nodeIndex === node).map((part) => ({
+    part,
+    primitive: doc.meshes[doc.nodes[node].mesh].primitives.indexOf(part.definition),
+    vertex: (local) => part.part?.vertexMap?.[local] ?? local,
+  }));
   return { doc, node, parts };
 }
 /** Up to `count` of `points` ({ at: [x, y, z] }) spread over their extent: farthest-point sampling, duplicates folded. */
@@ -165,20 +162,20 @@ function targetOf(on) {
   if (on === 'terrain') return { model: 'terrain' };
   const named = on?.asset?.doc?.extras?.margo?.contactModel;
   if (typeof named === 'string') return { model: named, node: meshNodeOf(on, 'contact receiver').node };
+  if (on && typeof on === 'object' && typeof on.surface === 'string' && on.surface.trim()) return { ...on };
   if (on && typeof on === 'object' && typeof on.model === 'string' && on.model.trim()) return { ...on };
-  throw new TypeError("Invalid contact receiver; pass 'terrain', a mesh tagged with tagMeshContact, or { model, name }");
+  throw new TypeError("Invalid contact receiver; pass 'terrain', a mesh tagged with tagMeshContact, { surface } or { model, name }");
 }
 
 /**
  * Tags a mesh built in code (a @margoengine/materials `createMesh` mesh, or any gltf/pbr model with one mesh node) with
- * the contact a glTF `margo:contact` tag declares, in the same modes and under the same rules (docs/architecture/
- * film-contact-coverage.md): `fixed` (the scene's one world anchor), `supported` or `attached` on a receiver (`on`),
- * `embedded` in the contact terrain, or `rolling` on a surface class (`rollsOn`). Contact points come from the posed
- * geometry when none are given: for `supported` and `embedded` the ground line (the lowest vertices), for `attached`
- * the vertices lying on the receiver's faces; at most `count` of them, spread over the contact. `points` gives them
- * instead, as `margo:contactPoints` does: mesh-local vertex positions and unit directions, six numbers each. `surface`
- * names the surface class the mesh is (a rail, a deck) for rolling objects. Tag before binding: the mesh is then bound
- * with `bindGLTFCollisionSurfaces(mesh, world)` and checked every frame exactly like a tagged glTF asset.
+ * contact intent, the same model a glTF `margo:contact` tag declares (packages/blender/FORMAT.md, Contact intent):
+ * `fixed` (the scene's one world anchor), `supported` or `attached` on a receiver (`on`: a tagged mesh, 'terrain',
+ * `{ surface }` or `{ model, name }`), `embedded` in the contact terrain, or `rolling` on a surface class (`rollsOn`).
+ * The frame check derives the contact points from the drawn geometry, its pose and its receiver the first time it
+ * meets the mesh (deriveSceneContacts derives them again after a placement); `points` gives them instead, as
+ * `margo:contactPoints` does. `surface` names the surface class the mesh is. Tag before binding with
+ * `bindGLTFCollisionSurfaces(mesh, world)`.
  * @returns the mesh.
  */
 export function tagMeshContact(mesh, { name, mode, on, points, count = 8, surface, rollsOn, treads, axle = [1, 0, 0] } = {}) {
@@ -221,50 +218,8 @@ export function tagMeshContact(mesh, { name, mode, on, points, count = 8, surfac
         if (!hit) throw new TypeError(`Contact point ${k / 6} is not a vertex of ${name}`);
         found.push({ ...hit, direction });
       }
-    } else if (mode === 'attached') {
-      // The receiver's posed triangles; a vertex within 1e-5 m of one (inside it) touches it, cast into its outward face.
-      const receiver = meshNodeOf(on, 'contact receiver');
-      const candidates = [];
-      for (const r of receiver.parts) {
-        const P = r.world, I = r.part.indices;
-        for (let t = 0; t < I.length; t += 3) {
-          const a = [0, 1, 2].map((k) => P[3 * I[t] + k]), b = [0, 1, 2].map((k) => P[3 * I[t + 1] + k]), c = [0, 1, 2].map((k) => P[3 * I[t + 2] + k]);
-          const u = b.map((x, k) => x - a[k]), w = c.map((x, k) => x - a[k]);
-          const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
-          const area = Math.hypot(...n);
-          if (!(area > 0)) continue;
-          const normal = n.map((x) => x / area);
-          for (const p of parts)
-            for (let i = 0; i < p.world.length; i += 3) {
-              const q = [p.world[i], p.world[i + 1], p.world[i + 2]], d = q.map((x, k) => x - a[k]);
-              if (Math.abs(d[0] * normal[0] + d[1] * normal[1] + d[2] * normal[2]) > 1e-5) continue;
-              // Barycentric inside test on the plane (Ericson 2004, 3.4).
-              const dot = (x, y) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
-              const uu = dot(u, u), uw = dot(u, w), ww = dot(w, w), du = dot(d, u), dw = dot(d, w), den = uu * ww - uw * uw;
-              const s = (ww * du - uw * dw) / den, tt = (uu * dw - uw * du) / den, e = 1e-6;
-              if (s < -e || tt < -e || s + tt > 1 + e) continue;
-              const direction = localContactDirection(p.matrix, normal.map((x) => -x));
-              if (direction) candidates.push({ at: q, primitive: p.primitive, vertex: p.vertex(i / 3), direction });
-            }
-        }
-      }
-      found = spread(candidates, count);
-      if (!found.length) throw new TypeError(`No face of ${name} touches its receiver ${target.model}; place it against the receiver first`);
-    } else {
-      // The ground line: the vertices at the mesh's lowest posed level, cast straight down (embedded: in the world).
-      let low = Infinity, high = -Infinity;
-      for (const p of parts) for (let i = 1; i < p.world.length; i += 3) (low = Math.min(low, p.world[i])), (high = Math.max(high, p.world[i]));
-      const level = low + 1e-5 * Math.max(high - low, 1e-6), candidates = [];
-      for (const p of parts) {
-        const direction = mode === 'embedded' ? [0, -1, 0] : localContactDirection(p.matrix, [0, -1, 0]);
-        if (!direction) throw new TypeError(`The pose of ${name} is degenerate`);
-        for (let i = 0; i < p.world.length; i += 3)
-          if (p.world[i + 1] <= level)
-            candidates.push({ at: [p.world[i], p.world[i + 1], p.world[i + 2]], primitive: p.primitive, vertex: p.vertex(i / 3), direction });
-      }
-      found = spread(candidates, count);
-    }
-    contact = { mode, samples: found.map(({ primitive, vertex, direction }) => ({ primitive, vertex, target: { ...target }, direction: direction.map((x) => x + 0) })) };
+      contact = { mode, samples: found.map(({ primitive, vertex, direction }) => ({ primitive, vertex, target: { ...target }, direction: direction.map((x) => x + 0) })) };
+    } else contact = { mode, target, ...(count === 8 ? {} : { count }) };
   }
   const nodeDoc = doc.nodes[node];
   nodeDoc.extensions = { ...nodeDoc.extensions, KHR_physics_rigid_bodies: { collider: { geometry: { mesh: nodeDoc.mesh } } } };
@@ -275,6 +230,113 @@ export function tagMeshContact(mesh, { name, mode, on, points, count = 8, surfac
   else if (margo.worldAnchor === node) delete margo.worldAnchor;
   doc.extras = { ...doc.extras, margo };
   return mesh;
+}
+
+// Points derived from intent, per bound surface (its first record), with the generation of its engine they were derived in.
+const derivedSamples = new WeakMap(), generations = new WeakMap();
+/**
+ * Drops the contact points derived from intent for `engine`'s meshes, so the next frame check derives them again at the
+ * current pose and terrain: call it after placing or moving an object, changing its receiver or rebuilding the ground.
+ */
+export function deriveSceneContacts(engine) {
+  generations.set(engine, (generations.get(engine) ?? 0) + 1);
+}
+/** Seating windows (packages/blender/FORMAT.md): each derived point lies 2 mm inside its check's window. */
+const SEAT = 0.001, EMBED_SEAT = 0.002, STEEPEST = 0.5; // cos 60 degrees
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/**
+ * The vertices of `points` (world xyz triples, by vertex) lying on a face of `positions`/`indices` (within 0.01 mm,
+ * inside the triangle: Ericson 2004, 3.4), each with the face's outward normal: [[vertex, normal], ...].
+ */
+function onFaces(points, positions, indices) {
+  const out = [];
+  for (let t = 0; t < indices.length; t += 3) {
+    const a = [0, 1, 2].map((k) => positions[3 * indices[t] + k]), b = [0, 1, 2].map((k) => positions[3 * indices[t + 1] + k]), c = [0, 1, 2].map((k) => positions[3 * indices[t + 2] + k]);
+    const u = b.map((x, k) => x - a[k]), w = c.map((x, k) => x - a[k]);
+    const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    const area = Math.hypot(...n);
+    if (!(area > 0)) continue;
+    const normal = n.map((x) => x / area), uu = dot3(u, u), uw = dot3(u, w), ww = dot3(w, w), den = uu * ww - uw * uw;
+    for (let i = 0; i < points.length; i += 3) {
+      const d = [points[i] - a[0], points[i + 1] - a[1], points[i + 2] - a[2]];
+      if (Math.abs(dot3(d, normal)) > 1e-5) continue;
+      const du = dot3(d, u), dw = dot3(d, w), s = (ww * du - uw * dw) / den, r = (uu * dw - uw * du) / den, e = 1e-6;
+      if (s >= -e && r >= -e && s + r <= 1 + e) out.push([i / 3, normal]);
+    }
+  }
+  return out;
+}
+/** The drawn receivers an intent names: [{ target, records }], one per receiving instance; or a reason it names none. */
+function receiversOf({ model, intent }, { models, names, keys }) {
+  const target = intent.target ?? {};
+  if (typeof target.surface === 'string') {
+    const owners = target.model === undefined ? [...models.keys()] : [names.get(target.model)].filter(Boolean);
+    const found = [];
+    for (const owner of owners)
+      for (const [node, entry] of models.get(owner) ?? [])
+        if (owner.asset.doc.nodes[node]?.extras?.margo?.surface === target.surface)
+          for (const [instance, records] of entry.groups.entries())
+            found.push({ target: { ...(owner === model ? {} : { model: keys.get(owner) }), node, ...(entry.instanced ? { instance } : {}) }, records });
+    return found.length ? found : `no drawn ${target.surface} surface${target.model ? ' in ' + target.model : ''}`;
+  }
+  const other = target.model === undefined ? model : names.get(target.model);
+  const receiver = receiverOf(models.get(other), other, target);
+  if (!receiver) return `its receiver ${JSON.stringify(target)} is not drawn`;
+  if (!receiver.instanced) return target.instance === undefined || target.instance === 0 ? [{ target, records: receiver.groups[0] }] : `its receiver has no instance ${target.instance}`;
+  const rows = target.instance === undefined ? [...receiver.groups.keys()] : [target.instance];
+  return rows.filter((i) => receiver.groups[i]).map((instance) => ({ target: { ...target, instance }, records: receiver.groups[instance] }));
+}
+/**
+ * The contact points of an intent without points, from the drawn geometry, its pose and its receiver (packages/blender/
+ * FORMAT.md, Contact intent): supported, the vertices whose cast along gravity meets the receiver within 1 mm on a face
+ * no steeper than 60 degrees; attached, the vertices on the receiver's faces, cast into them; embedded, the vertices at
+ * which the drawn terrain stands 2 to 498 mm above. At most `intent.count` (default 8), spread by farthest-point
+ * sampling. A string is the reason none was found.
+ */
+function deriveSamples(obligation, scene) {
+  const { records, intent } = obligation, { terrain } = scene, mode = intent.mode;
+  const count = intent.count ?? 8;
+  if (!Number.isInteger(count) || count < 1 || count > 4096) return 'its point count is not 1 to 4096';
+  const onTerrain = mode === 'embedded' || (terrain && intent.target?.model === terrain.name);
+  if (onTerrain && !terrain) return 'the scene has no contact terrain';
+  if (mode === 'embedded' && intent.target?.model !== terrain.name) return 'an embedded contact must target the terrain';
+  const receivers = onTerrain ? [] : receiversOf(obligation, scene);
+  if (typeof receivers === 'string') return receivers;
+  const g = records[0].physics.gravity, glen = Math.hypot(...g);
+  const down = glen > 0 ? g.map((v) => v / glen) : [0, -1, 0];
+  const candidates = [];
+  for (const r of records) {
+    const P = r.positions, add = (local, direction, target) => {
+      const local3 = mode === 'embedded' ? direction : localContactDirection(r.matrix, direction);
+      if (local3) candidates.push({ at: [P[3 * local], P[3 * local + 1], P[3 * local + 2]], primitive: r.primitive, vertex: r.vertexOf ? r.vertexOf(local) : local, direction: local3, target });
+    };
+    if (mode === 'attached') {
+      for (const { target, records: rs } of receivers) for (const rr of rs) for (const [local, normal] of onFaces(P, rr.positions, rr.indices)) add(local, normal.map((x) => -x), target);
+      continue;
+    }
+    for (let local = 0; local < P.length / 3; local++) {
+      const p = [P[3 * local], P[3 * local + 1], P[3 * local + 2]];
+      if (mode === 'embedded') {
+        if (terrain.witness([p[0], p[1] + GROUND_EMBED_MAX - EMBED_SEAT, p[2]], [0, -1, 0], GROUND_EMBED_MAX - 2 * EMBED_SEAT)) add(local, [0, -1, 0], { model: terrain.name });
+        continue;
+      }
+      const origin = p.map((v, k) => v - SEAT * down[k]);
+      if (onTerrain) {
+        if (terrain.witness(origin, down, 2 * SEAT) && !(terrain.slopeAt?.(p[0], p[2]) > 60)) add(local, down, { model: terrain.name });
+        continue;
+      }
+      const target = receivers.find(({ records: rs }) => rs.some((rr) => rr.body.colliders.some((c) => {
+        const hit = r.physics.raycastCollider(c, origin, down, { maxDistance: 2 * SEAT, solid: false });
+        return hit && contactWitnessFacesSource(hit.normal, down) && -dot3(hit.normal, down) >= STEEPEST && hitsPosedSurface(rr, origin, down, 2 * SEAT);
+      })))?.target;
+      if (target) add(local, down, target);
+    }
+  }
+  const found = spread(candidates, count);
+  if (!found.length)
+    return mode === 'attached' ? 'no vertex lies on a face of its receiver' : mode === 'embedded' ? 'the drawn terrain stands 2 to 498 mm above none of its vertices'
+      : 'no vertex rests on its receiver within 1 mm on ground no steeper than 60 degrees';
+  return found.map(({ primitive, vertex, direction, target }) => ({ primitive, vertex, target: { ...target }, direction: direction.map((x) => x + 0) }));
 }
 
 function checkSceneContacts(engine, elapsed, audit) {
@@ -291,6 +353,7 @@ function checkSceneContacts(engine, elapsed, audit) {
   const synced = new Set(),
     models = new Map(),
     names = new Map(),
+    keys = new Map(),
     bodies = new Map(),
     visibleGroups = new Map(),
     dynamic = [],
@@ -334,6 +397,7 @@ function checkSceneContacts(engine, elapsed, audit) {
       const key = authoredName ?? model.root.name;
       if (terrain && key === terrain.name) throw Error('A model uses the name of the contact terrain: ' + key);
       names.set(key, names.has(key) ? null : model);
+      keys.set(model, key);
     }
     const node = source.primitives[0].nodeIndex;
     const intent = model.asset.doc.nodes[node].extras?.margo?.contact;
@@ -382,6 +446,9 @@ function checkSceneContacts(engine, elapsed, audit) {
       if (expected === null ? stepCount === 0 : stepCount !== expected)
         throw Error(`Missing committed sweep coverage at ${mesh.name}: got ${stepCount} steps, expected ${expected ?? 'at least 1'}`);
       dynamic.push({ records, name: mesh.name });
+    } else if (['supported', 'attached', 'embedded'].includes(intent?.mode) && intent.samples === undefined && intent.instances === undefined) {
+      // Intent without points (packages/blender/FORMAT.md, Contact intent): the points are derived below.
+      for (const [index, records] of groups.entries()) obligations.push({ model, records, intent, samples: null, name: nameAt(index) });
     } else if (
       ['supported', 'attached', 'embedded'].includes(intent?.mode) &&
       (Array.isArray(intent.instances)
@@ -428,6 +495,23 @@ function checkSceneContacts(engine, elapsed, audit) {
     if (!dependents) supportedBy.set(receiver, dependents = new Set());
     dependents.add(dependent);
   }
+  for (const obligation of obligations)
+    if (!obligation.samples) {
+      const { records, intent, name } = obligation;
+      const cached = derivedSamples.get(records[0]);
+      if (cached?.generation === (generations.get(engine) ?? 0)) obligation.samples = cached.samples;
+      else {
+        const found = deriveSamples(obligation, { models, names, keys, terrain });
+        if (typeof found === 'string') {
+          if (!audit) throw Error(`No ${intent.mode} contact for ${name}: ${found}`);
+          miss({ name, mode: intent.mode, target: intent.target, gap: null, message: `No ${intent.mode} contact for ${name}: ${found}` });
+          obligation.samples = [];
+          continue;
+        }
+        derivedSamples.set(records[0], { generation: generations.get(engine) ?? 0, samples: found });
+        obligation.samples = found;
+      }
+    }
   for (const { model, records, intent, samples, name } of obligations)
     for (const sample of samples) {
       const { primitive, vertex, target, direction } = sample;

@@ -34,11 +34,14 @@ export interface MeshContactOptions {
   /** The mesh's contact model name, unique in the scene and not 'terrain'; receivers are named by it. */
   name: string;
   mode: 'fixed' | 'supported' | 'attached' | 'embedded' | 'rolling';
-  /** The receiver: 'terrain', a mesh tagged with tagMeshContact, or a glTF target `{ model, name }`. Rolling: the model holding the surfaces. */
-  on?: 'terrain' | object | { model: string; name?: string; node?: number; instance?: number };
-  /** Explicit contact points: mesh-local vertex positions and unit directions, six numbers each. */
+  /**
+   * The receiver: 'terrain', a mesh tagged with tagMeshContact, any drawn mesh of a surface class `{ surface, model? }`,
+   * or a glTF target `{ model, name }`. Rolling: the model holding the surfaces.
+   */
+  on?: 'terrain' | object | { surface: string; model?: string } | { model: string; name?: string; node?: number; instance?: number };
+  /** Explicit contact points: mesh-local vertex positions and unit directions, six numbers each. Default: derived by the frame check. */
   points?: readonly number[];
-  /** Most contact points derived from the geometry, spread over the contact. Default 8. */
+  /** Most contact points the frame check derives, spread over the contact. Default 8. */
   count?: number;
   /** The surface class this mesh is (rail, deck) for rolling objects. */
   surface?: string;
@@ -50,7 +53,13 @@ export interface MeshContactOptions {
   axle?: readonly [number, number, number];
 }
 /**
- * Tags a mesh built in code (a @margoengine/materials `createMesh` mesh) with a glTF-equivalent contact; bind it after
- * with `bindGLTFCollisionSurfaces` and the frame check treats it exactly like a tagged glTF asset.
+ * Tags a mesh built in code (a @margoengine/materials `createMesh` mesh) with contact intent, the model a glTF
+ * `margo:contact` tag declares; bind it after with `bindGLTFCollisionSurfaces` and the frame check derives its points
+ * and checks it exactly like a tagged glTF asset.
  */
 export function tagMeshContact<M extends object>(mesh: M, options: MeshContactOptions): M;
+/**
+ * Drops the contact points the frame check derived from intent for `engine`'s meshes, so the next check derives them
+ * again at the current pose and terrain: call it after placing or moving an object or rebuilding the ground.
+ */
+export function deriveSceneContacts(engine: Engine): void;

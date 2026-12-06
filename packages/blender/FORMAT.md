@@ -200,7 +200,7 @@ Exactly one of `margo:contactTarget`, `margo:contactTargetSurface` or `margo:con
   member's own geometry at the same pose, and the drawn member is the one checked (as for MSFT_lod, one node drawn at a
   time).
 
-### What the engine derives (at load or placement, again whenever the pose, terrain or drawn LOD changes)
+### What the engine derives (when the frame check first meets the part, and again after `deriveSceneContacts(engine)`, which a placement calls)
 
 - `supported`: from the candidate vertices (the contact face set, else all), the ground line: those whose cast straight
   down (gravity) meets the receiver within 1 mm (2 mm inside the 2 mm behind to 3 mm ahead witness window), on receiver

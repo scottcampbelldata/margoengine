@@ -203,7 +203,7 @@ test('contact points resolve in linear work over a large mesh, and an object pas
 
 // An instanced fitting merged from several Blender objects (the Last Train exporter's bins and benches) keeps each
 // object's own contact tags per instance row in extras.margo.contact.instances; the flat tags hold no points.
-test('decode reads per-instance contact rows in instance order and refuses a wrong count or missing points', async () => {
+test('decode reads per-instance contact rows in instance order and refuses a wrong count', async () => {
   const bin = (extras, rows = 2) => {
     const asset = tagged([triangle(), triangle(1)], [
       { name: 'Body', mesh: 0, extras: { 'margo:collider': 'mesh' } },
@@ -236,6 +236,34 @@ test('decode reads per-instance contact rows in instance order and refuses a wro
   await assert.rejects(bin({ ...flat, margo: { contact: { instances: [rows[1], rows[0]] } } }).decode(), /rows in instance order.*\(row 0\)/);
   await assert.rejects(bin({ ...flat, margo: { contact: { instances: [rows[0], row(1, [5, 5, 5])] } } }).decode(),
     /Object 'Bin': 'margo:contactPoints' must be positions of exported mesh vertices on instance 1/);
-  await assert.rejects(bin(flat).decode(),
-    /Object 'Bin': 'margo:contactPoints' must be one or more position and direction triples, or per-row tags in extras.margo.contact.instances/);
+  // With no points at all the tags are intent (FORMAT.md, Contact intent): every row inherits mode and receiver.
+  const intent = bin(flat);
+  await intent.decode();
+  assert.deepEqual(intent.doc.nodes[1].extras.margo.contact, { mode: 'attached', target: { node: 0 } });
+});
+
+test('decode reads contact intent without points: a named receiver, a surface class, the terrain and a point count', async () => {
+  const one = (extras) => tagged([triangle(), triangle()], [
+    { name: 'Post', mesh: 0, extras: { 'margo:collider': 'mesh', 'margo:contact': 'supported', ...extras } },
+    { name: 'Deck', mesh: 1, extras: { 'margo:collider': 'mesh', 'margo:surface': 'deck' } },
+  ]);
+  const read = async (extras) => {
+    const asset = one(extras);
+    await asset.decode();
+    return asset.doc.nodes[0].extras.margo.contact;
+  };
+  assert.deepEqual(await read({ 'margo:contactTarget': 'Deck' }), { mode: 'supported', target: { node: 1 } });
+  assert.deepEqual(await read({ 'margo:contactTargetSurface': 'deck', 'margo:contactCount': 3 }), { mode: 'supported', target: { surface: 'deck' }, count: 3 });
+  assert.deepEqual(await read({ 'margo:contactTargetModel': 'terrain' }), { mode: 'supported', target: { model: 'terrain' } });
+  assert.deepEqual(await read({ 'margo:contactTarget': 'Rails', 'margo:contactTargetModel': 'line' }), { mode: 'supported', target: { model: 'line', name: 'Rails' } });
+  assert.deepEqual(await read({ 'margo:contact': 'embedded' }), { mode: 'embedded', target: { model: 'terrain' } });
+  const cases = [
+    [{}, /Post.*margo:contactTarget.*must be the unique name of the receiving mesh object/],
+    [{ 'margo:contactTarget': 'Nowhere' }, /Post.*another mesh in the model/],
+    [{ 'margo:contactTarget': 'Deck', 'margo:contactTargetSurface': 'deck' }, /Post.*without margo:contactTarget/],
+    [{ 'margo:contactTargetSurface': 'deck', 'margo:contactCount': 0 }, /Post.*margo:contactCount/],
+    [{ 'margo:contactTargetModel': 'terrain', 'margo:contactTarget': 'Deck' }, /Post.*unset on a contact with the terrain/],
+    [{ 'margo:contact': 'embedded', 'margo:contactTargetModel': 'line' }, /Post.*terrain, or unset, on an embedded object/],
+  ];
+  for (const [extras, error] of cases) await assert.rejects(one(extras).decode(), error);
 });
