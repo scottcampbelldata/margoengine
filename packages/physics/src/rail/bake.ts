@@ -203,7 +203,7 @@ export class RailBake {
       throw Object.assign(
         new MargoError(
           'failed',
-          `Rail run ${first.run} cannot be run: ${first.code} on car ${first.car} at ${first.time.toFixed(3)} s, short by ${first.shortfall.toFixed(0)} N (${findings.length} findings). Ease the schedule or change the train.`,
+          `Rail run ${first.run} cannot be run: ${first.code} on car ${first.car} at ${first.time.toFixed(3)} s, ${first.code === 'rail-track-end' ? `at ${first.required.toFixed(1)} m on a ${first.available.toFixed(1)} m track` : `short by ${first.shortfall.toFixed(0)} N`} (${findings.length} findings). ${first.code === 'rail-track-end' ? 'Keep the schedule on the track' : 'Ease the schedule or change the train'}.`,
         ),
         { findings },
       );

@@ -33,6 +33,16 @@ test("Last Train's timetable asks no more of the train than its brakes and adhes
   assert.ok(-brake <= 0.8 && pull <= 0.55, `peak braking ${-brake} and pull ${pull} m/s^2`);
 });
 
+test("Last Train's timetable keeps every car on the line (the bake job's rail-track-end of 2026-12-06)", () => {
+  const { options, track } = lastTrainRailBake({ commit: 'a'.repeat(40) });
+  const front = options.cars[0].distance - options.timetable.distance(options.timetable.start),
+    rear = options.cars.at(-1).distance - options.timetable.distance(options.timetable.start);
+  for (let t = options.timetable.start; t <= options.end; t += 0.25) {
+    const s = options.timetable.distance(t);
+    assert.ok(s + front <= track.length && s + rear >= 0, `at ${t} s the train spans ${s + rear} to ${s + front} m of ${track.length}`);
+  }
+});
+
 test('the rail probe poses every car of a bake and fails closed on a coupler off its rest spacing', async () => {
   const { RAIL_EXAMPLE_CAR, RailRun, railTrack } = await import('@margoengine/physics/rail');
   const { probeRailBake } = await import('../last-train-rail-probe.mjs');

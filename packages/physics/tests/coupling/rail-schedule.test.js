@@ -46,6 +46,17 @@ test('R-b: braking harder than wet rail allows is a coded finding naming run, ti
   assert.equal(wet.read(0).distance, stop.distance(14));
 });
 
+test('R-b: a schedule that runs a car past the end of its track is a rail-track-end finding, not an adhesion miss', () => {
+  // 15 m/s from 560 m on a 600 m track: the car's centre passes the end after about 2.7 s.
+  const off = run({ cars: [car(560)], schedule: { timetable: new RailRun({ start: 0, from: 560, speed: 15 }) } }, 4);
+  const findings = off.findings();
+  assert.equal(findings[0]?.code, 'rail-track-end');
+  assert.equal(findings[0].available, track.length);
+  assert.ok(findings[0].time > 2.6 && findings[0].time < 2.8 && findings[0].required > track.length);  return loadRailBake({ cars: [car(560)], timetable: new RailRun({ start: 0, from: 560, speed: 15 }), end: 4, rate: RATE }).then((bake) =>
+    assert.throws(() => bake.read(0, 1), /rail-track-end on car 0 at 2\.[67]\d\d s, at 6\d\d\.\d m on a 600\.0 m track/),
+  );
+});
+
 test('R-b: couplers carry the traction to unpowered cars and a weak coupler is a finding; types set limits', () => {
   const pull = new RailRun({ start: 0, from: 100, speed: 0, changes: [{ at: 0, over: 10, by: 10 }] });
   const cars = [car(100), car(85, torques(0)), car(70, torques(0))];

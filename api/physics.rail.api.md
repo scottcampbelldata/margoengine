@@ -179,7 +179,8 @@ export interface RailFinding {
     readonly shortfall: number;
 }
 
-export type RailFindingCode = 'rail-adhesion' | 'rail-traction' | 'rail-brake' | 'rail-coupler-tension' | 'rail-coupler-compression';
+export type RailFindingCode = 'rail-adhesion' | 'rail-traction' | 'rail-brake' | 'rail-coupler-tension' | 'rail-coupler-compression'
+ | 'rail-track-end';
 
 export interface RailFrame {
     readonly position: Float64Array;

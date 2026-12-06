@@ -50,7 +50,7 @@ export const CHAINAGE_RUNS = [
   { start: 200, chainage: 884, speed: 5.4 },
   { start: 300, chainage: FOREST_CHAINAGE - 7.2, speed: 6 },
   { start: 600, chainage: 1098, speed: 6.3 },
-  { start: 700, chainage: 1600, speed: 12 },
+  { start: 700, chainage: 1600, speed: 12, changes: [{ at: 850, over: 24, by: -12 }] },
   { start: 1000, chainage: 4000, speed: 0 },
   ...STORY_RUNS,
 ];

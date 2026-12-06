@@ -11,7 +11,7 @@
     { "name": "cold-open", "note": "Car A's centre onto the gorge viaduct (849) at 200 s, the tail at the lower portal (1070) at 253 s", "start": 200, "chainage": 884, "speed": 5.4 },
     { "name": "chapter-one", "note": "From the forest edge as shot 2 sees the train pass it, out onto the gorge viaduct", "start": 300, "chainage": { "mark": "forest", "plus": -7.2 }, "speed": 6 },
     { "name": "bore-full", "note": "Chapter four through the tunnel (600 to 680 s)", "start": 600, "chainage": 1098, "speed": 6.3 },
-    { "name": "viaducts", "note": "Chapters two and seven past the upper portal over the second and third viaducts (700 to 840 s)", "start": 700, "chainage": 1600, "speed": 12 },
+    { "name": "viaducts", "note": "Chapters two and seven past the upper portal over the second and third viaducts (700 to 840 s), then out of sight to a stand before the end of the line", "start": 700, "chainage": 1600, "speed": 12, "changes": [{ "at": 850, "over": 24, "by": -12 }] },
     { "name": "hidden", "note": "The free window: the train stands hidden at the far end", "start": 1000, "chainage": 4000, "speed": 0 },
     { "name": "grade", "start": 2000, "chainage": 3570, "speed": 5.8, "film": { "seconds": 100 } },
     { "name": "climb36", "start": 2100, "chainage": 100, "speed": 6.3, "film": { "seconds": 100 } },

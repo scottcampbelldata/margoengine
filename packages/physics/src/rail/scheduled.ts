@@ -28,7 +28,9 @@ export type RailFindingCode =
   | 'rail-traction'
   | 'rail-brake'
   | 'rail-coupler-tension'
-  | 'rail-coupler-compression';
+  | 'rail-coupler-compression'
+  /** The schedule puts the car off its track (`required` its distance, `available` the track's length). */
+  | 'rail-track-end';
 
 /**
  * A stretch of a schedule the train cannot run: from `time` to `until` (timetable seconds), car `car` (and `axle` or
@@ -144,6 +146,13 @@ export function planSchedule(
     v = timetable.speed(time),
     s = timetable.distance(time);
   for (const train of plan.trains) {
+    // A car the schedule puts past either end of its track stands on a clamped end sample with no wheel load: name
+    // that, not the adhesion and traction misses it causes.
+    for (const i of train.cars) {
+      const car = cars[i]!,
+        d = s + offsets[i]!;
+      report(plan, `end:${i}`, d < 0 || d > car.track.length, { code: 'rail-track-end', time, car: i, required: d, available: car.track.length });
+    }
     // The force each car needs along the track (m a less gravity's pull down the grade), and the train's total.
     const need = train.cars.map((i) => {
       const car = cars[i]!;
