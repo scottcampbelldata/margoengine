@@ -84,6 +84,12 @@ export interface GeoWindow {
     readonly east: number;
 }
 
+export interface JoinedElevation {
+    readonly datum: string;
+    readonly parts: readonly Elevation[];
+    at(lat: number, lon: number): number;
+}
+
 export interface LocalFrame {
     readonly site: Required<Site>;
     readonly ellipsoid: Ellipsoid;
@@ -144,6 +150,8 @@ export const WGS84: Ellipsoid;
 
 export function elevationField(elevation: Elevation, options: ElevationFieldOptions): ElevationField;
 
+export function joinElevations(parts: readonly Elevation[]): JoinedElevation;
+
 export function localFrame(site: Site, ellipsoid?: Ellipsoid): LocalFrame;
 
 export function mosaicElevation(tiles: readonly ProjectedElevation[]): ProjectedElevation;
@@ -153,6 +161,11 @@ export function projectedElevationField(elevation: ProjectedElevation, options?:
 export function readElevation(raster: ElevationRaster, georeference: ElevationGeoreference, options?: ElevationOptions): Elevation;
 
 export function readProjectedElevation(raster: ElevationRaster, georeference: ElevationGeoreference, options?: ElevationOptions): ProjectedElevation;
+
+export function rebaseElevation(elevation: Elevation, options: {
+    readonly datum: string;
+    readonly offset: number;
+}): Elevation;
 
 // Not exported from this entry, but used by the exports above:
 

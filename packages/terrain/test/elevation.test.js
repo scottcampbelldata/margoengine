@@ -173,3 +173,27 @@ test('the default box puts a texel on the site, so a shoal top there keeps its o
     near(bed.size[0] / spacing, Math.round(bed.size[0] / spacing), 1e-9);
   }
 });
+
+test('a lake grid is rebased by a stated offset and joined to land only on one datum', async () => {
+  const { rebaseElevation, joinElevations } = await import('@margoengine/terrain/elevation');
+  const lake = readElevation(raster(), geo, { datum: 'lake low water datum' });
+  const land = readElevation(raster(), { ...geo, transform: [0.01, 0, -85.92, 0, -0.01, 47.05] }, { datum: 'NAVD88' });
+  // 183 m is the stated offset of the lake datum in NAVD88, as a test value.
+  const rebased = rebaseElevation(lake, { datum: 'NAVD88', offset: 183 });
+  assert.equal(rebased.datum, 'NAVD88');
+  near(rebased.at(47.02, -85.97), lake.at(47.02, -85.97) + 183, 1e-9, 'height');
+  near(rebased.max, lake.max + 183, 1e-9, 'max');
+  assert.equal(lake.datum, 'lake low water datum', 'the source grid is untouched');
+  // The lake grid spans 86.00 W to 85.92 W and the land grid 85.92 W to 85.84 W: each answers on its own side.
+  const both = joinElevations([land, rebased]);
+  assert.equal(both.datum, 'NAVD88');
+  assert.equal(both.at(47.02, -85.88), land.at(47.02, -85.88));
+  near(both.at(47.02, -85.97), rebased.at(47.02, -85.97), 1e-9, 'lake side');
+  assert.ok(Number.isNaN(both.at(10, 10)));
+  // Fail closed: different datums, an unknown datum, no grids, and a bad offset are all refused with what to do.
+  assert.throws(() => joinElevations([land, lake]), /will not join.*NAVD88.*lake low water datum.*rebaseElevation/);
+  assert.throws(() => joinElevations([readElevation(raster(), geo)]), /unknown/);
+  assert.throws(() => joinElevations([]), /at least one grid/);
+  assert.throws(() => rebaseElevation(lake, { datum: 'NAVD88', offset: Number.NaN }), /offset in metres/);
+  assert.throws(() => rebaseElevation(lake, { datum: ' ', offset: 1 }), /datum/);
+});

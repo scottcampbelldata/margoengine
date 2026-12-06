@@ -1630,6 +1630,23 @@ const bed = elevationField(shoal, {site: {lat: 47.41875, lon: -85.79875}, spacin
 console.log(shoal.missing, bed(0, 0).toFixed(1), bed.surveyed[1].toFixed(1), bed.datum); // 1 -12.0 92.6 Lake Superior ...
 ```
 
+A USGS 3DEP 1/3 arc-second tile is 10,812 by 10,812 samples, over the decoder's default `maxPixels` of 2^26, so open it
+with `openTIFF(bytes, {maxPixels: 2 ** 27})`; the tile's vertical datum is NAVD 88 and the file does not say so, so pass it
+as `datum`. Land and lake grids carry different datums (a NOAA NCEI Great Lakes grid is metres from the lake's low water
+datum): `rebaseElevation(lake, {datum, offset})` states a grid against another datum by an offset you cite, and
+`joinElevations([land, lake])` reads several grids as one surface, refusing grids that name different datums.
+
+```ts
+import {joinElevations, readElevation, rebaseElevation} from 'margoengine/terrain/elevation';
+const geo = (west: number) => ({transform: [0.01, 0, west, 0, -0.01, 47.05] as const, raster: 'area' as const, noData: -9999,
+  crs: {model: 'geographic', epsg: 4269, citation: 'NAD83'}, verticalUnits: null});
+const page = (depth: number) => ({width: 2, height: 2, samples: new Float32Array([depth, depth, depth, depth])});
+const lake = readElevation(page(-20), geo(-86.02), {datum: 'Lake Superior LWD'}); // 20 m below the lake's datum
+const land = readElevation(page(190), geo(-86.0), {datum: 'NAVD88'});
+const shore = joinElevations([land, rebaseElevation(lake, {datum: 'NAVD88', offset: 183})]); // offset: cite the gauge
+console.log(shore.at(47.04, -85.995), shore.at(47.04, -86.015)); // 190 (land) 163 (lake bed in NAVD 88)
+```
+
 | `elevationField` option | Default | Meaning |
 | --- | --- | --- |
 | `site` | required | `{lat, lon, height?}` or a `localFrame`: the world origin |

@@ -283,6 +283,80 @@ export function readProjectedElevation(
 }
 
 /**
+ * The same grid with its heights stated against another vertical datum: every height gains `offset` metres, and the
+ * result names `datum`. A GeoTIFF seldom carries its datum, so the offset is yours to state and cite: for the NOAA NCEI
+ * Great Lakes grids the heights are metres from the lake's low water datum, and a land grid in NAVD 88 joins them once
+ * the lake's low water datum is given in NAVD 88 at the place (a gauge's published value; the two differ along a coast).
+ * @example
+ * const lake = readElevation(page, georeference, { datum: 'Lake Superior LWD' });
+ * const lakeNavd = rebaseElevation(lake, { datum: 'NAVD88', offset: 182.9 }); // LWD in NAVD 88, cited from the gauge
+ * @throws RangeError for an offset that is not finite metres or a datum that is not named.
+ */
+export function rebaseElevation(
+  elevation: Elevation,
+  options: { readonly datum: string; readonly offset: number },
+): Elevation {
+  const { datum, offset } = options;
+  if (typeof datum !== 'string' || !datum.trim())
+    throw bad('rebaseElevation needs the datum the heights are now stated against');
+  if (!Number.isFinite(offset))
+    throw bad('rebaseElevation needs the offset in metres between the two datums, a finite number');
+  const heights = new Float32Array(elevation.heights.length);
+  for (let i = 0; i < heights.length; i++) heights[i] = elevation.heights[i]! + offset;
+  return {
+    ...elevation,
+    heights,
+    datum,
+    min: elevation.min + offset,
+    max: elevation.max + offset,
+    at: (lat, lon) => elevation.at(lat, lon) + offset,
+  };
+}
+
+/** Land and water grids read as one, from {@link joinElevations}. */
+export interface JoinedElevation {
+  /** The one vertical datum every part is stated against. */
+  readonly datum: string;
+  /** The grids, in the order they are tried. */
+  readonly parts: readonly Elevation[];
+  /** The height of the first part that holds a valid sample at the point, metres; NaN where none does. */
+  at(lat: number, lon: number): number;
+}
+
+/**
+ * Reads several geographic grids as one surface (a shore's land tile over a lake's bathymetry): a point takes the height
+ * of the first grid that has a valid sample there. The grids must name the same vertical datum, because a height from
+ * one datum next to a height from another is a step in the ground that is not there; state the offset with
+ * {@link rebaseElevation} first.
+ * @example
+ * const shore = joinElevations([land, rebaseElevation(lake, { datum: land.datum, offset: 182.9 })]);
+ * shore.at(46.7694, -84.9563); // land where the tile has ground, the lake bed where it has water
+ * @throws RangeError for no grids, grids that name different datums, or a datum that is 'unknown'.
+ */
+export function joinElevations(parts: readonly Elevation[]): JoinedElevation {
+  if (!parts.length) throw bad('joinElevations needs at least one grid');
+  const datum = parts[0]!.datum;
+  if (datum === 'unknown')
+    throw bad('joinElevations needs each grid to name its vertical datum, and this one is unknown');
+  for (const part of parts)
+    if (part.datum !== datum)
+      throw bad(
+        `joinElevations will not join heights from "${datum}" to heights from "${part.datum}"; state the offset between them with rebaseElevation first`,
+      );
+  return {
+    datum,
+    parts,
+    at(lat, lon) {
+      for (const part of parts) {
+        const h = part.at(lat, lon);
+        if (!Number.isNaN(h)) return h;
+      }
+      return Number.NaN;
+    },
+  };
+}
+
+/**
  * Joins projected tiles that share one sample lattice (the same step, offsets a whole number of steps apart, as the 1 km
  * tiles of swissALTI3D) into one grid; where tiles overlap the later tile's valid sample wins, and where none reaches
  * the sample is missing.
