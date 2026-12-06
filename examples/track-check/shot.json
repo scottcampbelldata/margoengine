@@ -31,6 +31,7 @@
     "page": {
       "path": "examples/track-check/index.html",
       "query": {
+        "kit": "none",
         "capture": 1,
         "seconds": 12
       },

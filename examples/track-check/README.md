@@ -12,7 +12,7 @@ Its sleepers are the track kit's library parts (asset library `track/kit/sleeper
 track-kit jobs; `?kit=` names another root, `?kit=none` keeps the generated sleepers): `buildTrack` picks one per
 sleeper by its seeded state and `placeTrackKit` draws them as instances. The ground is the graded terrain under a dry
 soil scan (`brown_mud_dry`) with `GrassScatter` grass up to the ballast toe (`trackCorridor` as a kept-clear path),
-lit by the sky's sun and environment with `Shadows`, `GTAO`, an AgX `Tonemap` and `SMAA`, at 4x MSAA.
+(the shot renders with `kit: none` until KB-TRACK-KITCONTACT1 binds the library sleepers as solver boundaries), lit by the sky's sun and environment with `Shadows`, `GTAO`, an AgX `Tonemap` and `SMAA`, at 4x MSAA.
 
 The camera reads the route: rail level running ahead, three-quarter beside the line, then wide (`?seconds=`, default 12).
 

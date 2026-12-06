@@ -203,6 +203,25 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Also found:** the README's production capture example used an `engine` and a `bed` it never made; it now builds a
   one-node bed in memory and runs as written.
 
+### Open 2026-12-06: the track kit's library sleepers have no solver boundary, so a captured page stops at its first frame (KB-TRACK-KITCONTACT1, vehicles/track-kit, gltf)
+
+- **Repro:** job `20261206-154540987-shot-db527e8c` (examples/track-check with its library sleepers, baseline
+  3a551fc809) failed at its first frame with `Missing solver boundary for sleeper_lod0` (gltf support-placement's
+  per-frame check of every drawn mesh).
+- **Cause:** three gaps. (1) `placeTrackKit` draws each part through runtime `PBRInstances`, but
+  `bindGLTFCollisionSurfaces` binds instances only when the node carries `EXT_mesh_gpu_instancing`. It refuses runtime
+  rows, though its `sync` already verifies that the rows never change after binding. (2) Nothing binds the part models;
+  the page binds only the track model. (3) The Codex kit sleepers declare `margo:contact: supported` on a `ballast`
+  surface, while the generated sleepers they replace are `margo:embedsIn: ballast` at the sleeper depth. Bound as
+  they are, the kit sleepers would overlap the ballast they sit in. The rails and plates rest on the hidden
+  generated sleepers, so their receivers would be disabled.
+- **Fix to build:** bind runtime static instances in gltf collision surfaces (rows fixed at binding, checked by
+  `sync`). Have `placeTrackKit` return the part bindings (or document binding them). Give the placed parts the
+  generated sleepers' embedding (`embedsIn` ballast at the sleeper depth) and make them the plates' receivers. Add a
+  CPU contact-audit test of a kit-placed track at every LOD state.
+- **Workaround:** `examples/track-check`'s shot renders with `kit: none` (the generated sleepers) until this is fixed.
+  The interactive page still draws the library sleepers.
+
 ### Fixed 2026-12-06: a failed prune of an old snapshot failed the job whose own snapshot was made (KB-SHOT-SNAPPRUNE1, tools/shot)
 
 - **Repro:** job `20261206-154006906-shot-e0a3bfa6` (examples/track-check, baseline 3a551fc809) failed before any
