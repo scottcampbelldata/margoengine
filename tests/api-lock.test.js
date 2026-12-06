@@ -83,6 +83,27 @@ test('removals, renames, parameter edits, aliases, consts and local types are br
     assert.ok(compare(a, b).breaking.length, `${a} -> ${b}`);
 });
 
+test('a formatter writing a member union over several lines with a leading pipe is no change', () => {
+  const one = `export interface O {
+  on?: 'a' | { s: string } | object;
+}`;
+  const many = `export interface O {
+  on?:
+    | 'a'
+    | { s: string }
+    | object;
+}`;
+  assert.deepEqual(compare(one, many), { breaking: [], additive: [] });
+  assert.equal(
+    compare(
+      one,
+      `export interface O {
+  on?: | 'a' | object;
+}`,
+    ).breaking.length,
+    1,
+  );
+});
 test('members are matched by name, split at depth, and retain overloads', () => {
   assert.equal(
     parseReport(report('export class C { get(): void; readonly: number; }')).items.get('class:C')[0].members.size,

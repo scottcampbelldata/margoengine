@@ -41,7 +41,14 @@ function withoutBindings(values) {
   return out;
 }
 
-const canonical = (text) => withoutBindings(tokens(text).map((t) => t.value)).join(' ');
+// A leading `|` or `&` of a union or intersection (how formatters write a type over several lines) means nothing.
+const leading = new Set([':', '=', '(', '<', '[', ',', '|', '&', '=>']);
+const canonical = (text) =>
+  withoutBindings(
+    tokens(text)
+      .map((t) => t.value)
+      .filter((v, i, all) => !((v === '|' || v === '&') && (i === 0 || leading.has(all[i - 1])))),
+  ).join(' ');
 export const declarationHash = (text) =>
   createHash('sha1').update(text.replaceAll('\r\n', '\n').trim()).digest('hex').slice(0, 8);
 
