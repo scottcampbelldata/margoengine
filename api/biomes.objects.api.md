@@ -29,6 +29,7 @@ export class BiomeObjects implements Disposable {
         readonly soil?: RootSoil;
     }): void;
     setFelled(felled?: readonly FelledInstance[]): void;
+    addCasters(add: (caster: ScatterTiles) => () => void): () => void;
     private constructor();
     static attach(engine: EngineKernel, placement: BiomePlacement, options: BiomeObjectsOptions): Promise<BiomeObjects>;
     dropped: number;
@@ -113,6 +114,11 @@ export function checkBiomeMeshes(meshes: unknown): asserts meshes is Readonly<Re
 export function detailFits(bounds: readonly [number, number, number, number], resolution: number, species: number, limit: number, budget?: number): boolean;
 
 export const felledKey: (x: number, z: number) => string;
+
+export function felledTurn(rotation: readonly [number, number, number, number]): {
+    up: [number, number, number];
+    yaw: number;
+};
 
 export function foliageWidth(geometry: {
     readonly vertices: ArrayLike<number>;

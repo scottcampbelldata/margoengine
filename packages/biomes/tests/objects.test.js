@@ -3,7 +3,7 @@ import { speedBudget } from '../../../scripts/speed/budgets.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpuTimer } from '../../../scripts/support/cpu-budget.mjs';
-import { BiomeObjects } from '../dist/objects.js';
+import { BiomeObjects, felledTurn } from '../dist/objects.js';
 
 test('BiomeObjects.attach checks its engine, placement, heightmap, bounds and distances', async () => {
   const engine = { camera: { position: [0, 0, 0] } },
@@ -919,9 +919,10 @@ test('every felled tree lies where it stood, turned the way it fell: stump and s
   objects.dispose();
 });
 
-// Felled trees settled by the physics (setFelled, as BiomeView.setBlastFate's settle gives them): each is drawn posed in
-// one set of instances, and the tiles draw only a snapped one's stump, not its laid copy.
-test('posed felled trees are drawn as instances where they came to rest; the tiles draw only their stumps', async () => {
+// Felled trees settled by the physics (setFelled, as BiomeView.setBlastFate's settle gives them): each is its species'
+// own form drawn by posed scatter tiles (its maps and cut-out leaf cards as the standing tree's), at its foot and up, and
+// the tiles draw only a snapped one's stump, not its laid copy. Shadows (addCasters) take the posed trees as they come.
+test('posed felled trees draw their species form with its cut-outs where they came to rest; shadows take them', async () => {
   const species = [{ key: 'oak', mesh: 'procedural:broadleaf', layer: 1 }],
     placement = { tile() {}, species, details: [], tileSize: 256 },
     instances = new Uint8Array(2 * 8);
@@ -929,23 +930,107 @@ test('posed felled trees are drawn as instances where they came to rest; the til
   instances[9] = 128; // and at 128 m: uprooted
   instances[5] = instances[13] = 128;
   const fate = (x) => (x < 96 ? { fate: 'broken', toward: 0 } : { fate: 'uprooted', toward: 0 }),
-    used = [],
-    engine = { camera: { position: [0, 0, 0] }, use: (effect) => used.push(effect) },
+    engine = { camera: { position: [0, 0, 0] }, use() {} },
     objects = await BiomeObjects.attach(engine, placement, { heightmap: () => undefined, bounds: [0, 0, 512, 512], fate }),
     tile = { x: 0, z: 0, origin: [0, 0], size: 256, count: 2, instances, species: ['oak'], density: [] },
-    lying = { rotation: [0, 0, -Math.SQRT1_2, Math.SQRT1_2], scale: 1, species: 'oak' };
-  const before = used.length;
-  objects.setFelled([
-    { key: '64.00,0.00', fate: 'broken', position: [64, 0.8, 0], ...lying },
-    { key: '128.00,0.00', fate: 'uprooted', position: [128, 2, 0], ...lying },
-  ]);
-  const posed = used.slice(before).filter((e) => String(e.name).startsWith('scatter:instances'));
-  assert.equal(posed.length, 1, 'one set of instances for every posed tree');
+    // Turned a quarter about -Z: its +Y (up the stem) points along +X.
+    lying = { rotation: [0, 0, -Math.SQRT1_2, Math.SQRT1_2], scale: 1, species: 'oak' },
+    shadowed = new Set(),
+    off = objects.addCasters((caster) => (shadowed.add(caster), () => shadowed.delete(caster))),
+    { ScatterTiles } = await import('@margoengine/scatter/tiles'),
+    setTile = ScatterTiles.prototype.setTile,
+    set = [];
+  const [trunk, crown] = objects.casters;
+  assert.equal(shadowed.size, 4, 'the oak, the snag and the stump');
+  ScatterTiles.prototype.setTile = function (key, origin, side, records, poses) {
+    set.push({ tiles: this, key, origin, side, records: Uint8Array.from(records), poses: [...(poses ?? [])] });
+    return setTile.call(this, key, origin, side, records, poses);
+  };
+  try {
+    objects.setFelled([
+      { key: '64.00,0.00', fate: 'broken', position: [64, 0.8, 0], ...lying },
+      { key: '128.00,0.00', fate: 'uprooted', position: [128, 2, 0], ...lying },
+    ]);
+  } finally {
+    ScatterTiles.prototype.setTile = setTile;
+  }
+  // A snapped oak (trunk, crown) and an uprooted one (trunk, crown, root plate), after the standing four.
+  const [, , , stump, stem, stemCrown, thrown, thrownCrown, plate, ...more] = objects.casters;
+  assert.equal(more.length, 0);
+  assert.equal(shadowed.size, 9, 'the posed trees cast shadows as they come');
+  for (const head of [stem, thrown]) assert.equal(head.options.posed, true);
+  for (const [part, head] of [[stemCrown, stem], [thrownCrown, thrown], [plate, thrown]]) {
+    assert.equal(part.options.share, head, 'each part draws with its stem');
+    assert.equal(part.options.alignToGround, 1, 'and swings to the poses as it does');
+  }
+  // The crown keeps the standing crown's maps: its base colour, its cut-out and the alpha it takes as coverage.
+  assert.ok(crown.options.textures, 'the standing crown is textured');
+  for (const c of [stemCrown, thrownCrown]) assert.deepStrictEqual(c.options.textures, crown.options.textures);
+  // A snapped stem lacks what stands under the break (the stump): its lowest vertex drawn is at the break or above.
+  const low = (part) => {
+    const v = part.geometries[0].vertices,
+      i = part.geometries[0].indices;
+    let lo = Infinity;
+    for (const k of i) lo = Math.min(lo, v[k * 6 + 1]);
+    return lo;
+  };
+  assert.ok(low(trunk) < 0.1 && low(stem) > 0.5, `the stem starts at its break (${low(stem)} m)`);
+  // Each laid at its foot (a snapped stem's 0.8 m back along its up, so its break meets the pose), +Y along +X, its
+  // turn about its own stem none: the yaw byte 0.
+  assert.deepEqual(
+    set.map(({ tiles, key, origin, side, records, poses }) => [
+      tiles, key, origin, side, records[0] | (records[1] << 8), records[5], records[6],
+      poses.map((v) => Math.round(v * 1e9) / 1e9 + 0),
+    ]),
+    [
+      [stem, 'felled:0,0', [0, 0], 256, Math.round((63.2 / 256) * 65536), 128, 0, [0.8, 1, 0, 0]],
+      [thrown, 'felled:0,0', [0, 0], 256, 32768, 128, 0, [2, 1, 0, 0]],
+    ],
+  );
   objects.add(tile, 10);
   // The laid copies were never made (no tree fell unposed); the stump was, and holds the snapped oak.
-  const [, , , stump, ...rest] = objects.casters;
-  assert.ok(stump, 'the stump entry');
-  assert.equal(rest.length, 0, 'no laid tree entries');
+  assert.equal(objects.casters.length, 9, 'no laid tree entries');
+  assert.ok(stump);
   objects.setFelled();
+  assert.equal(objects.casters.length, 4);
+  assert.equal(shadowed.size, 4, 'the cleared trees leave the shadows');
+  off();
+  assert.equal(shadowed.size, 0);
   objects.dispose();
+});
+
+// felledTurn: scatter's yaw then swing gives back any turn, to the yaw byte's 1.4 degrees.
+test('felledTurn splits a turn into the up scatter swings to and the yaw before it', () => {
+  const mat = ([x, y, z, w]) => [
+      [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+      [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+      [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
+    ],
+    apply = (m, v) => m.map((r) => r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
+  // Scatter's turn: by the yaw a about +Y (+X to (cos a, -sin a)), then Rodrigues from +Y to up about (up.z, 0, -up.x).
+  const scatter = (up, a, v) => {
+    const t = [v[0] * Math.cos(a) + v[2] * Math.sin(a), v[1], -v[0] * Math.sin(a) + v[2] * Math.cos(a)],
+      s = Math.hypot(up[2], up[0]);
+    if (s < 1e-9) return up[1] > 0 ? t : [t[0], -t[1], -t[2]];
+    const k = [up[2] / s, 0, -up[0] / s],
+      c = up[1],
+      dot = k[0] * t[0] + k[2] * t[2],
+      cross = [k[1] * t[2] - k[2] * t[1], k[2] * t[0] - k[0] * t[2], k[0] * t[1] - k[1] * t[0]];
+    return [0, 1, 2].map((i) => t[i] * c + cross[i] * s + k[i] * dot * (1 - c));
+  };
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+  for (let n = 0; n < 200; n++) {
+    const q = [rnd(), rnd(), rnd(), rnd()],
+      len = Math.hypot(...q),
+      unit = q.map((v) => v / len),
+      { up, yaw } = felledTurn(unit),
+      m = mat(unit);
+    assert.ok(Number.isInteger(yaw) && yaw >= 0 && yaw < 256);
+    for (const v of [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) {
+      const want = apply(m, v),
+        got = scatter(up, (yaw * 2 * Math.PI) / 256, v);
+      assert.ok(Math.hypot(...want.map((w, i) => w - got[i])) < 0.013, `turn ${n}: ${want} against ${got}`);
+    }
+  }
 });

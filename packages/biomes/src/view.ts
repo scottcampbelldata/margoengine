@@ -1373,9 +1373,11 @@ export class BiomeView implements Disposable {
         // The look and the dry time are the ones the plants were given; the record stays borrowed.
         if (!view.#disposed) view.#wetGround = held.run(() => WetGround.attach(engine, view.terrain, { ...wetness }));
       }
-      if (shadows)
-        for (const source of [view.terrain, ...(view.#objects?.casters ?? [])])
-          view.#offLights.push(shadows.add(source));
+      if (shadows) {
+        view.#offLights.push(shadows.add(view.terrain));
+        // The objects' casters, and those a blast's fate or a settle makes later (stumps, fallen and posed trees).
+        if (view.#objects) view.#offLights.push(view.#objects.addCasters((caster) => shadows.add(caster)));
+      }
       // The sky's light on the ground and the far ground (KB-TERRAIN-SKYAMBIENT1), as on the plants and props.
       if (typeof sky?.add === 'function')
         for (const ground of [view.terrain, ...(view.#horizon ? [view.#horizon] : [])])

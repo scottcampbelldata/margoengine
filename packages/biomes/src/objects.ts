@@ -867,81 +867,12 @@ function laidForm(
   return laid;
 }
 
-/** The mean linear colour of an sRGB image (a part's base colour map), read at 64 by 64 at most. */
-function textureMean(image: import('@margoengine/scatter').ScatterTextures['baseColor']): [number, number, number] | undefined {
-  let data: ArrayLike<number> | undefined;
-  if (image && 'data' in image && image.data) data = image.data;
-  else if (image && typeof OffscreenCanvas !== 'undefined') {
-    const w = Math.min(64, (image as { width: number }).width),
-      h = Math.min(64, (image as { height: number }).height),
-      g = new OffscreenCanvas(w, h).getContext('2d');
-    if (!g) return undefined;
-    g.drawImage(image as CanvasImageSource, 0, 0, w, h);
-    data = g.getImageData(0, 0, w, h).data;
-  }
-  if (!data?.length) return undefined;
-  // sRGB to linear (IEC 61966-2-1), averaged.
-  const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4),
-    sum = [0, 0, 0];
-  for (let i = 0; i < data.length; i += 4) for (let k = 0; k < 3; k++) sum[k]! += linear(data[i + k]! / 255);
-  return sum.map((v) => v / (data!.length / 4)) as [number, number, number];
-}
-
-/** A geometry as ScatterInstances' 80-byte vertices (position, normal, colour white), less what lies under `cut` m. */
-function packVertices(g: Geometry, cut: number): { vertices: Float32Array; indices: Uint32Array } {
-  const v = g.vertices,
-    n = v.length / 6,
-    vertices = new Float32Array(n * 20);
-  for (let i = 0; i < n; i++) {
-    vertices.set([v[i * 6]!, v[i * 6 + 1]!, v[i * 6 + 2]!], i * 20);
-    vertices.set([v[i * 6 + 3]!, v[i * 6 + 4]!, v[i * 6 + 5]!], i * 20 + 4);
-    vertices.set([1, 1, 1, 1], i * 20 + 16);
-  }
-  if (!(cut > 0)) return { vertices, indices: g.indices };
-  const kept: number[] = [];
-  for (let t = 0; t < g.indices.length; t += 3) {
-    const a = g.indices[t]!,
-      b = g.indices[t + 1]!,
-      c = g.indices[t + 2]!;
-    if (Math.max(v[a * 6 + 1]!, v[b * 6 + 1]!, v[c * 6 + 1]!) > cut) kept.push(a, b, c);
-  }
-  return { vertices, indices: Uint32Array.from(kept) };
-}
-
-/**
- * The column-major matrix of a felled tree's pose: its foot at `position`, turned by `rotation`, at `scale`; a snapped
- * stem's mesh moved down `cut` m first, so its break lies at the pose's foot.
- */
-function poseMatrix(
-  position: readonly [number, number, number],
-  rotation: readonly [number, number, number, number],
-  scale: number,
-  cut: number,
-): Float32Array {
-  const [x, y, z, w] = rotation,
-    m = new Float32Array(16),
-    r = [
-      1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y),
-      2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x),
-      2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y),
-    ];
-  for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) m[c * 4 + k] = r[c * 3 + k]! * scale;
-  // The foot, less the cut along the turned stem (the mesh's +Y).
-  for (let k = 0; k < 3; k++) m[12 + k] = position[k]! - r[3 + k]! * cut * scale;
-  m[15] = 1;
-  return m;
-}
-
 /**
  * An uprooted tree's root plate in the standing tree's frame: `generateRootPlateMesh` (on edge at the foot of a stem
  * lying along +X) turned back up, its centre under the foot, sized by `rootPlateSize` of the stem's diameter at breast
  * height measured on the form, in `soil`. Undefined for a form with no bark.
  */
-function standingPlate(
-  form: Part[],
-  p: Procedural,
-  soil: RootSoil,
-): { vertices: Float32Array; indices: Uint32Array } | undefined {
+function standingPlate(form: Part[], p: Procedural, make: (data: Data) => Geometry, soil: RootSoil): Part | undefined {
   const bark = form.find((part) => part.kind === 'bark');
   if (!bark) return undefined;
   const first = (g: Part['geometry']) => (Array.isArray(g) ? (g as readonly Geometry[])[0]! : (g as Geometry)),
@@ -953,18 +884,77 @@ function standingPlate(
   const plate = rootPlateSize(Math.max(0.05, 2 * r), soil),
     data = p.generateRootPlateMesh(plate.radius, plate.thickness),
     n = data.positions.length / 3,
-    vertices = new Float32Array(n * 20);
+    positions = new Float32Array(n * 3),
+    normals = new Float32Array(n * 3);
   // Laid frame to standing: up was +X, so (x, y) -> (-(y - 0.8 radius), x): the plate's centre (0.8 radius up) under the foot.
   for (let i = 0; i < n; i++) {
-    const x = data.positions[i * 3]!,
-      y = data.positions[i * 3 + 1]! - 0.8 * plate.radius,
-      nx = data.normals[i * 3]!,
-      ny = data.normals[i * 3 + 1]!;
-    vertices.set([-y, x, data.positions[i * 3 + 2]!], i * 20);
-    vertices.set([-ny, nx, data.normals[i * 3 + 2]!], i * 20 + 4);
-    vertices.set([1, 1, 1, 1], i * 20 + 16);
+    positions.set([-(data.positions[i * 3 + 1]! - 0.8 * plate.radius), data.positions[i * 3]!, data.positions[i * 3 + 2]!], i * 3);
+    normals.set([-data.normals[i * 3 + 1]!, data.normals[i * 3]!, data.normals[i * 3 + 2]!], i * 3);
   }
-  return { vertices, indices: data.indices.length ? Uint32Array.from(data.indices) : Uint32Array.from({ length: n }, (_, i) => i) };
+  const indices = data.indices.length ? data.indices : Uint32Array.from({ length: n }, (_, i) => i);
+  return { geometry: make({ positions, normals, indices }), color: ROOT_PLATE, kind: 'stone' };
+}
+
+/** A geometry less its triangles wholly under `cut` m, its vertices (and so a part's uvs) kept as they are. */
+function cutGeometry(g: Geometry, cut: number, make: (data: Data) => Geometry): Geometry {
+  const v = g.vertices,
+    n = v.length / 6,
+    positions = new Float32Array(n * 3),
+    normals = new Float32Array(n * 3),
+    kept: number[] = [];
+  for (let i = 0; i < n; i++) {
+    positions.set([v[i * 6]!, v[i * 6 + 1]!, v[i * 6 + 2]!], i * 3);
+    normals.set([v[i * 6 + 3]!, v[i * 6 + 4]!, v[i * 6 + 5]!], i * 3);
+  }
+  for (let t = 0; t < g.indices.length; t += 3) {
+    const [a, b, c] = [g.indices[t]!, g.indices[t + 1]!, g.indices[t + 2]!];
+    if (Math.max(v[a * 6 + 1]!, v[b * 6 + 1]!, v[c * 6 + 1]!) > cut) kept.push(a, b, c);
+  }
+  return make({ positions, normals, indices: Uint32Array.from(kept) });
+}
+
+/**
+ * A species' form as a felled tree lies posed (`BiomeObjects.setFelled`), still in its standing frame: a snapped stem
+ * less what stands under the break (the stump the tiles draw), an uprooted tree with its root plate under its foot.
+ * Every part keeps its maps, cut-out and rings.
+ */
+function felledForm(form: Part[], fate: 'broken' | 'uprooted', p: Procedural, make: (data: Data) => Geometry, soil: RootSoil): Part[] {
+  if (fate === 'uprooted') {
+    const plate = standingPlate(form, p, make, soil);
+    return plate ? [...form, plate] : form;
+  }
+  return form.map((part) => ({
+    ...part,
+    geometry: Array.isArray(part.geometry)
+      ? ((part.geometry as readonly Geometry[]).map((g) => cutGeometry(g, STUMP_HEIGHT, make)) as unknown as [Geometry, Geometry, Geometry])
+      : cutGeometry(part.geometry as Geometry, STUMP_HEIGHT, make),
+  }));
+}
+
+/** A posed entry's fate and size (`BiomeObjects.setFelled`): one tile slot per cell its feet lie in. */
+type PosedEntry = { readonly fate: 'broken' | 'uprooted'; readonly slots: number; readonly slotSize: number };
+
+/**
+ * A felled tree's turn (a unit quaternion x, y, z, w) as scatter poses a record: the up its +Y turns to, and the yaw
+ * byte of the turn about +Y before that swing (scatter turns by the yaw, then swings +Y to the up about (up.z, 0,
+ * -up.x)). The swing is the shortest arc from +Y to the up, (Y x up, 1 + Y . up) normalised; the twist left, q_swing^-1
+ * q, turns about +Y alone by 2 atan2(y, w), and scatter's yaw a turns +X to (cos a, -sin a) as a turn about +Y by a
+ * does. Upside down (up.y = -1) the swing is a half turn about +X.
+ */
+export function felledTurn(rotation: readonly [number, number, number, number]): {
+  up: [number, number, number];
+  yaw: number;
+} {
+  const [x, y, z, w] = rotation,
+    up: [number, number, number] = [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)],
+    len = Math.hypot(up[2], up[0], 1 + up[1]),
+    // The swing, and its inverse applied to q: (-sx, 0, -sz, sw) q.
+    [sx, sz, sw] = len > 1e-9 ? [up[2] / len, -up[0] / len, (1 + up[1]) / len] : [1, 0, 0], // float division: view only
+    ty = sw * y + sx * z - sz * x,
+    tw = sw * w + sx * x + sz * z,
+    // The twist's angle 2 atan2(y, w) in whole turns: atan2(y, w) / pi.
+    turns = Math.atan2(ty, tw) / Math.PI; // float division: view only
+  return { up, yaw: ((Math.round(turns * 256) % 256) + 256) % 256 };
 }
 
 function formsOf(
@@ -1087,22 +1077,17 @@ export class BiomeObjects implements Disposable {
     if (fate && !this.#stumps && this.#entry) this.#stumps = this.#entry('procedural:stump', false);
   }
   /**
-   * Draws felled trees where they came to rest (`settleFelled` of @margoengine/biomes/felled): each one's species mesh
-   * turned and moved to its pose, an uprooted tree's root plate with it, and the record's own laid tree left undrawn (a
-   * snapped one keeps its stump). Every pose at once, in one set of instances per mesh part; none clears them.
+   * Draws felled trees where they came to rest (`settleFelled` of @margoengine/biomes/felled): each one its species'
+   * own form, every part with its maps, cut-out leaf and twig cards, rings, shadows and coverage as a standing tree
+   * draws them, posed (scatter's `posed` tiles) at its foot and turned as it lies; an uprooted tree's root plate with
+   * it; a snapped stem from its break. The record's own laid tree is left undrawn (a snapped one keeps its stump).
+   * Every pose at once, held until the next call; none clears them.
    */
   setFelled(felled?: readonly FelledInstance[]): void {
-    this.#posed?.dispose();
-    this.#posed = undefined;
+    for (const entry of this.#posed) this.#drop(entry);
+    this.#posed = [];
     this.#felledKeys = new Set((felled ?? []).map((f) => f.key));
-    if (!felled?.length) return;
-    const batches = this.#posedBatches(felled);
-    if (batches.length) this.#posed = this.#modules.scatter.ScatterInstances.attach(this.#engine, () => batches);
-  }
-  #posed?: import('@margoengine/scatter').ScatterInstances;
-  #felledKeys = new Set<string>();
-  /** The posed felled trees' batches: per species and fate, one per mesh part (and the root plate), every instance. */
-  #posedBatches(felled: readonly FelledInstance[]): import('@margoengine/scatter').ScatterBatch[] {
+    if (!felled?.length || !this.#entry) return;
     const groups = new Map<string, FelledInstance[]>();
     for (const f of felled) {
       const key = `${f.species}|${f.fate}`;
@@ -1110,48 +1095,82 @@ export class BiomeObjects implements Disposable {
       if (!list) groups.set(key, (list = []));
       list.push(f);
     }
-    const out: import('@margoengine/scatter').ScatterBatch[] = [];
+    const size = this.#placement.tileSize;
     for (const [key, list] of groups) {
       const [speciesKey, fate] = key.split('|') as [string, 'broken' | 'uprooted'],
         species = this.#placement.species.find((s) => s.key === speciesKey);
       if (!species) continue;
-      const form = formsOf(species.mesh, this.#modules.procedural, this.#make, this.#options.meshes, this.#modules, this.#options.meshSeed)[0];
-      if (!form) continue;
-      const pick = (g: Part['geometry']) => (Array.isArray(g) ? (g as readonly Geometry[])[Math.min(1, g.length - 1)]! : (g as Geometry)),
-        // A snapped stem lies from its break: what stood below it is the stump, drawn by the tiles.
-        cut = fate === 'broken' ? STUMP_HEIGHT : 0,
-        // Instances draw no texture maps: a textured part takes its image's mean colour (its own `mean`, else measured)
-        // under its own; a cut-out part (leaf cards) would draw as solid cards, so it is left out.
-        parts: { vertices: Float32Array; indices: Uint32Array; color: readonly [number, number, number] }[] = form
-          .filter((part) => !(part.textures?.alphaCutoff && part.textures.alphaCutoff > 0))
-          .map((part) => {
-            const mean = part.mean ?? (part.textures?.baseColor ? textureMean(part.textures.baseColor) : undefined);
-            return {
-              ...packVertices(pick(part.geometry), cut),
-              color: mean ? ([0, 1, 2].map((k) => part.color[k]! * mean[k]!) as [number, number, number]) : part.color,
-            };
-          });
-      if (fate === 'uprooted') {
-        const plate = standingPlate(form, this.#modules.procedural, this.#rootSoil);
-        if (plate) parts.push({ ...plate, color: ROOT_PLATE });
+      // A snapped stem's mesh starts at its break, STUMP_HEIGHT up its own +Y: its foot lies that far back along its up.
+      const cut = fate === 'broken' ? STUMP_HEIGHT : 0,
+        cells = new Map<string, { origin: [number, number]; records: number[]; poses: number[] }>();
+      for (const f of list) {
+        const { up, yaw } = felledTurn(f.rotation),
+          foot = [0, 1, 2].map((k) => f.position[k]! - up[k]! * cut * f.scale),
+          cx = Math.floor(foot[0]! / size), // float division: view only
+          cz = Math.floor(foot[2]! / size), // float division: view only
+          id = `${cx},${cz}`,
+          unit = (v: number, o: number) => Math.min(65535, Math.max(0, Math.round(((v - o) / size) * 65536))); // float division: view only
+        let cell = cells.get(id);
+        if (!cell) cells.set(id, (cell = { origin: [cx * size, cz * size], records: [], poses: [] }));
+        const ux = unit(foot[0]!, cell.origin[0]),
+          uz = unit(foot[2]!, cell.origin[1]),
+          scale = Math.min(255, Math.max(0, Math.round(128 + 32 * Math.log2(f.scale)))); // float: view only
+        cell.records.push(ux & 255, ux >> 8, uz & 255, uz >> 8, 0, scale, yaw, 0);
+        cell.poses.push(foot[1]!, up[0]!, up[1]!, up[2]!);
       }
-      const transforms = new Float32Array(list.length * 16);
-      list.forEach((f, i) => transforms.set(poseMatrix(f.position, f.rotation, f.scale, cut), i * 16));
-      parts.forEach((part, n) => {
-        if (part.indices.length)
-          out.push({
-            name: `felled:${key}:${n}`,
-            vertices: part.vertices,
-            indices: part.indices,
-            transforms,
-            material: this.#material(part.color),
-          });
+      const entry = this.#entry(species.mesh, species.layer !== 1, species, undefined, {
+        fate,
+        slots: Math.min(4096, cells.size),
+        slotSize: Math.min(65536, Math.max(...[...cells.values()].map((c) => c.records.length / 8))),
       });
+      for (const [id, cell] of cells)
+        entry.heads[0]!.setTile(`felled:${id}`, cell.origin, size, Uint8Array.from(cell.records), cell.poses);
+      this.#posed.push(entry);
     }
-    return out;
+  }
+  /** The posed felled trees' entries, one per species and fate (`setFelled`). */
+  #posed: SpeciesEntry[] = [];
+  #felledKeys = new Set<string>();
+  /** Takes an entry's casters out of every `addCasters` hook and frees its scatters, sharing parts first. */
+  #drop(entry: SpeciesEntry): void {
+    for (const t of entry.tiles)
+      for (const offs of this.#casterOffs.values()) {
+        offs.get(t)?.();
+        offs.delete(t);
+      }
+    for (const t of [...entry.tiles].reverse()) t.dispose();
+  }
+  /** Per `addCasters` hook, the remover of each caster it was given. */
+  readonly #casterOffs = new Map<(caster: ScatterTiles) => () => void, Map<ScatterTiles, () => void>>();
+  /** Gives new casters (stumps, fallen and posed trees, made after attach) to every `addCasters` hook. */
+  #cast(tiles: readonly ScatterTiles[]): void {
+    for (const [add, offs] of this.#casterOffs) for (const t of tiles) if (!offs.has(t)) offs.set(t, add(t));
+  }
+  /**
+   * Gives every caster (`casters`) to `add`, such as `(caster) => shadows.add(caster)`, and each one made later as
+   * well: the stumps and fallen trees a blast's fate makes and the posed felled trees (`setFelled`), which a list read
+   * once at attach would miss. Returns a remover, which takes them all out again.
+   * @example
+   * const off = objects.addCasters((caster) => shadows.add(caster));
+   */
+  addCasters(add: (caster: ScatterTiles) => () => void): () => void {
+    if (typeof add !== 'function') throw typeError('BiomeObjects addCasters takes a function (caster) => remover', 'biomes');
+    const offs = new Map<ScatterTiles, () => void>();
+    this.#casterOffs.set(add, offs);
+    this.#cast(this.casters);
+    return () => {
+      for (const off of offs.values()) off();
+      this.#casterOffs.delete(add);
+    };
   }
   /** Makes an entry for a mesh key, laid down for a felled tree (kept from the build, for the fallen pieces). */
-  #entry?: (key: string, near: boolean, species?: PlacedSpecies, lay?: 'stem' | 'uprooted') => SpeciesEntry;
+  #entry?: (
+    key: string,
+    near: boolean,
+    species?: PlacedSpecies,
+    lay?: 'stem' | 'uprooted',
+    posed?: PosedEntry,
+  ) => SpeciesEntry;
   /** The ground an uprooted tree's root plate came out of (`setFate`'s `soil`). */
   #rootSoil: RootSoil = 'well-drained';
   /** The stumps snapped stems leave. */
@@ -1441,13 +1460,15 @@ export class BiomeObjects implements Disposable {
         seasonal = false,
         species?: PlacedSpecies,
         lay?: 'stem' | 'uprooted',
+        posed?: PosedEntry,
       ): SpeciesEntry => {
         const r = near ? Math.min(radius, nearRadius) : radius,
           // Room for every tile within the draw distance plus a tile: a view keeps a tile's objects until it is a whole
           // tile beyond (sized for the distance alone, a view with tiles queued ran out of slots in a frame).
-          slots = (Math.ceil((2 * (r + side)) / side) + 2) ** 2, // float division: view only
+          // A posed entry holds the cells its felled trees lie in.
+          slots = posed?.slots ?? (Math.ceil((2 * (r + side)) / side) + 2) ** 2, // float division: view only
           // Memory follows the held records, so a tile may hold up to scatter's per-tile limit (no stand is dropped).
-          slotSize = Math.min(65536, Math.floor(16777216 / slots)), // float division: view only
+          slotSize = posed?.slotSize ?? Math.min(65536, Math.floor(16777216 / slots)), // float division: view only
           all: ScatterTiles[] = [],
           heads: ScatterTiles[] = [],
           feet: (Foot | undefined)[] = [];
@@ -1462,7 +1483,9 @@ export class BiomeObjects implements Disposable {
         );
         for (const form of lay
           ? forms.map((f) => laidForm(f, lay, this.#modules.procedural, this.#make, this.#rootSoil))
-          : forms) {
+          : posed
+            ? forms.map((f) => felledForm(f, posed.fate, this.#modules.procedural, this.#make, this.#rootSoil))
+            : forms) {
           const own = form.find((part) => part.lodSize)?.lodSize,
             measured = this.#options.lodPixels ? screenLod(form) : undefined,
             // The form's own ring sizes (a conifer's shoots) and, with `lodPixels`, its finest foliage: the smaller binds.
@@ -1473,14 +1496,17 @@ export class BiomeObjects implements Disposable {
             height = Math.max(0, ...form.map((part) => meshTop(part.geometry))),
             crown = crownOf(form),
             // Canopy and understory trees (layers 1 and 2) stand under their stand's crowns.
-            tree = species?.layer === 1 || species?.layer === 2,
+            // A felled tree lies in the open the blast made: no stand's canopy over it.
+            tree = !posed && (species?.layer === 1 || species?.layer === 2),
             damp = !!this.#placement.world?.biomes
               .find((b) => b.id === species?.biome)
               ?.ground?.some((g) => DAMP_GROUND.includes(g.material));
           // One imposter of the whole tree, drawn by its first part; the sharing parts then draw no far mesh either.
           const states = form.map((part) => this.#states(key, part.kind)),
             imposter =
-              lay || seasonal || states.some((s) => s.states) ? undefined : this.#imposter(key, formIndex, form);
+              lay || posed || seasonal || states.some((s) => s.states)
+                ? undefined
+                : this.#imposter(key, formIndex, form);
           formIndex++;
           for (const [partIndex, part] of form.entries()) {
             const look: import('@margoengine/scatter/tiles').ScatterTilesOptions = {
@@ -1503,8 +1529,11 @@ export class BiomeObjects implements Disposable {
               ...OBJECT_LOOKS[part.kind],
               maxSlope: 90,
               // The species' own bedding: sunk into the hill and tilted with it.
-              ...(species?.sink !== undefined ? { sink: species.sink } : {}),
-              ...(species?.alignToGround !== undefined ? { alignToGround: species.alignToGround } : {}),
+              // A posed tree lies at its pose's foot and up (scatter's `posed`), not sunk into the ground.
+              // (The parts that share its records draw its poses.)
+              ...(posed && !list.length ? { posed: true } : {}),
+              ...(!posed && species?.sink !== undefined ? { sink: species.sink } : {}),
+              ...(!posed && species?.alignToGround !== undefined ? { alignToGround: species.alignToGround } : {}),
               // A contact foot (soil or moss, less sky) and the sky light a crown loses lower down.
               ...(contact ? standingLooks(part.kind, tree, height, species?.cover, damp, crown) : {}),
               // The species' own colour jitter where its rule gives one: leaves and stone, never bark.
@@ -1512,7 +1541,8 @@ export class BiomeObjects implements Disposable {
                 ? { variation: jitterOf(OBJECT_LOOKS[part.kind].variation, species.color) }
                 : {}),
               // Plants sway with a light breeze; stone does not.
-              ...(part.kind === 'stone' ? {} : { wind: [1, 0, 0.25] as const }),
+              // Plants sway with a light breeze; stone does not, nor a felled tree lying on the ground.
+              ...(part.kind === 'stone' || posed ? {} : { wind: [1, 0, 0.25] as const }),
               // A scanned part draws its own maps (base colour with a cut-out, normal, occlusion-roughness-metal).
               ...(part.textures ? { textures: part.textures } : {}),
               ...(part.leafTransmission !== undefined ? { leafTransmission: part.leafTransmission } : {}),
@@ -1534,12 +1564,14 @@ export class BiomeObjects implements Disposable {
           feet.push(footOf(form, tree));
           all.push(...list);
         }
+        // Made after attach (stumps, fallen and posed trees): to every addCasters hook.
+        this.#cast(all);
         return { radius: r, tiles: all, heads, feet };
       };
     for (const s of this.#placement.species)
       this.#species.set(s.key, tiles(s.mesh, s.layer !== 1, !!seasons?.isSeasonal(s.biome, s.id), s));
     this.#snags = tiles('procedural:snag', false);
-    this.#entry = (key, near, species, lay) => tiles(key, near, false, species, lay);
+    this.#entry = (key, near, species, lay, posed) => tiles(key, near, false, species, lay, posed);
     // A fate given at attach makes the fallen pieces now.
     if (this.#fate) this.setFate(this.#fate);
     const { ground, groundCover } = this.#options;
@@ -1745,7 +1777,7 @@ export class BiomeObjects implements Disposable {
    * them to a `Shadows` as casters; detail (grass, ferns) receives shadows but does not cast.
    */
   get casters(): readonly ScatterTiles[] {
-    return this.#entries().flatMap((entry) => entry.tiles);
+    return [...this.#entries(), ...this.#posed].flatMap((entry) => entry.tiles);
   }
 
   /**
@@ -2045,8 +2077,13 @@ export class BiomeObjects implements Disposable {
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
-    this.#posed?.dispose();
-    this.#posed = undefined;
+    for (const entry of this.#posed) this.#drop(entry);
+    this.#posed = [];
+    for (const offs of this.#casterOffs.values()) {
+      for (const off of offs.values()) off();
+      offs.clear();
+    }
+    this.#casterOffs.clear();
     this.#release();
     this.#capture = undefined;
     this.#offSeasons?.();

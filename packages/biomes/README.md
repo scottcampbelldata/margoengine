@@ -743,8 +743,11 @@ Each pose gives the stem's foot and turn, each limb's, whether it came to rest, 
 and what it rests on. `BiomeView.setBlastFate(fate, { settle: { bounds, height } })` settles every tree the fate fells
 in the bounds, the fate giving each one's `settle` (height, dbh, MOR, impulse). The view draws them where they came to
 rest (`BiomeObjects.setFelled`), baked once. Give `settle.baked` (`view.felled` from an earlier settle) and only
-the trees it lacks are dropped at load (`view.felledUnbaked` counts them). Posed trees draw as instances without
-texture maps: a textured part takes its image's mean colour, and cut-out parts (leaf cards) are left out:
+the trees it lacks are dropped at load (`view.felledUnbaked` counts them). A posed tree draws its species' own form
+as a standing one does (scatter's `posed` tiles): its maps, cut-out leaf and twig cards, rings and shadows, at its foot
+and turned as it lies, a snapped stem from its break, an uprooted one with its root plate. It does not sway.
+`objects.addCasters((caster) => shadows.add(caster))` gives a `Shadows` every caster, the ones a fate or a settle
+makes later too (the view's `shadows` option does this):
 
 ```ts
 import { excessImpulse, settleFelled } from '@margoengine/biomes/felled';
