@@ -5388,6 +5388,13 @@ Only the parts added since pass 29 were checked, with their tests and direct con
 1. **Twelve held-out gauges are unbounded.** Of Sochet et al.'s twenty receiving-room gauges, the twelve on the floor have no published comparator: UFC 2-15.4.4 covers walls with W/H near 2, and the floor stands at 0.47. The test only reports them. With no published model, the bar is the measurement. Hold those gauges within the scatter Sochet et al. state for their repeat shots, or bring the case to the lane manager for a ruling.
 2. **The room fill has no measured validation.** The fill through the openings is checked against UFC's worked Example 2A-12, which compares a method with a method, and the commit records that no open measured data set of a room filling from outside was found. That is the work queue's exception, a case no published measurement makes possible, which goes to the lane manager for Scott. Until ruled, it stands open.
 
+**Ruling, 2026-12-05.** Item 2 is passed by Scott's ruling: "If it doesn't affect what's seen on screen pass it and mark it to revisit later."
+- **Why it passes:**
+  - The fill changes building damage, but what is seen, the houses' damage, is checked end to end against Jarrett's measured categories with the fill included.
+  - The fill's flow law is now measured: Callaghan and Bowden's sharp-edged orifice coefficients (NACA TN 1947), in place of Kirchhoff's 0.611 (1e4a0cfeb).
+- **REVISIT:** no measured whole-room fill history exists. Revisit if one is found, or if the Jarrett categories show the fill is off. `docs/limits.md` records the same note.
+- **Where FIRE-04 stands:** REOPENED on item 1 only, the twelve floor gauges.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
