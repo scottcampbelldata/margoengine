@@ -180,6 +180,33 @@ terrain, sky and light, the milestone's asset or assets, the physics bake, engin
 from one source of state, rendering a short clip that the existing gates check (stale footage, lighting intent,
 contacts, no keyframes). A milestone is not done until that job passes.
 
+## Imperfections (lane C, 2026-12-06)
+
+Every generated, converted or cleaned vehicle carries the wear of a working life, built by
+`@margoengine/vehicles/wear` and checked by `tools/too-clean.mjs` (AGENTS.md rule 7). The bar is the top 10% of
+YouTube environment artists: their quality, not their style, stopping at diminishing returns.
+
+- **Where** comes from physical causes, per vertex (COLOR_0: grime, wear, soot, fade): accessibility grime (Miller 1994),
+  runoff streaks from ledges (Dorsey, Pedersen and Hanrahan 1996), wheel spray along the travel axis, chips on convex
+  edges, touch and step zones the parts declare, soot from each stack along a buoyant plume leaned by speed (Morton,
+  Taylor and Turner 1956), fade by sky view, rust by the ISO 9223 climate and ISO 9224 years.
+- **Look** comes from real CC0 scans (Poly Haven, `WEAR_SCANS`, credited in THIRD-PARTY-NOTICES), blended by height
+  through materials `layered()`; never noise alone.
+- **Per instance**: seeded by `wearSeed(id, livery)`; every preset amount varies by up to a quarter and washing varies
+  per panel, so two cars of one class never match. A few seeded patched panels in mismatched paint, dents on steel,
+  sag on flexible spans and a small misalignment of fitted detail.
+- **Presets**: `WEAR_PRESETS[class][well-kept | average | worn]`. The rail-steam rows were checked against Gemini's
+  period summary (C:\MargoRenders\gemini-gen-research-out.md on the dev PC, section 3): a caboose is "average" at 2 to 4
+  years and "worn" at 5 or more, a boxcar 3 to 6 and 8 to 15; soot heaviest on roofs and behind the stack; chalking
+  streaked down below eaves and sills. Its sources are the Car-Builder's Dictionaries (1879, 1895), the Master Car and
+  Locomotive Painters' Association proceedings and Dudley's 1897 PRR paint papers (archive.org); its paper DOIs were
+  checked against Crossref on 2026-12-06 and one of ours was wrong (Dorsey 1996 is 10.1145/237170.237280).
+- **Gate**: `node tools/too-clean.mjs <library folder>` exits 0, 1 (wear-missing, wear-clean, wear-uniform,
+  wear-identical, wear-stale) or 2 (could not check). Tests plant a clean asset, an identical pair, an over-grimed asset
+  and one with no wear data, and each is refused.
+- **Not modelled yet**: varnish crazing and alligatoring (a scan job, not a mask), cast-iron brake-shoe dust on trucks
+  (today wheel spray stands in), and Codex batch-1 parts read as kit parts (their part.json shape differs; next landing).
+
 ## Trains: one rail system (Scott, 2026-12-05: "Merge all the train stuff into 1")
 
 `@margoengine/physics/rail` is the only rail simulation: the track (`RailTrack`, the C1 Hermite curve with chainage,

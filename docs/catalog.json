@@ -2322,6 +2322,35 @@
     "category": "World and effects"
   },
   {
+    "id": "vehicles",
+    "title": "Vehicles",
+    "category": "World and effects",
+    "package": "@margoengine/vehicles",
+    "version": "1.0.0",
+    "published": false,
+    "description": "Library vehicles from a spec: the shared generator kit (parts by library id, livery, lettering, LODs, glTF and asset.json output) and physically placed, seeded imperfections with the fail-closed too-clean gate.",
+    "requirements": "See the package guide for requirements",
+    "keywords": "vehicles",
+    "install": "npm install @margoengine/vehicles@1.0.0",
+    "imports": "import { WEAR_PRESETS } from '@margoengine/vehicles';",
+    "exports": [
+      "WEAR_PRESETS",
+      "WEAR_SCANS",
+      "buildVehicle",
+      "deformForWear",
+      "measureWear",
+      "parsePart",
+      "parseVehicleSpec",
+      "placeParts",
+      "refineForWear",
+      "solveWear",
+      "wearFindings",
+      "wearLayers",
+      "wearRandom",
+      "wearSeed"
+    ]
+  },
+  {
     "id": "wfc",
     "title": "Wfc",
     "package": "@margoengine/wfc",

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 27145576,
+  "total": 27182545,
   "history": [
     {
       "date": "2026-10-24",
@@ -17851,6 +17851,12 @@
       "commit": "HEAD",
       "reason": "@margoengine/physics/rail gains the scheduled solver (cars follow a RailRun or RailTimetable exactly; the effort, adhesion, motor, brake and coupler findings) and loadRailBake. Measured 14,146 B gzip before, 30,155 B after (budget 31,060 B); without the lazy bake chunk the entry loads 17,040 B. The 13,850 B bake chunk is the PhysicsWorld it steps on, loaded by import() only when loadRailBake is called; a separate entry would load the same chunks.",
       "grew": 1
+    },
+    {
+      "date": "2026-12-06",
+      "commit": "9bf71e30de",
+      "reason": "new package @margoengine/vehicles: the shared vehicle generator kit and the imperfection solver and too-clean gate, three entries (root re-export, kit, wear), no GPU code; and @margoengine/text/lettering, painted lettering on a panel",
+      "grew": 9
     }
   ],
   "items": {
@@ -18753,6 +18759,7 @@
     "@margoengine/physics/crush": 25099,
     "@margoengine/physics/debug-view": 1965,
     "@margoengine/physics/decomposition": 11487,
+    "@margoengine/physics/detonation": 1287128,
     "@margoengine/physics/dfsph": 11408,
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 4650,
@@ -18774,7 +18781,6 @@
     "@margoengine/physics/gravity-current": 9756,
     "@margoengine/physics/groundwater": 9531,
     "@margoengine/physics/hair": 10367,
-    "@margoengine/physics/detonation": 1287128,
     "@margoengine/physics/hull-girder": 13727,
     "@margoengine/physics/hydraulics": 10193,
     "@margoengine/physics/hydro": 27855,
@@ -19396,6 +19402,7 @@
     "@margoengine/text/curve": 10388,
     "@margoengine/text/extrude": 6451,
     "@margoengine/text/fit": 10270,
+    "@margoengine/text/lettering": 7387,
     "@margoengine/text/msdf": 4494,
     "@margoengine/text/outline": 15913,
     "@margoengine/text/rich": 11080,
@@ -19486,6 +19493,9 @@
     "@margoengine/usdz/skel": 4372,
     "@margoengine/usdz/subdiv": 4929,
     "@margoengine/usdz/worker": 16231,
+    "@margoengine/vehicles": 12304,
+    "@margoengine/vehicles/kit": 11397,
+    "@margoengine/vehicles/wear": 5876,
     "@margoengine/vfx": 43401,
     "@margoengine/vfx/base": 14674,
     "@margoengine/vfx/blown-sand": 11393,
@@ -19957,6 +19967,11 @@
     "leak @margoengine/usdz -> @margoengine/gltf/pbr-model": 1,
     "leak @margoengine/usdz/compose -> @margoengine/gltf/pbr-model": 1,
     "leak @margoengine/usdz/worker -> @margoengine/gltf/worker": 1,
+    "leak @margoengine/vehicles -> @margoengine/exporters/gltf": 1,
+    "leak @margoengine/vehicles -> @margoengine/materials/soot": 1,
+    "leak @margoengine/vehicles/kit -> @margoengine/exporters/gltf": 1,
+    "leak @margoengine/vehicles/kit -> @margoengine/materials/soot": 1,
+    "leak @margoengine/vehicles/wear -> @margoengine/materials/soot": 1,
     "leak @margoengine/video/frames -> @margoengine/materials/texture": 1,
     "leak @margoengine/water/breaking -> @margoengine/gltf/extended-materials": 1,
     "leak @margoengine/water/breaking -> @margoengine/gltf/pbr-model": 1,

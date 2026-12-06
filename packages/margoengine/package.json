@@ -6091,6 +6091,10 @@
       "types": "./dist/text/extrude.d.ts",
       "import": "./dist/text/extrude.js"
     },
+    "./text/lettering": {
+      "types": "./dist/text/lettering.d.ts",
+      "import": "./dist/text/lettering.js"
+    },
     "./text/fit": {
       "types": "./dist/text/fit.d.ts",
       "import": "./dist/text/fit.js"
@@ -6458,6 +6462,18 @@
     "./usdz/clips": {
       "types": "./dist/usdz/clips.d.ts",
       "import": "./dist/usdz/clips.js"
+    },
+    "./vehicles": {
+      "types": "./dist/vehicles.d.ts",
+      "import": "./dist/vehicles.js"
+    },
+    "./vehicles/kit": {
+      "types": "./dist/vehicles/kit.d.ts",
+      "import": "./dist/vehicles/kit.js"
+    },
+    "./vehicles/wear": {
+      "types": "./dist/vehicles/wear.d.ts",
+      "import": "./dist/vehicles/wear.js"
     },
     "./vfx": {
       "types": "./dist/vfx.d.ts",
@@ -7488,6 +7504,7 @@
     "@margoengine/tween": "^1.0.0",
     "@margoengine/ui": "^1.0.0",
     "@margoengine/usdz": "^1.0.0",
+    "@margoengine/vehicles": "^1.0.0",
     "@margoengine/vfx": "^1.0.0",
     "@margoengine/video": "^1.0.0",
     "@margoengine/viewcube": "^1.0.0",

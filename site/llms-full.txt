@@ -31,7 +31,7 @@ You need Node.js 22.12 or newer. In an empty folder:
 npm install margoengine vite
 ```
 
-That installs the published 1.0.0 release: `margoengine` and all 109 packages. To build from source instead, use
+That installs the published 1.0.0 release: `margoengine` and all 110 packages. To build from source instead, use
 [From a clone](#from-a-clone).
 
 Save the two files in [Quickstart](#quickstart), then start Vite:
@@ -195,7 +195,7 @@ Margo needs WebGPU (see [Browser support](#browser-support)). End users: Node 22
 latest 22.x, 24.18 and 26). Contributors: Node 24.18 or newer.
 
 **npm.** `npm install margoengine vite` in a new folder installs the published 1.0.0 release (2026-11-30): `margoengine`
-and all 109 packages. Then follow the [Quickstart](#quickstart).
+and all 110 packages. Then follow the [Quickstart](#quickstart).
 
 ### From a clone
 
@@ -408,7 +408,7 @@ the `@margoengine/mcp` server ([docs/ai-tools.md](docs/ai-tools.md)).
 
 <!-- package-list: generated from docs/catalog.json by scripts/build-catalog.js; do not edit -->
 
-109 packages in 12 layers, the same layers as the searchable catalog that `npm run catalog` serves.
+110 packages in 12 layers, the same layers as the searchable catalog that `npm run catalog` serves.
 
 ### Start here (7)
 
@@ -490,7 +490,7 @@ the `@margoengine/mcp` server ([docs/ai-tools.md](docs/ai-tools.md)).
 | [`@margoengine/taa`](packages/taa/README.md) | Optional temporal anti-aliasing with motion vectors and YCoCg history clamping. |
 | [`@margoengine/transitions`](packages/transitions/README.md) | WebGPU scene wipes, noise dissolves and chromatic displacement. |
 
-### World and effects (15)
+### World and effects (17)
 
 | Package | What it is |
 | --- | --- |
@@ -507,6 +507,8 @@ the `@margoengine/mcp` server ([docs/ai-tools.md](docs/ai-tools.md)).
 | [`@margoengine/vfx`](packages/vfx/README.md) | GPU particle simulation and indirect billboards, with curves over life and sphere, cone and mesh-surface emitters. |
 | [`@margoengine/creative`](packages/creative/README.md) | WebGPU particles, atmosphere, toon shading and post-processing for Margo Engine. |
 | [`@margoengine/procedural`](packages/procedural/README.md) | Procedural cities with streets, lots and buildings, cabins, foliage, grass, humanoids, Marching Cubes surfaces, seeded 2D/3D/4D noise, L-systems, Voronoi fracture and a bounded voxel expression language. |
+| [`@margoengine/vehicles`](packages/vehicles/README.md) | Library vehicles from a spec: the shared generator kit (parts by library id, livery, lettering, LODs, glTF and asset.json output) and physically placed, seeded imperfections with the fail-closed too-clean gate. |
+| [`@margoengine/vehicles`](packages/vehicles/README.md) | Library vehicles from a spec: the shared generator kit (parts by library id, livery, lettering, LODs, glTF and asset.json output) and physically placed, seeded imperfections with the fail-closed too-clean gate. |
 | [`@margoengine/wfc`](packages/wfc/README.md) | Seeded wave function collapse: 3D tile adjacency and the 2D overlapping (sample-based) model with backtracking. |
 | [`@margoengine/splines`](packages/splines/README.md) | 3D Catmull-Rom, Bezier, Hermite, B-spline and Kochanek-Bartels curves with arc-length lookup, closest point, stable frames and knot editing. |
 
@@ -1379,7 +1381,7 @@ console.log(meshes.length);
 ## No bundler: an import map from a CDN
 
 Every entry is a plain ES module, so a page can load Margo straight from a CDN with an import map.
-`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,671 of them) to jsDelivr;
+`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,679 of them) to jsDelivr;
 copy it into the page, or only the lines your imports reach:
 
 ```html
@@ -6667,6 +6669,7 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 | Swept collision (`@margoengine/kinematics-constraints/swept`, 2026-11-06) | By method: colliders hold still during a check, so a moving obstacle needs its own stepping. The path checked is the shortest arc per bone for a chain, and the shortest arc about the hull's origin for a hull; if your animation plays another path, this one is certified, not yours. A contact is any gap at or below `minClearance` plus `tolerance` (1e-4), and a motion that starts there stops at time 0, so keep `minClearance` below the gap the pose was solved with. A gap of `d` and a speed bound of `s` give a step of `d / s`, so a motion that grazes a surface for a long way takes many steps: past the budget of 4,096 poses it ends `exhausted`, which is not clear; raise `maxSteps` or `tolerance`. |
 | Robot swept collision (`@margoengine/robot-planning`, `sweepRobot`, 2026-11-06) | By method: as the swept collision row above, on the straight line in joint space between the two poses; if your animation plays another path, this one is certified, not yours. Self collision is checked only with `selfCollision: true`, on the pairs `Robot.selfCollisionPairs` lists. |
 | Physical optics (`@margoengine/optics`, 2026-11-27) | By method: geometric and scalar wave optics of non-absorbing media; complex indices (metals, absorbing films) are not taken. `multilayerReflectance` and `thinFilmReflectance` treat layers as coherent and perfectly flat. `cieXYZ` is the Wyman, Sloan and Shirley fit of the CIE 1931 observer, within about 0.03 of the tabulated functions, not the table. `besselJ` is accurate to about 1e-14 for \|x\| up to a few hundred. `hexagonalHaloProfile` takes rays in the principal section of 60 degree wedges only (no skew rays, no plate or column orientation). `traceGradedRay` is fourth-order Runge-Kutta with the step the caller gives, so the invariant n cos(theta) holds to integration accuracy, not exactly. CPU only; no GPU code yet. |
+| Vehicle kit and imperfections (`@margoengine/vehicles`, 2026-12-06) | Wear masks are per vertex (COLOR_0 RGBA: grime, wear, soot, fade); the kit refines LOD0 to 8 cm edges (LOD1 30 cm, LOD2 90 cm), so a mask feature finer than that is blurred and the CC0 scans carry the detail inside a triangle. Refinement splits each triangle on its own, so a shared edge refined to different counts on its two sides can leave a T-junction (the body pieces the kit takes are closed boxes and panels). All instances of a fine part share one mesh and one set of masks, the vehicle's wear averaged where they sit. The occlusion grid is capped at 2 million cells (5 cm by default) and coarsens on a larger vehicle. A plain glTF viewer multiplies base colour by COLOR_0 and shows the masks as a tint. The too-clean gate's floors: clean when grime < 0.04 and wear, soot and fade < 0.03 (means); uniform when grime covers over 85 % with a coefficient of variation under 0.25; identical when two assets' masks differ by a mean absolute 0.003 or less. `letterPanel` lays one line, flat panels only. |
 | Joint-limit solver (`@margoengine/robot-planning/limits`, 2026-11-06) | By method: a local solver, so a start behind an obstacle can stall with a way round it; that is reported as `blocked`, and the planner is the way out. Convergence is proved from starts near an answer, not from anywhere. Ranges are per scalar joint: a ball joint is three of them, so a cone limit is a box of angles. Obstacle gradients are finite differences, so each nearby pair costs one pose per joint per iteration, and at most 48 pairs count per iteration, the closest. |
 | Motion planner (`@margoengine/robot-planning/plan`, 2026-11-06) | By method: sampling planners are probabilistically complete, so `no-path` means the budget ran out, not that no path exists, and a narrow passage can need far more samples. Paths are feasible, not optimal: shortcutting only shortens them. A continuous joint plans on the line of its value, not on a circle, and samples stay one turn each way of the start. Colliders hold still during a plan. `planToPose` picks the first clear pose at the target; if that pose cannot be reached it reports `no-path` without trying another. Nearest neighbours are a plain scan, so a tree's cost grows with the square of its nodes. `Roadmap.grow` and `query` run on the calling thread. |
 | URDF import (`@margoengine/robot-planning/urdf`, 2026-11-06) | By method: a mesh collision shape becomes its convex hull, so a concave link reads fatter than it is. A cylinder is a prism drawn round it, 16 sides by default. Only collision meshes are fetched; visuals are data, for your own loader. `<transmission>`, `<gazebo>`, `<material>` and sensors are not read, and `xacro` is not expanded: pass the generated URDF. A floating joint is six plain joints, three of them rotations in a fixed order, so it has the gimbal lock of Euler angles. A package path not listed in `packages` is a guess at the folder above the document. Mesh units are as the file gives them; only `scale` applies. `/urdf` loads `@margoengine/loaders/xml` at once and the rest of the loaders and `@margoengine/geometry` only when a mesh is met. |
@@ -55787,7 +55790,7 @@ A row marks an alias that forwards another package's entry with that entry in br
 (`margoengine/physics/liquid` and the rest) live in the water, vfx and ragdoll packages.
 
 <!-- entries:start -->
-1,835 entries, generated by `node scripts/umbrella.mjs` from the packages' exports.
+1,839 entries, generated by `node scripts/umbrella.mjs` from the packages' exports.
 
 [README continues: https://margoengine.com/llms/packages/margoengine.md]
 
@@ -59807,6 +59810,99 @@ engine.dispose();
 ```
 
 [README continues: https://margoengine.com/llms/packages/procedural.md]
+
+=== @margoengine/vehicles (packages/vehicles/README.md) ===
+
+# @margoengine/vehicles
+
+Import `margoengine/vehicles/kit` and `margoengine/vehicles/wear` from the `margoengine` package, or the same entries from
+this package alone. Neither is on npm yet: the [Install](../../README.md#install) section lists the two routes that work
+today.
+
+Library vehicles built from a spec, with the wear of a working life. A class generator (rail, ship, road, air) builds a
+vehicle's body; this package does the rest every class shares, then weathers the result from physical causes.
+
+| Entry | What it holds |
+| --- | --- |
+| `@margoengine/vehicles` | Both entries below |
+| `@margoengine/vehicles/kit` | `parseVehicleSpec`, `parsePart`, `placeParts`, `buildVehicle`, `WEAR_PRESETS`, `wearSeed` |
+| `@margoengine/vehicles/wear` | `solveWear`, `refineForWear`, `deformForWear`, `measureWear`, `wearLayers`, `wearFindings`, `WEAR_PRESETS`, `WEAR_SCANS`, `wearSeed`, `wearRandom` |
+
+`buildVehicle(spec, { body, parts, font?, detail?, signal? })` takes the class body (pieces, sockets, lettering panels,
+wear causes and its physical spec) and:
+
+- parses the spec and fails closed: every dimension says where it came from (`measured` or `typical` with a source,
+  `geometry` with what it was derived from, or `assumed` with the reason);
+- places parts by library id on their sockets, along paths (spacing checked against the part's footprint) or over a
+  grid, mirrored across the centreline when asked, with a small seeded misalignment of fitted detail;
+- applies the livery's role colours, lettering and numbers (`@margoengine/text/lettering`) and a few seeded patched
+  panels in mismatched paint;
+- builds LOD0 to LOD2 for every piece (`<name>_lod<n>`, so contact intent on `_lod0` reaches every level) and an LOD3
+  proxy, and shares one mesh between all instances of a fine part (rivets, bolts);
+- weathers the vehicle (below) and writes the library asset: `<id>.glb`, `asset.json` with its `imperfections` record,
+  `<id>.vehicle.json` and the class's `<id>.spec.json` when the body carries one.
+
+The same spec builds the same bytes. A different number or livery seeds different wear.
+
+```ts
+import { buildVehicle, parsePart } from '@margoengine/vehicles/kit';
+
+/** An axis-aligned box: 24 vertices with face normals. */
+function box([x0, y0, z0]: number[], [x1, y1, z1]: number[]) {
+  const positions: number[] = [], normals: number[] = [], indices: number[] = [];
+  const faces: [number[], number[][]][] = [
+    [[1, 0, 0], [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]]],
+    [[-1, 0, 0], [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]]],
+    [[0, 1, 0], [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]]],
+    [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+    [[0, 0, 1], [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]],
+    [[0, 0, -1], [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]]],
+  ];
+  for (const [n, quad] of faces) {
+    const b = positions.length / 3;
+    for (const p of quad) positions.push(...p), normals.push(...n);
+    indices.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+  return { positions, normals, indices };
+}
+
+const step = parsePart(
+  {
+    format: 'margo-part', version: 1, id: 'step', footprint: [0.45, 0.35, 0.3], detail: 'detail', substrate: 'bare-iron',
+    material: { color: 'ironwork', roughness: 0.7, metalness: 0.3 },
+    sockets: { mount: { at: [0, 0, 0] } },
+    wear: { touch: [{ at: [0, -0.33, 0.12], radius: 0.25 }] },
+  },
+  [box([-0.22, -0.35, 0], [0.22, -0.32, 0.28])],
+);
+const body = {
+  pieces: [
+    { name: 'body', geometry: box([-3, 0.6, -1.2], [3, 3, 1.2]), material: { color: 'base', roughness: 0.55 }, substrate: 'painted-wood' },
+    { name: 'roof', geometry: box([-3.2, 3, -1.4], [3.2, 3.1, 1.4]), material: { color: 'roof', roughness: 0.9 }, substrate: 'painted-steel' },
+  ],
+  sockets: { door: { at: [2.4, 0.6, 1.2] } },
+  panels: {},
+  causes: { forward: [1, 0, 0], up: [0, 1, 0] },
+};
+const spec = {
+  format: 'margo-vehicle-spec', version: 1, class: 'rail', id: 'demo-van-1', name: 'Demo van',
+  modelledOn: 'a generic four-wheel van', era: [1900, 1920], region: 'Europe',
+  sources: { note: { title: 'Made up for this example' } },
+  dims: { length: { value: 6, unit: 'm', kind: 'assumed', assumed: 'an example body' } },
+  parts: [{ part: 'step', at: 'door', mirror: true, name: 'step' }],
+  livery: { name: 'Demo', number: '1', colors: { base: '#6b3a2a', roof: '#2b2a28', ironwork: '#1a1918' } },
+  wear: { class: 'rail-steam', maintenance: 'worn' },
+};
+const van = buildVehicle(spec, { body, parts: (id) => (id === 'step' ? step : undefined) });
+console.log(Object.keys(van.files), van.report.triangles, van.wear.stats.mean);
+```
+
+## Imperfections
+
+`solveWear(meshes, { preset, causes, seed, climate?, signal? })` writes four masks per vertex, stored as COLOR_0 RGBA:
+r grime, g paint wear (chips, touch and rust), b soot, a fade. Where wear goes comes from its cause:
+
+[README continues: https://margoengine.com/llms/packages/vehicles.md]
 
 === @margoengine/wfc (packages/wfc/README.md) ===
 

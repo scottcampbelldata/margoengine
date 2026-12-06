@@ -69,6 +69,7 @@
     "@margoengine/cinematic": "cinematic sequencing with no GPU or DOM",
     "@margoengine/kinematics-constraints": "kinematics with no GPU or DOM",
     "@margoengine/optics": "physical optics as plain functions with no GPU or DOM",
+    "@margoengine/vehicles": "vehicle generator kit and imperfection solver, plain geometry and masks with no GPU or DOM",
     "@margoengine/robot-planning": "robot models, swept checks, IK and planning with no DOM; only the /gpu entry needs WebGPU",
     "@margoengine/rigging": "rigging with no GPU or DOM",
     "@margoengine/road": "road generation with no GPU or DOM",

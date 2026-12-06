@@ -25,7 +25,7 @@ You need Node.js 22.12 or newer. In an empty folder:
 npm install margoengine vite
 ```
 
-That installs the published 1.0.0 release: `margoengine` and all 109 packages. To build from source instead, use
+That installs the published 1.0.0 release: `margoengine` and all 110 packages. To build from source instead, use
 [From a clone](#from-a-clone).
 
 Save the two files in [Quickstart](#quickstart), then start Vite:
@@ -189,7 +189,7 @@ Margo needs WebGPU (see [Browser support](#browser-support)). End users: Node 22
 latest 22.x, 24.18 and 26). Contributors: Node 24.18 or newer.
 
 **npm.** `npm install margoengine vite` in a new folder installs the published 1.0.0 release (2026-11-30): `margoengine`
-and all 109 packages. Then follow the [Quickstart](#quickstart).
+and all 110 packages. Then follow the [Quickstart](#quickstart).
 
 ### From a clone
 
@@ -402,7 +402,7 @@ the `@margoengine/mcp` server ([docs/ai-tools.md](docs/ai-tools.md)).
 
 <!-- package-list: generated from docs/catalog.json by scripts/build-catalog.js; do not edit -->
 
-109 packages in 12 layers, the same layers as the searchable catalog that `npm run catalog` serves.
+110 packages in 12 layers, the same layers as the searchable catalog that `npm run catalog` serves.
 
 ### Start here (7)
 
@@ -484,7 +484,7 @@ the `@margoengine/mcp` server ([docs/ai-tools.md](docs/ai-tools.md)).
 | [`@margoengine/taa`](packages/taa/README.md) | Optional temporal anti-aliasing with motion vectors and YCoCg history clamping. |
 | [`@margoengine/transitions`](packages/transitions/README.md) | WebGPU scene wipes, noise dissolves and chromatic displacement. |
 
-### World and effects (15)
+### World and effects (17)
 
 | Package | What it is |
 | --- | --- |
@@ -501,6 +501,8 @@ the `@margoengine/mcp` server ([docs/ai-tools.md](docs/ai-tools.md)).
 | [`@margoengine/vfx`](packages/vfx/README.md) | GPU particle simulation and indirect billboards, with curves over life and sphere, cone and mesh-surface emitters. |
 | [`@margoengine/creative`](packages/creative/README.md) | WebGPU particles, atmosphere, toon shading and post-processing for Margo Engine. |
 | [`@margoengine/procedural`](packages/procedural/README.md) | Procedural cities with streets, lots and buildings, cabins, foliage, grass, humanoids, Marching Cubes surfaces, seeded 2D/3D/4D noise, L-systems, Voronoi fracture and a bounded voxel expression language. |
+| [`@margoengine/vehicles`](packages/vehicles/README.md) | Library vehicles from a spec: the shared generator kit (parts by library id, livery, lettering, LODs, glTF and asset.json output) and physically placed, seeded imperfections with the fail-closed too-clean gate. |
+| [`@margoengine/vehicles`](packages/vehicles/README.md) | Library vehicles from a spec: the shared generator kit (parts by library id, livery, lettering, LODs, glTF and asset.json output) and physically placed, seeded imperfections with the fail-closed too-clean gate. |
 | [`@margoengine/wfc`](packages/wfc/README.md) | Seeded wave function collapse: 3D tile adjacency and the 2D overlapping (sample-based) model with backtracking. |
 | [`@margoengine/splines`](packages/splines/README.md) | 3D Catmull-Rom, Bezier, Hermite, B-spline and Kochanek-Bartels curves with arc-length lookup, closest point, stable frames and knot editing. |
 

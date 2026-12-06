@@ -92,6 +92,7 @@ const layers = {
     'vfx',
     'creative',
     'procedural',
+    'vehicles',
     'wfc',
     'splines',
   ],

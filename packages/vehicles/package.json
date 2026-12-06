@@ -1,0 +1,63 @@
+{
+  "name": "@margoengine/vehicles",
+  "version": "1.0.0",
+  "description": "Library vehicles from a spec: the shared generator kit (parts by library id, livery, lettering, LODs, glTF and asset.json output) and physically placed, seeded imperfections with the fail-closed too-clean gate.",
+  "keywords": [
+    "margoengine",
+    "webgpu",
+    "3d",
+    "vehicles",
+    "procedural",
+    "weathering",
+    "wear",
+    "railway",
+    "gltf"
+  ],
+  "homepage": "https://margoengine.com",
+  "bugs": {
+    "url": "https://github.com/scottcampbelldata/margoengine/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/scottcampbelldata/margoengine.git",
+    "directory": "packages/vehicles"
+  },
+  "license": "Apache-2.0",
+  "author": "Scott Campbell",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./kit": {
+      "types": "./dist/kit.d.ts",
+      "import": "./dist/kit.js"
+    },
+    "./wear": {
+      "types": "./dist/wear.d.ts",
+      "import": "./dist/wear.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-optional.js vehicles",
+    "test": "npm run build && node --test tests/*.test.js",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@margoengine/exporters": "^1.0.0",
+    "@margoengine/materials": "^1.0.0",
+    "@margoengine/math": "^1.0.0",
+    "@margoengine/physics": "^1.0.0",
+    "@margoengine/text": "^1.0.0"
+  }
+}

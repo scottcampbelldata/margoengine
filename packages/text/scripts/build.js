@@ -33,6 +33,7 @@ await build({
         msdf: resolve(root, 'src/msdf.ts'),
         animate: resolve(root, 'src/animate.ts'),
         extrude: resolve(root, 'src/extrude.ts'),
+        lettering: resolve(root, 'src/lettering.ts'),
         vector: resolve(root, 'src/vector.ts'),
         outline: resolve(root, 'src/outline.ts'),
         captions: resolve(root, 'src/captions.ts'),

@@ -2451,6 +2451,10 @@
       "types": "./dist/text/extrude.d.ts",
       "import": "./dist/text/extrude.js"
     },
+    "./text/lettering": {
+      "types": "./dist/text/lettering.d.ts",
+      "import": "./dist/text/lettering.js"
+    },
     "./text/fit": {
       "types": "./dist/text/fit.d.ts",
       "import": "./dist/text/fit.js"

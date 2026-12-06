@@ -1,0 +1,860 @@
+// The shared base of Margo's vehicle generators (`vehicle-rail`, `vehicle-ship`, `vehicle-road`, `vehicle-air`,
+// `vehicle-site`; docs/vehicle-library.md, "Generators"). It knows no vehicle: a class module builds a body (its parts'
+// geometry, the sockets parts mount on, the panels lettering goes on, the wear causes it carries and its physical spec)
+// and the kit does the rest the same way for every class:
+// - reads the vehicle spec (every dimension with its provenance: measured, geometry, typical or assumed, as the rail
+//   spec does), failing closed by name;
+// - places library parts by id at sockets, along paths or over areas, using each part's sockets and footprint from its
+//   part.json (shape-grammar style placement after Mueller et al. 2006: split, repeat and component rules), with the
+//   seeded misalignment of fitted parts;
+// - applies the livery (colours by role), lettering and numbers (`@margoengine/text/lettering`) and a few patched
+//   panels in mismatched paint;
+// - weathers everything with `./wear` (sag, dents, then the masks) seeded by the asset id plus its livery;
+// - builds LOD0 to LOD2 per part (`<part>_lod<n>`, so contact intent on `_lod0` reaches every level) and an LOD3 proxy;
+// - writes the library output: the glTF (contact intent as `margo:` extras on the nodes, wear masks in COLOR_0, UVs in
+//   metres for the scanned layers), asset.json, the generator input and the class's spec.
+// Deterministic for a spec: the same spec gives the same bytes.
+//
+// Sources: P. Mueller, P. Wonka, S. Haegler, A. Ulmer, L. Van Gool, "Procedural modeling of buildings", ACM TOG 25(3),
+// SIGGRAPH 2006, 614-623, https://doi.org/10.1145/1141911.1141931 (rule-based placement by repeat and component split);
+// the wear sources are listed in ./wear.ts.
+import { MargoError } from '@margoengine/math/errors';
+import type { ExportNode, ExportScene, MaterialData } from '@margoengine/exporters';
+import { exportGLB } from '@margoengine/exporters/gltf';
+import { letterPanel, type LetteringOptions, type LetteringPanel } from '@margoengine/text/lettering';
+import {
+  deformForWear,
+  refineForWear,
+  measureWear,
+  solveWear,
+  WEAR_PRESETS,
+  WEAR_SCANS,
+  wearRandom,
+  wearSeed,
+  type Maintenance,
+  type WearCauses,
+  type WearClass,
+  type WearMesh,
+  type WearRecord,
+  type WearSubstrate,
+} from './wear.js';
+
+type Vec3 = readonly [number, number, number];
+type Mat = number[]; // 3x3 rotation, row major
+const HELP = 'See https://margoengine.com/errors#vehicle-kit';
+const kitError = (message: string) => new MargoError('unsupported', `${message} ${HELP}`);
+
+/** Where a number came from, as in `margo-rail-spec` v2: measured, read off geometry, typical of the type, or assumed. */
+export type SpecKind = 'measured' | 'geometry' | 'typical' | 'assumed';
+/** One dimension with its provenance. `source` names an entry of the spec's `sources`. */
+export interface SpecValue {
+  readonly value: number | readonly number[];
+  readonly unit: string;
+  readonly kind: SpecKind;
+  /** For measured and typical values: the key of the source it was read from. */
+  readonly source?: string;
+  /** For geometry values: the drawing or part it was read off. */
+  readonly from?: string;
+  /** For assumed values: the reasoning. */
+  readonly assumed?: string;
+}
+/** The vehicle classes the generators cover. */
+export type VehicleClass = 'rail' | 'ship' | 'road' | 'air' | 'site';
+/** Colours by role, `#rrggbb` (sRGB), plus the lettering and numbers. */
+export interface Livery {
+  /** A name for this livery (a railway's scheme and year): part of every instance's seed. */
+  readonly name: string;
+  /** The road or fleet number: different numbers give different wear. */
+  readonly number?: string;
+  /** Role colours: `base` is required; others (`trim`, `roof`, `underframe`, `ironwork`, `lettering`, ...) as used. */
+  readonly colors: Readonly<Record<string, string>>;
+  /** Lines of lettering, each on a named panel of the body. */
+  readonly lettering?: readonly LetteringLine[];
+}
+/** One line of lettering on a body panel. `{number}` in the text becomes the livery's number. */
+export interface LetteringLine {
+  readonly text: string;
+  readonly panel: string;
+  /** Letter height, metres. Default 0.8 of the panel's height. */
+  readonly height?: number;
+  readonly align?: 'left' | 'center' | 'right';
+  /** The livery role of its colour. Default 'lettering'. */
+  readonly color?: string;
+}
+/** How the vehicle has lived: the wear preset row, its climate and its speed in service. */
+export interface VehicleWearSpec {
+  readonly class: WearClass;
+  readonly maintenance: Maintenance;
+  /** ISO 9223 climate (temperature K, relativeHumidity 0..1, sulphurDioxide and chloride mg/(m2 day)). */
+  readonly climate?: { temperature?: number; relativeHumidity?: number; sulphurDioxide?: number; chloride?: number };
+  readonly speed?: number;
+}
+/** How a part is used: at a socket, repeated along a path, or over an area. */
+export type PartUse =
+  | { readonly part: string; readonly at: string; readonly mount?: string; readonly mirror?: boolean; readonly name?: string }
+  | { readonly part: string; readonly along: readonly Vec3[]; readonly spacing: number; readonly mirror?: boolean; readonly name?: string }
+  | {
+      readonly part: string;
+      readonly fill: { readonly from: Vec3; readonly to: Vec3 };
+      readonly spacing: readonly [number, number];
+      readonly mirror?: boolean;
+      readonly name?: string;
+    };
+/** The generator input (`<id>.vehicle.json`): everything needed to rebuild the asset. */
+export interface VehicleSpec {
+  readonly format: 'margo-vehicle-spec';
+  readonly version: 1;
+  readonly class: VehicleClass;
+  /** Library id: letters, digits, dot, dash and underscore. */
+  readonly id: string;
+  readonly name: string;
+  readonly modelledOn: string;
+  readonly era: readonly [number, number];
+  readonly region: string;
+  readonly operator?: string;
+  readonly sources: Readonly<Record<string, { readonly title: string; readonly url?: string; readonly read?: string }>>;
+  readonly dims: Readonly<Record<string, SpecValue>>;
+  readonly parts: readonly PartUse[];
+  readonly livery: Livery;
+  readonly wear: VehicleWearSpec;
+  /** Override of the seed; default `wearSeed(id, livery name + number)`. */
+  readonly seed?: number;
+}
+
+const KINDS: readonly SpecKind[] = ['measured', 'geometry', 'typical', 'assumed'];
+const CLASSES: readonly VehicleClass[] = ['rail', 'ship', 'road', 'air', 'site'];
+const MAINTENANCE: readonly Maintenance[] = ['well-kept', 'average', 'worn'];
+const SAFE_ID = /^[A-Za-z0-9._-]+$/;
+const HEX = /^#[0-9a-fA-F]{6}$/;
+const obj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const vec3 = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
+const text = (v: unknown) => typeof v === 'string' && v.trim() !== '';
+
+/**
+ * Reads and checks a vehicle spec. Fails closed: every missing or unsourced value is named.
+ * @throws MargoError (`unsupported`, with a help link) naming the field and the fix.
+ */
+export function parseVehicleSpec(json: unknown): VehicleSpec {
+  const bad = (field: string, need: string): never => {
+    throw kitError(`Vehicle spec ${field} ${need}.`);
+  };
+  if (!obj(json) || json.format !== 'margo-vehicle-spec' || json.version !== 1)
+    bad('format', "must be { format: 'margo-vehicle-spec', version: 1, ... }");
+  const s = json as Record<string, unknown>;
+  if (!CLASSES.includes(s.class as VehicleClass)) bad('class', `must be one of ${CLASSES.join(', ')}`);
+  if (typeof s.id !== 'string' || !SAFE_ID.test(s.id)) bad('id', 'must be letters, digits, dot, dash and underscore');
+  for (const f of ['name', 'modelledOn', 'region']) if (!text(s[f])) bad(f, 'is missing; name it');
+  const era = s.era;
+  if (!Array.isArray(era) || era.length !== 2 || !era.every(Number.isInteger) || era[0] > era[1])
+    bad('era', 'must be [first year, last year]');
+  if (!obj(s.sources) || !Object.keys(s.sources).length) bad('sources', 'must list at least one source { title, url? }');
+  for (const [k, src] of Object.entries(s.sources as Record<string, unknown>))
+    if (!obj(src) || !text(src.title)) bad(`sources.${k}`, 'needs a title');
+  if (!obj(s.dims)) bad('dims', 'must be an object of { value, unit, kind, source | from | assumed }');
+  for (const [k, raw] of Object.entries(s.dims as Record<string, unknown>)) {
+    if (!obj(raw)) bad(`dims.${k}`, 'must be { value, unit, kind }');
+    const d = raw as Record<string, unknown>;
+    const value = d.value;
+    const finite = (n: unknown) => typeof n === 'number' && Number.isFinite(n);
+    if (!(finite(value) || (Array.isArray(value) && value.length && value.every(finite)))) bad(`dims.${k}.value`, 'must be a number or numbers');
+    if (!text(d.unit)) bad(`dims.${k}.unit`, 'is missing');
+    if (!KINDS.includes(d.kind as SpecKind)) bad(`dims.${k}.kind`, `must be one of ${KINDS.join(', ')}`);
+    if ((d.kind === 'measured' || d.kind === 'typical') && !(text(d.source) && Object.hasOwn(s.sources as object, d.source as string)))
+      bad(`dims.${k}.source`, 'must name an entry of sources');
+    if (d.kind === 'geometry' && !text(d.from)) bad(`dims.${k}.from`, 'must name the drawing or part it was read off');
+    if (d.kind === 'assumed' && !text(d.assumed)) bad(`dims.${k}.assumed`, 'must give the reasoning');
+  }
+  if (!Array.isArray(s.parts)) bad('parts', 'must be a list (empty for none)');
+  for (const [i, u] of (s.parts as unknown[]).entries()) {
+    if (!obj(u) || !text(u.part)) bad(`parts[${i}].part`, 'must name a library part id');
+    const rules = ['at', 'along', 'fill'].filter((r) => (u as Record<string, unknown>)[r] !== undefined);
+    if (rules.length !== 1) bad(`parts[${i}]`, 'must use exactly one of at, along, fill');
+    const use = u as Record<string, unknown>;
+    if (use.at !== undefined && !text(use.at)) bad(`parts[${i}].at`, 'must name a body socket');
+    if (use.along !== undefined && (!Array.isArray(use.along) || use.along.length < 2 || !use.along.every(vec3) || !(Number(use.spacing) > 0)))
+      bad(`parts[${i}].along`, 'must be two or more points with a spacing above 0');
+    if (use.fill !== undefined && (!obj(use.fill) || !vec3(use.fill.from) || !vec3(use.fill.to) || !Array.isArray(use.spacing) || use.spacing.length !== 2 || !use.spacing.every((n) => n > 0)))
+      bad(`parts[${i}].fill`, 'must be { from, to } with spacing [a, b] above 0');
+  }
+  const livery = s.livery;
+  if (!obj(livery) || !text(livery.name) || !obj(livery.colors)) bad('livery', 'must be { name, colors: { base, ... } }');
+  const colors = (livery as Record<string, unknown>).colors as Record<string, unknown>;
+  if (!HEX.test(String(colors.base))) bad('livery.colors.base', 'must be #rrggbb');
+  for (const [k, c] of Object.entries(colors)) if (!HEX.test(String(c))) bad(`livery.colors.${k}`, 'must be #rrggbb');
+  const lettering = (livery as Record<string, unknown>).lettering;
+  if (lettering !== undefined && (!Array.isArray(lettering) || !lettering.every((l) => obj(l) && typeof l.text === 'string' && text(l.panel))))
+    bad('livery.lettering', 'must be a list of { text, panel }');
+  const wear = s.wear;
+  if (!obj(wear) || !Object.hasOwn(WEAR_PRESETS, wear.class as string)) bad('wear.class', `must be one of ${Object.keys(WEAR_PRESETS).join(', ')}`);
+  if (!MAINTENANCE.includes((wear as Record<string, unknown>).maintenance as Maintenance))
+    bad('wear.maintenance', `must be one of ${MAINTENANCE.join(', ')}`);
+  if (s.seed !== undefined && !Number.isInteger(s.seed)) bad('seed', 'must be an integer');
+  return s as unknown as VehicleSpec;
+}
+
+/** A frame parts mount on: a point, the part's forward and its up. */
+export interface Socket {
+  readonly at: Vec3;
+  /** Default [1, 0, 0]. */
+  readonly forward?: Vec3;
+  /** Default [0, 1, 0]. */
+  readonly up?: Vec3;
+}
+/** Plain triangle geometry in metres. */
+export interface KitGeometry {
+  readonly positions: ArrayLike<number>;
+  readonly normals: ArrayLike<number>;
+  readonly indices: ArrayLike<number>;
+}
+/** What a part or body piece is drawn as: a livery role (its colour) or an explicit colour. */
+export interface KitMaterial {
+  /** A livery role (`base`, `roof`, `ironwork` ...) or `#rrggbb`. */
+  readonly color: string;
+  readonly roughness: number;
+  readonly metalness?: number;
+}
+/** Detail class: `body` is kept at every LOD, `detail` dropped at LOD2, `fine` (rivets, bolts) dropped at LOD1. */
+export type DetailClass = 'body' | 'detail' | 'fine';
+/** Wear causes a part carries, in its own frame (they move with it). */
+export interface PartCauses {
+  readonly touch?: readonly { readonly at: Vec3; readonly radius: number }[];
+  readonly wheels?: readonly { readonly at: Vec3; readonly radius: number }[];
+  readonly stacks?: readonly { readonly at: Vec3; readonly width: number; readonly strength?: number }[];
+}
+/** A library part: its part.json and its geometry per LOD (LOD0 first; missing levels reuse the last). */
+export interface PartDefinition {
+  readonly id: string;
+  readonly sockets: Readonly<Record<string, Socket>>;
+  /** Length (forward), height (up) and width of its envelope, metres. */
+  readonly footprint: Vec3;
+  readonly detail: DetailClass;
+  readonly substrate: WearSubstrate;
+  readonly material: KitMaterial;
+  readonly wear?: PartCauses;
+  /** Contact intent and joints: `margo:` tags for the part's LOD0 node. */
+  readonly intent?: Readonly<Record<string, string | number | boolean | readonly number[]>>;
+  readonly lods: readonly KitGeometry[];
+}
+/**
+ * Reads a part's `part.json` (`{ format: 'margo-part', version: 1, id, sockets, footprint, detail, substrate, material,
+ * wear?, intent? }`) and joins its geometry (loaded from its glTF by the caller, LOD0 first).
+ * @throws MargoError naming the field.
+ */
+export function parsePart(json: unknown, lods: readonly KitGeometry[]): PartDefinition {
+  const bad = (field: string, need: string): never => {
+    throw kitError(`Part ${obj(json) ? String(json.id) : '?'} ${field} ${need}.`);
+  };
+  if (!obj(json) || json.format !== 'margo-part' || json.version !== 1) bad('format', "must be { format: 'margo-part', version: 1 }");
+  const p = json as Record<string, unknown>;
+  if (typeof p.id !== 'string' || !SAFE_ID.test(p.id)) bad('id', 'must be letters, digits, dot, dash and underscore');
+  if (!obj(p.sockets) || !Object.keys(p.sockets).length) bad('sockets', 'must name at least one socket (mount)');
+  for (const [k, so] of Object.entries(p.sockets as Record<string, unknown>))
+    if (!obj(so) || !vec3(so.at) || (so.forward !== undefined && !vec3(so.forward)) || (so.up !== undefined && !vec3(so.up)))
+      bad(`sockets.${k}`, 'must be { at: [x, y, z], forward?, up? }');
+  if (!vec3(p.footprint) || !(p.footprint as Vec3).every((n) => n > 0)) bad('footprint', 'must be [length, height, width] above 0');
+  if (!['body', 'detail', 'fine'].includes(p.detail as string)) bad('detail', 'must be body, detail or fine');
+  if (!['painted-wood', 'painted-steel', 'bare-iron', 'canvas', 'glass', 'brass', 'rubber'].includes(p.substrate as string))
+    bad('substrate', 'must be a wear substrate');
+  const m = p.material;
+  if (!obj(m) || typeof m.color !== 'string' || !(typeof m.roughness === 'number' && m.roughness >= 0 && m.roughness <= 1))
+    bad('material', 'must be { color, roughness, metalness? }');
+  if (p.intent !== undefined && (!obj(p.intent) || Object.keys(p.intent).some((k) => !k.startsWith('margo:'))))
+    bad('intent', "must hold only 'margo:' tags");
+  if (!Array.isArray(lods) || !lods.length) bad('geometry', 'is missing; pass its LOD0 geometry');
+  for (const g of lods)
+    if (!g || g.positions.length % 3 || g.normals.length !== g.positions.length || g.indices.length % 3)
+      bad('geometry', 'must have positions and normals of equal length and whole triangles');
+  return { ...(p as unknown as Omit<PartDefinition, 'lods'>), lods };
+}
+
+/** A body piece from a class module. */
+export interface BodyPiece {
+  readonly name: string;
+  readonly geometry: KitGeometry;
+  /** Lower levels, LOD1 then LOD2; missing levels reuse the last given. */
+  readonly lods?: readonly KitGeometry[];
+  readonly material: KitMaterial;
+  readonly substrate: WearSubstrate;
+  readonly detail?: DetailClass;
+  /** Sags with the body. Default true for `body` pieces. */
+  readonly flex?: boolean;
+  readonly intent?: Readonly<Record<string, string | number | boolean | readonly number[]>>;
+}
+/** What a class module hands the kit. */
+export interface VehicleBody {
+  readonly pieces: readonly BodyPiece[];
+  readonly sockets: Readonly<Record<string, Socket>>;
+  /** Flat panels for lettering and patches, named (`letterboard_left`, `tender_side`, `side_left_lower` ...). */
+  readonly panels: Readonly<Record<string, LetteringPanel & { readonly substrate?: WearSubstrate }>>;
+  /** Wear causes the body itself carries (a stack on the body, steps moulded in). */
+  readonly causes?: PartCauses & { readonly forward?: Vec3; readonly up?: Vec3 };
+  /** The class's physical spec (`margo-rail-spec` for rail), written as `<id>.spec.json`. */
+  readonly spec?: unknown;
+}
+/** Options of {@link buildVehicle}. */
+export interface BuildVehicleOptions {
+  readonly body: VehicleBody;
+  /** Looks up a library part by id. */
+  readonly parts: (id: string) => PartDefinition | undefined;
+  /** The font the livery's lettering is painted in. Required when the livery has lettering. */
+  readonly font?: LetteringOptions['font'];
+  /** Longest edge on LOD0, metres, so wear masks have vertices to live on. Default 0.08. */
+  readonly detail?: number;
+  readonly signal?: AbortSignal;
+}
+/** What {@link buildVehicle} made. */
+export interface VehicleBuild {
+  readonly id: string;
+  readonly scene: ExportScene;
+  readonly glb: Uint8Array;
+  /** asset.json */
+  readonly asset: Record<string, unknown>;
+  readonly wear: WearRecord;
+  readonly report: {
+    readonly instances: number;
+    readonly triangles: readonly [number, number, number, number];
+    readonly condensed: readonly { readonly panel: string; readonly factor: number }[];
+    readonly patches: number;
+    readonly dents: number;
+  };
+  /** The files of the asset's library folder, by name. */
+  readonly files: Readonly<Record<string, Uint8Array | string>>;
+}
+
+// --- small maths -------------------------------------------------------------------------------------------------
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const crs = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (a: Vec3): Vec3 => {
+  const l = Math.hypot(a[0], a[1], a[2]);
+  if (!(l > 0)) throw kitError('A socket direction is zero; give forward and up as non-zero vectors.');
+  return [a[0] / l, a[1] / l, a[2] / l];
+};
+/** Rows of the frame (forward, up, side) with up made square to forward. */
+function frame(s: Socket): Mat {
+  const f = unit(s.forward ?? [1, 0, 0]);
+  const u0 = s.up ?? [0, 1, 0],
+    u = unit([u0[0] - f[0] * dot(u0, f), u0[1] - f[1] * dot(u0, f), u0[2] - f[2] * dot(u0, f)]),
+    z = crs(f, u);
+  // Columns are f, u, z: R maps local (x forward, y up, z side) to the frame.
+  return [f[0], u[0], z[0], f[1], u[1], z[1], f[2], u[2], z[2]];
+}
+const mul = (a: Mat, b: Mat): Mat => {
+  const o = new Array(9).fill(0);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) o[r * 3 + c] += a[r * 3 + k] * b[k * 3 + c];
+  return o;
+};
+const transpose = (a: Mat): Mat => [a[0], a[3], a[6], a[1], a[4], a[7], a[2], a[5], a[8]];
+const apply = (m: Mat, v: ArrayLike<number>, i = 0): Vec3 => [
+  m[0] * v[i] + m[1] * v[i + 1] + m[2] * v[i + 2],
+  m[3] * v[i] + m[4] * v[i + 1] + m[5] * v[i + 2],
+  m[6] * v[i] + m[7] * v[i + 1] + m[8] * v[i + 2],
+];
+const rotAbout = (axis: Vec3, deg: number): Mat => {
+  const [x, y, z] = unit(axis),
+    a = (deg * Math.PI) / 180,
+    c = Math.cos(a),
+    s = Math.sin(a),
+    t = 1 - c;
+  return [t * x * x + c, t * x * y - s * z, t * x * z + s * y, t * x * y + s * z, t * y * y + c, t * y * z - s * x, t * x * z - s * y, t * y * z + s * x, t * z * z + c];
+};
+const MIRROR: Mat = [1, 0, 0, 0, 1, 0, 0, 0, -1];
+/** One placed part: rotation (with any mirror) and translation, vehicle space. */
+interface Placement {
+  readonly part: PartDefinition;
+  readonly name: string;
+  readonly r: Mat;
+  readonly t: Vec3;
+}
+function transformGeometry(g: KitGeometry, r: Mat, t: Vec3): { positions: Float32Array; normals: Float32Array; indices: Uint32Array } {
+  const n = g.positions.length / 3,
+    positions = new Float32Array(n * 3),
+    normals = new Float32Array(n * 3),
+    det = r[0] * (r[4] * r[8] - r[5] * r[7]) - r[1] * (r[3] * r[8] - r[5] * r[6]) + r[2] * (r[3] * r[7] - r[4] * r[6]);
+  for (let i = 0; i < n; i++) {
+    const p = apply(r, g.positions, i * 3),
+      q = apply(r, g.normals, i * 3);
+    positions.set([p[0] + t[0], p[1] + t[1], p[2] + t[2]], i * 3);
+    normals.set(q, i * 3);
+  }
+  const indices = Uint32Array.from(g.indices);
+  if (det < 0) for (let i = 0; i < indices.length; i += 3) [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]];
+  return { positions, normals, indices };
+}
+
+/** Places every part use of `spec` on `body` (sockets, paths, areas), checking footprints. */
+export function placeParts(
+  spec: Pick<VehicleSpec, 'parts'>,
+  body: Pick<VehicleBody, 'sockets'>,
+  parts: (id: string) => PartDefinition | undefined,
+  options: { seed: number; misalign: number },
+): Placement[] {
+  const random = wearRandom(options.seed ^ 0x68e31da4),
+    out: Placement[] = [];
+  const jitter = (p: PartDefinition, r: Mat, f: Vec3, u: Vec3): Mat => {
+    if (p.detail !== 'detail' || !(options.misalign > 0)) return r;
+    const yaw = (random() * 2 - 1) * options.misalign,
+      roll = (random() * 2 - 1) * options.misalign * 0.5;
+    return mul(rotAbout(f, roll), mul(rotAbout(u, yaw), r));
+  };
+  for (const [i, use] of spec.parts.entries()) {
+    const part = parts(use.part);
+    if (!part) throw kitError(`Part ${use.part} (parts[${i}]) is not in the part library; add it or fix the id.`);
+    const mount = part.sockets[('mount' in use && use.mount) || 'mount'];
+    if (!mount) throw kitError(`Part ${part.id} has no socket '${('mount' in use && use.mount) || 'mount'}'; declare it in its part.json.`);
+    const local = frame(mount),
+      base = use.name ?? `${part.id}-${i}`;
+    const put = (host: Socket, suffix: string) => {
+      const hf = frame(host),
+        f: Vec3 = [hf[0], hf[3], hf[6]],
+        u: Vec3 = [hf[1], hf[4], hf[7]];
+      const r = jitter(part, mul(hf, transpose(local)), f, u),
+        m = apply(r, mount.at),
+        t: Vec3 = [host.at[0] - m[0], host.at[1] - m[1], host.at[2] - m[2]];
+      out.push({ part, name: base + suffix, r, t });
+      if (use.mirror) out.push({ part, name: `${base + suffix}-mirror`, r: mul(MIRROR, r), t: [t[0], t[1], -t[2]] });
+    };
+    if ('at' in use) {
+      const host = body.sockets[use.at];
+      if (!host) throw kitError(`Body socket '${use.at}' (parts[${i}]) does not exist; the class module declares its sockets.`);
+      put(host, '');
+    } else if ('along' in use) {
+      if (use.spacing < part.footprint[0])
+        throw kitError(`parts[${i}] spaces ${part.id} every ${use.spacing} m, closer than its ${part.footprint[0]} m footprint.`);
+      let k = 0,
+        carry = 0;
+      for (let s = 0; s + 1 < use.along.length; s++) {
+        const a = use.along[s],
+          b = use.along[s + 1],
+          d: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+          len = Math.hypot(d[0], d[1], d[2]);
+        if (!(len > 0)) continue;
+        const f = unit(d);
+        for (let x = carry; x <= len + 1e-9; x += use.spacing)
+          put({ at: [a[0] + f[0] * x, a[1] + f[1] * x, a[2] + f[2] * x], forward: f }, `-${k++}`);
+        carry = (use.spacing - ((len - carry) % use.spacing)) % use.spacing;
+      }
+    } else {
+      const [sa, sb] = use.spacing;
+      if (sa < part.footprint[0] || sb < part.footprint[2])
+        throw kitError(`parts[${i}] fills ${part.id} at ${sa} by ${sb} m, closer than its ${part.footprint[0]} by ${part.footprint[2]} m footprint.`);
+      const { from, to } = use.fill;
+      let k = 0;
+      for (let x = from[0]; x <= to[0] + 1e-9; x += sa)
+        for (let z = from[2]; z <= to[2] + 1e-9; z += sb) put({ at: [x, from[1] + ((to[1] - from[1]) * (x - from[0])) / Math.max(1e-9, to[0] - from[0]), z] }, `-${k++}`);
+    }
+  }
+  return out;
+}
+
+const srgb = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+function colourOf(color: string, livery: Livery): [number, number, number] {
+  const hex = HEX.test(color) ? color : livery.colors[color];
+  if (!hex) throw kitError(`Livery '${livery.name}' has no colour for role '${color}'; add it to livery.colors.`);
+  return [1, 3, 5].map((i) => srgb(parseInt(hex.slice(i, i + 2), 16) / 255)) as [number, number, number];
+}
+/** UVs in metres by each vertex's dominant normal axis, so scanned layers keep their real size. */
+function metreUVs(positions: ArrayLike<number>, normals: ArrayLike<number>): Float32Array {
+  const uv = new Float32Array((positions.length / 3) * 2);
+  for (let i = 0, k = 0; i < positions.length; i += 3, k += 2) {
+    const ax = Math.abs(normals[i]),
+      ay = Math.abs(normals[i + 1]),
+      az = Math.abs(normals[i + 2]);
+    if (ax >= ay && ax >= az) (uv[k] = positions[i + 2]), (uv[k + 1] = -positions[i + 1]);
+    else if (ay >= az) (uv[k] = positions[i]), (uv[k + 1] = positions[i + 2]);
+    else (uv[k] = positions[i]), (uv[k + 1] = -positions[i + 1]);
+  }
+  return uv;
+}
+/** Nearest-vertex lookup of masks from a finer mesh set (for LOD1, LOD2 and the proxy). */
+function maskSampler(sources: { positions: ArrayLike<number>; masks: Float32Array }[], cell = 0.15) {
+  const map = new Map<string, number[]>(),
+    key = (x: number, y: number, z: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
+  sources.forEach((s, si) => {
+    for (let i = 0; i < s.positions.length; i += 3) {
+      const k = key(s.positions[i], s.positions[i + 1], s.positions[i + 2]);
+      let list = map.get(k);
+      if (!list) map.set(k, (list = []));
+      list.push(si, i / 3);
+    }
+  });
+  return (x: number, y: number, z: number): [number, number, number, number] => {
+    let best = Infinity,
+      out: [number, number, number, number] = [0, 0, 0, 0];
+    for (let r = 0; r <= 3 && best === Infinity; r++)
+      for (let a = -r; a <= r; a++)
+        for (let b = -r; b <= r; b++)
+          for (let c = -r; c <= r; c++) {
+            const list = map.get(`${Math.floor(x / cell) + a},${Math.floor(y / cell) + b},${Math.floor(z / cell) + c}`);
+            if (!list) continue;
+            for (let j = 0; j < list.length; j += 2) {
+              const s = sources[list[j]],
+                v = list[j + 1],
+                d = (s.positions[v * 3] - x) ** 2 + (s.positions[v * 3 + 1] - y) ** 2 + (s.positions[v * 3 + 2] - z) ** 2;
+              if (d < best) {
+                best = d;
+                out = [s.masks[v * 4], s.masks[v * 4 + 1], s.masks[v * 4 + 2], s.masks[v * 4 + 3]];
+              }
+            }
+          }
+    return out;
+  };
+}
+
+interface Drawn {
+  name: string;
+  lods: ({ positions: Float32Array; normals: Float32Array; indices: Uint32Array } | null)[];
+  colour: [number, number, number];
+  roughness: number;
+  metalness: number;
+  substrate: WearSubstrate;
+  flex: boolean;
+  occluder: boolean;
+  intent?: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * Builds a library vehicle from its spec and its class module's body: parts, livery, lettering, patches, wear, LODs
+ * and the library files. Deterministic for a spec.
+ * @throws MargoError (named field, help link) for a bad spec, part, socket or livery; AbortError on `signal`.
+ */
+export function buildVehicle(json: unknown, options: BuildVehicleOptions): VehicleBuild {
+  const spec = parseVehicleSpec(json),
+    { body, signal } = options;
+  if (!body || !Array.isArray(body.pieces) || !body.pieces.length) throw kitError('buildVehicle needs a body with pieces from a class module.');
+  if (typeof options.parts !== 'function') throw new TypeError('buildVehicle parts must look up a part by id; pass (id) => PartDefinition');
+  signal?.throwIfAborted();
+  const livery = spec.livery,
+    seed = spec.seed ?? wearSeed(spec.id, `${livery.name}#${livery.number ?? ''}`),
+    preset = WEAR_PRESETS[spec.wear.class][spec.wear.maintenance],
+    random = wearRandom(seed ^ 0x1b873593),
+    detail = options.detail ?? 0.08,
+    steps = [detail, Math.max(detail, 0.3), Math.max(detail, 0.9)];
+  const drawn: Drawn[] = [];
+  const lodsOf = (g: KitGeometry, lower: readonly KitGeometry[] | undefined, cls: DetailClass) =>
+    [g, lower?.[0] ?? g, lower?.[1] ?? lower?.[0] ?? g].map((x, level) =>
+      (cls === 'fine' && level > 0) || (cls === 'detail' && level > 1) ? null : x,
+    );
+  for (const p of body.pieces) {
+    const cls = p.detail ?? 'body';
+    drawn.push({
+      name: p.name,
+      lods: lodsOf(p.geometry, p.lods, cls).map((g) => (g ? transformGeometry(g, [1, 0, 0, 0, 1, 0, 0, 0, 1], [0, 0, 0]) : null)),
+      colour: colourOf(p.material.color, livery),
+      roughness: p.material.roughness,
+      metalness: p.material.metalness ?? 0,
+      substrate: p.substrate,
+      flex: p.flex ?? cls === 'body',
+      occluder: true,
+      ...(p.intent ? { intent: p.intent } : {}),
+    });
+  }
+  // Parts, and the causes they carry, moved into vehicle space.
+  const placements = placeParts(spec, body, options.parts, { seed, misalign: preset.misalign }),
+    causes = {
+      wheels: [] as { at: Vec3; radius: number }[],
+      stacks: [] as { at: Vec3; width: number; strength?: number }[],
+      touch: [] as { at: Vec3; radius: number }[],
+    };
+  const move = (r: Mat, t: Vec3, at: Vec3): Vec3 => {
+    const q = apply(r, at);
+    return [q[0] + t[0], q[1] + t[1], q[2] + t[2]];
+  };
+  const identity: Mat = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  for (const c of body.causes?.touch ?? []) causes.touch.push({ at: c.at, radius: c.radius });
+  for (const c of body.causes?.wheels ?? []) causes.wheels.push({ at: c.at, radius: c.radius });
+  for (const c of body.causes?.stacks ?? []) causes.stacks.push({ ...c, at: move(identity, [0, 0, 0], c.at) });
+  const fine: Placement[] = [];
+  for (const pl of placements) {
+    signal?.throwIfAborted();
+    const part = pl.part;
+    for (const c of part.wear?.touch ?? []) causes.touch.push({ at: move(pl.r, pl.t, c.at), radius: c.radius });
+    for (const c of part.wear?.wheels ?? []) causes.wheels.push({ at: move(pl.r, pl.t, c.at), radius: c.radius });
+    for (const c of part.wear?.stacks ?? []) causes.stacks.push({ ...c, at: move(pl.r, pl.t, c.at) });
+    // Fine parts (rivets, bolts, nuts) are instances of one shared mesh: thousands cost one mesh in the file.
+    if (part.detail === 'fine') {
+      fine.push(pl);
+      continue;
+    }
+    drawn.push({
+      name: pl.name,
+      lods: lodsOf(part.lods[0], part.lods.slice(1), part.detail).map((g) => (g ? transformGeometry(g, pl.r, pl.t) : null)),
+      colour: colourOf(part.material.color, livery),
+      roughness: part.material.roughness,
+      metalness: part.material.metalness ?? 0,
+      substrate: part.substrate,
+      flex: false,
+      occluder: true,
+      ...(part.intent ? { intent: part.intent } : {}),
+    });
+  }
+  // Lettering and numbers.
+  const condensed: { panel: string; factor: number }[] = [];
+  for (const [i, line] of (livery.lettering ?? []).entries()) {
+    const panel = body.panels[line.panel];
+    if (!panel) throw kitError(`Lettering panel '${line.panel}' does not exist on this body; use one of ${Object.keys(body.panels).join(', ')}.`);
+    if (!options.font) throw kitError('The livery has lettering; pass the font to paint it in (options.font).');
+    const words = line.text.replaceAll('{number}', livery.number ?? '');
+    const l = letterPanel(words, panel, { font: options.font, height: line.height, align: line.align });
+    if (l.condensed < 1) condensed.push({ panel: line.panel, factor: l.condensed });
+    if (!l.indices.length) continue;
+    const g = { positions: l.positions, normals: l.normals, indices: l.indices };
+    drawn.push({
+      name: `lettering-${i}`,
+      lods: [g, g, null],
+      colour: colourOf(line.color ?? 'lettering', livery),
+      roughness: 0.45,
+      metalness: 0,
+      substrate: panel.substrate ?? 'painted-wood',
+      flex: true,
+      occluder: false,
+    });
+  }
+  // Service history: a few patched or replaced panels in paint that no longer matches.
+  const panelNames = Object.keys(body.panels).sort();
+  let patches = 0;
+  for (let k = 0; k < Math.round(preset.patches) && panelNames.length; k++) {
+    const name = panelNames[Math.floor(random() * panelNames.length)],
+      p = body.panels[name],
+      w = Math.hypot(...p.u),
+      h = Math.hypot(...p.v),
+      pw = Math.min(w, 0.4 + 0.8 * random()),
+      ph = Math.min(h, 0.3 + 0.6 * random()),
+      s = random() * (w - pw),
+      t = random() * (h - ph),
+      ue = p.u.map((c) => c / w) as unknown as Vec3,
+      ve = p.v.map((c) => c / h) as unknown as Vec3,
+      n = unit(crs(ue, ve)),
+      corner = (a: number, b: number): number[] => [0, 1, 2].map((c) => p.origin[c] + ue[c] * a + ve[c] * b + n[c] * 0.0005);
+    const g = {
+      positions: Float32Array.from([...corner(s, t), ...corner(s + pw, t), ...corner(s + pw, t + ph), ...corner(s, t + ph)]),
+      normals: Float32Array.from([...n, ...n, ...n, ...n]),
+      indices: Uint32Array.from([0, 1, 2, 0, 2, 3]),
+    };
+    const base = colourOf('base', livery),
+      shift = 0.82 + 0.3 * random();
+    drawn.push({
+      name: `patch-${k}`,
+      lods: [g, g, null],
+      colour: [base[0] * shift * (0.95 + 0.1 * random()), base[1] * shift, base[2] * shift * (0.95 + 0.1 * random())],
+      roughness: 0.35 + 0.4 * random(),
+      metalness: 0,
+      substrate: p.substrate ?? 'painted-wood',
+      flex: true,
+      occluder: false,
+    });
+    patches++;
+  }
+  // Refine LOD0 for the masks, deform, then weather.
+  for (const d of drawn) {
+    for (let level = 0; level < 3; level++) {
+      const g = d.lods[level];
+      if (g) d.lods[level] = refineForWear(g, steps[level]) as typeof g;
+    }
+  }
+  signal?.throwIfAborted();
+  const up = body.causes?.up ?? [0, 1, 0],
+    forward = body.causes?.forward ?? [1, 0, 0];
+  const lod0 = drawn.filter((d) => d.lods[0]);
+  const { dents } = deformForWear(
+    lod0.map((d) => ({ positions: (d.lods[0] as { positions: Float32Array }).positions, normals: (d.lods[0] as { normals: Float32Array }).normals, substrate: d.substrate, flex: d.flex })),
+    preset,
+    seed,
+    { up, forward },
+  );
+  for (const d of drawn)
+    for (const level of [1, 2]) {
+      const g = d.lods[level];
+      if (g && d.flex && preset.sag > 0)
+        deformForWear([{ positions: g.positions, normals: g.normals, substrate: 'canvas', flex: true }], { ...preset, dents: 0 }, seed, { up, forward });
+    }
+  const wearMeshes: WearMesh[] = lod0.map((d) => ({
+    name: d.name,
+    positions: (d.lods[0] as { positions: Float32Array }).positions,
+    normals: (d.lods[0] as { normals: Float32Array }).normals,
+    indices: (d.lods[0] as { indices: Uint32Array }).indices,
+    substrate: d.substrate,
+    occluder: d.occluder,
+  }));
+  const solved = solveWear(wearMeshes, {
+    preset,
+    seed,
+    causes: { ...causes, up, forward, ...(spec.wear.speed === undefined ? {} : { speed: spec.wear.speed }) },
+    ...(spec.wear.climate ? { climate: spec.wear.climate } : {}),
+    signal,
+  });
+  // Patches are fresh paint: less grime and fade than what is around them.
+  lod0.forEach((d, i) => {
+    if (!d.name.startsWith('patch-')) return;
+    const m = solved.masks[i];
+    for (let k = 0; k < m.length; k += 4) (m[k] *= 0.35), (m[k + 1] *= 0.3), (m[k + 3] *= 0.2);
+  });
+  const sample = maskSampler(lod0.map((d, i) => ({ positions: (d.lods[0] as { positions: Float32Array }).positions, masks: solved.masks[i] })));
+  signal?.throwIfAborted();
+  // Materials: one per colour, roughness and metalness.
+  const materials = new Map<string, MaterialData>(),
+    materialOf = (d: Drawn): MaterialData => {
+      const key = `${d.colour.map((c) => c.toFixed(4))}|${d.roughness}|${d.metalness}`;
+      let m = materials.get(key);
+      if (!m) {
+        m = { name: `${d.substrate}-${materials.size}`, color: [...d.colour, 1], roughness: d.roughness, metalness: d.metalness, extras: { substrate: d.substrate } };
+        materials.set(key, m);
+      }
+      return m;
+    };
+  const nodes: ExportNode[] = [],
+    lod0Colors: Float32Array[] = [],
+    triangles: [number, number, number, number] = [0, 0, 0, 0];
+  const lo = [Infinity, Infinity, Infinity],
+    hi = [-Infinity, -Infinity, -Infinity];
+  for (const d of lod0) {
+    const g = d.lods[0] as { positions: Float32Array };
+    for (let k = 0; k < g.positions.length; k += 3)
+      for (let c = 0; c < 3; c++) (lo[c] = Math.min(lo[c], g.positions[k + c])), (hi[c] = Math.max(hi[c], g.positions[k + c]));
+  }
+  const seen = new Set<string>();
+  for (const d of [...drawn.map((x) => x.name), ...fine.map((x) => x.name)]) {
+    if (seen.has(d)) throw kitError(`Two pieces or parts are named '${d}'; give each a unique name.`);
+    seen.add(d);
+  }
+  for (const d of drawn) {
+    for (let level = 0; level < 3; level++) {
+      const g = d.lods[level];
+      if (!g) continue;
+      let colors: Float32Array;
+      if (level === 0) lod0Colors.push((colors = solved.masks[lod0.indexOf(d)]));
+      else {
+        colors = new Float32Array((g.positions.length / 3) * 4);
+        for (let k = 0, j = 0; k < g.positions.length; k += 3, j += 4) colors.set(sample(g.positions[k], g.positions[k + 1], g.positions[k + 2]), j);
+      }
+      triangles[level] += g.indices.length / 3;
+      const extras: Record<string, unknown> = {};
+      if (level === 0 && d.intent) Object.assign(extras, d.intent);
+      nodes.push({
+        name: `${d.name}_lod${level}`,
+        geometry: { positions: g.positions, normals: g.normals, uvs: metreUVs(g.positions, g.normals), colors, indices: g.indices },
+        material: materialOf(d),
+        ...(Object.keys(extras).length ? { extras } : {}),
+      });
+    }
+  }
+  // Fine parts: one shared LOD0 mesh per part, its masks the vehicle's wear averaged where its instances sit.
+  const shared = new Map<PartDefinition, { positions: Float32Array; normals: Float32Array; uvs: Float32Array; colors: Float32Array; indices: Uint32Array }>();
+  for (const pl of fine) {
+    let g = shared.get(pl.part);
+    if (!g) {
+      const local = refineForWear(transformGeometry(pl.part.lods[0], identity, [0, 0, 0]), detail),
+        mean = [0, 0, 0, 0],
+        mine = fine.filter((f) => f.part === pl.part);
+      for (const f of mine) sample(f.t[0], f.t[1], f.t[2]).forEach((x, c) => (mean[c] += x / mine.length));
+      const colors = new Float32Array((local.positions.length / 3) * 4);
+      for (let k = 0; k < colors.length; k += 4) colors.set(mean, k);
+      g = { positions: local.positions, normals: local.normals, uvs: metreUVs(local.positions, local.normals), colors, indices: local.indices };
+      shared.set(pl.part, g);
+    }
+    triangles[0] += g.indices.length / 3;
+    lod0Colors.push(g.colors);
+    const r = pl.r;
+    nodes.push({
+      name: `${pl.name}_lod0`,
+      matrix: [r[0], r[3], r[6], 0, r[1], r[4], r[7], 0, r[2], r[5], r[8], 0, pl.t[0], pl.t[1], pl.t[2], 1],
+      geometry: g,
+      material: materialOf({
+        name: pl.name, lods: [], colour: colourOf(pl.part.material.color, livery), roughness: pl.part.material.roughness,
+        metalness: pl.part.material.metalness ?? 0, substrate: pl.part.substrate, flex: false, occluder: false,
+      }),
+      ...(pl.part.intent ? { extras: { ...pl.part.intent } } : {}),
+    });
+  }
+  // LOD3: one proxy box in the base colour with the wear averaged over each face's neighbourhood.
+  {
+    const b: number[] = [],
+      nrm: number[] = [],
+      ix: number[] = [];
+    const faces: [Vec3, Vec3, Vec3][] = [
+      [[1, 0, 0], [0, 0, -1], [0, 1, 0]],
+      [[-1, 0, 0], [0, 0, 1], [0, 1, 0]],
+      [[0, 1, 0], [1, 0, 0], [0, 0, -1]],
+      [[0, -1, 0], [1, 0, 0], [0, 0, 1]],
+      [[0, 0, 1], [1, 0, 0], [0, 1, 0]],
+      [[0, 0, -1], [-1, 0, 0], [0, 1, 0]],
+    ];
+    const c = [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2),
+      e = [0, 1, 2].map((k) => (hi[k] - lo[k]) / 2);
+    for (const [n, u, v] of faces) {
+      const base = b.length / 3;
+      for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]])
+        for (let k = 0; k < 3; k++) {
+          b.push(c[k] + e[k] * (n[k] + u[k] * su + v[k] * sv));
+          nrm.push(n[k]);
+        }
+      ix.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    const positions = Float32Array.from(b),
+      normals = Float32Array.from(nrm),
+      colors = new Float32Array(24 * 4);
+    for (let k = 0; k < 24; k++) colors.set(sample(positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]), k * 4);
+    triangles[3] = 12;
+    nodes.push({
+      name: 'proxy_lod3',
+      geometry: { positions, normals, uvs: metreUVs(positions, normals), colors, indices: Uint32Array.from(ix) },
+      material: { name: 'proxy', color: [...colourOf('base', livery), 1], roughness: 0.8, metalness: 0 },
+    });
+  }
+  const wear: WearRecord = {
+    format: 'margo-wear',
+    version: 1,
+    masks: 'COLOR_0',
+    channels: { r: 'grime', g: 'wear', b: 'soot', a: 'fade' },
+    class: spec.wear.class,
+    maintenance: spec.wear.maintenance,
+    seed,
+    corrosion: Math.round(solved.corrosion * 100) / 100,
+    patches,
+    dents,
+    scans: WEAR_SCANS,
+    // Measured over exactly what the file carries (every LOD0 node's COLOR_0, in node order, patches repainted and
+    // fine parts included), so the too-clean gate reading the .glb finds the same fingerprint.
+    stats: measureWear(lod0Colors),
+  };
+  const scene: ExportScene = {
+    nodes: [{ name: spec.id, children: nodes }],
+    asset: { extras: { generator: '@margoengine/vehicles/kit', vehicle: spec.id } },
+  };
+  const glb = exportGLB(scene, { onWarning: (w) => { throw kitError(`Exporting ${spec.id} warned: ${w.message}`); } });
+  const files: Record<string, Uint8Array | string> = {};
+  const asset: Record<string, unknown> = {
+    format: 'margo-asset',
+    version: 1,
+    id: spec.id,
+    parts: [`${spec.id}.glb`],
+    data: `${spec.id}.vehicle.json`,
+    kind: spec.class,
+    name: spec.name,
+    modelledOn: spec.modelledOn,
+    era: spec.era,
+    region: spec.region,
+    ...(spec.operator ? { operator: spec.operator } : {}),
+    sources: spec.sources,
+    livery: { name: livery.name, ...(livery.number ? { number: livery.number } : {}) },
+    lods: ['lod0', 'lod1', 'lod2', 'lod3'],
+    ...(body.spec !== undefined ? { spec: `${spec.id}.spec.json` } : {}),
+    imperfections: wear,
+    generator: { name: '@margoengine/vehicles/kit', version: 1, seed },
+  };
+  files['asset.json'] = JSON.stringify(asset, null, 2) + '\n';
+  files[`${spec.id}.glb`] = glb;
+  files[`${spec.id}.vehicle.json`] = JSON.stringify(spec, null, 2) + '\n';
+  if (body.spec !== undefined) files[`${spec.id}.spec.json`] = JSON.stringify(body.spec, null, 2) + '\n';
+  return {
+    id: spec.id,
+    scene,
+    glb,
+    asset,
+    wear,
+    report: { instances: placements.length, triangles, condensed, patches, dents },
+    files,
+  };
+}
+
+export { WEAR_PRESETS, wearSeed } from './wear.js';
+export type { Maintenance, WearClass, WearSubstrate, WearRecord } from './wear.js';

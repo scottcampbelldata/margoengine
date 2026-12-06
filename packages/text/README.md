@@ -246,6 +246,30 @@ extent. Malformed fonts throw the parser's `LoaderError` (`code` `'header'`, `'t
 Depth 0 produces two planar caps; positive depth produces a solid. `toGeometry(Geometry)` takes the core constructor
 explicitly; with no constructor it returns the attribute data.
 
+## Painted lettering on a panel: `letterPanel`
+
+`@margoengine/text/lettering` lays one line of text on a flat panel (a railway letterboard, a ship's bow, a truck door)
+as painted lettering: the front faces of `extrudeText` glyphs, a paint film's height (default 0.8 mm) above the panel, so
+the lettering is plain geometry any glTF viewer draws and it wears with the surface under it. `panel` is `{ origin, u, v }`:
+the lower-left corner, the run of the line and the panel's height; the lettering faces `u x v`. A line too long for the
+panel is condensed to fit, as sign painters did (`condensed` reports the factor), or refused with `fit: 'error'`.
+Options: `font` (required), `height` (0.8 of the panel), `align` ('center'), `margin` (0.05 of the width), `offset`
+(0.0008 m), `fit` ('condense'), `letterSpacing`, `curveSegments` (6), `openType`.
+
+```ts
+import { letterPanel } from 'margoengine/text/lettering';
+
+const font = {
+  unitsPerEm: 1000,
+  glyphIndex: () => 1,
+  glyphAdvance: () => 0.6,
+  getGlyphContours: () => [[[0.05, 0], [0.3, 0.75], [0.55, 0], [0.45, 0], [0.3, 0.5], [0.15, 0]]],
+};
+const board = { origin: [-3, 3, 1.35] as const, u: [6, 0, 0] as const, v: [0, 0.4, 0] as const };
+const name = letterPanel('AAAAAAAAAAAAAAAA', board, { font, height: 0.3 });
+console.log(name.positions.length / 3, name.width, name.condensed);
+```
+
 ## Vector text: `VectorTextRenderer`
 
 `@margoengine/text/vector` draws `Text` straight from the font's curves on the GPU, with no atlas and no distance field. Every pixel works out how much of it the glyph covers from the outline itself, so text stays sharp from 4 px to a full-screen headline, under any rotation or zoom, and thin strokes survive at small sizes where SDF text fades. It reads TrueType (`glyf`) and PostScript (`CFF ` and `CFF2`) OpenType binaries, variable fonts included, and takes the same `Text` blocks, layout, anchors, billboards, mesh attachment and shadows as `TextRenderer`.

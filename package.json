@@ -43,6 +43,7 @@
     "packages/kinematics-constraints",
     "packages/robot-planning",
     "packages/optics",
+    "packages/vehicles",
     "packages/creative",
     "packages/sky",
     "packages/stage",

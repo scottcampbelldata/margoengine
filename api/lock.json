@@ -97,6 +97,7 @@
     "@margoengine/tween",
     "@margoengine/ui",
     "@margoengine/usdz",
+    "@margoengine/vehicles",
     "@margoengine/vfx",
     "@margoengine/video",
     "@margoengine/viewcube",
