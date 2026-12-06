@@ -5,9 +5,12 @@
 // point, at its ring's level of detail: `TerrainStream.drawnHeightAt`), from the side its upward face looks to, and
 // refuses a sample whose segment ends, crossing or normal probes fall in a hole or where no ground is drawn.
 // Heightfield ray and normal tests follow Ericson, Real-Time Collision Detection (2004), ch. 5.
-import type { EngineKernel } from '@margoengine/core';
+import type { EngineKernel, Geometry, Mesh } from '@margoengine/core';
+import { toGeometry } from '@margoengine/geometry/utils';
+import type { HeightField } from '@margoengine/math';
 import { MargoError } from '@margoengine/math/errors';
 import { engineRegistry } from '@margoengine/math/registry';
+import { heightfieldDrawnHeight, heightfieldGeometry, type HeightfieldOptions } from './heightfield.js';
 
 /**
  * What a contact terrain needs, in scene coordinates: the height of the ground drawn at (x, z) this frame, undefined
@@ -43,6 +46,12 @@ export interface TerrainContacts extends Disposable {
    * a hole or where no ground is drawn. A downward witness only proves contact on ground up to 60 degrees.
    */
   slopeAt(x: number, z: number): number | undefined;
+  /**
+   * Whether `mesh` is this terrain's own drawn ground: a mesh {@link heightfieldTerrain} built, still drawing the
+   * geometry it was given, unmoved (identity world matrix). The frame check takes such a mesh as the world anchor
+   * itself, so it needs no glTF collision of its own. Always false for a terrain bound by `bindTerrainContacts`.
+   */
+  draws(mesh: object): boolean;
   dispose(): void;
 }
 
@@ -67,6 +76,15 @@ export function bindTerrainContacts(
   engine: EngineKernel,
   surface: TerrainContactSurface,
   { name = 'terrain', spacing = 0.05, holes = true }: TerrainContactOptions = {},
+): TerrainContacts {
+  return bind(engine, surface, { name, spacing, holes }, new Map());
+}
+
+function bind(
+  engine: EngineKernel,
+  surface: TerrainContactSurface,
+  { name = 'terrain', spacing = 0.05, holes = true }: TerrainContactOptions,
+  drawn: Map<object, Geometry>,
 ): TerrainContacts {
   if (
     typeof surface?.drawnHeightAt !== 'function' ||
@@ -125,6 +143,13 @@ export function bindTerrainContacts(
       const n = normal(x, z);
       return !!n && n[0] * dx + n[1] * dy + n[2] * dz < -0.5;
     },
+    draws(mesh) {
+      const geometry = drawn.get(mesh),
+        m = (mesh as { matrix?: ArrayLike<number> }).matrix;
+      if (!geometry || (mesh as { geometry?: unknown }).geometry !== geometry || m?.length !== 16) return false;
+      for (let k = 0; k < 16; k++) if (Math.abs(m[k] - (k % 5 ? 0 : 1)) > 1e-6) return false;
+      return true;
+    },
     dispose() {
       if (map.get(engine) === contacts) map.delete(engine);
     },
@@ -132,6 +157,52 @@ export function bindTerrainContacts(
       contacts.dispose();
     },
   };
+  // Frozen, so no film can replace witness or draws after binding.
+  Object.freeze(contacts);
   map.set(engine, contacts);
   return contacts;
+}
+
+/** Options of {@link heightfieldTerrain}: the heightfield's grid and the contact terrain's name and spacing. */
+export interface HeightfieldTerrainOptions extends HeightfieldOptions, Omit<TerrainContactOptions, 'holes'> {}
+/** A heightfield ground mesh bound as the contact terrain; `dispose()` unbinds it and disposes the mesh. */
+export interface HeightfieldTerrain extends TerrainContacts {
+  /** The ground mesh, named after the contact terrain; set its material, never its geometry or transform. */
+  readonly mesh: Mesh;
+}
+
+/**
+ * Draws `height` as a heightfield ground mesh (`heightfieldGeometry`) and makes the same triangles the contact terrain
+ * (`heightfieldDrawnHeight`, `holes: false`), so the ground the frame check meets is the ground drawn, and the mesh owns
+ * its collision surface: the per-frame check takes it as the world anchor rather than refusing it as a drawn mesh with
+ * no model-owned collision. Replacing its geometry or moving it ends that: the check refuses it again.
+ * @throws MargoError `'state'` when the engine already has a contact terrain; RangeError for an invalid grid.
+ * @example
+ * import { heightfieldTerrain } from '@margoengine/terrain/contact';
+ * const ground = heightfieldTerrain(engine, (x, z) => 0.5 * Math.sin(x / 9), { size: [400, 400], resolution: 128 });
+ * ground.mesh.setMaterial(grass);
+ */
+export function heightfieldTerrain(
+  engine: EngineKernel,
+  height: HeightField,
+  options: HeightfieldTerrainOptions,
+): HeightfieldTerrain {
+  const at = heightfieldDrawnHeight(height, options),
+    geometry = toGeometry(heightfieldGeometry(height, options)),
+    drawn = new Map<object, Geometry>();
+  const contacts = bind(
+    engine,
+    // NaN off the field: no ground drawn there.
+    { drawnHeightAt: (x, z) => ((h) => (Number.isNaN(h) ? undefined : h))(at(x, z)) },
+    { name: options.name, spacing: options.spacing, holes: false },
+    drawn,
+  );
+  const mesh = engine.createMesh().setGeometry(geometry);
+  mesh.name = contacts.name;
+  drawn.set(mesh, geometry);
+  const dispose = () => {
+    contacts.dispose();
+    mesh.dispose();
+  };
+  return Object.freeze({ ...contacts, mesh, dispose, [Symbol.dispose]: dispose });
 }

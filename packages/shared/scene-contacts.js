@@ -862,6 +862,9 @@ function checkSceneContacts(engine, elapsed, audit, collect = false) {
       claimed.push({ mesh, claim });
       continue;
     }
+    // The contact terrain's own drawn ground (@margoengine/terrain/contact heightfieldTerrain): the world anchor itself,
+    // the very triangles every terrain contact is met against, so it owns its collision surface.
+    if (!source && terrain?.draws?.(mesh)) continue;
     if (!source?.primitives?.length || source.model?.disposed)
       throw Error('Missing model-owned collision for drawn mesh ' + mesh.name);
     const { model } = source;

@@ -5,7 +5,6 @@
 // a whole-scene check that what the library takes in draws in an engine scene.
 import { createStage } from 'margoengine';
 import { PbrMaterial } from '@margoengine/core';
-import { toGeometry } from '@margoengine/geometry/utils';
 import { bindGLTFCollisionSurfaces } from '@margoengine/gltf/physics';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { getSceneBounds, lodSwitch } from '@margoengine/gltf/scene';
@@ -14,8 +13,8 @@ import { Physics } from '@margoengine/physics';
 // Installs the scatter verifier every production frame needs (this page draws no scatter, so it checks none).
 import '@margoengine/scatter/contact-check';
 import { Sky } from '@margoengine/sky';
-import { TerrainColors, heightfieldDrawnHeight, heightfieldGeometry } from '@margoengine/terrain';
-import { bindTerrainContacts } from '@margoengine/terrain/contact';
+import { TerrainColors } from '@margoengine/terrain';
+import { heightfieldTerrain } from '@margoengine/terrain/contact';
 
 const query = new URLSearchParams(location.search);
 const status = document.getElementById('status')!;
@@ -38,16 +37,12 @@ async function start() {
   const engine = stage.engine;
   const grid = { size: [800, 800] as [number, number], origin: [-400, -400] as [number, number], resolution: 256 };
   // The drawn ground is the contact terrain: the asset's `supported` intent on the terrain is derived and checked
-  // against it every frame, as in a film (packages/terrain README, bindTerrainContacts).
-  bindTerrainContacts(engine, { drawnHeightAt: heightfieldDrawnHeight(height, grid) }, { holes: false });
+  // against it every frame, as in a film (packages/terrain README, heightfieldTerrain).
+  const { mesh: ground } = heightfieldTerrain(engine, height, grid);
+  ground.setMaterial(new PbrMaterial({ color: '#56683f', roughness: 0.95 }));
   await Physics.load();
   const physics = new Physics(engine);
   Sky.attach(engine, { hours: 15.5, timeScale: 0, environment: true });
-  const ground = engine
-    .createMesh()
-    .setGeometry(toGeometry(heightfieldGeometry(height, grid)))
-    .setMaterial(new PbrMaterial({ color: '#56683f', roughness: 0.95 }));
-  ground.name = 'terrain';
   TerrainColors.attach(engine, ground, { shore: [-10, -9] });
 
   const asset = await loadLibraryAsset(folder, (url, options) => loadGLTF(engine, url, options), {

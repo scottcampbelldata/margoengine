@@ -44,7 +44,9 @@ Every supported or attached assembly must reach the world anchor through verifie
 interpenetrate (`packages/shared/posed-overlap.js`). Any other drawn mesh throws
 `Missing model-owned collision for drawn mesh`. That is why Last Train, whose ground is `@margoengine/terrain`, whose
 forests are scatter instances, whose sky is a package mesh and whose train is posed by `@margoengine/cinematic/rail`,
-cannot pass: none of those are glTF primitives.
+cannot pass: none of those are glTF primitives. A heightfield ground mesh built by `@margoengine/terrain/contact` `heightfieldTerrain` is the
+one drawn mesh that needs no glTF collision: it is the contact terrain's own drawn triangles, the world anchor itself,
+accepted only while it draws the geometry it was built with at an identity world matrix (KB-TERRAIN-MESHCONTACT1).
 
 ## 2. Names: contact models, targets and surfaces
 

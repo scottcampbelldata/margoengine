@@ -783,6 +783,24 @@ console.log(ground.slopeAt(2, 0).toFixed(1)); // '5.7': degrees from level
 ground.dispose();
 ```
 
+`heightfieldTerrain(engine, height, {size, origin?, resolution?, name?, spacing?})` is the one-call ground for a scene
+without a streamed terrain: it draws `height` as a `heightfieldGeometry` mesh (`ground.mesh`, named `'terrain'`) and
+binds the same triangles (`heightfieldDrawnHeight`, no holes) as the contact terrain, so what stands on it is met
+against the ground actually drawn, and the mesh owns its collision surface: the production frame check takes it as the
+world anchor itself (`ground.draws(mesh)`) instead of failing it with `Missing model-owned collision for drawn mesh
+terrain`. Set its material freely; giving the mesh other geometry or moving it ends that ownership and the check refuses
+it again. `dispose()` unbinds the terrain and disposes the mesh.
+
+```js
+import { heightfieldTerrain } from '@margoengine/terrain/contact';
+
+const meshes = [];
+const engine = { createMesh: () => (meshes.push({ setGeometry() { return this; }, dispose() {} }), meshes.at(-1)) };
+const ground = heightfieldTerrain(engine, (x, z) => 0.5 * Math.sin(x / 9), { size: [64, 64], resolution: 32 });
+console.log(ground.mesh.name, ground.slopeAt(0, 0).toFixed(1)); // 'terrain' '3.2': the drawn ground's slope there
+ground.dispose();
+```
+
 ## Corridor bands: `@margoengine/terrain/corridor`
 
 A clipmap draws ground past its finest ring in cells of 2^i times the finest, so a line graded on a 0.5 m survey is drawn
