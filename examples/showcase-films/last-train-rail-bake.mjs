@@ -3,12 +3,15 @@
 // Only the film's own data is here: the library files it reads and its timetable. Each car is its library spec
 // (rail-spec.json, readRailSpec) placed by consist.json (last-train-line.js vehicles). Runs as a render-runner script
 // job on the dev PC (tools/shot/queue.mjs); Node only, no GPU.
-// Usage: node examples/showcase-films/last-train-rail-bake.mjs
+// Usage: node examples/showcase-films/last-train-rail-bake.mjs [--cache=<film cache folder>]
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readRailSpec } from '@margoengine/physics/rail';
 import { bakeRailToCache, engineCommit, railBakeKey } from '../../tools/shot/rail-bake.mjs';
 import { assetLibraryRoot, filmCacheRoot } from '../../vite.config.mjs';
+
+/** The film cache: `--cache=<dir>` (a render job's folder under C:/MargoRenders/<Film>), else MARGO_FILM_CACHE's. */
+const cacheRoot = () => process.argv.find((a) => a.startsWith('--cache='))?.slice(8) || filmCacheRoot();
 import { line, SCHEDULE, timetable, vehicles } from './last-train-line.js';
 
 /** The library folders the bake reads: the train (consist and spec) and the valley (the track). */
@@ -45,7 +48,7 @@ export function lastTrainRailBake({ library = assetLibraryRoot(), commit = engin
 
 if (import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/').replace(/^\//, '')}`) {
   const { options, key } = lastTrainRailBake();
-  const dir = join(filmCacheRoot(), 'rail'),
+  const dir = join(cacheRoot(), 'rail'),
     started = Date.now();
   const { path, cached } = await bakeRailToCache({ dir, key, options });
   console.log(`rail bake ${key} ${cached ? 'already cached' : 'baked'} in ${Math.round((Date.now() - started) / 1000)} s: ${path}`);

@@ -4,12 +4,15 @@
 // bogie's rail level, and each pair of coupled cars at their rest spacing within the coupler's travel. Exits 1 with
 // the first failures listed, 2 when the bake is missing or cannot be read (a probe that checks nothing never passes).
 // Runs as a render-runner script job after the bake job; Node only, no GPU.
-// Usage: node examples/showcase-films/last-train-rail-probe.mjs
+// Usage: node examples/showcase-films/last-train-rail-probe.mjs [--cache=<film cache folder>]
 import { join } from 'node:path';
 import { RailConsist } from '@margoengine/cinematic/rail';
 import { rotateByQuaternion } from '@margoengine/math/quat';
 import { readRailBakeCache } from '../../tools/shot/rail-bake.mjs';
 import { filmCacheRoot } from '../../vite.config.mjs';
+
+/** The film cache: `--cache=<dir>` (a render job's folder under C:/MargoRenders/<Film>), else MARGO_FILM_CACHE's. */
+const cacheRoot = () => process.argv.find((a) => a.startsWith('--cache='))?.slice(8) || filmCacheRoot();
 import { lastTrainRailBake } from './last-train-rail-bake.mjs';
 
 /** Probe tolerances, metres: a bogie frame off the rail top, an axle off its wheel radius, a coupled gap off rest. */
@@ -63,7 +66,7 @@ if (import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/').replace(
   try {
     const { options, key } = lastTrainRailBake();
     couplers = options.couplers;
-    bake = await readRailBakeCache({ dir: join(filmCacheRoot(), 'rail'), key, options });
+    bake = await readRailBakeCache({ dir: join(cacheRoot(), 'rail'), key, options });
   } catch (error) {
     console.error(`rail probe: cannot read the bake: ${error.message}`);
     process.exit(2);
