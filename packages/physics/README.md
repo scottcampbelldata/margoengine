@@ -7601,7 +7601,8 @@ Its settings:
 - `windSeaCoverage` uses Hwang–Sletten total whitecap coverage by default when `wind` supplies neutral-equivalent
   wind at 10 m above a deep-water wind sea. It adjusts residual foam and preserves the active crests and bubble
   sources. Shallow or opposing seas and conditions outside the original wave-age range use Leckler's spectral
-  closure. Set `{waterLevel: 0}` to specify the water level in metres in the solver's cell (default 0).
+  closure. The wind sample must return its air density in kg/m^3 (the sample's `density`, 1.225 for air at sea level); a sample
+  with no finite positive density is refused with a coded `unsupported` error, never given a default. Set `{waterLevel: 0}` to specify the water level in metres in the solver's cell (default 0).
   Set `coverageModel: 'spectral'` for the spectral closure, including when the available wind is not neutral-equivalent or to
   recreate an older spectral-only snapshot. `windSeaCoverage(u10, rhoAir, hs, tp, g?)` evaluates the published
   estimate from wind-sea moments. Gravity defaults to 9.81 m/s².

@@ -23,6 +23,7 @@ const steady = (speed) => ({
     out.velocity[0] = speed;
     out.velocity[1] = 0;
     out.velocity[2] = 0;
+    out.density = 1.225; // wind-sea coverage reads the air density from the sample (148a80a1d)
     return out;
   },
 });
@@ -404,6 +405,13 @@ test('the same sea gives the same breakers and foam, bit for bit', () => {
   a.run(5);
   b.run(5);
   assert.equal(a.world.hash(), b.world.hash());
+});
+
+test('a wind sample with no air density is refused with what to supply, not given a default', () => {
+  const sea = developed(10),
+    noDensity = { ...steady(10), sample: (...a) => ({ velocity: [10, 0, 0] }) },
+    world = foam({ waves: sea, cells: [8, 8], cellSize: 2, wind: noDensity });
+  assert.throws(() => world.run(1), { name: 'MargoError', code: 'unsupported', message: /finite positive air density/ });
 });
 
 test('settings out of range are refused with what to pass', () => {

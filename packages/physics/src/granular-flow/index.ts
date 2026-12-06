@@ -412,7 +412,9 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     try {
       bedVertexCount(options.grid);
     } catch (cause) {
-      if (cause instanceof RangeError) throw Object.assign(granularError(cause.message), { cause });
+      // bedVertexCount throws MargoError since ebefad9ee (it was RangeError); both carry a message that says what to pass.
+      if (cause instanceof RangeError || cause instanceof MargoError)
+        throw Object.assign(granularError(cause.message), { cause });
       throw cause;
     }
     const grid: BedShape = { ...options.grid, centre: [options.grid.centre[0], options.grid.centre[1]] };
