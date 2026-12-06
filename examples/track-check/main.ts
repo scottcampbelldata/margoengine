@@ -15,13 +15,13 @@ import '@margoengine/scatter/contact-check';
 import { Sky } from '@margoengine/sky';
 import { TerrainColors } from '@margoengine/terrain';
 import { heightfieldTerrain } from '@margoengine/terrain/contact';
-import { buildTrack, trackFindings, trackGround, type TrackEraId } from '@margoengine/vehicles/track';
+import { buildTrack, trackFindings, trackGround } from '@margoengine/vehicles/track';
 import { installWear, polyHavenScans } from '@margoengine/vehicles/wear-install';
 
 const query = new URLSearchParams(location.search);
 const status = document.getElementById('status')!;
 const seconds = Number(query.get('seconds') ?? 12);
-const era = (query.get('era') ?? 'us-1880-standard-light') as TrackEraId;
+const era = (query.get('era') ?? 'us-1880-standard-light') as Parameters<typeof buildTrack>[1]['era'];
 const scans = new URL(query.get('scans') ?? '/asset-library/track/textures/', location.href);
 
 // A 420 m reverse curve (radius about 280 m each way) climbing 1 in 90, with cant through each curve.
