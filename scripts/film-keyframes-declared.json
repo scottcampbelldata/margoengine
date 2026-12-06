@@ -5,16 +5,38 @@
       "reason": "the screw turned by a function of the vessel clock (vessel.screw(vesselTime)); it moves to the ship solver state"
     }
   },
+  "examples/glass-bench/main.js": {
+    "motion": {
+      "gap": "KB-KEYFRAME-CAMERA1",
+      "reason": "a camera pose set from keyframed shots (film.js shotAt) or a time orbit; it moves to a cinematic camera rig"
+    }
+  },
+  "examples/library-check/main.ts": {
+    "motion": {
+      "gap": "KB-KEYFRAME-VEHICLES1",
+      "reason": "a rig root placed from a time-driven pose; it moves to the vehicle state"
+    }
+  },
   "examples/showcase-films/city-to-street.js": {
     "camera": {
       "gap": "KB-KEYFRAME-CAMERA1",
       "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
     }
   },
+  "examples/showcase-films/film.js": {
+    "motion": {
+      "gap": "KB-KEYFRAME-CAMERA1",
+      "reason": "applies the keyframed shot to engine.camera (data flow from shotAt's time)"
+    }
+  },
   "examples/showcase-films/horse-at-the-ridge.js": {
     "camera": {
       "gap": "KB-KEYFRAME-CAMERA1",
       "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    },
+    "motion": {
+      "gap": "KB-KEYFRAME-LIVING1",
+      "reason": "the horse and rock follow the film clock, and the camera eye is offset by it; the horse moves to the locomotion rig, the eye to a camera rig"
     }
   },
   "examples/showcase-films/inside-a-meteorite.js": {
@@ -37,12 +59,28 @@
     "camera": {
       "gap": "KB-KEYFRAME-CAMERA1",
       "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    },
+    "motion": {
+      "gap": "KB-KEYFRAME-MACHINES1",
+      "reason": "compressor, turbine and cover angles are functions of film time; they move to turbomachinery joints"
     }
   },
   "examples/showcase-films/last-train-explainers.js": {
     "motion": {
       "gap": "KB-KEYFRAME-MACHINES1",
       "reason": "explainer machines (a crane hook) moved by a sine of time; they move to machinery kinematics and joints"
+    }
+  },
+  "examples/showcase-films/last-train-graphics.js": {
+    "motion": {
+      "gap": "KB-KEYFRAME-MACHINES1",
+      "reason": "explainer graphics (bars, labels, trees) scaled and placed by film time; they move to declared joints and data-driven graphics"
+    }
+  },
+  "examples/showcase-films/last-train.js": {
+    "motion": {
+      "gap": "KB-KEYFRAME-VEHICLES1",
+      "reason": "bodies placed from the rail bake sampled at film time: solver state, but the flow analysis cannot tell a bake sample from a curve; a sampler allowlist in film-flow.mjs is the follow-up"
     }
   },
   "examples/showcase-films/last-tram.js": {
@@ -59,24 +97,40 @@
     "camera": {
       "gap": "KB-KEYFRAME-CAMERA1",
       "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    },
+    "motion": {
+      "gap": "KB-KEYFRAME-MACHINES1",
+      "reason": "doors (leaves) opened by a function of film time; they move to event-driven joints"
     }
   },
   "examples/showcase-films/robot-cell.js": {
     "camera": {
       "gap": "KB-KEYFRAME-CAMERA1",
       "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    },
+    "motion": {
+      "gap": "KB-KEYFRAME-MACHINES1",
+      "reason": "robot joint angles from a time-sampled plan; they move to robot-planning joints driven by its state"
     }
   },
   "examples/showcase-films/the-kiln-shift.js": {
     "camera": {
       "gap": "KB-KEYFRAME-CAMERA1",
       "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    },
+    "motion": {
+      "gap": "KB-KEYFRAME-MACHINES1",
+      "reason": "kiln door and latch angles by film time; they move to event-driven joints"
     }
   },
   "examples/showcase-films/the-observatory-dome.js": {
     "camera": {
       "gap": "KB-KEYFRAME-CAMERA1",
       "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    },
+    "motion": {
+      "gap": "KB-KEYFRAME-MACHINES1",
+      "reason": "dome rotation and shutter by film time; they move to machinery joints"
     }
   },
   "examples/showcase-films/the-paper-aviary.js": {
@@ -109,18 +163,32 @@
     "camera": {
       "gap": "KB-KEYFRAME-CAMERA1",
       "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    },
+    "motion": {
+      "gap": "KB-KEYFRAME-MACHINES1",
+      "reason": "solar tracker slope by film time; it moves to a slew solver"
     }
   },
   "examples/showcase-films/the-village-that-builds-itself.js": {
     "camera": {
       "gap": "KB-KEYFRAME-CAMERA1",
       "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    },
+    "motion": {
+      "gap": "KB-KEYFRAME-LIVING1",
+      "reason": "buildings rising and trees growing by film time; they move to build-sequence"
     }
   },
   "examples/showcase-films/the-voxel-night-shop.js": {
     "camera": {
       "gap": "KB-KEYFRAME-CAMERA1",
       "reason": "camera keyframes interpolated by film.js shotAt; they move to cinematic camera rigs (docs/vehicle-library.md, G-b inventory)"
+    }
+  },
+  "examples/underwater-cable/diver.js": {
+    "motion": {
+      "gap": "KB-KEYFRAME-LIVING1",
+      "reason": "the diver's body is placed by film time; it moves to the physics character"
     }
   },
   "examples/underwater-cable/main.js": {

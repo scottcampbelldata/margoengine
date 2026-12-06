@@ -73,3 +73,59 @@ test('every film in the repository is clean or declared with a gap row', () => {
   assert.ok(r.scanned > 20, `only ${r.scanned} film files scanned`);
   assert.deepEqual(r.problems, []);
 });
+
+// The clock's data flow (scripts/film-flow.mjs): a helper, a re-export, a namespace import or a closure that hides the
+// clock still reaches the transform write; a clock read for sound or fading, or a constant, reaches none.
+import { clockFlowHits } from '../scripts/film-flow.mjs';
+
+function flowFilm(files) {
+  const base = mkdtempSync(join(tmpdir(), 'film-flow-'));
+  mkdirSync(join(base, 'examples/f'), { recursive: true });
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(base, 'examples/f', name), text);
+  return base;
+}
+const flow = (files, file) => {
+  const base = flowFilm(files);
+  try { return clockFlowHits(base, [`examples/f/${file}`]).get(`examples/f/${file}`) ?? []; }
+  finally { rmSync(base, { recursive: true, force: true }); }
+};
+const lib = {
+  'swing.js': 'export const swing = (k) => 0.4 * Math.sin(k);\nexport function place(node, v) { node.setPosition([0, v, 0]); }',
+  're.js': "export { swing as wobble, place } from './swing.js';",
+  'all.js': "export * from './re.js';",
+};
+
+test('a helper that hides the clock still reaches the transform write', () => {
+  const files = { ...lib, 'a.js': "import { swing } from './swing.js';\nconst a = (k) => swing(k);\nexport function f(time, door) {\n  door.setRotation([0, a(time), 0]);\n}" };
+  assert.deepEqual(flow(files, 'a.js'), [4]);
+});
+
+test('a re-export chain, export * and a namespace import are followed', () => {
+  const via = (imp, use) => flow({ ...lib, 'b.js': `${imp}\nexport function f(time, node) {\n  ${use}\n}` }, 'b.js');
+  assert.deepEqual(via("import { wobble } from './all.js';", 'node.rotation.y = wobble(time);'), [3]);
+  assert.deepEqual(via("import * as h from './all.js';", 'node.setScale(h.wobble(time));'), [3]);
+  assert.deepEqual(via("import { place } from './re.js';", 'place(node, time);'), [3], 'a sink reached only by the tainted argument is reported at the call');
+});
+
+test('a closure over a clock-derived value reaches the write', () => {
+  assert.deepEqual(flow({ 'c.js': 'export function f(time, node) {\n  const k = time * 2;\n  const move = () => { node.position.x = k; };\n  move();\n}' }, 'c.js'), [3]);
+  assert.deepEqual(flow({ 'c.js': 'export const make = (node) => (time) => {\n  node.quaternion[1] = Math.sin(time);\n};' }, 'c.js'), [2]);
+});
+
+test('a clock read for sound, fading or a constant placement is not flagged', () => {
+  const quiet = 'export function f(time, audio, mat, node) {\n  audio.gain = Math.sin(time);\n  mat.opacity = 1 - time;\n  audio.setVolume(time);\n  node.setPosition([0, 1, 0]);\n}';
+  assert.deepEqual(flow({ 'd.js': quiet }, 'd.js'), []);
+  assert.deepEqual(flow({ ...lib, 'd.js': "import { place } from './swing.js';\nexport function f(node) { place(node, 3); }" }, 'd.js'), []);
+});
+
+test('a file that cannot be parsed fails closed, and so does the keyframe check', () => {
+  const base = flowFilm({ 'bad.js': 'const = ;' });
+  try {
+    assert.throws(() => clockFlowHits(base, ['examples/f/bad.js']), /cannot be parsed/);
+    writeFileSync(join(base, 'examples/f/a.shot.json'), '{}');
+    mkdirSync(join(base, 'scripts')), mkdirSync(join(base, 'docs'));
+    writeFileSync(join(base, 'scripts/film-keyframes-declared.json'), '{}');
+    writeFileSync(join(base, 'docs/known-bugs.md'), '');
+    assert.match(checkFilmKeyframes(base).problems.join('\n'), /data-flow pass failed closed: .*cannot be parsed/);
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});

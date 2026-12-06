@@ -31,7 +31,16 @@ fail `asset-keyframed-motion` at the export gate, certification and the loader, 
 moves a part by film time or its camera by keyframes (`shotAt`). The only exception is a declaration with a gap row: an
 asset's `asset.json` `exceptions`, or a film file's entry in `scripts/film-keyframes-declared.json`; a declaration that
 matches nothing, has no gap row or names a gap that is no entry of `docs/known-bugs.md` fails, and so does a run that
-scanned nothing. The films' open declarations are KB-KEYFRAME-CAMERA1, -MACHINES1, -VEHICLES1 and -LIVING1.
+scanned nothing. The film scan also follows the clock through helpers: `scripts/film-flow.mjs` is a forward taint
+analysis on each module's syntax tree (sources: a clock-named value or property such as `time`, `t`, `*Time`; sinks:
+a transform write or a transform or camera-pose setter; summaries per callee, closures, imports, re-exports and
+namespace imports inside `examples/`), so `door.setRotation(swing(time))` with `swing` in another file is found, a clock
+read for sound or fading is not, and a file that cannot be parsed fails. Not followed: control dependence (a constant
+written under `if (time > 3)`), aliasing through stored objects, dynamic property names and `this` calls; a pose read
+from a solver bake at film time looks like a curve to it and is declared (last-train.js). Sources: Denning and Denning
+1977 (information flow by certification), Sharir and Pnueli 1981 and Reps, Horwitz and Sagiv 1995 (interprocedural
+summaries), Schwartz, Avgerinos and Brumley 2010 (taint sources, propagation, sinks), Arzt et al. 2014 (FlowDroid).
+The films' open declarations are KB-KEYFRAME-CAMERA1, -MACHINES1, -VEHICLES1 and -LIVING1.
 
 ## Vehicle classes
 

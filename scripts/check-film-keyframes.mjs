@@ -7,7 +7,9 @@
 //
 // Two classes, found per file in every film folder (an examples folder holding a `*.shot.json` or `*.film.json`):
 // - `motion`: a transform write (`.position`, `.rotation`, `.scale`, `setPosition(...)`, `rotation.set(...)` ...) on
-//   a line that also reads a clock (`t`, `time`, `seconds`, `elapsed`, `phase`, `*Time`, ...);
+//   a line that also reads a clock (`t`, `time`, `seconds`, `elapsed`, `phase`, `*Time`, ...), or, by the data-flow
+//   pass of scripts/film-flow.mjs, that takes a value derived from the clock through helpers, closures, imports and
+//   re-exports (a file that cannot be parsed fails);
 // - `camera`: a call of `shotAt(`, film.js's interpolation of keyframed camera shots.
 // A hit fails unless scripts/film-keyframes-declared.json declares it for that file and class with its gap row
 // (`{ "<file>": { "motion": { "gap": "KB-KEYFRAME-...", "reason": "..." } } }`), and the gap row is an entry of
@@ -18,6 +20,7 @@
 //   node scripts/check-film-keyframes.mjs [--json]
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { clockFlowHits } from './film-flow.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 export const DECLARED = 'scripts/film-keyframes-declared.json';
@@ -77,8 +80,11 @@ export function checkFilmKeyframes(base = root, files = filmFiles(base)) {
   if (bugs === null) problems.push('docs/known-bugs.md is missing, so no gap row can be checked');
   if (!files.length) problems.push('no film file was scanned: a gate that checked nothing is not a pass');
   const used = new Set();
+  let flow = new Map();
+  try { flow = clockFlowHits(base, files); } catch (error) { problems.push(`the clock data-flow pass failed closed: ${error?.message ?? error}`); }
   for (const file of files) {
     const found = scanSource(readFileSync(join(base, file), 'utf8'));
+    found.motion = [...new Set([...found.motion, ...(flow.get(file) ?? [])])].sort((a, b) => a - b);
     for (const cls of ['motion', 'camera']) {
       if (!found[cls].length) continue;
       hits.push({ file, class: cls, lines: found[cls] });
